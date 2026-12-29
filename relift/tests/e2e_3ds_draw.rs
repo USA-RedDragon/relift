@@ -121,6 +121,7 @@ enum Kind {
     DepthOffset(u32),
     EarlyDepthTest2(bool),
     EarlyDepthFlat(u32, bool, bool),
+    EarlyDepthVertex(u32, bool, bool),
     ShadowProbe(u8),
     GasProbe(u8),
     LinearShadowProbe(u8),
@@ -567,7 +568,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x11E, (H - 1) << 12 | W);
     let depth_access = if matches!(
         kind,
-        Kind::Depth16 | Kind::EarlyDepthTest2(_) | Kind::EarlyDepthFlat(..)
+        Kind::Depth16
+            | Kind::EarlyDepthTest2(_)
+            | Kind::EarlyDepthFlat(..)
+            | Kind::EarlyDepthVertex(..)
     ) {
         3
     } else {
@@ -601,9 +605,13 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         | Kind::FlushBlend
         | Kind::Narrow(_)
         | Kind::Depth16 => {}
-        Kind::EarlyDepthFlat(func, far, second) => {
+        Kind::EarlyDepthFlat(func, far, second) | Kind::EarlyDepthVertex(func, far, second) => {
             l.one(0x107, 0x1F11);
-            l.put(0x04C, &[1, 0, f24(if far { 0.8125 } else { 0.1875 })], true);
+            if matches!(kind, Kind::EarlyDepthVertex(..)) {
+                l.one(0x04C, 1);
+            } else {
+                l.put(0x04C, &[1, 0, f24(if far { 0.8125 } else { 0.1875 })], true);
+            }
             l.one(0x061, func);
             l.one(0x062, 1);
             l.one(0x118, u32::from(second));
@@ -967,13 +975,18 @@ fn vertices(kind: Kind) -> Vec<u32> {
             .map(f32::to_bits)
             .collect();
     }
+    let z = match kind {
+        Kind::EarlyDepthVertex(_, true, _) => -0.8125,
+        Kind::EarlyDepthVertex(_, false, _) => -0.1875,
+        _ => -0.5,
+    };
     let color = if kind.color_format() == 0 {
         red
     } else {
         kind.src().map(|v| f32::from(v) / 255.0)
     };
     tri.iter()
-        .flat_map(|&[x, y]| [x, y, -0.5, 1.0].into_iter().chain(color))
+        .flat_map(|&[x, y]| [x, y, z, 1.0].into_iter().chain(color))
         .map(f32::to_bits)
         .collect()
 }
@@ -1394,6 +1407,13 @@ fn fresh_early_depth_compares_before_always_depth() {
     for (name, far, second) in [("early-near", false, false), ("early-far", true, true)] {
         let top = draw(name, SHADER, Kind::EarlyDepthFlat(3, far, second))
             .expect("the same renderer is available for both cases");
+        let mapped = draw(
+            &format!("{name}-vertex"),
+            SHADER,
+            Kind::EarlyDepthVertex(3, far, second),
+        )
+        .expect("the same renderer is available for mapped Z");
+        assert!(mapped == top, "constant vertex Z differs from flat offset");
         if far {
             assert_eq!(top.len(), off.len());
             assert!(top.iter().all(|&c| c == 0));

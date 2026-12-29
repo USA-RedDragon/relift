@@ -930,15 +930,15 @@ impl Gpu {
             .then(|| std::array::from_fn(|i| f24_value(self.regs.get(0x048 + i as u16)).to_bits()))
     }
 
-    fn position_w_source(&self) -> Option<(Src, usize)> {
+    fn position_source(&self, lane: usize) -> Option<(Src, usize)> {
         let outputs = self.outputs(id::VSH_OUTMAP_MASK);
         let output = outputs
             .iter()
             .filter(|out| out.semantic == Semantic::Position)
-            .nth(3)?;
+            .nth(lane)?;
         let component = output.mask.trailing_zeros() as usize;
         let program = self.units[0].program();
-        let mut w = None;
+        let mut source = None;
         let entry = (self.regs.get(id::VSH_ENTRYPOINT) & 0xffff) as usize;
         for pc in entry..program.code.len() {
             let inst = program.inst(pc)?;
@@ -946,14 +946,14 @@ impl Gpu {
                 Kind::Arith { dst, src, .. } => {
                     let desc = program.desc(&inst);
                     if dst == Dst::Output(output.reg as u8) && desc.writes(component) {
-                        w = src[0]
+                        source = src[0]
                             .filter(|s| {
                                 inst.op() == Op::Mov && s.index == Index::None && !desc.neg(s.slot)
                             })
                             .map(|s| (s.reg, desc.swizzle(s.slot, component)));
                     }
                 }
-                Kind::Plain if inst.op() == Op::End => return w,
+                Kind::Plain if inst.op() == Op::End => return source,
                 Kind::Plain if inst.op() == Op::Nop => (),
                 Kind::Mova { .. } | Kind::Cmp { .. } => (),
                 _ => return None,
@@ -963,7 +963,7 @@ impl Gpu {
     }
 
     fn clip_has_unit_w(&self, vertices: &[f32]) -> bool {
-        match self.position_w_source() {
+        match self.position_source(3) {
             Some((Src::Input(reg), c)) => vertices
                 .as_chunks::<VERTEX_FLOATS>()
                 .0
@@ -1352,7 +1352,7 @@ impl Gpu {
         }))
     }
 
-    fn flat_early_pass(&self, m: &Merger, clear: u32) -> Option<bool> {
+    fn flat_early_pass(&self, m: &Merger, clear: u32, vertices: &[f32]) -> Option<bool> {
         if !m.depth_test
             || m.depth_func != 1
             || !m.writes_depth()
@@ -1361,11 +1361,32 @@ impl Gpu {
             || m.stencil.enabled
             || self.regs.get(id::DEPTHMAP_ENABLE) & 1 == 0
             || self.regs.get(id::DEPTHMAP_TRANSFORM_ENABLE) & 1 == 0
-            || f24_value(self.regs.get(id::DEPTHMAP_SCALE)) != 0.0
         {
             return None;
         }
-        let z = f24_value(self.regs.get(id::DEPTHMAP_OFFSET));
+        let scale = f24_value(self.regs.get(id::DEPTHMAP_SCALE));
+        let offset = f24_value(self.regs.get(id::DEPTHMAP_OFFSET));
+        let z = if scale == 0.0 {
+            offset
+        } else {
+            if scale != -1.0 || offset != 0.0 || !self.clip_has_unit_w(vertices) {
+                return None;
+            }
+            let (Src::Input(reg), lane) = self.position_source(2)? else {
+                return None;
+            };
+            let i = 4 * usize::from(reg) + lane;
+            let value = vertices[i];
+            if !vertices
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .iter()
+                .all(|v| v[i] == value)
+            {
+                return None;
+            }
+            -value
+        };
         if !(0.0..1.0).contains(&z) {
             return None;
         }
@@ -1481,7 +1502,7 @@ impl Gpu {
             && geometry.is_none()
             && vertices.len() == 3 * VERTEX_FLOATS
             && let Some(clear) = fresh_clear
-            && let Some(pass) = self.flat_early_pass(&merger, clear)
+            && let Some(pass) = self.flat_early_pass(&merger, clear, &vertices)
         {
             merger.early_depth = false;
             rejected = !pass;

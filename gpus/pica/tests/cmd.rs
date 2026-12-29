@@ -315,6 +315,49 @@ fn early_depth_fresh_clear_gates_flat_triangle_once() {
 }
 
 #[test]
+fn early_depth_uses_constant_vertex_z_only_with_unit_w() {
+    let mut l = list(3, 0);
+    l.truncate(l.len() - 2);
+    cmd(&mut l, id::VSH_CODETRANSFER_INDEX, &[0]);
+    fifo(
+        &mut l,
+        id::VSH_CODETRANSFER_DATA,
+        &[0x4c00_3000, 0x8800_0000],
+    );
+    cmd(&mut l, 0x107, &[0x1f11]);
+    cmd(&mut l, 0x114, &[3, 3, 3]);
+    cmd(&mut l, id::DEPTHMAP_ENABLE, &[1]);
+    cmd(&mut l, id::DEPTHMAP_TRANSFORM_ENABLE, &[1, 0xbf_0000, 0]);
+    cmd(&mut l, 0x061, &[3, 1]);
+    cmd(&mut l, 0x06a, &[0x80_0000]);
+    for (last, desc, expected) in [
+        (-0.25f32, 0x36f, Some([0, 0, 8, 8])),
+        (-0.75, 0x36f, None),
+        (-0.25, 0x32f, None),
+        (f32::NAN, 0x36f, None),
+    ] {
+        let mut mem = ram();
+        for (i, z) in [-0.25, -0.25, last].into_iter().enumerate() {
+            let at = 0x108 + i * 12;
+            mem.0[at..at + 4].copy_from_slice(&z.to_le_bytes());
+        }
+        let mut one = l.clone();
+        cmd(&mut one, 0x2D5, &[0]);
+        fifo(&mut one, 0x2D6, &[desc]);
+        cmd(&mut one, 0x063, &[1]);
+        cmd(&mut one, id::DRAWARRAYS, &[1]);
+        let mut seen = Vec::new();
+        Gpu::new().run(&one, &mem, &mut |event| match event {
+            Event::Draw(draw) => seen.push(Some(draw.scissor)),
+            Event::Stop(reason) if reason.contains("early depth buffer") => seen.push(None),
+            Event::Stop(reason) => panic!("{reason}"),
+            _ => {}
+        });
+        assert_eq!(seen, [expected]);
+    }
+}
+
+#[test]
 fn early_depth_refuses_ambiguous_or_unbounded_draws() {
     for (change, value, count) in [
         (0x04e, 0x3e_0000, 3),
