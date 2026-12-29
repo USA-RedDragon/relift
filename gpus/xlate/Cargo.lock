@@ -180,6 +180,7 @@ version = "0.0.0"
 name = "relift-gpu-nv"
 version = "0.0.0"
 dependencies = [
+ "relift-gpu-softfloat",
  "serde_json",
  "zstd",
 ]
@@ -197,6 +198,10 @@ version = "0.0.0"
 dependencies = [
  "relift-gpu-nv",
 ]
+
+[[package]]
+name = "relift-gpu-softfloat"
+version = "0.0.0"
 
 [[package]]
 name = "relift-gpu-table"

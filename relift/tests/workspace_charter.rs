@@ -656,7 +656,7 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-gpu-nv",
         why: "what the NVIDIA front ends share: decoded instructions, programs and the translator from them to SPIR-V; reads the target device's capabilities as JSON, writes the translation table zstd-compressed",
-        normal: &["serde_json", "zstd"],
+        normal: &["relift-gpu-softfloat", "serde_json", "zstd"],
         dev: NONE,
         build: NONE,
     },
@@ -679,6 +679,13 @@ const CHARTERS: &[Charter] = &[
             "serde_json",
             "zstd",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-gpu-softfloat",
+        why: "GPU-neutral integer emitters for exact floating-point arithmetic",
+        normal: NONE,
+        dev: NONE,
         build: NONE,
     },
     Charter {

@@ -17,14 +17,12 @@ use crate::spirv::{glsl, op};
 use crate::{Inst, Operand};
 
 const CAP_INT64: u32 = 11;
-const LOGICAL_EQUAL: u16 = 164;
 const FUNCTION_PARAMETER: u16 = 55;
 const FUNCTION_CALL: u16 = 57;
 const RETURN_VALUE: u16 = 254;
 const FMA_KEY: u32 = 0x5_0000;
 const QUIET: u64 = 1 << 51;
 const DEFAULT_NAN: u64 = 0xfff8_0000_0000_0000;
-const NO_EXP: u32 = -100_000i32 as u32;
 
 pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     Some(match i.mnemonic {
@@ -869,95 +867,14 @@ impl Ctx {
         id
     }
 
-    /// Sign (bool), unbiased exponent of the significand's last bit (i32 in
-    /// a u32, `NO_EXP` for zero) and 53-bit significand of a finite double.
-    fn parts64(&mut self, x: u32) -> (u32, u32, u32) {
-        let u = self.u32t();
-        let s = self.qbk(op::U_GREATER_THAN_EQUAL, x, 1 << 63);
-        let mag = self.qk(op::BITWISE_AND, x, !(1 << 63));
-        let e = self.qsk(op::SHIFT_RIGHT_LOGICAL, mag, 52);
-        let e = self.m.emit(op::U_CONVERT, u, &[e]);
-        let f = self.qk(op::BITWISE_AND, x, (1 << 52) - 1);
-        let e0 = self.cmp_k(op::I_EQUAL, e, 0);
-        let im = self.qk(op::BITWISE_OR, f, 1 << 52);
-        let sig = self.qsel(e0, f, im);
-        let k1 = self.m.c_u32(1);
-        let ee = self.usel(e0, k1, e);
-        let k = self.m.c_u32(1075);
-        let ex = self.m.emit(op::I_SUB, u, &[ee, k]);
-        let z = self.zero64(x);
-        let none = self.m.c_u32(NO_EXP);
-        (s, self.usel(z, none, ex), sig)
-    }
-
     fn fma64_body(&mut self, a: u32, b: u32, c: u32, mode: u32) -> u32 {
-        let u = self.u32t();
-        let (sa, ea, ma) = self.parts64(a);
-        let (sb, eb, mb) = self.parts64(b);
-        let (sc, ec, mc) = self.parts64(c);
-        let sp = {
-            let t = self.boolt();
-            self.m.emit(op::LOGICAL_NOT_EQUAL, t, &[sa, sb])
-        };
-        let za = self.zero64(a);
-        let zb = self.zero64(b);
-        let pz = self.lor(za, zb);
-        let ep = self.m.emit(op::I_ADD, u, &[ea, eb]);
-        let none = self.m.c_u32(NO_EXP);
-        let ep = self.usel(pz, none, ep);
-        let (ph, pl) = self.mul53(ma, mb);
-        let z64 = self.c64(0);
-        let ph = self.qsel(pz, z64, ph);
-        let pl = self.qsel(pz, z64, pl);
-        let (ph, pl, ep) = self.norm128(ph, pl, ep);
-        let (ch, cl, ec) = self.norm128(z64, mc, ec);
-        let pbig = {
-            let gt = self.qb(op::S_GREATER_THAN, ep, ec);
-            let eq = self.qb(op::I_EQUAL, ep, ec);
-            let hgt = self.qb(op::U_GREATER_THAN, ph, ch);
-            let heq = self.qb(op::I_EQUAL, ph, ch);
-            let lge = self.qb(op::U_GREATER_THAN_EQUAL, pl, cl);
-            let tie = self.land(heq, lge);
-            let mge = self.lor(hgt, tie);
-            let e_mge = self.land(eq, mge);
-            self.lor(gt, e_mge)
-        };
-        let xh = self.qsel(pbig, ph, ch);
-        let xl = self.qsel(pbig, pl, cl);
-        let yh = self.qsel(pbig, ch, ph);
-        let yl = self.qsel(pbig, cl, pl);
-        let ex = self.usel(pbig, ep, ec);
-        let ey = self.usel(pbig, ec, ep);
-        let sx = self.lor_sel(pbig, sp, sc);
-        let d = self.m.emit(op::I_SUB, u, &[ex, ey]);
-        let (yh, yl) = self.shr_jam128(yh, yl, d);
-        let same = {
-            let t = self.boolt();
-            self.m.emit(LOGICAL_EQUAL, t, &[sp, sc])
-        };
-        let (ah, al) = self.add128(xh, xl, yh, yl);
-        let (dh, dl) = self.sub128(xh, xl, yh, yl);
-        let sh = self.qsel(same, ah, dh);
-        let sl = self.qsel(same, al, dl);
-        let sum_zero = {
-            let o = self.q(op::BITWISE_OR, sh, sl);
-            self.qbk(op::I_EQUAL, o, 0)
-        };
-        let r = self.round128(sh, sl, ex, sx, mode);
-        let sbit = self.c64(1 << 63);
-        let rs = self.q(op::BITWISE_OR, r, sbit);
-        let r = self.qsel(sx, rs, r);
-        let zc = self.zero64(c);
-        let both_zero = self.land(pz, zc);
-        let zsign = if mode == 1 {
-            self.lor(sp, sc)
-        } else {
-            self.land(sp, sc)
-        };
-        let exact_sign = self.m.c_bool(mode == 1);
-        let zs = self.lor_sel(both_zero, zsign, exact_sign);
-        let zr = self.qsel(zs, sbit, z64);
-        let r = self.qsel(sum_zero, zr, r);
+        let relift_gpu_softfloat::FiniteFma {
+            bits: r,
+            product_sign: sp,
+            addend_sign: sc,
+            a_zero: za,
+            b_zero: zb,
+        } = relift_gpu_softfloat::fma64_finite(self, a, b, c, mode);
         let na = self.nan64(a);
         let nb = self.nan64(b);
         let nc = self.nan64(c);
@@ -990,270 +907,37 @@ impl Ctx {
         let r = self.qsel(nc, qc, r);
         self.qsel(nb, qb, r)
     }
+}
 
-    /// The 106-bit product of two 53-bit significands as `(hi, lo)`.
-    fn mul53(&mut self, a: u32, b: u32) -> (u32, u32) {
-        let m32 = 0xffff_ffffu64;
-        let al = self.qk(op::BITWISE_AND, a, m32);
-        let ah = self.qsk(op::SHIFT_RIGHT_LOGICAL, a, 32);
-        let bl = self.qk(op::BITWISE_AND, b, m32);
-        let bh = self.qsk(op::SHIFT_RIGHT_LOGICAL, b, 32);
-        let ll = self.q(op::I_MUL, al, bl);
-        let lh = self.q(op::I_MUL, al, bh);
-        let hl = self.q(op::I_MUL, ah, bl);
-        let hh = self.q(op::I_MUL, ah, bh);
-        let mid = self.q(op::I_ADD, lh, hl);
-        let mid_lo = self.qsk(op::SHIFT_LEFT_LOGICAL, mid, 32);
-        let lo = self.q(op::I_ADD, ll, mid_lo);
-        let carry = {
-            let c = self.qb(op::U_LESS_THAN, lo, ll);
-            let one = self.c64(1);
-            let z = self.c64(0);
-            self.qsel(c, one, z)
-        };
-        let mid_hi = self.qsk(op::SHIFT_RIGHT_LOGICAL, mid, 32);
-        let hi = self.q(op::I_ADD, hh, mid_hi);
-        let hi = self.q(op::I_ADD, hi, carry);
-        (hi, lo)
+impl relift_gpu_softfloat::Builder for Ctx {
+    fn u32t(&mut self) -> u32 {
+        Ctx::u32t(self)
     }
-
-    /// Shifts a 128-bit value so that its top bit is bit 125, adjusting the
-    /// exponent of its last bit; zero is left alone.
-    fn norm128(&mut self, h: u32, l: u32, e: u32) -> (u32, u32, u32) {
-        let u = self.u32t();
-        let hz = self.qbk(op::I_EQUAL, h, 0);
-        let mh = self.msb64(h);
-        let ml = self.msb64(l);
-        let k64 = self.m.c_u32(64);
-        let mh64 = self.m.emit(op::I_ADD, u, &[mh, k64]);
-        let msb = self.usel(hz, ml, mh64);
-        let k125 = self.m.c_u32(125);
-        let s = self.m.emit(op::I_SUB, u, &[k125, msb]);
-        let o = self.q(op::BITWISE_OR, h, l);
-        let zero = self.qbk(op::I_EQUAL, o, 0);
-        let z = self.m.c_u32(0);
-        let s = self.usel(zero, z, s);
-        let (nh, nl) = self.shl128(h, l, s);
-        let ne = self.m.emit(op::I_SUB, u, &[e, s]);
-        (nh, nl, ne)
+    fn i32t(&mut self) -> u32 {
+        Ctx::i32t(self)
     }
-
-    /// `(h, l) << n` for `n` from 0 to 128.
-    fn shl128(&mut self, h: u32, l: u32, n: u32) -> (u32, u32) {
-        let u = self.u32t();
-        let k63 = self.m.c_u32(63);
-        let k64 = self.m.c_u32(64);
-        let z = self.m.c_u32(0);
-        let z64 = self.c64(0);
-        let big = self.qb(op::U_GREATER_THAN_EQUAL, n, k64);
-        let n1 = self.m.emit(op::BITWISE_AND, u, &[n, k63]);
-        let inv = self.m.emit(op::I_SUB, u, &[k64, n1]);
-        let inv = self.ext(u, glsl::U_MIN, &[inv, k63]);
-        let nz = self.qb(op::I_EQUAL, n1, z);
-        let carry = self.qs(op::SHIFT_RIGHT_LOGICAL, l, inv);
-        let carry = self.qsel(nz, z64, carry);
-        let hs = self.qs(op::SHIFT_LEFT_LOGICAL, h, n1);
-        let hs = self.q(op::BITWISE_OR, hs, carry);
-        let ls = self.qs(op::SHIFT_LEFT_LOGICAL, l, n1);
-        let rh = self.qsel(big, ls, hs);
-        let rl = self.qsel(big, z64, ls);
-        let k128 = self.m.c_u32(128);
-        let all = self.qb(op::U_GREATER_THAN_EQUAL, n, k128);
-        (self.qsel(all, z64, rh), rl)
+    fn u64t(&mut self) -> u32 {
+        self.m.t_u64()
     }
-
-    /// `(h, l) >> n` for any `n` (a negative `n` meaning a huge shift), the
-    /// bits shifted out ORed into bit 0.
-    fn shr_jam128(&mut self, h: u32, l: u32, n: u32) -> (u32, u32) {
-        let u = self.u32t();
-        let k63 = self.m.c_u32(63);
-        let k64 = self.m.c_u32(64);
-        let k128 = self.m.c_u32(128);
-        let z = self.m.c_u32(0);
-        let z64 = self.c64(0);
-        let huge = self.qb(op::U_GREATER_THAN_EQUAL, n, k128);
-        let big = self.qb(op::U_GREATER_THAN_EQUAL, n, k64);
-        let n1 = self.m.emit(op::BITWISE_AND, u, &[n, k63]);
-        let inv = self.m.emit(op::I_SUB, u, &[k64, n1]);
-        let inv = self.ext(u, glsl::U_MIN, &[inv, k63]);
-        let nz = self.qb(op::I_EQUAL, n1, z);
-        let carry = self.qs(op::SHIFT_LEFT_LOGICAL, h, inv);
-        let carry = self.qsel(nz, z64, carry);
-        let ls = self.qs(op::SHIFT_RIGHT_LOGICAL, l, n1);
-        let ls = self.q(op::BITWISE_OR, ls, carry);
-        let hs = self.qs(op::SHIFT_RIGHT_LOGICAL, h, n1);
-        let lost_small = self.qs(op::SHIFT_LEFT_LOGICAL, l, inv);
-        let lost_small = self.qsel(nz, z64, lost_small);
-        let lost_big = {
-            let m = self.qs(op::SHIFT_LEFT_LOGICAL, h, inv);
-            let m = self.qsel(nz, z64, m);
-            self.q(op::BITWISE_OR, m, l)
-        };
-        let rh = self.qsel(big, z64, hs);
-        let rl = self.qsel(big, hs, ls);
-        let lost = self.qsel(big, lost_big, lost_small);
-        let all = self.q(op::BITWISE_OR, h, l);
-        let rh = self.qsel(huge, z64, rh);
-        let rl = self.qsel(huge, z64, rl);
-        let lost = self.qsel(huge, all, lost);
-        let sticky = self.qbk(op::I_NOT_EQUAL, lost, 0);
-        let one = self.c64(1);
-        let sb = self.qsel(sticky, one, z64);
-        (rh, self.q(op::BITWISE_OR, rl, sb))
+    fn boolt(&mut self) -> u32 {
+        Ctx::boolt(self)
     }
-
-    fn add128(&mut self, ah: u32, al: u32, bh: u32, bl: u32) -> (u32, u32) {
-        let l = self.q(op::I_ADD, al, bl);
-        let c = self.qb(op::U_LESS_THAN, l, al);
-        let one = self.c64(1);
-        let z = self.c64(0);
-        let cy = self.qsel(c, one, z);
-        let h = self.q(op::I_ADD, ah, bh);
-        (self.q(op::I_ADD, h, cy), l)
+    fn c_u32(&mut self, value: u32) -> u32 {
+        self.m.c_u32(value)
     }
-
-    fn sub128(&mut self, ah: u32, al: u32, bh: u32, bl: u32) -> (u32, u32) {
-        let l = self.q(op::I_SUB, al, bl);
-        let c = self.qb(op::U_LESS_THAN, al, bl);
-        let one = self.c64(1);
-        let z = self.c64(0);
-        let bw = self.qsel(c, one, z);
-        let h = self.q(op::I_SUB, ah, bh);
-        (self.q(op::I_SUB, h, bw), l)
+    fn c_i32(&mut self, value: i32) -> u32 {
+        self.m.c_i32(value)
     }
-
-    /// Rounds a nonzero 128-bit magnitude times `2^e` to F64 magnitude bits.
-    fn round128(&mut self, h: u32, l: u32, e: u32, neg: u32, mode: u32) -> u32 {
-        let u = self.u32t();
-        let hz = self.qbk(op::I_EQUAL, h, 0);
-        let mh = self.msb64(h);
-        let ml = self.msb64(l);
-        let k64 = self.m.c_u32(64);
-        let mh64 = self.m.emit(op::I_ADD, u, &[mh, k64]);
-        let msb = self.usel(hz, ml, mh64);
-        let k52 = self.m.c_u32(52);
-        let drop_n = self.m.emit(op::I_SUB, u, &[msb, k52]);
-        let m1074 = self.m.c_i32(-1074);
-        let drop_d = self.m.emit(op::I_SUB, u, &[m1074, e]);
-        let drop = self.ext(u, glsl::S_MAX, &[drop_n, drop_d]);
-        let z = self.m.c_u32(0);
-        let pos = self.qb(op::S_GREATER_THAN, drop, z);
-        let k128 = self.m.c_u32(128);
-        let n = self.ext(u, glsl::U_MIN, &[drop, k128]);
-        let n = self.usel(pos, n, z);
-        let (_, ql) = self.shr128(h, l, n);
-        let (mh, ml) = self.mask128(n);
-        let rh = self.q(op::BITWISE_AND, h, mh);
-        let rl = self.q(op::BITWISE_AND, l, ml);
-        let (hh, hl) = self.half128(n);
-        let gt = {
-            let gt_h = self.qb(op::U_GREATER_THAN, rh, hh);
-            let eq_h = self.qb(op::I_EQUAL, rh, hh);
-            let gt_l = self.qb(op::U_GREATER_THAN, rl, hl);
-            let lo = self.land(eq_h, gt_l);
-            self.lor(gt_h, lo)
-        };
-        let eq = {
-            let eq_h = self.qb(op::I_EQUAL, rh, hh);
-            let eq_l = self.qb(op::I_EQUAL, rl, hl);
-            self.land(eq_h, eq_l)
-        };
-        let lost = {
-            let o = self.q(op::BITWISE_OR, rh, rl);
-            self.qbk(op::I_NOT_EQUAL, o, 0)
-        };
-        let inc = match mode {
-            0 => {
-                let odd = self.qk(op::BITWISE_AND, ql, 1);
-                let oddb = self.qbk(op::I_NOT_EQUAL, odd, 0);
-                let tie = self.land(eq, oddb);
-                self.lor(gt, tie)
-            }
-            1 => self.land(lost, neg),
-            2 => {
-                let p = self.lnot(neg);
-                self.land(lost, p)
-            }
-            _ => self.m.c_bool(false),
-        };
-        let one = self.c64(1);
-        let z64 = self.c64(0);
-        let incv = self.qsel(inc, one, z64);
-        let left = {
-            let nd = self.m.emit(op::S_NEGATE, u, &[drop]);
-            let k63 = self.m.c_u32(63);
-            let nd = self.ext(u, glsl::U_MIN, &[nd, k63]);
-            let nd = self.usel(pos, z, nd);
-            self.qs(op::SHIFT_LEFT_LOGICAL, l, nd)
-        };
-        let q = self.qsel(pos, ql, left);
-        let q = self.q(op::I_ADD, q, incv);
-        let field = {
-            let k = self.m.c_u32(1074);
-            let t = self.m.emit(op::I_ADD, u, &[e, drop]);
-            self.m.emit(op::I_ADD, u, &[t, k])
-        };
-        let k2047 = self.m.c_u32(2047);
-        let big = self.qb(op::S_GREATER_THAN_EQUAL, field, k2047);
-        let field = self.ext(u, glsl::U_MIN, &[field, k2047]);
-        let t = self.m.t_u64();
-        let fv = self.m.emit(op::U_CONVERT, t, &[field]);
-        let fv = self.qsk(op::SHIFT_LEFT_LOGICAL, fv, 52);
-        let r = self.q(op::I_ADD, fv, q);
-        let over = self.qbk(op::U_GREATER_THAN_EQUAL, r, 0x7ff0_0000_0000_0000);
-        let over = self.lor(over, big);
-        let up = self.overflow_to_inf(neg, mode);
-        let inf = self.c64(0x7ff0_0000_0000_0000);
-        let maxf = self.c64(0x7fef_ffff_ffff_ffff);
-        let ov = self.qsel(up, inf, maxf);
-        self.qsel(over, ov, r)
+    fn c_u64(&mut self, value: u64) -> u32 {
+        self.c64(value)
     }
-
-    /// `(h, l) >> n` for `n` from 0 to 128.
-    fn shr128(&mut self, h: u32, l: u32, n: u32) -> (u32, u32) {
-        let u = self.u32t();
-        let k63 = self.m.c_u32(63);
-        let k64 = self.m.c_u32(64);
-        let z = self.m.c_u32(0);
-        let z64 = self.c64(0);
-        let big = self.qb(op::U_GREATER_THAN_EQUAL, n, k64);
-        let n1 = self.m.emit(op::BITWISE_AND, u, &[n, k63]);
-        let inv = self.m.emit(op::I_SUB, u, &[k64, n1]);
-        let inv = self.ext(u, glsl::U_MIN, &[inv, k63]);
-        let nz = self.qb(op::I_EQUAL, n1, z);
-        let carry = self.qs(op::SHIFT_LEFT_LOGICAL, h, inv);
-        let carry = self.qsel(nz, z64, carry);
-        let ls = self.qs(op::SHIFT_RIGHT_LOGICAL, l, n1);
-        let ls = self.q(op::BITWISE_OR, ls, carry);
-        let hs = self.qs(op::SHIFT_RIGHT_LOGICAL, h, n1);
-        let k128 = self.m.c_u32(128);
-        let all = self.qb(op::U_GREATER_THAN_EQUAL, n, k128);
-        let rl = self.qsel(big, hs, ls);
-        (self.qsel(big, z64, hs), self.qsel(all, z64, rl))
+    fn c_bool(&mut self, value: bool) -> u32 {
+        self.m.c_bool(value)
     }
-
-    /// `2^n - 1` as `(hi, lo)`, `n` from 0 to 128.
-    fn mask128(&mut self, n: u32) -> (u32, u32) {
-        let one = self.c64(1);
-        let z = self.c64(0);
-        let (ph, pl) = self.shl128(z, one, n);
-        self.sub128(ph, pl, z, one)
+    fn emit(&mut self, opcode: u16, ty: u32, operands: &[u32]) -> u32 {
+        self.m.emit(opcode, ty, operands)
     }
-
-    /// `2^(n-1)` as `(hi, lo)` (0 for `n` = 0), `n` from 0 to 128.
-    fn half128(&mut self, n: u32) -> (u32, u32) {
-        let u = self.u32t();
-        let one = self.c64(1);
-        let z = self.c64(0);
-        let k1 = self.m.c_u32(1);
-        let nz = {
-            let zz = self.m.c_u32(0);
-            self.qb(op::I_EQUAL, n, zz)
-        };
-        let nm1 = self.m.emit(op::I_SUB, u, &[n, k1]);
-        let zz = self.m.c_u32(0);
-        let nm1 = self.usel(nz, zz, nm1);
-        let (h, l) = self.shl128(z, one, nm1);
-        (self.qsel(nz, z, h), self.qsel(nz, z, l))
+    fn ext(&mut self, ty: u32, opcode: u32, operands: &[u32]) -> u32 {
+        Ctx::ext(self, ty, opcode, operands)
     }
 }

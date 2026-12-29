@@ -12,9 +12,10 @@ band = "2"
 
 [features]
 default = ["std"]
-std = ["dep:serde_json", "dep:zstd"]
+std = ["dep:relift-gpu-softfloat", "dep:serde_json", "dep:zstd"]
 
 [dependencies]
+relift-gpu-softfloat = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 zstd = { workspace = true, optional = true, features = ["zdict_builder"] }
 

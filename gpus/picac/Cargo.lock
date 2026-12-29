@@ -105,6 +105,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 name = "relift-gpu-nv"
 version = "0.0.0"
 dependencies = [
+ "relift-gpu-softfloat",
  "serde_json",
  "zstd",
 ]
@@ -123,6 +124,10 @@ version = "0.0.0"
 dependencies = [
  "relift-gpu-pica",
 ]
+
+[[package]]
+name = "relift-gpu-softfloat"
+version = "0.0.0"
 
 [[package]]
 name = "serde"

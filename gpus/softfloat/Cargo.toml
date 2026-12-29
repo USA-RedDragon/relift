@@ -1,0 +1,17 @@
+[package]
+name = "relift-gpu-softfloat"
+description = "Integer emitters for exact GPU floating-point arithmetic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

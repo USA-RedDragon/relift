@@ -115,6 +115,7 @@ gpus/r700c	wiiu	R700 shader instructions
 gpus/screenfx	-		post-processing effects shared by every guest, not a platform part
 gpus/sm53	switch	Maxwell shader forms and operand variants	
 gpus/sm86	switch	Maxwell shader forms and operand variants	
+gpus/softfloat	-		shared floating-point lowering primitives, not a platform part
 gpus/spvi	switch	Maxwell shader forms and operand variants	
 gpus/table	switch	Maxwell shader forms and operand variants	
 gpus/xenos	-		Xenos microcode decoder; not yet called by the runtime; moves to xbox360 Graphics: Xenos when the translator draws
