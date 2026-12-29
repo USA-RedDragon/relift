@@ -593,10 +593,35 @@ static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, co
 
 /** @brief Both empty probes returned null without advancing the writer.
  * obSCEne de5efc40 agc.c:22401,22426-22432,23845-23853;
- * report-20261013-172400:24453-24458. No populated layout is implied. */
+ * report-20261013-172400:24453-24458. A PS5 caller passed ten offset/value
+ * pairs. Populated runs, duplicate handling and return follow KytyPS5
+ * 569ec04d src/libs/agc.cpp:1889-1941 and AnyPS5 cd120ec5 libSceAgc
+ * Command/src/Packet.cpp:349-385, not a measured console packet. */
 uint64_t h_sceAgcCbSetShRegistersDirect(rl_orbis_call *k)
 {
     const char *name = "sceAgcCbSetShRegistersDirect";
+    const uint32_t count = (uint32_t)k->a[2];
+    if (count) {
+        enum { MAX_PAIRS = 64 };
+        uint32_t pairs[MAX_PAIRS][2], words[MAX_PAIRS * 3];
+        if (count > MAX_PAIRS || !k->a[1] || !rl_orbis_guest_accessible(k->a[1], count * sizeof pairs[0], RL_VM_R) ||
+            !rl_orbis_read(k->a[1], pairs, count * sizeof pairs[0]))
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid direct SH array or count");
+        unsigned used = 0;
+        for (uint32_t start = 0; start < count;) {
+            uint32_t end = start + 1;
+            while (end < count && pairs[end][0] == pairs[end - 1][0] + 1u)
+                ++end;
+            uint32_t length = end - start;
+            if (pairs[start][0] >= 0x400 || length > 0x400 - pairs[start][0])
+                rl_orbis_stop_import_args(k->a, "orbis-agc", name, "direct SH offset outside register space");
+            words[used++] = 0xc0007600u | (length << 16);
+            words[used++] = pairs[start][0];
+            while (start < end)
+                words[used++] = pairs[start++][1];
+        }
+        return append_dcb(k->a[0], words, used * sizeof words[0], name);
+    }
     uint64_t writer[4];
     if ((k->a[1] != 0 && k->a[1] != 0x1000) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured direct SH register arguments");

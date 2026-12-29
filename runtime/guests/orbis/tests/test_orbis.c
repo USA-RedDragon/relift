@@ -11747,6 +11747,70 @@ TEST(orbis_ps5_agc_invalid_context_tables_stop)
 }
 #endif
 
+TEST(orbis_ps5_agc_direct_sh_merges_only_adjacent_offsets)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t at = INSTANCE_WORDS, src = at + 256;
+    const uint32_t pairs[] = { 0x20c, 1, 0x20d, 2, 0x22a, 3, 0x22a, 4, 0x212, 5,
+                               0x213, 6, 0x228, 7, 0x207, 8, 0x208, 9, 0x209, 10 };
+    const uint32_t expected[] = {
+        0xc0027600, 0x20c, 1, 2, 0xc0017600, 0x22a, 3, 0xc0017600, 0x22a, 4,
+        0xc0027600, 0x212, 5, 6, 0xc0017600, 0x228, 7, 0xc0037600, 0x207, 8, 9, 10,
+    };
+    const uint64_t end = at + sizeof expected, record[] = { at - 8, end, at, end };
+    const uint32_t guard = 0xbad0bad0;
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK(rl_orbis_write(src, pairs, sizeof pairs));
+    CHECK(rl_orbis_write(end, &guard, sizeof guard));
+    CHECK_EQ(H6("sceAgcCbSetShRegistersDirect", INSTANCE_DCB, src, 10, 8, 17, 29), at);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), end);
+    uint32_t after;
+    CHECK(rl_orbis_read(end, &after, sizeof after));
+    CHECK_EQ(after, guard);
+    uint32_t actual[sizeof expected / sizeof expected[0]];
+    CHECK(rl_orbis_read(at, actual, sizeof actual));
+    CHECK(!memcmp(actual, expected, sizeof expected));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    bool ok = rl_orbis_pm4_run(p, at, sizeof expected / 4) && rl_orbis_pm4_reg(p, 0x2e2a) == 4 &&
+              rl_orbis_pm4_reg(p, 0x2e09) == 10 && rl_orbis_pm4_reg(p, 0x2e0d) == 2;
+    rl_orbis_pm4_free(p);
+    CHECK(ok);
+}
+
+#ifndef _WIN32
+static int bad_direct_sh(void *arg)
+{
+    unsigned mode = *(unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c)
+        return 81;
+    const uint64_t src = INSTANCE_WORDS + 256;
+    const uint32_t pairs[] = { 0x3ff, 3, mode == 2 ? 0x400 : 0, 4 };
+    g_agc_before[0] = g_agc_before[2] = INSTANCE_WORDS;
+    g_agc_before[1] = g_agc_before[3] = INSTANCE_WORDS + (mode == 3 ? 20 : 24);
+    if (!rl_orbis_write(INSTANCE_DCB, g_agc_before, sizeof g_agc_before) ||
+        !rl_orbis_write(INSTANCE_WORDS, g_agc_words_before, sizeof g_agc_words_before) ||
+        !rl_orbis_write(src, pairs, sizeof pairs))
+        return 82;
+    rl_orbis_set_stop_hook(agc_builder_refusal_snapshot);
+    (void)H3("sceAgcCbSetShRegistersDirect", INSTANCE_DCB, mode == 1 ? DATA + RL_ORBIS_PAGE - 8 : src,
+             mode == 0 ? 0 : mode == 4 ? 65 : 2);
+    return 83;
+}
+
+TEST(orbis_ps5_agc_direct_sh_refuses_before_publishing)
+{
+    for (unsigned mode = 0; mode < 5; ++mode) {
+        char out[4096];
+        CHECK_EQ(in_child(bad_direct_sh, &mode, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAgcCbSetShRegistersDirect"));
+        CHECK(strstr(out, "AGC builder record and packet buffer unchanged"));
+    }
+}
+#endif
+
 TEST(orbis_ps5_agc_empty_direct_sh_emits_no_packet)
 {
     g_c = boot(NULL);
