@@ -1,7 +1,6 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 #include "user_service.h"
-#include "crash.h"
 #include "save_journal.h"
 
 #include <errno.h>

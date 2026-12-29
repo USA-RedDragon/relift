@@ -317,6 +317,7 @@ TEST(orbis_save_memory_refuses_unmodeled_fields_before_io)
     expect_stop(setup_name, RECORD, OUTPUT, "unsupported setup size");
     setup_record(UINT32_MAX, 0, 16);
     expect_stop(setup_name, RECORD, OUTPUT, "unsupported user ID");
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "unrelated,save-memory,other", 1), 0);
     CHECK_EQ(setup(1, 0), 0);
     setup_record(1, 0, 17);
     expect_stop(setup_name, RECORD, OUTPUT, "setup resize");
