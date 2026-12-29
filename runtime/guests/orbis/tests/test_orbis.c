@@ -10501,6 +10501,18 @@ static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uin
 #define H6(n, a, b, c, d, e, f) hle(n, (a), (b), (c), (d), (e), (f))
 
 #ifndef _WIN32
+TEST(orbis_ps4_r2_user_before_initialization)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const char *names[] = { "sceUserServiceGetInitialUser", "sceUserServiceGetLoginUserIdList" };
+    for (unsigned i = 0; i < 2; ++i) {
+        const rl_orbis_hle *h = rl_orbis_hle_find(table_nid(names[i]));
+        CHECK(h && h->profiles == RL_ORBIS_HLE_BOTH && !strcmp(h->library, "libSceUserService"));
+        CHECK_EQ(H1(names[i], DATA), UINT32_C(0x80960002));
+    }
+}
+
 typedef struct rtc_unit_case {
     const char *name, *nid;
     uint64_t scale;

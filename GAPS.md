@@ -2599,6 +2599,8 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 ## 3. Runtime and hosts
 
+PS4, partial — one 2026-12-29 app session (`r2-user.log`, SHA-256 `3834893700d01b44fb18663f47d42a1dfc506c9614c4a5257571ee30e6ad23f2`). Before user-service initialization, `sceUserServiceGetInitialUser` and `sceUserServiceGetLoginUserIdList` each returned `0x80960002` twice with guarded, writable outputs. No user identifiers were logged. Output contents on failure, null destinations, initialization and post-login values remain unverified. PS4 does not bind initialization.
+
 ### PS4 RTC fixed units (partial, compatibility assumptions only)
 
 Each call requires its own exact `RELIFT_ORBIS_ASSUME` entry. `sceRtcGetTickResolution` assumes 1,000,000 ticks per second. `sceRtcTickAddTicks`, `sceRtcTickAddMicroseconds`, `sceRtcTickAddSeconds` and `sceRtcTickAddMinutes` take a signed 64-bit count; `sceRtcTickAddHours`, `sceRtcTickAddDays` and `sceRtcTickAddWeeks` take a signed 32-bit count. The model reads one aligned 64-bit tick, scales the signed count, and writes one tick, including in place. It returns zero, or `0x80b50002` for a null argument. It stops on an inaccessible or unaligned non-null pair, a magnitude beyond signed 64-bit scaling or a result outside unsigned 64-bit range.
