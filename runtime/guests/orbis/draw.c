@@ -2813,8 +2813,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (req & RL_ORBIS_PS_PROJECTED)
         req &= ~(RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
-    if (req == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS))
-        req &= ~RL_ORBIS_PS_DISCARD;
+    bool discard_load = req == RL_ORBIS_PS_DISCARD_LOAD;
+    if (req == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load)
+        req = RL_ORBIS_PS_NO_LIVE_INPUTS;
     if (req == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0))
         req = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
@@ -2853,8 +2854,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool array = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_2D_ARRAY);
     if ((req & RL_ORBIS_PS_2D_ARRAY) && (!array || indirect))
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_2D_ARRAY combination");
-    bool combined = joined || inline_sampler || projected_sample || volume || array || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
-    bool sampled = req == point || combined;
+    bool combined = discard_load || joined || inline_sampler || projected_sample || volume || array ||
+                    req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
+    bool sampled = !discard_load && (req == point || combined);
     unsigned inputs = discard ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
                       (joined || projected_sample) ? 2u : 0x302u;
     if (joined && quad)
@@ -2925,7 +2927,14 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, k, "PS projected sample requires one level");
         if (pair->pixel->pixel_load_count && !p->error[0])
             pixel_snapshot(p, k, d, pair, abi[1], texture, shadow, &texture_count);
-        else if (indirect && !p->error[0])
+        else if (discard_load && !p->error[0]) {
+            uint32_t image[36] = { [8] = 18 | (1u << 27) };
+            memcpy(image, abi[1], 8 * sizeof(*image));
+            if (((image[1] >> 20) & 511u) != 56u || (image[3] & 0x000FFFFFu) != 0xFACu ||
+                (image[5] & 0xF0u))
+                return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");
+            sampled_image(p, k, image, d, texture, false);
+        } else if (indirect && !p->error[0])
             indirect_sample(program, p, k, d, pair->pixel, abi[1], texture, shadow, &texture_count);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, texture, false);
@@ -2974,7 +2983,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (packed)
         abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
-                                       rl_vkdev(), abi, sampled ? texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0,
+                                       rl_vkdev(), abi, sampled || discard_load ? texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0,
                                        .texture_count = texture_count, .texture_version = pair->pixel_snapshot_images ? 7 : 0,
                                        .fragment_shadow = texture_count || pair->pixel->pixel_load_count ? shadow : NULL,
                                        .index_snapshot = indexed_tables ? indices.values : NULL,

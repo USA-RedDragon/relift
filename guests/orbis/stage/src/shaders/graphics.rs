@@ -49,10 +49,11 @@ pub(super) struct Catalog {
 }
 
 fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
-    if let Some(i) = program
-        .iter()
-        .find(|i| i.name().starts_with("IMAGE_") && i.name() != "IMAGE_SAMPLE")
-    {
+    if let Some(i) = program.iter().find(|i| {
+        i.name().starts_with("IMAGE_")
+            && i.name() != "IMAGE_SAMPLE"
+            && !relift_gpu_amdgpu::lower::discard_load_2d_form(i)
+    }) {
         return format!("pixel discard needs {} lowering", i.name());
     }
     if color >> 4 != 0 {
@@ -855,6 +856,10 @@ impl Catalog {
             options.ieee = false;
             options.color_format = colour;
             options.wave64 = wave == 64;
+            let fetch = program.iter().any(|i| i.name() == "IMAGE_LOAD");
+            if fetch && program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+                return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
+            }
             let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
                 .map_err(|e| e.to_string())?;
             let key = Variant {
@@ -865,7 +870,7 @@ impl Catalog {
                 inputs,
                 colour,
                 wave,
-                requirements: 4 | 16384,
+                requirements: 4 | 16384 | if fetch { 2 | 16 } else { 0 },
                 raw: None,
                 raw_quads: 0,
                 indirect: None,

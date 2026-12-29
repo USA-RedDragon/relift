@@ -345,6 +345,119 @@ fn ps5_pixel_discard_rejects_uninitialized_compare_operand() {
     assert!(err.to_string().contains("uninitialized VGPR"), "{err}");
 }
 
+fn ps5_discard_load(
+    first: u32,
+    addr: u32,
+    coordinate: bool,
+    wait: bool,
+    overwrite: bool,
+) -> Result<Vec<u32>, relift_gpu_amdgpu::lower::LowerError> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut code = vec![vop1(1, 0, 128)];
+    if coordinate {
+        code.push(vop1(1, 1, 129));
+    }
+    if overwrite {
+        code.push(sop1(3, 7, 128));
+    }
+    let mut image = vec![first, 0x0000_0800 | addr];
+    if first & 2 != 0 {
+        image.push(5);
+        if coordinate {
+            code.push(vop1(1, 5, 131));
+        }
+    }
+    code.push(image);
+    if wait {
+        code.push(sopp(12, 0x3f70));
+    }
+    code.extend([
+        vopc(0x11, 240, 9),
+        sopp(8, 3),
+        exp(0, 15, true, true, [8, 9, 8, 9]),
+        sopp(1, 0),
+        exp(9, 0, true, true, [0; 4]),
+    ]);
+    let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    let load = p.iter().find(|i| i.name() == "IMAGE_LOAD").unwrap();
+    assert_eq!(load.field("DMASK"), Some(9));
+    let mut options = Options::graphics(Stage::Pixel, 8, 0);
+    options.wave64 = true;
+    Isa::Ps5.lower(&p, &options)
+}
+
+#[test]
+fn ps5_discard_load_fetches_masked_channels() {
+    check_discard_load_module(0xf000_0908);
+}
+
+#[test]
+fn ps5_discard_load_accepts_nonsequential_coordinates() {
+    check_discard_load_module(0xf000_090a);
+}
+
+fn check_discard_load_module(first: u32) {
+    let spv = ps5_discard_load(first, 0, true, true, false).expect("lower 2D IMAGE_LOAD");
+    spirv_val(&spv);
+    let mut words = &spv[5..];
+    let mut ops = Vec::new();
+    while let Some(&header) = words.first() {
+        ops.push(header as u16);
+        words = &words[(header >> 16) as usize..];
+    }
+    assert_eq!(ops.iter().filter(|&&op| op == 95).count(), 1);
+    assert!(ops.contains(&103));
+    assert!(ops.contains(&252));
+    assert!(!ops.iter().any(|op| (86..=94).contains(op)));
+}
+
+#[test]
+fn ps5_discard_load_refuses_near_misses() {
+    let first = 0xf000_0908;
+    for (lo, hi, xy, wait, overwritten, reason) in [
+        (
+            first,
+            0,
+            false,
+            true,
+            false,
+            "uninitialized VGPR coordinates",
+        ),
+        (first, 0, true, false, false, "IMAGE_LOAD wait"),
+        (
+            first,
+            0,
+            true,
+            true,
+            true,
+            "image descriptor overwritten before use",
+        ),
+        (first, 1 << 30, true, true, false, "IMAGE_LOAD controls"),
+        (first, 1 << 31, true, true, false, "IMAGE_LOAD controls"),
+        (first ^ 8, 0, true, true, false, "IMAGE_LOAD controls"),
+        (
+            first | (1 << 13),
+            0,
+            true,
+            true,
+            false,
+            "IMAGE_LOAD controls",
+        ),
+        (
+            first | (1 << 12),
+            0,
+            true,
+            true,
+            false,
+            "IMAGE_LOAD controls",
+        ),
+    ] {
+        let err = ps5_discard_load(lo, hi, xy, wait, overwritten).unwrap_err();
+        assert!(err.to_string().contains(reason), "expected {reason}: {err}");
+    }
+}
+
 #[test]
 fn ps5_graphics_execz_skips_only_lane_gated_writes() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};

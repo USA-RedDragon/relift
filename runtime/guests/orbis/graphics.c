@@ -383,7 +383,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                  (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
-    bool exact_discard = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS);
+    bool exact_discard = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD;
     bool vrs_checked = false;
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
@@ -588,13 +588,15 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             ps = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
         }
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
-        if (ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS)) {
+        if (ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD) {
             const rl_orbis_graphics *v = pair->pixel;
+            if (ps == RL_ORBIS_PS_DISCARD_LOAD && v->user_sgprs < 8)
+                issue(pair, "pixel discard IMAGE_LOAD requires eight inline image words");
             if (v->ps_input_addr || v->color_format != 9 || v->rsrc1_mode != 0xC0000 ||
                 rl_orbis_pm4_reg(p, 0xA1B6) || (rl_orbis_pm4_reg(p, 0xA200) & 6) == 4)
                 issue(pair, "pixel discard exact launch");
             single_sample_state(p, pair, true);
-            ps &= ~RL_ORBIS_PS_DISCARD;
+            ps = RL_ORBIS_PS_NO_LIVE_INPUTS;
         } else if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
             bool joined = discard || (ps & RL_ORBIS_PS_GUARDED_JOIN);

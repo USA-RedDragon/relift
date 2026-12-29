@@ -1,5 +1,8 @@
 use super::super::projection::compare_destination;
-use super::{EXEC_LO, Inst, LowerError, Options, Res, Tx, op, unsupported};
+use super::{
+    DECO_BINDING, DECO_DESCRIPTOR_SET, EXEC_LO, Inst, LowerError, Options, Res, Tx, inst, op,
+    unsupported,
+};
 use crate::cfg::{Layout, is_branch};
 use crate::table::Kind;
 
@@ -124,6 +127,77 @@ fn check_vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
     Ok(())
 }
 
+fn load_2d_coordinates(i: &Inst) -> Option<[u32; 2]> {
+    if i.name() != "IMAGE_LOAD"
+        || i.raw[0] & !0xf02 != 0xf000_0008
+        || i.raw[1] & 0xffe0_0000 != 0
+        || i.raw[0] & 0xf00 == 0
+        || (i.raw[1] >> 8 & 255) + (i.raw[0] & 0xf00).count_ones() > 256
+    {
+        return None;
+    }
+    let x = i.field("VADDR")?;
+    let y = if i.field("NSA") == Some(1) {
+        i.field("VADDRA")?
+    } else if x != 255 {
+        x + 1
+    } else {
+        return None;
+    };
+    Some([x, y])
+}
+
+pub(in crate::lower) fn load_2d_form(i: &Inst) -> bool {
+    load_2d_coordinates(i).is_some()
+}
+
+fn load_2d(t: &mut Tx, i: &Inst) -> Res<()> {
+    const IMAGE: u16 = 100;
+    const IMAGE_FETCH: u16 = 95;
+    const LOD: u32 = 2;
+    let lane = t.cu(0);
+    let [x, y] = load_2d_coordinates(i).expect("proved discard IMAGE_LOAD coordinates");
+    let dst = i.raw[1] >> 8 & 255;
+    let mask = i.raw[0] >> 8 & 15;
+    let float = t.m.t_f32();
+    let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
+    let sampled = t.m.t_sampled_image(image);
+    let binding = t.sampler_var.expect("proved discard IMAGE_LOAD binding");
+    let live = t.sreg(EXEC_LO);
+    let live = t.nz(live);
+    t.when(live, |t| {
+        let x = t.vreg(x, lane);
+        let y = t.vreg(y, lane);
+        let resource = t.m.emit(op::LOAD, sampled, &[binding]);
+        let view = t.m.emit(IMAGE, image, &[resource]);
+        let pair = t.m.t_vec(t.u32t, 2);
+        let size = t.m.emit(op::IMAGE_QUERY_SIZE_LOD, pair, &[view, lane]);
+        let width = t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, 0]);
+        let height = t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, 1]);
+        let valid_x = t.test(op::U_LESS_THAN, x, width);
+        let valid_y = t.test(op::U_LESS_THAN, y, height);
+        let in_bounds = t.and_b(valid_x, valid_y);
+        for k in 0..mask.count_ones() {
+            t.set_vreg(dst + k, lane, lane);
+        }
+        t.when(in_bounds, |t| {
+            let pos = t.m.emit(op::COMPOSITE_CONSTRUCT, pair, &[x, y]);
+            let rgba = t.m.t_vec(float, 4);
+            let texel = t.m.emit(IMAGE_FETCH, rgba, &[view, pos, LOD, lane]);
+            let mut reg = dst;
+            for c in 0..4 {
+                if mask & (1 << c) != 0 {
+                    let channel = t.m.emit(op::COMPOSITE_EXTRACT, float, &[texel, c]);
+                    let bits = t.u(channel);
+                    t.set_vreg(reg, lane, bits);
+                    reg += 1;
+                }
+            }
+            Ok(())
+        })
+    })
+}
+
 struct Plan<'a> {
     body: &'a [Inst],
     exports: &'a [Inst],
@@ -204,9 +278,11 @@ impl<'a> Plan<'a> {
             if words != 0 && writes_descriptor(i, words, wave_words) {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
-            if i.name() == "IMAGE_SAMPLE" {
-                words = 12;
-            }
+            words = words.max(match i.name() {
+                "IMAGE_SAMPLE" => 12,
+                "IMAGE_LOAD" => 8,
+                _ => 0,
+            });
         }
         Ok(())
     }
@@ -315,6 +391,37 @@ impl<'a> Plan<'a> {
                         return unsupported(i, "pixel discard needs a forward uniform region");
                     };
                     regions.push((join, defined));
+                }
+                "IMAGE_LOAD" => {
+                    let Some([x, y]) = load_2d_coordinates(i) else {
+                        return unsupported(i, "pixel discard IMAGE_LOAD controls");
+                    };
+                    let [x, y] = [x as usize, y as usize];
+                    let dst = (i.raw[1] >> 8 & 255) as usize;
+                    let count = (i.raw[0] & 0xf00).count_ones() as usize;
+                    if options.combined_sampler
+                        || options.user_sgprs < 8
+                        || i.field("SRSRC") != Some(0)
+                    {
+                        return unsupported(i, "pixel discard IMAGE_LOAD descriptor linkage");
+                    }
+                    if self
+                        .body
+                        .get(k + 1)
+                        .is_none_or(|wait| wait.raw[0] != 0xbf8c3f70)
+                    {
+                        return unsupported(i, "pixel discard IMAGE_LOAD wait");
+                    }
+                    if !defined[x] || !defined[y] {
+                        return unsupported(i, "pixel discard uninitialized VGPR coordinates");
+                    }
+                    if whole && (helper_stale[x] || helper_stale[y]) {
+                        return unsupported(i, "pixel discard IMAGE_LOAD masked coordinate write");
+                    }
+                    defined[dst..dst + count].fill(true);
+                    helper_stale[dst..dst + count]
+                        .iter_mut()
+                        .for_each(|x| *x |= narrowed && !whole);
                 }
                 "IMAGE_SAMPLE" => {
                     let addr = (i.raw[1] & 255) as usize;
@@ -434,6 +541,7 @@ impl<'a> Plan<'a> {
                     k = join;
                     continue;
                 }
+                "IMAGE_LOAD" => load_2d(t, i)?,
                 _ => t.inst(i)?,
             }
             k += 1;
@@ -450,6 +558,17 @@ pub(in crate::lower) fn lower(p: &[Inst], options: &Options) -> Res<Vec<u32>> {
     t.flush = options.float_mode == 0xc0;
     t.native_flush = t.flush && options.native_f32_flush;
     t.combined_sampler = options.combined_sampler;
+    if plan.body.iter().any(|i| i.name() == "IMAGE_LOAD") {
+        const CAP_IMAGE_QUERY: u32 = 50;
+        inst(&mut t.m.caps, op::CAPABILITY, &[CAP_IMAGE_QUERY]);
+        let float = t.m.t_f32();
+        let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
+        let sampled = t.m.t_sampled_image(image);
+        let binding = t.io_var(0, sampled, None, None);
+        t.m.deco(binding, DECO_DESCRIPTOR_SET, &[1]);
+        t.m.deco(binding, DECO_BINDING, &[3]);
+        t.sampler_var = Some(binding);
+    }
     let void = t.m.t_void();
     let ty = t.m.t_fn(void);
     let main = t.m.id();

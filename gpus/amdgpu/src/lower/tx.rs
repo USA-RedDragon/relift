@@ -1913,7 +1913,10 @@ pub use vertex_batch::{
 };
 pub use wave_launch::{WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS};
 
-pub(super) use discard::{candidate as pixel_discard_candidate, lower as lower_pixel_discard};
+pub(super) use discard::{
+    candidate as pixel_discard_candidate, load_2d_form as discard_load_2d_form,
+    lower as lower_pixel_discard,
+};
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if o.stage == Stage::Pixel

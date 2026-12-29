@@ -261,6 +261,19 @@ fn exact_alpha_test_refuses_missing_barycentric_register() {
 }
 
 #[test]
+fn exact_discard_with_inline_image_is_cataloged_as_fetch() {
+    let words = [
+        0x7e000280, 0x7e020281, 0xf0000908, 0x800, 0xbf8c3f70, 0x7c2212f0, 0xbf880003, 0xf800180f,
+        0x09080908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = catalog_inputs(&words, 9, [0, 0, 8, 0xc0000, 0, 0]).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384 | 2 | 16);
+    assert!(spv[5..].contains(&0x0007_005f));
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
 fn two_live_parameters_require_two_inputs() {
     let flat = [
         0xbefc0304, 0xc80a0002, 0xc80e0702, 0xf8001803, 0x0302, 0xbf810000,

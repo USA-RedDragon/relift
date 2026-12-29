@@ -54,7 +54,38 @@ fn pixel(case: Case) -> Vec<u32> {
     Isa::Ps5.lower(&p, &o).expect("lower alpha test")
 }
 
+const DISCARD_LOAD: &[u32] = &[
+    0x7e040208, 0x7e0a0281, 0x7e000209, 0x7c2200f0, 0xbf880007, 0xf0000d0a, 0x802, 5, 0xbf8c3f70,
+    0xf800180f, 0x0a090908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+fn load_pixel() -> Vec<u32> {
+    let p = Isa::Ps5
+        .decode_all(DISCARD_LOAD)
+        .expect("decode discard IMAGE_LOAD");
+    let mut o = Options::graphics(Stage::Pixel, 10, 0);
+    o.wave64 = true;
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    Isa::Ps5.lower(&p, &o).expect("lower discard IMAGE_LOAD")
+}
+
+fn emit(name: &str, spv: &[u32]) {
+    println!("static const uint32_t {name}[] = {{");
+    for row in spv.chunks(8) {
+        let row: Vec<_> = row.iter().map(|word| format!("0x{word:08x},")).collect();
+        println!("    {}", row.join(" "));
+    }
+    println!("}};");
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("load") {
+        emit("DiscardLoadCode", DISCARD_LOAD);
+        emit("DiscardLoad", &load_pixel());
+        return;
+    }
     for (name, case) in [
         ("DiscardBefore", Case::Before),
         ("DiscardAfter", Case::After),
@@ -62,11 +93,6 @@ fn main() {
         ("DiscardAll", Case::All),
         ("DiscardDepth", Case::Depth),
     ] {
-        println!("static const uint32_t {name}[] = {{");
-        for row in pixel(case).chunks(8) {
-            let row: Vec<_> = row.iter().map(|word| format!("0x{word:08x},")).collect();
-            println!("    {}", row.join(" "));
-        }
-        println!("}};");
+        emit(name, &pixel(case));
     }
 }

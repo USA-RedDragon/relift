@@ -1,4 +1,80 @@
 #include "pixel_discard_spv.inc"
+#include "pixel_discard_load_spv.inc"
+
+TEST(pm4_gfx10_catalog_discard_load)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { source = 0x4000, target = 0x8000 };
+    const uint32_t vs[] = { 0xbf810000u };
+    const rl_orbis_graphics rows[] = {
+        { DiscardLoadCode, DiscardLoad, sizeof DiscardLoadCode, sizeof DiscardLoad, 1, 10, 0xc0000, 0, 9, 64,
+          .requirements = RL_ORBIS_PS_DISCARD_LOAD },
+        { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 256 },
+    };
+    const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    memcpy(g_mem, DiscardLoadCode, sizeof DiscardLoadCode);
+    memcpy(g_mem + 64, vs, sizeof vs);
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 20 }, 4));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 256) >> 8, 0, 0, 2, 0x3f800000 }, 5));
+    const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
+                               0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C4, 0xA000, 0xA010, 0xC263 };
+    for (unsigned i = 0; i < sizeof state / sizeof *state; ++i) {
+        rl_orbis_pm4_space space = state[i] >= 0xC000 ? RL_PM4_UCONFIG : RL_PM4_CONTEXT;
+        CHECK(rl_orbis_pm4_set(p, space, state[i], (uint32_t[]){ 0 }, 1));
+    }
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA203, (uint32_t[]){ 0x40 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 9 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 1u << 23 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA08F, (uint32_t[]){ 15 }, 1));
+    const uint32_t image[] = { (BASE + source) >> 8, (3u << 30) | (56u << 20), 0x8003c003u,
+                               0x90000facu, 63, 0, 0, 0 };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, image, 8));
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[source / 4 + i] = 0x815aaaa5u;
+    g_mem[source / 4 + 64] = 0xc07f4000u;
+    g_mem[source / 4 + 68] = 0x103355aau;
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 },
+        .color[0] = { .image = { BASE + target, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    draw.color[0].rgb = (rl_orbis_equation){ VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_OP_ADD };
+    draw.color[0].alpha = draw.color[0].rgb;
+    const struct { uint32_t x, live, color; } cases[] = {
+        { 0, 0x3f800000, 0xc07f7f00u },
+        { 4, 0x3f800000, 0x103333aau },
+        { 16, 0x3f800000, 0 },
+        { UINT32_MAX, 0x3f800000, 0 },
+        { 0, 0, 0xffff0000u },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C14, (uint32_t[]){ cases[i].x, cases[i].live }, 2));
+        for (unsigned n = 0; n < 1024; n++)
+            g_mem[target / 4 + n] = 0xffff0000u;
+        if (!rl_orbis_draw_catalog(&catalog, p, &packet, &draw)) {
+            fprintf(stderr, "discard IMAGE_LOAD case %u: %s\n", i, p->error);
+            CHECK(false);
+        }
+        for (unsigned y = 0; y < 32; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                bool covered = x >= 8 && x < 24 && y >= 8 && y < 24;
+                CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[i].color : 0xffff0000u);
+            }
+    }
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0F, (uint32_t[]){ image[3] | (1u << 16) }, 1));
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "IMAGE_LOAD requires identity single-level RGBA8"));
+    CHECK_EQ(g_mem[target / 4 + 16 * 32 + 16], 0xffff0000u);
+    fprintf(stderr, "discard IMAGE_LOAD: exact 32x32 RGBA8 pixels in five cases on %s\n", rl_vkdev()->name);
+    rl_orbis_pm4_free(p);
+}
 
 TEST(pm4_gfx10_exact_discard)
 {

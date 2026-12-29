@@ -630,6 +630,10 @@ pub fn pixel_discard_candidate(p: &[Inst]) -> bool {
     tx::pixel_discard_candidate(p)
 }
 
+pub fn discard_load_2d_form(i: &Inst) -> bool {
+    tx::discard_load_2d_form(i)
+}
+
 pub fn lower_pixel_discard(p: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
     if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
         return Err(LowerError::Unsupported(

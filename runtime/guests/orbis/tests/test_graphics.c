@@ -650,7 +650,7 @@ TEST(orbis_graphics_global_span_boundaries)
 TEST(orbis_graphics_exact_discard_runtime)
 {
     const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };
-    const rl_orbis_graphics rows[] = {
+    rl_orbis_graphics rows[] = {
         { code, module, sizeof code, sizeof module, 1, 0, 0xc0000, 0, 9, 64,
           .requirements = RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS },
         { vs, module, sizeof vs, sizeof module, 3, 0, 0, 0, 0, 32, .source = 0 },
@@ -686,6 +686,14 @@ TEST(orbis_graphics_exact_discard_runtime)
     set(p, 0xA292, 1);
     reason = rl_orbis_graphics_select(&program, p, &pair);
     CHECK(reason && strstr(reason, "MSAA_ENABLE"));
+    set(p, 0xA292, 0);
+    rows[0].requirements |= RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
+    rows[0].user_sgprs = 8;
+    set(p, 0x2C0B, 16);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    if (reason)
+        fprintf(stderr, "discard IMAGE_LOAD catalog: %s\n", reason);
+    CHECK(!reason && pair.pixel == &rows[0]);
     rl_orbis_pm4_free(p);
 }
 

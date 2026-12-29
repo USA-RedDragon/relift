@@ -8618,10 +8618,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_live)
     submit_graphics(GFX_INDEXED_LIVE);
 }
 
-TEST(orbis_gfx10_submit_graphics_snapshot)
+static void submit_graphics_snapshot(bool with_discard)
 {
 #include "graphics_spv.inc"
 #include "pixel_snapshot_spv.inc"
+#include "pixel_discard_load_spv.inc"
     CHECK_EQ(Pixel[0], 0x07230203u);
     static const uint32_t vs[] = {
         0x36020081, 0x2c040081, 0x4c020280, 0x4c040480, 0x360202ff, 0xffc00000, 0x360404ff, 0xffc00000,
@@ -8655,6 +8656,8 @@ TEST(orbis_gfx10_submit_graphics_snapshot)
         { vs, Vertex, sizeof vs, sizeof Vertex, 3, 0, 0x8F0000, 0, 0, 32, .source = SHADER },
         { ps, SnapshotPixel0, sizeof ps, sizeof SnapshotPixel0, 1, 3, 0x2C0000, 0, 4, 64,
           .dx10_clamp_key = 2, .pixel_loads = loads, .pixel_load_count = 1 },
+        { DiscardLoadCode, DiscardLoad, sizeof DiscardLoadCode, sizeof DiscardLoad, 1, 10, 0xC0000, 0, 9, 64,
+          .requirements = RL_ORBIS_PS_DISCARD_LOAD, .source = SHADER + 0x400 },
     };
     rl_orbis_indirect proof = { .row = 1, .version = 7 };
     rl_orbis_segment segs[2];
@@ -8670,7 +8673,7 @@ TEST(orbis_gfx10_submit_graphics_snapshot)
     p.entry = CODE + 0x500;
     p.gfx10 = true;
     p.graphics = rows;
-    p.graphics_count = 2;
+    p.graphics_count = with_discard ? 3 : 2;
     p.indirect = &proof;
     T_SCOPED_DIR(dir);
     CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
@@ -8684,6 +8687,8 @@ TEST(orbis_gfx10_submit_graphics_snapshot)
     memcpy(memory + (WORDS - DATA), commands, sizeof commands);
     memcpy(memory + (SHADER - DATA), vs, sizeof vs);
     memcpy(memory + (SHADER - DATA) + 0x200, ps, sizeof ps);
+    if (with_discard)
+        memcpy(memory + (SHADER - DATA) + 0x400, DiscardLoadCode, sizeof DiscardLoadCode);
     memcpy(memory + 0xB00, (uint32_t[]){ 0x3f800000 }, 4);
     memcpy(memory + 0x64, (uint32_t[]){ 0x534E4150u }, 4);
     memory[0x48] = memory[0x4C] = 1;
@@ -8698,7 +8703,7 @@ TEST(orbis_gfx10_submit_graphics_snapshot)
         memcpy(memory + 0xB00 + offset + 32, (uint32_t[]){ 18 | (1u << 27), 0, 0, 0 }, 16);
         memcpy(memory + (address - DATA), &texels[i], 4);
     }
-    for (unsigned n = 0; n <= 4; n++) {
+    for (unsigned n = with_discard ? 1 : 0; n <= (with_discard ? 1u : 4u); n++) {
         rows[1].requirements = RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_NO_LIVE_INPUTS;
         rows[1].spv = cases[n].spv;
         rows[1].spv_bytes = cases[n].bytes;
@@ -8726,6 +8731,10 @@ TEST(orbis_gfx10_submit_graphics_snapshot)
         if (rc != 33)
             fprintf(stderr, "snapshot %u images: %s\n", n, out);
         CHECK_EQ(rc, 33);
+        if (with_discard) {
+            printf("PS snapshot with discard catalog: exact version 7 RGBA8 pixel\n");
+            return;
+        }
         const char *prefix = "PS snapshot device: ";
         const char *device = strstr(out, prefix);
         CHECK(device);
@@ -8764,6 +8773,16 @@ TEST(orbis_gfx10_submit_graphics_snapshot)
         }
     }
     printf("PS snapshot: exact RGBA8 with zero through four images\n");
+}
+
+TEST(orbis_gfx10_submit_graphics_snapshot)
+{
+    submit_graphics_snapshot(false);
+}
+
+TEST(orbis_gfx10_submit_graphics_snapshot_with_discard_catalog)
+{
+    submit_graphics_snapshot(true);
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)

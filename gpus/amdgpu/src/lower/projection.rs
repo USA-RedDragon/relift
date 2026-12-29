@@ -343,7 +343,7 @@ fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>
                 edge(join, state)?;
             }
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
-            "EXP" | "IMAGE_SAMPLE" | "S_INST_PREFETCH" if discard.is_some() => (),
+            "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "S_INST_PREFETCH" if discard.is_some() => (),
             _ => state.step(i)?,
         }
         edge(k + 1, state)?;
