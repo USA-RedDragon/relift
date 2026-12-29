@@ -6,24 +6,27 @@ use std::ops::Range;
 pub(super) fn packed(
     i: &Inst,
     slot: u32,
+    count: u32,
     reads: &mut raw::Reads,
     defined: &mut [bool; 256],
     vertex: &mut Vec<Inst>,
 ) -> Res<()> {
     let args = i.raw[1];
-    if slot >= 3 || args & !0xff00 != ((23 + slot) << 24 | (2 + slot) << 16) {
+    if slot >= count || args & !0xff00 != ((8 + 5 * count + slot) << 24 | (2 + slot) << 16) {
         return unsupported(i, "NGG packed fetch slot");
     }
     let check = Isa::Ps5
         .decode(&[i.raw[0], (args & 0xffffff) | 0x80000005])
         .expect("direct index");
-    let (_, dst) = indexed(&check, 7)?;
-    if slot < 2 && [0, 5, 8].iter().any(|r| dst.contains(r)) || !reads.consume(&check, defined)? {
+    let (_, dst) = indexed(&check, (1 << count) - 1)?;
+    if slot + 1 < count && [0, 5, 8].iter().any(|r| dst.contains(r))
+        || !reads.consume(&check, defined)?
+    {
         return unsupported(i, "NGG packed fetch overwrites index");
     }
     vertex.push(
         Isa::Ps5
-            .decode(&[0xbeea0300 | (20 + slot)])
+            .decode(&[0xbeea0300 | (8 + 4 * count + slot)])
             .expect("s_mov_b32 vcc_lo, selector"),
     );
     vertex.push(

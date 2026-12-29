@@ -1815,13 +1815,17 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     continue;
                 }
                 uint32_t expected = kind == 1 ? 0xFFFF00FFu : kind == 3 && x % 2 ? 0x3F000000 : 0x3F800000;
-                if (rl_ld32(mem, DATA + 0x64) == 6)
+                if (rl_ld32(mem, DATA + 0x64) == 7)
+                    expected = UINT32_MAX;
+                else if (rl_ld32(mem, DATA + 0x64) == 8)
+                    expected = 0xFFFF0000u;
+                else if (rl_ld32(mem, DATA + 0x64) == 6)
                     expected = x >= 3 && x < 8 && y >= 2 && y < 13 ? 0xFFFF00FFu : 0;
                 else if (rl_ld32(mem, DATA + 0x64) == 5)
                     expected = 0;
                 else if (rl_ld32(mem, DATA + 0x64) == 4)
                     expected = x < 8 ? 0 : 0xFFFF00FFu;
-                else if (rl_ld32(mem, DATA + 0x64) == 3)
+                else if (rl_ld32(mem, DATA + 0x64) == 3 || rl_ld32(mem, DATA + 0x64) == 9)
                     expected = 0xFF0000FFu;
                 else if (rl_ld32(mem, DATA + 0x64) == 2)
                     expected = 0xFF00FF00u;
@@ -1944,6 +1948,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             }
         }
     }
+    if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x64) >= 7)
+        fprintf(stderr, "NGG table device: %s\n", rl_vkdev_active_name());
     c->r[RL_X64_RDI] = done ? 33 : 34;
     CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
     return rl_guest_fatal(c, "test", "_exit returned");
@@ -5491,8 +5497,15 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_TABLES) {
+        {
 #include "ngg_tables.inc"
-        flat[0] = graphics[0];
+            flat[0] = graphics[0];
+        }
+        flat[1].source = SHADER + 0x300;
+        const uint32_t pixel_pc = flat[1].source >> 8;
+        CHECK_EQ(commands[13], (SHADER + 0x200) >> 8);
+        memcpy(g_data + (WORDS - DATA) + 13 * 4, &pixel_pc, 4);
+        memcpy(g_data + (SHADER - DATA) + 0x300, ps, sizeof ps);
         memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
         const uint32_t tables[] = {
             0xC0057600, 0x8B, (3u << 16) | 8, DATA + 0xC00, 0, DATA + 0xC80, 0,
@@ -5530,6 +5543,60 @@ static void submit_graphics(enum graphics_feature feature)
         g_data[0x64] = 3;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         fprintf(stderr, "NGG table XYZ/XY/XYZW offsets 4/8/12: magenta, collapsed, red\n");
+        const rl_orbis_graphics original = flat[0];
+        for (unsigned n = 1; n <= 4; n *= 2) {
+            if (n == 1) {
+#include "ngg_tables_1.inc"
+                flat[0] = graphics[0];
+            } else if (n == 2) {
+#include "ngg_tables_2.inc"
+                flat[0] = graphics[0];
+            } else {
+#include "ngg_tables_4.inc"
+                flat[0] = graphics[0];
+            }
+            CHECK(flat[0].code_bytes <= 0x300);
+            memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
+            uint32_t words[4] = { 0 };
+            words[n - 1] = attrs[0];
+            for (unsigned i = 1; i < n; i++) {
+                const unsigned offset = 4 * (i + 1);
+                const unsigned start = 0xD24 + 48 * (i - 1);
+                uint32_t desc[] = { DATA + start - offset, 16 << 16, 3, 0x11000000 };
+                memcpy(g_data + 0xC00 + 16 * i, desc, sizeof desc);
+                words[n - 1 - i] = i | (77 << 7) | (offset << 14);
+                memset(g_data + start, 0, 48);
+            }
+            memcpy(g_data + 0xC80, words, sizeof words);
+            for (unsigned c = 0; c < (n == 4 ? 3u : 1u); c++) {
+                const float color[] = { 1, 0, 0, 1 };
+                if (n > 1) {
+                    memset(g_data + 0xD24, 0, 12);
+                    memset(g_data + 0xD54, 0, 12);
+                    memcpy(g_data + 0xD24 + c * 48, color, sizeof color);
+                }
+                g_data[0x64] = n == 1 ? 7 : n == 2 ? 9 : c == 0 ? 3 : c == 1 ? 2 : 8;
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "%s", out);
+                CHECK_EQ(rc, 33);
+                if (g_data[0x64] >= 7) {
+                    const char *device = strstr(out, "NGG table device: ");
+                    CHECK(device != NULL);
+                    size_t len = strcspn(device, "\r\n");
+                    CHECK(len > strlen("NGG table device: "));
+                    fprintf(stderr, "%.*s (%u fetches)\n", (int)len, device, n);
+                }
+            }
+        }
+        fprintf(stderr, "NGG tables 1/2/4: white, red, independent red/green/blue\n");
+        flat[0] = original;
+        memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
+        memcpy(g_data + 0xC00, descriptors, sizeof descriptors);
+        memcpy(g_data + 0xC80, attrs, sizeof attrs);
+        memcpy(g_data + 0xD00, stream, sizeof stream);
+        memset(g_data + 0xD44, 0, 4);
+        g_data[0x64] = 3;
         const uint32_t last[] = { 0xC0016900, 0x205, 1u << 19 };
         memcpy(regs + sizeof tables, last, sizeof last);
         memcpy(regs + sizeof tables + sizeof last, commands + prefix, 44);

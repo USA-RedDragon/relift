@@ -8,38 +8,55 @@ use std::fmt;
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct Tables {
-    words: [u32; 3],
+    pub(super) count: u32,
+    words: [u32; 4],
     selectors: [u16; 4],
 }
 
 impl fmt::Display for Tables {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let [a, b, c] = self.words;
         let [x, y, z, w] = self.selectors;
         write!(
             f,
-            "{{ .version = 1, .attr_pair = 2, .desc_pair = 0, .count = 3, .attr_word = {{ {a}, {b}, {c} }}, .dst_sel = {{ {x}, {y}, {z}, {w} }} }}"
-        )
+            "{{ .version = 1, .attr_pair = 2, .desc_pair = 0, .count = {}, .attr_word = {{ ",
+            self.count
+        )?;
+        for (i, word) in self.words[..self.count as usize].iter().enumerate() {
+            if i != 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "{word}")?;
+        }
+        write!(f, " }}, .dst_sel = {{ {x}, {y}, {z}, {w} }} }}")
     }
 }
 
 fn check(plan: &FetchPlan) -> Result<Tables, String> {
-    if plan.reads.len() != 5 || plan.fetches.len() != 3 {
-        return Err("NGG table read or fetch count".into());
+    let count = plan.fetches.len() as u32;
+    let layout: &[(u32, u32)] = match count {
+        1 | 2 | 4 => &[(0, count)],
+        3 => &[(0, 2), (8, 1)],
+        _ => return Err("NGG table requires one to four fetches".into()),
+    };
+    if plan.reads.len() != layout.len() + count as usize {
+        return Err("NGG table read count".into());
     }
-    for (read, (offset, words)) in plan.reads.iter().zip([(0, 2), (8, 1)]) {
+    for (read, &(offset, words)) in plan.reads.iter().zip(layout) {
         if read.root != 10 || read.offset != offset || read.words != words || read.dynamic.is_some()
         {
             return Err("NGG attribute table layout".into());
         }
     }
     let mut table = Tables {
-        words: [0; 3],
+        count,
+        words: [0; 4],
         selectors: [0; 4],
     };
+    let mut seen = 0;
     for (i, fetch) in plan.fetches.iter().enumerate() {
-        let desc = plan.reads[i + 2];
-        if fetch.descriptor_read != i + 2
+        let ordinal = i + layout.len();
+        let desc = plan.reads[ordinal];
+        if fetch.descriptor_read != ordinal
             || fetch.descriptor_word != 0
             || desc.root != 8
             || desc.offset != 0
@@ -48,11 +65,15 @@ fn check(plan: &FetchPlan) -> Result<Tables, String> {
             return Err("NGG descriptor table layout".into());
         }
         let base = desc.dynamic.ok_or("NGG missing attribute selector")?;
-        table.words[i] = match (base.read, base.word) {
-            (0, w @ 0..=1) => w,
-            (1, 0) => 2,
-            _ => return Err("NGG attribute selector origin".into()),
-        };
+        let &(offset, width) = layout
+            .get(base.read)
+            .ok_or("NGG attribute selector origin")?;
+        let word = offset / 4 + base.word;
+        if base.word >= width || word >= count || seen & (1 << word) != 0 {
+            return Err("NGG table attribute word outside count or repeated".into());
+        }
+        seen |= 1 << word;
+        table.words[i] = word;
         let field = |f: Field, shift, mask, scale| {
             f.read == base.read
                 && f.word == base.word
@@ -113,7 +134,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 return Err("NGG table fetch form".into());
             }
             let n = slot as u32;
-            let args = (i.raw[1] & 0xff00) | ((2 + n) << 16) | ((23 + n) << 24);
+            let args = (i.raw[1] & 0xff00) | ((2 + n) << 16) | ((8 + 5 * table.count + n) << 24);
             body.push(
                 Isa::Ps5
                     .decode(&[i.raw[0], args])
@@ -124,7 +145,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             body.push(i);
         }
     }
-    if slot != 3 {
+    if slot != table.count as usize {
         return Err("NGG table fetch order".into());
     }
     Ok((table, body))

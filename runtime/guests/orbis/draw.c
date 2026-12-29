@@ -1455,7 +1455,7 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
                       const uint32_t *abi, uint64_t *base, uint32_t *bytes)
 {
     uint32_t mask = s->raw_quads;
-    if ((s->stage != 2 && s->stage != 3) || (mask >> (s->tables ? 3 : s->user_sgprs / 4)) || (s->stage == 3 && !(mask & (mask - 1))))
+    if ((s->stage != 2 && s->stage != 3) || (mask >> (s->tables ? s->tables->count : s->user_sgprs / 4)) || (s->stage == 3 && !(mask & (mask - 1))))
         return rl_orbis_pm4_fail(p, k, "V# mask requires complete NGG or multiple legacy VS user quads");
     if (s->raw_base_lshift || s->raw_size_rshift || s->raw_size_lshift)
         return rl_orbis_pm4_fail(p, k, "V# shifts unsupported for multiple descriptors");
@@ -1474,7 +1474,8 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
         if (s->formatted_fetch && !formatted_span(p, k, &abi[lo], &n))
             return false;
         if (s->tables) {
-            uint32_t selector = abi[12 + i], offset = abi[15 + i];
+            unsigned nattrs = s->tables->count;
+            uint32_t selector = abi[4 * nattrs + i], offset = abi[5 * nattrs + i];
             if (selector > 1)
                 return rl_orbis_pm4_fail(p, k, "NGG table index selector");
             if (abi[lo + 2] < (selector ? 1u : 3u))
@@ -1583,12 +1584,20 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
     if (!t || t->version != 1)
         return rl_orbis_pm4_fail(p, k, "NGG table version");
-    const uint32_t *word = t->attr_word;
-    if (t->attr_pair != 2 || t->desc_pair || t->count != 3 || word[0] >= 3 || word[1] >= 3 || word[2] >= 3 ||
-        word[0] == word[1] || word[1] == word[2] || word[0] == word[2] ||
-        s->stage != 2 || s->user_sgprs != 4 || s->raw_quads != 7 || s->raw_pair != 1 || s->raw_size_word != 3 ||
+    unsigned n = t->count;
+    if (!n || n > 4)
+        return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
+    if (t->attr_pair != 2 || t->desc_pair || s->stage != 2 || s->user_sgprs != 4 ||
+        s->raw_quads != (1u << n) - 1 || s->raw_pair != 1 || s->raw_size_word != 3 ||
         !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || s->raw_base_lshift || s->raw_size_lshift || s->raw_size_rshift)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata");
+    unsigned seen = 0;
+    for (unsigned i = 0; i < n; i++) {
+        unsigned word = t->attr_word[i];
+        if (word >= n || (seen & (1u << word)))
+            return rl_orbis_pm4_fail(p, k, "NGG table metadata has an out-of-range or repeated attribute word");
+        seen |= 1u << word;
+    }
     unsigned reg = 0x2C8C - p->profile->ranges[RL_PM4_SH].first;
     for (unsigned i = 0; i < 4; i++) {
         if (t->dst_sel[i] > 4095)
@@ -1597,17 +1606,19 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
             return rl_orbis_pm4_fail(p, k, "NGG table missing user pair");
     }
     uint64_t attr = abi[2] | ((uint64_t)abi[3] << 32), desc = abi[0] | ((uint64_t)abi[1] << 32);
-    if (attr > (UINT64_C(1) << 48) - 12 || desc >= (UINT64_C(1) << 48))
+    unsigned attr_bytes = 4 * n;
+    if (attr > (UINT64_C(1) << 48) - attr_bytes || desc >= (UINT64_C(1) << 48))
         return rl_orbis_pm4_fail(p, k, "NGG table address");
-    uint32_t words[3], quads[3][4], slot[3], packed[36];
-    if (!snapshot_read(p, k, d, "NGG table", attr, 0, 8, words) || !snapshot_read(p, k, d, "NGG table", attr, 8, 4, words + 2))
+    uint32_t words[4], quads[4][4], slot[4], packed[36];
+    if (!snapshot_read(p, k, d, "NGG table", attr, 0, n == 3 ? 8 : attr_bytes, words) ||
+        (n == 3 && !snapshot_read(p, k, d, "NGG table", attr, 8, 4, words + 2)))
         return false;
     memcpy(packed, abi, sizeof packed);
-    for (unsigned i = 0; i < 3; i++) {
+    for (unsigned i = 0; i < n; i++) {
         uint32_t a = words[t->attr_word[i]];
         slot[i] = a & 31;
         uint64_t address = desc + 16 * slot[i];
-        if (address < attr + 12 && attr < address + 16)
+        if (address < attr + attr_bytes && attr < address + 16)
             return rl_orbis_pm4_fail(p, k, "NGG table descriptor overlaps attributes");
         unsigned j = 0;
         while (j < i && slot[j] != slot[i])
@@ -1619,8 +1630,8 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
         uint32_t format = (a >> 7) & 127;
         if (format)
             v[3] = (v[3] & 0xFFF80000) | (format << 12) | t->dst_sel[(a >> 5) & 3];
-        packed[12 + i] = (a >> 26) & 1;
-        packed[15 + i] = (a >> 14) & 4095;
+        packed[4 * n + i] = (a >> 26) & 1;
+        packed[5 * n + i] = (a >> 14) & 4095;
     }
     if (!raw_window(p, k, d, s, packed, bytes))
         return false;

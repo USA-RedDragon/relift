@@ -25,19 +25,21 @@ static void set(rl_orbis_pm4 *p, unsigned reg, uint32_t value)
 }
 
 enum { ATTR = 0x400000, DESC = 0x404000 };
-static uint32_t attrs[3], slots[32][4];
+static uint32_t attrs[4], slots[32][4];
 static unsigned calls, fail_call;
 static uint64_t addresses[5];
+static size_t read_sizes[5];
 
 static bool read_table(uint64_t address, void *out, size_t size)
 {
     if (calls >= 5)
         return false;
+    read_sizes[calls] = size;
     addresses[calls++] = address;
     if (calls == fail_call)
         return false;
-    if (address == ATTR && size == 8)
-        memcpy(out, attrs, 8);
+    if (address == ATTR && (size == 4 || size == 8 || size == 16))
+        memcpy(out, attrs, size);
     else if (address == ATTR + 8 && size == 4)
         memcpy(out, attrs + 2, 4);
     else if (address >= DESC && address < DESC + sizeof slots && !(address % 16) && size == 16)
@@ -223,6 +225,44 @@ TEST(orbis_graphics_ordered_vertex_tables)
     table_case(p, &d, &s, ATTR, DESC, "overlaps active attachment");
     d.depth.image.address = ATTR;
     table_case(p, &d, &s, ATTR, DESC, "overlaps depth");
+    d.depth.test = false;
+    d.depth.image = (rl_orbis_attachment){ 0 };
+    for (unsigned n = 1; n <= 4; n *= 2) {
+        t.count = n;
+        s.raw_quads = (1u << n) - 1;
+        for (unsigned i = 0; i < n; i++) {
+            t.attr_word[i] = n - 1 - i;
+            attrs[i] = i | (74u << 7) | (i << 16) | ((i & 1) << 26);
+            memcpy(slots[i], slots[31], 16);
+        }
+        uint32_t abi[36] = { DESC, 0, ATTR, 0 }, bytes = 0;
+        calls = 0;
+        p->error[0] = 0;
+        CHECK(rl_orbis_draw_window(p, &k, &d, &s, abi, &bytes));
+        CHECK_EQ(calls, n + 1);
+        CHECK_EQ(addresses[0], ATTR);
+        CHECK_EQ(read_sizes[0], 4 * n);
+        CHECK_EQ(bytes, 36 + 4 * (n - 1));
+        for (unsigned i = 0; i < n; i++) {
+            unsigned word = t.attr_word[i];
+            CHECK_EQ(addresses[i + 1], DESC + word * 16);
+            CHECK_EQ(abi[4 * n + i], word & 1);
+            CHECK_EQ(abi[5 * n + i], 4 * word);
+        }
+        t.attr_word[n - 1] = n;
+        table_case(p, &d, &s, ATTR, DESC, "out-of-range or repeated attribute word");
+        CHECK_EQ(calls, 0);
+        if (n > 1) {
+            t.attr_word[n - 1] = t.attr_word[0];
+            table_case(p, &d, &s, ATTR, DESC, "out-of-range or repeated attribute word");
+            CHECK_EQ(calls, 0);
+        }
+    }
+    for (unsigned n = 0; n <= 5; n += 5) {
+        t.count = n;
+        table_case(p, &d, &s, ATTR, DESC, "requires one to four attributes");
+        CHECK_EQ(calls, 0);
+    }
     rl_orbis_pm4_free(p);
 }
 

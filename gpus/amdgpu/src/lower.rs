@@ -252,22 +252,28 @@ pub fn lower_ngg_window(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, false)
+    ngg::lower(program, options, None)
 }
 
-/// Lower a normalized three-fetch NGG stream, never an unproved guest stream.
-/// The caller proves the fetch slice and packs three descriptors, three
-/// instance selectors and three byte offsets in ABI words 0..18. Fetch i
-/// has index placeholder v0, merged quad 2+i and offset register s(23+i).
+/// Lower a normalized NGG stream, never an unproved guest stream.
+/// The caller proves N fetches and packs N descriptors, N instance selectors and
+/// N byte offsets in ABI words 0..6N. Fetch i uses index placeholder v0, merged
+/// quad 2+i and offset register s(8+5N+i).
 pub fn lower_ngg_packed(
     program: &[Inst],
     options: &Options,
+    count: u32,
 ) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
     if options.stage != Stage::Geometry || options.user_sgprs != 4 {
         return Err(LowerError::Unsupported("NGG packed table launch".into()));
     }
+    if !(1..=4).contains(&count) {
+        return Err(LowerError::Unsupported(
+            "NGG packed table requires one to four fetches".into(),
+        ));
+    }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, true)
+    ngg::lower(program, options, Some(count))
 }
 
 fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), LowerError> {

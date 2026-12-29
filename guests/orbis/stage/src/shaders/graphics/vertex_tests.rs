@@ -424,6 +424,103 @@ fn table_program() -> [u32; 125] {
     ]
 }
 
+fn sized_table(count: usize) -> Vec<u32> {
+    let p = table_program();
+    let mut code = p[..15].to_vec();
+    code.push(0x7e1c0280);
+    code.extend([0xf4000405 | (count.trailing_zeros() << 18), 0xfa000000]);
+    code.extend_from_slice(&p[19..24]);
+    for slot in 0..count {
+        let mut fetch = p[24..51].to_vec();
+        fetch.extend_from_slice(&p[61..65]);
+        for n in [0, 5, 12, 17, 27] {
+            fetch[n] += (count - 1 - slot) as u32;
+        }
+        if slot != 0 {
+            fetch[29] = 0xe00c2000;
+            fetch[30] = 0x1a011000 + ((count - slot - 1) as u32 * 0x400);
+        }
+        code.extend(fetch);
+    }
+    code.extend_from_slice(&p[117..122]);
+    *code.last_mut().unwrap() = match count {
+        1 => 0x0f0f0f0f,
+        2 => 0x13121110,
+        4 => 0x1b101418,
+        _ => unreachable!(),
+    };
+    code.extend([0xf8000213, 0xffff0b0a, 0xbf810000]);
+    code
+}
+
+#[test]
+fn ngg_table_counts() {
+    for (count, order, fixture) in [
+        (
+            1,
+            "0",
+            include_str!("../../../../../../runtime/guests/orbis/tests/ngg_tables_1.inc"),
+        ),
+        (
+            2,
+            "1, 0",
+            include_str!("../../../../../../runtime/guests/orbis/tests/ngg_tables_2.inc"),
+        ),
+        (
+            4,
+            "3, 2, 1, 0",
+            include_str!("../../../../../../runtime/guests/orbis/tests/ngg_tables_4.inc"),
+        ),
+    ] {
+        let mut code = sized_table(count);
+        let mut catalog = ngg_catalog(&code, 4, 2).unwrap();
+        assert_eq!(catalog.entries.len(), 2);
+        assert!(
+            catalog
+                .entries
+                .keys()
+                .all(|k| k.raw_quads == (1 << count) - 1)
+        );
+        catalog.entries.retain(|k, _| k.wave == 32);
+        let mut row = String::new();
+        catalog.emit(&mut row).unwrap();
+        assert!(row.contains(&format!(".count = {count}, .attr_word = {{ {order} }}")));
+        assert!(row.contains(".formatted_fetch = 2, .tables = &ps_tables0,"));
+        assert_eq!(row, fixture);
+        code[16] ^= 0x40000;
+        assert!(ngg_catalog(&code, 4, 2).is_err());
+    }
+}
+
+#[test]
+fn ngg_rejects_missing_repeated_or_out_of_range_attribute_words() {
+    let refuse = |code: &[u32], reason: &str| {
+        let error = ngg_catalog(code, 4, 2).err().expect("refusal");
+        assert!(error.contains(reason), "expected {reason}; got {error}");
+    };
+    let code = sized_table(4);
+    let fetch = |slot: usize| 23 + 31 * slot;
+    let mut missing = code.clone();
+    missing.drain(fetch(3)..fetch(4));
+    refuse(&missing, "attribute read width does not match fetch count");
+    for word in [3, 4] {
+        let mut bad = code.clone();
+        for i in [0, 5, 12, 17, 27] {
+            let at = fetch(1) + i;
+            bad[at] = (bad[at] & !255) | (16 + word);
+        }
+        let error = ngg_catalog(&bad, 4, 2).err().expect("refusal");
+        assert!(error.contains("Order"), "attribute word {word}: {error}");
+    }
+    let mut five = code.clone();
+    five.splice(fetch(4)..fetch(4), code[fetch(0)..fetch(1)].iter().copied());
+    refuse(&five, "requires one to four fetches");
+    let mut zero = sized_table(1);
+    zero.drain(fetch(0)..fetch(1));
+    let error = super::tables::normalize(&zero, 4).err().expect("refusal");
+    assert!(error.contains("requires one to four fetches"), "{error}");
+}
+
 #[test]
 fn ngg_table_permutations() {
     let fields = [

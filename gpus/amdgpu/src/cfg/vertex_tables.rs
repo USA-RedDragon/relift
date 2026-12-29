@@ -54,6 +54,8 @@ pub enum FetchError {
     Control,
     Root,
     Order,
+    Count,
+    AttributeCount,
     Descriptor,
     Mask,
     Exec,
@@ -69,7 +71,11 @@ pub enum FetchError {
 use FetchError::*;
 impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Count => f.write_str("requires one to four fetches"),
+            AttributeCount => f.write_str("attribute read width does not match fetch count"),
+            _ => write!(f, "{self:?}"),
+        }
     }
 }
 impl std::error::Error for FetchError {}
@@ -130,7 +136,12 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
         reads: Vec::new(),
         exec,
     };
-    let mut fetches = Vec::new();
+    let count = g.nodes[first..]
+        .iter()
+        .filter(|x| x.inst.name().starts_with("BUFFER_LOAD_FORMAT_"))
+        .count();
+    require((1..=4).contains(&count), Count)?;
+    let mut fetches = Vec::with_capacity(count);
     for (at, x) in g.nodes.iter().enumerate().skip(first) {
         match x.inst.name() {
             s if s.starts_with("S_LOAD_DWORD") => t.load(at, user_base)?,
@@ -138,13 +149,19 @@ pub fn trace_fetches(g: &Graph, user_base: u8, user_count: u8) -> Result<Option<
             _ => {}
         }
     }
-    require(t.reads.len() == 5 && fetches.len() == 3, Order)?;
+    let attrs = t.reads.iter().take_while(|r| r.dynamic.is_none());
+    let expected = attrs
+        .enumerate()
+        .flat_map(|(i, r)| (0..r.words).map(move |w| (i, w)))
+        .collect::<Vec<_>>();
+    require(expected.len() == fetches.len(), AttributeCount)?;
     let mut order = fetches
         .iter()
         .map(|f| (f.index.read, f.index.word))
         .collect::<Vec<_>>();
     order.sort_unstable();
-    require(order == [(0, 0), (0, 1), (1, 0)], Order)?;
+    require(order == expected, Order)?;
+    require(t.reads.len() == t.attribute_reads() + fetches.len(), Order)?;
     t.closed(&fetches)?;
     Ok(Some(FetchPlan {
         remove: t.used.into_iter().collect(),
@@ -191,6 +208,12 @@ impl Trace<'_> {
             Wait,
         )
     }
+    fn attribute_reads(&self) -> usize {
+        self.reads
+            .iter()
+            .take_while(|r| r.dynamic.is_none())
+            .count()
+    }
     fn attribute(&self, at: usize, reg: u8, shift: u32, mask: u32, scale: u32) -> Result<Field> {
         let Write { node, word } = self.d.before(at, Scalar(reg)) else {
             return Err(Order);
@@ -198,7 +221,7 @@ impl Trace<'_> {
         let read = self
             .reads
             .iter()
-            .take(2)
+            .take_while(|r| r.dynamic.is_none())
             .position(|r| r.at == node)
             .ok_or(Order)?;
         require(u32::from(word) < self.reads[read].words, Order)?;
@@ -224,13 +247,14 @@ impl Trace<'_> {
     fn load(&mut self, at: usize, base: u8) -> Result<()> {
         let i = self.inst(at);
         let idx = self.reads.len();
-        let (op, root, offset, words) = match idx {
-            0 => ("S_LOAD_DWORDX2", base + 2, 0, 2),
-            1 => ("S_LOAD_DWORD", base + 2, 8, 1),
-            2..=4 => ("S_LOAD_DWORDX4", base, 0, 4),
+        let (root, offset, words) = match (idx, i.name()) {
+            (0, "S_LOAD_DWORD") => (base + 2, 0, 1),
+            (0, "S_LOAD_DWORDX2") => (base + 2, 0, 2),
+            (0, "S_LOAD_DWORDX4") => (base + 2, 0, 4),
+            (1, "S_LOAD_DWORD") if self.reads[0].words == 2 => (base + 2, 8, 1),
+            (1.., "S_LOAD_DWORDX4") => (base, 0, 4),
             _ => return Err(Order),
         };
-        require(i.name() == op, Order)?;
         require(
             i.field("SBASE") == Some(u32::from(root) / 2)
                 && [root, root + 1]
@@ -243,7 +267,7 @@ impl Trace<'_> {
             Offset,
         )?;
         let r = i.raw[1] >> 25;
-        let dynamic = if idx < 2 {
+        let dynamic = if root == base + 2 {
             require(r == 125, Offset)?;
             None
         } else {
@@ -377,7 +401,7 @@ impl Trace<'_> {
             matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e000ff == 0,
             Unsupported,
         )?;
-        let descriptor_read = ordinal + 2;
+        let descriptor_read = ordinal + self.attribute_reads();
         let read = *self.reads.get(descriptor_read).ok_or(Order)?;
         let base = self.reg(at, "SRSRC")? * 4;
         require(base <= 104, Descriptor)?;

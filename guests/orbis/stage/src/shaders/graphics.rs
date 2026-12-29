@@ -486,7 +486,7 @@ impl Catalog {
             {
                 let (table, body) = tables::normalize(&code, inputs)?;
                 tables = Some(table);
-                relift_gpu_amdgpu::lower::lower_ngg_packed(&body, &options)
+                relift_gpu_amdgpu::lower::lower_ngg_packed(&body, &options, table.count)
             } else {
                 relift_gpu_amdgpu::lower::lower_ngg_window(&program, &options)
             }

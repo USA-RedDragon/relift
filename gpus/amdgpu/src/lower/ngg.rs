@@ -124,7 +124,11 @@ fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
     unsupported(i, "NGG lane packing or undefined vertex input")
 }
 
-pub(super) fn lower(p: &[Inst], o: &Options, packed: bool) -> Res<(Vec<u32>, Option<RawWindow>)> {
+pub(super) fn lower(
+    p: &[Inst],
+    o: &Options,
+    packed: Option<u32>,
+) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
         || o.workgroup.is_some()
         || o.user_sgprs > 32
@@ -150,7 +154,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, packed: bool) -> Res<(Vec<u32>, Opt
     let mut parameters = 0u32;
     let mut reads = raw::Reads::default();
     let mut skip = 0;
-    let users = if packed { 18 } else { o.user_sgprs };
+    let users = packed.map_or(o.user_sgprs, |count| 6 * count);
     let mut slot = 0;
     for (n, i) in p.iter().enumerate() {
         if n < skip {
@@ -163,7 +167,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, packed: bool) -> Res<(Vec<u32>, Opt
                 }
                 let (window, len) = match raw::direct(&p[n..], users)? {
                     Some(w) => (w, 0),
-                    None if packed => return unsupported(i, "NGG missing packed V#"),
+                    None if packed.is_some() => return unsupported(i, "NGG missing packed V#"),
                     None => raw::descriptor(&p[n..], o.user_sgprs, &mut defined)?,
                 };
                 reads.window = Some(window);
@@ -186,12 +190,12 @@ pub(super) fn lower(p: &[Inst], o: &Options, packed: bool) -> Res<(Vec<u32>, Opt
                     continue;
                 }
             }
-            if packed {
+            if let Some(count) = packed {
                 match i.name() {
                     "BUFFER_LOAD_FORMAT_XY"
                     | "BUFFER_LOAD_FORMAT_XYZ"
                     | "BUFFER_LOAD_FORMAT_XYZW" => {
-                        formatted::packed(i, slot, &mut reads, &mut defined, &mut vertex)?;
+                        formatted::packed(i, slot, count, &mut reads, &mut defined, &mut vertex)?;
                         slot += 1;
                         suffix = vertex.len();
                         continue;
@@ -289,7 +293,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, packed: bool) -> Res<(Vec<u32>, Opt
                 {
                     return unsupported(i, "NGG lane packing or primitive grouping observable");
                 }
-                if packed && slot != 3 {
+                if packed.is_some_and(|count| slot != count) {
                     return unsupported(i, "NGG packed table fetch count");
                 }
                 let spv = tx::lower(&vertex, &Options::graphics(Stage::Vertex, users, 0))?;

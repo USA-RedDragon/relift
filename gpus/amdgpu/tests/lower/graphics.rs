@@ -577,8 +577,8 @@ fn ngg_packed_indexed_fetches() {
     ];
     let o = Options::graphics(Stage::Geometry, 4, 0);
     let program = Isa::Ps5.decode_all(&code).unwrap();
-    let (spv, _) = lower_ngg_packed(&program, &o).unwrap();
-    let lower = |words: &[u32]| lower_ngg_packed(&Isa::Ps5.decode_all(words).unwrap(), &o);
+    let (spv, _) = lower_ngg_packed(&program, &o, 3).unwrap();
+    let lower = |words: &[u32]| lower_ngg_packed(&Isa::Ps5.decode_all(words).unwrap(), &o, 3);
     for reg in [0, 5, 8] {
         let mut hazard = code;
         hazard[16] = 0x17020000 | (reg << 8);

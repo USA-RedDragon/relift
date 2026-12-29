@@ -323,11 +323,11 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_VS_USER_ROUTE 0x80000000u
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
 
-/** @brief Version 1: three indexed fetches. Slots 0..11 hold V#s, 12..14 the vertex/instance
- * selectors and 15..17 the separate scalar byte offsets. The shader key still has four users. */
+/** @brief Version 1: one to four indexed fetches. For N fetches, the packed ABI holds N V#s,
+ * N vertex/instance selectors and N scalar byte offsets. The shader key still has four users. */
 typedef struct rl_orbis_vertex_tables {
     uint32_t version, attr_pair, desc_pair, count;
-    uint32_t attr_word[3], dst_sel[4];
+    uint32_t attr_word[4], dst_sel[4];
 } rl_orbis_vertex_tables;
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
