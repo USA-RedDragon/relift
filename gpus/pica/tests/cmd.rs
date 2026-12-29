@@ -339,6 +339,65 @@ fn a_strip_becomes_triangles_that_keep_their_winding() {
     assert_eq!(firsts, [1.0, 4.0, 7.0, 7.0, 4.0, 10.0]);
 }
 
+#[test]
+fn strip_and_fan_keep_submitted_vertices_and_reset_on_an_effective_write() {
+    for (topology, want) in [(1, [7.0, 4.0, 10.0]), (2, [1.0, 7.0, 10.0])] {
+        let mut gpu = Gpu::new();
+        let mut mem = ram();
+        let reg = u32::from(id::RESTART_PRIMITIVE);
+        gpu.run(&[0xA5A5_5A5A, reg | 0xF0000], &mem, &mut |_| {});
+        gpu.run(&list(3, topology), &mem, &mut |_| {});
+        mem.0[0x100..0x124].fill(0);
+        let mut next = vec![123, u32::from(id::RESTART_PRIMITIVE)];
+        cmd(&mut next, id::NUMVERTICES, &[1]);
+        cmd(&mut next, id::VERTEX_OFFSET, &[3]);
+        cmd(&mut next, id::DRAWARRAYS, &[1]);
+        let mut seen = Vec::new();
+        gpu.run(&next, &mem, &mut |event| match event {
+            Event::Draw(draw) => seen.extend(
+                draw.vertices
+                    .as_chunks::<VERTEX_FLOATS>()
+                    .0
+                    .iter()
+                    .map(|v| v[12]),
+            ),
+            Event::Stop(reason) => panic!("{reason}"),
+            _ => {}
+        });
+        assert_eq!(seen, want);
+        let mut resets = vec![0x1234_5678, reg | 0x50000];
+        resets.extend_from_slice(&next[2..]);
+        gpu.run(&resets, &mem, &mut |event| {
+            assert!(!matches!(event, Event::Draw(_) | Event::Stop(_)))
+        });
+        assert_eq!(gpu.regs.get(id::RESTART_PRIMITIVE), 0xA534_5A78);
+    }
+}
+
+#[test]
+fn incomplete_strip_does_not_translate_until_it_can_emit_a_triangle() {
+    let mut gpu = Gpu::new();
+    let mut incomplete = list(2, 1);
+    let draw = incomplete.split_off(incomplete.len() - 2);
+    cmd(&mut incomplete, id::VSH_CODETRANSFER_INDEX, &[0]);
+    cmd(&mut incomplete, id::VSH_CODETRANSFER_DATA, &[0x4000_0000]);
+    incomplete.extend(draw);
+    gpu.run(&incomplete, &ram(), &mut |event| {
+        assert!(!matches!(event, Event::Stop(_) | Event::Draw(_)));
+    });
+    let mut complete = Vec::new();
+    cmd(&mut complete, id::NUMVERTICES, &[1]);
+    cmd(&mut complete, id::DRAWARRAYS, &[1]);
+    let mut errors = Vec::new();
+    gpu.run(&complete, &ram(), &mut |event| {
+        if let Event::Stop(reason) = event {
+            errors.push(reason);
+        }
+    });
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].starts_with("vertex shader: unknown opcode 0x10"));
+}
+
 /// The geometry unit's program: `o0` from v0, v1, v2 as one triangle.
 fn gs_words() -> Vec<u32> {
     let mov = |dst: u32, src: u32| 0x13 << 26 | dst << 21 | src << 12;

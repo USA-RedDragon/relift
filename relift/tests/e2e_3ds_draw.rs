@@ -38,6 +38,22 @@ const SHADER: &str = "\
 .end
 ";
 
+const RESTART_UNIFORMS: &str = "\
+.out outpos position
+.out outclr color
+.alias inpos v0
+.proc main
+    mov outpos, inpos
+    mov outclr, c0
+    end
+.end
+.proc alternate
+    mov outpos, inpos
+    mov outclr, c1
+    end
+.end
+";
+
 const SHADER_PT: &str = "\
 .out outpos position
 .out outclr color
@@ -109,6 +125,10 @@ enum Kind {
     GasProbe(u8),
     LinearShadowProbe(u8),
     CommandJump,
+    Restart {
+        fan: bool,
+        case: u8,
+    },
 }
 
 const RGBA4: u32 = 4;
@@ -575,6 +595,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     match kind {
         Kind::Plain
         | Kind::CommandJump
+        | Kind::Restart { .. }
         | Kind::Logic
         | Kind::Blend(_)
         | Kind::FlushBlend
@@ -628,6 +649,59 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     }
     if let Kind::ExactBorder(unit, show_alpha) = kind {
         exact_border(&mut l, unit, show_alpha);
+        l.one(0x110, 1);
+        l.one(0x010, 0x1234_5678);
+        return l.0;
+    }
+    if let Kind::Restart { fan, case } = kind {
+        if case >= 5 {
+            let change = (case - 5) % 4;
+            let set = |l: &mut List, index: u32, color: [f32; 4]| {
+                l.one(0x2C0, 0x8000_0000 | index);
+                l.put(
+                    0x2C1,
+                    &[color[3], color[2], color[1], color[0]].map(f32::to_bits),
+                    false,
+                );
+            };
+            let green = [0.0, 1.0, 0.0, 1.0];
+            set(&mut l, 0, [1.0, 0.0, 0.0, 1.0]);
+            set(&mut l, 1, green);
+            if change == 2 {
+                l.one(0x04C, 1);
+            }
+            l.one(0x25E, if case >= 9 { 0 } else { 0x100 });
+            l.one(0x228, 3);
+            l.one(0x22A, 0);
+            l.one(0x22E, 1);
+            match change {
+                0 => set(&mut l, 0, green),
+                1 => set(&mut l, 2, green),
+                2 => l.one(0x04D, f24(-0.5)),
+                _ => {
+                    assert_eq!(s.program.code.len(), 6);
+                    l.one(0x2BA, 0x7FFF_0000 | ((d.main + 3) % 6));
+                }
+            }
+            l.one(0x22A, 3);
+            l.one(0x22E, 1);
+            l.one(0x110, 1);
+            l.one(0x010, 0x1234_5678);
+            return l.0;
+        }
+        l.one(0x25E, if fan { 0x200 } else { 0x100 });
+        l.one(0x040, 2);
+        l.one(0x228, if case == 0 { 4 } else { 3 });
+        l.one(0x22A, 0);
+        l.one(0x22E, 1);
+        if matches!(case, 1..=3) {
+            if case != 1 {
+                l.one(0x25F, if case == 2 { 0 } else { 0xA5A5_5A5A });
+            }
+            l.one(0x228, 1);
+            l.one(0x22A, 3);
+            l.one(0x22E, 1);
+        }
         l.one(0x110, 1);
         l.one(0x010, 0x1234_5678);
         return l.0;
@@ -742,6 +816,30 @@ fn cube_dir(x: f32, y: f32, w: f32) -> [f32; 3] {
 
 fn vertices(kind: Kind) -> Vec<u32> {
     let red = [1.0f32, 0.0, 0.0, 1.0];
+    if let Kind::Restart { fan, case } = kind {
+        if case >= 5 {
+            return [
+                [-1.0f32, -1.0],
+                [-0.25, -1.0],
+                [-1.0, 1.0],
+                [0.25, -1.0],
+                [1.0, -1.0],
+                [1.0, 1.0],
+            ]
+            .into_iter()
+            .flat_map(|[x, y]| [x, y, -0.5, 1.0, 1.0, 0.0, 0.0, 1.0].map(f32::to_bits))
+            .collect();
+        }
+        let quad = [[-1.0f32, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]];
+        let order = if fan { [0, 1, 3, 2] } else { [0, 1, 2, 3] };
+        return order
+            .into_iter()
+            .flat_map(|i| {
+                let [x, y] = quad[i];
+                [x, y, -0.5, 1.0, 1.0, 0.0, 0.0, 1.0].map(f32::to_bits)
+            })
+            .collect();
+    }
     if matches!(kind, Kind::CommandJump | Kind::ExactBorder(..)) {
         return (0..4)
             .flat_map(|band| {
@@ -1103,7 +1201,7 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
             kind.draws()
         };
     assert!(
-        kind == Kind::CommandJump
+        matches!(kind, Kind::CommandJump | Kind::Restart { .. })
             || err.contains(&format!(
                 "{} draws, {tris} triangles, 0 not drawn",
                 kind.draws()
@@ -1124,6 +1222,71 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
 }
 
 /// coverage-test: 3ds/gpu pica:0x0238 pica:0x0239 pica:0x023A pica:0x023B pica:0x023C pica:0x023D
+#[test]
+fn primitive_restart_breaks_a_strip_or_fan_even_when_written_with_zero() {
+    for fan in [false, true] {
+        let render = |case| {
+            draw(
+                &format!("restart-{fan}-{case}"),
+                SHADER,
+                Kind::Restart { fan, case },
+            )
+        };
+        let Some(whole) = render(0) else { return };
+        let first = render(4).expect("first-triangle control renders");
+        let painted = |frame: &[u8]| frame.chunks_exact(3).filter(|p| *p == [255, 0, 0]).count();
+        assert!(painted(&whole) > 80_000, "uncut topology paints the screen");
+        assert!(
+            (45_000..51_000).contains(&painted(&first)),
+            "reference paints one triangle"
+        );
+        let split = render(1).expect("split topology renders");
+        assert!(
+            split == whole,
+            "split topology lost an active primitive (fan={fan})"
+        );
+        for case in [2, 3] {
+            let restarted = render(case).expect("restarted topology renders");
+            assert!(
+                restarted == first,
+                "restart retained a previous primitive (fan={fan}, case={case})"
+            );
+        }
+    }
+}
+
+#[test]
+fn strip_draws_after_vertex_state_changes_keep_the_two_complete_triangles() {
+    for (change, name) in ["used", "unused", "depthmap", "shader"]
+        .into_iter()
+        .enumerate()
+    {
+        let case = 5 + change as u8;
+        let render = |case| {
+            draw(
+                &format!("restart-{name}-{case}"),
+                RESTART_UNIFORMS,
+                Kind::Restart { fan: false, case },
+            )
+        };
+        let Some(want) = render(case + 4) else { return };
+        let colors =
+            |frame: &[u8], rgb: [u8; 3]| frame.chunks_exact(3).filter(|p| *p == rgb).count();
+        assert!(colors(&want, [255, 0, 0]) > 15_000);
+        if change == 0 || change == 3 {
+            assert!(colors(&want, [0, 255, 0]) > 15_000);
+        } else {
+            assert!(colors(&want, [255, 0, 0]) > 30_000);
+            assert_eq!(colors(&want, [0, 255, 0]), 0);
+        }
+        let actual = render(case).expect("both complete strips render");
+        assert!(
+            actual == want,
+            "{name} vertex-state change lost or joined the independent triangles"
+        );
+    }
+}
+
 #[test]
 fn command_lists_jump_back_after_executing_the_rest_of_the_fetch_block() {
     let Some(top) = draw("command-jump", SHADER, Kind::CommandJump) else {

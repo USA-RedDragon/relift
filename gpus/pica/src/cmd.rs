@@ -243,6 +243,38 @@ enum Topology {
     Fan,
 }
 
+type Vertex = [[u32; 4]; 16];
+
+#[derive(Default)]
+struct PrimitiveTail {
+    vertices: Vec<Vertex>,
+    odd: bool,
+    vs_key: u64,
+    uniforms: Vec<u32>,
+}
+
+impl PrimitiveTail {
+    fn append(&mut self, topology: Topology, vertex: Vertex, output: &mut Vec<f32>) {
+        if self.vertices.len() < 2 {
+            self.vertices.push(vertex);
+            return;
+        }
+        let reverse = topology == Topology::Strip && self.odd;
+        for v in [
+            &self.vertices[usize::from(reverse)],
+            &self.vertices[usize::from(!reverse)],
+            &vertex,
+        ] {
+            output.extend(v.iter().flatten().copied().map(f32::from_bits));
+        }
+        if topology == Topology::Strip {
+            self.vertices[0] = self.vertices[1];
+            self.odd = !self.odd;
+        }
+        self.vertices[1] = vertex;
+    }
+}
+
 /// A texture's address, format, width, height and levels.
 type TexKey = ([u32; 6], u32, u32, u32, u32);
 
@@ -258,6 +290,7 @@ pub struct Gpu {
     fixed_words: Vec<u32>,
     immediate: Vec<[[u32; 4]; 16]>,
     immediate_attrs: Vec<[u32; 4]>,
+    primitive: PrimitiveTail,
     vs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
     gs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
     fs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
@@ -277,6 +310,7 @@ impl Default for Gpu {
             fixed_words: Vec::new(),
             immediate: Vec::new(),
             immediate_attrs: Vec::new(),
+            primitive: PrimitiveTail::default(),
             vs_cache: HashMap::new(),
             gs_cache: HashMap::new(),
             fs_cache: HashMap::new(),
@@ -521,6 +555,7 @@ impl Gpu {
         if !in_immediate && !self.immediate.is_empty() {
             self.flush_immediate(mem, sink);
         }
+        let before = self.regs.get(r);
         self.regs.write(r, value, mask);
         let v = self.regs.get(r);
         if mask & 15 != 0 && crate::regs::unidentified(r) {
@@ -541,6 +576,10 @@ impl Gpu {
             crate::regs::id::EARLYDEPTH_DATA if mask & 7 != 0 => self.fresh_early_clear = None,
             id::DRAWARRAYS => self.draw(false, mem, sink),
             id::DRAWELEMENTS => self.draw(true, mem, sink),
+            id::RESTART_PRIMITIVE if mask & 15 != 0 => self.restart_primitive(),
+            id::PRIMITIVE_CONFIG if (before ^ v) & 0x300 != 0 => {
+                self.primitive = PrimitiveTail::default()
+            }
             id::FRAMEBUFFER_FLUSH => sink(Event::Flush),
             id::FIXEDATTRIB_INDEX => {
                 self.fixed_words.clear();
@@ -550,6 +589,11 @@ impl Gpu {
             _ if (0x280..0x2e0).contains(&r) => self.unit_write(r, v),
             _ => {}
         }
+    }
+
+    /// coverage: 3ds/gpu pica:0x025F
+    fn restart_primitive(&mut self) {
+        self.primitive = PrimitiveTail::default();
     }
 
     /// A write to a shader unit's register `r` (0x280..0x2DF): unit 1
@@ -790,6 +834,18 @@ impl Gpu {
         })
     }
 
+    fn program_key(&mut self, u: usize, form: Form, entry: u32, outputs: &[Output]) -> u64 {
+        let mut words = vec![entry, form as u32];
+        for o in outputs {
+            words.extend([
+                u32::from(o.semantic.raw()),
+                u32::from(o.reg),
+                u32::from(o.mask),
+            ]);
+        }
+        fnv(words, self.units[u].hash())
+    }
+
     /// A program of unit `u` in `form`, translated once per key.
     fn program(
         &mut self,
@@ -798,15 +854,7 @@ impl Gpu {
         entry: u32,
         outputs: Vec<Output>,
     ) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
-        let mut words = vec![entry, form as u32];
-        for o in &outputs {
-            words.extend([
-                u32::from(o.semantic.raw()),
-                u32::from(o.reg),
-                u32::from(o.mask),
-            ]);
-        }
-        let key = fnv(words, self.units[u].hash());
+        let key = self.program_key(u, form, entry, &outputs);
         let p = &self.units[u];
         let cache = if u == 1 {
             &mut self.gs_cache
@@ -1265,6 +1313,7 @@ impl Gpu {
             geometry,
             vertices,
         } = if gs_on {
+            self.primitive = PrimitiveTail::default();
             match self.geometry(order, fetch) {
                 Ok(Some(g)) => g,
                 Ok(None) => return,
@@ -1274,9 +1323,38 @@ impl Gpu {
                 }
             }
         } else {
-            let tris = expand(self.topology(), order);
-            if tris.is_empty() {
+            let topology = self.topology();
+            if order.is_empty() || (topology == Topology::Triangles && order.len() < 3) {
                 return;
+            }
+            let mut cache = HashMap::<u32, Vertex>::new();
+            let mut load = |i| *cache.entry(i).or_insert_with(|| fetch(i));
+            let mut vertices = Vec::new();
+            if topology == Topology::Triangles {
+                let complete = order.len() / 3 * 3;
+                vertices.reserve(complete * VERTEX_FLOATS);
+                for &i in &order[..complete] {
+                    vertices.extend(load(i).iter().flatten().copied().map(f32::from_bits));
+                }
+            } else {
+                let entry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
+                let outputs = self.outputs(id::VSH_OUTMAP_MASK);
+                let key = self.program_key(0, Form::Vertex, entry, &outputs);
+                let uniforms = self.uniforms(0);
+                let tail = &mut self.primitive;
+                if tail.vs_key != key || tail.uniforms != uniforms {
+                    *tail = PrimitiveTail {
+                        vs_key: key,
+                        uniforms,
+                        ..PrimitiveTail::default()
+                    };
+                }
+                for &i in order {
+                    tail.append(topology, load(i), &mut vertices);
+                }
+                if vertices.is_empty() {
+                    return;
+                }
             }
             let (vs_key, vs) = match self.vs() {
                 (k, Ok(v)) => (k, v),
@@ -1285,14 +1363,6 @@ impl Gpu {
                     return;
                 }
             };
-            let mut cache: HashMap<u32, [[u32; 4]; 16]> = HashMap::new();
-            let mut vertices = Vec::with_capacity(tris.len() * VERTEX_FLOATS);
-            for &i in &tris {
-                let v = *cache.entry(i).or_insert_with(|| fetch(i));
-                for c in v.iter().flatten() {
-                    vertices.push(f32::from_bits(*c));
-                }
-            }
             Staged {
                 vs_key,
                 vs,
@@ -1674,31 +1744,4 @@ pub fn emit_bound(p: &Program, main: u32) -> Option<u32> {
         &mut open,
         &mut budget,
     )
-}
-
-/// The vertex order of a triangle list drawing `order` as `topo`.
-fn expand(topo: Topology, order: &[u32]) -> Vec<u32> {
-    let mut out = Vec::new();
-    match topo {
-        Topology::Triangles => {
-            for t in order.as_chunks::<3>().0 {
-                out.extend_from_slice(t);
-            }
-        }
-        Topology::Strip => {
-            for k in 2..order.len() {
-                if k % 2 == 0 {
-                    out.extend([order[k - 2], order[k - 1], order[k]]);
-                } else {
-                    out.extend([order[k - 1], order[k - 2], order[k]]);
-                }
-            }
-        }
-        Topology::Fan => {
-            for k in 2..order.len() {
-                out.extend([order[0], order[k - 1], order[k]]);
-            }
-        }
-    }
-    out
 }
