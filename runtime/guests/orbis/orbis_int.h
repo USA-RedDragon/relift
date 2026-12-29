@@ -293,6 +293,8 @@ bool rl_orbis_guest_private(uint64_t addr, size_t n);
 void rl_orbis_dialogs_reset(void);
 void rl_orbis_save_data_reset(void);
 bool rl_orbis_save_directory_empty(void);
+struct rl_save_mount;
+int rl_orbis_save_memory_open(uint32_t user, uint32_t slot, bool create, struct rl_save_mount **out);
 void rl_orbis_ime_reset(void);
 
 /** @brief Closes the process's legacy audio output streams. */

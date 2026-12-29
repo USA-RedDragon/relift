@@ -17,10 +17,10 @@ fn parse(bytes: &[u8]) -> Result<Option<Mount>, &'static str> {
             && bytes[4..].iter().all(u8::is_ascii_digit)
     });
     let title_id = title_id.ok_or("missing or invalid titleId")?;
-    let Some(size) = param.raw.get("downloadDataSize") else {
-        return Ok(None);
+    let declared_size = match param.raw.get("downloadDataSize") {
+        Some(size) => size.as_u64().ok_or("invalid downloadDataSize")?,
+        None => 0,
     };
-    let declared_size = size.as_u64().ok_or("invalid downloadDataSize")?;
     Ok(Some(Mount {
         title_id: title_id.to_owned(),
         declared_size,

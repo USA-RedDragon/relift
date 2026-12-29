@@ -4836,6 +4836,7 @@ sceSaveDataGetSaveDataMemory2	relift
 sceSaveDataInitialize3	relift
 sceSaveDataSetSaveDataMemory2	relift
 sceSaveDataSetupSaveDataMemory2	relift
+sceSaveDataSyncSaveDataMemory	relift
 sceSaveDataTerminate	relift
 sceShareInitialize	relift
 sceShareRegisterContentEventCallback	relift

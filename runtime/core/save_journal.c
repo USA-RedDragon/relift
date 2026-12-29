@@ -313,7 +313,7 @@ static int lock_save(fs_handle parent, const char *path, int *out)
 
 void rl_save_set_fault(int step) { g_fault = step; }
 
-static int mount_save(const char *dir, int mode, fs_handle base, rl_save_mount **out)
+static int mount_save(const char *dir, int mode, fs_handle base, bool create, rl_save_mount **out)
 {
     const char *slash = strrchr(dir, '/');
     if (!slash || !slash[1] || strlen(slash + 1) > NAME_MAX || !strcmp(slash + 1, ".") ||
@@ -363,8 +363,12 @@ static int mount_save(const char *dir, int mode, fs_handle base, rl_save_mount *
         }
         if (!e)
             e = present(m->parent, m->dir, true, &found);
-        if (!e && !found && fs_host_mkdir(m->parent, m->dir))
-            e = errno;
+        if (!e && !found) {
+            if (!create)
+                e = ENOENT;
+            else if (fs_host_mkdir(m->parent, m->dir))
+                e = errno;
+        }
         if (!e && !m->direct) {
             e = copy_tree(m->parent, m->dir, m->parent, m->work, 0, FS_GUEST_PATH);
             if (e)
@@ -387,14 +391,37 @@ static int mount_save(const char *dir, int mode, fs_handle base, rl_save_mount *
 
 int rl_save_open(const char *dir, int mode, rl_save_mount **out)
 {
-    return mount_save(dir, mode, FS_HANDLE_INVALID, out);
+    return mount_save(dir, mode, FS_HANDLE_INVALID, true, out);
 }
 
 int rl_save_open_at(const char *dir, intptr_t parent, rl_save_mount **out)
 {
     if ((fs_handle)parent == FS_HANDLE_INVALID)
         return EINVAL;
-    return mount_save(dir, RL_SAVE_JOURNALED, (fs_handle)parent, out);
+    return mount_save(dir, RL_SAVE_JOURNALED, (fs_handle)parent, true, out);
+}
+
+int rl_save_open_existing_at(const char *dir, intptr_t parent, rl_save_mount **out)
+{
+    if ((fs_handle)parent == FS_HANDLE_INVALID)
+        return EINVAL;
+    return mount_save(dir, RL_SAVE_JOURNALED, (fs_handle)parent, false, out);
+}
+
+int rl_save_work_file(const rl_save_mount *m, const char *name, int flags)
+{
+    if (m->direct || !name || !*name || !strcmp(name, ".") || !strcmp(name, "..") || strpbrk(name, "/\\:")) {
+        errno = EINVAL;
+        return -1;
+    }
+    fs_handle dir = fs_host_directory(m->parent, m->work);
+    if (dir == FS_HANDLE_INVALID)
+        return -1;
+    int fd = fs_host_file(dir, name, flags);
+    int error = errno;
+    fs_host_close(dir);
+    errno = error;
+    return fd;
 }
 
 int rl_save_read_only(const rl_save_mount *m) { return m->read_only; }

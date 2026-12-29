@@ -425,6 +425,7 @@ sceSaveDataInitialize3
 sceSaveDataGetSaveDataMemory2
 sceSaveDataSetSaveDataMemory2
 sceSaveDataSetupSaveDataMemory2
+sceSaveDataSyncSaveDataMemory
 sceSaveDataTerminate
 scePadGetControllerInformation
 sceKernelMapFlexibleMemory

@@ -1056,6 +1056,7 @@ mod native_ps5 {
     mod flexible;
     mod identity_imports;
     mod mspace;
+    mod save_memory;
     mod startup_sync;
     mod thread_imports;
     mod time_imports;

@@ -185,6 +185,7 @@ sceSaveDataInitialize3	libSceSaveData_native	ps5
 sceSaveDataGetSaveDataMemory2	libSceSaveData_native	ps5
 sceSaveDataSetSaveDataMemory2	libSceSaveData_native	ps5
 sceSaveDataSetupSaveDataMemory2	libSceSaveData_native	ps5
+sceSaveDataSyncSaveDataMemory	libSceSaveData_native	ps5
 sceSaveDataTerminate	libSceSaveData_native	ps5
 sceNetCtlCheckCallback	libSceNetCtl	ps5
 memcpy	libSceLibcInternal	ps5

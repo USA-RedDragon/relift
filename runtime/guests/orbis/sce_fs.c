@@ -14,6 +14,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,6 +34,7 @@
 
 #define FS_GUEST_PATH 255u
 #include "fs_host.h"
+#include "save_journal.h"
 
 enum {
     PATH_BYTES = 1024, STAT_BYTES = 120,

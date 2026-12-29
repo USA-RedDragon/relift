@@ -1,8 +1,16 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 #include "user_service.h"
+#include "crash.h"
+#include "save_journal.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
 
 static atomic_bool initialized;
 
@@ -71,6 +79,8 @@ static bool save_memory_sample(uint64_t addr, bool set)
     return true;
 }
 
+#include "save_memory.inc"
+
 uint64_t h_sceSaveDataGetSaveDataMemory2(rl_orbis_call *k)
 {
     bool zero = true;
@@ -78,14 +88,20 @@ uint64_t h_sceSaveDataGetSaveDataMemory2(rl_orbis_call *k)
         zero &= k->a[i] == 0;
     if (!atomic_load(&initialized) && (zero || save_memory_sample(k->a[0], false)))
         return RL_ORBIS_SAVE_DATA_NOT_INITIALIZED;
-    rl_orbis_stop_import_args(k->a, "orbis-save-data", "sceSaveDataGetSaveDataMemory2", "save memory read ABI is not modeled");
+    const char *name = "sceSaveDataGetSaveDataMemory2";
+    if (atomic_load(&initialized) && memory_assumed())
+        return memory_call(k, name, MEMORY_GET);
+    rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "save memory read ABI is not modeled");
 }
 
 uint64_t h_sceSaveDataSetSaveDataMemory2(rl_orbis_call *k)
 {
     if (!atomic_load(&initialized) && save_memory_sample(k->a[0], true))
         return RL_ORBIS_SAVE_DATA_NOT_INITIALIZED;
-    rl_orbis_stop_import_args(k->a, "orbis-save-data", "sceSaveDataSetSaveDataMemory2", "save memory write ABI is not modeled");
+    const char *name = "sceSaveDataSetSaveDataMemory2";
+    if (atomic_load(&initialized) && memory_assumed())
+        return memory_call(k, name, MEMORY_SET);
+    rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "save memory write ABI is not modeled");
 }
 
 uint64_t h_sceSaveDataSetupSaveDataMemory2(rl_orbis_call *k)
@@ -94,7 +110,18 @@ uint64_t h_sceSaveDataSetupSaveDataMemory2(rl_orbis_call *k)
     uint64_t record[8];
     if (!atomic_load(&initialized) && !k->a[1] && save_read(k->a[0], record, sizeof record) && !memcmp(record, sample, sizeof record))
         return RL_ORBIS_SAVE_DATA_NOT_INITIALIZED;
-    rl_orbis_stop_import_args(k->a, "orbis-save-data", "sceSaveDataSetupSaveDataMemory2", "save memory setup ABI is not modeled");
+    const char *name = "sceSaveDataSetupSaveDataMemory2";
+    if (atomic_load(&initialized) && memory_assumed())
+        return memory_call(k, name, MEMORY_SETUP);
+    rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "save memory setup ABI is not modeled");
+}
+
+uint64_t h_sceSaveDataSyncSaveDataMemory(rl_orbis_call *k)
+{
+    const char *name = "sceSaveDataSyncSaveDataMemory";
+    if (atomic_load(&initialized) && memory_assumed())
+        return memory_call(k, name, MEMORY_SYNC);
+    rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "save memory sync ABI is not modeled");
 }
 
 uint64_t h_sceSaveDataTerminate(rl_orbis_call *k)

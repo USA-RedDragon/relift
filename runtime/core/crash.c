@@ -342,6 +342,24 @@ bool rl_fn_glob(const char *pat, const char *s)
     return !*s;
 }
 
+static size_t option_span(const char **list, const char **start)
+{
+    *start = *list;
+    const char *end = strchr(*list, ',');
+    size_t n = end ? (size_t)(end - *list) : strlen(*list);
+    *list += n + (end != NULL);
+    return n;
+}
+
+bool rl_option_list_contains(const char *list, const char *item)
+{
+    size_t len = strlen(item);
+    for (const char *start; list && *list;)
+        if (option_span(&list, &start) == len && len && !memcmp(start, item, len))
+            return true;
+    return false;
+}
+
 bool rl_fn_matches(const rl_fn_map *m, const rl_fn_info *f, const char *pats)
 {
     char by_off[160], by_fn[40];
@@ -349,17 +367,16 @@ bool rl_fn_matches(const rl_fn_map *m, const rl_fn_info *f, const char *pats)
     snprintf(by_off, sizeof by_off, "%s+0x%llx", m->module ? m->module : "?", (unsigned long long)off);
     snprintf(by_fn, sizeof by_fn, "fn_%08llx", (unsigned long long)off);
     while (*pats) {
-        const char *e = strchr(pats, ',');
-        size_t n = e ? (size_t)(e - pats) : strlen(pats);
+        const char *start;
+        size_t n = option_span(&pats, &start);
         char one[200];
         if (n && n < sizeof one) {
-            memcpy(one, pats, n);
+            memcpy(one, start, n);
             one[n] = 0;
             if ((f->host_sym && rl_fn_glob(one, f->host_sym)) || (f->guest_name && rl_fn_glob(one, f->guest_name)) ||
                 rl_fn_glob(one, by_off) || rl_fn_glob(one, by_fn))
                 return true;
         }
-        pats += n + (e != NULL);
     }
     return false;
 }

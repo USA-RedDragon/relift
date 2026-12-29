@@ -70,6 +70,8 @@ RL_RUNTIME_API bool rl_fn_glob(const char *pat, const char *s);
  * by address.
  */
 RL_RUNTIME_API bool rl_fn_matches(const rl_fn_map *m, const rl_fn_info *f, const char *pats);
+/** @brief Matches a literal nonempty item of a comma-separated list. */
+bool rl_option_list_contains(const char *list, const char *item);
 /** @brief Calls cb for every function of every registered map, in registration order. */
 RL_RUNTIME_API void rl_fn_maps_each(void (*cb)(const rl_fn_map *m, const rl_fn_info *f, void *arg), void *arg);
 

@@ -28,6 +28,10 @@ typedef struct rl_save_mount rl_save_mount;
 int rl_save_open(const char *dir, int mode, rl_save_mount **out);
 /** @brief Mounts a journal below an already walked parent handle, retaining its own duplicate. */
 int rl_save_open_at(const char *dir, intptr_t parent, rl_save_mount **out);
+/** @brief Recovers and mounts an existing journal without creating its live directory. */
+int rl_save_open_existing_at(const char *dir, intptr_t parent, rl_save_mount **out);
+/** @brief Opens a file in the journal's pinned working directory without following links. */
+int rl_save_work_file(const rl_save_mount *m, const char *name, int flags);
 /** @brief The host directory a mount's file operations use. */
 const char *rl_save_root(const rl_save_mount *m);
 /** @brief Whether the mount refuses writes. */

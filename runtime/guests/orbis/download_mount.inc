@@ -195,6 +195,24 @@ static fs_handle download_open_root(const char *mount)
     return download_open_mode(mount, NULL);
 }
 
+int rl_orbis_save_memory_open(uint32_t user, uint32_t slot, bool create, rl_save_mount **out)
+{
+    pthread_mutex_lock(&g_mount_lock);
+    bool configured = download_id[0] != 0;
+    bool missing = false;
+    fs_handle base = configured ? download_open_mode("save-memory", create ? NULL : &missing) : FS_HANDLE_INVALID;
+    int result = !configured ? EINVAL : errno;
+    pthread_mutex_unlock(&g_mount_lock);
+    if (base == FS_HANDLE_INVALID)
+        return result;
+    char identity[32];
+    snprintf(identity, sizeof identity, "./u%08" PRIx32 "-s%08" PRIx32, user, slot);
+    result = create ? rl_save_open_at(identity, (intptr_t)base, out) :
+                      rl_save_open_existing_at(identity, (intptr_t)base, out);
+    fs_host_close(base);
+    return result;
+}
+
 bool rl_orbis_save_directory_empty(void)
 {
     bool empty = false;

@@ -444,6 +444,7 @@ uint64_t h_sceSaveDataGetSaveDataMemory2(rl_orbis_call *k);
 uint64_t h_sceSaveDataInitialize3(rl_orbis_call *k);
 uint64_t h_sceSaveDataSetSaveDataMemory2(rl_orbis_call *k);
 uint64_t h_sceSaveDataSetupSaveDataMemory2(rl_orbis_call *k);
+uint64_t h_sceSaveDataSyncSaveDataMemory(rl_orbis_call *k);
 uint64_t h_sceSaveDataTerminate(rl_orbis_call *k);
 uint64_t h_sceShareInitialize(rl_orbis_call *k);
 uint64_t h_sceShareRegisterContentEventCallback(rl_orbis_call *k);
