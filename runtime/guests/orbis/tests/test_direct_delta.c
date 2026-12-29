@@ -1,0 +1,168 @@
+/** @file test_direct_delta.c
+ * @brief Lifetime of the Linux host mapping for GPU-only direct memory.
+ */
+#include "orbis_int.h"
+#include "runner.h"
+
+#if defined(__linux__)
+#include <errno.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static const uint64_t gpu = UINT64_C(0x200010000), tile = 65536;
+static bool tracing, reject_full, discarded_after_unmap;
+static unsigned attempts, temporary, removed;
+static void *kept;
+
+void *__real_mmap(void *, size_t, int, int, int, off_t);
+void *__wrap_mmap(void *, size_t, int, int, int, off_t);
+int __real_munmap(void *, size_t);
+int __wrap_munmap(void *, size_t);
+int __real_rl_shm_sparse_discard(rl_shm *, uint64_t, uint64_t);
+int __wrap_rl_shm_sparse_discard(rl_shm *, uint64_t, uint64_t);
+
+void *__wrap_mmap(void *hint, size_t len, int prot, int flags, int fd, off_t offset)
+{
+    if (!tracing || hint || fd < 0 || !(flags & MAP_SHARED) || !(prot & PROT_WRITE))
+        return __real_mmap(hint, len, prot, flags, fd, offset);
+    if (len != 2 * tile) {
+        temporary++;
+        return __real_mmap(hint, len, prot, flags, fd, offset);
+    }
+    attempts++;
+    if (reject_full) {
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
+    kept = __real_mmap(hint, len, prot, flags, fd, offset);
+    return kept;
+}
+
+int __wrap_munmap(void *addr, size_t len)
+{
+    int rc = __real_munmap(addr, len);
+    if (tracing && !rc && addr == kept && len == 2 * tile) {
+        removed++;
+        kept = NULL;
+    }
+    return rc;
+}
+
+int __wrap_rl_shm_sparse_discard(rl_shm *s, uint64_t offset, uint64_t size)
+{
+    if (tracing && offset == tile && size == 2 * tile)
+        discarded_after_unmap = removed && !kept;
+    return __real_rl_shm_sparse_discard(s, offset, size);
+}
+
+static bool setup_delta(void)
+{
+    uint64_t out = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
+    if (!out || rl_orbis_direct_allocate(tile, 3 * tile, 2 * tile, tile, 12, out + 8) ||
+        !rl_orbis_write(out, &gpu, 8) || rl_orbis_reserve_range(out, 2 * tile, true, false, 0))
+        return false;
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t addr = gpu + i * tile;
+        if (!rl_orbis_write(out, &addr, 8) || rl_orbis_direct_map_gpu(out, (2 - i) * tile))
+            return false;
+    }
+    tracing = true;
+    return true;
+}
+
+static bool publish_pair(void)
+{
+    uint8_t before[2] = { 0 }, after[2] = { 3, 5 }, got[2];
+    uint64_t at = gpu + tile - 1;
+    return !rl_orbis_compute_publish(at, before, after, 2, false) && !rl_orbis_read(at, got, 2) &&
+           rl_orbis_agc_read(at, got, 2) && !memcmp(got, after, 2);
+}
+
+static bool release_pair(void)
+{
+    return !rl_orbis_munmap(gpu, tile) && !rl_orbis_munmap(gpu + tile, tile) &&
+           !rl_orbis_direct_release(tile, 2 * tile);
+}
+
+TEST(orbis_delta_discard_order)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    uint8_t value = 0;
+    CHECK(!rl_orbis_compute_publish(gpu, &value, &value, 1, false));
+    CHECK_EQ(attempts, 0);
+    CHECK(publish_pair());
+    CHECK(publish_pair());
+    CHECK(release_pair());
+    CHECK(discarded_after_unmap);
+    CHECK_EQ(attempts, 1);
+    CHECK_EQ(temporary, 0);
+    CHECK_EQ(removed, 1);
+}
+
+TEST(orbis_delta_reuse)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    CHECK(publish_pair());
+    CHECK(release_pair());
+    CHECK_EQ(removed, 1);
+    CHECK(setup_delta());
+    uint8_t got[2];
+    CHECK(rl_orbis_agc_read(gpu + tile - 1, got, 2));
+    CHECK_EQ(got[0] | got[1], 0);
+    CHECK(publish_pair());
+    CHECK_EQ(attempts, 2);
+    CHECK(release_pair());
+    CHECK_EQ(removed, 2);
+}
+
+TEST(orbis_delta_reset)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    CHECK(publish_pair());
+    rl_orbis_direct_reset();
+    CHECK_EQ(removed, 1);
+    CHECK(!discarded_after_unmap);
+}
+
+TEST(orbis_delta_fallback)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    reject_full = true;
+    CHECK(publish_pair());
+    CHECK(attempts != 0);
+    CHECK_EQ(temporary, 2);
+    CHECK(!kept);
+    CHECK(release_pair());
+}
+
+TEST(orbis_delta_fork)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    CHECK(publish_pair());
+    pid_t child = fork();
+    CHECK(child >= 0);
+    if (!child) {
+        uint8_t before = 3, after = 7;
+        if (rl_orbis_compute_publish(gpu + tile - 1, &before, &after, 1, false))
+            _exit(2);
+        rl_orbis_direct_reset();
+        _exit(attempts == 1 && removed == 1 ? 0 : 3);
+    }
+    int status;
+    CHECK_EQ(waitpid(child, &status, 0), child);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    uint8_t got;
+    CHECK(rl_orbis_agc_read(gpu + tile - 1, &got, 1));
+    CHECK_EQ(got, 7);
+    CHECK(publish_pair());
+    CHECK_EQ(attempts, 1);
+    CHECK(release_pair());
+}
+#endif

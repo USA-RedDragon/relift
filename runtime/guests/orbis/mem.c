@@ -149,6 +149,7 @@ struct direct_alloc {
     uint8_t *page_types;
 #if defined(__linux__)
     uint64_t backing_offset, backing_size;
+    uint8_t *delta_view;
     bool mapped;
 #else
     rl_shm backing;
@@ -996,9 +997,21 @@ static int direct_backing_map(direct_alloc *a, uint64_t addr, uint64_t size, uin
 #endif
 }
 
+#if defined(__linux__)
+static int direct_delta_unmap(direct_alloc *a)
+{
+    if (a->delta_view && munmap(a->delta_view, a->backing_size))
+        return -1;
+    a->delta_view = NULL;
+    return 0;
+}
+#endif
+
 static int direct_backing_release(direct_alloc *a)
 {
 #if defined(__linux__)
+    if (direct_delta_unmap(a))
+        return -1;
     return a->mapped ? rl_shm_sparse_discard(&g_direct_backing, a->backing_offset, a->backing_size) : 0;
 #else
     rl_shm_destroy(&a->backing);
@@ -1252,7 +1265,12 @@ void rl_orbis_direct_reset(void)
     while (g_direct_allocs) {
         direct_alloc *a = g_direct_allocs;
         g_direct_allocs = a->next;
-#if !defined(__linux__)
+#if defined(__linux__)
+        if (direct_delta_unmap(a)) {
+            pthread_mutex_unlock(&g_lock);
+            rl_orbis_stop("orbis-memory", "direct-memory cleanup: could not unmap GPU copyback view");
+        }
+#else
         direct_backing_release(a);
 #endif
         free(a->page_types);
@@ -1658,6 +1676,19 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
             continue;
         }
 #if defined(__linux__)
+        if (!a->delta_view && a->backing_size <= SIZE_MAX) {
+            void *full = mmap(NULL, a->backing_size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                              g_direct_backing.fd, (off_t)a->backing_offset);
+            if (full != MAP_FAILED) {
+                a->delta_view = full;
+                a->mapped = true;
+            }
+        }
+        if (a->delta_view) {
+            direct_delta_words(a->delta_view + offset, before + done, after + done, bytes);
+            done += bytes;
+            continue;
+        }
         uint64_t pos = a->backing_offset + offset;
         size_t skip = pos % g_vm.host_page;
         void *view = mmap(NULL, skip + bytes, PROT_READ | PROT_WRITE, MAP_SHARED, g_direct_backing.fd,
