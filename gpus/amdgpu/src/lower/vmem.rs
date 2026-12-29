@@ -132,6 +132,16 @@ pub(super) fn live_global(i: &Inst, guarded: bool) -> bool {
         && !(matches!(i.field("SADDR"), Some(NULL | 0x7f)) && i.field("ADDR") == Some(255))
 }
 
+pub(super) fn live_formatted_store(i: &Inst) -> bool {
+    i.name() == "BUFFER_STORE_FORMAT_XYZW"
+        && i.field("IDXEN") == Some(1)
+        && i.field("VDATA").is_some_and(|r| r <= 252)
+        && i.field("SOFFSET") == Some(128)
+        && ["OFFSET", "OFFEN", "GLC", "SLC", "DLC", "LDS", "TFE"]
+            .into_iter()
+            .all(|f| i.field(f) == Some(0))
+}
+
 pub(super) fn live_buffer(i: &Inst, mode: u8) -> bool {
     if matches!(i.name(), "BUFFER_ATOMIC_OR_X2" | "BUFFER_ATOMIC_SWAP_X2") {
         return i.field("VDATA").is_some_and(|v| v < 255);
@@ -510,7 +520,60 @@ impl Tx {
         (self.zext(index), self.zext(off))
     }
 
+    /// RDNA 2 ISA §8.1.5, Tables 31–35: one indexed, unmodified structured
+    /// record. OOB_SELECT 0 drops the entire store when its index is outside
+    /// NumRecords or its byte offset is outside stride. At offset zero we
+    /// require the whole element to fit in one stride. RESOURCE_LEVEL clear
+    /// is accepted by compatibility inference, not a native-hardware claim.
+    fn mubuf_format_store(&mut self, i: &Inst) -> Res<()> {
+        if !self.guarded || !live_formatted_store(i) {
+            return unsupported(i, "guarded indexed format store controls");
+        }
+        let b = self.buffer(i)?;
+        let high = self.sreg(4 * self.mfield(i, "SRSRC")? + 1);
+        let flags = self.opk(op::BITWISE_AND, high, 0xc000_0000);
+        let unscrambled = self.testk(op::I_EQUAL, flags, 0);
+        let control = self.opk(op::BITWISE_AND, b.w3, !0x0107_f000);
+        let identity = self.testk(op::I_EQUAL, control, 0xfac);
+        let stride = self.testk(op::U_GREATER_THAN_EQUAL, b.stride, 16);
+        let low = self.opk(op::BITWISE_AND, b.stride, 3);
+        let aligned = self.testk(op::I_EQUAL, low, 0);
+        let fmt = self.opk(op::SHIFT_RIGHT_LOGICAL, b.w3, 12);
+        let fmt = self.opk(op::BITWISE_AND, fmt, 127);
+        let f = self.format(fmt);
+        let four = self.testk(op::I_EQUAL, f.comps, 4);
+        let full = self.testk(op::I_EQUAL, f.bits, 32);
+        let valid = self.and_b(four, full);
+        let good = self.and_b(unscrambled, identity);
+        let good = self.and_b(good, stride);
+        let good = self.and_b(good, aligned);
+        let good = self.and_b(good, valid);
+        let bad = self.not_b(good);
+        self.resource_fault(&b, bad, fault::RESOURCE);
+        self.lanes(b.exec, |t, lane| {
+            let (idx, _) = t.buffer_lane(&b, lane);
+            let num = t.zext(b.num);
+            let inside = t.test(op::U_LESS_THAN, idx, num);
+            let valid = t.and_b(inside, good);
+            let stride = t.zext(b.stride);
+            let rel = t.op64(op::I_MUL, idx, stride);
+            let addr = t.op64(op::I_ADD, b.base, rel);
+            let align = t.cu(4);
+            let size = t.cu64(16);
+            let (ok, first) = t.checked_range(addr, align, size, valid);
+            for c in 0..4 {
+                let word = t.opk(op::I_ADD, first, c);
+                let value = t.vreg(b.data + c, lane);
+                t.window_store(word, value, None, ok);
+            }
+            Ok(())
+        })
+    }
+
     fn mubuf(&mut self, i: &Inst) -> Res<()> {
+        if i.name() == "BUFFER_STORE_FORMAT_XYZW" && self.live_view {
+            return self.mubuf_format_store(i);
+        }
         if let Some(n) = i.name().strip_prefix("BUFFER_LOAD_FORMAT_") {
             return self.mubuf_format(i, n.len() as u32);
         }

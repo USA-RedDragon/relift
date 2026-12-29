@@ -167,6 +167,32 @@ TEST(orbis_compute_live_state_checks_wave_extent_and_exact_header)
         rl_orbis_pm4_free(p);
     }
 }
+TEST(orbis_compute_full_wave_grid_needs_a_matching_view)
+{
+    const uint32_t commands[] = {
+        SH(0x204, 6), 0, 0, 0, 64, 1, 1,
+        SH(0x212, 2), 0x402c0041, 0x90, SH(0x228, 1), 0,
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = rd;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_compute k = { .view_abi = 2, .wave64 = true, .rsrc2 = 0x90, .threads = { 64, 1, 1 } };
+    rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 10240, .y = 1, .z = 1, .initiator = 0x41 };
+    const char *error = rl_orbis_compute_state(p, &d, NULL);
+    CHECK(error && strstr(error, "wave64 COMPUTE_NUM_THREAD_X"));
+    CHECK(!rl_orbis_compute_state(p, &d, &k));
+    d.x = 0;
+    error = rl_orbis_compute_state(p, &d, &k);
+    CHECK(error && strstr(error, "nonzero workgroup counts"));
+    d.x = 10240;
+    d.initiator = 0x8041;
+    error = rl_orbis_compute_state(p, &d, &k);
+    CHECK(error && strstr(error, "wave width mismatch"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_compute_native_selector_refuses_the_opposite_width)
 {
     const uint32_t commands[] = {
@@ -1056,6 +1082,80 @@ TEST(orbis_compute_live_view_protects_input_pages)
             CHECK_EQ(retry_writes, 0);
             const char *why = pass == 3 ? "GPU read" : pass == 5 ? "mix image" : "store to input-only";
             CHECK(strstr(p->error, why) != NULL);
+        }
+        rl_orbis_pm4_free(p);
+    }
+}
+
+static bool read_formatted_store(uint64_t addr, void *dst, size_t n)
+{
+    if (addr < sizeof mem)
+        return rd(addr, dst, n);
+    return rl_orbis_compute_view_read_locked(addr, dst, n);
+}
+
+TEST(orbis_compute_formatted_store_discards_outside_record_count)
+{
+#include "compute_format_store_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { RECORDS = 10240, CHANNELS = 4, BYTES = RECORDS * CHANNELS * 4 };
+    const uint64_t mapping = UINT64_C(0x400000000), base = mapping + 256;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    const uint32_t values[] = { 0x10203040, 1, 2, 0xa1b2c3d4 };
+    uint32_t data[RECORDS * CHANNELS + 2];
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(mapping, BYTES + RL_ORBIS_PAGE, rw), 0);
+    memset(data, 0xa5, sizeof data);
+    CHECK(rl_orbis_write(base - 4, data, sizeof data));
+    memcpy(mem + 512, code0, sizeof code0);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = {
+        .header = 0xc0031500, .x = 10240, .y = 1, .z = 1, .initiator = 0x41,
+    };
+    const uint32_t controls[] = { 0x1004bfac, 0x4afac, 0x4bfac };
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        const uint32_t commands[] = {
+            SH(0x207, 3), 64, 1, 1, SH(0x20c, 2), 8, 0,
+            SH(0x212, 2), 0x402c0041, 0x90, SH(0x228, 1), 0,
+            SH(0x240, 8), (uint32_t)base, (uint32_t)(base >> 32) | (16u << 16),
+            RECORDS, controls[pass], values[0], values[1], values[2], values[3],
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *reason = NULL;
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, &reason);
+        CHECK(selected == kernels);
+        rl_orbis_compute k = *selected;
+        reason = rl_orbis_compute_bind(&k, p, &d);
+        if (pass < 2) {
+            CHECK(reason && strstr(reason, pass == 0 ? "OOB_SELECT" : "FORMAT"));
+        } else {
+            CHECK(!reason);
+            CHECK_EQ(k.base, base);
+            CHECK_EQ(k.bytes, BYTES);
+            uint64_t locked_base = 0;
+            size_t locked_bytes = 0;
+            CHECK(!rl_orbis_compute_view_lock(k.base, &locked_base, &locked_bytes));
+            p->read = read_formatted_store;
+            p->publish = rl_orbis_compute_publish;
+            bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+            rl_orbis_compute_view_unlock();
+            if (!ok)
+                fprintf(stderr, "formatted dispatch: %s\n", p->error);
+            CHECK(ok);
+        }
+        CHECK(rl_orbis_read(base - 4, data, sizeof data));
+        CHECK_EQ(data[0], 0xa5a5a5a5);
+        CHECK_EQ(data[RECORDS * CHANNELS + 1], 0xa5a5a5a5);
+        for (unsigned i = 0; i < RECORDS; ++i) {
+            const uint32_t result[] = { i % 64, 1, 2, i };
+            for (unsigned c = 0; c < CHANNELS; ++c)
+                CHECK_EQ(data[1 + i * CHANNELS + c], pass < 2 ? 0xa5a5a5a5 : result[c]);
         }
         rl_orbis_pm4_free(p);
     }

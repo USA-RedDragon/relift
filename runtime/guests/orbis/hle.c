@@ -390,9 +390,15 @@ static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
     if (reason)
         shader_miss(p, d, reason);
     if (kernel->view_abi) {
-        reason = rl_orbis_compute_view_lock(bound_kernel.base, &bound_kernel.base, &bound_kernel.bytes);
+        uint64_t mapped_base;
+        size_t mapped_bytes;
+        reason = rl_orbis_compute_view_lock(bound_kernel.base, &mapped_base, &mapped_bytes);
         if (reason)
             shader_miss(p, d, reason);
+        if (bound_kernel.root_kind == RL_ORBIS_COMPUTE_POINTER) {
+            bound_kernel.base = mapped_base;
+            bound_kernel.bytes = mapped_bytes;
+        }
         p->read = rl_orbis_compute_view_read_locked;
         p->write = rl_orbis_compute_view_write_locked;
         if (kernel->view_abi == 1) {

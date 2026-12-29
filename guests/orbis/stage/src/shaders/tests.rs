@@ -431,6 +431,39 @@ fn live_summary_counts_distinct_translations_before_root_proof() {
     );
 }
 
+const FULL_WAVE_FORMAT_STORE: [u32; 8] = [
+    0x7e060208, 0x34060686, 0x38060700, 0x7e020281, 0x7e040282, 0xe01c2000, 0x80000003, 0xbf810000,
+];
+
+#[test]
+fn guarded_full_wave_formatted_store_enters_catalog() {
+    let catalog = referenced_catalog(&FULL_WAVE_FORMAT_STORE, &[([64, 1, 1], 0x90, Some(true))]);
+    let (_, program) = reachable(&bytes(&FULL_WAVE_FORMAT_STORE)).unwrap();
+    assert_eq!(program[5].name(), "BUFFER_STORE_FORMAT_XYZW");
+    let mut options = Options::compute_wave(8, [64, 1, 1], 1, 0);
+    options.wave64 = true;
+    options.float_mode = 0xc0;
+    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, &options).unwrap();
+    let (key, kernel) = catalog
+        .first_key_value()
+        .expect("direct V# must enter guarded catalog");
+    assert_eq!(
+        (key.threads, key.rsrc2, key.wave64),
+        ([64, 1, 1], 0x90, true)
+    );
+    assert_eq!(
+        (kernel.view_abi, kernel.raw, kernel.pair, kernel.first),
+        (2, true, 0, 0)
+    );
+    assert!(kernel.root == RootKind::TypedBuffer);
+    assert_eq!(kernel.spv, spv);
+    if let Some(path) = std::env::var_os("RELIFT_FORMAT_STORE_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
 #[test]
 fn live_views_use_each_referenced_headers_exact_wave_and_launch() {
     let states = [

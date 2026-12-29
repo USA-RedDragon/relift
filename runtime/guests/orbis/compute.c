@@ -494,12 +494,69 @@ const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels,
     return found;
 }
 
+/** @brief RDNA 2 ISA §8.1.5 Tables 31–35. Only an indexed, linear V# with
+ * identity select and four 32-bit channels can use the structured span.
+ * Permit either RESOURCE_LEVEL value by compatibility inference, as with
+ * ordered vertex tables; this is not a native-hardware claim. */
+static const char *bind_typed_buffer(rl_orbis_compute *k, const rl_orbis_pm4 *p)
+{
+    uint32_t root = k->pointer_pair - 1;
+    if (k->view_abi != 2 || root >= 16 || root % 4 || root + 3 >= user_sgprs(k->rsrc2) ||
+        k->displacement || k->anchor_bytes)
+        return "compute typed buffer invalid user V# root";
+    uint32_t reg = USER_DATA + root;
+    uint32_t first = reg - p->profile->ranges[RL_PM4_SH].first;
+    for (unsigned i = 0; i < 4; ++i)
+        if (!p->written[RL_PM4_SH][first + i])
+            return "compute typed buffer unwritten user V#";
+    uint32_t low = rl_orbis_pm4_reg(p, reg);
+    uint32_t hi = rl_orbis_pm4_reg(p, reg + 1);
+    uint32_t count = rl_orbis_pm4_reg(p, reg + 2);
+    uint32_t control = rl_orbis_pm4_reg(p, reg + 3);
+    uint32_t format = (control >> 12) & 127u;
+    uint32_t stride = (hi >> 16) & 0x3fffu;
+    if (hi >> 30)
+        return "compute typed buffer unsupported swizzle";
+    if ((control & 0xfffu) != 0xfacu)
+        return "compute typed buffer unsupported DST_SEL";
+    if (format < 75 || format > 77)
+        return "compute typed buffer unsupported FORMAT";
+    if (stride < 16 || stride % 4)
+        return "compute typed buffer unsupported STRIDE";
+    if ((control >> 21) & 3u)
+        return "compute typed buffer unsupported INDEX_STRIDE";
+    if (control & (1u << 23))
+        return "compute typed buffer unsupported ADD_TID";
+    if ((control >> 28) & 3u)
+        return "compute typed buffer unsupported OOB_SELECT";
+    if (control >> 30)
+        return "compute typed buffer unsupported TYPE";
+    if (control & 0x0e180000u)
+        return "compute typed buffer reserved V# bits";
+    uint64_t base = low | ((uint64_t)(hi & 0xffffu) << 32);
+    uint64_t span = (uint64_t)count * stride;
+    if (base % 4)
+        return "compute typed buffer misaligned BASE_ADDRESS";
+    if (!count)
+        return "compute typed buffer zero NUM_RECORDS";
+    if (span > SIZE_MAX || span > (UINT64_C(1) << 48) - base)
+        return "compute typed buffer extent overflow";
+    k->base = base;
+    k->view_anchor = base;
+    k->bytes = (size_t)span;
+    return NULL;
+}
+
 /** @brief AMD RDNA 2 ISA §8.1.5 Table 35, Mesa d31140da gfx10-rsrc.json.
  * Raw dword accesses must fit NUM_RECORDS bytes including displacement.
  * Restrict to identity DST_SEL, 32_UINT, resource level 1, OOB_SELECT 3.
  */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
+    if (k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER)
+        return bind_typed_buffer(k, p);
+    if (k->root_kind != RL_ORBIS_COMPUTE_POINTER)
+        return "compute unsupported root kind";
     if (k->view_abi) {
         uint32_t pair = k->pointer_pair - 1;
         if (k->view_abi > 2 || pair >= 16 || pair + 1 >= user_sgprs(k->rsrc2) || pair % 2)
@@ -594,7 +651,15 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
     rl_orbis_compute window = *k;
     uint64_t end = k->base + k->bytes;
     uint64_t lo = k->base, hi = end;
-    if (k->view_abi) {
+    bool typed = k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER;
+    if (typed) {
+        if (!p->publish)
+            return rl_orbis_pm4_fail(p, packet, "compute typed buffer requires atomic publication");
+        if (!rl_orbis_compute_view_writable_locked(lo, k->bytes))
+            return rl_orbis_pm4_fail(p, packet, "compute typed buffer extent is not writable");
+        lo &= ~(RL_ORBIS_PAGE - 1);
+        hi = (hi + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
+    } else if (k->view_abi) {
         uint64_t anchor = k->pointer_pair ? k->view_anchor : lo;
         if (anchor < lo || anchor >= end)
             return rl_orbis_pm4_fail(p, packet, "compute live view anchor outside mapped span");
@@ -634,6 +699,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             memset(abi, 0, VIEW_WORDS * sizeof *abi);
             for (size_t i = 0; i < pages; ++i) {
                 const char *reason = rl_orbis_compute_page(k->base, lo + i * RL_ORBIS_PAGE, &abi[VIEW_WORDS + i]);
+                if (!reason && typed && !abi[VIEW_WORDS + i])
+                    reason = "compute typed buffer extent is not writable";
                 if (reason) {
                     free(abi);
                     free(memory);
@@ -670,7 +737,14 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             const uint8_t *before = memory + output.offset;
             uint64_t dst = lo + output.offset;
             if (output.size && p->publish) {
-                const char *reason = p->publish(dst, before, output.bytes, output.size, k->view_abi != 0);
+                size_t skip = typed && dst < k->base ? (size_t)(k->base - dst) : 0;
+                size_t n = output.size > skip ? output.size - skip : 0;
+                if (typed && n > 0) {
+                    uint64_t at = dst + skip;
+                    n = at >= end ? 0 : n > end - at ? (size_t)(end - at) : n;
+                }
+                const char *reason = n ? p->publish(dst + skip, before + skip, output.bytes + skip, n,
+                                                    k->view_abi != 0) : NULL;
                 if (reason)
                     ok = rl_orbis_pm4_fail(p, packet, "%s", reason);
             } else {
@@ -688,7 +762,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             free(output.bytes);
             break;
         }
-        if (!k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)
+        if (typed || !k->view_abi || abi[ABI_FAULT] != 2 || abi[VIEW_MISS] != 1)
             break;
         uint64_t at = abi[VIEW_MISS + 1] | ((uint64_t)abi[VIEW_MISS + 2] << 32);
         uint32_t n = abi[VIEW_MISS + 3];

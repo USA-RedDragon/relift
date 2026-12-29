@@ -1835,7 +1835,9 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             || match i.encoding().name {
                 "ENC_SMEM" => !super::smem::live_load(i),
                 "ENC_MUBUF" => {
-                    !super::vmem::live_buffer(i, o.float_mode)
+                    !(super::vmem::live_buffer(i, o.float_mode)
+                        || matches!(variant, Variant::Guarded)
+                            && super::vmem::live_formatted_store(i))
                         || (i.field("OFFEN") == Some(1)
                             && i.field("IDXEN") == Some(1)
                             && i.field("VADDR") == Some(255))

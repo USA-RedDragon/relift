@@ -69,6 +69,37 @@ fn preserves(i: &Inst, pair: u32) -> Proof<()> {
     Ok(())
 }
 
+/// Only a straight-line, vector-only prefix and one formatted store can
+/// publish through a user V#. Unknown control or implicit outputs fail closed.
+pub(super) fn typed_store_root(program: &[Inst], users: u32) -> Proof<u32> {
+    let [prefix @ .., store, end] = program else {
+        return Err("typed_store_missing");
+    };
+    if end.name() != "S_ENDPGM" || store.name() != "BUFFER_STORE_FORMAT_XYZW" {
+        return Err("typed_store_not_single_terminal_access");
+    }
+    let root = 4 * store.field("SRSRC").ok_or("typed_store_missing_vsharp")?;
+    if root + 3 >= users {
+        return Err("typed_store_nonuser_vsharp");
+    }
+    for i in prefix {
+        if !i.encoding().name.contains("VOP") {
+            return Err("typed_store_nonvector_prefix");
+        }
+        let mut outputs = i.op().operands.iter().filter(|o| o.output);
+        if outputs
+            .next()
+            .is_none_or(|o| o.kind != Kind::Vgpr || o.field != Some("VDST"))
+            || outputs.next().is_some()
+            || i.name().contains("_CO_")
+            || i.field("SDST").is_some()
+        {
+            return Err("typed_store_scalar_output");
+        }
+    }
+    Ok(root)
+}
+
 /// This proves only the anchor, not dispatch or the addresses of later
 /// accesses. Each is still guarded by live-v2. Admission changes no coverage row.
 pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32, u32)> {

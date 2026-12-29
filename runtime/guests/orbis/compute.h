@@ -16,6 +16,11 @@ typedef struct rl_orbis_recipe_op {
     uint32_t a, b;
 } rl_orbis_recipe_op;
 
+typedef enum rl_orbis_compute_root {
+    RL_ORBIS_COMPUTE_POINTER,
+    RL_ORBIS_COMPUTE_TYPED_BUFFER,
+} rl_orbis_compute_root;
+
 /** @brief Trusted host data. The SPIR-V must come from gfx10.3
  * Options::compute_one(user_sgprs) for these exact guest words, not from the
  * guest. The caller owns the aligned, exclusively accessible read/write guest
@@ -29,7 +34,8 @@ typedef struct rl_orbis_compute {
     size_t bytes;
     /** @brief AOT source address for diagnostics only. With a nonzero
      * pointer_pair, binding 1 starts at the live user SGPR pair (index + 1)
-     * plus the first accessed displacement; bytes covers the access span.
+     * plus the first accessed displacement, or at the base of the user V#
+     * in typed-buffer mode; bytes covers the access span.
      */
     uint64_t source;
     uint32_t pointer_pair, group_stride;
@@ -38,6 +44,7 @@ typedef struct rl_orbis_compute {
     const rl_orbis_recipe_op *recipe;
     size_t recipe_count;
     uint32_t view_abi;
+    rl_orbis_compute_root root_kind;
     /** @brief Bound address before the mapping lock expands base and bytes. */
     uint64_t view_anchor;
     /** @brief Complete initial scalar read required before running a wide-load kernel. */

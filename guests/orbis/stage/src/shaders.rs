@@ -14,7 +14,7 @@ mod gfx7;
 mod graphics;
 mod recipe;
 mod width;
-use anchor::live_view_root;
+use anchor::{live_view_root, typed_store_root};
 use width::{Widths, header};
 #[cfg(test)]
 mod tests;
@@ -129,6 +129,12 @@ struct Compute {
     wave64: bool,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum RootKind {
+    Pointer,
+    TypedBuffer,
+}
+
 struct Kernel {
     source: u64,
     spv: Vec<u32>,
@@ -136,6 +142,7 @@ struct Kernel {
     raw: bool,
     first: i32,
     anchor_bytes: u32,
+    root: RootKind,
     bytes: i32,
     group_stride: u32,
     recipe: Option<recipe::Recipe>,
@@ -309,7 +316,16 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
     let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, options)
         .map_err(|_| Refusal::Translation)?;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
-    let (pair, first, anchor_bytes) = if !raw {
+    let typed = program
+        .iter()
+        .any(|i| i.name() == "BUFFER_STORE_FORMAT_XYZW");
+    let (pair, first, anchor_bytes) = if typed {
+        (
+            typed_store_root(&program, users).map_err(Refusal::NoLiveViewRoot)?,
+            0,
+            0,
+        )
+    } else if !raw {
         let (pair, first) = qword_root
             .or_else(|| direct_store_root(&program, users))
             .ok_or(Refusal::NoDirectStoreRoot)?;
@@ -326,6 +342,11 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
         raw,
         first,
         anchor_bytes,
+        root: if typed {
+            RootKind::TypedBuffer
+        } else {
+            RootKind::Pointer
+        },
         bytes: 0,
         group_stride: 0,
         recipe: None,
@@ -480,6 +501,7 @@ fn add(
             raw,
             first,
             anchor_bytes: 0,
+            root: RootKind::Pointer,
             bytes,
             group_stride,
             recipe: recipe.map(|(_, _, _, ops)| ops),
@@ -724,6 +746,9 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         } else {
             format!(", .view_abi = {}", k.view_abi)
         };
+        if k.root == RootKind::TypedBuffer {
+            view.push_str(", .root_kind = RL_ORBIS_COMPUTE_TYPED_BUFFER");
+        }
         if k.anchor_bytes != 0 {
             write!(view, ", .anchor_bytes = {}", k.anchor_bytes)?;
         }
