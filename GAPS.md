@@ -577,6 +577,18 @@ These rows remain open until a running guest reaches every documented behavior. 
 
 The separate `dsiware.tmd` row remains partial: clear boot-content selection does not prove the retail launcher acceptance rules, and [GBATEK DSi-specific public layout](https://problemkaputt.de/gbatek-dsi-sd-mmc-dsiware-tickets-and-title-metadata.htm) leaves title-version byte order tentative. No signature or key work is proposed.
 
+##### V8 console observations (2026-12-29)
+
+One DSi launch of ROM SHA-256 `a1a2cfb147477f029ebcbf1effe961b65416c42a7f2188f536a2881728bacfb8`; journal SHA-256 `4157eee94bb58a7edc0f6249d8c48f7e4531ada60ffc5d8b9c01db0bd10ea09f`. The journal stops with the original `R` and has no `done` record. None of these observations completes a coverage row.
+
+- `ndma.gcnt.cycles`, `ndma.block.timing`: With `SCFG_CLK=0081h` before and after, round-robin `800B0000h`, two immediate 256-word copies, physical block size one and interval zero, both buffers matched. First/last sampled completion was 72/160 Timer2 /64 ticks (CH1/CH0). Restoring saved `NDMAGCNT=80060000h` read back `800B0000h` immediately, then `80060000h` at the single +256 Timer2-tick read, with idle channels and no intervening GCNT write. This explains the v8 immediate-readback failure and is compatible with v7's same immediate mismatch. The minimum delay, activation versus readback timing, bus stalls, and scope across settings remain unknown; +256 is not a latency constant.
+- `scfg.clk.cam`: ARM9 C-entry (after SDK startup) and later `SCFG_CLK` were both `0081h`; same-ROM Relift read `0085h` both times. This observes bit 2, not reset state, the loader's writes, or camera clock behavior.
+- `i2c.bptwl.version`, `i2c.bptwl.status`, `i2c.bptwl.battery`, `i2c.bus.data`: Registers `00h/01h/02h/20h` returned `BBh/00h/00h/0Bh`; Relift `33h/00h/50h/0Fh`. [GBATEK lists BBh or B7h as DSi XL version bytes](https://problemkaputt.de/gbatek-dsi-i2c-device-4ah-bptwl-chip.htm) and defines the battery level/charging fields. One profile does not establish status meaning, battery evolution, or a new default.
+- `i2c.bus.cnt.ack`, `i2c.bus.cnt.busy`, `i2c.bus.delay`: First control reads for address/index/repeated-start/read were `92h/90h/92h/A0h` versus `82h/80h/82h/A0h` in the unmodified Relift baseline; settled reads agreed at `12h/10h/12h/20h`. Console phase windows were 30/29/29/30 ARM7 ticks including the conservative wait. Exact byte completion and device-specific delays are not known.
+- `tsc.page0.pll`, `tsc.page0.pins`, `tsc.page0.dacadc`, `tsc.page3.touch`: This launch left `0:04h=03h`, `0:33h=34h`, `0:3Ch=19h`, and `3:03h=8Bh`; Relift gave `00h/00h/01h/00h`. The sampled format, AGC and analog bytes were zero on both. These are post-launch register samples, not reset values or independently measured PLL, pin, converter, or scan behavior.
+- `tsc.touch.pen`, `tsc.pagefc.buffer`, `tsc.touch.xy`: `3:09h` returned `40h/80h/40h` for idle/held/released, agreeing with Relift's status encoding. No pen interrupt was measured; both FIFO arms returned guard 9 at mode `8Bh`, so no FIFO or coordinate values were recorded.
+- `gpio.datain`, `gpio.headphone`: Both records are guard 19. The user skipped the first prompt once because nothing was plugged in; the ROM then suppressed the dependent second prompt. No register sample exists, even for the unplugged state.
+
 #### Microphone capture and codec behavior (medium; needs hardware for parity)
 
 - Missing: native DSi runs can opt in to mono SDL microphone PCM, routed through the codec's power, mute and digital-gain controls. The original DS SPI auxiliary path, non-SDL capture, and measured analog gain and settling remain open.
