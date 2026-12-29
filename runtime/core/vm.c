@@ -936,10 +936,11 @@ static bool vm_uniform_c(const rl_vm *vm, uint64_t addr, uint64_t size, rl_vm_bl
 }
 
 /**
- * @brief True when a kernel access that needs need leaves the page alone: only a read of a page guest code runs on
- * natively (always readable), so other threads keep running it while the kernel reads it.
+ * @brief A kernel read must not remap a readable page. Linked native text
+ * has host execute permission that its logical host protection omits, so
+ * an unnecessary unlock and relock would turn RX into R on return.
  */
-static bool keep_page(int prot, int need) { return exec_prot() && (prot & exec_prot()) == exec_prot() && !(need & PROT_WRITE); }
+static bool keep_page(int prot, int need) { return (prot & need) == need; }
 
 static int unlock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
 {
@@ -947,7 +948,7 @@ static int unlock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
     uint64_t hp = vm->host_page;
     for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp) {
         int prot = page_prot(vm, p);
-        if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE) &&
+        if (!keep_page(prot, need) &&
             host_protect(vm, p, hp, PROT_READ | PROT_WRITE))
             rc = -1;
     }
@@ -960,7 +961,7 @@ static int relock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
     uint64_t hp = vm->host_page;
     for (uint64_t p = align_down(addr, hp); p < addr + size; p += hp) {
         int prot = page_prot(vm, p);
-        if (!keep_page(prot, need) && (prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE)) {
+        if (!keep_page(prot, need)) {
             if (host_protect(vm, p, hp, prot))
                 rc = -1;
             if (exec_prot() && (prot & exec_prot()) == exec_prot())

@@ -1224,6 +1224,38 @@ mod native_ps5 {
         code.extend((target - i32::try_from(code.len()).unwrap() - 4).to_le_bytes());
     }
 
+    fn linked_text_name_image(ps5_tags: bool) -> Vec<u8> {
+        let mut code = vec![0x48, 0x83, 0xe4, 0xf0];
+        rip(&mut code, &[0x48, 0x8d, 0x3d], 0x4000);
+        code.extend([0xbe, 0, 0x40, 0, 0, 0xba, 3, 0, 0, 0, 0x31, 0xc9]);
+        rip(&mut code, &[0x4c, 0x8d, 0x05], 0x80);
+        rip(&mut code, &[0xff, 0x15], 0x4010);
+        code.extend([0x85, 0xc0, 0x75, 0x0b, 0xbf, 37, 0, 0, 0]);
+        rip(&mut code, &[0xff, 0x15], 0x4018);
+        code.extend([0x0f, 0x0b]);
+        code.resize(0x80, 0xcc);
+        code.extend(b"authored\0");
+        synth::build_split(
+            &Spec {
+                code,
+                imports: vec![kernel(&["sceKernelMapNamedFlexibleMemory", "_exit"])],
+                ps5_tags,
+                ..Spec::default()
+            },
+            &[0; 16],
+        )
+    }
+
+    #[test]
+    fn ps4_native_reads_linked_text_name() {
+        check_whole("ps4-linked-text-name", &linked_text_name_image(false), None);
+    }
+
+    #[test]
+    fn ps5_native_reads_linked_text_name() {
+        check_whole("ps5-linked-text-name", &linked_text_name_image(true), None);
+    }
+
     fn check_whole(name: &str, bytes: &[u8], stop: Option<&str>) {
         let root = tiny::scratch(name);
         let (dir, built) = build(&root, name, bytes, "whole");

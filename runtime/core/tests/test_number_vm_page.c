@@ -3,6 +3,74 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#if defined(RL_NATIVE_EXEC) && defined(__linux__) && defined(__x86_64__)
+#include <sched.h>
+#include <stdatomic.h>
+
+static const _Alignas(16384) unsigned char linked_page[16384] = {
+    0xb8, 42, 0, 0, 0, 0xc3, 'n', 'a', 'm', 'e', 0,
+};
+
+typedef struct linked_call {
+    int (*entry)(void);
+    atomic_bool ready, done;
+} linked_call;
+
+static void *call_linked_page(void *arg)
+{
+    linked_call *call = arg;
+    do {
+        if (call->entry() != 42)
+            return call;
+        atomic_store(&call->ready, true);
+    } while (!atomic_load(&call->done));
+    return NULL;
+}
+
+static void check_linked_page_read(bool concurrent)
+{
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page;
+    rl_guest_desc guest = { .name = "linked-page", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "linked-page", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_direct(&vm, lo, lo + page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R | RL_VM_X, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_map_host_file(&vm, lo, linked_page, page, NULL, 0), 0);
+    linked_call call = { .entry = (int (*)(void))(uintptr_t)lo };
+    CHECK_EQ(call.entry(), 42);
+    pthread_t worker;
+    if (concurrent) {
+        CHECK_EQ(pthread_create(&worker, NULL, call_linked_page, &call), 0);
+        while (!atomic_load(&call.ready))
+            sched_yield();
+    }
+    char text[5];
+    bool matched = true;
+    for (unsigned i = 0; i < (concurrent ? 4096u : 1u); i++)
+        matched &= rl_vm_kernel_read_checked(&vm, text, lo + 6, sizeof text) == 0 && !memcmp(text, "name", sizeof text);
+    if (concurrent) {
+        atomic_store(&call.done, true);
+        void *result;
+        CHECK_EQ(pthread_join(worker, &result), 0);
+        CHECK(result == NULL);
+    }
+    CHECK(matched);
+    CHECK_EQ(call.entry(), 42);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_read_preserves_linked_code)
+{
+    check_linked_page_read(false);
+}
+
+TEST(vm_read_preserves_running_linked_code)
+{
+    check_linked_page_read(true);
+}
+#endif
+
 static void check_page_promotion(bool identity)
 {
     uint64_t real = rl_os_page_size();
