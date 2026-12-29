@@ -148,6 +148,25 @@ TEST(orbis_graphics_ordered_vertex_tables)
         set(p, 0x2C8C + i, 0);
     }
     table_case(p, &d, &s, ATTR, DESC, NULL);
+    const uint32_t initial_control = slots[31][3], clear_level = initial_control & ~(1u << 24);
+    slots[31][3] = clear_level;
+    uint32_t level_abi[36] = { DESC, 0, ATTR, 0 }, level_bytes = 0;
+    const rl_orbis_pm4_packet level_packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    calls = 0;
+    bool level_ok = rl_orbis_draw_window(p, &level_packet, &d, &s, level_abi, &level_bytes);
+    if (!level_ok)
+        fprintf(stderr, "PS5 table RESOURCE_LEVEL clear: %s\n", p->error);
+    CHECK(level_ok && !p->error[0]);
+    CHECK_EQ(level_bytes, 40);
+    CHECK_EQ(level_abi[3], 0x1004AFAC);
+    CHECK_EQ(calls, 4);
+    for (unsigned bit = 19; bit < 32; bit++) {
+        if (bit == 24 || bit == 28 || bit == 29)
+            continue;
+        slots[31][3] = clear_level | (1u << bit);
+        table_case(p, &d, &s, ATTR, DESC, "NGG indexed V#");
+    }
+    slots[31][3] = initial_control;
     const uint32_t fetch[] = { attrs[0], attrs[2], attrs[1] };
     for (unsigned i = 0; i < 3; i++) {
         for (unsigned j = 0; j < 3; j++) {
@@ -247,6 +266,9 @@ TEST(orbis_graphics_ordered_vertex_tables)
     CHECK_EQ(size, 24);
     CHECK_EQ(legacy[34], 0x800000);
     CHECK_EQ(calls, 0);
+    legacy[3] &= ~(1u << 24);
+    CHECK(!rl_orbis_draw_window(p, &k, &d, &old, legacy, &size));
+    CHECK(strstr(p->error, "NGG indexed V#"));
     p->ordered_memory = true;
     table_case(p, &d, &s, ATTR, ATTR - 31 * 16, "overlaps attributes");
     d.color[0].image = (rl_orbis_attachment){ .address = ATTR, .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };

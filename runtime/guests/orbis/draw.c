@@ -1550,7 +1550,11 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
     return !p->error[0];
 }
 
-static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const uint32_t *v, uint32_t *bytes)
+/** @brief RDNA 2 ISA guide 70648 specifies RESOURCE_LEVEL=1. For ordered PS5 NGG tables only,
+ * accept either value as an inferred compatibility rule: KytyPS5 and AnyPS5 fixtures and one observed
+ * PS5 program use a clear bit. This is not a measurement on the console GPU. */
+static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const uint32_t *v,
+                           bool ordered_tables, uint32_t *bytes)
 {
     uint32_t stride = (v[1] >> 16) & 0x3FFF;
     uint32_t format = (v[3] >> 12) & 127;
@@ -1575,7 +1579,8 @@ static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     default:
         width = 0;
     }
-    bool valid = width && !(v[1] >> 30) && (v[3] & 0xEFF80000) == 0x01000000 &&
+    bool valid = width && !(v[1] >> 30) && !(v[3] & 0xEEF80000) &&
+                 (ordered_tables || (v[3] & 0x01000000)) &&
                  stride >= width && !((stride | v[0]) & 3) && v[2];
     for (unsigned i = 0; i < 4; i++) {
         unsigned sel = (v[3] >> (3 * i)) & 7;
@@ -1610,7 +1615,7 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
             return rl_orbis_pm4_fail(p, k, "V# first quad disagrees with address or size index");
         uint64_t address = ((uint64_t)(abi[lo + 1] & 0xFFFF) << 32) | abi[lo];
         uint32_t n = abi[lo + 2];
-        if (s->formatted_fetch && !formatted_span(p, k, &abi[lo], &n))
+        if (s->formatted_fetch && !formatted_span(p, k, &abi[lo], s->tables != NULL, &n))
             return false;
         if (s->tables) {
             unsigned nattrs = s->tables->count;
