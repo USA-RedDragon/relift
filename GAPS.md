@@ -876,6 +876,14 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.
 
+#### Restartable sequences (large)
+
+All ten Linux syscall tables leave `rseq` missing. Registration and unregistration return `ENOSYS`, as on Linux without `CONFIG_RSEQ`. The auxiliary vector omits `AT_RSEQ_FEATURE_SIZE` and `AT_RSEQ_ALIGN`, and `membarrier` does not advertise the rseq commands. This lets libraries use their fallback instead of trusting an unsafe per-CPU update.
+
+On Linux a thread registers an area containing `cpu_id_start`, `cpu_id` and a pointer to its active critical section. If preemption, migration or signal delivery interrupts the sequence before commit, the kernel clears `rseq_cs` and redirects execution to the validated abort address. Lifted C can resume after a host scheduling event without entering the guest runtime. Updating CPU numbers at syscall boundaries would let interrupted code commit on the wrong CPU.
+
+Start with `runtime/guests/linux/start.c` and `rseq_is_absent_from_the_syscalls_auxv_and_membarrier` in `runtime/guests/linux/tests/test_linux.c`. Before enabling registration, compare per-thread registration errors, CPU fields and unregistration with native Linux. Force each interruption before and after the commit instruction and verify the guest PC, abort signature and number of completed updates.
+
 #### Privileged calls and kernel facilities (large)
 
 The syscall numbers below use the ABI names in `docs/coverage/linux`. A refusal test does not establish that a privileged operation works. Test any positive paths against isolated guest resources, not the host system.
