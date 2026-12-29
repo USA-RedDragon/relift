@@ -1,0 +1,7 @@
+# NVN completion gaps
+
+The console's behavior when `nvnQueueFinish` is behind an event that is never signaled is unknown. In relift, the calling thread waits without holding the renderer lock. If the renderer makes no progress for five seconds, that call logs one `nvnQueueFinish: queue … replay stalled behind an event or sync; still waiting` warning and keeps waiting. It does not declare the queue complete on a timeout. Guest process exit can interrupt the wait.
+
+## Console probe (not run)
+
+Use an authored NVN program with two guest threads. Submit a command list containing an event wait followed by a fence to queue A, then emit a marker immediately before calling `nvnQueueFinish(A)` and another after it returns. Start with the event unset. Have the other thread emit a heartbeat and run a fence on an independent queue. In the control run, signal the event after a delay and record whether A's fence and the second marker follow. In the never-signaled run, record the same markers for a bounded observation window, then request normal title exit while leaving the event unset. Capture whether exit succeeds and any error or diagnostic reported by the console. A missing second marker within the window shows only that Finish did not return within that window, not that the console waits indefinitely.
