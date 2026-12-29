@@ -964,10 +964,10 @@ static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, 
 static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint32_t layers, uint8_t *out)
 {
     uint32_t bytes = a->bytes_per_pixel;
-    if (!layers || !a->height || a->height % layers || (bytes != 2 && bytes != 16) || a->pitch % bytes ||
+    if (!layers || !a->height || a->height % layers || (bytes != 2 && bytes != 8 && bytes != 16) || a->pitch % bytes ||
         a->pipe_bank_xor || a->address % 4096)
         return false;
-    uint32_t width = bytes == 2 ? 64 : 16, height = bytes == 2 ? 32 : 16;
+    uint32_t height = bytes == 2 ? 32 : 16, width = 4096 / height / bytes;
     uint32_t rows = a->height / layers, padded_rows = (rows + height - 1) & ~(height - 1);
     uint32_t pitch = a->pitch / bytes;
     uint64_t slice = (uint64_t)a->pitch * padded_rows;
@@ -1422,11 +1422,12 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
             rl_orbis_pm4_fail(p, k, "unsupported 3D sampler CLAMP_Z");
     }
     texture->depth = (texture->volume || texture->array) ? 1 + (t[4] & 8191) - first_layer : 1;
-    bool bc3_4kb = ordered && mode == RL_ORBIS_4KB_S && format == 173 && texture->combined &&
-                   !texture->volume && !texture->array && !texture->remap;
-    if (mode && mode != RL_ORBIS_64KB_R_X && !bc3_4kb)
+    bool bc_4kb = ordered && mode == RL_ORBIS_4KB_S && texture->combined &&
+                  !texture->volume && !texture->array && !texture->remap &&
+                  (format == 169 || format == 173 || format == 175 || format == 177 || format == 181);
+    if (mode && mode != RL_ORBIS_64KB_R_X && !bc_4kb)
         rl_orbis_pm4_fail(p, k, "unsupported texture SW_MODE");
-    if (bc3_4kb && (level || last || max_mip))
+    if (bc_4kb && (level || last || max_mip))
         rl_orbis_pm4_fail(p, k, "unsupported texture 4KB_S mip levels");
     if (mode && t[4])
         rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
@@ -1455,7 +1456,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * axis; for a 1x1x1 volume without border each Z tap is the same texel.
      * A single view level also makes both mip taps select that level. Keep
      * the guest LOD bounds and equal XY filters in the native sampler. */
-    bool one_level_linear = texture->combined && !texture->array && (!texture->block_format || bc3_4kb) &&
+    bool one_level_linear = texture->combined && !texture->array && (!texture->block_format || bc_4kb) &&
                             !level && !last && !max_mip &&
                             (!texture->volume || (w == 1 && h == 1 && texture->depth == 1)) &&
                             (filters == 0x00500000u || filters == 0x02500000u);
@@ -1532,10 +1533,11 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
      * slices use the 256-byte aligned pitch and unpadded height. */
     address += (uint64_t)first_layer * pitch * bytes * h;
     uint32_t rows = h * texture->depth, pipe_bank = 0;
-    if (bc3_4kb) {
+    if (bc_4kb) {
         if (address & 4095)
             rl_orbis_pm4_fail(p, k, "4KB_S texture base alignment");
-        pitch = ((w + 3) / 4 + 15) & ~15u;
+        uint32_t blocks_per_tile_row = 256 / bytes;
+        pitch = ((w + 3) / 4 + blocks_per_tile_row - 1) & ~(blocks_per_tile_row - 1);
         rows = ((h + 3) / 4 + 15) & ~15u;
     } else if (mode) {
         pipe_bank = t[0] & 255;
@@ -1551,11 +1553,11 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         return;
     /** @brief Mesa addrlib Gfx10Lib::HwlComputeSurfaceInfoLinear aligns
      * the block pitch to 256 bytes. Vulkan extents remain in texels. */
-    if (!bc3_4kb && mode && (texture->block_format || max_mip)) {
+    if (!bc_4kb && mode && (texture->block_format || max_mip)) {
         address += tiled_level(texture, w, h, bytes, level, max_mip, &pitch, &rows);
         w = (w >> level) ? w >> level : 1;
         h = (h >> level) ? h >> level : 1;
-    } else if (!bc3_4kb && texture->block_format) {
+    } else if (!bc_4kb && texture->block_format) {
         pitch = ((w + 3) / 4 * bytes + 255) / 256 * (256 / bytes);
         rows = (h + 3) / 4;
     }

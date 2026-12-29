@@ -26,6 +26,8 @@ TEST(pm4_gfx10_4kb_s_2d_offsets)
         { 2, 128, 64, 0, 4096 }, { 2, 128, 0, 32, 8192 }, { 2, 128, 64, 32, 12288 },
         { 16, 32, 1, 0, 64 }, { 16, 32, 0, 1, 16 }, { 16, 32, 15, 15, 4080 },
         { 16, 32, 16, 0, 4096 }, { 16, 32, 0, 16, 8192 }, { 16, 32, 16, 16, 12288 },
+        { 8, 64, 3, 5, 344 }, { 8, 64, 11, 7, 888 }, { 8, 64, 31, 15, 4088 },
+        { 8, 64, 32, 0, 4096 }, { 8, 64, 0, 16, 8192 }, { 8, 64, 32, 16, 12288 },
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         uint64_t offset;
@@ -288,6 +290,43 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
             }
         }
     }
+    /** @brief S3TC and RGTC endpoint zero; BPTC mode 6 with identical endpoints and zero indices. */
+    static const struct {
+        uint32_t format, selectors, bytes;
+        uint32_t block[2][4], pixel[2];
+    } extra_bc[] = {
+        { 169, 0xFAC, 8, {{0xF800}, {0x07E0}}, {0xFF0000FF, 0xFF00FF00} },
+        { 175, 0x204, 8, {{0x00FF}, {0x0040}}, {0xFF0000FF, 0xFF000040} },
+        { 177, 0x22C, 16, {{0x00FF, 0, 0x0040}, {0x0040, 0, 0x00FF}}, {0xFF0040FF, 0xFF00FF40} },
+        { 181, 0xFAC, 16, {{0x001FFFC0, 0x7FFE0000}, {0xFFE00040, 0x7FFE0007}}, {0xFE0000FE, 0xFE00FE00} },
+    };
+    unsigned extra_errors = 0;
+    for (unsigned i = 0; i < sizeof extra_bc / sizeof *extra_bc; i++) {
+        uint32_t view[] = { TEXELS >> 8, (3u << 30) | (extra_bc[i].format << 20), 0x800FC00Fu,
+                            0x90500000u | extra_bc[i].selectors, 0, 0x700000u, 0, 0 };
+        for (unsigned offset = 0; offset < 4096; offset += extra_bc[i].bytes) {
+            unsigned variant = !!(offset & (extra_bc[i].bytes == 8 ? 128u : 512u));
+            CHECK(rectangle_write(TEXELS + offset, extra_bc[i].block[variant], extra_bc[i].bytes));
+        }
+        CHECK(rectangle_write(DESC + 12, view, sizeof view));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+        p->error[0] = p->detail[0] = 0;
+        bool drawn = rl_orbis_draw_catalog(&program, p, &packet, &draw);
+        if (drawn != barycentric || (!drawn && !strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"))) {
+            fprintf(stderr, "indexed 4KB_S BC format %u: %s\n", extra_bc[i].format, p->error);
+            extra_errors++;
+            continue;
+        }
+        for (unsigned y = 0; y < 32; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+                uint32_t pixel = extra_bc[i].pixel[!!(x & 4u)];
+                CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x], drawn && inside ? pixel : 0x55555555u);
+            }
+    }
+    CHECK_EQ(extra_errors, 0);
+    fprintf(stderr, "indexed 4KB_S BC1/4/5/7: %s on %s\n",
+            barycentric ? "256 exact pixels per format" : "named barycentric refusal and unchanged target", device->name);
     static const struct { unsigned word, change; const char *stop; } bad_bc[] = {
         { 3, 1u << 20, "unsupported texture SW_MODE" },
         { 3, 1u << 16, "unsupported texture" },

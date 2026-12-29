@@ -15,9 +15,9 @@ static uint32_t bit(uint32_t value, unsigned input, unsigned output)
  * 3b9f4532754a and PAL c5e800072a32. Coordinates are per slice in elements. */
 bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uint32_t x, uint32_t y, uint64_t *offset)
 {
-    if (!offset || x >= pitch_elements || (bytes != 2 && bytes != 16))
+    if (!offset || x >= pitch_elements || (bytes != 2 && bytes != 8 && bytes != 16))
         return false;
-    uint32_t width = bytes == 2 ? 64 : 16, height = bytes == 2 ? 32 : 16;
+    uint32_t height = bytes == 2 ? 32 : 16, width = 4096 / height / bytes;
     if (pitch_elements % width)
         return false;
     uint64_t tile = (uint64_t)(y / height) * (pitch_elements / width) + x / width;
@@ -27,6 +27,9 @@ bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uin
                                 bit(x, 4, 9) | bit(y, 4, 10) | bit(x, 5, 11) :
                                 ((y & 3) << 4) | ((x & 3) << 6) | bit(y, 2, 8) | bit(x, 2, 9) |
                                 bit(y, 3, 10) | bit(x, 3, 11);
+    if (bytes == 8)
+        low = bit(x, 0, 3) | ((y & 3) << 4) | bit(x, 1, 6) | bit(x, 2, 7) |
+              bit(y, 2, 8) | bit(x, 3, 9) | bit(y, 3, 10) | bit(x, 4, 11);
     *offset = (tile << 12) | low;
     return true;
 }
