@@ -126,18 +126,22 @@ pub fn build(spec: &Spec) -> Vec<u8> {
 
 /// Append RELATIVE relocations for (slot, target) offsets in the code image.
 pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
-    build_image(spec, pointers, None, None)
+    build_image(spec, pointers, None, None, BASE)
 }
 
 /// Put the code in an RX load and `data` at the next 16 KiB boundary in
 /// an RW load. The GOT follows `data`, aligned to 16 bytes.
 pub fn build_split(spec: &Spec, data: &[u8]) -> Vec<u8> {
-    build_image(spec, &[], Some(data), None)
+    build_image(spec, &[], Some(data), None, BASE)
 }
 
 /// Like [`build_split`], with one named import bound as an ELF data object.
 pub fn build_split_object(spec: &Spec, data: &[u8], object: &str) -> Vec<u8> {
-    build_image(spec, &[], Some(data), Some(object))
+    build_image(spec, &[], Some(data), Some(object), BASE)
+}
+
+pub fn build_split_at(spec: &Spec, data: &[u8], base: u64) -> Vec<u8> {
+    build_image(spec, &[], Some(data), None, base)
 }
 
 fn build_image(
@@ -145,6 +149,7 @@ fn build_image(
     pointers: &[(u64, u64)],
     data: Option<&[u8]>,
     object: Option<&str>,
+    base: u64,
 ) -> Vec<u8> {
     let mut strs = Strings(vec![0]);
     let mut syms = Vec::new();
@@ -172,7 +177,7 @@ fn build_image(
             let at = strs.add(&n.text());
             let data = Some(f.as_str()) == object;
             sym(&mut syms, at, if data { 0x11 } else { 0x12 }, 0, 0);
-            let slot = BASE + image.len() as u64;
+            let slot = base + image.len() as u64;
             image.extend_from_slice(&0u64.to_le_bytes());
             rela(
                 &mut jmprel,
@@ -192,13 +197,13 @@ fn build_image(
                 module: spec.module.1,
             };
             let at = strs.add(&n.text());
-            sym(&mut syms, at, 0x12, 1, BASE + off);
+            sym(&mut syms, at, 0x12, 1, base + off);
             nsyms += 1;
         }
     }
     let mut relas = Vec::new();
     align(&mut image, 8);
-    let data_ptr = BASE + image.len() as u64;
+    let data_ptr = base + image.len() as u64;
     image.extend_from_slice(&0u64.to_le_bytes());
     rela(&mut relas, data_ptr, r::RELATIVE, 0, spec.entry as i64);
 
@@ -206,10 +211,10 @@ fn build_image(
         assert!(slot + 8 <= spec.code.len() as u64 && target < spec.code.len() as u64);
         rela(
             &mut relas,
-            BASE + slot,
+            base + slot,
             r::RELATIVE,
             0,
-            (BASE + target) as i64,
+            (base + target) as i64,
         );
     }
 
@@ -264,7 +269,7 @@ fn build_image(
             (u64::from(exp.library_id) << 48) | (1 << 32) | at,
         ));
     }
-    dynamic.push((dt::INIT, BASE + spec.entry));
+    dynamic.push((dt::INIT, base + spec.entry));
 
     let mut dynlib = Vec::new();
     let tables = |base: u64, dynlib: &mut Vec<u8>| {
@@ -291,7 +296,7 @@ fn build_image(
                 (dt::SCE_JMPREL, j),
                 (dt::SCE_PLTRELSZ, jmprel.len() as u64),
                 (dt::SCE_PLTREL, 7),
-                (dt::SCE_PLTGOT, BASE + got),
+                (dt::SCE_PLTGOT, base + got),
             ]);
         }
         Layout::Standard => {
@@ -302,7 +307,7 @@ fn build_image(
             hash.extend_from_slice(&0u32.to_le_bytes());
             hash.resize(12 + 4 * nsyms as usize, 0);
             let mut extra = Vec::new();
-            let start = BASE + image.len() as u64;
+            let start = base + image.len() as u64;
             let (s, y, ra, j) = tables(start, &mut extra);
             align(&mut extra, 8);
             let h = start + extra.len() as u64;
@@ -317,7 +322,7 @@ fn build_image(
                 (dt::RELASZ, relas.len() as u64),
                 (dt::JMPREL, j),
                 (dt::PLTRELSZ, jmprel.len() as u64),
-                (dt::PLTGOT, BASE + got),
+                (dt::PLTGOT, base + got),
             ]);
         }
     }
@@ -334,7 +339,7 @@ fn build_image(
         [
             u64::from(PT_LOAD) | (flags << 32),
             image_offset + start,
-            BASE + start,
+            base + start,
             size,
             size,
             PAGE,
@@ -351,7 +356,7 @@ fn build_image(
     phdrs.push([
         u64::from(PT_DYNAMIC) | (6 << 32),
         image_offset + dyn_at,
-        BASE + dyn_at,
+        base + dyn_at,
         dyn_len,
         dyn_len,
         8,
@@ -361,7 +366,7 @@ fn build_image(
         phdrs.push([
             u64::from(PT_SCE_PROCPARAM) | (4 << 32),
             image_offset + p,
-            BASE + p,
+            base + p,
             0x40,
             0x40,
             8,
@@ -398,7 +403,7 @@ fn build_image(
     put(&mut out, 0x10, &spec.e_type.to_le_bytes());
     put(&mut out, 0x12, &EM_X86_64.to_le_bytes());
     put(&mut out, 0x14, &1u32.to_le_bytes());
-    put(&mut out, 0x18, &(BASE + spec.entry).to_le_bytes());
+    put(&mut out, 0x18, &(base + spec.entry).to_le_bytes());
     put(&mut out, 0x20, &0x40u64.to_le_bytes());
     put(&mut out, 0x34, &64u16.to_le_bytes());
     put(&mut out, 0x36, &56u16.to_le_bytes());

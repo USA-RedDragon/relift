@@ -28,7 +28,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Never,
     sysroot: false,
-    commands: false,
+    commands: true,
     companion: false,
     is_input,
     import: |tk, p, _, ui| import(tk, p, ui),
@@ -207,6 +207,12 @@ fn build(
     if !mods.is_empty() || tk.cross_requested() {
         return Err("Orbis builds support native targets without mods".into());
     }
+    let target = tk.command_name()?;
+    let windows = target.as_deref() == Some("windows-x64")
+        || cfg!(all(windows, target_arch = "x86_64")) && target.is_none();
+    if target.is_some() && (!windows || release) {
+        return Err("Orbis command builds require --dev --target windows-x64".into());
+    }
     let load_row = ui.row("");
     let (project, companions, encrypted, data_bindings, tls) = track(
         ui,
@@ -235,7 +241,11 @@ fn build(
         )),
     );
     let Project { program, launch } = project;
-    let (name, out) = tk.project_out()?;
+    let (name, mut out) = tk.project_out()?;
+    if let Some(target) = &target {
+        tk.prepare_command()?;
+        out.set_file_name(target);
+    }
     std::fs::create_dir_all(&out)?;
     let _build_lock = acquire_build_lock(&out, |text| ui.summary(&Line::new().text(text)))?;
     let cdir = out.join("c");
@@ -251,6 +261,9 @@ fn build(
         || data_bindings.progname.is_some()
         || !data_bindings.missing.is_empty();
     let whole = requested && std::env::var_os("RELIFT_ORBIS_WHOLE").is_some_and(|v| v == "1");
+    if windows && requested && (whole || lifted || release || data_imports) {
+        return Err("native-x64-windows: requires --dev --emit.exec native without whole images or data imports".into());
+    }
     if whole
         && (lifted
             || release
@@ -266,7 +279,7 @@ fn build(
         ));
     }
     if native
-        && (!cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && (!(windows || cfg!(all(target_os = "linux", target_arch = "x86_64")))
             || !companions.is_empty()
             || encrypted != 0)
     {
@@ -340,6 +353,18 @@ fn build(
         if native {
             if segments(p)?.iter().any(|s| s.prot & 6 == 6) {
                 return Err("native-x64-writable-code".into());
+            }
+            if windows {
+                use sha2::{Digest as _, Sha256};
+                let region = relift_orbis::native::windows_region(p)?;
+                let id = Sha256::digest(&p.image).into();
+                let source = relift_orbis::native::windows_unit(p, &region, id);
+                write_if_changed(&cdir.join("native.bin"), &p.image)?;
+                write_if_changed(&cdir.join("native.c"), source.as_bytes())?;
+                imports.extend(p.imports.iter().cloned());
+                units.push("native".to_owned());
+                shaders.discover(p, &found)?;
+                continue;
             }
             match relift_orbis::native::region(p, &found) {
                 Err(reason)
@@ -476,7 +501,25 @@ const char orbis_hash{i}[] = "{digest:?}";"#
         Ok::<_, BoxError>((sources, blobs))
     })?;
     ui.done(row, Line::new().text(noun(blobs, "data blob")));
-    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &sources), &LAYERS, release, ui)?;
+    let layers = if target.is_some() || (windows && native) {
+        Layers {
+            game_backends: false,
+            windows_system_libs: &["-lbcrypt", "-luser32", "-lshell32", "-ladvapi32", "-lole32"],
+            rt_defines: |_| {
+                vec![
+                    "-DRL_STATIC_RUNTIME".into(),
+                    "-mcx16".into(),
+                    "-DRL_X64_CLOSED_DEV".into(),
+                    "-DRL_HOST_ATRAC9".into(),
+                ]
+            },
+            lifted_defines: |_| vec!["-DRL_STATIC_RUNTIME".into(), "-mcx16".into()],
+            ..LAYERS
+        }
+    } else {
+        LAYERS
+    };
+    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &sources), &layers, release, ui)?;
     let exe = out.join(tk.program());
     if program.ps5 {
         ui.summary(&Line::new().text(shaders.live_summary()));
@@ -603,6 +646,7 @@ fn program_c(
         r#"#include "orbis.h"
 #include <relift/finish.h>
 #include <string.h>
+RL_TEXT_BOUNDS_DEFINE()
 extern int relift_info_main(void);
 "#,
     );

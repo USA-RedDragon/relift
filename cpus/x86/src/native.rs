@@ -1,5 +1,7 @@
 //! Closed straight-line native regions for x86-64.
 
+mod closed;
+pub use closed::{Closed, closed};
 mod outline;
 mod unit;
 

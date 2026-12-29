@@ -1,9 +1,11 @@
 //! Closed PS4 and PS5 regions restricted to the common Jaguar and Zen 2 subset.
 
+mod windows;
 use crate::{Discovered, Program};
 use relift_cpu_x86::native::{Boundary, Plan, outlined_data, outlined_leaves, register_leaf};
 use relift_orbis_formats::{elf::PT_LOAD, nid};
 use std::fmt::Write as _;
+pub use windows::{windows_region, windows_unit};
 
 /// Build a closed entry region and bind each call to its exact import index.
 pub fn region(p: &Program, found: &Discovered) -> Result<Plan, String> {
