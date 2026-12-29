@@ -178,6 +178,35 @@ fn code_copied_to_ram() {
     assert!(found_ram(&rep, 0xC800) && found_ram(&rep, 0xC803));
 }
 
+#[test]
+fn discovery_keeps_three_known_opcodes_at_one_copied_ram_address() {
+    let code = [
+        &SP[..],
+        &[
+            0x21, 0x00, 0x10, 0x11, 0x00, 0xC8, 0x01, 0x03, 0x00, 0xED, 0xB0,
+        ],
+        &[0xCD, 0x00, 0xC8],
+        &[0x3E, 0x4F, 0x32, 0x01, 0xC8, 0xCD, 0x00, 0xC8],
+        &[0x3E, 0x47, 0x32, 0x01, 0xC8, 0xCD, 0x00, 0xC8],
+        &[0x76, 0x18, 0xFD],
+    ]
+    .concat();
+    let rep = run(
+        &rom(&code, &[(0x1000, &[0xED, 0x44, 0xC9])]),
+        MapperKind::None,
+    );
+    assert!(found_ram(&rep, 0xC802), "original routine must execute");
+    let forms: Vec<_> = rep
+        .instructions
+        .keys()
+        .filter_map(|loc| match &loc.src {
+            CodeSrc::Ram { bytes } if loc.addr == 0xC800 => Some(bytes.as_slice()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(forms, [&[0xED, 0x44][..], &[0xED, 0x47], &[0xED, 0x4F]]);
+}
+
 fn put(image: &mut [u8], at: usize, hex: &str) {
     let h: String = hex.chars().filter(char::is_ascii_hexdigit).collect();
     for k in 0..h.len() / 2 {
