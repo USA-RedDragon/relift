@@ -262,6 +262,10 @@ struct lx_timerfd *lx_timerfd_ref(struct lx_timerfd *t);
 void lx_timerfd_drop(struct lx_timerfd *t);
 /** @brief Reads one host-order expiration count from a pinned timer descriptor. */
 int64_t lx_timerfd_read(const lx_fd *file, uint64_t *word);
+/** @brief Serializes surviving timer descriptions and alias indices before exec. */
+int lx_timerfd_save(char *state, size_t cap);
+/** @brief Rebuilds timer readiness pipes and aliases before starting the helper. */
+bool lx_timerfd_restore(const char *state);
 /** @brief Writes the interval timers (remaining:interval nanoseconds, comma separated) for an execve to pass on; the length. */
 int lx_itimer_save(char *out, size_t cap);
 /** @brief Arms the interval timers an execve passed on (lx_itimer_save's text). */

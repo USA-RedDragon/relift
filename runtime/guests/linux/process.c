@@ -447,7 +447,7 @@ static int64_t exec_self(uint64_t args, uint64_t env)
     envp[ne] = NULL;
     int keep[LX_MAX_FDS + 2][2];
     lx_mutex_lock(&lx_exec_policy);
-    size_t cap = 320 + LX_MAX_FDS * 32 + 2 * PATH_CAP + lx_filter_save(&lx_cur()->px, NULL);
+    size_t cap = 320 + LX_MAX_FDS * 96 + 2 * PATH_CAP + lx_filter_save(&lx_cur()->px, NULL);
     char *state = malloc(cap);
     if (!state) {
         lx_mutex_unlock(&lx_exec_policy);

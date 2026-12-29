@@ -12,6 +12,7 @@
 #include "linux_priv.h"
 #include "sys_fs.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -144,7 +145,7 @@ void lx_timerfd_drop(lx_timerfd *t)
     free(t);
 }
 
-static int64_t timer_pipe(int clock, uint32_t flags)
+static int64_t timer_pipe(int clock, uint32_t flags, int restore)
 {
     if (clock == 8 || clock == 9)
         return -L_EPERM;
@@ -163,7 +164,14 @@ static int64_t timer_pipe(int clock, uint32_t flags)
         hio_close(p[1]);
         return rc < 0 ? rc : -L_ENOMEM;
     }
-    int64_t fd = lx_fd_install_records_locked(p[0], (flags & TFD_CLOEXEC) != 0, LX_RECORDS_U64);
+    int64_t fd = restore;
+    if (restore < 0) {
+        fd = lx_fd_install_records_locked(p[0], (flags & TFD_CLOEXEC) != 0, LX_RECORDS_U64);
+    } else {
+        hio_close(lx.fds[restore].host);
+        lx.fds[restore].host = p[0];
+        lx.fds[restore].records = LX_RECORDS_U64;
+    }
     if (fd < 0) {
         hio_close(p[1]);
         free(t);
@@ -178,6 +186,93 @@ static int64_t timer_pipe(int clock, uint32_t flags)
     timers = t;
     lx_mutex_unlock(&timer_lock);
     return fd;
+}
+
+int lx_timerfd_save(char *state, size_t cap)
+{
+    size_t at = 0;
+    lx_mutex_lock(&timer_lock);
+    for (int i = 0; i < LX_MAX_FDS && at < cap; i++) {
+        lx_timerfd *t = lx.fds[i].timer;
+        if (!t || lx.fds[i].cloexec)
+            continue;
+        int first = 0;
+        while (first < i && (lx.fds[first].timer != t || lx.fds[first].cloexec))
+            first++;
+        at += (size_t)snprintf(state + at, cap - at, "%s%x:%x", at ? "," : ";tfd=", (unsigned)i, (unsigned)first);
+        if (i == first && at < cap)
+            at += (size_t)snprintf(state + at, cap - at, ":%x:%llx:%llx:%llx", (unsigned)t->wall_clock + 2u * t->realtime,
+                                   (unsigned long long)t->due, (unsigned long long)t->interval, (unsigned long long)t->count);
+    }
+    lx_mutex_unlock(&timer_lock);
+    return at < cap ? (int)at : -L_E2BIG;
+}
+
+static bool timer_field(const char **s, uint64_t *value)
+{
+    const char *p = *s;
+    uint64_t v = 0;
+    while ((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f')) {
+        if (p - *s >= 16)
+            return false;
+        v = v * 16 + (unsigned)(*p >= 'a' ? *p - 'a' + 10 : *p - '0');
+        p++;
+    }
+    if (p == *s)
+        return false;
+    *s = p;
+    *value = v;
+    return true;
+}
+
+bool lx_timerfd_restore(const char *p)
+{
+    if (!p)
+        return true;
+    p += 5;
+    for (;;) {
+        uint64_t fd, first;
+        if (!timer_field(&p, &fd) || fd >= LX_MAX_FDS || *p++ != ':' || !timer_field(&p, &first) || first > fd)
+            return false;
+        lx_fd *file = &lx.fds[fd];
+        if (file->host < 0 || file->timer || file->records)
+            return false;
+        if (first != fd) {
+            if (!lx.fds[first].timer)
+                return false;
+            int64_t h = hio_dup(lx.fds[first].host, 16);
+            if (h < 0)
+                return false;
+            hio_close(file->host);
+            file->host = (int)h;
+            file->timer = lx_timerfd_ref(lx.fds[first].timer);
+            file->records = LX_RECORDS_U64;
+        } else {
+            uint64_t mode, due, interval, count;
+            if (*p++ != ':' || !timer_field(&p, &mode) || mode > 3 || mode == 2 ||
+                *p++ != ':' || !timer_field(&p, &due) || due > INT64_MAX ||
+                *p++ != ':' || !timer_field(&p, &interval) || interval > INT64_MAX ||
+                *p++ != ':' || !timer_field(&p, &count))
+                return false;
+            int64_t flags = hio_get_status_flags(file->host);
+            if (flags < 0 || timer_pipe(mode ? L_CLOCK_REALTIME : L_CLOCK_MONOTONIC,
+                                        flags & L_O_NONBLOCK ? TFD_NONBLOCK : 0, (int)fd) < 0)
+                return false;
+            lx_timerfd *t = file->timer;
+            t->realtime = mode == 3;
+            t->due = (int64_t)due;
+            t->interval = (int64_t)interval;
+            t->count = count;
+            uint8_t marker = 1;
+            if (count && hio_write(t->writer, &marker, 1) != 1)
+                return false;
+            expire(t, timer_now(t));
+        }
+        if (*p != ',')
+            break;
+        p++;
+    }
+    return !strncmp(p, ";mnt=", 5);
 }
 
 static int64_t timer_change(const lx_fd *file, uint32_t flags, const int64_t *nv, int64_t old[4])
@@ -249,7 +344,7 @@ static int64_t sys_timerfd_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     int64_t host = hio_timerfd_create((int)a[0], flags);
     if (host == -L_ENOSYS)
-        return timer_pipe((int)a[0], flags);
+        return timer_pipe((int)a[0], flags, -1);
     return lx_fd_install_records_locked(host, (flags & TFD_CLOEXEC) != 0, LX_RECORDS_U64);
 }
 

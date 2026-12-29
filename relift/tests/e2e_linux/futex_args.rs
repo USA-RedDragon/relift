@@ -8,6 +8,11 @@ fn eventfd_blocking_matches_linux() {
 }
 
 #[test]
+fn timerfd_aliases_survive_exec() {
+    check_static("timer-exec", include_bytes!("timer-exec.c"), "-mno-sse");
+}
+
+#[test]
 fn eventfd_status_survives_fork_exec() {
     check_static("eventfd-exec", include_bytes!("eventfd-exec.c"), "-mno-sse");
 }

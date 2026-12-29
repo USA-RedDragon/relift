@@ -215,7 +215,7 @@ bool lx_fs_init(void)
             return false;
         }
     }
-    return !mounts || restore_mounts(mounts, base + 2);
+    return (!mounts || restore_mounts(mounts, base + 2)) && lx_timerfd_restore(exec ? strstr(exec, ";tfd=") : NULL);
 }
 
 static int64_t host_path(const char *guest, char *out, size_t cap, bool follow);
@@ -672,6 +672,10 @@ static int save_exec_fds(int (*keep)[2], char *state, size_t cap)
     }
     if (at >= cap)
         return -L_E2BIG;
+    int timers = lx_timerfd_save(state + at, cap - at);
+    if (timers < 0)
+        return timers;
+    at += (size_t)timers;
     at += (size_t)snprintf(state + at, cap - at, ";mnt=%d", base);
     lx_mnt_backings(&keep[n][1], &keep[n + 1][1]);
     keep[n++][0] = base++;
