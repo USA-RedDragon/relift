@@ -21504,6 +21504,10 @@ static int voice_child(void *arg)
 {
     voice_mode = *(unsigned *)arg;
     const char *assume = voice_mode == 2 || voice_mode == 4 ? "unrelated,voice-offline,other" : "voice-offline-suffix";
+    if (voice_mode == 7) {
+        voice_mode = 2;
+        assume = "unrelated,voice-offline";
+    }
     if (setenv("RELIFT_ORBIS_ASSUME", assume, 1))
         return 78;
     rl_orbis_segment segs[2];
@@ -21529,17 +21533,17 @@ static int voice_child(void *arg)
 
 TEST(orbis_ps5_voice_imports_prove_offline_lifecycle)
 {
-    for (unsigned i = 0; i < 7; ++i) {
+    for (unsigned i = 0; i < 8; ++i) {
         char out[8192];
         int rc = in_child(voice_child, &i, out, sizeof out);
-        int expected = i == 1 || i == 3 || i >= 5 ? 70 : 43;
+        int expected = i == 1 || i == 3 || i == 5 || i == 6 ? 70 : 43;
         if (rc != expected)
             fputs(out, stderr);
         CHECK(strstr(out, "entered authored voice fixture") != NULL);
         CHECK_EQ(rc, expected);
         if (i == 1)
             CHECK(strstr(out, "0xe78a613c7d8b665b") != NULL && strstr(out, "libSceVoice") != NULL);
-        if (i == 2) {
+        if (i == 2 || i == 7) {
             const char text[] = "sceVoiceStart: assuming offline startup without observed Init";
             const char *warning = strstr(out, text);
             CHECK(warning != NULL);
