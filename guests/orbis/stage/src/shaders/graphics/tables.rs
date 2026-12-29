@@ -16,6 +16,7 @@ pub(super) struct Tables {
     pub(super) global: Option<(u32, u8, u32)>,
     pub(super) indexed_matrix: bool,
     indexed_constant_words: u32,
+    indexed_narrow_mask: u32,
     words: [u32; 4],
     selectors: [u16; 4],
     pub(super) constants: u32,
@@ -61,6 +62,9 @@ impl fmt::Display for Tables {
                 self.indexed_constant_words
             )?;
         }
+        if self.indexed_narrow_mask != 0 {
+            write!(f, ", .indexed_narrow_mask = {}", self.indexed_narrow_mask)?;
+        }
         if let Some((slot, channel, rows)) = self.global {
             write!(
                 f,
@@ -98,6 +102,7 @@ fn check(
         global,
         indexed_matrix,
         indexed_constant_words: 0,
+        indexed_narrow_mask: 0,
         words: [0; 4],
         selectors: [0; 4],
         constants: plan.constants.len() as u32,
@@ -313,6 +318,38 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                     _ => return Err("NGG indexed matrix unsupported constant block".into()),
                 }
             }
+            blocks if (2..=4).contains(&blocks.len()) => {
+                let mut seen = 0u128;
+                for (slot, block) in blocks.iter().enumerate() {
+                    let load = graph.nodes[block.at].inst;
+                    let words = match load.name() {
+                        "S_LOAD_DWORDX8" => 8,
+                        "S_LOAD_DWORDX16" => 16,
+                        _ => return Err("NGG indexed matrix unsupported constant width".into()),
+                    };
+                    let dst = load
+                        .field("SDATA")
+                        .ok_or("NGG indexed matrix destination")?;
+                    if !matches!(block.source, ConstantSource::Pointer(root) if root < 1 << 20 && root.is_multiple_of(4))
+                        || block.offset >= 1 << 20
+                        || !block.offset.is_multiple_of(4)
+                        || !dst.is_multiple_of(4)
+                        || dst < 8 + 6 * table.count
+                        || dst + words > 104
+                    {
+                        return Err("NGG indexed matrix unproved constant block range".into());
+                    }
+                    let span = ((1u128 << words) - 1) << dst;
+                    if seen & span != 0 {
+                        return Err("NGG indexed matrix overlapping constant destinations".into());
+                    }
+                    seen |= span;
+                    if words == 8 {
+                        table.indexed_narrow_mask |= 1 << slot;
+                    }
+                }
+                None
+            }
             _ => {
                 return Err(
                     "NGG indexed matrix requires one indirect scalar block at offset zero".into(),
@@ -373,7 +410,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             );
             slot += 1;
         } else if let Some(n) = plan.constants.iter().position(|c| c.at == at) {
-            let opcode = if indexed_matrix && table.indexed_constant_words == 0 {
+            let opcode = if indexed_matrix && i.name() == "S_LOAD_DWORDX8" {
                 0xf40c_0034
             } else {
                 0xf410_0034

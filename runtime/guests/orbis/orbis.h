@@ -348,6 +348,7 @@ typedef struct rl_orbis_vertex_tables {
     uint32_t indexed;
     uint32_t global_slot, global_channel, global_rows;
     uint32_t indexed_constant_words;
+    uint32_t indexed_narrow_mask;
 } rl_orbis_vertex_tables;
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */

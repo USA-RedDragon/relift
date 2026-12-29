@@ -1642,6 +1642,25 @@ static bool constant_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "%s unreadable", name);
 }
 
+static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
+{
+    unsigned count = table->constant_count;
+    if (!count || count > 4)
+        return false;
+    if (count == 1)
+        return !table->indexed_narrow_mask &&
+               (!table->indexed_constant_words || table->indexed_constant_words == 16) &&
+               table->constant[0].kind == 1 && !table->constant[0].root_offset && !table->constant[0].offset;
+    if (table->indexed_constant_words || (table->indexed_narrow_mask >> count))
+        return false;
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t root = table->constant[i].root_offset, offset = table->constant[i].offset;
+        if (table->constant[i].kind != 1 || root >= (1u << 20) || offset >= (1u << 20) || ((root | offset) & 3))
+            return false;
+    }
+    return true;
+}
+
 /** @brief Snapshot checked scalar-load inputs before submitting a draw.
  * RDNA 2 ISA section 7.2.1 uses only base, stride and Num_records for S_BUFFER_LOAD;
  * the entire fourth descriptor word is ignored. In word 1, bits 30 and 31 are
@@ -1653,12 +1672,11 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     bool indexed_matrix = table->version == 4;
     if (!p->ordered_memory || (table->version != 2 && !indexed_matrix) || !table->constant_count || table->constant_count > 4)
         return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
-    if (indexed_matrix && (table->constant_count != 1 || table->constant[0].kind != 1 ||
-                           table->constant[0].root_offset || table->constant[0].offset ||
-                           (table->indexed_constant_words && table->indexed_constant_words != 16)))
+    if (indexed_matrix && !indexed_constants_valid(table))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix constant metadata");
-    const bool narrow_matrix = indexed_matrix && !table->indexed_constant_words;
     for (unsigned i = 0; i < table->constant_count; i++) {
+        const bool narrow_matrix = indexed_matrix && (table->constant_count == 1 ?
+            !table->indexed_constant_words : (table->indexed_narrow_mask & (1u << i)) != 0);
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
         uint64_t base = root;
@@ -2345,9 +2363,8 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     if (!n || n > 4)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
     uint32_t roots = indexed_matrix ? 3 : t->version;
-    if (indexed_matrix && (!indices ||
-        (t->indexed_constant_words != 16 && (t->indexed_constant_words != 0 || n != 3)) ||
-        t->constant_count != 1 || t->global_slot || t->global_channel))
+    if (indexed_matrix && (!indices || !indexed_constants_valid(t) ||
+        (t->constant_count == 1 && !t->indexed_constant_words && n != 3) || t->global_slot || t->global_channel))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix table metadata");
     if (s->user_sgprs < 2 * roots + 2 || s->user_sgprs > 32 ||
         ((t->attr_pair | t->desc_pair) & 1) || t->attr_pair == t->desc_pair ||

@@ -360,32 +360,39 @@ pub fn lower_ngg_constants(
     ngg::lower(program, options, Some(count), constants, layout, false)
 }
 
-/// Lower a proven indexed table with one normalized scalar block.
+/// Lower a proven indexed table with bounded scalar blocks.
 pub fn lower_ngg_indexed_matrix(
     program: &[Inst],
     options: &Options,
     count: u32,
     layout: NggParameters,
 ) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
+    let constants = program
+        .iter()
+        .filter(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"))
+        .count();
     if options.stage != Stage::Geometry
         || options.user_sgprs != 8
         || !(1..=4).contains(&count)
         || layout == NggParameters::RectangleXy
-        || program
-            .iter()
-            .filter(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"))
-            .count()
-            != 1
+        || !(1..=4).contains(&constants)
         || program.iter().any(|i| {
             i.name().starts_with("GLOBAL_")
                 || i.name() == "S_LOAD_DWORDX4"
-                || (count != 3 && i.name() == "S_LOAD_DWORDX8")
+                || (count != 3 && constants == 1 && i.name() == "S_LOAD_DWORDX8")
         })
     {
         return Err(LowerError::Unsupported("NGG indexed matrix launch".into()));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, Some(count), 1, layout, false)
+    ngg::lower(
+        program,
+        options,
+        Some(count),
+        constants as u32,
+        layout,
+        false,
+    )
 }
 
 pub fn lower_ngg_global_rows(

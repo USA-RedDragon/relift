@@ -1079,6 +1079,72 @@ fn ngg_indexed_matrix_two_attribute_x16() {
     );
 }
 
+fn indexed_matrix_two_constant_blocks() -> Vec<u32> {
+    let mut code = indexed_matrix_two_attributes();
+    let wait = code.iter().position(|&w| w == 0xf4100804).unwrap() + 2;
+    code.splice(wait..wait, [0xf40c0d04, 0xfa000040]);
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    code.splice(pos..pos, [0xd541000a, 52 | (266 << 9) | (53 << 18)]);
+    code
+}
+
+#[test]
+fn ngg_indexed_matrix_uses_wide_and_narrow_constant_blocks() {
+    let code = indexed_matrix_two_constant_blocks();
+    let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    catalog.entries.retain(|key, _| key.wave == 32);
+    let mut output = String::new();
+    catalog.emit(&mut output).unwrap();
+    if let Some(path) = std::env::var_os("RELIFT_NGG_MIXED_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+    assert_eq!(
+        output,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_indexed_mixed.inc")
+    );
+    let (tables, body) = super::tables::normalize(&code, 8).unwrap();
+    let metadata = tables.to_string();
+    assert!(metadata.contains(".constant_count = 2, .constant = { { 1, 0, 0 }, { 1, 0, 64 }, }"));
+    assert!(metadata.contains(".indexed_narrow_mask = 2"));
+    let blocks: Vec<_> = body
+        .iter()
+        .filter(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"))
+        .map(|i| (i.name(), i.field("SDATA").unwrap(), i.raw[1] & 0x1ff_ffff))
+        .collect();
+    assert_eq!(
+        blocks,
+        [("S_LOAD_DWORDX16", 32, 0), ("S_LOAD_DWORDX8", 52, 64)]
+    );
+}
+
+#[test]
+fn ngg_indexed_matrix_rejects_unproved_constant_blocks() {
+    let code = indexed_matrix_two_constant_blocks();
+    let narrow = code.iter().position(|&w| w == 0xf40c0d04).unwrap();
+    let wide = narrow - 2;
+    let mad = code.iter().rposition(|&w| w == 0xd541000a).unwrap();
+    let must_refuse = |code: &[u32], cause: &str| {
+        let err = ngg_catalog_mode(code, 8, 2, 0xc0).err().unwrap();
+        assert!(err.contains(cause), "expected {cause}, got {err}");
+    };
+
+    for offset in [0x02000040, 0xfa000042, 0xfa100000] {
+        let mut bad = code.clone();
+        bad[narrow + 1] = offset;
+        must_refuse(&bad, "ConstantRange");
+    }
+
+    let mut bad = code.clone();
+    bad.insert(wide, 0xbe890380);
+    must_refuse(&bad, "ConstantRoot");
+
+    let mut bad = code.clone();
+    let use_narrow: Vec<_> = bad.drain(mad..mad + 2).collect();
+    bad.splice(narrow + 2..narrow + 2, use_narrow);
+    must_refuse(&bad, "ConstantWait");
+}
+
 #[test]
 fn ngg_indexed_matrix_uses_eight_word_constant_block() {
     let mut code = table_program().to_vec();

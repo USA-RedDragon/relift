@@ -5106,6 +5106,7 @@ enum graphics_feature {
     GFX_INDEXED_EARLY,
     GFX_INDEXED_LIVE,
     GFX_INDEXED_TWO,
+    GFX_INDEXED_MIXED,
     GFX_INDEXED_ONE,
     GFX_QUADS,
     GFX_EXPORTS,
@@ -5863,12 +5864,16 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_INDEXED_MATRIX || feature == GFX_INDEXED_EARLY || feature == GFX_INDEXED_TWO ||
-        feature == GFX_INDEXED_ONE || feature == GFX_INDEXED_LIVE) {
+        feature == GFX_INDEXED_ONE || feature == GFX_INDEXED_LIVE || feature == GFX_INDEXED_MIXED) {
         bool one = feature == GFX_INDEXED_ONE;
-        bool two = feature == GFX_INDEXED_TWO;
+        bool mixed = feature == GFX_INDEXED_MIXED;
+        bool two = feature == GFX_INDEXED_TWO || mixed;
         bool live = feature == GFX_INDEXED_LIVE;
         bool early = feature == GFX_INDEXED_EARLY || live;
-        if (live) {
+        if (mixed) {
+#include "ngg_indexed_mixed.inc"
+            flat[0] = graphics[0];
+        } else if (live) {
 #include "ngg_index_live.inc"
             flat[0] = graphics[0];
         } else if (one) {
@@ -5945,6 +5950,8 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(g_data + 0xE00, indices, sizeof indices);
         memcpy(g_data + 0xF20, &constants_base, sizeof constants_base);
         memcpy(g_data + 0xF40, constants, constant_bytes);
+        if (mixed)
+            memcpy(g_data + 0xF80, (float[8]){ 1 }, 8 * sizeof(float));
         memcpy(regs, users, sizeof users);
         memcpy(regs + sizeof users, state, sizeof state);
         memcpy(regs + sizeof users + sizeof state, commands + prefix + 3, 32);
@@ -5959,8 +5966,12 @@ static void submit_graphics(enum graphics_feature feature)
                 g_data[0x64] = 0;
             }
             if (collapsed) {
-                constants[0] = constants[1] = constants[4] = 0;
-                memcpy(g_data + 0xF40, constants, constant_bytes);
+                if (mixed) {
+                    memset(g_data + 0xF80, 0, 8 * sizeof(float));
+                } else {
+                    constants[0] = constants[1] = constants[4] = 0;
+                    memcpy(g_data + 0xF40, constants, constant_bytes);
+                }
                 g_data[0x64] = 5;
             }
             rc = in_child(run_it, &a, out, sizeof out);
@@ -5974,6 +5985,12 @@ static void submit_graphics(enum graphics_feature feature)
             const char *line = strstr(out, marker);
             CHECK(line != NULL && strcspn(line, "\r\n") > strlen(marker));
             fprintf(stderr, "%.*s\n", (int)strcspn(line, "\r\n"), line);
+        }
+        if (mixed) {
+            const uint64_t edge = DATA + 0x4000 - 64 - 32 + 4;
+            memcpy(g_data + 0xF20, &edge, sizeof edge);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG constant values requires one readable block"));
         }
         users[5] = 0;
         memcpy(regs, users, sizeof users);
@@ -8484,6 +8501,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_one)
 TEST(orbis_gfx10_submit_graphics_indexed_two)
 {
     submit_graphics(GFX_INDEXED_TWO);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_mixed)
+{
+    submit_graphics(GFX_INDEXED_MIXED);
 }
 
 TEST(orbis_gfx10_submit_graphics_indexed_early)
