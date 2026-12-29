@@ -99,6 +99,14 @@ TABLE_DEVICES = frozenset((
 ))
 
 
+TABLE_READ_DEVICES = frozenset((
+    b"Word RAM", b"backup RAM", b"PCM", b"unmapped", b"reset and LEDs", b"memory control",
+    b"CDC mode", b"CDC register", b"CDC host", b"CDC DMA", b"stopwatch", b"communication flags",
+    b"Main command", b"Sub status", b"timer", b"interrupt mask", b"fader", b"CDD clock",
+    b"CDD status", b"CDD command", b"font", b"graphics", b"subcode", b"other gate",
+))
+
+
 def table_lines(target, record):
     if target is None or not 0x5EE0 <= target < SP_BASE or target & 1:
         return ()
@@ -107,7 +115,10 @@ def table_lines(target, record):
     extra = ()
     if version == b"SCT2":
         device, _, lanes = lanes.partition(b"\n")
-        if device == b"CDD clock: value unknown":
+        if reason == b"hardware or external input":
+            if device not in TABLE_READ_DEVICES:
+                return ()
+        elif device == b"CDD clock: value unknown":
             if reason != b"unknown register or count":
                 return ()
         elif device not in TABLE_DEVICES or reason != b"unmodeled device write":

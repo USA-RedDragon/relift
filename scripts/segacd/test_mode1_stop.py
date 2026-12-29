@@ -50,6 +50,20 @@ class StopTest(unittest.TestCase):
             self.assertEqual(table_lines(0x5f28, record.replace(label, b"private-sentinel")), ())
             self.assertEqual(table_lines(0x5f28, record.replace(boundary, b"startup ended")), ())
 
+    def test_read_device_labels_reject_unknown_or_write_only_names(self):
+        from mode1_probe import table_lines
+
+        header = b"SCT2\nhardware or external input\n"
+        tail = b"\n" + bytes(0x120)
+        for name in (b"Word RAM", b"backup RAM", b"PCM", b"unmapped", b"reset and LEDs", b"memory control",
+                     b"CDC mode", b"CDC register", b"CDC host", b"CDC DMA", b"stopwatch", b"communication flags",
+                     b"Main command", b"Sub status", b"timer", b"interrupt mask", b"fader", b"CDD clock",
+                     b"CDD status", b"CDD command", b"font", b"graphics", b"subcode", b"other gate"):
+            self.assertIn("table_device\t" + name.decode(), table_lines(0x5f28, header + name + tail))
+        for name in (b"private-sentinel", b"CDD clock: byte even", b"multiple registers", b"CDD clock: value unknown"):
+            self.assertEqual(table_lines(0x5f28, header + name + tail), ())
+        self.assertEqual(table_lines(0x5f28, b"SCT2\nunmodeled device write\nMain command" + tail), ())
+
     def test_table_device_requires_a_known_class_and_matching_boundary(self):
         from mode1_probe import table_lines
 

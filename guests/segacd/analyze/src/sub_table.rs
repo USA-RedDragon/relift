@@ -192,7 +192,45 @@ impl StartupDevices {
     }
 }
 
+fn read_class(addr: u32) -> &'static str {
+    match addr {
+        0x080000..=0x0dffff => "Word RAM",
+        0xfe0000..=0xfeffff => "backup RAM",
+        0xff8000..=0xffffff => match addr & 0x1fe {
+            0x004 => "CDC mode",
+            0x006 => "CDC register",
+            0x008 => "CDC host",
+            0x00a => "CDC DMA",
+            0x00c => "stopwatch",
+            0x00e => "communication flags",
+            0x010..=0x01e => "Main command",
+            0x020..=0x02e => "Sub status",
+            0x036 => "CDD clock",
+            0x050..=0x056 => "font",
+            0x068 | 0x100..=0x1fe => "subcode",
+            _ => device_class(addr, 1),
+        },
+        _ => device_class(addr, 1),
+    }
+}
+
 impl SubBoot<'_> {
+    fn startup_read(&self, pc: u32, addr: u32, startup: bool) -> Option<u8> {
+        if !startup || !(0xff8010..=0xff802f).contains(&addr) {
+            return None;
+        }
+        let opcode = u16::from_be_bytes([self.byte(pc)?, self.byte(pc + 1)?]);
+        if opcode & 0xf1ff != 0x3039 || self.long(pc + 2)? != addr & !1 {
+            return None;
+        }
+        let word = if addr < 0xff8020 {
+            self.commands[((addr - 0xff8010) / 2) as usize]?
+        } else {
+            self.devices.status[((addr - 0xff8020) / 2) as usize]?
+        };
+        Some(word.to_be_bytes()[(addr & 1) as usize])
+    }
+
     fn byte(&self, addr: u32) -> Option<u8> {
         let i = addr as usize;
         self.mask
@@ -338,19 +376,11 @@ impl Map for SubBoot<'_> {
         None
     }
     fn device_read_at(&mut self, pc: u32, addr: u32, startup: bool) -> Option<u8> {
-        if !startup || !(0xff8010..=0xff802f).contains(&addr) {
-            return None;
+        let byte = self.startup_read(pc, addr, startup);
+        if startup && byte.is_none() {
+            *self.refused_device = Some(read_class(addr));
         }
-        let opcode = u16::from_be_bytes([self.byte(pc)?, self.byte(pc + 1)?]);
-        if opcode & 0xf1ff != 0x3039 || self.long(pc + 2)? != addr & !1 {
-            return None;
-        }
-        let word = if addr < 0xff8020 {
-            self.commands[((addr - 0xff8010) / 2) as usize]?
-        } else {
-            self.devices.status[((addr - 0xff8020) / 2) as usize]?
-        };
-        Some(word.to_be_bytes()[(addr & 1) as usize])
+        byte
     }
     fn device_write(&mut self, _: u32, _: u8) -> Option<()> {
         None
@@ -606,6 +636,58 @@ mod tests {
         let (table, counts) = recover_after(program);
         assert!(table.is_empty(), "{table:?}");
         assert_eq!(counts, BTreeMap::from([(reason, 1)]));
+    }
+
+    #[test]
+    fn startup_read_labels_describe_the_first_unproved_lane_only() {
+        for (bank, port, label) in [
+            (8, 0, "Word RAM"),
+            (0x10, 0, "unmapped"),
+            (0xfe, 0, "backup RAM"),
+            (0xff, 0x2000, "PCM"),
+            (0xff, 0x8000, "reset and LEDs"),
+            (0xff, 0x8002, "memory control"),
+            (0xff, 0x8004, "CDC mode"),
+            (0xff, 0x8006, "CDC register"),
+            (0xff, 0x8008, "CDC host"),
+            (0xff, 0x800a, "CDC DMA"),
+            (0xff, 0x800c, "stopwatch"),
+            (0xff, 0x800e, "communication flags"),
+            (0xff, 0x801e, "Main command"),
+            (0xff, 0x802e, "Sub status"),
+            (0xff, 0x8030, "timer"),
+            (0xff, 0x8032, "interrupt mask"),
+            (0xff, 0x8034, "fader"),
+            (0xff, 0x8036, "CDD clock"),
+            (0xff, 0x8038, "CDD status"),
+            (0xff, 0x8042, "CDD command"),
+            (0xff, 0x8056, "font"),
+            (0xff, 0x8058, "graphics"),
+            (0xff, 0x8068, "subcode"),
+            (0xff, 0x81fe, "subcode"),
+            (0xff, 0x8070, "other gate"),
+            (0xff, 0x8236, "CDD clock"),
+        ] {
+            let mut evidence = Vec::new();
+            let (table, counts) =
+                recover_evidence(&[0x7000, 0x3039, bank, port], &[], &mut evidence);
+            assert!(table.is_empty());
+            assert_eq!(counts, BTreeMap::from([("hardware or external input", 1)]));
+            assert_eq!(
+                evidence,
+                format!("SCT2\nhardware or external input\n{label}\n").as_bytes()
+            );
+        }
+        let mut evidence = Vec::new();
+        let (_, counts) = recover_evidence(
+            &[
+                0x33fc, 1, 0xff, 0x8020, 0x7000, 0x3039, 0xff, 0x8020, 0x3038, 0x0400,
+            ],
+            &[],
+            &mut evidence,
+        );
+        assert_eq!(counts, BTreeMap::from([("unknown PRG source", 1)]));
+        assert_eq!(evidence, b"SCT1\nunknown PRG source\n");
     }
 
     #[test]
