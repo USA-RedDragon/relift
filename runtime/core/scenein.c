@@ -212,6 +212,8 @@ static void first_use(rl_scenein *s, uint64_t cmd, rlvk_handle image)
                                      .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
     s->vk.vkCmdPipelineBarrier(cmd, cs | xfer, cs | xfer, 0, 0, NULL, 0, NULL, 1, &ib);
     rl_ffx_clear(&s->vk, cmd, image, 0.0f, 0.0f);
+    rl_ffx_barrier(&s->vk, cmd, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT, cs,
+                   RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT);
 }
 
 /** @brief Camera motion passes recorded by every rl_scenein (rl_motion_passes). */
