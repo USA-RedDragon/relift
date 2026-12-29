@@ -1607,18 +1607,10 @@ int64_t lx_mnt_set_basic_attrs_by_id(uint64_t id, uint32_t set, uint32_t clear)
     return rc;
 }
 
-bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view)
+static void inspect_entry(const mnt_ent *e, const mnt_sb *sb, uint32_t flags, lx_mnt_view *view)
 {
-    lock();
-    int slot = mount_id_slot(id);
-    if (slot < 0) {
-        unlock();
-        return false;
-    }
-    const mnt_ent *e = &T->e[slot];
-    const mnt_sb *sb = sb_of(e->sb);
     *view = (lx_mnt_view){ .id = e->id, .parent = e->parent, .old = e->old, .parent_old = e->parent_old,
-                           .flags = effective(e), .sb_flags = sb ? sb->flags & LX_MS_RDONLY : 0,
+                           .flags = flags, .sb_flags = sb ? sb->flags & LX_MS_RDONLY : 0,
                            .prop = e->prop, .peer = e->peer, .kind = e->kind };
     if (e->forced_ro)
         view->sb_flags |= LX_MS_RDONLY;
@@ -1628,7 +1620,33 @@ bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view)
     snprintf(view->fstype, sizeof view->fstype, "%s", e->fstype);
     snprintf(view->source, sizeof view->source, "%s", e->source);
     mount_opts(view->flags, view->options, sizeof view->options);
+}
+
+bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view)
+{
+    lock();
+    int slot = mount_id_slot(id);
+    if (slot >= 0) {
+        const mnt_ent *e = &T->e[slot];
+        inspect_entry(e, sb_of(e->sb), effective(e), view);
+    }
     unlock();
+    return slot >= 0;
+}
+
+bool lx_mnt_clone_inspect(const void *data, lx_mnt_view *view)
+{
+    const mnt_clone *clone = data;
+    if (!clone->count)
+        return false;
+    const mnt_clone_entry *node = &clone->nodes[0];
+    const mnt_ent *e = &node->entry;
+    uint32_t flags = e->flags | (node->sb.flags & LX_MS_RDONLY) | (e->forced_ro ? LX_MS_RDONLY : 0);
+    inspect_entry(e, &node->sb, flags, view);
+    view->id = view->parent = node->id;
+    view->old = view->parent_old = node->old;
+    view->peer = 0;
+    view->prop = 1u << 18;
     return true;
 }
 

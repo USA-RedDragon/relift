@@ -363,6 +363,17 @@ int64_t lx_detached_map(void *data, const char *path, char *out, size_t cap, lx_
     return rc;
 }
 
+bool lx_detached_inspect(void *data, lx_mnt_view *view, bool *attached)
+{
+    detached_mount *mount = data;
+    object_lock(&mount->lock);
+    uint64_t id = lx_detached_id(mount);
+    *attached = id != 0;
+    bool found = id ? lx_mnt_inspect(id, view) : lx_mnt_clone_inspect(mount->snapshot, view);
+    object_unlock(&mount->lock);
+    return found;
+}
+
 static int64_t named_mount_path(int32_t dirfd, uint64_t addr, bool follow, char guest[PATH_CAP], bool *directory);
 
 /** @brief Opens a reconfiguration context for a named guest tmpfs or ramfs mount. */

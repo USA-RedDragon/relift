@@ -33,6 +33,23 @@ static unsigned long long mount_id(long fd, const char *path, int flags)
     return st.stx_mnt_id;
 }
 
+static int mount_by_fd(long fd, unsigned long long id, int readonly)
+{
+    union {
+        struct statmount info;
+        unsigned char bytes[1024];
+    } out;
+    const unsigned int fields = STATMOUNT_MNT_BASIC | STATMOUNT_FS_TYPE;
+    struct mnt_id_req req = { .size = sizeof req, .mnt_fd = (unsigned int)fd, .param = fields };
+    if (!id || CALL(statmount, &req, &out, sizeof out, STATMOUNT_BY_FD, 0) || (out.info.mask & fields) != fields ||
+        out.info.mnt_id != id || ((out.info.mnt_attr & MOUNT_ATTR_RDONLY) != 0) != readonly ||
+        out.info.size < sizeof out.info + 6 || out.info.size > sizeof out ||
+        out.info.fs_type > out.info.size - sizeof out.info - 6)
+        return 0;
+    const char *type = (const char *)out.bytes + sizeof out.info + out.info.fs_type;
+    return type[0] == 't' && type[1] == 'm' && type[2] == 'p' && type[3] == 'f' && type[4] == 's' && !type[5];
+}
+
 static int run(void)
 {
     if (CALL(geteuid, 0, 0, 0, 0, 0) != 0)
@@ -62,6 +79,8 @@ static int run(void)
         CALL(openat, tree, "child/readonly", O_CREAT | O_WRONLY, 0600, 0) != -EROFS ||
         !marker(AT_FDCWD, "source/child/native-writable", 'W', 1))
         return 125;
+    if (!mount_by_fd(tree, mount_id(tree, "", AT_EMPTY_PATH), 1))
+        return 127;
     attrs.attr_set = 0;
     attrs.attr_clr = MOUNT_ATTR_RDONLY;
     if (CALL(mount_setattr, tree, "", AT_EMPTY_PATH | 0x8000, &attrs, sizeof attrs) ||
@@ -77,6 +96,13 @@ static int run(void)
         return 87;
     if (mount_id(AT_FDCWD, "target", 0) != detached || mount_id(AT_FDCWD, "target/child/leaf", 0) != child)
         return 98;
+    if (!mount_by_fd(tree, detached, 0))
+        return 128;
+    long leaf = CALL(openat, AT_FDCWD, "target/child/leaf", O_PATH | O_CLOEXEC, 0, 0);
+    if (leaf < 0)
+        return 78;
+    if (!mount_by_fd(leaf, child, 0) || CALL(close, leaf, 0, 0, 0, 0))
+        return 79;
     long mv = CALL(move_mount, AT_FDCWD, "target", AT_FDCWD, "moved", 0);
     if (mv < 0)
         return -mv < 64 ? 128 - mv : 107;

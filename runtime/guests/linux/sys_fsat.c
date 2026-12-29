@@ -51,6 +51,7 @@ enum {
     MOUNT_ATTR_SIZE0 = 32,
     MNT_ID_REQ_SIZE0 = 24,
     LISTMOUNT_REVERSE = 1,
+    STATMOUNT_BY_FD = 1,
     MAX_RW = 0x7ffff000,
     STATMOUNT_HEADER = 512,
 };
@@ -590,7 +591,7 @@ static int64_t sys_open_tree_attr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 }
 
 /** @brief struct mnt_id_req, copied as copy_mnt_id_req does: the size, then the struct (spare must be 0). */
-static int64_t mnt_req(uint64_t addr, uint64_t r[4])
+static int64_t mnt_req(uint64_t addr, uint64_t r[4], uint32_t *fd)
 {
     uint32_t size;
     if (!lx_get_u32(addr, &size))
@@ -604,12 +605,17 @@ static int64_t mnt_req(uint64_t addr, uint64_t r[4])
         return rc;
     uint32_t header[2];
     memcpy(header, r, sizeof header);
-    if (lx_g32(header[1]))
+    uint32_t selector = lx_g32(header[1]);
+    if (fd)
+        *fd = selector;
+    else if (selector)
         return -L_EINVAL;
     header[0] = lx_g32(header[0]);
     memcpy(r, header, sizeof header);
     for (size_t i = 1; i < 4; ++i)
         r[i] = lx_g64(r[i]);
+    if (fd && (r[1] || r[3]))
+        return -L_EINVAL;
     return 0;
 }
 
@@ -634,7 +640,7 @@ static int64_t sys_listmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (nr && !lx_ok(a[1], nr * 8, RL_VM_W))
         return -L_EFAULT;
     uint64_t r[4];
-    int64_t rc = mnt_req(a[0], r);
+    int64_t rc = mnt_req(a[0], r, NULL);
     if (rc < 0)
         return rc;
     if (r[3] && r[3] != lx_mnt_namespace_id())
@@ -736,15 +742,37 @@ static int64_t sys_statmount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    if ((uint32_t)a[3])
+    uint32_t flags = (uint32_t)a[3];
+    if (flags & ~(uint32_t)STATMOUNT_BY_FD)
         return -L_EINVAL;
     uint64_t r[4];
-    int64_t rc = mnt_req(a[0], r);
+    uint32_t fd = 0;
+    int64_t rc = mnt_req(a[0], r, flags ? &fd : NULL);
     if (rc < 0)
         return rc;
     if (a[2] && !lx_ok(a[1], a[2], RL_VM_W))
         return -L_EFAULT;
     uint64_t ns = lx_mnt_namespace_id();
+    if (flags) {
+        lx_mnt_view view;
+        const lx_fd *file = lx_io_fd((int32_t)fd);
+        if (!file)
+            return -L_EBADF;
+        bool attached = true;
+        if (file->object && file->object->type == LX_FD_DETACHED_MOUNT) {
+            if (!lx_detached_inspect(file->object->data, &view, &attached))
+                return -L_ENOENT;
+        } else {
+            if (file->host < 0)
+                return file->object || file->virt || file->vdir ? -L_ENOTSUP : -L_EBADF;
+            if (!file->mount_id)
+                return -L_ENOTSUP;
+            if (!lx_mnt_inspect(file->mount_id, &view))
+                return -L_ENOENT;
+        }
+        uint64_t mask = attached ? r[2] : r[2] & ~UINT64_C(0x10);
+        return render_statmount(&view, attached ? ns : 0, mask, a[1], a[2]);
+    }
     if (r[3] && r[3] != ns)
         return -L_ENOENT;
     if (lx_mnt_active()) {

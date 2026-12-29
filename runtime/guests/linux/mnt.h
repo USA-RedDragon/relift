@@ -157,6 +157,8 @@ uint64_t lx_mnt_new_namespace_id(void);
 
 /** @brief Copies the active guest table's mount ID into view, or returns false if not present. */
 bool lx_mnt_inspect(uint64_t id, lx_mnt_view *view);
+bool lx_mnt_clone_inspect(const void *clone, lx_mnt_view *view);
+bool lx_detached_inspect(void *data, lx_mnt_view *view, bool *attached);
 
 /** @brief Enumerates mount IDs in one guest subtree (parent=0 for the table), excluding the parent and the cursor. */
 int64_t lx_mnt_list(uint64_t parent, uint64_t cursor, bool reverse, uint64_t *ids, size_t limit);
