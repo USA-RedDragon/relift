@@ -8795,7 +8795,7 @@ TEST(orbis_ps5_ajm_additional_jobs_stop_by_exact_import_name)
         CHECK(rl_orbis_nid_parse(cases[i].nid, &nid));
         const rl_orbis_hle *binding = rl_orbis_hle_find(nid);
         CHECK(binding != NULL);
-        CHECK_EQ(binding->profiles, RL_ORBIS_HLE_PS5);
+        CHECK_EQ(binding->profiles, !strcmp(cases[i].name, "sceAjmBatchCancel") ? RL_ORBIS_HLE_BOTH : RL_ORBIS_HLE_PS5);
         CHECK(strcmp(binding->library, "libSceAjm") == 0);
         CHECK_EQ(in_child(ajm_refusal_child, &nid, out, sizeof out), 70);
         snprintf(expected, sizeof expected, "%s: PS5 AJM behavior unverified", cases[i].name);
@@ -8956,6 +8956,9 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     if (t == 16 && (!AJM_CALL(A_REGISTER, 0x80930009, ctx, 1, 0) ||
                     !AJM_CALL(A_UNREGISTER, 0x8093000d, ctx, 1)))
         return 93;
+    if (t >= 42 && t <= 44 && !AJM_CALL(A_RUN, 0x80930004, t == 44 ? UINT32_MAX : ctx,
+                                         t == 43 ? UINT32_MAX - 1 : UINT32_MAX))
+        return 107;
     if (t >= 24 && t <= 26) {
         rl_st64(mem, A_ERROR - 8, 0x12345678);
         rl_st64(mem, A_ERROR + 32, 0x87654321);
@@ -8975,6 +8978,8 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     for (unsigned i = 0; i < 48; ++i)
         if (rl_ld8(mem, A_ARENA + i))
             return 83;
+    if (t == 45)
+        (void)AJM_CALL(A_RUN, 0x80930004, ctx, UINT32_MAX);
     if (t == 27) {
         rl_st32(mem, A_TICKET - 4, 0x12345678);
         rl_st32(mem, A_TICKET + 4, 0x87654321);
@@ -9154,6 +9159,8 @@ static int ajm_ps4_child(void *arg)
         imports[i] = (rl_orbis_import){ A_SLOT + 8 * i, table_nid(names[i]), "libSceAjm", "libSceAjm" };
     if (ajm_trial >= 37 && ajm_trial <= 41 && !rl_orbis_nid_parse("stlghnic3Jc", &imports[A_RUN].nid))
         return 106;
+    if (ajm_trial >= 42 && ajm_trial <= 45 && !rl_orbis_nid_parse("NVDXiUesSbA", &imports[A_RUN].nid))
+        return 108;
     if (ajm_trial >= 32 && ajm_trial <= 36 && !rl_orbis_nid_parse("7jdAXK+2fMo", &imports[A_RUN].nid))
         return 102;
     imports[A_COUNT] = (rl_orbis_import){ SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
@@ -9237,6 +9244,19 @@ TEST(orbis_ps4_ajm_refused_starts_write_invalid_tickets_and_leave_control_reusab
         CHECK_EQ(rc, t == 27 ? 43 : 70);
         if (t != 27)
             CHECK(strstr(out, "sceAjmBatchStartBuffer:") != NULL);
+    }
+}
+
+TEST(orbis_ps4_ajm_rejects_bad_cancel_before_first_control)
+{
+    for (unsigned t = 42; t <= 45 && !t_stopped(); ++t) {
+        char out[8192];
+        int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
+        if (rc != (t == 42 ? 43 : 70))
+            fputs(out, stderr);
+        CHECK_EQ(rc, t == 42 ? 43 : 70);
+        if (t != 42)
+            CHECK(strstr(out, "sceAjmBatchCancel:") != NULL);
     }
 }
 

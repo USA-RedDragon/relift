@@ -80,7 +80,7 @@ sceAgcDriverSetHsOffchipParam	libSceAgcDriver	ps5
 sceAgcDriverSetTFRing	libSceAgcDriver	ps5
 sceAgcDriverSubmitAcb	libSceAgcDriver	ps5
 sceAgcDriverSubmitDcb	libSceAgcDriver	ps5
-sceAjmBatchCancel	libSceAjm	ps5
+sceAjmBatchCancel	libSceAjm	both
 sceAjmBatchInitialize	libSceAjm	ps5
 sceAjmBatchJobClearContext	libSceAjm	ps5
 sceAjmBatchJobControl	libSceAjm	ps5

@@ -184,7 +184,13 @@ uint64_t h_sceAjmBatchStart(rl_orbis_call *k)
         rl_orbis_stop("orbis-ajm", #name ": PS5 AJM behavior unverified"); \
     }
 
-AJM_NAMED_STOP(sceAjmBatchCancel)
+uint64_t h_sceAjmBatchCancel(rl_orbis_call *k)
+{
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmBatchCancel");
+    rl_orbis_stop("orbis-ajm", "sceAjmBatchCancel: PS5 AJM behavior unverified");
+}
+
 AJM_NAMED_STOP(sceAjmBatchJobControl)
 AJM_NAMED_STOP(sceAjmBatchJobDecodeSingle)
 AJM_NAMED_STOP(sceAjmBatchJobGetResampleInfo)

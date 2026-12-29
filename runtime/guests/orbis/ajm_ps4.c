@@ -359,14 +359,18 @@ static bool publish(ajm_job *job)
     return true;
 }
 
+static bool bad_initial_ticket(uint32_t id)
+{
+    return id == UINT32_MAX && session.instance && session.flags == 0x409 && !session.configured &&
+           !session.job.span[AJM_ARENA].size;
+}
+
 static bool wait_job(const uint64_t *a, uint64_t *result)
 {
     uint32_t id = (uint32_t)a[1], timeout = (uint32_t)a[2];
     if (!owns(a[0]) || !id || !a[3] || !rl_orbis_guest_accessible(a[3], 32, RL_VM_W))
         return false;
-    bool before_control = session.instance && session.flags == 0x409 && !session.configured &&
-                          !session.job.span[AJM_ARENA].size;
-    if (!timeout && (id == session.collected || (id == UINT32_MAX && before_control))) {
+    if (!timeout && (id == session.collected || bad_initial_ticket(id))) {
         *result = 0x80930004;
         return true;
     }
@@ -388,6 +392,9 @@ static bool wait_job(const uint64_t *a, uint64_t *result)
 uint64_t rl_orbis_ajm_ps4(rl_orbis_call *k, const char *name)
 {
     pthread_mutex_lock(&ps4_lock);
+    if (!strcmp(name, "sceAjmBatchCancel"))
+        return finish(owns(k->a[0]) && bad_initial_ticket((uint32_t)k->a[1]), name,
+                      "unsupported PS4 cancellation or ticket", 0x80930004);
     uint64_t result = 0;
     bool ok = !strcmp(name, "sceAjmBatchWait") ? wait_job(k->a, &result) : setup(name, k->a, &result);
     return finish(ok, name, "unsupported PS4 ATRAC9 lifecycle, ticket, buffers or stream", result);
