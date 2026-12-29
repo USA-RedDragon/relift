@@ -393,6 +393,44 @@ fn compare_private_namespace_fixture(
     expected_native: &[u8],
     expected_lifted: Option<&[u8]>,
 ) {
+    compare_namespace_arch(name, source_bytes, expected_native, expected_lifted, None);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn aarch64_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-aarch64-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("aarch64-linux-gnu"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn riscv64_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-riscv64-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("riscv64-linux-gnu"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compare_mount_arch(name: &str, source_bytes: &[u8], expected: &[u8], target: Option<&str>) {
+    compare_namespace_arch(name, source_bytes, expected, None, target);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compare_namespace_arch(
+    name: &str,
+    source_bytes: &[u8],
+    expected_native: &[u8],
+    expected_lifted: Option<&[u8]>,
+    target: Option<&str>,
+) {
     let (Some(clang), Some(unshare)) = (
         relift_build::find_tool("clang"),
         relift_build::find_tool("unshare"),
@@ -453,6 +491,46 @@ fn compare_private_namespace_fixture(
         .unwrap();
     assert_eq!(oracle.status.code(), Some(0), "native: {oracle:?}");
     assert_eq!(oracle.stdout, expected_native, "native namespace result");
+    let guest = if let Some(target) = target {
+        let Some(lld) = relift_build::find_tool("ld.lld") else {
+            relift_build::skip_test("no ld.lld for cross-ABI mount fixture");
+            return;
+        };
+        let object = root.join("guest.o");
+        let mut cross = relift_proc::command(&clang);
+        if target == "riscv64-linux-gnu" {
+            cross.args(["-march=rv64im", "-mabi=lp64"]);
+        }
+        let compiled = cross
+            .args([
+                "-target",
+                target,
+                "-O2",
+                "-c",
+                "-fno-pic",
+                "-fno-pie",
+                "-fno-builtin",
+                "-fno-stack-protector",
+            ])
+            .arg(&source)
+            .arg("-o")
+            .arg(&object)
+            .output()
+            .unwrap();
+        assert!(compiled.status.success(), "{target}: {compiled:?}");
+        let image = root.join("cross-guest");
+        let mut link = relift_proc::command(&lld);
+        link.args(["-static", "-e", "_start"]);
+        if target == "riscv64-linux-gnu" {
+            link.arg("--no-relax");
+        }
+        let linked = link.arg(object).arg("-o").arg(&image).output().unwrap();
+        assert!(linked.status.success(), "{target}: {linked:?}");
+        image
+    } else {
+        guest
+    };
+
     let (exe, _) = built(
         &root.join("project"),
         &guest,
