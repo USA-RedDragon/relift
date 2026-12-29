@@ -4832,9 +4832,17 @@ sceRtcGetCurrentClockLocalTime	relift
 sceRtcGetCurrentNetworkTick	relift
 sceRtcGetCurrentTick	relift
 sceRtcGetTick	relift
+sceRtcGetTickResolution	relift
 sceRtcGetTime_t	relift
 sceRtcSetTick	relift
 sceRtcSetTime_t	relift
+sceRtcTickAddDays	relift
+sceRtcTickAddHours	relift
+sceRtcTickAddMicroseconds	relift
+sceRtcTickAddMinutes	relift
+sceRtcTickAddSeconds	relift
+sceRtcTickAddTicks	relift
+sceRtcTickAddWeeks	relift
 sceSaveDataDirNameSearch	relift
 sceSaveDataGetEventResult	relift
 sceSaveDataGetSaveDataMemory2	relift

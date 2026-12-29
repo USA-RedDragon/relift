@@ -32,6 +32,75 @@ static unsigned days_in_month(unsigned y, unsigned m)
     return lengths[m - 1] + (m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
 }
 
+static void rtc_assume_unit(const rl_orbis_call *k, const char *api)
+{
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "PS4 tick unit needs an exact RELIFT_ORBIS_ASSUME entry");
+}
+
+uint64_t h_sceRtcGetTickResolution(rl_orbis_call *k)
+{
+    rtc_assume_unit(k, "sceRtcGetTickResolution");
+    return RTC_USEC;
+}
+
+static uint64_t rtc_add_unit(const rl_orbis_call *k, const char *api, uint64_t scale, int64_t count)
+{
+    rtc_assume_unit(k, api);
+    const uint64_t dst = k->a[0], src = k->a[1];
+    if (!dst || !src)
+        return RTC_POINTER;
+    uint64_t tick;
+    if (((dst | src) & 7) || !rl_orbis_guest_accessible(dst, sizeof tick, RL_VM_W) ||
+        !rl_orbis_guest_accessible(src, sizeof tick, RL_VM_R) || !rl_orbis_read(src, &tick, sizeof tick))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified tick address or alignment");
+    const uint64_t magnitude = count < 0 ? 0 - (uint64_t)count : (uint64_t)count;
+    if (magnitude > INT64_MAX / scale)
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified tick scale overflow");
+    const uint64_t delta = magnitude * scale;
+    if (delta > (count < 0 ? tick : UINT64_MAX - tick))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified tick result overflow");
+    const uint64_t result = count < 0 ? tick - delta : tick + delta;
+    if (!rl_orbis_write(dst, &result, sizeof result))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "tick output could not be written");
+    return 0;
+}
+
+uint64_t h_sceRtcTickAddDays(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddDays", RTC_DAY, (int32_t)k->a[2]);
+}
+
+uint64_t h_sceRtcTickAddHours(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddHours", 3600 * RTC_USEC, (int32_t)k->a[2]);
+}
+
+uint64_t h_sceRtcTickAddMicroseconds(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddMicroseconds", 1, (int64_t)k->a[2]);
+}
+
+uint64_t h_sceRtcTickAddMinutes(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddMinutes", 60 * RTC_USEC, (int64_t)k->a[2]);
+}
+
+uint64_t h_sceRtcTickAddSeconds(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddSeconds", RTC_USEC, (int64_t)k->a[2]);
+}
+
+uint64_t h_sceRtcTickAddTicks(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddTicks", 1, (int64_t)k->a[2]);
+}
+
+uint64_t h_sceRtcTickAddWeeks(rl_orbis_call *k)
+{
+    return rtc_add_unit(k, "sceRtcTickAddWeeks", 7 * RTC_DAY, (int32_t)k->a[2]);
+}
+
 static unsigned days_before_year(unsigned year)
 {
     const unsigned y = year - 1;

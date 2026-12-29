@@ -276,9 +276,17 @@ sceRtcGetCurrentClockLocalTime	libSceRtc	ps5
 sceRtcGetCurrentNetworkTick	libSceRtc	ps5
 sceRtcGetCurrentTick	libSceRtc	ps5
 sceRtcGetTick	libSceRtc	ps5
+sceRtcGetTickResolution	libSceRtc	ps4
 sceRtcGetTime_t	libSceRtc	ps5
 sceRtcSetTick	libSceRtc	ps5
 sceRtcSetTime_t	libSceRtc	ps5
+sceRtcTickAddDays	libSceRtc	ps4
+sceRtcTickAddHours	libSceRtc	ps4
+sceRtcTickAddMicroseconds	libSceRtc	ps4
+sceRtcTickAddMinutes	libSceRtc	ps4
+sceRtcTickAddSeconds	libSceRtc	ps4
+sceRtcTickAddTicks	libSceRtc	ps4
+sceRtcTickAddWeeks	libSceRtc	ps4
 sceSystemServiceGetStatus	libSceSystemService	ps5
 sceSystemServiceReceiveEvent	libSceSystemService	ps5
 sceSystemServiceParamGetInt	libSceSystemService	ps5

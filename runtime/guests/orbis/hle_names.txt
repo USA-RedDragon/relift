@@ -368,9 +368,17 @@ sceRtcGetCurrentClockLocalTime
 sceRtcGetCurrentNetworkTick
 sceRtcGetCurrentTick
 sceRtcGetTick
+sceRtcGetTickResolution
 sceRtcGetTime_t
 sceRtcSetTick
 sceRtcSetTime_t
+sceRtcTickAddDays
+sceRtcTickAddHours
+sceRtcTickAddMicroseconds
+sceRtcTickAddMinutes
+sceRtcTickAddSeconds
+sceRtcTickAddTicks
+sceRtcTickAddWeeks
 sceSystemServiceGetStatus
 sceSystemServiceReceiveEvent
 sceSystemServiceParamGetInt

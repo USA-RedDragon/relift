@@ -274,7 +274,9 @@ static const char *const g_imports[] = {
     "sceUserServiceGetAgeLevel", "sceUserServiceGetGamePresets", "sceUserServiceGetUserName",
     "sceRtcFormatRFC3339", "sceRtcGetCurrentClock", "sceRtcGetCurrentClockLocalTime",
     "sceRtcGetCurrentTick", "sceRtcGetTick", "sceRtcGetTime_t",
-    "sceRtcSetTick", "sceRtcSetTime_t",
+    "sceRtcSetTick", "sceRtcSetTime_t", "sceRtcGetTickResolution",
+    "sceRtcTickAddDays", "sceRtcTickAddHours", "sceRtcTickAddMicroseconds", "sceRtcTickAddMinutes",
+    "sceRtcTickAddSeconds", "sceRtcTickAddTicks", "sceRtcTickAddWeeks",
     "scePadIsRemoteController",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceShareInitialize", "sceShareRegisterContentEventCallback", "sceShareTerminate", "sceShareUnregisterContentEventCallback",
@@ -10316,6 +10318,89 @@ static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uin
 #define H6(n, a, b, c, d, e, f) hle(n, (a), (b), (c), (d), (e), (f))
 
 #ifndef _WIN32
+typedef struct rtc_unit_case {
+    const char *name, *nid;
+    uint64_t scale;
+    bool narrow;
+} rtc_unit_case;
+
+static const rtc_unit_case rtc_units[] = {
+    { "sceRtcGetTickResolution", "jMNwqYr4R-k", 0, false },
+    { "sceRtcTickAddDays", "NR1J0N7L2xY", UINT64_C(86400000000), true },
+    { "sceRtcTickAddHours", "MDc5cd8HfCA", UINT64_C(3600000000), true },
+    { "sceRtcTickAddMicroseconds", "XPIiw58C+GM", 1, false },
+    { "sceRtcTickAddMinutes", "mn-tf4QiFzk", 60000000, false },
+    { "sceRtcTickAddSeconds", "07O525HgICs", 1000000, false },
+    { "sceRtcTickAddTicks", "AqVMssr52Rc", 1, false },
+    { "sceRtcTickAddWeeks", "gI4t194c2W8", UINT64_C(604800000000), true },
+};
+
+static int rtc_units_child(void *arg)
+{
+    const unsigned mode = *(unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c || unsetenv("RELIFT_ORBIS_ASSUME"))
+        return 90;
+    for (size_t i = 0; i < sizeof rtc_units / sizeof *rtc_units; ++i) {
+        const rtc_unit_case *u = &rtc_units[i];
+        if (mode && setenv("RELIFT_ORBIS_ASSUME", mode == 1 ? "sceRtcGetTickResolutionX" : u->name, 1))
+            return 91;
+        if (!u->scale) {
+            if (H0(u->name) != 1000000)
+                return 92;
+            continue;
+        }
+        uint64_t words[] = { UINT64_MAX, 0, UINT64_MAX, UINT64_C(62135596800000000) };
+        if (!rl_orbis_write(DATA, words, sizeof words))
+            return 93;
+        if (mode == 3 && unsetenv("RELIFT_ORBIS_ASSUME"))
+            return 94;
+        const uint64_t delta = u->narrow ? UINT64_C(0xabcd0000fffffffe) : UINT64_MAX - 1;
+        if (H3(u->name, DATA + 8, DATA + 24, delta) || rl_orbis_ld64(DATA + 8) != words[3] - 2 * u->scale ||
+            rl_orbis_ld64(DATA) != words[0] || rl_orbis_ld64(DATA + 16) != words[2] || rl_orbis_ld64(DATA + 24) != words[3])
+            return 95;
+        if (H3(u->name, DATA + 8, DATA + 8, 2) || rl_orbis_ld64(DATA + 8) != words[3])
+            return 96;
+        if (H3(u->name, 0, DATA + 24, 1) != 0x80b50002u || H3(u->name, DATA + 8, 0, 1) != 0x80b50002u ||
+            rl_orbis_ld64(DATA + 8) != words[3])
+            return 97;
+        if (!u->narrow && (H3(u->name, DATA + 8, DATA + 24, UINT64_C(0x100000001)) ||
+            rl_orbis_ld64(DATA + 8) != words[3] + UINT64_C(0x100000001) * u->scale))
+            return 98;
+        if (mode == 4)
+            H3(u->name, DATA + 8, DATA, 1);
+        if (mode == 5)
+            H3(u->name, DATA + 8, DATA + 24, INT32_MAX);
+        if (mode == 6)
+            H3(u->name, CODE, DATA + 24, 1);
+        if (mode == 7)
+            H3(u->name, DATA + 9, DATA + 24, 1);
+        if (mode == 8)
+            H3(u->name, DATA + 8, DATA + 25, 1);
+        if (mode == 9)
+            H3(u->name, DATA + 8, DATA + 24, (uint32_t)-1000000);
+    }
+    return 0;
+}
+
+TEST(orbis_ps4_rtc_fixed_units)
+{
+    for (size_t i = 0; i < sizeof rtc_units / sizeof *rtc_units; ++i) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(rtc_units[i].nid, &nid));
+        const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+        CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && h->library && !strcmp(h->library, "libSceRtc"));
+        CHECK(!strcmp(h->name, rtc_units[i].name));
+    }
+    for (unsigned mode = 0; mode <= 9; ++mode) {
+        char out[8192];
+        const int rc = in_child(rtc_units_child, &mode, out, sizeof out);
+        CHECK_EQ(rc, mode == 2 ? 0 : 70);
+        if (mode != 2)
+            CHECK(strstr(out, mode < 2 ? "sceRtcGetTickResolution" : "sceRtcTickAddDays") != NULL);
+    }
+}
+
 static int raw_process_exit_child(void *arg)
 {
     const bool ps5 = *(const bool *)arg;

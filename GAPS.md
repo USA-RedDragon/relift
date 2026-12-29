@@ -2525,6 +2525,14 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 ## 3. Runtime and hosts
 
+### PS4 RTC fixed units (partial, compatibility assumptions only)
+
+Each call requires its own exact `RELIFT_ORBIS_ASSUME` entry. `sceRtcGetTickResolution` assumes 1,000,000 ticks per second. `sceRtcTickAddTicks`, `sceRtcTickAddMicroseconds`, `sceRtcTickAddSeconds` and `sceRtcTickAddMinutes` take a signed 64-bit count; `sceRtcTickAddHours`, `sceRtcTickAddDays` and `sceRtcTickAddWeeks` take a signed 32-bit count. The model reads one aligned 64-bit tick, scales the signed count, and writes one tick, including in place. It returns zero, or `0x80b50002` for a null argument. It stops on an inaccessible or unaligned non-null pair, a magnitude beyond signed 64-bit scaling or a result outside unsigned 64-bit range.
+
+[fpPS4, LGPL-2.1](https://github.com/red-prig/fpPS4/blob/04cefd43e6fddd1ab033e7980cd356d14c964905/src/ps4_libscertc.pas#L189-L252) (also lines 17, 637–640, 1799–1805 and 1822) and [shadPS4, GPL-2.0-or-later](https://github.com/shadps4-emu/shadPS4/blob/d4d90f3e2d2ae4fe396c881f36c6590278020256/src/core/libraries/rtc/rtc.cpp#L1048-L1089) (also lines 657–661, 1146–1177, 1233, 1249–1256 and `rtc_error.h:22`) agree on those units, widths, signed arithmetic and null errors. These are not independent console observations: [shadPS4 credits fpPS4 for library research](https://github.com/shadps4-emu/shadPS4/blob/d4d90f3e2d2ae4fe396c881f36c6590278020256/README.md#L201); the provenance of these particular functions is unclear.
+
+Measure the resolution and each addition on PS4 with counts 0, ±1 and distinct upper words. Compare return values, both guarded eight-byte spans and adjacent bytes with separate and aliased operands. Check null operands separately. Overflow, underflow, unaligned operands and protected output require isolated evidence before extending the model. No PS5 behavior follows from these assumptions.
+
 ### Process time (PS4 elapsed; PS5 clock source unverified)
 
 On one PS4, `sceKernelGetProcessTime` (`4J2sUJmuHZQ`) and `sceKernelGetProcessTimeCounter` (`fgxnMeTNUtY`) both advanced with elapsed time. The relift `process-clock-v1` probe on 2026-12-29 measured 1,001,413, 1,000,009 and 1,000,059 microseconds while sleeping, running one worker and running two concurrent workers. `sceKernelGetProcessTimeCounterFrequency` returned 1,593,767,905 Hz on that unit, not a universal constant. Capture SHA-256: `1c8ed6e18b2d5700d3f9dc810a9ad49bf8f08393f847b7dce976f31cfa622281`. Relift uses elapsed guest nanoseconds for its counter at 1 GHz and the same origin for PS4 process microseconds and audio submission times. Guest pause freezes both by policy. The measurement did not establish when audio hardware stamps a submission. PS5 still returns host process CPU microseconds including kernel time.
