@@ -383,10 +383,13 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                  (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
+    bool exact_discard = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS);
     bool vrs_checked = false;
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
+        if (exact_discard && reg == 0xA200 && (fields[i].mask == 2 || fields[i].mask == 4))
+            continue;
         if (reg == 0xC263 && !p->written[RL_PM4_UCONFIG][reg - p->profile->ranges[RL_PM4_UCONFIG].first] &&
             p->written[RL_PM4_CONTEXT][0xA2A6 - p->profile->ranges[RL_PM4_CONTEXT].first] && !rl_orbis_pm4_reg(p, 0xA2A6))
             continue;
@@ -585,7 +588,14 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             ps = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
         }
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
-        if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
+        if (ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS)) {
+            const rl_orbis_graphics *v = pair->pixel;
+            if (v->ps_input_addr || v->color_format != 9 || v->rsrc1_mode != 0xC0000 ||
+                rl_orbis_pm4_reg(p, 0xA1B6) || (rl_orbis_pm4_reg(p, 0xA200) & 6) == 4)
+                issue(pair, "pixel discard exact launch");
+            single_sample_state(p, pair, true);
+            ps &= ~RL_ORBIS_PS_DISCARD;
+        } else if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
             bool joined = discard || (ps & RL_ORBIS_PS_GUARDED_JOIN);
             unsigned required = RL_ORBIS_PS_PERSP_PARAM0 | (discard ? RL_ORBIS_PS_DISCARD : RL_ORBIS_PS_QUAD_CONTROL);

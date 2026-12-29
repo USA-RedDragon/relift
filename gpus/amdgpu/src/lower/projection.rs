@@ -258,6 +258,14 @@ pub fn pixel_curve_lane_local(p: &[Inst]) -> bool {
 }
 
 pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
+    prove_impl(p, wide, pixel, None)
+}
+
+pub(super) fn prove_discard(p: &[Inst], wide: bool, null: usize, users: u32) -> Option<()> {
+    prove_impl(p, wide, true, Some((null, users)))
+}
+
+fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
     let mut starts = Vec::with_capacity(p.len());
@@ -268,7 +276,7 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
     }
     let mut incoming = vec![None; p.len()];
     incoming[0] = Some(State {
-        uniform: (1 << VCC_LO) - 1,
+        uniform: (1 << discard.map_or(VCC_LO, |(_, users)| users.min(VCC_LO))) - 1,
         masks: 1 << EXEC_LO,
         scc: false,
         wide,
@@ -294,6 +302,16 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
         let i = &p[k];
         match i.name() {
             "S_ENDPGM" => continue,
+            "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0"
+                if discard.is_some_and(|(null, _)| {
+                    i.field("SIMM16")
+                        .and_then(|n| (starts[k] + i.words()).checked_add_signed(n as i16 as isize))
+                        == Some(starts[null])
+                }) => {}
+            "S_WQM_B32" | "S_WQM_B64" if discard.is_some() => {
+                state.write(EXEC_LO, wide, MASK)?;
+                state.scc = false;
+            }
             "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
@@ -325,6 +343,7 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
                 edge(join, state)?;
             }
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
+            "EXP" | "IMAGE_SAMPLE" | "S_INST_PREFETCH" if discard.is_some() => (),
             _ => state.step(i)?,
         }
         edge(k + 1, state)?;

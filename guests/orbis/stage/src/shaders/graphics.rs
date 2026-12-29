@@ -48,6 +48,25 @@ pub(super) struct Catalog {
     shader_masks: BTreeMap<Vec<u32>, u32>,
 }
 
+fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
+    if let Some(i) = program
+        .iter()
+        .find(|i| i.name().starts_with("IMAGE_") && i.name() != "IMAGE_SAMPLE")
+    {
+        return format!("pixel discard needs {} lowering", i.name());
+    }
+    if color >> 4 != 0 {
+        return "pixel discard needs multiple render target linkage".into();
+    }
+    if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+        return "pixel discard needs a descriptor and scalar memory snapshot".into();
+    }
+    if inputs & (1 << 13) != 0 {
+        return "pixel discard needs an ANCILLARY consumer proof".into();
+    }
+    "pixel discard needs generalized texture linkage".into()
+}
+
 /// Mesa c2d46a57 gfx103.json:4383–4390,14148–14156,14226–14240.
 fn quad_bary(bary: u32) -> Result<(), String> {
     for (mask, name) in [
@@ -698,6 +717,11 @@ impl Catalog {
             .iter()
             .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
         if discard && (inputs != 0x2002 || !persp || quad_join) {
+            if relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
+                && relift_gpu_amdgpu::lower::lower_guarded_discard(&program, false).is_err()
+            {
+                return Err(discard_stop(&program, inputs, colour));
+            }
             return Err("discard launch".into());
         }
         if !guarded
@@ -808,6 +832,43 @@ impl Catalog {
                 raw: None,
                 raw_quads: 0,
                 indirect: Some(record),
+                multiplier: None,
+                tables: None,
+            };
+            self.entries.entry(key).or_insert((pc, spv));
+            return Ok(());
+        }
+        if !discard
+            && !quad_join
+            && inputs == 0
+            && declared == 0
+            && !flat
+            && !persp
+            && sample.is_none()
+            && colour == 9
+            && mode == 0xc0000
+            && ctx[&0x1b8] & !(1 << 24) == 0
+            && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
+        {
+            let mut options = Options::graphics(Stage::Pixel, users, inputs);
+            options.float_mode = 0xc0;
+            options.ieee = false;
+            options.color_format = colour;
+            options.wave64 = wave == 64;
+            let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
+                .map_err(|e| e.to_string())?;
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                wave,
+                requirements: 4 | 16384,
+                raw: None,
+                raw_quads: 0,
+                indirect: None,
                 multiplier: None,
                 tables: None,
             };

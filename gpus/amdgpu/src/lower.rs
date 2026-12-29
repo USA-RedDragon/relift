@@ -626,6 +626,20 @@ pub fn lower_guarded_point(
     point::lower(program, options, Some(guard))
 }
 
+pub fn pixel_discard_candidate(p: &[Inst]) -> bool {
+    tx::pixel_discard_candidate(p)
+}
+
+pub fn lower_pixel_discard(p: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
+    if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
+        return Err(LowerError::Unsupported(
+            "pixel discard launch options".into(),
+        ));
+    }
+    validate_target(Isa::Ps5, p, Stage::Pixel)?;
+    tx::lower_pixel_discard(p, options)
+}
+
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {

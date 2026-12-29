@@ -1,0 +1,476 @@
+use super::super::projection::compare_destination;
+use super::{EXEC_LO, Inst, LowerError, Options, Res, Tx, op, unsupported};
+use crate::cfg::{Layout, is_branch};
+use crate::table::Kind;
+
+fn stop<T>(reason: &str) -> Res<T> {
+    Err(LowerError::Unsupported(format!("pixel discard: {reason}")))
+}
+
+fn clobbers_live(coverage: u128, first: u32, saved_width: u32, written_width: u32) -> bool {
+    let start = first.saturating_sub(saved_width - 1);
+    (start..(first + written_width).min(128)).any(|r| coverage & (1 << r) != 0)
+}
+
+fn writes_descriptor(i: &Inst, words: u32, wave_words: u32) -> bool {
+    let overlaps = |first: u32, width: u32| (first..first + width).any(|r| r < words);
+    if let Some(first) = compare_destination(i) {
+        return overlaps(first, wave_words);
+    }
+    i.op().operands.iter().any(|o| {
+        if !o.output || !matches!(o.kind, Kind::Sdst | Kind::Sreg | Kind::SregNonull) {
+            return false;
+        }
+        let width = if o.format == "NUM_M64" {
+            wave_words
+        } else {
+            u32::from(o.bits).div_ceil(32).max(1)
+        };
+        o.field
+            .and_then(|field| i.field(field))
+            .is_some_and(|first| overlaps(first, width))
+    })
+}
+
+fn null_tail(p: &[Inst]) -> Option<usize> {
+    let [body @ .., null, end] = p else {
+        return None;
+    };
+    if null.name() != "EXP"
+        || null.field("EN") != Some(0)
+        || null.field("DONE") != Some(1)
+        || null.field("VM") != Some(1)
+        || end.name() != "S_ENDPGM"
+    {
+        return None;
+    }
+    let clear = body.last().is_some_and(|i| {
+        matches!(i.name(), "S_MOV_B32" | "S_MOV_B64")
+            && i.field("SDST") == Some(EXEC_LO)
+            && i.field("SSRC0") == Some(128)
+    });
+    match null.field("TGT")? {
+        0 if clear => Some(body.len() - 1),
+        9 => Some(body.len() - usize::from(clear)),
+        _ => None,
+    }
+}
+
+pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
+    null_tail(p).is_some()
+        && (p.iter().any(|i| i.name().starts_with("V_CMPX_"))
+            && p.iter().any(|i| i.name() == "S_CBRANCH_EXECZ")
+            || p.iter()
+                .any(|i| matches!(i.name(), "S_WQM_B32" | "S_WQM_B64"))
+                && p.iter()
+                    .any(|i| matches!(i.name(), "S_ANDN2_B32" | "S_ANDN2_B64")))
+}
+
+fn vector_source(i: &Inst, field: &str) -> Option<usize> {
+    let code = i.field(field)?;
+    if field == "LITERAL" {
+        return None;
+    }
+    if i.encoding().name.contains("SDWA") {
+        let mode = if field == "VSRC0" { "S0" } else { "S1" };
+        return (i.field(mode) == Some(0)).then_some(code as usize);
+    }
+    if field == "VSRC1" {
+        return Some(code as usize);
+    }
+    code.checked_sub(256).map(|reg| reg as usize)
+}
+
+fn check_vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+    for operand in i
+        .op()
+        .operands
+        .iter()
+        .filter(|o| o.input && o.format != "NUM_M64")
+    {
+        if let Some(n) = operand.field.and_then(|f| vector_source(i, f)) {
+            let words = usize::from(operand.bits).div_ceil(32).max(1);
+            if defined
+                .get(n..n + words)
+                .is_none_or(|v| !v.iter().all(|&v| v))
+            {
+                return unsupported(i, "pixel discard uninitialized VGPR source");
+            }
+        }
+    }
+    if !i.name().starts_with("V_CMP")
+        && let Some(dst) = i.field("VDST")
+    {
+        let words = i
+            .op()
+            .operands
+            .iter()
+            .filter(|o| o.output && o.field == Some("VDST"))
+            .map(|o| usize::from(o.bits).div_ceil(32).max(1))
+            .max()
+            .unwrap_or(1);
+        let dst = dst as usize;
+        let Some(range) = defined.get_mut(dst..dst + words) else {
+            return unsupported(i, "pixel discard VGPR destination range");
+        };
+        if (matches!(i.name(), "V_MAC_F32" | "V_FMAC_F32")
+            || i.encoding().name.contains("SDWA") && (i.raw[1] >> 11 & 3) == 2)
+            && !range.iter().all(|&d| d)
+        {
+            return unsupported(i, "pixel discard uninitialized VGPR destination");
+        }
+        range.fill(true);
+    }
+    Ok(())
+}
+
+struct Plan<'a> {
+    body: &'a [Inst],
+    exports: &'a [Inst],
+    layout: Layout<'a>,
+    null: usize,
+}
+
+impl<'a> Plan<'a> {
+    fn new(p: &'a [Inst], options: &Options) -> Res<Self> {
+        let null = null_tail(p)
+            .ok_or_else(|| LowerError::Unsupported("pixel discard: null tail".into()))?;
+        if p[null].name() != "EXP"
+            && p[null].name()
+                != if options.wave64 {
+                    "S_MOV_B64"
+                } else {
+                    "S_MOV_B32"
+                }
+        {
+            return stop("empty-path EXEC clear width");
+        }
+        let Some((end, done)) = p
+            .get(..null)
+            .and_then(|p| p.len().checked_sub(1).map(|n| (n, &p[n])))
+        else {
+            return stop("missing color/depth tail");
+        };
+        if done.name() != "S_ENDPGM" {
+            return stop("missing color/depth end");
+        }
+        let first_export = p[..end]
+            .iter()
+            .rposition(|i| i.name() != "EXP")
+            .map_or(0, |n| n + 1);
+        let exports = &p[first_export..end];
+        if exports.last().is_none_or(|i| i.field("DONE") != Some(1))
+            || exports.iter().filter(|i| i.field("VM") == Some(1)).count() != 1
+        {
+            return stop("missing DONE or shared valid-mask export");
+        }
+        let mut targets = 0u16;
+        for (n, i) in exports.iter().enumerate() {
+            let Some(target @ 0..=8) = i.field("TGT") else {
+                return unsupported(i, "pixel discard export target");
+            };
+            let channels = i.field("EN").unwrap_or(0);
+            if channels == 0
+                || target == 8 && channels != 1
+                || targets & (1 << target) != 0
+                || n + 1 != exports.len() && i.field("DONE") != Some(0)
+            {
+                return unsupported(i, "pixel discard export controls");
+            }
+            targets |= 1 << target;
+        }
+        let body = &p[..first_export];
+        let layout = Layout::new(p)
+            .ok_or_else(|| LowerError::Unsupported("pixel discard: layout".into()))?;
+        let plan = Self {
+            body,
+            exports,
+            layout,
+            null,
+        };
+        plan.check(options)?;
+        super::super::projection::prove_discard(p, options.wave64, null, options.user_sgprs)
+            .ok_or_else(|| {
+                LowerError::Unsupported(
+                    "pixel discard: observable wave mask or nonuniform branch".into(),
+                )
+            })?;
+        Ok(plan)
+    }
+
+    fn check_descriptors(&self, wave_words: u32) -> Res<()> {
+        let mut words = 0;
+        for i in self.body.iter().rev() {
+            if words != 0 && writes_descriptor(i, words, wave_words) {
+                return unsupported(i, "pixel discard image descriptor overwritten before use");
+            }
+            if i.name() == "IMAGE_SAMPLE" {
+                words = 12;
+            }
+        }
+        Ok(())
+    }
+
+    fn check(&self, options: &Options) -> Res<()> {
+        let mut narrowed = false;
+        let mut whole = false;
+        let mut coverage = 1u128 << EXEC_LO;
+        let pair = if options.wave64 { 2 } else { 1 };
+        self.check_descriptors(pair)?;
+        let mov = if options.wave64 {
+            "S_MOV_B64"
+        } else {
+            "S_MOV_B32"
+        };
+        let wqm = if options.wave64 {
+            "S_WQM_B64"
+        } else {
+            "S_WQM_B32"
+        };
+        let andn = if options.wave64 {
+            "S_ANDN2_B64"
+        } else {
+            "S_ANDN2_B32"
+        };
+        let mut helper_stale = [false; 256];
+        let mut defined = [false; 256];
+        let incoming = if options.ps_input_addr == 1 << 8 {
+            1
+        } else {
+            2 * options.ps_input_addr.count_ones()
+        };
+        defined[..incoming as usize].fill(true);
+        let mut regions = vec![(self.body.len(), [true; 256])];
+        let mut exits = 0;
+        for (k, i) in self.body.iter().enumerate() {
+            while regions.last().is_some_and(|&(end, _)| end == k) {
+                let (_, prior) = regions.pop().expect("bounded region");
+                for (reg, prior) in defined.iter_mut().zip(prior) {
+                    *reg &= prior;
+                }
+            }
+            let scatter = i.encoding().name;
+            let source = i.field("SSRC0").unwrap_or(255);
+            let dest = i.field("SDST").unwrap_or(255);
+            let live_source = source < 128 && coverage & (1 << source) != 0;
+            let save_dest = (options.user_sgprs..=105).contains(&dest) && dest % pair == 0;
+            match i.name() {
+                "S_CBRANCH_EXECZ"
+                    if narrowed
+                        && !whole
+                        && coverage & (1 << EXEC_LO) != 0
+                        && self.layout.target(k) == Some(self.null) =>
+                {
+                    exits += 1
+                }
+                "S_CBRANCH_SCC0" if self.layout.target(k) == Some(self.null) => {
+                    if !narrowed
+                        || regions.len() != 1
+                        || k == 0
+                        || self.body[k - 1].name() != andn
+                        || self.body[k - 1]
+                            .field("SDST")
+                            .is_none_or(|r| r >= 128 || coverage != 1 << r)
+                    {
+                        return unsupported(
+                            i,
+                            "pixel discard SCC does not describe saved coverage",
+                        );
+                    }
+                    exits += 1;
+                }
+                name if name == mov && live_source && (dest == EXEC_LO || save_dest) => {
+                    if regions.len() != 1 {
+                        return unsupported(
+                            i,
+                            "pixel discard conditional coverage save or restore",
+                        );
+                    }
+                    coverage |= 1 << dest;
+                    if dest == EXEC_LO {
+                        whole = false;
+                    }
+                }
+                name if name == wqm && live_source && dest == EXEC_LO => {
+                    if regions.len() != 1 || coverage & !(1 << EXEC_LO) == 0 {
+                        return unsupported(
+                            i,
+                            "pixel discard whole-quad execution without saved coverage",
+                        );
+                    }
+                    coverage &= !(1 << EXEC_LO);
+                    whole = true;
+                }
+                name if name == andn && live_source && (dest == EXEC_LO || save_dest) => {
+                    if regions.len() != 1 || dest == EXEC_LO && whole {
+                        return unsupported(i, "pixel discard ambiguous coverage reduction");
+                    }
+                    coverage = 1 << dest;
+                    narrowed = true;
+                }
+                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+                    let Some(join) = self.layout.target(k).filter(|&j| {
+                        j > k && j <= regions.last().expect("body region").0 && regions.len() < 64
+                    }) else {
+                        return unsupported(i, "pixel discard needs a forward uniform region");
+                    };
+                    regions.push((join, defined));
+                }
+                "IMAGE_SAMPLE" => {
+                    let addr = (i.raw[1] & 255) as usize;
+                    let dst = (i.raw[1] >> 8 & 255) as usize;
+                    let count = (i.raw[0] & 0xf00).count_ones() as usize;
+                    if !options.combined_sampler
+                        || options.user_sgprs < 12
+                        || i.raw[0] & !0xf01 != 0xf0800008
+                        || i.raw[1] >> 16 != 0x40
+                        || count == 0
+                        || dst + count > 256
+                        || addr == 255
+                        || self.body.get(k + 1).is_none_or(|i| i.raw[0] != 0xbf8c3f70)
+                    {
+                        return unsupported(i, "pixel discard direct sampler, coordinates or wait");
+                    }
+                    if helper_stale[addr] || helper_stale[addr + 1] {
+                        return unsupported(
+                            i,
+                            "pixel discard derivative uses a masked coordinate write",
+                        );
+                    }
+                    if !defined[addr] || !defined[addr + 1] {
+                        return unsupported(i, "pixel discard uninitialized VGPR coordinates");
+                    }
+                    defined[dst..dst + count].fill(true);
+                    helper_stale[dst..dst + count]
+                        .iter_mut()
+                        .for_each(|x| *x |= narrowed && !whole);
+                }
+                _ if scatter.contains("VOP") && !scatter.contains("DPP") => {
+                    check_vector(i, &mut defined)?;
+                    if i.name().starts_with("V_CMPX_") {
+                        if whole || coverage & (1 << EXEC_LO) == 0 {
+                            return unsupported(i, "pixel discard CMPX outside exact coverage");
+                        }
+                        narrowed = true;
+                        coverage = 1 << EXEC_LO;
+                    } else if i
+                        .field("SDST")
+                        .is_some_and(|d| d >= EXEC_LO || clobbers_live(coverage, d, pair, pair))
+                        || i.name().starts_with("V_CMP_")
+                            && i.field("VDST").is_some_and(|d| {
+                                d >= EXEC_LO || clobbers_live(coverage, d, pair, pair)
+                            })
+                    {
+                        return unsupported(
+                            i,
+                            "pixel discard unexpected EXEC or saved coverage write",
+                        );
+                    }
+                    if narrowed && !whole && !i.name().starts_with("V_CMP") {
+                        helper_stale.fill(true);
+                    }
+                }
+                _ if scatter.contains("SOP")
+                    && !is_branch(i.name())
+                    && !matches!(i.name(), "S_ENDPGM" | "S_TRAP")
+                    && !i.name().contains("EXEC")
+                    && !i.name().starts_with("S_WQM_")
+                    && i.field("SDST").is_none_or(|d| {
+                        d < EXEC_LO
+                            && !clobbers_live(
+                                coverage,
+                                d,
+                                pair,
+                                if i.name().ends_with("64") { 2 } else { 1 },
+                            )
+                    }) => {}
+                _ => return unsupported(i, "pixel discard body"),
+            }
+        }
+        if !narrowed || exits == 0 || whole || coverage & (1 << EXEC_LO) == 0 {
+            return stop("missing exact coverage or empty-wave tail");
+        }
+        for (_, prior) in regions {
+            for (reg, prior) in defined.iter_mut().zip(prior) {
+                *reg &= prior;
+            }
+        }
+        for i in self.exports {
+            let channels = i.field("EN").unwrap_or(0);
+            for c in 0..4 {
+                if channels & (1 << c) == 0 {
+                    continue;
+                }
+                let word = if i.field("COMPR") == Some(1) {
+                    c / 2
+                } else {
+                    c
+                };
+                let reg = (i.raw[1] >> (8 * word)) as u8;
+                if !defined[reg as usize] {
+                    return unsupported(i, "pixel discard uninitialized VGPR export");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn emit_body(&self, t: &mut Tx, start: usize, end: usize) -> Res<()> {
+        let mut k = start;
+        while k < end {
+            let i = &self.body[k];
+            match i.name() {
+                "S_CBRANCH_EXECZ" => (),
+                "S_CBRANCH_SCC0" if self.layout.target(k) == Some(self.null) => (),
+                "S_WQM_B32" | "S_WQM_B64" => {
+                    let one = t.cu(1);
+                    t.set_sreg(EXEC_LO, one);
+                }
+                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+                    let join = self.layout.target(k).expect("proved forward region");
+                    let skip = t.branch_cond(i)?;
+                    let take = t.not_b(skip);
+                    t.when(take, |t| self.emit_body(t, k + 1, join))?;
+                    k = join;
+                    continue;
+                }
+                _ => t.inst(i)?,
+            }
+            k += 1;
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::lower) fn lower(p: &[Inst], options: &Options) -> Res<Vec<u32>> {
+    let plan = Plan::new(p, options)?;
+    let mut t = Tx::new(options);
+    t.projected_masks = true;
+    t.position_discard = options.ps_input_addr == 1 << 8;
+    t.flush = options.float_mode == 0xc0;
+    t.native_flush = t.flush && options.native_f32_flush;
+    t.combined_sampler = options.combined_sampler;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    t.graphics_inputs(options)?;
+    plan.emit_body(&mut t, 0, plan.body.len())?;
+    let live = t.sreg(EXEC_LO);
+    let reject = t.testk(op::I_EQUAL, live, 0);
+    let [kill, commit] = [(); 2].map(|_| t.m.id());
+    t.m.emit_void(op::SELECTION_MERGE, &[commit, 0]);
+    t.m.emit_void(op::BRANCH_CONDITIONAL, &[reject, kill, commit]);
+    t.m.emit_void(op::LABEL, &[kill]);
+    t.m.emit_void(op::KILL, &[]);
+    t.m.emit_void(op::LABEL, &[commit]);
+    for i in plan.exports {
+        t.export(i)?;
+    }
+    t.m.emit_void(op::RETURN, &[]);
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    Ok(t.finish(main, splice, false))
+}

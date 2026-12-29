@@ -148,6 +148,15 @@ fn catalog_bary(
 }
 
 fn catalog_inputs(words: &[u32], colour: u32, fields: [u32; 6]) -> Result<Catalog, String> {
+    catalog_inputs_with_bary(words, colour, fields, 0x1b8)
+}
+
+fn catalog_inputs_with_bary(
+    words: &[u32],
+    colour: u32,
+    fields: [u32; 6],
+    bary_register: u32,
+) -> Result<Catalog, String> {
     let [ena, addr, users, mode, bary, control] = fields;
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
@@ -165,7 +174,7 @@ fn catalog_inputs(words: &[u32], colour: u32, fields: [u32; 6]) -> Result<Catalo
         addr,
         0x1b6,
         control,
-        0x1b8,
+        bary_register,
         bary,
         8,
         0,
@@ -225,6 +234,30 @@ fn cdbgsys_pixel_preserves_interpolation() {
     let plain = catalog(&p[..9], 2, 2, 2, 4).unwrap();
     assert!(!debug.entries.is_empty());
     assert!(debug.entries.values().eq(plain.entries.values()));
+}
+
+#[test]
+fn exact_alpha_test_is_cataloged_as_discard() {
+    let words = [
+        0x7e0802f2, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+        0xbf810000,
+    ];
+    let rows = catalog_inputs(&words, 9, [0, 0, 0, 0xc0000, 0, 0]).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384);
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
+fn exact_alpha_test_refuses_missing_barycentric_register() {
+    let words = [
+        0x7e0802f2, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+        0xbf810000,
+    ];
+    assert_eq!(
+        catalog_inputs_with_bary(&words, 9, [0, 0, 0, 0xc0000, 0, 0], 0x1b7).err(),
+        Some("PS input enable or depth export".into())
+    );
 }
 
 #[test]

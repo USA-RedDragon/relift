@@ -128,6 +128,223 @@ fn ps5_projected_pixel_discard_uses_own_position_not_helper_mask() {
     );
 }
 
+fn ps5_alpha_test(order: &str) -> Vec<u32> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    use relift_gpu_nv::spirv::op;
+
+    let mut code = vec![vop1(1, 0, 240), vop1(1, 1, 240), vop1(1, 4, 242)];
+    let sample = vec![0xf0800f09, 0x00400800];
+    let alpha = if order == "sampled alpha" { 11 } else { 4 };
+    if order == "sampled alpha" {
+        code.push(sample.clone());
+        code.push(sopp(12, 0x3f70));
+    }
+    if order == "branch" {
+        code.extend([sopc(0, 0, 128), sopp(4, 1)]);
+    }
+    let cmp = if order == "all" { 0x10 } else { 0x11 };
+    code.push(vopc(cmp, 240, alpha));
+    code.push(sopp(
+        8,
+        if order == "sample after" {
+            7
+        } else if order == "depth" {
+            5
+        } else {
+            3
+        },
+    ));
+    if order == "sample after" {
+        code.extend([sample, sopp(12, 0x3f70), sopp(0, 0)]);
+    }
+    if order == "depth" {
+        code.push(exp(8, 1, false, false, [4; 4]));
+    }
+    code.extend([
+        exp(
+            0,
+            15,
+            true,
+            true,
+            [if order.starts_with("sample") { 8 } else { 4 }; 4],
+        ),
+        sopp(1, 0),
+        exp(9, 0, true, true, [0; 4]),
+    ]);
+    let mut o = Options::graphics(Stage::Pixel, 12, 0);
+    o.wave64 = true;
+    o.combined_sampler = order.starts_with("sample");
+    let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    assert!(p.iter().any(|i| i.name().starts_with("V_CMPX_")));
+    let spv = Isa::Ps5.lower(&p, &o).expect("translate pixel alpha test");
+    spirv_val(&spv);
+    assert!(spv[5..].contains(&(0x0001_0000 | u32::from(op::KILL))));
+    spv
+}
+
+fn ps5_discard_sample_with_scalar_write(
+    write: Vec<u32>,
+    before_sample: bool,
+    wave64: bool,
+) -> Result<Vec<u32>, LowerError> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut code = vec![vop1(1, 0, 240), vop1(1, 1, 240), vop1(1, 4, 242)];
+    let sample = vec![0xf0800f09, 0x00400800];
+    let wait = sopp(12, 0x3f70);
+    code.extend(if before_sample {
+        [write, sample, wait]
+    } else {
+        [sample, wait, write]
+    });
+    code.extend([
+        vopc(0x11, 240, 4),
+        sopp(8, 3),
+        exp(0, 15, true, true, [8, 9, 10, 11]),
+        sopp(1, 0),
+        exp(9, 0, true, true, [0; 4]),
+    ]);
+    let program = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    let mut options = Options::graphics(Stage::Pixel, 12, 0);
+    options.wave64 = wave64;
+    options.combined_sampler = true;
+    Isa::Ps5.lower(&program, &options)
+}
+
+#[test]
+fn ps5_discard_sample_refuses_scalar_overwrites_before_descriptor_use() {
+    for wave64 in [true, false] {
+        for write in [
+            vop3(2, 4, [v(0), v(1), 0]),
+            vop3b(783, 5, 4, [v(0), v(1), 0]),
+            sop1(4, 10, 128),
+            vop1(2, 4, v(0)),
+            vop3(0x360, 4, [v(0), 128, 0]),
+        ] {
+            let err = ps5_discard_sample_with_scalar_write(write, true, wave64)
+                .expect_err("lowered a sample with an overwritten image or sampler word");
+            assert!(err.to_string().contains("descriptor overwritten"), "{err}");
+        }
+    }
+    for write in [vop3(2, 4, [v(0), v(1), 0]), sop1(4, 10, 128)] {
+        let spv = ps5_discard_sample_with_scalar_write(write, false, true)
+            .expect("scalar descriptor words are dead after the last image use");
+        spirv_val(&spv);
+    }
+}
+
+#[test]
+fn ps5_pixel_discards_with_alpha_from_a_texture() {
+    ps5_alpha_test("sampled alpha");
+}
+
+#[test]
+fn ps5_pixel_discards_before_sampling() {
+    ps5_alpha_test("sample after");
+}
+
+#[test]
+fn ps5_pixel_discards_inside_a_uniform_branch() {
+    ps5_alpha_test("branch");
+}
+
+#[test]
+fn ps5_pixel_discards_all_lanes_with_execz() {
+    ps5_alpha_test("all");
+}
+
+#[test]
+fn ps5_pixel_discards_with_depth_export() {
+    ps5_alpha_test("depth");
+}
+
+#[test]
+fn ps5_pixel_discards_with_saved_coverage_and_resumes_quad_sampling() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = [
+        sop1(4, 16, EXEC_LO),
+        sop1(10, EXEC_LO, EXEC_LO),
+        vop1(1, 4, 242),
+        vop1(1, 1, 240),
+        vopc(4, 240, 4),
+        sop2(21, 18, 16, VCC_LO),
+        sopp(4, 9),
+        sop1(10, EXEC_LO, 18),
+        vop1(1, 0, 240),
+        vec![0xf0800f09, 0x00400800],
+        sopp(12, 0x3f70),
+        sop1(4, EXEC_LO, 18),
+        exp(0, 15, true, true, [8, 9, 10, 11]),
+        sopp(1, 0),
+        exp(9, 0, true, true, [0; 4]),
+    ];
+    let mut options = Options::graphics(Stage::Pixel, 12, 0);
+    options.wave64 = true;
+    options.combined_sampler = true;
+    let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    assert_eq!(p[5].name(), "S_ANDN2_B64");
+    let spv = Isa::Ps5
+        .lower(&p, &options)
+        .expect("translate saved-live alpha test");
+    spirv_val(&spv);
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
+fn ps5_pixel_discards_before_mrt_exports_with_vm_on_the_first_target() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = [
+        sop1(4, 16, EXEC_LO),
+        sop1(10, EXEC_LO, EXEC_LO),
+        vop1(1, 4, 242),
+        vopc(4, 240, 4),
+        sop2(21, 18, 16, VCC_LO),
+        sopp(4, 6),
+        sop1(4, EXEC_LO, 18),
+        exp(0, 15, false, true, [4; 4]),
+        exp(1, 15, true, false, [4; 4]),
+        sopp(1, 0),
+        sop1(4, EXEC_LO, 128),
+        exp(0, 0, true, true, [0; 4]),
+    ];
+    let mut options = Options::graphics(Stage::Pixel, 0, 0);
+    options.wave64 = true;
+    options.color_format = 0x99;
+    let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    let spv = Isa::Ps5
+        .lower(&p, &options)
+        .expect("shared coverage for MRT0 and MRT1");
+    spirv_val(&spv);
+    assert!(spv[5..].contains(&0x0001_00fc));
+    for loc in [0, 1] {
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x0004_0047 && w[2..] == [30, loc])
+        );
+    }
+}
+
+#[test]
+fn ps5_pixel_discard_rejects_uninitialized_compare_operand() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = [
+        vop1(1, 4, 242),
+        vopc(0x11, 240, 5),
+        sopp(8, 3),
+        exp(0, 15, true, true, [4; 4]),
+        sopp(1, 0),
+        exp(9, 0, true, true, [0; 4]),
+    ];
+    let p = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    let mut options = Options::graphics(Stage::Pixel, 0, 0);
+    options.wave64 = true;
+    let err = Isa::Ps5.lower(&p, &options).unwrap_err();
+    assert!(err.to_string().contains("uninitialized VGPR"), "{err}");
+}
+
 #[test]
 fn ps5_graphics_execz_skips_only_lane_gated_writes() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};

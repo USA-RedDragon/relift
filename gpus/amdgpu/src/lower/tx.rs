@@ -1901,6 +1901,7 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
     Ok(count)
 }
 
+mod discard;
 mod layered;
 pub(super) mod projected;
 mod projected_proof;
@@ -1912,7 +1913,16 @@ pub use vertex_batch::{
 };
 pub use wave_launch::{WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS};
 
+pub(super) use discard::{candidate as pixel_discard_candidate, lower as lower_pixel_discard};
+
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    if o.stage == Stage::Pixel
+        && !o.known_answer
+        && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5)
+        && discard::candidate(p)
+    {
+        return translate(p, o, Variant::Default).or_else(|_| discard::lower(p, o));
+    }
     if let (Stage::Vertex, Some(group)) = (o.stage, o.workgroup) {
         return vertex_batch::lower(p, o, group);
     }

@@ -647,6 +647,48 @@ TEST(orbis_graphics_global_span_boundaries)
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_graphics_exact_discard_runtime)
+{
+    const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };
+    const rl_orbis_graphics rows[] = {
+        { code, module, sizeof code, sizeof module, 1, 0, 0xc0000, 0, 9, 64,
+          .requirements = RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS },
+        { vs, module, sizeof vs, sizeof module, 3, 0, 0, 0, 0, 32, .source = 0 },
+    };
+    const rl_orbis_program program = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){0});
+    CHECK(p != NULL);
+    p->read = read_code;
+    memcpy(image, code, sizeof code);
+    memcpy(image + 64, vs, sizeof vs);
+    set(p, 0x2C08, 0x100);
+    set(p, 0x2C0A, 0xc0000);
+    set(p, 0x2C0B, 0);
+    set(p, 0x2C48, 0x101);
+    set(p, 0xA1C5, 9);
+    set(p, 0xA2D5, 1u << 23);
+    const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
+                               0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C4, 0xA000, 0xA010, 0xC263 };
+    for (unsigned i = 0; i < sizeof state / sizeof *state; ++i)
+        set(p, state[i], 0);
+    set(p, 0xA203, 0x40);
+    rl_orbis_graphics_pair pair;
+    const char *reason = rl_orbis_graphics_select(&program, p, &pair);
+    if (reason)
+        fprintf(stderr, "discard catalog: %s\n", reason);
+    CHECK(!reason && pair.pixel == &rows[0]);
+    set(p, 0xA200, 6);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    set(p, 0xA203, 0x50);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "Z_ORDER"));
+    set(p, 0xA203, 0x40);
+    set(p, 0xA292, 1);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "MSAA_ENABLE"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_exact_variants)
 {
     const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };
