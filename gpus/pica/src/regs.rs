@@ -39,6 +39,7 @@ pub mod id {
     pub const TEXENV_BUFFER_COLOR: u16 = 0x0FD;
     pub const EARLYDEPTH_FUNC: u16 = 0x061;
     pub const EARLYDEPTH_TEST1: u16 = 0x062;
+    pub const EARLYDEPTH_CLEAR: u16 = 0x063;
     pub const EARLYDEPTH_DATA: u16 = 0x06A;
     pub const COLOR_OPERATION: u16 = 0x100;
     pub const BLEND_FUNC: u16 = 0x101;

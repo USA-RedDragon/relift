@@ -104,6 +104,7 @@ enum Kind {
     Depth16,
     DepthOffset(u32),
     EarlyDepthTest2(bool),
+    EarlyDepthFlat(u32, bool, bool),
     ShadowProbe(u8),
     GasProbe(u8),
     LinearShadowProbe(u8),
@@ -544,7 +545,10 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x117, cf << 16 | [2, 1, 0, 0, 0][cf as usize]);
     l.one(0x116, if kind == Kind::Depth16 { 0 } else { 3 });
     l.one(0x11E, (H - 1) << 12 | W);
-    let depth_access = if matches!(kind, Kind::Depth16 | Kind::EarlyDepthTest2(_)) {
+    let depth_access = if matches!(
+        kind,
+        Kind::Depth16 | Kind::EarlyDepthTest2(_) | Kind::EarlyDepthFlat(..)
+    ) {
         3
     } else {
         0
@@ -576,6 +580,15 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         | Kind::FlushBlend
         | Kind::Narrow(_)
         | Kind::Depth16 => {}
+        Kind::EarlyDepthFlat(func, far, second) => {
+            l.one(0x107, 0x1F11);
+            l.put(0x04C, &[1, 0, f24(if far { 0.8125 } else { 0.1875 })], true);
+            l.one(0x061, func);
+            l.one(0x062, 1);
+            l.one(0x118, u32::from(second));
+            l.one(0x06A, 0x800000);
+            l.one(0x063, 1);
+        }
         Kind::EarlyDepthTest2(on) => {
             l.one(0x107, 0x1F11);
             l.one(0x061, 3);
@@ -1198,6 +1211,24 @@ fn shadow_cube_nearest_compares_against_all_six_major_axes() {
             };
             let n = pixels.iter().filter(|&&p| p == [density; 3]).count();
             assert_eq!(n, 16_000, "mode {mode} face {face}");
+        }
+    }
+}
+
+#[test]
+fn fresh_early_depth_compares_before_always_depth() {
+    let Some(off) = draw("early-control", SHADER, Kind::EarlyDepthTest2(false)) else {
+        return;
+    };
+    assert!(off.contains(&255));
+    for (name, far, second) in [("early-near", false, false), ("early-far", true, true)] {
+        let top = draw(name, SHADER, Kind::EarlyDepthFlat(3, far, second))
+            .expect("the same renderer is available for both cases");
+        if far {
+            assert_eq!(top.len(), off.len());
+            assert!(top.iter().all(|&c| c == 0));
+        } else {
+            assert_eq!(top, off);
         }
     }
 }

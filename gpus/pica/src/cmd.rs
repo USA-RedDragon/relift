@@ -250,6 +250,7 @@ type TexKey = ([u32; 6], u32, u32, u32, u32);
 pub struct Gpu {
     pub regs: Regs,
     reported_unmodeled: [u64; 12],
+    fresh_early_clear: Option<u32>,
     /// The vertex shader unit (0) and the geometry shader unit (1).
     units: [Unit; 2],
     /// Fixed attributes 0..11 as f32 bits.
@@ -270,6 +271,7 @@ impl Default for Gpu {
         Gpu {
             regs: Regs::default(),
             reported_unmodeled: [0; 12],
+            fresh_early_clear: None,
             units: [Unit::new(512), Unit::new(512)],
             fixed: [[0; 4]; 12],
             fixed_words: Vec::new(),
@@ -530,6 +532,13 @@ impl Gpu {
             }
         }
         match r {
+            crate::regs::id::EARLYDEPTH_CLEAR if mask & 1 != 0 => {
+                self.fresh_early_clear = (v & 1 != 0
+                    && self.regs.get(crate::regs::id::EARLYDEPTH_TEST1) & 1 != 0)
+                    .then(|| self.regs.get(crate::regs::id::EARLYDEPTH_DATA) & 0xff_ffff);
+            }
+            crate::regs::id::EARLYDEPTH_TEST1 if v & 1 == 0 => self.fresh_early_clear = None,
+            crate::regs::id::EARLYDEPTH_DATA if mask & 7 != 0 => self.fresh_early_clear = None,
             id::DRAWARRAYS => self.draw(false, mem, sink),
             id::DRAWELEMENTS => self.draw(true, mem, sink),
             id::FRAMEBUFFER_FLUSH => sink(Event::Flush),
@@ -1217,6 +1226,30 @@ impl Gpu {
         }))
     }
 
+    fn flat_early_pass(&self, m: &Merger, clear: u32) -> Option<bool> {
+        if !m.depth_test
+            || m.depth_func != 1
+            || !m.writes_depth()
+            || m.depth_format != Some(crate::framebuffer::DepthFormat::D24S8)
+            || m.block32
+            || m.stencil.enabled
+            || self.regs.get(id::DEPTHMAP_ENABLE) & 1 == 0
+            || self.regs.get(id::DEPTHMAP_TRANSFORM_ENABLE) & 1 == 0
+            || f24_value(self.regs.get(id::DEPTHMAP_SCALE)) != 0.0
+        {
+            return None;
+        }
+        let z = f24_value(self.regs.get(id::DEPTHMAP_OFFSET));
+        if !(0.0..1.0).contains(&z) {
+            return None;
+        }
+        let depth = (z * 16_777_216.0) as u32;
+        if depth.abs_diff(clear) < 0x2000 {
+            return None;
+        }
+        Some((depth < clear) == (m.early_func >= 2))
+    }
+
     fn build(
         &mut self,
         order: &[u32],
@@ -1224,6 +1257,7 @@ impl Gpu {
         mem: &dyn Memory,
         sink: &mut dyn FnMut(Event<'_>),
     ) {
+        let fresh_clear = self.fresh_early_clear.take();
         let gs_on = self.regs.get(id::GEOSTAGE_CONFIG) & 3 == 2;
         let Staged {
             vs_key,
@@ -1278,7 +1312,17 @@ impl Gpu {
             }
         }
         let mut cfg = frag::Config::of(&fstate);
-        let merger = Merger::of(&self.regs);
+        let mut merger = Merger::of(&self.regs);
+        let mut rejected = false;
+        if merger.early_depth
+            && geometry.is_none()
+            && vertices.len() == 3 * VERTEX_FLOATS
+            && let Some(clear) = fresh_clear
+            && let Some(pass) = self.flat_early_pass(&merger, clear)
+        {
+            merger.early_depth = false;
+            rejected = !pass;
+        }
         let needs_logic_op = !merger.blend && !matches!(merger.logic_op, 0 | 3 | 6);
         let vk = match merger::vulkan(&merger, needs_logic_op) {
             Ok(v) => v,
@@ -1345,7 +1389,7 @@ impl Gpu {
             textures,
             vk,
             viewport,
-            scissor,
+            scissor: if rejected { [0; 4] } else { scissor },
             cull: (self.regs.get(id::FACECULLING_CONFIG) & 3) as u8,
             target,
         };

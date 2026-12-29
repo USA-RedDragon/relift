@@ -249,6 +249,67 @@ fn depth_transform_gate_is_independent_of_w_buffering() {
 }
 
 #[test]
+fn early_depth_fresh_clear_gates_flat_triangle_once() {
+    use relift_gpu_pica::regs::id as rid;
+    for func in 0..4 {
+        for (z, nearer) in [(0x3c_8000, true), (0x3e_a000, false)] {
+            let mut l = Vec::new();
+            cmd(&mut l, 0x107, &[0x1f11]);
+            cmd(&mut l, 0x114, &[3, 3, 3]);
+            cmd(&mut l, id::DEPTHMAP_ENABLE, &[1]);
+            cmd(&mut l, id::DEPTHMAP_TRANSFORM_ENABLE, &[1, 0, z]);
+            cmd(&mut l, rid::EARLYDEPTH_FUNC, &[func]);
+            cmd(&mut l, rid::EARLYDEPTH_TEST1, &[1]);
+            cmd(&mut l, rid::EARLYDEPTH_DATA, &[0x80_0000]);
+            cmd(&mut l, 0x063, &[1]);
+            l.extend(list(3, 0));
+            cmd(&mut l, id::DRAWARRAYS, &[1]);
+            let mut seen = Vec::new();
+            Gpu::new().run(&l, &ram(), &mut |event| match event {
+                Event::Draw(draw) => seen.push(Ok(draw.scissor)),
+                Event::Stop(reason) => seen.push(Err(reason)),
+                Event::Flush | Event::UnmodeledWrites(_) | Event::IrqRequest { .. } => {}
+            });
+            let pass = nearer == (func >= 2);
+            assert_eq!(seen[0], Ok(if pass { [0, 0, 8, 8] } else { [0; 4] }));
+            assert!(seen[1].as_ref().unwrap_err().contains("early depth buffer"));
+        }
+    }
+}
+
+#[test]
+fn early_depth_refuses_ambiguous_or_unbounded_draws() {
+    for (change, value, count) in [
+        (0x04e, 0x3e_0000, 3),
+        (0x04d, 0xbf_0000, 3),
+        (0x06d, 0, 3),
+        (0x062, 0, 3),
+        (0x063, 0, 3),
+        (0x116, 0, 3),
+        (0x118, 1, 6),
+    ] {
+        let mut l = Vec::new();
+        cmd(&mut l, 0x107, &[0x1f11]);
+        cmd(&mut l, 0x114, &[3, 3, 3]);
+        cmd(&mut l, id::DEPTHMAP_ENABLE, &[1]);
+        cmd(&mut l, id::DEPTHMAP_TRANSFORM_ENABLE, &[1, 0, 0x3c_8000]);
+        cmd(&mut l, 0x062, &[1]);
+        cmd(&mut l, 0x06a, &[0x80_0000]);
+        cmd(&mut l, 0x063, &[1]);
+        cmd(&mut l, change, &[value]);
+        cmd(&mut l, 0x062, &[1]);
+        l.extend(list(count, 0));
+        assert!(
+            run(&l)[0]
+                .as_ref()
+                .unwrap_err()
+                .contains("early depth buffer"),
+            "register {change:#x}"
+        );
+    }
+}
+
+#[test]
 fn early_depth_is_not_silently_replaced_by_ordinary_depth() {
     use relift_gpu_pica::regs::id as rid;
     for second_gate in [0, 1] {
