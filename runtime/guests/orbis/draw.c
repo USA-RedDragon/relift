@@ -1148,7 +1148,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             .mipmapMode = sample->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .minLod = sample->min_lod, .maxLod = sample->max_lod,
             .anisotropyEnable = sample->anisotropy > 1, .maxAnisotropy = sample->anisotropy,
-            .borderColor = sample->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
+            .borderColor = sample->transparent_border ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK :
+                           sample->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
             .addressModeU = modes[sample->clamp_x], .addressModeV = modes[sample->clamp_y],
             .addressModeW = sample->volume ? modes[sample->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFormat fmt = sample->block_format ? (VkFormat)sample->block_format :
@@ -1431,8 +1432,14 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
     texture->clamp_x = t[8] & 7;
     texture->clamp_y = (t[8] >> 3) & 7;
+    bool border_shape = texture->combined && ((t[8] >> 6) & 7) <= 2 && format == 56 &&
+                        !texture->remap && !texture->volume && !texture->array;
+    /** @brief Mesa radv_tex_bordercolor maps SQ_TEX_BORDER_COLOR_TRANS_BLACK
+     * to Vulkan transparent black; descriptor type and pointer are both zero. */
+    texture->transparent_border = border_shape && !t[11] && !mode && !level && !last && !max_mip &&
+                                  !t[9] && !t[10] && (t[8] & (1u << 27));
     bool opaque = texture->combined && ((t[8] >> 6) & 7) <= 2 && (t[11] == (1u << 30) || t[11] == (2u << 30));
-    bool border = opaque && format == 56 && !texture->remap && !texture->volume && !texture->array;
+    bool border = (opaque && border_shape) || texture->transparent_border;
     texture->white_border = t[11] == (2u << 30);
     if ((texture->clamp_x > 2 && !(border && texture->clamp_x == 6)) ||
         (texture->clamp_y > 2 && !(border && texture->clamp_y == 6)) || (!texture->combined && (t[8] & 63) != 18))

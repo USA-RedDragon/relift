@@ -2018,9 +2018,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                                 blue = z == 3 && x < 8 ? 162 : 98;
                         }
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
-                        if (wrap >= 4 && wrap < 12) {
+                        if (wrap >= 4 && wrap < 16) {
                             bool outside = ((wrap & 1) && x >= 8) || ((wrap & 2) && y >= 8);
-                            expected = outside ? (wrap & 8 ? 0xFFFFFFFFu : 0xFF000000u) :
+                            const uint32_t border[] = { 0xFF000000u, 0xFFFFFFFFu, 0 };
+                            expected = outside ? border[(wrap >> 2) - 1] :
                                        0xFF220000u | ((y % 8) << 13) | ((x % 8) << 5);
                         }
                         if (rl_ld32(mem, DATA + 0x78))
@@ -7797,8 +7798,20 @@ static void submit_graphics(enum graphics_feature feature)
                 CHECK_EQ(rc, 33);
             }
         }
-        for (unsigned border = 0; border <= 3; border += 3) {
-            filtered[21] = border << 30;
+        filtered[21] = 0;
+        for (unsigned axes = 1; axes <= 3; axes++) {
+            filtered[18] = (1u << 27) | (axes & 1 ? 6 : 0) | (axes & 2 ? 6 << 3 : 0);
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            image[0x68] = 12 + axes;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "transparent black border axes %u: %s\n", axes, out);
+            CHECK_EQ(rc, 33);
+        }
+        fprintf(stderr, "transparent black border: exact RGBA including zero alpha for U, V and UV\n");
+        const uint32_t unsupported_transparent_border[] = { 3u << 30, 1, 1u << 12, 1u << 29 };
+        for (unsigned i = 0; i < sizeof unsupported_transparent_border / sizeof *unsupported_transparent_border; i++) {
+            filtered[21] = unsupported_transparent_border[i];
             memcpy(image + (tail - g_data), filtered, sizeof filtered);
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
         }
