@@ -23,6 +23,7 @@ const TRAIL_MAX: usize = 8;
 const REPLAY_SET_MAX: usize = 64;
 
 const SHADOW_MAX: usize = 16;
+const IM2_MAX: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -131,6 +132,7 @@ enum Work {
     Reset,
     Path(Box<State>),
     Root(Mapping, Entry),
+    FiniteIm2(Mapping),
 }
 
 #[derive(Default)]
@@ -176,6 +178,7 @@ struct Driver<'a> {
     growth: HashMap<u16, u16>,
     irq_word_growth: HashMap<u16, u16>,
     irq_in: HashMap<Mapping, State>,
+    im2_in: HashMap<Mapping, State>,
     nmi_in: HashMap<Mapping, State>,
     code_forks: HashSet<(u16, u32)>,
     sums: Vec<Sum>,
@@ -210,6 +213,7 @@ impl<'a> Driver<'a> {
             growth: HashMap::new(),
             irq_word_growth: HashMap::new(),
             irq_in: HashMap::new(),
+            im2_in: HashMap::new(),
             nmi_in: HashMap::new(),
             code_forks: HashSet::new(),
             sums: Vec::new(),
@@ -264,6 +268,7 @@ impl<'a> Driver<'a> {
                 }
                 Work::Path(s) => self.path(*s),
                 Work::Root(m, e) => self.root(m, e),
+                Work::FiniteIm2(m) => self.finite_im2(m),
             }
         }
     }
@@ -728,19 +733,35 @@ impl<'a> Driver<'a> {
                     .collect(),
                 None => vec![Entry::Im0, Entry::Im1, Entry::Im2],
             };
-            if Self::merge_in(&mut self.irq_in, m, st) {
+            let im2 = ims.contains(&Entry::Im2);
+            if Self::merge_in(&mut self.irq_in, m, st, false) {
                 for e in ims {
                     self.work.push_back(Work::Root(m, e));
                 }
             }
+            if im2
+                && Self::merge_in(&mut self.im2_in, m, st, true)
+                && self.im2_in[&m].reg(regs::I).is_set()
+            {
+                self.work.push_back(Work::FiniteIm2(m));
+            }
         }
-        if self.config.nmi && Self::merge_in(&mut self.nmi_in, m, st) {
+        if self.config.nmi && Self::merge_in(&mut self.nmi_in, m, st, false) {
             self.work.push_back(Work::Root(m, Entry::Nmi));
         }
     }
 
-    fn merge_in(map: &mut HashMap<Mapping, State>, m: Mapping, st: &State) -> bool {
+    fn merge_in(map: &mut HashMap<Mapping, State>, m: Mapping, st: &State, im2: bool) -> bool {
         let shadow = [regs::AF_, regs::BC_, regs::DE_, regs::HL_, regs::IM];
+        let cap = |i| {
+            if im2 && i == regs::I.index() {
+                Some(IM2_MAX)
+            } else if shadow.iter().any(|s| s.index() == i) {
+                Some(SHADOW_MAX)
+            } else {
+                None
+            }
+        };
         let n = match map.get(&m) {
             None if map.keys().filter(|k| k.0 == m.0 && k.1 == m.1).count() >= ENTRY_SPS => {
                 return false;
@@ -757,11 +778,14 @@ impl<'a> Driver<'a> {
                 r.tag_age = 0;
                 r.irq = true;
                 r.pc = 0;
+                if im2 && matches!(r.reg(regs::I), Abs::S(e) if e.len() > IM2_MAX) {
+                    r.regs[regs::I.index()] = Abs::T;
+                }
                 r
             }
             Some(o) => {
                 let same = o.regs.iter().zip(&st.regs).enumerate().all(|(i, (a, b))| {
-                    if shadow.iter().any(|s| s.index() == i) {
+                    if cap(i).is_some() {
                         a == b
                             || matches!(a, Abs::T)
                             || a.elems()
@@ -776,10 +800,10 @@ impl<'a> Driver<'a> {
                 }
                 let mut r = o.clone();
                 for (i, v) in r.regs.iter_mut().enumerate() {
-                    *v = if shadow.iter().any(|s| s.index() == i) {
+                    *v = if let Some(limit) = cap(i) {
                         let j = o.regs[i].join(&st.regs[i]);
                         match &j {
-                            Abs::S(e) if e.len() > SHADOW_MAX => Abs::T,
+                            Abs::S(e) if e.len() > limit => Abs::T,
                             _ => j,
                         }
                     } else {
@@ -797,10 +821,9 @@ impl<'a> Driver<'a> {
     }
 
     fn root(&mut self, m: Mapping, e: Entry) {
-        let src = if e == Entry::Nmi {
-            &self.nmi_in
-        } else {
-            &self.irq_in
+        let src = match e {
+            Entry::Nmi => &self.nmi_in,
+            _ => &self.irq_in,
         };
         let Some(mut st) = src.get(&m).cloned() else {
             return;
@@ -814,20 +837,7 @@ impl<'a> Driver<'a> {
             Ok(d) => {
                 self.record(&d, true, &start);
                 if let Exit::To(t) = d.exit {
-                    let mut s = d.state;
-                    s.pc = t as u16;
-                    s.calls.clear();
-                    s.irq_sp = s.sp();
-                    if self.img.summaries()
-                        && let Some(sp) = s.sp()
-                    {
-                        s.base = sp;
-                        s.ctx = IRQ_CTX;
-                    }
-                    if let Some(l) = self.loc_at(&s, s.pc) {
-                        self.report.entries.insert(l);
-                    }
-                    self.insert(s);
+                    self.enter_root(d.state, t);
                 }
             }
             Err(need) => {
@@ -844,6 +854,47 @@ impl<'a> Driver<'a> {
                 }
             }
         }
+    }
+
+    fn finite_im2(&mut self, m: Mapping) {
+        let Some(mut st) = self.im2_in.get(&m).cloned() else {
+            return;
+        };
+        let Abs::S(values) = st.reg(regs::I).clone() else {
+            return;
+        };
+        st.regs[regs::PC.index()] = Abs::T;
+        let Ok((block, _)) = self.lift(&[], Entry::Im2.addr()) else {
+            return;
+        };
+        let facts = Facts::default();
+        for &i in values.iter() {
+            st.regs[regs::I.index()] = Abs::K(i);
+            if let Ok(d) = eval::run(&*self.img, &facts, &block, &st)
+                && !d.dead
+                && d.reads.is_empty()
+                && let Exit::To(target) = d.exit
+            {
+                self.record(&d, true, &st.key());
+                self.enter_root(d.state, target);
+            }
+        }
+    }
+
+    fn enter_root(&mut self, mut st: State, target: u64) {
+        st.pc = target as u16;
+        st.calls.clear();
+        st.irq_sp = st.sp();
+        if self.img.summaries()
+            && let Some(sp) = st.sp()
+        {
+            st.base = sp;
+            st.ctx = IRQ_CTX;
+        }
+        if let Some(loc) = self.loc_at(&st, st.pc) {
+            self.report.entries.insert(loc);
+        }
+        self.insert(st);
     }
 
     fn forks(st: &State, need: Need) -> Vec<State> {
