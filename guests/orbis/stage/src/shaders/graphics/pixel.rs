@@ -428,6 +428,11 @@ pub(super) fn fallback(
 /// Straight-line center sampling: both coordinate channels originate in
 /// PARAM1, and no lane reads a result before its VM completion.
 pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), String> {
+    prove_sampler_inputs(body, users, 2)
+}
+
+pub(super) fn prove_sampler_inputs(body: &[Inst], users: u32, declared: u32) -> Result<(), String> {
+    let wide = users == 5 && (3..=8).contains(&declared);
     let mut state = State {
         values: [Value::Undefined; 256],
         primitive: false,
@@ -450,7 +455,7 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
                 if state.exported
                     && index == body.len() - 1
                     && sampled
-                    && (channels == 0x3f || (users == 5 && channels == 0x38))
+                    && (wide || channels == 0x3f || (users == 5 && channels == 0x38))
                     && !state.values.contains(&Value::Pending) =>
             {
                 return Ok(());
@@ -458,7 +463,7 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
             _ if state.exported => return Err("pixel inline sampler operation after export".into()),
             "S_MOV_B32" if w == (0xbefc0300 | users) => state.primitive = true,
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
-                state.interpolate_params(i, true, 6)?;
+                state.interpolate_params(i, true, if wide { (4 * declared) as u8 } else { 6 })?;
                 channels |= 1 << ((w >> 8) & 255);
             }
             "IMAGE_SAMPLE" if !sampled => {
@@ -467,8 +472,8 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
                 if xy == 255
                     || rgba > 252
                     || (!curve && users != 5 && rgba < 2)
-                    || state.require(xy)? != Value::Center(4)
-                    || state.require(xy + 1)? != Value::Center(5)
+                    || !matches!((state.require(xy)?, state.require(xy + 1)?),
+                        (Value::Center(a), Value::Center(b)) if (wide || a == 4) && a % 4 == 0 && b == a + 1)
                 {
                     return Err("pixel inline sampler PARAM1.xy coordinates or result".into());
                 }
@@ -533,6 +538,26 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
                     return Err("pixel curve pending write".into());
                 }
                 state.values[dst] = Value::Ready;
+            }
+            "V_MAC_F32" if users == 5 && sampled => {
+                let (a, b, accum) = match i.encoding().name {
+                    "ENC_VOP2" => (source, 256 + second, dst),
+                    "ENC_VOP3" => {
+                        let v = i.raw[1];
+                        if w >> 8 & 0x7f != 0 || v >> 18 != 0 {
+                            return Err("pixel inline sampler MAC modifiers".into());
+                        }
+                        (v & 511, v >> 9 & 511, (w & 255) as usize)
+                    }
+                    _ => return Err("pixel inline sampler MAC encoding".into()),
+                };
+                if a < 256 || b < 256 {
+                    return Err("pixel inline sampler MAC requires VGPR sources".into());
+                }
+                state.require(a - 256)?;
+                state.require(b - 256)?;
+                state.require(accum as u32)?;
+                state.values[accum] = Value::Ready;
             }
             "V_MUL_F32" | "V_CVT_PKRTZ_F16_F32"
                 if source >= 256 && i.words() == 1 && i.encoding().name == "ENC_VOP2" =>

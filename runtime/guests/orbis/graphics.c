@@ -567,6 +567,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
         bool inline_multi = false, inline_indexed = false, layered = false;
+        bool dense_sampler = false;
         if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
             const rl_orbis_graphics *v = pair->pixel;
             for (size_t i = 0; program->indirect && i < program->indirect_count; i++) {
@@ -577,13 +578,24 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                     layered |= entry->version == 5;
                 }
             }
+            dense_sampler = inline_indexed && !layered && declared >= 3 && declared <= 8;
+            if (dense_sampler) {
+                if (stage != 2 || ngg_params < declared ||
+                    (primitive != RL_ORBIS_PRIM_TRIANGLES && primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP) ||
+                    (declared < 8 && v->param_channels[0] >> (4 * declared)))
+                    issue(pair, "indexed sampler requires dense NGG parameters");
+                for (unsigned i = 2; i < declared; i++)
+                    if (rl_orbis_pm4_reg(p, 0xA191 + i) != i)
+                        issue(pair, "indexed sampler SPI_PS_INPUT_CNTL");
+                ps &= ~RL_ORBIS_PS_DECLARED_PARAMS;
+            }
             const uint32_t source = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
                                     RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
             if (ps != (source | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) ||
                 !param || v->user_sgprs != (inline_indexed ? 5u : 2u) || v->wave_size != 64 ||
                 (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != (layered ? 0x302u : 2u) ||
                 (layered && v->rsrc1_mode != 0x2C0000) || v->color_format != 4 ||
-                v->param_channels[0] != (inline_multi ? 0xFFu : 0x3Fu) || v->param_channels[1] ||
+                (!dense_sampler && v->param_channels[0] != (inline_multi ? 0xFFu : 0x3Fu)) || v->param_channels[1] ||
                 v->param_channels[2] || v->param_channels[3] ||
                 rl_orbis_pm4_reg(p, 0xA1B8) != (1u << 24) || rl_orbis_pm4_reg(p, 0xA203) != 0x10)
                 issue(pair, "inline sampler two-parameter launch");
@@ -614,7 +626,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             issue(pair, "mismatched PARAM0 stages");
         bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
         bool inline_ngg = stage == 2 && (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER);
-        if (inline_ngg && ngg_params == 2) {
+        if (inline_ngg && (ngg_params == 2 || dense_sampler)) {
             if (!inline_multi && primitive == RL_ORBIS_PRIM_RECTANGLES) {
                 rl_orbis_graphics_rectangle_parameters(pair);
             } else if (parameter_channels(pair)) {
@@ -625,7 +637,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                     pair->use_param_spv = true;
             }
         }
-        bool missing_ngg = inline_ngg ? ngg_params != 2 : !arithmetic || ngg_params < 2;
+        bool missing_ngg = inline_ngg ? !dense_sampler && ngg_params != 2 : !arithmetic || ngg_params < 2;
         if (second && (!param || (stage == 2 ? missing_ngg : !(gs & RL_ORBIS_VS_PARAM1))))
             issue(pair, "PARAM1 missing");
         if (param) {

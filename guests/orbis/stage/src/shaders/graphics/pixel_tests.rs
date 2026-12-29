@@ -1340,6 +1340,133 @@ fn indexed_sampler_pixels(alpha: bool) -> Vec<u32> {
     p
 }
 
+fn indexed_mac_pixels(extra: bool, clamp: Option<bool>) -> Vec<u32> {
+    let mut p = indexed_sampler_pixels(false)[..12].to_vec();
+    for a in 0..if extra { 20u32 } else { 16 } {
+        if a == 7 || (8..12).contains(&a) {
+            continue;
+        }
+        let w = 0xc8000000 | (8 + a) << 18 | a << 8;
+        p.extend([w, w | 0x10001]);
+    }
+    p.extend([0xbf8cc07f, 0xf0800f08, 0x0043000c, 0xbf8c3f70]);
+    p.push(0x1000_0000 | 14 << 17 | 14 << 9 | 270);
+    if extra {
+        p.push(0x1000_0000 | 14 << 17 | 24 << 9 | 270);
+    }
+    for n in 0..4 {
+        let rhs = if extra { 24 + n } else { 20 + n };
+        match clamp {
+            Some(clamp) => p.extend([
+                0xd51f_0000 | u32::from(clamp) << 15 | n,
+                (256 + rhs) << 9 | (264 + n),
+            ]),
+            None => p.push(0x3e00_0000 | n << 17 | rhs << 9 | (264 + n)),
+        }
+    }
+    p.extend([
+        0x5e000300, 0x5e020702, 0xbefe046a, 0xf8001c0f, 0x00000100, 0xbf810000,
+    ]);
+    p
+}
+
+fn stored_dx10_unit_clamps(shader: &[u32]) -> usize {
+    let mut instructions = Vec::new();
+    let mut words = &shader[5..];
+    while let Some(&header) = words.first() {
+        let (inst, rest) = words.split_at((header >> 16) as usize);
+        instructions.push(inst);
+        words = rest;
+    }
+    let args = |id, op| {
+        instructions.iter().find_map(|inst| match *inst {
+            [head, _, result, operands @ ..] if *head as u16 == op && *result == id => {
+                Some(operands)
+            }
+            _ => None,
+        })
+    };
+    let constant = |id, bits| args(id, 43) == Some(&[bits]);
+    let greater_than = |id, value, threshold| matches!(args(id, 172), Some(&[tested, limit]) if tested == value && constant(limit, threshold));
+    instructions.iter().filter(|inst| {
+        let [header, _, result] = **inst else { return false; };
+        if *header != 0x0003_003e { return false; }
+        let Some(&[nan, zero, clamped]) = args(*result, 169) else { return false; };
+        let Some(&[negative, lower, upper]) = args(clamped, 169) else { return false; };
+        let Some(&[above, one, sum]) = args(upper, 169) else { return false; };
+        let Some(&[magnitude, inf]) = args(nan, 172) else { return false; };
+        matches!(args(magnitude, 199), Some(&[value, signless]) if value == sum && constant(signless, 0x7fff_ffff))
+            && constant(inf, 0x7f80_0000)
+            && constant(zero, 0)
+            && constant(lower, 0)
+            && constant(one, 0x3f80_0000)
+            && greater_than(negative, sum, 0x7fff_ffff)
+            && greater_than(above, sum, 0x3f80_0000)
+    }).count()
+}
+
+#[test]
+fn indexed_mac_channels() {
+    for (extra, declared, mask) in [(false, 4, 0xf07f), (true, 5, 0xff07f)] {
+        for clamp in [Some(true), Some(false), None] {
+            let words = indexed_mac_pixels(extra, clamp);
+            let c = catalog_inputs(&words, 4, [2, 2, 5, 0x2c0000, 1 << 24, declared]).unwrap();
+            let (key, (_, shader)) = c.entries.first_key_value().unwrap();
+            assert_eq!(key.mode & (1 << 21), 1 << 21);
+            assert_eq!(
+                stored_dx10_unit_clamps(shader),
+                if clamp == Some(true) { 4 } else { 0 }
+            );
+            let mut rows = String::new();
+            c.emit(&mut rows).unwrap();
+            assert!(rows.contains(&format!(".param_channels = {{ {mask}u,")));
+        }
+    }
+}
+
+#[test]
+fn indexed_mac_rejects_swapped_sample_coordinates() {
+    let mut words = indexed_mac_pixels(true, Some(true));
+    for word in &mut words {
+        if *word & 0xfc00_0000 == 0xc800_0000 && matches!(*word >> 8 & 255, 4 | 5) {
+            *word ^= 1 << 8;
+        }
+    }
+    assert_eq!(
+        catalog_inputs(&words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 5])
+            .err()
+            .as_deref(),
+        Some("pixel inline sampler PARAM1.xy coordinates or result")
+    );
+}
+
+#[test]
+fn indexed_mac_requires_ready_operands() {
+    let words = indexed_mac_pixels(false, Some(false));
+    let mac = words.iter().position(|w| *w == 0xd51f_0000).unwrap();
+    let refusal = |words: &[u32]| {
+        catalog_inputs(words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 4])
+            .err()
+            .unwrap()
+    };
+    for (word, mutation) in [
+        (mac, words[mac] | 255),
+        (mac + 1, words[mac + 1] | 255),
+        (mac + 1, words[mac + 1] | 255 << 9),
+    ] {
+        let mut mutated = words.clone();
+        mutated[word] = mutation;
+        assert!(refusal(&mutated).contains("undefined VGPR"));
+    }
+    let mut pending = words.clone();
+    let wait = pending.iter().position(|w| *w == 0xbf8c3f70).unwrap();
+    pending.remove(wait);
+    assert_eq!(refusal(&pending), "pixel sample not ready");
+    let mut modifiers = words.clone();
+    modifiers[mac] |= 1 << 11;
+    assert_eq!(refusal(&modifiers), "pixel inline sampler MAC modifiers");
+}
+
 fn indexed_sampler_catalog(words: &[u32]) -> Result<Catalog, String> {
     catalog_inputs(words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 2])
 }

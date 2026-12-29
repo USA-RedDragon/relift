@@ -777,7 +777,7 @@ impl Catalog {
             && colour == 4
             && mode == 0xc0000
             && (inputs == 2 || users == 5 && inputs == 0x302)
-            && declared == 2
+            && (declared == 2 || users == 5 && inputs == 2 && (3..=8).contains(&declared))
             && wave == 64
             && ctx[&0x1b8] == 1 << 24
             && sample.is_some()
@@ -788,7 +788,7 @@ impl Catalog {
             let (record, body) = if layered {
                 (indirect::Record::layered(), program.to_vec())
             } else if users == 5 {
-                indirect::indexed_sampler(&program)?
+                indirect::indexed_sampler(&program, declared)?
             } else if planes {
                 (indirect::plane_snapshot(&program)?, program.to_vec())
             } else {
@@ -796,7 +796,19 @@ impl Catalog {
                 pixel::prove_inline_sampler(&body, users)?;
                 (record, body)
             };
-            let requirements = (1 << 31) | (1 << 17) | 8192 | 1024 | 256 | 128 | 16 | 2;
+            let mut requirements = (1 << 31) | (1 << 17) | 8192 | 1024 | 256 | 128 | 16 | 2;
+            if declared > 2 {
+                let mut channels = [0; 4];
+                for i in body.iter().filter(|i| i.name() == "V_INTERP_P1_F32") {
+                    let attr = (i.raw[0] >> 10) & 63;
+                    if attr >= declared {
+                        return Err("indexed sampler interpolation count".into());
+                    }
+                    record_channels(&mut channels, attr, 1 << ((i.raw[0] >> 8) & 3));
+                }
+                self.arithmetic_channels.insert(code.clone(), channels);
+                requirements |= declared << 19;
+            }
             let (mode, clamp) = pixel_key(sh[&10], requirements);
             let key = Variant {
                 stage: 1,
@@ -1227,6 +1239,9 @@ impl Catalog {
                 .unwrap_or_default();
             let channels = match key.stage {
                 1 if key.indirect.is_some_and(|r| r.planes.is_some()) => Some(&[0xff, 0, 0, 0]),
+                1 if key.requirements & (1 << 31) != 0 && key.requirements & (31 << 19) != 0 => {
+                    self.arithmetic_channels.get(&key.code)
+                }
                 1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
                 1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
                 2 if arithmetic || rectangle || indexed_matrix => self.ngg_channels.get(&key.code),

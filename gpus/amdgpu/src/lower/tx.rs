@@ -97,6 +97,7 @@ pub(super) struct Tx {
     native_flush: bool,
     combined_sampler: bool,
     pub(super) implicit_sampler: bool,
+    pub(super) wide_param1: bool,
     pub(super) planes: bool,
     plane_image: u32,
     sampler_var: Option<u32>,
@@ -223,6 +224,7 @@ impl Tx {
             native_flush: false,
             combined_sampler: false,
             implicit_sampler: false,
+            wide_param1: false,
             planes: false,
             plane_image: 0,
             sampler_var: None,
@@ -2534,6 +2536,9 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.native_flush = t.flush && o.native_f32_flush;
     t.combined_sampler = (joined || point || center || inline_texture) && o.combined_sampler;
     t.implicit_sampler = inline_texture;
+    t.wide_param1 = inline_texture
+        && p.iter()
+            .any(|i| i.name() == "V_INTERP_P1_F32" && matches!(i.raw[0] >> 8 & 255, 6 | 7));
     t.planes = planes;
     t.pixel_sqrt = layered;
     let void = t.m.t_void();

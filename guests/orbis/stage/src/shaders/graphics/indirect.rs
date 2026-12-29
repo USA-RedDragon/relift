@@ -659,7 +659,7 @@ pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>
     resolve_inner(program, users, None)
 }
 
-pub(super) fn indexed_sampler(p: &[Inst]) -> Result<(Record, Vec<Inst>), String> {
+pub(super) fn indexed_sampler(p: &[Inst], declared: u32) -> Result<(Record, Vec<Inst>), String> {
     let [
         prefetch,
         m0,
@@ -715,13 +715,14 @@ pub(super) fn indexed_sampler(p: &[Inst]) -> Result<(Record, Vec<Inst>), String>
             "V_INTERP_P1_F32"
             | "V_INTERP_P2_F32"
             | "V_MUL_F32"
+            | "V_MAC_F32"
             | "V_CVT_PKRTZ_F16_F32"
             | "S_WAITCNT" => body.push(*i),
             other => return Err(format!("indexed sampler {other}")),
         }
     }
     body.extend([*export, *end]);
-    super::pixel::prove_inline_sampler(&body, 5)?;
+    super::pixel::prove_sampler_inputs(&body, 5, declared)?;
     Ok((Record::indexed(8), body))
 }
 
