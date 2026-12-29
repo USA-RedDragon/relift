@@ -106,13 +106,13 @@ static int socket_type(SOCKET s)
 
 int64_t hio_socket(int domain, int type, int protocol)
 {
-    int family = domain == 2 ? AF_INET : domain == 10 ? AF_INET6 : AF_UNSPEC;
+    int family = domain == 1 ? AF_UNIX : domain == 2 ? AF_INET : domain == 10 ? AF_INET6 : AF_UNSPEC;
     if (family == AF_UNSPEC)
         return -L_EAFNOSUPPORT;
     int kind = type & 15;
-    if (kind != SOCK_STREAM && kind != SOCK_DGRAM)
+    if (kind != SOCK_STREAM && (kind != SOCK_DGRAM || family == AF_UNIX))
         return -L_ESOCKTNOSUPPORT;
-    if (protocol && protocol != (kind == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP))
+    if (protocol && (family == AF_UNIX || protocol != (kind == SOCK_STREAM ? IPPROTO_TCP : IPPROTO_UDP)))
         return -L_EPROTONOSUPPORT;
     if (!InitOnceExecuteOnce(&g_wsa_once, wsa_start, NULL, NULL))
         return -L_EAFNOSUPPORT;
@@ -246,6 +246,19 @@ static int address(struct sockaddr_storage *out, const uint8_t *addr, uint32_t l
     if (len < 2)
         return -L_EINVAL;
     memcpy(&family, addr, 2);
+    if (family == 1) {
+        struct sockaddr_un *un = (struct sockaddr_un *)out;
+        if (len <= 2 || !addr[2])
+            return -L_EAFNOSUPPORT;
+        if (len - 2 > sizeof un->sun_path)
+            return -L_EINVAL;
+        if (len - 2 == sizeof un->sun_path && !memchr(addr + 2, 0, len - 2))
+            return -L_ENAMETOOLONG;
+        memset(out, 0, sizeof *out);
+        un->sun_family = AF_UNIX;
+        memcpy(un->sun_path, addr + 2, len - 2);
+        return sizeof *un;
+    }
     if (family != 2 && family != 10)
         return -L_EAFNOSUPPORT;
     if (len < (family == 2 ? 16u : 24u))
@@ -260,7 +273,13 @@ static int address(struct sockaddr_storage *out, const uint8_t *addr, uint32_t l
 static void guest_address(struct sockaddr_storage *in, uint8_t *addr, uint32_t *len)
 {
     uint32_t size = in->ss_family == AF_INET6 ? 28 : in->ss_family == AF_INET ? 16 : 0;
-    in->ss_family = size == 28 ? 10 : 2;
+    if (in->ss_family == AF_UNIX) {
+        const struct sockaddr_un *un = (const struct sockaddr_un *)in;
+        size_t n = strnlen(un->sun_path, sizeof un->sun_path);
+        size = 2 + (uint32_t)n + (n && n < sizeof un->sun_path);
+    } else {
+        in->ss_family = size == 28 ? 10 : 2;
+    }
     if (addr && len && size)
         memcpy(addr, in, *len < size ? *len : size);
     if (len)
@@ -276,6 +295,8 @@ int64_t hio_bind(int h, const uint8_t *addr, uint32_t len)
     int n = address(&sa, addr, len);
     if (n < 0)
         return n;
+    if (sa.ss_family == AF_UNIX)
+        return bind(sk, (struct sockaddr *)&sa, n) ? wsa_error() : 0;
     int reuse = 0, size = sizeof reuse;
     if (getsockopt(sk, SOL_SOCKET, SO_REUSEADDR, (char *)&reuse, &size))
         return wsa_error();
