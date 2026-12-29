@@ -129,7 +129,7 @@ fn program_in(
     let mut refused = None;
     let patched;
     let mut bytes: &[u8] = &p.code;
-    if lock::uses_ticket(&p.code, &f) {
+    if lock::uses_ordering_registers(&p.code, &f) {
         match lock::plan(p, &f) {
             Ok(plan) => {
                 patched = lock::without_calls(&p.code, &plan);

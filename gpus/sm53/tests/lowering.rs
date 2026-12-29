@@ -3475,7 +3475,7 @@ fn lk_lowered(code: &[Lk]) -> Result<Vec<String>, Vec<String>> {
 }
 
 #[test]
-fn ordered_ticket_lock_lowers_to_a_pixel_interlock() {
+fn ordered_turn_lock_lowers_to_a_pixel_interlock() {
     let code = lk_lowered(&lk_program()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(code[0], "NOP");
     assert_eq!(code[1], "MXLOCK.BEGIN");
@@ -3486,7 +3486,7 @@ fn ordered_ticket_lock_lowers_to_a_pixel_interlock() {
 }
 
 #[test]
-fn ordered_ticket_lock_lowering_translates_with_the_interlock() {
+fn ordered_turn_lock_lowering_translates_with_the_interlock() {
     let p = relift_gpu_sm53::Program::parse(&lk_bytes(&lk_program())).expect("parses");
     let l = relift_gpu_sm53::lower::program(&p).expect("lowers");
     let s = relift_gpu_nv::translate::translate(&l).unwrap_or_else(|e| panic!("{e:?}"));
@@ -3513,7 +3513,7 @@ fn lk_set(code: &mut [Lk], k: usize, name: &'static str, v: u64) {
 }
 
 #[test]
-fn ordered_ticket_lock_refuses_every_perturbation() {
+fn ordered_turn_lock_refuses_every_perturbation() {
     let nop = || lk(Op::Nop, Src::None, &[("Ccc", 15)]);
     lk_refuses(|c| lk_set(c, 14, "Imm32", 0x300), "hold step");
     lk_refuses(|c| lk_set(c, 12, "Imm32", 0xff00), "hold mask");
@@ -3621,7 +3621,7 @@ fn ordered_ticket_lock_refuses_every_perturbation() {
 }
 
 #[test]
-fn ordering_ticket_alone_stays_a_named_stop() {
+fn ordering_turn_alone_stays_a_named_stop() {
     for (sr, name) in [(15, "SR_ORDERING_TICKET"), (28, "SR_AFFINITY")] {
         match lower(&maxwell(Op::S2r, Src::None, &[("Dest", 2), ("SReg", sr)])) {
             Lowered::Stop(r) => assert!(r.contains(name), "{r}"),

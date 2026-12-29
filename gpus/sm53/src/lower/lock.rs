@@ -46,7 +46,7 @@ pub struct Plan {
 
 type Why = &'static str;
 
-const SR_TICKET: u64 = 15;
+const SR_ORDERING_TURN: u64 = 15;
 const SR_AFFINITY: u64 = 28;
 const SR_KILL: u64 = 19;
 const SR_LANE: u64 = 0;
@@ -71,11 +71,11 @@ pub fn slot_base_read(code: &[u8], f: &Flow, lock: &BTreeSet<usize>) -> Option<I
 
 /// Whether a reached instruction reads `SR_ORDERING_TICKET` or
 /// `SR_AFFINITY`, the start of every lock.
-pub fn uses_ticket(code: &[u8], f: &Flow) -> bool {
+pub fn uses_ordering_registers(code: &[u8], f: &Flow) -> bool {
     insts(code).iter().enumerate().any(|(k, i)| {
         f.reached.get(k).copied().unwrap_or(false)
             && i.is_some_and(|i| {
-                i.op() == Op::S2r && matches!(i.get("SReg"), Some(SR_TICKET | SR_AFFINITY))
+                i.op() == Op::S2r && matches!(i.get("SReg"), Some(SR_ORDERING_TURN | SR_AFFINITY))
             })
     })
 }
@@ -93,7 +93,7 @@ enum Loc {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
-    Ticket,
+    Turn,
     Affinity,
     Slot0,
     StepMasked,
@@ -234,7 +234,7 @@ fn step(r: &mut Roles, i: &Inst) -> Result<(), Why> {
     match (i.op(), i.enc.src) {
         (Op::S2r, _) if exactly(i, &[("SReg", i.get("SReg").unwrap_or(0))], &["Dest"]) => {
             let role = match i.get("SReg") {
-                Some(SR_TICKET) => Ticket,
+                Some(SR_ORDERING_TURN) => Turn,
                 Some(SR_AFFINITY) => Affinity,
                 Some(SR_KILL) => Kill,
                 Some(SR_LANE) => Lane,
@@ -242,7 +242,7 @@ fn step(r: &mut Roles, i: &Inst) -> Result<(), Why> {
             };
             r.set_reg(i, role)
         }
-        (Op::Lop, Src::Imm32) if r.reg(i, "SrcA") == Some(Ticket) => {
+        (Op::Lop, Src::Imm32) if r.reg(i, "SrcA") == Some(Turn) => {
             let role = match i.get("Imm32") {
                 Some(0xff) => Slot0,
                 Some(0xfe00) => StepMasked,
@@ -269,7 +269,7 @@ fn step(r: &mut Roles, i: &Inst) -> Result<(), Why> {
             ) =>
         {
             let role = match r.reg(i, "SrcA") {
-                Some(Ticket) => Wanted,
+                Some(Turn) => Wanted,
                 Some(Word) => WordHigh,
                 _ => return Err(LOCK_SHAPE),
             };
@@ -906,20 +906,21 @@ pub fn plan(p: &Program, f: &Flow) -> Result<Plan, Why> {
     }
     let insts = insts(&p.code);
     let reached = |k: usize| f.reached.get(k).copied().unwrap_or(false);
-    let tickets: Vec<usize> = (0..insts.len())
+    let ordering_reads: Vec<usize> = (0..insts.len())
         .filter(|&k| {
             reached(k)
                 && insts[k].is_some_and(|i| {
-                    i.op() == Op::S2r && matches!(i.get("SReg"), Some(SR_TICKET | SR_AFFINITY))
+                    i.op() == Op::S2r
+                        && matches!(i.get("SReg"), Some(SR_ORDERING_TURN | SR_AFFINITY))
                 })
         })
         .collect();
-    if tickets.len() != 2 {
+    if ordering_reads.len() != 2 {
         return Err("SR_ORDERING_TICKET lock: other than one ticket and one affinity read");
     }
     let mut calls: Vec<(usize, usize)> = f.calls.iter().map(|(&k, &t)| (k, t)).collect();
     calls.sort();
-    let setup_entry = (0..=tickets[0])
+    let setup_entry = (0..=ordering_reads[0])
         .rev()
         .find(|&e| calls.iter().any(|c| c.1 == e))
         .ok_or("SR_ORDERING_TICKET lock: the ticket is not read in a subroutine")?;
@@ -939,7 +940,7 @@ pub fn plan(p: &Program, f: &Flow) -> Result<Plan, Why> {
         step(&mut r, i)?;
     }
     lock.insert(sb[sb.len() - 1].0);
-    if !tickets.iter().all(|t| lock.contains(t)) {
+    if !ordering_reads.iter().all(|t| lock.contains(t)) {
         return Err("SR_ORDERING_TICKET lock: the affinity is read outside the setup");
     }
     let setup_writes = r.written.clone();
