@@ -460,6 +460,28 @@ Public descriptions and emulator implementations do not substitute for unreporte
 - Read first: the DSi section of GBATEK and `docs/coverage/nds/notes.tsv`.
 - Verify: isolate one register or event sequence, log ticks and IRQ edges on a DSi, and keep the DS compatibility controls in the synthetic fixture.
 
+##### DSi sound and Teak measurements still needed
+
+These are proposed comparisons, not console results. Use an authored program, bounded waits and independently verified ownership of the DSP and its memory. Block reset and core reset are distinct. A clock or reset snapshot alone does not establish ownership. If setup fails, report the skipped measurement rather than treating zero as a sample.
+
+| Coverage rows | What to compare on a DSi |
+|---|---|
+| `dsp.reset`, `dsp.pcfg`, `arm9:0x04004308` | Record PCFG and PSTS across block reset, core reset and clock changes. Check when each FIFO and pending mailbox flag clears. |
+| `dsp.pdata`, `arm9:0x04004300`, `dsp.mmio.hpi` | Time single and burst transfers in both directions. Record address advancement, FIFO thresholds and interrupt edges with and without auto-increment. |
+| `dsp.psts`, `arm9:0x0400430C` | Send one reply per channel. Sample status twice before and twice after reading the reply to distinguish polarity from read side effects. |
+| `dsp.pclear`, `arm9:0x04004318` | With interrupts masked, seed PSEM and SEM with 5 and 3. Record both before and after each PCLEAR mask (1 then 2) to identify which side clears. |
+| `dsp.memory.program`, `dsp.memory.data` | Use distinct sentinels to check duplicate-slot read priority, write broadcast, unmapped slots and high address bits in WRAM-B/C. Identical zero-filled upload tails need loader provenance, not a timing measurement. |
+| `dsp.cpu` | Compare saved PC, stack, interrupt enable and return markers at a trap. Check delayed returns and DVM transfers separately against known register and memory states. |
+| `dsp.mmio.timer`, `dsp.mmio.jam` | Compare both counters and output edges under divider changes, short reloads, chaining and GLUE routing. Check breakpoint frames, watchdog kicks and expiry separately under independent reset supervision. Trace JAM state without touching the crash port. |
+| `dsp.mmio.icu`, `dsp.mmio.pmu` | Compare simultaneous and staggered requests, winner, acknowledgement and reassertion. Time wake and first instruction after clock gating with a timer, an interrupt and an external event. |
+| `dsp.mmio.ocem`, `dsp.mmio.cru` | Compare PC and extension-word matches, duplicate matches, trace readback, replacement and trap entry using distinguishable target markers. |
+| `dsp.mmio.miu` | Compare access latency and aliasing for two pages and wait settings. Check download and protection behavior on scratch memory. |
+| `dsp.mmio.dma`, `dsp.mmio.ahbm` | Compare single and coincident dimension ends, repeat and resume order, and interrupt counts. Trace burst addresses and beat timing on either side of a 1 KiB boundary. |
+| `dsp.mmio.sio` | With a known peer, compare TX and RX words, clock edges, busy and overrun for successive short and full transfers in both clock modes. |
+| `dsp.mmio.btdmp` | GBATEK and [Teakra](https://github.com/wwylele/teakra/blob/3d697a18df504f4677b65129d9ab14c7c597e3eb/src/btdmp.md#L78-L80) describe bit 4 as empty; [libteak](https://github.com/blocksds/libteak/blob/1e00eda55e90af3021e8b357ed2fbf37eac5097b/include/teak/btdmp.h#L54-L62) says not empty. Record raw 82C2h after 0, 1, 8 and 16 writes with TX stopped, then after flush. Test 82C0h independently with controlled RX input. Without that input, only reset and flush are observable. Time watermark and underrun events at each divider. |
+| `sound.sndex.ratio`, `sound.sndex.i2s`, `sound.sndex.mute` | Feed distinct left and right markers from NITRO and DSP. Compare gain, channel order, cadence and underrun at both rates with mute toggled. |
+| `sound.revised`, `sound.mic.source` | Compare sound DMA and playback with SCFG_EXT7 bits 1 and 2 varied independently. Compare a calibrated input at the microphone FIFO against the same stimulus on each host capture path. |
+
 #### Backup chip coverage (small to medium)
 
 - Missing: EEPROM, FRAM and three serial flash sizes are modeled. `nds_bk_set` has no NAND-style device, and the serial command model does not handle cartridge infrared passthrough. Chip identification uses a fixed flash ID family with size codes.
