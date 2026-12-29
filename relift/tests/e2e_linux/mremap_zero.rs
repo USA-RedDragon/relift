@@ -343,7 +343,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     }
     if !matches!(
         matrix,
-        Matrix::MipsOnly | Matrix::Pause | Matrix::GuestState | Matrix::TimerExpiry
+        Matrix::MipsOnly | Matrix::Pause | Matrix::GuestState
     ) {
         elf(
             "rv32",

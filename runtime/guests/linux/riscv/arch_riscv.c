@@ -246,6 +246,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
                          ((uint64_t)(uint32_t)a[4] << 32) | (uint32_t)a[3], a[5] };
         return lx_dispatch(c, mem, NR_sync_file_range, b);
     }
+    case NR_timerfd_create: return lx_dispatch(c, mem, nr, a);
     case 93: return lx_dispatch(c, mem, NR_exit, a);
     case 94: return lx_dispatch(c, mem, NR_exit_group, a);
     case NR_futex: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
@@ -446,6 +447,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     if (RISCV_XLEN == 32) {
         switch (nr) {
         case 95: return a[4] ? -L_ENOSYS : lx_dispatch(c, mem, NR_waitid, a);
+        case 410: return lx_dispatch(c, mem, NR_timerfd_gettime, a);
+        case 411: return lx_dispatch(c, mem, NR_timerfd_settime, a);
         case 413: return lx_dispatch(c, mem, NR_pselect6, a);
         case 414: return lx_dispatch(c, mem, NR_ppoll, a);
         case 416: return lx_dispatch(c, mem, NR_io_pgetevents, a);
@@ -458,6 +461,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 73: return lx_dispatch(c, mem, NR_ppoll, a);
     case 79: return lx_dispatch(c, mem, NR_newfstatat, a);
     case 80: return lx_dispatch(c, mem, NR_fstat, a);
+    case NR_timerfd_settime:
+    case NR_timerfd_gettime: return lx_dispatch(c, mem, nr, a);
     case 260:
         if (a[3])
             return -L_ENOSYS;

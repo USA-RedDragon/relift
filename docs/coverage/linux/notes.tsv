@@ -5,6 +5,8 @@
 table	status	ids	note
 syscalls-arm	partial	350 353 354 410 411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-arm64	partial	85 86 87	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-riscv32	partial	85 410 411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
+syscalls-riscv64	partial	85 86 87	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-i386	partial	322 325 326 410 411	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-x86_64	partial	286 287	Linux uses kernel timerfds. Android and macOS need runtime checks. Portable cancellation samples clock offsets and may miss brief or small steps. Windows lacks exec. WASI cannot create timerfds.
 syscalls-arm	partial	351 356	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.

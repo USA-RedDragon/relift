@@ -12,6 +12,15 @@ static word call(long n, word a, word b, long c, long d, long e, long f)
                      : "rcx", "r11", "memory");
     return n;
 }
+#elif defined(__riscv)
+enum { quit = 93 };
+static word call(long n, word a, word b, long c, long d, long e, long f)
+{
+    register long a7 __asm__("a7") = n, a0 __asm__("a0") = a, a1 __asm__("a1") = b;
+    register long a2 __asm__("a2") = c, a3 __asm__("a3") = d, a4 __asm__("a4") = e, a5 __asm__("a5") = f;
+    __asm__ volatile("ecall" : "+r"(a0) : "r"(a7), "r"(a1), "r"(a2), "r"(a3), "r"(a4), "r"(a5) : "memory");
+    return a0;
+}
 #elif defined(__powerpc__) && !defined(__powerpc64__)
 enum { quit = 1 };
 static word call(long n, word a, word b, long c, long d, long e, long f)
@@ -50,6 +59,13 @@ struct layout { long set, get, wide; };
 enum { create = 283, poll_fd = 7, rd = 0, close_fd = 3, nonblock = 2048, mask = 14, wait_sig = 128,
        block = 0, bytes = 8, set = 38, get = 36, alarm = 37, virt = 26, prof = 27 };
 static const struct layout layouts[] = { {286, 287, 1} };
+#elif defined(__riscv)
+enum { create = 85, rd = 63, close_fd = 57, nonblock = 2048, poll_fd = __riscv_xlen == 32 ? 414 : 73 };
+#if __riscv_xlen == 32
+static const struct layout layouts[] = { {411, 410, 1} };
+#else
+static const struct layout layouts[] = { {86, 87, 1} };
+#endif
 #elif defined(__powerpc__)
 enum { create = 306, poll_fd = 167, rd = 3, close_fd = 6, nonblock = 2048 };
 static const struct layout layouts[] = { {311, 312, 0}, {411, 410, 1} };
@@ -99,6 +115,7 @@ static int descriptor(const struct layout *k, long clock)
 {
     word fd = call(create, clock, nonblock | 0x80000, 0, 0, 0, 0);
     long ptr = (long)&request, old = (long)&out.value, count = (long)(counter + 1);
+    if (fd == -38) return 51;
     if (fd < 0 || call(rd, fd, count, 8, 0, 0, 0) != -11 || call(rd, fd, count, 7, 0, 0, 0) != -22) return 11;
     prepare(k->wide, 0, 1000000000);
     if (call(k->set, fd, 0, ptr, 0, 0, 0) != -22 || call(k->set, fd, 0, 1, 0, 0, 0) != -14 ||
@@ -116,7 +133,12 @@ static int descriptor(const struct layout *k, long clock)
     for (int i = 0; i < 2; ++i) {
         counter[1] = 0;
         struct { int fd; short events, ready; } watch = { (int)fd, 1, 0 };
+#if defined(__riscv)
+        long long timeout[2] = {1, 0};
+        if (call(poll_fd, (long)&watch, 1, (long)timeout, 0, 8, 0) != 1 || watch.ready != 1) return 23;
+#else
         if (call(poll_fd, (long)&watch, 1, 1000, 0, 0, 0) != 1 || watch.ready != 1) return 23;
+#endif
         word r = call(rd, fd, count, 8, 0, 0, 0);
         if (r != 8 || !counter[1] || counter[1] > 10000) return 19;
     }
@@ -128,7 +150,7 @@ static int descriptor(const struct layout *k, long clock)
     return 0;
 }
 
-#if !defined(__powerpc__)
+#if !defined(__powerpc__) && !defined(__riscv)
 static int intervals(void)
 {
     static unsigned long signals[4];
@@ -201,7 +223,7 @@ static int run(void)
     int ready = readiness();
     if (ready) return ready;
 #endif
-#if !defined(__powerpc__)
+#if !defined(__powerpc__) && !defined(__riscv)
     int rc = intervals();
     if (rc) return rc;
 #endif
