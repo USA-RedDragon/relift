@@ -93,7 +93,7 @@ syscalls-riscv32	partial	94 172 173 178	Main-thread and parent/process IDs and s
 syscalls-riscv64	partial	94 172 173 178	Main-thread and parent/process IDs and single-thread exit_group. No thread-group teardown tested.
 syscalls-ppc32	partial	13 43 78 162 246 247 248 306 311 312 403 406 407 410 411	Guarded big-endian wall and process time, monotonic time and resolution, zero and invalid relative sleeps, and a nonblocking timerfd armed and disarmed across time32/time64 records. Asynchronous expiry, absolute sleeps and other clocks not tested.
 syscalls-ppc32	partial	10 12 15 33 38 39 40 60 85 94 182 292 293 296 297 298 383	Legacy and dirfd-relative pathname calls on regular files, directories and symlinks; guarded getcwd, statx modes, mode changes and umask. Other filesystem policies and statx fields not covered.
-syscalls-ppc32	partial	41 63 167 238 281 303 314 315 316 318 414 436	Descriptor duplication and close-range, eventfd counters, time32/time64 poll readiness and guarded epoll records, and inotify name records. Does not cover blocking signal masks or close-range unshare.
+syscalls-ppc32	partial	41 63 167 238 281 303 314 315 316 318 414 436	Descriptor duplication and close-range, eventfd counters, time32/time64 poll readiness and guarded epoll records, and inotify name records. Temporary masks interrupt waits and restore the previous mask. Does not cover close-range unshare.
 syscalls-ppc32	partial	99 100 195 196 202 252 253 291 452	Guarded stat and statfs records, symlink handling, directory names and types, and fchmodat2 empty-path and no-follow behavior. Legacy statfs counts are compared when representable.
 syscalls-ppc32	partial	118 145 146 179 180 360	Seek, guarded vectored I/O and positional offsets beyond 4 GiB on a sparse memfd, plus sync and write-seal checks. No file-backed persistence or huge-page memfds tested.
 syscalls-ppc32	partial	75 76 77 96 97 116 122 157 158 171 190 222 223 325	Self scheduler, niceness and affinity; thread names, guarded uname, sysinfo and rusage; narrow and wide descriptor limits. No cross-process scheduling, all prctl operations or resource classes tested.
@@ -113,9 +113,8 @@ syscalls-riscv32	partial	45	Regular file above 4 GiB and negative length; no oth
 syscalls-riscv32	partial	54 55	Both owner IDs unchanged, including descriptor errors. No ownership changes tested.
 syscalls-riscv32	partial	75 76 77	Nonblocking file-to-pipe splice with offset, pipe duplication and a single user vector. No blocking, gifted pages or other endpoints tested.
 syscalls-riscv32	partial	279	Writable anonymous file with CLOEXEC and sealing allowed, plus invalid flags. No seals or huge pages tested.
-syscalls-riscv32	partial	413 414 441	Pipe readiness and zero timeouts without a signal mask. No blocking or atomic mask changes tested.
 syscalls-riscv32	partial	452	Mode change by empty path and invalid flags. No symbolic link behavior tested.
-syscalls-riscv32	partial	19 20 21 22 59	Nonblocking pipe, event counter and epoll readiness with data token. Not all flags or wake modes tested.
+syscalls-riscv32	partial	59	Nonblocking pipe readiness. Not all pipe flags tested.
 syscalls-riscv32	partial	25 29 436	Descriptor flags, FIONREAD and closing one descriptor without flags. Other commands and range modes not tested.
 syscalls-riscv32	partial	56 61 276 291 439	Fixture paths, directory record names, no-replace rename, selected statx fields and access checks. Not all policies, fields or flags tested.
 syscalls-riscv64	partial	0 1 2 3 4 292	Single positioned write and event retrieval, empty poll and cancellation after completion. Requests complete synchronously; no pending cancellation tested.
@@ -125,9 +124,8 @@ syscalls-riscv64	partial	45	Regular file above 4 GiB and negative length; no oth
 syscalls-riscv64	partial	54 55	Both owner IDs unchanged, including descriptor errors. No ownership changes tested.
 syscalls-riscv64	partial	75 76 77	Nonblocking file-to-pipe splice with offset, pipe duplication and a single user vector. No blocking, gifted pages or other endpoints tested.
 syscalls-riscv64	partial	279	Writable anonymous file with CLOEXEC and sealing allowed, plus invalid flags. No seals or huge pages tested.
-syscalls-riscv64	partial	72 73 441	Pipe readiness and zero timeouts without a signal mask. No blocking or atomic mask changes tested.
 syscalls-riscv64	partial	452	Mode change by empty path and invalid flags. No symbolic link behavior tested.
-syscalls-riscv64	partial	19 20 21 22 59	Nonblocking pipe, event counter and epoll readiness with data token. Not all flags or wake modes tested.
+syscalls-riscv64	partial	59	Nonblocking pipe readiness. Not all pipe flags tested.
 syscalls-riscv64	partial	25 29 436	Descriptor flags, FIONREAD and closing one descriptor without flags. Other commands and range modes not tested.
 syscalls-riscv64	partial	56 61 276 291 439	Fixture paths, directory record names, no-replace rename, selected statx fields and access checks. Not all policies, fields or flags tested.
 syscalls-riscv32	partial	437	Regular file below a directory descriptor, NO_SYMLINKS and BENEATH, size and resolve checks. Not all path policies.
@@ -135,24 +133,30 @@ syscalls-riscv64	partial	437	Regular file below a directory descriptor, NO_SYMLI
 syscalls-mips-o32	partial	4335 4343	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-o32	partial	4008 4016 4030 4095 4202 4267 4291 4292 4366	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
 syscalls-mips-o32	partial	4013 4027 4104 4105 4321 4322 4323 4410 4411	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
-syscalls-mips-o32	partial	4248 4249 4250 4284 4285 4286 4313 4319 4325 4326 4329 4354 4441	Semaphore reads, one ready epoll event, watch creation and removal and a memory descriptor. Non-null epoll signal masks stop.
+syscalls-mips-o32	partial	4302 4313 4414 4441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
+syscalls-mips-o32	partial	4284 4285 4286 4329	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
+syscalls-mips-o32	partial	4354	Memory descriptor creation only.
 syscalls-mips-n32	partial	6298 6307	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-n32	partial	6083 6090 6091 6092 6130 6230 6254 6255 6330	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
 syscalls-mips-n32	partial	6035 6036 6037 6284 6285 6286 6410 6411	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
-syscalls-mips-n32	partial	6207 6208 6209 6247 6248 6249 6276 6282 6288 6289 6292 6318 6441	Semaphore reads, one ready epoll event, watch creation and removal and a memory descriptor. Non-null epoll signal masks stop.
+syscalls-mips-n32	partial	6265 6276 6414 6441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
+syscalls-mips-n32	partial	6247 6248 6249 6292	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
+syscalls-mips-n32	partial	6318	Memory descriptor creation only.
 syscalls-mips-n64	partial	5294 5302	Local socket batches with two iovecs, no ancillary data. Other flags and control messages stop.
 syscalls-mips-n64	partial	5083 5090 5091 5092 5130 5226 5250 5251 5326	File timestamps, creat, basic statx fields and ownership calls with both IDs unchanged. No ownership changes tested.
 syscalls-mips-n64	partial	5035 5036 5037 5280 5281 5282	Alarm cancellation, interval timers and disarmed timer descriptors. Not all timer modes or delivery paths.
-syscalls-mips-n64	partial	5207 5208 5209 5243 5244 5245 5272 5278 5284 5285 5288 5314 5441	Semaphore reads, one ready epoll event, watch creation and removal and a memory descriptor. Non-null epoll signal masks stop.
+syscalls-mips-n64	partial	5261 5272 5441	Temporary masks preserve pending signals and restore the previous mask on interruption. Signals above 64 stop.
+syscalls-mips-n64	partial	5243 5244 5245 5288	Linux host only: nonblocking directory watch, IN_CREATE and IN_IGNORED. Other hosts may return ENOSYS.
+syscalls-mips-n64	partial	5314	Memory descriptor creation only.
 syscalls-mips-o32	partial	4102	Packed socketpair arguments. No full socketcall matrix.
 syscalls-riscv32	partial	428	Nonrecursive named guest tmpfs clone with CLOEXEC only.
 syscalls-riscv64	partial	428	Nonrecursive named guest tmpfs clone with CLOEXEC only.
 syscalls-mips-o32	partial	4023 4046 4070 4071 4138 4139 4185 4190	Current user and group IDs only; filesystem ID queries with -1. No privilege changes tested.
 syscalls-mips-n32	partial	6103 6104 6111 6112 6115 6117 6120 6121	Current user and group IDs only; filesystem ID queries with -1. No privilege changes tested.
 syscalls-mips-n64	partial	5103 5104 5111 5112 5115 5117 5120 5121	Current user and group IDs only; filesystem ID queries with -1. No privilege changes tested.
-syscalls-mips-o32	partial	4142 4301 4413	Pipe readiness with zero timeout. Non-null pselect6 signal masks stop.
-syscalls-mips-n32	partial	6022 6264 6413	Pipe readiness with zero timeout. Non-null pselect6 signal masks stop.
-syscalls-mips-n64	partial	5022 5260	Pipe readiness with zero timeout. Non-null pselect6 signal masks stop.
+syscalls-mips-o32	partial	4301 4413	Pipe readiness and temporary masks with delivery and restoration. Signals above 64 stop.
+syscalls-mips-n32	partial	6264 6413	Pipe readiness and temporary masks with delivery and restoration. Signals above 64 stop.
+syscalls-mips-n64	partial	5260	Pipe readiness and temporary masks with delivery and restoration. Signals above 64 stop.
 syscalls-mips-o32	partial	4207 4237 4304 4306 4307 4360	One-byte pipe and regular file transfers. Explicit sendfile offsets and guard words; not all flags or errors.
 syscalls-mips-n32	partial	6039 6219 6267 6269 6270 6324	One-byte pipe and regular file transfers. Explicit sendfile offsets and guard words; not all flags or errors.
 syscalls-mips-n64	partial	5039 5263 5265 5266 5320	One-byte pipe and regular file transfers. Explicit sendfile offsets and guard words; not all flags or errors.
