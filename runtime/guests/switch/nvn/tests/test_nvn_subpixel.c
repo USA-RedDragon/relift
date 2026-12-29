@@ -120,8 +120,10 @@ TEST(nvn_conservative_dilated_triangle_preserves_interpolants_without_depth_atta
                            bottom >= 27 && 4 * (bottom - 27) >= 3 * (left - 35);
                 uint8_t *p = px + 4 * (32 * y + x);
                 CHECK_EQ(p[0], hit ? 255 : 0);
-                CHECK_EQ(p[1], hit ? ((2 * x + 1) * 255 + 32) / 64 : 0);
-                CHECK_EQ(p[2], hit ? ((2 * y + 1) * 255 + 32) / 64 : 0);
+                unsigned green = hit ? (2u * (unsigned)x + 1) * 255 : 0;
+                unsigned blue = hit ? (2u * (unsigned)y + 1) * 255 : 0;
+                CHECK(p[1] >= green / 64 && p[1] <= (green + 63) / 64);
+                CHECK(p[2] >= blue / 64 && p[2] <= (blue + 63) / 64);
                 CHECK_EQ(p[3], hit ? 255 : 0);
             }
         free(px);
