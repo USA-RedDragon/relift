@@ -373,6 +373,14 @@ fn sega_cd_distinguishes_frame_limit_from_sub_execution_state() {
             "{text}"
         );
         assert!(text.contains(&format!("sub_end\t{sub}\n")), "{text}");
+        if n == 0 {
+            assert!(
+                text.contains("sub_bus_activity\treset range reads only; no flag access\n"),
+                "{text}"
+            );
+        } else {
+            assert!(!text.contains("activity\t"), "{text}");
+        }
     }
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -503,7 +511,8 @@ raise SystemExit(probe.main())
     assert!(text.contains(&format!("sub_wait\t{sub}\n")), "{text}");
     if !stable {
         assert!(
-            text.contains("main_wait_reason\tno repeated read\n"),
+            text.contains("main_wait_reason\tno repeated read\n")
+                && text.contains("main_expansion_activity\treads; flag reads\n"),
             "{text}"
         );
     }

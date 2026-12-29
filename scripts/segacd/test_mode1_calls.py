@@ -76,8 +76,9 @@ class BackupRamReport(unittest.TestCase):
         term = ("frame limit", "still running")
         self.assertEqual(report_call(early, 0, (), 1, term, False, 0),
                          "not run: module never entered; run end frame limit; Sub end still running; Sub release released")
-        self.assertEqual(report_call(early, 0, (), 1, term, False, 0, ("CDD", "CDC")),
-                         "not run: module never entered; run end frame limit; Sub end still running; Sub release released; Main wait CDD; Sub wait CDC")
+        for extra in ((), (None, None), (None, None, "reads; flag reads", "reads; no flag access")):
+            self.assertEqual(report_call(early, 0, (), 1, term, False, 0, ("CDD", "CDC", *extra)),
+                             "not run: module never entered; run end frame limit; Sub end still running; Sub release released; Main wait CDD; Sub wait CDC")
         self.assertEqual(report_call(early, 70, ("stop\tmissed code", "table_stop\tunresolved"), 1, None, False, 0),
                          "not run: module never entered; stop missed code; table unresolved; run end unavailable; Sub end unavailable; Sub release released")
         self.assertEqual(report_call(early, 70, (), None, None, True, 0), "not run: report missing")

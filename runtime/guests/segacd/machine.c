@@ -401,6 +401,7 @@ void segacd_machine_free(segacd_machine *m)
 
 void segacd_machine_power(segacd_machine *m, bool reset)
 {
+    m->main_activity = m->sub_activity = 0;
     m->main_poll.matches = 0;
     m->sub_poll = (segacd_poll_tail){0};
     segacd_gate_power(&m->gate, reset);
@@ -431,6 +432,12 @@ void segacd_machine_insert_disc(segacd_machine *m, const segacd_disc_ops *disc)
     }
     m->disc = *disc;
     segacd_cdd_insert(&m->cdd, &m->disc);
+}
+
+static uint8_t activity(uint32_t address, uint32_t flag, bool write)
+{
+    uint8_t access = write ? 2u : 1u;
+    return (address & 0xFFFFFEu) == flag ? (uint8_t)(access | (access << 2)) : access;
 }
 
 static void poll_read(segacd_poll_tail *tail, uint32_t address, bool upper, bool lower, uint16_t value)
@@ -620,8 +627,13 @@ uint16_t segacd_machine_sub_read(segacd_machine *m, uint32_t addr, bool upper, b
 {
     uint16_t v = segacd_gate_sub_read(&m->gate, addr & 0xFFFFFEu, upper, lower, m->sub_open);
     m->sub_open = v;
-    if (m->cfg.prg_trace)
+    if (m->cfg.prg_trace) {
+        if ((addr & 0xFFFFFFu) < 8u && (m->sub_activity == 0 || m->sub_activity == 17u))
+            m->sub_activity = 17u;
+        else
+            m->sub_activity = (uint8_t)((m->sub_activity & 15u) | activity(addr, 0xFF800Eu, false));
         poll_read(&m->sub_poll, addr, upper, lower, v);
+    }
     poll_lines(m);
     return v;
 }
@@ -629,6 +641,7 @@ uint16_t segacd_machine_sub_read(segacd_machine *m, uint32_t addr, bool upper, b
 bool segacd_machine_sub_write(segacd_machine *m, uint32_t addr, bool upper, bool lower, uint16_t data)
 {
     if (m->cfg.prg_trace) {
+        m->sub_activity = (uint8_t)((m->sub_activity & 15u) | activity(addr, 0xFF800Eu, true));
         m->sub_poll.matches = 0;
         m->sub_poll.wrote = true;
     }
@@ -994,8 +1007,10 @@ static uint16_t exp_read(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     uint32_t a = window(m, addr);
     main_sync(m, now, (a & ~(7u << 18)) > 0x01FFFFu);
     uint16_t v = segacd_gate_main_read(&m->gate, a, open);
-    if (m->cfg.prg_trace)
+    if (m->cfg.prg_trace) {
+        m->main_activity |= activity(addr, 0xA1200Eu, false);
         poll_read(&m->main_poll, addr, upper, lower, v);
+    }
     return v;
 }
 
@@ -1005,6 +1020,7 @@ static void exp_write(void *opaque, uint64_t now, uint32_t addr, bool upper, boo
     uint32_t a = window(m, addr);
     main_sync(m, now, true);
     if (m->cfg.prg_trace) {
+        m->main_activity |= activity(addr, 0xA1200Eu, true);
         m->main_poll.matches = 0;
         m->main_poll.wrote = true;
     }
@@ -1019,8 +1035,10 @@ static uint16_t exp_read_io(void *opaque, uint64_t now, uint32_t addr, bool uppe
     segacd_machine *m = opaque;
     main_sync(m, now, true);
     uint16_t v = segacd_gate_main_io_read(&m->gate, addr, open);
-    if (m->cfg.prg_trace)
+    if (m->cfg.prg_trace) {
+        m->main_activity |= activity(addr, 0xA1200Eu, false);
         poll_read(&m->main_poll, addr, upper, lower, v);
+    }
     poll_lines(m);
     return v;
 }
@@ -1030,6 +1048,7 @@ static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     segacd_machine *m = opaque;
     main_sync(m, now, true);
     if (m->cfg.prg_trace) {
+        m->main_activity |= activity(addr, 0xA1200Eu, true);
         m->main_poll.matches = 0;
         m->main_poll.wrote = true;
     }
@@ -1052,6 +1071,7 @@ static void exp_write_io(void *opaque, uint64_t now, uint32_t addr, bool upper, 
     bool now_held = sub_held(m);
     if (held && !now_held) {
         m->release_tick = segacd_machine_tick_of_master(m, now);
+        m->main_activity = m->sub_activity = 0;
         m->sub_released = true;
         if (m->sched)
             rl_sched_raise(m->sched, SEGACD_SUB_RUN_LINE);

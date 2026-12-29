@@ -260,9 +260,10 @@ static void frame_limit(void *opaque)
     if (!run->prg_trace)
         return;
     const segacd_program *p = run->program;
-    const uint8_t labels[] = {2,
+    const uint8_t labels[] = {3,
         segacd_machine_poll_label(&run->cd, false, p->cart, p->cart_size, md_machine_main_context(run->md)),
-        sub_execution(&run->cd) == TRACE_SUB_RUNNING ? segacd_machine_poll_label(&run->cd, true, NULL, 0, NULL) : 0};
+        sub_execution(&run->cd) == TRACE_SUB_RUNNING ? segacd_machine_poll_label(&run->cd, true, NULL, 0, NULL) : 0,
+        run->cd.main_activity, run->cd.sub_activity};
     rl_report_write_private("segacd-poll-tail", (const char *)labels, sizeof labels);
 }
 

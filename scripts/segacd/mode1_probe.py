@@ -222,17 +222,29 @@ WAIT_LABELS = ("unclassified", "Main communication flag", "Sub communication fla
 
 def read_poll(path):
     with path.open("rb") as f:
-        tail = f.read(4)
-    if len(tail) != 3 or tail[0] not in (1, 2):
+        tail = f.read(6)
+    if not tail or len(tail) != {1: 3, 2: 3, 3: 5}.get(tail[0]):
         return None
     reasons = ("no repeated read", "address not absolute", "write seen in the loop", "branch not found")
-    limit = len(WAIT_LABELS) + (len(reasons) if tail[0] == 2 else 0)
-    if any(label >= limit for label in tail[1:]):
+    limit = len(WAIT_LABELS) + (len(reasons) if tail[0] >= 2 else 0)
+    codes = tail[1:3]
+    if any(label >= limit for label in codes):
         return None
-    labels = tuple(WAIT_LABELS[label] if label < len(WAIT_LABELS) else "unclassified" for label in tail[1:])
+    labels = tuple(WAIT_LABELS[label] if label < len(WAIT_LABELS) else "unclassified" for label in codes)
     if tail[0] == 1:
         return labels
-    return (*labels, *(reasons[label - len(WAIT_LABELS)] if label >= len(WAIT_LABELS) else None for label in tail[1:]))
+    why = tuple(reasons[label - len(WAIT_LABELS)] if label >= len(WAIT_LABELS) else None for label in codes)
+    access = ("none", "reads", "writes", "reads and writes")
+    flags = ("no flag access", "flag reads", "flag writes", "flag reads and writes")
+    activity = []
+    for cpu, mask in enumerate(tail[3:]):
+        if cpu == 1 and mask == 17:
+            activity.append("reset range reads only; no flag access")
+            continue
+        if mask > 15 or (mask >> 2) & ~mask:
+            return None
+        activity.append(f"{access[mask & 3]}; {flags[mask >> 2]}")
+    return (*labels, *why, *activity)
 
 
 def run_result(data, returncode, stop, released=None, termination=None, waits=None):
@@ -255,6 +267,11 @@ def run_result(data, returncode, stop, released=None, termination=None, waits=No
                         stop += (f"main_wait_reason\t{reasons[0]}",)
                     if reasons and reasons[1] and sub_end == "still running":
                         stop += (f"sub_wait_reason\t{reasons[1]}",)
+                    if len(reasons) == 4 and released and sub_end == "still running":
+                        if reasons[0] == "no repeated read":
+                            stop += (f"main_expansion_activity\t{reasons[2]}",)
+                        if reasons[1] == "no repeated read":
+                            stop += (f"sub_bus_activity\t{reasons[3]}",)
                 else:
                     stop += ("sub_wait\tunclassified",)
     return ("fail" if returncode and result == "pass" else result), stop

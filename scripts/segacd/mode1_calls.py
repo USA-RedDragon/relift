@@ -282,7 +282,7 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
         release = {0: "not released", 1: "released"}.get(released, "unavailable")
         waiting = ""
         if run_end == "frame limit" and waits:
-            main_wait, sub_wait = waits
+            main_wait, sub_wait = waits[:2]
             sub_wait = sub_wait if sub_end == "still running" else "unclassified"
             waiting = f"; Main wait {main_wait}; Sub wait {sub_wait}"
         return f"not run: module never entered{reason}; run end {run_end}; Sub end {sub_end}; Sub release {release}{waiting}"

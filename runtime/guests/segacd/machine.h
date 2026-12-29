@@ -168,6 +168,8 @@ typedef struct segacd_machine {
     int sub_rc;
     bool sub_entered;
     bool sub_done;
+    uint8_t main_activity;
+    uint8_t sub_activity;
     segacd_poll_tail main_poll;
     segacd_poll_tail sub_poll;
 

@@ -105,6 +105,24 @@ class StopTest(unittest.TestCase):
         self.assertEqual(lines[-1], "sub_wait\tunclassified")
         self.assertFalse(any(line.startswith("main_wait\t") for line in lines))
 
+    def test_activity_since_release_is_not_a_wait(self):
+        from mode1_probe import read_poll, run_result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "poll"
+            for raw in (bytes([3, 9, 9, 4, 0]), bytes([3, 9, 9, 0, 16]), bytes([3, 9, 9, 0, 0, 0])):
+                path.write_bytes(raw)
+                self.assertIsNone(read_poll(path))
+            path.write_bytes(bytes([3, 9, 9, 5, 17]))
+            self.assertEqual(read_poll(path)[-1], "reset range reads only; no flag access")
+            path.write_bytes(bytes([3, 9, 9, 5, 11]))
+            waits = read_poll(path)
+        _, lines = run_result(b"", 0, (), 1, ("frame limit", "still running"), waits)
+        self.assertEqual(lines[-2:], ("main_expansion_activity\treads; flag reads",
+                                      "sub_bus_activity\treads and writes; flag writes"))
+        _, lines = run_result(b"", 0, (), 1, ("frame limit", "STOP waiting for interrupt"), waits)
+        self.assertFalse(any("activity" in line for line in lines))
+
     def test_image_limit_counts_only_selected_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             images = [Path(tmp) / f"private-{n}.bin" for n in range(3)]
