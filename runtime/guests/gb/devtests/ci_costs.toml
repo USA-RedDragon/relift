@@ -66,3 +66,5 @@
 "strikethrough/strikethrough.gb" = 21
 "turtle-tests/window_y_trigger/window_y_trigger.gb" = 16
 "ppu-vdma-address-ports.gb" = 203
+"ppu-line-cadence-dmg.gb" = 49
+"ppu-line-cadence.gbc" = 60

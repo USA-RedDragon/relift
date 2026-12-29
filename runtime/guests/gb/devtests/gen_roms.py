@@ -536,6 +536,37 @@ def cgb_double_speed():
     return write(0xFF4D, 1) + bytes([0x10, 0, 0xF0, 0x4D, 0xE6, 0x80]) + check(0x80)
 
 
+def ppu_line_cadence(both_speeds):
+    """Pan Docs Rendering: sample each of the 154 scanline slots at the selected CPU speeds."""
+    pixels = bytes(x for line in range(144) for x in (line, 0))
+    blank = bytes(x for line in (*range(144, 153), 0) for x in (line, 1))
+    lines = blank + pixels + blank[:2]
+
+    def scan(speed, entry):
+        line_mcycles = 456 // (4 // speed)
+        sync = bytes.fromhex("f0 44 fe 8f 20 fa f0 44 fe 90 20 fa")
+        start = sync + bytes(70 * speed) + bytes([0x21, 0, 8, 0x06, len(lines) // 2])
+        first = entry + len(start)
+        fail_ly = 0x10 if speed == 1 else 0x30
+        fail_mode = fail_ly + 0x10
+        sample = bytes((0x2A, 0x4F, 0xF0, 0x44, 0xB9, 0xC2, fail_ly, 0x3F,
+                        0x2A, 0x4F, 0xF0, 0x41, 0xE6, 0x03, 0xB9, 0xC2, fail_mode, 0x3F, 0x05, 0xC8))
+        mcycles = sum((2, 1, 3, 1, 3, 2, 1, 3, 2, 1, 3, 1, 2, 4))
+        padding = line_mcycles - mcycles
+        return start + sample + bytes(padding) + bytes([0xC3, first & 255, first >> 8])
+
+    setup = bytes.fromhex("f3 31 fe df") + write(0xFF00, 0x30) + write(0xFF43, 0) + write(0xFF40, 0x91)
+    main = setup + bytes.fromhex("cd 00 04")
+    if both_speeds:
+        main += bytes.fromhex("f0 4d e6 81") + check(0)
+        main += write(0xFF4D, 1) + bytes.fromhex("10 00 f0 4d e6 81") + check(0x80)
+        main += bytes.fromhex("cd 00 06")
+    failures = [(0x3F00 + 16 * kind, bytes((0x50, 0x47, 0x1E, kind, 0x40, 0x18, 0xFE)))
+                for kind in range(1, 5)]
+    return cartridge([(0x150, main + PASS), (0x400, scan(1, 0x400)),
+                      (0x600, scan(2, 0x600)), (0x800, lines), (FAIL_AT, FAIL), *failures], cgb=both_speeds)
+
+
 def ppu_frame_cadence():
     """Pan Docs Rendering: VBlank-to-VBlank is 70224 dots at either CPU speed."""
     normal = 70224 // 16
@@ -2352,6 +2383,8 @@ ROMS = {
     "ppu-lcd-blank-after.gb": lambda: ppu_lcd_blank_lifecycle(False, "after"),
     "ppu-vblank-span.gbc": lambda: ppu_vblank_span(True),
     "ppu-lcd-stat-lyc.gbc": lambda: ppu_lcd_stat_lyc(True),
+    "ppu-line-cadence-dmg.gb": lambda: ppu_line_cadence(False),
+    "ppu-line-cadence.gbc": lambda: ppu_line_cadence(True),
     "ppu-lcd-blank-before.gbc": lambda: ppu_lcd_blank_lifecycle(True, "before"),
     "ppu-lcd-blank-short.gbc": lambda: ppu_lcd_blank_lifecycle(True, "short"),
     "ppu-lcd-blank-off.gbc": lambda: ppu_lcd_blank_lifecycle(True, "off"),
