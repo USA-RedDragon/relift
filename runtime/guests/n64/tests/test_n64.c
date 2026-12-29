@@ -729,26 +729,52 @@ TEST(n64_vi_mpal_uses_its_slower_video_clock)
     }
 }
 
-TEST(n64_vi_test_registers_select_independent_line_buffer_words)
+static void check_vi_slot(mach *t, unsigned index, uint32_t expected)
+{
+    rl_n64_write(t->m, 0x04400038u, 4, index);
+    uint32_t value = rl_n64_read(t->m, 0x0440003Cu, 4);
+    CHECK_EQ(rl_n64_read(t->m, 0x04400038u, 4), index & 127u);
+    CHECK_EQ(value, expected);
+}
+
+static void vi_stage(mach *t, unsigned index, uint32_t value)
+{
+    rl_n64_write(t->m, 0x04400038u, 4, index);
+    rl_n64_write(t->m, 0x0440003Cu, 4, value);
+    CHECK_EQ(rl_n64_read(t->m, 0x04400038u, 4), index & 127u);
+}
+
+TEST(n64_vi_fourth_slot_commits_the_staged_group)
 {
     mach t = mach_new(0x2000);
-    const uint32_t ctrl = 0x04400000u, addr = 0x04400038u, data = 0x0440003Cu;
-    rl_n64_write(t.m, ctrl, 4, 0x880u);
-    rl_n64_write(t.m, addr, 4, 0xFFFFFFF2u);
-    CHECK_EQ(rl_n64_read(t.m, addr, 4), 0x72u);
-    rl_n64_write(t.m, data, 4, 0xDEADBEEFu);
-    rl_n64_write(t.m, addr, 4, 0x12u);
-    CHECK_EQ(rl_n64_read(t.m, data, 4), 0u);
-    rl_n64_write(t.m, data, 4, 0x89ABCDEFu);
-    CHECK_EQ(rl_n64_read(t.m, data, 4), 0x89ABCDEFu);
-    CHECK_EQ(rl_n64_read(t.m, addr, 4), 0x12u);
+    const uint32_t ctrl = 0x04400000u;
+    rl_n64_write(t.m, ctrl, 4, 0x3B80u);
+    for (unsigned i = 0; i < 128; ++i)
+        vi_stage(&t, i, 0xC35A2400u + i);
+    for (unsigned i = 0; i < 128; i += 4) {
+        check_vi_slot(&t, i, 0xC35A2400u + i);
+        check_vi_slot(&t, i + 1, 0xC35A2401u + i);
+        check_vi_slot(&t, i + 2, i + 2);
+        check_vi_slot(&t, i + 3, 0u);
+    }
+    vi_stage(&t, 0xFFFFFFF0u, 0xFEED1234u);
+    vi_stage(&t, 0x71, 0x11224488u);
+    vi_stage(&t, 0x72, 0xABCDEF97u);
+    check_vi_slot(&t, 0x70, 0xC35A2470u);
+    check_vi_slot(&t, 0x71, 0xC35A2471u);
+    check_vi_slot(&t, 0x72, 0x72u);
+    vi_stage(&t, 0x73, 0);
+    check_vi_slot(&t, 0x70, 0xFEED1234u);
+    check_vi_slot(&t, 0x71, 0x11224488u);
+    check_vi_slot(&t, 0x72, 0x97u);
+    check_vi_slot(&t, 0x73, 0u);
+    check_vi_slot(&t, 0x10, 0xC35A2410u);
     rl_n64_write(t.m, ctrl, 4, 0x800u);
-    rl_n64_write(t.m, data, 4, 0xBAD0CAFEu);
-    CHECK_EQ(rl_n64_read(t.m, data, 4), 0u);
+    for (unsigned i = 0x70; i <= 0x73; ++i)
+        vi_stage(&t, i, 0xBAD0CAFEu);
+    check_vi_slot(&t, 0x70, 0u);
     rl_n64_write(t.m, ctrl, 4, 0x880u);
-    CHECK_EQ(rl_n64_read(t.m, data, 4), 0x89ABCDEFu);
-    rl_n64_write(t.m, addr, 4, 0x72u);
-    CHECK_EQ(rl_n64_read(t.m, data, 4), 0xDEADBEEFu);
+    check_vi_slot(&t, 0x70, 0xFEED1234u);
     mach_free(&t);
 }
 

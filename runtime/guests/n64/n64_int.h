@@ -334,6 +334,7 @@ struct rl_n64 {
         uint32_t y_scale;
         uint8_t test_addr;
         uint32_t test_line[128];
+        uint32_t staged[3];
         uint32_t vcounter;
         uint32_t field;
         uint32_t leap_counter;

@@ -337,8 +337,16 @@ void rl_n64_vi_write(rl_n64 *m, unsigned i, uint32_t v)
         m->vi.test_addr = (uint8_t)(v & 0x7Fu);
         break;
     case 15:
-        if (m->vi.control & 0x80u)
-            m->vi.test_line[m->vi.test_addr] = v;
+        if (m->vi.control & 0x80u) {
+            unsigned lane = m->vi.test_addr & 3u;
+            if (lane < 3u) {
+                m->vi.staged[lane] = lane == 2u ? v & 0xFFu : v;
+            } else {
+                unsigned base = m->vi.test_addr - 3u;
+                for (unsigned j = 0; j < 3u; ++j)
+                    m->vi.test_line[base + j] = m->vi.staged[j];
+            }
+        }
         break;
     default:
         break;
