@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 
 use relift_cpu_arm32::regs;
 
+use crate::loc::Loc;
+
 /// What a symbolic value is relative to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum Base {
@@ -49,6 +51,31 @@ pub(crate) struct Sym {
     pub align: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct IndexKey {
+    pub loc: Loc,
+    pub mask: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Rows {
+    pub base: u32,
+    pub stride: u32,
+    pub n: u32,
+    pub key: Option<IndexKey>,
+}
+
+impl Rows {
+    pub(crate) const fn new(base: u32, stride: u32, n: u32) -> Self {
+        Self {
+            base,
+            stride,
+            n,
+            key: None,
+        }
+    }
+}
+
 /// An abstract value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Abs {
@@ -57,13 +84,22 @@ pub(crate) enum Abs {
     /// A symbol, 32 bits wide.
     S(Sym),
     /// Some bits known: the bits set in `mask` have the values in `val`.
-    B { mask: u128, val: u128 },
+    B {
+        mask: u128,
+        val: u128,
+    },
     /// `base + stride * i` for an unknown `i` below `n` ([`UNBOUNDED`]:
     /// any), 32 bits.
-    Idx { base: u32, stride: u32, n: u32 },
+    Idx(Rows),
     /// The word loaded from `base + stride * i`, `i` below `n`, in the ROM
     /// image.
-    Tab { base: u32, stride: u32, n: u32 },
+    Tab(Rows),
+    NotTab(Rows),
+    Span {
+        start: Rows,
+        end: u32,
+        minus_one: bool,
+    },
     /// Unknown.
     Top,
 }
@@ -107,13 +143,13 @@ impl Abs {
         }
         let span = |x: Abs| match x {
             Abs::K(v) => u32::try_from(v).ok().map(|v| (v, 0, false)),
-            Abs::Idx { base, stride, .. } => Some((base, stride, false)),
+            Abs::Idx(Rows { base, stride, .. }) => Some((base, stride, false)),
             Abs::S(Sym {
                 base: Base::Mem(m),
                 off: 0,
                 align: 0,
             }) => Some((m, 0, true)),
-            Abs::Tab { base, stride, .. } => Some((base, stride, true)),
+            Abs::Tab(Rows { base, stride, .. }) => Some((base, stride, true)),
             _ => None,
         };
         let (Some((a, sa, la)), Some((b, sb, lb))) = (span(self), span(o)) else {
@@ -122,7 +158,7 @@ impl Abs {
         let unbounded = |x: Abs| {
             matches!(
                 x,
-                Abs::Idx { n: UNBOUNDED, .. } | Abs::Tab { n: UNBOUNDED, .. }
+                Abs::Idx(Rows { n: UNBOUNDED, .. }) | Abs::Tab(Rows { n: UNBOUNDED, .. })
             )
         };
         if unbounded(self) && b < a || unbounded(o) && a < b {
@@ -145,17 +181,9 @@ impl Abs {
             UNBOUNDED
         };
         if la {
-            Abs::Tab {
-                base: lo,
-                stride: g,
-                n,
-            }
+            Abs::Tab(Rows::new(lo, g, n))
         } else {
-            Abs::Idx {
-                base: lo,
-                stride: g,
-                n,
-            }
+            Abs::Idx(Rows::new(lo, g, n))
         }
     }
 
@@ -176,8 +204,18 @@ impl Abs {
     /// index or table `self`: joining it changes nothing.
     fn holds(self, o: Abs) -> bool {
         let (base, stride, n, table) = match self {
-            Abs::Idx { base, stride, n } if n != UNBOUNDED => (base, stride, n, false),
-            Abs::Tab { base, stride, n } if n != UNBOUNDED => (base, stride, n, true),
+            Abs::Idx(Rows {
+                base,
+                stride,
+                n,
+                key: None,
+            }) if n != UNBOUNDED => (base, stride, n, false),
+            Abs::Tab(Rows {
+                base,
+                stride,
+                n,
+                key: None,
+            }) if n != UNBOUNDED => (base, stride, n, true),
             _ => return false,
         };
         let at = |v: u32| {
@@ -195,19 +233,21 @@ impl Abs {
                 true,
             ) => at(m),
             (
-                Abs::Idx {
+                Abs::Idx(Rows {
                     base: b,
                     stride: s,
                     n: m,
-                },
+                    ..
+                }),
                 false,
             )
             | (
-                Abs::Tab {
+                Abs::Tab(Rows {
                     base: b,
                     stride: s,
                     n: m,
-                },
+                    ..
+                }),
                 true,
             ) => {
                 m != UNBOUNDED
@@ -291,6 +331,29 @@ impl State {
         }
     }
 
+    pub(crate) fn forget_index_at(&mut self, loc: Loc) {
+        for value in self
+            .regs
+            .iter_mut()
+            .chain(self.stack.values_mut())
+            .chain(self.dma.iter_mut())
+            .chain(self.dma_words.iter_mut())
+            .chain(self.held.iter_mut().map(|(_, v)| v))
+        {
+            match value {
+                Abs::Idx(rows) | Abs::Tab(rows) if rows.key.is_some_and(|k| k.loc == loc) => {
+                    rows.key = None;
+                }
+                Abs::NotTab(start) | Abs::Span { start, .. }
+                    if start.key.is_some_and(|k| k.loc == loc) =>
+                {
+                    *value = Abs::Top;
+                }
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn reg(&self, n: u8) -> Abs {
         self.regs[usize::from(n)]
     }
@@ -310,7 +373,7 @@ impl State {
                 *a = if widen
                     && matches!(
                         j,
-                        Abs::Idx { n: UNBOUNDED, .. } | Abs::Tab { n: UNBOUNDED, .. }
+                        Abs::Idx(Rows { n: UNBOUNDED, .. }) | Abs::Tab(Rows { n: UNBOUNDED, .. })
                     ) {
                     Abs::Top
                 } else {
@@ -426,11 +489,7 @@ mod tests {
 
     #[test]
     fn a_register_that_still_changes_joins_to_unknown_when_widening() {
-        let idx = |stride| Abs::Idx {
-            base: 0x0200_0040,
-            stride,
-            n: UNBOUNDED,
-        };
+        let idx = |stride| Abs::Idx(Rows::new(0x0200_0040, stride, UNBOUNDED));
         let mut a = state(idx(8));
         assert!(a.merge(&state(idx(4)), true));
         assert_eq!(a.regs[0], Abs::Top);
@@ -442,29 +501,18 @@ mod tests {
     #[test]
     fn a_bounded_index_holds_the_constants_it_was_joined_from() {
         let i = Abs::K(0x0800_1001).join(Abs::K(0x0800_10DD));
-        assert_eq!(
-            i,
-            Abs::Idx {
-                base: 0x0800_1001,
-                stride: 0xDC,
-                n: 2
-            }
-        );
+        assert_eq!(i, Abs::Idx(Rows::new(0x0800_1001, 0xDC, 2)));
         assert_eq!(i.join_alternatives(Abs::K(0x0800_10DD)), i);
         assert_eq!(Abs::K(0x0800_1001).join_alternatives(i), i);
         assert!(matches!(
             i.join_alternatives(Abs::K(0x0800_11B9)),
-            Abs::Idx { n: UNBOUNDED, .. }
+            Abs::Idx(Rows { n: UNBOUNDED, .. })
         ));
     }
 
     #[test]
     fn an_unbounded_index_does_not_move_its_base_down() {
-        let i = Abs::Idx {
-            base: 0x0800_1000,
-            stride: 8,
-            n: UNBOUNDED,
-        };
+        let i = Abs::Idx(Rows::new(0x0800_1000, 8, UNBOUNDED));
         assert_eq!(i.join(Abs::K(0x0800_1010)), i);
         assert_eq!(i.join(Abs::K(0x0800_0FF8)), Abs::Top);
         assert_eq!(Abs::K(0x0800_0FF8).join(i), Abs::Top);

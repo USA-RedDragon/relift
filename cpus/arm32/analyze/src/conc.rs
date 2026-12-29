@@ -47,7 +47,10 @@ fn fetch(env: &Env<'_>, m: &Scratch, loc: Loc) -> Option<u32> {
     if loc.copy.is_some() && (0..loc.size()).all(|i| !m.contains_key(&(loc.addr + i))) {
         return env.image.fetch(loc);
     }
-    if env.image.is_ram(loc.addr) {
+    if env.image.is_ram(loc.addr)
+        || (env.image.is_copyable_image(loc.addr)
+            && (0..loc.size()).any(|i| m.contains_key(&(loc.addr + i))))
+    {
         let mut v = 0u32;
         for i in (0..loc.size()).rev() {
             v = v << 8 | u32::from((*m.get(&(loc.addr + i))?)?);
@@ -69,7 +72,7 @@ pub(crate) struct Written {
 
 /// What a call to `callee` with `r0`-`r12` = `args` writes, or `None`
 /// when the run cannot be completed with constants.
-pub(crate) fn run_call(env: &Env<'_>, callee: Loc, args: Args) -> Option<Written> {
+pub(crate) fn run_call(env: &Env<'_>, callee: Loc, args: Args, proof: bool) -> Option<Written> {
     let mut st = State::entry(callee.thumb);
     for (i, r) in st.regs.iter_mut().enumerate().take(15) {
         *r = match args.get(i) {
@@ -79,7 +82,7 @@ pub(crate) fn run_call(env: &Env<'_>, callee: Loc, args: Args) -> Option<Written
     }
     st.regs[usize::from(SP)] = Abs::K(u128::from(SCRATCH_STACK - 0x10));
     st.regs[usize::from(LR)] = Abs::K(u128::from(SENTINEL));
-    run(env, callee, st, None)
+    run(env, callee, st, None, proof)
 }
 
 /// Where a call from `site` to `callee` with `r0`-`r12` = `args` goes on:
@@ -156,7 +159,7 @@ pub(crate) fn run_to(env: &Env<'_>, entry: Loc, stop: Loc) -> Option<Written> {
         *r = Abs::Top;
     }
     st.regs[usize::from(LR)] = Abs::K(u128::from(SENTINEL));
-    run(env, entry, st, Some(stop))
+    run(env, entry, st, Some(stop), false)
 }
 
 /// The code a boot copies into RAM before it jumps there: per jump from
@@ -191,6 +194,7 @@ pub(crate) fn boot(env: &Env<'_>, entry: Loc, mode: Mode) -> Boot {
             &mut steps,
             MAX_BOOT_STEPS,
             Some(&mut out),
+            false,
         ) {
             arms.truncate(MAX_PATHS.saturating_sub(work.len()).max(1));
             work.extend(arms.into_iter().rev());
@@ -226,12 +230,13 @@ impl Path {
     }
 }
 
-fn run(env: &Env<'_>, entry: Loc, st: State, stop: Option<Loc>) -> Option<Written> {
+fn run(env: &Env<'_>, entry: Loc, st: State, stop: Option<Loc>, proof: bool) -> Option<Written> {
     let mut p = Path::new(entry, st);
     let mut steps = 0;
-    match walk(env, &mut p, stop, &mut steps, MAX_STEPS, None) {
+    let limit = if proof { 1 << 15 } else { MAX_STEPS };
+    match walk(env, &mut p, stop, &mut steps, limit, None, proof) {
         Step::End => Some(Written {
-            ranges: ranges(env, &p.m),
+            ranges: ranges(env, &p.m, proof),
             moves: p.moves.into_iter().collect(),
         }),
         Step::Fork(_) | Step::Fail => None,
@@ -257,6 +262,7 @@ fn walk(
     steps: &mut usize,
     limit: usize,
     mut jumps: Option<&mut Boot>,
+    proof: bool,
 ) -> Step {
     while *steps < limit {
         *steps += 1;
@@ -289,8 +295,13 @@ fn walk(
         }
         for &(a, n, v) in &out.stores {
             let Some(a) = a.k32() else { continue };
-            if eval::in_scratch(env.image, a) {
+            if eval::in_scratch(env.image, a)
+                && a.checked_add(u32::from(n) - 1)
+                    .is_some_and(|end| eval::in_scratch(env.image, end))
+            {
                 p.stores += 1;
+            } else if proof {
+                return Step::Fail;
             }
             let w = a & !3;
             p.moves
@@ -385,10 +396,10 @@ fn held(m: &Scratch, addr: u32) -> Option<(u32, Vec<u8>)> {
     Some((lo, bytes))
 }
 
-fn ranges(env: &Env<'_>, m: &Scratch) -> Vec<(u32, Vec<u8>)> {
+fn ranges(env: &Env<'_>, m: &Scratch, proof: bool) -> Vec<(u32, Vec<u8>)> {
     let ram: BTreeMap<u32, u8> = m
         .iter()
-        .filter(|(a, _)| env.image.is_ram(**a))
+        .filter(|(a, _)| env.image.is_ram(**a) || (proof && env.image.is_copyable_image(**a)))
         .filter_map(|(a, b)| Some((*a, (*b)?)))
         .collect();
     let mut out: Vec<(u32, Vec<u8>)> = Vec::new();

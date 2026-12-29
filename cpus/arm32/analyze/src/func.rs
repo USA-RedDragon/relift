@@ -18,7 +18,7 @@ use crate::platform::{BiosCall, Dma, Kind};
 use crate::report::{
     CopyKind, Edge, EdgeKind, Origin, RamCopy, Swi, Table, Unresolved, UnresolvedKind,
 };
-use crate::val::{Abs, Base, LR, Psr, SP, State, Sym};
+use crate::val::{Abs, Base, LR, Psr, Rows, SP, State, Sym};
 
 /// Registers a call to code the analysis cannot see is taken to keep:
 /// `r4`-`r11` and the stack pointer (the procedure call standard).
@@ -175,7 +175,7 @@ pub(crate) type Lifted = Result<Rc<(Encoding, Block)>, LiftError>;
 pub(crate) type Args = [Abs; 13];
 
 /// What a constant call wrote, by callee and arguments.
-pub(crate) type Runs = HashMap<(Loc, Args), Option<Rc<crate::conc::Written>>>;
+pub(crate) type Runs = HashMap<(Loc, Args, bool), Option<Rc<crate::conc::Written>>>;
 
 /// What a run on a caller's constants found: copies, constant stores,
 /// RAM-to-RAM moves, IRQ handlers; and the runs on constants it used.
@@ -333,7 +333,9 @@ const MAX_DMA_ALTERNATIVES: u32 = 4;
 /// bounded index of at most [`MAX_DMA_ALTERNATIVES`], else one unknown.
 fn alternatives(a: Abs) -> Vec<Option<u32>> {
     match a {
-        Abs::Idx { base, stride, n } if n <= MAX_DMA_ALTERNATIVES => (0..n)
+        Abs::Idx(Rows {
+            base, stride, n, ..
+        }) if n <= MAX_DMA_ALTERNATIVES => (0..n)
             .map(|i| Some(base.wrapping_add(i.wrapping_mul(stride))))
             .collect(),
         _ => vec![a.k32()],
@@ -764,7 +766,21 @@ pub(crate) fn locs(
     thumb: bool,
 ) -> Result<Vec<Loc>, UnresolvedKind> {
     match image.kind(addr) {
-        Kind::Image if image.in_image(addr) => Ok(vec![Loc::rom(addr, thumb)]),
+        Kind::Image if image.in_image(addr) => {
+            let mut targets = vec![Loc::rom(addr, thumb)];
+            if image.is_copyable_image(addr) {
+                let loc = |c| Loc {
+                    addr,
+                    thumb,
+                    copy: Some(c),
+                };
+                if let Some(c) = from.copy.filter(|&c| image.holds(c, addr)) {
+                    return Ok(vec![loc(c)]);
+                }
+                targets.extend(image.copies_at(addr).into_iter().map(loc));
+            }
+            Ok(targets)
+        }
         Kind::Ram => {
             if let Some(c) = from.copy
                 && image.holds(c, addr)
@@ -1307,7 +1323,9 @@ impl Run<'_> {
 
     /// A word store of `v` at `a`.
     fn store(&mut self, a: Abs, v: Abs) {
-        if let Abs::Tab { base, stride, n } = v
+        if let Abs::Tab(Rows {
+            base, stride, n, ..
+        }) = v
             && a.stack_off().is_none()
         {
             let es = self.table_entries(base, stride, n, None);
@@ -1493,7 +1511,10 @@ impl Run<'_> {
         let Some(dst) = st.reg(0).k32().filter(|d| self.env.image.is_ram(*d)) else {
             return;
         };
-        let Abs::Tab { base, stride, n } = st.reg(1) else {
+        let Abs::Tab(Rows {
+            base, stride, n, ..
+        }) = st.reg(1)
+        else {
             return;
         };
         if !self.env.image.in_image(base) && self.env.image.copies_at(base).is_empty() {
@@ -1541,6 +1562,107 @@ impl Run<'_> {
             else {
                 continue;
             };
+            self.out.copies.push(RamCopy {
+                site,
+                kind: CopyKind::Table(thumb),
+                src: Some(addr),
+                dst,
+                bytes: Arc::from(bytes),
+            });
+        }
+    }
+
+    fn mapped_table_copy(&mut self, site: Loc, callee: Loc, st: &State) {
+        let img = self.env.image;
+        let Some(dst) = st.reg(0).k32().filter(|&a| img.is_copyable_image(a)) else {
+            return;
+        };
+        let (
+            Abs::Tab(src),
+            Abs::Span {
+                start,
+                end,
+                minus_one: false,
+            },
+        ) = (st.reg(1), st.reg(2))
+        else {
+            return;
+        };
+        let Some(key) = src.key.filter(|_| start == src && end != src.base) else {
+            return;
+        };
+        if self.probe.is_some() || !img.in_image(src.base) || !img.in_image(end) {
+            return;
+        }
+        let length = st.reg(2);
+        let mut check = site;
+        let guard = (0..12).find_map(|_| {
+            check = self.prev(check)?;
+            let (reg, _) = self.compare(check)?;
+            self.merged
+                .get(&check)
+                .filter(|state| state.reg(reg) == length)?;
+            Some((check, reg))
+        });
+        let Some((check, reg)) = guard else {
+            return;
+        };
+        let len = src
+            .n
+            .min(MAX_TABLE)
+            .min(src.base.abs_diff(end) / src.stride);
+        for i in 0..len {
+            if i & !u32::from(key.mask) != 0 {
+                continue;
+            }
+            let offset = i * src.stride;
+            let Some(a) = src.base.checked_add(offset) else {
+                break;
+            };
+            let Some(b) = end.checked_add(offset) else {
+                break;
+            };
+            let (Some(ptr), Some(top)) = (img.read(None, a, 4), img.read(None, b, 4)) else {
+                break;
+            };
+            let Some(n) = top
+                .checked_sub(ptr)
+                .filter(|n| (4..=MAX_TABLE_COPY).contains(n))
+            else {
+                continue;
+            };
+            let addr = ptr & !1;
+            let thumb = ptr & 1 != 0;
+            if (!thumb && addr % 4 != 0)
+                || !dst
+                    .checked_add(n - 1)
+                    .is_some_and(|last| img.is_copyable_image(last))
+            {
+                continue;
+            }
+            if !self
+                .walk_to(check, site, reg, n)
+                .ok()
+                .flatten()
+                .is_some_and(|args| {
+                    args.reg(0).k32() == Some(dst)
+                        && args.reg(1) == Abs::Tab(src)
+                        && args.reg(2).k32() == Some(n)
+                })
+            {
+                continue;
+            }
+            let Some(bytes) = img.rom_bytes(addr, n) else {
+                continue;
+            };
+            let mut args = [Abs::Top; 13];
+            args[..3].copy_from_slice(&[dst, ptr, n].map(|x| Abs::K(u128::from(x))));
+            let Some(result) = self.written(callee, args, true) else {
+                continue;
+            };
+            if !result.ranges.iter().any(|(at, b)| *at == dst && b == bytes) {
+                continue;
+            }
             self.out.copies.push(RamCopy {
                 site,
                 kind: CopyKind::Table(thumb),
@@ -1660,6 +1782,7 @@ impl Run<'_> {
             let cs = self.env.summary(callee);
             if cs.writes {
                 self.table_copy(site, st);
+                self.mapped_table_copy(site, callee, st);
             }
             self.out.writes |= cs.writes;
             let addr = |a: Abs| {
@@ -1915,17 +2038,9 @@ impl Run<'_> {
         {
             return false;
         }
-        let key = (callee, args);
-        let cached = self.env.runs.borrow().get(&key).cloned();
-        let got = match cached {
-            Some(g) => g,
-            None => {
-                let g = crate::conc::run_call(self.env, callee, args).map(Rc::new);
-                self.env.runs.borrow_mut().insert(key, g.clone());
-                g
-            }
+        let Some(w) = self.written(callee, args, false) else {
+            return true;
         };
-        let Some(w) = got else { return true };
         for (dst, bytes) in &w.ranges {
             if bytes.len() >= 4 {
                 self.out.copies.push(RamCopy {
@@ -1939,6 +2054,16 @@ impl Run<'_> {
         }
         self.out.moves.extend(w.moves.iter().copied());
         true
+    }
+
+    fn written(&self, callee: Loc, args: Args, proof: bool) -> Option<Rc<crate::conc::Written>> {
+        let key = (callee, args, proof);
+        let cached = self.env.runs.borrow().get(&key).cloned();
+        cached.unwrap_or_else(|| {
+            let got = crate::conc::run_call(self.env, callee, args, proof).map(Rc::new);
+            self.env.runs.borrow_mut().insert(key, got.clone());
+            got
+        })
     }
 
     /// A call that passes constants to a function that passes its
@@ -2039,7 +2164,9 @@ impl Run<'_> {
                 off: 0,
                 ..
             }) => self.pointer(site, a, (!bx).then_some(site.thumb), st, false),
-            Abs::Tab { base, stride, n } => self.tab_transfer(
+            Abs::Tab(Rows {
+                base, stride, n, ..
+            }) => self.tab_transfer(
                 site,
                 (base, stride, n),
                 (!bx).then_some(site.thumb),
@@ -2166,7 +2293,7 @@ impl Run<'_> {
             self.out.linked.insert(site);
         }
         if !link
-            && matches!(t, Abs::Tab { .. } | Abs::Top | Abs::B { .. })
+            && matches!(t, Abs::Tab(_) | Abs::Top | Abs::B { .. })
             && !self.no_tables.contains(&site)
             && self.table(site, out)
         {
@@ -2242,11 +2369,15 @@ impl Run<'_> {
                 let own = self.out.summary.get_or_insert(Summary::new(false, 0x7FFF));
                 own.via.get_or_insert((r, bx));
             }
-            Abs::Tab { base, stride, n } if link => {
+            Abs::Tab(Rows {
+                base, stride, n, ..
+            }) if link => {
                 let thumb = if bx { None } else { Some(site.thumb) };
                 self.tab_transfer(site, (base, stride, n), thumb, st, link);
             }
-            Abs::Tab { base, stride, n } => {
+            Abs::Tab(Rows {
+                base, stride, n, ..
+            }) => {
                 let thumb = if bx { None } else { Some(site.thumb) };
                 let es = self.table_entries(base, stride, n, thumb);
                 if es.is_empty() {

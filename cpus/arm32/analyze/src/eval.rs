@@ -3,12 +3,14 @@
 use relift_cpu_arm32::decode::Encoding;
 use relift_cpu_arm32::lift::{COND_FAIL, VFP_VECTOR};
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
-use relift_ir::{BinOp, Block, CmpOp, ExtKind, Flow, Next, Op, Value, Width};
+use relift_ir::{BinOp, Block, CmpOp, ExtKind, Flow, Next, Op, UnOp, Value, Width};
 
 use crate::image::Image;
 use crate::loc::Loc;
 use crate::platform::Kind;
-use crate::val::{Abs, Base, DMA_BASE, DMA_HALVES, SP, State, Sym, UNBOUNDED, field};
+use crate::val::{
+    Abs, Base, DMA_BASE, DMA_HALVES, IndexKey, Rows, SP, State, Sym, UNBOUNDED, field,
+};
 
 /// A DMA channel enabled with the register values at that point.
 #[derive(Clone, Copy, Debug)]
@@ -48,9 +50,9 @@ enum Ev {
     /// The bits from `lo` up of a symbol.
     Hi(Sym, u8),
     /// The bits from `lo` up of a table index: base, stride, count.
-    HiIdx(u32, u32, u32, u8),
+    HiIdx(Rows, u8),
     /// The bits from `lo` up of a table word: base, stride, count.
-    HiTab(u32, u32, u32, u8),
+    HiTab(Rows, u8),
 }
 
 fn mask(w: u32) -> u128 {
@@ -131,9 +133,9 @@ fn stride_of(a: Abs) -> Option<u32> {
             let tz = (!m).trailing_zeros().min(val.trailing_zeros()).min(12);
             Some(1 << tz)
         }
-        Abs::Idx {
+        Abs::Idx(Rows {
             base: 0, stride, ..
-        } => Some(stride),
+        }) => Some(stride),
         _ => None,
     }
 }
@@ -153,18 +155,13 @@ fn index(image: &Image<'_>, op: BinOp, a: Abs, b: Abs, w: u32) -> Option<Abs> {
         return None;
     }
     match x {
-        Abs::Idx { base, stride, n } => Some(Abs::Idx {
-            base: base.wrapping_add(k),
-            stride,
-            n,
-        }),
+        Abs::Idx(r) => Some(Abs::Idx(Rows {
+            base: r.base.wrapping_add(k),
+            ..r
+        })),
         _ if matches!(image.kind(k), Kind::Image | Kind::Ram) => {
             let stride = stride_of(x)?;
-            (stride >= 4).then_some(Abs::Idx {
-                base: k,
-                stride,
-                n: count(x, stride),
-            })
+            (stride >= 4).then_some(Abs::Idx(Rows::new(k, stride, count(x, stride))))
         }
         _ => None,
     }
@@ -178,7 +175,7 @@ fn count(x: Abs, stride: u32) -> u32 {
             Ok(max) if max != u32::MAX => max / stride + 1,
             _ => UNBOUNDED,
         },
-        Abs::Idx { base: 0, n, .. } => n,
+        Abs::Idx(Rows { base: 0, n, .. }) => n,
         _ => UNBOUNDED,
     }
 }
@@ -198,15 +195,15 @@ fn scaled(op: BinOp, a: Abs, b: Abs, w: u32) -> Option<Abs> {
         return None;
     }
     let s = match x {
-        Abs::B { .. } | Abs::Idx { base: 0, .. } => stride_of(x)?,
+        Abs::B { .. } | Abs::Idx(Rows { base: 0, .. }) => stride_of(x)?,
         _ => 1,
     };
     let stride = k.checked_mul(s).filter(|s| *s <= 0x1000)?;
-    Some(Abs::Idx {
-        base: 0,
-        stride,
-        n: count(x, s),
-    })
+    let mut rows = Rows::new(0, stride, count(x, s));
+    if let Abs::Idx(r) = x {
+        rows.key = r.key;
+    }
+    Some(Abs::Idx(rows))
 }
 
 fn bin(image: &Image<'_>, op: BinOp, a: Abs, b: Abs, w: u32) -> Abs {
@@ -220,7 +217,12 @@ fn bin(image: &Image<'_>, op: BinOp, a: Abs, b: Abs, w: u32) -> Abs {
     if let Some(i) = scaled(op, a, b, w) {
         return i;
     }
-    let sym = |x: Abs| matches!(x, S(_) | Abs::Idx { .. } | Abs::Tab { .. });
+    let sym = |x: Abs| {
+        matches!(
+            x,
+            S(_) | Abs::Idx(_) | Abs::Tab(_) | Abs::NotTab(_) | Abs::Span { .. }
+        )
+    };
     if !sym(a) && !sym(b) {
         return bin_bits(op, a, b, w);
     }
@@ -231,6 +233,76 @@ fn bin(image: &Image<'_>, op: BinOp, a: Abs, b: Abs, w: u32) -> Abs {
         (BinOp::Add | BinOp::Or | BinOp::Xor | BinOp::Sub, x, K(0))
         | (BinOp::Add | BinOp::Or | BinOp::Xor, K(0), x) => x,
         (BinOp::Shl | BinOp::LShr | BinOp::AShr | BinOp::RotR, x, K(0)) => x,
+        (BinOp::Add, Abs::Tab(end), Abs::NotTab(start))
+        | (BinOp::Add, Abs::NotTab(start), Abs::Tab(end))
+            if start.key.is_some()
+                && end.key == start.key
+                && end.stride == start.stride
+                && end.n == start.n =>
+        {
+            Abs::Span {
+                start,
+                end: end.base,
+                minus_one: true,
+            }
+        }
+        (BinOp::Sub, Abs::Tab(end), Abs::Tab(start))
+            if start.key.is_some()
+                && end.key == start.key
+                && end.stride == start.stride
+                && end.n == start.n =>
+        {
+            Abs::Span {
+                start,
+                end: end.base,
+                minus_one: false,
+            }
+        }
+        (
+            BinOp::Add,
+            Abs::Span {
+                start,
+                end,
+                minus_one: true,
+            },
+            K(1),
+        )
+        | (
+            BinOp::Add,
+            K(1),
+            Abs::Span {
+                start,
+                end,
+                minus_one: true,
+            },
+        ) => Abs::Span {
+            start,
+            end,
+            minus_one: false,
+        },
+        (BinOp::Shl, Abs::Idx(rows), K(k))
+            if rows.key.is_some()
+                && k < 32
+                && u64::from(rows.base) + u64::from(rows.stride) * u64::from(rows.n - 1)
+                    <= u64::from(u32::MAX) >> k =>
+        {
+            Abs::Idx(Rows {
+                base: rows.base << k,
+                stride: rows.stride << k,
+                ..rows
+            })
+        }
+        (BinOp::And, Abs::Idx(rows), K(m)) | (BinOp::And, K(m), Abs::Idx(rows))
+            if rows.base == 0 && rows.stride == 1 && rows.key.is_some() =>
+        {
+            let mut key = rows.key.expect("checked above");
+            key.mask &= m as u16;
+            Abs::Idx(Rows {
+                n: u32::from(key.mask) + 1,
+                key: Some(key),
+                ..rows
+            })
+        }
         (BinOp::Add, S(s), K(k)) | (BinOp::Add, K(k), S(s)) if s.align == 0 => S(Sym {
             off: s.off.wrapping_add(k as u32),
             ..s
@@ -403,7 +475,9 @@ impl Scratch {
 pub(crate) const SCRATCH_STACK: u32 = 0x0F01_0000;
 
 pub(crate) fn in_scratch(image: &Image<'_>, a: u32) -> bool {
-    image.is_ram(a) || (SCRATCH_STACK - 0x1_0000..SCRATCH_STACK).contains(&a)
+    image.is_ram(a)
+        || image.is_copyable_image(a)
+        || (SCRATCH_STACK - 0x1_0000..SCRATCH_STACK).contains(&a)
 }
 
 /// Whether the instruction `word` loads relative to the program counter
@@ -440,6 +514,17 @@ pub(crate) fn eval(
     literal: bool,
     mut scratch: Option<&mut Scratch>,
 ) -> Out {
+    let tag_load = scratch.is_none()
+        && image.copyable_code.is_some()
+        && loc.copy.is_none()
+        && b.insts
+            .iter()
+            .filter(|i| {
+                i.width == Some(Width::new(16))
+                    && matches!(i.op, Op::Load { .. } | Op::IoLoad { .. })
+            })
+            .count()
+            == 1;
     let mut out = Out {
         may_skip: false,
         may_run: true,
@@ -451,6 +536,9 @@ pub(crate) fn eval(
         dma: Vec::new(),
         ptr_load: false,
     };
+    if tag_load {
+        out.st.forget_index_at(loc);
+    }
     let mut cx = Ctx {
         b,
         vals: Vec::with_capacity(b.insts.len()),
@@ -460,13 +548,16 @@ pub(crate) fn eval(
         let w = inst.width.map_or(0, Width::bits);
         let r = match &inst.op {
             Op::Const(k) => Ev::A(Abs::K(k.get() & mask(w))),
-            Op::Get(r) => Ev::A(st.regs.get(r.index()).copied().unwrap_or(Abs::Top)),
+            Op::Get(r) => Ev::A(out.st.regs.get(r.index()).copied().unwrap_or(Abs::Top)),
             Op::Set(r, v) => {
                 pend.push((r.index(), cx.get(*v)));
                 Ev::A(Abs::Top)
             }
             Op::Un(op, x) => Ev::A(match cx.get(*x) {
                 Abs::K(a) => Abs::K(eval_un(*op, a, wid(w)) & mask(w)),
+                Abs::Tab(rows) if *op == UnOp::Not && w == 32 && rows.key.is_some() => {
+                    Abs::NotTab(rows)
+                }
                 _ => Abs::Top,
             }),
             Op::Bin(op, x, y) => Ev::A(bin(image, *op, cx.get(*x), cx.get(*y), w)),
@@ -494,7 +585,20 @@ pub(crate) fn eval(
                             Abs::K((((a << sh) as i128 >> sh) as u128) & mask(w))
                         }
                     },
-                    a @ (Abs::S(_) | Abs::Idx { .. } | Abs::Tab { .. }) if wx >= 32 && w >= wx => a,
+                    a @ (Abs::S(_)
+                    | Abs::Idx(_)
+                    | Abs::Tab(_)
+                    | Abs::NotTab(_)
+                    | Abs::Span { .. })
+                        if wx >= 32 && w >= wx =>
+                    {
+                        a
+                    }
+                    a @ Abs::Idx(rows)
+                        if wx == 16 && *kind == ExtKind::Zero && rows.key.is_some() =>
+                    {
+                        a
+                    }
                     a @ Abs::B { .. } if *kind == ExtKind::Zero => {
                         let (m, v) = known(a, wx);
                         bits(m | (mask(w) & !mask(wx)), v, w)
@@ -506,18 +610,20 @@ pub(crate) fn eval(
             Op::Extract(x, lo) => match cx.get(*x) {
                 Abs::K(a) => Ev::A(Abs::K((a >> lo) & mask(w))),
                 Abs::S(s) if *lo == 0 && w == 32 => Ev::A(Abs::S(s)),
-                a @ (Abs::Idx { .. } | Abs::Tab { .. }) if *lo == 0 && w == 32 => Ev::A(a),
+                a @ (Abs::Idx(_) | Abs::Tab(_) | Abs::Span { .. }) if *lo == 0 && w == 32 => {
+                    Ev::A(a)
+                }
                 Abs::S(s) if cx.width(*x) == 32 && w + u32::from(*lo) == 32 => Ev::Hi(s, *lo),
-                Abs::Idx { base, stride, .. } if w + u32::from(*lo) <= stride.trailing_zeros() => {
+                Abs::Idx(Rows { base, stride, .. })
+                    if w + u32::from(*lo) <= stride.trailing_zeros() =>
+                {
                     Ev::A(Abs::K(u128::from(base >> lo) & mask(w)))
                 }
-                Abs::Tab { base, stride, n }
-                    if cx.width(*x) == 32 && w + u32::from(*lo) == 32 && *lo > 0 =>
-                {
-                    Ev::HiTab(base, stride, n, *lo)
+                Abs::Tab(rows) if cx.width(*x) == 32 && w + u32::from(*lo) == 32 && *lo > 0 => {
+                    Ev::HiTab(rows, *lo)
                 }
-                Abs::Idx { base, stride, n } if cx.width(*x) == 32 && w + u32::from(*lo) == 32 => {
-                    Ev::HiIdx(base, stride, n, *lo)
+                Abs::Idx(rows) if cx.width(*x) == 32 && w + u32::from(*lo) == 32 => {
+                    Ev::HiIdx(rows, *lo)
                 }
                 a @ Abs::B { .. } => {
                     let (m, v) = known(a, cx.width(*x));
@@ -536,13 +642,14 @@ pub(crate) fn eval(
                 Ev::A(match (hv, cx.get(*l)) {
                     (Some(Ev::A(Abs::K(x))), Abs::K(y)) if wl < 128 => Abs::K((x << wl) | y),
                     (Some(Ev::Hi(s, lo)), Abs::K(0)) if u32::from(lo) == wl => align(s, lo),
-                    (Some(Ev::HiTab(base, stride, n, lo)), Abs::K(0)) if u32::from(lo) == wl => {
-                        Abs::Tab { base, stride, n }
+                    (Some(Ev::HiTab(rows, lo)), Abs::K(0)) if u32::from(lo) == wl => {
+                        Abs::Tab(Rows { key: None, ..rows })
                     }
-                    (Some(Ev::HiIdx(base, stride, n, lo)), Abs::K(0))
-                        if u32::from(lo) == wl && (base | stride) & ((1 << lo) - 1) == 0 =>
+                    (Some(Ev::HiIdx(rows, lo)), Abs::K(0))
+                        if u32::from(lo) == wl
+                            && (rows.base | rows.stride) & ((1 << lo) - 1) == 0 =>
                     {
-                        Abs::Idx { base, stride, n }
+                        Abs::Idx(rows)
                     }
                     (Some(Ev::A(hv)), lv) if wl < 128 => {
                         let (mh, vh) = known(hv, w - wl);
@@ -555,15 +662,20 @@ pub(crate) fn eval(
             Op::Load { addr, .. } | Op::IoLoad { addr, .. } => {
                 let a = cx.get(*addr);
                 out.ptr_load |= a.k().is_none() && a.stack_off().is_none();
-                Ev::A(load(
-                    &mut out,
-                    loc,
-                    image,
-                    cx.get(*addr),
-                    w / 8,
-                    literal,
-                    scratch.as_deref(),
-                ))
+                let value = load(&mut out, loc, image, a, w / 8, literal, scratch.as_deref());
+                Ev::A(if tag_load && w == 16 && value == Abs::Top {
+                    Abs::Idx(Rows {
+                        base: 0,
+                        stride: 1,
+                        n: 0x1_0000,
+                        key: Some(IndexKey {
+                            loc,
+                            mask: u16::MAX,
+                        }),
+                    })
+                } else {
+                    value
+                })
             }
             Op::Store { addr, value, .. } | Op::IoStore { addr, value, .. } => {
                 let n = (cx.width(*value) / 8) as u8;
@@ -636,27 +748,21 @@ fn load(
     literal: bool,
     scratch: Option<&Scratch>,
 ) -> Abs {
-    if let Abs::Idx {
-        base,
-        stride,
-        n: count,
-    } = addr
+    if let Abs::Idx(rows) = addr
         && n == 4
-        && base % 4 == 0
-        && stride % 4 == 0
-        && (image.in_image(base) || image.is_ram(base))
+        && rows.base % 4 == 0
+        && rows.stride % 4 == 0
+        && (image.in_image(rows.base) || image.is_ram(rows.base))
     {
-        return Abs::Tab {
-            base,
-            stride,
-            n: count,
-        };
+        return Abs::Tab(rows);
     }
     match addr {
         Abs::K(a) => {
             let a = a as u32;
             if let Some(m) = scratch
                 && in_scratch(image, a)
+                && (!image.is_copyable_image(a)
+                    || (0..n).any(|i| m.contains_key(&((a & !(n - 1)) + i))))
             {
                 let a = a & !(n - 1);
                 if n == 4 && image.is_ram(a) && (0..4).all(|i| !m.contains_key(&(a + i))) {
@@ -685,7 +791,8 @@ fn load(
                 }
                 return Abs::Top;
             }
-            let own = literal && loc.copy.is_some() && r == Kind::Ram;
+            let own =
+                literal && loc.copy.is_some() && (r == Kind::Ram || image.is_copyable_image(a));
             if (r == Kind::Image || own)
                 && let Some(v) = image.read(loc.copy, a, n)
             {

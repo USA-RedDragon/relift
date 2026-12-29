@@ -16,6 +16,7 @@ pub(crate) struct Image<'a> {
     pub platform: &'a dyn Platform,
     pub options: Options,
     pub copies: Vec<RamCopy>,
+    pub copyable_code: Option<std::ops::Range<u32>>,
     /// The image bytes discovered code stores to at constant addresses:
     /// variables, whose image bytes are only their first values.
     pub written: HashSet<u32>,
@@ -36,6 +37,7 @@ impl<'a> Image<'a> {
             platform,
             options,
             copies: Vec::new(),
+            copyable_code: platform.copyable_code(),
             written: HashSet::new(),
             seeds: Vec::new(),
         }
@@ -140,6 +142,13 @@ impl<'a> Image<'a> {
         self.kind(addr) == Kind::Ram
     }
 
+    pub(crate) fn is_copyable_image(&self, addr: u32) -> bool {
+        self.copyable_code
+            .as_ref()
+            .is_some_and(|r| r.contains(&addr))
+            && self.kind(addr) == Kind::Image
+    }
+
     /// The image bytes at `addr`.
     pub(crate) fn rom_bytes(&self, addr: u32, n: u32) -> Option<&'a [u8]> {
         self.platform.image(addr, n)
@@ -149,7 +158,7 @@ impl<'a> Image<'a> {
     /// them, when they are in the image or in that copy.
     pub(crate) fn read(&self, copy: Option<u16>, addr: u32, n: u32) -> Option<u32> {
         if let Some(i) = copy
-            && self.is_ram(addr)
+            && (self.is_ram(addr) || (self.is_copyable_image(addr) && self.holds(i, addr)))
         {
             let c = self.copies.get(usize::from(i))?;
             let off = addr.checked_sub(c.dst)? as usize;
@@ -168,6 +177,11 @@ impl<'a> Image<'a> {
         let copy = match (self.kind(loc.addr), loc.copy) {
             (Kind::Image, None) => None,
             (Kind::Ram, Some(c)) => Some(c),
+            (Kind::Image, Some(c))
+                if self.is_copyable_image(loc.addr) && self.holds(c, loc.addr) =>
+            {
+                Some(c)
+            }
             _ => return None,
         };
         let first = self.read(copy, loc.addr, loc.size())?;

@@ -149,4 +149,9 @@ pub trait Platform {
     fn image_writable(&self) -> bool {
         false
     }
+
+    /// An initialized code window that can also hold proven runtime copies.
+    fn copyable_code(&self) -> Option<std::ops::Range<u32>> {
+        None
+    }
 }

@@ -205,6 +205,15 @@ impl Platform for Nds<'_> {
         true
     }
 
+    fn copyable_code(&self) -> Option<std::ops::Range<u32>> {
+        let window = 0x01FF_8000..0x0200_0000;
+        (self.cpu == Cpu::Arm9
+            && self.segments.iter().any(|(base, bytes)| {
+                *base < window.end && base.saturating_add(bytes.len() as u32) > window.start
+            }))
+        .then_some(window)
+    }
+
     fn profile(&self) -> Profile {
         match self.cpu {
             Cpu::Arm9 => Profile::V5te,

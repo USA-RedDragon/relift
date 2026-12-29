@@ -102,6 +102,123 @@ fn calico_maps_each_cpu_and_mode() {
     }
 }
 
+fn copied_itcm_kernels(writer_store: u32) -> Vec<u8> {
+    const FILE: usize = 0x4000;
+    const BASE: u32 = 0x0200_8000;
+    const ITCM: u32 = 0x01FF_8820;
+    let mut image = vec![0; 0x4400];
+    put(&mut image, 0x20, &[FILE as u32, BASE, BASE, 0x200]);
+    put(&mut image, 0x30, &[0x4300, 0x0380_0000, 0x0380_0000, 4]);
+    put(&mut image, 0x4300, &[RET]);
+    put(
+        &mut image,
+        FILE,
+        &[
+            0xEA00_0009,
+            0x3944_4F4D,
+            0x0028_0001,
+            BASE + 0x1A0,
+            BASE + 0x180,
+            BASE + 0x18C,
+        ],
+    );
+    put(
+        &mut image,
+        FILE + 0x2C,
+        &[
+            0xE92D_4010,
+            0xE3A0_4301,
+            0xE1D4_30B0,
+            0xE203_3003,
+            0xE59F_4038,
+            0xE794_1103,
+            0xE59F_4034,
+            0xE794_2103,
+            0xE042_2001,
+            0xE352_000C,
+            0x8A00_0003,
+            0xE59F_0024,
+            0xEB00_0019,
+            0xE59F_401C,
+            0xE12F_FF34,
+            0xE8BD_8010,
+        ],
+    );
+    put(&mut image, FILE + 0x7C, &[BASE + 0x90, BASE + 0xA0, ITCM]);
+    put(
+        &mut image,
+        FILE + 0x90,
+        &[BASE + 0x110, BASE + 0x130, BASE + 0x150],
+    );
+    put(
+        &mut image,
+        FILE + 0xA0,
+        &[BASE + 0x118, BASE + 0x13C, BASE + 0x160],
+    );
+    put(
+        &mut image,
+        FILE + 0xC8,
+        &[0xE491_3004, writer_store, 0xE252_2004, 0x1AFF_FFFB, RET],
+    );
+    put(&mut image, FILE + 0x110, &[0xE3A0_0001, RET]);
+    put(&mut image, FILE + 0x130, &[0xE3A0_0002, 0xE280_0003, RET]);
+    put(
+        &mut image,
+        FILE + 0x150,
+        &[0xE3A0_0003, 0xE280_0004, 0xE280_0005, RET],
+    );
+    put(
+        &mut image,
+        FILE + 0x180,
+        &[ITCM - 4, ITCM + 0x20, ITCM + 0x20],
+    );
+    put(&mut image, FILE + 0x1A0, &[RET]);
+    image
+}
+
+#[test]
+fn calico_finds_proven_copies_into_initialized_itcm() {
+    let image = copied_itcm_kernels(0xE480_3004);
+    let rom = Rom::parse(&image).unwrap();
+    let program = Program::read_for(&rom, false).unwrap();
+    let reports = program.analyze(1, &|_| {});
+    let report = &reports[0].report;
+    let dst = 0x01FF_8820;
+    let mut found: Vec<_> = report
+        .functions
+        .keys()
+        .filter_map(|loc| {
+            let copy = report.copies.get(usize::from(loc.copy?))?;
+            (loc.addr == dst && !loc.thumb).then_some((copy.dst, copy.bytes.as_ref()))
+        })
+        .collect();
+    found.sort_unstable();
+    let base = 0x4000;
+    assert_eq!(
+        found,
+        [
+            (dst, &image[base + 0x110..base + 0x118]),
+            (dst, &image[base + 0x130..base + 0x13C])
+        ],
+        "each function needs the exact bytes written to ITCM"
+    );
+}
+
+#[test]
+fn calico_does_not_invent_copies_from_a_writer_that_misses_itcm_entry() {
+    let image = copied_itcm_kernels(0xE5A0_3004);
+    let rom = Rom::parse(&image).unwrap();
+    let reports = Program::read_for(&rom, false).unwrap().analyze(1, &|_| {});
+    let dst = 0x01FF_8820;
+    assert!(
+        !reports[0]
+            .report
+            .functions
+            .keys()
+            .any(|l| l.addr == dst && l.copy.is_some())
+    );
+}
+
 #[test]
 fn calico_bss_masks_stale_file_code() {
     let mut image = authored();
