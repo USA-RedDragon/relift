@@ -987,3 +987,17 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
     }
     return ok;
 }
+
+bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+{
+    if (!registered || !rl_vkdev() || !p->publish)
+        return rl_orbis_pm4_fail(p, packet, "CI compute requires a Vulkan compute queue and shaderInt64");
+    if (!k->wave64 || k->view_abi || k->bytes != 1024 || d->x != 1 || d->y != 1 || d->z != 1)
+        return rl_orbis_pm4_fail(p, packet, "unsupported CI compute window or grid");
+    if (needs_atomic64(k) && !atomic64_enabled(rl_vkdev()->device_pnext))
+        return rl_orbis_pm4_fail(p, packet, "CI compute requires shaderBufferInt64Atomics");
+    uint32_t abi[VIEW_WORDS] = { 0 };
+    if (!run_window(k, p, packet, d, abi))
+        return rl_orbis_pm4_fail(p, packet, "CI compute execution or writeback failed (fault %#x)", abi[ABI_FAULT]);
+    return true;
+}

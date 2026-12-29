@@ -71,4 +71,6 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
 /** @brief Execute the validated binding for this dispatch without recomputing its window. */
 bool rl_orbis_compute_dispatch(const rl_orbis_compute *bound, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
 
+bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
+
 #endif

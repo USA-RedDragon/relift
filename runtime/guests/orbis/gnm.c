@@ -2,6 +2,7 @@
  * @brief CI direct graphics submission. Mesa d31140da src/amd/registers/gfx7.json
  * gives byte addresses; register numbers below are dword offsets.
  */
+#include "compute.h"
 #include "draw.h"
 #include "orbis_int.h"
 #include "vkdev.h"
@@ -35,7 +36,69 @@ static const rl_orbis_graphics *shader(const rl_orbis_program *program, uint64_t
 typedef struct ci_submit {
     const rl_orbis_program *program;
     uint32_t stride;
+    unsigned compute_sets;
 } ci_submit;
+
+static bool compute_registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    ci_submit *state = p->cb.user;
+    unsigned bit;
+    if (k->header == 0xc0037602 && k->body[0] == 0x207)
+        bit = 1;
+    else if (k->header == 0xc0027602 && k->body[0] == 0x20c)
+        bit = 2;
+    else if (k->header == 0xc0027602 && k->body[0] == 0x212)
+        bit = 4;
+    else if (k->header == 0xc0077602 && k->body[0] == 0x240)
+        bit = 8;
+    else
+        return rl_orbis_pm4_fail(p, k, "unsupported CI compute register packet %#x offset %#x", k->header, k->body[0]);
+    state->compute_sets |= bit;
+    return rl_orbis_pm4_set(p, RL_PM4_SH, 0x2c00 + k->body[0], k->body + 1, k->count - 1);
+}
+
+static bool compute(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_dispatch *d)
+{
+    const ci_submit *state = user;
+    if (k->header != 0xc0031502 || d->initiator != 1 || d->x != 1 || d->y != 1 || d->z != 1)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI DISPATCH_DIRECT grid or initiator");
+    if (state->compute_sets != 15)
+        return rl_orbis_pm4_fail(p, k, "missing CI compute launch registers");
+    if (rl_orbis_pm4_reg(p, 0x2e07) != 64 || rl_orbis_pm4_reg(p, 0x2e08) != 1 || rl_orbis_pm4_reg(p, 0x2e09) != 1)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_NUM_THREAD dimensions");
+    uint32_t r2 = rl_orbis_pm4_reg(p, 0x2e13);
+    if (r2 & 0x40)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC2.TRAP_PRESENT");
+    if (r2 & 0x7f006000u)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC2.EXCP_EN");
+    if (r2 != 14 || rl_orbis_pm4_reg(p, 0x2e12) != 0x30041)
+        return rl_orbis_pm4_fail(p, k, "unsupported CI COMPUTE_PGM_RSRC1/2");
+    uint32_t hi = rl_orbis_pm4_reg(p, 0x2e41);
+    uint64_t base = rl_orbis_pm4_reg(p, 0x2e40) | ((uint64_t)(hi & 65535) << 32);
+    if (hi >> 16 != 16 || rl_orbis_pm4_reg(p, 0x2e42) != 64 || rl_orbis_pm4_reg(p, 0x2e43) != 0x77fac ||
+        base % 16 || base > (UINT64_C(1) << 48) - 1024 || !rl_orbis_guest_accessible(base, 1024, RL_VM_RW) ||
+        !rl_orbis_image_gpu_access(base, 1024, RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE))
+        return rl_orbis_pm4_fail(p, k, "unsupported CI compute output descriptor or mapping");
+    uint64_t pc = rl_orbis_pm4_reg(p, 0x2e0c) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0d) << 32);
+    if (pc >= (UINT64_C(1) << 40))
+        return rl_orbis_pm4_fail(p, k, "unsupported CI compute shader address");
+    pc <<= 8;
+    const rl_orbis_program *program = state->program;
+    for (size_t i = 0; i < program->kernel_count; ++i) {
+        rl_orbis_compute kernel = program->kernels[i];
+        uint32_t words[64];
+        if (kernel.source != pc || !kernel.code_bytes || kernel.code_bytes > sizeof words ||
+            !rl_orbis_guest_accessible(pc, kernel.code_bytes, RL_VM_R) ||
+            !rl_orbis_image_gpu_access(pc, kernel.code_bytes, RL_ORBIS_PROT_GPU_READ) ||
+            !rl_orbis_read(pc, words, kernel.code_bytes) || memcmp(words, kernel.code, kernel.code_bytes))
+            continue;
+        if (pc < base + 1024 && base < pc + kernel.code_bytes)
+            return rl_orbis_pm4_fail(p, k, "CI compute shader overlaps output");
+        kernel.base = base;
+        return rl_orbis_ci_compute_dispatch(&kernel, p, k, d);
+    }
+    return rl_orbis_pm4_fail(p, k, "CI compute shader mismatch");
+}
 
 /** @brief AMD cikd.h PACKET3_INDEX_TYPE and gfx_7_2_enum.h VGT_INDEX_16. */
 static bool index_type(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -230,6 +293,8 @@ static bool draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
 
 static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
+    if (k->opcode == RL_PM4_SET_SH_REG && (k->header & 255) == 2)
+        return compute_registers(p, k);
     rl_orbis_pm4_space space = k->opcode == RL_PM4_SET_SH_REG ? RL_PM4_SH :
                                k->opcode == RL_PM4_SET_CONTEXT_REG ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
     if (k->count < 2 || (k->header & 255) || k->body[0] >= p->profile->ranges[space].count)
@@ -289,16 +354,18 @@ uint64_t rl_orbis_gnm_submit(const rl_orbis_program *program, rl_orbis_call *k)
     rl_orbis_pm4_profile profile = rl_orbis_pm4_gfx7;
     memset(profile.handlers, 0, sizeof profile.handlers);
     profile.handlers[RL_PM4_SET_SH_REG] = registers;
+    profile.handlers[RL_PM4_DISPATCH_DIRECT] = rl_orbis_pm4_dispatch_direct;
     profile.handlers[RL_PM4_SET_CONTEXT_REG] = registers;
     profile.handlers[RL_PM4_SET_UCONFIG_REG] = registers;
     profile.handlers[RL_PM4_DRAW_INDEX_AUTO] = rl_orbis_pm4_draw_index_auto;
     profile.handlers[0x2a] = index_type;
     profile.handlers[RL_PM4_DRAW_INDEX_2] = rl_orbis_pm4_draw_index_2;
     ci_submit state = { .program = program };
-    rl_orbis_pm4_callbacks cb = { .user = &state, .draw = draw };
+    rl_orbis_pm4_callbacks cb = { .user = &state, .draw = draw, .dispatch = compute };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&profile, cb);
     if (!p)
         rl_orbis_stop("orbis-gnm", "cannot allocate CI register state");
+    p->publish = rl_orbis_compute_publish;
     rl_orbis_pm4_submit(p, base, bytes / 4);
     rl_orbis_pm4_free(p);
     return 0;

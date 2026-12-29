@@ -78,14 +78,14 @@ impl Shaders {
                 Some(found),
             )?;
         } else {
-            self.ci.discover(p)?;
+            self.ci.discover(p, &mut self.compute)?;
         }
         Ok(())
     }
 
     pub(super) fn whole(&mut self, p: &Program) -> Result<(), BoxError> {
         if !p.ps5 {
-            return self.ci.discover(p);
+            return self.ci.discover(p, &mut self.compute);
         }
         discover(
             p,

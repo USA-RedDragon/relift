@@ -13,12 +13,26 @@ struct Shader {
 #[derive(Default)]
 pub(super) struct Catalog(Vec<Shader>);
 
+fn compute_shader(first: u32, words: impl Iterator<Item = u32>) -> Option<(Vec<u32>, Vec<u32>)> {
+    let mut code: Vec<_> = std::iter::once(first).chain(words).collect();
+    let end = code.windows(4).position(|w| {
+        w[0] == 0xe0782000 && w[1] & 0xffff00ff == 0x80000000 && w[2..] == [0xbf8c0000, 0xbf810000]
+    })?;
+    code.truncate(end + 4);
+    let spv = relift_gpu_amdgpu::gfx7::compute_wave(&code).ok()?;
+    Some((code, spv))
+}
+
 impl Catalog {
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    pub(super) fn discover(&mut self, p: &Program) -> Result<(), BoxError> {
+    pub(super) fn discover(
+        &mut self,
+        p: &Program,
+        compute: &mut super::Catalog,
+    ) -> Result<(), BoxError> {
         for s in &p.elf.segments {
             if !matches!(s.kind, elf::PT_LOAD | elf::PT_SCE_RELRO) || s.filesz == 0 {
                 continue;
@@ -39,6 +53,35 @@ impl Catalog {
                     .take(64)
                     .map(u32::from_le_bytes);
                 let Some(first) = words.next() else { continue };
+                if matches!(first >> 25, 0..=2 | 0x23..=0x2a | 0x3e..=0x3f | 0x5b..=0x60 | 0x68..=0x69)
+                    && let Some((code, spv)) = compute_shader(first, words.clone())
+                {
+                    compute
+                        .entry(super::Compute {
+                            code,
+                            rsrc2: 14,
+                            mode: 0x30041,
+                            dx10: false,
+                            group_store: false,
+                            threads: [64, 1, 1],
+                            wave64: true,
+                        })
+                        .or_insert(super::Kernel {
+                            source: addr + start as u64,
+                            spv,
+                            pair: 0,
+                            raw: false,
+                            first: 0,
+                            anchor_bytes: 0,
+                            root: super::RootKind::Pointer,
+                            second: None,
+                            bytes: 1024,
+                            group_stride: 0,
+                            recipe: None,
+                            view_abi: 0,
+                        });
+                    continue;
+                }
                 if !matches!(
                     first >> 25,
                     0 | 0x11..=0x1e | 0x22 | 0x3e | 0x3f | 0x40..=0x4b | 0x58..=0x5b | 0x5f | 0x68 | 0x69 | 0x6c

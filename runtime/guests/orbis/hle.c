@@ -1841,6 +1841,8 @@ static bool start_companions(const companion_run *run, rl_ctx *c)
 static int start(companion_run *run)
 {
     const rl_orbis_program *p = run->program;
+    if (!p->gfx10 && p->kernel_count && !rl_orbis_compute_require())
+        return 64 + 9;
     if (!p->gfx10 && p->graphics_count && !rl_orbis_ci_require())
         return 64 + 9;
     if (p->gfx10 && (!rl_orbis_compute_require() || !rl_orbis_draw_require()))

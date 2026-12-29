@@ -1,4 +1,6 @@
 //! Authored Jaguar program: clear a padded linear BGRA buffer and present it through PS4 VideoOut.
+#[path = "e2e_orbis_video/compute.rs"]
+mod compute;
 #[path = "tiny/orbis_profile.rs"]
 mod orbis_profile;
 mod tiny;
