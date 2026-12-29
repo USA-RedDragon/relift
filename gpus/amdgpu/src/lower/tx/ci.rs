@@ -2,6 +2,7 @@
 //! EXEC, unlike RDNA2. Share the private wave register file and ballot
 //! accumulation, not the RDNA2 decoder or instruction definitions.
 mod buffer;
+mod compare;
 
 use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
 use crate::gfx7::{float, packed};
@@ -161,6 +162,20 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
             }
             full[dst as usize / 2] = full[src as usize / 2];
         } else if word >> 25 == 0x3e || word >> 26 == 0x34 {
+            let long = word >> 26 == 0x34;
+            let opcode = word >> 17 & if long { 511 } else { 255 };
+            if opcode & !0x67 == 0x90 {
+                let extra = if long || word & 511 == 255 {
+                    words.next()
+                } else {
+                    None
+                };
+                let target = compare::integer(&mut t, word, extra, &scalar, &vector)?;
+                scalar[target..target + 2].fill(true);
+                full[target / 2] = false;
+                full[63] = false;
+                continue;
+            }
             let next = if word >> 26 == 0x34 {
                 words.next()
             } else {

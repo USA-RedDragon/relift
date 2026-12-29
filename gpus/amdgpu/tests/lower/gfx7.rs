@@ -457,6 +457,214 @@ fn gfx7_compute_memory_boundaries() {
 }
 
 #[test]
+fn gfx7_rsrc1_contract() {
+    let gnm = include_str!("../../../../runtime/guests/orbis/gnm.c");
+    let vs = gnm
+        .split_once("{0x2c4a, ")
+        .unwrap()
+        .1
+        .split_once('}')
+        .unwrap()
+        .0
+        .parse::<u32>()
+        .unwrap();
+    let (sampled, bare) = gnm
+        .split_once("rl_orbis_pm4_reg(p, 0x2c0a) != (ps->user_sgprs ? ")
+        .unwrap()
+        .1
+        .split_once(')')
+        .unwrap()
+        .0
+        .split_once(" : ")
+        .unwrap();
+    let ps = |s: &str| {
+        let num = s.trim_end_matches('u');
+        num.strip_prefix("0x").map_or_else(
+            || num.parse::<u32>().unwrap(),
+            |hex| u32::from_str_radix(hex, 16).unwrap(),
+        )
+    };
+    for (pixel, sample, bits) in [
+        (false, false, vs),
+        (true, false, ps(bare)),
+        (true, true, ps(sampled)),
+    ] {
+        let vgprs = ((bits & 63) + 1) * 4;
+        let sgprs = (((bits >> 6) & 15) + 1) * 8;
+        for (scalar, n) in [(false, vgprs), (true, sgprs)] {
+            for k in [n - 1, n] {
+                let mut code = vec![0xbefc03ff, k];
+                if scalar {
+                    let source = if sample { 12 } else { 2 };
+                    code.extend([
+                        0xbe800380 | (source << 16),
+                        0xbe803000 | source,
+                        0x7e000200 | k,
+                    ]);
+                } else {
+                    code.extend([0x7e020280, 0x7e008501]);
+                }
+                if sample {
+                    code.extend([
+                        if scalar { 0x7e020300 } else { 0x7e020300 | k },
+                        0x7e000280,
+                        0xf09c0f00,
+                        0x00400400,
+                        0xbf8c0000,
+                        0xf800180f,
+                        0x07060504,
+                    ]);
+                } else {
+                    code.extend([
+                        if pixel { 0xf800180f } else { 0xf80008cf },
+                        if scalar { 0 } else { k * 0x01010101 },
+                    ]);
+                }
+                code.push(0xbf810000);
+                assert_eq!(
+                    lower(&code, pixel).is_ok(),
+                    k < n,
+                    "{pixel} {sample} {scalar} {k}"
+                );
+            }
+        }
+    }
+}
+#[test]
+fn gfx7_integer_cmpx_operands() {
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    for base in [0x90, 0xb0, 0xd0, 0xf0] {
+        let short = 0x7c000000 | ((base + 1) << 17);
+        let long = 0xd0000000 | ((base + 1) << 17);
+        let emit = |body: &[u32]| {
+            let mut code = vec![0x7e020204];
+            code.extend(body);
+            code.push(0xbf810000);
+            compute_wave(&code)
+        };
+        for src in [0, 2, 4, 126, 128, 192, 193, 208, 240, 247, 256] {
+            spirv_val(&emit(&[short | src]).unwrap());
+            spirv_val(&emit(&[long | 102, 0x100 | (src << 9)]).unwrap());
+        }
+        for dst in (0..=102).step_by(2).chain([106, 126]) {
+            assert!(emit(&[long | dst, 0x100 | (0x100 << 9)]).is_ok());
+        }
+        for bit in 8..17 {
+            assert!(emit(&[long | (1 << bit), 0x20100]).is_err());
+        }
+        for bit in 18..32 {
+            assert!(emit(&[long, 0x20100 | (1 << bit)]).is_err());
+        }
+        for args in [0x200ff, 0x1fe00, 2 << 9, 0x201ff] {
+            assert!(emit(&[long, args]).is_err());
+        }
+        for dst in [1, 104, 108, 124, 255] {
+            assert!(emit(&[long | dst, 0x20100]).is_err());
+        }
+        assert!(emit(&[short | 255]).is_err());
+        assert_eq!(emit(&[short | 1]).is_err(), base & 32 != 0);
+        spirv_val(&emit(&[short | 255, 0x80000000]).unwrap());
+    }
+}
+
+#[test]
+fn gfx7_integer_cmpx() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    for base in [0x90, 0xb0, 0xd0, 0xf0] {
+        for predicate in 0..8 {
+            let op = base + predicate;
+            for long in [false, true] {
+                let mut words = vec![0x7e020204, 0x7e040206, 0x7e060205, 0xbe88047e, 0xbefe0404];
+                let dst = if long { 12 } else { 106 };
+                if long {
+                    words.extend([0xd0000000 | (op << 17) | dst, 0x100 | (0x102 << 9)]);
+                } else {
+                    words.push(0x7c000500 | (op << 17));
+                }
+                words.extend([
+                    0xbe8a047e,
+                    0xbefe0408,
+                    0x7e040200 | dst,
+                    0x7e060200 | (dst + 1),
+                    0x7e08020a,
+                    0x7e0a020b,
+                    0xe0782000,
+                    0x80000200,
+                    0xbf8c0000,
+                    0xbf810000,
+                ]);
+                let spv = compute_wave(&words).unwrap();
+                spirv_val(&spv);
+                for (mask, rhs) in [
+                    (0u64, 0u32),
+                    (u64::MAX, 32),
+                    (0x8000000180000001, 0xffffffff),
+                    (0x80000000ffffffff, 31),
+                    (0x7fffffffffffffff, 0x80000000),
+                ] {
+                    let mut abi = [0; ABI_WORDS as usize];
+                    abi[..7].copy_from_slice(&[
+                        0x10000,
+                        16 << 16,
+                        64,
+                        0x77fac,
+                        mask as u32,
+                        (mask >> 32) as u32,
+                        rhs,
+                    ]);
+                    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+                    let inv = Invocation {
+                        abi,
+                        mem: vec![0xdeadbeef; 256],
+                        inputs: vec![],
+                        outputs: vec![],
+                    };
+                    let got = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                    assert_eq!(got.abi[ABI_FAULT as usize], 0);
+                    let mut expected = 0u64;
+                    for lane in 0..64u32 {
+                        let left = (mask << 32) | u64::from(lane);
+                        let right = (mask & 0xffffffff00000000) | u64::from(rhs);
+                        let order = match base {
+                            0x90 => (lane as i32).cmp(&(rhs as i32)),
+                            0xb0 => (left as i64).cmp(&(right as i64)),
+                            0xd0 => lane.cmp(&rhs),
+                            _ => left.cmp(&right),
+                        };
+                        if [
+                            false,
+                            order.is_lt(),
+                            order.is_eq(),
+                            order.is_le(),
+                            order.is_gt(),
+                            order.is_ne(),
+                            order.is_ge(),
+                            true,
+                        ][predicate as usize]
+                        {
+                            expected |= mask & (1u64 << lane);
+                        }
+                    }
+                    let lo = expected as u32;
+                    let hi = (expected >> 32) as u32;
+                    for record in got.mem.as_chunks::<4>().0 {
+                        assert_eq!(
+                            *record,
+                            [lo, hi, lo, hi],
+                            "op {op:x}, long {long}, mask {mask:x}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn gfx7_compute_masks() {
     use super::common::{Invocation, execute_module};
     use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
