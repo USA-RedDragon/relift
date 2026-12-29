@@ -12252,6 +12252,130 @@ static uint64_t scratch(void)
 }
 
 #ifndef _WIN32
+static int ajm_setup_mode;
+static int ajm_registry_case(int mode);
+static int ajm_options_case(int mode);
+
+static uint64_t ajm_opt_in_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_c = c;
+    c->r[RL_X64_RDI] = ajm_setup_mode < 0 ? ajm_registry_case(~ajm_setup_mode) : ajm_options_case(ajm_setup_mode);
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int ajm_opt_in_child(int mode)
+{
+    ajm_setup_mode = mode;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import exit_slot = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program program = make_program(segs, &exit_slot, 1, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, ajm_opt_in_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+static int ajm_registry_child(void *arg)
+{
+    return ajm_opt_in_child(~*(int *)arg);
+}
+
+static int ajm_registry_case(int mode)
+{
+    if (setenv("RELIFT_ORBIS_ASSUME", mode ? "sceAjmModuleRegister" : "sceAjmModuleRegisterOther", 1))
+        return 81;
+    uint64_t p = scratch();
+    if (!p)
+        return 82;
+    uint32_t id = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (H2("sceAjmInitialize", 0, p))
+            return 83;
+        id = rl_ld32(rl_orbis_mem(), p);
+        if (!id || H3("sceAjmModuleRegister", id, i ? 24 : 0, 0) ||
+            H3("sceAjmModuleRegister", id, i ? 0 : 24, 0))
+            return 84;
+    }
+    if (mode == 1)
+        return H3("sceAjmModuleRegister", id, 24, 0);
+    return H6("sceAjmInstanceCreate", id, 24, 1, p, 0, 0);
+}
+
+TEST(orbis_ps5_ajm_opus_registration_tracks_both_context_and_codec)
+{
+    static const char *const expected[] = {
+        "context=live codec=opus reserved=zero registered=no",
+        "context=live codec=opus reserved=zero registered=yes",
+        "sceAjmInstanceCreate: codec=opus context=live registered=yes",
+    };
+    for (int i = 0; i < 3; ++i) {
+        char out[8192];
+        CHECK_EQ(in_child(ajm_registry_child, &i, out, sizeof out), 70);
+        CHECK(strstr(out, expected[i]));
+        const char *hit = strstr(out, "sceAjmModuleRegister: assuming Opus registration as in compatibility projects, not measured on a console");
+        CHECK((hit != NULL) == (i != 0));
+        CHECK(!hit || !strstr(hit + 1, "sceAjmModuleRegister: assuming Opus registration as in compatibility projects, not measured on a console"));
+    }
+}
+
+static int ajm_options_child(void *arg)
+{
+    return ajm_opt_in_child(*(int *)arg);
+}
+
+static int ajm_options_case(int mode)
+{
+    if (setenv("RELIFT_ORBIS_ASSUME", mode && mode != 6 ? "sceAjmInitialize" : "sceAjmInitializeOther", 1))
+        return 81;
+    uint64_t p = scratch(), guard = UINT64_MAX;
+    if (!p || !rl_orbis_write(p, &guard, sizeof guard))
+        return 82;
+    if (mode == 5)
+        return H3("sceAjmModuleRegister", 0, 1, 1);
+    uint64_t opts = mode == 2 ? UINT64_C(0x8000000000000007) : mode == 3 ? 0 : UINT64_C(3) << 32;
+    if (mode >= 6) {
+        static const unsigned positions[] = { 32, 0, 31, 32, 63 };
+        opts = UINT64_C(1) << positions[mode - 6];
+    }
+    uint64_t out = mode == 3 ? 0 : mode == 4 ? UINT64_MAX : p;
+    if (H2("sceAjmInitialize", opts, out))
+        return 83;
+    uint32_t id = rl_ld32(rl_orbis_mem(), p);
+    if (!id || rl_ld32(rl_orbis_mem(), p + 4) != UINT32_MAX || H3("sceAjmModuleRegister", id, 0, 0))
+        return 84;
+    if (H2("sceAjmInitialize", opts, p) || rl_ld32(rl_orbis_mem(), p) == id)
+        return 85;
+    return 43;
+}
+
+TEST(orbis_ps5_ajm_rejects_unverified_options_even_with_permission)
+{
+    static const char *const expected[] = {
+        "options=opaque-three bits=2 output=writable",
+        "options=opaque-three bits=2 output=writable",
+        "options=other bits=4 output=writable",
+        "options=zero bits=0 output=null",
+        "options=opaque-three bits=2 output=not-writable",
+        "context=zero codec=atrac9 reserved=nonzero registered=no",
+        "options=single bits=1 bit=32 half=high output=writable",
+        "options=single bits=1 bit=0 half=low output=writable",
+        "options=single bits=1 bit=31 half=low output=writable",
+        "options=single bits=1 bit=32 half=high output=writable",
+        "options=single bits=1 bit=63 half=high output=writable",
+    };
+    for (int i = 0; i < (int)(sizeof expected / sizeof expected[0]); ++i) {
+        char out[8192];
+        CHECK_EQ(in_child(ajm_options_child, &i, out, sizeof out), 70);
+        const char *hit = strstr(out, expected[i]);
+        CHECK(hit);
+        CHECK(!strstr(out, "assuming"));
+        CHECK(!strstr(out, "8000000000000007"));
+    }
+}
+
 static uint64_t audio_out_init_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t saved = c->r[RL_X64_RSP], sp = DATA + 0x400, back = CODE + 4;
