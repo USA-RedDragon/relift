@@ -3,6 +3,37 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
+syscalls-arm	partial	350 353 354 410 411	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
+syscalls-arm64	partial	85 86 87	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
+syscalls-i386	partial	322 325 326 410 411	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
+syscalls-x86_64	partial	286 287	Linux and Android hosts use kernel timerfds. macOS and Windows return ENOSYS. WASI returns ENOSYS for creation and EBADF for settime and gettime.
+syscalls-arm	partial	351 356	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
+syscalls-mips-n32	partial	6282 6288	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
+syscalls-mips-n64	partial	5278 5284	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
+syscalls-mips-o32	partial	4319 4325	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
+syscalls-riscv32	partial	19	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
+syscalls-riscv64	partial	19	Linux and Android hosts use kernel event counters. macOS, Windows and WASI return ENOSYS.
+syscalls-arm	partial	316 317 318 360	Linux and Android hosts use kernel watches. macOS, Windows and WASI return ENOSYS.
+syscalls-arm	partial	83 331	Windows returns EPERM instead of creating a symbolic link.
+syscalls-arm	partial	85 332	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-arm64	partial	36	Windows returns EPERM instead of creating a symbolic link.
+syscalls-arm64	partial	78	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-i386	partial	83 304	Windows returns EPERM instead of creating a symbolic link.
+syscalls-i386	partial	85 305	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-mips-n32	partial	6086 6260	Windows returns EPERM instead of creating a symbolic link.
+syscalls-mips-n32	partial	6087 6261	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-mips-n64	partial	5086 5256	Windows returns EPERM instead of creating a symbolic link.
+syscalls-mips-n64	partial	5087 5257	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-mips-o32	partial	4083 4297	Windows returns EPERM instead of creating a symbolic link.
+syscalls-mips-o32	partial	4085 4298	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-ppc32	partial	83 295	Windows returns EPERM instead of creating a symbolic link.
+syscalls-riscv32	partial	36	Windows returns EPERM instead of creating a symbolic link.
+syscalls-riscv32	partial	78	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-riscv64	partial	36	Windows returns EPERM instead of creating a symbolic link.
+syscalls-riscv64	partial	78	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-x86_64	partial	88 266	Windows returns EPERM instead of creating a symbolic link.
+syscalls-x86_64	partial	89 267	The guest handles /proc/self/exe. Windows returns EINVAL for links on the host filesystem.
+syscalls-arm	partial	14 324	Windows refuses FIFO, device and socket nodes with EPERM. Before macOS 13, FIFO creation returns ENOSYS. Regular files use open.
 syscalls-mips-o32	partial	4051 4088 4103 4111 4128 4129 4303 4311 4348 4355	Only unprivileged refusal and argument validation tested. No successful privileged operations verified.
 syscalls-mips-o32	partial	4136	Personality query, flag change and restore verified. MIPS Linux32 personality translation untested.
 syscalls-mips-n32	partial	6101 6150 6158 6164 6168 6169 6266 6274 6312 6319	Only unprivileged refusal and argument validation tested. No successful privileged operations verified.
