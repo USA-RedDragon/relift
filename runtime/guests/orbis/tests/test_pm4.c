@@ -779,6 +779,76 @@ static float rectangle_sample(unsigned word)
     return value;
 }
 
+TEST(pm4_gfx10_rectangle_partial_vertex_wait)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+#include "ngg_wait.inc"
+    enum { ATTR = BASE + 0x8000, DESC = BASE + 0x8010, VERT = BASE + 0x9000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(ATTR, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    p->ordered_memory = true;
+    const uint32_t user[] = { DESC, 0, ATTR, 0 };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C8C, user, 4));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 0x4444 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    memset(g_mem, 0, sizeof g_mem);
+    const uint32_t attrs[] = { 74u << 7, 1 | (77u << 7), 2 | (64u << 7) };
+    const uint32_t desc[][4] = {
+        { VERT, 12u << 16, 3, 0x11000000 },
+        { VERT + 60, 16u << 16, 3, 0x11000000 },
+        { VERT + 36, 8u << 16, 3, 0x11000000 },
+    };
+    const float vertex[] = {
+        -.75f,.75f,.5f, .25f,.75f,.5f, -.75f,-.25f,.5f,
+        .25f,.75f, .25f,.75f, .25f,.75f,
+        1,.5f,.25f,1, 1,.5f,.25f,1, 1,.5f,.25f,1,
+    };
+    CHECK(rectangle_write(ATTR, attrs, sizeof attrs));
+    CHECK(rectangle_write(DESC, desc, sizeof desc));
+    CHECK(rectangle_write(VERT, vertex, sizeof vertex));
+    uint32_t abi[2][36] = { { DESC, 0, ATTR, 0 }, { 0 } };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_RECTANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t bytes = i < 2 ? 8 : 4;
+        d.color[i].image = (rl_orbis_attachment){ BASE + 8192 * i, 32, 32, 32 * bytes, bytes, 0, 0, 32 };
+        d.color[i].format = i < 2 ? RL_ORBIS_RG32F : RL_ORBIS_R32F;
+        d.color[i].write_mask = i < 2 ? 3 : 1;
+    }
+    uint32_t raw_bytes = 0;
+    if (!rl_orbis_draw_window(p, &k, &d, &graphics[0], abi[0], &raw_bytes))
+        fprintf(stderr, "partial-wait table: %s\n", p->error);
+    CHECK_EQ(raw_bytes, sizeof vertex);
+    rl_orbis_draw_programs programs = { graphics[0].spv, rect_frag, graphics[0].spv_bytes, sizeof rect_frag,
+                                       rl_vkdev(), abi, .raw_bytes = raw_bytes };
+    if (!rl_orbis_draw_execute(&programs, p, &k, &d)) {
+        fprintf(stderr, "partial-wait rectangle: %s\n", p->error);
+        CHECK(false);
+    }
+    for (unsigned i = 0; i < 1024; i++) {
+        bool inside = i % 32 >= 4 && i % 32 < 20 && i / 32 >= 4 && i / 32 < 20;
+        CHECK(rectangle_sample(2 * i) == (inside ? 1.0f : 0.0f));
+        CHECK(rectangle_sample(2 * i + 1) == (inside ? .5f : 0.0f));
+        CHECK(rectangle_sample(2048 + 2 * i) == (inside ? .25f : 0.0f));
+        CHECK(rectangle_sample(2048 + 2 * i + 1) == (inside ? 1.0f : 0.0f));
+        CHECK(rectangle_sample(4096 + i) == (inside ? 1.0f : 0.0f));
+        CHECK(rectangle_sample(6144 + i) == (inside ? .5f : 0.0f));
+    }
+    fprintf(stderr, "NGG partial wait rectangle device: %s\n", rl_vkdev_active_name());
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_rectangle_pixels)
 {
     CHECK(rl_orbis_draw_require());

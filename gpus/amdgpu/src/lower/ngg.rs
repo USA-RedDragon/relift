@@ -168,6 +168,14 @@ pub(super) fn lower(
         if n < skip {
             continue;
         }
+        if packed.is_some() && wave.vertices && i.name() == "S_WAITCNT" {
+            reads.wait_packed(i)?;
+            if reads.window.is_some() && !wave.position {
+                vertex.push(*i);
+                suffix = vertex.len();
+                continue;
+            }
+        }
         if o.user_sgprs != 0 && wave.vertices && !wave.position && !projected {
             if reads.window.is_none() {
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
@@ -219,7 +227,7 @@ pub(super) fn lower(
                 suffix = vertex.len();
                 continue;
             }
-            if reads.consume(i, &mut defined)? {
+            if !(packed.is_some() && i.raw[0] == 0xf80008cf) && reads.consume(i, &mut defined)? {
                 vertex.push(*i);
                 suffix = vertex.len();
                 continue;
@@ -259,10 +267,12 @@ pub(super) fn lower(
                     && !wave.position
                     && i.raw[1].to_le_bytes().iter().all(|&s| defined[s as usize]) =>
             {
+                reads.check_export(i)?;
                 wave.position = true;
                 vertex.push(*i);
             }
             "EXP" if wave.position && !wave.layer && i.raw[0] & !0x1ff == 0xf8000200 => {
+                reads.check_export(i)?;
                 let index = i.raw[0] >> 4 & 31;
                 let mask = i.raw[0] & 15;
                 if mask == 0

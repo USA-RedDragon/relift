@@ -597,6 +597,59 @@ fn ngg_rejects_missing_repeated_or_out_of_range_attribute_words() {
     assert!(error.contains("requires one to four fetches"), "{error}");
 }
 
+fn table_with_partial_wait() -> Vec<u32> {
+    let mut code = table_program();
+    code[64] = (code[64] & !0xff00) | 0x0900;
+    code[90] = (code[90] & !0xff00) | 0x0600;
+    code[116] &= !0xff00;
+    let mut code = code[..117].to_vec();
+    code.extend([
+        0xbf8c3f72, 0xf80008cf, 0x0f0b0a09, 0xbf8c3f70, 0xf800020f, 0x03020100, 0xf8000213,
+        0xffff0706, 0xbf810000,
+    ]);
+    code
+}
+
+#[test]
+fn ngg_table_partial_vector_wait() {
+    let mut code = table_with_partial_wait();
+    let partial = ngg_catalog(&code, 4, 2).unwrap();
+    let mut fixture = ngg_catalog(&code, 4, 2).unwrap();
+    fixture.entries.retain(|k, _| k.wave == 32);
+    let mut row = String::new();
+    fixture.emit(&mut row).unwrap();
+    assert_eq!(
+        row,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_wait.inc")
+    );
+    let mut no_load_wait = code.clone();
+    no_load_wait.insert(14, 0xbf8cff0f);
+    let exp_only = ngg_catalog(&no_load_wait, 4, 2).unwrap();
+    assert!(partial.entries.values().eq(exp_only.entries.values()));
+    code[117] = 0xbf8c3f71;
+    let earlier = ngg_catalog(&code, 4, 2).unwrap();
+    code[117] = 0xbf8c3f70;
+    let full = ngg_catalog(&code, 4, 2).unwrap();
+    assert!(partial.entries.values().eq(earlier.entries.values()));
+    assert!(partial.entries.values().eq(full.entries.values()));
+    for (at, value) in [
+        (117, 0xbf8c3f73),
+        (117, 0xbf8cff0f),
+        (119, 0x0f0b0a06),
+        (120, 0xbf800000),
+    ] {
+        let mut early = table_with_partial_wait();
+        early[at] = value;
+        let error = ngg_catalog(&early, 4, 2)
+            .err()
+            .expect("pending vector load");
+        assert!(
+            error.contains("NGG missing memory wait"),
+            "word {at}: {error}"
+        );
+    }
+}
+
 #[test]
 fn ngg_table_permutations() {
     let fields = [
