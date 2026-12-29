@@ -161,7 +161,7 @@ static void begin(rl_nds *m, uint8_t cnt, uint64_t now)
     if (!(cnt & CNT_ERROR)) {
         if (cnt & CNT_START) {
             c->started = true;
-            c->present = nds_camera_select(m, c->data) || (c->data >> 1) == BPTWL;
+            c->present = nds_camera_select(m, c->data) || (c->data & 0xFEu) == BPTWL;
             c->indexed = false;
             c->ack = c->present;
         } else if (!c->started || !c->present) {

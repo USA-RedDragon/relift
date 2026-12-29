@@ -693,6 +693,84 @@ fn read_peeks(stdout: &str, addresses: &[u32]) -> Vec<u32> {
         .collect()
 }
 
+const BPTWL_ARM7_C: &str = r#"
+#define R8(a) (*(volatile unsigned char *)(a))
+#define R16(a) (*(volatile unsigned short *)(a))
+#define R32(a) (*(volatile unsigned *)(a))
+
+static unsigned transfer(unsigned op, unsigned data)
+{
+    R16(0x04004500) = (unsigned short)(((op | 0x80) << 8) | data);
+    while (R8(0x04004501) & 0x80)
+        ;
+    return R16(0x04004500);
+}
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    const unsigned write_address = transfer(2, 0x4a);
+    const unsigned index = transfer(0, 0x02);
+    const unsigned read_address = transfer(2, 0x4b);
+    const unsigned value = transfer(0x21, 0);
+    const unsigned absent0 = transfer(2, 0x94);
+    transfer(1, 0);
+    const unsigned absent1 = transfer(2, 0x95);
+    transfer(1, 0);
+    const unsigned absent2 = transfer(2, 0xa0);
+    transfer(1, 0);
+    R32(0x02100080) = 0x42505457;
+    R32(0x02100084) = ((write_address >> 12) & 1) | ((index >> 11) & 2) | ((read_address >> 10) & 4);
+    R32(0x02100088) = value & 255;
+    R32(0x0210008c) = ((absent0 >> 12) & 1) | ((absent1 >> 11) & 2) | ((absent2 >> 10) & 4);
+    R16(0x040001c0) = 0x8800;
+    R16(0x040001c2) = 0;
+    while (R16(0x040001c0) & 0x80)
+        ;
+    R16(0x040001c0) = 0x8000;
+    R16(0x040001c2) = 0x40;
+    for (;;)
+        R8(0x04000301) = 0x80;
+}
+"#;
+
+#[test]
+fn dsi_bptwl_wire_address_from_lifted_arm7() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi-bptwl-wire");
+    let (project, cache) =
+        dsi_project_sources(&root, 2, DSI_ARM9_C, BPTWL_ARM7_C, &CAMERA_PEEKS, false);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 3 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let out = relift_proc::command(root.join("cache/projects/sample/build/host/sample"))
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "2000000",
+            "--console",
+            "dsi",
+        ])
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(stderr.contains("unfound 0"), "{stderr}");
+    assert_eq!(
+        read_peeks(&stdout, &CAMERA_PEEKS),
+        [0x4250_5457, 7, 0x50, 0]
+    );
+}
+
 const CAMERA_ARM9_C: &str = r#"
 #define R16(a) (*(volatile unsigned short *)(a))
 #define R32(a) (*(volatile unsigned *)(a))
@@ -1184,7 +1262,7 @@ __attribute__((noinline)) static unsigned command(unsigned cmd, unsigned arg)
 
 __attribute__((section(".text.start"), noreturn)) void _start(void)
 {
-    R16(0x04004500) = 0x8294;
+    R16(0x04004500) = 0x824a;
     while (R8(0x04004501) & 0x80) ;
     R16(0x04004500) = 0x8030;
     while (R8(0x04004501) & 0x80) ;

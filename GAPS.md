@@ -550,6 +550,8 @@ The separate `dsiware.tmd` row remains partial: clear boot-content selection doe
 
 #### DSi device compatibility and timing (large, needs hardware)
 
+- BPTWL uses wire bytes `0x4A` (write) and `0x4B` (read), not `0x94`/`0x95`, as documented in [GBATEK](https://problemkaputt.de/gbatek.htm#dsii2cdevice4ahbptwlchip) and used by [Calico](https://github.com/devkitPro/calico/blob/master/source/nds/arm7/i2c.twl.c#L66-L79). The v3 console journal recorded an ACK for the write address, the index byte, and the repeated-start read address. It halted during cleanup and recorded no version value. Emulator tests check the indexed read and absent-address rejection; those do not establish the physical byte timing or results for the other devices.
+
 - Missing: measured timing and reset effects for DSi device behavior. The runtime boots DSi-mode code and models extended memory, NDMA, storage, camera and other devices. Bus stalls, clock transitions, slot IRQ edges, camera FIFO and trim timing, and DSP host-port timing remain incomplete. The DSi runs recognized, ahead-of-time lifted Teak uploads. Serial master transfers model completion and overrun, but there is no SIO peer or RX readback, and the TX payload is not stored.
 - DSP AHBM: Relift carries out bursts across a 1 KiB boundary as one burst; libteak avoids crossings, and the DSi's behavior on a violation is unknown.
 - `sdmmc.cmd.general`: CMD7 select is R1b. GBATEK documents optional DAT0 busy, depending on the prior state, but no duration for the DSi media. The model distinguishes the response type and state change without adding an artificial busy pulse. Physical busy assertion and release remain unmeasured.

@@ -55,7 +55,7 @@ static uint32_t i2c(ndst *t, uint8_t cnt, uint8_t data)
 /** @brief Writes BPTWL register reg: the address byte with a start, the index, the data with a stop. */
 static void bptwl_write(ndst *t, uint8_t reg, uint8_t v)
 {
-    CHECK(i2c(t, START, 0x94) & ACK << 8);
+    CHECK(i2c(t, START, 0x4A) & ACK << 8);
     CHECK(i2c(t, 0, reg) & ACK << 8);
     CHECK(i2c(t, STOP, v) & ACK << 8);
 }
@@ -63,17 +63,31 @@ static void bptwl_write(ndst *t, uint8_t reg, uint8_t v)
 /** @brief Reads BPTWL register reg: write the index, then a start in the read direction and one byte with the last-byte ack and a stop. */
 static uint8_t bptwl_read(ndst *t, uint8_t reg)
 {
-    i2c(t, START, 0x94);
-    i2c(t, STOP, reg);
-    i2c(t, START, 0x95);
+    i2c(t, START, 0x4A);
+    i2c(t, 0, reg);
+    i2c(t, START, 0x4B);
     return (uint8_t)i2c(t, READ | STOP, 0);
+}
+
+TEST(i2c_bptwl_wire_address_and_repeated_start)
+{
+    ndst *t = dsi();
+    static const uint8_t absent[] = {0x40, 0x41, 0x94, 0x95, 0xA0, 0xA1, 0xE0, 0xE1};
+    for (unsigned i = 0; i < sizeof absent; ++i) {
+        CHECK(!(i2c(t, START, absent[i]) & ACK << 8));
+        i2c(t, STOP, 0);
+    }
+    CHECK(i2c(t, START, 0x4A) & ACK << 8);
+    CHECK(i2c(t, 0, 0x02) & ACK << 8);
+    CHECK(i2c(t, START, 0x4B) & ACK << 8);
+    CHECK_EQ(i2c(t, READ | STOP, 0) & 0xFF, 0x50);
 }
 
 TEST(i2c_reads_the_bptwl_version_byte_by_byte)
 {
     ndst *t = dsi();
     CHECK_EQ(r7(t, I2C, 2), 0);
-    w7(t, I2C, 2, 0x94u | (START | GO) << 8);
+    w7(t, I2C, 2, 0x4Au | (START | GO) << 8);
     CHECK(r7(t, I2C, 2) & GO << 8);
     advance(t, 1000);
     CHECK(r7(t, I2C, 2) & GO << 8);
@@ -82,7 +96,7 @@ TEST(i2c_reads_the_bptwl_version_byte_by_byte)
     CHECK(!(v & GO << 8));
     CHECK(v & ACK << 8);
     CHECK(i2c(t, 0, 0x00) & ACK << 8);
-    CHECK(i2c(t, START, 0x95) & ACK << 8);
+    CHECK(i2c(t, START, 0x4B) & ACK << 8);
     v = i2c(t, READ | STOP, 0);
     CHECK_EQ(v & 0xFF, 0x33);
     CHECK(!(v & GO << 8));
@@ -91,9 +105,9 @@ TEST(i2c_reads_the_bptwl_version_byte_by_byte)
 TEST(i2c_reads_step_the_index_and_reserved_registers_read_5a)
 {
     ndst *t = dsi();
-    CHECK(i2c(t, START, 0x94) & ACK << 8);
+    CHECK(i2c(t, START, 0x4A) & ACK << 8);
     CHECK(i2c(t, 0, 0x01) & ACK << 8);
-    CHECK(i2c(t, START, 0x95) & ACK << 8);
+    CHECK(i2c(t, START, 0x4B) & ACK << 8);
     CHECK_EQ(i2c(t, READ | ACK, 0) & 0xFF, 0x00);
     CHECK_EQ(i2c(t, READ | ACK, 0) & 0xFF, 0x50);
     CHECK_EQ(i2c(t, READ | ACK, 0) & 0xFF, 0x5A);
@@ -110,14 +124,14 @@ TEST(i2c_does_not_acknowledge_absent_devices_and_cameras)
         v = i2c(t, STOP, 0x00);
         CHECK(!(v & ACK << 8));
     }
-    CHECK(i2c(t, START, 0x94) & ACK << 8);
+    CHECK(i2c(t, START, 0x4A) & ACK << 8);
     CHECK(i2c(t, STOP, 0x00) & ACK << 8);
 }
 
 TEST(i2c_byte_interrupt_sets_if2_bit_13_when_enabled)
 {
     ndst *t = dsi();
-    i2c(t, START, 0x94);
+    i2c(t, START, 0x4A);
     CHECK_EQ(r7(t, IF2, 4) & 0x2000, 0);
     i2c(t, STOP | IRQ, 0x00);
     CHECK_EQ(r7(t, IF2, 4) & 0x2000, 0x2000);
@@ -269,11 +283,11 @@ TEST(i2c_registers_close_with_scfg_ext7_bit_22_and_in_ds_mode)
 {
     ndst *t = dsi();
     rl_nds_dsi_set_ext(t->m, 0x8307F100u, 0x93FFFB06u & ~(1u << 22));
-    w7(t, I2C, 2, 0x94u | (START | GO) << 8);
+    w7(t, I2C, 2, 0x4Au | (START | GO) << 8);
     advance(t, 2000);
     CHECK_EQ(r7(t, I2C, 2), 0);
     t = ds();
-    w7(t, I2C, 2, 0x94u | (START | GO) << 8);
+    w7(t, I2C, 2, 0x4Au | (START | GO) << 8);
     CHECK_EQ(r7(t, I2C, 2), 0);
 }
 
@@ -1045,7 +1059,7 @@ TEST(console_id_is_relifts_own_value_gated_by_scfg_rom_bit_10_and_arm7_only)
 TEST(ds_mode_answers_zero_to_all_of_them_and_ignores_writes)
 {
     ndst *t = ds();
-    w7(t, I2C, 2, 0x94u | (START | GO) << 8);
+    w7(t, I2C, 2, 0x4Au | (START | GO) << 8);
     w7(t, MIC_CNT, 2, 0x8000);
     w7(t, SNDEXCNT, 2, 0x8000);
     w7(t, GPIO, 4, 0xFFFFFFFFu);

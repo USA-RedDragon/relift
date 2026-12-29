@@ -28,7 +28,7 @@ static uint32_t io_command(ndst *t, uint16_t command, uint32_t arg)
 static ndst *selected_sdio(void)
 {
     ndst *t = ports();
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -98,7 +98,7 @@ TEST(dsi_sdio_host_irq_mask_ignores_reserved_bits_and_preserves_other_lanes)
 TEST(dsi_sdio_clock_masks_reserved_bits_and_freezes_invalid_dividers)
 {
     ndst *t = ports();
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -123,7 +123,7 @@ TEST(dsi_sdio_no_radio_before_power_then_cmd5_and_cmd52)
     ndst *t = ports();
     w7(t, SDIO + 0x24, 2, 0x100);
     CHECK_EQ(io_command(t, 5, 0), 0);
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < 3; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -166,7 +166,7 @@ TEST(dsi_sdio_no_radio_before_power_then_cmd5_and_cmd52)
 TEST(dsi_sdio_cmd53_infinite_blocks_stop_on_host_count)
 {
     ndst *t = ports();
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < 3; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -205,7 +205,7 @@ TEST(dsi_sdio_cmd53_infinite_blocks_stop_on_host_count)
 TEST(dsi_sdio_cmd53_rearms_ndma_for_each_block)
 {
     ndst *t = ports();
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < 3; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -247,7 +247,7 @@ TEST(dsi_sdio_four_bit_interrupts_only_at_allowed_block_gaps)
     } cases[] = {{4, false, true}, {1, true, true}, {2, true, false}, {2, true, true}, {0, true, true}};
     for (unsigned j = 0; j < sizeof cases / sizeof cases[0]; j++) {
         ndst *t = ports();
-        static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+        static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
         for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; i++) {
             w7(t, I2C, 2, enable[i]);
             ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -291,7 +291,7 @@ TEST(dsi_sdio_four_bit_interrupts_only_at_allowed_block_gaps)
 TEST(dsi_sdio_data1_mailbox_is_independent_from_host_irq)
 {
     ndst *t = ports();
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < 3; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -349,7 +349,7 @@ static unsigned read_function(ndst *t, unsigned fn, unsigned address)
 TEST(dsi_sdio_ar6002_function_zero_registers_and_cis)
 {
     ndst *t = ports();
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < sizeof enable / sizeof enable[0]; ++i) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
@@ -483,7 +483,7 @@ static void offline_htc_wmi_session(bool replace_mac)
     for (unsigned i = 0; i < sizeof mac; ++i)
         mac[i] = calibration_byte(t, i + 1 < sizeof mac, 0);
     CHECK_EQ(memcmp(mac, replace_mac ? alternate : generated, sizeof mac), 0);
-    static const uint16_t enable[] = {0x8294, 0x8030, 0x8110};
+    static const uint16_t enable[] = {0x824A, 0x8030, 0x8110};
     for (unsigned i = 0; i < 3; i++) {
         w7(t, I2C, 2, enable[i]);
         ndst_both(t, rl_sched_now(t->k[RL_NDS_ARM7]) + 2000);
