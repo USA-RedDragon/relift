@@ -672,6 +672,13 @@ TEST(orbis_graphics_exact_variants)
         CHECK(reason && strstr(reason, invalid[i].field) && !pair.vertex && !pair.pixel);
         set(p, reg, value);
     }
+    set(p, 0xA2D5, passthrough & ~0x10u);
+    program.gfx10 = false;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "not a GFX10 draw") && !pair.vertex && !pair.pixel);
+    program.gfx10 = true;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "VGT_SHADER_STAGES_EN=0x02402000 ES_EN=0") && !pair.vertex && !pair.pixel);
     const unsigned forbidden[] = { 0, 2, 3, 4, 5, 13, 19, 20, 25, 26 };
     for (size_t i = 0; i < sizeof forbidden / sizeof *forbidden; i++) {
         set(p, 0xA2D5, passthrough ^ (1u << forbidden[i]));

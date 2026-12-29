@@ -6396,6 +6396,44 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(g_data + 0xD00, vertices, sizeof vertices);
         uint32_t direct[] = { 0xC0097600, 0x8B, (3u << 16) | 16, DATA + 0xD00, 0, 48, 0x30000000,
                               DATA + 0xD30, 0, 48, 0x30000000 };
+        /** @brief Only the final indexed triangle covers pixels. Change ES_EN alone. */
+        uint16_t indices[31] = { 0xFFFF };
+        indices[29] = 1;
+        indices[30] = 2;
+        memcpy(g_data + 0xD80, indices, sizeof indices);
+        uint32_t merged[] = {
+            0xC0016900, 0x2D5, 0x02002010, 0xC0017900, 0x25B, 0x8040,
+            0xC0016900, 0x1FF, 64, 0xC0016900, 0x291, 0x10020040,
+            0xC0017A00, 0x20000243, 0, 0xC0012600, DATA + 0xD80, 0,
+            0xC0001300, 31, 0xC0033500, 31, 1, 30, 0,
+        };
+        uint32_t merged_count = flat_count + (sizeof direct + sizeof merged) / 4 - 3;
+        memcpy(g_data + (DCB - DATA) + 8, &merged_count, 4);
+        memcpy(regs, direct, sizeof direct);
+        memcpy(regs + sizeof direct + sizeof merged, commands + prefix + 3, 32);
+        raw[0].wave_size = 64;
+        for (unsigned i = 0; i < 2; ++i) {
+            merged[2] = i ? 0x02002000 : 0x02002010;
+            memcpy(regs + sizeof direct, merged, sizeof merged);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "merged NGG %#x: %s", merged[2], out);
+            CHECK_EQ(rc, 33);
+            fprintf(stderr, "merged NGG %#x: exact RGBA8 and fence\n", merged[2]);
+        }
+        static const struct { uint32_t stages; const char *reason; } blocked[] = {
+            { 0x02002008, "VGT_SHADER_STAGES_EN=0x02002008 ES_EN=1" },
+            { 0x02082000, "VGT_SHADER_STAGES_EN=0x02082000 ES_EN=0" },
+            { 0x02002004, "VGT_SHADER_STAGES_EN=0x02002004 ES_EN=0" },
+            { 0x02002020, "VGT_SHADER_STAGES_EN=0x02002020 ES_EN=0" },
+        };
+        for (unsigned i = 0; i < sizeof blocked / sizeof *blocked; ++i) {
+            merged[2] = blocked[i].stages;
+            memcpy(regs + sizeof direct, merged, sizeof merged);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, blocked[i].reason));
+        }
+        raw[0].wave_size = 32;
         uint32_t direct_count = flat_count + sizeof direct / 4;
         memcpy(g_data + (DCB - DATA) + 8, &direct_count, 4);
         memcpy(regs, direct, sizeof direct);

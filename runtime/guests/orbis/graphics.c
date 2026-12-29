@@ -199,8 +199,6 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         issue(pair, "SPI_SHADER_Z_FORMAT");
     if (!ps && rl_orbis_pm4_reg(p, 0xA2E5))
         issue(pair, "VGT_STRMOUT_CONFIG");
-    if (!ps && (stages & ~0xE78000u) != (ngg ? 0x02002010u : 0))
-        issue(pair, "VGT_SHADER_STAGES_EN");
     const rl_orbis_graphics *found = NULL;
     unsigned different = 0, candidates = 0;
     for (size_t i = 0; program->graphics && i < program->graphics_count; i++) {
@@ -226,6 +224,17 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             issue(pair, "ambiguous AOT shader");
         candidates++;
         found = v;
+    }
+    /** @brief PS5 AGC shader specials also select ES_STAGE_OFF for a merged
+     * vertex passthrough. This is a compatibility inference, not a general
+     * equivalence with the ES_STAGE_REAL used by Mesa d31140da. */
+    uint32_t launch = stages & ~0xE78000u;
+    bool merged = ngg && launch == 0x02002000u && candidates == 1 &&
+                  (found->requirements & RL_ORBIS_GS_VERTEX_PASSTHROUGH);
+    if (!ps && !merged && launch != (ngg ? 0x02002010u : 0)) {
+        char field[64];
+        snprintf(field, sizeof field, "VGT_SHADER_STAGES_EN=0x%08x ES_EN=%u", stages, (stages >> 3) & 3);
+        issue(pair, field);
     }
     if (candidates == 1 && users <= 32) {
         if (ps)
