@@ -476,6 +476,42 @@ TEST(machine_controller_port_reads_the_buttons_active_low)
     CHECK_EQ(sms_in(&m, 0xDD, 0), 0xFF);
 }
 
+TEST(machine_player_one_joypad_keeps_each_active_low_pin_independent)
+{
+    const sms_system systems[] = {SMS_SYSTEM_MS, SMS_SYSTEM_GG, SMS_SYSTEM_GG_MS};
+    const uint32_t masks[] = {SMS_BUTTON_UP, SMS_BUTTON_DOWN, SMS_BUTTON_LEFT, SMS_BUTTON_RIGHT,
+                              SMS_BUTTON_1, SMS_BUTTON_2};
+    for (unsigned system = 0; system < sizeof systems / sizeof *systems; ++system) {
+        boot(systems[system], SMS_MAPPER_SEGA, 0x8000);
+        CHECK_EQ(sms_in(&m, 0xdc, 0), 0xff);
+        for (unsigned pin = 0; pin < sizeof masks / sizeof *masks; ++pin) {
+            m.buttons = masks[pin];
+            uint8_t want = (uint8_t)(0xffu ^ (1u << pin));
+            CHECK_EQ(sms_in(&m, 0xdc, 0), want);
+            CHECK_EQ(sms_in(&m, 0xc0, 0), want);
+            CHECK_EQ(sms_in(&m, 0xfe, 0), system == 0 ? want : 0xff);
+            m.buttons = 0;
+            CHECK_EQ(sms_in(&m, 0xdc, 0), 0xff);
+        }
+        m.buttons = SMS_BUTTON_DOWN | SMS_BUTTON_LEFT | SMS_BUTTON_1 | SMS_BUTTON_2;
+        CHECK_EQ(sms_in(&m, 0xdc, 0), 0xc9);
+    }
+}
+
+TEST(machine_sms_controller_tr_direction_can_override_the_second_button)
+{
+    boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);
+    m.buttons = SMS_BUTTON_2;
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0xdf);
+    sms_out(&m, 0x3f, 0xfe, 0);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0xff);
+    m.buttons = 0;
+    sms_out(&m, 0x3f, 0xee, 0);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0xdf);
+    sms_out(&m, 0x3f, 0xff, 0);
+    CHECK_EQ(sms_in(&m, 0xdc, 0), 0xff);
+}
+
 TEST(machine_game_gear_start_reads_through_port_0)
 {
     boot(SMS_SYSTEM_GG, SMS_MAPPER_SEGA, 0x8000);

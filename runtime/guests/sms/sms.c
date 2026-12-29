@@ -790,7 +790,7 @@ static void msx_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
 /**
  * @brief Read the guest bus, including region signals, clocked VDP ports, and FM control.
  * coverage: sms/modes sys.region.master sys.region.game sys.tvtype.scanline sys.tvtype.frame snd.fm.detect
- * coverage: sms/registers 0xF2:bits
+ * coverage: sms/registers 0xF2:bits pad:joypad 0xDC:bits
  */
 uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
 {

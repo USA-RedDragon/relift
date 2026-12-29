@@ -13,6 +13,7 @@ modes	partial	vdp.sprites.parse	ordered admission, terminators and overflow are 
 modes	partial	sys.bios	a BIOS image can run as the BIOS (mapper = bios); the usual start skips it to the post-BIOS state
 modes	partial	snd.fm.detect	repeated low-bit readback distinguishes the modeled Japanese Master System from export SMS and Game Gear; the Mark III external FM unit is not modeled
 modes	partial	snd.mute	all four Japanese Master System mixes are verified; the Mark III external FM unit is not modeled
+registers	partial	0xDC:bits	all six port A bits and the Master System TR override are verified; standalone Master System port B is not routed
 registers	partial	0xF2:bits	low-bit FM detection and all four Japanese mixes are verified; the upper C-Sync counter phase and external FM unit are unverified
 registers	n/a	vdp:r11 vdp:r12 vdp:r13 vdp:r14 vdp:r15	unused by the spec; writes are ignored
 registers	partial	tms:vramsize	the bit is stored; VRAM is always 16 KiB addressed as the SG-1000 wires it
