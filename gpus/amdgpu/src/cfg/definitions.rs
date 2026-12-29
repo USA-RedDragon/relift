@@ -171,6 +171,32 @@ fn compute_masks_do_not_preserve_a_vector_definition_across_exec_writes() {
     }
 }
 
+#[test]
+fn compute_saveexec_effects() {
+    for op in (36..=43).chain(55..=56).chain(60..=69) {
+        let g = Graph::decode(Isa::Ps5, &[0xbe90_0008 | op << 8, 0xbf81_0000]).unwrap();
+        let defs = Definitions::analyze_compute_origins(&g).unwrap();
+        let wide = op < 60;
+        assert_eq!(defs.before(1, Slot::Scalar(16)), Write { node: 0, word: 0 });
+        assert_eq!(
+            defs.before(1, Slot::Scalar(17)),
+            if wide {
+                Write { node: 0, word: 1 }
+            } else {
+                Entry
+            }
+        );
+        assert_eq!(defs.before(1, Slot::Scalar(126)), Unknown);
+        assert_eq!(
+            defs.before(1, Slot::Scalar(127)),
+            if wide { Unknown } else { Entry }
+        );
+        assert_eq!(defs.before(1, Slot::Scc), Write { node: 0, word: 0 });
+        assert_eq!(defs.before(1, Slot::Scalar(8)), Entry);
+    }
+    assert_eq!(saveexec_words("S_FUTURE_SAVEEXEC_B64"), None);
+}
+
 fn known_exec(state: &State) -> bool {
     state[126..128]
         .iter()
@@ -299,6 +325,30 @@ fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
     true
 }
 
+fn saveexec_words(name: &str) -> Option<usize> {
+    let (op, width) = name.split_once("_SAVEEXEC_")?;
+    if !matches!(
+        op,
+        "S_AND"
+            | "S_OR"
+            | "S_XOR"
+            | "S_ANDN2"
+            | "S_ORN2"
+            | "S_NAND"
+            | "S_NOR"
+            | "S_XNOR"
+            | "S_ANDN1"
+            | "S_ORN1"
+    ) {
+        return None;
+    }
+    match width {
+        "B32" => Some(1),
+        "B64" => Some(2),
+        _ => None,
+    }
+}
+
 fn transfer(
     state: &mut State,
     node: usize,
@@ -310,7 +360,16 @@ fn transfer(
     let ps5_compute = compute && i.isa == Isa::Ps5;
     let name = i.name();
     let write = Write { node, word: 0 };
+    let saved_words = if ps5_compute {
+        saveexec_words(name).unwrap_or(0)
+    } else {
+        0
+    };
     match name {
+        _ if saved_words != 0 => {
+            state[126..126 + saved_words].fill(Unknown);
+            state[SCC] = write;
+        }
         "S_ENDPGM" | "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH" | "EXP" => return,
         "S_SENDMSG" if i.raw[0] & 0xffff == 9 => return,
         "V_CMP_EQ_F32" => return compare(state, node, i, size),
@@ -339,10 +398,6 @@ fn transfer(
         }
         "S_BUFFER_LOAD_DWORD" | "S_BUFFER_LOAD_DWORDX2" | "S_BUFFER_LOAD_DWORDX4"
             if ps5_compute => {}
-        "S_AND_SAVEEXEC_B64" if ps5_compute => {
-            state[126..128].fill(Unknown);
-            state[SCC] = write;
-        }
         "S_ANDN2_B64" | "S_NAND_B64" | "S_NOT_B64" if ps5_compute => state[SCC] = write,
         "S_MOV_B32"
         | "S_MOV_B64"

@@ -1904,6 +1904,53 @@ fn indexed_user_buffer_real_register_offset() {
 }
 
 #[test]
+fn indexed_user_buffer_real_saveexec() {
+    for (wide, name) in [(false, "save32"), (true, "save64")] {
+        let mut code = vec![
+            0xe030_2000,
+            0x8000_0400,
+            0xbe94_0304,
+            0xbe95_0305,
+            0xbe96_0306,
+            0xbe97_0307,
+            0xbf8c_0000,
+            0xbefe_03c5,
+        ];
+        if wide {
+            code.push(0xbeff_03c5);
+        }
+        let at = code.len();
+        code.extend([
+            0xbe90_2881,
+            0x8512_8081,
+            0x3a08_0810,
+            0x3a08_0812,
+            0xe070_2000,
+            0x8005_0400,
+            0xbf81_0000,
+        ]);
+        let (_, ins) = reachable(&bytes(&code)).unwrap();
+        assert!(ins.iter().any(|i| i.name() == "S_ORN2_SAVEEXEC_B64"));
+        indexed_wave_catalog(
+            &code,
+            0x90,
+            "BUFFER_STORE_DWORD",
+            name,
+            if wide { 64 } else { 32 },
+            wide,
+        );
+        for bad in [0xbe94_2881, 0xbe96_2881] {
+            code[at] = bad;
+            let (_, ins) = reachable(&bytes(&code)).unwrap();
+            assert!(matches!(
+                indexed_buffer::prove(&ins, 8),
+                Err("indexed_vsharp_modified_tuple")
+            ));
+        }
+    }
+}
+
+#[test]
 fn indexed_user_buffer_real_dpp() {
     for (wide, control, name) in [(false, 0x3b01_0104, "dpp32"), (true, 0xdb0d_0104, "dpp64")] {
         let mut code = vec![

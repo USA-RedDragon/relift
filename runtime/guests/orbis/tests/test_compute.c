@@ -2276,6 +2276,22 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_save32_code
+#define spv0 indexed_save32_spv
+#define kernels indexed_save32
+#include "compute_indexed_save32.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_save64_code
+#define spv0 indexed_save64_spv
+#define kernels indexed_save64
+#include "compute_indexed_save64.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2299,6 +2315,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
         (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
+    bool save = k.code == indexed_save32_code || k.code == indexed_save64_code;
     bool dpp = k.code == indexed_dpp32_code || k.code == indexed_dpp64_code;
     bool dynamic = k.code == indexed_register_code || dpp;
     bool shifted = k.code == indexed_shifted_code || dynamic;
@@ -2324,7 +2341,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         }
         users = 13;
     }
-    if (dpp) {
+    if (dpp || save) {
         words[5] = (uint32_t)(second >> 32) | (4u << 16);
         words[6] = k.threads[0];
     }
@@ -2385,9 +2402,12 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         } else {
             CHECK(ok);
             CHECK(!p->error[0]);
-            for (unsigned i = 0; i < (dpp ? k.threads[0] : 3); ++i) {
+            for (unsigned i = 0; i < (dpp || save ? k.threads[0] : 3); ++i) {
                 size_t x = a + 6 * i, y = b + 4 * i;
-                if (dpp) {
+                if (save) {
+                    if (i == 0 || i == 2 || i == 34)
+                        expected[b + i] = (i == 0 ? expected[a] : 0u) ^ UINT32_C(0xfffffffb) ^ 1u;
+                } else if (dpp) {
                     uint32_t scalar_value = expected[b + 67];
                     uint32_t value = (i < 2 ? expected[x] : 0) ^ scalar_value;
                     bool enabled = (i % 32 != 2) && (i % 16 / 4 != 2) && (!k.wave64 || i / 16 != 1);
@@ -2465,6 +2485,9 @@ COMPUTE_INDEXED_CASE(register_high, register, 14)
 
 COMPUTE_INDEXED_CASE(dpp32, dpp32, 0)
 COMPUTE_INDEXED_CASE(dpp64, dpp64, 0)
+
+COMPUTE_INDEXED_CASE(save32, save32, 0)
+COMPUTE_INDEXED_CASE(save64, save64, 0)
 
 #undef COMPUTE_INDEXED_CASE
 
