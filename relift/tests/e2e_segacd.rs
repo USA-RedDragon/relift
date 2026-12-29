@@ -116,6 +116,7 @@ enum SubTableFixture {
     Command,
     UnknownCount,
     UnknownSource,
+    FontMirror,
     Overwrite,
     MainOverwrite,
 }
@@ -132,6 +133,9 @@ fn sub_built_call_table_firmware(case: SubTableFixture) -> Vec<u8> {
         init.extend([0x7000, 0x3039, 0x00ff, 0x8010, 0x5640]);
     } else {
         init.push(0x7003);
+    }
+    if case == SubTableFixture::FontMirror {
+        init.extend([0x33fc, 0x1234, 0x00ff, 0x824e]);
     }
     if case == SubTableFixture::UnknownSource {
         init.extend([0x7200, 0x3238, 0x4010, 0xd4c1]);
@@ -247,6 +251,7 @@ fn sega_cd_refuses_unproved_or_overwritten_sub_call_entries() {
         (1, SubTableFixture::UnknownSource, "unresolved"),
         (2, SubTableFixture::Overwrite, "changed"),
         (3, SubTableFixture::MainOverwrite, "changed"),
+        (4, SubTableFixture::FontMirror, "unresolved"),
     ] {
         let firmware = root.join(format!("authored-table-{i}.bin"));
         relift_cache::write_if_changed(&firmware, &sub_built_call_table_firmware(case)).unwrap();
@@ -318,6 +323,14 @@ raise SystemExit(probe.main())
         );
         assert!(report.contains("pass\t0\n"), "{report}");
         match case {
+            SubTableFixture::FontMirror => {
+                assert!(
+                    report.contains("table_boundary\tunmodeled device write\n"),
+                    "{report}"
+                );
+                assert!(report.contains("table_device\tfont\n"), "{report}");
+                assert!(!report.contains("824e") && !report.contains("1234"));
+            }
             SubTableFixture::UnknownCount => {
                 assert!(
                     report.contains("table_boundary\thardware or external input\n"),

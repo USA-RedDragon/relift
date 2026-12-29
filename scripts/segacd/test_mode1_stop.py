@@ -35,6 +35,16 @@ class StopTest(unittest.TestCase):
         changed = raw.replace(b"unresolved", b"changed")
         self.assertEqual(stop_lines(changed, table=record), stop_lines(changed))
 
+    def test_table_device_requires_a_known_class_and_matching_boundary(self):
+        from mode1_probe import table_lines
+
+        record = b"SCT2\nunmodeled device write\nfont\n" + bytes(0x120)
+        self.assertEqual(table_lines(0x5f28, record), (
+            "table_boundary\tunmodeled device write", "table_writer\tno writer found statically", "table_device\tfont"))
+        for bad in (record[:-1], record + b"x", record.replace(b"font", b"private-sentinel"),
+                    record.replace(b"unmodeled device write", b"unknown PRG source")):
+            self.assertEqual(table_lines(0x5f28, bad), ())
+
     def test_below_module_classifies_vectors_table_and_writer_without_addresses(self):
         from mode1_probe import stop_lines
 

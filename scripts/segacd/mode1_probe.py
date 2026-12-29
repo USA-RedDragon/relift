@@ -90,12 +90,27 @@ TABLE_BOUNDARIES = frozenset((
 ))
 
 
+TABLE_DEVICES = frozenset((
+    b"PCM", b"reset and LEDs", b"memory control", b"CDC", b"timer", b"communication", b"interrupt mask",
+    b"fader", b"CDD clock", b"CDD status", b"CDD command", b"font", b"graphics", b"other gate",
+    b"multiple registers", b"unmapped",
+))
+
+
 def table_lines(target, record):
     if target is None or not 0x5EE0 <= target < SP_BASE or target & 1:
         return ()
     version, _, rest = record.partition(b"\n")
     reason, _, lanes = rest.partition(b"\n")
-    if (version != b"SCT1" or reason not in TABLE_BOUNDARIES or len(lanes) != SP_BASE - 0x5EE0
+    extra = ()
+    if version == b"SCT2":
+        device, _, lanes = lanes.partition(b"\n")
+        if device not in TABLE_DEVICES or reason != b"unmodeled device write":
+            return ()
+        extra = (f"table_device\t{device.decode('ascii')}",)
+    elif version != b"SCT1":
+        return ()
+    if (reason not in TABLE_BOUNDARIES or len(lanes) != SP_BASE - 0x5EE0
             or any(bits > 7 for bits in lanes)):
         return ()
     i = target - 0x5EE0
@@ -104,7 +119,7 @@ def table_lines(target, record):
               "constant and unknown writes")[bits & 3]
     if bits & 4:
         writer = "walk truncated"
-    return f"table_boundary\t{reason.decode('ascii')}", f"table_writer\t{writer}"
+    return (f"table_boundary\t{reason.decode('ascii')}", f"table_writer\t{writer}") + extra
 
 
 def stop_lines(data, flags=None, writers=None, table=b""):

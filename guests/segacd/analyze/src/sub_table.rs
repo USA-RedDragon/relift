@@ -57,6 +57,7 @@ struct SubBoot<'a> {
     image: &'a [u8],
     mask: &'a [bool],
     devices: StartupDevices,
+    refused_device: &'a mut Option<&'static str>,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +76,32 @@ impl Default for StartupDevices {
             cdc_destination: None,
             cdc_may_be_active: false,
         }
+    }
+}
+
+fn device_class(addr: u32, size: usize) -> &'static str {
+    let end = addr + size as u32 - 1;
+    if addr >> 1 != end >> 1 || end > 0xff_ffff {
+        return "multiple registers";
+    }
+    match addr {
+        0xff0000..=0xff7fff => "PCM",
+        0xff8000..=0xffffff => match addr & 0x1fe {
+            0x000 => "reset and LEDs",
+            0x002 => "memory control",
+            0x004..=0x00a => "CDC",
+            0x00c | 0x030 => "timer",
+            0x00e..=0x02e => "communication",
+            0x032 => "interrupt mask",
+            0x034 => "fader",
+            0x036 => "CDD clock",
+            0x038..=0x040 => "CDD status",
+            0x042..=0x04a => "CDD command",
+            0x04c | 0x04e => "font",
+            0x058..=0x066 => "graphics",
+            _ => "other gate",
+        },
+        _ => "unmapped",
     }
 }
 
@@ -221,7 +248,11 @@ impl Map for SubBoot<'_> {
         ]
     }
     fn startup_device_write(&mut self, addr: u32, data: &[u8]) -> Result<(), &'static str> {
-        self.devices.write(addr, data)
+        let result = self.devices.write(addr, data);
+        if result == Err("unmodeled device write") {
+            *self.refused_device = Some(device_class(addr, data.len()));
+        }
+        result
     }
     fn startup_intrinsic_stop(&self, name: &'static str) -> Option<&'static str> {
         (name == RESET).then_some("CPU reset")
@@ -255,6 +286,7 @@ pub(crate) fn recover(
     counts: &mut BTreeMap<&'static str, usize>,
     evidence: &mut Vec<u8>,
 ) -> BTreeMap<u32, [u8; 6]> {
+    let mut refused_device = None;
     let Some(prefix) = startup_prefix(
         arch,
         SubBoot {
@@ -262,6 +294,7 @@ pub(crate) fn recover(
             mask,
             commands: cartridge_commands(cart).unwrap_or_default(),
             devices: StartupDevices::default(),
+            refused_device: &mut refused_device,
         },
         regs::DECLS.len(),
     ) else {
@@ -281,7 +314,11 @@ pub(crate) fn recover(
         PrefixEnd::End => "startup ended",
     };
     counts.insert(reason, 1);
-    evidence.extend_from_slice(format!("SCT1\n{reason}\n").as_bytes());
+    if let Some(device) = refused_device {
+        evidence.extend_from_slice(format!("SCT2\n{reason}\n{device}\n").as_bytes());
+    } else {
+        evidence.extend_from_slice(format!("SCT1\n{reason}\n").as_bytes());
+    }
     let mut entries = BTreeMap::new();
     let mut next = 0;
     for i in prefix.anchors {
@@ -402,6 +439,33 @@ mod tests {
         ]);
         assert!(table.is_empty());
         assert_eq!(counts.get("hardware or external input"), Some(&1));
+    }
+
+    #[test]
+    fn refused_device_labels_do_not_change_the_startup_proof() {
+        for (address, label) in [
+            (0x0012, "PCM"),
+            (0x8034, "fader"),
+            (0x8236, "CDD clock"),
+            (0x8038, "CDD status"),
+            (0x804a, "CDD command"),
+            (0x824e, "font"),
+            (0x8258, "graphics"),
+            (0x8204, "CDC"),
+            (0x8202, "memory control"),
+            (0x8200, "reset and LEDs"),
+            (0x8232, "interrupt mask"),
+            (0x8230, "timer"),
+            (0x8210, "communication"),
+            (0x8070, "other gate"),
+        ] {
+            assert_eq!(device_class(0xff0000 | u32::from(address), 2), label);
+            let (table, counts) = recover_after(&[0x33fc, 0x1234, 0x00ff, address]);
+            assert!(table.is_empty());
+            assert_eq!(counts, BTreeMap::from([("unmodeled device write", 1)]));
+        }
+        assert_eq!(device_class(0xff804a, 4), "multiple registers");
+        assert_eq!(device_class(0x0e0000, 1), "unmapped");
     }
 
     #[test]
