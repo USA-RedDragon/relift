@@ -8,6 +8,9 @@ on:
       - docs/project/third-party-licenses.md
       - scripts/ci/lib.sh
       - scripts/ci/runtime-*.sh
+      - scripts/ci/windows-pe-imports.py
+      - scripts/ci/confirm-windows-pe-imports.ps1
+      - scripts/ci/fixtures/windows-orbis-imports.txt
       - scripts/ci/apt-install.sh
       - .github/workflows/runtime.yaml
   pull_request:
@@ -16,6 +19,9 @@ on:
       - docs/project/third-party-licenses.md
       - scripts/ci/lib.sh
       - scripts/ci/runtime-*.sh
+      - scripts/ci/windows-pe-imports.py
+      - scripts/ci/confirm-windows-pe-imports.ps1
+      - scripts/ci/fixtures/windows-orbis-imports.txt
       - scripts/ci/apt-install.sh
       - .github/workflows/runtime.yaml
 
@@ -27,6 +33,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  windows-orbis-imports:
+    name: Orbis Windows PE imports
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-zig
+      - name: Install LLVM's PE reader
+        run: scripts/ci/apt-install.sh llvm
+      - name: Check the Orbis executable's imports and rejection controls
+        run: bash scripts/ci/runtime-orbis-windows-imports.sh
+
   c-tests:
     name: C runtime (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
