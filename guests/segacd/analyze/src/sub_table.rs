@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use relift_cpu_m68k::{RESET, regs};
 use relift_discover::upload::{Bytes, Map, PrefixEnd, startup_prefix};
 use relift_ir::interp::State;
+use relift_ir::{Block, Flow, Next, Op, Order, Value, Width};
 
 use crate::arch::{Arch, M68k, PRG_RAM_LEN, SP_BASE};
 
@@ -183,6 +184,105 @@ impl SubBoot<'_> {
     }
 }
 
+fn prg_access(block: &Block, addr: Value, width: Width) -> Option<std::ops::Range<usize>> {
+    let Op::Const(address) = block.insts[addr.index()].op else {
+        return None;
+    };
+    let start = (address.get() & 0xff_ffff) as usize;
+    let size = match width.bits() {
+        8 => 1,
+        16 => 2,
+        32 => 4,
+        _ => return None,
+    };
+    let end = start + size;
+    (end <= PRG_RAM_LEN as usize && (size == 1 || start & 1 == 0)).then_some(start..end)
+}
+
+fn dead_outputs(
+    boot: &SubBoot<'_>,
+    arch: &dyn Arch,
+    block: &Block,
+    known: &[bool],
+    ram: &[Option<u8>],
+) -> Option<()> {
+    let mut outputs = 0u32;
+    let mut store = None;
+    let mut unknown = false;
+    for inst in &block.insts {
+        match inst.op {
+            Op::Const(_) | Op::Tick(_) | Op::Extract(..) | Op::Ext(..) | Op::Cmp(..) => (),
+            Op::Get(r) if r.index() < 8 => unknown |= !known[r.index()],
+            Op::Set(r, _)
+                if r.index() < 8 || matches!(r, regs::N | regs::Z | regs::C | regs::V) =>
+            {
+                outputs |= 1 << r.index();
+            }
+            Op::Load {
+                addr,
+                order: Order::Plain,
+                ..
+            } if store.is_none() => {
+                let lanes = prg_access(block, addr, inst.width?)?;
+                unknown |= ram.get(lanes)?.contains(&None);
+            }
+            Op::Store {
+                addr,
+                value,
+                order: Order::Plain,
+                ..
+            } if store.is_none() => {
+                store = Some(prg_access(block, addr, block.width_of(value)?)?);
+            }
+            _ => return None,
+        }
+    }
+    if !unknown || block.exit.flow != Flow::Jump {
+        return None;
+    }
+    let Next::Const(next) = block.exit.next else {
+        return None;
+    };
+    let kill = arch.lift(next)?;
+    let end = next.checked_add(u64::from(kill.len))?;
+    if kill.len == 0
+        || end > u64::from(PRG_RAM_LEN)
+        || (next..end).any(|pc| {
+            boot.byte(pc as u32)
+                .is_none_or(|byte| ram.get(pc as usize) != Some(&Some(byte)))
+        })
+        || kill.block.exit.flow != Flow::Jump
+        || kill.block.exit.next != Next::Const(end)
+        || store
+            .as_ref()
+            .is_some_and(|s| s.start < end as usize && s.end > block.pc as usize)
+    {
+        return None;
+    }
+    for inst in &kill.block.insts {
+        match inst.op {
+            Op::Const(_) | Op::Tick(_) => (),
+            Op::Set(r, _)
+                if r.index() < 8 || matches!(r, regs::N | regs::Z | regs::C | regs::V) =>
+            {
+                outputs &= !(1 << r.index());
+            }
+            Op::Store {
+                addr,
+                value,
+                order: Order::Plain,
+                ..
+            } => {
+                if store.take()? != prg_access(&kill.block, addr, kill.block.width_of(value)?)? {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    (outputs == 0 && store.is_none()).then_some(())
+}
+
 impl Map for SubBoot<'_> {
     type Moment = ();
 
@@ -253,6 +353,15 @@ impl Map for SubBoot<'_> {
             *self.refused_device = Some(device_class(addr, data.len()));
         }
         result
+    }
+    fn startup_dead(
+        &self,
+        arch: &dyn Arch,
+        block: &Block,
+        known: &[bool],
+        ram: &[Option<u8>],
+    ) -> bool {
+        dead_outputs(self, arch, block, known, ram).is_some()
     }
     fn startup_intrinsic_stop(&self, name: &'static str) -> Option<&'static str> {
         (name == RESET).then_some("CPU reset")
@@ -422,6 +531,101 @@ mod tests {
         let mut counts = BTreeMap::new();
         let table = recover(&arch, &bytes, &mask, &[], &mut counts, &mut Vec::new());
         (table, counts)
+    }
+
+    fn expect_startup_entry(program: &[u16]) {
+        let (table, counts) = recover_after(program);
+        assert_eq!(
+            table,
+            BTreeMap::from([(0x5f28, [0x4e, 0xf9, 0, 0, 3, 0])]),
+            "{counts:?}"
+        );
+        assert_eq!(counts, BTreeMap::from([("hardware or external input", 1)]));
+    }
+
+    fn expect_startup_stop(program: &[u16], reason: &'static str) {
+        let (table, counts) = recover_after(program);
+        assert!(table.is_empty(), "{table:?}");
+        assert_eq!(counts, BTreeMap::from([(reason, 1)]));
+    }
+
+    #[test]
+    fn next_table_accepts_dead_prg_load() {
+        expect_startup_entry(&[0x2038, 0x0400, 0x7000, 0x6702, 0x60fe]);
+    }
+
+    #[test]
+    fn next_table_refuses_dead_prg_load() {
+        expect_startup_stop(
+            &[0x2038, 0x0400, 0x4a80, 0x6702, 0x60fe],
+            "unknown PRG source",
+        );
+    }
+
+    fn mixed_writer_case(opcode: u16, value: u16) -> Vec<u16> {
+        use crate::engine::{Engine, Limits};
+
+        let words = vec![
+            0x31c0, 0x5f28, opcode, value, 0x5f28, 0x21fc, 0, 0x0300, 0x5f2a, 0x7000, 0x3039,
+            0x00ff, 0x8010, 0x60fe,
+        ];
+        let mut bytes = vec![0; PRG_RAM_LEN as usize];
+        let mut mask = vec![false; bytes.len()];
+        for (i, word) in words.iter().enumerate() {
+            let at = 0x200 + 2 * i;
+            bytes[at..at + 2].copy_from_slice(&word.to_be_bytes());
+            mask[at..at + 2].fill(true);
+        }
+        let arch = M68k::sub(Rc::from(bytes), Rc::from(mask));
+        let mut walk = Engine::new(&arch, Vec::new(), Limits { steps: 100 });
+        walk.watch_writes(BASE - 3, BASE, SP_BASE - 1);
+        walk.root(0x200, "mixed startup");
+        walk.run_round(&mut Default::default());
+        assert!(!walk.truncated);
+        let mut evidence = 0;
+        for access in walk.accesses.iter().filter(|a| a.write && a.addr == 0x5f28) {
+            evidence |= if access.value.is_some() { 1 } else { 2 };
+        }
+        assert_eq!(evidence, 3);
+        words
+    }
+
+    #[test]
+    fn next_table_accepts_overwritten_unknown_word() {
+        expect_startup_entry(&mixed_writer_case(0x31fc, 0x4ef9));
+    }
+
+    #[test]
+    fn next_table_refuses_surviving_unknown_lane() {
+        expect_startup_stop(
+            &mixed_writer_case(0x11fc, 0x004e),
+            "unknown register or count",
+        );
+    }
+
+    #[test]
+    fn next_table_refuses_live_flags_and_device_aliases() {
+        expect_startup_stop(
+            &[0x31fc, 0x4e71, 0x020a, 0x2038, 0x0400, 0x7000],
+            "unknown PRG source",
+        );
+        expect_startup_stop(
+            &[0x31c1, 0x0204, 0x31fc, 0x4ef9, 0x0204],
+            "unknown register or count",
+        );
+        expect_startup_stop(&[0x2010, 0x7000], "unknown register or count");
+        expect_startup_stop(
+            &[0x2238, 0x0400, 0x6702, 0x60fe, 0x7200],
+            "unknown PRG source",
+        );
+        expect_startup_stop(
+            &[0x7000, 0x2039, 0x00ff, 0x8020, 0x7000],
+            "hardware or external input",
+        );
+        expect_startup_stop(
+            &[0x31c1, 0x8020, 0x31fc, 0x4ef9, 0x8020],
+            "unknown register or count",
+        );
     }
 
     #[test]

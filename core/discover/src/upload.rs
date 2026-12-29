@@ -80,6 +80,16 @@ pub trait Map {
         Err("unmodeled device write")
     }
 
+    fn startup_dead(
+        &self,
+        _arch: &dyn Arch,
+        _block: &relift_ir::Block,
+        _known: &[bool],
+        _ram: &[Option<u8>],
+    ) -> bool {
+        false
+    }
+
     fn startup_intrinsic_stop(&self, _name: &'static str) -> Option<&'static str> {
         None
     }
@@ -589,6 +599,18 @@ fn run_one<M: Map>(
             }
         }
         if let Some(known) = &mut known {
+            if checked_prefix
+                && let relift_ir::Next::Const(next) = ins.block.exit.next
+                && next == pc + u64::from(ins.len)
+            {
+                let m = cell.borrow();
+                if m.map.startup_dead(arch, &ins.block, known, &m.ram)
+                    && m.map.startup_boundary(&st).is_none()
+                {
+                    pc = next;
+                    continue;
+                }
+            }
             for inst in &ins.block.insts {
                 match inst.op {
                     relift_ir::Op::Get(r) if !known[r.index()] => {
