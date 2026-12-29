@@ -11,6 +11,22 @@ mod tiny;
 use relift_gb_formats::synth;
 
 #[test]
+fn the_settings_loader_skips_the_gb_table() {
+    #[derive(serde::Deserialize, Debug, PartialEq)]
+    #[serde(deny_unknown_fields)]
+    struct Settings {
+        jobs: u32,
+    }
+
+    let text =
+        "jobs = 3\n[[gb.cheat]]\nid = \"fixture\"\nformat = \"game-genie\"\ncode = \"3D1-52F\"\n";
+    assert_eq!(
+        relift::projectfile::settings_from_str::<Settings>(text).unwrap(),
+        Settings { jobs: 3 }
+    );
+}
+
+#[test]
 fn mbc7_release_executes_reset_zero_and_high_rom_banks() {
     banked_release_runs(0x22, 0x07, [(1, 1), (0, 0), (0x81, 0x81)]);
 }
@@ -851,7 +867,7 @@ fn game_genie_is_applied_to_lifted_opcodes_and_matching_mapped_reads() {
     rom[0x8200] = 0x11;
     rom[0x8300..0x8302].copy_from_slice(&[0x3C, 0xC9]);
     synth::fix_checksums(&mut rom);
-    fs::write(&image, &rom).unwrap();
+    relift_cache::write_if_changed(&image, &rom).unwrap();
     let cache_arg = cache.to_str().unwrap();
     let cli = |args: &[&str]| {
         let mut full = vec!["--cache-dir", cache_arg, "-j", "1"];
@@ -888,7 +904,9 @@ fn game_genie_is_applied_to_lifted_opcodes_and_matching_mapped_reads() {
             "{out:?}"
         );
     };
-    let set = |body: &str| fs::write(&manifest, format!("{base}\n{body}\n")).unwrap();
+    let set = |body: &str| {
+        relift_cache::write_if_changed(&manifest, format!("{base}\n{body}\n").as_bytes()).unwrap();
+    };
     fn configuration(codes: &[(&str, &str)]) -> String {
         codes
             .iter()

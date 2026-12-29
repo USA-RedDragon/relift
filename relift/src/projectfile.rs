@@ -256,16 +256,10 @@ mod tests {
 
     #[test]
     fn the_settings_loader_skips_the_project_tables_only() {
-        let s: S =
-            settings_from_str("jobs = 2\n[game]\nguest = \"gb\"\n[hints]\ncode = []\n").unwrap();
+        let s: S = settings_from_str("jobs = 2\n[game]\ntitle = \"fixture\"\n[hints]\ncode = []\n")
+            .unwrap();
         assert_eq!(s, S { jobs: 2 });
         assert!(settings_from_str::<S>("jobs = 2\njobz = 3\n").is_err());
-    }
-
-    #[test]
-    fn the_settings_loader_skips_the_gb_table() {
-        let t = "jobs = 3\n[[gb.cheat]]\nid = \"fixture\"\nformat = \"game-genie\"\ncode = \"3D1-52F\"\n";
-        assert_eq!(settings_from_str::<S>(t).unwrap(), S { jobs: 3 });
     }
 
     #[test]
