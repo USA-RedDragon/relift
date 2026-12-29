@@ -81,6 +81,34 @@ fn f(v: u32, at: u32, bits: u32) -> u8 {
 }
 
 impl Merger {
+    pub(crate) fn lower_unary_logic(&mut self) -> crate::frag::LogicSource {
+        use crate::frag::LogicSource;
+        if self.blend || self.mode != 0 || self.color_format != Some(ColorFormat::Rgba8) {
+            return LogicSource::Color;
+        }
+        let source = match self.logic_op {
+            4 => LogicSource::Ones,
+            5 => LogicSource::Complement,
+            7 => {
+                self.blend = true;
+                self.rgb = BlendEq {
+                    op: 0,
+                    src: 5,
+                    dst: 0,
+                };
+                self.alpha = BlendEq {
+                    op: 0,
+                    src: 9,
+                    dst: 0,
+                };
+                LogicSource::Ones
+            }
+            _ => return LogicSource::Color,
+        };
+        self.logic_op = 3;
+        source
+    }
+
     /// coverage: 3ds/gpu pica:0x0100 pica:0x0101 pica:0x0102 pica:0x0103 pica:0x0105 pica:0x0106 pica:0x0107 pica:0x0112
     /// coverage: 3ds/gpu pica:0x0113 pica:0x0114 pica:0x0115 pica:0x0116 pica:0x0117 pica:0x011B pica:0x011C pica:0x011D
     /// coverage: 3ds/gpu pica:0x011E

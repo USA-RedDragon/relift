@@ -1540,6 +1540,7 @@ impl Gpu {
             merger.early_depth = false;
             rejected = !pass;
         }
+        cfg.logic_source = merger.lower_unary_logic();
         let needs_logic_op = !merger.blend && !matches!(merger.logic_op, 0 | 3 | 6);
         let state = if merger.mode == 3 {
             if geometry.is_some() || cfg.tex_enabled[2] {

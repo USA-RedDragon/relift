@@ -199,6 +199,46 @@ fn run(l: &[u32]) -> Vec<Result<Vec<f32>, String>> {
 }
 
 #[test]
+fn unary_logic_distinguishes_shader_sources_and_blend_state() {
+    let mut l = list(3, 0);
+    l.truncate(l.len() - 2);
+    cmd(&mut l, 0x107, &[0xD00]);
+    cmd(&mut l, 0x113, &[0xf]);
+    for (op, format) in [(3, 0), (4, 0), (5, 0), (7, 0), (11, 0), (7, 4), (3, 0)] {
+        cmd(&mut l, 0x117, &[format << 16]);
+        cmd(&mut l, 0x102, &[op]);
+        cmd(&mut l, id::DRAWARRAYS, &[1]);
+    }
+    let mut states = Vec::new();
+    Gpu::new().run(&l, &ram(), &mut |e| match e {
+        Event::Draw(d) => states.push((d.fs_key, d.vk)),
+        Event::Stop(reason) => panic!("{reason}"),
+        _ => {}
+    });
+    let [copy, set, complement, invert, xor, narrow, again] = states.as_slice() else {
+        panic!("expected seven draws");
+    };
+    assert_eq!(copy, again);
+    assert_ne!(copy.0, set.0);
+    assert_ne!(copy.0, complement.0);
+    assert_ne!(set.0, complement.0);
+    assert_eq!(set.0, invert.0);
+    for (_, state) in [copy, set, complement, invert] {
+        assert_eq!(state.logic_op, None);
+        assert_eq!(state.write_mask, 0xd);
+    }
+    assert!(!set.1.blend_enable && !complement.1.blend_enable);
+    let v = invert.1;
+    assert!(v.blend_enable);
+    assert_eq!(
+        (v.src_color, v.dst_color, v.src_alpha, v.dst_alpha),
+        (5, 0, 9, 0)
+    );
+    assert_eq!(xor.1.logic_op, Some(6));
+    assert_eq!(narrow.1.logic_op, Some(10));
+}
+
+#[test]
 fn packed_f24_uniforms_unpack_w_highest() {
     let (one, two) = (0x3f_0000u32, 0x40_0000u32);
     assert_eq!(

@@ -104,6 +104,7 @@ enum Kind {
     Plain,
     /// Inverted copy of red, then XOR with red, yielding white.
     Logic,
+    UnaryLogic(u32),
     Procedural,
     Cube,
     Border([u32; 2]),
@@ -196,6 +197,14 @@ impl Kind {
         if let Kind::ShadowMap(mode) = self {
             let seed = if mode == 2 { 0xFF00_0040u32 } else { u32::MAX };
             return Some(seed.to_le_bytes().repeat((W * H) as usize));
+        }
+        if matches!(self, Kind::UnaryLogic(_)) {
+            return Some(fb::tile_color(
+                f,
+                W,
+                H,
+                &[37, 86, 147, 211].repeat((W * H) as usize),
+            ));
         }
         if f == ColorFormat::Rgba8 {
             return None;
@@ -605,6 +614,7 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
     l.one(0x065, 0);
     l.put(0x0C0, &[0, 0, 0, 0, 0], true);
     match kind {
+        Kind::UnaryLogic(op) => l.one(0x102, op),
         Kind::Plain
         | Kind::CommandJump
         | Kind::Restart { .. }
@@ -1268,9 +1278,12 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         assert_eq!(out.stdout, [0; 4], "{err}");
     }
     if kind == Kind::Logic && err.contains("requires logicOp") {
-        assert!(err.contains("Vulkan logic op 12 requires logicOp"), "{err}");
+        assert!(
+            !err.contains("Vulkan logic op 12 requires logicOp"),
+            "{err}"
+        );
         assert!(err.contains("Vulkan logic op 6 requires logicOp"), "{err}");
-        assert!(err.contains("0 draws, 0 triangles, 2 not drawn"), "{err}");
+        assert!(err.contains("1 draws, 1 triangles, 1 not drawn"), "{err}");
         let reason = "3DS Vulkan logicOp pixel comparison requires logicOp";
         assert!(std::env::var_os("RELIFT_VK_REQUIRE").is_none(), "{reason}");
         relift_build::skip_optional_test(reason);
@@ -1864,6 +1877,32 @@ fn check_target(kind: Kind, top: &[u8]) {
         bad.len(),
         &bad[..bad.len().min(8)]
     );
+}
+
+#[test]
+fn unary_logic_ops_use_the_exact_raster_footprint() {
+    let Some(reference) = draw("logic-ref", SHADER, Kind::Plain) else {
+        return;
+    };
+    assert!(reference.contains(&255));
+    for (op, rgb) in [(7, [218, 169, 108]), (4, [255; 3]), (5, [0, 255, 255])] {
+        let frame = draw(&format!("logic-{op}"), SHADER, Kind::UnaryLogic(op))
+            .expect("the same renderer is available for logic operations");
+        for (i, (src, got)) in reference
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(frame.as_chunks::<3>().0)
+            .enumerate()
+        {
+            let want = match *src {
+                [255, 0, 0] => rgb,
+                [0, 0, 0] => [37, 86, 147],
+                _ => panic!("unexpected reference at {i}: {src:?}"),
+            };
+            assert_eq!(*got, want, "op {op}, pixel {i}");
+        }
+    }
 }
 
 #[test]

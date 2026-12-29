@@ -90,6 +90,14 @@ pub mod func {
     pub const ADD_MULTIPLY: u8 = 9;
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum LogicSource {
+    #[default]
+    Color,
+    Ones,
+    Complement,
+}
+
 /// What the fragment program's code depends on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Config {
@@ -125,6 +133,7 @@ pub struct Config {
     /// host's conversion to a target of those widths is exact; 0 (and 8)
     /// writes all 8 bits. Set by the command processor from the target.
     pub out_bits: [u8; 4],
+    pub logic_source: LogicSource,
 }
 
 impl Config {
@@ -178,6 +187,7 @@ impl Config {
                 ProcTexConfig::default()
             },
             out_bits: [0; 4],
+            logic_source: LogicSource::Color,
         }
     }
 
@@ -231,6 +241,9 @@ impl Config {
         }
         if self.tex_enabled[3] {
             w.extend(self.proctex.words());
+        }
+        if self.logic_source != LogicSource::Color {
+            w.push(0x4000_0000 | self.logic_source as u32);
         }
         if self.out_bits.iter().any(|&n| n % 8 != 0) {
             w.push(u32::from_le_bytes(self.out_bits) | 1 << 31);
@@ -1601,6 +1614,11 @@ fn build(c: &Config, kat: bool) -> Result<Vec<u32>, Unsupported> {
         let bits = g.c.out_bits;
         let mut comps = [0u32; 4];
         for (k, &x) in color.iter().enumerate() {
+            let x = match g.c.logic_source {
+                LogicSource::Color => x,
+                LogicSource::Ones => g.cu(255),
+                LogicSource::Complement => g.inv(x),
+            };
             let n = u32::from(bits[k]);
             let x = if n % 8 != 0 {
                 g.uk(op::SHIFT_RIGHT_LOGICAL, x, 8 - n)
