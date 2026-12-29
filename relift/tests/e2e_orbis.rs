@@ -1047,6 +1047,7 @@ use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 mod native_ps5 {
     mod draw;
     mod edges;
+    mod flexible;
     mod virtuals;
     use super::{ImportSpec, Spec, synth, tiny};
     use std::path::{Path, PathBuf};

@@ -1,7 +1,7 @@
 use super::{Spec, build_runtime, kernel, synth, tiny, unsupported};
 use std::{fs, path::Path, time::Duration};
 
-fn image(root: &Path, source: &str) -> Vec<u8> {
+pub(super) fn assemble(root: &Path, source: &str) -> Vec<u8> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/native_ps5")
         .join(source);
@@ -22,7 +22,11 @@ fn image(root: &Path, source: &str) -> Vec<u8> {
             .unwrap();
         assert!(out.status.success(), "{out:?}");
     }
-    let mut code = fs::read(root.join("guest.bin")).unwrap();
+    fs::read(root.join("guest.bin")).unwrap()
+}
+
+fn image(root: &Path, source: &str) -> Vec<u8> {
+    let mut code = assemble(root, source);
     code.truncate(0x4000);
     synth::build_split(
         &Spec {
