@@ -105,7 +105,7 @@ sceAjmInitialize	libSceAjm	both
 sceAjmInstanceCreate	libSceAjm	both
 sceAjmInstanceDestroy	libSceAjm	both
 sceAjmModuleRegister	libSceAjm	both
-sceAjmModuleUnregister	libSceAjm	ps5
+sceAjmModuleUnregister	libSceAjm	both
 sceAmprAmmGiveDirectMemory	libSceAmpr	ps5
 sceAmprAprCommandBufferConstructor	libSceAmpr	ps5
 sceAmprAprCommandBufferReadFile	libSceAmpr	ps5

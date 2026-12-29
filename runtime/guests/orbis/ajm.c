@@ -85,6 +85,8 @@ uint64_t h_sceAjmFinalize(rl_orbis_call *k)
 
 uint64_t h_sceAjmModuleUnregister(rl_orbis_call *k)
 {
+    if (!rl_orbis_is_ps5())
+        return rl_orbis_ajm_ps4(k, "sceAjmModuleUnregister");
     bool active;
     const char *state = ajm_context_class(k->a[0], k->a[1], &active);
     rl_orbis_stop("orbis-ajm", "sceAjmModuleUnregister: context=%s codec=%s registered=%s",

@@ -8003,6 +8003,39 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
+
+enum { A_UNREGISTER = A_COUNT };
+
+static uint64_t ajm_unregister_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t saved = c->r[RL_X64_RSP];
+    if (!AJM_CALL(A_INIT, 0, 0, A_ID))
+        return 80;
+    uint32_t ctx = rl_ld32(mem, A_ID);
+    if (!ctx || !AJM_CALL(A_REGISTER, 0, ctx, 1, 0))
+        return 81;
+    if (ajm_trial == 1)
+        (void)AJM_CALL(A_UNREGISTER, 0, ctx, 2);
+    if (ajm_trial == 2)
+        (void)AJM_CALL(A_UNREGISTER, 0, ctx + 1, 1);
+    if (!AJM_CALL(A_UNREGISTER, 0, ctx, 1))
+        return 82;
+    if (ajm_trial == 3)
+        (void)AJM_CALL(A_UNREGISTER, 0, ctx, 1);
+    if (ajm_trial == 4)
+        (void)AJM_CALL(A_CREATE, 0, ctx, 1, 9, A_ID + 4);
+    if (!AJM_CALL(A_REGISTER, 0, ctx, 1, 0) || !AJM_CALL(A_CREATE, 0, ctx, 1, 9, A_ID + 4))
+        return 83;
+    if (ajm_trial == 5)
+        (void)AJM_CALL(A_UNREGISTER, 0, ctx, 1);
+    if (!AJM_CALL(A_DESTROY, 0, ctx, rl_ld32(mem, A_ID + 4)) || !AJM_CALL(A_UNREGISTER, 0, ctx, 1) ||
+        !AJM_CALL(A_FINALIZE, 0, ctx))
+        return 84;
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
 #undef AJM_CALL
 
 static int ajm_ps4_child(void *arg)
@@ -8023,6 +8056,44 @@ static int ajm_ps4_child(void *arg)
     g_unit.fns = &entry;
     g_unit.fn_count = 1;
     return rl_orbis_run(&program);
+}
+
+static int ajm_unregister_child(void *arg)
+{
+    ajm_trial = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t nid;
+    if (!rl_orbis_nid_parse("Wi7DtlLV+KI", &nid))
+        return 85;
+    const char *lib = "libSceAjm";
+    rl_orbis_import imports[] = {
+        { A_SLOT + 8 * A_INIT, table_nid("sceAjmInitialize"), lib, lib },
+        { A_SLOT + 8 * A_REGISTER, table_nid("sceAjmModuleRegister"), lib, lib },
+        { A_SLOT + 8 * A_CREATE, table_nid("sceAjmInstanceCreate"), lib, lib },
+        { A_SLOT + 8 * A_DESTROY, table_nid("sceAjmInstanceDestroy"), lib, lib },
+        { A_SLOT + 8 * A_FINALIZE, table_nid("sceAjmFinalize"), lib, lib },
+        { A_SLOT + 8 * A_UNREGISTER, nid, lib, lib },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, 7, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, ajm_unregister_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps4_ajm_unregister_only_removes_idle_atrac9)
+{
+    for (unsigned i = 0; i <= 5; ++i) {
+        char out[8192];
+        int rc = in_child(ajm_unregister_child, &i, out, sizeof out);
+        if (rc != (i ? 70 : 43))
+            fputs(out, stderr);
+        CHECK_EQ(rc, i ? 70 : 43);
+        if (i)
+            CHECK(strstr(out, i == 4 ? "sceAjmInstanceCreate:" : "sceAjmModuleUnregister:") != NULL);
+    }
 }
 
 TEST(orbis_ps4_ajm_measured_jobs_and_arena_lifetime)

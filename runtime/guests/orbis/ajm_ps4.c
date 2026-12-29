@@ -73,6 +73,10 @@ static bool setup(const char *name, const uint64_t *a)
         if (session.registered || (uint32_t)a[1] != 1 || a[2])
             return false;
         session.registered = true;
+    } else if (!strcmp(name, "sceAjmModuleUnregister")) {
+        if (!session.registered || session.instance || (uint32_t)a[1] != 1)
+            return false;
+        session.registered = false;
     } else if (!strcmp(name, "sceAjmInstanceCreate")) {
         if (!session.registered || session.flags || (uint32_t)a[1] != 1 ||
             (a[2] != 9 && a[2] != 0x409) || !store_id(a[3], &session.instance))

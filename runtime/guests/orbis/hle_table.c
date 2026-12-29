@@ -153,7 +153,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x58a0172785c13d0eull, "scePthreadCondWait", h_scePthreadCondWait, NULL, RL_ORBIS_HLE_BOTH },
     { 0x593b587fe70d9d72ull, "_ZN3sce4Json5ValueD1Ev", h__ZN3sce4Json5ValueD1Ev, "libSceJson2", RL_ORBIS_HLE_PS5 },
     { 0x595d46c0cdf63606ull, "sceNpWebApi2PushEventCreateHandle", h_sceNpWebApi2PushEventCreateHandle, "libSceNpWebApi2", RL_ORBIS_HLE_PS5 },
-    { 0x5a2ec3b652d5f8a2ull, "sceAjmModuleUnregister", h_sceAjmModuleUnregister, "libSceAjm", RL_ORBIS_HLE_PS5 },
+    { 0x5a2ec3b652d5f8a2ull, "sceAjmModuleUnregister", h_sceAjmModuleUnregister, "libSceAjm", RL_ORBIS_HLE_BOTH },
     { 0x5a462dc8e837d1daull, "sceVideoOutSetFlipMaster", h_sceVideoOutSetFlipMaster, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x5a5c8403fb0b0dfdull, "sceKernelTruncate", h_sceKernelTruncate, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x5a601cd8c123e88aull, "sceAgcDcbDmaData", h_sceAgcDcbDmaData, "libSceAgc", RL_ORBIS_HLE_PS5 },
