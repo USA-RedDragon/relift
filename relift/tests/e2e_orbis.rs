@@ -1047,6 +1047,7 @@ use relift_orbis_formats::synth::{self, ImportSpec, Spec};
 mod native_ps5 {
     mod draw;
     mod edges;
+    mod file_imports;
     mod flexible;
     mod mspace;
     mod startup_sync;
