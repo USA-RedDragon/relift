@@ -237,6 +237,7 @@ static const char *const g_imports[] = {
     "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet", "sceSystemServiceHideSplashScreen",
     "sceSystemServicePowerTick", "sceSystemServiceSetNoticeScreenSkipFlag",
     "sceAppContentAppParamGetInt", "sceAppContentInitialize",
+    "scePlayGoInitialize",
     "sceAppContentTemporaryDataMount",
     "sceAppContentTemporaryDataMount2",
     "sceAppContentTemporaryDataFormat",
@@ -8745,6 +8746,45 @@ static void check_selected_import_reports(const char *only)
         CHECK_EQ(count, 1);
     }
     CHECK(found);
+}
+
+static uint64_t playgo_entry(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = DATA + 0x100;
+    CALL_SLOT(SLOTS, CODE + 1, CODE);
+    if (c->r[RL_X64_RAX])
+        return rl_guest_fatal(c, "test", "PlayGo initialization failed");
+    c->r[RL_X64_RDI] = DATA + 0x200;
+    c->r[RL_X64_RSI] = 0;
+    CALL_SLOT(SLOTS + 8, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "PlayGo open returned");
+}
+
+static int playgo_child(void *unused)
+{
+    (void)unused;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    segs[1].size += 0x200000;
+    const uint64_t input[] = { DATA + RL_ORBIS_PAGE, 0x200000 };
+    memcpy(g_data + 0x100, input, sizeof input);
+    rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0xb6ce8695938a46b1), "libScePlayGo", "libScePlayGo" },
+        { SLOTS + 8, UINT64_C(0x3351a66b5a1cac61), "libScePlayGo", "libScePlayGo" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.gfx10 = true;
+    const rl_fn_entry entry = { CODE, 8, 0, playgo_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_playgo_open_still_stops_after_init)
+{
+    char out[8192];
+    CHECK_EQ(in_child(playgo_child, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "scePlayGoOpen: import is not implemented"));
 }
 
 TEST(orbis_named_service_shape_keeps_private_argument_records)

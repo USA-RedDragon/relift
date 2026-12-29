@@ -341,6 +341,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xb67dd5943d211badull, "scePthreadMutexUnlock", h_scePthreadMutexUnlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb69149f0b20abcfcull, "sceNpUniversalDataSystemRegisterContext", h_sceNpUniversalDataSystemRegisterContext, "libSceNpUniversalDataSystem", RL_ORBIS_HLE_PS5 },
     { 0xb6cbc49a77a7cf8full, "__cxa_atexit", h___cxa_atexit, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
+    { 0xb6ce8695938a46b1ull, "scePlayGoInitialize", h_scePlayGoInitialize, "libScePlayGo", RL_ORBIS_HLE_PS5 },
     { 0xb6d1cd7d4faa0c15ull, "pthread_mutex_init", h_pthread_mutex_init, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb75bcdbb4f36fe33ull, "sceAgcDcbDrawIndexIndirect", h_sceAgcDcbDrawIndexIndirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xb7962b8b3b9fa507ull, "sceAudioOut2ContextResetParam", h_sceAudioOut2ContextResetParam, "libSceAudioOut2", RL_ORBIS_HLE_PS5 },

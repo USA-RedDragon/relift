@@ -1997,6 +1997,7 @@ static int run_program(void *arg)
         rl_orbis_netctl_reset();
         rl_orbis_system_service_reset();
         rl_orbis_app_content_reset();
+        rl_orbis_playgo_reset();
     }
     rl_orbis_timers_reset();
     rl_orbis_equeue_reset();

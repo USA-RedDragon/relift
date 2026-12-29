@@ -4752,6 +4752,7 @@ scePadResetLightBar	relift
 scePadSetLightBar	relift
 scePadSetTriggerEffect	relift
 scePadSetVibration	relift
+scePlayGoInitialize	relift
 scePthreadAttrDestroy	relift
 scePthreadAttrGet	relift
 scePthreadAttrGetaffinity	relift

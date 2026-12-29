@@ -345,6 +345,7 @@ void rl_orbis_uds_reset(void);
 void rl_orbis_np_callbacks_reset(void);
 void rl_orbis_system_service_reset(void);
 void rl_orbis_app_content_reset(void);
+void rl_orbis_playgo_reset(void);
 bool rl_orbis_app_content_ready(void);
 void rl_orbis_game_intent_reset(void);
 
