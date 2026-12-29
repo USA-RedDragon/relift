@@ -13,6 +13,7 @@ uint64_t h__ZN3sce4Json11InitializerC1Ev(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json11InitializerD1Ev(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json12MemAllocatorC2Ev(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json12MemAllocatorD2Ev(rl_orbis_call *k);
+uint64_t h__ZN3sce4Json5Value3setENS0_9ValueTypeE(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json5ValueC1Eb(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json5ValueC1Ed(rl_orbis_call *k);
 uint64_t h__ZN3sce4Json5ValueC1El(rl_orbis_call *k);

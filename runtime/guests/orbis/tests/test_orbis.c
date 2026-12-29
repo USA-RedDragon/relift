@@ -249,6 +249,7 @@ static const char *const g_imports[] = {
     "_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE",
     "_ZN3sce4Json11Initializer9terminateEv",
     "_ZN3sce4Json11InitializerD1Ev",
+    "_ZN3sce4Json5Value3setENS0_9ValueTypeE",
     "_ZN3sce4Json5ValueC1Eb",
     "_ZN3sce4Json5ValueC1Ed",
     "_ZN3sce4Json5ValueC1El",
@@ -14137,6 +14138,81 @@ TEST(orbis_json2_value_scalars_return_guest_references_and_preserve_padding)
     CHECK_EQ(H1("_ZNK3sce4Json5Value7getRealEv", DATA + 128), DATA + 144);
     CHECK_EQ(rl_orbis_ld64(DATA + 144), UINT64_C(0x4004000000000000));
 }
+
+#ifndef _WIN32
+static unsigned json_type_set_mode;
+
+static uint64_t json_type_set_probe(rl_ctx *c, uint8_t *mem)
+{
+    rl_log(RL_LOG_WARN, "json2-test", "entered authored JSON2 set-type fixture");
+    const unsigned first = json_type_set_mode == 3 ? 5 : 0;
+    const unsigned last = json_type_set_mode == 3 ? 5 : 4;
+    for (unsigned type = first; type <= last; ++type) {
+        uint8_t initial[40], expected[40], after[40];
+        memset(initial, 0xcc, sizeof initial);
+        memset(initial, 0, 16);
+        rl_st32(initial, 28, json_type_set_mode == 4 ? 1 : 0);
+        if (!rl_orbis_write(MSG, initial, sizeof initial))
+            return rl_guest_fatal(c, "json2-test", "could not seed the value object");
+        memcpy(expected, initial, sizeof expected);
+        if (type == 1)
+            expected[16] = 0;
+        else if (type != 0)
+            memset(expected + 16, 0, 8);
+        rl_st32(expected, 28, type);
+        c->r[RL_X64_RDI] = MSG;
+        c->r[RL_X64_RSI] = type;
+        CALL_SLOT(SLOTS, CODE + 4, CODE);
+        if (!rl_orbis_read(MSG, after, sizeof after) || memcmp(after, expected, sizeof after))
+            return rl_guest_fatal(c, "json2-test", "wrong set-type bytes for %u", type);
+    }
+    c->r[RL_X64_RDI] = 45;
+    CALL_SLOT(SLOT_EXIT, CODE + 4, CODE);
+    return rl_guest_fatal(c, "json2-test", "_exit returned");
+}
+
+static int json_type_set_child(void *arg)
+{
+    json_type_set_mode = *(unsigned *)arg;
+    const char *token = "_ZN3sce4Json5Value3setENS0_9ValueTypeE";
+    char setting[128];
+    snprintf(setting, sizeof setting, "other,%s%s,another", token, json_type_set_mode == 2 ? "extra" : "");
+    if (setenv("RELIFT_ORBIS_ASSUME", json_type_set_mode == 1 ? "" : setting, 1))
+        return 78;
+    const char *lib = json_type_set_mode == 6 ? "libSceJson" : "libSceJson2";
+    rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0x20a4229af1bd5aab), lib, lib },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof *imports, NULL, 0);
+    p.gfx10 = json_type_set_mode != 5;
+    const rl_fn_entry entries[] = { { CODE, 8, 0, json_type_set_probe } };
+    g_unit.fns = entries;
+    g_unit.fn_count = sizeof entries / sizeof *entries;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_json2_set_type_requires_exact_assumption)
+{
+    const char *stops[] = {
+        NULL, "requires RELIFT_ORBIS_ASSUME", "requires RELIFT_ORBIS_ASSUME",
+        "unsupported guest object or state", "unsupported guest object or state",
+        "0x20a4229af1bd5aab", "0x20a4229af1bd5aab",
+    };
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; ++i) {
+        char out[8192];
+        int rc = in_child(json_type_set_child, &i, out, sizeof out);
+        if (rc != (stops[i] ? 70 : 45))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered authored JSON2 set-type fixture") != NULL);
+        CHECK_EQ(rc, stops[i] ? 70 : 45);
+        if (stops[i])
+            CHECK(strstr(out, stops[i]) != NULL);
+    }
+}
+#endif
 
 TEST(orbis_snprintf_uses_sysv_registers_stack_and_precise_output_bounds)
 {

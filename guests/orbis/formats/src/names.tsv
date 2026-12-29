@@ -10,6 +10,7 @@ _ZN3sce4Json11InitializerC1Ev	relift
 _ZN3sce4Json11InitializerD1Ev	relift
 _ZN3sce4Json12MemAllocatorC2Ev	relift
 _ZN3sce4Json12MemAllocatorD2Ev	relift
+_ZN3sce4Json5Value3setENS0_9ValueTypeE	relift
 _ZN3sce4Json5ValueC1Eb	relift
 _ZN3sce4Json5ValueC1Ed	relift
 _ZN3sce4Json5ValueC1El	relift

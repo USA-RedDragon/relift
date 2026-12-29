@@ -138,7 +138,6 @@ static const struct {
     { UINT64_C(0xcd0b4b453a9c78c6), "libSceJson2", "_ZN3sce4Json5Array9push_backERKNS0_5ValueE" },
     { UINT64_C(0x9cce57a9d79714fc), "libSceJson2", "_ZN3sce4Json5Value10referArrayEv" },
     { UINT64_C(0xfcdc4493b5cb9036), "libSceJson2", "_ZN3sce4Json5Value11referObjectEv" },
-    { UINT64_C(0x20a4229af1bd5aab), "libSceJson2", "_ZN3sce4Json5Value3setENS0_9ValueTypeE" },
     { UINT64_C(0x47b1435ad70de9ff), "libSceJson2", "_ZN3sce4Json5Value9serializeERNS0_6StringE" },
     { UINT64_C(0x6fd57a7e6a692d76), "libSceJson2", "_ZN3sce4Json5ValueC1EPKc" },
     { UINT64_C(0xdf15179e65245dfa), "libSceJson2", "_ZN3sce4Json5ValueC1ERKNS0_6ObjectE" },

@@ -165,6 +165,18 @@ static uint32_t json_plain(uint64_t self, const char *name)
     return type;
 }
 
+uint64_t h__ZN3sce4Json5Value3setENS0_9ValueTypeE(rl_orbis_call *k)
+{
+    const char *name = "_ZN3sce4Json5Value3setENS0_9ValueTypeE";
+    if (!rl_orbis_local_control(name))
+        rl_orbis_stop_import_args(k->a, "orbis-json2", name, "requires RELIFT_ORBIS_ASSUME with the exact import name");
+    const uint32_t type = (uint32_t)k->a[1];
+    if (!k->c || type > 4 || json_plain(k->a[0], name) != 0)
+        json_stop(name);
+    json_scalar(k->a[0], type, 0, name);
+    return k->c->r[RL_X64_RAX];
+}
+
 uint64_t h__ZN3sce4Json5ValueD1Ev(rl_orbis_call *k)
 {
     const char *name = "_ZN3sce4Json5ValueD1Ev";

@@ -160,6 +160,7 @@ _ZN3sce4Json11InitializerC1Ev	libSceJson2	ps5
 _ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE	libSceJson2	ps5
 _ZN3sce4Json11Initializer9terminateEv	libSceJson2	ps5
 _ZN3sce4Json11InitializerD1Ev	libSceJson2	ps5
+_ZN3sce4Json5Value3setENS0_9ValueTypeE	libSceJson2	ps5
 _ZN3sce4Json5ValueC1Eb	libSceJson2	ps5
 _ZN3sce4Json5ValueC1Ed	libSceJson2	ps5
 _ZN3sce4Json5ValueC1El	libSceJson2	ps5

@@ -58,6 +58,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x1ee5625b81e7acecull, "sceVideoOutSubmitChangeBufferAttribute2", h_sceVideoOutSubmitChangeBufferAttribute2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0x1f67bcb7949c4067ull, "__cxa_finalize", h___cxa_finalize, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x2000e60f8b527016ull, "sceImeDialogGetStatus", h_sceImeDialogGetStatus, "libSceImeDialog", RL_ORBIS_HLE_PS5 },
+    { 0x20a4229af1bd5aabull, "_ZN3sce4Json5Value3setENS0_9ValueTypeE", h__ZN3sce4Json5Value3setENS0_9ValueTypeE, "libSceJson2", RL_ORBIS_HLE_PS5 },
     { 0x20e9d2bc7ceabba0ull, "sceKernelSetEventFlag", h_sceKernelSetEventFlag, NULL, RL_ORBIS_HLE_BOTH },
     { 0x20f1ef9cce7e834eull, "sceVoiceInitHQ", h_sceVoiceInitHQ, "libSceVoice", RL_ORBIS_HLE_PS5 },
     { 0x21620105d4c78adeull, "sceKernelMapFlexibleMemory", h_sceKernelMapFlexibleMemory, NULL, RL_ORBIS_HLE_BOTH },
