@@ -1,0 +1,81 @@
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Fragment %main "main" %output
+OpExecutionMode %main OriginUpperLeft
+OpDecorate %output Location 0
+OpDecorate %plane0 DescriptorSet 1
+OpDecorate %plane0 Binding 3
+OpDecorate %plane1 DescriptorSet 1
+OpDecorate %plane1 Binding 4
+OpDecorate %plane2 DescriptorSet 1
+OpDecorate %plane2 Binding 5
+OpDecorate %volume DescriptorSet 1
+OpDecorate %volume Binding 6
+OpDecorate %shadow DescriptorSet 1
+OpDecorate %shadow Binding 7
+OpDecorate %array ArrayStride 4
+OpDecorate %block BufferBlock
+OpMemberDecorate %block 0 Offset 0
+OpMemberDecorate %block 0 NonWritable
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%bool = OpTypeBool
+%float = OpTypeFloat 32
+%uint = OpTypeInt 32 0
+%vec2 = OpTypeVector %float 2
+%vec3 = OpTypeVector %float 3
+%vec4 = OpTypeVector %float 4
+%u0 = OpConstant %uint 0
+%u26 = OpConstant %uint 26
+%u128 = OpConstant %uint 128
+%f0 = OpConstant %float 0
+%f1 = OpConstant %float 1
+%fhalf = OpConstant %float 0.5
+%fthreequarters = OpConstant %float 0.75
+%xy = OpConstantComposite %vec2 %fthreequarters %fthreequarters
+%xyz = OpConstantComposite %vec3 %fhalf %fhalf %fhalf
+%array = OpTypeArray %uint %u128
+%block = OpTypeStruct %array
+%ptrblock = OpTypePointer Uniform %block
+%ptruint = OpTypePointer Uniform %uint
+%ptrout = OpTypePointer Output %vec4
+%img2 = OpTypeImage %float 2D 0 0 0 1 Unknown
+%img3 = OpTypeImage %float 3D 0 0 0 1 Unknown
+%samp2 = OpTypeSampledImage %img2
+%samp3 = OpTypeSampledImage %img3
+%ptr2 = OpTypePointer UniformConstant %samp2
+%ptr3 = OpTypePointer UniformConstant %samp3
+%plane0 = OpVariable %ptr2 UniformConstant
+%plane1 = OpVariable %ptr2 UniformConstant
+%plane2 = OpVariable %ptr2 UniformConstant
+%volume = OpVariable %ptr3 UniformConstant
+%shadow = OpVariable %ptrblock Uniform
+%output = OpVariable %ptrout Output
+%main = OpFunction %void None %fn
+%entry = OpLabel
+%guardp = OpAccessChain %ptruint %shadow %u0 %u26
+%guard = OpLoad %uint %guardp
+%take = OpINotEqual %bool %guard %u0
+OpSelectionMerge %join None
+OpBranchConditional %take %use_volume %use_planes
+%use_volume = OpLabel
+%vs = OpLoad %samp3 %volume
+%rgba = OpImageSampleExplicitLod %vec4 %vs %xyz Lod %f0
+OpBranch %join
+%use_planes = OpLabel
+%as = OpLoad %samp2 %plane0
+%bs = OpLoad %samp2 %plane1
+%cs = OpLoad %samp2 %plane2
+%a = OpImageSampleExplicitLod %vec4 %as %xy Lod %f0
+%b = OpImageSampleExplicitLod %vec4 %bs %xy Lod %f0
+%c = OpImageSampleExplicitLod %vec4 %cs %xy Lod %f0
+%r = OpCompositeExtract %float %a 0
+%g = OpCompositeExtract %float %b 0
+%blue = OpCompositeExtract %float %c 0
+%planes = OpCompositeConstruct %vec4 %r %g %blue %f1
+OpBranch %join
+%join = OpLabel
+%color = OpPhi %vec4 %rgba %use_volume %planes %use_planes
+OpStore %output %color
+OpReturn
+OpFunctionEnd

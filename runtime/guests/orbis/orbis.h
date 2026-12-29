@@ -311,6 +311,12 @@ typedef struct rl_orbis_indirect {
     rl_orbis_descriptor_path image, sampler;
     uint32_t guard, guard_value;
     uint32_t inline_sampler[4];
+    uint32_t load_count;
+    struct {
+        uint32_t root_sgpr, byte_offset, words, dst_sgpr;
+        uint32_t guard_sgpr_plus1, guard_value, guard_when_equal;
+    } loads[8];
+    struct { uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped; } samples[4];
 } rl_orbis_indirect;
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0

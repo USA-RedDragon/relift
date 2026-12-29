@@ -549,14 +549,21 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
+        bool inline_multi = false;
         if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
             const rl_orbis_graphics *v = pair->pixel;
+            for (size_t i = 0; program->indirect && i < program->indirect_count; i++) {
+                const rl_orbis_indirect *entry = &program->indirect[i];
+                if (entry->row < program->graphics_count && &program->graphics[entry->row] == v && entry->version == 3)
+                    inline_multi = true;
+            }
             const uint32_t source = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
                                     RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
             if (ps != (source | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) ||
                 !param || v->user_sgprs != 2 || v->wave_size != 64 ||
                 (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != 2 || v->color_format != 4 ||
-                v->param_channels[0] != 0x3F || v->param_channels[1] || v->param_channels[2] || v->param_channels[3] ||
+                v->param_channels[0] != (inline_multi ? 0xFFu : 0x3Fu) || v->param_channels[1] ||
+                v->param_channels[2] || v->param_channels[3] ||
                 rl_orbis_pm4_reg(p, 0xA1B8) != (1u << 24) || rl_orbis_pm4_reg(p, 0xA203) != 0x10)
                 issue(pair, "inline sampler two-parameter launch");
             single_sample_state(p, pair, false);
@@ -586,8 +593,17 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
             issue(pair, "mismatched PARAM0 stages");
         bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
         bool inline_ngg = stage == 2 && (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER);
-        if (inline_ngg && ngg_params == 2)
-            rl_orbis_graphics_rectangle_parameters(pair);
+        if (inline_ngg && ngg_params == 2) {
+            if (!inline_multi) {
+                rl_orbis_graphics_rectangle_parameters(pair);
+            } else if (parameter_channels(pair)) {
+                const rl_orbis_graphics *v = pair->vertex;
+                if (!v->param_spv || v->param_spv_bytes < 20 || v->param_spv_bytes % 4 || v->param_spv[0] != 0x07230203)
+                    issue(pair, "missing NGG parameter module");
+                else
+                    pair->use_param_spv = true;
+            }
+        }
         bool missing_ngg = inline_ngg ? ngg_params != 2 : !arithmetic || ngg_params < 2;
         if (second && (!param || (stage == 2 ? missing_ngg : !(gs & RL_ORBIS_VS_PARAM1))))
             issue(pair, "PARAM1 missing");

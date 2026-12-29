@@ -8,6 +8,7 @@
  * Guest memory is a host buffer behind the front end's read hook.
  */
 #include "pm4.h"
+#include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "draw.h"
 #include "graphics.h"
@@ -916,6 +917,7 @@ TEST(pm4_gfx10_rectangle_dcc_expanded)
 }
 
 #include "mip-diagonal.inc"
+#include "multi-image-snapshot-test.inc"
 
 TEST(pm4_gfx10_inline_sampler_clamp_key)
 {

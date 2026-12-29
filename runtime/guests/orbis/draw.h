@@ -47,6 +47,8 @@ typedef struct rl_orbis_draw_programs {
     const void *raw_appendix;
     uint32_t raw_appendix_bytes;
     bool rectangle_param1;
+    uint32_t texture_count;
+    const uint32_t *fragment_shadow;
 } rl_orbis_draw_programs;
 
 enum {
