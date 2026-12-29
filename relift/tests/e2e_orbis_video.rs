@@ -1319,6 +1319,35 @@ fn single(stripe: u32, part: u32) -> Vec<u32> {
         }
         return code;
     }
+    if matches!(part, 9..=11) {
+        let index = ((part - 9) * 48 + stripe) % 128;
+        let (op, x, y) = [
+            (0x103, 0x80800000, 0x00000000),
+            (0x103, 0x00800000, 0x00000000),
+            (0x104, 0x80800000, 0x00000000),
+            (0x104, 0x00800000, 0x00000000),
+            (0x105, 0x00000000, 0x80800000),
+            (0x105, 0x00000000, 0x00800000),
+            (0x108, 0x80800000, 0x3f800000),
+            (0x108, 0x00800000, 0x3f800000),
+            (0x10d, 0x80800000, 0x3f800000),
+            (0x10d, 0x00800000, 0x3f800000),
+            (0x10e, 0x80800000, 0xbf800000),
+            (0x10e, 0x00800000, 0xbf800000),
+            (0x10f, 0x80800000, 0x3f800000),
+            (0x10f, 0x00800000, 0x3f800000),
+            (0x110, 0x80800000, 0xbf800000),
+            (0x110, 0x00800000, 0xbf800000),
+        ][index as usize / 8];
+        let bits = if index & 8 == 0 {
+            [0x80800000, 0x81000000, 0x81800000, 0x80000000, 0, 0, 0, 0]
+        } else {
+            [
+                0x00800000, 0x01000000, 0x01800000, 0, 0x00800000, 0x01000000, 0x01800000, 0,
+            ]
+        };
+        return check_single_bits(index, op, x, y, bits[index as usize & 7]);
+    }
     if part >= 5 {
         let index = (part - 5) * 48 + stripe;
         let (op, x, y) = [
@@ -1542,6 +1571,13 @@ fn ps4_gnm_console_fract_short() {
 #[test]
 fn ps4_gnm_console_fract_long() {
     show(Scene::Single(8));
+}
+
+#[test]
+fn ps4_gnm_console_scale() {
+    for part in 9..=11 {
+        show(Scene::Single(part));
+    }
 }
 
 #[test]
@@ -1850,6 +1886,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Packed(_) => "ps4-packed",
         Scene::Single(7) => "ps4-console-fract-short",
         Scene::Single(8) => "ps4-console-fract-long",
+        Scene::Single(9..=11) => "ps4-console-scale",
         Scene::Single(5 | 6) => "ps4-console-zero",
         Scene::Single(_) => "ps4-single",
         Scene::Fields(_) => "ps4-fields",
