@@ -307,7 +307,7 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
     selector = status & 0xFF
     setup = status & 0xFF00
     cd_setup = {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x11: "MSCPLAY", 0x14: "MSCPLAYT",
-                0x16: "MSCSEEKT", 0xC5: "MSCSCANFF",
+                0x16: "MSCSEEKT", 0xC5: "MSCSCANFF", 0xC8: "ROMPAUSEON",
                 0x17: "ROMREAD", 0x80: "CDBCHK", 0x81: "CDBSTAT",
                 0x87: "CDCSTART", 0x89: "CDCSTOP", 0x8A: "CDCSTAT", 0x8B: "CDCREAD",
                 0x8C: "CDCTRN", 0x8D: "CDCACK",
