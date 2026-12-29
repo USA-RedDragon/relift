@@ -46,10 +46,7 @@ pub(super) struct Catalog {
 }
 
 /// Mesa c2d46a57 gfx103.json:4383–4390,14148–14156,14226–14240.
-fn quad_bary(ena: u32, addr: u32, bary: u32) -> Result<(), String> {
-    if (ena | addr) & (1 << 12) != 0 {
-        return Err("guarded quad FRONT_FACE_ENA".into());
-    }
+fn quad_bary(bary: u32) -> Result<(), String> {
     for (mask, name) in [
         (1, "PERSP_CENTER_CNTL"),
         (1 << 4, "PERSP_CENTROID_CNTL"),
@@ -643,17 +640,15 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "V_INTERP_P1_F32");
         let discard = program.iter().any(|i| i.name() == "S_QUADMASK_B64")
             && program.iter().any(|i| i.name() == "IMAGE_SAMPLE");
-        if quad_join || discard {
-            quad_bary(
-                *ctx.get(&0x1b3).ok_or("SPI_PS_INPUT_ENA")?,
-                inputs,
-                *ctx.get(&0x1b8).ok_or("SPI_BARYC_CNTL")?,
-            )?;
+        let ena = *ctx.get(&0x1b3).ok_or("SPI_PS_INPUT_ENA")?;
+        let guarded = quad_join && !discard;
+        if guarded && !pixel::Launch::new(ena, inputs)?.center() {
+            return Err("guarded quad requires perspective center in v0:v1".into());
         }
-        if ctx.get(&0x1b3) != Some(&inputs)
-            || ctx.get(&0x1c4) != Some(&0)
-            || !ctx.contains_key(&0x1b8)
-        {
+        if quad_join || discard {
+            quad_bary(*ctx.get(&0x1b8).ok_or("SPI_BARYC_CNTL")?)?;
+        }
+        if (!guarded && ena != inputs) || ctx.get(&0x1c4) != Some(&0) || !ctx.contains_key(&0x1b8) {
             return Err("PS input enable or depth export".into());
         }
         let colour = *ctx.get(&0x1c5).ok_or("SPI_SHADER_COL_FORMAT")?;
@@ -673,7 +668,7 @@ impl Catalog {
         if discard && (inputs != 0x2002 || !persp || quad_join) {
             return Err("discard launch".into());
         }
-        if !discard && persp && inputs & 0x2000 != 0 {
+        if !discard && !guarded && persp && inputs & 0x2000 != 0 {
             return Err("pixel ANCILLARY input unsupported".into());
         }
         let declared = ctx[&0x1b6] & !0x8000;
@@ -684,7 +679,12 @@ impl Catalog {
             && inputs & !0xdf80 == 2
             && (1..=31).contains(&declared)
             && (inputs != 2 || declared > 2);
-        if !extended && !discard && (flat || persp) && (inputs != 2 || !matches!(declared, 1 | 2)) {
+        if !extended
+            && !discard
+            && !guarded
+            && (flat || persp)
+            && (inputs != 2 || !matches!(declared, 1 | 2))
+        {
             return Err("PS requires one center parameter".into());
         }
         let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");

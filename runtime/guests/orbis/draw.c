@@ -2675,6 +2675,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool sampled = req == point || combined;
     unsigned inputs = discard ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
                       (joined || projected_sample) ? 2u : 0x302u;
+    if (joined && quad)
+        inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");

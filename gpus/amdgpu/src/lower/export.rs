@@ -57,6 +57,39 @@ const PS_INPUTS: [(&str, u32); 16] = [
     ("POS_FIXED_PT_ENA", 1),
 ];
 
+#[derive(Clone, Copy)]
+pub struct PixelLaunch {
+    ena: u32,
+    addr: u32,
+}
+
+impl PixelLaunch {
+    pub fn new(ena: u32, addr: u32) -> Result<Self, String> {
+        if ena & !addr != 0 || addr >> PS_INPUTS.len() != 0 {
+            return Err("SPI_PS_INPUT_ENA outside ADDR or reserved input".into());
+        }
+        Ok(Self { ena, addr })
+    }
+
+    pub fn vgpr(self, bit: u32) -> Option<u32> {
+        if self.ena.checked_shr(bit)? & 1 == 0 {
+            return None;
+        }
+        Some(
+            PS_INPUTS[..bit as usize]
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| self.addr >> index & 1 != 0)
+                .map(|(_, (_, width))| width)
+                .sum(),
+        )
+    }
+
+    pub fn center(self) -> bool {
+        self.vgpr(1) == Some(0)
+    }
+}
+
 impl Tx {
     fn xfield(&self, i: &Inst, name: &str) -> Res<u32> {
         match i.field(name) {

@@ -1,6 +1,7 @@
 //! Forward PS5 control flow, RDNA 2 SOPP and EXP.
 
 use super::Inst;
+pub(super) use relift_gpu_amdgpu::lower::PixelLaunch as Launch;
 
 pub(super) mod multiplier;
 pub(super) mod planes;

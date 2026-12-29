@@ -193,8 +193,6 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         issue(pair, "PGM_HI");
     if (users > 32)
         issue(pair, "USER_SGPR overflow");
-    if (ps && rl_orbis_pm4_reg(p, 0xA1B3) != inputs)
-        issue(pair, "SPI_PS_INPUT_ENA != ADDR");
     if (ps && rl_orbis_pm4_reg(p, 0xA1C4))
         issue(pair, "SPI_SHADER_Z_FORMAT");
     if (!ps && rl_orbis_pm4_reg(p, 0xA2E5))
@@ -235,6 +233,13 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         char field[64];
         snprintf(field, sizeof field, "VGT_SHADER_STAGES_EN=0x%08x ES_EN=%u", stages, (stages >> 3) & 3);
         issue(pair, field);
+    }
+    if (ps) {
+        uint32_t ena = rl_orbis_pm4_reg(p, 0xA1B3);
+        bool center = found && (found->requirements & RL_ORBIS_PS_QUAD_CONTROL) &&
+                      (found->requirements & RL_ORBIS_PS_GUARDED_JOIN);
+        if (center ? (inputs & ~0xFFFCu) != 2 || !(ena & 2) || (ena & ~inputs) : ena != inputs)
+            issue(pair, "SPI_PS_INPUT_ENA != ADDR or missing center");
     }
     if (candidates == 1 && users <= 32) {
         if (ps)
@@ -635,7 +640,9 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
-            if (!declared && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
+            bool guarded_quad = (pair->pixel->requirements & RL_ORBIS_PS_QUAD_CONTROL) &&
+                                (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN);
+            if (!declared && !guarded_quad && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }
     }

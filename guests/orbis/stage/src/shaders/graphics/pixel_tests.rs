@@ -575,17 +575,32 @@ fn guarded_quad_refuses_stale_definitions() {
 }
 
 #[test]
-fn guarded_quad_ignores_only_an_absent_front_face() {
+fn guarded_quad_ignores_unread_launch_slots() {
+    let words = packed_indices();
+    let run = |ena, addr| catalog_bary(&words, 4, ena, addr, 6, 0x2c0000, 1 << 24);
+    let base = run(2, 2).unwrap();
+    let (key, output) = base.entries.first_key_value().unwrap();
+    for addr in [0x1002, 0x302, 0x2002, 0xfffe, 0x22] {
+        for ena in [2, addr] {
+            let rows = run(ena, addr).unwrap();
+            let (row, actual) = rows.entries.first_key_value().unwrap();
+            assert_eq!(row.inputs, addr);
+            assert_eq!(row.requirements, key.requirements);
+            assert!(row.indirect == key.indirect);
+            assert_eq!(actual, output);
+        }
+    }
+    for (ena, addr) in [(4098, 2), (0, 2), (2, 3), (3, 3), (2, 0x10002)] {
+        assert!(run(ena, addr).is_err());
+    }
+}
+
+#[test]
+fn guarded_quad_checks_barycentric_controls() {
     let words = packed_indices();
     let run = |ena, addr, bary| catalog_bary(&words, 4, ena, addr, 6, 0x2c0000, bary);
     let base = run(2, 2, 0).unwrap();
     assert!(base.entries == run(2, 2, 1 << 24).unwrap().entries);
-    for (ena, addr) in [(4098, 2), (2, 4098), (4098, 4098)] {
-        assert_eq!(
-            run(ena, addr, 1 << 24).err().as_deref(),
-            Some("guarded quad FRONT_FACE_ENA")
-        );
-    }
     for (bit, name) in [
         (0, "PERSP_CENTER_CNTL"),
         (4, "PERSP_CENTROID_CNTL"),

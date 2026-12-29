@@ -7429,6 +7429,8 @@ static void submit_graphics(enum graphics_feature feature)
                     memcpy(image + (SHADER - DATA) + 0x200, joined[0].code, joined[0].code_bytes);
                     setup[24] = joined[0].rsrc1_mode;
                     if (reverse) {
+                        setup[17] = clamp ? 0x1002 : 2;
+                        setup[18] = joined[0].ps_input_addr = 0x1302;
                         setup[31] = 0x102;
                         memcpy(image + 0x6000, table + 4, 16);
                         memcpy(image + 0x6010, table, 16);

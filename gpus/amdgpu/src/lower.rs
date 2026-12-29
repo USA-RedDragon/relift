@@ -50,6 +50,7 @@
 
 mod atomic;
 mod export;
+pub use export::PixelLaunch;
 mod format;
 mod lds;
 mod mimg;
