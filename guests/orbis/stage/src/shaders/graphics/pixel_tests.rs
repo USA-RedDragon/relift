@@ -1011,18 +1011,22 @@ const CENTER_SAMPLE: [u32; 27] = [
     0xf8001c0f, 0xffff0404, 0xbf810000,
 ];
 
+const INLINE_SAMPLER: [u32; 38] = [
+    0xf40c0400, 0xfa000020, 0xbe880480, 0x92099484, 0xbe8a04ff, 0x04000000, 0xb00b0000, 0xbe8803ff,
+    0x08000012, 0xbe8e047e, 0xbefe0a7e, 0xbefc0302, 0xc8080000, 0xc8090001, 0xc80c0100, 0xc80d0101,
+    0xc8100200, 0xc8110201, 0xc8140300, 0xc8150301, 0xc8180400, 0xc8190401, 0xc81c0500, 0xc81d0501,
+    0xbf8cc07f, 0xf0800f08, 0x00440c06, 0xbf8c3f70, 0x1018050c, 0x101a070d, 0x101c090e, 0x101e0b0f,
+    0xbefe040e, 0x5e001b0c, 0x5e021f0e, 0xf8001c0f, 0xffff0100, 0xbf810000,
+];
+
+fn inline_catalog(words: &[u32]) -> Result<Catalog, String> {
+    catalog_inputs(words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2])
+}
+
 #[test]
 fn two_parameter_inline_sampler_reads_one_direct_image() {
-    let words = [
-        0xf40c0400, 0xfa000020, 0xbe880480, 0x92099484, 0xbe8a04ff, 0x04000000, 0xb00b0000,
-        0xbe8803ff, 0x08000012, 0xbe8e047e, 0xbefe0a7e, 0xbefc0302, 0xc8080000, 0xc8090001,
-        0xc80c0100, 0xc80d0101, 0xc8100200, 0xc8110201, 0xc8140300, 0xc8150301, 0xc8180400,
-        0xc8190401, 0xc81c0500, 0xc81d0501, 0xbf8cc07f, 0xf0800f08, 0x00440c06, 0xbf8c3f70,
-        0x1018050c, 0x101a070d, 0x101c090e, 0x101e0b0f, 0xbefe040e, 0x5e001b0c, 0x5e021f0e,
-        0xf8001c0f, 0xffff0100, 0xbf810000,
-    ];
-    let result = catalog_inputs(&words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2]);
-    let c = result.unwrap();
+    let words = INLINE_SAMPLER;
+    let c = inline_catalog(&words).unwrap();
     let (row, (_, spv)) = c.entries.first_key_value().unwrap();
     assert!(row.indirect.is_some());
     assert_eq!(spv.iter().filter(|&&word| word == 0x50057).count(), 1);
@@ -1070,6 +1074,70 @@ fn two_parameter_inline_sampler_reads_one_direct_image() {
     if std::env::var_os("RELIFT_TEST_INLINE_SPV").is_some() {
         println!("INLINE_SPV {spv:?}");
     }
+}
+
+#[test]
+fn inline_sampler_ignores_instruction_prefetch_and_nop() {
+    let reference = inline_catalog(&INLINE_SAMPLER).unwrap();
+    for scheduling in [0xbfa00001, 0xbf800005] {
+        let words: Vec<_> = [scheduling].into_iter().chain(INLINE_SAMPLER).collect();
+        let got = inline_catalog(&words).unwrap();
+        assert_eq!(
+            got.entries.values().next().map(|(_, spv)| spv),
+            reference.entries.values().next().map(|(_, spv)| spv)
+        );
+    }
+}
+
+#[test]
+fn inline_sampler_image_can_overwrite_exhausted_user_inputs() {
+    let mut words = INLINE_SAMPLER.to_vec();
+    words[0] = 0xf40c0000;
+    words[1] = 0xfa000010;
+    words[26] = 0x00400c06;
+    let primitive = words.remove(11);
+    words.insert(0, primitive);
+    let c = inline_catalog(&words).unwrap();
+    let mut paths = String::new();
+    c.emit_indirect(&mut paths).unwrap();
+    assert!(paths.contains(".image = { 0, 16, 0, 0, 8,"), "{paths}");
+    let mut late_m0 = words.clone();
+    late_m0.insert(15, primitive);
+    assert!(inline_catalog(&late_m0).is_err());
+    words.remove(0);
+    words.insert(11, primitive);
+    assert!(inline_catalog(&words).is_err());
+}
+
+#[test]
+fn inline_sampler_saved_exec_can_use_vcc_without_clobbers() {
+    let mut words = INLINE_SAMPLER;
+    words[9] = 0xbeea047e;
+    words[32] = 0xbefe046a;
+    let got = inline_catalog(&words).unwrap();
+    let reference = inline_catalog(&INLINE_SAMPLER).unwrap();
+    assert_eq!(
+        got.entries.values().next().map(|(_, spv)| spv),
+        reference.entries.values().next().map(|(_, spv)| spv)
+    );
+    for overwritten in [0xbeea0380, 0xbeeb0380] {
+        let mut bad = words.to_vec();
+        bad.insert(11, overwritten);
+        assert!(inline_catalog(&bad).is_err());
+    }
+}
+
+#[test]
+fn inline_sampler_reuses_i_only_after_last_p1_read() {
+    let mut words = INLINE_SAMPLER.to_vec();
+    words[28] = 0x1018010c;
+    words.splice(12..14, []);
+    words.splice(21..21, [0xc8000000, 0xc8010001]);
+    inline_catalog(&words).unwrap();
+    let mut early = words;
+    early.drain(21..23);
+    early.splice(12..12, [0xc8000000, 0xc8010001]);
+    assert!(inline_catalog(&early).is_err());
 }
 
 #[test]

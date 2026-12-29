@@ -415,7 +415,7 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
             _ if state.exported => return Err("pixel inline sampler operation after export".into()),
             "S_MOV_B32" if w == (0xbefc0300 | users) => state.primitive = true,
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
-                state.interpolate_params(i, false, 6)?;
+                state.interpolate_params(i, true, 6)?;
                 channels |= 1 << ((w >> 8) & 255);
             }
             "IMAGE_SAMPLE" if !sampled => {

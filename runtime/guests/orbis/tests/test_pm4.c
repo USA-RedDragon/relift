@@ -10,6 +10,7 @@
 #include "pm4.h"
 #include "surface_gfx10.h"
 #include "draw.h"
+#include "graphics.h"
 #include "compute.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -868,6 +869,37 @@ TEST(pm4_gfx10_rectangle_dcc_expanded)
 }
 
 #include "mip-diagonal.inc"
+
+TEST(pm4_gfx10_inline_sampler_clamp_key)
+{
+    const uint32_t code[] = { 0xbf810000u };
+    rl_orbis_graphics row = { .code = code, .code_bytes = sizeof code, .spv = mip_lifted_frag,
+        .spv_bytes = sizeof mip_lifted_frag, .stage = 1, .user_sgprs = 2, .ps_input_addr = 2,
+        .color_format = 4, .wave_size = 64, .requirements = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_DX10_CLAMP };
+    rl_orbis_program program = { .gfx10 = true, .graphics = &row, .graphics_count = 1 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    memcpy(g_mem, code, sizeof code);
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    const uint32_t modes[] = { 0xC0000, 0x2C0000 };
+    for (unsigned i = 0; i < 2; i++) {
+        row.rsrc1_mode = modes[i];
+        row.dx10_clamp_key = i + 1;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, modes[i], 4 }, 4));
+        rl_orbis_graphics_pair pair;
+        const char *error = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(error && strstr(error, "no AOT code match: vertex"));
+        CHECK(pair.diagnostic_pixel == &row);
+        CHECK(strstr(error, "DX10_CLAMP key") == NULL);
+        row.dx10_clamp_key = 2 - i;
+        error = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(error && strstr(error, "DX10_CLAMP key"));
+    }
+    rl_orbis_pm4_free(p);
+}
+
 
 static void triangle_mip_pixels(bool lifted)
 {

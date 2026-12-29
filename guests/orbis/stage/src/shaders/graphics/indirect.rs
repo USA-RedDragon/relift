@@ -162,6 +162,7 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
     let mut whole = false;
     let mut entered = false;
     let mut smem_ready = false;
+    let mut primitive = false;
     let mut body = Vec::new();
     let reject = |why: &str| format!("pixel inline sampler {why}");
     for i in program {
@@ -169,9 +170,11 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
         let dst = (w >> 16 & 127) as usize;
         let src = w & 255;
         match i.name() {
+            "S_INST_PREFETCH" | "S_NOP" => {}
             "S_LOAD_DWORDX8" if image.is_none() && sampler.is_none() => {
-                let (first, pair, offset, soff) = load(i, users, 8, 0xf40c0000)?;
-                if pair + 1 >= users || soff != 125 || first <= users || first > 98 {
+                let (first, pair, offset, soff) = load(i, 0, 8, 0xf40c0000)?;
+                if pair + 1 >= users || soff != 125 || (first <= users && !primitive) || first > 98
+                {
                     return Err(reject("image address source"));
                 }
                 let first = first as usize;
@@ -196,13 +199,15 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
             }
             "S_MOV_B64" if w & 0xff80ffff == 0xbe80047e && saved.is_none() && !entered => {
                 if dst <= users as usize
-                    || dst >= 105
+                    || (dst >= 105 && dst != 106)
                     || !dst.is_multiple_of(2)
                     || image.is_some_and(|(base, _)| dst < base + 8 && base < dst + 2)
                 {
                     return Err(reject("invalid EXEC save pair"));
                 }
-                constants[dst..dst + 2].fill(None);
+                if dst < constants.len() {
+                    constants[dst..dst + 2].fill(None);
+                }
                 saved = Some(dst);
             }
             "S_WQM_B64" if w == 0xbefe0a7e && !entered && saved.is_some() => {
@@ -214,7 +219,13 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
             {
                 whole = false
             }
-            "S_MOV_B32" if w == (0xbefc0300 | users) => body.push(*i),
+            "S_MOV_B32" if w == (0xbefc0300 | users) => {
+                if image.is_some_and(|(s, _)| (s..s + 8).contains(&(users as usize))) {
+                    return Err(reject("M0 reads overwritten primitive mask"));
+                }
+                primitive = true;
+                body.push(*i);
+            }
             "S_MOV_B32" | "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if sampler.is_none() => {
                 let wide = i.name() == "S_MOV_B64";
                 let n = if wide { 2 } else { 1 };
