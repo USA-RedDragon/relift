@@ -2196,6 +2196,14 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_triple_code
+#define spv0 indexed_triple_spv
+#define kernels indexed_triple
+#include "compute_indexed_triple.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2211,11 +2219,14 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     const size_t a = page / 4 - 3, b = a + 64;
     const uint64_t first = base + 4 * a, second = base + 4 * b;
     bool shared = k.code == indexed_shared_code, reverse = k.code == indexed_reverse_code;
+    bool triple = k.code == indexed_triple_code;
+    const uint64_t third = second + 256;
     uint32_t words[] = {
         (uint32_t)first, (uint32_t)(first >> 32) | (24u << 16), shared || reverse ? 3u : 2u, 0x01014facu,
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
+        (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
-    unsigned users = shared ? 4 : 8;
+    unsigned users = shared ? 4 : triple ? 12 : 8;
     const char *stop = NULL;
     switch (mode) {
     case 1: words[1] |= 1u << 31; stop = "compute indexed V# unsupported SWIZZLE"; break;
@@ -2268,6 +2279,10 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
                     expected[x + 2] = 2;
                     expected[x + 3] = 3;
                     expected[x + 4] = 4;
+                } else if (triple) {
+                    size_t z = b + 64 + 6 * i;
+                    expected[z + 1] = expected[y] ^ (i < 2 ? expected[x + 1] : 0);
+                    memcpy(&expected[z + 2], &expected[y + 1], 3 * sizeof *expected);
                 } else if (reverse) {
                     expected[x] = i < 2 ? expected[y + 2] : 0;
                 } else {
@@ -2299,6 +2314,9 @@ COMPUTE_INDEXED_CASE(partial, split, 4)
 COMPUTE_INDEXED_CASE(stride, shared, 5)
 COMPUTE_INDEXED_CASE(format, reverse, 6)
 COMPUTE_INDEXED_CASE(read_only, shared, 7)
+
+COMPUTE_INDEXED_CASE(triple, triple, 0)
+COMPUTE_INDEXED_CASE(triple_partial, triple, 4)
 
 #undef COMPUTE_INDEXED_CASE
 

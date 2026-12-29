@@ -1693,6 +1693,22 @@ fn indexed_user_buffer_reversed_tuple_catalog() {
     indexed_user_buffer_catalog(&code, 0x90, "BUFFER_STORE_DWORD", "reverse");
 }
 
+#[test]
+fn indexed_user_buffer_three_tuple_catalog() {
+    let code = [
+        0xe038_2000,
+        0x8001_0400,
+        0xe030_2004,
+        0x8000_0800,
+        0xbf8c_0000,
+        0x3a08_0908,
+        0xe078_2004,
+        0x8002_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x98, "BUFFER_STORE_DWORDX4", "triple");
+}
+
 fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
     let (_, ins) = reachable(&bytes(code)).unwrap();
     assert!(

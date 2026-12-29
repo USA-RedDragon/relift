@@ -22,6 +22,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
         if i.encoding().name == "ENC_MUBUF" {
             let (width, store) = match name {
                 "BUFFER_LOAD_DWORD" => (4, false),
+                "BUFFER_LOAD_DWORDX4" => (16, false),
                 "BUFFER_STORE_DWORD" => (4, true),
                 "BUFFER_STORE_DWORDX4" => (16, true),
                 _ => return Err("indexed_vsharp_instruction"),
@@ -89,7 +90,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
         }
     }
     let bindings: Vec<_> = slots.into_iter().filter(|b| b.extent != 0).collect();
-    if bindings.len() > 2 {
+    if bindings.len() > 3 {
         return Err("indexed_vsharp_tuple_limit");
     }
     if bindings.iter().any(|b| writes & (15 << b.pair) != 0) {
