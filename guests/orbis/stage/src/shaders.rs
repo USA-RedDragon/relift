@@ -162,6 +162,29 @@ struct Kernel {
     table_abi: u32,
 }
 
+impl Kernel {
+    fn new(source: u64, spv: Vec<u32>, bytes: i32) -> Self {
+        Self {
+            source,
+            spv,
+            pair: 0,
+            raw: false,
+            first: 0,
+            anchor_bytes: 0,
+            root: RootKind::Pointer,
+            second: None,
+            bytes,
+            group_stride: 0,
+            recipe: None,
+            image_read: None,
+            image_store: None,
+            image_store_1d: false,
+            view_abi: 0,
+            table_abi: 0,
+        }
+    }
+}
+
 type Catalog = BTreeMap<Compute, Kernel>;
 
 /// Follow both branch edges. Keep the original bytes for comparison, but
@@ -416,8 +439,6 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         return Err(Refusal::BoundedRaw);
     };
     Ok(Kernel {
-        source: pc,
-        spv,
         pair: root.pair,
         raw,
         first: root.offset,
@@ -428,14 +449,12 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         } else {
             RootKind::Pointer
         },
-        bytes: 0,
-        group_stride: 0,
-        recipe: None,
         image_read,
         image_store,
         image_store_1d,
         view_abi: 2,
         table_abi,
+        ..Kernel::new(pc, spv, 0)
     })
 }
 
@@ -595,22 +614,12 @@ fn add(
             }
         };
         slot.insert(Kernel {
-            source: pc,
-            spv,
             pair,
             raw,
             first,
-            anchor_bytes: 0,
-            image_read: None,
-            image_store: None,
-            image_store_1d: false,
-            root: RootKind::Pointer,
-            second: None,
-            bytes,
             group_stride,
             recipe: recipe.map(|(_, _, _, ops)| ops),
-            view_abi: 0,
-            table_abi: 0,
+            ..Kernel::new(pc, spv, bytes)
         });
     }
     Ok(())

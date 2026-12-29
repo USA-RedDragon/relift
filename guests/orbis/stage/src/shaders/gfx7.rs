@@ -69,24 +69,7 @@ impl Catalog {
                             threads: [64, 1, 1],
                             wave64: true,
                         })
-                        .or_insert(super::Kernel {
-                            source: addr + start as u64,
-                            spv,
-                            pair: 0,
-                            raw: false,
-                            first: 0,
-                            anchor_bytes: 0,
-                            root: super::RootKind::Pointer,
-                            second: None,
-                            bytes: 1024,
-                            group_stride: 0,
-                            recipe: None,
-                            image_read: None,
-                            image_store: None,
-                            image_store_1d: false,
-                            view_abi: 0,
-                            table_abi: 0,
-                        });
+                        .or_insert(super::Kernel::new(addr + start as u64, spv, 1024));
                     continue;
                 }
                 if !matches!(
