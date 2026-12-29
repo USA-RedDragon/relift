@@ -446,6 +446,50 @@ Public descriptions and emulator implementations do not substitute for unreporte
 - `wifi.htc`: bootstrap and basic service negotiation work offline. The remaining observations are when and how credits return after queued frames drain, whether failed or repeated service connections consume or release endpoint state, and how reset/reconnect restores endpoint and credit state. Compare the [Calico HTC client](https://github.com/devkitPro/calico/blob/master/source/dev/ar6k/ar6k_htc.c) with an independent AR6002 trace; a connect-reply packet alone cannot settle those cases.
 - Verify: compare register and IRQ timing with an authored console test; add a reproducible two-peer exchange for transport changes.
 
+#### DSi and DS follow-up evidence by row
+
+These are diagnostic candidates, not requests to run on a console or claims of whole coverage. A retail diagnostic must save a checked result after each group, use a bounded timeout, preserve volatile state, and write only its result file on removable SD. No NAND or eMMC writes, persistent settings changes, radio transmission, firmware or protected reads.
+
+**Whole-row retail candidate**
+
+- `sdmmc.reg.fixed`: Read every documented halfword in both enabled, idle TMIO apertures with independent prior bus values and positive neighboring-register controls. No writes to candidate addresses. Exact expected table from GBATEK; no firmware, command, or transfer. Confirm source ranges and restorable controller access before inclusion.
+
+**Bounded retail observation only**
+
+- `scfg.clk.arm9`: Bound matched ITCM clock-switch brackets; isolated switch cost and external bus timings remain; follow-up owner already has the C1 controls.
+- `memory.ram.control`, `memory.boot.ram`: Read only allowlisted alias equality/boot words, no identifiers. Full control effects and early loader write order remain.
+- `irq.ie.extended.arm9`: Compare one safely owned extended source gate, IF and delivery; other sources and pending ordering remain.
+- `i2c.camera.init`, `i2c.camera.sysctl`, `i2c.camera.xdma`, `i2c.camera.core`, `i2c.camera.soc1`, `i2c.camera.soc2`, `i2c.camera.mcu`, `i2c.camera.standby`, `camera.mcnt`, `camera.cnt.error`, `camera.cnt.flush`, `camera.cnt.trim`, `camera.trim.sofs`, `camera.trim.eofs`, `camera.irq`, `camera.sensor.inner`, `camera.sensor.outer`: Only after certifying both sensors and exact volatile restore: use internal pattern, never frame images; record first ACK/PLL/standby and line/trim/FIFO/error/IRQ events. Full register maps, alternate sensor variants and unmeasured transitions remain.
+- `sdmmc.reg.cmd`, `sdmmc.reg.irqstatus`, `sdmmc.reg.clk`, `sdmmc.reg.option`, `sdmmc.reg.error`, `sdmmc.reg.fifo16`, `sdmmc.reg.reset`, `sdmmc.reg.fifo32`, `sdmmc.reg.irq32`, `sdmmc.ndma`, `sdmmc.irq`, `sdmmc.scfg`: On independently booted disposable authored removable media, use read-only transfers and an owned idle controller. Sample both FIFO widths, one/two blocks, response/NTDT mismatches, clock, reset and IRQ/DRQ edges. No verification of forced bad CRC/end bits, write-side FIFO or arbitrary active reset/restart.
+- `sdmmc.reg.wrprotect`: Passive ARM7 48F6 bit 0 with removable SD absent/present and already-selected port recorded; no port selection write. Other port and an electrically asserted protection pad remain.
+- `wifi.sdio.host`, `wifi.sdio.irq`, `wifi.sdio.ndma`, `wifi.sdio.cmd52`, `wifi.sdio.cmd53`, `wifi.mbox`, `arm7:0x04004A00`: Only passive pre-enumeration/known idle readbacks if radio-off is independently established. Credit/reconnect, payload transfers, active IRQ/NDMA and observable WMI setup effects remain.
+- `wifi.nds.mode`, `wifi.nds.disable`: Record passive boot-profile mode/gate readback without enabling Wi-Fi. Changeover on active clocks and guest-visible effects remain.
+- `consoleid.flag`: Read the documented flag bits only, no adjacent identity words. Early non-ready behavior and source of transition remain.
+- `bios.swi.changed`: Use authored data only for GetPitchTable and independently owned IE2 wait sources. ARM9 wake controls and all mode/edge combinations remain; require per-call recoverable timeout.
+- `cartridge.hdr.ntrarea`, `cartridge.mbk.apply`, `cartridge.access.apply`, `modes.switch`, `modes.dsmode.visible`, `modes.ram.restrict`: Compare allowlisted snapshots from matched TWL/NTR launch profiles only. The pre-entry loader ordering, denied permissions, boundary-load behavior and unsafe mode transitions remain.
+
+**Independent equipment, media or evidence**
+
+- `scfg.mc.swap`, `irq.ie.cardchange9`, `irq.ie.bit26`, `cartridge.slot.insert`, `arm9:0x040021A0`, `arm9:0x040021A4`, `arm7:0x040021A0`, `arm7:0x040021A4`: Separately booted inert Slot-1 media, positive channel routing/eject controls, owned slot registers and restore audit; physical routing/edge ambiguity. Do not send protected commands.
+- `i2c.camera.alt`: Need a known alternate sensor board and safe ownership; no blind I2C scans or camera picture capture.
+- `sdmmc.reg.portselect`, `sdmmc.reg.cardirq`, `sdmmc.reg.extirq`, `sdmmc.card.sd`, `sdmmc.card.insert`, `sdmmc.card.writeprotect`, `sdmmc.card.regs`: Independent boot/report transport, inert SD/SDSC/SDHC and write-protect adapter; card IRQ or fault injection requires independently controlled interface. Removable media is never written by a probe except its approved result file.
+- `sdmmc.cmd.special`: Whole row includes optional, unsupported and protected-command semantics. Independent inert media/controller oracle could test only a non-protected subset; no protected commands.
+- `sdmmc.emmc`, `sdmmc.emmc.extcsd`, `sdmmc.emmc.layout`, `sdmmc.bootloader`: Needs an authorized independent eMMC reference/profile or clear synthetic source oracle beyond a retail run. No internal storage writes/readout, firmware or boot dumps.
+- `wifi.bmi`, `wifi.firmware`, `wifi.board`: Needs independent public loader/board-data evidence or a synthetic device oracle; no firmware, calibration dump or code upload on this probe.
+- `wifi.wmi.scan`, `wifi.wmi.connect`, `wifi.wmi.data`, `wifi.wmi.misc`, `wifi.led`: Needs an authorized external peer/trace or hardware substitute that does not require radio transmission from the retail DSi.
+- `consoleid.emmc`, `consoleid.serial`, `bios.boot.error`, `cartridge.twl.rom`: Requires independent clear source or inert media/boot-failure setup; no raw console identifiers, system-data reads, firmware or protected ROM dumps.
+- `dsiware.nand.layout`, `dsiware.nand.titlelist`, `dsiware.system`, `dsiware.warmboot`, `modes.dsmode.powerbutton`: Needs clear boot-policy/title oracle or dedicated independently booted fixture; no writes to NAND/system settings and do not test poweroff/reset from a journal-dependent ROM.
+- `r3d.underflow`, `swi.arm7.0x1D`, `arm9:0x04000070`, `arm7:0x04000120`, `arm7:0x04000128`, `arm7:0x04000134`: Needs original DS/Lite hardware and possibly a serial peer or display timing instrumentation. Send no pointers or protected BIOS bytes.
+- `arm7:0x04800000`, `arm7:0x04808000`: Need original DS/Lite or vetted NTR legacy-mode launch plus safe radio-disabled bus/timing controls; TWL passive values do not settle wait-state behavior.
+
+**Relift software or UI prerequisite**
+
+- `camera.source.host`: Needs user-approved host UI and portable opt-in camera capture/provider plumbing. No console probe.
+- `wifi.net.host`: Needs an offline host transport/backend and controlled host packet-exchange fixture; retail radio does not test it.
+- `dsiware.shared2`: Needs deterministic clear SD shared2 path/access implementation and an authored caller; do not modify system files.
+
+The separate `dsiware.tmd` row remains partial: clear boot-content selection does not prove the retail launcher acceptance rules, and [GBATEK DSi-specific public layout](https://problemkaputt.de/gbatek-dsi-sd-mmc-dsiware-tickets-and-title-metadata.htm) leaves title-version byte order tentative. No signature or key work is proposed.
+
 #### Microphone capture and codec behavior (medium; needs hardware for parity)
 
 - Missing: native DSi runs can opt in to mono SDL microphone PCM, routed through the codec's power, mute and digital-gain controls. The original DS SPI auxiliary path, non-SDL capture, and measured analog gain and settling remain open.
