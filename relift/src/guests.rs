@@ -404,6 +404,15 @@ impl Guest {
         }
     }
 
+    pub(crate) fn stage_runtime_settings(&self) -> Vec<relift_info::Setting> {
+        match &self.ops {
+            Ops::Stage(s) => s
+                .runtime_settings
+                .map_or_else(Vec::new, |f| f(&crate::game_settings::runtime_ui)),
+            Ops::Cli { .. } | Ops::Whole(_) => Vec::new(),
+        }
+    }
+
     /// Checks an original bound with `--original`.
     ///
     /// # Errors
@@ -427,11 +436,7 @@ impl Guest {
 pub fn runtime_settings() -> Vec<relift_info::Setting> {
     GUESTS
         .iter()
-        .filter_map(|g| match &g.ops {
-            Ops::Stage(s) => s.runtime_settings,
-            Ops::Cli { .. } | Ops::Whole(_) => None,
-        })
-        .flat_map(|f| f(&crate::game_settings::runtime_ui))
+        .flat_map(Guest::stage_runtime_settings)
         .collect()
 }
 

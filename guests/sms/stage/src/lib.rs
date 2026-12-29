@@ -83,7 +83,7 @@ pub const STAGE: Stage = Stage {
     wasi_command: false,
     root_module: None,
     rom_patches: None,
-    runtime_settings: None,
+    runtime_settings: Some(|_| vec![video_chip_setting()]),
     learned_file: None,
     rom_len: None,
     system_data: None,

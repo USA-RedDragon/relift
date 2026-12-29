@@ -46,15 +46,14 @@ pub fn section_for(key: &str, game: Vec<Setting>) -> relift_info::Settings {
             settings
         }
         "nds" => game_settings::nds_section(game),
-        "sms" => {
+        "vectrex" => game_settings::vectrex_section(game),
+        _ => {
             let mut settings = game_settings::section(game);
-            settings
-                .runtime
-                .push(relift_sms_stage::video_chip_setting());
+            if let Some(guest) = crate::guests::by_key(key) {
+                settings.runtime.extend(guest.stage_runtime_settings());
+            }
             settings
         }
-        "vectrex" => game_settings::vectrex_section(game),
-        _ => game_settings::section(game),
     }
 }
 

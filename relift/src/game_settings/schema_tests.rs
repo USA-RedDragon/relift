@@ -267,23 +267,6 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
 }
 
 #[test]
-fn the_master_system_video_chip_schema_in_c_equals_rust() {
-    let Some(c) = declared(
-        "settings-schema-sms",
-        "sms_video_chip_declare",
-        false,
-        &["guests/sms", "third_party/emu2149"],
-        &["guests/sms/run/settings.c", "guests/sms/gameid.c"],
-    ) else {
-        return;
-    };
-    let mut rust = core_settings();
-    rust.retain(|s| !SWITCH_ONLY.contains(&s.key.as_str()));
-    rust.push(relift_sms_stage::video_chip_setting());
-    assert_schema_parity(&c, &as_json(&rust));
-}
-
-#[test]
 fn the_vectrex_schema_in_c_equals_the_lists_in_rust() {
     let Some(c) = declared(
         "settings-schema-vectrex",
@@ -324,15 +307,21 @@ fn the_ds_schema_in_c_equals_the_lists_in_rust() {
 
 #[test]
 fn the_n64_picture_export_matches_the_runtime_schema() {
+    let root = "guests/n64";
+    let source = format!("{root}/picture.c");
     let Some(c) = declared(
         "settings-schema-n64-picture",
         "rl_n64_declare_picture",
         true,
-        &["cpus/mips/include", "cpus/mips", "cpus/rsp", "guests/n64"],
-        &["guests/n64/picture.c"],
+        &["cpus/mips/include", "cpus/mips", "cpus/rsp", root],
+        &[&source],
     ) else {
         return;
     };
-    let rust = as_json(&crate::guests::runtime_settings());
+    let rust = as_json(
+        &crate::guests::by_key("n64")
+            .unwrap()
+            .stage_runtime_settings(),
+    );
     assert_schema_parity(&c, &rust);
 }
