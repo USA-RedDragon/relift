@@ -119,6 +119,7 @@ const CUT: &[&str] = &[
     "MIPS_FpCmp",
     "MIPS_FpUnimpl",
     "MIPS_FpTrap",
+    "MIPS_Div",
     "MIPS_Random",
     "MIPS_Tlb",
     "MIPS_Cache",
@@ -586,6 +587,13 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             let y = value(g, &a[3])?;
             let gd = g.gd();
             g.effect(format!("st.fp_cmp(b, {test}, {fmt:#x}, {x}, {y}, {gd});"));
+            V::Unit
+        }
+        "MIPS_Div" => {
+            let x = value(g, &a[0])?;
+            let y = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.div_word(b, {x}, {y}, {gd});"));
             V::Unit
         }
         "MIPS_Random" => g.dy(K::Bits(64), "st.random(b)"),

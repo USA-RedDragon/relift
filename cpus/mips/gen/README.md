@@ -81,6 +81,21 @@ alignment, SRA and SRAV, MULT, the divide-by-zero results of the DIV family,
 LWR, CACHE and the TLB instructions as cuts, and the CP0 register file. It
 adds all of COP1: the moves, BC1, the loads and stores, and the arithmetic,
 conversions and compares, with the FR=0 and FR=1 register views.
+
+The `MIPS_Div` cut uses a shared quotient helper for the rule in
+[Accu64 test 1616](https://github.com/rcombs/Accu64/blob/8494c4b19ebe995d5829306d9a86ee1c996bd817/docs/instruction-semantics.md).
+Bit 31 decides whether to negate the full 64-bit divisor before extending
+it to 67 bits. When bits 31 and 63 disagree, an ordinary signed division
+can give the wrong quotient and remainder. Only that case runs the 32
+carry steps. Equal sign bits make the magnitude nonnegative regardless
+of bits 32–62, so the helper can divide by that full magnitude directly
+(with a separate zero result). The lifted cartridge in
+`vr4300_signed_hilo_exercises_non_sign_extended_operands` checks both
+mismatch directions, both dividend signs and nonalternating quotients.
+The [console results](https://github.com/rcombs/Accu64/blob/8494c4b19ebe995d5829306d9a86ee1c996bd817/docs/qualification/cpu.md)
+include NTSC and PAL hardware with PRId `0x00000B22`; the cartridge uses
+our own inputs and expectations calculated from that published rule.
+
 `mips_run` charges each instruction's cycles beyond its issue cycle through
 the cut `MIPS_Cycles` (`cycles` and `fp_cycles`: the multiplier, the
 divider and the FPU, as ares counts them); the templates call `st.cycles`.

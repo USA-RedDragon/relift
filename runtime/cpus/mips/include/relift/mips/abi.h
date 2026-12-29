@@ -658,6 +658,8 @@ RL_RUNTIME_API uint32_t rl_mips_fcmp(uint32_t cond, uint32_t fmt, uint32_t fcr31
 
 /** @brief The intrinsic mips_random(): the CP0 Random register now, counting down from 31 to Wired. */
 RL_RUNTIME_API uint64_t rl_mips_random(rl_ctx *c);
+/** @brief Quotient word of VR4300 signed DIV, including unextended register operands. */
+RL_RUNTIME_API uint32_t rl_mips_div_word(uint32_t x, uint64_t y);
 /** @brief Issues a CP0 Wired write; Random keeps the old range for the following instruction. */
 RL_RUNTIME_API void rl_mips_write_wired(rl_ctx *c, uint32_t v);
 /** @brief The intrinsic mips_tlb(op, run): TLBR (0), TLBWI (1), TLBWR (2) or TLBP (3) when run is 1. */

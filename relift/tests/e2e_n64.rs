@@ -416,7 +416,97 @@ fn vr4300_signed_hilo_exercises_non_sign_extended_operands() {
         entry: 0x8000_1000,
         ..synth::Spec::default()
     });
-    let cases: [(u32, [u64; 2], [u64; 2]); 36] = [
+    let cases: [(u32, [u64; 2], [u64; 2]); 54] = [
+        (
+            0x1A,
+            [0x0000_0000_0001_E240, 0x0000_0000_7FFF_FFFF],
+            [0x0000_0000_0001_E240, 0x0000_0000_0000_0000],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0001_E240, 0x0000_0000_8000_0000],
+            [0xFFFF_FFFF_8001_E240, 0xFFFF_FFFF_AAAA_AAAB],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0001_E240, 0x0000_0001_8000_0000],
+            [0xFFFF_FFFF_8001_E240, 0xFFFF_FFFF_AAAA_AAAB],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0001_E240, 0x0000_0001_0000_0001],
+            [0x0000_0000_0001_E240, 0x0000_0000_0000_0000],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFE_1DC0, 0xFFFF_FFFE_FFFF_FFFF],
+            [0xFFFF_FFFF_FFFE_1DC0, 0x0000_0000_0000_0000],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFE_1DC0, 0xFFFF_FFFF_7FFF_FFFF],
+            [0x0000_0000_2AA8_C86B, 0xFFFF_FFFF_AAAA_AAAB],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFE_1DC0, 0xFFFF_FFFF_8000_0000],
+            [0xFFFF_FFFF_FFFE_1DC0, 0x0000_0000_0000_0000],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFE_1DC0, 0x8000_0000_8000_0000],
+            [0xFFFF_FFFF_FFFE_1DC0, 0x0000_0000_0000_0000],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0000_002F, 0xFFFF_FFFF_0000_0003],
+            [0x0000_0000_0000_0030, 0x0000_0000_5555_5555],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFF_FFD1, 0xFFFF_FFFF_0000_0003],
+            [0xFFFF_FFFF_FFFF_FFD0, 0xFFFF_FFFF_AAAA_AAAB],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0000_002F, 0x0000_0000_8000_0000],
+            [0xFFFF_FFFF_8000_002F, 0xFFFF_FFFF_AAAA_AAAB],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFF_FFD1, 0x0000_0000_8000_0000],
+            [0x0000_0000_7FFF_FFD1, 0x0000_0000_5555_5555],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0000_002F, 0x5ACE_2141_FEDC_BA98],
+            [0x0000_0000_5006_119F, 0xFFFF_FFFF_AAAA_AAA6],
+        ),
+        (
+            0x1A,
+            [0xFFFF_FFFF_FFFF_FFD1, 0x5ACE_2141_FEDC_BA98],
+            [0xFFFF_FFFF_AFF9_EE61, 0x0000_0000_5555_555A],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_8000_0000, 0x5ACE_2141_FEDC_BA98],
+            [0x0000_0000_2FF9_EE90, 0x0000_0000_5555_555A],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_7FFF_FFFF, 0x8000_0000_0000_0000],
+            [0x0000_0000_7FFF_FFFF, 0x0000_0000_5555_5555],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_7777_7777, 0x1234_5678_0000_0003],
+            [0x0000_0000_7777_7777, 0x0000_0000_0000_0000],
+        ),
+        (
+            0x1A,
+            [0x0000_0000_0000_002F, 0x8000_0000_0000_0001],
+            [0xFFFF_FFFF_AAAA_AADA, 0x0000_0000_5555_5555],
+        ),
         (
             0x18,
             [0x0000_0001_2000_0003, 0xA5A5_A5A4_0000_0005],

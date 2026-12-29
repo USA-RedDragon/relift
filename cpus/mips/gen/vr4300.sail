@@ -35,6 +35,7 @@ val MIPS_Branch : bits(64) -> unit
 val MIPS_Cache : (bits(5), bits(64)) -> unit
 val MIPS_Tlb : bits(2) -> unit
 val MIPS_Random : unit -> bits(64)
+val MIPS_Div : (bits(64), bits(64)) -> unit
 val MIPS_Cp0Sync : unit -> unit
 val MIPS_Cop1Usable : unit -> unit
 val MIPS_Fp : (bits(6), bits(5), bits(64), bits(64)) -> bits(64)
@@ -137,18 +138,7 @@ function clause execute (MULT(rs, rt)) = {
 }
 
 /* DIV family: VR4300 results for a zero divisor */
-function clause execute (DIV(rs, rt)) = {
-  let a = rGPR(rs);
-  let n = signed(a[31 .. 0]);
-  let d = signed(rGPR(rt));
-  if d == 0 then {
-    LO = if n < 0 then 0x0000000000000001 else 0xFFFFFFFFFFFFFFFF;
-    HI = sign_extend(a[31 .. 0])
-  } else {
-    LO = sign_extend(get_slice_int(32, quot_round_zero(n, d), 0));
-    HI = sign_extend(get_slice_int(32, rem_round_zero(n, d), 0))
-  }
-}
+function clause execute (DIV(rs, rt)) = MIPS_Div(rGPR(rs), rGPR(rt))
 function clause execute (DIVU(rs, rt)) = {
   let a = rGPR(rs);
   let n = unsigned(a[31 .. 0]);

@@ -613,6 +613,9 @@ impl Frontend for N64 {
             ("mips_fcmp", [cond, fmt, fcr, a, b]) => format!(
                 "rl_mips_fcmp((uint32_t)({cond}), (uint32_t)({fmt}), (uint32_t)({fcr}), (uint64_t)({a}), (uint64_t)({b}))"
             ),
+            ("mips_div_word", [x, y]) => {
+                format!("rl_mips_div_word((uint32_t)({x}), (uint64_t)({y}))")
+            }
             ("mips_random", []) => "rl_mips_random(c)".into(),
             ("mips_tlb", [op, run]) => {
                 format!("rl_mips_tlb(c, (uint32_t)({op}), (uint32_t)({run}))")

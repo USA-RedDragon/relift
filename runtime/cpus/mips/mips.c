@@ -12,6 +12,35 @@
 
 #include <stdio.h>
 
+/** @brief For opposite divisor signs, D is negative. Split its 67-bit adder into 3 high and 64 low bits. */
+static uint32_t div_mismatched(uint32_t n, uint64_t d)
+{
+    uint64_t low = 0;
+    unsigned high = 0, carry = 1;
+    uint32_t q = 0;
+    for (unsigned i = 32; i != 0; --i) {
+        high = ((high << 1) | (unsigned)(low >> 63)) & 7u;
+        uint64_t shifted = (low << 1) | ((n >> (i - 1)) & 1u);
+        low = shifted + (carry ? -d : d);
+        high += (carry ? 0u : 7u) + (low < shifted);
+        carry = high >> 3;
+        q = (q << 1) | carry;
+    }
+    return q;
+}
+
+uint32_t rl_mips_div_word(uint32_t x, uint64_t y)
+{
+    uint32_t n = x >> 31 ? -x : x;
+    uint64_t d = (uint32_t)y >> 31 ? -y : y;
+    uint32_t q;
+    if (RL_UNLIKELY(d >> 63))
+        q = div_mismatched(n, d);
+    else
+        q = d ? (uint32_t)(n / d) : UINT32_MAX;
+    return (x ^ (uint32_t)y) >> 31 ? -q : q;
+}
+
 static rl_mips_stats g_stats;
 static rl_mips_cache_hook *g_cache_hook;
 static rl_mips_lookup_hook *g_lookup_hook;

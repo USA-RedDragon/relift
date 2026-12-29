@@ -34,6 +34,10 @@ struct Runtime;
 impl Intrinsics for Runtime {
     fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
         match name {
+            "mips_div_word" => Ok(u128::from(lift::rt::div_word_quotient(
+                a[0] as u32,
+                a[1] as u64,
+            ))),
             "mips_fcr31" => Ok(a[2] & !(0x3F << 12)),
             "mips_fcmp" => {
                 let (cond, fmt, fcr) = (a[0], a[1], a[2]);
@@ -223,6 +227,13 @@ fn shifts() {
     c.set_gpr(1, 0x8000_0000_0000_0000);
     c.run(r_type(0, 1, 2, 4, 0x3f));
     assert_eq!(c.gpr(2), 0xFFFF_FFFF_F800_0000, "DSRA32");
+}
+
+#[test]
+fn signed_div_does_not_expand_the_divider_inline() {
+    let div = lift::lift(PC, r_type(1, 2, 0, 0, 0x1a), 0).expect("DIV");
+    let divu = lift::lift(PC, r_type(1, 2, 0, 0, 0x1b), 0).expect("DIVU");
+    assert!(div.block.insts.len() <= divu.block.insts.len());
 }
 
 #[test]

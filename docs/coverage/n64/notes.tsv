@@ -7,7 +7,6 @@ modes	n/a	vr4300.exc.14 vr4300.exc.16 vr4300.exc.17 vr4300.exc.18 vr4300.exc.19 
 modes	n/a	vr4300.vector.cache-error	No cache errors occur on the console
 modes	partial	vr4300.quirk.load-delay	Lifted cached LB/ADDIU checks source and encoded destination matches against an independent pair. Unbound and shadow returns, guarded slow paths, COP1 aliases and exact interrupt ordering remain open.
 modes	partial	vr4300.quirk.cop0-hazard	Lifted Wired-to-Random restart and all 64 decrement/wrap sequences, six Count write hazards and settling deltas are covered; Count after DMULTU and Compare/IRQ ordering remain open
-modes	partial	vr4300.quirk.sign-extension	Lifted exact public signed MULT/DIV literals and non-sign-extended operand tests cover HI/LO; the general mismatched-divisor-sign quotient is still unknown
 modes	partial	vr4300.timing	Lifted Count probes cover the 21 published MULT/DIV-to-MFLO gaps; full pipeline contention and other retirement ordering remain unverified
 modes	partial	rsp.pipeline-timing	Lifted DPC probes cover scalar and vector dependency stalls, exact two-cycle load-to-store conflict, and the MTC2/VRCP e4 versus e12 false dual-issue conflict; complete structural and boundary timing remains open.
 modes	partial	rdp.timing	List fetch, freeze, TMEM backpressure, free-running clock and the independently resettable counters are modeled; per-command and contention timing remain unverified

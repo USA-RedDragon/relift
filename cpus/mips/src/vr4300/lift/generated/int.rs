@@ -967,7 +967,7 @@ pub(super) fn Dmultu(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
 
 /// `Div`.
 ///
-/// Cut: MIPS_Cycles, SYS, rGPR.
+/// Cut: MIPS_Cycles, MIPS_Div, rGPR.
 pub(super) fn Div(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Div;
     let w = u128::from(word);
@@ -975,30 +975,8 @@ pub(super) fn Div(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let s1: u128 = (w >> 21) & 0x1f;
     let s2: u128 = (w >> 16) & 0x1f;
     let v3 = st.gpr(b, (s1) as u8);
-    let v4 = b.extract(v3, 0, Width::new(32));
-    let v5 = b.sext(v4, Width::W128);
-    let v6 = st.gpr(b, (s2) as u8);
-    let v7 = b.sext(v6, Width::W128);
-    let v8 = b.konst(Width::new(128), 0u128);
-    let v9 = b.cmp(CmpOp::Eq, v7, v8);
-    let v10 = b.konst(Width::new(128), 0u128);
-    let v11 = b.cmp(CmpOp::Slt, v5, v10);
-    let v15 = b.konst(Width::new(64), 0x1);
-    let v16 = b.konst(Width::new(64), 0xffffffffffffffff);
-    let v17 = b.select(v11, v15, v16);
-    st.set_reg(b, "LO", v17, Some(v9));
-    let v18 = b.extract(v3, 0, Width::new(32));
-    let v19 = b.sext(v18, Width::new(64));
-    st.set_reg(b, "HI", v19, Some(v9));
-    let v20 = b.not(v9);
-    let v21 = b.bin(BinOp::SDiv, v5, v7);
-    let v22 = b.extract(v21, 0, Width::new(32));
-    let v23 = b.sext(v22, Width::new(64));
-    st.set_reg(b, "LO", v23, Some(v20));
-    let v24 = b.bin(BinOp::SRem, v5, v7);
-    let v25 = b.extract(v24, 0, Width::new(32));
-    let v26 = b.sext(v25, Width::new(64));
-    st.set_reg(b, "HI", v26, Some(v20));
+    let v4 = st.gpr(b, (s2) as u8);
+    st.div_word(b, v3, v4, None);
     st.cycles(b, 36, None);
     Ok(())
 }

@@ -72,6 +72,36 @@ pub struct Options {
     pub n64_repeat: bool,
 }
 
+/// Reference quotient for IR checks. Accu64 1616 uses the adder carry,
+/// not the sign of the partial remainder, to choose the next operation.
+#[must_use]
+pub fn div_word_quotient(x: u32, y: u64) -> u32 {
+    const MASK: u128 = (1 << 67) - 1;
+    let n = (x as i32).unsigned_abs();
+    let d = if y & (1 << 31) == 0 {
+        y
+    } else {
+        y.wrapping_neg()
+    };
+    let add = (d as i64 as u128) & MASK;
+    let sub = (MASK ^ add) + 1;
+    let mut r = 0;
+    let mut q = 0u32;
+    let mut step = sub;
+    for i in (0..32).rev() {
+        let sum = (((r << 1) | u128::from((n >> i) & 1)) & MASK) + step;
+        r = sum & MASK;
+        let carry = sum > MASK;
+        q = (q << 1) | u32::from(carry);
+        step = if carry { sub } else { add };
+    }
+    if (x ^ y as u32) >> 31 == 0 {
+        q
+    } else {
+        q.wrapping_neg()
+    }
+}
+
 /// The lift-time state of one block.
 pub struct St {
     core: Core,
@@ -192,6 +222,19 @@ impl St {
     /// Writes the model register `name`.
     pub fn set_reg(&mut self, b: &mut Builder, name: &str, v: Value, g: Option<Value>) {
         self.core.set(b, St::named(name), v, g);
+    }
+
+    /// Signed DIV uses the complete divisor even when its sign extension is invalid.
+    pub fn div_word(&mut self, b: &mut Builder, rs: Value, rt: Value, g: Option<Value>) {
+        let x = b.extract(rs, 0, Width::W32);
+        let lo = b.intrinsic("mips_div_word", &[x, rt], Some(Width::W32));
+        let y = b.extract(rt, 0, Width::W32);
+        let product = b.bin(BinOp::Mul, lo, y);
+        let hi = b.sub(x, product);
+        let hi = b.sext(hi, Width::W64);
+        let lo = b.sext(lo, Width::W64);
+        self.set_reg(b, "LO", lo, g);
+        self.set_reg(b, "HI", hi, g);
     }
 
     /// The CP0 Random register.

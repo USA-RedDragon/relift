@@ -68,6 +68,12 @@ struct Fpu;
 impl Intrinsics for Fpu {
     fn call(&mut self, name: &'static str, a: &[u128]) -> Result<u128, Error> {
         match name {
+            "mips_div_word" => {
+                return Ok(u128::from(lift::rt::div_word_quotient(
+                    a[0] as u32,
+                    a[1] as u64,
+                )));
+            }
             "mips_random" => return Ok(31),
             "mips_tlb" | "mips_cache" => return Ok(0),
             "mips_fcr31" | "mips_fcmp" => {}
