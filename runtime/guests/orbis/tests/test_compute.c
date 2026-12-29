@@ -1161,6 +1161,68 @@ TEST(orbis_compute_formatted_store_discards_outside_record_count)
     }
 }
 
+static bool read_xyz_grid(uint64_t addr, void *dst, size_t n)
+{
+    if (addr < sizeof mem)
+        return rd(addr, dst, n);
+    return rl_orbis_compute_view_read_locked(addr, dst, n);
+}
+
+/** @brief Wave64, 8x8x1 with TGID XYZ and local X/Y enabled. Local Z is
+ * always zero and the launch does not preload that VGPR. */
+TEST(orbis_compute_guarded_xyz_grid_writes_every_enabled_id)
+{
+#include "compute_xyz_grid_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { GROUP_SLOTS = 8 * 8 * 33, N = GROUP_SLOTS * 64 };
+    static uint32_t data[N];
+    const uint64_t base = UINT64_C(0x400000000);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(base, sizeof data, rw), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const uint32_t commands[] = {
+        SH(0x207, 3), 8, 8, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x402c0286, 0xb88, SH(0x228, 1), 0,
+        SH(0x240, 4), (uint32_t)base, (uint32_t)(base >> 32), 0, 0,
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = rd;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    p->read = read_xyz_grid;
+    p->publish = rl_orbis_compute_publish;
+    for (unsigned ny = 3; ny <= 5; ny += 2) {
+        const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+        const rl_orbis_pm4_dispatch d = {
+            .header = 0xc0031500, .x = 5, .y = ny, .z = 33, .initiator = 0x41,
+        };
+        const char *legacy = rl_orbis_compute_state(p, &d, NULL);
+        CHECK(legacy && strstr(legacy, "Y=Z=1"));
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, NULL);
+        CHECK(selected == kernels);
+        rl_orbis_compute k = *selected;
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        memset(data, 0xa5, sizeof data);
+        CHECK(rl_orbis_write(base, data, sizeof data));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (!ok)
+            fprintf(stderr, "XYZ grid dispatch: %s\n", p->error);
+        CHECK(ok);
+        CHECK(rl_orbis_read(base, data, sizeof data));
+        for (unsigned i = 0; i < N; ++i) {
+            unsigned gx = (i >> 6) & 7u, gy = (i >> 9) & 7u;
+            CHECK_EQ(data[i], gx < 5 && gy < ny ? i : 0xa5a5a5a5);
+        }
+    }
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_compute_dispatch_uses_the_checked_window_without_rebinding)
 {
     static const uint32_t spv_header[] = { 0x07230203, 0x10000, 0, 1, 0 };

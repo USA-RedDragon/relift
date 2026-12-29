@@ -464,6 +464,32 @@ fn guarded_full_wave_formatted_store_enters_catalog() {
     }
 }
 
+const XYZ_GRID: [u32; 16] = [
+    0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
+    0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,
+];
+
+#[test]
+fn guarded_xyz_grid_enters_catalog() {
+    let catalog = referenced_catalog(&XYZ_GRID, &[([8, 8, 1], 0xb88, Some(true))]);
+    let (key, kernel) = catalog
+        .first_key_value()
+        .expect("guarded 3-D grid must be admitted");
+    assert_eq!(
+        (key.threads, key.rsrc2, key.wave64),
+        ([8, 8, 1], 0xb88, true)
+    );
+    assert_eq!(
+        (kernel.view_abi, kernel.raw, kernel.pair, kernel.first),
+        (2, false, 0, 0)
+    );
+    if let Some(path) = std::env::var_os("RELIFT_XYZ_GRID_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
 #[test]
 fn live_views_use_each_referenced_headers_exact_wave_and_launch() {
     let states = [
