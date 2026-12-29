@@ -146,8 +146,28 @@ pub(super) fn integer(
     Ok(dst as usize)
 }
 
-fn double_key(t: &mut Tx, lane: u32, input: Input, abs: bool, neg: bool) -> (u32, u32) {
-    let bits = input.load(t, lane, true);
+pub(super) fn signals(t: &mut Tx, bits: u32, wide: bool, any_nan: bool) -> u32 {
+    let (nan, signaling_range) = if wide {
+        let mag = t.opk64(op::BITWISE_AND, bits, 0x7fffffffffffffff);
+        (
+            t.testk64(op::U_GREATER_THAN, mag, 0x7ff0000000000000),
+            t.testk64(op::U_LESS_THAN, mag, 0x7ff8000000000000),
+        )
+    } else {
+        let mag = t.opk(op::BITWISE_AND, bits, 0x7fffffff);
+        (
+            t.testk(op::U_GREATER_THAN, mag, 0x7f800000),
+            t.testk(op::U_LESS_THAN, mag, 0x7fc00000),
+        )
+    };
+    if any_nan {
+        nan
+    } else {
+        t.and_b(nan, signaling_range)
+    }
+}
+
+fn double_key(t: &mut Tx, bits: u32, abs: bool, neg: bool) -> (u32, u32) {
     let sign = 1 << 63;
     let mag = t.opk64(op::BITWISE_AND, bits, sign - 1);
     let nan = t.testk64(op::U_GREATER_THAN, mag, f64::INFINITY.to_bits());
@@ -165,16 +185,9 @@ fn double_key(t: &mut Tx, lane: u32, input: Input, abs: bool, neg: bool) -> (u32
     (t.sel64(negative, below, above), nan)
 }
 
-pub(super) fn double(t: &mut Tx, lane: u32, cmp: &super::Compare) -> u32 {
-    let [(x, xn), (y, yn)] = [0, 1].map(|i| {
-        double_key(
-            t,
-            lane,
-            cmp.src[i],
-            cmp.abs & (1 << i) != 0,
-            cmp.neg & (1 << i) != 0,
-        )
-    });
+pub(super) fn double(t: &mut Tx, bits: [u32; 2], cmp: &super::Compare) -> u32 {
+    let [(x, xn), (y, yn)] =
+        [0, 1].map(|i| double_key(t, bits[i], cmp.abs & (1 << i) != 0, cmp.neg & (1 << i) != 0));
     let unordered = t.or_b(xn, yn);
     let ordered = t.not_b(unordered);
     let code = cmp.code & 15;

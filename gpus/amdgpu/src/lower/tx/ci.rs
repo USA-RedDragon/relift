@@ -125,16 +125,23 @@ impl Compare {
         })
     }
 
-    fn emit(&self, t: &mut Tx) -> Res<()> {
+    fn emit(&self, t: &mut Tx, invalid: u32) -> Res<()> {
         let exec = t.sreg(EXEC_LO);
         let zero = t.cu(0);
         let low = t.var(0);
         let high = t.var(0);
         t.lanes(exec, |t, lane| {
-            let bit = if self.code & 32 != 0 {
-                compare::double(t, lane, self)
+            let wide = self.code & 32 != 0;
+            let [x, y] = self.src.map(|n| n.load(t, lane, wide));
+            let [a, b] = [x, y].map(|bits| compare::signals(t, bits, wide, self.code & 64 != 0));
+            let signal = t.or_b(a, b);
+            let raised = t.bit(signal);
+            let prior = t.ld(invalid);
+            let sticky = t.op(op::BITWISE_OR, prior, raised);
+            t.st(invalid, sticky);
+            let bit = if wide {
+                compare::double(t, [x, y], self)
             } else {
-                let [x, y] = self.src.map(|n| n.load(t, lane, false));
                 float::compare(&mut t.m, self.code, x, y, self.abs, self.neg)
             };
             t.accumulate_bit(low, Some(high), zero, lane, bit);
@@ -167,6 +174,7 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
     t.graphics_inputs(&options)?;
+    let invalid = t.var(0);
     let mut scc = false;
     let mut scalar = [false; 128];
     scalar[..7].fill(true);
@@ -177,7 +185,16 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
     full[63] = true;
     let mut words = body.iter().copied();
     while let Some(word) = words.next() {
-        if word >> 27 == 24 {
+        if word & 0xff800000 == 0xb9000000 {
+            let dst = (word >> 16) & 127;
+            if word & 0xffff != 3 || dst > 103 {
+                return stop("only TRAPSTS.EXCP invalid to SGPR supported");
+            }
+            let status = t.ld(invalid);
+            t.set_sreg(dst, status);
+            scalar[dst as usize] = true;
+            full[dst as usize / 2] = false;
+        } else if word >> 27 == 24 {
             let literal = if word & 511 == 255 {
                 let Some(value) = words.next() else {
                     return stop("missing SMRD literal");
@@ -286,7 +303,7 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 None
             };
             let cmp = Compare::decode(word, next, &scalar, &vector, scc)?;
-            cmp.emit(&mut t)?;
+            cmp.emit(&mut t, invalid)?;
             let target = cmp.dst as usize;
             scalar[target..target + 2].fill(true);
             full[target / 2] = false;

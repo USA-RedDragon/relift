@@ -312,3 +312,39 @@ fn sopk_results() {
         }
     }
 }
+
+#[test]
+fn invalid_status() {
+    for code in [1, 17, 33, 49, 65, 81, 97, 113] {
+        let wide = code & 32 != 0;
+        let (snan, qnan, infinity) = if wide {
+            (0xfff01234, 0x7ff81234, 0x7ff00000)
+        } else {
+            (0xff801234, 0x7fc01234, 0x7f800000)
+        };
+        for (bits, active, invalid) in [
+            (snan, 1u64 << 63, true),
+            (qnan, 1, code & 64 != 0),
+            (snan, 0, false),
+            (infinity, 1, false),
+            (0, u64::MAX, false),
+        ] {
+            for long in [false, true] {
+                let mut w = vec![0xbe88047e, 0x7e020206, 0xb90a0003, 0xbefe0404];
+                let src = if wide { 256 } else { 257 };
+                if long {
+                    w.extend([0xd000026a | (code << 17), 0x40000000 | (src << 9) | 128]);
+                } else {
+                    w.push(0x7c000080 | (code << 17) | ((src - 256) << 9));
+                }
+                w.extend([
+                    0xb90b0003, 0xbefe0408, 0xd004006a, 0x10080, 0xb90c0003, 0x7c8200ff,
+                    0x7fc01234, 0xb90d0003, 0x7e04020a, 0x7e06020b, 0x7e08020c, 0x7e0a020d,
+                ]);
+                super::lane::check(w, active, bits, |_| {
+                    [0, u32::from(invalid), u32::from(invalid), 1]
+                });
+            }
+        }
+    }
+}
