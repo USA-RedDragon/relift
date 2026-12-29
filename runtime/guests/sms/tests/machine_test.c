@@ -263,6 +263,34 @@ TEST(machine_th_rising_latches_the_h_counter)
     CHECK_EQ(m.vdp.latch_hcounter, (uint32_t)(sms_vdp_count(&m, 100) + 1) % SMS_VDP_LINE);
 }
 
+TEST(machine_counter_port_aliases_read_vdp_and_write_psg_on_sms_and_gg)
+{
+    for (unsigned variant = 0; variant < 4; ++variant) {
+        sms_system system = variant & 2u ? SMS_SYSTEM_GG : SMS_SYSTEM_MS;
+        uint8_t tone_latch = variant & 1u ? 0x40 : 0x7e;
+        uint8_t tone_data = variant & 1u ? 0x41 : 0x7f;
+        boot(system, SMS_MAPPER_SEGA, 0x8000);
+        sms_out(&m, tone_latch, 0x85, 0);
+        CHECK_EQ(m.psg.s.tone[0].pitch, 5);
+        sms_out(&m, tone_data, 0x12, 0);
+        CHECK_EQ(m.psg.s.tone[0].pitch, 0x125);
+        if (system == SMS_SYSTEM_MS) {
+            sms_out(&m, 0x3f, 0x55, 0);
+            sms_out(&m, 0x3f, 0xf5, 100);
+            uint64_t h = (sms_vdp_count(&m, 100) + 1) % SMS_VDP_LINE;
+            CHECK(h >= 4 && h < 592);
+            CHECK_EQ(sms_in(&m, 0x41, 120), h >> 2);
+            CHECK_EQ(sms_in(&m, 0x7f, 150), h >> 2);
+        }
+        uint64_t line218 = sms_cycle_of(&m, 218u * SMS_VDP_LINE);
+        CHECK_EQ(sms_in(&m, 0x40, line218), 218);
+        CHECK_EQ(sms_in(&m, 0x7e, line218), 218);
+        uint64_t line219 = sms_cycle_of(&m, 219u * SMS_VDP_LINE);
+        CHECK_EQ(sms_in(&m, 0x40, line219), 213);
+        CHECK_EQ(sms_in(&m, 0x7e, line219), 213);
+    }
+}
+
 TEST(machine_vdp_counts_and_cpu_cycles_round_trip)
 {
     boot(SMS_SYSTEM_MS, SMS_MAPPER_SEGA, 0x8000);

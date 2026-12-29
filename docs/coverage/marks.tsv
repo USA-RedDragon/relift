@@ -301,6 +301,8 @@ runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.r1.b1 vdp.collision.how
 runtime/guests/sms/tests/tms9918_test.c	coverage-test	sms/modes	vdp.r1.b1 vdp.collision.how
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x10 ym2413:0x16 ym2413:0x17 ym2413:0x18
 runtime/guests/sms/ym2413.c	coverage	sms/registers	ym2413:0x20 ym2413:0x26 ym2413:0x27 ym2413:0x28
+runtime/guests/sms/sms.c	coverage	sms/registers	0x40 0x41
+runtime/guests/sms/tests/machine_test.c	coverage-test	sms/registers	0x40 0x41
 runtime/guests/wiiu/ax.c	coverage	wiiu/os	rpl:sndcore2
 runtime/guests/wiiu/coreinit.c	coverage	wiiu/os	rpl:coreinit
 runtime/guests/wiiu/fs.c	coverage	wiiu/formats	wud.tree
