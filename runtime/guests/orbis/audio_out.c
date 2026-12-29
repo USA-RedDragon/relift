@@ -33,7 +33,7 @@ typedef struct audio_port {
     uint64_t ready_ns, generation, submitted, last_output_us;
     uint32_t frames, channels;
     int32_t volume[2];
-    bool floating, playing, pad_speaker, dropped, closing, main_port;
+    bool floating, playing, pad_speaker, dropped, closing, main_port, closed_main;
 } audio_port;
 
 static audio_port g_ports[PORTS];
@@ -51,13 +51,21 @@ static bool port_open(const audio_port *p)
     return p->out || p->pad_speaker;
 }
 
-static audio_port *lock_port(uint32_t handle)
+static audio_port *lock_slot(uint32_t handle)
 {
     if (!handle || handle > PORTS)
         return NULL;
     pthread_once(&g_once, setup_ports);
     audio_port *p = &g_ports[handle - 1];
     pthread_mutex_lock(&p->lock);
+    return p;
+}
+
+static audio_port *lock_port(uint32_t handle)
+{
+    audio_port *p = lock_slot(handle);
+    if (!p)
+        return NULL;
     if (port_open(p) && !p->closing)
         return p;
     pthread_mutex_unlock(&p->lock);
@@ -193,6 +201,7 @@ void rl_orbis_audio_out_reset(void)
     pthread_once(&g_once, setup_ports);
     for (size_t i = 0; i < PORTS; i++) {
         pthread_mutex_lock(&g_ports[i].lock);
+        g_ports[i].closed_main = false;
         close_locked(&g_ports[i]);
     }
 }
@@ -222,6 +231,7 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
         p->floating = format >= 3;
         p->pad_speaker = pad;
         p->main_port = type == 0;
+        p->closed_main = false;
         p->dropped = false;
         p->out = pad ? NULL : rl_audio_open(rate, p->channels);
         p->frames = frames;
@@ -303,6 +313,8 @@ uint64_t h_sceAudioOutClose(rl_orbis_call *k)
             return AUDIO_INVALID_PORT;
         }
     }
+    p->closed_main = !rl_orbis_is_ps5() && p->main_port && p->frames == 512 && p->channels == 2 &&
+                     !p->floating && !p->submitted;
     close_locked(p);
     return 0;
 }
@@ -366,9 +378,16 @@ static uint64_t output(audio_port *p, uint64_t data, bool batch)
 
 uint64_t h_sceAudioOutGetLastOutputTime(rl_orbis_call *k)
 {
-    audio_port *p = lock_port((uint32_t)k->a[0]);
-    if (!p)
+    uint32_t handle = (uint32_t)k->a[0];
+    audio_port *p = lock_slot(handle);
+    if (!p || !port_open(p) || p->closing) {
+        bool closed = p && p->closed_main;
+        if (p)
+            pthread_mutex_unlock(&p->lock);
+        if ((closed || handle == UINT32_MAX) && !rl_orbis_is_ps5() && rl_orbis_guest_accessible(k->a[1], 8, RL_VM_W))
+            return closed ? UINT64_C(0x80260001) : AUDIO_INVALID_PORT;
         rl_orbis_stop("orbis-audioout", "sceAudioOutGetLastOutputTime: invalid or closing port");
+    }
     bool pad = p->pad_speaker;
     uint64_t stamp = p->last_output_us;
     pthread_mutex_unlock(&p->lock);

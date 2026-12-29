@@ -14748,7 +14748,7 @@ static uint64_t ps4_audio_clock_entry(rl_ctx *c, uint8_t *mem)
         rl_st64(mem, CLOCK_STAMP - 8, 0xaaaabbbb);
         rl_st64(mem, CLOCK_STAMP + 8, 0xccccdddd);
         uint64_t lo = 0, hi = 0, stamp = 0;
-        for (unsigned step = 0; step < 5; ++step) {
+        for (unsigned step = 0; clock_case < 4 && step < 5; ++step) {
             if (step >= 1 && step <= 3) {
                 CALL_SLOT(CLOCK_NOW, CODE + 3, CODE + 2);
                 lo = c->r[RL_X64_RAX];
@@ -14788,6 +14788,17 @@ static uint64_t ps4_audio_clock_entry(rl_ctx *c, uint8_t *mem)
         CALL_SLOT(TONE_CLOSE, CODE + 7, CODE + 6);
         if (c->r[RL_X64_RAX])
             return 84;
+        if (clock_case >= 4) {
+            rl_st64(mem, CLOCK_STAMP, UINT64_C(0x5151515151515151));
+            c->r[RL_X64_RDI] = clock_case == 4 ? port : UINT32_MAX;
+            c->r[RL_X64_RSI] = CLOCK_STAMP;
+            CALL_SLOT(CLOCK_LAST, CODE + 6, CODE + 5);
+            if (c->r[RL_X64_RAX] != (clock_case == 4 ? 0x80260001u : 0x80260003u) ||
+                rl_ld64(mem, CLOCK_STAMP) != UINT64_C(0x5151515151515151) ||
+                rl_ld64(mem, CLOCK_STAMP - 8) != 0xaaaabbbb || rl_ld64(mem, CLOCK_STAMP + 8) != 0xccccdddd)
+                return 85;
+            break;
+        }
     }
     rl_audio_set_backend(NULL);
     c->r[RL_X64_RDI] = 43;
@@ -14819,6 +14830,17 @@ static int ps4_audio_clock_child(void *arg)
     g_unit.fns = &entry;
     g_unit.fn_count = 1;
     return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps4_audioout_closed_and_minus_one_leave_the_timestamp_untouched)
+{
+    for (unsigned i = 4; i <= 5; ++i) {
+        char out[8192];
+        int rc = in_child(ps4_audio_clock_child, &i, out, sizeof out);
+        if (rc != 43)
+            fputs(out, stderr);
+        CHECK_EQ(rc, 43);
+    }
 }
 
 TEST(orbis_ps4_audioout_last_time_tracks_scalar_and_batch_then_resets)
