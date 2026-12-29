@@ -276,6 +276,8 @@ static const char *const g_imports[] = {
     "sceShareInitialize", "sceShareRegisterContentEventCallback", "sceShareTerminate", "sceShareUnregisterContentEventCallback",
     "sceSigninDialogInitialize", "sceSigninDialogTerminate", "sceSigninDialogUpdateStatus",
     "sceWebBrowserDialogInitialize", "sceWebBrowserDialogOpen",
+    "sceErrorDialogClose", "sceErrorDialogGetStatus", "sceErrorDialogInitialize", "sceErrorDialogOpen",
+    "sceErrorDialogTerminate", "sceErrorDialogUpdateStatus",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
     "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers",
@@ -21717,6 +21719,90 @@ TEST(orbis_ps5_libkernel_has_trinity_mode_reports_the_base_profile)
     CHECK_EQ((uint32_t)mode->fn(&k), 0);
     CHECK_EQ((uint32_t)agc->fn(&k), 0);
     CHECK(!memcmp(k.a, call.a, sizeof k.a));
+}
+
+enum {
+    ERRDLG_INIT = SLOTS + 0xa0, ERRDLG_OPEN = SLOTS + 0xa8, ERRDLG_GET = SLOTS + 0xb0,
+    ERRDLG_UPDATE = SLOTS + 0xb8, ERRDLG_CLOSE = SLOTS + 0xc0, ERRDLG_END = SLOTS + 0xc8,
+    ERRDLG_DETAIL = SLOTS + 0xd0,
+};
+static unsigned error_dialog_mode;
+
+static uint64_t error_dialog_probe(rl_ctx *c, uint8_t *mem)
+{
+    rl_log(RL_LOG_WARN, "error-dialog-test", "entered authored ErrorDialog fixture");
+#define ERRDLG_CALL(slot, arg, expected) do { \
+        c->r[RL_X64_RDI] = (arg); \
+        CALL_SLOT(slot, CODE + 4, CODE); \
+        if (c->r[RL_X64_RAX] != (expected)) \
+            return rl_guest_fatal(c, "error-dialog-test", "unexpected result 0x%" PRIx64, c->r[RL_X64_RAX]); \
+    } while (0)
+    uint32_t record[] = { 16, UINT32_C(0x80020001), 0, 0, UINT32_C(0x87654321) };
+    uint32_t after[sizeof record / sizeof *record];
+    if (error_dialog_mode == 2)
+        record[1] ^= 1;
+    if (!rl_orbis_write(MSG, record, sizeof record))
+        return rl_guest_fatal(c, "error-dialog-test", "could not seed the open record");
+    if (error_dialog_mode == 1)
+        ERRDLG_CALL(ERRDLG_OPEN, MSG, UINT32_C(0x80ed0007));
+    ERRDLG_CALL(ERRDLG_INIT, 0, 0);
+    if (error_dialog_mode == 3)
+        ERRDLG_CALL(ERRDLG_CLOSE, 0, 0);
+    if (error_dialog_mode == 4)
+        ERRDLG_CALL(ERRDLG_DETAIL, MSG, 0);
+    ERRDLG_CALL(ERRDLG_OPEN, MSG, UINT32_C(0x80ed0007));
+    if (!rl_orbis_read(MSG, after, sizeof after) || memcmp(record, after, sizeof record))
+        return rl_guest_fatal(c, "error-dialog-test", "open refusal changed the record or guard");
+    ERRDLG_CALL(ERRDLG_UPDATE, 0, 1);
+    ERRDLG_CALL(ERRDLG_GET, 0, 1);
+    ERRDLG_CALL(ERRDLG_CLOSE, 0, 0);
+    ERRDLG_CALL(ERRDLG_GET, 0, 1);
+    ERRDLG_CALL(ERRDLG_END, 0, 0);
+    ERRDLG_CALL(SLOT_EXIT, 44, 0);
+#undef ERRDLG_CALL
+    return rl_guest_fatal(c, "error-dialog-test", "_exit returned");
+}
+
+static int error_dialog_child(void *arg)
+{
+    error_dialog_mode = *(unsigned *)arg;
+    const char *lib = "libSceErrorDialog";
+    rl_orbis_import imports[] = {
+        { ERRDLG_INIT, UINT64_C(0x23cf0a0a19729d2b), lib, lib },
+        { ERRDLG_OPEN, UINT64_C(0x336645fc294b8606), lib, lib },
+        { ERRDLG_GET, UINT64_C(0xb7616f1d15f382a9), lib, lib },
+        { ERRDLG_UPDATE, UINT64_C(0x596886ba1f577e04), lib, lib },
+        { ERRDLG_CLOSE, UINT64_C(0x7a45c76f5903065d), lib, lib },
+        { ERRDLG_END, UINT64_C(0xf570312b63ccc24f), lib, lib },
+        { ERRDLG_DETAIL, UINT64_C(0x8eba675507c96204), lib, lib },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof *imports, NULL, 0);
+    p.gfx10 = error_dialog_mode != 5;
+    const rl_fn_entry entries[] = { { CODE, 8, 0, error_dialog_probe } };
+    g_unit.fns = entries;
+    g_unit.fn_count = sizeof entries / sizeof *entries;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_error_dialog_measured_refusal_lifecycle)
+{
+    const char *stops[] = {
+        NULL, "sceErrorDialogOpen", "sceErrorDialogOpen", "sceErrorDialogClose",
+        "sceErrorDialogOpenDetail", "0x23cf0a0a19729d2b",
+    };
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; ++i) {
+        char out[8192];
+        const int rc = in_child(error_dialog_child, &i, out, sizeof out);
+        if (rc != (stops[i] ? 70 : 44))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered authored ErrorDialog fixture") != NULL);
+        CHECK_EQ(rc, stops[i] ? 70 : 44);
+        if (stops[i])
+            CHECK(strstr(out, stops[i]) != NULL);
+    }
 }
 
 TEST(orbis_ps5_libkernel_signal_installs_a_persistent_guest_handler)

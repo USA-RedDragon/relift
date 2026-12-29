@@ -199,6 +199,7 @@ static const struct {
     { UINT64_C(0xe708f1112c17ebc2), "libSceShare", "sceShareFeatureProhibit" },
     { UINT64_C(0x8acaeeaad86961cc), "libSceSharePlay", "sceSharePlayInitialize" },
     { UINT64_C(0x51a2e39682629e8c), "libSceSharePlay", "sceSharePlayTerminate" },
+    { UINT64_C(0x8eba675507c96204), "libSceErrorDialog", "sceErrorDialogOpenDetail" },
     { UINT64_C(0x265a49568456bfb5), "libSceSigninDialog", "sceSigninDialogOpen" },
     { UINT64_C(0xda3888c5499cb06a), "libSceTextToSpeech2", "sceTextToSpeech2Cancel" },
     { UINT64_C(0xb787bcefd33f712c), "libSceTextToSpeech2", "sceTextToSpeech2Close" },

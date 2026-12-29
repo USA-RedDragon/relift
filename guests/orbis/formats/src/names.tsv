@@ -4612,6 +4612,12 @@ sceAvPlayerStop	relift
 sceAvPlayerStreamCount	relift
 sceCommonDialogInitialize	orbdata,relift
 sceCoredumpRegisterCoredumpHandler	relift
+sceErrorDialogClose	relift
+sceErrorDialogGetStatus	relift
+sceErrorDialogInitialize	relift
+sceErrorDialogOpen	relift
+sceErrorDialogTerminate	relift
+sceErrorDialogUpdateStatus	relift
 sceGnmSubmitCommandBuffers	relift
 sceHttp2Init	relift
 sceHttp2Term	relift

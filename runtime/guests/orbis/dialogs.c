@@ -12,11 +12,66 @@ static atomic_bool g_common_initialized;
 static atomic_bool g_signin_initialized;
 static atomic_bool g_web_browser_initialized;
 
+enum error_dialog_phase { ERROR_DIALOG_COLD, ERROR_DIALOG_IDLE, ERROR_DIALOG_REFUSED, ERROR_DIALOG_CLOSED, ERROR_DIALOG_DONE };
+static _Atomic enum error_dialog_phase g_error_dialog;
+
 void rl_orbis_dialogs_reset(void)
 {
     atomic_store(&g_common_initialized, false);
     atomic_store(&g_signin_initialized, false);
     atomic_store(&g_web_browser_initialized, false);
+    atomic_store(&g_error_dialog, ERROR_DIALOG_COLD);
+}
+
+static void error_dialog_advance(const rl_orbis_call *k, const char *api, enum error_dialog_phase from, enum error_dialog_phase to)
+{
+    if (!atomic_compare_exchange_strong(&g_error_dialog, &from, to))
+        rl_orbis_stop_import_args(k->a, "orbis-error-dialog", api, "unverified ErrorDialog lifecycle transition");
+}
+
+uint64_t h_sceErrorDialogInitialize(rl_orbis_call *k)
+{
+    error_dialog_advance(k, "sceErrorDialogInitialize", ERROR_DIALOG_COLD, ERROR_DIALOG_IDLE);
+    return 0;
+}
+
+uint64_t h_sceErrorDialogOpen(rl_orbis_call *k)
+{
+    const char *api = "sceErrorDialogOpen";
+    uint32_t record[4];
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof record, RL_VM_R) ||
+        !rl_orbis_read(k->a[0], record, sizeof record) || record[0] != sizeof record ||
+        record[1] != UINT32_C(0x80020001) || record[2] || record[3])
+        rl_orbis_stop_import_args(k->a, "orbis-error-dialog", api, "unverified ErrorDialog open record");
+    error_dialog_advance(k, api, ERROR_DIALOG_IDLE, ERROR_DIALOG_REFUSED);
+    return UINT32_C(0x80ed0007);
+}
+
+uint64_t h_sceErrorDialogGetStatus(rl_orbis_call *k)
+{
+    const enum error_dialog_phase phase = atomic_load(&g_error_dialog);
+    if (phase != ERROR_DIALOG_REFUSED && phase != ERROR_DIALOG_CLOSED)
+        rl_orbis_stop_import_args(k->a, "orbis-error-dialog", "sceErrorDialogGetStatus", "unverified ErrorDialog lifecycle state");
+    return 1;
+}
+
+uint64_t h_sceErrorDialogUpdateStatus(rl_orbis_call *k)
+{
+    if (atomic_load(&g_error_dialog) != ERROR_DIALOG_REFUSED)
+        rl_orbis_stop_import_args(k->a, "orbis-error-dialog", "sceErrorDialogUpdateStatus", "unverified ErrorDialog lifecycle state");
+    return 1;
+}
+
+uint64_t h_sceErrorDialogClose(rl_orbis_call *k)
+{
+    error_dialog_advance(k, "sceErrorDialogClose", ERROR_DIALOG_REFUSED, ERROR_DIALOG_CLOSED);
+    return 0;
+}
+
+uint64_t h_sceErrorDialogTerminate(rl_orbis_call *k)
+{
+    error_dialog_advance(k, "sceErrorDialogTerminate", ERROR_DIALOG_CLOSED, ERROR_DIALOG_DONE);
+    return 0;
 }
 
 uint64_t h_sceSigninDialogInitialize(rl_orbis_call *k)
