@@ -57,6 +57,19 @@ class Harness(unittest.TestCase):
         self.assertEqual(jobs['rest-2'], {'e2e_3ds_font': names, 'e2e_vita': ['other', vita]})
         self.assertEqual(sum(len(t) for job in jobs.values() for t in job.values()), 4)
 
+    def test_sdk_jobs(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / '.github/workflows/ci.yaml').read_text()
+        sdk = workflow.split('\n  nds-timing-sdk:\n')[1].split('\n  vita-sdk-samples:')[0]
+        self.assertIn('needs: linux-harness-build', sdk)
+        self.assertIn('part: [timing, arb]', sdk)
+        self.assertIn('ci-bundle.sh unpack "$NDS_BUILD_DIR" relift e2e_nds_timing', sdk)
+        self.assertIn('scripts/ci/nds-timing-sdk.sh ${{ matrix.part }}', sdk)
+        target = runpy.run_path(root / 'scripts/ci/linux_harness.py')['SDK']
+        script = (root / 'scripts/ci/nds-timing-sdk.sh').read_text()
+        self.assertIn(f'timing) filter=(--skip {target})', script)
+        self.assertIn(f'arb) filter=({target} --exact)', script)
+
     def test_partition(self):
         path = Path(__file__).with_name('linux_harness.py')
         self.assertTrue(path.exists())
