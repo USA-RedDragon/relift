@@ -23,4 +23,8 @@ if [ ! -d "$samples/hello_world" ]; then
   mkdir -p "$samples"
   tar -xzf "$CI_WORK/vita-samples-$samples_commit.tar.gz" -C "$samples" --strip-components=1 --no-same-owner
 fi
-RELIFT_VITASDK=$work/sdk RELIFT_VITASDK_SAMPLES=$samples cargo test -p relift --locked --test e2e_vita _sample_
+export RELIFT_VITASDK=$work/sdk RELIFT_VITASDK_SAMPLES=$samples
+if [ -n "${RELIFT_HARNESS_DIR:-}" ]; then
+  exec python3 -I scripts/ci/linux_harness.py vita
+fi
+cargo test -p relift --locked --test e2e_vita _sample_

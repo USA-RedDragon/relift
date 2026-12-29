@@ -380,7 +380,7 @@ jobs:
           echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
 
       - name: the x86 lifter's tests and its emitted C against the native CPU
-        run: scripts/ci/tests-x86.sh
+        run: scripts/ci/tests-x86.sh crates
 
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
@@ -678,15 +678,58 @@ jobs:
       - name: Lift and run the keyboard, mouse and printer programs
         run: bash scripts/ci/tests-segacd-peripherals.sh
 
+  linux-harness-build:
+    name: Build Linux integration test binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-workspace-crates: true
+          key: linux-harness
+      - run: RELIFT_HARNESS_DIR="$RUNNER_TEMP/linux-harness" python3 -I scripts/ci/linux_harness.py build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: linux-harness-${{ github.sha }}
+          path: ${{ runner.temp }}/linux-harness.tar
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 1
+
+  linux-emit-x86:
+    name: Compare x86 emitted C with the native CPU
+    needs: linux-harness-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-harness-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - run: RELIFT_CI=1 RELIFT_HARNESS_DIR="$RUNNER_TEMP/linux-harness" python3 -I scripts/ci/linux_harness.py emit
+
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
-    needs: [appimage-runtime-local]
+    needs: [appimage-runtime-local, linux-harness-build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, rest]
+        part: [slow, gb-1, gb-2, n64, mods, tools, tiny, wasm, ps3, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, rest-8, rest-9, rest-10, rest-11, rest-12, rest-13, rest-14, rest-15, rest-16]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -697,17 +740,10 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          # One cache for every part (the same dependency graph), saved by one: a cache per part was 17
-          # copies of the same 330 MB in a repository whose cache limit is 10 GB, which evicted the rest.
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-          key: tests-relift-e2e
-          workspaces: |
-            .
-
+          name: linux-harness-${{ github.sha }}
+          path: ${{ runner.temp }}
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -729,18 +765,18 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'wasm'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || startsWith(matrix.part, 'rest-') || matrix.part == 'slow' || matrix.part == 'wasm'
         run: |
           packages=(clang lld llvm python3)
-          if [ '${{ matrix.part }}' = rest ]; then packages+=(libclang-rt-dev); fi
+          if [[ '${{ matrix.part }}' == rest-* ]]; then packages+=(libclang-rt-dev); fi
           scripts/ci/apt-install.sh "${packages[@]}"
 
       - name: Build the pinned PICA shader assembler
-        if: matrix.part == 'rest'
+        if: startsWith(matrix.part, 'rest-')
         uses: ./.github/actions/build-picasso
 
       - name: Verify the matching Clang profile runtime and merger
-        if: matrix.part == 'rest'
+        if: startsWith(matrix.part, 'rest-')
         run: bash scripts/ci/clang-profile-preflight.sh
 
       - name: Install wabt's wat2wasm for the WebAssembly threads test
@@ -758,7 +794,7 @@ jobs:
           echo "RELIFT_NASM=$RUNNER_TEMP/nasm-bin/nasm-linux-x64" >> "$GITHUB_ENV"
 
       - name: Fail every test that cannot run instead of skipping it
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || matrix.part == 'rest'
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || startsWith(matrix.part, 'rest-')
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
@@ -769,7 +805,7 @@ jobs:
           key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Install the pinned zig
-        if: matrix.part == 'wasm' || matrix.part == 'rest'
+        if: matrix.part == 'wasm' || startsWith(matrix.part, 'rest-')
         uses: ./.github/actions/install-zig
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -780,11 +816,9 @@ jobs:
       - name: end-to-end tests of relift
         run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
         env:
+          RELIFT_HARNESS_DIR: ${{ runner.temp }}/linux-harness
           RELIFT_APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   tests-relift-orbis-build:
     name: Build the shared Orbis end-to-end binaries
@@ -1117,6 +1151,7 @@ jobs:
         run: NDS_BUILD_DIR="$RUNNER_TEMP/nds-build" scripts/ci/nds-timing-sdk.sh ${{ matrix.part }}
 
   vita-sdk-samples:
+    needs: linux-harness-build
     name: PS Vita VitaSDK samples through relift
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1133,13 +1168,10 @@ jobs:
           rustc --version
           clang --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: vita-sdk-samples
-
+          name: linux-harness-${{ github.sha }}
+          path: ${{ runner.temp }}
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1147,11 +1179,8 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Build the samples with the pinned VitaSDK and run them through relift
-        run: scripts/ci/vita-sdk-samples.sh
+        run: RELIFT_HARNESS_DIR="$RUNNER_TEMP/linux-harness" scripts/ci/vita-sdk-samples.sh
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   ps4:
     name: GameCube host on PS4 (OpenOrbis and opengnm)

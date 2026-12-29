@@ -12,6 +12,9 @@ case $mode in
     trap 'rm -rf "$scratch"' EXIT
     tar -xf "$dir.tar" -C "$scratch"
     [ "$(cat "$scratch/BUILD")" = "$identity" ] || fail 'wrong commit or artifact'
+    if [ -n "${CI_BUNDLE_WORKSPACE:-}" ]; then
+      [ "$(cat "$scratch/WORKSPACE")" = "$CI_BUNDLE_WORKSPACE" ] || fail 'workspace path differs from build (CARGO_MANIFEST_DIR)'
+    fi
     (cd "$scratch" && sha256sum --check --strict SHA256SUMS)
     [ ! -e "$dir" ] || fail 'destination already exists'
     mv "$scratch" "$dir"
@@ -29,6 +32,10 @@ for file in "$@"; do
 done
 if [ "$mode" = pack ]; then
   printf '%s\n' "$identity" >BUILD
+  if [ -n "${CI_BUNDLE_WORKSPACE:-}" ]; then
+    printf '%s\n' "$CI_BUNDLE_WORKSPACE" >WORKSPACE
+    set -- WORKSPACE "$@"
+  fi
   sha256sum "$@" >SHA256SUMS
   tar -cf "$dir.tar" BUILD SHA256SUMS "$@"
 fi

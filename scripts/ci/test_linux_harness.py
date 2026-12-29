@@ -1,0 +1,35 @@
+import collections
+import runpy
+from pathlib import Path
+import unittest
+
+
+class Harness(unittest.TestCase):
+    def test_outcomes(self):
+        verify = runpy.run_path(Path(__file__).with_name('linux_harness.py'))['verify']
+        verify('emit_x86_tso', ['litmus_c'], 'test litmus_c ... ignored, needs RELIFT_LITMUS_FUNCS and RELIFT_LITMUS_OUT')
+        with self.assertRaisesRegex(SystemExit, 'unexpected ignored'):
+            verify('emit_x86_tso', ['new'], 'test new ... ignored')
+        with self.assertRaisesRegex(SystemExit, 'did not report'):
+            verify('e2e', ['missing'], '')
+
+    def test_partition(self):
+        path = Path(__file__).with_name('linux_harness.py')
+        self.assertTrue(path.exists())
+        plan = runpy.run_path(path)['plan']
+        cases = {'e2e_gb': ['c', 'a', 'b'], 'e2e_vita': ['a_sample_b', 'hardware'],
+                 'e2e_nds_timing': ['sdk', 'normal'], 'emit_x86_locked': ['emit'], 'e2e': ['tiny']}
+        groups = {'e2e_gb': 'gb', 'e2e_vita': 'rest', 'e2e_nds_timing': 'tools', 'e2e': 'tiny'}
+        jobs = plan(cases, groups, 'sdk')
+        self.assertEqual(jobs['gb-1']['e2e_gb'], ['a', 'c'])
+        self.assertEqual(jobs['gb-2']['e2e_gb'], ['b'])
+        self.assertEqual(jobs['vita']['e2e_vita'], ['a_sample_b'])
+        self.assertEqual(jobs['rest-1']['e2e_vita'], ['hardware'])
+        self.assertEqual(jobs['emit']['emit_x86_locked'], ['emit'])
+        self.assertEqual(jobs['tools']['e2e_nds_timing'], ['normal'])
+        self.assertEqual(collections.Counter((target, name) for job in jobs.values() for target, names in job.items() for name in names),
+                         collections.Counter((target, name) for target, names in cases.items() for name in names if name != 'sdk'))
+
+
+if __name__ == '__main__':
+    unittest.main()

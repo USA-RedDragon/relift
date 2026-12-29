@@ -73,6 +73,9 @@ if [ "${1:-all}" = wasm ] && [ -z "${RELIFT_WGPU_NATIVE:-}" ]; then
   export RELIFT_WGPU_NATIVE
 fi
 
+if [ -n "${RELIFT_HARNESS_DIR:-}" ] && [ "${1:-all}" != linux-plan ]; then
+  exec python3 -I scripts/ci/linux_harness.py "$1"
+fi
 args=()
 for name in "${all[@]}"; do
   part=rest
@@ -107,6 +110,9 @@ for name in "${all[@]}"; do
     part=orbis
   fi
   case ${1:-all} in
+    linux-plan)
+      case $part in linux|orbis) ;; *) printf '%s %s\n' "$name" "$part" ;; esac
+      ;;
     all) args+=(--test "$name") ;;
     orbis-build | orbis-[1-3]) [ "$part" != orbis ] || args+=(--test "$name") ;;
     slow | gb | n64 | linux | mods | tools | tiny | wasm | ps3 | rest) [ "$part" != "$1" ] || args+=(--test "$name") ;;
@@ -115,6 +121,7 @@ for name in "${all[@]}"; do
     *) echo "usage: tests-relift-e2e.sh [slow|gb|gb-1|gb-2|n64|linux|linux-build|linux-ci-build|linux-corpus-1..6|linux-dynamic|linux-small|mods|tools|tiny|wasm|ps3|orbis-build|orbis-1|orbis-2|orbis-3|rest]" >&2; exit 2 ;;
   esac
 done
+if [ "${1:-all}" = linux-plan ]; then exit 0; fi
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
 
 # Build the shard binaries and relift together. A cold Rust build uses six

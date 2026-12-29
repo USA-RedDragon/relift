@@ -7,4 +7,6 @@
 . "$(dirname "$0")/lib.sh"
 
 cargo test --locked -p relift-cpu-x86 -p relift-cpu-x86-rt -p relift-cpu-x86-gen -p relift-linux
-cargo test --locked -p relift --test emit_x86 --test emit_x86_fp --test emit_x86_avx --test emit_x64
+if [ "${1:-all}" != crates ]; then
+  cargo test --locked -p relift --test 'emit_x86*' --test emit_x64
+fi
