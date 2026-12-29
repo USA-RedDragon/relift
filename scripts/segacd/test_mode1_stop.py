@@ -50,6 +50,17 @@ class StopTest(unittest.TestCase):
             self.assertEqual(table_lines(0x5f28, record.replace(label, b"private-sentinel")), ())
             self.assertEqual(table_lines(0x5f28, record.replace(boundary, b"startup ended")), ())
 
+    def test_reset_read_forms_only_match_a_failed_read(self):
+        from mode1_probe import table_lines
+
+        for form in (b"bit test zero", b"bit test LED", b"bit test version", b"bit test RES0", b"byte read",
+                     b"word read", b"stored read", b"masked read", b"other read"):
+            name = b"reset and LEDs: " + form
+            record = b"SCT2\nhardware or external input\n" + name + b"\n" + bytes(0x120)
+            self.assertIn("table_device\t" + name.decode(), table_lines(0x5f28, record))
+            self.assertEqual(table_lines(0x5f28, record.replace(name, name + b"-sentinel")), ())
+            self.assertEqual(table_lines(0x5f28, record.replace(b"hardware or external input", b"unmodeled device write")), ())
+
     def test_read_device_labels_reject_unknown_or_write_only_names(self):
         from mode1_probe import table_lines
 

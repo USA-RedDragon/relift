@@ -100,6 +100,9 @@ TABLE_DEVICES = frozenset((
 
 
 TABLE_READ_DEVICES = frozenset((
+    b"reset and LEDs: bit test zero", b"reset and LEDs: bit test LED", b"reset and LEDs: bit test version",
+    b"reset and LEDs: bit test RES0", b"reset and LEDs: byte read", b"reset and LEDs: word read",
+    b"reset and LEDs: stored read", b"reset and LEDs: masked read", b"reset and LEDs: other read",
     b"Word RAM", b"backup RAM", b"PCM", b"unmapped", b"reset and LEDs", b"memory control",
     b"CDC mode", b"CDC register", b"CDC host", b"CDC DMA", b"stopwatch", b"communication flags",
     b"Main command", b"Sub status", b"timer", b"interrupt mask", b"fader", b"CDD clock",

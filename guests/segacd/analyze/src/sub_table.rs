@@ -215,6 +215,28 @@ fn read_class(addr: u32) -> &'static str {
 }
 
 impl SubBoot<'_> {
+    fn reset_read_form(&self, pc: u32, addr: u32) -> Option<&'static str> {
+        let op = u16::from_be_bytes([self.byte(pc)?, self.byte(pc + 1)?]);
+        Some(match op {
+            0x0800..=0x083f => match (addr & 1, self.byte(pc + 3)? & 7) {
+                (0, 0..=1) => "reset and LEDs: bit test LED",
+                (1, 0) => "reset and LEDs: bit test RES0",
+                (1, 4..=7) => "reset and LEDs: bit test version",
+                _ => "reset and LEDs: bit test zero",
+            },
+            0x1000..=0x1fff | 0x3000..=0x3fff if op & 0x01c0 >= 0x80 => {
+                "reset and LEDs: stored read"
+            }
+            0x1000..=0x1fff | 0x4a00..=0x4a3f => "reset and LEDs: byte read",
+            0x3000..=0x3fff | 0x4a40..=0x4a7f => "reset and LEDs: word read",
+            0x0200..=0x027f => "reset and LEDs: masked read",
+            _ if matches!(op & 0xf1c0, 0xc000 | 0xc040 | 0xc100 | 0xc140) && op & 0x38 >= 0x10 => {
+                "reset and LEDs: masked read"
+            }
+            _ => "reset and LEDs: other read",
+        })
+    }
+
     fn startup_read(&self, pc: u32, addr: u32, startup: bool) -> Option<u8> {
         if !startup || !(0xff8010..=0xff802f).contains(&addr) {
             return None;
@@ -378,7 +400,10 @@ impl Map for SubBoot<'_> {
     fn device_read_at(&mut self, pc: u32, addr: u32, startup: bool) -> Option<u8> {
         let byte = self.startup_read(pc, addr, startup);
         if startup && byte.is_none() {
-            *self.refused_device = Some(read_class(addr));
+            *self.refused_device = Some(match read_class(addr) {
+                "reset and LEDs" => self.reset_read_form(pc, addr).unwrap_or("reset and LEDs"),
+                class => class,
+            });
         }
         byte
     }
@@ -639,13 +664,47 @@ mod tests {
     }
 
     #[test]
+    fn reset_read_forms_only_classify_the_refusal() {
+        for (words, form) in [
+            (&[0x0839, 2, 0xff, 0x8000][..], "bit test zero"),
+            (&[0x0838, 3, 0x8001], "bit test zero"),
+            (&[0x0839, 1, 0xff, 0x8000], "bit test LED"),
+            (&[0x0839, 7, 0xff, 0x8001], "bit test version"),
+            (&[0x0839, 0, 0xff, 0x8001], "bit test RES0"),
+            (&[0x0839, 8, 0xff, 0x8001], "bit test RES0"),
+            (&[0x4a39, 0xff, 0x8001], "byte read"),
+            (&[0x4a79, 0xff, 0x8000], "word read"),
+            (&[0x7000, 0x1039, 0xff, 0x8001], "byte read"),
+            (&[0x31f9, 0xff, 0x8000, 0x0400], "stored read"),
+            (&[0x7001, 0xc039, 0xff, 0x8001], "masked read"),
+            (&[0x0239, 1, 0xff, 0x8001], "masked read"),
+            (&[0x2039, 0xff, 0x8000], "other read"),
+            (&[0x08f9, 0, 0xff, 0x8001], "other read"),
+        ] {
+            let mut evidence = Vec::new();
+            let (table, counts) = recover_evidence(words, &[], &mut evidence);
+            assert!(table.is_empty());
+            assert_eq!(
+                counts,
+                BTreeMap::from([("hardware or external input", 1)]),
+                "{form}"
+            );
+            assert_eq!(
+                evidence,
+                format!("SCT2\nhardware or external input\nreset and LEDs: {form}\n").as_bytes(),
+                "{form}"
+            );
+        }
+    }
+
+    #[test]
     fn startup_read_labels_describe_the_first_unproved_lane_only() {
         for (bank, port, label) in [
             (8, 0, "Word RAM"),
             (0x10, 0, "unmapped"),
             (0xfe, 0, "backup RAM"),
             (0xff, 0x2000, "PCM"),
-            (0xff, 0x8000, "reset and LEDs"),
+            (0xff, 0x8000, "reset and LEDs: word read"),
             (0xff, 0x8002, "memory control"),
             (0xff, 0x8004, "CDC mode"),
             (0xff, 0x8006, "CDC register"),
