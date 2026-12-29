@@ -17,7 +17,8 @@ typedef struct {
 } ajm_job;
 
 typedef struct {
-    uint32_t id, instance, flags, ticket, collected;
+    uint32_t id, instance, flags, ticket, collected, samples;
+    rl_atrac9 *decoder;
     bool registered, configured, ready, polled;
     ajm_job job;
 } ajm_session;
@@ -29,6 +30,7 @@ static uint32_t serial;
 void rl_orbis_ajm_ps4_reset(void)
 {
     pthread_mutex_lock(&ps4_lock);
+    rl_atrac9_close(session.decoder);
     session = (ajm_session){0};
     serial = 0;
     pthread_mutex_unlock(&ps4_lock);
@@ -109,6 +111,8 @@ static bool setup(const char *name, const uint64_t *a, uint64_t *result)
     } else if (!strcmp(name, "sceAjmInstanceDestroy")) {
         if (!session.instance || (uint32_t)a[1] != session.instance)
             return false;
+        rl_atrac9_close(session.decoder);
+        session.decoder = NULL;
         session.instance = 0;
         session.job = (ajm_job){0};
     } else if (!strcmp(name, "sceAjmFinalize")) {
@@ -249,12 +253,9 @@ static bool publish(ajm_job *job)
     if (job->decode) {
         const uint8_t cfg[] = { 0xfe, 0x70, 7, 0xf0 };
         int16_t pcm[1024];
-        rl_atrac9 *d = rl_atrac9_open(cfg, sizeof cfg);
-        if (!d)
-            return false;
-        int n = rl_atrac9_decode(d, job->input, 256, pcm, 1024);
-        rl_atrac9_close(d);
-        if (n != 1024)
+        if (!session.decoder)
+            session.decoder = rl_atrac9_open(cfg, sizeof cfg);
+        if (rl_atrac9_decode(session.decoder, job->input, 256, pcm, 1024) != 1024)
             return false;
         if (RL_HOST_BE)
             for (unsigned i = 0; i < 1024; ++i)
@@ -264,13 +265,14 @@ static bool publish(ajm_job *job)
         result[0] = little(0x18);
         result[2] = little(256);
         result[3] = little(2048);
-        result[4] = little(1024);
+        session.samples += 1024;
+        result[4] = little(session.samples);
         result[6] = little(4);
     }
     if (!rl_orbis_write(job->span[AJM_RESULT].addr, result, job->decode ? sizeof result : 8))
         return false;
     session.configured = true;
-    session.ready = job->baseline;
+    session.ready = job->baseline || (job->decode && session.samples == 1024);
     session.collected = session.ticket;
     session.ticket = 0;
     *job = (ajm_job){0};
