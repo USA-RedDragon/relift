@@ -123,9 +123,11 @@ fn check(
     }
     let mut seen = 0;
     for (i, fetch) in plan.fetches.iter().enumerate() {
-        let ordinal = i + layout.len();
-        let desc = plan.reads[ordinal];
-        if fetch.descriptor_read != ordinal
+        let desc = plan
+            .reads
+            .get(fetch.descriptor_read)
+            .ok_or("NGG descriptor table layout")?;
+        if fetch.descriptor_read < layout.len()
             || fetch.descriptor_word != 0
             || desc.root != root
             || desc.offset != 0

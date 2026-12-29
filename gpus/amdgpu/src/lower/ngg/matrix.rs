@@ -16,6 +16,17 @@ impl Matrix {
         }
     }
 
+    pub fn parameter_mad(&self, i: &Inst) -> bool {
+        if self.scalar != 0xffff << 36 {
+            return false;
+        }
+        let Some((dst, [Some(a), Some(b), Some(36..=51)])) = matrix_alu(i) else {
+            return false;
+        };
+        let vector = 256 + dst as u32;
+        ((36..=51).contains(&a) && b == vector) || ((36..=51).contains(&b) && a == vector)
+    }
+
     pub fn consume(
         &mut self,
         i: &Inst,

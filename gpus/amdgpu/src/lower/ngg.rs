@@ -351,6 +351,20 @@ pub(super) fn lower(
                 wave.position = true;
                 vertex.push(*i);
             }
+            "V_MAD_F32"
+                if wave.position
+                    && !wave.layer
+                    && parameters == 0
+                    && packed == Some(3)
+                    && constants == 1
+                    && o.user_sgprs == 8
+                    && o.float_mode == 0xc0
+                    && !o.ieee
+                    && matrix.parameter_mad(i)
+                    && matrix.consume(i, constants, 8 + users, &reads, &mut defined)? =>
+            {
+                vertex.push(*i);
+            }
             "EXP" if wave.position && !wave.layer && i.raw[0] & !0x1ff == 0xf8000200 => {
                 reads.check_export(i)?;
                 let index = i.raw[0] >> 4 & 31;

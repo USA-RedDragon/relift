@@ -222,7 +222,7 @@ fn trace(
             }
             s if s.starts_with("BUFFER_LOAD_FORMAT_") => {
                 let last_indexed = indexed_matrix && fetches.len() + 1 == count;
-                fetches.push(t.fetch(at, fetches.len(), last_indexed)?);
+                fetches.push(t.fetch(at, last_indexed)?);
             }
             _ if matrix => t.constants.check_write(i)?,
             _ => {}
@@ -501,17 +501,24 @@ impl Trace<'_> {
             entries,
         })
     }
-    fn fetch(&mut self, at: usize, ordinal: usize, last_indexed: bool) -> Result<Fetch> {
+    fn fetch(&mut self, at: usize, last_indexed: bool) -> Result<Fetch> {
         let i = self.inst(at);
         require(
             matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e00000 == 0,
             Unsupported,
         )?;
-        let descriptor_read = ordinal + self.attribute_reads();
-        let read = *self.reads.get(descriptor_read).ok_or(Order)?;
         let base = self.reg(at, "SRSRC")? * 4;
         require(base <= 104, Descriptor)?;
-        for word in 0..3 {
+        let Write { node, word: 0 } = self.d.before(at, Scalar(base)) else {
+            return Err(Descriptor);
+        };
+        let descriptor_read = self
+            .reads
+            .iter()
+            .position(|r| r.at == node && r.dynamic.is_some())
+            .ok_or(Descriptor)?;
+        let read = self.reads[descriptor_read];
+        for word in 1..3 {
             require(
                 self.d.before(at, Scalar(base + word))
                     == Write {

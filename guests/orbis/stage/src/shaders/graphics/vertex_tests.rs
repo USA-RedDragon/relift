@@ -1172,6 +1172,108 @@ fn ngg_table_preserves_nonzero_index_register() {
     assert!(error.contains("NGG table proof: Index"), "{error}");
 }
 
+fn ngg_rotated_parameter_matrix() -> Vec<u32> {
+    let mut code = table_program().to_vec();
+    code[51..61].rotate_left(5);
+    for word in &mut code {
+        match *word {
+            0xf4040405 | 0xf4000485 | 0xf4080104 | 0xf4080504 | 0xf4080004 => *word += 2,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            _ => (),
+        }
+    }
+    let attrs = code.iter().position(|&w| w == 0xf4040407).unwrap();
+    code[attrs..attrs + 4].rotate_left(2);
+    let partial = code.iter().position(|&w| w == 0xbf8c3f70).unwrap();
+    let mad = |dst: u32, scale: u32, add: u32| {
+        [0xd5410000 | dst, scale | ((256 + dst) << 9) | (add << 18)]
+    };
+    code.splice(
+        partial..partial + 1,
+        [
+            0xf4040005, 0xfa000000, 0xbf8cc07f, 0xf4100900, 0xfa000000, 0xbf8cc07f, 0xbf8c3f72,
+        ]
+        .into_iter()
+        .chain(mad(10, 44, 47))
+        .chain(mad(11, 48, 51)),
+    );
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    code.insert(pos + 2, 0xbf8c3f70);
+    let start = pos + 3;
+    code.splice(start..start, mad(16, 40, 36));
+    for i in 1..=3 {
+        let dst = 16 + i;
+        let args = (256 + dst) | ((40 + i) << 9) | ((36 + i) << 18);
+        code.splice(start + 2..start + 2, [0xd5410000 | dst, args]);
+    }
+    code
+}
+
+#[test]
+fn ngg_indexed_parameter_mad_after_position() {
+    let code = ngg_rotated_parameter_matrix();
+    let catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    let param = code.iter().position(|&w| w == 0xf800020f).unwrap();
+    for (word, mask) in [
+        (0, 1 << 8),
+        (0, 1 << 11),
+        (0, 1 << 15),
+        (1, 1 << 27),
+        (1, 1 << 29),
+    ] {
+        let mut bad = code.clone();
+        bad[param - 8 + word] |= mask;
+        let error = ngg_catalog_mode(&bad, 8, 2, 0xc0).err().unwrap();
+        assert!(error.contains("ConstantOperand"), "{error}");
+    }
+    let mut unrelated = code.clone();
+    unrelated[param - 7] ^= 1 << 9;
+    let error = ngg_catalog_mode(&unrelated, 8, 2, 0xc0).err().unwrap();
+    assert!(
+        error.contains("NGG passthrough, allocation or export"),
+        "{error}"
+    );
+    let mut pending = code.clone();
+    pending[param - 9] = 0xbf8c3f71;
+    let error = ngg_catalog_mode(&pending, 8, 2, 0xc0).err().unwrap();
+    assert!(error.contains("pending fetch"), "{error}");
+}
+
+#[test]
+fn ngg_table_descriptors_follow_their_reaching_loads() {
+    use relift_gpu_amdgpu::cfg::{Graph, vertex_tables::trace_fetches};
+
+    let mut code = table_program().to_vec();
+    code[51..61].rotate_left(5);
+    let prove = |code: &[u32]| {
+        let graph = Graph::decode(super::Isa::Ps5, code).unwrap();
+        trace_fetches(&graph, 8, 4).unwrap().unwrap()
+    };
+    let plan = prove(&code);
+    assert_eq!(plan.fetches[1].descriptor_read, 4);
+    assert_eq!(plan.fetches[2].descriptor_read, 3);
+    let reference = ngg_catalog(&table_program(), 4, 2).unwrap();
+    let reordered = ngg_catalog(&code, 4, 2).unwrap();
+    assert!(reordered.entries.values().eq(reference.entries.values()));
+    for word in 0..4 {
+        let mut split = code.clone();
+        split.insert(115, 0xbe800380 | (word << 16));
+        let graph = Graph::decode(super::Isa::Ps5, &split).unwrap();
+        assert_eq!(
+            trace_fetches(&graph, 8, 4).unwrap_err().to_string(),
+            "Descriptor"
+        );
+    }
+    code[113] = (code[113] & !255) | 18;
+    let graph = Graph::decode(super::Isa::Ps5, &code).unwrap();
+    assert_eq!(
+        trace_fetches(&graph, 8, 4).unwrap_err().to_string(),
+        "Order"
+    );
+}
+
 #[test]
 fn ngg_table_permutations() {
     let fields = [
