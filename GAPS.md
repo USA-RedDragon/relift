@@ -116,9 +116,12 @@ Use an authored test and synthetic inputs. Report the model and board revision, 
 
 #### Constant-bank loads across the bound size (needs console measurement)
 
-- `gpus/sm86/tests/bank_bounds.rs` records relift's current indexed `LDC.64` result: with 12 bytes bound, a load at byte 8 keeps the first word and zeros the second. This is not a console result.
-- On Switch, check which bound sizes the hardware accepts or rounds. With distinct nonzero words on both sides, store both registers for immediate and indexed loads inside, across and past the effective end. Does the split keep the low word, clear the whole pair or return both? Record the effective size and alignment; a rounded-up binding is not a split.
-- Mesa `d31140da86c68e665afb20119f9248beab56c65b`, `src/nouveau/compiler/nak/from_nir.rs:3611-3622` shows word copies and indexed loads. `src/nouveau/vulkan/nvk_physical_device.c:1314` and `nvk_physical_device.h:63-65` give Vulkan robustness alignment, not a split-pair result.
+- `gpus/sm86/tests/bank_bounds.rs` pins relift's indexed `LDC.64`: at byte 8 with 12 bytes bound, it keeps the first word and zeros the second. Aligned fixed offsets omit the size check (`gpus/nv/src/translate/mod.rs:1020-1041`).
+- The copy path pads with zeros to 64 KiB; the direct path binds the exact capped range, so a read past it is governed by the host driver's Vulkan robustness behavior (`runtime/guests/switch/nvn/nvn_draw.c:2000-2013,2179-2187`).
+- On Switch, record the sizes accepted or rounded and compare `LDC` with `RZ`, direct constant-bank `MOV`, and register-indexed loads inside and past the effective bound. Use distinct nonzero sentinels and record both words of a genuinely split `LDC.64`; a rounded-up bound is not a split.
+- Mesa `d31140da86c68e665afb20119f9248beab56c65b` (MIT): `src/nouveau/compiler/nak/from_nir.rs:3592-3623` and `lower_copy_swap.rs:39-55` show direct copies and indexed loads; `src/nouveau/vulkan/nvk_cmd_draw.c:4387-4405` and `nvk_physical_device.h:62-66` show binding alignment, not the hardware result.
+- envytools `f102b82381f3f11cee113d16374c87091db039d9` (MIT): `envydis/gm107.c:301-311,524-539,1889,2073` describes encodings, not out-of-bounds results.
+- NVIDIA open-gpu-doc `9fdf5c4062007929d9f4e6cbad9c9771fe61b880` (MIT): `classes/3d/clb197.h:4067-4074,4094-4098` defines size, address and slot validity, not what the load returns.
 
 #### Shader end detection (small, check first)
 
