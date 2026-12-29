@@ -1301,6 +1301,24 @@ fn ps4_gnm_fields() {
 /// negative denorms flush to -0. Other finite differences are positive.
 /// For NaN arithmetic only the class, not a payload, is specified here.
 fn single(stripe: u32, part: u32) -> Vec<u32> {
+    if matches!(part, 7 | 8) {
+        let (x, result) = [
+            (0x3f800000, 0x00000000),
+            (0x80800000, 0x3f7fffff),
+            (0x00000000, 0x00000000),
+            (0x80000000, 0x00000000),
+            (0xbf800000, 0x00000000),
+            (0x00800000, 0x00800000),
+            (0xbf400000, 0x3e800000),
+            (0x3f400000, 0x3f400000),
+        ][stripe as usize % 8];
+        let mut code = check_single_bits(0, 0x1a0, x, 0, result);
+        if part == 7 {
+            code[6] = 0x7e0a4102;
+            code.remove(7);
+        }
+        return code;
+    }
     if part >= 5 {
         let index = (part - 5) * 48 + stripe;
         let (op, x, y) = [
@@ -1424,6 +1442,7 @@ fn single(stripe: u32, part: u32) -> Vec<u32> {
             }
             0x185 => a.to_bits() as i32 as f32,
             0x186 => a.to_bits() as f32,
+            0x1a0 if x - x.floor() == 1. => f32::from_bits(0x3f7fffff),
             0x1a0 => x - x.floor(),
             0x1a1 => x.trunc(),
             0x1a2 => x.ceil(),
@@ -1505,7 +1524,7 @@ fn check_single_bits(stripe: u32, op: u32, x: u32, y: u32, result: u32) -> Vec<u
         0x7e0602ff,
         y,
         0xd0000005 | (op << 17) | ((stripe & 4) << 9),
-        0x102 | if op >= 0x1a1 { 0 } else { 0x103 << 9 } | ((stripe & 3) << 27),
+        0x102 | if op >= 0x1a0 { 0 } else { 0x103 << 9 } | ((stripe & 3) << 27),
         0x7d040aff,
         result,
         0x00000080,
@@ -1513,6 +1532,16 @@ fn check_single_bits(stripe: u32, op: u32, x: u32, y: u32, result: u32) -> Vec<u
         0x00010100,
         0xbf810000,
     ]
+}
+
+#[test]
+fn ps4_gnm_console_fract_short() {
+    show(Scene::Single(7));
+}
+
+#[test]
+fn ps4_gnm_console_fract_long() {
+    show(Scene::Single(8));
 }
 
 #[test]
@@ -1819,6 +1848,8 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Unary(0) => "ps4-unary",
         Scene::Wide(0) => "ps4-wide",
         Scene::Packed(_) => "ps4-packed",
+        Scene::Single(7) => "ps4-console-fract-short",
+        Scene::Single(8) => "ps4-console-fract-long",
         Scene::Single(5 | 6) => "ps4-console-zero",
         Scene::Single(_) => "ps4-single",
         Scene::Fields(_) => "ps4-fields",

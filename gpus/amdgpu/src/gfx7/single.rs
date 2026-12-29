@@ -92,7 +92,11 @@ pub(super) fn emit(
             ][(code - 0x1a0) as usize];
             let rounded = m.glsl_op(ext, f, op, &[x]);
             if code == 0x1a0 {
-                arithmetic(m, op::F_SUB, x, rounded)
+                let fraction = arithmetic(m, op::F_SUB, x, rounded);
+                let one = m.c_f32(1f32.to_bits());
+                let limit = m.c_f32(0x3f7fffff);
+                let endpoint = m.emit(op::F_ORD_EQUAL, b, &[fraction, one]);
+                m.select(f, endpoint, limit, fraction)
             } else {
                 rounded
             }
