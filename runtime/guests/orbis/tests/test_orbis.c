@@ -1874,6 +1874,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                             blue += filter == 1 ? (x >= 8 ? 128 : 0) : step;
                         }
                         expected = 0xFF000000u | (blue << 16) | (green << 8) | red;
+                        if (wrap >= 4 && wrap < 12) {
+                            bool outside = ((wrap & 1) && x >= 8) || ((wrap & 2) && y >= 8);
+                            expected = outside ? (wrap & 8 ? 0xFFFFFFFFu : 0xFF000000u) :
+                                       0xFF220000u | ((y % 8) << 13) | ((x % 8) << 5);
+                        }
                         if (rl_ld32(mem, DATA + 0x78))
                             expected = rl_ld32(mem, DATA + 0x78);
                         unsigned bc = rl_ld32(mem, DATA + 0x6C);
@@ -6791,7 +6796,7 @@ static void submit_graphics(enum graphics_feature feature)
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "border control"));
         }
         filtered[21] = 1u << 30;
-        filtered[18] = 6 | (2 << 3);
+        filtered[18] = 4 | (2 << 3);
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
         filtered[18] = 18 | (6 << 6);
@@ -6827,6 +6832,27 @@ static void submit_graphics(enum graphics_feature feature)
             image[0x68] = pass;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         }
+        for (unsigned border = 1; border <= 2; border++) {
+            filtered[21] = border << 30;
+            for (unsigned axes = 1; axes <= 3; axes++) {
+                filtered[18] = (1u << 27) | (axes & 1 ? 6 : 0) | (axes & 2 ? 6 << 3 : 0);
+                memcpy(image + (tail - g_data), filtered, sizeof filtered);
+                image[0x68] = border * 4 + axes;
+                rc = in_child(run_it, &a, out, sizeof out);
+                fprintf(stderr, "border %u axes %u: %s\n", border, axes, out);
+                CHECK_EQ(rc, 33);
+            }
+        }
+        for (unsigned border = 0; border <= 3; border += 3) {
+            filtered[21] = border << 30;
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_X"));
+        }
+        filtered[21] = 1u << 30;
+        filtered[18] = (1u << 27) | 6 | (4 << 3);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLAMP_Y"));
+        filtered[21] = 0;
         stages[1].spv = Filtered;
         image[0x68] = 0;
         filtered[18] = 18;

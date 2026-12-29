@@ -941,11 +941,13 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     if (programs->texture && programs->texture->combined) {
         /** @brief Mesa radv_sampler.c radv_tex_wrap: SQ_TEX_WRAP, MIRROR and CLAMP_LAST_TEXEL. */
         static const VkSamplerAddressMode modes[] = { VK_SAMPLER_ADDRESS_MODE_REPEAT,
-            VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+            VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+            [6] = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER };
         VkFilter filter = programs->texture->linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
         VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = filter, .minFilter = filter,
             .mipmapMode = programs->texture->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .minLod = programs->texture->min_lod, .maxLod = programs->texture->max_lod,
+            .borderColor = programs->texture->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
             .addressModeU = modes[programs->texture->clamp_x], .addressModeV = modes[programs->texture->clamp_y],
             .addressModeW = programs->texture->volume ? modes[programs->texture->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFormat fmt = programs->texture->block_format ? (VkFormat)programs->texture->block_format :
@@ -1130,7 +1132,11 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported tiled texture DEPTH or PITCH");
     texture->clamp_x = t[8] & 7;
     texture->clamp_y = (t[8] >> 3) & 7;
-    if (texture->clamp_x > 2 || texture->clamp_y > 2 || (!texture->combined && (t[8] & 63) != 18))
+    bool opaque = texture->combined && ((t[8] >> 6) & 7) <= 2 && (t[11] == (1u << 30) || t[11] == (2u << 30));
+    bool border = opaque && format == 56 && !texture->remap && !texture->volume && !texture->array;
+    texture->white_border = t[11] == (2u << 30);
+    if ((texture->clamp_x > 2 && !(border && texture->clamp_x == 6)) ||
+        (texture->clamp_y > 2 && !(border && texture->clamp_y == 6)) || (!texture->combined && (t[8] & 63) != 18))
         rl_orbis_pm4_fail(p, k, "unsupported sampler CLAMP_X or CLAMP_Y");
     /** @brief Mesa ac_descriptors.c uses unsigned fixed-point LOD with eight
      * fraction bits. radv_sampler.c maps POINT and LINEAR mip modes. */
@@ -1145,10 +1151,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->linear = texture->combined && filters == (5u << 20);
     if ((t[8] & ~0x81FFu) != (texture->linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
-    bool unused_border = texture->combined && texture->clamp_x <= 2 && texture->clamp_y <= 2 &&
-                         ((t[8] >> 6) & 7) <= 2 && (t[11] == (1u << 30) || t[11] == (2u << 30));
     if ((t[9] >> 24) || min_lod > max_lod || max_lod > 15 * 256 || mip_filter == 3 ||
-        (!texture->combined && (mip_filter || t[9])) || (!texture->linear && filters) || (t[11] && !unused_border))
+        (!texture->combined && (mip_filter || t[9])) || (!texture->linear && filters) || (t[11] && !opaque))
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
     uint32_t w = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
     uint32_t h = 1 + ((t[2] >> 14) & 16383);
