@@ -3,9 +3,12 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 # rseq stays missing: as on a kernel without CONFIG_RSEQ, registration returns ENOSYS and auxv advertises no area; lifted code cannot abort a critical section on host preemption or migration
 table	status	ids	note
-syscalls-mips-o32	partial	4051 4074 4081 4088 4103 4111 4121 4128 4129 4136 4303 4311 4348 4355	Only unprivileged refusal, argument validation and a repeated personality query tested. No successful privileged operations verified.
-syscalls-mips-n32	partial	6101 6114 6132 6150 6158 6164 6165 6166 6168 6169 6266 6274 6312 6319	Only unprivileged refusal, argument validation and a repeated personality query tested. No successful privileged operations verified.
-syscalls-mips-n64	partial	5101 5114 5132 5150 5158 5164 5165 5166 5168 5169 5262 5270 5307 5315	Only unprivileged refusal, argument validation and a repeated personality query tested. No successful privileged operations verified.
+syscalls-mips-o32	partial	4051 4088 4103 4111 4128 4129 4303 4311 4348 4355	Only unprivileged refusal and argument validation tested. No successful privileged operations verified.
+syscalls-mips-o32	partial	4136	Personality query, flag change and restore verified. MIPS Linux32 personality translation untested.
+syscalls-mips-n32	partial	6101 6150 6158 6164 6168 6169 6266 6274 6312 6319	Only unprivileged refusal and argument validation tested. No successful privileged operations verified.
+syscalls-mips-n32	partial	6132	Personality query, flag change and restore verified. MIPS Linux32 personality translation untested.
+syscalls-mips-n64	partial	5101 5150 5158 5164 5168 5169 5262 5270 5307 5315	Only unprivileged refusal and argument validation tested. No successful privileged operations verified.
+syscalls-mips-n64	partial	5132	Personality query, flag change and restore verified. MIPS Linux32 personality translation untested.
 syscalls-mips-o32	partial	4021 4022 4052 4087 4115 4131 4216 4429 4430 4431 4432 4433 4442 4443	Only unprivileged refusal and argument validation tested. No successful mount, swap or quota operations verified.
 syscalls-mips-n32	partial	6151 6160 6161 6162 6163 6172 6429 6430 6431 6432 6433 6442 6443	Only unprivileged refusal and argument validation tested. No successful mount, swap or quota operations verified.
 syscalls-mips-n64	partial	5151 5160 5161 5162 5163 5172 5429 5430 5431 5432 5433 5442 5443	Only unprivileged refusal and argument validation tested. No successful mount, swap or quota operations verified.
