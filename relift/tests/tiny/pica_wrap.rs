@@ -120,7 +120,7 @@ fn nearest_wrap_modes_match_raw_console_reference() {
         std::fs::create_dir_all(&project).unwrap();
         let src = root.join("wrap.v.pica");
         let shader = root.join("wrap.shbin");
-        std::fs::write(&src, probe_shader(unit)).unwrap();
+        relift_cache::write_if_changed(&src, probe_shader(unit).as_bytes()).unwrap();
         let out = relift_proc::command(tiny::picasso())
             .arg("-o")
             .arg(&shader)
@@ -135,7 +135,7 @@ fn nearest_wrap_modes_match_raw_console_reference() {
         let kind = Kind::Wrap(unit, s);
         let list = command_list(&std::fs::read(shader).unwrap(), kind);
         let source = root.join(format!("{name}.3dsx"));
-        std::fs::write(&source, program(&list, kind)).unwrap();
+        relift_cache::write_if_changed(&source, &program(&list, kind)).unwrap();
         let cache = root.join("cache");
         let c = cache.to_str().unwrap();
         let out = tiny::relift(
