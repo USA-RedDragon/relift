@@ -136,6 +136,23 @@ bool rl_orbis_image_entry(uint64_t addr)
     return p && rl_orbis_find_image(p, addr) && rl_orbis_guest_accessible(addr, 1, RL_VM_X);
 }
 
+bool rl_orbis_local_control(const char *name)
+{
+    if (!name || !*name)
+        return false;
+    size_t n = strlen(name);
+    const char *entry = getenv("RELIFT_ORBIS_ASSUME");
+    while (entry && *entry) {
+        size_t len = strcspn(entry, ",");
+        if (len == n && !memcmp(entry, name, n))
+            return true;
+        entry += len;
+        if (*entry)
+            ++entry;
+    }
+    return false;
+}
+
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
 {
     if (!rl_orbis_mapped(addr, n))

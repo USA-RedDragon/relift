@@ -270,6 +270,7 @@ size_t rl_orbis_import_count(void);
 /** @brief Whether a whole guest range has the requested access permissions. */
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
 bool rl_orbis_image_entry(uint64_t addr);
+bool rl_orbis_local_control(const char *name);
 bool rl_orbis_import_stack_read(const rl_orbis_call *k, void *dst, size_t n);
 const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *bytes);
 bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n);

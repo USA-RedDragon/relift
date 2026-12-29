@@ -12587,6 +12587,27 @@ TEST(orbis_ps5_agc_acquire_cache_ranges)
 #endif
 }
 
+#ifndef _WIN32
+TEST(orbis_dma_local_control)
+{
+    const char *key = "RELIFT_ORBIS_ASSUME";
+    CHECK_EQ(unsetenv(key), 0);
+    CHECK(!rl_orbis_local_control("one"));
+    CHECK_EQ(setenv(key, "", 1), 0);
+    CHECK(!rl_orbis_local_control("one"));
+    CHECK(!rl_orbis_local_control(""));
+    CHECK_EQ(setenv(key, "one,two", 1), 0);
+    CHECK(rl_orbis_local_control("one") && rl_orbis_local_control("two"));
+    CHECK(!rl_orbis_local_control("on") && !rl_orbis_local_control("wo"));
+    CHECK(!rl_orbis_local_control("one,two"));
+    CHECK_EQ(setenv(key, "two,one", 1), 0);
+    CHECK(rl_orbis_local_control("one") && rl_orbis_local_control("two"));
+    CHECK_EQ(setenv(key, ",oneMore,, two,", 1), 0);
+    CHECK(!rl_orbis_local_control("one") && !rl_orbis_local_control("two") && !rl_orbis_local_control(""));
+    CHECK_EQ(unsetenv(key), 0);
+}
+#endif
+
 TEST(orbis_ps5_agc_dma_placeholder_has_no_transfer)
 {
     stack_packet_case t = { .a = { INSTANCE_DCB }, .stack = { [6] = 0x123456789 },
