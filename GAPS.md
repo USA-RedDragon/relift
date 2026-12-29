@@ -2058,6 +2058,11 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 ## 3. Runtime and hosts
 
+### PS5 AJM batch initialization (small, needs a console probe)
+
+- Evidence: KytyPS5 `d3e325159` [`src/libs/ajm.cpp:31–44,82–85,741–755`](https://github.com/KytyPS5/KytyPS5/blob/d3e325159e5ce6cdb580c6f6b360430489fd0cda/src/libs/ajm.cpp#L741-L755) and SharpEmu `0d1edf0f` [`src/SharpEmu.Libs/Audio/AjmExports.cs:15–21,481–514,1966–1971`](https://github.com/sharpemu/sharpemu/blob/0d1edf0fc0492b641e635425578e172fcde6fb34/src/SharpEmu.Libs/Audio/AjmExports.cs#L481-L514) agree on a 40-byte record: arena pointer at +0, byte capacity at +16, cursor and last-job fields zero. Both return `0x80930005` for a null arena or info pointer. The implementations are separate; independence of their original observations is unproven. No console measurement supports this record yet.
+- Probe: On an authorized PS5 run an authored executable with a guarded arena and guarded unaligned 40-byte info region. Check the exact write span and unchanged arena, then vary null arguments, zero capacity, overlap, and a non-writable final info byte separately. Compare the signed result and both guards. This proves no job format or completion rule; builder, submit and wait remain separate gaps.
+
 ### ATRAC9 superframe coverage and polarity (medium)
 
 - Missing: relift accepts superframe indices 0 and 2 only. Rejecting 1 and 3 is

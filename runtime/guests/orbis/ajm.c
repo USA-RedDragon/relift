@@ -127,8 +127,23 @@ uint64_t h_sceAjmInstanceDestroy(rl_orbis_call *k)
 
 uint64_t h_sceAjmBatchInitialize(rl_orbis_call *k)
 {
-    rl_orbis_stop("orbis-ajm", "sceAjmBatchInitialize: buffer=%s capacity=%s info=%s",
-                  ajm_pointer(k->a[0], RL_VM_W), ajm_extent(k->a[1]), ajm_pointer(k->a[2], RL_VM_W));
+    uint64_t arena = k->a[0], capacity = k->a[1], info = k->a[2];
+    uint8_t record[40] = {0};
+    if (!arena || !info)
+        return UINT32_C(0x80930005);
+    bool overlap = arena <= info ? info - arena < capacity : arena - info < sizeof record;
+    if (!capacity || capacity > SIZE_MAX || overlap ||
+        !rl_orbis_guest_accessible(arena, (size_t)capacity, RL_VM_RW) ||
+        !rl_orbis_guest_accessible(info, sizeof record, RL_VM_W))
+        rl_orbis_stop("orbis-ajm", "sceAjmBatchInitialize: unsupported arena or info extent; "
+                      "buffer=%s capacity=%s info=%s overlap=%s",
+                      ajm_pointer(arena, RL_VM_W), ajm_extent(capacity), ajm_pointer(info, RL_VM_W),
+                      overlap ? "yes" : "no");
+    rl_st64(record, 0, arena);
+    rl_st64(record, 16, capacity);
+    if (!rl_orbis_write(info, record, sizeof record))
+        rl_orbis_stop("orbis-ajm", "sceAjmBatchInitialize: info write failed");
+    return 0;
 }
 
 uint64_t h_sceAjmBatchJobClearContext(rl_orbis_call *k)
