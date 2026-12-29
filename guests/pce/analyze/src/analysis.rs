@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use relift_cpu_mos6502::{ENTRY, Options, SyncPolicy, Variant, lift_bytes, regs};
-use relift_discover::engine::agenda::{Agenda, PathState};
+use relift_discover::engine::agenda::{Agenda, WideningState};
 use relift_ir::{AddrClass, Block, Flow, IoMap, IoRange};
 use relift_pce_formats::{Mapper, System};
 
@@ -131,29 +131,9 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
 
 type Lifted = Option<(Rc<Block>, u8)>;
 
-impl PathState for State {
-    type Snapshot = Self;
-    const LATEST: bool = false;
-    const RETIRE: bool = true;
-    fn save(self) -> Self {
-        self
-    }
-    fn load(saved: &Self) -> Self {
-        saved.clone()
-    }
-    fn matches(&self, saved: &Self) -> bool {
-        self == saved
-    }
-    fn include(&mut self, saved: &Self) {
-        *self = self.widen(saved);
-    }
-    fn merge(&mut self, incoming: Self, _: bool) -> bool {
-        let next = self.widen(&incoming);
-        if *self == next {
-            return false;
-        }
-        *self = next;
-        true
+impl WideningState for State {
+    fn widen_with(&self, other: &Self) -> Self {
+        self.widen(other)
     }
 }
 

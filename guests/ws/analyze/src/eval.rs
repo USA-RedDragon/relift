@@ -495,3 +495,18 @@ fn widening_keeps_changing_registers_but_not_bank_ports() {
     assert_eq!(merged.ports[0], Abs::of([1, 2]));
     assert_eq!(merged.regs[0], Abs::bits(!3, 0));
 }
+
+#[test]
+fn agenda_merge_preserves_saved_ports() {
+    use relift_discover::engine::agenda::PathState;
+
+    let mut state = State::unknown(0);
+    state.ports[0] = Abs::K(2);
+    let saved = state.clone().save();
+    let mut incoming = state.clone();
+    incoming.ports[0] = Abs::K(3);
+    assert!(state.merge(incoming.clone(), false));
+    assert_eq!(state.ports[0], Abs::of([2, 3]));
+    assert!(!state.merge(incoming, true));
+    assert_eq!(State::load(&saved).ports[0], Abs::K(2));
+}

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use relift_cpu_x86_v30mz::{ENTRY, HALF, Options, SyncPolicy, lift_bytes, regs};
-use relift_discover::engine::agenda::{Agenda, PathState};
+use relift_discover::engine::agenda::{Agenda, WideningState};
 use relift_ir::{Block, Flow, IoMap};
 
 use crate::eval::{self, Done, Exit, FRAMES_MAX, Facts, Frame, Key, State};
@@ -121,29 +121,9 @@ pub fn analyze_from(
 
 type Lifted = Option<(Rc<Block>, u8)>;
 
-impl PathState for State {
-    type Snapshot = Self;
-    const LATEST: bool = false;
-    const RETIRE: bool = true;
-    fn save(self) -> Self {
-        self
-    }
-    fn load(saved: &Self) -> Self {
-        saved.clone()
-    }
-    fn matches(&self, saved: &Self) -> bool {
-        self == saved
-    }
-    fn include(&mut self, saved: &Self) {
-        *self = self.widen(saved);
-    }
-    fn merge(&mut self, incoming: Self, _: bool) -> bool {
-        let next = self.widen(&incoming);
-        if *self == next {
-            return false;
-        }
-        *self = next;
-        true
+impl WideningState for State {
+    fn widen_with(&self, other: &Self) -> Self {
+        self.widen(other)
     }
 }
 

@@ -350,3 +350,16 @@ fn widening_keeps_changing_registers_but_not_the_window() {
     assert_eq!(merged.regs[1], a.regs[1]);
     assert_eq!(merged.regs[0], Abs::bits(!3, 0));
 }
+
+#[test]
+fn agenda_merge_preserves_saved_window() {
+    use relift_discover::engine::agenda::PathState;
+
+    let mut state = State::unknown(0, Abs::K(1));
+    let saved = state.clone().save();
+    let incoming = State::unknown(0, Abs::K(2));
+    assert!(state.merge(incoming.clone(), true));
+    assert_eq!(state.window, Abs::of([1, 2]));
+    assert!(!state.merge(incoming, false));
+    assert_eq!(State::load(&saved).window, Abs::K(1));
+}

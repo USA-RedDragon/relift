@@ -16,6 +16,40 @@ pub trait PathState: Clone {
     const RETIRE: bool = false;
 }
 
+/// Full snapshots kept until a join, with each queued revision owned by the queue.
+pub trait WideningState: Clone + PartialEq {
+    /// Combine two paths using the machine's widening policy.
+    #[must_use]
+    fn widen_with(&self, other: &Self) -> Self;
+}
+
+impl<S: WideningState> PathState for S {
+    type Snapshot = Self;
+    const LATEST: bool = false;
+    const RETIRE: bool = true;
+    fn save(self) -> Self {
+        self
+    }
+    fn load(saved: &Self) -> Self {
+        saved.clone()
+    }
+    fn matches(&self, saved: &Self) -> bool {
+        self == saved
+    }
+    fn include(&mut self, saved: &Self) {
+        *self = self.widen_with(saved);
+    }
+    #[inline]
+    fn merge(&mut self, incoming: Self, _: bool) -> bool {
+        let next = self.widen_with(&incoming);
+        if *self == next {
+            return false;
+        }
+        *self = next;
+        true
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Order {
     Forward,

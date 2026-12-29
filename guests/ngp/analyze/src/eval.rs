@@ -465,3 +465,17 @@ fn widening_keeps_common_writes_only() {
     assert_eq!(merged.mem.len(), 1);
     assert_eq!(merged.mem[&4], Abs::bits(!3, 0x20));
 }
+
+#[test]
+fn agenda_merge_preserves_saved_memory() {
+    use relift_discover::engine::agenda::PathState;
+
+    let mut state = State::unknown(0, ROOT_STACK);
+    Rc::make_mut(&mut state.mem).insert(4, Abs::K(5));
+    let saved = state.clone().save();
+    let incoming = State::unknown(0, ROOT_STACK);
+    assert!(state.merge(incoming.clone(), false));
+    assert!(state.mem.is_empty());
+    assert!(!state.merge(incoming, true));
+    assert_eq!(State::load(&saved).mem[&4], Abs::K(5));
+}
