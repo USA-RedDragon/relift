@@ -40,6 +40,16 @@ enum Matrix {
     Credentials,
     ProcessGroups,
     QueuedSignals,
+    DirectIpc,
+}
+
+#[test]
+fn linux_direct_ipc() {
+    check(
+        "linux-direct-ipc",
+        include_bytes!("ipc_direct.c"),
+        Matrix::DirectIpc,
+    );
 }
 
 #[test]
@@ -157,7 +167,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             &["--no-relax"],
         );
     }
-    if matrix == Matrix::QueuedSignals {
+    if matches!(matrix, Matrix::QueuedSignals | Matrix::DirectIpc) {
         std::fs::remove_dir_all(root).unwrap();
         return;
     }

@@ -1060,3 +1060,6 @@ runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	154 155 
 runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	177 178 322
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	130 133 138 240
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	130 133 138 240
+runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	393 394 395 396 397 398 399 400 401 402
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	186 187 188 189 190 191 193 194 195 196 197 420
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	186 187 188 189 190 191 192 193 194 195 196 197

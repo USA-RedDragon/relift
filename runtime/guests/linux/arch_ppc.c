@@ -820,6 +820,16 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_kill: id = NR_kill; break;
     case PPC_tkill: id = NR_tkill; break;
     case PPC_tgkill: id = NR_tgkill; break;
+    case PPC_semget: id = NR_semget; break;
+    case PPC_semctl: id = NR_semctl; break;
+    case PPC_shmget: id = NR_shmget; break;
+    case PPC_shmctl: id = NR_shmctl; break;
+    case PPC_shmat: id = NR_shmat; break;
+    case PPC_shmdt: id = NR_shmdt; break;
+    case PPC_msgget: id = NR_msgget; break;
+    case PPC_msgsnd: id = NR_msgsnd; break;
+    case PPC_msgrcv: id = NR_msgrcv; break;
+    case PPC_msgctl: id = NR_msgctl; break;
     case PPC_getpid: id = NR_getpid; break;
     case PPC_getppid: id = NR_getppid; break;
     case PPC_gettid: id = NR_gettid; break;

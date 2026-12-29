@@ -72,13 +72,15 @@ enum {
 #define SHMLBA L_PAGE
 
 /** @brief The ds layout of the current call: asm-generic 64-bit, x86-64, i386 IPC_64, i386 old. */
-enum { LAY_64, LAY_X64, LAY_32, LAY_OLD };
+enum { LAY_64, LAY_X64, LAY_32, LAY_PPC, LAY_OLD };
 
 /** @brief How a *ctl call treats IPC_64 in cmd: the 64-bit calls refuse it, i386's direct calls keep it in the command the inner code sees, ipc(2) strips it. */
 enum { CTL_NATIVE, CTL_I386, CTL_MUX };
 
 static int layout(bool v64)
 {
+    if (v64 && strcmp(lx_arch_name, "ppc") == 0)
+        return LAY_PPC;
     if (lx_arch_word == 4)
         return v64 ? LAY_32 : LAY_OLD;
     return lx_arch_name[0] == 'x' ? LAY_X64 : LAY_64;
@@ -148,7 +150,10 @@ static size_t put_perm(uint8_t *b, int lay, const ns_perm *p)
         w16(b, 20, p->mode);
     else
         w32(b, 20, p->mode);
-    w16(b, 24, p->seq);
+    if (lay == LAY_PPC)
+        w32(b, 24, p->seq);
+    else
+        w16(b, 24, p->seq);
     return lay == LAY_32 ? 36 : 48;
 }
 
@@ -156,7 +161,7 @@ static size_t put_perm(uint8_t *b, int lay, const ns_perm *p)
 static int64_t get_set(uint64_t addr, int lay, uint32_t out[3], uint64_t *qbytes)
 {
     uint8_t b[128];
-    size_t n = lay == LAY_OLD ? 56 : lay == LAY_32 ? 88 : 120;
+    size_t n = lay == LAY_OLD ? 56 : lay == LAY_32 ? 88 : lay == LAY_PPC ? 104 : 120;
     if (!lx_get(b, addr, qbytes ? n : (lay == LAY_OLD ? 16 : lay == LAY_32 ? 36 : 48)))
         return -L_EFAULT;
     if (lay == LAY_OLD) {
@@ -170,7 +175,7 @@ static int64_t get_set(uint64_t addr, int lay, uint32_t out[3], uint64_t *qbytes
         out[1] = r32(b, 8);
         out[2] = lay == LAY_32 ? r16(b, 20) : r32(b, 20);
         if (qbytes)
-            *qbytes = lay == LAY_32 ? r32(b, 68) : r64(b, 88);
+            *qbytes = lay == LAY_32 ? r32(b, 68) : lay == LAY_PPC ? r32(b, 80) : r64(b, 88);
     }
     return 0;
 }
@@ -486,6 +491,16 @@ static bool put_msqid(uint64_t addr, int lay, const ns_msq *q)
         w16(b, 50, (uint32_t)q->lspid);
         w16(b, 52, (uint32_t)q->lrpid);
         n = 56;
+    } else if (lay == LAY_PPC) {
+        w64(b, o, (uint64_t)q->stime);
+        w64(b, o + 8, (uint64_t)q->rtime);
+        w64(b, o + 16, (uint64_t)q->ctime);
+        w32(b, o + 24, (uint32_t)q->cbytes);
+        w32(b, o + 28, (uint32_t)q->qnum);
+        w32(b, o + 32, (uint32_t)q->qbytes);
+        w32(b, o + 36, (uint32_t)q->lspid);
+        w32(b, o + 40, (uint32_t)q->lrpid);
+        n = 104;
     } else if (lay == LAY_32) {
         w32(b, o, (uint32_t)q->stime);
         w32(b, o + 4, (uint32_t)((uint64_t)q->stime >> 32));
@@ -609,7 +624,7 @@ static int64_t do_msgctl(int32_t id, int32_t cmd, uint64_t buf, int ctl, bool v6
         else if (qbytes > NS_MSGMNB && !lx_cred_capable(CAP_SYS_RESOURCE))
             r = -L_EPERM;
         else if ((r = update_perm(&ns->msq[idx].p, s)) == 0) {
-            ns->msq[idx].qbytes = lay == LAY_OLD || lay == LAY_32 ? (uint32_t)qbytes : qbytes;
+            ns->msq[idx].qbytes = lay == LAY_OLD || lay == LAY_32 || lay == LAY_PPC ? (uint32_t)qbytes : qbytes;
             ns->msq[idx].ctime = ns_now();
             ns_changed();
         }
@@ -867,6 +882,11 @@ static bool put_semid(uint64_t addr, int lay, const ns_sema *s)
         w32(b, 20, (uint32_t)s->ctime);
         w16(b, 40, s->nsems);
         n = 44;
+    } else if (lay == LAY_PPC) {
+        w64(b, o, (uint64_t)s->otime);
+        w64(b, o + 8, (uint64_t)s->ctime);
+        w32(b, o + 16, s->nsems);
+        n = 80;
     } else if (lay == LAY_32) {
         w32(b, o, (uint32_t)s->otime);
         w32(b, o + 4, (uint32_t)((uint64_t)s->otime >> 32));
@@ -1455,6 +1475,15 @@ static bool put_shmid(uint64_t addr, int lay, const ns_shm *s)
         w16(b, 34, (uint32_t)s->lpid);
         w16(b, 36, (uint32_t)(s->nattch > 0xffff ? 0xffff : s->nattch));
         n = 48;
+    } else if (lay == LAY_PPC) {
+        w64(b, o, (uint64_t)s->atime);
+        w64(b, o + 8, (uint64_t)s->dtime);
+        w64(b, o + 16, (uint64_t)s->ctime);
+        w32(b, o + 28, (uint32_t)s->segsz);
+        w32(b, o + 32, (uint32_t)s->cpid);
+        w32(b, o + 36, (uint32_t)s->lpid);
+        w32(b, o + 40, (uint32_t)s->nattch);
+        n = 104;
     } else if (lay == LAY_32) {
         w32(b, o, (uint32_t)s->segsz);
         w32(b, o + 4, (uint32_t)s->atime);
@@ -1503,7 +1532,7 @@ static int64_t do_shmctl(int32_t id, int32_t cmd, uint64_t buf, bool v64)
             f[0] = 0x7fffffff;
             for (int i = 0; i < 5; i++)
                 w32(b, (size_t)i * 4, (uint32_t)f[i]);
-            n = lay == LAY_32 ? 36 : 20;
+            n = lay == LAY_OLD ? 20 : 36;
         }
         if (!lx_put(buf, b, n))
             return -L_EFAULT;

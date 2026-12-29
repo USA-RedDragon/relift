@@ -273,6 +273,19 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 166: return lx_dispatch(c, mem, NR_umask, a);
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
     case 417: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_recvmmsg, a) : -L_ENOSYS;
+    case NR_msgget:
+    case NR_msgctl:
+    case NR_msgrcv:
+    case NR_msgsnd:
+    case NR_semget:
+    case NR_semctl:
+    case NR_semop:
+    case NR_shmget:
+    case NR_shmctl:
+    case NR_shmat:
+    case NR_shmdt: return lx_dispatch(c, mem, nr, a);
+    case NR_semtimedop: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
+    case 420: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_semtimedop, a) : -L_ENOSYS;
     case 198: return lx_dispatch(c, mem, NR_socket, a);
     case 199: return lx_dispatch(c, mem, NR_socketpair, a);
     case 200: return lx_dispatch(c, mem, NR_bind, a);
