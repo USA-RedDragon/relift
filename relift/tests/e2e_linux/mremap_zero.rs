@@ -36,7 +36,7 @@ fn compile(root: &Path, clang: &Path, lld: &Path, target: &str, opts: &[&str], l
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Matrix {
     Memory,
-    MipsPriority,
+    MipsOnly,
     SparseSeek,
     ClockRecords,
     Credentials,
@@ -54,6 +54,15 @@ enum Matrix {
     Xattr,
     Ready,
     GuestState,
+}
+
+#[test]
+fn linux_loopback_matrix() {
+    check(
+        "linux-loopback-matrix",
+        include_bytes!("loopback_matrix.c"),
+        Matrix::MipsOnly,
+    );
 }
 
 #[test]
@@ -196,7 +205,7 @@ fn mips_scheduler_priority_limits() {
     check(
         "linux-mips-scheduler-limits",
         include_bytes!("sched_priority_mips.c"),
-        Matrix::MipsPriority,
+        Matrix::MipsOnly,
     );
 }
 
@@ -324,7 +333,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     }
     if !matches!(
         matrix,
-        Matrix::MipsPriority | Matrix::ClockRecords | Matrix::Xattr | Matrix::GuestState
+        Matrix::MipsOnly | Matrix::ClockRecords | Matrix::Xattr | Matrix::GuestState
     ) {
         elf(
             "ppc32",
@@ -334,7 +343,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
     }
     if !matches!(
         matrix,
-        Matrix::MipsPriority | Matrix::Pause | Matrix::GuestState | Matrix::TimerExpiry
+        Matrix::MipsOnly | Matrix::Pause | Matrix::GuestState | Matrix::TimerExpiry
     ) {
         elf(
             "rv32",
