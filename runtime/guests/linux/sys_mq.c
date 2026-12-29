@@ -20,6 +20,7 @@
 #include "hostmisc.h"
 #include "ipcns.h"
 #include "lxmisc.h"
+#include "mips/mips_signals.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ enum {
     LX_SIGEV_NONE = 1,
     LX_SIGEV_THREAD = 2,
     LX_SI_MESGQ = -3,
+    MIPS_SI_MESGQ = -4,
     CAP_DAC_OVERRIDE = 1,
     CAP_DAC_READ_SEARCH = 2,
     CAP_FOWNER = 3,
@@ -418,7 +420,7 @@ typedef struct self_post {
 static void mesgq_info(uint8_t info[L_SIGINFO_BYTES], int signo, int32_t pid, uint32_t uid, uint64_t value)
 {
     memset(info, 0, L_SIGINFO_BYTES);
-    int32_t head[3] = { signo, 0, LX_SI_MESGQ };
+    int32_t head[3] = { signo, 0, !strncmp(lx_arch_name, "mips", 4) ? MIPS_SI_MESGQ : LX_SI_MESGQ };
     lx_fill_siginfo(info, head, (uint32_t)pid, uid);
     uint32_t u = lx_siginfo_union_offset();
     if (lx_arch_word == 8) {
@@ -751,6 +753,8 @@ static int64_t sys_mq_notify(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EFAULT;
         if (notify != LX_SIGEV_NONE && notify != LX_SIGEV_SIGNAL && notify != LX_SIGEV_THREAD)
             return -L_EINVAL;
+        if (notify == LX_SIGEV_SIGNAL && !strncmp(lx_arch_name, "mips", 4))
+            signo = mips_signal_number((uint32_t)signo);
         if (notify == LX_SIGEV_SIGNAL && (signo < 0 || signo > L_NSIG))
             return -L_EINVAL;
         if (notify == LX_SIGEV_THREAD) {

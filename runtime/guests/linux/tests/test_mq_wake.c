@@ -196,6 +196,88 @@ static const mq_abi *queue_abi(void)
     return NULL;
 }
 
+#if defined(RL_MQ_MIPS)
+TEST(mq_wake_mips_notification_and_signal_record)
+{
+    const mq_abi *abi = queue_abi();
+    CHECK(abi != NULL);
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint8_t *mem = rl_mem_base();
+    const uint32_t notify = abi->open + 4;
+    const uint32_t wait = abi->open == 4271 ? 4197 : abi->open == 6234 ? 6126 : 5126;
+    const uint64_t ev = 0x403000 - 64, mask = ATTR + 256, info = ATTR + 320, ts = ATTR + 512;
+    const uint64_t value = UINT64_C(0x12345678fecaab89);
+    const uint64_t sig = ev + lx_arch_word;
+    if (abi->open == 4271) {
+        lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+        CHECK(lx_put_u32(lx_arch_sp(c) + 16, 0));
+    }
+    strcpy((char *)mem + NAME, "notify");
+    CHECK(lx_put_longs(ATTR, (int64_t[8]){ 0, 2, 16 }, 8));
+    int64_t fd = lx_arch_syscall(c, mem, abi->open, (uint64_t[6]){ NAME, abi->create | L_O_RDWR, 0600, ATTR });
+    CHECK(fd >= 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->open + 1, (uint64_t[6]){ NAME }), 0);
+    lx_cur()->blocked |= UINT64_C(1) << (L_SIGUSR1 - 1);
+    uint64_t sub[6] = { (uint64_t)fd, ev }, clear[6] = { (uint64_t)fd };
+    CHECK(lx_arch_word == 4 ? lx_put_u32(ev, (uint32_t)value) : lx_put_u64(ev, value));
+    CHECK(lx_put_u32(sig, 16));
+    CHECK(lx_put_u32(sig + 4, 1));
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), -L_EBUSY);
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, clear), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, (uint64_t[6]){ (uint64_t)fd, ev + 4 }), -L_EFAULT);
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, (uint64_t[6]){ UINT32_MAX, ev }), -L_EBADF);
+    CHECK(lx_put_u32(sig + 4, 7));
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), -L_EINVAL);
+    CHECK(lx_put_u32(sig + 4, 0));
+    CHECK(lx_put_u32(sig, 129));
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), -L_EINVAL);
+    CHECK(lx_put_u32(sig, 16));
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), 0);
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), -L_EBUSY);
+    uint64_t put[6] = { (uint64_t)fd, SEND, 1 }, take[6] = { (uint64_t)fd, RECEIVE, 16 };
+    CHECK_EQ(lx_arch_syscall(c, mem, abi->send, put), 0);
+    CHECK(lx_put_bitmap(mask, (uint64_t[2]){ 1u << 15, 0 }, 16));
+    uint64_t poll[6] = { mask, info, ts, 16 };
+    memset(mem + ts, 0, 16);
+    memset(mem + info, 0xa5, 129);
+    CHECK_EQ(lx_arch_syscall(c, mem, wait, poll), 16);
+    uint32_t header[3], from[2];
+    uint64_t body = info + (lx_arch_word == 4 ? 12 : 16);
+    CHECK(lx_get_u32s(info, header, 3));
+    CHECK_EQ(header[0], 16);
+    CHECK_EQ((int32_t)header[1], -4);
+    CHECK_EQ(header[2], 0);
+    CHECK(lx_get_u32s(body, from, 2));
+    CHECK_EQ(from[0], lx.pid);
+    CHECK_EQ(from[1], lx_cred_cur()->uid);
+    int64_t payload;
+    CHECK(lx_get_longs(body + 8, &payload, 1));
+    CHECK_EQ(lx_guest_ulong((uint64_t)payload), lx_guest_ulong(value));
+    CHECK_EQ(mem[info + 128], 0xa5);
+    for (int i = 0; i < 2; i++) {
+        CHECK_EQ(lx_arch_syscall(c, mem, abi->send + 1, take), 1);
+        if (i) {
+            CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), 0);
+            CHECK_EQ(lx_arch_syscall(c, mem, notify, clear), 0);
+        }
+        CHECK_EQ(lx_arch_syscall(c, mem, abi->send, put), 0);
+        CHECK_EQ(lx_arch_syscall(c, mem, wait, poll), -L_EAGAIN);
+    }
+    CHECK(lx_put_u32(sig + 4, 2));
+    CHECK(lx_arch_word == 4 ? lx_put_u32(ev, NAME) : lx_put_u64(ev, NAME));
+    CHECK(lx_put_u32(sig, (uint32_t)fd));
+    lx_arch_sys_restart(c, notify, sub);
+    CHECK_EQ(lx_syscall_entry(c, mem), RL_OK);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], 95);
+    CHECK(lx_put_u32(sig, UINT32_MAX));
+    CHECK_EQ(lx_arch_syscall(c, mem, notify, sub), -L_EBADF);
+    drop_dir();
+}
+#endif
+
 TEST(mq_wake_charge_and_descriptor_lifetime)
 {
     const mq_abi *abi = queue_abi();

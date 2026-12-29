@@ -5,6 +5,7 @@
 #include "gorder.h"
 #include "lxmisc.h"
 #include "mips_open.h"
+#include "mips_signals.h"
 #include "sys_fs.h"
 #include "sys_proc.h"
 #include <string.h>
@@ -12,7 +13,7 @@
 enum mips_args {
     MARG_AIO_GET, MARG_AIO_PGET, MARG_AIO_PGET64,
     MARG_SEND_FILE, MARG_SIX, MARG_SELECT, MARG_PSELECT, MARG_PSELECT64,
-    MARG_MQ_OPEN, MARG_MQ_NOTIFY, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
+    MARG_MQ_OPEN, MARG_MQ_ATTR, MARG_MQ_TIME, MARG_MQ_TIME64,
     MARG_DIRENT, MARG_STATFS, MARG_STATFS64, MARG_ALTSTACK, MARG_PIDFD, MARG_PIDFD_SIGNAL, MARG_SIGNAL_WAIT, MARG_SIGNAL_WAIT64,
     MARG_QUEUE_SIGNAL, MARG_SIGNAL_MASK, MARG_SIGNAL, MARG_IPC_REMOVE, MARG_SHMAT, MARG_TASK_NAME, MARG_CREAT, MARG_CHOWN, MARG_LCHOWN,
     MARG_PTIMER, MARG_TIMERFD, MARG_EVENT, MARG_EVENT2, MARG_EP_CREATE, MARG_EP_CREATE1, MARG_EP_WAIT, MARG_EP_MASK,
@@ -30,23 +31,6 @@ enum mips_args {
 static inline uint64_t mips_pair(uint32_t a, uint32_t b)
 {
     return lx_arch_big ? ((uint64_t)a << 32) | b : ((uint64_t)b << 32) | a;
-}
-
-static inline int mips_wait_signal(int sig)
-{
-    static const uint8_t numbers[] = {
-        0, 1, 2, 3, 4, 5, 6, 10, 8, 9, 16, 11, 17, 13, 14, 15,
-        7, 18, 25, 23, 24, 26, 27, 21, 30, 31, 28, 29, 20, 22, 19, 12,
-    };
-    return (unsigned)sig < sizeof numbers ? numbers[sig] : sig;
-}
-
-static inline int mips_signal_number(uint32_t guest)
-{
-    for (int sig = 0; sig <= L_NSIG; ++sig)
-        if ((uint32_t)mips_wait_signal(sig) == guest)
-            return sig;
-    return -1;
 }
 
 static inline uint64_t mips_signal_set(uint64_t input, bool to_guest)
@@ -501,7 +485,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4272, 6235, 5231}, NR_mq_unlink, MARG_DIRECT},
         {{4273, 6236, 5232}, NR_mq_timedsend, MARG_MQ_TIME},
         {{4274, 6237, 5233}, NR_mq_timedreceive, MARG_MQ_TIME},
-        {{4275, 6238, 5234}, NR_mq_notify, MARG_MQ_NOTIFY},
+        {{4275, 6238, 5234}, NR_mq_notify, MARG_DIRECT},
         {{4276, 6239, 5235}, NR_mq_getsetattr, MARG_MQ_ATTR},
         {{4418, 6418, 0}, NR_mq_timedsend, MARG_MQ_TIME64},
         {{4419, 6419, 0}, NR_mq_timedreceive, MARG_MQ_TIME64},
@@ -978,13 +962,6 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         args[1] = flags;
         break;
     }
-    case MARG_MQ_NOTIFY:
-        if (args[1]) {
-            rl_guest_stop_at(c, "MIPS mq_notify", c->pc - 4, "unsupported MIPS message queue notification event");
-            *result = LX_PENDING;
-            return true;
-        }
-        break;
     case MARG_MQ_ATTR:
         *result = lx_mips_file_result(c, lx_arch_name, lx_mq_getsetattr(args, 0x80));
         return true;

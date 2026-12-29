@@ -100,9 +100,9 @@ syscalls-mips-n64	partial	5014 5060 5125 5126 5225	Self-directed SIGUSR1 and blo
 syscalls-mips-o32	partial	4271	Real-UID charges and duplicate lifetime tested. On Windows a plain file does not reflect queue readiness; unsupported MIPS open flags stop.
 syscalls-mips-n32	partial	6234	Real-UID charges and duplicate lifetime tested. On Windows a plain file does not reflect queue readiness; unsupported MIPS open flags stop.
 syscalls-mips-n64	partial	5230	Real-UID charges and duplicate lifetime tested. On Windows a plain file does not reflect queue readiness; unsupported MIPS open flags stop.
-syscalls-mips-o32	partial	4275	Only deregistration with a null event; notification requests stop.
-syscalls-mips-n32	partial	6238	Only deregistration with a null event; notification requests stop.
-syscalls-mips-n64	partial	5234	Only deregistration with a null event; notification requests stop.
+syscalls-mips-o32	partial	4275	SIGEV_NONE, one-shot SIGEV_SIGNAL, payload and cancellation tested. Signals above 64 and SIGEV_THREAD netlink delivery are unsupported.
+syscalls-mips-n32	partial	6238	SIGEV_NONE, one-shot SIGEV_SIGNAL, payload and cancellation tested. Signals above 64 and SIGEV_THREAD netlink delivery are unsupported.
+syscalls-mips-n64	partial	5234	SIGEV_NONE, one-shot SIGEV_SIGNAL, payload and cancellation tested. Signals above 64 and SIGEV_THREAD netlink delivery are unsupported.
 syscalls-mips-o32	partial	4257 4258 4259 4260 4261 4408 4409	Monotonic timer with null event, disarmed records, zero overruns and deletion. Explicit notification events stop; no expiry tested.
 syscalls-mips-n32	partial	6220 6221 6222 6223 6224 6408 6409	Monotonic timer with null event, disarmed records, zero overruns and deletion. Explicit notification events stop; no expiry tested.
 syscalls-mips-n64	partial	5216 5217 5218 5219 5220	Monotonic timer with null event, disarmed records, zero overruns and deletion. Explicit notification events stop; no expiry tested.
