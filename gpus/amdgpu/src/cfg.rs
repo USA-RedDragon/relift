@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 pub mod compute;
 mod definitions;
 pub(crate) mod ngg;
+pub mod progress;
 pub mod vertex_tables;
 pub use definitions::{Definition, Definitions, Slot, WaveSize};
 
@@ -196,6 +197,10 @@ impl Graph {
 /// a dominator. Walk backwards from all latches of each header together;
 /// reaching entry without crossing that header disproves dominance.
 fn classify(nodes: &[Node]) -> Shape {
+    visit_loops(nodes, |_, _, _| {})
+}
+
+fn visit_loops(nodes: &[Node], mut visit: impl FnMut(usize, &[usize], &[Vec<usize>])) -> Shape {
     let mut state = vec![0; nodes.len()];
     let mut pred = vec![Vec::new(); nodes.len()];
     let mut latches = BTreeMap::<usize, Vec<usize>>::new();
@@ -235,6 +240,7 @@ fn classify(nodes: &[Node]) -> Shape {
             seen[n] = header;
             todo.extend_from_slice(&pred[n]);
         }
+        visit(header, &seen, &pred);
     }
     Shape::ReducibleLoop
 }

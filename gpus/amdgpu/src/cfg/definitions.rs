@@ -360,6 +360,72 @@ fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
     true
 }
 
+pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
+    let unknown = (u128::MAX, true);
+    if matches!(
+        i.name(),
+        "S_ANDN2_B32" | "S_BFM_B32" | "S_MOVK_I32" | "S_MUL_I32"
+    ) {
+        let Some(dst) = i
+            .op()
+            .operands
+            .iter()
+            .find(|o| o.output && o.bits == 32 && o.field == Some("SDST"))
+            .and_then(|o| i.field(o.field?))
+        else {
+            return unknown;
+        };
+        return (1 << dst, i.name() == "S_ANDN2_B32");
+    }
+    if i.name().starts_with("V_CMP") {
+        let dst = if i.name().starts_with("V_CMPX") {
+            Some(126)
+        } else {
+            match i.encoding().name {
+                "ENC_VOPC" | "VOPC_INST_LITERAL" => Some(106),
+                "VOPC_VOP_SDWA_SDST_ENC" => match i.field("SD") {
+                    Some(0) => Some(106),
+                    Some(1) => i.field("SDST"),
+                    _ => None,
+                },
+                "ENC_VOP3" | "VOP3_INST_LITERAL" => i
+                    .op()
+                    .operands
+                    .iter()
+                    .find(|o| o.output && matches!(o.field, Some("VDST" | "SDST")))
+                    .and_then(|o| i.field(o.field?)),
+                _ => None,
+            }
+        };
+        let mask = if wave == WaveSize::Wave32 { 1u128 } else { 3 };
+        return match dst {
+            Some(d)
+                if (d <= 106 || d == 126) && (wave == WaveSize::Wave32 || d.is_multiple_of(2)) =>
+            {
+                (mask << d, false)
+            }
+            _ => unknown,
+        };
+    }
+    if i.name().starts_with("S_CMP_") {
+        return (0, true);
+    }
+    if i.encoding().name == "ENC_VINTRP" || i.name() == "S_CLAUSE" {
+        return (0, false);
+    }
+    let mut state = [Entry; SLOTS];
+    if !compute_vector_writes(&mut state, 0, i) {
+        transfer(&mut state, 0, i, None, false, true);
+    }
+    let mut writes = 0;
+    for (reg, def) in state[..SCC].iter().enumerate() {
+        if *def != Entry {
+            writes |= 1u128 << reg;
+        }
+    }
+    (writes, state[SCC] != Entry)
+}
+
 fn saveexec_words(name: &str) -> Option<usize> {
     let (op, width) = name.split_once("_SAVEEXEC_")?;
     if !matches!(

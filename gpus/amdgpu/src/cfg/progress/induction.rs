@@ -1,0 +1,228 @@
+use super::{Bound, Facts, Inst, Next, Region, VCC};
+
+#[derive(Clone, Copy)]
+pub(super) struct Counter {
+    start: u32,
+    pub step: i64,
+}
+
+enum Limit {
+    Fixed(u32),
+    Load(usize, u8),
+}
+
+fn immediate(i: &Inst, src: u32) -> Option<u32> {
+    match src {
+        128..=192 => Some(src - 128),
+        193..=208 => Some(192u32.wrapping_sub(src)),
+        255 if i.words() == 2 => Some(i.raw[1]),
+        _ => None,
+    }
+}
+
+pub(super) fn step(i: &Inst) -> Option<(usize, i64)> {
+    let sub = match i.name() {
+        "S_ADD_U32" | "S_ADD_I32" => false,
+        "S_SUB_U32" | "S_SUB_I32" => true,
+        _ => return None,
+    };
+    let d = i.field("SDST")?;
+    let a = i.field("SSRC0")?;
+    let b = i.field("SSRC1")?;
+    let imm = if a == d {
+        b
+    } else if !sub && b == d {
+        a
+    } else {
+        return None;
+    };
+    let delta = i64::from(immediate(i, imm)? as i32);
+    (d < VCC as u32 && delta != 0).then_some((d as usize, if sub { -delta } else { delta }))
+}
+
+fn value(bits: u32, signed: bool) -> i64 {
+    if signed {
+        i64::from(bits as i32)
+    } else {
+        i64::from(bits)
+    }
+}
+
+impl Bound {
+    pub fn iterations(self, load: impl FnOnce(usize, u8) -> Option<u32>) -> Option<u64> {
+        match self {
+            Self::Constant(n) => Some(n),
+            Self::Loaded {
+                node,
+                word,
+                signed,
+                start,
+                step,
+            } => {
+                let delta = value(load(node, word)?, signed).checked_sub(start)?;
+                Some(delta.checked_mul(step)?.max(1) as u64)
+            }
+        }
+    }
+}
+
+impl Region<'_> {
+    fn source(&self, reg: usize) -> Option<Limit> {
+        if self.header == 0 {
+            return None;
+        }
+        let mut todo: Vec<_> = self.pred[self.header]
+            .iter()
+            .filter(|&&n| !self.inside(n))
+            .map(|&n| (n, false))
+            .collect();
+        let mut visited = vec![[false; 2]; self.nodes.len()];
+        let mut def = None;
+        while let Some((n, waited)) = todo.pop() {
+            if std::mem::replace(&mut visited[n][usize::from(waited)], true) {
+                continue;
+            }
+            if self.inside(n) {
+                return None;
+            }
+            let i = &self.nodes[n].inst;
+            if self.effects[n].0 & (1 << reg) != 0 {
+                if def.replace(n).is_some_and(|prev| prev != n)
+                    || (!waited && i.name() != "S_MOV_B32")
+                {
+                    return None;
+                }
+            } else {
+                if n == 0 {
+                    return None;
+                }
+                let ready = waited || i.name() == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0;
+                todo.extend(self.pred[n].iter().map(|&p| (p, ready)));
+            }
+        }
+        let n = def?;
+        let i = &self.nodes[n].inst;
+        if i.name() == "S_MOV_B32" && i.field("SDST") == Some(reg as u32) {
+            return Some(Limit::Fixed(immediate(i, i.field("SSRC0")?)?));
+        }
+        if !(i.name().starts_with("S_LOAD_DWORD") || i.name().starts_with("S_BUFFER_LOAD_DWORD")) {
+            return None;
+        }
+        let base = i.field("SDATA")? as usize;
+        let words = usize::from(
+            i.op()
+                .operands
+                .iter()
+                .find(|o| o.output && o.field == Some("SDATA"))?
+                .bits,
+        ) / 32;
+        if base + words > VCC
+            || !(base..base + words).contains(&reg)
+            || !base.is_multiple_of(words.min(4))
+        {
+            return None;
+        }
+        let mut seen = vec![false; self.nodes.len()];
+        let mut paths = self.pred[n].clone();
+        while let Some(k) = paths.pop() {
+            if k == n {
+                return None;
+            }
+            if !std::mem::replace(&mut seen[k], true) {
+                paths.extend_from_slice(&self.pred[k]);
+            }
+        }
+        Some(Limit::Load(n, (reg - base) as u8))
+    }
+
+    pub(super) fn counter(&self, reg: usize, step: i64) -> Result<Counter, &'static str> {
+        match self.source(reg) {
+            Some(Limit::Fixed(start)) => Ok(Counter { start, step }),
+            _ => Err("missing constant reset"),
+        }
+    }
+
+    pub(super) fn compare(
+        &self,
+        i: &Inst,
+        facts: &Facts,
+        counter: Counter,
+    ) -> Option<(bool, Bound)> {
+        let signed = i.name().ends_with("_I32");
+        if !signed && !i.name().ends_with("_U32") {
+            return None;
+        }
+        let a = i.field("SSRC0")?;
+        let b = i.field("SSRC1")?;
+        let reversed = facts.regs.get(b as usize) == Some(&Next);
+        let operand = if reversed {
+            a
+        } else if facts.regs.get(a as usize) == Some(&Next) {
+            b
+        } else {
+            return None;
+        };
+        let limit = if let Some(x) = immediate(i, operand) {
+            Limit::Fixed(x)
+        } else {
+            if operand >= VCC as u32
+                || self
+                    .effects
+                    .iter()
+                    .enumerate()
+                    .any(|(n, (writes, _))| self.inside(n) && writes & (1 << operand) != 0)
+            {
+                return None;
+            }
+            self.source(operand as usize)?
+        };
+        let start = value(counter.start, signed);
+        let step = counter.step;
+        let (min, max) = if signed {
+            (i64::from(i32::MIN), i64::from(i32::MAX))
+        } else {
+            (0, i64::from(u32::MAX))
+        };
+        let descending = step < 0;
+        let flip = reversed != descending;
+        let (truth, inclusive, equality) = match i.name().split('_').nth(2)? {
+            "LT" => (!flip, flip, false),
+            "LE" => (!flip, !flip, false),
+            "GT" => (flip, !flip, false),
+            "GE" => (flip, flip, false),
+            "LG" => (true, false, true),
+            "EQ" => (false, false, true),
+            _ => return None,
+        };
+        let bound = match limit {
+            Limit::Fixed(bits) => {
+                let distance = (value(bits, signed) - start) * step.signum();
+                if equality && (distance <= 0 || distance % step.abs() != 0) {
+                    return None;
+                }
+                let n = ((distance + i64::from(inclusive)).max(1) as u64)
+                    .div_ceil(step.unsigned_abs()) as i64;
+                if !(min..=max).contains(&(start + n * step)) {
+                    return None;
+                }
+                Bound::Constant(n as u64)
+            }
+            Limit::Load(node, word)
+                if step.abs() == 1
+                    && !inclusive
+                    && !equality
+                    && (min..=max).contains(&(start + step)) =>
+            {
+                Bound::Loaded {
+                    node,
+                    word,
+                    signed,
+                    start,
+                    step,
+                }
+            }
+            _ => return None,
+        };
+        Some((truth, bound))
+    }
+}

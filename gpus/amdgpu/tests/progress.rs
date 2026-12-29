@@ -1,0 +1,314 @@
+use relift_gpu_amdgpu::{
+    Isa,
+    cfg::{
+        Graph, WaveSize,
+        progress::{Bound, prove},
+    },
+};
+
+fn graph(words: &[u32]) -> Graph {
+    Graph::decode(Isa::Ps5, words).unwrap()
+}
+
+fn rejected(words: &[u32]) {
+    assert_eq!(
+        prove(&graph(words), WaveSize::Wave32)
+            .unwrap_err()
+            .to_string(),
+        "loop progress unproved"
+    );
+}
+
+#[test]
+fn induction_checks_final_add_and_signed_domain() {
+    let mut code = [0xbe880380, 0x80088208, 0xbf0a8508, 0xbf85fffd, 0xbf810000];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(3)
+    );
+    code[1] = 0x80088008;
+    rejected(&code);
+    code[1] = 0x80088208;
+    code[2] = 0xbf0ac108;
+    rejected(&code);
+    code[2] = 0xbf04c108;
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(1)
+    );
+}
+
+#[test]
+fn loaded_word_names_the_waited_definition() {
+    let mut code = [
+        0xf4000402, 0xfa000010, 0xbf8c0000, 0xbe880380, 0xbf800000, 0x80088108, 0xbf0a1008,
+        0xbf85fffc, 0xbf810000,
+    ];
+    let bound = prove(&graph(&code), WaveSize::Wave32).unwrap()[&3];
+    assert_eq!(
+        bound,
+        Bound::Loaded {
+            node: 0,
+            word: 0,
+            signed: false,
+            start: 0,
+            step: 1
+        }
+    );
+    assert_eq!(bound.iterations(|_, _| None), None);
+    for word in [0, 1, 20, u32::MAX] {
+        assert_eq!(
+            bound.iterations(|n, w| ((n, w) == (0, 0)).then_some(word)),
+            Some(u64::from(word.max(1)))
+        );
+    }
+    code[4] = 0xbe900381;
+    rejected(&code);
+    code[4] = 0xbf800000;
+    code[2] = 0xbf800000;
+    rejected(&code);
+}
+
+#[test]
+fn strict_first_lane_removal_on_every_return() {
+    let mut code = [
+        0xbf800000, 0x7e140502, 0x7d84040a, 0x8a7e6a7e, 0xbf800000, 0xbf89fffa, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&0],
+        Bound::Constant(32)
+    );
+    code[0] = 0xbf840003;
+    rejected(&code);
+    code[0] = 0xbf800000;
+    code[4] = 0xbefe030c;
+    rejected(&code);
+    code[4] = 0xbf800000;
+    code[2] = 0x7d84060a;
+    rejected(&code);
+}
+
+#[test]
+fn inner_counter_must_reset_on_each_outer_entry() {
+    let mut code = [
+        0xbe880380, 0xbe890380, 0x80098109, 0xbf0a8409, 0xbf85fffd, 0x80088108, 0xbf0a8208,
+        0xbf85fff9, 0xbf810000,
+    ];
+    let bounds = prove(&graph(&code), WaveSize::Wave32).unwrap();
+    assert_eq!(bounds[&1], Bound::Constant(2));
+    assert_eq!(bounds[&2], Bound::Constant(4));
+    code[7] = 0xbf85fffa;
+    rejected(&code);
+}
+
+#[test]
+fn copied_remaining_mask_survives_only_transparent_instructions() {
+    let mut code = [
+        0xbefe030c, 0x7e140502, 0x7d84040a, 0x8a0e6a0c, 0xbe8c030e, 0xbf85fffa, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&0],
+        Bound::Constant(32)
+    );
+    code[4] = 0xbe8c030f;
+    rejected(&code);
+    code[4] = 0xbe8c030e;
+    code[0] = 0xbefe030b;
+    rejected(&code);
+}
+
+#[test]
+fn both_exits_must_guard_the_step() {
+    let mut code = [
+        0xbe880380, 0x80088108, 0xbf840004, 0xbf0a8408, 0xbe8c0380, 0xbf85fffb, 0xbf810000,
+        0xbf0a8408, 0xbf85fff8, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(4)
+    );
+    code[4] = 0x800c810c;
+    rejected(&code);
+}
+
+#[test]
+fn mask_width_and_high_half_clobber() {
+    let mut code = [
+        0x7e140502, 0x7d84040a, 0x8afe6a7e, 0xbf800000, 0xbf89fffb, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave64).unwrap()[&0],
+        Bound::Constant(64)
+    );
+    rejected(&code);
+    code[3] = 0xbeff0381;
+    assert!(prove(&graph(&code), WaveSize::Wave64).is_err());
+}
+
+#[test]
+fn countdown_and_inclusive_step_check_the_last_value() {
+    let mut code = [0xbe880383, 0x80888108, 0xbf078008, 0xbf85fffd, 0xbf810000];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(3)
+    );
+    code[1] = 0x80888208;
+    rejected(&code);
+    code[1] = 0x80088108;
+    code[2] = 0xbf0b8508;
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(3)
+    );
+    code[2] = 0xbf0bc108;
+    rejected(&code);
+}
+
+#[test]
+fn copied_counter_cannot_alias_special_registers() {
+    let mut code = [
+        0xbe880380, 0x80088108, 0xbe8a0308, 0xbf0a840a, 0xbf85fffc, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(4)
+    );
+    code[2] = 0xbeff0308;
+    code[3] = 0xbf0a847f;
+    rejected(&code);
+}
+
+#[test]
+fn remaining_and_exec_must_agree_on_all_entries_and_returns() {
+    for (wave, save, restore, remove, bound) in [
+        (WaveSize::Wave32, 0xbe8c037e, 0xbefe030c, 0x8a0c7e0c, 32),
+        (WaveSize::Wave64, 0xbe8c047e, 0xbefe040c, 0x8a8c7e0c, 64),
+    ] {
+        let code = [
+            0xbf800000, save, 0x7e140502, 0xbf800000, 0x7da4040a, 0xbf800000, remove, 0xbf800000,
+            restore, 0xbf85fff8, 0xbf810000,
+        ];
+        assert_eq!(
+            prove(&graph(&code), wave).unwrap()[&2],
+            Bound::Constant(bound)
+        );
+        for (at, word) in [
+            (0, 0xbf840001),
+            (1, 0xbf800000),
+            (2, 0x7e140503),
+            (3, 0x7e040380),
+            (4, 0x7da4060a),
+            (5, 0x7e040380),
+            (6, 0xbf800000),
+            (7, 0xbf840001),
+            (8, 0xbf800000),
+        ] {
+            let mut broken = code;
+            broken[at] = word;
+            assert!(prove(&graph(&broken), wave).is_err(), "{wave:?} at {at}");
+        }
+    }
+}
+#[test]
+fn entry_effects_kill_only_the_written_mask() {
+    for op in [0x92108181, 0x93108181, 0xb0100001] {
+        let mut code = [
+            0xbe8c037e, op, 0x7e140502, 0x7da4040a, 0x8a0c7e0c, 0xbefe030c, op, 0xbf85fffa,
+            0xbf810000,
+        ];
+        assert_eq!(
+            prove(&graph(&code), WaveSize::Wave32).unwrap()[&2],
+            Bound::Constant(32)
+        );
+        for dst in [12, 126] {
+            code[1] = (op & !0x007f0000) | dst << 16;
+            rejected(&code);
+        }
+    }
+    let mut code = [
+        0xbe8c037e, 0x7d84040a, 0xd4c20010, 0x00000502, 0x7e140502, 0x7da4040a, 0x8a0c7e0c,
+        0xbefe030c, 0xbf85fffb, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&3],
+        Bound::Constant(32)
+    );
+    code[2] = 0xd4c2000c;
+    rejected(&code);
+    code[2] = 0xd4c20010;
+    code[1] = 0x7da4040a;
+    rejected(&code);
+}
+
+#[test]
+fn copy_chain_keeps_the_original_exec_until_the_copy() {
+    let mut code = [
+        0xbe8e037e, 0xbf800000, 0xbe8c030e, 0x7e140502, 0x7da4040a, 0x8a0c7e0c, 0xbefe030c,
+        0xbf85fffb, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&3],
+        Bound::Constant(32)
+    );
+    for overwrite in [0xbe8e0381, 0xbefe0381, 0xbf840001] {
+        code[1] = overwrite;
+        rejected(&code);
+    }
+}
+
+#[test]
+fn vop3_equality_requires_the_matching_key() {
+    let mut code = [
+        0xbe8c047e, 0x7e140502, 0xd4d2000a, 0x00001502, 0x8a8c7e0c, 0xbefe040c, 0xbf85fffa,
+        0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave64).unwrap()[&1],
+        Bound::Constant(64)
+    );
+    code[3] = 0x00001503;
+    assert!(prove(&graph(&code), WaveSize::Wave64).is_err());
+}
+
+#[test]
+fn relative_source_has_a_fixed_destination() {
+    let mut code = [
+        0xbe8c047e, 0x7e140502, 0x7da4040a, 0x7e148702, 0x8a8c7e0c, 0xbefe040c, 0xbf85fffa,
+        0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave64).unwrap()[&1],
+        Bound::Constant(64)
+    );
+    for op in [0x7e048702, 0x7e148502, 0x7e148902, 0x7e149102] {
+        code[3] = op;
+        assert!(prove(&graph(&code), WaveSize::Wave64).is_err());
+    }
+}
+
+#[test]
+fn sdwa_selects_the_saved_destination_by_wave_width() {
+    for (wave, save, remove, restore, bound) in [
+        (WaveSize::Wave32, 0xbe8c037e, 0x8a0c7e0c, 0xbefe030c, 32),
+        (WaveSize::Wave64, 0xbe8c047e, 0x8a8c7e0c, 0xbefe040c, 64),
+    ] {
+        let mut code = [
+            save, 0x7d840ef9, 0x06060c01, 0x7e140502, 0x7da4040a, remove, restore, 0xbf85fffb,
+            0xbf810000,
+        ];
+        for control in [0x06060c01, 0x06069001] {
+            code[2] = control;
+            assert_eq!(
+                prove(&graph(&code), wave).unwrap()[&2],
+                Bound::Constant(bound)
+            );
+        }
+        code[2] = 0x06068c01;
+        assert!(prove(&graph(&code), wave).is_err());
+        code[2] = 0x06068d01;
+        assert_eq!(prove(&graph(&code), wave).is_ok(), wave == WaveSize::Wave32);
+        code[1] = 0x7da40ef9;
+        code[2] = 0x06060001;
+        assert!(prove(&graph(&code), wave).is_err());
+    }
+}
