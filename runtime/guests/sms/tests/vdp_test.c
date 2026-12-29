@@ -509,6 +509,103 @@ static void mode4_sprite_slot(unsigned slot, uint8_t y, uint8_t x, uint8_t tile)
     mode4_name_word((uint16_t)(0x3f80 + slot * 2), (uint16_t)(x | ((uint16_t)tile << 8)));
 }
 
+static void mode4_alias_scene(sms_vdp_mode mode, uint8_t revision, uint8_t r0, uint8_t r1)
+{
+    sms_vdp_reset(&v, mode, revision, false);
+    reg(0, r0);
+    reg(1, r1);
+    reg(2, 0xff);
+    reg(5, 0x7e);
+    mode4_name_word(0x3800, 1);
+    mode4_pattern_row(1, 0, (const uint8_t[]){0xc0, 0, 0, 0});
+    mode4_pattern_row(2, 0, (const uint8_t[]){0, 0x80, 0, 0});
+    mode4_pattern_row(3, 0, (const uint8_t[]){0, 0, 0x80, 0});
+    mode4_sprite_slot(0, 0, 32, 2);
+    mode4_sprite_slot(1, 0xd0, 0, 0);
+    mode4_sprite_slot(2, 0, 48, 3);
+    sms_vdp_control(&v, 0);
+    sms_vdp_control(&v, 0xc0);
+    for (uint8_t c = 0; c < 32; ++c) {
+        sms_vdp_data_write(&v, c);
+        if (mode == SMS_VDP_GG)
+            sms_vdp_data_write(&v, 0);
+    }
+}
+
+static void check_mode4_selector_alias(uint8_t r0, uint8_t r1)
+{
+    static uint16_t ordinary[192u * SMS_VDP_W];
+    for (uint8_t revision = 1; revision <= 2; ++revision) {
+        for (unsigned dots = 0; dots < 2; ++dots) {
+            mode4_alias_scene(SMS_VDP_MS, revision, 4, 0x40);
+            mode4_name_render(dots != 0, 194);
+            CHECK_EQ(v.pixels[0], 1);
+            CHECK_EQ(v.pixels[1], 1);
+            CHECK_EQ(v.pixels[2], 0);
+            CHECK_EQ(v.pixels[SMS_VDP_W + 32], 18);
+            CHECK_EQ(v.pixels[SMS_VDP_W + 48], 0);
+            uint8_t status = sms_vdp_status(&v);
+            uint8_t counter = sms_vdp_vcounter(&v);
+            CHECK_EQ(status & 0xe0u, 0x80);
+            for (unsigned i = 0; i < 192u * SMS_VDP_W; ++i)
+                ordinary[i] = v.pixels[i];
+            mode4_alias_scene(SMS_VDP_MS, revision, r0, r1);
+            mode4_name_render(dots != 0, 194);
+            CHECK_EQ(sms_vdp_vlines(&v), 192);
+            CHECK_EQ(v.pixels[0], 1);
+            CHECK_EQ(v.pixels[SMS_VDP_W + 32], 18);
+            CHECK_EQ(v.pixels[SMS_VDP_W + 48], 0);
+            CHECK_EQ(sms_vdp_vcounter(&v), counter);
+            CHECK_EQ(sms_vdp_status(&v), status);
+            for (unsigned i = 0; i < 192u * SMS_VDP_W; ++i)
+                CHECK_EQ(v.pixels[i], ordinary[i]);
+        }
+    }
+}
+
+TEST(vdp_mode_1010_matches_the_ordinary_192_line_picture)
+{
+    check_mode4_selector_alias(6, 0x40);
+}
+
+TEST(vdp_mode_1100_matches_the_ordinary_192_line_picture)
+{
+    check_mode4_selector_alias(4, 0x48);
+}
+
+TEST(vdp_display_bit_masks_and_restores_mode4_background_and_sprites)
+{
+    static const struct {
+        sms_vdp_mode mode;
+        uint8_t revision;
+        uint16_t bg, obj, border;
+    } kinds[] = {
+        {SMS_VDP_MS, 1, 1, 18, 21}, {SMS_VDP_MS, 2, 1, 18, 21},
+        {SMS_VDP_GG, 2, 1, 18, 21}, {SMS_VDP_GG_MS, 2, 0x005, 0x50a, 0x555},
+    };
+    for (unsigned variant = 0; variant < sizeof kinds / sizeof kinds[0]; ++variant) {
+        for (unsigned dots = 0; dots < 2; ++dots) {
+            mode4_alias_scene(kinds[variant].mode, kinds[variant].revision, 4, 0x40);
+            reg(7, 5);
+            for (unsigned row = 0; row < 8; ++row) {
+                mode4_pattern_row(1, row, (const uint8_t[]){0xff, 0, 0, 0});
+                mode4_pattern_row(2, row, (const uint8_t[]){0, 0x80, 0, 0});
+            }
+            mode4_name_render(dots != 0, 2);
+            CHECK_EQ(v.pixels[SMS_VDP_W], kinds[variant].bg);
+            CHECK_EQ(v.pixels[SMS_VDP_W + 32], kinds[variant].obj);
+            reg(1, 0);
+            mode4_name_render(dots != 0, 4);
+            CHECK_EQ(v.pixels[3 * SMS_VDP_W], kinds[variant].border);
+            CHECK_EQ(v.pixels[3 * SMS_VDP_W + 32], kinds[variant].border);
+            reg(1, 0x40);
+            mode4_name_render(dots != 0, 6);
+            CHECK_EQ(v.pixels[5 * SMS_VDP_W], kinds[variant].bg);
+            CHECK_EQ(v.pixels[5 * SMS_VDP_W + 32], kinds[variant].obj);
+        }
+    }
+}
+
 TEST(vdp_mode4_extended_sprite_raw_cf_is_not_an_empty_slot)
 {
     mode4_name_scene(SMS_VDP_MS);
