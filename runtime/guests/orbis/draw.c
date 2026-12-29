@@ -1645,21 +1645,41 @@ static bool constant_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "%s unreadable", name);
 }
 
+static unsigned indexed_constant_words(const rl_orbis_vertex_tables *table, unsigned slot)
+{
+    if (table->constant_count == 1)
+        return table->indexed_constant_words ? 16 : 8;
+    return (table->indexed_narrow_mask & (1u << slot)) ? 8 : 16;
+}
+
 static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
 {
     unsigned count = table->constant_count;
     if (!count || count > 4)
         return false;
     if (count == 1)
-        return !table->indexed_narrow_mask &&
+        return !table->indexed_constant_dst && !table->indexed_narrow_mask &&
                (!table->indexed_constant_words || table->indexed_constant_words == 16) &&
                table->constant[0].kind == 1 && !table->constant[0].root_offset && !table->constant[0].offset;
     if (table->indexed_constant_words || (table->indexed_narrow_mask >> count))
+        return false;
+    uint32_t destinations = table->indexed_constant_dst;
+    if (destinations && (!table->count || table->count > 4 || (count < 4 && destinations >> (8 * count))))
         return false;
     for (unsigned i = 0; i < count; ++i) {
         uint32_t root = table->constant[i].root_offset, offset = table->constant[i].offset;
         if (table->constant[i].kind != 1 || root >= (1u << 20) || offset >= (1u << 20) || ((root | offset) & 3))
             return false;
+        if (!destinations)
+            continue;
+        unsigned dst = (destinations >> (8 * i)) & 255, words = indexed_constant_words(table, i);
+        if ((dst & 3) || dst < 8 + 6 * table->count || dst + words > 104)
+            return false;
+        for (unsigned j = 0; j < i; ++j) {
+            unsigned peer = (destinations >> (8 * j)) & 255;
+            if (dst < peer + indexed_constant_words(table, j) && peer < dst + words)
+                return false;
+        }
     }
     return true;
 }
@@ -1678,8 +1698,7 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     if (indexed_matrix && !indexed_constants_valid(table))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix constant metadata");
     for (unsigned i = 0; i < table->constant_count; i++) {
-        const bool narrow_matrix = indexed_matrix && (table->constant_count == 1 ?
-            !table->indexed_constant_words : (table->indexed_narrow_mask & (1u << i)) != 0);
+        const bool narrow_matrix = indexed_matrix && indexed_constant_words(table, i) == 8;
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
         uint64_t base = root;

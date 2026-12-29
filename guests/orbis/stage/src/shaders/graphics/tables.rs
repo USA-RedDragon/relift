@@ -6,7 +6,7 @@ use relift_gpu_amdgpu::cfg::{
         ConstantSource, FetchError, FetchPlan, Field, trace_fetches, trace_global_fetches,
     },
 };
-use std::fmt;
+use std::{fmt, ops::Range};
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(super) struct Tables {
@@ -17,6 +17,7 @@ pub(super) struct Tables {
     pub(super) indexed_matrix: bool,
     indexed_constant_words: u32,
     indexed_narrow_mask: u32,
+    indexed_constant_dst: u32,
     words: [u32; 4],
     selectors: [u16; 4],
     pub(super) constants: u32,
@@ -65,6 +66,13 @@ impl fmt::Display for Tables {
         if self.indexed_narrow_mask != 0 {
             write!(f, ", .indexed_narrow_mask = {}", self.indexed_narrow_mask)?;
         }
+        if self.indexed_constant_dst != 0 {
+            write!(
+                f,
+                ", .indexed_constant_dst = 0x{:08x}",
+                self.indexed_constant_dst
+            )?;
+        }
         if let Some((slot, channel, rows)) = self.global {
             write!(
                 f,
@@ -103,6 +111,7 @@ fn check(
         indexed_matrix,
         indexed_constant_words: 0,
         indexed_narrow_mask: 0,
+        indexed_constant_dst: 0,
         words: [0; 4],
         selectors: [0; 4],
         constants: plan.constants.len() as u32,
@@ -169,81 +178,181 @@ fn check(
     Ok(table)
 }
 
+#[derive(Clone, Copy)]
+struct ConstantBlock {
+    at: usize,
+    src: u32,
+    dst: u32,
+    words: u32,
+}
+
+impl ConstantBlock {
+    fn moved(self) -> bool {
+        self.dst != self.src
+    }
+}
+
+fn scalar_field(i: &Inst, field: &str) -> Option<u32> {
+    let reg = i.field(field)?;
+    match field {
+        "SBASE" => Some(reg * 2),
+        "SRSRC" | "SSAMP" => Some(reg * 4),
+        "SDST" | "SDATA" | "SSRC0" | "SSRC1" | "SOFFSET" => Some(reg),
+        "SRC0" | "SRC1" | "SRC2" if reg < 106 => Some(reg),
+        _ => None,
+    }
+}
+
+fn sdwa_scalars(i: &Inst) -> impl Iterator<Item = Result<u32, &'static str>> + '_ {
+    [("S0", "VSRC0"), ("S1", "VSRC1")]
+        .into_iter()
+        .filter(|(select, _)| i.encoding().name.contains("SDWA") && i.field(select) == Some(1))
+        .map(|(_, src)| i.field(src).ok_or("NGG indexed matrix remap SDWA operand"))
+}
+
+fn retained(
+    at: usize,
+    removed: &[bool],
+    fetches: &[relift_gpu_amdgpu::cfg::vertex_tables::Fetch],
+    blocks: &[ConstantBlock],
+) -> bool {
+    !removed[at] && !fetches.iter().any(|f| f.at == at) && !blocks.iter().any(|b| b.at == at)
+}
+
+fn scalar_mask(range: Range<u32>) -> u128 {
+    let start = range.start.min(104);
+    let end = range.end.min(104);
+    ((1 << (end - start)) - 1) << start
+}
+
+fn place_indexed_blocks(
+    graph: &Graph,
+    removed: &[bool],
+    fetches: &[relift_gpu_amdgpu::cfg::vertex_tables::Fetch],
+    blocks: &mut [ConstantBlock],
+    first_free: u32,
+) -> Result<u32, String> {
+    let mut occupied = scalar_mask(0..first_free);
+    for b in blocks.iter() {
+        occupied |= scalar_mask(b.src..b.src + b.words);
+    }
+    for (at, node) in graph.nodes.iter().enumerate() {
+        if !retained(at, removed, fetches, blocks) {
+            continue;
+        }
+        let i = &node.inst;
+        for reg in sdwa_scalars(i) {
+            let reg = reg?;
+            occupied |= scalar_mask(reg..reg + 1);
+        }
+        for op in i.op().operands {
+            if let Some(reg) = op.field.and_then(|f| scalar_field(i, f)) {
+                let width = u32::from(op.bits).div_ceil(32).max(1);
+                occupied |= scalar_mask(reg..reg + width);
+            }
+        }
+    }
+    for width in [16, 8] {
+        for b in blocks
+            .iter_mut()
+            .filter(|b| b.src < first_free && b.words == width)
+        {
+            let dst = (first_free.next_multiple_of(4)..=104 - width)
+                .step_by(4)
+                .find(|&reg| occupied & scalar_mask(reg..reg + width) == 0)
+                .ok_or("NGG indexed matrix no free constant block range")?;
+            b.dst = dst;
+            occupied |= scalar_mask(dst..dst + width);
+        }
+    }
+    Ok(blocks
+        .iter()
+        .enumerate()
+        .fold(0, |packed, (slot, b)| packed | (b.dst << (8 * slot))))
+}
+
+#[cfg(test)]
 pub(super) fn indexed_matrix_rewrites(
     graph: &Graph,
     load: usize,
     removed: &[bool],
     fetches: &[relift_gpu_amdgpu::cfg::vertex_tables::Fetch],
 ) -> Result<Vec<Option<Inst>>, String> {
-    const SRC: std::ops::Range<u32> = 24..32;
-    const DST: std::ops::Range<u32> = 32..40;
+    rewrite_indexed_reads(
+        graph,
+        removed,
+        fetches,
+        &[ConstantBlock {
+            at: load,
+            src: 24,
+            dst: 32,
+            words: 8,
+        }],
+    )
+}
+
+fn rewrite_indexed_reads(
+    graph: &Graph,
+    removed: &[bool],
+    fetches: &[relift_gpu_amdgpu::cfg::vertex_tables::Fetch],
+    blocks: &[ConstantBlock],
+) -> Result<Vec<Option<Inst>>, String> {
     let defs = Definitions::analyze(graph).ok_or("NGG indexed matrix remap definitions")?;
     let mut rewritten = vec![None; graph.nodes.len()];
     for (at, node) in graph.nodes.iter().enumerate() {
-        if at == load || removed[at] || fetches.iter().any(|f| f.at == at) {
+        if !retained(at, removed, fetches, blocks) {
             continue;
         }
         let i = node.inst;
         let enc = i.encoding().name;
-        if enc.contains("SDWA") {
-            for (select, src) in [("S0", "VSRC0"), ("S1", "VSRC1")] {
-                if i.field(select) == Some(1) {
-                    let reg = i
-                        .field(src)
-                        .ok_or("NGG indexed matrix remap SDWA operand")?;
-                    if DST.contains(&reg) || (at > load && SRC.contains(&reg)) {
-                        return Err("NGG indexed matrix remap SDWA scalar reader".into());
-                    }
-                }
+        for reg in sdwa_scalars(&i) {
+            let reg = reg?;
+            if blocks.iter().copied().filter(|b| b.moved()).any(|b| {
+                (b.dst..b.dst + b.words).contains(&reg)
+                    || (at > b.at && (b.src..b.src + b.words).contains(&reg))
+            }) {
+                return Err("NGG indexed matrix remap SDWA scalar reader".into());
             }
         }
         let mut words = i.raw;
         for op in i.op().operands {
             let Some(field) = op.field else { continue };
-            let Some(reg) = i.field(field) else { continue };
-            let (reg, scalar) = match field {
-                "SBASE" => (reg * 2, true),
-                "SRSRC" | "SSAMP" => (reg * 4, true),
-                "SDST" | "SDATA" | "SSRC0" | "SSRC1" | "SOFFSET" => (reg, true),
-                "SRC0" | "SRC1" | "SRC2" => (reg, reg < 106),
-                _ => (reg, false),
-            };
-            if !scalar {
+            let Some(reg) = scalar_field(&i, field) else {
                 continue;
-            }
+            };
             let width = u32::from(op.bits).div_ceil(32).max(1);
-            let overlaps =
-                |range: std::ops::Range<u32>| reg < range.end && range.start < reg + width;
-            if overlaps(DST) {
-                return Err("NGG indexed matrix remap target register in use".into());
+            let overlaps = |range: Range<u32>| reg < range.end && range.start < reg + width;
+            for b in blocks.iter().copied().filter(|b| b.moved()) {
+                if overlaps(b.dst..b.dst + b.words) {
+                    return Err("NGG indexed matrix remap target register in use".into());
+                }
+                let src = b.src..b.src + b.words;
+                if at <= b.at || !overlaps(src.clone()) {
+                    continue;
+                }
+                if op.output {
+                    return Err("NGG indexed matrix remap source overwritten".into());
+                }
+                let (word, shift) = match (enc, i.name(), field) {
+                    ("ENC_VOP1", "V_MOV_B32", "SRC0") | ("ENC_VOP2", "V_MAC_F32", "SRC0") => (0, 0),
+                    ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC0") => (1, 0),
+                    ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC1") => (1, 9),
+                    ("ENC_VOP3", "V_MAD_F32", "SRC2") => (1, 18),
+                    _ => return Err("NGG indexed matrix remap other source reader".into()),
+                };
+                if !op.input
+                    || width != 1
+                    || !src.contains(&reg)
+                    || defs.before(at, Slot::Scalar(reg as u8))
+                        != (Definition::Write {
+                            node: b.at,
+                            word: (reg - b.src) as u8,
+                        })
+                {
+                    return Err("NGG indexed matrix remap source definition".into());
+                }
+                words[word] = (words[word] & !(511 << shift)) | ((reg - b.src + b.dst) << shift);
             }
-            if at <= load || !overlaps(SRC) {
-                continue;
-            }
-            if op.output {
-                return Err("NGG indexed matrix remap source overwritten".into());
-            }
-            let encoding = match (enc, i.name(), field) {
-                ("ENC_VOP1", "V_MOV_B32", "SRC0") | ("ENC_VOP2", "V_MAC_F32", "SRC0") => (0, 0),
-                ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC0") => (1, 0),
-                ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC1") => (1, 9),
-                ("ENC_VOP3", "V_MAD_F32", "SRC2") => (1, 18),
-                _ => return Err("NGG indexed matrix remap other source reader".into()),
-            };
-            if !op.input
-                || width != 1
-                || !SRC.contains(&reg)
-                || defs.before(at, Slot::Scalar(reg as u8))
-                    != (Definition::Write {
-                        node: load,
-                        word: (reg - SRC.start) as u8,
-                    })
-            {
-                return Err("NGG indexed matrix remap source definition".into());
-            }
-            let (word, shift) = encoding;
-            words[word] =
-                (words[word] & !(511 << shift)) | ((reg - SRC.start + DST.start) << shift);
         }
         if words != i.raw {
             rewritten[at] = Some(
@@ -299,7 +408,8 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .iter()
             .any(|r| r.dynamic.is_some() && r.root == 12);
     let mut table = check(&plan, global, indexed_matrix)?;
-    let remap_load = if indexed_matrix {
+    let mut constant_blocks = Vec::new();
+    if indexed_matrix {
         match plan.constants.as_slice() {
             [constant] if constant.source == ConstantSource::Pointer(0) && constant.offset == 0 => {
                 let load = graph.nodes[constant.at].inst;
@@ -309,10 +419,14 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 match (table.count, load.name(), dst) {
                     (_, "S_LOAD_DWORDX16", _) if dst >= 8 + 6 * table.count => {
                         table.indexed_constant_words = 16;
-                        None
                     }
-                    (3, "S_LOAD_DWORDX8", 24) => Some(constant.at),
-                    (3, "S_LOAD_DWORDX8", _) if dst >= 8 + 6 * table.count => None,
+                    (3, "S_LOAD_DWORDX8", 24) => constant_blocks.push(ConstantBlock {
+                        at: constant.at,
+                        src: 24,
+                        dst: 32,
+                        words: 8,
+                    }),
+                    (3, "S_LOAD_DWORDX8", _) if dst >= 8 + 6 * table.count => {}
                     (3, "S_LOAD_DWORDX8", _) => {
                         return Err("NGG indexed matrix remap source range".into());
                     }
@@ -335,21 +449,25 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                         || block.offset >= 1 << 20
                         || !block.offset.is_multiple_of(4)
                         || !dst.is_multiple_of(4)
-                        || dst < 8 + 6 * table.count
                         || dst + words > 104
                     {
                         return Err("NGG indexed matrix unproved constant block range".into());
                     }
-                    let span = ((1u128 << words) - 1) << dst;
+                    let span = scalar_mask(dst..dst + words);
                     if seen & span != 0 {
                         return Err("NGG indexed matrix overlapping constant destinations".into());
                     }
                     seen |= span;
+                    constant_blocks.push(ConstantBlock {
+                        at: block.at,
+                        src: dst,
+                        dst,
+                        words,
+                    });
                     if words == 8 {
                         table.indexed_narrow_mask |= 1 << slot;
                     }
                 }
-                None
             }
             _ => {
                 return Err(
@@ -357,22 +475,31 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 );
             }
         }
-    } else {
-        if plan
-            .constants
-            .iter()
-            .any(|c| graph.nodes[c.at].inst.name() == "S_LOAD_DWORDX8")
-        {
-            return Err("NGG eight-word scalar block requires indexed matrix".into());
-        }
-        None
-    };
+    } else if plan
+        .constants
+        .iter()
+        .any(|c| graph.nodes[c.at].inst.name() == "S_LOAD_DWORDX8")
+    {
+        return Err("NGG eight-word scalar block requires indexed matrix".into());
+    }
     let mut remove = vec![false; graph.nodes.len()];
     for at in plan.remove {
         *remove.get_mut(at).ok_or("NGG table removal range")? = true;
     }
-    let remapped = remap_load
-        .map(|load| indexed_matrix_rewrites(&graph, load, &remove, &plan.fetches))
+    let first_free = 8 + 6 * table.count;
+    if constant_blocks.len() >= 2 && constant_blocks.iter().any(|b| b.src < first_free) {
+        table.indexed_constant_dst = place_indexed_blocks(
+            &graph,
+            &remove,
+            &plan.fetches,
+            &mut constant_blocks,
+            first_free,
+        )?;
+    }
+    let remapped = constant_blocks
+        .iter()
+        .any(|b| b.moved())
+        .then(|| rewrite_indexed_reads(&graph, &remove, &plan.fetches, &constant_blocks))
         .transpose()?;
     let mut body = Vec::new();
     let mut slot = 0usize;
@@ -417,11 +544,10 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 0xf410_0034
             };
             let first = opcode
-                | if remap_load == Some(at) {
-                    32 << 6
-                } else {
-                    i.raw[0] & 0x1fc0
-                };
+                | constant_blocks
+                    .iter()
+                    .find(|b| b.at == at)
+                    .map_or(i.raw[0] & 0x1fc0, |b| b.dst << 6);
             body.push(
                 Isa::Ps5
                     .decode(&[first, 0xfa00_0000 | (64 * n as u32)])
@@ -435,4 +561,33 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         return Err("NGG table fetch order".into());
     }
     Ok((table, body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_unsupported_scalar_reader_of_a_relocated_block() {
+        let code = [
+            0xf4100400, 0xfa000000, 0xf40c0d00, 0xfa000040, 0xbf8cc07f, 0xbe810313, 0xbf810000,
+        ];
+        let graph = Graph::decode(Isa::Ps5, &code).unwrap();
+        let blocks = [
+            ConstantBlock {
+                at: 0,
+                src: 16,
+                dst: 32,
+                words: 16,
+            },
+            ConstantBlock {
+                at: 1,
+                src: 52,
+                dst: 52,
+                words: 8,
+            },
+        ];
+        let err = rewrite_indexed_reads(&graph, &[false; 5], &[], &blocks).unwrap_err();
+        assert_eq!(err, "NGG indexed matrix remap other source reader");
+    }
 }

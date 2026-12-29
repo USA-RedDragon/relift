@@ -5122,6 +5122,7 @@ enum graphics_feature {
     GFX_INDEXED_LIVE,
     GFX_INDEXED_TWO,
     GFX_INDEXED_MIXED,
+    GFX_INDEXED_RANGE,
     GFX_INDEXED_ONE,
     GFX_QUADS,
     GFX_EXPORTS,
@@ -5887,13 +5888,18 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
     if (feature == GFX_INDEXED_MATRIX || feature == GFX_INDEXED_EARLY || feature == GFX_INDEXED_TWO ||
-        feature == GFX_INDEXED_ONE || feature == GFX_INDEXED_LIVE || feature == GFX_INDEXED_MIXED) {
+        feature == GFX_INDEXED_ONE || feature == GFX_INDEXED_LIVE || feature == GFX_INDEXED_MIXED ||
+        feature == GFX_INDEXED_RANGE) {
         bool one = feature == GFX_INDEXED_ONE;
-        bool mixed = feature == GFX_INDEXED_MIXED;
+        bool range = feature == GFX_INDEXED_RANGE;
+        bool mixed = feature == GFX_INDEXED_MIXED || range;
         bool two = feature == GFX_INDEXED_TWO || mixed;
         bool live = feature == GFX_INDEXED_LIVE;
         bool early = feature == GFX_INDEXED_EARLY || live;
-        if (mixed) {
+        if (range) {
+#include "ngg_indexed_range.inc"
+            flat[0] = graphics[0];
+        } else if (mixed) {
 #include "ngg_indexed_mixed.inc"
             flat[0] = graphics[0];
         } else if (live) {
@@ -5981,15 +5987,20 @@ static void submit_graphics(enum graphics_feature feature)
         const uint32_t length = flat_count + (sizeof users + sizeof state) / 4 - 3;
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
         g_data[0x4C] = SUBMIT_INDEXED_MATRIX;
-        for (unsigned pass = 0; pass < (live ? 3u : 2u); pass++) {
-            bool collapsed = pass == (live ? 2u : 1u);
+        for (unsigned pass = 0; pass < (live || range ? 3u : 2u); pass++) {
+            bool collapsed = pass >= (live ? 2u : 1u);
             if (live && pass == 1) {
                 constants[4] = 0;
                 memcpy(g_data + 0xF40, constants, constant_bytes);
                 g_data[0x64] = 0;
             }
             if (collapsed) {
-                if (mixed) {
+                if (range && pass == 1) {
+                    const float degenerate[16] = { 0 };
+                    memcpy(g_data + 0xF40, degenerate, sizeof degenerate);
+                } else if (mixed) {
+                    if (range)
+                        memcpy(g_data + 0xF40, constants, constant_bytes);
                     memset(g_data + 0xF80, 0, 8 * sizeof(float));
                 } else {
                     constants[0] = constants[1] = constants[4] = 0;
@@ -6008,6 +6019,22 @@ static void submit_graphics(enum graphics_feature feature)
             const char *line = strstr(out, marker);
             CHECK(line != NULL && strcspn(line, "\r\n") > strlen(marker));
             fprintf(stderr, "%.*s\n", (int)strcspn(line, "\r\n"), line);
+        }
+        if (range) {
+            const rl_orbis_vertex_tables *original = flat[0].tables;
+            rl_orbis_vertex_tables bad = *original;
+            const unsigned peer = (original->indexed_constant_dst >> 8) & 255;
+            const unsigned invalid[] = { 16, 33, peer, 92 };
+            flat[0].tables = &bad;
+            for (size_t i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+                bad.indexed_constant_dst = (original->indexed_constant_dst & ~255u) | invalid[i];
+                rc = in_child(run_it, &a, out, sizeof out);
+                CHECK(rc == 70 && strstr(out, "NGG indexed matrix table metadata"));
+            }
+            bad.indexed_constant_dst = original->indexed_constant_dst | (32u << 16);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG indexed matrix table metadata"));
+            flat[0].tables = original;
         }
         if (mixed) {
             const uint64_t edge = DATA + 0x4000 - 64 - 32 + 4;
@@ -8545,6 +8572,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_two)
 TEST(orbis_gfx10_submit_graphics_indexed_mixed)
 {
     submit_graphics(GFX_INDEXED_MIXED);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_range)
+{
+    submit_graphics(GFX_INDEXED_RANGE);
 }
 
 TEST(orbis_gfx10_submit_graphics_indexed_early)
