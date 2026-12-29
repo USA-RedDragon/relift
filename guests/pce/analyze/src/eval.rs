@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use relift_cpu_mos6502::regs;
+use relift_discover::widen;
 use relift_ir::{Block, Flow, Next, Op, Reg, Width};
 
 use crate::image::{Byte, Image};
@@ -19,13 +20,7 @@ const PATH_BYTES: usize = 1024;
 pub type Mprs = [Option<u8>; 8];
 
 /// A return address the path pushed, and the stack pointer after the push.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Frame {
-    /// Where the call returns (logical).
-    pub ret: u16,
-    /// The stack pointer after the push, when known.
-    pub sp: Option<u8>,
-}
+pub type Frame = widen::Frame<u16, u8>;
 
 /// One path's state at an instruction.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,55 +106,11 @@ impl State {
     /// common known bits, so that a loop's states stop growing.
     #[must_use]
     pub fn widen(&self, o: &State) -> State {
-        let mut j = self.join(o);
-        let wide = |a: &Abs, b: &Abs, n: &Abs| {
-            if a == b {
-                n.clone()
-            } else {
-                let (m, v) = n.known();
-                Abs::bits(m, v)
-            }
-        };
-        for (i, r) in j.regs.iter_mut().enumerate() {
-            *r = wide(&self.regs[i], &o.regs[i], r);
-        }
-        let mem = Rc::make_mut(&mut j.mem);
-        for (a, v) in mem.iter_mut() {
-            if let (Some(x), Some(y)) = (self.mem.get(a), o.mem.get(a)) {
-                *v = wide(x, y, v);
-            }
-        }
-        j
-    }
-
-    /// The least state holding both (same key).
-    #[must_use]
-    pub fn join(&self, o: &State) -> State {
-        let regs = self
-            .regs
-            .iter()
-            .zip(&o.regs)
-            .map(|(a, b)| a.join(b))
-            .collect();
-        let mem = self
-            .mem
-            .iter()
-            .filter_map(|(a, v)| o.mem.get(a).map(|w| (*a, v.join(w))))
-            .collect();
-        let frames = self
-            .frames
-            .iter()
-            .zip(&o.frames)
-            .map(|(a, b)| Frame {
-                ret: a.ret,
-                sp: if a.sp == b.sp { a.sp } else { None },
-            })
-            .collect();
         State {
-            regs,
+            regs: widen::registers(&self.regs, &o.regs),
+            mem: widen::memory(&self.mem, &o.mem),
+            frames: widen::frames(&self.frames, &o.frames),
             window: self.window.join(&o.window),
-            mem: Rc::new(mem),
-            frames,
             pc: self.pc,
             cut: self.cut || o.cut,
             irq: self.irq || o.irq,
@@ -383,4 +334,19 @@ pub fn constants(b: &Block) -> Vec<u64> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn widening_keeps_changing_registers_but_not_the_window() {
+    let mut a = State::unknown(0, Abs::of([0, 1]));
+    a.regs[0] = Abs::K(0);
+    a.regs[1] = Abs::of([4, 7]);
+    let mut b = a.clone();
+    b.window = Abs::of([1, 3]);
+    b.regs[0] = Abs::K(3);
+    assert_eq!(a.key(), b.key());
+    let merged = a.widen(&b);
+    assert_eq!(merged.window, Abs::of([0, 1, 3]));
+    assert_eq!(merged.regs[1], a.regs[1]);
+    assert_eq!(merged.regs[0], Abs::bits(!3, 0));
 }

@@ -19,6 +19,7 @@ mod sym;
 pub mod targets;
 pub mod upload;
 pub mod val;
+pub mod widen;
 pub mod word;
 
 pub use landings::landings;

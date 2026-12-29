@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use relift_cpu_tlcs900h::regs;
+use relift_discover::widen;
 use relift_ir::{AddrClass, Block, ExtKind, Flow, IoKind, IoMap, Next, Op, Reg, Width};
 
 use crate::image::{Byte, Image, USER_VECTORS, USER_VECTORS_END};
@@ -19,13 +20,7 @@ const ROOT_STACK_HI: u32 = 0xE1_0000;
 const ADDRS_MAX: usize = 16;
 
 /// A return address the path pushed, and the stack pointer after the push.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Frame {
-    /// Where the call returns.
-    pub ret: u32,
-    /// The stack pointer after the call pushed `ret`, when known.
-    pub sp: Option<u32>,
-}
+pub type Frame = widen::Frame<u32, u32>;
 
 /// One path's state at an instruction.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,54 +84,10 @@ impl State {
     /// common known bits, so that a loop's states stop growing.
     #[must_use]
     pub fn widen(&self, o: &State) -> State {
-        let mut j = self.join(o);
-        let wide = |a: &Abs, b: &Abs, n: &Abs| {
-            if a == b {
-                n.clone()
-            } else {
-                let (m, v) = n.known();
-                Abs::bits(m, v)
-            }
-        };
-        for (i, r) in j.regs.iter_mut().enumerate() {
-            *r = wide(&self.regs[i], &o.regs[i], r);
-        }
-        let mem = Rc::make_mut(&mut j.mem);
-        for (a, v) in mem.iter_mut() {
-            if let (Some(x), Some(y)) = (self.mem.get(a), o.mem.get(a)) {
-                *v = wide(x, y, v);
-            }
-        }
-        j
-    }
-
-    /// The least state holding both (same key).
-    #[must_use]
-    pub fn join(&self, o: &State) -> State {
-        let regs = self
-            .regs
-            .iter()
-            .zip(&o.regs)
-            .map(|(a, b)| a.join(b))
-            .collect();
-        let mem = self
-            .mem
-            .iter()
-            .filter_map(|(a, v)| o.mem.get(a).map(|w| (*a, v.join(w))))
-            .collect();
-        let frames = self
-            .frames
-            .iter()
-            .zip(&o.frames)
-            .map(|(a, b)| Frame {
-                ret: a.ret,
-                sp: if a.sp == b.sp { a.sp } else { None },
-            })
-            .collect();
         State {
-            regs,
-            mem: Rc::new(mem),
-            frames,
+            regs: widen::registers(&self.regs, &o.regs),
+            mem: widen::memory(&self.mem, &o.mem),
+            frames: widen::frames(&self.frames, &o.frames),
             pc: self.pc,
             cut: self.cut || o.cut,
             irq: self.irq || o.irq,
@@ -493,4 +444,24 @@ pub fn constants(b: &Block) -> Vec<u64> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn widening_keeps_common_writes_only() {
+    let mut a = State::unknown(0, ROOT_STACK);
+    Rc::make_mut(&mut a.mem).insert(4, Abs::K(0x20));
+    a.frames.push(Frame {
+        ret: 1,
+        sp: Some(8),
+    });
+    let mut b = a.clone();
+    b.frames[0].sp = Some(9);
+    Rc::make_mut(&mut b.mem).insert(4, Abs::K(0x23));
+    Rc::make_mut(&mut a.mem).insert(5, Abs::K(7));
+    Rc::make_mut(&mut b.mem).insert(6, Abs::K(9));
+    assert_eq!(a.key(), b.key());
+    let merged = a.widen(&b);
+    assert_eq!(merged.frames[0].sp, None);
+    assert_eq!(merged.mem.len(), 1);
+    assert_eq!(merged.mem[&4], Abs::bits(!3, 0x20));
 }
