@@ -456,6 +456,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xec7d224ce7224cbaull, "pthread_mutex_lock", h_pthread_mutex_lock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xed7976e7b33854d2ull, "pthread_equal", h_pthread_equal, NULL, RL_ORBIS_HLE_BOTH },
     { 0xedb38b5fae88cff5ull, "sceAppContentTemporaryDataMount", h_sceAppContentTemporaryDataMount, "libSceAppContent", RL_ORBIS_HLE_PS5 },
+    { 0xee37405cafb67ccaull, "sceAjmBatchJobRunSplitBufferRa", h_sceAjmBatchJobRunSplitBufferRa, "libSceAjm", RL_ORBIS_HLE_PS4 },
     { 0xee8c6fdcf3c2ba6aull, "sceKernelReserveVirtualRange", h_sceKernelReserveVirtualRange, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xf0a729e5dfead54aull, "sceNetInetPton", h_sceNetInetPton, "libSceNet", RL_ORBIS_HLE_PS5 },
     { 0xf0ba3a66ff786a1aull, "sceSystemServiceDisableNoticeScreenSkipFlagAutoSet", h_sceSystemServiceDisableNoticeScreenSkipFlagAutoSet, "libSceSystemService", RL_ORBIS_HLE_PS5 },

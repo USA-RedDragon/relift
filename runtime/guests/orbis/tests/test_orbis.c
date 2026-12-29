@@ -348,6 +348,7 @@ static const char *const g_imports[] = {
     "sceAjmBatchJobInitialize",
     "sceAjmBatchJobRun",
     "sceAjmBatchJobRunSplit",
+    "sceAjmBatchJobRunSplitBufferRa",
     "sceAjmBatchJobSetGaplessDecode",
     "sceAjmBatchJobSetResampleParameters",
     "sceAjmBatchJobSetResampleParametersEx",
@@ -8699,7 +8700,7 @@ TEST(orbis_ps5_ajm_additional_jobs_stop_by_exact_import_name)
         CHECK(strstr(out, expected) != NULL);
     }
     uint64_t nid;
-    const char *raw[] = { "dmDybN--Fn8", "ElslOCpOIns", "fFFkk0xfGWs" };
+    const char *raw[] = { "dmDybN--Fn8", "ElslOCpOIns", "fFFkk0xfGWs", "7jdAXK+2fMo" };
     for (unsigned i = 0; i < sizeof raw / sizeof raw[0]; ++i) {
         CHECK(rl_orbis_nid_parse(raw[i], &nid));
         const rl_orbis_hle *binding = rl_orbis_hle_find(nid);
@@ -8707,8 +8708,6 @@ TEST(orbis_ps5_ajm_additional_jobs_stop_by_exact_import_name)
         CHECK_EQ(binding->profiles, RL_ORBIS_HLE_PS4);
         CHECK(strcmp(binding->library, "libSceAjm") == 0);
     }
-    CHECK(rl_orbis_nid_parse("7jdAXK+2fMo", &nid));
-    CHECK(rl_orbis_hle_find(nid) == NULL);
 }
 
 enum { A_INIT, A_REGISTER, A_CREATE, A_CONTROL, A_RUN, A_START, A_WAIT, A_DESTROY, A_FINALIZE, A_UNREGISTER, A_COUNT };
@@ -8896,7 +8895,7 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     if (t == 31)
         (void)AJM_CALL(A_RUN, A_ARENA + 64, A_ARENA, instance, UINT64_C(0x800000001001), A_INPUT, 256, A_PCM,
                        2048, A_RESULT, 64, 0);
-    if (t == 0 || t == 14) {
+    if (t == 0 || t == 14 || (t >= 32 && t <= 36)) {
         static const unsigned char encoded[] = {
             0x35, 0x66, 0x4f, 0x00, 0x0c, 0x00, 0x11, 0x00, 0x19, 0x10, 0x01, 0x11, 0xef, 0x73, 0xb5, 0xde,
             0xf7, 0x3b, 0x6f, 0xf9, 0x7d, 0x3f, 0xe5, 0xf4, 0xe6, 0x92, 0x59, 0xa4, 0x96, 0x69, 0x25, 0x9a,
@@ -8916,7 +8915,38 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
             0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0x00, 0x00,
         };
         rl_st32(mem, A_PCM + 2048, 0xdeadbeef);
-        if (!rl_orbis_write(A_INPUT, encoded, sizeof encoded) ||
+        if (t >= 32) {
+            enum { IN = DATA + 0x500, OUT = DATA + 0x540, TAIL = DATA + 0xc00, REST = DATA + 0x1a00 };
+            const uint64_t desc[] = { A_INPUT, 17, TAIL, 239, A_PCM, 768, t == 34 ? A_PCM : REST, 1280 };
+            for (unsigned i = 0; i < 8; ++i)
+                rl_st64(mem, (i < 4 ? IN : OUT) + 8 * (i % 4), desc[i]);
+            rl_st32(mem, A_PCM + 768, 0x11223344);
+            rl_st32(mem, REST - 4, 0x55667788);
+            rl_st32(mem, REST + 1280, 0x99aabbcc);
+            if (!rl_orbis_write(A_INPUT, encoded, 17) || !rl_orbis_write(TAIL, encoded + 17, 239) ||
+                !AJM_CALL(A_RUN, A_ARENA + 96, A_ARENA, instance, UINT64_C(0x800000001001), IN, 2, OUT,
+                          t == 33 ? UINT64_C(0x100000002) : 2, A_RESULT, 64, 0))
+                return 97;
+            if (t == 35)
+                rl_st64(mem, OUT + 16, REST + 8);
+            if (t == 36)
+                rl_st8(mem, TAIL + 238, encoded[255] ^ 1);
+            if (!ajm_collect(c, mem, ctx, 96) || rl_ld32(mem, A_PCM + 768) != 0x11223344 ||
+                rl_ld32(mem, REST - 4) != 0x55667788 || rl_ld32(mem, REST + 1280) != 0x99aabbcc)
+                return 98;
+            for (unsigned i = 0; i < 8; ++i)
+                if (rl_ld64(mem, (i < 4 ? IN : OUT) + 8 * (i % 4)) != desc[i])
+                    return 99;
+            int16_t expected[1024];
+            rl_atrac9 *ref = rl_atrac9_open(cfg, 4);
+            int frames = rl_atrac9_decode(ref, encoded, sizeof encoded, expected, 1024);
+            rl_atrac9_close(ref);
+            if (frames != 1024)
+                return 100;
+            for (unsigned i = 0; i < 1024; ++i)
+                if (rl_ld16(mem, i < 384 ? A_PCM + 2 * i : REST + 2 * (i - 384)) != (uint16_t)expected[i])
+                    return 101;
+        } else if (!rl_orbis_write(A_INPUT, encoded, sizeof encoded) ||
             !AJM_CALL(A_RUN, A_ARENA + 64, A_ARENA, instance, UINT64_C(0x800000001001), A_INPUT, 256, A_PCM,
                       t == 14 ? 2047 : 2048, A_RESULT, 64, 0) || !ajm_collect(c, mem, ctx, 64))
             return 89;
@@ -8925,7 +8955,7 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
             if (rl_ld32(mem, A_RESULT + 4 * i) != fields[i])
                 return 90;
         if (rl_ld32(mem, A_PCM + 2048) != 0xdeadbeef || rl_ld16(mem, A_PCM + 640) != 18204 ||
-            (int16_t)rl_ld16(mem, A_PCM + 768) != -44)
+            (t < 32 && (int16_t)rl_ld16(mem, A_PCM + 768) != -44))
             return 91;
     }
 #endif
@@ -8998,6 +9028,8 @@ static int ajm_ps4_child(void *arg)
     rl_orbis_import imports[A_COUNT + 1];
     for (unsigned i = 0; i < A_COUNT; ++i)
         imports[i] = (rl_orbis_import){ A_SLOT + 8 * i, table_nid(names[i]), "libSceAjm", "libSceAjm" };
+    if (ajm_trial >= 32 && ajm_trial <= 36 && !rl_orbis_nid_parse("7jdAXK+2fMo", &imports[A_RUN].nid))
+        return 102;
     imports[A_COUNT] = (rl_orbis_import){ SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
     rl_orbis_program program = make_program(segs, imports, A_COUNT + 1, NULL, 0);
     const rl_fn_entry entry = { CODE, 8, 0, ajm_ps4_entry };
@@ -9106,6 +9138,27 @@ TEST(orbis_ps4_ajm_measured_jobs_and_arena_lifetime)
     for (unsigned t = 0; t <= 15 && !t_stopped(); ++t)
         if (t != 14)
             check_ajm_ps4_trial(t);
+}
+
+TEST(orbis_ps4_ajm_split_descriptors_join_one_superframe)
+{
+#ifdef RL_HOST_ATRAC9
+    for (unsigned t = 32; t <= 36 && !t_stopped(); ++t) {
+        char out[8192];
+        int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
+        if (rc != (t == 32 ? 43 : 70))
+            fputs(out, stderr);
+        CHECK_EQ(rc, t == 32 ? 43 : 70);
+        if (t != 32)
+            CHECK(strstr(out, t < 35 ? "sceAjmBatchJobRunSplitBufferRa:" : "sceAjmBatchStartBuffer:") != NULL);
+    }
+#else
+    const char *reason = "PS4 AJM split buffers require the ATRAC9 decoder";
+    if (getenv("RELIFT_ATRAC9_REQUIRE"))
+        t_fail(__FILE__, __LINE__, reason, 0, 0, 0);
+    else
+        T_PREREQUISITE(reason, false);
+#endif
 }
 
 TEST(orbis_ps4_ajm_two_superframes_keep_overlap_and_count_samples)

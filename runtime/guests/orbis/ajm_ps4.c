@@ -8,10 +8,11 @@ typedef struct {
     size_t size;
 } ajm_span;
 
-enum { AJM_ARENA, AJM_INPUT, AJM_RESULT, AJM_PCM, AJM_ERROR_BUF, AJM_TICKET, AJM_SPANS };
+enum { AJM_ARENA, AJM_INPUT, AJM_RESULT, AJM_PCM, AJM_IN_DESC, AJM_OUT_DESC, AJM_INPUT2, AJM_PCM2,
+       AJM_ERROR_BUF, AJM_TICKET, AJM_SPANS };
 typedef struct {
     ajm_span span[AJM_SPANS];
-    uint8_t arena[64], input[256];
+    uint8_t arena[96], input[256];
     uint32_t status, detail;
     bool decode, baseline, busy_poll;
 } ajm_job;
@@ -131,7 +132,8 @@ static bool buffers(const ajm_job *job, unsigned count)
         ajm_span x = job->span[i];
         if (!x.size)
             continue;
-        unsigned perm = i == AJM_INPUT ? RL_VM_R : i == AJM_ARENA ? RL_VM_RW : RL_VM_W;
+        bool read = i == AJM_INPUT || i == AJM_INPUT2 || i == AJM_IN_DESC || i == AJM_OUT_DESC;
+        unsigned perm = read ? RL_VM_R : i == AJM_ARENA ? RL_VM_RW : RL_VM_W;
         if (!x.addr || x.addr > UINT64_MAX - x.size || !rl_orbis_guest_accessible(x.addr, x.size, perm))
             return false;
         for (unsigned j = 0; j < i; ++j) {
@@ -169,9 +171,51 @@ static bool config(ajm_job *job, uint64_t flags)
     return shape == 0x7f0 || shape == 0x7e0 || shape == 0x5f0 || shape == 0x9f0;
 }
 
-static bool append(rl_orbis_call *k, bool decode)
+static bool descriptors(uint64_t addr, ajm_span pair[2])
+{
+    uint64_t words[4];
+    if (!addr || addr > UINT64_MAX - sizeof words || !rl_orbis_guest_accessible(addr, sizeof words, RL_VM_R) ||
+        !rl_orbis_read(addr, words, sizeof words))
+        return false;
+    if (RL_HOST_BE)
+        for (unsigned i = 0; i < 4; ++i)
+            words[i] = __builtin_bswap64(words[i]);
+    if (words[1] > 2048 || words[3] > 2048)
+        return false;
+    pair[0] = (ajm_span){ words[0], (size_t)words[1] };
+    pair[1] = (ajm_span){ words[2], (size_t)words[3] };
+    return true;
+}
+
+static bool split_spans(ajm_job *job, bool check)
+{
+    ajm_span pair[4];
+    if (!descriptors(job->span[AJM_IN_DESC].addr, pair) || !descriptors(job->span[AJM_OUT_DESC].addr, pair + 2) ||
+        pair[0].size != 17 || pair[1].size != 239 || pair[2].size != 768 || pair[3].size != 1280)
+        return false;
+    const unsigned indices[] = { AJM_INPUT, AJM_INPUT2, AJM_PCM, AJM_PCM2 };
+    for (unsigned i = 0; i < 4; ++i) {
+        ajm_span *s = &job->span[indices[i]];
+        if (check && s->addr != pair[i].addr)
+            return false;
+        *s = pair[i];
+    }
+    return true;
+}
+
+static bool read_input(const ajm_job *job, uint8_t *bytes)
+{
+    ajm_span first = job->span[AJM_INPUT], second = job->span[AJM_INPUT2];
+    return rl_orbis_read(first.addr, bytes, first.size) &&
+           (!second.size || rl_orbis_read(second.addr, bytes + first.size, second.size));
+}
+
+enum ajm_kind { AJM_CONTROL, AJM_RUN, AJM_SPLIT };
+
+static bool append(rl_orbis_call *k, enum ajm_kind kind)
 {
     const uint64_t *a = k->a;
+    bool decode = kind != AJM_CONTROL, split = kind == AJM_SPLIT;
     if (!session.instance || (uint32_t)a[1] != session.instance || session.ticket ||
         (decode ? !session.ready : session.configured) || (a[0] & 15))
         return false;
@@ -182,19 +226,27 @@ static bool append(rl_orbis_call *k, bool decode)
         for (unsigned i = 0; i < 4; ++i)
             spill[i] = __builtin_bswap64(spill[i]);
     if (decode) {
-        if (a[2] != UINT64_C(0x800000001001) || a[4] != 256 || spill[0] != 2048 || spill[2] != 64 || spill[3])
+        if (a[2] != UINT64_C(0x800000001001) || spill[2] != 64 || spill[3] ||
+            (split ? (session.samples || a[4] != 2 || spill[0] != 2) : (a[4] != 256 || spill[0] != 2048)))
             return false;
     } else if ((a[4] != 4 && a[4] != 8) || (spill[0] != 8 && spill[0] != 64) || spill[1]) {
         return false;
     }
     ajm_job job = { .decode = decode };
-    job.span[AJM_ARENA] = (ajm_span){ a[0], decode ? 64 : 48 };
-    job.span[AJM_INPUT] = (ajm_span){ a[3], a[4] };
+    job.span[AJM_ARENA] = (ajm_span){ a[0], split ? 96 : decode ? 64 : 48 };
     job.span[AJM_RESULT] = (ajm_span){ decode ? spill[1] : a[5], decode ? 64 : spill[0] };
-    if (decode)
-        job.span[AJM_PCM] = (ajm_span){ a[5], 2048 };
+    if (split) {
+        job.span[AJM_IN_DESC] = (ajm_span){ a[3], 32 };
+        job.span[AJM_OUT_DESC] = (ajm_span){ a[5], 32 };
+        if (!split_spans(&job, false))
+            return false;
+    } else {
+        job.span[AJM_INPUT] = (ajm_span){ a[3], a[4] };
+        if (decode)
+            job.span[AJM_PCM] = (ajm_span){ a[5], 2048 };
+    }
     if (!buffers(&job, AJM_ERROR_BUF) || !rl_orbis_read(a[0], job.arena, job.span[AJM_ARENA].size) ||
-        memcmp(job.arena, (uint8_t[64]){0}, 64) || !rl_orbis_read(a[3], job.input, a[4]) ||
+        memcmp(job.arena, (uint8_t[96]){0}, sizeof job.arena) || !read_input(&job, job.input) ||
         (!decode && !config(&job, a[2])))
         return false;
     session.job = job;
@@ -204,22 +256,28 @@ static bool append(rl_orbis_call *k, bool decode)
 uint64_t h_sceAjmBatchJobControlBufferRa(rl_orbis_call *k)
 {
     pthread_mutex_lock(&ps4_lock);
-    return finish(append(k, false), "sceAjmBatchJobControlBufferRa", "unsupported PS4 ATRAC9 control or buffers", k->a[0] + 48);
+    return finish(append(k, AJM_CONTROL), "sceAjmBatchJobControlBufferRa", "unsupported PS4 ATRAC9 control or buffers", k->a[0] + 48);
 }
 
 uint64_t h_sceAjmBatchJobRunBufferRa(rl_orbis_call *k)
 {
     pthread_mutex_lock(&ps4_lock);
-    return finish(append(k, true), "sceAjmBatchJobRunBufferRa", "unsupported PS4 ATRAC9 decode or buffers", k->a[0] + 64);
+    return finish(append(k, AJM_RUN), "sceAjmBatchJobRunBufferRa", "unsupported PS4 ATRAC9 decode or buffers", k->a[0] + 64);
 }
 
-static bool unchanged(const ajm_job *job)
+uint64_t h_sceAjmBatchJobRunSplitBufferRa(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&ps4_lock);
+    return finish(append(k, AJM_SPLIT), "sceAjmBatchJobRunSplitBufferRa", "unsupported PS4 ATRAC9 split buffers", k->a[0] + 96);
+}
+
+static bool unchanged(ajm_job *job)
 {
     uint8_t bytes[256];
     return buffers(job, AJM_SPANS) && rl_orbis_read(job->span[AJM_ARENA].addr, bytes, job->span[AJM_ARENA].size) &&
            !memcmp(bytes, job->arena, job->span[AJM_ARENA].size) &&
-           rl_orbis_read(job->span[AJM_INPUT].addr, bytes, job->span[AJM_INPUT].size) &&
-           !memcmp(bytes, job->input, job->span[AJM_INPUT].size);
+           (!job->span[AJM_IN_DESC].size || split_spans(job, true)) && read_input(job, bytes) &&
+           !memcmp(bytes, job->input, job->span[AJM_INPUT].size + job->span[AJM_INPUT2].size);
 }
 
 uint64_t h_sceAjmBatchStartBuffer(rl_orbis_call *k)
@@ -260,7 +318,9 @@ static bool publish(ajm_job *job)
         if (RL_HOST_BE)
             for (unsigned i = 0; i < 1024; ++i)
                 pcm[i] = (int16_t)__builtin_bswap16((uint16_t)pcm[i]);
-        if (!rl_orbis_write(job->span[AJM_PCM].addr, pcm, sizeof pcm))
+        ajm_span first = job->span[AJM_PCM], second = job->span[AJM_PCM2];
+        if (!rl_orbis_write(first.addr, pcm, first.size) ||
+            (second.size && !rl_orbis_write(second.addr, (uint8_t *)pcm + first.size, second.size)))
             return false;
         result[0] = little(0x18);
         result[2] = little(256);
@@ -272,7 +332,7 @@ static bool publish(ajm_job *job)
     if (!rl_orbis_write(job->span[AJM_RESULT].addr, result, job->decode ? sizeof result : 8))
         return false;
     session.configured = true;
-    session.ready = job->baseline || (job->decode && session.samples == 1024);
+    session.ready = job->baseline || (job->decode && !job->span[AJM_PCM2].size && session.samples == 1024);
     session.collected = session.ticket;
     session.ticket = 0;
     *job = (ajm_job){0};

@@ -94,6 +94,7 @@ sceAjmBatchJobInitialize	libSceAjm	ps5
 sceAjmBatchJobRun	libSceAjm	ps5
 sceAjmBatchJobRunBufferRa	libSceAjm	ps4
 sceAjmBatchJobRunSplit	libSceAjm	ps5
+sceAjmBatchJobRunSplitBufferRa	libSceAjm	ps4
 sceAjmBatchJobSetGaplessDecode	libSceAjm	ps5
 sceAjmBatchJobSetResampleParameters	libSceAjm	ps5
 sceAjmBatchJobSetResampleParametersEx	libSceAjm	ps5

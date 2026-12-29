@@ -86,6 +86,7 @@ sceAjmBatchJobInitialize
 sceAjmBatchJobRun
 sceAjmBatchJobRunBufferRa
 sceAjmBatchJobRunSplit
+sceAjmBatchJobRunSplitBufferRa
 sceAjmBatchJobSetGaplessDecode
 sceAjmBatchJobSetResampleParameters
 sceAjmBatchJobSetResampleParametersEx

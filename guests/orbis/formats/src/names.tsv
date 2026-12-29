@@ -4561,6 +4561,7 @@ sceAjmBatchJobInitialize	relift
 sceAjmBatchJobRun	relift
 sceAjmBatchJobRunBufferRa	relift
 sceAjmBatchJobRunSplit	relift
+sceAjmBatchJobRunSplitBufferRa	relift
 sceAjmBatchJobSetGaplessDecode	relift
 sceAjmBatchJobSetResampleParameters	relift
 sceAjmBatchJobSetResampleParametersEx	relift

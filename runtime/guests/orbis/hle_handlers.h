@@ -172,6 +172,7 @@ uint64_t h_sceAjmBatchJobInitialize(rl_orbis_call *k);
 uint64_t h_sceAjmBatchJobRun(rl_orbis_call *k);
 uint64_t h_sceAjmBatchJobRunBufferRa(rl_orbis_call *k);
 uint64_t h_sceAjmBatchJobRunSplit(rl_orbis_call *k);
+uint64_t h_sceAjmBatchJobRunSplitBufferRa(rl_orbis_call *k);
 uint64_t h_sceAjmBatchJobSetGaplessDecode(rl_orbis_call *k);
 uint64_t h_sceAjmBatchJobSetResampleParameters(rl_orbis_call *k);
 uint64_t h_sceAjmBatchJobSetResampleParametersEx(rl_orbis_call *k);
