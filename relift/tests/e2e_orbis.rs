@@ -1063,6 +1063,7 @@ mod native_ps5 {
     mod time_imports;
     mod virtuals;
     mod vm_imports;
+    mod writable_file;
     use super::{ImportSpec, Spec, synth, tiny};
     use std::path::{Path, PathBuf};
 
