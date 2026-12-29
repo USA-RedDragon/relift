@@ -7780,3 +7780,179 @@ protocol = "blargg_mem"
 timeout_cycles = 140448000
 timeout_frames = 2000
 no_learn = true
+
+[[case]]
+id = "ppu-window-edge-166-1-dmg"
+rom = "gambatte/window/on_screen/wxA6_wy01.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_png"
+refs = ["gambatte/window/on_screen/wxA6_wy01_dmg08.png"]
+timeout_frames = 15
+timeout_cycles = 1053360
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-166-1-cgb"
+rom = "ppu-window-edge-166-1.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-166-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-166-1-cgbe"
+rom = "ppu-window-edge-166-1.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-window-edge-166-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-166-1-agb"
+rom = "ppu-window-edge-166-1.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-166-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-167-1-dmg"
+rom = "ppu-window-edge-167-1.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png_layout"
+refs = ["ppu-window-edge-167-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-167-1-cgb"
+rom = "ppu-window-edge-167-1.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-167-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-167-1-cgbe"
+rom = "ppu-window-edge-167-1.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-window-edge-167-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-167-1-agb"
+rom = "ppu-window-edge-167-1.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-167-1.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-143-dmg"
+rom = "ppu-window-edge-7-143.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-143.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-143-cgb"
+rom = "ppu-window-edge-7-143.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-143.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-143-cgbe"
+rom = "ppu-window-edge-7-143.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-143.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-143-agb"
+rom = "ppu-window-edge-7-143.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-143.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-144-dmg"
+rom = "ppu-window-edge-7-144.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-144.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-144-cgb"
+rom = "ppu-window-edge-7-144.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-144.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-144-cgbe"
+rom = "ppu-window-edge-7-144.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-144.png"]
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-window-edge-7-144-agb"
+rom = "ppu-window-edge-7-144.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "png_layout"
+refs = ["ppu-window-edge-7-144.png"]
+timeout_frames = 8
+no_learn = true

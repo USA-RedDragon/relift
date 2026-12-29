@@ -75,8 +75,8 @@ registers	partial	0xFF23	Trigger, maximum length, read mask and paired extra-len
 registers	partial	0xFF42	CGB-D/E bitplane sampling differs; main notes.tsv:70 records known mismatch. Add CGB-D/E hardware-reference SCY split-plane case.
 registers	partial	0xFF45	Lifted LYC readback with LCD off and STAT coincidence, OR blocking and re-arm with LCD on are proven; coincidence and STAT IRQ on LCD restart with LYC=0 need an independent hardware timing oracle.
 registers	partial	0xFF46	Mooneye verifies DMG/CGB readback and normal-speed boundary; lifted AntonioND captures verify source-bus matrices (DMG, CGB-E/AGB both modes) and 20 VBlank offsets (CGB-E/AGB). Double-speed WRAM boundary plus 160 bytes are tested. No full active-display/source/speed cross-product.
-registers	partial	0xFF4A	Lifted rasters cover a pre-comparator write, a latch that persists after later writes and a frame reset; selected WX=0 late-WY/SCX public cases cover a combined outcome, not an isolated comparator-phase sweep.
-registers	partial	0xFF4B	Missing WX=166/167/offscreen and same-line WX retrigger extra-pixel oracle; add hardware frame and STAT-edge probe.
+registers	partial	0xFF4A	Lifted rasters cover WY=143 (last visible line) versus WY=144 (hidden), a pre-comparator write, a latch that persists after later writes, and frame reset. Isolated comparator-phase sweep remains unproven.
+registers	partial	0xFF4B	Lifted rasters cover WX=166 rightmost pixel on native CGB and AGB, WX=167 offscreen, and Gambatte wxA6_wy01 DMG hardware raster. Same-line enabled-window WX retrigger extra pixel and its STAT edge remain unproven.
 registers	partial	0xFF4C	Lifted CGB-E handoff distinguishes KEY0 bit 2 from bit 0 using real VRAM bank data, then verifies the latched mode ignores later writes. PGB and undocumented KEY0 readback remain unverified.
 registers	partial	0xFF53	Lifted GDMA verifies read-as-FF and physical VRAM address masking. Hidden destination-counter overflow remains unverified on this device pin.
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
@@ -98,7 +98,7 @@ modes	partial	ppu.mode0	Add dot-counted Mode 3→HBlank with WX=0 + nonzero SCX 
 modes	partial	ppu.mode2	Add measured 80-dot ordinary OAM scan plus OBJ position/10-entry checks and explicit first-line exception after LCD on.
 modes	partial	ppu.mode3	Windowed raster is not timing of the STAT mode-3 exit. Add timed exit for normal WX and WX=0 plus nonzero SCX, and worst-case OBJ penalty.
 modes	partial	ppu.opri	Base priority present; no $FF6C renderer consumer found. Add overlapping sprites where X order and OAM order disagree, toggled on one CGB ROM.
-modes	partial	ppu.window	DMG row retention and window raster tested; add same-line WX retrigger, CGB LCDC.5 reset and WX edge cases.
+modes	partial	ppu.window	Lifted frames prove DMG row retention, CGB LCDC.5 reset and the WX=166/167 and WY=143/144 boundaries. Same-line enabled-window WX retrigger remains unproven.
 modes	partial	apu.audio-details.mixer	Lifted stereo checks cover per-channel routing, all left/right gain values and channel-isolated DAC and panning transients; multi-channel summation, VIN, and the cross-model high-pass response are not yet proven.
 modes	partial	apu.audio-details.dacs	Lifted checks cover the four DAC gates, the digital-zero bias with no generator and transient polarity at the endpoints; intermediate DAC linearity and fade characteristics are not yet proven.
 modes	partial	apu.audio-details.game-boy-advance-audio	Lifted AGB checks cover gain/routing, no per-channel DAC transient when disabled at digital zero, and CH3 cutoff polarity; the output offset and unavailable GBA-only sound features are not independently asserted.

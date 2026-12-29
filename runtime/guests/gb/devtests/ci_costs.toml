@@ -12,6 +12,10 @@
 "apu-trigger-ports.gb" = 193
 "ppu-divider-lcd-stop.gb" = 70
 "ppu-divider-stop-wake.gb" = 11
+"ppu-window-edge-166-1.gb" = 9
+"ppu-window-edge-167-1.gb" = 9
+"ppu-window-edge-7-143.gb" = 10
+"ppu-window-edge-7-144.gb" = 9
 "blargg/cgb_sound/rom_singles/10-wave trigger while on.gb" = 71
 "blargg/dmg_sound/rom_singles/10-wave trigger while on.gb" = 23
 "blargg/cpu_instrs/cpu_instrs.gb" = 319
@@ -34,6 +38,7 @@
 "gambatte/cgbpal_m3/cgbpal_m3end_1_cgb04c_out7.gbc" = 5
 "gambatte/oamdma/oamdma_src0000_srambankchange_1_dmg08_cgb04c_out4.gbc" = 10
 "gambatte/scx_during_m3/scx_0363c0/scx_during_m3_4.gbc" = 9
+"gambatte/window/on_screen/wxA6_wy01.gbc" = 87
 "gambatte/sound/ch1_duty0_pattern_pos0_dmg08_cgb04c_outaudio0.gbc" = 3
 "gambatte/sound/ch1_duty0_pattern_pos7_dmg08_cgb04c_outaudio1.gbc" = 3
 "gbmicrotest/000-oam_lock.gb" = 2

@@ -1858,6 +1858,30 @@ def ppu_fine_scx_reference(x, y, cgb):
     return colors[palette_indices[(x + offset) % len(palette_indices)]]
 
 
+WINDOW_EDGE_CASES = ((166, 1), (167, 1), (7, 143), (7, 144))
+
+
+def ppu_window_edge(wx, wy):
+    """Pan Docs Window: the last visible WX/WY and the first off-screen values."""
+    setup = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    setup += write(0xFF42, 0) + write(0xFF43, 0) + write(0xFF47, 0xE4)
+    setup += copy(0x4010, 0x8000, 32) + copy(0x4100, 0x9800, 2048)
+    palette = write(0xFF4F, 1) + copy(0x4900, 0x9800, 2048) + write(0xFF4F, 0)
+    palette += write(0xFF68, 0x80) + b"".join(write(0xFF69, value) for value in (255, 127, 0, 0, 0, 0, 0, 0))
+    setup += load(0xFF4D) + bytes.fromhex("fe ff") + bytes([0x28, len(palette)]) + palette
+    setup += write(0xFF4A, wy) + write(0xFF4B, wx) + write(0xFF40, 0xF1) + bytes.fromhex("18 fe")
+    tile = bytes(16) + bytes((255, 255, 255, 255, 255, 255, 0, 0)) * 2
+    return cartridge([(0x150, setup), (0x4010, tile), (0x4100, bytes(1024) + bytes([1]) * 1024),
+                      (0x4900, bytes(2048))], cgb=True)
+
+
+def ppu_window_edge_reference(x, y, wx, wy):
+    """Window-relative row stripes with no window beyond the visible ranges."""
+    left, first = wx - 7, wy
+    active = wx <= 166 and wy <= 143 and x >= left and y >= first
+    return (0 if active and (y - first) % 4 != 3 else 255,) * 3
+
+
 def ppu_wy_compare(cgb):
     """Write WY one line before comparison, then after the window has latched."""
     code = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
@@ -2334,6 +2358,8 @@ ROMS = {
     "ppu-lcd-blank-first.gbc": lambda: ppu_lcd_blank_lifecycle(True, "first"),
     "ppu-lcd-blank-after.gbc": lambda: ppu_lcd_blank_lifecycle(True, "after"),
     "ppu-fine-scx.gb": lambda: ppu_fine_scx(False),
+    **{f"ppu-window-edge-{wx}-{wy}.gb": (lambda wx=wx, wy=wy: ppu_window_edge(wx, wy))
+       for wx, wy in WINDOW_EDGE_CASES},
     "ppu-wy-compare-early.gb": lambda: ppu_wy_compare(False),
     "ppu-fine-scx.gbc": lambda: ppu_fine_scx(True),
     "ppu-wy-compare-early.gbc": lambda: ppu_wy_compare(True),
@@ -3395,6 +3421,9 @@ def main():
     for mode in ("dmg", "cgb"):
         write_rgb_png(os.path.join(out, f"ppu-fine-scx-{mode}.png"),
                       lambda x, y: ppu_fine_scx_reference(x, y, mode == "cgb"))
+    for wx, wy in WINDOW_EDGE_CASES:
+        write_rgb_png(os.path.join(out, f"ppu-window-edge-{wx}-{wy}.png"),
+                      lambda x, y: ppu_window_edge_reference(x, y, wx, wy))
     write_rgb_png(os.path.join(out, "ppu-wy-compare-early.png"),
                   lambda x, y: (255 if y < 32 else 0,) * 3)
     for mode in ("dmg", "cgb"):

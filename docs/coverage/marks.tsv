@@ -953,6 +953,7 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xF
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4A
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF4A
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4B
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF4B
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4C
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4D
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF4F
