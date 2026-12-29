@@ -1534,8 +1534,9 @@ jobs:
       - name: Take relift from the cross job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: relift-x86_64-unknown-linux-gnu
-          path: ${{ runner.temp }}/relift
+          name: ci-link-${{ github.sha }}
+          path: ${{ runner.temp }}
+      - run: bash scripts/ci/ci-bundle.sh unpack "$RUNNER_TEMP/ci-link" relift
 
       - name: Take the pinned lavapipe build from its job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1567,7 +1568,7 @@ jobs:
 
       - name: Lift and run every corpus program under Wine, compare with expected/
         env:
-          RELIFT: ${{ runner.temp }}/relift/relift
+          RELIFT: ${{ runner.temp }}/ci-link/relift
         run: scripts/ci/windows-corpus.sh "${{ matrix.part }}"
 
   gb-corpus:
@@ -2377,13 +2378,20 @@ jobs:
         run: scripts/ci/free-disk.sh 25
 
       - name: Build relift for ${{ matrix.target }}
-        run: scripts/ci/cross-image.sh "${{ matrix.target }}"
+        run: scripts/ci/cross-image.sh "${{ matrix.target }}" --ci-link
+
+      - if: matrix.target == 'x86_64-unknown-linux-gnu'
+        run: |
+          mkdir "$RUNNER_TEMP/ci-link"
+          cp target/cross/x86_64-unknown-linux-gnu/x86_64-unknown-linux-gnu/release/relift "$RUNNER_TEMP/ci-link/"
+          bash scripts/ci/ci-bundle.sh pack "$RUNNER_TEMP/ci-link" relift
 
       - name: Hand relift to the jobs that lift with it
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: relift-x86_64-unknown-linux-gnu
-          path: target/cross/x86_64-unknown-linux-gnu/x86_64-unknown-linux-gnu/release/relift
+          name: ci-link-${{ github.sha }}
+          path: ${{ runner.temp }}/ci-link.tar
+          compression-level: 1
           retention-days: 1
           if-no-files-found: error

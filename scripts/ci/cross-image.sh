@@ -14,7 +14,10 @@ export TARGET OWNER CARGO_BUILD_JOBS
 mkdir -p "$ROOT/target/cross/$TARGET"
 docker pull -q "$CROSS_IMAGE" >/dev/null
 notice=()
-if [[ ${2:-} == --cli-notices ]]; then
+if [[ ${2:-} == --ci-link ]]; then
+  echo "CI link only: release, opt-level 0, LTO off, 256 codegen units"
+  notice=(-e CARGO_PROFILE_RELEASE_LTO=off -e CARGO_PROFILE_RELEASE_OPT_LEVEL=0 -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256)
+elif [[ ${2:-} == --cli-notices ]]; then
   test -s "$ROOT/target/cli-notices/relift-cli-LICENSE.txt"
   notice=(-e RELIFT_CLI_RUST_NOTICES=/project/target/cli-notices/relift-cli-LICENSE.txt -e RELIFT_CLI_VERSION
     -e RELIFT_RELEASE_C_PREFIX_MAPS=1 -e CARGO_PROFILE_RELEASE_LTO -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS)
