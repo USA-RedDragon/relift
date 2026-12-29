@@ -43,7 +43,7 @@ enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_P
 
 typedef struct fd_slot {
     int host;
-    bool used, sce_writable, owned, inherited, cloexec, socket, ksem;
+    bool used, sce_writable, owned, inherited, cloexec, socket, ksem, pipe;
     void *data;
     void (*drop)(void *data);
 } fd_slot;
@@ -137,13 +137,16 @@ void rl_orbis_fs_reset(void)
     pthread_mutex_unlock(&g_lock);
 }
 
-static int host_fd(int fd)
+static int host_fd(int fd, const char *api)
 {
     if (fd < 0 || fd >= MAX_FDS)
         return -1;
     pthread_mutex_lock(&g_lock);
+    const bool pipe = g_fds[fd].used && g_fds[fd].pipe;
     int h = g_fds[fd].used ? g_fds[fd].host : -1;
     pthread_mutex_unlock(&g_lock);
+    if (pipe)
+        rl_orbis_stop("orbis-fs", "%s: operation on a pipe is not modeled", api);
     return h;
 }
 
@@ -156,7 +159,7 @@ static int duplicate_host(int fd)
 #endif
 }
 
-static int fd_dup(int fd, bool sce_write)
+static int fd_dup(int fd, bool sce_write, const char *api)
 {
     if (fd < 0 || fd >= MAX_FDS) {
         errno = EBADF;
@@ -164,23 +167,26 @@ static int fd_dup(int fd, bool sce_write)
     }
     pthread_mutex_lock(&g_lock);
     int h = -1;
-    if (g_fds[fd].used && !g_fds[fd].socket && !g_fds[fd].ksem && (!sce_write || g_fds[fd].sce_writable))
+    const bool pipe = g_fds[fd].used && g_fds[fd].pipe;
+    if (!pipe && g_fds[fd].used && !g_fds[fd].socket && !g_fds[fd].ksem && (!sce_write || g_fds[fd].sce_writable))
         h = duplicate_host(g_fds[fd].host);
     else
         errno = EBADF;
     int saved = errno;
     pthread_mutex_unlock(&g_lock);
+    if (pipe)
+        rl_orbis_stop("orbis-fs", "%s: operation on a pipe is not modeled", api);
     errno = saved;
     return h;
 }
 
-int rl_orbis_fd_dup(int fd) { return fd_dup(fd, false); }
+int rl_orbis_fd_dup(int fd, const char *api) { return fd_dup(fd, false, api); }
 
 int rl_orbis_fd_limit(void) { return MAX_FDS; }
 
 int rl_orbis_fd_sync(int fd)
 {
-    int h = rl_orbis_fd_dup(fd);
+    int h = rl_orbis_fd_dup(fd, "fsync");
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
 #ifdef _WIN32
@@ -247,14 +253,18 @@ int rl_orbis_fd_install(int h, bool sce_writable, void *data, void (*drop)(void 
     return rl_orbis_fd_install_flags(h, sce_writable, false, data, drop);
 }
 
-int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg)
+int64_t rl_orbis_fd_visit(int fd, const char *api, int64_t (*visit)(int, void *, void *), void *arg)
 {
     if (fd < 0 || fd >= MAX_FDS)
         return -RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
     fd_slot s = g_fds[fd];
-    int64_t result = s.used && !s.socket && !s.ksem ? visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
+    const bool pipe = s.used && s.pipe;
+    int64_t result = pipe && !api ? 0 : s.used && !s.socket && !s.ksem && !pipe ?
+                     visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
     pthread_mutex_unlock(&g_lock);
+    if (pipe && api)
+        rl_orbis_stop("orbis-fs", "%s: operation on a pipe is not modeled", api);
     return result;
 }
 
@@ -368,7 +378,7 @@ static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
             g_fds[target].cloexec |= cloexec;
             result = target;
         } else {
-            const bool hostless = original.socket || original.ksem;
+            const bool hostless = original.socket || original.ksem || original.pipe;
             int host = hostless ? -1 : duplicate_host(original.host);
             if (host < 0 && !hostless) {
                 result = -rl_orbis_errno_from_host(errno);
@@ -391,6 +401,130 @@ static int64_t duplicate_guest(int source, int target, bool fixed, bool cloexec)
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed)
 {
     return duplicate_guest((int32_t)k->a[0], fixed ? (int32_t)k->a[1] : 0, fixed, false);
+}
+
+enum { PIPE_ATOMIC = 512, PIPE_QUEUE_BYTES = 16384 };
+
+typedef struct orbis_pipe orbis_pipe;
+
+typedef struct orbis_pipe_end {
+    orbis_pipe *pair;
+    unsigned side;
+    uint32_t status;
+} orbis_pipe_end;
+
+struct orbis_pipe {
+    orbis_pipe_end ends[2];
+    atomic_uint refs;
+    atomic_bool closed[2];
+    size_t used[2];
+    uint8_t bytes[2][PIPE_QUEUE_BYTES];
+};
+
+static void drop_pipe_end(void *data)
+{
+    const orbis_pipe_end *end = data;
+    orbis_pipe *pair = end->pair;
+    atomic_store_explicit(&pair->closed[end->side], true, memory_order_release);
+    if (atomic_fetch_sub_explicit(&pair->refs, 1, memory_order_acq_rel) == 1)
+        free(pair);
+}
+
+const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
+{
+    const uint32_t flags = (uint32_t)k->a[1];
+    const uint64_t addr = k->a[0];
+    if (flags & ~(uint32_t)(FB_O_NONBLOCK | FB_O_CLOEXEC)) {
+        *result = -RL_ORBIS_EINVAL;
+        return NULL;
+    }
+    if (!(flags & FB_O_NONBLOCK))
+        return "pipe2: blocking pipes are not modeled";
+    pthread_mutex_lock(&g_lock);
+    uint32_t fd[2];
+    unsigned count = 0;
+    for (uint32_t i = 0; i < MAX_FDS && count < 2; ++i)
+        if (!g_fds[i].used)
+            fd[count++] = i;
+    *result = -RL_ORBIS_EMFILE;
+    if (count == 2) {
+        orbis_pipe *pair = calloc(1, sizeof *pair);
+        if (!pair) {
+            *result = -RL_ORBIS_ENOMEM;
+        } else if (!addr || !rl_orbis_guest_accessible(addr, sizeof fd, RL_VM_W) || !rl_orbis_write(addr, fd, sizeof fd)) {
+            free(pair);
+            *result = -RL_ORBIS_EFAULT;
+        } else {
+            atomic_init(&pair->refs, 2);
+            for (unsigned i = 0; i < 2; ++i) {
+                pair->ends[i] = (orbis_pipe_end){ .pair = pair, .side = i, .status = FB_O_NONBLOCK };
+                atomic_init(&pair->closed[i], false);
+                g_fds[fd[i]] = (fd_slot){ .host = -1, .used = true, .cloexec = (flags & FB_O_CLOEXEC) != 0,
+                                          .pipe = true, .data = &pair->ends[i], .drop = drop_pipe_end };
+            }
+            *result = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return NULL;
+}
+
+static bool pipe_transfer(const rl_orbis_call *k, bool output, bool vector, bool positional, int64_t *result)
+{
+    const uint32_t fd = (uint32_t)k->a[0];
+    if (fd >= MAX_FDS)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    if (!g_fds[fd].used || !g_fds[fd].pipe) {
+        pthread_mutex_unlock(&g_lock);
+        return false;
+    }
+    const orbis_pipe_end *end = g_fds[fd].data;
+    orbis_pipe *pair = end->pair;
+    const unsigned peer = end->side ^ 1, queue = output ? peer : end->side;
+    const uint64_t addr = k->a[1], requested = k->a[2];
+    size_t *used = &pair->used[queue];
+    uint8_t *bytes = pair->bytes[queue];
+    const bool closed = atomic_load_explicit(&pair->closed[peer], memory_order_acquire);
+    const char *stop = NULL;
+    *result = 0;
+    if (positional) {
+        *result = -RL_ORBIS_ESPIPE;
+    } else if (vector) {
+        stop = "pipe2: vectored pipe I/O is not modeled";
+    } else if (requested > INT64_MAX) {
+        *result = -RL_ORBIS_EINVAL;
+    } else if (requested && output) {
+        if (closed) {
+            stop = "pipe2: SIGPIPE on a closed pipe is not modeled";
+        } else if (requested > PIPE_ATOMIC || requested > PIPE_QUEUE_BYTES - *used) {
+            stop = "pipe2: large writes and pipe capacity pressure are not modeled";
+        } else if (!rl_orbis_guest_accessible(addr, (size_t)requested, RL_VM_R) ||
+                   !rl_orbis_read(addr, bytes + *used, (size_t)requested)) {
+            *result = -RL_ORBIS_EFAULT;
+        } else {
+            *used += (size_t)requested;
+            *result = (int64_t)requested;
+        }
+    } else if (requested) {
+        const size_t n = requested < *used ? (size_t)requested : *used;
+        if (!n) {
+            if (!closed && !(end->status & FB_O_NONBLOCK))
+                stop = "read: blocking pipe waits are not modeled";
+            else
+                *result = closed ? 0 : -RL_ORBIS_EAGAIN;
+        } else if (!rl_orbis_guest_accessible(addr, n, RL_VM_W) || !rl_orbis_write(addr, bytes, n)) {
+            *result = -RL_ORBIS_EFAULT;
+        } else {
+            *used -= n;
+            memmove(bytes, bytes + n, *used);
+            *result = (int64_t)n;
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (stop)
+        rl_orbis_stop("orbis-fs", "%s", stop);
+    return true;
 }
 
 enum { ORBIS_KSEM_MAX = 30 };
@@ -671,8 +805,19 @@ int64_t rl_orbis_sys_fcntl(rl_orbis_call *k)
     pthread_mutex_lock(&g_lock);
     fd_slot *s = &g_fds[fd];
     int result = -RL_ORBIS_EBADF;
-    bool unsupported = false;
-    if (s->used) {
+    bool unsupported = false, pipe_unsupported = false;
+    if (s->used && s->pipe && cmd >= 3) {
+        enum { PIPE_UNMODELED_FLAGS = 0x40 | 0x80 | 0x100 | FB_O_CREAT | 0x10000 };
+        orbis_pipe_end *end = s->data;
+        if (cmd == 3)
+            result = FB_O_RDWR | end->status;
+        else if (cmd == 4 && !(arg & PIPE_UNMODELED_FLAGS)) {
+            end->status = (uint32_t)arg & (FB_O_NONBLOCK | FB_O_APPEND);
+            result = 0;
+        } else {
+            pipe_unsupported = true;
+        }
+    } else if (s->used) {
         switch (cmd) {
         case 1: result = s->cloexec; break;
         case 2: s->cloexec = (arg & 1) != 0; result = 0; break;
@@ -681,6 +826,8 @@ int64_t rl_orbis_sys_fcntl(rl_orbis_call *k)
         }
     }
     pthread_mutex_unlock(&g_lock);
+    if (pipe_unsupported)
+        rl_orbis_stop("orbis-fcntl", "fcntl: pipe command %d is not modeled for these arguments", cmd);
     if (unsupported)
         rl_orbis_stop("orbis-fcntl", "unsupported FreeBSD fcntl command %d", cmd);
     return result;
@@ -726,9 +873,9 @@ static int64_t write_guest_bytes(int h, uint64_t addr, uint64_t n)
     return (int64_t)done;
 }
 
-static int64_t guest_write(int fd, uint64_t addr, uint64_t n)
+static int64_t guest_write(int fd, uint64_t addr, uint64_t n, const char *api)
 {
-    int h = host_fd(fd);
+    int h = host_fd(fd, api);
     return h < 0 ? -RL_ORBIS_EBADF : write_guest_bytes(h, addr, n);
 }
 
@@ -740,7 +887,7 @@ static uint64_t sce_write(rl_orbis_call *k, bool positional)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     if (positional && fd != 1 && fd != 2)
         return rl_orbis_sce_error(RL_ORBIS_EBADF);
-    int h = fd_dup(fd, true);
+    int h = fd_dup(fd, true, positional ? "sceKernelPwrite" : "sceKernelWrite");
     if (h < 0)
         return rl_orbis_sce_error(rl_orbis_errno_from_host(errno));
     int64_t result;
@@ -761,7 +908,7 @@ uint64_t h__write(rl_orbis_call *k)
 {
     if ((int64_t)k->a[2] < 0)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    int64_t r = guest_write((int)k->a[0], k->a[1], k->a[2]);
+    int64_t r = guest_write((int)k->a[0], k->a[1], k->a[2], "_write");
     return r < 0 ? rl_orbis_fail((int)-r) : (uint64_t)r;
 }
 
@@ -777,7 +924,7 @@ uint64_t h__writev(rl_orbis_call *k)
             return total ? (uint64_t)total : rl_orbis_fail(RL_ORBIS_EFAULT);
         if ((int64_t)iov[1] < 0)
             return rl_orbis_fail(RL_ORBIS_EINVAL);
-        int64_t r = guest_write((int)k->a[0], iov[0], iov[1]);
+        int64_t r = guest_write((int)k->a[0], iov[0], iov[1], "_writev");
         if (r < 0)
             return total ? (uint64_t)total : rl_orbis_fail((int)-r);
         total += r;
@@ -873,11 +1020,15 @@ static int64_t transfer_bytes(int fd, uint8_t *buf, size_t n, int64_t offset, bo
 
 int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional)
 {
+    int64_t pipe_result;
+    if (pipe_transfer(k, output, vector, positional, &pipe_result))
+        return pipe_result;
     const int32_t count = vector ? (int32_t)k->a[2] : 1;
     if (count < 0 || count > IOV_MAX_GUEST || (!vector && k->a[2] > INT64_MAX))
         return -RL_ORBIS_EINVAL;
     int64_t offset = (int64_t)k->a[3];
-    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    const char *api = vector ? (output ? "writev" : "readv") : output ? "write" : "read";
+    int h = rl_orbis_fd_dup((int32_t)k->a[0], api);
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
     uint64_t iov[IOV_MAX_GUEST][2] = { { k->a[1], k->a[2] } };
@@ -956,7 +1107,7 @@ int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k)
     int64_t length = (int64_t)k->a[1];
     if (length < 0)
         return -RL_ORBIS_EINVAL;
-    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    int h = rl_orbis_fd_dup((int32_t)k->a[0], "ftruncate");
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
 #ifdef _WIN32
@@ -1040,7 +1191,7 @@ static int64_t win_sparse_seek(int fd, int64_t offset, bool hole)
 
 int64_t rl_orbis_sys_lseek(rl_orbis_call *k)
 {
-    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    int h = rl_orbis_fd_dup((int32_t)k->a[0], "lseek");
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
     const unsigned whence = (uint32_t)k->a[2];
@@ -1075,7 +1226,7 @@ int64_t rl_orbis_sys_lseek(rl_orbis_call *k)
 
 uint64_t h_lseek(rl_orbis_call *k)
 {
-    int h = host_fd((int)k->a[0]);
+    int h = host_fd((int)k->a[0], "lseek");
     int whence = (int)k->a[2];
     if (h < 0)
         return rl_orbis_fail(RL_ORBIS_EBADF);
@@ -1087,7 +1238,7 @@ uint64_t h_lseek(rl_orbis_call *k)
 
 int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off)
 {
-    int h = host_fd(fd);
+    int h = host_fd(fd, "mmap");
     if (h < 0)
         return -RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
@@ -1118,7 +1269,7 @@ static void put64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
 
 uint64_t h_fstat(rl_orbis_call *k)
 {
-    int h = host_fd((int)k->a[0]);
+    int h = host_fd((int)k->a[0], "fstat");
     if (h < 0)
         return rl_orbis_fail(RL_ORBIS_EBADF);
     struct stat st;
@@ -1158,7 +1309,7 @@ uint64_t h_fstat(rl_orbis_call *k)
 
 uint64_t h__ioctl(rl_orbis_call *k)
 {
-    if (host_fd((int)k->a[0]) < 0)
+    if (host_fd((int)k->a[0], "ioctl") < 0)
         return rl_orbis_fail(RL_ORBIS_EBADF);
     return rl_orbis_fail(RL_ORBIS_ENOTTY);
 }

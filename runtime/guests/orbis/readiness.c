@@ -212,7 +212,7 @@ static int host_wait(struct pollfd *host, nfds_t n, wait_time t)
     return result;
 }
 
-static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t)
+static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t, const char *api)
 {
     if (!n) {
         struct pollfd wake;
@@ -242,7 +242,7 @@ static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t)
                 result = -RL_ORBIS_EOPNOTSUPP;
                 goto done;
             }
-            fd = rl_orbis_fd_dup(guest[i].fd);
+            fd = rl_orbis_fd_dup(guest[i].fd, api);
             if (fd < 0) {
                 if (errno != EBADF) {
                     result = -rl_orbis_errno_from_host(errno);
@@ -319,7 +319,7 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
         return host_wait(&wake, 0, t);
     const int limit = rl_orbis_fd_limit();
     int span = nd < limit ? nd : limit;
-    while (span > 0 && rl_orbis_fd_visit(span - 1, select_present, NULL) < 0)
+    while (span > 0 && rl_orbis_fd_visit(span - 1, NULL, select_present, NULL) < 0)
         --span;
     for (int i = 0; i < 3; ++i) {
         const int err = select_tail(addr[i], span, nd);
@@ -348,7 +348,7 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
         for (int i = 0; i < 3; ++i)
             if (in[i * width + fd / 8] & bit)
                 wanted |= events[i];
-        const int ref = wanted ? rl_orbis_fd_dup(fd) : -1;
+        const int ref = wanted ? rl_orbis_fd_dup(fd, "select") : -1;
         if (wanted && ref < 0) {
             result = -rl_orbis_errno_from_host(errno);
             goto done;
@@ -431,7 +431,7 @@ int64_t rl_orbis_sys_poll(rl_orbis_call *k, bool ppoll)
 #ifdef _WIN32
     return n ? -RL_ORBIS_ENOSYS : timeout_only(t);
 #else
-    return poll_descriptors(k->a[0], n, t);
+    return poll_descriptors(k->a[0], n, t, ppoll ? "ppoll" : "poll");
 #endif
 }
 

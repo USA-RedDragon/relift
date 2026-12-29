@@ -1071,7 +1071,7 @@ int64_t rl_orbis_sys_fstat(rl_orbis_call *k)
         memcpy(b + 56, sem.change, sizeof sem.change);
         memcpy(b + 104, sem.birth, sizeof sem.birth);
     } else {
-        int h = rl_orbis_fd_dup(fd);
+        int h = rl_orbis_fd_dup(fd, "fstat");
         if (h < 0)
             return -guest_errno(errno);
         e = copy_stat(fd_handle(h), b, false);
@@ -1157,7 +1157,7 @@ static int64_t read_bytes(rl_orbis_call *k, bool positional, const char *api)
         return -named_error(api, "unsupported byte count", RL_ORBIS_EINVAL);
     if (positional && offset > INT64_MAX)
         return -RL_ORBIS_EINVAL;
-    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
+    int h = rl_orbis_fd_dup((int32_t)k->a[0], api);
     if (h < 0)
         return -guest_errno(errno);
     int e = 0;
@@ -1276,7 +1276,7 @@ uint64_t h_sceKernelGetdents(rl_orbis_call *k)
 {
     if ((uint32_t)k->a[2] > INT_MAX)
         return rl_orbis_sce_error(named_error("sceKernelGetdents", "unsupported byte count", RL_ORBIS_EINVAL));
-    int64_t result = rl_orbis_fd_visit((int32_t)k->a[0], read_dirents, k);
+    int64_t result = rl_orbis_fd_visit((int32_t)k->a[0], "getdirentries", read_dirents, k);
     return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
 }
 
@@ -1303,7 +1303,7 @@ static int64_t seek_file(int h, void *dir, void *arg)
 
 uint64_t h_sceKernelLseek(rl_orbis_call *k)
 {
-    int64_t result = rl_orbis_fd_visit((int32_t)k->a[0], seek_file, k);
+    int64_t result = rl_orbis_fd_visit((int32_t)k->a[0], "sceKernelLseek", seek_file, k);
     return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
 }
 

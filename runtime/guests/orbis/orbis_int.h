@@ -40,6 +40,7 @@ const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result);
 const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
+const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_ksem(rl_orbis_call *k, uint32_t nr);
 unsigned rl_orbis_ksem_waiters(int fd);
 typedef struct rl_orbis_ksem_stat {
@@ -51,9 +52,9 @@ bool rl_orbis_ksem_stat_snapshot(int fd, rl_orbis_ksem_stat *out);
 void rl_orbis_proc_file_identity(uint32_t *uid, uint32_t *gid, uint16_t *mode);
 int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */
-int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg);
+int64_t rl_orbis_fd_visit(int fd, const char *api, int64_t (*visit)(int, void *, void *), void *arg);
 /** Takes a private reference to the current descriptor; caller closes it. */
-int rl_orbis_fd_dup(int fd);
+int rl_orbis_fd_dup(int fd, const char *api);
 int64_t rl_orbis_sys_gettimeofday(rl_orbis_call *k);
 int64_t rl_orbis_sys_pread(rl_orbis_call *k);
 int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional);

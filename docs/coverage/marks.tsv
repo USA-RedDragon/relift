@@ -671,7 +671,7 @@ runtime/guests/bbc/machine.c	coverage	bbc/registers	mem.ram.b mem.os mem.sideway
 runtime/guests/orbis/fs.c	coverage	orbis/syscalls	3 4 5 6 41 54 89 90 92 95 120 121 189 209 289 476 478 480
 runtime/guests/orbis/sce_fs.c	coverage	orbis/syscalls	188 475
 runtime/guests/orbis/kernel.c	coverage	orbis/syscalls	1 53 73 75 240 331 340 341 343 346 416 417 442 477
-runtime/guests/orbis/fs.c	coverage	ps5/syscalls	4 5 6 41 54 89 90 92 95 120 121 189 209 289 476 478 480
+runtime/guests/orbis/fs.c	coverage	ps5/syscalls	4 5 6 41 54 89 90 92 95 120 121 189 209 289 476 478 480 687
 runtime/guests/orbis/sce_fs.c	coverage	ps5/syscalls	3 138 188 272 475
 runtime/guests/orbis/kernel.c	coverage	ps5/syscalls	1 53 73 75 240 331 340 341 343 346 416 417 442 477
 runtime/guests/orbis/sce_memory.c	coverage	orbis/syscalls	74 547 572

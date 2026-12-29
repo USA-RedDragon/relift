@@ -9083,6 +9083,123 @@ static void raw_duplicate_contract(bool ps5)
 
 TEST(orbis_ps5_raw_descriptor_duplication) { raw_duplicate_contract(true); }
 TEST(orbis_ps4_raw_descriptor_duplication) { raw_duplicate_contract(false); }
+
+TEST(orbis_ps5_raw_pipe2_bidirectional)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), data = p + 32, out = p + 64;
+    CHECK(p != 0);
+    const uint64_t guard = UINT64_C(0x25c14fe82ba65d37);
+    CHECK(rl_orbis_write(p + 8, &guard, sizeof guard));
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    CHECK(fd[0] >= 3 && fd[0] < 1024 && fd[1] >= 3 && fd[1] < 1024 && fd[0] != fd[1]);
+    CHECK_EQ(rl_orbis_ld64(p + 8), guard);
+    CHECK(raw_io_result(687, UINT64_MAX, 4, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(687, p, 1, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK_EQ(rl_orbis_ld64(p + 8), guard);
+    CHECK(raw_io_result(3, fd[0], out, 2, 0, -RL_ORBIS_EAGAIN));
+    CHECK(rl_orbis_write(data, "abCD", 4));
+    CHECK(raw_io_result(4, fd[0], data, 2, 0, 2));
+    CHECK(raw_io_result(4, fd[1], data + 2, 2, 0, 2));
+    CHECK(raw_io_result(3, fd[0], out, 2, 0, 2));
+    CHECK(raw_io_result(3, fd[1], out + 2, 2, 0, 2));
+    char got[4];
+    CHECK(rl_orbis_read(out, got, sizeof got));
+    CHECK(!memcmp(got, "CDab", sizeof got));
+    CHECK(raw_io_result(687, p, 0x100004, 0, 0, 0));
+    uint32_t next[2];
+    CHECK(rl_orbis_read(p, next, sizeof next));
+    CHECK_EQ(next[0], fd[1] + 1);
+    CHECK_EQ(next[1], next[0] + 1);
+    CHECK(raw_io_result(92, next[0], 1, 0, 0, 1));
+    CHECK(raw_io_result(6, next[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, next[1], 0, 0, 0, 0));
+    CHECK(raw_io_result(41, fd[1], 0, 0, 0, next[0]));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(raw_io_result(3, fd[0], out, 2, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(4, next[0], data + 2, 2, 0, 2));
+    CHECK(raw_io_result(6, next[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(3, fd[0], out, 2, 0, 2));
+    CHECK(rl_orbis_read(out, got, 2));
+    CHECK(!memcmp(got, "CD", 2));
+    CHECK(raw_io_result(3, fd[0], out, 2, 0, 0));
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+
+static uint32_t pipe_control_fd(void)
+{
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
+    uint32_t fd[2];
+    if (!p || !raw_io_result(687, p, 0x100004, 0, 0, 0) || !rl_orbis_read(p, fd, sizeof fd))
+        return UINT32_MAX;
+    return fd[0];
+}
+
+TEST(orbis_ps5_raw_pipe2_fcntl)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint32_t fd = pipe_control_fd();
+    CHECK(fd < 1024);
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 1));
+    CHECK(raw_io_result(92, fd, 2, 0, 0, 0));
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 0));
+    CHECK(raw_io_result(92, fd, 2, 1, 0, 0));
+    CHECK(raw_io_result(92, fd, 0, 23, 0, 23));
+    CHECK(raw_io_result(92, 23, 1, 0, 0, 0));
+    CHECK(raw_io_result(92, fd, 1, 0, 0, 1));
+    CHECK(raw_io_result(92, 23, 3, 0, 0, 6));
+    CHECK(raw_io_result(92, 23, 4, 0, 0, 0));
+    CHECK(raw_io_result(92, fd, 3, 0, 0, 2));
+    CHECK(raw_io_result(92, fd, 4, 4, 0, 0));
+    CHECK(raw_io_result(92, 23, 3, 0, 0, 6));
+    CHECK(raw_io_result(6, 23, 0, 0, 0, 0));
+}
+
+static const char *pipe_expected_stop;
+
+static void raw_pipe_stop_hook(const char *kind, const char *text)
+{
+    (void)kind;
+    _exit(strstr(text, pipe_expected_stop) ? 23 : 24);
+}
+
+static void raw_pipe_named_stop(uint32_t nr, const char *name)
+{
+    const pid_t child = fork();
+    CHECK(child >= 0);
+    if (child == 0) {
+        g_c = boot_profile(NULL, true);
+        if (!g_c)
+            _exit(25);
+        const uint32_t fd = pipe_control_fd();
+        if (fd >= 1024)
+            _exit(26);
+        const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
+        const uint32_t pollfd[2] = { fd, 1 };
+        if (!p || !rl_orbis_write(p, pollfd, sizeof pollfd))
+            _exit(27);
+        pipe_expected_stop = name;
+        rl_orbis_set_stop_hook(raw_pipe_stop_hook);
+        if (nr == 209)
+            (void)raw_io_result(nr, p, 1, 0, 0, 0);
+        else
+            (void)raw_io_result(nr, fd, nr == 92 ? 5 : p, 0, 0, 0);
+        _exit(28);
+    }
+    int status;
+    CHECK_EQ(waitpid(child, &status, 0), child);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 23);
+}
+
+TEST(orbis_ps5_pipe_fstat_stops_by_name) { raw_pipe_named_stop(189, "fstat:"); }
+TEST(orbis_ps5_pipe_poll_stops_by_name) { raw_pipe_named_stop(209, "poll:"); }
+TEST(orbis_ps5_pipe_fcntl_stops_by_command) { raw_pipe_named_stop(92, "fcntl: pipe command 5"); }
+
 #endif
 static void raw_process_call(uint32_t nr, uint64_t a, uint64_t b, bool carry, uint64_t result)
 {
