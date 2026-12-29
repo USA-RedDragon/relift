@@ -110,7 +110,7 @@ fn ps5_sdwa_full_dword_compute_float_clamp() {
             f32::from_bits(v).is_nan()
         }));
     }
-    for control in [0x06062602, 0x06062702, 0x06162602, 0x06064602] {
+    for control in [0x06062602, 0x06062702, 0x06162602] {
         let p = Isa::Ps5
             .decode_all(&prog(&[vec![0x10140ef9, control]]))
             .unwrap();
@@ -122,6 +122,52 @@ fn ps5_sdwa_full_dword_compute_float_clamp() {
         if control != 0x06062602 {
             assert!(Isa::Ps5.lower(&p, &o).is_err());
         }
+    }
+}
+
+#[test]
+fn ps5_sdwa_compute_mul_double_scales_the_flushed_fp32_product() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vec![0x1014_0ef9, 0x0606_4602]]))
+        .unwrap();
+    let module = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&module);
+    let module = Module::parse(&module);
+    for (a, b, expected) in [
+        (0xbf00_0000, 0x3f40_0000, 0xbf40_0000),
+        (0x0080_0000, 0x3f00_0001, 0),
+        (0x8080_0000, 0x3f00_0001, 0),
+        (0x8000_0000, 0x3f80_0000, 0),
+        (0x7f7f_ffff, 0x3f80_0000, 0x7f80_0000),
+        (0x7f80_0000, 0, 0xffc0_0000),
+        (0x7f80_0012, 0x3f80_0000, 0x7f80_0012),
+        (0x7fc0_0011, 0x7f80_0012, 0x7fc0_0011),
+    ] {
+        let mut w = Wave::new();
+        w.splat(2, a);
+        w.splat(7, b);
+        assert_eq!(run_module(&module, &w).v[10], [expected; 32]);
+    }
+    for invalid in [0x0606_6602, 0x0686_4602, 0x0616_4602, 0x0606_4702] {
+        let bad = Isa::Ps5
+            .decode_all(&prog(&[vec![0x1014_0ef9, invalid]]))
+            .unwrap();
+        assert!(Isa::Ps5.lower(&bad, &o).is_err());
+    }
+    for mode in [
+        Options {
+            ieee: true,
+            ..o.clone()
+        },
+        Options {
+            float_mode: 0xf0,
+            ..o
+        },
+    ] {
+        assert!(Isa::Ps5.lower(&p, &mode).is_err());
     }
 }
 

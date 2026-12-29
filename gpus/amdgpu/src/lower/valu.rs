@@ -1662,6 +1662,14 @@ impl Tx {
             && !self.ieee
             && !self.output_denorm
             && self.compute_sdwa_dx10_clamp.is_some();
+        let sdwa_double = i.isa == crate::Isa::Ps5
+            && self.stage == super::Stage::Compute
+            && self.flush
+            && !self.ieee
+            && !self.output_denorm
+            && enc == "VOP2_VOP_SDWA"
+            && name == "V_MUL_F32"
+            && bits & 0xffff_ff00 == 0x0606_4600;
         let half_scale = self.flush
             && !self.ieee
             && destination
@@ -1669,7 +1677,7 @@ impl Tx {
             && get("OMOD") == 3;
         if destination
             && (unused == 3
-                || (get("OMOD") != 0 && !half_scale)
+                || (get("OMOD") != 0 && !half_scale && !sdwa_double)
                 || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
@@ -1959,7 +1967,7 @@ impl Tx {
                     } else {
                         zero
                     };
-                    let mut r = if sdwa_clamp {
+                    let mut r = if sdwa_clamp || sdwa_double {
                         let a = t.flush_bits(x[0]);
                         let b = t.flush_bits(x[1]);
                         let opcode = if name == "V_ADD_F32" {
@@ -1994,6 +2002,14 @@ impl Tx {
                             t.dx10_clamp
                         };
                         r = t.unit_clamp(r, dx10 == Some(true));
+                    }
+                    if sdwa_double {
+                        let minus_zero = t.testk(op::I_EQUAL, r, 0x8000_0000);
+                        let value = t.sel(minus_zero, zero, r);
+                        let two = t.cu(0x4000_0000);
+                        let scaled = t.farith(op::F_MUL, value, two);
+                        let nan = t.is_nan(value);
+                        r = t.sel(nan, value, scaled);
                     }
                     if half_scale {
                         let half = t.cu(0x3f00_0000);
