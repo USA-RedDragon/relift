@@ -516,18 +516,18 @@ These rows remain open until a running guest reaches every documented behavior. 
 
 | Row | What would settle it |
 | --- | --- |
-| `sdmmc.reg.fifo16` | Independent bank-turnover evidence as the guest consumes or fills the first halfword block while the second block is pending. Reading the FIFO changes it; do not use the passive ROM group. |
-| `sdmmc.reg.fifo32` | Independent FIFO32 staging, refill, preload, full/empty and drain observations while the underlying 16-bit banks progress. No passive FIFO reads. |
-| `sdmmc.ndma` | Independent mode-08h DRQ cadence, including request rearming while the next card block and prior guest block are distinct, with byte-exact RAM results. |
-| `sdmmc.card.regs` | Authored clear card profile and exhaustive CID/CSD/OCR/RCA/SCR/CSR data, state and clear-on-read results. |
-| `sdmmc.emmc` | Published clear synthetic eMMC profile defining byte/sector addressing, block sizing, mode/bus transitions, and documented non-protected commands. |
-| `sdmmc.emmc.extcsd` | Public field/reset/access semantics for that profile and exact read, write, set, clear and denied-field effects; no console storage access. |
+| `sdmmc.reg.fifo16` | On a separately approved probe with exclusive TMIO0 ownership, a two-block read from authored removable media could show halfword order, RXRDY, and read-side bank turnover while the prior block is still pending. It cannot show TXRQ, write-bank preload, or write-side backpressure. No passive FIFO reads; a read consumes data. |
+| `sdmmc.reg.fifo32` | The same external-card read could show word order, FIFO32 full/empty and block-count changes across the bank boundary. It cannot show write staging, preload, or write-side timing. Do not run against the report card while it is mounted. |
+| `sdmmc.ndma` | A separately approved external-card read into owned RAM could show mode-08h receive requests and rearming across two blocks, with RAM guards and byte-exact payloads. This requires actively arming DMA and cannot measure the transmit request cadence. Passive reads do not show a request edge. |
+| `sdmmc.card.regs` | [SD Physical Layer Simplified Specification v2.00](https://users.ece.utexas.edu/~valvano/EE345M/SD_Physical_Layer_Spec.pdf) §4.10.1 and §§5.1–5.4, 5.6 define the external-card registers, including distinct state, previous-command and clear-on-read status lifetimes. `sdmmc.c:csr` currently clears every latched error together. The complete row also needs a generation-specific, clear synthetic MMC register profile and exact guest-visible responses for both media. No real CID or serial. |
+| `sdmmc.emmc` | An external SD read cannot establish internal MMC CMD1/CMD3/CMD6 negotiation, selected bus modes, byte/sector addressing transitions, or command responses. A published profile for the DSi-era MMC generation and a lifted guest on synthetic clear media are needed; no internal-storage probe is proposed. |
+| `sdmmc.emmc.extcsd` | An external SD read cannot establish MMC EXT_CSD. The missing evidence is generation-specific field/reset/access rules and exact read, write, set, clear and denied-field effects on synthetic clear media. An isolated read could not establish those state changes; no internal-storage probe is proposed. |
 | `wifi.sdio.irq` | Independent Data1 and controller IRQ ordering, current state, masking and coincident line transitions; passive readback cannot produce a test event. |
 | `wifi.sdio.ndma` | Independent mode-09h request cadence and rearming across finite/zero-count byte and block transfers, with exact payload. |
 | `wifi.mbox` | Independent mailbox framing, padding, lookahead, alternate mailbox and overrun/underrun lifetimes, not only synthetic MBOX0 boot traffic. |
 | `wifi.htc` | Device-side endpoint allocation and release, credit return across queued frames, and reset/reconnect behavior independently of the host client. |
 | `wifi.wmi.ready` | Device-side effects of startup configuration, including error mask, debug policy and heartbeat timeout; receiving Ready alone does not cover setup. |
-| `wifi.net.host` | Opt-in 127.0.0.1-only transport; run two lifted guests bidirectionally and verify exact payloads, admission, disabled and peer-death behavior. No radio. |
+| `wifi.net.host` | Opt-in loopback is a first step only. The full row needs bidirectional guest frames over a real host-network path to another machine, plus exact payload, admission, disabled and peer-death checks. Ask for a user decision before enabling any non-loopback access. No physical radio is required. |
 | `i2c.camera.init` | DSi reset/wake/PLL/refresh ordering with independent completion signals. The public HTC MT9V113 driver polls completion but does not establish DSi transition timing. |
 | `i2c.camera.sysctl` | Defined divider/lock, reset and downstream clock effects rather than register readback, on both sensors. |
 | `i2c.camera.core` | Known R/W and grouped-parameter latch rules, plus gain, mirror, binning and geometry effects on an internal pattern; do not collect images. |
