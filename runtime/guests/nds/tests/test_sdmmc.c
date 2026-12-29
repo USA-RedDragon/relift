@@ -210,6 +210,65 @@ static void emmc_init(ndst *t)
     cmd(t, 7, 1u << 16);
 }
 
+TEST(sdsc_cmd16_limits_reads_to_the_card_block_length)
+{
+    ndst *t = machine(true);
+    ramdev *disk = ram(8192, false);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &disk->b), 0);
+    CHECK_EQ(sd_init(t) & (1u << 30), 0u);
+    CHECK_EQ(cmd(t, 16, 4) & RESPEND, RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 29), 0u);
+    CHECK_EQ(cmd(t, 17, 508) & (RESPEND | RXRDY), RESPEND | RXRDY);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0xFDFCu);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0xFFFEu);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0u);
+    CHECK_EQ(status(t) & DATAEND, DATAEND);
+    CHECK_EQ(cmd(t, 16, 513) & RESPEND, RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 29), 1u << 29);
+    CHECK_EQ(cmd(t, 17, 510) & (RESPEND | RXRDY), RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 30), 1u << 30);
+    w7(t, SD(0x26), 2, 4);
+    w7(t, SD(0x08), 2, 0x100);
+    w7(t, SD(0x0A), 2, 2);
+    CHECK_EQ(cmd(t, 18, 508) & (RESPEND | RXRDY), RESPEND | RXRDY);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0xFDFCu);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0xFFFEu);
+    advance(t, 20000);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x0807u);
+    CHECK_EQ(r7(t, SD(0x30), 2), 0x0A09u);
+    CHECK_EQ(status(t) & DATAEND, DATAEND);
+}
+
+TEST(sdsc_without_partial_writes_rejects_short_cmd24_and_cmd25)
+{
+    ndst *t = machine(true);
+    ramdev *disk = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &disk->b), 0);
+    CHECK_EQ(sd_init(t) & (1u << 30), 0u);
+    CHECK_EQ(cmd(t, 16, 16) & RESPEND, RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 29), 0u);
+    w7(t, SD(0x26), 2, 16);
+    for (unsigned idx = 24; idx <= 25; idx++) {
+        CHECK_EQ(cmd(t, idx, 512) & (RESPEND | TXRQ), RESPEND);
+        CHECK_EQ(resp(t, 0) & (1u << 29), 1u << 29);
+        CHECK_EQ(disk->write_calls, 0u);
+    }
+    CHECK_EQ(cmd(t, 16, 512) & RESPEND, RESPEND);
+    w7(t, SD(0x26), 2, 512);
+    CHECK_EQ(cmd(t, 24, 514) & (RESPEND | TXRQ), RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 30), 1u << 30);
+    CHECK_EQ(cmd(t, 24, 512) & (RESPEND | TXRQ), RESPEND | TXRQ);
+    for (unsigned i = 0; i < 256; i++)
+        w7(t, SD(0x30), 2, 0xBA00u | i);
+    advance(t, 20000);
+    CHECK_EQ(status(t) & DATAEND, DATAEND);
+    CHECK_EQ(disk->write_calls, 1u);
+    CHECK_EQ(get16(disk->data + 512), 0xBA00u);
+    CHECK_EQ(get16(disk->data + 1022), 0xBAFFu);
+    CHECK_EQ(get16(disk->data + 510), 0u);
+    CHECK_EQ(get16(disk->data + 1024), 0u);
+}
+
 TEST(sd_general_commands_observe_card_state_and_address)
 {
     ndst *t = machine(true);

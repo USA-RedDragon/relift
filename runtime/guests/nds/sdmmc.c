@@ -173,6 +173,10 @@ static void put_text(uint8_t reg[16], unsigned hi, const char *t)
 
 static uint64_t sectors(const nds_sdcard *c) { return c->dev ? c->dev->sectors : 0; }
 
+static unsigned card_csd_block_shift(const nds_sdcard *c) { return (sectors(c) >> 9) > 4096 ? 10 : 9; }
+
+static bool sdsc(const nds_sdcard *c) { return !c->mmc && !c->block; }
+
 /**
  * @brief The card's CID: relift's own identity, not a real card's. SD: manufacturer 00h, OEM "RL", product "RLSD1",
  * revision 1.0, serial 1, made 2026-12. MMC: manufacturer 00h, BGA, OEM 00h, product "RELIFT", revision 1.0, serial 1.
@@ -222,12 +226,8 @@ static void csd(const nds_sdcard *c, uint8_t r[16])
         } else {
             put_bits(r, 79, 1, 1);
         }
-        unsigned bl = 9, mult = 7;
-        uint64_t blocks = n;
-        if (blocks >> 9 > 4096) {
-            bl = 10;
-            blocks /= 2;
-        }
+        unsigned bl = card_csd_block_shift(c), mult = 7;
+        uint64_t blocks = n >> (bl - 9);
         for (mult = 0; mult < 7 && (blocks >> (mult + 2)) > 4096; mult++)
             ;
         uint64_t cs = blocks >> (mult + 2);
@@ -309,6 +309,16 @@ static bool in_range(const nds_sdcard *c, uint64_t addr, uint32_t len)
 {
     uint64_t bytes = sectors(c) * 512u;
     return c->block ? addr < sectors(c) : addr + len <= bytes;
+}
+
+static uint32_t sdsc_access_error(const nds_sdcard *c, uint64_t addr, uint32_t len, bool reading)
+{
+    if (!in_range(c, addr, len))
+        return CSR_OUT_OF_RANGE;
+    if (!reading)
+        return len != 512 ? CSR_BLOCK_LEN : addr % 512 != 0 ? CSR_ADDRESS : 0;
+    unsigned size = 1u << card_csd_block_shift(c);
+    return addr % size + len > size ? CSR_ADDRESS : 0;
 }
 
 /** @brief The SD card's switch function status (CMD6, 64 bytes): 100 mA, group 1 with default and high speed. */
@@ -536,18 +546,25 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             break;
         bool rd = idx < 24, multi = idx == 18 || idx == 25;
         uint32_t len = s->blklen16 ? s->blklen16 : 0x200;
-        if (!in_range(c, arg, len))
-            c->errors |= c->block ? CSR_OUT_OF_RANGE : CSR_ADDRESS;
-        else if (!rd && c->dev->readonly)
-            c->errors |= CSR_WP;
+        uint32_t access_error;
+        if (sdsc(c)) {
+            len = c->blocklen;
+            access_error = sdsc_access_error(c, arg, len, rd);
+        } else {
+            access_error = in_range(c, arg, len) ? 0 : c->block ? CSR_OUT_OF_RANGE : CSR_ADDRESS;
+        }
+        if (!access_error && !rd && c->dev->readonly)
+            access_error = CSR_WP;
+        c->errors |= access_error;
         uint32_t errs = c->errors;
         resp32(s, csr(c));
-        if (errs & (CSR_OUT_OF_RANGE | CSR_ADDRESS | CSR_WP))
+        if (errs & (CSR_OUT_OF_RANGE | CSR_ADDRESS | CSR_BLOCK_LEN | CSR_WP))
             return;
         c->state = rd ? ST_DATA : ST_RCV;
         if (!rd)
             c->written = 0;
         data_begin(s, n, rd, multi ? ((s->stop & 0x100) ? s->blkcnt16 : 0) : 1, arg);
+        s->len = len;
         if (multi && (s->stop & 0x100) && !s->blkcnt16)
             s->left = 0x10000;
         return;
@@ -573,6 +590,13 @@ static bool read_block(rl_nds *m)
     nds_sdcard *c = &s->card[s->xcard];
     s->emmc_block = false;
     if (!s->regdata) {
+        if (sdsc(c)) {
+            uint32_t error = sdsc_access_error(c, s->addr, s->len, true);
+            if (error) {
+                c->errors |= error;
+                return false;
+            }
+        }
         uint8_t sec[1024];
         uint64_t byte = c->block ? s->addr * 512u : s->addr;
         uint64_t lba = byte / 512u;
