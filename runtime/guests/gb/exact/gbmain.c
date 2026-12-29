@@ -131,7 +131,7 @@ static uint8_t *read_file(const char *path, size_t *n) { return read_stream(fope
 
 static void save_now(host *H)
 {
-    if (H->flash.path[0] &&
+    if (H->flash.path[0] && (H->flash.writable || !H->flash.pending) &&
         !rl_gb_flash_flush(&H->flash, rlgbd_flash_take_dirty(H->h), H->h, rlgbd_flash_export))
         rl_log(RL_LOG_WARN, "gb", "could not write the save %s", H->flash.path);
     if (!H->save || !*H->save)

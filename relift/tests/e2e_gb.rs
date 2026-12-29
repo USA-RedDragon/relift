@@ -973,12 +973,21 @@ fn lifted_mbc6_flash_reloads_without_changing_battery_bytes() {
         .read_exact(&mut ready)
         .unwrap();
     assert_eq!(ready, [b'x']);
-    let blocked = run(" serial N");
+    let mut long = args;
+    long[4] = "601";
+    let blocked = check(
+        relift_proc::command(&executable)
+            .args(long)
+            .env("XDG_DATA_HOME", &user_data)
+            .output()
+            .unwrap(),
+        " serial N",
+    );
     let old_while_locked = fs::read(&flash).unwrap();
     owner.kill().unwrap();
     assert!(!owner.wait().unwrap().success());
     assert!(
-        blocked.contains("could not write the save") && blocked.contains("mbc6.flash"),
+        blocked.matches("could not write the save").count() == 1 && blocked.contains("mbc6.flash"),
         "{blocked}"
     );
     assert_eq!(old_while_locked, erased, "contender changed the owner file");

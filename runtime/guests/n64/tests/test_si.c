@@ -366,11 +366,46 @@ TEST(n64_transfer_pak_mbc6_loads_shared_cartridge_flash)
     CHECK_EQ(out[0x17], 0x6C);
 }
 
+static void program_mbc6(mach *t)
+{
+    uint8_t out[33];
+    transfer_write(t, 0xCC00, 1, false);
+    transfer_write(t, 0xD000, 1, false);
+    transfer_write(t, 0xE000, 1, false);
+    transfer_write(t, 0xE800, 8, false);
+    transfer_write(t, 0xF000, 2, false);
+    transfer_write(t, 0xF800, 8, false);
+    transfer_write(t, 0xA000, 1, false);
+    static const struct { unsigned addr; uint8_t value; } cycle[] = {
+        {0xF555, 0xAA}, {0xCAAA, 0x55}, {0xF555, 0xA0}, {0xC037, 0x6C}, {0xC037, 0}, {0xC000, 0xF0},
+    };
+    for (size_t i = 0; i < sizeof cycle / sizeof *cycle; ++i)
+        rl_n64_pak_write(t->m, 0, cycle[i].addr, &cycle[i].value, 1);
+    transfer_read(t, 0xC020, out);
+    CHECK_EQ(out[0x16], 0xFF);
+    CHECK_EQ(out[0x17], 0x6C);
+}
+
+TEST(n64_transfer_pak_mbc6_non_owner_does_not_retry)
+{
+    mach owner, reader;
+    char rom[512], save[512];
+    int n = snprintf(save, sizeof save, "%s/n64-tpak-reader", t_tmpdir());
+    CHECK(n > 0 && (size_t)n < sizeof save);
+    transfer_mapper_new(&owner, rom, 0x20, 2, 3);
+    transfer_mapper_new(&reader, rom, 0x20, 2, 3);
+    program_mbc6(&reader);
+    CHECK_EQ(rl_n64_save_write(reader.m, save), 0);
+    CHECK(!rl_n64_save_dirty(reader.m));
+    CHECK_EQ(rl_n64_save_poll(reader.m, save, 0), 0);
+    mach_free(&reader);
+    transfer_mapper_free(&owner, rom);
+}
+
 TEST(n64_transfer_pak_mbc6_flash_dirty_is_independent_of_battery)
 {
     mach t;
     char rom[512], root[512], flash[768], save[512], legacy[768], digest[65];
-    uint8_t out[33];
     transfer_mapper_new(&t, rom, 0x20, 2, 3);
     CHECK_EQ(rl_data_sha256_file(rom, digest), 0);
     CHECK(rl_settings_user_dir(root, sizeof root, "relift"));
@@ -380,21 +415,7 @@ TEST(n64_transfer_pak_mbc6_flash_dirty_is_independent_of_battery)
     CHECK(n > 0 && (size_t)n < sizeof save);
     n = snprintf(legacy, sizeof legacy, "%s.p1.%s.tpk", save, digest);
     CHECK(n > 0 && (size_t)n < sizeof legacy);
-    transfer_write(&t, 0xCC00, 1, false);
-    transfer_write(&t, 0xD000, 1, false);
-    transfer_write(&t, 0xE000, 1, false);
-    transfer_write(&t, 0xE800, 8, false);
-    transfer_write(&t, 0xF000, 2, false);
-    transfer_write(&t, 0xF800, 8, false);
-    transfer_write(&t, 0xA000, 1, false);
-    static const struct { unsigned addr; uint8_t value; } cycle[] = {
-        {0xF555, 0xAA}, {0xCAAA, 0x55}, {0xF555, 0xA0}, {0xC037, 0x6C}, {0xC037, 0}, {0xC000, 0xF0},
-    };
-    for (size_t i = 0; i < sizeof cycle / sizeof *cycle; ++i)
-        rl_n64_pak_write(t.m, 0, cycle[i].addr, &cycle[i].value, 1);
-    transfer_read(&t, 0xC020, out);
-    CHECK_EQ(out[0x16], 0xFF);
-    CHECK_EQ(out[0x17], 0x6C);
+    program_mbc6(&t);
     CHECK(rl_n64_save_dirty(t.m));
     CHECK(rl_n64_save_write(t.m, save) >= 0);
     CHECK(!rl_n64_save_dirty(t.m));
