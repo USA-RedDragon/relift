@@ -397,6 +397,7 @@ pub fn analyze_disks(
     }
     let mut d = Driver::new(Image { src: &src, segs });
     d.start(entry, &taken, &prologues)?;
+    d.add_tlb_aliases();
     d.reject_data();
     stats.runs = d.nruns;
     stats.rejected = d.rejected.len() as u32;
@@ -494,6 +495,45 @@ impl<'a> Driver<'a> {
             self.drain();
         }
         Ok(())
+    }
+
+    fn add_tlb_aliases(&mut self) {
+        let targets: BTreeSet<_> = self
+            .runs()
+            .flat_map(|(_, r)| r.mapped.iter().copied())
+            .collect();
+        let original = self.image.segs.len();
+        for (page, physical, addr) in targets.into_iter().take(256) {
+            let Some(source) = self.image.segs[..original].iter().find(|s| {
+                s.origin == SegmentOrigin::Boot
+                    && s.offset_of(physical + 0xffc, true).is_some()
+                    && s.offset_of(physical, true).is_some()
+            }) else {
+                continue;
+            };
+            let Some(rel) = source.offset_of(physical, true) else {
+                continue;
+            };
+            let seg = Segment {
+                source: source.source,
+                offset: source.offset + rel,
+                len: 0x1000,
+                link: Some(page),
+                origin: SegmentOrigin::Tlb { physical },
+            };
+            let id = self.image.segs[original..]
+                .iter()
+                .position(|s| *s == seg)
+                .map_or_else(
+                    || {
+                        self.image.segs.push(seg);
+                        self.image.segs.len() - 1
+                    },
+                    |i| original + i,
+                );
+            self.root((id as u32, addr), Origin::Call);
+        }
+        self.drain();
     }
 
     fn root(&mut self, l: Loc, origin: Origin) {
@@ -699,6 +739,9 @@ impl<'a> Driver<'a> {
             }
         }
         for (i, s) in segs.iter().enumerate() {
+            if matches!(s.origin, SegmentOrigin::Tlb { .. }) {
+                continue;
+            }
             let w = &words[self.image.src.index(s.source)];
             let a = s.offset as usize / 4;
             let n = s.len as usize / 4;

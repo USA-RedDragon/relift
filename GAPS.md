@@ -465,13 +465,12 @@ Public descriptions and emulator implementations do not substitute for unreporte
 - `joybus:0x13.gb` — Read GB (64GB cable). **Console:** Need an existing genuine endpoint trace for ID/reset and empty, ready, partial/error 0x13 reads, mapping the two request bytes, 32-byte data/padding, check byte and turnaround. N64brew lists the 3/33-byte guest shape and cites the Mario Artist emulator-side instrumentation, which injects scripted responses, not captured hardware replies. Do not route the 64GB Cable code as Randnet keyboard or ordinary Transfer Pak reads. [Reference](<https://n64brew.dev/wiki/Joybus_Protocol#0x13_-_Read_from_Game_Boy_Pak>).
 - `joybus:0x14.gb` — Write GB (64GB cable). **Console:** Need an existing genuine endpoint trace for accepted and rejected 0x14 writes, addressing, 32-byte queueing or side effects, returned check byte, backpressure and turnaround. Guest-side Project64 instrumentation confirms 35/1 bytes but reuses a game-derived check byte and synthesizes endpoint replies. Public pak analogy is sufficient to specify a candidate interface, not actual device behavior. [Reference](<https://n64brew.dev/wiki/Joybus_Protocol#0x14_-_Write_to_Game_Boy_Pak>).
 
-#### TLB-mapped code discovery (small investigation)
+#### TLB-mapped code discovery
 
-- Missing: the analyzer derives segments from boot, copies and PI DMA and treats an abstract TLB miss as unknown memory. It does not establish that a copied segment is executable at a TLB alias installed by guest code.
-- Why: an entry reached only through that alias can be missed despite runtime TLB support.
-- Where: `guests/n64/analyze/src/analysis.rs`, `guests/n64/analyze/src/eval.rs`, `runtime/cpus/mips`.
-- Read first: segment lookup and runtime TLB translation.
-- Verify: a synthetic ROM that installs a TLB entry and calls the same RDRAM instructions through the alias; require zero missed code and the correct exception without the entry.
+- Supported subset: a constant indexed 4 KiB mapping discovered within a function can nominate boot-backed RDRAM code for static compilation at its virtual PC. The runner checks the live translation and exact backing words before a lifted block executes; remapping never recompiles guest code at runtime.
+- Missing: discovery through copies, PI DMA, arbitrary guest-built mappings and non-4-KiB mappings. Page-crossing delay slots and load-delay timing across a computed mapped transfer are outside this proof. A mapped address with no lifted entry still stops at dispatch; this is not general instruction-fetch exception coverage.
+- Where: `guests/n64/analyze/src/analysis.rs`, `guests/n64/guest/src/frontend.rs`, `runtime/guests/n64/run/cpu.c`.
+- Verify: `fixed_tlb_alias_executes_at_virtual_pc` asserts distinct virtual link and return semantics against a direct control; the stale-code and fault fixtures separate changed backing bytes, changed physical page, invalid entry and ASID mismatch.
 
 ### Nintendo DS (`nds`)
 

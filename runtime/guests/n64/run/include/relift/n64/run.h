@@ -62,5 +62,10 @@ RL_RUNTIME_API void rl_n64_cp0_break(rl_ctx *c);
 RL_RUNTIME_API int rl_n64_cp0_sync(rl_ctx *c, uint8_t *mem, uint64_t next);
 /** @brief TLBR (0), TLBWI (1), TLBWR (2) or TLBP (3), after the block's register writes. Returns RL_OK. */
 RL_RUNTIME_API int rl_n64_tlb(rl_ctx *c, uint8_t *mem, uint32_t op);
+/** @brief Validates the active instruction translation and the lifted words. */
+RL_RUNTIME_API bool rl_n64_tlb_fetch_mismatch(rl_ctx *c, uint64_t pc, uint32_t expected,
+                                            uint32_t word, uint32_t slot, uint32_t len);
+/** @brief Raises the architected translation fault, or stops on unsupplied code. */
+RL_RUNTIME_API int rl_n64_tlb_fetch_fail(rl_ctx *c, uint64_t pc);
 
 #endif

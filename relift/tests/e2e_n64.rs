@@ -892,6 +892,146 @@ fn vru_read_without_a_result_source_stops_the_lifted_guest() {
     );
 }
 
+fn fixed_tlb_fixture(dest: u32, after_call: &[u32]) -> Vec<u8> {
+    let mtc0 = |rt, rd: u16| i(0x10, 4, rt, rd << 11);
+    let mut image = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    image[0x1000..0x3000].fill(0);
+    let mut boot = vec![
+        mtc0(0, 12),
+        lui(T1, 0x0040),
+        mtc0(T1, 10),
+        ori(T2, 0, 0x009F),
+        mtc0(T2, 2),
+        ori(T2, 0, 1),
+        mtc0(T2, 3),
+        mtc0(0, 5),
+        mtc0(0, 0),
+        0x4200_0002,
+        lui(T0, 0xA034),
+        lw(T3, 0, T1),
+        lui(T4, 0x340D),
+        ori(T4, T4, 0x245A),
+        bne(T3, T4, 6),
+        NOP,
+        sw(T3, 0, T0),
+        lui(T2, (dest >> 16) as u16),
+        ori(T2, T2, dest as u16),
+        T2 << 21 | RA << 11 | 9,
+        NOP,
+    ];
+    boot.extend_from_slice(after_call);
+    boot.extend([bne(T0, 0, -1), NOP]);
+    let target = [
+        ori(T5, 0, 0x245A),
+        RA << 21 | T6 << 11 | 0x21,
+        i(1, 0, 17, 5),
+        NOP,
+        sw(T5, 4, T0),
+        sw(RA, 8, T0),
+        jr(T6),
+        NOP,
+        jr(RA),
+        NOP,
+    ];
+    for (offset, words) in [(0x1000, boot.as_slice()), (0x2000, target.as_slice())] {
+        for (k, word) in words.iter().enumerate() {
+            let at = offset + 4 * k;
+            image[at..at + 4].copy_from_slice(&word.to_be_bytes());
+        }
+    }
+    image
+}
+
+#[test]
+fn fixed_tlb_alias_executes_at_virtual_pc() {
+    for (dest, name) in [
+        (0x8000_2000, "tlb-proof-direct"),
+        (0x0040_0000, "tlb-proof-alias"),
+    ] {
+        let image = fixed_tlb_fixture(dest, &[]);
+
+        let Some((root, host)) = build(name, &image, &[]) else {
+            return;
+        };
+        let dump = root.join("dump");
+        let out = relift_proc::command(host.join("sample"))
+            .args([
+                "--headless",
+                "--no-audio",
+                "--frames",
+                "1",
+                "--stats",
+                "--dump",
+            ])
+            .arg(&dump)
+            .env("RELIFT_REPORT_DIR", root.join("reports"))
+            .output()
+            .expect("authored cartridge runs");
+        let err = String::from_utf8_lossy(&out.stderr);
+        println!("target={dest:#010x} exit={:?}\n{err}", out.status.code());
+        assert!(
+            out.status.success(),
+            "mapped call at {dest:#010x} did not execute\n{err}"
+        );
+        let ram = std::fs::read(dump.with_extension("rdram")).expect("RDRAM dump");
+        assert_eq!(&ram[0x34_0000..0x34_0004], &[0x34, 0x0D, 0x24, 0x5A]);
+        assert_eq!(&ram[0x34_0004..0x34_0008], &[0, 0, 0x24, 0x5A]);
+        assert_eq!(&ram[0x34_0008..0x34_000C], &(dest + 16).to_be_bytes());
+    }
+}
+
+#[test]
+fn fixed_tlb_alias_rejects_stale_native_code() {
+    let dest = 0x0040_0000;
+    for (remap, name) in [(true, "tlb-proof-remap"), (false, "tlb-proof-mutate")] {
+        let mut after_call = vec![ori(T4, 0, 0x245A), bne(T5, T4, -1), NOP, ori(T5, 0, 0)];
+        if remap {
+            after_call.extend([
+                ori(T4, 0, 0x00DF),
+                sw(T4, 12, T0),
+                lw(T4, 12, T0),
+                NOP,
+                i(0x10, 4, T4, 2 << 11),
+                0x4200_0002,
+                lw(T3, 0x100, T1),
+                ori(T4, 0, 0x1166),
+                bne(T3, T4, -1),
+                NOP,
+            ]);
+        } else {
+            after_call.extend([lui(T4, 0xA000), sw(0, 0x2000, T4)]);
+        }
+        after_call.extend([lui(T2, 0x0040), T2 << 21 | RA << 11 | 9, NOP]);
+        let mut image = fixed_tlb_fixture(dest, &after_call);
+        if remap {
+            image.copy_within(0x2000..0x2028, 0x3000);
+            image[0x3100..0x3104].copy_from_slice(&0x1166u32.to_be_bytes());
+        }
+        let Some((root, host)) = build(name, &image, &[]) else {
+            return;
+        };
+        let out = relift_proc::command(host.join("sample"))
+            .args(["--headless", "--no-audio", "--frames", "1", "--stats"])
+            .env("RELIFT_REPORT_DIR", root.join("reports"))
+            .output()
+            .expect("authored cartridge runs");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{name}: {err}");
+        assert!(
+            err.contains("mapped code at 0x00400000 no longer matches the lifted run"),
+            "{name}: {err}"
+        );
+        assert!(err.contains("r13 0000000000000000"), "{name}: {err}");
+        if remap {
+            assert!(err.contains("r11 0000000000001166"), "{name}: {err}");
+        }
+        assert!(err.contains("interpreted 0"), "{name}: {err}");
+    }
+}
+
 #[test]
 fn the_call_trace_exists_only_in_builds_that_ask_for_it() {
     let r = rom();

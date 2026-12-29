@@ -176,6 +176,8 @@ typedef struct rl_n64_code {
     uint64_t hash;
     /** @brief Exact static GPR/FPR dependency bits, one mask per linked word, or NULL. */
     const uint64_t *load_reads;
+    /** @brief The mapped physical start plus one, or zero for a direct run. */
+    uint32_t mapped_base;
 } rl_n64_code;
 
 /** @brief Counters for --stats and tests. */
@@ -620,6 +622,11 @@ RL_RUNTIME_API void rl_n64_code_written(rl_n64 *m, uint32_t paddr, uint32_t len)
 RL_RUNTIME_API void rl_n64_code_sp_written(rl_n64 *m, uint32_t offset, uint32_t len);
 /** @brief The function in SP memory's own dispatch slot of kseg1 address pc (code the boot runs there), or NULL. */
 RL_RUNTIME_API rl_fn rl_n64_code_sp_slot(rl_n64 *m, uint64_t pc);
+/** @brief Finds an AOT entry for a mapped PC without populating the flat dispatch table. */
+RL_RUNTIME_API rl_fn rl_n64_code_mapped(rl_n64 *m, uint64_t pc, uint64_t physical);
+/** @brief Checks the current backing bytes for one compiled block. */
+RL_RUNTIME_API bool rl_n64_code_fetch_matches(const rl_n64 *m, uint32_t physical, uint32_t word,
+                                             uint32_t slot, uint32_t len);
 
 /**
  * @brief The game's id for its settings: the cartridge id and region (0x3C, 3 bytes) as n64-<ID>, from a big-endian

@@ -218,10 +218,75 @@ pub(crate) fn mask(w: u32) -> u128 {
 /// run tracks for writes.
 pub(crate) const FRAME_WORDS: i32 = 64;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Mapping {
+    operands: [Option<u32>; 5],
+    installed: Option<(u32, [u32; 2])>,
+}
+
+impl Mapping {
+    pub(crate) fn step(&mut self, word: u32, regs: &[Abs; SLOTS]) {
+        if word >> 26 != 16 {
+            return;
+        }
+        match word >> 21 & 31 {
+            4 if word & 0x7ff == 0 => {
+                let index = match word >> 11 & 31 {
+                    0 => 0,
+                    2 => 1,
+                    3 => 2,
+                    5 => 3,
+                    10 => 4,
+                    _ => return,
+                };
+                self.operands[index] = regs[(word >> 16 & 31) as usize].k32();
+            }
+            16 if word == 0x4200_0002 => {
+                self.installed = match self.operands {
+                    [Some(0..=31), Some(even), Some(odd), Some(0), Some(hi)]
+                        if hi < 0x8000_0000 && hi & 0x1f00 == 0 =>
+                    {
+                        Some((hi & !0x1fff, [even, odd]))
+                    }
+                    _ => None,
+                };
+            }
+            0 | 1 => {}
+            _ => *self = Self::default(),
+        }
+    }
+
+    pub(crate) fn page(self, target: u32) -> Option<(u32, u32)> {
+        let (pair, lo) = self.installed?;
+        if target & !0x1fff != pair || target & 3 != 0 {
+            return None;
+        }
+        let pte = lo[((target >> 12) & 1) as usize];
+        if pte & 2 == 0 || pte >= 0x2_0000 {
+            return None;
+        }
+        Some((target & !0xfff, pte >> 6 << 12))
+    }
+
+    fn intersect(&mut self, other: Self) -> bool {
+        let before = *self;
+        for (slot, value) in self.operands.iter_mut().zip(other.operands) {
+            if *slot != value {
+                *slot = None;
+            }
+        }
+        if self.installed != other.installed {
+            self.installed = None;
+        }
+        *self != before
+    }
+}
+
 /// The abstract machine state at one instruction.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct State {
     pub regs: [Abs; SLOTS],
+    pub mapping: Mapping,
     /// Stack words and doublewords by offset from the entry stack pointer:
     /// offset, size, value; sorted, never overlapping.
     pub stack: Vec<(i32, u8, Abs)>,
@@ -242,6 +307,7 @@ impl State {
         r[0] = Abs::K(0);
         State {
             regs: r,
+            mapping: Mapping::default(),
             stack: Vec::new(),
             frame_dirty: 0,
             zeros: 0,
@@ -250,7 +316,7 @@ impl State {
 
     /// Joins `o` into `self`; whether anything changed.
     pub(crate) fn merge(&mut self, o: &State) -> bool {
-        let mut changed = false;
+        let mut changed = self.mapping.intersect(o.mapping);
         for (a, b) in self.regs.iter_mut().zip(&o.regs) {
             let j = a.join(*b);
             if j != *a {
@@ -277,6 +343,7 @@ impl State {
 
     /// Forgets every slot not in `keep`, as after a call.
     pub(crate) fn clobber(&mut self, keep: u64) {
+        self.mapping = Mapping::default();
         for (i, v) in self.regs.iter_mut().enumerate().skip(1) {
             if keep >> i & 1 == 0 {
                 *v = Abs::Top;

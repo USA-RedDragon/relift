@@ -27,12 +27,12 @@ use std::fmt::Write as _;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::{Entry, LiftFailure};
 use relift_ir::{Block, Flow, Next, Op};
-use relift_n64_analyze::{Boot, Report, Source};
+use relift_n64_analyze::{Boot, Report, SegmentOrigin, Source};
 use relift_n64_formats::disk::{USER_LBA, lba_to_physical};
 use relift_n64_formats::{Cic, Disk};
 
 use crate::frontend::{
-    ICACHE_LINE, JR_RA, N64, RDRAM_END, dispatch_exit, fetch_check, in_sp_memory, io_map,
+    ICACHE_LINE, JR_RA, N64, RDRAM_END, dispatch_exit, fetch_check, in_sp_memory, io_map, tlb_fetch,
 };
 
 /// The physical address bits of a kseg0 or kseg1 address.
@@ -109,6 +109,8 @@ pub struct Code {
     pub hash: u64,
     /// GPR and FPR source masks of the compiled words in this run.
     pub load_reads: Vec<u64>,
+    /// The mapped backing address, if this run does not use a direct segment.
+    pub physical: Option<u32>,
 }
 
 /// Everything a ROM lifts to.
@@ -363,7 +365,11 @@ pub fn lift_with_ipl(
             out.skipped.push((si, "no link address"));
             continue;
         };
-        if u64::from(link & PHYS) >= RDRAM_END && !in_sp_memory(sext(link)) {
+        let mapped = match seg.origin {
+            SegmentOrigin::Tlb { physical } => Some(physical),
+            _ => None,
+        };
+        if mapped.is_none() && u64::from(link & PHYS) >= RDRAM_END && !in_sp_memory(sext(link)) {
             out.skipped.push((si, "linked outside RDRAM and SP memory"));
             continue;
         }
@@ -404,6 +410,9 @@ pub fn lift_with_ipl(
                 });
                 if let Ok(b) = &mut r {
                     dispatch_exit(b, |t| runs.together(pc, t));
+                    if let Some(base) = mapped {
+                        tlb_fetch(b, base + pc as u32 - link, w, slot);
+                    }
                 }
                 if let Err(e) = &r {
                     out.unlifted.push(Unlifted {
@@ -485,7 +494,9 @@ pub fn lift_with_ipl(
             image_id,
             enter_anywhere: Some(u64::MAX),
             entry_ranges: true,
-            hooks: hooks.map_or_else(BTreeMap::new, |source| collect_hooks(&functions, source)),
+            hooks: hooks
+                .filter(|_| mapped.is_none())
+                .map_or_else(BTreeMap::new, |source| collect_hooks(&functions, source)),
             ..Options::default()
         };
         let output = relift_emit::emit(&fe, &functions, &[], &opts);
@@ -521,6 +532,7 @@ pub fn lift_with_ipl(
                 link: first,
                 hash: u.hash,
                 load_reads: load_reads(first, u.len),
+                physical: mapped.map(|p| p + first as u32 - link),
             });
             if let Some((k0, k1)) = core(&found, first, u.len)
                 && (k0, k1) != (0, u.len)
@@ -536,6 +548,7 @@ pub fn lift_with_ipl(
                     link: first.wrapping_add(u64::from(k0)),
                     hash: fnv(bytes.get(lo..hi).unwrap_or_default()),
                     load_reads: load_reads(first.wrapping_add(u64::from(k0)), k1 - k0),
+                    physical: mapped.map(|p| p + first as u32 - link + k0),
                 });
             }
         }
@@ -790,14 +803,15 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
         } else {
             "NULL".into()
         };
+        let physical = c.physical.map_or(0, |p| p + 1);
         let _ = writeln!(
             s,
-            "    {{ {}u, {}u, {:#x}u, {:#x}u, UINT64_C({:#x}), UINT64_C({:#x}), {masks} }},",
+            "    {{ {}u, {}u, {:#x}u, {:#x}u, UINT64_C({:#x}), UINT64_C({:#x}), {masks}, {physical:#x}u }},",
             c.unit, c.source, c.offset, c.len, c.link, c.hash
         );
     }
     if p.code.is_empty() {
-        s.push_str("    { 0u, 0u, 0u, 0u, 0u, 0u, NULL },\n");
+        s.push_str("    { 0u, 0u, 0u, 0u, 0u, 0u, NULL, 0u },\n");
     }
     s.push_str("};\nstatic const char *const picture[] = { ");
     for d in p.picture {

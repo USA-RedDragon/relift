@@ -232,7 +232,31 @@ static void dline_hook(rl_ctx *c, uint32_t index, uint32_t old, uint32_t now, bo
         c->n64_repeat = rl_n64_repeat_armed(machine(c));
 }
 
-static rl_fn sp_lookup(rl_ctx *c, uint64_t pc) { return rl_n64_code_sp_slot(machine(c), pc); }
+static rl_fn n64_lookup(rl_ctx *c, uint64_t pc)
+{
+    if (pc >= 0x80000000u)
+        return rl_n64_code_sp_slot(machine(c), pc);
+    uint64_t physical = UINT64_MAX;
+    rl_mips_translate(c, pc, false, &physical);
+    return rl_n64_code_mapped(machine(c), pc, physical);
+}
+
+bool rl_n64_tlb_fetch_mismatch(rl_ctx *c, uint64_t pc, uint32_t expected, uint32_t word, uint32_t slot, uint32_t len)
+{
+    uint64_t physical = 0;
+    return rl_mips_translate(c, pc, false, &physical) != RL_MIPS_XLAT_OK || physical != expected ||
+           !rl_n64_code_fetch_matches(machine(c), expected, word, slot, len);
+}
+
+int rl_n64_tlb_fetch_fail(rl_ctx *c, uint64_t pc)
+{
+    uint64_t physical = 0;
+    rl_mips_xlat x = rl_mips_translate(c, pc, false, &physical);
+    if (x != RL_MIPS_XLAT_OK)
+        return rl_mips_redirect(c, rl_mips_xlat_exception(c, x, false, pc, pc, false));
+    c->pc = pc;
+    return rl_guest_fatal(c, "n64", "mapped code at 0x%08x no longer matches the lifted run", (uint32_t)pc);
+}
 
 static void dump_rdram(rl_n64_run *r)
 {
@@ -456,7 +480,7 @@ static void publish_run(void *data)
     rl_mips_set_bus(&g_bus);
     rl_mips_set_cache_hook(cache_hook);
     rl_mips_set_dline_hook(dline_hook);
-    rl_mips_set_lookup_hook(sp_lookup);
+    rl_mips_set_lookup_hook(n64_lookup);
     __atomic_store_n(&g_run, r, __ATOMIC_RELEASE);
 }
 

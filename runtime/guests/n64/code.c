@@ -72,6 +72,35 @@ static rl_fn slot_find(rl_n64 *m, uint64_t a)
 
 rl_fn rl_n64_code_sp_slot(rl_n64 *m, uint64_t pc) { return in_sp(pc) ? slot_find(m, pc) : NULL; }
 
+bool rl_n64_code_fetch_matches(const rl_n64 *m, uint32_t physical, uint32_t word, uint32_t slot, uint32_t len)
+{
+    return physical < m->rdram_size && len <= m->rdram_size - physical && rl_n64_rd32(m, physical) == word &&
+           (len != 8u || rl_n64_rd32(m, physical + 4u) == slot);
+}
+
+rl_fn rl_n64_code_mapped(rl_n64 *m, uint64_t pc, uint64_t physical)
+{
+    if (pc >= 0x80000000u || (pc & 3u))
+        return NULL;
+    rl_fn fallback = NULL;
+    for (uint32_t i = 0; i < m->code.count; i++) {
+        const rl_n64_code *r = &m->code.code[i];
+        if (!r->mapped_base || pc < r->link || pc - r->link >= r->len)
+            continue;
+        const rl_unit *u = m->code.units[r->unit];
+        for (uint32_t k = 0; k < u->fn_count; k++) {
+            const rl_fn_entry *e = &u->fns[k];
+            uint64_t end = e->guest_addr + ((e->flags & RL_FN_RANGE) ? e->guest_size : 4u);
+            if (pc >= e->guest_addr && pc < end && e->fn) {
+                if (physical == r->mapped_base - 1u + pc - r->link)
+                    return e->fn;
+                fallback = e->fn;
+            }
+        }
+    }
+    return fallback;
+}
+
 int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count, const rl_n64_code *code,
                      uint32_t count)
 {
@@ -89,6 +118,8 @@ int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint32_t unit_count
     for (uint32_t i = 0; i < count; i++) {
         if (code[i].unit >= unit_count || (code[i].link & 3u))
             goto reject;
+        if (code[i].mapped_base)
+            continue;
         if (in_sp(code[i].link)) {
             if (code[i].link + code[i].len > SP_HI)
                 goto reject;
@@ -164,6 +195,8 @@ void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub)
     m->code.stub = entry_stub;
     for (uint32_t i = 0; i < m->code.count; i++) {
         const rl_n64_code *r = &m->code.code[i];
+        if (r->mapped_base)
+            continue;
         for (uint32_t k = 0; k < r->len; k += 4)
             slot_set(m, r->link + k, entry_stub, 0);
         m->code.state[i] = CODE_OUT;
@@ -173,7 +206,7 @@ void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub)
 static bool overlaps(const rl_n64_code *r, uint32_t pa, uint32_t len)
 {
     uint32_t p = phys(r->link);
-    return p < pa + len && pa < p + r->len;
+    return !r->mapped_base && p < pa + len && pa < p + r->len;
 }
 
 /** @brief Puts the stub back over run i. */
@@ -221,7 +254,7 @@ void rl_n64_code_loaded(rl_n64 *m, uint32_t source, uint32_t offset, uint32_t dr
     for (uint32_t i = 0; i < m->code.count; i++) {
         const rl_n64_code *r = &m->code.code[i];
         uint32_t p = phys(r->link);
-        if (r->source == source && p >= dram && p + r->len <= dram + len && r->offset - offset == p - dram) {
+        if (!r->mapped_base && r->source == source && p >= dram && p + r->len <= dram + len && r->offset - offset == p - dram) {
             m->code.state[i] = CODE_LOADED;
             m->stats.binds++;
         }
@@ -283,7 +316,7 @@ rl_fn rl_n64_code_check(rl_n64 *m, uint64_t pc, char *why, size_t n)
     for (int pass = 0; pass < 2; pass++)
         for (uint32_t i = 0; i < m->code.count; i++) {
             const rl_n64_code *r = &m->code.code[i];
-            if (pc < r->link || pc >= r->link + r->len)
+            if (r->mapped_base || pc < r->link || pc >= r->link + r->len)
                 continue;
             if ((pass == 0) != (m->code.state[i] == CODE_LOADED))
                 continue;

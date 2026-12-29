@@ -228,13 +228,13 @@ static int boot_with_reads(const rl_fn_entry *fns, uint32_t n, bool dmem, const 
     unit.name = "n64-run-test";
     unit.fn_count = n;
     unit.fns = fns;
-    code[0] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), fnv(rom + 0x1000, 8), reads};
+    code[0] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), fnv(rom + 0x1000, 8), reads, 0};
     static const uint8_t zero[8];
-    code[1] = (rl_n64_code){0, 0, 0, 8u, K0(0x180), fnv(zero, 8), NULL};
+    code[1] = (rl_n64_code){0, 0, 0, 8u, K0(0x180), fnv(zero, 8), NULL, 0};
     if (dmem)
-        code[1] = (rl_n64_code){0, 0, 0x40u, 8u, K1(0x04000040), fnv(rom + 0x40, 8), NULL};
+        code[1] = (rl_n64_code){0, 0, 0x40u, 8u, K1(0x04000040), fnv(rom + 0x40, 8), NULL, 0};
     if (reads)
-        code[1] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), code[0].hash ^ 1, NULL};
+        code[1] = (rl_n64_code){0, 0, 0x1000u, 8u, K0(0x1000), code[0].hash ^ 1, NULL, 0};
     mach = rl_n64_create(rom, sizeof rom);
     static const rl_unit *list[] = {&unit};
     if (!mach || rl_n64_code_init(mach, list, 1, code, 2) != 0)
@@ -258,6 +258,48 @@ TEST(n64_bound_load_reads_follow_the_selected_run)
     CHECK(!rl_n64_code_depends(mach, K0(0x1000), 6));
     rl_n64_code_written(mach, 0x1000, 4);
     CHECK(!rl_n64_code_depends(mach, K0(0x1000), 5));
+}
+
+TEST(n64_mapped_fetch_takes_invalid_and_asid_faults_at_virtual_pc)
+{
+    static const rl_fn_entry fns[] = {{.guest_addr = K0(0x1000), .fn = spin_fn}};
+    CHECK_EQ(boot(fns, 1), 0);
+    rl_ctx *c = run.c;
+    const uint64_t pc = 0x00400000u;
+    uint32_t first = (uint32_t)rom[0x1000] << 24 | (uint32_t)rom[0x1001] << 16 |
+                     (uint32_t)rom[0x1002] << 8 | rom[0x1003];
+    uint32_t slot = (uint32_t)rom[0x1004] << 24 | (uint32_t)rom[0x1005] << 16 |
+                    (uint32_t)rom[0x1006] << 8 | rom[0x1007];
+    c->cp0_status = 0;
+    c->cp0_index = 0;
+    c->cp0_entry_hi = pc | 7u;
+    c->cp0_entry_lo0 = 0x46u;
+    c->cp0_entry_lo1 = 0;
+    c->cp0_page_mask = 0;
+    rl_mips_tlb(c, 1, 1);
+    CHECK(!rl_n64_tlb_fetch_mismatch(c, pc, 0x1000, first, slot, 8));
+    CHECK(rl_n64_tlb_fetch_mismatch(c, pc, 0x1000, first, slot ^ 1u, 8));
+    c->cp0_entry_hi = pc | 6u;
+    CHECK(rl_n64_tlb_fetch_mismatch(c, pc, 0x1000, first, slot, 8));
+    CHECK_EQ(rl_n64_tlb_fetch_fail(c, pc), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_REDIRECT);
+    CHECK_EQ(c->pend.pc, K0(0));
+    CHECK_EQ(c->cp0_bad_vaddr, pc);
+    CHECK_EQ(c->cp0_epc, pc);
+    CHECK_EQ(c->cp0_cause >> 2 & 31u, RL_MIPS_EXC_TLBL);
+    CHECK_EQ(c->cp0_cause >> 31, 0);
+    c->cp0_status = 0;
+    c->cp0_entry_hi = pc | 7u;
+    c->cp0_entry_lo0 = 0x44u;
+    rl_mips_tlb(c, 1, 1);
+    CHECK(rl_n64_tlb_fetch_mismatch(c, pc, 0x1000, first, slot, 8));
+    CHECK_EQ(rl_n64_tlb_fetch_fail(c, pc), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_REDIRECT);
+    CHECK_EQ(c->pend.pc, K0(0x180u));
+    CHECK_EQ(c->cp0_bad_vaddr, pc);
+    CHECK_EQ(c->cp0_epc, pc);
+    CHECK_EQ(c->cp0_cause >> 2 & 31u, RL_MIPS_EXC_TLBL);
+    CHECK_EQ(c->cp0_cause >> 31, 0);
 }
 
 static uint32_t cpu_rdram_word(rl_n64_run *r, uint64_t address)
@@ -446,7 +488,7 @@ TEST(n64_start_can_retry_after_window_failure_with_rsp_maps)
     const rl_rsp_image image = {.unit = &rsp};
     const rl_rsp_image *images[] = {&image};
     rom[0x3e] = 'E';
-    const rl_n64_code segment = {0, 0, 0x1000, 8, pc, fnv(rom + 0x1000, 8), NULL};
+    const rl_n64_code segment = {0, 0, 0x1000, 8, pc, fnv(rom + 0x1000, 8), NULL, 0};
     const rl_n64_program p = {.rom = rom, .rom_len = sizeof rom, .units = units, .unit_count = 1,
                               .code = &segment, .code_count = 1, .rsp = images, .rsp_count = 1,
                               .title = "startup", .cic = 6102, .entry = 0x80001000u};
@@ -603,8 +645,8 @@ TEST(n64_run_boots_a_disk_title_through_the_ipl_and_its_dma_binds_ipl_code)
     unit.name = "n64-ipl-test";
     unit.fn_count = 2;
     unit.fns = fns;
-    code[0] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x1000u, 8u, K0(0x1000), fnv(ipl + 0x1000, 8), NULL};
-    code[1] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x40u, 8u, K1(0x04000040), fnv(ipl + 0x40, 8), NULL};
+    code[0] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x1000u, 8u, K0(0x1000), fnv(ipl + 0x1000, 8), NULL, 0};
+    code[1] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x40u, 8u, K1(0x04000040), fnv(ipl + 0x40, 8), NULL, 0};
     mach = rl_n64_create(NULL, 0);
     static const rl_unit *list[] = {&unit};
     CHECK(mach != NULL);

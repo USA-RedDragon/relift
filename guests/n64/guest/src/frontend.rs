@@ -61,6 +61,8 @@ const DYNAMIC_LOAD: &str = "n64.dynamic_load";
 /// The intrinsic of a fetch that may start an instruction cache line: its
 /// address.
 pub const ICACHE: &str = "n64.icache";
+const TLB_FETCH: &str = "n64.tlb_fetch";
+const TLB_FETCH_GUARD: u32 = 0x40000000;
 
 /// `jr ra`, the return of an o32 function.
 pub const JR_RA: u32 = 0x03E0_0008;
@@ -414,6 +416,32 @@ pub fn fetch_check(b: &mut Block, pc: u64) {
     insert_fetch(b, at, pc);
 }
 
+pub(crate) fn tlb_fetch(b: &mut Block, physical: u32, word: u32, slot: u32) {
+    let args = [
+        b.pc,
+        u64::from(physical),
+        u64::from(word),
+        u64::from(slot),
+        u64::from(b.len),
+    ];
+    let mut ops: Vec<_> = args
+        .into_iter()
+        .map(|n| Inst {
+            op: Op::Const(Konst::new(u128::from(n))),
+            width: Some(Width::W64),
+        })
+        .collect();
+    ops.push(Inst {
+        op: Op::intrinsic(TLB_FETCH, (0..5).map(Value).collect()),
+        width: Some(Width::W1),
+    });
+    ops.push(Inst {
+        op: Op::Guard(Value(5), TLB_FETCH_GUARD),
+        width: None,
+    });
+    insert(b, 0, ops);
+}
+
 impl N64 {
     /// Lifts the instruction `word` at `pc`, with `slot` the word after it
     /// (its delay slot when it has one), for the N64 layer.
@@ -602,6 +630,9 @@ impl Frontend for N64 {
                 format!("rl_n64_dynamic_load(c, (uint64_t)({pc}), (uint32_t)({reg}))")
             }
             (ICACHE, [pc]) => format!("rl_mips_icache(c, (uint64_t)({pc}))"),
+            (TLB_FETCH, [pc, pa, word, slot, len]) => {
+                format!("rl_n64_tlb_fetch_mismatch(c, {pc}, {pa}, {word}, {slot}, {len})")
+            }
             (COUNT, []) => "rl_mips_count(c)".into(),
             (COUNT_WRITE, [v]) => format!("rl_mips_write_count(c, (uint32_t)({v}))"),
             (COUNT_WRITE, [v, run]) => {
@@ -700,6 +731,9 @@ impl Frontend for N64 {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        if code == TLB_FETCH_GUARD {
+            return Some(format!("rl_n64_tlb_fetch_fail(c, UINT64_C({pc:#x}))"));
+        }
         (code & (EXC_GUARD | FP_SLOW) != 0).then(|| {
             format!(
                 "rl_mips_guard(c, mem, {code:#x}u, UINT64_C({pc:#x}), {:#x}u)",

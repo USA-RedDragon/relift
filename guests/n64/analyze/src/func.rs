@@ -98,6 +98,7 @@ pub(crate) struct FnRun {
     pub copies: Vec<(u32, Copy)>,
     /// Constant transfer targets that no segment holds.
     pub outside: Vec<u32>,
+    pub mapped: Vec<(u32, u32, u32)>,
     /// A path reached a word that does not lift.
     pub invalid: bool,
     /// The run stopped at its step limit.
@@ -325,10 +326,19 @@ impl Run<'_> {
             self.out.invalid = true;
             return;
         };
+        if matches!(
+            self.env.image.segs[self.seg as usize].origin,
+            crate::image::SegmentOrigin::Tlb { .. }
+        ) && block.len == 8
+            && self.env.image.word(self.seg, pc.wrapping_add(4)).is_none()
+        {
+            self.out.invalid = true;
+            return;
+        }
         self.out.body.push((pc, block.len as u8));
         let (seg, image) = (self.seg, self.env.image);
         let mut data = Vec::new();
-        let out = {
+        let mut out = {
             let mut read = |pa: u32, n: u32| {
                 let (v, s, rel) = image.read(seg, pa, n)?;
                 data.push((s, rel, n as u8));
@@ -336,6 +346,14 @@ impl Run<'_> {
             };
             eval::eval(&block, &st, &mut read)
         };
+        out.st.mapping.step(word, &st.regs);
+        if block.len == 8
+            && image
+                .word(seg, pc.wrapping_add(4))
+                .is_some_and(|w| w >> 26 == 16)
+        {
+            out.st.mapping = Default::default();
+        }
         self.out.data.extend(data);
         self.out.consts.extend(&out.consts);
         self.out.bases.extend(&out.bases);
@@ -585,17 +603,20 @@ impl Run<'_> {
         self.add(after, post);
     }
 
-    fn callees(&mut self, site: u32, addr: u32) -> Vec<Loc> {
+    fn callees(&mut self, site: u32, addr: u32, st: &State) -> Vec<Loc> {
         let segs = self.env.image.targets(self.seg, addr);
         if segs.is_empty() && self.env.image.segs[self.seg as usize].shared() {
             self.unresolved(site, UnresolvedKind::Outside, format!("{addr:#010x}"));
             self.out.outside.push(addr);
+            if let Some((page, phys)) = st.mapping.page(addr) {
+                self.out.mapped.push((page, phys, addr));
+            }
         }
         segs.into_iter().map(|s| (s, addr)).collect()
     }
 
     fn call(&mut self, site: u32, after: u32, addr: u32, st: &State) {
-        let callees = self.callees(site, addr);
+        let callees = self.callees(site, addr, st);
         let mut sum: Option<Summary> = None;
         for c in callees {
             self.out.calls.push((site, c));
@@ -641,7 +662,7 @@ impl Run<'_> {
             }
             return;
         }
-        let others = self.callees(site, addr);
+        let others = self.callees(site, addr, st);
         if others.is_empty() {
             self.open = true;
         }

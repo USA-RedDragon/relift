@@ -102,6 +102,11 @@ pub enum SegmentOrigin {
         /// The address of the loop head.
         site: u32,
     },
+    /// A 4 KiB virtual page discovered from a constant indexed TLB write.
+    Tlb {
+        /// The physical base expected at this virtual page.
+        physical: u32,
+    },
     /// An exception vector trampoline placed at a vector address, where a
     /// program copies it.
     Vector {
@@ -150,6 +155,10 @@ impl Segment {
     /// The offset into the segment of a kseg0 or kseg1 address, or of a
     /// physical address when `phys`.
     pub(crate) fn offset_of(&self, addr: u32, phys: bool) -> Option<u32> {
+        if matches!(self.origin, SegmentOrigin::Tlb { .. }) {
+            let rel = addr.checked_sub(self.base())?;
+            return (!phys && rel < self.len).then_some(rel);
+        }
         let a = if phys {
             addr
         } else if addr >> 30 == 2 {
@@ -180,7 +189,10 @@ impl Segment {
 
     /// Whether it is linked at a known address that any code may reach.
     pub(crate) fn shared(&self) -> bool {
-        !matches!(self.origin, SegmentOrigin::Region { .. })
+        !matches!(
+            self.origin,
+            SegmentOrigin::Region { .. } | SegmentOrigin::Tlb { .. }
+        )
     }
 }
 

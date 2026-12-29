@@ -305,6 +305,7 @@ fn segment_json(s: &Segment) -> Value {
         SegmentOrigin::PiDma { site } => json!({"pi_dma": hex8(site)}),
         SegmentOrigin::Region { votes } => json!({"region": votes}),
         SegmentOrigin::Vector { from } => json!({"vector": hex8(from)}),
+        SegmentOrigin::Tlb { physical } => json!({"tlb": hex8(physical)}),
         SegmentOrigin::Table { at } => json!({"table": at}),
     };
     json!({
