@@ -1409,6 +1409,221 @@ TEST(nvn_ab_pairs_hold_one_block_of_each_arm_in_random_order)
     setenv("RELIFT_NVN_AB_ORDER", "fixed", 1);
 }
 
+#ifdef RL_CHECKS
+typedef struct deferred_post_case {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool consumer_ready, consumer_waiting, let_consumer_post, let_worker_run;
+    bool consumer_held, worker_held;
+    uint32_t snap_word, snap_neighbor;
+    rl_ctx *ctx;
+    uint64_t queue, consumer;
+    int rc;
+} deferred_post_case;
+
+static _Thread_local deferred_post_case *deferred_post_current;
+
+static bool deferred_post_wait(deferred_post_case *p, const bool *ready)
+{
+    struct timespec until;
+    timespec_get(&until, TIME_UTC);
+    until.tv_sec += 5;
+    while (!*ready && !pthread_cond_timedwait(&p->cv, &p->mu, &until)) {}
+    return *ready;
+}
+
+static void deferred_post_hold_worker(void *arg)
+{
+    deferred_post_case *p = arg;
+    pthread_mutex_lock(&p->mu);
+    p->worker_held = deferred_post_wait(p, &p->let_worker_run);
+    pthread_mutex_unlock(&p->mu);
+}
+
+static void deferred_post_after_snapshot(const nvn_deferred_snap *snap)
+{
+    deferred_post_case *p = deferred_post_current;
+    pthread_mutex_lock(&p->mu);
+    if (snap->n == 1 && snap->bytes) {
+        p->snap_word = rl_ld32(snap->bytes, snap->at[0]);
+        p->snap_neighbor = rl_ld32(snap->bytes, snap->at[0] + 16);
+    }
+    p->consumer_ready = true;
+    p->consumer_waiting = true;
+    pthread_cond_broadcast(&p->cv);
+    p->consumer_held = deferred_post_wait(p, &p->let_consumer_post);
+    p->consumer_waiting = false;
+    pthread_mutex_unlock(&p->mu);
+}
+
+static void *deferred_post_consumer(void *arg)
+{
+    deferred_post_case *p = arg;
+    deferred_post_current = p;
+    nvn_test_after_deferred_take = deferred_post_after_snapshot;
+    p->rc = nvn_cmd_submit(p->ctx, t_mem(), p->queue, p->consumer);
+    nvn_test_after_deferred_take = NULL;
+    deferred_post_current = NULL;
+    pthread_mutex_lock(&p->mu);
+    p->consumer_ready = true;
+    pthread_cond_broadcast(&p->cv);
+    pthread_mutex_unlock(&p->mu);
+    return NULL;
+}
+
+typedef enum deferred_post_order {
+    DEFERRED_REPORT_QUEUED,
+    DEFERRED_REPORT_PUBLISHED,
+    DEFERRED_REPORT_LATER,
+} deferred_post_order;
+
+static void deferred_post_release_worker(deferred_post_case *p)
+{
+    pthread_mutex_lock(&p->mu);
+    p->let_worker_run = true;
+    pthread_cond_broadcast(&p->cv);
+    pthread_mutex_unlock(&p->mu);
+}
+
+static void deferred_post_check(deferred_post_order order)
+{
+    nvn_probes probes;
+    if (!T_NEED_NVN(&probes))
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x100, queue = heap + 0x800;
+    uint64_t pool = heap + 0x1000, storage = heap + 0x100000;
+    CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    CHECK(gpu != storage);
+    rl_st32(t_mem(), storage + 0x40, 41);
+    rl_st32(t_mem(), storage + 0x50, 97);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferReportValue, cb, 53, gpu + 0x40, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t producer = c->x[0];
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    c->x[4] = gpu + 0x40;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBindTexturesDeferred, cb, 0, 0, 3), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t consumer = c->x[0];
+    rl_ctx *other = malloc(sizeof *other);
+    CHECK(other);
+    *other = *c;
+    deferred_post_case p = { .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER,
+                             .ctx = other, .queue = queue, .consumer = consumer };
+    nvn_async_drain();
+    nvn_render_thread_force(1);
+    nvn_rt_ahead_force(1);
+    uint64_t start = nvn_async_posted();
+    bool posted = nvn_async_enabled() && nvn_async_post_at("nvnQueueSubmitCommands", deferred_post_hold_worker, &p);
+    pthread_t thread;
+    int created = posted ? pthread_create(&thread, NULL, deferred_post_consumer, &p) : -1;
+    int report_rc = RL_PENDING, joined = -1;
+    bool captured = false, gap_settled = false, gap_reports = true;
+    uint64_t at_snapshot = 0, report_post = 0, consumer_post = 0, gap_posted = 0, gap_finished = 0;
+    uint64_t gap_value = 0;
+    if (!created) {
+        pthread_mutex_lock(&p.mu);
+        captured = deferred_post_wait(&p, &p.consumer_ready) && p.consumer_waiting &&
+                   p.snap_word == 41 && p.snap_neighbor == 97;
+        pthread_mutex_unlock(&p.mu);
+        at_snapshot = nvn_async_posted();
+        if (captured && order != DEFERRED_REPORT_LATER) {
+            report_rc = nvn_cmd_submit(c, t_mem(), queue, producer);
+            report_post = nvn_async_posted();
+            if (order == DEFERRED_REPORT_PUBLISHED) {
+                deferred_post_release_worker(&p);
+                nvn_async_drain();
+                nvn_lock();
+                gap_settled = nvn_vk_settle();
+                gap_reports = nvn_counters_have_reports();
+                gap_value = rl_ld64(t_mem(), storage + 0x40);
+                nvn_unlock();
+                gap_finished = nvn_async_finished();
+                gap_posted = nvn_async_posted();
+            }
+        }
+        pthread_mutex_lock(&p.mu);
+        if (captured && p.consumer_waiting) {
+            if (order == DEFERRED_REPORT_LATER)
+                rl_st32(t_mem(), storage + 0x40, 67);
+            rl_st32(t_mem(), storage + 0x50, 101);
+        }
+        p.let_consumer_post = true;
+        pthread_cond_broadcast(&p.cv);
+        pthread_mutex_unlock(&p.mu);
+        joined = pthread_join(thread, NULL);
+        consumer_post = nvn_async_posted();
+        if (captured && order == DEFERRED_REPORT_LATER) {
+            report_rc = nvn_cmd_submit(c, t_mem(), queue, producer);
+            report_post = nvn_async_posted();
+        }
+    }
+    uint32_t pending = nvn_async_pending();
+    deferred_post_release_worker(&p);
+    nvn_async_drain();
+    nvn_rt_ahead_force(-1);
+    nvn_render_thread_force(-1);
+    pthread_cond_destroy(&p.cv);
+    pthread_mutex_destroy(&p.mu);
+    free(other);
+    nvn_lock();
+    bool settled = nvn_vk_settle();
+    nvn_vk_span_snap();
+    nvn_unlock();
+    nvn_cmdset_free(producer);
+    nvn_cmdset_free(consumer);
+    CHECK(posted);
+    CHECK_EQ(created, 0);
+    CHECK_EQ(joined, 0);
+    CHECK(p.consumer_held);
+    CHECK(p.worker_held);
+    CHECK_EQ(p.snap_word, 41u);
+    CHECK_EQ(p.snap_neighbor, 97u);
+    CHECK(captured);
+    CHECK_EQ(report_rc, RL_OK);
+    CHECK_EQ(p.rc, RL_OK);
+    CHECK_EQ(at_snapshot, start + 1);
+    CHECK_EQ(report_post, start + (order == DEFERRED_REPORT_LATER ? 3 : 2));
+    CHECK_EQ(consumer_post, start + (order == DEFERRED_REPORT_LATER ? 2 : 3));
+    if (order == DEFERRED_REPORT_PUBLISHED) {
+        CHECK_EQ(gap_posted, report_post);
+        CHECK_EQ(gap_finished, report_post);
+        CHECK(gap_settled);
+        CHECK(!gap_reports);
+        CHECK_EQ(gap_value, 53u);
+    } else
+        CHECK_EQ(pending, 3u);
+    CHECK(settled);
+    CHECK_EQ(rl_ld64(t_mem(), storage + 0x40), 53u);
+    CHECK_EQ(rl_ld32(t_mem(), storage + 0x50), 101u);
+    int qi = nvn_vk_span_queue(queue);
+    CHECK(qi >= 0);
+    uint32_t n;
+    const uint32_t *handles = nvn_vk_span_handles(qi, &n);
+    CHECK(n > 12);
+    CHECK_EQ(handles[12], 97u);
+    CHECK_EQ(handles[8], order == DEFERRED_REPORT_LATER ? 41u : 53u);
+}
+
+TEST(nvn_async_deferred_binding_observes_an_earlier_post_after_its_snapshot)
+{
+    deferred_post_check(DEFERRED_REPORT_QUEUED);
+}
+
+TEST(nvn_async_deferred_binding_observes_a_report_published_before_its_post)
+{
+    deferred_post_check(DEFERRED_REPORT_PUBLISHED);
+}
+
+TEST(nvn_async_deferred_binding_preserves_its_snapshot_before_a_later_report)
+{
+    deferred_post_check(DEFERRED_REPORT_LATER);
+}
+#endif
+
 /** RELIFT_NVN_AB=<a>+<b>:N flips both settings together, each named with or without RELIFT_NVN_. */
 TEST(nvn_ab_flips_settings_joined_by_plus_together)
 {

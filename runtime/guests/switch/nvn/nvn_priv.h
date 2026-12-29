@@ -2374,6 +2374,9 @@ void nvn_cmdset_where(char *out, size_t n);
 void nvn_cmdset_stats(uint64_t *live, uint64_t *bytes, uint64_t *made, uint64_t *overwritten);
 /** @brief Runs the command set of handle on queue. Returns RL_OK, or RL_PENDING after a stop. */
 int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handle);
+#ifdef RL_CHECKS
+extern _Thread_local void (*nvn_test_after_deferred_take)(const nvn_deferred_snap *snap);
+#endif
 /**
  * @brief The frame trace's order file (order.jsonl beside trace.jsonl, nvn_trace.c): one line per submit, per replayed
  * command (with its queue, submit, index in the set, arguments, and for event waits and signals the event's word and

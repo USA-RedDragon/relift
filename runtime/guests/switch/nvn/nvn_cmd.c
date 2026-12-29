@@ -1591,8 +1591,7 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
     uint64_t bytes = 0;
     for (uint32_t i = 0; i < snap->n; i++)
         bytes += snap->refs[i].e->x[3] * 16;
-    bool track = atomic_load(&report_producers) || nvn_counters_have_reports();
-    uint64_t extra = track ? sizeof(deferred_reports) + (uint64_t)snap->n * sizeof *snap->reports->ranges : 0;
+    uint64_t extra = sizeof(deferred_reports) + (uint64_t)snap->n * sizeof *snap->reports->ranges;
     uint64_t total = extra + (uint64_t)snap->n * (sizeof *snap->at + sizeof *snap->e) + bytes;
     uint8_t *block = total <= SIZE_MAX ? malloc((size_t)total) : NULL;
     if (!block) {
@@ -1602,51 +1601,43 @@ void nvn_deferred_take(nvn_deferred_snap *snap, const uint8_t *mem, const nvn_cm
     snap->at = (uint64_t *)(block + extra);
     snap->e = (const nvn_cmd **)(snap->at + snap->n);
     snap->bytes = (uint8_t *)(snap->e + snap->n);
-    if (track) {
-        deferred_reports *p = (deferred_reports *)block;
-        *p = (deferred_reports){ .n = snap->n };
-        snap->reports = p;
-        atomic_init(&p->changed, false);
-        for (uint32_t i = 0; i < p->n; i++) {
-            const nvn_cmd *e = snap->refs[i].e;
-            p->ranges[i].addr = nvn_gpu_guest(e->x[4]);
-            p->ranges[i].size = e->x[3] * 16;
-        }
-        for (uint32_t i = 0; i < p->n; i++) {
-            if (!nvn_rd("deferred bind snapshot", mem, p->ranges[i].addr, p->ranges[i].size)) {
-                snap->reports = NULL;
-                snap->at = NULL;
-                free(p);
-                discard_bind_copy(snap);
-                return;
-            }
-        }
-        pthread_mutex_lock(&deferred_mu);
-        while (publishing)
-            pthread_cond_wait(&deferred_idle, &deferred_mu);
-        p->registration = ++registration;
-        p->next = deferred_head;
-        if (p->next)
-            p->next->prev = p;
-        deferred_head = p;
+    deferred_reports *p = (deferred_reports *)block;
+    *p = (deferred_reports){ .n = snap->n };
+    snap->reports = p;
+    atomic_init(&p->changed, false);
+    for (uint32_t i = 0; i < p->n; i++) {
+        const nvn_cmd *e = snap->refs[i].e;
+        p->ranges[i].addr = nvn_gpu_guest(e->x[4]);
+        p->ranges[i].size = e->x[3] * 16;
     }
+    for (uint32_t i = 0; i < p->n; i++) {
+        if (!nvn_rd("deferred bind snapshot", mem, p->ranges[i].addr, p->ranges[i].size)) {
+            snap->reports = NULL;
+            snap->at = NULL;
+            free(p);
+            discard_bind_copy(snap);
+            return;
+        }
+    }
+    pthread_mutex_lock(&deferred_mu);
+    while (publishing)
+        pthread_cond_wait(&deferred_idle, &deferred_mu);
+    p->registration = ++registration;
+    p->next = deferred_head;
+    if (p->next)
+        p->next->prev = p;
+    deferred_head = p;
     uint64_t offset = 0;
     for (uint32_t i = 0; i < snap->n; i++) {
         const nvn_cmd *e = snap->refs[i].e;
         uint64_t len = e->x[3] * 16;
-        uint64_t guest = track ? snap->reports->ranges[i].addr : nvn_gpu_guest(e->x[4]);
-        const void *data = track ? mem + guest : nvn_rd("deferred bind snapshot", mem, guest, len);
-        if (!data) {
-            discard_bind_copy(snap);
-            return;
-        }
-        memcpy(snap->bytes + offset, data, len);
+        uint64_t guest = snap->reports->ranges[i].addr;
+        memcpy(snap->bytes + offset, mem + guest, len);
         snap->e[i] = e;
         snap->at[i] = offset;
         offset += len;
     }
-    if (track)
-        pthread_mutex_unlock(&deferred_mu);
+    pthread_mutex_unlock(&deferred_mu);
 }
 
 static void async_submit_run(void *arg)
@@ -1669,6 +1660,10 @@ static void async_submit_run(void *arg)
     free(a);
 }
 
+#ifdef RL_CHECKS
+_Thread_local void (*nvn_test_after_deferred_take)(const nvn_deferred_snap *snap);
+#endif
+
 int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handle)
 {
     const nvn_cmdset *s = nvn_cmdset_acquire(handle);
@@ -1690,6 +1685,10 @@ int nvn_cmd_submit(rl_ctx *c, const uint8_t *mem, uint64_t queue, uint64_t handl
             a->queue = queue;
             a->s = s;
             nvn_deferred_take(&a->snap, mem, s);
+#ifdef RL_CHECKS
+            if (nvn_test_after_deferred_take)
+                nvn_test_after_deferred_take(&a->snap);
+#endif
             a->items = NULL;
             a->fences = NULL;
             a->n = a->nfences = 0;
