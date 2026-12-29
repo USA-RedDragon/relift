@@ -99,3 +99,50 @@ fn reject_lane_operations_and_mask_addresses() {
     assert!(local(&[0xf4000402, 0xfa000010, END], false));
     assert!(!local(&[0xbe84037e, 0xf4000402, 0xfa000010, END], false));
 }
+fn curve(words: &[u32]) -> bool {
+    let p = Isa::Ps5.decode_all(words).unwrap();
+    relift_gpu_amdgpu::lower::pixel_curve_lane_local(&p)
+}
+
+const POWER: [u32; 13] = [
+    0xbeea047e, 0x7c380ef9, 0x06060001, 0xbf880008, 0x7e144f02, 0xbe8c03ff, 0x3f800000, 0x101414ff,
+    0x40000000, 0x7e144b0a, 0x4202140c, 0x3f000000, 0xbefe046a,
+];
+
+#[test]
+fn curve_control_is_lane_local_only_with_a_private_scalar() {
+    let mut words = POWER.to_vec();
+    words.push(END);
+    let decoded = Isa::Ps5.decode_all(&words).unwrap();
+    assert_eq!(decoded[5].name(), "V_MUL_F32");
+    assert_eq!(decoded[5].words(), 2);
+    assert!(
+        curve(&words),
+        "{:?}",
+        decoded
+            .iter()
+            .map(|i| (i.name(), i.encoding().name))
+            .collect::<Vec<_>>()
+    );
+    let mut triple = POWER.to_vec();
+    triple.extend_from_slice(&POWER[1..]);
+    triple.extend_from_slice(&POWER[1..]);
+    triple.extend([0x5e001502, 0xf8001c0f, 0xffff0100, END]);
+    assert!(curve(&triple));
+    for (i, w) in [
+        (3, 0xbf880007),
+        (3, 0xbf880009),
+        (5, 0xbeea03ff),
+        (5, 0xbefe03ff),
+        (10, 0x4202140d),
+        (12, 0xbefe040c),
+        (2, 0x06060001 | (1 << 20)),
+        (4, 0x7e144e6a),
+    ] {
+        let mut bad = words.clone();
+        bad[i] = w;
+        assert!(!curve(&bad), "mutation {i}");
+    }
+    words.insert(13, 0x10040e0c);
+    assert!(!curve(&words));
+}

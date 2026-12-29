@@ -1,6 +1,8 @@
 use super::tx::{EXEC_LO, NULL, VCC_LO};
 use crate::Inst;
 
+mod curve;
+
 /// AMD RDNA 2 ISA, Vector Condition Code and Table 61: a comparison
 /// overwrites D[n] with EXEC[n] & predicate[n]. For F the result is zero
 /// even for inactive lanes, independent of the wave's shape or ordering.
@@ -248,6 +250,11 @@ pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
         edge(k + 1);
     }
     false
+}
+
+/// Check the scalar and lane-mask dependencies of a PS5 wave64 pixel curve suffix.
+pub fn pixel_curve_lane_local(p: &[Inst]) -> bool {
+    curve::prove(p).is_some()
 }
 
 pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
