@@ -5076,6 +5076,7 @@ enum graphics_feature {
     GFX_INDEXED_TABLES,
     GFX_INDEXED_GLOBAL,
     GFX_INDEXED_MATRIX,
+    GFX_INDEXED_EARLY,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -5797,9 +5798,15 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
-    if (feature == GFX_INDEXED_MATRIX) {
+    if (feature == GFX_INDEXED_MATRIX || feature == GFX_INDEXED_EARLY) {
+        bool early = feature == GFX_INDEXED_EARLY;
+        if (early) {
+#include "ngg_indexed_early.inc"
+            flat[0] = graphics[0];
+        } else {
 #include "ngg_indexed_matrix.inc"
-        flat[0] = graphics[0];
+            flat[0] = graphics[0];
+        }
         CHECK(flat[0].code_bytes <= 0x300);
         memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
         flat[1].source = SHADER + 0x300;
@@ -5834,13 +5841,18 @@ static void submit_graphics(enum graphics_feature feature)
         for (unsigned i = 0; i < INDEX_COUNT; i++)
             indices[FIRST_INDEX + i] = (uint16_t)(i % 3);
         const uint64_t constants_base = DATA + 0xF40;
-        float constants[8] = { 0.5f, 0.5f };
+        float constants[16] = { 0.5f, 0.5f };
+        if (early)
+            memcpy(&constants[2], (uint32_t[]){ 1 }, 4);
+        size_t constant_bytes = early ? sizeof constants : sizeof constants / 2;
         memcpy(g_data + 0xC00, descriptors, sizeof descriptors);
         memcpy(g_data + 0xC80, attrs, sizeof attrs);
         memcpy(g_data + 0xD00, stream, sizeof stream);
+        if (early)
+            memcpy(g_data + 0xD4C, (float[]){ 0, 1, 0, 1, 0, 0, 1, 1 }, 8 * sizeof(float));
         memcpy(g_data + 0xE00, indices, sizeof indices);
         memcpy(g_data + 0xF20, &constants_base, sizeof constants_base);
-        memcpy(g_data + 0xF40, constants, sizeof constants);
+        memcpy(g_data + 0xF40, constants, constant_bytes);
         memcpy(regs, users, sizeof users);
         memcpy(regs + sizeof users, state, sizeof state);
         memcpy(regs + sizeof users + sizeof state, commands + prefix + 3, 32);
@@ -5850,7 +5862,7 @@ static void submit_graphics(enum graphics_feature feature)
         for (unsigned pass = 0; pass < 2; pass++) {
             if (pass) {
                 constants[0] = constants[1] = 0;
-                memcpy(g_data + 0xF40, constants, sizeof constants);
+                memcpy(g_data + 0xF40, constants, constant_bytes);
                 g_data[0x64] = 5;
             }
             rc = in_child(run_it, &a, out, sizeof out);
@@ -8298,6 +8310,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_global)
 TEST(orbis_gfx10_submit_graphics_indexed_matrix)
 {
     submit_graphics(GFX_INDEXED_MATRIX);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_early)
+{
+    submit_graphics(GFX_INDEXED_EARLY);
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)

@@ -1777,5 +1777,5 @@ static const uint32_t ps_spv0[] = {
 };
 static const rl_orbis_vertex_tables ps_tables0 = { .version = 4, .attr_pair = 6, .desc_pair = 4, .count = 3, .attr_word = { 0, 2, 1 }, .dst_sel = { 4012, 1672, 2343, 2849 }, .constant_count = 1, .constant = { { 1, 0, 0 }, }, .indexed = 1 };
 static const rl_orbis_graphics graphics[] = {
-    { .code = ps_code0, .code_bytes = sizeof ps_code0, .spv = ps_spv0, .spv_bytes = sizeof ps_spv0, .stage = 2, .user_sgprs = 8, .rsrc1_mode = 0xc0000, .ps_input_addr = 0x0, .color_format = 0, .wave_size = 32, .source = 0x100ull, .requirements = 271, .raw_pair = 1, .raw_base_lshift = 0, .raw_size_word = 3, .raw_size_rshift = 0, .raw_size_lshift = 0, .raw_quads = 7, .formatted_fetch = 2, .tables = &ps_tables0, },
+    { .code = ps_code0, .code_bytes = sizeof ps_code0, .spv = ps_spv0, .spv_bytes = sizeof ps_spv0, .stage = 2, .user_sgprs = 8, .rsrc1_mode = 0xc0000, .ps_input_addr = 0x0, .color_format = 0, .wave_size = 32, .source = 0x100ull, .requirements = 271, .raw_pair = 1, .raw_base_lshift = 0, .raw_size_word = 3, .raw_size_rshift = 0, .raw_size_lshift = 0, .raw_quads = 7, .formatted_fetch = 2, .tables = &ps_tables0, .param_error = "NGG dense parameter module not requested by this catalog", .param_channels = { 63u, 0u, 0u, 0u } },
 };

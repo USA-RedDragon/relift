@@ -1642,8 +1642,10 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     if (!p->ordered_memory || (table->version != 2 && !indexed_matrix) || !table->constant_count || table->constant_count > 4)
         return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
     if (indexed_matrix && (table->constant_count != 1 || table->constant[0].kind != 1 ||
-                           table->constant[0].root_offset || table->constant[0].offset))
+                           table->constant[0].root_offset || table->constant[0].offset ||
+                           (table->indexed_constant_words && table->indexed_constant_words != 16)))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix constant metadata");
+    const bool narrow_matrix = indexed_matrix && !table->indexed_constant_words;
     for (unsigned i = 0; i < table->constant_count; i++) {
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
@@ -1659,9 +1661,9 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         } else if (kind || root_offset) {
             return rl_orbis_pm4_fail(p, k, "NGG constant path metadata");
         }
-        if (!constant_read(p, k, d, "NGG constant values", base, offset, indexed_matrix ? 32 : 64, values + 16 * i))
+        if (!constant_read(p, k, d, "NGG constant values", base, offset, narrow_matrix ? 32 : 64, values + 16 * i))
             return false;
-        if (indexed_matrix)
+        if (narrow_matrix)
             memset(values + 16 * i + 8, 0, 32);
     }
     return true;

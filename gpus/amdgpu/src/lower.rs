@@ -359,8 +359,7 @@ pub fn lower_ngg_constants(
     ngg::lower(program, options, Some(count), constants, layout, false)
 }
 
-/// Lower a proven indexed table with three fetches and one eight-word scalar block.
-/// The stage proves the root and makes the single normalized x8 read.
+/// Lower a proven indexed table with three fetches and one normalized scalar block.
 pub fn lower_ngg_indexed_matrix(
     program: &[Inst],
     options: &Options,
@@ -371,13 +370,12 @@ pub fn lower_ngg_indexed_matrix(
         || layout == NggParameters::RectangleXy
         || program
             .iter()
-            .filter(|i| i.name() == "S_LOAD_DWORDX8")
+            .filter(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"))
             .count()
             != 1
-        || program.iter().any(|i| {
-            i.name().starts_with("GLOBAL_")
-                || matches!(i.name(), "S_LOAD_DWORDX16" | "S_LOAD_DWORDX4")
-        })
+        || program
+            .iter()
+            .any(|i| i.name().starts_with("GLOBAL_") || i.name() == "S_LOAD_DWORDX4")
     {
         return Err(LowerError::Unsupported("NGG indexed matrix launch".into()));
     }

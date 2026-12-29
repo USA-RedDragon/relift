@@ -174,6 +174,7 @@ pub(super) fn lower(
     let mut skip = 0;
     let users = packed.map_or(o.user_sgprs, |count| 6 * count);
     let mut slot = 0;
+    let mut early_index = None;
     let mut matrix = matrix::Matrix::default();
     let mut global_rows = global::Rows::new();
     for (n, i) in p.iter().enumerate() {
@@ -230,11 +231,43 @@ pub(super) fn lower(
                     continue;
                 }
             }
+            if early_index.is_some_and(|r| {
+                crate::cfg::vertex_tables::matrix_alu(i).is_some_and(|(dst, _)| dst == r as usize)
+            }) {
+                return unsupported(i, "NGG packed early index overwritten");
+            }
             if constants != 0 && matrix.consume(i, constants, 8 + users, &reads, &mut defined)? {
                 vertex.push(*i);
                 continue;
             }
             if let Some(count) = packed {
+                if !global
+                    && constants == 1
+                    && o.user_sgprs == 8
+                    && slot + 1 == count
+                    && i.raw[0] == 0xbeea0300 | (8 + 4 * count + slot)
+                {
+                    let j = p.get(n + 1).ok_or_else(|| {
+                        LowerError::Unsupported("NGG packed early index missing select".into())
+                    })?;
+                    let dst = (j.raw[0] >> 17) & 255;
+                    if early_index.is_some()
+                        || matches!(dst, 5 | 8)
+                        || j.raw[0] != 0x02001105 | (dst << 17)
+                        || !defined[5]
+                        || !defined[8]
+                        || [5, 8, dst as usize]
+                            .into_iter()
+                            .any(|r| reads.vector_pending(r))
+                    {
+                        return unsupported(j, "NGG packed early index select");
+                    }
+                    early_index = Some(dst);
+                    defined[dst as usize] = true;
+                    vertex.extend([*i, *j]);
+                    skip = n + 2;
+                    continue;
+                }
                 if global
                     && global_rows.consume(
                         i,
@@ -250,7 +283,15 @@ pub(super) fn lower(
                     "BUFFER_LOAD_FORMAT_XY"
                     | "BUFFER_LOAD_FORMAT_XYZ"
                     | "BUFFER_LOAD_FORMAT_XYZW" => {
-                        formatted::packed(i, slot, count, &mut reads, &mut defined, &mut vertex)?;
+                        formatted::packed(
+                            i,
+                            slot,
+                            count,
+                            early_index.take(),
+                            &mut reads,
+                            &mut defined,
+                            &mut vertex,
+                        )?;
                         slot += 1;
                         suffix = vertex.len();
                         continue;

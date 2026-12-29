@@ -705,6 +705,74 @@ fn ngg_indexed_matrix_remap_requires_exclusive_registers() {
 }
 
 #[test]
+fn ngg_table_index_uses_the_selected_value_after_an_input_is_overwritten() {
+    use relift_gpu_amdgpu::cfg::{Graph, vertex_tables::trace_fetches};
+
+    let mut code = table_program().to_vec();
+    for word in &mut code {
+        match *word {
+            0xf4040405 | 0xf4000485 | 0xf4080104 | 0xf4080504 | 0xf4080004 => *word += 2,
+            0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+            0x949c190a => *word -= 2,
+            _ => (),
+        }
+    }
+    let select = code.iter().rposition(|&word| word == 0xd5010000).unwrap();
+    code[select] |= 4;
+    let fetch = code.iter().position(|&word| word == 0xe00c2000).unwrap();
+    code[fetch + 1] = 0x1a000404;
+    let param = code.iter().position(|&word| word == 0xf800020f).unwrap();
+    code[param + 1] = 0x07060504;
+    let load = [
+        0xf4040105, 0xfa000000, 0xbf8cc07f, 0xf4100902, 0xfa000000, 0xbf8cc07f,
+    ];
+    let clobber = 0x7e100226;
+    let mut before = code.clone();
+    before.splice(select..select, load.into_iter().chain([clobber]));
+    code.splice(select..select, load);
+    let fetch = fetch + load.len();
+    let mut index_replaced = code.clone();
+    index_replaced.insert(fetch, 0x7e080280);
+    let mut exec_replaced = code.clone();
+    exec_replaced.insert(fetch, 0x90fe1dc1);
+    code.insert(fetch, clobber);
+    let prove = |code: &[u32]| {
+        let graph = Graph::decode(super::Isa::Ps5, code).unwrap();
+        trace_fetches(&graph, 8, 8)
+    };
+    assert_eq!(prove(&code).unwrap().unwrap().fetches.len(), 3);
+    let catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    let (table, body) = super::tables::normalize(&code, 8).unwrap();
+    assert!(table.to_string().contains(".indexed_constant_words = 16"));
+    let select = body.iter().position(|i| i.raw[0] == 0x02081105).unwrap();
+    let overwrite = body.iter().position(|i| i.raw[0] == clobber).unwrap();
+    let fetch = body
+        .iter()
+        .position(|i| i.name() == "BUFFER_LOAD_FORMAT_XYZW")
+        .unwrap();
+    assert!(select < overwrite && overwrite < fetch);
+    assert_eq!(prove(&before).unwrap_err().to_string(), "Index");
+    assert_eq!(prove(&index_replaced).unwrap_err().to_string(), "Index");
+    assert_eq!(prove(&exec_replaced).unwrap_err().to_string(), "Exec");
+
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    let mad = |dst: u32, scale: u32, add: u32| {
+        [0xd5410000 | dst, scale | ((256 + dst) << 9) | (add << 18)]
+    };
+    code.splice(pos..pos, mad(10, 36, 38).into_iter().chain(mad(11, 37, 39)));
+    let mut fixture = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    fixture.entries.retain(|key, _| key.wave == 32);
+    assert_eq!(fixture.entries.len(), 1);
+    let mut output = String::new();
+    fixture.emit(&mut output).unwrap();
+    assert_eq!(
+        output,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_indexed_early.inc")
+    );
+}
+
+#[test]
 fn ngg_indexed_matrix_uses_eight_word_constant_block() {
     let mut code = table_program().to_vec();
     for word in &mut code {

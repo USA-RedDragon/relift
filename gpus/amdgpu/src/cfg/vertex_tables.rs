@@ -41,6 +41,7 @@ pub struct Replacement {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Fetch {
     pub at: usize,
+    pub early_index: Option<usize>,
     pub descriptor_read: usize,
     pub descriptor_word: u32,
     pub replacement: Option<Replacement>,
@@ -219,7 +220,10 @@ fn trace(
                 t.constants.issue(i)?;
                 t.constant(at, constant_base, true)?;
             }
-            s if s.starts_with("BUFFER_LOAD_FORMAT_") => fetches.push(t.fetch(at, fetches.len())?),
+            s if s.starts_with("BUFFER_LOAD_FORMAT_") => {
+                let last_indexed = indexed_matrix && fetches.len() + 1 == count;
+                fetches.push(t.fetch(at, fetches.len(), last_indexed)?);
+            }
             _ if matrix => t.constants.check_write(i)?,
             _ => {}
         }
@@ -387,7 +391,12 @@ impl Trace<'_> {
         };
         self.extract(n, reg, shift, width)
     }
-    fn index(&mut self, at: usize, vaddr: u8) -> Result<Field> {
+    fn index(
+        &mut self,
+        at: usize,
+        vaddr: u8,
+        last_indexed: bool,
+    ) -> Result<(Field, Option<usize>)> {
         self.check_exec(at)?;
         let n = self.writer(at, Vector(vaddr), "V_CNDMASK_B32", Index)?;
         self.check_exec(n)?;
@@ -399,11 +408,25 @@ impl Trace<'_> {
                 && i.raw[1] == (u32::from(pair) << 18 | 261 << 9 | 264),
             Index,
         )?;
-        for v in [5, 8] {
+        require(
+            [5, 8]
+                .into_iter()
+                .all(|v| self.d.before(n, Vector(v)) == Entry),
+            Index,
+        )?;
+        let early = [5, 8]
+            .into_iter()
+            .any(|v| self.d.before(at, Vector(v)) != Entry);
+        if early {
             require(
-                self.d.before(n, Vector(v)) == Entry && self.d.before(at, Vector(v)) == Entry,
+                last_indexed && !matches!(vaddr, 5 | 8) && self.d.before(at, Vector(5)) == Entry,
                 Index,
             )?;
+            let Write { node, word: 0 } = self.d.before(at, Vector(8)) else {
+                return Err(Index);
+            };
+            require(node > n && self.inst(node).name() == "V_MOV_B32", Index)?;
+            self.constant_alu(node)?;
         }
         let sel = self.writer(n, Scalar(pair), "S_CSELECT_B64", Mask)?;
         require(
@@ -412,7 +435,7 @@ impl Trace<'_> {
             Mask,
         )?;
         self.check_exec(sel)?;
-        self.cmp(sel, 26, 1)
+        Ok((self.cmp(sel, 26, 1)?, early.then_some(n)))
     }
     fn literal(&mut self, at: usize, r: u8) -> Result<u32> {
         let n = self.writer(at, Scalar(r), "S_MOV_B32", Literal)?;
@@ -478,7 +501,7 @@ impl Trace<'_> {
             entries,
         })
     }
-    fn fetch(&mut self, at: usize, ordinal: usize) -> Result<Fetch> {
+    fn fetch(&mut self, at: usize, ordinal: usize, last_indexed: bool) -> Result<Fetch> {
         let i = self.inst(at);
         require(
             matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e00000 == 0,
@@ -498,7 +521,7 @@ impl Trace<'_> {
                 Descriptor,
             )?;
         }
-        let index = self.index(at, i.raw[1] as u8)?;
+        let (index, early_index) = self.index(at, i.raw[1] as u8, last_indexed)?;
         let soffset = self.extract(at, self.reg(at, "SOFFSET")?, 14, 12)?;
         let replacement = self.replacement(at, base + 3, read.at)?;
         let origin = read.dynamic.ok_or(Order)?;
@@ -507,6 +530,7 @@ impl Trace<'_> {
         }
         Ok(Fetch {
             at,
+            early_index,
             descriptor_read,
             descriptor_word: 0,
             replacement: Some(replacement),

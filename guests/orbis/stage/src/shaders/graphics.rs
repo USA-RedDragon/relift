@@ -1076,12 +1076,14 @@ impl Catalog {
                     && key.requirements & (0x20000 | (31 << 24)) != 0
             });
         for (i, (key, (source, spv))) in self.entries.iter().enumerate() {
-            let params = (use_ngg_parameters && key.stage == 2)
+            let indexed_matrix = key.tables.is_some_and(|table| table.indexed_matrix);
+            let dense = ((use_ngg_parameters || indexed_matrix) && key.stage == 2)
                 .then(|| {
                     self.ngg_parameters
                         .get(&(key.code.clone(), key.users, key.mode))
                 })
                 .flatten();
+            let params = dense.filter(|_| use_ngg_parameters);
             let rect = (rectangle && key.stage == 2)
                 .then(|| {
                     self.ngg_rectangle_parameters
@@ -1137,6 +1139,10 @@ impl Catalog {
                     ", .param_spv = ngg_param_spv{i}, .param_spv_bytes = sizeof ngg_param_spv{i}"
                 ),
                 Some(Err(err)) => format!(", .param_error = {}", relift_guest::c_string(err)),
+                None if indexed_matrix && dense.is_some() => {
+                    ", .param_error = \"NGG dense parameter module not requested by this catalog\""
+                        .into()
+                }
                 None => String::new(),
             };
             let rect_spv = match rect {
@@ -1150,7 +1156,7 @@ impl Catalog {
                 1 if key.indirect.is_some_and(|r| r.planes.is_some()) => Some(&[0xff, 0, 0, 0]),
                 1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
                 1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
-                2 if arithmetic || rectangle => self.ngg_channels.get(&key.code),
+                2 if arithmetic || rectangle || indexed_matrix => self.ngg_channels.get(&key.code),
                 _ => None,
             }
             .map(|&[a, b, c, d]| format!(", .param_channels = {{ {a}u, {b}u, {c}u, {d}u }}"))

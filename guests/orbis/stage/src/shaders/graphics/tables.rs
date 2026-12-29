@@ -13,6 +13,7 @@ pub(super) struct Tables {
     pub(super) count: u32,
     pub(super) global: Option<(u32, u8, u32)>,
     pub(super) indexed_matrix: bool,
+    indexed_constant_words: u32,
     words: [u32; 4],
     selectors: [u16; 4],
     pub(super) constants: u32,
@@ -49,6 +50,13 @@ impl fmt::Display for Tables {
                 write!(f, " {{ {kind}, {root}, {offset} }},")?;
             }
             f.write_str(" }")?;
+        }
+        if self.indexed_constant_words != 0 {
+            write!(
+                f,
+                ", .indexed_constant_words = {}",
+                self.indexed_constant_words
+            )?;
         }
         if let Some((slot, channel, rows)) = self.global {
             write!(
@@ -99,6 +107,7 @@ fn check(
         count,
         global,
         indexed_matrix,
+        indexed_constant_words: 0,
         words: [0; 4],
         selectors: [0; 4],
         constants: plan.constants.len() as u32,
@@ -286,12 +295,18 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .ok_or("NGG table proof absent")?;
         (None, plan)
     };
-    let table = check(&plan, global, indexed_matrix)?;
+    let mut table = check(&plan, global, indexed_matrix)?;
     let remap_load = if indexed_matrix {
         match plan.constants.as_slice() {
             [constant] if table.count == 3 && constant.source == ConstantSource::Pointer(0)
-                && constant.offset == 0 && graph.nodes[constant.at].inst.name() == "S_LOAD_DWORDX8" => {
+                && constant.offset == 0 => {
                     let dst = graph.nodes[constant.at].inst.field("SDATA").ok_or("NGG indexed matrix destination")?;
+                    if graph.nodes[constant.at].inst.name() == "S_LOAD_DWORDX16" && dst == 36 {
+                        table.indexed_constant_words = 16;
+                        None
+                    } else if graph.nodes[constant.at].inst.name() != "S_LOAD_DWORDX8" {
+                        return Err("NGG indexed matrix unsupported constant block".into());
+                    } else
                     if dst == 24 {
                         Some(constant.at)
                     } else if dst < 8 + 6 * table.count {
@@ -329,7 +344,21 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         ) {
             return Err("NGG table requires straight-line code".into());
         }
-        if plan.fetches.get(slot).is_some_and(|f| f.at == at) {
+        if plan
+            .fetches
+            .get(slot)
+            .is_some_and(|f| f.early_index == Some(at))
+        {
+            let index = i.raw[0] & 255;
+            let selector = 8 + 4 * table.count + slot as u32;
+            for raw in [0xbeea0300 | selector, 0x02001105 | (index << 17)] {
+                body.push(
+                    Isa::Ps5
+                        .decode(&[raw])
+                        .map_err(|_| "NGG normalized early index")?,
+                );
+            }
+        } else if plan.fetches.get(slot).is_some_and(|f| f.at == at) {
             if !matches!(
                 i.name(),
                 "BUFFER_LOAD_FORMAT_XYZ" | "BUFFER_LOAD_FORMAT_XY" | "BUFFER_LOAD_FORMAT_XYZW"
@@ -346,7 +375,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             );
             slot += 1;
         } else if let Some(n) = plan.constants.iter().position(|c| c.at == at) {
-            let opcode = if indexed_matrix {
+            let opcode = if indexed_matrix && table.indexed_constant_words == 0 {
                 0xf40c_0034
             } else {
                 0xf410_0034

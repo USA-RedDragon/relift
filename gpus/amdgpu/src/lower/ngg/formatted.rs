@@ -7,6 +7,7 @@ pub(super) fn packed(
     i: &Inst,
     slot: u32,
     count: u32,
+    early_index: Option<u32>,
     reads: &mut raw::Reads,
     defined: &mut [bool; 256],
     vertex: &mut Vec<Inst>,
@@ -15,6 +16,7 @@ pub(super) fn packed(
     let index = args & 255;
     if slot >= count
         || matches!(index, 5 | 8)
+        || early_index.is_some_and(|selected| selected != index)
         || args & !0xffff != ((8 + 5 * count + slot) << 24 | (2 + slot) << 16)
     {
         return unsupported(i, "NGG packed fetch slot");
@@ -29,16 +31,18 @@ pub(super) fn packed(
     {
         return unsupported(i, "NGG packed fetch overwrites index");
     }
-    vertex.push(
-        Isa::Ps5
-            .decode(&[0xbeea0300 | (8 + 4 * count + slot)])
-            .expect("s_mov_b32 vcc_lo, selector"),
-    );
-    vertex.push(
-        Isa::Ps5
-            .decode(&[0x02001105 | index << 17])
-            .expect("v_cndmask_b32 vaddr, v5, v8, vcc_lo"),
-    );
+    if early_index.is_none() {
+        vertex.push(
+            Isa::Ps5
+                .decode(&[0xbeea0300 | (8 + 4 * count + slot)])
+                .expect("s_mov_b32 vcc_lo, selector"),
+        );
+        vertex.push(
+            Isa::Ps5
+                .decode(&[0x02001105 | index << 17])
+                .expect("v_cndmask_b32 vaddr, v5, v8, vcc_lo"),
+        );
+    }
     defined[index as usize] = true;
     vertex.push(*i);
     Ok(())
