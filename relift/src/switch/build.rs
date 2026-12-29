@@ -32,6 +32,8 @@ pub(crate) const SWITCH_LAYERS: Layers = Layers {
         "host/data_sdl3.c",
         "host/dav1d",
         "host/ios_sdl3.c",
+        "host/keep_awake.h",
+        "host/keep_awake_win.h",
         "host/menu_rmlui.cpp",
         "host/opus_libopus.c",
         "host/vp9_libvpx.c",

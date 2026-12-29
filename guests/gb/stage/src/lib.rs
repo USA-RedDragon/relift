@@ -746,6 +746,8 @@ pub const GB_LAYERS: Layers = Layers {
         "host/audio_sdl3.c",
         "host/data_sdl3.c",
         "host/ios_sdl3.c",
+        "host/keep_awake.h",
+        "host/keep_awake_win.h",
         "host/opus_libopus.c",
         "host/window_sdl3.c",
         "third_party/renderdoc",
