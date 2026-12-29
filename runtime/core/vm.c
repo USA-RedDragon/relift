@@ -9,6 +9,8 @@
  */
 #include "vm_init.h"
 
+#include <relift/finish.h>
+
 #include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -120,6 +122,13 @@ static uint64_t g_of(const rl_vm *vm, uint64_t c)
     bool guard;
     return rl_vm_out(vm, c, &guard);
 }
+
+#if defined(RL_NATIVE_EXEC) && defined(__linux__)
+static void vm_lock(const rl_vm *vm);
+static void vm_unlock(const rl_vm *vm);
+static int reserve(rl_vm *vm, uint32_t extra);
+static uint32_t split(rl_vm *vm, uint64_t at);
+#endif
 
 static uint64_t align_down(uint64_t v, uint64_t a) { return v & ~(a - 1); }
 static uint64_t align_up(uint64_t v, uint64_t a) { return (v + a - 1) & ~(a - 1); }
@@ -355,7 +364,19 @@ int rl_vm_map_host_file(rl_vm *vm, uint64_t addr, const void *src, uint64_t size
     int fd = open(hit.path, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return -1;
+    vm_lock(vm);
+    if (vm->linked_only && reserve(vm, 2)) {
+        vm_unlock(vm);
+        close(fd);
+        return -1;
+    }
     void *p = mmap((void *)(uintptr_t)addr, len, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, (off_t)off);
+    if (p != MAP_FAILED && vm->linked_only) {
+        uint32_t first = split(vm, addr), end = split(vm, addr + len);
+        for (uint32_t i = first; i < end; i++)
+            vm->blocks[i].linked_exec = 1;
+    }
+    vm_unlock(vm);
     close(fd);
     if (p == MAP_FAILED || memcmp(p, src, size) != 0) {
         rl_log(RL_LOG_ERROR, "vm", "mapping %s at 0x%llx from offset 0x%llx failed: %s", hit.path,
@@ -490,7 +511,7 @@ static uint32_t split(rl_vm *vm, uint64_t at)
 
 static bool same(const rl_vm_block *a, const rl_vm_block *b)
 {
-    return a->perm == b->perm && a->tag == b->tag;
+    return a->perm == b->perm && a->tag == b->tag && a->linked_exec == b->linked_exec;
 }
 
 static void merge_around(rl_vm *vm, uint32_t i)
@@ -971,6 +992,15 @@ static int relock_range(rl_vm *vm, uint64_t addr, uint64_t size, int need)
     return rc;
 }
 
+static bool linked_write_forbidden(const rl_vm *vm, uint64_t dst, uint64_t size)
+{
+    if (vm->linked_only)
+        for (uint32_t i = find(vm, dst); i < vm->count && vm->blocks[i].addr < dst + size; i++)
+            if (vm->blocks[i].linked_exec)
+                return true;
+    return false;
+}
+
 static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
 {
     if (!size)
@@ -979,6 +1009,12 @@ static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t siz
     const rl_vm_change_hook *hs = change_begin(vm, src, size, RL_VM_KEEP);
     const rl_vm_change_hook *hd = change_begin(vm, dst, size, RL_VM_KEEP);
     vm_lock(vm);
+    if (linked_write_forbidden(vm, dst, size)) {
+        vm_unlock(vm);
+        change_end(hd);
+        change_end(hs);
+        rl_stop("vm-linked-write", "kernel copy into linked text at 0x%llx", (unsigned long long)g_of(vm, dst));
+    }
     if (!unlock_range(vm, src, size, PROT_READ) && !unlock_range(vm, dst, size, PROT_READ | PROT_WRITE)) {
         memmove(vm->base + dst, vm->base + src, size);
         rl_dirty_mark_vm(vm, dst, size);
@@ -990,13 +1026,22 @@ static void vm_kernel_copy_c(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t siz
     change_end(hs);
 }
 
-static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
+static int vm_kernel_write_c(rl_vm *vm, uint64_t dst, const void *src, uint64_t size, bool checked)
 {
     if (!size)
         return 0;
     rl_cw_written(dst, size);
     const rl_vm_change_hook *h = change_begin(vm, dst, size, RL_VM_KEEP);
     vm_lock(vm);
+    if (linked_write_forbidden(vm, dst, size)) {
+        vm_unlock(vm);
+        change_end(h);
+        unsigned long long addr = g_of(vm, dst);
+        if (!checked)
+            rl_stop("vm-linked-write", "kernel write into linked text at 0x%llx", addr);
+        rl_log(RL_LOG_ERROR, "vm-linked-write", "refused kernel write into linked text at 0x%llx", addr);
+        return -1;
+    }
     int rc = unlock_range(vm, dst, size, PROT_READ | PROT_WRITE);
     if (!rc) {
         memcpy(vm->base + dst, src, size);
@@ -1394,13 +1439,14 @@ void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uint64_t size)
 
 void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
 {
-    (void)rl_vm_kernel_write_checked(vm, dst, src, size);
+    SLOT_IN(dst, size, d, );
+    (void)vm_kernel_write_c(vm, d, src, size, false);
 }
 
 int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_t size)
 {
     SLOT_IN(dst, size, d, -1);
-    return vm_kernel_write_c(vm, d, src, size);
+    return vm_kernel_write_c(vm, d, src, size, true);
 }
 
 void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size)

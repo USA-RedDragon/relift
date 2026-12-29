@@ -60,6 +60,91 @@ static void check_linked_page_read(bool concurrent)
     rl_vm_destroy(&vm);
 }
 
+static bool linked_page_rx(uint64_t address)
+{
+    FILE *maps = fopen("/proc/self/maps", "re");
+    if (!maps)
+        return false;
+    char line[1024], perm[5];
+    unsigned long long lo, hi;
+    bool rx = false;
+    while (fgets(line, sizeof line, maps)) {
+        if (sscanf(line, "%llx-%llx %4s", &lo, &hi, perm) == 3 && address >= lo && address < hi) {
+            rx = !strcmp(perm, "r-xp");
+            break;
+        }
+    }
+    fclose(maps);
+    return rx;
+}
+
+static void check_linked_page_write(bool concurrent)
+{
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page;
+    rl_guest_desc guest = { .name = "linked-page", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "linked-page", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_direct(&vm, lo, lo + page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R | RL_VM_X, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_map_host_file(&vm, lo, linked_page, page, NULL, 0), 0);
+    linked_call call = { .entry = (int (*)(void))(uintptr_t)lo };
+    CHECK_EQ(call.entry(), 42);
+    CHECK(linked_page_rx(lo));
+    pthread_t worker;
+    if (concurrent) {
+        CHECK_EQ(pthread_create(&worker, NULL, call_linked_page, &call), 0);
+        while (!atomic_load(&call.ready))
+            sched_yield();
+    }
+    uint32_t word = 0x12345678, actual = 1;
+    int rc = 0;
+    for (unsigned i = 0; i < (concurrent ? 4096u : 1u); i++) {
+        rc = rl_vm_kernel_write_checked(&vm, lo + 16, &word, sizeof word);
+        if (rc != -1)
+            break;
+    }
+    if (concurrent) {
+        atomic_store(&call.done, true);
+        void *result;
+        CHECK_EQ(pthread_join(worker, &result), 0);
+        CHECK(result == NULL);
+    }
+    CHECK(linked_page_rx(lo));
+    CHECK_EQ(rc, -1);
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, &actual, lo + 16, sizeof actual), 0);
+    CHECK_EQ(actual, 0);
+    CHECK_EQ(call.entry(), 42);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_write_before_link_publication)
+{
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page;
+    rl_guest_desc guest = { .name = "linked-page", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "linked-page", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_direct(&vm, lo, lo + page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R | RL_VM_X, 1, RL_VM_FRESH), 0);
+    uint32_t word = 0x12345678, actual = 0;
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, lo + 16, &word, sizeof word), 0);
+    CHECK_EQ(rl_vm_kernel_read_checked(&vm, &actual, lo + 16, sizeof actual), 0);
+    CHECK_EQ(actual, word);
+    CHECK(!linked_page_rx(lo));
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_write_preserves_linked_code)
+{
+    check_linked_page_write(false);
+}
+
+TEST(vm_write_preserves_running_linked_code)
+{
+    check_linked_page_write(true);
+}
+
 TEST(vm_read_preserves_linked_code)
 {
     check_linked_page_read(false);

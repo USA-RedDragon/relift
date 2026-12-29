@@ -1258,6 +1258,83 @@ mod native_ps5 {
         check_whole("ps5-linked-text-name", &linked_text_name_image(true), None);
     }
 
+    fn linked_text_write_image(ps5_tags: bool) -> Vec<u8> {
+        let fail = 0xf0;
+        let mut code = vec![0x48, 0x83, 0xe4, 0xf0];
+        rip(
+            &mut code,
+            &[0x48, 0x8b, 0x05],
+            if ps5_tags { 0x4030 } else { 0x4028 },
+        );
+        rip(&mut code, &[0x48, 0x8d, 0x0d], 0);
+        code.extend([0x48, 0x81, 0xe9, 0, 0, 0x40, 0, 0x48, 0x39, 0xc8]);
+        rip(&mut code, &[0x0f, 0x85], fail);
+        if ps5_tags {
+            rip(&mut code, &[0x48, 0x8b, 0x05], 0x4018);
+            code.extend([0x48, 0x83, 0x38, 0]);
+            rip(&mut code, &[0x0f, 0x84], fail);
+        }
+        code.extend([0xbf, 13, 0, 0, 0]);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x4000);
+        code.extend([0xb8, 232, 0, 0, 0, 0x0f, 0x05]);
+        rip(&mut code, &[0x0f, 0x82], fail);
+        rip(&mut code, &[0x48, 0x8b, 0x05], 0x4000);
+        code.extend([0x48, 0x85, 0xc0]);
+        rip(&mut code, &[0x0f, 0x84], fail);
+        code.extend([0xbf, 13, 0, 0, 0]);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x100);
+        rip(
+            &mut code,
+            &[0xff, 0x15],
+            if ps5_tags { 0x4028 } else { 0x4020 },
+        );
+        code.extend([0x3d, 0x0e, 0, 0x02, 0x80]);
+        rip(&mut code, &[0x0f, 0x85], fail);
+        rip(&mut code, &[0x48, 0x8d, 0x3d], 0x110);
+        rip(&mut code, &[0x48, 0x8d, 0x35], 0x100);
+        rip(
+            &mut code,
+            &[0xff, 0x15],
+            if ps5_tags { 0x4020 } else { 0x4018 },
+        );
+        code.extend([0x83, 0xf8, 0xff]);
+        rip(&mut code, &[0x0f, 0x85], fail);
+        rip(&mut code, &[0x8b, 0x05], 0x100);
+        code.extend([0x3d, 0x78, 0x56, 0x34, 0x12]);
+        rip(&mut code, &[0x0f, 0x85], fail);
+        code.extend([0xbf, 37, 0, 0, 0]);
+        rip(&mut code, &[0xff, 0x15], 0x4010);
+        code.resize(usize::try_from(fail).unwrap(), 0xcc);
+        code.extend([0x0f, 0x0b]);
+        code.resize(0x100, 0xcc);
+        code.extend([0x78, 0x56, 0x34, 0x12]);
+        code.resize(0x120, 0);
+        synth::build_split_object(
+            &Spec {
+                code,
+                imports: vec![kernel(if ps5_tags {
+                    &["_exit", "__progname", "_nanosleep", "sceKernelClockGettime"]
+                } else {
+                    &["_exit", "nanosleep", "sceKernelClockGettime"]
+                })],
+                ps5_tags,
+                ..Spec::default()
+            },
+            &[0; 16],
+            "__progname",
+        )
+    }
+
+    #[test]
+    fn ps4_native_write_respects_linked_text() {
+        check_whole("ps4-linked-write", &linked_text_write_image(false), None);
+    }
+
+    #[test]
+    fn ps5_native_write_respects_linked_text() {
+        check_whole("ps5-linked-write", &linked_text_write_image(true), None);
+    }
+
     fn check_whole(name: &str, bytes: &[u8], stop: Option<&str>) {
         let root = tiny::scratch(name);
         let (dir, built) = build(&root, name, bytes, "whole");

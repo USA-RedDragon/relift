@@ -354,8 +354,8 @@ typedef struct rl_vm_block {
     uint64_t tag;
     /** @brief enum rl_vm_perm. */
     uint32_t perm;
-    /** @brief Reserved, zero. */
-    uint32_t reserved;
+    /** @brief Nonzero for a linked executable file mapping. */
+    uint32_t linked_exec;
 } rl_vm_block;
 
 /**
