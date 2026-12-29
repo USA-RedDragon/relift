@@ -21,7 +21,7 @@ def capture(*cmd):
 def main():
     sdk, out = [Path(s).resolve() for s in sys.argv[1:3]]
     name = sys.argv[3] if len(sys.argv) == 4 else 'zero-smoke'
-    assert name in {'zero-smoke', 'zero-control', 'zero-groups'}
+    assert name in {'zero-smoke', 'zero-control', 'zero-groups', 'scale', 'vectors'}
     kernel = set(KERNEL)
     gnm = set()
     if name != 'zero-smoke':
