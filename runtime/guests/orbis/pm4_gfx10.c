@@ -254,6 +254,14 @@ static bool reported(rl_orbis_pm4 *p, uint32_t reg, const char *name)
     return true;
 }
 
+/** @brief Mesa src/amd/registers/gfx103.json: VGT_INDEX_TYPE.DISABLE_INSTANCE_PACKING
+ * cannot affect a draw with no second instance. Preserve the raw register for later draws. */
+static uint32_t draw_index_type(const rl_orbis_pm4 *p, uint32_t instances)
+{
+    uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
+    return instances == 1 && type >= 0x4000 && type <= 0x4002 ? type & 3u : type;
+}
+
 static void subgroup(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (reported(p, 0xA2D5, "VGT_SHADER_STAGES_EN")) {
@@ -286,7 +294,7 @@ static void subgroup(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         rl_orbis_pm4_detail(p, "instances=%u", rl_orbis_pm4_reg(p, 0xC24D));
     bool automatic = k->opcode == RL_PM4_DRAW_INDEX_AUTO;
     bool set = reported(p, 0xC243, "VGT_INDEX_TYPE");
-    uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
+    uint32_t type = draw_index_type(p, rl_orbis_pm4_reg(p, 0xC24D));
     const char *width = automatic ? "AUTO" : !set ? "unset" : p->index_type_invalid || type > 2 ? "invalid" :
                         type == 0 ? "16" : type == 1 ? "32" : "8";
     rl_orbis_pm4_detail(p, "indexed=%u index_width=%s", !automatic, width);
@@ -903,7 +911,7 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     }
     if (p->index_type_invalid)
         rl_orbis_pm4_fail(p, k, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO");
-    uint32_t type = rl_orbis_pm4_reg(p, 0xC243);
+    uint32_t type = draw_index_type(p, d->instances);
     if (d->opcode == RL_PM4_DRAW_INDEX_2 && type == 0x400u)
         type = 0;
     if (type & (1u << 14))

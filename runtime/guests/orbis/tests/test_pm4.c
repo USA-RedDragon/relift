@@ -382,6 +382,52 @@ TEST(pm4_gfx10_rectangle_pair)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_single_instance_index_packing)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(0x2F, 1), 2,
+        hdr(0x7A, 2), 0x10000242, 4,
+        hdr(0x7A, 2), 0x20000243, 0x4000,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 6, BASE + 0x400, 0, 6, 0,
+        hdr(0x26, 2), BASE + 0x400, 0,
+        hdr(0x13, 1), 6,
+        hdr(RL_PM4_DRAW_INDEX_OFFSET_2, 4), 6, 3, 3, 0,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "VGT_INDEX_TYPE[14]") != NULL);
+    CHECK_EQ(s.draws, 0);
+    g_mem[1] = 1;
+    CHECK(rl_orbis_pm4_run(p, BASE, 2));
+    memcpy(g_mem, words + 2, 6 * sizeof *words);
+    memcpy(g_mem + 6, words, 2 * sizeof *words);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 14));
+    CHECK(strstr(p->error, "VGT_INDEX_TYPE[14]") != NULL);
+    CHECK_EQ(s.draws, 0);
+    memcpy(g_mem, words, sizeof words);
+    g_mem[1] = 1;
+    const unsigned strides[] = { 2, 4, 1 };
+    for (unsigned i = 0; i < 3; ++i) {
+        g_mem[7] = 0x4000 | i;
+        CHECK(rl_orbis_pm4_run(p, BASE, 14));
+        CHECK_EQ(s.draw.index_stride, strides[i]);
+        CHECK_EQ(s.draw.instances, 1);
+        CHECK_EQ(s.draw.index_addr, BASE + 0x400);
+        CHECK(rl_orbis_pm4_run(p, BASE + 14 * 4, sizeof words / 4 - 14));
+        CHECK_EQ(s.draw.index_addr, BASE + 0x400 + 3 * strides[i]);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0xC243), g_mem[7]);
+    }
+    g_mem[7] = 0x4003;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 14));
+    g_mem[7] = 0x4400;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 14));
+    CHECK_EQ(s.draws, 6);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_direct_draws_decode_input_assembly)
 {
     seen s = { 0 };
