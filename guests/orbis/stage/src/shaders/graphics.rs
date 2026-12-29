@@ -53,7 +53,11 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
         i.name().starts_with("IMAGE_")
             && i.name() != "IMAGE_SAMPLE"
             && !relift_gpu_amdgpu::lower::discard_load_2d_form(i)
+            && !relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format(i)
     }) {
+        if i.name() == "IMAGE_SAMPLE_LZ" {
+            return "pixel discard needs IMAGE_SAMPLE_LZ operand support".into();
+        }
         return format!("pixel discard needs {} lowering", i.name());
     }
     if color >> 4 != 0 {
@@ -64,6 +68,15 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
     }
     if inputs & (1 << 13) != 0 {
         return "pixel discard needs an ANCILLARY consumer proof".into();
+    }
+    if program
+        .iter()
+        .any(relift_gpu_amdgpu::lower::discard_load_2d_form)
+        && program
+            .iter()
+            .any(relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format)
+    {
+        return "pixel discard needs mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage".into();
     }
     "pixel discard needs generalized texture linkage".into()
 }

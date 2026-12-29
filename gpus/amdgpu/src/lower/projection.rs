@@ -67,7 +67,7 @@ fn scalar_registers(reg: u32, words: u32) -> u128 {
     (reg..end).fold(0, |bits, n| if n == NULL { bits } else { bits | 1 << n })
 }
 
-fn compare_destination(i: &Inst) -> Option<u32> {
+pub(super) fn compare_destination(i: &Inst) -> Option<u32> {
     if i.name().starts_with("V_CMPX_") {
         Some(EXEC_LO)
     } else if !i.name().starts_with("V_CMP_") {
@@ -343,7 +343,8 @@ fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>
                 edge(join, state)?;
             }
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
-            "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "S_INST_PREFETCH" if discard.is_some() => (),
+            "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "S_INST_PREFETCH"
+                if discard.is_some() => {}
             _ => state.step(i)?,
         }
         edge(k + 1, state)?;

@@ -5,16 +5,19 @@ use relift_gpu_amdgpu::{Decode, Isa};
 enum Case {
     Before,
     After,
+    LevelZero,
     Branch,
     All,
     Depth,
 }
 
 fn pixel(case: Case) -> Vec<u32> {
-    let sampled = matches!(case, Case::Before | Case::After);
+    let sampled = matches!(case, Case::Before | Case::After | Case::LevelZero);
     let mut program = vec![0x7e2002f2, 0x7e220280, 0x7e2402ff, 0x3e800000];
     let sample = [0xf0800f09, 0x00400802, 0xbf8c3f70];
-    if sampled {
+    if case == Case::LevelZero {
+        program.push(0x7e0602f0);
+    } else if sampled {
         program.extend([0x100400ff, 0x3d000000, 0x7e0602f0]);
     }
     if case == Case::After {
@@ -32,6 +35,9 @@ fn pixel(case: Case) -> Vec<u32> {
     program.push(0xbf880000);
     if case == Case::Before {
         program.extend(sample);
+    }
+    if case == Case::LevelZero {
+        program.extend([0x100400ff, 0x3e800000, 0xf09c0f08, 0x00400802, 0xbf8c3f70]);
     }
     if case == Case::Depth {
         program.extend([0xf8000081, 18]);
@@ -92,6 +98,7 @@ fn main() {
         ("DiscardBranch", Case::Branch),
         ("DiscardAll", Case::All),
         ("DiscardDepth", Case::Depth),
+        ("DiscardLevelZero", Case::LevelZero),
     ] {
         emit(name, &pixel(case));
     }

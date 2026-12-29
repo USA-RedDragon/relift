@@ -626,6 +626,11 @@ pub fn lower_guarded_point(
     point::lower(program, options, Some(guard))
 }
 
+/// Check the explicitly lowered PS5 level-zero sample format, not operand provenance.
+pub fn ps5_discard_sample_lz_format(i: &Inst) -> bool {
+    tx::discard::sample_lz_format(i)
+}
+
 pub fn pixel_discard_candidate(p: &[Inst]) -> bool {
     tx::pixel_discard_candidate(p)
 }

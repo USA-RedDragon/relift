@@ -69,6 +69,14 @@ pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
                     .any(|i| matches!(i.name(), "S_ANDN2_B32" | "S_ANDN2_B64")))
 }
 
+pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.name() == "IMAGE_SAMPLE_LZ"
+        && i.raw[0] & !0xf00 == 0xf09c0008
+        && i.raw[0] & 0xf00 != 0
+        && i.raw[1] >> 30 == 0
+}
+
 fn vector_source(i: &Inst, field: &str) -> Option<usize> {
     let code = i.field(field)?;
     if field == "LITERAL" {
@@ -279,7 +287,7 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
             words = words.max(match i.name() {
-                "IMAGE_SAMPLE" => 12,
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" => 12,
                 "IMAGE_LOAD" => 8,
                 _ => 0,
             });
@@ -317,6 +325,9 @@ impl<'a> Plan<'a> {
         };
         defined[..incoming as usize].fill(true);
         let mut regions = vec![(self.body.len(), [true; 256])];
+        if self.body.iter().any(sample_lz_format) && self.body.iter().any(load_2d_form) {
+            return stop("needs mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage");
+        }
         let mut exits = 0;
         for (k, i) in self.body.iter().enumerate() {
             while regions.last().is_some_and(|&(end, _)| end == k) {
@@ -423,13 +434,17 @@ impl<'a> Plan<'a> {
                         .iter_mut()
                         .for_each(|x| *x |= narrowed && !whole);
                 }
-                "IMAGE_SAMPLE" => {
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" => {
+                    let explicit_zero = i.name() == "IMAGE_SAMPLE_LZ";
+                    if explicit_zero && !sample_lz_format(i) {
+                        return unsupported(i, "pixel discard level-zero sample operands");
+                    }
                     let addr = (i.raw[1] & 255) as usize;
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
                     if !options.combined_sampler
                         || options.user_sgprs < 12
-                        || i.raw[0] & !0xf01 != 0xf0800008
+                        || !explicit_zero && i.raw[0] & !0xf01 != 0xf0800008
                         || i.raw[1] >> 16 != 0x40
                         || count == 0
                         || dst + count > 256
@@ -438,7 +453,8 @@ impl<'a> Plan<'a> {
                     {
                         return unsupported(i, "pixel discard direct sampler, coordinates or wait");
                     }
-                    if helper_stale[addr] || helper_stale[addr + 1] {
+                    let stale = helper_stale[addr] || helper_stale[addr + 1];
+                    if !explicit_zero && stale {
                         return unsupported(
                             i,
                             "pixel discard derivative uses a masked coordinate write",
@@ -450,7 +466,7 @@ impl<'a> Plan<'a> {
                     defined[dst..dst + count].fill(true);
                     helper_stale[dst..dst + count]
                         .iter_mut()
-                        .for_each(|x| *x |= narrowed && !whole);
+                        .for_each(|x| *x |= stale || narrowed && !whole);
                 }
                 _ if scatter.contains("VOP") && !scatter.contains("DPP") => {
                     check_vector(i, &mut defined)?;

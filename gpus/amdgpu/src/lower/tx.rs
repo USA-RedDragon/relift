@@ -1901,7 +1901,7 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
     Ok(count)
 }
 
-mod discard;
+pub(super) mod discard;
 mod layered;
 pub(super) mod projected;
 mod projected_proof;

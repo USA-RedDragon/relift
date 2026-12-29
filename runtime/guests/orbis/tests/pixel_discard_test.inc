@@ -89,6 +89,7 @@ TEST(pm4_gfx10_exact_discard)
     uint32_t abi[2][36] = {{ 0x3f800000 }};
     rl_orbis_texture texture = {
         .image = { BASE + 0x4000, 16, 16, 256, 4, 0, 0, 16 },
+        .extra_mips = { { BASE + 0x5000, 8, 8, 256, 4, 0, 0, 8 } },
         .mip_levels = 1, .combined = true, .clamp_x = 2, .clamp_y = 2, .depth = 1,
         .sampled_format = VK_FORMAT_R8G8B8A8_UNORM,
     };
@@ -109,6 +110,9 @@ TEST(pm4_gfx10_exact_discard)
     for (unsigned y = 0; y < 16; ++y)
         for (unsigned x = 0; x < 16; ++x)
             g_mem[0x4000 / 4 + 64 * y + x] = x < 8 ? 0x000000ff : 0xff0000ff;
+    for (unsigned y = 0; y < 8; ++y)
+        for (unsigned x = 0; x < 8; ++x)
+            g_mem[0x5000 / 4 + 64 * y + x] = 0xff00ff00;
     const struct { const uint32_t *spv; size_t bytes; bool texture, depth, blending, none; } cases[] = {
         { DiscardBefore, sizeof DiscardBefore, true, false, false, false },
         { DiscardAfter, sizeof DiscardAfter, true, false, false, false },
@@ -116,10 +120,14 @@ TEST(pm4_gfx10_exact_discard)
         { DiscardAll, sizeof DiscardAll, false, false, false, true },
         { DiscardDepth, sizeof DiscardDepth, false, true, false, false },
         { DiscardBranch, sizeof DiscardBranch, false, false, true, false },
+        { DiscardLevelZero, sizeof DiscardLevelZero, true, false, false, false },
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
         programs.pixel = cases[i].spv;
         programs.pixel_bytes = cases[i].bytes;
+        const bool explicit_lod = cases[i].spv == DiscardLevelZero;
+        texture.mip_levels = explicit_lod ? 2 : 1;
+        texture.max_lod = explicit_lod ? 1 : 0;
         programs.texture = cases[i].texture ? &texture : NULL;
         draw.color[0].blend = cases[i].blending;
         draw.depth = (rl_orbis_depth){0};
@@ -144,6 +152,6 @@ TEST(pm4_gfx10_exact_discard)
                 CHECK_EQ(g_mem[zbuffer / 4 + y * 32 + x], z);
             }
     }
-    fprintf(stderr, "pixel discard: exact 32x32 color/depth pixels, six cases on %s\n", device->name);
+    fprintf(stderr, "pixel discard: exact 32x32 color/depth pixels, including explicit LOD0, on %s\n", device->name);
     rl_orbis_pm4_free(p);
 }

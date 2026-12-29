@@ -253,6 +253,142 @@ fn ps5_pixel_discards_all_lanes_with_execz() {
     ps5_alpha_test("all");
 }
 
+fn ps5_discard_sample_lz(
+    sample: [u32; 2],
+    coord: Vec<u32>,
+    wait: Vec<u32>,
+    prefix: &[Vec<u32>],
+) -> Result<Vec<u32>, LowerError> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let tail = [
+        coord,
+        sample.to_vec(),
+        wait,
+        exp(0, 15, true, true, [8, 9, 10, 11]),
+        sopp(1, 0),
+    ];
+    let skip = tail.iter().map(Vec::len).sum::<usize>();
+    let mut code = prefix.to_vec();
+    code.extend([
+        vop1(1, 4, 242),
+        vopc(0x11, 240, 4),
+        sopp(8, i16::try_from(skip).unwrap()),
+    ]);
+    code.extend(tail);
+    code.push(exp(9, 0, true, true, [0; 4]));
+    let program = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    let mut options = Options::graphics(Stage::Pixel, 12, 0);
+    options.wave64 = true;
+    options.combined_sampler = true;
+    Isa::Ps5.lower(&program, &options)
+}
+
+#[test]
+fn ps5_discard_sample_lz_needs_only_live_coordinates() {
+    use relift_gpu_nv::spirv::op;
+
+    let spv = ps5_discard_sample_lz(
+        [0xf09c0f08, 0x00400800],
+        vop1(1, 0, 240),
+        sopp(12, 0x3f70),
+        &[vop1(1, 1, 240)],
+    )
+    .expect("level-zero sampling with a coordinate written only in surviving lanes");
+    spirv_val(&spv);
+    assert!(spv[5..].contains(&(0x0007_0000 | u32::from(op::IMAGE_SAMPLE_EXPLICIT_LOD))));
+    assert!(!spv[5..].contains(&(0x0005_0000 | u32::from(op::IMAGE_SAMPLE_IMPLICIT_LOD))));
+    assert!(spv[5..].contains(&(0x0001_0000 | u32::from(op::KILL))));
+}
+
+#[test]
+fn ps5_discard_refuses_mixed_load_and_level_zero_sample_linkage() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = [
+        0x7e000280, 0x7e020280, 0x7e0802f2, 0x7c2208f0, 0xbf880009, 0xf0000f08, 0x00000c00,
+        0xbf8c3f70, 0xf09c0f08, 0x00400800, 0xbf8c3f70, 0xf800180f, 0x0b0a0908, 0xbf810000,
+        0xf8001890, 0, 0xbf810000,
+    ];
+    let program = Isa::Ps5.decode_all(&code).unwrap();
+    let mut options = Options::graphics(Stage::Pixel, 12, 0);
+    options.wave64 = true;
+    for combined_sampler in [false, true] {
+        options.combined_sampler = combined_sampler;
+        let err = Isa::Ps5.lower(&program, &options).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn ps5_discard_sample_lz_refuses_unproved_operands_and_wait() {
+    let cases = [
+        (
+            [0xf09c0f08, 0x00400800],
+            false,
+            true,
+            false,
+            "uninitialized VGPR coordinates",
+        ),
+        (
+            [0xf09c0f08, 0x00400800],
+            true,
+            false,
+            false,
+            "direct sampler, coordinates or wait",
+        ),
+        (
+            [0xf09c0f08, 0x00400800],
+            true,
+            true,
+            true,
+            "descriptor overwritten",
+        ),
+        (
+            [0xf09c0f10, 0x00400800],
+            true,
+            true,
+            false,
+            "level-zero sample operands",
+        ),
+        (
+            [0xf09c0f08, 0x40400800],
+            true,
+            true,
+            false,
+            "level-zero sample operands",
+        ),
+        (
+            [0xf09c0f08, 0x80400800],
+            true,
+            true,
+            false,
+            "level-zero sample operands",
+        ),
+        (
+            [0xf09d0f08, 0x00400800],
+            true,
+            true,
+            false,
+            "level-zero sample operands",
+        ),
+    ];
+    for (sample, defined, waited, overwritten, reason) in cases {
+        let mut prefix = vec![vop1(1, 1, 240)];
+        if overwritten {
+            prefix.push(sop1(3, 8, 128));
+        }
+        let coord = if defined { vop1(1, 0, 240) } else { sopp(0, 0) };
+        let wait = if waited { sopp(12, 0x3f70) } else { sopp(0, 0) };
+        let err = ps5_discard_sample_lz(sample, coord, wait, &prefix).unwrap_err();
+        assert!(err.to_string().contains(reason), "{sample:x?}: {err}");
+    }
+}
+
 #[test]
 fn ps5_pixel_discards_with_depth_export() {
     ps5_alpha_test("depth");
