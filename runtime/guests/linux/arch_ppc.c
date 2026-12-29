@@ -501,6 +501,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_mount_setattr: id = NR_mount_setattr; break;
     case PPC_statmount: id = NR_statmount; break;
     case PPC_listmount: id = NR_listmount; break;
+    case PPC_lsm_get_self_attr: id = NR_lsm_get_self_attr; break;
+    case PPC_lsm_set_self_attr: id = NR_lsm_set_self_attr; break;
+    case PPC_lsm_list_modules: id = NR_lsm_list_modules; break;
     case PPC_setxattrat: id = NR_setxattrat; break;
     case PPC_getxattrat: id = NR_getxattrat; break;
     case PPC_listxattrat: id = NR_listxattrat; break;
@@ -897,6 +900,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case PPC_getitimer: id = NR_getitimer; break;
     case PPC_setitimer: id = NR_setitimer; break;
     case PPC_gettimeofday: id = NR_gettimeofday; break;
+    case PPC_adjtimex:
+        lx_ts32 = true;
+        id = NR_adjtimex;
+        break;
+    case PPC_clock_adjtime:
+        lx_ts32 = true;
+        id = NR_clock_adjtime;
+        break;
+    case PPC_clock_adjtime64: id = NR_clock_adjtime; break;
     case PPC_time: {
         int64_t t = (int64_t)time(NULL);
         if (a[0] && !lx_put_u32(a[0], (uint32_t)t))

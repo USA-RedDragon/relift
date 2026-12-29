@@ -46,6 +46,26 @@ enum Matrix {
     Pause,
     Scheduler,
     Futex,
+    Lsm,
+    Timex,
+}
+
+#[test]
+fn linux_timex_records() {
+    check(
+        "linux-timex-records",
+        include_bytes!("timex_records.c"),
+        Matrix::Timex,
+    );
+}
+
+#[test]
+fn linux_lsm_records() {
+    check(
+        "linux-lsm-records",
+        include_bytes!("lsm_records.c"),
+        Matrix::Lsm,
+    );
 }
 
 #[test]

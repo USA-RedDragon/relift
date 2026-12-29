@@ -1153,3 +1153,15 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xF
 runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF51 0xFF52 0xFF53 0xFF54
 gpus/amdgpu/src/lower/vmem.rs	coverage	ps5/isa	global:0x50 global:0x51 global:0x52 global:0x53 global:0x55 global:0x56 global:0x57 global:0x58 global:0x59 global:0x5a global:0x5b global:0x5c global:0x5d
 runtime/guests/gb/devtests/ci_poweron_cases.toml	coverage-test	gb/registers	0xFF4C
+runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	459 460 461
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4459 4460 4461
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6459 6460 6461
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5459 5460 5461
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	459 460 461
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	459 460 461
+runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	124 347 405
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4124 4341 4405
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6154 6305 6405
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5154 5300
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	405
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	171 266

@@ -289,6 +289,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_prctl:
     case NR_seccomp: return lx_dispatch(c, mem, nr, a);
     case 166: return lx_dispatch(c, mem, NR_umask, a);
+    case NR_adjtimex:
+    case NR_clock_adjtime: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
+    case 405: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_clock_adjtime, a) : -L_ENOSYS;
     case 172: return lx_dispatch(c, mem, NR_getpid, a);
     case 417: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_recvmmsg, a) : -L_ENOSYS;
     case NR_msgget:
@@ -411,6 +414,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case 452: return lx_dispatch(c, mem, NR_fchmodat2, a);
     case 457: return lx_dispatch(c, mem, NR_statmount, a);
     case 458: return lx_dispatch(c, mem, NR_listmount, a);
+    case NR_lsm_get_self_attr:
+    case NR_lsm_set_self_attr:
+    case NR_lsm_list_modules: return lx_dispatch(c, mem, nr, a);
     case 463: return lx_dispatch(c, mem, NR_setxattrat, a);
     case 464: return lx_dispatch(c, mem, NR_getxattrat, a);
     case 465: return lx_dispatch(c, mem, NR_listxattrat, a);

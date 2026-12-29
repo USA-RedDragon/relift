@@ -403,6 +403,12 @@ syscalls-x86_64	partial	320	EPERM for every caller: loading a kernel is the host
 syscalls-x86_64	partial	425 426 427	the ring subsystem is absent; setup, enter and register return ENOSYS so programs can use synchronous I/O
 syscalls-x86_64	partial	444 445 446	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules; the static Linux WASI command runner returns ENOSYS for these calls
 syscalls-x86_64	partial	459 460 461	the full guest runtime exposes only its own capability module and no security labels; the static Linux WASI command runner returns ENOSYS
+syscalls-ppc32	partial	459 460 461	The guest exposes only the capability module, with no security labels.
+syscalls-mips-o32	partial	4459 4460 4461	The guest exposes only the capability module, with no security labels.
+syscalls-mips-n32	partial	6459 6460 6461	The guest exposes only the capability module, with no security labels.
+syscalls-mips-n64	partial	5459 5460 5461	The guest exposes only the capability module, with no security labels.
+syscalls-riscv32	partial	459 460 461	The guest exposes only the capability module, with no security labels.
+syscalls-riscv64	partial	459 460 461	The guest exposes only the capability module, with no security labels.
 syscalls-i386	partial	357	real eBPF cannot run under relift: the kernel's generic checks (E2BIG, EFAULT, EINVAL for an unknown command), then EPERM, as a kernel with unprivileged BPF disabled answers every caller
 syscalls-i386	partial	310	a guest root gets a UTS namespace and a mount namespace of its own (a copy of relift's mount table with new mount ids, sharing its file systems; propagation between two mount namespaces is not kept); new pid, network, IPC, cgroup, time and user namespaces are EPERM, and unsharing the descriptor table or working directory in a process with several threads is reported
 syscalls-i386	partial	346	checks mount capabilities and sharing, and time single-threading, for current namespace descriptors or own pidfds; older and foreign namespaces cannot be entered; no mount root or cwd reset; namespace files rely on Linux or Android hosts
