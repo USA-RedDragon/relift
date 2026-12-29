@@ -1049,6 +1049,7 @@ mod native_ps5 {
     mod edges;
     mod flexible;
     mod mspace;
+    mod startup_sync;
     mod virtuals;
     use super::{ImportSpec, Spec, synth, tiny};
     use std::path::{Path, PathBuf};
