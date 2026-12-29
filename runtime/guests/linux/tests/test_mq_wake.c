@@ -7,6 +7,12 @@
 #include <relift/ppc/abi.h>
 #elif defined(RL_MQ_RISCV)
 #include "riscv/abi_riscv.h"
+#elif defined(RL_MQ_O32)
+#include "mips/abi_mips.h"
+#define RL_MQ_MIPS 1
+#elif defined(RL_MQ_MIPS64)
+#include "mips64/abi_mips64.h"
+#define RL_MQ_MIPS 1
 #endif
 #include "arch.h"
 #include "gorder.h"
@@ -113,7 +119,7 @@ void __wrap_ns_unlock(void)
     peer.result = lx_arch_syscall(peer.ctx, rl_mem_base(), peer.nr, a);
 }
 
-#if defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
+#if defined(RL_MQ_PPC) || defined(RL_MQ_RISCV) || defined(RL_MQ_MIPS)
 static _Thread_local unsigned handled;
 int __real_lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
 int __wrap_lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
@@ -124,7 +130,7 @@ int __wrap_lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
     uint32_t nr;
     uint64_t args[6];
     lx_arch_sys_args(c, &nr, args);
-    if (args[0] == L_SIGUSR1)
+    if (args[0] == (!strncmp(lx_arch_name, "mips", 4) ? 16 : L_SIGUSR1))
         handled++;
     return RL_OK;
 }
@@ -137,6 +143,8 @@ static void interrupted(rl_ctx *c, uint32_t nr, const uint64_t a[6], bool sendin
     c->r[0] = nr;
     for (int i = 0; i < 6; i++)
         c->r[3 + i] = a[i];
+#elif defined(RL_MQ_MIPS)
+    lx_arch_sys_restart(c, nr, a);
 #else
     c->x[17] = nr;
     memcpy(c->x + 10, a, 6 * sizeof *a);
@@ -150,6 +158,9 @@ static void interrupted(rl_ctx *c, uint32_t nr, const uint64_t a[6], bool sendin
 #if defined(RL_MQ_PPC)
     CHECK_EQ(c->cr[3], 1);
     CHECK_EQ(c->r[3], L_EINTR);
+#elif defined(RL_MQ_MIPS)
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], L_EINTR);
 #else
     CHECK_EQ(c->x[10], lx_guest_ulong((uint64_t)-L_EINTR));
 #endif
@@ -205,13 +216,34 @@ static void wake(bool sending, bool time64)
     mem[SEND] = 42;
     if (sending)
         CHECK_EQ(lx_arch_syscall(c, mem, send, put), 0);
-#if defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
+#if defined(RL_MQ_PPC) || defined(RL_MQ_RISCV) || defined(RL_MQ_MIPS)
     alarm(3);
     uint64_t *args = sending ? put : take;
     uint32_t nr = sending ? send : send + 1;
     args[4] = ATTR + 128;
     memset(mem + args[4], 0, 16);
+#if defined(RL_MQ_MIPS)
+#if defined(RL_MQ_O32)
+    CHECK(lx_put_u32(lx_arch_sp(c) + 16, (uint32_t)args[4]));
+#endif
+    bool wide = time64 || lx_arch_word == 8;
+    uint64_t nsec = args[4] + (wide ? 8 : 4);
+    CHECK(wide ? lx_put_u64(nsec, 1000000000) : lx_put_u32(nsec, 1000000000));
+    lx_arch_sys_restart(c, nr, args);
+    CHECK_EQ(lx_syscall_entry(c, mem), RL_OK);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], L_EINVAL);
+    CHECK(wide ? lx_put_u64(nsec, 1) : lx_put_u32(nsec, 1));
+    lx_arch_sys_restart(c, nr, args);
+    CHECK_EQ(lx_syscall_entry(c, mem), RL_OK);
+    CHECK_EQ(c->r[7], 1);
+    CHECK_EQ(c->r[2], 145);
+#if defined(RL_MQ_O32)
+    CHECK(lx_put_u32(lx_arch_sp(c) + 16, 0));
+#endif
+#else
     CHECK_EQ(lx_arch_syscall(c, mem, nr, args), -L_ETIMEDOUT);
+#endif
     args[4] = 0;
     interrupted(c, nr, args, sending);
     alarm(0);

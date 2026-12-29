@@ -42,6 +42,9 @@ fi
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} -j"$jobs" CC=clang
 if want default; then
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
+if [ "$(uname -s)" = Linux ]; then
+  time make -C runtime -j"$jobs" CC=clang test-linux-mq-wake
+fi
 python3 -I runtime/guests/gc/tests/test_run_gxvk_token.py
 python3 -I runtime/guests/ps1/tests/test_gpu_ref_outcomes.py runtime/build/host/ps1_tests
 # The same Switch tests with no Vulkan loader, as on a hosted runner without a GPU stack: a test that needs a
