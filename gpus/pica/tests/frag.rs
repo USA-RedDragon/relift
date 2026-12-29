@@ -614,7 +614,7 @@ fn fragment_forms() {
         tex0_shadow_projected: true,
         ..linear
     };
-    assert!(frag::shader(&linear_projection).is_err());
+    spirv_val(&frag::shader(&linear_projection).expect("linear projective shadow texture"));
     cube.tex0_kind = 5;
     assert!(refused(&cube), "type 5");
 }

@@ -642,8 +642,8 @@ fn command_list(shbin: &[u8], kind: Kind) -> Vec<u32> {
         }
         Kind::ShadowProbe(mode) => shadow_probe(&mut l, mode),
         Kind::GasProbe(mode) => gas_probe(&mut l, mode),
-        Kind::LinearShadowProbe(_) => {
-            shadow_probe(&mut l, 0);
+        Kind::LinearShadowProbe(mode) => {
+            shadow_probe(&mut l, u8::from(mode >= 2));
             l.one(0x083, 2 << 28 | 1 << 20 | 3 << 1);
         }
         Kind::Procedural => proctex(&mut l),
@@ -922,8 +922,10 @@ fn vertices(kind: Kind) -> Vec<u32> {
     if let Kind::LinearShadowProbe(mode) = kind {
         let mut vs = vertices(Kind::ShadowProbe(0));
         for v in vs.as_chunks_mut::<8>().0 {
-            v[4] = (if mode == 0 { 0.46875f32 } else { 0.40625 }).to_bits();
-            v[5] = 0.40625f32.to_bits();
+            let scale = if mode >= 2 { 0.625f32 } else { 1.0 };
+            let s = if mode & 1 == 0 { 0.46875 } else { 0.40625 };
+            v[4] = (s * scale).to_bits();
+            v[5] = (0.40625 * scale).to_bits();
         }
         return vs;
     }
@@ -1102,7 +1104,7 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     }
     if let Kind::LinearShadowProbe(mode) = kind {
         blob.resize(TEX_AT as usize / 4, 0);
-        blob.extend(linear_shadow_texels(mode));
+        blob.extend(linear_shadow_texels(mode & 1));
     }
     if let Some(bg) = kind.background() {
         assert!(
@@ -1140,8 +1142,16 @@ fn program(list: &[u32], kind: Kind) -> Vec<u8> {
     a.0.extend([0xE490_3004, 0xE481_3004, 0xE252_2001, 0x1AFF_FFFB]);
     a.write_regs(0x40_18E0, 16, regs_at);
     a.write_regs(0x40_18F0, 4, regs_at + 16);
-    if let Kind::ShadowMap(mode) = kind {
-        let expected = [0xFF00_0080, 0x7FFF_FFFF, 0xFF00_0040][mode as usize];
+    let packed = match kind {
+        Kind::ShadowMap(mode) => Some([0xFF00_0080, 0x7FFF_FFFF, 0xFF00_0040][mode as usize]),
+        Kind::LinearShadowProbe(mode) => Some(if mode & 1 == 0 {
+            0x5858_5858
+        } else {
+            0x2D2D_2D2D
+        }),
+        _ => None,
+    };
+    if let Some(expected) = packed {
         a.mov32(8, DATA);
         a.mov32(0, kind.color_addr());
         a.mov32(1, W * H);
@@ -1233,7 +1243,7 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         return None;
     }
     assert_eq!(out.status.code(), Some(0), "{err}");
-    if matches!(kind, Kind::ShadowMap(_)) {
+    if matches!(kind, Kind::ShadowMap(_) | Kind::LinearShadowProbe(_)) {
         assert_eq!(out.stdout, [0; 4], "{err}");
     }
     if kind == Kind::Logic && err.contains("requires logicOp") {
@@ -1379,7 +1389,7 @@ fn shadow_map_writes_packed_depth_or_density_only_in_front() {
 
 #[test]
 fn linear_shadow_filters_four_depth_comparisons_with_pica_rounding() {
-    for (mode, want) in [(0, 88), (1, 45)] {
+    for (mode, want) in [(0, 88), (1, 45), (2, 88), (3, 45)] {
         let Some(top) = draw(
             &format!("linear-shadow-{mode}"),
             SHADER_CUBE,

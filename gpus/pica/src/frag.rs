@@ -742,9 +742,6 @@ impl<'a> Gen<'a> {
             }
         };
         if let (2, true, Some(q)) = (kind, self.c.tex0_shadow_linear, depth) {
-            if self.c.tex0_shadow_projected {
-                return Err(Unsupported("linear projective shadow texture".into()));
-            }
             let image = self.m.emit(OP_IMAGE, img, &[s]);
             let q = self.shadow_threshold(q);
             return Ok(self.shadow_linear(image, st, q));
