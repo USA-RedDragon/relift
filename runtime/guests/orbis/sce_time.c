@@ -315,6 +315,42 @@ static struct timespec nanos(uint64_t ns)
 }
 
 #if defined(_WIN32)
+typedef void (WINAPI *precise_clock)(PULONGLONG);
+static INIT_ONCE boot_once = INIT_ONCE_STATIC_INIT;
+static precise_clock boot_sample;
+
+static BOOL CALLBACK resolve_boot_clock(PINIT_ONCE once, PVOID parameter, PVOID *context)
+{
+    (void)once;
+    (void)parameter;
+    (void)context;
+    HMODULE base = GetModuleHandleW(L"kernelbase.dll");
+    if (base)
+        boot_sample = (precise_clock)(uintptr_t)GetProcAddress(base, "QueryUnbiasedInterruptTimePrecise");
+    return TRUE;
+}
+
+static bool boot_clock_sample(bool resolution, struct timespec *ts)
+{
+    if (!InitOnceExecuteOnce(&boot_once, resolve_boot_clock, NULL, NULL))
+        return false;
+    ULONGLONG ticks = 1;
+    if (!resolution) {
+        if (boot_sample)
+            boot_sample(&ticks);
+        else if (!QueryUnbiasedInterruptTime(&ticks))
+            return false;
+    } else if (!boot_sample) {
+        DWORD adjustment, increment;
+        BOOL disabled;
+        if (!GetSystemTimeAdjustment(&adjustment, &increment, &disabled) || !increment)
+            return false;
+        ticks = increment;
+    }
+    *ts = nanos(ticks * 100);
+    return true;
+}
+
 static uint64_t file_ticks(FILETIME t)
 {
     return ((uint64_t)t.dwHighDateTime << 32) | t.dwLowDateTime;
@@ -322,6 +358,8 @@ static uint64_t file_ticks(FILETIME t)
 
 static bool clock_sample(guest_clock clock, bool resolution, struct timespec *ts)
 {
+    if (clock == CLOCK_BOOT)
+        return boot_clock_sample(resolution, ts);
     if (clock == CLOCK_WALL) {
         if (!resolution) {
             FILETIME ft;
@@ -339,12 +377,6 @@ static bool clock_sample(guest_clock clock, bool resolution, struct timespec *ts
         *ts = nanos(resolution ? (NS_PER_S + (uint64_t)f.QuadPart - 1) / (uint64_t)f.QuadPart : rl_guest_clock_ns());
         return true;
     } else if (!resolution) {
-        if (clock == CLOCK_BOOT) {
-            ULONGLONG ticks;
-            QueryUnbiasedInterruptTimePrecise(&ticks);
-            *ts = nanos(ticks * 100);
-            return true;
-        }
         FILETIME creation, exit, kernel, user;
         BOOL ok = clock == CLOCK_THREAD_TOTAL ? GetThreadTimes(GetCurrentThread(), &creation, &exit, &kernel, &user)
                                               : GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user);
