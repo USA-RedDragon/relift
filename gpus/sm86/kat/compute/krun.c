@@ -375,7 +375,7 @@ int main(int argc, char **argv) {
     CK(vkCreateCommandPool(dev, &cpci, 0, &cp));
 
     Buf bufs[MAXB]; int nb = 0;
-    Buf banks[18]; int have[18] = {0};
+    Buf banks[18], sizes = {0}; int have[18] = {0};
     /* The compute bases: buffer base_buf[j] is the storage buffer at set 1 binding 128 + base_off[j] / 8,
      * and the base table (set 1 binding 80) holds where each starts. */
     uint32_t base_off[16], base_buf[16], base_lo[16]; int nbase = 0;
@@ -468,6 +468,10 @@ int main(int argc, char **argv) {
         } else if (sscanf(l, "out %511s %lu", a, &x) == 2) {
             bufs[nb] = mkbuf(x, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
             bufs[nb].out = strdup(a); nb++;
+        } else if (sscanf(l, "bank_size %lu %lu", &x, &y) == 2) {
+            if (x < 3 || x >= 18 || y > 65536) return 1;
+            if (!sizes.b) sizes = mkbuf(96, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+            ((uint32_t *)sizes.map)[x - 3] = y;
         } else if (sscanf(l, "bank %lu size %lu", &x, &y) == 2) {
             banks[x] = mkbuf(65536, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT); have[x] = 1;
         } else if (sscanf(l, "bank %lu %511s", &x, a) == 2) {
@@ -499,6 +503,7 @@ int main(int argc, char **argv) {
         VkDescriptorSetLayoutBinding e = { bind, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, 0 };
         lb[set][ln[set]++] = e;
     }
+    if (sizes.b) lb[1][ln[1]++] = (VkDescriptorSetLayoutBinding){ 3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, 0 };
     VkDescriptorSetLayoutBinding bb[17]; uint32_t nbb = 0;
     if (nbase) {
         bb[nbb++] = (VkDescriptorSetLayoutBinding){ 80, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL, 0 };
@@ -578,6 +583,11 @@ int main(int argc, char **argv) {
     for (int k = 0; k < 18; k++) if (have[k]) {
         VkDescriptorBufferInfo bi = { banks[k].b, 0, 65536 };
         VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, ds[k >= 3 ? 0 : 1], k >= 3 ? k - 3 : k, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 0, &bi, 0 };
+        vkUpdateDescriptorSets(dev, 1, &w, 0, 0);
+    }
+    if (sizes.b) {
+        VkDescriptorBufferInfo bi = { sizes.b, 0, 96 };
+        VkWriteDescriptorSet w = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, ds[1], 3, 0, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 0, &bi, 0 };
         vkUpdateDescriptorSets(dev, 1, &w, 0, 0);
     }
     if (nbase) {

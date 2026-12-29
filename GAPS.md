@@ -114,6 +114,12 @@ Use an authored test and synthetic inputs. Report the model and board revision, 
 - Read first: the driver's comparison and the texture registration rules.
 - Verify: compare an initialized texture against itself, a copy and a distinct texture; compare the results with hardware.
 
+#### Constant-bank loads across the bound size (needs console measurement)
+
+- `gpus/sm86/tests/bank_bounds.rs` records relift's current indexed `LDC.64` result: with 12 bytes bound, a load at byte 8 keeps the first word and zeros the second. This is not a console result.
+- On Switch, check which bound sizes the hardware accepts or rounds. With distinct nonzero words on both sides, store both registers for immediate and indexed loads inside, across and past the effective end. Does the split keep the low word, clear the whole pair or return both? Record the effective size and alignment; a rounded-up binding is not a split.
+- Mesa `d31140da86c68e665afb20119f9248beab56c65b`, `src/nouveau/compiler/nak/from_nir.rs:3611-3622` shows word copies and indexed loads. `src/nouveau/vulkan/nvk_physical_device.c:1314` and `nvk_physical_device.h:63-65` give Vulkan robustness alignment, not a split-pair result.
+
 #### Shader end detection (small, check first)
 
 - Missing: `nvnProgramSetShaders` stops if it cannot find the end of a stage. A bad pool address and a valid shader the scan cannot end need separate checks. Check which case can occur with a valid input.

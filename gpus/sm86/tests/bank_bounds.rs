@@ -12,6 +12,7 @@ use relift_gpu_nv::translate::{
     BANK_SIZES_BINDING, COMPUTE_BASE_BYTES, COMPUTE_BASE_TABLE_BINDING, DRIVER_CBUF_SET,
     FIRST_USER_CBUF, Options, USER_CBUF_SET, cbuf_binding, compute_base_binding,
 };
+use relift_gpu_spvi::group::run_workgroup;
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
 use std::collections::HashMap;
 
@@ -43,8 +44,8 @@ fn ldc(d: u64, a: u64, bank: u64) -> [u8; 16] {
 }
 
 /// The kat prefix (loads R4..R7 from the input row, R8 the output address)
-/// and tail (`STG [R8.64], R12`, `EXIT`, `BRA`) of `tests/kat/int.kat`.
-fn frame() -> (Vec<u8>, Vec<u8>) {
+/// and tail (output stores, `EXIT`, `BRA`) of `tests/kat/int.kat`.
+fn frame(label: &str) -> (Vec<u8>, Vec<u8>) {
     let name = file::names()
         .into_iter()
         .find(|name| name == "int")
@@ -54,14 +55,15 @@ fn frame() -> (Vec<u8>, Vec<u8>) {
     let v = f
         .variants
         .iter()
-        .find(|v| v.label == "IMAD")
-        .expect("the IMAD variant");
+        .find(|v| v.label == label)
+        .expect("integer variant");
     let n = v.code.len();
-    (v.code[..192].to_vec(), v.code[n - 48..].to_vec())
+    let tail = (v.outs + 2) * 16;
+    (v.code[..192].to_vec(), v.code[n - tail..].to_vec())
 }
 
 fn program(body: &[[u8; 16]]) -> Program {
-    let (pre, tail) = frame();
+    let (pre, tail) = frame("IMAD");
     let mut b = pre;
     for w in body {
         b.extend(w);
@@ -74,17 +76,17 @@ fn ldc_program() -> Program {
     program(&[ldc(RESULT, 4, u64::from(READ_BANK))])
 }
 
-/// The translation reads `READ_BANK` at byte `addr` with `bound` bytes bound.
-fn read_at(m: &Module, addr: u32, bound: u32) -> u32 {
+fn fixture(offsets: &[u32], bound: u32) -> (Env, Memory) {
     let mut cb = vec![0u8; 0x10000];
     for k in 0..3 {
         cb[4 * k..4 * k + 4].copy_from_slice(&1u32.to_le_bytes());
     }
     cb[0x160..0x168].copy_from_slice(&IN.to_le_bytes());
     cb[0x168..0x170].copy_from_slice(&OUT.to_le_bytes());
-    let input: Vec<u8> = [addr, 0, 0, 0]
+    let input: Vec<u8> = offsets
         .iter()
-        .flat_map(|x| x.to_le_bytes())
+        .flat_map(|&addr| [addr, 0, 0, 0])
+        .flat_map(u32::to_le_bytes)
         .collect();
     let mut uniforms = HashMap::from([
         ((DRIVER_CBUF_SET, 0), CBUF),
@@ -113,7 +115,7 @@ fn read_at(m: &Module, addr: u32, bound: u32) -> u32 {
         regions: vec![
             (CBUF, cb),
             (IN, input),
-            (OUT, vec![0; 64]),
+            (OUT, vec![0xff; 64 * offsets.len()]),
             (BASE_TABLE, table),
             (BANK, bank),
             (SIZES, sizes),
@@ -134,6 +136,11 @@ fn read_at(m: &Module, addr: u32, bound: u32) -> u32 {
         images: HashMap::new(),
         log_stores: false,
     };
+    (env, mem)
+}
+
+fn read_at(m: &Module, addr: u32, bound: u32) -> u32 {
+    let (env, mem) = fixture(&[addr], bound);
     let mut r = Run::new(m, &env, mem);
     r.main();
     r.mem.read(OUT, 4) as u32
@@ -176,4 +183,96 @@ fn the_bank_sizes_are_one_driver_binding() {
     assert!(bound(DRIVER_CBUF_SET, BANK_SIZES_BINDING));
     assert!(bound(USER_CBUF_SET, READ_BANK - FIRST_USER_CBUF));
     assert_eq!(BANK_SIZES_BINDING, 3, "the free slot of the driver set");
+}
+
+fn pair_shader() -> Vec<u32> {
+    let (mut code, tail) = frame("IMAD.WIDE.U32");
+    let load = u128::from_le_bytes(ldc(RESULT, 4, u64::from(READ_BANK)));
+    code.extend(put(load, 73, 3, 5).to_le_bytes());
+    code.extend(tail);
+    let p = relift_gpu_sm86::program::parse(&code);
+    translate_with(&p, &Options::default()).unwrap().spirv
+}
+
+#[test]
+fn indexed_ldc64_current_relift_behavior_at_the_bank_end() {
+    let spv = pair_shader();
+    let runner = std::env::var_os("RELIFT_BRX_KRUN");
+    let inside = [0xb000_0002, 0xb000_0003];
+    let split = [0xb000_0002, 0];
+    for (bound, offsets, expected) in [
+        (16, [8, 0], [inside, [0xb000_0000, 0xb000_0001]]),
+        (12, [8, 0], [split, [0xb000_0000, 0xb000_0001]]),
+        (8, [0, 8], [[0xb000_0000, 0xb000_0001], [0, 0]]),
+    ] {
+        let (env, mem) = fixture(&offsets, bound);
+        let mut done = run_workgroup(&spv, &env, &Memory::default(), mem, [2, 1, 1], 32, 100_000)
+            .unwrap_or_else(|f| panic!("invocation {}: {}", f.invocation, f.message));
+        for (lane, want) in expected.iter().enumerate() {
+            let base = OUT + lane as u64 * 64;
+            let pair = [
+                done.mem.read(base, 4) as u32,
+                done.mem.read(base + 4, 4) as u32,
+            ];
+            assert_eq!(&pair, want, "{bound} bytes, lane {lane}");
+        }
+        if let Some(krun) = &runner {
+            check_pair_vulkan(krun, &spv, bound, offsets, expected);
+        }
+    }
+}
+
+fn check_pair_vulkan(
+    krun: &std::ffi::OsStr,
+    spv: &[u32],
+    bound: u32,
+    offsets: [u32; 2],
+    expected: [[u32; 2]; 2],
+) {
+    use relift_cache::write_if_changed;
+    use std::fs;
+    let device = std::env::var("RELIFT_BRX_DEVICE").unwrap_or_else(|_| "llvmpipe".into());
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("ldc64-{}-{bound}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let bytes: Vec<_> = spv.iter().flat_map(|w| w.to_le_bytes()).collect();
+    write_if_changed(&dir.join("shader"), &bytes).unwrap();
+    let (_, mem) = fixture(&offsets, bound);
+    for (base, data) in mem.regions {
+        let name = match base {
+            IN => "input",
+            BANK => "bank",
+            OUT => "initial",
+            _ => continue,
+        };
+        write_if_changed(&dir.join(name), &data).unwrap();
+    }
+    let spec = format!(
+        "spv shader\nlocal 2 1 1\ngroups 1 1 1\nbuf input\noutf output 128 initial\n\
+         put 0 0 u32 2\nput 0 4 u32 1\nput 0 8 u32 1\n\
+         put 0 0x160 addr 0\nput 0 0x168 addr 1\nbank 4 bank\nbank_size 4 {bound}\n"
+    );
+    write_if_changed(&dir.join("spec"), spec.as_bytes()).unwrap();
+    let child = relift_proc::command(krun)
+        .current_dir(&dir)
+        .arg("spec")
+        .arg(&device)
+        .output()
+        .expect("run the Vulkan KAT");
+    let log = String::from_utf8_lossy(&child.stderr);
+    assert!(
+        child.status.success()
+            && log
+                .lines()
+                .any(|line| line.starts_with("device ") && line.contains(&device)),
+        "{device}: {log}"
+    );
+    let out = fs::read(dir.join("output")).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    for (lane, want) in expected.into_iter().enumerate() {
+        let word = |k| u32::from_le_bytes(out[k..k + 4].try_into().unwrap());
+        let pair = [word(lane * 64), word(lane * 64 + 4)];
+        eprintln!("{device}: {bound} bytes, lane {lane}: {pair:x?}");
+        assert_eq!(pair, want, "{device}: {bound} bytes, lane {lane}");
+    }
 }
