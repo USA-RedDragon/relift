@@ -531,6 +531,117 @@ fn gfx7_rsrc1_contract() {
     }
 }
 #[test]
+fn gfx7_wave_saveexec_rejects_undefined_inputs() {
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    for opcode in 0x24..=0x2b {
+        let word = 0xbe800000 | (opcode << 8);
+        for field in [0x10004, 0x680004, 0x7e0004, 1, 7, 8, 106, 253, 254, 255] {
+            assert!(compute_wave(&[word | field, 0xbf810000]).is_err());
+        }
+    }
+    assert!(compute_wave(&[0x7e0202fd, 0xbf810000]).is_err());
+}
+
+#[test]
+fn gfx7_wave_saveexec() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    for opcode in 0x24..=0x2b {
+        for (selector, src) in [
+            (128, 0u64),
+            (193, u64::MAX),
+            (255, 0x80000001),
+            (4, 0),
+            (126, 0),
+            (106, 0),
+        ] {
+            for flag in [false, true] {
+                let mut code = vec![0xbe88047e, 0xbeea0404];
+                if selector != 4 {
+                    code.push(0xbefe0404);
+                }
+                let dst = if selector == 4 { 4 } else { 12 };
+                code.push(0xbe800000 | (dst << 16) | (opcode << 8) | selector);
+                if selector == 255 {
+                    code.push(src as u32);
+                }
+                code.extend([
+                    0xbe8a047e,
+                    0xbefe0408,
+                    0x7e040200 | dst,
+                    0x7e060200 | (dst + 1),
+                    0x7e08020a,
+                    if flag { 0x7e0a02fd } else { 0x7e0a020b },
+                    0xe0782000,
+                    0x80000200,
+                    0xbf8c0000,
+                    0xbf810000,
+                ]);
+                let spv = compute_wave(&code).unwrap();
+                spirv_val(&spv);
+                for old in [
+                    0u64,
+                    u64::MAX,
+                    0x8000000000000000,
+                    0x55555555aaaaaaaa,
+                    0x0000000080000001,
+                ] {
+                    let mut abi = [0; ABI_WORDS as usize];
+                    abi[..7].copy_from_slice(&[
+                        0x10000,
+                        16 << 16,
+                        64,
+                        0x77fac,
+                        old as u32,
+                        (old >> 32) as u32,
+                        0,
+                    ]);
+                    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+                    let inv = Invocation {
+                        abi,
+                        mem: vec![0xdeadbeef; 256],
+                        inputs: vec![],
+                        outputs: vec![],
+                    };
+                    let got = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                    assert_eq!(got.abi[ABI_FAULT as usize], 0);
+                    let a = if matches!(selector, 4 | 126 | 106) {
+                        old
+                    } else {
+                        src
+                    };
+                    let old = if selector == 4 { u64::MAX } else { old };
+                    let new = [
+                        a & old,
+                        a | old,
+                        a ^ old,
+                        a & !old,
+                        a | !old,
+                        !(a & old),
+                        !(a | old),
+                        !(a ^ old),
+                    ][opcode as usize - 0x24];
+                    let last = if flag {
+                        u32::from(new != 0)
+                    } else {
+                        (new >> 32) as u32
+                    };
+                    for record in got.mem.as_chunks::<4>().0 {
+                        assert_eq!(
+                            *record,
+                            [old as u32, (old >> 32) as u32, new as u32, last],
+                            "{opcode:x} {selector} {old:x} {flag}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+#[test]
 fn gfx7_wave_carry_fields() {
     use relift_gpu_amdgpu::gfx7::compute_wave;
     let emit = |body: &[u32]| {

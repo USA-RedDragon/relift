@@ -4,6 +4,7 @@
 mod buffer;
 mod carry;
 mod compare;
+mod saveexec;
 
 use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
 use crate::gfx7::{float, packed};
@@ -125,6 +126,7 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
     t.graphics_inputs(&options)?;
+    let mut scc = false;
     let mut scalar = [false; 128];
     scalar[..7].fill(true);
     scalar[126..].fill(true);
@@ -144,6 +146,17 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 None
             };
             buffer::load(&mut t, word, literal, &mut scalar, &mut full)?;
+        } else if word & 0xff800000 == 0xbe800000 && matches!((word >> 8) & 255, 0x24..=0x2b) {
+            let literal = if word & 255 == 255 {
+                words.next()
+            } else {
+                None
+            };
+            let dst = saveexec::emit(&mut t, word, literal, &scalar, scc)?;
+            scalar[dst..dst + 2].fill(true);
+            full[dst / 2] = full[63];
+            full[63] = false;
+            scc = true;
         } else if word & 0xff80ff00 == 0xbe800400 {
             let src = word & 255;
             let dst = (word >> 16) & 127;
@@ -212,14 +225,16 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
             if dst == 0 || !matches!(op, 1 | 17) {
                 return stop("unsupported vector destination or opcode");
             }
-            if (src < 256 && (src >= 128 || !scalar[src as usize]))
+            if (src < 256 && !(src == 253 && scc) && (src >= 128 || !scalar[src as usize]))
                 || (src >= 256 && !vector[(src - 256) as usize])
             {
                 return stop("undefined vector source");
             }
             let exec = t.sreg(EXEC_LO);
             t.lanes(exec, |t, lane| {
-                let mut x = if src < 256 {
+                let mut x = if src == 253 {
+                    t.scc()
+                } else if src < 256 {
                     t.sreg(src)
                 } else {
                     t.vreg(src - 256, lane)
