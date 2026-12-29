@@ -2,6 +2,7 @@
 //! The integer representation keeps NaN payloads, signed zeros and
 //! guest denorm handling independent of the host floating-point unit.
 
+pub(super) mod arithmetic;
 mod convert;
 mod extrema;
 
@@ -16,6 +17,9 @@ const ONE: u64 = 1023 << 52;
 const INF: u64 = 2047 << 52;
 
 pub(in crate::lower) fn accepts(i: &Inst) -> bool {
+    if arithmetic::Op::decode(i).is_some() {
+        return true;
+    }
     i.isa == crate::Isa::Ps5
         && matches!(
             (i.encoding().name, i.op().opcode),

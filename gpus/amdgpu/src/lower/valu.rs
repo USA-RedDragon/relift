@@ -1546,6 +1546,9 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if let Some(op) = double::arithmetic::Op::decode(i) {
+            return self.lower_double_arithmetic(i, op);
+        }
         if double::accepts(i) {
             if matches!(i.name(), "V_MIN_F64" | "V_MAX_F64") {
                 return self.lower_double_extreme(i);

@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-gpu-nv = { workspace = true, features = ["std"] }
+relift-gpu-softfloat = { workspace = true }
 
 [dev-dependencies]
 sha2 = { workspace = true }

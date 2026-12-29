@@ -74,6 +74,148 @@ fn ps5_half_arithmetic_preserves_masked_lanes_and_sibling_words() {
 }
 
 #[test]
+fn ps5_fp64_arithmetic_matches_native_nan_and_rounding_edges() {
+    use relift_gpu_amdgpu::lower::{Lower, LowerError};
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut refused = std::collections::BTreeSet::new();
+    for (mode, row, operands, expected) in [
+        (
+            0,
+            0,
+            [0x3ff0000000000000, 0x3ca0000000000000, 0x3ff0000000000000],
+            [0x3ff0000000000000, 0x3ff0000000000000, 0x3ca0000000000000],
+        ),
+        (
+            0,
+            1,
+            [0x3ff0000000000001, 0x3ca0000000000000, 0x3ff0000000000000],
+            [0x3ff0000000000001, 0x3ff0000000000002, 0x3ca0000000000001],
+        ),
+        (
+            0,
+            3,
+            [0x3ff0000000000001, 0x3feffffffffffffe, 0xbff0000000000000],
+            [0xb970000000000000, 0x4000000000000000, 0x3ff0000000000000],
+        ),
+        (
+            4,
+            5,
+            [0x001fffffffffffff, 0x3fe0000000000000, 0x0000000000000000],
+            [0x0000000000000000, 0x3fe0000000000000, 0x0000000000000000],
+        ),
+        (
+            8,
+            4,
+            [0x0010000000000000, 0x3fe0000000000000, 0x0000000000000000],
+            [0x0008000000000000, 0x3fe0000000000000, 0x0008000000000000],
+        ),
+        (
+            12,
+            5,
+            [0x001fffffffffffff, 0x3fe0000000000000, 0x0000000000000000],
+            [0x0010000000000000, 0x3fe0000000000000, 0x0010000000000000],
+        ),
+        (
+            13,
+            7,
+            [0x0000000000000001, 0x3fe0000000000000, 0x0000000000000000],
+            [0x0000000000000001, 0x3fe0000000000001, 0x0000000000000001],
+        ),
+        (
+            0,
+            15,
+            [0x7ff0000000000000, 0x0000000000000000, 0x0000000000000000],
+            [0xfff8000000000000, 0x7ff0000000000000, 0xfff8000000000000],
+        ),
+        (
+            0,
+            17,
+            [0x7ff0000000000000, 0x3ff0000000000000, 0xfff0000000000000],
+            [0xfff8000000000000, 0x7ff0000000000000, 0x7ff0000000000000],
+        ),
+        (
+            0,
+            20,
+            [0x0000000000000000, 0x8000000000000000, 0x0000000000000000],
+            [0x0000000000000000, 0x0000000000000000, 0x8000000000000000],
+        ),
+        (
+            0,
+            158,
+            [0x7ff0000000000000, 0x7ff0000000000123, 0xfff0000000000000],
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff0000000000123],
+        ),
+        (
+            16,
+            158,
+            [0x7ff0000000000000, 0x7ff0000000000123, 0xfff0000000000000],
+            [0x7ff8000000000123, 0x7ff8000000000123, 0x7ff8000000000123],
+        ),
+        (
+            0,
+            46,
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff8000000000345],
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff0000000000123],
+        ),
+        (
+            16,
+            46,
+            [0x7ff0000000000123, 0x7ff0000000000123, 0x7ff8000000000345],
+            [0x7ff8000000000123, 0x7ff8000000000123, 0x7ff8000000000123],
+        ),
+        (
+            12,
+            10,
+            [0x0010000000000000, 0xbff0000000000000, 0x000fffffffffffff],
+            [0x8000000000000001, 0xbff0000000000000, 0x8010000000000000],
+        ),
+        (
+            2,
+            1,
+            [0x3ff0000000000001, 0x3ca0000000000000, 0x3ff0000000000000],
+            [0x3ff0000000000000, 0x3ff0000000000001, 0x3ca0000000000001],
+        ),
+    ] {
+        let mut o = options();
+        o.float_mode = ((mode & 3) << 2) | ((mode & 12) << 4);
+        o.ieee = mode & 16 != 0;
+        o.dx10_clamp = Some(mode & 32 != 0);
+        let mut w = Wave::new();
+        w.s[EXEC_LO as usize] = 1;
+        for (reg, value) in [2, 4, 6].into_iter().zip(operands) {
+            w.splat(reg, value as u32);
+            w.splat(reg + 1, (value >> 32) as u32);
+        }
+        let ops = [
+            (0x14c, [258, 260, 262]),
+            (0x164, [258, 260, 0]),
+            (0x165, [258, 260, 0]),
+        ];
+        for ((opcode, sources), want) in ops.into_iter().zip(expected) {
+            let word = vop3m(opcode, 2, sources, 0, 0, 0);
+            let p = Isa::Ps5.decode_all(&prog(&[word])).unwrap();
+            match Isa::Ps5.lower(&p, &o) {
+                Ok(spv) => {
+                    spirv_val(&spv);
+                    let out = run_module(&relift_gpu_spvi::Module::parse(&spv), &w);
+                    let pair = |lane| u64::from(out.v[2][lane]) | (u64::from(out.v[3][lane]) << 32);
+                    assert_eq!(pair(0), want, "{opcode:#x}, native mode {mode}, row {row}");
+                    assert_eq!(pair(1), operands[0]);
+                }
+                Err(LowerError::Unsupported(why)) => {
+                    refused.insert((opcode, why));
+                }
+            }
+        }
+    }
+    assert!(
+        refused.is_empty(),
+        "FP64 arithmetic unsupported: {refused:?}"
+    );
+}
+
+#[test]
 fn ps5_fp64_extrema_read_register_pairs_and_literal_high_words() {
     use relift_gpu_amdgpu::lower::Lower;
     use relift_gpu_amdgpu::{Decode, Isa};

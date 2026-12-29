@@ -29,7 +29,18 @@ pub struct FiniteFma {
 /// Rounding modes 0, 1, 2 and 3 are nearest-even, down, up and toward zero.
 /// The caller handles nonfinite operands and its guest's denormal controls.
 pub fn fma64_finite(builder: &mut impl Builder, a: u32, b: u32, c: u32, mode: u32) -> FiniteFma {
-    Emitter(builder).fma(a, b, c, mode)
+    fma64_finite_with_ftz(builder, a, b, c, mode, false)
+}
+
+pub fn fma64_finite_with_ftz(
+    builder: &mut impl Builder,
+    a: u32,
+    b: u32,
+    c: u32,
+    mode: u32,
+    flush_before_rounding: bool,
+) -> FiniteFma {
+    Emitter(builder).fma(a, b, c, mode, flush_before_rounding)
 }
 
 struct Emitter<'a, B>(&'a mut B);
@@ -139,7 +150,7 @@ impl<B: Builder> Emitter<'_, B> {
         (s, self.usel(z, none, ex), sig)
     }
 
-    fn fma(&mut self, a: u32, b: u32, c: u32, mode: u32) -> FiniteFma {
+    fn fma(&mut self, a: u32, b: u32, c: u32, mode: u32, flush_before_rounding: bool) -> FiniteFma {
         let u = self.0.u32t();
         let (sa, ea, ma) = self.parts64(a);
         let (sb, eb, mb) = self.parts64(b);
@@ -192,7 +203,7 @@ impl<B: Builder> Emitter<'_, B> {
             let o = self.q(op::BITWISE_OR, sh, sl);
             self.qbk(op::I_EQUAL, o, 0)
         };
-        let r = self.round128(sh, sl, ex, sx, mode);
+        let r = self.round128((sh, sl), ex, sx, mode, flush_before_rounding);
         let sbit = self.0.c_u64(1 << 63);
         let rs = self.q(op::BITWISE_OR, r, sbit);
         let r = self.qsel(sx, rs, r);
@@ -348,7 +359,14 @@ impl<B: Builder> Emitter<'_, B> {
     }
 
     /// Rounds a nonzero 128-bit magnitude times `2^e` to F64 magnitude bits.
-    fn round128(&mut self, h: u32, l: u32, e: u32, neg: u32, mode: u32) -> u32 {
+    fn round128(
+        &mut self,
+        (h, l): (u32, u32),
+        e: u32,
+        neg: u32,
+        mode: u32,
+        flush_before_rounding: bool,
+    ) -> u32 {
         let u = self.0.u32t();
         let hz = self.qbk(op::I_EQUAL, h, 0);
         let mh = self.msb64(h);
@@ -431,7 +449,15 @@ impl<B: Builder> Emitter<'_, B> {
         let inf = self.0.c_u64(0x7ff0_0000_0000_0000);
         let maxf = self.0.c_u64(0x7fef_ffff_ffff_ffff);
         let ov = self.qsel(up, inf, maxf);
-        self.qsel(over, ov, r)
+        let rounded = self.qsel(over, ov, r);
+        if flush_before_rounding {
+            let exact_exponent = self.0.emit(op::I_ADD, u, &[msb, e]);
+            let min_normal_exponent = self.0.c_i32(-1022);
+            let tiny = self.qb(op::S_GREATER_THAN, min_normal_exponent, exact_exponent);
+            self.qsel(tiny, z64, rounded)
+        } else {
+            rounded
+        }
     }
 
     /// `(h, l) >> n` for `n` from 0 to 128.
