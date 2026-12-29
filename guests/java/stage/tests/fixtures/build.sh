@@ -2,7 +2,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 jdk8=${JDK8:-/usr/lib/jvm/java-8-openjdk}
-lib="$here/../../../guest/library/classes"
+lib="$here/../../../../../runtime/cpus/jvm/classes"
 work="$here/classes"
 rm -rf "$work"
 mkdir -p "$work"

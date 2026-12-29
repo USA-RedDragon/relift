@@ -244,8 +244,8 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 
 /// The classes of the program: the bootstrap library's, then the suite's
 /// that the library does not define (the platform's classes win).
-fn classes(app: &App) -> Result<Vec<ClassFile>, BoxError> {
-    let mut out = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))?;
+fn classes(app: &App, runtime: &Path) -> Result<Vec<ClassFile>, BoxError> {
+    let mut out = relift_java::read_classes(&runtime.join(relift_java::LIBRARY_CLASSES))?;
     let library: std::collections::BTreeSet<String> = out.iter().map(|c| c.name.clone()).collect();
     out.extend(
         app.classes
@@ -339,7 +339,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     ));
     let row = ui.row("code");
     ui.begin(row, "lift");
-    let built = relift_java::build(classes(&p.app)?, LAUNCHER)?;
+    let built = relift_java::build(classes(&p.app, &tk.runtime_dir()?)?, LAUNCHER)?;
     if built.undefined != 0 {
         return Err(format!("{} instructions are undefined at run time", built.undefined).into());
     }

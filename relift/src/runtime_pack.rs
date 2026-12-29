@@ -51,6 +51,7 @@ fn runtime_file(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .is_some_and(notice_named)
         || native_source(path)
+        || (ext == Some("class") && path.starts_with("cpus/jvm/classes"))
         || matches!(
             ext,
             Some(
@@ -518,6 +519,29 @@ mod tests {
         raw.push(0);
         let pack = zstd::encode_all(&raw[..], 1).unwrap();
         assert!(files(&pack).is_err());
+    }
+
+    #[test]
+    fn the_embedded_pack_holds_java_bootstrap_classes() {
+        let packed = files(crate::build::RUNTIME_PACK).unwrap();
+        for (path, bytes) in [
+            (
+                "runtime/cpus/jvm/classes/java/lang/Object.class",
+                include_bytes!("../../runtime/cpus/jvm/classes/java/lang/Object.class").as_slice(),
+            ),
+            (
+                "runtime/cpus/jvm/classes/javax/microedition/midlet/Launcher.class",
+                include_bytes!(
+                    "../../runtime/cpus/jvm/classes/javax/microedition/midlet/Launcher.class"
+                )
+                .as_slice(),
+            ),
+        ] {
+            assert!(
+                packed.iter().any(|(p, data)| p == path && data == bytes),
+                "{path}"
+            );
+        }
     }
 
     #[test]

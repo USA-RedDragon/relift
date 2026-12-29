@@ -75,7 +75,7 @@ struct Outcome {
 
 fn run(name: &str, threaded: bool) -> Outcome {
     let fx = manifest().join("tests/fixtures");
-    let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
+    let mut classes = relift_java::read_classes(&runtime().join(relift_java::LIBRARY_CLASSES))
         .expect("reads the library");
     classes.extend(
         relift_java::read_classes(&fx.join("classes").join(name)).expect("reads the fixture"),
@@ -258,7 +258,7 @@ fn switch_targets_include_default_and_merge_shared_cases() {
 
     let name = "Switches";
     let fx = manifest().join("tests/fixtures");
-    let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
+    let mut classes = relift_java::read_classes(&runtime().join(relift_java::LIBRARY_CLASSES))
         .expect("reads the library");
     classes.extend(
         relift_java::read_classes(&fx.join("classes").join(name)).expect("reads the fixture"),
@@ -283,7 +283,7 @@ fn switch_targets_include_default_and_merge_shared_cases() {
 
 #[test]
 fn a_method_that_does_not_lift_names_itself() {
-    let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
+    let mut classes = relift_java::read_classes(&runtime().join(relift_java::LIBRARY_CLASSES))
         .expect("reads the library");
     let fx = manifest().join("tests/fixtures/classes/Arith");
     let mut c = relift_java::read_classes(&fx).expect("reads");

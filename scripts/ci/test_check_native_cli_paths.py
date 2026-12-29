@@ -28,6 +28,22 @@ class CheckNativeCliPaths(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, 'Native CLI host-path matches: 0\n')
 
+    def test_allows_web_url_paths(self):
+        result = self.scan(
+            b'\x7fELF\0https://example.org/project/source.zip\0'
+            b'Source: HTTP://example.org:8080/home/reference.html\n',
+            '--host-root', '/project')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'Native CLI host-path matches: 0\n')
+
+    def test_rejects_local_paths_alongside_web_urls(self):
+        result = self.scan(
+            b'\x7fELF\0https://example.org/project/source.zip /project/main.rs\0'
+            b'file:///project/data.bin\0https:\\\\example.org\\project\\local.rs\0',
+            '--host-root', '/project')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout, 'Native CLI host-path matches: 3\n')
+
     def test_rejects_relative_host_roots(self):
         result = self.scan(b'\x7fELF', '--host-root', 'relative')
         self.assertEqual(result.returncode, 2)

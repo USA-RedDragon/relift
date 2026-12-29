@@ -23,8 +23,8 @@ use relift_java_formats::class::ClassFile;
 
 pub use link::Program;
 
-/// The folder of the bootstrap class library's class files.
-pub const LIBRARY_CLASSES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/library/classes");
+/// The bootstrap class library's directory relative to the runtime root.
+pub const LIBRARY_CLASSES: &str = "cpus/jvm/classes";
 
 /// Why a program does not build.
 #[derive(Clone, Debug, PartialEq, Eq)]

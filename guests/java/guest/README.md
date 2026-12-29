@@ -49,8 +49,9 @@ committed files differ. The bodies are in `runtime/cpus/jvm/natives.c`.
 (Object, String, StringBuffer, System and PrintStream writing to stdout,
 Throwable and the exceptions jobj throws, the boxes, Math basics) with the
 CLDC API shapes, compiled by `library/build.sh` (JDK 8 javac, `-source 1.3
--target 1.1`, against itself) into `library/classes`. It is scaffolding:
-stage 4 replaces it with the CLDC classes of Harmony's libcore.
+-target 1.1`, against itself) into `runtime/cpus/jvm/classes` for inclusion
+in the CLI's runtime pack. It is scaffolding: stage 4 replaces it with the
+CLDC classes of Harmony's libcore.
 
 ## Oracle
 

@@ -1,9 +1,15 @@
 import argparse
 import os
 from pathlib import Path
+import re
 
 
 FOLD = bytes(range(256)).lower().replace(b'\\', b'/')
+WEB_URL = re.compile(
+    rb'https?://(?:[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.?|\[[0-9a-f:.]+\])'
+    rb'(?::[0-9]+)?(?:/[-a-z0-9._~!$&()*+,;=:@%/]*)?',
+    re.IGNORECASE,
+)
 
 
 def main():
@@ -17,8 +23,12 @@ def main():
         if not prefix or not Path(root).is_absolute():
             parser.error('host roots must be absolute non-root paths')
         prefixes.append(prefix + b'/')
-    artifact = args.binary.read_bytes().translate(FOLD)
+    raw = args.binary.read_bytes()
+    artifact = raw.translate(FOLD)
     hits = sum(artifact.count(prefix) for prefix in prefixes)
+    for match in WEB_URL.finditer(raw):
+        url = match[0].lower()
+        hits -= sum(url.count(prefix) for prefix in prefixes)
     print(f'Native CLI host-path matches: {hits}')
     return int(hits != 0)
 
