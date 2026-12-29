@@ -8,6 +8,7 @@
 #define USER_PROFILE_NOT_INITIALIZED UINT32_C(0x80960002)
 #define USER_PROFILE_PARAMETER UINT32_C(0x80960005)
 #define USER_PROFILE_NOT_LOGGED_IN UINT32_C(0x80960009)
+#define USER_PROFILE_BUFFER_TOO_SHORT UINT32_C(0x8096000a)
 
 static const struct {
     char name[17];
@@ -35,6 +36,10 @@ uint64_t h_sceUserServiceGetUserName(rl_orbis_call *k)
         rl_orbis_stop("orbis-user-profile", "%s: client not initialized", api);
     if ((uint32_t)k->a[0] != RL_ORBIS_LOCAL_USER_ID)
         return USER_PROFILE_NOT_LOGGED_IN;
+    if (!k->a[1])
+        return USER_PROFILE_PARAMETER;
+    if (!k->a[2])
+        return USER_PROFILE_BUFFER_TOO_SHORT;
     if (k->a[2] < sizeof local_profile.name)
         rl_orbis_stop("orbis-user-profile", "%s: unsupported name buffer length %" PRIu64, api, k->a[2]);
     size_t size = k->a[2] == sizeof local_profile.name ? sizeof local_profile.name : strlen(local_profile.name) + 1;

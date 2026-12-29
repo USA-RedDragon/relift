@@ -11436,6 +11436,18 @@ static void *mspace_exercise(void *opaque)
     return NULL;
 }
 
+TEST(orbis_user_service_name_rejects_missing_output_or_zero_capacity)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(H1("sceUserServiceInitialize", 0), 0);
+    rl_st64(rl_orbis_mem(), DATA, UINT64_C(0xdeadbeefcafef00d));
+    CHECK_EQ(H3("sceUserServiceGetUserName", 1, DATA, 0), 0x8096000au);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xdeadbeefcafef00d));
+    CHECK_EQ(H3("sceUserServiceGetUserName", 1, 0, 0), 0x80960005u);
+    CHECK_EQ(H3("sceUserServiceGetUserName", 1, 0, 17), 0x80960005u);
+}
+
 TEST(orbis_user_service_name_checks_only_the_bytes_written)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);
