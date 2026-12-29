@@ -51,41 +51,78 @@ fn store(t: &mut Tx, first: u32) -> Res<()> {
 struct Compare {
     code: u32,
     dst: u32,
-    src: [u32; 2],
+    src: [compare::Input; 2],
     abs: u32,
     neg: u32,
 }
 
 impl Compare {
-    fn decode(word: u32, extra: Option<u32>) -> Res<Self> {
-        let code = (word >> 17) & 511;
-        if word >> 25 == 0x3e && code & 255 < 64 && word & 511 >= 256 {
-            return Ok(Self {
-                code: code & 255,
-                dst: VCC_LO,
-                src: [word & 255, (word >> 9) & 255],
-                abs: 0,
-                neg: 0,
-            });
+    fn decode(
+        word: u32,
+        extra: Option<u32>,
+        scalar: &[bool; 128],
+        vector: &[bool; 256],
+        scc: bool,
+    ) -> Res<Self> {
+        let long = word >> 26 == 0x34;
+        let code = (word >> 17) & if long { 511 } else { 255 };
+        if code >= 64 {
+            return stop("unsupported compare encoding");
         }
-        if let Some(args) = extra
-            && code < 64
-            && word & 0x1fc00 == 0
-            && args & 0x9ffc0000 == 0
-            && args & 0x20100 == 0x20100
-        {
+        let (dst, a, b, abs, neg, literal) = if long {
+            let Some(args) = extra else {
+                return stop("truncated compare");
+            };
             let dst = word & 255;
-            if dst.is_multiple_of(2) && (dst == VCC_LO || (8..=102).contains(&dst)) {
-                return Ok(Self {
-                    code,
-                    dst,
-                    src: [args & 255, (args >> 9) & 255],
-                    abs: (word >> 8) & 3,
-                    neg: args >> 29,
-                });
+            if word & 0x1fc00 != 0
+                || args & 0x9ffc0000 != 0
+                || !dst.is_multiple_of(2)
+                || !matches!(dst, 0..=102 | VCC_LO | EXEC_LO)
+            {
+                return stop("invalid floating compare operands");
             }
+            (
+                dst,
+                args & 511,
+                (args >> 9) & 511,
+                (word >> 8) & 3,
+                args >> 29,
+                None,
+            )
+        } else {
+            (VCC_LO, word & 511, 256 + ((word >> 9) & 255), 0, 0, extra)
+        };
+        let wide = code & 32 != 0;
+        let operand = |src| match src {
+            251 if scalar[VCC_LO as usize..VCC_LO as usize + 2]
+                .iter()
+                .all(|&v| v) =>
+            {
+                Ok(compare::Input::Zero(VCC_LO))
+            }
+            252 => Ok(compare::Input::Zero(EXEC_LO)),
+            253 if scc => Ok(compare::Input::Scc),
+            254 => stop("LDS_DIRECT requires launch LDS"),
+            255 if wide => literal
+                .map(|bits| compare::Input::Constant(u64::from(bits) << 32))
+                .ok_or_else(|| {
+                    LowerError::Unsupported(
+                        "gfx7 compute: missing or forbidden FP64 literal".into(),
+                    )
+                }),
+            _ => compare::Input::decode(src, wide, false, literal, scalar, vector),
+        };
+        let src = [operand(a)?, operand(b)?];
+        if matches!(src, [compare::Input::Scalar(_), compare::Input::Scalar(_)]) && a != b {
+            return stop("multiple floating compare scalar sources");
         }
-        stop("unsupported compare encoding")
+        Ok(Self {
+            code,
+            dst,
+            src,
+            abs,
+            neg,
+        })
     }
 
     fn emit(&self, t: &mut Tx) -> Res<()> {
@@ -97,7 +134,7 @@ impl Compare {
             let bit = if self.code & 32 != 0 {
                 compare::double(t, lane, self)
             } else {
-                let [x, y] = self.src.map(|n| t.vreg(n, lane));
+                let [x, y] = self.src.map(|n| n.load(t, lane, false));
                 float::compare(&mut t.m, self.code, x, y, self.abs, self.neg)
             };
             t.accumulate_bit(low, Some(high), zero, lane, bit);
@@ -228,20 +265,12 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 full[63] = false;
                 continue;
             }
-            let next = if word >> 26 == 0x34 {
+            let next = if long || word & 511 == 255 {
                 words.next()
             } else {
                 None
             };
-            let cmp = Compare::decode(word, next)?;
-            let width = 1 + usize::from(cmp.code & 32 != 0);
-            if !cmp.src.iter().all(|&n| {
-                vector
-                    .get(n as usize..n as usize + width)
-                    .is_some_and(|pair| !pair.contains(&false))
-            }) {
-                return stop("undefined compare input");
-            }
+            let cmp = Compare::decode(word, next, &scalar, &vector, scc)?;
             cmp.emit(&mut t)?;
             let target = cmp.dst as usize;
             scalar[target..target + 2].fill(true);

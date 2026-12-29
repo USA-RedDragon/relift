@@ -3,7 +3,12 @@ use super::wave;
 use relift_gpu_amdgpu::gfx7::compute_wave;
 use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
 
-fn check(mut words: Vec<u32>, mask: u64, index: u32, expected: impl Fn(u32) -> [u32; 4]) {
+pub(super) fn check(
+    mut words: Vec<u32>,
+    mask: u64,
+    index: u32,
+    expected: impl Fn(u32) -> [u32; 4],
+) {
     words.extend([0xe0782000, 0x80000200, 0xbf8c0000, 0xbf810000]);
     let spv = compute_wave(&words).unwrap();
     spirv_val(&spv);

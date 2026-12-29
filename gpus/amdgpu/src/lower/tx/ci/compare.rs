@@ -5,6 +5,8 @@ pub(super) enum Input {
     Vector(u32),
     Scalar(u32),
     Constant(u64),
+    Zero(u32),
+    Scc,
 }
 
 impl Input {
@@ -62,6 +64,13 @@ impl Input {
 
     pub(super) fn load(self, t: &mut Tx, lane: u32, wide: bool) -> u32 {
         let mut word = |index| match self {
+            Self::Zero(_) | Self::Scc if index != 0 => t.cu(0),
+            Self::Zero(reg) => {
+                let mask = t.mask_union(reg);
+                let set = t.nz(mask);
+                t.selk(set, 0, 1)
+            }
+            Self::Scc => t.scc(),
             Self::Vector(n) => t.vreg(n + index, lane),
             Self::Scalar(n) => t.sreg(n + index),
             Self::Constant(bits) => t.cu((bits >> (index * 32)) as u32),
@@ -137,10 +146,8 @@ pub(super) fn integer(
     Ok(dst as usize)
 }
 
-fn double_key(t: &mut Tx, lane: u32, reg: u32, abs: bool, neg: bool) -> (u32, u32) {
-    let lo = t.vreg(reg, lane);
-    let hi = t.vreg(reg + 1, lane);
-    let bits = t.pair(lo, hi);
+fn double_key(t: &mut Tx, lane: u32, input: Input, abs: bool, neg: bool) -> (u32, u32) {
+    let bits = input.load(t, lane, true);
     let sign = 1 << 63;
     let mag = t.opk64(op::BITWISE_AND, bits, sign - 1);
     let nan = t.testk64(op::U_GREATER_THAN, mag, f64::INFINITY.to_bits());

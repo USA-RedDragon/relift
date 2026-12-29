@@ -136,3 +136,79 @@ fn unordered_single_masks() {
         }
     }
 }
+
+#[test]
+fn compare_flags() {
+    for (flag, mask, result) in [
+        (251, 0, u32::MAX),
+        (251, 1 << 63, 0),
+        (252, 0, 0),
+        (253, 0, u32::MAX),
+    ] {
+        let w = vec![
+            0xbeea0404,
+            0xbe8824c1,
+            0xd048000c,
+            (128 << 9) | flag,
+            0xbefe0408,
+            0x7e04020c,
+            0x7e06020d,
+            0x7e08020c,
+            0x7e0a020d,
+        ];
+        super::lane::check(w, mask, 0, |_| [result; 4]);
+    }
+    for pair in [
+        [4, 6],
+        [4, 255],
+        [254, 128],
+        [251, 128],
+        [253, 128],
+        [5, 128],
+        [511, 128],
+    ] {
+        assert!(compute_wave(&[0xd048000c, pair[0] | (pair[1] << 9), 0xbf810000]).is_err());
+    }
+}
+
+#[test]
+fn compare_inputs() {
+    for code in 0..64 {
+        let wide = code & 32 != 0;
+        let one: u32 = if wide { 0x3ff00000 } else { 0x3f800000 };
+        let two = 0x40000000;
+        let scalar = if wide { 4 } else { 5 };
+        for (long, a, b, x, y) in [
+            (false, scalar, 258, 1., 2.),
+            (false, 243, 258, -1., 2.),
+            (false, 255, 258, 2., 2.),
+            (true, scalar, 258, 1., 2.),
+            (true, 258, scalar, 2., 1.),
+            (true, 242, 245, 1., -2.),
+            (true, 128, 193, 0., f64::NAN),
+        ] {
+            let mut w = vec![0xbe88047e, 0x7e040204, 0x7e060206];
+            if !wide {
+                w.push(0x7e040206);
+            }
+            if long {
+                w.extend([0xd000006a | (code << 17), a | (b << 9)]);
+            } else {
+                w.push(0x7c000000 | (code << 17) | a | ((b - 256) << 9));
+                if a == 255 {
+                    w.push(two);
+                }
+            }
+            w.extend([
+                0xbe8a047e, 0xbefe0408, 0x7e04026a, 0x7e06026b, 0x7e08020a, 0x7e0a020b,
+            ]);
+            let bits = if expected((code & 15) as usize, x, y) {
+                u32::MAX
+            } else {
+                0
+            };
+            let exec = if code & 16 != 0 { bits } else { u32::MAX };
+            super::lane::check(w, u64::from(one) << 32, two, |_| [bits, bits, exec, exec]);
+        }
+    }
+}
