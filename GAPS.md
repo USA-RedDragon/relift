@@ -984,14 +984,14 @@ Guest loopback shares the host computer’s loopback and does not isolate guest 
 
 #### Camera context and configuration measurements
 
-The [camera command table](https://3dbrew.org/wiki/Camera_Services) gives the wire format. Use authored homebrew to compare a fresh session before initialization, an initialized session, and the same session after finalization. Record the exact response and whether the previous configuration survives a refused call. The software-only camera context patches remain withheld; the following rows are not implemented:
+The [camera command table](https://3dbrew.org/wiki/Camera_Services) gives the wire format. Use authored homebrew to compare a fresh session before initialization, an initialized session, and the same session after finalization. Record the exact response and whether the previous configuration survives a refused call. SetSize and SetOutputFormat store initialized selections only; capture and the other context operations are not implemented.
 
 - `cam:u:0x0014` (SwitchContext): check selection before initialization, after finalization, and with empty camera masks and out-of-range selectors.
 - `cam:u:0x001D` (FlipImage): check the result and state retention for undocumented flip values and empty or out-of-range target masks.
 - `cam:u:0x001E` (SetDetailSize): check negative width, height and crop values separately. [3dbrew](https://3dbrew.org/wiki/CAMU:SetDetailSize) documents signed fields; the [Azahar implementation](https://github.com/azahar-emu/azahar/blob/303e667317e0835d6725b4bbde7d26685005edc0/src/core/hle/service/cam/cam.cpp) reads them as unsigned.
-- `cam:u:0x001F` (SetSize): check the result and state retention for undocumented size values and empty or out-of-range target masks.
+- `cam:u:0x001F` (SetSize): check the result and state retention for undocumented size values and empty or out-of-range target masks, then verify the image size after starting capture and after finalizing and reinitializing.
 - `cam:u:0x0022` (SetEffect): check the result and state retention for undocumented effect values and empty or out-of-range target masks.
-- `cam:u:0x0025` (SetOutputFormat): check the result and state retention for undocumented format values and empty or out-of-range target masks.
+- `cam:u:0x0025` (SetOutputFormat): check the result and state retention for undocumented format values and empty or out-of-range target masks, then verify the image format after starting capture and after finalizing and reinitializing.
 
 #### Service lifecycle and error measurements
 
@@ -1013,7 +1013,18 @@ Use only authored clients. Record request and reply words, event state, and any 
 | `ac:u:0x003E` | Compare self, another client and an absent PID before and after an asynchronous connection; record the result separately from the connected boolean. |
 | `ac:u:0x0040` | Determine accepted versions, which requests change with the version and whether the setting persists after all sessions close. |
 | `err:f:0x0001` | Compare the reply and terminal state of the documented logged case against a fatal report; distinguish retail and development behavior. |
-| `err:f:0x0002` | Check maximum and empty lengths, overwrite and retention at close, and which subsequent reports display the string. |
+| `srv::0x000E` | Capture the reply header, Result and boolean on zero/oversized names, interior NUL and access denial; [3ds_sm](https://github.com/TuxSH/3ds_sm/blob/2a402476d3781d062fc069596ac45150ba6b6efd/source/srv.c#L160-L166) leaves the failure boolean indeterminate. Compare successful queries for a built-in service, guest-registered service, named-port-only entry and absent name. |
+| `ac:u:0x0004`, `ac:u:0x0005` | With networking disabled, compare valid and invalid events and a canceled attempt; record signal order and the actual connection Result without contacting any peer. |
+| `err:f:0x0002` | Check maximum and empty lengths, overwrite and retention at close, and which subsequent reports display the string. Compare 255/256/257 bytes, interior NUL and size/descriptor disagreement; the [Luma replacement](https://github.com/LumaTeam/Luma3DS/blob/78d2a27cc92220bde8365caa48e3291363f2e253/sysmodules/rosalina/source/errdisp.c#L341-L357) does not establish the stock reply. |
+| `fs:USER:0x0001`, `fs:USER:File:0x0001`, `fs:USER:Directory:0x0001` | The three [3dbrew Dummy1 pages](https://3dbrew.org/wiki/FS:Dummy1) repeat one account. Capture the literal reply header for all zero and each independently nonzero static buffer, checking input and receive canaries. Test size/descriptor disagreement separately and distinguish kernel rejection from service Result. |
+| `fs:USER:0x0803`, `fs:USER:0x0870` | Compare matching valid, invalid and unauthorized lowpaths with OpenArchive; check handle counts before and after CheckArchive and failed OpenFileDirectly. Use read-only authored data. |
+| `fs:USER:0x0816`, `fs:USER:0x0819`–`0x0820` | Compare no-media Results and short guarded outputs; read the saved error and log state twice before and after clear. Discard actual device identifiers. |
+| `APT:U:0x004B` | Compare each documented transition selector at short and exact buffer sizes; record both Results, pending-transition state and repeat behavior. |
+| `gsp::Gpu:0x0009` | Capture exact InvalidDataCache Results for zero-length, unmapped and VRAM-crossing spans and an invalid process handle; check that rejected requests leave memory unchanged. |
+| `cam:u:0x0001`, `0x0002`, `0x0003`, `0x0005`, `0x0013`, `0x0020`, `0x002A`, `0x0034`, `0x0035` | Compare initialized and fresh sessions for capture and event ordering, cancellation, conflicting contexts, invalid masks or formats, and signed detailed dimensions. Capture raw replies without saving camera frames. |
+| `http:C:0x001B`, `http:C:0x0020` | On a local loopback server, force a timeout and a short chunk; separate chunk length from total response availability and verify canaries. |
+| `dlp:SRVR:0x0001`, `0x000B`, `0x000F` | Vary the documented inputs independently in an authored local session and record validation order and reply translation/count without joining an outside peer. |
+| `boss:U:0x000B`, `0x000E`, `0x0027`, `0x0028`, `0x002D` | Probe absent and initialized synthetic local tasks and records, short outputs, and pagination and canaries at a nonzero start index. |
 | `fs:USER:0x085A`, `fs:USER:0x085B` | On a read-only synthetic archive, determine initial priority, valid range, invalid-handle behavior and whether a second archive handle shares the priority. |
 | `fs:USER:File:0x0C01` | Check oversized requests, the result at and beyond logical end of file, and whether a subfile view limits availability to its own bounds. |
 
