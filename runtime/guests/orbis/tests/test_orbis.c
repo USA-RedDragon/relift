@@ -5845,6 +5845,33 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
         stages[1].requirements = 4;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        uint32_t opaque[] = {
+            0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x31C, 0x8028,
+            0xC0016900, 0x1E0, 0x20010001, 0xC0016900, 0x202, 0x00CC0010,
+            0xC0027600, 0x0C, 0x40000000, 0x3F000000,
+        };
+        uint32_t opaque_length = final + sizeof opaque / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &opaque_length, 4);
+        memcpy(tail + sizeof unused, opaque, sizeof opaque);
+        memcpy(tail + sizeof unused + sizeof opaque, commands + prefix, 44);
+        uint32_t expected_opaque = 0xFFFF80FF;
+        memcpy(g_data + 0x68, &expected_opaque, 4);
+        g_data[0x6C] = 16;
+        g_data[0x4C] = 31;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "RGBA8 UNORM opaque clamp: 256 pixels and padding matched\n");
+        opaque[9] |= 1u << 30;
+        memcpy(tail + sizeof unused, opaque, sizeof opaque);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_COLOR0_INFO[15]"));
+        opaque[9] &= ~(1u << 30);
+        opaque[6] |= 1u << 11;
+        memcpy(tail + sizeof unused, opaque, sizeof opaque);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_COLOR0_INFO[15]"));
+        memcpy(g_data + (DCB - DATA) + 8, &final, 4);
+        memcpy(tail + sizeof unused, commands + prefix, 44);
+        g_data[0x4C] = 1;
+        g_data[0x6C] = 0;
+        memset(g_data + 0x68, 0, 4);
         tail[4 * 6] = 9;
         stages[1].color_format = 9;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
