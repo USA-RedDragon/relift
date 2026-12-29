@@ -131,7 +131,7 @@ static void acquire_then_reuse(bool other_queue, bool replace_sync, bool reuse_s
     nvn_render_thread_force(-1);
     nvn_cmdset_release(set);
     uint32_t consumed = atomic_load(&indirect_first);
-    fprintf(stderr, "device=%s other-queue=%d reuse-before-release=%d indirect-first=%u\n", g.name, other_queue, early,
+    t_note("device=%s other-queue=%d reuse-before-release=%d indirect-first=%u\n", g.name, other_queue, early,
             consumed);
     CHECK_EQ(before_release, 0u);
     CHECK_EQ(early, other_queue);
@@ -139,7 +139,7 @@ static void acquire_then_reuse(bool other_queue, bool replace_sync, bool reuse_s
     CHECK_EQ(signaled <= 1, !replace_sync);
     CHECK_EQ(nvn_sync_is_signaled(sync), !replace_sync);
     if (reuse_sync_wait) {
-        fprintf(stderr, "device=%s recycled-acquire-report before=%u after=%u\n", g.name, early_report, late_report);
+        t_note("device=%s recycled-acquire-report before=%u after=%u\n", g.name, early_report, late_report);
         CHECK_EQ(early_report, 0u);
         CHECK_EQ(late_report, 41u);
     }

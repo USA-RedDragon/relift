@@ -97,7 +97,7 @@ static void reuse_after_completion(bool present)
     pthread_join(producer, NULL);
     nvn_async_drain();
     uint64_t parked_waits = nvn_vk_replay_waits() - waits;
-    fprintf(stderr, "device=%s reused-before-release=%d idle-replay-waits=0 parked-replay-waits=%llu\n",
+    t_note("device=%s reused-before-release=%d idle-replay-waits=0 parked-replay-waits=%llu\n",
             g.name, p.early, (unsigned long long)parked_waits);
     CHECK_EQ(parked_waits, 1);
     CHECK(present || nvn_vk_seq_met(nvn_vk_fence_seq()));
@@ -202,7 +202,7 @@ static void exit_ends_finish(bool worker, bool window)
     nvn_vk_pump(c, t_mem());
     nvn_cmdset_release(set);
     nvn_render_thread_force(-1);
-    fprintf(stderr, "device=%s finish-exit worker=%d close=%d latency-ns=%llu\n", g.name, worker, window,
+    t_note("device=%s finish-exit worker=%d close=%d latency-ns=%llu\n", g.name, worker, window,
             (unsigned long long)elapsed);
     CHECK(entered && ended);
     CHECK_EQ(event, 0);
@@ -405,7 +405,7 @@ static void worker_present_wait(bool destroy, bool wait_cancel)
     if (wait_cancel) {
         pthread_join(waiting_thread, NULL);
         nvn_sync_watch_acquire_wait_for_test(NULL, NULL);
-        fprintf(stderr, "device=%s timed canceled acquire entered=%d status=%llu elapsed-ns=%llu event=%u\n", g.name,
+        t_note("device=%s timed canceled acquire entered=%d status=%llu elapsed-ns=%llu event=%u\n", g.name,
                 entered, (unsigned long long)waiter.status, (unsigned long long)waiter.elapsed, rl_ld32(t_mem(), word));
     }
     bool posted = nvn_async_post_submit("nvnQueueSubmitCommands", held_submit_run, &producer, producer.queue, report);
@@ -424,7 +424,7 @@ static void worker_present_wait(bool destroy, bool wait_cancel)
     CHECK_EQ(finalized, c->x[30]);
     CHECK_EQ(g.presents, frames + !destroy);
     CHECK_EQ(nvn_vk_present_barriers(), barriers + 1);
-    fprintf(stderr, "device=%s normal-present-barriers=0 parked-present-barriers=1 destroyed=%d\n", g.name, destroy);
+    t_note("device=%s normal-present-barriers=0 parked-present-barriers=1 destroyed=%d\n", g.name, destroy);
     CHECK_EQ(nvn_sync_is_signaled(sync), !destroy);
     CHECK_EQ(rl_ld32(t_mem(), index), 0);
     nvn_render_thread_force(-1);
@@ -509,7 +509,7 @@ TEST(nvn_reuse_parallel_finish_ignores_a_later_wait_on_the_same_queue)
     free(slow.c);
     pthread_cond_destroy(&g2.cv);
     pthread_mutex_destroy(&g2.mu);
-    fprintf(stderr, "device=%s parallel-finishes=%u delayed-producer-ns=%llu\n", g.name, before_later,
+    t_note("device=%s parallel-finishes=%u delayed-producer-ns=%llu\n", g.name, before_later,
             (unsigned long long)slow.elapsed);
     CHECK_EQ(submit, RL_OK);
     CHECK(posted);
@@ -589,7 +589,7 @@ TEST(nvn_reuse_ordinary_presents_do_not_wait_for_the_worker_fifo)
     CHECK_EQ(next.result, c->x[30]);
     CHECK_EQ(lead.rc, RL_OK);
     CHECK_EQ(nvn_vk_present_barriers(), barriers);
-    fprintf(stderr, "device=%s ordinary second present returned before FIFO release=%d parked barriers=0\n", g.name,
+    t_note("device=%s ordinary second present returned before FIFO release=%d parked barriers=0\n", g.name,
             before_release);
     nvn_render_thread_force(-1);
     nvn_rt_ahead_force(-1);

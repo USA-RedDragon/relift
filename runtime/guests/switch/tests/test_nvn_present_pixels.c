@@ -108,7 +108,7 @@ TEST(nvn_present_pixels_keep_waited_frame_distinct)
     CHECK_EQ(nvnh_nvnQueueFinish(c, t_mem()), c->x[30]);
     nvn_async_drain();
     uint32_t p0 = pixels_read(dir.path, 0, true), p1 = pixels_read(dir.path, 1, true);
-    fprintf(stderr, "device=%s present-first=%08x before-release=%08x present-second=%08x\n", g.name, p0, early, p1);
+    t_note("device=%s present-first=%08x before-release=%08x present-second=%08x\n", g.name, p0, early, p1);
     nvn_rt_ahead_force(-1);
     nvn_render_thread_force(-1);
     nvn_cmdset_release(first);

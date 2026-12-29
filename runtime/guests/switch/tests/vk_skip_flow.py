@@ -215,8 +215,8 @@ STREAM = {**dict.fromkeys(('fprintf', 'vfprintf', 'fwprintf', 'vfwprintf'), 0),
           **dict.fromkeys(('fputs', 'fputc', 'putc', 'fputws', 'fputwc', 'putwc'), 1), 'fwrite': 3}
 DESCRIPTOR = frozenset(('dprintf', 'vdprintf', 'write', 'writev'))
 GUARDS = frozenset(('T_NEED_VK', 'T_NEED_NVN', 'T_NEED_NVN_READY', 'T_NEED_FEATURE',
-                    'T_FIXTURE', 'T_CHECK_SETUP', 'T_PREREQUISITE', 't_need_vk', 't_need_feature',
-                    't_check_setup', 't_fixture', 't_need_prerequisite'))
+                    'T_FIXTURE', 'T_CHECK_SETUP', 'T_PREREQUISITE', 'T_CI_PREREQUISITE', 't_need_vk',
+                    't_need_feature', 't_check_setup', 't_fixture', 't_need_prerequisite', 't_ci_prerequisite'))
 DEVICE = re.compile(r'(?:\w*_)?device_(?:probe|probe_status|ready)$|nvn_vk_probe_status$')
 FEATURE_QUERY = re.compile(r'(?:\w*_)?features?(?:_\w+)?$|\w*Features\w*|\w+_(?:supported|offered)$|'
                            r'\w+_can_\w+|native_astc$|host_samples$|nvn_pipe_(?:uses_libraries|cache_bytes)$|'
@@ -727,7 +727,8 @@ class Audit:
                 self.report(line, 'check the operation; only advertised feature probes may skip')
 
 
-            index = int(name in {'T_NEED_FEATURE', 't_need_feature', 'T_PREREQUISITE', 't_need_prerequisite'})
+            index = int(name in {'T_NEED_FEATURE', 't_need_feature', 'T_PREREQUISITE', 't_need_prerequisite',
+                                 'T_CI_PREREQUISITE', 't_ci_prerequisite'})
             result = set()
             for out, values in paths:
                 val = values[index] if len(values) > index else None

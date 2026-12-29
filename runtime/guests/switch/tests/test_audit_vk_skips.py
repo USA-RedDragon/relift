@@ -36,6 +36,11 @@ class SkipAudit(unittest.TestCase):
                                      ' t_note("case"); CHECK(run()); }')
         self.assertEqual(self.audit_files(files, 'test_main.c'), '')
 
+    def test_ci_prerequisite_records_the_missing_host_fixture(self):
+        files = {'test_zone.c': '#include "runner.h"\nTEST(zone) {'
+                 ' if (!T_CI_PREREQUISITE("zoneinfo", zoneinfo_present)) return; CHECK(run()); }'}
+        self.assertEqual(self.audit_files(files, 'test_zone.c'), '')
+
     def test_shared_header_macro_is_expanded_at_call_site(self):
         files = {'test_external.c': '#include "shared.h"\nTEST(t) { REQUIRE(setup()); CHECK(run()); }',
                  'shared.h': '#include "require.h"\n#define REQUIRE REQUIRE_IMPL\n',
