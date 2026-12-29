@@ -1341,3 +1341,123 @@ TEST(orbis_compute_live_view_merges_snapshot_bytes)
     CHECK_EQ(retry_bytes_written, 0);
     rl_orbis_pm4_free(p);
 }
+
+#include "compute_two_ranges.inc"
+
+static void compute_two_ranges(unsigned mode)
+{
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    const uint64_t page = RL_ORBIS_PAGE, io = UINT64_C(0x400000000), base = io + page, end = base + 3 * page;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(io, page, 3), 0);
+    CHECK(rl_orbis_write(io, &base, sizeof base));
+    CHECK_EQ(rl_orbis_flex_map(io, 3 * page, rw, true, true, NULL), 0);
+    uint64_t first = base + 32, second = base + page + 32;
+    const char *bind_error = NULL, *run_error = NULL;
+    switch (mode) {
+    case 1: first += page; second -= page; break;
+    case 2: second += page; break;
+    case 3: second = first + 4; break;
+    case 4:
+        second++;
+        bind_error = "compute second scalar read invalid, misaligned or wrapping";
+        break;
+    case 5:
+        second = (UINT64_C(1) << 48) - 4;
+        bind_error = "compute second scalar read invalid, misaligned or wrapping";
+        break;
+    case 6: second = base - 4; run_error = "compute second scalar read outside locked span"; break;
+    case 7: second = end - 4; run_error = "compute second scalar read outside locked span"; break;
+    case 8:
+        CHECK_EQ(rl_orbis_flex_protect(base + page, page, RL_ORBIS_PROT_READ), 0);
+        run_error = "compute second scalar read: compute live view needs GPU read permission";
+        break;
+    case 9:
+        second = base + (UINT64_C(1) << 33);
+        run_error = "dispatch exceeds host storage buffer range";
+        break;
+    case 10: second = first + 4; break;
+    }
+    const uint64_t dest = first + 32;
+    const uint32_t a = 0x1234abcd, b = 0x5678ef01;
+    uint32_t expected[3 * RL_ORBIS_PAGE / 4] = {0}, got[3 * RL_ORBIS_PAGE / 4];
+    expected[(first - base) / 4] = a;
+    if (second >= base && second < end && !(second % 4))
+        expected[(second - base) / 4] = b;
+    CHECK(rl_orbis_write(base, expected, sizeof expected));
+    const uint32_t commands[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0, SH(0x212, 2), 0xc0000, 0x8c,
+        SH(0x240, 6), (uint32_t)dest, dest >> 32, (uint32_t)first, first >> 32, (uint32_t)second, second >> 32,
+    };
+    const bool one = mode == 10;
+    rl_orbis_compute k = {
+        .code = one ? one_code : two_code, .code_bytes = one ? sizeof one_code : sizeof two_code,
+        .spv = one ? one_spv : two_spv, .spv_bytes = one ? sizeof one_spv : sizeof two_spv,
+        .rsrc2 = 0x8c, .threads = {1, 1, 1}, .rsrc1_mode = 0xc0000, .wave64 = true,
+        .view_abi = 2, .pointer_pair = 3, .second_pair = one ? 0 : 5,
+        .anchor_bytes = one ? 0 : 4, .second_bytes = one ? 0 : 8,
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    memcpy(mem + 512, k.code, k.code_bytes);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){0});
+    CHECK(p != NULL);
+    p->read = read_retry;
+    p->write = rl_orbis_compute_view_write_locked;
+    p->publish = rl_orbis_compute_publish;
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500u, .x = 1, .y = 1, .z = 1, .initiator = 0x41 };
+    const char *reason = rl_orbis_compute_bind(&k, p, &d);
+    if (bind_error) {
+        CHECK(reason && strcmp(reason, bind_error) == 0);
+    } else {
+        CHECK(reason == NULL);
+        CHECK_EQ(k.view_anchor, first);
+        if (!one)
+            CHECK_EQ(k.second_anchor, second);
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        if (mode == 8)
+            k.bytes = end - k.base;
+        if (mode == 9)
+            k.bytes = second - k.base + page;
+        retry_read_count = 0;
+        retry_bytes_read = 0;
+        const bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (run_error) {
+            CHECK(!ok);
+            CHECK(strstr(p->error, run_error) != NULL);
+        } else {
+            CHECK(ok);
+            CHECK(!p->error[0]);
+            CHECK_EQ(retry_bytes_read, mode == 2 ? 3 * page : mode == 0 || mode == 1 ? 2 * page : page);
+            expected[(dest - base) / 4] = a;
+            expected[(dest - base) / 4 + 1] = b;
+        }
+    }
+    CHECK(rl_orbis_read(base, got, sizeof got));
+    CHECK(memcmp(got, expected, sizeof got) == 0);
+    rl_orbis_pm4_free(p);
+}
+
+#define COMPUTE_RANGE_CASE(NAME, MODE)                          \
+    TEST(orbis_compute_two_ranges_##NAME)                       \
+    {                                                          \
+        CHECK(rl_orbis_compute_require());                     \
+        if (T_NEED_VK(rl_vkdev_probe()))                        \
+            compute_two_ranges(MODE);                          \
+    }
+
+COMPUTE_RANGE_CASE(above, 0)
+COMPUTE_RANGE_CASE(below, 1)
+COMPUTE_RANGE_CASE(two_pages_apart, 2)
+COMPUTE_RANGE_CASE(same_page, 3)
+COMPUTE_RANGE_CASE(misaligned, 4)
+COMPUTE_RANGE_CASE(wraps, 5)
+COMPUTE_RANGE_CASE(before_span, 6)
+COMPUTE_RANGE_CASE(crosses_span_end, 7)
+COMPUTE_RANGE_CASE(unreadable, 8)
+COMPUTE_RANGE_CASE(exceeds_window, 9)
+COMPUTE_RANGE_CASE(single_range_unchanged, 10)
+
+#undef COMPUTE_RANGE_CASE
