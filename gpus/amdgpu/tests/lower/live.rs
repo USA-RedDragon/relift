@@ -41,6 +41,84 @@ fn run_live_with(code: &[u32], abi: &[u32], mem: &[u32], o: &Options) -> (Vec<u3
     (read(a, abi.len()), read(b, mem.len()))
 }
 #[test]
+fn ps5_guarded_image_load_256b_s_exact() {
+    const PAGE: usize = 4096;
+    for (x, y, unorm, expected) in [
+        (1, 2, 0, [0x3f00_2010, 0x3f80_2010]),
+        (6, 5, 1, [0x3f00_5060, 0x3f80_5060]),
+        (7, 5, 0, [0, 0]),
+        (6, 6, 1, [0, 0]),
+    ] {
+        let mut code = vec![
+            0xf40c0402,
+            0xfa000000,
+            0xbf8cc07f,
+            0x7e0202ff,
+            x,
+            0x7e0402ff,
+            y,
+            0x7e060280,
+            0xf0000308 | (unorm << 12),
+            0x00040401,
+            0xbf8c3f70,
+        ];
+        for n in 0..2 {
+            code.extend(global(28, 0, 3, 4 + n, 0, (4 * n) as i32));
+        }
+        code.extend([0xbbfd0000, 0xbf810000]);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let o = Options::compute_wave(8, [1, 1, 1], 0, 0);
+        let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&p, &o).unwrap();
+        spirv_val(&spv);
+        let mut abi = [0u32; 45];
+        abi[4] = 0x4000;
+        abi[42] = 1;
+        let mut mem = vec![0x5757_5757u32; PAGE * 3];
+        mem[PAGE..PAGE + 8].copy_from_slice(&[
+            0x80,
+            (77 << 20) | (2 << 30),
+            0x8001_4001,
+            0x9010_0fac,
+            0,
+            0,
+            0,
+            0,
+        ]);
+        for ty in 0..6 {
+            for tx in 0..7 {
+                let tile = (ty / 4) * 2 + tx / 4;
+                let el = 16 * tile + 4 * (tx % 4) + ty % 4;
+                let word = 2 * PAGE + 4 * el;
+                let tag = ((ty << 12) | (tx << 4)) as u32;
+                mem[word] = 0x3f00_0000 + tag;
+                mem[word + 1] = 0x3f80_0000 + tag;
+            }
+        }
+        let bytes = |words: &[u32]| words.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let mut env = env();
+        env.uniforms.insert((0, 0), 0x10000);
+        env.uniforms.insert((0, 1), 0x20000);
+        let mut result = relift_gpu_spvi::group::run_workgroup(
+            &spv,
+            &env,
+            &Memory { regions: vec![] },
+            Memory {
+                regions: vec![(0x10000, bytes(&abi)), (0x20000, bytes(&mem))],
+            },
+            [1, 1, 1],
+            1,
+            1_000_000,
+        )
+        .unwrap();
+        assert_eq!(result.mem.read(0x10000 + 33 * 4, 4), 0);
+        for (n, expected) in expected.into_iter().enumerate() {
+            assert_eq!(result.mem.read(0x20000 + 4 * n as u64, 4), expected);
+        }
+        assert_eq!(result.mem.read(0x20008, 4), 0x5757_5757);
+    }
+}
+
+#[test]
 fn ps5_live_store_load_and_first_miss() {
     let mut abi = [0; 42];
     abi[..6].copy_from_slice(&[0xffff_fff8, 1, 4, 0x31014004, 0xffff_fff8, 1]);

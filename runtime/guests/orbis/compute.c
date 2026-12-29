@@ -570,6 +570,8 @@ static bool scalar_range(const rl_orbis_pm4 *p, uint32_t pair, uint32_t offset, 
  */
 const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
+    if (k->image_read.load_words && (k->second_pair || k->second_bytes || k->second_displacement || k->second_anchor))
+        return "compute image read with second scalar range is unsupported";
     if (k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER)
         return bind_typed_buffer(k, p);
     if (k->root_kind != RL_ORBIS_COMPUTE_POINTER)
@@ -673,6 +675,61 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
  * Vulkan buffer only on success, so failed stores and atomics never reach the
  * saved input. Each attempt uploads that original input and a fresh ABI.
  */
+typedef struct compute_span {
+    uint64_t lo, hi;
+} compute_span;
+
+/** @brief Mesa gfx10-rsrc.json SQ_IMG_RSRC_WORD0..7, with only PERF_MOD ignored.
+ * The gfx1036 tile proof covers 4x4 row-major tiles, x-major within a tile.
+ */
+static const char *bind_image_read(const rl_orbis_compute *k, const rl_orbis_pm4 *p,
+                                   compute_span *descriptor, compute_span *image, uint32_t w[16])
+{
+    const rl_orbis_compute_image_read *d = &k->image_read;
+    const uint64_t limit = UINT64_C(1) << 48;
+    if (k->view_abi != 2 || k->root_kind != RL_ORBIS_COMPUTE_POINTER || !p->publish || !p->read ||
+        d->pair >= 16 || d->pair % 2 || d->pair + 1 >= user_sgprs(k->rsrc2) ||
+        (d->load_words != 8 && d->load_words != 16) || d->first_word > d->load_words - 8 ||
+        d->first_word % 4 || d->offset >= (1u << 20) || d->offset % 4)
+        return "invalid compute image read binding";
+    uint64_t root = rl_orbis_pm4_reg(p, USER_DATA + d->pair) |
+                    (uint64_t)rl_orbis_pm4_reg(p, USER_DATA + d->pair + 1) << 32;
+    uint64_t length = 4u * d->load_words;
+    if (root >= limit || root % 4 || d->offset + length > limit - root)
+        return "compute image descriptor wraps or is misaligned";
+    descriptor->lo = root + d->offset;
+    descriptor->hi = descriptor->lo + length;
+    uint64_t first_page = descriptor->lo & ~(RL_ORBIS_PAGE - 1);
+    uint64_t last_page = (descriptor->hi - 1) & ~(RL_ORBIS_PAGE - 1);
+    for (uint64_t page = first_page; page <= last_page; page += RL_ORBIS_PAGE) {
+        uint32_t right;
+        if (rl_orbis_compute_page(k->base, page, &right))
+            return "compute image descriptor outside checked guest pages";
+    }
+    if (!p->read(descriptor->lo, w, (size_t)length))
+        return "compute image descriptor read failed";
+    const uint32_t *t = w + d->first_word;
+    if ((t[1] & 0x3fffff00u) != (77u << 20) || (t[2] & 0x70003000u) || t[3] != 0x90100facu ||
+        t[4] || (t[5] & ~0x00700000u) || t[6] || t[7])
+        return "unsupported compute image read descriptor (expected 2D 256B_S RGBA32F)";
+    uint32_t width = (((t[2] & 0xfffu) << 2) | (t[1] >> 30)) + 1;
+    uint32_t height = ((t[2] >> 14) & 0x3fffu) + 1;
+    length = (uint64_t)((width + 3) / 4) * ((height + 3) / 4) * 256;
+    image->lo = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+    if (length > UINT32_MAX || length > limit - image->lo)
+        return "compute image read extent wraps or exceeds supported size";
+    image->hi = image->lo + length;
+    return NULL;
+}
+
+static bool image_input_page(compute_span span, uint64_t page)
+{
+    return page < span.hi && span.lo < page + RL_ORBIS_PAGE;
+}
+
+/** @brief Each attempt uploads the original affine window and a fresh ABI.
+ * Failed stores and atomics never reach the saved input.
+ */
 static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
                        const rl_orbis_pm4_dispatch *d, uint32_t result[VIEW_WORDS])
 {
@@ -681,6 +738,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
     uint64_t end = k->base + k->bytes;
     uint64_t lo = k->base, hi = end;
     bool typed = k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER;
+    compute_span descriptor = {0}, image = {0};
+    uint32_t descriptor_snapshot[16];
     if (typed) {
         if (!p->publish)
             return rl_orbis_pm4_fail(p, packet, "compute typed buffer requires atomic publication");
@@ -716,6 +775,17 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         if (page + RL_ORBIS_PAGE < hi)
             hi = page + RL_ORBIS_PAGE;
     }
+    if (k->image_read.load_words) {
+        const char *reason = bind_image_read(k, p, &descriptor, &image, descriptor_snapshot);
+        if (reason)
+            return rl_orbis_pm4_fail(p, packet, "%s", reason);
+        uint64_t first = descriptor.lo < image.lo ? descriptor.lo : image.lo;
+        uint64_t last = descriptor.hi > image.hi ? descriptor.hi : image.hi;
+        if (first < lo)
+            lo = first & ~(RL_ORBIS_PAGE - 1);
+        if (last > hi)
+            hi = (last + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
+    }
     uint8_t *memory = NULL;
     window.base = lo;
     window.bytes = 0;
@@ -739,9 +809,15 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
             abi = table;
             memset(abi, 0, VIEW_WORDS * sizeof *abi);
             for (size_t i = 0; i < pages; ++i) {
-                const char *reason = rl_orbis_compute_page(k->base, lo + i * RL_ORBIS_PAGE, &abi[VIEW_WORDS + i]);
+                uint64_t page = lo + i * RL_ORBIS_PAGE;
+                const char *reason = rl_orbis_compute_page(k->base, page, &abi[VIEW_WORDS + i]);
                 if (!reason && typed && !abi[VIEW_WORDS + i])
                     reason = "compute typed buffer extent is not writable";
+                bool input = image_input_page(descriptor, page) || image_input_page(image, page);
+                if (reason && input)
+                    reason = "compute image input outside checked guest pages";
+                if (!reason && input)
+                    abi[VIEW_WORDS + i] = 0;
                 if (reason) {
                     free(abi);
                     free(memory);
@@ -771,6 +847,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         }
         if (hi > old_end && !p->read(old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
             break;
+        if (descriptor.hi)
+            memcpy(memory + (descriptor.lo - lo), descriptor_snapshot, (size_t)(descriptor.hi - descriptor.lo));
         window.base = lo;
         window.bytes = (size_t)(hi - lo);
         memset(abi, 0, VIEW_WORDS * sizeof *abi);

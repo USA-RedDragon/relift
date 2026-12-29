@@ -562,6 +562,75 @@ fn guarded_full_wave_formatted_store_enters_catalog() {
     }
 }
 
+const GUARDED_IMAGE_READ: &[u32] = &[
+    0xf40c0402, 0xfa000020, 0xbf8cc07f, 0x7e020286, 0x7e040285, 0x7e060280, 0xf0000308, 0x00040401,
+    0xf0001308, 0x00040601, 0xbf8c3f70, 0xdc708000, 0x403, 0xdc708004, 0x703, 0xbbfd0000,
+    0xbf810000,
+];
+
+#[test]
+fn guarded_image_read_enters_catalog() {
+    let mut with_indirect = vec![
+        0xf4080602, 0xfa000000, 0xbf8cc07f, 0xf400070c, 0xfa000000, 0xbf8cc07f,
+    ];
+    with_indirect.extend_from_slice(GUARDED_IMAGE_READ);
+    with_indirect[7] = 0xfa004020;
+    with_indirect[9] = 0x7e02021c;
+    let catalog = referenced_catalog(&with_indirect, &[([1, 1, 1], 0x10, Some(true))]);
+    let (_, k) = catalog
+        .first_key_value()
+        .expect("read-only tiled image row");
+    let image = k.image_read.expect("descriptor origin");
+    assert_eq!(
+        (k.view_abi, k.pair, k.first, k.anchor_bytes),
+        (2, 4, 0x4020, 32)
+    );
+    assert_eq!(
+        (
+            image.user_pair,
+            image.load_offset,
+            image.load_words,
+            image.first_word
+        ),
+        (4, 0x4020, 8, 0)
+    );
+    let mut changed = GUARDED_IMAGE_READ.to_vec();
+    for (word, value) in [
+        (2, 0xbf8cff7f),
+        (9, 0x00040603),
+        (9, 0x00040501),
+        (10, 0xbf8c3f71),
+    ] {
+        changed[word] = value;
+        assert!(referenced_catalog(&changed, &[([1, 1, 1], 0x10, Some(true))]).is_empty());
+        changed[word] = GUARDED_IMAGE_READ[word];
+    }
+    for (at, words, reason) in [
+        (2, &[0xbf070c08][..], "descriptor lgkmcnt(0)"),
+        (6, &[0xdc308000, 0x01000003][..], "coordinate vmcnt(0)"),
+    ] {
+        let mut program = GUARDED_IMAGE_READ.to_vec();
+        program.splice(at..at, words.iter().copied());
+        let (_, p) = reachable(&bytes(&program)).unwrap();
+        let e = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 8).unwrap_err();
+        assert!(e.contains(reason), "{e}");
+    }
+    let mut two_ranges = GUARDED_IMAGE_READ[..11].to_vec();
+    two_ranges.splice(2..2, [0xf4000803, 0xfa000000]);
+    two_ranges.push(0xbf810000);
+    let (_, p) = reachable(&bytes(&two_ranges)).unwrap();
+    let options = Options::compute_wave(8, [1, 1, 1], 0, 0);
+    assert!(matches!(
+        translate_live(0, &p, &options),
+        Err(Refusal::NoLiveViewRoot("image_with_second_scalar_range"))
+    ));
+    if let Some(path) = std::env::var_os("RELIFT_IMAGE_READ_CATALOG") {
+        let mut c = String::new();
+        emit(&catalog, &mut c).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

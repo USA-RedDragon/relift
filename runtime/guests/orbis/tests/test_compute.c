@@ -1176,6 +1176,126 @@ TEST(orbis_compute_formatted_store_discards_outside_record_count)
     }
 }
 
+static uint64_t image_test_descriptor, image_test_root, image_test_indirect;
+static bool image_test_drift, image_test_retry_root, image_test_retry_indirect;
+
+static bool read_image_test(uint64_t addr, void *dst, size_t n)
+{
+    if (!read_formatted_store(addr, dst, n))
+        return false;
+    if (n == RL_ORBIS_PAGE && addr == image_test_root)
+        image_test_retry_root = image_test_drift;
+    if (n == RL_ORBIS_PAGE && addr == image_test_indirect)
+        image_test_retry_indirect = image_test_retry_root;
+    if (n > 32 && addr <= image_test_descriptor && image_test_descriptor - addr <= n - 32) {
+        const uint32_t changed_base = (uint32_t)((image_test_descriptor + 224) >> 8);
+        memcpy((uint8_t *)dst + (image_test_descriptor - addr), &changed_base, sizeof changed_base);
+        image_test_drift = true;
+    }
+    return true;
+}
+
+TEST(orbis_compute_guarded_image_read_checks_immutable_tiles)
+{
+#include "compute_image_read_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const uint64_t base = UINT64_C(0x400000000);
+    const uint64_t table = base + RL_ORBIS_PAGE;
+    const uint64_t image = table + RL_ORBIS_PAGE;
+    const uint64_t coordinates = image + RL_ORBIS_PAGE;
+    const uint64_t dst = base + 256;
+    const uint64_t end = coordinates + RL_ORBIS_PAGE;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(base, end - base, rw), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = {
+        .header = 0xc0031500, .x = 1, .y = 1, .z = 1, .initiator = 0x41,
+    };
+    uint32_t payload[256];
+    memset(payload, 0x57, sizeof payload);
+    for (unsigned y = 0; y < 6; ++y) {
+        for (unsigned x = 0; x < 7; ++x) {
+            unsigned block = y / 4 * 2 + x / 4;
+            unsigned word = block * 64 + (x % 4) * 16 + (y % 4) * 4;
+            payload[word] = 0x3f000000u + (y << 12) + (x << 4);
+            payload[word + 1] = 0x3f800000u + (y << 12) + (x << 4);
+        }
+    }
+    CHECK(rl_orbis_write(image, payload, sizeof payload));
+    const uint64_t pointers[] = { coordinates, 0 };
+    const uint32_t x = 6;
+    CHECK(rl_orbis_write(base, pointers, sizeof pointers));
+    CHECK(rl_orbis_write(coordinates, &x, sizeof x));
+    const char *refusals[] = {
+        NULL, "image read descriptor", "image input outside", "store to input-only", "store to input-only",
+    };
+    for (unsigned pass = 0; pass < sizeof refusals / sizeof refusals[0]; ++pass) {
+        uint64_t surface = pass == 2 ? end - 256 : image;
+        uint64_t output = pass == 3 ? image : pass == 4 ? table + 32 : dst;
+        uint32_t t[] = {
+            (uint32_t)(surface >> 8), (uint32_t)(surface >> 40) | (77u << 20) | (2u << 30),
+            0x00014001u, 0x90100facu, 0, 0x00700000u, pass == 1 ? 1u << 21 : 0, 0,
+        };
+        CHECK(rl_orbis_write(table + 32, t, sizeof t));
+        const uint32_t initial[] = { 0x12345678, 0x87654321, 0x57575757 };
+        CHECK(rl_orbis_write(dst, initial, sizeof initial));
+        const uint32_t commands[] = {
+            SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+            SH(0x212, 2), 0xc0000, 0x10, SH(0x228, 1), 0,
+            SH(0x240, 8), (uint32_t)output, (uint32_t)(output >> 32), 0, 0,
+            (uint32_t)base, (uint32_t)(base >> 32), 0, 0,
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const char *reason = NULL;
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, &reason);
+        CHECK(selected == kernels);
+        rl_orbis_compute k = *selected;
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        rl_orbis_compute ambiguous = k;
+        ambiguous.second_pair = 1;
+        ambiguous.second_bytes = 4;
+        const char *combined = rl_orbis_compute_bind(&ambiguous, p, &d);
+        CHECK(combined && strstr(combined, "image read with second scalar range"));
+        image_test_descriptor = table + 32;
+        image_test_root = base;
+        image_test_indirect = coordinates;
+        image_test_drift = image_test_retry_root = image_test_retry_indirect = false;
+        p->read = pass == 0 ? read_image_test : read_formatted_store;
+        p->publish = rl_orbis_compute_publish;
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (pass == 0) {
+            CHECK(image_test_drift);
+            CHECK(image_test_retry_root);
+            CHECK(image_test_retry_indirect);
+        }
+        if (ok != !refusals[pass] || (!ok && !strstr(p->error, refusals[pass])))
+            fprintf(stderr, "image read dispatch %u: %s\n", pass, p->error);
+        CHECK(ok == !refusals[pass]);
+        if (refusals[pass])
+            CHECK(strstr(p->error, refusals[pass]) != NULL);
+        uint32_t results[3], still[256], descriptor[8];
+        CHECK(rl_orbis_read(dst, results, sizeof results));
+        CHECK_EQ(results[0], pass ? initial[0] : 0x3f005060);
+        CHECK_EQ(results[1], pass ? initial[1] : 0x3f805060);
+        CHECK_EQ(results[2], initial[2]);
+        CHECK(rl_orbis_read(image, still, sizeof still));
+        CHECK_EQ(memcmp(still, payload, sizeof still), 0);
+        CHECK(rl_orbis_read(table + 32, descriptor, sizeof descriptor));
+        CHECK_EQ(memcmp(descriptor, t, sizeof descriptor), 0);
+        rl_orbis_pm4_free(p);
+    }
+}
+
 static bool read_xyz_grid(uint64_t addr, void *dst, size_t n)
 {
     if (addr < sizeof mem)

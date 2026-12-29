@@ -21,6 +21,11 @@ typedef enum rl_orbis_compute_root {
     RL_ORBIS_COMPUTE_TYPED_BUFFER,
 } rl_orbis_compute_root;
 
+/** @brief Proven scalar origin of the read-only T#. Zero load_words is absent. */
+typedef struct rl_orbis_compute_image_read {
+    uint32_t pair, offset, load_words, first_word;
+} rl_orbis_compute_image_read;
+
 /** @brief Trusted host data. The SPIR-V must come from gfx10.3
  * Options::compute_one(user_sgprs) for these exact guest words, not from the
  * guest. The caller owns the aligned, exclusively accessible read/write guest
@@ -52,6 +57,7 @@ typedef struct rl_orbis_compute {
     /** @brief Optional second immutable scalar read, never an alternate anchor. */
     uint32_t second_pair, second_displacement, second_bytes;
     uint64_t second_anchor;
+    rl_orbis_compute_image_read image_read;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

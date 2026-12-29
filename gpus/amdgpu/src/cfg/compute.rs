@@ -2,6 +2,27 @@ use super::{Definition, Definitions, Graph, Slot};
 use crate::Inst;
 use std::ops::Range;
 
+/// Recover image binding records from the same PS5 instructions used for lowering.
+pub fn program_image_bindings(program: &[Inst], users: u32) -> Result<ImageBindings, String> {
+    let words: Vec<_> = program
+        .iter()
+        .flat_map(|i| i.raw[..i.words()].iter().copied())
+        .collect();
+    let graph = Graph::decode(crate::Isa::Ps5, &words)
+        .map_err(|e| format!("guarded image control: {e:?}"))?;
+    let origins =
+        Origins::analyze(&graph, users).map_err(|e| format!("guarded image origin: {e:?}"))?;
+    let bindings = origins
+        .image_bindings()
+        .map_err(|e| format!("guarded image binding: {e:?}"))?;
+    for (at, node) in graph.nodes.iter().enumerate() {
+        if node.inst.name() == "IMAGE_LOAD" {
+            origins.image_read_waits(at)?;
+        }
+    }
+    Ok(bindings)
+}
+
 /// A scalar read identifies the value fetched at that instruction. Whether the
 /// runtime can read the same table before dispatch requires a separate proof:
 /// intervening stores can change memory without changing the loaded words.
@@ -273,6 +294,63 @@ impl<'a> Origins<'a> {
         Ok(plan)
     }
 
+    fn image_read_waits(&self, at: usize) -> Result<(), String> {
+        let use_ = &self.graph.nodes[at].inst;
+        let reg = 4 * use_.field("SRSRC").unwrap_or(32);
+        let Read { site, .. } = self
+            .trace(at, reg as u8, true)
+            .map_err(|e| format!("guarded image register origin: {e:?}"))?
+        else {
+            return Err("guarded image register has no descriptor read".into());
+        };
+        let loaded = scalar_load_dest(&self.graph.nodes[site].inst)
+            .ok_or("missing guarded image SGPR range")?;
+        let mut pending = vec![site];
+        let mut seen = vec![false; self.graph.nodes.len()];
+        while let Some(n) = pending.pop() {
+            for next in self.graph.nodes[n].flow.successors() {
+                if std::mem::replace(&mut seen[next], true) {
+                    continue;
+                }
+                let i = &self.graph.nodes[next].inst;
+                if complete_smem(i) {
+                    continue;
+                }
+                if !descriptor_pending_safe(i, &loaded) {
+                    return Err(format!(
+                        "{} before guarded image descriptor lgkmcnt(0)",
+                        i.name()
+                    ));
+                }
+                pending.push(next);
+            }
+        }
+        seen.fill(false);
+        pending.push(at);
+        while let Some(n) = pending.pop() {
+            for &prev in self.defs.predecessors(n) {
+                if std::mem::replace(&mut seen[prev], true) {
+                    continue;
+                }
+                let i = &self.graph.nodes[prev].inst;
+                if i.name() == "S_WAITCNT" && i.raw[0] & 0xc00f == 0 {
+                    continue;
+                }
+                let enc = i.encoding().name;
+                if (enc.starts_with("ENC_FLAT") || matches!(enc, "ENC_MUBUF" | "ENC_MTBUF"))
+                    && (i.name().contains("LOAD") || i.name().contains("ATOMIC"))
+                {
+                    return Err(format!(
+                        "{} before guarded image coordinate vmcnt(0)",
+                        i.name()
+                    ));
+                }
+                pending.push(prev);
+            }
+        }
+        Ok(())
+    }
+
     fn image_load_no_pending_overlap(&self, site: usize) -> Result<(), Refusal> {
         let load = &self.graph.nodes[site].inst;
         let written = scalar_load_dest(load).ok_or(Refusal::Unknown)?;
@@ -410,6 +488,24 @@ impl<'a> Origins<'a> {
 }
 fn complete_smem(i: &Inst) -> bool {
     i.name() == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0
+}
+
+fn descriptor_pending_safe(i: &Inst, loaded: &Range<u32>) -> bool {
+    if matches!(i.name(), "S_WAITCNT" | "S_NOP") {
+        return true;
+    }
+    if i.encoding().name != "ENC_SMEM" || !i.name().starts_with("S_LOAD_DWORD") {
+        return false;
+    }
+    let Some(written) = scalar_load_dest(i) else {
+        return false;
+    };
+    let Some(src) = i.field("SBASE").map(|s| 2 * s) else {
+        return false;
+    };
+    i.field("SOFFSET") == Some(125)
+        && !ranges_overlap(loaded, &written)
+        && !ranges_overlap(loaded, &(src..src + 2))
 }
 
 fn scalar_load_dest(i: &Inst) -> Option<Range<u32>> {

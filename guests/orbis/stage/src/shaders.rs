@@ -148,6 +148,8 @@ struct Kernel {
     bytes: i32,
     group_stride: u32,
     recipe: Option<recipe::Recipe>,
+    /// Read-only snapshots of the proven scalar-load range and tiled image.
+    image_read: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     view_abi: u32,
 }
 
@@ -316,16 +318,51 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
     };
     let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(program, options)
         .map_err(|_| Refusal::Translation)?;
+    let image_read = if program.iter().any(|i| i.name() == "IMAGE_LOAD") {
+        use relift_gpu_amdgpu::cfg::compute::{ImageAccess, program_image_bindings};
+        let plan = program_image_bindings(program, users).map_err(|_| Refusal::Translation)?;
+        let [binding] = plan.bindings.as_slice() else {
+            return Err(Refusal::Translation);
+        };
+        if binding.access != ImageAccess::Read2d {
+            return Err(Refusal::Translation);
+        }
+        Some(binding.descriptor)
+    } else {
+        None
+    };
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
     let typed = program
         .iter()
         .any(|i| i.name() == "BUFFER_STORE_FORMAT_XYZW");
+    if typed && image_read.is_some() {
+        return Err(Refusal::Translation);
+    }
     let (root, second) = if typed {
         (
             anchor::Read {
                 pair: typed_store_root(program, users).map_err(Refusal::NoLiveViewRoot)?,
                 offset: 0,
                 bytes: 0,
+            },
+            None,
+        )
+    } else if let Some(image) = image_read {
+        let other_user_range = program.iter().any(|i| {
+            i.name().starts_with("S_LOAD_DWORD")
+                && i.field("SBASE").is_some_and(|s| {
+                    let pair = 2 * s;
+                    pair < users && pair != u32::from(image.user_pair)
+                })
+        });
+        if other_user_range {
+            return Err(Refusal::NoLiveViewRoot("image_with_second_scalar_range"));
+        }
+        (
+            anchor::Read {
+                pair: u32::from(image.user_pair),
+                offset: image.load_offset as i32,
+                bytes: 4 * u32::from(image.load_words),
             },
             None,
         )
@@ -362,6 +399,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         bytes: 0,
         group_stride: 0,
         recipe: None,
+        image_read,
         view_abi: 2,
     })
 }
@@ -528,6 +566,7 @@ fn add(
             raw,
             first,
             anchor_bytes: 0,
+            image_read: None,
             root: RootKind::Pointer,
             second: None,
             bytes,
@@ -790,6 +829,13 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
                 read.pair + 1,
                 read.offset,
                 read.bytes
+            )?;
+        }
+        if let Some(d) = k.image_read {
+            write!(
+                view,
+                ", .image_read = {{ .pair = {}, .offset = {}, .load_words = {}, .first_word = {} }}",
+                d.user_pair, d.load_offset, d.load_words, d.first_word
             )?;
         }
         writeln!(

@@ -43,7 +43,89 @@ impl Tx {
         }
     }
 
+    fn image_load_256b_s(&mut self, i: &Inst) -> Res<()> {
+        let vaddr = self.ifield(i, "VADDR")?;
+        let vdata = self.ifield(i, "VDATA")?;
+        let q = 4 * self.ifield(i, "SRSRC")?;
+        let w: [u32; 8] = std::array::from_fn(|k| self.sreg(q + k as u32));
+        let hi = self.opk(op::BITWISE_AND, w[1], 255);
+        let base = self.pair(w[0], hi);
+        let base = self.opk64(op::SHIFT_LEFT_LOGICAL, base, 8);
+        let wl = self.opk(op::SHIFT_RIGHT_LOGICAL, w[1], 30);
+        let wh = self.opk(op::BITWISE_AND, w[2], 0xfff);
+        let wh = self.opk(op::SHIFT_LEFT_LOGICAL, wh, 2);
+        let width = self.op(op::BITWISE_OR, wl, wh);
+        let width = self.opk(op::I_ADD, width, 1);
+        let height = self.opk(op::SHIFT_RIGHT_LOGICAL, w[2], 14);
+        let height = self.opk(op::BITWISE_AND, height, 0x3fff);
+        let height = self.opk(op::I_ADD, height, 1);
+        let tiles_x = self.opk(op::I_ADD, width, 3);
+        let tiles_x = self.opk(op::SHIFT_RIGHT_LOGICAL, tiles_x, 2);
+        let tiles_y = self.opk(op::I_ADD, height, 3);
+        let tiles_y = self.opk(op::SHIFT_RIGHT_LOGICAL, tiles_y, 2);
+        let tile_count = self.op(op::I_MUL, tiles_x, tiles_y);
+        let tile_count = self.zext(tile_count);
+        let bytes = self.opk64(op::SHIFT_LEFT_LOGICAL, tile_count, 8);
+        let limit = self.cu64(1 << 32);
+        let mut supported = self.test(op::U_LESS_THAN, bytes, limit);
+        for (word, mask, value) in [
+            (w[1], 0x3fff_ff00, 77 << 20),
+            (w[2], 0x7000_3000, 0),
+            (w[3], u32::MAX, 0x9010_0fac),
+            (w[4], u32::MAX, 0),
+            (w[5], !0x0070_0000, 0),
+            (w[6], u32::MAX, 0),
+            (w[7], u32::MAX, 0),
+        ] {
+            let word = self.opk(op::BITWISE_AND, word, mask);
+            let ok = self.testk(op::I_EQUAL, word, value);
+            supported = self.and_b(supported, ok);
+        }
+        let exec = self.sreg(EXEC_LO);
+        let active = if self.wave64 {
+            self.mask_union(EXEC_LO)
+        } else {
+            exec
+        };
+        let any = self.nz(active);
+        let bad = self.not_b(supported);
+        let bad = self.and_b(any, bad);
+        self.fault_if(bad, fault::IMAGE);
+        let check = self.and_b(supported, any);
+        let align = self.cu(256);
+        let (fits, word) = self.checked_range(base, align, bytes, check);
+        self.lanes(exec, |t, lane| {
+            let x = t.vreg(vaddr, lane);
+            let y = t.vreg(vaddr + 1, lane);
+            let in_x = t.test(op::U_LESS_THAN, x, width);
+            let in_y = t.test(op::U_LESS_THAN, y, height);
+            let ok = t.and_b(in_x, in_y);
+            let ok = t.and_b(ok, fits);
+            let tx = t.opk(op::SHIFT_RIGHT_LOGICAL, x, 2);
+            let ty = t.opk(op::SHIFT_RIGHT_LOGICAL, y, 2);
+            let tile = t.op(op::I_MUL, ty, tiles_x);
+            let tile = t.op(op::I_ADD, tile, tx);
+            let offset = t.opk(op::SHIFT_LEFT_LOGICAL, tile, 6);
+            let x = t.opk(op::BITWISE_AND, x, 3);
+            let x = t.opk(op::SHIFT_LEFT_LOGICAL, x, 4);
+            let y = t.opk(op::BITWISE_AND, y, 3);
+            let y = t.opk(op::SHIFT_LEFT_LOGICAL, y, 2);
+            let offset = t.op(op::I_ADD, offset, x);
+            let offset = t.op(op::I_ADD, offset, y);
+            let r = t.op(op::I_ADD, word, offset);
+            let g = t.opk(op::I_ADD, r, 1);
+            let r = t.window_load(r, ok);
+            let g = t.window_load(g, ok);
+            t.set_vreg(vdata, lane, r);
+            t.set_vreg(vdata + 1, lane, g);
+            Ok(())
+        })
+    }
+
     pub(super) fn mimg(&mut self, i: &Inst) -> Res<()> {
+        if self.guarded && i.name() == "IMAGE_LOAD" {
+            return self.image_load_256b_s(i);
+        }
         let kind = match i.name() {
             "IMAGE_LOAD" => Kind::Load,
             "IMAGE_STORE" => Kind::Store,

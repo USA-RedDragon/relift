@@ -1818,6 +1818,47 @@ pub fn lower_ps5_live_v2(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     live(p, o, Variant::Guarded)
 }
 
+fn tiled_read_waits(p: &[Inst]) -> Res<()> {
+    let mut pending = [false; 256];
+    for i in p {
+        match i.name() {
+            "IMAGE_LOAD" => {
+                let a = i.field("VADDR").unwrap_or(256) as usize;
+                let d = i.field("VDATA").unwrap_or(256) as usize;
+                let Some(read) = pending.get(a..a + 2) else {
+                    return unsupported(i, "guarded image coordinates exceed VGPRs");
+                };
+                if read.iter().any(|&r| r) {
+                    return unsupported(i, "guarded image reads pending coordinates");
+                }
+                let Some(write) = pending.get_mut(d..d + 2) else {
+                    return unsupported(i, "guarded image results exceed VGPRs");
+                };
+                if write.iter().any(|&r| r) {
+                    return unsupported(i, "guarded image overlaps pending results");
+                }
+                write.fill(true);
+            }
+            "S_WAITCNT" if i.raw[0] & 0xc00f == 0 => pending.fill(false),
+            "S_WAITCNT" | "S_NOP" => {}
+            _ if matches!(i.encoding().name, "ENC_SMEM" | "ENC_SOPC") => {}
+            _ if pending.iter().any(|&r| r) => {
+                return unsupported(
+                    i,
+                    "guarded image requires vmcnt(0) before vector use or control transfer",
+                );
+            }
+            _ => {}
+        }
+    }
+    if pending.iter().any(|&r| r) {
+        return Err(LowerError::Unsupported(
+            "guarded image missing final vmcnt(0)".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let n = o
         .workgroup
@@ -1830,6 +1871,18 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         return Err(LowerError::Unsupported(
             "live view needs one compute wave".into(),
         ));
+    }
+    let tiled = p.iter().any(|i| i.name() == "IMAGE_LOAD") && matches!(variant, Variant::Guarded);
+    if tiled {
+        let bindings = crate::cfg::compute::program_image_bindings(p, o.user_sgprs)
+            .map_err(LowerError::Unsupported)?;
+        if !matches!(&bindings.bindings[..], [b] if b.access == crate::cfg::compute::ImageAccess::Read2d)
+        {
+            return Err(LowerError::Unsupported(
+                "guarded image needs one read binding".into(),
+            ));
+        }
+        tiled_read_waits(p)?;
     }
     for i in p {
         if i.isa != crate::Isa::Ps5
@@ -1861,7 +1914,8 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     ) && !i.name().starts_with("DS_READ")
                         && !i.name().starts_with("DS_WRITE")
                 }
-                "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,
+                "ENC_MIMG" => !(tiled && i.name() == "IMAGE_LOAD"),
+                "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => true,
                 _ => false,
             }
         {
