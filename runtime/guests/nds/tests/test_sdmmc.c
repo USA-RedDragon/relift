@@ -362,6 +362,8 @@ TEST(mmc_general_commands_preserve_response_kind_and_card_state)
     host(t, 1);
     CHECK_EQ(cmd(t, 0x300, 0) & ends, RESPEND);
     CHECK_EQ(cmd(t, 0x408, 0x1AA) & ends, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x701, 0x40000001u) & ends, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x00FF8080u);
     CHECK_EQ(cmd(t, 0x701, 0x40FF8080u) & ends, RESPEND);
     CHECK_EQ(cmd(t, 0x602, 0) & ends, RESPEND);
     uint32_t cid[4];
@@ -392,9 +394,10 @@ TEST(mmc_general_commands_preserve_response_kind_and_card_state)
     CHECK(resp(t, 0) & (1u << 19));
     CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
     CHECK_EQ(resp(t, 0) & (1u << 19), 0);
+    CHECK_EQ(cmd(t, 0x437, 0) & ends, CMDTIMEOUT);
     CHECK_EQ(cmd(t, 0x307, 0) & ends, RESPEND);
     CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
-    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+    CHECK_EQ(resp(t, 0) & (state | (1u << 22)), 3u << 9);
 }
 
 TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
@@ -979,20 +982,43 @@ TEST(sdhc_read_and_write_commands_share_the_same_sector_addresses)
 TEST(port_select_reaches_the_emmc_and_its_ext_csd)
 {
     ndst *t = machine(true);
-    rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &fat_image(true)->b);
+    ramdev *disk = fat_image(true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &disk->b), 0);
     host(t, 0);
     CHECK_EQ(cmd(t, 0, 0) & (RESPEND | CMDTIMEOUT), CMDTIMEOUT);
     CHECK_EQ(status(t) & 1u << 5, 0);
     emmc_init(t);
     CHECK_EQ(r7(t, SD(0x02), 2), 0x201);
     CHECK_EQ(r7(t, SD(0xF8), 2) & 4, 4);
-    cmd(t, 6, 0x03B70100u);
-    cmd(t, 8, 0);
-    uint8_t ext[512];
-    for (unsigned i = 0; i < 256; i++)
-        put16(ext + 2 * i, r7(t, SD(0x30), 2));
-    CHECK_EQ(ext[183], 1);
-    CHECK_EQ(ext[192], 2);
+    static const struct {
+        uint32_t arg;
+        uint8_t hs;
+        uint8_t error;
+    } switches[] = {
+        {0x03B70100u, 0, 0},    {0x03B70200u, 0, 0x80}, {0x01B70100u, 0, 0x80}, {0x03B90100u, 1, 0},
+        {0x03B98000u, 1, 0x80}, {0x03B60100u, 1, 0x80}, {0x03C00100u, 1, 0x80}, {0x02B90100u, 0, 0},
+        {0x01B90100u, 1, 0},    {0x03BB0000u, 1, 0},    {0x03BB0100u, 1, 0x80}, {0x00000000u, 1, 0},
+        {0x00000001u, 1, 0x80}, {0x07B90000u, 1, 0x80},
+    };
+    uint8_t ext[512] = {[192] = 2, [194] = 2, [196] = 1, [504] = 1};
+    for (unsigned i = 0; i < 4; ++i)
+        ext[212 + i] = (uint8_t)(disk->b.sectors >> (8 * i));
+    for (unsigned i = 0; i <= sizeof switches / sizeof switches[0]; ++i) {
+        if (i < sizeof switches / sizeof switches[0]) {
+            CHECK_EQ(cmd(t, 0x506, switches[i].arg) & (RESPEND | CMDTIMEOUT), RESPEND);
+            CHECK_EQ(resp(t, 0), 0x900);
+            CHECK_EQ(cmd(t, 13, 1u << 16) & RESPEND, RESPEND);
+            CHECK_EQ(resp(t, 0), 0x900u | switches[i].error);
+            ext[185] = switches[i].hs;
+        } else {
+            emmc_init(t);
+            ext[185] = 0;
+        }
+        CHECK_EQ(cmd(t, 8, 0) & (RESPEND | RXRDY), RESPEND | RXRDY);
+        CHECK_EQ(resp(t, 0), 0x900);
+        for (unsigned at = 0; at < sizeof ext; at += 2)
+            CHECK_EQ(r7(t, SD(0x30), 2), get16(ext + at));
+    }
     cmd(t, 17, 0);
     uint8_t mbr[512];
     for (unsigned i = 0; i < 256; i++)

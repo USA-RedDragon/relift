@@ -49,6 +49,7 @@ enum {
     CSR_SD_CLEAR_ON_REPORT = CSR_OUT_OF_RANGE | CSR_ADDRESS | CSR_BLOCK_LEN | CSR_WP | CSR_ERROR,
     CSR_SD_R6_REPORTED = 0x00C81FFFu,
     CSR_READY = 1u << 8,
+    CSR_SWITCH_ERROR = 1u << 7,
     CSR_APP = 1u << 5,
     SD_RCA = 0x0001,
     CMD_SDCLK = 104,
@@ -57,6 +58,10 @@ enum {
     CMD_RESPONSE_NONE = 0x300,
     CMD_RESPONSE_48 = 0x400,
     CMD_READ_DATA = 0x1800,
+    MMC_OCR_VOLTAGE = 0x00FF8080u,
+    MMC_EXT_BUS_WIDTH = 183,
+    MMC_EXT_HS_TIMING = 185,
+    MMC_EXT_POWER_CLASS = 187,
 };
 
 enum { ST_IDLE, ST_READY, ST_IDENT, ST_STBY, ST_TRAN, ST_DATA, ST_RCV, ST_PRG, ST_DIS };
@@ -247,7 +252,7 @@ static void csd(const nds_sdcard *c, uint8_t r[16])
 
 static uint32_t ocr(const nds_sdcard *c)
 {
-    uint32_t v = c->mmc ? 0x00FF8080u : 0x00FF8000u;
+    uint32_t v = c->mmc ? MMC_OCR_VOLTAGE : 0x00FF8000u;
     if (c->block)
         v |= 0x40000000u;
     return c->ready ? v | 0x80000000u : v;
@@ -256,7 +261,8 @@ static uint32_t ocr(const nds_sdcard *c)
 static uint32_t csr_report(nds_sdcard *c, uint32_t reported)
 {
     uint32_t v = c->errors | (uint32_t)c->state << 9 | (c->state == ST_TRAN || c->state == ST_RCV ? CSR_READY : 0) | (c->app ? CSR_APP : 0);
-    c->errors &= c->mmc ? 0u : ~(reported & CSR_SD_CLEAR_ON_REPORT);
+    uint32_t clear_on_report = CSR_SD_CLEAR_ON_REPORT | (c->mmc ? CSR_SWITCH_ERROR : 0u);
+    c->errors &= ~(reported & clear_on_report);
     return v;
 }
 
@@ -334,6 +340,41 @@ static void switch_status(uint32_t arg, uint8_t out[64])
     out[13] = 0x03;
     unsigned fn = arg & 0xF;
     out[16] = (uint8_t)(fn == 0xF ? 0 : fn > 1 ? 0xF : fn);
+}
+
+static bool mmc_switch(nds_sdcard *c, uint32_t arg)
+{
+    if (arg & 0xFC0000F8u)
+        return false;
+    unsigned mode = arg >> 24, at = (arg >> 16) & 0xFF, value = (arg >> 8) & 0xFF;
+    if (mode == 0)
+        return (arg & 7) == 0;
+    if (at == MMC_EXT_BUS_WIDTH && mode == 3 && value <= 1) {
+        c->width = value ? 4 : 1;
+        return true;
+    }
+    if (at == MMC_EXT_POWER_CLASS)
+        return value == 0;
+    if (at != MMC_EXT_HS_TIMING || value > 1)
+        return false;
+    unsigned hs = c->ext_hs;
+    c->ext_hs = (uint8_t)(mode == 1 ? hs | value : mode == 2 ? hs & ~value : value);
+    return true;
+}
+
+static void mmc_ext_csd(const nds_sdcard *c, uint8_t reg[512])
+{
+    memset(reg, 0, 512);
+    reg[MMC_EXT_HS_TIMING] = c->ext_hs;
+    reg[192] = 2;
+    reg[194] = 2;
+    reg[196] = 1;
+    uint64_t count = sectors(c);
+    if (count > UINT32_MAX)
+        count = UINT32_MAX;
+    for (unsigned i = 0; i < 4; ++i)
+        reg[212 + i] = (uint8_t)(count >> (8 * i));
+    reg[504] = 1;
 }
 
 static void cancel_transfer(rl_nds *m, unsigned n)
@@ -421,15 +462,17 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         c->ready = false;
         c->width = 1;
         c->blocklen = 512;
-        c->ext_width = c->ext_hs = 0;
+        c->ext_hs = 0;
         c->errors = 0;
         s->rkind = R_NONE;
         return;
     case 1:
         if (!c->mmc || (c->state != ST_IDLE && c->state != ST_READY))
             break;
-        c->ready = true;
-        c->state = ST_READY;
+        if (arg & MMC_OCR_VOLTAGE) {
+            c->ready = true;
+            c->state = ST_READY;
+        }
         s->rkind = R_32;
         s->rval[0] = ocr(c);
         return;
@@ -458,13 +501,9 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             break;
         resp32(s, csr(c));
         if (c->mmc) {
-            if (((arg >> 24) & 3) == 3) {
-                unsigned at = (arg >> 16) & 0xFF;
-                if (at == 183)
-                    c->ext_width = (uint8_t)(arg >> 8);
-                else if (at == 185)
-                    c->ext_hs = (uint8_t)(arg >> 8);
-            }
+            s->rkind = R_32_BUSY;
+            if (!mmc_switch(c, arg))
+                c->errors |= CSR_SWITCH_ERROR;
         } else {
             switch_status(arg, reg);
             reg_data(s, n, reg, 64);
@@ -487,23 +526,14 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         } else {
             return;
         }
-        if (!c->mmc)
-            c->errors &= ~(uint32_t)CSR_ILLEGAL;
+        c->errors &= ~(uint32_t)CSR_ILLEGAL;
         return;
     case 8:
         if (c->mmc) {
             if (c->state != ST_TRAN)
                 break;
             resp32(s, csr(c));
-            memset(reg, 0, sizeof reg);
-            reg[183] = c->ext_width;
-            reg[185] = c->ext_hs;
-            reg[192] = 2;
-            reg[194] = 2;
-            reg[196] = 1;
-            uint64_t n_sec = sectors(c);
-            for (unsigned i = 0; i < 4; i++)
-                reg[212 + i] = c->block ? (uint8_t)(n_sec >> (8 * i)) : 0;
+            mmc_ext_csd(c, reg);
             reg_data(s, n, reg, 512);
             return;
         }
@@ -559,7 +589,7 @@ static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             len = c->blocklen;
             access_error = sdsc_access_error(c, arg, len, rd);
         } else {
-            access_error = in_range(c, arg, len) ? 0 : c->block ? CSR_OUT_OF_RANGE : CSR_ADDRESS;
+            access_error = in_range(c, arg, len) ? 0 : CSR_OUT_OF_RANGE;
         }
         if (!access_error && !rd && c->dev->readonly)
             access_error = CSR_WP;
@@ -595,7 +625,7 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
 {
     nds_sdmmc *s = sd(m);
     dispatch_card_cmd(m, n, idx, arg);
-    if (!s->card[n].mmc && s->rkind != R_TIMEOUT)
+    if (s->rkind != R_TIMEOUT)
         s->card[n].errors &= ~(uint32_t)CSR_ILLEGAL;
 }
 

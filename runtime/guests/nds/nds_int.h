@@ -516,8 +516,7 @@ typedef struct nds_sdcard {
     /** @brief CSR error bits not reported yet, and the blocks the last write wrote. */
     uint32_t errors;
     uint32_t written;
-    /** @brief The MMC EXT_CSD bytes the program can switch (bus width 183, high speed 185). */
-    uint8_t ext_width, ext_hs;
+    uint8_t ext_hs;
     /** @brief Writes not flushed yet, and the tick of the last one. */
     bool unflushed;
     uint64_t wrote_at;

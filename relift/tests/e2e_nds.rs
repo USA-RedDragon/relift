@@ -1223,6 +1223,9 @@ mod wmix_heartbeat;
 #[path = "fixtures/nds_installed_saves.rs"]
 mod installed_saves;
 
+#[path = "fixtures/nds_mmc_profile.rs"]
+mod nds_mmc_profile;
+
 #[path = "fixtures/nds_sd_fat.rs"]
 mod sd_fat;
 
