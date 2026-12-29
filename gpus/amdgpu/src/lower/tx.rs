@@ -113,6 +113,7 @@ pub(super) struct Tx {
     /// Graphics form: output variables by export target, and the
     /// interpolation inputs by attribute.
     pub outputs: BTreeMap<u32, u32>,
+    pub(super) param1_xy: bool,
     pub attrs: BTreeMap<u32, u32>,
     /// Graphics form, pixel stage: the valid mask's variable (bit 0).
     pub valid: Option<u32>,
@@ -223,6 +224,7 @@ impl Tx {
             vregs: BTreeMap::new(),
             interface,
             outputs: BTreeMap::new(),
+            param1_xy: false,
             attrs: BTreeMap::new(),
             valid: None,
             barycentric: false,
@@ -1686,6 +1688,10 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Default)
 }
 
+pub(super) fn lower_param1_xy(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    translate(p, o, Variant::Param1Xy)
+}
+
 pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Point)
 }
@@ -1868,6 +1874,7 @@ pub fn lower_ps5_distance(p: &[Inst], o: &Options, reg: u8, cull: bool) -> Res<V
 enum Variant {
     Distance(u8, bool),
     Default,
+    Param1Xy,
     Point,
     Joined,
     Live,
@@ -2069,6 +2076,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     if let Variant::Distance(reg, cull) = variant {
         t.distance = Some((reg, cull));
     }
+    t.param1_xy = matches!(variant, Variant::Param1Xy);
     t.point = point;
     t.live_view = live_view;
     t.guarded = matches!(variant, Variant::Guarded);

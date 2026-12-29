@@ -326,6 +326,48 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     }
 }
 
+static bool parameter_channels(rl_orbis_graphics_pair *pair)
+{
+    bool live = false;
+    for (unsigned i = 0; i < 32; i++) {
+        uint32_t read = (pair->pixel->param_channels[i / 8] >> (4 * (i % 8))) & 15u;
+        uint32_t write = (pair->vertex->param_channels[i / 8] >> (4 * (i % 8))) & 15u;
+        if (read & ~write) {
+            char field[64];
+            snprintf(field, sizeof field, "PARAM%u shader reads unexported components %#x", i, read & ~write);
+            issue(pair, field);
+            return false;
+        }
+        live |= read != 0;
+    }
+    if (!live)
+        issue(pair, "missing pixel parameter channel proof");
+    return live;
+}
+
+bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair)
+{
+    if (!parameter_channels(pair))
+        return false;
+    const rl_orbis_graphics *v = pair->vertex, *ps = pair->pixel;
+    static const uint32_t layout[] = { 0x3f, 0, 0, 0 };
+    if (v->stage != 2 || memcmp(v->param_channels, layout, sizeof layout) ||
+        memcmp(ps->param_channels, layout, sizeof layout) || ps->ps_input_addr != 2 ||
+        !(ps->requirements & RL_ORBIS_PS_PERSP_PARAM0) || (ps->requirements & RL_ORBIS_PS_LAST_EXTRA_PARAM)) {
+        issue(pair, "rectangle requires PARAM0 XYZW and PARAM1 XY");
+        return false;
+    }
+    if (!v->rect_param_spv || v->rect_param_spv_bytes < 20 || v->rect_param_spv_bytes % 4 ||
+        v->rect_param_spv[0] != 0x07230203) {
+        issue(pair, "missing NGG rectangle parameter module");
+        if (v->rect_param_error)
+            issue(pair, v->rect_param_error);
+        return false;
+    }
+    pair->rectangle_param1 = true;
+    return true;
+}
+
 const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
 {
     *pair = (rl_orbis_graphics_pair){ 0 };
@@ -384,7 +426,8 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                     issue(pair, field);
                 }
             }
-            if (arithmetic && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1))) {
+            bool channels = !arithmetic || stage != 2 || parameter_channels(pair);
+            if (channels && arithmetic && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1))) {
                 const rl_orbis_graphics *v = pair->vertex;
                 if (!v->param_spv || v->param_spv_bytes < 20 || v->param_spv_bytes % 4 || v->param_spv[0] != 0x07230203) {
                     issue(pair, "missing NGG parameter module");

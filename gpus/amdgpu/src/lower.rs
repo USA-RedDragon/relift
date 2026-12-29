@@ -252,7 +252,7 @@ pub fn lower_ngg_window(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, None, false)
+    ngg::lower(program, options, None, ngg::Parameters::Legacy)
 }
 
 /// Lower a normalized NGG stream, never an unproved guest stream.
@@ -273,7 +273,7 @@ pub fn lower_ngg_packed(
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, Some(count), false)
+    ngg::lower(program, options, Some(count), ngg::Parameters::Legacy)
 }
 
 /// The same proven NGG stream, retaining every densely exported parameter.
@@ -289,7 +289,24 @@ pub fn lower_ngg_parameters(
         return Err(LowerError::Unsupported("NGG parameter launch".into()));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    ngg::lower(program, options, packed, true)
+    ngg::lower(program, options, packed, ngg::Parameters::Dense)
+}
+
+/// Lower the exact rectangle output layout, PARAM0 vec4 and PARAM1 vec2.
+pub fn lower_ngg_rectangle_parameters(
+    program: &[Inst],
+    options: &Options,
+    packed: Option<u32>,
+) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
+    if options.stage != Stage::Geometry
+        || packed.is_some_and(|count| options.user_sgprs != 4 || !(1..=4).contains(&count))
+    {
+        return Err(LowerError::Unsupported(
+            "NGG rectangle parameter launch".into(),
+        ));
+    }
+    validate_target(Isa::Ps5, program, options.stage)?;
+    ngg::lower(program, options, packed, ngg::Parameters::RectangleXy)
 }
 
 fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), LowerError> {

@@ -1673,7 +1673,7 @@ static uint32_t pixel_arithmetic_rgba(unsigned x, bool indexed)
         return 0x55555555u;
     int param0_x = 2 * (int)x - 9 + (indexed ? 4 : 0);
     int product = 3 * param0_x;
-    int mac = product + 16;
+    int mac = 2 * param0_x + 16;
     mac = mac < 0 ? 0 : mac > 32 ? 32 : mac;
     return 0xFF000000u | (pixel_arithmetic_unorm8(mac * param0_x, 256) << 16) |
            (pixel_arithmetic_unorm8(mac, 128) << 8) | pixel_arithmetic_unorm8(product, 32);
@@ -5661,6 +5661,7 @@ static void submit_graphics(enum graphics_feature feature)
             { .code = PixelArithmeticVs, .code_bytes = sizeof PixelArithmeticVs,
               .spv = PixelArithmeticVertex, .spv_bytes = sizeof PixelArithmeticVertex,
               .param_spv = PixelArithmeticParameters, .param_spv_bytes = sizeof PixelArithmeticParameters,
+              .param_channels = { 0xffff },
               .stage = 2, .user_sgprs = 8, .wave_size = 32, .source = SHADER,
               .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW |
                               RL_ORBIS_GS_RAW_BUFFER | (3u << 8),
@@ -5668,7 +5669,7 @@ static void submit_graphics(enum graphics_feature feature)
             { .code = PixelArithmeticPs, .code_bytes = sizeof PixelArithmeticPs,
               .spv = PixelArithmeticFragment, .spv_bytes = sizeof PixelArithmeticFragment,
               .stage = 1, .rsrc1_mode = 0x2C0000, .ps_input_addr = 2, .color_format = 4, .wave_size = 64,
-              .source = SHADER + 0x200, .dx10_clamp_key = 2,
+              .source = SHADER + 0x200, .dx10_clamp_key = 2, .param_channels = { 0x1139 },
               .requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1 |
                               RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_ARITHMETIC | (4u << 19) | (3u << 24) },
         };
@@ -5754,6 +5755,25 @@ static void submit_graphics(enum graphics_feature feature)
         if (rc <= 0 || !strstr(out, "rectangle requires NGG perspective PARAM0"))
             fprintf(stderr, "pixel arithmetic rectangle: %s", out);
         CHECK(rc > 0 && strstr(out, "rectangle requires NGG perspective PARAM0"));
+        memcpy(tail, commands + prefix, 44);
+        length -= sizeof rectangle / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        pair[0].code = PixelArithmeticPartialVs;
+        pair[0].code_bytes = sizeof PixelArithmeticPartialVs;
+        pair[0].param_spv = PixelArithmeticPartial;
+        pair[0].param_spv_bytes = sizeof PixelArithmeticPartial;
+        pair[0].param_channels[0] = 0xff3f;
+        memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "pixel arithmetic partial PARAM1: %s", out);
+        CHECK_EQ(rc, 33);
+        pair[0].param_channels[0] = 0xff1f;
+        pair[0].code = PixelArithmeticMissingVs;
+        pair[0].code_bytes = sizeof PixelArithmeticMissingVs;
+        memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
+        rc = in_child(run_it, &a, out, sizeof out);
+        CHECK(rc > 0 && strstr(out, "PARAM1 shader reads unexported components 0x2"));
         return;
     }
     if (feature == GFX_MULTIPLIER) {

@@ -124,11 +124,18 @@ fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
     unsupported(i, "NGG lane packing or undefined vertex input")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Parameters {
+    Legacy,
+    Dense,
+    RectangleXy,
+}
+
 pub(super) fn lower(
     p: &[Inst],
     o: &Options,
     packed: Option<u32>,
-    all_params: bool,
+    layout: Parameters,
 ) -> Res<(Vec<u32>, Option<RawWindow>)> {
     if o.known_answer
         || o.workgroup.is_some()
@@ -270,10 +277,10 @@ pub(super) fn lower(
                     }
                 }
                 parameters |= 1 << index;
-                if index == 0 || all_params {
-                    if index != 0 && mask != 15 {
-                        return unsupported(i, "NGG additional parameters require all channels");
-                    }
+                if layout == Parameters::RectangleXy && !matches!((index, mask), (0, 15) | (1, 3)) {
+                    return unsupported(i, "NGG rectangle requires PARAM0 XYZW and PARAM1 XY");
+                }
+                if index == 0 || layout != Parameters::Legacy {
                     vertex.push(*i);
                 }
             }
@@ -285,6 +292,9 @@ pub(super) fn lower(
             {
                 if parameters.trailing_ones() != parameters.count_ones() {
                     return unsupported(i, "NGG sparse parameter targets");
+                }
+                if layout == Parameters::RectangleXy && parameters != 3 {
+                    return unsupported(i, "NGG rectangle requires PARAM0 XYZW and PARAM1 XY");
                 }
                 vertex.push(*i);
                 if o.user_sgprs != 0 && (!reads.ready() || parameters == 0) {
@@ -300,7 +310,12 @@ pub(super) fn lower(
                 if packed.is_some_and(|count| slot != count) {
                     return unsupported(i, "NGG packed table fetch count");
                 }
-                let spv = tx::lower(&vertex, &Options::graphics(Stage::Vertex, users, 0))?;
+                let options = Options::graphics(Stage::Vertex, users, 0);
+                let spv = if layout == Parameters::RectangleXy {
+                    tx::lower_param1_xy(&vertex, &options)
+                } else {
+                    tx::lower(&vertex, &options)
+                }?;
                 return Ok((spv, reads.window));
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {

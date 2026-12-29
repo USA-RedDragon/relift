@@ -104,7 +104,14 @@ impl Tx {
         let ty = if scalar {
             component
         } else {
-            self.m.t_vec(component, 4)
+            self.m.t_vec(
+                component,
+                if vertex && tgt == 33 && self.param1_xy {
+                    2
+                } else {
+                    4
+                },
+            )
         };
         let v = self.io_var(STORAGE_OUTPUT, ty, loc, builtin);
         self.outputs.insert(tgt, v);
@@ -182,6 +189,9 @@ impl Tx {
             return unsupported(i, &format!("target {tgt}"));
         }
         let en = self.xfield(i, "EN")?;
+        if self.param1_xy && tgt == 33 && en != 3 {
+            return unsupported(i, "PARAM1 must export XY only");
+        }
         let format = self.mrt_format(tgt);
         if compressed
             && (self.kat

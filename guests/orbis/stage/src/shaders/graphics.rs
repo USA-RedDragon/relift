@@ -40,6 +40,9 @@ pub(super) struct Catalog {
     entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
     ngg_parameters: BTreeMap<(Vec<u32>, u32), NggParameters>,
+    ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32), NggParameters>,
+    ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
+    arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
 }
 
 /// Mesa c2d46a57 gfx103.json:4383–4390,14148–14156,14226–14240.
@@ -61,6 +64,10 @@ fn quad_bary(ena: u32, addr: u32, bary: u32) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn record_channels(channels: &mut [u32; 4], attr: u32, mask: u32) {
+    channels[(attr / 8) as usize] |= mask << (4 * (attr % 8));
 }
 
 fn pixel_key(mode: u32, requirements: u32) -> (u32, Option<bool>) {
@@ -500,6 +507,37 @@ impl Catalog {
                 relift_gpu_amdgpu::lower::lower_ngg_window(&normalized, &options)
             }
             .map_err(|e| e.to_string())?;
+            let mut channels = [0; 4];
+            for i in &normalized {
+                if i.name() == "EXP"
+                    && let Some(target @ 32..=63) = i.field("TGT")
+                {
+                    record_channels(&mut channels, target - 32, i.raw[0] & 15);
+                }
+            }
+            if channels != [0; 4] {
+                self.ngg_channels.entry(code.clone()).or_insert(channels);
+            }
+            if channels == [0x3f, 0, 0, 0] {
+                self.ngg_rectangle_parameters
+                    .entry((code.clone(), users))
+                    .or_insert_with(|| {
+                        let (spv, loaded) =
+                            relift_gpu_amdgpu::lower::lower_ngg_rectangle_parameters(
+                                &normalized,
+                                &options,
+                                packed,
+                            )
+                            .map_err(|err| err.to_string())?;
+                        if loaded != raw {
+                            return Err(
+                                "NGG rectangle parameter module changed the raw buffer binding"
+                                    .into(),
+                            );
+                        }
+                        Ok(spv)
+                    });
+            }
             if extra != 0 {
                 self.ngg_parameters
                     .entry((code.clone(), users))
@@ -685,6 +723,17 @@ impl Catalog {
                 return Err("arithmetic pixel primitive mask".into());
             }
             let flags = pixel::arithmetic(body, export, end)?;
+            let mut channels = [0; 4];
+            for i in body.iter().filter(|i| i.name() == "V_INTERP_P2_F32") {
+                record_channels(
+                    &mut channels,
+                    (i.raw[0] >> 10) & 63,
+                    1 << ((i.raw[0] >> 8) & 3),
+                );
+            }
+            self.arithmetic_channels
+                .entry(code.clone())
+                .or_insert(channels);
             if ((flags >> 24) & 31).max(u32::from(flags & 0x20000 != 0)) >= declared {
                 return Err("PS interpolation count".into());
             }
@@ -910,6 +959,14 @@ impl Catalog {
             return Ok(("NULL", 0));
         }
         let mut rows = String::new();
+        let arithmetic = self
+            .entries
+            .keys()
+            .any(|key| key.stage == 1 && key.requirements & (1 << 30) != 0);
+        let rectangle = self
+            .entries
+            .keys()
+            .any(|key| key.stage == 1 && key.requirements & (1 << 31) != 0);
         let use_ngg_parameters = self.entries.keys().any(|key| {
             key.stage == 1
                 && key.requirements & (1 << 30) != 0
@@ -919,11 +976,24 @@ impl Catalog {
             let params = (use_ngg_parameters && key.stage == 2)
                 .then(|| self.ngg_parameters.get(&(key.code.clone(), key.users)))
                 .flatten();
-            for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)].into_iter().chain(
-                params
-                    .and_then(|res| res.as_ref().ok())
-                    .map(|words| ("ngg_param_spv", words)),
-            ) {
+            let rect = (rectangle && key.stage == 2)
+                .then(|| {
+                    self.ngg_rectangle_parameters
+                        .get(&(key.code.clone(), key.users))
+                })
+                .flatten();
+            for (name, words) in [("ps_code", &key.code), ("ps_spv", spv)]
+                .into_iter()
+                .chain(
+                    params
+                        .and_then(|res| res.as_ref().ok())
+                        .map(|words| ("ngg_param_spv", words)),
+                )
+                .chain(
+                    rect.and_then(|res| res.as_ref().ok())
+                        .map(|words| ("ngg_rect_param_spv", words)),
+                )
+            {
                 writeln!(c, "static const uint32_t {name}{i}[] = {{")?;
                 for row in words.chunks(8) {
                     for w in row {
@@ -963,9 +1033,23 @@ impl Catalog {
                 Some(Err(err)) => format!(", .param_error = {}", relift_guest::c_string(err)),
                 None => String::new(),
             };
+            let rect_spv = match rect {
+                Some(Ok(_)) => format!(
+                    ", .rect_param_spv = ngg_rect_param_spv{i}, .rect_param_spv_bytes = sizeof ngg_rect_param_spv{i}"
+                ),
+                Some(Err(err)) => format!(", .rect_param_error = {}", relift_guest::c_string(err)),
+                None => String::new(),
+            };
+            let channels = match key.stage {
+                1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
+                2 if arithmetic || rectangle => self.ngg_channels.get(&key.code),
+                _ => None,
+            }
+            .map(|&[a, b, c, d]| format!(", .param_channels = {{ {a}u, {b}u, {c}u, {d}u }}"))
+            .unwrap_or_default();
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

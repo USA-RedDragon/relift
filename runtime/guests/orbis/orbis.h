@@ -355,6 +355,11 @@ typedef struct rl_orbis_graphics {
     const uint32_t *param_spv;
     size_t param_spv_bytes;
     const char *param_error;
+    /** @brief Nibble per location, stage 1 reads and stage 2/3 exports. */
+    uint32_t param_channels[4];
+    const uint32_t *rect_param_spv;
+    size_t rect_param_spv_bytes;
+    const char *rect_param_error;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

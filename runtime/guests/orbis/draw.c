@@ -1939,7 +1939,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled ? &texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0 };
-    if (pair->use_param_spv) {
+    if (pair->rectangle_param1) {
+        modules.vertex = pair->vertex->rect_param_spv;
+        modules.vertex_bytes = pair->vertex->rect_param_spv_bytes;
+    } else if (pair->use_param_spv) {
         modules.vertex = pair->vertex->param_spv;
         modules.vertex_bytes = pair->vertex->param_spv_bytes;
     }

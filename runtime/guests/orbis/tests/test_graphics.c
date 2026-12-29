@@ -85,6 +85,26 @@ static void table_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, const rl_orb
     CHECK_EQ(bytes, 40);
 }
 
+TEST(orbis_graphics_rectangle_parameter_mask_link)
+{
+    static const uint32_t spv_header[] = { 0x07230203, 0x00010500, 0, 1, 0 };
+    rl_orbis_graphics vs = { .stage = 2, .param_channels = { 0x3f },
+                             .rect_param_spv = spv_header, .rect_param_spv_bytes = sizeof spv_header };
+    rl_orbis_graphics ps = { .stage = 1, .ps_input_addr = 2, .requirements = RL_ORBIS_PS_PERSP_PARAM0,
+                             .param_channels = { 0x3f } };
+    rl_orbis_graphics_pair pair = { .vertex = &vs, .pixel = &ps };
+    CHECK(rl_orbis_graphics_rectangle_parameters(&pair) && pair.rectangle_param1);
+    pair = (rl_orbis_graphics_pair){ .vertex = &vs, .pixel = &ps };
+    ps.param_channels[0] |= 0x40;
+    CHECK(!rl_orbis_graphics_rectangle_parameters(&pair) && !pair.rectangle_param1);
+    CHECK(strstr(pair.error, "PARAM1 shader reads unexported components 0x4"));
+    pair.error[0] = 0;
+    ps.param_channels[0] &= ~0x40u;
+    vs.rect_param_spv = NULL;
+    CHECK(!rl_orbis_graphics_rectangle_parameters(&pair) && !pair.rectangle_param1);
+    CHECK(strstr(pair.error, "missing NGG rectangle parameter module"));
+}
+
 TEST(orbis_graphics_ordered_vertex_tables)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);

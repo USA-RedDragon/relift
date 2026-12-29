@@ -493,26 +493,23 @@ fn ngg_table_counts() {
 }
 
 #[test]
-fn ngg_packed_parameters_preserve_legacy_module_and_require_full_channels() {
+fn ngg_packed_parameters_preserve_legacy_module_with_partial_exports() {
     for count in [1, 2, 4] {
         let mut code = sized_table(count);
         let partial = ngg_catalog(&code, 4, 2).unwrap();
-        assert!(
-            partial
-                .ngg_parameters
-                .values()
-                .next()
-                .unwrap()
-                .as_ref()
-                .unwrap_err()
-                .contains("NGG additional parameters require all channels")
-        );
+        let dense = partial
+            .ngg_parameters
+            .values()
+            .next()
+            .unwrap()
+            .as_ref()
+            .unwrap();
         let index = code.len() - 3;
         code[index] = 0xf800021f;
         code[index + 1] = 0x0b0a0b0a;
         let full = ngg_catalog(&code, 4, 2).unwrap();
-        let old = &partial.entries.first_key_value().unwrap().1.1;
-        let legacy = &full.entries.first_key_value().unwrap().1.1;
+        let (_, (_, old)) = partial.entries.first_key_value().unwrap();
+        let (_, (_, legacy)) = full.entries.first_key_value().unwrap();
         assert_eq!(old, legacy);
         let has_location_one = |words: &[u32]| {
             words
@@ -520,15 +517,55 @@ fn ngg_packed_parameters_preserve_legacy_module_and_require_full_channels() {
                 .any(|w| w[0] == 0x40047 && w[2..] == [30, 1])
         };
         assert!(!has_location_one(legacy));
-        assert!(has_location_one(
-            full.ngg_parameters
-                .values()
-                .next()
-                .unwrap()
-                .as_ref()
-                .unwrap()
-        ));
+        assert!(has_location_one(dense));
     }
+}
+
+#[test]
+fn ngg_rectangle_export_uses_vec2_only_for_param1() {
+    let mut code = sized_table(2);
+    let catalog = ngg_catalog(&code, 4, 2).unwrap();
+    assert_eq!(catalog.ngg_channels[&code], [0x3f, 0, 0, 0]);
+    let spv = catalog
+        .ngg_rectangle_parameters
+        .values()
+        .next()
+        .unwrap()
+        .as_ref()
+        .unwrap();
+    let mut insts = Vec::new();
+    let mut rest = &spv[5..];
+    while !rest.is_empty() {
+        let count = (rest[0] >> 16) as usize;
+        assert_ne!(count, 0);
+        let (inst, tail) = rest.split_at(count);
+        insts.push(inst);
+        rest = tail;
+    }
+    for (location, expected_size) in [(0, 4), (1, 2)] {
+        let var = insts
+            .iter()
+            .find(|i| i[0] == 0x40047 && i[2..] == [30, location])
+            .unwrap()[1];
+        let ptr = insts
+            .iter()
+            .find(|i| i[0] & 0xffff == 59 && i[2] == var)
+            .unwrap()[1];
+        let ty = insts
+            .iter()
+            .find(|i| i[0] == 0x40020 && i[1] == ptr)
+            .unwrap()[3];
+        let width = insts
+            .iter()
+            .find(|i| i[0] == 0x40017 && i[1] == ty)
+            .unwrap()[3];
+        assert_eq!(width, expected_size);
+    }
+    let partial = code.len() - 3;
+    code[partial] = 0xf8000211;
+    let unsupported = ngg_catalog(&code, 4, 2).unwrap();
+    assert_eq!(unsupported.ngg_channels[&code], [0x1f, 0, 0, 0]);
+    assert!(unsupported.ngg_rectangle_parameters.is_empty());
 }
 
 #[test]
