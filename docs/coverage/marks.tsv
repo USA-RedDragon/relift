@@ -368,7 +368,7 @@ runtime/guests/sms/tests/battery_test.c	coverage-test	sms/registers	cardram cm:r
 runtime/guests/sms/sms.c	coverage	sms/registers	mem:0x0400
 runtime/guests/sms/run/run.c	coverage	sms/registers	mem:0x0400
 relift/tests/e2e_sms.rs	coverage-test	sms/registers	mem:0x0400
-relift/tests/e2e_sms.rs	coverage-test	sms/modes	vdp.palette.nonlinear
+relift/tests/e2e_sms.rs	coverage-test	sms/modes	vdp.palette.nonlinear vdp.rev.mirror
 runtime/guests/sms/sms.c	coverage	sms/registers	0x40 0x41
 runtime/guests/sms/tests/machine_test.c	coverage-test	sms/registers	0x40 0x41
 runtime/guests/sms/psg.c	coverage	sms/registers	psg:latch

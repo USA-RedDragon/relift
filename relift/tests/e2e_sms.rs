@@ -170,6 +170,7 @@ fn lifted_sms_video_chip_controls_mode_and_sprite_zoom() {
         ("zoom", Scene::Zoom, Region::Ntsc),
         ("mode-ntsc", Scene::Mode1110, Region::Ntsc),
         ("mode-pal", Scene::Mode1110, Region::Pal),
+        ("mirror", Scene::NametableMirror, Region::Ntsc),
     ] {
         let project = root.join(name);
         std::fs::create_dir(&project).unwrap();

@@ -11,6 +11,7 @@ pub fn settings_path(data: &Path, cart: &[u8]) -> std::path::PathBuf {
 pub enum Scene {
     Zoom,
     Mode1110,
+    NametableMirror,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -143,6 +144,18 @@ pub fn authored_rom(scene: Scene, product_code_low: u8) -> Vec<u8> {
             z.vram(SAT + 0x80, &xt);
             (0x42, 0x43)
         }
+        Scene::NametableMirror => {
+            z.reg(0, 4);
+            z.reg(2, 0x0e);
+            z.cram(1, 0x03);
+            z.cram(2, 0x0c);
+            z.vram(32, &[0x80, 0, 0, 0]);
+            z.vram(64, &[0, 0x80, 0, 0]);
+            z.vram(0x3900, &[1, 0]);
+            z.vram(0x3d00, &[2, 0]);
+            z.vram(SAT, &[0xd0]);
+            (0x40, 0x40)
+        }
         Scene::Mode1110 => {
             z.reg(0, 6);
             z.cram(1, 0x03);
@@ -158,6 +171,9 @@ pub fn authored_rom(scene: Scene, product_code_low: u8) -> Vec<u8> {
     };
     z.reg(1, off);
     z.sample_v_at_243(0xc002);
+    if matches!(scene, Scene::NametableMirror) {
+        z.reg(2, 0x0f);
+    }
     z.reg(1, on);
     z.sample_v_at_243(0xc003);
     z.store(0xc000, COMPLETION[0]);
@@ -309,6 +325,15 @@ pub fn run_native_arm(
         Scene::Zoom => {
             check_zoom(&before, chip, false);
             check_zoom(&after, chip, true);
+        }
+        Scene::NametableMirror => {
+            for (frame, mirrored) in [(&before, chip.original()), (&after, false)] {
+                frame.size(192);
+                frame.pixel(0, 32, RED);
+                frame.pixel(1, 32, BLACK);
+                frame.pixel(0, 160, if mirrored { RED } else { GREEN });
+                frame.pixel(1, 160, BLACK);
+            }
         }
         Scene::Mode1110 => {
             check_mode(&before, false);
