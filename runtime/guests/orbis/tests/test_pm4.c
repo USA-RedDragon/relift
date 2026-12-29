@@ -1997,6 +1997,41 @@ static const uint32_t fullscreen[] = {
         CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0);
         CHECK_EQ(g_mem[2048 + i], covered ? 0x3F000000 : (i & 1) ? 0x3F800000 : 0x3E800000);
     }
+    uint32_t read_only[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 2, 1u << 24,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x16,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, read_only, sizeof read_only);
+    for (unsigned i = 0; i < 1024; i++) {
+        g_mem[1024 + i] = 0x44332211;
+        g_mem[2048 + i] = (i & 1) ? 0x3F800000 : 0x3E800000;
+    }
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof read_only / 4));
+    CHECK(strstr(p->error, "DB_DEPTH_VIEW"));
+    g_mem[5] = 0x12;
+    g_mem[2] |= 1u << 26;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof read_only / 4));
+    CHECK(strstr(p->error, "DB_DEPTH_VIEW"));
+    g_mem[2] = read_only[2];
+    for (unsigned i = 0; i < 1024; i++) {
+        CHECK_EQ(g_mem[1024 + i], 0x44332211);
+        CHECK_EQ(g_mem[2048 + i], (i & 1) ? 0x3F800000 : 0x3E800000);
+    }
+    bool tested = rl_orbis_pm4_run(p, BASE, sizeof read_only / 4);
+    if (!tested)
+        fprintf(stderr, "read-only Z: %s\n", p->error);
+    CHECK(tested);
+    for (unsigned i = 0; i < 1024; i++) {
+        unsigned x = i % 64, y = i / 64;
+        bool covered = x >= 2 && x < 14 && y >= 3 && y < 13 && (x & 1);
+        CHECK_EQ(g_mem[1024 + i], covered ? reference[i] : 0x44332211);
+        CHECK_EQ(g_mem[2048 + i], (i & 1) ? 0x3F800000 : 0x3E800000);
+    }
+    fprintf(stderr, "read-only Z: exact color and unchanged depth including padding\n");
+    g_mem[2] = 0;
+    g_mem[5] = 0x16;
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
     /** @brief Flat D32 at 0.5, strict LESS against an equal clear value.
      * Opposite signs isolate bias before comparison and in depth copyback. */
     for (unsigned pass = 0; pass < 4; ++pass) {

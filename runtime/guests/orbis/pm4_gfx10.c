@@ -842,10 +842,13 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     if (info != 1 && info != 3)
         rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO format or control %#x", info);
     /** @brief Mesa gfx103.json DB_DEPTH_VIEW and ac_descriptors.c:1080-1088.
-     * Single-mip linear Z uses the same aligned row pitch in each slice. */
+     * Single-mip linear Z uses the same aligned row pitch in each slice.
+     * Z_READ_ONLY is bit 24. Console behavior with Z writes enabled is unknown. */
     uint32_t view = rl_orbis_pm4_reg(p, 0xA002), first = view & 8191;
     uint32_t last = ((view >> 13) & 2047) | ((view >> 30) << 11);
-    if ((view & 0x3F000000u) || (size & 0xC000C000u) || first > last)
+    if ((view & (1u << 24)) && (ctrl & 4))
+        rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW.Z_READ_ONLY with Z_WRITE_ENABLE");
+    if ((view & 0x3E000000u) || (size & 0xC000C000u) || first > last)
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW or DB_DEPTH_SIZE_XY");
     if (view && (mode || (ctrl & 1)))
         rl_orbis_pm4_fail(p, k, "unsupported tiled or stencil DB_DEPTH_VIEW");
