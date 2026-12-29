@@ -9,6 +9,7 @@ mod indirect;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
+mod snapshot;
 mod tables;
 mod vertex;
 #[cfg(test)]
@@ -39,6 +40,7 @@ type NggParameters = Result<Vec<u32>, String>;
 pub(super) struct Catalog {
     entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
+    pixel_snapshots: BTreeMap<(Vec<u32>, u32), snapshot::Plan>,
     ngg_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
@@ -731,6 +733,56 @@ impl Catalog {
                     && i.op().opcode == 165
                     && i.name() == "IMAGE_SAMPLE_B")
         });
+        if persp
+            && !flat
+            && !quad_join
+            && !discard
+            && sample.is_some()
+            && colour == 4
+            && mode == 0xc0000
+            && wave == 64
+            && inputs == 2
+            && declared == 1
+            && ctx[&0x1b8] & !(1 << 24) == 0
+            && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8")
+            && program.iter().any(|i| i.name() == "S_WQM_B64")
+        {
+            let plan = snapshot::prove(&program, users)?;
+            let channels = pixel::buffered::prove(&program, users, declared)?;
+            if channels != [3, 0, 0, 0] {
+                return Err("buffered pixel parameter channels".into());
+            }
+            let requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
+            let (mode, clamp) = pixel_key(sh[&10], requirements);
+            let mut o = Options::graphics(Stage::Pixel, users, inputs);
+            o.float_mode = (mode >> 12) as u8;
+            o.ieee = false;
+            o.dx10_clamp = clamp;
+            o.color_format = colour;
+            o.combined_sampler = true;
+            let spv = relift_gpu_amdgpu::lower::lower_pixel_snapshot(&program, &o)
+                .map_err(|e| e.to_string())?;
+            self.pixel_snapshots.insert((code.clone(), users), plan);
+            self.arithmetic_channels.insert(code.clone(), channels);
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                wave,
+                requirements,
+                raw: None,
+                raw_quads: 0,
+                indirect: None,
+                multiplier: None,
+                tables: None,
+            };
+            self.entries.entry(key).or_insert((pc, spv));
+            return Ok(());
+        }
+
         if quad_join || discard {
             if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
                 return Err("guarded quad launch".into());
@@ -1130,7 +1182,16 @@ impl Catalog {
     pub(super) fn emit_indirect(&self, c: &mut String) -> Result<String, BoxError> {
         let mut count = 0;
         for (row, key) in self.entries.keys().enumerate() {
-            if let Some(record) = key.indirect {
+            if key.stage == 1
+                && let Some(plan) = self.pixel_snapshots.get(&(key.code.clone(), key.users))
+                && !plan.samples.is_empty()
+            {
+                if count == 0 {
+                    writeln!(c, "static const rl_orbis_indirect indirect[] = {{")?;
+                }
+                plan.emit_samples(c, row)?;
+                count += 1;
+            } else if let Some(record) = key.indirect {
                 if count == 0 {
                     writeln!(c, "static const rl_orbis_indirect indirect[] = {{")?;
                 }
@@ -1208,7 +1269,12 @@ impl Catalog {
                 c.push_str("};\n");
             }
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
-            let multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
+            let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
+            if key.stage == 1
+                && let Some(plan) = self.pixel_snapshots.get(&(key.code.clone(), key.users))
+            {
+                multiplier.push_str(&plan.emit(c, i)?);
+            }
             let quads = if key.raw_quads != 0 {
                 let mode = if let Some(table) = key.tables {
                     writeln!(
@@ -1255,6 +1321,12 @@ impl Catalog {
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
             let channels = match key.stage {
+                1 if self
+                    .pixel_snapshots
+                    .contains_key(&(key.code.clone(), key.users)) =>
+                {
+                    self.arithmetic_channels.get(&key.code)
+                }
                 1 if key
                     .indirect
                     .is_some_and(|r| r.planes.is_some() || r.indexed_pair()) =>

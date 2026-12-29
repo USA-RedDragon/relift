@@ -1945,6 +1945,27 @@ fn inline_sampler_reuses_i_only_after_last_p1_read() {
 }
 
 #[test]
+fn buffered_sample_uses_the_live_image_and_sampler_loads() {
+    let words = [
+        0xf40c0400, 0xfa000020, 0xbf8cc07f, 0xf4200208, 0xfa000010, 0xbf8cc07f, 0x8f288508,
+        0xf42c0608, 0x50000010, 0xf428080a, 0xfa000010, 0xbefc0306, 0xbe8e047e, 0xbefe0a7e,
+        0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf8cc07f, 0xf0800f08, 0x01060802,
+        0xbf8c3f70, 0xbefe040e, 0x5e001308, 0x5e02170a, 0xf8001c0f, 0xffff0100, 0xbf810000,
+    ];
+    let translate = |w: &[u32]| catalog_mode(w, 4, 2, 2, 6, 0x2c0000);
+    let c = translate(&words).unwrap();
+    let mut recipe = String::new();
+    c.emit_indirect(&mut recipe).unwrap();
+    assert!(recipe.contains(".version = 7, .load_count = 1"));
+    assert!(recipe.contains(".image_sgpr = 9, .dimension = 1, .inline_sampler = { 17u }"));
+    for index in [2, 5, 11, 12, 13, 15, 18, 21, 22] {
+        let mut bad = words;
+        bad[index] = 0xbf800000;
+        assert!(translate(&bad).is_err(), "{index}");
+    }
+}
+
+#[test]
 fn pixel_guarded_center_texture() {
     let c = catalog(&CENTER_SAMPLE, 4, 2, 2, 6).unwrap();
     let row = c.entries.keys().next().unwrap();
@@ -2021,6 +2042,33 @@ fn guarded(words: &[u32]) -> Result<String, String> {
     .emit(&mut code)
     .unwrap();
     Ok(code + &init)
+}
+
+#[test]
+fn indirect_offsets_follow_definitions_not_schedule() {
+    let mut words = CENTER_SAMPLE;
+    words[5..8].copy_from_slice(&[0x87288f02, 0x8f298428, 0xbf8cc07f]);
+    words[9] = 0x52000010;
+    let translate = |p: &[u32]| {
+        let c = catalog(p, 4, 2, 2, 6)?;
+        let mut paths = String::new();
+        c.emit_indirect(&mut paths).unwrap();
+        Ok::<_, String>((paths, c.entries.into_values().next().unwrap().1))
+    };
+    assert_eq!(
+        translate(&words).unwrap(),
+        translate(&CENTER_SAMPLE).unwrap()
+    );
+    for (index, value) in [
+        (5, 0x87108f02),
+        (6, 0x8f29842a),
+        (7, 0xbf800000),
+        (9, 0x54000010),
+    ] {
+        let mut bad = words;
+        bad[index] = value;
+        assert!(translate(&bad).is_err(), "{index}");
+    }
 }
 
 #[test]

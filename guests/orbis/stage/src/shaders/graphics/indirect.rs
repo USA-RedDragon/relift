@@ -826,7 +826,7 @@ fn resolve_inner(
     users: u32,
     tail: Option<usize>,
 ) -> Result<(Record, Vec<Inst>), String> {
-    let [cmp, branch, table, wait, rest @ ..] = program else {
+    let [cmp, branch, table, rest @ ..] = program else {
         return Err("indirect guard prefix".into());
     };
     let user = cmp.raw[0] >> 8 & 255;
@@ -843,10 +843,14 @@ fn resolve_inner(
         return Err("indirect guard bypass target".into());
     }
     let (base, pair, scalar, soff) = load(table, users, 8, 0xf40c0000)?;
-    if pair + 1 >= users || soff != 125 || wait.raw[0] != 0xbf8cc07f {
+    if pair + 1 >= users || soff != 125 {
         return Err("indirect table dependency".into());
     }
-    let mut offsets = [None; 2];
+    let mut offsets = [None; 108];
+    let mut table_ready = false;
+    let mut occupied = [false; 108];
+    occupied[..users as usize + usize::from(tail.is_some())].fill(true);
+    occupied[base as usize..base as usize + 8].fill(true);
     let mut image = None;
     let mut sampler = None;
     let mut wait_ready = false;
@@ -858,7 +862,7 @@ fn resolve_inner(
         match i.name() {
             "S_NOP" => {}
             "S_OR_B32" => return Err("indirect sampler OR unsupported".into()),
-            "S_AND_B32" | "S_LSHR_B32" if (106..=107).contains(&dst) && a < users => {
+            "S_AND_B32" | "S_LSHR_B32" if dst < 108 && !occupied[dst as usize] && a < users => {
                 let operand = constant(i, b).ok_or("indirect offset constant")?;
                 let mut o = Offset {
                     user: a,
@@ -873,17 +877,17 @@ fn resolve_inner(
                 } else {
                     return Err("indirect offset shift".into());
                 }
-                offsets[(dst - 106) as usize] = Some(o);
+                offsets[dst as usize] = Some(o);
             }
-            "S_LSHL_B32" if (106..=107).contains(&dst) && (106..=107).contains(&a) => {
-                let mut offset = offsets[(a - 106) as usize].ok_or("indirect offset source")?;
+            "S_LSHL_B32" if dst < 108 && !occupied[dst as usize] && a < 108 => {
+                let mut offset = offsets[a as usize].ok_or("indirect offset source")?;
                 if offset.left != 0 {
                     return Err("indirect offset shift".into());
                 }
                 offset.left = constant(i, b)
                     .filter(|x| *x < 32)
                     .ok_or("indirect offset shift")?;
-                offsets[(dst - 106) as usize] = Some(offset);
+                offsets[dst as usize] = Some(offset);
             }
             "S_BUFFER_LOAD_DWORDX4" | "S_BUFFER_LOAD_DWORDX8" => {
                 let (words, op, slot) = if i.name() == "S_BUFFER_LOAD_DWORDX8" {
@@ -892,7 +896,8 @@ fn resolve_inner(
                     (4, 0xf4280000, &mut sampler)
                 };
                 let (dest, source, immediate, code) = load(i, users, words, op)?;
-                if slot.is_some()
+                if !table_ready
+                    || slot.is_some()
                     || ![base, base + 4].contains(&source)
                     || (dest < base + 8 && base < dest + words)
                 {
@@ -900,9 +905,12 @@ fn resolve_inner(
                 }
                 let offset = match code {
                     125 => Offset::default(),
-                    106 | 107 => offsets[(code - 106) as usize].ok_or("indirect offset source")?,
+                    0..=107 => offsets[code as usize].ok_or("indirect offset source")?,
                     _ => return Err("indirect offset source".into()),
                 };
+                let span = dest as usize..(dest + words) as usize;
+                offsets[span.clone()].fill(None);
+                occupied[span].fill(true);
                 *slot = Some((
                     dest,
                     Path {
@@ -916,7 +924,10 @@ fn resolve_inner(
                 ));
                 wait_ready = false;
             }
-            "S_WAITCNT" if w == 0xbf8cc07f => wait_ready = true,
+            "S_WAITCNT" if w == 0xbf8cc07f => {
+                table_ready = true;
+                wait_ready = true;
+            }
             "S_MOV_B64" | "S_MOV_B32" if (i.name() == "S_MOV_B32") == tail.is_some() => {
                 let (tex, image) = image.ok_or("indirect image missing")?;
                 let (samp, sampler) = sampler.ok_or("indirect sampler missing")?;

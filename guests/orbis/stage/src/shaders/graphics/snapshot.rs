@@ -1,0 +1,388 @@
+use super::Inst;
+use relift_gpu_amdgpu::cfg::Layout;
+use std::fmt::{self, Write};
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct Guard {
+    source: u32,
+    value: u32,
+    equal: bool,
+}
+
+pub(super) struct Load {
+    root: u32,
+    words: u32,
+    byte_offset: u32,
+    index: u32,
+    shift: u32,
+    guard: Guard,
+    buffer: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Plan {
+    pub(super) loads: Vec<Load>,
+    pub(super) samples: Vec<[u32; 2]>,
+    dimensions: Vec<u32>,
+}
+
+impl Plan {
+    pub(super) fn word_count(&self) -> u32 {
+        self.loads.iter().map(|l| l.words).sum()
+    }
+    pub(super) fn emit_samples(&self, c: &mut String, row: usize) -> fmt::Result {
+        writeln!(
+            c,
+            "    {{ .row = {row}, .version = 7, .load_count = {}, .samples = {{",
+            self.samples.len()
+        )?;
+        for ([image, sampler], dim) in self.samples.iter().zip(&self.dimensions) {
+            writeln!(
+                c,
+                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }} }},"
+            )?;
+        }
+        writeln!(c, "    }} }},")
+    }
+    pub(super) fn emit(&self, c: &mut String, row: usize) -> Result<String, fmt::Error> {
+        writeln!(
+            c,
+            "static const rl_orbis_pixel_load pixel_loads{row}[] = {{"
+        )?;
+        for l in &self.loads {
+            let g = l.guard;
+            writeln!(
+                c,
+                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                l.root,
+                l.words,
+                l.byte_offset,
+                l.index,
+                l.shift,
+                g.source,
+                g.value,
+                u32::from(g.equal),
+                l.buffer
+            )?;
+        }
+        writeln!(c, "}};")?;
+        Ok(format!(
+            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}",
+            self.loads.len()
+        ))
+    }
+}
+
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct Source {
+    id: u32,
+    site: usize,
+    shift: u32,
+    pending: bool,
+}
+
+struct State([Source; 108]);
+impl State {
+    fn read(&self, reg: u32) -> Result<Source, String> {
+        self.0
+            .get(reg as usize)
+            .copied()
+            .filter(|v| v.id != 0 && !v.pending)
+            .ok_or_else(|| "pixel snapshot unavailable scalar".into())
+    }
+    fn span(&self, reg: u32, n: u32) -> Result<u32, String> {
+        let first = self.read(reg)?;
+        for j in 0..n {
+            let v = self.read(reg + j)?;
+            if v.shift != 0 || v.id != first.id + j || v.site != first.site {
+                return Err("pixel snapshot split source".into());
+            }
+        }
+        Ok(first.id)
+    }
+    fn write(&mut self, reg: u32, n: u32) -> Result<&mut [Source], String> {
+        let out = self
+            .0
+            .get_mut(reg as usize..(reg + n) as usize)
+            .ok_or("pixel snapshot destination")?;
+        if out.iter().any(|v| v.pending) {
+            return Err("pixel snapshot pending overwrite".into());
+        }
+        Ok(out)
+    }
+}
+
+pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
+    if users > 32 {
+        return Err("pixel snapshot user count".into());
+    }
+    let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
+    let mut state = State([Source::default(); 108]);
+    for r in 0..users {
+        state.0[r as usize].id = r + 1;
+    }
+    let mut plan = Plan::default();
+    let mut cursor = 0;
+    let mut condition = None;
+    let mut bypass: Option<(usize, [Source; 108])> = None;
+    let mut guard = Guard::default();
+    for (k, i) in program.iter().enumerate() {
+        if let Some((end, incoming)) = &bypass
+            && *end == k
+        {
+            for (v, old) in state.0.iter_mut().zip(*incoming) {
+                if *v != old {
+                    if v.pending || old.pending {
+                        return Err("pixel snapshot pending join".into());
+                    }
+                    *v = Source::default();
+                }
+            }
+            bypass = None;
+            guard = Guard::default();
+            condition = None;
+        }
+        let [w, z, ..] = i.raw;
+        let dst = w >> 16 & 127;
+        let a = w & 255;
+        let b = w >> 8 & 255;
+        let name = i.name();
+        match name {
+            "S_NOP" | "S_INST_PREFETCH" | "EXP" => (),
+            "S_ENDPGM" if k + 1 == program.len() => (),
+            "S_ENDPGM"
+                if bypass.as_ref().is_some_and(|(end, _)| *end == k + 1)
+                    && !state.0.iter().any(|s| s.pending) =>
+            {
+                let (_, incoming) = bypass.take().ok_or("pixel snapshot bypass")?;
+                state.0 = incoming;
+                guard.equal = !guard.equal;
+                condition = None;
+            }
+            "S_WAITCNT" => {
+                if w & 0x3f00 == 0 {
+                    for v in &mut state.0 {
+                        v.pending = false;
+                    }
+                }
+            }
+            "S_CMP_EQ_U32" | "S_CMP_LG_U32" => {
+                let (reg, code) = if a < 108 { (a, b) } else { (b, a) };
+                let source = state.span(reg, 1)?;
+                let value = match code {
+                    128..=192 => code - 128,
+                    193..=208 => 192u32.wrapping_sub(code),
+                    255 if i.words() == 2 => z,
+                    _ => return Err("pixel snapshot comparison".into()),
+                };
+                condition = Some(Guard {
+                    source,
+                    value,
+                    equal: name == "S_CMP_EQ_U32",
+                });
+            }
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" if guard.source == 0 => {
+                let target = layout
+                    .target(k)
+                    .filter(|&end| end > k && end < program.len())
+                    .ok_or("pixel snapshot branch")?;
+                guard = condition.take().ok_or("pixel snapshot SCC")?;
+                guard.equal ^= name == "S_CBRANCH_SCC1";
+                bypass = Some((target, state.0));
+            }
+            "S_MOV_B32" if dst == 124 => (),
+            "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
+            "S_MOV_B64" | "S_WQM_B64" if dst == 126 => condition = None,
+            "S_MOV_B64" | "S_MOV_B32" => {
+                let n = if name == "S_MOV_B64" { 2 } else { 1 };
+                let mut moved = [Source::default(); 2];
+                if a < 108 {
+                    for j in 0..n {
+                        moved[j as usize] = state.read(a + j)?;
+                    }
+                }
+                state.write(dst, n)?.copy_from_slice(&moved[..n as usize]);
+            }
+            "S_LSHL_B32" if (128..160).contains(&b) => {
+                let mut src = state.read(a).map_err(|e| format!("{e} shift"))?;
+                if src.shift != 0 {
+                    return Err("pixel snapshot composed shift".into());
+                }
+                src.shift = b - 128;
+                state.write(dst, 1)?[0] = src;
+                condition = None;
+            }
+            "S_ADD_I32" | "S_PACK_LL_B32_B16" | "S_AND_B32" | "S_MUL_I32" | "S_MULK_I32"
+            | "S_BFM_B32" | "S_BFM_B64" => {
+                state
+                    .write(dst, if name == "S_BFM_B64" { 2 } else { 1 })?
+                    .fill(Source::default());
+                condition = None;
+            }
+            n if n.starts_with("S_LOAD_DWORD") || n.starts_with("S_BUFFER_LOAD_DWORD") => {
+                let buffer = n.starts_with("S_BUFFER_");
+                let op = if buffer { 0xf4200000 } else { 0xf4000000 };
+                let size = w >> 18 & 7;
+                let words = 1u32 << size;
+                let dest = w >> 6 & 127;
+                let base = (w & 63) * 2;
+                if cursor + words > 128
+                    || size > 4
+                    || w & !0x1fff != op | (size << 18)
+                    || z & 0x01f00003 != 0
+                    || !dest.is_multiple_of(words.min(4))
+                    || (buffer && base % 4 != 0)
+                {
+                    return Err("pixel snapshot load controls".into());
+                }
+                let root = state
+                    .span(base, if buffer { 4 } else { 2 })
+                    .map_err(|e| format!("{e} {name} root"))?;
+                let offset = if z >> 25 == 125 {
+                    Source::default()
+                } else {
+                    state
+                        .read(z >> 25)
+                        .map_err(|e| format!("{e} {name} index"))?
+                };
+                plan.loads.push(Load {
+                    root,
+                    words,
+                    byte_offset: z & 0xfffff,
+                    index: offset.id,
+                    shift: offset.shift,
+                    guard,
+                    buffer,
+                });
+                for v in state.write(dest, words)? {
+                    *v = Source {
+                        id: 33 + cursor,
+                        site: k + 1,
+                        shift: 0,
+                        pending: true,
+                    };
+                    cursor += 1;
+                }
+            }
+            "IMAGE_LOAD" | "IMAGE_SAMPLE" | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ"
+            | "IMAGE_GET_LOD" => {
+                let image = state
+                    .span((z >> 16 & 31) * 4, 8)
+                    .map_err(|e| format!("{e} image"))?;
+                let sampler = if name == "IMAGE_LOAD" {
+                    u32::MAX
+                } else {
+                    state
+                        .span((z >> 21 & 31) * 4, 4)
+                        .map_err(|e| format!("{e} sampler"))?
+                        .checked_sub(33)
+                        .ok_or("pixel snapshot sampler source")?
+                };
+                if image <= 32 || plan.samples.len() >= 4 || guard.source != 0 {
+                    return Err("pixel snapshot sample control".into());
+                }
+                plan.samples.push([image - 33, sampler]);
+                plan.dimensions
+                    .push(i.field("DIM").ok_or("pixel snapshot dimension")?);
+            }
+            n if n.starts_with("V_CMP") => {
+                let dst = match i.encoding().name {
+                    "ENC_VOPC" | "VOPC_INST_LITERAL" => 106,
+                    "ENC_VOP3" | "VOP3_INST_LITERAL" => w & 255,
+                    "VOPC_VOP_SDWA_SDST_ENC" if i.field("SD") == Some(1) => {
+                        i.field("SDST").ok_or("pixel snapshot SDWA destination")?
+                    }
+                    "VOPC_VOP_SDWA_SDST_ENC" => 106,
+                    enc => return Err(format!("pixel snapshot compare encoding {enc}")),
+                };
+                if !dst.is_multiple_of(2) {
+                    return Err("pixel snapshot mask alignment".into());
+                }
+                state.write(dst, 2)?.fill(Source::default());
+            }
+            n if n.starts_with("V_")
+                && i.op()
+                    .operands
+                    .iter()
+                    .filter(|o| o.output)
+                    .all(|o| matches!(o.kind, relift_gpu_amdgpu::table::Kind::Vgpr)) => {}
+            _ => return Err(format!("pixel snapshot {name}")),
+        }
+    }
+    if bypass.is_some() || plan.loads.is_empty() || state.0.iter().any(|s| s.pending) {
+        return Err("pixel snapshot incomplete".into());
+    }
+    debug_assert_eq!(cursor, plan.word_count());
+    Ok(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    #[test]
+    fn compare_literal_and_movk_clobber_only_their_destinations() {
+        let mut words = [
+            0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x7d8408ff, 0x1000, 0xb00b0000, 0xf4200208,
+            0xfa000010, 0xbf8cc07f, 0xbf810000,
+        ];
+        let trace = |w: &[u32]| prove(&Isa::Ps5.decode_all(w).unwrap(), 6);
+        trace(&words).unwrap();
+        words[5] = 0xb0100000;
+        assert!(trace(&words).is_err());
+    }
+
+    #[test]
+    fn image_load_needs_no_sampler_words() {
+        let words = [
+            0xf40c0400, 0xfa000020, 0xbf8cc07f, 0xf0000f08, 0x00040802, 0xbf8c3f70, 0xbf810000,
+        ];
+        let plan = prove(&Isa::Ps5.decode_all(&words).unwrap(), 6).unwrap();
+        assert_eq!(plan.samples, [[0, u32::MAX]]);
+    }
+
+    #[test]
+    fn guarded_load_can_terminate_before_the_other_export() {
+        let words = [
+            0xbf070280, 0xbf840004, 0xf40c0400, 0xfa000020, 0xbf8cc07f, 0xbf810000, 0xbf810000,
+        ];
+        let plan = prove(&Isa::Ps5.decode_all(&words).unwrap(), 6).unwrap();
+        let mut c = String::new();
+        plan.emit(&mut c, 1).unwrap();
+        assert!(c.contains("{ 1, 8, 32, 0, 0, 3, 0, 0, false }"));
+    }
+
+    #[test]
+    fn waited_buffer_roots_and_indices_follow_load_versions() {
+        let words = [
+            0xf40c0400, 0xfa000020, 0xbf8cc07f, 0xf4200208, 0xfa000010, 0xbf8cc07f, 0x8f288508,
+            0xf42c0608, 0x50000010, 0xf428080a, 0xfa000010, 0xbf8cc07f, 0xf0800109, 0x01060802,
+            0xbf8c3f70, 0xbf810000,
+        ];
+        let trace = |w: &[u32]| prove(&Isa::Ps5.decode_all(w).unwrap(), 6);
+        let plan = trace(&words).unwrap();
+        assert_eq!(plan.samples, [[9, 17]]);
+        let mut c = String::new();
+        plan.emit_samples(&mut c, 7).unwrap();
+        assert!(c.contains(".image_sgpr = 9, .dimension = 1, .inline_sampler = { 17u }"));
+        assert!(
+            plan.emit(&mut c, 7)
+                .unwrap()
+                .contains(".pixel_load_count = 4")
+        );
+        assert!(c.contains("{ 33, 8, 16, 41, 5, 0, 0, 0, true }"));
+        assert!(c.contains("{ 37, 4, 16, 0, 0, 0, 0, 0, true }"));
+        for (at, replacement) in [
+            (2, 0xbf800000),
+            (5, 0xbf800000),
+            (11, 0xbf800000),
+            (6, 0x8f288509),
+            (13, 0x01070802),
+        ] {
+            let mut bad = words;
+            bad[at] = replacement;
+            assert!(trace(&bad).is_err(), "{at}");
+        }
+    }
+}

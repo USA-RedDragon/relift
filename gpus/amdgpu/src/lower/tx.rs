@@ -1391,6 +1391,47 @@ impl Tx {
         Ok(self.testk(o, v, 0))
     }
 
+    pub(super) fn pixel_snapshot_data(&mut self) -> u32 {
+        let len = self.m.c_u32(128);
+        let arr = self.m.id();
+        inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, self.u32t, len]);
+        self.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
+        let block = self.m.t_struct_unique(&[arr]);
+        self.m.deco(block, DECO_BLOCK, &[]);
+        self.m.member_deco(block, 0, DECO_OFFSET, &[0]);
+        let data = self.io_var(STORAGE_BUFFER, block, None, None);
+        self.m.deco(data, DECO_DESCRIPTOR_SET, &[1]);
+        self.m.deco(data, DECO_BINDING, &[7]);
+        self.m.deco(data, 24, &[]);
+        data
+    }
+
+    pub(super) fn pixel_snapshot_load(&mut self, i: &Inst, data: u32, offset: &mut u32) -> Res<()> {
+        let n = match i.name() {
+            "S_LOAD_DWORD" | "S_BUFFER_LOAD_DWORD" => 1,
+            "S_LOAD_DWORDX2" | "S_BUFFER_LOAD_DWORDX2" => 2,
+            "S_LOAD_DWORDX4" | "S_BUFFER_LOAD_DWORDX4" => 4,
+            "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX8" => 8,
+            "S_LOAD_DWORDX16" | "S_BUFFER_LOAD_DWORDX16" => 16,
+            _ => return unsupported(i, "pixel snapshot load"),
+        };
+        let dst = (i.raw[0] >> 6) & 127;
+        if *offset > 128 - n || dst + n > 108 || !dst.is_multiple_of(n.min(4)) {
+            return unsupported(i, "pixel snapshot span");
+        }
+        let zero = self.cu(0);
+        for j in 0..n {
+            let index = self.cu(*offset + j);
+            let ptr = self
+                .m
+                .emit(op::ACCESS_CHAIN, self.pword, &[data, zero, index]);
+            let val = self.m.emit(op::LOAD, self.u32t, &[ptr]);
+            self.set_sreg(dst + j, val);
+        }
+        *offset += n;
+        Ok(())
+    }
+
     /// RDNA 2 §8.2.7: proved fragment IMAGE_SAMPLE preserves implicit LOD; explicit zero stays explicit.
     fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
@@ -2035,6 +2076,37 @@ pub fn lower_inline_prefetched_texture(
     translate(p, o, variant)
 }
 
+/// Lower after proving the ordered scalar recipe, wait dependencies, M0,
+/// helper coverage, export paths and live sampler slots at the call site.
+pub fn lower_pixel_snapshot(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    let mut images = 0;
+    for i in p {
+        if i.encoding().name.contains("MIMG") {
+            if !matches!(i.name(), "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ") || i.words() != 2 {
+                return unsupported(i, "pixel snapshot image");
+            }
+            images += 1;
+        }
+    }
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.native_f32_flush
+        || o.float_mode != 0xc0
+        || o.ieee
+        || o.user_sgprs > 32
+        || images > 4
+        || o.combined_sampler != (images != 0)
+        || !p.iter().any(|i| i.encoding().name == "ENC_SMEM")
+        || p.iter().any(|i| {
+            i.isa != crate::Isa::Ps5
+                || is_branch(i.name()) && !matches!(i.name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+        })
+    {
+        return Err(LowerError::Unsupported("pixel snapshot launch".into()));
+    }
+    translate(p, o, Variant::PixelSnapshot)
+}
+
 /// Lower the ordered plane snapshot after the caller has proved descriptor,
 /// mask, uniform guard, and register dependencies for both paths.
 pub fn lower_plane_snapshot(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
@@ -2242,6 +2314,7 @@ enum Variant {
     IndexedPair,
     InlineCurve,
     PlaneSnapshot,
+    PixelSnapshot,
     LayeredSample,
     Live,
     VertexBatch { recorded: bool },
@@ -2258,10 +2331,12 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
+    let snapshot = matches!(variant, Variant::PixelSnapshot);
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let layered = matches!(variant, Variant::LayeredSample);
     let indexed_pair = matches!(variant, Variant::IndexedPair);
     let inline_texture = indexed_pair
+        || snapshot
         || planes
         || layered
         || matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
@@ -2554,11 +2629,12 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.combined_sampler = (joined || point || center || inline_texture) && o.combined_sampler;
     t.implicit_sampler = inline_texture;
     t.wide_param1 = indexed_pair
-        || inline_texture
+        || !snapshot
+            && inline_texture
             && p.iter()
                 .any(|i| i.name() == "V_INTERP_P1_F32" && matches!(i.raw[0] >> 8 & 255, 6 | 7));
     t.indexed_pair = indexed_pair;
-    t.planes = planes;
+    t.planes = planes || snapshot;
     t.pixel_sqrt = layered;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
@@ -2592,19 +2668,8 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         None
     };
     let mut plane_offset = 0;
-    let plane_data = if planes || layered {
-        let len = t.m.c_u32(128);
-        let arr = t.m.id();
-        inst(&mut t.m.types, op::TYPE_ARRAY, &[arr, t.u32t, len]);
-        t.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
-        let block = t.m.t_struct_unique(&[arr]);
-        t.m.deco(block, DECO_BLOCK, &[]);
-        t.m.member_deco(block, 0, DECO_OFFSET, &[0]);
-        let data = t.io_var(STORAGE_BUFFER, block, None, None);
-        t.m.deco(data, DECO_DESCRIPTOR_SET, &[1]);
-        t.m.deco(data, DECO_BINDING, &[7]);
-        t.m.deco(data, 24, &[]);
-        data
+    let plane_data = if planes || layered || snapshot {
+        t.pixel_snapshot_data()
     } else {
         0
     };
@@ -2704,6 +2769,16 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
                     batch.export(&mut t, i)?;
                     End::Next
                 }
+                _ if snapshot && i.encoding().name == "ENC_SMEM" => {
+                    t.pixel_snapshot_load(i, plane_data, &mut plane_offset)?;
+                    End::Next
+                }
+                "S_WQM_B64" | "S_MOV_B64"
+                    if snapshot && (i.raw[0] & 255 == 126 || (i.raw[0] >> 16) & 127 == 126) =>
+                {
+                    End::Next
+                }
+                "S_MOV_B32" if snapshot && (i.raw[0] >> 16) & 127 == 124 => End::Next,
                 "S_WQM_B64" | "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" | "S_MOV_B32" if planes => {
                     End::Next
                 }
