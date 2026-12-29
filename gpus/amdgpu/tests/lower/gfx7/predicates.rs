@@ -282,3 +282,33 @@ fn signaling_masks() {
         run(op, true, op & 3, (op >> 2) & 3, &cases[..2]);
     }
 }
+
+#[test]
+fn sopk_results() {
+    for imm in [0u32, 2, 3, 0x7fff, 0x8000, 0xffff] {
+        for value in [
+            0u32,
+            2,
+            3,
+            4,
+            0xffff,
+            0x10000,
+            0x40000000,
+            0x80000000,
+            u32::MAX,
+        ] {
+            let w = vec![
+                0xb7060000 | imm,
+                0x7e040206,
+                0x7e0602fd,
+                0xb8060000 | imm,
+                0x7e080206,
+                0x7e0a02fd,
+            ];
+            let bit = u32::from(value <= imm);
+            super::lane::check(w, 0, value, |_| {
+                [value, bit, value.wrapping_mul(imm as i16 as u32), bit]
+            });
+        }
+    }
+}

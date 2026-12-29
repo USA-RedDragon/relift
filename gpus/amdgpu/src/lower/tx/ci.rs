@@ -216,6 +216,21 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 scalar[(dst + i) as usize] = true;
             }
             full[dst as usize / 2] = full[src as usize / 2];
+        } else if matches!(word >> 23, 0x16e | 0x170) {
+            let dst = (word >> 16) & 127;
+            if !matches!(dst, 0..=103 | 106..=107 | 124 | 126..=127) || !scalar[dst as usize] {
+                return stop("undefined SOPK destination");
+            }
+            let old = t.sreg(dst);
+            if word >> 23 == 0x16e {
+                let le = t.testk(op::U_LESS_THAN_EQUAL, old, word & 0xffff);
+                t.set_scc(le);
+                scc = true;
+            } else {
+                let product = t.opk(op::I_MUL, old, word as i16 as u32);
+                t.set_sreg(dst, product);
+                full[dst as usize / 2] = false;
+            }
         } else if word & 0xffffff00 == 0xbefc0300 {
             let src = (word & 255) as usize;
             if src >= scalar.len() || !scalar[src] {
