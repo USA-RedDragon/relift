@@ -94,6 +94,23 @@ static HANDLE handle_of(int fd) { return (HANDLE)_get_osfhandle(fd); }
 
 enum { WFD_MAX = 4096 };
 
+typedef struct seq_record {
+    struct seq_record *next;
+    size_t size;
+    uint8_t data[];
+} seq_record;
+
+typedef struct seq_end {
+    struct seq_end *peer;
+    seq_record *head, *tail;
+    size_t used;
+    unsigned refs;
+    bool eof;
+} seq_end;
+
+static SRWLOCK seq_lock = SRWLOCK_INIT;
+
+
 /** @brief What Windows keeps nowhere for a descriptor: its open file description's id (shared by dups), access mode, O_APPEND and O_NONBLOCK, and the pipe it is an end of. */
 typedef struct wfd {
     uint32_t desc;
@@ -103,6 +120,7 @@ typedef struct wfd {
     uint8_t append;
     uint8_t nonblock;
     uint8_t reuse;
+    seq_end *seq;
 } wfd;
 
 static wfd g_wfd[WFD_MAX];
@@ -117,12 +135,155 @@ static void wfd_note(int fd, uint32_t acc, bool append, uint32_t pipe)
     g_wfd[fd] = (wfd){ .desc = (uint32_t)InterlockedIncrement(&g_ids), .pipe = pipe, .known = 1, .acc = (uint8_t)acc, .append = append };
 }
 
+/** @brief Queue records in process. One byte on the connected loopback socket keeps the wait layer readable while records or EOF remain. */
+int64_t hio_win_seq_pair(int sv[2])
+{
+    wfd *a = wfd_of(sv[0]), *b = wfd_of(sv[1]);
+    if (!a || !b)
+        return -L_EMFILE;
+    seq_end *x = calloc(1, sizeof *x), *y = calloc(1, sizeof *y);
+    if (!x || !y) {
+        free(x);
+        free(y);
+        return -L_ENOMEM;
+    }
+    x->peer = y;
+    y->peer = x;
+    x->refs = y->refs = 1;
+    a->seq = x;
+    b->seq = y;
+    return 0;
+}
+
+bool hio_win_seq(int fd)
+{
+    wfd *f = wfd_of(fd);
+    return f && f->seq;
+}
+
+static void seq_eof(seq_end *end, SOCKET sender)
+{
+    if (!end || end->eof)
+        return;
+    if (!end->head)
+        send(sender, "", 1, 0);
+    end->eof = true;
+}
+
+static void seq_drop(wfd *f, SOCKET sender)
+{
+    seq_end *end = f->seq;
+    f->seq = NULL;
+    if (!end || --end->refs)
+        return;
+    if (end->peer) {
+        seq_eof(end->peer, sender);
+        end->peer->peer = NULL;
+    }
+    while (end->head) {
+        seq_record *record = end->head;
+        end->head = record->next;
+        free(record);
+    }
+    free(end);
+}
+
+int64_t hio_win_seq_shutdown(int fd, int how)
+{
+    AcquireSRWLockExclusive(&seq_lock);
+    seq_end *end = g_wfd[fd].seq;
+    if (end && how != 0)
+        seq_eof(end->peer, (SOCKET)(uintptr_t)handle_of(fd));
+    if (end && how != 1 && !end->eof) {
+        for (int i = 0; i < WFD_MAX; ++i) {
+            if (end->peer && g_wfd[i].seq == end->peer) {
+                seq_eof(end, (SOCKET)(uintptr_t)handle_of(i));
+                break;
+            }
+        }
+    }
+    ReleaseSRWLockExclusive(&seq_lock);
+    return end ? 0 : -L_EBADF;
+}
+
+int64_t hio_win_seq_send(int fd, const void *data, size_t size)
+{
+    enum { budget = 212992 };
+    if (size > budget - 32)
+        return -L_EMSGSIZE;
+    AcquireSRWLockExclusive(&seq_lock);
+    seq_end *end = g_wfd[fd].seq;
+    seq_end *to = end ? end->peer : NULL;
+    int64_t rc = -L_EPIPE;
+    if (to && !to->eof) {
+        size_t cost = sizeof(seq_record) + size;
+        seq_record *record = to->used >= budget ? NULL : malloc(cost);
+        rc = to->used >= budget ? -L_EAGAIN : -L_ENOMEM;
+        if (record) {
+            record->size = size;
+            record->next = NULL;
+            if (size)
+                memcpy(record->data, data, size);
+            if (!to->head && send((SOCKET)(uintptr_t)handle_of(fd), "", 1, 0) != 1) {
+                free(record);
+                rc = -L_EAGAIN;
+            } else {
+                if (to->tail)
+                    to->tail->next = record;
+                else
+                    to->head = record;
+                to->tail = record;
+                to->used += cost;
+                rc = (int64_t)size;
+            }
+        }
+    }
+    ReleaseSRWLockExclusive(&seq_lock);
+    return rc;
+}
+
+int64_t hio_win_seq_recv(int fd, hio_msg *m, uint32_t flags)
+{
+    AcquireSRWLockExclusive(&seq_lock);
+    seq_end *end = g_wfd[fd].seq;
+    int64_t rc = !end ? -L_EBADF : end->eof ? 0 : -L_EAGAIN;
+    m->flags = m->namelen = 0;
+    m->nrights = 0;
+    if (end && end->head) {
+        seq_record *record = end->head;
+        size_t n = record->size < m->len ? record->size : m->len;
+        if (n)
+            memcpy(m->data, record->data, n);
+        if (n < record->size)
+            m->flags = 0x20;
+        rc = (int64_t)(flags & 0x20 ? record->size : n);
+        if (!(flags & 2)) {
+            end->head = record->next;
+            end->used -= sizeof *record + record->size;
+            free(record);
+            if (!end->head) {
+                end->tail = NULL;
+                if (!end->eof) {
+                    char token;
+                    recv((SOCKET)(uintptr_t)handle_of(fd), &token, 1, 0);
+                }
+            }
+        }
+    }
+    ReleaseSRWLockExclusive(&seq_lock);
+    return rc;
+}
+
 static void wfd_copy(int from, int to)
 {
     if (to < 0 || to >= WFD_MAX)
         return;
+    AcquireSRWLockExclusive(&seq_lock);
     wfd *f = wfd_of(from);
+    if (f && f->seq)
+        ++f->seq->refs;
     g_wfd[to] = f ? *f : (wfd){ 0 };
+    ReleaseSRWLockExclusive(&seq_lock);
 }
 
 typedef LONG(NTAPI *nt_query_file_fn)(HANDLE, void *, void *, ULONG, int);
@@ -276,6 +437,11 @@ int64_t hio_close(int fd)
     ep_forget(fd);
     uint32_t pipe = 0;
     if (fd >= 0 && fd < WFD_MAX) {
+        if (g_wfd[fd].seq) {
+            AcquireSRWLockExclusive(&seq_lock);
+            seq_drop(&g_wfd[fd], (SOCKET)(uintptr_t)handle_of(fd));
+            ReleaseSRWLockExclusive(&seq_lock);
+        }
         pipe = g_wfd[fd].pipe;
         g_wfd[fd] = (wfd){ 0 };
     }
@@ -300,6 +466,10 @@ static bool would_block(HANDLE h)
 
 int64_t hio_read(int fd, void *buf, size_t n)
 {
+    if (hio_win_seq(fd)) {
+        hio_msg msg = { .data = buf, .len = n };
+        return n ? hio_win_seq_recv(fd, &msg, 0) : 0;
+    }
     HANDLE h = handle_of(fd);
     wfd *f = wfd_of(fd);
     if (f && f->nonblock && n && would_block(h))
@@ -318,6 +488,8 @@ int64_t hio_read(int fd, void *buf, size_t n)
 
 int64_t hio_write(int fd, const void *buf, size_t n)
 {
+    if (hio_win_seq(fd))
+        return hio_win_seq_send(fd, buf, n);
     int r = _write(fd, buf, (unsigned)(n > 0x7fffffffu ? 0x7fffffffu : n));
     wfd *f = wfd_of(fd);
     if (r > 0 && f && f->pipe)
@@ -535,8 +707,25 @@ int64_t hio_dup(int fd, int min)
 
 int64_t hio_dup2(int fd, int target)
 {
-    if (_dup2(fd, target) < 0)
+    if (fd == target && wfd_of(fd))
+        return target;
+    int saved = -1;
+    if (hio_win_seq(target)) {
+        saved = _dup(target);
+        if (saved < 0)
+            return -L_EMFILE;
+    }
+    if (_dup2(fd, target) < 0) {
+        if (saved >= 0)
+            _close(saved);
         return -L_EBADF;
+    }
+    if (saved >= 0) {
+        AcquireSRWLockExclusive(&seq_lock);
+        seq_drop(&g_wfd[target], (SOCKET)(uintptr_t)handle_of(saved));
+        ReleaseSRWLockExclusive(&seq_lock);
+        _close(saved);
+    }
     wfd_copy(fd, target);
     return target;
 }
@@ -791,6 +980,13 @@ int64_t hio_ioctl(int fd, unsigned long req, void *buf)
 
 int64_t hio_nread(int fd, int32_t *n)
 {
+    if (hio_win_seq(fd)) {
+        AcquireSRWLockExclusive(&seq_lock);
+        seq_end *end = g_wfd[fd].seq;
+        *n = end && end->head ? (int32_t)end->head->size : 0;
+        ReleaseSRWLockExclusive(&seq_lock);
+        return 0;
+    }
     HANDLE h = handle_of(fd);
     DWORD avail = 0;
     uintptr_t sk;

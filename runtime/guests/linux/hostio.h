@@ -312,6 +312,12 @@ typedef struct hio_sig_note {
 #if defined(_WIN32)
 /** @brief Whether host descriptor fd is a Winsock socket, and its SOCKET when so. */
 bool hio_win_socket(int fd, uintptr_t *sock);
+/** @brief Attach paired Linux sequenced-record endpoints to the two wait sockets. */
+int64_t hio_win_seq_pair(int sv[2]);
+bool hio_win_seq(int fd);
+int64_t hio_win_seq_shutdown(int fd, int how);
+int64_t hio_win_seq_send(int fd, const void *data, size_t size);
+int64_t hio_win_seq_recv(int fd, hio_msg *m, uint32_t flags);
 /** @brief Guest TCP SO_REUSEADDR, shared by duplicates without enabling Winsock port sharing. */
 bool hio_win_tcp_reuse(int fd, const int *value);
 /** @brief The host descriptor over a Winsock socket, or -errno. */

@@ -135,3 +135,58 @@ TEST(unix_stream_guest_path_and_payload)
     CHECK_EQ(sys(c, NR_close, s, 0, 0, 0, 0, 0), 0);
     CHECK_EQ(sys(c, NR_unlinkat, (uint64_t)L_AT_FDCWD, name + 2, 0, 0, 0, 0), 0);
 }
+
+TEST(unix_seqpacket_records_and_peer)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t pair = 0x401000, len = pair + 8, value = len + 8, data = value + 32;
+    const uint64_t hdr = data + 32, vec = hdr + 64;
+    int64_t rc = sys(c, NR_socketpair, 1, 5, 0, pair, 0, 0);
+#if defined(__APPLE__)
+    if (rc == -L_EPROTONOSUPPORT || rc == -L_ESOCKTNOSUPPORT || rc == -L_EPROTOTYPE) {
+        t_skip("Darwin has no AF_UNIX SOCK_SEQPACKET pair");
+        return;
+    }
+#endif
+    CHECK_EQ(rc, 0);
+    uint64_t a = rd32(pair), b = rd32(pair + 4);
+    uint32_t cap = 16;
+    for (unsigned i = 0; i < 2; ++i) {
+        memcpy(at(len), &cap, 4);
+        memset(at(value), 0xff, cap);
+        CHECK_EQ(sys(c, i ? NR_getpeername : NR_getsockname, b, value, len, 0, 0, 0), 0);
+        CHECK_EQ(rd32(len), 2);
+        CHECK_EQ(rd32(value), 0xffff0001u);
+    }
+    const uint32_t names[] = { 3, 38, 39 }, expect[] = { 5, 0, 1 };
+    for (unsigned i = 0; i < 3; ++i) {
+        memcpy(at(len), &cap, 4);
+        CHECK_EQ(sys(c, NR_getsockopt, a, 1, names[i], value, len, 0), 0);
+        CHECK_EQ(rd32(len), 4);
+        CHECK_EQ(rd32(value), expect[i]);
+    }
+    memcpy(at(data), "abcdefgh", 8);
+    CHECK_EQ(sys(c, NR_sendto, a, data, 5, 0, 0, 0), 5);
+    CHECK_EQ(sys(c, NR_sendto, a, data + 5, 3, 0, 0, 0), 3);
+    uint64_t iov[] = { data + 8, 2 }, msg[] = { 0, 0, vec, 1, 0, 0, 0 };
+    memcpy(at(vec), iov, sizeof iov);
+    memcpy(at(hdr), msg, sizeof msg);
+    CHECK_EQ(sys(c, NR_recvmsg, b, hdr, 0x62, 0, 0, 0), 5);
+    CHECK_EQ(rd32(hdr + 48), 0x20);
+    CHECK(!memcmp(at(data + 8), "ab", 2));
+    CHECK_EQ(sys(c, NR_recvmsg, b, hdr, 0x40, 0, 0, 0), 2);
+    CHECK_EQ(rd32(hdr + 48), 0x20);
+    CHECK_EQ(sys(c, NR_sendto, a, data, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_sendto, a, data, 1, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_shutdown, a, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_recvfrom, b, data + 8, 8, 0x100, 0, 0), 3);
+    CHECK(!memcmp(at(data + 8), "fgh", 3));
+    CHECK_EQ(sys(c, NR_recvfrom, b, data + 8, 8, 0x40, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_recvfrom, b, data + 8, 8, 0x40, 0, 0), 1);
+    CHECK_EQ(at(data + 8)[0], 'a');
+    CHECK_EQ(sys(c, NR_recvfrom, b, data + 8, 8, 0x40, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_close, b, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_recvfrom, a, data + 8, 8, 0x40, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_close, a, 0, 0, 0, 0, 0), 0);
+}

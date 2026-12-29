@@ -962,6 +962,10 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x86-64. Hosted auto jobs take static and static-PIE builds, including C++ inputs; that job is not a dynamic-link corpus.
 
+#### Linux syscall limits
+
+On Windows, `AF_UNIX` `SOCK_SEQPACKET` supports local socket pairs only. Named sockets and descriptor passing are unsupported.
+
 #### Restartable sequences (large)
 
 All ten Linux syscall tables leave `rseq` missing. Registration and unregistration return `ENOSYS`, as on Linux without `CONFIG_RSEQ`. The auxiliary vector omits `AT_RSEQ_FEATURE_SIZE` and `AT_RSEQ_ALIGN`, and `membarrier` does not advertise the rseq commands. This lets libraries use their fallback instead of trusting an unsafe per-CPU update.

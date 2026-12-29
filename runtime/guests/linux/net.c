@@ -372,6 +372,12 @@ static int64_t send_all(int fd, int h, hio_msg *m, uint32_t flags)
 static int64_t recv_one(int fd, int h, hio_msg *m, uint32_t flags)
 {
     bool block = !(flags & G_MSG_DONTWAIT) && blocking(h);
+    if (block && (flags & G_MSG_WAITALL)) {
+        int type;
+        uint32_t size = sizeof type;
+        if (!hio_getsockopt(h, G_SOL_SOCKET, 3, &type, &size) && type == 5)
+            flags &= ~(uint32_t)G_MSG_WAITALL;
+    }
     size_t done = 0, total = m->len;
     uint8_t *base = m->data;
     for (;;) {

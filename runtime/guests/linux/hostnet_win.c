@@ -233,8 +233,18 @@ int64_t hio_socketpair(int domain, int type, int protocol, int sv[2])
     case 1:
         return unix_pair(sv, (type & L_O_NONBLOCK) != 0);
     case 2:
-    case 5:
         return udp_pair(sv, (type & L_O_NONBLOCK) != 0);
+    case 5: {
+        int64_t rc = udp_pair(sv, (type & L_O_NONBLOCK) != 0);
+        if (rc < 0)
+            return rc;
+        rc = hio_win_seq_pair(sv);
+        if (rc < 0) {
+            hio_close(sv[0]);
+            hio_close(sv[1]);
+        }
+        return rc;
+    }
     default:
         return -L_ESOCKTNOSUPPORT;
     }
@@ -375,6 +385,11 @@ int64_t hio_sockname(int h, bool peer, uint8_t *addr, uint32_t *len)
         return -L_ENOTSOCK;
     struct sockaddr_storage sa = { 0 };
     int n = sizeof sa;
+    if (hio_win_seq(h)) {
+        sa.ss_family = AF_UNIX;
+        guest_address(&sa, addr, len);
+        return 0;
+    }
     int rc = peer ? getpeername(sk, (struct sockaddr *)&sa, &n) : getsockname(sk, (struct sockaddr *)&sa, &n);
     if (rc)
         return wsa_error();
@@ -389,6 +404,8 @@ int64_t hio_shutdown(int h, int how)
         return -L_ENOTSOCK;
     if (how < 0 || how > 2)
         return -L_EINVAL;
+    if (hio_win_seq(h))
+        return hio_win_seq_shutdown(h, how);
     return shutdown((SOCKET)sk, how == 0 ? SD_RECEIVE : how == 1 ? SD_SEND : SD_BOTH) != 0 ? wsa_error() : 0;
 }
 
@@ -399,6 +416,8 @@ int64_t hio_sendmsg(int h, const hio_msg *m, uint32_t flags)
         return -L_ENOTSOCK;
     if (m->nrights)
         return -L_ENOTSUP;
+    if (hio_win_seq(h))
+        return flags & 1 ? -L_ENOTSUP : hio_win_seq_send(h, m->data, m->len);
     int hf = (flags & 1 ? MSG_OOB : 0) | (flags & 4 ? MSG_DONTROUTE : 0);
     int len = (int)(m->len > INT_MAX ? INT_MAX : m->len);
     const char *data = len ? m->data : "";
@@ -420,6 +439,8 @@ int64_t hio_recvmsg(int h, hio_msg *m, uint32_t flags)
     uintptr_t sk;
     if (!hio_win_socket(h, &sk))
         return -L_ENOTSOCK;
+    if (hio_win_seq(h))
+        return flags & 1 ? -L_ENOTSUP : hio_win_seq_recv(h, m, flags);
     int hf = (flags & 2 ? MSG_PEEK : 0) | (flags & 1 ? MSG_OOB : 0);
     struct sockaddr_storage sa = { 0 };
     int n = sizeof sa;
@@ -529,6 +550,13 @@ int64_t hio_getsockopt(int h, int level, int name, void *val, uint32_t *len)
     uintptr_t sk;
     if (!hio_win_socket(h, &sk))
         return -L_ENOTSOCK;
+    if (level == 1 && (name == 3 || name == 38 || name == 39) && hio_win_seq(h)) {
+        int value = name == 3 ? 5 : name == 39 ? 1 : 0;
+        if (*len > sizeof value)
+            *len = sizeof value;
+        memcpy(val, &value, *len);
+        return 0;
+    }
     if (level == 1 && (name == 38 || name == 39)) {
         WSAPROTOCOL_INFOW info;
         int n = sizeof info;
