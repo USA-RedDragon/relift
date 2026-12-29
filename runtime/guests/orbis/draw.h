@@ -18,8 +18,12 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
 /** @brief Private transfer selector, distinct from RDNA swizzle modes. */
 enum { RL_ORBIS_CI_DEPTH_1D = 0x105 };
 
+enum { RL_ORBIS_MAX_MIPS = 16 };
+
 typedef struct rl_orbis_texture {
     rl_orbis_attachment image;
+    rl_orbis_attachment extra_mips[RL_ORBIS_MAX_MIPS - 1];
+    uint32_t mip_levels;
     bool combined, mag_linear, min_linear, volume, array;
     unsigned clamp_x, clamp_y, clamp_z;
     uint32_t sampled_format, block_format, tail_x, tail_y;

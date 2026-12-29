@@ -19,6 +19,24 @@ static bool read_code(uint64_t addr, void *dst, size_t bytes)
     return true;
 }
 
+static bool read_discard_mips(uint64_t address, void *out, size_t bytes)
+{
+    static const uint32_t buffer[8] = { 0x23000, 0, 48, 0x31014FAC };
+    static const uint32_t tex[8] = {
+        0x400, (3u << 30) | (56u << 20), (1u << 31) | (7u << 14) | 1u, 0x90010FAC, 0, 1u << 4,
+    };
+    static const uint32_t sampler[4] = { 18, 256u << 12, (5u << 20) | (2u << 26), 0 };
+    if (address == 0x20000 && bytes == sizeof buffer)
+        memcpy(out, buffer, bytes);
+    else if (address == 0x23000 && bytes == sizeof tex)
+        memcpy(out, tex, bytes);
+    else if (address == 0x23020 && bytes == sizeof sampler)
+        memcpy(out, sampler, bytes);
+    else
+        return read_code(address, out, bytes);
+    return true;
+}
+
 static void set(rl_orbis_pm4 *p, unsigned reg, uint32_t value)
 {
     CHECK(rl_orbis_pm4_set(p, reg >= 0xC000 ? RL_PM4_UCONFIG : reg >= 0xA000 ? RL_PM4_CONTEXT : RL_PM4_SH, reg, &value, 1));
@@ -838,6 +856,16 @@ TEST(orbis_graphics_exact_variants)
     p->error[0] = p->detail[0] = 0;
     CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
     CHECK(strstr(p->error, "indirect descriptor unreadable") && descriptor_reads == 1);
+    rl_orbis_indirect discard_mips = recipe;
+    discard_mips.sampler.buffer_byte_offset = 32;
+    program.indirect = &discard_mips;
+    p->read = read_discard_mips;
+    set(p, 0x2C0E, 1);
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+    if (!strstr(p->error, "perspective single-level view"))
+        fprintf(stderr, "discard mip near miss: %s\n", p->error);
+    CHECK(strstr(p->error, "perspective single-level view"));
     CHECK(strstr(rl_orbis_quad_stop(false, true, true), "VK_KHR_shader_quad_control"));
     CHECK(strstr(rl_orbis_quad_stop(true, false, true), "VK_KHR_shader_maximal_reconvergence"));
     CHECK(strstr(rl_orbis_quad_stop(true, true, false), "fragment subgroup QUAD"));

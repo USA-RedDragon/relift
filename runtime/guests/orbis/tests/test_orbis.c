@@ -7232,6 +7232,7 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "sampler LOD"));
         filtered[19] = 256 << 12;
+        filtered[20] = 5 << 20;
         filtered[13] |= 1 << 16;
         filtered[14] = 0;
         filtered[15] = 1 << 4;
@@ -7260,8 +7261,72 @@ static void submit_graphics(enum graphics_feature feature)
         filtered[20] |= 3 << 26;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
+        stages[1].texture_explicit_lod = true;
         filtered[20] = (5 << 20) | (1 << 26);
         filtered[19] = 1 << 12;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        filtered[13] = 0x90031FAC;
+        filtered[15] = 4 << 4;
+        memset(image + 0x4000, 0xFF, 7 * 256);
+        memcpy(image + 0x4700, image + 0x2000, 8 * 256);
+        for (unsigned y = 0; y < 4; y++)
+            for (unsigned x = 0; x < 4; x++) {
+                uint32_t pixel = 0xFF112233u;
+                memcpy(image + 0x4300 + y * 256 + 4 * x, &pixel, 4);
+                if (x < 2 && y < 2) {
+                    pixel = 0xFF334455u;
+                    memcpy(image + 0x4100 + y * 256 + 4 * x, &pixel, 4);
+                }
+            }
+        const struct { unsigned lod, mip, bounds, expected; } chain[] = {
+            { 0, 1, 768 << 12, 0 }, { 0x3F800000, 1, 768 << 12, 0xFF112233u },
+            { 0x40400000, 1, 768 << 12, 0xFF334455u }, { 0x3FC00000, 2, 768 << 12, 0xFF223344u },
+            { 0, 1, (768 << 12) | 256, 0xFF112233u }, { 0x40000000, 2, 256 << 12, 0xFF112233u },
+        };
+        for (unsigned i = 0; i < sizeof chain / sizeof *chain; i++) {
+            higher[97] = chain[i].lod;
+            filtered[19] = chain[i].bounds;
+            filtered[20] = (5 << 20) | (chain[i].mip << 26);
+            memcpy(image + 0x78, &chain[i].expected, 4);
+            memcpy(image + (tail - g_data), filtered, sizeof filtered);
+            rc = in_child(run_it, &a, out, sizeof out);
+            fprintf(stderr, "mip chain %u: %s\n", i, out);
+            CHECK_EQ(rc, 33);
+        }
+        filtered[11] &= ~(3u << 30);
+        filtered[12] = 0x80000004u | (16 << 14);
+        memset(image + 0x4000, 0xFF, 10 * 256);
+        memcpy(image + 0x4A00, image + 0x2000, 8 * 256);
+        higher[97] = 0;
+        memset(image + 0x78, 0, 4);
+        filtered[19] = 768 << 12;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        rc = in_child(run_it, &a, out, sizeof out);
+        fprintf(stderr, "non-power-of-two mip chain: %s\n", out);
+        CHECK_EQ(rc, 33);
+        filtered[13] = 0x90011FAC;
+        higher[97] = 0x40000000;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        filtered[13] = 0x90031FAC;
+        filtered[10] = (DATA + sizeof image - 0xA00) >> 8;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "texture mip level 1 outside readable mapped memory"));
+        filtered[11] |= 3u << 30;
+        filtered[12] = 0x80000003u | (15 << 14);
+        filtered[10] = (DATA + 0x4000) >> 8;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        stages[1].texture_explicit_lod = false;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "unsupported mip-chain shader LOD"));
+        filtered[10] = (DATA + 0x1900) >> 8;
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "texture overlaps active attachment"));
+        filtered[10] = (DATA + 0x4000) >> 8;
+        filtered[13] |= 27 << 20;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "multi-level"));
         memcpy(filtered, sample, sizeof filtered);

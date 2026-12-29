@@ -6,6 +6,7 @@
 #include "draw.h"
 #include "rectangle.geom.inc"
 #include "graphics.h"
+#include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -37,7 +38,7 @@ typedef struct draw_job {
     VkImageView view[SAMPLED + 1];
     VkSampler sampler;
     VkExtent3D texture_extent;
-    uint32_t texture_layers;
+    uint32_t texture_layers, texture_levels;
     size_t depth_offset, stencil_offset;
     bool clear_dcc;
     VkImageAspectFlags depth_aspects;
@@ -447,7 +448,9 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         image.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         if (texture && texture->array)
             image.arrayLayers = texture->depth;
+        image.mipLevels = texture && texture->mip_levels ? texture->mip_levels : 1;
         j->texture_layers = image.arrayLayers;
+        j->texture_levels = image.mipLevels;
         j->texture_extent = image.extent;
     }
     if (rl_vkdev_result(j->CreateImage(j->device, &image, NULL, &j->image[i])))
@@ -460,6 +463,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     VkMemoryAllocateInfo alloc = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size, .memoryTypeIndex = (unsigned)type };
     VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = j->image[i],
         .viewType = volume_depth ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { i == j->colors ? j->depth_aspects : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    view.subresourceRange.levelCount = image.mipLevels;
     if (texture && texture->array) {
         view.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         view.subresourceRange.layerCount = image.arrayLayers;
@@ -753,8 +757,10 @@ static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayo
     VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = src, .dstAccessMask = dst,
         .oldLayout = from, .newLayout = to, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = j->image[i], .subresourceRange = { i == j->colors ? j->depth_aspects : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-    if (i == SAMPLED)
+    if (i == SAMPLED) {
         barrier.subresourceRange.layerCount = j->texture_layers;
+        barrier.subresourceRange.levelCount = j->texture_levels;
+    }
     j->CmdPipelineBarrier(cmd, before, after, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
@@ -779,10 +785,19 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
                               0, 1, &exports, 0, NULL, 0, NULL);
     }
     if (j->sampler) {
-        VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, j->texture_layers }, .imageExtent = j->texture_extent };
+        VkBufferImageCopy copies[RL_ORBIS_MAX_MIPS];
+        VkExtent3D extent = j->texture_extent;
+        VkDeviceSize offset = 0;
+        for (uint32_t i = 0; i < j->texture_levels; i++) {
+            copies[i] = (VkBufferImageCopy){ .bufferOffset = offset,
+                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, j->texture_layers }, .imageExtent = extent };
+            offset += (VkDeviceSize)extent.width * extent.height * 4;
+            extent.width = extent.width > 1 ? extent.width >> 1 : 1;
+            extent.height = extent.height > 1 ? extent.height >> 1 : 1;
+        }
         transition(j, SAMPLED, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->storage[2].buffer, j->image[SAMPLED], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->storage[2].buffer, j->image[SAMPLED], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, j->texture_levels, copies);
         transition(j, SAMPLED, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
@@ -1057,6 +1072,61 @@ static uint64_t tiled_level(rl_orbis_texture *texture, uint32_t w, uint32_t h, u
     return 0;
 }
 
+static bool check_texture_overlap(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                                  const rl_orbis_pm4_draw *d, const rl_orbis_attachment *image)
+{
+    for (unsigned i = 0; i < 8; i++)
+        if ((i == 0 || d->color[i].image.bytes_per_pixel) && overlaps(image, &d->color[i].image))
+            return rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
+    return !overlaps_depth(image, &d->depth) || rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
+}
+
+/** @brief Mesa GFX10 AddrLib lays out aligned linear mip storage in
+ * descending order with ceil dimensions. Vulkan sees floor dimensions. */
+static void linear_mips(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                        rl_orbis_texture *texture, uint64_t address, uint32_t w, uint32_t h,
+                        uint32_t base, uint32_t last, uint32_t max_mip)
+{
+    texture->mip_levels = last - base + 1;
+    for (uint32_t i = max_mip + 1; i-- > base;) {
+        uint32_t round = (1u << i) - 1;
+        uint32_t pitch = ((((w + round) >> i) * 4) + 255) & ~255u;
+        uint32_t rows = (h + round) >> i;
+        uint64_t size = (uint64_t)pitch * rows;
+        if (address >= (UINT64_C(1) << 48) || size > (UINT64_C(1) << 48) - address) {
+            rl_orbis_pm4_fail(p, k, "unsupported texture mip address overflow");
+            return;
+        }
+        if (i <= last) {
+            rl_orbis_attachment *level = i == base ? &texture->image : &texture->extra_mips[i - base - 1];
+            *level = (rl_orbis_attachment){ address, w >> i ? w >> i : 1, h >> i ? h >> i : 1, pitch, 4, 0, 0, rows };
+            if (!check_texture_overlap(p, k, d, level))
+                return;
+            if (size > SIZE_MAX || !rl_orbis_guest_accessible(address, (size_t)size, RL_VM_R)) {
+                rl_orbis_pm4_fail(p, k, "texture mip level %u outside readable mapped memory", i);
+                return;
+            }
+        }
+        address += size;
+    }
+}
+
+static bool texture_lod_fixed(const rl_orbis_texture *texture)
+{
+    if (texture->mip_levels <= 1)
+        return true;
+    if (texture->mag_linear != texture->min_linear && !texture->min_lod && texture->max_lod > 0)
+        return false;
+    float last = (float)(texture->mip_levels - 1);
+    float low = texture->min_lod < last ? texture->min_lod : last;
+    float high = texture->max_lod < last ? texture->max_lod : last;
+    if (texture->mip_linear)
+        return low == high && (float)(uint32_t)low == low;
+    low += 0.5f;
+    high += 0.5f;
+    return (uint32_t)low == (uint32_t)high && (float)(uint32_t)low != low;
+}
+
 /** @brief GFX10.3 direct T# and S# in PS user data. See Mesa gfx10-rsrc.json,
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
@@ -1079,7 +1149,6 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (t[6] || t[7])
         rl_orbis_pm4_fail(p, k, "unsupported texture metadata or control");
     uint32_t level = (t[3] >> 12) & 15, last = (t[3] >> 16) & 15, max_mip = (t[5] >> 4) & 15;
-    /** @brief Only BASE_LEVEL can be sampled until derivative selection is proven. */
     if (level > last || last > max_mip)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     uint32_t format = (t[1] >> 20) & 511;
@@ -1168,14 +1237,15 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     uint32_t mip_filter = (t[10] >> 26) & 3;
     uint32_t filters = t[10] & ~(3u << 26);
     uint32_t min_lod = t[9] & 4095, max_lod = (t[9] >> 12) & 4095;
-    bool base_only = texture->combined && !texture->volume && !texture->array && !mode && format == 56 &&
-                     !t[9] && (mip_filter == 1 || mip_filter == 2);
-    if ((t[9] || mip_filter) && level != last && !base_only)
+    bool linear_rgba = texture->combined && !texture->volume && !texture->array && !mode && format == 56;
+    bool mip_chain = level < last && linear_rgba && (mip_filter == 1 || mip_filter == 2);
+    bool linear_view = mip_chain || (max_mip && level == last && linear_rgba);
+    if ((t[9] || mip_filter) && level != last && !mip_chain)
         rl_orbis_pm4_fail(p, k, "unsupported multi-level sampler LOD or FILTER");
     texture->min_lod = min_lod / 256.0f;
     texture->max_lod = max_lod / 256.0f;
     texture->mip_linear = mip_filter == 2;
-    bool mixed = texture->combined && format == 56 && !texture->array && !texture->volume && level == last &&
+    bool mixed = texture->combined && format == 56 && !texture->array && !texture->volume && (level == last || mip_chain) &&
                  (filters == (1u << 20) || filters == (4u << 20));
     bool linear = mixed || (texture->combined && filters == (5u << 20));
     texture->mag_linear = linear && (filters & (1u << 20));
@@ -1198,12 +1268,21 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (max_mip) {
         if (t[4])
             rl_orbis_pm4_fail(p, k, "unsupported linear texture mip PITCH");
-        if ((w & (w - 1)) || (h & (h - 1)))
+        if (!linear_view && ((w & (w - 1)) || (h & (h - 1))))
             rl_orbis_pm4_fail(p, k, "unsupported non-power-of-two texture MAX_MIP");
         if (!((w | h) >> max_mip))
             rl_orbis_pm4_fail(p, k, "unsupported texture MAX_MIP exceeds dimensions");
         if (p->error[0])
             return;
+    }
+    if (linear_view) {
+        linear_mips(p, k, d, texture, address, w, h, level, last, max_mip);
+        if (p->error[0])
+            return;
+        t[4] = image->width - 1;
+        t[34] = (uint32_t)image->address;
+        t[35] = (uint32_t)(image->address >> 32);
+        return;
     }
     if (max_mip && !mode) {
         for (uint32_t i = max_mip; i > level; i--) {
@@ -1257,11 +1336,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (address >= (UINT64_C(1) << 48) || (uint64_t)pitch * rows * bytes > (UINT64_C(1) << 48) - address)
         rl_orbis_pm4_fail(p, k, "unsupported texture address overflow");
     *image = (rl_orbis_attachment){ address, w, h, pitch * bytes, bytes, mode, pipe_bank, rows };
-    for (unsigned i = 1; i < 8; i++)
-        if (d->color[i].image.bytes_per_pixel && overlaps(image, &d->color[i].image))
-            rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
-    if (overlaps(image, &d->color[0].image) || (overlaps_depth(image, &d->depth)))
-        rl_orbis_pm4_fail(p, k, "unsupported texture overlaps active attachment");
+    if (!check_texture_overlap(p, k, d, image))
+        return;
     if (!texture->volume && !texture->array)
         t[4] = w - 1;
     t[34] = (uint32_t)address;
@@ -1990,6 +2066,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             indirect_sample(program, p, k, d, pair->pixel, abi[1], &texture);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, &texture);
+        if (!p->error[0] && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(&texture))
+            return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }
     uint32_t raw_bytes = 0, constant_values[64], constant_bytes = 0;
     if (pair->vertex) {
@@ -2265,6 +2343,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             source.height = (tex->height + 3) / 4;
         }
         uint64_t length = (uint64_t)source.width * source.height * source.bytes_per_pixel;
+        for (uint32_t i = 1; i < pair->texture->mip_levels; i++) {
+            const rl_orbis_attachment *mip = &pair->texture->extra_mips[i - 1];
+            length += (uint64_t)mip->width * mip->height * mip->bytes_per_pixel;
+        }
         if (length > l->maxStorageBufferRange || !(j->texels = malloc((size_t)length))) {
             free(j);
             return rl_orbis_pm4_fail(p, k, "texture allocation or maxStorageBufferRange");
@@ -2276,6 +2358,16 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             free(j->texels);
             free(j);
             return rl_orbis_pm4_fail(p, k, "guest texture read failed");
+        }
+        size_t next = (size_t)source.width * source.height * source.bytes_per_pixel;
+        for (uint32_t i = 1; i < pair->texture->mip_levels; i++) {
+            const rl_orbis_attachment *mip = &pair->texture->extra_mips[i - 1];
+            if (!transfer(p, mip, j->texels + next, NULL, 0, 0)) {
+                free(j->texels);
+                free(j);
+                return rl_orbis_pm4_fail(p, k, "guest texture mip read failed");
+            }
+            next += (size_t)mip->width * mip->height * mip->bytes_per_pixel;
         }
     }
     j->colors = colors;
