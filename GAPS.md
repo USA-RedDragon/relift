@@ -661,6 +661,39 @@ These are proposed comparisons, not console results. Use an authored program, bo
 - What this affects: A program that uses the AES chip for its own data while it runs won't work correctly. AES is a public standard, so support without any console keys can be discussed once a real program needs it.
 - Where: `docs/coverage/nds/`. Don't attach keys, protected data or console dumps to an issue.
 
+**Additional DS/DSi console evidence**
+
+These are outstanding observations, not authorization for console writes. Read-only baselines do not settle events or transitions. Do not use installed data, protected flash, power/reset operations, or wireless settings to obtain them.
+
+| IDs | Missing observation |
+| --- | --- |
+| `dsiware.save.banner` | Compare a stock launcher’s two authored test-banner selections (valid versus missing or invalid `banner.sav`) and which icon it actually renders; Relift preview and backing-file persistence alone do not establish stock routing. No installed-title changes for the planned follow-up. |
+| `gpio.datain` `gpio.headphone` | Compare idle and jack-in/jack-out GPIO data and IF2 samples, with an unaffected bit and the actual stock output route as controls; do not write pin directions. |
+| `gpio.edge` `gpio.enable` | Compare IF2 and raw input for each directed edge and independently masked/unmasked source using only a separately audited owned input and restoration procedure. A raw line transition alone does not prove configurable IRQ selection. |
+| `gpio.powerbutton` | To establish the full row, compare GPIO6 polarity, pulse length and IF2 for released and ordinary short tap on a safely prepared console. Excluded from the proposed one-run probe because it involves the power button. |
+| `i2c.bptwl.backlight` `i2c.bptwl.volume` | Compare the raw level byte and visible or acoustic level after ordinary stock adjustment, then check cold persistence separately. No MCU level writes. |
+| `i2c.bptwl.buttons` | With ordinary stock volume use, distinguish increase and decrease, compare the resulting volume levels and status/IRQ latch before and after the event. Do not simulate buttons by writing MCU registers. |
+| `i2c.bptwl.calibration` | Compare passive `60h–62h` state around an independently witnessed stock calibration. Idle readback does not show completion or ownership of the controls; do not issue a recalibration command. |
+| `i2c.bptwl.irq` `i2c.bptwl.power` `i2c.bptwl.tapdelay` | Need distinct stock short and held events with timed raw GPIO6/IF2 and first/second `10h` status reads, plus an independent threshold/enable observation. No do-it-yourself power setup and no power button in the proposed follow-up. |
+| `i2c.bptwl.shutdown` | Requires an independently captured stock shutdown sequence with the final event/IRQ and display transition observed before power loss. The planned follow-up must not cause shutdown. |
+| `i2c.bptwl.sleep` | Compare `21h` and stock lid/cartridge state before sleep and after ordinary wake, without issuing an MCU write; a single idle byte does not prove either effect. |
+| `i2c.bptwl.xl` | Need a DSi XL and ordinary DSi control: read `50h–51h` and observe stock XL-specific activity independently. Do not write `51h` or scan undocumented I2C addresses. |
+| `ndma.revised.dma` | Need timing and original-DMA completion/IRQ on the same owned scratch transfer in both SCFG_EXT bit-0 states, with unaffected channels as controls. Requires independent ownership and auditable restoration before any write. |
+| `ndma.start.arm7.wifi` | Show that a real NTR wireless request, rather than adjacent mode or immediate request, starts the owned NDMA channel, and measure the first beat and completion. Do not change stock radio settings or use live wireless in the one-run probe. |
+| `ndma.start.arm9.dispsync` `ndma.start.arm9.mainmem` | Compare each trigger independently on a bounded scratch-render interval: no-trigger control, first eligible edge, exact transfer footprint, and completion/IRQ. Distinguish display sync from main-memory-display requests. |
+| `nwram.overlap.slot` | Compare two separately seeded, verified-owned banks mapped to the same slot, recording visible read winner and independent post-unmap write destinations. Current evidence does not establish exclusive bank ownership or restoration. |
+| `tsc.adc.mic` `tsc.dac` `tsc.headphone` | Measure stock routing with jack present/absent and a bounded synthetic signal; distinguish ADC and DAC activity, headphone/speaker routing and mute, and sample cadence/gain/flags. Store aggregates only, not recordings, and do not write codec routing. |
+| `tsc.beep` | Compare observed stock generator start, cadence, duration and end/status with bypass or idle controls. No triggering or volume changes in the proposed passive run. |
+| `tsc.flash.spi` | No vendor flash dump. Need documented SPI identity/status and independent synthetic fixtures for the 128 KiB/4 KiB boundaries, mirrors, and access rules; never read AP settings or write/erase the console flash. |
+| `tsc.init` `tsc.mode.dsi` | Compare two separately authored header modes, first SPI/page state, bounded CS-held and released transactions, and actual startup protocol and page/index transitions. A later read of one default is not the initialization or switch sequence. |
+| `tsc.page0.pll` `tsc.page0.codec` | Compare stock clock/prescaler, word-length and routing registers against measured sample cadence and power/status transition. Passive readback does not establish PLL lock, alternate format timing or clock mux effects. |
+| `tsc.page0.status` `tsc.page0.pins` | Compare raw pins and sticky flags before and after ordinary headphone/jack state change; observe first and second reads for clear-on-read separately. Do not change pin supplies or drive directions. |
+| `tsc.page0.agc` `tsc.page0.dacadc` `tsc.page1` | Compare line-out and existing ADC response for silence/reference waveform with control readback, status and ramp over time. Need an independent source for effects of alternate gain, mute, bias and routing; no live codec data writes in a passive run. |
+| `tsc.page4.adccoef` `tsc.page8.daccoef` `tsc.page20.instr` | Read only documented endpoints and compare alias, width and reset state. Full rows also require independently established write visibility, sample effects, or instruction-RAM behavior. Do not place or execute replacement codec instructions. |
+| `tsc.pm.spi` | Need device-0 indexed readback across both boot modes and exact chip-select isolation from interleaved touch traffic, plus documented effects not shown by readback. Do not issue PM writes or include this in the one-run plan. |
+| `tsc.touch.aux` `tsc.touch.pressure` `tsc.touch.temp` | Compare independent raw conversion words, mode bits, first and stable sample under the relevant physical input. A disabled or unchanged word under stock configuration does not prove the conversion. Never force external electrical stimulus. |
+| `tsc.touch.xy` | Compare two fixed positions plus moving pen and release at controlled points in a held burst, with direct and buffered reads and exact MSB/LSB pair alignment. Stable-coordinate reads do not establish update and pen-edge behavior. |
+
 ### Master System, Game Gear and SG-1000 (`sms`)
 
 #### Extend static code discovery (large)
