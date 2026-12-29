@@ -245,6 +245,20 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     return false;
 }
 
+/** @brief AMD GFX10 CLEAR_STATE and GFX10.3 reset agree on these checked fields.
+ * AnyPS5 queue startup and KytyPS5 barycentric state corroborate them; full register words need not match. */
+static bool known_single_sample_start(unsigned reg)
+{
+    switch (reg) {
+    case 0xA000: case 0xA010: case 0xA191: case 0xA1B8: case 0xA1C4:
+    case 0xA200: case 0xA201: case 0xA203: case 0xA292: case 0xA293:
+    case 0xA2DC: case 0xA2F8: case 0xA31D:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /** @brief Mesa c2d46a57 gfx103.json: single-sample, fine, late-Z discard. */
 static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, bool kill)
 {
@@ -305,7 +319,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned ps = pair->pixel->requirements;
     unsigned multiplier = RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
     unsigned sample = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
-    bool early = !kill && (ps == multiplier || ps == sample || (ps & RL_ORBIS_PS_ARITHMETIC)) && pair->pixel->color_format == 4 &&
+    bool early = !kill && p->written[RL_PM4_CONTEXT][0xA203 - p->profile->ranges[RL_PM4_CONTEXT].first] &&
+                 (ps == multiplier || ps == sample || (ps & RL_ORBIS_PS_ARITHMETIC)) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
@@ -316,7 +331,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
         if (reg == 0xA010 && !(rl_orbis_pm4_reg(p, 0xA200) & 2))
             continue;
         rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
-        if (!p->written[space][reg - p->profile->ranges[space].first]) {
+        if (!p->written[space][reg - p->profile->ranges[space].first] &&
+            (!known_single_sample_start(reg) || (reg == 0xA203 && shader))) {
             if (!i || fields[i - 1].reg != reg)
                 issue(pair, "unwritten discard state");
             issue(pair, fields[i].name);

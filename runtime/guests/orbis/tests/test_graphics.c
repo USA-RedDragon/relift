@@ -587,7 +587,7 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA1B3, 0x2002);
     set(p, 0xA1B4, 0x2002);
     reason = rl_orbis_graphics_select(&program, p, &pair);
-    CHECK(reason && strstr(reason, "PA_SC_MODE_CNTL_0.MSAA_ENABLE"));
+    CHECK(reason && strstr(reason, "DB_VRS_OVERRIDE_CNTL") && !strstr(reason, "PA_SC_MODE_CNTL_0.MSAA_ENABLE"));
     const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
                                0xA1C4, 0xA000, 0xC263 };
     for (unsigned i = 0; i < sizeof state / sizeof *state; i++)
@@ -618,6 +618,30 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA1C5, 4);
     set(p, 0xA1B8, 0);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    const struct { unsigned offset; uint32_t nondefault; const char *field; } held[] = {
+        { 0x292, 1, "PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
+        { 0x293, 1u << 16, "PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
+        { 0x2F8, 1u << 20, "PA_SC_AA_CONFIG.MSAA_EXPOSED_SAMPLES" },
+        { 0x201, 1u << 27, "DB_EQAA.ENABLE_POSTZ_OVERRASTERIZATION" },
+        { 0x31D, 1u << 15, "CB_COLOR0_ATTRIB.NUM_FRAGMENTS" },
+        { 0x200, 1, "DB_DEPTH_CONTROL.STENCIL_ENABLE" },
+        { 0x000, 1, "DB_RENDER_CONTROL" },
+        { 0x203, 0x10, "DB_SHADER_CONTROL.Z_ORDER" },
+        { 0x2DC, 1, "DB_ALPHA_TO_MASK.ALPHA_TO_MASK_ENABLE" },
+        { 0x191, 1, "SPI_PS_INPUT_CNTL_0" },
+        { 0x1B8, 1, "SPI_BARYC_CNTL" },
+        { 0x1C4, 1, "SPI_SHADER_Z_FORMAT" },
+    };
+    for (unsigned i = 0; i < sizeof held / sizeof *held; ++i) {
+        unsigned offset = held[i].offset;
+        p->written[RL_PM4_CONTEXT][offset] = 0;
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+        CHECK(!p->written[RL_PM4_CONTEXT][offset]);
+        p->regs[RL_PM4_CONTEXT][offset] = held[i].nondefault;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, held[i].field));
+        set(p, 0xA000 + offset, 0);
+    }
     set(p, 0xA203, 0x10);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     set(p, 0xA200, 2);
@@ -739,7 +763,10 @@ TEST(orbis_graphics_exact_variants)
         rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
         p->written[space][reg - p->profile->ranges[space].first] = 0;
         reason = rl_orbis_graphics_select(&program, p, &pair);
-        CHECK(reason && strstr(reason, "unwritten") && strstr(reason, changes[i].field));
+        if (reg == 0xA203 || reg == 0xA019 || reg == 0xA212 || reg == 0xC263)
+            CHECK(reason && strstr(reason, "unwritten") && strstr(reason, changes[i].field));
+        else
+            CHECK(!reason);
         set(p, reg, saved ^ (1u << changes[i].bit));
         for (unsigned guard = 0; guard < 2; guard++) {
             set(p, 0x2C0E, guard);

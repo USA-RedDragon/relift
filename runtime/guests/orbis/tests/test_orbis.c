@@ -1621,7 +1621,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36 };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1679,7 +1679,16 @@ static uint32_t pixel_arithmetic_rgba(unsigned x, bool indexed)
            (pixel_arithmetic_unorm8(mac, 128) << 8) | pixel_arithmetic_unorm8(product, 32);
 }
 
-static void pixel_arithmetic_stop(const char *kind, const char *text)
+static const char *perspective_fixture(unsigned submit_kind)
+{
+    if (submit_kind == SUBMIT_PIXEL_ARITHMETIC)
+        return "pixel arithmetic";
+    if (submit_kind == SUBMIT_RECTANGLE_START_STATE)
+        return "rectangle startup state";
+    return NULL;
+}
+
+static void perspective_fixture_stop(const char *kind, const char *text)
 {
     if (strcmp(kind, "orbis-pm4") || !strstr(text, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"))
         return;
@@ -1693,7 +1702,7 @@ static void pixel_arithmetic_stop(const char *kind, const char *text)
     for (unsigned i = 0; i < sizeof color / sizeof *color; ++i)
         if (color[i] != 0x55555555u)
             return;
-    fprintf(stderr, "pixel arithmetic capability stop with unchanged target and fence: %s\n", dev->name);
+    fprintf(stderr, "%s capability stop with unchanged target and fence: %s\n", perspective_fixture((unsigned)rl_orbis_ld64(DATA + 0x4C)), dev->name);
 }
 
 static void quad_snapshot(const char *kind, const char *text)
@@ -1740,9 +1749,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         }
     }
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
-    if (submit_kind == SUBMIT_PIXEL_ARITHMETIC)
-        rl_orbis_set_stop_hook(pixel_arithmetic_stop);
-    if ((submit_kind >= 31 && submit_kind <= 34) || submit_kind == SUBMIT_PIXEL_ARITHMETIC)
+    const char *perspective_test = perspective_fixture(submit_kind);
+    if (perspective_test)
+        rl_orbis_set_stop_hook(perspective_fixture_stop);
+    if ((submit_kind >= 31 && submit_kind <= 34) || perspective_test)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
     if (rl_ld32(mem, DATA + 0x4C) == 12) {
@@ -1773,6 +1783,14 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == SUBMIT_RECTANGLE_START_STATE) {
+                    uint32_t want = x < 16 ? 0xFFFF00FFu : 0x55555555u;
+                    if (value != want && done) {
+                        fprintf(stderr, "rectangle startup state %u,%u: %08x != %08x\n", x, y, value, want);
+                        done = false;
+                    }
+                    continue;
+                }
                 if (kind == SUBMIT_PIXEL_ARITHMETIC) {
                     bool indexed = rl_ld32(mem, DATA + 0x64) != 0;
                     uint32_t want = pixel_arithmetic_rgba(x, indexed);
@@ -1966,8 +1984,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4) != (x < 16 ? 0xFF0000FFu : 0))
                     done = false;
     }
-    if (done && submit_kind == SUBMIT_PIXEL_ARITHMETIC)
-        fprintf(stderr, "pixel arithmetic exact RGBA8: %s\n", rl_vkdev()->name);
+    if (done && perspective_test)
+        fprintf(stderr, "%s exact RGBA8: %s\n", perspective_test, rl_vkdev()->name);
     if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
         uint64_t texture = rl_ld32(mem, DATA + 0x50);
         uint32_t first = rl_ld32(mem, DATA + 0x58) ? 0x5000 : 0x1000;
@@ -4873,16 +4891,15 @@ static bool unordered_draw(void *user, rl_orbis_pm4 *pm, const rl_orbis_pm4_pack
     return rl_orbis_draw_catalog(user, pm, k, d);
 }
 
-static void check_pixel_arithmetic_result(int rc, const char *out, const char *draw)
+static void check_perspective_result(int rc, const char *out, const char *draw)
 {
-    if (rc == 33 && strstr(out, "pixel arithmetic exact RGBA8:")) {
-        fprintf(stderr, "%s: %s", draw, strstr(out, "pixel arithmetic exact RGBA8:"));
-    } else if (rc == 70 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") &&
-               strstr(out, "pixel arithmetic capability stop with unchanged target and fence:")) {
-        const char *line = strstr(out, "pixel arithmetic capability stop with unchanged target and fence:");
-        fprintf(stderr, "%s: %.*s\n", draw, (int)strcspn(line, "\n"), line);
+    const char *result = rc == 33 ? strstr(out, " exact RGBA8:") :
+                         rc == 70 && strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") ?
+                         strstr(out, " capability stop with unchanged target and fence:") : NULL;
+    if (result) {
+        fprintf(stderr, "%s%.*s\n", draw, (int)strcspn(result, "\n"), result);
     } else {
-        fprintf(stderr, "%s: unexpected pixel arithmetic exit %d: %s\n", draw, rc, out);
+        fprintf(stderr, "%s: unexpected perspective draw exit %d: %s\n", draw, rc, out);
         CHECK(false);
     }
 }
@@ -4898,6 +4915,7 @@ enum graphics_feature {
     GFX_PERSPECTIVE,
     GFX_PROJECTED_SAMPLE,
     GFX_MULTIPLIER,
+    GFX_RECTANGLE_START_STATE,
     GFX_PIXEL_ARITHMETIC,
     GFX_TABLES,
     GFX_QUADS,
@@ -5804,7 +5822,7 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(g_data + (DCB - DATA) + 8, &draw_length, 4);
             g_data[0x64] = i;
             rc = in_child(run_it, &a, out, sizeof out);
-            check_pixel_arithmetic_result(rc, out, i ? "indexed" : "AUTO");
+            check_perspective_result(rc, out, i ? "pixel arithmetic indexed" : "pixel arithmetic AUTO");
         }
         memcpy(tail, commands + prefix, 44);
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
@@ -5846,7 +5864,7 @@ static void submit_graphics(enum graphics_feature feature)
         pair[0].param_channels[0] = 0xff3f;
         memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
         rc = in_child(run_it, &a, out, sizeof out);
-        check_pixel_arithmetic_result(rc, out, "partial PARAM1");
+        check_perspective_result(rc, out, "pixel arithmetic partial PARAM1");
         pair[0].param_channels[0] = 0xff1f;
         pair[0].code = PixelArithmeticMissingVs;
         pair[0].code_bytes = sizeof PixelArithmeticMissingVs;
@@ -5855,17 +5873,19 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(rc > 0 && strstr(out, "PARAM1 shader reads unexported components 0x2"));
         return;
     }
-    if (feature == GFX_MULTIPLIER) {
+    if (feature == GFX_MULTIPLIER || feature == GFX_RECTANGLE_START_STATE) {
 #include "ngg_windows.inc"
 #include "ps_multiplier.inc"
         rl_orbis_graphics pair[] = { NggWindows[0], graphics[0] };
         p.graphics = pair;
         memcpy(g_data + (SHADER - DATA), pair[0].code, pair[0].code_bytes);
         memcpy(g_data + (SHADER - DATA) + 0x200, pair[1].code, pair[1].code_bytes);
-        const float vertices[6][4] = {
+        float vertices[6][4] = {
             { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 },
             { 1, 1, 1, 1 }, { 1, 1, 1, 1 }, { 1, 1, 1, 1 },
         };
+        if (feature == GFX_RECTANGLE_START_STATE)
+            vertices[1][0] = vertices[2][1] = 1;
         memcpy(g_data + 0xD00, vertices, sizeof vertices);
         uint32_t state[] = {
             0xC0097600, 0x8B, (3u << 16) | 16, DATA + 0xD00, 0, 48, 0x30000000,
@@ -5877,6 +5897,56 @@ static void submit_graphics(enum graphics_feature feature)
         uint32_t length = flat_count + sizeof state / 4;
         const unsigned controls[] = { 0x292, 0x293, 0x2F8, 0x201, 0x200, 0x2DC, 0x019, 0x212,
                                       0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x2A6 };
+        if (feature == GFX_RECTANGLE_START_STATE) {
+            const uint32_t rectangle[] = { 0xC0017A00, 0x10000242, RL_ORBIS_PRIM_RECTANGLES, 0xC0016900, 0x29B, 3 };
+            const uint32_t vrs[][3] = { { 0xC0016900, 0x019, 0 }, { 0xC0016900, 0x212, 0 }, { 0xC0017900, 0x263, 0 } };
+            const uint64_t base = DATA + 0xE00;
+            memcpy(g_data + 0xDF8, &base, 8);
+            memcpy(g_data + 0xE10, (float[]){ 1, 0, 1, 1 }, 16);
+            g_data[0x4C] = SUBMIT_RECTANGLE_START_STATE;
+            uint8_t *next = regs + sizeof state;
+            memcpy(next, rectangle, sizeof rectangle);
+            uint8_t *rate = next + sizeof rectangle;
+            memcpy(rate, vrs, sizeof vrs);
+            next = rate + sizeof vrs;
+            memcpy(next, commands + prefix, 44);
+            length += (sizeof rectangle + sizeof vrs) / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            rc = in_child(run_it, &a, out, sizeof out);
+            check_perspective_result(rc, out, "rectangle startup state");
+            const struct { uint32_t reg, value; const char *field; } bad[] = {
+                { 0x292, 1, "PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
+                { 0x293, 1u << 16, "PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
+                { 0x2F8, 1, "PA_SC_AA_CONFIG.MSAA_NUM_SAMPLES" },
+                { 0x201, 1u << 4, "DB_EQAA.PS_ITER_SAMPLES" },
+                { 0x200, 4, "DB_DEPTH_CONTROL.Z_WRITE_ENABLE" },
+                { 0x203, 1u << 6, "DB_SHADER_CONTROL.KILL_ENABLE" },
+                { 0x2DC, 1, "DB_ALPHA_TO_MASK.ALPHA_TO_MASK_ENABLE" },
+                { 0x000, 1, "DB_RENDER_CONTROL" },
+            };
+            uint32_t one_more = length + 3;
+            memcpy(g_data + (DCB - DATA) + 8, &one_more, 4);
+            memcpy(next + 12, commands + prefix, 44);
+            for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+                memcpy(next, (uint32_t[]){ 0xC0016900, bad[i].reg, bad[i].value }, 12);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc <= 0 || !strstr(out, bad[i].field))
+                    fprintf(stderr, "rectangle startup near miss %s: %s\n", bad[i].field, out);
+                CHECK(rc > 0 && strstr(out, bad[i].field));
+            }
+            static const char *const unknown[] = { "DB_VRS_OVERRIDE_CNTL", "PA_CL_VRS_CNTL", "GE_VRS_RATE" };
+            memcpy(next, commands + prefix, 44);
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            for (unsigned i = 0; i < sizeof unknown / sizeof *unknown; ++i) {
+                memcpy(rate + 12 * i, (uint32_t[]){ 0xC0011000, 0, 0 }, 12);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc <= 0 || !strstr(out, unknown[i]))
+                    fprintf(stderr, "rectangle startup unwritten %s: %s\n", unknown[i], out);
+                CHECK(rc > 0 && strstr(out, unknown[i]));
+                memcpy(rate + 12 * i, vrs[i], sizeof vrs[i]);
+            }
+            return;
+        }
         for (unsigned j = 0; j < sizeof controls / sizeof *controls; j++) {
             uint32_t packet[] = { 0xC0016900, controls[j], 0 };
             memcpy(g_data + (WORDS - DATA) + (length - 11) * 4, packet, sizeof packet);
@@ -7471,6 +7541,11 @@ TEST(orbis_gfx10_submit_graphics_tables)
 TEST(orbis_gfx10_submit_graphics_multiplier)
 {
     submit_graphics(GFX_MULTIPLIER);
+}
+
+TEST(orbis_gfx10_submit_rectangle_start_state)
+{
+    submit_graphics(GFX_RECTANGLE_START_STATE);
 }
 
 TEST(orbis_gfx10_submit_graphics_pixel_arithmetic)
