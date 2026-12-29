@@ -419,6 +419,39 @@ fn riscv64_mount_tree_uses_the_native_linux_contract() {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn i386_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-i386-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("i386-linux-gnu"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn arm32_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-arm32-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("armv5te-linux-gnueabi"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn ppc32_mount_tree_uses_the_native_linux_contract() {
+    compare_mount_arch(
+        "linux-ppc32-mount-tree",
+        include_bytes!("e2e_linux/mount-abi.c"),
+        b"guest mount ABI: ok\n",
+        Some("powerpc-linux-gnu"),
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compare_mount_arch(name: &str, source_bytes: &[u8], expected: &[u8], target: Option<&str>) {
     compare_namespace_arch(name, source_bytes, expected, None, target);
 }
@@ -498,9 +531,12 @@ fn compare_namespace_arch(
         };
         let object = root.join("guest.o");
         let mut cross = relift_proc::command(&clang);
-        if target == "riscv64-linux-gnu" {
-            cross.args(["-march=rv64im", "-mabi=lp64"]);
-        }
+        cross.args(match target {
+            "riscv64-linux-gnu" => &["-march=rv64im", "-mabi=lp64"][..],
+            "armv5te-linux-gnueabi" => &["-marm", "-mfloat-abi=soft"],
+            "powerpc-linux-gnu" => &["-mcpu=powerpc"],
+            _ => &[],
+        });
         let compiled = cross
             .args([
                 "-target",
@@ -510,6 +546,7 @@ fn compare_namespace_arch(
                 "-fno-pic",
                 "-fno-pie",
                 "-fno-builtin",
+                "-fomit-frame-pointer",
                 "-fno-stack-protector",
             ])
             .arg(&source)

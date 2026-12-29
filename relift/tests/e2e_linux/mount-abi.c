@@ -7,6 +7,34 @@ static long trap(long nr, long a, long b, long c, long d, long e)
     __asm__ volatile("syscall" : "+a"(nr) : "D"(a), "S"(b), "d"(c), "r"(r10), "r"(r8) : "rcx", "r11", "memory");
     return nr;
 }
+#elif defined(__i386__) || defined(__arm__) || defined(__powerpc__)
+#if defined(__i386__)
+enum { openat = 295, mkdirat = 296 };
+#elif defined(__arm__)
+enum { openat = 322, mkdirat = 323 };
+#else
+enum { openat = 286, mkdirat = 287 };
+#endif
+enum { read = 3, write = 4, close = 6, exit = 1, geteuid = 49, umount2 = 52 };
+static long trap(long nr, long a, long b, long c, long d, long e)
+{
+#if defined(__i386__)
+    __asm__ volatile("int $0x80" : "+a"(nr) : "b"(a), "c"(b), "d"(c), "S"(d), "D"(e) : "memory", "cc");
+    return nr;
+#elif defined(__arm__)
+    register long n __asm__("r7") = nr;
+    register long r0 __asm__("r0") = a, r1 __asm__("r1") = b, r2 __asm__("r2") = c;
+    register long r3 __asm__("r3") = d, r4 __asm__("r4") = e;
+    __asm__ volatile("svc 0" : "+r"(r0) : "r"(n), "r"(r1), "r"(r2), "r"(r3), "r"(r4) : "memory", "cc");
+    return r0;
+#else
+    register long n __asm__("r0") = nr;
+    register long r3 __asm__("r3") = a, r4 __asm__("r4") = b, r5 __asm__("r5") = c;
+    register long r6 __asm__("r6") = d, r7 __asm__("r7") = e;
+    __asm__ volatile("sc\n\tbns 1f\n\tneg 3,3\n1:" : "+r"(r3), "+r"(n) : "r"(r4), "r"(r5), "r"(r6), "r"(r7) : "cr0", "memory");
+    return r3;
+#endif
+}
 #else
 enum { read = 63, write = 64, close = 57, exit = 93, geteuid = 175, umount2 = 39, mkdirat = 34, openat = 56 };
 static long trap(long nr, long a, long b, long c, long d, long e)
@@ -90,7 +118,7 @@ static int run(void)
     return CALL(write, 1, ok, sizeof ok - 1, 0, 0) == sizeof ok - 1 ? 0 : 91;
 }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) || defined(__i386__)
 __attribute__((force_align_arg_pointer))
 #endif
 __attribute__((noreturn)) void _start(void)
