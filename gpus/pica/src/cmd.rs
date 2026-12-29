@@ -14,8 +14,9 @@
 //! libctru's `gpu/registers.h` (zlib, names only). Nothing is interpreted
 //! on the CPU at draw time: the vertex program runs on the host GPU.
 
-use crate::decode::Program;
+use crate::decode::{Kind, Program};
 use crate::frag;
+use crate::isa::{Dst, Index, Op, Src};
 use crate::merger::{self, Merger, VkState};
 use crate::regs::Regs;
 use crate::shbin::{Output, Semantic, Stage};
@@ -251,6 +252,7 @@ struct PrimitiveTail {
     odd: bool,
     vs_key: u64,
     uniforms: Vec<u32>,
+    clip_changed: bool,
 }
 
 impl PrimitiveTail {
@@ -556,7 +558,16 @@ impl Gpu {
             self.flush_immediate(mem, sink);
         }
         let before = self.regs.get(r);
+        let track_clip = (0x047..=0x04b).contains(&r) && !self.primitive.vertices.is_empty();
+        let clip_before = if track_clip {
+            self.user_clip_plane()
+        } else {
+            None
+        };
         self.regs.write(r, value, mask);
+        if track_clip && clip_before != self.user_clip_plane() {
+            self.primitive.clip_changed = true;
+        }
         let v = self.regs.get(r);
         if mask & 15 != 0 && crate::regs::unidentified(r) {
             let seen = &mut self.reported_unmodeled[usize::from(r / 64)];
@@ -834,7 +845,14 @@ impl Gpu {
         })
     }
 
-    fn program_key(&mut self, u: usize, form: Form, entry: u32, outputs: &[Output]) -> u64 {
+    fn program_key(
+        &mut self,
+        u: usize,
+        form: Form,
+        entry: u32,
+        outputs: &[Output],
+        clip: Option<[u32; 4]>,
+    ) -> u64 {
         let mut words = vec![entry, form as u32];
         for o in outputs {
             words.extend([
@@ -842,6 +860,9 @@ impl Gpu {
                 u32::from(o.reg),
                 u32::from(o.mask),
             ]);
+        }
+        if let Some(plane) = clip {
+            words.extend(plane);
         }
         fnv(words, self.units[u].hash())
     }
@@ -854,7 +875,12 @@ impl Gpu {
         entry: u32,
         outputs: Vec<Output>,
     ) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
-        let key = self.program_key(u, form, entry, &outputs);
+        let clip = if form == Form::Vertex {
+            self.user_clip_plane()
+        } else {
+            None
+        };
+        let key = self.program_key(u, form, entry, &outputs, clip);
         let p = &self.units[u];
         let cache = if u == 1 {
             &mut self.gs_cache
@@ -881,7 +907,7 @@ impl Gpu {
                     },
                 };
                 let what = if u == 1 { "geometry" } else { "vertex" };
-                translate::translate(&p.program(), &o)
+                translate::translate_with_clip(&p.program(), &o, clip)
                     .map(std::rc::Rc::new)
                     .map_err(|e| format!("{what} shader: {e}"))
             })
@@ -896,6 +922,58 @@ impl Gpu {
         let entry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
         let outputs = self.outputs(id::VSH_OUTMAP_MASK);
         self.program(0, Form::Vertex, entry, outputs)
+    }
+
+    /// coverage: 3ds/gpu pica:0x0047 pica:0x0048 pica:0x0049 pica:0x004A pica:0x004B
+    fn user_clip_plane(&self) -> Option<[u32; 4]> {
+        (self.regs.get(0x047) & 1 != 0)
+            .then(|| std::array::from_fn(|i| f24_value(self.regs.get(0x048 + i as u16)).to_bits()))
+    }
+
+    fn position_w_source(&self) -> Option<(Src, usize)> {
+        let outputs = self.outputs(id::VSH_OUTMAP_MASK);
+        let output = outputs
+            .iter()
+            .filter(|out| out.semantic == Semantic::Position)
+            .nth(3)?;
+        let component = output.mask.trailing_zeros() as usize;
+        let program = self.units[0].program();
+        let mut w = None;
+        let entry = (self.regs.get(id::VSH_ENTRYPOINT) & 0xffff) as usize;
+        for pc in entry..program.code.len() {
+            let inst = program.inst(pc)?;
+            match inst.kind {
+                Kind::Arith { dst, src, .. } => {
+                    let desc = program.desc(&inst);
+                    if dst == Dst::Output(output.reg as u8) && desc.writes(component) {
+                        w = src[0]
+                            .filter(|s| {
+                                inst.op() == Op::Mov && s.index == Index::None && !desc.neg(s.slot)
+                            })
+                            .map(|s| (s.reg, desc.swizzle(s.slot, component)));
+                    }
+                }
+                Kind::Plain if inst.op() == Op::End => return w,
+                Kind::Plain if inst.op() == Op::Nop => (),
+                Kind::Mova { .. } | Kind::Cmp { .. } => (),
+                _ => return None,
+            }
+        }
+        None
+    }
+
+    fn clip_has_unit_w(&self, vertices: &[f32]) -> bool {
+        match self.position_w_source() {
+            Some((Src::Input(reg), c)) => vertices
+                .as_chunks::<VERTEX_FLOATS>()
+                .0
+                .iter()
+                .all(|v| v[4 * usize::from(reg) + c].to_bits() == 1.0f32.to_bits()),
+            Some((Src::Const(reg), c)) => {
+                self.units[0].floats[usize::from(reg)][c] == 1.0f32.to_bits()
+            }
+            _ => false,
+        }
     }
 
     /// The draw of a geometry shader's output: a vertex shader that moves
@@ -1307,6 +1385,8 @@ impl Gpu {
     ) {
         let fresh_clear = self.fresh_early_clear.take();
         let gs_on = self.regs.get(id::GEOSTAGE_CONFIG) & 3 == 2;
+        let clip = self.user_clip_plane();
+        let clip_stop = "the user clipping plane requires vertex position W to be known to be 1";
         let Staged {
             vs_key,
             vs,
@@ -1314,6 +1394,10 @@ impl Gpu {
             vertices,
         } = if gs_on {
             self.primitive = PrimitiveTail::default();
+            if clip.is_some() {
+                sink(Event::Stop(clip_stop.into()));
+                return;
+            }
             match self.geometry(order, fetch) {
                 Ok(Some(g)) => g,
                 Ok(None) => return,
@@ -1339,9 +1423,14 @@ impl Gpu {
             } else {
                 let entry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
                 let outputs = self.outputs(id::VSH_OUTMAP_MASK);
-                let key = self.program_key(0, Form::Vertex, entry, &outputs);
+                let key = self.program_key(0, Form::Vertex, entry, &outputs, clip);
                 let uniforms = self.uniforms(0);
                 let tail = &mut self.primitive;
+                if tail.clip_changed {
+                    *tail = PrimitiveTail::default();
+                    sink(Event::Stop("the user clipping plane changed while a strip or fan was still in progress".into()));
+                    return;
+                }
                 if tail.vs_key != key || tail.uniforms != uniforms {
                     *tail = PrimitiveTail {
                         vs_key: key,
@@ -1355,6 +1444,10 @@ impl Gpu {
                 if vertices.is_empty() {
                     return;
                 }
+            }
+            if clip.is_some() && !self.clip_has_unit_w(&vertices) {
+                sink(Event::Stop(clip_stop.into()));
+                return;
             }
             let (vs_key, vs) = match self.vs() {
                 (k, Ok(v)) => (k, v),

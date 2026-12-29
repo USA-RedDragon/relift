@@ -131,6 +131,7 @@ typedef struct pica {
 
 static const ctr_pica_api *g_api;
 static pica *g;
+static bool shader_clip_distance;
 
 void ctr_pica_bind(const ctr_pica_api *api) { g_api = api && api->abi && api->abi() == RLPC_ABI ? api : NULL; }
 
@@ -145,10 +146,19 @@ static bool ok(rlvk_result r, const char *what)
     return false;
 }
 
+static bool pica_device_features(void *user, rl_vkdev_build *b)
+{
+    (void)user;
+    enum { shader_clip_distance_index = 37 };
+    b->want[shader_clip_distance_index] = b->have[shader_clip_distance_index];
+    shader_clip_distance = b->want[shader_clip_distance_index] != 0;
+    return true;
+}
+
 void ctr_pica_require(void)
 {
     if (g_api)
-        rl_vkdev_require("3ds pica renderer", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, NULL, NULL);
+        rl_vkdev_require("3ds pica renderer", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, pica_device_features, NULL);
 }
 
 static const uint8_t *guest_read(void *user, uint32_t pa, uint32_t len)
@@ -1130,6 +1140,15 @@ static void on_draw(void *user, const rlpc_draw *dr)
     (void)user;
     if (!dr->vertex_count || !begin())
         return;
+    if (!shader_clip_distance) {
+        for (size_t i = 5; i + 1 < dr->vs_words && dr->vs[i] == 0x00020011u; i += 2) {
+            if (dr->vs[i + 1] == 32u) {
+                rl_log(RL_LOG_WARN, "3ds-gpu", "draw not made: the user clipping plane is not supported by this GPU");
+                g->stats.stops++;
+                return;
+            }
+        }
+    }
     if (dr->vk.logic_op_enable && !g->d->has_logic_op) {
         rl_log(RL_LOG_WARN, "3ds-gpu", "draw not made: Vulkan logic op %u requires logicOp", dr->vk.logic_op);
         g->stats.stops++;

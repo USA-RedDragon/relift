@@ -218,6 +218,43 @@ fn a_draw_reads_its_vertices_through_the_loaders_and_permutation() {
 }
 
 #[test]
+fn user_clipping_requires_unit_w_and_uses_distinct_shader_keys() {
+    let mut l = list(3, 0);
+    cmd(&mut l, id::VSH_CODETRANSFER_INDEX, &[0]);
+    fifo(
+        &mut l,
+        id::VSH_CODETRANSFER_DATA,
+        &[0x4c00_3000, 0x8800_0000],
+    );
+    cmd(&mut l, 0x2D5, &[0]);
+    fifo(&mut l, 0x2D6, &[0x36f]);
+    for enable in [1, 0, 1] {
+        cmd(&mut l, 0x047, &[enable, 0x3f_0000, 0, 0, 0]);
+        cmd(&mut l, id::DRAWARRAYS, &[1]);
+    }
+    cmd(&mut l, 0x2D5, &[0]);
+    fifo(&mut l, 0x2D6, &[0x32f]);
+    cmd(&mut l, id::DRAWARRAYS, &[1]);
+    let mut shaders = Vec::new();
+    let mut stops = Vec::new();
+    Gpu::new().run(&l, &ram(), &mut |e| match e {
+        Event::Draw(d) => shaders.push((d.vs_key, d.vs.windows(2).any(|w| w == [0x20011, 32]))),
+        Event::Stop(reason) => stops.push(reason),
+        _ => (),
+    });
+    assert_eq!(
+        shaders.iter().map(|s| s.1).collect::<Vec<_>>(),
+        [false, true, false, true]
+    );
+    assert_ne!(shaders[1].0, shaders[2].0);
+    assert_eq!(shaders[1], shaders[3]);
+    assert_eq!(
+        stops,
+        ["the user clipping plane requires vertex position W to be known to be 1"]
+    );
+}
+
+#[test]
 fn depth_transform_gate_is_independent_of_w_buffering() {
     let mut l = Vec::new();
     cmd(&mut l, 0x04c, &[0, 0x40_0000, 0x3f_0000]);
@@ -821,5 +858,97 @@ fn a_cube_texture_carries_six_faces() {
         );
         let e = textured(&pre, &tex).expect_err("refused");
         assert!(e.contains(&format!("type {kind}")), "{e}");
+    }
+}
+
+#[test]
+fn a_clipped_strip_checks_retained_vertices_and_plane() {
+    for (retained_w, changes_plane, restart) in [
+        (1.0f32, &[][..], false),
+        (2.0, &[][..], false),
+        (1.0, &[(0x048, 0xbf_0000)][..], false),
+        (1.0, &[(0x047, 0), (0x047, 1)][..], false),
+        (1.0, &[(0x048, 0xbf_0000)][..], true),
+    ] {
+        let mut gpu = Gpu::new();
+        let mut mem = ram();
+        for (i, x) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+            let w = if i == 0 { retained_w } else { 1.0 };
+            for (j, value) in [x, 0.0, -0.5, w].into_iter().enumerate() {
+                let at = 0x100 + i * 16 + j * 4;
+                mem.0[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        let mut first = list(2, 1);
+        let draw = first.split_off(first.len() - 2);
+        cmd(&mut first, id::VSH_CODETRANSFER_INDEX, &[0]);
+        fifo(
+            &mut first,
+            id::VSH_CODETRANSFER_DATA,
+            &[0x4c00_3000, 0x8800_0000],
+        );
+        cmd(&mut first, 0x2d5, &[0]);
+        fifo(&mut first, 0x2d6, &[0x36f]);
+        cmd(
+            &mut first,
+            id::ATTRIBBUFFERS_LOC,
+            &[0x1800_0100 >> 3, 0xf, 0],
+        );
+        cmd(
+            &mut first,
+            id::ATTRIBBUFFER0_OFFSET,
+            &[0, 0, 1 << 28 | 16 << 16],
+        );
+        cmd(&mut first, 0x047, &[1, 0x3f_0000, 0, 0, 0]);
+        first.extend(draw);
+        gpu.run(&first, &mem, &mut |event| {
+            assert!(!matches!(event, Event::Draw(_) | Event::Stop(_)));
+        });
+        mem.0[0x100..0x120].fill(0);
+        let mut next = Vec::new();
+        for &(reg, value) in changes_plane {
+            cmd(&mut next, reg, &[value]);
+        }
+        if restart {
+            cmd(&mut next, id::RESTART_PRIMITIVE, &[0]);
+        }
+        cmd(&mut next, id::NUMVERTICES, &[1]);
+        cmd(&mut next, id::VERTEX_OFFSET, &[2]);
+        cmd(&mut next, id::DRAWARRAYS, &[1]);
+        let mut xs = Vec::new();
+        let mut stops = Vec::new();
+        gpu.run(&next, &mem, &mut |event| match event {
+            Event::Draw(d) => {
+                assert!(d.vs.windows(2).any(|words| words == [0x20011, 32]));
+                xs.extend(
+                    d.vertices
+                        .as_chunks::<VERTEX_FLOATS>()
+                        .0
+                        .iter()
+                        .map(|v| v[12]),
+                );
+            }
+            Event::Stop(why) => stops.push(why),
+            _ => (),
+        });
+        if restart {
+            assert!(xs.is_empty());
+            assert!(stops.is_empty());
+        } else if !changes_plane.is_empty() {
+            assert!(xs.is_empty());
+            assert_eq!(
+                stops,
+                ["the user clipping plane changed while a strip or fan was still in progress"]
+            );
+        } else if retained_w != 1.0 {
+            assert!(xs.is_empty());
+            assert_eq!(
+                stops,
+                ["the user clipping plane requires vertex position W to be known to be 1"]
+            );
+        } else {
+            assert!(stops.is_empty());
+            assert_eq!(xs, [1.0, 2.0, 3.0]);
+        }
     }
 }

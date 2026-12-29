@@ -240,6 +240,7 @@ struct Stack {
 
 struct Tx<'a> {
     o: &'a Options,
+    clip_plane: Option<[u32; 4]>,
     m: Module,
     u32t: u32,
     f32t: u32,
@@ -303,6 +304,7 @@ impl<'a> Tx<'a> {
         let glsl = m.id();
         let mut t = Tx {
             o,
+            clip_plane: None,
             m,
             u32t,
             f32t,
@@ -1583,8 +1585,17 @@ fn is_flow(i: &Inst) -> bool {
 
 /// Translates `p` to a SPIR-V module whose entry point is `main`.
 pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
+    translate_with_clip(p, o, None)
+}
+
+pub(crate) fn translate_with_clip(
+    p: &Program,
+    o: &Options,
+    clip_plane: Option<[u32; 4]>,
+) -> Result<Vec<u32>, Error> {
     let insts = p.decode_all().map_err(Error::Decode)?;
     let mut t = Tx::new(o);
+    t.clip_plane = clip_plane;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     t.main_fn = t.m.id();
@@ -1896,9 +1907,39 @@ fn outputs(t: &mut Tx<'_>) -> Result<(), Error> {
         vars.insert(key, (v, next));
     }
     if let Some(&(pos, _)) = vars.get(&(true, 0)) {
+        if let Some(plane) = t.clip_plane {
+            clip_distance(t, pos, plane);
+        }
         depth_map(t, pos);
     }
     Ok(())
+}
+
+fn clip_distance(t: &mut Tx<'_>, pos: u32, plane: [u32; 4]) {
+    const CLIP_DISTANCE: u32 = 3;
+    const CAP_CLIP_DISTANCE: u32 = 32;
+    t.m.caps.extend([0x0002_0011, CAP_CLIP_DISTANCE]);
+    let len = t.cu(1);
+    let ary = t.m.t_array_of(t.f32t, len);
+    let pt = t.m.t_ptr(STORAGE_OUTPUT, ary);
+    let output = t.m.global(pt, STORAGE_OUTPUT);
+    t.m.deco(output, DECO_BUILTIN, &[CLIP_DISTANCE]);
+    t.interface.push(output);
+    let pf = t.m.t_ptr(STORAGE_OUTPUT, t.f32t);
+    let [a, b, c] = std::array::from_fn(|i| {
+        let index = t.cu(i as u32);
+        let src = t.m.emit(op::ACCESS_CHAIN, pf, &[pos, index]);
+        let value = t.m.emit(op::LOAD, t.f32t, &[src]);
+        let coefficient = t.m.c_f32(plane[i]);
+        t.fop(op::F_MUL, value, coefficient)
+    });
+    let d = t.m.c_f32(plane[3]);
+    let ab = t.fop(op::F_ADD, a, b);
+    let abc = t.fop(op::F_ADD, ab, c);
+    let distance = t.fop(op::F_ADD, abc, d);
+    let index = t.cu(0);
+    let dst = t.m.emit(op::ACCESS_CHAIN, pf, &[output, index]);
+    t.m.emit_void(op::STORE, &[dst, distance]);
 }
 
 /// Rewrites `Position.z` by the depth map in [`UNIFORM_DEPTH`].
