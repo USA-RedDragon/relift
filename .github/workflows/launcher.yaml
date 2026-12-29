@@ -61,8 +61,32 @@ jobs:
           python3 -IB launcher/release_ready.py
           python3 -IB scripts/ci/appimage_runtime_files.py --check-offer
 
+  appimage-runtime-local:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify both pinned runtimes
+        run: |
+          bash scripts/toolchain/appimage-runtime/verify.sh "$RUNNER_TEMP/appimage-runtime"
+          python3 -IB scripts/ci/appimage_runtime_files.py --check-stage "$RUNNER_TEMP/appimage-runtime"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage-runtime-local
+          path: |
+            ${{ runner.temp }}/appimage-runtime/runtime-x86_64
+            ${{ runner.temp }}/appimage-runtime/runtime-aarch64
+          if-no-files-found: error
+          compression-level: 0
+
   build:
-    needs: plan
+    needs: [plan, appimage-runtime-local]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (github.event_name == 'push' || needs.appimage-runtime-local.result == 'success')
     timeout-minutes: 15
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -102,10 +126,19 @@ jobs:
       - name: Check Windows restart asset selection
         if: runner.os == 'Windows'
         run: RELIFT_REQUIRE_POWERSHELL=1 python -B test_windows_restart.py -v WindowsRestart.test_restart_preflight
+      - name: Download the runtime built for this rehearsal
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: appimage-runtime-local
+          path: ${{ runner.temp }}/relift-appimage-runtime
+      - name: Fetch the runtime from the public source offer for a tagged release
+        if: runner.os == 'Linux' && github.event_name == 'push'
+        run: |
+          python3 -IB ../scripts/ci/appimage_runtime_files.py --fetch-runtime "$(uname -m)" \
+            "$RUNNER_TEMP/relift-appimage-runtime/runtime-$(uname -m)"
       - name: Linux build tools
         if: runner.os == 'Linux'
-        env:
-          MIRROR_BASE: ${{ vars.MIRROR_BASE }}
         run: |
           launcher_dir=$PWD
           . ../scripts/ci/lib.sh
@@ -113,8 +146,6 @@ jobs:
           ci_apt_sources
           sudo apt-get "${APT_SOURCE_OPTS[@]}" update
           sudo apt-get "${APT_SOURCE_OPTS[@]}" install -y libudev-dev imagemagick squashfs-tools
-          python3 -IB ../scripts/ci/appimage_runtime_files.py --fetch-runtime "$(uname -m)" \
-            "$RUNNER_TEMP/relift-appimage-runtime/runtime-$(uname -m)"
           curl -fLsS https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage -o appimagetool
           case $(uname -m) in
             aarch64) digest=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158 ;;
