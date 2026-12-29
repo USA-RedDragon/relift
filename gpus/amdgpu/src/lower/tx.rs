@@ -1560,40 +1560,22 @@ impl Tx {
     }
 }
 
-/// The dword offset of each instruction, and the program's length.
-fn layout(p: &[Inst]) -> (Vec<usize>, usize) {
-    let mut at = 0;
-    let starts = p
-        .iter()
-        .map(|i| {
-            let s = at;
-            at += i.words();
-            s
-        })
-        .collect();
-    (starts, at)
-}
-
-fn is_branch(name: &str) -> bool {
-    name == "S_BRANCH" || name.starts_with("S_CBRANCH_")
-}
+use crate::cfg::{Layout, is_branch};
 
 fn ends_block(name: &str) -> bool {
     is_branch(name) || name == "S_ENDPGM" || name == "S_CODE_END"
 }
 
+fn layout(p: &[Inst]) -> Res<Layout<'_>> {
+    Layout::new(p).ok_or_else(|| LowerError::Unsupported("instruction layout overflow".into()))
+}
+
 /// The instruction index a branch at `k` goes to; `p.len()` is the end.
-fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
-    let i = &p[k];
-    let simm = i.field("SIMM16").unwrap_or(0) as u16 as i16;
-    let to = (starts[k] + i.words()) as i64 + i64::from(simm);
-    if to == len as i64 {
-        return Ok(p.len());
-    }
-    match starts.binary_search(&(to as usize)) {
-        Ok(t) => Ok(t),
-        Err(_) => unsupported(
-            i,
+fn target(p: &[Inst], layout: &Layout<'_>, k: usize) -> Res<usize> {
+    match layout.target(k) {
+        Some(t) => Ok(t),
+        None => unsupported(
+            &p[k],
             "branch target outside the program or inside an instruction",
         ),
     }
@@ -1603,7 +1585,7 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
 /// joins only after both successors prove the same next rendezvous. A missing
 /// arm can exit, trap, or cycle without arriving. Tails with no future barrier
 /// impose no constraint on one another.
-fn common_barriers(p: &[Inst], live: &[bool], starts: &[usize], len: usize) -> Res<Option<u32>> {
+fn common_barriers(p: &[Inst], live: &[bool], layout: &Layout<'_>) -> Res<Option<u32>> {
     let mut pred = vec![Vec::new(); p.len()];
     let mut ready = Vec::new();
     for (k, i) in p.iter().enumerate() {
@@ -1615,7 +1597,7 @@ fn common_barriers(p: &[Inst], live: &[bool], starts: &[usize], len: usize) -> R
             "S_ENDPGM" | "S_TRAP" => {}
             n => {
                 if is_branch(n) {
-                    pred[target(p, starts, len, k)?].push(k);
+                    pred[target(p, layout, k)?].push(k);
                 }
                 if n != "S_BRANCH" {
                     pred[k + 1].push(k);
@@ -1929,7 +1911,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     if o.color_format == 6 || p.iter().any(|i| i.name() == "V_CVT_PKNORM_I16_F32") {
         validate_snorm(p, o)?;
     }
-    let (starts, len) = layout(p);
+    let layout = layout(p)?;
     let mut live = vec![o.workgroup.is_none(); p.len()];
     if o.workgroup.is_some() {
         let mut todo = vec![0usize];
@@ -1944,7 +1926,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 return unsupported(i, "unresolved register jump");
             }
             if is_branch(i.name()) {
-                todo.push(target(p, &starts, len, k)?);
+                todo.push(target(p, &layout, k)?);
             }
             if !matches!(i.name(), "S_BRANCH" | "S_ENDPGM" | "S_TRAP") {
                 todo.push(k + 1);
@@ -2063,7 +2045,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
         }
         let name = i.name();
         if is_branch(name) {
-            leader[target(p, &starts, len, k)?] = true;
+            leader[target(p, &layout, k)?] = true;
         }
         if ends_block(name) || (phases && name == "S_BARRIER") {
             leader[k + 1] = true;
@@ -2188,7 +2170,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let mut fixed = None;
     if let Some(g) = o.workgroup {
         if t.waves != Some(1) && phases {
-            fixed = common_barriers(p, &live, &starts, len)?;
+            fixed = common_barriers(p, &live, &layout)?;
         }
         if p.iter()
             .zip(&live)
@@ -2292,10 +2274,10 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     End::Stop
                 }
                 "S_CODE_END" => End::RanOff,
-                "S_BRANCH" => End::Jump(block_of(target(p, &starts, len, k)?)),
+                "S_BRANCH" => End::Jump(block_of(target(p, &layout, k)?)),
                 _ if is_branch(name) => {
                     let c = t.branch_cond(i)?;
-                    End::Cond(c, block_of(target(p, &starts, len, k)?))
+                    End::Cond(c, block_of(target(p, &layout, k)?))
                 }
                 _ => {
                     t.inst(i)?;

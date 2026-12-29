@@ -68,11 +68,11 @@ pub fn check_exports(p: &[Inst]) -> Res<()> {
             return unsupported(i, "vertex needs full POS0, PARAM0, PARAM1");
         }
     }
-    let (starts, len) = layout(p);
+    let layout = layout(p)?;
     for (k, i) in body.iter().enumerate() {
         let name = i.name();
         if matches!(name, "EXP" | "S_ENDPGM" | "S_CODE_END")
-            || is_branch(name) && target(p, &starts, len, k)? > body.len()
+            || is_branch(name) && target(p, &layout, k)? > body.len()
         {
             return unsupported(i, "vertex export bypass");
         }

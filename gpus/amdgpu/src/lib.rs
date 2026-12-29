@@ -11,6 +11,7 @@
 //! - [`gfx10_3`]: RDNA 2 (gfx1030), its table generated from AMD's
 //!   machine-readable ISA (see README.md and NOTICE).
 
+pub mod cfg;
 pub mod decode;
 pub mod disasm;
 pub mod gfx10_3;

@@ -4,6 +4,7 @@
 //! AMD's RDNA 2 ISA reference (chapter 12), written as a Rust reference
 //! model in the test or as a constant the page's functional examples give.
 
+mod cfg;
 mod common;
 mod coverage;
 mod gfx7;
