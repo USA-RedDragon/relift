@@ -348,8 +348,8 @@ static uint64_t output(audio_port *p, uint64_t data)
             p->playing = true;
         }
     }
-    if (!p->pad_speaker && !rl_orbis_is_ps5() && !rl_orbis_process_time_us(&p->last_output_us))
-        p->last_output_us = UINT64_MAX;
+    if (!p->pad_speaker && !rl_orbis_is_ps5())
+        p->last_output_us = rl_orbis_elapsed_us();
     p->submitted += p->frames;
     return p->frames;
 }
@@ -362,7 +362,7 @@ uint64_t h_sceAudioOutGetLastOutputTime(rl_orbis_call *k)
     bool pad = p->pad_speaker;
     uint64_t stamp = p->last_output_us;
     pthread_mutex_unlock(&p->lock);
-    if (pad || stamp == UINT64_MAX)
+    if (pad)
         rl_orbis_stop("orbis-audioout", "sceAudioOutGetLastOutputTime: port clock unavailable");
     if (!rl_orbis_guest_accessible(k->a[1], sizeof stamp, RL_VM_W) || !rl_orbis_write(k->a[1], &stamp, sizeof stamp))
         rl_orbis_stop("orbis-audioout", "sceAudioOutGetLastOutputTime: unwritable timestamp");

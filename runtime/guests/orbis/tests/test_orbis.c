@@ -13549,6 +13549,8 @@ static uint64_t ps4_audio_clock_entry(rl_ctx *c, uint8_t *mem)
             if (step == 1 || step == 2) {
                 CALL_SLOT(CLOCK_NOW, CODE + 3, CODE + 2);
                 lo = c->r[RL_X64_RAX];
+                rl_sleep_ns(UINT64_C(20000000));
+                lo += 15000;
                 if (step == 1) {
                     c->r[RL_X64_RDI] = port;
                     c->r[RL_X64_RSI] = TONE_PCM;
@@ -14439,16 +14441,19 @@ TEST(orbis_sce_elapsed_clocks_share_the_paused_guest_clock)
     uint64_t out = scratch();
     uint64_t tsc = H0("sceKernelReadTsc");
     uint64_t counter = H0("sceKernelGetProcessTimeCounter");
+    uint64_t first_us = H0("sceKernelGetProcessTime");
     uint64_t first = H2("sceKernelClockGettime", 4, out);
     uint64_t before = rl_orbis_ld64(out) * UINT64_C(1000000000) + rl_orbis_ld64(out + 8);
     uint64_t slept = H1("sceKernelUsleep", 2000);
     uint64_t still_tsc = H0("sceKernelReadTsc");
     uint64_t still_counter = H0("sceKernelGetProcessTimeCounter");
+    uint64_t still_us = H0("sceKernelGetProcessTime");
     uint64_t second = H2("sceKernelClockGettime", 4, out);
     uint64_t after = rl_orbis_ld64(out) * UINT64_C(1000000000) + rl_orbis_ld64(out + 8);
     g_test_time += UINT64_C(3000000);
     uint64_t resumed_tsc = H0("sceKernelReadTsc");
     uint64_t resumed_counter = H0("sceKernelGetProcessTimeCounter");
+    uint64_t resumed_us = H0("sceKernelGetProcessTime");
     g_test_time -= UINT64_C(3000000);
     rl_set_guest_clock(NULL);
     CHECK_EQ(slept, 0);
@@ -14456,6 +14461,9 @@ TEST(orbis_sce_elapsed_clocks_share_the_paused_guest_clock)
     CHECK_EQ(second, 0);
     CHECK_EQ(still_tsc, tsc);
     CHECK_EQ(still_counter, counter);
+    CHECK_EQ(first_us, 0);
+    CHECK_EQ(still_us, first_us);
+    CHECK_EQ(resumed_us, 3000);
     CHECK_EQ(after, before);
     CHECK_EQ(tsc, before);
     CHECK_EQ(counter, 0);
