@@ -366,7 +366,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xc2bdb774f2b259cdull, "sceAgcCbReleaseMem", h_sceAgcCbReleaseMem, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc2e0aba081a3b768ull, "open", h_open, NULL, RL_ORBIS_HLE_BOTH },
     { 0xc37058fad0048906ull, "sceVideoOutRegisterBuffers", h_sceVideoOutRegisterBuffers, "libSceVideoOut", RL_ORBIS_HLE_PS4 },
-    { 0xc373dd6924d2c061ull, "sceAudioOutOutputs", h_sceAudioOutOutputs, "libSceAudioOut", RL_ORBIS_HLE_PS5 },
+    { 0xc373dd6924d2c061ull, "sceAudioOutOutputs", h_sceAudioOutOutputs, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
     { 0xc38fddd27eb485daull, "sceAgcDcbSetUcRegisterDirect", h_sceAgcDcbSetUcRegisterDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc397dc086faddf58ull, "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes", h_sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xc3c1d59047973effull, "sceAgcDcbDispatchIndirectGetSize", h_sceAgcDcbDispatchIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },

@@ -12848,6 +12848,100 @@ static const rl_audio_backend g_pcm_backend = {
 };
 
 #ifndef _WIN32
+enum { TONE_INIT = SLOTS + 32, TONE_OPEN = SLOTS + 40, TONE_SINGLE = SLOTS + 48,
+       TONE_BATCH = SLOTS + 56, TONE_CLOSE = SLOTS + 64, TONE_DESC = DATA + 0x800, TONE_PCM = DATA + 0x1000 };
+static unsigned tone_mode;
+
+static uint64_t ps4_tone_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_pcm_output.b = &g_pcm_backend;
+    g_pcm_frames = g_pcm_pauses = g_pcm_closes = g_pcm_backlog = 0;
+    rl_audio_set_backend(&g_pcm_backend);
+    CALL_SLOT(TONE_INIT, CODE + 1, CODE);
+    if (c->r[RL_X64_RAX])
+        return 80;
+    c->r[RL_X64_RDI] = 255;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = 512;
+    c->r[RL_X64_R8] = 48000;
+    c->r[RL_X64_R9] = 1;
+    CALL_SLOT(TONE_OPEN, CODE + 2, CODE + 1);
+    uint32_t port = (uint32_t)c->r[RL_X64_RAX];
+    if ((int32_t)port <= 0)
+        return 81;
+    int16_t tone[1024];
+    for (int i = 0; i < 512; ++i) {
+        int phase = i % 64;
+        int sample = ((phase < 32 ? phase : 64 - phase) - 16) * 512;
+        tone[2 * i] = (int16_t)sample;
+        tone[2 * i + 1] = (int16_t)(-sample / 2);
+    }
+    if (!rl_orbis_write(TONE_PCM, tone, sizeof tone))
+        return 82;
+    c->r[RL_X64_RDI] = port;
+    c->r[RL_X64_RSI] = TONE_PCM;
+    CALL_SLOT(TONE_SINGLE, CODE + 3, CODE + 2);
+    if (c->r[RL_X64_RAX] != 512 || g_pcm_frames != 512 || memcmp(g_pcm, tone, sizeof tone))
+        return 83;
+    rl_st32(mem, TONE_DESC, tone_mode == 4 ? 0 : port);
+    rl_st32(mem, TONE_DESC + 4, 0xdeadbeef);
+    rl_st64(mem, TONE_DESC + 8, tone_mode == 3 ? 0 : TONE_PCM);
+    c->r[RL_X64_RDI] = TONE_DESC;
+    c->r[RL_X64_RSI] = tone_mode == 1 ? 0 : tone_mode == 2 ? 2 : 1;
+    CALL_SLOT(TONE_BATCH, CODE + 4, CODE + 3);
+    if (c->r[RL_X64_RAX] != 512 || g_pcm_frames != 1024 || g_pcm_pauses != 1 ||
+        memcmp(g_pcm + 1024, tone, sizeof tone) || rl_ld32(mem, TONE_DESC) != port ||
+        rl_ld32(mem, TONE_DESC + 4) != 0xdeadbeef || rl_ld64(mem, TONE_DESC + 8) != TONE_PCM)
+        return 84;
+    c->r[RL_X64_RDI] = port;
+    CALL_SLOT(TONE_CLOSE, CODE + 5, CODE + 4);
+    if (c->r[RL_X64_RAX] || g_pcm_closes != 1)
+        return 85;
+    rl_audio_set_backend(NULL);
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 6, CODE + 5);
+    return rl_guest_fatal(c, "test-audio", "_exit returned");
+}
+
+static int ps4_tone_child(void *arg)
+{
+    tone_mode = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const char *nids[] = { "JfEPXVxhFqA", "ekNvsT22rsY", "QOQtbeDqsT4", "w3PdaSTSwGE", "s1--uE9mBFw" };
+    rl_orbis_import imports[6];
+    for (unsigned i = 0; i < 5; ++i) {
+        uint64_t nid;
+        if (!rl_orbis_nid_parse(nids[i], &nid))
+            return 86;
+        imports[i] = (rl_orbis_import){ TONE_INIT + 8 * i, nid, "libSceAudioOut", "libSceAudioOut" };
+    }
+    imports[5] = (rl_orbis_import){ SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program program = make_program(segs, imports, 6, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, ps4_tone_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps4_audioout_tone_through_scalar_and_single_descriptor_imports)
+{
+    const char *stops[] = { NULL, "unsupported descriptor count", "unsupported descriptor count",
+                            "unreadable descriptor or null PCM", "invalid or closing port" };
+    for (unsigned i = 0; i < sizeof stops / sizeof stops[0]; ++i) {
+        char out[8192];
+        int rc = in_child(ps4_tone_child, &i, out, sizeof out);
+        if (rc != (i ? 70 : 43))
+            fputs(out, stderr);
+        CHECK_EQ(rc, i ? 70 : 43);
+        if (i) {
+            CHECK(strstr(out, "sceAudioOutOutputs:") != NULL);
+            CHECK(strstr(out, stops[i]) != NULL);
+        }
+    }
+}
+
 static bool g_audio_close_probe;
 static bool g_audio_batch_probe;
 static uint32_t g_audio_pending_polls;
@@ -12885,7 +12979,7 @@ static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
         if (g_audio_batch_probe) {
             uint64_t nid = table_nid("sceAudioOutOutputs");
             const rl_orbis_hle *h = rl_orbis_hle_find(nid);
-            if (!h || h->profiles != RL_ORBIS_HLE_PS5 || !h->library || strcmp(h->library, "libSceAudioOut"))
+            if (!h || h->profiles != RL_ORBIS_HLE_BOTH || !h->library || strcmp(h->library, "libSceAudioOut"))
                 return rl_guest_fatal(c, "test-audio", "missing PS5 AudioOutOutputs batch export");
             const uint64_t batch[] = {port | UINT64_C(0xdeadbeef00000000), DATA + 0x1000};
             if (!rl_orbis_write(DATA + 0x1800, batch, sizeof batch))
