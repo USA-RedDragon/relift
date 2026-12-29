@@ -91,6 +91,8 @@ uint64_t rl_orbis_fail(int e)
 
 uint64_t rl_orbis_fail_host(int host_errno) { return rl_orbis_fail(rl_orbis_errno_from_host(host_errno)); }
 
+static void pipe_mark_closed(void *data);
+
 static fd_slot take_slot(int fd)
 {
     fd_slot s = g_fds[fd];
@@ -101,6 +103,8 @@ static fd_slot take_slot(int fd)
                 s.drop = NULL;
                 break;
             }
+    if (s.pipe && s.drop)
+        pipe_mark_closed(s.data);
     return s;
 }
 
@@ -416,18 +420,79 @@ typedef struct orbis_pipe_end {
 struct orbis_pipe {
     orbis_pipe_end ends[2];
     atomic_uint refs;
-    atomic_bool closed[2];
+    bool closed[2];
     size_t used[2];
     uint8_t bytes[2][PIPE_QUEUE_BYTES];
 };
 
-static void drop_pipe_end(void *data)
+static rl_orbis_pipe_watch *g_pipe_watches;
+
+static void pipe_changed(void)
+{
+    for (rl_orbis_pipe_watch *watch = g_pipe_watches; watch; watch = watch->next)
+        watch->notify(watch->userdata);
+}
+
+static void pipe_mark_closed(void *data)
 {
     const orbis_pipe_end *end = data;
+    end->pair->closed[end->side] = true;
+    pipe_changed();
+}
+
+void rl_orbis_pipe_watch_set(rl_orbis_pipe_watch *watch, bool enable)
+{
+    pthread_mutex_lock(&g_lock);
+    if (enable) {
+        watch->next = g_pipe_watches;
+        g_pipe_watches = watch;
+    } else {
+        rl_orbis_pipe_watch **p = &g_pipe_watches;
+        while (*p && *p != watch)
+            p = &(*p)->next;
+        if (*p)
+            *p = watch->next;
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+void rl_orbis_pipe_put(void *data)
+{
+    if (!data)
+        return;
+    const orbis_pipe_end *end = data;
     orbis_pipe *pair = end->pair;
-    atomic_store_explicit(&pair->closed[end->side], true, memory_order_release);
     if (atomic_fetch_sub_explicit(&pair->refs, 1, memory_order_acq_rel) == 1)
         free(pair);
+}
+
+void *rl_orbis_pipe_pin(int fd)
+{
+    if (fd < 0 || fd >= MAX_FDS)
+        return NULL;
+    pthread_mutex_lock(&g_lock);
+    orbis_pipe_end *end = g_fds[fd].used && g_fds[fd].pipe ? g_fds[fd].data : NULL;
+    if (end)
+        atomic_fetch_add_explicit(&end->pair->refs, 1, memory_order_relaxed);
+    pthread_mutex_unlock(&g_lock);
+    return end;
+}
+
+unsigned rl_orbis_pipe_ready(const void *data)
+{
+    const orbis_pipe_end *end = data;
+    const orbis_pipe *pair = end->pair;
+    const unsigned peer = end->side ^ 1;
+    unsigned ready = 0;
+    pthread_mutex_lock(&g_lock);
+    if (pair->used[end->side])
+        ready |= RL_ORBIS_PIPE_READ;
+    if (pair->closed[peer])
+        ready |= RL_ORBIS_PIPE_EOF | RL_ORBIS_PIPE_WRITE;
+    else if (PIPE_QUEUE_BYTES - pair->used[peer] >= PIPE_ATOMIC)
+        ready |= RL_ORBIS_PIPE_WRITE;
+    pthread_mutex_unlock(&g_lock);
+    return ready;
 }
 
 const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
@@ -458,9 +523,8 @@ const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
             atomic_init(&pair->refs, 2);
             for (unsigned i = 0; i < 2; ++i) {
                 pair->ends[i] = (orbis_pipe_end){ .pair = pair, .side = i, .status = FB_O_NONBLOCK };
-                atomic_init(&pair->closed[i], false);
                 g_fds[fd[i]] = (fd_slot){ .host = -1, .used = true, .cloexec = (flags & FB_O_CLOEXEC) != 0,
-                                          .pipe = true, .data = &pair->ends[i], .drop = drop_pipe_end };
+                                          .pipe = true, .data = &pair->ends[i], .drop = rl_orbis_pipe_put };
             }
             *result = 0;
         }
@@ -485,7 +549,7 @@ static bool pipe_transfer(const rl_orbis_call *k, bool output, bool vector, bool
     const uint64_t addr = k->a[1], requested = k->a[2];
     size_t *used = &pair->used[queue];
     uint8_t *bytes = pair->bytes[queue];
-    const bool closed = atomic_load_explicit(&pair->closed[peer], memory_order_acquire);
+    const bool closed = pair->closed[peer];
     const char *stop = NULL;
     *result = 0;
     if (positional) {
@@ -504,6 +568,7 @@ static bool pipe_transfer(const rl_orbis_call *k, bool output, bool vector, bool
             *result = -RL_ORBIS_EFAULT;
         } else {
             *used += (size_t)requested;
+            pipe_changed();
             *result = (int64_t)requested;
         }
     } else if (requested) {
@@ -518,6 +583,7 @@ static bool pipe_transfer(const rl_orbis_call *k, bool output, bool vector, bool
         } else {
             *used -= n;
             memmove(bytes, bytes + n, *used);
+            pipe_changed();
             *result = (int64_t)n;
         }
     }

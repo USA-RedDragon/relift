@@ -212,6 +212,83 @@ static int host_wait(struct pollfd *host, nfds_t n, wait_time t)
     return result;
 }
 
+typedef struct pipe_probe {
+    void *end;
+    uint16_t events, revents;
+} pipe_probe;
+
+static int scan_pipes(pipe_probe *pipes, nfds_t n, bool selecting)
+{
+    int count = 0;
+    for (nfds_t i = 0; i < n; ++i) {
+        pipe_probe *p = &pipes[i];
+        if (!p->end)
+            continue;
+        const unsigned ready = rl_orbis_pipe_ready(p->end);
+        const bool eof = (ready & RL_ORBIS_PIPE_EOF) && !(p->events & BSD_INIGNEOF);
+        const bool report_hup = eof && (!selecting || (p->events & (BSD_RDNORM | BSD_OUT)));
+        uint16_t flags = report_hup ? BSD_HUP : 0;
+        if (eof || (ready & RL_ORBIS_PIPE_READ))
+            flags |= p->events & (BSD_IN | BSD_RDNORM);
+        if ((!eof || selecting) && (ready & RL_ORBIS_PIPE_WRITE))
+            flags |= p->events & BSD_OUT;
+        p->revents = flags;
+        count += flags != 0;
+    }
+    return count;
+}
+
+static int descriptor_wait(struct pollfd *host, pipe_probe *pipes, nfds_t n, wait_time t, bool selecting)
+{
+    nfds_t i = 0;
+    while (i < n && !pipes[i].end)
+        ++i;
+    if (i == n)
+        return host_wait(host, n, t);
+    if (wait_expired(t)) {
+        const int ready = scan_pipes(pipes, n, selecting);
+        const int host_ready = ready ? host_poll(host, n, t) : host_wait(host, n, t);
+        return host_ready < 0 ? host_ready : host_ready + ready;
+    }
+    int fd[2];
+    int result = wake_pipe(fd);
+    if (result)
+        return result;
+    host[n] = (struct pollfd){ .fd = fd[0], .events = POLLIN };
+    rl_orbis_pipe_watch watch = { .notify = notify_wait, .userdata = &fd[1] };
+    rl_orbis_pipe_watch_set(&watch, true);
+    for (;;) {
+        const int pipe_count = scan_pipes(pipes, n, selecting);
+        if (pipe_count) {
+            const wait_time now = { .start = rl_clock_ns() };
+            result = host_poll(host, n, now);
+            if (result == -RL_ORBIS_EINTR)
+                continue;
+            if (result >= 0)
+                result += pipe_count;
+            break;
+        }
+        result = host_wait(host, n + 1, t);
+        if (result < 0)
+            break;
+        if (result && host[n].revents) {
+            uint8_t bytes[128];
+            ssize_t got;
+            do {
+                got = read(fd[0], bytes, sizeof bytes);
+            } while (got < 0 && errno == EINTR);
+            --result;
+        }
+        result += scan_pipes(pipes, n, selecting);
+        if (result || wait_expired(t))
+            break;
+    }
+    rl_orbis_pipe_watch_set(&watch, false);
+    close(fd[0]);
+    close(fd[1]);
+    return result;
+}
+
 static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t, const char *api)
 {
     if (!n) {
@@ -220,11 +297,12 @@ static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t, const char *
         return host_wait(&wake, 0, t);
     }
     guest_pollfd *guest = malloc(n * sizeof *guest);
-    struct pollfd *host = malloc((n + 1) * sizeof *host);
+    struct pollfd *host = malloc((n + 2) * sizeof *host);
+    pipe_probe *pipes = calloc(n, sizeof *pipes);
     int result = -RL_ORBIS_ENOMEM;
     uint32_t pinned = 0;
     bool invalid = false;
-    if (!guest || !host)
+    if (!guest || !host || !pipes)
         goto done;
     if (!rl_orbis_read(addr, guest, n * sizeof *guest)) {
         result = -RL_ORBIS_EFAULT;
@@ -237,7 +315,9 @@ static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t, const char *
             goto done;
         }
         int fd = -1;
-        if (guest[i].fd >= 0) {
+        if (guest[i].fd >= 0)
+            pipes[i] = (pipe_probe){ .end = rl_orbis_pipe_pin(guest[i].fd), .events = guest[i].events };
+        if (guest[i].fd >= 0 && !pipes[i].end) {
             if (guest[i].events & BSD_INIGNEOF) {
                 result = -RL_ORBIS_EOPNOTSUPP;
                 goto done;
@@ -258,12 +338,13 @@ static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t, const char *
     if (invalid)
         t = (wait_time){0};
     t.start = rl_clock_ns();
-    result = host_wait(host, n, t);
+    result = descriptor_wait(host, pipes, n, t, false);
     if (result < 0)
         goto done;
     result = 0;
     for (uint32_t i = 0; i < n; ++i) {
-        const uint16_t revents = host[i].fd == -2 ? BSD_NVAL : poll_revents(host[i].revents, guest[i].events);
+        const uint16_t revents = pipes[i].end ? pipes[i].revents :
+                                 host[i].fd == -2 ? BSD_NVAL : poll_revents(host[i].revents, guest[i].events);
         if (!rl_orbis_write(addr + i * sizeof *guest + offsetof(guest_pollfd, revents), &revents, sizeof revents)) {
             result = -RL_ORBIS_EFAULT;
             goto done;
@@ -271,9 +352,12 @@ static int poll_descriptors(uint64_t addr, uint32_t n, wait_time t, const char *
         result += revents != 0;
     }
 done:
-    for (uint32_t i = 0; i < pinned; ++i)
+    for (uint32_t i = 0; i < pinned; ++i) {
         if (host[i].fd >= 0)
             close(host[i].fd);
+        rl_orbis_pipe_put(pipes[i].end);
+    }
+    free(pipes);
     free(host);
     free(guest);
     return result;
@@ -330,10 +414,11 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
         return host_wait(&wake, 0, t);
     const size_t width = ((size_t)span + 63) / 64 * 8;
     uint8_t *in = calloc(3, width), *out = calloc(3, width);
-    struct pollfd *host = malloc(((size_t)span + 1) * sizeof *host);
+    struct pollfd *host = malloc(((size_t)span + 2) * sizeof *host);
+    pipe_probe *pipes = calloc((size_t)span, sizeof *pipes);
     int result = -RL_ORBIS_ENOMEM;
     int pinned = 0;
-    if (!in || !out || !host)
+    if (!in || !out || !host || !pipes)
         goto done;
     for (int i = 0; i < 3; ++i)
         if (addr[i] && (!rl_orbis_read(addr[i], in + i * width, width) ||
@@ -342,14 +427,20 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
             goto done;
         }
     static const short events[] = { POLLIN | POLLRDNORM, POLLOUT | POLLWRNORM, POLLPRI | POLLRDBAND };
+    static const uint16_t pipe_events[] = { BSD_RDNORM, BSD_OUT, BSD_RDBAND };
     for (int fd = 0; fd < span; ++fd) {
         short wanted = 0;
+        uint16_t pipe_wanted = 0;
         const unsigned bit = 1u << (fd % 8);
         for (int i = 0; i < 3; ++i)
-            if (in[i * width + fd / 8] & bit)
+            if (in[i * width + fd / 8] & bit) {
                 wanted |= events[i];
-        const int ref = wanted ? rl_orbis_fd_dup(fd, "select") : -1;
-        if (wanted && ref < 0) {
+                pipe_wanted |= pipe_events[i];
+            }
+        if (wanted)
+            pipes[fd] = (pipe_probe){ .end = rl_orbis_pipe_pin(fd), .events = pipe_wanted };
+        const int ref = wanted && !pipes[fd].end ? rl_orbis_fd_dup(fd, "select") : -1;
+        if (wanted && ref < 0 && !pipes[fd].end) {
             result = -rl_orbis_errno_from_host(errno);
             goto done;
         }
@@ -358,14 +449,16 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
     }
     t.start = rl_clock_ns();
     for (;;) {
-        result = host_wait(host, (nfds_t)span, t);
+        result = descriptor_wait(host, pipes, (nfds_t)span, t, true);
         if (result < 0)
             goto done;
         if (!result)
             break;
         result = 0;
         for (int fd = 0; fd < span; ++fd) {
-            const short got = host[fd].revents;
+            const uint16_t pipe_result = pipes[fd].revents;
+            const short got = pipes[fd].end ? poll_events(pipe_result) | ((pipe_result & BSD_HUP) ? POLLHUP : 0) :
+                              host[fd].revents;
             if (got & POLLNVAL) {
                 result = -RL_ORBIS_EBADF;
                 goto done;
@@ -383,7 +476,7 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
                     ready = true;
                 }
             }
-            if (!ready) {
+            if (!ready && host[fd].fd >= 0) {
                 close(host[fd].fd);
                 host[fd].fd = -1;
             }
@@ -397,9 +490,12 @@ static int select_descriptors(int nd, const uint64_t addr[3], wait_time t)
             goto done;
         }
 done:
-    for (int i = 0; i < pinned; ++i)
+    for (int i = 0; i < pinned; ++i) {
         if (host[i].fd >= 0)
             close(host[i].fd);
+        rl_orbis_pipe_put(pipes[i].end);
+    }
+    free(pipes);
     free(host);
     free(out);
     free(in);

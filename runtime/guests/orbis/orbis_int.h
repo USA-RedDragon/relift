@@ -41,6 +41,17 @@ const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
 const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result);
+
+enum { RL_ORBIS_PIPE_READ = 1, RL_ORBIS_PIPE_WRITE = 2, RL_ORBIS_PIPE_EOF = 4 };
+typedef struct rl_orbis_pipe_watch {
+    struct rl_orbis_pipe_watch *next;
+    void (*notify)(void *);
+    void *userdata;
+} rl_orbis_pipe_watch;
+void *rl_orbis_pipe_pin(int fd);
+void rl_orbis_pipe_put(void *end);
+unsigned rl_orbis_pipe_ready(const void *end);
+void rl_orbis_pipe_watch_set(rl_orbis_pipe_watch *watch, bool enable);
 int64_t rl_orbis_sys_ksem(rl_orbis_call *k, uint32_t nr);
 unsigned rl_orbis_ksem_waiters(int fd);
 typedef struct rl_orbis_ksem_stat {

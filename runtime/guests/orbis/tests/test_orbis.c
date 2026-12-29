@@ -9718,7 +9718,6 @@ static void raw_pipe_named_stop(uint32_t nr, const char *name)
 }
 
 TEST(orbis_ps5_pipe_fstat_stops_by_name) { raw_pipe_named_stop(189, "fstat:"); }
-TEST(orbis_ps5_pipe_poll_stops_by_name) { raw_pipe_named_stop(209, "poll:"); }
 TEST(orbis_ps5_pipe_fcntl_stops_by_command) { raw_pipe_named_stop(92, "fcntl: pipe command 5"); }
 
 #endif
@@ -15238,6 +15237,121 @@ static int raw_vm_call(uint32_t nr, const uint64_t args[6])
     g_c->cf = 1;
     return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL);
 }
+
+#ifndef _WIN32
+TEST(orbis_ps5_pipe_poll_read_write_hup)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), fds_out = p + 32, data = p + 64;
+    CHECK(raw_io_result(687, fds_out, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(fds_out, fd, sizeof fd));
+    uint32_t pollfd[2] = { fd[0], 5 };
+    CHECK(rl_orbis_write(p, pollfd, sizeof pollfd));
+    CHECK(raw_io_result(209, p, 1, 0, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 4);
+    CHECK(rl_orbis_write(data, "x", 1));
+    CHECK(raw_io_result(4, fd[1], data, 1, 0, 1));
+    CHECK(raw_io_result(209, p, 1, 0, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 5);
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(raw_io_result(209, p, 1, 0, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 0x11);
+    CHECK(raw_io_result(3, fd[0], data, 1, 0, 1));
+    CHECK(raw_io_result(209, p, 1, 0, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 0x11);
+    pollfd[1] = 0x2001;
+    CHECK(rl_orbis_write(p, pollfd, sizeof pollfd));
+    CHECK(raw_io_result(209, p, 1, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 0);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_pipe_select_read_write_exception)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), fds_out = p + 32, timeout = p + 64, data = p + 96;
+    CHECK(raw_io_result(687, fds_out, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(fds_out, fd, sizeof fd));
+    CHECK(fd[0] < 64);
+    const uint64_t bit = UINT64_C(1) << fd[0], sets[3] = { bit, bit, bit }, zero[2] = { 0, 0 };
+    const uint64_t args[6] = { fd[0] + 1, p, p + 8, p + 16, timeout };
+    CHECK(rl_orbis_write(timeout, zero, sizeof zero));
+    CHECK(rl_orbis_write(p, sets, sizeof sets));
+    CHECK_EQ(raw_vm_call(93, args), RL_OK);
+    CHECK(!g_c->cf);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 1);
+    CHECK_EQ(rl_orbis_ld64(p), 0);
+    CHECK_EQ(rl_orbis_ld64(p + 8), bit);
+    CHECK_EQ(rl_orbis_ld64(p + 16), 0);
+    CHECK(rl_orbis_write(data, "x", 1));
+    CHECK(raw_io_result(4, fd[1], data, 1, 0, 1));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    CHECK(rl_orbis_write(p, sets, sizeof sets));
+    CHECK_EQ(raw_vm_call(93, args), RL_OK);
+    CHECK(!g_c->cf);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 2);
+    CHECK_EQ(rl_orbis_ld64(p), bit);
+    CHECK_EQ(rl_orbis_ld64(p + 8), bit);
+    CHECK_EQ(rl_orbis_ld64(p + 16), 0);
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+static void *pipe_readiness_producer(void *arg)
+{
+    rl_orbis_call *call = arg;
+    rl_sleep_ns(30000000);
+    return (void *)(uintptr_t)(rl_orbis_sys_transfer(call, true, false, false) == 1);
+}
+
+TEST(orbis_ps5_pipe_readiness_mixes_host_and_guest)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), fds_out = p + 32, timeout = p + 64, data = p + 96;
+    CHECK(raw_io_result(687, fds_out, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(fds_out, fd, sizeof fd));
+    int h[2];
+    CHECK_EQ(pipe(h), 0);
+    const int host = rl_orbis_fd_install(h[0], false, NULL, NULL);
+    CHECK(host >= 3 && host < 64 && fd[0] < 64);
+    const uint32_t pollfds[4] = { (uint32_t)host, 1, fd[0], 1 };
+    CHECK(rl_orbis_write(p, pollfds, sizeof pollfds));
+    CHECK(rl_orbis_write(data, "a", 1));
+    rl_orbis_call producer = { .a = { fd[1], data, 1 } };
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, pipe_readiness_producer, &producer), 0);
+    const uint64_t start = rl_clock_ns();
+    const bool ready = raw_io_result(209, p, 2, 2000, 0, 1);
+    const uint64_t elapsed = rl_clock_ns() - start;
+    void *worked;
+    CHECK_EQ(pthread_join(worker, &worked), 0);
+    CHECK_EQ((uintptr_t)worked, 1);
+    CHECK(ready);
+    CHECK(elapsed < UINT64_C(1500000000));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 8) >> 48, 1);
+    CHECK_EQ(write(h[1], "b", 1), 1);
+    CHECK(raw_io_result(209, p, 2, 0, 0, 2));
+    CHECK_EQ(rl_orbis_ld64(p) >> 48, 1);
+    CHECK_EQ(rl_orbis_ld64(p + 8) >> 48, 1);
+    const uint64_t mask = (UINT64_C(1) << host) | (UINT64_C(1) << fd[0]), zero[2] = { 0, 0 };
+    const uint64_t args[6] = { (uint64_t)host + 1, p, 0, 0, timeout };
+    CHECK(rl_orbis_write(p, &mask, sizeof mask));
+    CHECK(rl_orbis_write(timeout, zero, sizeof zero));
+    CHECK_EQ(raw_vm_call(93, args), RL_OK);
+    CHECK(!g_c->cf);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 2);
+    CHECK_EQ(rl_orbis_ld64(p), mask);
+    CHECK_EQ(close(h[1]), 0);
+    CHECK_EQ(rl_orbis_fd_close(host), 0);
+    CHECK_EQ(rl_orbis_fd_close((int)fd[0]), 0);
+    CHECK_EQ(rl_orbis_fd_close((int)fd[1]), 0);
+}
+#endif
 
 static void raw_vm_mapping_contract(bool ps5)
 {
