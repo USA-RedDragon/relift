@@ -401,6 +401,9 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
     };
     let mut sampled = false;
     let mut channels = 0u32;
+    let curve = body.iter().any(|i| i.name() == "V_CMPX_NLE_F32");
+    let mut saved = None;
+    let mut literals = 0u128;
     for (index, i) in body.iter().enumerate() {
         let w = i.raw[0];
         let source = w & 511;
@@ -422,7 +425,8 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
                 let xy = i.raw[1] & 255;
                 let rgba = (i.raw[1] >> 8 & 255) as usize;
                 if xy == 255
-                    || !(2..=252).contains(&rgba)
+                    || rgba > 252
+                    || (!curve && rgba < 2)
                     || state.require(xy)? != Value::Center(4)
                     || state.require(xy + 1)? != Value::Center(5)
                 {
@@ -437,6 +441,57 @@ pub(super) fn prove_inline_sampler(body: &[Inst], users: u32) -> Result<(), Stri
                         *value = Value::Ready;
                     }
                 }
+            }
+            "S_MOV_B32" if curve && w & 255 == 255 && (w >> 16 & 127) < 106 => {
+                literals |= 1 << (w >> 16 & 127)
+            }
+            "S_MOV_B64"
+                if curve
+                    && w == 0xbeea047e
+                    && sampled
+                    && channels == 0x3f
+                    && !state.values.contains(&Value::Pending) => {}
+            "S_MOV_B64" if curve && w == 0xbefe046a => {
+                let old: State = saved.take().ok_or("pixel curve without compare")?;
+                for (v, prior) in state.values.iter_mut().zip(old.values) {
+                    if *v != prior && !matches!(prior, Value::Ready | Value::Center(_)) {
+                        *v = Value::Undefined;
+                    }
+                }
+                literals = old.scalars;
+            }
+            "V_CMPX_NLE_F32" if curve => {
+                for (select, reg) in [("S0", "VSRC0"), ("S1", "VSRC1")] {
+                    let r = i.field(reg).ok_or("pixel curve compare source")?;
+                    if i.field(select) == Some(0) {
+                        state.require(r)?;
+                    } else if r >= 106 || literals & (1 << r) == 0 {
+                        return Err("pixel curve missing scalar".into());
+                    }
+                }
+                state.scalars = literals;
+                saved = Some(state);
+            }
+            "S_CBRANCH_EXECZ" if saved.is_some() => (),
+            "V_LOG_F32" | "V_EXP_F32" if saved.is_some() && source >= 256 => {
+                state.require(source - 256)?;
+                state.values[dst] = Value::Ready;
+            }
+            "V_MADAK_F32" if saved.is_some() && source < 106 && literals & (1 << source) != 0 => {
+                state.require(second)?;
+                state.values[dst] = Value::Ready;
+            }
+            "V_MUL_F32"
+                if curve
+                    && source == 255
+                    && i.words() == 2
+                    && i.encoding().name == "VOP2_INST_LITERAL" =>
+            {
+                state.require(second)?;
+                if state.values[dst] == Value::Pending {
+                    return Err("pixel curve pending write".into());
+                }
+                state.values[dst] = Value::Ready;
             }
             "V_MUL_F32" | "V_CVT_PKRTZ_F16_F32"
                 if source >= 256 && i.words() == 1 && i.encoding().name == "ENC_VOP2" =>

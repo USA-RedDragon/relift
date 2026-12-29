@@ -1019,6 +1019,61 @@ const INLINE_SAMPLER: [u32; 38] = [
     0xbefe040e, 0x5e001b0c, 0x5e021f0e, 0xf8001c0f, 0xffff0100, 0xbf810000,
 ];
 
+fn inline_curve() -> Vec<u32> {
+    let mut words = INLINE_SAMPLER[..33].to_vec();
+    words[7] = 0xbe8804ff;
+    words.push(0xbeea047e);
+    for v in 12..15 {
+        words.extend([
+            0xbe9803ff,
+            0x3f000000,
+            0x100000ff | (16 << 17) | (v << 9),
+            0x3f000000,
+            0x7c3800f9 | (v << 9),
+            0x06860018,
+            0xbf880008,
+            0x7e004f00 | (17 << 17) | v,
+            0xbe9903ff,
+            0x3f800000,
+            0x100000ff | (17 << 17) | (17 << 9),
+            0x40000000,
+            0x7e004b11 | (17 << 17),
+            0x42000019 | (v << 17) | (17 << 9),
+            0x3e000000,
+            0xbefe046a,
+        ]);
+    }
+    words.extend_from_slice(&INLINE_SAMPLER[33..]);
+    let literal = words.drain(34..36).collect::<Vec<_>>();
+    words.splice(12..12, literal);
+    let vcc = words.remove(35);
+    let exec = words.remove(34);
+    words.insert(29, vcc);
+    words.insert(words.len() - 3, exec);
+    words
+}
+
+#[test]
+fn inline_curve_projects_three_execz_regions() {
+    let words = inline_curve();
+    let catalog = inline_catalog(&words).unwrap();
+    let (variant, (_, spv)) = catalog.entries.first_key_value().unwrap();
+    assert!(variant.indirect.is_some());
+    assert_eq!(spv.iter().filter(|&&w| w == 0x50057).count(), 1);
+    for (k, bad) in [
+        (30, 0xbf800000),
+        (words.len() - 4, 0xbefe040c),
+        (29, 0xbe92047e),
+        (39, 0xbf880007),
+        (40, 0x7e224f55),
+        (48, 0xbefe040e),
+    ] {
+        let mut changed = words.clone();
+        changed[k] = bad;
+        assert!(inline_catalog(&changed).is_err(), "mutation {k}");
+    }
+}
+
 fn inline_catalog(words: &[u32]) -> Result<Catalog, String> {
     catalog_inputs(words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2])
 }

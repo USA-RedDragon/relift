@@ -152,6 +152,31 @@ fn load(i: &Inst, users: u32, words: u32, op: u32) -> Result<(u32, u32, u32, u32
     Ok((dst, (w & 63) * 2, extra & 0xfffff, extra >> 25))
 }
 
+fn curve_suffix(program: &[Inst], saved: usize, vcc: Inst) -> Result<Vec<Inst>, String> {
+    let reject = || "pixel inline sampler unproved EXECZ curve".to_string();
+    let (ops, tail) = program
+        .split_at_checked(program.len().checked_sub(3).ok_or_else(reject)?)
+        .ok_or_else(reject)?;
+    if tail[0].raw[0] != 0xbefe0400 | saved as u32
+        || tail[1].name() != "EXP"
+        || tail[2].name() != "S_ENDPGM"
+        || ops.iter().any(|i| {
+            i.name() == "S_MOV_B32"
+                && (saved..saved + 2).contains(&((i.raw[0] >> 16 & 127) as usize))
+        })
+        || ops.iter().filter(|i| i.name() == "V_CMPX_NLE_F32").count() != 3
+    {
+        return Err(reject());
+    }
+    let mut suffix = vec![vcc];
+    suffix.extend_from_slice(ops);
+    suffix.extend_from_slice(&tail[1..]);
+    if !relift_gpu_amdgpu::lower::pixel_curve_lane_local(&suffix) {
+        return Err(reject());
+    }
+    Ok(suffix)
+}
+
 /// A direct image load and constant sampler may be snapshotted outside
 /// the shader only when every removed scalar or EXEC effect is private.
 pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
@@ -165,7 +190,29 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
     let mut primitive = false;
     let mut body = Vec::new();
     let reject = |why: &str| format!("pixel inline sampler {why}");
-    for i in program {
+    let curve = program.iter().any(|i| i.name() == "V_CMPX_NLE_F32");
+    let mut vcc = None;
+    let mut literal = None;
+    for (index, i) in program.iter().enumerate() {
+        if curve
+            && i.raw[0] == 0xbeea047e
+            && sampler.is_some()
+            && whole
+            && vcc.is_none()
+            && saved != Some(106)
+        {
+            vcc = Some(*i);
+            continue;
+        }
+        if i.name() == "V_CMPX_NLE_F32" && whole {
+            body.extend(curve_suffix(
+                &program[index..],
+                saved.ok_or_else(|| reject("missing EXEC"))?,
+                vcc.ok_or_else(|| reject("missing VCC"))?,
+            )?);
+            whole = false;
+            break;
+        }
         let [w, source, ..] = i.raw;
         let dst = (w >> 16 & 127) as usize;
         let src = w & 255;
@@ -215,7 +262,11 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
                 whole = true;
             }
             "S_MOV_B64"
-                if dst == 126 && whole && sampler.is_some() && saved == Some(src as usize) =>
+                if dst == 126
+                    && whole
+                    && !curve
+                    && sampler.is_some()
+                    && saved == Some(src as usize) =>
             {
                 whole = false
             }
@@ -225,6 +276,15 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
                 }
                 primitive = true;
                 body.push(*i);
+            }
+            "S_MOV_B32"
+                if curve
+                    && sampler.is_some()
+                    && src == 255
+                    && dst < 106
+                    && (!whole || saved.is_some_and(|s| dst != s && dst != s + 1)) =>
+            {
+                body.push(*i)
             }
             "S_MOV_B32" | "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if sampler.is_none() => {
                 let wide = i.name() == "S_MOV_B64";
@@ -262,6 +322,14 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
                 if wide && hi.is_none() {
                     return Err(reject("64-bit scalar input is not constant"));
                 }
+                if curve
+                    && i.name() == "S_MOV_B32"
+                    && src == 255
+                    && literal.replace((dst, *i)).is_some()
+                {
+                    return Err(reject("multiple pre-sample literals"));
+                }
+
                 constants[dst] = Some(lo);
                 if wide {
                     constants[dst + 1] = hi;
@@ -285,6 +353,12 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
                 let [Some(a), Some(b), Some(c), Some(d)] = constants[samp..samp + 4] else {
                     return Err(reject("incomplete constant sampler"));
                 };
+                if let Some((s, op)) = literal {
+                    if constants[s] != Some(op.raw[1]) {
+                        return Err(reject("overwritten pre-sample literal"));
+                    }
+                    body.push(op);
+                }
                 sampler = Some([a, b, c, d]);
                 let mut normalized = *i;
                 normalized.raw[1] = source & 0xffff | 0x00400000;

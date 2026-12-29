@@ -668,7 +668,11 @@ impl Tx {
             }
             "V_LOG_F32"
                 if i.isa == crate::Isa::Ps5
-                    && (self.kat || self.waves.is_some() || self.quad || self.discard)
+                    && (self.kat
+                        || self.waves.is_some()
+                        || self.quad
+                        || self.discard
+                        || (self.implicit_sampler && self.projected_masks))
                     && self.flush
                     && !self.ieee
                     && (Self::dword_input(i)
@@ -680,7 +684,11 @@ impl Tx {
             }
             "V_EXP_F32"
                 if i.isa == crate::Isa::Ps5
-                    && (self.kat || self.waves.is_some() || self.quad || self.discard)
+                    && (self.kat
+                        || self.waves.is_some()
+                        || self.quad
+                        || self.discard
+                        || (self.implicit_sampler && self.projected_masks))
                     && self.flush
                     && !self.ieee
                     && Self::dword_input(i) =>

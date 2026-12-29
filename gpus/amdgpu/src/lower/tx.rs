@@ -1812,12 +1812,30 @@ pub fn lower_inline_prefetched_texture(p: &[Inst], o: &Options) -> Res<Vec<u32>>
         || o.float_mode != 0xc0
         || o.ieee
         || !o.combined_sampler
-        || p.iter()
-            .any(|i| i.isa != crate::Isa::Ps5 || is_branch(i.name()))
+        || p.iter().any(|i| {
+            i.isa != crate::Isa::Ps5 || (is_branch(i.name()) && i.name() != "S_CBRANCH_EXECZ")
+        })
     {
         return Err(LowerError::Unsupported(
             "pixel inline sampler lowering contract".into(),
         ));
+    }
+    if let Some(first) = p.iter().position(|i| i.name() == "S_CBRANCH_EXECZ") {
+        let start = p[..first]
+            .iter()
+            .position(|i| i.raw[0] == 0xbeea047e)
+            .ok_or_else(|| LowerError::Unsupported("pixel curve without saved EXEC".into()))?;
+        if !super::pixel_curve_lane_local(&p[start..])
+            || p[..start].iter().any(|i| i.name().starts_with("V_CMP"))
+        {
+            return Err(LowerError::Unsupported("unproved pixel curve".into()));
+        }
+        let projected: Vec<_> = p
+            .iter()
+            .copied()
+            .filter(|i| i.name() != "S_CBRANCH_EXECZ")
+            .collect();
+        return translate(&projected, o, Variant::InlineCurve);
     }
     translate(p, o, Variant::InlineTexture)
 }
@@ -1973,6 +1991,7 @@ enum Variant {
     Point,
     Joined,
     InlineTexture,
+    InlineCurve,
     Live,
     VertexBatch { recorded: bool },
     Guarded,
@@ -1983,7 +2002,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point);
     let joined = matches!(variant, Variant::Joined);
-    let inline_texture = matches!(variant, Variant::InlineTexture);
+    let inline_texture = matches!(variant, Variant::InlineTexture | Variant::InlineCurve);
     let live_view = matches!(variant, Variant::Live | Variant::Guarded);
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
     let quad = o.stage == Stage::Pixel
@@ -2094,8 +2113,9 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
             let name = i.name();
             name.starts_with("V_CMP") || name.contains("_CO_")
         });
-    let projected =
-        projects_masks && super::projection::prove(p, o.wave64, o.stage == Stage::Pixel).is_some();
+    let projected = matches!(variant, Variant::InlineCurve)
+        || projects_masks
+            && super::projection::prove(p, o.wave64, o.stage == Stage::Pixel).is_some();
     let needs_projection = projects_masks
         && p.iter().zip(&live).any(|(i, &l)| {
             l && super::valu::compare::accepts(i) && super::ps5_zero_ballot(i).is_none()

@@ -2250,7 +2250,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool auto_strip = ngg && ngg_auto_quad_strip(d);
     if (auto_strip && !error && !independent)
         rl_orbis_pm4_fail(p, k, "NGG triangle strip requires lane-local vertex passthrough");
-    bool ordered_strip = auto_strip && !error && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC);
+    bool ordered_strip = auto_strip && !error &&
+        (pair->pixel->requirements & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER));
     if (auto_strip && !error && ((pair->pixel->requirements &
         (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_QUAD_CONTROL)) ||
         ((pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) && !ordered_strip)))

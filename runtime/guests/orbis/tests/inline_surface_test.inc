@@ -1,3 +1,27 @@
+static const uint32_t inline_strip_vert[] = {
+    0x7230203u, 0x10500u, 0x0u, 0x1du, 0x0u, 0x20011u, 0x1u, 0x3000eu,
+    0x0u, 0x1u, 0x9000fu, 0x0u, 0x1u, 0x6e69616du, 0x0u, 0x2u,
+    0x3u, 0x4u, 0x5u, 0x40047u, 0x2u, 0xbu, 0x0u, 0x40047u,
+    0x3u, 0x1eu, 0x0u, 0x40047u, 0x4u, 0x1eu, 0x1u, 0x40047u,
+    0x5u, 0xbu, 0x2au, 0x20013u, 0x6u, 0x30021u, 0x7u, 0x6u,
+    0x40015u, 0x8u, 0x20u, 0x1u, 0x30016u, 0x9u, 0x20u, 0x40017u,
+    0xau, 0x9u, 0x2u, 0x40017u, 0xbu, 0x9u, 0x4u, 0x40020u,
+    0xcu, 0x1u, 0x8u, 0x40020u, 0xdu, 0x3u, 0xbu, 0x40020u,
+    0xeu, 0x3u, 0xau, 0x4003bu, 0xcu, 0x5u, 0x1u, 0x4003bu,
+    0xdu, 0x2u, 0x3u, 0x4003bu, 0xdu, 0x3u, 0x3u, 0x4003bu,
+    0xeu, 0x4u, 0x3u, 0x4002bu, 0x8u, 0xfu, 0x1u, 0x4002bu,
+    0x9u, 0x10u, 0x3f000000u, 0x4002bu, 0x9u, 0x11u, 0x3f800000u, 0x7002cu,
+    0xbu, 0x12u, 0x11u, 0x11u, 0x11u, 0x11u, 0x50036u, 0x6u,
+    0x1u, 0x0u, 0x7u, 0x200f8u, 0x13u, 0x4003du, 0x8u, 0x14u,
+    0x5u, 0x500c7u, 0x8u, 0x15u, 0x14u, 0xfu, 0x500c2u, 0x8u,
+    0x16u, 0x14u, 0xfu, 0x4006fu, 0x9u, 0x17u, 0x15u, 0x4006fu,
+    0x9u, 0x18u, 0x16u, 0x50083u, 0x9u, 0x19u, 0x17u, 0x10u,
+    0x50083u, 0x9u, 0x1au, 0x18u, 0x10u, 0x70050u, 0xbu, 0x1bu,
+    0x19u, 0x1au, 0x10u, 0x11u, 0x50050u, 0xau, 0x1cu, 0x17u,
+    0x18u, 0x3003eu, 0x2u, 0x1bu, 0x3003eu, 0x4u, 0x1cu, 0x3003eu,
+    0x3u, 0x12u, 0x100fdu, 0x10038u,
+};
+
 TEST(pm4_gfx10_inline_surface_pixels)
 {
     CHECK(rl_orbis_compute_require());
@@ -14,7 +38,7 @@ TEST(pm4_gfx10_inline_surface_pixels)
     static const uint32_t ps_key[] = { 0xbf810000 }, vs_key[] = { 0xbf800000, 0xbf810000 };
     memcpy(g_mem + (PS - BASE) / 4, ps_key, sizeof ps_key);
     memcpy(g_mem + (VS - BASE) / 4, vs_key, sizeof vs_key);
-    static const rl_orbis_graphics rows[] = {
+    rl_orbis_graphics rows[] = {
         { .code = ps_key, .code_bytes = sizeof ps_key, .spv = mip_lifted_frag, .spv_bytes = sizeof mip_lifted_frag,
           .stage = 1, .user_sgprs = 2, .rsrc1_mode = 0xC0000, .ps_input_addr = 2, .color_format = 4, .wave_size = 64,
           .dx10_clamp_key = 1, .param_channels = { 0x3F },
@@ -49,7 +73,7 @@ TEST(pm4_gfx10_inline_surface_pixels)
         CHECK(rl_orbis_pm4_set(p, space, reg, &registers[i].value, 1));
     }
     const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
-    const rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
         .primitive = RL_ORBIS_PRIM_TRIANGLES,
         .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
                     .max_depth = 1, .right = 32, .bottom = 32 },
@@ -63,9 +87,16 @@ TEST(pm4_gfx10_inline_surface_pixels)
     for (uint32_t i = 0; i < device->ndevice_exts; i++)
         barycentric |= !strcmp(device->device_exts[i], "VK_KHR_fragment_shader_barycentric");
     memset(g_mem + (META - BASE) / 4, 0xFF, 4096);
-    static const uint32_t offsets[] = { 16, 4, 8, 8, 8 };
+    static const uint32_t offsets[] = { 16, 4, 8, 8, 8, 8 };
     for (unsigned i = 0; i < sizeof offsets / sizeof *offsets; i++) {
         const uint32_t delta = offsets[i];
+        if (i == 5) {
+            ((uint8_t *)g_mem)[META - BASE + 4095] = 0xFF;
+            rows[1].rect_param_spv = inline_strip_vert;
+            rows[1].rect_param_spv_bytes = sizeof inline_strip_vert;
+            draw.count = 4;
+            draw.primitive = RL_ORBIS_PRIM_TRIANGLE_STRIP;
+        }
         if (i == 3) {
             tex[6] = 0x6B0000 | ((META >> 8) & 255u) << 24;
             tex[7] = META >> 16;
@@ -93,6 +124,6 @@ TEST(pm4_gfx10_inline_surface_pixels)
             }
     }
     fprintf(stderr, "inline texture alignment: %s on %s\n",
-            barycentric ? "four exact 256-pixel cases including DCC" : "named barycentric refusal and unchanged target", device->name);
+            barycentric ? "five exact 256-pixel cases including DCC and strip" : "named barycentric refusal and unchanged target", device->name);
     rl_orbis_pm4_free(p);
 }
