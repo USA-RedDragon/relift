@@ -13748,9 +13748,10 @@ static uint64_t ps4_tone_entry(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = TONE_DESC;
     c->r[RL_X64_RSI] = tone_mode == 1 ? 0 : tone_mode == 2 ? 2 : 1;
     CALL_SLOT(TONE_BATCH, CODE + 4, CODE + 3);
-    if (c->r[RL_X64_RAX] != 512 || g_pcm_frames != 1024 || g_pcm_pauses != 1 ||
-        memcmp(g_pcm + 1024, tone, sizeof tone) || rl_ld32(mem, TONE_DESC) != port ||
-        rl_ld32(mem, TONE_DESC + 4) != 0xdeadbeef || rl_ld64(mem, TONE_DESC + 8) != TONE_PCM)
+    bool drain = tone_mode == 3;
+    if (c->r[RL_X64_RAX] != 512 || g_pcm_frames != (drain ? 512u : 1024u) || g_pcm_pauses != 1 ||
+        (!drain && memcmp(g_pcm + 1024, tone, sizeof tone)) || rl_ld32(mem, TONE_DESC) != port ||
+        rl_ld32(mem, TONE_DESC + 4) != 0xdeadbeef || rl_ld64(mem, TONE_DESC + 8) != (drain ? 0 : TONE_PCM))
         return 84;
     c->r[RL_X64_RDI] = port;
     CALL_SLOT(TONE_CLOSE, CODE + 5, CODE + 4);
@@ -13786,14 +13787,14 @@ static int ps4_tone_child(void *arg)
 TEST(orbis_ps4_audioout_tone_through_scalar_and_single_descriptor_imports)
 {
     const char *stops[] = { NULL, "unsupported descriptor count", "unsupported descriptor count",
-                            "unreadable descriptor or null PCM", "invalid or closing port" };
+                            NULL, "invalid or closing port" };
     for (unsigned i = 0; i < sizeof stops / sizeof stops[0]; ++i) {
         char out[8192];
         int rc = in_child(ps4_tone_child, &i, out, sizeof out);
-        if (rc != (i ? 70 : 43))
+        if (rc != (stops[i] ? 70 : 43))
             fputs(out, stderr);
-        CHECK_EQ(rc, i ? 70 : 43);
-        if (i) {
+        CHECK_EQ(rc, stops[i] ? 70 : 43);
+        if (stops[i]) {
             CHECK(strstr(out, "sceAudioOutOutputs:") != NULL);
             CHECK(strstr(out, stops[i]) != NULL);
         }
@@ -14274,6 +14275,32 @@ static void pcm_wait_until_polled(void)
     while (!g_pcm_observed)
         pthread_cond_wait(&g_pcm_poll, &g_pcm_poll_lock);
     pthread_mutex_unlock(&g_pcm_poll_lock);
+}
+
+TEST(orbis_ps4_audioout_null_scalar_and_batch_stamp_after_priming)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    rl_audio_set_backend(rl_audio_null_backend());
+    uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
+    CHECK((int32_t)port > 0);
+    uint64_t area = scratch();
+    const uint64_t descriptor[] = {port, 0};
+    CHECK(rl_orbis_write(area, descriptor, sizeof descriptor));
+    for (unsigned i = 0; i < 4; ++i) {
+        if (i & 1)
+            CHECK_EQ(H2("sceAudioOutOutput", port, area + 64), 512);
+        rl_sleep_ns(1000000);
+        uint64_t before = H0("sceKernelGetProcessTime");
+        uint64_t rc = i < 2 ? H2("sceAudioOutOutput", port, 0) : H2("sceAudioOutOutputs", area, 1);
+        CHECK_EQ(rc, 512);
+        uint64_t after = H0("sceKernelGetProcessTime");
+        CHECK_EQ(H2("sceAudioOutGetLastOutputTime", port, area + 32), 0);
+        uint64_t stamp = rl_orbis_ld64(area + 32);
+        CHECK(i ? stamp >= before && stamp <= after : stamp == 0);
+    }
+    CHECK_EQ(H1("sceAudioOutClose", port), 0);
+    rl_audio_set_backend(NULL);
 }
 
 TEST(orbis_audioout_null_buffer_drains_only_previously_queued_frames)

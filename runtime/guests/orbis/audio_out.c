@@ -253,7 +253,7 @@ static int16_t pcm_sample(double sample, int32_t volume)
  * obSCEne de5efc40 reports a grain-sized result for null output on a
  * 512-frame main port. The same probe observes a wait on queued close.
  */
-static uint64_t drain_locked(audio_port *p, bool closing)
+static uint64_t drain_locked(audio_port *p, bool closing, bool stamp)
 {
     uint64_t generation = p->generation, deadline = p->ready_ns, submitted = p->submitted;
     uint64_t now = rl_clock_ns();
@@ -261,8 +261,11 @@ static uint64_t drain_locked(audio_port *p, bool closing)
     uint64_t budget = rl_pacing_audio_drain_budget(p->out, AUDIO_RATE, deadline > now ? deadline - now : 0);
     for (;;) {
         uint64_t newer = p->submitted - submitted;
-        if (rl_clock_ns() >= deadline && rl_pacing_audio_drained(p->out, newer))
+        if (rl_clock_ns() >= deadline && rl_pacing_audio_drained(p->out, newer)) {
+            if (stamp && submitted && !newer)
+                p->last_output_us = rl_orbis_elapsed_us();
             return p->frames;
+        }
         if (rl_menu_game_clock_ns() - started >= budget) {
             rl_log(RL_LOG_WARN, "orbis-audioout", "host PCM queue did not drain before timeout");
             return p->frames;
@@ -295,7 +298,7 @@ uint64_t h_sceAudioOutClose(rl_orbis_call *k)
     if (rl_orbis_is_ps5() && !p->pad_speaker && p->submitted) {
         p->closing = true;
         pthread_cond_broadcast(&p->closed);
-        if (drain_locked(p, true) == AUDIO_INVALID_PORT) {
+        if (drain_locked(p, true, false) == AUDIO_INVALID_PORT) {
             pthread_mutex_unlock(&p->lock);
             return AUDIO_INVALID_PORT;
         }
@@ -306,8 +309,14 @@ uint64_t h_sceAudioOutClose(rl_orbis_call *k)
 
 static uint64_t output(audio_port *p, uint64_t data, bool batch)
 {
-    if (!data)
-        return drain_locked(p, false);
+    if (!data) {
+        bool measured = !rl_orbis_is_ps5() && p->main_port && p->frames == 512 && p->channels == 2 && !p->floating;
+        if (batch && !measured) {
+            pthread_mutex_unlock(&p->lock);
+            rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unsupported null PCM drain");
+        }
+        return drain_locked(p, false, measured);
+    }
     uint64_t interval = (UINT64_C(1000000000) * p->frames + AUDIO_RATE - 1) / AUDIO_RATE;
     union {
         float f32[MAX_FRAMES * 2];
@@ -389,8 +398,8 @@ uint64_t h_sceAudioOutOutputs(rl_orbis_call *k)
         rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unsupported descriptor count");
     uint64_t descriptor[2];
     if (!rl_orbis_guest_accessible(k->a[0], sizeof descriptor, RL_VM_R) ||
-        !rl_orbis_read(k->a[0], descriptor, sizeof descriptor) || !descriptor[1])
-        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unreadable descriptor or null PCM");
+        !rl_orbis_read(k->a[0], descriptor, sizeof descriptor))
+        rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unreadable descriptor");
     audio_port *p = lock_port((uint32_t)descriptor[0]);
     if (!p)
         rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: invalid or closing port");
