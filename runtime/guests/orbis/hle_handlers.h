@@ -223,6 +223,7 @@ uint64_t h_sceAvPlayerPostInit(rl_orbis_call *k);
 uint64_t h_sceAvPlayerStop(rl_orbis_call *k);
 uint64_t h_sceAvPlayerStreamCount(rl_orbis_call *k);
 uint64_t h_sceCommonDialogInitialize(rl_orbis_call *k);
+uint64_t h_sceContentSearchInit(rl_orbis_call *k);
 uint64_t h_sceCoredumpRegisterCoredumpHandler(rl_orbis_call *k);
 uint64_t h_sceErrorDialogClose(rl_orbis_call *k);
 uint64_t h_sceErrorDialogGetStatus(rl_orbis_call *k);

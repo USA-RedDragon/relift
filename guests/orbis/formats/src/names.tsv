@@ -4612,6 +4612,7 @@ sceAvPlayerPostInit	relift
 sceAvPlayerStop	relift
 sceAvPlayerStreamCount	relift
 sceCommonDialogInitialize	orbdata,relift
+sceContentSearchInit	relift
 sceCoredumpRegisterCoredumpHandler	relift
 sceErrorDialogClose	relift
 sceErrorDialogGetStatus	relift

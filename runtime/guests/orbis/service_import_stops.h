@@ -126,7 +126,6 @@ static const struct {
     { UINT64_C(0x8cafb2b98088ecc0), "libSceAmpr", "sceAmprCommandBufferWriteCounter_04_00" },
     { UINT64_C(0xe5bbef6d44a216ce), "libSceAppContent", "sceAppContentGetAddcontDownloadProgress" },
     { UINT64_C(0xe572d28a1df6a870), "libSceContentDelete", "sceContentDeleteTerminate" },
-    { UINT64_C(0x74f8f866d45c2169), "libSceContentSearch", "sceContentSearchInit" },
     { UINT64_C(0xd71499a1d07681e0), "libSceContentSearch", "sceContentSearchTerm" },
     { UINT64_C(0x0e8287994c35ca24), "libSceCoredump", "sceCoredumpAttachUserMemoryFile" },
     { UINT64_C(0x75e8bca14c7a0db5), "libSceCoredump", "sceCoredumpDebugTextOut" },

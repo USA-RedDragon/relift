@@ -280,6 +280,7 @@ static const char *const g_imports[] = {
     "sceWebBrowserDialogInitialize", "sceWebBrowserDialogOpen",
     "sceErrorDialogClose", "sceErrorDialogGetStatus", "sceErrorDialogInitialize", "sceErrorDialogOpen",
     "sceErrorDialogTerminate", "sceErrorDialogUpdateStatus",
+    "sceContentSearchInit",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
     "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers",
@@ -12074,6 +12075,68 @@ TEST(orbis_content_delete_measured_init_sequence)
 {
     char out[8192];
     CHECK_EQ(in_child(content_delete_child, NULL, out, sizeof out), 47);
+}
+
+static unsigned content_search_mode;
+
+static uint64_t content_search_entry(rl_ctx *c, uint8_t *mem)
+{
+    rl_log(RL_LOG_WARN, "content-search-test", "entered authored ContentSearch fixture");
+    uint8_t record[72], after[72];
+    memset(record, 0xc7, 64);
+    memset(record + 64, 0x6d, 8);
+    if (content_search_mode == 3)
+        record[63] = 0xc6;
+    if (!rl_orbis_write(MSG, record, sizeof record))
+        return rl_guest_fatal(c, "content-search-test", "could not seed record");
+    c->r[RL_X64_RDI] = content_search_mode == 4 ? 0 : MSG;
+    CALL_SLOT(SLOTS, CODE + 4, CODE);
+    if (c->r[RL_X64_RAX] != UINT32_C(0x809d1003) ||
+        !rl_orbis_read(MSG, after, sizeof after) || memcmp(after, record, sizeof record))
+        return rl_guest_fatal(c, "content-search-test", "wrong refusal or changed record");
+    if (content_search_mode == 5)
+        CALL_SLOT(SLOT_MISSING, CODE + 4, CODE);
+    c->r[RL_X64_RDI] = 46;
+    CALL_SLOT(SLOT_EXIT, CODE + 4, CODE);
+    return rl_guest_fatal(c, "content-search-test", "_exit returned");
+}
+
+static int content_search_child(void *arg)
+{
+    content_search_mode = *(unsigned *)arg;
+    const char *setting = content_search_mode == 1 ? "" : content_search_mode == 2 ? "sceContentSearchInitSuffix" : "other,sceContentSearchInit,another";
+    if (setenv("RELIFT_ORBIS_ASSUME", setting, 1))
+        return 78;
+    const char *lib = "libSceContentSearch";
+    const rl_orbis_import imports[] = {
+        { SLOTS, UINT64_C(0x74f8f866d45c2169), lib, lib },
+        { SLOT_MISSING, UINT64_C(0xd71499a1d07681e0), lib, lib },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof *imports, NULL, 0);
+    p.gfx10 = content_search_mode != 6;
+    const rl_fn_entry entry = { CODE, 8, 0, content_search_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_content_search_refuses_only_measured_record)
+{
+    const char *stops[] = { NULL, "requires RELIFT_ORBIS_ASSUME", "requires RELIFT_ORBIS_ASSUME",
+        "unverified ContentSearch record", "unverified ContentSearch record", "sceContentSearchTerm", "0x74f8f866d45c2169" };
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; ++i) {
+        char out[8192];
+        int rc = in_child(content_search_child, &i, out, sizeof out);
+        if (rc != (stops[i] ? 70 : 46))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered authored ContentSearch fixture") != NULL);
+        CHECK_EQ(rc, stops[i] ? 70 : 46);
+        if (stops[i])
+            CHECK(strstr(out, stops[i]) != NULL);
+    }
 }
 
 #endif

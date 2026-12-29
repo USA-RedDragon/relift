@@ -397,6 +397,7 @@ scePadIsRemoteController
 scePadOpen
 scePadClose
 scePadReadState
+sceContentSearchInit
 sceCommonDialogInitialize
 sceErrorDialogClose
 sceErrorDialogGetStatus

@@ -227,6 +227,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x726a3544862f6bdaull, "scePthreadMutexInit", h_scePthreadMutexInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0x7313d9e1682f763full, "sceAgcDcbDrawIndirectGetSize", h_sceAgcDcbDrawIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x73b6674fb57507dfull, "rmdir", h_rmdir, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0x74f8f866d45c2169ull, "sceContentSearchInit", h_sceContentSearchInit, "libSceContentSearch", RL_ORBIS_HLE_PS5 },
     { 0x7501d612c26da04eull, "pthread_mutexattr_init", h_pthread_mutexattr_init, NULL, RL_ORBIS_HLE_BOTH },
     { 0x76024169e2671a9aull, "sceNetPoolCreate", h_sceNetPoolCreate, "libSceNet", RL_ORBIS_HLE_PS5 },
     { 0x765fb87874b352eeull, "sceAjmInitialize", h_sceAjmInitialize, "libSceAjm", RL_ORBIS_HLE_BOTH },
