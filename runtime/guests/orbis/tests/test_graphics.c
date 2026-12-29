@@ -164,6 +164,8 @@ TEST(orbis_graphics_ordered_vertex_tables)
     slots[31][0] = 0xFFFFFFDC;
     slots[31][1] |= 65535;
     table_case(p, &d, &s, ATTR, DESC, "scalar offset");
+    slots[31][0] = 0xFFFFFFE0;
+    table_case(p, &d, &s, ATTR, DESC, "format=74");
     slots[31][0] = 0x800000;
     slots[31][1] = 12 << 16;
     rl_orbis_graphics old = { .stage = 2, .user_sgprs = 4, .raw_pair = 1, .raw_size_word = 3, .raw_quads = 1,

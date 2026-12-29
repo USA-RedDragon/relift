@@ -4763,6 +4763,7 @@ enum graphics_feature {
     GFX_PERSPECTIVE,
     GFX_PROJECTED_SAMPLE,
     GFX_MULTIPLIER,
+    GFX_TABLES,
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
@@ -5482,6 +5483,62 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(draw + 36, params, sizeof params);
     memcpy(draw + 36 + sizeof params, commands + prefix, 44);
     uint8_t *regs = draw + 36 + sizeof params;
+    if (feature == GFX_TABLES) {
+#include "ngg_tables.inc"
+        flat[0] = graphics[0];
+        memcpy(g_data + (SHADER - DATA), flat[0].code, flat[0].code_bytes);
+        const uint32_t tables[] = {
+            0xC0057600, 0x8B, (3u << 16) | 8, DATA + 0xC00, 0, DATA + 0xC80, 0,
+            0xC0016900, 0x1B1, 2,
+        };
+        const uint32_t descriptors[] = {
+            DATA + 0xCFC, 12 << 16, 3, 0x11000000,
+            DATA + 0xD1C, 8 << 16, 3, 0x11040FAC,
+            DATA + 0xD30, 16 << 16, 3, 0x11000000,
+        };
+        uint32_t attrs[] = { (74 << 7) | (4 << 14), 2 | (77 << 7) | (12 << 14) | (1 << 26), 1 | (8 << 14) };
+        const float stream[] = {
+            -1, -1, 0.5f, 3, -1, 0.5f, -1, 3, 0.5f,
+            0, 0, 0, 0, 0, 0,
+            1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1,
+        };
+        memcpy(g_data + 0xC00, descriptors, sizeof descriptors);
+        memcpy(g_data + 0xC80, attrs, sizeof attrs);
+        memcpy(g_data + 0xD00, stream, sizeof stream);
+        memcpy(regs, tables, sizeof tables);
+        memcpy(regs + sizeof tables, commands + prefix, 44);
+        uint32_t length = flat_count + sizeof tables / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        attrs[0] |= 1 << 26;
+        memcpy(g_data + 0xC80, attrs, sizeof attrs);
+        g_data[0x64] = 5;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        attrs[0] ^= 1 << 26;
+        memcpy(g_data + 0xC80, attrs, sizeof attrs);
+        memset(g_data + 0xD44, 0, 4);
+        g_data[0x64] = 3;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "NGG table XYZ/XY/XYZW offsets 4/8/12: magenta, collapsed, red\n");
+        const uint32_t last[] = { 0xC0016900, 0x205, 1u << 19 };
+        memcpy(regs + sizeof tables, last, sizeof last);
+        memcpy(regs + sizeof tables + sizeof last, commands + prefix, 44);
+        length += sizeof last / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc > 0 && strstr(out, "requires VK_EXT_provoking_vertex"))
+            return;
+        CHECK_EQ(rc, 33);
+        attrs[1] ^= 1 << 26;
+        memcpy(g_data + 0xC80, attrs, sizeof attrs);
+        g_data[0x64] = 2;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "NGG table last vertex: instance red, vertex green\n");
+        return;
+    }
     if (feature == GFX_MULTIPLIER) {
 #include "ngg_windows.inc"
 #include "ps_multiplier.inc"
@@ -6932,6 +6989,11 @@ TEST(orbis_gfx10_submit_graphics_ngg)
 TEST(orbis_gfx10_submit_graphics_vertex_image)
 {
     submit_graphics(GFX_VERTEX_IMAGE);
+}
+
+TEST(orbis_gfx10_submit_graphics_tables)
+{
+    submit_graphics(GFX_TABLES);
 }
 
 TEST(orbis_gfx10_submit_graphics_multiplier)
