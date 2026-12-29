@@ -13,13 +13,14 @@ static const uint32_t presets[][4] = {
 
 static const uint32_t invalid_enum = 0xE0E053EDu;
 
+static const uint8_t format_counts[] = { 5, 4, 4, 2 };
+
 static int format_register(ctr_call *k)
 {
-    static const uint8_t count[] = { 5, 4, 4, 2 };
     unsigned reg = (k->r.id - 1u) / 2u;
     unsigned mask = 1u << reg;
     if (k->r.id & 1u) {
-        if (k->cmd[1] >= count[reg])
+        if (k->cmd[1] >= format_counts[reg])
             return ctr_unsupported(k, "undocumented selector 0x%08x", k->cmd[1]);
         ctr_p.y2r_formats[reg] = (uint8_t)k->cmd[1];
         ctr_p.y2r_format_written |= (uint8_t)mask;
@@ -297,6 +298,33 @@ static int dithering_weights(ctr_call *k)
 }
 
 /// coverage: 3ds/ipc y2r:u:0x0024 y2r:u:0x0025
+static int set_package(ctr_call *k)
+{
+    uint32_t formats = k->cmd[1], dims = k->cmd[2], preset_alpha = k->cmd[3];
+    uint8_t selectors[sizeof format_counts];
+    for (unsigned i = 0; i < sizeof selectors; i++) {
+        selectors[i] = (uint8_t)(formats >> (i * 8u));
+        if (selectors[i] >= format_counts[i])
+            return ctr_unsupported(k, "undocumented package format selector");
+    }
+    uint16_t width = (uint16_t)dims, lines = (uint16_t)(dims >> 16);
+    uint32_t preset = preset_alpha & 0xFFu, alpha = preset_alpha >> 16;
+    if (!width || width > 1024 || width % 8 || !lines || lines >= 1024 ||
+        preset >= sizeof presets / sizeof presets[0] || alpha > UINT8_MAX ||
+        ((preset_alpha & 0xFF00u) | k->cmd[4] | k->cmd[5] | k->cmd[6] | k->cmd[7]))
+        return ctr_unsupported(k, "undocumented package parameters");
+    memcpy(ctr_p.y2r_formats, selectors, sizeof selectors);
+    ctr_p.y2r_format_written = 0xFu;
+    ctr_p.y2r_width = width;
+    ctr_p.y2r_lines = lines;
+    ctr_p.y2r_alpha = (uint16_t)alpha;
+    ctr_p.y2r_alpha_written = true;
+    memcpy(ctr_p.y2r_coefficients, presets[preset], sizeof ctr_p.y2r_coefficients);
+    ctr_p.y2r_coefficients_written = true;
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/// coverage: 3ds/ipc y2r:u:0x0029
 /// coverage: 3ds/ipc y2r:u:0x0001 y2r:u:0x0002 y2r:u:0x0003 y2r:u:0x0004 y2r:u:0x0005 y2r:u:0x0006 y2r:u:0x0007 y2r:u:0x0008 y2r:u:0x0010 y2r:u:0x0011 y2r:u:0x0012 y2r:u:0x0013 y2r:u:0x0018 y2r:u:0x001A y2r:u:0x001B y2r:u:0x001C y2r:u:0x001D y2r:u:0x001E y2r:u:0x001F y2r:u:0x0020 y2r:u:0x0021 y2r:u:0x0022 y2r:u:0x0023 y2r:u:0x0026
 static const ctr_cmd commands[] = {
     { 0x0001, "SetInputFormat", format_register },
@@ -325,6 +353,7 @@ static const ctr_cmd commands[] = {
     { 0x0024, "SetDitheringWeightParams", dithering_weights },
     { 0x0025, "GetDitheringWeightParams", dithering_weights },
     { 0x0026, "StartConversion", start_conversion },
+    { 0x0029, "SetPackageParameter", set_package },
 };
 
 static int y2r_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
@@ -356,6 +385,7 @@ static int y2r_handle(rl_ctx *c, ctr_session *s, uint32_t *cmd)
     case 0x00240200u:
     case 0x00250000u:
     case 0x00260000u:
+    case 0x002901C0u:
         return ctr_dispatch(c, s, cmd, commands, sizeof commands / sizeof commands[0]);
     default:
         return ctr_ipc_unknown(c, s, cmd[0]);

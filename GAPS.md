@@ -1082,6 +1082,7 @@ Use authored guest-memory inputs, without camera or microphone access. Record th
 | `y2r:u:0x0009–0x000C` | Capture header/Result and raw readback for 0, 1, 2 and upper bits, before/after init, and compare guest-memory converted pixels over repeated runs of the same synthetic input. Distinguish spatial output position from temporal phase. |
 | `y2r:u:0x000D–0x000F` | Observe exact enable readback, event handle copy/reset identity and signal order relative to busy and destination visibility; compare interrupt disabled and enabled. |
 | `y2r:u:0x0027, 0x0028, 0x002B, 0x002C` | Record busy and copyout state around idle stop, immediate stop after work starts, repeated initialize/finalize, and two authorized handles. Check whether stop/finalize retain parameters, abort pending writes or signal a live event. |
+| `y2r:u:0x0029`, `0x002D` | Capture the effect of each nonzero tail word and validation order for mixed valid and invalid fields. Measure the getter’s exact reply extent, selector, padding and alpha after a preset and a subsequent custom coefficient write; see the [Y2R edge audit](docs/coverage/3ds/Y2R-EDGE-AUDIT.md). |
 
 #### Service lifecycle and error measurements
 
