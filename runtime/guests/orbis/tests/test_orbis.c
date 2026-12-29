@@ -15476,6 +15476,7 @@ TEST(orbis_ps5_pad_remote_writes_one_byte_only_for_a_live_handle)
     CHECK_EQ(rl_ld8(rl_orbis_mem(), p), 0x88);
 }
 
+#ifndef _WIN32
 static int pad_remote_unwritable(void *arg)
 {
     (void)arg;
@@ -15503,12 +15504,15 @@ static int speaker_size_unknown(void *arg)
     H3("sceAudioOut2GetSpeakerArrayMemorySize", 2, 256, 1);
     return 90;
 }
+#endif
 
 TEST(orbis_ps5_speaker_array_sizes_match_only_six_probed_tuples)
 {
+#ifndef _WIN32
     char out[4096];
     CHECK_EQ(in_child(speaker_size_unknown, NULL, out, sizeof out), 70);
     CHECK(strstr(out, "sceAudioOut2GetSpeakerArrayMemorySize"));
+#endif
     g_c = boot(NULL);
     CHECK(g_c);
     CHECK_EQ(H0("sceAudioOut2Initialize"), 0);
