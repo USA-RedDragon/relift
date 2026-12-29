@@ -1131,14 +1131,27 @@ mod tests {
             assert_eq!(a.features, b.features, "{c}");
             assert_ne!(a.cpu, "native", "{c}");
         }
-        // The CPU this-computer resolves to is the compiler's own name for it: asked for by that name, each
-        // compiler names it the same and gives the extensions the host has.
         for cc in [&clang, &zig] {
             let host = resolve(parse("this-computer", arch).unwrap(), arch, cc).unwrap();
-            let (have, named) = probe(cc, &[flag(arch, &host.cpu, cc.len() > 1)]).unwrap();
-            let (native, _) = probe(cc, &[flag(arch, "native", cc.len() > 1)]).unwrap();
+            let is_zig = cc.len() > 1;
+            let (_, named) = probe(cc, &[flag(arch, &host.cpu, is_zig)]).unwrap();
             assert_eq!(named.as_deref(), Some(host.cpu.as_str()), "{cc:?}");
-            assert_eq!(isa_gap(&have, &native), Vec::<&String>::new(), "{cc:?}");
+            assert_eq!(host.flags(cc), [flag(arch, "native", is_zig)], "{cc:?}");
+
+            let probe_features = |cpu| {
+                let mut flags = vec![flag(arch, cpu, is_zig)];
+                if arch == Arch::X86_64 {
+                    flags.push("-mcx16".into());
+                }
+                probe_macros(cc, &flags).unwrap()
+            };
+            let native = probe_features("native");
+            let baseline = probe_features(arch.baseline());
+            assert_eq!(
+                (host.features, host.unchecked),
+                features(arch, &native, &baseline),
+                "{cc:?}"
+            );
         }
         if arch == Arch::X86_64 {
             let v3 = resolve(parse("modern-pc", arch).unwrap(), arch, &zig).unwrap();
@@ -1149,28 +1162,16 @@ mod tests {
         }
     }
 
-    /// The macros `native` defines that the named CPU does not, less the ones that are not instruction
-    /// sets: `-march=native` reads the CPU's CET shadow stack bit (`__SHSTK__`), which no CPU's name
-    /// carries and which changes no instruction the lifted code can use.
-    fn isa_gap<'a>(have: &'a BTreeSet<String>, native: &'a BTreeSet<String>) -> Vec<&'a String> {
-        const NOT_AN_EXTENSION: &[&str] = &["__SHSTK__"];
-        native
-            .difference(have)
-            .filter(|m| !NOT_AN_EXTENSION.contains(&m.as_str()))
-            .collect()
-    }
-
     #[test]
-    fn the_shadow_stack_bit_is_not_an_extension_the_name_must_carry() {
-        let set = |v: &[&str]| v.iter().map(|m| (*m).to_string()).collect::<BTreeSet<_>>();
-        let named = set(&["__AVX2__", "__BMI2__"]);
-        assert!(isa_gap(&named, &set(&["__AVX2__", "__BMI2__", "__SHSTK__"])).is_empty());
+    fn native_rtm_macro_does_not_change_the_runtime_avx2_check() {
+        let baseline = BTreeSet::new();
+        let named = BTreeSet::from(["__AVX2__".into()]);
+        let mut native = named.clone();
+        native.insert("__RTM__".into());
+        assert_eq!(features(Arch::X86_64, &native, &baseline).0, ["avx2"]);
         assert_eq!(
-            isa_gap(
-                &named,
-                &set(&["__AVX2__", "__BMI2__", "__AVX512F__", "__SHSTK__"])
-            ),
-            [&"__AVX512F__".to_string()]
+            features(Arch::X86_64, &native, &baseline),
+            features(Arch::X86_64, &named, &baseline)
         );
     }
 
