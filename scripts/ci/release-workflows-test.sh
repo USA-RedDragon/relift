@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Every component releases from its own tag prefix; nothing reacts to a bare v*
-# tag, and every job of a release workflow stays under 15 minutes.
 set -euo pipefail
 cd "$(dirname "$0")/../../.github/workflows"
 fail() { echo "error: $*" >&2; exit 1; }
@@ -11,11 +9,97 @@ grep -q 'tags: \["cli-v\*"\]' release-cli.yaml || fail "release-cli.yaml must tr
 grep -q 'tags: \["runtime-\*-v\*"\]' release-runtime.yaml || fail "release-runtime.yaml must trigger on runtime-*-v*"
 grep -q 'tags: \["launcher-v\*"\]' launcher.yaml || fail "launcher.yaml must trigger on launcher-v*"
 grep -q 'tags: \["cli-wasi-v\*"\]' release-wasi-cli.yaml || fail "release-wasi-cli.yaml must trigger on cli-wasi-v*"
-for f in release-cli.yaml release-runtime.yaml launcher.yaml launcher-web.yaml release-wasi-cli.yaml mirror-index.yaml appimage-runtime.yaml; do
-  jobs=$(grep -cE '^  [a-z0-9-]+:$' <(sed -n '/^jobs:/,$p' "$f"))
-  limits=$(grep -cE '^    timeout-minutes: (1[0-5]|[1-9])$' "$f")
-  [ "$jobs" -eq "$limits" ] || fail "$f: $jobs jobs but $limits with timeout-minutes <= 15"
+cli_tag="github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')"
+cli_check="github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+cli_long_job=desktop
+cli_limit='${{ (('"$cli_tag"') || github.event_name == '\''workflow_dispatch'\'') && 45 || 15 }}'
+
+check_limits() {
+  awk -v long_job="${2:-}" -v long_limit="${3:-}" '
+    /^jobs:$/ { jobs = 1 }
+    jobs && /^  [a-z0-9_-]+:$/ { job = substr($1, 1, length($1)-1); declared[job]++ }
+    jobs && /^    timeout-minutes:/ {
+      limit = substr($0, length("    timeout-minutes: ")+1)
+      limits[job]++
+      if (job == long_job ? limit != long_limit : limit !~ /^(1[0-5]|[1-9])$/) {
+        print FILENAME ": " job ": unexpected timeout-minutes: " limit > "/dev/stderr"
+        bad = 1
+      }
+    }
+    END {
+      for (job in declared) if (limits[job] != 1 || declared[job] != 1) {
+        print FILENAME ": " job ": expected exactly one timeout-minutes" > "/dev/stderr"
+        bad = 1
+      }
+      if (!jobs || (long_job && !(long_job in declared))) bad = 1
+      exit bad
+    }
+  ' "$1"
+}
+
+check_cli() {
+  local file=$1
+  check_limits "$file" "$cli_long_job" "$cli_limit" || fail "CLI job timeout policy"
+  awk -v tag="$cli_tag" -v check="$cli_check" '
+    /^  workflow_dispatch:$/ && !jobs { dispatch++ }
+    /^jobs:$/ { jobs = 1 }
+    jobs && /^  [a-z0-9_-]+:$/ { job = substr($1, 1, length($1)-1); step = "" }
+    /^      - / { step = $0; profile_gate = 0 }
+    $0 == "        if: " check && step == "      - &cli-check-profile" { profile_gate = 1 }
+    /CARGO_PROFILE_RELEASE_/ {
+      if (!profile_gate || job != "crates") bad = 1
+      if ($0 == "          echo '\''CARGO_PROFILE_RELEASE_LTO=off'\'' >> \"$GITHUB_ENV\"") lto++
+      if ($0 == "          echo '\''CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16'\'' >> \"$GITHUB_ENV\"") units++
+      overrides++
+    }
+    $0 == "      - *cli-check-profile" { profile_reuse[job]++ }
+    $0 == "        if: " tag && job == "relift" && step == "      - name: Decide whether to sign" { sign++ }
+    $0 == "        if: " tag && job == "desktop" && step == "      - name: Upload the desktop release binary" { upload++ }
+    /^    if:/ { job_if[job]++ }
+    $0 == "    if: " tag { gated[job]++ }
+    END {
+      if (dispatch != 1 || job_if["desktop"]) {
+        print "CLI desktop build must run on CI, tag pushes and manual rehearsal" > "/dev/stderr"; exit 1
+      }
+      if (bad || lto != 1 || units != 1 || overrides != 2 || profile_reuse["relift"] != 1 || profile_reuse["desktop"] != 1) {
+        print "CLI cheap profile must be scoped to non-tag CI builds" > "/dev/stderr"; exit 1
+      }
+      if (sign != 1 || upload != 1 || gated["components"] != 1 || gated["publish"] != 1 || job_if["components"] != 1 || job_if["publish"] != 1) {
+        print "CLI signing and publishing must require a cli-v* tag push" > "/dev/stderr"; exit 1
+      }
+    }
+  ' "$file" || fail "CLI event policy"
+}
+
+check_cli release-cli.yaml
+for f in release-runtime.yaml launcher.yaml launcher-web.yaml release-wasi-cli.yaml mirror-index.yaml appimage-runtime.yaml cross.yaml; do
+  check_limits "$f" || fail "$f: every job must have timeout-minutes <= 15"
 done
+
+cli_fixture=$(mktemp -d)
+trap 'rm -rf -- "$cli_fixture"' EXIT
+reject_cli() {
+  local name=$1 expected=$2 old=$3 new=$4 scope=${5:-} output
+  awk -v old="$old" -v new="$new" -v scope="$scope" '
+    /^  [a-z0-9_-]+:$/ { job = $1 }
+    !changed && $0 == old && (!length(scope) || job == scope ":") { print new; changed=1; next }
+    { print }
+    END { exit !changed }
+  ' release-cli.yaml > "$cli_fixture/release-cli.yaml" || fail "$name: mutation did not match"
+  if output=$(check_cli "$cli_fixture/release-cli.yaml" 2>&1); then
+    fail "$name: unsafe workflow passed"
+  fi
+  grep -Fq "$expected" <<< "$output" || fail "$name: unexpected failure: $output"
+  printf 'CLI policy rejected: %s\n' "$name"
+}
+reject_cli 'second long CLI job' 'notices: unexpected timeout-minutes' '    timeout-minutes: 15' '    timeout-minutes: 45'
+reject_cli 'long timeout on pull requests' "$cli_long_job: unexpected timeout-minutes" \
+  "    timeout-minutes: $cli_limit" '    timeout-minutes: ${{ github.event_name == '\''pull_request'\'' && 45 || 15 }}'
+reject_cli 'cheap profile on a tag' 'CLI cheap profile' "        if: $cli_check" "        if: $cli_tag"
+reject_cli 'long timeout on a main push' "$cli_long_job: unexpected timeout-minutes" \
+  "    timeout-minutes: $cli_limit" '    timeout-minutes: ${{ github.ref == '\''refs/heads/main'\'' && 45 || 15 }}'
+reject_cli 'publishing from a rehearsal' 'CLI signing and publishing' \
+  "    if: $cli_tag" "    if: ($cli_tag) || github.event_name == 'workflow_dispatch'" publish
 for f in release-cli.yaml release-runtime.yaml; do
   grep -q 'GITHUB_REF_NAME == \*-v\*-\*' "$f" || fail "$f: prerelease test must look after the -v"
   grep -q 'manifest.json SHA256SUMS' "$f" || fail "$f: manifest.json must be published"

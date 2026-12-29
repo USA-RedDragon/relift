@@ -5,6 +5,12 @@ on:
     branches: [main]
     tags: ["cli-v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: CLI release tag to rehearse (does not sign or publish)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -52,6 +58,7 @@ jobs:
   # the link even with a cold cache.
   crates:
     needs: notices
+    if: github.event_name != 'workflow_dispatch'
     name: relift's release crates for ${{ matrix.arch }}
     runs-on: macos-latest
     timeout-minutes: 15
@@ -86,11 +93,19 @@ jobs:
           name: rust-notices
           path: target/cli-notices
       - &cli-version
-        name: Set the CLI release version from the tag
-        if: github.ref_type == 'tag'
+        name: Set the CLI release version for a tagged build or rehearsal
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')) || github.event_name == 'workflow_dispatch'
+        env:
+          CLI_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          version=$(scripts/ci/release-components.sh cli-version "$GITHUB_REF_NAME")
+          version=$(scripts/ci/release-components.sh cli-version "$CLI_TAG")
           echo "RELIFT_CLI_VERSION=$version" >> "$GITHUB_ENV"
+      - &cli-check-profile
+        name: Use the faster release profile for CI checks
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          echo 'CARGO_PROFILE_RELEASE_LTO=off' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16' >> "$GITHUB_ENV"
       - name: Build relift's crates
         env:
           RELIFT_CLI_RUST_NOTICES: ${{ github.workspace }}/target/cli-notices/relift-cli-LICENSE.txt
@@ -145,6 +160,7 @@ jobs:
         run: tar -xf "$RUNNER_TEMP/release-crates.tar" && rm "$RUNNER_TEMP/release-crates.tar"
 
       - *cli-version
+      - *cli-check-profile
       - name: Build relift
         env:
           RELIFT_CLI_RUST_NOTICES: ${{ github.workspace }}/target/cli-notices/relift-cli-LICENSE.txt
@@ -160,14 +176,12 @@ jobs:
 
       - name: Decide whether to sign
         id: gate
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
         env:
           HAVE_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 != '' }}
           HAVE_KEY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            echo "::notice::Signing is skipped on pull requests; the unsigned build above is only a build check."
-            echo "sign=false" >> "$GITHUB_OUTPUT"
-          elif [ "$HAVE_P12" != true ] || [ "$HAVE_KEY" != true ]; then
+          if [ "$HAVE_P12" != true ] || [ "$HAVE_KEY" != true ]; then
             echo "::notice::Signing is skipped: the Apple signing secrets are not available in this repository."
             echo "sign=false" >> "$GITHUB_OUTPUT"
           else
@@ -272,10 +286,9 @@ jobs:
 
   desktop:
     needs: notices
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
     name: CLI for ${{ matrix.host }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')) || github.event_name == 'workflow_dispatch') && 45 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -300,6 +313,7 @@ jobs:
           name: rust-notices
           path: target/cli-notices
       - *cli-version
+      - *cli-check-profile
       - run: scripts/ci/cross-image.sh "${{ matrix.rust }}" --cli-notices
       - name: Name the executable for the launcher
         run: |
@@ -311,7 +325,9 @@ jobs:
             ./relift-linux-x64 --licenses | cmp - target/cli-notices/relift-cli-LICENSE.txt
           fi
       - run: bash scripts/ci/keyguard.sh "relift-${{ matrix.host }}${{ matrix.suffix }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the desktop release binary
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cli-v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-${{ matrix.host }}
           path: relift-${{ matrix.host }}${{ matrix.suffix }}
