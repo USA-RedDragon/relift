@@ -220,6 +220,8 @@ void nds_i2c_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
     if (!(mask & 0xFF00))
         return;
     uint8_t cnt = (uint8_t)(v >> 8);
+    if (!(cnt & (CNT_READ | CNT_BUSY)))
+        cnt = (uint8_t)((cnt & ~CNT_ACK) | (c->cnt & CNT_ACK));
     c->cnt = cnt & CNT_BITS;
     if (cnt & CNT_BUSY)
         begin(m, cnt, now);

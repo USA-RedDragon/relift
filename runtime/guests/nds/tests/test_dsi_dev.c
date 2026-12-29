@@ -1069,3 +1069,28 @@ TEST(ds_mode_answers_zero_to_all_of_them_and_ignores_writes)
     CHECK_EQ(r7(t, GPIO, 4), 0);
     CHECK_EQ(r7(t, CONSOLE_ID, 4), 0);
 }
+
+TEST(i2c_idle_control_preserves_transmit_ack_and_does_not_start_a_byte)
+{
+    static const struct {
+        uint8_t device, start_control, before, write, after;
+    } cases[] = {
+        {0x4A, STOP | 4, STOP | 4 | ACK, IRQ, IRQ | ACK},
+        {0x4A, STOP | 4, STOP | 4 | ACK, 0, ACK},
+        {0x94, START, START, IRQ | ACK, IRQ},
+        {0x94, START, START, ACK, 0},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        ndst *t = dsi();
+        const uint8_t command = cases[i].start_control;
+        if (command != START)
+            CHECK(i2c(t, START, cases[i].device) & ACK << 8);
+        const uint32_t v = i2c(t, command, cases[i].device);
+        CHECK_EQ(v >> 8, cases[i].before);
+        w7(t, I2C + 1, 1, cases[i].write);
+        CHECK_EQ(r7(t, I2C, 2), (v & 255u) | ((uint32_t)cases[i].after << 8));
+        advance(t, 1600);
+        CHECK_EQ(r7(t, I2C, 2), (v & 255u) | ((uint32_t)cases[i].after << 8));
+        CHECK_EQ(r7(t, IF2, 4) & 0x2000, 0);
+    }
+}
