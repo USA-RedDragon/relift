@@ -17,6 +17,8 @@ pub(crate) enum Src {
 pub(crate) struct Facts {
     pub cells: HashMap<u16, Abs>,
     pub irq_cells: HashMap<u16, Abs>,
+    pub irq_words: HashMap<u16, Abs>,
+    pub word_wild: bool,
     pub words: HashMap<u16, Abs>,
     pub bytes: HashMap<u16, Abs>,
     pub cold: std::collections::HashSet<u16>,
@@ -157,7 +159,7 @@ fn run_split(
     st: &State,
     budget: &mut usize,
 ) -> Result<Done, Need> {
-    let first = run_once(img, facts, block, st);
+    let first = run_once(img, facts, block, st, None);
     let split = match &first {
         Ok(d) => match &d.hint {
             Some(Need::Split(src, elems)) if decorrelated(st, &d.state, elems.len()) => {
@@ -268,7 +270,26 @@ fn merge(a: Done, b: Done) -> Option<Done> {
     })
 }
 
-fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Result<Done, Need> {
+pub(crate) fn run_with_word(
+    img: &dyn Machine,
+    facts: &Facts,
+    block: &Block,
+    st: &State,
+    cells: [u16; 2],
+    word: u32,
+) -> Result<Done, Need> {
+    run_once(img, facts, block, st, Some((cells, word)))
+}
+
+type WordRead = Option<([u16; 2], u32)>;
+
+fn run_once(
+    img: &dyn Machine,
+    facts: &Facts,
+    block: &Block,
+    st: &State,
+    word_read: WordRead,
+) -> Result<Done, Need> {
     let mut vals: Vec<V> = Vec::with_capacity(block.insts.len());
     let mut out = st.clone();
     let mut writes: Vec<(Reg, V)> = Vec::new();
@@ -434,7 +455,14 @@ fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Resu
                 match av.a {
                     Abs::K(a) => {
                         touch |= (0..n).any(|i| guarded((a as u16).wrapping_add(i as u16), &out));
-                        let v = load(img, facts, &out, a as u16, n, *endian, &mut reads)?;
+                        let v = load(
+                            img,
+                            facts,
+                            &out,
+                            (a as u16, n, *endian),
+                            &mut reads,
+                            word_read,
+                        )?;
                         for i in 0..n {
                             if let Some(b) = img.read_select((a as u16).wrapping_add(i as u16)) {
                                 out.banks[2] = Abs::K(b);
@@ -669,11 +697,11 @@ fn load(
     img: &dyn Machine,
     facts: &Facts,
     st: &State,
-    a: u16,
-    n: u32,
-    endian: Endian,
+    access: (u16, u32, Endian),
     reads: &mut Vec<u16>,
+    word_read: WordRead,
 ) -> Result<V, Need> {
+    let (a, n, endian) = access;
     let mut acc = Abs::K(0);
     let mut leaves = Leaves::NONE;
     for i in 0..n {
@@ -684,39 +712,47 @@ fn load(
             Byte::Bios(off) => Abs::K(u32::from(img.bios_byte(off))),
             Byte::Value(v) => Abs::K(u32::from(v)),
             Byte::Ram(c) => {
-                if !st.ram.contains_key(c) {
-                    for delta in [0, 1] {
-                        let lo = c.wrapping_sub(delta);
-                        let check_hi = lo.wrapping_add(1);
-                        if !facts.words.contains_key(&lo) {
-                            continue;
-                        }
-                        let hi = if img.static_copies() {
-                            let word_at = at.wrapping_sub(delta);
-                            if img.locate(st, word_at) != Byte::Ram(lo)
-                                || img.locate(st, word_at.wrapping_add(1)) != Byte::Ram(check_hi)
-                            {
+                if let Some((cells, word)) = word_read
+                    && let Some(i) = cells.iter().position(|cell| *cell == c)
+                {
+                    reads.push(c);
+                    Abs::K((word >> (8 * i)) & 0xFF)
+                } else {
+                    if !st.ram.contains_key(c) {
+                        for delta in [0, 1] {
+                            let lo = c.wrapping_sub(delta);
+                            let check_hi = lo.wrapping_add(1);
+                            if !facts.words.contains_key(&lo) {
                                 continue;
                             }
-                            check_hi
-                        } else {
-                            st.ram_cell(check_hi)
-                        };
-                        if !st.ram.contains_key(lo)
-                            && !st.ram.contains_key(check_hi)
-                            && facts.cells.get(&c).is_some_and(Abs::is_set)
-                            && let Some(ws) = word_values(facts, lo, hi)
-                        {
-                            return Err(Need::Word([lo, hi], ws));
+                            let hi = if img.static_copies() {
+                                let word_at = at.wrapping_sub(delta);
+                                if img.locate(st, word_at) != Byte::Ram(lo)
+                                    || img.locate(st, word_at.wrapping_add(1))
+                                        != Byte::Ram(check_hi)
+                                {
+                                    continue;
+                                }
+                                check_hi
+                            } else {
+                                st.ram_cell(check_hi)
+                            };
+                            if !st.ram.contains_key(lo)
+                                && !st.ram.contains_key(check_hi)
+                                && facts.cells.get(&c).is_some_and(Abs::is_set)
+                                && let Some(ws) = word_values(facts, lo, hi)
+                            {
+                                return Err(Need::Word([lo, hi], ws));
+                            }
                         }
                     }
+                    let v = read_cell(st, facts, c, reads);
+                    if v.k().is_none() && leaves.len() < LEAVES {
+                        leaves.s[leaves.len()] = Src::Cell(c);
+                        leaves.n += 1;
+                    }
+                    v
                 }
-                let v = read_cell(st, facts, c, reads);
-                if v.k().is_none() && leaves.len() < LEAVES {
-                    leaves.s[leaves.len()] = Src::Cell(c);
-                    leaves.n += 1;
-                }
-                v
             }
             Byte::Unknown => Abs::T,
         };

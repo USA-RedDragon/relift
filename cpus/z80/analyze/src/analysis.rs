@@ -10,7 +10,7 @@ use relift_ir::{Block, Flow, IoMap, dce, simplify};
 use crate::eval::{self, Done, Exit, Facts, Need, Src, force, read_cell};
 use crate::image::{Byte, Machine};
 use crate::report::{CodeSrc, Loc, Report, UnresolvedKind};
-use crate::state::{Effects, Frame, Key, State, TAG_LIFE};
+use crate::state::{Effects, Frame, Key, MemKind, State, TAG_LIFE};
 
 use crate::val::Abs;
 
@@ -57,6 +57,7 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
 type Mapping = ([u32; 4], u32, u16);
 
 const ENTRY_SPS: usize = 16;
+const IRQ_WORD_TAG: u32 = 1 << 31;
 #[derive(Clone, Copy)]
 struct DirectTransfer {
     operands_at: u8,
@@ -173,6 +174,7 @@ struct Driver<'a> {
     readers: HashMap<u16, HashSet<Key>>,
     deferred_fetches: HashSet<(Loc, u16)>,
     growth: HashMap<u16, u16>,
+    irq_word_growth: HashMap<u16, u16>,
     irq_in: HashMap<Mapping, State>,
     nmi_in: HashMap<Mapping, State>,
     code_forks: HashSet<(u16, u32)>,
@@ -206,6 +208,7 @@ impl<'a> Driver<'a> {
             readers: HashMap::new(),
             deferred_fetches: HashSet::new(),
             growth: HashMap::new(),
+            irq_word_growth: HashMap::new(),
             irq_in: HashMap::new(),
             nmi_in: HashMap::new(),
             code_forks: HashSet::new(),
@@ -653,6 +656,10 @@ impl<'a> Driver<'a> {
 
     fn record(&mut self, d: &Done, irq: bool, start: &Key) {
         let mut dirty = Vec::new();
+        if d.lost_store && !self.facts.word_wild {
+            self.facts.word_wild = true;
+            dirty.extend(self.facts.irq_cells.keys().copied());
+        }
         for (c, v, half) in &d.stores {
             let mut maps: Vec<&mut HashMap<u16, Abs>> = vec![&mut self.facts.cells];
             if irq {
@@ -668,7 +675,10 @@ impl<'a> Driver<'a> {
             }
         }
         for (c, v) in &d.words {
-            if grow(&mut self.facts.words, &mut self.growth, *c, v) {
+            let global = grow(&mut self.facts.words, &mut self.growth, *c, v);
+            let interrupt =
+                irq && grow(&mut self.facts.irq_words, &mut self.irq_word_growth, *c, v);
+            if global || interrupt {
                 dirty.push(*c);
                 dirty.push(c.wrapping_add(1));
             }
@@ -1018,6 +1028,38 @@ impl<'a> Driver<'a> {
                 return;
             }
             self.paged_seed(&s, &bytes);
+            if trail.is_none()
+                && let Some((cells, words)) = self.irq_word_alternatives(&s, &bytes)
+            {
+                let at = At {
+                    loc: &loc,
+                    pc,
+                    len,
+                    bytes: &bytes,
+                };
+                for word in words {
+                    match eval::run_with_word(&*self.img, &self.facts, &block, &s, cells, word) {
+                        Ok(d) => {
+                            self.record(&d, s.irq, &start_key);
+                            if Self::escapes(&s, &d) {
+                                self.unsummarize(s.ctx);
+                            } else if !d.dead {
+                                for mut next in self.successors(&at, d, None) {
+                                    next.tag = Some((next.pc, IRQ_WORD_TAG | word));
+                                    next.tag_age = 0;
+                                    self.insert(next);
+                                }
+                            }
+                        }
+                        Err(need) => {
+                            for next in Self::forks(&s, need) {
+                                self.insert(next);
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             let pre = s.clone();
             let d = match eval::run(&*self.img, &self.facts, &block, &s) {
                 Ok(d) => d,
@@ -1084,6 +1126,63 @@ impl<'a> Driver<'a> {
             }
             return;
         }
+    }
+
+    fn irq_word_alternatives(&self, st: &State, bytes: &[u8]) -> Option<([u16; 2], Vec<u32>)> {
+        let [0x2A, lo, hi, 0xE9] = bytes else {
+            return None;
+        };
+        if st.irq
+            || !matches!(st.mem.kind, MemKind::Flat)
+            || self.img.static_copies()
+            || self.img.summaries()
+            || self.facts.word_wild
+        {
+            return None;
+        }
+        let Byte::Rom(start) = self.img.locate(st, st.pc) else {
+            return None;
+        };
+        let last = start.checked_add(3)?;
+        if start / 0x4000 != last / 0x4000
+            || (1..=3u16).any(|i| {
+                self.img.locate(st, st.pc.wrapping_add(i)) != Byte::Rom(start + u32::from(i))
+            })
+        {
+            return None;
+        }
+        let addr = u16::from_le_bytes([*lo, *hi]);
+        if [addr, addr.wrapping_add(1)]
+            .iter()
+            .any(|&a| self.img.read_select(a).is_some())
+        {
+            return None;
+        }
+        let (Byte::Ram(low), Byte::Ram(high)) = (
+            self.img.locate(st, addr),
+            self.img.locate(st, addr.wrapping_add(1)),
+        ) else {
+            return None;
+        };
+        let sp = st.sp().filter(|&sp| st.in_ram(sp))?;
+        if high != low.checked_add(1)?
+            || high >= st.ram_cell(sp)
+            || [low, high].iter().any(|c| self.facts.bytes.contains_key(c))
+            || [low.wrapping_sub(1), high]
+                .iter()
+                .any(|c| self.facts.words.contains_key(c))
+        {
+            return None;
+        }
+        let original = st.ram.get(low)?.k()? | st.ram.get(high)?.k()? << 8;
+        let mut words = self.facts.irq_words.get(&low)?.elems()?;
+        if words.len() > 16 {
+            return None;
+        }
+        if !words.contains(&original) {
+            words.push(original);
+        }
+        (words.len() > 1).then_some(([low, high], words))
     }
 
     fn follow_opaque_transfer(
