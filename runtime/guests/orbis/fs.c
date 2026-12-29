@@ -568,7 +568,6 @@ typedef struct pipe_io_wait {
     uint64_t requested, progress;
     uint32_t count;
     bool output, changed, nonblock;
-    const char *stop;
 } pipe_io_wait;
 
 static bool pipe_copy(pipe_io_wait *io, uint8_t *bytes, size_t n)
@@ -635,16 +634,13 @@ static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
     const bool closed = pair->closed[peer];
     io->nonblock = (end->status & FB_O_NONBLOCK) != 0;
     bool complete = true;
-    if (requested && io->output) {
+    if (io->output && closed) {
+        *result = io->progress ? (int64_t)io->progress : -RL_ORBIS_EPIPE;
+    } else if (requested && io->output) {
         const uint64_t remaining = requested - io->progress;
         const size_t space = PIPE_QUEUE_BYTES - *used;
         const size_t n = remaining < space ? (size_t)remaining : space;
-        if (closed) {
-            if (!io->progress)
-                io->stop = "pipe2: SIGPIPE on a closed pipe is not modeled";
-            else
-                *result = (int64_t)io->progress;
-        } else if (!n || (requested <= PIPE_ATOMIC && n < requested)) {
+        if (!n || (requested <= PIPE_ATOMIC && n < requested)) {
             if (io->nonblock)
                 *result = -RL_ORBIS_EAGAIN;
             else
@@ -724,8 +720,8 @@ static bool pipe_transfer(rl_orbis_call *k, bool output, bool vector, bool posit
         if (vector)
             free(io.iov);
         rl_orbis_pipe_put(end);
-        if (io.stop)
-            rl_orbis_stop("orbis-fs", "%s", io.stop);
+        if (*result == -RL_ORBIS_EPIPE)
+            k->pipe_sigpipe = true;
         if (*result != RL_ORBIS_WAIT_RESTART || !k->wait_signal.number)
             return true;
         rl_orbis_signal_finish(k);

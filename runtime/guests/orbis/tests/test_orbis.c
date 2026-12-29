@@ -10109,7 +10109,7 @@ static void *pipe_pressure_peer_step(void *arg)
     return NULL;
 }
 
-static void pipe_pressure_parked_write(pipe_pressure_event event)
+static void pipe_pressure_parked_write(pipe_pressure_event event, bool vector)
 {
     g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
@@ -10126,19 +10126,22 @@ static void pipe_pressure_parked_write(pipe_pressure_event event)
         CHECK(raw_io_result(4, fd[0], from, sizeof fill, 0, sizeof fill));
     CHECK(raw_io_result(3, fd[1], out, 256, 0, 256));
     CHECK(rl_orbis_write(from, incoming, sizeof incoming));
-    if (event == PRESSURE_SIGNAL) {
+    if (event == PRESSURE_SIGNAL || event == PRESSURE_CLOSE) {
         const uint64_t action[4] = { CODE + 0x300, 2, 0, 0 };
         CHECK(rl_orbis_write(p + 32, action, sizeof action));
-        CHECK(raw_io_result(416, 30, p + 32, 0, 0, 0));
+        CHECK(raw_io_result(416, event == PRESSURE_SIGNAL ? 30 : 13, p + 32, 0, 0, 0));
         g_handler_hits = 0;
     }
+    const uint64_t iov[2][2] = { { from, 128 }, { from + 128, 472 } };
+    CHECK(rl_orbis_write(p + 64, iov, sizeof iov));
     pipe_pressure_peer peer = { .target = rl_orbis_self(), .reader.a = { fd[1], out, sizeof fill },
         .writer_fd = (int)fd[0], .event = event, .result = -1 };
     CHECK(peer.target != NULL);
     pthread_t thread;
     CHECK_EQ(pthread_create(&thread, NULL, pipe_pressure_peer_step, &peer), 0);
     const size_t expected = event == PRESSURE_DRAIN ? sizeof incoming : 256;
-    const bool wrote = raw_io_result(4, fd[0], from, sizeof incoming, 0, (int64_t)expected);
+    const bool wrote = vector ? raw_io_result(121, fd[0], p + 64, 2, 0, (int64_t)expected) :
+                                raw_io_result(4, fd[0], from, sizeof incoming, 0, (int64_t)expected);
     CHECK_EQ(pthread_join(thread, NULL), 0);
     CHECK(peer.parked);
     CHECK(wrote);
@@ -10147,6 +10150,8 @@ static void pipe_pressure_parked_write(pipe_pressure_event event)
         CHECK_EQ(g_handler_hits, 1);
         CHECK_EQ(g_handler_sig, 30);
     }
+    if (event == PRESSURE_CLOSE)
+        CHECK_EQ(g_handler_hits, 0);
     if (event != PRESSURE_CLOSE) {
         size_t old = 32 * sizeof fill - 256 - (event == PRESSURE_DRAIN ? sizeof fill : 0);
         while (old >= sizeof fill) {
@@ -10164,9 +10169,10 @@ static void pipe_pressure_parked_write(pipe_pressure_event event)
     CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
 }
 
-TEST(orbis_ps5_pipe_pressure_blocking_pieces) { pipe_pressure_parked_write(PRESSURE_DRAIN); }
-TEST(orbis_ps5_pipe_pressure_signal_returns_count) { pipe_pressure_parked_write(PRESSURE_SIGNAL); }
-TEST(orbis_ps5_pipe_pressure_close_returns_count) { pipe_pressure_parked_write(PRESSURE_CLOSE); }
+TEST(orbis_ps5_pipe_pressure_blocking_pieces) { pipe_pressure_parked_write(PRESSURE_DRAIN, false); }
+TEST(orbis_ps5_pipe_pressure_signal_returns_count) { pipe_pressure_parked_write(PRESSURE_SIGNAL, false); }
+TEST(orbis_ps5_pipe_pressure_close_returns_count) { pipe_pressure_parked_write(PRESSURE_CLOSE, false); }
+TEST(orbis_ps5_pipe_writev_close_returns_count) { pipe_pressure_parked_write(PRESSURE_CLOSE, true); }
 
 static void raw_pipe_vector(bool output)
 {
@@ -10257,6 +10263,82 @@ TEST(orbis_ps5_pipe_writev_pressure_is_atomic_across_entries)
     CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
     CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
 }
+
+typedef enum pipe_sigpipe_action { PIPE_SIGPIPE_DEFAULT, PIPE_SIGPIPE_IGNORE, PIPE_SIGPIPE_CATCH,
+                                   PIPE_SIGPIPE_BLOCK } pipe_sigpipe_action;
+
+static uint32_t pipe_sigpipe_exit_status;
+
+static void pipe_sigpipe_intercept(uint32_t status) { pipe_sigpipe_exit_status = status; }
+
+static void pipe_sigpipe_contract(pipe_sigpipe_action disposition)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), data = p + 96;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 0, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    CHECK(rl_orbis_write(data, "p", 1));
+    CHECK(raw_io_result(4, fd[0], data, 1, 0, 1));
+    CHECK(raw_io_result(3, fd[1], data + 8, 1, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(data + 8) & 255, 'p');
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+    enum { SIGPIPE_GUEST = 13 };
+    const uint32_t mask[4] = { 1u << (SIGPIPE_GUEST - 1) };
+    if (disposition == PIPE_SIGPIPE_IGNORE) {
+        CHECK_EQ(H2("signal", SIGPIPE_GUEST, 1), 0);
+    } else if (disposition != PIPE_SIGPIPE_DEFAULT) {
+        const uint64_t action[4] = { CODE + 0x300, 0, 0, 0 };
+        CHECK(rl_orbis_write(p + 16, action, sizeof action));
+        CHECK(raw_io_result(416, SIGPIPE_GUEST, p + 16, 0, 0, 0));
+    }
+    g_handler_hits = 0;
+    if (disposition == PIPE_SIGPIPE_BLOCK) {
+        CHECK(rl_orbis_write(p + 48, mask, sizeof mask));
+        CHECK(raw_io_result(340, 1, p + 48, 0, 0, 0));
+    }
+    if (disposition == PIPE_SIGPIPE_DEFAULT) {
+        pipe_sigpipe_exit_status = 0;
+        rl_set_exit_hook(pipe_sigpipe_intercept);
+        (void)raw_io_result(4, fd[0], data, 1, 0, -RL_ORBIS_EPIPE);
+        rl_set_exit_hook(NULL);
+        CHECK_EQ(pipe_sigpipe_exit_status, 128 + SIGPIPE_GUEST);
+        CHECK(g_c->cf);
+        CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EPIPE);
+        CHECK_EQ(g_handler_hits, 0);
+        return;
+    }
+    if (disposition == PIPE_SIGPIPE_CATCH) {
+        const uint64_t iov[1][2] = { { data, 1 } };
+        CHECK(rl_orbis_write(p + 48, iov, sizeof iov));
+        CHECK(raw_io_result(121, fd[0], p + 48, 1, 0, -RL_ORBIS_EPIPE));
+        CHECK_EQ(g_handler_hits, 1);
+        CHECK_EQ(g_handler_sig, SIGPIPE_GUEST);
+    } else {
+        CHECK(raw_io_result(4, fd[0], data, 1, 0, -RL_ORBIS_EPIPE));
+        CHECK_EQ(g_handler_hits, 0);
+    }
+    CHECK(raw_io_result(343, p + 64, 0, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p + 64), disposition == PIPE_SIGPIPE_BLOCK ? mask[0] : 0);
+    if (disposition == PIPE_SIGPIPE_BLOCK) {
+        CHECK(raw_io_result(340, 2, p + 48, 0, 0, 0));
+        CHECK_EQ(g_handler_hits, 1);
+        CHECK_EQ(g_handler_sig, SIGPIPE_GUEST);
+        CHECK(raw_io_result(343, p + 64, 0, 0, 0, 0));
+        CHECK_EQ(rl_orbis_ld64(p + 64), 0);
+    } else if (disposition == PIPE_SIGPIPE_IGNORE) {
+        CHECK(raw_io_result(4, fd[0], UINT64_MAX, 0, 0, -RL_ORBIS_EPIPE));
+        CHECK_EQ(g_handler_hits, 0);
+    }
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_pipe_sigpipe_default) { pipe_sigpipe_contract(PIPE_SIGPIPE_DEFAULT); }
+TEST(orbis_ps5_pipe_sigpipe_ignore) { pipe_sigpipe_contract(PIPE_SIGPIPE_IGNORE); }
+TEST(orbis_ps5_pipe_sigpipe_catch) { pipe_sigpipe_contract(PIPE_SIGPIPE_CATCH); }
+TEST(orbis_ps5_pipe_sigpipe_block) { pipe_sigpipe_contract(PIPE_SIGPIPE_BLOCK); }
 
 static uint32_t pipe_control_fd(void)
 {

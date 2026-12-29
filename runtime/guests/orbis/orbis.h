@@ -83,6 +83,7 @@ typedef struct rl_orbis_call {
     /** @brief Set by a function that ended the process or thread (a pending record is set; RAX is not written). */
     bool leave;
     bool raw;
+    bool pipe_sigpipe;
     struct {
         uint64_t handler;
         uint32_t flags, mask[4], number;

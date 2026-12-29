@@ -1422,11 +1422,11 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 completed:
     c->cf = result < 0;
     c->r[RL_X64_RAX] = (uint64_t)(result < 0 ? -result : result);
-    if (target == 0 || target == 198) {
-        enum { ORBIS_SIGSYS = 12 };
+    if (target == 0 || target == 198 || k.pipe_sigpipe) {
+        enum { ORBIS_SIGSYS = 12, ORBIS_SIGPIPE = 13 };
         rl_orbis_thread *t = rl_orbis_self();
         if (t) {
-            (void)rl_orbis_signal_post(t, ORBIS_SIGSYS, false);
+            (void)rl_orbis_signal_post(t, k.pipe_sigpipe ? ORBIS_SIGPIPE : ORBIS_SIGSYS, false);
             rl_orbis_signals_deliver(c);
         }
     }
