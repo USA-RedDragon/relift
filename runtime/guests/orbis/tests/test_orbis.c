@@ -8767,7 +8767,7 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     if (t == 16 && (!AJM_CALL(A_REGISTER, 0x80930009, ctx, 1, 0) ||
                     !AJM_CALL(A_UNREGISTER, 0x8093000d, ctx, 1)))
         return 93;
-    if (t >= 24) {
+    if (t >= 24 && t <= 26) {
         rl_st64(mem, A_ERROR - 8, 0x12345678);
         rl_st64(mem, A_ERROR + 32, 0x87654321);
         if (!AJM_CALL(A_WAIT, 0x80930004, ctx, t == 25 ? UINT32_MAX - 1 : UINT32_MAX, t == 26 ? 250 : 0, A_ERROR) ||
@@ -8786,6 +8786,23 @@ static uint64_t ajm_ps4_entry(rl_ctx *c, uint8_t *mem)
     for (unsigned i = 0; i < 48; ++i)
         if (rl_ld8(mem, A_ARENA + i))
             return 83;
+    if (t == 27) {
+        rl_st32(mem, A_TICKET - 4, 0x12345678);
+        rl_st32(mem, A_TICKET + 4, 0x87654321);
+        rl_st64(mem, A_ERROR - 8, 0xabcdef);
+        rl_st64(mem, A_ERROR + 32, 0xfedcba);
+        for (unsigned i = 0; i < 2; ++i) {
+            rl_st32(mem, A_TICKET, 0x51515151);
+            if (!AJM_CALL(A_START, i ? 0x80930002 : 0x80930005, i ? UINT32_MAX : ctx,
+                          A_ARENA, i ? 48 : 0, 40, A_ERROR, A_TICKET) ||
+                rl_ld32(mem, A_TICKET) != UINT32_MAX || rl_ld32(mem, A_TICKET - 4) != 0x12345678 ||
+                rl_ld32(mem, A_TICKET + 4) != 0x87654321 || rl_ld64(mem, A_ERROR - 8) != 0xabcdef ||
+                rl_ld64(mem, A_ERROR + 32) != 0xfedcba || rl_ld64(mem, A_RESULT) != UINT64_C(0x5151515151515151))
+                return 95;
+        }
+    }
+    if (t == 28 || t == 29)
+        (void)AJM_CALL(A_START, 0, t == 28 ? UINT32_MAX : ctx, A_ARENA, 0, 40, A_ERROR, t == 29 ? A_CONFIG : A_TICKET);
     if (t == 8)
         rl_st32(mem, A_ARENA + 44, 1);
     if (t == 9 || t == 10)
@@ -8979,6 +8996,19 @@ static void check_ajm_ps4_trial(unsigned t)
     CHECK_EQ(rc, stop ? 70 : 43);
     if (stop)
         CHECK(strstr(out, t == 14 ? "sceAjmBatchJobRunBufferRa:" : t >= 15 ? "sceAjmBatchJobControlBufferRa:" : "sceAjmBatchStartBuffer:") != NULL);
+}
+
+TEST(orbis_ps4_ajm_refused_starts_write_invalid_tickets_and_leave_control_reusable)
+{
+    for (unsigned t = 27; t <= 29 && !t_stopped(); ++t) {
+        char out[8192];
+        int rc = in_child(ajm_ps4_child, &t, out, sizeof out);
+        if (rc != (t == 27 ? 43 : 70))
+            fputs(out, stderr);
+        CHECK_EQ(rc, t == 27 ? 43 : 70);
+        if (t != 27)
+            CHECK(strstr(out, "sceAjmBatchStartBuffer:") != NULL);
+    }
 }
 
 TEST(orbis_ps4_ajm_bad_ticket_poll_before_first_control)

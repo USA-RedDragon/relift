@@ -222,17 +222,25 @@ uint64_t h_sceAjmBatchStartBuffer(rl_orbis_call *k)
 {
     const uint64_t *a = k->a;
     pthread_mutex_lock(&ps4_lock);
-    ajm_job *job = &session.job;
-    bool ok = owns(a[0]) && !session.ticket && session.instance && job->span[AJM_ARENA].size &&
-              a[1] == job->span[AJM_ARENA].addr && a[2] == job->span[AJM_ARENA].size && (uint32_t)a[3] == 40;
-    if (ok) {
-        job->span[AJM_ERROR_BUF] = (ajm_span){ a[4], 32 };
-        job->span[AJM_TICKET] = (ajm_span){ a[5], 4 };
-        ok = unchanged(job) && store_id(a[5], &session.ticket);
+    ajm_job job = session.job;
+    bool owner = owns(a[0]), full = a[2] == job.span[AJM_ARENA].size;
+    bool ok = !session.ticket && session.instance && job.span[AJM_ARENA].size &&
+              a[1] == job.span[AJM_ARENA].addr && (uint32_t)a[3] == 40;
+    job.span[AJM_ERROR_BUF] = (ajm_span){ a[4], 32 };
+    job.span[AJM_TICKET] = (ajm_span){ a[5], 4 };
+    uint32_t result = 0;
+    if (ok && owner && full && unchanged(&job) && store_id(a[5], &session.ticket)) {
+        session.job = job;
         session.polled = false;
         session.collected = 0;
+    } else if (ok && job.baseline && ((owner && !a[2]) || (!owner && (uint32_t)a[0] == UINT32_MAX && full))) {
+        uint32_t invalid = UINT32_MAX;
+        ok = unchanged(&job) && rl_orbis_write(a[5], &invalid, sizeof invalid);
+        result = owner ? 0x80930005 : 0x80930002;
+    } else {
+        ok = false;
     }
-    return finish(ok, "sceAjmBatchStartBuffer", "expected original unchanged single-job arena and buffers", 0);
+    return finish(ok, "sceAjmBatchStartBuffer", "expected original unchanged single-job arena and buffers", result);
 }
 
 static bool publish(ajm_job *job)
