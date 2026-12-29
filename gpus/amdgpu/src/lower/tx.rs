@@ -1349,6 +1349,15 @@ impl Tx {
             "ENC_SMEM" => self.smem(i),
             "ENC_EXP" => self.export(i),
             "ENC_VINTRP" => self.vintrp(i),
+            "ENC_MIMG" | "MIMG_NSA1" if i.op().opcode == 165 && i.name() == "IMAGE_SAMPLE_B" => {
+                if !self.combined_sampler || !self.point {
+                    return unsupported(
+                        i,
+                        "MIMG opcode 165 requires proven pixel whole-quad sampling",
+                    );
+                }
+                self.sample_single_level(i)
+            }
             "ENC_MIMG" | "MIMG_NSA1" if self.combined_sampler => self.sample_single_level(i),
             "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => self.mimg(i),
             _ => unsupported(i, &format!("encoding {enc}")),
@@ -1436,8 +1445,14 @@ impl Tx {
             self.set_vreg(dst, lane, bits);
             return Ok(());
         }
+        let bias = if i.op().opcode == 165 && i.name() == "IMAGE_SAMPLE_B" {
+            let bits = self.vreg(addr, lane);
+            Some(self.f(bits))
+        } else {
+            None
+        };
         let mut components = Vec::new();
-        for n in 0..=dim + array {
+        for n in u32::from(bias.is_some())..=dim + array + u32::from(bias.is_some()) {
             let reg = match n {
                 1 => i.field("VADDRA").unwrap_or(addr + n),
                 2 => i.field("VADDRB").unwrap_or(addr + n),
@@ -1450,7 +1465,14 @@ impl Tx {
         let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components);
         let zero = self.m.c_f32(0);
         let rgba = self.m.t_vec(float, 4);
-        let color = if i.name() == "IMAGE_SAMPLE" {
+        let color = if let Some(bias) = bias {
+            const BIAS: u32 = 1;
+            self.m.emit(
+                op::IMAGE_SAMPLE_IMPLICIT_LOD,
+                rgba,
+                &[resource, coord, BIAS, bias],
+            )
+        } else if i.name() == "IMAGE_SAMPLE" {
             self.m
                 .emit(op::IMAGE_SAMPLE_IMPLICIT_LOD, rgba, &[resource, coord])
         } else {

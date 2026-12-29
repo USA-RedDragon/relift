@@ -10,6 +10,162 @@ use relift_gpu_amdgpu::lower::{LowerError, fault};
 use relift_gpu_nv::spirv::norm_f32;
 
 #[test]
+fn ps5_sample_bias_decode_measured_forms() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Error, Isa};
+
+    for nsa in 0..=3 {
+        for mask in 0..=15 {
+            let words = [
+                0xf094_0009 | mask << 8 | nsa << 1,
+                0x0040_0806,
+                0x0706,
+                0,
+                0,
+            ];
+            let admitted = match nsa {
+                0 => matches!(mask, 1 | 7 | 10 | 15),
+                1 => matches!(mask, 1 | 7),
+                _ => false,
+            };
+            let inst = Isa::Ps5.decode(&words);
+            assert!(matches!(
+                Isa::Gfx10_3.decode(&words),
+                Err(Error::UnknownMimg { opcode: 165, .. })
+            ));
+            if !admitted {
+                assert!(matches!(inst, Err(Error::UnknownMimg { opcode: 165, .. })));
+                continue;
+            }
+            let inst = inst.unwrap();
+            assert_eq!(inst.name(), "IMAGE_SAMPLE_B");
+            assert_eq!(inst.op().opcode, 165);
+            assert_eq!(inst.field("OP"), Some(165));
+            assert_eq!(inst.words(), 2 + nsa as usize);
+            assert_eq!(inst.field("VADDRA"), (nsa == 1).then_some(6));
+            assert_eq!(inst.field("VADDRB"), (nsa == 1).then_some(7));
+            for bit in [3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 25]
+                .into_iter()
+                .chain(58..64)
+                .chain(if nsa == 1 { 80..96 } else { 80..80 })
+            {
+                let mut bad = words;
+                bad[bit / 32] ^= 1 << (bit % 32);
+                assert!(
+                    matches!(
+                        Isa::Ps5.decode(&bad),
+                        Err(Error::UnknownMimg { opcode: 165, .. })
+                    ),
+                    "bit {bit}"
+                );
+            }
+            if nsa == 1 {
+                assert!(matches!(
+                    Isa::Ps5.decode(&words[..2]),
+                    Err(Error::Truncated { needed: 3, have: 2 })
+                ));
+            }
+            for stage in [
+                Stage::Vertex,
+                Stage::Compute,
+                Stage::Geometry,
+                Stage::Hull,
+                Stage::Domain,
+            ] {
+                let why = Isa::Ps5
+                    .lower(&[inst], &Options::graphics(stage, 0, 0))
+                    .unwrap_err()
+                    .to_string();
+                assert!(
+                    why.contains("MIMG opcode 165") && why.contains("pixel stage"),
+                    "{why}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ps5_sample_bias_uses_implicit_lod_and_packs_mask_in_channel_order() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Isa};
+    use relift_gpu_nv::spirv::op;
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    let lower = |mask: u32, nsa: bool, bias: u32, live_bias: bool| {
+        let mut words = vec![0xbe90_047e, 0xbefe_0a7e];
+        if live_bias {
+            words.push(0x7e00_020e | bias << 17);
+        }
+        words.extend([
+            0x100c_040c,
+            0x100e_060d,
+            0x1012_040c,
+            0x1014_040c,
+            0x1016_040c,
+        ]);
+        words.extend([
+            0xf094_0009 | mask << 8 | u32::from(nsa) << 1,
+            0x0040_0800 | bias,
+        ]);
+        if nsa {
+            words.push(0x0606);
+        }
+        words.extend([
+            0xbf8c_3f70,
+            0xbefe_0410,
+            0x5e00_1308,
+            0x5e02_170a,
+            0xf800_1c0f,
+            0xffff_0100,
+            0xbf81_0000,
+        ]);
+        let program = Isa::Ps5.decode_all(&words).unwrap();
+        Isa::Ps5.lower(&program, &options)
+    };
+    for (mask, nsa) in [
+        (1, true),
+        (7, true),
+        (1, false),
+        (7, false),
+        (10, false),
+        (15, false),
+    ] {
+        let bias = if nsa { 8 } else { 5 };
+        let module = lower(mask, nsa, bias, true).unwrap();
+        spirv_val(&module);
+        let mut words = &module[5..];
+        let mut sample = None;
+        let mut extracts = Vec::new();
+        while !words.is_empty() {
+            let (i, rest) = words.split_at((words[0] >> 16) as usize);
+            match i[0] as u16 {
+                op::IMAGE_SAMPLE_IMPLICIT_LOD => {
+                    assert_eq!(sample, None);
+                    assert_eq!(i.len(), 7);
+                    assert_eq!(i[5], 1);
+                    sample = Some(i[2]);
+                }
+                op::IMAGE_SAMPLE_EXPLICIT_LOD => panic!("explicit LOD"),
+                op::COMPOSITE_EXTRACT if Some(i[3]) == sample => extracts.push(i[4]),
+                _ => {}
+            }
+            words = rest;
+        }
+        assert!(sample.is_some());
+        assert_eq!(
+            extracts,
+            (0..4).filter(|c| mask & (1 << c) != 0).collect::<Vec<_>>()
+        );
+        assert!(lower(mask, nsa, bias, false).is_err());
+    }
+}
+
+#[test]
 fn ps5_ordinary_point_sample_preserves_derivatives() {
     use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
     use relift_gpu_amdgpu::{Decode, Isa};

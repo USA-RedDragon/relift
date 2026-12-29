@@ -414,8 +414,13 @@ fn validate_target(isa: Isa, program: &[Inst], stage: Stage) -> Result<(), Lower
     }
     if isa == Isa::Ps5 {
         for i in program {
-            if i.op().opcode == 160 && i.name() == "IMAGE_SAMPLE" && stage != Stage::Pixel {
-                let error = crate::decode::unknown_mimg(i.encoding(), 160, &i.raw);
+            let opcode = i.op().opcode;
+            if matches!(
+                (opcode, i.name()),
+                (160, "IMAGE_SAMPLE") | (165, "IMAGE_SAMPLE_B")
+            ) && stage != Stage::Pixel
+            {
+                let error = crate::decode::unknown_mimg(i.encoding(), u32::from(opcode), &i.raw);
                 return Err(LowerError::Unsupported(format!(
                     "{error} requires pixel stage"
                 )));

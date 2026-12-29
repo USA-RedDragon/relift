@@ -87,6 +87,7 @@ enum Value {
     Position,
     Slice,
     Coordinate,
+    Bias,
     Texel,
     Packed,
 }
@@ -99,6 +100,9 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
     let array = o.combined_sampler
         && p.iter()
             .any(|i| i.name() == "IMAGE_SAMPLE" && i.field("DIM") == Some(5));
+    let biased = o.combined_sampler
+        && p.iter()
+            .any(|i| i.op().opcode == 165 && i.name() == "IMAGE_SAMPLE_B");
     if o.color_format != 4
         || !(12..=32).contains(&o.user_sgprs)
         || o.float_mode & 0xb3 != 0x80
@@ -159,6 +163,42 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                     && (12..o.user_sgprs).contains(&(a as u32)) =>
             {
                 values[d] = Slice;
+                body.push(*i);
+            }
+            "V_MOV_B32"
+                if biased
+                    && whole
+                    && !sampled
+                    && word & 0xfe01_fe00 == 0x7e00_0200
+                    && ((12..o.user_sgprs).contains(&(a as u32))
+                        || matches!(a, 128 | 240..=248 | 255)) =>
+            {
+                values[d] = Bias;
+                body.push(*i);
+            }
+            "IMAGE_SAMPLE_B"
+                if biased
+                    && whole
+                    && !sampled
+                    && i.op().opcode == 165
+                    && crate::ps5::sample_165(&i.raw)
+                    && i.raw[1] >> 16 == 0x40 =>
+            {
+                let addr = (i.raw[1] & 255) as usize;
+                let dst = (i.raw[1] >> 8 & 255) as usize;
+                let channels = (word >> 8 & 15).count_ones() as usize;
+                let u = i.field("VADDRA").map_or(addr + 1, |r| r as usize);
+                let v = i.field("VADDRB").map_or(addr + 2, |r| r as usize);
+                if dst + channels > values.len()
+                    || !matches!(values[addr], Bias | Coordinate)
+                    || values.get(u) != Some(&Coordinate)
+                    || values.get(v) != Some(&Coordinate)
+                {
+                    return unsupported(i, "point texture bias or coordinates");
+                }
+                values[dst..dst + channels].fill(Texel);
+                partial = channels < 4;
+                sampled = true;
                 body.push(*i);
             }
             "IMAGE_SAMPLE"

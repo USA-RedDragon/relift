@@ -29,6 +29,9 @@ pub fn table() -> &'static Table {
                     "IMAGE_SAMPLE" if matches!(e.name, "ENC_MIMG" | "MIMG_NSA1") => {
                         (160, "IMAGE_SAMPLE")
                     }
+                    "IMAGE_SAMPLE_B" if matches!(e.name, "ENC_MIMG" | "MIMG_NSA1") => {
+                        (165, "IMAGE_SAMPLE_B")
+                    }
                     _ => continue,
                 };
                 let extra = Op {
@@ -86,6 +89,16 @@ pub(crate) fn sample_160(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
             0xf080_0009 | 0xf080_0029 => true,
             0xf080_000b => raw[2] <= 255,
             0xf080_002b => raw[0] & 0xf00 == 0xa00 && raw[2] <= 0xffff,
+            _ => false,
+        }
+}
+
+pub(crate) fn sample_165(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
+    let mask = (raw[0] >> 8) & 15;
+    raw[1] >> 26 == 0
+        && match raw[0] & !0xf00 {
+            0xf094_0009 => matches!(mask, 1 | 7 | 10 | 15),
+            0xf094_000b => matches!(mask, 1 | 7) && raw[2] <= 0xffff,
             _ => false,
         }
 }

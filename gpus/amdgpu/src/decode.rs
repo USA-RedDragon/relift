@@ -125,7 +125,9 @@ impl Decode for Isa {
                 .map_or(0, |f| extract(&raw, f.spans));
             let entry = e.ops.binary_search_by_key(&opcode, |&(o, _)| u32::from(o));
             if e.name == "ENC_MIMG"
-                && (entry.is_err() || (opcode == 160 && !crate::ps5::sample_160(&raw)))
+                && (entry.is_err()
+                    || (opcode == 160 && !crate::ps5::sample_160(&raw))
+                    || (opcode == 165 && !crate::ps5::sample_165(&raw)))
             {
                 if n < 2 {
                     return Err(Error::Truncated { needed: 2, have: n });

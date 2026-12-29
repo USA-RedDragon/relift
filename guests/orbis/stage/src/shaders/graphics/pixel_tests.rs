@@ -4,6 +4,30 @@ mod arithmetic_tests;
 mod multiplier_tests;
 
 #[test]
+fn biased_position_sample_uses_the_combined_2d_view() {
+    let words = [
+        0xbe90_047e,
+        0xbefe_0a7e,
+        0x7e0a_020e,
+        0x100c_040c,
+        0x100e_060d,
+        0x1016_040e,
+        0xf094_0709,
+        0x0040_0805,
+        0xbf8c_3f70,
+        0xbefe_0410,
+        0x5e00_1308,
+        0x5e02_170a,
+        0xf800_1c0f,
+        0xffff_0100,
+        0xbf81_0000,
+    ];
+    let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
+    assert_eq!(c.entries.first_key_value().unwrap().0.requirements, 19);
+    assert!(catalog(&words, 4, 0x302, 0x302, 14).is_err());
+}
+
+#[test]
 fn contiguous_array_uses_a_layered_view_for_partial_masks() {
     let words = [
         0xbe90_047e,

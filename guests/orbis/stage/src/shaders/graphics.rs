@@ -715,7 +715,13 @@ impl Catalog {
         {
             return Err("PS requires one center parameter".into());
         }
-        let sample = program.iter().find(|i| i.name() == "IMAGE_SAMPLE");
+        let sample = program.iter().find(|i| {
+            i.name() == "IMAGE_SAMPLE"
+                || (!persp
+                    && inputs == 0x302
+                    && i.op().opcode == 165
+                    && i.name() == "IMAGE_SAMPLE_B")
+        });
         if quad_join || discard {
             if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
                 return Err("guarded quad launch".into());
