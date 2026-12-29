@@ -2104,6 +2104,12 @@ Use the form's individual row when filing a gap, and add a synthetic case to `gp
 
 ## 3. Runtime and hosts
 
+### PS4 ATRAC9 output precision (partial, cause unknown)
+
+Two authored 48 kHz mono signals used `fe7007f0` (64-byte frames, four per superframe). PS4 consumed 256 bytes and wrote 2048 bytes of signed 16-bit PCM with status `0x18` and detail zero. The repeated control matched all 2048 bytes. Against the shared decoder, 101 and 146 of 1024 samples differed respectively. The largest absolute difference was 4 in each capture; every difference above 1 fell at zero-based offsets 127–129 within a frame. This is an observed limit on two inputs, not a tolerance guarantee or bit parity.
+
+Final rounding, floating-point width and the tested transform, window and spectral-bias models did not predict the second capture. To settle it, isolate the native intermediate precision or transform with independently authored signals that vary sign, scale and position. Verify a fixed model against unseen PCM, including overlap across superframes, before changing the shared decoder. No PS5 result follows from these PS4 captures.
+
 ### PS4 AJM raw batch interface (medium, needs a console probe)
 
 No PS4 raw AJM bindings or PS5 aliases. Public sources agree on parts of the call ABI, not the Control/Run serialization, queue semantics or ATRAC9 result publication. The [shadPS4 model](https://github.com/shadps4-emu/shadPS4/tree/d4d90f3e2d2ae4fe396c881f36c6590278020256/src/core/libraries/ajm) is a candidate, not a console result. [fpPS4](https://github.com/red-prig/fpPS4/blob/04cefd43e6fddd1ab033e7980cd356d14c964905/src/ajm/ps4_libsceajm.pas#L380-L484) supplies mostly stubs, and [BackSound](https://github.com/Mikadolebg/BackSound/blob/8e08bebf0e719382224eb97c106c8d0d63f5b4a1/daemon/decoder_ps4.c#L212-L251) exercises a different codec. Use a PS4 user-mode fixture, an aligned arena with canaries, and an authored ATRAC9 input. Record return values, changed bytes and arena-relative pointers. Never dump firmware, addresses of unknown provenance, or third-party application data.
