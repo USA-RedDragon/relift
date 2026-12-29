@@ -1051,6 +1051,7 @@ mod native_ps5 {
     mod equeue_imports;
     mod file_imports;
     mod flexible;
+    mod identity_imports;
     mod mspace;
     mod startup_sync;
     mod thread_imports;
