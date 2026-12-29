@@ -380,6 +380,8 @@ static const char *const g_imports[] = {
     "sceAudioOut2ContextQueryMemory",
     "sceAudioOut2ContextResetParam",
     "sceAudioOutGetLastOutputTime",
+    "sceAudioOutGetPortState",
+    "sceAudioOutGetSystemState",
     "sceAudioOutInit", "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceCoredumpRegisterCoredumpHandler",
@@ -16347,6 +16349,61 @@ static int ps4_audio_clock_child(void *arg)
     g_unit.fns = &entry;
     g_unit.fn_count = 1;
     return rl_orbis_run(&program);
+}
+
+static int ps4_audio_state_child(void *arg)
+{
+    unsigned mode = *(unsigned *)arg;
+    const char *port = "sceAudioOutGetPortState", *system = "sceAudioOutGetSystemState";
+    const char *allow = mode == 1 ? "" : mode == 2 ? "sceAudioOutGetPortStateOther" :
+                        mode == 3 ? port : mode == 4 ? system : "sceAudioOutGetPortState,sceAudioOutGetSystemState";
+    if (setenv("RELIFT_ORBIS_ASSUME", allow, 1))
+        return 80;
+    g_c = boot_profile(NULL, false);
+    if (!g_c || (mode != 5 && H0("sceAudioOutInit")))
+        return 81;
+    if (mode == 3 || mode == 5)
+        return H1(system, 0);
+    uint64_t h = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
+    uint64_t p = scratch();
+    uint8_t guard[48], after[48];
+    memset(guard, 0xa5, sizeof guard);
+    if (!h || h > INT32_MAX || !p || !rl_orbis_write(p, guard, sizeof guard))
+        return 82;
+    if (mode == 6)
+        return H1(system, p + 8);
+    if (mode == 7)
+        return H2(port, h, p + 8);
+    if (mode == 8)
+        return H2(port, UINT32_MAX, 0);
+    if (mode == 9)
+        return H2(port, UINT32_MAX, UINT64_MAX);
+    if (H2(port, h, 0) != UINT32_C(0x80260004) || H1(system, 0) != UINT32_C(0x80260004) ||
+        H2(port, UINT32_MAX, p + 8) != UINT32_C(0x80260003) || !rl_orbis_read(p, after, sizeof after) ||
+        memcmp(guard, after, sizeof guard) || H1("sceAudioOutClose", h))
+        return 83;
+    return 43;
+}
+
+TEST(orbis_ps4_audio_state_only_replays_opted_in_refusals)
+{
+    const char *ids[] = { "GrQ9s4IrNaQ", "R5hemoKKID8" };
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(ids[i], &nid));
+        const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+        CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && h->library && !strcmp(h->library, "libSceAudioOut"));
+    }
+    for (unsigned i = 0; i < 10; ++i) {
+        char out[8192];
+        int rc = in_child(ps4_audio_state_child, &i, out, sizeof out);
+        CHECK_EQ(rc, i ? 70 : 43);
+        CHECK(strstr(out, i == 3 || i == 5 || i == 6 ? "sceAudioOutGetSystemState" : "sceAudioOutGetPortState"));
+        if (!i) {
+            CHECK(strstr(out, "sceAudioOutGetSystemState"));
+            CHECK(strstr(out, "not measured on a console"));
+        }
+    }
 }
 
 TEST(orbis_ps4_audioout_closed_and_minus_one_leave_the_timestamp_untouched)

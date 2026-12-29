@@ -212,6 +212,8 @@ uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k);
 uint64_t h_sceAudioOut2SpeakerArrayCreate(rl_orbis_call *k);
 uint64_t h_sceAudioOutClose(rl_orbis_call *k);
 uint64_t h_sceAudioOutGetLastOutputTime(rl_orbis_call *k);
+uint64_t h_sceAudioOutGetPortState(rl_orbis_call *k);
+uint64_t h_sceAudioOutGetSystemState(rl_orbis_call *k);
 uint64_t h_sceAudioOutInit(rl_orbis_call *k);
 uint64_t h_sceAudioOutOpen(rl_orbis_call *k);
 uint64_t h_sceAudioOutOutput(rl_orbis_call *k);

@@ -284,6 +284,8 @@ sceAudioOut2ContextPush
 sceAudioOut2ContextQueryMemory
 sceAudioOut2ContextResetParam
 sceAudioOutGetLastOutputTime
+sceAudioOutGetPortState
+sceAudioOutGetSystemState
 sceAudioOutInit
 sceAudioOutOpen
 sceAudioOutOutput

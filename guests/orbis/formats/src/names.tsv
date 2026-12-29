@@ -4601,6 +4601,8 @@ sceAudioOut2Initialize	relift
 sceAudioOut2SpeakerArrayCreate	relift
 sceAudioOutClose	relift
 sceAudioOutGetLastOutputTime	relift
+sceAudioOutGetPortState	relift
+sceAudioOutGetSystemState	relift
 sceAudioOutInit	relift
 sceAudioOutOpen	relift
 sceAudioOutOutput	relift

@@ -409,6 +409,41 @@ static uint64_t output(audio_port *p, uint64_t data, bool batch)
     return p->frames;
 }
 
+static uint64_t assumed_state_error(const char *name, atomic_bool *logged, uint64_t error)
+{
+    if (!atomic_exchange(logged, true))
+        rl_log(RL_LOG_WARN, "orbis-audioout", "%s: assuming compatibility-project errors, not measured on a console", name);
+    return error;
+}
+
+uint64_t h_sceAudioOutGetPortState(rl_orbis_call *k)
+{
+    const char *name = "sceAudioOutGetPortState";
+    static atomic_bool logged;
+    if (!rl_orbis_is_ps5() && atomic_load(&audio_initialized) && rl_orbis_local_control(name)) {
+        uint32_t handle = (uint32_t)k->a[0];
+        if (handle == UINT32_MAX && audio2_access(k->a[1], 32, RL_VM_W))
+            return assumed_state_error(name, &logged, AUDIO_INVALID_PORT);
+        if (!k->a[1]) {
+            audio_port *p = lock_port(handle);
+            if (p) {
+                pthread_mutex_unlock(&p->lock);
+                return assumed_state_error(name, &logged, AUDIO_INVALID_POINTER);
+            }
+        }
+    }
+    rl_orbis_stop("orbis-audioout", "%s: unmeasured port state or error", name);
+}
+
+uint64_t h_sceAudioOutGetSystemState(rl_orbis_call *k)
+{
+    const char *name = "sceAudioOutGetSystemState";
+    static atomic_bool logged;
+    if (!rl_orbis_is_ps5() && atomic_load(&audio_initialized) && !k->a[0] && rl_orbis_local_control(name))
+        return assumed_state_error(name, &logged, AUDIO_INVALID_POINTER);
+    rl_orbis_stop("orbis-audioout", "%s: unmeasured system state or error", name);
+}
+
 uint64_t h_sceAudioOutGetLastOutputTime(rl_orbis_call *k)
 {
     uint32_t handle = (uint32_t)k->a[0];
