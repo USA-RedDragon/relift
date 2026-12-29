@@ -966,6 +966,8 @@ Coordinate with the Linux and x86 work. The corpus runs in CI for both x86 and x
 
 On Windows, `AF_UNIX` `SOCK_SEQPACKET` supports local socket pairs only. Named sockets and descriptor passing are unsupported.
 
+For `open_tree_attr`, even a zeroed non-null record requires `CAP_SYS_ADMIN`. Mount cloning and attribute changes remain unsupported.
+
 #### Restartable sequences (large)
 
 All ten Linux syscall tables leave `rseq` missing. Registration and unregistration return `ENOSYS`, as on Linux without `CONFIG_RSEQ`. The auxiliary vector omits `AT_RSEQ_FEATURE_SIZE` and `AT_RSEQ_ALIGN`, and `membarrier` does not advertise the rseq commands. This lets libraries use their fallback instead of trusting an unsafe per-CPU update.

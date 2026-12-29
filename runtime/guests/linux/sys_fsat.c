@@ -41,6 +41,7 @@ enum {
     XFLAG_APPEND = 0x10,
     CAP_DAC_READ_SEARCH = 2,
     CAP_LINUX_IMMUTABLE = 9,
+    CAP_SYS_ADMIN = 21,
     FH_MAX_BYTES = 128,
     HANDLE_BYTES = 16,
     HANDLE_TYPE = 0x72,
@@ -579,6 +580,8 @@ static int64_t sys_open_tree_attr(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EINVAL;
         if (usize > L_PAGE)
             return -L_E2BIG;
+        if (!lx_cred_capable(CAP_SYS_ADMIN))
+            return -L_EPERM;
         uint8_t attr[MOUNT_ATTR_SIZE0];
         rc = struct_in(attr, sizeof attr, a[3], usize);
         if (rc < 0)
@@ -616,7 +619,6 @@ static int64_t mnt_req(uint64_t addr, uint64_t r[4], uint32_t *fd, bool by_fd)
 
 static int64_t query_namespace(uint32_t fd, uint64_t id, void **data)
 {
-    enum { CAP_SYS_ADMIN = 21 };
     *data = NULL;
     uint64_t current = lx_mnt_namespace_id();
     if (fd) {

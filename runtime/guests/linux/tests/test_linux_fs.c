@@ -2087,6 +2087,8 @@ TEST(open_tree_gives_a_path_descriptor_and_never_clones_a_mount)
     CHECK_EQ(sys(c, NR_open_tree_attr, (uint64_t)-100, F, 0, 0, 32), -L_EINVAL);
     uint64_t attr[5] = { 0, 0, 0, 0, 0 };
     memcpy(at(M + 0x200), attr, 40);
+    const uint32_t root[3] = { 0, 0, 0 };
+    lx_cred_seed(root, root, NULL, 0, true);
     CHECK(sys(c, NR_open_tree_attr, (uint64_t)-100, F, 0, M + 0x200, 32) >= 3);
     attr[0] = 1;
     memcpy(at(M + 0x200), attr, 40);

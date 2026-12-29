@@ -196,7 +196,6 @@ static const mq_abi *queue_abi(void)
     return NULL;
 }
 
-#if defined(RL_MQ_MIPS) || defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
 static int64_t tree_attr_call(rl_ctx *c, uint64_t dir, uint64_t path, uint32_t flags, uint64_t attr, uint32_t size)
 {
     uint32_t nr = 467;
@@ -209,6 +208,30 @@ static int64_t tree_attr_call(rl_ctx *c, uint64_t dir, uint64_t path, uint32_t f
     return lx_arch_syscall(c, rl_mem_base(), nr, (uint64_t[6]){ dir, path, flags, attr, size });
 }
 
+TEST(open_tree_attr_checks_admin_before_empty_attributes)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    CHECK(queue_abi() != NULL);
+#if defined(RL_MQ_O32)
+    lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+#endif
+    uint8_t *mem = rl_mem_base();
+    memcpy(mem + NAME, ".", 2);
+    memset(mem + ATTR, 0, 32);
+    const uint32_t ids[3] = { 1000, 1000, 1000 };
+    lx_cred_seed(ids, ids, NULL, 0, false);
+    uint64_t cwd = (uint64_t)-100;
+    CHECK(tree_attr_call(c, cwd, NAME, 0, 0, 0) >= 0);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 0, ATTR, 8), -L_EINVAL);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 0, ATTR, 8192), -L_E2BIG);
+    CHECK_EQ(tree_attr_call(c, cwd, NAME, 0, ATTR, 32), -L_EPERM);
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    CHECK(tree_attr_call(c, cwd, NAME, 0, ATTR, 32) >= 0);
+    drop_dir();
+}
+
+#if defined(RL_MQ_MIPS) || defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
 TEST(open_tree_attr_guest)
 {
     rl_ctx *c = boot();

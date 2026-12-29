@@ -433,7 +433,7 @@ syscalls-arm64	partial	97	a guest root gets a UTS namespace and a mount namespac
 syscalls-arm64	partial	268	checks mount capabilities and sharing, and time single-threading, for current namespace descriptors or own pidfds; older and foreign namespaces cannot be entered; no mount root or cwd reset; namespace files rely on Linux or Android hosts
 syscalls-arm64	partial	272	KCMP_FILE and KCMP_EPOLL_TFD see only the program's own descriptors (EBADF for another process's); macOS and Windows cannot tell whether two descriptors share one open file or see epoll registrations
 syscalls-arm64	partial	428	Returns a path descriptor or a confined detached guest tree, including recursive tmpfs child mounts, with directory-relative access; namespace creation, unrestricted filesystem cloning and the full source and flag matrix are unsupported.
-syscalls-arm64	partial	467	Returns a plain path descriptor for empty attributes; cloning, creating a namespace and changing attributes are refused. Some non-Linux host backends have limited O_PATH semantics.
+syscalls-arm64	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
 syscalls-arm64	partial	264 265	handles stay valid for the life of the process (relift keeps no file system index, so a handle from another run is ESTALE); the handle type is relift's own
 syscalls-arm64	partial	457	Reports current guest namespace and metadata by mount ID or selected descriptor. Foreign namespaces, namespace-fd selection, option arrays and complete filesystem and device metadata are unsupported.
 syscalls-arm64	partial	458	Enumerates current guest namespace IDs with cursor and reverse support. Foreign namespaces and namespace descriptors are unsupported.
@@ -450,7 +450,7 @@ syscalls-x86_64	partial	272	a guest root gets a UTS namespace and a mount namesp
 syscalls-x86_64	partial	308	checks mount capabilities and sharing, and time single-threading, for current namespace descriptors or own pidfds; older and foreign namespaces cannot be entered; no mount root or cwd reset; namespace files rely on Linux or Android hosts
 syscalls-x86_64	partial	312	KCMP_FILE and KCMP_EPOLL_TFD see only the program's own descriptors (EBADF for another process's); macOS and Windows cannot tell whether two descriptors share one open file or see epoll registrations
 syscalls-x86_64	partial	428	Returns a path descriptor or a confined detached guest tree, including recursive tmpfs child mounts, with directory-relative access; namespace creation, unrestricted filesystem cloning and the full source and flag matrix are unsupported.
-syscalls-x86_64	partial	467	Returns a plain path descriptor for empty attributes; cloning, creating a namespace and changing attributes are refused. Some non-Linux host backends have limited O_PATH semantics.
+syscalls-x86_64	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
 syscalls-x86_64	partial	303 304	Process-local handles use a saved path and reject renamed or replaced files. Regular-file truncation checks identity and write access before truncating, including read-only opens. No persistent filesystem index.
 syscalls-x86_64	partial	457	Reports guest mount metadata by mount ID or selected descriptor. A local guest namespace descriptor and its retained ID select the old table after unshare. Unheld foreign namespaces, option arrays and complete device and filesystem metadata are unsupported.
 syscalls-x86_64	partial	458	Enumerates the current or descriptor-held guest mount namespace, with cursor and reverse support. Unheld foreign namespaces and the full descriptor and access-policy matrix are not covered.
@@ -474,7 +474,7 @@ syscalls-i386	partial	310	a guest root gets a UTS namespace and a mount namespac
 syscalls-i386	partial	346	checks mount capabilities and sharing, and time single-threading, for current namespace descriptors or own pidfds; older and foreign namespaces cannot be entered; no mount root or cwd reset; namespace files rely on Linux or Android hosts
 syscalls-i386	partial	349	KCMP_FILE and KCMP_EPOLL_TFD see only the program's own descriptors (EBADF for another process's); macOS and Windows cannot tell whether two descriptors share one open file or see epoll registrations
 syscalls-i386	partial	428	Returns a path descriptor or a confined detached guest tree, including recursive tmpfs child mounts, with directory-relative access; namespace creation, unrestricted filesystem cloning and the full source and flag matrix are unsupported.
-syscalls-i386	partial	467	Returns a plain path descriptor for empty attributes; cloning, creating a namespace and changing attributes are refused. Some non-Linux host backends have limited O_PATH semantics.
+syscalls-i386	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
 syscalls-i386	partial	341 342	handles stay valid for the life of the process (relift keeps no file system index, so a handle from another run is ESTALE); the handle type is relift's own
 syscalls-i386	partial	457	Reports current guest namespace and metadata by mount ID or selected descriptor. Foreign namespaces, namespace-fd selection, option arrays and complete filesystem and device metadata are unsupported.
 syscalls-i386	partial	458	Enumerates current guest namespace IDs with cursor and reverse support. Foreign namespaces and namespace descriptors are unsupported.
@@ -520,7 +520,7 @@ syscalls-x86_64	partial	462	the static Linux WASI command runner has no guest ma
 syscalls-i386	partial	462	models an i386 compat caller on a 64-bit kernel; a native 32-bit Linux kernel returns ENOSYS
 syscalls-arm	partial	444 445 446	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules
 syscalls-arm	partial	462	models an Arm compat caller on a 64-bit kernel; a native 32-bit Linux kernel returns ENOSYS
-syscalls-arm	partial	467	returns a path descriptor for empty attributes; cloning, creating a namespace and changing mount attributes are refused
+syscalls-arm	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
 syscalls-arm64	partial	217 218 219	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented
 syscalls-x86_64	partial	248 249 250	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented; the static Linux WASI command runner returns ENOSYS
 syscalls-i386	partial	286 287 288	guest-only keyrings support user, logon and keyring types and a subset of keyctl; a fork inherits private snapshots, not live shared keyrings; relift self-exec starts with an empty store; external key types and request-key upcalls are not implemented
@@ -546,12 +546,12 @@ syscalls-ppc32	partial	284	on macOS the bytes are read out of the input and put 
 syscalls-ppc32	partial	283 379	a file the program carries in its build (served from memory, not the host disk) cannot be either end: EBADF
 syscalls-ppc32	partial	227 228 229 230 231 388 416	reads, writes and flushes complete when they are submitted, so io_cancel finds only waiting POLL requests; IOCB_FLAG_RESFD needs a host eventfd, which only Linux and Android hosts have (EINVAL elsewhere)
 syscalls-ppc32	partial	273 274	Linux and Android hosts set the host's priority (the guest's threads as the calling thread); other hosts keep one priority for the process and cannot see other processes (ESRCH)
-syscalls-mips-o32	partial	4467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
-syscalls-mips-n32	partial	6467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
-syscalls-mips-n64	partial	5467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
-syscalls-ppc32	partial	467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
-syscalls-riscv32	partial	467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
-syscalls-riscv64	partial	467	Linux returns a path descriptor without attributes. Cloning and mount changes are refused; macOS, Windows and WASI path semantics are unverified.
+syscalls-mips-o32	partial	4467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
+syscalls-mips-n32	partial	6467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
+syscalls-mips-n64	partial	5467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
+syscalls-ppc32	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
+syscalls-riscv32	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
+syscalls-riscv64	partial	467	Linux: a null record opens a path; even a zeroed record requires CAP_SYS_ADMIN. Cloning and mount changes are refused. Path semantics on macOS, Windows and WASI are unverified.
 syscalls-mips-o32	partial	4428	A named tmpfs clone was exercised. Namespace creation and the full clone source and flag matrix are not covered.
 syscalls-mips-o32	partial	4457	A mounted tmpfs clone was inspected by its descriptor. Foreign namespace selection, option arrays and full metadata are not covered.
 syscalls-mips-o32	partial	4458	The current namespace enumeration included the attached clone. Foreign namespaces and namespace descriptors are not supported.
