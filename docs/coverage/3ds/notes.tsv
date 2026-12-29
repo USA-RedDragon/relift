@@ -61,7 +61,8 @@ ipc	partial	y2r:u:0x0021	returns all four documented presets; full-word invalid-
 ipc	partial	cfg:u:0x0001	the configuration blocks libctru reads; any other block stops with a report
 ipc	partial	cfg:u:0x0003	relifts a fixed synthetic console ID and does not implement the console-derived ID contract
 ipc	partial	boss:U:0x0019 boss:U:0x001A boss:U:0x001B boss:U:0x0021 boss:U:0x0022 boss:U:0x0023 boss:U:0x0024 boss:U:0x0025 boss:U:0x0027 boss:U:0x0028 boss:U:0x002A boss:U:0x002C boss:U:0x002D boss:U:0x0034	initialized caller lookups return the documented missing-task or missing-data result; no tasks, downloads or data writes
-ipc	partial	cam:u:*	the normal camInit/camExit sequence and trimming configuration work without a capture source; context settings, activation and capture remain unimplemented
+ipc	partial	cam:u:*	the normal camInit/camExit sequence, trimming, context size/format and bounded transfer-limit queries work without a capture source; activation and capture remain unimplemented
+ipc	partial	cam:u:0x000D	after initialization computes the transfer limit for positive dimensions below 640 by 480 and a frame size divisible by 256; verify exact raw replies for invalid dimensions, upper word bits, boundary and larger dimensions, nonaligned frames, and uninitialized/finalized sessions on a console
 ipc	partial	cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011	trimming round trips were exercised after DriverInitialize; console replies for raw trimming before initialization are unverified
 ipc	partial	cam:u:0x0039 cam:u:0x003A	paired initialization and finalization of software-only configuration; hardware and unpaired lifecycle behavior are not modeled
 ipc	partial	fs:USER:File:0x0802	ordinary reads and bounded reads within subfile ranges work; reads beyond the declared subfile range stop by name

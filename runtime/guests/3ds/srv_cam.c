@@ -126,7 +126,22 @@ static int set_context_format(ctr_call *k)
     return ctr_reply(k, CTR_OK, 1);
 }
 
-/// coverage: 3ds/ipc cam:u:* cam:u:0x001F cam:u:0x0025 cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012 cam:u:0x0039 cam:u:0x003A
+static int get_max_bytes(ctr_call *k)
+{
+    uint32_t width = k->cmd[1], height = k->cmd[2];
+    if (k->cmd[0] != 0x000D0080u || !C.initialized || !width || width >= 640 || !height || height >= 480)
+        return ctr_unsupported(k, "expected initialized camera and supported positive dimensions below 640 by 480");
+    uint32_t frame_bytes = 2u * width * height;
+    if (frame_bytes % 256u != 0)
+        return ctr_unsupported(k, "camera frame size is not a multiple of 256 bytes");
+    uint32_t limit = 2560u;
+    while (frame_bytes % limit != 0)
+        limit -= 256u;
+    k->cmd[2] = limit;
+    return ctr_reply(k, CTR_OK, 2);
+}
+
+/// coverage: 3ds/ipc cam:u:* cam:u:0x001F cam:u:0x0025 cam:u:0x000D cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012 cam:u:0x0039 cam:u:0x003A
 static const ctr_cmd cam_cmds[] = {
     { 0x0001, "StartCapture", NULL },
     { 0x0002, "StopCapture", NULL },
@@ -136,6 +151,7 @@ static const ctr_cmd cam_cmds[] = {
     { 0x0006, "GetBufferErrorInterruptEvent", NULL },
     { 0x0007, "SetReceiving", NULL },
     { 0x0008, "IsFinishedReceiving", NULL },
+    { 0x000D, "GetMaxBytes", get_max_bytes },
     { 0x000E, "SetTrimming", set_trimming },
     { 0x000F, "IsTrimming", get_trimming },
     { 0x0010, "SetTrimmingParams", set_rectangle },
