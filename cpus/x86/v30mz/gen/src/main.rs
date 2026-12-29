@@ -311,3 +311,44 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v30_escapes_use_the_nec_opcode_group() {
+        VARIANT.with(|v| v.set("V30"));
+        assert!(Op::parse("0f").is_none());
+        assert!(Op::parse("f3").is_none());
+        assert_eq!(Op::parse("0F:10").unwrap().name(), "Nec10");
+        let ops = Op::all();
+        for (group, code) in [
+            (Group::Base, 0x90),
+            (Group::Nec, 0x10),
+            (Group::Accept, 0xff),
+        ] {
+            assert_eq!(
+                ops.iter()
+                    .filter(|op| op.group == group && op.code == code)
+                    .count(),
+                1
+            );
+        }
+    }
+
+    #[test]
+    fn v30mz_has_base_and_interrupt_templates_without_nec_escapes() {
+        VARIANT.with(|v| v.set("V30MZ"));
+        assert_eq!(Op::parse("90").unwrap().name(), "Op90");
+        assert_eq!(Op::parse("IRQ08").unwrap().name(), "Irq08");
+        assert!(Op::parse("f3").is_none());
+        assert!(Op::parse("0f:10").is_none());
+        let ops = Op::all();
+        assert!(ops.iter().all(|op| op.group != Group::Nec));
+        assert_eq!(
+            ops.iter().filter(|op| op.group == Group::Accept).count(),
+            256
+        );
+    }
+}
