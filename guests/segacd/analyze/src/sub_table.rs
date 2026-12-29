@@ -63,6 +63,7 @@ struct SubBoot<'a> {
 
 #[derive(Clone, Copy)]
 struct StartupDevices {
+    status: [Option<u16>; 8],
     irq_possible: u8,
     clock_started: bool,
     cdc_select: Option<u8>,
@@ -73,6 +74,7 @@ struct StartupDevices {
 impl Default for StartupDevices {
     fn default() -> Self {
         Self {
+            status: [None; 8],
             irq_possible: 0x7e,
             clock_started: false,
             cdc_select: None,
@@ -137,6 +139,12 @@ impl StartupDevices {
         for (offset, &value) in data.iter().enumerate() {
             staged.gate_byte(addr + offset as u32, value)?;
         }
+        if let [high, low] = data
+            && (0xff8020..=0xff802e).contains(&addr)
+        {
+            staged.status[((addr - 0xff8020) / 2) as usize] =
+                Some(u16::from_be_bytes([*high, *low]));
+        }
         *self = staged;
         Ok(())
     }
@@ -169,9 +177,10 @@ impl StartupDevices {
                 }
                 self.cdc_select = Some((selector + 1) & 15);
             }
+            0xff8020..=0xff802f => self.status[((addr - 0xff8020) / 2) as usize] = None,
             0xff8033 if self.clock_started => self.irq_possible |= value & 0x7e,
             0xff8033 => self.irq_possible = value & 0x7e,
-            0xff8000..=0xff8003 | 0xff8006 | 0xff800a..=0xff800f | 0xff8020..=0xff8032 => {}
+            0xff8000..=0xff8003 | 0xff8006 | 0xff800a..=0xff800f | 0xff8030..=0xff8032 => {}
             _ => return Err("unmodeled gate write"),
         }
         Ok(())
@@ -324,15 +333,19 @@ impl Map for SubBoot<'_> {
         None
     }
     fn device_read_at(&mut self, pc: u32, addr: u32, startup: bool) -> Option<u8> {
-        if !startup || !(0xff8010..=0xff801f).contains(&addr) {
+        if !startup || !(0xff8010..=0xff802f).contains(&addr) {
             return None;
         }
         let opcode = u16::from_be_bytes([self.byte(pc)?, self.byte(pc + 1)?]);
         if opcode & 0xf1ff != 0x3039 || self.long(pc + 2)? != addr & !1 {
             return None;
         }
-        let command = self.commands[((addr - 0xff8010) / 2) as usize]?;
-        Some(command.to_be_bytes()[(addr & 1) as usize])
+        let word = if addr < 0xff8020 {
+            self.commands[((addr - 0xff8010) / 2) as usize]?
+        } else {
+            self.devices.status[((addr - 0xff8020) / 2) as usize]?
+        };
+        Some(word.to_be_bytes()[(addr & 1) as usize])
     }
     fn device_write(&mut self, _: u32, _: u8) -> Option<()> {
         None
@@ -684,6 +697,82 @@ mod tests {
             assert_eq!(counts, BTreeMap::from([(boundary, 1)]));
             assert_eq!(evidence, format!("SCT2\n{boundary}\n{label}\n").as_bytes());
         }
+    }
+
+    #[test]
+    fn next_table_reads_only_the_last_complete_sub_status_word() {
+        for port in (0x8020..=0x802e).step_by(2) {
+            expect_startup_entry(&[
+                0x33fc, 0x0246, 0x00ff, port, 0x33fc, 0x1357, 0x00ff, port, 0x7000, 0x3039, 0x00ff,
+                port, 0x0c40, 0x1357, 0x6702, 0x60fe,
+            ]);
+        }
+    }
+
+    #[test]
+    fn next_table_refuses_unproven_status_reads() {
+        for (intervening, port, reason) in [
+            (&[][..], 0x8010, "hardware or external input"),
+            (&[], 0x8022, "hardware or external input"),
+            (&[], 0x800e, "hardware or external input"),
+            (&[], 0x8220, "hardware or external input"),
+            (&[0x4e70], 0x8020, "CPU reset"),
+            (
+                &[0x33c1, 0x00ff, 0x8020],
+                0x8020,
+                "unknown register or count",
+            ),
+            (
+                &[0x23fc, 0x1357, 0, 0x00ff, 0x802e],
+                0x802e,
+                "hardware or external input",
+            ),
+            (
+                &[0x13fc, 0x13, 0x00ff, 0x8020],
+                0x8020,
+                "hardware or external input",
+            ),
+            (
+                &[0x13fc, 0x57, 0x00ff, 0x8021],
+                0x8020,
+                "hardware or external input",
+            ),
+            (
+                &[0x23fc, 0x1357, 0x2468, 0x00ff, 0x8020],
+                0x8020,
+                "hardware or external input",
+            ),
+            (&[0x33fc, 0, 0x00ff, 0x8000], 0x8020, "peripheral reset"),
+            (&[0x46fc, 0x2000], 0x8020, "interrupt"),
+        ] {
+            let mut program = vec![0x33fc, 0x1357, 0x00ff, 0x8020];
+            program.extend_from_slice(intervening);
+            program.extend([0x7000, 0x3039, 0x00ff, port]);
+            expect_startup_stop(&program, reason);
+        }
+    }
+
+    #[test]
+    fn next_table_refuses_nonword_status_accesses() {
+        for opcode in [0x1039, 0x2039] {
+            expect_startup_stop(
+                &[
+                    0x33fc, 0x1357, 0x00ff, 0x8020, 0x33fc, 0x2468, 0x00ff, 0x8022, 0x7000, opcode,
+                    0x00ff, 0x8020,
+                ],
+                "hardware or external input",
+            );
+        }
+        expect_startup_stop(
+            &[
+                0x33fc, 0x1357, 0x00ff, 0x8220, 0x7000, 0x3039, 0x00ff, 0x8020,
+            ],
+            "unmodeled device write",
+        );
+        expect_startup_stop(
+            &[0x7000, 0x3039, 0x00ff, 0x8020],
+            "hardware or external input",
+        );
     }
 
     #[test]
