@@ -125,5 +125,66 @@ TEST(pm4_gfx10_inline_surface_pixels)
     }
     fprintf(stderr, "inline texture alignment: %s on %s\n",
             barycentric ? "five exact 256-pixel cases including DCC and strip" : "named barycentric refusal and unchanged target", device->name);
+    rows[1].rect_param_spv = mip_diagonal_vert;
+    rows[1].rect_param_spv_bytes = sizeof mip_diagonal_vert;
+    draw.count = 6;
+    draw.primitive = RL_ORBIS_PRIM_TRIANGLES;
+    const uint32_t linear_desc[] = {
+        TEXELS >> 8, (3u << 30) | (56u << 20), 0x80000003u | (15u << 14),
+        0x90020FACu, 0, 0x700020u, 0, 0,
+    };
+    const uint32_t inline_root = DESC + 4;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, &inline_root, 1));
+    memcpy(g_mem + (DESC - BASE + 20) / 4, linear_desc, sizeof linear_desc);
+    recipe.inline_sampler[0] = 18;
+    recipe.inline_sampler[1] = 512u << 12;
+    recipe.inline_sampler[2] = (5u << 20) | (2u << 26);
+    rl_orbis_texture sibling = {
+        .image = { TEXELS + 0xC00, 16, 16, 256, 4, 0, 0, 16 },
+        .extra_mips = { { TEXELS + 0x400, 8, 8, 256, 4, 0, 0, 8 }, { TEXELS, 4, 4, 256, 4, 0, 0, 4 } },
+        .mip_levels = 3, .combined = true, .clamp_x = 2, .clamp_y = 2, .depth = 1,
+        .sampled_format = VK_FORMAT_R8G8B8A8_UNORM, .max_lod = 2,
+        .min_linear = true, .mag_linear = true, .mip_linear = true,
+    };
+    const uint32_t mip_colors[] = { 0xFF000010u, 0xFF000030u, 0xFF000050u };
+    for (unsigned m = 0; m < 3; m++) {
+        const rl_orbis_attachment *surface = m == 0 ? &sibling.image : &sibling.extra_mips[m - 1];
+        for (unsigned y = 0; y < surface->height; y++)
+            for (unsigned x = 0; x < surface->width; x++)
+                g_mem[(surface->address - BASE) / 4 + 64 * y + x] = mip_colors[m];
+    }
+    uint32_t abi[2][36] = { { 0 } };
+    rl_orbis_draw_programs direct = { mip_diagonal_vert, mip_smooth_frag, sizeof mip_diagonal_vert,
+        sizeof mip_smooth_frag, device, .abi = abi, .texture = &sibling };
+    static const struct { float scale; uint32_t color; } blends[] = {
+        { 0x1.6a09e6p+0f, 0xFF000020u }, { 0x1.6a09e6p+1f, 0xFF000040u },
+    };
+    for (unsigned i = 0; i < sizeof blends / sizeof *blends; i++) {
+        uint32_t sibling_pixels[1024];
+        memcpy(abi[0], &blends[i].scale, sizeof blends[i].scale);
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C8C, abi[0], 1));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, sizeof sibling_pixels);
+        p->error[0] = p->detail[0] = 0;
+        CHECK(rl_orbis_draw_execute(&direct, p, &packet, &draw));
+        memcpy(sibling_pixels, g_mem + (OUTPUT - BASE) / 4, sizeof sibling_pixels);
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, sizeof sibling_pixels);
+        p->error[0] = p->detail[0] = 0;
+        bool ok = rl_orbis_draw_catalog(&program, p, &packet, &draw);
+        if (ok != barycentric)
+            fprintf(stderr, "inline trilinear %u on %s: %s\n", i, device->name, p->error);
+        CHECK(ok == barycentric);
+        if (!barycentric)
+            CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+        for (unsigned y = 0; y < 32; y++) {
+            for (unsigned x = 0; x < 32; x++) {
+                unsigned pixel = 32 * y + x;
+                bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+                CHECK_EQ(sibling_pixels[pixel], inside ? blends[i].color : 0x55555555u);
+                CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], barycentric ? sibling_pixels[pixel] : 0x55555555u);
+            }
+        }
+    }
+    fprintf(stderr, "inline trilinear: exact sibling mip 0/1 and 1/2 blends; %s on %s\n",
+            barycentric ? "inline matched all pixels" : "inline named barycentric refusal", device->name);
     rl_orbis_pm4_free(p);
 }
