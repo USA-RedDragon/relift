@@ -548,6 +548,22 @@ static const char *bind_typed_buffer(rl_orbis_compute *k, const rl_orbis_pm4 *p)
     return NULL;
 }
 
+static bool scalar_width(uint32_t bytes)
+{
+    return bytes == 4 || bytes == 8 || bytes == 16 || bytes == 32 || bytes == 64;
+}
+
+static bool scalar_range(const rl_orbis_pm4 *p, uint32_t pair, uint32_t offset, uint32_t bytes, uint64_t *at)
+{
+    uint64_t addr = rl_orbis_pm4_reg(p, USER_DATA + pair) |
+                    ((uint64_t)rl_orbis_pm4_reg(p, USER_DATA + pair + 1) << 32);
+    if (!scalar_width(bytes) || offset >= (1u << 20) || (offset | addr) % 4 || addr >= (UINT64_C(1) << 48) ||
+        offset + bytes > (UINT64_C(1) << 48) - addr)
+        return false;
+    *at = addr + offset;
+    return true;
+}
+
 /** @brief AMD RDNA 2 ISA §8.1.5 Table 35, Mesa d31140da gfx10-rsrc.json.
  * Raw dword accesses must fit NUM_RECORDS bytes including displacement.
  * Restrict to identity DST_SEL, 32_UINT, resource level 1, OOB_SELECT 3.
@@ -560,6 +576,18 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
         return "compute unsupported root kind";
     if (k->view_abi) {
         uint32_t pair = k->pointer_pair - 1;
+        if (k->second_pair) {
+            uint32_t other = k->second_pair - 1;
+            uint32_t users = user_sgprs(k->rsrc2);
+            if (k->view_abi != 2 || pair >= 16 || pair + 1 >= users || pair % 2 ||
+                !scalar_range(p, pair, (uint32_t)k->displacement, k->anchor_bytes, &k->view_anchor))
+                return "compute first scalar read invalid, misaligned or wrapping";
+            if (other >= 16 || other + 1 >= users || other % 2 || other == pair ||
+                !scalar_range(p, other, k->second_displacement, k->second_bytes, &k->second_anchor))
+                return "compute second scalar read invalid, misaligned or wrapping";
+            k->base = k->view_anchor;
+            return NULL;
+        }
         if (k->view_abi > 2 || pair >= 16 || pair + 1 >= user_sgprs(k->rsrc2) || pair % 2)
             return "invalid compute live view user pointer";
         uint64_t addr = rl_orbis_pm4_reg(p, USER_DATA + pair) |
@@ -667,7 +695,19 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         uint64_t page = anchor & ~(RL_ORBIS_PAGE - 1);
         if (page > lo)
             lo = page;
-        if (k->anchor_bytes) {
+        if (k->second_pair) {
+            uint64_t other = k->second_anchor;
+            if (k->view_abi != 2 || !k->pointer_pair || !scalar_width(k->anchor_bytes) || k->anchor_bytes > end - anchor)
+                return rl_orbis_pm4_fail(p, packet, "compute first scalar read outside locked span");
+            if (other < k->base || other >= end || !scalar_width(k->second_bytes) || k->second_bytes > end - other)
+                return rl_orbis_pm4_fail(p, packet, "compute second scalar read outside locked span");
+            if (other < lo)
+                lo = other & ~(RL_ORBIS_PAGE - 1);
+            uint64_t last = anchor + k->anchor_bytes;
+            if (other + k->second_bytes > last)
+                last = other + k->second_bytes;
+            page = (last - 1) & ~(RL_ORBIS_PAGE - 1);
+        } else if (k->anchor_bytes) {
             if (k->view_abi != 2 || !k->pointer_pair || (k->anchor_bytes != 32 && k->anchor_bytes != 64) ||
                 k->anchor_bytes > end - anchor)
                 return rl_orbis_pm4_fail(p, packet, "compute wide scalar read outside locked span");
@@ -705,6 +745,13 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                 if (reason) {
                     free(abi);
                     free(memory);
+                    if (k->second_pair) {
+                        uint64_t at = lo + i * RL_ORBIS_PAGE;
+                        if (at <= k->view_anchor + k->anchor_bytes - 1 && k->view_anchor < at + RL_ORBIS_PAGE)
+                            return rl_orbis_pm4_fail(p, packet, "compute first scalar read: %s", reason);
+                        if (at <= k->second_anchor + k->second_bytes - 1 && k->second_anchor < at + RL_ORBIS_PAGE)
+                            return rl_orbis_pm4_fail(p, packet, "compute second scalar read: %s", reason);
+                    }
                     return rl_orbis_pm4_fail(p, packet, "%s", reason);
                 }
             }

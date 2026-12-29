@@ -144,6 +144,7 @@ struct Kernel {
     first: i32,
     anchor_bytes: u32,
     root: RootKind,
+    second: Option<anchor::Read>,
     bytes: i32,
     group_stride: u32,
     recipe: Option<recipe::Recipe>,
@@ -319,17 +320,27 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
     let typed = program
         .iter()
         .any(|i| i.name() == "BUFFER_STORE_FORMAT_XYZW");
-    let (pair, first, anchor_bytes) = if typed {
+    let (root, second) = if typed {
         (
-            typed_store_root(program, users).map_err(Refusal::NoLiveViewRoot)?,
-            0,
-            0,
+            anchor::Read {
+                pair: typed_store_root(program, users).map_err(Refusal::NoLiveViewRoot)?,
+                offset: 0,
+                bytes: 0,
+            },
+            None,
         )
     } else if !raw {
         let (pair, first) = qword_root
             .or_else(|| direct_store_root(program, users))
             .ok_or(Refusal::NoDirectStoreRoot)?;
-        (pair, first, 0)
+        (
+            anchor::Read {
+                pair,
+                offset: first,
+                bytes: 0,
+            },
+            None,
+        )
     } else if buffer_window(program, users).is_err() {
         live_view_root(program, users).map_err(Refusal::NoLiveViewRoot)?
     } else {
@@ -338,10 +349,11 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
     Ok(Kernel {
         source: pc,
         spv,
-        pair,
+        pair: root.pair,
         raw,
-        first,
-        anchor_bytes,
+        first: root.offset,
+        anchor_bytes: root.bytes,
+        second,
         root: if typed {
             RootKind::TypedBuffer
         } else {
@@ -517,6 +529,7 @@ fn add(
             first,
             anchor_bytes: 0,
             root: RootKind::Pointer,
+            second: None,
             bytes,
             group_stride,
             recipe: recipe.map(|(_, _, _, ops)| ops),
@@ -769,6 +782,15 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         if key.dx10 {
             view.push_str(", .rsrc1_dx10 = true");
+        }
+        if let Some(read) = &k.second {
+            write!(
+                view,
+                ", .second_pair = {}, .second_displacement = {}, .second_bytes = {}",
+                read.pair + 1,
+                read.offset,
+                read.bytes
+            )?;
         }
         writeln!(
             rows,

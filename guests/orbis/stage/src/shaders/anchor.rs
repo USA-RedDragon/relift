@@ -100,9 +100,69 @@ pub(super) fn typed_store_root(program: &[Inst], users: u32) -> Proof<u32> {
     Ok(root)
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) struct Read {
+    pub pair: u32,
+    pub offset: i32,
+    pub bytes: u32,
+}
+
+fn width(i: &Inst) -> Proof<u32> {
+    match i.name() {
+        "S_LOAD_DWORD" => Ok(4),
+        "S_LOAD_DWORDX2" => Ok(8),
+        "S_LOAD_DWORDX4" => Ok(16),
+        "S_LOAD_DWORDX8" => Ok(32),
+        "S_LOAD_DWORDX16" => Ok(64),
+        _ => Err("unsupported_first_access"),
+    }
+}
+
+fn secondary(program: &[Inst], at: usize, users: u32, pair: u32) -> Proof<Read> {
+    let i = &program[at];
+    if pair + 1 >= users {
+        return Err("secondary_partial");
+    }
+    if i.field("SOFFSET") != Some(125) {
+        return Err("secondary_dynamic");
+    }
+    let offset = i
+        .field("OFFSET")
+        .filter(|o| *o < 1 << 20 && o % 4 == 0)
+        .ok_or("secondary_displacement")?;
+    for (n, instr) in program.iter().enumerate() {
+        if n < at {
+            if instr.name().contains("BRANCH") || instr.name() == "S_ENDPGM" {
+                return Err("secondary_control");
+            }
+            if width(instr).is_err() {
+                prefix(instr, users, pair).map_err(|e| {
+                    if e == "modified_pair" {
+                        "secondary_modified"
+                    } else {
+                        "secondary_prefix"
+                    }
+                })?;
+            }
+        }
+        preserves(instr, pair).map_err(|e| {
+            if e == "modified_pair" {
+                "secondary_modified"
+            } else {
+                e
+            }
+        })?;
+    }
+    Ok(Read {
+        pair,
+        offset: offset as i32,
+        bytes: width(i)?,
+    })
+}
+
 /// This proves only the anchor, not dispatch or the addresses of later
 /// accesses. Each is still guarded by live-v2. Admission changes no coverage row.
-pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32, u32)> {
+pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(Read, Option<Read>)> {
     let n = program
         .iter()
         .position(|i| {
@@ -116,12 +176,8 @@ pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32, u
     if first.name().contains("BRANCH") {
         return Err("control_flow");
     }
-    let anchor_bytes = match first.name() {
-        "S_LOAD_DWORD" | "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4" => 0,
-        "S_LOAD_DWORDX8" => 32,
-        "S_LOAD_DWORDX16" => 64,
-        _ => return Err("unsupported_first_access"),
-    };
+    let bytes = width(first)?;
+    let mut second: Option<Read> = None;
     if first.field("SOFFSET") != Some(125) {
         return Err("dynamic_offset");
     }
@@ -133,21 +189,42 @@ pub(super) fn live_view_root(program: &[Inst], users: u32) -> Proof<(u32, i32, u
     if offset < 0 || offset % 4 != 0 {
         return Err("invalid_displacement");
     }
-    if n != 0 || anchor_bytes != 0 {
+    if n != 0 || bytes > 16 {
         for i in &program[..n] {
             prefix(i, users, pair)?;
         }
-        for i in &program[n..] {
+        for (at, i) in program.iter().enumerate().skip(n) {
             if i.field("SRSRC").is_some_and(|q| 4 * q < users)
                 || i.field("SADDR").is_some_and(|s| s < users)
-                || i.field("SBASE").is_some_and(|s| {
-                    2 * s < users && (2 * s != pair || !i.name().starts_with("S_LOAD_DWORD"))
-                })
             {
                 return Err("multiple_roots");
+            }
+            if let Some(base) = i.field("SBASE").map(|s| 2 * s).filter(|s| *s < users) {
+                if width(i).is_err() {
+                    return Err("multiple_roots");
+                }
+                if base != pair {
+                    match &second {
+                        Some(read) if read.pair != base => return Err("third_root"),
+                        None => second = Some(secondary(program, at, users, base)?),
+                        _ => {}
+                    }
+                }
             }
             preserves(i, pair)?;
         }
     }
-    Ok((pair, offset, anchor_bytes))
+    let bytes = if second.is_none() && bytes <= 16 {
+        0
+    } else {
+        bytes
+    };
+    Ok((
+        Read {
+            pair,
+            offset,
+            bytes,
+        },
+        second,
+    ))
 }

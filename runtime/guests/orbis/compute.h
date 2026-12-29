@@ -49,6 +49,9 @@ typedef struct rl_orbis_compute {
     uint64_t view_anchor;
     /** @brief Complete initial scalar read required before running a wide-load kernel. */
     uint32_t anchor_bytes;
+    /** @brief Optional second immutable scalar read, never an alternate anchor. */
+    uint32_t second_pair, second_displacement, second_bytes;
+    uint64_t second_anchor;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

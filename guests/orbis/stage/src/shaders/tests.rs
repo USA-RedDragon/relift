@@ -114,6 +114,59 @@ fn prefixed_chain(pair: u32) -> Vec<u32> {
     shader
 }
 
+fn two_reads(pair: u32) -> Vec<u32> {
+    vec![
+        0xbf800000,
+        0xf4040500 | (pair / 2),
+        0xfa000010,
+        0xbf8c0000,
+        0xf4080400 | ((14 - pair) / 2),
+        0xfa000020,
+        0xbf8c0000,
+        0x7e000214,
+        0xe0700004,
+        0x80040000,
+        0xbf810000,
+    ]
+}
+
+#[test]
+fn two_scalar_reads_prove_disjoint_user_sources() {
+    for pair in [0, 14] {
+        let code = two_reads(pair);
+        let rows = referenced_catalog(&code, &[([1; 3], 0xa0, Some(true))]);
+        assert_eq!(rows.len(), 1, "two independently checked scalar reads");
+        let mut c = String::new();
+        emit(&rows, &mut c).unwrap();
+        assert!(c.contains(&format!(
+            ".anchor_bytes = 8, .second_pair = {}, .second_displacement = 32, .second_bytes = 16",
+            15 - pair
+        )));
+    }
+    let code = two_reads(0);
+    let refuse = |code: &[u32], users: u32, why| {
+        let (_, p) = reachable(&bytes(code)).unwrap();
+        assert_eq!(live_view_root(&p, users), Err(why));
+        assert!(referenced_catalog(code, &[([1; 3], 0x80 | (users << 1), Some(true))]).is_empty());
+    };
+    refuse(&code, 15, "secondary_partial");
+    for (slot, word, why) in [
+        (0, 0xbe8e0380, "secondary_modified"),
+        (3, 0xbe8f0380, "secondary_modified"),
+        (7, 0xbe8e0480, "secondary_modified"),
+        (3, 0xbf840002, "secondary_control"),
+        (5, 16, "secondary_dynamic"),
+        (5, 0xfa000011, "secondary_displacement"),
+    ] {
+        let mut bad = code.clone();
+        bad[slot] = word;
+        refuse(&bad, 16, why);
+    }
+    let mut extra = code;
+    extra.splice(7..7, [0xf4040602, 0xfa000010]);
+    refuse(&extra, 16, "third_root");
+}
+
 fn wide_chain(pair: u32, words: u32) -> Vec<u32> {
     let mut code = vec![
         0xbf800000,
@@ -151,8 +204,16 @@ fn wide_scalar_anchor_checks_every_destination_word_even_at_entry() {
             };
             check(&clobber[start..], "modified_pair");
             let mut extra = code.clone();
-            extra.splice(4..4, [0xf4040900 | ((14 - pair) / 2), 0xfa000010]);
-            check(&extra[start..], "multiple_roots");
+            extra.splice(
+                4..4,
+                [
+                    0xf4040900 | ((14 - pair) / 2),
+                    0xfa000010,
+                    0xf4040982,
+                    0xfa000010,
+                ],
+            );
+            check(&extra[start..], "third_root");
             for (off, cause) in [(0xfa000011, "invalid_displacement"), (16, "dynamic_offset")] {
                 let mut bad = code.clone();
                 bad[2] = off;
@@ -210,8 +271,11 @@ fn prefixed_load_rejects_nontrivial_effects_and_competing_bindings() {
         (&[0xd4c20000, 0x20100], "modified_pair"),
         (&[0xd70f0000, 0x20100], "modified_pair"),
         (&[0xf4040000, 0xfa000020], "modified_pair"),
-        (&[0xf4040201, 0xfa000010], "multiple_roots"),
-        (&[0xbf840002, 0xf4040201, 0xfa000010], "multiple_roots"),
+        (
+            &[0xf4040201, 0xfa000010, 0xf4040302, 0xfa000010],
+            "third_root",
+        ),
+        (&[0xbf840002, 0xf4040201, 0xfa000010], "secondary_control"),
         (&[0xe0300000, 0x80010000], "multiple_roots"),
         (&[0xf4200202, 0xfa000010], "multiple_roots"),
         (&[0xdc708000, 0x00020006], "multiple_roots"),
