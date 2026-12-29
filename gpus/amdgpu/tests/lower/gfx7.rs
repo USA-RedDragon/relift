@@ -531,6 +531,136 @@ fn gfx7_rsrc1_contract() {
     }
 }
 #[test]
+fn gfx7_wave_carry_fields() {
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    let emit = |body: &[u32]| {
+        let mut code = vec![0xbeea0404];
+        code.extend(body);
+        code.push(0xbf810000);
+        compute_wave(&code)
+    };
+    for op in 0x25..=0x2a {
+        let short = (op << 25) | 0x20000;
+        let long = 0xd2000c01 | (op << 17);
+        let args = 0x20100 | if op >= 0x28 { 4 << 18 } else { 0 };
+        spirv_val(&emit(&[short | 255, 0xffffffff]).unwrap());
+        for src in [128, 192, 193, 208, 240, 247, 256] {
+            spirv_val(&emit(&[short | src]).unwrap());
+            spirv_val(&emit(&[long, (args & !511) | src]).unwrap());
+        }
+        assert!(emit(&[short | 255]).is_err());
+        for bit in [8, 15, 16] {
+            assert!(emit(&[long | (1 << bit), args]).is_err());
+        }
+        for bit in 27..32 {
+            assert!(emit(&[long, args | (1 << bit)]).is_err());
+        }
+        assert!(emit(&[long, args | (1 << 18)]).is_err());
+        assert!(emit(&[long, (args & !511) | 255]).is_err());
+        assert!(emit(&[long & !255, args]).is_err());
+    }
+}
+
+#[test]
+fn gfx7_wave_carry() {
+    use super::common::{Invocation, execute_module};
+    use relift_gpu_amdgpu::gfx7::compute_wave;
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options};
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    for op in 0x25..=0x2a {
+        for long in [false, true] {
+            for masked in [false, true] {
+                let mut code = vec![0x7e020206, 0x7e040206, 0x7e0a0300, 0xbe88047e, 0xbeea0404];
+                if masked {
+                    code.push(0xbefe0404);
+                }
+                let dst = if long { 12 } else { 106 };
+                if long {
+                    let cin = if op >= 0x28 { 4 << 18 } else { 0 };
+                    code.extend([
+                        0xd2000002 | (op << 17) | (dst << 8),
+                        0x100 | (0x101 << 9) | cin,
+                    ]);
+                } else {
+                    code.push((op << 25) | 0x40300);
+                }
+                code.extend([
+                    0xbefe0408,
+                    0x7e060200 | dst,
+                    0x7e080200 | (dst + 1),
+                    0xe0782000,
+                    0x80000200,
+                    0xbf8c0000,
+                    0xbf810000,
+                ]);
+                let spv = compute_wave(&code).unwrap();
+                spirv_val(&spv);
+                for (carry, rhs) in [
+                    (0u64, 0u32),
+                    (u64::MAX, u32::MAX),
+                    (0x8000000180000001, 0xffffffe0),
+                    (0xaaaaaaaa55555555, 31),
+                    (0x55555555aaaaaaaa, 0),
+                ] {
+                    let mut abi = [0; ABI_WORDS as usize];
+                    abi[..7].copy_from_slice(&[
+                        0x10000,
+                        16 << 16,
+                        64,
+                        0x77fac,
+                        carry as u32,
+                        (carry >> 32) as u32,
+                        rhs,
+                    ]);
+                    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+                    let inv = Invocation {
+                        abi,
+                        mem: vec![0xdeadbeef; 256],
+                        inputs: vec![],
+                        outputs: vec![],
+                    };
+                    let got = execute_module(&spv, &opts, &inv, [0; 3], 0);
+                    assert_eq!(got.abi[ABI_FAULT as usize], 0);
+                    let mut flags = 0u64;
+                    let mut expected = [rhs; 64];
+                    for (lane, word) in expected.iter_mut().enumerate() {
+                        let bit = carry >> lane & 1;
+                        if masked && bit == 0 {
+                            continue;
+                        }
+                        let c = if op >= 0x28 { bit as i64 } else { 0 };
+                        let a = lane as i64;
+                        let b = i64::from(rhs);
+                        let result = match op {
+                            0x25 | 0x28 => a + b + c,
+                            0x26 | 0x29 => a - b - c,
+                            _ => b - a - c,
+                        };
+                        if u32::try_from(result).is_err() {
+                            flags |= 1u64 << lane;
+                        }
+                        *word = result as u32;
+                    }
+                    for (lane, record) in got.mem.as_chunks::<4>().0.iter().enumerate() {
+                        assert_eq!(
+                            *record,
+                            [
+                                expected[lane],
+                                flags as u32,
+                                (flags >> 32) as u32,
+                                lane as u32
+                            ],
+                            "op {op:x} long {long} masked {masked} carry {carry:x} lane {lane}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn gfx7_integer_cmpx_operands() {
     use relift_gpu_amdgpu::gfx7::compute_wave;
     for base in [0x90, 0xb0, 0xd0, 0xf0] {

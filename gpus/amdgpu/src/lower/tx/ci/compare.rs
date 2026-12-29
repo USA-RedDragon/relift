@@ -1,14 +1,14 @@
 use super::{EXEC_LO, Res, Tx, VCC_LO, stop};
 
 #[derive(Clone, Copy)]
-enum Input {
+pub(super) enum Input {
     Vector(u32),
     Scalar(u32),
     Constant(u64),
 }
 
 impl Input {
-    fn decode(
+    pub(super) fn decode(
         src: u32,
         wide: bool,
         signed: bool,
@@ -56,11 +56,11 @@ impl Input {
                     bits.into()
                 }))
             }
-            _ => stop("unsupported integer compare selector"),
+            _ => stop("unsupported integer selector"),
         }
     }
 
-    fn load(self, t: &mut Tx, lane: u32, wide: bool) -> u32 {
+    pub(super) fn load(self, t: &mut Tx, lane: u32, wide: bool) -> u32 {
         let mut word = |index| match self {
             Self::Vector(n) => t.vreg(n + index, lane),
             Self::Scalar(n) => t.sreg(n + index),
