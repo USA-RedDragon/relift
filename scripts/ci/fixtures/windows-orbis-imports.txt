@@ -97,6 +97,7 @@ api-ms-win-crt-stdio-l1-1-0.dll _close
 api-ms-win-crt-stdio-l1-1-0.dll _commit
 api-ms-win-crt-stdio-l1-1-0.dll _dup
 api-ms-win-crt-stdio-l1-1-0.dll _dup2
+api-ms-win-crt-stdio-l1-1-0.dll _filelengthi64
 api-ms-win-crt-stdio-l1-1-0.dll _fileno
 api-ms-win-crt-stdio-l1-1-0.dll _fseeki64
 api-ms-win-crt-stdio-l1-1-0.dll _ftelli64
@@ -204,6 +205,7 @@ kernel32.dll GetFileInformationByHandleEx
 kernel32.dll GetFileSizeEx
 kernel32.dll GetFileType
 kernel32.dll GetFinalPathNameByHandleW
+kernel32.dll GetFullPathNameA
 kernel32.dll GetFullPathNameW
 kernel32.dll GetLastError
 kernel32.dll GetLogicalProcessorInformationEx
