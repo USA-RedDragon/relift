@@ -174,6 +174,7 @@ struct Driver<'a> {
     work: VecDeque<Work>,
     facts: Facts,
     readers: HashMap<u16, HashSet<Key>>,
+    finite_jump_readers: HashSet<Key>,
     deferred_fetches: HashSet<(Loc, u16)>,
     growth: HashMap<u16, u16>,
     irq_word_growth: HashMap<u16, u16>,
@@ -209,6 +210,7 @@ impl<'a> Driver<'a> {
             work: VecDeque::new(),
             facts: Facts::default(),
             readers: HashMap::new(),
+            finite_jump_readers: HashSet::new(),
             deferred_fetches: HashSet::new(),
             growth: HashMap::new(),
             irq_word_growth: HashMap::new(),
@@ -664,6 +666,9 @@ impl<'a> Driver<'a> {
         if d.lost_store && !self.facts.word_wild {
             self.facts.word_wild = true;
             dirty.extend(self.facts.irq_cells.keys().copied());
+            for key in std::mem::take(&mut self.finite_jump_readers) {
+                self.requeue(&key);
+            }
         }
         for (c, v, half) in &d.stores {
             let mut maps: Vec<&mut HashMap<u16, Abs>> = vec![&mut self.facts.cells];
@@ -981,6 +986,9 @@ impl<'a> Driver<'a> {
                     self.report.mappings.insert([m.0[0], m.0[1], m.0[2]]);
                 }
                 self.contribute(&s);
+                if self.follow_finite_ram_jump(&loc, &s, &start_key) {
+                    return;
+                }
                 self.follow_opaque_transfer(&loc, transfer, s, &start_key);
                 return;
             }
@@ -1234,6 +1242,101 @@ impl<'a> Driver<'a> {
             words.push(original);
         }
         (words.len() > 1).then_some(([low, high], words))
+    }
+
+    fn finite_ram_jump_cells(&self, loc: &Loc, st: &State) -> Option<[u16; 3]> {
+        let CodeSrc::Ram { bytes } = &loc.src else {
+            return None;
+        };
+        if bytes.first() != Some(&0xC3)
+            || st.irq
+            || !matches!(st.mem.kind, MemKind::Flat)
+            || self.img.summaries()
+            || self.facts.word_wild
+        {
+            return None;
+        }
+        let low_addr = loc.addr.checked_add(1)?;
+        let high_addr = loc.addr.checked_add(2)?;
+        if [loc.addr, low_addr, high_addr]
+            .into_iter()
+            .any(|addr| self.img.read_select(addr).is_some())
+        {
+            return None;
+        }
+        let (Byte::Ram(op), Byte::Ram(lo), Byte::Ram(hi)) = (
+            self.img.locate(st, loc.addr),
+            self.img.locate(st, low_addr),
+            self.img.locate(st, high_addr),
+        ) else {
+            return None;
+        };
+        if op.checked_add(1)? != lo
+            || lo.checked_add(1)? != hi
+            || [op, lo, hi]
+                .iter()
+                .any(|cell| self.facts.irq_cells.contains_key(cell))
+            || st.ram.get(op)?.k() != Some(0xC3)
+        {
+            return None;
+        }
+        Some([op, lo, hi])
+    }
+
+    fn follow_finite_ram_jump(&mut self, loc: &Loc, st: &State, start: &Key) -> bool {
+        let Some(cells @ [_, lo, hi]) = self.finite_ram_jump_cells(loc, st) else {
+            return false;
+        };
+        let (cell, values, other) = match (st.ram.get(lo), st.ram.get(hi)) {
+            (Some(Abs::S(values)), Some(Abs::K(high))) => (lo, values, *high),
+            (Some(Abs::K(low)), Some(Abs::S(values))) => (hi, values, *low),
+            _ => return false,
+        };
+        if values.len() > FETCH_FORKS {
+            return false;
+        }
+        let pc = loc.addr;
+        let mut evaluated = Vec::new();
+        for &value in values.iter() {
+            let (low, high) = if cell == lo {
+                (value, other)
+            } else {
+                (other, value)
+            };
+            let bytes = [0xC3, low as u8, high as u8];
+            let Ok((block, len)) = self.lift(&bytes, u64::from(pc)) else {
+                return false;
+            };
+            let mut local = st.clone();
+            local.ram.insert(cell, Abs::K(value));
+            let Ok(mut d) = eval::run(&*self.img, &self.facts, &block, &local) else {
+                return false;
+            };
+            let Exit::To(target) = d.exit else {
+                return false;
+            };
+            if d.dead || Self::escapes(st, &d) {
+                return false;
+            }
+            d.reads.extend(cells);
+            evaluated.push((bytes, len, d, target));
+        }
+        let mut out = Vec::new();
+        self.finite_jump_readers.insert(start.clone());
+        for (bytes, len, d, target) in evaluated {
+            self.record(&d, st.irq, start);
+            let at = At {
+                loc,
+                pc,
+                len,
+                bytes: &bytes,
+            };
+            self.go(&at, d.state, target, d.flow, true, &mut out);
+        }
+        for next in out {
+            self.insert(next);
+        }
+        true
     }
 
     fn follow_opaque_transfer(
