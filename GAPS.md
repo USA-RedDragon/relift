@@ -464,9 +464,9 @@ Public descriptions and emulator implementations do not substitute for unreporte
 
 These are diagnostic candidates, not requests to run on a console or claims of whole coverage. A retail diagnostic must save a checked result after each group, use a bounded timeout, preserve volatile state, and write only its result file on removable SD. No NAND or eMMC writes, persistent settings changes, radio transmission, firmware or protected reads.
 
-**Whole-row retail candidate**
+**Not safely measurable in a ROM: passive TMIO group**
 
-- `sdmmc.reg.fixed`: Read every documented halfword in both enabled, idle TMIO apertures with independent prior bus values and positive neighboring-register controls. No writes to candidate addresses. Exact expected table from GBATEK; no firmware, command, or transfer. Confirm source ranges and restorable controller access before inclusion.
+- Keep `sdmmc.reg.fixed` and the passive snapshots for `sdmmc.reg.cmd`, `sdmmc.reg.irqstatus`, `sdmmc.reg.clk`, `sdmmc.reg.option`, `sdmmc.reg.error`, `sdmmc.reg.irq32`, `sdmmc.reg.wrprotect`, `sdmmc.irq`, and `sdmmc.scfg` out of every ROM. The available adapter does not prove radio-off while TMIO1 remains accessible. ARM9 can time out and discard results but cannot recover an ARM7 stalled in an MMIO load. A host mock pass does not settle either prerequisite.
 
 **Bounded retail observation only**
 
@@ -482,21 +482,33 @@ These are diagnostic candidates, not requests to run on a console or claims of w
 - `bios.swi.changed`: Use authored data only for GetPitchTable and independently owned IE2 wait sources. ARM9 wake controls and all mode/edge combinations remain; require per-call recoverable timeout.
 - `cartridge.hdr.ntrarea`, `cartridge.mbk.apply`, `cartridge.access.apply`, `modes.switch`, `modes.dsmode.visible`, `modes.ram.restrict`: Compare allowlisted snapshots from matched TWL/NTR launch profiles only. The pre-entry loader ordering, denied permissions, boundary-load behavior and unsafe mode transitions remain.
 
-**Independent equipment, media or evidence**
+**Other equipment or an independent oracle (40 deferred rows)**
 
-- `scfg.mc.swap`, `irq.ie.cardchange9`, `irq.ie.bit26`, `cartridge.slot.insert`, `arm9:0x040021A0`, `arm9:0x040021A4`, `arm7:0x040021A0`, `arm7:0x040021A4`: Separately booted inert Slot-1 media, positive channel routing/eject controls, owned slot registers and restore audit; physical routing/edge ambiguity. Do not send protected commands.
-- `i2c.camera.alt`: Need a known alternate sensor board and safe ownership; no blind I2C scans or camera picture capture.
-- `sdmmc.reg.portselect`, `sdmmc.reg.cardirq`, `sdmmc.reg.extirq`, `sdmmc.card.sd`, `sdmmc.card.insert`, `sdmmc.card.writeprotect`, `sdmmc.card.regs`: Independent boot/report transport, inert SD/SDSC/SDHC and write-protect adapter; card IRQ or fault injection requires independently controlled interface. Removable media is never written by a probe except its approved result file.
-- `sdmmc.cmd.special`: Whole row includes optional, unsupported and protected-command semantics. Independent inert media/controller oracle could test only a non-protected subset; no protected commands.
-- `sdmmc.emmc`, `sdmmc.emmc.extcsd`, `sdmmc.emmc.layout`, `sdmmc.bootloader`: Needs an authorized independent eMMC reference/profile or clear synthetic source oracle beyond a retail run. No internal storage writes/readout, firmware or boot dumps.
-- `wifi.bmi`, `wifi.firmware`, `wifi.board`: Needs independent public loader/board-data evidence or a synthetic device oracle; no firmware, calibration dump or code upload on this probe.
-- `wifi.wmi.scan`, `wifi.wmi.connect`, `wifi.wmi.data`, `wifi.wmi.misc`, `wifi.led`: Needs an authorized external peer/trace or hardware substitute that does not require radio transmission from the retail DSi.
-- `consoleid.emmc`, `consoleid.serial`, `bios.boot.error`, `cartridge.twl.rom`: Requires independent clear source or inert media/boot-failure setup; no raw console identifiers, system-data reads, firmware or protected ROM dumps.
-- `dsiware.nand.layout`, `dsiware.nand.titlelist`, `dsiware.system`, `dsiware.warmboot`, `modes.dsmode.powerbutton`: Needs clear boot-policy/title oracle or dedicated independently booted fixture; no writes to NAND/system settings and do not test poweroff/reset from a journal-dependent ROM.
-- `r3d.underflow`, `swi.arm7.0x1D`, `arm9:0x04000070`, `arm7:0x04000120`, `arm7:0x04000128`, `arm7:0x04000134`: Needs original DS/Lite hardware and possibly a serial peer or display timing instrumentation. Send no pointers or protected BIOS bytes.
-- `arm7:0x04800000`, `arm7:0x04808000`: Need original DS/Lite or vetted NTR legacy-mode launch plus safe radio-disabled bus/timing controls; TWL passive values do not settle wait-state behavior.
+| Rows | Required evidence |
+| --- | --- |
+| `scfg.mc.swap`, `irq.ie.cardchange9`, `irq.ie.bit26`, `cartridge.slot.insert`, `arm9:0x040021A0`, `arm9:0x040021A4`, `arm7:0x040021A0`, `arm7:0x040021A4` | Inert Slot-1 fixture with independent insertion, route and IRQ controls. |
+| `i2c.camera.alt` | Known alternate-sensor board with verified volatile state ownership. |
+| `i2c.camera.xdma`, `i2c.camera.standby`, `camera.mcnt`, `camera.cnt.error`, `camera.cnt.flush`, `camera.cnt.trim`, `camera.trim.sofs`, `camera.trim.eofs`, `camera.irq`, `camera.sensor.inner`, `camera.sensor.outer` | Audited sensor fixture: internal pattern only, complete volatile-state restore, independent FIFO and timing observations. |
+| `sdmmc.reg.portselect`, `sdmmc.reg.cardirq`, `sdmmc.reg.extirq`, `sdmmc.card.insert`, `sdmmc.card.writeprotect`, `sdmmc.reg.reset` | Separate boot and report transport, independent card and protection signals, and disposable media for reset tests. |
+| `wifi.wmi.scan`, `wifi.wmi.connect`, `wifi.wmi.data`, `wifi.wmi.misc`, `wifi.led` | Independent controlled peer, public trace, or equivalent device oracle; no retail radio traffic in the probe. |
+| `dsiware.nand.titlelist` | Independent clear launcher policy and a synthetic installed-title fixture. |
+| `r3d.underflow`, `swi.arm7.0x1D`, `arm9:0x04000070`, `arm7:0x04000120`, `arm7:0x04000128`, `arm7:0x04000134` | Independently booted original DS/Lite with a timing, display, or serial peer as appropriate. |
+| `arm7:0x04800000`, `arm7:0x04808000` | Original DS/Lite or verified NTR profile with radio disabled and measured wait states. |
+
+**Not safe with the authorized fixture (13 deferred rows)**
+
+| Rows | Why excluded from the fixture |
+| --- | --- |
+| `sdmmc.cmd.special` | Whole row includes protected commands and operations beyond the read-only fixture. |
+| `sdmmc.emmc.layout`, `sdmmc.bootloader` | No internal storage or bootloader reads, writes, or dumps. |
+| `wifi.bmi`, `wifi.firmware`, `wifi.board` | No radio firmware or calibration extraction, commands that upload code, or radio initialization. |
+| `consoleid.emmc`, `consoleid.serial`, `bios.boot.error`, `cartridge.twl.rom` | No raw console identifiers, protected ROM or firmware reads, or unreviewed failure boot path. |
+| `dsiware.system`, `dsiware.warmboot`, `modes.dsmode.powerbutton` | No system settings or NAND alteration, and no unreviewed warm boot or reset path. |
 
 **Relift software or UI prerequisite**
+
+- `sdmmc.card.regs`, `sdmmc.emmc`, `sdmmc.emmc.extcsd`: Compare an authored clear synthetic card profile against public field, command, and state definitions; no internal storage reads or dumps.
+- `dsiware.nand.layout`: Verify clear synthetic title directories against public boot-policy and layout evidence without any writes to console NAND or system settings.
 
 - `camera.source.host`: Needs user-approved host UI and portable opt-in camera capture/provider plumbing. No console probe.
 - `wifi.net.host`: Needs an offline host transport/backend and controlled host packet-exchange fixture; retail radio does not test it.
