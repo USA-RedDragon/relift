@@ -725,11 +725,16 @@ impl Frontend for N64 {
             return Some("rl_mips_eret_to(c, rl_mips_eret(c))".into());
         }
         (code & IN_DELAY != 0 && code & (EXC_GUARD | FP_SLOW) != 0).then(|| {
-            format!(
-                "rl_mips_guard_exit(c, mem, {code:#x}u, UINT64_C({pc:#x}), {:#x}u, {:#x}u)",
-                insn as u32,
-                (insn >> 32) as u32
-            )
+            let branch = insn as u32;
+            let slot = (insn >> 32) as u32;
+            let args = format!("c, mem, {code:#x}u, UINT64_C({pc:#x}), {branch:#x}u, {slot:#x}u");
+            if matches!(branch & 0xfc00_003f, 8 | 9)
+                && let Some(reg) = load_register(slot)
+            {
+                format!("rl_n64_guard_load({args}, {reg}u)")
+            } else {
+                format!("rl_mips_guard_exit({args})")
+            }
         })
     }
 

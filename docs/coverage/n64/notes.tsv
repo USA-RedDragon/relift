@@ -5,7 +5,7 @@ table	status	ids	note
 modes	n/a	vr4300.cp0.7 vr4300.cp0.21 vr4300.cp0.22 vr4300.cp0.23 vr4300.cp0.24 vr4300.cp0.25 vr4300.cp0.31	Unused in the VR4300; a read returns the latch
 modes	n/a	vr4300.exc.14 vr4300.exc.16 vr4300.exc.17 vr4300.exc.18 vr4300.exc.19 vr4300.exc.20 vr4300.exc.21 vr4300.exc.22 vr4300.exc.24 vr4300.exc.25 vr4300.exc.26 vr4300.exc.27 vr4300.exc.28 vr4300.exc.29 vr4300.exc.30 vr4300.exc.31	The VR4300 assigns no exception to this code
 modes	n/a	vr4300.vector.cache-error	No cache errors occur on the console
-modes	partial	vr4300.quirk.load-delay	Lifted cached LB/ADDIU checks source and encoded destination matches against an independent pair. Unbound and shadow returns, guarded slow paths, COP1 aliases and exact interrupt ordering remain open.
+modes	partial	vr4300.quirk.load-delay	Lifted cached LB/ADDIU checks source and encoded destination matches against an independent pair. Bound JR/JALR targets include successful guarded loads. Unbound and shadow returns, COP1 aliases and exact interrupt ordering remain open.
 modes	partial	vr4300.quirk.cop0-hazard	Lifted Wired-to-Random restart and all 64 decrement/wrap sequences, six Count write hazards and settling deltas are covered; Count after DMULTU and Compare/IRQ ordering remain open
 modes	partial	vr4300.timing	Lifted Count probes cover the 21 published MULT/DIV-to-MFLO gaps; full pipeline contention and other retirement ordering remain unverified
 modes	partial	rsp.pipeline-timing	Lifted DPC probes cover scalar and vector dependency stalls, exact two-cycle load-to-store conflict, and the MTC2/VRCP e4 versus e12 false dual-issue conflict; complete structural and boundary timing remains open.

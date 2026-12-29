@@ -21,6 +21,15 @@ RL_RUNTIME_API int rl_dd_insert(uint32_t disk);
 
 /** @brief Charges an executed delay load whose already-bound successor reads the result. */
 RL_RUNTIME_API void rl_n64_dynamic_load(rl_ctx *c, uint64_t pc, uint32_t reg);
+/** @brief A successful guarded JR/JALR uses the target captured before the delay load. */
+static inline rl_fn rl_n64_guard_load(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc,
+                                     uint32_t branch, uint32_t slot, uint32_t reg)
+{
+    rl_fn next = rl_mips_guard_exit(c, mem, code, pc, branch, slot);
+    if (next != rl_mips_pending)
+        rl_n64_dynamic_load(c, c->pc, reg);
+    return next;
+}
 /** @brief A read of size bytes at physical address addr outside RDRAM, at the CPU's cycle: the bytes in host order, as the emitted C takes them (rl_mips_swap of the guest's value). */
 RL_RUNTIME_API uint64_t rl_n64_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
 /** @brief A write of size bytes at physical address addr outside RDRAM, at the CPU's cycle; value holds the bytes in host order. */

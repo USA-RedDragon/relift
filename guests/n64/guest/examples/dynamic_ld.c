@@ -32,7 +32,9 @@ int main(int argc, char **argv)
     if (!rl_n64_code_check(m, entry, why, sizeof why) || !rl_n64_code_check(m, entry + 0x20, why, sizeof why) ||
         !rl_n64_code_check(m, entry + 0x40, why, sizeof why))
         return 2;
-    if (argc == 4)
+    if (argc == 4 && argv[3][0] == 'g')
+        run.c->cp0_watch_lo = 0x4002;
+    else if (argc == 4)
         rl_n64_rdram(m)[0x1020u ^ 3u] ^= 0xffu;
     uint64_t to = entry + strtoul(argv[2], NULL, 16);
     run.c->r[1] = to;

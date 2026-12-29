@@ -20,4 +20,10 @@ for op in jr jalr; do
     echo "LD_CYCLE_DELTA_${op}=$delta"
     test "$delta" = 1
     test "$d" = "$stale"
+    gd=$("$t/ld" "$t/$op/rom.z64" 20 guarded)
+    gi=$("$t/ld" "$t/$op/rom.z64" 40 guarded)
+    printf '%s\n%s\n' "$gd" "$gi"
+    guarded=$(( ${gd##* } - ${gi##* } ))
+    echo "GUARDED_LD_CYCLE_DELTA_${op}=$guarded"
+    test "$guarded" = 1
 done
