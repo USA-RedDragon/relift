@@ -224,6 +224,15 @@ syscalls-arm64	partial	281	only the lifted executable can replace the process; o
 syscalls-arm	partial	387	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
 syscalls-x86_64	partial	322	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
 syscalls-i386	partial	358	only the lifted executable can replace the process; other programs or files without a stable identity return ENOENT, and hosts without exec return ENOSYS
+syscalls-mips-o32	partial	4238 4422 4449 4454 4455 4456	Private word and vector layouts checked. Shared queues cover aliases and fork relatives on Linux, not unrelated processes. No PI or NUMA placement.
+syscalls-mips-n32	partial	6194 6422 6449 6454 6455 6456	Private word and vector layouts checked. Shared queues cover aliases and fork relatives on Linux, not unrelated processes. No PI or NUMA placement.
+syscalls-mips-n64	partial	5194 5449 5454 5455 5456	Private word and vector layouts checked. Shared queues cover aliases and fork relatives on Linux, not unrelated processes. No PI or NUMA placement.
+syscalls-ppc32	partial	221 422 449 454 455 456	Private word and vector layouts checked. Shared queues cover aliases and fork relatives on Linux, not unrelated processes. No PI or NUMA placement.
+syscalls-ppc32	partial	299	Reads the current process thread lists only; other live processes return EPERM.
+syscalls-riscv32	partial	422 449 454 455 456	Private word and vector layouts checked. Shared queues cover aliases and fork relatives on Linux, not unrelated processes. No PI or NUMA placement.
+syscalls-riscv32	partial	100	Reads the current process thread lists only; other live processes return EPERM.
+syscalls-riscv64	partial	98 449 454 455 456	Private word and vector layouts checked. Shared queues cover aliases and fork relatives on Linux, not unrelated processes. No PI or NUMA placement.
+syscalls-riscv64	partial	100	Reads the current process thread lists only; other live processes return EPERM.
 syscalls-arm64	partial	449 454 455 456	32-bit words share queues with legacy futex calls. Linux supports shared mappings across aliases and fork relatives, not unrelated processes. NUMA placement is unsupported; standalone WASI returns ENOSYS.
 syscalls-arm	partial	449 454 455 456	32-bit words share queues with legacy futex calls. Linux supports shared mappings across aliases and fork relatives, not unrelated processes. NUMA placement is unsupported; standalone WASI returns ENOSYS.
 syscalls-x86_64	partial	449 454 455 456	32-bit words share queues with legacy futex calls. Linux supports shared mappings across aliases and fork relatives, not unrelated processes. NUMA placement is unsupported; standalone WASI returns ENOSYS.

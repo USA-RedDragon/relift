@@ -922,6 +922,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_futex;
         break;
     case PPC_futex_time64: id = NR_futex; break;
+    case PPC_futex_waitv: id = NR_futex_waitv; break;
+    case PPC_futex_wake: id = NR_futex_wake; break;
+    case PPC_futex_wait: id = NR_futex_wait; break;
+    case PPC_futex_requeue: id = NR_futex_requeue; break;
     case PPC_utimensat:
         lx_ts32 = true;
         id = NR_utimensat;

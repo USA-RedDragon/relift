@@ -45,6 +45,16 @@ enum Matrix {
     DirectIpc,
     Pause,
     Scheduler,
+    Futex,
+}
+
+#[test]
+fn linux_futex_records() {
+    check(
+        "linux-futex-records",
+        include_bytes!("futex_records.c"),
+        Matrix::Futex,
+    );
 }
 
 #[test]
