@@ -248,6 +248,174 @@ fn ps5_half_rounding_observes_input_denorms_and_ieee() {
 }
 
 #[test]
+fn ps5_vop3_half_conversion_forms_lower() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut refused = Vec::new();
+    for (op, name, packed) in [
+        (0x18a, "V_CVT_F16_F32", false),
+        (0x18b, "V_CVT_F32_F16", false),
+        (0x1d0, "V_CVT_F16_U16", false),
+        (0x1d1, "V_CVT_F16_I16", false),
+        (0x1d2, "V_CVT_U16_F16", false),
+        (0x1d3, "V_CVT_I16_F16", false),
+        (0x1e3, "V_CVT_NORM_I16_F16", false),
+        (0x1e4, "V_CVT_NORM_U16_F16", false),
+        (0x312, "V_CVT_PKNORM_I16_F16", true),
+        (0x313, "V_CVT_PKNORM_U16_F16", true),
+    ] {
+        for src in [258, 255] {
+            let second = if packed { 259 } else { 0 };
+            let mut words = vop3m(op, 4, [src, second, 0], 0, 0, 0);
+            if src == 255 {
+                words.push(0x3f80_3c00);
+            }
+            let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+            assert_eq!(p[0].name(), name);
+            match Isa::Ps5.lower(&p, &options()) {
+                Ok(binary) => spirv_val(&binary),
+                Err(e) => refused.push((op, src, e)),
+            }
+        }
+    }
+    assert!(refused.is_empty(), "FP16 conversion forms: {refused:?}");
+}
+
+#[test]
+fn ps5_half_conversion_expansion_omod_stops_in_fp32_output_ftz() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 1;
+    w.splat(2, 0x0000_0400);
+    for fp32 in [0, 0x10, 0x20, 0x30] {
+        for omod in 1..=3 {
+            let mut words = vop3m(0x18b, 4, [258, 0, 0], 0, 0, 0);
+            words[1] |= omod << 27;
+            let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+            let mut o = options();
+            o.float_mode = 0xc0 | fp32;
+            o.ieee = false;
+            let lowered = Isa::Ps5.lower(&p, &o);
+            if fp32 & 0x20 == 0 {
+                let err = lowered.expect_err("output-FTZ scaling is not verified");
+                assert!(
+                    err.to_string()
+                        .contains("unverified FP32 output-FTZ half expansion OMOD")
+                );
+            } else {
+                let binary = lowered.unwrap();
+                let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+                assert_eq!(out.v[4][0], 0x3880_0000, "fp32={fp32:x} omod={omod}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ps5_half_conversion_integer_results_ignore_encoded_output_modifiers() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 15;
+    w.v[2][..4].copy_from_slice(&[0x7800, 0xf800, 0x3800, 0x7c01]);
+    w.v[3][..4].copy_from_slice(&[0x0400, 0x4000, 0xc000, 0xfc00]);
+    w.splat(4, 0x9abc_def0);
+    for op in [0x1d2, 0x1d3, 0x1e3, 0x1e4, 0x312, 0x313] {
+        let second = if op >= 0x312 { 259 } else { 0 };
+        let raw = vop3m(op, 4, [258, second, 0], 0, 0, 0);
+        let p = Isa::Ps5
+            .decode_all(&prog(std::slice::from_ref(&raw)))
+            .unwrap();
+        for mode in [0, 0x30, 0xc0, 0xf0] {
+            let mut o = options();
+            o.float_mode = mode;
+            o.dx10_clamp = Some(true);
+            let binary = Isa::Ps5.lower(&p, &o).unwrap();
+            let plain = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+            for (clamp, omod) in [(1, 0), (0, 1), (0, 2), (0, 3), (1, 1)] {
+                let mut words = raw.clone();
+                words[0] |= clamp << 15;
+                words[1] |= omod << 27;
+                let p = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+                let lowered = Isa::Ps5.lower(&p, &o);
+                if op >= 0x312 && omod != 0 {
+                    let err = lowered.expect_err("packed output OMOD is reserved");
+                    assert!(
+                        err.to_string()
+                            .contains("reserved half conversion modifiers")
+                    );
+                    continue;
+                }
+                let binary = lowered.unwrap();
+                let modified = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+                assert_eq!(modified.v[4], plain.v[4], "{op:x} {mode:x} {clamp} {omod}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ps5_half_conversion_flushes_at_the_native_normal_boundary() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 1;
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vop3m(0x18a, 4, [258, 0, 0], 0, 0, 0)]))
+        .unwrap();
+    for (mode, bits, half) in [
+        (0, 0x387f_e000, 0),
+        (0, 0x387f_e001, 0),
+        (0, 0x387f_f000, 0x0400),
+        (4, 0x387f_e000, 0),
+        (4, 0x387f_e001, 0x0400),
+        (8, 0xb87f_e000, 0x8000),
+        (8, 0xb87f_e001, 0x8400),
+        (12, 0x387f_ffff, 0),
+        (0x80, 0x387f_e000, 0x0400),
+    ] {
+        w.splat(2, bits);
+        let mut o = options();
+        o.float_mode = 0x30 | mode;
+        let binary = Isa::Ps5.lower(&p, &o).unwrap();
+        let out = run_module(&relift_gpu_spvi::Module::parse(&binary), &w);
+        assert_eq!(
+            out.v[4][0] & 0xffff,
+            half,
+            "mode={mode:x} source={bits:08x}"
+        );
+    }
+}
+
+#[test]
+fn ps5_wave64_stops_unverified_half_expansion_and_integer_conversions() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{Lower, Options},
+    };
+
+    for opcode in [0x18b, 0x1d2, 0x1d3] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vop3m(opcode, 4, [258, 0, 0], 0, 0, 0)]))
+            .unwrap();
+        let mut o = Options::compute_wave(2, [32, 1, 1], 0, 0);
+        spirv_val(&Isa::Ps5.lower(&p, &o).unwrap());
+        o = Options::compute_wave(2, [64, 1, 1], 0, 0);
+        o.wave64 = true;
+        let failure = Isa::Ps5
+            .lower(&p, &o)
+            .expect_err("unverified wave64 conversion");
+        assert!(
+            failure
+                .to_string()
+                .contains("unverified wave64 half conversion"),
+            "{failure}"
+        );
+    }
+}
+
+#[test]
 fn ps5_pack_half_selects_bits_before_modifiers() {
     use relift_gpu_amdgpu::lower::{Lower, Options, lower_ps5_live_v1};
     use relift_gpu_amdgpu::{Decode, Isa};

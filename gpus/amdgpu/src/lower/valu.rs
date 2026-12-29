@@ -1519,6 +1519,9 @@ impl Tx {
         if double::accepts(i) {
             return self.unary_double(i);
         }
+        if half::convert::accepts(i) {
+            return self.convert_half(i);
+        }
         if half::accepts(i) {
             return self.arithmetic_half(i);
         }

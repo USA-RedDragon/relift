@@ -1936,6 +1936,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                     && i.name() != "V_PACK_B32_F16"
                     && !super::valu::half_round(i)
                     && !super::valu::half::accepts(i)
+                    && !super::valu::half::convert::accepts(i)
                     && !super::valu::double::accepts(i)
                     && !super::valu::compare::accepts(i)
                     && super::ps5_zero_ballot(i).is_none())
@@ -2408,6 +2409,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                 || super::ps5_zero_ballot(i).is_some()
                 || super::valu::half_round(i)
                 || super::valu::half::accepts(i)
+                || super::valu::half::convert::accepts(i)
                 || (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
                 || matches!(
                     i.name(),
@@ -2432,6 +2434,7 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     }
     let float_ops = reachable().any(|i| {
         super::ps5_zero_ballot(i).is_none()
+            && !super::valu::half::convert::accepts(i)
             && !super::valu::double::accepts(i)
             && !(o.flat_param0 && i.name() == "V_INTERP_MOV_F32")
             && !(i.isa == crate::Isa::Ps5
