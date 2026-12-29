@@ -62,7 +62,9 @@ mod log;
 mod point;
 pub use point::prove_size;
 mod projection;
-pub use projection::{pixel_curve_lane_local, ps5_zero_ballot, vertex_lane_local};
+pub use projection::{
+    pixel_curve_lane_local, pixel_retirement, ps5_zero_ballot, vertex_lane_local,
+};
 mod quad;
 pub use quad::{
     QuadTexture, lower_guarded_discard, lower_quad_texture, prove_quad, quad_permutation,

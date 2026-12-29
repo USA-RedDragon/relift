@@ -257,7 +257,79 @@ pub fn pixel_curve_lane_local(p: &[Inst]) -> bool {
     curve::prove(p).is_some()
 }
 
+/// CMPX can only retire lanes. A retired invocation may go straight to
+/// the restore when every intervening operation is private to a live lane.
+/// No scalar, memory, derivative or cross-lane effects may escape the loop.
+pub fn pixel_retirement(p: &[Inst]) -> Option<(usize, usize)> {
+    let end = p.iter().position(|i| i.name() == "S_CBRANCH_EXECNZ")?;
+    let head = crate::cfg::Layout::new(p)?.target(end)?;
+    let save = p.get(head.checked_sub(1)?)?;
+    let reg = save.field("SDST")?;
+    let restore = p.get(end + 1)?;
+    if save.raw[0] != 0xbe80_047e | reg << 16
+        || reg > 104
+        || reg & 1 != 0
+        || restore.raw[0] != 0xbefe_0400 | reg
+        || head >= end
+        || !p[end - 1].name().starts_with("V_CMPX_")
+    {
+        return None;
+    }
+    let cmp = p[end - 1].raw[0];
+    let induction = cmp >> 9 & 255;
+    let init = p.get(head.checked_sub(2)?)?;
+    if init.name() != "V_MAX_F32"
+        || init.raw[0] & 511 != 128
+        || init.raw[0] >> 17 & 255 != induction
+        || p[end - 1].name() != "V_CMPX_GT_F32"
+        || !matches!(cmp & 511, 240 | 242 | 244 | 246)
+    {
+        return None;
+    }
+    let mut advances = false;
+    for (k, i) in p.iter().enumerate() {
+        if (head..end - 1).contains(&k) && i.raw[0] >> 17 & 255 == induction {
+            if i.name() != "V_ADD_F32"
+                || i.raw[0] >> 9 & 255 != induction
+                || !matches!(i.raw[0] & 511, 240 | 242 | 244 | 246)
+            {
+                return None;
+            }
+            advances = true;
+        }
+        if i.isa != crate::Isa::Ps5 {
+            return None;
+        }
+        let safe = if k + 1 == head || k == end || k == end + 1 {
+            true
+        } else if k + 1 == end {
+            i.encoding().name == "ENC_VOPC"
+                && i.name().ends_with("_F32")
+                && i.raw[0] & 511 >= 240
+                && i.raw[0] & 511 != 255
+        } else if matches!(
+            i.name(),
+            "V_ADD_F32" | "V_MUL_F32" | "V_MIN_F32" | "V_MAX_F32" | "V_CVT_PKRTZ_F16_F32"
+        ) {
+            i.encoding().name == "ENC_VOP2"
+                && matches!(i.raw[0] & 511, 128..=208 | 240..=248 | 256..=511)
+        } else if k < head {
+            matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
+                || i.name() == "S_MOV_B32" && i.field("SDST") == Some(124)
+        } else {
+            k > end && matches!(i.name(), "EXP" | "S_ENDPGM")
+        };
+        if !safe {
+            return None;
+        }
+    }
+    advances.then_some((head, end))
+}
+
 pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
+    if pixel && pixel_retirement(p).is_some() {
+        return Some(());
+    }
     prove_impl(p, wide, pixel, None, None)
 }
 

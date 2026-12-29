@@ -1053,6 +1053,127 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
         program[index] = old;
     }
 }
+#[test]
+fn pixel_loop_carries_a_uniform_counter() {
+    let mut words = [
+        0xbe86_0383,
+        0x7e00_0206,
+        0x8086_8106,
+        0xbf07_8006,
+        0xbf85_fffc,
+        0xf800_180f,
+        0,
+        0xbf81_0000,
+    ];
+    assert_eq!(compile(&words), Ok(1));
+    words[5] = 0xf800_1890;
+    assert_eq!(compile(&words), Err("pixel loop with discard".into()));
+}
+
+#[test]
+fn pixel_loop_breaks_to_the_export() {
+    let words = [
+        0xbe86_0383,
+        0x7e00_0206,
+        0xbf06_8106,
+        0xbf85_0002,
+        0x8086_8106,
+        0xbf82_fffb,
+        0xf800_180f,
+        0,
+        0xbf81_0000,
+    ];
+    assert_eq!(compile(&words), Ok(1));
+}
+
+#[test]
+fn pixel_loop_reinitializes_the_inner_counter() {
+    let words = [
+        0xbe86_0382,
+        0xbe87_0383,
+        0x7e00_0207,
+        0x8087_8107,
+        0xbf07_8007,
+        0xbf85_fffc,
+        0x8086_8106,
+        0xbf07_8006,
+        0xbf85_fff8,
+        0xf800_180f,
+        0,
+        0xbf81_0000,
+    ];
+    assert_eq!(compile(&words), Ok(1));
+}
+
+#[test]
+fn pixel_loop_retires_lanes_before_restoring_exec() {
+    let words = [
+        0xbefc_0304,
+        0xc808_0000,
+        0xc809_0001,
+        0x2004_0480,
+        0xbe88_047e,
+        0x0604_04f0,
+        0x7c28_04f4,
+        0xbf89_fffd,
+        0xbefe_0408,
+        0xf800_180f,
+        0x0202_0202,
+        0xbf81_0000,
+    ];
+    assert_eq!(compile(&words), Ok(1));
+    let mut stuck = words;
+    stuck[5] = 0x0604_0480;
+    assert!(compile(&stuck).is_err());
+    let mut unbounded = words;
+    unbounded[3] = 0x0604_0480;
+    assert!(compile(&unbounded).is_err());
+}
+
+#[test]
+fn pixel_loop_uses_only_live_center_inputs() {
+    let words = [
+        0xbefc_0304,
+        0xc808_0000,
+        0xc809_0001,
+        0xbe86_0383,
+        0x8086_8106,
+        0xbf07_8006,
+        0xbf85_fffd,
+        0xf800_180f,
+        0x0202_0202,
+        0xbf81_0000,
+    ];
+    let fields = [0x302, 0x302, 4, 0xc0000, 0, 3];
+    assert_eq!(
+        catalog_inputs(&words, 9, fields).map(|c| c.entries.len()),
+        Ok(1)
+    );
+}
+
+#[test]
+fn pixel_loop_samples_in_uniform_control_flow() {
+    let words = [
+        0xbefc_030c,
+        0xc808_0000,
+        0xc80c_0100,
+        0xc809_0001,
+        0xc80d_0101,
+        0xbe8e_0383,
+        0xf080_0108,
+        0x0040_0402,
+        0xbf8c_3f70,
+        0x808e_810e,
+        0xbf07_800e,
+        0xbf85_fffa,
+        0x5e0a_0904,
+        0xf800_1c0f,
+        0x0000_0505,
+        0xbf81_0000,
+    ];
+    assert_eq!(catalog(&words, 4, 2, 2, 12).map(|c| c.entries.len()), Ok(1));
+}
+
 const DIAMOND: [u32; 8] = [
     0xbf070080, 0xbf840002, 0x7e000201, 0xbf820001, 0x7e000202, 0xf800180f, 0, 0xbf810000,
 ];

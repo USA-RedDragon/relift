@@ -1,9 +1,10 @@
-//! Forward PS5 control flow, RDNA 2 SOPP and EXP.
+//! PS5 control flow, RDNA 2 SOPP and EXP.
 
 use super::Inst;
 pub(super) use relift_gpu_amdgpu::lower::PixelLaunch as Launch;
 
 pub(super) mod buffered;
+pub(super) mod loops;
 pub(super) mod multiplier;
 pub(super) mod planes;
 
@@ -19,7 +20,7 @@ enum Value {
     Packed,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct State {
     values: [Value; 256],
     primitive: bool,
@@ -645,6 +646,7 @@ fn prove_edges(
     snapshot: bool,
 ) -> Result<u32, String> {
     let mut pending = 0u128;
+    let looping = program.iter().any(super::backward);
     let size = guarded && relift_gpu_amdgpu::lower::prove_size(program)?;
     let mut dimensions = 0;
     let mut offset = 0;
@@ -679,16 +681,22 @@ fn prove_edges(
         scalars: (1u128 << users) - 1,
         exported: false,
     });
-    for (k, i) in program.iter().enumerate() {
-        let Some(mut state) = incoming[k] else {
-            continue;
-        };
+    let mut work = std::collections::BTreeSet::from([0]);
+    while let Some(k) = work.pop_first() {
+        let i = &program[k];
+        let mut state = incoming[k].unwrap();
         let mut edge = |to: usize, state: State| -> Result<(), String> {
             let slot = incoming.get_mut(to).ok_or("pixel fallthrough past end")?;
             if let Some(old) = slot {
-                return old.join(state);
+                let before = *old;
+                old.join(state)?;
+                if *old == before {
+                    return Ok(());
+                }
+            } else {
+                *slot = Some(state);
             }
-            *slot = Some(state);
+            work.insert(to);
             Ok(())
         };
         match i.name() {
@@ -726,10 +734,12 @@ fn prove_edges(
                     return Err("pixel undefined SCC on incoming edge".into());
                 }
                 let delta = i.field("SIMM16").ok_or("pixel branch displacement")?;
-                if delta & 0x8000 != 0 {
+                if delta as i16 == -1 {
                     return Err("pixel backward branch".into());
                 }
-                let target = starts[k] + i.words() + delta as usize;
+                let target = (starts[k] + i.words())
+                    .checked_add_signed(delta as i16 as isize)
+                    .ok_or("pixel branch target")?;
                 edge(
                     starts
                         .binary_search(&target)
@@ -749,6 +759,7 @@ fn prove_edges(
                 }
                 state.primitive = true;
             }
+            "S_SUB_U32" if looping => state.scalar_op(i, users)?,
             "S_MOV_B32" | "S_MOV_B64" | "S_BFE_U32" | "S_LSHR_B32" | "S_LSHL_B32" | "S_AND_B32"
             | "S_CSELECT_B64" => {
                 if guarded {
@@ -779,7 +790,7 @@ fn prove_edges(
                 state.require(i.raw[0] & 255)?;
                 state.values[(i.raw[0] >> 17 & 255) as usize] = Value::Ready;
             }
-            "IMAGE_SAMPLE" if guarded => {
+            "IMAGE_SAMPLE" if guarded || looping => {
                 if i.words() != 2 || i.raw[0] & !1 != 0xf0800108 || i.raw[1] >> 16 != 0x40 {
                     return Err("pixel guarded sample modifiers".into());
                 }
@@ -794,7 +805,7 @@ fn prove_edges(
                 }
                 state.values[d] = Value::Pending;
             }
-            "S_WAITCNT" if guarded && i.raw[0] == 0xbf8c3f70 => {
+            "S_WAITCNT" if (guarded || looping) && i.raw[0] == 0xbf8c3f70 => {
                 for v in &mut state.values {
                     if *v == Value::Pending {
                         *v = Value::Ready;

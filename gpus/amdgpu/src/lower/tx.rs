@@ -2685,19 +2685,30 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
                     | "S_AND_B32"
                     | "S_CSELECT_B64"
                     | "S_CMP_LE_U32"
-            ) || i.words() == 1
-                && (i.name() == "V_MUL_F32"
-                    && i.encoding().name == "ENC_VOP2"
-                    && (i.raw[0] & 511 < o.user_sgprs
-                        || o.color_format == 4 && i.raw[0] & 256 != 0)
-                    || o.color_format == 4
-                        && i.name() == "V_MAC_F32"
+                    | "S_SUB_U32"
+            ) || projected
+                && matches!(
+                    i.name(),
+                    "S_CBRANCH_EXECNZ"
+                        | "V_ADD_F32"
+                        | "V_MIN_F32"
+                        | "V_MAX_F32"
+                        | "V_CMPX_GT_F32"
+                        | "V_CMPX_LT_F32"
+                )
+                || i.words() == 1
+                    && (i.name() == "V_MUL_F32"
                         && i.encoding().name == "ENC_VOP2"
-                        && i.raw[0] & 256 != 0
-                    || i.name() == "V_CNDMASK_B32"
-                    || i.encoding().name == "ENC_VOPC"
-                        && i.name().starts_with("V_CMP_")
-                        && (i.name().ends_with("_U32") || i.name().ends_with("_I32")))
+                        && (i.raw[0] & 511 < o.user_sgprs
+                            || o.color_format == 4 && i.raw[0] & 256 != 0)
+                        || o.color_format == 4
+                            && i.name() == "V_MAC_F32"
+                            && i.encoding().name == "ENC_VOP2"
+                            && i.raw[0] & 256 != 0
+                        || i.name() == "V_CNDMASK_B32"
+                        || i.encoding().name == "ENC_VOPC"
+                            && i.name().starts_with("V_CMP_")
+                            && (i.name().ends_with("_U32") || i.name().ends_with("_I32")))
                 || o.color_format == 4
                     && i.name() == "V_MAC_F32"
                     && i.encoding().name == "ENC_VOP3"
@@ -3084,6 +3095,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
                             | "S_AND_B32"
                             | "S_CSELECT_B64"
                             | "S_CMP_LE_U32"
+                            | "S_SUB_U32"
                             | "S_CBRANCH_SCC0"
                             | "S_CBRANCH_SCC1"
                             | "S_BRANCH"

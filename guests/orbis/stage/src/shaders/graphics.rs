@@ -791,9 +791,7 @@ impl Catalog {
             }
             return Ok(());
         }
-        if program.iter().any(backward) {
-            return Err("pixel backward control flow requires lane proof".into());
-        }
+        let back_edges = program.iter().any(backward);
         if sh.get(&8) != Some(&0) || sh.get(&9) != Some(&0) {
             return Err("PS program registers".into());
         }
@@ -806,6 +804,15 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "V_INTERP_P1_F32");
         let discard = program.iter().any(|i| i.name() == "S_QUADMASK_B64")
             && program.iter().any(|i| i.name() == "IMAGE_SAMPLE");
+        if back_edges
+            && (discard
+                || relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
+                || program
+                    .iter()
+                    .any(|i| i.name() == "EXP" && i.field("TGT") == Some(9)))
+        {
+            return Err("pixel loop with discard".into());
+        }
         let ena = *ctx.get(&0x1b3).ok_or("SPI_PS_INPUT_ENA")?;
         let guarded = quad_join && !discard;
         if guarded && !pixel::Launch::new(ena, inputs)?.center() {
@@ -886,7 +893,8 @@ impl Catalog {
                     && i.op().opcode == 165
                     && i.name() == "IMAGE_SAMPLE_B")
         });
-        if persp
+        if !back_edges
+            && persp
             && !flat
             && !quad_join
             && !discard
@@ -936,6 +944,25 @@ impl Catalog {
             return Ok(());
         }
 
+        let loop_flags = if back_edges {
+            let flags = pixel::loops::validate(&program, users, colour)?;
+            if mode != 0xc0000 || users > 32 || flat || !matches!(colour, 4 | 9) {
+                return Err("pixel loop format or register mode".into());
+            }
+            if extended && flags & 32768 == 0 && ctx[&0x1b8] == 0 {
+                let last = (flags >> 24).max(u32::from(flags & 0x20000 != 0));
+                if last >= declared {
+                    return Err("PS interpolation count".into());
+                }
+                Some(flags | (declared << 19))
+            } else if inputs == 2 && declared == 1 && ctx[&0x1b8] == 0 {
+                Some(flags)
+            } else {
+                return Err("pixel loop input mapping".into());
+            }
+        } else {
+            None
+        };
         if (quad_join || discard) && !center_snapshot {
             if (!discard && users != 6)
                 || colour != 4
@@ -1286,7 +1313,9 @@ impl Catalog {
                 .iter()
                 .any(|i| matches!(i.name(), "V_MUL_F32" | "V_MAC_F32"));
         let mut branch_plan = None;
-        let requirements = if arithmetic {
+        let requirements = if let Some(flags) = loop_flags {
+            flags
+        } else if arithmetic {
             if !center
                 || mode != 0xc0000
                 || !(1..=31).contains(&declared)
