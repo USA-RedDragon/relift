@@ -53,6 +53,7 @@ test('blocked popup retains a fallback even with transient activation', async ()
 const program = process.env.RELIFT_PAD_PROGRAM;
 const f1 = keyMessage({code: "F1", shiftKey: false}, true);
 const press = (idx) => [encode(KIND.nav, idx, 1), encode(KIND.nav, idx, 0)];
+const showLicenses = [...press(7), ...press(7)];
 const fixture = new TextEncoder().encode('===== Fixture shader =====\nGroup: Screen shaders\nLicense: MIT\n\n'
     + Array.from({length: 80}, (_, i) => `Permission paragraph ${i} retains its full text.`).join('\n\n') + '\n');
 
@@ -62,7 +63,7 @@ test('the built WASI game opens and scrolls its shipped notice, then restores li
         const steps = [
             [encode(KIND.view, 390, 844, 1000), f1],  // F1: pause
             press(4),                                   // A: Settings
-            press(7),                                   // previous from Graphics: Licenses
+            showLicenses,
             press(4),                                   // A: open fixture
             [encode(KIND.wheel, 800)],                   // wheel scrolls text
             [encode(KIND.axes, 0, 0, 32767)],            // right stick advances further
@@ -98,7 +99,7 @@ test('the WASI notice link responds to pointer and controller A',
         const pad = (button) => [encode(KIND.pad, button, 1), encode(KIND.pad, button, 0)];
         const steps = [
             [encode(KIND.view, 390, 844, 1000), f1],
-            press(4), press(7), press(4),
+            press(4), showLicenses, press(4),
             [click('pointerdown'), click('pointerup')],
             pad(15), pad(0), // D-pad right selects the link; south is A (accept)
         ];
