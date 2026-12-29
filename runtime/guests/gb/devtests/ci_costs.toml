@@ -9,6 +9,8 @@
 "apu-channel-ports.gb" = 120
 "apu-programmed-lengths.gb" = 147
 "apu-trigger-ports.gb" = 193
+"ppu-divider-lcd-stop.gb" = 70
+"ppu-divider-stop-wake.gb" = 11
 "blargg/cpu_instrs/cpu_instrs.gb" = 319
 "blargg/cpu_instrs/individual/01-special.gb" = 24
 "blargg/halt_bug.gb" = 48

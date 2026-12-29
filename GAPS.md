@@ -268,6 +268,11 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: Pan Docs on serial and infrared; agree on a transport first.
 - Verify: two headless programs exchange bytes using internal and external clocks, then still pass the public serial test ROMs.
 
+#### Game Boy OAM tail `$FEA0–$FEFF` by revision (console measurement)
+
+- [Pan Docs](https://gbdev.io/pandocs/Memory_Map.html#fea0feff-range) documents monochrome zero when accessible, blocked reads and corruption, and repeated address nibbles on CGB-E and AGB. It does not specify the RAM decode and mask for each CGB revision 0–D. The pinned `gbc-hw-tests/memory/oam_echo_ram_*` captures provide CGB-E and AGB reference bytes, not a substitute for early-CGB captures.
+- Verify with `ppu-oam-tail-revision`: record all 96 bytes after complementary and walking-bit writes, including alias checks between the three 32-byte ranges. Capture with LCD off, in Modes 0/1, and at known blocked Mode 2/3 dots; on monochrome models also dump OAM before and after blocked accesses. Retain captures keyed by console revision and native or compatibility mode before asserting the early-CGB masks or closing the row.
+
 #### Super Game Boy presentation and input (small to medium)
 
 - Missing: `sgb` and `sgb2` select hardware models in the device library, but the host bridge gives it one button state and exposes the handheld frame. Prove the packet-level behavior first; there is no host path for the border or SGB multiplayer.

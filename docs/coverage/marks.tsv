@@ -873,6 +873,7 @@ guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFE00
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFEA0
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF01
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF04
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xFF04
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF05
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF06
 guests/gb/devices/src/lib.rs	coverage	gb/registers	0xFF07

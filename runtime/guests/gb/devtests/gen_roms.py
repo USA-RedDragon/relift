@@ -254,6 +254,42 @@ def apu_channel_ports(overflow_boundary=False):
     return cartridge([(0x150, main), (0x2000, dmg), *failures], cgb=True)
 
 
+def divider_lcd_stop(shift_rate=False, stop_only=False):
+    """Pan Docs: DIV clocks at 16384/32768 Hz, resets on STOP, and waits for wake."""
+    results = []
+
+    def expect(value):
+        stage = len(results) + 1
+        pc = 0x3400 + 8 * stage
+        results.append((pc, bytes([0x3E, stage, 0xC3, 0, 0x32])))
+        return bytes([0xFE, value, 0xC2, pc & 255, pc >> 8])
+
+    def rate(want):
+        return bytes.fromhex("cd 00 30") + write(0xFF04, 0xAA) + bytes.fromhex("06 10 cd 00 30 05 20 fa") + bytes(32) + load(0xFF04) + expect(want)
+
+    enter = bytes.fromhex("f3 31 fe df") + write(0xFFFF, 0) + write(0xFF0F, 0) + write(0xFF40, 0x91)
+    done = bytes.fromhex("3e a5 c3 00 32")
+    if stop_only:
+        enter += bytes.fromhex("c3 00 20")
+    else:
+        enter += rate(37) + load(0xFF4D) + bytes.fromhex("fe ff ca 00 20")
+        enter += write(0xFF00, 0x30) + write(0xFF4D, 1) + bytes.fromhex("10 00")
+        enter += load(0xFF4D) + bytes.fromhex("e6 81") + expect(0x80) + rate(74 - int(shift_rate))
+        enter += done
+    stop = write(0xFF00, 0x20) + load(0xFF00) + bytes.fromhex("e6 0f") + expect(15)
+    stop += write(0xFF04, 0) + bytes([0x06, 16, 0x05, 0x20, 0xFD])
+    stop += load(0xFF04) + expect(1) + bytes.fromhex("10 00") + load(0xFF04) + expect(0)
+    stop += load(0xFF00) + bytes.fromhex("e6 0f") + expect(11)
+    stop += bytes([0x06, 32, 0x05, 0x20, 0xFD]) + load(0xFF04) + expect(2)
+    stop += done
+    if not stop_only:
+        stop = done
+    next_vblank = bytes.fromhex("f0 44 fe 90 28 fa f0 44 fe 90 20 fa c9")
+    report = bytes([0xF5]) + wait_stat(1) + write(0xFF40, 0) + fill_pairs(0xFE00, 80, 0, 0)
+    report += bytes.fromhex("f1 ea 00 fe 18 fe")
+    return cartridge([(0x150, enter), (0x2000, stop), (0x3000, next_vblank), (0x3200, report), *results], cgb=True)
+
+
 def apu_trigger_ports(skip_extra_length=False):
     """GBDev Sound Hardware: register reading, extra length clocking, and live add-mode envelope writes."""
     failures = []
@@ -2261,6 +2297,9 @@ ROMS = {
     "apu-dac-edges.gb": apu_dac_edges,
     "apu-stereo.gb": apu_stereo,
     "apu-channel-ports.gb": apu_channel_ports,
+    "ppu-divider-lcd-stop.gb": divider_lcd_stop,
+    "ppu-divider-stop-wake.gb": lambda: divider_lcd_stop(stop_only=True),
+    "ppu-divider-lcd-stop.oam": lambda: bytes([0xA5]) + bytes(159),
     "apu-trigger-ports.gb": apu_trigger_ports,
     "apu-length-trigger.gb": apu_length_trigger,
     "apu-programmed-lengths.gb": apu_programmed_lengths,
