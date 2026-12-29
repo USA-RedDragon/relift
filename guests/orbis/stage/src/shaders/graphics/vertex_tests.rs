@@ -490,7 +490,7 @@ fn ngg_guarded_raw_bypasses_table_analysis() {
         0x0d0c0b0a, 0xf800020f, 0x0e0e0c0e, 0xbf810000,
     ]);
     let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let (_, program) = super::reachable(&data).unwrap();
+    let (_, program) = super::super::reachable(&data).unwrap();
     let options = super::Options::graphics(super::Stage::Geometry, 2, 0);
     let (spv, window) = relift_gpu_amdgpu::lower::lower_ngg_window(&program, &options).unwrap();
     let catalog = ngg_catalog(&words, 2, 0).unwrap();

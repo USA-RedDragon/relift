@@ -1,6 +1,6 @@
 //! Direct x64 arguments and length-prefixed AGC v24 graphics records.
 
-use super::{BoxError, Inst, Isa, Lower, Options, at, reachable, word};
+use super::{BoxError, Inst, Isa, Lower, Options, at, word};
 use relift_gpu_amdgpu::lower::Stage;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -512,6 +512,50 @@ fn ngg_route(program: &mut Vec<Inst>, users: u32, control: u32) -> Result<u32, S
     Ok(0x80000000 | (user << 19) | (kind << 16))
 }
 
+fn graphics_reachable(data: &[u8]) -> Result<(Vec<u32>, Vec<Inst>), String> {
+    use relift_gpu_amdgpu::Decode;
+    use relift_gpu_amdgpu::cfg::{Flow, Graph, Shape};
+
+    let mut code: Vec<_> = data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_le_bytes)
+        .collect();
+    let graph = Graph::decode_fragment(super::OrdinaryLaunch, &code)
+        .map_err(|e| format!("graphics control flow: {e:?}"))?;
+    for node in &graph.nodes {
+        let name = node.inst.name();
+        if matches!(node.flow, Flow::SetPc | Flow::SwapPc) {
+            return Err(format!("unresolved {name} at word {}", node.word));
+        }
+        if name.starts_with("S_CBRANCH_CDBG") {
+            return Err(format!("unsupported {name} at word {}", node.word));
+        }
+    }
+    if graph.shape == Shape::Irreducible {
+        return Err("graphics irreducible control flow".into());
+    }
+    if !graph.nodes.iter().any(|node| node.flow == Flow::End) {
+        return Err("graphics control flow without exit".into());
+    }
+    let stop = Isa::Ps5.decode(&[0xbf81_0000]).unwrap();
+    let mut program = Vec::with_capacity(graph.nodes.len());
+    let mut end = 0;
+    for node in graph.nodes {
+        program.resize(program.len() + node.word - end, stop);
+        program.push(node.inst);
+        end = node.word + node.inst.words();
+    }
+    code.truncate(end);
+    Ok((code, program))
+}
+
+fn backward(i: &Inst) -> bool {
+    (i.name() == "S_BRANCH" || i.name().starts_with("S_CBRANCH_")) && i.raw[0] & 0x8000 != 0
+}
+
 impl Catalog {
     fn add(&mut self, loads: Loads<'_>, addr: u64, pc: u64, h: &[u8]) -> Result<(), String> {
         let len = word(&h[68..]) as usize;
@@ -546,8 +590,11 @@ impl Catalog {
         if h[90] == 2 && sh.contains_key(&0x48) {
             return self.vertex(&sh, &ctx, pc, data);
         }
-        let (code, mut program) = reachable(data)?;
+        let (code, mut program) = graphics_reachable(data)?;
         if h[90] == 2 {
+            if program.iter().any(backward) {
+                return Err("NGG backward control flow requires vertex proof".into());
+            }
             if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {
                 return Err("NGG ES program registers".into());
             }
@@ -743,6 +790,9 @@ impl Catalog {
                 self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
             }
             return Ok(());
+        }
+        if program.iter().any(backward) {
+            return Err("pixel backward control flow requires lane proof".into());
         }
         if sh.get(&8) != Some(&0) || sh.get(&9) != Some(&0) {
             return Err("PS program registers".into());

@@ -80,6 +80,31 @@ fn contiguous_array_uses_a_layered_view_for_partial_masks() {
 }
 
 #[test]
+fn graphics_cfg_decodes_back_edges_and_preserves_holes() {
+    let scan = |words: &[u32]| {
+        let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        super::graphics_reachable(&data)
+    };
+    let shader = [
+        0xbf82_0002,
+        0xffffffff,
+        0xffff_ffff,
+        0xbf07_8000,
+        0xbf85_fffe,
+        0xbf81_0000,
+        0,
+    ];
+    let (code, program) = scan(&shader).unwrap();
+    assert_eq!(code, shader[..6]);
+    assert_eq!(program[1].name(), "S_ENDPGM");
+    assert_eq!(program[2].name(), "S_ENDPGM");
+    assert_eq!(program[4].name(), "S_CBRANCH_SCC1");
+    assert!(scan(&[0xbf82_ffff]).is_err());
+    assert!(scan(&[0xf800_180f, 0xbf81_0000, 0xbf85_fffe, 0xbf81_0000]).is_err());
+    assert!(scan(&[0xbf85_fffe, 0xbf81_0000]).is_err());
+}
+
+#[test]
 fn nsa_array_requires_a_distinct_layered_binding() {
     let mut words = [
         0xbe90_047e,
