@@ -273,6 +273,7 @@ static const char *const g_imports[] = {
     "scePadIsRemoteController",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceSigninDialogInitialize", "sceSigninDialogTerminate", "sceSigninDialogUpdateStatus",
+    "sceWebBrowserDialogInitialize", "sceWebBrowserDialogOpen",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
     "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers",
@@ -9375,7 +9376,7 @@ static void check_selected_import_reports(const char *only)
         { "sceKernelInternalMemoryGetModuleSegmentInfo", "libkernel", UINT64_C(0xfd84d6faa5dcdc24) },
         { "sceAppContentInitialize", "libSceAppContent", UINT64_C(0x47d940f363ab68db) },
         { "sceAppContentAppParamGetInt", "libSceAppContent", UINT64_C(0xf7d6fcd88297a47e) },
-        { "sceWebBrowserDialogInitialize", "libSceWebBrowserDialog", UINT64_C(0x8ea6fb1e7b454057) },
+        { "sceWebBrowserDialogOpen", "libSceWebBrowserDialog", UINT64_C(0x16b68fedd79b71d8) },
         { "sceKernelAprGetFileStat", "libkernel", UINT64_C(0x0299186876fc49e9) },
         { "sceRtcGetCurrentTick", "libSceRtc", UINT64_C(0xd7c076352d72f545) },
         { "sceRtcSetTime_t", "libSceRtc", UINT64_C(0x6c311554fe1b4e34) },
@@ -21077,6 +21078,117 @@ TEST(orbis_ps5_voice_imports_prove_offline_lifecycle)
             CHECK(strstr(out, "sceVoiceStart: valid-arena startup is not verified") != NULL);
         if (i == 6)
             CHECK(strstr(out, "sceVoiceReadFromOPort: audio transfer is not implemented") != NULL);
+    }
+}
+
+enum { WEB_INIT = SLOTS + 0x80, WEB_OPEN = SLOTS + 0x88, WEB_OTHER = SLOTS + 0x90, INTENT_INIT = SLOTS + 0x98 };
+static unsigned offline_startup_mode;
+
+static uint64_t offline_startup_probe(rl_ctx *c, uint8_t *mem)
+{
+    rl_log(RL_LOG_WARN, "startup-test", "entered offline startup fixture");
+    if (offline_startup_mode >= 8) {
+        c->r[RL_X64_RDI] = 0;
+        CALL_SLOT(INTENT_INIT, CODE + 4, CODE);
+        if (c->r[RL_X64_RAX] != UINT32_C(0x80553804))
+            return rl_guest_fatal(c, "startup-test", "wrong GameIntent cold null refusal");
+        const uint64_t record[] = { 0x28, 0, 0, 0, 0, 0xbb66f00d55668844 };
+        uint64_t after[sizeof record / sizeof *record];
+        if (!rl_orbis_write(MSG, record, sizeof record))
+            return rl_guest_fatal(c, "startup-test", "could not seed GameIntent record");
+        c->r[RL_X64_RDI] = MSG;
+        CALL_SLOT(INTENT_INIT, CODE + 4, CODE);
+        if (c->r[RL_X64_RAX] || !rl_orbis_read(MSG, after, sizeof after) || memcmp(record, after, sizeof record))
+            return rl_guest_fatal(c, "startup-test", "GameIntent null refusal initialized or changed the guarded record");
+        if (offline_startup_mode == 9) {
+            c->r[RL_X64_RDI] = 0;
+            CALL_SLOT(INTENT_INIT, CODE + 4, CODE);
+        }
+    } else {
+        if (offline_startup_mode == 2) {
+            c->r[RL_X64_RDI] = 0;
+            CALL_SLOT(WEB_OPEN, CODE + 4, CODE);
+        }
+        c->r[RL_X64_RDI] = UINT64_MAX;
+        CALL_SLOT(WEB_INIT, CODE + 4, CODE);
+        if (c->r[RL_X64_RAX])
+            return rl_guest_fatal(c, "startup-test", "wrong browser first init result");
+        CALL_SLOT(WEB_INIT, CODE + 4, CODE);
+        if (c->r[RL_X64_RAX] != UINT32_C(0x80b80004))
+            return rl_guest_fatal(c, "startup-test", "wrong browser duplicate init result");
+        if (offline_startup_mode == 3) {
+            c->r[RL_X64_RDI] = MSG;
+            CALL_SLOT(WEB_OPEN, CODE + 4, CODE);
+        }
+        c->r[RL_X64_RDI] = 0;
+        CALL_SLOT(WEB_OPEN, CODE + 4, CODE);
+        if (c->r[RL_X64_RAX] != UINT32_C(0x80b8000d))
+            return rl_guest_fatal(c, "startup-test", "wrong browser initialized null refusal");
+        if (offline_startup_mode >= 4)
+            CALL_SLOT(WEB_OTHER, CODE + 4, CODE);
+    }
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 4, CODE);
+    return rl_guest_fatal(c, "startup-test", "_exit returned");
+}
+
+static int offline_startup_child(void *arg)
+{
+    offline_startup_mode = *(unsigned *)arg;
+    const uint64_t still_stops[] = {
+        UINT64_C(0xa1c1edc81c077f2b), UINT64_C(0x3d22be12293dd7d4),
+        UINT64_C(0xbc2696d1f8154267), UINT64_C(0x875751fede484a08),
+    };
+    const bool other = offline_startup_mode >= 4 && offline_startup_mode < 8;
+    const char *web = "libSceWebBrowserDialog";
+    const char *intent = "libSceNpGameIntent";
+    rl_orbis_import imports[] = {
+        { WEB_INIT, UINT64_C(0x8ea6fb1e7b454057), web, web },
+        { WEB_OPEN, UINT64_C(0x16b68fedd79b71d8), web, web },
+        { INTENT_INIT, UINT64_C(0x9bcec11f1b7f1fad), intent, intent },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+        { WEB_OTHER, other ? still_stops[offline_startup_mode - 4] : 0, web, web },
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, other ? 5 : 4, NULL, 0);
+    p.gfx10 = offline_startup_mode != 1;
+    const rl_fn_entry entry = { CODE, 8, 0, offline_startup_probe };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_offline_startup_web_browser_refusals)
+{
+    const char *stops[] = {
+        NULL, "0x8ea6fb1e7b454057", "sceWebBrowserDialogOpen", "sceWebBrowserDialogOpen",
+        "sceWebBrowserDialogTerminate", "sceWebBrowserDialogClose", "sceWebBrowserDialogGetResult",
+        "sceWebBrowserDialogUpdateStatus",
+    };
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; ++i) {
+        char out[8192];
+        int rc = in_child(offline_startup_child, &i, out, sizeof out);
+        if (rc != (stops[i] ? 70 : 43))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered offline startup fixture") != NULL);
+        CHECK_EQ(rc, stops[i] ? 70 : 43);
+        if (stops[i])
+            CHECK(strstr(out, stops[i]) != NULL);
+    }
+}
+
+TEST(orbis_ps5_offline_startup_game_intent_null_is_not_init)
+{
+    for (unsigned i = 8; i < 10; ++i) {
+        char out[8192];
+        int rc = in_child(offline_startup_child, &i, out, sizeof out);
+        if (rc != (i == 8 ? 43 : 70))
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered offline startup fixture") != NULL);
+        CHECK_EQ(rc, i == 8 ? 43 : 70);
+        if (i == 9)
+            CHECK(strstr(out, "sceNpGameIntentInitialize: game intent options are not verified") != NULL);
     }
 }
 

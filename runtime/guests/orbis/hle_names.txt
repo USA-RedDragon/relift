@@ -399,6 +399,8 @@ sceCommonDialogInitialize
 sceSigninDialogInitialize
 sceSigninDialogTerminate
 sceSigninDialogUpdateStatus
+sceWebBrowserDialogInitialize
+sceWebBrowserDialogOpen
 sceImeDialogGetStatus
 sceImeDialogTerm
 sceImeDialogGetResult

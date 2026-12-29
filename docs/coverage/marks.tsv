@@ -726,7 +726,7 @@ runtime/guests/orbis/save_data.c	coverage	ps5/libraries	libSceSaveData
 runtime/guests/orbis/system_service.c	coverage	ps5/libraries	libSceSystemService
 runtime/guests/orbis/kernel_sync.c	coverage	orbis/syscalls	538 539 542 543 544 549 550 553 554 555
 runtime/guests/orbis/kernel_sync.c	coverage	ps5/syscalls	538 539 542 543 544 549 550 553 554 555
-runtime/guests/orbis/dialogs.c	coverage	ps5/libraries	libSceCommonDialog libSceImeDialog
+runtime/guests/orbis/dialogs.c	coverage	ps5/libraries	libSceCommonDialog libSceImeDialog libSceWebBrowserDialog
 runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info
 runtime/guests/orbis/sce_time.c	coverage	orbis/syscalls	83 86 116 232 234 235 236 237 238 239
 runtime/guests/orbis/sce_time.c	coverage	ps5/syscalls	83 86 116 232 234 235 236 237 238 239

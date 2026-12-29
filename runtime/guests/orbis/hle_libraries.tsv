@@ -135,6 +135,8 @@ sceCommonDialogInitialize	libSceCommonDialog	ps5
 sceSigninDialogInitialize	libSceSigninDialog	ps5
 sceSigninDialogTerminate	libSceSigninDialog	ps5
 sceSigninDialogUpdateStatus	libSceSigninDialog	ps5
+sceWebBrowserDialogInitialize	libSceWebBrowserDialog	ps5
+sceWebBrowserDialogOpen	libSceWebBrowserDialog	ps5
 sceImeDialogGetResult	libSceImeDialog	ps5
 sceImeDialogGetStatus	libSceImeDialog	ps5
 sceImeDialogInit	libSceImeDialog	ps5

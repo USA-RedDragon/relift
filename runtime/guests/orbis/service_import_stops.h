@@ -212,7 +212,6 @@ static const struct {
     { UINT64_C(0x30227c4a4cec4316), "libSceVideoOut", "sceVideoOutLatencyMeasureSetStartPoint" },
     { UINT64_C(0x3d22be12293dd7d4), "libSceWebBrowserDialog", "sceWebBrowserDialogClose" },
     { UINT64_C(0xbc2696d1f8154267), "libSceWebBrowserDialog", "sceWebBrowserDialogGetResult" },
-    { UINT64_C(0x16b68fedd79b71d8), "libSceWebBrowserDialog", "sceWebBrowserDialogOpen" },
     { UINT64_C(0xa1c1edc81c077f2b), "libSceWebBrowserDialog", "sceWebBrowserDialogTerminate" },
     { UINT64_C(0x875751fede484a08), "libSceWebBrowserDialog", "sceWebBrowserDialogUpdateStatus" },
     { UINT64_C(0x71fc01490cabe58b), "libkernel", "sceKernelDebugWriteCppExceptionInfo" },

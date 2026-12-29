@@ -785,7 +785,6 @@ static const struct {
     { UINT64_C(0x791d9b6450005344), 23, "sceSysmoduleUnloadModule" },
     { UINT64_C(0xc28369bbee3944b9), 24, "sceUserServiceGetAgeLevel" },
     { UINT64_C(0xfec0f4da6143061e), 24, "sceUserServiceGetGamePresets" },
-    { UINT64_C(0x8ea6fb1e7b454057), 25, "sceWebBrowserDialogInitialize" },
     { UINT64_C(0x0299186876fc49e9), 26, "sceKernelAprGetFileStat" },
     { UINT64_C(0xc397dc086faddf58), 26, "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes" },
     { UINT64_C(0x0be2a1b5b6f1da0f), 26, "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizesForEach" },

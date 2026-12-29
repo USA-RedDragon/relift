@@ -10,11 +10,13 @@
 
 static atomic_bool g_common_initialized;
 static atomic_bool g_signin_initialized;
+static atomic_bool g_web_browser_initialized;
 
 void rl_orbis_dialogs_reset(void)
 {
     atomic_store(&g_common_initialized, false);
     atomic_store(&g_signin_initialized, false);
+    atomic_store(&g_web_browser_initialized, false);
 }
 
 uint64_t h_sceSigninDialogInitialize(rl_orbis_call *k)
@@ -34,6 +36,19 @@ uint64_t h_sceSigninDialogUpdateStatus(rl_orbis_call *k)
 {
     (void)k;
     return atomic_load(&g_signin_initialized);
+}
+
+uint64_t h_sceWebBrowserDialogInitialize(rl_orbis_call *k)
+{
+    (void)k;
+    return atomic_exchange(&g_web_browser_initialized, true) ? UINT32_C(0x80b80004) : 0;
+}
+
+uint64_t h_sceWebBrowserDialogOpen(rl_orbis_call *k)
+{
+    if (atomic_load(&g_web_browser_initialized) && !k->a[0])
+        return UINT32_C(0x80b8000d);
+    rl_orbis_stop_import_args(k->a, "orbis-web-browser", "sceWebBrowserDialogOpen", "only initialized Open(NULL) is verified");
 }
 
 uint64_t h_sceCommonDialogInitialize(rl_orbis_call *k)

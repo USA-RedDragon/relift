@@ -18,6 +18,8 @@ void rl_orbis_game_intent_reset(void)
 uint64_t h_sceNpGameIntentInitialize(rl_orbis_call *k)
 {
     const char *api = "sceNpGameIntentInitialize";
+    if (!k->a[0] && !atomic_load(&initialized))
+        return UINT32_C(0x80553804);
     const uint64_t supported[5] = { 0x28 };
     uint64_t record[5];
     if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof record, RL_VM_R) ||

@@ -501,6 +501,8 @@ uint64_t h_sceVoiceSetThreadsParams(rl_orbis_call *k);
 uint64_t h_sceVoiceStart(rl_orbis_call *k);
 uint64_t h_sceVoiceStop(rl_orbis_call *k);
 uint64_t h_sceVoiceWriteToIPort(rl_orbis_call *k);
+uint64_t h_sceWebBrowserDialogInitialize(rl_orbis_call *k);
+uint64_t h_sceWebBrowserDialogOpen(rl_orbis_call *k);
 uint64_t h_sched_yield(rl_orbis_call *k);
 uint64_t h_sigaction(rl_orbis_call *k);
 uint64_t h_signal(rl_orbis_call *k);

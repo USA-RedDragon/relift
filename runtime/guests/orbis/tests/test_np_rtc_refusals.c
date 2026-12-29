@@ -65,7 +65,7 @@ TEST(orbis_game_intent_accepts_the_measured_local_init_once)
     prepare();
     uint64_t record[6] = { 0x28, 0, 0, 0, 0, sentinel };
     CHECK(rl_orbis_write(data, record, sizeof record));
-    check_stop(h, (rl_orbis_call){ 0 });
+    CHECK_EQ(h->fn(&(rl_orbis_call){ 0 }), UINT32_C(0x80553804));
     CHECK(rl_orbis_write(data + 32, &sentinel, sizeof sentinel));
     check_stop(h, (rl_orbis_call){ .a = { data } });
     CHECK(rl_orbis_write(data, record, sizeof record));
