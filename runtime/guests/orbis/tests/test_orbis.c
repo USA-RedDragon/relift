@@ -15702,6 +15702,45 @@ TEST(orbis_sce_fs_reads_app0_without_writing_input)
     CHECK_EQ(H3("sceKernelOpen", p, 0, 0), 0x80020002);
 }
 
+#ifdef __linux__
+TEST(orbis_ps5_raw_utimes_download_file)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-times-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    const uint64_t p = scratch(), times = p + 64, st = p + 128;
+    CHECK(rl_orbis_write(p, "/download0/times", sizeof "/download0/times"));
+    const uint64_t fd = H3("sceKernelOpen", p, 0x201, 0600);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    const int64_t now = time(NULL);
+    CHECK(now > 0);
+    const int64_t tv[4] = { now + 3600, 125000, now + 7200, 625000 };
+    CHECK(rl_orbis_write(times, tv, sizeof tv));
+    CHECK(raw_io_result(138, p, times, 0, 0, 0));
+    CHECK(raw_io_result(188, p, st, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(st + 24), (uint64_t)tv[0]);
+    CHECK_EQ(rl_orbis_ld64(st + 32), 125000000);
+    CHECK_EQ(rl_orbis_ld64(st + 40), (uint64_t)tv[2]);
+    CHECK_EQ(rl_orbis_ld64(st + 48), 625000000);
+    CHECK(raw_io_result(138, p, 0, 0, 0, 0));
+    CHECK(raw_io_result(188, p, st, 0, 0, 0));
+    CHECK(rl_orbis_ld64(st + 24) >= (uint64_t)now);
+    CHECK(rl_orbis_ld64(st + 24) < (uint64_t)tv[0]);
+    CHECK_EQ(rl_orbis_ld64(st + 24), rl_orbis_ld64(st + 40));
+    CHECK(raw_io_result(138, p, UINT64_MAX, 0, 0, -RL_ORBIS_EFAULT));
+    const int64_t invalid[4] = { now, 1000000, now, 0 };
+    CHECK(rl_orbis_write(times, invalid, sizeof invalid));
+    CHECK(raw_io_result(138, p, times, 0, 0, -RL_ORBIS_EINVAL));
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
+#endif
+
 TEST(orbis_ps5_sce_fs_more_seek_preserves_the_shared_cursor)
 {
     T_SCOPED_DIR(dir);

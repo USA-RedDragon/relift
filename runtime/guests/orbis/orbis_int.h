@@ -61,6 +61,7 @@ int64_t rl_orbis_sys_lseek(rl_orbis_call *k);
 int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k);
 int64_t rl_orbis_sys_open(rl_orbis_call *k);
 int64_t rl_orbis_sys_stat(rl_orbis_call *k);
+const char *rl_orbis_sys_utimes(rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_fstat(rl_orbis_call *k);
 /** Releases a guest descriptor, returning a FreeBSD errno or zero. */
 int rl_orbis_fd_close(int fd);

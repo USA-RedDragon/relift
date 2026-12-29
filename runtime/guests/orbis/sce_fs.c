@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <time.h>
 #ifdef __linux__
 #include <linux/stat.h>
 #include <sys/syscall.h>
@@ -801,6 +802,89 @@ static int download_writable_file(int fd, bool truncate)
         return guest_errno(errno);
 #endif
     return 0;
+}
+
+const char *rl_orbis_sys_utimes(rl_orbis_call *k, int64_t *result)
+{
+    int64_t tv[4];
+    if (k->a[1]) {
+        if (!rl_orbis_guest_accessible(k->a[1], sizeof tv, RL_VM_R) || !rl_orbis_read(k->a[1], tv, sizeof tv)) {
+            *result = -RL_ORBIS_EFAULT;
+            return NULL;
+        }
+        if (tv[1] < 0 || tv[1] >= 1000000 || tv[3] < 0 || tv[3] >= 1000000) {
+            *result = -RL_ORBIS_EINVAL;
+            return NULL;
+        }
+    }
+    const char *api = "utimes";
+    char path[PATH_BYTES];
+    int e = sce_file_path(k->a[0], path, api);
+    if (e) {
+        *result = -e;
+        return NULL;
+    }
+#if defined(__linux__) && defined(SYS_statx) && defined(O_PATH) && defined(AT_EMPTY_PATH)
+    const bool writable = is_writable_mount(path);
+    fs_handle parent;
+    const char *leaf;
+    bool directory;
+    e = resolve_path(k, path, api, 0, &parent, &leaf, &directory);
+    if (e) {
+        *result = -e;
+        return NULL;
+    }
+    const int fd = openat(parent, leaf, O_PATH | O_CLOEXEC | O_NOFOLLOW | (directory ? O_DIRECTORY : 0));
+    e = fd < 0 ? guest_errno(errno) : 0;
+    fs_host_close(parent);
+    if (e) {
+        *result = -e;
+        return NULL;
+    }
+    const char *stop = NULL;
+    struct statx sx;
+    if (syscall(SYS_statx, fd, "", AT_EMPTY_PATH, STATX_TYPE | STATX_NLINK | STATX_BTIME, &sx) ||
+        (sx.stx_mask & (STATX_TYPE | STATX_NLINK)) != (STATX_TYPE | STATX_NLINK)) {
+        stop = "utimes: host file metadata unavailable";
+    } else if (S_ISLNK(sx.stx_mode)) {
+        stop = "utimes: final path changed during lookup";
+    } else if (!writable) {
+        e = RL_ORBIS_EROFS;
+    } else if (!S_ISREG(sx.stx_mode)) {
+        stop = "utimes: only regular writable mount files are modeled";
+    } else if (sx.stx_nlink != 1) {
+        e = RL_ORBIS_EACCES;
+    } else {
+        struct timespec times[2];
+        if (!k->a[1]) {
+            if (clock_gettime(CLOCK_REALTIME, &times[0]))
+                e = guest_errno(errno);
+            else
+                times[1] = times[0];
+        } else {
+            times[0] = (struct timespec){ (time_t)tv[0], (long)tv[1] * 1000 };
+            times[1] = (struct timespec){ (time_t)tv[2], (long)tv[3] * 1000 };
+            if ((int64_t)times[0].tv_sec != tv[0] || (int64_t)times[1].tv_sec != tv[2])
+                stop = "utimes: timestamp outside host range";
+        }
+        if (!e && !stop) {
+            if (!(sx.stx_mask & STATX_BTIME) || times[1].tv_sec < sx.stx_btime.tv_sec ||
+                (times[1].tv_sec == sx.stx_btime.tv_sec && times[1].tv_nsec < (long)sx.stx_btime.tv_nsec)) {
+                stop = "utimes: birth time adjustment not modeled";
+            } else if (utimensat(fd, "", times, AT_EMPTY_PATH)) {
+                if (errno == EINVAL || errno == ENOSYS)
+                    stop = "utimes: host cannot set timestamps on a pinned file";
+                else
+                    e = guest_errno(errno);
+            }
+        }
+    }
+    close(fd);
+    *result = -e;
+    return stop;
+#else
+    return "utimes: host cannot set timestamps on a pinned file";
+#endif
 }
 
 static int open_path(rl_orbis_call *k, const char *api)
