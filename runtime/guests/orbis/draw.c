@@ -12,6 +12,7 @@
 #include "vkdev.h"
 #include "vkg_types.h"
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -2219,8 +2220,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool auto_strip = ngg && ngg_auto_quad_strip(d);
     if (auto_strip && !error && !independent)
         rl_orbis_pm4_fail(p, k, "NGG triangle strip requires lane-local vertex passthrough");
-    if (auto_strip && !error && (pair->pixel->requirements &
-        (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_QUAD_CONTROL)))
+    bool ordered_strip = auto_strip && !error && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC);
+    if (auto_strip && !error && ((pair->pixel->requirements &
+        (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_QUAD_CONTROL)) ||
+        ((pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) && !ordered_strip)))
         rl_orbis_pm4_fail(p, k, "NGG triangle strip per-vertex pixel parameter order is unproved");
     if (d->primitive == RL_ORBIS_PRIM_RECTANGLES && !error &&
         (!independent || !(pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) ||
@@ -2468,6 +2471,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.raw_appendix_bytes = global.bytes;
     }
     bool ok = rl_orbis_draw_execute(&modules, p, k, d);
+    static atomic_flag reported_strip = ATOMIC_FLAG_INIT;
+    if (ok && ordered_strip && !atomic_flag_test_and_set_explicit(&reported_strip, memory_order_relaxed))
+        rl_log(RL_LOG_INFO, "orbis", "partial ordered center strip: KHR barycentric slot rotation can change rounding");
     free(appendix);
     return ok;
 }

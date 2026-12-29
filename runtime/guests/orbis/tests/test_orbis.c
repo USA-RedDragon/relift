@@ -1854,7 +1854,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 }
                 if (kind == SUBMIT_PIXEL_ARITHMETIC) {
                     bool indexed = rl_ld32(mem, DATA + 0x64) != 0;
-                    uint32_t want = pixel_arithmetic_rgba(x, indexed);
+                    unsigned column = x < 16 && rl_ld32(mem, DATA + 0x68) == 0x49504a31 ? 5 : x;
+                    uint32_t want = pixel_arithmetic_rgba(column, indexed);
                     if (value != want && done) {
                         fprintf(stderr, "pixel arithmetic %s %u,%u: %08x != %08x\n",
                                 indexed ? "indexed" : "AUTO", x, y, value, want);
@@ -6002,6 +6003,33 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(tail, commands + prefix, 44);
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
         g_data[0x64] = 0;
+        const uint32_t strip[] = { 0xC0017A00, 0x10000242, RL_ORBIS_PRIM_TRIANGLE_STRIP };
+        uint32_t strip_length = length + sizeof strip / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &strip_length, 4);
+        memcpy(tail, strip, sizeof strip);
+        memcpy(tail + sizeof strip, commands + prefix, 44);
+        tail[sizeof strip + 4] = 4;
+        for (unsigned orientation = 0; orientation <= 8; ++orientation) {
+            for (unsigned v = 0; v < 4; ++v) {
+                unsigned corner = (orientation & 1) ? (v >> 1) | ((v & 1) << 1) : v;
+                corner ^= (orientation >> 1) & 3;
+                float w = orientation == 8 ? 1.0f : (float)(1u << ((v + orientation) & 3));
+                float pos[4] = { corner & 1 ? w : -w, corner & 2 ? w : -w, 0.5f * w, w };
+                float attr[4] = { orientation == 8 ? (corner & 1 ? 2.75f : -1.25f) : 0.125f, 0.75f, 0.5f, 0.25f };
+                memcpy(g_data + 0xD00 + v * 16, pos, sizeof pos);
+                memcpy(g_data + 0xD60 + v * 16, attr, sizeof attr);
+            }
+            uint32_t constant = orientation == 8 ? 0 : 0x49504a31;
+            memcpy(g_data + 0x68, &constant, 4);
+            rc = in_child(run_it, &a, out, sizeof out);
+            check_perspective_result(rc, out, "ordered center strip");
+            if (rc == 33)
+                CHECK(strstr(out, "partial ordered center strip") != NULL);
+        }
+        memcpy(g_data + 0xD00, positions, sizeof positions);
+        memcpy(g_data + 0xD60, attributes, sizeof attributes);
+        memcpy(tail, commands + prefix, 44);
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
         memcpy(link_at + 4 * 4, (uint32_t[]){ 3 }, 4);
         rc = in_child(run_it, &a, out, sizeof out);
         if (rc <= 0 || !strstr(out, "SPI_PS_INPUT_CNTL_2"))
@@ -6628,6 +6656,12 @@ static void submit_graphics(enum graphics_feature feature)
             if (!strstr(out, "NGG requires a complete triangle list without restart"))
                 fprintf(stderr, "%s", out);
             CHECK(rc > 0 && strstr(out, "NGG requires a complete triangle list without restart") && strstr(out, "unsupported NGG triangle strip"));
+            memset(end + 5 * 4, 0, 4);
+            end[sizeof strip + 4] = 4;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (!strstr(out, "strip per-vertex pixel parameter order is unproved"))
+                fprintf(stderr, "unpaired strip: %s", out);
+            CHECK(rc > 0 && strstr(out, "strip per-vertex pixel parameter order is unproved"));
             return;
         }
     }
