@@ -79,6 +79,18 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Vec<Binding>, &'stat
                 | "ENC_VOPC"
                 | "ENC_VOP3"
                 | "ENC_VOP3P"
+                | "SOP1_INST_LITERAL"
+                | "SOP2_INST_LITERAL"
+                | "SOPC_INST_LITERAL"
+                | "VOP1_INST_LITERAL"
+                | "VOP2_INST_LITERAL"
+                | "VOPC_INST_LITERAL"
+                | "VOP3_INST_LITERAL"
+                | "VOP3_SDST_ENC_INST_LITERAL"
+                | "VOP1_VOP_SDWA"
+                | "VOP2_VOP_SDWA"
+                | "VOP2_VOP_SDWA_SDST_ENC"
+                | "VOPC_VOP_SDWA_SDST_ENC"
         ) || name.contains("MOVREL")
             || name.contains("SETREG")
             || name.contains("SENDMSG")

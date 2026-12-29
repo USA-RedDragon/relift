@@ -1773,6 +1773,47 @@ fn indexed_user_buffer_mixed_copy() {
     ));
 }
 
+#[test]
+fn indexed_user_buffer_real_sdwa() {
+    let code = [&[0x7d8a_00f9, 0x0606_1000][..], INDEXED_SPLIT].concat();
+    indexed_user_buffer_catalog(&code, 0x90, "BUFFER_STORE_DWORD", "sdwa");
+}
+
+#[test]
+fn indexed_user_buffer_real_cmpx() {
+    let code = [
+        0x7e0e_02f2,
+        0x7c26_0eff,
+        0x3f00_0000,
+        0xf420_0404,
+        0xfa00_0004,
+        0xe030_2000,
+        0x8000_0400,
+        0xbf8c_0000,
+        0x3a08_0810,
+        0xe070_2004,
+        0x8001_0400,
+        0xbf81_0000,
+    ];
+    indexed_user_buffer_catalog(&code, 0x98, "BUFFER_STORE_DWORD", "cmpx");
+}
+
+#[test]
+fn indexed_user_buffer_real_literal() {
+    let code = [&[0xd76f_000a, 0x0401_00ff, 0x1234_5678][..], INDEXED_SHARED].concat();
+    indexed_user_buffer_catalog(&code, 0x88, "BUFFER_STORE_DWORDX4", "literal");
+}
+
+#[test]
+fn indexed_user_buffer_sdwa_mask_clobber() {
+    let code = [&[0x7d8a_00f9, 0x0606_8000][..], INDEXED_SPLIT].concat();
+    let (_, ins) = reachable(&bytes(&code)).unwrap();
+    assert!(matches!(
+        indexed_buffer::prove(&ins, 8),
+        Err("indexed_vsharp_modified_tuple")
+    ));
+}
+
 fn indexed_user_buffer_catalog(code: &[u32], rsrc2: u32, store: &str, name: &str) {
     let (_, ins) = reachable(&bytes(code)).unwrap();
     assert!(

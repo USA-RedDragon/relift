@@ -2220,6 +2220,30 @@ COMPUTE_RANGE_CASE(single_range_unchanged, 10)
 #undef spv0
 #undef code0
 
+#define code0 indexed_sdwa_code
+#define spv0 indexed_sdwa_spv
+#define kernels indexed_sdwa
+#include "compute_indexed_sdwa.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_cmpx_code
+#define spv0 indexed_cmpx_spv
+#define kernels indexed_cmpx
+#include "compute_indexed_cmpx.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
+#define code0 indexed_literal_code
+#define spv0 indexed_literal_spv
+#define kernels indexed_literal
+#include "compute_indexed_literal.inc"
+#undef kernels
+#undef spv0
+#undef code0
+
 static void compute_indexed(rl_orbis_compute k, unsigned mode)
 {
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
@@ -2234,7 +2258,8 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
     CHECK(rl_orbis_write(base, expected, sizeof expected));
     const size_t a = page / 4 - 3, b = a + 64;
     const uint64_t first = base + 4 * a, second = base + 4 * b;
-    bool shared = k.code == indexed_shared_code, reverse = k.code == indexed_reverse_code;
+    bool shared = k.code == indexed_shared_code || k.code == indexed_literal_code;
+    bool reverse = k.code == indexed_reverse_code;
     bool triple = k.code == indexed_triple_code;
     const uint64_t third = second + 256;
     uint32_t words[] = {
@@ -2242,7 +2267,7 @@ static void compute_indexed(rl_orbis_compute k, unsigned mode)
         (uint32_t)second, (uint32_t)(second >> 32) | (16u << 16), reverse ? 2u : 3u, 0x11014facu,
         (uint32_t)third, (uint32_t)(third >> 32) | (24u << 16), 3u, 0x01014facu,
     };
-    bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code;
+    bool scalar = k.code == indexed_scalar_code || k.code == indexed_copied_code || k.code == indexed_cmpx_code;
     if (scalar) {
         words[9] = (uint32_t)(third >> 32) | (k.code == indexed_copied_code ? 1u << 16 : 0u);
         words[10] = 8;
@@ -2348,6 +2373,10 @@ COMPUTE_INDEXED_CASE(scalar, scalar, 0)
 COMPUTE_INDEXED_CASE(copied, copied, 0)
 COMPUTE_INDEXED_CASE(short_scalar, scalar, 8)
 COMPUTE_INDEXED_CASE(copied_bounds, copied, 9)
+
+COMPUTE_INDEXED_CASE(sdwa, sdwa, 0)
+COMPUTE_INDEXED_CASE(cmpx, cmpx, 0)
+COMPUTE_INDEXED_CASE(literal, literal, 0)
 
 #undef COMPUTE_INDEXED_CASE
 
