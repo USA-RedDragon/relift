@@ -296,7 +296,8 @@ static const char *vrs_start_stop(const rl_orbis_pm4 *p, const rl_orbis_graphics
     uint32_t vertex = pair->vertex->requirements;
     uint32_t required = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
     if (kill || pair->vertex->stage != 2 || (vertex & required) != required || (vertex & RL_ORBIS_VS_USER_ROUTE) ||
-        pair->pixel->ps_input_addr != 2 || rl_orbis_pm4_reg(p, 0xA207))
+        (pair->pixel->ps_input_addr != 2 && !(pair->pixel->ps_input_addr == 0x302 &&
+         (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER))) || rl_orbis_pm4_reg(p, 0xA207))
         return "unwritten VRS requires NGG perspective center with no rate export";
     if (rl_orbis_pm4_reg(p, 0xC263) ||
         (!p->written[RL_PM4_UCONFIG][0xC263 - p->profile->ranges[RL_PM4_UCONFIG].first] &&
@@ -428,7 +429,8 @@ bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair)
     const rl_orbis_graphics *v = pair->vertex, *ps = pair->pixel;
     static const uint32_t layout[] = { 0x3f, 0, 0, 0 };
     if (v->stage != 2 || memcmp(v->param_channels, layout, sizeof layout) ||
-        memcmp(ps->param_channels, layout, sizeof layout) || ps->ps_input_addr != 2 ||
+        memcmp(ps->param_channels, layout, sizeof layout) ||
+        (ps->ps_input_addr != 2 && !(ps->ps_input_addr == 0x302 && (ps->requirements & RL_ORBIS_PS_INLINE_SAMPLER))) ||
         !(ps->requirements & RL_ORBIS_PS_PERSP_PARAM0) || (ps->requirements & RL_ORBIS_PS_LAST_EXTRA_PARAM)) {
         issue(pair, "rectangle requires PARAM0 XYZW and PARAM1 XY");
         return false;
@@ -559,21 +561,23 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
-        bool inline_multi = false, inline_indexed = false;
+        bool inline_multi = false, inline_indexed = false, layered = false;
         if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
             const rl_orbis_graphics *v = pair->pixel;
             for (size_t i = 0; program->indirect && i < program->indirect_count; i++) {
                 const rl_orbis_indirect *entry = &program->indirect[i];
                 if (entry->row < program->graphics_count && &program->graphics[entry->row] == v) {
                     inline_multi |= entry->version == 3;
-                    inline_indexed |= entry->version == 4;
+                    inline_indexed |= entry->version == 4 || entry->version == 5;
+                    layered |= entry->version == 5;
                 }
             }
             const uint32_t source = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
                                     RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
             if (ps != (source | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) ||
                 !param || v->user_sgprs != (inline_indexed ? 5u : 2u) || v->wave_size != 64 ||
-                (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != 2 || v->color_format != 4 ||
+                (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != (layered ? 0x302u : 2u) ||
+                (layered && v->rsrc1_mode != 0x2C0000) || v->color_format != 4 ||
                 v->param_channels[0] != (inline_multi ? 0xFFu : 0x3Fu) || v->param_channels[1] ||
                 v->param_channels[2] || v->param_channels[3] ||
                 rl_orbis_pm4_reg(p, 0xA1B8) != (1u << 24) || rl_orbis_pm4_reg(p, 0xA203) != 0x10)
@@ -631,7 +635,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
-            if (!declared && pair->pixel->ps_input_addr != (discard ? 0x2002u : 2u))
+            if (!declared && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }
     }

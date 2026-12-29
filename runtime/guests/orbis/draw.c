@@ -1359,6 +1359,10 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     case 14: texture->sampled_format = VK_FORMAT_R8G8_UNORM; break;
     case 36: texture->sampled_format = VK_FORMAT_B10G11R11_UFLOAT_PACK32; break;
     case 71: texture->sampled_format = VK_FORMAT_R16G16B16A16_SFLOAT; break;
+    case 77:
+        if (!ordered || texture->sampled_format != VK_FORMAT_R32G32B32A32_SFLOAT)
+            rl_orbis_pm4_fail(p, k, "RGBA32_FLOAT requires layered sample metadata");
+        break;
     case 56: texture->sampled_format = VK_FORMAT_R8G8B8A8_UNORM; break;
     case 130:
         if (!texture->combined)
@@ -1486,7 +1490,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if ((t[9] >> 24) || min_lod > max_lod || (!aniso && !one_level_linear && max_lod > 15 * 256) || mip_filter == 3 ||
         (!texture->combined && (mip_filter || t[9])) || (!linear && filters) || (t[11] && !opaque))
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
-    uint32_t bytes = format == 1 ? 1 : format == 14 ? 2 : format == 71 ? 8 : 4;
+    uint32_t bytes = format == 1 ? 1 : format == 14 ? 2 : format == 71 ? 8 : format == 77 ? 16 : 4;
     if (texture->block_format)
         bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
     uint32_t align = 256 / bytes;
@@ -1850,12 +1854,58 @@ static void normalize_inline_image(uint32_t *t)
         t[2] |= 1u << 31;
 }
 
+/** @brief Version 5 uses a split array descriptor at +16 and a scalar
+ * pointer at +8. The shader masks XY to six bits and layer to five.
+ * Mesa gfx10-rsrc.json: formats 7 and 77 are R16_UNORM and RGBA32F.
+ * Binding 7 holds only the captured scalar, never its guest pointer. */
+static bool layered_images(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                           uint64_t root, uint32_t *resolved, rl_orbis_texture *texture, uint32_t *flat)
+{
+    uint32_t info[10];
+    if (!snapshot_span(p, k, "layered table", root, 8, sizeof info, 4) ||
+        !descriptor_read(p, k, d, root + 8, sizeof info, info))
+        return false;
+    uint64_t ptr = ((uint64_t)info[1] << 32) | info[0];
+    if (!snapshot_span(p, k, "layered scalar", ptr, 0, 4, 16) || !descriptor_read(p, k, d, ptr, 4, flat))
+        return false;
+    uint32_t f = flat[0];
+    if (f < 0x3F800000u || f >= 0x4F000000u || ((f >> 23) < 150 && (f & ((1u << (150 - (f >> 23))) - 1))))
+        return rl_orbis_pm4_fail(p, k, "layered scalar value requires a positive integral F32 in I32 range");
+    const uint32_t *t = info + 2;
+    if ((t[1] & ~255u) != ((3u << 30) | (7u << 20)) || t[2] != ((63u << 14) | 15) ||
+        t[3] != ((13u << 28) | (RL_ORBIS_4KB_S << 20) | 0x204) || t[4] != 31 ||
+        t[5] != 0x700000 || t[6] || t[7])
+        return rl_orbis_pm4_fail(p, k, "layered array needs one 64x64x32 4KB_S R16_UNORM level");
+    uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+    if (!snapshot_span(p, k, "layered array", address, 0, 64 * 64 * 32 * 2, 4096))
+        return false;
+    texture[0] = (rl_orbis_texture){ .image = { address, 64, 64, 128, 2, RL_ORBIS_4KB_S, 0, 64 * 32 },
+        .depth = 32, .array = true, .combined = true, .sampled_format = VK_FORMAT_R16_UNORM,
+        .selectors = 0x204, .mip_levels = 1, .anisotropy = 1.0f };
+    if (!check_texture_overlap(p, k, d, &texture[0].image))
+        return false;
+    if ((resolved[1] & ~255u) != ((3u << 30) | (77u << 20)) || resolved[2] != 63 ||
+        resolved[3] != ((9u << 28) | 0xFAC) || (resolved[4] && resolved[4] != 255) ||
+        resolved[5] != 0x700000 || resolved[6] || resolved[7])
+        return rl_orbis_pm4_fail(p, k, "layered sample needs one linear 256x1 RGBA32_FLOAT level");
+    address = ((uint64_t)(resolved[1] & 255) << 40) | ((uint64_t)resolved[0] << 8);
+    if (!snapshot_span(p, k, "layered sample", address, 0, 256 * 16, 256))
+        return false;
+    if (resolved[8] != 0x92u || resolved[9] != (4095u << 12) ||
+        resolved[10] != ((5u << 20) | (2u << 24) | (2u << 26)) || resolved[11])
+        return rl_orbis_pm4_fail(p, k, "layered sampler requires clamp-to-edge, linear filters and full LOD range");
+    resolved[2] |= 1u << 31;
+    texture[1].combined = true;
+    texture[1].sampled_format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    return ordered_sampled_image(p, k, resolved, d, &texture[1]);
+}
+
 static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                                   const rl_orbis_indirect *entry, const uint32_t *user, rl_orbis_texture *texture)
+                                   const rl_orbis_indirect *entry, const uint32_t *user, rl_orbis_texture *texture, uint32_t *flat)
 {
     if (entry->guard || entry->guard_value || entry->load_count || entry->sampler_vsharp.buffer_root_sgpr != 0 ||
         entry->sampler_vsharp.index_sgpr != 4 || entry->sampler_vsharp.image_root_sgpr != 2 ||
-        entry->sampler_vsharp.image_byte_offset != 8)
+        entry->sampler_vsharp.image_byte_offset != (entry->version == 5 ? 48u : 8u))
         return rl_orbis_pm4_fail(p, k, "unsupported indexed sampler metadata");
     const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
     for (unsigned i = 0; i < 5; i++)
@@ -1885,11 +1935,14 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     uint64_t base = (uint64_t)(v[1] & 65535u) << 32 | v[0];
     if (!base || base % (structured ? 16u : 4u) || base > (UINT64_C(1) << 48) - v[2])
         return rl_orbis_pm4_fail(p, k, "sampler V# buffer address or alignment");
+    unsigned image_offset = entry->sampler_vsharp.image_byte_offset;
     if (!snapshot_span(p, k, "indexed sampler", base + index, 0, 16, 4) ||
         !descriptor_read(p, k, d, base + index, 16, resolved + 8) ||
-        !snapshot_span(p, k, "indexed sampler image", image, 8, 32, 4) ||
-        !descriptor_read(p, k, d, image + 8, 32, resolved))
+        !snapshot_span(p, k, "indexed sampler image", image, image_offset, 32, 4) ||
+        !descriptor_read(p, k, d, image + image_offset, 32, resolved))
         return false;
+    if (entry->version == 5)
+        return layered_images(p, k, d, image, resolved, texture, flat);
     if ((resolved[3] >> 28) != 9)
         return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
     uint32_t format = (resolved[1] >> 20) & 511u;
@@ -1937,10 +1990,15 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         *texture_count = MAX_SAMPLED;
         return true;
     }
-    if (record->version == 4) {
+    if (record->version == 4 || record->version == 5) {
         if (!(ps->requirements & RL_ORBIS_PS_INLINE_SAMPLER) || ps->user_sgprs != 5)
             return rl_orbis_pm4_fail(p, k, "unsupported indexed sampler launch");
-        return indexed_scalar_sampler(p, k, d, record, user, texture);
+        if (record->version == 5) {
+            if (ps->ps_input_addr != 0x302 || ps->rsrc1_mode != 0x2C0000)
+                return rl_orbis_pm4_fail(p, k, "unsupported layered sample launch");
+            *texture_count = 2;
+        }
+        return indexed_scalar_sampler(p, k, d, record, user, texture, flat);
     }
     if (ps->requirements & RL_ORBIS_PS_INLINE_SAMPLER) {
         const rl_orbis_descriptor_path *image = &record->image;
@@ -2602,7 +2660,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_2D_ARRAY combination");
     bool combined = joined || inline_sampler || projected_sample || volume || array || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = req == point || combined;
-    unsigned inputs = discard ? 0x2002u : (joined || inline_sampler || projected_sample) ? 2u : 0x302u;
+    unsigned inputs = discard ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
+                      (joined || projected_sample) ? 2u : 0x302u;
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     pair->pixel->color_format != 4))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
@@ -2841,7 +2900,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     const rlvk_dev *v = pair->device;
     unsigned textures = pair->texture_count ? pair->texture_count : !!pair->texture;
     if (textures > MAX_SAMPLED || (textures && !pair->texture) ||
-        (pair->texture_count && (textures != MAX_SAMPLED || !pair->abi || !pair->fragment_shadow)))
+        (pair->texture_count && ((textures != MAX_SAMPLED && textures != 2) || !pair->abi || !pair->fragment_shadow)))
         return rl_orbis_pm4_fail(p, k, "unsupported Vulkan multi-image draw metadata");
     if (d->primitive == RL_ORBIS_PRIM_RECTANGLES) {
         uint32_t out = rl_orbis_pm4_reg(p, 0xA29B), ena = rl_orbis_pm4_reg(p, 0xA1B3);
@@ -2923,6 +2982,9 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         uint32_t required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
         if (sample->mag_linear || sample->min_linear || sample->mip_linear)
             required |= VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        if (fmt == VK_FORMAT_R32G32B32A32_SFLOAT && (required & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) &&
+            !(sample_props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
+            return rl_orbis_pm4_fail(p, k, "RGBA32_FLOAT requires VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT");
         if ((sample_props.optimalTilingFeatures & required) != required)
             return rl_orbis_pm4_fail(p, k, "missing Vulkan sampled texture format features for %u", (unsigned)fmt);
     }
