@@ -1471,6 +1471,52 @@ static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32
     return *offset % 4 == 0;
 }
 
+/** @brief Mesa d31140da ac_descriptors.c:687–689,758–774 packs the metadata
+ * base with its pipe XOR. The rounded R_X key span must be entirely expanded. */
+static bool validate_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                                 const rl_orbis_attachment *image, uint64_t packed)
+{
+    uint64_t address = packed & ~UINT64_C(4095);
+    uint32_t bytes = rl_orbis_gfx10_dcc_bytes(image->width, image->height);
+    if (!address || !bytes || (packed & 4095) != ((image->pipe_bank_xor & 15u) << 8))
+        return rl_orbis_pm4_fail(p, k, "invalid sampled DCC base or pipe XOR");
+    rl_orbis_attachment metadata = { .address = address, .pitch = bytes, .storage_rows = 1 };
+    if (overlaps(&metadata, image))
+        return rl_orbis_pm4_fail(p, k, "sampled DCC metadata overlaps texture");
+    for (unsigned i = 0; i < 8; i++) {
+        const rl_orbis_color *c = &d->color[i];
+        rl_orbis_attachment target_meta = { .address = c->dcc_base, .pitch = c->dcc_bytes, .storage_rows = 1 };
+        if ((c->image.bytes_per_pixel && overlaps(&metadata, &c->image)) ||
+            (c->dcc_bytes && (overlaps(&metadata, &target_meta) || overlaps(image, &target_meta))))
+            return rl_orbis_pm4_fail(p, k, "sampled DCC metadata or texture overlaps color or color DCC");
+    }
+    if (overlaps_depth(&metadata, &d->depth))
+        return rl_orbis_pm4_fail(p, k, "sampled DCC metadata overlaps depth");
+    if (address > (UINT64_C(1) << 48) - bytes || !rl_orbis_guest_accessible(address, bytes, RL_VM_R))
+        return rl_orbis_pm4_fail(p, k, "sampled DCC metadata outside readable mapped memory");
+    if (!rl_orbis_guest_accessible(image->address, (size_t)image->pitch * image->storage_rows, RL_VM_R))
+        return rl_orbis_pm4_fail(p, k, "sampled DCC texture outside readable mapped memory");
+    bool clear;
+    if (!rl_orbis_gfx10_dcc_state(p, k, address, bytes, &clear))
+        return false;
+    return !clear || rl_orbis_pm4_fail(p, k, "unsupported sampled DCC clear");
+}
+
+static bool ordered_sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
+                                  const rl_orbis_pm4_draw *d, rl_orbis_texture *texture)
+{
+    const uint32_t rgba8_r_x = (9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu;
+    bool dcc = texture->combined && !texture->array && !texture->volume && ((t[1] >> 20) & 511u) == 56 &&
+               t[3] == rgba8_r_x && !t[4] && !(t[5] & ~0x700000u) && (t[6] & 0xFFFFFFu) == 0x6B0000u;
+    uint64_t keys = 0;
+    if (dcc) {
+        keys = ((uint64_t)t[7] << 16) | ((t[6] >> 24) << 8);
+        t[6] = t[7] = 0;
+    }
+    sampled_image(p, k, t, d, texture);
+    return !p->error[0] && (!dcc || validate_sampled_dcc(p, k, d, &texture->image, keys));
+}
+
 static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
                             const rl_orbis_pm4_draw *d, const rl_orbis_graphics *ps, const uint32_t *user,
                             rl_orbis_texture *texture)
@@ -1548,8 +1594,7 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
     }
     if (joined && ((resolved[3] & 0xFF000u) || (resolved[5] & 0xF0u)))
         return rl_orbis_pm4_fail(p, k, "perspective single-level view requires BASE_LEVEL, LAST_LEVEL and MAX_MIP zero");
-    sampled_image(p, k, resolved, d, texture);
-    return !p->error[0];
+    return ordered_sampled_image(p, k, resolved, d, texture);
 }
 
 /** @brief RDNA 2 ISA guide 70648 specifies RESOURCE_LEVEL=1. For ordered PS5 NGG tables only,

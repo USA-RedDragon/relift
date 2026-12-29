@@ -4935,6 +4935,7 @@ enum graphics_feature {
     GFX_WALK_CLEAR,
     GFX_WALK_SET,
     GFX_INDIRECT,
+    GFX_SAMPLED_DCC,
     GFX_SAMPLED_FORMATS,
     GFX_BLOCK_COMPRESSION,
     GFX_FILTERS_VOLUME,
@@ -6836,7 +6837,7 @@ static void submit_graphics(enum graphics_feature feature)
     stages[1].spv_bytes = sizeof Filtered;
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
-    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || walk) {
+    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || feature == GFX_SAMPLED_DCC || walk) {
         stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
         rl_orbis_indirect paths[2] = { {
@@ -6858,6 +6859,52 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(image + 0x6830, sample + 18, 16);
         memcpy(image + (tail - g_data), indirect, sizeof indirect);
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        if (feature == GFX_SAMPLED_DCC) {
+            const uint32_t tiled = 0x410000, keys = DATA + 0x8000;
+            const unsigned pipe_xor = 3;
+            for (unsigned y = 0; y < 8; y++) {
+                for (unsigned x = 0; x < 8; x++) {
+                    uint64_t offset;
+                    CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y, pipe_xor, &offset));
+                    memcpy(image + (tiled - DATA) + offset, image + 0x2000 + 256 * y + 4 * x, 4);
+                }
+            }
+            uint32_t descriptor[8];
+            memcpy(descriptor, sample + 10, sizeof descriptor);
+            descriptor[0] = (tiled >> 8) | pipe_xor;
+            descriptor[3] |= RL_ORBIS_64KB_R_X << 20;
+            descriptor[4] = 0;
+            memcpy(image + 0x6430, descriptor, sizeof descriptor);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+
+            memset(image + (keys - DATA), 0xFF, 4096);
+            const struct { uint32_t metadata, control; uint8_t first, last; const char *stop; } cases[] = {
+                { keys | pipe_xor << 8, 0x6B0000, 0xFF, 0xFF, NULL },
+                { keys | pipe_xor << 8, 0x7B0000, 0xFF, 0xFF, "WRITE_COMPRESS_ENABLE=1" },
+                { keys, 0x6B0000, 0xFF, 0xFF, "invalid sampled DCC base or pipe XOR" },
+                { tiled | pipe_xor << 8, 0x6B0000, 0xFF, 0xFF, "sampled DCC metadata overlaps texture" },
+                { 0x600000 | pipe_xor << 8, 0x6B0000, 0xFF, 0xFF, "sampled DCC metadata outside readable mapped memory" },
+                { keys | pipe_xor << 8, 0x6B0000, 0xFF, 0x80, "DCC metadata not expanded" },
+                { keys | pipe_xor << 8, 0x6B0000, 0x00, 0x00, "unsupported sampled DCC clear" },
+            };
+            for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+                descriptor[6] = cases[i].control | (((cases[i].metadata >> 8) & 255) << 24);
+                descriptor[7] = cases[i].metadata >> 16;
+                memset(image + (keys - DATA), cases[i].first, 4096);
+                image[keys - DATA + 4095] = cases[i].last;
+                memcpy(image + 0x6430, descriptor, sizeof descriptor);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (!cases[i].stop) {
+                    if (rc != 33)
+                        fprintf(stderr, "expanded sampled DCC: %s\n", out);
+                    CHECK_EQ(rc, 33);
+                } else {
+                    CHECK_EQ(rc, 70);
+                    CHECK(strstr(out, cases[i].stop));
+                }
+            }
+            return;
+        }
         if (feature == GFX_GUARDED || walk) {
 #include "join_spv.inc"
             rl_orbis_graphics joined[] = { JoinRows[0], center[0] };
@@ -7837,6 +7884,11 @@ TEST(orbis_gfx10_submit_graphics_sampled_formats)
 TEST(orbis_gfx10_submit_graphics_block_compression)
 {
     submit_graphics(GFX_BLOCK_COMPRESSION);
+}
+
+TEST(orbis_gfx10_submit_graphics_sampled_dcc)
+{
+    submit_graphics(GFX_SAMPLED_DCC);
 }
 
 TEST(orbis_gfx10_submit_graphics_filters_volume)
