@@ -800,6 +800,7 @@ fn ngg_table_rows_emit_valid_parameter_metadata() {
         let mut c = String::new();
         catalog.emit(&mut c).unwrap();
         let row = c.lines().find(|row| row.contains(parameter)).unwrap();
+        assert!(row.contains(".param_spv ="), "{row}");
         assert!(row.contains(".tables = &ps_tables"), "{row}");
         assert!(!row.contains(",,"), "{row}");
     }

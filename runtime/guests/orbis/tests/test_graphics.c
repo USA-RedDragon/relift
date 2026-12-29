@@ -1082,8 +1082,8 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA192, 1);
     set(p, 0xA1B6, 2);
     set(p, 0xA1B1, 2);
-    catalog[1].rect_param_spv = module;
-    catalog[1].rect_param_spv_bytes = sizeof module;
+    catalog[1].param_spv = module;
+    catalog[1].param_spv_bytes = sizeof module;
     catalog[1].param_channels[0] = 0x1F;
     reason = rl_orbis_graphics_select(&program, p, &pair);
     CHECK(reason && strstr(reason, "PARAM1 shader reads unexported components") && !pair.rectangle_param1);

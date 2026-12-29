@@ -20,6 +20,12 @@ void rl_orbis_graphics_reset(void);
 bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair);
 
 /** @brief Returns NULL on success or a diagnostic in pair->error. */
-const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair);
+const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
+                                          rl_orbis_primitive primitive, rl_orbis_graphics_pair *pair);
+
+static inline const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
+{
+    return rl_orbis_graphics_select_draw(program, p, (rl_orbis_primitive)rl_orbis_pm4_reg(p, 0xC242), pair);
+}
 
 #endif

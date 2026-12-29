@@ -46,7 +46,7 @@ TEST(pm4_gfx10_inline_surface_pixels)
                           RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1 },
         { .code = vs_key, .code_bytes = sizeof vs_key, .spv = mip_diagonal_vert, .spv_bytes = sizeof mip_diagonal_vert,
           .stage = 2, .user_sgprs = 1, .wave_size = 32, .param_channels = { 0x3F },
-          .rect_param_spv = mip_diagonal_vert, .rect_param_spv_bytes = sizeof mip_diagonal_vert,
+          .param_spv = mip_diagonal_vert, .param_spv_bytes = sizeof mip_diagonal_vert,
           .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | (1u << 8) },
     };
     rl_orbis_indirect recipe = { .version = 2, .image = { .scalar_byte_offset = 16, .words = 8 },
@@ -92,8 +92,8 @@ TEST(pm4_gfx10_inline_surface_pixels)
         const uint32_t delta = offsets[i];
         if (i == 5) {
             ((uint8_t *)g_mem)[META - BASE + 4095] = 0xFF;
-            rows[1].rect_param_spv = inline_strip_vert;
-            rows[1].rect_param_spv_bytes = sizeof inline_strip_vert;
+            rows[1].param_spv = inline_strip_vert;
+            rows[1].param_spv_bytes = sizeof inline_strip_vert;
             draw.count = 4;
             draw.primitive = RL_ORBIS_PRIM_TRIANGLE_STRIP;
         }
@@ -125,8 +125,8 @@ TEST(pm4_gfx10_inline_surface_pixels)
     }
     fprintf(stderr, "inline texture alignment: %s on %s\n",
             barycentric ? "five exact 256-pixel cases including DCC and strip" : "named barycentric refusal and unchanged target", device->name);
-    rows[1].rect_param_spv = mip_diagonal_vert;
-    rows[1].rect_param_spv_bytes = sizeof mip_diagonal_vert;
+    rows[1].param_spv = mip_diagonal_vert;
+    rows[1].param_spv_bytes = sizeof mip_diagonal_vert;
     draw.count = 6;
     draw.primitive = RL_ORBIS_PRIM_TRIANGLES;
     const uint32_t linear_desc[] = {

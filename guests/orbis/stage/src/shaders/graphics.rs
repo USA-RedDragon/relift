@@ -1062,6 +1062,7 @@ impl Catalog {
             .entries
             .keys()
             .any(|key| key.indirect.is_some_and(|r| r.planes.is_some()))
+            || rectangle
             || self.entries.keys().any(|key| {
                 key.stage == 1
                     && key.requirements & (1 << 30) != 0

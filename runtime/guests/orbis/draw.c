@@ -2446,7 +2446,7 @@ static void resources(rl_orbis_pm4 *p, const rl_orbis_graphics_pair *pair)
 static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
                          const rl_orbis_pm4_draw *d, rl_orbis_graphics_pair *pair)
 {
-    const char *error = rl_orbis_graphics_select(program, p, pair);
+    const char *error = rl_orbis_graphics_select_draw(program, p, d->primitive, pair);
     if (error) {
         rl_orbis_pm4_fail(p, k, "%s", error);
         pair->vertex = pair->diagnostic_vertex;

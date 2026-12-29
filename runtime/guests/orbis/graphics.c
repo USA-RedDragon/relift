@@ -444,7 +444,8 @@ bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair)
     return true;
 }
 
-const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
+const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
+                                          rl_orbis_primitive primitive, rl_orbis_graphics_pair *pair)
 {
     *pair = (rl_orbis_graphics_pair){ 0 };
     if (!program->gfx10 || p->profile != &rl_orbis_pm4_gfx10)
@@ -605,7 +606,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         bool second = (ps & RL_ORBIS_PS_PARAM1) != 0;
         bool inline_ngg = stage == 2 && (pair->pixel->requirements & RL_ORBIS_PS_INLINE_SAMPLER);
         if (inline_ngg && ngg_params == 2) {
-            if (!inline_multi) {
+            if (!inline_multi && primitive == RL_ORBIS_PRIM_RECTANGLES) {
                 rl_orbis_graphics_rectangle_parameters(pair);
             } else if (parameter_channels(pair)) {
                 const rl_orbis_graphics *v = pair->vertex;

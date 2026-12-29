@@ -62,7 +62,8 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
                           RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1 },
         { .code = vs_key, .code_bytes = sizeof vs_key, .spv = mip_diagonal_vert, .spv_bytes = sizeof mip_diagonal_vert,
           .stage = 2, .user_sgprs = 1, .wave_size = 32, .param_channels = { 0x3F },
-          .rect_param_spv = mip_diagonal_vert, .rect_param_spv_bytes = sizeof mip_diagonal_vert,
+          .param_spv = mip_diagonal_vert, .param_spv_bytes = sizeof mip_diagonal_vert,
+          .rect_param_error = "no lowering yet: NGG indexed matrix launch",
           .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | (1u << 8) },
     };
     const rl_orbis_indirect recipe = { .version = 4, .sampler_vsharp = { 0, 4, 2, 8 } };
@@ -115,8 +116,16 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
         CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
     rows[1].param_channels[0] = 0x3F;
     p->error[0] = p->detail[0] = 0;
-    bool ok = rl_orbis_draw_catalog(&program, p, &packet, &draw);
-    if (ok != barycentric)
+    const uint16_t indices[] = { 0, 1, 2, 3, 4, 5 };
+    CHECK(rectangle_write(DESC + 0x200, indices, sizeof indices));
+    const rl_orbis_pm4_packet indexed = { .opcode = RL_PM4_DRAW_INDEX_OFFSET_2 };
+    rl_orbis_pm4_draw triangles = draw;
+    triangles.opcode = indexed.opcode;
+    triangles.index_stride = 2;
+    triangles.index_addr = DESC + 0x200;
+    triangles.index_max = triangles.count;
+    bool ok = rl_orbis_draw_catalog(&program, p, &indexed, &triangles);
+    if (!ok)
         fprintf(stderr, "V# indexed sampler: %s\n", p->error);
     CHECK(ok == barycentric);
     if (!barycentric)
@@ -126,6 +135,23 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
             bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
             CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x], barycentric && inside ? expected : 0x55555555u);
         }
+    rl_orbis_pm4_draw rect = draw;
+    rect.primitive = RL_ORBIS_PRIM_RECTANGLES;
+    rows[1].param_channels[0] = 0x1F;
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &indexed, &triangles));
+    CHECK(strstr(p->error, "PARAM1 shader reads unexported components 0x2"));
+    rows[1].param_channels[0] = 0x3F;
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &rect));
+    CHECK(strstr(p->error, "missing NGG rectangle parameter module; no lowering yet: NGG indexed matrix launch"));
+    rows[1].rect_param_spv = rows[1].param_spv;
+    rows[1].rect_param_spv_bytes = rows[1].param_spv_bytes;
+    rows[1].param_spv = NULL;
+    p->error[0] = p->detail[0] = 0;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &indexed, &triangles));
+    CHECK(strstr(p->error, "missing NGG parameter module"));
+    rows[1].param_spv = mip_diagonal_vert;
     const uint32_t other = 0xFF000070u;
     for (unsigned y = 0; y < 16; y++) {
         for (unsigned x = 0; x < 16; x++) {
