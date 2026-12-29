@@ -51,7 +51,10 @@ static void noise_clock(sms_psg_noise *n, bool ti)
     }
 }
 
-/* coverage: sms/modes snd.psg */
+/**
+ * @brief Mix each channel's current attenuation, including changes used for sample playback.
+ * coverage: sms/modes snd.psg snd.pwm.simple4bitpcm snd.pwm.1bitpcm snd.pwm.lookupfor8bitpcm
+ */
 static void make_sample(sms_psg *p)
 {
     sms_psg_state *s = &p->s;

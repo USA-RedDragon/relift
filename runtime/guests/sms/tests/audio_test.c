@@ -8,6 +8,7 @@
 #include "audio.h"
 #include "runner.h"
 
+#include <math.h>
 #include <stdlib.h>
 
 static sms m;
@@ -21,6 +22,75 @@ static void boot(sms_region region)
     sms_free(&m);
     CHECK_EQ(sms_init(&m, &cfg, rom, sizeof rom), 0);
     sms_audio_init(&a, &m, SMS_AUDIO_RATE);
+}
+
+static void pcm_tone(unsigned channel)
+{
+    sms_out(&m, 0x7f, (uint8_t)(0x81u | channel << 5), 0);
+    sms_out(&m, 0x7f, 0, 0);
+}
+
+static size_t pcm_cell(uint64_t start, sms_psg_sample out[2])
+{
+    sms_psg_catch_up(&m.psg, start + 2u * SMS_PSG_DIV);
+    return sms_psg_drain(&m.psg, out, 2);
+}
+
+static double pcm_peak(const sms_psg_sample pair[2])
+{
+    return pair[0].left > pair[1].left ? pair[0].left : pair[1].left;
+}
+
+TEST(audio_psg_packed_nibbles_make_four_distinct_pcm_levels)
+{
+    boot(SMS_REGION_NTSC_U);
+    pcm_tone(0);
+    const uint8_t stream[] = {0x06, 0x3f};
+    const double peaks[] = {0.25, 0.0625, 0.125, 0};
+    for (unsigned i = 0; i < 4; ++i) {
+        uint64_t start = i * 2u * SMS_PSG_DIV;
+        uint8_t level = (stream[i / 2] >> ((i & 1u) ? 0 : 4)) & 15u;
+        sms_out(&m, 0x7f, (uint8_t)(0x90u | level), start);
+        sms_psg_sample pair[2];
+        CHECK_EQ(pcm_cell(start, pair), 2u);
+        CHECK(fabs(pcm_peak(pair) - peaks[i]) < 0.003);
+        CHECK(pair[0].left == pair[0].right && pair[1].left == pair[1].right);
+    }
+}
+
+TEST(audio_psg_packed_bits_alternate_full_and_silent_cells)
+{
+    boot(SMS_REGION_NTSC_U);
+    pcm_tone(1);
+    const uint8_t stream = 0xb4;
+    const double peaks[] = {0.25, 0, 0.25, 0.25, 0, 0.25, 0, 0};
+    for (unsigned i = 0; i < 8; ++i) {
+        uint64_t start = i * 2u * SMS_PSG_DIV;
+        sms_out(&m, 0x7f, (stream & (0x80u >> i)) ? 0xb0 : 0xbf, start);
+        sms_psg_sample pair[2];
+        CHECK_EQ(pcm_cell(start, pair), 2u);
+        CHECK(pcm_peak(pair) == peaks[i]);
+        CHECK_EQ(pair[0].att[0], 15);
+        CHECK_EQ(pair[1].att[2], 15);
+    }
+}
+
+TEST(audio_psg_lookup_pcm_combines_three_attenuations)
+{
+    boot(SMS_REGION_NTSC_U);
+    for (unsigned channel = 0; channel < 3; ++channel)
+        pcm_tone(channel);
+    const uint8_t lookup[256][3] = {[0x41] = {0x90, 0xb3, 0xd6}, [0xf2] = {0x9f, 0xb6, 0xd9}};
+    const uint8_t stream[] = {0xf2, 0x41, 0xf2};
+    const double peaks[] = {0.09375, 0.4375, 0.09375};
+    for (unsigned i = 0; i < 3; ++i) {
+        uint64_t start = i * 2u * SMS_PSG_DIV;
+        for (unsigned channel = 0; channel < 3; ++channel)
+            sms_out(&m, 0x7f, lookup[stream[i]][channel], start + channel);
+        sms_psg_sample pair[2];
+        CHECK_EQ(pcm_cell(start, pair), 2u);
+        CHECK(fabs(pcm_peak(pair) - peaks[i]) < 0.004);
+    }
 }
 
 static size_t take_second(void)
