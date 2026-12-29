@@ -111,7 +111,7 @@ TEST(pm4_gfx10_event_write_synchronous_flushes)
     CHECK(fence64(&v));
     CHECK_EQ(v, 0x5566778899AABBCCull);
     CHECK_EQ(s.interrupts, 0);
-    const uint32_t stops[] = { 0, 0x3D, 0x3E, 7, 15, 16, 0x424, 0x80000407, 0x407 | 64, 0x2E, 0x138 };
+    const uint32_t stops[] = { 0, 0x3D, 0x3E, 7, 15, 16, 0x424, 0x80000407, 0x407 | 64, 0x42E, 0x138 };
     for (unsigned i = 0; i < sizeof stops / sizeof stops[0]; i++) {
         g_mem[1] = stops[i];
         CHECK(!rl_orbis_pm4_run(p, BASE, 2));
@@ -133,6 +133,31 @@ TEST(pm4_gfx10_event_write_synchronous_flushes)
     CHECK(p != NULL);
     g_mem[0] = hdr(0x46, 1);
     CHECK(!rl_orbis_pm4_run(p, BASE, 2));
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_event_write_metadata_flushes)
+{
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, true, true);
+    CHECK(p != NULL);
+    const uint32_t events[] = { 0x2C, 0x2E };
+    for (unsigned i = 0; i < sizeof events / sizeof events[0]; i++) {
+        memset(g_mem, 0, sizeof g_mem);
+        g_mem[0] = hdr(0x46, 1);
+        g_mem[1] = events[i] | 0x100;
+        release(g_mem + 2, 2, 0, FENCE, 0x123456789ABCDEF0ull);
+        CHECK(!rl_orbis_pm4_run(p, BASE, 10));
+        CHECK(strstr(p->error, "EVENT_WRITE") != NULL);
+        uint64_t v = 0;
+        CHECK(fence64(&v));
+        CHECK_EQ(v, 0);
+        g_mem[1] = events[i];
+        CHECK(rl_orbis_pm4_run(p, BASE, 10));
+        CHECK(fence64(&v));
+        CHECK_EQ(v, 0x123456789ABCDEF0ull);
+        CHECK_EQ(s.interrupts, 0);
+    }
     rl_orbis_pm4_free(p);
 }
 

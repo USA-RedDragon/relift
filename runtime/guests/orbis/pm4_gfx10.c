@@ -188,13 +188,14 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
 }
 
 /** @brief Mesa gfx103.json, ac_cmdbuf.h and ac_barrier.c: VGT_FLUSH
- * uses index 0, CS/VS/PS_PARTIAL_FLUSH use 4. Draw and dispatch wait
+ * and DB/CB metadata flushes use index 0, CS/VS/PS_PARTIAL_FLUSH use 4.
+ * No attachment metadata cache persists between draws. Draw and dispatch wait
  * for their Vulkan fences and commit guest writes before returning. */
 static bool event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     uint32_t word = k->body[0];
     if (k->count == 1 && !(k->header & 0xFF) &&
-        (word == 0x24 || word == 0x407 || word == 0x40F || word == 0x410))
+        (word == 0x24 || word == 0x2C || word == 0x2E || word == 0x407 || word == 0x40F || word == 0x410))
         return true;
     return rl_orbis_pm4_fail(p, k, "unsupported EVENT_WRITE type=%u index=%u length=%u control=%#x payload=%#x",
                              word & 63, (word >> 8) & 15, k->count, k->header & 0xFF, word & ~0xF3Fu);
