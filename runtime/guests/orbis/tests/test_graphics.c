@@ -108,6 +108,33 @@ TEST(orbis_graphics_ordered_vertex_tables)
         set(p, 0x2C8C + i, 0);
     }
     table_case(p, &d, &s, ATTR, DESC, NULL);
+    const uint32_t fetch[] = { attrs[0], attrs[2], attrs[1] };
+    for (unsigned i = 0; i < 3; i++) {
+        for (unsigned j = 0; j < 3; j++) {
+            if (i == j)
+                continue;
+            t.attr_word[0] = i;
+            t.attr_word[1] = j;
+            t.attr_word[2] = 3 - i - j;
+            for (unsigned k = 0; k < 3; k++)
+                attrs[t.attr_word[k]] = fetch[k];
+            table_case(p, &d, &s, ATTR, DESC, NULL);
+        }
+    }
+    t.attr_word[0] = 0;
+    t.attr_word[1] = 2;
+    t.attr_word[2] = 1;
+    for (unsigned k = 0; k < 3; k++) {
+        attrs[t.attr_word[k]] = fetch[k];
+        uint32_t saved = t.attr_word[k];
+        t.attr_word[k] = t.attr_word[(k + 1) % 3];
+        table_case(p, &d, &s, ATTR, DESC, "table metadata");
+        CHECK_EQ(calls, 0);
+        t.attr_word[k] = UINT32_MAX;
+        table_case(p, &d, &s, ATTR, DESC, "table metadata");
+        CHECK_EQ(calls, 0);
+        t.attr_word[k] = saved;
+    }
     slots[1][3] = 0x1104022C;
     table_case(p, &d, &s, ATTR, DESC, NULL);
     for (fail_call = 1; fail_call <= 4; fail_call++)

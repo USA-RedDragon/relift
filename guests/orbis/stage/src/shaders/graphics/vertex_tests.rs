@@ -401,9 +401,8 @@ fn new_ngg_parameter_count_matches_registers() {
     }
 }
 
-#[test]
-fn ngg_vertex_tables() {
-    let p = [
+fn table_program() -> [u32; 125] {
+    [
         0x9398ff03, 0x00080008, 0x871bff03, 0x000000ff, 0x8f198c18, 0x887c1b19, 0xbf800000,
         0xbf900009, 0x819a18c0, 0x90fe1ac1, 0xf8000941, 0x00000000, 0x819d1bc0, 0x90fe1dc1,
         0x7e1e02f2, 0xf4040405, 0xfa000000, 0xf4000485, 0xfa000008, 0xbe8a03ff, 0x06880fac,
@@ -422,7 +421,50 @@ fn ngg_vertex_tables() {
         0x8f1e8c19, 0xbf8cc07f, 0x871fff03, 0xfff80000, 0x881e1f1e, 0x881e1c1e, 0xbf068019,
         0x85031e03, 0x939aff11, 0x000c000e, 0xe00c2000, 0x1a001000, 0xbf8c3f70, 0xf80008cf,
         0x0f0c0b0a, 0xf800020f, 0x13121110, 0xf8000213, 0xffff0e0d, 0xbf810000,
+    ]
+}
+
+#[test]
+fn ngg_table_permutations() {
+    let fields = [
+        [24, 29, 36, 41, 61],
+        [51, 65, 72, 77, 87],
+        [56, 91, 98, 103, 113],
     ];
+    let reference = ngg_catalog(&table_program(), 4, 2).unwrap();
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+        [0, 0, 2],
+    ] {
+        let mut code = table_program();
+        for (word, indices) in order.into_iter().zip(fields) {
+            for i in indices {
+                code[i] = (code[i] & !255) | (16 + word);
+            }
+        }
+        let result = ngg_catalog(&code, 4, 2);
+        if order == [0, 0, 2] {
+            assert!(result.err().unwrap().contains("NGG table proof: Order"));
+            continue;
+        }
+        let mut catalog = result.unwrap();
+        assert!(catalog.entries.values().eq(reference.entries.values()));
+        catalog.entries.retain(|k, _| k.wave == 32);
+        let mut emitted = String::new();
+        catalog.emit(&mut emitted).unwrap();
+        let [a, b, c] = order;
+        assert!(emitted.contains(&format!(".attr_word = {{ {a}, {b}, {c} }}")));
+    }
+}
+
+#[test]
+fn ngg_vertex_tables() {
+    let p = table_program();
     let mut c = ngg_catalog(&p, 4, 2).unwrap();
     assert_eq!(c.entries.len(), 2);
     for (key, (_, spv)) in &c.entries {

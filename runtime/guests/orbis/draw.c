@@ -1553,7 +1553,9 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
     if (!t || t->version != 1)
         return rl_orbis_pm4_fail(p, k, "NGG table version");
-    if (t->attr_pair != 2 || t->desc_pair || t->count != 3 || t->attr_word[0] || t->attr_word[1] != 2 || t->attr_word[2] != 1 ||
+    const uint32_t *word = t->attr_word;
+    if (t->attr_pair != 2 || t->desc_pair || t->count != 3 || word[0] >= 3 || word[1] >= 3 || word[2] >= 3 ||
+        word[0] == word[1] || word[1] == word[2] || word[0] == word[2] ||
         s->stage != 2 || s->user_sgprs != 4 || s->raw_quads != 7 || s->raw_pair != 1 || s->raw_size_word != 3 ||
         !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || s->raw_base_lshift || s->raw_size_lshift || s->raw_size_rshift)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata");

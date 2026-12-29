@@ -78,9 +78,6 @@ fn check(plan: &FetchPlan) -> Result<Tables, String> {
         }
         table.selectors = r.entries;
     }
-    if table.words != [0, 2, 1] {
-        return Err("NGG table attribute order".into());
-    }
     Ok(table)
 }
 
