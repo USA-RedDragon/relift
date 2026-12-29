@@ -61,6 +61,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x253fadd346b74f10ull, "sceNpGetAccountCountryA", h_sceNpGetAccountCountryA, "libSceNpManager", RL_ORBIS_HLE_PS5 },
     { 0x25a44ccbe41ca5e5ull, "scePthreadAttrGetdetachstate", h_scePthreadAttrGetdetachstate, NULL, RL_ORBIS_HLE_BOTH },
     { 0x25a86c9e1e0a2a48ull, "madvise", h_madvise, NULL, RL_ORBIS_HLE_BOTH },
+    { 0x25f10f5d5c6116a0ull, "sceAudioOutInit", h_sceAudioOutInit, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
     { 0x26474d0a8729bb53ull, "sceAjmBatchJobGetResampleInfo", h_sceAjmBatchJobGetResampleInfo, "libSceAjm", RL_ORBIS_HLE_PS5 },
     { 0x28974f70e1a62b9full, "sceNpWebApi2PushEventDeleteFilter", h_sceNpWebApi2PushEventDeleteFilter, "libSceNpWebApi2", RL_ORBIS_HLE_PS5 },
     { 0x293fe14e9fc2875eull, "sceAgcAcbAcquireMem", h_sceAgcAcbAcquireMem, "libSceAgc", RL_ORBIS_HLE_PS5 },

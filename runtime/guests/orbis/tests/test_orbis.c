@@ -357,7 +357,7 @@ static const char *const g_imports[] = {
     "sceAudioOut2ContextCreate",
     "sceAudioOut2ContextQueryMemory",
     "sceAudioOut2ContextResetParam",
-    "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
+    "sceAudioOutInit", "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutOutputs", "sceAudioOutClose", "sceAudioOutSetVolume",
     "sceAudioOutSetMixLevelPadSpk",
     "sceCoredumpRegisterCoredumpHandler",
     "sceKernelCreateEqueue", "sceKernelCreateEventFlag", "sceKernelCreateSema",
@@ -9775,6 +9775,61 @@ static uint64_t scratch(void)
 }
 
 #ifndef _WIN32
+static uint64_t audio_out_init_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t saved = c->r[RL_X64_RSP], sp = DATA + 0x400, back = CODE + 4;
+    const uint64_t pc = rl_orbis_ld64(SLOTS);
+    rl_fn call = rl_orbis_miss(c, pc);
+    if (!call)
+        return 90;
+    const uint32_t results[] = { 0, 0x8026000e, 0, 0x8026000e };
+    for (unsigned i = 0; i < sizeof results / sizeof results[0]; i++) {
+        if (i == 2)
+            rl_orbis_audio_out_reset();
+        if (!rl_orbis_write(sp, &back, sizeof back))
+            return 91;
+        c->pc = pc;
+        c->r[RL_X64_RSP] = sp;
+        if (call(c, mem) != back || c->r[RL_X64_RSP] != sp + 8 || c->r[RL_X64_RAX] != results[i])
+            return 92 + i;
+    }
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = 47;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int audio_out_init_child(void *arg)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t nid;
+    if (!rl_orbis_nid_parse("JfEPXVxhFqA", &nid))
+        return 96;
+    const rl_orbis_import imports[] = {
+        { SLOTS, nid, "libSceAudioOut", "libSceAudioOut" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, audio_out_init_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.gfx10 = *(const bool *)arg;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_legacy_audio_out_init_is_once_per_profile_and_resets)
+{
+    for (unsigned i = 0; i < 2; i++) {
+        bool ps5 = i != 0;
+        char out[4096];
+        int rc = in_child(audio_out_init_child, &ps5, out, sizeof out);
+        if (rc != 47)
+            fputs(out, stderr);
+        CHECK_EQ(rc, 47);
+    }
+}
+
 static uint64_t content_delete_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t data = scratch(), work = scratch(), saved = c->r[RL_X64_RSP];

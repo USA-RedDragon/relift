@@ -276,6 +276,7 @@ sceAudioOut2Initialize
 sceAudioOut2ContextCreate
 sceAudioOut2ContextQueryMemory
 sceAudioOut2ContextResetParam
+sceAudioOutInit
 sceAudioOutOpen
 sceAudioOutOutput
 sceAudioOutOutputs

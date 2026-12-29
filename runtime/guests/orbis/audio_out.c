@@ -76,7 +76,14 @@ static void close_locked(audio_port *p)
     rl_audio_close(out);
 }
 
+static atomic_bool audio_initialized;
 static atomic_bool audio2_initialized;
+
+uint64_t h_sceAudioOutInit(rl_orbis_call *k)
+{
+    (void)k;
+    return atomic_exchange(&audio_initialized, true) ? UINT32_C(0x8026000e) : 0;
+}
 
 uint64_t h_sceAudioOut2GetSpeakerArrayMemorySize(rl_orbis_call *k)
 {
@@ -181,6 +188,7 @@ void rl_orbis_audio_out_reset(void)
     pthread_mutex_lock(&audio2_lock);
     audio2_frames = 0;
     pthread_mutex_unlock(&audio2_lock);
+    atomic_store(&audio_initialized, false);
     atomic_store(&audio2_initialized, false);
     pthread_once(&g_once, setup_ports);
     for (size_t i = 0; i < PORTS; i++) {
