@@ -1,0 +1,12 @@
+name: Build the pinned PICA shader assembler
+description: Build devkitPro Picasso for shader tests on this host
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CI_WORK: ${{ runner.temp }}/picasso
+      run: |
+        picasso=$(bash scripts/ci/picasso.sh)
+        test -x "$picasso"
+        printf 'RELIFT_PICASSO=%s\n' "$picasso" >> "$GITHUB_ENV"

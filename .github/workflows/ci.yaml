@@ -303,6 +303,10 @@ jobs:
           echo "RELIFT_THUNKGEN_GL=$CI_WORK/thunkgen-gl" >> "$GITHUB_ENV"
           echo "RELIFT_THUNKGEN_SDL2=$CI_WORK/thunkgen-sdl2" >> "$GITHUB_ENV"
 
+      - name: Build the pinned PICA shader assembler
+        if: matrix.part == 'switch'
+        uses: ./.github/actions/build-picasso
+
       - name: tests of every crate but relift and the GB devices, SPIR-V validation
         run: scripts/ci/tests-workspace.sh "${{ matrix.part }}"
 
@@ -730,6 +734,10 @@ jobs:
           packages=(clang lld llvm python3)
           if [ '${{ matrix.part }}' = rest ]; then packages+=(libclang-rt-dev); fi
           scripts/ci/apt-install.sh "${packages[@]}"
+
+      - name: Build the pinned PICA shader assembler
+        if: matrix.part == 'rest'
+        uses: ./.github/actions/build-picasso
 
       - name: Verify the matching Clang profile runtime and merger
         if: matrix.part == 'rest'
@@ -1878,6 +1886,10 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Build the pinned PICA shader assembler
+        if: matrix.part == 'switch'
+        uses: ./.github/actions/build-picasso
+
       - name: tests of every crate but relift (macOS, ${{ matrix.part }})
         run: scripts/ci/tests.sh workspace ${{ matrix.part }}
 
@@ -2067,6 +2079,9 @@ jobs:
 
       - name: Put LLVM's tools on PATH for the programs built from source
         run: scripts/ci/macos-llvm.sh
+
+      - name: Build the pinned PICA shader assembler
+        uses: ./.github/actions/build-picasso
 
       - name: the other end-to-end tests of relift (macOS)
         run: |
