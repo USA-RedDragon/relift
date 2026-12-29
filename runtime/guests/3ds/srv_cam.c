@@ -10,9 +10,14 @@ typedef struct cam_port {
     uint16_t rect[4];
 } cam_port;
 
+typedef struct cam_context {
+    uint8_t size, format;
+} cam_context;
+
 static struct {
     uint64_t boot;
     cam_port port[2];
+    cam_context context[3][2];
     bool initialized;
 } C;
 
@@ -23,8 +28,13 @@ static int driver_lifecycle(ctr_call *k)
         return ctr_unsupported(k, "camera driver lifecycle takes no arguments");
     if (initialize == C.initialized)
         return ctr_unsupported(k, initialize ? "camera driver already initialized" : "camera driver not initialized");
-    if (initialize)
+    if (initialize) {
         memset(C.port, 0, sizeof C.port);
+        for (unsigned i = 0; i < 3; i++) {
+            C.context[i][0] = (cam_context){ .size = 5 };
+            C.context[i][1] = (cam_context){0};
+        }
+    }
     C.initialized = initialize;
     return ctr_reply(k, CTR_OK, 1);
 }
@@ -92,7 +102,31 @@ static int get_rectangle(ctr_call *k)
     return ctr_reply(k, single_port(mask) ? CTR_OK : CAM_INVALID_ENUM, 5);
 }
 
-/// coverage: 3ds/ipc cam:u:* cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012 cam:u:0x0039 cam:u:0x003A
+static int set_context_format(ctr_call *k)
+{
+    bool set_size = k->r.id == 0x001F;
+    if (k->cmd[0] != ctr_ipc_header(k->r.id, 3, 0) || !C.initialized)
+        return ctr_unsupported(k, "expected an initialized camera context setter");
+    uint32_t cameras = k->cmd[1], value = k->cmd[2], contexts = k->cmd[3];
+    if ((cameras | contexts) > UINT8_MAX)
+        return ctr_unsupported(k, "unsupported upper bits in camera context selection");
+    if (cameras > 7 || contexts > 3)
+        return ctr_reply(k, CAM_INVALID_ENUM, 1);
+    if (!cameras || !contexts || value > (set_size ? 7u : 1u))
+        return ctr_unsupported(k, "unsupported camera context selection or value");
+    for (unsigned i = 0; i < 3; i++)
+        for (unsigned j = 0; j < 2; j++)
+            if ((cameras & (1u << i)) && (contexts & (1u << j))) {
+                cam_context *config = &C.context[i][j];
+                if (set_size)
+                    config->size = (uint8_t)value;
+                else
+                    config->format = (uint8_t)value;
+            }
+    return ctr_reply(k, CTR_OK, 1);
+}
+
+/// coverage: 3ds/ipc cam:u:* cam:u:0x001F cam:u:0x0025 cam:u:0x000E cam:u:0x000F cam:u:0x0010 cam:u:0x0011 cam:u:0x0012 cam:u:0x0039 cam:u:0x003A
 static const ctr_cmd cam_cmds[] = {
     { 0x0001, "StartCapture", NULL },
     { 0x0002, "StopCapture", NULL },
@@ -107,6 +141,8 @@ static const ctr_cmd cam_cmds[] = {
     { 0x0010, "SetTrimmingParams", set_rectangle },
     { 0x0011, "GetTrimmingParams", get_rectangle },
     { 0x0012, "SetTrimmingParamsCenter", set_rectangle },
+    { 0x001F, "SetSize", set_context_format },
+    { 0x0025, "SetOutputFormat", set_context_format },
     { 0x0039, "DriverInitialize", driver_lifecycle },
     { 0x003A, "DriverFinalize", driver_lifecycle },
 };

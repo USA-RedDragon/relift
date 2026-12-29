@@ -873,6 +873,39 @@ TEST(cam_trimming_does_not_guess_negative_center_dimensions) { run_cam_trim_prob
 TEST(cam_trimming_does_not_open_a_capture_source) { run_cam_trim_probe(4); }
 TEST(cam_trimming_reinitialization_resets_both_ports_across_sessions) { run_cam_trim_probe(5); }
 
+static void cam_first_context_setter(uint32_t id, uint32_t value)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t cam = service(c, "cam:u"), out[16];
+    CHECK(cam != 0);
+    const uint32_t init[] = { 0x00390000u }, finish[] = { 0x003A0000u };
+    CHECK_EQ(request(c, cam, init, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    uint32_t cmd[] = { id << 16 | 0xC0u, 5u, value, 1u };
+    CHECK_EQ(request(c, cam, cmd, 4, out), RL_OK);
+    CHECK_EQ(out[0], id << 16 | 0x40u);
+    CHECK_EQ(out[1], CTR_OK);
+    cmd[1] = 2;
+    cmd[2] = 0;
+    cmd[3] = 2;
+    CHECK_EQ(request(c, cam, cmd, 4, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+    cmd[1] = 8;
+    CHECK_EQ(request(c, cam, cmd, 4, out), RL_OK);
+    CHECK_EQ(out[1], 0xE0E053EDu);
+    cmd[1] = 1;
+    cmd[3] = 4;
+    CHECK_EQ(request(c, cam, cmd, 4, out), RL_OK);
+    CHECK_EQ(out[1], 0xE0E053EDu);
+    CHECK_EQ(request(c, cam, finish, 1, out), RL_OK);
+    CHECK_EQ(out[1], CTR_OK);
+}
+
+TEST(cam_startup_sets_the_example_size) { cam_first_context_setter(0x001Fu, 7u); }
+TEST(cam_startup_sets_the_example_format) { cam_first_context_setter(0x0025u, 1u); }
+
 static ctr_obj *teardown_watch[4];
 
 static void open_process_resources(rl_ctx *c)
