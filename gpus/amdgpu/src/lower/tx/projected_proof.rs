@@ -423,7 +423,7 @@ pub(super) fn proves(program: &[Inst], options: &Options) -> bool {
         let bad_mask_destination = mask_destination(i).is_some_and(|r| r >= 128 || r % 2 != 0)
             || (is_mask_op(name) && i.field("SDST").is_some_and(|r| r >= 128 || r % 2 != 0));
         cross_lane(i)
-            || matches!(name, "V_SWAP_B32" | "V_COS_F32" | "V_SQRT_F32")
+            || name == "V_SWAP_B32"
             || (saves_exec(name) && !name.ends_with("_B64"))
             || bad_mask_destination
             || i.name().contains("ATOMIC")

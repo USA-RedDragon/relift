@@ -13,6 +13,7 @@ pub(in crate::lower) enum Exact {
     Log,
     Exp,
     Rsq,
+    Cos,
 }
 
 #[derive(Default)]
@@ -21,7 +22,7 @@ pub(super) struct Projection {
     scratch: u32,
     miss: Option<[u32; 4]>,
     pub ordinal: u32,
-    functions: [u32; 4],
+    functions: [u32; 5],
 }
 
 impl Tx {
@@ -155,11 +156,13 @@ impl Tx {
         let vars = self.m.suspend_vars();
         let ty = self.m.t_fn_args(self.u32t, &[self.u32t]);
         let before = (self.prologue.len(), self.inits.len());
-        for (id, kind) in
-            p.functions
-                .into_iter()
-                .zip([Exact::Flush, Exact::Log, Exact::Exp, Exact::Rsq])
-        {
+        for (id, kind) in p.functions.into_iter().zip([
+            Exact::Flush,
+            Exact::Log,
+            Exact::Exp,
+            Exact::Rsq,
+            Exact::Cos,
+        ]) {
             if id == 0 {
                 continue;
             }
@@ -173,6 +176,7 @@ impl Tx {
                 Exact::Log => self.ps5_log(param),
                 Exact::Exp => self.ps5_exp(param),
                 Exact::Rsq => self.rsq_bits(param),
+                Exact::Cos => self.cos_bits(param),
             };
             self.m.emit_void(RETURN_VALUE, &[result]);
             self.m.emit_void(op::FUNCTION_END, &[]);

@@ -131,10 +131,10 @@ fn half_mask_transfer_to_other_half_uses_legacy() {
 }
 
 #[test]
-fn unprojected_table_instructions_keep_the_guarded_form() {
+fn projected_table_instructions_keep_one_body() {
     for (word, name) in [(0x7e146d00, "V_COS_F32"), (0x7e146700, "V_SQRT_F32")] {
         let mut raw = program(63, true);
-        raw.insert(4, word);
+        raw.splice(4..4, [word, word]);
         let guest = Isa::Ps5.decode_all(&raw).unwrap();
         assert_eq!(guest[4].name(), name);
         let o = Options {
@@ -145,8 +145,18 @@ fn unprojected_table_instructions_keep_the_guarded_form() {
         let spv = lower_ps5_live_v2(&guest, &o).unwrap();
         assert!(
             spv.windows(6)
-                .any(|op| op[0] == 0x0006_0010 && op[2..] == [17, 1, 1, 1])
+                .any(|op| op[0] == 0x0006_0010 && op[2..] == [17, 64, 1, 1])
         );
+        let mut ops = &spv[5..];
+        let mut calls = Vec::new();
+        while let Some(&opcode) = ops.first() {
+            if opcode as u16 == 57 {
+                calls.push(ops[3]);
+            }
+            ops = &ops[(opcode >> 16) as usize..];
+        }
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0], calls[1]);
     }
 }
 

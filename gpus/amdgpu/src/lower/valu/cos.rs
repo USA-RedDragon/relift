@@ -92,7 +92,11 @@ impl Tx {
         self.sel(literal, low, packed)
     }
 
-    fn cos_bits(&mut self, raw: u32) -> u32 {
+    pub(in crate::lower) fn cos_bits(&mut self, raw: u32) -> u32 {
+        if let Some(call) = self.outline(crate::lower::tx::projected::Exact::Cos, raw) {
+            self.ps5_table();
+            return call;
+        }
         let mag = self.opk(op::BITWISE_AND, raw, 0x7fff_ffff);
         let expo = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);
         let has_halves = self.testk(op::U_GREATER_THAN_EQUAL, expo, 126);
