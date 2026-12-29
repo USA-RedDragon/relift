@@ -564,10 +564,57 @@ const char *rl_orbis_sys_pipe2(const rl_orbis_call *k, int64_t *result)
 
 typedef struct pipe_io_wait {
     orbis_pipe_end *end;
-    uint64_t addr, requested, progress;
+    uint64_t (*iov)[2];
+    uint64_t requested, progress;
+    uint32_t count;
     bool output, changed, nonblock;
     const char *stop;
 } pipe_io_wait;
+
+static bool pipe_copy(pipe_io_wait *io, uint8_t *bytes, size_t n)
+{
+    uint64_t offset = io->progress;
+    for (uint32_t i = 0; i < io->count && n; ++i) {
+        const uint64_t base = io->iov[i][0], len = io->iov[i][1];
+        if (offset >= len) {
+            offset -= len;
+            continue;
+        }
+        const uint64_t available = len - offset;
+        const size_t part = available < n ? (size_t)available : n;
+        if (offset > UINT64_MAX - base)
+            return false;
+        const uint64_t addr = base + offset;
+        if (!rl_orbis_guest_accessible(addr, part, io->output ? RL_VM_R : RL_VM_W) ||
+            !(io->output ? rl_orbis_read(addr, bytes, part) : rl_orbis_write(addr, bytes, part)))
+            return false;
+        bytes += part;
+        n -= part;
+        offset = 0;
+    }
+    return !n;
+}
+
+static int pipe_read_iov(pipe_io_wait *io, uint64_t addr, uint32_t count)
+{
+    if (count > IOV_MAX_GUEST)
+        return -RL_ORBIS_EINVAL;
+    if (!count)
+        return 0;
+    const size_t wire = (size_t)count * sizeof io->iov[0];
+    io->iov = malloc(wire);
+    if (!io->iov)
+        return -RL_ORBIS_ENOMEM;
+    if (!rl_orbis_guest_accessible(addr, wire, RL_VM_R) || !rl_orbis_read(addr, io->iov, wire))
+        return -RL_ORBIS_EFAULT;
+    io->count = count;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (io->iov[i][1] > INT64_MAX - io->requested)
+            return -RL_ORBIS_EINVAL;
+        io->requested += io->iov[i][1];
+    }
+    return 0;
+}
 
 static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
 {
@@ -575,7 +622,7 @@ static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
     const orbis_pipe_end *end = io->end;
     orbis_pipe *pair = end->pair;
     const unsigned peer = end->side ^ 1, queue = io->output ? peer : end->side;
-    const uint64_t addr = io->addr, requested = io->requested;
+    const uint64_t requested = io->requested;
     size_t *used = &pair->used[queue];
     uint8_t *bytes = pair->bytes[queue];
     *delay = -1;
@@ -602,9 +649,7 @@ static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
                 *result = -RL_ORBIS_EAGAIN;
             else
                 complete = false;
-        } else if (io->progress > UINT64_MAX - addr ||
-                   !rl_orbis_guest_accessible(addr + io->progress, n, RL_VM_R) ||
-                   !rl_orbis_read(addr + io->progress, bytes + *used, n)) {
+        } else if (!pipe_copy(io, bytes + *used, n)) {
             *result = -RL_ORBIS_EFAULT;
         } else {
             *used += n;
@@ -619,7 +664,7 @@ static bool pipe_try_transfer(void *arg, int64_t *result, int64_t *delay)
                 complete = false;
             else
                 *result = closed ? 0 : -RL_ORBIS_EAGAIN;
-        } else if (!rl_orbis_guest_accessible(addr, n, RL_VM_W) || !rl_orbis_write(addr, bytes, n)) {
+        } else if (!pipe_copy(io, bytes, n)) {
             *result = -RL_ORBIS_EFAULT;
         } else {
             *used -= n;
@@ -645,14 +690,21 @@ static bool pipe_transfer(rl_orbis_call *k, bool output, bool vector, bool posit
         orbis_pipe_end *end = rl_orbis_pipe_pin((int32_t)fd);
         if (!end)
             return false;
-        pipe_io_wait io = { .end = end, .addr = k->a[1], .requested = k->a[2], .output = output };
-        if (positional) {
+        uint64_t scalar[1][2] = { { k->a[1], k->a[2] } };
+        pipe_io_wait io = { .end = end, .output = output };
+        if (positional)
             *result = -RL_ORBIS_ESPIPE;
-        } else if (vector) {
-            io.stop = "pipe2: vectored pipe I/O is not modeled";
-        } else if (io.requested > INT64_MAX) {
+        else if (vector)
+            *result = pipe_read_iov(&io, k->a[1], (uint32_t)k->a[2]);
+        else if (k->a[2] > INT64_MAX)
             *result = -RL_ORBIS_EINVAL;
-        } else {
+        else {
+            io.iov = scalar;
+            io.count = 1;
+            io.requested = k->a[2];
+            *result = 0;
+        }
+        if (!*result) {
             do {
                 int64_t delay;
                 io.changed = false;
@@ -669,6 +721,8 @@ static bool pipe_transfer(rl_orbis_call *k, bool output, bool vector, bool posit
                                 *result == -RL_ORBIS_EAGAIN))
                 *result = (int64_t)io.progress;
         }
+        if (vector)
+            free(io.iov);
         rl_orbis_pipe_put(end);
         if (io.stop)
             rl_orbis_stop("orbis-fs", "%s", io.stop);

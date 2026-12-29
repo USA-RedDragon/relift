@@ -10113,6 +10113,96 @@ TEST(orbis_ps5_pipe_pressure_blocking_pieces) { pipe_pressure_parked_write(PRESS
 TEST(orbis_ps5_pipe_pressure_signal_returns_count) { pipe_pressure_parked_write(PRESSURE_SIGNAL); }
 TEST(orbis_ps5_pipe_pressure_close_returns_count) { pipe_pressure_parked_write(PRESSURE_CLOSE); }
 
+static void raw_pipe_vector(bool output)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), vectors = p + 32, data = p + 128;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint64_t iov[3][2] = { { data, 2 }, { UINT64_MAX, 0 }, { data + 8, 4 } };
+    CHECK(rl_orbis_write(vectors, iov, sizeof iov));
+    if (output) {
+        CHECK(rl_orbis_write(data, "AB", 2));
+        CHECK(rl_orbis_write(data + 8, "cdef", 4));
+        CHECK(raw_io_result(121, fd[0], vectors, 3, 0, 6));
+        CHECK(raw_io_result(3, fd[1], data + 32, 6, 0, 6));
+        char got[6];
+        CHECK(rl_orbis_read(data + 32, got, sizeof got));
+        CHECK(!memcmp(got, "ABcdef", sizeof got));
+    } else {
+        CHECK(rl_orbis_write(data + 32, "ABC", 3));
+        CHECK(rl_orbis_write(data, "--------zzzz", 12));
+        CHECK(raw_io_result(4, fd[1], data + 32, 3, 0, 3));
+        CHECK(raw_io_result(120, fd[0], vectors, 3, 0, 3));
+        char got[12];
+        CHECK(rl_orbis_read(data, got, sizeof got));
+        CHECK(!memcmp(got, "AB------Czzz", sizeof got));
+        CHECK(raw_io_result(120, fd[0], vectors, 3, 0, -RL_ORBIS_EAGAIN));
+    }
+    CHECK(raw_io_result(output ? 121 : 120, fd[0], UINT64_MAX, 0, 0, 0));
+    CHECK(raw_io_result(output ? 121 : 120, fd[0], vectors, UINT32_MAX, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_raw_pipe2_readv) { raw_pipe_vector(false); }
+TEST(orbis_ps5_raw_pipe2_writev) { raw_pipe_vector(true); }
+
+TEST(orbis_ps5_pipe_readv_does_not_touch_unfilled_tail)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), vectors = p + 32, data = p + 96;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    const uint64_t iov[2][2] = { { data, 1 }, { UINT64_MAX, 8 } };
+    CHECK(rl_orbis_write(vectors, iov, sizeof iov));
+    CHECK(rl_orbis_write(data + 8, "x", 1));
+    CHECK(raw_io_result(4, fd[0], data + 8, 1, 0, 1));
+    CHECK(raw_io_result(120, fd[1], vectors, 2, 0, 1));
+    CHECK_EQ(rl_orbis_ld64(data) & 255, 'x');
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+}
+
+TEST(orbis_ps5_pipe_writev_pressure_is_atomic_across_entries)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), vectors = p + 32, data = p + 128, out = p + 1024;
+    CHECK(p != 0);
+    CHECK(raw_io_result(687, p, 4, 0, 0, 0));
+    uint32_t fd[2];
+    CHECK(rl_orbis_read(p, fd, sizeof fd));
+    uint8_t item[512];
+    memset(item, 'a', sizeof item);
+    CHECK(rl_orbis_write(data, item, sizeof item));
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK(raw_io_result(4, fd[0], data, sizeof item, 0, sizeof item));
+    CHECK(raw_io_result(3, fd[1], out, 256, 0, 256));
+    memset(item, 'b', sizeof item);
+    CHECK(rl_orbis_write(data, item, sizeof item));
+    const uint64_t iov[2][2] = { { data, 128 }, { data + 128, 384 } };
+    CHECK(rl_orbis_write(vectors, iov, sizeof iov));
+    CHECK(raw_io_result(121, fd[0], vectors, 2, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(3, fd[1], out, 256, 0, 256));
+    CHECK(raw_io_result(121, fd[0], vectors, 2, 0, 512));
+    for (unsigned i = 0; i < 31; ++i)
+        CHECK(raw_io_result(3, fd[1], out, 512, 0, 512));
+    CHECK(raw_io_result(3, fd[1], out, 512, 0, 512));
+    uint8_t actual[512];
+    CHECK(rl_orbis_read(out, actual, sizeof actual));
+    CHECK(!memcmp(actual, item, sizeof actual));
+    CHECK(raw_io_result(3, fd[1], out, 1, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(6, fd[0], 0, 0, 0, 0));
+    CHECK(raw_io_result(6, fd[1], 0, 0, 0, 0));
+}
+
 static uint32_t pipe_control_fd(void)
 {
     const uint64_t p = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
