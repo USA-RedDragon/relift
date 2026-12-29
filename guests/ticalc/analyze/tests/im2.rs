@@ -69,3 +69,38 @@ fn opaque_ram_vector_does_not_select_a_handler() {
     assert!(!report.stats.truncated);
     assert!(report.entries.iter().all(|loc| loc.addr == 0));
 }
+
+#[test]
+fn existing_finite_ram_vectors_still_reach_their_handlers() {
+    let prefix = [
+        0x21, 0x40, 0x20, 0x22, 0xFF, 0xC4, 0x21, 0x50, 0x22, 0x22, 0xFF, 0xC5, 0xDB, 0xAA, 0xE6,
+        1, 0xF6, 0xC4,
+    ];
+    let report = analyze(&interrupt_image(&prefix), Model::Ti84pse);
+    assert!(!report.stats.truncated);
+    for addr in [FIRST, SECOND] {
+        assert_eq!(
+            report.instructions.get(&Loc {
+                addr,
+                src: CodeSrc::Rom { bank: 0 }
+            }),
+            Some(&2)
+        );
+    }
+}
+
+#[test]
+fn finite_i_does_not_use_opaque_ram_as_a_vector() {
+    let prefix = [
+        0xDB, 0xAA, 0xE6, 1, 0x28, 4, 0x3E, 0x21, 0x18, 2, 0x3E, 0xC4,
+    ];
+    let report = analyze(&interrupt_image(&prefix), Model::Ti84pse);
+    assert!(!report.stats.truncated);
+    assert!(known_handler(&report, FIRST));
+    assert!(
+        report
+            .entries
+            .iter()
+            .all(|loc| [0, FIRST].contains(&loc.addr))
+    );
+}
