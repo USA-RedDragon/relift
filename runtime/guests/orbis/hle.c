@@ -464,7 +464,7 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
     return 0;
 }
 
-/** @brief Single DCB, observed zero control byte only. The local caller adjusts
+/** @brief Single DCB, observed control bytes zero and one. The local caller adjusts
  * the address by bytes and the count by rounded-up dwords. Mihawk's MIT
  * PS5_Mesa 25771336, radv_ps5_platform.c:radv_ps5_submit, independently
  * confirms the word count and zero success. No guest SPIR-V is accepted.
@@ -480,7 +480,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     memcpy(&count, record + 8, 4);
     if (!count || count > 0xfffff)
         rl_orbis_stop("orbis-agc", "unsupported DCB dword count %u", count);
-    if (record[12])
+    if (record[12] > 1)
         rl_orbis_stop("orbis-agc", "unsupported DCB flags %#x", record[12]);
     if ((addr & 3) || !rl_orbis_guest_accessible(addr, count * 4, RL_VM_R))
         rl_orbis_stop("orbis-agc", "unaligned or unreadable command buffer at %#" PRIx64, addr);

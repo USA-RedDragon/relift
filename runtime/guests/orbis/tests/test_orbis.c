@@ -4283,7 +4283,7 @@ TEST(orbis_gfx10_submit_dcb_import)
     const struct { uint64_t record, addr; uint32_t count; uint8_t flag; const char *error; } cases[] = {
         { 0, WORDS, n, 0, "descriptor" }, { DCB, WORDS, 0, 0, "count" }, { DCB, WORDS, 0x100000, 0, "count" },
         { DCB, UINT64_MAX - 3, n, 0, "buffer" }, { DCB, DATA + 0x3ffc, n, 0, "buffer" },
-        { DCB, WORDS, n, 1, "flags" }, { DCB, WORDS, n, 0, NULL },
+        { DCB, WORDS, n, 2, "flags" }, { DCB, WORDS, n, 0, NULL },
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         memcpy(g_data + 0x40, &cases[i].record, 8);
@@ -4327,6 +4327,11 @@ TEST(orbis_gfx10_submit_dcb_import)
         (void)T_NEED_VK(rc == 35 ? 0 : -1);
         return;
     }
+    CHECK_EQ(rc, 33);
+    g_data[DCB - DATA + 12] = 1;
+    rc = in_child(run_it, &a, out, sizeof out);
+    if (rc != 33)
+        fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
 }
 
