@@ -498,6 +498,7 @@ impl Tx {
     pub(super) fn pixel_inputs(&mut self, addr: u32) -> Res<()> {
         let mut next = 0;
         let zero = self.cu(0);
+        let mut position = None;
         for (bit, &(name, n)) in PS_INPUTS.iter().enumerate() {
             if addr >> bit & 1 == 0 {
                 continue;
@@ -509,6 +510,21 @@ impl Tx {
                 4 => (BUILTIN_BARY_COORD_NO_PERSP, Some(DECO_SAMPLE)),
                 5 => (BUILTIN_BARY_COORD_NO_PERSP, None),
                 6 => (BUILTIN_BARY_COORD_NO_PERSP, Some(DECO_CENTROID)),
+                8..=9 => {
+                    let f = self.m.t_f32();
+                    let var = *position.get_or_insert_with(|| {
+                        let ty = self.m.t_vec(f, 4);
+                        self.io_var(STORAGE_INPUT, ty, None, Some(15))
+                    });
+                    let ptr = self.m.t_ptr(STORAGE_INPUT, f);
+                    let idx = self.cu(bit as u32 - 8);
+                    let component = self.m.emit(op::ACCESS_CHAIN, ptr, &[var, idx]);
+                    let val = self.m.emit(op::LOAD, f, &[component]);
+                    let bits = self.u(val);
+                    self.set_vreg(next, zero, bits);
+                    next += n;
+                    continue;
+                }
                 _ => {
                     return Err(LowerError::Unsupported(format!(
                         "gfx10_3: SPI_PS_INPUT_ADDR {name} in the graphics form"

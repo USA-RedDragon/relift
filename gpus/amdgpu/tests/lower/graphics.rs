@@ -1244,8 +1244,24 @@ fn pixel_center_position_pair() {
     };
     let r = run_graphics(&code, &o, &inv);
     assert_eq!(r.outputs[0], [f(0.125), f(0.375), f(63.5), f(127.5)]);
-    for addr in [0x102, 0x202, 0x702, 0x320] {
-        assert!(lower_with(&code, &Options::graphics(Stage::Pixel, 0, addr)).is_err());
+    for (addr, name) in [(0x702, "POS_Z_FLOAT_ENA"), (0xb02, "POS_W_FLOAT_ENA")] {
+        let o = Options::graphics(Stage::Pixel, 0, addr);
+        assert!(matches!(lower_with(&code,&o),Err(LowerError::Unsupported(m)) if m.contains(name)));
+    }
+    for mask in 1u32..4 {
+        let o = Options::graphics(Stage::Pixel, 0, 2 | (mask << 8));
+        let mut slot = 2;
+        let mut regs = [0; 4];
+        let mut expected = [f(0.125); 4];
+        for component in 0..4 {
+            if mask & (1 << component) != 0 {
+                regs[component] = slot;
+                expected[component] = inv.inputs[1].1[component];
+                slot += 1;
+            }
+        }
+        let code = prog(&[exp(0, 15, true, true, regs)]);
+        assert_eq!(run_graphics(&code, &o, &inv).outputs[0], expected);
     }
 }
 
@@ -1300,10 +1316,10 @@ fn pixel_graphics_form() {
 /// stage has no output for, and lane access across invocations.
 #[test]
 fn graphics_form_refusals() {
-    let px = Options::graphics(Stage::Pixel, 0, 1 << 8);
+    let px = Options::graphics(Stage::Pixel, 0, 1 << 13);
     match lower_with(&pixel_program(), &px) {
-        Err(LowerError::Unsupported(m)) => assert!(m.contains("POS_X_FLOAT"), "{m}"),
-        Ok(_) => panic!("POS_X_FLOAT lowered"),
+        Err(LowerError::Unsupported(m)) => assert!(m.contains("ANCILLARY"), "{m}"),
+        Ok(_) => panic!("ANCILLARY lowered"),
     }
     let vs = Options::graphics(Stage::Vertex, 0, 0);
     for (code, why) in [
