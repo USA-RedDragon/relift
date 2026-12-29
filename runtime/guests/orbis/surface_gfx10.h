@@ -6,6 +6,7 @@
 #define RELIFT_ORBIS_SURFACE_GFX10_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum { RL_ORBIS_64KB_Z_X = 24, RL_ORBIS_64KB_R_X = 27 };
@@ -21,5 +22,23 @@ static inline uint32_t rl_orbis_gfx10_dcc_bytes(uint32_t width, uint32_t height)
 
 bool rl_orbis_gfx10_offset(uint32_t mode, uint32_t bytes, uint32_t pitch, uint32_t x, uint32_t y,
                             uint32_t pipe_bank_xor, uint64_t *offset);
+
+/** @brief A transfer's 64 KiB swizzle. Low address bits repeat every 256
+ * elements on each axis; the tile number still uses full coordinates. */
+typedef struct rl_orbis_gfx10_layout {
+    uint16_t x[256], y[256];
+    uint32_t pitch, width, height;
+} rl_orbis_gfx10_layout;
+
+bool rl_orbis_gfx10_layout_init(rl_orbis_gfx10_layout *layout, uint32_t mode, uint32_t bytes, uint32_t pitch,
+                                 uint32_t pipe_bank_xor);
+bool rl_orbis_gfx10_address(const rl_orbis_gfx10_layout *layout, uint32_t x, uint32_t y, uint64_t *offset);
+
+/** @brief One R_X RGBA8 block, starting at a tile boundary. Width and height
+ * are in pixels (1..128); stride is in bytes. Padding is left untouched. */
+void rl_orbis_gfx10_tile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *tile, const uint8_t *linear,
+                              size_t stride, uint32_t width, uint32_t height);
+void rl_orbis_gfx10_detile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *linear, size_t stride,
+                                const uint8_t *tile, uint32_t width, uint32_t height);
 
 #endif

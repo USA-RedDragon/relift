@@ -4,6 +4,7 @@
  * See LICENSE-addrlib for provenance and permission.
  */
 #include "surface_gfx10.h"
+#include <string.h>
 
 static uint32_t bit(uint32_t value, unsigned input, unsigned output)
 {
@@ -44,4 +45,64 @@ bool rl_orbis_gfx10_offset(uint32_t mode, uint32_t bytes, uint32_t pitch, uint32
     }
     *offset = (tile << 16) | ((high | pipes | low) ^ (pipe_bank_xor << 8));
     return true;
+}
+
+/** @brief The low-address pattern is linear over XOR. Keep the external XOR
+ * in the row table so the inner loop only combines two axis contributions. */
+bool rl_orbis_gfx10_layout_init(rl_orbis_gfx10_layout *layout, uint32_t mode, uint32_t bytes, uint32_t pitch,
+                                 uint32_t pipe_bank_xor)
+{
+    uint64_t offset;
+    if (!rl_orbis_gfx10_offset(mode, bytes, pitch, 0, 0, pipe_bank_xor, &offset))
+        return false;
+    layout->pitch = pitch;
+    layout->height = bytes == 1 ? 256 : bytes >= 8 ? 64 : 128;
+    layout->width = 65536 / layout->height / bytes;
+    for (uint32_t i = 0; i < 256; i++) {
+        rl_orbis_gfx10_offset(mode, bytes, 256, i, 0, 0, &offset);
+        layout->x[i] = (uint16_t)offset;
+        rl_orbis_gfx10_offset(mode, bytes, 256, 0, i, pipe_bank_xor, &offset);
+        layout->y[i] = (uint16_t)offset;
+    }
+    return true;
+}
+
+bool rl_orbis_gfx10_address(const rl_orbis_gfx10_layout *layout, uint32_t x, uint32_t y, uint64_t *offset)
+{
+    if (!offset || x >= layout->pitch)
+        return false;
+    uint64_t tile = (uint64_t)(y / layout->height) * (layout->pitch / layout->width) + x / layout->width;
+    if (tile > (UINT64_MAX >> 16))
+        return false;
+    *offset = (tile << 16) | (layout->x[x & 255] ^ layout->y[y & 255]);
+    return true;
+}
+
+static inline void rgba8_block(const rl_orbis_gfx10_layout *layout, uint8_t *restrict dst, const uint8_t *restrict src,
+                               size_t stride, uint32_t width, uint32_t height, bool store)
+{
+    for (uint32_t y = 0; y < height; y++) {
+        uint32_t row = layout->y[y];
+        uint32_t x = 0;
+        for (; x + 4 <= width; x += 4) {
+            size_t linear = y * stride + x * 4, tiled = row ^ layout->x[x];
+            memcpy(dst + (store ? tiled : linear), src + (store ? linear : tiled), 16);
+        }
+        if (x < width) {
+            size_t linear = y * stride + x * 4, tiled = row ^ layout->x[x];
+            memcpy(dst + (store ? tiled : linear), src + (store ? linear : tiled), (width - x) * 4);
+        }
+    }
+}
+
+void rl_orbis_gfx10_tile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *tile, const uint8_t *linear,
+                              size_t stride, uint32_t width, uint32_t height)
+{
+    rgba8_block(layout, tile, linear, stride, width, height, true);
+}
+
+void rl_orbis_gfx10_detile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *linear, size_t stride,
+                                const uint8_t *tile, uint32_t width, uint32_t height)
+{
+    rgba8_block(layout, linear, tile, stride, width, height, false);
 }
