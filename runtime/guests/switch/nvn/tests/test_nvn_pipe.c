@@ -1946,7 +1946,11 @@ TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
     VK(vkCmdClearAttachments)(g.cb, 1, &clear, 1, &rect);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pp);
     nvn_pipe_set_dynamic(g.cb, &k);
-    VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+    bool dynamic_count = nvn_pipe_dynamic_count(&k);
+    if (dynamic_count)
+        VK(vkCmdSetScissorWithCount)(g.cb, 1, &area);
+    else
+        VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
     VK(vkCmdSetLineWidth)(g.cb, 1);
     VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
     VK(vkCmdSetBlendConstants)(g.cb, st.blend_color);
@@ -1954,7 +1958,10 @@ TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
         VkViewport vp = { 3.25f, (float)row, 1, 1, 0, 1 };
         const float px[2] = { row ? 0.375f : 0, 0 };
         nvn_motion_shift_viewports(&vp, 1, px, row != 2);
-        VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+        if (dynamic_count)
+            VK(vkCmdSetViewportWithCount)(g.cb, 1, &vp);
+        else
+            VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
         VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
     }
     nvn_vk_end_rendering();
