@@ -312,6 +312,8 @@ typedef struct hio_sig_note {
 #if defined(_WIN32)
 /** @brief Whether host descriptor fd is a Winsock socket, and its SOCKET when so. */
 bool hio_win_socket(int fd, uintptr_t *sock);
+/** @brief Guest TCP SO_REUSEADDR, shared by duplicates without enabling Winsock port sharing. */
+bool hio_win_tcp_reuse(int fd, const int *value);
 /** @brief The host descriptor over a Winsock socket, or -errno. */
 int64_t hio_win_adopt_socket(uintptr_t sock);
 /** @brief Waits until the Winsock socket sock is readable or writable per events, or timeout_ns passes; the L_POLL bits ready. */

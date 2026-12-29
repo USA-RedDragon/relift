@@ -102,6 +102,7 @@ typedef struct wfd {
     uint8_t acc;
     uint8_t append;
     uint8_t nonblock;
+    uint8_t reuse;
 } wfd;
 
 static wfd g_wfd[WFD_MAX];
@@ -397,9 +398,24 @@ bool hio_win_socket(int fd, uintptr_t *sock)
     return true;
 }
 
+bool hio_win_tcp_reuse(int fd, const int *value)
+{
+    wfd *f = wfd_of(fd);
+    if (!f)
+        return false;
+    if (value) {
+        for (int i = 0; i < WFD_MAX; ++i)
+            if (g_wfd[i].known && g_wfd[i].desc == f->desc)
+                g_wfd[i].reuse = *value != 0;
+    }
+    return f->reuse != 0;
+}
+
 int64_t hio_win_adopt_socket(uintptr_t sock)
 {
     int fd = _open_osfhandle((intptr_t)sock, _O_BINARY | _O_NOINHERIT);
+    if (fd >= 0)
+        wfd_note(fd, L_O_RDWR, false, 0);
     return fd < 0 ? -L_EMFILE : fd;
 }
 
