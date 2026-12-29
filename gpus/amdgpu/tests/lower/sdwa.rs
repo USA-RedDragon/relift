@@ -1,5 +1,8 @@
 use super::common::*;
-use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+use relift_gpu_amdgpu::{
+    Decode, Isa,
+    lower::{Lower, Options},
+};
 use relift_gpu_spvi::Module;
 
 fn sdwa(words: [u32; 2], wave: &Wave) -> Wave {
@@ -46,6 +49,79 @@ fn sdwa_half_scale_uses_mode_and_normalizes_negative_zero() {
             .decode_all(&prog(&[vec![op << 25 | 0x140ef9, hi]]))
             .unwrap();
         assert!(Isa::Ps5.lower(&p, &o).is_err());
+    }
+}
+
+#[test]
+fn ps5_sdwa_full_dword_compute_float_clamp() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.compute_sdwa_dx10_clamp = Some(false);
+    for (opcode, control, a, b, expected) in [
+        (3, 0x06062602, -0.5f32, 0.25f32, 0.0f32),
+        (3, 0x06062602, 0.25, 0.5, 0.75),
+        (8, 0x06062602, 2.0, 1.5, 1.0),
+    ] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![opcode << 25 | 0x140ef9, control]]))
+            .unwrap();
+        let module = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&module);
+        let mut w = Wave::new();
+        w.splat(2, a.to_bits());
+        w.splat(7, b.to_bits());
+        assert_eq!(
+            run_module(&Module::parse(&module), &w).v[10],
+            [expected.to_bits(); 32]
+        );
+    }
+    for (a, b, expected) in [
+        (0x7fc0_1234, 0xffc0_5678, 0x7fc0_1234),
+        (0x3f80_0000, 0xffc0_5678, 0xffc0_5678),
+        (0, 0x7f80_0000, 0xffc0_0000),
+    ] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![0x10140ef9, 0x06062602]]))
+            .unwrap();
+        let mut w = Wave::new();
+        w.splat(2, a);
+        w.splat(7, b);
+        let module = Isa::Ps5.lower(&p, &o).unwrap();
+        assert_eq!(
+            run_module(&Module::parse(&module), &w).v[10],
+            [expected; 32]
+        );
+    }
+    for dx10 in [false, true] {
+        o.compute_sdwa_dx10_clamp = Some(dx10);
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![0x06140ef9, 0x06062602]]))
+            .unwrap();
+        let mut w = Wave::new();
+        w.splat(2, f32::NAN.to_bits());
+        w.splat(7, 1f32.to_bits());
+        let module = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&module);
+        let result = run_module(&Module::parse(&module), &w).v[10];
+        assert!(result.iter().all(|&v| if dx10 {
+            v == 0
+        } else {
+            f32::from_bits(v).is_nan()
+        }));
+    }
+    for control in [0x06062602, 0x06062702, 0x06162602, 0x06064602] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vec![0x10140ef9, control]]))
+            .unwrap();
+        let unknown_dx10 = Options {
+            compute_sdwa_dx10_clamp: None,
+            ..o.clone()
+        };
+        assert!(Isa::Ps5.lower(&p, &unknown_dx10).is_err());
+        if control != 0x06062602 {
+            assert!(Isa::Ps5.lower(&p, &o).is_err());
+        }
     }
 }
 

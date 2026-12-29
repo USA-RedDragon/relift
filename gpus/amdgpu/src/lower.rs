@@ -126,6 +126,8 @@ pub struct Options {
     pub ieee: bool,
     /// gfx103 SPI_SHADER_PGM_RSRC1_PS.DX10_CLAMP, keyed for SDWA saturation.
     pub dx10_clamp: Option<bool>,
+    /// Compute dispatch DX10_CLAMP, only for the guarded full-dword SDWA form.
+    pub compute_sdwa_dx10_clamp: Option<bool>,
     /// Emit DenormFlushToZero for PS5 compute MODE 0xc0 only when the
     /// target advertises shaderDenormFlushToZeroFloat32. Otherwise use
     /// integer-bit flushing without requesting either denormal mode.
@@ -158,6 +160,7 @@ impl Options {
             float_mode: 0xf0,
             ieee: true,
             dx10_clamp: None,
+            compute_sdwa_dx10_clamp: None,
             native_f32_flush: false,
             user_sgprs: 0,
             ps_input_addr: 0,
@@ -221,6 +224,14 @@ impl std::fmt::Display for LowerError {
 }
 
 impl std::error::Error for LowerError {}
+
+/// The guarded compute form whose CLAMP result uses the dispatch DX10 mode.
+pub fn ps5_compute_sdwa_clamp(i: &Inst) -> bool {
+    i.isa == Isa::Ps5
+        && i.encoding().name == "VOP2_VOP_SDWA"
+        && matches!(i.name(), "V_ADD_F32" | "V_MUL_F32")
+        && i.raw[1] & 0x7f7f_ff00 == 0x0606_2600
+}
 
 /// A generation's lowering.
 pub trait Lower {

@@ -257,10 +257,44 @@ fn referenced_catalog(shader: &[u32], states: &[([u32; 3], u32, Option<bool>)]) 
     shaders.compute
 }
 
+#[test]
+fn sdwa_clamp_compute_keys_require_the_exact_dx10_mode() {
+    let mut shader = CHAIN.to_vec();
+    shader.splice(9..9, [0x0600_00f9, 0x0606_2600]);
+    let states = [([1; 3], 0x88, Some(true)); 2];
+    let mut shaders = Shaders::default();
+    discover_headers_with_modes(&mut shaders, &shader, &states, &[0xc0000, 0x2c0000]);
+    let mut rows = shaders.compute.iter();
+    let (clear, a) = rows.next().expect("DX10_CLAMP clear row");
+    let (set, b) = rows.next().expect("DX10_CLAMP set row");
+    assert!(rows.next().is_none());
+    assert_eq!((clear.mode, set.mode), (0xc0000, 0x2c0000));
+    assert_ne!(a.spv, b.spv);
+    let mut c = String::new();
+    emit(&shaders.compute, &mut c).unwrap();
+    assert_eq!(c.matches(".rsrc1_dx10 = true").count(), 2);
+
+    let mut unrelated = Shaders::default();
+    discover_headers_with_modes(&mut unrelated, &CHAIN, &states, &[0xc0000, 0x2c0000]);
+    assert_eq!(unrelated.compute.len(), 1);
+    let mut c = String::new();
+    emit(&unrelated.compute, &mut c).unwrap();
+    assert!(!c.contains(".rsrc1_dx10"));
+}
+
 fn discover_headers(
     shaders: &mut Shaders,
     shader: &[u32],
     states: &[([u32; 3], u32, Option<bool>)],
+) {
+    discover_headers_with_modes(shaders, shader, states, &vec![0xc0000; states.len()]);
+}
+
+fn discover_headers_with_modes(
+    shaders: &mut Shaders,
+    shader: &[u32],
+    states: &[([u32; 3], u32, Option<bool>)],
+    modes: &[u32],
 ) {
     use relift_orbis_formats::synth::{self, Spec};
     let mut code = vec![0; 512 + 256 * states.len()];
@@ -284,7 +318,7 @@ fn discover_headers(
         }
         h[92] = 8;
         h[96..160].copy_from_slice(&bytes(&[
-            0x207, x, 0x208, y, 0x209, z, 0x20c, 0, 0x20d, 0, 0x212, 0xc0000, 0x213, rsrc2, 0x228,
+            0x207, x, 0x208, y, 0x209, z, 0x20c, 0, 0x20d, 0, 0x212, modes[i], 0x213, rsrc2, 0x228,
             0,
         ]));
     }

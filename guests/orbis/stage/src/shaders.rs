@@ -124,6 +124,7 @@ struct Compute {
     code: Vec<u32>,
     rsrc2: u32,
     mode: u32,
+    dx10: bool,
     group_store: bool,
     threads: [u32; 3],
     wave64: bool,
@@ -305,15 +306,14 @@ fn direct_store_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
     base.then_some((0, 0))
 }
 
-fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<Kernel, Refusal> {
-    let (_, program) = reachable(h.code).map_err(|_| Refusal::Decode)?;
+fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel, Refusal> {
     let users = options.user_sgprs;
     let qword_root = if program.iter().any(ps5_global_integer_qword) {
-        Some(direct_store_root(&program, users).ok_or(Refusal::NoDirectStoreRoot)?)
+        Some(direct_store_root(program, users).ok_or(Refusal::NoDirectStoreRoot)?)
     } else {
         None
     };
-    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, options)
+    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(program, options)
         .map_err(|_| Refusal::Translation)?;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
     let typed = program
@@ -321,17 +321,17 @@ fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<K
         .any(|i| i.name() == "BUFFER_STORE_FORMAT_XYZW");
     let (pair, first, anchor_bytes) = if typed {
         (
-            typed_store_root(&program, users).map_err(Refusal::NoLiveViewRoot)?,
+            typed_store_root(program, users).map_err(Refusal::NoLiveViewRoot)?,
             0,
             0,
         )
     } else if !raw {
         let (pair, first) = qword_root
-            .or_else(|| direct_store_root(&program, users))
+            .or_else(|| direct_store_root(program, users))
             .ok_or(Refusal::NoDirectStoreRoot)?;
         (pair, first, 0)
-    } else if buffer_window(&program, users).is_err() {
-        live_view_root(&program, users).map_err(Refusal::NoLiveViewRoot)?
+    } else if buffer_window(program, users).is_err() {
+        live_view_root(program, users).map_err(Refusal::NoLiveViewRoot)?
     } else {
         return Err(Refusal::BoundedRaw);
     };
@@ -361,6 +361,15 @@ fn add_live(
     h: &width::Header<'_>,
     options: &Options,
 ) {
+    const DX10: u32 = 1 << 21;
+    let program = reachable(h.code)
+        .map(|(_, program)| program)
+        .map_err(|_| Refusal::Decode);
+    let dx10 = program.as_ref().is_ok_and(|p| {
+        p.iter()
+            .any(relift_gpu_amdgpu::lower::ps5_compute_sdwa_clamp)
+    });
+    let mode_mask = 0x8ff000 | if dx10 { DX10 } else { 0 };
     let key = Compute {
         code: h
             .code
@@ -371,7 +380,8 @@ fn add_live(
             .map(u32::from_le_bytes)
             .collect(),
         rsrc2: h.rsrc2,
-        mode: h.rsrc1 & 0x8ff000,
+        mode: h.rsrc1 & mode_mask,
+        dx10,
         group_store: false,
         threads: h.threads,
         wave64: options.wave64,
@@ -379,7 +389,11 @@ fn add_live(
     if !refused.contains_key(&key)
         && let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key)
     {
-        match translate_live(pc, h, options) {
+        let options = Options {
+            compute_sdwa_dx10_clamp: dx10.then_some(h.rsrc1 & DX10 != 0),
+            ..options.clone()
+        };
+        match program.and_then(|p| translate_live(pc, &p, &options)) {
             Ok(kernel) => {
                 slot.insert(kernel);
             }
@@ -441,6 +455,7 @@ fn add(
             code: code.clone(),
             rsrc2,
             mode,
+            dx10: false,
             group_store,
             threads,
             wave64,
@@ -751,6 +766,9 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         if k.anchor_bytes != 0 {
             write!(view, ", .anchor_bytes = {}", k.anchor_bytes)?;
+        }
+        if key.dx10 {
+            view.push_str(", .rsrc1_dx10 = true");
         }
         writeln!(
             rows,

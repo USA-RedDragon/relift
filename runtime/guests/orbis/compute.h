@@ -40,7 +40,7 @@ typedef struct rl_orbis_compute {
     uint64_t source;
     uint32_t pointer_pair, group_stride;
     int32_t displacement;
-    bool raw_buffer, group_store, wave64;
+    bool raw_buffer, group_store, wave64, rsrc1_dx10;
     const rl_orbis_recipe_op *recipe;
     size_t recipe_count;
     uint32_t view_abi;

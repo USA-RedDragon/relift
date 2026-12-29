@@ -227,8 +227,9 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     } else if (!k->bytes || k->bytes % 4 || k->base % 4 || k->base > UINT64_MAX - k->bytes) {
         return false;
     }
+    uint32_t rsrc1_mask = 0x8ff000u | (k->rsrc1_dx10 ? 1u << 21 : 0);
     if ((!k->view_abi && rsrc2_mismatch(rl_orbis_pm4_reg(p, 0x2e13), k->rsrc2)) ||
-        (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode)
+        (rl_orbis_pm4_reg(p, 0x2e12) & rsrc1_mask) != k->rsrc1_mode)
         return false;
     uint32_t hi = rl_orbis_pm4_reg(p, 0x2e0d);
     if (hi > 255)

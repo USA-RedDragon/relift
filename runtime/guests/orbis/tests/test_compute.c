@@ -223,6 +223,21 @@ TEST(orbis_compute_native_selector_refuses_the_opposite_width)
     CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == NULL);
     kernel.wave64 = false;
     CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == &kernel);
+    uint32_t dx10 = 1u << 21;
+    uint32_t toggle[] = { SH(0x212, 1), 0x8f0000 | dx10 };
+    memcpy(mem + 64, toggle, sizeof toggle);
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof toggle / 4));
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == &kernel);
+    kernel.rsrc1_dx10 = true;
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == NULL);
+    kernel.rsrc1_mode |= dx10;
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == &kernel);
+    toggle[2] &= ~dx10;
+    memcpy(mem + 64, toggle, sizeof toggle);
+    CHECK(rl_orbis_pm4_run(p, 256, sizeof toggle / 4));
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == NULL);
+    kernel.rsrc1_mode &= ~dx10;
+    CHECK(rl_orbis_compute_select(&kernel, 1, p, &dispatch, NULL) == &kernel);
     rl_orbis_pm4_free(p);
 }
 

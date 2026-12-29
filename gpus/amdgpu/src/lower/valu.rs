@@ -179,7 +179,7 @@ impl Tx {
     }
 
     /// Output CLAMP to 0..1. DX10_CLAMP turns NaN into zero, otherwise it stays NaN.
-    fn unit_clamp(&mut self, bits: u32) -> u32 {
+    fn unit_clamp(&mut self, bits: u32, dx10: bool) -> u32 {
         let zero = self.cu(0);
         let one = self.cu(0x3f80_0000);
         let nan = self.is_nan(bits);
@@ -187,11 +187,7 @@ impl Tx {
         let upper = self.sel(above, one, bits);
         let negative = self.testk(op::U_GREATER_THAN, bits, 0x7fff_ffff);
         let clamped = self.sel(negative, zero, upper);
-        let on_nan = if self.dx10_clamp == Some(true) {
-            zero
-        } else {
-            bits
-        };
+        let on_nan = if dx10 { zero } else { bits };
         self.sel(nan, on_nan, clamped)
     }
 
@@ -1660,6 +1656,12 @@ impl Tx {
             return unsupported(i, "VOP3 OMOD");
         }
         let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
+        let sdwa_clamp = super::ps5_compute_sdwa_clamp(i)
+            && self.stage == super::Stage::Compute
+            && self.flush
+            && !self.ieee
+            && !self.output_denorm
+            && self.compute_sdwa_dx10_clamp.is_some();
         let half_scale = self.flush
             && !self.ieee
             && destination
@@ -1668,7 +1670,7 @@ impl Tx {
         if destination
             && (unused == 3
                 || (get("OMOD") != 0 && !half_scale)
-                || (get("CLAMP") != 0 && !saturating_add))
+                || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
@@ -1957,7 +1959,26 @@ impl Tx {
                     } else {
                         zero
                     };
-                    let mut r = t.vvalue(i, &x, lane, d, mask)?;
+                    let mut r = if sdwa_clamp {
+                        let a = t.flush_bits(x[0]);
+                        let b = t.flush_bits(x[1]);
+                        let opcode = if name == "V_ADD_F32" {
+                            op::F_ADD
+                        } else {
+                            op::F_MUL
+                        };
+                        let result = t.farith(opcode, a, b);
+                        let result = t.flush_bits(result);
+                        let invalid = t.is_nan(result);
+                        let nan = t.cu(0xffc0_0000);
+                        let result = t.sel(invalid, nan, result);
+                        let b_nan = t.is_nan(b);
+                        let result = t.sel(b_nan, b, result);
+                        let a_nan = t.is_nan(a);
+                        t.sel(a_nan, a, result)
+                    } else {
+                        t.vvalue(i, &x, lane, d, mask)?
+                    };
                     if saturating_add {
                         let overflow = t.test(op::U_LESS_THAN, r, x[0]);
                         let max = t.cu(u32::MAX);
@@ -1966,8 +1987,13 @@ impl Tx {
                     if mad_double && !t.ieee && !t.output_denorm {
                         r = t.double_mad_result(r);
                     }
-                    if unit_clamp {
-                        r = t.unit_clamp(r);
+                    if unit_clamp || sdwa_clamp {
+                        let dx10 = if sdwa_clamp {
+                            t.compute_sdwa_dx10_clamp
+                        } else {
+                            t.dx10_clamp
+                        };
+                        r = t.unit_clamp(r, dx10 == Some(true));
                     }
                     if half_scale {
                         let half = t.cu(0x3f00_0000);
