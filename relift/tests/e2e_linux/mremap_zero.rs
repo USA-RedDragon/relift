@@ -41,6 +41,16 @@ enum Matrix {
     ProcessGroups,
     QueuedSignals,
     DirectIpc,
+    Pause,
+}
+
+#[test]
+fn linux_pause_timer() {
+    check(
+        "linux-pause-timer",
+        include_bytes!("pause_timer.c"),
+        Matrix::Pause,
+    );
 }
 
 #[test]
@@ -156,6 +166,8 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
             &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],
             &[],
         );
+    }
+    if !matches!(matrix, Matrix::MipsPriority | Matrix::Pause) {
         elf(
             "rv32",
             &["--target=riscv32-linux-gnu", "-march=rv32im", "-mabi=ilp32"],

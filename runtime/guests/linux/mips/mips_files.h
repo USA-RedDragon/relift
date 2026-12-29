@@ -22,7 +22,7 @@ enum mips_args {
     MARG_OPEN_HOW, MARG_ADVISE, MARG_AHEAD,
     MARG_UMOUNT, MARG_FORK, MARG_WAITPID, MARG_WAIT4, MARG_WAITID,
     MARG_ALLOCATE, MARG_CLONE, MARG_FUTEX, MARG_FUTEX64,
-    MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
+    MARG_PIPE, MARG_PIPE2, MARG_POLL, MARG_POLL64, MARG_PAUSE, MARG_PGRP, MARG_LIMIT, MARG_PRLIMIT, MARG_TIME,
     MARG_DIRECT, MARG_AT, MARG_TWO_PATHS, MARG_UNLINK, MARG_RMDIR, MARG_SYMLINK,
     MARG_DUP2, MARG_LENGTH, MARG_PAIR, MARG_OFFSET, MARG_VECTOR, MARG_VECTOR2, MARG_FIVE, MARG_REMAP,
 };
@@ -444,6 +444,7 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         {{4301, 6264, 5260}, NR_pselect6, MARG_PSELECT},
         {{4413, 6413, 0}, NR_pselect6, MARG_PSELECT64},
         {{4188, 6007, 5007}, NR_poll_ms, MARG_DIRECT},
+        {{4029, 6033, 5033}, NR_ppoll, MARG_PAUSE},
         {{4302, 6265, 5261}, NR_ppoll, MARG_POLL},
         {{4414, 6414, 0}, NR_ppoll, MARG_POLL64},
         {{4257, 6220, 5216}, NR_timer_create, MARG_PTIMER},
@@ -958,6 +959,10 @@ static inline bool mips_files(rl_ctx *c, uint8_t *mem, lx_mips_abi abi, uint32_t
         lx_rlim32 = shape == MARG_LIMIT && abi != LX_MIPS_N64;
         break;
     }
+    case MARG_PAUSE:
+        args[0] = args[1] = args[2] = args[3] = 0;
+        args[4] = L_SIGSET_BYTES;
+        break;
     case MARG_PGRP:
         args[0] = 0;
         break;
