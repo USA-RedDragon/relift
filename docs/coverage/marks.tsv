@@ -856,6 +856,8 @@ runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/registers	0xF
 runtime/guests/gb/devtests/ci_poweron_cases.toml	coverage-test	gb/registers	0xFF50
 runtime/guests/gb/devtests/ci_poweron_cases.toml	coverage-test	gb/registers	0xA000
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.write-corruption
+guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.oam-corruption-bug.read-corruption
+runtime/guests/gb/devtests/ci_behavior_cases.toml	coverage-test	gb/modes	ppu.oam-corruption-bug.read-corruption
 guests/gb/devices/src/lib.rs	coverage	gb/modes	ppu.palettes.palettes
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.cmd11
 guests/gb/devices/src/lib.rs	coverage	gb/modes	sgb.sgb-command-multiplayer.sgb-command-11-mlt-req

@@ -796,6 +796,30 @@ def ppu_lcdc0_monochrome_reference(x, y):
     return (gray, gray, gray)
 
 
+def ppu_oam_plain_read(cgb, outside=False):
+    """Plain LD A,[HL] at the isolated FE00 read phase of SameBoy discussion 750."""
+    seed = bytes(range(0x0C, 0xAC))
+    body = bytes([0xF3]) + wait_stat(1) + write(0xFF40, 0)
+    body += copy(0x1800, 0xFE00, 160)
+    body += bytes([0x21, 0, 0xFD if outside else 0xFE]) + write(0xFF40, 0x80)
+    body += bytes(114) + bytes.fromhex("7e ea 41 a1 f0 41 e6 03 ea 42 a1")
+    body += wait_stat(1) + write(0xFF40, 0) + copy(0xFE00, 0xA000, 160)
+    body += copy(0x1800, 0xFE00, 160) + bytes.fromhex("21 00 fe 7e ea 40 a1")
+    body += copy(0xFE00, 0xA0A0, 160) + bytes.fromhex("c3 00 3e")
+    return cartridge([(0x150, body), (0x1800, seed), (0x3E00, bytes.fromhex("18 fe"))],
+                     cgb=cgb, cart_type=8, ram_size=2)
+
+
+def ppu_oam_plain_read_reference(corruption):
+    """Pan Docs first word; DMG-B report establishes copying from row 2 to row 3."""
+    seed = bytes(range(0x0C, 0xAC))
+    a = int.from_bytes(seed[24:26], "little")
+    b = int.from_bytes(seed[16:18], "little")
+    c = int.from_bytes(seed[20:22], "little")
+    row = (b | (a & c)).to_bytes(2, "little") + seed[18:24]
+    return (seed[:16] + row + row + seed[32:] if corruption else seed) + seed + bytes([0x0C, 0xFF, 2])
+
+
 def ppu_oam_scan_writes(cgb):
     """Pan Docs OAM bug: regular Mode 2 write and same-cycle write/IDU patterns."""
     seed = bytes(((i * 73) ^ (i * i // 7) ^ 0xA7) & 255 for i in range(160))
@@ -2711,6 +2735,8 @@ ROMS = {
     "dmg-scratch.gb": lambda: cgb_scratch(False, False),
     "cgb-scratch.gb": lambda: cgb_scratch(False),
     "cgb-scratch.gbc": lambda: cgb_scratch(True),
+    "ppu-oam-plain-read.gb": lambda: ppu_oam_plain_read(True),
+    "ppu-oam-plain-read-compat.gb": lambda: ppu_oam_plain_read(False),
     "ppu-oam-scan-writes.gb": lambda: ppu_oam_scan_writes(True),
     "ppu-oam-scan-writes-compat.gb": lambda: ppu_oam_scan_writes(False),
     "ppu-layers.gb": ppu_layers,
@@ -3728,6 +3754,9 @@ def main():
         write_rgb_png(os.path.join(out, f"ppu-window-edge-{wx}-{wy}.png"),
                       lambda x, y: ppu_window_edge_reference(x, y, wx, wy))
     write_rgb_png(os.path.join(out, "ppu-mode2-selection.png"), ppu_mode2_selection_reference)
+    for name, corruption in (("dmg", True), ("color", False)):
+        with open(os.path.join(out, f"ppu-oam-plain-read-{name}.sav"), "wb") as f:
+            f.write(ppu_oam_plain_read_reference(corruption))
     write_rgb_png(os.path.join(out, "ppu-wy-compare-early.png"),
                   lambda x, y: (255 if y < 32 else 0,) * 3)
     for mode in ("dmg", "cgb"):

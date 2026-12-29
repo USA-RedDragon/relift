@@ -8378,3 +8378,75 @@ marker = 237
 timeout_cycles = 249997440
 timeout_frames = 3560
 no_learn = true
+
+[[case]]
+id = "ppu-oam-plain-read-dmg"
+rom = "ppu-oam-plain-read-compat.gb"
+local = true
+mode = "dmg"
+hardware = "dmg"
+protocol = "sram"
+refs = ["ppu-oam-plain-read-dmg.sav"]
+done_pc = 0x3E00
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-oam-plain-read-cgb"
+rom = "ppu-oam-plain-read.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "sram"
+refs = ["ppu-oam-plain-read-color.sav"]
+done_pc = 0x3E00
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-oam-plain-read-cgbe"
+rom = "ppu-oam-plain-read.gb"
+local = true
+mode = "cgb"
+hardware = "cgbe"
+protocol = "sram"
+refs = ["ppu-oam-plain-read-color.sav"]
+done_pc = 0x3E00
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-oam-plain-read-agb"
+rom = "ppu-oam-plain-read.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["ppu-oam-plain-read-color.sav"]
+done_pc = 0x3E00
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-oam-plain-read-cgb-compat"
+rom = "ppu-oam-plain-read-compat.gb"
+local = true
+mode = "cgb"
+hardware = "cgb"
+protocol = "sram"
+refs = ["ppu-oam-plain-read-color.sav"]
+done_pc = 0x3E00
+timeout_frames = 8
+no_learn = true
+
+[[case]]
+id = "ppu-oam-plain-read-agb-compat"
+rom = "ppu-oam-plain-read-compat.gb"
+local = true
+mode = "cgb"
+hardware = "agb"
+protocol = "sram"
+refs = ["ppu-oam-plain-read-color.sav"]
+done_pc = 0x3E00
+timeout_frames = 8
+no_learn = true

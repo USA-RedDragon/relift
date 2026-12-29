@@ -16,6 +16,8 @@
 "mooneye-test-suite/acceptance/ppu/intr_2_mode3_timing.gb" = 22
 "mooneye-test-suite/acceptance/ppu/lcdon_timing-GS.gb" = 19
 "mooneye-test-suite-wilbertpol/acceptance/gpu/lcdon_mode_timing.gb" = 95
+"ppu-oam-plain-read.gb" = 6
+"ppu-oam-plain-read-compat.gb" = 71
 "ppu-window-edge-166-1.gb" = 9
 "ppu-window-edge-167-1.gb" = 9
 "ppu-window-edge-7-143.gb" = 10
