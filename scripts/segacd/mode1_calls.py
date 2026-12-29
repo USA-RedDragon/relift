@@ -296,7 +296,8 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
         return "pass"
     selector = status & 0xFF
     setup = status & 0xFF00
-    cd_setup = {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x11: "MSCPLAY", 0x80: "CDBCHK", 0xC3: "MSCPAUSEON"}
+    cd_setup = {0x0A: "DRVOPEN", 0x10: "DRVINIT", 0x11: "MSCPLAY", 0x80: "CDBCHK",
+                0x8E: "SCDINIT", 0x8F: "SCDSTART", 0x93: "SCDPQ", 0xC3: "MSCPAUSEON"}
     name = NAMES[selector] if selector < len(NAMES) else cd_setup.get(selector)
     if setup == SETUP_MISMATCH and name:
         return f"not run: setup mismatch in {name}"
