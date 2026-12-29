@@ -1771,6 +1771,56 @@ static bool multi_sample(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl
     return volumes == 1 || rl_orbis_pm4_fail(p, k, "multi-image draw requires three 2D textures and one 3D texture");
 }
 
+static void normalize_inline_image(uint32_t *t)
+{
+    /** @brief AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533–540 builds
+     * ordered PS5 R_X T# with bit 95 clear. Only normalize that layout. */
+    if (((t[1] >> 20) & 511u) == 56 && !(t[1] & 0x200FFF00u) &&
+        !(t[2] & 0x70003000u) && t[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) &&
+        !t[4] && !(t[5] & ~0x700000u))
+        t[2] |= 1u << 31;
+}
+
+static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                                   const rl_orbis_indirect *entry, const uint32_t *user, rl_orbis_texture *texture)
+{
+    if (entry->guard || entry->guard_value || entry->load_count || entry->sampler_vsharp.buffer_root_sgpr != 0 ||
+        entry->sampler_vsharp.index_sgpr != 4 || entry->sampler_vsharp.image_root_sgpr != 2 ||
+        entry->sampler_vsharp.image_byte_offset != 8)
+        return rl_orbis_pm4_fail(p, k, "unsupported indexed sampler metadata");
+    const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
+    for (unsigned i = 0; i < 5; i++)
+        if (!written[i])
+            return rl_orbis_pm4_fail(p, k, "unwritten indexed sampler user register");
+    if (user[1] > 65535 || user[3] > 65535)
+        return rl_orbis_pm4_fail(p, k, "indexed sampler user address exceeds 48 bits");
+    uint64_t descriptor = (uint64_t)user[1] << 32 | user[0];
+    uint64_t image = (uint64_t)user[3] << 32 | user[2];
+    uint32_t v[4], resolved[36] = { 0 };
+    if (!snapshot_span(p, k, "sampler V#", descriptor, 0, 16, 4) || !descriptor_read(p, k, d, descriptor, 16, v))
+        return false;
+    /** @brief RDNA 2 ISA section 7.2.1: the admitted unswizzled scalar STRIDE 0
+     * and STRIDE 1 both bound this byte load by NUM_RECORDS bytes. */
+    if ((v[1] >> 16) > 1 || v[3] != 0x31014FACu)
+        return rl_orbis_pm4_fail(p, k, "unsupported sampler V# STRIDE=%u NUM_RECORDS=%u OOB_SELECT=%u SWIZZLE=%u WORD3=%#010x",
+                                (v[1] >> 16) & 0x3FFFu, v[2], (v[3] >> 28) & 3u, v[1] >> 30, v[3]);
+    uint64_t index = (uint64_t)user[4] * 16;
+    if (index + 16 > v[2])
+        return rl_orbis_pm4_fail(p, k, "sampler V# index outside buffer");
+    uint64_t base = (uint64_t)(v[1] & 65535u) << 32 | v[0];
+    if (!base || base % 4 || base > (UINT64_C(1) << 48) - v[2])
+        return rl_orbis_pm4_fail(p, k, "sampler V# buffer address or alignment");
+    if (!snapshot_span(p, k, "indexed sampler", base + index, 0, 16, 4) ||
+        !descriptor_read(p, k, d, base + index, 16, resolved + 8) ||
+        !snapshot_span(p, k, "indexed sampler image", image, 8, 32, 4) ||
+        !descriptor_read(p, k, d, image + 8, 32, resolved))
+        return false;
+    if ((resolved[3] >> 28) != 9)
+        return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
+    normalize_inline_image(resolved);
+    return ordered_sampled_image(p, k, resolved, d, texture);
+}
+
 static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
                             const rl_orbis_pm4_draw *d, const rl_orbis_graphics *ps, const uint32_t *user,
                             rl_orbis_texture *texture, uint32_t flat[SHADOW_WORDS], uint32_t *texture_count)
@@ -1802,6 +1852,11 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         *texture_count = MAX_SAMPLED;
         return true;
     }
+    if (record->version == 4) {
+        if (!(ps->requirements & RL_ORBIS_PS_INLINE_SAMPLER) || ps->user_sgprs != 5)
+            return rl_orbis_pm4_fail(p, k, "unsupported indexed sampler launch");
+        return indexed_scalar_sampler(p, k, d, record, user, texture);
+    }
     if (ps->requirements & RL_ORBIS_PS_INLINE_SAMPLER) {
         const rl_orbis_descriptor_path *image = &record->image;
         uint32_t resolved[36] = { 0 };
@@ -1819,12 +1874,7 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
             !descriptor_read(p, k, d, root + image->scalar_byte_offset, 32, resolved))
             return false;
         memcpy(resolved + 8, record->inline_sampler, sizeof record->inline_sampler);
-        /** @brief AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533–540 builds
-         * ordered PS5 R_X T# with bit 95 clear. Only normalize that layout. */
-        if (((resolved[1] >> 20) & 511u) == 56 && !(resolved[1] & 0x200FFF00u) &&
-            !(resolved[2] & 0x70003000u) && resolved[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) &&
-            !resolved[4] && !(resolved[5] & ~0x700000u))
-            resolved[2] |= 1u << 31;
+        normalize_inline_image(resolved);
         return ordered_sampled_image(p, k, resolved, d, texture);
     }
     if (record->version != 1)

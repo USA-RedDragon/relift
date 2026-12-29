@@ -1,0 +1,143 @@
+TEST(pm4_gfx10_vsharp_sampler_pixels)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    enum { PS = BASE, VS = BASE + 0x100, DESC = BASE + 0x4000, META = BASE + 0x8000,
+           OUTPUT = BASE + 0xC000, TEXELS = BASE + 0x10000 };
+    const uint32_t ro = RL_ORBIS_PROT_READ;
+    CHECK_EQ(rl_orbis_map_fixed(DESC, RL_ORBIS_PAGE, ro), 0);
+    CHECK_EQ(rl_orbis_map_fixed(META, RL_ORBIS_PAGE, ro), 0);
+    CHECK_EQ(rl_orbis_map_fixed(TEXELS, 65536, ro), 0);
+    static const uint32_t ps_key[] = { 0xbf810000 }, vs_key[] = { 0xbf800000, 0xbf810000 };
+    memcpy(g_mem + (PS - BASE) / 4, ps_key, sizeof ps_key);
+    memcpy(g_mem + (VS - BASE) / 4, vs_key, sizeof vs_key);
+    rl_orbis_graphics rows[] = {
+        { .code = ps_key, .code_bytes = sizeof ps_key, .spv = mip_lifted_frag, .spv_bytes = sizeof mip_lifted_frag,
+          .stage = 1, .user_sgprs = 5, .rsrc1_mode = 0xC0000, .ps_input_addr = 2, .color_format = 4, .wave_size = 64,
+          .dx10_clamp_key = 1, .param_channels = { 0x3F },
+          .requirements = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_COMBINED_SAMPLER |
+                          RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1 },
+        { .code = vs_key, .code_bytes = sizeof vs_key, .spv = mip_diagonal_vert, .spv_bytes = sizeof mip_diagonal_vert,
+          .stage = 2, .user_sgprs = 1, .wave_size = 32, .param_channels = { 0x3F },
+          .rect_param_spv = mip_diagonal_vert, .rect_param_spv_bytes = sizeof mip_diagonal_vert,
+          .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | (1u << 8) },
+    };
+    const rl_orbis_indirect recipe = { .version = 4, .sampler_vsharp = { 0, 4, 2, 8 } };
+    const rl_orbis_program program = { .gfx10 = true, .graphics = rows, .graphics_count = 2, .indirect = &recipe, .indirect_count = 1 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->ordered_memory = true;
+    p->read = read_mem;
+    p->write = rectangle_write;
+    static const struct { unsigned reg, value; } registers[] = {
+        { 0x2C08, PS >> 8 }, { 0x2C0A, 0xC0000 }, { 0x2C0B, 10 }, { 0x2C0C, DESC + 0x100 }, { 0x2C0D, 0 },
+        { 0x2C0E, DESC + 4 }, { 0x2C0F, 0 }, { 0x2C10, 1 },
+        { 0x2CC8, VS >> 8 }, { 0x2C8A, 3u << 29 }, { 0x2C8B, (3u << 16) | 2 }, { 0x2C8C, 0x3F800000 },
+        { 0xA000, 0 }, { 0xA019, 0 }, { 0xA08F, 15 }, { 0xA191, 0 }, { 0xA192, 1 }, { 0xA1B1, 2 },
+        { 0xA1B3, 2 }, { 0xA1B4, 2 }, { 0xA1B6, 2 }, { 0xA1B8, 1u << 24 }, { 0xA1C2, 1 },
+        { 0xA1C3, 4 }, { 0xA1C4, 0 }, { 0xA1C5, 4 }, { 0xA1FF, 32 }, { 0xA200, 0 }, { 0xA201, 0 },
+        { 0xA203, 0x10 }, { 0xA207, 0 }, { 0xA212, 0 }, { 0xA291, 32 | (2 << 11) | (2 << 22) },
+        { 0xA292, 0 }, { 0xA293, 0 }, { 0xA2D3, 1 }, { 0xA2D5, 0x02402010 }, { 0xA2DC, 0 },
+        { 0xA2F8, 0 }, { 0xA31D, 0 }, { 0xC25B, 2 | (32 << 9) }, { 0xC263, 0 },
+    };
+    for (unsigned i = 0; i < sizeof registers / sizeof *registers; i++) {
+        unsigned reg = registers[i].reg;
+        rl_orbis_pm4_space space = reg >= 0xC000 ? RL_PM4_UCONFIG : reg >= 0xA000 ? RL_PM4_CONTEXT : RL_PM4_SH;
+        CHECK(rl_orbis_pm4_set(p, space, reg, &registers[i].value, 1));
+    }
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 },
+        .color[0] = { .image = { OUTPUT, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    uint32_t tex[] = { TEXELS >> 8, (3u << 30) | (56u << 20), (15u << 14) | 3u, 0x91B00FAC, 0, 0x700000, 0, 0 };
+    const uint32_t expected = 0xFF000030u;
+    for (unsigned i = 0; i < 65536 / 4; i++)
+        g_mem[(TEXELS - BASE) / 4 + i] = expected;
+    const rlvk_dev *device = rl_vkdev();
+    bool barycentric = false;
+    for (uint32_t i = 0; i < device->ndevice_exts; i++)
+        barycentric |= !strcmp(device->device_exts[i], "VK_KHR_fragment_shader_barycentric");
+    uint32_t vsharp[] = { META, 1u << 16, 48, 0x31014FACu };
+    const uint32_t samplers[] = { 7, 0, 0, 0, 1u << 27, 0, 0, 0, (1u << 27) | 18, 0, 0, 0 };
+    CHECK(rectangle_write(DESC + 0x100, vsharp, sizeof vsharp));
+    CHECK(rectangle_write(META, samplers, sizeof samplers));
+    CHECK(rectangle_write(DESC + 12, tex, sizeof tex));
+    memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+    rows[1].param_channels[0] = 0x38;
+    CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+    CHECK(strstr(p->error, "PARAM0 shader reads unexported components 0x7"));
+    for (unsigned pixel = 0; pixel < 1024; pixel++)
+        CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
+    rows[1].param_channels[0] = 0x3F;
+    p->error[0] = p->detail[0] = 0;
+    bool ok = rl_orbis_draw_catalog(&program, p, &packet, &draw);
+    if (ok != barycentric)
+        fprintf(stderr, "V# indexed sampler: %s\n", p->error);
+    CHECK(ok == barycentric);
+    if (!barycentric)
+        CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+    for (unsigned y = 0; y < 32; y++)
+        for (unsigned x = 0; x < 32; x++) {
+            bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+            CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x], barycentric && inside ? expected : 0x55555555u);
+        }
+    const uint32_t other = 0xFF000070u;
+    for (unsigned y = 0; y < 16; y++) {
+        for (unsigned x = 0; x < 16; x++) {
+            uint64_t offset;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, x, y, 0, &offset));
+            uint32_t value = x >= 8 ? other : expected;
+            CHECK(rectangle_write(TEXELS + offset, &value, sizeof value));
+        }
+    }
+    const uint32_t scale = 0x40000000u;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C8C, &scale, 1));
+    for (uint32_t slot = 1; slot <= 2; slot++) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C10, &slot, 1));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+        p->error[0] = p->detail[0] = 0;
+        CHECK(rl_orbis_draw_catalog(&program, p, &packet, &draw) == barycentric);
+        if (!barycentric)
+            CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+        for (unsigned y = 0; y < 32; y++) {
+            for (unsigned x = 0; x < 32; x++) {
+                bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+                bool high = slot == 1 ? (x & 4) != 0 : x >= 12;
+                CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x],
+                         barycentric && inside ? (high ? other : expected) : 0x55555555u);
+            }
+        }
+    }
+    const struct { uint32_t root, index, stride, count, format; const char *stop; } invalid[] = {
+        { 3, 1, 1, 32, 0x31014FACu, "sampler V# address or alignment" },
+        { DESC + 0x100, 1, 1, 31, 0x31014FACu, "sampler V# index outside buffer" },
+        { DESC + 0x100, 1, 1, 32, 0x31014FADu, "OOB_SELECT=3 SWIZZLE=0 WORD3=0x31014fad" },
+        { DESC + 0x100, 1, 0x4001, 32, 0x31014FACu, "OOB_SELECT=3 SWIZZLE=1 WORD3=0x31014fac" },
+        { DESC + 0x100, 0, 1, 32, 0x31014FACu, "unsupported sampler CLAMP_X" },
+        { DESC + 0x100, UINT32_MAX, 1, 32, 0x31014FACu, "sampler V# index outside buffer" },
+    };
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; i++) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, &invalid[i].root, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C10, &invalid[i].index, 1));
+        vsharp[1] = invalid[i].stride << 16;
+        vsharp[2] = invalid[i].count;
+        vsharp[3] = invalid[i].format;
+        CHECK(rectangle_write(DESC + 0x100, vsharp, sizeof vsharp));
+        memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+        if (!strstr(p->error, invalid[i].stop))
+            fprintf(stderr, "V# indexed sampler refusal %u: %s\n", i, p->error);
+        CHECK(strstr(p->error, invalid[i].stop));
+        for (unsigned pixel = 0; pixel < 1024; pixel++)
+            CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);
+    }
+    fprintf(stderr, "V# indexed sampler: %s on %s\n",
+            barycentric ? "256 exact pixels" : "named barycentric refusal and unchanged target", device->name);
+    rl_orbis_pm4_free(p);
+}

@@ -549,18 +549,20 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
-        bool inline_multi = false;
+        bool inline_multi = false, inline_indexed = false;
         if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
             const rl_orbis_graphics *v = pair->pixel;
             for (size_t i = 0; program->indirect && i < program->indirect_count; i++) {
                 const rl_orbis_indirect *entry = &program->indirect[i];
-                if (entry->row < program->graphics_count && &program->graphics[entry->row] == v && entry->version == 3)
-                    inline_multi = true;
+                if (entry->row < program->graphics_count && &program->graphics[entry->row] == v) {
+                    inline_multi |= entry->version == 3;
+                    inline_indexed |= entry->version == 4;
+                }
             }
             const uint32_t source = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
                                     RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
             if (ps != (source | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) ||
-                !param || v->user_sgprs != 2 || v->wave_size != 64 ||
+                !param || v->user_sgprs != (inline_indexed ? 5u : 2u) || v->wave_size != 64 ||
                 (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != 2 || v->color_format != 4 ||
                 v->param_channels[0] != (inline_multi ? 0xFFu : 0x3Fu) || v->param_channels[1] ||
                 v->param_channels[2] || v->param_channels[3] ||

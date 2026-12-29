@@ -1018,6 +1018,7 @@ static void triangle_mip_pixels(bool lifted)
 }
 
 #include "inline_surface_test.inc"
+#include "vsharp_sampler_test.inc"
 
 TEST(pm4_gfx10_triangle_mips_smooth)
 {
