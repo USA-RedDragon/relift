@@ -1627,6 +1627,95 @@ fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
     assert!(error.contains("NGG GLOBAL load form"), "{error}");
 }
 
+fn global_position_mad(dst: u32, a: u32, b: u32, c: u32) -> [u32; 2] {
+    [0xd541_0000 | dst, a | (b << 9) | (c << 18)]
+}
+
+fn global_position_mac(dst: u32, a: u32, b: u32) -> u32 {
+    0x3e00_0000 | (dst << 17) | (b << 9) | a
+}
+
+#[test]
+fn ngg_global_vector_arithmetic_feeds_position_and_parameter_exports() {
+    use relift_gpu_amdgpu::Decode;
+
+    let mut words = indexed_global_program();
+    let mad = global_position_mad(16, 272, 278, 128);
+    let mac = global_position_mac(16, 128, 23);
+    assert_eq!(super::Isa::Ps5.decode(&mad).unwrap().name(), "V_MAD_F32");
+    assert_eq!(super::Isa::Ps5.decode(&[mac]).unwrap().name(), "V_MAC_F32");
+    assert_eq!(words[132], 0xf800_08cf);
+    words[133] = 0x1312_1110;
+    words.splice(
+        134..134,
+        global_position_mad(22, 278, 279, 128)
+            .into_iter()
+            .chain([global_position_mac(22, 128, 23)]),
+    );
+    words.splice(132..132, mad.into_iter().chain([mac]));
+    let catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+}
+
+#[test]
+fn ngg_global_lower_reuses_ordinary_vector_addition() {
+    use relift_gpu_amdgpu::Decode;
+
+    let words = indexed_global_program();
+    let (table, mut program) = super::tables::normalize(&words, 8).unwrap();
+    let pos = program
+        .iter()
+        .position(|i| i.raw[0] == 0xf800_08cf)
+        .unwrap();
+    let add = super::Isa::Ps5.decode(&[0x0628_2f16]).unwrap();
+    assert_eq!(add.name(), "V_ADD_F32");
+    program.insert(pos + 1, add);
+    let mut options = super::Options::graphics(super::Stage::Geometry, 8, 0);
+    options.float_mode = 0xc0;
+    relift_gpu_amdgpu::lower::lower_ngg_global_rows(&program, &options, table.count, true).unwrap();
+}
+
+#[test]
+fn ngg_global_arithmetic_rejects_unavailable_operands_and_nonvector_effects() {
+    use relift_gpu_amdgpu::Decode;
+
+    let words = indexed_global_program();
+    let (table, program) = super::tables::normalize(&words, 8).unwrap();
+    let at = |word| program.iter().position(|i| i.raw[0] == word).unwrap();
+    let pos = at(0xf800_08cf);
+    let load = at(0xdc38_8000);
+    let exec = at(words[13]);
+    let cases: [(usize, &[u32], &str); 6] = [
+        (pos, &global_position_mad(16, 511, 278, 128), "V_MAD_F32"),
+        (
+            load + 1,
+            &global_position_mad(16, 272, 278, 128),
+            "V_MAD_F32",
+        ),
+        (
+            load + 1,
+            &global_position_mad(22, 272, 273, 128),
+            "V_MAD_F32",
+        ),
+        (pos, &[global_position_mac(255, 128, 23)], "V_MAC_F32"),
+        (exec, &global_position_mad(16, 128, 128, 128), "V_MAD_F32"),
+        (pos + 1, &[0xd70f_6a10, 0x0002_2d10], "V_ADD_CO_U32"),
+    ];
+    let mut options = super::Options::graphics(super::Stage::Geometry, 8, 0);
+    options.float_mode = 0xc0;
+    for (at, op, name) in cases {
+        let i = super::Isa::Ps5.decode(op).unwrap();
+        assert_eq!(i.name(), name);
+        let mut edited = program.clone();
+        edited.insert(at, i);
+        let fail =
+            relift_gpu_amdgpu::lower::lower_ngg_global_rows(&edited, &options, table.count, true)
+                .expect_err("unsafe GLOBAL arithmetic must be refused");
+        assert!(fail.to_string().contains(name), "{at}: {fail}");
+    }
+}
+
 #[test]
 fn ngg_table_parameter_from_indexed_global() {
     use relift_gpu_amdgpu::Decode;

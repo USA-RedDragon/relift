@@ -177,6 +177,9 @@ pub(super) fn lower(
     let mut selection = formatted::IndexSelection::default();
     let mut matrix = matrix::Matrix::default();
     let mut global_rows = global::Rows::new();
+    let last_global = global
+        .then(|| p.iter().rposition(|i| i.name() == "GLOBAL_LOAD_DWORDX4"))
+        .flatten();
     for (n, i) in p.iter().enumerate() {
         if n < skip {
             continue;
@@ -191,6 +194,15 @@ pub(super) fn lower(
                 }
                 continue;
             }
+        }
+        if wave.vertices
+            && packed == Some(slot)
+            && last_global.is_some_and(|last| last < n)
+            && let Some(dst) = global::arithmetic_destination(i, &reads, &defined)
+        {
+            defined[dst] = true;
+            vertex.push(*i);
+            continue;
         }
         if o.user_sgprs != 0 && wave.vertices && !wave.position && !projected {
             if reads.window.is_none() {
