@@ -269,6 +269,12 @@ Coordinate changes in NVN2 and its services first. The Switch entries above cove
 - Read first: Pan Docs on serial and infrared; agree on a transport first.
 - Verify: two headless programs exchange bytes using internal and external clocks, then still pass the public serial test ROMs.
 
+#### TAC enable and clock-select edges by model (console measurement)
+
+- Open: [Pan Docs](https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Timer_Obscure_Behaviour.md#relation-between-timer-and-divider-register) says that disabling TAC with the selected divider bit high ticks TIMA on monochrome models but not on CGB. [AntonioND's CGB test notes](https://github.com/AntonioND/gbc-hw-tests/blob/631e60000c885154a8526df0b148847f9c34ce42/timers/tac_set_everything/GBC_1.txt) give the DMG rule for this case. The accompanying SRAM captures agree on all 4,096 enabled-to-disabled cells at normal speed across DMG, Pocket, two CGB units and two AGB units. The color units also agree with one another at double speed. Exact CGB revisions are not identified by these captures.
+- Observed in Relift: an authored cartridge seeded TIMA to `0x34` and wrote TAC `0x07` then `0x03` before the next natural timer tick. The low-divider-bit control left TIMA unchanged. With the selected bit high, TIMA read `0x35` on DMG, SGB, SGB2, CGB0, CGB and CGB-E in both dev and release. This is a lifted observation, not a new hardware measurement. The device model stays unchanged.
+- Verify: run the full TAC enable/disable and clock-select matrix at both speeds on revision-identified hardware before closing the timer headings. The two published CGB captures disagree in 111 normal-speed and 112 double-speed disabled-to-enabled cells. The two AGB captures disagree in 640 and 638 such cells, respectively, and in 16 enabled-to-enabled cells at each speed. Record the TAC pair, divider phase, TIMA seed and IRQ result for each disagreement; do not generalize a single console's behavior.
+
 #### Game Boy OAM tail `$FEA0–$FEFF` by revision (console measurement)
 
 - [Pan Docs](https://gbdev.io/pandocs/Memory_Map.html#fea0feff-range) documents monochrome zero when accessible, blocked reads and corruption, and repeated address nibbles on CGB-E and AGB. It does not specify the RAM decode and mask for each CGB revision 0–D. The pinned `gbc-hw-tests/memory/oam_echo_ram_*` captures provide CGB-E and AGB reference bytes, not a substitute for early-CGB captures.
