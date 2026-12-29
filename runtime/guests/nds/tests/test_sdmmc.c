@@ -210,6 +210,34 @@ static void emmc_init(ndst *t)
     cmd(t, 7, 1u << 16);
 }
 
+TEST(sd_physical_v2_00_sec_4_10_1_table_4_35_card_status_lifetimes)
+{
+    enum { CURRENT_STATE_SX_B = 15u << 9, READY_SX_A = 1u << 8, ILLEGAL_ER_B = 1u << 22, ERROR_ERX_C = 1u << 19 };
+    ndst *t = machine(true);
+    ramdev *disk = ram(8192, false);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &disk->b), 0);
+    sd_init(t);
+    const unsigned rca = 1u << 16, standby = 3u << 9, transfer = 4u << 9 | READY_SX_A;
+    const unsigned mask = CURRENT_STATE_SX_B | READY_SX_A | ILLEGAL_ER_B | ERROR_ERX_C;
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK_EQ(cmd(t, 0x40D, rca) & RESPEND, RESPEND);
+        CHECK_EQ(resp(t, 0) & mask, transfer);
+    }
+    disk->fail_read = true;
+    CHECK_EQ(cmd(t, 17, 0) & (RESPEND | RXRDY), RESPEND);
+    CHECK_EQ(resp(t, 0) & mask, transfer);
+    cmd(t, 0x507, 0);
+    CHECK_EQ(cmd(t, 0x410, 512) & CMDTIMEOUT, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, rca) & RESPEND, RESPEND);
+    CHECK_EQ(resp(t, 0) & mask, standby | ILLEGAL_ER_B | ERROR_ERX_C);
+    CHECK_EQ(cmd(t, 0x40D, rca) & RESPEND, RESPEND);
+    CHECK_EQ(resp(t, 0) & mask, standby);
+    CHECK_EQ(cmd(t, 0x410, 512) & CMDTIMEOUT, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x609, rca) & RESPEND, RESPEND);
+    CHECK_EQ(cmd(t, 0x40D, rca) & RESPEND, RESPEND);
+    CHECK_EQ(resp(t, 0) & mask, standby);
+}
+
 TEST(sdsc_cmd16_limits_reads_to_the_card_block_length)
 {
     ndst *t = machine(true);

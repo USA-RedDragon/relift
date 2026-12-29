@@ -31,6 +31,11 @@ fn lifted_arm7_walks_sd_fat_and_reads_updated_second_cluster_after_reopen() {
         0x0210_0048,
         0x0210_004C,
         0x0210_0050,
+        0x0210_0054,
+        0x0210_0058,
+        0x0210_005C,
+        0x0210_0060,
+        0x0210_0064,
     ];
     let (project, cache) = dsi_project_configure(
         root,
@@ -92,7 +97,12 @@ fn lifted_arm7_walks_sd_fat_and_reads_updated_second_cluster_after_reopen() {
                 0x2255_9988,
                 expected_before,
                 0xDEAD_BEEF,
-                0x1122_3399
+                0x1122_3399,
+                0x0040_0600,
+                0x0600,
+                0x2000_0900,
+                0x0900,
+                0x0900,
             ],
             "{stdout}{stderr}"
         );

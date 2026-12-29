@@ -52,6 +52,23 @@ static int sector(u32 lba, int write)
     return poll(4) != 0;
 }
 
+static int sd_physical_v2_00_sec_4_10_1_table_4_35(u32 rca)
+{
+    if (command(0x410, 512, 1) || !(R32(SD(0x1c)) & (1u << 22))) return 0;
+    if (!command(0x40d, rca, 1)) return 0;
+    OUT[5] = R32(SD(0xc));
+    if (command(0x410, 512, 1) || !(R32(SD(0x1c)) & (1u << 22))) return 0;
+    if (!command(0x609, rca, 1) || !command(0x40d, rca, 1)) return 0;
+    OUT[6] = R32(SD(0xc));
+    if (!command(0x507, rca, 1) || !command(0x410, 513, 1)) return 0;
+    OUT[7] = R32(SD(0xc));
+    for (unsigned i = 8; i < 10; ++i) {
+        if (!command(0x40d, rca, 1)) return 0;
+        OUT[i] = R32(SD(0xc));
+    }
+    return 1;
+}
+
 static unsigned probe(void)
 {
     R16(SD(2)) = 0x400;
@@ -64,7 +81,8 @@ static unsigned probe(void)
     if ((R32(SD(0xc)) >> 30) != 3) return 0x14;
     if (!command(2, 0, 1)) return 0x15;
     if (!command(3, 0, 1)) return 0x16;
-    if (!command(7, R32(SD(0xc)) & 0xffff0000u, 1) || !sector(0, 0) ||
+    if (!sd_physical_v2_00_sec_4_10_1_table_4_35(R32(SD(0xc)) & 0xffff0000u)) return 0x17;
+    if (!sector(0, 0) ||
         le16(510) != 0xaa55 || BUF[450] != 0x0c) return 2;
     u32 part = le32(454);
     if (!part || !sector(part, 0) || le16(510) != 0xaa55 || le16(11) != 512) return 3;
@@ -102,7 +120,7 @@ static unsigned probe(void)
 
 __attribute__((section(".text.start"), noreturn)) void _start(void)
 {
-    for (unsigned i = 0; i < 5; ++i) OUT[i] = 0;
+    for (unsigned i = 0; i < 10; ++i) OUT[i] = 0;
     OUT[0] = 0x51000000u | probe();
     R16(0x040001c0) = 0x8800;
     R16(0x040001c2) = 0;

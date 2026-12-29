@@ -46,6 +46,8 @@ enum {
     CSR_WP = 1u << 26,
     CSR_ILLEGAL = 1u << 22,
     CSR_ERROR = 1u << 19,
+    CSR_SD_CLEAR_ON_REPORT = CSR_OUT_OF_RANGE | CSR_ADDRESS | CSR_BLOCK_LEN | CSR_WP | CSR_ERROR,
+    CSR_SD_R6_REPORTED = 0x00C81FFFu,
     CSR_READY = 1u << 8,
     CSR_APP = 1u << 5,
     SD_RCA = 0x0001,
@@ -251,12 +253,14 @@ static uint32_t ocr(const nds_sdcard *c)
     return c->ready ? v | 0x80000000u : v;
 }
 
-static uint32_t csr(nds_sdcard *c)
+static uint32_t csr_report(nds_sdcard *c, uint32_t reported)
 {
     uint32_t v = c->errors | (uint32_t)c->state << 9 | (c->state == ST_TRAN || c->state == ST_RCV ? CSR_READY : 0) | (c->app ? CSR_APP : 0);
-    c->errors = 0;
+    c->errors &= c->mmc ? 0u : ~(reported & CSR_SD_CLEAR_ON_REPORT);
     return v;
 }
+
+static uint32_t csr(nds_sdcard *c) { return csr_report(c, UINT32_MAX); }
 
 /** @brief A 32-bit response: the older ones move up (GBATEK: bits 127-32 hold older responses). */
 static void resp32(nds_sdmmc *s, uint32_t v)
@@ -344,7 +348,7 @@ static void cancel_transfer(rl_nds *m, unsigned n)
 }
 
 /** @brief Runs command idx (an ACMD after APP_CMD) on card n; sets the response and the data transfer. */
-static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
+static void dispatch_card_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
 {
     nds_sdmmc *s = sd(m);
     nds_sdcard *c = &s->card[n];
@@ -443,7 +447,7 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             resp32(s, csr(c));
             c->rca = (uint16_t)(arg >> 16);
         } else {
-            uint32_t v = csr(c);
+            uint32_t v = csr_report(c, CSR_SD_R6_REPORTED);
             c->rca = SD_RCA;
             resp32(s, (uint32_t)c->rca << 16 | ((v >> 8) & 0x8000) | ((v >> 8) & 0x4000) | ((v >> 6) & 0x2000) | (v & 0x1FFF));
         }
@@ -480,7 +484,11 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             c->state = ST_STBY;
         } else if (c->state == ST_PRG) {
             c->state = ST_DIS;
+        } else {
+            return;
         }
+        if (!c->mmc)
+            c->errors &= ~(uint32_t)CSR_ILLEGAL;
         return;
     case 8:
         if (c->mmc) {
@@ -556,7 +564,7 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         if (!access_error && !rd && c->dev->readonly)
             access_error = CSR_WP;
         c->errors |= access_error;
-        uint32_t errs = c->errors;
+        uint32_t errs = c->mmc ? c->errors : access_error;
         resp32(s, csr(c));
         if (errs & (CSR_OUT_OF_RANGE | CSR_ADDRESS | CSR_BLOCK_LEN | CSR_WP))
             return;
@@ -581,6 +589,14 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
     }
     c->errors |= CSR_ILLEGAL;
     s->rkind = R_TIMEOUT;
+}
+
+static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
+{
+    nds_sdmmc *s = sd(m);
+    dispatch_card_cmd(m, n, idx, arg);
+    if (!s->card[n].mmc && s->rkind != R_TIMEOUT)
+        s->card[n].errors &= ~(uint32_t)CSR_ILLEGAL;
 }
 
 /** @brief Publishes the next block in the FIFO only if the backend supplied it. */
