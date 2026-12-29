@@ -81,3 +81,6 @@
 "apu-frame-envelope-edges.gbc" = 66
 "apu-transient-ss.gbc" = 121
 "apu-transient-ds.gbc" = 136
+"apu-wave-active-dmg.gb" = 35
+"apu-wave-active-cgb.gbc" = 35
+"apu-wave-active-agb.gbc" = 90

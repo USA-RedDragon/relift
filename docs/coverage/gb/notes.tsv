@@ -81,7 +81,7 @@ registers	partial	0xFF53	Lifted GDMA verifies read-as-FF and physical VRAM addre
 registers	partial	0xFF6C	No renderer consumer of $FF6C found at this pin; add same overlapping OBJ pair under both bit-0 settings once wired, plus access/read-mask checks.
 modes	partial	apu.ch1	Sweep, envelope, duty, period, retrigger covered; add negate-clear/overflow and live-envelope revision matrix.
 modes	partial	apu.ch2	Period, duty, retrigger and envelope covered; add edge-aligned length enable and live-envelope revision matrix.
-modes	partial	apu.ch3	Add distinct 16-byte DMG/CGB active access/aliasing matrix and DMG retrigger collision timing.
+modes	partial	apu.ch3	All 16 active read/write addresses tested at two settled playback positions, with blocked DMG/AGB controls; exact DMG fetch aperture and collision phases remain open.
 modes	partial	apu.ch4	Add hardware oracle for width-switch lockup/recovery and DMG delayed retrigger.
 modes	partial	apu.frame	Lifted length, sweep and envelope edge cadence tested at both speeds; hardware evidence is still needed for the double-speed NR52 transient after a DIV reset.
 modes	partial	apu.power	Master state and four flags exercised; NR50 per-side gain/VIN and full NR51 stereo routing matrix are not proven; VIN has no source.

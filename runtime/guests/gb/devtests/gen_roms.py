@@ -2631,7 +2631,64 @@ def apu_frame_transient(double):
     return cartridge([(0x150, code + PASS), *failures], cgb=True)
 
 
+def apu_wave_active_aperture(cgb, agb):
+    """Read and write all CPU wave-RAM addresses at two stable playback positions."""
+    fails = []
+
+    def expect(value):
+        slot = 0x6000 + 8 * len(fails)
+        compare = bytes([0xB9]) if value is None else bytes([0xFE, value])
+        message = bytes([0x47]) if value is None else bytes([0x47, 0x0E, value])
+        fails.append((slot, message + bytes.fromhex('40 18 fe')))
+        return compare + bytes([0xC2, slot & 255, slot >> 8])
+
+    def hold(mcycles):
+        out = bytearray()
+        while mcycles >= 5:
+            count = min(255, (mcycles - 1) // 4)
+            out.extend((0x06, count, 0x05, 0x20, 0xFD))
+            mcycles -= 4 * count + 1
+        return bytes(out) + bytes(mcycles)
+
+    def call(addr):
+        return bytes([0xCD, addr & 255, addr >> 8])
+
+    initial = tuple(0x10 + 7 * i for i in range(16))
+    base = 0xFF30
+    aperture = cgb and not agb
+    dac_off = write(0xFF1A, 0)
+    init = dac_off + b''.join(write(base + i, value) for i, value in enumerate(initial))
+    go = (write(0xFF1A, 0x80) + write(0xFF1C, 0x20) + write(0xFF1D, 0) + write(0xFF1E, 0x80))
+    code = bytes.fromhex('f3 31 fe df') + write(0xFFFF, 0) + write(0xFF26, 0x80)
+    code += call(0x4000) + bytes.fromhex('16 01 1e 00')
+    for i, value in enumerate(initial):
+        code += load(base + i) + expect(value)
+    subroutines = [(0x4000, init + bytes([0xC9]))]
+    for pos in (0, 5):
+        start = 0x4100 + pos * 0x100
+        verify = start + 0x80
+        settle = hold(256 + 2048 * pos)
+        subroutines.append((start, call(0x4000) + go + settle + bytes([0xC9])))
+        after = bytearray()
+        for j, value in enumerate(initial):
+            after += load(base + j) + expect(None if aperture and j == pos else value)
+        subroutines.append((verify, bytes(after) + bytes([0xC9])))
+        code += call(start) + bytes([0x16, 2, 0x1E, pos])
+        code += bytes.fromhex('f0 26 e6 04') + expect(4)
+        for i in range(16):
+            code += bytes([0x16, 3 + pos, 0x1E, i]) + load(base + i) + expect(initial[pos] if aperture else 0xFF)
+        for i in range(16):
+            payload = 0xA0 + i
+            code += call(start) + write(base + i, payload) + dac_off
+            code += bytes([0x0E, payload, 0x16, 16 + pos, 0x1E, i]) + call(verify)
+    assert 0x150 + len(code) + len(PASS) < 0x4000
+    return cartridge([(0x150, code + PASS), *subroutines, *fails], cgb=cgb)
+
+
 ROMS = {
+    "apu-wave-active-dmg.gb": lambda: apu_wave_active_aperture(False, False),
+    "apu-wave-active-cgb.gbc": lambda: apu_wave_active_aperture(True, False),
+    "apu-wave-active-agb.gbc": lambda: apu_wave_active_aperture(True, True),
     "apu-frame-edges.gb": lambda: apu_frame_edge_matrix(False),
     "apu-frame-edges.gbc": lambda: apu_frame_edge_matrix(True),
     "apu-frame-envelope-edges.gbc": apu_frame_envelope_edges,
