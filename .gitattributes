@@ -66,6 +66,7 @@ relift/licenses/runtime-NOTICES -text whitespace=-blank-at-eol linguist-generate
 launcher/licenses/verbatimfonttexts/*.txt -text
 runtime/core/asr_data.h linguist-generated
 runtime/third_party/** linguist-vendored
+runtime/third_party/libatrac9/** whitespace=-blank-at-eol,-blank-at-eof
 runtime/third_party/libuv/src/win/udp.c whitespace=-blank-at-eol
 vendor/** linguist-vendored
 gpus/xenos/vendor/** linguist-vendored
