@@ -588,6 +588,40 @@ static int file_get_priority(ctr_call *k)
 
 static int file_open_view(ctr_call *k);
 
+static int file_get_available(ctr_call *k)
+{
+    if (k->cmd[0] != 0x0C010100u)
+        return ctr_unsupported(k, "GetAvailable request layout");
+    fs_file *f = k->s->state;
+    if (!f || f->fd < 0 || f->bounded || !f->romfs || f->base)
+        return ctr_unsupported(k, "GetAvailable requires an open RomFS file without a subfile view");
+    uint64_t at = u64_of(k->cmd + 1), requested = u64_of(k->cmd + 3);
+    if (!requested || requested > UINT32_MAX)
+        return ctr_unsupported(k, "GetAvailable request size outside the supported range");
+    struct stat st;
+    if (fstat(f->fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0)
+        return ctr_unsupported(k, "GetAvailable backing file size unavailable");
+    uint64_t size = (uint64_t)st.st_size;
+    if (at >= size)
+        return ctr_unsupported(k, "GetAvailable offset at or beyond end of file");
+    uint64_t available = size - at;
+    if (available > requested)
+        available = requested;
+    uint8_t buf[0x4000];
+    uint64_t done = 0;
+    while (done < available) {
+        size_t want = available - done < sizeof buf ? (size_t)(available - done) : sizeof buf;
+        ssize_t got = pread(f->fd, buf, want, (off_t)(at + done));
+        if (got <= 0)
+            return ctr_unsupported(k, "GetAvailable backing file read failed or ended early");
+        done += (uint64_t)got;
+    }
+    k->cmd[2] = (uint32_t)done;
+    k->cmd[3] = (uint32_t)(done >> 32);
+    return ctr_reply(k, CTR_OK, 3);
+}
+
+/// coverage: 3ds/ipc fs:USER:File:0x0C01
 /// coverage: 3ds/ipc fs:USER:File:0x0801 fs:USER:File:0x080C fs:USER:File:0x0802 fs:USER:File:0x0803 fs:USER:File:0x0804 fs:USER:File:0x0805 fs:USER:File:0x0806 fs:USER:File:0x0808 fs:USER:File:0x0809 fs:USER:File:0x080A fs:USER:File:0x080B
 static const ctr_cmd file_cmds[] = {
     { 0x0801, "OpenSubFile", file_open_view },        { 0x0802, "Read", file_read },
@@ -596,6 +630,7 @@ static const ctr_cmd file_cmds[] = {
     { 0x0807, "SetAttributes", NULL },      { 0x0808, "Close", file_close },
     { 0x0809, "Flush", file_flush },        { 0x080A, "SetPriority", file_set_priority },
     { 0x080B, "GetPriority", file_get_priority }, { 0x080C, "OpenLinkFile", file_open_view },
+    { 0x0C01, "GetAvailable", file_get_available },
 };
 
 CTR_SERVICE_TABLE(file, file_cmds)
