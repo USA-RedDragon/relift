@@ -336,6 +336,9 @@ runtime/guests/sms/tests/machine_test.c	coverage-test	sms/modes	vdp.clock
 runtime/guests/sms/tests/test_frame_pacing.c	coverage-test	sms/modes	vdp.clock
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.mode4.features
 runtime/guests/sms/tests/vdp_test.c	coverage-test	sms/modes	vdp.mode4.features
+runtime/guests/sms/run/run.c	coverage	sms/modes	cpu.vectors
+cpus/z80/sail/z80.sail	coverage	sms/modes	cpu.vectors
+relift/tests/e2e_sms_vectors.rs	coverage-test	sms/modes	cpu.vectors
 runtime/guests/sms/vdp.c	coverage	sms/modes	vdp.palette.updates vdp.palette.legacy vdp.palette.legacy.sms
 runtime/guests/sms/tms9918.c	coverage	sms/modes	vdp.palette.legacy vdp.palette.legacy.sg1000
 runtime/guests/sms/tests/machine_test.c	coverage-test	sms/modes	vdp.palette.nonlinear vdp.palette.updates vdp.palette.legacy vdp.palette.legacy.sms vdp.palette.legacy.sg1000
