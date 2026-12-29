@@ -1,3 +1,4 @@
+#include <relift/format_f64.h>
 #include <limits.h>
 #include <stdatomic.h>
 
@@ -6,7 +7,7 @@ typedef struct format_state {
     rl_orbis_call *call;
     guest_string format;
     uint64_t cursor, dst, capacity, used, spilled;
-    unsigned gp;
+    unsigned gp, fp;
 } format_state;
 
 typedef struct format_spec {
@@ -183,6 +184,29 @@ static void format_integer(format_state *f, format_spec s)
     format_field(f, s, prefix, digits + sizeof digits - n, 0, n, zeroes);
 }
 
+static void format_binary64(format_state *f, format_spec s)
+{
+    rl_ctx *c = f->call->c;
+    unsigned count = c ? (uint8_t)c->r[RL_X64_RAX] : 0;
+    if (count > 8 || (f->fp < 8 && f->fp >= count))
+        rl_orbis_stop("orbis-libc", "%s: invalid vector argument count", f->name);
+    uint64_t bits = f->fp < 8 ? (uint64_t)c->xmm[f->fp++] : format_stack(f);
+    char text[RL_FORMAT_F64_CAPACITY], prefix[4] = {0};
+    int n = rl_format_f64(text, sizeof text, bits, s.letter, s.precision, s.alternate);
+    if (n < 0 || (size_t)n >= sizeof text)
+        rl_orbis_stop("orbis-libc", "%s: unsupported floating precision", f->name);
+    unsigned skip = text[0] == '-', lead = 0;
+    if (skip || s.plus || s.space)
+        prefix[lead++] = skip ? '-' : s.plus ? '+' : ' ';
+    if (text[skip] == '0' && (text[skip + 1] == 'x' || text[skip + 1] == 'X')) {
+        prefix[lead++] = text[skip++];
+        prefix[lead] = text[skip++];
+    }
+    if (((bits >> 52) & 2047) == 2047)
+        s.zero = false;
+    format_field(f, s, prefix, text + skip, 0, (size_t)n - skip, 0);
+}
+
 static uint64_t format_run(rl_orbis_call *k, bool console)
 {
     format_state f = { .name = console ? "printf" : "snprintf", .call = k, .gp = console ? 1 : 3,
@@ -202,6 +226,8 @@ static uint64_t format_run(rl_orbis_call *k, bool console)
         format_spec s = format_parse(&f);
         if (strchr("diuoxXp", s.letter)) {
             format_integer(&f, s);
+        } else if (strchr("fFeEgGaA", s.letter)) {
+            format_binary64(&f, s);
         } else if (s.letter == 's') {
             uint64_t address = format_word(&f);
             uint64_t n = length(f.name, address, s.precision < 0 ? (uint64_t)INT_MAX + 1 : (uint64_t)s.precision);

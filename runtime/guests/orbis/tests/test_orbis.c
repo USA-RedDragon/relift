@@ -11233,7 +11233,7 @@ static unsigned format_case;
 static uint64_t format_entry(rl_ctx *c, uint8_t *mem)
 {
     const char *formats[] = { "%d,%u,%d,%lld", "%d,%u,%d,%lld", "SENSITIVE%n", "SENSITIVE%ls", "SENSITIVE%Lf", "SENSITIVE%Q" };
-    const char *s = formats[format_case];
+    const char *s = format_case == 6 ? "%+010a,%d,%d,%d,%lld" : formats[format_case];
     uint64_t saved = c->r[RL_X64_RSP], pc = rl_orbis_ld64(SLOTS), sp = DATA + (format_case == 1 ? 0x3ff8 : 0x208);
     uint64_t frame[] = { CODE + 4, UINT64_C(0x100000001), 77 };
     uint64_t check[3];
@@ -11250,10 +11250,15 @@ static uint64_t format_entry(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RCX] = 1;
     c->r[RL_X64_R8] = 2;
     c->r[RL_X64_R9] = 3;
-    const char expected[] = "1,2,3,4294967297";
-    if (call(c, mem) != frame[0] || c->r[RL_X64_RSP] != sp + 8 || c->r[RL_X64_RAX] != sizeof expected - 1 ||
+    const char *expected = "1,2,3,4294967297";
+    if (format_case == 6) {
+        c->r[RL_X64_RAX] = 1;
+        c->xmm[0] = UINT64_C(0x3ff0000000000000);
+        expected = "+0x0001p+0,1,2,3,4294967297";
+    }
+    if (call(c, mem) != frame[0] || c->r[RL_X64_RSP] != sp + 8 || c->r[RL_X64_RAX] != strlen(expected) ||
         !rl_orbis_read(sp, check, sizeof check) || memcmp(check, frame, sizeof frame) ||
-        !rl_orbis_read(DATA + 256, out, sizeof out) || memcmp(out, expected, sizeof expected))
+        !rl_orbis_read(DATA + 256, out, sizeof out) || memcmp(out, expected, strlen(expected) + 1))
         return 95;
     c->r[RL_X64_RSP] = saved;
     c->r[RL_X64_RDI] = 43;
@@ -11283,6 +11288,9 @@ static int format_child(void *arg)
 
 TEST(orbis_snprintf_stack_arguments_follow_the_popped_return_address)
 {
+    unsigned mixed = 6;
+    char output[4096];
+    CHECK_EQ(in_child(format_child, &mixed, output, sizeof output), 43);
     const char *reason[] = { "", "stack", "conversion n", "conversion s", "conversion f", "conversion Q" };
     for (unsigned i = 0; i < sizeof reason / sizeof *reason; ++i) {
         char log[4096];
@@ -11466,6 +11474,33 @@ TEST(orbis_mspace_rejects_invalid_operations_without_guest_addresses_in_reasons)
     }
 }
 #endif
+
+TEST(orbis_snprintf_vector_and_word_cursors_share_one_overflow_area)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const char fmt[] = "%+08.2f,%d,%#.0F,%d,%.0e,%d,%.0E,%d,%.2g,%.2G,%a,%A,%.0f,%d";
+    const char want[] = "+0001.25,1,2.,2,3e+00,3,4E+00,4,5,6,0x1.cp+2,0X1P+3,10,5";
+    CHECK(rl_orbis_write(DATA, fmt, sizeof fmt));
+    uint64_t stack[] = { 4, UINT64_C(0x4023000000000000), 5 };
+    CHECK(rl_orbis_write(DATA + 256, stack, sizeof stack));
+    rl_ctx c = {0};
+    c.r[RL_X64_RSP] = DATA + 256;
+    c.r[RL_X64_RAX] = UINT64_C(0x12340008);
+    const double values[] = { 1.25, 2.5, 3, 4, 5, 6, 7, 8 };
+    for (size_t i = 0; i < 8; ++i) {
+        uint64_t bits;
+        memcpy(&bits, &values[i], sizeof bits);
+        c.xmm[i] = bits;
+    }
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x78b743c3a974fdb5));
+    CHECK(h != NULL);
+    rl_orbis_call k = { .c = &c, .mem = rl_orbis_mem(), .a = { DATA + 128, sizeof want, DATA, 1, 2, 3 } };
+    CHECK_EQ(h->fn(&k), sizeof want - 1);
+    char out[sizeof want];
+    CHECK(rl_orbis_read(DATA + 128, out, sizeof out));
+    CHECK(!memcmp(out, want, sizeof want));
+}
 
 TEST(orbis_webapi2_owns_offline_contexts_without_a_network)
 {
