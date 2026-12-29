@@ -1066,6 +1066,32 @@ static uint64_t handler_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+#ifndef _WIN32
+enum { KSEM_RESTART_HANDLER = CODE + 0x370 };
+static int64_t g_ksem_restart_destroy;
+static uint64_t g_ksem_restart_fd;
+
+static uint64_t ksem_restart_handler_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RAX] = 408;
+    c->r[RL_X64_RDI] = g_ksem_restart_fd;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK)
+        return rl_guest_fatal(c, "test", "ksem handler destroy did not return");
+    g_ksem_restart_destroy = c->cf ? -(int64_t)c->r[RL_X64_RAX] : (int64_t)c->r[RL_X64_RAX];
+    if (!g_ksem_restart_destroy) {
+        c->r[RL_X64_RAX] = 404;
+        c->r[RL_X64_RDI] = DATA + 0x140;
+        c->r[RL_X64_RSI] = 1;
+    } else {
+        c->r[RL_X64_RAX] = 401;
+        c->r[RL_X64_RDI] = g_ksem_restart_fd;
+    }
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+        return rl_guest_fatal(c, "test", "ksem handler could not publish a permit");
+    return pop64(c, mem);
+}
+#endif
+
 static uint64_t signal_sender_fn(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t sig = c->r[RL_X64_RDI];
@@ -2897,7 +2923,11 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x2c0, 8, 0, guard_probe_fn },
     { CODE + 0x2d0, 8, 0, apr_poll_data },
     { CODE + 0x2e0, 0x18, 0, posix_time_fn },
-    { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
+    { CODE + 0x300, 8, 0, handler_fn },
+#ifndef _WIN32
+    { KSEM_RESTART_HANDLER, 8, 0, ksem_restart_handler_fn },
+#endif
+    { CODE + 0x340, 8, 0, once_fn }, { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x3f0, 8, 0, timed_reader_fn },
@@ -8472,7 +8502,218 @@ TEST(orbis_ps5_raw_ksem_contract) { raw_ksem_contract(true); }
 TEST(orbis_ps4_raw_ksem_rejects_nonspecial_fd) { raw_ksem_rejects_nonspecial_fd(false); }
 TEST(orbis_ps5_raw_ksem_rejects_nonspecial_fd) { raw_ksem_rejects_nonspecial_fd(true); }
 
+static void raw_ksem_wait_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100;
+    CHECK(raw_io_result(404, p, 1, 0, 0, 0));
+    const uint64_t fd = rl_orbis_ld64(p);
+    CHECK(raw_io_result(402, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(403, fd, 0, 0, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(402, 1, 0, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(408, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(402, fd, 0, 0, 0, -RL_ORBIS_EINVAL));
+}
+
+static void raw_ksem_timedwait_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100;
+    const int64_t expired[2] = { 0, 0 }, invalid[2] = { 0, INT64_C(1000000000) };
+    CHECK(rl_orbis_write(p + 16, expired, sizeof expired));
+    CHECK(rl_orbis_write(p + 32, invalid, sizeof invalid));
+    CHECK(raw_io_result(404, p, 2, 0, 0, 0));
+    const uint64_t fd = rl_orbis_ld64(p);
+    CHECK(raw_io_result(441, fd, p + 16, 0, 0, 0));
+    CHECK(raw_io_result(441, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(441, fd, p + 16, 0, 0, -RL_ORBIS_ETIMEDOUT));
+    CHECK(raw_io_result(441, 1, UINT64_MAX, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(441, 1, p + 32, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(441, 1, p + 16, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(408, fd, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_raw_ksem_wait_contract) { raw_ksem_wait_contract(false); }
+TEST(orbis_ps5_raw_ksem_wait_contract) { raw_ksem_wait_contract(true); }
+TEST(orbis_ps4_raw_ksem_timedwait_contract) { raw_ksem_timedwait_contract(false); }
+TEST(orbis_ps5_raw_ksem_timedwait_contract) { raw_ksem_timedwait_contract(true); }
+
+static bool ksem_test_time_after(const uint64_t prev[2])
+{
+    const uint64_t start = rl_clock_ns();
+    do {
+        struct timespec ts;
+        if (timespec_get(&ts, TIME_UTC) != TIME_UTC)
+            return false;
+        if ((uint64_t)ts.tv_sec > prev[0] || ((uint64_t)ts.tv_sec == prev[0] && (uint64_t)ts.tv_nsec > prev[1]))
+            return true;
+    } while (rl_clock_ns() - start < UINT64_C(1000000000));
+    return false;
+}
+
+static bool ksem_test_time_gt(const uint64_t a[2], const uint64_t b[2])
+{
+    return a[0] > b[0] || (a[0] == b[0] && a[1] > b[1]);
+}
+
+static void raw_ksem_stat_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100, st = p + 0x80;
+    CHECK(raw_io_result(404, p, 1, 0, 0, 0));
+    const uint64_t fd = rl_orbis_ld64(p), guard = UINT64_C(0x76543210abcdefde);
+    CHECK(rl_orbis_write(st + 120, &guard, sizeof guard));
+    CHECK(raw_io_result(189, fd, st, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(st + 120), guard);
+    CHECK_EQ(rl_orbis_ld64(st + 8) & UINT16_C(0170000), 0100000);
+    uint64_t initial[12], post[12], wait[12];
+    CHECK(rl_orbis_read(st + 24, initial, sizeof initial));
+    CHECK_EQ(initial[0], initial[2]);
+    CHECK_EQ(initial[2], initial[4]);
+    CHECK_EQ(initial[4], initial[10]);
+    CHECK_EQ(initial[1], initial[3]);
+    CHECK_EQ(initial[3], initial[5]);
+    CHECK_EQ(initial[5], initial[11]);
+    CHECK(ksem_test_time_after(initial + 4));
+    CHECK(raw_io_result(401, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(189, fd, st, 0, 0, 0));
+    CHECK(rl_orbis_read(st + 24, post, sizeof post));
+    CHECK(ksem_test_time_gt(post + 4, initial + 4));
+    CHECK(!memcmp(post, initial, 4 * sizeof *initial));
+    CHECK(ksem_test_time_after(post + 4));
+    CHECK(raw_io_result(402, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(189, fd, st, 0, 0, 0));
+    CHECK(rl_orbis_read(st + 24, wait, sizeof wait));
+    CHECK(ksem_test_time_gt(wait, post + 4));
+    CHECK(!memcmp(wait + 2, post + 2, 10 * sizeof *post));
+    CHECK(raw_io_result(189, fd, CODE, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(408, fd, 0, 0, 0, 0));
+    CHECK(raw_io_result(189, fd, st, 0, 0, -RL_ORBIS_EBADF));
+}
+
+TEST(orbis_ps4_raw_ksem_stat) { raw_ksem_stat_contract(false); }
+TEST(orbis_ps5_raw_ksem_stat) { raw_ksem_stat_contract(true); }
+
 #ifndef _WIN32
+struct raw_ksem_worker {
+    uint64_t fd;
+    atomic_bool done;
+    bool acquired;
+};
+
+static void *raw_ksem_wait_worker(void *arg)
+{
+    struct raw_ksem_worker *w = arg;
+    rl_ctx c = { 0 };
+    c.r[RL_X64_RAX] = 402;
+    c.r[RL_X64_RDI] = w->fd;
+    w->acquired = rl_x64_trap(&c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL) == RL_OK &&
+                  !c.cf && c.r[RL_X64_RAX] == 0;
+    atomic_store(&w->done, true);
+    return NULL;
+}
+
+static void raw_ksem_concurrent_contract(bool ps5)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100;
+    CHECK(raw_io_result(404, p, 0, 0, 0, 0));
+    const uint64_t fd = rl_orbis_ld64(p), alias = fd + 1;
+    CHECK(raw_io_result(41, fd, 0, 0, 0, (int64_t)alias));
+    static struct raw_ksem_worker w;
+    w.fd = fd;
+    w.acquired = false;
+    atomic_store(&w.done, false);
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, raw_ksem_wait_worker, &w), 0);
+    uint64_t start = rl_clock_ns();
+    while (!rl_orbis_ksem_waiters((int)alias) && !atomic_load(&w.done) &&
+           rl_clock_ns() - start < UINT64_C(2000000000))
+        rl_host_yield();
+    const bool parked = rl_orbis_ksem_waiters((int)alias) == 1;
+    const bool busy = parked && raw_io_result(408, alias, 0, 0, 0, -RL_ORBIS_EBUSY);
+    const bool closed = busy && raw_io_result(6, fd, 0, 0, 0, 0);
+    const bool posted = raw_io_result(401, alias, 0, 0, 0, 0);
+    start = rl_clock_ns();
+    while (!atomic_load(&w.done) && rl_clock_ns() - start < UINT64_C(1000000000))
+        rl_host_yield();
+    const bool woke = atomic_load(&w.done);
+    if (posted && !woke)
+        rl_orbis_wake_event();
+    CHECK(posted || woke);
+    CHECK_EQ(pthread_join(thread, NULL), 0);
+    CHECK(parked);
+    CHECK(busy);
+    CHECK(closed);
+    CHECK(woke);
+    CHECK(w.acquired);
+    CHECK(raw_io_result(403, alias, 0, 0, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(408, alias, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_raw_ksem_concurrent_contract) { raw_ksem_concurrent_contract(false); }
+TEST(orbis_ps5_raw_ksem_concurrent_contract) { raw_ksem_concurrent_contract(true); }
+
+struct raw_ksem_sender {
+    rl_orbis_thread *target;
+    int fd;
+    int result;
+};
+
+static void *raw_ksem_send_signal(void *arg)
+{
+    struct raw_ksem_sender *sender = arg;
+    const uint64_t start = rl_clock_ns();
+    while (!rl_orbis_ksem_waiters(sender->fd) && rl_clock_ns() - start < UINT64_C(2000000000))
+        rl_host_yield();
+    sender->result = rl_orbis_ksem_waiters(sender->fd) ? rl_orbis_signal_post(sender->target, 30, true) : -1;
+    return NULL;
+}
+
+static void raw_ksem_signal_contract(bool ps5, bool restart)
+{
+    g_c = boot_profile(NULL, ps5);
+    CHECK(g_c != NULL);
+    const uint64_t p = DATA + 0x100;
+    CHECK(raw_io_result(404, p, 0, 0, 0, 0));
+    const uint64_t fd = rl_orbis_ld64(p);
+    struct timespec now;
+    CHECK_EQ(timespec_get(&now, TIME_UTC), TIME_UTC);
+    const int64_t deadline[2] = { (int64_t)now.tv_sec + 4, now.tv_nsec };
+    const uint64_t action[4] = { restart ? KSEM_RESTART_HANDLER : CODE + 0x300, restart ? 2 : 0, 0, 0 };
+    CHECK(rl_orbis_write(p + 16, deadline, sizeof deadline));
+    CHECK(rl_orbis_write(p + 32, action, sizeof action));
+    CHECK(raw_io_result(416, 30, p + 32, 0, 0, 0));
+    g_handler_hits = 0;
+    g_ksem_restart_destroy = -1;
+    g_ksem_restart_fd = fd;
+    struct raw_ksem_sender sender = { rl_orbis_self(), (int)fd, -1 };
+    CHECK(sender.target != NULL);
+    pthread_t peer;
+    CHECK_EQ(pthread_create(&peer, NULL, raw_ksem_send_signal, &sender), 0);
+    const bool returned = raw_io_result(441, fd, p + 16, 0, 0, restart ? 0 : -RL_ORBIS_EINTR);
+    CHECK_EQ(pthread_join(peer, NULL), 0);
+    CHECK_EQ(sender.result, 0);
+    if (restart) {
+        CHECK_EQ(g_ksem_restart_destroy, 0);
+        CHECK_EQ(rl_orbis_ld64(p + 64), fd);
+    } else {
+        CHECK_EQ(g_handler_hits, 1);
+    }
+    CHECK(returned);
+    CHECK(raw_io_result(403, fd, 0, 0, 0, -RL_ORBIS_EAGAIN));
+    CHECK(raw_io_result(408, fd, 0, 0, 0, 0));
+}
+
+TEST(orbis_ps4_raw_ksem_signal_interrupt) { raw_ksem_signal_contract(false, false); }
+TEST(orbis_ps5_raw_ksem_signal_interrupt) { raw_ksem_signal_contract(true, false); }
+TEST(orbis_ps4_raw_ksem_signal_restart) { raw_ksem_signal_contract(false, true); }
+TEST(orbis_ps5_raw_ksem_signal_restart) { raw_ksem_signal_contract(true, true); }
+
 static void raw_io_contract(bool ps5)
 {
     T_SCOPED_DIR(dir);

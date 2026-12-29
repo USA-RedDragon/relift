@@ -974,12 +974,25 @@ int64_t rl_orbis_sys_stat(rl_orbis_call *k) { return -path_stat(k, "sys_stat"); 
 
 int64_t rl_orbis_sys_fstat(rl_orbis_call *k)
 {
-    int h = rl_orbis_fd_dup((int32_t)k->a[0]);
-    if (h < 0)
-        return -guest_errno(errno);
+    const int fd = (int32_t)k->a[0];
     uint8_t b[STAT_BYTES] = { 0 };
-    int e = copy_stat(fd_handle(h), b, false);
-    close(h);
+    rl_orbis_ksem_stat sem;
+    int e = 0;
+    if (rl_orbis_ksem_stat_snapshot(fd, &sem)) {
+        put16(b + 8, sem.mode);
+        put32(b + 12, sem.uid);
+        put32(b + 16, sem.gid);
+        memcpy(b + 24, sem.access, sizeof sem.access);
+        memcpy(b + 40, sem.birth, sizeof sem.birth);
+        memcpy(b + 56, sem.change, sizeof sem.change);
+        memcpy(b + 104, sem.birth, sizeof sem.birth);
+    } else {
+        int h = rl_orbis_fd_dup(fd);
+        if (h < 0)
+            return -guest_errno(errno);
+        e = copy_stat(fd_handle(h), b, false);
+        close(h);
+    }
     if (!e && (!rl_orbis_guest_accessible(k->a[1], sizeof b, RL_VM_W) || !rl_orbis_write(k->a[1], b, sizeof b)))
         e = RL_ORBIS_EFAULT;
     return -e;

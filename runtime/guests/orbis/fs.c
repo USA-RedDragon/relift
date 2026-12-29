@@ -11,6 +11,7 @@
 #include "hle_handlers.h"
 
 #include <errno.h>
+#include <time.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdatomic.h>
@@ -396,15 +397,41 @@ enum { ORBIS_KSEM_MAX = 30 };
 
 typedef struct orbis_ksem {
     int32_t value;
+    unsigned waiters, parked;
+    atomic_uint refs;
     bool dead;
+    rl_orbis_ksem_stat stat;
 } orbis_ksem;
 
 static atomic_uint g_ksem_count;
 
 static void drop_ksem(void *data)
 {
-    free(data);
-    atomic_fetch_sub_explicit(&g_ksem_count, 1, memory_order_relaxed);
+    orbis_ksem *sem = data;
+    if (atomic_fetch_sub_explicit(&sem->refs, 1, memory_order_acq_rel) == 1) {
+        free(sem);
+        atomic_fetch_sub_explicit(&g_ksem_count, 1, memory_order_relaxed);
+    }
+}
+
+static void ksem_timestamp(int64_t out[2])
+{
+    struct timespec ts;
+    if (timespec_get(&ts, TIME_UTC) != TIME_UTC)
+        rl_orbis_stop("orbis-ksem", "semaphore: host realtime clock unavailable");
+    out[0] = (int64_t)ts.tv_sec;
+    out[1] = ts.tv_nsec;
+}
+
+bool rl_orbis_ksem_stat_snapshot(int fd, rl_orbis_ksem_stat *out)
+{
+    pthread_mutex_lock(&g_lock);
+    const orbis_ksem *sem = (unsigned)fd < MAX_FDS && g_fds[fd].used && g_fds[fd].ksem ? g_fds[fd].data : NULL;
+    const bool found = sem != NULL;
+    if (found)
+        *out = sem->stat;
+    pthread_mutex_unlock(&g_lock);
+    return found;
 }
 
 static int64_t ksem_init(const rl_orbis_call *k)
@@ -424,7 +451,16 @@ static int64_t ksem_init(const rl_orbis_call *k)
         } else if (atomic_load_explicit(&g_ksem_count, memory_order_relaxed) < ORBIS_KSEM_MAX) {
             orbis_ksem *sem = malloc(sizeof *sem);
             if (sem) {
-                *sem = (orbis_ksem){ .value = (int32_t)value };
+                sem->value = (int32_t)value;
+                sem->waiters = sem->parked = 0;
+                sem->dead = false;
+                atomic_init(&sem->refs, 1);
+                sem->stat.mode = 0770;
+                rl_orbis_proc_file_identity(&sem->stat.uid, &sem->stat.gid, &sem->stat.mode);
+                sem->stat.mode |= 0100000;
+                ksem_timestamp(sem->stat.birth);
+                memcpy(sem->stat.access, sem->stat.birth, sizeof sem->stat.birth);
+                memcpy(sem->stat.change, sem->stat.birth, sizeof sem->stat.birth);
                 atomic_fetch_add_explicit(&g_ksem_count, 1, memory_order_relaxed);
                 g_fds[fd] = (fd_slot){ .host = -1, .used = true, .cloexec = true, .ksem = true,
                                        .data = sem, .drop = drop_ksem };
@@ -436,10 +472,71 @@ static int64_t ksem_init(const rl_orbis_call *k)
     return result;
 }
 
-int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr)
+unsigned rl_orbis_ksem_waiters(int fd)
+{
+    pthread_mutex_lock(&g_lock);
+    const orbis_ksem *sem = (unsigned)fd < MAX_FDS && g_fds[fd].used && g_fds[fd].ksem ? g_fds[fd].data : NULL;
+    const unsigned parked = sem ? sem->parked : 0;
+    pthread_mutex_unlock(&g_lock);
+    return parked;
+}
+
+typedef struct ksem_wait {
+    orbis_ksem *sem;
+    const int64_t *deadline;
+    bool parked;
+} ksem_wait;
+
+static bool ksem_try_acquire(void *arg, int64_t *result, int64_t *delay)
+{
+    ksem_wait *wait = arg;
+    pthread_mutex_lock(&g_lock);
+    const bool ready = wait->sem->value != 0;
+    if (ready)
+        --wait->sem->value;
+    else if (!wait->parked) {
+        wait->parked = true;
+        ++wait->sem->parked;
+    }
+    pthread_mutex_unlock(&g_lock);
+    if (ready) {
+        *result = 0;
+        return true;
+    }
+    if (!wait->deadline)
+        return false;
+    const int64_t sec = wait->deadline[0], nsec = wait->deadline[1];
+    struct timespec now;
+    if (timespec_get(&now, TIME_UTC) != TIME_UTC)
+        rl_orbis_stop("orbis-ksem", "ksem_timedwait: host realtime clock unavailable");
+    const int64_t now_sec = (int64_t)now.tv_sec;
+    const int64_t ns = INT64_C(1000000000);
+    if (sec < now_sec || (sec == now_sec && nsec <= now.tv_nsec)) {
+        *result = -RL_ORBIS_ETIMEDOUT;
+        return true;
+    }
+    *delay = ns;
+    if (sec == now_sec)
+        *delay = nsec - now.tv_nsec;
+    else if (sec - 1 == now_sec && nsec < now.tv_nsec)
+        *delay = ns + nsec - now.tv_nsec;
+    return false;
+}
+
+static int64_t ksem_call(rl_orbis_call *k, uint32_t nr)
 {
     if (nr == 404)
         return ksem_init(k);
+    int64_t deadline[2];
+    const bool timed = nr == 441 && k->a[1] != 0;
+    bool wake = false;
+    if (timed) {
+        if (!rl_orbis_guest_accessible(k->a[1], sizeof deadline, RL_VM_R) ||
+            !rl_orbis_read(k->a[1], deadline, sizeof deadline))
+            return -RL_ORBIS_EFAULT;
+        if (deadline[1] < 0 || deadline[1] >= INT64_C(1000000000))
+            return -RL_ORBIS_EINVAL;
+    }
     const uint32_t fd = (uint32_t)k->a[0];
     fd_slot removed = { 0 };
     int32_t value = 0;
@@ -453,10 +550,34 @@ int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr)
                 result = -RL_ORBIS_EOVERFLOW;
             else {
                 ++sem->value;
+                ksem_timestamp(sem->stat.change);
+                wake = sem->waiters != 0;
                 result = 0;
             }
             break;
+        case 402: case 441:
+            ksem_timestamp(sem->stat.access);
+            if (sem->value) {
+                --sem->value;
+                result = 0;
+                break;
+            }
+            {
+                ksem_wait wait = { .sem = sem, .deadline = timed ? deadline : NULL };
+                atomic_fetch_add_explicit(&sem->refs, 1, memory_order_relaxed);
+                ++sem->waiters;
+                pthread_mutex_unlock(&g_lock);
+                result = rl_orbis_wait_event(k, ksem_try_acquire, &wait);
+                pthread_mutex_lock(&g_lock);
+                if (wait.parked)
+                    --sem->parked;
+                --sem->waiters;
+                pthread_mutex_unlock(&g_lock);
+                drop_ksem(sem);
+                return result;
+            }
         case 403:
+            ksem_timestamp(sem->stat.access);
             if (!sem->value)
                 result = -RL_ORBIS_EAGAIN;
             else {
@@ -465,10 +586,15 @@ int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr)
             }
             break;
         case 407:
+            ksem_timestamp(sem->stat.access);
             value = sem->value;
             result = 0;
             break;
         case 408:
+            if (sem->waiters) {
+                result = -RL_ORBIS_EBUSY;
+                break;
+            }
             sem->dead = true;
             removed = take_slot((int)fd);
             result = 0;
@@ -476,12 +602,26 @@ int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr)
         }
     }
     pthread_mutex_unlock(&g_lock);
+    if (wake)
+        rl_orbis_wake_event();
     if (removed.used)
         (void)drop_slot(removed);
     if (!result && nr == 407 && (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof value, RL_VM_W) ||
                                  !rl_orbis_write(k->a[1], &value, sizeof value)))
         return -RL_ORBIS_EFAULT;
     return result;
+}
+
+int64_t rl_orbis_sys_ksem(rl_orbis_call *k, uint32_t nr)
+{
+    for (;;) {
+        const int64_t result = ksem_call(k, nr);
+        if (result != RL_ORBIS_WAIT_RESTART)
+            return result;
+        rl_orbis_signal_finish(k);
+        if (rl_orbis_pending(k->c))
+            return -RL_ORBIS_EINTR;
+    }
 }
 
 static int fd_status(fd_slot *s, int cmd, int flags)

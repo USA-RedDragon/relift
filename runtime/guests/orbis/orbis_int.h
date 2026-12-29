@@ -40,7 +40,15 @@ const char *rl_orbis_sys_socket(const rl_orbis_call *k, int64_t *result);
 const char *rl_orbis_sys_bind(const rl_orbis_call *k, int64_t *result);
 int64_t rl_orbis_sys_getsockname(const rl_orbis_call *k);
 int64_t rl_orbis_sys_dup(rl_orbis_call *k, bool fixed);
-int64_t rl_orbis_sys_ksem(const rl_orbis_call *k, uint32_t nr);
+int64_t rl_orbis_sys_ksem(rl_orbis_call *k, uint32_t nr);
+unsigned rl_orbis_ksem_waiters(int fd);
+typedef struct rl_orbis_ksem_stat {
+    uint32_t uid, gid;
+    uint16_t mode;
+    int64_t access[2], change[2], birth[2];
+} rl_orbis_ksem_stat;
+bool rl_orbis_ksem_stat_snapshot(int fd, rl_orbis_ksem_stat *out);
+void rl_orbis_proc_file_identity(uint32_t *uid, uint32_t *gid, uint16_t *mode);
 int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */
 int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg);
@@ -226,6 +234,10 @@ bool rl_orbis_signal_image_watch(void (*wake)(void *), void *arg);
 bool rl_orbis_signal_take(rl_orbis_call *k);
 void rl_orbis_signal_watch(void (*wake)(void *), void *arg);
 bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remaining);
+enum { RL_ORBIS_WAIT_RESTART = 1 };
+/** Probes under the signal lock; release object references before dispatching a restart handler. */
+int64_t rl_orbis_wait_event(rl_orbis_call *k, bool (*probe)(void *, int64_t *, int64_t *), void *arg);
+void rl_orbis_wake_event(void);
 void rl_orbis_signal_finish(rl_orbis_call *k);
 /** @brief The text of s, or "unknown" for NULL (reports). */
 const char *rl_orbis_or_unknown(const char *s);

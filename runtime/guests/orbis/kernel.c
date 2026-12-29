@@ -522,6 +522,29 @@ bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remain
     return false;
 }
 
+void rl_orbis_wake_event(void)
+{
+    rl_mutex_lock(&g_sig_lock);
+    rl_cond_broadcast(&g_sig_ready);
+    rl_mutex_unlock(&g_sig_lock);
+}
+
+int64_t rl_orbis_wait_event(rl_orbis_call *k, bool (*probe)(void *, int64_t *, int64_t *), void *arg)
+{
+    rl_orbis_thread *t = rl_orbis_self();
+    int64_t result = 0, delay = -1;
+    rl_mutex_lock(&g_sig_lock);
+    while (!probe(arg, &result, &delay)) {
+        if (t && k->c && take_signal(t, k, 1)) {
+            result = k->wait_signal.flags & FB_SA_RESTART ? RL_ORBIS_WAIT_RESTART : -RL_ORBIS_EINTR;
+            break;
+        }
+        (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, delay);
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    return result;
+}
+
 void rl_orbis_signal_finish(rl_orbis_call *k)
 {
     const unsigned sig = k->wait_signal.number;
