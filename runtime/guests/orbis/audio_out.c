@@ -33,7 +33,7 @@ typedef struct audio_port {
     uint64_t ready_ns, generation, submitted, last_output_us;
     uint32_t frames, channels;
     int32_t volume[2];
-    bool floating, playing, pad_speaker, dropped, closing;
+    bool floating, playing, pad_speaker, dropped, closing, main_port;
 } audio_port;
 
 static audio_port g_ports[PORTS];
@@ -221,6 +221,7 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
         p->channels = (format == 0 || format == 3) ? 1u : 2u;
         p->floating = format >= 3;
         p->pad_speaker = pad;
+        p->main_port = type == 0;
         p->dropped = false;
         p->out = pad ? NULL : rl_audio_open(rate, p->channels);
         p->frames = frames;
@@ -303,7 +304,7 @@ uint64_t h_sceAudioOutClose(rl_orbis_call *k)
     return 0;
 }
 
-static uint64_t output(audio_port *p, uint64_t data)
+static uint64_t output(audio_port *p, uint64_t data, bool batch)
 {
     if (!data)
         return drain_locked(p, false);
@@ -348,7 +349,7 @@ static uint64_t output(audio_port *p, uint64_t data)
             p->playing = true;
         }
     }
-    if (!p->pad_speaker && !rl_orbis_is_ps5())
+    if (!p->pad_speaker && !rl_orbis_is_ps5() && (batch || !p->main_port || p->submitted))
         p->last_output_us = rl_orbis_elapsed_us();
     p->submitted += p->frames;
     return p->frames;
@@ -374,7 +375,7 @@ uint64_t h_sceAudioOutOutput(rl_orbis_call *k)
     audio_port *p = lock_port((uint32_t)k->a[0]);
     if (!p)
         return AUDIO_INVALID_PORT;
-    uint64_t r = output(p, k->a[1]);
+    uint64_t r = output(p, k->a[1], false);
     pthread_mutex_unlock(&p->lock);
     return r;
 }
@@ -393,7 +394,7 @@ uint64_t h_sceAudioOutOutputs(rl_orbis_call *k)
     audio_port *p = lock_port((uint32_t)descriptor[0]);
     if (!p)
         rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: invalid or closing port");
-    uint64_t result = output(p, descriptor[1]);
+    uint64_t result = output(p, descriptor[1], true);
     pthread_mutex_unlock(&p->lock);
     if (result == AUDIO_INVALID_POINTER || result == AUDIO_INVALID_PORT)
         rl_orbis_stop("orbis-audioout", "sceAudioOutOutputs: unreadable PCM or port closed during submit");

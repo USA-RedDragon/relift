@@ -13771,13 +13771,15 @@ static uint64_t ps4_audio_clock_entry(rl_ctx *c, uint8_t *mem)
         rl_st64(mem, CLOCK_STAMP - 8, 0xaaaabbbb);
         rl_st64(mem, CLOCK_STAMP + 8, 0xccccdddd);
         uint64_t lo = 0, hi = 0, stamp = 0;
-        for (unsigned step = 0; step < 4; ++step) {
-            if (step == 1 || step == 2) {
+        for (unsigned step = 0; step < 5; ++step) {
+            if (step >= 1 && step <= 3) {
                 CALL_SLOT(CLOCK_NOW, CODE + 3, CODE + 2);
                 lo = c->r[RL_X64_RAX];
-                rl_sleep_ns(UINT64_C(20000000));
-                lo += 15000;
-                if (step == 1) {
+                if (step == 3) {
+                    rl_sleep_ns(UINT64_C(20000000));
+                    lo += 15000;
+                }
+                if (step < 3) {
                     c->r[RL_X64_RDI] = port;
                     c->r[RL_X64_RSI] = TONE_PCM;
                     CALL_SLOT(TONE_SINGLE, CODE + 4, CODE + 3);
@@ -13792,13 +13794,15 @@ static uint64_t ps4_audio_clock_entry(rl_ctx *c, uint8_t *mem)
                     return 82;
                 CALL_SLOT(CLOCK_NOW, CODE + 5, CODE + 4);
                 hi = c->r[RL_X64_RAX];
+                if (step == 1)
+                    lo = hi = 0;
             }
             rl_st64(mem, CLOCK_STAMP, UINT64_MAX);
             c->r[RL_X64_RDI] = clock_case == 1 ? 0 : port;
             c->r[RL_X64_RSI] = clock_case == 2 ? 0 : clock_case == 3 ? CODE : CLOCK_STAMP;
             CALL_SLOT(CLOCK_LAST, CODE + 6, CODE + 5);
             uint64_t current = rl_ld64(mem, CLOCK_STAMP);
-            if (c->r[RL_X64_RAX] || current < lo || current > hi || (step == 3 && current != stamp) ||
+            if (c->r[RL_X64_RAX] || current < lo || current > hi || (step == 4 && current != stamp) ||
                 rl_ld64(mem, CLOCK_STAMP - 8) != 0xaaaabbbb || rl_ld64(mem, CLOCK_STAMP + 8) != 0xccccdddd)
                 return 83;
             stamp = current;
