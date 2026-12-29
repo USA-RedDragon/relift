@@ -543,7 +543,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 let bit = if opcode < 32 {
                     let a = source(&mut m, &v, &s, args & 511)?;
                     let b = source(&mut m, &v, &s, (args >> 9) & 511)?;
-                    float::compare(&mut m, opcode, a, b, (word >> 8) & 3, args >> 29)?
+                    float::compare(&mut m, opcode, a, b, (word >> 8) & 3, args >> 29)
                 } else {
                     vopc::emit(&mut m, &v, &s, opcode, [args & 511, args >> 9], None)?
                 };
@@ -707,7 +707,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
                 } else {
                     source(&mut m, &v, &s, word & 511)?
                 };
-                float::compare(&mut m, dst as u32, a, reg(&v, src1)?, 0, 0)?
+                float::compare(&mut m, dst as u32, a, reg(&v, src1)?, 0, 0)
             } else {
                 vopc::emit(
                     &mut m,

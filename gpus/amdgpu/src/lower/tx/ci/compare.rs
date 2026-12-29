@@ -1,4 +1,4 @@
-use super::{EXEC_LO, Res, Tx, VCC_LO, stop};
+use super::{EXEC_LO, Res, Tx, VCC_LO, op, stop};
 
 #[derive(Clone, Copy)]
 pub(super) enum Input {
@@ -135,4 +135,58 @@ pub(super) fn integer(
         t.set_sreg(EXEC_LO + i, value);
     }
     Ok(dst as usize)
+}
+
+fn double_key(t: &mut Tx, lane: u32, reg: u32, abs: bool, neg: bool) -> (u32, u32) {
+    let lo = t.vreg(reg, lane);
+    let hi = t.vreg(reg + 1, lane);
+    let bits = t.pair(lo, hi);
+    let sign = 1 << 63;
+    let mag = t.opk64(op::BITWISE_AND, bits, sign - 1);
+    let nan = t.testk64(op::U_GREATER_THAN, mag, f64::INFINITY.to_bits());
+    let mut negative = if abs {
+        t.m.c_bool(false)
+    } else {
+        t.testk64(op::U_GREATER_THAN_EQUAL, bits, sign)
+    };
+    if neg {
+        negative = t.not_b(negative);
+    }
+    let bias = t.cu64(sign);
+    let below = t.op64(op::I_SUB, bias, mag);
+    let above = t.op64(op::I_ADD, bias, mag);
+    (t.sel64(negative, below, above), nan)
+}
+
+pub(super) fn double(t: &mut Tx, lane: u32, cmp: &super::Compare) -> u32 {
+    let [(x, xn), (y, yn)] = [0, 1].map(|i| {
+        double_key(
+            t,
+            lane,
+            cmp.src[i],
+            cmp.abs & (1 << i) != 0,
+            cmp.neg & (1 << i) != 0,
+        )
+    });
+    let unordered = t.or_b(xn, yn);
+    let ordered = t.not_b(unordered);
+    let code = cmp.code & 15;
+    let pred = if code < 8 { code } else { 15 - code };
+    let bit = match pred {
+        0 => t.m.c_bool(false),
+        7 => ordered,
+        _ => {
+            let op = [
+                op::U_LESS_THAN,
+                op::I_EQUAL,
+                op::U_LESS_THAN_EQUAL,
+                op::U_GREATER_THAN,
+                op::I_NOT_EQUAL,
+                op::U_GREATER_THAN_EQUAL,
+            ][pred as usize - 1];
+            let result = t.test(op, x, y);
+            t.and_b(ordered, result)
+        }
+    };
+    if code < 8 { bit } else { t.not_b(bit) }
 }

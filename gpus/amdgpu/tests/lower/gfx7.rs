@@ -1,5 +1,6 @@
 //! llvm-mc 23.1.1 -triple=amdgcn -mcpu=bonaire -show-encoding.
 
+mod predicates;
 mod wave;
 
 use super::common::spirv_val;
@@ -1023,7 +1024,7 @@ fn gfx7_float_masks() {
     assert!(shader(&[save, cmpx]).is_err());
     assert!(shader(&[save, cmpx, 0x7e040281]).is_err());
     assert!(shader(&[save, cmpx, 0x7e040281, 0xbefe040c]).is_err());
-    assert!(shader(&[0x7c100301]).is_err());
+    spirv_val(&shader(&[0x7c100301]).unwrap());
     assert!(
         shader(&[0x7c020301, 0xbe81036a])
             .unwrap_err()

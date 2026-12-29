@@ -58,7 +58,7 @@ struct Compare {
 impl Compare {
     fn decode(word: u32, extra: Option<u32>) -> Res<Self> {
         let code = (word >> 17) & 511;
-        if word >> 25 == 0x3e && code & 255 < 32 && word & 511 >= 256 {
+        if word >> 25 == 0x3e && code & 255 < 64 && word & 511 >= 256 {
             return Ok(Self {
                 code: code & 255,
                 dst: VCC_LO,
@@ -68,7 +68,7 @@ impl Compare {
             });
         }
         if let Some(args) = extra
-            && code < 32
+            && code < 64
             && word & 0x1fc00 == 0
             && args & 0x9ffc0000 == 0
             && args & 0x20100 == 0x20100
@@ -93,16 +93,19 @@ impl Compare {
         let low = t.var(0);
         let high = t.var(0);
         t.lanes(exec, |t, lane| {
-            let [x, y] = self.src.map(|n| t.vreg(n, lane));
-            let bit = float::compare(&mut t.m, self.code, x, y, self.abs, self.neg)
-                .map_err(LowerError::Unsupported)?;
+            let bit = if self.code & 32 != 0 {
+                compare::double(t, lane, self)
+            } else {
+                let [x, y] = self.src.map(|n| t.vreg(n, lane));
+                float::compare(&mut t.m, self.code, x, y, self.abs, self.neg)
+            };
             t.accumulate_bit(low, Some(high), zero, lane, bit);
             Ok(())
         })?;
         for (i, reg) in [(0, low), (1, high)] {
             let value = t.ld(reg);
             t.set_sreg(self.dst + i, value);
-            if self.code >= 16 {
+            if self.code & 16 != 0 {
                 t.set_sreg(EXEC_LO + i, value);
             }
         }
@@ -208,14 +211,19 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<Vec<u32>> {
                 None
             };
             let cmp = Compare::decode(word, next)?;
-            if !cmp.src.iter().all(|&n| vector[n as usize]) {
+            let width = 1 + usize::from(cmp.code & 32 != 0);
+            if !cmp.src.iter().all(|&n| {
+                vector
+                    .get(n as usize..n as usize + width)
+                    .is_some_and(|pair| !pair.contains(&false))
+            }) {
                 return stop("undefined compare input");
             }
             cmp.emit(&mut t)?;
             let target = cmp.dst as usize;
             scalar[target..target + 2].fill(true);
             full[target / 2] = false;
-            if cmp.code >= 16 {
+            if cmp.code & 16 != 0 {
                 full[63] = false;
             }
         } else if word >> 25 == 0x3f {
