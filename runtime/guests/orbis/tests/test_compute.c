@@ -858,7 +858,8 @@ TEST(orbis_compute_live_view_executes_scalar_and_atomic_buffer_forms)
     uint32_t sgpr[] = { 16, 0, 32, 0x31014fac, 16, 0, 16, 0x31014fac };
     run_view_live_case(&scalar90, sgpr, input, (const uint32_t[]){ 0xface1234, 6, 7, 8, 0xface1234, 6, 7, 8 }, sizeof input, NULL);
     sgpr[2] = 31;
-    run_view_live_case(&scalar90, sgpr, input, input, sizeof input, "compute live view fault 0x4");
+    run_view_live_case(&scalar90, sgpr, input, input, sizeof input,
+                       "compute live view fault 0x4: unsupported buffer resource;");
     uint32_t args[] = { RL_ORBIS_PAGE - 4, 0, 4, 0x31014fac, RL_ORBIS_PAGE, 0, 4, 0x31014fac };
     const uint32_t pair[] = { 7, 0 };
     run_view_at(&atomic93, args, pair, pair, sizeof *pair, "compute live view miss", args[0]);
@@ -925,8 +926,8 @@ TEST(orbis_compute_live_view_executes_wider_buffer_forms)
         sgpr[faults[i].word] ^= 1u << faults[i].bit;
     }
     const uint32_t input[] = { 1, 2, 3, 4, 0xface1234, 6, 7, 8 };
-    /** Inject each group fault at the existing swizzle fault site to test
-     * ABI reporting independently of the group-memory translator. */
+    /** Inject fault bits at the existing swizzle fault site to test
+     * ABI reporting independently of the translator. */
     uint32_t injected[sizeof idx_spv / sizeof *idx_spv];
     memcpy(injected, idx_spv, sizeof injected);
     size_t site = 0;
@@ -937,13 +938,25 @@ TEST(orbis_compute_live_view_executes_wider_buffer_forms)
         }
     }
     CHECK(site != 0);
-    const char *names[] = { "read of uninitialized group memory", "conflicting store to group memory", "group memory bounds" };
-    struct view_live_case group = idx;
-    group.spv = injected;
+    const struct { uint32_t bits; const char *name; } diagnoses[] = {
+        { 2, "outside memory window" },
+        { 8, "ran past shader end" },
+        { 16, "unsupported image, sampler or buffer format" },
+        { 32, "VGPR index out of range" },
+        { 64 | (19u << 8), "a wave hit S_TRAP id 19" },
+        { 128, "ambiguous LDS allocation padding" },
+        { 1u << 20, "read of uninitialized group memory" },
+        { 1u << 21, "conflicting store to group memory" },
+        { 1u << 22, "group memory bounds" },
+        { 1u << 23, "invalid vertex export" },
+        { 1u << 30, "unsupported quad layout" },
+    };
+    struct view_live_case diagnosed = idx;
+    diagnosed.spv = injected;
     sgpr[5] ^= 1u << 31;
-    for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
-        injected[site] = 1u << (20 + i);
-        run_view_live_case(&group, sgpr, zero, zero, sizeof zero, names[i]);
+    for (unsigned i = 0; i < sizeof diagnoses / sizeof *diagnoses; ++i) {
+        injected[site] = diagnoses[i].bits;
+        run_view_live_case(&diagnosed, sgpr, zero, zero, sizeof zero, diagnoses[i].name);
     }
     sgpr[5] ^= 1u << 31;
     const uint32_t raw_sgpr[] = { 16, 0, 32, 0x31014fac, 16, 0, 16, 0x31014fac };

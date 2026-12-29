@@ -1345,8 +1345,19 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
                                 abi[VIEW_MISS + 3], fault);
             return rl_orbis_pm4_fail(p, packet, "compute live view miss (%u bytes; fault %#x) outside mapped span or no progress", abi[VIEW_MISS + 3], fault);
         }
-        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s%s%s%s%s", fault,
+        char trap[48] = { 0 };
+        if (fault & 64)
+            snprintf(trap, sizeof trap, " a wave hit S_TRAP id %u;", (fault >> 8) & 255);
+        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s", fault,
                                  fault & 1 ? " misaligned memory access;" : "",
+                                 fault & 2 ? " outside memory window;" : "",
+                                 fault & 4 ? " unsupported buffer resource;" : "",
+                                 fault & 8 ? " ran past shader end;" : "",
+                                 fault & 16 ? " unsupported image, sampler or buffer format;" : "",
+                                 fault & 32 ? " VGPR index out of range;" : "", trap,
+                                 fault & 128 ? " ambiguous LDS allocation padding;" : "",
+                                 fault & (1u << 23) ? " invalid vertex export;" : "",
+                                 fault & (1u << 30) ? " unsupported quad layout;" : "",
                                  fault & VIEW_SWIZZLE ? " unsupported V# swizzle;" : "",
                                  fault & VIEW_ADD_TID ? " unsupported V# ADD_TID;" : "",
                                  fault & VIEW_RESERVED ? " reserved V# control;" : "",
