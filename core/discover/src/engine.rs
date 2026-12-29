@@ -17,6 +17,7 @@ use crate::sym::{Expr, Facts};
 use crate::val::{self, Tab, Val};
 
 pub mod agenda;
+mod blocks;
 pub mod mapped;
 
 /// The constant argument slots of a call context.

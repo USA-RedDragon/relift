@@ -97,54 +97,7 @@ fn code_of(arch: &dyn Arch, e: &Engine<'_>, roots: &BTreeSet<u32>) -> Code {
             c.stops.insert(a, *s);
         }
     }
-    let mut leaders: BTreeSet<u32> = roots.clone();
-    leaders.extend(c.functions.keys().copied());
-    for s in c.indirect.values() {
-        leaders.extend(s.targets.iter().copied());
-    }
-    for (pc, len) in &c.instructions {
-        if let Some(i) = arch.lift(u64::from(*pc)) {
-            let end = pc + u32::from(*len);
-            match i.block.exit.next {
-                relift_ir::Next::Const(n) if n == u64::from(end) => {}
-                relift_ir::Next::Const(n) => {
-                    leaders.insert(n as u32);
-                    leaders.insert(end);
-                }
-                relift_ir::Next::Select {
-                    taken, not_taken, ..
-                } => {
-                    for t in [taken, not_taken] {
-                        if let Some(a) = arch.insn_addr(t) {
-                            leaders.insert(a);
-                        }
-                    }
-                    leaders.insert(end);
-                }
-                relift_ir::Next::Dynamic(_) => {
-                    leaders.insert(end);
-                }
-            }
-            if !matches!(i.block.exit.flow, relift_ir::Flow::Jump) {
-                leaders.insert(end);
-            }
-        }
-    }
-    let mut cur: Option<(u32, u32)> = None;
-    for (pc, len) in &c.instructions {
-        let end = pc + u32::from(*len);
-        cur = match cur {
-            Some((s, e)) if e == *pc && !leaders.contains(pc) => Some((s, end)),
-            Some(b) => {
-                c.blocks.push(b);
-                Some((*pc, end))
-            }
-            None => Some((*pc, end)),
-        };
-    }
-    if let Some(b) = cur {
-        c.blocks.push(b);
-    }
+    c.blocks = e.block_ranges(roots, &c.indirect);
     c
 }
 

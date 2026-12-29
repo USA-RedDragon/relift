@@ -950,3 +950,12 @@ fn a_proven_odd_word_access_records_the_address_error_edge() {
     assert_eq!(edge.targets, [handler].into_iter().collect());
     assert!(!r.m68k.unresolved.contains_key(&site));
 }
+
+#[test]
+fn a_branch_target_splits_the_fallthrough_block() {
+    let mut c = cart();
+    c.words(RESET, &[0x4A00, 0x6602, 0x4E71, 0x4E71, 0x4E72, 0x2700]);
+    let code = run(&c).m68k;
+    assert!(code.instructions.contains_key(&(RESET + 6)));
+    assert!(code.blocks.contains(&(RESET + 4, RESET + 6)));
+}

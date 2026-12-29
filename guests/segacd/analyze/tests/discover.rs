@@ -467,3 +467,14 @@ fn analyze(rom: &[u8], config: Config) -> Report {
         },
     )
 }
+
+#[test]
+fn a_branch_target_splits_the_fallthrough_block() {
+    let mut rom = Img(vec![0; 0x2_0000]);
+    rom.long(0, 0xFF_FE00);
+    rom.long(4, 0x200);
+    rom.words(0x200, &[0x4A00, 0x6602, 0x4E71, 0x4E71, 0x4E72, 0x2700]);
+    let code = analyze(&rom.0, Config::default()).main;
+    assert!(code.instructions.contains_key(&0x206));
+    assert!(code.blocks.contains(&(0x204, 0x206)));
+}
