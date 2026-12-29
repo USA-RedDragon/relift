@@ -1876,6 +1876,11 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 #### Cartridge BIOS calls: limits of authored media
 
+- `SCDREAD`, `SCDPQ` and `SCDPQL`: Mega-CD BIOS Manual §3-S pp. 27–28 calls the returned A0 the buffer pointer; the community header `lib/sub/bios.def.h` says it points to the next buffer. Record both possibilities by firmware revision. Conflicting results on two successful `SCDPQL` reads are not evidence for either convention.
+
+- `SCDINIT` checks selection of a second work area, not every byte of internal layout. `SCDSTART` mode zero and `SCDSTOP` must leave both queues empty after draining while the ring changes tracks. The stand-in reports overflow from ring movement; it cannot establish FIFO depth, overflow timing, packet order or physical error correction.
+- `SCDSTAT` and `SCDSTOP`: the authored planes isolate a Q checksum error, damaged R–W packs and a full unread pack queue. To distinguish physical decoder correction from errors passed on to the BIOS, compare a drive capture of the same disc with the bytes presented at the subcode ring. Measure interrupt latency and dropped packets separately: a full software queue does not establish a drive overrun.
+
 - `MSCPLAY`, `MSCPLAY1`, `MSCPLAYR`, `MSCPLAYT`, `MSCPAUSEON`, `MSCPAUSEOFF`, `MSCSTOP`, `FDRSET` and `FDRCHG`: track position and volume registers do not measure audible CD-DA output. An independent audio capture is missing.
 - `DRVINIT`, `DRVOPEN`, `MSCSEEK`, `MSCSEEKT`, `MSCSEEK1` and `ROMSEEK`: emulated frame windows cannot establish physical tray travel or seek latency without a measured drive trace.
 - `ROMREAD`, `ROMREADN`, `ROMREADE`, `CDCSTART`, `CDCSTAT`, `CDCREAD`, `CDCTRN` and `CDCACK`: known sector bytes and transfer guards do not establish real error correction. That needs independently observed damaged-sector input and correction results.

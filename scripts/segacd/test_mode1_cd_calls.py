@@ -9,6 +9,19 @@ import unittest
 SCRIPT = Path(__file__).with_name("mode1_probe.py")
 
 
+def inert_calls(selectors, matched=False):
+    tags = (0, 1, 2, 4, 5, 6, 8, 9, 10)
+    route = [0x40E7]
+    for selector, tag in zip(selectors, tags[:len(selectors)], strict=True):
+        omit = (0x44DF, 0x0C40, selector, 0x4E75) if matched else (0x44DF, 0x4E75)
+        tests = (0x0C40, selector, 0x6600 | (16 + 2 * len(omit)),
+                 0x0C78, 0x6200 | tag, 0x8022, 0x6600 | (8 + 2 * len(omit)),
+                 0x0C78, 0x1357, 0x8020, 0x6600 | (2 * len(omit)))
+        route.extend((*tests, *omit))
+    route.extend((0x44DF, 0x4EF8, 0x0300))
+    return {0x5F22: (0x4EF9, 0, 0x1200), 0x1200: route}
+
+
 def authored_firmware(handlers, *, segments=None):
     image = bytearray(0x20000)
     struct.pack_into(">4H", image, 0, 0x00FF, 0xFF00, 0, 0x0200)

@@ -87,7 +87,8 @@ class Program:
         self.selected = True
         self.status(ACTIVE)
 
-    def call(self, selector, a0=None, a1=None, *, d1=None, carry=None, entry=0x5F16, setup_tag=None):
+    def call(self, selector, a0=None, a1=None, *, d1=None, carry=None, entry=0x5F16, setup_tag=None,
+             entry_carry=None):
         if not self.selected:
             self.setup = selector if setup_tag is None else setup_tag
             self.status(SETUP | self.setup)
@@ -101,8 +102,9 @@ class Program:
             self.emit(0x7000 | selector)
         else:
             self.emit(0x303C, selector)
-        if carry is not None:
-            self.emit(0x023C if carry else 0x003C, 0xFE if carry else 1)
+        preset = not carry if carry is not None else entry_carry
+        if preset is not None:
+            self.emit(0x003C if preset else 0x023C, 1 if preset else 0xFE)
         self.emit(0x4EB8, entry)
         if carry is not None:
             self.branch_on_mismatch(0x6400 if carry else 0x6500)
@@ -371,7 +373,9 @@ def run_group(cases, images, relift, timeout, prepare=None, observe=None):
         for (name, _), result in zip(cases, results, strict=True):
             verdicts.add(result)
             print(f"{name}\t{result}", flush=True)
-    return 1 if "fail" in verdicts else 2 if verdicts - {"pass"} else 0
+    if verdicts & {"fail", "fail; A0 unchanged then advanced", "fail; A0 advanced then unchanged"}:
+        return 1
+    return 2 if verdicts - {"pass", "pass; A0 unchanged", "pass; A0 advanced"} else 0
 
 
 def backup_ram(images, relift, timeout):
