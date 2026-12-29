@@ -210,6 +210,106 @@ static void emmc_init(ndst *t)
     cmd(t, 7, 1u << 16);
 }
 
+TEST(sd_general_commands_observe_card_state_and_address)
+{
+    ndst *t = machine(true);
+    ramdev *disk = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_SD, &disk->b), 0);
+    const uint32_t command_end = RESPEND | CMDTIMEOUT;
+    const uint32_t state = 15u << 9;
+    const uint32_t illegal = 1u << 22;
+    host(t, 0);
+    CHECK_EQ(cmd(t, 0x300, 0) & command_end, RESPEND);
+    CHECK_EQ(cmd(t, 0x408, 0x1A6) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x1A6u);
+    CHECK_EQ(cmd(t, 0x408, 0x2A6) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, 1u << 16) & command_end, CMDTIMEOUT);
+    cmd(t, 55, 0);
+    cmd(t, ACMD | 41, 0x40FF8000u);
+    CHECK_EQ(cmd(t, 0x602, 0) & command_end, RESPEND);
+    uint32_t cid[4];
+    for (unsigned i = 0; i < 4; ++i)
+        cid[i] = resp(t, i);
+    CHECK_EQ(cmd(t, 0x403, 0) & command_end, RESPEND);
+    uint32_t rca = resp(t, 0) & 0xFFFF0000u;
+    CHECK(rca);
+    uint32_t not_rca = rca ^ 0x80000000u;
+    CHECK_EQ(cmd(t, 0x609, not_rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x609, rca) & command_end, RESPEND);
+    CHECK(resp(t, 0) != cid[0] || resp(t, 1) != cid[1] || resp(t, 2) != cid[2]);
+    CHECK_EQ(cmd(t, 0x60A, rca) & command_end, RESPEND);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK_EQ(resp(t, i), cid[i]);
+    CHECK_EQ(cmd(t, 0x507, not_rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, rca) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+    CHECK_EQ(cmd(t, 0x507, rca) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+    CHECK_EQ(cmd(t, 0x40D, rca) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 4u << 9);
+    CHECK_EQ(cmd(t, 0x507, rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x609, rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x60A, rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, not_rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, rca) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0) & (state | illegal), (4u << 9) | illegal);
+    CHECK_EQ(cmd(t, 0x40D, rca) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0) & (state | illegal), 4u << 9);
+    CHECK_EQ(cmd(t, 0x307, 0) & command_end, RESPEND);
+    CHECK_EQ(cmd(t, 0x40D, rca) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+    CHECK_EQ(cmd(t, 0x300, 0) & command_end, RESPEND);
+    CHECK_EQ(cmd(t, 0x40D, rca) & command_end, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x408, 0x15C) & command_end, RESPEND);
+    CHECK_EQ(resp(t, 0), 0x15Cu);
+}
+
+TEST(mmc_general_commands_preserve_response_kind_and_card_state)
+{
+    ndst *t = machine(true);
+    ramdev *disk = ram(8192, true);
+    CHECK_EQ(rl_nds_dsi_attach_storage(t->m, RL_NDS_STORAGE_EMMC, &disk->b), 0);
+    const uint32_t rca = 0x19u << 16;
+    const uint32_t ends = RESPEND | CMDTIMEOUT;
+    const uint32_t state = 15u << 9;
+    host(t, 1);
+    CHECK_EQ(cmd(t, 0x300, 0) & ends, RESPEND);
+    CHECK_EQ(cmd(t, 0x408, 0x1AA) & ends, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x701, 0x40FF8080u) & ends, RESPEND);
+    CHECK_EQ(cmd(t, 0x602, 0) & ends, RESPEND);
+    uint32_t cid[4];
+    for (unsigned i = 0; i < 4; ++i)
+        cid[i] = resp(t, i);
+    CHECK_EQ(cmd(t, 0x403, rca) & ends, RESPEND);
+    CHECK_EQ(cmd(t, 0x609, rca) & ends, RESPEND);
+    CHECK(resp(t, 0) != cid[0] || resp(t, 1) != cid[1] || resp(t, 2) != cid[2]);
+    CHECK_EQ(cmd(t, 0x60A, rca) & ends, RESPEND);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK_EQ(resp(t, i), cid[i]);
+    CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+    CHECK_EQ(cmd(t, 0x507, rca) & ends, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+    CHECK_EQ(cmd(t, 0x507, rca) & ends, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 8, 0) & (ends | RXRDY), RESPEND | RXRDY);
+    for (unsigned i = 0; i < 256; ++i)
+        (void)r7(t, SD(0x30), 2);
+    CHECK_EQ(cmd(t, 0x609, rca) & ends, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x60A, rca) & ends, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 4u << 9);
+    disk->fail_read = true;
+    cmd(t, 17, 0);
+    CHECK_EQ(cmd(t, 0x40D, rca ^ 0x80000000u) & ends, CMDTIMEOUT);
+    CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
+    CHECK(resp(t, 0) & (1u << 19));
+    CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
+    CHECK_EQ(resp(t, 0) & (1u << 19), 0);
+    CHECK_EQ(cmd(t, 0x307, 0) & ends, RESPEND);
+    CHECK_EQ(cmd(t, 0x40D, rca) & ends, RESPEND);
+    CHECK_EQ(resp(t, 0) & state, 3u << 9);
+}
+
 TEST(sd_cmd_explicit_illegal_data_settings_do_not_reach_the_card)
 {
     ndst *t = machine(true);

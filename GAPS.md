@@ -451,6 +451,7 @@ Public descriptions and emulator implementations do not substitute for unreporte
 
 - Missing: measured timing and reset effects for DSi device behavior. The runtime boots DSi-mode code and models extended memory, NDMA, storage, camera and other devices. Bus stalls, clock transitions, slot IRQ edges, camera FIFO and trim timing, and DSP host-port timing remain incomplete. The DSi runs recognized, ahead-of-time lifted Teak uploads. Serial master transfers model completion and overrun, but there is no SIO peer or RX readback, and the TX payload is not stored.
 - DSP AHBM: Relift carries out bursts across a 1 KiB boundary as one burst; libteak avoids crossings, and the DSi's behavior on a violation is unknown.
+- `sdmmc.cmd.general`: CMD7 select is R1b. GBATEK documents optional DAT0 busy, depending on the prior state, but no duration for the DSi media. The model distinguishes the response type and state change without adding an artificial busy pulse. Physical busy assertion and release remain unmeasured.
 - DSP DMA: The synchronous engine merges coincident dimension ends into one interrupt; exact console pulse counts are unverified.
 - Why: a successful DSi-mode boot does not verify peripherals or interrupt ordering.
 - Where: `guests/nds/`, `runtime/guests/nds/{scfg,ndma,sdmmc,camera,dsp}.c` and their tests.

@@ -59,7 +59,7 @@ enum {
 
 enum { ST_IDLE, ST_READY, ST_IDENT, ST_STBY, ST_TRAN, ST_DATA, ST_RCV, ST_PRG, ST_DIS };
 
-enum { R_NONE, R_TIMEOUT, R_32, R_136 };
+enum { R_NONE, R_TIMEOUT, R_32, R_32_BUSY, R_136 };
 
 static nds_sdmmc *sd(rl_nds *m) { return &m->dd.sd; }
 
@@ -322,6 +322,17 @@ static void switch_status(uint32_t arg, uint8_t out[64])
     out[16] = (uint8_t)(fn == 0xF ? 0 : fn > 1 ? 0xF : fn);
 }
 
+static void cancel_transfer(rl_nds *m, unsigned n)
+{
+    nds_sdmmc *s = sd(m);
+    if (!s->active || s->xcard != n)
+        return;
+    s->active = false;
+    s->full = false;
+    s->pos = 0;
+    cancel(m, &s->ev_data, &s->data_at);
+}
+
 /** @brief Runs command idx (an ACMD after APP_CMD) on card n; sets the response and the data transfer. */
 static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
 {
@@ -330,12 +341,8 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
     bool app = c->app && !c->mmc;
     c->app = false;
     s->rkind = R_TIMEOUT;
-    if (s->active && s->card[s->xcard].state == ST_TRAN) {
-        s->active = false;
-        s->full = false;
-        s->pos = 0;
-        cancel(m, &s->ev_data, &s->data_at);
-    }
+    if (s->active && s->card[s->xcard].state == ST_TRAN)
+        cancel_transfer(m, s->xcard);
     uint8_t reg[512];
     if (app) {
         switch (idx) {
@@ -392,14 +399,16 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
     }
     switch (idx) {
     case 0:
-        if (arg == 0xF0F0F0F0u || arg == 0xFFFFFFFAu)
+        if (c->mmc && (arg == 0xF0F0F0F0u || arg == 0xFFFFFFFAu))
             break;
+        cancel_transfer(m, n);
         c->state = ST_IDLE;
         c->rca = 0;
         c->ready = false;
         c->width = 1;
         c->blocklen = 512;
         c->ext_width = c->ext_hs = 0;
+        c->errors = 0;
         s->rkind = R_NONE;
         return;
     case 1:
@@ -448,14 +457,20 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         }
         return;
     case 7:
-        if (addressed(c, arg) && (c->state == ST_STBY || c->state == ST_TRAN)) {
+        if (addressed(c, arg)) {
+            if (c->state != ST_STBY && c->state != ST_DIS)
+                break;
             resp32(s, csr(c));
-            c->state = ST_TRAN;
+            s->rkind = R_32_BUSY;
+            c->state = c->state == ST_DIS ? ST_PRG : ST_TRAN;
             return;
         }
-        if (c->state == ST_TRAN)
+        if (c->state == ST_TRAN || c->state == ST_DATA) {
+            cancel_transfer(m, n);
             c->state = ST_STBY;
-        s->rkind = R_TIMEOUT;
+        } else if (c->state == ST_PRG) {
+            c->state = ST_DIS;
+        }
         return;
     case 8:
         if (c->mmc) {
@@ -480,7 +495,9 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
         return;
     case 9:
     case 10:
-        if (c->state != ST_STBY || !addressed(c, arg))
+        if (!addressed(c, arg))
+            return;
+        if (c->state != ST_STBY)
             break;
         if (idx == 9)
             csd(c, reg);
@@ -493,15 +510,12 @@ static void run_cmd(rl_nds *m, unsigned n, unsigned idx, uint32_t arg)
             break;
         resp32(s, csr(c));
         c->state = ST_TRAN;
-        if (s->active && s->xcard == n) {
-            s->active = false;
-            s->full = false;
-            s->pos = 0;
-            cancel(m, &s->ev_data, &s->data_at);
-        }
+        cancel_transfer(m, n);
         return;
     case 13:
-        if (!addressed(c, arg) || c->state < ST_STBY)
+        if (!addressed(c, arg))
+            return;
+        if (c->state < ST_STBY || c->state > ST_DIS)
             break;
         resp32(s, csr(c));
         return;
@@ -676,7 +690,7 @@ static void cmd_fire(rl_sched *sch, rl_event *e, uint64_t when)
         flag(m, IRQ_CMDTIMEOUT, when);
         return;
     }
-    if (s->rkind == R_32) {
+    if (s->rkind == R_32 || s->rkind == R_32_BUSY) {
         for (unsigned w = 3; w > 0; w--)
             s->rval[w] = (uint32_t)s->resp[2 * w - 2] | (uint32_t)s->resp[2 * w - 1] << 16;
     }
