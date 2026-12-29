@@ -380,3 +380,17 @@ sceAvPlayerIsActive	libSceAvPlayer	ps5
 sceAvPlayerPostInit	libSceAvPlayer	ps5
 sceAvPlayerStop	libSceAvPlayer	ps5
 sceAvPlayerStreamCount	libSceAvPlayer	ps5
+sceVoiceConnectIPortToOPort	libSceVoice	ps5
+sceVoiceCreatePort	libSceVoice	ps5
+sceVoiceDeletePort	libSceVoice	ps5
+sceVoiceDisconnectIPortFromOPort	libSceVoice	ps5
+sceVoiceEnd	libSceVoice	ps5
+sceVoiceGetBitRate	libSceVoice	ps5
+sceVoiceGetPortInfo	libSceVoice	ps5
+sceVoiceInit	libSceVoice	ps5
+sceVoiceInitHQ	libSceVoice	ps5
+sceVoiceReadFromOPort	libSceVoice	ps5
+sceVoiceSetThreadsParams	libSceVoice	ps5
+sceVoiceStart	libSceVoice	ps5
+sceVoiceStop	libSceVoice	ps5
+sceVoiceWriteToIPort	libSceVoice	ps5

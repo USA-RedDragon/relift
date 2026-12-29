@@ -388,6 +388,10 @@ static const char *const g_imports[] = {
     "sceKernelGetProcessTimeCounterFrequency", "sceKernelGetTscFrequency", "sceKernelGettimeofday",
     "sceKernelNanosleep", "sceKernelReadTsc",
     "sceKernelLseek", "sceKernelWrite", "sceKernelPwrite", "sceKernelChmod", "sceKernelTruncate",
+    "sceVoiceConnectIPortToOPort", "sceVoiceCreatePort", "sceVoiceDeletePort",
+    "sceVoiceDisconnectIPortFromOPort", "sceVoiceEnd", "sceVoiceGetBitRate", "sceVoiceGetPortInfo",
+    "sceVoiceInit", "sceVoiceInitHQ", "sceVoiceReadFromOPort", "sceVoiceSetThreadsParams",
+    "sceVoiceStart", "sceVoiceStop", "sceVoiceWriteToIPort",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -20905,6 +20909,175 @@ TEST(orbis_raise_uses_the_low_signed_signal_word)
     CHECK_EQ(H1("raise", UINT64_C(0x12345678ffffffff)), (uint64_t)-1);
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
     CHECK_EQ(g_handler_hits, 1);
+}
+
+enum {
+    VO_START, VO_INIT, VO_THREADS, VO_CREATE, VO_CONNECT, VO_INFO, VO_DISCONNECT,
+    VO_DELETE, VO_RATE, VO_STOP, VO_END, VO_READ, VO_WRITE, VO_INIT_HQ, VO_EXIT,
+    VO_PARAM = DATA + 0x900, VO_OUT = DATA + 0x940, VO_INPUT = DATA + 0x990,
+};
+
+static unsigned voice_mode;
+
+static uint64_t voice_probe(rl_ctx *c, uint8_t *mem)
+{
+    enum { NOT_INIT = 0x804e0801u, INITIALIZED = 0x804e0802u, BAD_ARG = 0x804e0805u,
+           BAD_ARENA = 0x804e0806u, NOT_FOUND = 0x804e0807u, NEVER_STARTED = 0x804e080au };
+    unsigned step = 0;
+    rl_log(RL_LOG_WARN, "voice-test", "entered authored voice fixture");
+#define VO_CALL(slot, a, b, d, expect) do { \
+        ++step; \
+        c->r[RL_X64_RDI] = (a); c->r[RL_X64_RSI] = (b); c->r[RL_X64_RDX] = (d); c->r[RL_X64_RCX] = 0; \
+        CALL_SLOT(SLOTS + 8 * (slot), CODE + 4, CODE); \
+        if (c->r[RL_X64_RAX] != (expect)) \
+            return rl_guest_fatal(c, "voice-test", "step %u: result 0x%" PRIx64, step, c->r[RL_X64_RAX]); \
+    } while (0)
+    const uint64_t arena = rl_orbis_alloc(0xc0000, RL_ORBIS_PAGE, rl_orbis_mmap_lo(), rl_orbis_mmap_hi(), RL_ORBIS_TAG_MMAP, 3);
+    uint64_t args[6] = { arena, 0x40000 };
+    if (!arena || !rl_orbis_write(VO_PARAM, args, sizeof args))
+        return rl_guest_fatal(c, "voice-test", "arena setup");
+    if (voice_mode == 2) {
+        VO_CALL(VO_START, VO_PARAM, 0, 0, 0);
+        VO_CALL(VO_START, VO_PARAM, 0, 0, 0);
+        VO_CALL(VO_STOP, 0, 0, 0, 0);
+        VO_CALL(VO_END, 0, 0, 0, 0);
+    } else {
+        if (voice_mode != 4)
+            VO_CALL(VO_START, VO_PARAM, 0, 0, NOT_INIT);
+        args[0] = 0x08000000;
+        args[1] = voice_mode == 3 || voice_mode == 4 ? CODE + 0x100 : 0;
+        if (!rl_orbis_write(VO_PARAM, args, sizeof args))
+            return rl_guest_fatal(c, "voice-test", "init setup");
+        VO_CALL(VO_INIT, VO_PARAM, 99, 0, BAD_ARG);
+        VO_CALL(VO_INIT, VO_PARAM, 100, 0, 0);
+        VO_CALL(VO_INIT_HQ, VO_PARAM, 100, 0, INITIALIZED);
+        memset(args, 0, sizeof args);
+        if (!rl_orbis_write(VO_PARAM, args, sizeof args))
+            return rl_guest_fatal(c, "voice-test", "thread setup");
+        VO_CALL(VO_THREADS, VO_PARAM, 0, 0, 0);
+        VO_CALL(VO_START, 0, 0, 0, BAD_ARG);
+        const uint32_t input[6] = { 0, 0, 0x3f800000, 1, 0, 0 };
+        const uint32_t output[6] = { 4, 10, 0x3f800000, 7300, 0, 0 };
+        uint8_t info[64];
+        memset(info, 0xcc, sizeof info);
+        if (!rl_orbis_write(VO_PARAM, input, sizeof input) || !rl_orbis_write(VO_OUT, info, sizeof info))
+            return rl_guest_fatal(c, "voice-test", "port setup");
+        VO_CALL(VO_CREATE, VO_INPUT, VO_PARAM, 0, 0);
+        if (rl_ld32(mem, VO_INPUT) != 0 || !rl_orbis_write(VO_PARAM, output, sizeof output))
+            return rl_guest_fatal(c, "voice-test", "input port ID");
+        VO_CALL(VO_CREATE, VO_INPUT, VO_PARAM, 0, 0);
+        if (rl_ld32(mem, VO_INPUT) != 1)
+            return rl_guest_fatal(c, "voice-test", "output port ID");
+        VO_CALL(VO_CONNECT, 0, 1, 0, 0);
+        VO_CALL(VO_INFO, 1, VO_OUT, 0, NEVER_STARTED);
+        if (!rl_orbis_read(VO_OUT, info, sizeof info))
+            return rl_guest_fatal(c, "voice-test", "info readback");
+        for (size_t i = 0; i < sizeof info; ++i)
+            if (info[i] != (i < 32 ? 0 : 0xcc))
+                return rl_guest_fatal(c, "voice-test", "info write span at %zu", i);
+        VO_CALL(VO_RATE, 1, VO_INPUT, 0, 0);
+        if (rl_ld32(mem, VO_INPUT) != 7300)
+            return rl_guest_fatal(c, "voice-test", "codec rate readback");
+        VO_CALL(VO_DISCONNECT, 0, 1, 0, 0);
+        VO_CALL(VO_DISCONNECT, 0, 1, 0, NOT_FOUND);
+        VO_CALL(VO_CONNECT, 0, 1, 0, 0);
+        if (voice_mode == 4) {
+            args[0] = arena; args[1] = 0x40000;
+            if (!rl_orbis_write(VO_PARAM, args, sizeof args))
+                return rl_guest_fatal(c, "voice-test", "small arena setup");
+            VO_CALL(VO_START, VO_PARAM, 0, 0, BAD_ARENA);
+            args[1] = 0xc0000;
+            if (!rl_orbis_write(VO_PARAM, args, sizeof args))
+                return rl_guest_fatal(c, "voice-test", "full arena setup");
+            VO_CALL(VO_START, VO_PARAM, 0, 0, 0);
+            VO_CALL(VO_INFO, 1, VO_OUT, 0, 0);
+            if (rl_ld32(mem, VO_OUT) != 4 || rl_ld32(mem, VO_OUT + 20) != 19)
+                return rl_guest_fatal(c, "voice-test", "offline info fields");
+            VO_CALL(VO_WRITE, 0, VO_OUT, VO_INPUT, 0);
+            if (rl_ld32(mem, VO_INPUT))
+                return rl_guest_fatal(c, "voice-test", "offline write count");
+            uint32_t size = 19;
+            if (!rl_orbis_write(VO_INPUT, &size, sizeof size))
+                return rl_guest_fatal(c, "voice-test", "transfer setup");
+            VO_CALL(VO_READ, 1, VO_OUT + 32, VO_INPUT, 0);
+            if (rl_ld32(mem, VO_INPUT) || rl_ld32(mem, VO_OUT + 32) != 0xcccccccc)
+                return rl_guest_fatal(c, "voice-test", "offline read changed payload or count");
+        }
+        if (voice_mode == 5) {
+            args[0] = arena; args[1] = 0xc0000;
+            if (!rl_orbis_write(VO_PARAM, args, sizeof args))
+                return rl_guest_fatal(c, "voice-test", "valid arena setup");
+            VO_CALL(VO_START, VO_PARAM, 0, 0, 0);
+        }
+        if (voice_mode == 6)
+            VO_CALL(VO_READ, 1, VO_OUT, VO_INPUT, 0);
+        VO_CALL(VO_STOP, 0, 0, 0, 0);
+        VO_CALL(VO_DELETE, 1, 0, 0, 0);
+        VO_CALL(VO_DISCONNECT, 0, 1, 0, NOT_FOUND);
+        VO_CALL(VO_DELETE, 1, 0, 0, NOT_FOUND);
+        VO_CALL(VO_END, 0, 0, 0, 0);
+        VO_CALL(VO_DELETE, 0, 0, 0, NOT_INIT);
+    }
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOTS + 8 * VO_EXIT, CODE + 4, CODE);
+#undef VO_CALL
+    return rl_guest_fatal(c, "voice-test", "_exit returned");
+}
+
+static int voice_child(void *arg)
+{
+    voice_mode = *(unsigned *)arg;
+    const char *assume = voice_mode == 2 || voice_mode == 4 ? "unrelated,voice-offline,other" : "voice-offline-suffix";
+    if (setenv("RELIFT_ORBIS_ASSUME", assume, 1))
+        return 78;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const uint64_t nids[VO_EXIT] = {
+        UINT64_C(0xe78a613c7d8b665b), UINT64_C(0xf53ae1b86cdb7ab4), UINT64_C(0x725c8a5328b74585),
+        UINT64_C(0x9d7a637b9c8da5a1), UINT64_C(0xa15f4601d276dc6c), UINT64_C(0x0ab2ea0f058ba173),
+        UINT64_C(0x6a3563dd01b6ba6e), UINT64_C(0x6fb90923e9f1da18), UINT64_C(0x7092ee7f3a2ee9b7),
+        UINT64_C(0x028d9835203bfd0a), UINT64_C(0x3a8d12e4f1fb1484), UINT64_C(0x710e831ac4048d5e),
+        UINT64_C(0x61e265eb20e5856d), UINT64_C(0x20f1ef9cce7e834e),
+    };
+    rl_orbis_import imports[VO_EXIT + 1];
+    for (unsigned i = 0; i < VO_EXIT; ++i)
+        imports[i] = (rl_orbis_import){ SLOTS + i * 8, nids[i], "libSceVoice", "libSceVoice" };
+    imports[VO_EXIT] = (rl_orbis_import){ SLOTS + VO_EXIT * 8, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segs, imports, VO_EXIT + 1, NULL, 0);
+    p.gfx10 = voice_mode != 1;
+    const rl_fn_entry entry = { CODE, 8, 0, voice_probe };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_voice_imports_prove_offline_lifecycle)
+{
+    for (unsigned i = 0; i < 7; ++i) {
+        char out[8192];
+        int rc = in_child(voice_child, &i, out, sizeof out);
+        int expected = i == 1 || i == 3 || i >= 5 ? 70 : 43;
+        if (rc != expected)
+            fputs(out, stderr);
+        CHECK(strstr(out, "entered authored voice fixture") != NULL);
+        CHECK_EQ(rc, expected);
+        if (i == 1)
+            CHECK(strstr(out, "0xe78a613c7d8b665b") != NULL && strstr(out, "libSceVoice") != NULL);
+        if (i == 2) {
+            const char text[] = "sceVoiceStart: assuming offline startup without observed Init";
+            const char *warning = strstr(out, text);
+            CHECK(warning != NULL);
+            CHECK(strstr(warning + sizeof text - 1, text) == NULL);
+        }
+        if (i == 3)
+            CHECK(strstr(out, "callbacks are not supported offline") != NULL);
+        if (i == 4)
+            CHECK(strstr(out, "assuming offline Init with callback delivery disabled") != NULL);
+        if (i == 5)
+            CHECK(strstr(out, "sceVoiceStart: valid-arena startup is not verified") != NULL);
+        if (i == 6)
+            CHECK(strstr(out, "sceVoiceReadFromOPort: audio transfer is not implemented") != NULL);
+    }
 }
 
 TEST(orbis_ps5_libkernel_has_trinity_mode_reports_the_base_profile)

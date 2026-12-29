@@ -717,6 +717,7 @@ runtime/guests/orbis/readiness.c	coverage	ps5/syscalls	93 522 690
 runtime/guests/orbis/sce_fs.c	coverage	ps5/libraries	libSceAppContent
 runtime/guests/orbis/playgo.c	coverage	ps5/libraries	libScePlayGo
 runtime/guests/orbis/audio_out.c	coverage	ps5/libraries	libSceAudioOut
+runtime/guests/orbis/voice.c	coverage	ps5/libraries	libSceVoice
 runtime/guests/orbis/net.c	coverage	ps5/libraries	libSceNet
 runtime/guests/orbis/netctl.c	coverage	ps5/libraries	libSceNetCtl
 runtime/guests/orbis/np_service.c	coverage	ps5/libraries	libSceNpManager

@@ -2018,6 +2018,7 @@ static int run_program(void *arg)
     rl_orbis_user_service_reset();
     rl_orbis_ajm_reset();
     rl_orbis_audio_out_reset();
+    rl_orbis_voice_reset();
     rl_orbis_avplayer_reset();
     rl_orbis_cxx_reset();
     rl_orbis_coredump_reset();

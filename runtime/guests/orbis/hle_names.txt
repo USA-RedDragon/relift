@@ -492,3 +492,17 @@ scePadSetLightBar
 scePadResetLightBar
 scePadSetTriggerEffect
 scePadGetTriggerEffectState
+sceVoiceConnectIPortToOPort
+sceVoiceCreatePort
+sceVoiceDeletePort
+sceVoiceDisconnectIPortFromOPort
+sceVoiceEnd
+sceVoiceGetBitRate
+sceVoiceGetPortInfo
+sceVoiceInit
+sceVoiceInitHQ
+sceVoiceReadFromOPort
+sceVoiceSetThreadsParams
+sceVoiceStart
+sceVoiceStop
+sceVoiceWriteToIPort
