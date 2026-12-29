@@ -13,8 +13,11 @@ enum { MAIL_DATA = 1, MAIL_ERROR = 0x80, MAIL_TX_OVERFLOW = 1, MAIL_RX_UNDERFLOW
 
 static const uint32_t irq_mask_bits = 0x8B7F031Du;
 
-static void reset_card(nds_sdio *s)
+static void reset_card(rl_nds *m)
 {
+    nds_sdio *s = &m->dd.sdio;
+    if (m->wifi_reset)
+        m->wifi_reset(m->wifi_user);
     memset(s->cia, 0, sizeof s->cia);
     s->cia[0] = 0x11;
     s->cia[7] = 0x80;
@@ -38,7 +41,7 @@ void nds_sdio_reset(rl_nds *m)
 {
     nds_sdio *s = &m->dd.sdio;
     memset(s, 0, sizeof *s);
-    reset_card(s);
+    reset_card(m);
     s->host[MASK] = irq_mask_bits;
     s->host[0xE0 / 4] = 0x90007;
     s->host[CARD_MASK] = 0xC007;
@@ -151,10 +154,35 @@ static void radio_frame(nds_sdio *s, uint8_t endpoint, const uint8_t *body, unsi
     s->mail_left = (uint16_t)(s->mail_left + frame);
 }
 
+void rl_nds_dsi_wifi_set_link(rl_nds *m, rl_nds_wifi_send_fn *send, rl_nds_wifi_reset_fn *reset, void *user)
+{
+    m->wifi_send = send;
+    m->wifi_reset = reset;
+    m->wifi_user = user;
+}
+
+bool rl_nds_dsi_wifi_receive(rl_nds *m, const uint8_t *frame, size_t size, uint64_t now)
+{
+    nds_sdio *s = &m->dd.sdio;
+    if (!m->wifi_send || !s->radio_wmi || size < RL_NDS_WIFI_FRAME_MIN || size > RL_NDS_WIFI_FRAME_MAX ||
+        (frame[1] & 3) || !(m->dd.i2c.reg[0x30] & 16) ||
+        ((size + 6 + 127) & ~(size_t)127) > sizeof s->mail_rx - s->mail_left)
+        return false;
+    for (uint8_t endpoint = 2; endpoint <= 5; ++endpoint) {
+        if (!(s->radio_services & (1u << endpoint)))
+            continue;
+        radio_frame(s, endpoint, frame, (unsigned)size, false);
+        interrupt(m, now, false);
+        return true;
+    }
+    return false;
+}
+
 /**
  * @brief Synthetic AR6002 command subset, from GBATEK BMI, MBOX headers, command summary and WMI events;
  * HTC wire fields cross-checked against the public Calico AR6K headers. No guest firmware upload or execution.
  * coverage: nds/dsi wifi.mbox wifi.htc wifi.bmi wifi.firmware wifi.wmi.ready wifi.wmi.scan wifi.wmi.misc wifi.mac
+ * coverage: nds/dsi wifi.net.host
  */
 static bool radio_message(rl_nds *m)
 {
@@ -207,6 +235,13 @@ static bool radio_message(rl_nds *m)
             return true;
         }
         return false;
+    }
+    if (s->radio_wmi && endpoint >= 2 && endpoint <= 5 && (s->radio_services & (1u << endpoint)) &&
+        m->wifi_send && payload >= RL_NDS_WIFI_FRAME_MIN && payload <= RL_NDS_WIFI_FRAME_MAX && !(p[7] & 3)) {
+        m->wifi_send(m->wifi_user, p + 6, payload);
+        if (credit)
+            radio_frame(s, (uint8_t)endpoint, p + 6, 0, true);
+        return true;
     }
     if (endpoint != 1 || !s->radio_wmi)
         return false;
@@ -323,7 +358,7 @@ static uint8_t card_byte(rl_nds *m, bool fn, unsigned a, bool wr, uint8_t v, boo
             s->cia[4] = v & 3;
         else if (a == 6) {
             if (v & 8)
-                reset_card(s);
+                reset_card(m);
         } else if (a == 7)
             s->cia[a] = v & 0x83;
         else if (a == 8)
@@ -366,7 +401,7 @@ static void command(rl_nds *m, uint64_t now)
         goto timeout;
     switch (cmd) {
     case 0:
-        reset_card(s);
+        reset_card(m);
         break;
     case 5:
         response = 0x10FF0000u | (arg & 0xFF0000 ? 0x80000000u : 0);

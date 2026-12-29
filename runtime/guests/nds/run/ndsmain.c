@@ -17,6 +17,7 @@
 
 #include <relift/audio.h>
 #include <relift/frame.h>
+#include <relift/net.h>
 #include <relift/nds/modal.h>
 #include <relift/pacing.h>
 #include <relift/post.h>
@@ -37,6 +38,11 @@
 
 typedef struct host {
     rl_nds_run run;
+    const char *wifi_local;
+    rl_net_sock *wifi_socket;
+    rl_event wifi_event;
+    uint32_t wifi_bind_ip, wifi_peer_ip;
+    uint16_t wifi_bind_port, wifi_peer_port;
     rl_event save_ev;
     rl_event max_ev;
     char save[RL_FILE_SAVE_PATH_CAP];
@@ -82,6 +88,152 @@ typedef struct host {
 } host;
 
 static host H;
+
+#if defined(__linux__) && !defined(__ANDROID__)
+enum { WIFI_WIRE_HEADER = 8, WIFI_RX_BUDGET = 8, WIFI_POLL_TICKS = 32768 };
+static const uint8_t wifi_magic[] = {'R', 'L', 'N', 'D', 1, 0};
+
+static bool wifi_number(const char **text, unsigned max, unsigned *value)
+{
+    const char *p = *text;
+    unsigned n = 0;
+    if (*p < '0' || *p > '9')
+        return false;
+    do {
+        n = n * 10 + (unsigned)(*p++ - '0');
+        if (n > max)
+            return false;
+    } while (*p >= '0' && *p <= '9');
+    *text = p;
+    *value = n;
+    return true;
+}
+
+static bool wifi_endpoint(const char **text, uint32_t *ip, uint16_t *port)
+{
+    const char *p = *text;
+    uint32_t addr = 0;
+    unsigned n;
+    for (unsigned i = 0; i < 4; ++i) {
+        if (!wifi_number(&p, 255, &n) || *p != (i == 3 ? ':' : '.'))
+            return false;
+        ++p;
+        addr = (addr << 8) | n;
+    }
+    if (!wifi_number(&p, 65535, &n) || !n)
+        return false;
+    *text = p;
+    *ip = addr;
+    *port = (uint16_t)n;
+    return true;
+}
+
+static bool wifi_parse(host *h, const char *p)
+{
+    const char *q = p;
+    if (wifi_endpoint(&q, &h->wifi_bind_ip, &h->wifi_bind_port) && *q == ',' &&
+        (++q, wifi_endpoint(&q, &h->wifi_peer_ip, &h->wifi_peer_port)) && !*q) {
+        if ((h->wifi_bind_ip && h->wifi_bind_ip >> 24 >= 224) || !h->wifi_peer_ip || h->wifi_peer_ip >> 24 >= 224)
+            return false;
+    } else {
+        unsigned listen, peer;
+        if (!wifi_number(&p, 65535, &listen) || !listen || *p != ':')
+            return false;
+        ++p;
+        if (!wifi_number(&p, 65535, &peer) || !peer || *p)
+            return false;
+        h->wifi_bind_ip = h->wifi_peer_ip = 0x7F000001u;
+        h->wifi_bind_port = (uint16_t)listen;
+        h->wifi_peer_port = (uint16_t)peer;
+    }
+    return h->wifi_bind_port != h->wifi_peer_port ||
+           (h->wifi_bind_ip && h->wifi_bind_ip != h->wifi_peer_ip);
+}
+
+static void wifi_close(host *h)
+{
+    rl_net_close(h->wifi_socket);
+    h->wifi_socket = NULL;
+}
+
+static bool wifi_open(host *h)
+{
+    int error = 0;
+    h->wifi_socket = rl_net_open_nonblocking(true, &error);
+    if (h->wifi_socket && rl_net_bind(h->wifi_socket, h->wifi_bind_ip, h->wifi_bind_port, &error))
+        return true;
+    wifi_close(h);
+    return false;
+}
+
+static void wifi_reset(void *user)
+{
+    host *h = user;
+    wifi_close(h);
+    (void)wifi_open(h);
+}
+
+static void wifi_send(void *user, const uint8_t *frame, size_t size)
+{
+    host *h = user;
+    if (!h->wifi_socket || size < RL_NDS_WIFI_FRAME_MIN || size > RL_NDS_WIFI_FRAME_MAX)
+        return;
+    uint8_t packet[WIFI_WIRE_HEADER + RL_NDS_WIFI_FRAME_MAX];
+    memcpy(packet, wifi_magic, sizeof wifi_magic);
+    packet[6] = (uint8_t)(size >> 8);
+    packet[7] = (uint8_t)size;
+    memcpy(packet + WIFI_WIRE_HEADER, frame, size);
+    (void)rl_net_sendto(h->wifi_socket, packet, size + WIFI_WIRE_HEADER, h->wifi_peer_ip, h->wifi_peer_port);
+}
+
+static void wifi_poll(rl_sched *sched, rl_event *event, uint64_t now)
+{
+    host *h = event->opaque;
+    for (unsigned i = 0; h->wifi_socket && i < WIFI_RX_BUDGET; ++i) {
+        uint8_t packet[WIFI_WIRE_HEADER + RL_NDS_WIFI_FRAME_MAX + 1];
+        uint32_t ip;
+        uint16_t port;
+        long received = rl_net_recvfrom(h->wifi_socket, packet, sizeof packet, &ip, &port);
+        if (received < 0)
+            break;
+        if (ip != h->wifi_peer_ip || port != h->wifi_peer_port ||
+            received < WIFI_WIRE_HEADER + RL_NDS_WIFI_FRAME_MIN || received >= (long)sizeof packet ||
+            memcmp(packet, wifi_magic, sizeof wifi_magic))
+            continue;
+        size_t len = (size_t)packet[6] << 8 | packet[7];
+        if (len == (size_t)received - WIFI_WIRE_HEADER)
+            (void)rl_nds_dsi_wifi_receive(h->run.m, packet + WIFI_WIRE_HEADER, len, now);
+    }
+    rl_sched_post(sched, event, now + WIFI_POLL_TICKS);
+}
+#endif
+
+static bool wifi_start(host *h)
+{
+    if (!h->wifi_local)
+        return true;
+#if !defined(__linux__) || defined(__ANDROID__)
+    fprintf(stderr, "relift-nds: --wifi-local is supported only by the Linux desktop runner.\n");
+    return false;
+#else
+    if (!rl_nds_is_dsi(h->run.m)) {
+        fprintf(stderr, "relift-nds: --wifi-local requires DSi mode.\n");
+        return false;
+    }
+    if (!wifi_parse(h, h->wifi_local)) {
+        fprintf(stderr, "relift-nds: --wifi-local requires two distinct numeric IPv4 endpoints (LOCAL:PORT,PEER:PORT) or two loopback ports (LISTEN:PEER).\n");
+        return false;
+    }
+    if (!wifi_open(h)) {
+        fprintf(stderr, "relift-nds: --wifi-local could not bind the requested UDP endpoint.\n");
+        return false;
+    }
+    rl_nds_dsi_wifi_set_link(h->run.m, wifi_send, wifi_reset, h);
+    h->wifi_event = (rl_event){.fire = wifi_poll, .opaque = h};
+    rl_sched_post(h->run.s, &h->wifi_event, WIFI_POLL_TICKS);
+    return true;
+#endif
+}
 
 /** @brief Writes a frame as RGB888 (both screens stacked). */
 static bool write_rgb_png(const char *path, const uint8_t *rgb)
@@ -494,6 +646,14 @@ static int options(int argc, char **argv, int first, uint64_t *max_ticks)
 {
     for (int i = first; i < argc; i++) {
         const char *a = argv[i];
+        if (!strcmp(a, "--wifi-local")) {
+            if (first != 1 || i + 1 >= argc || H.wifi_local) {
+                fprintf(stderr, "relift-nds: --wifi-local is a command-line-only option and takes one endpoint pair.\n");
+                return 2;
+            }
+            H.wifi_local = argv[++i];
+            continue;
+        }
         if (!strcmp(a, "--headless")) {
             H.headless = true;
             continue;
@@ -719,6 +879,11 @@ int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (
         free_options();
         return 2;
     }
+    if (!wifi_start(&H)) {
+        rl_nds_run_free(&H.run);
+        free_options();
+        return 2;
+    }
     rl_nds_set_stop_hook(H.run.m, on_stop, NULL);
     if (H.save[0] || rl_nds_is_dsi(H.run.m)) {
         H.save_ev = (rl_event){.fire = save_tick};
@@ -739,6 +904,13 @@ int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (
     rl_window_set_events(NULL, NULL);
     rl_set_exit_hook(NULL);
     report();
+#if defined(__linux__) && !defined(__ANDROID__)
+    if (H.wifi_local) {
+        rl_sched_cancel(H.run.s, &H.wifi_event);
+        rl_nds_dsi_wifi_set_link(H.run.m, NULL, NULL, NULL);
+        wifi_close(&H);
+    }
+#endif
     rl_nds_run_free(&H.run);
     free_options();
     return r;

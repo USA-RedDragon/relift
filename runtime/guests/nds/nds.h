@@ -368,6 +368,12 @@ void rl_nds_set_debug_hook(rl_nds *m, rl_nds_debug_fn *fn, void *user);
 typedef void rl_nds_power_off_fn(void *user, uint64_t when);
 /** @brief Sets the power-off hook (NULL for none). */
 void rl_nds_set_power_off_hook(rl_nds *m, rl_nds_power_off_fn *fn, void *user);
+
+enum { RL_NDS_WIFI_FRAME_MIN = 16, RL_NDS_WIFI_FRAME_MAX = 1520 };
+typedef void rl_nds_wifi_send_fn(void *user, const uint8_t *frame, size_t size);
+typedef void rl_nds_wifi_reset_fn(void *user);
+void rl_nds_dsi_wifi_set_link(rl_nds *m, rl_nds_wifi_send_fn *send, rl_nds_wifi_reset_fn *reset, void *user);
+bool rl_nds_dsi_wifi_receive(rl_nds *m, const uint8_t *frame, size_t size, uint64_t now);
 /** @brief True once the program has turned the console off. */
 bool rl_nds_powered_off(const rl_nds *m);
 /** @brief Frames finished so far (the display caught up to the ARM9's tick). */

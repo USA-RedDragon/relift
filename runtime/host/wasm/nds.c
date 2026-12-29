@@ -141,6 +141,11 @@ static void power_off(void *user, uint64_t when)
 
 int rl_nds_main_with_slot1(const rl_nds_program *p, int argc, char **argv, int (*init)(rl_nds *m))
 {
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--wifi-local")) {
+            fprintf(stderr, "relift-nds: --wifi-local is supported only by the Linux desktop runner.\n");
+            return 2;
+        }
     if (setenv("XDG_DATA_HOME", "/data", 1) != 0 || setenv("HOME", "/data", 1) != 0)
         return 1;
     rl_settings_set_app("relift");

@@ -1234,6 +1234,8 @@ mod touch_edge;
 
 #[path = "fixtures/nds_sd_fat.rs"]
 mod sd_fat;
+#[path = "fixtures/nds_wifi_local.rs"]
+mod wifi_local;
 
 const WIFI_PEEKS: [u32; 20] = [
     0x0210_0090,

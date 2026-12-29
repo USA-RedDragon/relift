@@ -5,6 +5,13 @@ import { readFile } from 'node:fs/promises';
 import { runWasi, Tree } from '../../../../launcher/web/wasi-host.js';
 
 const module = await WebAssembly.compile(await readFile(process.argv[2]));
+const refused = await runWasi({
+  module, args: ['nds', '--wifi-local', '45001:45002'], tree: new Tree(), env: {},
+  preopens: { '/relift': '/relift' },
+});
+assert.equal(refused.code, 2, refused.stderr);
+assert.match(refused.stderr, /--wifi-local is supported only by the Linux desktop runner\./);
+console.log('WIFI WASI OPTION REFUSAL OK');
 async function run(env, size) {
   const tree = new Tree();
   const key = [75, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0];

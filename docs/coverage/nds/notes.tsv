@@ -2,6 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+dsi	partial	wifi.net.host	Linux desktop only; Windows, macOS, Android and WASI refuse --wifi-local
 registers	partial	arm7:0x04800000 arm7:0x04808000	original DS offline radio: mirrored MAC, baseband, RAM, emulated timers, IRQ and local transmit completion; detailed RF chip behavior and retries are not modeled; no packets leave the host
 modes	n/a	r3d.hires	not part of the spec: a host feature
 modes	n/a	swi.arm9.0x01 swi.arm9.0x02 swi.arm7.0x01 swi.arm7.0x02	spec: jumps to 0 (invalid on the DS); relift answers with RL_NDS_SWI_INVALID

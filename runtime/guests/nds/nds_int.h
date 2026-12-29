@@ -678,6 +678,9 @@ struct rl_nds {
     uint8_t regs[2][NDS_REGS];
 
     rl_sched *sched;
+    rl_nds_wifi_send_fn *wifi_send;
+    rl_nds_wifi_reset_fn *wifi_reset;
+    void *wifi_user;
     /** @brief The scheduler has these two CPUs only (nds_order may skip a call while the other is ahead). */
     bool pair;
     rl_sched_cpu *cpu[2];

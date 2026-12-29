@@ -467,7 +467,26 @@ static void calibration_address(ndst *t, uint8_t command)
     calibration_byte(t, true, 0x36);
 }
 
-static void offline_htc_wmi_session(bool replace_mac)
+typedef struct wifi_test_link {
+    unsigned sent, reset;
+    uint8_t frame[RL_NDS_WIFI_FRAME_MIN];
+} wifi_test_link;
+
+static void wifi_test_send(void *user, const uint8_t *frame, size_t size)
+{
+    wifi_test_link *link = user;
+    CHECK_EQ(size, sizeof link->frame);
+    memcpy(link->frame, frame, size);
+    ++link->sent;
+}
+
+static void wifi_test_reset(void *user)
+{
+    wifi_test_link *link = user;
+    ++link->reset;
+}
+
+static void offline_htc_wmi_session(bool replace_mac, bool test_transport)
 {
     ndst *t = ports();
     static const uint8_t generated[] = {0x00, 0x09, 0xBF, 0x52, 0x4C, 0x46};
@@ -523,20 +542,47 @@ static void offline_htc_wmi_session(bool replace_mac)
         radio_send(t, packets[i].request, sizeof packets[i].request);
         radio_receive(t, packets[i].reply, 6u + packets[i].reply[2]);
     }
+    wifi_test_link link = {0};
+    if (test_transport) {
+        uint64_t now = rl_sched_now(t->k[RL_NDS_ARM7]);
+        uint8_t frame[6 + RL_NDS_WIFI_FRAME_MIN] = {2, 0, RL_NDS_WIFI_FRAME_MIN, 0, 0, 0,
+                                                   0, 0, 2, 0x17, 0xA3, 0x51, 0x97, 0x28};
+        CHECK(!rl_nds_dsi_wifi_receive(t->m, frame + 6, sizeof link.frame, now));
+        rl_nds_dsi_wifi_set_link(t->m, wifi_test_send, wifi_test_reset, &link);
+        radio_send(t, frame, sizeof frame);
+        CHECK_EQ(link.sent, 1u);
+        CHECK_EQ(memcmp(frame + 6, link.frame, sizeof link.frame), 0);
+        for (unsigned i = 0; i < 32; ++i)
+            CHECK(rl_nds_dsi_wifi_receive(t->m, link.frame, sizeof link.frame, now));
+        CHECK(!rl_nds_dsi_wifi_receive(t->m, link.frame, sizeof link.frame, now));
+        CHECK_EQ(read_function(t, 1, 0x405), 1);
+        CHECK_EQ(read_function(t, 1, 0x408), 2);
+        CHECK_EQ(read_function(t, 1, 0x40A), sizeof link.frame);
+    }
     direct(t, 0, 6, true, 8);
     io_command(t, 3, 0);
     io_command(t, 7, 1u << 16);
     direct(t, 0, 2, true, 2);
     CHECK_EQ(read_function(t, 1, 0x424), 1);
     CHECK_EQ(read_function(t, 1, 0x405), 0);
+    if (test_transport) {
+        CHECK_EQ(link.reset, 1u);
+        CHECK(!rl_nds_dsi_wifi_receive(t->m, link.frame, sizeof link.frame, rl_sched_now(t->k[RL_NDS_ARM7])));
+        rl_nds_dsi_wifi_set_link(t->m, NULL, NULL, NULL);
+    }
 }
 
 TEST(dsi_sdio_offline_htc_wmi_session)
 {
-    offline_htc_wmi_session(false);
+    offline_htc_wmi_session(false, false);
 }
 
 TEST(dsi_sdio_wmi_ready_uses_the_guest_spi_mac_without_reordering)
 {
-    offline_htc_wmi_session(true);
+    offline_htc_wmi_session(true, false);
+}
+
+TEST(dsi_wifi_mailbox_bounds_ingress_and_reset_clears_pending_frames)
+{
+    offline_htc_wmi_session(false, true);
 }
