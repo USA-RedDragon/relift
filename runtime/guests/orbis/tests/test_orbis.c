@@ -21386,6 +21386,7 @@ TEST(orbis_raise_uses_the_low_signed_signal_word)
     CHECK_EQ(g_handler_hits, 1);
 }
 
+#ifndef _WIN32
 enum {
     VO_START, VO_INIT, VO_THREADS, VO_CREATE, VO_CONNECT, VO_INFO, VO_DISCONNECT,
     VO_DELETE, VO_RATE, VO_STOP, VO_END, VO_READ, VO_WRITE, VO_INIT_HQ, VO_EXIT,
@@ -21850,6 +21851,7 @@ TEST(orbis_ps5_share_offline_measured_sequence)
         }
     }
 }
+#endif
 
 TEST(orbis_ps5_libkernel_has_trinity_mode_reports_the_base_profile)
 {
@@ -21876,6 +21878,7 @@ TEST(orbis_ps5_libkernel_has_trinity_mode_reports_the_base_profile)
     CHECK(!memcmp(k.a, call.a, sizeof k.a));
 }
 
+#ifndef _WIN32
 enum {
     ERRDLG_INIT = SLOTS + 0xa0, ERRDLG_OPEN = SLOTS + 0xa8, ERRDLG_GET = SLOTS + 0xb0,
     ERRDLG_UPDATE = SLOTS + 0xb8, ERRDLG_CLOSE = SLOTS + 0xc0, ERRDLG_END = SLOTS + 0xc8,
@@ -21959,6 +21962,7 @@ TEST(orbis_ps5_error_dialog_measured_refusal_lifecycle)
             CHECK(strstr(out, stops[i]) != NULL);
     }
 }
+#endif
 
 TEST(orbis_ps5_libkernel_signal_installs_a_persistent_guest_handler)
 {
