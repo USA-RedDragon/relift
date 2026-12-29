@@ -513,8 +513,9 @@ static int64_t sys_mq_timedsend(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             r = -L_EAGAIN;
             goto out;
         }
+        uint32_t seen = ns_change_now();
         ns_unlock();
-        int64_t w = ns_wait(ns_change_now(), deadline, true);
+        int64_t w = ns_wait(seen, deadline, true);
         ns = ns_lock(&e);
         if (!ns) {
             free(buf);
@@ -599,8 +600,9 @@ static int64_t sys_mq_timedreceive(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
         if (w < 0)
             w = ns_waiter_add(NS_W_MQRECV, q, 0);
+        uint32_t seen = ns_change_now();
         ns_unlock();
-        int64_t wr = ns_wait(ns_change_now(), deadline, true);
+        int64_t wr = ns_wait(seen, deadline, true);
         ns = ns_lock(&e);
         if (!ns)
             return e;

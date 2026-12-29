@@ -411,14 +411,14 @@ X64_SRCS := $(wildcard cpus/x64/*.c)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h) cpus/x86/zen2_approx_table.h
 LINUX_X64_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_x64.c guests/linux/vdso_x64.c $(X64_SRCS)
 LINUX_X64_INC := $(X64_INC) -Iguests/linux
-LINUX_X64_TEST_SRCS := $(wildcard guests/linux/tests/x64/*.c)
+LINUX_X64_TEST_SRCS := $(wildcard guests/linux/tests/x64/*.c) guests/linux/tests/test_mq_wake.c
 LINUX_PPC_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_ppc.c $(PPC_SRCS)
 LINUX_PPC_INC := $(PPC_INC) -Iguests/linux
 LINUX_PPC_TEST_SRCS := $(wildcard guests/linux/tests/ppc/*.c)
 LINUX_ARM_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_arm.c $(ARM32_SRCS)
 LINUX_ARM_INC := $(ARM32_INC) -Iguests/linux
-LINUX_ARM_TEST_SRCS := $(wildcard guests/linux/tests/arm/*.c)
-LINUX_I386_TEST_SRCS := $(wildcard guests/linux/tests/i386/*.c) guests/linux/thunks/tg.c guests/linux/thunks/gen/z/tg_z.c
+LINUX_ARM_TEST_SRCS := $(wildcard guests/linux/tests/arm/*.c) guests/linux/tests/test_mq_wake.c
+LINUX_I386_TEST_SRCS := $(wildcard guests/linux/tests/i386/*.c) guests/linux/thunks/tg.c guests/linux/thunks/gen/z/tg_z.c guests/linux/tests/test_mq_wake.c
 SMS_SRCS := $(wildcard guests/sms/*.c) third_party/emu2149/emu2149.c
 NEOGEO_SRCS := $(wildcard guests/neogeo/*.c)
 NEOGEO_HDRS := $(CORE_HDRS) $(wildcard guests/neogeo/*.h)
@@ -2228,7 +2228,11 @@ ifneq ($(findstring android,$(MACHINE)),android)
 TEST_WRAP_LDLIBS_$(CTR_TESTS) := -Wl,--wrap=rl_shm_create,--wrap=rl_vm_kernel_read_checked,--wrap=rl_vm_map_shm,--wrap=rl_vm_set,--wrap=rl_vm_kernel_write_checked
 endif
 endif
-TEST_WRAP_LDLIBS_$(LINUX_TESTS) := -Wl,--wrap=calloc
+MQ_TEST_WRAP := -Wl,--wrap=ns_unlock
+TEST_WRAP_LDLIBS_$(LINUX_TESTS) := -Wl,--wrap=calloc $(MQ_TEST_WRAP)
+TEST_WRAP_LDLIBS_$(LINUX_ARM_TESTS) := $(MQ_TEST_WRAP)
+TEST_WRAP_LDLIBS_$(LINUX_I386_TESTS) := $(MQ_TEST_WRAP)
+TEST_WRAP_LDLIBS_$(LINUX_X64_TESTS) := $(MQ_TEST_WRAP)
 TEST_WRAP_LDLIBS_$(MACOS_TESTS) := -Wl,--wrap=calloc -Wl,--wrap=mprotect
 TEST_WRAP_LDLIBS_$(WIIU_TESTS) := -Wl,--wrap=rl_wiiu_threads_init
 TEST_WRAP_LDLIBS_$(NDSR_TESTS) := -Wl,--wrap=rl_sched_spawn,--wrap=rl_arm32_set_fetch_hook
