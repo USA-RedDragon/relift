@@ -840,6 +840,43 @@ fn guarded_linear_image_store_enters_catalog() {
     }
 }
 
+#[test]
+fn guarded_linear_image_store_preserves_the_entry_pair_across_mask_joins() {
+    let code = [
+        0xd7460000, 0x04010e04, 0x7e020300, 0xf4040101, 0xfa000030, 0xbf8cc07f, 0xbe80086a,
+        0xbefe0400, 0xbf880001, 0xbf800000, 0xf4080101, 0xfa000000, 0xbf8cc07f, 0xf4200402,
+        0xfa00000c, 0xf4240302, 0xfa000004, 0xbf8cc07f, 0x8a900c08, 0x8c900c08, 0xbe902408,
+        0xd4010000, 0x00000902, 0xf4280102, 0xfa000030, 0xbf8cc07f, 0xbefe0400, 0xf40c0001,
+        0xfa000010, 0xbf8cc07f, 0xf0200100, 0x00000100, 0xbf810000,
+    ];
+    let launch = [([128, 1, 1], 0x88, Some(true))];
+    let mut control = code[..3].to_vec();
+    control.extend_from_slice(&code[27..]);
+    assert_eq!(referenced_catalog(&control, &launch).len(), 1);
+    let (_, p) = reachable(&bytes(&code)).unwrap();
+    let plan = relift_gpu_amdgpu::cfg::compute::program_image_bindings(&p, 4).unwrap();
+    assert_eq!(plan.bindings[0].descriptor.user_pair, 2);
+    let o = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::compute_wave(4, [128, 1, 1], 1, 0)
+    };
+    relift_gpu_amdgpu::cfg::compute::image_store::prove(&p, &o).unwrap();
+    relift_gpu_amdgpu::lower::lower_ps5_live_v2(&p, &o).unwrap();
+    assert_eq!(referenced_catalog(&code, &launch).len(), 1);
+    for (at, word) in [(9, 0xbe820380), (9, 0xbe830380), (29, 0xbf800000)] {
+        let mut bad = code;
+        bad[at] = word;
+        assert!(referenced_catalog(&bad, &launch).is_empty());
+    }
+    for (at, word) in [(29, 0xbe840380), (30, 0xbefe0480)] {
+        let mut bad = code.to_vec();
+        bad.insert(at, word);
+        assert!(referenced_catalog(&bad, &launch).is_empty());
+    }
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

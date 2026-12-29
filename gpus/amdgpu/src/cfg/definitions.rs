@@ -82,7 +82,7 @@ impl Definitions {
             let node = &graph.nodes[from];
             let mut out = incoming[from];
             if !compute || !compute_vector_writes(&mut out, from, &node.inst) {
-                transfer(&mut out, from, &node.inst, size, global_rows);
+                transfer(&mut out, from, &node.inst, size, global_rows, compute);
             }
             if out[126..128] != incoming[from][126..128] {
                 for def in &mut out[VECTOR..] {
@@ -139,6 +139,35 @@ impl Definitions {
             Slot::Scc => SCC,
         };
         self.incoming.get(node).map_or(Unknown, |s| s[index])
+    }
+}
+
+#[test]
+fn compute_masks_do_not_preserve_a_vector_definition_across_exec_writes() {
+    for (mask, op) in [
+        (0xbe902408, "S_AND_SAVEEXEC_B64"),
+        (0x8afe0c08, "S_ANDN2_B64"),
+        (0x8cfe0c08, "S_NAND_B64"),
+        (0xbefe0808, "S_NOT_B64"),
+    ] {
+        let mut code = [mask, 0x7e020300, mask, 0x7e040301, 0xbf800000, 0xbf810000];
+        let g = Graph::decode(Isa::Ps5, &code).unwrap();
+        assert_eq!(g.nodes[2].inst.name(), op);
+        let defs = Definitions::analyze_compute_origins(&g).unwrap();
+        assert_eq!(defs.before(3, Slot::Vector(1)), Unknown);
+        assert_eq!(defs.before(3, Slot::Scalar(2)), Entry);
+        if op == "S_AND_SAVEEXEC_B64" {
+            assert_eq!(defs.before(3, Slot::Scalar(126)), Unknown);
+            assert_eq!(defs.before(3, Slot::Scalar(16)), Write { node: 2, word: 0 });
+        } else {
+            assert_eq!(
+                defs.before(3, Slot::Scalar(126)),
+                Write { node: 2, word: 0 }
+            );
+        }
+        code[4] = 0xbf88fffd;
+        let cyclic = Graph::decode(Isa::Ps5, &code).unwrap();
+        assert!(Definitions::analyze_compute_origins(&cyclic).is_none());
     }
 }
 
@@ -270,7 +299,15 @@ fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
     true
 }
 
-fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>, global_rows: bool) {
+fn transfer(
+    state: &mut State,
+    node: usize,
+    i: &Inst,
+    size: Option<WaveSize>,
+    global_rows: bool,
+    compute: bool,
+) {
+    let ps5_compute = compute && i.isa == Isa::Ps5;
     let name = i.name();
     let write = Write { node, word: 0 };
     match name {
@@ -300,6 +337,13 @@ fn transfer(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>, gl
             state[SCC] = write;
             return;
         }
+        "S_BUFFER_LOAD_DWORD" | "S_BUFFER_LOAD_DWORDX2" | "S_BUFFER_LOAD_DWORDX4"
+            if ps5_compute => {}
+        "S_AND_SAVEEXEC_B64" if ps5_compute => {
+            state[126..128].fill(Unknown);
+            state[SCC] = write;
+        }
+        "S_ANDN2_B64" | "S_NAND_B64" | "S_NOT_B64" if ps5_compute => state[SCC] = write,
         "S_MOV_B32"
         | "S_MOV_B64"
         | "S_CMOV_B32"
