@@ -1883,7 +1883,7 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 - `MSCPLAY`, `MSCPLAY1`, `MSCPLAYR`, `MSCPLAYT`, `MSCPAUSEON`, `MSCPAUSEOFF`, `MSCSTOP`, `FDRSET` and `FDRCHG`: track position and volume registers do not measure audible CD-DA output. An independent audio capture is missing.
 - `DRVINIT`, `DRVOPEN`, `MSCSEEK`, `MSCSEEKT`, `MSCSEEK1` and `ROMSEEK`: emulated frame windows cannot establish physical tray travel or seek latency without a measured drive trace.
-- `ROMREAD`, `ROMREADN`, `ROMREADE`, `CDCSTART`, `CDCSTAT`, `CDCREAD`, `CDCTRN` and `CDCACK`: known sector bytes and transfer guards do not establish real error correction. That needs independently observed damaged-sector input and correction results.
+- `ROMREAD`, `ROMREADN`, `ROMREADE`, `CDCSTART`, `CDCSTOP`, `CDCSTAT`, `CDCREAD`, `CDCTRN` and `CDCACK`: the raw tail contains test sentinels, not physical parity. An unreadable held header before ACK is inconclusive. A ready-only matched return with the correct clear carry is indistinguishable from a ready reply; require the empty transition as well. Known sector bytes and transfer guards do not establish real error correction. That needs independently observed damaged-sector input and correction results.
 - `CBTCHKDISC` and `CBTCHKSTAT`: a cartridge with an authored data track cannot demonstrate original disc security checks or the Mode 2 boot handoff. Those require an intact original disc, matching firmware and an observed handoff.
 - `CDBTOCWRITE`: the public description names an end marker but does not give its numeric value. Reading an actual TOC with `CDBTOCREAD` does not establish the write format.
 

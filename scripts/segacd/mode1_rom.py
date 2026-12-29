@@ -32,7 +32,7 @@ class DataProgram(CdProgram):
     def wait_ready(self):
         self.emit(0x3E3C, 0x7FFF)
         start = len(self.code)
-        self.cd(CDCSTAT)
+        self.cd(CDCSTAT, entry_carry=True)
         self.emit(0x6408, 0x51CF, 2 * (start - len(self.code) - 2), 0x6000, 0)
         self.branches.append((len(self.code) - 1, TIMED_OUT))
 
