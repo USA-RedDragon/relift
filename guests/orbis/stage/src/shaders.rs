@@ -152,6 +152,7 @@ struct Kernel {
     image_read: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     image_store: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     view_abi: u32,
+    table_abi: u32,
 }
 
 type Catalog = BTreeMap<Compute, Kernel>;
@@ -413,6 +414,11 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         image_read,
         image_store,
         view_abi: 2,
+        table_abi: if relift_gpu_amdgpu::lower::ps5_compute_uses_rsq(program) {
+            relift_gpu_amdgpu::lower::PS5_RSQ_TABLE_ABI
+        } else {
+            0
+        },
     })
 }
 
@@ -586,6 +592,7 @@ fn add(
             group_stride,
             recipe: recipe.map(|(_, _, _, ops)| ops),
             view_abi: 0,
+            table_abi: 0,
         });
     }
     Ok(())
@@ -826,6 +833,9 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         } else {
             format!(", .view_abi = {}", k.view_abi)
         };
+        if k.table_abi != 0 {
+            write!(view, ", .table_abi = {}", k.table_abi)?;
+        }
         if k.root == RootKind::TypedBuffer {
             view.push_str(", .root_kind = RL_ORBIS_COMPUTE_TYPED_BUFFER");
         }

@@ -1,7 +1,7 @@
 """Index sorted (key, sign) pairs by their high bits, packing two suffixes per word."""
 
 
-def emit(coefficients, corrections, buckets):
+def pack(coefficients, corrections, buckets):
     keys = sorted(corrections)
     if len(keys) >= 65536 or len({k >> 1 for k in keys}) != len(keys):
         raise ValueError('oversized table or conflicting corrections')
@@ -19,6 +19,11 @@ def emit(coefficients, corrections, buckets):
     if len(keys) % 2:
         keys.append(0)
     values.extend((lo & 65535) | ((hi & 65535) << 16) for lo, hi in zip(keys[::2], keys[1::2], strict=True))
+    return values
+
+
+def emit(coefficients, corrections, buckets):
+    values = pack(coefficients, corrections, buckets)
     print('[')
     for offset in range(0, len(values), 8):
         print('    ' + ', '.join(map(str, values[offset:offset + 8])) + ',')

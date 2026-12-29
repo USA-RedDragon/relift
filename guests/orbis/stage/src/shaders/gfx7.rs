@@ -84,6 +84,7 @@ impl Catalog {
                             image_read: None,
                             image_store: None,
                             view_abi: 0,
+                            table_abi: 0,
                         });
                     continue;
                 }

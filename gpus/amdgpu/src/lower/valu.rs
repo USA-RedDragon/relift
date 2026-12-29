@@ -5,6 +5,7 @@
 pub(super) mod compare;
 pub(super) mod double;
 pub(super) mod half;
+mod rsq;
 
 use super::salu::cmp_op;
 use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
@@ -1554,6 +1555,9 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if i.name() == "V_RSQ_F32" {
+            return self.rsq(i);
+        }
         if let Some(op) = double::arithmetic::Op::decode(i) {
             return self.lower_double_arithmetic(i, op);
         }

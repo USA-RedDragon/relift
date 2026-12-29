@@ -1370,6 +1370,92 @@ TEST(orbis_compute_guarded_image_store_preserves_padded_volume)
     }
 }
 
+TEST(orbis_compute_guarded_image_rsq_store)
+{
+#include "compute_image_rsq_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { PAGE = RL_ORBIS_PAGE, W = 8, SLICE = 4096 };
+    const uint64_t table = UINT64_C(0x400000000), surface = table + PAGE, volume = surface + PAGE;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(table, 3 * PAGE, rw), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const uint32_t commands[] = {
+        SH(0x207, 3), 8, 8, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0xc0000, 0xb88, SH(0x228, 1), 0,
+        SH(0x240, 4), 0, 0, (uint32_t)table, (uint32_t)(table >> 32),
+    };
+    memcpy(mem + 64, commands, sizeof commands);
+    const uint32_t input_desc[] = {
+        (uint32_t)(surface >> 8), (uint32_t)(surface >> 40) | (77u << 20) | (2u << 30),
+        0x00014001u, 0x90100facu, 0, 0x00700000u, 0, 0,
+    };
+    const uint32_t output_desc[] = {
+        (uint32_t)(volume >> 8), (uint32_t)(volume >> 40) | (71u << 20) | (3u << 30),
+        1u | (7u << 14), 0xa0500facu, 7, 0x00700000u, 0, 0,
+    };
+    CHECK(rl_orbis_write(table + 32, output_desc, sizeof output_desc));
+    CHECK(rl_orbis_write(table + 64, input_desc, sizeof input_desc));
+    static uint8_t before[PAGE], after[PAGE], expected[PAGE];
+    memset(before, 0x57, sizeof before);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 1, .y = 1, .z = 2, .initiator = 0x41 };
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        const uint32_t input[] = { pass ? 0x40800000 : 0x3f801002, 0x40000000 };
+        CHECK(rl_orbis_write(surface, input, sizeof input));
+        CHECK(rl_orbis_write(volume, before, sizeof before));
+        memcpy(expected, before, sizeof before);
+        const uint16_t texel[] = { pass ? 0x3800 : 0x3bff, 0x4000, 0x7c01, 0xfe1a };
+        for (unsigned z = 0; z < d.z; ++z)
+            for (unsigned y = 0; y < W; ++y)
+                for (unsigned x = 0; x < W; ++x) {
+                    unsigned at = 0;
+                    for (unsigned bit = 0; bit < 3; ++bit) {
+                        at |= ((x >> bit) & 1) << (3 + 3 * bit);
+                        at |= ((z >> bit) & 1) << (4 + 3 * bit);
+                        at |= ((y >> bit) & 1) << (5 + 3 * bit);
+                    }
+                    CHECK(at < SLICE);
+                    memcpy(expected + at, texel, sizeof texel);
+                }
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, NULL);
+        CHECK(selected == kernels);
+        rl_orbis_compute k = *selected;
+        CHECK_EQ(k.table_abi, 1);
+        for (unsigned unsupported = 0; unsupported <= 2; unsupported += 2) {
+            k.table_abi = unsupported;
+            const char *stop = rl_orbis_compute_state(p, &d, &k);
+            CHECK(stop && strstr(stop, "V_RSQ_F32 table ABI mismatch"));
+        }
+        k.table_abi = 1;
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
+        p->read = read_formatted_store;
+        p->publish = rl_orbis_compute_publish;
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        if (!ok)
+            fprintf(stderr, "combined image RSQ dispatch: %s\n", p->error);
+        CHECK(ok);
+        CHECK(rl_orbis_read(volume, after, sizeof after));
+        CHECK_EQ(memcmp(after, expected, sizeof after), 0);
+        uint32_t still[8];
+        CHECK(rl_orbis_read(table + 32, still, sizeof still));
+        CHECK_EQ(memcmp(still, output_desc, sizeof still), 0);
+        CHECK(rl_orbis_read(table + 64, still, sizeof still));
+        CHECK_EQ(memcmp(still, input_desc, sizeof still), 0);
+        CHECK(rl_orbis_read(surface, still, sizeof input));
+        CHECK_EQ(memcmp(still, input, sizeof input), 0);
+        rl_orbis_pm4_free(p);
+    }
+}
+
 static bool read_xyz_grid(uint64_t addr, void *dst, size_t n)
 {
     if (addr < sizeof mem)

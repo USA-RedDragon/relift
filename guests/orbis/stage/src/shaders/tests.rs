@@ -748,6 +748,31 @@ fn guarded_image_store_rejects_entry_coordinate_recomputation() {
     proof(&code).unwrap();
 }
 
+#[test]
+fn guarded_image_rsq_store_enters_catalog() {
+    let code = [
+        0xd7460004, 0x04010604, 0xd7460005, 0x04050605, 0x7e0c0206, 0xf40c0201, 0xfa000020,
+        0xf40c0401, 0xfa000040, 0xbf8cc07f, 0x7e0e0280, 0x7e100280, 0xf0000308, 0x00040007,
+        0xbf8c3f70, 0x7e005d00, 0x7e0402ff, 0x7f800001, 0x7e0602ff, 0xffc3579b, 0xf0200f10,
+        0x00020004, 0xbf810000,
+    ];
+    let catalog = referenced_catalog(&code, &[([8, 8, 1], 0xb88, Some(true))]);
+    let (_, k) = catalog
+        .first_key_value()
+        .expect("guarded 2D read, RSQ and 3D store");
+    assert_eq!(k.table_abi, 1);
+    assert_eq!(k.image_read.unwrap().load_offset, 64);
+    assert_eq!(k.image_store.unwrap().load_offset, 32);
+    assert_eq!(k.image_read.unwrap().user_pair, 2);
+    assert_eq!(k.image_store.unwrap().user_pair, 2);
+    let mut c = String::new();
+    emit(&catalog, &mut c).unwrap();
+    assert!(c.contains(".table_abi = 1"));
+    if let Some(path) = std::env::var_os("RELIFT_IMAGE_RSQ_CATALOG") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
 const XYZ_GRID: [u32; 16] = [
     0x7e060204, 0x7e080205, 0x7e0a0206, 0x340c0283, 0x380c0d00, 0x340e0686, 0x380c0d07, 0x340e0889,
     0x380c0d07, 0x340e0a8c, 0x380c0d07, 0x340e0c82, 0xdc708000, 0x00000607, 0xbbfd0000, 0xbf810000,

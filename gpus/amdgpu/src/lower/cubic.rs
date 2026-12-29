@@ -4,10 +4,10 @@ use super::tx::Tx;
 use relift_gpu_nv::spirv::op;
 
 impl Tx {
-    fn cubic_pair(&mut self, table: u32, offset: u32, index: u32) -> u32 {
+    fn cubic_pair(&mut self, load: impl Fn(&mut Self, u32) -> u32, offset: u32, index: u32) -> u32 {
         let word = self.opk(op::SHIFT_RIGHT_LOGICAL, index, 1);
         let word = self.opk(op::I_ADD, word, offset);
-        let pair = self.m.table_load(table, word);
+        let pair = load(self, word);
         let shift = self.opk(op::BITWISE_AND, index, 1);
         let shift = self.opk(op::I_MUL, shift, 16);
         let half = self.op(op::SHIFT_RIGHT_LOGICAL, pair, shift);
@@ -22,9 +22,19 @@ impl Tx {
         buckets: u32,
         key: u32,
     ) -> u32 {
+        self.cubic_lookup(|t, i| t.m.table_load(table, i), first, buckets, key)
+    }
+
+    pub(super) fn cubic_lookup(
+        &mut self,
+        load: impl Fn(&mut Self, u32) -> u32 + Copy,
+        first: u32,
+        buckets: u32,
+        key: u32,
+    ) -> u32 {
         let high = self.opk(op::SHIFT_RIGHT_LOGICAL, key, 15);
         let index = self.opk(op::I_ADD, high, first);
-        let bounds = self.m.table_load(table, index);
+        let bounds = load(self, index);
         let present = self.testk(op::I_NOT_EQUAL, bounds, u32::MAX);
         let zero = self.cu(0);
         let bounds = self.sel(present, bounds, zero);
@@ -36,12 +46,12 @@ impl Tx {
             let next = self.opk(op::I_ADD, index, 1 << bit);
             let small = self.test(op::U_LESS_THAN, next, end);
             let next = self.sel(small, next, end);
-            let pair = self.cubic_pair(table, offset, next);
+            let pair = self.cubic_pair(load, offset, next);
             let candidate = self.opk(op::SHIFT_RIGHT_LOGICAL, pair, 1);
             let take = self.test(op::U_LESS_THAN_EQUAL, candidate, low);
             index = self.sel(take, next, index);
         }
-        let pair = self.cubic_pair(table, offset, index);
+        let pair = self.cubic_pair(load, offset, index);
         let candidate = self.opk(op::SHIFT_RIGHT_LOGICAL, pair, 1);
         let hit = self.test(op::I_EQUAL, candidate, low);
         let hit = self.and_b(hit, present);

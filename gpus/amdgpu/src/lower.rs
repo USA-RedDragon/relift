@@ -664,6 +664,16 @@ pub const ABI_WORDS: u32 = 36;
 /// address pair and missing byte count. The host clears all outputs first.
 pub const ABI_LIVE_WORDS: u32 = 42;
 
+/// Optional immutable table of the measured PS5 compute RSQ lowering.
+pub const PS5_RSQ_TABLE_BINDING: u32 = 2;
+pub const PS5_RSQ_TABLE_WORDS: u32 = 31_464;
+pub const PS5_RSQ_TABLE_ABI: u32 = 1;
+
+/// True when a successfully lowered guarded compute program uses the RSQ table.
+pub fn ps5_compute_uses_rsq(program: &[Inst]) -> bool {
+    program.iter().any(|i| i.name() == "V_RSQ_F32")
+}
+
 /// [`KAT_FAULT`] bits.
 pub mod fault {
     /// A memory access was not aligned to its size.

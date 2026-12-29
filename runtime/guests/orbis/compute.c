@@ -9,6 +9,7 @@
 #include "compute_recipe.h"
 #include "vkdev.h"
 #include "vkg_types.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,68 @@ static size_t abi_bytes(const rl_orbis_compute *k)
     return ((k->view_abi ? VIEW_WORDS : ABI_WORDS) + pages) * sizeof(uint32_t);
 }
 static uint32_t max_storage_range;
+static bool rsq_three_descriptors;
+enum { RSQ_TABLE_ABI = 1, RSQ_TABLE_BINDING = 2 };
+static const uint32_t rsq_words[31464] = {
+#include "rsq_table.inc"
+};
+static pthread_mutex_t rsq_lock = PTHREAD_MUTEX_INITIALIZER;
+static const rlvk_dev *rsq_owner;
+static rlvk_buf rsq_buffer;
+
+static void rsq_finish(void)
+{
+    pthread_mutex_lock(&rsq_lock);
+    if (rsq_owner && (rl_vkdev_wait_idle(rsq_owner) == RLVK_SUCCESS || rl_vkdev_lost()))
+        rl_vkdev_buf_free(rsq_owner, &rsq_buffer);
+    pthread_mutex_unlock(&rsq_lock);
+}
+
+static bool rsq_prepare(const rlvk_dev *v)
+{
+    pthread_mutex_lock(&rsq_lock);
+    if (!rsq_owner) {
+        rlvk_buf pending = { 0 };
+        bool ok = rl_vkdev_buf_make(v, &pending, sizeof rsq_words, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+        if (ok) {
+            memcpy(pending.map, rsq_words, sizeof rsq_words);
+            if (!pending.coherent) {
+                rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
+                                                   .memory = pending.memory, .size = UINT64_MAX };
+                ok = !rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range));
+            }
+        }
+        if (ok && atexit(rsq_finish) == 0) {
+            rsq_buffer = pending;
+            rsq_owner = v;
+        } else {
+            rl_vkdev_buf_free(v, &pending);
+        }
+    }
+    bool ok = rsq_owner == v;
+    pthread_mutex_unlock(&rsq_lock);
+    return ok;
+}
+
+static bool rsq_binding(const rl_orbis_compute *k)
+{
+    if (!k->spv || k->spv_bytes % 4)
+        return false;
+    const size_t n = k->spv_bytes / 4;
+    for (size_t i = 5; i < n;) {
+        const uint32_t *p = k->spv + i;
+        size_t words = p[0] >> 16;
+        if (!words || words > n - i)
+            return false;
+        unsigned opcode = p[0] & 0xffffu;
+        if (opcode >= 19 && opcode <= 39)
+            break;
+        if (opcode == 71 && words == 4 && p[2] == 33 && p[3] == RSQ_TABLE_BINDING)
+            return true;
+        i += words;
+    }
+    return false;
+}
 static uint32_t max_group_count[3];
 
 static bool atomic64_enabled(const void *chain)
@@ -78,6 +141,8 @@ static bool require_features(void *user, rl_vkdev_build *b)
     if (info.apiVersion < RLVK_API_VERSION_1_2)
         return false;
     max_storage_range = info.limits.maxStorageBufferRange;
+    rsq_three_descriptors = info.limits.maxPerStageDescriptorStorageBuffers >= 3 &&
+                            info.limits.maxDescriptorSetStorageBuffers >= 3;
     enable_atomic64(b);
     memcpy(max_group_count, info.limits.maxComputeWorkGroupCount, sizeof max_group_count);
     b->want[SHADER_INT64] = 1;
@@ -149,6 +214,10 @@ const char *rl_orbis_compute_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_dis
     bool native = native_dispatch(d);
     bool wave32 = native_wave32(d);
     bool live = k && k->view_abi;
+    if (k && (k->table_abi > RSQ_TABLE_ABI ||
+              (k->table_abi && (k->view_abi != 2 || !k->wave64 || (k->rsrc1_mode & 0x8ff000u) != 0xc0000u)) ||
+              rsq_binding(k) != (k->table_abi == RSQ_TABLE_ABI)))
+        return "V_RSQ_F32 table ABI mismatch";
     bool multi_lane = native && local_x > 1;
     uint32_t remaining = wave32 ? 32 : 64;
     if (live && (!native || k->wave64 == wave32))
@@ -310,12 +379,15 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
-    rlvk_descriptor_set_layout_binding bindings[2];
-    for (unsigned i = 0; i < 2; i++) {
+    const unsigned count = k->table_abi ? 3 : 2;
+    rlvk_descriptor_set_layout_binding bindings[3];
+    for (unsigned i = 0; i < count; i++) {
         bindings[i] = (rlvk_descriptor_set_layout_binding){ .binding = i,
                                                             .descriptorCount = 1,
                                                             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                                             .stageFlags = RLVK_SHADER_STAGE_COMPUTE_BIT };
+        if (i == RSQ_TABLE_BINDING)
+            continue;
         size_t n = i ? k->bytes : abi_bytes(k);
         if (!rl_vkdev_buf_make(v, &j->buf[i], n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
             return false;
@@ -329,7 +401,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         }
     }
     rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = 2,
+                                                  .bindingCount = count,
                                                   .pBindings = bindings };
     rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
                                             .setLayoutCount = 1,
@@ -347,7 +419,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
                                                         .pName = "main" },
                                              .layout = j->layout,
                                              .basePipelineIndex = -1 };
-    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 2 };
+    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = count };
     rlvk_descriptor_pool_create_info dp = {
         .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps
     };
@@ -361,8 +433,9 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
                                              .pSetLayouts = &j->sets };
     if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, &set)))
         return false;
-    for (unsigned i = 0; i < 2; i++) {
-        rlvk_descriptor_buffer_info info = { .buffer = j->buf[i].buffer, .range = j->buf[i].size };
+    for (unsigned i = 0; i < count; i++) {
+        const rlvk_buf *buf = i == RSQ_TABLE_BINDING ? &rsq_buffer : &j->buf[i];
+        rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
         rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
                                         .dstSet = set,
                                         .dstBinding = i,
@@ -971,7 +1044,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
 bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     const char *error = rl_orbis_compute_state(p, d, k);
-    if (error && k && k->view_abi)
+    if (error && k && (k->view_abi || k->table_abi || rsq_binding(k)))
         return rl_orbis_pm4_fail(p, packet, "%s", error);
     if (!registered || error || !matches(k, p, d))
         return false;
@@ -990,6 +1063,12 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");
         if (k->base % 8)
             return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
+    }
+    if (k->table_abi) {
+        if (!rsq_three_descriptors || max_storage_range < sizeof rsq_words)
+            return rl_orbis_pm4_fail(p, packet, "V_RSQ_F32 table exceeds host storage buffer limits");
+        if (!rsq_prepare(v))
+            return rl_orbis_pm4_fail(p, packet, "V_RSQ_F32 table is unavailable");
     }
     uint32_t abi[VIEW_WORDS] = { 0 };
     bool ok = run_window(k, p, packet, d, abi);

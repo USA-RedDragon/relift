@@ -1,0 +1,324 @@
+use super::common::{env, global, int, prog, sop2, sopp, spirv_val, v, vop1, vop2, vop3m};
+use relift_gpu_amdgpu::lower::{
+    ABI_FAULT, ABI_LIVE_WORDS, Lower, Options, PS5_RSQ_TABLE_WORDS, Stage, lower_ps5_live_v2,
+};
+use relift_gpu_amdgpu::{Decode, Isa};
+use relift_gpu_spvi::{Memory, Module, Run};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+const CASES: &[(u32, u32)] = &[
+    (0x00000000, 0x7f800000),
+    (0x80000000, 0xff800000),
+    (0x00000001, 0x7f800000),
+    (0x80000001, 0xff800000),
+    (0x007fffff, 0x7f800000),
+    (0x00800000, 0x5f000000),
+    (0x80800000, 0xffc00000),
+    (0x7f800000, 0x00000000),
+    (0xff800000, 0xffc00000),
+    (0x7fc01234, 0x7fc01234),
+    (0x7f802345, 0x7f802345),
+    (0xffc03456, 0xffc03456),
+    (0x3f800000, 0x3f800000),
+    (0x40000000, 0x3f3504f3),
+    (0x40800000, 0x3f000000),
+    (0x7f7fffff, 0x1f800000),
+    (0x7030570b, 0x271a3993),
+    (0x03a16b79, 0x5d63f6d1),
+    (0x4ee93a41, 0x37bda6a4),
+    (0x01db68be, 0x5e438829),
+    (0x32b2e209, 0x45d88d17),
+    (0x7c1a9d23, 0x2124b462),
+    (0x35e8ca48, 0x443dd43b),
+    (0x00e8ee72, 0x5ebdc57e),
+];
+
+fn options() -> Options {
+    let mut o = Options::compute_wave(2, [64, 1, 1], 3, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o
+}
+
+fn kernel(op: Vec<u32>) -> Vec<u32> {
+    prog(&[
+        sop2(30, 4, 3, int(6)),
+        sop2(16, 4, 4, 2),
+        sop2(30, 4, 4, int(6)),
+        vop2(28, 1, 4, 0),
+        vop2(26, 1, int(2), 1),
+        global(12, 2, 1, 0, 0, 0),
+        sopp(12, 0),
+        op,
+        global(28, 0, 1, 4, 0, 0),
+    ])
+}
+
+fn payload() -> Vec<u32> {
+    let text = include_str!("../../../../runtime/guests/orbis/rsq_table.inc");
+    text.lines()
+        .skip(1)
+        .flat_map(|line| line.split_whitespace())
+        .map(|word| {
+            u32::from_str_radix(
+                word.strip_prefix("0x").unwrap().strip_suffix("u,").unwrap(),
+                16,
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+fn bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|&word| word.to_le_bytes()).collect()
+}
+
+#[test]
+fn ps5_rsq_generated_payload() {
+    let words = payload();
+    assert_eq!(words.len(), PS5_RSQ_TABLE_WORDS as usize);
+    assert_eq!(
+        Sha256::digest(bytes(&words))
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        "0e2dfda01804803ca8b1e5120c7dd172c3aa9e40c95b64a833df15d88840ec3b"
+    );
+}
+
+fn run(spv: &[u32], input: &[u32], use_table: bool) -> Vec<u32> {
+    let mut abi = vec![0; ABI_LIVE_WORDS as usize + input.len().div_ceil(4096)];
+    abi[0] = 0x1000;
+    abi[36] = abi[0];
+    abi[ABI_LIVE_WORDS as usize..].fill(1);
+    let Some(krun) = std::env::var_os("RELIFT_RSQ_KRUN") else {
+        assert_eq!(input.len(), 64);
+        let m = Module::parse(spv);
+        let mut env = env();
+        let a = 0x10000;
+        let b = 0x20000;
+        let t = 0x30000;
+        env.uniforms.insert((0, 0), a);
+        env.uniforms.insert((0, 1), b);
+        let mut regions = vec![(a, bytes(&abi)), (b, bytes(input))];
+        if use_table {
+            env.uniforms.insert((0, 2), t);
+            regions.push((t, bytes(&payload())));
+        }
+        let mut run = Run::new(&m, &env, Memory { regions });
+        run.main();
+        assert_eq!(run.mem.read(a + u64::from(ABI_FAULT) * 4, 4), 0);
+        return (0..input.len() as u64)
+            .map(|i| run.mem.read(b + i * 4, 4) as u32)
+            .collect();
+    };
+    let krun = Path::new(&krun).canonicalize().unwrap();
+    let dir = krun.parent().unwrap();
+    let device = std::env::var("RELIFT_RSQ_DEVICE").unwrap();
+    assert!(!device.is_empty());
+    let write = |name: &str, words: &[u32]| {
+        relift_cache::write_if_changed(&dir.join(name), &bytes(words)).unwrap();
+    };
+    write("rsq.spv", spv);
+    write("rsq-abi.in", &abi);
+    write("rsq-mem.in", input);
+    let groups = if input.len() == 64 {
+        "1 1 1".to_owned()
+    } else {
+        assert_eq!(input.len() % 4096, 0);
+        format!("64 {} 1", input.len() / 4096)
+    };
+    let table = if use_table {
+        write("rsq-table.in", &payload());
+        "buf rsq-table.in\n"
+    } else {
+        ""
+    };
+    let spec = format!(
+        "spv rsq.spv\ngroups {groups}\noutf rsq-abi.out {} rsq-abi.in\noutf rsq-mem.out {} rsq-mem.in\n{table}",
+        abi.len() * 4,
+        input.len() * 4
+    );
+    relift_cache::write_if_changed(&dir.join("rsq.spec"), spec.as_bytes()).unwrap();
+    let status = relift_proc::command(&krun)
+        .current_dir(dir)
+        .args(["rsq.spec", &device, "gfx7"])
+        .env_remove("KRUN_CACHE")
+        .status()
+        .unwrap();
+    assert!(status.success(), "RSQ Vulkan runner: {status}");
+    let read = |name: &str, count: usize| {
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        assert_eq!(bytes.len(), count * 4);
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(u32::from_le_bytes)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read("rsq-abi.out", abi.len())[ABI_FAULT as usize], 0);
+    read("rsq-mem.out", input.len())
+}
+
+#[test]
+fn ps5_rsq_matches_native_words() {
+    let mut pairs: Vec<_> = CASES.iter().copied().cycle().take(64).collect();
+    pairs.rotate_right(11);
+    let (input, expected): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+    let o = options();
+    let lower = |rsq| {
+        let p = Isa::Ps5.decode_all(&kernel(rsq)).unwrap();
+        let spv = lower_ps5_live_v2(&p, &o).unwrap();
+        spirv_val(&spv);
+        spv
+    };
+    let control = lower(vec![vop2(29, 4, 255, 2)[0], 0x1234_5678]);
+    let copied: Vec<_> = input.iter().map(|x| x ^ 0x1234_5678).collect();
+    assert_eq!(run(&control, &input, false), copied);
+    eprintln!("RSQ dispatch control: all 64 lanes stored");
+    let spv = lower(vop1(0x2e, 4, v(2)));
+    if let Some(path) = std::env::var_os("RELIFT_RSQ_ORACLE") {
+        assert!(std::env::var_os("RELIFT_RSQ_KRUN").is_some());
+        const N: u32 = 1 << 23;
+        const EXPONENT_ROWS: u32 = 2 * 256 * 2048;
+        const SPECIAL: u32 = 4096;
+        const COUNT: u32 = 2 * N + EXPONENT_ROWS + SPECIAL;
+        let source_word = |i: u32| match i {
+            i if i < 2 * N => 0x3f80_0000 + i,
+            i if i < 2 * N + EXPONENT_ROWS => {
+                let v = i - 2 * N;
+                ((v / 2048) << 23) | ((v % 2048) << 12) | (v.wrapping_mul(2654435761) >> 20)
+            }
+            i => {
+                let v = i - 2 * N - EXPONENT_ROWS;
+                if v < 18 {
+                    CASES[v as usize].0
+                } else {
+                    0x7f80_0000
+                        | ((v & 1) << 31)
+                        | ((v & 2) << 21)
+                        | (v.wrapping_mul(2654435761) >> 12)
+                }
+            }
+        };
+        let oracle = std::fs::read(path).unwrap();
+        assert_eq!(oracle.len(), COUNT as usize * 4);
+        let indices: Vec<_> = if std::env::var_os("RELIFT_RSQ_SAMPLE").is_some() {
+            (0..4096).map(|i| i * 4351 % COUNT).collect()
+        } else {
+            (0..COUNT).collect()
+        };
+        let mut inputs: Vec<_> = input
+            .into_iter()
+            .chain(indices.iter().map(|&i| source_word(i)))
+            .collect();
+        inputs.resize(inputs.len().next_multiple_of(4096), 0);
+        let actual = run(&spv, &inputs, true);
+        for (i, e) in expected.into_iter().enumerate() {
+            assert_eq!(actual[i], e, "{:08x}", inputs[i]);
+        }
+        let oracle = oracle.as_chunks::<4>().0;
+        let mut mismatches = 0;
+        let mut max_normal_ulp = 0;
+        for (position, &index) in indices.iter().enumerate() {
+            let x = inputs[position + 64];
+            let a = actual[position + 64];
+            let e = u32::from_le_bytes(oracle[index as usize]);
+            if a != e {
+                if mismatches < 8 {
+                    eprintln!("RSQ difference: {x:08x} native {e:08x}, lowered {a:08x}");
+                }
+                mismatches += 1;
+                if (0x0080_0000..0x7f80_0000).contains(&x) {
+                    max_normal_ulp = max_normal_ulp.max(a.abs_diff(e));
+                }
+            }
+        }
+        eprintln!(
+            "RSQ readback: {} oracle words, {mismatches} mismatches, max normal error {max_normal_ulp} ULP",
+            indices.len()
+        );
+        assert_eq!(mismatches, 0);
+    } else {
+        let output = run(&spv, &input, true);
+        for ((x, expected), actual) in input.into_iter().zip(expected).zip(output) {
+            assert_eq!(actual, expected, "{x:08x}");
+        }
+    }
+}
+
+#[test]
+fn ps5_rsq_guarded_requests_immutable_binding_two() {
+    use relift_gpu_nv::spirv::op;
+    let module = |words| {
+        let code = Isa::Ps5.decode_all(&prog(&[words])).unwrap();
+        let module = lower_ps5_live_v2(&code, &options()).unwrap();
+        spirv_val(&module);
+        module
+    };
+    let check = |spv: &[u32]| {
+        let mut remaining = &spv[5..];
+        let mut sets = Vec::new();
+        let mut readonly = Vec::new();
+        let mut binding = None;
+        while !remaining.is_empty() {
+            let (i, next) = remaining.split_at((remaining[0] >> 16) as usize);
+            match (i[0] as u16, i.get(2)) {
+                (op::DECORATE, Some(33)) if i[3] == 2 => binding = Some(i[1]),
+                (op::DECORATE, Some(34)) if i[3] == 0 => sets.push(i[1]),
+                (op::DECORATE, Some(24)) => readonly.push(i[1]),
+                _ => {}
+            }
+            remaining = next;
+        }
+        binding.map(|id| sets.contains(&id) && readonly.contains(&id))
+    };
+    assert_eq!(check(&module(vop1(1, 4, v(2)))), None);
+    assert_eq!(check(&module(vop1(0x2e, 4, v(2)))), Some(true));
+}
+
+#[test]
+fn ps5_rsq_other_forms_stop() {
+    let opcode = 0x2e;
+    let o = options();
+    let refuses = |inst, options: &Options| {
+        let p = Isa::Ps5.decode_all(&prog(&[inst])).unwrap();
+        let actual = Isa::Ps5.lower(&p, options);
+        assert!(
+            matches!(&actual, Err(e) if e.to_string().contains("V_RSQ_F32")),
+            "{actual:?}"
+        );
+    };
+    for inst in [
+        vop1(opcode, 4, 0),
+        vec![vop1(opcode, 4, 255)[0], 0x3f800000],
+        vec![vop1(opcode, 4, 249)[0], 0x00060602],
+        vec![vop1(opcode, 4, 233)[0], 0xfac68802],
+        vec![vop1(opcode, 4, 250)[0], 0xff00e402],
+        vop3m(0x1ae, 4, [v(2), 0, 0], 0, 0, 0),
+        vop3m(0x1ae, 4, [v(2), 0, 0], 1, 0, 0),
+        vop3m(0x1ae, 4, [v(2), 0, 0], 0, 1, 1),
+    ] {
+        refuses(inst, &o);
+    }
+    for o in [
+        Options { wave64: false, ..o },
+        Options {
+            float_mode: 0xf0,
+            ..o
+        },
+        Options { ieee: true, ..o },
+        Options {
+            stage: Stage::Vertex,
+            workgroup: None,
+            wave64: false,
+            ..o
+        },
+    ] {
+        refuses(vop1(opcode, 4, v(2)), &o);
+    }
+}

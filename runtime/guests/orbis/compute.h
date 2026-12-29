@@ -58,6 +58,7 @@ typedef struct rl_orbis_compute {
     uint32_t second_pair, second_displacement, second_bytes;
     uint64_t second_anchor;
     rl_orbis_compute_image_read image_read, image_store;
+    uint32_t table_abi;
 } rl_orbis_compute;
 
 /** @brief Register once at startup before creating the shared Vulkan device. */

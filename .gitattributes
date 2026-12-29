@@ -9,6 +9,7 @@ relift/licenses/appimage-runtime/gcc-COPYING.RUNTIME -text whitespace=-blank-at-
 relift/licenses/appimage-runtime/gcc-COPYING3 -text
 
 runtime/gpuapi/*/gen/** linguist-generated=true
+runtime/guests/orbis/rsq_table.inc linguist-generated=true
 cpus/arm64/src/lift/sail/generated/*.rs linguist-generated=true
 cpus/arm64/src/lift/sail/generated/mod.rs -linguist-generated
 cpus/sm83/src/lift/sail/generated.rs linguist-generated=true

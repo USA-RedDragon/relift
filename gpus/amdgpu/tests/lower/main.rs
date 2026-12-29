@@ -14,6 +14,7 @@ mod lds;
 mod live;
 mod projection;
 mod ps5;
+mod rsq;
 mod salu;
 mod sdwa;
 mod smem;
