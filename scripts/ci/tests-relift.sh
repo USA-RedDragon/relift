@@ -21,5 +21,8 @@ while read -r name; do
   [ "$part" = all ] || [ $(((i - 1) % 2 + 1)) = "$part" ] || continue
   args+=(--test "$name")
 done <<<"$list"
+if [ "$part" != 2 ]; then
+  cargo fetch --locked --manifest-path cpus/rtcode/Cargo.toml
+fi
 cargo test -p relift --locked --no-run "${args[@]}"
 (ulimit -n 256 && cargo test -p relift --locked "${args[@]}")
