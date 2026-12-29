@@ -504,14 +504,29 @@ const char orbis_hash{i}[] = "{digest:?}";"#
     let layers = if target.is_some() || (windows && native) {
         Layers {
             game_backends: false,
+            files: if native && !release {
+                &["host/atrac9_lib.c", "cpus/x64/windows/closed_windows.c"]
+            } else {
+                LAYERS.files
+            },
             windows_system_libs: &["-lbcrypt", "-luser32", "-lshell32", "-ladvapi32", "-lole32"],
-            rt_defines: |_| {
-                vec![
-                    "-DRL_STATIC_RUNTIME".into(),
-                    "-mcx16".into(),
-                    "-DRL_X64_CLOSED_DEV".into(),
-                    "-DRL_HOST_ATRAC9".into(),
-                ]
+            rt_defines: if native && !release {
+                |_| {
+                    vec![
+                        "-DRL_STATIC_RUNTIME".into(),
+                        "-mcx16".into(),
+                        "-DRL_X64_CLOSED_DEV".into(),
+                        "-DRL_HOST_ATRAC9".into(),
+                    ]
+                }
+            } else {
+                |_| {
+                    vec![
+                        "-DRL_STATIC_RUNTIME".into(),
+                        "-mcx16".into(),
+                        "-DRL_HOST_ATRAC9".into(),
+                    ]
+                }
             },
             lifted_defines: |_| vec!["-DRL_STATIC_RUNTIME".into(), "-mcx16".into()],
             ..LAYERS
