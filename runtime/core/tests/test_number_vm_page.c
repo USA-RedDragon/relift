@@ -118,6 +118,76 @@ static void check_linked_page_write(bool concurrent)
     rl_vm_destroy(&vm);
 }
 
+static void check_linked_keep(bool partial)
+{
+    static const _Alignas(16384) unsigned char image[32768] = { 42, [16384] = 43 };
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page, text = lo + page;
+    rl_guest_desc guest = { .name = "linked-page", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "linked-page", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_direct(&vm, lo, lo + 4 * page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, 4 * page, RL_VM_R | RL_VM_X, 1, RL_VM_FRESH), 0);
+    CHECK_EQ(rl_vm_map_host_file(&vm, text, image, sizeof image, NULL, 0), 0);
+    uint64_t start = partial ? text + page : text, len = partial ? page : sizeof image;
+    CHECK_EQ(rl_vm_set(&vm, start, len, RL_VM_R, 2, RL_VM_KEEP), 0);
+    unsigned char byte = 7;
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, start, &byte, 1), -1);
+    CHECK(!linked_page_rx(start));
+    CHECK_EQ(*(const unsigned char *)(uintptr_t)start, partial ? 43 : 42);
+    CHECK_EQ(linked_page_rx(text), partial);
+    CHECK_EQ(rl_vm_set(&vm, lo, 4 * page, RL_VM_R | RL_VM_X, 3, RL_VM_KEEP), 0);
+    CHECK(!linked_page_rx(lo));
+    CHECK(!linked_page_rx(text + 2 * page));
+    CHECK(linked_page_rx(text));
+    CHECK(linked_page_rx(text + page));
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, lo, &byte, 1), 0);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, text + 2 * page, &byte, 1), 0);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, text, &byte, 1), -1);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, text + page, &byte, 1), -1);
+    CHECK_EQ(rl_vm_set(&vm, lo, 4 * page, RL_VM_RW, 3, RL_VM_KEEP), -1);
+    CHECK(linked_page_rx(text));
+    CHECK_EQ(rl_vm_query(&vm, lo).perm, RL_VM_R | RL_VM_X);
+    CHECK_EQ(rl_vm_set(&vm, text, page, RL_VM_RW, 4, RL_VM_FRESH), 0);
+    CHECK_EQ(*(const unsigned char *)(uintptr_t)text, 0);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, text, &byte, 1), 0);
+    CHECK(linked_page_rx(text + page));
+    CHECK_EQ(rl_vm_set(&vm, text + page, page, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
+    CHECK_EQ(rl_vm_query(&vm, text + page).linked_exec, 0);
+    CHECK_EQ(rl_vm_set(&vm, text + page, page, RL_VM_RW, 4, RL_VM_FRESH), 0);
+    CHECK_EQ(*(const unsigned char *)(uintptr_t)(text + page), 0);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, text + page, &byte, 1), 0);
+    rl_vm_destroy(&vm);
+}
+
+TEST(vm_linked_keep_whole) { check_linked_keep(false); }
+TEST(vm_linked_keep_partial) { check_linked_keep(true); }
+
+TEST(vm_linked_keep_mismatch)
+{
+    static _Alignas(16384) unsigned char source[16384] = { 42 };
+    const uint64_t lo = UINT64_C(0x8000000000), page = sizeof source;
+    rl_guest_desc guest = { .name = "linked-page", .page_size = page, .address_bits = 40, .tick_hz = 1 };
+    rl_cpu_desc cpu = { .name = "linked-page", .ctx_size = sizeof(rl_ctx_common), .ctx_align = 8 };
+    CHECK_EQ(rl_core_init(&guest, &cpu), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_direct(&vm, lo, lo + page), 0);
+    CHECK_EQ(rl_vm_set(&vm, lo, page, RL_VM_R | RL_VM_X, 1, RL_VM_FRESH), 0);
+    source[0] = 43;
+    CHECK_EQ(rl_vm_map_host_file(&vm, lo, source, page, NULL, 0), -1);
+    CHECK(!linked_page_rx(lo));
+    CHECK_EQ(rl_vm_query(&vm, lo).linked_exec, 0);
+    CHECK_EQ(*(const unsigned char *)(uintptr_t)lo, 0);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, lo, source, 1), 0);
+    CHECK_EQ(rl_vm_map_host_file(&vm, lo, linked_page, page, NULL, 0), 0);
+    CHECK_EQ(rl_vm_map_host_file(&vm, lo, source, page, NULL, 0), -1);
+    CHECK(linked_page_rx(lo));
+    CHECK_EQ(rl_vm_query(&vm, lo).linked_exec, 1);
+    CHECK_EQ(*(const unsigned char *)(uintptr_t)lo, linked_page[0]);
+    CHECK_EQ(rl_vm_kernel_write_checked(&vm, lo, source, 1), -1);
+    rl_vm_destroy(&vm);
+}
+
 TEST(vm_write_before_link_publication)
 {
     const uint64_t lo = UINT64_C(0x8000000000), page = sizeof linked_page;

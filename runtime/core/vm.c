@@ -364,25 +364,34 @@ int rl_vm_map_host_file(rl_vm *vm, uint64_t addr, const void *src, uint64_t size
     int fd = open(hit.path, O_RDONLY | O_CLOEXEC);
     if (fd < 0)
         return -1;
+    void *view = mmap(NULL, len, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, (off_t)off);
+    close(fd);
+    if (view == MAP_FAILED)
+        return -1;
+    if (memcmp(view, src, size) != 0) {
+        rl_log(RL_LOG_ERROR, "vm", "mapping %s at 0x%llx from offset 0x%llx failed: the bytes differ", hit.path,
+               (unsigned long long)addr, (unsigned long long)off);
+        munmap(view, len);
+        return -1;
+    }
     vm_lock(vm);
     if (vm->linked_only && reserve(vm, 2)) {
         vm_unlock(vm);
-        close(fd);
+        munmap(view, len);
         return -1;
     }
-    void *p = mmap((void *)(uintptr_t)addr, len, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, (off_t)off);
-    if (p != MAP_FAILED && vm->linked_only) {
+    if (mremap(view, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, (void *)(uintptr_t)addr) == MAP_FAILED) {
+        int error = errno;
+        vm_unlock(vm);
+        munmap(view, len);
+        rl_stop("vm-linked-map", "cannot place %s at 0x%llx: %s", hit.path, (unsigned long long)addr, strerror(error));
+    }
+    if (vm->linked_only) {
         uint32_t first = split(vm, addr), end = split(vm, addr + len);
         for (uint32_t i = first; i < end; i++)
             vm->blocks[i].linked_exec = 1;
     }
     vm_unlock(vm);
-    close(fd);
-    if (p == MAP_FAILED || memcmp(p, src, size) != 0) {
-        rl_log(RL_LOG_ERROR, "vm", "mapping %s at 0x%llx from offset 0x%llx failed: %s", hit.path,
-               (unsigned long long)addr, (unsigned long long)off, p == MAP_FAILED ? os_error() : "the bytes differ");
-        return -1;
-    }
     if (path && n)
         snprintf(path, n, "%s", hit.path);
     return 0;
@@ -572,6 +581,11 @@ static bool vm_host_writable_c(const rl_vm *vm, uint64_t addr) { return (vm_host
 static int page_prot(const rl_vm *vm, uint64_t addr)
 {
     uint64_t s = align_down(addr, vm->host_page);
+    if (vm->linked_only) {
+        const rl_vm_block *b = &vm->blocks[find(vm, s)];
+        if (b->linked_exec && (b->perm & RL_VM_X))
+            return exec_prot();
+    }
     return union_perm(vm, s, s + vm->host_page);
 }
 
@@ -675,7 +689,7 @@ static int vm_host_watch_c(rl_vm *vm, uint64_t addr, uint64_t size, bool watch)
     return os_protect(vm->base + addr, size, watch ? PROT_READ : PROT_READ | PROT_WRITE, vm->host_page);
 }
 
-static int apply_range(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm)
+static int apply_range(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, bool keep_linked)
 {
     uint64_t hp = vm->host_page, end = addr + size;
     uint64_t s = align_down(addr, hp), e = align_up(end, hp);
@@ -684,7 +698,11 @@ static int apply_range(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm)
     for (uint64_t p = s; p < e;) {
         uint64_t next = p + hp;
         int access;
-        if (p < addr || next > end) {
+        if (keep_linked && (perm & RL_VM_X)) {
+            const rl_vm_block *b = &vm->blocks[find(vm, p)];
+            next = b->addr + b->size < end ? b->addr + b->size : end;
+            access = b->linked_exec ? exec_prot() : prot;
+        } else if (p < addr || next > end) {
             access = code_mask(vm, p, next, replacement_prot(vm, p, addr, end, perm));
         } else if (watched) {
             access = code_mask(vm, p, next, prot);
@@ -895,29 +913,54 @@ static bool vm_changes_since_c(rl_vm *vm, uint64_t gen, uint64_t addr, uint64_t 
     return told;
 }
 
+static bool linked_write_forbidden(const rl_vm *vm, uint64_t dst, uint64_t size);
+
 /** @brief rl_vm_set with the lock held. */
 static int set_locked(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
 {
     if (reserve(vm, 2))
         return -1;
+    bool linked = linked_write_forbidden(vm, addr, size);
+    bool keep_linked = linked && content == RL_VM_KEEP;
+    if (keep_linked && (perm & RL_VM_W))
+        return -1;
     if (content != RL_VM_KEEP)
         rl_cw_written(addr, size);
-    if (content == RL_VM_DISCARD && discard(vm, addr, size))
-        return -1;
-    if (apply_range(vm, addr, size, perm))
+    if (content == RL_VM_DISCARD || (linked && content == RL_VM_FRESH)) {
+        if (discard(vm, addr, size))
+            return -1;
+        if (linked) {
+            uint32_t first = split(vm, addr), end = split(vm, addr + size);
+            for (uint32_t i = first; i < end; i++)
+                vm->blocks[i].linked_exec = 0;
+        }
+    }
+    if (apply_range(vm, addr, size, perm, keep_linked))
         return -1;
     if (content == RL_VM_DISCARD)
         rl_dirty_mark_vm(vm, addr, size);
-    split(vm, addr);
-    split(vm, addr + size);
-    uint32_t i = find(vm, addr);
-    uint32_t j = addr + size >= vm->size ? vm->count : find(vm, addr + size);
-    vm->blocks[i] = (rl_vm_block){ addr, size, tag, perm, 0 };
-    if (j > i + 1) {
-        memmove(&vm->blocks[i + 1], &vm->blocks[j], (vm->count - j) * sizeof(rl_vm_block));
-        vm->count -= j - i - 1;
+    uint32_t first = split(vm, addr), end = split(vm, addr + size);
+    uint32_t out = first;
+    if (!keep_linked) {
+        vm->blocks[out++] = (rl_vm_block){ addr, size, tag, perm, 0 };
+    } else {
+        for (uint32_t i = first; i < end; i++) {
+            rl_vm_block b = vm->blocks[i];
+            b.tag = tag;
+            b.perm = perm;
+            if (out > first && same(&vm->blocks[out - 1], &b))
+                vm->blocks[out - 1].size += b.size;
+            else
+                vm->blocks[out++] = b;
+        }
     }
-    merge_around(vm, i);
+    if (out < end) {
+        memmove(&vm->blocks[out], &vm->blocks[end], (vm->count - end) * sizeof(rl_vm_block));
+        vm->count -= end - out;
+    }
+    if (out > first + 1)
+        merge_around(vm, out - 1);
+    merge_around(vm, first);
     return 0;
 }
 
