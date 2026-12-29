@@ -7535,3 +7535,163 @@ refs = ["ppu-divider-lcd-stop.oam"]
 input = "4:Up"
 timeout_frames = 12
 no_learn = true
+
+[[case]]
+id = "nr52-div-reset-ch1-1-dmg"
+rom = "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF1.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F1"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch1-1-cgb"
+rom = "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF1.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F1"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch1-2-dmg"
+rom = "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch1-2-cgb"
+rom = "gambatte/sound/ch1_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch2-1-dmg"
+rom = "gambatte/sound/ch2_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF2.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F2"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch2-1-cgb"
+rom = "gambatte/sound/ch2_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF2.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F2"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch2-2-dmg"
+rom = "gambatte/sound/ch2_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch2-2-cgb"
+rom = "gambatte/sound/ch2_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch3-1-dmg"
+rom = "gambatte/sound/ch3_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF4.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F4"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch3-1-cgb"
+rom = "gambatte/sound/ch3_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF4.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F4"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch3-2-dmg"
+rom = "gambatte/sound/ch3_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch3-2-cgb"
+rom = "gambatte/sound/ch3_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch4-1-dmg"
+rom = "gambatte/sound/ch4_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF8.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F8"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch4-1-cgb"
+rom = "gambatte/sound/ch4_div_write_reset_length_counter_timing_nr52_1_dmg08_cgb04c_outF8.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F8"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch4-2-dmg"
+rom = "gambatte/sound/ch4_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "dmg"
+hardware = "dmg"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
+
+[[case]]
+id = "nr52-div-reset-ch4-2-cgb"
+rom = "gambatte/sound/ch4_div_write_reset_length_counter_timing_nr52_2_dmg08_cgb04c_outF0.gbc"
+mode = "cgb"
+hardware = "cgb"
+protocol = "gambatte_hex"
+expect_hex = "F0"
+timeout_frames = 15
+timeout_cycles = 1053360
