@@ -118,6 +118,11 @@ static bool pfp_sync_me(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return true;
 }
 
+static bool unsupported_context_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    return rl_orbis_pm4_fail(p, k, "unsupported %s", k->opcode == 0x12 ? "CLEAR_STATE" : "CONTEXT_CONTROL");
+}
+
 /** @brief LOAD_*_REG_INDEX opcodes from AMD PAL c5e80007,
  * gfx9_plus_merged_pm4_it_opcodes.h:101-102,138 (MIT, facts only).
  * The PFP packet declarations and gfx9CmdUtil.cpp:3136-3147 specify
@@ -935,11 +940,13 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
     .handlers = {
         [RL_PM4_NOP] = rl_orbis_pm4_nop,
         [RL_PM4_SET_BASE] = rl_orbis_pm4_set_base,
+        [0x12] = unsupported_context_state,
         [0x13] = index_state,
         [RL_PM4_DISPATCH_DIRECT] = rl_orbis_pm4_dispatch_direct,
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
         [0x26] = index_state,
         [RL_PM4_DRAW_INDEX_2] = direct_draw,
+        [0x28] = unsupported_context_state,
         [RL_PM4_DRAW_INDEX_AUTO] = direct_draw,
         [0x2F] = num_instances,
         [RL_PM4_DRAW_INDEX_OFFSET_2] = direct_draw,

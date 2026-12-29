@@ -10,9 +10,11 @@
 typedef struct rl_orbis_graphics_pair {
     const rl_orbis_graphics *vertex, *pixel;
     const rl_orbis_graphics *diagnostic_vertex, *diagnostic_pixel;
-    bool use_param_spv, rectangle_param1;
+    bool use_param_spv, rectangle_param1, vrs_start;
     char error[2048];
 } rl_orbis_graphics_pair;
+
+void rl_orbis_graphics_reset(void);
 
 /** @brief Validate and select the NGG vec4/vec2 link from proven catalog rows. */
 bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair);

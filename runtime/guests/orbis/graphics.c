@@ -4,8 +4,16 @@
  * Program addresses identify the bytes to compare, not variant identity.
  */
 #include "graphics.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+
+static atomic_bool vrs_start_logged;
+
+void rl_orbis_graphics_reset(void)
+{
+    atomic_store_explicit(&vrs_start_logged, false, memory_order_relaxed);
+}
 
 static bool matches(const rl_orbis_pm4 *p, uint64_t pc, const rl_orbis_graphics *v)
 {
@@ -141,7 +149,9 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++)
         if (delta & (1u << (16 + i)))
             issue(pair, fields[i]);
-    if (delta >> 28)
+    if (delta & (1u << 28))
+        issue(pair, "PA_CL_VS_OUT_CNTL.USE_VTX_VRS_RATE");
+    if (delta >> 29)
         issue(pair, "PA_CL_VS_OUT_CNTL reserved bits");
     if (rl_orbis_pm4_reg(p, 0xA1B1) != (param ? 2 * extra : 0x80))
         issue(pair, "SPI_VS_OUT_CONFIG");
@@ -259,6 +269,33 @@ static bool known_single_sample_start(unsigned reg)
     }
 }
 
+/** @brief PS5 compatibility assumption, not a measured console default: start value treated as rate 1x1, no override.
+ * A fullscreen workload leaves both VRS words unwritten, and AMD GFX10.3 resets both to zero.
+ * The matched NGG PARAM0 form exports POS0 and parameters; its PRIM export forwards connectivity.
+ * Only use this assumption for fine single-sample interpolation without other active rate sources. */
+static const char *vrs_start_stop(const rl_orbis_pm4 *p, const rl_orbis_graphics_pair *pair, bool kill)
+{
+    uint32_t payload = rl_orbis_pm4_reg(p, 0xA2A6);
+    if (payload & (1u << 6))
+        return "VGT_DRAW_PAYLOAD_CNTL.EN_VRS_RATE";
+    if (payload & (1u << 3))
+        return "VGT_DRAW_PAYLOAD_CNTL.EN_PRIM_PAYLOAD";
+    if (rl_orbis_pm4_reg(p, 0xA2AF) & (3u << 19))
+        return "DB_HTILE_SURFACE.VRS_HTILE_ENCODING";
+    if (rl_orbis_pm4_reg(p, 0xA010) & (1u << 29))
+        return "DB_Z_INFO.TILE_SURFACE_ENABLE";
+    uint32_t vertex = pair->vertex->requirements;
+    uint32_t required = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
+    if (kill || pair->vertex->stage != 2 || (vertex & required) != required || (vertex & RL_ORBIS_VS_USER_ROUTE) ||
+        pair->pixel->ps_input_addr != 2 || rl_orbis_pm4_reg(p, 0xA207))
+        return "unwritten VRS requires NGG perspective center with no rate export";
+    if (rl_orbis_pm4_reg(p, 0xC263) ||
+        (!p->written[RL_PM4_UCONFIG][0xC263 - p->profile->ranges[RL_PM4_UCONFIG].first] &&
+         (payload || !p->written[RL_PM4_CONTEXT][0xA2A6 - p->profile->ranges[RL_PM4_CONTEXT].first])))
+        return "GE_VRS_RATE";
+    return NULL;
+}
+
 /** @brief Mesa c2d46a57 gfx103.json: single-sample, fine, late-Z discard. */
 static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, bool kill)
 {
@@ -323,6 +360,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                  (ps == multiplier || ps == sample || (ps & RL_ORBIS_PS_ARITHMETIC)) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
+    bool vrs_checked = false;
+    const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
         if (reg == 0xC263 && !p->written[RL_PM4_UCONFIG][reg - p->profile->ranges[RL_PM4_UCONFIG].first] &&
@@ -331,8 +370,20 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
         if (reg == 0xA010 && !(rl_orbis_pm4_reg(p, 0xA200) & 2))
             continue;
         rl_orbis_pm4_space space = reg < 0xC000 ? RL_PM4_CONTEXT : RL_PM4_UCONFIG;
-        if (!p->written[space][reg - p->profile->ranges[space].first] &&
-            (!known_single_sample_start(reg) || (reg == 0xA203 && shader))) {
+        bool written = p->written[space][reg - p->profile->ranges[space].first];
+        if (!written && (reg == 0xA019 || reg == 0xA212) && !rl_orbis_pm4_reg(p, reg)) {
+            if (!vrs_checked) {
+                vrs_stop = vrs_start_stop(p, pair, kill);
+                vrs_checked = true;
+            }
+            if (!vrs_stop) {
+                pair->vrs_start = true;
+                continue;
+            }
+            if (i && fields[i - 1].reg != reg)
+                issue(pair, vrs_stop);
+        }
+        if (!written && (!known_single_sample_start(reg) || (reg == 0xA203 && shader))) {
             if (!i || fields[i - 1].reg != reg)
                 issue(pair, "unwritten discard state");
             issue(pair, fields[i].name);
@@ -543,5 +594,7 @@ const char *rl_orbis_graphics_select(const rl_orbis_program *program, const rl_o
         pair->pixel = pair->vertex = NULL;
         return pair->error;
     }
+    if (pair->vrs_start && !atomic_exchange_explicit(&vrs_start_logged, true, memory_order_relaxed))
+        rl_log(RL_LOG_WARN, "orbis-gfx10", "assuming unwritten PS5 VRS start state is 1x1 with no override");
     return NULL;
 }

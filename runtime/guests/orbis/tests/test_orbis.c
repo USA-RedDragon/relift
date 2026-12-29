@@ -4916,6 +4916,7 @@ enum graphics_feature {
     GFX_PROJECTED_SAMPLE,
     GFX_MULTIPLIER,
     GFX_RECTANGLE_START_STATE,
+    GFX_RECTANGLE_VRS_START,
     GFX_PIXEL_ARITHMETIC,
     GFX_TABLES,
     GFX_QUADS,
@@ -5873,7 +5874,7 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(rc > 0 && strstr(out, "PARAM1 shader reads unexported components 0x2"));
         return;
     }
-    if (feature == GFX_MULTIPLIER || feature == GFX_RECTANGLE_START_STATE) {
+    if (feature == GFX_MULTIPLIER || feature == GFX_RECTANGLE_START_STATE || feature == GFX_RECTANGLE_VRS_START) {
 #include "ngg_windows.inc"
 #include "ps_multiplier.inc"
         rl_orbis_graphics pair[] = { NggWindows[0], graphics[0] };
@@ -5884,7 +5885,7 @@ static void submit_graphics(enum graphics_feature feature)
             { -1, -1, 0.5f, 1 }, { 3, -1, 0.5f, 1 }, { -1, 3, 0.5f, 1 },
             { 1, 1, 1, 1 }, { 1, 1, 1, 1 }, { 1, 1, 1, 1 },
         };
-        if (feature == GFX_RECTANGLE_START_STATE)
+        if (feature != GFX_MULTIPLIER)
             vertices[1][0] = vertices[2][1] = 1;
         memcpy(g_data + 0xD00, vertices, sizeof vertices);
         uint32_t state[] = {
@@ -5897,7 +5898,7 @@ static void submit_graphics(enum graphics_feature feature)
         uint32_t length = flat_count + sizeof state / 4;
         const unsigned controls[] = { 0x292, 0x293, 0x2F8, 0x201, 0x200, 0x2DC, 0x019, 0x212,
                                       0x1C4, 0x000, 0x203, 0x1B8, 0x31D, 0x2A6 };
-        if (feature == GFX_RECTANGLE_START_STATE) {
+        if (feature != GFX_MULTIPLIER) {
             const uint32_t rectangle[] = { 0xC0017A00, 0x10000242, RL_ORBIS_PRIM_RECTANGLES, 0xC0016900, 0x29B, 3 };
             const uint32_t vrs[][3] = { { 0xC0016900, 0x019, 0 }, { 0xC0016900, 0x212, 0 }, { 0xC0017900, 0x263, 0 } };
             const uint64_t base = DATA + 0xE00;
@@ -5909,11 +5910,60 @@ static void submit_graphics(enum graphics_feature feature)
             uint8_t *rate = next + sizeof rectangle;
             memcpy(rate, vrs, sizeof vrs);
             next = rate + sizeof vrs;
+            if (feature == GFX_RECTANGLE_VRS_START) {
+                const uint32_t nop[] = { 0xC0011000, 0, 0 };
+                memcpy(rate, nop, sizeof nop);
+                memcpy(rate + sizeof nop, nop, sizeof nop);
+                memcpy(next, commands + prefix, 12);
+                next += 12;
+                length += 3;
+            }
             memcpy(next, commands + prefix, 44);
             length += (sizeof rectangle + sizeof vrs) / 4;
             memcpy(g_data + (DCB - DATA) + 8, &length, 4);
             rc = in_child(run_it, &a, out, sizeof out);
             check_perspective_result(rc, out, "rectangle startup state");
+            if (feature == GFX_RECTANGLE_VRS_START) {
+                const char *const notice = "assuming unwritten PS5 VRS start state is 1x1 with no override";
+                const char *reported = strstr(out, notice);
+                CHECK(reported && !strstr(reported + strlen(notice), notice));
+                const struct { uint32_t reg, value; const char *field; } bad_vrs[] = {
+                    { 0x019, 7, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_COMBINER_MODE" },
+                    { 0x019, 1u << 4, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_X" },
+                    { 0x019, 1u << 6, "DB_VRS_OVERRIDE_CNTL.VRS_OVERRIDE_RATE_Y" },
+                    { 0x019, 1u << 3, "DB_VRS_OVERRIDE_CNTL reserved bits" },
+                    { 0x212, 7, "PA_CL_VRS_CNTL.VERTEX_RATE_COMBINER_MODE" },
+                    { 0x212, 1u << 3, "PA_CL_VRS_CNTL.PRIMITIVE_RATE_COMBINER_MODE" },
+                    { 0x212, 1u << 6, "PA_CL_VRS_CNTL.HTILE_RATE_COMBINER_MODE" },
+                    { 0x212, 1u << 9, "PA_CL_VRS_CNTL.SAMPLE_ITER_COMBINER_MODE" },
+                    { 0x212, 1u << 13, "PA_CL_VRS_CNTL.EXPOSE_VRS_PIXELS_MASK" },
+                    { 0x212, 1u << 14, "PA_CL_VRS_CNTL.CMASK_RATE_HINT_FORCE_ZERO" },
+                    { 0x212, 1u << 12, "PA_CL_VRS_CNTL reserved bits" },
+                    { 0x2AF, 1u << 19, "DB_HTILE_SURFACE.VRS_HTILE_ENCODING" },
+                    { 0x010, 1u << 29, "DB_Z_INFO.TILE_SURFACE_ENABLE" },
+                    { 0x2A6, 1u << 6, "VGT_DRAW_PAYLOAD_CNTL.EN_VRS_RATE" },
+                    { 0x2A6, 1u << 3, "VGT_DRAW_PAYLOAD_CNTL.EN_PRIM_PAYLOAD" },
+                    { 0x207, 1u << 28, "PA_CL_VS_OUT_CNTL.USE_VTX_VRS_RATE" },
+                    { 0x293, 1u << 16, "PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
+                    { 0x2F8, 1, "PA_SC_AA_CONFIG.MSAA_NUM_SAMPLES" },
+                };
+                for (unsigned i = 0; i < sizeof bad_vrs / sizeof *bad_vrs; ++i) {
+                    memcpy(rate, (uint32_t[]){ 0xC0016900, bad_vrs[i].reg, bad_vrs[i].value }, 12);
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    if (rc != 70 || !strstr(out, bad_vrs[i].field))
+                        fprintf(stderr, "rectangle VRS near miss %s: %s\n", bad_vrs[i].field, out);
+                    CHECK(rc == 70 && strstr(out, bad_vrs[i].field));
+                }
+                const uint32_t context_packets[][3] = { { 0xC0001200, 0, 0x80000000 }, { 0xC0012800, 0, 0 } };
+                const char *const unsupported[] = { "CLEAR_STATE", "CONTEXT_CONTROL" };
+                for (unsigned i = 0; i < sizeof unsupported / sizeof *unsupported; ++i) {
+                    memcpy(rate, (uint32_t[]){ 0xC0016900, 0x019, 0x51 }, 12);
+                    memcpy(rate + 12, context_packets[i], sizeof context_packets[i]);
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    CHECK(rc == 70 && strstr(out, unsupported[i]) && !strstr(out, notice));
+                }
+                return;
+            }
             const struct { uint32_t reg, value; const char *field; } bad[] = {
                 { 0x292, 1, "PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
                 { 0x293, 1u << 16, "PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
@@ -5934,17 +5984,11 @@ static void submit_graphics(enum graphics_feature feature)
                     fprintf(stderr, "rectangle startup near miss %s: %s\n", bad[i].field, out);
                 CHECK(rc > 0 && strstr(out, bad[i].field));
             }
-            static const char *const unknown[] = { "DB_VRS_OVERRIDE_CNTL", "PA_CL_VRS_CNTL", "GE_VRS_RATE" };
             memcpy(next, commands + prefix, 44);
             memcpy(g_data + (DCB - DATA) + 8, &length, 4);
-            for (unsigned i = 0; i < sizeof unknown / sizeof *unknown; ++i) {
-                memcpy(rate + 12 * i, (uint32_t[]){ 0xC0011000, 0, 0 }, 12);
-                rc = in_child(run_it, &a, out, sizeof out);
-                if (rc <= 0 || !strstr(out, unknown[i]))
-                    fprintf(stderr, "rectangle startup unwritten %s: %s\n", unknown[i], out);
-                CHECK(rc > 0 && strstr(out, unknown[i]));
-                memcpy(rate + 12 * i, vrs[i], sizeof vrs[i]);
-            }
+            memcpy(rate + 24, (uint32_t[]){ 0xC0011000, 0, 0 }, 12);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "GE_VRS_RATE"));
             return;
         }
         for (unsigned j = 0; j < sizeof controls / sizeof *controls; j++) {
@@ -7546,6 +7590,11 @@ TEST(orbis_gfx10_submit_graphics_multiplier)
 TEST(orbis_gfx10_submit_rectangle_start_state)
 {
     submit_graphics(GFX_RECTANGLE_START_STATE);
+}
+
+TEST(orbis_gfx10_submit_rectangle_vrs_start)
+{
+    submit_graphics(GFX_RECTANGLE_VRS_START);
 }
 
 TEST(orbis_gfx10_submit_graphics_pixel_arithmetic)

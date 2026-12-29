@@ -21,6 +21,7 @@
 #include "equeue.h"
 #include "compute.h"
 #include "draw.h"
+#include "graphics.h"
 #include <relift/finish.h>
 #include <relift/x64/native.h>
 #include <relift/window.h>
@@ -1845,6 +1846,7 @@ static int start(companion_run *run)
     if (space != 0)
         return 64 + 1;
     rl_orbis_exit_reset();
+    rl_orbis_graphics_reset();
     atomic_store(&g_thread_dtor, 0);
     atomic_store(&g_module_info_warned, false);
     pthread_mutex_lock(&heap_trace_lock);
