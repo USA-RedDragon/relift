@@ -5,6 +5,8 @@ fn report(boot: &[u8], nmi: bool) -> Report {
     let mut rom = vec![0xFF; 0x8000];
     rom[..boot.len()].copy_from_slice(boot);
     rom[0x10..0x12].copy_from_slice(&[0x18, 0xFE]);
+    rom[0x38..0x3A].copy_from_slice(&[0xED, 0x4D]);
+    rom[0x66..0x68].copy_from_slice(&[0xED, 0x45]);
     analyze(&rom, Config::new(MapperKind::None, nmi))
 }
 
@@ -31,6 +33,10 @@ fn reset_jump_through_unwritten_ram_reports_an_unresolved_target() {
             .filter(|(_, kinds)| kinds.contains(&UnresolvedKind::Jump))
             .map(|(loc, _)| loc.addr)
             .collect();
-        assert_eq!(sites, [7], "the reset path must report its cold RAM target");
+        assert_eq!(
+            sites,
+            [7],
+            "the reset path must report its cold RAM target (NMI={nmi})"
+        );
     }
 }

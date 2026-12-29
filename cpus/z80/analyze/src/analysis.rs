@@ -36,7 +36,8 @@ pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Re
     if config.join_reset {
         d.insert(d.reset());
     } else {
-        d.work.push_back(Work::Path(Box::new(d.reset())));
+        d.reset_key = Some(d.reset().key());
+        d.queue_reset();
     }
     d.run();
     d.report.stats.keys = d.keys.len();
@@ -61,6 +62,7 @@ enum Fetch {
 }
 
 enum Work {
+    Reset,
     Path(Box<State>),
     Root(Mapping, Entry),
 }
@@ -98,6 +100,8 @@ struct Driver<'a> {
     config: Config,
     opts: Options,
     lifted: HashMap<(u64, [u8; 4]), Option<LiftedInsn>>,
+    reset_key: Option<Key>,
+    reset_pending: bool,
     keys: HashMap<Key, Slot>,
     work: VecDeque<Work>,
     facts: Facts,
@@ -128,6 +132,8 @@ impl<'a> Driver<'a> {
                 variant: Variant::Z80,
             },
             lifted: HashMap::new(),
+            reset_key: None,
+            reset_pending: false,
             keys: HashMap::new(),
             work: VecDeque::new(),
             facts: Facts::default(),
@@ -182,6 +188,10 @@ impl<'a> Driver<'a> {
             }
             self.report.stats.runs += 1;
             match w {
+                Work::Reset => {
+                    self.reset_pending = false;
+                    self.path(self.reset());
+                }
                 Work::Path(s) => self.path(*s),
                 Work::Root(m, e) => self.root(m, e),
             }
@@ -512,7 +522,17 @@ impl<'a> Driver<'a> {
         self.work.push_back(Work::Path(Box::new(w)));
     }
 
+    fn queue_reset(&mut self) {
+        if !self.reset_pending {
+            self.reset_pending = true;
+            self.work.push_back(Work::Reset);
+        }
+    }
+
     fn requeue(&mut self, key: &Key) {
+        if self.reset_key.as_ref() == Some(key) {
+            self.queue_reset();
+        }
         if let Some(slot) = self.keys.get(key) {
             for s in slot.states.iter().chain(&slot.widened) {
                 self.work.push_back(Work::Path(Box::new(s.clone())));
@@ -1268,6 +1288,24 @@ mod growth_tests {
         fn mem(&self) -> crate::Mem {
             State::reset([0, 1, 2]).mem
         }
+    }
+
+    #[test]
+    fn unjoined_reset_replay_coalesces_dependency_updates() {
+        let config = Config {
+            nmi: false,
+            irq: false,
+            budget: None,
+            join_reset: false,
+        };
+        let mut driver = Driver::with_image(Box::new(TestMachine), config);
+        let key = driver.reset().key();
+        driver.reset_key = Some(key.clone());
+        driver.requeue(&key);
+        driver.requeue(&key);
+        assert_eq!(driver.work.len(), 1);
+        assert!(matches!(driver.work.pop_front(), Some(Work::Reset)));
+        assert!(!driver.keys.contains_key(&key));
     }
 
     #[test]
