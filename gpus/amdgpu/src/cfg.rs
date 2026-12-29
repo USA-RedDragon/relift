@@ -1,6 +1,9 @@
 use crate::{Decode, Inst, Isa};
 use std::collections::BTreeMap;
 
+mod definitions;
+pub use definitions::{Definition, Definitions, Slot};
+
 pub struct Layout<'a> {
     program: &'a [Inst],
     starts: Vec<usize>,

@@ -115,3 +115,246 @@ fn no_inferred_fallthrough_through_unmodelled_control() {
         );
     }
 }
+use relift_gpu_amdgpu::cfg::{
+    Definition::{Ambiguous, Entry, Unknown, Write},
+    Definitions,
+    Slot::{Scalar, Scc},
+};
+
+#[test]
+fn descriptor_overwrites_only_the_selected_word() {
+    for offset in [106, 107] {
+        let g = Graph::decode(
+            Isa::Ps5,
+            &[
+                0xbeea0408,
+                0xf4080400,
+                offset << 25,
+                0xbf8cc07f,
+                0xbf060c08,
+                0x8513ff13,
+                0x12345678,
+                0xe0080010,
+                0x00040a14 | (offset << 24),
+                END,
+            ],
+        )
+        .unwrap();
+        let d = Definitions::analyze(&g).unwrap();
+        assert_eq!(
+            d.before(1, Scalar(offset as u8)),
+            Write {
+                node: 0,
+                word: (offset - 106) as u8
+            }
+        );
+        assert_eq!(d.before(1, Scalar(0)), Entry);
+        assert_eq!(
+            d.before(5, Scalar(offset as u8)),
+            d.before(1, Scalar(offset as u8))
+        );
+        assert_eq!(d.before(4, Scc), Write { node: 3, word: 0 });
+        assert_eq!(d.before(4, Scalar(19)), Write { node: 1, word: 3 });
+        for word in 0..3 {
+            assert_eq!(d.before(5, Scalar(16 + word)), Write { node: 1, word });
+        }
+        assert_eq!(d.before(5, Scalar(19)), Write { node: 4, word: 0 });
+        assert_eq!(d.before(6, Scc), d.before(4, Scc));
+        assert_eq!(d.before(6, Scalar(16)), d.before(5, Scalar(16)));
+    }
+}
+
+#[test]
+fn joins_compare_each_word_and_ignore_source_order() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[0xbe900408, COND | 2, 0xbe910308, JUMP | 1, JUMP, END],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    assert_eq!(d.predecessors(5), &[3, 4]);
+    assert_eq!(d.before(5, Scalar(16)), Write { node: 0, word: 0 });
+    assert_eq!(d.before(5, Scalar(17)), Ambiguous);
+    assert_eq!(d.before(5, Scalar(18)), Entry);
+    let g = Graph::decode(Isa::Ps5, &[JUMP | 1, END, 0xbe900308, JUMP | 0xfffd]).unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    assert_eq!(d.before(1, Scalar(16)), Write { node: 2, word: 0 });
+    let g = Graph::decode(Isa::Ps5, &[COND, END]).unwrap();
+    assert_eq!(Definitions::analyze(&g).unwrap().predecessors(1), &[0]);
+    assert!(
+        Definitions::analyze(&Graph::decode(Isa::Ps5, &[COND | 0xffff, END]).unwrap()).is_none()
+    );
+}
+
+#[test]
+fn scalar_writes_distinguish_scc_and_pair_overlap() {
+    for (op, pair, scc) in [
+        (0x85900c08, true, false),
+        (0x94900c08, true, true),
+        (0x90900c08, true, true),
+        (0x81900c08, false, true),
+        (0x98900c08, false, true),
+        (0x87100c08, false, true),
+        (0x93900c08, false, true),
+    ] {
+        let g = Graph::decode(Isa::Ps5, &[op, END]).unwrap();
+        let d = Definitions::analyze(&g).unwrap();
+        assert_eq!(d.before(1, Scalar(16)), Write { node: 0, word: 0 });
+        assert_eq!(
+            d.before(1, Scalar(17)),
+            if pair {
+                Write { node: 0, word: 1 }
+            } else {
+                Entry
+            }
+        );
+        assert_eq!(
+            d.before(1, Scc),
+            if scc {
+                Write { node: 0, word: 0 }
+            } else {
+                Entry
+            }
+        );
+    }
+}
+
+#[test]
+fn unsafe_writes_never_preserve_a_false_unique_definition() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[
+            0xbe900408, 0xbe903008, 0xbe900308, 0x7c040f02, 0x7c240f02, END,
+        ],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    assert_eq!(d.before(2, Scalar(16)), Unknown);
+    assert_eq!(d.before(3, Scalar(16)), Write { node: 2, word: 0 });
+    assert_eq!(d.before(3, Scalar(17)), Unknown);
+    for r in [106, 107] {
+        assert_eq!(d.before(4, Scalar(r)), Unknown);
+    }
+    for r in [126, 127] {
+        assert_eq!(d.before(5, Scalar(r)), Unknown);
+    }
+    assert_eq!(d.before(9, Scc), Unknown);
+    assert_eq!(d.before(0, Scalar(125)), Unknown);
+}
+#[test]
+fn exact_loaded_spans_survive_partial_and_uncertain_replacements() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[
+            0xf40c0402, 0xfa000010, 0xf4080502, 0xfa000010, 0xbe950308, 0xf4040582, 0xfa000010,
+            0xbe900608, END,
+        ],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    for word in 0..8 {
+        assert_eq!(d.before(1, Scalar(16 + word)), Write { node: 0, word });
+    }
+    for r in [15, 24] {
+        assert_eq!(d.before(5, Scalar(r)), Entry);
+    }
+    for r in [16, 17] {
+        assert_eq!(d.before(5, Scalar(r)), Unknown);
+    }
+    assert_eq!(d.before(5, Scalar(20)), Write { node: 1, word: 0 });
+    assert_eq!(d.before(5, Scalar(21)), Write { node: 2, word: 0 });
+    for word in 0..2 {
+        assert_eq!(d.before(5, Scalar(22 + word)), Write { node: 3, word });
+    }
+    for word in 2..4 {
+        assert_eq!(d.before(5, Scalar(16 + word)), Write { node: 0, word });
+    }
+}
+
+#[test]
+fn unknown_destination_poisons_both_joined_files_until_redefined() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[0xbf060c08, COND | 1, 0xbe903008, 0xbeea0308, END],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    for r in 0..128 {
+        assert_eq!(d.before(3, Scalar(r)), Unknown);
+    }
+    assert_eq!(d.before(3, Scc), Unknown);
+    assert_eq!(d.before(4, Scalar(106)), Write { node: 3, word: 0 });
+    assert_eq!(d.before(4, Scalar(107)), Unknown);
+}
+#[test]
+fn offset_aliases_are_queried_at_the_load_and_again_at_the_fetch() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[
+            0x876a0c08,
+            0x876b0c08,
+            0xf4080400,
+            106 << 25,
+            0xf4080500,
+            107 << 25,
+            0x93ea0c08,
+            0x93eb0c08,
+            0xe0080010,
+            0x6a040a14,
+            0xe0080010,
+            0x6b050a14,
+            END,
+        ],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    for i in 0..2 {
+        let s = Scalar(106 + i as u8);
+        assert_eq!(d.before(2 + i, s), Write { node: i, word: 0 });
+        assert_eq!(
+            d.before(6 + i, s),
+            Write {
+                node: 4 + i,
+                word: 0
+            }
+        );
+    }
+}
+#[test]
+fn vector_select_preserves_the_explicit_scalar_mask() {
+    for pair in [0u8, 4] {
+        let g = Graph::decode(
+            Isa::Ps5,
+            &[
+                0xbf060c08,
+                0x85800c08 | (u32::from(pair) << 16),
+                0xd5010000,
+                (u32::from(pair) << 18) | (261 << 9) | 264,
+                END,
+            ],
+        )
+        .unwrap();
+        let d = Definitions::analyze(&g).unwrap();
+        assert_eq!(g.nodes[2].inst.name(), "V_CNDMASK_B32");
+        for word in 0..2 {
+            for node in [2, 3] {
+                assert_eq!(d.before(node, Scalar(pair + word)), Write { node: 1, word });
+            }
+        }
+        assert_eq!(d.before(3, Scc), Write { node: 0, word: 0 });
+    }
+}
+#[test]
+fn explicit_exec_capture_distinguishes_unmodified_and_changed_participation() {
+    let g = Graph::decode(
+        Isa::Ps5,
+        &[0x8580807e, 0xd5010000, (261 << 9) | 264, 0xbe902408, END],
+    )
+    .unwrap();
+    let d = Definitions::analyze(&g).unwrap();
+    for r in [126, 127] {
+        assert_eq!(d.before(0, Scalar(r)), Entry);
+        assert_eq!(d.before(1, Scalar(r)), Entry);
+        assert_eq!(d.before(3, Scalar(r)), Unknown);
+    }
+}
