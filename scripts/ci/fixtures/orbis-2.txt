@@ -19,6 +19,7 @@ native_ps5::rejects_writable_code_and_unproved_edges
 native_ps5::same_folder_drops_native_unit_and_restores_default_commands
 native_ps5::signal_mask::authored_signal_masks
 native_ps5::startup_sync::startup_synchronization
+native_ps5::sysmodule::authored_sysmodule_imports
 native_ps5::time_imports::authored_time_imports
 native_ps5::virtuals::virtual_allocator
 native_ps5::whole_boundaries

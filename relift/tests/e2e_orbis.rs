@@ -1062,6 +1062,7 @@ mod native_ps5 {
     mod save_memory;
     mod signal_mask;
     mod startup_sync;
+    mod sysmodule;
     mod thread_imports;
     mod time_imports;
     mod virtuals;
