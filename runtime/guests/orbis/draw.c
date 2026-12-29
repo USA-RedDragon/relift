@@ -2140,12 +2140,9 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
     uint32_t bytes = t->global_rows * 16;
     if (!addr || (addr & 15) || addr > (UINT64_C(1) << 48) - bytes)
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot address or alignment");
-    rl_vm *vm = rl_orbis_vm();
-    if (!vm || addr >= vm->size)
-        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
-    rl_vm_block b = rl_vm_query(vm, addr);
-    if (!(b.perm & RL_VM_R) || addr + bytes > b.addr + b.size)
-        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
+    if (!rl_orbis_guest_accessible(addr, bytes, RL_VM_R))
+        return rl_orbis_pm4_fail(p, k, "%s", rl_orbis_guest_accessible(addr, 1, RL_VM_R) ?
+                                "NGG GLOBAL unreadable snapshot tail" : "NGG GLOBAL unreadable snapshot start");
     rl_orbis_attachment span = { .address = addr, .pitch = bytes, .storage_rows = 1 };
     for (unsigned i = 0; i < 8; i++)
         if (d->color[i].image.bytes_per_pixel && overlaps(&span, &d->color[i].image))
