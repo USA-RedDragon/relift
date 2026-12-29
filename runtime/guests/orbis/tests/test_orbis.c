@@ -342,6 +342,8 @@ static const char *const g_imports[] = {
     "scePthreadRwlockInit", "scePthreadRwlockDestroy", "scePthreadRwlockTryrdlock", "scePthreadRwlockTrywrlock",
     "scePthreadMutexTimedlock", "scePthreadRwlockTimedrdlock", "scePthreadRwlockTimedwrlock",
     "scePthreadYield", "scePthreadOnce", "scePthreadExit", "scePthreadAttrSetguardsize",
+    "sceAudioOut2ContextPush",
+    "sceAudioOut2SpeakerArrayCreate",
     "sceAudioOut2GetSpeakerArrayMemorySize",
     "sceAjmBatchCancel",
     "sceAjmBatchJobControlBufferRa",
@@ -15980,6 +15982,76 @@ TEST(orbis_ps5_audioout_single_descriptor_batch_submits_pcm)
     if (rc != 43)
         fputs(log, stderr);
     CHECK_EQ(rc, 43);
+}
+#endif
+
+static bool audio2_fixture(uint64_t *data)
+{
+    g_c = boot(NULL);
+    if (!g_c || H0("sceAudioOut2Initialize"))
+        return false;
+    uint64_t p = rl_orbis_kernel_alloc(0x4000), work = rl_orbis_kernel_alloc(0x45698);
+    const uint32_t params[16] = {4, 72, 0, 2, 256, 1};
+    const uint8_t zero[0x400] = {0};
+    *data = p + 128;
+    return p && work && rl_orbis_write(p, params, sizeof params) && rl_orbis_write(*data, zero, sizeof zero) &&
+           !H6("sceAudioOut2ContextCreate", p, work, 0x45698, p + 64, 0, 0) && !rl_orbis_ld64(p + 64);
+}
+
+TEST(orbis_ps5_audio2_refuses_measured_push)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x68823d8799e58bd5));
+    CHECK(h && h->profiles == RL_ORBIS_HLE_PS5 && h->library && !strcmp(h->library, "libSceAudioOut2"));
+    uint64_t p;
+    CHECK(audio2_fixture(&p));
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK_EQ(H3("sceAudioOut2ContextPush", 0, p, 0), UINT32_C(0x80268001));
+        CHECK_EQ(H3("sceAudioOut2ContextPush", 0, p, 1), UINT32_C(0x80268001));
+    }
+}
+
+TEST(orbis_ps5_audio2_refuses_measured_speaker_arrays)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0xfa4f758684eea00f));
+    CHECK(h && h->profiles == RL_ORBIS_HLE_PS5 && h->library && !strcmp(h->library, "libSceAudioOut2"));
+    uint64_t p;
+    CHECK(audio2_fixture(&p));
+    uint8_t guards[24], after[24];
+    memset(guards, 0xcc, sizeof guards);
+    CHECK(rl_orbis_write(p + 128, guards, sizeof guards));
+    for (unsigned i = 0; i < 33; ++i) {
+        CHECK_EQ(H3("sceAudioOut2SpeakerArrayCreate", p + 136, p, p + 64), UINT32_C(0x80268001));
+        CHECK(rl_orbis_read(p + 128, after, sizeof after));
+        CHECK(!memcmp(guards, after, sizeof guards));
+    }
+    CHECK_EQ(H3("sceAudioOut2SpeakerArrayCreate", 0, p, p + 64), UINT32_C(0x80268001));
+}
+
+#ifndef _WIN32
+static int audio2_unknown_request(void *arg)
+{
+    unsigned which = *(unsigned *)arg;
+    uint64_t p;
+    if (!audio2_fixture(&p))
+        return 89;
+    if (which == 0 || which == 4 || which == 5)
+        rl_st8(rl_orbis_mem(), p + (which == 0 ? 1023 : which == 4 ? 63 : 127), 1);
+    if (which == 3 || which == 8)
+        rl_orbis_audio_out_reset();
+    if (which < 4)
+        H3("sceAudioOut2ContextPush", which == 1, p, which == 2 ? 2 : 1);
+    else
+        H3("sceAudioOut2SpeakerArrayCreate", which == 6 ? UINT64_MAX : p + 128, p, which == 7 ? p : p + 64);
+    return 90;
+}
+
+TEST(orbis_ps5_audio2_refuses_measured_shapes_only)
+{
+    for (unsigned i = 0; i < 9; ++i) {
+        char out[4096];
+        CHECK_EQ(in_child(audio2_unknown_request, &i, out, sizeof out), 70);
+        CHECK(strstr(out, i < 4 ? "sceAudioOut2ContextPush" : "sceAudioOut2SpeakerArrayCreate"));
+    }
 }
 #endif
 

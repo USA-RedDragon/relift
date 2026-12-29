@@ -4593,10 +4593,12 @@ sceAppContentTemporaryDataMount	relift
 sceAppContentTemporaryDataMount2	relift
 sceAppContentTemporaryDataUnmount	relift
 sceAudioOut2ContextCreate	relift
+sceAudioOut2ContextPush	relift
 sceAudioOut2ContextQueryMemory	relift
 sceAudioOut2ContextResetParam	relift
 sceAudioOut2GetSpeakerArrayMemorySize	relift
 sceAudioOut2Initialize	relift
+sceAudioOut2SpeakerArrayCreate	relift
 sceAudioOutClose	relift
 sceAudioOutGetLastOutputTime	relift
 sceAudioOutInit	relift

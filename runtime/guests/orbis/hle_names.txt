@@ -278,7 +278,9 @@ scePthreadSelf
 scePthreadYield
 sceAudioOut2GetSpeakerArrayMemorySize
 sceAudioOut2Initialize
+sceAudioOut2SpeakerArrayCreate
 sceAudioOut2ContextCreate
+sceAudioOut2ContextPush
 sceAudioOut2ContextQueryMemory
 sceAudioOut2ContextResetParam
 sceAudioOutGetLastOutputTime

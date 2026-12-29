@@ -191,6 +191,39 @@ uint64_t h_sceAudioOut2ContextCreate(rl_orbis_call *k)
     return 0;
 }
 
+static bool audio2_live_context(void)
+{
+    pthread_mutex_lock(&audio2_lock);
+    bool live = audio2_frames == 256;
+    pthread_mutex_unlock(&audio2_lock);
+    return live;
+}
+
+static bool audio2_zero_block(uint64_t addr, size_t size)
+{
+    static const uint8_t zero[0x400];
+    uint8_t data[sizeof zero];
+    return size <= sizeof data && audio2_access(addr, size, RL_VM_R) && rl_orbis_read(addr, data, size) &&
+           !memcmp(data, zero, size);
+}
+
+uint64_t h_sceAudioOut2ContextPush(rl_orbis_call *k)
+{
+    if (!k->a[0] && (uint32_t)k->a[2] <= 1 && audio2_live_context() && audio2_zero_block(k->a[1], 0x400))
+        return UINT32_C(0x80268001);
+    rl_orbis_stop("orbis-audioout2", "sceAudioOut2ContextPush: unmeasured context or input");
+}
+
+uint64_t h_sceAudioOut2SpeakerArrayCreate(rl_orbis_call *k)
+{
+    const uint64_t out = k->a[0], a = k->a[1], b = k->a[2];
+    if (audio2_live_context() && audio2_zero_block(a, 64) && audio2_zero_block(b, 64) &&
+        (a < b ? b - a : a - b) >= 64 && (!out || (audio2_access(out, 8, RL_VM_W) &&
+        (out < a ? a - out >= 8 : out - a >= 64) && (out < b ? b - out >= 8 : out - b >= 64))))
+        return UINT32_C(0x80268001);
+    rl_orbis_stop("orbis-audioout2", "sceAudioOut2SpeakerArrayCreate: unmeasured buffers or context");
+}
+
 void rl_orbis_audio_out_reset(void)
 {
     pthread_mutex_lock(&audio2_lock);
