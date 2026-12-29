@@ -1536,6 +1536,10 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
     if (offset > a->size || n > a->size - offset)
         return false;
 #if defined(__linux__)
+    if (dst && a->delta_view) {
+        memcpy(dst, a->delta_view + offset, n);
+        return true;
+    }
     if (src)
         a->mapped = true;
     size_t done = 0;

@@ -2182,7 +2182,7 @@ $(PCE_TESTS): $(PCE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PCE_OBJS) $(MOS6502
 $(NES_MAPPER_SCRIPT): $(BUILD)/obj/guests/nes/tests/tool/mapper_script.o $(NES_OBJS)
 $(NES_MAPPER_SCRIPT): $(MOS6502_OBJS) $(CORE_OBJS)
 ifneq ($(findstring linux,$(MACHINE)),)
-$(ORBIS_TESTS): private TEST_LDFLAGS += -Wl,--wrap=openat,--wrap=mmap,--wrap=munmap,--wrap=rl_shm_sparse_discard
+$(ORBIS_TESTS): private TEST_LDFLAGS += -Wl,--wrap=openat,--wrap=pread,--wrap=mmap,--wrap=munmap,--wrap=rl_shm_sparse_discard
 endif
 $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS)
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)

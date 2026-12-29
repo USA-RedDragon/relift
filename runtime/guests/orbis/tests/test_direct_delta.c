@@ -14,6 +14,17 @@ static const uint64_t gpu = UINT64_C(0x200010000), tile = 65536;
 static bool tracing, reject_full, discarded_after_unmap;
 static unsigned attempts, temporary, removed;
 static void *kept;
+static unsigned backing_reads;
+
+ssize_t __real_pread(int, void *, size_t, off_t);
+ssize_t __wrap_pread(int, void *, size_t, off_t);
+
+ssize_t __wrap_pread(int fd, void *dst, size_t size, off_t offset)
+{
+    if (tracing)
+        backing_reads++;
+    return __real_pread(fd, dst, size, offset);
+}
 
 void *__real_mmap(void *, size_t, int, int, int, off_t);
 void *__wrap_mmap(void *, size_t, int, int, int, off_t);
@@ -85,6 +96,41 @@ static bool release_pair(void)
            !rl_orbis_direct_release(tile, 2 * tile);
 }
 
+TEST(orbis_delta_backing_read)
+{
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK(setup_delta());
+    uint64_t out = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), cpu = 0;
+    CHECK(out != 0);
+    CHECK(rl_orbis_write(out, &cpu, 8));
+    CHECK_EQ(rl_orbis_direct_map(out, 2 * tile, 3, 0, tile, tile), 0);
+    CHECK(rl_orbis_read(out, &cpu, 8));
+    uint8_t before[4], got[4];
+    uint64_t at = gpu + tile - 2;
+    CHECK(rl_orbis_agc_read(at, before, 4));
+    CHECK_EQ(backing_reads, 2);
+    CHECK(!kept);
+    CHECK(publish_pair());
+    CHECK(rl_orbis_write(cpu + 2 * tile - 2, (uint8_t[]){ 11 }, 1));
+    CHECK(rl_orbis_agc_read(at, before, 4));
+    CHECK(!memcmp(before, (uint8_t[]){ 11, 3, 5, 0 }, 4));
+    CHECK(rl_orbis_write(cpu + 1, (uint8_t[]){ 19 }, 1));
+    CHECK(!rl_orbis_compute_publish(at, before, (uint8_t[]){ 11, 3, 13, 0 }, 4, false));
+    CHECK(rl_orbis_agc_read(at, got, 4));
+    CHECK(!memcmp(got, (uint8_t[]){ 11, 3, 13, 19 }, 4));
+    CHECK_EQ(rl_orbis_munmap(gpu, tile), 0);
+    CHECK(!rl_orbis_agc_read(at, got, 4));
+    CHECK(rl_orbis_write(out, &gpu, 8));
+    CHECK_EQ(rl_orbis_reserve_range(out, tile, true, false, 0), 0);
+    CHECK_EQ(rl_orbis_direct_map_gpu(out, tile), 0);
+    CHECK(rl_orbis_agc_read(gpu, got, 2));
+    CHECK_EQ(got[0], 13);
+    CHECK_EQ(got[1], 19);
+    CHECK_EQ(backing_reads, 2);
+    CHECK_EQ(rl_orbis_munmap(cpu, 2 * tile), 0);
+    CHECK(release_pair());
+}
+
 TEST(orbis_delta_discard_order)
 {
     CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
@@ -136,6 +182,7 @@ TEST(orbis_delta_fallback)
     CHECK(publish_pair());
     CHECK(attempts != 0);
     CHECK_EQ(temporary, 2);
+    CHECK_EQ(backing_reads, 2);
     CHECK(!kept);
     CHECK(release_pair());
 }
