@@ -104,20 +104,20 @@ static inline int64_t mips_action(rl_ctx *c, uint32_t guest, uint64_t in, uint64
     if (in) {
         uint32_t flags = lx_g32(rl_ld32(buf, 0));
         const uint32_t unsupported = L_SA_NOCLDSTOP | MIPS_SA_NOCLDWAIT | L_SA_EXPOSE_TAGBITS |
-                                     L_SA_RESTART | L_SA_NODEFER | L_SA_RESETHAND;
+                                     L_SA_NODEFER | L_SA_RESETHAND;
         if ((flags & unsupported) || rl_ld64(buf, 2 * word + 8)) {
             rl_guest_stop_at(c, "MIPS rt_sigaction", c->pc - 4, "unsupported MIPS flags or signal mask");
             return LX_PENDING;
         }
         next.handler = word == 4 ? lx_g32(rl_ld32(buf, 4)) : lx_g64(rl_ld64(buf, 8));
-        next.flags = (flags & L_SA_ONSTACK) | ((flags & MIPS_SA_SIGINFO) ? L_SA_SIGINFO : 0);
+        next.flags = (flags & (L_SA_ONSTACK | L_SA_RESTART)) | ((flags & MIPS_SA_SIGINFO) ? L_SA_SIGINFO : 0);
         next.mask = mips_load_mask(buf + 2 * word);
     }
     int64_t rc = lx_sigaction_swap(sig, in ? &next : NULL, out ? &old : NULL);
     if (rc || !out)
         return rc;
     memset(buf, 0, sizeof buf);
-    uint32_t flags = (old.flags & L_SA_ONSTACK) | ((old.flags & L_SA_SIGINFO) ? MIPS_SA_SIGINFO : 0);
+    uint32_t flags = (old.flags & (L_SA_ONSTACK | L_SA_RESTART)) | ((old.flags & L_SA_SIGINFO) ? MIPS_SA_SIGINFO : 0);
     rl_st32(buf, 0, lx_g32(flags));
     mips_store_word(buf, word, old.handler);
     mips_store_mask(buf + 2 * word, old.mask);

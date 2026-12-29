@@ -258,6 +258,16 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case NR_futex_requeue: return lx_dispatch(c, mem, nr, a);
     case NR_sched_rr_get_interval: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
     case 423: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_sched_rr_get_interval, a) : -L_ENOSYS;
+    case NR_setitimer:
+    case NR_times: return lx_dispatch(c, mem, nr, a);
+    case NR_gettimeofday:
+    case NR_nanosleep:
+    case NR_clock_gettime:
+    case NR_clock_getres:
+    case NR_clock_nanosleep: return RISCV_XLEN == 64 ? lx_dispatch(c, mem, nr, a) : -L_ENOSYS;
+    case 403: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_clock_gettime, a) : -L_ENOSYS;
+    case 406: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_clock_getres, a) : -L_ENOSYS;
+    case 407: return RISCV_XLEN == 32 ? lx_dispatch(c, mem, NR_clock_nanosleep, a) : -L_ENOSYS;
     case NR_sched_setparam:
     case NR_sched_setscheduler:
     case NR_sched_getparam:

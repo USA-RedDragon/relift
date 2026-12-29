@@ -295,10 +295,17 @@ TEST(mips_o32_rt_sigaction_masks_unknown_flags)
     CHECK_EQ(word(mem, old), 8);
     memset(mem + old, 0xa5, 24);
     rl_st32(mem, at, RL_LINUX_MIPS_BIG ? __builtin_bswap32(0x10000000) : 0x10000000);
+    CHECK_EQ(syscall_o32(c, 4194, 16, at, old, 16), RL_OK);
+    CHECK_EQ(c->r[2], 0);
+    CHECK_EQ(word(mem, old), 8);
+    CHECK_EQ(syscall_o32(c, 4194, 16, 0, old, 16), RL_OK);
+    CHECK_EQ(word(mem, old), 0x10000000);
+    memset(mem + old, 0xa5, 24);
+    rl_st32(mem, at, RL_LINUX_MIPS_BIG ? __builtin_bswap32(0x40000000) : 0x40000000);
     CHECK_EQ(syscall_o32(c, 4194, 16, at, old, 16), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
     CHECK_EQ(word(mem, old), 0xa5a5a5a5u);
-    CHECK_EQ(lx.sig[L_SIGUSR1].flags, L_SA_SIGINFO);
+    CHECK_EQ(lx.sig[L_SIGUSR1].flags, L_SA_RESTART);
 }
 
 TEST(mips_o32_rt_sigaction_uses_the_24_byte_guest_layout)

@@ -843,6 +843,12 @@ The syscall numbers below use the ABI names in `docs/coverage/linux`. A refusal 
 | `arm64` | `294 kexec_file_load` | Only the host can load a kernel. Returns `EPERM`. |
 | `x86_64` | `320 kexec_file_load` | Only the host can load a kernel. Returns `EPERM`. |
 
+#### Guest user and group changes do not restrict host file access (large)
+
+- A lifted program can change its user, group, supplementary groups and file system IDs with calls such as `setfsuid`. The host still opens and creates files with the rights of the user who launched relift. If you start relift as root, a program that drops its privileges can still access host files as root.
+- A fix needs a file access layer that enforces the calling guest thread's IDs, groups and capabilities during path lookup, permission checks and file creation, including ownership of new files. It must not change the launcher's credentials.
+- Verify: compare access to private files and ownership of new files before and after a privilege drop with native Linux in an isolated test directory.
+
 #### Joining previous or foreign Linux namespaces (medium)
 
 - Missing: `setns` accepts the current namespace through supported descriptors or own pidfds, but a valid descriptor of an older guest mount or UTS namespace returns `EPERM` instead of restoring it. Foreign namespaces and the mount join's root and cwd reset are not modeled.

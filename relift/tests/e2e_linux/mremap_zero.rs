@@ -38,6 +38,7 @@ enum Matrix {
     Memory,
     MipsPriority,
     SparseSeek,
+    ClockRecords,
     Credentials,
     CredentialSetters,
     ProcessGroups,
@@ -169,6 +170,15 @@ fn linux_credential_query_layouts() {
 }
 
 #[test]
+fn linux_clock_records() {
+    check(
+        "linux-clock-records",
+        include_bytes!("clock_records.c"),
+        Matrix::ClockRecords,
+    );
+}
+
+#[test]
 fn linux_sparse_seek_layouts() {
     check(
         "linux-sparse-seek",
@@ -233,7 +243,7 @@ fn check(scratch: &str, fixture: &[u8], matrix: Matrix) {
         );
         elf("arm64", &["--target=aarch64-linux-gnu"], &[]);
     }
-    if matrix != Matrix::MipsPriority {
+    if !matches!(matrix, Matrix::MipsPriority | Matrix::ClockRecords) {
         elf(
             "ppc32",
             &["--target=powerpc-linux-gnu", "-mcpu=powerpc"],

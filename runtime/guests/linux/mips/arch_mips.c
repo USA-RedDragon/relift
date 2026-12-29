@@ -106,6 +106,8 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     rl_miss_info m = { c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0 };
     c->pend.code = 0;
     c->pend.pc = 0;
+    if (!call && c->pc == MIPS_SIGRETURN && c->signal_frame)
+        return MIPS_SIGRETURN;
     rl_fn f = rl_core_miss_load(c, &m, 0);
     if (f)
         RL_MUSTTAIL return f(c, mem);

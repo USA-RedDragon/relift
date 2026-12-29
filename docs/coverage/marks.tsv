@@ -3,8 +3,11 @@
 # scope: added by hand with the code that handles the ids; relift-coverage check fails on a row whose file does not exist
 file	kind	table	ids
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4051 4074 4081 4088 4103 4111 4121 4128 4129 4136 4303 4311 4348 4355
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4043 4078 4166 4264 4265 4406 4407
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6101 6114 6132 6150 6158 6164 6165 6166 6168 6169 6266 6274 6312 6319
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6034 6094 6098 6227 6228 6406 6407
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5101 5114 5132 5150 5158 5164 5165 5166 5168 5169 5262 5270 5307 5315
+runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5034 5094 5098 5223 5224
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-o32	4021 4022 4052 4087 4115 4131 4216 4429 4430 4431 4432 4433 4442 4443
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n32	6151 6160 6161 6162 6163 6172 6429 6430 6431 6432 6433 6442 6443
 runtime/guests/linux/mips/mips_files.h	coverage	linux/syscalls-mips-n64	5151 5160 5161 5162 5163 5172 5429 5430 5431 5432 5433 5442 5443
@@ -19,11 +22,13 @@ runtime/guests/linux/arch_ppc.c	coverage	linux/syscalls-ppc32	262 263 264 265 26
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	180 181 184 185 418 419
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	180 181 182 183 184 185
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	264 265 451 468 469
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	153 403 406 407
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	120 124 125 126 167
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	95 220
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	129 131 135 136 421
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv32	214 215 216 222 226 233
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	264 265 451 468 469
+runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	101 113 114 115 153 169
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	120 124 125 126 167
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	220 260
 runtime/guests/linux/riscv/arch_riscv.c	coverage	linux/syscalls-riscv64	129 131 135 136 137

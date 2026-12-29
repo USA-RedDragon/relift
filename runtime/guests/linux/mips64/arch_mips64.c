@@ -41,6 +41,8 @@ const char lx_arch_platform[] = MIPS_NAME MIPS_ENDIAN_SUFFIX;
 const unsigned lx_arch_word = MIPS_WORD;
 const bool lx_arch_big = RL_LINUX_MIPS_BIG != 0;
 
+#define MIPS_SIGRETURN (RL_LINUX_MIPS_N32 ? UINT32_C(0xfffff000) : UINT64_C(0xffffff000))
+
 static bool trampoline;
 static const rl_guest_desc linux_guest = {
     .name = "linux",
@@ -77,6 +79,8 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     rl_miss_info m = {c->pc, c->pend.pc, call ? RL_MISS_CALL : RL_MISS_JUMP, 0};
     c->pend.code = 0;
     c->pend.pc = 0;
+    if (!call && c->pc == MIPS_SIGRETURN && c->signal_frame)
+        return MIPS_SIGRETURN;
     rl_fn f = rl_core_miss_load(c, &m, 0);
     if (f)
         RL_MUSTTAIL return f(c, mem);
@@ -337,7 +341,7 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
     c->r[5] = c->r[29] + FRAME_INFO;
     c->r[6] = c->r[29] + FRAME_UC;
     c->r[25] = act->handler;
-    c->r[31] = (RL_LINUX_MIPS_N32 ? UINT32_C(0xfffff000) : UINT64_C(0xffffff000));
+    c->r[31] = MIPS_SIGRETURN;
     return 0;
 }
 
