@@ -1,4 +1,6 @@
 //! Authored Jaguar program: clear a padded linear BGRA buffer and present it through PS4 VideoOut.
+#[path = "tiny/orbis_profile.rs"]
+mod orbis_profile;
 mod tiny;
 
 use relift_orbis_formats::synth::{self, ImportSpec, Spec};
@@ -2179,11 +2181,12 @@ fn ps4_gnm_depth() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn ps4_whole_thread_fault_triangle() {
+    let lifted = render(Scene::Triangle, Some(false));
+    assert!(!lifted.is_empty(), "lifted triangle produced no frame");
     let native = render(Scene::Triangle, Some(true));
     if native.is_empty() {
         return;
     }
-    let lifted = render(Scene::Triangle, Some(false));
     assert!(native == lifted, "native and lifted frames differ");
 }
 
@@ -2290,10 +2293,12 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
             tiny::relift_env(&project, &cmd, &env)
         };
         let log = String::from_utf8_lossy(&out.stderr);
-        if parity == Some(true) && cmd.contains(&"run") && log.contains("native-x64-feature") {
-            assert_eq!(out.status.code(), Some(70), "{out:?}");
+        if parity == Some(true)
+            && cmd.contains(&"run")
+            && let Some(reason) = orbis_profile::native_profile_refusal(&out)
+        {
             std::fs::remove_dir_all(root).unwrap();
-            relift_build::skip_test(&format!("native PS4 host requirements: {log}"));
+            relift_build::skip_optional_test(&format!("native PS4 host profile: {reason}"));
             return Vec::new();
         }
         if cmd.contains(&"run")

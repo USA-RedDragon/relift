@@ -1,3 +1,6 @@
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "tiny/orbis_profile.rs"]
+mod orbis_profile;
 mod tiny;
 
 fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
@@ -1141,18 +1144,69 @@ mod native_ps5 {
         )
     }
 
-    fn unsupported(out: &std::process::Output) -> bool {
-        let log = String::from_utf8_lossy(&out.stderr);
-        let refused = log.contains("native-x64-feature")
-            || log.contains("native-x64-profile:") && log.contains("Zen 2 mismatch");
-        if refused {
-            assert_eq!(out.status.code(), Some(70), "{out:?}");
-            relift_build::skip_test(&format!("native PS5 host requirements: {log}"));
+    #[test]
+    fn native_profile_omission_keeps_strict_ci_running() {
+        use std::os::unix::process::ExitStatusExt;
+        const CHILD: &str = "RELIFT_TEST_ORBIS_PROFILE_CHILD";
+        const MISSING: &str = "[relift error stop] native-x64-feature: missing SSE4a\n";
+        if let Ok(mode) = std::env::var(CHILD) {
+            let (status, stderr, skip) = match mode.as_str() {
+                "feature" => (70, MISSING, true),
+                "profile" => (
+                    70,
+                    "relift stop report 1\nkind: native-x64-profile\nsummary: Zen 2 mismatch: RCP\nend of report\n",
+                    true,
+                ),
+                "available" => (37, MISSING, false),
+                "guest-fault" => (
+                    70,
+                    "[relift error stop] orbis-native-fault: guest signal 4\n",
+                    false,
+                ),
+                _ => panic!("unexpected child mode {mode}"),
+            };
+            let out = std::process::Output {
+                status: std::process::ExitStatus::from_raw(status << 8),
+                stdout: Vec::new(),
+                stderr: stderr.as_bytes().to_vec(),
+            };
+            assert_eq!(unsupported(&out), skip);
+            return;
         }
-        refused
+        for (mode, reason) in [
+            ("feature", Some("missing SSE4a")),
+            ("profile", Some("Zen 2 mismatch: RCP")),
+            ("available", None),
+            ("guest-fault", None),
+        ] {
+            let out = relift_proc::command(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "native_ps5::native_profile_omission_keeps_strict_ci_running",
+                ])
+                .env(CHILD, mode)
+                .env("RELIFT_CI", "1")
+                .env_remove("RELIFT_SKIP_LOG")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(err.contains("skipped:"), reason.is_some(), "{err}");
+            if let Some(reason) = reason {
+                assert!(err.contains(reason), "{err}");
+            }
+        }
     }
 
-    fn compare_whole(name: &str, bytes: &[u8]) {
+    fn unsupported(out: &std::process::Output) -> bool {
+        if let Some(reason) = super::orbis_profile::native_profile_refusal(out) {
+            relift_build::skip_optional_test(&format!("native Orbis host profile: {reason}"));
+            return true;
+        }
+        false
+    }
+
+    fn compare_whole(name: &str, bytes: &[u8], expected: i32) {
         let root = tiny::scratch(name);
         let run = |mode: &str| {
             let (dir, built) = build(&root, mode, bytes, mode);
@@ -1163,6 +1217,8 @@ mod native_ps5 {
                 .unwrap()
         };
         let lifted = run("lifted");
+        assert_eq!(lifted.status.code(), Some(expected), "{lifted:?}");
+        assert!(lifted.stdout.is_empty(), "{lifted:?}");
         let whole = run("whole");
         if !unsupported(&whole) {
             assert_eq!(whole.status.code(), lifted.status.code(), "{whole:?}");
@@ -1826,7 +1882,7 @@ mod native_ps5 {
                 },
                 &[],
             );
-            compare_whole(name, &bytes);
+            compare_whole(name, &bytes, status);
             let (dir, built) = build(&root, name, &bytes, "both");
             assert!(built.status.success(), "{built:?}");
             for engine in ["lifted", "native"] {
@@ -1880,7 +1936,7 @@ mod native_ps5 {
             },
             &[],
         );
-        compare_whole("whole-fs-parity", &bytes);
+        compare_whole("whole-fs-parity", &bytes, 1);
         let (dir, built) = build(&root, "fs-run", &bytes, "both");
         assert!(built.status.success(), "{built:?}");
         for engine in ["lifted", "native"] {
@@ -1924,7 +1980,7 @@ mod native_ps5 {
                 &[],
             );
             if ps5_tags {
-                compare_whole(name, &bytes);
+                compare_whole(name, &bytes, 38);
             }
             let (dir, built) = build(&root, name, &bytes, "both");
             assert!(built.status.success(), "{built:?}");
@@ -1965,7 +2021,7 @@ mod native_ps5 {
             &[],
             "__progname",
         );
-        compare_whole("whole-data-parity", &bytes);
+        compare_whole("whole-data-parity", &bytes, 37);
         let (dir, built) = build(&root, "data-run", &bytes, "native");
         assert!(built.status.success(), "{built:?}");
         let log = format!(
