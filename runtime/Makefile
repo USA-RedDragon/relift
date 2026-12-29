@@ -414,7 +414,7 @@ LINUX_X64_INC := $(X64_INC) -Iguests/linux
 LINUX_X64_TEST_SRCS := $(wildcard guests/linux/tests/x64/*.c) guests/linux/tests/test_mq_wake.c
 LINUX_PPC_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_ppc.c $(PPC_SRCS)
 LINUX_PPC_INC := $(PPC_INC) -Iguests/linux
-LINUX_PPC_TEST_SRCS := $(wildcard guests/linux/tests/ppc/*.c)
+LINUX_PPC_TEST_SRCS := $(wildcard guests/linux/tests/ppc/*.c) guests/linux/tests/test_mq_wake.c
 LINUX_ARM_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_arm.c $(ARM32_SRCS)
 LINUX_ARM_INC := $(ARM32_INC) -Iguests/linux
 LINUX_ARM_TEST_SRCS := $(wildcard guests/linux/tests/arm/*.c) guests/linux/tests/test_mq_wake.c
@@ -2233,6 +2233,10 @@ TEST_WRAP_LDLIBS_$(LINUX_TESTS) := -Wl,--wrap=calloc $(MQ_TEST_WRAP)
 TEST_WRAP_LDLIBS_$(LINUX_ARM_TESTS) := $(MQ_TEST_WRAP)
 TEST_WRAP_LDLIBS_$(LINUX_I386_TESTS) := $(MQ_TEST_WRAP)
 TEST_WRAP_LDLIBS_$(LINUX_X64_TESTS) := $(MQ_TEST_WRAP)
+$(call ppcobj,guests/linux/tests/test_mq_wake.c): override CFLAGS += -DRL_MQ_PPC
+TEST_WRAP_LDLIBS_$(LINUX_PPC_TESTS) := $(MQ_TEST_WRAP) -Wl,--wrap=lx_arch_call_guest
+TEST_WRAP_LDLIBS_$(BUILD)/linux_mips_tests := $(MQ_TEST_WRAP)
+TEST_WRAP_LDLIBS_$(BUILD)/linux_mipsel_tests := $(MQ_TEST_WRAP)
 TEST_WRAP_LDLIBS_$(MACOS_TESTS) := -Wl,--wrap=calloc -Wl,--wrap=mprotect
 TEST_WRAP_LDLIBS_$(WIIU_TESTS) := -Wl,--wrap=rl_wiiu_threads_init
 TEST_WRAP_LDLIBS_$(NDSR_TESTS) := -Wl,--wrap=rl_sched_spawn,--wrap=rl_arm32_set_fetch_hook
@@ -2315,8 +2319,22 @@ $(LINUX_MIPS_BE_OBJS): $(BUILD)/obj-lxmips/%.o: %.c $(LINUX_MIPS_HDRS)
 $(LINUX_MIPS_LE_OBJS): $(BUILD)/obj-lxmipsel/%.o: %.c $(LINUX_MIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CORE_INC) -Iguests/linux -Iguests/linux/mips $(RUNNER_INC) $(CFLAGS) -c $< -o $@
-$(BUILD)/linux_mips_tests: $(LINUX_MIPS_BE_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
-$(BUILD)/linux_mipsel_tests: $(LINUX_MIPS_LE_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
+$(BUILD)/linux_mips_tests: $(LINUX_MIPS_BE_OBJS) $(call obj,guests/linux/tests/test_mq_wake.c) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
+$(BUILD)/linux_mipsel_tests: $(LINUX_MIPS_LE_OBJS) $(call obj,guests/linux/tests/test_mq_wake.c) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
+
+ifneq ($(findstring linux,$(MACHINE)),)
+MQ_EXTRA_TESTS := $(addprefix $(BUILD)/linux_mq_,riscv32 riscv64 mipsn32 mipsn32el mips64 mips64el)
+$(BUILD)/linux_mq_riscv32 $(BUILD)/linux_mq_riscv64: guests/linux/riscv/arch_riscv.c
+$(filter $(BUILD)/linux_mq_mips%,$(MQ_EXTRA_TESTS)): guests/linux/mips64/arch_mips64.c
+$(MQ_EXTRA_TESTS): guests/linux/tests/test_mq_wake.c $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_MIPS_COMMON_OBJS)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) -Iguests/linux $(RUNNER_INC) $(CFLAGS) \
+		$(if $(findstring riscv,$(@F)),-DRL_MQ_RISCV -Xlinker --wrap=lx_arch_call_guest) \
+		$(if $(findstring riscv32,$(@F)),-DRL_LINUX_RV32) $(if $(findstring n32,$(@F)),-DRL_LINUX_MIPS_N32=1) \
+		$(if $(filter %mipsn32 %mips64,$(@F)),-DRL_LINUX_MIPS_BIG=1) $^ -o $@ $(TEST_LDFLAGS) $(LDLIBS) $(MQ_TEST_WRAP) $(TEST_SPIRV_LIBS)
+.PHONY: test-linux-mq-wake
+test-linux-mq-wake: $(MQ_EXTRA_TESTS) $(LINUX_MIPS_TESTS) $(LINUX_PPC_TESTS) $(LINUX_TESTS) $(LINUX_ARM_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS)
+	@set -e; for t in $^; do echo "$$t"; RELIFT_VIDEO=headless "$$t" mq_wake; done
+endif
 
 .PHONY: test-linux-mips
 test-linux-mips: $(LINUX_MIPS_TESTS)

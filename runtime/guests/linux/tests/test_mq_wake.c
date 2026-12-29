@@ -3,7 +3,13 @@
  * @brief Complete the only peer operation at the unlock preceding an unbounded queue wait.
  */
 #if defined(__linux__)
+#if defined(RL_MQ_PPC)
+#include <relift/ppc/abi.h>
+#elif defined(RL_MQ_RISCV)
+#include "riscv/abi_riscv.h"
+#endif
 #include "arch.h"
+#include "gorder.h"
 #include "ipcns.h"
 #include "lxmisc.h"
 #include "runner.h"
@@ -99,26 +105,117 @@ void __wrap_ns_unlock(void)
     __real_ns_unlock();
     if (!peer.unlocks || --peer.unlocks)
         return;
+    if (!peer.nr) {
+        lx_signal_post(L_SIGUSR1, 0, 1, 0);
+        return;
+    }
     uint64_t a[6] = { peer.fd, peer.buffer, 1 };
     peer.result = lx_arch_syscall(peer.ctx, rl_mem_base(), peer.nr, a);
 }
 
+#if defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
+static _Thread_local unsigned handled;
+int __real_lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+int __wrap_lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+int __wrap_lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
+{
+    if (c != peer.ctx || entry != 0x400100)
+        return __real_lx_arch_call_guest(c, mem, entry);
+    uint32_t nr;
+    uint64_t args[6];
+    lx_arch_sys_args(c, &nr, args);
+    if (args[0] == L_SIGUSR1)
+        handled++;
+    return RL_OK;
+}
+
+static void interrupted(rl_ctx *c, uint32_t nr, const uint64_t a[6], bool sending)
+{
+    lx_sigaction act = { .handler = 0x400100 };
+    CHECK_EQ(lx_sigaction_swap(L_SIGUSR1, &act, NULL), 0);
+#if defined(RL_MQ_PPC)
+    c->r[0] = nr;
+    for (int i = 0; i < 6; i++)
+        c->r[3 + i] = a[i];
+#else
+    c->x[17] = nr;
+    memcpy(c->x + 10, a, 6 * sizeof *a);
+#endif
+    handled = 0;
+    peer.ctx = c;
+    peer.nr = 0;
+    peer.unlocks = sending ? 2 : 1;
+    CHECK_EQ(lx_syscall_entry(c, rl_mem_base()), RL_OK);
+    CHECK_EQ(handled, 1);
+#if defined(RL_MQ_PPC)
+    CHECK_EQ(c->cr[3], 1);
+    CHECK_EQ(c->r[3], L_EINTR);
+#else
+    CHECK_EQ(c->x[10], lx_guest_ulong((uint64_t)-L_EINTR));
+#endif
+}
+#endif
+
+typedef struct mq_abi {
+    const char *name;
+    uint32_t open, send, send64, create;
+} mq_abi;
+
 static void wake(bool sending, bool time64)
 {
+    static const mq_abi calls[] = {
+        { "aarch64", 180, 182, 0, L_O_CREAT },
+        { "arm", 274, 276, 418, L_O_CREAT },
+        { "i386", 277, 279, 418, L_O_CREAT },
+        { "x86_64", 240, 242, 0, L_O_CREAT },
+        { "ppc", 262, 264, 418, L_O_CREAT },
+        { "riscv32", 180, 0, 418, L_O_CREAT },
+        { "riscv64", 180, 182, 0, L_O_CREAT },
+        { "mips", 4271, 4273, 4418, 0x100 },
+        { "mipsel", 4271, 4273, 4418, 0x100 },
+        { "mipsn32", 6234, 6236, 6418, 0x100 },
+        { "mipsn32el", 6234, 6236, 6418, 0x100 },
+        { "mips64", 5230, 5232, 0, 0x100 },
+        { "mips64el", 5230, 5232, 0, 0x100 },
+    };
+    const mq_abi *abi = NULL;
+    for (size_t i = 0; i < sizeof calls / sizeof calls[0]; i++)
+        if (!strcmp(lx_arch_name, calls[i].name))
+            abi = &calls[i];
+    CHECK(abi != NULL);
+    uint32_t send = time64 ? abi->send64 : abi->send;
+    if (!send)
+        return;
     rl_ctx *c = boot();
     CHECK(c != NULL);
+    if (abi->open == 4271) {
+        lx_arch_set_sp(c, lx_arch_sp(c) - 32);
+        CHECK(lx_put_u32(lx_arch_sp(c) + 16, 0));
+    }
     uint8_t *mem = rl_mem_base();
     strcpy((char *)mem + NAME, "wake");
     memset(mem + ATTR, 0, 64);
-    mem[ATTR + lx_arch_word] = mem[ATTR + 2 * lx_arch_word] = 1;
-    uint32_t open_nr = !strcmp(lx_arch_name, "arm") ? 274 : !strcmp(lx_arch_name, "i386") ? 277 : !strcmp(lx_arch_name, "x86_64") ? 240 : 180;
-    uint32_t send = time64 ? 418 : open_nr + 2;
-    int64_t fd = lx_arch_syscall(c, mem, open_nr, (uint64_t[6]){ NAME, L_O_CREAT | L_O_RDWR, 0600, ATTR });
+    for (unsigned i = 1; i <= 2; i++) {
+        uint64_t field = ATTR + i * lx_arch_word;
+        CHECK(lx_arch_word == 4 ? lx_put_u32(field, 1) : lx_put_u64(field, 1));
+    }
+    int64_t fd = lx_arch_syscall(c, mem, abi->open, (uint64_t[6]){ NAME, abi->create | L_O_RDWR, 0600, ATTR });
     CHECK(fd >= 0);
     uint64_t put[6] = { (uint64_t)fd, SEND, 1 }, take[6] = { (uint64_t)fd, RECEIVE, 1 };
     mem[SEND] = 42;
     if (sending)
         CHECK_EQ(lx_arch_syscall(c, mem, send, put), 0);
+#if defined(RL_MQ_PPC) || defined(RL_MQ_RISCV)
+    alarm(3);
+    uint64_t *args = sending ? put : take;
+    uint32_t nr = sending ? send : send + 1;
+    args[4] = ATTR + 128;
+    memset(mem + args[4], 0, 16);
+    CHECK_EQ(lx_arch_syscall(c, mem, nr, args), -L_ETIMEDOUT);
+    args[4] = 0;
+    interrupted(c, nr, args, sending);
+    alarm(0);
+#endif
     mem[SEND] = 77;
     peer.ctx = c;
     peer.fd = (uint64_t)fd;
