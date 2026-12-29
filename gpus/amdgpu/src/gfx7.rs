@@ -11,7 +11,19 @@ pub fn compute_wave(code: &[u32]) -> Result<Vec<u32>, String> {
 }
 
 pub fn compute_module(code: &[u32]) -> Result<(Vec<u32>, u32), String> {
-    crate::lower::compute_wave(code).map_err(|e| e.to_string())
+    crate::lower::compute_wave(code, None).map_err(|e| e.to_string())
+}
+
+/// Lower compute with known register allocations for M0-relative moves.
+/// The caller must reject any nonzero ABI fault before publishing memory writes.
+pub fn compute_wave_with_registers(
+    code: &[u32],
+    sgprs: u32,
+    vgprs: u32,
+) -> Result<Vec<u32>, String> {
+    crate::lower::compute_wave(code, Some((sgprs, vgprs)))
+        .map(|(spv, _)| spv)
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) mod float;

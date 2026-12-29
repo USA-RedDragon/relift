@@ -6,6 +6,7 @@ mod carry;
 mod compare;
 mod lane;
 mod lds;
+mod relative;
 mod saveexec;
 
 use super::{EXEC_LO, LowerError, Options, Res, Tx, VCC_LO, fault, op};
@@ -159,7 +160,12 @@ impl Compare {
     }
 }
 
-pub(crate) fn compute_wave(code: &[u32]) -> Res<(Vec<u32>, u32)> {
+pub(crate) fn compute_wave(code: &[u32], registers: Option<(u32, u32)>) -> Res<(Vec<u32>, u32)> {
+    if let Some((sgprs, vgprs)) = registers
+        && (!(7..=104).contains(&sgprs) || !(1..=256).contains(&vgprs))
+    {
+        return stop("invalid CI register allocation");
+    }
     let [body @ .., 0xbf810000] = code else {
         return stop("missing S_ENDPGM");
     };
@@ -204,6 +210,53 @@ pub(crate) fn compute_wave(code: &[u32]) -> Res<(Vec<u32>, u32)> {
             t.set_sreg(dst, status);
             scalar[dst as usize] = true;
             full[dst as usize / 2] = false;
+        } else if word >> 16 == 0xbf82 && registers.is_some() {
+            let mut left = word as u16 as i16;
+            if left < 0 {
+                return stop("backward branch in straight-line CI region");
+            }
+            while left > 0 {
+                let Some(skipped) = words.next() else {
+                    return stop("branch beyond CI program");
+                };
+                if skipped & 0xffffff00 != 0xbefc0300 || skipped as u8 == 255 {
+                    return stop("branch skips unknown instruction length");
+                }
+                left -= 1;
+            }
+        } else if (word & 0xffffff00 == 0xbefc0300 || word >> 16 == 0x807c) && registers.is_some() {
+            let add = word >> 16 == 0x807c;
+            let literal = if word as u8 == 255 || (add && (word >> 8) as u8 == 255) {
+                words.next()
+            } else {
+                None
+            };
+            relative::index(&mut t, word, &scalar, literal)?;
+            scalar[124] = true;
+            scc |= add;
+        } else if word >> 23 == 0x17d && matches!((word >> 8) as u8, 46..=49) {
+            let Some((sgprs, _)) = registers else {
+                return stop("M0-relative move requires CI register allocation");
+            };
+            relative::scalar(&mut t, word, sgprs, &mut scalar, &mut full)?;
+        } else if (word >> 25 == 0x3f && matches!((word >> 9) as u8, 66..=68))
+            || (word >> 26 == 0x34 && matches!((word >> 17) & 511, 450..=452))
+        {
+            let Some((_, vgprs)) = registers else {
+                return stop("M0-relative move requires CI register allocation");
+            };
+            if !scalar[124] {
+                return stop("undefined M0 for vector indexing");
+            }
+            if pending_lds {
+                return stop("relative VGPR access requires LDS wait");
+            }
+            let args = if word >> 26 == 0x34 {
+                words.next()
+            } else {
+                None
+            };
+            relative::vector(&mut t, word, args, vgprs, &mut vector, full[63])?;
         } else if word >> 27 == 24 {
             let literal = if word & 511 == 255 {
                 let Some(value) = words.next() else {

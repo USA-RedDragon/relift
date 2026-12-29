@@ -910,5 +910,6 @@ pub mod fault {
     pub const BUFFER_FORMAT: u32 = 1 << 26;
     /// An untyped dword access specified a descriptor TYPE other than buffer.
     pub const BUFFER_TYPE: u32 = 1 << 28;
+    pub const SGPR_INDEX: u32 = 1 << 29;
     pub const QUAD_LAYOUT: u32 = 0x4000_0000;
 }

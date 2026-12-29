@@ -221,6 +221,137 @@ fn gfx7_valu_integer_forms() {
         }
     }
 }
+
+#[test]
+fn gfx7_relative_moves() {
+    use super::common::Invocation;
+    use relift_gpu_amdgpu::gfx7::{compute_module, compute_wave_with_registers};
+    use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_MEMORY_BASE, ABI_WORDS, Options, fault};
+    let compute_wave = |code: &[u32]| compute_wave_with_registers(code, 104, 256);
+    let without_allocation = [0xbefc0306, 0x7e020204, 0x7e088501, 0xbf810000];
+    assert!(
+        compute_module(&without_allocation)
+            .unwrap_err()
+            .contains("M0-relative move requires CI register allocation")
+    );
+    assert!(compute_wave_with_registers(&without_allocation, 6, 8).is_err());
+    assert!(compute_wave_with_registers(&without_allocation, 16, 257).is_err());
+    let mut opts = Options::compute_wave(7, [64, 1, 1], 0, 0);
+    opts.wave64 = true;
+    let mut abi = [0; ABI_WORDS as usize];
+    abi[..7].copy_from_slice(&[0x10000, 16 << 16, 64, 0x77fac, 0x12345678, 0x9abcdef0, 2]);
+    abi[ABI_MEMORY_BASE as usize] = 0x10000;
+    let mut inv = Invocation {
+        abi,
+        mem: vec![0; 256],
+        inputs: vec![],
+        outputs: vec![],
+    };
+    let run = |mut words: Vec<u32>, inv: &Invocation| {
+        words.extend([0xe0782000, 0x80000400, 0xbf8c0000, 0xbf810000]);
+        let spv = compute_wave_with_registers(&words, 16, 8).unwrap();
+        spirv_val(&spv);
+        let ran = wave::run(&spv, &opts, inv);
+        assert_eq!(ran.abi[ABI_FAULT as usize], 0);
+        ran.mem
+    };
+    for index in [2u32, 0] {
+        inv.abi[6] = index;
+        for code in 0x2eu32..=0x31 {
+            let read = code < 0x30;
+            let wide = code & 1 != 0;
+            let mut words = vec![
+                0xbefc0306,
+                0xbf820001,
+                0xbefc0384,
+                0xbe880400,
+                0xbe8a0400,
+                0xbe880000 | (code << 8) | if read { 2 } else { 4 },
+            ];
+            words.extend([0x7e080208, 0x7e0a0209, 0x7e0c020a, 0x7e0e020b]);
+            let mut expected = [abi[0], abi[1], abi[0], abi[1]];
+            let n = if wide { 2 } else { 1 };
+            if read {
+                let from = match index {
+                    0 => 2,
+                    2 => 4,
+                    _ => 0,
+                };
+                expected[..n].copy_from_slice(&abi[from..from + n]);
+            } else if index <= 2 {
+                let at = index as usize;
+                expected[at..at + n].copy_from_slice(&abi[4..4 + n]);
+            }
+            assert_eq!(run(words, &inv), expected.repeat(64), "{code:x} {index}");
+        }
+        for long in [false, true] {
+            for code in 0x42u32..=0x44 {
+                let mut words = vec![
+                    0x807c8006, 0x7e020204, 0x7e060205, 0x7e080200, 0x7e0a0201, 0x7e0c0202,
+                    0x7e0e0203,
+                ];
+                if long {
+                    words.extend([0xd0000004 | (code << 17) | (0x180 << 17), 0x101]);
+                } else {
+                    words.push(0x7e080101 | (code << 9));
+                }
+                let mem = run(words, &inv);
+                for &chunk in mem.as_chunks::<4>().0 {
+                    let mut expected: [u32; 4] = abi[..4].try_into().unwrap();
+                    let src = if code == 0x42 {
+                        abi[4]
+                    } else {
+                        match index {
+                            0 => abi[4],
+                            2 => abi[5],
+                            _ => unreachable!(),
+                        }
+                    };
+                    if code == 0x43 {
+                        expected[0] = src;
+                    } else if index <= 2 {
+                        expected[index as usize] = src;
+                    }
+                    assert_eq!(chunk, expected, "{code:x} {index} {long}");
+                }
+            }
+        }
+    }
+    for (op, index, bit) in [
+        (0xbe883004, 8, fault::SGPR_INDEX),
+        (0x7e088501, 4, fault::VGPR),
+        (0xbe883104, 1, fault::SGPR_INDEX),
+    ] {
+        let code = [0xbefc0306, 0x7e020204, op, 0xbf810000];
+        let spv = compute_wave_with_registers(&code, 16, 8).unwrap();
+        inv.abi[6] = index;
+        let ran = wave::run(&spv, &opts, &inv);
+        assert_eq!(ran.abi[ABI_FAULT as usize], bit);
+        assert_eq!(ran.mem, inv.mem);
+    }
+    for (op, bit) in [
+        (0xbe882e02, fault::SGPR_INDEX),
+        (0xbe883004, fault::SGPR_INDEX),
+        (0x7e088701, fault::VGPR),
+        (0x7e088501, fault::VGPR),
+        (0x7e088901, fault::VGPR),
+    ] {
+        let code = [0xbefc0306, 0x7e020204, op, 0xbf810000];
+        let spv = compute_wave(&code).unwrap();
+        inv.abi[6] = u32::MAX;
+        let ran = wave::run(&spv, &opts, &inv);
+        assert_eq!(ran.abi[ABI_FAULT as usize], bit);
+        assert_eq!(ran.mem, inv.mem);
+    }
+    for words in [
+        &[0xbe882e02, 0xbf810000][..],
+        &[0xbefc0306, 0xd3840104, 0x101, 0xbf810000],
+        &[0xbefc0306, 0xbe892f02, 0xbf810000],
+    ] {
+        assert!(compute_wave(words).is_err());
+    }
+}
+
 /// Sea Islands §§3, 6, 8: CMPX writes both the destination and EXEC.
 /// Restore EXEC after saving it, then publish both pairs to every lane.
 /// Sea Islands 7.1–7.2: SBASE s[4:5] holds a byte address. IMM counts
