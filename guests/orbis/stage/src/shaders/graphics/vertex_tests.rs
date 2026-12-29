@@ -803,10 +803,17 @@ fn indexed_matrix_two_attributes() -> Vec<u32> {
 #[test]
 fn ngg_indexed_matrix_two_attribute_x16() {
     let code = indexed_matrix_two_attributes();
-    let catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
     assert_eq!(catalog.entries.len(), 2);
     let (table, body) = super::tables::normalize(&code, 8).unwrap();
     assert_eq!(table.count, 2);
+    catalog.entries.retain(|key, _| key.wave == 32);
+    let mut output = String::new();
+    catalog.emit(&mut output).unwrap();
+    assert_eq!(
+        output,
+        include_str!("../../../../../../runtime/guests/orbis/tests/ngg_indexed_two.inc")
+    );
     assert!(
         body.iter()
             .any(|i| i.name() == "S_LOAD_DWORDX16" && i.field("SDATA") == Some(32))
