@@ -3991,6 +3991,54 @@ mod tests {
     }
 
     #[test]
+    fn installed_dsi_banner_art_refreshes_when_title_is_reselected() {
+        use crate::platform::Files;
+
+        let mut view = SourceView::default();
+        let files = std::sync::Arc::new(crate::platform::MemFiles::default());
+        view.services.files = files.clone();
+        let root = std::path::Path::new("nand/main/title/00030004/4153594e");
+        let path = root.join("content/00000042.app");
+        let save = root.join("data/banner.sav");
+        let mut rom = crate::inspect::ds_fixture();
+        rom[0x12] = 3;
+        rom[0x0c..0x10].copy_from_slice(b"ASYN");
+        rom[0x1bf] = 4;
+        rom[0x230..0x238].copy_from_slice(&0x0003_0004_4153_594e_u64.to_le_bytes());
+        let crc = relift_nds_formats::checksum::crc16(&rom[..0x15e]);
+        rom[0x15e..0x160].copy_from_slice(&crc.to_le_bytes());
+        files.write(&path, &rom).unwrap();
+        let mut data = vec![0; 0x4000];
+        data[..2].copy_from_slice(&0x0103_u16.to_le_bytes());
+        data[0x20] = 1;
+        data[0x1120] = 2;
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        for (palette, expected) in [
+            (0x03e0_u16, egui::Color32::GREEN),
+            (0x7c00, egui::Color32::BLUE),
+        ] {
+            data[0x1022..0x1024].copy_from_slice(&palette.to_le_bytes());
+            let crc = relift_nds_formats::checksum::crc16(&data[0x20..0x11a0]);
+            data[8..10].copy_from_slice(&crc.to_le_bytes());
+            files.write(&save, &data).unwrap();
+            view.select(path.clone());
+            let mut out = ctx.run_ui(Default::default(), |ui| view.details(ui, false));
+            let pixel = out
+                .textures_delta
+                .set
+                .values()
+                .flatten()
+                .find(|delta| delta.image.resolution() == [32, 32])
+                .map(|delta| match &delta.image {
+                    egui::ImageData::Color(image) => image.pixels()[0],
+                });
+            out.textures_delta.clear();
+            assert_eq!(pixel, Some(expected));
+        }
+    }
+
+    #[test]
     fn selected_package_shows_its_title_art_build_kind_and_system() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("game.nup");

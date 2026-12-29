@@ -78,8 +78,12 @@ impl SourceInspection {
         if self.detected == Some("switch") && !self.is_project {
             return package_art(files, path);
         }
-        self.ds_icon
+        let installed = (self.detected == Some("nds") && !self.is_project)
+            .then(|| installed_ds_icon(files, path))
+            .flatten();
+        installed
             .as_deref()
+            .or(self.ds_icon.as_deref())
             .map(|rgba| egui::ColorImage::from_rgba_unmultiplied([32, 32], rgba))
     }
 
@@ -229,6 +233,45 @@ fn ds_banner(files: &dyn Files, path: &Path, header: &[u8]) -> Option<relift_nds
     // The largest banner includes the DSi animation data covered by its CRC.
     let bytes = files.read_at(path, offset.into(), 0x23c0).ok()?;
     relift_nds_formats::Banner::parse(&bytes)
+}
+
+fn installed_ds_icon(files: &dyn Files, path: &Path) -> Option<Vec<u8>> {
+    let hex_word = |s: &str| s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !path.extension()?.eq_ignore_ascii_case("app") || !hex_word(path.file_stem()?.to_str()?) {
+        return None;
+    }
+    let content = path.parent()?;
+    let title = content.parent()?;
+    let group = title.parent()?;
+    if !content.ends_with("content") || !group.ends_with("title/00030004") {
+        return None;
+    }
+    let component = title.file_name()?.to_str()?;
+    if !hex_word(component) || !files.safe_input(path) || files.len(path).ok()? < 0x1000 {
+        return None;
+    }
+    let header = files.read_at(path, 0, 0x1000).ok()?;
+    let dsi = relift_nds_formats::DsiHeader::parse(&header).ok()??;
+    let id = dsi.title_id.0;
+    if !matches!(dsi.unit_code, 2 | 3)
+        || !dsi.custom_icon()
+        || id >> 32 != 0x0003_0004
+        || u32::from_str_radix(component, 16).ok()? != id as u32
+        || header[0x0c..0x10] != (id as u32).to_be_bytes()
+    {
+        return None;
+    }
+    let save = title.join("data/banner.sav");
+    if !files.safe_input(&save) || files.len(&save).ok()? != 0x4000 {
+        return None;
+    }
+    let save = files.read_at(&save, 0, 0x4001).ok()?;
+    Some(
+        relift_nds_formats::Banner::parse_save(&save)?
+            .into_iter()
+            .next()?
+            .rgba,
+    )
 }
 
 /// Reads a fixed prefix and bounded metadata only. No imports or file writes.
@@ -569,6 +612,101 @@ pub(crate) fn ds_fixture() -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn installed_dsi_banner_overrides_icon_only_for_its_own_title() {
+        let files = crate::platform::MemFiles::default();
+        let path = Path::new("nand/title/00030004/4153594e/content/00000042.app");
+        let save = Path::new("nand/title/00030004/4153594e/data/banner.sav");
+        let decoy = Path::new("nand/title/00030004/4253594e/data/banner.sav");
+        let mut srl = ds_fixture();
+        srl[0x12] = 3;
+        srl[0x0c..0x10].copy_from_slice(b"ASYN");
+        srl[0x230..0x238].copy_from_slice(&0x0003_0004_4153_594e_u64.to_le_bytes());
+        let header_crc = crc16(&srl[..0x15e]);
+        srl[0x15e..0x160].copy_from_slice(&header_crc);
+        let mut custom = vec![0; 0x4000];
+        custom[..2].copy_from_slice(&0x0103_u16.to_le_bytes());
+        custom[0x20] = 1;
+        custom[0x1022..0x1024].copy_from_slice(&0x03e0_u16.to_le_bytes());
+        custom[0x1120] = 2;
+        let crc = crc16(&custom[0x20..0x11a0]);
+        custom[8..10].copy_from_slice(&crc);
+        files.write(decoy, &custom).unwrap();
+        srl[0x1bf] = 4;
+        files.write(path, &srl).unwrap();
+        let info = inspect_in(&files, path).unwrap();
+        assert_eq!(info.detected, Some("nds"));
+        assert_eq!(info.title().as_deref(), Some("Long Title"));
+        let pixel = || info.artwork(&files, path).unwrap().pixels()[0].to_array();
+        assert_eq!(pixel(), [255, 0, 0, 255]);
+        files.write(save, &custom).unwrap();
+        assert_eq!(pixel(), [0, 255, 0, 255]);
+        let crc = custom[0x20];
+        custom[0x20] ^= 1;
+        files.write(save, &custom).unwrap();
+        assert_eq!(pixel(), [255, 0, 0, 255]);
+        custom[0x20] = crc;
+        files.write(save, &custom[..0x3fff]).unwrap();
+        assert_eq!(pixel(), [255, 0, 0, 255]);
+        files.write(save, &custom).unwrap();
+        srl[0x1bf] = 0;
+        files.write(path, &srl).unwrap();
+        let no_flag = inspect_in(&files, path).unwrap();
+        assert_eq!(
+            no_flag.artwork(&files, path).unwrap().pixels()[0].to_array(),
+            [255, 0, 0, 255]
+        );
+        srl[0x1bf] = 4;
+        srl[0x12] = 2;
+        let header_crc = crc16(&srl[..0x15e]);
+        srl[0x15e..0x160].copy_from_slice(&header_crc);
+        files.write(path, &srl).unwrap();
+        assert_eq!(pixel(), [0, 255, 0, 255]);
+        let non_content = path.with_file_name("backup.app");
+        files.write(&non_content, &srl).unwrap();
+        assert_eq!(
+            info.artwork(&files, &non_content).unwrap().pixels()[0].to_array(),
+            [255, 0, 0, 255]
+        );
+        files.write(path, &srl[..0x238]).unwrap();
+        assert_eq!(pixel(), [255, 0, 0, 255]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn installed_dsi_banner_rejects_a_link_to_a_different_title() {
+        let disk = Disk::ambient();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let title = root.join("title/00030004/4153594e");
+        let app = title.join("content/00000042.app");
+        let save = title.join("data/banner.sav");
+        let decoy = root.join("title/00030004/4253594e/data/banner.sav");
+        let mut rom = ds_fixture();
+        rom[0x12] = 3;
+        rom[0x0c..0x10].copy_from_slice(b"ASYN");
+        rom[0x1bf] = 4;
+        rom[0x230..0x238].copy_from_slice(&0x0003_0004_4153_594e_u64.to_le_bytes());
+        let crc = crc16(&rom[..0x15e]);
+        rom[0x15e..0x160].copy_from_slice(&crc);
+        disk.write(&app, &rom).unwrap();
+        let mut banner = vec![0; 0x4000];
+        banner[..2].copy_from_slice(&0x0103_u16.to_le_bytes());
+        banner[0x20] = 1;
+        banner[0x1022..0x1024].copy_from_slice(&0x03e0_u16.to_le_bytes());
+        banner[0x1120] = 2;
+        let crc = crc16(&banner[0x20..0x11a0]);
+        banner[8..10].copy_from_slice(&crc);
+        disk.write(&decoy, &banner).unwrap();
+        disk.write(&save, &banner).unwrap();
+        let info = inspect_in(&disk, &app).unwrap();
+        let pixel = || info.artwork(&disk, &app).unwrap().pixels()[0].to_array();
+        assert_eq!(pixel(), [0, 255, 0, 255]);
+        std::fs::remove_file(&save).unwrap();
+        std::os::unix::fs::symlink(&decoy, &save).unwrap();
+        assert_eq!(pixel(), [255, 0, 0, 255]);
+    }
+
     #[test]
     fn ds_banner_language_follows_locale_with_english_default() {
         for (slot, locale) in [

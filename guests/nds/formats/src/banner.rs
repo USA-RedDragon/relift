@@ -95,9 +95,22 @@ impl Banner {
             titles,
             icon_rgba: decode_icon(&data[0x20..0x220], &data[0x220..0x240], false, false),
             animation: (version == 0x103)
-                .then(|| decode_animation(bytes))
+                .then(|| decode_animation(&bytes[0x1240..0x23c0]))
                 .flatten(),
         })
+    }
+
+    /// Decode the animation in an extracted DSiWare `banner.sav`.
+    #[must_use]
+    pub fn parse_save(bytes: &[u8]) -> Option<Vec<AnimationFrame>> {
+        if bytes.len() != 0x4000 || u16_at(bytes, 0)? != 0x0103 {
+            return None;
+        }
+        let data = &bytes[0x20..0x11a0];
+        if crc16(data) != u16_at(bytes, 8)? {
+            return None;
+        }
+        decode_animation(data)
     }
 }
 
@@ -116,13 +129,13 @@ fn decode_title(slot: &[u8; 0x100]) -> String {
 
 fn decode_animation(bytes: &[u8]) -> Option<Vec<AnimationFrame>> {
     let mut frames = Vec::new();
-    for pair in bytes[0x2340..0x23c0].as_chunks::<2>().0 {
+    for pair in bytes[0x1100..0x1180].as_chunks::<2>().0 {
         let [ticks, selectors] = *pair;
         if ticks == 0 {
             break;
         }
-        let bitmap = 0x1240 + usize::from(selectors & 7) * 0x200;
-        let palette = 0x2240 + usize::from((selectors >> 3) & 7) * 0x20;
+        let bitmap = usize::from(selectors & 7) * 0x200;
+        let palette = 0x1000 + usize::from((selectors >> 3) & 7) * 0x20;
         frames.push(AnimationFrame {
             duration_ticks: ticks,
             rgba: decode_icon(
