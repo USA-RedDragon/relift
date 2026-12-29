@@ -908,7 +908,11 @@ impl Tx {
         upper: Option<u32>,
         body: F,
     ) -> Res<()> {
-        if let Some(lane) = self.projection.as_ref().map(|p| p.lane) {
+        if let Some(p) = &self.projection {
+            let lane = p.lane;
+            if p.in_run && upper.is_none() {
+                return body(self, lane);
+            }
             let hi = upper.unwrap_or_else(|| self.sreg(EXEC_LO + 1));
             let bit = self.lane_bit(exec, hi, lane);
             let active = self.nz(bit);
@@ -2581,10 +2585,18 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         t.m.emit_void(op::LABEL, &[labels[b]]);
         let last = firsts.get(b + 1).copied().unwrap_or(p.len());
         let mut end = End::Next;
-        for k in first..last {
-            if !live[k] {
-                break;
+        let mut next = first;
+        while next < last && live[next] {
+            let k = next;
+            if t.projection.is_some() {
+                let n = t.projected_run(&p[k..last], &live[k..last])?;
+                if n != 0 {
+                    next += n;
+                    end = End::Next;
+                    continue;
+                }
             }
+            next += 1;
             let i = &p[k];
             let name = i.name();
             if let Some(projection) = &mut t.projection {

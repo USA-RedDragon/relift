@@ -1,4 +1,4 @@
-use super::{Res, Tx, op};
+use super::{EXEC_LO, Inst, Res, Tx, op};
 
 const WORKGROUP: u32 = 4;
 const WORKGROUP_SCOPE: u32 = 2;
@@ -19,13 +19,59 @@ pub(in crate::lower) enum Exact {
 #[derive(Default)]
 pub(super) struct Projection {
     pub lane: u32,
+    pub in_run: bool,
     scratch: u32,
     miss: Option<[u32; 4]>,
     pub ordinal: u32,
     functions: [u32; 5],
 }
 
+/// Only register-only operations whose sole effect is one VGPR write.
+/// Mask producers must still initialize their inactive bits outside EXEC.
+fn private_value(i: &Inst) -> bool {
+    !i.encoding().name.contains("DPP")
+        && matches!(
+            i.name(),
+            "V_MOV_B32"
+                | "V_ADD_F32"
+                | "V_MUL_F32"
+                | "V_MIN_F32"
+                | "V_MAX_F32"
+                | "V_MADAK_F32"
+                | "V_FMAAK_F32"
+                | "V_FMAC_F32"
+                | "V_FMA_F32"
+                | "V_RSQ_F32"
+                | "V_SQRT_F32"
+                | "V_COS_F32"
+                | "V_LOG_F32"
+                | "V_EXP_F32"
+        )
+}
+
 impl Tx {
+    /// The caller limits the slice to the current basic block.
+    pub(super) fn projected_run(&mut self, block: &[Inst], live: &[bool]) -> Res<usize> {
+        let n = block
+            .iter()
+            .zip(live)
+            .take_while(|(i, on)| **on && private_value(i))
+            .count();
+        if n < 2 {
+            return Ok(0);
+        }
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, _| {
+            t.projection.as_mut().expect("projected run").in_run = true;
+            for i in &block[..n] {
+                t.inst(i)?;
+            }
+            t.projection.as_mut().expect("projected run").in_run = false;
+            Ok(())
+        })?;
+        Ok(n)
+    }
+
     pub(super) fn projected_inputs(&mut self, lane: u32, dimensions: [u32; 3], components: u32) {
         let ptr = self.m.t_ptr(WORKGROUP, self.u32t);
         let scratch = self.m.global(ptr, WORKGROUP);
@@ -184,5 +230,32 @@ impl Tx {
         debug_assert_eq!(before, (self.prologue.len(), self.inits.len()));
         self.m.restore_vars(vars);
         self.projection = Some(p);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::private_value;
+    use crate::{Decode, Isa};
+
+    #[test]
+    fn mask_memory_and_cross_lane_operations_end_vector_runs() {
+        for (words, name) in [
+            (&[0xbefe0480][..], "S_MOV_B64"),
+            (&[0x7da40f02], "V_CMPX_EQ_U32"),
+            (&[0x7e140502], "V_READFIRSTLANE_B32"),
+            (&[0x7d840080], "V_CMP_EQ_U32"),
+            (&[0xd4c20008, 0x02020080], "V_CMP_EQ_U32"),
+            (&[0x87867e6a], "S_AND_B64"),
+            (&[0x7e148502], "V_MOVRELD_B32"),
+            (&[0xf40c0201, 0xfa000010], "S_LOAD_DWORDX8"),
+            (&[0xf0000308, 0x00040007], "IMAGE_LOAD"),
+            (&[0xf0200f10, 0x00020004], "IMAGE_STORE"),
+            (&[0xdc708000, 0x00000403], "GLOBAL_STORE_DWORD"),
+            (&[0xbf880010], "S_CBRANCH_EXECZ"),
+        ] {
+            let p = Isa::Ps5.decode_all(words).unwrap();
+            assert_eq!(p[0].name(), name);
+            assert!(!private_value(&p[0]), "{name}");
+        }
     }
 }

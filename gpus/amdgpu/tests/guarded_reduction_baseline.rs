@@ -237,3 +237,42 @@ fn guarded_branch_uses_the_whole_wave_and_preserves_scalar_effects() {
         assert_eq!(drive(&projected, [64, 1, 1]), observed);
     }
 }
+
+fn selections(raw: &[u32]) -> usize {
+    let guest = Isa::Ps5.decode_all(raw).unwrap();
+    let spv = lower_ps5_live_v2(&guest, &options()).unwrap();
+    assert!(
+        spv.windows(6)
+            .any(|op| op[0] == 0x0006_0010 && op[2..] == [17, 64, 1, 1])
+    );
+    let mut ops = &spv[5..];
+    let mut count = 0;
+    while let Some(&opcode) = ops.first() {
+        count += usize::from(opcode as u16 == 247);
+        ops = &ops[(opcode >> 16) as usize..];
+    }
+    count
+}
+
+#[test]
+fn adjacent_vector_moves_share_only_an_unchanged_exec() {
+    let base = program(63, true);
+    let mut run = base.clone();
+    run.splice(5..5, [0x7e080280, 0x7e080281]);
+    assert_eq!(selections(&run), selections(&base));
+    let mut split = run.clone();
+    split.insert(7, 0xbefe0480);
+    assert!(selections(&split) > selections(&run));
+    let guest = Isa::Ps5.decode_all(&split).unwrap();
+    let projected = lower_ps5_live_v2(&guest, &options()).unwrap();
+    assert_eq!(drive(&projected, [64, 1, 1]), vec![0x5715_71a5; 64]);
+}
+#[test]
+fn vector_run_stops_before_a_branch_target() {
+    let mut raw = program(63, true);
+    raw.splice(5..6, [0x7e080281, 0xbf870001, 0x7e080280, 0x7e080304]);
+    let guest = Isa::Ps5.decode_all(&raw).unwrap();
+    selections(&raw);
+    let projected = lower_ps5_live_v2(&guest, &options()).unwrap();
+    assert_eq!(drive(&projected, [64, 1, 1]), vec![1; 64]);
+}
