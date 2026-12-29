@@ -1575,6 +1575,11 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 ### PlayStation 5 (`ps5`)
 
+- Save search (`sceSaveDataDirNameSearch`): only a missing or empty local save scope is handled. No console measurement; independence unproven. KytyPS5 d3e325159e `src/libs/libSaveData.cpp:34–89,581–690` and SharpEmu c6d304cc `src/SharpEmu.Libs/SaveData/SaveDataExports.cs:25–35,698–748,1057–1092,1308–1324` agree on the live fields and empty counts. Both cite the original Kyty or shadPS4 for other work. Only KytyPS5 names the trailing condition bytes 32–63 and result bytes 40–55 (including padding). On an authorized console use an authored offline title and disposable synthetic slots:
+  - Repeat an empty search with both counts prefilled and guard every output. Record firmware, status and changed byte offsets. Repeat with each trailing range varied separately to check validation and writes. Compare a full filter ending in NUL with an unterminated record and a shorter terminated span against a page boundary.
+  - Create two known slots in the fixture. Compare capacities zero, one and two, exact and wildcard filters, with and without parameter and info arrays. Check hit and returned counts, output strides and untouched guards. Reverse every sort key and tie two values to establish tie order.
+  - Compare implicit and explicit fixture title and separately controlled local users, including a signed-out user. Record only return codes and synthetic counts, never private save contents or identifiers.
+
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
 - Console: Whether a constant read can cross adjacent mappings is unknown. Relift restricts new wide anchors to one locked span; compare `S_LOAD_DWORDX8/X16` sentinels and faults across a page in one allocation versus two adjacent allocations with identical rights.

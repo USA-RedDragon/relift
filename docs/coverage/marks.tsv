@@ -674,6 +674,7 @@ runtime/guests/orbis/net.c	coverage	ps5/libraries	libSceNet
 runtime/guests/orbis/netctl.c	coverage	ps5/libraries	libSceNetCtl
 runtime/guests/orbis/np_service.c	coverage	ps5/libraries	libSceNpManager
 runtime/guests/orbis/rtc.c	coverage	ps5/libraries	libSceRtc
+runtime/guests/orbis/save_data.c	coverage	ps5/libraries	libSceSaveData
 runtime/guests/orbis/system_service.c	coverage	ps5/libraries	libSceSystemService
 runtime/guests/orbis/kernel_sync.c	coverage	orbis/syscalls	538 539 542 543 544 549 550 553 554 555
 runtime/guests/orbis/kernel_sync.c	coverage	ps5/syscalls	538 539 542 543 544 549 550 553 554 555

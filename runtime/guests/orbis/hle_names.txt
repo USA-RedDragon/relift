@@ -381,6 +381,7 @@ sceRandomGetRandomNumber
 sceImeKeyboardOpen
 sceImeKeyboardClose
 sceImeUpdate
+sceSaveDataDirNameSearch
 sceSaveDataInitialize3
 sceSaveDataGetSaveDataMemory2
 sceSaveDataSetSaveDataMemory2

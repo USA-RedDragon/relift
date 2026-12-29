@@ -203,6 +203,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x76024169e2671a9aull, "sceNetPoolCreate", h_sceNetPoolCreate, "libSceNet", RL_ORBIS_HLE_PS5 },
     { 0x765fb87874b352eeull, "sceAjmInitialize", h_sceAjmInitialize, "libSceAjm", RL_ORBIS_HLE_PS5 },
     { 0x76894e9961fe86e4ull, "sceAgcGetFusedShaderSize_0080", h_sceAgcGetFusedShaderSize_0080, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0x7722219d7abfd123ull, "sceSaveDataDirNameSearch", h_sceSaveDataDirNameSearch, "libSceSaveData_native", RL_ORBIS_HLE_PS5 },
     { 0x77c3f5d42238d0a1ull, "sceNpTrophy2DestroyHandle", h_sceNpTrophy2DestroyHandle, "libSceNpTrophy2", RL_ORBIS_HLE_PS5 },
     { 0x77feae17db190c85ull, "sceAgcSetCxRegIndirectPatchAddRegisters", h_sceAgcSetCxRegIndirectPatchAddRegisters, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x784e12ce5f2c8a5full, "sceKernelAprSubmitCommandBuffer", h_sceKernelAprSubmitCommandBuffer, "libkernel", RL_ORBIS_HLE_PS5 },

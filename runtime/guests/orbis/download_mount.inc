@@ -118,7 +118,7 @@ static fs_handle download_pin_host_base(char *path, char *volume, char **tail)
     }
 }
 
-static fs_handle download_open_root(const char *mount)
+static fs_handle download_open_mode(const char *mount, bool *missing)
 {
     char key[sizeof download_id + 4], path[PATH_BYTES], full[PATH_BYTES];
     bool default_base = !*rl_setting_str("save.dir");
@@ -173,7 +173,9 @@ static fs_handle download_open_root(const char *mount)
             return FS_HANDLE_INVALID;
         }
         fs_handle next = fs_host_directory(cur, p);
-        if (next == FS_HANDLE_INVALID && errno == ENOENT && (!fs_host_mkdir(cur, p) || errno == EEXIST))
+        if (missing && next == FS_HANDLE_INVALID && errno == ENOENT)
+            *missing = p >= full + strlen(path) - strlen(key);
+        if (!missing && next == FS_HANDLE_INVALID && errno == ENOENT && (!fs_host_mkdir(cur, p) || errno == EEXIST))
             next = fs_host_directory(cur, p);
         int error = errno;
         fs_host_close(cur);
@@ -182,6 +184,38 @@ static fs_handle download_open_root(const char *mount)
         p = end + more;
     }
     return cur;
+}
+
+static fs_handle download_open_root(const char *mount)
+{
+    return download_open_mode(mount, NULL);
+}
+
+bool rl_orbis_save_directory_empty(void)
+{
+    bool empty = false;
+    pthread_mutex_lock(&g_mount_lock);
+    fs_handle root = download_id[0] ? download_open_mode("savedata", &empty) : FS_HANDLE_INVALID;
+    pthread_mutex_unlock(&g_mount_lock);
+    if (root == FS_HANDLE_INVALID)
+        return empty;
+    fs_handle user = fs_host_directory(root, "1");
+    int error = errno;
+    fs_host_close(root);
+    if (user == FS_HANDLE_INVALID)
+        return error == ENOENT;
+    fs_iter it;
+    if (!fs_iter_start(user, &it)) {
+        char entry[FS_GUEST_PATH + 1];
+        int rc;
+        do {
+            rc = fs_iter_next(user, &it, entry);
+        } while (rc > 0 && (!strcmp(entry, ".") || !strcmp(entry, "..")));
+        empty = rc == 0;
+        fs_iter_end(&it);
+    }
+    fs_host_close(user);
+    return empty;
 }
 
 #include "temporary_mount.inc"

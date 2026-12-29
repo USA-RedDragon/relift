@@ -1,6 +1,13 @@
 #include "orbis.h"
 #include "runner.h"
 
+#include <relift/settings.h>
+#include <stdio.h>
+#include <stdlib.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 #include <setjmp.h>
 #include <string.h>
 
@@ -22,6 +29,8 @@ static const rl_orbis_hle *save_find(const char *name)
 static void catch_stop(const char *kind, const char *text)
 {
     named = !strcmp(kind, "orbis-save-data") && strstr(text, expected) != NULL;
+    if (!strcmp(expected, "sceSaveDataDirNameSearch"))
+        named = named && strstr(text, "init=") && strstr(text, "counts=");
     longjmp(stopped, 1);
 }
 
@@ -126,6 +135,106 @@ TEST(orbis_save_init3_accepts_null_repeatedly_without_a_save_root)
     check_stop(get, (rl_orbis_call){ 0 });
     check_stop(term, k);
 }
+
+#ifndef _WIN32
+TEST(orbis_save_search_reports_only_empty_local_storage)
+{
+    const rl_orbis_hle *h = save_find("sceSaveDataDirNameSearch");
+    const rl_orbis_hle *init = save_find("sceSaveDataInitialize3");
+    CHECK(h && init);
+    CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(h->library && !strcmp(h->library, "libSceSaveData_native"));
+    CHECK_EQ(h->nid, UINT64_C(0x7722219d7abfd123));
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-searchXXXXXX"));
+    prepare();
+    rl_settings_declare_runtime();
+    char *canonical = realpath(dir.path, NULL);
+    CHECK(canonical != NULL);
+    CHECK_EQ(rl_settings_set("save.dir", canonical), RL_SETTING_OK);
+    free(canonical);
+    uint64_t cond[8] = {1}, out[8] = {42, buffer, (UINT64_C(7) << 32) | 1, 0, 0, 0, 0, UINT64_MAX};
+    uint64_t after[8], guard = UINT64_MAX;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    CHECK(rl_orbis_write(buffer, &guard, sizeof guard));
+    rl_orbis_call k = { .a = { data, descriptor } };
+    rl_orbis_download_mount_configure("TEST00001", 0);
+    check_stop(h, k);
+    rl_orbis_download_mount_configure(NULL, 0);
+    CHECK_EQ(init->fn(&(rl_orbis_call){0}), 0);
+    check_stop(h, k);
+    rl_orbis_download_mount_configure("TEST00001", 0);
+    CHECK_EQ(h->fn(&k), 0);
+    out[0] = 0;
+    out[2] = 1;
+    CHECK(rl_orbis_read(descriptor, after, sizeof after));
+    CHECK(!memcmp(after, out, sizeof after));
+    CHECK(rl_orbis_read(buffer, &guard, sizeof guard));
+    CHECK_EQ(guard, UINT64_MAX);
+    char title[1024], saves[1024], user[1024], slot[1024];
+    snprintf(title, sizeof title, "%s/ps5-TEST00001", dir.path);
+    snprintf(saves, sizeof saves, "%s/ps5-TEST00001/savedata", dir.path);
+    snprintf(user, sizeof user, "%s/ps5-TEST00001/savedata/1", dir.path);
+    snprintf(slot, sizeof slot, "%s/ps5-TEST00001/savedata/1/slot", dir.path);
+    CHECK_EQ(mkdir(title, 0700), 0);
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(mkdir(saves, 0700), 0);
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(symlink(dir.path, user), 0);
+    check_stop(h, k);
+    CHECK_EQ(unlink(user), 0);
+    CHECK_EQ(mkdir(user, 0700), 0);
+    CHECK_EQ(h->fn(&k), 0);
+    uint8_t pattern[32];
+    memset(pattern, 'x', sizeof pattern);
+    cond[2] = data + RL_ORBIS_PAGE;
+    cond[3] = UINT64_C(1) << 32;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    check_stop(h, k);
+    cond[2] -= sizeof pattern;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    CHECK(rl_orbis_write(cond[2], pattern, sizeof pattern));
+    check_stop(h, k);
+    pattern[31] = 0;
+    CHECK(rl_orbis_write(cond[2], pattern, sizeof pattern));
+    cond[2] += 30;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    check_stop(h, k);
+    cond[2] -= 30;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    out[0] = 11;
+    out[2] = (UINT64_C(3) << 32) | 1;
+    out[3] = buffer + 64;
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    CHECK_EQ(h->fn(&k), 0);
+    out[0] = 0;
+    out[2] = 1;
+    CHECK(rl_orbis_read(descriptor, after, sizeof after));
+    CHECK(!memcmp(out, after, sizeof out));
+    CHECK_EQ(rmdir(user), 0);
+    CHECK_EQ(mkdir(user, 0700), 0);
+    cond[3] = 4;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    check_stop(h, k);
+    cond[3] = 0;
+    cond[4] = 1;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    check_stop(h, k);
+    cond[4] = 0;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    CHECK_EQ(mkdir(slot, 0700), 0);
+    out[0] = 17;
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    check_stop(h, k);
+    CHECK(rl_orbis_read(descriptor, after, sizeof after));
+    CHECK(!memcmp(after, out, sizeof after));
+    cond[2] = 0;
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    check_stop(h, k);
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+#endif
 
 TEST(orbis_save_refusals_terminate_requires_initialization)
 {

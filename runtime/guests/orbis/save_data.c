@@ -13,6 +13,29 @@ static bool save_read(uint64_t addr, void *out, size_t size)
     return addr && rl_orbis_guest_accessible(addr, size, RL_VM_R) && rl_orbis_read(addr, out, size);
 }
 
+uint64_t h_sceSaveDataDirNameSearch(rl_orbis_call *k)
+{
+    const char *name = "sceSaveDataDirNameSearch";
+    uint8_t cond[64], out[56], zero[32] = {0};
+    uint64_t a = k->a[0], b = k->a[1];
+    if (!save_read(a, cond, sizeof cond) || !save_read(b, out, sizeof out) ||
+        !rl_orbis_guest_accessible(b, sizeof out, RL_VM_W) || (a <= b ? b - a < sizeof cond : a - b < sizeof out))
+        rl_orbis_stop("orbis-save-data", "%s: unavailable records", name);
+    bool init = atomic_load(&initialized), local = rl_ld32(cond, 0) == RL_ORBIS_LOCAL_USER_ID;
+    bool title = rl_ld64(cond, 8) != 0, filter = rl_ld64(cond, 16) != 0, names = rl_ld64(out, 8) != 0;
+    bool spare = rl_ld32(cond, 4) || memcmp(cond + 32, zero, 32) || rl_ld32(out, 4) || memcmp(out + 40, zero, 16);
+    uint32_t key = rl_ld32(cond, 24), order = rl_ld32(cond, 28), cap = rl_ld32(out, 16);
+    uint8_t pattern[32];
+    if (!init || !local || title || spare || (cap && !names) ||
+        (filter && (!save_read(rl_ld64(cond, 16), pattern, sizeof pattern) || !memchr(pattern, 0, sizeof pattern))) ||
+        (key > 3 && key != 5) || order > 1 || !rl_orbis_save_directory_empty())
+        rl_orbis_stop("orbis-save-data", "%s: init=%d local=%d title=%d filter=%d key=%u order=%u cap=%u names=%d params=%d infos=%d spare=%d counts=%u/%u",
+                      name, init, local, title, filter, key, order, cap, names, rl_ld64(out, 24) != 0, rl_ld64(out, 32) != 0, spare, rl_ld32(out, 0), rl_ld32(out, 20));
+    if (!rl_orbis_write(b, zero, 4) || !rl_orbis_write(b + 20, zero, 4))
+        rl_orbis_stop("orbis-save-data", "%s: unavailable counts", name);
+    return 0;
+}
+
 void rl_orbis_save_data_reset(void)
 {
     atomic_store(&initialized, false);

@@ -272,6 +272,7 @@ bool rl_orbis_guest_private(uint64_t addr, size_t n);
 /** @brief Discards process-local dialog initialization state. */
 void rl_orbis_dialogs_reset(void);
 void rl_orbis_save_data_reset(void);
+bool rl_orbis_save_directory_empty(void);
 void rl_orbis_ime_reset(void);
 
 /** @brief Closes the process's legacy audio output streams. */

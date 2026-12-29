@@ -409,6 +409,7 @@ uint64_t h_sceRtcGetTick(rl_orbis_call *k);
 uint64_t h_sceRtcGetTime_t(rl_orbis_call *k);
 uint64_t h_sceRtcSetTick(rl_orbis_call *k);
 uint64_t h_sceRtcSetTime_t(rl_orbis_call *k);
+uint64_t h_sceSaveDataDirNameSearch(rl_orbis_call *k);
 uint64_t h_sceSaveDataGetSaveDataMemory2(rl_orbis_call *k);
 uint64_t h_sceSaveDataInitialize3(rl_orbis_call *k);
 uint64_t h_sceSaveDataSetSaveDataMemory2(rl_orbis_call *k);

@@ -78,7 +78,6 @@ static const struct {
     { UINT64_C(0x823459367c3424f1), "libSceSaveData_native", "sceSaveDataCreateTransactionResource" },
     { UINT64_C(0x4b51a478f235ef34), "libSceSaveData_native", "sceSaveDataDelete" },
     { UINT64_C(0x949510b9a2aaa0a6), "libSceSaveData_native", "sceSaveDataDeleteTransactionResource" },
-    { UINT64_C(0x7722219d7abfd123), "libSceSaveData_native", "sceSaveDataDirNameSearch" },
     { UINT64_C(0x8fcc4ab62163d126), "libSceSaveData_native", "sceSaveDataGetEventResult" },
     { UINT64_C(0xb03081ae673ad575), "libSceSaveData_native", "sceSaveDataPrepare" },
     { UINT64_C(0xf39cee97ffde197b), "libSceSaveData_native", "sceSaveDataSetParam" },
