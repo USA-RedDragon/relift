@@ -78,6 +78,7 @@ pub use tx::{
 };
 mod valu;
 mod vmem;
+pub use vmem::ps5_global_integer_qword;
 
 use crate::{Inst, Isa};
 

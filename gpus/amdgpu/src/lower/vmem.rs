@@ -97,13 +97,22 @@ fn global_atomic_x2(i: &Inst) -> Option<super::atomic::Qword> {
     })
 }
 
+pub fn ps5_global_integer_qword(i: &Inst) -> bool {
+    use super::atomic::Qword;
+    global_atomic_x2(i)
+        .is_some_and(|op| !matches!(op, Qword::FloatCompare | Qword::FloatExtreme(_)))
+}
+
 /// RDNA §5.2 and §9.1: aligned SGPR pairs, including VCC and EXEC.
 /// TTMP pairs belong to privileged trap handlers, not user shaders.
 fn global_pair(saddr: u32) -> bool {
     (saddr <= super::tx::VCC_LO || saddr == EXEC_LO) && saddr.is_multiple_of(2)
 }
 
-pub(super) fn live_global(i: &Inst) -> bool {
+pub(super) fn live_global(i: &Inst, guarded: bool) -> bool {
+    if guarded && ps5_global_integer_qword(i) {
+        return true;
+    }
     if let Some(opcode) = global_atomic(i) {
         let address = match i.field("SADDR") {
             Some(NULL | 0x7f) => i.field("ADDR").is_some_and(|v| v < 255),
@@ -200,8 +209,18 @@ impl Tx {
         {
             return unsupported(i, "unverified floating GLOBAL x2 DLC");
         }
-        if wide.is_some() && (self.waves.is_none() || self.live_view) {
-            return unsupported(i, "requires a qword-aligned atomic compute window");
+        if wide.is_some() {
+            if self.waves.is_none()
+                || (self.live_view && !(self.guarded && ps5_global_integer_qword(i)))
+            {
+                return unsupported(i, "requires a qword-aligned atomic compute window");
+            }
+            if self.live_view && (i.field("SADDR") != Some(0) || i.field("OFFSET") != Some(0)) {
+                return unsupported(
+                    i,
+                    "guarded qword atomic requires direct s[0:1] at offset zero",
+                );
+            }
         }
         let atomic = global_atomic(i);
         let k = if atomic.is_some() || wide.is_some() {

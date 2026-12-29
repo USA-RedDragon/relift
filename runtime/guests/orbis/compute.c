@@ -727,7 +727,8 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
                                 abi[VIEW_MISS + 3], fault);
             return rl_orbis_pm4_fail(p, packet, "compute live view miss (%u bytes; fault %#x) outside mapped span or no progress", abi[VIEW_MISS + 3], fault);
         }
-        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s%s%s%s", fault,
+        return rl_orbis_pm4_fail(p, packet, "compute live view fault %#x:%s%s%s%s%s%s%s", fault,
+                                 fault & 1 ? " misaligned memory access;" : "",
                                  fault & VIEW_SWIZZLE ? " unsupported V# swizzle;" : "",
                                  fault & VIEW_ADD_TID ? " unsupported V# ADD_TID;" : "",
                                  fault & VIEW_RESERVED ? " reserved V# control;" : "",

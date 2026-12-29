@@ -300,6 +300,112 @@ fn discover_headers(
     shaders.discover(&p, &relift_orbis::discover(&p)).unwrap();
 }
 
+fn direct_qword_shader(opcode: u32, glc: u32) -> [u32; 19] {
+    [
+        0x7e04_0202,
+        0x7e08_0203,
+        0x7e0a_0204,
+        0x7e0c_0205,
+        0x7e0e_0206,
+        0x7e10_02ff,
+        0x0123_4567,
+        0x7e12_02ff,
+        0x89ab_cdef,
+        0x3406_0083,
+        0xdc00_8000 | (opcode << 18) | (glc << 16),
+        0x0800_0402,
+        0xbf8c_0000,
+        0xdc70_8100,
+        0x0000_0803,
+        0xdc70_8104,
+        0x0000_0903,
+        0xbbfd_0000,
+        0xbf81_0000,
+    ]
+}
+
+#[test]
+fn integer_qword_atomics_enter_the_direct_compute_catalog() {
+    let mut refused = Vec::new();
+    let mut catalog = Catalog::new();
+    for opcode in (0x50..=0x5d).filter(|&opcode| opcode != 0x54) {
+        for glc in [0, 1] {
+            let code = direct_qword_shader(opcode, glc);
+            let shapes = [
+                ([3, 1, 1], 0x90, Some(false)),
+                ([3, 1, 1], 0x90, Some(true)),
+            ];
+            let mut shaders = Shaders::default();
+            discover_headers(&mut shaders, &code, &shapes);
+            if shaders.compute.len() != shapes.len() {
+                refused.push((opcode, glc, shaders.live_summary()));
+                continue;
+            }
+            for k in shaders.compute.values() {
+                assert_eq!((k.pair, k.first, k.anchor_bytes, k.view_abi), (0, 0, 0, 2));
+                assert!(!k.raw);
+                assert!(k.spv.windows(2).any(|w| w == [0x20011, 12]));
+            }
+            catalog.append(&mut shaders.compute);
+        }
+    }
+    assert!(
+        refused.is_empty(),
+        "integer GLOBAL x2 direct compute admissions: {refused:#x?}"
+    );
+    assert_eq!(catalog.len(), 52);
+    if let Some(path) = std::env::var_os("RELIFT_GLOBAL64_CATALOG") {
+        let mut c = String::new();
+        assert_eq!(emit(&catalog, &mut c).unwrap(), ("kernels", 52));
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn integer_qword_atomics_refuse_non_direct_roots_and_truncated_pairs() {
+    let code = direct_qword_shader(0x51, 1);
+    let shape = [([4, 1, 1], 0x90, Some(false))];
+    for (idx, value) in [
+        (0, 0xbe80_0380),
+        (10, code[10] | 8),
+        (11, code[11] | 0x0002_0000),
+        (11, code[11] | 0x007f_0000),
+    ] {
+        let mut bad = code;
+        bad[idx] = value;
+        let mut shaders = Shaders::default();
+        discover_headers(&mut shaders, &bad, &shape);
+        assert!(shaders.compute.is_empty());
+        let summary = shaders.live_summary();
+        assert!(
+            summary.contains("no_direct_store_root=1"),
+            "{idx} {value:#x}: {summary}"
+        );
+    }
+    for bad in [0x0800_fd02, 0xff00_0402] {
+        let mut code = code;
+        code[11] = bad;
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        let options = Options::compute_wave(8, [4, 1, 1], 1, 0);
+        let err = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&p, &options).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("GLOBAL_ATOMIC_CMPSWAP_X2 (atomic pair crosses VGPR range)")
+        );
+        let mut shaders = Shaders::default();
+        discover_headers(&mut shaders, &code, &shape);
+        assert!(shaders.compute.is_empty());
+        assert!(shaders.live_summary().contains("refused_translation=1"));
+    }
+    for opcode in 0x5e..=0x60 {
+        for dlc in [0, 1] {
+            let mut code = direct_qword_shader(opcode, 1);
+            code[10] |= dlc << 12;
+            assert!(referenced_catalog(&code, &shape).is_empty());
+        }
+    }
+}
+
 #[test]
 fn live_summary_counts_distinct_translations_before_root_proof() {
     let mut shaders = Shaders::default();

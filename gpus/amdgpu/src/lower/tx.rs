@@ -73,7 +73,7 @@ pub(super) struct Tx {
     /// The known-answer form, else the graphics form.
     pub kat: bool,
     pub live_view: bool,
-    guarded: bool,
+    pub(super) guarded: bool,
     pub stage: Stage,
     pub color_format: u32,
     /// The known-answer buffer, or the graphics form's ABI buffer.
@@ -1822,7 +1822,9 @@ fn live(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
                             && i.field("VADDR") == Some(255))
                         || i.field("SOFFSET") != Some(128)
                 }
-                "ENC_FLAT_GLBL" => !super::vmem::live_global(i),
+                "ENC_FLAT_GLBL" => {
+                    !super::vmem::live_global(i, matches!(variant, Variant::Guarded))
+                }
                 "ENC_DS" => {
                     !matches!(
                         i.name(),

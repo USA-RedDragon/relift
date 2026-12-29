@@ -1766,6 +1766,19 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 - Missing: In progress. Clear PS5 executables run via the Orbis CLI with the Zen 2 profile; the synthetic exit fixture and tiled RGBA8 flip tests are not full AGC support. Mode-one `sceAgcDcbSetFlip` encodes the first ten primary-port calls. The eleventh stops because later suffixes and wrap remain unknown. Other output layouts, post-registration status and flip release-label waits remain incomplete. General guest wave packing and graphics export routing are not established by compute known answers.
 - Console: Lane-local predicate support does not establish guest wave placement; observable placement remains partial. Packed indexed and multi-instance legacy vertex draws stop when wave placement is observable. A native PS5 trace must establish wave boundaries, lane IDs, entry EXEC, VertexID/InstanceID, duplicate-index reuse and export routing across reordered indices, base offsets, restart, and partial waves.
+- `GLOBAL_ATOMIC_SWAP_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_CMPSWAP_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified. The new value precedes the comparison qword in DATA (AMD [RDNA 2 ISA §12.18, p. 233](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf#page=233)).
+- `GLOBAL_ATOMIC_ADD_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_SUB_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_SMIN_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_UMIN_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_SMAX_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_UMAX_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_AND_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_OR_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_XOR_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_INC_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
+- `GLOBAL_ATOMIC_DEC_X2`: Alternate roots and vertex/pixel atomic side effects remain unverified.
 - Floating `GLOBAL_ATOMIC_{FCMPSWAP,FMIN,FMAX}_X2` with DLC set remains unsupported. Authored gfx1036 tests left memory unchanged and returned zero with GLC set; both requested GTT and requested VRAM runs agreed. An authorized PS5 probe must compare the final qword and the returned qword with DLC off and on, both GLC settings, and identical input bits. The gfx1036 result does not establish PS5 behavior.
 - GDS ownership and reset on PS5 are unknown. On an authorized PS5, preload a unique GDS sentinel and compare reads across successive dispatches, distinct queues and contexts, and context/process teardown and recreation; record which boundary preserves, isolates, or clears the bytes.
 - `V_CVT_F32_F16`, `V_CVT_U16_F16`, and `V_CVT_I16_F16` stop in wave64 compute. On gfx1036 Mesa 26.2.6, the same validated ten-output SPIR-V module showed 79,476 differing words per 65,536-input bank under normal pipeline optimization and zero with optimization disabled. Keep the stop until the normally optimized pipeline matches exact native AMD readback in the full fixture; the no-opt result is diagnostic, not a runtime policy or PS5 silicon claim.

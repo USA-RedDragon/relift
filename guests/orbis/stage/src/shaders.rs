@@ -2,7 +2,9 @@
 //! handles guest instructions; the runtime selects immutable byte matches.
 
 use super::{BoxError, Program, elf};
-use relift_gpu_amdgpu::lower::{Lower, Options, ps5_group_store, ps5_raw_lane_copy_window};
+use relift_gpu_amdgpu::lower::{
+    Lower, Options, ps5_global_integer_qword, ps5_group_store, ps5_raw_lane_copy_window,
+};
 use relift_gpu_amdgpu::{Decode, Inst, Isa, decode::MAX_WORDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -272,12 +274,20 @@ fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String
 
 /// A straight-line store stream through the unmodified first user pair.
 /// Keep the zero-offset root; the live shader checks each lane's address.
-fn direct_store_root(program: &[Inst]) -> Option<(u32, i32)> {
+fn direct_store_root(program: &[Inst], users: u32) -> Option<(u32, i32)> {
     let mut base = false;
     for i in program {
         match i.name() {
             "GLOBAL_STORE_DWORD" if i.field("SADDR") == Some(0) && i.field("LDS") == Some(0) => {
                 base |= i.field("OFFSET") == Some(0);
+            }
+            _ if ps5_global_integer_qword(i)
+                && users >= 2
+                && i.field("SADDR") == Some(0)
+                && i.field("OFFSET") == Some(0)
+                && i.field("LDS") == Some(0) =>
+            {
+                base = true;
             }
             "S_ENDPGM" | "S_WAITCNT" | "S_WAITCNT_VSCNT" | "DS_WRITE_B32" | "DS_READ_B32"
             | "DS_BPERMUTE_B32" | "V_MOV_B32" => {}
@@ -290,12 +300,19 @@ fn direct_store_root(program: &[Inst]) -> Option<(u32, i32)> {
 
 fn translate_live(pc: u64, h: &width::Header<'_>, options: &Options) -> Result<Kernel, Refusal> {
     let (_, program) = reachable(h.code).map_err(|_| Refusal::Decode)?;
+    let users = options.user_sgprs;
+    let qword_root = if program.iter().any(ps5_global_integer_qword) {
+        Some(direct_store_root(&program, users).ok_or(Refusal::NoDirectStoreRoot)?)
+    } else {
+        None
+    };
     let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, options)
         .map_err(|_| Refusal::Translation)?;
-    let users = options.user_sgprs;
     let raw = program.iter().any(|i| i.field("SRSRC").is_some());
     let (pair, first, anchor_bytes) = if !raw {
-        let (pair, first) = direct_store_root(&program).ok_or(Refusal::NoDirectStoreRoot)?;
+        let (pair, first) = qword_root
+            .or_else(|| direct_store_root(&program, users))
+            .ok_or(Refusal::NoDirectStoreRoot)?;
         (pair, first, 0)
     } else if buffer_window(&program, users).is_err() {
         live_view_root(&program, users).map_err(Refusal::NoLiveViewRoot)?
