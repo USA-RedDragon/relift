@@ -311,7 +311,8 @@ def report_call(data, returncode, stop, released, termination, bad_report, mask,
                 0x17: "ROMREAD", 0x80: "CDBCHK", 0x81: "CDBSTAT",
                 0x87: "CDCSTART", 0x89: "CDCSTOP", 0x8A: "CDCSTAT", 0x8B: "CDCREAD",
                 0x8C: "CDCTRN", 0x8D: "CDCACK",
-                0x8E: "SCDINIT", 0x8F: "SCDSTART", 0x93: "SCDPQ", 0xC3: "MSCPAUSEON"}
+                0x8E: "SCDINIT", 0x8F: "SCDSTART", 0x93: "SCDPQ", 0xC3: "MSCPAUSEON",
+                0xD0: "CBTINIT", 0xD1: "CBTINT", 0xD2: "CBTOPENDISC", 0xD3: "CBTOPENSTAT"}
     name = NAMES[selector] if selector < len(NAMES) else cd_setup.get(selector)
     if setup == SETUP_MISMATCH and name:
         return f"not run: setup mismatch in {name}"
