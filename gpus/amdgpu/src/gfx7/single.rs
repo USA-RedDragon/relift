@@ -103,6 +103,22 @@ fn cube(m: &mut Module, ext: u32, code: u32, [x, y, z]: [u32; 3]) -> u32 {
     }
 }
 
+fn mullit(m: &mut Module, [x, y, z]: [u32; 3]) -> u32 {
+    let f = m.t_f32();
+    let b = m.t_bool();
+    let zero = m.c_f32(0);
+    let sentinel = m.c_f32(0xff7fffff);
+    let valid = m.emit(op::F_ORD_GREATER_THAN, b, &[y, sentinel]);
+    let lit = m.emit(op::F_ORD_GREATER_THAN, b, &[z, zero]);
+    let enabled = m.emit(op::LOGICAL_AND, b, &[valid, lit]);
+    let x_zero = m.emit(op::F_ORD_EQUAL, b, &[x, zero]);
+    let y_zero = m.emit(op::F_ORD_EQUAL, b, &[y, zero]);
+    let either_zero = m.emit(op::LOGICAL_OR, b, &[x_zero, y_zero]);
+    let product = arithmetic(m, op::F_MUL, x, y);
+    let value = m.select(f, either_zero, zero, product);
+    m.select(f, enabled, value, sentinel)
+}
+
 pub(super) fn ternary(
     m: &mut Module,
     ext: u32,
@@ -114,7 +130,11 @@ pub(super) fn ternary(
     for (i, v) in src.iter_mut().enumerate() {
         *v = input(m, *v, word & (256 << i) != 0, args & (1 << (29 + i)) != 0);
     }
-    let result = cube(m, ext, code, src);
+    let result = if code == 0x150 {
+        mullit(m, src)
+    } else {
+        cube(m, ext, code, src)
+    };
     output(m, result, word, args)
 }
 

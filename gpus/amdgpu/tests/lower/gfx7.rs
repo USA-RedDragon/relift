@@ -5,7 +5,7 @@ use relift_gpu_amdgpu::gfx7::lower;
 
 #[test]
 fn gfx7_ternary_modifiers() {
-    for opcode in 0x144..=0x147 {
+    for opcode in [0x144, 0x145, 0x146, 0x147, 0x150] {
         let emit = |flags: u32, args| {
             let mut code = PS[..2].to_vec();
             code.extend([0xd0000001 | (opcode << 17) | flags, args]);

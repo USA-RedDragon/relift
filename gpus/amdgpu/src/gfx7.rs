@@ -334,7 +334,7 @@ pub fn lower(code: &[u32], pixel: bool) -> Result<Vec<u32>, String> {
         if word >> 26 == 0x34 {
             let opcode = (word >> 17) & 511;
             let args = *words.next().ok_or("gfx7: truncated VOP3a")?;
-            if matches!(opcode, 0x144..=0x147) {
+            if matches!(opcode, 0x144..=0x147 | 0x150) {
                 if word & 0x1f000 != 0 {
                     return Err("gfx7: reserved three-input VOP3 bits".into());
                 }

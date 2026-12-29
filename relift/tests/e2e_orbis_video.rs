@@ -1395,6 +1395,138 @@ fn single(stripe: u32, part: u32) -> Vec<u32> {
         ][index as usize / 7];
         return check_triple(index % 7 + 1, op, x, y, z, 0);
     }
+    if matches!(part, 14..=18) {
+        let index = ((part - 14) * 48 + stripe) % 206;
+        if index < 8 {
+            let (x, y, z, mode, answer) = [
+                (0x3f800000, 0x40000000, 0x3f800000, 0, 0x40000000),
+                (0x3f800000, 0x40000000, 0x00000000, 0, 0xff7fffff),
+                (0x3f800000, 0x40000000, 0x80000000, 0, 0xff7fffff),
+                (0x3f800000, 0x40000000, 0xbf800000, 0, 0xff7fffff),
+                (0xbf800000, 0x40000000, 0x3f800000, 0, 0xc0000000),
+                (0x80000000, 0x40000000, 0x3f800000, 0, 0x00000000),
+                (0x80000000, 0x40000000, 0x3f800000, 1, 0x00000000),
+                (0x80000000, 0x40000000, 0x3f800000, 3, 0x00000000),
+            ][index as usize];
+            return check_triple(mode, 0x150, x, y, z, answer);
+        }
+        let i = (index - 8) as usize;
+        if i >= 192 || i.is_multiple_of(8) {
+            return check_triple(0, 0x150, 0x3f800000, 0x40000000, 0x3f800000, 0x40000000);
+        }
+        let case = i % 24 - (i % 24 / 8) - 1;
+        let (x, y, z) = [
+            (0x3f000000, 0xff7fffff, 0x3f800000),
+            (0x3f000000, 0xff800000, 0x3f800000),
+            (0x3f000000, 0x7fc12345, 0x3f800000),
+            (0x3f000000, 0x7f812345, 0x3f800000),
+            (0x3f000000, 0xff7ffffe, 0x3f800000),
+            (0x3f800000, 0x40000000, 0x7fc12345),
+            (0x3f800000, 0x40000000, 0xffc12345),
+            (0x3f800000, 0x40000000, 0x7f812345),
+            (0x3f800000, 0x40000000, 0xff812345),
+            (0x3f800000, 0x40000000, 0x7f800000),
+            (0x3f800000, 0x40000000, 0xff800000),
+            (0x3f800000, 0x40000000, 0x00800000),
+            (0x3f800000, 0x40000000, 0x80800000),
+            (0x7f7fffff, 0x40000000, 0x3f800000),
+            (0xff7fffff, 0x40000000, 0x3f800000),
+            (0x00000000, 0x7f800000, 0x3f800000),
+            (0x00000000, 0xff800000, 0x3f800000),
+            (0x7f800000, 0x00000000, 0x3f800000),
+            (0xff800000, 0x00000000, 0x3f800000),
+            (0x3f800000, 0x7f800000, 0x3f800000),
+            (0x7fc12345, 0x00000000, 0x3f800000),
+        ][case];
+        let answers = [
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xfefffffe, 0xff7ffffe, 0xff800000, 0xfe7ffffe, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x40000000, 0x40800000, 0x41000000, 0x3f800000, 0x3f800000, 0x3f800000, 0x3f800000,
+                0x3f800000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x40000000, 0x40800000, 0x41000000, 0x3f800000, 0x3f800000, 0x3f800000, 0x3f800000,
+                0x3f800000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x7f800000, 0x7f800000, 0x7f800000, 0x7f800000, 0x3f800000, 0x3f800000, 0x3f800000,
+                0x3f800000,
+            ],
+            [
+                0xff800000, 0xff800000, 0xff800000, 0xff800000, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0xff7fffff, 0xff800000, 0xff800000, 0xfeffffff, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+            [
+                0x7f800000, 0x7f800000, 0x7f800000, 0x7f800000, 0x3f800000, 0x3f800000, 0x3f800000,
+                0x3f800000,
+            ],
+            [
+                0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000,
+                0x00000000,
+            ],
+        ];
+        let mode = i / 24;
+        return check_triple(mode as u32, 0x150, x, y, z, answers[case][mode]);
+    }
     if part >= 5 {
         let index = (part - 5) * 48 + stripe;
         let (op, x, y) = [
@@ -1630,6 +1762,13 @@ fn ps4_gnm_console_fract_long() {
 #[test]
 fn ps4_gnm_console_scale() {
     for part in 9..=11 {
+        show(Scene::Single(part));
+    }
+}
+
+#[test]
+fn ps4_gnm_console_lit() {
+    for part in 14..=18 {
         show(Scene::Single(part));
     }
 }
@@ -1947,6 +2086,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Single(7) => "ps4-console-fract-short",
         Scene::Single(8) => "ps4-console-fract-long",
         Scene::Single(9..=11) => "ps4-console-scale",
+        Scene::Single(14..=18) => "ps4-console-lit",
         Scene::Single(12 | 13) => "ps4-console-cube",
         Scene::Single(5 | 6) => "ps4-console-zero",
         Scene::Single(_) => "ps4-single",
