@@ -21,13 +21,17 @@ def capture(*cmd):
 def main():
     sdk, out = [Path(s).resolve() for s in sys.argv[1:3]]
     name = sys.argv[3] if len(sys.argv) == 4 else 'zero-smoke'
-    assert name in {'zero-smoke', 'zero-control', 'zero-groups', 'scale', 'vectors', 'lighting', 'unordered', 'audio-state'}
+    assert name in {'zero-smoke', 'zero-control', 'zero-groups', 'scale', 'vectors', 'lighting', 'unordered', 'audio-state', 'audio-ajm'}
     kernel = set(KERNEL)
     gnm = set()
     audio = {}
     if name == 'audio-state':
         audio['libSceAudioOut'] = {'sceAudioOut' + x for x in ('Init', 'Open', 'Output', 'GetPortState',
                                                                'GetSystemState', 'GetLastOutputTime', 'Close')}
+    if name == 'audio-ajm':
+        audio['libSceAjm'] = {'sceAjm' + x for x in ('Initialize', 'ModuleRegister', 'InstanceCreate',
+                                                     'BatchJobControlBufferRa', 'BatchStartBuffer', 'BatchWait',
+                                                     'InstanceDestroy', 'Finalize')}
     if audio:
         kernel.update({'pthread_create', 'pthread_join', 'sceKernelUsleep', '_exit'})
     elif name != 'zero-smoke':

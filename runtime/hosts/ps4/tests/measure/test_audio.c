@@ -58,7 +58,7 @@ int main(void)
         assert(f && fread(data, 1, 8192, f) > 0 && !fclose(f));
         assert(strstr(data, mode == 2 ? "begin output\ntimeout\n" : mode ? "guard-failed\nbegin close\nrc-le 00000000\nfailed\n" : "recorded\n"));
         if (!mode) assert(strstr(data, "42424242") && strstr(data, "begin closed-stamp\n"));
-        assert(!unlink("audio-state.txt"));
+        assert(!rename("audio-state.txt", mode == 0 ? "control-state" : mode == 1 ? "guard-state" : "timeout-state"));
     }
     puts("host control: paths, exclusive creation, guard rejection and worker deadline");
 }

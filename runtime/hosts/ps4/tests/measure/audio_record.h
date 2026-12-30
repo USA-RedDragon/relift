@@ -61,7 +61,7 @@ static void *worker(void *unused)
     (void)unused;
     int failed = collect();
     text(failed ? "failed\n" : "recorded\n");
-    atomic_store(&verdict, failed || used == sizeof log_data ? 1 : 0);
+    atomic_store(&verdict, failed ? failed : used == sizeof log_data);
     return NULL;
 }
 
@@ -113,6 +113,7 @@ __attribute__((visibility("default"))) int relift_test_main(const char *outdir)
         sent = end;
         if (rc >= 0) {
             if (pthread_join(thread, NULL)) _exit(125);
+            if (rc == 2) { close(fd); _exit(125); }
             return close(fd) ? 1 : rc;
         }
         if (sceKernelUsleep(1000)) break;
