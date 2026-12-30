@@ -14841,6 +14841,56 @@ TEST(orbis_ps5_ajm_rejects_unverified_options_even_with_permission)
     }
 }
 
+static unsigned audio2_zero_mode;
+
+static uint64_t audio2_zero_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_c = c;
+    if (unsetenv("RELIFT_ORBIS_ASSUME") || H0("sceAudioOut2Initialize"))
+        return 80;
+    if (audio2_zero_mode == 1)
+        return H2("sceAudioOut2UserCreate", 1, 0);
+    if (audio2_zero_mode == 2)
+        return H1("sceAudioOut2UserDestroy", 1);
+    if (H2("sceAudioOut2UserCreate", 0, 0) != UINT32_C(0x80268001) ||
+        H1("sceAudioOut2UserDestroy", 0) != UINT32_C(0x80268010))
+        return 81;
+    if (setenv("RELIFT_ORBIS_ASSUME", "sceAudioOut2UserCreate,sceAudioOut2UserDestroy", 1) ||
+        H2("sceAudioOut2UserCreate", 255, DATA + 256) || !rl_orbis_ld64(DATA + 256) ||
+        H1("sceAudioOut2UserDestroy", rl_orbis_ld64(DATA + 256)))
+        return 82;
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int audio2_zero_child(void *arg)
+{
+    audio2_zero_mode = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imp = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segs, &imp, 1, NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, audio2_zero_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.gfx10 = true;
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_ps5_audio2_zero_user_errors_do_not_require_local_handles)
+{
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        char out[4096];
+        int rc = in_child(audio2_zero_child, &mode, out, sizeof out);
+        if (!mode && rc != 43)
+            fputs(out, stderr);
+        CHECK_EQ(rc, mode ? 70 : 43);
+        if (mode)
+            CHECK(strstr(out, mode == 1 ? "sceAudioOut2UserCreate:" : "sceAudioOut2UserDestroy:"));
+    }
+}
+
 static uint64_t audio_out_init_entry(rl_ctx *c, uint8_t *mem)
 {
     const uint64_t saved = c->r[RL_X64_RSP], sp = DATA + 0x400, back = CODE + 4;

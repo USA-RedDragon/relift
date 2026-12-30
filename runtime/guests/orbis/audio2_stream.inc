@@ -124,6 +124,8 @@ uint64_t h_sceAudioOut2ContextSetAttributes(rl_orbis_call *k)
 
 uint64_t h_sceAudioOut2UserCreate(rl_orbis_call *k)
 {
+    if (!k->a[0] && !k->a[1] && rl_orbis_is_ps5() && atomic_load(&audio2_initialized))
+        return AUDIO2_INVALID;
     AUDIO2_CONTROL();
     uint32_t user = (uint32_t)k->a[0];
     if (user != 1 && user != 255)
@@ -142,6 +144,8 @@ uint64_t h_sceAudioOut2UserCreate(rl_orbis_call *k)
 
 uint64_t h_sceAudioOut2UserDestroy(rl_orbis_call *k)
 {
+    if (!k->a[0] && rl_orbis_is_ps5() && atomic_load(&audio2_initialized))
+        return UINT32_C(0x80268010);
     AUDIO2_CONTROL();
     pthread_mutex_lock(&audio2_lock);
     uint64_t handle = k->a[0];

@@ -102,8 +102,8 @@ Export | Status | Evidence or next measurement
 `sceAudioOut2ContextAdvance` | partial, opt-in | Drains a local clock; measure blocking and native cursor changes.
 `sceAudioOut2ContextPush` | partial | Empty-request refusal only by default; verify resolved alias, valid descriptors and queue depth. Local mix is opt-in.
 `sceAudioOut2ContextDestroy` | partial, opt-in | Empty context only; measure live-user and pending cases.
-`sceAudioOut2UserCreate` | partial, opt-in | Local identities; verify selectors, object layout and capacity.
-`sceAudioOut2UserDestroy` | partial, opt-in | Local ownership; measure outstanding ports and reuse.
+`sceAudioOut2UserCreate` | partial | [Zero selector and null output](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L17971-L17986) return `0x80268001` after initialization. Local identities require opt-in; verify selectors, object layout and capacity.
+`sceAudioOut2UserDestroy` | partial | [Zero handle](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L17497-L17508) returns `0x80268010` after initialization. Local ownership requires opt-in; measure outstanding ports and reuse.
 `sceAudioOut2GetSpeakerArrayMemorySize` | partial | Six observed tuples; probe additional layouts.
 `sceAudioOut2GetSpeakerInfo` | partial, opt-in | [Flags 0 and 1](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261018-gt14-census.log#L54-L61) changed 80 bytes of a 256-byte `cc` fill. Only 16 bytes were logged (words 0,3,0,0). The remaining 64 bytes are still local stereo data. Measure all bytes, routes and exact write mask.
 `sceAudioOut2SpeakerArrayCreate` | partial | Zero-block refusals; opt-in stereo model needs guarded success and ownership proof.
