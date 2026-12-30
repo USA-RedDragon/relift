@@ -8,6 +8,7 @@
 //! are zero. Shader additions supply any user bases (Mesa d31140da,
 //! radv_shader_args.c:226,245-249,871-881; radv_nir_lower_vs_inputs.c:65-82).
 
+mod arithmetic;
 mod formatted;
 mod global;
 mod matrix;
@@ -179,6 +180,7 @@ pub(super) fn lower(
     let mut selection = formatted::IndexSelection::default();
     let mut matrix = matrix::Matrix::default();
     let mut global_rows = global::Rows::new();
+    let mut packed_arithmetic = false;
     let last_global = global
         .then(|| p.iter().rposition(|i| i.name() == "GLOBAL_LOAD_DWORDX4"))
         .flatten();
@@ -197,14 +199,25 @@ pub(super) fn lower(
                 continue;
             }
         }
-        if wave.vertices
-            && packed == Some(slot)
-            && last_global.is_some_and(|last| last < n)
-            && let Some(dst) = global::arithmetic_destination(i, &reads, &defined)
-        {
-            defined[dst] = true;
-            vertex.push(*i);
-            continue;
+        if wave.vertices && packed == Some(slot) {
+            let words = if global {
+                last_global.filter(|&last| last < n).map(|_| 0)
+            } else if exported
+                && matches!(i.name(), "V_MAD_F32" | "V_MAC_F32")
+                && crate::cfg::vertex_tables::matrix_alu(i).is_some()
+            {
+                matrix.ready_constant_words(constants)
+            } else {
+                None
+            };
+            if let Some(words) = words
+                && let Some(dst) = arithmetic::arithmetic_destination(i, &reads, &defined, words)
+            {
+                defined[dst] = true;
+                packed_arithmetic |= !global;
+                vertex.push(*i);
+                continue;
+            }
         }
         if o.user_sgprs != 0 && wave.vertices && !wave.position && !projected {
             if reads.window.is_none() {
@@ -417,8 +430,11 @@ pub(super) fn lower(
                     return unsupported(i, "NGG packed table fetch count");
                 }
                 let mut vertex_options = Options::graphics(Stage::Vertex, users, 0);
-                if global {
+                if global || packed_arithmetic {
                     vertex_options.float_mode = o.float_mode;
+                }
+                if packed_arithmetic {
+                    vertex_options.ieee = o.ieee;
                 }
                 if constants != 0 {
                     if matrix.count != constants {
@@ -434,6 +450,9 @@ pub(super) fn lower(
                 }
                 let spv = match (constants != 0, xy) {
                     (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),
+                    (false, _) if packed_arithmetic => {
+                        tx::lower_packed_arithmetic(&vertex, &vertex_options, xy)
+                    }
                     (false, false) => tx::lower(&vertex, &vertex_options),
                     (false, true) => tx::lower_param1_xy(&vertex, &vertex_options),
                     (true, _) => tx::lower_matrix(&vertex, &vertex_options, xy),

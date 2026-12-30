@@ -16,6 +16,10 @@ impl Matrix {
         }
     }
 
+    pub fn ready_constant_words(&self, expected: u32) -> Option<u128> {
+        (self.count == expected && self.pending == 0).then_some(self.scalar)
+    }
+
     pub fn parameter_mad(&self, i: &Inst) -> bool {
         if self.scalar != 0xffff << 36 {
             return false;

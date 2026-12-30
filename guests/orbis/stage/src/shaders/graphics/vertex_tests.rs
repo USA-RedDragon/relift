@@ -1790,6 +1790,182 @@ fn global_position_mac(dst: u32, a: u32, b: u32) -> u32 {
     0x3e00_0000 | (dst << 17) | (b << 9) | a
 }
 
+fn indexed_arithmetic_without_global() -> Vec<u32> {
+    let mut code = indexed_matrix_low_constant_block();
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    code.splice(pos + 2..pos + 2, [global_position_mac(16, 55, 19)]);
+    code.splice(pos..pos, global_position_mad(10, 266, 244, 54));
+    code
+}
+
+#[test]
+fn ngg_indexed_arithmetic_without_global_feeds_position_and_parameter() {
+    let words = indexed_arithmetic_without_global();
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    assert!(
+        catalog
+            .entries
+            .keys()
+            .all(|k| k.tables.unwrap().global.is_none())
+    );
+    if let Some(path) = std::env::var_os("RELIFT_NGG_INDEXED_ARITHMETIC_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+fn packed_arithmetic_without_global() -> Vec<u32> {
+    let mut words = sized_table(2);
+    let param = words.iter().position(|&w| w == 0xf800020f).unwrap();
+    words[param + 1] = (words[param + 1] & !255) | 22;
+    words.splice(
+        param..param,
+        global_position_mad(22, 272, 242, 128)
+            .into_iter()
+            .chain([global_position_mac(22, 240, 17)]),
+    );
+    words
+}
+
+#[test]
+fn ngg_packed_arithmetic_without_global_feeds_parameter() {
+    let words = packed_arithmetic_without_global();
+    let catalog = ngg_catalog_mode(&words, 4, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    assert!(
+        catalog
+            .entries
+            .keys()
+            .all(|k| k.tables.unwrap().global.is_none())
+    );
+}
+
+#[test]
+fn ngg_packed_arithmetic_without_global_uses_only_proved_float_modes() {
+    let words = packed_arithmetic_without_global();
+    for (mode, preserve) in [(0xc0, false), (0xf0, true)] {
+        let catalog = ngg_catalog_mode(&words, 4, 2, mode).unwrap();
+        assert_eq!(catalog.entries.len(), 2);
+        for (_, spv) in catalog.entries.values() {
+            assert_eq!(spv.windows(2).any(|w| w == [0x20011, 4464]), preserve);
+        }
+    }
+    let (_, arithmetic) = super::tables::normalize(&words, 4).unwrap();
+    let (_, plain) = super::tables::normalize(&sized_table(2), 4).unwrap();
+    let mut options = super::Options::graphics(super::Stage::Geometry, 4, 0);
+    let mut refusal = |body: &[super::Inst], mode, expected: &str| {
+        options.float_mode = mode;
+        let Err(error) = relift_gpu_amdgpu::lower::lower_ngg_packed(body, &options, 2) else {
+            panic!("unsupported packed float mode {mode:#x}");
+        };
+        let error = error.to_string();
+        assert!(error.contains(expected), "{mode:#x}: {error}");
+    };
+    refusal(&plain, 0xc1, "NGG launch or rounding mode");
+    refusal(&arithmetic, 0xc1, "NGG launch or rounding mode");
+    for mode in [0xd0, 0xe0] {
+        refusal(&arithmetic, mode, "single-precision denormals kept");
+    }
+}
+
+#[test]
+fn ngg_packed_arithmetic_without_global_reads_only_waited_fetch_registers() {
+    let mut words = table_with_partial_wait();
+    let pos = words.iter().position(|&w| w == 0xf80008cf).unwrap();
+    assert_eq!(words[pos - 1], 0xbf8c3f72);
+    words[pos + 1] = (words[pos + 1] & !255) | 22;
+    words.splice(
+        pos..pos,
+        global_position_mad(22, 265, 242, 128)
+            .into_iter()
+            .chain([global_position_mac(22, 128, 10)]),
+    );
+    let catalog = ngg_catalog_mode(&words, 4, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+
+    let (table, program) = super::tables::normalize(&words, 4).unwrap();
+    let at = program
+        .iter()
+        .position(|i| i.name() == "V_MAD_F32")
+        .unwrap();
+    let mut options = super::Options::graphics(super::Stage::Geometry, 4, 0);
+    options.float_mode = 0xc0;
+    let decode = |words: &[u32]| super::Isa::Ps5.decode(words).unwrap();
+    for (where_, inst) in [
+        (at, decode(&global_position_mad(22, 262, 242, 128))),
+        (at, decode(&global_position_mad(6, 265, 242, 128))),
+        (at - 1, decode(&[0xbf8c3f73])),
+        (at + 1, decode(&[global_position_mac(6, 128, 10)])),
+    ] {
+        let mut edited = program.clone();
+        edited[where_] = inst;
+        let error = relift_gpu_amdgpu::lower::lower_ngg_packed(&edited, &options, table.count)
+            .expect_err("arithmetic cannot read a pending fetch or compete with its destination");
+        assert!(
+            error.to_string().contains(if where_ > at {
+                "V_MAC_F32"
+            } else {
+                "V_MAD_F32"
+            }),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn ngg_packed_arithmetic_without_global_rejects_unsafe_operands_and_timing() {
+    let (_, body) = super::tables::normalize(&sized_table(2), 4).unwrap();
+    let find = |word| body.iter().position(|i| i.raw[0] == word).unwrap();
+    let pos = find(0xf80008cf);
+    let primitive = find(0xf8000941);
+    let first_fetch = body
+        .iter()
+        .position(|i| i.name().starts_with("BUFFER_LOAD_FORMAT_"))
+        .unwrap();
+    let wait = body[..pos]
+        .iter()
+        .rposition(|i| i.name() == "S_WAITCNT")
+        .unwrap();
+    let cases: [(usize, &[u32], &str); 7] = [
+        (
+            pos + 1,
+            &global_position_mad(22, 511, 242, 128),
+            "V_MAD_F32",
+        ),
+        (pos + 1, &[global_position_mac(22, 240, 17)], "V_MAC_F32"),
+        (pos + 1, &global_position_mad(22, 26, 242, 128), "V_MAD_F32"),
+        (
+            first_fetch,
+            &global_position_mad(5, 242, 242, 128),
+            "V_MAD_F32",
+        ),
+        (
+            primitive,
+            &global_position_mad(0, 242, 242, 128),
+            "V_MAD_F32",
+        ),
+        (wait, &global_position_mad(22, 272, 242, 128), "V_MAD_F32"),
+        (pos + 1, &[0xd70f_6a10, 0x0002_2d10], "V_ADD_CO_U32"),
+    ];
+    let mut options = super::Options::graphics(super::Stage::Geometry, 4, 0);
+    options.float_mode = 0xc0;
+    for (at, words, name) in cases {
+        let mut edited = body.clone();
+        let i = super::Isa::Ps5.decode(words).unwrap();
+        assert_eq!(i.name(), name);
+        edited.insert(at, i);
+        let error = relift_gpu_amdgpu::lower::lower_ngg_packed(&edited, &options, 2)
+            .expect_err("unsafe packed arithmetic must be refused");
+        assert!(error.to_string().contains(name), "{at}: {error}");
+    }
+}
+
 #[test]
 fn ngg_global_vector_arithmetic_feeds_position_and_parameter_exports() {
     use relift_gpu_amdgpu::Decode;
@@ -2036,9 +2212,9 @@ fn ngg_indexed_parameter_mad_after_position() {
         let error = ngg_catalog_mode(&bad, 8, 2, 0xc0).err().unwrap();
         assert!(error.contains("ConstantOperand"), "{error}");
     }
-    let mut unrelated = code.clone();
-    unrelated[param - 7] ^= 1 << 9;
-    let error = ngg_catalog_mode(&unrelated, 8, 2, 0xc0).err().unwrap();
+    let mut undefined = code.clone();
+    undefined[param - 7] |= 511 << 9;
+    let error = ngg_catalog_mode(&undefined, 8, 2, 0xc0).err().unwrap();
     assert!(
         error.contains("NGG passthrough, allocation or export"),
         "{error}"

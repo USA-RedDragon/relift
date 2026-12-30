@@ -1936,6 +1936,10 @@ pub(super) fn lower_matrix(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
     translate(p, o, Variant::Matrix(xy))
 }
 
+pub(super) fn lower_packed_arithmetic(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
+    translate(p, o, Variant::PackedArithmetic(xy))
+}
+
 pub(super) fn lower_param1_xy(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Param1Xy)
 }
@@ -2321,6 +2325,7 @@ enum Variant {
     Default,
     Param1Xy,
     Matrix(bool),
+    PackedArithmetic(bool),
     Point,
     Joined,
     InlineTexture,
@@ -2547,7 +2552,10 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     if let Variant::Distance(reg, cull) = variant {
         t.distance = Some((reg, cull));
     }
-    t.param1_xy = matches!(variant, Variant::Param1Xy | Variant::Matrix(true));
+    t.param1_xy = matches!(
+        variant,
+        Variant::Param1Xy | Variant::Matrix(true) | Variant::PackedArithmetic(true)
+    );
     t.point = point;
     t.live_view = live_view;
     t.guarded = matches!(variant, Variant::Guarded | Variant::GuardedProjected);
@@ -2634,7 +2642,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         && (inline_texture
             || quad
             || center
-            || matches!(variant, Variant::Matrix(_))
+            || matches!(variant, Variant::Matrix(_) | Variant::PackedArithmetic(_))
             || matches!(variant, Variant::GlobalRows)
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);

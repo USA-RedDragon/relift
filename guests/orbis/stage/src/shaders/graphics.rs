@@ -576,13 +576,12 @@ impl Catalog {
             use relift_gpu_amdgpu::lower::NggParameters as ParameterLayout;
             let packed = tables.map(|table| table.count);
             let constants = tables.filter(|table| table.constants != 0);
-            if constants.is_some() {
-                options.float_mode = (mode >> 12) as u8;
-                options.ieee = mode & (1 << 23) != 0;
-            }
             let global = tables.is_some_and(|table| table.global.is_some());
-            if global {
+            if packed.is_some() {
                 options.float_mode = (mode >> 12) as u8;
+                if !global {
+                    options.ieee = mode & (1 << 23) != 0;
+                }
             }
             let lower = |layout| {
                 if let (Some(count), true) = (packed, global) {

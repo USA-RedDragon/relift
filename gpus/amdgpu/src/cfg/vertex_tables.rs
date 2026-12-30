@@ -593,9 +593,8 @@ impl Trace<'_> {
                         }
                     }
                 }
-                "V_MOV_B32" | "V_MAC_F32" | "V_MAD_F32" if !self.constants.values.is_empty() => {
-                    self.constant_alu(at)?;
-                }
+                "V_MAC_F32" | "V_MAD_F32" => self.constant_alu(at)?,
+                "V_MOV_B32" if !self.constants.values.is_empty() => self.constant_alu(at)?,
                 _ => return Err(Escape),
             }
         }
