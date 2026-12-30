@@ -1,7 +1,8 @@
 use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;
 use relift_gpu_amdgpu::lower::{
-    DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS, pixel_discard_snapshot_guard,
+    BallotCompare, BallotInput, DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS,
+    pixel_discard_snapshot_guard,
 };
 use std::fmt::{self, Write};
 
@@ -24,8 +25,16 @@ pub(super) struct Load {
     buffer: bool,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct Comparison {
+    op: u32,
+    left: (u32, u32),
+    right: (u32, u32),
+}
+
 #[derive(Default, Eq, PartialEq)]
 pub(super) struct Plan {
+    predicates: Vec<Vec<Comparison>>,
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,
     pub(super) inline: Vec<[u32; 4]>,
@@ -130,13 +139,34 @@ impl Plan {
             )?;
         }
         writeln!(c, "}};")?;
+        let mut predicates = String::new();
+        if !self.predicates.is_empty() {
+            writeln!(
+                c,
+                "static const rl_orbis_pixel_predicate pixel_predicates{row}[] = {{"
+            )?;
+            for terms in &self.predicates {
+                writeln!(c, "    {{ .terms = {{")?;
+                for term in terms {
+                    let (a, x) = term.left;
+                    let (b, y) = term.right;
+                    writeln!(c, "        {{ {}, {a}, {b}, {x}u, {y}u }},", term.op)?;
+                }
+                writeln!(c, "    }} }},")?;
+            }
+            writeln!(c, "}};")?;
+            predicates = format!(
+                ", .pixel_predicates = pixel_predicates{row}, .pixel_predicate_count = {}",
+                self.predicates.len()
+            );
+        }
         let flat = if self.flat_params == 0 {
             String::new()
         } else {
             format!(", .flat_params = {}u", self.flat_params)
         };
         Ok(format!(
-            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}{flat}",
+            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}{flat}{predicates}",
             self.loads.len()
         ))
     }
@@ -154,6 +184,18 @@ struct Source {
 
 struct State([Source; 108]);
 impl State {
+    fn freeze(&self, cmp: &BallotCompare) -> Result<Comparison, String> {
+        let operand = |input| match input {
+            BallotInput::Register(r) => self.span(r, 1).map(|id| (id, 0)),
+            BallotInput::Bits(bits) => Ok((0, bits)),
+        };
+        Ok(Comparison {
+            op: cmp.op,
+            left: operand(cmp.inputs[0])?,
+            right: operand(cmp.inputs[1])?,
+        })
+    }
+
     fn read(&self, reg: u32) -> Result<Source, String> {
         self.0
             .get(reg as usize)
@@ -236,7 +278,13 @@ fn prove_impl(
     let mut cursor = 0;
     let mut condition = None;
     let mut bypasses: Vec<(usize, [Source; 108], u128)> = Vec::new();
-    let mut lod_join = None;
+    let comparisons: std::collections::BTreeMap<_, _> = region
+        .into_iter()
+        .flat_map(|g| g.ballots.values().flatten())
+        .map(|cmp| (cmp.site, cmp))
+        .collect();
+    let mut frozen = std::collections::BTreeMap::new();
+    let mut lod_joins = std::collections::BTreeSet::new();
     let mut inner = Guard::default();
     let mut parents = Vec::new();
     let mut guard = Guard::default();
@@ -248,7 +296,7 @@ fn prove_impl(
         while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
             let (_, incoming, writes) = bypasses.pop().ok_or("pixel snapshot join")?;
             for (r, (v, old)) in state.0.iter_mut().zip(incoming).enumerate() {
-                if lod_join == Some(k) {
+                if lod_joins.contains(&k) {
                     v.pending |= old.pending;
                 }
                 if *v != old || writes & (1 << r) != 0 {
@@ -258,8 +306,11 @@ fn prove_impl(
                     *v = Source::default();
                 }
             }
-            (guard, inner) = parents.pop().ok_or("pixel snapshot parent guard")?;
+            (guard, inner, guarded_start) = parents.pop().ok_or("pixel snapshot parent guard")?;
             condition = None;
+        }
+        if let Some(cmp) = comparisons.get(&k) {
+            frozen.insert(k, state.freeze(cmp)?);
         }
         let [w, z, ..] = i.raw;
         let dst = w >> 16 & 127;
@@ -357,9 +408,11 @@ fn prove_impl(
             {
                 condition = None;
             }
-            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ"
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
                 if region.is_some()
-                    || name != "S_CBRANCH_VCCZ" && guard.source == 0 && bypasses.is_empty() =>
+                    || matches!(name, "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+                        && guard.source == 0
+                        && bypasses.is_empty() =>
             {
                 let target = layout
                     .target(k)
@@ -368,16 +421,37 @@ fn prove_impl(
                 let (loads, writes) = region
                     .and_then(|g| g.bypasses.get(&k).copied())
                     .unwrap_or((true, 0));
-                if name == "S_CBRANCH_VCCZ" {
-                    lod_join = Some(target);
+                if matches!(name, "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ") {
+                    lod_joins.insert(target);
+                    condition = None;
+                    if loads {
+                        let terms = region
+                            .and_then(|g| g.ballots.get(&k))
+                            .ok_or("pixel snapshot ballot")?;
+                        let predicate = terms
+                            .iter()
+                            .map(|cmp| {
+                                frozen
+                                    .get(&cmp.site)
+                                    .copied()
+                                    .ok_or("pixel snapshot ballot source")
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        condition = Some(Guard {
+                            source: u32::MAX,
+                            value: plan.predicates.len() as u32,
+                            equal: name == "S_CBRANCH_VCCZ",
+                        });
+                        plan.predicates.push(predicate);
+                    }
                 }
-                parents.push((guard, inner));
+                parents.push((guard, inner, guarded_start));
                 if loads {
                     let mut test = condition.take().ok_or("pixel snapshot SCC")?;
                     test.equal ^= name == "S_CBRANCH_SCC1";
+                    guarded_start = cursor;
                     if bypasses.is_empty() {
                         guard = test;
-                        guarded_start = cursor;
                     } else {
                         inner = test;
                     }
@@ -395,6 +469,9 @@ fn prove_impl(
             "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
             "S_MOV_B64" | "S_WQM_B64" if dst == 126 => condition = None,
             "S_MOV_B32" | "S_WQM_B32" if discard && dst == 126 => condition = None,
+            "S_MOV_B64" if dst == 106 && region.is_some_and(|g| !g.ballots.is_empty()) => {
+                state.write(dst, 2)?.fill(Source::default());
+            }
             "S_MOV_B64" | "S_MOV_B32" => {
                 let n = if name == "S_MOV_B64" { 2 } else { 1 };
                 let mut moved = [Source::default(); 2];
@@ -432,7 +509,11 @@ fn prove_impl(
                 };
                 state.write(dst, 2)?.copy_from_slice(&selected);
             }
-            "S_AND_B64" if discard && a == 128 && b == 128 => {
+            "S_AND_B64"
+                if discard
+                    && (a == 128 && b == 128
+                        || region.is_some_and(|g| !g.ballots.is_empty()) && dst == 106) =>
+            {
                 state.write(dst, 2)?.fill(Source::default());
                 condition = None;
             }
@@ -581,7 +662,9 @@ fn prove_impl(
                 let guarded = discard && guard.source != 0;
                 if guarded {
                     let first = 33 + guarded_start;
-                    if bypasses.len() != 1 || image < first || i.field("DIM") != Some(1) {
+                    let nested = bypasses.len() == 2 && inner.source == u32::MAX;
+                    if !nested && bypasses.len() != 1 || image < first || i.field("DIM") != Some(1)
+                    {
                         return Err("pixel snapshot image needs a matching load guard".into());
                     }
                     let sampler_start = if word3.is_some() {

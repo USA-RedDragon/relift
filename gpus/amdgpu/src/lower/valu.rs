@@ -170,6 +170,14 @@ fn ps5_sdwa_vcc_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
     }
 }
 
+pub(super) fn pixel_eq_alias(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.encoding().name == "VOPC_VOP_SDWA_SDST_ENC"
+        && i.name() == "V_CMP_EQ_F32"
+        && i.raw[1] == 0x8686_006a
+        && i.field("VSRC1").is_some_and(|r| r < VCC_LO)
+}
+
 const QUIET: u32 = 0x40_0000;
 
 impl Tx {
@@ -1904,7 +1912,13 @@ impl Tx {
                 && self.flush
                 && !self.ieee
                 && ps5_sdwa_vcc_alias(i, d, &scalar_inputs);
-            if alias && !sdwa_vcc && !measured_alias(i, d, &scalar_inputs, &args) {
+            let pixel_eq = self.stage == super::Stage::Pixel
+                && self.discard_ballots
+                && self.half_mode == 0xc0
+                && self.flush
+                && !self.ieee
+                && pixel_eq_alias(i);
+            if alias && !sdwa_vcc && !pixel_eq && !measured_alias(i, d, &scalar_inputs, &args) {
                 return unsupported(i, "wave64 overlap between scalar source and mask output");
             }
         }

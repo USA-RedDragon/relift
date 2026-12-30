@@ -97,11 +97,25 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
     Ok(channels)
 }
 
+mod ballot;
+pub use ballot::{BallotCompare, BallotInput};
+
 pub struct DiscardSnapshotGuard {
+    pub ballots: std::collections::BTreeMap<usize, Vec<BallotCompare>>,
     pub loop_array: Option<(usize, u32)>,
     pub exit: usize,
     pub alternatives: std::collections::BTreeMap<usize, usize>,
     pub bypasses: std::collections::BTreeMap<usize, (bool, u128)>,
+}
+
+pub(in crate::lower) fn vcc_word_load(
+    i: &Inst,
+    dst: u32,
+    guard: Option<&DiscardSnapshotGuard>,
+) -> bool {
+    dst == super::VCC_LO
+        && (i.name() == "S_BUFFER_LOAD_DWORD"
+            || i.name() == "S_LOAD_DWORD" && guard.is_some_and(|g| !g.ballots.is_empty()))
 }
 
 fn lod_schedule(i: &Inst) -> bool {
@@ -229,6 +243,8 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     let mut bypasses = std::collections::BTreeMap::new();
     let mut alternatives = std::collections::BTreeMap::new();
     let mut joins = Vec::new();
+    let mut ballots = std::collections::BTreeMap::new();
+    let mut block = 0;
     let mut coverage = false;
     let mut scalar_region = false;
     let mut unchecked_exit = false;
@@ -236,6 +252,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     for (k, i) in p[..exit].iter().enumerate().skip(branch) {
         while joins.last() == Some(&k) {
             joins.pop();
+            block = k;
         }
         if !is_branch(i.name()) {
             if unchecked_exit && scalar_region && (scalar(i) || image(i)) {
@@ -258,6 +275,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         {
             return Ok(Some(DiscardSnapshotGuard {
                 exit: k,
+                ballots,
                 alternatives,
                 bypasses,
                 loop_array,
@@ -305,10 +323,19 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         let body = &p[k + 1..join];
         let loads = body.iter().any(scalar);
         match i.name() {
-            "S_CBRANCH_VCCZ" if k == branch => uniform_lod_bypass(&p[..k], body)?,
-            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+            "S_CBRANCH_VCCZ" if k == branch && !loads => uniform_lod_bypass(&p[..k], body)?,
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ" => {
+                if matches!(i.name(), "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ") {
+                    let Some(test) = ballot::prove(p, block, k).filter(|_| wide && !coverage)
+                    else {
+                        return unsupported(i, "pixel discard snapshot unproved wave branch");
+                    };
+                    ballots.insert(k, test);
+                }
                 scalar_region = true;
-                if body.iter().any(image) && (!loads || !joins.is_empty()) {
+                if body.iter().any(image)
+                    && (!loads || !joins.is_empty() && !ballots.contains_key(&k))
+                {
                     return stop("snapshot conditional image slot");
                 }
                 if loads && (joins.len() >= 2 || unchecked_exit) {
@@ -341,6 +368,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
                 }
             }
         }
+        block = k + 1;
         bypasses.insert(k, (loads, writes));
         joins.push(join);
     }
@@ -349,6 +377,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     }
     Ok(Some(DiscardSnapshotGuard {
         exit,
+        ballots,
         alternatives,
         bypasses,
         loop_array,
@@ -987,12 +1016,10 @@ impl<'a> Plan<'a> {
         let mut images = 0;
         let mut branched = false;
         let mut pending_scalar = 0u128;
-        let mut lod_pending = None;
+        let mut lod_pending = std::collections::BTreeMap::<usize, u128>::new();
         for (k, i) in self.body.iter().enumerate() {
             if snapshot {
-                if let Some((join, pending)) = lod_pending
-                    && join == k
-                {
+                if let Some(pending) = lod_pending.remove(&k) {
                     pending_scalar |= pending;
                 }
                 let encoding = i.encoding().name;
@@ -1005,7 +1032,7 @@ impl<'a> Plan<'a> {
                 }
                 if pending_scalar != 0
                     && encoding != "ENC_SMEM"
-                    && i.name() != "S_CBRANCH_VCCZ"
+                    && !matches!(i.name(), "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ")
                     && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
                     && !super::projected_proof::independent_of_loads(i, pending_scalar)
                 {
@@ -1050,7 +1077,7 @@ impl<'a> Plan<'a> {
                     && self.body.get(k + 1).is_some_and(|wait| {
                         wait.name() == "S_WAITCNT" && wait.raw[0] & 0x3f00 == 0
                     });
-                let vcc_word = d == super::VCC_LO && i.name() == "S_BUFFER_LOAD_DWORD";
+                let vcc_word = vcc_word_load(i, d, self.guard.as_ref());
                 if d + n > super::VCC_LO && !(vcc_root || vcc_word)
                     || clobbers_live(coverage, d, pair, n)
                     || snapshot_words + count > limit
@@ -1235,7 +1262,7 @@ impl<'a> Plan<'a> {
                     coverage = 1 << dest;
                     narrowed = true;
                 }
-                "S_CBRANCH_VCCZ"
+                "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
                     if !narrowed
                         && self
                             .guard
@@ -1255,7 +1282,7 @@ impl<'a> Plan<'a> {
                         if join == self.body.len() {
                             return stop("snapshot LOD bypass needs scalar wait");
                         }
-                        lod_pending = Some((join, pending_scalar));
+                        *lod_pending.entry(join).or_default() |= pending_scalar;
                     }
                     regions.push((join, defined));
                 }
@@ -1583,7 +1610,7 @@ impl<'a> Plan<'a> {
                     let one = t.cu(1);
                     t.set_sreg(EXEC_LO, one);
                 }
-                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" => {
+                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ" => {
                     let join = self.layout.target(k).expect("proved forward region");
                     let skip = t.branch_cond(i)?;
                     let take = t.not_b(skip);
@@ -1661,6 +1688,7 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     let plan = Plan::new(p, options, snapshot)?;
     let mut t = Tx::new(options);
     t.projected_masks = true;
+    t.discard_ballots = plan.guard.as_ref().is_some_and(|g| !g.ballots.is_empty());
     t.position_discard = options.ps_input_addr == 1 << 8;
     t.point = snapshot && options.ps_input_addr == 0x302;
     t.flush = options.float_mode == 0xc0;

@@ -2616,6 +2616,46 @@ static const uint32_t *pixel_source(const uint32_t *user, const uint32_t *flat, 
     return id <= 32 ? user + (id - 1) : flat + (id - 33);
 }
 
+static uint32_t pixel_compare_key(uint32_t bits)
+{
+    if ((bits & 0x7fffffffu) < 0x00800000u)
+        return 0x80000000u;
+    return bits >> 31 ? ~bits : bits | 0x80000000u;
+}
+
+static bool pixel_guard(const rl_orbis_graphics *ps, const uint32_t *user, const uint32_t *flat, const bool *valid,
+                        uint32_t cursor, uint32_t source, uint32_t value, bool *match)
+{
+    if (source != UINT32_MAX) {
+        const uint32_t *guard = pixel_source(user, flat, valid, cursor, source, 1);
+        if (!guard)
+            return false;
+        *match = *guard == value;
+        return true;
+    }
+    if (!ps->pixel_predicates || value >= ps->pixel_predicate_count || !(ps->requirements & RL_ORBIS_PS_DISCARD) ||
+        ps->wave_size != 64 || (ps->rsrc1_mode & 0x8ff000u) != 0xc0000)
+        return false;
+    const rl_orbis_pixel_predicate *test = &ps->pixel_predicates[value];
+    *match = true;
+    for (unsigned i = 0; i < 2; ++i) {
+        const rl_orbis_pixel_comparison *term = &test->terms[i];
+        if (i && !term->op)
+            break;
+        if (!term->op || term->op > 15)
+            return false;
+        const uint32_t *a = term->left ? pixel_source(user, flat, valid, cursor, term->left, 1) : &term->left_bits;
+        const uint32_t *b = term->right ? pixel_source(user, flat, valid, cursor, term->right, 1) : &term->right_bits;
+        if (!a || !b)
+            return false;
+        uint32_t x = pixel_compare_key(*a), y = pixel_compare_key(*b);
+        bool unordered = (*a & 0x7fffffffu) > 0x7f800000u || (*b & 0x7fffffffu) > 0x7f800000u;
+        uint32_t relation = unordered ? 8u : x < y ? 1u : x == y ? 2u : 4u;
+        *match &= (term->op & relation) != 0;
+    }
+    return true;
+}
+
 static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                         const rl_orbis_graphics *ps, const uint32_t *user, uint32_t *flat, bool *valid, uint32_t words)
 {
@@ -2635,19 +2675,19 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             (l->inner_guard && !l->guard))
             return rl_orbis_pm4_fail(p, k, "PS scalar load shape");
         if (l->guard) {
-            const uint32_t *guard = pixel_source(user, flat, valid, cursor, l->guard, 1);
-            if (!guard)
+            bool match;
+            if (!pixel_guard(ps, user, flat, valid, cursor, l->guard, l->value, &match))
                 return rl_orbis_pm4_fail(p, k, "PS scalar guard");
-            if ((*guard == l->value) != (l->equal != 0)) {
+            if (match != (l->equal != 0)) {
                 cursor += l->words;
                 continue;
             }
         }
         if (l->inner_guard) {
-            const uint32_t *guard = pixel_source(user, flat, valid, cursor, l->inner_guard, 1);
-            if (!guard)
+            bool match;
+            if (!pixel_guard(ps, user, flat, valid, cursor, l->inner_guard, l->inner_value, &match))
                 return rl_orbis_pm4_fail(p, k, "PS scalar inner guard");
-            if ((*guard == l->inner_value) != (l->inner_equal != 0)) {
+            if (match != (l->inner_equal != 0)) {
                 cursor += l->words;
                 continue;
             }
@@ -3146,7 +3186,7 @@ static const rl_orbis_pixel_load *slot_load(const rl_orbis_graphics *ps, uint32_
     for (unsigned i = 0; i < ps->pixel_load_count; ++i) {
         const rl_orbis_pixel_load *l = ps->pixel_loads + i;
         if (start < l->words)
-            return count <= l->words - start && l->guard && !l->inner_guard ? l : NULL;
+            return count <= l->words - start && l->guard && (!l->inner_guard || l->inner_guard == UINT32_MAX) ? l : NULL;
         start -= l->words;
     }
     return NULL;
@@ -3171,7 +3211,8 @@ static bool slot_guard(const rl_orbis_graphics *ps, const rl_orbis_sample *s, co
         sampler -= 33;
     }
     const rl_orbis_pixel_load *other = slot_load(ps, sampler, count);
-    if (!other || load->guard != other->guard || load->value != other->value || load->equal != other->equal)
+    if (!other || load->guard != other->guard || load->value != other->value || load->equal != other->equal ||
+        load->inner_guard != other->inner_guard || load->inner_value != other->inner_value || load->inner_equal != other->inner_equal)
         return false;
     for (unsigned j = 0; j < count; ++j)
         if (valid[32 + sampler + j] != *active)

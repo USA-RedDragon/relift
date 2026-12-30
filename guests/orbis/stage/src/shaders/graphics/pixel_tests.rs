@@ -1720,6 +1720,148 @@ fn discard_snapshot_bounds_image_slots() {
     assert!(text.contains(".version = 7, .load_count = 4, .samples ="));
 }
 
+const WAVE_BRANCH: [u32; 37] = [
+    0xbe8c047e, 0xbefe0a7e, 0x100400ff, 0x3e000000, 0x7e060280, 0x7e100280, 0x7e120280, 0x7c0700f9,
+    0x86868a02, 0x7c0d00f9, 0x86860002, 0x87ea6a0a, 0xbf87000e, 0xf4000100, 0xfa000030, 0xbf8cc07f,
+    0x7c1a08f9, 0x86860080, 0xbf860008, 0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f,
+    0xf1800308, 0x00c40802, 0xbf8c3f70, 0xbefe040c, 0x7e0802f2, 0x7c220002, 0xbf880003, 0xf800180f,
+    0x04030908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+fn branch_catalog(words: &[u32]) -> Result<Catalog, String> {
+    catalog_inputs(words, 9, [0x100, 0x100, 3, 0xc0000, 0, 0])
+}
+
+#[test]
+fn discard_wavebranch_copy() {
+    let mut copied = WAVE_BRANCH.to_vec();
+    copied.drain(7..9);
+    copied.remove(9);
+    copied[8] = 0x86868a02;
+    copied.insert(9, 0xbeea040a);
+    branch_catalog(&copied).expect("copied scalar ballot");
+    let mut moved = copied.clone();
+    moved[8] = 0x86868a6a;
+    moved.insert(7, 0xbeea0302);
+    branch_catalog(&moved).expect("frozen scalar moved through VCC_LO");
+    moved[7] = 0xbeea0303;
+    assert!(branch_catalog(&moved).is_err());
+    copied.insert(9, 0xbe8b0380);
+    assert!(branch_catalog(&copied).is_err());
+}
+
+fn loaded_ballot() -> Vec<u32> {
+    let mut loaded = WAVE_BRANCH.to_vec();
+    loaded[12] = 0xbf87000f;
+    loaded[13] = 0xf4001a80;
+    loaded[16] = 0x7c1b00f9;
+    loaded[17] = 0x86868a6a;
+    loaded.insert(18, 0xbeea040a);
+    loaded
+}
+
+#[test]
+fn discard_wavebranch_loaded_word() {
+    let mut loaded = loaded_ballot();
+    branch_catalog(&loaded).expect("waited VCC_LO ballot source, copied result");
+    loaded[15] = 0xbf8cc17f;
+    assert!(branch_catalog(&loaded).is_err());
+    loaded[15] = 0xbf8cc07f;
+    loaded[17] = 0x8686006a;
+    assert!(branch_catalog(&loaded).is_err());
+}
+
+#[test]
+fn discard_wavebranch_both_vcc_words() {
+    let mut words = loaded_ballot();
+    words[8] = 0x86868a6a;
+    words.splice(7..7, [0xf4201a82, 0xfa000000, 0xbf8cc07f]);
+    let build = |w: &[u32]| catalog_inputs(w, 9, [0x100, 0x100, 8, 0xc0000, 0, 0]);
+    let rows = build(&words).expect("buffered and direct VCC_LO ballot sources");
+    let mut c = String::new();
+    rows.emit(&mut c).unwrap();
+    assert!(c.contains("{ 5, 1, 0, 0, 0, 0, 0, 0, true }"));
+    assert!(c.contains("{ 3, 33, 0, 0u, 0u }"));
+    assert!(c.contains("{ 13, 34, 0, 0u, 0u }"));
+    for at in [9, 18] {
+        let mut near = words.clone();
+        near[at] = 0xbf8cc17f;
+        assert!(build(&near).is_err());
+    }
+}
+
+#[test]
+fn discard_wavebranch_eq_alias() {
+    let mut eq = loaded_ballot();
+    eq[7] = 0x7c0402f9;
+    eq[8] = 0x86868a6a;
+    eq[9] = 0x7c0402f9;
+    eq[10] = 0x8686006a;
+    eq.insert(7, 0xbeea0302);
+    branch_catalog(&eq).expect("wave64 EQ reads VCC_LO before writing either mask half");
+    assert!(catalog_inputs(&eq, 9, [0x100, 0x100, 3, 0xc0000, 0, 1 << 15]).is_err());
+    for (k, bad) in [(11, 0x8696006a), (11, 0x8686006b), (7, 0xbeea0303)] {
+        let mut near = eq.clone();
+        near[k] = bad;
+        assert!(branch_catalog(&near).is_err());
+    }
+    eq[10] = 0x7c04d4f9;
+    eq[11] = 0x86860001;
+    assert!(branch_catalog(&eq).is_err());
+}
+
+#[test]
+fn discard_wavebranch_frozen_mask() {
+    let words = WAVE_BRANCH;
+    let rows = branch_catalog(&words).expect("frozen AND of two scalar ballots");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[1, 9]]);
+    assert!(spv[5..].contains(&0x0005_0069));
+    let mut c = String::new();
+    let fields = rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(fields.contains(".pixel_predicates = pixel_predicates0, .pixel_predicate_count = 2"));
+    assert!(c.contains("{ 1, 1, 48, 0, 0, 4294967295, 0, 0, false }"));
+    assert!(c.contains("{ 1, 8, 0, 0, 0, 4294967295, 0, 0, false, 4294967295, 1, 1 }"));
+    assert!(c.contains("{ 13, 0, 33, 0u, 0u }"));
+    let mut direct = words.to_vec();
+    direct.drain(7..9);
+    direct.remove(9);
+    direct[9] = 0xbf86000e;
+    branch_catalog(&direct).expect("opposite polarity direct scalar ballot");
+    for (k, bad) in [
+        (8, 0x86068a00),
+        (8, 0x86968a02),
+        (8, 0x86868a03),
+        (10, 0x8686006a),
+        (11, 0x87ea6a08),
+        (12, 0xbf87000d),
+        (15, 0xbf8cc17f),
+        (17, 0x8686006a),
+        (23, 0xbf8cc17f),
+    ] {
+        let mut near = words;
+        near[k] = bad;
+        assert!(branch_catalog(&near).is_err(), "word {k}");
+    }
+    let mut overwritten = words.to_vec();
+    overwritten.insert(11, 0xbe820380);
+    let versions = branch_catalog(&overwritten).expect("guard uses the value at the comparison");
+    let mut emitted = String::new();
+    versions
+        .pixel_snapshots
+        .values()
+        .next()
+        .unwrap()
+        .emit(&mut emitted, 0)
+        .unwrap();
+    assert!(emitted.contains("{ 3, 3, 0, 0u, 0u }"));
+    overwritten[11] = 0xbe8b0380;
+    assert!(branch_catalog(&overwritten).is_err());
+    let mut join = words.to_vec();
+    join.splice(7..7, [0xbf068002, 0xbf840002]);
+    assert!(branch_catalog(&join).is_err());
+}
+
 #[test]
 fn discard_snapshot_vccz_uses_the_prior_value_when_lod_is_bypassed() {
     let words = [

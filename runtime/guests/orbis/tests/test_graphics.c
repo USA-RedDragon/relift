@@ -427,6 +427,42 @@ TEST(orbis_graphics_pixel_loads)
     user[3] = 7;
     CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 20 }, 4));
     const rl_orbis_pixel_load expected = loads[1];
+    const rl_orbis_pixel_predicate predicates[] = {
+        { .terms = { { .op = 2, .left = 4 }, { .op = 6, .left = 3 } } },
+        { .terms = { { .op = 13, .left = 4 } } },
+    };
+    s.pixel_predicates = predicates;
+    s.pixel_predicate_count = 2;
+    s.rsrc1_mode = 0xc0000;
+    s.wave_size = 64;
+    s.requirements = RL_ORBIS_PS_DISCARD;
+    loads[1].guard = UINT32_MAX;
+    loads[1].value = 0;
+    const uint32_t fp[] = { 0, 0x80000000, 1, 0x807fffff, 0x00800000, 0xff800000, 0x7fc00000, 0x7f800001 };
+    for (unsigned j = 0; j < sizeof fp / sizeof *fp; ++j) {
+        user[3] = fp[j];
+        for (unsigned op = 0; op < 2; ++op) {
+            loads[1].value = op;
+            CHECK(rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+            CHECK_EQ(flat[4], ((j < 4) != (op != 0)) ? 42 : 0);
+        }
+    }
+    loads[1].value = 0;
+    loads[1].inner_guard = 37;
+    CHECK(rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    user[3] = 0;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "inner guard"));
+    p->error[0] = 0;
+    loads[1].inner_guard = 0;
+    loads[1].value = 2;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar guard"));
+    p->error[0] = 0;
+    loads[1] = expected;
+    user[3] = 7;
+    s.pixel_predicates = NULL;
+    s.pixel_predicate_count = s.rsrc1_mode = s.wave_size = s.requirements = 0;
     const struct { rl_orbis_pixel_load load; const char *reason; } cases[] = {
         { { .root = 36, .words = 2, .buffer = true }, "missing root or index" },
         { { .root = 33, .words = 2, .buffer = true, .index = 37 }, "missing root or index" },

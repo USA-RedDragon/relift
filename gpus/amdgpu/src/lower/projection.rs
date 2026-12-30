@@ -405,7 +405,9 @@ fn prove_impl(
                         .and_then(|n| (starts[k] + i.words()).checked_add_signed(n as i16 as isize))
                         == Some(starts[null])
                 }) => {}
-            "S_CBRANCH_VCCZ" if conditional.is_some_and(|g| g.bypasses.contains_key(&k)) => {
+            "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
+                if conditional.is_some_and(|g| g.bypasses.contains_key(&k)) =>
+            {
                 (state.masks & (1 << VCC_LO) != 0).then_some(())?;
                 let target = starts[k] + i.words() + i.field("SIMM16")? as usize;
                 let join = starts.binary_search(&target).ok()?;
@@ -483,11 +485,36 @@ fn prove_impl(
                 }) => {}
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_INTERP_MOV_F32"
                 if discard.is_some_and(|(_, _, snapshot)| snapshot) => {}
+            "V_CMP_EQ_F32"
+                if wide
+                    && super::valu::pixel_eq_alias(i)
+                    && conditional.is_some_and(|g| {
+                        g.ballots.values().flatten().any(|test| test.site == k)
+                    }) =>
+            {
+                state.read(i, VCC_LO, false)?.uniform.then_some(())?;
+                let rhs = i.field("VSRC1")?;
+                state.read(i, rhs, false)?.uniform.then_some(())?;
+                state.write(VCC_LO, true, MASK)?;
+            }
+            "S_MOV_B32"
+                if wide
+                    && conditional.is_some_and(|g| !g.ballots.is_empty())
+                    && i.field("SDST") == Some(VCC_LO) =>
+            {
+                let src = i.field("SSRC0")?;
+                (src < VCC_LO && state.read(i, src, false)?.uniform).then_some(())?;
+                state.uniform &= !(3 << VCC_LO);
+                state.masks &= !(3 << VCC_LO);
+                state.uniform |= 1 << VCC_LO;
+            }
             _ if i.encoding().name == "ENC_SMEM"
                 && discard.is_some_and(|(_, _, snapshot)| snapshot) =>
             {
                 let (d, n) = super::tx::Tx::pixel_snapshot_span(i).ok()?;
-                if d == VCC_LO && matches!(i.name(), "S_LOAD_DWORDX2" | "S_BUFFER_LOAD_DWORD") {
+                if d == VCC_LO && i.name() == "S_LOAD_DWORDX2"
+                    || super::tx::discard::vcc_word_load(i, d, conditional)
+                {
                     state.uniform &= !(3 << VCC_LO);
                     state.masks &= !(3 << VCC_LO);
                     if n == 1 {

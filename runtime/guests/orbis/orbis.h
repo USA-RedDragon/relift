@@ -393,6 +393,16 @@ typedef struct rl_orbis_pixel_load {
     uint32_t inner_guard, inner_value, inner_equal;
 } rl_orbis_pixel_load;
 
+/** @brief RDNA F32 compare opcode and two snapshot sources (zero selects literal bits). */
+typedef struct rl_orbis_pixel_comparison {
+    uint32_t op, left, right, left_bits, right_bits;
+} rl_orbis_pixel_comparison;
+
+/** @brief Guard UINT32_MAX selects predicate[value]. Nonzero second op means AND. */
+typedef struct rl_orbis_pixel_predicate {
+    rl_orbis_pixel_comparison terms[2];
+} rl_orbis_pixel_predicate;
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -435,6 +445,8 @@ typedef struct rl_orbis_graphics {
     uint32_t store_pair, store_offset;
     uint16_t typed_end[8];
     uint32_t packed_inputs;
+    const rl_orbis_pixel_predicate *pixel_predicates;
+    uint32_t pixel_predicate_count;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {
