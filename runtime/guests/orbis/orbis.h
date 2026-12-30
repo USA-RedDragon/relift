@@ -421,6 +421,12 @@ typedef struct rl_orbis_pixel_write {
     uint32_t sgpr, binding, op, width, dim;
 } rl_orbis_pixel_write;
 
+typedef struct rl_orbis_trig_bank {
+    const uint8_t *cos_zstd, *sin_zstd;
+    size_t cos_bytes, sin_bytes;
+    size_t (*decode)(void *, size_t, const void *, size_t);
+} rl_orbis_trig_bank;
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -479,6 +485,7 @@ typedef struct rl_orbis_graphics {
     uint32_t write_count;
     rl_orbis_pixel_write writes[2];
     bool unit_depth_samples;
+    const rl_orbis_trig_bank *trig;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

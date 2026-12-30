@@ -155,6 +155,8 @@ pub(super) struct Tx {
     pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
     pub(super) pixel_rsq: bool,
+    pub(super) gfx_trig: bool,
+    pub(super) trig_fn: [u32; 2],
     pub(super) ps5_cos: bool,
     pub(super) table_abi: u32,
 }
@@ -286,6 +288,8 @@ impl Tx {
             sqrt_fn: None,
             tables: BTreeMap::new(),
             pixel_rsq: false,
+            gfx_trig: false,
+            trig_fn: [0; 2],
             ps5_cos: false,
             table_abi: 0,
         }
@@ -1690,6 +1694,7 @@ impl Tx {
 
     fn finish(mut self, main: u32, splice_at: usize, bitwise_exports: bool) -> Vec<u32> {
         self.emit_exact_functions();
+        self.emit_trig_functions();
         let mut pro = std::mem::take(&mut self.prologue);
         for (v, z) in std::mem::take(&mut self.inits) {
             inst(&mut pro, op::STORE, &[v, z]);
@@ -3075,6 +3080,9 @@ fn translate_with_distance(
     t.mixed_rcp = mixed_wave;
     let z_snapshot =
         t.snapshot_rcp && o.ps_input_addr == 0x402 && o.color_format == 0x14 && o.combined_sampler;
+    t.gfx_trig = (t.ngg_arithmetic || mixed_wave || z_snapshot)
+        && p.iter()
+            .any(|i| matches!(i.name(), "V_SIN_F32" | "V_COS_F32"));
     t.pixel_rsq = (mixed_wave || z_snapshot) && p.iter().any(|i| i.name() == "V_RSQ_F32");
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);

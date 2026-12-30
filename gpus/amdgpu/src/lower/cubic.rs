@@ -44,7 +44,9 @@ impl Tx {
         if let Some(&id) = self.tables.get("ps5-logexp") {
             id
         } else {
-            let words = if self.pixel_rsq {
+            let words = if self.gfx_trig {
+                super::GFX_TRIG_WORDS
+            } else if self.pixel_rsq {
                 LOGEXP_WORDS + super::PS5_RSQ_TABLE_WORDS
             } else {
                 LOGEXP_WORDS

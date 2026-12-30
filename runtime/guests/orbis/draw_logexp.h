@@ -13,6 +13,8 @@
 #include <string.h>
 
 enum { LOGEXP_ABI = 1, LOGEXP_RSQ_ABI = 2, LOGEXP_BINDING = 2, LOGEXP_WORDS = 8020, LOGEXP_RSQ_WORDS = LOGEXP_WORDS + 31464 };
+enum { LOGEXP_TRIG_ABI = 3, TRIG_COS_BYTES = 9077744, TRIG_SIN_BYTES = 24149444,
+       TRIG_BYTES = LOGEXP_RSQ_WORDS * 4 + TRIG_COS_BYTES + TRIG_SIN_BYTES };
 static const uint32_t logexp_words[] = {
 #include "logexp_table.inc"
 #include "rsq_table.inc"
@@ -21,6 +23,8 @@ _Static_assert(sizeof logexp_words == LOGEXP_RSQ_WORDS * 4, "LOG/EXP/RSQ table s
 
 static uint32_t logexp_size(unsigned abi)
 {
+    if (abi == LOGEXP_TRIG_ABI)
+        return TRIG_BYTES;
     return abi == LOGEXP_ABI ? LOGEXP_WORDS * 4 : abi == LOGEXP_RSQ_ABI ? LOGEXP_RSQ_WORDS * 4 : 0;
 }
 
@@ -116,7 +120,20 @@ static void logexp_clear(void)
     logexp_release(old);
 }
 
-static logexp_bank *logexp_make(const rlvk_dev *v)
+static bool trig_decode(const rl_orbis_trig_bank *t, uint8_t *dst, bool sine)
+{
+    size_t count = sine ? TRIG_SIN_BYTES : TRIG_COS_BYTES;
+    const uint8_t *src = sine ? t->sin_zstd : t->cos_zstd;
+    size_t bytes = sine ? t->sin_bytes : t->cos_bytes;
+    if (!t->decode || !src || bytes != (sine ? 2957358u : 1534194u) || t->decode(dst, count, src, bytes) != count)
+        return false;
+    uint64_t hash = UINT64_C(0xcbf29ce484222325);
+    for (size_t i = 0; i < count; ++i)
+        hash = (hash ^ dst[i]) * UINT64_C(0x100000001b3);
+    return hash == (sine ? UINT64_C(0x6afd7ceebb7385cd) : UINT64_C(0x9f2d912f18ab0416));
+}
+
+static logexp_bank *logexp_make(const rlvk_dev *v, const rl_orbis_trig_bank *trig, bool *invalid)
 {
     logexp_bank *bank = calloc(1, sizeof *bank);
     if (!bank)
@@ -124,11 +141,19 @@ static logexp_bank *logexp_make(const rlvk_dev *v)
     bank->owner = *v;
     atomic_init(&bank->refs, 1);
     rlvk_buf *b = &bank->buffer;
-    if (!rl_vkdev_buf_make(v, b, sizeof logexp_words, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true)) {
+    if (!rl_vkdev_buf_make(v, b, trig ? TRIG_BYTES : sizeof logexp_words, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true)) {
         logexp_release(bank);
         return NULL;
     }
     memcpy(b->map, logexp_words, sizeof logexp_words);
+    if (trig) {
+        uint8_t *dst = (uint8_t *)b->map + sizeof logexp_words;
+        if (!trig_decode(trig, dst, false) || !trig_decode(trig, dst + TRIG_COS_BYTES, true)) {
+            *invalid = true;
+            logexp_release(bank);
+            return NULL;
+        }
+    }
     if (!b->coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
         if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range))) {
@@ -139,19 +164,27 @@ static logexp_bank *logexp_make(const rlvk_dev *v)
     return bank;
 }
 
-static logexp_bank *logexp_acquire(const rlvk_dev *v)
+static logexp_bank *logexp_acquire(const rlvk_dev *v, const rl_orbis_trig_bank *trig, bool *invalid)
 {
+    *invalid = false;
     pthread_mutex_lock(&logexp_lock);
     if (!logexp_cleanup)
         logexp_cleanup = atexit(logexp_clear) == 0;
-    if (!logexp_current && logexp_cleanup && !rl_vkdev_lost())
-        logexp_current = logexp_make(v);
+    logexp_bank *old = NULL;
     logexp_bank *bank = logexp_current;
+    if ((!bank || (trig && bank->buffer.size < TRIG_BYTES)) && logexp_cleanup && !rl_vkdev_lost()) {
+        bank = logexp_make(v, trig, invalid);
+        if (bank) {
+            old = logexp_current;
+            logexp_current = bank;
+        }
+    }
     if (bank && bank->owner.device == v->device && !rl_vkdev_lost())
         atomic_fetch_add(&bank->refs, 1);
     else
         bank = NULL;
     pthread_mutex_unlock(&logexp_lock);
+    logexp_release(old);
     return bank;
 }
 

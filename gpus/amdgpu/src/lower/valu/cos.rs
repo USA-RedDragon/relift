@@ -39,10 +39,14 @@ impl Tx {
     }
 
     fn cos_bank(&mut self, phase: u32) -> u32 {
-        let table = self.ps5_table();
+        let (table, base) = if self.gfx_trig {
+            (self.pixel_math_table(), crate::lower::LOGEXP_WORDS)
+        } else {
+            (self.ps5_table(), 0)
+        };
         let row = self.opk(op::SHIFT_RIGHT_LOGICAL, phase, 23);
         let row = self.opk(op::I_MUL, row, 3);
-        let row = self.opk(op::I_ADD, row, ROWS - 111 * 3);
+        let row = self.opk(op::I_ADD, row, base + ROWS - 111 * 3);
         let [first, log_n, quant] = [0, 1, 2].map(|k| {
             let index = self.opk(op::I_ADD, row, k);
             self.ps5_table_word(table, index)
@@ -53,7 +57,7 @@ impl Tx {
         let block = self.op(op::I_ADD, block, first);
         let block = self.opk(op::I_MUL, block, 3);
         let [origin, slope, meta] = [0, 1, 2].map(|k| {
-            let index = self.opk(op::I_ADD, block, HEADERS + k);
+            let index = self.opk(op::I_ADD, block, base + HEADERS + k);
             self.ps5_table_word(table, index)
         });
         let one = self.cu(1);
@@ -68,7 +72,7 @@ impl Tx {
         let bit = self.op(op::I_ADD, offset, distance);
         let shift = self.opk(op::BITWISE_AND, bit, 31);
         let index = self.opk(op::SHIFT_RIGHT_LOGICAL, bit, 5);
-        let index = self.opk(op::I_ADD, index, DATA);
+        let index = self.opk(op::I_ADD, index, base + DATA);
         let low = self.ps5_table_word(table, index);
         let span = self.op(op::I_ADD, shift, width);
         let crosses = self.testk(op::U_GREATER_THAN, span, 32);

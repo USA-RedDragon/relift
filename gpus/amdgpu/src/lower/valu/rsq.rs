@@ -40,7 +40,7 @@ impl Tx {
     }
 
     pub(super) fn ps5_table(&mut self) -> u32 {
-        if self.pixel_rsq {
+        if self.pixel_rsq || self.gfx_trig {
             return self.pixel_math_table();
         }
         if let Some(&table) = self.tables.get("ps5-math") {
@@ -76,7 +76,7 @@ impl Tx {
 
     fn rsq_mantissa(&mut self, key: u32) -> u32 {
         let table = self.ps5_table();
-        let start = if self.pixel_rsq {
+        let start = if self.pixel_rsq || self.gfx_trig {
             crate::lower::LOGEXP_WORDS
         } else {
             0

@@ -286,6 +286,14 @@ pub(super) fn lower(
             "NGG launch or rounding mode".into(),
         ));
     }
+    let trig = p
+        .iter()
+        .any(|i| matches!(i.name(), "V_SIN_F32" | "V_COS_F32"));
+    if trig && (o.float_mode != 0xc0 || o.ieee || global || constants != 0) {
+        return Err(LowerError::Unsupported(
+            "NGG trig requires FLOAT_MODE 0xc0, IEEE off and no global rows or matrices".into(),
+        ));
+    }
     let rsq = p.iter().any(|i| i.name() == "V_RSQ_F32");
     if rsq && (!o.wave64 || o.float_mode != 0xc0 || o.ieee || global || constants != 0) {
         return Err(LowerError::Unsupported(
@@ -334,7 +342,7 @@ pub(super) fn lower(
             }
         }
         if wave.vertices && packed == Some(slot) {
-            if i.name() == "V_RSQ_F32" && !wave.position {
+            if matches!(i.name(), "V_RSQ_F32" | "V_SIN_F32" | "V_COS_F32") && !wave.position {
                 reads.alu(i, &mut defined)?;
                 packed_arithmetic = true;
                 vertex.push(*i);
@@ -653,10 +661,10 @@ pub(super) fn lower(
                     return unsupported(i, "NGG packed table fetch count");
                 }
                 let mut vertex_options = Options::graphics(Stage::Vertex, users, 0);
-                if global || packed_arithmetic || float_alu {
+                if global || packed_arithmetic || float_alu || trig {
                     vertex_options.float_mode = o.float_mode;
                 }
-                if packed_arithmetic || float_alu {
+                if packed_arithmetic || float_alu || trig {
                     vertex_options.ieee = o.ieee;
                 }
                 if constants != 0 {
@@ -693,6 +701,7 @@ pub(super) fn lower(
                         (false, _)
                             if packed_arithmetic
                                 || rsq
+                                || trig
                                 || reads.window.is_some_and(|w| w.typed_end != [0; 8]) =>
                         {
                             tx::lower_packed_arithmetic(&vertex, &vertex_options, xy)

@@ -947,6 +947,8 @@ pub const PS5_RSQ_TABLE_WORDS: u32 = 31_464;
 pub const PS5_RSQ_TABLE_ABI: u32 = 1;
 pub const PS5_COS_TABLE_ABI: u32 = 2;
 pub const PS5_COS_TABLE_WORDS: u32 = 2_269_436;
+pub const GFX_TRIG_WORDS: u32 =
+    LOGEXP_WORDS + PS5_RSQ_TABLE_WORDS + PS5_COS_TABLE_WORDS + 6_037_361;
 const PS5_COS_TABLE_BASE: u32 = PS5_RSQ_TABLE_WORDS;
 
 /// True when a successfully lowered guarded compute program uses the RSQ table.

@@ -105,6 +105,139 @@ fn evaluate(code: &[u32], a: u32, b: u32, table: &[u8]) -> u32 {
 
 mod unary_sdwa;
 
+fn trig_module(vertex: bool, wide: bool) -> Vec<u32> {
+    let stage = if vertex { Stage::Vertex } else { Stage::Pixel };
+    let mut opt = Options::graphics(stage, 0, 0);
+    opt.float_mode = 0xc0;
+    opt.ieee = false;
+    opt.wave64 = wide;
+    opt.color_format = if vertex { 0 } else { 4 };
+    let mut t = Tx::new(&opt);
+    t.gfx_trig = true;
+    t.flush = true;
+    t.projected_masks = true;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    let float = t.m.t_f32();
+    let vec4 = t.m.t_vec(float, 4);
+    let x = if vertex {
+        let index = t.io_var(1, t.i32t, None, Some(42));
+        let index = t.m.emit(op::LOAD, t.i32t, &[index]);
+        t.m.bitcast(t.u32t, index)
+    } else {
+        let position = t.io_var(1, vec4, None, Some(15));
+        let pos = t.m.emit(op::LOAD, vec4, &[position]);
+        let x = t.m.emit(op::COMPOSITE_EXTRACT, float, &[pos, 0]);
+        let x = t.un(op::CONVERT_F_TO_U, x);
+        t.opk(op::BITWISE_AND, x, 31)
+    };
+    let first = t.opk(op::I_MUL, x, 3);
+    let shadow = if vertex {
+        0
+    } else {
+        let id = t.readonly_words(1, 7, 128);
+        t.tables.insert("shadow", id);
+        id
+    };
+    let [raw, sine, cosine] = [0, 1, 2].map(|k| {
+        let index = t.opk(op::I_ADD, first, k);
+        if vertex {
+            t.load_at(index)
+        } else {
+            t.ps5_table_word(shadow, index)
+        }
+    });
+    let one = t.cu(1);
+    let lane = t.cu(0);
+    t.set_sreg(126, one);
+    t.set_vreg(3, lane, raw);
+    let [red, green] = [(0x7e04_6b03, sine), (0x7e04_6d03, cosine)].map(|(word, expected)| {
+        let i = Isa::Ps5.decode(&[word]).unwrap();
+        t.inst(&i).unwrap();
+        let result = t.vreg(2, lane);
+        t.test(op::I_EQUAL, result, expected)
+    });
+    let (out, components) = if vertex {
+        let out = t.io_var(3, vec4, None, Some(0));
+        let valid = t.and_b(red, green);
+        let next = t.opk(op::I_ADD, x, 1);
+        let next = t.opk(op::U_MOD, next, 3);
+        let id = t.sel(valid, x, next);
+        let [x, y] = [1, 2].map(|k| {
+            let high = t.testk(op::I_EQUAL, id, k);
+            t.selk(high, 0x4040_0000, 0xbf80_0000)
+        });
+        (out, [x, y, t.cu(0), t.cu(0x3f80_0000)])
+    } else {
+        let out = t.io_var(3, vec4, Some(0), None);
+        let r = t.selk(red, 0x3f80_0000, 0);
+        let g = t.selk(green, 0x3f80_0000, 0);
+        (out, [r, g, r, g])
+    };
+    let components = components.map(|bits| t.m.bitcast(float, bits));
+    let color = t.m.emit(op::COMPOSITE_CONSTRUCT, vec4, &components);
+    t.m.emit_void(op::STORE, &[out, color]);
+    t.m.emit_void(op::RETURN, &[]);
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    t.finish(main, splice, false)
+}
+
+#[test]
+fn gfx1036_trig_fragment() {
+    use std::fmt::Write;
+    let mut fixture = String::new();
+    for (vertex, name) in [(false, "trig_frag"), (true, "trig_vert")] {
+        let words = trig_module(vertex, true);
+        assert_eq!(words, trig_module(vertex, false));
+        let mut inst = &words[5..];
+        let mut helper = false;
+        let mut costs = Vec::new();
+        let mut calls = 0;
+        let mut counts = [0; 4];
+        while let Some(&header) = inst.first() {
+            let opcode = header & 65535;
+            if opcode == 54 {
+                helper = inst[3] == 2;
+                counts = [0; 4];
+            } else if opcode == 57 {
+                calls += 1;
+            } else if helper {
+                match opcode {
+                    56 => costs.push(counts),
+                    55 | 248 | 254 => {}
+                    61 => counts[0] += 1,
+                    65 => counts[1] += 1,
+                    169 => counts[2] += 1,
+                    _ => counts[3] += 1,
+                }
+            }
+            inst = &inst[(header >> 16) as usize..];
+        }
+        assert_eq!(calls, 2);
+        assert_eq!(costs.len(), 2);
+        assert!(costs.iter().all(|c| c[..2] == [8, 8]));
+        eprintln!("{name} wave32=wave64 SPIR-V SIN,COS [loads,access,select,other] {costs:?}");
+        writeln!(fixture, "static const uint32_t {name}[] = {{").unwrap();
+        for row in words.chunks(8) {
+            for word in row {
+                write!(fixture, "0x{word:08x},").unwrap();
+            }
+            fixture.push('\n');
+        }
+        fixture.push_str("};\n");
+    }
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtime/guests/orbis/tests/trig_frag.inc"
+    );
+    assert_eq!(std::fs::read_to_string(file).unwrap(), fixture);
+}
+
 #[test]
 fn sampled_arithmetic_exact_words() {
     let table = coefficients();

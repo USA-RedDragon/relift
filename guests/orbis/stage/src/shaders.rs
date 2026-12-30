@@ -90,13 +90,21 @@ impl Shaders {
         self.widths.emit()
     }
 
+    pub(super) fn has_trig(&self) -> bool {
+        self.saved
+            .as_ref()
+            .map_or_else(|| self.graphics.has_trig(), |s| s.trig)
+    }
+
     pub(super) fn has_cos_table(&self) -> bool {
         if let Some(saved) = &self.saved {
             return saved.cos;
         }
-        self.compute
-            .values()
-            .any(|k| k.table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI)
+        self.graphics.has_trig()
+            || self
+                .compute
+                .values()
+                .any(|k| k.table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI)
     }
 
     pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {

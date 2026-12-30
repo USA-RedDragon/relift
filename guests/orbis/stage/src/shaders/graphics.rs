@@ -757,6 +757,7 @@ fn pixel_logexp_table(spv: &[u32]) -> Result<u32, &'static str> {
             abi = match size {
                 Some(LOGEXP_WORDS) => 1,
                 Some(n) if n == LOGEXP_WORDS + PS5_RSQ_TABLE_WORDS => 2,
+                Some(relift_gpu_amdgpu::lower::GFX_TRIG_WORDS) => 3,
                 _ => return Err("invalid pixel LOG/EXP table length"),
             };
         }
@@ -970,6 +971,9 @@ impl Catalog {
                 return Err("NGG POS1 GLOBAL and matrix constants cannot be combined".into());
             }
             let rsq = normalized.iter().any(|i| i.name() == "V_RSQ_F32");
+            let trig = normalized
+                .iter()
+                .any(|i| matches!(i.name(), "V_SIN_F32" | "V_COS_F32"));
             options.wave64 = rsq;
             let wide = packed.is_none()
                 && normalized.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
@@ -980,7 +984,7 @@ impl Catalog {
                 return Err("NGG X8 shared VGPR, off-chip LDS, trap or exception".into());
             }
             let inline_mad = inputs == 0 && normalized.iter().any(|i| i.name() == "V_MAD_F32");
-            if packed.is_some() || rsq || wide || inline_mad {
+            if packed.is_some() || rsq || trig || wide || inline_mad {
                 options.float_mode = (mode >> 12) as u8;
                 if !global {
                     options.ieee = mode & (1 << 23) != 0;
@@ -2664,6 +2668,12 @@ impl Catalog {
         })
     }
 
+    pub(super) fn has_trig(&self) -> bool {
+        self.entries
+            .values()
+            .any(|(_, spv)| pixel_logexp_table(spv) == Ok(3))
+    }
+
     pub(super) fn emit(&self, c: &mut String) -> Result<(&'static str, usize), BoxError> {
         if let Some(reason) = self.conflict {
             return Err(reason.into());
@@ -2673,6 +2683,15 @@ impl Catalog {
         }
         if self.entries.is_empty() {
             return Ok(("NULL", 0));
+        }
+        if self.has_trig() {
+            c.push_str("extern const uint8_t rl_orbis_cos_table[], rl_orbis_sin_table[];\nextern size_t ZSTD_decompress(void *, size_t, const void *, size_t);\n");
+            writeln!(
+                c,
+                "static const rl_orbis_trig_bank trig_bank = {{ rl_orbis_cos_table, rl_orbis_sin_table, {}, {}, ZSTD_decompress }};",
+                crate::COS_ZSTD.len(),
+                crate::SIN_ZSTD.len()
+            )?;
         }
         let mut rows = String::new();
         let quad_parameters = |key: &Variant| {
@@ -2756,11 +2775,15 @@ impl Catalog {
                 write!(raw, ", .ngg_wide = {{ {values} }}")?;
             }
             let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
-            if key.stage == 1 {
-                let abi = pixel_logexp_table(spv)?;
-                if abi != 0 {
-                    write!(multiplier, ", .logexp_abi = {abi}")?;
-                }
+            let abi = if key.stage == 1 || spv.first() == Some(&0x0723_0203) {
+                pixel_logexp_table(spv)?
+            } else {
+                0
+            };
+            if abi == 3 {
+                multiplier.push_str(", .logexp_abi = 3, .trig = &trig_bank");
+            } else if key.stage == 1 && abi != 0 {
+                write!(multiplier, ", .logexp_abi = {abi}")?;
             }
             if key.stage == 1
                 && let Some(plan) = self.pixel_snapshots.get(key)

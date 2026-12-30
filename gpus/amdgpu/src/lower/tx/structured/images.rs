@@ -45,8 +45,9 @@ pub(super) fn arithmetic(i: &Inst) -> Option<(u32, Vec<u32>)> {
     match (i.encoding().name, n) {
         (
             "ENC_VOP1",
-            "V_RCP_F32" | "V_RSQ_F32" | "V_SQRT_F32" | "V_LOG_F32" | "V_EXP_F32" | "V_FRACT_F32"
-            | "V_CVT_I32_F32" | "V_CVT_U32_F32" | "V_CVT_F32_I32" | "V_CVT_F32_U32",
+            "V_SIN_F32" | "V_COS_F32" | "V_RCP_F32" | "V_RSQ_F32" | "V_SQRT_F32" | "V_LOG_F32"
+            | "V_EXP_F32" | "V_FRACT_F32" | "V_CVT_I32_F32" | "V_CVT_U32_F32" | "V_CVT_F32_I32"
+            | "V_CVT_F32_U32",
         ) if a >= 256 => Some((d, vec![a])),
         ("ENC_VOP2", _) if acc && a != 255 => Some((d, vec![a, b, 256 + d])),
         (

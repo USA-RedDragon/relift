@@ -2029,6 +2029,9 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         t.graphics_inputs(options)?;
     }
     t.planes = snapshot;
+    t.gfx_trig = snapshot
+        && p.iter()
+            .any(|i| matches!(i.name(), "V_SIN_F32" | "V_COS_F32"));
     t.pixel_rsq = snapshot && options.wave64 && p.iter().any(|i| i.name() == "V_RSQ_F32");
     t.shadow_words = plan.shadow_words;
     let mut shadow = snapshot.then(|| (t.pixel_snapshot_data(), 0));

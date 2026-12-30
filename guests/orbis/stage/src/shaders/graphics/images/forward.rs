@@ -83,6 +83,8 @@ fn local(i: &Inst) -> bool {
             | "V_FMAC_F32"
             | "V_RCP_F32"
             | "V_RSQ_F32"
+            | "V_SIN_F32"
+            | "V_COS_F32"
             | "V_SQRT_F32"
             | "V_LOG_F32"
             | "V_EXP_F32"

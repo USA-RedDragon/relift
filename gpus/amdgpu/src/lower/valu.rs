@@ -13,6 +13,7 @@ pub(super) mod mix;
 mod rsq;
 pub(super) mod sampled_sdwa;
 mod sqrt;
+mod trig;
 
 use super::salu::cmp_op;
 use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
@@ -1694,6 +1695,9 @@ impl Tx {
         }
         if i.name() == "V_RSQ_F32" {
             return self.rsq(i);
+        }
+        if self.gfx_trig && matches!(i.name(), "V_SIN_F32" | "V_COS_F32") {
+            return self.graphics_trig(i);
         }
         if i.name() == "V_COS_F32" {
             return self.cos(i);

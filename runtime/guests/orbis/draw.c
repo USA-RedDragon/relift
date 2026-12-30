@@ -190,6 +190,7 @@ typedef struct draw_job {
     const rlvk_buf *rsq;
     logexp_bank *logexp;
     uint32_t logexp_bytes;
+    bool vertex_trig;
     rlvk_handle sets[2], descriptors, bindings[2];
     rl_pair_job *pair_job;
     draw_texture uploads[];
@@ -1119,7 +1120,8 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         if (i) {
             if (j->logexp)
                 binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = LOGEXP_BINDING, .descriptorCount = 1,
-                    .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
+                    .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                    .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | (j->vertex_trig ? VK_SHADER_STAGE_VERTEX_BIT : 0) };
             for (unsigned slot = 0; slot < j->sampler_count; slot++)
                 binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = image_binding(slot), .descriptorCount = 1,
                     .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
@@ -1321,7 +1323,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     pipeline_key key = {
         .geometry = rectangle ? (programs->rectangle_offset_one ? 3u : 1u + programs->rectangle_param1) : 0, .unorm8 = unorm8,
         .abi = !!programs->abi, .packed = !!j->waves, .shadow = !!programs->fragment_shadow,
-        .logexp_abi = programs->logexp_abi,
+        .logexp_abi = programs->logexp_abi | (programs->vertex_trig ? 256u : 0u),
         .samplers = j->sampler_count, .colors = j->colors, .viewport = vp, .scissor = sc,
         .topology = ia.topology, .restart = ia.primitiveRestartEnable, .discard = rs.rasterizerDiscardEnable,
         .polygon = rs.polygonMode, .provoking = r->provoking_last, .clamp = rs.depthClampEnable,
@@ -5187,6 +5189,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                                        .texture_count = texture_count, .texture_version = snapshot ? snapshot->version : 0,
                                        .shadow_words = snapshot ? snapshot->shadow_words : 0,
                                        .logexp_abi = pair->pixel->logexp_abi,
+                                       .vertex_trig = pair->vertex->logexp_abi == LOGEXP_TRIG_ABI,
+                                       .trig = pair->vertex->trig ? pair->vertex->trig : pair->pixel->trig,
                                        .fragment_shadow = texture_count || pair->pixel->pixel_load_count ? shadow : NULL,
                                        .index_snapshot = indexed_tables ? indices.values : NULL,
                                        .raw_appendix = constant_values, .raw_appendix_bytes = constant_bytes,
@@ -5201,10 +5205,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.vertex = pair->vertex->param_spv;
         modules.vertex_bytes = pair->vertex->param_spv_bytes;
     }
-    bool rsq = ngg && rl_orbis_math_binding(modules.vertex, modules.vertex_bytes);
+    bool rsq = ngg && !modules.vertex_trig && rl_orbis_math_binding(modules.vertex, modules.vertex_bytes);
     if (rsq && (pair->vertex->wave_size != 64 || pair->vertex->rsrc1_mode != 0xc0000))
         return rl_orbis_pm4_fail(p, k, "NGG V_RSQ_F32 launch mode");
-    if ((!ngg && pair->vertex->requirements) || constant_bytes || global.bytes || rsq) {
+    if ((!ngg && pair->vertex->requirements) || constant_bytes || global.bytes || rsq || modules.vertex_trig) {
         if (!(draw_features & RL_DRAW_VK12))
             return rl_orbis_pm4_fail(p, k, "VS requires Vulkan 1.2");
         const uint32_t *spv = modules.vertex;
@@ -5375,6 +5379,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     const rl_orbis_attachment *z = &d->depth.image;
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
+    unsigned math_abi = pair->vertex_trig ? LOGEXP_TRIG_ABI : pair->logexp_abi;
     unsigned textures = pair->texture_count ? pair->texture_count : !!pair->texture;
     bool extended = pair->texture_version == 8;
     if (textures > (extended ? RL_ORBIS_SNAPSHOT_IMAGES : MAX_SAMPLED) || (textures && !pair->texture) ||
@@ -5391,7 +5396,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         if (!pair->abi || p->profile != &rl_orbis_pm4_gfx10 || !p->read || !p->write)
             return rl_orbis_pm4_fail(p, k, "storage draw requires GFX10 graphics ABI and readable writable memory");
         if (atomics && (textures || pair->fragment_shadow || pair->raw_bytes || pair->raw_appendix_bytes ||
-                        pair->global_address || pair->index_snapshot || pair->logexp_abi || pair->packed_wave ||
+                        pair->global_address || pair->index_snapshot || math_abi || pair->packed_wave ||
                         pair->ngg_vertices || pair->depth_only || pair->fragment_store || d->depth.htile.pitch))
             return rl_orbis_pm4_fail(p, k, "pixel atomic has additional draw resources");
         uint32_t format = rl_orbis_pm4_reg(p, 0xA1C5);
@@ -5455,10 +5460,13 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");
     }
     if (!logexp_matches(pair->pixel, pair->pixel_bytes, pair->logexp_abi) ||
-        (pair->logexp_abi && (!pair->abi || p->profile != &rl_orbis_pm4_gfx10)))
+        (pair->vertex_trig && (pair->packed_wave || pair->ngg_vertices ||
+         !logexp_matches(pair->vertex, pair->vertex_bytes, LOGEXP_TRIG_ABI))) ||
+        (math_abi == LOGEXP_TRIG_ABI) != (pair->trig != NULL) ||
+        (math_abi && (!pair->abi || p->profile != &rl_orbis_pm4_gfx10)))
         return rl_orbis_pm4_fail(p, k, "PS LOG/EXP table ABI mismatch");
     const rlvk_buf *rsq = NULL;
-    if (pair->abi && !pair->packed_wave && !pair->ngg_vertices && rl_orbis_math_binding(pair->vertex, pair->vertex_bytes)) {
+    if (pair->abi && !pair->vertex_trig && !pair->packed_wave && !pair->ngg_vertices && rl_orbis_math_binding(pair->vertex, pair->vertex_bytes)) {
         rsq = rl_orbis_rsq_table(v);
         if (!rsq || rsq->size > l->maxStorageBufferRange || l->maxPerStageDescriptorStorageBuffers < 3 ||
             l->maxDescriptorSetStorageBuffers < 5u + !!pair->fragment_shadow)
@@ -5514,11 +5522,11 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties");
     if (!query)
         return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceFormatProperties");
-    if (pair->logexp_abi) {
+    if (math_abi) {
         unsigned buffers = 3u + !!pair->fragment_shadow;
         if (!(draw_features & RL_DRAW_VK12) || !shader_int64)
             return rl_orbis_pm4_fail(p, k, "PS LOG/EXP requires Vulkan 1.2 and shaderInt64");
-        if (l->maxStorageBufferRange < logexp_size(pair->logexp_abi) || l->maxPerStageDescriptorStorageBuffers < buffers ||
+        if (l->maxStorageBufferRange < logexp_size(math_abi) || l->maxPerStageDescriptorStorageBuffers < buffers ||
             l->maxDescriptorSetStorageBuffers < buffers + 2 + !!waves + !!rsq ||
             l->maxPerStageResources < buffers + textures + colors + !!store)
             return rl_orbis_pm4_fail(p, k, "PS LOG/EXP table exceeds Vulkan descriptor limits");
@@ -5816,11 +5824,17 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             }
         }
     }
-    if (pair->logexp_abi) {
-        j->logexp_bytes = logexp_size(pair->logexp_abi);
-        j->logexp = logexp_acquire(v);
+    if (math_abi) {
+        j->vertex_trig = pair->vertex_trig;
+        j->logexp_bytes = logexp_size(math_abi);
+        bool invalid;
+        j->logexp = logexp_acquire(v, pair->trig, &invalid);
         if (!j->logexp) {
             destroy(&j->retired);
+            if (invalid)
+                return rl_orbis_pm4_fail(p, k, "SIN/COS table decode or checksum failed");
+            if (pair->trig)
+                return rl_orbis_pm4_fail(p, k, "SIN/COS table allocation or upload failed");
             return rl_orbis_pm4_fail(p, k, "PS LOG/EXP table allocation or upload failed");
         }
         if (!j->logexp->buffer.buffer || j->logexp->buffer.size < j->logexp_bytes) {

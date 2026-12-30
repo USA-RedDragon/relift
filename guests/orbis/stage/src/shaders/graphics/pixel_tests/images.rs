@@ -231,6 +231,45 @@ fn sampled_wait_after_restore() {
 }
 
 #[test]
+fn sampled_trig_table_abi() {
+    let launch = |ops: &[u32]| {
+        let mut code = CENTER.to_vec();
+        code.splice(15..15, ops.iter().copied());
+        catalog_inputs(&code, 4, [2, 2, 2, 0xc0000, 0, 1])
+    };
+    for ops in [
+        &[0x7e08_6d07][..],
+        &[0x7e08_6b07],
+        &[0x7e08_4f07, 0x7e08_6b04, 0x7e0a_6d07, 0x7e0c_5d07],
+    ] {
+        let c = launch(ops).expect("exact sampled trigonometry");
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        assert_eq!(text.matches(".logexp_abi = 3").count(), 1);
+        let (_, (_, spv)) = c.entries.first_key_value().unwrap();
+        assert_eq!(
+            spv.windows(4)
+                .filter(|w| w[0] == 0x40047 && w[2..] == [33, 2])
+                .count(),
+            1
+        );
+    }
+    for op in [0xd5b5_0004, 0xd5b6_0004] {
+        for pair in [
+            [op | 0x100, 0x107],
+            [op | 0x8000, 0x107],
+            [op, 0x2000_0107],
+            [op, 0x0800_0107],
+        ] {
+            assert!(launch(&pair).is_err());
+        }
+    }
+    for word in [0x7e08_6a00, 0x7e08_6c00] {
+        assert!(launch(&[word]).is_err());
+    }
+}
+
+#[test]
 fn sampled_center_math_table_abi() {
     for (op, abi) in [(39, 1), (42, 0), (51, 0), (37, 1), (46, 2)] {
         let mut code = CENTER.to_vec();

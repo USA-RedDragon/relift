@@ -527,7 +527,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         }
         if (v->depth_format != depth_format)
             continue;
-        if (v->logexp_abi && (!ps || v->logexp_abi > 2))
+        if (v->logexp_abi == 3 ? (!v->trig || (!ps && !ngg)) : (v->trig || (v->logexp_abi && (!ps || v->logexp_abi > 2))))
             issue(pair, "invalid AOT LOG/EXP catalog ABI");
         if (!valid_module(v))
             issue(pair, "invalid AOT module");

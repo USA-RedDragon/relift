@@ -2229,6 +2229,7 @@ TEST_WRAP_LDLIBS_$(ORBIS_TESTS) := -Wl,--wrap=pthread_mutex_lock,--wrap=rl_orbis
     -Wl,--wrap=pthread_mutex_unlock,--wrap=pthread_join,--wrap=rl_orbis_queue_label,--wrap=rl_orbis_agc_write,--wrap=rl_orbis_videoout_reset \
     -Wl,--wrap=fsync,--wrap=write,--wrap=fwrite,--wrap=fputc,--wrap=fclose,--wrap=mkdirat,--wrap=renameat,--wrap=unlinkat
 endif
+$(BUILD)/obj/guests/orbis/tests/test_pm4.o: ../guests/orbis/stage/data/cos-table.zst ../guests/orbis/stage/data/sin-table.zst
 $(BUILD)/obj/guests/orbis/tests/test_compute.o: ../guests/orbis/stage/data/cos-table.zst
 $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS) $(BUILD)/obj/third_party/zstd/zstddeclib.o
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)

@@ -48,6 +48,7 @@ pub const STAGE: Stage = Stage {
 };
 
 const MODULE: &str = "eboot.bin";
+const SIN_ZSTD: &[u8] = include_bytes!("../data/sin-table.zst");
 const COS_ZSTD: &[u8] = include_bytes!("../data/cos-table.zst");
 const COS_DECODER: &str = "third_party/zstd/zstddeclib.c";
 const ATRAC9_SOURCE: &str = "host/atrac9_lib.c";
@@ -487,6 +488,13 @@ const char orbis_hash{i}[] = "{digest:?}";"#
             } else {
                 data.push_str(&blob_c(&format!("orbis_seg{i}"), &file, &s.bytes));
             }
+            blobs += 1;
+            report(Discovery::new(blobs, "data blobs"));
+        }
+        if shaders.has_trig() {
+            let file = "c/orbis-sin-table.zst";
+            write_if_changed(&out.join(file), SIN_ZSTD)?;
+            data.push_str(&blob_c("rl_orbis_sin_table", file, SIN_ZSTD));
             blobs += 1;
             report(Discovery::new(blobs, "data blobs"));
         }

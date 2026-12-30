@@ -374,6 +374,11 @@ fn lower_with_slots(
     }
     t.snapshot_rcp = sampled;
     t.pixel_sqrt = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_SQRT_F32");
+    t.gfx_trig = sampled
+        && graph
+            .nodes
+            .iter()
+            .any(|n| matches!(n.inst.name(), "V_SIN_F32" | "V_COS_F32"));
     t.pixel_rsq = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_RSQ_F32");
     t.flush = true;
     let void = t.m.t_void();

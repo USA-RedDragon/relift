@@ -1343,6 +1343,8 @@ static rlvk_result RLVK_CALL logexp_wait(rlvk_handle device, uint32_t count, con
     return !result && logexp_lost ? RLVK_ERROR_DEVICE_LOST : result;
 }
 
+#include "trig_pixels.inc"
+
 TEST(pm4_gfx10_pixel_logexp_table)
 {
     CHECK(rl_orbis_compute_require());

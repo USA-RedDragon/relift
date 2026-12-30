@@ -1384,6 +1384,36 @@ fn path_stop(body: &[u32]) -> String {
 }
 
 #[test]
+fn ngg_trig_catalog() {
+    let mut code = NGG.to_vec();
+    code.extend([
+        0x7e146b05, 0x7e146d0a, 0x7e146b0a, 0x7e1802f2, 0xf80000d4, 0x00080000, 0xf80008cf,
+        0x0c0a0c0a, 0xbf810000,
+    ]);
+    let catalog = ngg_catalog_mode(&code, 0, 128, 0xc0).expect("exact NGG trigonometry");
+    assert_eq!(catalog.entries.len(), 2);
+    for (_, spv) in catalog.entries.values() {
+        let mut ops = &spv[5..];
+        let mut counts = [0; 2];
+        while let Some(&header) = ops.first() {
+            match header & 65535 {
+                54 => counts[0] += 1,
+                57 => counts[1] += 1,
+                _ => {}
+            }
+            ops = &ops[(header >> 16) as usize..];
+        }
+        assert_eq!(counts, [3, 3]);
+    }
+    let mut text = String::new();
+    catalog.emit(&mut text).unwrap();
+    assert_eq!(text.matches(".logexp_abi = 3").count(), 2);
+    for mode in [0, 0xc1, 0xf0] {
+        assert!(ngg_catalog_mode(&code, 0, 128, mode).is_err());
+    }
+}
+
+#[test]
 fn ngg_rsq_catalog() {
     let mut code = NGG.to_vec();
     code.extend([

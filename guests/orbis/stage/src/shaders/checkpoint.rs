@@ -11,6 +11,7 @@ pub(super) struct Snapshot {
     pub(super) widths: Vec<u8>,
     pub(super) summary: String,
     pub(super) cos: bool,
+    pub(super) trig: bool,
     warnings: Vec<String>,
 }
 
@@ -127,6 +128,7 @@ impl Shaders {
             widths: shaders.width_witness()?,
             summary: shaders.live_summary(),
             cos: shaders.has_cos_table(),
+            trig: shaders.has_trig(),
             warnings: shaders.warnings,
         };
         let mut bytes = vec![0; 32];
