@@ -99,9 +99,24 @@ fn sampled_wave32_coverage() {
     ] {
         let graph = program(&[&prefix, &[REDUCE[0], reduction], &SAMPLE, &tail]);
         assert!(Coverage::prove(&graph, wave).unwrap().needs_kill(9));
-        for op in [reduction ^ 0x800000, quad, quad ^ 0x100] {
+        let wrong = [REDUCE[0], reduction ^ 0x800000];
+        let graph = program(&[&prefix, &wrong, &SAMPLE, &tail]);
+        assert!(Coverage::prove(&graph, wave).is_err());
+        for op in [quad, quad ^ 0x100] {
             let graph = program(&[&prefix, &[REDUCE[0], op], &SAMPLE, &tail]);
-            assert!(Coverage::prove(&graph, wave).is_err());
+            let proof = Coverage::prove(&graph, wave);
+            if wave == WaveSize::Wave32 && op == 0xbe982d6a {
+                assert!(proof.is_err());
+                continue;
+            }
+            let c = proof.unwrap();
+            let step = c.data[5].unwrap();
+            assert!(!step.projected());
+            let span = if op == 0xbe982c6a { 1 } else { 3 };
+            assert_eq!(step.writes(), span << 24);
+            assert_eq!((c.save, c.helpers.end), (0, 8));
+            assert!(!c.needs_kill(9));
+            c.commit(9).unwrap();
         }
         let graph = program(&[&prefix, &[0xbe9f0380], &SAMPLE, &tail]);
         assert_eq!(

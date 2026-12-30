@@ -73,6 +73,28 @@ fn sampled_mask_controls_coordinate() {
     );
 }
 
+#[test]
+fn sampled_packed_quad_observers() {
+    for (wide, quad) in [(false, 0xbe982c6a), (true, 0xbe982d6a), (true, 0xbe982c6a)] {
+        let mut prefix = PREFIX;
+        let mut tail = TAIL;
+        if !wide {
+            prefix[5] = 0xbe9e037e;
+            prefix[6] = 0xbefe097e;
+            tail[3] = 0xbefe031e;
+        }
+        let run = |body: &[u32]| sample_wave(&[&prefix, &tail[..3], body, &tail[3..]], wide);
+        run(&[LT, quad]).expect("unobserved packed result");
+        let saved = quad + (6 << 16);
+        let exec = quad + (102 << 16);
+        assert!(run(&[LT, saved]).is_err(), "saved coverage alias");
+        assert!(run(&[LT, exec]).is_err(), "EXEC alias");
+        let branch = [LT, quad, 0xbf840001, 0x7e080280];
+        assert!(run(&branch).is_err(), "SCC branch");
+        assert!(run(&[LT, quad, 0x7e080218]).is_err(), "s24 to export");
+    }
+}
+
 fn eval(code: &[u32], a: u32, b: u32) -> u32 {
     eval_wave(code, a, b, true, 1)
 }
