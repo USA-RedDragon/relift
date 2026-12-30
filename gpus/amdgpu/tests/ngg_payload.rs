@@ -119,3 +119,32 @@ fn ngg_payload_single_word_misses() {
         assert_eq!(analyze_ngg_paths(&graph(&words), 0), stop, "{at}");
     }
 }
+
+#[test]
+fn ngg_payload_and_destination() {
+    let mut words = guarded_broadcast();
+    words[17] = 0x876b8103;
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    for op in [0x876c8103, 0x877c8103, 0x877d8103, 0x877e8103] {
+        words[17] = op;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+    }
+    let mut words = guarded_broadcast();
+    words.insert(6, 0x876b8103);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+}
+
+#[test]
+fn ngg_payload_vcc_dependencies() {
+    let mut words = guarded_broadcast();
+    words[17] = 0x876b8103;
+    words.insert(18, 0x8715816a);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    words.insert(19, 0xbf800000);
+    for op in [
+        0x8715816b, 0x871581fb, 0x02140f02, 0x50140f02, 0xbf860001, 0xbf870001,
+    ] {
+        words[18] = op;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
+    }
+}

@@ -1,6 +1,28 @@
 use crate::Inst;
 use crate::cfg::{Flow, Graph, vmem_wait_count};
 use crate::lower::salu::F32_INLINE;
+use crate::lower::tx::VCC_LO;
+use crate::table::Kind;
+
+fn reads_vcc(i: &Inst, written: u128) -> bool {
+    if written == 0 {
+        return false;
+    }
+    if matches!(i.name(), "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ") {
+        return true;
+    }
+    i.op().operands.iter().filter(|op| op.input).any(|op| {
+        let base = match (op.field, op.kind, op.field.and_then(|f| i.field(f))) {
+            (_, Kind::Vcc, _) => return true,
+            (Some("SBASE"), _, Some(b)) => 2 * b,
+            (Some("SSRC0" | "SSRC1" | "SRC0" | "SRC1" | "SRC2" | "SOFFSET"), _, Some(r)) => r,
+            _ => return false,
+        };
+        base == 251
+            || (base..base + u32::from(op.bits).div_ceil(32))
+                .any(|r| r < 128 && written & (1 << r) != 0)
+    })
+}
 
 /// A decoded DS access and its unique defining store, indexed by graph node
 /// and wave lane. For stores the two sites coincide. Values are raw bits.
@@ -65,10 +87,15 @@ fn vector(i: &Inst, lane: u32, v: &mut Registers) -> Option<()> {
 /// info (s3 bits 24..27) is zero. Other entry inputs remain unknown.
 pub fn ngg_lds_payload(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
     super::publication(graph)?;
-    trace(graph, vertices)
+    trace(graph, vertices, &mut false)
 }
 
-pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
+pub(super) fn trace(
+    graph: &Graph,
+    vertices: u32,
+    vcc_read: &mut bool,
+) -> Option<Vec<NggLdsAccess>> {
+    let mut vcc = 0u128;
     if !(3..=32).contains(&vertices) || !vertices.is_multiple_of(3) {
         return None;
     }
@@ -98,6 +125,10 @@ pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
         if pending && name != "S_WAITCNT" {
             return None;
         }
+        if reads_vcc(i, vcc) {
+            *vcc_read = true;
+            return None;
+        }
         let dst = word >> 16 & 127;
         match name {
             "S_WAITCNT" if vmem_wait_count(i).is_some() && word & 0x3f00 == 0 => {
@@ -121,12 +152,15 @@ pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
                 load = 15 << base;
                 merged &= load & (1 << 3) == 0;
             }
-            "S_AND_B32" if dst < 106 => {
+            "S_AND_B32" if dst <= VCC_LO + 1 => {
                 if [dst, word & 255, word >> 8 & 255]
                     .into_iter()
                     .any(|r| r < 128 && load & (1 << r) != 0)
                 {
                     return None;
+                }
+                if dst >= VCC_LO {
+                    vcc |= 1 << dst;
                 }
                 merged &= dst != 3;
                 scc = None;

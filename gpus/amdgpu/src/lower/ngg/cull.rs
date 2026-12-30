@@ -94,13 +94,16 @@ pub(super) fn publication(graph: &Graph) -> Option<()> {
 }
 
 pub(super) fn refusal(graph: &Graph) -> &'static str {
+    let mut vcc_read = false;
     if publication(graph).is_none() {
         "NGG LDS/repack unproved"
     } else if (3..=32)
         .step_by(3)
-        .any(|n| payload::trace(graph, n).is_some())
+        .any(|n| payload::trace(graph, n, &mut vcc_read).is_some())
     {
         "NGG LDS launch unproved"
+    } else if vcc_read {
+        "NGG LDS VCC unproved"
     } else {
         "NGG LDS payload unproved"
     }
