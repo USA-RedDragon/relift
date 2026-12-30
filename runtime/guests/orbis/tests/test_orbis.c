@@ -16698,44 +16698,50 @@ TEST(orbis_ps5_agc_create_shader_preserves_bad_headers)
 }
 #endif
 
-#ifndef _WIN32
-static int unmeasured_agc_size(void *arg)
-{
-    return (int)H1((const char *)arg, 3);
-}
-#endif
-
-#ifndef _WIN32
-static int unmeasured_agc_packet_size(void *arg)
-{
-    return (int)H6((const char *)arg, 0, 0, 0, 0, 0, 1);
-}
-#endif
-
-TEST(orbis_ps5_agc_first_frame_reservations)
+TEST(orbis_ps5_agc_fixed_reservation_abi)
 {
     g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
-    const struct { const char *name; unsigned arg, bytes; } sizes[] = {
-        { "sceAgcDcbSetIndexCountGetSize", 3, 8 },
-        { "sceAgcDcbSetUcRegisterDirectGetSize", 0, 12 },
-        { "sceAgcAcbDispatchIndirectGetSize", 0, 16 },
-        { "sceAgcDcbDispatchIndirectGetSize", 0, 12 },
-        { "sceAgcDcbDrawIndirectGetSize", 0, 20 },
-        { "sceAgcDcbSetCxRegistersIndirectGetSize", 0, 20 },
-        { "sceAgcDcbSetShRegistersIndirectGetSize", 0, 20 },
-        { "sceAgcDcbSetUcRegistersIndirectGetSize", 0, 20 },
+    const struct { const char *name; unsigned bytes; } sizes[] = {
+        { "sceAgcDcbSetIndexCountGetSize", 8 },
+        { "sceAgcDcbSetUcRegisterDirectGetSize", 12 },
+        { "sceAgcAcbDispatchIndirectGetSize", 16 },
+        { "sceAgcDcbDispatchIndirectGetSize", 12 },
+        { "sceAgcDcbDrawIndirectGetSize", 20 },
+        { "sceAgcDcbSetCxRegistersIndirectGetSize", 20 },
+        { "sceAgcDcbSetShRegistersIndirectGetSize", 20 },
+        { "sceAgcDcbSetUcRegistersIndirectGetSize", 20 },
+        { "sceAgcDcbDrawIndexIndirectGetSize", 20 },
+        { "sceAgcDcbDmaDataGetSize", 28 },
+        { "sceAgcAcbJumpGetSize", 16 },
+        { "sceAgcDcbJumpGetSize", 16 },
+        { "sceAgcDcbCondExecGetSize", 20 },
+        { "sceAgcDcbRewindGetSize", 8 },
+        { "sceAgcCbQueueEndOfPipeActionGetSize", 32 },
+        { "sceAgcAcbEventWriteGetSize", 8 },
+        { "sceAgcDcbStallCommandBufferParserGetSize", 8 },
     };
     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; ++i) {
         const char *name = sizes[i].name;
-        CHECK_EQ(H1(name, sizes[i].arg), sizes[i].bytes);
         const rl_orbis_hle *entry = rl_orbis_hle_find(table_nid(name));
         CHECK(entry && entry->profiles == RL_ORBIS_HLE_PS5 && entry->library && !strcmp(entry->library, "libSceAgc"));
-#ifndef _WIN32
-        char msg[4096];
-        CHECK_EQ(in_child(unmeasured_agc_packet_size, (void *)name, msg, sizeof msg), 70);
-        CHECK(strstr(msg, name) && strstr(msg, "unmeasured reservation inputs"));
-#endif
+        CHECK_EQ(H0(name), sizes[i].bytes);
+        CHECK_EQ(H6(name, UINT64_MAX, 2, 3, 4, 5, 6), sizes[i].bytes);
+    }
+}
+
+TEST(orbis_ps5_agc_counted_reservation_abi)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const struct { uint64_t count; uint32_t nop, write; } cases[] = {
+        { 0, 0, 16 }, { 1, 4, 20 }, { 2, 8, 24 }, { 3, 12, 28 }, { 4, 16, 32 }, { 8, 32, 48 },
+        { 17, 68, 84 }, { UINT64_C(0xa5a5a5a500000005), 20, 36 },
+        { 0x3ffffffc, 0xfffffff0, 0 }, { 0x40000000, 0, 16 }, { UINT32_MAX, 0xfffffffc, 12 },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        CHECK_EQ(H6("sceAgcCbNopGetSize", cases[i].count, 2, 3, 4, 5, 6), cases[i].nop);
+        CHECK_EQ(H6("sceAgcDcbWriteDataGetSize", cases[i].count, 2, 3, 4, 5, 6), cases[i].write);
     }
 }
 
@@ -16772,50 +16778,6 @@ TEST(orbis_ps5_agc_measured_control_and_indexed_indirect_packets)
         }
     }
 }
-
-TEST(orbis_ps5_agc_measured_reservations)
-{
-    g_c = boot(NULL);
-    CHECK(g_c != NULL);
-    const unsigned words[] = { 0, 1, 2, 4, 8 };
-    for (unsigned i = 0; i < sizeof words / sizeof words[0]; ++i)
-        CHECK_EQ(H1("sceAgcCbNopGetSize", words[i]), 4 * words[i]);
-    CHECK_EQ(H0("sceAgcAcbJumpGetSize"), 16);
-    CHECK_EQ(H0("sceAgcDcbJumpGetSize"), 16);
-    CHECK_EQ(H0("sceAgcDcbCondExecGetSize"), 20);
-    CHECK_EQ(H0("sceAgcDcbRewindGetSize"), 8);
-    CHECK_EQ(H0("sceAgcCbQueueEndOfPipeActionGetSize"), 32);
-#ifndef _WIN32
-    char out[4096];
-    CHECK_EQ(in_child(unmeasured_agc_size, "sceAgcCbNopGetSize", out, sizeof out), 70);
-    CHECK(strstr(out, "sceAgcCbNopGetSize: unmeasured"));
-    CHECK_EQ(in_child(unmeasured_agc_size, "sceAgcDcbJumpGetSize", out, sizeof out), 70);
-    CHECK(strstr(out, "sceAgcDcbJumpGetSize: unmeasured"));
-#endif
-}
-
-#ifndef _WIN32
-TEST(orbis_agc_local_reservations_keep_measured_sizes)
-{
-    const struct { const char *name; int bytes; } cases[] = {
-        { "sceAgcAcbJumpGetSize", 16 },
-        { "sceAgcCbQueueEndOfPipeActionGetSize", 32 },
-        { "sceAgcDcbCondExecGetSize", 20 },
-        { "sceAgcDcbJumpGetSize", 16 },
-        { "sceAgcDcbRewindGetSize", 8 },
-    };
-    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
-        char out[4096];
-        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcAcbJumpGetSizeOther", 1), 0);
-        CHECK_EQ(in_child(unmeasured_agc_size, (void *)cases[i].name, out, sizeof out), 70);
-        CHECK(strstr(out, "unmeasured reservation inputs") != NULL);
-        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", cases[i].name, 1), 0);
-        CHECK_EQ(in_child(unmeasured_agc_size, (void *)cases[i].name, out, sizeof out), cases[i].bytes);
-        CHECK(strstr(out, "independence of reservation inputs") != NULL);
-    }
-    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
-}
-#endif
 
 #ifndef _WIN32
 static int agc_nop_four(void *unused)

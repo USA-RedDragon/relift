@@ -1,0 +1,18 @@
+# PS5 AGC packet reservations
+
+The size exports return **bytes**, not dwords. A probe that filled six integer registers does not make those registers arguments. The [public declarations](https://github.com/OpenAGC/OpenAGC/blob/3c7e8072f0d7684e930454794fd5c02056946d73/include/agcdriver.h) give 17 parameterless queries and two queries with one `uint32_t` count in this group. None takes a command buffer, follows a guest pointer, checks queue capacity or reports allocation errors.
+
+`orbis_ps5_agc_fixed_reservation_abi` checks both clean and nonzero argument registers. The independent sizes come from [OpenAGC's packet helpers](https://github.com/OpenAGC/OpenAGC/blob/3c7e8072f0d7684e930454794fd5c02056946d73/src/game_compat.c#L2848-L3033) and [queue end-of-pipe size](https://github.com/OpenAGC/OpenAGC/blob/3c7e8072f0d7684e930454794fd5c02056946d73/src/cb_builders.c#L794-L799):
+
+| Bytes | `sceAgc…GetSize` |
+| ---: | --- |
+| 8 | `DcbSetIndexCount`, `DcbRewind`, `AcbEventWrite`, `DcbStallCommandBufferParser` |
+| 12 | `DcbSetUcRegisterDirect`, `DcbDispatchIndirect` |
+| 16 | `AcbDispatchIndirect`, `AcbJump`, `DcbJump` |
+| 20 | `DcbDrawIndirect`, `DcbSetCxRegistersIndirect`, `DcbSetShRegistersIndirect`, `DcbSetUcRegistersIndirect`, `DcbDrawIndexIndirect`, `DcbCondExec` |
+| 28 | `DcbDmaData` |
+| 32 | `CbQueueEndOfPipeAction` |
+
+`orbis_ps5_agc_counted_reservation_abi` checks `CbNop` (four bytes per word) and `DcbWriteData` (four more header words), including zero, high register bits and wrapping at 32 bits. These arithmetic results are not permission to emit a packet of that size. The corresponding builders retain their own limits.
+
+The [obSCEne hardware log](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261013-172400.log) independently records size and packet measurements, including index count (23521–23537), write data (24878–24880) and parser stall (25014–25030). These observations alone do not prove arity or wraparound. No claim is made for either `AcquireMemGetSize` query: the public implementation distinguishes 32 and 64 bytes by packet mode.
