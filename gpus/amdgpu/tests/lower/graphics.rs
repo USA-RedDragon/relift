@@ -883,6 +883,32 @@ fn ps5_pixel_discards_before_mrt_exports_with_vm_on_the_first_target() {
 }
 
 #[test]
+fn ps5_discard_snapshot_validates_mrt_masks_and_targets() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
+
+    let words = [
+        0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080204, 0x7e0002ff, 0x38003c00, 0x7e0202ff,
+        0x3c003400, 0x7e0402ff, 0x3e800000, 0x7c2208f0, 0xbf880005, 0xf800140f, 0x0100, 0xf8000811,
+        2, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let mut o = Options::graphics(Stage::Pixel, 2, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.color_format = 0x14;
+    let lower =
+        |code: &[u32]| lower_pixel_discard_snapshot(&Isa::Ps5.decode_all(code).unwrap(), &o);
+    let spv = lower(&words).expect("snapshot MRT export set");
+    spirv_val(&spv);
+    assert!(spv[5..].contains(&0x0001_00fc));
+    for (index, bit) in [(12, 12), (12, 11), (14, 4), (14, 11), (14, 12), (14, 1)] {
+        let mut bad = words;
+        bad[index] ^= 1 << bit;
+        assert!(lower(&bad).is_err(), "word {index}, bit {bit}");
+    }
+}
+
+#[test]
 fn ps5_pixel_discard_rejects_uninitialized_compare_operand() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 

@@ -738,7 +738,7 @@ pub fn lower_pixel_discard(p: &[Inst], options: &Options) -> Result<Vec<u32>, Lo
     tx::lower_pixel_discard(p, options)
 }
 
-pub use tx::discard::{DiscardSnapshotGuard, pixel_discard_snapshot_guard};
+pub use tx::discard::{DiscardSnapshotGuard, mrt_exports, pixel_discard_snapshot_guard};
 
 pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
     if options.stage != Stage::Pixel
@@ -748,7 +748,7 @@ pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec
         || options.float_mode != 0xc0
         || options.ieee
         || options.ps_input_addr != 0
-        || options.color_format != 9
+        || options.color_format != 9 && options.color_format >> 4 == 0
         || options.user_sgprs > 32
     {
         return Err(LowerError::Unsupported(

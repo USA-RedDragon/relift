@@ -387,6 +387,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     bool exact_discard = base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD;
     exact_discard |= (ps & ~RL_ORBIS_PS_2D_ARRAY) == RL_ORBIS_PS_DISCARD_GRAD;
     exact_discard |= ps == RL_ORBIS_PS_DISCARD_LOD;
+    exact_discard |= pair->pixel->pixel_load_count && ps == (RL_ORBIS_PS_MRT | RL_ORBIS_PS_DISCARD |
+                                                           RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_DX10_CLAMP);
     bool vrs_checked = false;
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {

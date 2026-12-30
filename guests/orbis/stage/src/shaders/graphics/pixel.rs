@@ -7,39 +7,7 @@ pub(super) mod buffered;
 pub(super) mod multiplier;
 pub(super) mod planes;
 
-pub(super) fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
-    let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
-    if count < 2 || exports.len() != count {
-        return Err("MRT export count".into());
-    }
-    let mut channels = 0;
-    for (index, export) in exports.iter().enumerate() {
-        if export.name() != "EXP"
-            || export.field("TGT") != Some(index as u32)
-            || export.field("VM") != Some(u32::from(index == 0))
-            || export.field("DONE") != Some(u32::from(index + 1 == count))
-        {
-            return Err("expected consecutive MRT exports with VM first and DONE last".into());
-        }
-        let format = colour >> (4 * index) & 15;
-        let mask = export.raw[0] & 15;
-        if !match format {
-            4 | 7 if colour == 0x74 => mask == 3,
-            4 => matches!(mask, 3 | 15),
-            1 => mask == 1,
-            _ => return Err("SPI_SHADER_COL_FORMAT".into()),
-        } {
-            return Err("EXP channel mask".into());
-        }
-        if export.field("COMPR") != Some(u32::from(format != 1)) {
-            return Err(
-                "EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into(),
-            );
-        }
-        channels |= mask << (4 * index);
-    }
-    Ok(channels)
-}
+pub(super) use relift_gpu_amdgpu::lower::mrt_exports;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Value {

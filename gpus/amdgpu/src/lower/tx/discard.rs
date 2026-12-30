@@ -59,6 +59,40 @@ fn null_tail(p: &[Inst]) -> Option<usize> {
     }
 }
 
+pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
+    let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
+    if count < 2 || exports.len() != count {
+        return Err("MRT export count".into());
+    }
+    let mut channels = 0;
+    for (index, export) in exports.iter().enumerate() {
+        if export.name() != "EXP"
+            || export.field("TGT") != Some(index as u32)
+            || export.field("VM") != Some(u32::from(index == 0))
+            || export.field("DONE") != Some(u32::from(index + 1 == count))
+        {
+            return Err("expected consecutive MRT exports with VM first and DONE last".into());
+        }
+        let format = colour >> (4 * index) & 15;
+        let mask = export.raw[0] & 15;
+        if !match format {
+            4 | 7 if colour == 0x74 => mask == 3,
+            4 => matches!(mask, 3 | 15),
+            1 => mask == 1,
+            _ => return Err("SPI_SHADER_COL_FORMAT".into()),
+        } {
+            return Err("EXP channel mask".into());
+        }
+        if export.field("COMPR") != Some(u32::from(format != 1)) {
+            return Err(
+                "EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into(),
+            );
+        }
+        channels |= mask << (4 * index);
+    }
+    Ok(channels)
+}
+
 pub struct DiscardSnapshotGuard {
     pub branch: usize,
     pub join: usize,
@@ -512,7 +546,9 @@ impl<'a> Plan<'a> {
             .rposition(|i| i.name() != "EXP")
             .map_or(0, |n| n + 1);
         let exports = &p[first_export..end];
-        if snapshot
+        if snapshot && options.color_format >> 4 != 0 {
+            mrt_exports(exports, options.color_format).map_err(LowerError::Unsupported)?;
+        } else if snapshot
             && !matches!(exports, [i] if i.field("TGT") == Some(0)
                 && i.field("EN") == Some(15) && i.field("COMPR") == Some(0))
         {
