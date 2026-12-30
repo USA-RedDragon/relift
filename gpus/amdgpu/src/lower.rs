@@ -153,6 +153,8 @@ pub struct Options {
     pub combined_sampler: bool,
     /// PS5 ATTR0 P0 from a flat input at location zero. Requires first provoking vertex.
     pub flat_param0: bool,
+    pub ngg_pos0_only: bool,
+    pub ngg_clip_mask: u8,
 }
 
 impl Options {
@@ -174,6 +176,8 @@ impl Options {
             color_format: 0,
             combined_sampler: false,
             flat_param0: false,
+            ngg_pos0_only: false,
+            ngg_clip_mask: 0,
         }
     }
 

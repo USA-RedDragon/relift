@@ -115,6 +115,9 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
 {
     bool param = (flags & RL_ORBIS_GS_PARAM0) != 0;
     unsigned extra = (flags & RL_ORBIS_GS_EXTRA_PARAMS) >> 8;
+    bool pos0_only = (flags & RL_ORBIS_GS_POS0_ONLY) != 0;
+    if (pos0_only && (param || !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH)))
+        issue(pair, "NGG position-only requirements");
     if (extra && (!param || !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH)))
         issue(pair, "NGG additional parameter requirements");
     vertex_inputs(p, pair);
@@ -129,7 +132,11 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
     if (group >> 20)
         issue(pair, "GE_CNTL reserved bits");
     uint32_t out = rl_orbis_pm4_reg(p, 0xA207);
-    if (out & 0xFF)
+    unsigned clip_count = (flags & RL_ORBIS_GS_CLIP_COUNT) >> 13;
+    if (clip_count > 4 || (clip_count && (pos0_only || (flags & RL_ORBIS_VS_USER_ROUTE) ||
+        !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH))))
+        issue(pair, "NGG clip distance requirements");
+    if ((out & 0xFF) != (1u << clip_count) - 1)
         issue(pair, "PA_CL_VS_OUT_CNTL.CLIP_DIST_ENA");
     if (out & 0xFF00)
         issue(pair, "PA_CL_VS_OUT_CNTL.CULL_DIST_ENA");
@@ -138,7 +145,7 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         "USE_VTX_KILL_FLAG", "VS_OUT_MISC_VEC_ENA", "VS_OUT_CCDIST0_VEC_ENA", "VS_OUT_CCDIST1_VEC_ENA",
         "VS_OUT_MISC_SIDE_BUS_ENA", "USE_VTX_GS_CUT_FLAG", "USE_VTX_SHD_OBJPRIM_ID", "USE_VTX_LINE_WIDTH",
     };
-    uint32_t expected = param ? 0 : 0x01240000;
+    uint32_t expected = clip_count ? 0x00400000 : param || pos0_only ? 0 : 0x01240000;
     if (flags & RL_ORBIS_VS_USER_ROUTE) {
         unsigned kind = (flags & RL_ORBIS_VS_CONSTANT_POS) >> 16;
         if (kind < 3 || kind > 5 || (flags & 0x7F00FFFF) != RL_ORBIS_GS_VERTEX_PASSTHROUGH)
@@ -155,7 +162,7 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         issue(pair, "PA_CL_VS_OUT_CNTL reserved bits");
     if (rl_orbis_pm4_reg(p, 0xA1B1) != (param ? 2 * extra : 0x80))
         issue(pair, "SPI_VS_OUT_CONFIG");
-    if (rl_orbis_pm4_reg(p, 0xA1C3) != (param ? 4 : 0x44))
+    if (rl_orbis_pm4_reg(p, 0xA1C3) != (!clip_count && (param || pos0_only) ? 4 : 0x44))
         issue(pair, "SPI_SHADER_POS_FORMAT");
     if (rl_orbis_pm4_reg(p, 0xA1C2) != 1)
         issue(pair, "SPI_SHADER_IDX_FORMAT");

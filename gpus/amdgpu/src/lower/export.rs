@@ -249,18 +249,25 @@ impl Tx {
         let exec = self.sreg(EXEC_LO);
         if !self.kat {
             if tgt == 12
-                && let Some((reg, cull)) = self.distance
+                && let Some(distance) = self.distance
             {
                 let f = self.m.t_f32();
-                let arr = self.m.t_array(f, 1);
-                let output = self.io_var(STORAGE_OUTPUT, arr, None, Some(if cull { 4 } else { 3 }));
+                let arr = self.m.t_array(f, distance.count);
+                let output = self.io_var(
+                    STORAGE_OUTPUT,
+                    arr,
+                    None,
+                    Some(if distance.cull { 4 } else { 3 }),
+                );
                 let pt = self.m.t_ptr(STORAGE_OUTPUT, f);
-                let zero = self.cu(0);
+                let indices: Vec<_> = (0..distance.count).map(|index| self.cu(index)).collect();
                 self.lanes(exec, |t, lane| {
-                    let bits = t.vreg(u32::from(reg), lane);
-                    let value = t.m.emit(op::BITCAST, f, &[bits]);
-                    let ptr = t.m.emit(op::ACCESS_CHAIN, pt, &[output, zero]);
-                    t.m.emit_void(op::STORE, &[ptr, value]);
+                    for (reg, index) in distance.regs.into_iter().zip(indices.iter().copied()) {
+                        let bits = t.vreg(u32::from(reg), lane);
+                        let value = t.m.emit(op::BITCAST, f, &[bits]);
+                        let ptr = t.m.emit(op::ACCESS_CHAIN, pt, &[output, index]);
+                        t.m.emit_void(op::STORE, &[ptr, value]);
+                    }
                     Ok(())
                 })?;
             }

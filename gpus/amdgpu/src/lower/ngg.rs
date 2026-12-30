@@ -246,6 +246,7 @@ pub(super) fn lower(
     let mut suffix = 0;
     let mut exported = false;
     let mut parameters = 0u32;
+    let mut clip = None;
     let mut reads = raw::Reads::default();
     let mut skip = 0;
     let users = packed.map_or(o.user_sgprs, |count| 6 * count);
@@ -430,16 +431,65 @@ pub(super) fn lower(
             }
             "EXP"
                 if i.raw[0] == 0xf80000d4
+                    && o.ngg_clip_mask == 0
                     && i.raw[1] >> 16 & 255 == 8
                     && wave.vertices
                     && o.user_sgprs == 0
+                    && !o.ngg_pos0_only
                     && !wave.layer
                     && !wave.position =>
             {
                 wave.layer = true
             }
             "EXP"
+                if o.ngg_clip_mask != 0
+                    && wave.vertices
+                    && !wave.position
+                    && matches!(i.field("TGT"), Some(12 | 13)) =>
+            {
+                let Some(j) = p.get(n + 1).filter(|j| j.name() == "EXP") else {
+                    return unsupported(
+                        i,
+                        "NGG POS1 requires adjacent position exports under vertex EXEC",
+                    );
+                };
+                let pos_first = i.field("TGT") == Some(12);
+                let (pos, dist) = if pos_first { (i, j) } else { (j, i) };
+                let mask = u32::from(o.ngg_clip_mask);
+                if !matches!(mask, 1 | 3 | 7 | 15)
+                    || pos.raw[0] != 0xf80000cf | (u32::from(!pos_first) << 11)
+                    || dist.raw[0] != 0xf80000d0 | mask | (u32::from(pos_first) << 11)
+                {
+                    return unsupported(i, "NGG POS1 export mask or format disagrees with launch");
+                }
+                let regs = dist.raw[1].to_le_bytes();
+                let count = mask.count_ones() as usize;
+                if pos.raw[1]
+                    .to_le_bytes()
+                    .iter()
+                    .chain(&regs[..count])
+                    .any(|&r| !defined[r as usize])
+                {
+                    return unsupported(i, "NGG POS0 or POS1 reads an undefined VGPR");
+                }
+                reads.check_export(pos)?;
+                reads.check_export(dist)?;
+                clip = Some(tx::Distance {
+                    regs,
+                    count: count as u32,
+                    cull: false,
+                });
+                vertex.push(
+                    Isa::Ps5
+                        .decode(&[0xf80008cf, pos.raw[1]])
+                        .expect("full POS0 DONE"),
+                );
+                wave.position = true;
+                skip = n + 2;
+            }
+            "EXP"
                 if i.raw[0] == 0xf80008cf
+                    && o.ngg_clip_mask == 0
                     && wave.vertices
                     && !wave.position
                     && i.raw[1].to_le_bytes().iter().all(|&s| defined[s as usize]) =>
@@ -489,7 +539,9 @@ pub(super) fn lower(
                 if n + 1 == p.len()
                     && exported
                     && wave.position
-                    && (wave.layer != (parameters != 0)) =>
+                    && (clip.is_some()
+                        || o.ngg_pos0_only && !wave.layer && parameters == 0
+                        || !o.ngg_pos0_only && wave.layer != (parameters != 0)) =>
             {
                 if parameters.trailing_ones() != parameters.count_ones() {
                     return unsupported(i, "NGG sparse parameter targets");
@@ -498,7 +550,9 @@ pub(super) fn lower(
                     return unsupported(i, "NGG rectangle requires PARAM0 XYZW and PARAM1 XY");
                 }
                 vertex.push(*i);
-                if o.user_sgprs != 0 && (!reads.ready() || parameters == 0) {
+                if o.user_sgprs != 0
+                    && (!reads.ready() || parameters == 0 && !o.ngg_pos0_only && clip.is_none())
+                {
                     return unsupported(i, "NGG incomplete raw read or parameter");
                 }
                 let body = &vertex[suffix..];
@@ -530,14 +584,28 @@ pub(super) fn lower(
                 if global && xy {
                     return unsupported(i, "NGG GLOBAL rectangle parameters");
                 }
-                let spv = match (constants != 0, xy) {
-                    (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),
-                    (false, _) if packed_arithmetic => {
-                        tx::lower_packed_arithmetic(&vertex, &vertex_options, xy)
+                let spv = if let Some(distance) = clip {
+                    if packed_arithmetic {
+                        return unsupported(i, "NGG POS1 with packed arithmetic");
                     }
-                    (false, false) => tx::lower(&vertex, &vertex_options),
-                    (false, true) => tx::lower_param1_xy(&vertex, &vertex_options),
-                    (true, _) => tx::lower_matrix(&vertex, &vertex_options, xy),
+                    tx::lower_ngg_clip(
+                        &vertex,
+                        &vertex_options,
+                        distance,
+                        global,
+                        constants != 0,
+                        xy,
+                    )
+                } else {
+                    match (constants != 0, xy) {
+                        (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),
+                        (false, _) if packed_arithmetic => {
+                            tx::lower_packed_arithmetic(&vertex, &vertex_options, xy)
+                        }
+                        (false, false) => tx::lower(&vertex, &vertex_options),
+                        (false, true) => tx::lower_param1_xy(&vertex, &vertex_options),
+                        (true, _) => tx::lower_matrix(&vertex, &vertex_options, xy),
+                    }
                 }?;
                 return Ok((spv, reads.window));
             }

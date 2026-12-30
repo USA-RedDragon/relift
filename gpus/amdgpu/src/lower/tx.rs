@@ -130,7 +130,7 @@ pub(super) struct Tx {
     pub(super) discard: bool,
     pub flat_param0: bool,
     pub flat_params: u32,
-    pub distance: Option<(u8, bool)>,
+    pub distance: Option<Distance>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
     pub(super) pixel_sqrt: bool,
@@ -1648,8 +1648,8 @@ impl Tx {
                 inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode]);
             }
         }
-        if let Some((_, cull)) = self.distance {
-            caps.push(if cull { 33 } else { 32 });
+        if let Some(distance) = self.distance {
+            caps.push(if distance.cull { 33 } else { 32 });
         }
         if self.barycentric {
             caps.push(CAP_BARYCENTRIC);
@@ -2379,7 +2379,41 @@ pub fn lower_ps5_distance(p: &[Inst], o: &Options, reg: u8, cull: bool) -> Res<V
         ));
     }
     check_vertex_exports(p)?;
-    translate(p, o, Variant::Distance(reg, cull))
+    let distance = Distance {
+        regs: [reg, 0, 0, 0],
+        count: 1,
+        cull,
+    };
+    translate_with_distance(p, o, Variant::Default, Some(distance)).map(|(words, _)| words)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Distance {
+    pub regs: [u8; 4],
+    pub count: u32,
+    pub cull: bool,
+}
+
+pub(super) fn lower_ngg_clip(
+    p: &[Inst],
+    o: &Options,
+    distance: Distance,
+    global: bool,
+    matrix: bool,
+    xy: bool,
+) -> Res<Vec<u32>> {
+    if global && (matrix || xy) {
+        return Err(LowerError::Unsupported(
+            "NGG POS1 GLOBAL output or matrix combination".into(),
+        ));
+    }
+    let variant = match (global, matrix, xy) {
+        (true, _, _) => Variant::GlobalRows,
+        (_, true, _) => Variant::Matrix(xy),
+        (_, _, true) => Variant::Param1Xy,
+        _ => Variant::Default,
+    };
+    translate_with_distance(p, o, variant, Some(distance)).map(|(words, _)| words)
 }
 
 pub fn lower_mixed_center(p: &[Inst], o: &Options, flat: u32) -> Res<Vec<u32>> {
@@ -2419,7 +2453,6 @@ pub fn lower_mixed_center(p: &[Inst], o: &Options, flat: u32) -> Res<Vec<u32>> {
 enum Variant {
     MixedCenter(u32),
     GlobalRows,
-    Distance(u8, bool),
     Default,
     Param1Xy,
     Matrix(bool),
@@ -2477,6 +2510,15 @@ fn pixel_branch_conversions(p: &[Inst], o: &Options) -> bool {
 }
 
 fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u32>, u32)> {
+    translate_with_distance(p, o, variant, None)
+}
+
+fn translate_with_distance(
+    p: &[Inst],
+    o: &Options,
+    variant: Variant,
+    distance: Option<Distance>,
+) -> Res<(Vec<u32>, u32)> {
     let packed = matches!(variant, Variant::VertexBatch { .. });
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point | Variant::PositionSnapshot);
@@ -2694,9 +2736,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     }
     t.projected_masks = projected;
     t.position_discard = position_discard;
-    if let Variant::Distance(reg, cull) = variant {
-        t.distance = Some((reg, cull));
-    }
+    t.distance = distance;
     t.param1_xy = matches!(
         variant,
         Variant::Param1Xy | Variant::Matrix(true) | Variant::PackedArithmetic(true)

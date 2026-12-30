@@ -329,6 +329,7 @@ typedef struct rl_orbis_indirect {
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0
 #define RL_ORBIS_GS_RAW_BUFFER 4u
 #define RL_ORBIS_GS_PARAM0_ZW 8u
+#define RL_ORBIS_GS_POS0_ONLY 32u
 #define RL_ORBIS_VS_PACKED 16u
 #define RL_ORBIS_VS_IMAGE 32u
 #define RL_ORBIS_VS_PARAM1 64u
@@ -341,6 +342,7 @@ typedef struct rl_orbis_indirect {
 /** @brief POS1.z comes from the draw user SGPR indexed in bits 19..23. */
 #define RL_ORBIS_VS_USER_ROUTE 0x80000000u
 #define RL_ORBIS_GS_EXTRA_PARAMS 0x1F00u
+#define RL_ORBIS_GS_CLIP_COUNT 0xE000u
 
 /** @brief Version 1: one to four indexed fetches. For N fetches, the packed ABI holds N V#s,
  * N vertex/instance selectors and N scalar byte offsets. The shader key retains the declared user count.

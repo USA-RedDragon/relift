@@ -2906,7 +2906,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     }
     bool ngg = (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) != 0;
     rl_orbis_pm4_draw routed;
-    if (!error && pair->vertex && (ngg ? !(pair->vertex->requirements & RL_ORBIS_GS_PARAM0) :
+    if (!error && pair->vertex && (ngg ? !(pair->vertex->requirements & (RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_POS0_ONLY | RL_ORBIS_GS_CLIP_COUNT)) :
                                    (pair->vertex->requirements & RL_ORBIS_VS_CONSTANT_POS) != 0)) {
         uint32_t flags = pair->vertex->requirements;
         unsigned layer = (flags & RL_ORBIS_VS_LAYER) >> 19, vp = (flags & RL_ORBIS_VS_VIEWPORT) >> 27;
@@ -2949,6 +2949,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         (RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_QUAD_CONTROL)) ||
         ((pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) && !ordered_strip)))
         rl_orbis_pm4_fail(p, k, "NGG triangle strip per-vertex pixel parameter order is unproved");
+    if (ngg && d->primitive == RL_ORBIS_PRIM_RECTANGLES && !error && (pair->vertex->requirements & RL_ORBIS_GS_CLIP_COUNT))
+        return rl_orbis_pm4_fail(p, k, "NGG rectangle clip distance forwarding is unsupported");
     if (d->primitive == RL_ORBIS_PRIM_RECTANGLES && !error &&
         (!independent || !(pair->pixel->requirements & RL_ORBIS_PS_PERSP_PARAM0) ||
          (pair->pixel->requirements & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_LAST_EXTRA_PARAM)) ||
@@ -2964,7 +2966,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         if ((flags & RL_ORBIS_GS_RAW_BUFFER) && !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH))
             rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER needs passthrough");
         if (flags & ~(RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW | RL_ORBIS_GS_RAW_BUFFER |
-                      RL_ORBIS_GS_EXTRA_PARAMS))
+                      RL_ORBIS_GS_EXTRA_PARAMS | RL_ORBIS_GS_POS0_ONLY | RL_ORBIS_GS_CLIP_COUNT))
             rl_orbis_pm4_fail(p, k, "unsupported NGG requirements %#x", flags);
         if (!flags && d->count != 3)
             rl_orbis_pm4_fail(p, k, "NGG single triangle requires three vertices");
@@ -3339,6 +3341,15 @@ static bool depth_compare_format(const rlvk_dev *v, VkFormat fmt)
     return (flags.optimalTilingFeatures & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT) != 0;
 }
 
+const char *rl_orbis_ngg_clip_stop(unsigned count, bool feature, uint32_t limit)
+{
+    if (count && !feature)
+        return "NGG POS1 requires shaderClipDistance";
+    if (count > limit)
+        return "NGG POS1 exceeds maxClipDistances";
+    return NULL;
+}
+
 static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
@@ -3391,6 +3402,13 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     if (d->depth.bounds && (d->depth.write || d->depth.stencil_write) && broken_bounds_writes)
         return rl_orbis_pm4_fail(p, k, "unsupported llvmpipe depth bounds writes");
     const VkPhysicalDeviceLimits *l = &props.limits;
+    if (pair->abi && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13))) {
+        uint32_t clip = rl_orbis_pm4_reg(p, 0xA207) & 0xFu;
+        unsigned count = clip == 15 ? 4u : clip == 7 ? 3u : clip == 3 ? 2u : clip == 1 ? 1u : 0u;
+        const char *stop = rl_orbis_ngg_clip_stop(count, clip_distance, l->maxClipDistances);
+        if (stop)
+            return rl_orbis_pm4_fail(p, k, "%s", stop);
+    }
     if (pair->texture && pair->texture->anisotropy > 1 &&
         (!sampler_anisotropy || pair->texture->anisotropy > l->maxSamplerAnisotropy))
         return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");

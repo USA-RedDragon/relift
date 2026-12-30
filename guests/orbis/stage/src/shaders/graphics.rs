@@ -610,14 +610,39 @@ impl Catalog {
             let parameter = program
                 .iter()
                 .find(|i| i.name() == "EXP" && i.field("TGT") == Some(32));
-            let user_route =
-                parameter.is_none() && sh.get(&0x8b).is_some_and(|r| r & 0x0800003e != 0);
-            let (config, position, control, flags) = match parameter {
+            let output_control = *ctx.get(&0x207).ok_or("NGG PA_CL_VS_OUT_CNTL")?;
+            if output_control & 0xff00 != 0 {
+                return Err("NGG PA_CL_VS_OUT_CNTL.CULL_DIST_ENA".into());
+            }
+            let clip_mask = if output_control & 0xc000ff != 0 {
+                if output_control & !0x40000f != 0 {
+                    return Err("NGG PA_CL_VS_OUT_CNTL unsupported distance or misc outputs".into());
+                }
+                let mask = output_control as u8;
+                if output_control & 0x400000 == 0 || !matches!(mask, 1 | 3 | 7 | 15) {
+                    return Err("NGG PA_CL_VS_OUT_CNTL.CLIP_DIST_ENA".into());
+                }
+                mask
+            } else {
+                0
+            };
+            let pos0_only = parameter.is_none() && clip_mask == 0 && ctx.get(&0x1c3) == Some(&4);
+            let user_route = clip_mask == 0
+                && !pos0_only
+                && parameter.is_none()
+                && sh.get(&0x8b).is_some_and(|r| r & 0x0800003e != 0);
+            let (config, mut position, mut control, mut flags) = match parameter {
+                None if pos0_only => (0x80, 4, 0, 1 << 5),
                 None if user_route => (0x80, 0x44, *ctx.get(&0x207).ok_or("NGG route control")?, 0),
                 Some(i) if i.field("EN") == Some(15) => (0, 4, 0, PARAM0 | PARAM0_ZW),
                 Some(_) => (0, 4, 0, PARAM0),
                 None => (0x80, 0x44, 0x1240000, 0),
             };
+            if clip_mask != 0 {
+                position = 0x44;
+                control = output_control;
+                flags |= clip_mask.count_ones() << 13;
+            }
             let extra = program
                 .iter()
                 .filter(|i| i.name() == "EXP" && matches!(i.field("TGT"), Some(33..=63)))
@@ -648,6 +673,8 @@ impl Catalog {
             const VERTEX_PASSTHROUGH: u32 = 1;
             const RAW_BUFFER: u32 = 4;
             let mut options = Options::graphics(Stage::Geometry, inputs, 0);
+            options.ngg_pos0_only = pos0_only;
+            options.ngg_clip_mask = clip_mask;
             let mut tables = None;
             let normalized = if program.iter().any(|i| i.name() == "S_LOAD_DWORDX4")
                 && program
@@ -679,6 +706,9 @@ impl Catalog {
             let packed = tables.map(|table| table.count);
             let constants = tables.filter(|table| table.constants != 0);
             let global = tables.is_some_and(|table| table.global.is_some());
+            if clip_mask != 0 && global && constants.is_some() {
+                return Err("NGG POS1 GLOBAL and matrix constants cannot be combined".into());
+            }
             if packed.is_some() {
                 options.float_mode = (mode >> 12) as u8;
                 if !global {

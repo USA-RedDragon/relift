@@ -1644,7 +1644,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT, SUBMIT_NGG_POSITION };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1726,6 +1726,21 @@ static void perspective_fixture_stop(const char *kind, const char *text)
         if (color[i] != 0x55555555u)
             return;
     fprintf(stderr, "%s capability stop with unchanged target and fence: %s\n", perspective_fixture((unsigned)rl_orbis_ld64(DATA + 0x4C)), dev->name);
+}
+
+static void ngg_clip_fixture_stop(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-pm4") ||
+        (!strstr(text, "NGG POS1 requires shaderClipDistance") && !strstr(text, "NGG POS1 exceeds maxClipDistances")))
+        return;
+    uint8_t color[4096], depth[4096];
+    if (!rl_orbis_read(DATA + 0x1000, color, sizeof color) || !rl_orbis_read(DATA + 0x7000, depth, sizeof depth) ||
+        rl_orbis_ld64(FENCE))
+        return;
+    for (unsigned i = 0; i < sizeof color; i++)
+        if (color[i] != 0x5a || depth[i] != 0x6b)
+            return;
+    fprintf(stderr, "NGG POS1 capability stop with unchanged color, depth and fence\n");
 }
 
 static void anisotropy_fixture_stop(const char *kind, const char *text)
@@ -1817,6 +1832,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     if (rl_ld32(mem, DATA + 0x7C))
         rl_orbis_set_stop_hook(anisotropy_fixture_stop);
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
+    if (submit_kind == SUBMIT_NGG_POSITION && rl_ld32(mem, DATA + 0x6C)) {
+        memset(mem + DATA + 0x1000, 0x5a, 4096);
+        memset(mem + DATA + 0x7000, 0x6b, 4096);
+        rl_orbis_set_stop_hook(ngg_clip_fixture_stop);
+    }
     const char *perspective_test = perspective_fixture(submit_kind);
     if (perspective_test)
         rl_orbis_set_stop_hook(perspective_fixture_stop);
@@ -1871,6 +1891,19 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                             fprintf(stderr, "FP16 MRT %u %u,%u: %08x != %08x\n", i - 1, x, y, got, want);
                             done = false;
                         }
+                    }
+                    continue;
+                }
+                if (kind == SUBMIT_NGG_POSITION) {
+                    unsigned planes = rl_ld32(mem, DATA + 0x64);
+                    bool covered = x < 16 && (!planes || x >= 8) && (planes < 2 || y >= 8);
+                    uint32_t color = covered ? 0xFFFF00FFu : 0;
+                    uint32_t depth = covered ? 0x3F000000u : 0;
+                    uint32_t actual = rl_ld32(mem, DATA + 0x7000 + off);
+                    if ((value != color || actual != depth) && done) {
+                        fprintf(stderr, "NGG position %u,%u: color %08x != %08x or depth %08x != %08x\n",
+                                x, y, value, color, actual, depth);
+                        done = false;
                     }
                     continue;
                 }
@@ -5123,6 +5156,7 @@ static void check_perspective_result(int rc, const char *out, const char *draw)
 enum graphics_feature {
     GFX_MRT_UNORM8,
     GFX_NGG,
+    GFX_NGG_POSITION,
     GFX_VERTEX_WAVES,
     GFX_VERTEX_WINDOWS,
     GFX_VERTEX_IMAGE,
@@ -5802,6 +5836,63 @@ static void submit_graphics(enum graphics_feature feature)
         0xC0016900, 0x291, 32 | (32 << 11) | (32 << 22),
         0xC0016900, 0x1E0, 0x40000101, 0xC0017600, 0x0C, 0x3E800000,
     };
+    if (feature == GFX_NGG_POSITION) {
+#include "ngg_position.inc"
+        const rl_orbis_graphics *cases[] = { Pos0, Clip1, Clip2, Clip4 };
+        const uint32_t controls[] = { 0, 0x400001, 0x400003, 0x40000F };
+        const char *cap = getenv("RELIFT_NGG_CLIP_CAP_CONTROL");
+        segs[1].size = 0x8000;
+        g_data[0x4C] = SUBMIT_NGG_POSITION;
+        uint32_t zbase = (DATA + 0x7000) >> 8;
+        uint32_t state[] = {
+            0xC0016900, 0x207, 0, 0xC0016900, 0x1C3, 4,
+            0xC0016900, 0x200, 0x76, 0xC0016900, 0x10, 3, 0xC0016900, 7, (15 << 16) | 15,
+            0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase, 0xC0016900, 0x8E, 15,
+        };
+        uint32_t length = extended + sizeof state / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        memcpy(draw + sizeof state, commands + prefix, 44);
+        for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+            stages[0] = *cases[i];
+            memcpy(g_data + (SHADER - DATA), stages[0].code, stages[0].code_bytes);
+            state[2] = controls[i];
+            state[5] = i ? 0x44 : 4;
+            g_data[0x64] = i < 2 ? (uint8_t)i : 2;
+            const char *stop = cap && !strcmp(cap, "feature") && i ? "shaderClipDistance" :
+                               cap && !strcmp(cap, "limit") && i > 1 ? "maxClipDistances" : NULL;
+            g_data[0x6C] = stop != NULL;
+            memcpy(draw, state, sizeof state);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (stop) {
+                CHECK(rc > 0 && strstr(out, stop) && strstr(out, "unchanged color, depth and fence"));
+                fprintf(stderr, "NGG position %#x: %s refused with unchanged color, depth and fence\n", controls[i], stop);
+            } else {
+                if (rc != 33)
+                    fprintf(stderr, "NGG position %#x: %s", controls[i], out);
+                CHECK_EQ(rc, 33);
+            }
+            g_data[0x6C] = 0;
+            if (!i) {
+                const char *driver = strstr(out, "core device up on ");
+                CHECK(driver);
+                fprintf(stderr, "NGG position: %.*s\n", (int)strcspn(driver, "\n"), driver);
+                state[23] = 0;
+                memcpy(draw, state, sizeof state);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing color target 0"));
+                state[23] = 15;
+            }
+            state[5] ^= 0x40;
+            memcpy(draw, state, sizeof state);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_POS_FORMAT"));
+            state[5] ^= 0x40;
+            state[2] ^= 0x1;
+            memcpy(draw, state, sizeof state);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CLIP_DIST_ENA"));
+        }
+        if (!cap)
+            fprintf(stderr, "NGG position: exact 16x16 color and D32 depth, unclipped and clipped\n");
+        return;
+    }
     if (feature == GFX_NGG) {
         const char *fields[] = { "PGM_RSRC1.PRIV", "PGM_RSRC1.DEBUG_MODE", "PGM_RSRC2.TRAP_PRESENT" };
         for (unsigned i = 0; i < 3; i++) {
@@ -8573,6 +8664,17 @@ TEST(orbis_gfx10_submit_graphics_mrt_unorm8)
 TEST(orbis_gfx10_submit_graphics_ngg)
 {
     submit_graphics(GFX_NGG);
+}
+
+TEST(orbis_gfx10_submit_graphics_ngg_position)
+{
+    CHECK(!rl_orbis_ngg_clip_stop(0, false, 0));
+    CHECK(!rl_orbis_ngg_clip_stop(4, true, 4));
+    const char *feature = rl_orbis_ngg_clip_stop(1, false, 8);
+    const char *limit = rl_orbis_ngg_clip_stop(4, true, 3);
+    CHECK(feature && strstr(feature, "shaderClipDistance"));
+    CHECK(limit && strstr(limit, "maxClipDistances"));
+    submit_graphics(GFX_NGG_POSITION);
 }
 
 TEST(orbis_gfx10_submit_graphics_vertex_image)

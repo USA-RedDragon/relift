@@ -342,6 +342,34 @@ fn ngg_registers(
     mode: u8,
     registers: [u32; 2],
 ) -> Result<Catalog, String> {
+    let (position, control) = match (config, users) {
+        (128, 0) => (0x44, 0x01240000),
+        (128, _) => (0x44, 0x012c0000),
+        _ => (4, 0),
+    };
+    ngg_catalog_headers(words, users, config, mode, position, control, registers)
+}
+
+fn ngg_catalog_outputs(
+    words: &[u32],
+    users: u32,
+    config: u32,
+    mode: u8,
+    position: u32,
+    control: u32,
+) -> Result<Catalog, String> {
+    ngg_catalog_headers(words, users, config, mode, position, control, [0x8a, 0x8b])
+}
+
+fn ngg_catalog_headers(
+    words: &[u32],
+    users: u32,
+    config: u32,
+    mode: u8,
+    position: u32,
+    control: u32,
+    registers: [u32; 2],
+) -> Result<Catalog, String> {
     let mut h = [0u8; 176];
     h[24..32].copy_from_slice(&72i64.to_le_bytes());
     h[32..40].copy_from_slice(&112i64.to_le_bytes());
@@ -349,17 +377,8 @@ fn ngg_registers(
     h[92] = 4;
     for (pair, (reg, value)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
         (0x1b1u32, config),
-        (0x1c3, if config == 128 { 0x44 } else { 4 }),
-        (
-            0x207,
-            if config == 128 && users > 0 {
-                0x012c0000
-            } else if config == 128 {
-                0x01240000
-            } else {
-                0
-            },
-        ),
+        (0x1c3, position),
+        (0x207, control),
         (0x1c2, 1),
         (0x2d3, 1),
         (0x2e4, 0),
@@ -460,6 +479,161 @@ fn cdbgsys_preserves_other_call_paths() {
         let mut p = debug_ngg();
         p[6] = op;
         assert!(ngg_catalog(&p, 0, 128).is_err());
+    }
+}
+
+fn ngg_position_words() -> Vec<u32> {
+    let mut words = NGG.to_vec();
+    words.extend([0x7e140b05, 0x7e1802f2, 0xf80008cf, 0x0c0a0c0a]);
+    words
+}
+
+#[test]
+fn ngg_pos0_without_parameters_matches_registers() {
+    let mut words = ngg_position_words();
+    words.push(0xbf810000);
+    let catalog = ngg_catalog_outputs(&words, 0, 0x80, 0, 4, 0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_channels.is_empty());
+    for (config, pos, control) in [(0, 4, 0), (0x80, 0x44, 0), (0x80, 4, 1)] {
+        assert!(ngg_catalog_outputs(&words, 0, config, 0, pos, control).is_err());
+    }
+    let mut param1 = words.clone();
+    param1.splice(18..18, [0xf8000213, 0x0c0a]);
+    assert_eq!(
+        ngg_catalog_outputs(&param1, 0, 0x80, 0, 4, 0)
+            .err()
+            .as_deref(),
+        Some("NGG parameter count")
+    );
+    words[16] ^= 1;
+    assert!(ngg_catalog_outputs(&words, 0, 0x80, 0, 4, 0).is_err());
+}
+
+#[test]
+fn ngg_pos1_exports_enabled_clip_channels() {
+    for mask in [1, 3, 15] {
+        let mut words = ngg_position_words();
+        words[16] ^= 0x800;
+        words.extend([
+            0xf80008d0 | mask,
+            0x0c0a0c0a,
+            0xf8000203,
+            0x0c0a,
+            0xbf810000,
+        ]);
+        let control = 0x400000 | mask;
+        let catalog = ngg_catalog_outputs(&words, 0, 0, 0, 0x44, control).unwrap();
+        assert_eq!(catalog.entries.len(), 2);
+        for (_, spv) in catalog.entries.values() {
+            assert!(spv.windows(2).any(|w| w == [0x20011, 32]));
+            assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, 3]));
+        }
+        assert!(ngg_catalog_outputs(&words, 0, 0, 0, 4, control).is_err());
+        assert!(ngg_catalog_outputs(&words, 0, 0, 0, 0x44, control | 0x100).is_err());
+        words[18] ^= 1;
+        assert!(ngg_catalog_outputs(&words, 0, 0, 0, 0x44, control).is_err());
+        words[18] ^= 1;
+        words[19] |= 255;
+        assert!(ngg_catalog_outputs(&words, 0, 0, 0, 0x44, control).is_err());
+        words[19] = 0x0c0a0c0a;
+        words.insert(18, 0xbefe0080);
+        assert!(ngg_catalog_outputs(&words, 0, 0, 0, 0x44, control).is_err());
+    }
+}
+
+#[test]
+fn existing_vs_distance_modules_are_byte_identical() {
+    fn array(source: &str, name: &str) -> Vec<u32> {
+        let (_, after) = source
+            .split_once(&format!("uint32_t {name}[] = {{"))
+            .unwrap();
+        after
+            .split_once("};")
+            .unwrap()
+            .0
+            .split(',')
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(|hex| u32::from_str_radix(hex.strip_prefix("0x").unwrap(), 16).unwrap())
+            .collect()
+    }
+    let base = array(
+        include_str!("../../../../../../runtime/guests/orbis/tests/vertex_waves.inc"),
+        "projected_code",
+    );
+    let expected = include_str!("../../../../../../runtime/guests/orbis/tests/distances.inc");
+    for (name, control, reg) in [
+        ("ClipX", 0x00400101, 4),
+        ("CullX", 0x00400100, 4),
+        ("CullNegative", 0x00400100, 8),
+    ] {
+        let pos = base.len() - 7;
+        let mut words = base.clone();
+        words[pos] = 0xf80000cf;
+        words.splice(pos + 2..pos + 2, [0xf80008d1, reg]);
+        if reg == 8 {
+            words.insert(pos, 0x7e1002f3);
+        }
+        let catalog = catalog_positions(&words, 0, 2, 0x44, control);
+        assert_eq!(catalog.entries.len(), 2, "{:?}", catalog.omitted);
+        let expected = array(expected, name);
+        for (_, spv) in catalog.entries.values() {
+            assert_eq!(spv, &expected, "{name}");
+        }
+    }
+}
+
+#[test]
+fn ngg_position_pixel_shader_fixture() {
+    let mut source = String::new();
+    for (name, mask) in [("Pos0", 0u32), ("Clip1", 1), ("Clip2", 3), ("Clip4", 15)] {
+        let mut words = NGG.to_vec();
+        words.extend([
+            0x361a0a81,
+            0x361c0a82,
+            0x341a1a82,
+            0x341c1c81,
+            0x4a1a1ac1,
+            0x4a1c1cc1,
+            0x7e140b0d,
+            0x7e160b0e,
+            0x7e1802f2,
+            0x7e1a02f0,
+            if mask == 0 { 0xf80008cf } else { 0xf80000cf },
+            0x0c0d0b0a,
+        ]);
+        let (position, control) = if mask == 0 {
+            (4, 0)
+        } else {
+            let mut regs = [12; 4];
+            regs[mask.count_ones() as usize - 1] = 10;
+            if mask > 1 {
+                regs[0] = 11;
+            }
+            words.extend([0xf80008d0 | mask, u32::from_le_bytes(regs)]);
+            (0x44, 0x400000 | mask)
+        };
+        words.push(0xbf810000);
+        let mut catalog = ngg_catalog_outputs(&words, 0, 0x80, 0, position, control).unwrap();
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut c = String::new();
+        catalog.emit(&mut c).unwrap();
+        source.push_str(
+            &c.replace("ps_code0", &format!("{name}Code"))
+                .replace("ps_spv0", &format!("{name}Spv"))
+                .replace(
+                    "rl_orbis_graphics graphics[]",
+                    &format!("rl_orbis_graphics {name}[]"),
+                ),
+        );
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../runtime/guests/orbis/tests/ngg_position.inc");
+    if std::env::var_os("RELIFT_NGG_POSITION_FIXTURE").is_some() {
+        relift_cache::write_if_changed(&path, source.as_bytes()).unwrap();
+    } else {
+        assert_eq!(source, std::fs::read_to_string(path).unwrap());
     }
 }
 
