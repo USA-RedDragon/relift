@@ -1009,6 +1009,34 @@ fn ps5_literal_and_sdwa_dword_inputs() {
 }
 
 #[test]
+fn ps5_log_exp_bound_table_reads() {
+    use relift_gpu_nv::spirv::op;
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    for (opcode, coefficients) in [(39, 9), (37, 4)] {
+        let p = Isa::Ps5
+            .decode_all(&prog(&[vop1(opcode, 1, v(2))]))
+            .unwrap();
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        let mut words = &spv[5..];
+        let mut tables = Vec::new();
+        let mut reads = 0;
+        while !words.is_empty() {
+            let (ins, rest) = words.split_at((words[0] >> 16) as usize);
+            match ins[0] as u16 {
+                op::VARIABLE if ins[3] == 6 => tables.push(ins[2]),
+                op::ACCESS_CHAIN if tables.contains(&ins[3]) => reads += 1,
+                _ => {}
+            }
+            words = rest;
+        }
+        assert_eq!(tables.len(), 1);
+        assert_eq!(reads, coefficients + 3, "excess cubic probes: {reads}");
+    }
+}
+
+#[test]
 fn ps5_log_matches_native_dword_forms_only() {
     let mut w = Wave::new();
     let pairs = [

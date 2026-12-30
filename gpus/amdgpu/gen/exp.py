@@ -14,7 +14,7 @@ import sys
 
 import numpy as np
 
-from cubic import emit
+from probes import emit
 
 
 N = 1 << 23
@@ -76,7 +76,7 @@ def generate(path):
                 raise ValueError('bad fit')
             changed = diff != 0
             exceptions.update((((fraction[changed] >> 5) << 1) | (diff[changed] > 0)).tolist())
-    emit(table.T.ravel().tolist(), exceptions, 512)
+    emit(table.T.ravel().tolist(), exceptions, 4096)
 
 
 if __name__ == '__main__':

@@ -15,7 +15,7 @@ import sys
 
 import numpy as np
 
-from cubic import emit
+from probes import emit
 
 
 N = 1 << 23
@@ -134,7 +134,7 @@ def generate(path):
         corrections.extend(main_corrections(rows, j))
     for below in range(2):
         corrections.extend(inner_corrections(rows, below))
-    emit(coefficients + tiny, corrections, 272)
+    emit(coefficients + tiny, corrections, 3456)
 
 
 if __name__ == '__main__':

@@ -125,7 +125,7 @@ impl Tx {
         let base = self.selk(below, 0x840000, 0x800000);
         let key = self.op(op::I_ADD, base, distance);
         let key = self.sel(near, key, m);
-        let delta = self.cubic_correction(table, 340, 272, key);
+        let delta = self.cubic_probes(table, 340, 3456, key);
         let main = self.log_main(table, m, exponent, delta);
         let zero = self.cu64(0);
         let abs = self.op64(op::I_SUB, zero, main);

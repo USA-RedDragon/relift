@@ -41,7 +41,7 @@ impl Tx {
         let sum = self.op(op::I_ADD, sum, curve);
         let sum = self.opk(op::I_ADD, sum, 16);
         let key = self.opk(op::SHIFT_RIGHT_LOGICAL, fraction, 5);
-        let correction = self.cubic_correction(table, 128, 512, key);
+        let correction = self.cubic_probes(table, 128, 4096, key);
         let sum = self.op(op::I_ADD, sum, correction);
         self.opk(op::SHIFT_RIGHT_LOGICAL, sum, 5)
     }
