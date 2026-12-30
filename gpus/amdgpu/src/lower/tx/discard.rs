@@ -248,8 +248,12 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     let mut coverage = false;
     let mut scalar_region = false;
     let mut unchecked_exit = false;
+    let mut restore = 0;
     let pair = if wide { 2 } else { 1 };
     for (k, i) in p[..exit].iter().enumerate().skip(branch) {
+        if k < restore {
+            continue;
+        }
         while joins.last() == Some(&k) {
             joins.pop();
             block = k;
@@ -341,6 +345,14 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
                 if loads && (joins.len() >= 2 || unchecked_exit) {
                     return stop("snapshot read needs representable guards");
                 }
+            }
+            "S_CBRANCH_EXECZ"
+                if wide && joins.is_empty() && k > 0 && !(unchecked_exit && scalar_region) =>
+            {
+                execz::prove(p, &layout, k, join, restore)?;
+                block = join;
+                restore = join;
+                continue;
             }
             _ => return unsupported(i, "pixel discard snapshot unproved wave branch"),
         }
@@ -708,6 +720,7 @@ fn sample_clz(t: &mut Tx, i: &Inst) -> Res<()> {
     })
 }
 
+mod execz;
 mod retirement;
 
 struct Plan<'a> {
@@ -1011,6 +1024,7 @@ impl<'a> Plan<'a> {
         {
             return stop("needs mixed IMAGE_SAMPLE_C_LZ linkage");
         }
+        let mut temporary = None;
         let mut exits = 0;
         let mut snapshot_words = 0;
         let mut images = 0;
@@ -1105,6 +1119,16 @@ impl<'a> Plan<'a> {
                     narrowed = true;
                     coverage = 1 << r.saved;
                 }
+                continue;
+            }
+            if let Some((join, before, exact, quad, prior)) = temporary
+                && k == join
+            {
+                coverage = before;
+                narrowed = exact;
+                whole = quad;
+                defined = prior;
+                temporary = None;
                 continue;
             }
             let scatter = i.encoding().name;
@@ -1209,6 +1233,7 @@ impl<'a> Plan<'a> {
                 {
                     exits += 1
                 }
+                "S_CBRANCH_EXECZ" if temporary.is_some() => {}
                 "S_CBRANCH_SCC0" if self.layout.target(k) == Some(self.null) => {
                     if !narrowed
                         || regions.len() != 1 && self.guard.is_none()
@@ -1495,6 +1520,17 @@ impl<'a> Plan<'a> {
                 _ if scatter.contains("VOP") && !scatter.contains("DPP") => {
                     check_vector(i, &mut defined, ancillary)?;
                     if i.name().starts_with("V_CMPX_") {
+                        if temporary.is_none()
+                            && let Some(guard) = &self.guard
+                            && k + 1 < guard.exit
+                            && self.body[k + 1].name() == "S_CBRANCH_EXECZ"
+                            && let Some(join) =
+                                self.layout.target(k + 1).filter(|&j| j < guard.exit)
+                        {
+                            temporary = Some((join, coverage, narrowed, whole, defined));
+                            whole = false;
+                            coverage = 1 << EXEC_LO;
+                        }
                         if whole || coverage & (1 << EXEC_LO) == 0 {
                             return unsupported(i, "pixel discard CMPX outside exact coverage");
                         }

@@ -1649,6 +1649,64 @@ fn discard_nested_rejects_unproved_control() {
 }
 
 #[test]
+fn discard_execz_nested_samples_only_survivors() {
+    let words = [
+        0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f, 0x7e040208, 0x7e0a0281,
+        0x7e000209, 0x7e100280, 0x7e120280, 0x7e140280, 0xbeea047e, 0x7c2800ff, 0x40000000,
+        0xbf880006, 0x7c2200f0, 0xbf880004, 0xf0000d0a, 0x00040802, 5, 0xbf8c3f70, 0xbefe046a,
+        0xbf800000, 0x7c280080, 0xbf880001, 0x7e1002f2, 0xbefe046a, 0x7c2200f0, 0xbf880003,
+        0xf800180f, 0x0a090908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = discard_snapshot_catalog(&words).expect("empty EXEC skips image");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX]]);
+    assert!(spv.contains(&0x0007_005f));
+    assert!(spv.contains(&0x0001_00fc));
+    for (at, bad) in [
+        (11, 0xbe8c0480),
+        (15, 0x7c0200f0),
+        (16, 0xbf880005),
+        (20, 0xbf8c3f71),
+        (21, 0xbefe040e),
+        (22, 0x7c0200f0),
+        (22, 0xbeeb0380),
+        (25, 0x7c0200f0),
+        (26, 0xbefe040c),
+        (9, 0x7e100280),
+    ] {
+        let mut changed = words;
+        changed[at] = bad;
+        assert!(discard_snapshot_catalog(&changed).is_err(), "word {at}");
+    }
+}
+
+#[test]
+fn discard_execz_nested_gradients_restore_saved_coverage() {
+    let mut words = [
+        0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0x7e040280, 0x7e0602f0,
+        0x7e0802f2, 0x7e0a0280, 0x7e0c02f0, 0x7e0e02f0, 0x7e1002f2, 0xbe8c047e, 0x7c2808ff,
+        0x40000000, 0xbf880005, 0x7c2208f0, 0xbf880003, 0xf0880108, 0x00c40802, 0xbf8c3f70,
+        0xbefe040c, 0x7c2210f0, 0xbf880003, 0xf800180f, 0x08080808, 0xbf810000, 0xf8001890, 0,
+        0xbf810000,
+    ];
+    let rows = discard_snapshot_catalog(&words).expect("temporary gradient mask");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
+    assert!(spv.contains(&0x0008_0058));
+    for (at, bad) in [
+        (16, 0xbe8c0480),
+        (16, 0xbe8d0380),
+        (18, 0xf0800108),
+        (21, 0xbefe040e),
+    ] {
+        let old = words[at];
+        words[at] = bad;
+        assert!(discard_snapshot_catalog(&words).is_err(), "word {at}");
+        words[at] = old;
+    }
+}
+
+#[test]
 fn discard_snapshot_binds_images_for_surviving_lanes() {
     let mut words = [
         0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f, 0x7e040208, 0x7e0a0281,

@@ -450,6 +450,11 @@ fn prove_impl(
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
                 let join = starts.binary_search(&target).ok()?;
+                if conditional.is_some_and(|guard| join < guard.exit) {
+                    (state.masks & (1 << EXEC_LO) != 0).then_some(())?;
+                    edge(k + 1, state)?;
+                    continue;
+                }
                 if retirement_exit == Some(k) {
                     (state.masks & (1 << EXEC_LO) != 0).then_some(())?;
                     edge(join, state)?;

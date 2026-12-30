@@ -2637,6 +2637,10 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - `S_ANDN2_B64` can narrow saved coverage in place under a uniform branch while helpers stay active. A following `S_CBRANCH_SCC0` to the null tail does not guard draw-time reads: they still need frozen scalar sources, ordered memory and the usual range and descriptor checks. The draw refuses an unmapped range by name (`PS scalar values requires one readable block`), even if the console would have skipped the read. [RDNA 2 §3.3](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf) distinguishes scalar execution from the vector execution mask.
 
+### PS5 discard snapshots: temporary EXEC masks
+
+- Wave64 `S_CBRANCH_EXECZ` can skip lane-local work after `V_CMPX` when every nested exit reaches the same `S_MOV_B64` restore of the original EXEC. The body may fetch an image or sample with explicit gradients or level, but it cannot read scalar memory, change saved masks, use implicit derivatives or define a previously missing value for restored lanes. Other saves, crossing regions and branches that re-enable lanes still need separate proofs.
+
 ### PS5 discard snapshots: indexed loop reads
 
 - Wave64 position XY snapshots with multiple render targets accept one `S_ANDN2_B64` reduction of EXEC into VCC, an SCC0 null exit and a restore of EXEC from VCC. Only `DB_SHADER_CONTROL` 0x40 or 0x1050 is accepted, with depth, stencil and bounds off. Require a keyed DX10 clamp mode and waited prefix loads. Wave32, extra mask writers, branch-dependent memory, live I/J or Z/W, texture reads and unproved MRT masks still stop.
