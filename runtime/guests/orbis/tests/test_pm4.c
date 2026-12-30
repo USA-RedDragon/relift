@@ -2272,6 +2272,48 @@ static int window_assumption(const char *value)
 #endif
 }
 
+TEST(pm4_gfx10_measured_initial_context)
+{
+    const char *env = getenv("RELIFT_ORBIS_ASSUME");
+    char *saved = env ? strdup(env) : NULL;
+    CHECK(!env || saved);
+    const uint32_t words[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1C5, 4,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, words, sizeof words);
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p && write_window(p));
+    CHECK_EQ(window_assumption(NULL), 0);
+    rl_orbis_agc_initial_context(p);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 6));
+    CHECK(strstr(p->error, "unwritten CB_COLOR_CONTROL"));
+    CHECK_EQ(window_assumption("AgcInitialContextExtra"), 0);
+    rl_orbis_agc_initial_context(p);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 6));
+    CHECK(strstr(p->error, "unwritten CB_COLOR_CONTROL"));
+    CHECK_EQ(s.draws, 0);
+    rl_orbis_pm4_free(p);
+
+    p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p);
+    CHECK_EQ(window_assumption("other,AgcInitialContext,more"), 0);
+    rl_orbis_agc_initial_context(p);
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0xA202), 0xCC0010);
+    CHECK(p->written[RL_PM4_CONTEXT][0x202]);
+    CHECK(p->written[RL_PM4_CONTEXT][0x8E]);
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
+    CHECK_EQ(s.draws, 1);
+    CHECK_EQ(s.draw.color[0].write_mask, 0);
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    CHECK(!rl_orbis_gfx10_route(p, &k, &s.draw, 0, 13));
+    CHECK(strstr(p->error, "missing viewport transform 13"));
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(window_assumption(saved), 0);
+    free(saved);
+}
+
 TEST(pm4_gfx10_keep_explicit_index_type_after_auto)
 {
     const char *env = getenv("RELIFT_ORBIS_ASSUME");

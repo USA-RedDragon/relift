@@ -161,9 +161,9 @@ void rl_orbis_agc_initial_context(rl_orbis_pm4 *p)
         src += 3;
         left -= 3 + 2 * count;
         for (unsigned i = 0; i < count; ++i, src += 2) {
-            if (src[0] >= p->profile->ranges[RL_PM4_CONTEXT].count)
+            const uint32_t first = p->profile->ranges[RL_PM4_CONTEXT].first;
+            if (!rl_orbis_pm4_set(p, RL_PM4_CONTEXT, first + src[0], src + 1, 1))
                 rl_orbis_stop("orbis-agc", "AgcInitialContext: invalid public context offset");
-            p->regs[RL_PM4_CONTEXT][src[0]] = src[1];
         }
     }
 }
