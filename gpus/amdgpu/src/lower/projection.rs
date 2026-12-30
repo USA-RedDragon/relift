@@ -552,6 +552,20 @@ impl State {
     }
 
     fn step(&mut self, i: &Inst) -> Option<()> {
+        if i.isa == crate::Isa::Ps5
+            && matches!(
+                i.name(),
+                "V_CMPX_TRU_F16"
+                    | "V_CMPX_TRU_F32"
+                    | "V_CMPX_TRU_F64"
+                    | "V_CMPX_T_I32"
+                    | "V_CMPX_T_U32"
+                    | "V_CMPX_T_I64"
+                    | "V_CMPX_T_U64"
+            )
+        {
+            return Some(());
+        }
         if let Some(dst) = ps5_zero_ballot(i) {
             self.write(dst, self.wide, MASK)?;
             if dst != NULL {

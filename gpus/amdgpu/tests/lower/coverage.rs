@@ -41,7 +41,9 @@ fn row_id(enc: &str, opcode: u16) -> String {
 
 fn lane_bound(inst: &Inst) -> bool {
     let name = inst.name();
-    if relift_gpu_amdgpu::lower::ps5_zero_ballot(inst).is_some() {
+    if relift_gpu_amdgpu::lower::ps5_zero_ballot(inst).is_some()
+        || name.starts_with("V_CMPX_") && crate::cmpx::TRUE.contains(&u32::from(inst.op().opcode))
+    {
         return false;
     }
     matches!(
