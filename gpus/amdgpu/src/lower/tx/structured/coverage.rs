@@ -169,6 +169,9 @@ impl<'g> Coverage<'g> {
                 _ => return Err(stop("coverage unsupported mask, derivative or effect")),
             }
         }
+        if retirement.is_some() && (null.is_some() || reduction.is_some()) {
+            return Err(stop("image loop retirement with discard"));
+        }
         if terminal != null.is_some() {
             return Err(stop("coverage unmatched null tail"));
         }
