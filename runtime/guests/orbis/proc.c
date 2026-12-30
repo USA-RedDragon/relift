@@ -215,8 +215,6 @@ static const char *wait_without_children(const rl_orbis_call *k, bool wait6, int
     const uint32_t options = (uint32_t)k->a[wait6 ? 3 : 2];
     if ((options & ~(known | compat)) || (wait6 && !(options & events)))
         *result = -RL_ORBIS_EINVAL;
-    else if (options & compat)
-        return wait6 ? "wait6: Linux clone waits are not modeled" : "wait4: Linux clone waits are not modeled";
     else
         *result = -RL_ORBIS_ECHILD;
     return NULL;

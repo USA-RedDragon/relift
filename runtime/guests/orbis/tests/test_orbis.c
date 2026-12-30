@@ -25108,6 +25108,29 @@ TEST(orbis_ps5_raw_signal_followup_wake) { raw_signal_followup(true, 443); }
 TEST(orbis_ps4_raw_signal_followup_queue) { raw_signal_followup(false, 456); }
 TEST(orbis_ps5_raw_signal_followup_queue) { raw_signal_followup(true, 456); }
 
+TEST(orbis_ps5_childless_clone_waits)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), clone = UINT32_C(0x80000000);
+    const uint64_t guard = UINT64_C(0x12cda98765122389);
+    CHECK(rl_orbis_write(p, &guard, sizeof guard));
+    const uint64_t wait4[6] = { UINT32_MAX, p, clone, UINT64_MAX };
+    CHECK_EQ(raw_vm_call(7, wait4), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_ECHILD);
+    raw_signal_request(7, 0, p, clone | 0x40, RL_ORBIS_EINVAL);
+    uint64_t wait6[6] = { 7, 0, p, clone | 16, UINT64_MAX, UINT64_MAX };
+    CHECK_EQ(raw_vm_call(677, wait6), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_ECHILD);
+    wait6[3] = clone | 1;
+    CHECK_EQ(raw_vm_call(677, wait6), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EINVAL);
+    CHECK_EQ(rl_orbis_ld64(p), guard);
+}
+
 static void raw_process_group_followup(bool ps5, uint32_t nr)
 {
     g_c = boot_profile(NULL, ps5);
