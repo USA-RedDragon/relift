@@ -25596,6 +25596,7 @@ TEST(orbis_ps5_apr_resolver_is_confined_and_transactional)
 
 #ifdef __linux__
 #include "queue_owner.inc"
+#include "queue_generation.inc"
 #include "queue_ticket.inc"
 #endif
 #include "apr_chain.inc"

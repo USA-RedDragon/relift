@@ -184,6 +184,7 @@ struct rl_orbis_thread {
     /** @brief Its kernel block: TLS, thread control block and errno. */
     uint64_t block, block_len;
     uint32_t guest_tid;
+    uint64_t submit_generation;
     const char *last_import, *wait_kind;
     uint64_t wait_since, wait_object;
     unsigned wait_version;

@@ -80,6 +80,8 @@ static void ticket_release(void)
 void __wrap_rl_orbis_startup_services_reset(void)
 {
     __real_rl_orbis_startup_services_reset();
+    if (generation_active)
+        generation_start();
     if (owner_tracking)
         owner_start();
     if (!ticket_mode)

@@ -563,6 +563,7 @@ int64_t rl_orbis_sys_thr_new(const rl_orbis_call *k)
         return -RL_ORBIS_EAGAIN;
     }
     t->ctx = t->rt->ctx;
+    t->submit_generation = t_self->submit_generation;
     t->rt->guest = t;
     t->rt->entry = t->start = p[0];
     t->ctx->r[RL_X64_RDI] = t->arg = p[1];
@@ -646,6 +647,7 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, rl_orbis_thread_attrs attrs, const c
         return RL_ORBIS_EAGAIN;
     }
     t->ctx = t->rt->ctx;
+    t->submit_generation = t_self ? t_self->submit_generation : 0;
     t->rt->guest = t;
     t->rt->entry = t->start = k->a[2];
     t->arg = k->a[3];

@@ -70,7 +70,7 @@ static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
 static bool g_gnm_completed;
 
 static pthread_mutex_t queue_closing = PTHREAD_MUTEX_INITIALIZER;
-static _Atomic uint64_t queue_generation;
+static _Atomic uint64_t queue_generation, accepting_generation;
 static atomic_bool queue_cancel, worker_mode;
 static atomic_uint worker_outstanding;
 
@@ -665,8 +665,25 @@ void rl_orbis_queue_shutdown(void)
     pthread_mutex_unlock(&queue_closing);
 }
 
+/** @brief A guest child inherits the run at creation, even if it first
+ * submits after a restart. Host callers without a guest thread are bound at
+ * entry. Hold through descriptor fetch and acceptance, not ticket retirement.
+ */
+static void submission_lock(void)
+{
+    uint64_t generation = atomic_load(&accepting_generation);
+    const rl_orbis_thread *t = rl_orbis_self();
+    pthread_mutex_lock(&g_submit);
+    if (!generation || generation != atomic_load(&accepting_generation) ||
+        (t && t->submit_generation != generation)) {
+        pthread_mutex_unlock(&g_submit);
+        rl_orbis_stop("orbis-agc", "stale submission generation");
+    }
+}
+
 uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
 {
+    submission_lock();
     rl_shadow_start();
     rl_shadow_stop(SH_ACB);
     const char *name = "sceAgcDriverSubmitAcb";
@@ -689,7 +706,6 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
     if (rl_ld32(descriptor, 12))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB flags or reserved bytes");
     uint64_t addr = rl_ld64(descriptor, 0);
-    pthread_mutex_lock(&g_submit);
     if (!g_agc || !addr || (addr & 3))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
     if (stream) {
@@ -733,6 +749,7 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
  */
 uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
 {
+    submission_lock();
     rl_shadow_start();
     rl_shadow_stop(SH_QUEUE);
     uint8_t record[13];
@@ -748,7 +765,6 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
         rl_orbis_stop("orbis-agc", "unsupported DCB flags %#x", record[12]);
     if ((addr & 3) || !rl_orbis_guest_accessible(addr, count * 4, RL_VM_R))
         rl_orbis_stop("orbis-agc", "unaligned or unreadable command buffer at %#" PRIx64, addr);
-    pthread_mutex_lock(&g_submit);
     if (!g_agc)
         rl_orbis_stop("orbis-agc", "submission outside a gfx10 program");
     if (atomic_load(&worker_mode)) {
@@ -2319,8 +2335,10 @@ static int start(companion_run *run)
     rl_orbis_set_proc_param(p->proc_param);
     g_gnm = p->gfx10 ? NULL : p;
     g_agc = p->gfx10 ? p : NULL;
-    if (g_agc)
+    if (g_agc) {
         g_graphics_index = rl_orbis_graphics_index_new(g_agc);
+        atomic_store(&accepting_generation, atomic_load(&queue_generation));
+    }
     rl_orbis_startup_services_reset();
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
         return 64 + 3;
@@ -2354,6 +2372,7 @@ static int start(companion_run *run)
     rl_orbis_thread *t = rl_orbis_thread_main(rt, p->stack_size);
     if (!t)
         return 64 + 7;
+    t->submit_generation = atomic_load(&queue_generation);
     rl_orbis_install_hooks();
     rl_ctx *c = rl_orbis_thread_ctx(t);
     uint64_t top = c->r[RL_X64_RSP];
@@ -2418,6 +2437,11 @@ static int run_program(void *arg)
     pthread_mutex_lock(&queue_closing);
     pthread_mutex_lock(&g_submit);
     g_versioned_input = versioned_input;
+    if (atomic_load(&queue_generation) == UINT64_MAX) {
+        pthread_mutex_unlock(&g_submit);
+        pthread_mutex_unlock(&queue_closing);
+        rl_orbis_stop("orbis-agc", "queue generation exhausted");
+    }
     atomic_fetch_add(&queue_generation, 1);
     atomic_store(&queue_cancel, false);
     atomic_store(&worker_mode, p->gfx10 && rl_orbis_local_control("AgcQueueWorkers"));
@@ -2427,6 +2451,9 @@ static int run_program(void *arg)
         rl_orbis_wave_start(p);
     rl_orbis_videoout_title(p->name);
     int r = start(run);
+    pthread_mutex_lock(&g_submit);
+    atomic_store(&accepting_generation, 0);
+    pthread_mutex_unlock(&g_submit);
     rl_orbis_queue_shutdown();
     rl_orbis_versions_enable(false);
     rl_report_set_local_writer(NULL);
