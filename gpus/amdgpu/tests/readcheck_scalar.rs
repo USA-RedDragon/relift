@@ -182,7 +182,7 @@ fn checked_coverage_rejections() {
 #[test]
 fn checked_peer_rejections() {
     for (words, reason) in [
-        (&[0x7e04_02fa, 0xff00_b102][..], "DPP"),
+        (&[0x7e04_02fa, 0xff01_0102][..], "DPP16 row shift"),
         (&[0xf180_0f00, 0x0062_0a14], "IMAGE_GET_LOD"),
         (&[0xf080_0f09, 0x0040_0800], "IMAGE_SAMPLE"),
         (&[0x7e14_0502], "V_READFIRSTLANE_B32"),

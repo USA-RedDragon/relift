@@ -5,6 +5,8 @@ use super::{
 use super::{Plan, coverage, exports, image_regions::Bindings, images};
 use crate::cfg::scalar_writes;
 
+pub(super) mod quad;
+
 pub(super) const USER: u32 = 1 << 30;
 
 pub(super) struct Recipe<'a> {
@@ -169,7 +171,11 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
             continue;
         }
         if i.encoding().name != "ENC_SMEM" {
-            if name.contains("LANE") || super::dpp::present(i) || name.starts_with("V_CMPX") {
+            if super::dpp::present(i) {
+                quad::validate(i, options)?;
+                continue;
+            }
+            if name.contains("LANE") || name.starts_with("V_CMPX") {
                 return Err(stop("checked image peer or coverage effect"));
             }
             if !matches!(name, "S_WQM_B32" | "S_WQM_B64") || i.field("SDST") != Some(126) {

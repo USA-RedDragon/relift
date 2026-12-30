@@ -35,9 +35,10 @@ pub(super) struct Proof {
 
 /// Isolated private attempts only. Require original single-sample coverage,
 /// no early tests, immutable launch and inputs, no publication until a clean
-/// fence and host validation. Helpers and pixels retired by the leading
-/// position test exit before any request. No remaining operation depends on
-/// peers: a wave issues iff at least one real lane reaches that scalar path.
+/// fence and host validation. Quad programs require fragment quad control,
+/// maximal reconvergence and fine rasterization, like checked images. They
+/// retain helpers but reject a leading cutoff. Otherwise helpers and pixels
+/// retired by the leading position test exit before any request.
 /// For ADDTID, the caller guarantees enough private, wave-disjoint LDS.
 /// GLOBAL uses the same immutable root; a three-word read occupies two
 /// contiguous sites (two words then one), never a four-word overfetch.
@@ -73,6 +74,13 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
     let body = export::normalize(body, &graph, options.wave64)?;
     if matches!(body, std::borrow::Cow::Owned(_)) {
         graph = decode(&body)?;
+    }
+    if graph.nodes.iter().any(|n| super::dpp::present(&n.inst)) {
+        if batch || directory {
+            return Err(stop("checked DPP batch or buffer directory"));
+        }
+        let (module, sites) = super::checkedimage::quad::unsampled(&graph, &body, options, cutoff)?;
+        return Ok((module, sites, Vec::new()));
     }
     let private = spill::prove(&graph, options.wave64)?;
     if batch && private {
