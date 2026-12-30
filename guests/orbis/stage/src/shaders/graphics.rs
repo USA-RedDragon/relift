@@ -927,7 +927,8 @@ impl Catalog {
             if wide && rsrc2 & 0xf004_ffc0 != 0 {
                 return Err("NGG X8 shared VGPR, off-chip LDS, trap or exception".into());
             }
-            if packed.is_some() || rsq || wide {
+            let inline_mad = inputs == 0 && normalized.iter().any(|i| i.name() == "V_MAD_F32");
+            if packed.is_some() || rsq || wide || inline_mad {
                 options.float_mode = (mode >> 12) as u8;
                 if !global {
                     options.ieee = mode & (1 << 23) != 0;

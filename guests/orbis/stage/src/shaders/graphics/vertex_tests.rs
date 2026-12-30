@@ -841,6 +841,40 @@ fn existing_vs_distance_modules_are_byte_identical() {
 }
 
 #[test]
+fn ngg_inline_position_mad() {
+    let mut words = NGG.to_vec();
+    words.extend([
+        0x361a0a81, 0x361c0a82, 0x341a1a82, 0x341c1c81, 0x7e140b0d, 0x7e160b0e,
+    ]);
+    let at = words.len();
+    words.extend(global_position_mad(10, 242, 266, 243));
+    words.extend(global_position_mad(11, 242, 267, 243));
+    words.extend([0x7e1802f2, 0x7e1a02f0, 0xf80008cf, 0x0c0d0b0a, 0xbf810000]);
+    let lower = |code: &[u32], mode| ngg_catalog_outputs(code, 0, 128, mode, 4, 0);
+    let mut catalog = lower(&words, 0xc0).expect("inline MAD with defined vertex input");
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(lower(&words, 0x30).is_err());
+    let ieee = ([0x8a, 0x8b], [1 << 23, 0]);
+    assert!(ngg_catalog_headers(&words, 0, 128, 0xc0, 4, 0, ieee).is_err());
+    assert!(ngg_catalog_outputs(&words, 1, 128, 0xc0, 4, 0).is_err());
+    let mut late = words.clone();
+    let end = late.len() - 1;
+    late.splice(end..end, global_position_mad(10, 242, 266, 243));
+    assert!(lower(&late, 0xc0).is_err());
+    for (index, change) in [(at, 0x8000), (at, 2), (at + 1, 1 << 29), (at + 1, 32 << 9)] {
+        let mut bad = words.clone();
+        bad[index] ^= change;
+        assert!(lower(&bad, 0xc0).is_err());
+    }
+    if let Some(path) = std::env::var_os("RELIFT_NGG_INLINE_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_position_pixel_shader_fixture() {
     let mut source = String::new();
     for (name, mask) in [("Pos0", 0u32), ("Clip1", 1), ("Clip2", 3), ("Clip4", 15)] {

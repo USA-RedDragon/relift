@@ -704,6 +704,23 @@ pub(super) fn lower(
                 }?;
                 return Ok((spv, reads.window));
             }
+            "V_MAD_F32"
+                if wave.vertices
+                    && !wave.position
+                    && !projected
+                    && o.user_sgprs == 0
+                    && o.float_mode == 0xc0
+                    && !o.ieee
+                    && i.encoding().name == "ENC_VOP3"
+                    && matches!(i.field("SRC0"), Some(128..=208 | 240..=248))
+                    && matches!(i.field("SRC1"), Some(256..=511))
+                    && matches!(i.field("SRC2"), Some(128..=208 | 240..=248)) =>
+            {
+                reads.alu(i, &mut defined)?;
+                packed_arithmetic = true;
+                vertex.push(*i);
+                suffix = vertex.len();
+            }
             name if wave.vertices
                 && !wave.position
                 && reads.window.is_none()
