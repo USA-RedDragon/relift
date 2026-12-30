@@ -341,9 +341,12 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
             *result = nr == 332 ? RL_ORBIS_PRIO_MAX : RL_ORBIS_PRIO_MIN;
         break;
     case 334:
-        if (a == 0 || a == PROC_PID)
+        if (a && a != PROC_PID)
+            *result = -RL_ORBIS_ESRCH;
+        else if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], 2 * sizeof(int64_t), RL_VM_W))
+            *result = -RL_ORBIS_EFAULT;
+        else
             return "sched_rr_get_interval: guest scheduler quantum unavailable";
-        *result = -RL_ORBIS_ESRCH;
         break;
     default: return "process syscall not modeled";
     }

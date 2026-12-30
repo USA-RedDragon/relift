@@ -25131,6 +25131,23 @@ TEST(orbis_ps5_childless_clone_waits)
     CHECK_EQ(rl_orbis_ld64(p), guard);
 }
 
+TEST(orbis_ps5_rr_interval_copyout)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), guard = UINT64_C(0xaabbccddeeff1234);
+    CHECK(rl_orbis_write(p, &guard, sizeof guard));
+    uint64_t args[6] = { 0, CODE };
+    CHECK_EQ(raw_vm_call(334, args), RL_OK);
+    CHECK_EQ(g_c->cf, 1);
+    CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
+    raw_process_call(334, 1, UINT64_MAX - 7, true, RL_ORBIS_EFAULT);
+    raw_process_call(334, 2, CODE, true, RL_ORBIS_ESRCH);
+    args[1] = p;
+    CHECK_EQ(raw_vm_call(334, args), RL_PENDING);
+    CHECK_EQ(rl_orbis_ld64(p), guard);
+}
+
 static void raw_process_group_followup(bool ps5, uint32_t nr)
 {
     g_c = boot_profile(NULL, ps5);
