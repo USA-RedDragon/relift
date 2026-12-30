@@ -912,7 +912,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         for (unsigned i = 0; i < record->load_count; i++) {
             if (!discard && record->version == 8 &&
                 (samples[i].allow_skipped || samples[i].constant_sampler || samples[i].literal_word3 ||
-                 (ps->ps_input_addr != 2 && samples[i].dimension != 1))) {
+                 (ps->ps_input_addr != 2 && samples[i].dimension > 1 && samples[i].dimension != 3))) {
                 issue(pair, "PS structured snapshot sample");
                 return 0;
             }
@@ -999,7 +999,11 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         for (unsigned i = 0; sampled && images && i < record->load_count; i++) {
             bool ordinary = !samples[i].query_lod && !samples[i].depth_compare &&
                             samples[i].inline_sampler[0] != UINT32_MAX && (!samples[i].lod_clamp || ps->ps_input_addr == 2);
-            sampled = samples[i].dimension == 1 && !samples[i].constant_sampler &&
+            bool projected = (samples[i].dimension == 0 || samples[i].dimension == 3) && ordinary &&
+                        !retire && ps->wave_size == 64 &&
+                        !ps->flat_params && count <= 8 && !samples[i].allow_skipped && !samples[i].literal_word3 &&
+                        !samples[i].lod_clamp && !samples[i].path_id;
+            sampled = (samples[i].dimension == 1 || projected) && !samples[i].constant_sampler &&
                       (ordinary || (!retire && ps->wave_size == 64 && !ps->flat_params && count <= 8 &&
                                     !samples[i].allow_skipped && !samples[i].literal_word3 && !samples[i].path_id));
         }

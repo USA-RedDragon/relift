@@ -65,11 +65,12 @@ impl Plan {
         declared: u32,
         wide: bool,
     ) -> Result<(), &'static str> {
-        let layered = self.dimensions.iter().any(|&d| d != 1);
+        let layered = self.dimensions.iter().any(|&d| !matches!(d, 0 | 1 | 3));
         if layered && (inputs != 2 || declared == 0) {
             return Err("layered image requires linked center inputs");
         }
         let extended = layered
+            || self.dimensions.iter().any(|&d| matches!(d, 0 | 3))
             || self.depth_slots.contains(&true)
             || self.lod_slots.contains(&true)
             || self.samples.iter().any(|s| s[1] == u32::MAX)
@@ -104,7 +105,7 @@ impl Plan {
 
     pub(super) fn check_loop_bindings(&self) -> Result<(), &'static str> {
         if self.extended()
-            && (self.dimensions.iter().any(|&dim| dim != 1)
+            && (self.dimensions.iter().any(|&dim| !matches!(dim, 0 | 1 | 3))
                 || self.samples.iter().any(|pair| pair[1] == u32::MAX)
                 || self.lod_slots.contains(&true)
                 || self.depth_slots.contains(&true))

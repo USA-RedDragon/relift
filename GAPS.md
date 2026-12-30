@@ -2863,7 +2863,10 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 structured pixel snapshot expressions
 
-- Sampled cube-coordinate ALU follows RDNA §12.12 with ordered Z, Y, X priority. This does not prove a cubemap view, edge filtering or descriptor. Cube OP_SEL, CLAMP and OMOD remain refused; no console result for NaN payloads is claimed.
+- Sampled cube-coordinate ALU follows RDNA §12.12 with ordered Z, Y, X priority. Cube OP_SEL, CLAMP and OMOD remain refused; no console result for NaN payloads is claimed.
+- RDNA 2 §§8.2.1, 8.2.4–7: FP32 `IMAGE_SAMPLE_L` and `IMAGE_SAMPLE_LZ` DIM=3 use projected S,T and `8*slice + face` (+X, -X, +Y, -Y, +Z, -Z). Only normalized nonseamless point/clamp sampling and valid face IDs are covered. Implicit derivatives across faces, explicit gradients, packed addresses, offsets, depth, anisotropy, seamless filtering and cube fetch stay out.
+- Cube T# TYPE=11 uses square power-of-two RGBA8 `4KB_S`, whole six-face groups and a view from level zero through MAX_MIP. Linear, R_X, BC, metadata, partial mip views and incomplete face groups stop. The 2D-array upload is bounded by `maxImageArrayLayers`; the hardware equivalent is unverified. 1D array and multisampled views are not enabled here.
+- DIM=0 `IMAGE_SAMPLE` uses one normalized FP32 coordinate, implicit derivatives and a native 1D view. T# TYPE=8 requires linear single-level identity RGBA8, height one, default pitch and point/clamp sampler. Packed coordinates, other levels, filters and offsets stop.
 
 - Sampled VOP3 FP32 MAD, FMA and three-input extrema use each source's ABS then NEG before the keyed output clamp. Output scaling precedes clamping. OP_SEL and missing helper inputs remain stops. P1 may consume and replace I; reading I again, replacing J early or using a mismatched P2 is not proved.
 

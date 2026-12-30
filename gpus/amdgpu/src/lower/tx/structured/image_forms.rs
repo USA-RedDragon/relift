@@ -5,6 +5,7 @@ use relift_gpu_nv::spirv::glsl;
 
 #[cfg(test)]
 mod tests;
+mod views;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Lod {
@@ -114,12 +115,8 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
         ));
     }
     let dim = w >> 3 & 7;
-    let (axes, coords): (usize, usize) = match dim {
-        1 => (2, 2),
-        2 => (3, 3),
-        5 => (2, 3),
-        _ => return Err(refuse("unsupported image view dimension")),
-    };
+    let shape = views::shape(dim, i).map_err(refuse)?;
+    let (axes, coords) = (shape.axes, shape.coords);
     let (lod, clamp) = MODES[usize::from(opcode) & 7];
     let offset = opcode & 16 != 0;
     let shadow = opcode & 8 != 0;
@@ -230,12 +227,15 @@ pub(super) fn bind(t: &mut Tx, sampled: u32) -> u32 {
 
 impl Form {
     pub(super) fn types(&self, t: &mut Tx, float: u32) -> (u32, u32) {
-        let view = if self.dim == 2 { 2 } else { 1 };
+        let view = views::SHAPES[self.dim as usize];
+        if self.dim == 0 {
+            relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[43]);
+        }
         let image = t.m.t_image([
             float,
-            view,
+            view.spv,
             u32::from(self.shadow),
-            u32::from(self.dim == 5),
+            u32::from(view.array),
             0,
             1,
             0,
@@ -401,7 +401,14 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
             body.push(t.f(bits));
         }
     }
-    let coord = vector(t, float, &body[..form.coords]);
+    if form.dim == 3 {
+        views::cube(t, float, &mut body);
+    }
+    let coord = if form.coords == 1 {
+        body[0]
+    } else {
+        vector(t, float, &body[..form.coords])
+    };
     if i.name() == "IMAGE_GET_LOD" {
         relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[50]);
         let pair = t.m.t_vec(float, 2);
