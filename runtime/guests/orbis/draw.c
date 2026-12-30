@@ -2041,15 +2041,15 @@ static bool texture_lod_zero(const rl_orbis_graphics *stage)
 
 /** @brief Same PS5 RESOURCE_LEVEL convention as the indexed BC3 path:
  * 2D, identity, single-level 4KB_S, PERF_MOD 7 and no metadata. */
-static bool level_zero_bc3(const uint32_t *t)
+static bool level_zero_bc(const uint32_t *t, uint32_t format)
 {
-    return (t[1] & 0x3FFFFF00u) == (173u << 20) && !(t[2] & 0x70003000u) &&
+    return (t[1] & 0x3FFFFF00u) == (format << 20) && !(t[2] & 0x70003000u) &&
            t[3] == ((9u << 28) | (RL_ORBIS_4KB_S << 20) | 0xFACu) && !t[4] && t[5] == 0x700000u && !t[6] && !t[7];
 }
 
 static bool level_zero_anisotropy(const uint32_t *t)
 {
-    return level_zero_bc3(t) && t[8] == (2u << 9) && t[9] == (4095u << 12) &&
+    return level_zero_bc(t, 173) && t[8] == (2u << 9) && t[9] == (4095u << 12) &&
            t[10] == ((15u << 20) | (2u << 24) | (2u << 26)) && !t[11];
 }
 
@@ -3111,7 +3111,7 @@ static bool indexed_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     if ((resolved[3] >> 28) != 9)
         return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
     uint32_t format = (resolved[1] >> 20) & 511u;
-    if (level_zero_bc3(resolved) ||
+    if (level_zero_bc(resolved, 173) ||
         (!(resolved[1] & 0x200FFF00u) && !(resolved[2] & 0x70003000u) && !resolved[4] &&
          resolved[5] == 0x700000u && !resolved[6] && !resolved[7] && format == 1 && resolved[3] == 0x90000800u))
         resolved[2] |= 1u << 31;
@@ -3173,8 +3173,14 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     memcpy(resolved, images, 32);
     if (entry->version == 5)
         return layered_images(p, k, d, image, resolved, texture, flat);
-    if (!pair)
+    if (!pair) {
+        /** @brief Infer the PS5 bit-95 convention for the single indexed BC1 view only.
+         * AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533 packs only dimensions in WORD2. */
+        if (level_zero_bc(resolved, 169) && resolved[8] == 0x92u && resolved[9] == (4095u << 12) &&
+            resolved[10] == ((5u << 20) | (2u << 24) | (2u << 26)) && !resolved[11])
+            resolved[2] |= 1u << 31;
         return indexed_image(p, k, d, resolved, texture);
+    }
     for (unsigned slot = 0; slot < 2; slot++) {
         memcpy(resolved, images + 8 * halves[slot], 32);
         texture[slot].combined = true;
@@ -3334,9 +3340,9 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     return true;
 }
 
-static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
-                            const rl_orbis_pm4_draw *d, const rl_orbis_graphics *ps, const uint32_t *user,
-                            rl_orbis_texture *texture, uint32_t flat[SHADOW_WORDS], uint32_t *texture_count)
+bool rl_orbis_indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                              const rl_orbis_pm4_draw *d, const rl_orbis_graphics *ps, const uint32_t *user,
+                              rl_orbis_texture *texture, uint32_t flat[SHADOW_WORDS], uint32_t *texture_count)
 {
     if (!p->ordered_memory)
         return rl_orbis_pm4_fail(p, k, "unordered indirect descriptor reads");
@@ -4342,7 +4348,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");
             sampled_image(p, k, image, d, texture, false, false);
         } else if (indirect && !p->error[0])
-            indirect_sample(program, p, k, d, pair->pixel, abi[1], texture, shadow, &texture_count);
+            rl_orbis_indirect_sample(program, p, k, d, pair->pixel, abi[1], texture, shadow, &texture_count);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, texture, false, false);
         if (!p->error[0] && texture[0].anisotropy > 1 && !texture_lod_implicit(pair->pixel, false) &&

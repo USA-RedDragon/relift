@@ -63,6 +63,10 @@ typedef struct rl_orbis_draw_programs {
     uint32_t ngg_vertices;
 } rl_orbis_draw_programs;
 
+bool rl_orbis_indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                              const rl_orbis_pm4_draw *d, const rl_orbis_graphics *ps, const uint32_t *user,
+                              rl_orbis_texture *texture, uint32_t flat[128], uint32_t *texture_count);
+
 struct rl_orbis_graphics_pair;
 bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const struct rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,

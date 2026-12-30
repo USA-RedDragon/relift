@@ -1119,6 +1119,7 @@ static void triangle_mip_pixels(bool lifted)
 
 #include "inline_surface_test.inc"
 #include "vsharp_sampler_test.inc"
+#include "indexed_bc1_test.inc"
 #include "rectangle_offset_test.inc"
 #include "layered_sampler_test.inc"
 #include "indexed_pair_test.inc"
