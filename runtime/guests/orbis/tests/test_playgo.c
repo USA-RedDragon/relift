@@ -54,6 +54,7 @@ TEST(orbis_playgo_first_initialization_only)
     CHECK_EQ((uint32_t)init->fn(&k), UINT32_C(0x80B2000B));
     input[1] = SIZE;
     CHECK(rl_orbis_write(RECORD, input, sizeof input));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoInitialize", 1), 0);
     refusal(init, RECORD, "workspace");
     CHECK_EQ(rl_orbis_map_fixed(WORK + SIZE - RL_ORBIS_PAGE, RL_ORBIS_PAGE, rw), 0);
     CHECK_EQ(rl_orbis_protect(WORK + RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
@@ -69,9 +70,6 @@ TEST(orbis_playgo_first_initialization_only)
     uint64_t guard = UINT64_C(0xaabbccddeeff0099);
     CHECK(rl_orbis_write(WORK, &guard, 8));
     CHECK(rl_orbis_write(WORK + SIZE - 8, &guard, 8));
-    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoInitialize", 1), 0);
-    CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000e));
-    CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000e));
     const uint64_t unsupported[] = { 0, SIZE };
     CHECK(rl_orbis_write(RECORD, unsupported, sizeof unsupported));
     CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000a));
@@ -102,7 +100,7 @@ static void expect_named_stop(const rl_orbis_hle *h, rl_orbis_call *k)
     CHECK(strstr(stop_text, h->name));
 }
 
-TEST(orbis_playgo_local_lifetime_never_issues_a_handle)
+TEST(orbis_playgo_local_initializes_before_open_refuses_unavailable_metadata)
 {
     const rl_orbis_hle *term = rl_orbis_hle_find(UINT64_C(0x30f7b411e04633f1));
     const rl_orbis_hle *open_api = rl_orbis_hle_find(UINT64_C(0x3351a66b5a1cac61));
@@ -133,11 +131,12 @@ TEST(orbis_playgo_local_lifetime_never_issues_a_handle)
     k.a[1] = 0;
     expect_named_stop(open_api, &k);
     expect_named_stop(term, &k);
-    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoOpen,scePlayGoTerminate", 1), 0);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoInitialize,scePlayGoOpen,scePlayGoTerminate", 1), 0);
     CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b20005));
     CHECK_EQ(term->fn(&k), UINT32_C(0x80b20005));
     rl_orbis_call setup = { .a = { RECORD } };
     CHECK_EQ(init->fn(&setup), 0);
+    refusal(init, RECORD, "repeat");
     CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b2000e));
     k.a[0] = RECORD + RL_ORBIS_PAGE - 2;
     expect_named_stop(open_api, &k);
