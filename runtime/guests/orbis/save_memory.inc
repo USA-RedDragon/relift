@@ -161,6 +161,8 @@ static const char *memory_metadata(rl_save_mount *mount, save_memory_op op, uint
     if (op == MEMORY_SETUP) {
         if (result == 0)
             return flags == requested ? NULL : "setup flags change is not modeled";
+        if (!*commit)
+            return requested ? "legacy save options cannot be changed" : NULL;
         rl_st32(wire_flags, 0, requested);
         if (!memory_record_store(mount, "options.bin", wire_flags, sizeof wire_flags))
             return "host backing setup flags write failed";

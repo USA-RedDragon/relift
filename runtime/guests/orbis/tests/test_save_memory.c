@@ -210,6 +210,29 @@ static void param_pointer(bool include_data)
     }
 }
 
+TEST(orbis_save_memory_never_upgrades_payload_only_slots)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-legacyXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    CHECK_EQ(setup(1, 0), 0);
+    write_payload(1, 0, 0x48);
+    char options[4096];
+    CHECK(snprintf(options, sizeof options, "%s/ps5-TEST00001/save-memory/u00000001-s00000000/options.bin", root) < (int)sizeof options);
+    CHECK_EQ(unlink(options), 0);
+    CHECK_EQ(setup(1, 0), 16);
+    CHECK(access(options, F_OK) != 0);
+    setup_record(1, 0, 16);
+    uint8_t flags = 1;
+    CHECK(rl_orbis_write(RECORD, &flags, 1));
+    expect_stop(setup_name, RECORD, OUTPUT, "legacy save options");
+    CHECK(access(options, F_OK) != 0);
+    check_payload(1, 0, 0x48);
+    free(root);
+}
+
 TEST(orbis_save_memory_refuses_damaged_generation)
 {
     T_SCOPED_DIR(dir);
