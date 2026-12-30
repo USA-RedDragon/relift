@@ -168,7 +168,7 @@ static bool apr_local_span(const apr_local_list *p, uint64_t addr, uint64_t len,
 static bool apr_local_follows(const apr_local_list *p, apr_local_kind kind)
 {
     if (!p->count)
-        return kind == APR_STORE || kind == APR_WAIT || kind >= AMM_MAP;
+        return kind == APR_STORE || kind == APR_WAIT || kind == APR_COPY_COUNTER || kind >= AMM_MAP;
     const apr_local_kind last = p->steps[p->count - 1].kind;
     if (p->count > 1 && apr_local_read_kind(p->steps[1].kind)) {
         if (apr_local_read_kind(kind))

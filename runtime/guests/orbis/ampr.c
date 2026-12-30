@@ -408,8 +408,10 @@ static uint64_t ampr_local_command(rl_orbis_call *k, apr_local_kind kind)
     apr_local_step step = { .kind = kind, .addr = addr, .value = value };
     uint32_t bytes = 24;
     if (apr_local_output_kind(kind)) {
-        if (!addr || (addr & 7) || addr >= RL_AMM_START || !apr_range(addr, 8, RL_VM_W) ||
-            (kind == APR_TIME && value) || (kind == APR_COPY_COUNTER && k->a[3]))
+        if (kind == APR_COPY_COUNTER && k->a[3])
+            rl_orbis_stop("orbis-ampr", "%s: unsupported output command: counter=%u mode=%llu", api,
+                          (unsigned)(uint8_t)value, (unsigned long long)k->a[3]);
+        if (!addr || (addr & 7) || addr >= RL_AMM_START || !apr_range(addr, 8, RL_VM_W) || (kind == APR_TIME && value))
             rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unsupported output command");
         if (kind == APR_COPY_COUNTER)
             step.index = (uint8_t)value;

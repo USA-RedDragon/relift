@@ -487,6 +487,44 @@ TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
 #endif
 
 #ifndef _WIN32
+static int apr_first_copy(void *arg)
+{
+    const unsigned mode = *(const unsigned *)arg;
+    if (!mode && unsetenv("RELIFT_ORBIS_ASSUME"))
+        return 91;
+    return (int)H6("sceAmprCommandBufferWriteAddressFromCounter_04_00", APR_OBJ,
+                   mode == 2 ? APR_DONE + 4 : mode == 3 ? APR_BUF : APR_DONE, 5, mode == 1, 0, 0);
+}
+
+TEST(orbis_callgap_first_counter_copy)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAmprAmmGetVirtualAddressRanges,sceAmprCommandBufferWriteAddressFromCounter_04_00,"
+                    "sceAmprCommandBufferWriteCounter_04_00,sceKernelAprSubmitCommandBuffer", 1), 0);
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c);
+    const uint64_t writer = APR_OBJ + 64;
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", writer, DATA + 0x1200, 128), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteCounter_04_00", writer, 5, 1, 123, 0, 0), 0);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", writer, 1), 0);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    rl_st64(rl_orbis_mem(), APR_DONE, UINT64_MAX);
+    unsigned valid = 4;
+    char out[4096];
+    CHECK_EQ(in_child(apr_first_copy, &valid, out, sizeof out), 0);
+    const char *const reasons[] = { "opt-in disabled", "mode=1", "unsupported output command", "overlapping command output" };
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK_EQ(in_child(apr_first_copy, &i, out, sizeof out), 70);
+        CHECK(strstr(out, reasons[i]) != NULL);
+    }
+    CHECK_EQ(apr_first_copy(&valid), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 4), 24);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 8), 1);
+    CHECK_EQ(rl_orbis_ld64(APR_DONE), UINT64_MAX);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1), 0);
+    CHECK_EQ(rl_orbis_ld64(APR_DONE), 123);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static int apr_counter_refusal(void *arg)
 {
     const unsigned mode = *(const unsigned *)arg;
