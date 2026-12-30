@@ -153,6 +153,12 @@ impl Facts {
         if self.exported && name != "S_ENDPGM" {
             return Err(stop("instruction after DONE"));
         }
+        if options.combined_sampler && let Some((dst, sources)) = super::images::arithmetic(i) {
+            for source in sources {
+                self.source(source)?;
+            }
+            return self.write_vector(dst as usize, options);
+        }
         if i.encoding().name.contains("SDWA") {
             return self.sdwa(i, options);
         }

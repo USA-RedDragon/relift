@@ -34,6 +34,46 @@ pub(super) fn coordinates(i: &Inst) -> Res<Vec<u32>> {
     Ok(xy[..count].to_vec())
 }
 
+pub(super) fn arithmetic(i: &Inst) -> Option<(u32, Vec<u32>)> {
+    let [w, z, ..] = i.raw;
+    let d = w >> 17 & 255;
+    let a = w & 511;
+    let b = 256 + (w >> 9 & 255);
+    let n = i.name();
+    let acc = matches!(n, "V_MAC_F32" | "V_FMAC_F32");
+    match (i.encoding().name, n) {
+        (
+            "ENC_VOP1",
+            "V_RCP_F32" | "V_RSQ_F32" | "V_SQRT_F32" | "V_LOG_F32" | "V_EXP_F32"
+            | "V_FRACT_F32" | "V_CVT_I32_F32" | "V_CVT_U32_F32" | "V_CVT_F32_I32"
+            | "V_CVT_F32_U32",
+        ) if a >= 256 => Some((d, vec![a])),
+        ("ENC_VOP2", _) if acc && a != 255 => Some((d, vec![a, b, 256 + d])),
+        (
+            "ENC_VOP2",
+            "V_LSHLREV_B32" | "V_LSHRREV_B32" | "V_ASHRREV_I32" | "V_AND_B32"
+            | "V_OR_B32" | "V_XOR_B32" | "V_ADD_NC_U32" | "V_SUB_NC_U32" | "V_SUBREV_NC_U32",
+        ) if a != 255 => Some((d, vec![a, b])),
+        ("VOP2_INST_LITERAL", "V_MADMK_F32" | "V_MADAK_F32" | "V_FMAMK_F32" | "V_FMAAK_F32")
+            if a != 255 => Some((d, vec![a, b])),
+        ("ENC_VOP3", _) if w & 0xff00 == 0 && z >> 27 == 0 => {
+            let dst = w & 255;
+            let [x, y, q] = [z & 511, z >> 9 & 511, z >> 18 & 511];
+            if [x, y, q].contains(&255) {
+                return None;
+            }
+            match n {
+                "V_MAD_F32" | "V_FMA_F32" | "V_AND_OR_B32" | "V_LSHL_OR_B32" => {
+                    Some((dst, vec![x, y, q]))
+                }
+                _ if acc && q == 0 => Some((dst, vec![x, y, 256 + dst])),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn prove(
     graph: &Graph,
     plan: &Plan,
@@ -92,7 +132,15 @@ pub(super) fn prove(
             n if n.starts_with("V_") && restored => (),
             n if n.starts_with("V_") => {
                 let mut inputs = Vec::new();
-                let dst = match i.encoding().name {
+                let dst = if let Some((dst, sources)) = arithmetic(i) {
+                    for source in sources {
+                        if source >= 256 {
+                            inputs.push(get(source - 256)?);
+                        }
+                    }
+                    dst
+                } else {
+                    match i.encoding().name {
                     "ENC_VINTRP" => {
                         let d = w >> 18 & 255;
                         let second = n == "V_INTERP_P2_F32";
@@ -127,7 +175,9 @@ pub(super) fn prove(
                         w >> 17 & 255
                     }
                                         encoding => return Err(stop(&format!("image helper writer {encoding} {n}"))),
-                } as usize;
+                    }
+                };
+                let dst = dst as usize;
                 ready[dst] = Some(coverage.writer(site, &inputs)?);
                 if let Some(v) = overwritten.get_mut(dst) {
                     *v = true;

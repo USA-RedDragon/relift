@@ -206,6 +206,9 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     t.projected_masks = true;
     t.combined_sampler = sampled;
     t.planes = sampled;
+    t.snapshot_rcp = sampled;
+    t.pixel_sqrt = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_SQRT_F32");
+    t.pixel_rsq = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_RSQ_F32");
     t.flush = true;
     let void = t.m.t_void();
     let ty = t.m.t_fn(void);
