@@ -884,7 +884,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (attrib & ~(31u << 12))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
-    if (mode && (mode != RL_ORBIS_64KB_R_X || (bytes != 4 && bytes != 8 && !alpha)))
+    if (mode && mode != RL_ORBIS_64KB_R_X)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if (mode && last)
         rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
