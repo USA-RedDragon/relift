@@ -189,3 +189,56 @@ fn sampled_predicate_aliases_and_modifiers() {
         assert!(sample(&[&PREFIX, code, &TAIL]).is_err(), "{code:x?}");
     }
 }
+
+fn word_family(cases: &[(u32, usize, u32)], a: u32, b: u32) {
+    for &(opcode, arity, expected) in cases {
+        let src = [0x102, 0x20702, 0x20e0702][arity - 1];
+        let code = [0xd4000002 | opcode << 16, src];
+        sample(&[&PREFIX, &code, &TAIL]).unwrap_or_else(|e| panic!("word family {opcode}: {e}"));
+        assert_eq!(eval(&code, a, b), expected, "opcode {opcode}");
+        let missing = [code[0], src & !511 | 260];
+        assert!(sample(&[&PREFIX, &missing, &TAIL]).is_err());
+    }
+}
+
+#[test]
+fn sampled_bit_fields() {
+    let cases = [
+        (328, 3, 0x00000006),
+        (329, 3, 0xfffffffe),
+        (330, 3, 0x00000002),
+        (334, 3, 0x20000000),
+        (335, 3, 0x00001900),
+        (376, 3, 0x80000018),
+        (836, 3, 0x02020200),
+        (837, 3, 0x8000001e),
+        (838, 3, 0x00000067),
+        (839, 3, 0x000000d8),
+        (879, 3, 0x00000067),
+        (881, 3, 0x00000003),
+        (882, 3, 0x8000001b),
+        (278, 2, 0x00000000),
+        (280, 2, 0x00000000),
+        (282, 2, 0x04000000),
+        (283, 2, 0x00000000),
+        (284, 2, 0x8000001b),
+        (285, 2, 0x8000001b),
+        (286, 2, 0x7fffffe4),
+        (867, 2, 0x07fffffc),
+        (868, 2, 0x00000006),
+        (439, 1, 0x7fffffe6),
+        (440, 1, 0x98000001),
+        (441, 1, 0x00000000),
+        (442, 1, 0x00000000),
+        (443, 1, 0x00000001),
+    ];
+    word_family(&cases, 0x80000019, 2);
+    let sdwa = [0x340406f9, 0x06061002];
+    sample(&[&PREFIX, &sdwa, &TAIL]).unwrap();
+    assert_eq!(eval(&sdwa, 0x12340002, 7), 0x1234001c);
+    let uninitialized = [0x340806f9, sdwa[1]];
+    assert!(sample(&[&PREFIX, &uninitialized, &TAIL]).is_err());
+    let literal = [0x360406ff, 0xff0000ff];
+    sample(&[&PREFIX, &literal, &TAIL]).unwrap();
+    assert_eq!(eval(&literal, 0, 0x12345678), 0x12000078);
+}

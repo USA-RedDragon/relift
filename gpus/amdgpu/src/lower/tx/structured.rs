@@ -8,6 +8,7 @@ use crate::lower::SampledInputs;
 mod coverage;
 mod exports;
 mod predicates;
+mod words;
 mod facts;
 mod frozen;
 mod image_forms;

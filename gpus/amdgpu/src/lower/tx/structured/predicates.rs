@@ -27,7 +27,7 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     let select = name == "V_CNDMASK_B32";
     let exec = name.starts_with("V_CMPX_");
     if !(select || exec || name.starts_with("V_CMP_")) {
-        return Ok(None);
+        return super::words::decode(i);
     }
     let reject = || stop(&format!("image predicate {} {name}", i.encoding().name));
     let ty = name.rsplit('_').next().ok_or_else(reject)?;
