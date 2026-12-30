@@ -9,7 +9,7 @@
  * The front end runs every draw and dispatch to completion before it reads
  * the next packet, so the work a release waits for is already done and the
  * caches an acquire or a release's GCR fields name hold nothing stale:
- * ACQUIRE_MEM checks its length and does nothing else, and RELEASE_MEM
+ * ACQUIRE_MEM validates its controls without waiting, and RELEASE_MEM
  * writes its value at once. Packet layouts are those Mesa emits for gfx10
  * (MIT, facts only): RELEASE_MEM's body is the event control word, the data
  * control word (DST_SEL 17:16, INT_SEL 26:24, DATA_SEL 31:29), the address
@@ -148,6 +148,26 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return true;
 }
 
+static bool check_acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const uint32_t *b = k->body;
+    if (k->header & 255)
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM header control %#x", k->header & 255);
+    if (b[0] & ~0x86000000u)
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM unsupported COHER_CNTL %#x", b[0]);
+    if (b[5] > UINT16_MAX)
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM reserved poll bits");
+    uint32_t gcr = b[6];
+    unsigned gli = gcr & 3, gl1 = (gcr >> 2) & 3, gl2 = (gcr >> 11) & 3, seq = (gcr >> 16) & 3;
+    if ((gcr & ~0x3dbffu) || gl1 == 1 || seq == 3)
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM unsupported GCR_CNTL %#x", gcr);
+    uint64_t blocks = (uint64_t)b[2] << 32 | b[1], page = (uint64_t)b[4] << 32 | b[3];
+    bool range = gli >= 2 || gl1 >= 2 || (gl2 >= 2 && (gcr & 0xc000));
+    if (b[2] > 255 || b[4] > 255 || blocks > (UINT64_C(1) << 40) - page || (!blocks && (page || range)))
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM unsupported 48-bit range");
+    return true;
+}
+
 static bool acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (k->count != ACQUIRE_MEM_BODY)
@@ -169,7 +189,7 @@ static bool acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         return true;
     if (!rl_orbis_local_control("sceAgcDcbAcquireMem") &&
         (w[0] || !rl_orbis_local_control("sceAgcAcbAcquireMem")))
-        return true;
+        return check_acquire_mem(p, k);
     const uint64_t all = limit - 256;
     const bool full = (!addr && (!len || len == all)) || ((w[0] & 0x04004000u) && addr == 256 && len == all - 256);
     const char *why = rl_orbis_gcr_error(w[6], false, full);

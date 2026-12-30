@@ -324,9 +324,43 @@ TEST(pm4_gfx10_release_mem_failures_name_the_packet)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_acquire_controls)
+{
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(p);
+    const uint32_t good[][8] = {
+        { 0xc0065800, 0, 0, 0, 0, 0, 0, 0x1000 },
+        { 0xc0065800, 0x80000000, 0, 0, 0, 0, 25, 0x203a0 },
+        { 0xc0065800, 0x84000000, 0xfffffffe, 255, 1, 0, 25, 0 },
+        { 0xc0065800, 0x82000000, 1, 0, 0xffffffff, 255, 25, 0 },
+        { 0xc0065800, 0, 2, 0, 8, 0, 25, 0x2d388 },
+    };
+    for (unsigned i = 0; i < sizeof good / sizeof *good; i++) {
+        memcpy(g_mem, good[i], sizeof good[i]);
+        CHECK(rl_orbis_pm4_run(p, BASE, 8));
+    }
+    const struct { unsigned word, value; const char *why; } bad[] = {
+        { 1, 1, "COHER_CNTL" }, { 0, 0xc0065802, "header" }, { 2, 0, "range" }, { 3, 256, "range" },
+        { 5, 256, "range" }, { 6, 65536, "poll" }, { 7, 0x30000, "GCR" }, { 7, 4, "GCR" },
+        { 7, 0x2000, "GCR" }, { 7, 0x40000, "GCR" }, { 7, 0x80000, "GCR" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        memcpy(g_mem, good[4], sizeof good[4]);
+        g_mem[bad[i].word] = bad[i].value;
+        CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+        CHECK(strstr(p->error, "ACQUIRE_MEM") && strstr(p->error, bad[i].why));
+    }
+    memcpy(g_mem, good[3], sizeof good[3]);
+    g_mem[2]++;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+    CHECK(strstr(p->error, "range"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_acquire_mem_takes_the_gfx10_length)
 {
-    uint32_t w[] = { hdr(0x58, 7), 0, 0xFFFFFFFFu, 0xFFFFFF, 0, 0, 10, 0x0001C000 };
+    uint32_t w[] = { hdr(0x58, 7), 0, 0xFFFFFFFFu, 0xFF, 0, 0, 10, 0x0001C000 };
     memcpy(g_mem, w, sizeof w);
     sink s = { 0 };
     rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
