@@ -30,6 +30,7 @@ pub(super) struct Plan {
     pub(super) samples: Vec<[u32; 2]>,
     dimensions: Vec<u32>,
     lod_slots: Vec<bool>,
+    depth_slots: Vec<bool>,
     pub(super) flat_params: u32,
 }
 
@@ -60,14 +61,16 @@ impl Plan {
         }
         for (slot, ([image, sampler], dim)) in self.samples.iter().zip(&self.dimensions).enumerate()
         {
-            let query = if self.lod_slots[slot] {
+            let usage = if self.depth_slots[slot] {
+                ", .depth_compare = true"
+            } else if self.lod_slots[slot] {
                 ", .query_lod = true"
             } else {
                 ""
             };
             writeln!(
                 c,
-                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{query} }},"
+                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage} }},"
             )?;
         }
         writeln!(c, "    }} }},")
@@ -417,6 +420,8 @@ fn prove_impl(
                     return Err("pixel snapshot sample control".into());
                 }
                 plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");
+                let depth = discard && name == "IMAGE_SAMPLE_C_LZ";
+                plan.depth_slots.push(depth);
                 plan.samples.push([image - 33, sampler]);
                 plan.dimensions
                     .push(i.field("DIM").ok_or("pixel snapshot dimension")?);

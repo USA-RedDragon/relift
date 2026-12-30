@@ -98,6 +98,13 @@ fn compare_pixel() -> Vec<u32> {
         .expect("lower discard IMAGE_SAMPLE_C_LZ")
 }
 
+const DISCARD_SNAPSHOT_COMPARE: &[u32] = &[
+    0xf40c0200, 0xfa000000, 0xf40c0400, 0xfa000020, 0xf4080600, 0xfa000040, 0xbf8cc07f, 0x7e000280,
+    0x7e020281, 0xf0000908, 0x00020800, 0xbf8c3f70, 0x7e0602ff, 0x3f000000, 0x7e0802ff, 0x3e800000,
+    0x7e0a02ff, 0x3e800000, 0xf0bc0108, 0x00c40603, 0xbf8c3f70, 0x7c2212f0, 0xbf880003, 0xf800180f,
+    0x09060608, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
 const DISCARD_SNAPSHOT: &[u32] = &[
     0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f, 0x7e040208, 0x7e0a0281, 0x7e000209,
     0xf0000d0a, 0x00040802, 5, 0xbf8c3f70, 0x7c2200f0, 0xbf880003, 0xf800180f, 0x0a090908,
@@ -319,6 +326,14 @@ fn main() {
         emit("DiscardNested", &guarded_pixel(DISCARD_NESTED));
         emit("DiscardSurvivorsCode", DISCARD_SURVIVORS);
         emit("DiscardSurvivors", &guarded_pixel(DISCARD_SURVIVORS));
+        return;
+    }
+    if arg.as_deref() == Some("snapshot-compare") {
+        emit("DiscardSnapshotCompareCode", DISCARD_SNAPSHOT_COMPARE);
+        emit(
+            "DiscardSnapshotCompare",
+            &snapshot_pixel(DISCARD_SNAPSHOT_COMPARE),
+        );
         return;
     }
     if arg.as_deref() == Some("compare") {

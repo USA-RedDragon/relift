@@ -825,6 +825,35 @@ fn discard_snapshot_catalog(words: &[u32]) -> Result<Catalog, String> {
 }
 
 #[test]
+fn discard_snapshot_compare_after_color_load() {
+    let mut words = [
+        0xf40c0200, 0xfa000000, 0xf40c0400, 0xfa000020, 0xf4080600, 0xfa000040, 0xbf8cc07f,
+        0x7e000280, 0x7e020281, 0xf0000908, 0x00020800, 0xbf8c3f70, 0x7e0602ff, 0x3f000000,
+        0x7e0802ff, 0x3e800000, 0x7e0a02ff, 0x3e800000, 0xf0bc0108, 0x00c40603, 0xbf8c3f70,
+        0x7c2212f0, 0xbf880003, 0xf800180f, 0x09060608, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = discard_snapshot_catalog(&words).expect("snapshot depth compare after color");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
+    let mut emitted = String::new();
+    rows.emit_indirect(&mut emitted).unwrap();
+    assert!(emitted.contains(".inline_sampler = { 16u }, .depth_compare = true"));
+    assert_eq!(emitted.matches(".depth_compare").count(), 1);
+    assert!(spv[5..].contains(&0x0008_005a));
+    for (index, bit, reason) in [
+        (18, 7, "IMAGE_SAMPLE_C_LZ operand support"),
+        (19, 21, "unavailable scalar sampler"),
+        (19, 26, "IMAGE_SAMPLE_C_LZ descriptor linkage"),
+        (20, 0, "IMAGE_SAMPLE_C_LZ wait"),
+    ] {
+        words[index] ^= 1 << bit;
+        let error = discard_snapshot_catalog(&words).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+        words[index] ^= 1 << bit;
+    }
+}
+
+#[test]
 fn exact_discard_snapshots_loaded_image() {
     let rows = discard_snapshot_catalog(&DISCARD_SNAPSHOT).unwrap();
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();

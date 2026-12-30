@@ -538,7 +538,13 @@ fn sample_clz(t: &mut Tx, i: &Inst) -> Res<()> {
     let float = t.m.t_f32();
     let image = t.m.t_image([float, 1, 1, 0, 0, 1, 0]);
     let sampled = t.m.t_sampled_image(image);
-    let binding = t.sampler_var.expect("proved discard comparison sampler");
+    let binding = if t.planes {
+        let binding = bind_fetch(t, t.image_binding(), true);
+        t.plane_image += 1;
+        binding
+    } else {
+        t.sampler_var.expect("proved discard comparison sampler")
+    };
     let live = t.sreg(EXEC_LO);
     let live = t.nz(live);
     t.when(live, |t| {
@@ -792,10 +798,8 @@ impl<'a> Plan<'a> {
                 return stop("needs mixed IMAGE_LOAD and IMAGE_GET_LOD linkage");
             }
         }
-        if snapshot && self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ") {
-            return stop("needs IMAGE_SAMPLE_C_LZ snapshot linkage");
-        }
-        if self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ")
+        if !snapshot
+            && self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ")
             && self
                 .body
                 .iter()
@@ -1077,8 +1081,8 @@ impl<'a> Plan<'a> {
                         return unsupported(i, "pixel discard IMAGE_SAMPLE_C_LZ operand support");
                     };
                     if !options.combined_sampler
-                        || options.user_sgprs < 12
-                        || i.raw[1] >> 16 != 0x40
+                        || !snapshot && (options.user_sgprs < 12 || i.raw[1] >> 16 != 0x40)
+                        || snapshot && i.raw[1] >> 26 != 0
                     {
                         return unsupported(
                             i,
@@ -1351,7 +1355,7 @@ impl<'a> Plan<'a> {
                 }
                 "IMAGE_LOAD" | "IMAGE_GET_LOD" => {
                     let binding = if shadow.is_some() {
-                        let binding = bind_fetch(t, t.image_binding());
+                        let binding = bind_fetch(t, t.image_binding(), false);
                         t.plane_image += 1;
                         binding
                     } else {
@@ -1387,9 +1391,9 @@ impl<'a> Plan<'a> {
     }
 }
 
-fn bind_fetch(t: &mut Tx, slot: u32) -> u32 {
+fn bind_fetch(t: &mut Tx, slot: u32, depth: bool) -> u32 {
     let float = t.m.t_f32();
-    let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
+    let image = t.m.t_image([float, 1, u32::from(depth), 0, 0, 1, 0]);
     let sampled = t.m.t_sampled_image(image);
     let binding = t.io_var(0, sampled, None, None);
     t.m.deco(binding, DECO_DESCRIPTOR_SET, &[1]);
@@ -1421,16 +1425,10 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         const CAP_IMAGE_QUERY: u32 = 50;
         inst(&mut t.m.caps, op::CAPABILITY, &[CAP_IMAGE_QUERY]);
         if !snapshot {
-            t.sampler_var = Some(bind_fetch(&mut t, 3));
+            t.sampler_var = Some(bind_fetch(&mut t, 3, false));
         }
-    } else if plan.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ") {
-        let float = t.m.t_f32();
-        let image = t.m.t_image([float, 1, 1, 0, 0, 1, 0]);
-        let sampled = t.m.t_sampled_image(image);
-        let binding = t.io_var(0, sampled, None, None);
-        t.m.deco(binding, DECO_DESCRIPTOR_SET, &[1]);
-        t.m.deco(binding, DECO_BINDING, &[3]);
-        t.sampler_var = Some(binding);
+    } else if !snapshot && plan.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ") {
+        t.sampler_var = Some(bind_fetch(&mut t, 3, true));
     }
     let void = t.m.t_void();
     let ty = t.m.t_fn(void);

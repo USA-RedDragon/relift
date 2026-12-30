@@ -765,6 +765,34 @@ fn ps5_discard_sample_lz_refuses_mixed_volume_and_2d_binding() {
 }
 
 #[test]
+fn ps5_discard_snapshot_compare_uses_separate_bindings() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
+    let words = [
+        0xf40c0200, 0xfa000000, 0xf40c0400, 0xfa000020, 0xf4080600, 0xfa000040, 0xbf8cc07f,
+        0x7e000280, 0x7e020281, 0xf0000908, 0x00020800, 0xbf8c3f70, 0x7e0602ff, 0x3f000000,
+        0x7e0802ff, 0x3e800000, 0x7e0a02ff, 0x3e800000, 0xf0bc0108, 0x00c40603, 0xbf8c3f70,
+        0x7c2212f0, 0xbf880003, 0xf800180f, 0x09060608, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let mut o = Options::graphics(Stage::Pixel, 2, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.color_format = 9;
+    o.combined_sampler = true;
+    let program = Isa::Ps5.decode_all(&words).unwrap();
+    let spv = lower_pixel_discard_snapshot(&program, &o).expect("discard depth snapshot SPIR-V");
+    spirv_val(&spv);
+    for binding in [3, 4] {
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [33, binding])
+        );
+    }
+    o.combined_sampler = false;
+    assert!(lower_pixel_discard_snapshot(&program, &o).is_err());
+}
+
+#[test]
 fn ps5_discard_compare_sample_uses_explicit_depth_reference() {
     let spv = ps5_discard_sample_lz(
         &[0xf0bc0108, 0x00400800],

@@ -2572,6 +2572,10 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         uint32_t t[36] = { 0 };
         memcpy(t, image_words, 8 * sizeof(*t));
         bool query = samples[i].query_lod;
+        bool compare = samples[i].depth_compare;
+        if (compare && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || query || array || sampler == UINT32_MAX))
+            return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_SAMPLE_C_LZ metadata");
+        texture[i].depth_compare = compare;
         if (query && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || array || sampler == UINT32_MAX))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
         if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))

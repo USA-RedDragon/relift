@@ -1339,17 +1339,14 @@ impl Catalog {
             options.wave64 = wave == 64;
             let fetch = program.iter().any(|i| i.name() == "IMAGE_LOAD");
             let snapshot = scalar_reads;
-            if compare && snapshot {
-                if !program
+            if compare
+                && snapshot
+                && !program
                     .iter()
                     .filter(|i| i.name() == "IMAGE_SAMPLE_C_LZ")
                     .all(relift_gpu_amdgpu::lower::discard_sample_clz_form)
-                {
-                    return Err("pixel discard needs IMAGE_SAMPLE_C_LZ operand support".into());
-                }
-                return Err(
-                    "pixel discard snapshot: IMAGE_SAMPLE_C_LZ depth descriptor linkage".into(),
-                );
+            {
+                return Err("pixel discard needs IMAGE_SAMPLE_C_LZ operand support".into());
             }
             let mrt = colour >> 4 != 0;
             let mask = if mrt {
