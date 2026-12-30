@@ -322,7 +322,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
                             ((v->ps_input_addr != inputs) << 3) | ((v->color_format != color) << 4);
-        if (ps && (v->requirements & RL_ORBIS_PS_GUARDED_JOIN)) {
+        if (ps && (v->requirements & RL_ORBIS_PS_GUARDED_JOIN) && !(v->requirements & RL_ORBIS_PS_DISCARD)) {
             unsigned declared = (v->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & 63) != (declared ? declared : 1u))
                 mismatch |= 32;
@@ -1049,7 +1049,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
-            bool guarded_join = (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN) != 0;
+            bool guarded_join = !discard && (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN);
             if (!declared && !guarded_join && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }

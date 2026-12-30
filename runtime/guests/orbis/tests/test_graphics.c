@@ -1487,6 +1487,14 @@ TEST(orbis_graphics_exact_variants)
         CHECK(reason && strstr(reason, "DX10_CLAMP key"));
         catalog[0].dx10_clamp_key = 1 + clamp;
         CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+        catalog[0].ps_input_addr = 2;
+        set(p, 0xA1B3, 2);
+        set(p, 0xA1B4, 2);
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "PARAM0 SPI_PS_INPUT_ADDR") && !pair.pixel);
+        catalog[0].ps_input_addr = 0x2002;
+        set(p, 0xA1B3, 0x2002);
+        set(p, 0xA1B4, 0x2002);
         const struct { unsigned count, encoded; const char *stop; } discard_counts[] = {
             { 1, 2, "quad USER_SGPR" }, { 2, 4, NULL }, { 12, 24, NULL },
             { 32, 1u << 27, NULL }, { 33, (1u << 27) | 2, "USER_SGPR overflow" },
