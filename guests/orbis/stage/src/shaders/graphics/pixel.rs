@@ -561,6 +561,27 @@ pub(super) fn prove_sampler_inputs(
                 }
                 state.values[dst] = Value::Ready;
             }
+            "V_SUB_F32" if users == 5 && !curve => {
+                let (a, b, dst) = match i.encoding().name {
+                    "ENC_VOP2" => (source, 256 + second, dst),
+                    "ENC_VOP3" if w & 0xff00 == 0 && i.raw[1] >> 18 == 0 => {
+                        (i.raw[1] & 511, i.raw[1] >> 9 & 511, (w & 255) as usize)
+                    }
+                    _ => return Err("indexed sampler subtract encoding or modifiers".into()),
+                };
+                if a < 256 || b < 256 {
+                    return Err("indexed sampler subtract requires VGPR sources".into());
+                }
+                for r in [a, b] {
+                    if !matches!(state.require(r - 256)?, Value::Ready | Value::Center(_)) {
+                        return Err("indexed sampler subtract requires FP32 sources".into());
+                    }
+                }
+                if state.values[dst] == Value::Pending {
+                    return Err("pixel inline sampler pending sample overwritten".into());
+                }
+                state.values[dst] = Value::Ready;
+            }
             "V_MAC_F32" if !paired && users == 5 && sampled == 1 => {
                 let (a, b, accum) = match i.encoding().name {
                     "ENC_VOP2" => (source, 256 + second, dst),

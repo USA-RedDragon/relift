@@ -784,6 +784,7 @@ pub(super) fn indexed_sampler(
             | "V_INTERP_P2_F32"
             | "V_MUL_F32"
             | "V_MAC_F32"
+            | "V_SUB_F32"
             | "V_CVT_PKRTZ_F16_F32"
             | "S_WAITCNT" => body.push(*i),
             other => return Err(format!("indexed sampler {other}")),

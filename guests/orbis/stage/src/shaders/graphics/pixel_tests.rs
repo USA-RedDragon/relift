@@ -3122,6 +3122,28 @@ fn indexed_sampler_alpha_only() {
 }
 
 #[test]
+fn indexed_sampler_subtract_requires_waited_vector_sources() {
+    let mut words = indexed_sampler_pixels(false);
+    let at = words.iter().position(|&w| w == 0x10061503).unwrap();
+    for sub in [&[0x08061503][..], &[0xd5040003, 0x00021503][..]] {
+        words.splice(at..=at, sub.iter().copied());
+        let c = indexed_sampler_catalog(&words).expect("indexed sampler subtracts waited VGPRs");
+        let (_, (_, spv)) = c.entries.first_key_value().unwrap();
+        assert!(spv.contains(&0x00050083));
+        let mut pending = words.clone();
+        pending.remove(at - 1);
+        assert!(indexed_sampler_catalog(&pending).is_err());
+        words.splice(at..at + sub.len(), [0x10061503]);
+    }
+    for bad in [0x08061404, 0x080615ff] {
+        words[at] = bad;
+        assert!(indexed_sampler_catalog(&words).is_err());
+    }
+    words.splice(at..=at, [0xd5048003, 0x00021503]);
+    assert!(indexed_sampler_catalog(&words).is_err());
+}
+
+#[test]
 fn indexed_sampler_offset_does_not_select_version() {
     let mut text = String::new();
     super::indirect::Record::indexed(48)
