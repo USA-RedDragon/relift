@@ -1217,6 +1217,18 @@ static uint64_t net_errno_probe_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t signal_mask_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t out = c->r[RL_X64_RDI];
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { out + 16 } };
+    int64_t rc = rl_orbis_sys_sigpending(&k);
+    k.a[0] = 2;
+    k.a[1] = out + 32;
+    k.a[2] = out;
+    c->r[RL_X64_RAX] = (uint64_t)(rc ? rc : rl_orbis_sys_sigprocmask(&k));
+    return pop64(c, mem);
+}
+
 static uint64_t policy_probe_fn(rl_ctx *c, uint8_t *mem)
 {
     const rl_orbis_hle *self = rl_orbis_hle_find(table_nid("scePthreadSelf"));
@@ -3350,6 +3362,7 @@ static const rl_fn_entry g_fns[] = {
 #endif
     { CODE + 0x340, 8, 0, once_fn }, { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
+    { CODE + 0x3d0, 8, 0, signal_mask_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x3f0, 8, 0, timed_reader_fn },
     { CODE + 0x3f8, 8, 0, signal_sender_fn },
@@ -23075,6 +23088,33 @@ TEST(orbis_ps4_raw_wait_signal_interrupt) { raw_wait_signal_interrupt(false, fal
 TEST(orbis_ps5_raw_wait_signal_interrupt) { raw_wait_signal_interrupt(true, false); }
 TEST(orbis_ps4_raw_wait_signal_interrupt_timed) { raw_wait_signal_interrupt(false, true); }
 TEST(orbis_ps5_raw_wait_signal_interrupt_timed) { raw_wait_signal_interrupt(true, true); }
+
+TEST(orbis_ps5_pthread_inherits_mask_not_pending_signals)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), worker = s + 64;
+    const uint32_t blocked[4] = { 1u << 9, 2, 4, 8 };
+    const uint64_t handler[4] = { CODE + 0x300, 0, 0, 0 };
+    CHECK(rl_orbis_write(s + 16, handler, sizeof handler));
+    CHECK(rl_orbis_write(worker + 32, blocked, sizeof blocked));
+    CHECK_EQ(H3("sigaction", 10, s + 16, 0), 0);
+    CHECK_EQ(H3("_sigprocmask", 3, worker + 32, 0), 0);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(H6("scePthreadCreate", s, 0, CODE + 0x3d0, worker, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(s), s + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(worker), rl_orbis_ld64(worker + 32));
+    CHECK_EQ(rl_orbis_ld64(worker + 8), rl_orbis_ld64(worker + 40));
+    CHECK_EQ(rl_orbis_ld64(worker + 16), 0);
+    CHECK_EQ(rl_orbis_ld64(worker + 24), 0);
+    CHECK_EQ(g_handler_hits, 0);
+    CHECK_EQ(H3("_sigprocmask", 2, worker + 32, s + 48), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 48), rl_orbis_ld64(worker));
+    CHECK_EQ(rl_orbis_ld64(s + 56), rl_orbis_ld64(worker + 8));
+    CHECK_EQ(g_handler_hits, 1);
+}
 
 static void raw_sigpending_contract(bool ps5)
 {

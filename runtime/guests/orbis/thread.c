@@ -671,6 +671,8 @@ int rl_orbis_thread_spawn(rl_orbis_call *k, rl_orbis_thread_attrs attrs, const c
     t->sched = attrs.sched;
     t->inherit = attrs.inherit;
     t->detached = attrs.detached != 0;
+    if (t_self)
+        memcpy(t->mask, t_self->mask, sizeof t->mask);
     memcpy(t->name, name, strlen(name) + 1);
     t->stack = rl_orbis_stack_alloc_guarded(t->stack_len, t->stack_guard);
     if (!t->stack || !rl_orbis_thread_block(t)) {
