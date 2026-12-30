@@ -5,6 +5,8 @@ use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 
 use crate::lower::SampledInputs;
 
+mod checkedimage;
+pub use checkedimage::lower_pixel_checked_images;
 mod coverage;
 mod dpp;
 mod exports;
@@ -172,6 +174,7 @@ pub fn lower_pixel_material(
 
 enum Route<'a> {
     Checked(&'a readcheck::Proof),
+    CheckedImages(&'a checkedimage::Recipe<'a>),
     Images(&'a [FrozenLoad], &'a [[u32; 2]]),
     Loop,
     Frozen(&'a [FrozenLoad]),
@@ -206,7 +209,7 @@ fn lower_with_slots(
     if options.ieee || options.native_f32_flush {
         return Err(stop("requires IEEE off and emulated FP32 flush"));
     }
-    let sampled = matches!(route, Route::Images(..));
+    let sampled = matches!(route, Route::Images(..) | Route::CheckedImages(_));
     let unlinked = sampled && options.ps_live_inputs == Some(options.ps_input_addr & 0x4700);
     if sampled
         && (!options.combined_sampler
@@ -235,7 +238,11 @@ fn lower_with_slots(
     };
     let projected = match route {
         Route::Loop => project_keys(&graph, words, wave)?,
-        Route::Checked(_) | Route::Frozen(_) | Route::Sdwa | Route::Images(..) => None,
+        Route::Checked(_)
+        | Route::CheckedImages(_)
+        | Route::Frozen(_)
+        | Route::Sdwa
+        | Route::Images(..) => None,
     };
     let collapsed = projected.is_some();
     let mut graph = projected.unwrap_or(graph);
@@ -272,6 +279,12 @@ fn lower_with_slots(
             None
         }
         Route::Loop | Route::Checked(_) => None,
+        Route::CheckedImages(recipe) => {
+            let (proof, binds) = recipe.bind(&graph, &plan, options, wave)?;
+            coverage = Some(proof);
+            bindings = binds;
+            recipe.slots(graph.nodes.len())
+        }
         Route::Frozen(loads) => Some(frozen::bind(&graph, loads, None)?),
         Route::Images(loads, samples) => {
             if loads.is_empty() && (options.user_sgprs != 0 || !samples.is_empty()) {
@@ -293,7 +306,7 @@ fn lower_with_slots(
                     samples,
                     &proof,
                     options.ps_input_addr,
-                    reload,
+                    images::Sources::Frozen { reload },
                 )?;
                 Ok::<_, LowerError>((proof, slots, binds))
             };
@@ -347,7 +360,7 @@ fn lower_with_slots(
             &graph,
             &plan,
             options,
-            slots.is_some(),
+            slots.is_some() || matches!(route, Route::CheckedImages(_)),
             matches!(route, Route::Sdwa),
             coverage.as_ref(),
         )?
@@ -379,6 +392,11 @@ fn lower_with_slots(
         if words > t.shadow_words || bindings.len() > 4 {
             t.shadow_words = words;
         }
+    }
+    if let Route::CheckedImages(recipe) = route
+        && let Some(last) = recipe.loads.last()
+    {
+        t.shadow_words = t.shadow_words.max(last.offset + last.words);
     }
     t.snapshot_rcp = sampled;
     t.pixel_sqrt = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_SQRT_F32");
@@ -441,7 +459,8 @@ fn lower_with_slots(
         }
     }
     let checked = match route {
-        Route::Checked(proof) => Some(proof.bind(&mut t)),
+        Route::Checked(proof) => Some(proof.bind(&mut t, false)),
+        Route::CheckedImages(recipe) => Some(recipe.proof.bind(&mut t, true)),
         _ => None,
     };
     let schedule = Schedule {

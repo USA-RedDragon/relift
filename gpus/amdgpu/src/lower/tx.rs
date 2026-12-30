@@ -7,7 +7,7 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
-pub use structured::{CheckedSite, lower_pixel_checked};
+pub use structured::{CheckedSite, lower_pixel_checked, lower_pixel_checked_images};
 pub use structured::{
     FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard,
     lower_pixel_loop, lower_pixel_material, lower_pixel_sdwa,
@@ -141,6 +141,7 @@ pub(super) struct Tx {
     pub barycentric: bool,
     pub(super) quad: bool,
     frag_coord: Option<u32>,
+    helper_invocation: Option<u32>,
     pub(super) discard: bool,
     pub flat_param0: bool,
     pub flat_params: u32,
@@ -275,6 +276,7 @@ impl Tx {
             barycentric: false,
             quad: false,
             frag_coord: None,
+            helper_invocation: None,
             discard: false,
             flat_param0: o.flat_param0,
             flat_params: 0,
@@ -310,6 +312,15 @@ impl Tx {
             self.vregs.insert(k, v);
         }
         v
+    }
+
+    fn helper_invocation(&mut self) -> u32 {
+        if let Some(var) = self.helper_invocation {
+            return var;
+        }
+        let var = self.io_var(STORAGE_INPUT, self.boolt, None, Some(23));
+        self.helper_invocation = Some(var);
+        var
     }
 
     /// A global variable of `ty` in `class` the entry point lists.

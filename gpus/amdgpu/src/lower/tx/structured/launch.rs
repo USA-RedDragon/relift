@@ -92,7 +92,7 @@ pub(super) fn emit(t: &mut Tx, options: &Options, unlinked: bool) -> Res<()> {
         let ptr = t.m.t_ptr(STORAGE_INPUT, t.u32t);
         let elem = t.m.emit(op::ACCESS_CHAIN, ptr, &[var, zero]);
         let bits = t.m.emit(op::LOAD, t.u32t, &[elem]);
-        let helper = t.io_var(STORAGE_INPUT, t.boolt, None, Some(23));
+        let helper = t.helper_invocation();
         let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
         let value = t.sel(inactive, zero, bits);
         t.set_vreg(dst, zero, value);

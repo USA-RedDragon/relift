@@ -98,6 +98,11 @@ pub(super) fn replaces_scalar(graph: &Graph) -> bool {
     false
 }
 
+pub(super) enum Sources {
+    Frozen { reload: bool },
+    Checked { users: u32 },
+}
+
 pub(super) fn prove(
     graph: &Graph,
     plan: &Plan,
@@ -105,8 +110,9 @@ pub(super) fn prove(
     images: &[[u32; 2]],
     coverage: &Coverage<'_>,
     addr: u32,
-    mut reload: bool,
+    sources: Sources,
 ) -> Res<Bindings> {
+    let mut reload = matches!(sources, Sources::Frozen { reload: true });
     let mut bindings = Bindings::schedule(graph, plan)?;
     if images.len() > crate::lower::MAX_STRUCTURED_SITES {
         return Err(stop("structured snapshot site limit"));
@@ -152,6 +158,15 @@ pub(super) fn prove(
     let mut restricted = None;
     let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
     let mut descriptors = Descriptors::new();
+    if let Sources::Checked { users } = sources {
+        descriptors.load(FrozenLoad {
+            site: usize::MAX,
+            dst: 0,
+            words: users,
+            offset: super::checkedimage::USER,
+            guarded: false,
+        });
+    }
     let mut arms = Vec::new();
     let mut reads = loads.iter();
     let mut modified = 0u128;
@@ -239,6 +254,9 @@ pub(super) fn prove(
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
             "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => {
+                if matches!(sources, Sources::Checked { .. }) && reads.len() == 0 {
+                    continue;
+                }
                 let load = reads
                     .next()
                     .filter(|l| l.site == site)

@@ -1,6 +1,6 @@
 use super::super::{
     DECO_ARRAY_STRIDE, DECO_BINDING, DECO_BLOCK, DECO_DESCRIPTOR_SET, DECO_OFFSET, STORAGE_BUFFER,
-    STORAGE_INPUT, fault, inst,
+    fault, inst,
 };
 use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
@@ -17,9 +17,9 @@ pub struct CheckedSite {
 }
 
 pub(super) struct Proof {
-    sites: Vec<CheckedSite>,
-    reads: Vec<Option<(u32, u32)>>,
-    cutoff: Option<u32>,
+    pub(super) sites: Vec<CheckedSite>,
+    pub(super) reads: Vec<Option<(u32, u32)>>,
+    pub(super) cutoff: Option<u32>,
 }
 
 /// Isolated private attempts only. Require original single-sample coverage,
@@ -85,21 +85,9 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
             }
             continue;
         }
-        let (dst, words) = Tx::pixel_snapshot_span(i)?;
-        let base = (w & 63) * 2;
-        let z = i.raw[1];
-        if z >> 25 != 125 {
-            return Err(stop("checked dependent or dynamic offset"));
-        }
-        if i.name().starts_with("S_BUFFER_") {
-            return Err(stop("checked buffer descriptor"));
-        }
-        if w & !0x1fff != 0xf400_0000 | (words.trailing_zeros() << 18)
-            || z & 0x01f0_0003 != 0
-            || dst + words > 106
-        {
-            return Err(stop("checked pointer load controls"));
-        }
+        let (dst, site) = pointer(i)?;
+        let base = site.root;
+        let words = site.words;
         if base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base) {
             return Err(stop("checked dependent or multiple roots"));
         }
@@ -108,11 +96,7 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
         }
         written |= ((1u128 << words) - 1) << dst;
         proof.reads[n] = Some((proof.sites.len() as u32, dst));
-        proof.sites.push(CheckedSite {
-            root: base,
-            offset: z & 0xfffff,
-            words,
-        });
+        proof.sites.push(site);
     }
     let root = root.ok_or_else(|| stop("checked no reads"))?;
     if written & (3u128 << root) != 0 {
@@ -125,8 +109,36 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
     Ok((module, proof.sites))
 }
 
+pub(super) fn pointer(i: &crate::Inst) -> Res<(u32, CheckedSite)> {
+    let w = i.raw[0];
+    let (dst, words) = Tx::pixel_snapshot_span(i)?;
+    let base = (w & 63) * 2;
+    let z = i.raw[1];
+    if z >> 25 != 125 {
+        return Err(stop("checked dependent or dynamic offset"));
+    }
+    if i.name().starts_with("S_BUFFER_") {
+        return Err(stop("checked buffer descriptor"));
+    }
+    if w & !0x1fff != 0xf400_0000 | (words.trailing_zeros() << 18)
+        || z & 0x01f0_0003 != 0
+        || dst + words > 106
+    {
+        return Err(stop("checked pointer load controls"));
+    }
+    Ok((
+        dst,
+        CheckedSite {
+            root: base,
+            offset: z & 0xfffff,
+            words,
+        },
+    ))
+}
+
 pub(super) struct View<'a> {
     proof: &'a Proof,
+    reporter: Option<u32>,
     request: u32,
     data: u32,
 }
@@ -165,11 +177,13 @@ fn check(t: &mut Tx, valid: u32, fault: u32) {
 }
 
 impl Proof {
-    pub(super) fn bind(&self, t: &mut Tx) -> View<'_> {
-        let helper = t.io_var(STORAGE_INPUT, t.boolt, None, Some(23));
+    pub(super) fn bind(&self, t: &mut Tx, helpers: bool) -> View<'_> {
+        let helper = t.helper_invocation();
         let helper = t.m.emit(op::LOAD, t.boolt, &[helper]);
         let real = t.not_b(helper);
-        require(t, real, |_| {});
+        if !helpers {
+            require(t, real, |_| {});
+        }
         if let Some(k) = self.cutoff {
             let zero = t.cu(0);
             let x = t.vreg(2, zero);
@@ -182,6 +196,7 @@ impl Proof {
         t.m.deco(data, 24, &[]);
         View {
             proof: self,
+            reporter: helpers.then_some(real),
             request,
             data,
         }
@@ -201,6 +216,9 @@ impl View<'_> {
     }
 
     fn report(&self, t: &mut Tx, fields: &[u32; 12]) {
+        if let Some(real) = self.reporter {
+            require(t, real, |_| {});
+        }
         let p = ptr(t, self.request, 0);
         let z = t.cu(0);
         let one = t.cu(1);
