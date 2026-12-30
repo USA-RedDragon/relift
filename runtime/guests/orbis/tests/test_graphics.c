@@ -998,12 +998,50 @@ TEST(orbis_graphics_global_gpu_only)
     rl_orbis_pm4_free(p);
 }
 
+static void global_static_span(uint32_t rows)
+{
+    enum { ROOT = 0x600000, END = 0x810000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(END - 65536, 65536, rw), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_global_pointer;
+    p->ordered_memory = true;
+    const rl_orbis_pm4_draw d = { .instances = 1, .count = 3903 };
+    rl_orbis_vertex_tables t = { .version = 3, .indexed = 1, .count = 3, .global_channel = 2, .global_rows = rows };
+    const uint32_t packed[36] = { [3] = (56 << 12) | 0xFAC };
+    const uint32_t abi[36] = { [2] = ROOT };
+    uint64_t base = END - rows * 16;
+    CHECK(rl_orbis_write(ROOT, &base, sizeof base));
+    global_span_case(p, &d, &t, packed, abi, NULL, 1, base, rows * 16);
+    base += 16;
+    CHECK(rl_orbis_write(ROOT, &base, sizeof base));
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL unreadable snapshot tail", 1, 0, 0);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_graphics_global_static_1025)
+{
+    global_static_span(1025);
+}
+
+TEST(orbis_graphics_global_static_1536)
+{
+    global_static_span(1536);
+}
+
+TEST(orbis_graphics_global_static_limit)
+{
+    global_static_span(4096);
+}
+
 TEST(orbis_graphics_global_span_boundaries)
 {
     enum { ROOT = 0x600000, ROWS = 0x800000, RGBA8_UNORM = 56 << 12 };
     const uint64_t pointer = ROOT + RL_ORBIS_PAGE - 8;
     const uint64_t last_row = ROWS + RL_ORBIS_PAGE - 16;
-    const char *metadata = "NGG GLOBAL snapshot metadata or ordering";
     const char *format = "NGG GLOBAL index attribute must be RGBA8 UNORM";
     CHECK_EQ(rl_orbis_init(NULL), 0);
     const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
@@ -1068,38 +1106,45 @@ TEST(orbis_graphics_global_span_boundaries)
     global_span_case(p, &d, &t, packed, abi, NULL, 2, ROWS, 240);
     t.global_index = 1;
     global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 240);
+    t.global_rows = 1012;
+    global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 16384);
     t.global_rows = 1013;
     global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL row outside snapshot", 0, 0, 0);
+    t.global_rows = 1025;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot rows 1025 exceed 1024", 0, 0, 0);
     t.global_rows = 3;
     t.global_index = 2;
     global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 48);
     d.instances = 2;
-    global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot instance count", 0, 0, 0);
     d.instances = 1;
     t.global_index = 3;
-    global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot index source", 0, 0, 0);
     t.global_index = 0;
     t.global_stride = 65;
-    global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot stride", 0, 0, 0);
     t.global_stride = 0;
     t.global_rows = 1024;
     packed[3] = RGBA8_UNORM | 0xFAC;
     t.global_channel = 3;
     global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 16384);
 
-    const struct { uint32_t *field, value; } bad[] = {
-        { &t.version, 2 }, { &t.version, 4 }, { &t.indexed, 0 }, { &t.indexed, 2 },
-        { &t.count, 0 }, { &t.count, 5 }, { &t.global_slot, 1 }, { &t.global_channel, 4 },
-        { &t.global_rows, 0 }, { &t.global_rows, 1025 },
+    const struct { uint32_t *field, value; const char *reason; } bad[] = {
+        { &t.version, 2, "indexed version 3" }, { &t.version, 4, "indexed version 3" },
+        { &t.indexed, 0, "indexed version 3" }, { &t.indexed, 2, "indexed version 3" },
+        { &t.count, 0, "snapshot table count" }, { &t.count, 5, "snapshot table count" },
+        { &t.global_slot, 1, "snapshot slot" }, { &t.global_channel, 4, "snapshot channel" },
+        { &t.global_rows, 0, "snapshot empty" }, { &t.global_rows, 4097, "snapshot rows 4097 exceed 4096" },
+        { &t.global_rows, UINT32_MAX, "exceed 4096" },
     };
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
         uint32_t saved = *bad[i].field;
         *bad[i].field = bad[i].value;
-        global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+        global_span_case(p, &d, &t, packed, abi, bad[i].reason, 0, 0, 0);
         *bad[i].field = saved;
     }
     p->ordered_memory = false;
-    global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot requires ordered memory", 0, 0, 0);
     p->ordered_memory = true;
     packed[3] ^= 1u << 12;
     global_span_case(p, &d, &t, packed, abi, format, 0, 0, 0);

@@ -54,6 +54,7 @@ typedef struct rl_orbis_draw_programs {
     const uint16_t *index_snapshot;
     const void *raw_appendix;
     uint32_t raw_appendix_bytes;
+    uint64_t global_address;
     bool rectangle_param1, rectangle_offset_one;
     uint32_t texture_count;
     const uint32_t *fragment_shadow;

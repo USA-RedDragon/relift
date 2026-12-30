@@ -2306,6 +2306,24 @@ TEST(pm4_gfx10_odd_tiled_depth_load)
     rl_orbis_pm4_free(p);
 }
 
+enum { GLOBAL_BYTES = 1536 * 16, GLOBAL_START = BASE + sizeof g_mem - GLOBAL_BYTES };
+static unsigned global_available, global_copies, global_submits;
+
+static bool read_global_tail(uint64_t addr, void *dst, size_t n)
+{
+    if (addr != GLOBAL_START)
+        return read_mem(addr, dst, n);
+    global_copies++;
+    return n == GLOBAL_BYTES && n <= global_available && read_mem(addr, dst, n) &&
+           !memcmp(dst, (uint8_t *)g_mem + (GLOBAL_START - BASE), n);
+}
+
+static rlvk_result RLVK_CALL global_submit(rlvk_handle queue, uint32_t count, const rlvk_submit_info *info, rlvk_handle fence)
+{
+    global_submits++;
+    return rl_vkdev()->checked_QueueSubmit(queue, count, info, fence);
+}
+
 TEST(pm4_gfx10_rectangle_partial_vertex_wait)
 {
     CHECK(rl_orbis_draw_require());
@@ -2373,6 +2391,27 @@ TEST(pm4_gfx10_rectangle_partial_vertex_wait)
         CHECK(rectangle_sample(6144 + i) == (inside ? .5f : 0.0f));
     }
     fprintf(stderr, "NGG partial wait rectangle device: %s\n", rl_vkdev_active_name());
+    rlvk_dev device = *rl_vkdev();
+    device.checked_QueueSubmit = global_submit;
+    programs.device = &device;
+    programs.global_address = GLOBAL_START;
+    programs.raw_appendix_bytes = GLOBAL_BYTES;
+    p->read = read_global_tail;
+    for (unsigned i = 0; i < GLOBAL_BYTES / 4; i++)
+        g_mem[(GLOBAL_START - BASE) / 4 + i] = 0x12340000u + i;
+    global_available = GLOBAL_BYTES;
+    global_copies = global_submits = 0;
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(global_copies, 1);
+    CHECK_EQ(global_submits, 1);
+    memset(g_mem, 0x55, 32768);
+    global_available--;
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(strstr(p->error, "NGG GLOBAL unreadable snapshot"));
+    CHECK_EQ(global_copies, 2);
+    CHECK_EQ(global_submits, 1);
+    for (unsigned i = 0; i < 32768 / 4; i++)
+        CHECK_EQ(g_mem[i], 0x55555555u);
     rl_orbis_pm4_free(p);
 }
 

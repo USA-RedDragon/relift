@@ -2485,6 +2485,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     }
     if (done && rl_ld32(mem, DATA + 0x4C) == 1 && rl_ld32(mem, DATA + 0x64) >= 7)
         fprintf(stderr, "NGG table device: %s\n", rl_vkdev_active_name());
+    if (done && submit_kind == 1 && rl_ld32(mem, DATA + 0x74) == 0x48)
+        fprintf(stderr, "NGG GLOBAL exact RGBA8: %s\n", rl_vkdev_active_name());
     if (done && submit_kind == 1 && rl_ld32(mem, DATA + 0x74) == 0x47)
         fprintf(stderr, "NGG six GLOBAL loads exact RGBA8: %s\n", rl_vkdev_active_name());
     if (done && submit_kind == SUBMIT_INDEXED_MATRIX) {
@@ -5786,6 +5788,7 @@ enum graphics_feature {
     GFX_INDEXED_TABLES,
     GFX_INDEXED_GLOBAL,
     GFX_INDEXED_GLOBAL_SIX,
+    GFX_INDEXED_GLOBAL_LIMITS,
     GFX_INDEXED_MATRIX,
     GFX_INDEXED_EARLY,
     GFX_INDEXED_LIVE,
@@ -6878,7 +6881,7 @@ static void submit_graphics(enum graphics_feature feature)
         CHECK(rc == 70 && strstr(out, "NGG constant pointer address or alignment"));
         return;
     }
-    if (feature == GFX_INDEXED_GLOBAL || feature == GFX_INDEXED_GLOBAL_SIX) {
+    if (feature == GFX_INDEXED_GLOBAL || feature == GFX_INDEXED_GLOBAL_SIX || feature == GFX_INDEXED_GLOBAL_LIMITS) {
         bool six = feature == GFX_INDEXED_GLOBAL_SIX;
         if (six) {
 #include "ngg_global_six.inc"
@@ -6934,6 +6937,66 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(regs + sizeof state, commands + prefix + 3, 32);
         uint32_t length = flat_count + sizeof state / 4 - 3;
         memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        if (feature == GFX_INDEXED_GLOBAL_LIMITS) {
+            enum { END = 0x14000 };
+            uint8_t *memory = calloc(1, END);
+            uint32_t *code = malloc(flat[0].code_bytes), *spv = malloc(flat[0].spv_bytes);
+            CHECK(memory && code && spv);
+            memcpy(memory, g_data, sizeof g_data);
+            memory[0x74] = 0x48;
+            segs[1].size = segs[1].data_size = END;
+            segs[1].data = memory;
+            rl_orbis_vertex_tables table = *flat[0].tables;
+            flat[0].tables = &table;
+            memcpy(code, flat[0].code, flat[0].code_bytes);
+            memcpy(spv, flat[0].spv, flat[0].spv_bytes);
+            flat[0].code = code;
+            flat[0].spv = spv;
+            size_t literal = 0, constant = 0;
+            for (size_t i = 1; i < flat[0].code_bytes / 4; i++)
+                if (code[i - 1] == 0xbe9003ff && code[i] == 0x40000000)
+                    literal = i;
+            for (size_t i = 5; i < flat[0].spv_bytes / 4; i += spv[i] >> 16) {
+                CHECK(spv[i] >> 16);
+                if (spv[i] == 0x0004002b && spv[i + 3] == 0x40000000) {
+                    CHECK(!constant);
+                    constant = i + 3;
+                }
+            }
+            CHECK(literal && constant);
+            const unsigned counts[] = { 3, 1024, 1025, 1536, 4096 };
+            for (unsigned i = 0; i < sizeof counts / sizeof *counts; i++) {
+                unsigned rows = counts[i];
+                table.global_rows = rows;
+                float scale = (float)(rows - 1);
+                memcpy(code + literal, &scale, 4);
+                memcpy(spv + constant, &scale, 4);
+                memcpy(memory + (SHADER - DATA), code, flat[0].code_bytes);
+                uint64_t start = DATA + END - rows * 16;
+                memcpy(memory + 0xF20, &start, 8);
+                for (unsigned last = 0; last < 2; last++) {
+                    memset(memory + END - rows * 16, 0, rows * 16);
+                    memcpy(memory + END - (last ? 1 : rows) * 16, colors[2], 16);
+                    for (unsigned n = 0; n < 3; n++)
+                        memory[0xD02 + n * 32] = last ? 255 : 0;
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    if (rc != 33)
+                        fprintf(stderr, "%s", out);
+                    CHECK_EQ(rc, 33);
+                    const char *marker = strstr(out, "NGG GLOBAL exact RGBA8:");
+                    CHECK(marker != NULL);
+                    fprintf(stderr, "rows=%u row=%u %.*s\n", rows, last ? rows - 1 : 0,
+                            (int)strcspn(marker, "\r\n"), marker);
+                }
+                table.global_rows--;
+                rc = in_child(run_it, &a, out, sizeof out);
+                CHECK(rc > 0 && strstr(out, "NGG GLOBAL row outside snapshot"));
+            }
+            free(spv);
+            free(code);
+            free(memory);
+            return;
+        }
         rc = in_child(run_it, &a, out, sizeof out);
         if (rc != 33)
             fprintf(stderr, "%s", out);
@@ -9845,6 +9908,11 @@ TEST(orbis_gfx10_submit_graphics_indexed_tables)
 TEST(orbis_gfx10_submit_graphics_indexed_global)
 {
     submit_graphics(GFX_INDEXED_GLOBAL);
+}
+
+TEST(orbis_gfx10_submit_graphics_indexed_global_limits)
+{
+    submit_graphics(GFX_INDEXED_GLOBAL_LIMITS);
 }
 
 TEST(orbis_gfx10_submit_graphics_indexed_global_six)

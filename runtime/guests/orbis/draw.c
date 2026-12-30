@@ -1601,7 +1601,7 @@ static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
         return rl_orbis_pm4_fail(p, k, "missing V# ABI");
     if (pair->raw_bytes > limit || pair->raw_appendix_bytes > limit - pair->raw_bytes)
         return rl_orbis_pm4_fail(p, k, "V# exceeds maxStorageBufferRange");
-    if (pair->raw_appendix_bytes && !pair->raw_appendix)
+    if (pair->raw_appendix_bytes && !pair->raw_appendix && !pair->global_address)
         return rl_orbis_pm4_fail(p, k, "missing raw appendix");
     uint32_t total = pair->raw_bytes + pair->raw_appendix_bytes;
     if (!draw_buf(j, b, total, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
@@ -1609,8 +1609,12 @@ static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     uint64_t base = ((uint64_t)pair->abi[0][35] << 32) | pair->abi[0][34];
     if (!rl_shadow_read(p, SH_VERTEX, base, b->map, pair->raw_bytes))
         return rl_orbis_pm4_fail(p, k, "V# read failed");
-    if (pair->raw_appendix_bytes)
-        memcpy((uint8_t *)b->map + pair->raw_bytes, pair->raw_appendix, pair->raw_appendix_bytes);
+    uint8_t *tail = (uint8_t *)b->map + pair->raw_bytes;
+    if (pair->global_address) {
+        if (!rl_shadow_read(p, SH_VERTEX, pair->global_address, tail, pair->raw_appendix_bytes))
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
+    } else if (pair->raw_appendix_bytes)
+        memcpy(tail, pair->raw_appendix, pair->raw_appendix_bytes);
     if (!b->coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
         if (rl_vkdev_result(j->v->vkFlushMappedMemoryRanges(j->v->device, 1, &range)))
@@ -3725,12 +3729,30 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
                                const rl_orbis_vertex_tables *t, const uint32_t *packed, const uint32_t *abi,
                                const uint16_t *indices, uint64_t *address, uint32_t *length)
 {
-    if (!p->ordered_memory || !t || t->version != 3 || t->indexed != 1 ||
-        !t->count || t->count > 4 || t->global_slot >= t->count || t->global_channel > 3 ||
-        !t->global_rows || t->global_rows > 1024 || t->global_stride > 64 ||
-        (t->global_index && (!t->global_stride || t->global_index > 2 || t->global_slot || d->instances != 1)) ||
-        (t->global_stride && (t->global_channel || !indices || !d->count || d->count > NGG_TABLE_INDEX_LIMIT)))
-        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot metadata or ordering");
+    enum { NORMALIZED_ROWS = 4096, AFFINE_ROWS = 1024 };
+    if (!p->ordered_memory)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot requires ordered memory");
+    if (!t || t->version != 3 || t->indexed != 1)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot requires indexed version 3");
+    if (!t->count || t->count > 4)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot table count");
+    if (t->global_slot >= t->count)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot slot");
+    if (t->global_channel > 3 || (t->global_stride && t->global_channel))
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot channel");
+    if (!t->global_rows)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot empty");
+    uint32_t limit = t->global_stride ? AFFINE_ROWS : NORMALIZED_ROWS;
+    if (t->global_rows > limit)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot rows %u exceed %u", t->global_rows, limit);
+    if (t->global_stride > 64)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot stride");
+    if (t->global_index && (!t->global_stride || t->global_index > 2 || t->global_slot))
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot index source");
+    if (t->global_index && d->instances != 1)
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot instance count");
+    if (t->global_stride && (!indices || !d->count || d->count > NGG_TABLE_INDEX_LIMIT))
+        return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot index span");
     const uint32_t *descriptor = packed + 4 * t->global_slot;
     unsigned select = (descriptor[3] >> (3 * t->global_channel)) & 7;
     unsigned format = (descriptor[3] >> 12) & 127;
@@ -3743,7 +3765,7 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
                     last = indices[i];
         }
         rows += last * t->global_stride;
-        if (rows > 1024)
+        if (rows > limit)
             return rl_orbis_pm4_fail(p, k, "NGG GLOBAL row outside snapshot");
     } else if (t->global_stride) {
         unsigned channels = format == 5 ? 1 : format == 18 ? 2 : format == 60 ? 4 : 0;
@@ -3764,7 +3786,7 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
                 return false;
             unsigned index = (word >> (8 * (select - 4))) & 255;
             uint32_t needed = t->global_rows + index * t->global_stride;
-            if (needed > 1024)
+            if (needed > limit)
                 return rl_orbis_pm4_fail(p, k, "NGG GLOBAL row outside snapshot");
             if (needed > rows)
                 rows = needed;
@@ -4539,23 +4561,14 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         return false;
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
-    void *appendix = NULL;
     if (global.bytes) {
-        appendix = malloc(global.bytes);
-        if (!appendix)
-            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot allocation failed");
-        if (!rl_shadow_read(p, SH_VERTEX, global.addr, appendix, global.bytes)) {
-            free(appendix);
-            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
-        }
-        modules.raw_appendix = appendix;
+        modules.global_address = global.addr;
         modules.raw_appendix_bytes = global.bytes;
     }
     bool ok = rl_orbis_draw_execute(&modules, p, k, d);
     static atomic_flag reported_strip = ATOMIC_FLAG_INIT;
     if (ok && ordered_strip && !atomic_flag_test_and_set_explicit(&reported_strip, memory_order_relaxed))
         rl_log(RL_LOG_INFO, "orbis", "partial ordered center strip: KHR barycentric slot rotation can change rounding");
-    free(appendix);
     return ok;
 }
 
