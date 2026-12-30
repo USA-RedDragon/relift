@@ -9,6 +9,7 @@ mod coverage;
 mod exports;
 mod predicates;
 mod words;
+mod half;
 mod facts;
 mod frozen;
 mod image_forms;

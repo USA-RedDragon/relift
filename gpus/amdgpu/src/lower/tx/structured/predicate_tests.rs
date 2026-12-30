@@ -242,3 +242,49 @@ fn sampled_bit_fields() {
     sample(&[&PREFIX, &literal, &TAIL]).unwrap();
     assert_eq!(eval(&literal, 0, 0x12345678), 0x12000078);
 }
+
+#[test]
+fn sampled_half_math() {
+    for (op, src, result) in [
+        (306, 0x20702, 0x4200),
+        (307, 0x20702, 0xbc00),
+        (308, 0x20702, 0x3c00),
+        (309, 0x20702, 0x4000),
+        (310, 0x20702, 0x4200),
+        (313, 0x20702, 0x4000),
+        (314, 0x20702, 0x3c00),
+        (475, 0x102, 0x3c00),
+        (476, 0x102, 0x3c00),
+        (477, 0x102, 0x3c00),
+        (478, 0x102, 0x3c00),
+        (843, 0x40a0702, 0x4200),
+        (849, 0x40a0702, 0x3c00),
+        (852, 0x40a0702, 0x4000),
+        (855, 0x40a0702, 0x3c00),
+    ] {
+        let code = [0xd4000002 | op << 16, src];
+        sample(&[&PREFIX, &code, &TAIL]).unwrap_or_else(|e| panic!("half {op}: {e}"));
+        assert_eq!(eval(&code, 0xa5a53c00, 0x4000), 0xa5a50000 | result, "{op}");
+        let absent = [code[0] + 2, src];
+        assert!(sample(&[&PREFIX, &absent, &TAIL]).is_err());
+    }
+    for (code, result) in [
+        ([0x6e040702, 0x4000], 0x4400),
+        ([0x70040702, 0x4000], 0x4400),
+        ([0xcc0e0002, 0x40a0702], 0x42004200),
+        ([0xcc0f0002, 0x20702], 0x42004200),
+        ([0xcc100002, 0x20702], 0x40004000),
+        ([0xcc110002, 0x20702], 0x3c003c00),
+        ([0xcc120002, 0x20702], 0x40004000),
+        ([0xcc200002, 0x1c0a0702], 0x40000000),
+        ([0xd5328002, 0x20702], 0x3c00),
+        ([0xd5320002, 0x8020702], 0x4600),
+        ([0xd74b4002, 0x40a0702], 0x42003c00),
+    ] {
+        sample(&[&PREFIX, &code, &TAIL]).unwrap();
+        assert_eq!(eval(&code, 0x3c00, 0x4000), result, "{code:x?}");
+    }
+    for op in [0xcc210002, 0xcc220002] {
+        assert!(sample(&[&PREFIX, &[op, 0x1c0a0702], &TAIL]).is_err());
+    }
+}
