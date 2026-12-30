@@ -2064,8 +2064,9 @@ static bool texture_lod_zero(const rl_orbis_graphics *stage)
  * 2D, identity, single-level 4KB_S, PERF_MOD 7 and no metadata. */
 static bool level_zero_bc(const uint32_t *t, uint32_t format)
 {
+    uint32_t selectors = format == 175 ? 0x204u : format == 177 ? 0x22Cu : 0xFACu;
     return (t[1] & 0x3FFFFF00u) == (format << 20) && !(t[2] & 0x70003000u) &&
-           t[3] == ((9u << 28) | (RL_ORBIS_4KB_S << 20) | 0xFACu) && !t[4] && t[5] == 0x700000u && !t[6] && !t[7];
+           t[3] == ((9u << 28) | (RL_ORBIS_4KB_S << 20) | selectors) && !t[4] && t[5] == 0x700000u && !t[6] && !t[7];
 }
 
 static bool level_zero_anisotropy(const uint32_t *t)
@@ -3132,7 +3133,12 @@ static bool indexed_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
               !resolved[4] && resolved[5] == 0x700000u && !resolved[6] && !resolved[7];
     bool tiled = resolved[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0x800u) &&
                  !(resolved[0] & 255u) && indexed_linear_sampler(resolved);
-    if (level_zero_bc(resolved, 173) || (r8 && (resolved[3] == 0x90000800u || tiled)))
+    /** @brief Infer bit 95 independently per indexed view. AnyPS5 ae8714c0a2f0
+     * GuestTextureResource.cpp:533 packs only dimensions in WORD2. */
+    uint32_t format = (resolved[1] >> 20) & 511u;
+    bool bc = (format >= 169 && format <= 175) || format == 177 || format == 181 || format == 182;
+    if ((bc && level_zero_bc(resolved, format) && (format == 173 || indexed_linear_sampler(resolved))) ||
+        (r8 && (resolved[3] == 0x90000800u || tiled)))
         resolved[2] |= 1u << 31;
     normalize_inline_image(resolved);
     if (ordered_sampled_image(p, k, resolved, d, texture))
@@ -3192,16 +3198,8 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     memcpy(resolved, images, 32);
     if (entry->version == 5)
         return layered_images(p, k, d, image, resolved, texture, flat);
-    if (!pair) {
-        /** @brief Infer the PS5 bit-95 convention for single indexed RGBA BC views.
-         * AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533 packs only dimensions in WORD2.
-         * TextureFormat.cpp:100–113 maps the BC1/2/3/7 UNORM and sRGB encodings. */
-        uint32_t format = (resolved[1] >> 20) & 511u;
-        bool rgba_bc = (format >= 169 && format <= 174) || format == 181 || format == 182;
-        if (rgba_bc && level_zero_bc(resolved, format) && indexed_linear_sampler(resolved))
-            resolved[2] |= 1u << 31;
+    if (!pair)
         return indexed_image(p, k, d, resolved, texture);
-    }
     for (unsigned slot = 0; slot < 2; slot++) {
         memcpy(resolved, images + 8 * halves[slot], 32);
         texture[slot].combined = true;

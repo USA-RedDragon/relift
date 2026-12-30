@@ -6,9 +6,9 @@ static void indexed_bc_level(const char *name, unsigned format, uint32_t vk_form
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
-    enum { DESC = BASE + 0x4000, TEXELS = BASE + 0x8000, OUTPUT = BASE + 0x10000 };
+    enum { DESC = BASE + 0x4000, TEXELS = BASE + 0x8000, OTHER = BASE + 0xC000, OUTPUT = BASE + 0x10000 };
     CHECK_EQ(rl_orbis_map_fixed(DESC, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
-    CHECK_EQ(rl_orbis_map_fixed(TEXELS, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK_EQ(rl_orbis_map_fixed(TEXELS, 2 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p != NULL);
     p->ordered_memory = true;
@@ -27,14 +27,18 @@ static void indexed_bc_level(const char *name, unsigned format, uint32_t vk_form
     CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, abi[1], 5));
     CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
     const uint32_t buffer[] = { DESC + 128, 16u << 16, 32, 0x5204 };
-    uint32_t image[] = { TEXELS >> 8, 0, 0,
+    unsigned selectors = format == 175 ? 0x204 : format == 177 ? 0x22C : 0xFAC;
+    uint32_t other[] = { OTHER >> 8, (3u << 30) | (169u << 20), 3u << 14,
                          (9u << 28) | (RL_ORBIS_4KB_S << 20) | 0xFACu, 0, 7u << 20, 0, 0 };
+    CHECK(rectangle_write(OTHER, (uint32_t[]){ 0x07E0, 0 }, 8));
+    uint32_t image[] = { TEXELS >> 8, 0, 0,
+                         (9u << 28) | (RL_ORBIS_4KB_S << 20) | selectors, 0, 7u << 20, 0, 0 };
     uint32_t sampler[] = { 0x92, 4095u << 12, (5u << 20) | (2u << 24) | (2u << 26), 0 };
     CHECK(rectangle_write(DESC, buffer, sizeof buffer));
     CHECK(rectangle_write(DESC + 144, sampler, sizeof sampler));
-    uint32_t shadow[128], count = 0;
+    uint32_t shadow[128] = { 0 }, count = 0;
     rl_orbis_texture views[2] = { 0 };
-    unsigned bytes = format == 169 || format == 170 ? 8 : 16;
+    unsigned bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
     unsigned tile_width = 256 / bytes;
     if (format == 181) {
         uint32_t large[8];
@@ -65,26 +69,6 @@ static void indexed_bc_level(const char *name, unsigned format, uint32_t vk_form
         draw.raster.height = draw.raster.bottom = 2 * h;
         draw.color[0].image = (rl_orbis_attachment){ OUTPUT, 2 * w, 2 * h, 8 * w, 4, 0, 0, 2 * h };
         image[1] = ((w - 1) << 30) | (format << 20);
-        image[2] = ((h - 1) << 14) | ((w - 1) >> 2);
-        CHECK(rectangle_write(DESC + 72, image, sizeof image));
-        views[0] = (rl_orbis_texture){ .combined = true };
-        if (!rl_orbis_indirect_sample(&program, p, &packet, &draw, &ps, abi[1], views, shadow, &count)) {
-            fprintf(stderr, "indexed %s: %s\n", name, p->error);
-            CHECK(false);
-        }
-        CHECK(!memcmp(g_mem + (DESC + 72 - BASE) / 4, image, sizeof image));
-        CHECK(!memcmp(g_mem + (DESC + 144 - BASE) / 4, sampler, sizeof sampler));
-        CHECK_EQ(views[0].block_format, vk_format);
-        CHECK_EQ(views[0].selectors, 0xFAC);
-        CHECK(views[0].min_linear && views[0].mag_linear && views[0].mip_linear && !views[0].remap);
-        CHECK(views[0].clamp_x == 2 && views[0].clamp_y == 2 && views[0].anisotropy == 1);
-        CHECK(views[0].min_lod == 0 && views[0].max_lod == 4095 / 256.0f);
-        CHECK_EQ(views[0].image.width, w);
-        CHECK_EQ(views[0].image.height, h);
-        CHECK_EQ(views[0].image.bytes_per_pixel, bytes);
-        CHECK_EQ(views[0].image.pitch, 256 * tiles);
-        CHECK_EQ(views[0].image.storage_rows, 16 * sizes[i].rows);
-        CHECK_EQ(views[0].image.mode, RL_ORBIS_4KB_S);
         /** @brief AddrLib GFX10 4K_S, 8-byte elements: X0 Y0 Y1 X1 X2 Y2 X3 Y3 X4 above bit 2;
          * 16-byte elements: Y0 Y1 X0 X1 Y2 X2 Y3 X3 above bit 3. */
         static const unsigned col8[] = {
@@ -104,32 +88,81 @@ static void indexed_bc_level(const char *name, unsigned format, uint32_t vk_form
                 CHECK(rectangle_write(TEXELS + pos, blocks[(3 * y + x) % 5], bytes));
             }
         }
-        rl_orbis_draw_programs modules = { mip_diagonal_vert, mip_smooth_frag, sizeof mip_diagonal_vert,
-                                           sizeof mip_smooth_frag, rl_vkdev(), .abi = abi, .texture = views };
-        uint32_t *output = g_mem + (OUTPUT - BASE) / 4;
-        memset(output, 0x55, 2 * w * 2 * h * 4);
-        if (!rl_orbis_draw_execute(&modules, p, &packet, &draw)) {
-            fprintf(stderr, "indexed %s draw: %s\n", name, p->error);
-            CHECK(false);
-        }
-        for (unsigned y = 0; y < 2 * h; y++) {
-            for (unsigned x = 0; x < 2 * w; x++) {
-                bool inside = x >= w / 2 && x < 3 * w / 2 && y >= h / 2 && y < 3 * h / 2;
-                uint32_t expected = inside ? pixels[(3 * ((y - h / 2) / 4) + (x - w / 2) / 4) % 5] : 0x55555555u;
-                CHECK_EQ(output[2 * w * y + x], expected);
+        static const struct { bool set, other_set, pair; unsigned target; } paths[] = {
+            { true, true, false, 0 }, { true, true, true, 0 }, { true, true, true, 1 },
+            { false, false, false, 0 }, { false, false, true, 0 }, { false, false, true, 1 },
+            { false, true, true, 0 }, { false, true, true, 1 },
+        };
+        for (unsigned path = 0; path < sizeof paths / sizeof *paths; path++) {
+            bool set = paths[path].set, pair = paths[path].pair;
+            unsigned target = paths[path].target;
+            recipe.version = pair ? 6 : 4;
+            recipe.sampler_vsharp.image_halves[0] = target;
+            recipe.sampler_vsharp.image_halves[1] = pair && !target;
+            image[2] = ((h - 1) << 14) | ((w - 1) >> 2) | ((uint32_t)set << 31);
+            other[2] = (3u << 14) | ((uint32_t)paths[path].other_set << 31);
+            CHECK(rectangle_write(DESC + 72, image, sizeof image));
+            CHECK(rectangle_write(DESC + 104, other, sizeof other));
+            views[0] = (rl_orbis_texture){ .combined = true };
+            views[1] = (rl_orbis_texture){ 0 };
+            count = 0;
+            if (!rl_orbis_indirect_sample(&program, p, &packet, &draw, &ps, abi[1], views, shadow, &count)) {
+                fprintf(stderr, "indexed %s path %u: %s\n", name, path, p->error);
+                CHECK(false);
             }
+            CHECK_EQ(count, pair ? 2 : 0);
+            CHECK(!memcmp(g_mem + (DESC + 72 - BASE) / 4, image, sizeof image));
+            CHECK(!memcmp(g_mem + (DESC + 104 - BASE) / 4, other, sizeof other));
+            CHECK(!memcmp(g_mem + (DESC + 144 - BASE) / 4, sampler, sizeof sampler));
+            CHECK_EQ(views[target].image.address, TEXELS);
+            CHECK_EQ(views[target].image.pipe_bank_xor, 0);
+            CHECK_EQ(views[target].block_format, vk_format);
+            CHECK_EQ(views[target].selectors, selectors);
+            CHECK(views[target].min_linear && views[target].mag_linear && views[target].mip_linear && !views[target].remap);
+            CHECK(views[target].clamp_x == 2 && views[target].clamp_y == 2 && views[target].anisotropy == 1);
+            CHECK(views[target].min_lod == 0 && views[target].max_lod == 4095 / 256.0f);
+            CHECK_EQ(views[target].image.width, w);
+            CHECK_EQ(views[target].image.height, h);
+            CHECK_EQ(views[target].image.bytes_per_pixel, bytes);
+            CHECK_EQ(views[target].image.pitch, 256 * tiles);
+            CHECK_EQ(views[target].image.storage_rows, 16 * sizes[i].rows);
+            CHECK_EQ(views[target].image.mode, RL_ORBIS_4KB_S);
+            for (unsigned slot = 0; slot < (pair ? 2u : 1u); slot++) {
+                uint32_t frag[sizeof mip_smooth_frag / sizeof(uint32_t)];
+                memcpy(frag, mip_smooth_frag, sizeof frag);
+                CHECK(frag[60] == 0x40047 && frag[62] == 33 && frag[63] == 3);
+                frag[63] += slot;
+                rl_orbis_draw_programs modules = { mip_diagonal_vert, frag, sizeof mip_diagonal_vert, sizeof frag,
+                    rl_vkdev(), .abi = abi, .texture = views, .texture_count = count, .fragment_shadow = pair ? shadow : NULL };
+                uint32_t *output = g_mem + (OUTPUT - BASE) / 4;
+                memset(output, 0x55, 2 * w * 2 * h * 4);
+                if (!rl_orbis_draw_execute(&modules, p, &packet, &draw)) {
+                    fprintf(stderr, "indexed %s draw: %s\n", name, p->error);
+                    CHECK(false);
+                }
+                for (unsigned y = 0; y < 2 * h; y++) {
+                    for (unsigned x = 0; x < 2 * w; x++) {
+                        bool inside = x >= w / 2 && x < 3 * w / 2 && y >= h / 2 && y < 3 * h / 2;
+                        uint32_t expected = 0x55555555u;
+                        if (inside)
+                            expected = slot == target ? pixels[(3 * ((y - h / 2) / 4) + (x - w / 2) / 4) % 5] : 0xFF00FF00u;
+                        CHECK_EQ(output[2 * w * y + x], expected);
+                    }
+                }
+            }
+            fprintf(stderr, "indexed %s %ux%u v%u bit %u other %u slot %u: %u exact pixels and padding per binding on %s\n",
+                    name, w, h, (unsigned)recipe.version, (unsigned)set, (unsigned)paths[path].other_set, target, w * h, rl_vkdev()->name);
         }
-        fprintf(stderr, "indexed %s: %ux%u exact %u pixels and padding on %s\n", name, w, h, w * h, rl_vkdev()->name);
     }
     const struct { unsigned word, flip; const char *stop; } misses[] = {
-        { 0, 1, "4KB_S texture base alignment" }, { 1, (format ^ 175u) << 20, "RESOURCE_LEVEL" },
-        { 1, (format ^ 176u) << 20, "unsupported texture FORMAT 176" }, { 1, (format ^ 177u) << 20, "RESOURCE_LEVEL" },
+        { 0, 1, "4KB_S texture base alignment" }, { 1, (format ^ (format == 175 ? 169u : 175u)) << 20, "RESOURCE_LEVEL" },
+        { 1, (format ^ 176u) << 20, "unsupported texture FORMAT 176" }, { 1, (format ^ (format == 177 ? 171u : 177u)) << 20, "RESOURCE_LEVEL" },
         { 1, (format ^ 178u) << 20, "unsupported texture FORMAT 178" }, { 1, (format ^ 179u) << 20, "unsupported texture FORMAT 179" },
         { 1, (format ^ 180u) << 20, "unsupported texture FORMAT 180" },
         { 1, 1u << 8, "MIN_LOD or control" }, { 1, 1u << 29, "MIN_LOD or control" },
         { 2, 1u << 12, "WORD2 reserved" }, { 2, 1u << 30, "WORD2 reserved" },
-        { 3, 1, "RESOURCE_LEVEL" }, { 3, 1u << 12, "BASE_LEVEL" }, { 3, 1u << 16, "LAST_LEVEL" },
-        { 3, 5u << 20, "RESOURCE_LEVEL" }, { 3, 1u << 25, "BC_SWIZZLE" }, { 3, 4u << 28, "requires a 2D texture" },
+        { 3, selectors == 0xFAC ? 1u : 4u, "RESOURCE_LEVEL" }, { 3, 1u << 12, "BASE_LEVEL" }, { 3, 1u << 16, "LAST_LEVEL" },
+        { 3, 5u << 20, "RESOURCE_LEVEL" }, { 3, (5u ^ 27u) << 20, "RESOURCE_LEVEL" }, { 3, 1u << 25, "BC_SWIZZLE" }, { 3, 4u << 28, "requires a 2D texture" },
         { 4, 1, "PITCH" }, { 5, 1, "ARRAY_PITCH" }, { 5, 16, "RESOURCE_LEVEL" }, { 5, 1u << 20, "RESOURCE_LEVEL" },
         { 5, 1u << 8, "MIN_LOD_WARN" }, { 5, 1u << 23, "CORNER_SAMPLES" }, { 5, 1u << 24, "WORD5 reserved" },
         { 5, 1u << 25, "LOD_HDW_CNT_EN" }, { 5, 1u << 26, "PRT_DEFAULT" }, { 5, 1u << 31, "BIG_PAGE" },
@@ -147,28 +180,32 @@ static void indexed_bc_level(const char *name, unsigned format, uint32_t vk_form
         { 10, 1u << 30, "BLEND_ZERO_PRT" }, { 10, 1u << 31, "WORD2 reserved" },
         { 11, 1, "BORDER_COLOR_PTR" }, { 11, 1u << 12, "WORD3 reserved" }, { 11, 1u << 30, "RESOURCE_LEVEL" },
     };
-    for (unsigned i = 0; i < sizeof misses / sizeof *misses; i++) {
-        unsigned word = misses[i].word;
-        uint32_t *value = word < 8 ? image + word : sampler + (word - 8);
-        *value ^= misses[i].flip;
-        CHECK(rectangle_write(DESC + 72, image, sizeof image));
-        CHECK(rectangle_write(DESC + 144, sampler, sizeof sampler));
-        *value ^= misses[i].flip;
-        views[0] = (rl_orbis_texture){ .combined = true };
-        p->error[0] = p->detail[0] = 0;
-        CHECK(!rl_orbis_indirect_sample(&program, p, &packet, &draw, &ps, abi[1], views, shadow, &count));
-        if (!strstr(p->error, misses[i].stop))
-            fprintf(stderr, "indexed %s miss %u: %s\n", name, i, p->error);
-        CHECK(strstr(p->error, misses[i].stop));
+    for (unsigned path = 0; path < 3; path++) {
+        other[2] = 3u << 14;
+        CHECK(rectangle_write(DESC + 104, other, sizeof other));
+        recipe.version = path ? 6 : 4;
+        recipe.sampler_vsharp.image_halves[0] = path == 2;
+        recipe.sampler_vsharp.image_halves[1] = path == 1;
+        for (unsigned i = 0; i < sizeof misses / sizeof *misses; i++) {
+            unsigned word = misses[i].word;
+            uint32_t *value = word < 8 ? image + word : sampler + (word - 8);
+            *value ^= misses[i].flip;
+            uint32_t bad[8];
+            memcpy(bad, image, sizeof bad);
+            if (((bad[3] >> 20) & 31) == RL_ORBIS_64KB_R_X)
+                bad[0] |= 1;
+            CHECK(rectangle_write(DESC + 72, bad, sizeof bad));
+            CHECK(rectangle_write(DESC + 144, sampler, sizeof sampler));
+            *value ^= misses[i].flip;
+            views[0] = (rl_orbis_texture){ .combined = true };
+            p->error[0] = p->detail[0] = 0;
+            CHECK(!rl_orbis_indirect_sample(&program, p, &packet, &draw, &ps, abi[1], views, shadow, &count));
+            if (!strstr(p->error, misses[i].stop))
+                fprintf(stderr, "indexed %s miss %u: %s\n", name, i, p->error);
+            CHECK(strstr(p->error, misses[i].stop));
+        }
     }
-    CHECK(rectangle_write(DESC + 144, sampler, sizeof sampler));
-    views[0] = (rl_orbis_texture){ .combined = true };
-    recipe.version = 6;
-    recipe.sampler_vsharp.image_halves[1] = 1;
-    p->error[0] = p->detail[0] = 0;
-    CHECK(!rl_orbis_indirect_sample(&program, p, &packet, &draw, &ps, abi[1], views, shadow, &count));
-    CHECK(strstr(p->error, "RESOURCE_LEVEL"));
-    fprintf(stderr, "indexed %s: %zu named field refusals and version 6 pair refused\n", name, sizeof misses / sizeof *misses);
+    fprintf(stderr, "indexed %s: %zu named field refusals in single and both pair orders\n", name, sizeof misses / sizeof *misses);
     rl_orbis_pm4_free(p);
 }
 
@@ -227,4 +264,17 @@ TEST(pm4_gfx10_indexed_bc7_srgb_level)
 {
     static const uint32_t pixels[] = { 0xFF0000FF, 0x81001700, 0x41FF0000, 0, 0xFFFFFFFF };
     indexed_bc_level("BC7_SRGB", 182, VK_FORMAT_BC7_SRGB_BLOCK, indexed_bc7_blocks, pixels);
+}
+TEST(pm4_gfx10_indexed_bc4_level)
+{
+    static const uint32_t blocks[5][4] = { { 255 }, { 64 }, { 193 }, { 0 }, { 85 } };
+    static const uint32_t pixels[] = { 0xFF0000FF, 0xFF000040, 0xFF0000C1, 0xFF000000, 0xFF000055 };
+    indexed_bc_level("BC4", 175, VK_FORMAT_BC4_UNORM_BLOCK, blocks, pixels);
+}
+
+TEST(pm4_gfx10_indexed_bc5_level)
+{
+    static const uint32_t blocks[5][4] = { { 255, 0, 64 }, { 64, 0, 255 }, { 193, 0, 64 }, { 0, 0, 85 }, { 85, 0, 0 } };
+    static const uint32_t pixels[] = { 0xFF0040FF, 0xFF00FF40, 0xFF0040C1, 0xFF005500, 0xFF000055 };
+    indexed_bc_level("BC5", 177, VK_FORMAT_BC5_UNORM_BLOCK, blocks, pixels);
 }
