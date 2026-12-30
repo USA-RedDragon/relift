@@ -129,8 +129,8 @@ fn each_section_fills_by_its_own_measured_share() {
                 if c[0] == "cortex-a78c" || c[0].starts_with(char::is_uppercase) {
                     continue;
                 }
-                let (have, total): (f64, f64) = (c[1].parse().unwrap(), c[2].parse().unwrap());
-                census.push(format!("{:.1}%", 100.0 * have / total));
+                let (have, total): (u128, u128) = (c[1].parse().unwrap(), c[2].parse().unwrap());
+                census.push(1000 * have / total);
             }
         }
     }
@@ -146,32 +146,31 @@ fn each_section_fills_by_its_own_measured_share() {
                 .skip(1)
                 .map(|w| w.split('\'').next().unwrap().parse().unwrap())
                 .collect();
-            let want = if area.have == 0 {
-                None
-            } else {
-                Some((widths[0] * area.have as f64 / area.total as f64).max(1.0))
-            };
+            let share = widths[0] * area.have as f64 / area.total.max(1) as f64;
+            let want = (share + 1e-9 >= 0.01).then_some(share);
             match (want, widths.get(1)) {
                 (None, None) => {}
                 (Some(w), Some(got)) => assert!(
-                    (w - got).abs() < 0.011,
+                    *got <= w + 1e-9 && w - got < 0.01,
                     "{id}: {} fills {got}, wants {w}",
                     area.name
                 ),
                 (w, g) => panic!("{id}: {}: want {w:?}, got {g:?}", area.name),
             }
-            seen.insert(format!("{:.1}%", 100.0 * area.fraction()));
+            let tenths = 1000 * area.have as u128 / area.total.max(1) as u128;
+            seen.insert(tenths);
             assert!(sec.contains(&format!(
-                "<title>{}: {:.1}%</title>",
+                "<title>{}: {}.{}%</title>",
                 area.name,
-                100.0 * area.fraction()
+                tenths / 10,
+                tenths % 10
             )));
         }
     }
     for pct in census {
         assert!(
             seen.contains(&pct),
-            "no section shows the census share {pct}"
+            "no section shows the census share {pct} tenths"
         );
     }
 }
@@ -205,14 +204,18 @@ fn each_bar_prints_the_mean_of_its_area_fractions() {
         };
         let want = if mean <= 0.0 {
             "0%".to_string()
-        } else if mean < 0.5 {
+        } else if mean < 1.0 {
             "<1%".to_string()
         } else {
-            format!("{}%", (mean + 0.5 + 1e-9).floor())
+            format!("{}%", (mean + 1e-9).floor())
         };
-        assert_eq!(printed, want, "{id}: printed share is not the mean {mean}");
+        let escaped = want.replace('<', "&lt;");
+        assert_eq!(
+            printed, escaped,
+            "{id}: printed share is not the mean {mean}"
+        );
         assert!(
-            svg.contains(&format!("aria-label='Overall {want}")),
+            svg.contains(&format!("aria-label='Overall {escaped}")),
             "{id}: label does not lead with the overall share"
         );
         let readme = std::fs::read_to_string(root.join("README.md")).unwrap();

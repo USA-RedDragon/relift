@@ -485,26 +485,39 @@ const BAR_H: f64 = 14.0;
 const LABEL_X: f64 = 150.0;
 const VIEW_W: f64 = 184.0;
 
-fn percent(a: &Area) -> String {
-    format!("{:.1}%", 100.0 * a.fraction())
+fn scaled(a: &Area, units: u128) -> u128 {
+    units * a.have.min(a.total) as u128 / a.total.max(1) as u128
 }
 
-/// The share of a guest's bar that is filled, as the text printed beside
-/// it: the plain mean of the area fractions (sections are equal width, so
-/// it matches what the eye sees), a whole percent rounded half up, `<1%`
-/// for a share above 0 below half a percent, `0%` for none.
+fn percent(a: &Area) -> String {
+    let tenths = scaled(a, 1000);
+    format!("{}.{}%", tenths / 10, tenths % 10)
+}
+
+/// The plain mean of the equal-width sections, rounded down. Unmeasured
+/// areas contribute zero. A positive share below one percent reads `<1%`.
 pub fn overall(areas: &[Area]) -> String {
-    if areas.is_empty() {
+    if !areas.iter().any(|a| a.have > 0 && a.total > 0) {
         return "0%".to_string();
     }
-    let mean = areas.iter().map(Area::fraction).sum::<f64>() / areas.len() as f64;
-    let pct = 100.0 * mean;
-    if pct <= 0.0 {
-        "0%".to_string()
-    } else if pct < 0.5 - 1e-9 {
+    let exact = areas.iter().try_fold((0u128, 1u128), |(sum, den), a| {
+        let d = a.total.max(1) as u128;
+        let n = a.have.min(a.total) as u128;
+        Some((
+            sum.checked_mul(d)?.checked_add(n.checked_mul(den)?)?,
+            den.checked_mul(d)?,
+        ))
+    });
+    let pct = exact
+        .and_then(|(sum, den)| Some(sum.checked_mul(100)? / den / areas.len() as u128))
+        .unwrap_or_else(|| {
+            const SCALE: u128 = 1_000_000_000_000;
+            areas.iter().map(|a| scaled(a, 100 * SCALE)).sum::<u128>() / SCALE / areas.len() as u128
+        });
+    if pct == 0 {
         "<1%".to_string()
     } else {
-        format!("{}%", (pct + 0.5 + 1e-9).floor())
+        format!("{pct}%")
     }
 }
 
@@ -534,11 +547,13 @@ pub fn bar_svg(areas: &[Area]) -> String {
             xml(&a.name),
             percent(a)
         );
-        if a.have > 0 {
+        let fill = scaled(a, (w * 100.0).round_ties_even() as u128);
+        if fill > 0 {
             let _ = write!(
                 body,
-                "<rect x='{x:.2}' width='{:.2}' height='{BAR_H}' rx='3' fill='{c}'/>",
-                (w * a.fraction()).max(1.0)
+                "<rect x='{x:.2}' width='{}.{:02}' height='{BAR_H}' rx='3' fill='{c}'/>",
+                fill / 100,
+                fill % 100
             );
         }
         body.push_str("</g>");
@@ -827,10 +842,25 @@ mod tests {
         assert_eq!(overall(&one(0, 9)), "0%");
         assert_eq!(overall(&one(0, 0)), "0%");
         assert_eq!(overall(&one(1, 1000)), "<1%");
-        assert_eq!(overall(&one(1, 200)), "1%");
-        assert_eq!(overall(&one(3, 200)), "2%");
-        assert_eq!(overall(&one(199, 200)), "100%");
+        assert_eq!(overall(&one(1, 200)), "<1%");
+        assert_eq!(overall(&one(3, 200)), "1%");
+        assert_eq!(overall(&one(199, 200)), "99%");
         assert_eq!(overall(&one(1, 1)), "100%");
+        let mut mixed = one(1, 1);
+        mixed.extend(one(0, 0));
+        assert_eq!(overall(&mixed), "50%");
+        let mut halves = one(1, 3);
+        halves.extend(one(2, 3));
+        assert_eq!(overall(&halves), "50%");
+        let almost = one(usize::MAX - 1, usize::MAX);
+        assert_eq!(overall(&almost), "99%");
+        assert_eq!(percent(&almost[0]), "99.9%");
+        assert!(bar_svg(&almost).contains("width='143.99'"));
+        assert!(bar_svg(&one(1, 1)).contains("width='144.00'"));
+        assert!(bar_svg(&one(1, 1000)).contains("width='0.14'"));
+        for empty in [one(0, 0), one(0, 9), one(1, 100_000)] {
+            assert_eq!(bar_svg(&empty).matches("<rect ").count(), 1);
+        }
     }
 
     #[test]
