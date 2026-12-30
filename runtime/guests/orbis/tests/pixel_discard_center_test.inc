@@ -2,12 +2,17 @@
 
 TEST(pm4_gfx10_discard_center_inputs)
 {
+    CHECK(rl_orbis_compute_require());
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
     CHECK_EQ(rl_orbis_init(NULL), 0);
     CHECK_EQ(rl_orbis_map_fixed(BASE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     const rlvk_dev *device = rl_vkdev();
+    CHECK(device->instance_api >= RLVK_API_VERSION_1_2);
+    bool barycentric = false;
+    for (uint32_t i = 0; i < device->ndevice_exts; ++i)
+        barycentric |= !strcmp(device->device_exts[i], "VK_KHR_fragment_shader_barycentric");
     enum { target = 0x8000, scalar = 0x3000 };
     const uint32_t vs[] = { 0xbf810000u };
     const rl_orbis_pixel_load load = { .root = 1, .words = 1 };
@@ -65,7 +70,8 @@ TEST(pm4_gfx10_discard_center_inputs)
         bool ok = pass ? rl_orbis_draw_catalog(&catalog, p, &packet, &draw) : rl_orbis_draw_execute(&programs, p, &packet, &draw);
         if (pass == 1) {
             CHECK(!ok && strstr(p->error, "MSAA_ENABLE"));
-        } else if (pass == 2 && !ok) {
+        } else if (pass == 2 && !barycentric) {
+            CHECK(!ok);
             fprintf(stderr, "discard center live I/J: %s\n", p->error);
             CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
         } else {

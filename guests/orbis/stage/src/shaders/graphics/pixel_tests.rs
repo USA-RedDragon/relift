@@ -747,7 +747,7 @@ fn discard_lod_snapshot_uses_waited_image_and_sampler() {
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
     assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
     let mut emitted = String::new();
-    rows.emit(&mut emitted).unwrap();
+    rows.emit_indirect(&mut emitted).unwrap();
     assert!(emitted.contains(".inline_sampler = { 8u }, .query_lod = true"));
     assert!(spv[5..].contains(&0x0005_0069));
     assert!(spv[5..].contains(&0x0001_00fc));
