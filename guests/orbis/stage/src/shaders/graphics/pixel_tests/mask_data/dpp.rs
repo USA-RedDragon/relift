@@ -55,6 +55,7 @@ fn sampled_dpp_near_misses() {
         (0x7e08_02fa, 0xff0a_b104, "reserved bit"),
         (0x7e08_02fa, 0x3f08_b104, "wave row mask"),
         (0x7e08_02fa, 0xf708_b104, "wave bank mask"),
+        (0x7e08_02fa, 0xff18_b104, "modifier requires FP32"),
         (0x7e08_02fa, 0xff48_b104, "modifier requires FP32"),
         (0x4a08_0afa, 0xff18_b104, "modifier requires FP32"),
         (0x7e08_02e9, 0x4c14_c104, "cross-quad"),
