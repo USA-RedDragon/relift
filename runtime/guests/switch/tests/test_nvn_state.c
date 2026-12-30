@@ -3115,6 +3115,24 @@ TEST(nvn_worker_clear_before_conditional_matches_serial_pixels)
 }
 
 #ifdef RL_CHECKS
+TEST(nvn_predicate_completion_does_not_touch_the_recording_cache)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t at = t_heap(c, 0x200000);
+    CHECK(at != 0);
+    CHECK(nvn_counters_test_predicate_completion(at));
+}
+
+TEST(nvn_predicate_only_batches_do_not_exhaust_the_slot)
+{
+    CHECK(nvn_counters_test_predicate_capacity());
+}
+
+TEST(nvn_predicate_slot_reuse_drops_the_old_cache_entry)
+{
+    CHECK(nvn_counters_test_predicate_reuse());
+}
+
 static PFN_vkEndCommandBuffer counter_end;
 static unsigned counter_ends;
 

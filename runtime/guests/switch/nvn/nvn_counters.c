@@ -247,7 +247,7 @@ static struct {
     VkShaderModule mod;
     VkPipelineLayout layout;
     VkPipeline pipe;
-    /** @brief Entries used by each slot's batch; a batch's completion frees its slot's entries. */
+    /** @brief Replay allocates entries only for the batch it is recording. */
     uint32_t used[NVN_SLOTS];
     /** @brief The last predicate made, reused while nothing it depends on changed. */
     struct {
@@ -442,9 +442,6 @@ static void complete(uint32_t s)
     if (stamped)
         VK(vkResetQueryPool)(g.dev, rps[s].pool, 0, n + 1);
     qs[s].pending = 0;
-    cdev.used[s] = 0;
-    if (cdev.last.slot == s)
-        cdev.last.valid = false;
 }
 
 /**
@@ -1164,6 +1161,8 @@ void nvn_counters_slot(uint32_t slot)
 
 void nvn_counters_batch_begin(VkCommandBuffer cb)
 {
+    cdev.last.valid = false;
+    cdev.used[rec] = 0;
     qs[rec].ended = 0;
     if (!qs[rec].dirty)
         return;
@@ -2299,6 +2298,53 @@ int nvn_counters_order_check(const uint8_t *mem, uint64_t addr)
 }
 
 #ifdef RL_CHECKS
+static void *complete_first_slot(void *unused)
+{
+    (void)unused;
+    complete(0);
+    return NULL;
+}
+
+bool nvn_counters_test_predicate_completion(uint64_t at)
+{
+    cdev.last.valid = true;
+    cdev.last.slot = 0;
+    cdev.last.at = at;
+    nvn_counters_slot(1);
+    nvn_counters_batch_begin(NULL);
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, complete_first_slot, NULL))
+        return false;
+    publish_event((event){ .report = true, .addr = at });
+    pthread_join(thread, NULL);
+    nvn_counters_abandon();
+    return !cdev.last.valid;
+}
+
+bool nvn_counters_test_predicate_capacity(void)
+{
+    for (uint32_t i = 0; i <= COND_ENTRIES; i++) {
+        nvn_counters_batch_begin(NULL);
+        if (cond_entry() == UINT32_MAX || nvn_counters_need_submit())
+            return false;
+        nvn_counters_submitted(0);
+        nvn_counters_settle(rec);
+    }
+    return true;
+}
+
+bool nvn_counters_test_predicate_reuse(void)
+{
+    nvn_counters_batch_begin(NULL);
+    cdev.last.slot = rec;
+    cdev.last.entry = cond_entry();
+    cdev.last.valid = true;
+    nvn_counters_submitted(0);
+    nvn_counters_settle(rec);
+    nvn_counters_batch_begin(NULL);
+    return !cdev.last.valid && cond_entry() == cdev.last.entry;
+}
+
 /* Force the reports thread to complete a previously submitted batch between
  * a range snapshot and its publication, without changing the replay stream. */
 bool nvn_counters_test_hold(bool hold)

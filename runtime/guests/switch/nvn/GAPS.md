@@ -4,6 +4,8 @@ The console's behavior when `nvnQueueFinish` is behind an event that is never si
 
 A failed `vkEndCommandBuffer` discards that batch’s counter reports. The wait regression injects a timeout only after a real fence completes; it does not establish recovery from an uncompleted fence or device loss. A poisoned speculative check still blocks the open batch.
 
+Conditional predicates have 64 entries per recording batch. A full batch can still require a flush and a CPU comparison. The slot-reuse checks exercise the allocator and cache lifetime without a device; they do not establish recovery from a failed fence wait.
+
 The checks-only indirect draw observer snapshots one callback per record. Unregistering it does not wait for callbacks already selected by the owner; drain replay before retiring observer state.
 
 ## Console probe (not run)

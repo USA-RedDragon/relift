@@ -742,6 +742,9 @@ typedef struct {
 } nvn_test_ranges;
 /** Hold queued counter completions, or release and observe a real completion. */
 bool nvn_counters_test_hold(bool hold);
+bool nvn_counters_test_predicate_completion(uint64_t at);
+bool nvn_counters_test_predicate_capacity(void);
+bool nvn_counters_test_predicate_reuse(void);
 void nvn_vk_test_ranges(nvn_test_ranges *ranges);
 #endif
 /** @brief Replay ranges handed to the worker thread, and joined, since the start. */
