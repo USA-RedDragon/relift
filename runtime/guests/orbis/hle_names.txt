@@ -581,6 +581,7 @@ sceKernelGettimeofday
 sceKernelNanosleep
 sceKernelReadTsc
 scePadSetVibration
+scePadSetAngularVelocityDeadbandState
 scePadSetLightBar
 scePadResetLightBar
 scePadSetMotionSensorState

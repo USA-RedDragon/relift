@@ -319,6 +319,40 @@ TEST(orbis_ps4_pad_standard_input_profile)
     rl_input_publish(&(rl_input_snapshot){0});
 }
 
+TEST(orbis_ps5_pad_deadband_filters_each_axis_at_publication)
+{
+    const char *set = "r44mAxdSG+U";
+    CHECK_EQ(pad_call(set, 1, 1), 0x80920005u);
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    const rl_input_snapshot sample = { .pads = {{ .connected = true, .gyro_valid = true,
+        .gyro = { -0.017f, 0.017f, -0.018f } }} };
+    CHECK_EQ(pad_call(set, handle + 1, 1), 0x80920003u);
+    rl_input_publish(&sample);
+    CHECK_EQ(pad_call(set, handle, 1), 0);
+    rl_input_publish(&sample);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    float velocity[3];
+    const float filtered[] = { 0, 0, -0.018f };
+    CHECK(rl_orbis_read(OUT + 40, velocity, sizeof velocity));
+    CHECK(!memcmp(velocity, filtered, sizeof velocity));
+    CHECK_EQ(pad_call(set, handle, 0), 0);
+    CHECK_EQ(read_reports(handle, OUT, 2), 2);
+    CHECK(rl_orbis_read(OUT + 40, velocity, sizeof velocity));
+    CHECK(!memcmp(velocity, sample.pads[0].gyro, sizeof velocity));
+    CHECK(rl_orbis_read(OUT + 160, velocity, sizeof velocity));
+    CHECK(!memcmp(velocity, filtered, sizeof velocity));
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 40, velocity, sizeof velocity));
+    CHECK(!memcmp(velocity, sample.pads[0].gyro, sizeof velocity));
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
 {
     enum { OUT = 0x400000, BYTES = 120 };

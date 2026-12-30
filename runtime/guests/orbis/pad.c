@@ -16,7 +16,7 @@ enum {
 };
 
 static pthread_mutex_t g_pad_lock = PTHREAD_MUTEX_INITIALIZER;
-static bool g_initialized, g_motion;
+static bool g_initialized, g_motion, g_deadband;
 static uint32_t g_handle, g_next_handle;
 
 enum { PAD_HISTORY = 64, PAD_BYTES = 120 };
@@ -80,6 +80,7 @@ uint64_t h_scePadOpen(rl_orbis_call *k)
         g_next_handle = g_next_handle == INT32_MAX ? 1 : g_next_handle + 1;
         result = g_handle = g_next_handle;
         g_motion = true;
+        g_deadband = false;
         g_head = g_count = 0;
     }
     pthread_mutex_unlock(&g_pad_lock);
@@ -134,6 +135,24 @@ uint64_t h_scePadSetMotionSensorState(rl_orbis_call *k)
         g_motion = (uint8_t)k->a[1] != 0;
     pthread_mutex_unlock(&g_pad_lock);
     return result;
+}
+
+uint64_t h_scePadSetAngularVelocityDeadbandState(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    const uint32_t result = check_handle(k->a[0]);
+    if (!result)
+        g_deadband = (uint8_t)k->a[1] != 0;
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+static void angular_velocity(const rl_input_pad *p, float out[3])
+{
+    for (unsigned i = 0; i < 3; ++i) {
+        const float v = p->gyro[i];
+        out[i] = g_deadband && v > -0.017453292 && v < 0.017453292 ? 0 : v;
+    }
 }
 
 static float control(const rl_input_snapshot *s, const char *id, float fallback)
@@ -202,8 +221,11 @@ static void encode_state(uint8_t out[PAD_BYTES], const rl_input_snapshot *s, uin
     } else {
         memcpy(out + 32, &one, sizeof one);
     }
-    if (g_motion && p->gyro_valid)
-        memcpy(out + 40, p->gyro, sizeof p->gyro);
+    if (g_motion && p->gyro_valid) {
+        float velocity[3];
+        angular_velocity(p, velocity);
+        memcpy(out + 40, velocity, sizeof velocity);
+    }
     for (unsigned i = 0; i < 2; i++) {
         const rl_input_contact *c = &p->contacts[i];
         if (!c->down)

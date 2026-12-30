@@ -4847,6 +4847,7 @@ scePadOpen	relift
 scePadRead	relift
 scePadReadState	relift
 scePadResetLightBar	relift
+scePadSetAngularVelocityDeadbandState	relift
 scePadSetLightBar	relift
 scePadSetMotionSensorState	relift
 scePadSetTriggerEffect	relift

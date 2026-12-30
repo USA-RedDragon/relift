@@ -437,6 +437,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xadcad5149b105916ull, "scePthreadGetaffinity", h_scePthreadGetaffinity, NULL, RL_ORBIS_HLE_BOTH },
     { 0xae71211ea1bfe31aull, "sceUserServiceGetAccessibilityChatTranscription", h_sceUserServiceGetAccessibilityChatTranscription, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xaeac05288e0f0223ull, "sceKernelAprWaitCommandBuffer", h_sceKernelAprWaitCommandBuffer, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0xaf8e260317521be5ull, "scePadSetAngularVelocityDeadbandState", h_scePadSetAngularVelocityDeadbandState, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0xb08951bd0aac3766ull, "pthread_rwlock_wrlock", h_pthread_rwlock_wrlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb095f25878cffc5full, "sceAmprCommandBufferWriteAddressOnCompletion", h_sceAmprCommandBufferWriteAddressOnCompletion, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0xb0e994e2f9f1decdull, "_ZN3sce4Json5ValueC1Ed", h__ZN3sce4Json5ValueC1Ed, "libSceJson2", RL_ORBIS_HLE_PS5 },

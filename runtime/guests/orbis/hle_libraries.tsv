@@ -478,6 +478,7 @@ pthread_getschedparam	libkernel	ps5
 pthread_setschedparam	libkernel	ps5
 sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
+scePadSetAngularVelocityDeadbandState	libScePad	ps5
 scePadSetLightBar	libScePad	ps5
 scePadResetLightBar	libScePad	ps5
 scePadSetMotionSensorState	libScePad	both
