@@ -8,6 +8,33 @@ fn ordinary_mixed_clamped_comparisons() {
         0x03c208f0, 0xf800180f, 0x02040302, 0xbf810000,
     ];
     let build = |w: &[u32], mode| catalog_inputs(w, 9, [2, 2, 11, mode, 1 << 24, 3]);
+    let mut extended = words.to_vec();
+    extended.splice(
+        12..13,
+        [
+            0x02080ef9, 0x06160605, 0x200808f9, 0x06862680, 0x060808f9, 0x06862680, 0x420808f2, 0,
+        ],
+    );
+    build(&extended, 0xc0000).unwrap();
+    let mut scalar = extended.clone();
+    scalar[8] = 0x06062605;
+    scalar[12] = 0x020800f9;
+    scalar[13] = 0x86860601;
+    build(&scalar, 0xc0000).unwrap();
+    scalar[12] = 0x020816f9;
+    assert!(build(&scalar, 0xc0000).is_err());
+    for (k, word) in [
+        (13, 0x06160608),
+        (13, 0x06060e05),
+        (13, 0x060e0605),
+        (15, 0x06066604),
+        (17, 0x0686260c),
+        (18, 0x420810f2),
+    ] {
+        let mut bad = extended.clone();
+        bad[k] = word;
+        assert!(build(&bad, 0xc0000).is_err(), "{k} {word:x}");
+    }
     let off = build(&words, 0xc0000).unwrap();
     let on = build(&words, 0x2c0000).unwrap();
     let (key, (_, a)) = off.entries.first_key_value().unwrap();
@@ -18,7 +45,7 @@ fn ordinary_mixed_clamped_comparisons() {
     for (k, word) in [
         (8, 0x16052605),
         (8, 0x16066605),
-        (8, 0x06062605),
+        (8, 0x06063605),
         (8, 0x36062605),
         (8, 0x1686260b),
         (9, 0x7c020d08),

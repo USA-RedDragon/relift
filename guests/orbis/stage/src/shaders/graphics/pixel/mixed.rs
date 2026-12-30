@@ -89,9 +89,10 @@ pub(in super::super) fn prove(
     for reg in export.raw[1].to_le_bytes() {
         state.require(u32::from(reg))?;
     }
-    let clamp = body
-        .iter()
-        .any(|i| i.field("CLAMP") == Some(1) && matches!(i.name(), "V_MAD_F32" | "V_MUL_F32"));
+    let clamp = body.iter().any(|i| {
+        relift_gpu_amdgpu::lower::ps5_pixel_sdwa_clamp(i)
+            || i.name() == "V_MAD_F32" && i.field("CLAMP") == Some(1)
+    });
     let flags =
         (u32::from(clamp) << 13) | 256 | 0x20000 | ((declared - 1) << 24) | (declared << 19);
     Ok((

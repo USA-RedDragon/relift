@@ -240,12 +240,14 @@ pub fn ps5_compute_sdwa_clamp(i: &Inst) -> bool {
             || i.name() == "V_MUL_F32" && i.raw[1] & 0xffff_ff00 == 0x2686_2600)
 }
 
-/// DWORD SDWA multiply with the second operand negated and the result clamped.
+/// Pixel DWORD SDWA arithmetic with checked source modifiers and output clamp.
 pub fn ps5_pixel_sdwa_clamp(i: &Inst) -> bool {
     i.isa == Isa::Ps5
         && i.encoding().name == "VOP2_VOP_SDWA"
-        && i.name() == "V_MUL_F32"
-        && i.raw[1] & 0x7f7f_ff00 == 0x1606_2600
+        && matches!(
+            (i.name(), i.raw[1] & 0x7f7f_ff00),
+            ("V_MUL_F32", 0x1606_2600) | ("V_MUL_F32" | "V_ADD_F32" | "V_MAX_F32", 0x0606_2600)
+        )
 }
 
 /// A generation's lowering.
