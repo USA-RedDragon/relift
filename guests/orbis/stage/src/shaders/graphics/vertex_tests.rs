@@ -783,6 +783,83 @@ fn ngg_guarded_raw_bypasses_table_analysis() {
     }
 }
 
+#[test]
+fn ngg_relocated_raw_descriptor() {
+    let program = |base: u32| {
+        let mut words = NGG.to_vec();
+        words.extend([
+            0x340e0a84,
+            0x8f808408 | base << 16,
+            0x90028c09 | base << 16,
+            0x8f028202 | base << 16 | base,
+            0x8701ff01 | base << 16 | base,
+            65535,
+            0x8801ff01 | base << 16 | base,
+            65536,
+            0xbe8303ff | base << 16,
+            0x30000000,
+            0x7e1a02f2,
+            0xe03c1000,
+            0x80000a07 | base << 14,
+            0xbf8c3f70,
+            0x7e1c0280,
+            0xf80008cf,
+            0x0d0c0b0a,
+            0xf800020f,
+            0x0d0d0e0d,
+            0xbf810000,
+        ]);
+        words
+    };
+    for base in [20, 4, 0, 100] {
+        let words = program(base);
+        let c = ngg_catalog(&words, 2, 0).expect("relocated bounded raw V# supplies DWORDX3");
+        assert_eq!(c.entries.len(), 2);
+        for key in c.entries.keys() {
+            let w = key.raw.unwrap();
+            assert_eq!(
+                (
+                    w.pair,
+                    w.base_lshift,
+                    w.size_word,
+                    w.size_rshift,
+                    w.size_lshift,
+                    w.user_quads
+                ),
+                (1, 4, 2, 12, 2, 0)
+            );
+        }
+    }
+    for (at, bit) in [
+        (0, 512),
+        (1, 1),
+        (3, 4),
+        (5, 1),
+        (7, 1),
+        (9, 1 << 23),
+        (12, 1 << 16),
+        (13, 1),
+    ] {
+        let mut bad = program(20);
+        bad[NGG.len() + at] ^= bit;
+        assert!(ngg_catalog(&bad, 2, 0).is_err(), "at {at}");
+    }
+    let mut clobbered = program(20);
+    clobbered.insert(NGG.len() + 10, 0xbe960380);
+    assert!(ngg_catalog(&clobbered, 2, 0).is_err());
+    for q in [0, 2, 6] {
+        let mut mixed = program(20);
+        mixed.splice(
+            NGG.len() + 13..NGG.len() + 13,
+            [0xe03c1000, 0x80001007 | q << 16],
+        );
+        assert!(ngg_catalog(&mixed, 4, 0).is_err());
+    }
+    for base in [8, 104, 108] {
+        assert!(ngg_catalog(&program(base), 2, 0).is_err());
+    }
+}
+
 fn path_stop(body: &[u32]) -> String {
     let mut words = vec![0xbf068008];
     words.extend(body);

@@ -1,4 +1,4 @@
-//! Immutable V# inputs: constructed raw s0..3 or complete merged user quads.
+//! Immutable V# inputs: constructed raw descriptors or complete merged user quads.
 //! The draw reconstructs the bounded window from unmodified user data.
 
 use super::{Inst, LowerError, Res, ops, unsupported};
@@ -16,9 +16,10 @@ pub struct RawWindow {
     pub typed_end: [u16; 8],
 }
 
-pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
+pub(super) fn direct(p: &[Inst], users: u32, constructed: &mut u32) -> Res<Option<RawWindow>> {
     let mut mask = 0u32;
     let mut formatted = None;
+    let mut scratch = None;
     let mut typed_end = [0; 8];
     for i in p
         .iter()
@@ -32,7 +33,10 @@ pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
         if formatted.replace(typed).is_some_and(|old| old != typed) {
             return unsupported(i, "NGG mixed raw and formatted fetch");
         }
-        if q == 0 && !typed {
+        if !typed && (q < 2 || (q <= 25 && 4 * q >= 8 + users)) {
+            if scratch.replace(q).is_some_and(|old| old != q) {
+                return unsupported(i, "NGG multiple constructed V#s");
+            }
             continue;
         }
         if q < 2 || 4 * (q - 1) > users {
@@ -52,7 +56,13 @@ pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
         mask |= bit;
     }
     if mask == 0 {
+        *constructed = scratch.unwrap_or(0);
         return Ok(None);
+    }
+    if scratch.is_some() {
+        return Err(LowerError::Unsupported(
+            "NGG mixed constructed and direct V#".into(),
+        ));
     }
     let first = mask.trailing_zeros() * 4;
     Ok(Some(RawWindow {
@@ -65,13 +75,14 @@ pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
     }))
 }
 
-/// The descriptor occupies s0..3. Track dependencies rather than requiring
-/// a particular scheduling of the base, bounds and inline vertex defaults.
+/// Track dependencies independently of the scheduling of base, bounds and vertex defaults.
 pub(super) fn descriptor(
     p: &[Inst],
     users: u32,
+    quad: u32,
     defined: &mut [bool; 256],
 ) -> Res<(RawWindow, usize)> {
+    let base = 4 * quad;
     let mut window = RawWindow::default();
     let mut high = None;
     let mut stride = false;
@@ -86,9 +97,9 @@ pub(super) fn descriptor(
         let dst = w >> 16 & 127;
         let shift = b & 31;
         match i.name() {
-            "V_MOV_B32" => super::vector(i, defined, true)?,
+            "V_MOV_B32" | "V_LSHLREV_B32" => super::vector(i, defined, true)?,
             "S_LSHL_B64"
-                if dst == 0
+                if dst == base
                     && window.pair == 0
                     && user(a)
                     && user(a + 1)
@@ -99,15 +110,18 @@ pub(super) fn descriptor(
                 window.base_lshift = shift;
             }
             "S_LSHR_B32"
-                if dst == 2 && user(a) && (130..=159).contains(&b) && window.size_word == 0 =>
+                if dst == base + 2
+                    && user(a)
+                    && (130..=159).contains(&b)
+                    && window.size_word == 0 =>
             {
                 window.size_word = a - 7;
                 window.size_rshift = shift;
             }
-            "S_MOV_B32" if w == 0xbe830380 && !policy => zero = true,
+            "S_MOV_B32" if w == (0xbe830380 | base << 16) && !policy => zero = true,
             "S_LSHL_B32" | "S_LSHL_B64"
-                if a == 2
-                    && dst == 2
+                if a == base + 2
+                    && dst == base + 2
                     && (130..=159).contains(&b)
                     && shift <= window.size_rshift
                     && !bytes
@@ -119,18 +133,26 @@ pub(super) fn descriptor(
             "S_AND_B32"
                 if window.pair != 0
                     && high.is_none()
-                    && matches!(dst, 1 | 106 | 107)
-                    && matches!((a, b), (1, 255) | (255, 1))
+                    && (dst == base + 1 || matches!(dst, 106 | 107))
+                    && ((a, b) == (base + 1, 255) || (a, b) == (255, base + 1))
                     && i.raw[1] == 65535 =>
             {
                 high = Some(dst)
             }
             "S_OR_B32"
-                if !stride && dst == 1 && Some(a) == high && b == 255 && i.raw[1] == 65536 =>
+                if !stride
+                    && dst == base + 1
+                    && Some(a) == high
+                    && b == 255
+                    && i.raw[1] == 65536 =>
             {
                 stride = true
             }
-            "S_MOV_B32" if w == 0xbe8303ff && i.raw[1] & 0xfff80000 == 0x30000000 => policy = true,
+            "S_MOV_B32"
+                if w == (0xbe8303ff | base << 16) && i.raw[1] & 0xfff80000 == 0x30000000 =>
+            {
+                policy = true
+            }
             _ => return unsupported(i, "NGG raw V# provenance, stride or bounds policy"),
         }
         if bytes && policy && stride {
@@ -145,6 +167,7 @@ pub(super) fn descriptor(
 #[derive(Clone, Default)]
 pub(super) struct Reads {
     pub window: Option<RawWindow>,
+    pub constructed: u32,
     pub formatted_users: u32,
     scalar: Option<u32>,
     uniform: [bool; 2],
@@ -339,7 +362,7 @@ impl Reads {
     pub fn consume(&mut self, i: &Inst, defined: &mut [bool; 256]) -> Res<bool> {
         let word = i.raw[0];
         let direct = self.window.map_or(0, |w| w.user_quads);
-        if direct != 0
+        if (direct != 0 || self.constructed != 0)
             && i.name().starts_with("S_")
             && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
         {
@@ -396,7 +419,7 @@ impl Reads {
                 if word & 0xfc03ffff == 0xe0001000 && i.raw[1] >> 21 == 0x400 =>
             {
                 let q = i.raw[1] >> 16 & 31;
-                if (direct == 0 && q != 0)
+                if (direct == 0 && q != self.constructed)
                     || (direct != 0 && (q < 2 || direct & (1 << (q - 2)) == 0))
                 {
                     return unsupported(i, "NGG mixed constructed and direct V#");

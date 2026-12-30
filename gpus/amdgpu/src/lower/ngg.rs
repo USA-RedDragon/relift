@@ -312,10 +312,12 @@ pub(super) fn lower(
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
                     return unsupported(i, "NGG clobbered user data");
                 }
-                let (window, len) = match raw::direct(&p[n..], users)? {
+                let (window, len) = match raw::direct(&p[n..], users, &mut reads.constructed)? {
                     Some(w) => (w, 0),
                     None if packed.is_some() => return unsupported(i, "NGG missing packed V#"),
-                    None => raw::descriptor(&p[n..], o.user_sgprs, &mut defined)?,
+                    None => {
+                        raw::descriptor(&p[n..], o.user_sgprs, reads.constructed, &mut defined)?
+                    }
                 };
                 reads.window = Some(window);
                 if window.formatted {
