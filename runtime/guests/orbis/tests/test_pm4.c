@@ -2358,6 +2358,47 @@ TEST(pm4_gfx10_keep_explicit_index_type_after_auto)
     free(saved);
 }
 
+TEST(pm4_gfx10_initial_context_indexed_triangle)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    const char *env = getenv("RELIFT_ORBIS_ASSUME");
+    char *saved = env ? strdup(env) : NULL;
+    CHECK(!env || saved);
+    const uint32_t words[] = {
+        hdr(0x2F, 1), 1,
+        hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x242, RL_ORBIS_PRIM_TRIANGLES,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1C5, 4,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 3, BASE + 0x400, 0, 3, 0,
+    };
+    const uint32_t automatic[] = { hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2 };
+    memcpy(g_mem, words, sizeof words);
+    CHECK_EQ(window_assumption("AgcInitialContext,window-scissor"), 0);
+    rl_orbis_agc_initial_context(p);
+    bool indexed = rl_orbis_pm4_run(p, BASE, sizeof words / 4);
+    if (!indexed)
+        fprintf(stderr, "%s\n", p->error);
+    CHECK_EQ(window_assumption("RELIFT_ORBIS_KEEP_INDEX_TYPE"), 0);
+    memcpy(g_mem, automatic, sizeof automatic);
+    bool automatic_ok = rl_orbis_pm4_run(p, BASE, sizeof automatic / 4);
+    memcpy(g_mem, words, sizeof words);
+    bool reused = rl_orbis_pm4_run(p, BASE, sizeof words / 4);
+    CHECK_EQ(window_assumption(saved), 0);
+    free(saved);
+    CHECK(indexed);
+    CHECK(automatic_ok);
+    CHECK(!reused);
+    CHECK(strstr(p->error, "VGT_INDEX_TYPE not restored after DRAW_INDEX_AUTO"));
+    CHECK_EQ(s.draws, 2);
+    CHECK_EQ(s.draw.primitive, RL_ORBIS_PRIM_TRIANGLES);
+    CHECK_EQ(s.draw.instances, 1);
+    CHECK_EQ(s.draw.color[0].write_mask, 0);
+    CHECK_EQ(s.draw.raster.right, 16384);
+    CHECK_EQ(s.draw.raster.bottom, 16384);
+    rl_orbis_pm4_free(p);
+}
+
 static void window_draws(rl_orbis_pm4_callbacks cb, const uint32_t *words, size_t count, const uint32_t *reference)
 {
     size_t pos = 0;
