@@ -169,6 +169,42 @@ fn biased_position_sample_uses_the_combined_2d_view() {
 }
 
 #[test]
+fn a16_array_rg_proves_the_selected_layer_register() {
+    for (sample, pack) in [(0xf080_032b, 0x5e08_0f05), (0xf080_0329, 0x5e0e_0f05)] {
+        let mut words = vec![
+            0xbe90_047e,
+            0xbefe_0a7e,
+            0x100c_040c,
+            0x100e_060d,
+            0x5e0c_0f06,
+            0x7e0a_020e,
+            0x7e0e_020c,
+            pack,
+            sample,
+            0x4040_0806,
+        ];
+        if sample & 2 != 0 {
+            words.push(4);
+        }
+        words.extend([
+            0xbf8c_3f70,
+            0xbefe_0410,
+            0x5e00_1308,
+            0xf800_1c0f,
+            0xffff_0000,
+            0xbf81_0000,
+        ]);
+        let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
+        assert_eq!(
+            c.entries.first_key_value().unwrap().0.requirements,
+            19 | (1 << 29)
+        );
+        words[7] ^= 0x0006_0000;
+        assert!(catalog(&words, 4, 0x302, 0x302, 15).is_err());
+    }
+}
+
+#[test]
 fn a16_nsa_array_uses_a_layered_view_and_requires_a_packed_layer() {
     let mut words = [
         0xbe90_047e,

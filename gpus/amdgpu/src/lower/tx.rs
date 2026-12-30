@@ -1577,7 +1577,7 @@ impl Tx {
             if array == 0 {
                 uv
             } else {
-                let bits = self.vreg(i.raw[2], lane);
+                let bits = self.vreg(i.field("VADDRA").unwrap_or(addr + 1), lane);
                 let pair = self.ext(vec, unpack, &[bits]);
                 let layer = self.m.emit(op::COMPOSITE_EXTRACT, float, &[pair, 0]);
                 let triple = self.m.t_vec(float, 3);

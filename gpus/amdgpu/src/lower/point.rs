@@ -241,7 +241,9 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                 let channels = (word >> 8 & 15).count_ones() as usize;
                 let defined = if packed {
                     values[addr] == PackedCoordinate
-                        && (!array || values[i.raw[2] as usize] == PackedSlice)
+                        && (!array
+                            || values.get(i.field("VADDRA").map_or(addr + 1, |r| r as usize))
+                                == Some(&PackedSlice))
                 } else {
                     values[addr] == Coordinate
                         && values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))

@@ -270,6 +270,40 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
 }
 
 #[test]
+fn ps5_a16_array_rg_only_accepts_measured_masks() {
+    use relift_gpu_amdgpu::{Decode, Error, Isa};
+
+    for nsa in [0, 1] {
+        let sample = [0xf080_0329 | nsa << 1, 0x4040_0806, 4];
+        let inst = Isa::Ps5.decode(&sample).unwrap();
+        assert_eq!(inst.words(), 2 + nsa as usize);
+        assert_eq!(inst.field("VADDRA"), (nsa == 1).then_some(4));
+        assert!(Isa::Gfx10_3.decode(&sample).is_err());
+        let refuse = |bad: [u32; 3]| {
+            assert!(matches!(
+                Isa::Ps5.decode(&bad),
+                Err(Error::UnknownMimg { opcode: 160, .. })
+            ));
+        };
+        for mask in 0..=15 {
+            if mask != 3 && !(nsa == 1 && mask == 7) {
+                let mut bad = sample;
+                bad[0] = (bad[0] & !0xf00) | mask << 8;
+                refuse(bad);
+            }
+        }
+        for bit in [2, 7, 12, 13, 14, 15, 16, 17, 25, 58, 59, 60, 61, 63] {
+            let mut bad = sample;
+            bad[bit / 32] ^= 1 << (bit % 32);
+            refuse(bad);
+        }
+        if nsa == 1 {
+            refuse([sample[0], sample[1], 0x104]);
+        }
+    }
+}
+
+#[test]
 fn ps5_a16_nsa_array_reads_the_low_layer_half_of_the_extension_register() {
     use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
     use relift_gpu_amdgpu::{Decode, Error, Isa};
