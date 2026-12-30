@@ -23,6 +23,7 @@ typedef struct rl_orbis_tile_io {
 } rl_orbis_tile_io;
 
 void rl_orbis_tile_workers_free(rl_orbis_tile_workers *workers);
+/** @brief With both linear pointers null, only compare the saved tiles and report equality in reuse. */
 bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a, const rl_orbis_gfx10_layout *layout,
                              uint8_t *before, const uint8_t *after, uint8_t *scratch);
 

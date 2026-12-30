@@ -31,6 +31,10 @@ static void convert(void *context, unsigned index)
     tile_batch *b = context;
     tile_task *t = &b->tasks[index];
     const rl_orbis_gfx10_layout *layout = b->layout;
+    if (!b->before) {
+        t->changed = memcmp(t->saved, t->tile, TILE_BYTES) != 0;
+        return;
+    }
     uint8_t *before = b->before + t->index;
     uint32_t w = t->width, h = t->height;
     if (!b->after) {
@@ -93,6 +97,8 @@ static rl_work_pool *prepare_workers(rl_orbis_tile_workers *workers, uint64_t co
 bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a, const rl_orbis_gfx10_layout *layout,
                              uint8_t *before, const uint8_t *after, uint8_t *scratch)
 {
+    if (!before && (after || !io->saved || !io->reuse))
+        return false;
     uint64_t columns = ((uint64_t)a->width + layout->width - 1) / layout->width;
     uint64_t count = columns * (((uint64_t)a->height + layout->height - 1) / layout->height);
     rl_work_pool *pool = prepare_workers(io->workers, count);
@@ -130,6 +136,8 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
                 continue;
             if (!after) {
                 io->reuse = false;
+                if (!before)
+                    return true;
                 continue;
             }
             uint8_t *next = t->tile + TILE_BYTES;

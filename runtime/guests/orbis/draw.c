@@ -63,6 +63,7 @@ typedef struct resident_color {
     VkImageView view;
     PFN_vkDestroyImageView destroy_view;
     uint8_t *tiles;
+    bool sampleable;
 } resident_color;
 
 typedef struct rl_orbis_draw_spare {
@@ -84,7 +85,7 @@ typedef struct draw_job {
     VkDevice device;
     unsigned colors;
     resident_color color;
-    bool loaded;
+    bool loaded, kept_sample;
     rl_orbis_attachment fragment_store;
     size_t offsets[MAX_COLORS];
     VkImage image[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
@@ -554,6 +555,7 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
     s->staging = j->staging;
     s->before = j->before;
     s->after = j->after;
+    p->published_color = j->color.tiles != NULL;
     if (j->color.tiles) {
         s->color = j->color;
         s->color.image = j->image[0];
@@ -641,6 +643,21 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .usage = (i == j->colors ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    if (!i && j->color.tiles && fmt == VK_FORMAT_R8G8B8A8_UNORM) {
+        const rlvk_dev *v = j->v;
+        PFN_vkGetPhysicalDeviceImageFormatProperties query = (PFN_vkGetPhysicalDeviceImageFormatProperties)(uintptr_t)
+            v->gipa(v->instance, "vkGetPhysicalDeviceImageFormatProperties");
+        VkImageFormatProperties props;
+        VkImageUsageFlags usage = image.usage | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (query && query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, image.imageType, image.tiling, usage,
+                           VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT, &props) == VK_SUCCESS &&
+            a->width <= props.maxExtent.width && a->height <= props.maxExtent.height &&
+            (props.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
+            image.usage = usage;
+            image.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+            j->color.sampleable = true;
+        }
+    }
     if (volume_depth) {
         image.imageType = VK_IMAGE_TYPE_3D;
         image.extent.depth = volume_depth;
@@ -1102,6 +1119,13 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     }
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
         unsigned image = SAMPLED + slot;
+        if (j->kept_sample) {
+            transition(j, image, cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                       VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                       VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            continue;
+        }
         VkBufferImageCopy copies[RL_ORBIS_MAX_MIPS];
         VkExtent3D extent = j->sampled[slot].extent;
         VkDeviceSize offset = j->sampled[slot].offset;
@@ -1530,6 +1554,7 @@ static void take_color(draw_job *j, draw_spare *s)
     j->memory[0] = c->memory;
     j->view[0] = c->view;
     j->color.tiles = c->tiles;
+    j->color.sampleable = c->sampleable;
     *c = (resident_color){ 0 };
     j->loaded = true;
     j->before = s->after;
@@ -1563,7 +1588,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             .addressModeW = sample->volume ? modes[sample->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
         VkFormat fmt = sample->block_format ? (VkFormat)sample->block_format :
                        (VkFormat)sample->sampled_format;
-        if (!create_image(j, &sample->image, SAMPLED + slot, fmt, sample) ||
+        if ((!j->kept_sample && !create_image(j, &sample->image, SAMPLED + slot, fmt, sample)) ||
             rl_vkdev_result(j->CreateSampler(j->device, &sampler, NULL, &j->sampler[slot])))
             return rl_orbis_pm4_fail(p, k, "Vulkan sampled image or sampler creation failed");
     }
@@ -2424,7 +2449,7 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             if (target)
                 target += sizeof sampled;
             else if (!p->read(address, sampled, sizeof sampled))
-                return rl_orbis_pm4_fail(p, k, "sampled DCC metadata unreadable");
+                return pixels && rl_orbis_pm4_fail(p, k, "sampled DCC metadata unreadable");
             address += sizeof sampled;
             for (unsigned y = top; y < top + 512 && y < a->height; y += 8) {
                 for (unsigned x = left; x < left + 512 && x < a->width; x += 8) {
@@ -2435,6 +2460,8 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                     counts[key]++;
                     if (key == 0xff)
                         continue;
+                    if (!pixels)
+                        return false;
                     if (job && job->loaded) {
                         memcpy(pixels, job->before, job->depth_offset);
                         job->loaded = false;
@@ -2467,6 +2494,66 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                 rl_orbis_pm4_fail(p, k, "key=0x%02x blocks=%u", key, counts[key]);
     }
     return !unsupported;
+}
+
+/** @brief Publication leaves the full fenced image in TRANSFER_SRC, including pixels
+ * outside the scissor. Verify the same tile reads as a reload, not a packet-based
+ * assumption about CPU aliases, DMA, compute writes or intervening remaps. */
+static const char *take_sample(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                               const rl_orbis_texture *t, PFN_vkGetPhysicalDeviceFormatProperties query)
+{
+    draw_spare *s = p->draw_spare;
+    if (!p->published_color || !s || !s->color.image || s->v != j->v || !p->publish)
+        return "producer";
+    resident_color *c = &s->color;
+    const rl_orbis_attachment *a = &t->image;
+    if (!same_surface(a, &c->surface))
+        return "surface";
+    if (!t->combined || t->array || t->volume || t->first_layer || t->depth != 1 || t->mip_levels > 1 ||
+        t->tail_x || t->tail_y || t->depth_compare || t->internal_zero || t->remap || t->block_format)
+        return "view";
+    VkFormat fmt = (VkFormat)t->sampled_format;
+    if (c->format != VK_FORMAT_R8G8B8A8_UNORM || (fmt != c->format && fmt != VK_FORMAT_R8G8B8A8_SRGB))
+        return "format";
+    if (!c->sampleable)
+        return "usage";
+    rl_orbis_gfx10_layout layout;
+    if (!rl_orbis_gfx10_layout_init(&layout, a->mode, 4, a->pitch / 4, a->pipe_bank_xor))
+        return "layout";
+    rl_orbis_tile_io io = { .read = p->read, .workers = &s->workers, .saved = c->tiles, .reuse = true };
+    uint8_t *tile = malloc(65536);
+    bool equal = tile && rl_orbis_transfer_tiles(&io, a, &layout, NULL, NULL, tile) && io.reuse;
+    free(tile);
+    if (!equal)
+        return "bytes";
+    if (t->dcc_base && !resolve_dcc(p, k, a, t->dcc_base, NULL, NULL, NULL))
+        return "dcc";
+    VkImageView view = c->view;
+    VkDevice device = (VkDevice)(uintptr_t)s->v->device;
+    if (fmt != c->format) {
+        VkFormatProperties props;
+        query((VkPhysicalDevice)(uintptr_t)s->v->phys, fmt, &props);
+        if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
+            return "usage";
+        VkImageViewCreateInfo info = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = c->image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
+            .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        PFN_vkCreateImageView create = (PFN_vkCreateImageView)(uintptr_t)
+            s->v->vkGetDeviceProcAddr(s->v->device, "vkCreateImageView");
+        if (!create || rl_vkdev_result(create(device, &info, NULL, &view)))
+            return "view";
+        c->destroy_view(device, c->view, NULL);
+    }
+    j->device = device;
+    j->DestroyImageView = c->destroy_view;
+    j->view[SAMPLED] = view;
+    j->image[SAMPLED] = c->image;
+    j->memory[SAMPLED] = c->memory;
+    j->sampled[0].aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    j->sampled[0].layers = j->sampled[0].levels = 1;
+    free(c->tiles);
+    *c = (resident_color){ 0 };
+    return NULL;
 }
 
 static bool validate_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -4291,7 +4378,17 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         size_t offset = (j->texture_bytes + mask) & ~mask;
         if (!sample_stop && (!length || length > l->maxStorageBufferRange || offset > l->maxStorageBufferRange - length))
             sample_stop = "texture allocation or maxStorageBufferRange";
-        if (!sample_stop) {
+        if (!sample_stop && sample->combined && p->profile == &rl_orbis_pm4_gfx10) {
+            const char *miss = textures != 1 || !colors ? "shape" : take_sample(j, p, k, sample, query);
+            j->kept_sample = !miss;
+            if (p->trace_samples) {
+                p->sample_hits += !miss;
+                p->sample_misses += !!miss;
+                rl_log(RL_LOG_INFO, "orbis-pm4", "sample-kept taken=%u refused=%u reason=%s",
+                       p->sample_hits, p->sample_misses, miss ? miss : "match");
+            }
+        }
+        if (!sample_stop && !j->kept_sample) {
             uint8_t *bytes = realloc(j->texels, offset + (size_t)length);
             if (!bytes) {
                 sample_stop = "texture allocation failed";

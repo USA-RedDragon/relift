@@ -556,7 +556,11 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     p->depth = 0;
     p->hops = 0;
     p->ib_used = 0;
+    p->published_color = false;
     if (p->profile == &rl_orbis_pm4_gfx10) {
+        const char *samples = getenv("RELIFT_ORBIS_CHECK_SAMPLES");
+        p->trace_samples = samples && !strcmp(samples, "1");
+        p->sample_hits = p->sample_misses = 0;
         const char *check = getenv("RELIFT_ORBIS_CHECK_WAITS");
         p->wait_check.enabled = check && !strcmp(check, "1");
         if (p->wait_check.enabled) {

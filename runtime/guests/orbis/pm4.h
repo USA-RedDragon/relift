@@ -295,6 +295,8 @@ struct rl_orbis_pm4 {
     void (*observe_done)(bool complete);
     uint64_t *launch_writers;
     /** @brief Only completed draw resources, owned by this command stream. */
+    bool published_color, trace_samples;
+    unsigned sample_hits, sample_misses;
     struct rl_orbis_draw_spare *draw_spare;
     void (*free_spare)(struct rl_orbis_draw_spare *);
 };
