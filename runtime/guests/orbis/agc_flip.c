@@ -1,8 +1,8 @@
 #include "agc_flip.h"
 #include <string.h>
 
-#define PRIMARY_LABEL_LO UINT32_C(0x800040a0)
-#define PRIMARY_LABEL_HI UINT32_C(0xc)
+#define PRIMARY_LABEL_LO ((uint32_t)RL_ORBIS_PRIMARY_LABEL)
+#define PRIMARY_LABEL_HI ((uint32_t)(RL_ORBIS_PRIMARY_LABEL >> 32))
 
 bool rl_orbis_agc_wait_words(uint64_t index, uint32_t words[16])
 {

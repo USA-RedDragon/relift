@@ -2322,6 +2322,16 @@ static void *scan_release_wait(void *arg)
         bool held = true;
         scan_queue_unblock(&held);
     } else if (mode == 22) {
+        char text[4096];
+        uint64_t deadline = rl_clock_ns() + UINT64_C(1000000000);
+        do {
+            rl_orbis_thread_report(text, sizeof text);
+            if (strstr(text, "state=waiting wait=gpu-label object=0xc800040a8 "))
+                break;
+            if (rl_clock_ns() >= deadline)
+                _exit(93);
+            rl_host_yield();
+        } while (true);
         const rl_orbis_hle *close_port = rl_orbis_hle_find(table_nid("sceVideoOutClose"));
         close_port->fn(&(rl_orbis_call){ .a = { 1 } });
     } else {
@@ -3446,6 +3456,7 @@ static pthread_t g_submit_worker;
 static bool g_exit_during_submit;
 static const rl_orbis_hle *g_submit_import;
 static _Thread_local int g_wave_lock_notify = -1;
+static _Thread_local bool report_under_lock;
 
 int __real_pthread_mutex_lock(pthread_mutex_t *lock);
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock);
@@ -3457,6 +3468,12 @@ void __wrap_rl_orbis_wave_end(void);
 /** @brief Release the paused submit only after a contender reaches its still-owned lock. */
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)
 {
+    if (report_under_lock) {
+        report_under_lock = false;
+        if (__real_pthread_mutex_lock(lock))
+            _exit(91);
+        rl_stop("thread-lock", "registry locked");
+    }
     if (g_wave_lock_notify >= 0) {
         int rc = __real_pthread_mutex_lock(lock);
         if (rc)
@@ -21097,6 +21114,32 @@ static int unsupported_mkdir_report(void *arg)
     H2("sceKernelMkdir", DATA, 0777);
     return 92;
 }
+
+#ifdef __linux__
+static int report_holding_registry(void *arg)
+{
+    if (!boot(NULL))
+        return 90;
+    rl_report_set_dir(arg);
+    alarm(5);
+    report_under_lock = true;
+    (void)rl_orbis_guest_thread_live(1);
+    return 92;
+}
+
+TEST(orbis_thread_report_locked_registry)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-lock-report-XXXXXX"));
+    char out[8192], text[16384];
+    CHECK_EQ(in_child(report_holding_registry, dir.path, out, sizeof out), 70);
+    private_gpu_report(dir.path, text, sizeof text);
+    CHECK(strstr(text, "threads unavailable: registry busy") != NULL);
+    CHECK(!strstr(out, "threads unavailable"));
+}
+#endif
+
+#include "thread_report.inc"
 
 TEST(orbis_mkdir_reports_unmounted_path_arguments_privately)
 {

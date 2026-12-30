@@ -1152,7 +1152,9 @@ const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint
         error = apr_check_read(fd, dst, len, offset);
         while (!error && len) {
             size_t n = len > sizeof bytes ? sizeof bytes : (size_t)len;
+            rl_orbis_wait_begin("file-read", id);
             int64_t got = positional_read(fd, bytes, n, offset);
+            rl_orbis_wait_end();
             if (got < 0 && errno == EINTR)
                 continue;
             if (got < 0 || (uint64_t)got != n) {
@@ -1207,7 +1209,9 @@ static int64_t read_bytes(rl_orbis_call *k, bool positional, const char *api)
         size_t part = n - done < sizeof buf ? (size_t)(n - done) : sizeof buf;
         if (positional && done > INT64_MAX - offset)
             break;
+        rl_orbis_wait_begin("file-read", (uint32_t)k->a[0]);
         int64_t r = positional ? positional_read(h, buf, part, offset + done) : read(h, buf, part);
+        rl_orbis_wait_end();
         if (r <= 0) {
             e = r < 0 ? guest_errno(errno) : 0;
             break;

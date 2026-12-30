@@ -255,6 +255,7 @@ uint64_t h_sceKernelWaitEqueue(rl_orbis_call *k)
     }
 
     int error;
+    bool blocked = false;
     rl_mutex_lock(&g_lock);
     for (;;) {
         equeue *q = *queue_link(queue);
@@ -268,8 +269,14 @@ uint64_t h_sceKernelWaitEqueue(rl_orbis_call *k)
                 ? copy_ready(q, events, count, out) : RL_ORBIS_EFAULT;
             break;
         }
+        if (!blocked) {
+            rl_orbis_wait_begin("event-queue", queue);
+            blocked = true;
+        }
         rl_cond_wait(&g_changed, &g_lock, timeout ? (int64_t)(deadline - now) : -1);
     }
+    if (blocked)
+        rl_orbis_wait_end();
     rl_mutex_unlock(&g_lock);
     return rl_orbis_sce_error(error);
 }

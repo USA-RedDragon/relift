@@ -240,7 +240,7 @@ static int lock_wait(object *o, const struct timespec *until)
     return rc == ETIMEDOUT ? RL_ORBIS_ETIMEDOUT : rc ? RL_ORBIS_EINVAL : 0;
 }
 
-static int mutex_lock(object *o, bool wait, const struct timespec *until)
+static int mutex_lock(object *o, uint64_t addr, bool wait, const struct timespec *until)
 {
     uint64_t me = self_handle();
     pthread_mutex_lock(&o->m);
@@ -254,6 +254,9 @@ static int mutex_lock(object *o, bool wait, const struct timespec *until)
             rc = RL_ORBIS_EBUSY;
     }
     if (rc == 0 && !(o->owner == me && o->type == TYPE_RECURSIVE)) {
+        bool blocked = wait && o->owner;
+        if (blocked)
+            rl_orbis_wait_begin("mutex", addr);
         while (o->owner) {
             if (!wait) {
                 rc = RL_ORBIS_EBUSY;
@@ -264,6 +267,8 @@ static int mutex_lock(object *o, bool wait, const struct timespec *until)
                 break;
             rc = 0;
         }
+        if (blocked)
+            rl_orbis_wait_end();
         if (rc == 0) {
             o->owner = me;
             o->count = 1;
@@ -294,14 +299,14 @@ uint64_t h_pthread_mutex_lock(rl_orbis_call *k)
 {
     int err = 0;
     object *o = resolve(k->a[0], KIND_MUTEX, TYPE_ERRORCHECK, &err);
-    return o ? (uint64_t)mutex_lock(o, true, NULL) : (uint64_t)err;
+    return o ? (uint64_t)mutex_lock(o, k->a[0], true, NULL) : (uint64_t)err;
 }
 
 uint64_t h_pthread_mutex_trylock(rl_orbis_call *k)
 {
     int err = 0;
     object *o = resolve(k->a[0], KIND_MUTEX, TYPE_ERRORCHECK, &err);
-    return o ? (uint64_t)mutex_lock(o, false, NULL) : (uint64_t)err;
+    return o ? (uint64_t)mutex_lock(o, k->a[0], false, NULL) : (uint64_t)err;
 }
 
 int rl_orbis_mutex_timedlock(uint64_t addr, uint32_t us)
@@ -311,7 +316,7 @@ int rl_orbis_mutex_timedlock(uint64_t addr, uint32_t us)
         return RL_ORBIS_EINVAL;
     int err = 0;
     object *o = resolve(addr, KIND_MUTEX, TYPE_ERRORCHECK, &err);
-    return o ? mutex_lock(o, true, &until) : err;
+    return o ? mutex_lock(o, addr, true, &until) : err;
 }
 
 uint64_t h_pthread_mutex_unlock(rl_orbis_call *k)
@@ -405,6 +410,7 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
     c->waiters++;
     (void)mutex_unlock(m);
     int rc = 0;
+    rl_orbis_wait_begin("condition", k->a[0]);
     while (c->seq == seq && rc == 0) {
         if (timed) {
             int r = pthread_cond_timedwait(&c->cv, &c->m, &until);
@@ -414,9 +420,10 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
             pthread_cond_wait(&c->cv, &c->m);
         }
     }
+    rl_orbis_wait_end();
     c->waiters--;
     pthread_mutex_unlock(&c->m);
-    (void)mutex_lock(m, true, NULL);
+    (void)mutex_lock(m, k->a[1], true, NULL);
     return (uint64_t)rc;
 }
 

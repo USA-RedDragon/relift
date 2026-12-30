@@ -1,3 +1,4 @@
+#include "agc_flip.h"
 #include "equeue.h"
 #include "hle_handlers.h"
 #include "orbis_int.h"
@@ -578,6 +579,7 @@ const char *rl_orbis_videoout_wait_buffer(uint32_t index)
             failure = "AGC wait clock unavailable";
         } else {
             deadline.tv_sec += 3;
+            rl_orbis_wait_begin("gpu-label", RL_ORBIS_PRIMARY_LABEL + 8 * index);
             do {
                 int rc = pthread_cond_timedwait(&port_change, &port_lock, &deadline);
                 if (port.shutdown || !port.open || generation != port.generation)
@@ -587,6 +589,7 @@ const char *rl_orbis_videoout_wait_buffer(uint32_t index)
                 else if (rc && rc != ETIMEDOUT)
                     failure = "AGC wait failed";
             } while (!failure && buffer_busy(index));
+            rl_orbis_wait_end();
         }
     }
     pthread_mutex_unlock(&port_lock);

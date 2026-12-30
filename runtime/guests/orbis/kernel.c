@@ -65,7 +65,7 @@ uint64_t h_madvise(rl_orbis_call *k)
 
 uint64_t h_sceKernelUsleep(rl_orbis_call *k)
 {
-    rl_sleep_ns((uint64_t)(uint32_t)k->a[0] * 1000ull);
+    rl_orbis_sleep((uint64_t)(uint32_t)k->a[0] * 1000ull, 0);
     return 0;
 }
 
@@ -76,7 +76,7 @@ uint64_t h_nanosleep(rl_orbis_call *k)
         return rl_orbis_fail(RL_ORBIS_EFAULT);
     if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    rl_sleep_ns((uint64_t)ts[0] * 1000000000ull + (uint64_t)ts[1]);
+    rl_orbis_sleep((uint64_t)ts[0] * 1000000000ull + (uint64_t)ts[1], k->a[0]);
     if (k->a[1]) {
         int64_t zero[2] = { 0, 0 };
         if (!rl_orbis_write(k->a[1], zero, sizeof zero))
@@ -519,7 +519,9 @@ bool rl_orbis_signal_sleep(rl_orbis_call *k, uint64_t duration, uint64_t *remain
             rl_mutex_unlock(&g_sig_lock);
             return true;
         }
+        rl_orbis_wait_begin("sleep", k->a[0]);
         (void)rl_cond_wait(&g_sig_ready, &g_sig_lock, (int64_t)*remaining);
+        rl_orbis_wait_end();
     }
     rl_mutex_unlock(&g_sig_lock);
     return false;

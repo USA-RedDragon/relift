@@ -731,7 +731,11 @@ static bool pipe_transfer(rl_orbis_call *k, bool output, bool vector, bool posit
                 if (!pipe_try_transfer(&io, result, &delay)) {
                     rl_orbis_pipe_watch watch = { .notify = pipe_wake_transfer, .endpoint = end };
                     rl_orbis_pipe_watch_set(&watch, true);
+                    if (!output)
+                        rl_orbis_wait_begin("file-read", fd);
                     *result = rl_orbis_wait_event(k, pipe_try_transfer, &io);
+                    if (!output)
+                        rl_orbis_wait_end();
                     rl_orbis_pipe_watch_set(&watch, false);
                 }
                 if (io.changed)
@@ -930,7 +934,9 @@ static int64_t ksem_call(rl_orbis_call *k, uint32_t nr)
                 atomic_fetch_add_explicit(&sem->refs, 1, memory_order_relaxed);
                 ++sem->waiters;
                 pthread_mutex_unlock(&g_lock);
+                rl_orbis_wait_begin("semaphore", fd);
                 result = rl_orbis_wait_event(k, ksem_try_acquire, &wait);
+                rl_orbis_wait_end();
                 pthread_mutex_lock(&g_lock);
                 if (wait.parked)
                     --sem->parked;
@@ -1302,7 +1308,11 @@ static int64_t transfer_guest(rl_orbis_call *k, bool output, bool vector, bool p
             cursor += part;
         }
     }
+    if (!output && total)
+        rl_orbis_wait_begin("file-read", (uint32_t)fd);
     result = transfer_bytes(h, data, total, offset, output, positional);
+    if (!output && total)
+        rl_orbis_wait_end();
     if (result < 0) {
         result = -rl_orbis_errno_from_host(errno);
         goto out;
@@ -1486,7 +1496,9 @@ int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off)
         e = errno;
     } else {
         while ((size_t)done < n) {
+            rl_orbis_wait_begin("file-read", (uint32_t)fd);
             int64_t r = read(h, (uint8_t *)buf + done, n - (size_t)done);
+            rl_orbis_wait_end();
             if (r < 0) {
                 e = errno;
                 break;

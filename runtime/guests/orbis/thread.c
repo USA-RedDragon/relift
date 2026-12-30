@@ -13,6 +13,7 @@
 #include "relift/finish.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 static _Thread_local rl_orbis_thread *t_self;
@@ -26,6 +27,86 @@ static const rl_orbis_tls_template *g_tls;
 static size_t g_tls_count;
 static uint64_t g_tls_extent, g_tls_align;
 static uint64_t g_proc_param;
+
+void rl_orbis_wait_begin(const char *kind, uint64_t object)
+{
+    rl_orbis_thread *t = t_self;
+    if (!t)
+        return;
+    uint64_t start = rl_clock_ns();
+    unsigned v = __atomic_load_n(&t->wait_version, __ATOMIC_RELAXED);
+    __atomic_store_n(&t->wait_version, v + 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&t->wait_object, object, __ATOMIC_RELEASE);
+    __atomic_store_n(&t->wait_since, start, __ATOMIC_RELEASE);
+    __atomic_store_n(&t->wait_kind, kind, __ATOMIC_RELEASE);
+    __atomic_store_n(&t->wait_version, v + 2, __ATOMIC_RELEASE);
+}
+
+void rl_orbis_wait_end(void)
+{
+    if (t_self)
+        __atomic_store_n(&t_self->wait_kind, NULL, __ATOMIC_RELEASE);
+}
+
+void rl_orbis_sleep(uint64_t duration, uint64_t object)
+{
+    if (duration)
+        rl_orbis_wait_begin("sleep", object);
+    rl_sleep_ns(duration);
+    if (duration)
+        rl_orbis_wait_end();
+}
+
+static const char *report_name(const rl_orbis_thread *t)
+{
+    if (!*t->name)
+        return t->is_main ? "main" : "-";
+    if (strspn(t->name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") != strlen(t->name))
+        return "[redacted]";
+    return t->name;
+}
+
+size_t rl_orbis_thread_report(char *buf, size_t capacity)
+{
+    if (!capacity)
+        return 0;
+    if (pthread_mutex_trylock(&g_lock)) {
+        snprintf(buf, capacity, "\nthreads unavailable: registry busy\n");
+        return strlen(buf);
+    }
+    snprintf(buf, capacity, "\nguest threads:\n");
+    size_t used = strlen(buf);
+    for (rl_orbis_thread *t = g_threads; t; t = t->next) {
+        unsigned version = __atomic_load_n(&t->wait_version, __ATOMIC_ACQUIRE);
+        const char *kind = __atomic_load_n(&t->wait_kind, __ATOMIC_ACQUIRE);
+        uint64_t object = __atomic_load_n(&t->wait_object, __ATOMIC_ACQUIRE);
+        uint64_t start = __atomic_load_n(&t->wait_since, __ATOMIC_ACQUIRE);
+        const char *last = __atomic_load_n(&t->last_import, __ATOMIC_RELAXED);
+        bool changing = (version & 1) || version != __atomic_load_n(&t->wait_version, __ATOMIC_ACQUIRE) ||
+                        kind != __atomic_load_n(&t->wait_kind, __ATOMIC_ACQUIRE);
+        if (changing || t->finished || t->raw_exiting)
+            kind = NULL;
+        const char *state = t->finished ? "finished" : t->raw_exiting ? "exiting" : changing ? "changing" :
+                            kind ? "waiting" : "running";
+        uint64_t now = kind ? rl_clock_ns() : 0;
+        char id[16] = "unassigned";
+        if (t->guest_tid)
+            snprintf(id, sizeof id, "%" PRIu32, t->guest_tid);
+        int n = snprintf(buf + used, capacity - used,
+                         "tid=%s handle=0x%" PRIx64 " name=%s state=%s wait=%s object=0x%" PRIx64
+                         " elapsed_us=%" PRIu64 " last_import=%s%s\n",
+                         id, t->tp, report_name(t), state, kind ? kind : "-", kind ? object : 0,
+                         now > start ? (now - start) / 1000 : 0, last ? last : "-", t == t_self ? " current" : "");
+        if (n < 0 || (size_t)n >= capacity - used) {
+            snprintf(buf + used, capacity - used, "threads truncated\n");
+            used += strlen(buf + used);
+            break;
+        }
+        used += (size_t)n;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return used;
+}
 
 void rl_orbis_set_tls_template(uint64_t init, uint64_t init_size, uint64_t size, uint64_t align)
 {
@@ -738,8 +819,12 @@ uint64_t h_pthread_join(rl_orbis_call *k)
         rc = RL_ORBIS_EOPNOTSUPP;
     else {
         t->joining = true;
-        while (!t->finished)
-            pthread_cond_wait(&g_ended, &g_lock);
+        if (!t->finished) {
+            rl_orbis_wait_begin("join", k->a[0]);
+            while (!t->finished)
+                pthread_cond_wait(&g_ended, &g_lock);
+            rl_orbis_wait_end();
+        }
         if (k->a[1] && !rl_orbis_write(k->a[1], &t->result, sizeof t->result))
             rc = RL_ORBIS_EFAULT;
         t->joining = false;

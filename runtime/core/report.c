@@ -77,6 +77,12 @@ static char g_dir[1024];
 static char g_text[96 * 1024];
 static volatile int g_busy;
 static _Thread_local const char *t_stop_detail;
+static rl_report_local_writer g_local_writer;
+
+void rl_report_set_local_writer(rl_report_local_writer writer)
+{
+    __atomic_store_n(&g_local_writer, writer, __ATOMIC_RELEASE);
+}
 
 void rl_report_set_guest(const rl_report_guest *g) { g_guest = g; }
 
@@ -143,6 +149,7 @@ void rl_report_reset(void)
     g_info_n = 0;
     g_mod_n = 0;
     g_guest = NULL;
+    rl_report_set_local_writer(NULL);
     rl_report_set_code_view(NULL, 0, NULL);
     g_dir[0] = 0;
 }
@@ -619,6 +626,12 @@ int rl_report_stop(rl_ctx *c, const char *kind, const char *summary, const rl_mi
     out_buf local = { g_text, sizeof g_text, len };
     if (files && detail)
         put(&local, "\n%s", detail);
+    rl_report_local_writer writer = __atomic_load_n(&g_local_writer, __ATOMIC_ACQUIRE);
+    if (files && writer && local.len + 1 < local.n) {
+        size_t space = local.n - local.len;
+        size_t used = writer(local.p + local.len, space);
+        local.len += used < space ? used : space - 1;
+    }
     int rc = files ? write_file("relift-stop", g_text, local.len, file, sizeof file, true) : 1;
     if (local.len > len)
         memset(g_text + len, 0, local.len - len);

@@ -253,7 +253,9 @@ static uint64_t wait(enum sync_type type, uint64_t id, sync_waiter w, uint64_t o
         w.snapshot = o->value;
         error = poll ? RL_ORBIS_EBUSY : RL_ORBIS_ETIMEDOUT;
     } else {
+        rl_orbis_wait_begin(type == SEMAPHORE ? "semaphore" : "event-flag", id);
         park(o, &w, timeout != 0, &us);
+        rl_orbis_wait_end();
         error = w.error;
         update_time = timeout != 0;
     }

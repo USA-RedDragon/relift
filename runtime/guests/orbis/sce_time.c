@@ -536,7 +536,7 @@ uint64_t h_sceKernelNanosleep(rl_orbis_call *k)
         return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     if (k->a[1] && !rl_orbis_guest_accessible(k->a[1], sizeof v, RL_VM_W))
         return rl_orbis_sce_error(RL_ORBIS_EFAULT);
-    rl_sleep_ns((uint64_t)v[0] * NS_PER_S + (uint64_t)v[1]);
+    rl_orbis_sleep((uint64_t)v[0] * NS_PER_S + (uint64_t)v[1], k->a[0]);
     return k->a[1] ? rl_orbis_sce_error(copy_time(k->a[1], 0, 0)) : 0;
 }
 

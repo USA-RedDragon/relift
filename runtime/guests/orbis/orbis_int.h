@@ -10,6 +10,7 @@
 #include "orbis.h"
 
 #include <relift/net.h>
+#include <relift/x64/native.h>
 
 #include <pthread.h>
 #include <string.h>
@@ -178,6 +179,9 @@ struct rl_orbis_thread {
     /** @brief Its kernel block: TLS, thread control block and errno. */
     uint64_t block, block_len;
     uint32_t guest_tid;
+    const char *last_import, *wait_kind;
+    uint64_t wait_since, wait_object;
+    unsigned wait_version;
     /** @brief The thread pointer FS addresses (the control block's self pointer). */
     uint64_t tp;
     const rl_orbis_tls_template *tls_templates;
@@ -208,6 +212,12 @@ struct rl_orbis_thread {
     /** @brief The next thread of the process. */
     struct rl_orbis_thread *next;
 };
+
+size_t rl_orbis_thread_report(char *buf, size_t capacity);
+void rl_orbis_wait_begin(const char *kind, uint64_t object);
+void rl_orbis_wait_end(void);
+void rl_orbis_sleep(uint64_t duration, uint64_t object);
+_Noreturn void rl_orbis_native_fault(const rl_ctx *c, const rl_x64_image_stop *stop);
 
 /** @brief The offset in the control block of the self pointer, the stack canary and the errno word. */
 enum { RL_ORBIS_TCB_SELF = 0x0, RL_ORBIS_TCB_SELF2 = 0x10, RL_ORBIS_TCB_CANARY = 0x28, RL_ORBIS_TCB_ERRNO = 0x800, RL_ORBIS_TCB_SIZE = 0x1000 };

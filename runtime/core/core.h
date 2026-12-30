@@ -1230,6 +1230,9 @@ RL_RUNTIME_API void rl_report_place(uint64_t a, char *buf, size_t n);
 RL_RUNTIME_API bool rl_report_peek(uint64_t a, void *out, size_t n);
 /** @brief Sets the guest layer's report hooks (NULL for none). */
 RL_RUNTIME_API void rl_report_set_guest(const rl_report_guest *g);
+/** @brief Appends guest state to owner-only stop files. Return bytes used, excluding the terminator. */
+typedef size_t (*rl_report_local_writer)(char *buf, size_t capacity);
+RL_RUNTIME_API void rl_report_set_local_writer(rl_report_local_writer writer);
 typedef bool (*rl_report_word_reader)(const rl_ctx *c, uint64_t addr, uint64_t *word);
 typedef bool (*rl_report_fallthrough_check)(const rl_ctx *c, uint64_t site, uint64_t target);
 RL_RUNTIME_API void rl_report_set_code_view(rl_report_word_reader reader, uint32_t word_bytes,

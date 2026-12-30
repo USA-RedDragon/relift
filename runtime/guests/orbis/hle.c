@@ -23,7 +23,6 @@
 #include "draw.h"
 #include "graphics.h"
 #include <relift/finish.h>
-#include <relift/x64/native.h>
 #include <relift/window.h>
 #include "agc_tess.h"
 #include "hle_handlers.h"
@@ -982,8 +981,11 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
     const bound *b = &g_bound[i];
     uint64_t site = rl_ld64(mem, c->r[RL_X64_RSP]);
     rl_orbis_call k = { .c = c, .mem = mem, .a = { c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX], c->r[RL_X64_RCX], c->r[RL_X64_R8], c->r[RL_X64_R9] } };
+    rl_orbis_thread *self = rl_orbis_self();
+    const char *name = b->hle ? b->hle->name : detail_import_name(b);
+    if (self)
+        __atomic_store_n(&self->last_import, name ? name : "unknown", __ATOMIC_RELAXED);
     if (!b->hle) {
-        const char *name = detail_import_name(b);
         if (name) {
             uint64_t result;
             if (!strcmp(name, "sceContentDeleteInitialize") && content_delete_init(k.a[0], &result)) {
@@ -1005,6 +1007,17 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
         return RL_PENDING;
     c->r[RL_X64_RAX] = v;
     return ret;
+}
+
+_Noreturn void rl_orbis_native_fault(const rl_ctx *c, const rl_x64_image_stop *stop)
+{
+    char summary[128], detail[1024];
+    snprintf(summary, sizeof summary, "guest signal %d at pc %#" PRIx64, stop->signal_number, c->pc);
+    snprintf(detail, sizeof detail, "vector=%" PRIu64 " code=%d error=0x%" PRIx64 " fault_address=0x%" PRIx64 "\nregisters:\n",
+             stop->vector, stop->signal_code, stop->error, stop->address);
+    size_t used = strlen(detail);
+    rl_x64_cpu()->regs(c, detail + used, sizeof detail - used);
+    rl_stop_local("orbis-native-fault", summary, detail);
 }
 
 static uint64_t thread_return(rl_ctx *c, uint8_t *mem)
@@ -1087,7 +1100,7 @@ static uint64_t whole_step(rl_ctx *c, uint8_t *mem)
         fault = (rl_orbis_fault){5, 1, 3, c->pc, 0};
     if (fault.sig && rl_orbis_signal_fault(c, &fault))
         return rl_orbis_pending(c) ? RL_PENDING : c->pc;
-    rl_stop("orbis-native-fault", "guest signal %d at pc %#" PRIx64, stop.signal_number, c->pc);
+    rl_orbis_native_fault(c, &stop);
 }
 
 static void map_image(const rl_orbis_program *p)
@@ -1448,6 +1461,7 @@ completed:
 
 void rl_orbis_install_hooks(void)
 {
+    rl_report_set_local_writer(rl_orbis_thread_report);
     rl_x64_set_miss_hook(rl_orbis_miss);
     rl_x64_set_cpuid_hook(rl_orbis_jaguar_cpuid);
     rl_x64_set_trap_hook(trap);
@@ -1994,6 +2008,7 @@ static int run_program(void *arg)
         rl_orbis_wave_start(p);
     rl_orbis_videoout_title(p->name);
     int r = start(run);
+    rl_report_set_local_writer(NULL);
     if (p->missing_data_count) {
         __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
         while (__atomic_load_n(&g_data_fault_readers, __ATOMIC_SEQ_CST))
