@@ -13,6 +13,10 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     };
     let count = match opcode {
         439..=443 => 1,
+        265..=268 | 273..=276 | 293..=295 | 361 | 362 | 364 | 771..=773 | 775..=782 | 788
+        | 886 | 895 => 2,
+        322 | 323 | 333 | 338 | 339 | 341 | 342 | 344..=349 | 369 | 832 | 850 | 851 | 853
+        | 854 | 856 | 857 | 862 | 877 | 883 | 885 => 3,
         278 | 280 | 282..=286 | 867 | 868 => 2,
         328..=330 | 334 | 335 | 376 | 836..=839 | 879 | 881 | 882 => 3,
         _ => return Ok(None),
@@ -22,14 +26,17 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     let mut preserve = false;
     let sources = match enc {
         "ENC_VOP3" | "VOP3_INST_LITERAL" => {
-            if w & 0xff00 != 0 || z >> (9 * count) != 0 {
+            preserve = matches!(opcode, 771..=788 | 832 | 850..=857 | 862);
+            let allowed = if preserve { 0x4000 } else if opcode == 293 { 0x8000 } else { 0 };
+            if w & 0xff00 & !allowed != 0 || z >> (9 * count) != 0 {
                 return Err(reject());
             }
             dst = w & 255;
             [z & 511, z >> 9 & 511, z >> 18 & 511]
         }
         "VOP1_VOP_SDWA" | "VOP2_VOP_SDWA" => {
-            if z & 0xe000 != 0 || z >> 8 & 7 == 7 || z >> 11 & 3 == 3 || count == 1 && z >> 24 != 0 {
+            let allowed = if opcode == 293 { 0x2000 } else { 0 };
+            if z & 0xe000 & !allowed != 0 || z >> 8 & 7 == 7 || z >> 11 & 3 == 3 || count == 1 && z >> 24 != 0 {
                 return Err(reject());
             }
             let source = |r: u32, c: u32| {
