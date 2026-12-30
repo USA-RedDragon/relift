@@ -6,6 +6,51 @@ use super::super::discard::retirement::Retirement;
 use super::{MaskWidth, WaveSize};
 use crate::cfg::progress::Bound;
 
+/// A loop load may reuse its original snapshot word only when all paths
+/// execute the same initial read, before any branch or resource use in the
+/// loop. The shared discard proof excludes root or index changes; a turn
+/// array is not a single immutable read. Both boundaries must be drained.
+pub(super) fn invariant_reads(graph: &Graph, p: &[crate::Inst], wave: WaveSize) -> Res<()> {
+    if graph
+        .nodes
+        .windows(2)
+        .any(|pair| pair[0].word + pair[0].inst.words() != pair[1].word)
+    {
+        return Err(stop("image loop sparse instruction layout"));
+    }
+    let layout = crate::cfg::Layout::new(p).ok_or_else(|| stop("image loop layout"))?;
+    let first = (0..p.len())
+        .find(|&k| layout.target(k).is_some())
+        .unwrap_or(p.len());
+    let head = (0..p.len())
+        .filter_map(|k| layout.target(k).filter(|&h| h <= k))
+        .min()
+        .ok_or_else(|| stop("image loop header"))?;
+    let load = |i: &crate::Inst| i.encoding().name == "ENC_SMEM";
+    let Some(last) = p.iter().rposition(load).filter(|&k| k >= head.min(first)) else {
+        return Ok(());
+    };
+    if first <= last || last < head || p[head..last].iter().any(|i| image_forms::sampled(i.name()))
+    {
+        return Err(stop("image loop scalar read after control or image"));
+    }
+    let pending = |code: &[crate::Inst]| {
+        code.iter()
+            .rev()
+            .take_while(|i| i.name() != "S_WAITCNT" || i.raw[0] & 0x3f00 != 0)
+            .any(load)
+    };
+    if pending(&p[..head]) || pending(&p[head..first]) {
+        return Err(stop("image loop scalar read not drained"));
+    }
+    if super::super::discard::retirement::snapshot_addresses(p, &layout, wave == WaveSize::Wave64)?
+        .is_some()
+    {
+        return Err(stop("image loop scalar read needs turn array"));
+    }
+    Ok(())
+}
+
 /// The exact lanes have already been restored. Each lane leaves at its first
 /// false comparison. Other lanes can still change wave scalars, so the suffix
 /// can only pack and export vector data after restoring the saved mask.
@@ -76,7 +121,12 @@ pub(super) fn retirement(graph: &Graph, wave: WaveSize) -> Res<Option<Retirement
         }
         let i = &node.inst;
         let n = i.name();
-        if image_forms::sampled(n) {
+        if i.encoding().name == "ENC_SMEM" {
+            let (d, count) = super::Tx::pixel_snapshot_span(i)?;
+            if ((1u128 << count) - 1) << d & (width.bits << saved) != 0 {
+                return Err(fail());
+            }
+        } else if image_forms::sampled(n) {
             image_forms::explicit(i)?;
             if k > exit {
                 return Err(stop("conditional retirement image binding"));
@@ -201,7 +251,7 @@ pub(super) fn uniform(graph: &Graph, retire: Option<Retirement>) -> Res<Control>
             continue;
         }
         if i.encoding().name == "ENC_SMEM" {
-            return Err(stop("image loop scalar read needs invariant recipe"));
+            continue;
         }
         if name.starts_with("V_INTERP_") {
             return Err(stop("image loop interpolation lifetime"));

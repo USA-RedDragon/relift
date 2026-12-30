@@ -34,6 +34,33 @@ fn sampled_loop_keeps_one_frozen_binding() {
 }
 
 #[test]
+fn sampled_loop_reuses_only_unconditional_invariant_loads() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut words = [
+        &CENTER[5..12],
+        &[0xbe86_0385],
+        &CENTER[..5],
+        &CENTER[12..15],
+        &[0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff4],
+        &CENTER[15..],
+    ].concat();
+    let catalog = launch(&words).expect("unconditional invariant loop descriptors");
+    let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
+    let snapshot = &catalog.pixel_snapshots[key];
+    assert_eq!(snapshot.samples, [[0, 8]]);
+    assert_eq!(snapshot.word_count(), 12);
+    assert_eq!(snapshot.loads.len(), 2);
+    assert!(spv.contains(&0x400f6));
+    for (index, word) in [(9, 0x0c00_0000), (12, 0xbf8c_c17f), (16, 0xbe80_0380)] {
+        let original = std::mem::replace(&mut words[index], word);
+        assert!(launch(&words).is_err(), "site {index}");
+        words[index] = original;
+    }
+    words.splice(8..8, [0xbf06_8000, 0xbf85_000c]);
+    assert!(launch(&words).is_err());
+}
+
+#[test]
 fn structured_image_level_zero() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let mut nsa = CENTER.to_vec();

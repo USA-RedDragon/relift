@@ -449,7 +449,7 @@ impl Schedule<'_> {
                 }
                 Body::Loop(h) if let Some(r) = self.coverage.as_ref()
                     .and_then(|c| c.retirement).filter(|r| r.head == *h
-                        && !self.graph.nodes[r.head..r.exit].iter().any(|n| image_forms::sampled(n.inst.name()))) => {
+                        && !self.graph.nodes[r.head..r.exit].iter().any(|n| n.inst.encoding().name == "ENC_SMEM" || image_forms::sampled(n.inst.name()))) => {
                     let body: Vec<_> = self.graph.nodes.iter().map(|n| n.inst).collect();
                     r.emit(t, &body, &mut None, None)?;
                     let tag = t.cu((r.latch + 1) as u32);

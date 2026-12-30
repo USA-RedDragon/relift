@@ -43,6 +43,7 @@ impl<'g> Coverage<'g> {
         }
         let retirement = if cyclic { super::loop_regions::retirement(graph, wave)? } else { None };
         let control = if cyclic {
+            super::loop_regions::invariant_reads(graph, &p, wave)?;
             super::loop_regions::uniform(graph, retirement)?
         } else {
             super::image_regions::Control::prove(graph, null)?

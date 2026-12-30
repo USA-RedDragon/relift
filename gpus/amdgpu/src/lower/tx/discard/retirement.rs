@@ -178,7 +178,7 @@ fn loop_bound(p: &[Inst], head: usize, wave: WaveSize) -> Option<progress::Bound
     progress::prove(&graph, wave).ok()?.get(&head).copied()
 }
 
-pub(super) fn snapshot_addresses(
+pub(in crate::lower::tx) fn snapshot_addresses(
     p: &[Inst],
     layout: &Layout<'_>,
     wide: bool,

@@ -112,7 +112,7 @@ pub(super) fn prove(
             }
         }
         let retiring = super::loop_regions::includes(coverage.retirement, site);
-        if retiring && !super::image_forms::sampled(node.inst.name()) {
+        if retiring && node.inst.encoding().name != "ENC_SMEM" && !super::image_forms::sampled(node.inst.name()) {
             continue;
         }
         let i = &node.inst;
