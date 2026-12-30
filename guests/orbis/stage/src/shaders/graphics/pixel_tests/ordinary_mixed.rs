@@ -7,6 +7,13 @@ fn ordinary_mixed_three_locations() {
         0x02040302, 0xbf810000,
     ];
     let build = |w: &[u32], n| catalog_inputs(w, 9, [2, 2, 11, 0xc0000, 1 << 24, n]);
+    let mut sdwa = words.to_vec();
+    sdwa.splice(6..6, [0x100806f9, 0x06160602]);
+    build(&sdwa, 3).unwrap();
+    for second in [0x06160605, 0x06150602, 0x06160e02, 0x06162602, 0x0696060c] {
+        sdwa[7] = second;
+        assert!(build(&sdwa, 3).is_err());
+    }
     let catalog = build(&words, 3).unwrap();
     let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
     assert_eq!(key.requirements, 256 | 0x20000 | (3 << 19) | (2 << 24));

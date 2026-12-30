@@ -12,6 +12,20 @@ impl State {
                 [w & 511, 256 + ((w >> 9) & 255), 128],
                 i.words() == 2,
             ),
+            "VOP2_VOP_SDWA" if matches!(i.name(), "V_MUL_F32" | "V_MAX_F32" | "V_ADD_F32") => {
+                if z & 0x4f4f_ff00 != 0x0606_0600 {
+                    return Err(format!(
+                        "pixel SDWA {} dst={} src0={} src1={}",
+                        i.name(),
+                        z >> 8 & 255,
+                        z >> 16 & 127,
+                        z >> 24 & 127
+                    ));
+                }
+                let a = (z & 255) + if z & (1 << 23) == 0 { 256 } else { 0 };
+                let b = ((w >> 9) & 255) + if z & (1 << 31) == 0 { 256 } else { 0 };
+                ((w >> 17) & 255, [a, b, 128], false)
+            }
             "ENC_VOP3" | "VOP3_INST_LITERAL" => (
                 w & 255,
                 [z & 511, (z >> 9) & 511, (z >> 18) & 511],
