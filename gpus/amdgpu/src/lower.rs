@@ -776,6 +776,8 @@ impl Lower for Isa {
             && options.stage == Stage::Pixel
             && !options.known_answer
             && options.ps_input_addr == 0x302
+            && !(options.user_sgprs == 4
+                && program.iter().any(|i| i.encoding().name.ends_with("DPP16")))
         {
             return point::lower(program, options, None);
         }
