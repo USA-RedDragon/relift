@@ -9,7 +9,7 @@
 
 #include <stdlib.h>
 
-enum { EQUEUE_EVENT_SIZE = 32 };
+enum { EQUEUE_EVENT_SIZE = 32, AGC_FILTER = -14 };
 
 typedef struct equeue_event {
     uint64_t ident, userdata;
@@ -148,6 +148,55 @@ bool rl_orbis_equeue_trigger(uint64_t queue, int16_t filter, uint64_t ident, uin
     }
     rl_mutex_unlock(&g_lock);
     return found;
+}
+
+static equeue *agc_queue_locked(void)
+{
+    for (equeue *q = g_queues; q; q = q->next)
+        if (*event_link(q, AGC_FILTER, 0))
+            return q;
+    return NULL;
+}
+
+uint64_t h_sceAgcDriverAddEqEvent(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDriverAddEqEvent";
+    if (!rl_orbis_local_control(name))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unverified event registration ABI");
+    if (k->a[1] || k->a[2] > UINT32_MAX)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported event id or userdata width");
+    rl_mutex_lock(&g_lock);
+    equeue *q = *queue_link(k->a[0]);
+    const char *why = NULL;
+    if (!q)
+        why = "unknown event queue";
+    else if (agc_queue_locked())
+        why = "event already registered";
+    else {
+        equeue_event *e = calloc(1, sizeof *e);
+        if (!e)
+            why = "cannot allocate event registration";
+        else {
+            e->filter = AGC_FILTER;
+            e->flags = 0x20;
+            e->userdata = k->a[2];
+            e->next = q->events;
+            q->events = e;
+        }
+    }
+    rl_mutex_unlock(&g_lock);
+    if (why)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+    return 0;
+}
+
+bool rl_orbis_agc_eop_event(void)
+{
+    rl_mutex_lock(&g_lock);
+    equeue *q = agc_queue_locked();
+    uint64_t queue = q ? q->handle : 0;
+    rl_mutex_unlock(&g_lock);
+    return queue && rl_orbis_equeue_trigger(queue, AGC_FILTER, 0, 0, 0xff00);
 }
 
 uint64_t h_sceKernelCreateEqueue(rl_orbis_call *k)

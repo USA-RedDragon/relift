@@ -155,6 +155,17 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->count != RELEASE_MEM_BODY)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with %" PRIu32 " dwords, want %u", k->count, RELEASE_MEM_BODY);
     uint32_t cntl = k->body[1];
+    if (p->cb.agc_eop_event && ((cntl >> 24) & 7) == 2) {
+        const uint32_t *w = k->body;
+        uint64_t label = (uint64_t)w[3] << 32 | w[2];
+        uint64_t data = (uint64_t)w[5] << 32 | w[4];
+        if (k->header != 0xc0064900 || w[0] != 0x06200504 || cntl != 0x42000000 || w[6] ||
+            !label || label >> 48 || (label & 7) || !p->ordered_memory || p->acb || p->mec_end)
+            return rl_orbis_pm4_fail(p, k, "unsupported AGC release interrupt shape");
+        if (!p->cb.acquire_range || !p->cb.acquire_range(0, 0) || !rl_orbis_pm4_release_label(p, label, &data, sizeof data))
+            return rl_orbis_pm4_fail(p, k, "AGC interrupt release synchronization or label failed");
+        return p->cb.agc_eop_event() || rl_orbis_pm4_fail(p, k, "AGC interrupt has no registered queue");
+    }
     if (!p->mec_end) {
         const uint32_t *w = k->body;
         bool measured = k->header == 0xc0064900u && (w[0] == 0x500 || w[0] == 0x501 || w[0] == 0x52b) &&

@@ -8,6 +8,7 @@ sceAgcDcbDrawIndirectMulti
 sceAgcDcbSetIndexSize_0600
 sceAgcCbSetShRegistersDirect
 sceAgcDcbSetPredication
+sceAgcDriverAddEqEvent
 sceAgcFuseShaderHalves_0200
 sceAgcGetFusedShaderSize_0080
 sceAgcGetRegisterDefaults2

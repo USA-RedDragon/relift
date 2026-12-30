@@ -209,6 +209,7 @@ uint64_t h_sceAgcDcbWaitRegMem(rl_orbis_call *k);
 uint64_t h_sceAgcDcbWaitUntilSafeForRendering(rl_orbis_call *k);
 uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k);
 uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k);
+uint64_t h_sceAgcDriverAddEqEvent(rl_orbis_call *k);
 uint64_t h_sceAgcDriverRegisterOwner(rl_orbis_call *k);
 uint64_t h_sceAgcDriverRegisterResource(rl_orbis_call *k);
 uint64_t h_sceAgcDriverSetHsOffchipParam(rl_orbis_call *k);

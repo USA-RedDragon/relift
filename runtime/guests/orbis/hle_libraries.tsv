@@ -27,6 +27,7 @@ sceAgcDcbDrawIndirectMulti	libSceAgc	ps5
 sceAgcDcbSetIndexSize_0600	libSceAgc	ps5
 sceAgcCbSetShRegistersDirect	libSceAgc	ps5
 sceAgcDcbSetPredication	libSceAgc	ps5
+sceAgcDriverAddEqEvent	libSceAgcDriver	ps5
 sceAgcFuseShaderHalves_0200	libSceAgc	ps5
 sceAgcGetFusedShaderSize_0080	libSceAgc	ps5
 sceAgcGetRegisterDefaults2	libSceAgc	ps5

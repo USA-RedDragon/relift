@@ -493,6 +493,8 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
     rl_orbis_pm4_callbacks cb = { .flip = rl_orbis_videoout_command_flip, .wait_buffer = rl_orbis_videoout_wait_buffer,
                                   .dispatch = agc_dispatch, .draw = agc_draw };
     cb.acquire_range = rl_orbis_agc_acquire_range;
+    if (!acb && rl_orbis_local_control("sceAgcDriverAddEqEvent"))
+        cb.agc_eop_event = rl_orbis_agc_eop_event;
     if (rl_orbis_local_control("AgcReleaseClock")) {
         cb.timestamp = release_100mhz;
         cb.realtime = release_100mhz;

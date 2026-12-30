@@ -194,3 +194,4 @@ exports	partial	libSceAgc:43WJ08sSugE libSceAgc:H6vHS5cidSA libSceAgc:JOWmDrl+j2
 exports	partial	libSceAgc:1rZSWUv1IRc libSceAgc:qzMN2XKGA4k	Opt-in assumed word and doubleword COPY_DATA builders; only ordered memory paths, no register or GDS transfers.
 exports	partial	libSceAgc:kUlvghKs-mA libSceAgc:ypVBz4uPKcQ	Opt-in assumed 16-word tagged multi draws. Only zero vertex and instance bases, no draw-index outputs.
 exports	partial	libSceAgc:bbFueFP+J4k libSceAgc:qyM2bxYFPAk	Opt-in assumed ACB conditional span and DCB boolean predicate inputs. No Z-pass or primitive counters.
+exports	partial	libSceAgcDriver:w2rJhmD+dsE	Opt-in event ID zero for one queue and one DCB release interrupt shape only; no other contexts.

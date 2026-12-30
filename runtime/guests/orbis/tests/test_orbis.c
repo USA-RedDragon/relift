@@ -166,6 +166,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcDriverAddEqEvent",
     "sceAgcAcbCondExec", "sceAgcDcbSetPredication",
     "sceAgcDcbDrawIndexIndirectMulti", "sceAgcDcbDrawIndirectMulti",
     "sceAgcAcbCopyData", "sceAgcDcbCopyData",
@@ -17009,6 +17010,76 @@ static void check_stack_packet(const char *name, const stack_packet_case *t)
 }
 
 #ifndef _WIN32
+static unsigned agc_event_mode;
+
+static uint64_t agc_event_entry(rl_ctx *c, uint8_t *mem)
+{
+    enum { HANDLE = DATA + 0x600, RESULT = DATA + 0x620, COUNT = DATA + 0x660, POLL = DATA + 0x668 };
+    g_c = c;
+    rl_st32(mem, POLL, 0);
+    bool ok = !H2("sceKernelCreateEqueue", HANDLE, POLL);
+    const uint64_t q = rl_ld64(mem, HANDLE);
+    const char *add = "sceAgcDriverAddEqEvent";
+    ok = ok && !H3(add, q, agc_event_mode == 1, 0x11223344);
+    if (agc_event_mode == 2)
+        (void)H3(add, q, 0, 0x55667788);
+    memset(mem + RESULT - 8, 0x5a, 48);
+    const char *wait = "sceKernelWaitEqueue";
+    ok = ok && H6(wait, q, RESULT, 1, COUNT, POLL, 0) == rl_orbis_sce_error(RL_ORBIS_ETIMEDOUT);
+    ok = ok && !rl_ld32(mem, COUNT) && rl_ld64(mem, RESULT) == UINT64_C(0x5a5a5a5a5a5a5a5a);
+    const uint32_t words[] = {
+        0xc0064900, 0x06200504, 0x42000000, FENCE, 0, 0x1234, 0, agc_event_mode == 3,
+        0xc0064900, 0x06200504, 0x40000000, FENCE + 8, 0, 0x1111, 0, 0,
+    };
+    memcpy(mem + WORDS, words, sizeof words);
+    rl_st64(mem, DCB, WORDS);
+    rl_st64(mem, DCB + 8, sizeof words / 4);
+    if (agc_event_mode == 4)
+        (void)H1("sceKernelDeleteEqueue", q);
+    ok = ok && !H1("sceAgcDriverSubmitDcb", DCB);
+    ok = ok && rl_ld64(mem, FENCE) == 0x1234 && rl_ld64(mem, FENCE + 8) == 0x1111;
+    ok = ok && !H6(wait, q, RESULT, 1, COUNT, POLL, 0) && rl_ld32(mem, COUNT) == 1;
+    const uint64_t expected[] = { UINT64_C(0x5a5a5a5a5a5a5a5a), 0, 0x20fff2, 0xff00, 0x11223344, UINT64_C(0x5a5a5a5a5a5a5a5a) };
+    ok = ok && !memcmp(mem + RESULT - 8, expected, sizeof expected);
+    ok = ok && H6(wait, q, RESULT, 1, COUNT, POLL, 0) == rl_orbis_sce_error(RL_ORBIS_ETIMEDOUT) && !rl_ld32(mem, COUNT);
+    ok = ok && !H1("sceKernelDeleteEqueue", q);
+    c->r[RL_X64_RDI] = ok ? 33 : 91;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x830, CODE + 0x818);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+TEST(orbis_agc_driver_completion_event)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, agc_event_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.entry = CODE;
+    p.gfx10 = true;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "agcevent-XXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverAddEqEvent", 1), 0);
+    agc_event_mode = 0;
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 33)
+        fprintf(stderr, "AGC event: %s\n", out);
+    CHECK_EQ(status, 33);
+    const char *errors[] = { "", "event id", "already registered", "interrupt shape", "no registered queue" };
+    for (agc_event_mode = 1; agc_event_mode < 5; agc_event_mode++) {
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+        CHECK(strstr(out, errors[agc_event_mode]));
+    }
+    agc_event_mode = 0;
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAgcDriverAddEqEvent"));
+}
+
 TEST(orbis_agc_conditional_builders)
 {
     g_c = boot_profile(NULL, true);

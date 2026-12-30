@@ -4598,6 +4598,7 @@ sceAgcDcbWaitRegMem	relift
 sceAgcDcbWaitUntilSafeForRendering	relift
 sceAgcDcbWriteData	relift
 sceAgcDcbWriteDataGetSize	relift
+sceAgcDriverAddEqEvent	relift
 sceAgcDriverRegisterOwner	relift
 sceAgcDriverRegisterResource	relift
 sceAgcDriverSetHsOffchipParam	relift

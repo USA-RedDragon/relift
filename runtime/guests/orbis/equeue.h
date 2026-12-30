@@ -15,5 +15,6 @@ bool rl_orbis_equeue_trigger(uint64_t queue, int16_t filter, uint64_t ident, uin
 
 /** @brief Closes every event queue at guest teardown. */
 void rl_orbis_equeue_reset(void);
+bool rl_orbis_agc_eop_event(void);
 
 #endif

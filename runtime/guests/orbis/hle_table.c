@@ -532,6 +532,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xc28369bbee3944b9ull, "sceUserServiceGetAgeLevel", h_sceUserServiceGetAgeLevel, "libSceUserService", RL_ORBIS_HLE_PS5 },
     { 0xc2bdb774f2b259cdull, "sceAgcCbReleaseMem", h_sceAgcCbReleaseMem, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xc2e0aba081a3b768ull, "open", h_open, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xc36ac98660fe76c1ull, "sceAgcDriverAddEqEvent", h_sceAgcDriverAddEqEvent, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0xc37058fad0048906ull, "sceVideoOutRegisterBuffers", h_sceVideoOutRegisterBuffers, "libSceVideoOut", RL_ORBIS_HLE_PS4 },
     { 0xc373dd6924d2c061ull, "sceAudioOutOutputs", h_sceAudioOutOutputs, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
     { 0xc38fddd27eb485daull, "sceAgcDcbSetUcRegisterDirect", h_sceAgcDcbSetUcRegisterDirect, "libSceAgc", RL_ORBIS_HLE_PS5 },

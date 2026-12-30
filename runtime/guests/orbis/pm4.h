@@ -249,6 +249,7 @@ typedef struct rl_orbis_pm4_callbacks {
     uint64_t (*realtime)(void *user);
     /** @brief An end-of-pipe interrupt with the address and value the packet wrote; NULL when the runtime takes none. */
     bool (*interrupt)(void *user, const rl_orbis_pm4 *p, uint64_t addr, uint64_t value);
+    bool (*agc_eop_event)(void);
 } rl_orbis_pm4_callbacks;
 
 /** @brief One command processor: the profile, its register file and the walk's state. */
