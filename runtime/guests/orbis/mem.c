@@ -2700,6 +2700,65 @@ static bool versions_available_locked(void)
     return true;
 }
 
+static _Thread_local bool ps_versions_held;
+
+bool rl_ps_versions_lock(void)
+{
+    if (ps_versions_held || !rl_orbis_versions_allowed())
+        return false;
+    pthread_mutex_lock(&g_lock);
+    if (!g_vm.host_page || !g_ps5_space || !versions_available_locked()) {
+        pthread_mutex_unlock(&g_lock);
+        return false;
+    }
+    ps_versions_held = true;
+    return true;
+}
+
+void rl_ps_versions_unlock(void)
+{
+    if (ps_versions_held) {
+        ps_versions_held = false;
+        pthread_mutex_unlock(&g_lock);
+    }
+}
+
+static bool ps_inverse_locked(uint64_t addr, size_t bytes, rl_orbis_direct_run *run)
+{
+    rl_orbis_ps_read_span span;
+    if (!ps_versions_held || !versions_available_locked() ||
+        rl_orbis_ps_read_span_locked(addr, bytes, &span) != RL_DIRECT_OK)
+        return false;
+    uint64_t mask = g_vm.host_page - 1, start = addr & ~mask;
+    uint64_t size = ((addr + bytes + mask) & ~mask) - start;
+    backing_interval range;
+    size_t count = 0;
+    if (direct_identity_locked(start, size, &range, run, 1, &count) != RL_DIRECT_OK || count != 1 ||
+        run->addr != start || run->size != size || (run->offset & mask) || !run->gpu_only ||
+        run->perm != RL_VM_NONE || run->protection != RL_ORBIS_PROT_GPU_READ ||
+        run->view != span.view || run->lifetime != span.lifetime || run->offset + (addr - start) != span.offset ||
+        rl_orbis_video_observed_locked(start, size) || rl_cw_host_masked(&g_vm, start, size) ||
+        rl_cw_host_code_guarded(&g_vm, start, size) || !image_gpu_access_locked(start, size, RL_ORBIS_PROT_GPU_READ) ||
+        g_versions_map != __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
+        return false;
+    run->addr = addr;
+    run->offset = span.offset;
+    run->size = bytes;
+    return true;
+}
+
+uint64_t rl_ps_read_record_locked(uint64_t addr, size_t bytes)
+{
+    rl_orbis_direct_run run;
+    return ps_inverse_locked(addr, bytes, &run) ? rl_versions_record_locked(addr, bytes, &run, 1) : 0;
+}
+
+bool rl_ps_read_match_locked(uint64_t addr, size_t bytes, uint64_t version)
+{
+    rl_orbis_direct_run run;
+    return version && ps_inverse_locked(addr, bytes, &run) && rl_versions_match_locked(addr, bytes, version);
+}
+
 uint64_t rl_orbis_before_copy(uint64_t addr, size_t bytes)
 {
     if (!bytes || bytes > UINT64_MAX - addr)
@@ -2713,8 +2772,8 @@ uint64_t rl_orbis_before_copy(uint64_t addr, size_t bytes)
         size_t n = 0;
         if (rows && pages && range_facts_locked(planes, rows, RL_FRAG_LIMIT, &n) == RL_FRAG_OK &&
             rl_fragment_project(pages, planes, rows, n, g_versions_map, true) == RL_FRAG_OK &&
-            g_versions_map == __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
-            version = rl_versions_record_locked(addr, bytes, pages);
+            pages->epoch && !pages->count[1] && g_versions_map == __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
+            version = rl_versions_record_locked(addr, bytes, pages->inverse[0], pages->count[0]);
         free(pages);
         free(rows);
     }

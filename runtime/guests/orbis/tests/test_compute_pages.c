@@ -388,6 +388,8 @@ static void *ps_write_alias(void *arg)
     return NULL;
 }
 
+#include "ps_read_versions_test.h"
+
 TEST(orbis_ps_refill_epoch)
 {
     ps_writer w = { ps_setup(), { 11, 22, 33 } };

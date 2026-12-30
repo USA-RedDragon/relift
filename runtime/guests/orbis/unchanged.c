@@ -129,10 +129,9 @@ void rl_versions_write_locked(uint64_t addr, size_t bytes)
     invalidate(records->root, addr, bytes > UINT64_MAX - addr ? UINT64_MAX : addr + bytes);
 }
 
-uint64_t rl_versions_record_locked(uint64_t addr, size_t bytes, const rl_fragment_projection *pages)
+uint64_t rl_versions_record_locked(uint64_t addr, size_t bytes, const rl_orbis_direct_run *inverse, size_t n)
 {
-    size_t n = pages->count[0];
-    if (!pages->epoch || !n || pages->count[1] || serial == UINT64_MAX / WINDOW)
+    if (!inverse || !n || serial == UINT64_MAX / WINDOW)
         return 0;
     if (!records)
         records = calloc(1, sizeof *records);
@@ -149,7 +148,7 @@ uint64_t rl_versions_record_locked(uint64_t addr, size_t bytes, const rl_fragmen
     records->used -= entry->count;
     free(entry->aliases);
     for (size_t i = 0; i < n; ++i) {
-        const rl_orbis_direct_run *r = &pages->inverse[0][i];
+        const rl_orbis_direct_run *r = &inverse[i];
         aliases[i] = (interval){ .start = r->addr, .end = r->addr + r->size,
                                  .maximum = r->addr + r->size, .slot = slot, .height = 1 };
         records->root = insert(records->root, &aliases[i]);

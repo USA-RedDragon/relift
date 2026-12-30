@@ -22,10 +22,20 @@ bool rl_orbis_unchanged(uint64_t addr, size_t bytes, uint64_t version);
 const char *rl_orbis_version_publish(uint64_t *version, uint64_t addr, const uint8_t *before,
                                      const uint8_t *after, size_t bytes);
 
+/** @brief Isolated PS inputs only. Enter without the VM lock and with stable
+ * capture/debug settings. On success hold through observation and exact copy,
+ * then unlock on this thread. Match under a fresh lock before using the copy.
+ * No pin, writer exclusion across unlock, or authority to publish.
+ */
+bool rl_ps_versions_lock(void);
+void rl_ps_versions_unlock(void);
+uint64_t rl_ps_read_record_locked(uint64_t addr, size_t bytes);
+bool rl_ps_read_match_locked(uint64_t addr, size_t bytes, uint64_t version);
+
 /** @brief Internal operations below require the Orbis VM lock. */
 void rl_versions_reset_locked(void);
 void rl_versions_write_locked(uint64_t addr, size_t bytes);
-uint64_t rl_versions_record_locked(uint64_t addr, size_t bytes, const rl_fragment_projection *pages);
+uint64_t rl_versions_record_locked(uint64_t addr, size_t bytes, const rl_orbis_direct_run *inverse, size_t n);
 bool rl_versions_match_locked(uint64_t addr, size_t bytes, uint64_t version);
 const char *rl_versions_publish_locked(uint64_t *version, uint64_t addr, const uint8_t *before,
                                        const uint8_t *after, size_t bytes);

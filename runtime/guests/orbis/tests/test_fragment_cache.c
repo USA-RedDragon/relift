@@ -90,6 +90,7 @@ static void failed_rollback(bool enabled)
     rl_orbis_versions_enable(false);
     rl_orbis_versions_enable(true);
     CHECK(!rl_orbis_before_copy(BASE + PAGE, PAGE));
+    CHECK(!rl_ps_versions_lock());
     CHECK_EQ(rl_vm_set(rl_orbis_vm(), hidden, PAGE, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
     rl_orbis_direct_reset();
     CHECK(setup());
