@@ -2516,12 +2516,18 @@ impl Catalog {
         Ok(format!(", .indirect = indirect, .indirect_count = {count}"))
     }
 
+    pub(super) fn warnings(&self) -> impl Iterator<Item = String> {
+        self.omitted.iter().map(|(reason, count)| {
+            format!("warning: PS5 graphics omitted ({count} calls): {reason}")
+        })
+    }
+
     pub(super) fn emit(&self, c: &mut String) -> Result<(&'static str, usize), BoxError> {
         if let Some(reason) = self.conflict {
             return Err(reason.into());
         }
-        for (reason, count) in &self.omitted {
-            eprintln!("warning: PS5 graphics omitted ({count} calls): {reason}");
+        for warning in self.warnings() {
+            eprintln!("{warning}");
         }
         if self.entries.is_empty() {
             return Ok(("NULL", 0));

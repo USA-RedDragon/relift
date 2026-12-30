@@ -310,8 +310,14 @@ fn build(
     let mut files = Vec::new();
     let mut imports = Vec::new();
     let mut units = Vec::new();
-    let mut shaders = shaders::Shaders::default();
     let programs = std::iter::once(&program).chain(&companions);
+    let mut shaders = if whole {
+        shaders::Shaders::whole(programs.clone(), &out, || {
+            ui.summary(&Line::new().text("PS5 shader catalog cached"));
+        })?
+    } else {
+        shaders::Shaders::default()
+    };
     let rows: Vec<_> = (1..=companions.len() + 1)
         .map(|number| ui.row(&format!("module {number}")))
         .collect();
@@ -323,7 +329,6 @@ fn build(
         };
         if whole {
             std::fs::create_dir_all(&cdir)?;
-            shaders.whole(p)?;
             imports.extend(p.imports.iter().cloned());
             ui.done(row, Line::new().text(linked_image_status(p.ps5)));
             continue;

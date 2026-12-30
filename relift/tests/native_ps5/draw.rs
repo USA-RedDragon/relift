@@ -289,17 +289,56 @@ fn image() -> Vec<u8> {
     )
 }
 
+fn lavapipe() -> Option<std::path::PathBuf> {
+    ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(std::path::PathBuf::from)
+        .chain([
+            "/usr/share/vulkan/icd.d/lvp_icd.json".into(),
+            "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json".into(),
+        ])
+        .find(|p| {
+            p.is_absolute()
+                && matches!(
+                    p.file_name().and_then(|n| n.to_str()),
+                    Some("lvp_icd.json" | "lvp_icd.x86_64.json")
+                )
+                && p.is_file()
+        })
+}
+
 #[test]
 fn whole_draw() {
     let root = tiny::scratch("ps5-whole-draw");
     let (dir, built) = build(&root, "draw", &image(), "whole");
     assert!(built.status.success(), "{built:?}");
-    let Some(icd) = [
-        "/usr/share/vulkan/icd.d/lvp_icd.json",
-        "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json",
-    ]
-    .into_iter()
-    .find(|p| std::path::Path::new(p).is_file()) else {
+    let catalog = dir.join("ps5-shaders.v1");
+    assert!(catalog.is_file(), "missing whole-image shader checkpoint");
+    let original = std::fs::read(&catalog).unwrap();
+    let source = dir.join("c/native.c");
+    let exe = dir.join("draw");
+    let clean = std::fs::read(&source).unwrap();
+    let linked = std::fs::read(&exe).unwrap();
+    for corrupt in [false, true] {
+        if corrupt {
+            let mut damaged = original.clone();
+            *damaged.last_mut().unwrap() ^= 1;
+            relift_cache::write_if_changed(&catalog, &damaged).unwrap();
+        }
+        std::fs::remove_file(&source).unwrap();
+        std::fs::remove_file(&exe).unwrap();
+        let (_, rebuilt) = build(&root, "draw", &image(), "whole");
+        assert!(rebuilt.status.success(), "{rebuilt:?}");
+        let logged = [&rebuilt.stderr, &rebuilt.stdout]
+            .iter()
+            .any(|s| String::from_utf8_lossy(s).contains("PS5 shader catalog cached"));
+        assert_eq!(logged, !corrupt, "{rebuilt:?}");
+        assert!(std::fs::read(&catalog).unwrap() == original);
+        assert!(std::fs::read(&source).unwrap() == clean);
+        assert!(std::fs::read(&exe).unwrap() == linked);
+    }
+    let Some(icd) = lavapipe() else {
         std::fs::remove_dir_all(root).unwrap();
         relift_build::skip_test("whole_draw requires Mesa lavapipe");
         return;
@@ -317,7 +356,7 @@ fn whole_draw() {
         relift_proc::command(dir.join("draw"))
             .current_dir(root.join("draw"))
             .stdin(Stdio::from(OwnedFd::from(guest_input)))
-            .env("VK_DRIVER_FILES", icd)
+            .env("VK_DRIVER_FILES", &icd)
             .env("VK_ICD_FILENAMES", icd)
             .env("VK_LOADER_LAYERS_DISABLE", "~implicit~")
             .env("RELIFT_VIDEO", "offscreen")

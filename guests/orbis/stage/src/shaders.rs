@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod anchor;
+mod checkpoint;
 mod gfx7;
 mod graphics;
 mod indexed_buffer;
@@ -27,6 +28,8 @@ pub(super) struct Shaders {
     widths: Widths,
     graphics: graphics::Catalog,
     ci: gfx7::Catalog,
+    warnings: Vec<String>,
+    saved: Option<checkpoint::Snapshot>,
 }
 
 #[derive(PartialEq)]
@@ -41,6 +44,9 @@ enum Refusal {
 impl Shaders {
     /// Distinct exact live candidates after legacy admission, across all modules.
     pub(super) fn live_summary(&self) -> String {
+        if let Some(saved) = &self.saved {
+            return saved.summary.clone();
+        }
         let admitted = self.compute.values().filter(|k| k.view_abi != 0).count();
         let count = |reason| self.refused.values().filter(|r| **r == reason).count();
         let direct = count(Refusal::NoDirectStoreRoot);
@@ -70,45 +76,34 @@ impl Shaders {
         found: &relift_orbis::Discovered,
     ) -> Result<(), BoxError> {
         if p.ps5 {
-            discover(
-                p,
-                &mut self.compute,
-                &mut self.refused,
-                &mut self.graphics,
-                &mut self.widths,
-                Some(found),
-            )?;
+            discover(p, self, Some(found))?;
         } else {
             self.ci.discover(p, &mut self.compute)?;
         }
         Ok(())
     }
 
-    pub(super) fn whole(&mut self, p: &Program) -> Result<(), BoxError> {
-        if !p.ps5 {
-            return self.ci.discover(p, &mut self.compute);
-        }
-        discover(
-            p,
-            &mut self.compute,
-            &mut self.refused,
-            &mut self.graphics,
-            &mut self.widths,
-            None,
-        )
-    }
-
     pub(super) fn width_witness(&self) -> Result<Vec<u8>, BoxError> {
+        if let Some(saved) = &self.saved {
+            return Ok(saved.widths.clone());
+        }
         self.widths.emit()
     }
 
     pub(super) fn has_cos_table(&self) -> bool {
+        if let Some(saved) = &self.saved {
+            return saved.cos;
+        }
         self.compute
             .values()
             .any(|k| k.table_abi == relift_gpu_amdgpu::lower::PS5_COS_TABLE_ABI)
     }
 
     pub(super) fn emit(&self, c: &mut String) -> Result<String, BoxError> {
+        if let Some(saved) = &self.saved {
+            c.push_str(&saved.source);
+            return Ok(saved.bindings.clone());
+        }
         let (kernels, count) = emit(&self.compute, c)?;
         let (graphics, n) = if self.ci.is_empty() {
             self.graphics.emit(c)?
@@ -758,6 +753,7 @@ fn referenced(
     catalog: &mut Catalog,
     refused: &mut BTreeMap<Compute, Refusal>,
     widths: &mut Widths,
+    warnings: &mut Vec<String>,
 ) {
     let Some(dynamic) = &p.elf.dynamic else {
         return;
@@ -793,7 +789,10 @@ fn referenced(
             match add_header(catalog, pc, &h) {
                 Ok(()) => continue,
                 Err(e) if live.is_none() => {
-                    eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
+                    warn(
+                        warnings,
+                        format!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}"),
+                    );
                 }
                 Err(_) => {}
             }
@@ -823,14 +822,14 @@ fn add_dcb(
     )
 }
 
-fn discover(
-    p: &Program,
-    catalog: &mut Catalog,
-    refused: &mut BTreeMap<Compute, Refusal>,
-    graphics: &mut graphics::Catalog,
-    widths: &mut Widths,
-    found: Option<&relift_orbis::Discovered>,
-) -> Result<(), BoxError> {
+fn warn(warnings: &mut Vec<String>, message: String) {
+    eprintln!("{message}");
+    warnings.push(message);
+}
+
+type FileLoads<'a> = Vec<(u64, &'a [u8])>;
+
+fn file_loads(p: &Program) -> Result<FileLoads<'_>, BoxError> {
     let mut loads = Vec::new();
     for s in &p.elf.segments {
         if matches!(s.kind, elf::PT_LOAD | elf::PT_SCE_RELRO) && s.filesz != 0 {
@@ -844,12 +843,29 @@ fn discover(
             loads.push((addr, data));
         }
     }
+    Ok(loads)
+}
+
+fn discover(
+    p: &Program,
+    shaders: &mut Shaders,
+    found: Option<&relift_orbis::Discovered>,
+) -> Result<(), BoxError> {
+    let loads = file_loads(p)?;
+    let Shaders {
+        compute: catalog,
+        refused,
+        graphics,
+        widths,
+        warnings,
+        ..
+    } = shaders;
     if let Some(found) = found {
         graphics.discover(&loads, found);
     } else {
         graphics.whole(&loads);
     }
-    referenced(p, &loads, catalog, refused, widths);
+    referenced(p, &loads, catalog, refused, widths, warnings);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for &(_, data) in &loads {
@@ -874,7 +890,10 @@ fn discover(
         if let Some(data) = at(&loads, pc)
             && let Err(e) = add_dcb(catalog, pc, data, users, mode, widths)
         {
-            eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
+            warn(
+                warnings,
+                format!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}"),
+            );
         }
     }
     Ok(())
