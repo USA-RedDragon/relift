@@ -13,7 +13,7 @@ bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
                           const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes);
 bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                                const rl_orbis_vertex_tables *t, const uint32_t *packed, const uint32_t *abi,
-                               uint64_t *address, uint32_t *length);
+                               const uint16_t *indices, uint64_t *address, uint32_t *length);
 
 bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64]);

@@ -354,6 +354,7 @@ typedef struct rl_orbis_vertex_tables {
     uint32_t indexed_constant_words;
     uint32_t indexed_narrow_mask;
     uint32_t indexed_constant_dst;
+    uint32_t global_stride;
 } rl_orbis_vertex_tables;
 
 /** @brief One-based sources: 1..32 user SGPRs, 33..160 earlier snapshot words.

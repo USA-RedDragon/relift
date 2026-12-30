@@ -292,7 +292,8 @@ pub(super) fn lower(
                     continue;
                 }
                 match i.name() {
-                    "BUFFER_LOAD_FORMAT_XY"
+                    "BUFFER_LOAD_FORMAT_X"
+                    | "BUFFER_LOAD_FORMAT_XY"
                     | "BUFFER_LOAD_FORMAT_XYZ"
                     | "BUFFER_LOAD_FORMAT_XYZW" => {
                         formatted::packed(

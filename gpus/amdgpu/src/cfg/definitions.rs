@@ -449,7 +449,11 @@ fn transfer(
         "S_ENDPGM" | "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH" | "EXP" => return,
         "S_SENDMSG" if i.raw[0] & 0xffff == 9 => return,
         "V_CMP_EQ_F32" => return compare(state, node, i, size),
-        "V_MADAK_F32"
+        "V_CVT_F32_U32"
+        | "V_ADD_F32"
+        | "V_ADD_NC_U32"
+        | "V_LSHL_ADD_U32"
+        | "V_MADAK_F32"
         | "V_CVT_I32_F32"
         | "V_LSHLREV_B32"
         | "V_MAD_F32"

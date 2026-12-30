@@ -54,8 +54,15 @@ impl Rows {
                 defined[dst] = true;
                 return Ok(true);
             }
-            "V_CVT_I32_F32" if i.words() == 1 && src >= 256 && read(src) => dst,
-            "V_LSHLREV_B32" if i.words() == 1 && src == 132 && ready(rhs) => dst,
+            "V_CVT_I32_F32" | "V_CVT_F32_U32" if i.words() == 1 && src >= 256 && read(src) => dst,
+            "V_ADD_F32" | "V_ADD_NC_U32" | "V_LSHL_ADD_U32" => {
+                let Some(dst) = super::arithmetic::arithmetic_destination(i, reads, defined, 0)
+                else {
+                    return unsupported(i, "NGG GLOBAL row arithmetic inputs");
+                };
+                dst
+            }
+            "V_LSHLREV_B32" if i.words() == 1 && (128..=132).contains(&src) && ready(rhs) => dst,
             "V_MOV_B32" if i.words() == 1 && read(src) => dst,
             "V_MAC_F32" if i.words() == 1 && read(src) && ready(rhs) && ready(dst) => dst,
             "V_MAD_F32"
@@ -84,6 +91,7 @@ impl Rows {
             }
             "V_MADAK_F32"
             | "V_CVT_I32_F32"
+            | "V_CVT_F32_U32"
             | "V_LSHLREV_B32"
             | "V_MOV_B32"
             | "V_MAC_F32"

@@ -522,7 +522,8 @@ static void global_span_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d,
     uint32_t size = sentinel_size;
     p->error[0] = 0;
     global_reads = 0;
-    bool ok = rl_orbis_draw_global_span(p, &k, d, t, packed, abi, &addr, &size);
+    const uint16_t indices[] = { 2, 0, 2 };
+    bool ok = rl_orbis_draw_global_span(p, &k, d, t, packed, abi, indices, &addr, &size);
     if (stop) {
         if (ok || !strstr(p->error, stop))
             fprintf(stderr, "expected %s, got %s\n", stop, p->error);
@@ -537,7 +538,7 @@ static void global_span_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d,
         CHECK_EQ(size, expected_size);
     }
     CHECK_EQ(global_reads, reads);
-    if (reads) {
+    if (ok || (reads && !t->global_stride)) {
         CHECK_EQ(global_read_address, abi[2] | ((uint64_t)abi[3] << 32));
         CHECK_EQ(global_read_size, 8);
     }
@@ -594,7 +595,28 @@ TEST(orbis_graphics_global_span_boundaries)
     CHECK(rl_orbis_write(pointer, (uint32_t[]){ 0xfffffff0u, 0xffffu }, 8));
     global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL snapshot address or alignment", 1, 0, 0);
     CHECK(rl_orbis_write(pointer, (uint32_t[]){ ROWS, 0 }, 8));
+    t.global_stride = 6;
+    t.global_rows = 3;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL index attribute must be unsigned byte", 0, 0, 0);
+    packed[0] = ROOT;
+    packed[1] = 8 << 16;
+    packed[2] = 3;
+    packed[3] = (60u << 12) | 0xFAD;
+    packed[5] = 4;
+    CHECK(rl_orbis_write(ROOT, (uint32_t[]){ 0, 0x200, 0, 0xFF00, 0, 0x100 }, 24));
+    global_span_case(p, &d, &t, packed, abi, NULL, 4, ROWS, 240);
+    packed[2] = 2;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL index record", 0, 0, 0);
+    packed[2] = 3;
+    CHECK(rl_orbis_write(ROOT + 20, (uint32_t[]){ 0xFF00 }, 4));
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL row outside snapshot", 1, 0, 0);
+    packed[4] = 1;
+    global_span_case(p, &d, &t, packed, abi, NULL, 2, ROWS, 240);
+    t.global_stride = 65;
+    global_span_case(p, &d, &t, packed, abi, metadata, 0, 0, 0);
+    t.global_stride = 0;
     t.global_rows = 1024;
+    packed[3] = RGBA8_UNORM | 0xFAC;
     t.global_channel = 3;
     global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 16384);
 

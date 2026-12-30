@@ -255,7 +255,7 @@ fn trace(
                 t.constant(at, constant_base, true)?;
             }
             s if s.starts_with("BUFFER_LOAD_FORMAT_") => {
-                fetches.push(t.fetch(at)?);
+                fetches.push(t.fetch(at, global_root.is_some())?);
             }
             _ if matrix => t.constants.check_write(i)?,
             _ => {}
@@ -514,10 +514,12 @@ impl Trace<'_> {
             entries,
         })
     }
-    fn fetch(&mut self, at: usize) -> Result<Fetch> {
+    fn fetch(&mut self, at: usize, global: bool) -> Result<Fetch> {
         let i = self.inst(at);
         require(
-            matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000) && i.raw[1] & 0x00e00000 == 0,
+            (matches!(i.raw[0], 0xe0042000 | 0xe0082000 | 0xe00c2000)
+                || global && i.raw[0] == 0xe0002000)
+                && i.raw[1] & 0x00e00000 == 0,
             Unsupported,
         )?;
         let base = self.reg(at, "SRSRC")? * 4;
@@ -574,6 +576,10 @@ impl Trace<'_> {
                 "S_WAITCNT" | "S_NOP" | "S_ENDPGM" => {}
                 "GLOBAL_LOAD_DWORDX4"
                 | "S_MOV_B32"
+                | "V_CVT_F32_U32"
+                | "V_ADD_F32"
+                | "V_ADD_NC_U32"
+                | "V_LSHL_ADD_U32"
                 | "V_MADAK_F32"
                 | "V_CVT_I32_F32"
                 | "V_LSHLREV_B32"

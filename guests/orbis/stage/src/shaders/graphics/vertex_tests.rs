@@ -1782,6 +1782,82 @@ fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
     assert!(error.contains("NGG GLOBAL load form"), "{error}");
 }
 
+#[test]
+fn ngg_global_bounded_shift_address() {
+    use relift_gpu_amdgpu::Decode;
+
+    let mut words = indexed_global_program();
+    words[133] = 0x1312_1110;
+    let fetch = words.iter().position(|&w| w == 0xe008_2000).unwrap();
+    words[fetch] = 0xe000_2000;
+    words.splice(
+        120..124,
+        [
+            0x3430_1481,
+            0xd746_0018,
+            280 | (129 << 9) | (280 << 18),
+            0x4a30_3081,
+            0x7e30_0d18,
+            0x0630_30f2,
+        ],
+    );
+    let shift = super::Isa::Ps5.decode(&words[121..]).unwrap();
+    assert_eq!(shift.name(), "V_LSHL_ADD_U32");
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    assert!(
+        catalog
+            .entries
+            .keys()
+            .all(|k| k.tables.unwrap().global == Some((0, 0, 3))
+                && k.tables.unwrap().to_string().contains(".global_stride = 6"))
+    );
+    for (word, mask, reason) in [
+        (119, 1, "attribute source or wait"),
+        (121, 1 << 15, "row stride"),
+        (122, 1 << 9, "row stride"),
+        (122, 1 << 18, "row stride"),
+        (125, 1, "unproved row bias"),
+        (127, 1, "unproved row shift"),
+    ] {
+        let mut bad = words.clone();
+        bad[word] ^= mask;
+        let err = ngg_catalog_mode(&bad, 8, 2, 0xc0).err().unwrap();
+        assert!(err.contains(reason), "{word}: {err}");
+    }
+    let mut rounded = words.clone();
+    rounded.splice(125..126, [0x0630_30ff, 0x3f7f_fffe]);
+    let err = super::tables::normalize(&rounded, 8).err().unwrap();
+    assert!(err.contains("non-affine"), "{err}");
+    let mut mixed = words.clone();
+    let mut second = words[120..131].to_vec();
+    second[0] = 0x3430_1482;
+    mixed.splice(131..131, second);
+    let err = super::tables::normalize(&mixed, 8).err().unwrap();
+    assert!(err.contains("inconsistent row stride"), "{err}");
+    for amount in [2, 3] {
+        let mut inline = words.clone();
+        inline.splice(
+            120..124,
+            [0xd746_0018, 266 | ((128 + amount) << 9) | (129 << 18)],
+        );
+        let (table, _) = super::tables::normalize(&inline, 8).unwrap();
+        assert!(
+            table
+                .to_string()
+                .contains(&format!(".global_stride = {}", 1_u32 << amount))
+        );
+        assert_eq!(table.global, Some((0, 0, 3)));
+    }
+    if let Some(path) = std::env::var_os("RELIFT_NGG_GLOBAL_PROVENANCE_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
 fn global_position_mad(dst: u32, a: u32, b: u32, c: u32) -> [u32; 2] {
     [0xd541_0000 | dst, a | (b << 9) | (c << 18)]
 }

@@ -70,7 +70,16 @@ pub(super) fn packed(
         .decode(&[i.raw[0], (args & 0xffff00) | 0x80000000 | validation_src])
         .expect("direct index");
     let (_, dst) = indexed(&check, (1 << count) - 1)?;
-    if reads.vector_pending(index as usize) || !reads.consume(&check, defined)? {
+    if reads.vector_pending(index as usize) {
+        return unsupported(i, "NGG packed fetch overwrites index");
+    }
+    if i.name() == "BUFFER_LOAD_FORMAT_X" {
+        if !defined[validation_src as usize] || dst.clone().any(|r| reads.vector_pending(r)) {
+            return unsupported(i, "NGG formatted address or destination");
+        }
+        defined[dst.clone()].fill(true);
+        reads.push_vector(dst.clone());
+    } else if !reads.consume(&check, defined)? {
         return unsupported(i, "NGG packed fetch overwrites index");
     }
     selection.write(i, dst)?;
@@ -99,6 +108,7 @@ pub(super) fn indexed(i: &Inst, quads: u32) -> Res<(usize, Range<usize>)> {
     let dst = (args >> 8 & 255) as usize;
     let end = dst
         + match i.name() {
+            "BUFFER_LOAD_FORMAT_X" => 1,
             "BUFFER_LOAD_FORMAT_XY" => 2,
             "BUFFER_LOAD_FORMAT_XYZ" => 3,
             "BUFFER_LOAD_FORMAT_XYZW" => 4,

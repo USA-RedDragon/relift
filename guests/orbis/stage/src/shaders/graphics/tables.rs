@@ -14,6 +14,7 @@ pub(super) struct Tables {
     attr: u8,
     desc: u8,
     pub(super) global: Option<(u32, u8, u32)>,
+    global_stride: u32,
     pub(super) indexed_matrix: bool,
     indexed_constant_words: u32,
     indexed_narrow_mask: u32,
@@ -78,6 +79,9 @@ impl fmt::Display for Tables {
                 f,
                 ", .indexed = 1, .global_slot = {slot}, .global_channel = {channel}, .global_rows = {rows}"
             )?;
+            if self.global_stride != 0 {
+                write!(f, ", .global_stride = {}", self.global_stride)?;
+            }
         } else if self.indexed_matrix {
             f.write_str(", .indexed = 1")?;
         }
@@ -108,6 +112,7 @@ fn check(
         attr: attr - 8,
         desc: root - 8,
         global,
+        global_stride: 0,
         indexed_matrix,
         indexed_constant_words: 0,
         indexed_narrow_mask: 0,
@@ -375,6 +380,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         .nodes
         .iter()
         .any(|n| n.inst.name().starts_with("GLOBAL_"));
+    let mut global_stride = 0;
     let (global, plan) = if users >= 8 && has_global {
         let (rows, plan) = trace_global_fetches(&graph)?;
         let slot = plan
@@ -382,6 +388,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .iter()
             .position(|f| f.at == rows.attr)
             .ok_or("NGG GLOBAL unproved table attribute")?;
+        global_stride = rows.stride;
         (Some((slot as u32, rows.channel, rows.rows)), plan)
     } else {
         let plan = trace_fetches(&graph, 8, users as u8)
@@ -408,6 +415,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .iter()
             .any(|r| r.dynamic.is_some() && r.root == 12);
     let mut table = check(&plan, global, indexed_matrix)?;
+    table.global_stride = global_stride;
     let mut constant_blocks = Vec::new();
     if indexed_matrix {
         match plan.constants.as_slice() {
@@ -524,7 +532,10 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         } else if plan.fetches.get(slot).is_some_and(|f| f.at == at) {
             if !matches!(
                 i.name(),
-                "BUFFER_LOAD_FORMAT_XYZ" | "BUFFER_LOAD_FORMAT_XY" | "BUFFER_LOAD_FORMAT_XYZW"
+                "BUFFER_LOAD_FORMAT_X"
+                    | "BUFFER_LOAD_FORMAT_XY"
+                    | "BUFFER_LOAD_FORMAT_XYZ"
+                    | "BUFFER_LOAD_FORMAT_XYZW"
             ) || i.raw[1] & 0x00e00000 != 0
             {
                 return Err("NGG table fetch form".into());

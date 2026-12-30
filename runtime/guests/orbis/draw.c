@@ -2446,22 +2446,49 @@ typedef struct table_global {
 
 bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                                const rl_orbis_vertex_tables *t, const uint32_t *packed, const uint32_t *abi,
-                               uint64_t *address, uint32_t *length)
+                               const uint16_t *indices, uint64_t *address, uint32_t *length)
 {
     if (!p->ordered_memory || !t || t->version != 3 || t->indexed != 1 ||
         !t->count || t->count > 4 || t->global_slot >= t->count || t->global_channel > 3 ||
-        !t->global_rows || t->global_rows > 1024)
+        !t->global_rows || t->global_rows > 1024 || t->global_stride > 64 ||
+        (t->global_stride && (t->global_channel || !indices || !d->count || d->count > NGG_TABLE_INDEX_LIMIT)))
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot metadata or ordering");
     const uint32_t *descriptor = packed + 4 * t->global_slot;
     unsigned select = (descriptor[3] >> (3 * t->global_channel)) & 7;
-    if (((descriptor[3] >> 12) & 127) != 56 || (select >= 2 && select < 4))
+    unsigned format = (descriptor[3] >> 12) & 127;
+    uint32_t rows = t->global_rows;
+    if (t->global_stride) {
+        unsigned channels = format == 5 ? 1 : format == 18 ? 2 : format == 60 ? 4 : 0;
+        if (select < 4 || select >= 4 + channels)
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index attribute must be unsigned byte");
+        uint32_t stride = (descriptor[1] >> 16) & 0x3FFF;
+        uint64_t base = descriptor[0] | ((uint64_t)(descriptor[1] & 65535) << 32);
+        uint32_t offset = packed[5 * t->count + t->global_slot];
+        uint32_t instance = packed[4 * t->count + t->global_slot];
+        if (!stride || (stride & 3) || offset > 4095 || instance > 1 || (descriptor[3] >> 28 & 3) == 3)
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index layout");
+        for (unsigned i = 0; i < (instance ? 1 : d->count); i++) {
+            unsigned record = instance ? 0 : indices[i];
+            if (record >= descriptor[2])
+                return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index record");
+            uint32_t word;
+            if (!snapshot_read(p, k, d, "NGG GLOBAL index", base + stride * record, offset, 4, &word))
+                return false;
+            unsigned index = (word >> (8 * (select - 4))) & 255;
+            uint32_t needed = t->global_rows + index * t->global_stride;
+            if (needed > 1024)
+                return rl_orbis_pm4_fail(p, k, "NGG GLOBAL row outside snapshot");
+            if (needed > rows)
+                rows = needed;
+        }
+    } else if (format != 56 || (select >= 2 && select < 4))
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index attribute must be RGBA8 UNORM");
     uint64_t root = abi[2] | ((uint64_t)abi[3] << 32);
     uint32_t pointer[2];
     if (!snapshot_read(p, k, d, "NGG GLOBAL pointer", root, 0, 8, pointer))
         return false;
     uint64_t addr = pointer[0] | ((uint64_t)pointer[1] << 32);
-    uint32_t bytes = t->global_rows * 16;
+    uint32_t bytes = rows * 16;
     if (!addr || (addr & 15) || addr > (UINT64_C(1) << 48) - bytes)
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot address or alignment");
     if (!rl_orbis_guest_accessible(addr, bytes, RL_VM_R))
@@ -2596,7 +2623,7 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                                  (unsigned)indices->max);
     }
     if (global_table) {
-        if (!rl_orbis_draw_global_span(p, k, d, t, packed, abi, &global->addr, &global->bytes)) {
+        if (!rl_orbis_draw_global_span(p, k, d, t, packed, abi, indices->values, &global->addr, &global->bytes)) {
             *bytes = 0;
             return false;
         }

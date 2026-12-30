@@ -6,6 +6,7 @@ pub struct GlobalRows {
     pub attr: usize,
     pub channel: u8,
     pub rows: u32,
+    pub stride: u32,
 }
 
 fn no(name: &str) -> String {
@@ -30,6 +31,121 @@ fn waited(after_load: &[Node]) -> bool {
         }
     }
     false
+}
+
+fn unsigned_row(nodes: &[Node], d: &Definitions, at: usize) -> Result<(usize, u32, u32), String> {
+    let add = nodes[at].inst;
+    let bias = match add.raw[0] & 511 {
+        128 => 0.0,
+        240 => 0.5,
+        242 => 1.0,
+        244 => 2.0,
+        246 => 4.0,
+        255 if add.words() == 2 => f32::from_bits(add.raw[1]),
+        _ => return Err(no("unproved row bias")),
+    };
+    if !matches!(add.encoding().name, "ENC_VOP2" | "VOP2_INST_LITERAL")
+        || !(0.0..1024.0).contains(&bias)
+    {
+        return Err(no("unproved row add"));
+    }
+    let (cv, _) = preceding(d, at, Slot::Vector((add.raw[0] >> 9) as u8), "row input")?;
+    let convert = nodes[cv].inst;
+    if convert.name() != "V_CVT_F32_U32" || convert.words() != 1 || convert.raw[0] & 511 < 256 {
+        return Err(no("unproved unsigned row conversion"));
+    }
+    let mut from = cv;
+    let mut reg = convert.raw[0] as u8;
+    let mut factor = 1;
+    let mut offset = 0;
+    loop {
+        let (at, channel) = preceding(d, from, Slot::Vector(reg), "unknown row stride")?;
+        let inst = nodes[at].inst;
+        let w = inst.raw[0];
+        let (source, scale, extra) = match inst.name() {
+            "BUFFER_LOAD_FORMAT_X" => {
+                if channel != 0 || !waited(&nodes[at + 1..from]) {
+                    return Err(no("unproved attribute source or wait"));
+                }
+                let first = (offset as f32 + bias) as u32;
+                if first >= 1024
+                    || (1..=255)
+                        .any(|x| ((x * factor + offset) as f32 + bias) as u32 != x * factor + first)
+                {
+                    return Err(no("non-affine or out-of-range row bias"));
+                }
+                return Ok((at, first + 1, factor));
+            }
+            "V_LSHLREV_B32" if inst.words() == 1 && (129..=132).contains(&(w & 511)) => {
+                ((w >> 9) as u8, 1 << (w & 31), 0)
+            }
+            "V_ADD_NC_U32" if inst.words() == 1 && (128..=192).contains(&(w & 511)) => {
+                ((w >> 9) as u8, 1, (w & 511) - 128)
+            }
+            "V_LSHL_ADD_U32"
+                if inst.encoding().name == "ENC_VOP3"
+                    && w & 0xff00 == 0
+                    && inst.raw[1] >> 27 == 0
+                    && inst.raw[1] & 511 >= 256
+                    && matches!(inst.field("SRC1"), Some(129..=131)) =>
+            {
+                let src = inst.raw[1] & 511;
+                let scale = 1 << ((inst.raw[1] >> 9) & 31);
+                match inst.raw[1] >> 18 {
+                    x if x == src => (src as u8, scale + 1, 0),
+                    x @ 128..=192 => (src as u8, scale, x - 128),
+                    _ => return Err(no("unproved row stride addend")),
+                }
+            }
+            _ => return Err(no("unproved row stride")),
+        };
+        offset += factor * extra;
+        factor *= scale;
+        if factor > 64 || offset >= 1024 {
+            return Err(no("unbounded row stride"));
+        }
+        reg = source;
+        from = at;
+    }
+}
+
+fn normalized_row(nodes: &[Node], d: &Definitions, m: usize) -> Result<(usize, u8, u32), String> {
+    let mad = nodes[m].inst;
+    let scale_reg = mad.raw[0] & 511;
+    if mad.name() != "V_MADAK_F32" || mad.words() != 2 || scale_reg > 107 {
+        return Err(no("unproved row arithmetic"));
+    }
+    let (s, _) = preceding(d, m, Slot::Scalar(scale_reg as u8), "unknown row scale")?;
+    let constant = nodes[s].inst;
+    if constant.name() != "S_MOV_B32" || constant.words() != 2 || constant.raw[0] & 255 != 255 {
+        return Err(no("nonliteral row scale"));
+    }
+    let (attr, channel) = preceding(
+        d,
+        m,
+        Slot::Vector((mad.raw[0] >> 9) as u8),
+        "unknown attribute",
+    )?;
+    if !nodes[attr].inst.name().starts_with("BUFFER_LOAD_FORMAT_")
+        || channel > 3
+        || !waited(&nodes[attr + 1..m])
+    {
+        return Err(no("unproved attribute source or wait"));
+    }
+    let scale = f32::from_bits(constant.raw[1]);
+    let bias = f32::from_bits(mad.raw[1]);
+    let hi = scale + bias;
+    if !scale.is_finite()
+        || scale < 0.0
+        || !bias.is_finite()
+        || !hi.is_finite()
+        || !(-4096.0..4096.0).contains(&bias)
+        || !(0.0..4096.0).contains(&hi)
+    {
+        return Err(no("unbounded row arithmetic"));
+    }
+    let rows = hi as u32 + 1;
+    Ok((attr, channel, rows))
 }
 
 pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
@@ -103,44 +219,19 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
             Slot::Vector(cv_src as u8),
             "unknown row calculation",
         )?;
-        let mad = nodes[m].inst;
-        let scale_reg = mad.raw[0] & 511;
-        if mad.name() != "V_MADAK_F32" || mad.words() != 2 || scale_reg > 107 {
-            return Err(no("unproved row arithmetic"));
-        }
-        let (s, _) = preceding(&d, m, Slot::Scalar(scale_reg as u8), "unknown row scale")?;
-        let constant = nodes[s].inst;
-        if constant.name() != "S_MOV_B32" || constant.words() != 2 || constant.raw[0] & 255 != 255 {
-            return Err(no("nonliteral row scale"));
-        }
-        let (attr, channel) = preceding(
-            &d,
-            m,
-            Slot::Vector((mad.raw[0] >> 9) as u8),
-            "unknown attribute",
-        )?;
-        if !nodes[attr].inst.name().starts_with("BUFFER_LOAD_FORMAT_")
-            || channel > 3
-            || !waited(&nodes[attr + 1..m])
-        {
-            return Err(no("unproved attribute source or wait"));
-        }
-        let scale = f32::from_bits(constant.raw[1]);
-        let bias = f32::from_bits(mad.raw[1]);
-        let hi = scale + bias;
-        if !scale.is_finite()
-            || scale < 0.0
-            || !bias.is_finite()
-            || !hi.is_finite()
-            || !(-4096.0..4096.0).contains(&bias)
-            || !(0.0..4096.0).contains(&hi)
-        {
-            return Err(no("unbounded row arithmetic"));
-        }
-        let rows = hi as u32 + 1;
+        let (attr, channel, rows, stride) = if nodes[m].inst.name() == "V_ADD_F32" {
+            let (attr, rows, stride) = unsigned_row(nodes, &d, m)?;
+            (attr, 0, rows, stride)
+        } else {
+            let (attr, channel, rows) = normalized_row(nodes, &d, m)?;
+            (attr, channel, rows, 0)
+        };
         if let Some(old) = &mut result {
             if (old.root, old.attr, old.channel) != (root, attr, channel) {
                 return Err(no("multiple roots or attributes"));
+            }
+            if old.stride != stride {
+                return Err(no("inconsistent row stride"));
             }
             old.rows = old.rows.max(rows);
         } else {
@@ -149,6 +240,7 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
                 attr,
                 channel,
                 rows,
+                stride,
             });
         }
     }
