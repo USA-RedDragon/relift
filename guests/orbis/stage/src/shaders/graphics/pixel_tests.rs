@@ -2762,6 +2762,69 @@ fn guarded_quad_reconciles_both_edges_before_packing() {
 }
 
 #[test]
+fn guarded_quad_live_snapshot() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = (words[4] & !0xff00) | (11 << 8);
+    words.splice(1..1, [0xf4080a03, 0xfa000000, 0xbf8cc07f]);
+    words.splice(7..7, [0xf4200114, 0xfa000000, 0xbf8cc07f]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".pixel_load_count = 2"));
+    assert!(text.contains("{ 33, 1, 0, 0, 0, 0, 0, 0, true }"));
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 5);
+    assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [33, 7]));
+    let mut guarded = words.clone();
+    guarded[1] = 0xf4040a03;
+    guarded[7] = 0xf4001a94;
+    guarded[10] = 0xbf060b6a;
+    guarded[18] = 0xbf850045;
+    let mut guard_text = String::new();
+    let guarded_rows = run(&guarded).unwrap();
+    guarded_rows.emit(&mut guard_text).unwrap();
+    guarded_rows.emit_indirect(&mut guard_text).unwrap();
+    assert!(guard_text.contains(".guard = 35, .guard_value = 12, .snapshot_equal = true"));
+    let mut stale = guarded.clone();
+    stale[88] = 0x7e0a226a;
+    assert!(run(&stale).is_err());
+    let mut pending = guarded.clone();
+    pending.splice(9..9, [0xf4001a94, 0xfa000004]);
+    assert!(run(&pending).is_err());
+    pending.insert(9, 0xbf8cc07f);
+    let mut fresh = String::new();
+    run(&pending).unwrap().emit_indirect(&mut fresh).unwrap();
+    assert!(fresh.contains(".guard = 36, .guard_value = 12, .snapshot_equal = true"));
+    guarded[10] = 0xbf06206a;
+    assert!(run(&guarded).is_err());
+    guarded[10] = 0xbf060b6a;
+    guarded[9] = 0xbf8c017f;
+    assert!(run(&guarded).is_err());
+    let mut direct = words.clone();
+    direct[7] = 0xf4000114;
+    run(&direct).unwrap();
+    assert!(text.contains(".guard = 12,"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_LIVE_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), guard_text.as_bytes()).unwrap();
+    }
+    for (at, raw) in [
+        (3, 0xbf8c017f),
+        (7, 0xf4200116),
+        (7, 0xf4200814),
+        (7, 0xf42002d4),
+        (8, 0xfa000002),
+        (9, 0xbf8c017f),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = raw;
+        assert!(run(&bad).is_err(), "accepted {at}");
+    }
+}
+
+#[test]
 fn guarded_quad_helper_uniform_entry_loads() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;

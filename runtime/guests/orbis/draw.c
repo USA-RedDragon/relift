@@ -3021,17 +3021,35 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         }
         return ordered_sampled_image(p, k, resolved, d, texture);
     }
-    if (record->version != 1)
+    if (record->version != 1 && record->version != 9)
         return rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor version");
     bool joined = (ps->requirements & RL_ORBIS_PS_GUARDED_JOIN) != 0;
     if (joined && !record->guard)
         return rl_orbis_pm4_fail(p, k, "missing perspective guard");
-    if (record->guard > ps->user_sgprs || (!record->guard && record->guard_value))
-        return rl_orbis_pm4_fail(p, k, "unsupported indirect guard");
     const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
-    if (record->guard && !written[record->guard - 1])
-        return rl_orbis_pm4_fail(p, k, "unwritten indirect guard");
-    if (record->guard && user[record->guard - 1] == record->guard_value) {
+    bool bypass;
+    if (record->version == 9) {
+        if (!joined || !(ps->requirements & RL_ORBIS_PS_QUAD_CONTROL) || !ps->pixel_load_count ||
+            (record->guard <= 32 && record->guard_value <= 32))
+            return rl_orbis_pm4_fail(p, k, "guarded quad snapshot launch");
+        bool valid[32 + SHADOW_WORDS];
+        if (!pixel_loads(p, k, d, ps, user, flat, valid, SHADOW_WORDS))
+            return false;
+        const uint32_t *left = pixel_source(user, flat, valid, SHADOW_WORDS, record->guard, 1);
+        const uint32_t *right = pixel_source(user, flat, valid, SHADOW_WORDS, record->guard_value, 1);
+        if (!left || !right)
+            return rl_orbis_pm4_fail(p, k, "guarded quad snapshot comparison");
+        bypass = (*left == *right) == record->snapshot_equal;
+    } else {
+        if (record->guard > ps->user_sgprs || (!record->guard && record->guard_value))
+            return rl_orbis_pm4_fail(p, k, "unsupported indirect guard");
+        if (record->guard && !written[record->guard - 1])
+            return rl_orbis_pm4_fail(p, k, "unwritten indirect guard");
+        if (ps->pixel_load_count && !rl_orbis_pixel_loads(p, k, d, ps, user, flat))
+            return false;
+        bypass = record->guard && user[record->guard - 1] == record->guard_value;
+    }
+    if (bypass) {
         if (!joined)
             return rl_orbis_pm4_fail(p, k, "indirect guard bypass needs no-sample variant");
         texture->internal_zero = true;
@@ -3899,7 +3917,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             multiplier_snapshot(p, k, d, pair->pixel, abi[1]);
         if (projected_sample && ((abi[1][3] & 0xFF000u) || (abi[1][5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS projected sample requires one level");
-        if (pair->pixel->pixel_load_count && !p->error[0])
+        if (pair->pixel->pixel_load_count && !(joined && !discard) && !p->error[0])
             pixel_snapshot(p, k, d, pair, abi[1], texture, shadow, &texture_count);
         else if (discard_lod && !p->error[0]) {
             uint32_t image[36];

@@ -334,6 +334,8 @@ typedef struct rl_orbis_indirect {
     /** @brief Version 8 only: exact scalar extent and load_count static image sites, including zero. */
     uint32_t shadow_words;
     const rl_orbis_sample *extended_samples;
+    /** @brief Version 9: guard and guard_value are pixel source IDs. Bypass on equality iff set. */
+    bool snapshot_equal;
 } rl_orbis_indirect;
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0

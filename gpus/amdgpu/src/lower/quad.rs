@@ -3,7 +3,7 @@ pub use discard::lower_guarded_discard;
 mod join;
 use super::tx::Tx;
 use crate::Inst;
-pub use join::{QuadTexture, lower_quad_texture};
+pub use join::{QuadTexture, lower_quad_snapshot, lower_quad_texture};
 use relift_gpu_nv::spirv::op;
 
 /// RDNA 2 §§6.2.2, 6.8, 13.3: VOP2 SDWA DWORD, DST_U=0, no SEXT.

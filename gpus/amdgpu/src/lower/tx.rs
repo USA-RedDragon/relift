@@ -2936,7 +2936,8 @@ fn translate_with_distance(
         None
     };
     let mut plane_offset = 0;
-    let plane_data = if planes || layered || snapshot {
+    let appendix = snapshot || joined && p.iter().any(|i| i.encoding().name == "ENC_SMEM");
+    let plane_data = if planes || layered || appendix {
         t.pixel_snapshot_data()
     } else {
         0
@@ -3048,7 +3049,7 @@ fn translate_with_distance(
                     batch.export(&mut t, i, ngg.is_some())?;
                     End::Next
                 }
-                _ if snapshot && i.encoding().name == "ENC_SMEM" => {
+                _ if appendix && i.encoding().name == "ENC_SMEM" => {
                     t.pixel_snapshot_load(i, plane_data, &mut plane_offset)?;
                     End::Next
                 }

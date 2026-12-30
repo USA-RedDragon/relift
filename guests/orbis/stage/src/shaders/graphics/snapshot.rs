@@ -183,16 +183,24 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, false, None, false)
+    prove_impl(program, users, false, None, false, None)
 }
 
 pub(super) fn prove_level_zero(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, false, None, true)
+    prove_impl(program, users, false, None, true, None)
+}
+
+pub(super) fn prove_join(
+    program: &[Inst],
+    users: u32,
+    pair: &mut [u32; 2],
+) -> Result<Plan, String> {
+    prove_impl(program, users, false, None, false, Some(pair))
 }
 
 pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
     if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
-        return prove_impl(&program[..g.exit], users, true, Some(&g), false);
+        return prove_impl(&program[..g.exit], users, true, Some(&g), false, None);
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
@@ -204,7 +212,7 @@ pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<
     {
         return Err("pixel discard branch-dependent snapshot read".into());
     }
-    prove_impl(&program[..end], users, true, None, false)
+    prove_impl(&program[..end], users, true, None, false, None)
 }
 
 fn prove_impl(
@@ -213,6 +221,7 @@ fn prove_impl(
     discard: bool,
     region: Option<&DiscardSnapshotGuard>,
     level_zero: bool,
+    mut join_pair: Option<&mut [u32; 2]>,
 ) -> Result<Plan, String> {
     if users > 32 {
         return Err("pixel snapshot user count".into());
@@ -275,6 +284,9 @@ fn prove_impl(
                 }
             }
             _ if transparent && i.encoding().name.contains("SOPC") => (),
+            "S_CMP_EQ_U32" if let Some(pair) = join_pair.take() => {
+                *pair = [state.span(a, 1)?, state.span(b, 1)?];
+            }
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => {
                 let (reg, code) = if a < 108 { (a, b) } else { (b, a) };
                 let source = state.span(reg, 1)?;

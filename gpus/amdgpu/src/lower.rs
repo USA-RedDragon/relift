@@ -71,8 +71,8 @@ pub use projection::{
 };
 mod quad;
 pub use quad::{
-    QuadTexture, lower_guarded_discard, lower_quad_texture, prove_position_quad, prove_quad,
-    quad_permutation,
+    QuadTexture, lower_guarded_discard, lower_quad_snapshot, lower_quad_texture,
+    prove_position_quad, prove_quad, quad_permutation,
 };
 mod rcp;
 mod salu;

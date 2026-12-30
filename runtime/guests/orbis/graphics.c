@@ -800,6 +800,11 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "pixel store requires unordered colorless coverage without depth");
             single_sample_state(p, pair, false);
         }
+        if (snapshot && (ps & RL_ORBIS_PS_GUARDED_JOIN) && !(ps & RL_ORBIS_PS_DISCARD)) {
+            if (!pair->pixel->pixel_loads || !pair->pixel->pixel_load_count || !(ps & RL_ORBIS_PS_QUAD_CONTROL))
+                issue(pair, "guarded quad scalar snapshot metadata");
+            snapshot = false;
+        }
         if (snapshot)
             ps = snapshot_requirements(program, p, pair, param);
         if ((ps & RL_ORBIS_PS_MULTIPLIER) && !(ps & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))) {

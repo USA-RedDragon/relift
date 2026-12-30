@@ -1380,10 +1380,11 @@ impl Catalog {
             };
             let (mode, clamp) = pixel_key(sh[&10], requirements);
             let clamp = clamp.ok_or("guarded quad clamp key")?;
+            let mut plan = None;
             let (record, spv) = if discard {
                 indirect::discard(&program, users, clamp)?
             } else {
-                indirect::quad(&program, users, clamp)?
+                indirect::quad(&program, users, clamp, &mut plan)?
             };
             if let Some(mask) = mask {
                 self.shader_masks.insert(code.clone(), mask);
@@ -1403,7 +1404,7 @@ impl Catalog {
                 multiplier: None,
                 tables: None,
             };
-            self.record(key, pc, spv, None);
+            self.record(key, pc, spv, plan);
             return Ok(());
         }
         let compare = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ");

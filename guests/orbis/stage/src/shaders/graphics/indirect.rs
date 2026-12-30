@@ -48,6 +48,7 @@ pub(super) struct Record {
     sampler: Path,
     guard: u32,
     value: u32,
+    snapshot_equal: Option<bool>,
     inline_sampler: Option<[u32; 4]>,
     pub(super) planes: Option<PlaneSnapshot>,
     indexed: Option<Indexed>,
@@ -78,6 +79,7 @@ impl Record {
             image: Path::default(),
             sampler: Path::default(),
             guard: 0,
+            snapshot_equal: None,
             value: 0,
             inline_sampler: None,
             planes: None,
@@ -100,6 +102,13 @@ impl Record {
         if let Some(p) = self.planes {
             return p.emit(c, row);
         }
+        if let Some(equal) = self.snapshot_equal {
+            return writeln!(
+                c,
+                "    {{ .row = {row}, .version = 9, .image = {}, .sampler = {}, .guard = {}, .guard_value = {}, .snapshot_equal = {equal} }},",
+                self.image, self.sampler, self.guard, self.value
+            );
+        }
         if let Some([a, b, d, e]) = self.inline_sampler {
             writeln!(
                 c,
@@ -116,9 +125,35 @@ impl Record {
     }
 }
 
-pub(super) fn quad(program: &[Inst], users: u32, dx10: bool) -> Result<(Record, Vec<u32>), String> {
-    let proof = relift_gpu_amdgpu::lower::lower_quad_texture(program, users, dx10)?;
-    paths(program, proof)
+pub(super) fn quad(
+    program: &[Inst],
+    users: u32,
+    dx10: bool,
+    plan: &mut Option<super::snapshot::Plan>,
+) -> Result<(Record, Vec<u32>), String> {
+    use relift_gpu_amdgpu::lower::{lower_quad_snapshot, lower_quad_texture};
+    let end = program
+        .iter()
+        .position(|i| i.name().starts_with("S_CBRANCH_"))
+        .unwrap_or(program.len());
+    let prefix = &program[..end];
+    let proof = if prefix
+        .iter()
+        .any(|i| matches!(i.name(), "S_LOAD_DWORD" | "S_BUFFER_LOAD_DWORD"))
+    {
+        let proof = lower_quad_snapshot(program, users, dx10)?;
+        if program[proof.guard].name() == "S_CMP_EQ_U32" {
+            let mut pair = [0; 2];
+            *plan = Some(super::snapshot::prove_join(prefix, users, &mut pair)?);
+            let equal = program[end].name() == "S_CBRANCH_SCC1";
+            return paths(program, proof, Some((pair, equal)));
+        }
+        *plan = Some(super::snapshot::prove(prefix, users)?);
+        proof
+    } else {
+        lower_quad_texture(program, users, dx10)?
+    };
+    paths(program, proof, None)
 }
 
 pub(super) fn discard(
@@ -127,12 +162,13 @@ pub(super) fn discard(
     dx10: bool,
 ) -> Result<(Record, Vec<u32>), String> {
     let proof = relift_gpu_amdgpu::lower::lower_guarded_discard(program, users, dx10)?;
-    paths(program, proof)
+    paths(program, proof, None)
 }
 
 fn paths(
     program: &[Inst],
     proof: relift_gpu_amdgpu::lower::QuadTexture,
+    frozen: Option<([u32; 2], bool)>,
 ) -> Result<(Record, Vec<u32>), String> {
     let [right, image_scale, image_load] = proof.image;
     let [mask, sampler_scale, sampler_load] = proof.sampler;
@@ -168,14 +204,20 @@ fn paths(
             left: program[sampler_scale].raw[0] >> 8 & 31,
         },
     };
-    let guard = 1 + (cmp.raw[0] >> 8 & 255);
-    let value = constant(cmp, cmp.raw[0] & 255).ok_or("guarded quad comparison")?;
+    let (guard, value, snapshot_equal) = if let Some(([left, right], equal)) = frozen {
+        (left, right, Some(equal))
+    } else {
+        let guard = 1 + (cmp.raw[0] >> 8 & 255);
+        let value = constant(cmp, cmp.raw[0] & 255).ok_or("guarded quad comparison")?;
+        (guard, value, None)
+    };
     Ok((
         Record {
             image,
             sampler,
             guard,
             value,
+            snapshot_equal,
             inline_sampler: None,
             planes: None,
             indexed: None,
@@ -407,6 +449,7 @@ pub(super) fn plane_snapshot(p: &[Inst]) -> Result<Record, String> {
         image: Path::default(),
         sampler: Path::default(),
         guard: 0,
+        snapshot_equal: None,
         value: 0,
         inline_sampler: None,
         planes: Some(record),
@@ -666,6 +709,7 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
             image,
             sampler: Path::default(),
             guard: 0,
+            snapshot_equal: None,
             value: 0,
             inline_sampler: Some(sampler),
             planes: None,
@@ -1013,6 +1057,7 @@ fn resolve_inner(
                         image,
                         sampler,
                         guard: user + 1,
+                        snapshot_equal: None,
                         value,
                         inline_sampler: None,
                         planes: None,

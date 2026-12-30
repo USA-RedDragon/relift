@@ -14,6 +14,7 @@ enum Scalar {
     Saved,
     Pending,
     Opaque,
+    Frozen,
     Table(u32),
     Image,
     Sampler,
@@ -106,7 +107,10 @@ impl State {
     }
 
     fn integer(&self, k: usize) -> bool {
-        matches!(self.s.get(k), Some(Scalar::User | Scalar::Extract))
+        matches!(
+            self.s.get(k),
+            Some(Scalar::User | Scalar::Extract | Scalar::Frozen)
+        )
     }
 
     fn vector(&self, k: usize) -> Result<(), String> {
@@ -142,7 +146,7 @@ impl State {
                 "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2" | "V_CVT_F32_UBYTE3",
                 "ENC_VOP1",
             ) => {
-                if self.s.get(a) != Some(&Scalar::User) {
+                if !matches!(self.s.get(a), Some(Scalar::User | Scalar::Frozen)) {
                     return Err("guarded quad overwritten user".into());
                 }
             }
@@ -191,6 +195,16 @@ pub struct QuadTexture {
 
 /// RDNA 2 ISA pp. 29, 217: VM_CNT retires image operations in issue order.
 pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadTexture, String> {
+    lower(p, users, dx10, false)
+}
+
+/// As `lower_quad_texture`, with all scalar loads before the first SCC branch
+/// supplied in issue order at set 1 binding 7 by the pixel snapshot proof.
+pub fn lower_quad_snapshot(p: &[Inst], users: u32, dx10: bool) -> Result<QuadTexture, String> {
+    lower(p, users, dx10, true)
+}
+
+fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture, String> {
     if !guarded_pixel_user_sgprs(users) {
         return Err(format!(
             "guarded quad launch SPI_SHADER_PGM_RSRC2_PS.USER_SGPR={users:#x}"
@@ -254,6 +268,14 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
         let inside = bypass.is_some();
         match i.name() {
             "S_INST_PREFETCH" if state.exec == Exec::Entry => (),
+            _ if frozen && !inside && !joined && i.encoding().name == "ENC_SMEM" => {
+                let (dst, n) = tx::Tx::pixel_snapshot_span(i).map_err(|e| e.to_string())?;
+                let regs = &mut state.s[dst as usize..(dst + n) as usize];
+                if regs.contains(&Scalar::Saved) || regs.contains(&Scalar::Pending) {
+                    return Err("guarded quad snapshot overwrite".into());
+                }
+                regs.fill(Scalar::Pending);
+            }
             "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" if state.exec == Exec::Entry => {
                 state.entry_load(i)?;
                 continue;
@@ -261,7 +283,11 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
             "S_WAITCNT" if w & 0x3f00 == 0 && state.s.contains(&Scalar::Pending) => {
                 for s in &mut state.s {
                     if *s == Scalar::Pending {
-                        *s = Scalar::Opaque;
+                        *s = if frozen {
+                            Scalar::Frozen
+                        } else {
+                            Scalar::Opaque
+                        };
                     }
                 }
                 continue;
@@ -269,7 +295,10 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
             "S_MOV_B32" if state.exec == Exec::Entry => {
                 if !pixel_primitive_mask_move(i, users)
                     || saved.is_some()
-                    || matches!(state.s[users as usize], Scalar::Pending | Scalar::Opaque)
+                    || matches!(
+                        state.s[users as usize],
+                        Scalar::Pending | Scalar::Opaque | Scalar::Frozen
+                    )
                 {
                     return Err("guarded quad primitive mask USER_SGPR".into());
                 }
@@ -310,13 +339,29 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
             }
             "S_ENDPGM" if k + 1 == p.len() && exports == targets && clamp => (),
             _ if state.exec != Exec::Whole => return Err("guarded quad inactive helper".into()),
+            "S_CMP_EQ_U32" if frozen && guard.is_none() => {
+                if !state.integer(a)
+                    || !state.integer(b)
+                    || state.s[a] != Scalar::Frozen && state.s[b] != Scalar::Frozen
+                {
+                    return Err("guarded quad snapshot guard source".into());
+                }
+                guard = Some(k);
+            }
             "S_CMP_LG_U32" if guard.is_none() && (128..=208).contains(&a) => {
                 if state.s.get(b) != Some(&Scalar::User) {
                     return Err("guarded quad uniform guard source".into());
                 }
                 guard = Some(k);
             }
-            "S_CBRANCH_SCC0" if guard.is_some() && !inside && !joined && w & 0x8000 == 0 => {
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
+                if !inside
+                    && !joined
+                    && w & 0x8000 == 0
+                    && guard.is_some_and(|site| {
+                        i.name() == "S_CBRANCH_SCC0" || p[site].name() == "S_CMP_EQ_U32"
+                    }) =>
+            {
                 if state.s.contains(&Scalar::Pending) {
                     return Err("guarded quad scalar entry wait".into());
                 }
@@ -554,7 +599,7 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                     && matches!(d, 0..=5 | 106 | 107)
                     && b == 255
                     && i.words() == 2
-                    && state.s.get(a) == Some(&Scalar::User) =>
+                    && matches!(state.s.get(a), Some(Scalar::User | Scalar::Frozen)) =>
             {
                 compared = false;
                 state.s[d] = Scalar::Extract;
