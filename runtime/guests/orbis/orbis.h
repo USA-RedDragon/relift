@@ -307,7 +307,8 @@ typedef struct rl_orbis_descriptor_path {
     uint32_t offset_kind, offset_user, offset_mask, offset_right, offset_left;
 } rl_orbis_descriptor_path;
 
-enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024, RL_ORBIS_STRUCTURED_IMAGES = 32 };
+enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024,
+       RL_ORBIS_STRUCTURED_IMAGES = RL_ORBIS_SNAPSHOT_IMAGES, RL_ORBIS_STRUCTURED_WORDS = 1536 };
 
 typedef struct rl_orbis_sample {
     uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped;
@@ -332,7 +333,7 @@ typedef struct rl_orbis_indirect {
         uint8_t buffer_root_sgpr, index_sgpr, image_root_sgpr, image_byte_offset;
         uint8_t image_halves[2];
     } sampler_vsharp;
-    /** @brief Version 8 only: exact scalar extent and load_count static image sites, including zero. */
+    /** @brief Version 8 only: exact scalar extent and load_count image bindings, including zero. */
     uint32_t shadow_words;
     const rl_orbis_sample *extended_samples;
     /** @brief Version 9 compares pixel source IDs; 10 compares a loaded source with an immediate. Bypass on equality iff set. */

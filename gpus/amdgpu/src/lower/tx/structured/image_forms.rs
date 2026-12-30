@@ -162,16 +162,43 @@ fn vector(t: &mut Tx, float: u32, values: &[u32]) -> u32 {
     t.m.emit(op::COMPOSITE_CONSTRUCT, ty, values)
 }
 
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct View {
+    dim: u32,
+    depth: bool,
+    clamp: bool,
+    access: &'static str,
+}
+
+pub(super) fn view(i: &Inst) -> Res<View> {
+    let form = decode(i)?;
+    let access = match i.name() {
+        name if samplerless(name) || name == "IMAGE_GET_LOD" => name,
+        _ if form.gather => "gather",
+        _ => "sample",
+    };
+    let clamp = form.gather || i.name().split('_').any(|part| part == "CL");
+    Ok(View { dim: form.dim, depth: form.shadow, clamp, access })
+}
+
+pub(super) fn bind(t: &mut Tx, sampled: u32) -> u32 {
+    let var = t.io_var(0, sampled, None, None);
+    t.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
+    t.m.deco(var, DECO_BINDING, &[t.image_binding()]);
+    t.plane_image += 1;
+    var
+}
+
 impl Form {
-    fn resource(&self, t: &mut Tx, float: u32) -> (u32, u32) {
+    pub(super) fn types(&self, t: &mut Tx, float: u32) -> (u32, u32) {
         let view = if self.dim == 2 { 2 } else { 1 };
         let image = t.m.t_image([float, view, u32::from(self.shadow), u32::from(self.dim == 5), 0, 1, 0]);
-        let sampled = t.m.t_sampled_image(image);
-        let var = t.io_var(0, sampled, None, None);
-        t.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
-        let slot = t.image_binding();
-        t.m.deco(var, DECO_BINDING, &[slot]);
-        t.plane_image += 1;
+        (image, t.m.t_sampled_image(image))
+    }
+
+    fn resource(&self, t: &mut Tx, float: u32) -> (u32, u32) {
+        let (image, sampled) = self.types(t, float);
+        let var = t.sampler_var.unwrap_or_else(|| bind(t, sampled));
         (image, t.m.emit(op::LOAD, sampled, &[var]))
     }
 

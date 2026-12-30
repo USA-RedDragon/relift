@@ -113,6 +113,19 @@ pub fn lower_pixel_images(
     lower(words, options, Route::Images(loads, samples))
 }
 
+/// Returns the unconditional sample indices to keep, in binding order.
+/// Legacy recipes keep their original layout and exact module bytes.
+pub fn lower_pixel_material(
+    words: &[u32],
+    options: &Options,
+    loads: &[FrozenLoad],
+    samples: &[[u32; 2]],
+) -> Res<(Vec<u32>, Vec<usize>)> {
+    let mut slots = Vec::new();
+    let spv = lower_with_slots(words, options, Route::Images(loads, samples), Some(&mut slots))?;
+    Ok((spv, slots))
+}
+
 enum Route<'a> {
     Images(&'a [FrozenLoad], &'a [[u32; 2]]),
     Loop,
@@ -121,6 +134,15 @@ enum Route<'a> {
 }
 
 fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
+    lower_with_slots(words, options, route, None)
+}
+
+fn lower_with_slots(
+    words: &[u32],
+    options: &Options,
+    route: Route<'_>,
+    selected: Option<&mut Vec<usize>>,
+) -> Res<Vec<u32>> {
     if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
         return Err(stop("requires a pixel graphics launch"));
     }
@@ -238,7 +260,19 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         && let Some(last) = loads.last()
     {
         let words = last.offset + last.words;
-        if words > t.shadow_words || matches!(route, Route::Images(_, samples) if samples.len() > 4) {
+        if let Route::Images(_, samples) = route {
+            if let Some(slots) = selected {
+                if samples.len() > 32 || words > crate::lower::MAX_SNAPSHOT_WORDS {
+                    bindings.compact(&graph, samples, slots)?;
+                } else {
+                    slots.extend(0..samples.len());
+                }
+            }
+            if bindings.len() > crate::lower::MAX_SNAPSHOT_IMAGES {
+                return Err(stop("structured snapshot image limit"));
+            }
+        }
+        if words > t.shadow_words || bindings.len() > 4 {
             t.shadow_words = words;
         }
     }
@@ -290,7 +324,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         enabled,
         exit: t.var(0),
         snapshot: slots.map(|slots| (t.pixel_snapshot_data(), slots)),
-        samplers: bindings.bind(&mut t, graph.nodes.len()),
+        samplers: bindings.bind(&mut t, &graph)?,
         coverage,
     };
     schedule.scope(&mut t, &plan.root, None)?;

@@ -1,5 +1,5 @@
 use super::{BTreeMap, Catalog, Options, Stage, Variant, dense_parameters, graphics_reachable, pixel_key, snapshot};
-use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_images};
+use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_material};
 
 mod forward;
 
@@ -110,8 +110,9 @@ impl Catalog {
         options.dx10_clamp = clamp;
         options.color_format = colour;
         options.combined_sampler = true;
-        let spv = lower_pixel_images(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
+        let (spv, slots) = lower_pixel_material(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
             .map_err(|e| format!("{reason}; image: {e}"))?;
+        plan.retain_slots(&slots);
         self.arithmetic_channels.insert(code.clone(), channels);
         let key = Variant {
             stage: 1,

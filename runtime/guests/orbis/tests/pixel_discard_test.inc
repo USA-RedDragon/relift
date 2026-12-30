@@ -254,8 +254,10 @@ TEST(pm4_gfx10_snapshot_device_limits)
         .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
                     .max_depth = 1, .right = 32, .bottom = 32 },
         .color[0] = { .image = { BASE + 0x8000, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
-    const char *stops[] = { "sampler descriptor", "sampled image descriptor", "sampler descriptor", "sampled image descriptor",
-                            "maxPerStageResources", "maxStorageBufferRange", "storage buffer descriptor", "storage buffer descriptor" };
+    const char *stops[] = { "maxPerStageDescriptorSamplers", "maxPerStageDescriptorSampledImages",
+                            "maxDescriptorSetSamplers", "maxDescriptorSetSampledImages",
+                            "maxPerStageResources", "maxStorageBufferRange", "maxDescriptorSetStorageBuffers",
+                            "maxPerStageDescriptorStorageBuffers" };
     for (unsigned i = 0; i < 1024; ++i)
         g_mem[0x8000 / 4 + i] = 0xfeedcafe;
     for (snapshot_limit = 0; snapshot_limit < sizeof stops / sizeof *stops; ++snapshot_limit) {

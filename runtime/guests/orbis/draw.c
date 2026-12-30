@@ -83,7 +83,7 @@ typedef struct resident_color {
     VkRect2D damage;
 } resident_color;
 
-enum { TARGETS = MAX_COLORS + 1, BUFFERS = 24, TEXTURES = 8 };
+enum { TARGETS = MAX_COLORS + 1, BUFFERS = 24, TEXTURES = RL_ORBIS_SNAPSHOT_IMAGES };
 
 typedef struct draw_target {
     resident_color color;
@@ -144,7 +144,7 @@ typedef struct draw_job {
     draw_spare *spare;
     rl_orbis_target_budget budget;
     draw_target producer;
-    draw_texture uploads[TEXTURES];
+    uint8_t *dcc;
     struct { rlvk_buf *buf; uint32_t usage; } allocations[8];
     unsigned nallocations;
     rl_orbis_attachment fragment_store;
@@ -179,7 +179,7 @@ typedef struct draw_job {
     uint32_t logexp_bytes;
     rlvk_handle sets[2], descriptors, bindings[2];
     rl_pair_job *pair_job;
-    uint8_t dcc[];
+    draw_texture uploads[];
 } draw_job;
 
 static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds, depth_clamp;
@@ -721,24 +721,30 @@ static void keep_buffer(draw_spare *s, rlvk_buf *buf, uint32_t usage)
 
 static void keep_uploads(draw_spare *s, draw_job *j)
 {
-    for (unsigned i = 0; i < TEXTURES && i < j->sampler_count; i++) {
+    unsigned kept = 0;
+    size_t bytes = 0;
+    for (unsigned i = 0; i < j->sampler_count; i++) {
         draw_texture t = j->uploads[i];
-        if (!t.allocation)
+        if (!t.allocation || t.allocation > RESIDENT_LIMIT - bytes)
             continue;
-        while (s->ntextures == TEXTURES || s->texture_bytes + t.allocation > RESIDENT_LIMIT)
-            drop_texture(s);
+        bytes += t.allocation;
         t.image = j->image[SAMPLED + i];
         t.memory = j->memory[SAMPLED + i];
         t.view = j->view[SAMPLED + i];
         t.destroy_view = j->DestroyImageView;
-        memmove(s->textures + 1, s->textures, s->ntextures * sizeof t);
-        s->textures[0] = t;
-        s->ntextures++;
-        s->texture_bytes += t.allocation;
+        j->uploads[kept++] = t;
         j->image[SAMPLED + i] = 0;
         j->memory[SAMPLED + i] = 0;
         j->view[SAMPLED + i] = 0;
     }
+    if (!kept)
+        return;
+    while (s->ntextures + kept > TEXTURES || s->texture_bytes + bytes > RESIDENT_LIMIT)
+        drop_texture(s);
+    memmove(s->textures + kept, s->textures, s->ntextures * sizeof *s->textures);
+    memcpy(s->textures, j->uploads, kept * sizeof *s->textures);
+    s->ntextures += kept;
+    s->texture_bytes += bytes;
 }
 
 /** @brief Transfer sole ownership back to the processor only after successful publication.
@@ -930,8 +936,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
             j->view[i] = t->view;
             upload->allocation = t->allocation;
             s->texture_bytes -= t->allocation;
-            s->ntextures--;
-            memmove(t, t + 1, (s->ntextures - n) * sizeof *t);
+            *t = s->textures[--s->ntextures];
             return true;
         }
     }
@@ -3530,7 +3535,7 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
                              const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
                              uint32_t *flat, uint32_t *texture_count)
 {
-    bool valid[32 + RL_ORBIS_SNAPSHOT_WORDS];
+    bool valid[32 + RL_ORBIS_STRUCTURED_WORDS];
     const rl_orbis_indirect *record = pair->pixel_snapshot_images;
     bool extended = record && record->version == 8;
     uint32_t words = extended ? record->shadow_words : SHADOW_WORDS;
@@ -4734,7 +4739,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, k, "PS snapshot texture allocation");
         texture = *allocated;
     }
-    uint32_t shadow[RL_ORBIS_SNAPSHOT_WORDS] = { 0 }, texture_count = 0;
+    uint32_t shadow[RL_ORBIS_STRUCTURED_WORDS] = { 0 }, texture_count = 0;
     if (pair->pixel) {
         for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
@@ -5005,7 +5010,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     unsigned textures = pair->texture_count ? pair->texture_count : !!pair->texture;
     bool extended = pair->texture_version == 8;
     if (textures > (extended ? RL_ORBIS_SNAPSHOT_IMAGES : MAX_SAMPLED) || (textures && !pair->texture) ||
-        (extended && (!pair->fragment_shadow || !pair->shadow_words || pair->shadow_words > RL_ORBIS_SNAPSHOT_WORDS ||
+        (extended && (!pair->fragment_shadow || !pair->shadow_words || pair->shadow_words > RL_ORBIS_STRUCTURED_WORDS ||
                       textures != pair->texture_count || (textures <= MAX_SAMPLED && pair->shadow_words <= SHADOW_WORDS))) ||
         (!extended && pair->shadow_words) ||
         (pair->texture_count && ((!pair->texture_version && textures != MAX_SAMPLED && textures != 2) ||
@@ -5150,12 +5155,18 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         uint32_t words = extended ? pair->shadow_words : SHADOW_WORDS;
         if (words > l->maxStorageBufferRange / sizeof(uint32_t))
             return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxStorageBufferRange");
-        if (textures > l->maxPerStageDescriptorSamplers || textures > l->maxDescriptorSetSamplers)
-            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds Vulkan sampler descriptor limits");
-        if (textures > l->maxPerStageDescriptorSampledImages || textures > l->maxDescriptorSetSampledImages)
-            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds Vulkan sampled image descriptor limits");
-        if (l->maxPerStageDescriptorStorageBuffers < 3 || l->maxDescriptorSetStorageBuffers < 5u + !!waves)
-            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds Vulkan storage buffer descriptor limits");
+        if (textures > l->maxPerStageDescriptorSamplers)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxPerStageDescriptorSamplers");
+        if (textures > l->maxDescriptorSetSamplers)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxDescriptorSetSamplers");
+        if (textures > l->maxPerStageDescriptorSampledImages)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxPerStageDescriptorSampledImages");
+        if (textures > l->maxDescriptorSetSampledImages)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxDescriptorSetSampledImages");
+        if (l->maxPerStageDescriptorStorageBuffers < 3)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxPerStageDescriptorStorageBuffers");
+        if (l->maxDescriptorSetStorageBuffers < 5u + !!waves)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxDescriptorSetStorageBuffers");
         if (textures + 3 + colors > l->maxPerStageResources)
             return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxPerStageResources");
     }
@@ -5264,9 +5275,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps texture mip");
         }
     }
-    draw_job *j = calloc(1, sizeof *j + metadata + 2 * ht->pitch);
+    draw_job *j = calloc(1, sizeof *j + textures * sizeof *j->uploads + metadata + 2 * ht->pitch);
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
+    j->dcc = (uint8_t *)(j->uploads + textures);
     uint8_t *keys = j->dcc + metadata;
     for (unsigned off = 0; off < ht->pitch; off += 4096) {
         if (!rl_shadow_read(p, SH_METADATA, ht->address + off, keys + off, 4096)) {

@@ -855,7 +855,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "PS structured snapshot image record");
             return 0;
         }
-        if (!record->shadow_words || record->shadow_words > RL_ORBIS_SNAPSHOT_WORDS ||
+        uint32_t limit = discard ? RL_ORBIS_SNAPSHOT_WORDS : RL_ORBIS_STRUCTURED_WORDS;
+        if (!record->shadow_words || record->shadow_words > limit ||
             record->load_count > RL_ORBIS_SNAPSHOT_IMAGES || (record->load_count <= 4 && record->shadow_words <= 128) ||
             images != !!record->load_count || images != !!record->extended_samples) {
             issue(pair, "PS extended snapshot record");
@@ -888,8 +889,9 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (record && samples) {
         for (unsigned i = 0; i < record->load_count; i++) {
             if (!discard && record->version == 8 &&
-                (samples[i].dimension != 1 || samples[i].inline_sampler[0] == UINT32_MAX || samples[i].allow_skipped ||
-                 samples[i].query_lod || samples[i].depth_compare || samples[i].constant_sampler || samples[i].literal_word3)) {
+                (samples[i].allow_skipped || samples[i].constant_sampler || samples[i].literal_word3 ||
+                 (ps->ps_input_addr != 2 && (samples[i].dimension != 1 || samples[i].inline_sampler[0] == UINT32_MAX ||
+                                             samples[i].query_lod || samples[i].depth_compare)))) {
                 issue(pair, "PS structured snapshot sample");
                 return 0;
             }

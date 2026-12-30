@@ -84,7 +84,7 @@ mod smem;
 mod tx;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::lower_mixed_center_wave;
-pub use tx::{FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_sdwa, lower_pixel_store};
+pub use tx::{FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_material, lower_pixel_sdwa, lower_pixel_store};
 pub use tx::{
     WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS, check_vertex_exports, lower_depth_center,
     lower_inline_prefetched_texture, lower_layered_sample, lower_mixed_center, lower_pixel_loop,
@@ -817,7 +817,8 @@ pub fn lower_pixel_discard(p: &[Inst], options: &Options) -> Result<Vec<u32>, Lo
     tx::lower_pixel_discard(p, options)
 }
 
-pub const MAX_STRUCTURED_IMAGES: usize = 32;
+pub const MAX_STRUCTURED_SITES: usize = 256;
+pub const MAX_STRUCTURED_WORDS: u32 = 1536;
 
 pub use tx::discard::{
     BallotCompare, BallotInput, DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS,

@@ -1,4 +1,4 @@
-use super::super::discard;
+use super::image_forms;
 use super::{Body, Flow, Graph, Plan, Res, Tx, stop};
 
 #[derive(Default)]
@@ -162,17 +162,48 @@ impl Bindings {
         Ok(self)
     }
 
-    pub(super) fn bind(self, t: &mut Tx, length: usize) -> Vec<Option<u32>> {
-        if self.sites.len() == self.count {
-            return Vec::new();
+    pub(super) fn len(&self) -> usize {
+        self.count
+    }
+
+    /// Frozen offsets are unique definitions: bind checked the ordered, disjoint
+    /// loads and sample checked both reaching spans. Only equal view and sampler
+    /// requirements may share a binding. Guarded uses already name an earlier slot.
+    pub(super) fn compact(
+        &mut self,
+        graph: &Graph,
+        images: &[[u32; 2]],
+        selected: &mut Vec<usize>,
+    ) -> Res<()> {
+        let mut by_value = std::collections::BTreeMap::new();
+        for (site, slot) in &mut self.sites {
+            let inst = &graph.nodes[*site].inst;
+            let key = (images[*slot], image_forms::view(inst)?);
+            *slot = *by_value.entry(key).or_insert_with(|| {
+                let next = selected.len();
+                selected.push(*slot);
+                next
+            });
         }
-        let vars: Vec<_> = (0..self.count)
-            .map(|slot| discard::bind_fetch(t, 3 + slot as u32 + u32::from(slot >= 4), false))
-            .collect();
-        let mut sites = vec![None; length];
+        self.count = selected.len();
+        Ok(())
+    }
+
+    pub(super) fn bind(self, t: &mut Tx, graph: &Graph) -> Res<Vec<Option<u32>>> {
+        if self.sites.len() == self.count {
+            return Ok(Vec::new());
+        }
+        let mut vars = Vec::with_capacity(self.count);
+        let mut sites = vec![None; graph.nodes.len()];
         for (site, slot) in self.sites {
+            if slot == vars.len() {
+                let form = image_forms::decode(&graph.nodes[site].inst)?;
+                let float = t.m.t_f32();
+                let (_, sampled) = form.types(t, float);
+                vars.push(image_forms::bind(t, sampled));
+            }
             sites[site] = Some(vars[slot]);
         }
-        sites
+        Ok(sites)
     }
 }

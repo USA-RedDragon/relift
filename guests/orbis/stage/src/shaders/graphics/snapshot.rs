@@ -2,7 +2,7 @@ use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;
 use relift_gpu_amdgpu::lower::{
     BallotCompare, BallotInput, DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS,
-    MAX_STRUCTURED_IMAGES, pixel_discard_snapshot_guard,
+    MAX_STRUCTURED_SITES, MAX_STRUCTURED_WORDS, pixel_discard_snapshot_guard,
 };
 use std::fmt::{self, Write};
 
@@ -64,6 +64,22 @@ impl Plan {
             return Err("extended image requires up to eight interpolated parameters");
         }
         Ok(())
+    }
+
+    pub(super) fn retain_slots(&mut self, slots: &[usize]) {
+        fn retain<T: Copy>(values: &mut Vec<T>, slots: &[usize]) {
+            for (dst, &src) in slots.iter().enumerate() {
+                values[dst] = values[src];
+            }
+            values.truncate(slots.len());
+        }
+        retain(&mut self.samples, slots);
+        retain(&mut self.dimensions, slots);
+        retain(&mut self.word3, slots);
+        retain(&mut self.lod_slots, slots);
+        retain(&mut self.depth_slots, slots);
+        retain(&mut self.clamp_slots, slots);
+        retain(&mut self.guarded_slots, slots);
     }
 
     pub(super) fn word_count(&self) -> u32 {
@@ -666,7 +682,7 @@ fn prove_impl(
                 if discard && cursor + words > MAX_SNAPSHOT_WORDS {
                     return Err("pixel discard snapshot word limit".into());
                 }
-                if images && cursor + words > MAX_SNAPSHOT_WORDS {
+                if images && cursor + words > MAX_STRUCTURED_WORDS {
                     return Err("structured snapshot word limit".into());
                 }
                 if (!discard && !images && cursor + words > 128)
@@ -815,8 +831,8 @@ fn prove_impl(
                     }
                 }
                 plan.guarded_slots.push(guarded);
-                if images && plan.samples.len() == MAX_STRUCTURED_IMAGES {
-                    return Err("structured snapshot image limit".into());
+                if images && plan.samples.len() == MAX_STRUCTURED_SITES {
+                    return Err("structured snapshot site limit".into());
                 }
                 if image <= 32
                     || (!discard && (!images && plan.samples.len() >= 4 || guard.source != 0))

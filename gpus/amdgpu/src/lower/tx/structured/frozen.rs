@@ -41,7 +41,7 @@ pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad], guards: Option<&[bool]>)
             offset,
             guarded: guards.map_or(site < guard_end, |g| g[site]),
         };
-        if offset + words > crate::lower::MAX_SNAPSHOT_WORDS {
+        if offset + words > crate::lower::MAX_STRUCTURED_WORDS {
             return Err(stop("structured snapshot word limit"));
         }
         if loads.get(ordinal) != Some(&expected) || dst + words > if guards.is_some() { 108 } else { 106 } {
