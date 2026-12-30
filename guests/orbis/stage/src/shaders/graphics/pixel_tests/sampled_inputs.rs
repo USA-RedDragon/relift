@@ -161,9 +161,11 @@ fn sampled_inputs_packed_launch() {
         if src == 2 {
             p.swap(9, 10);
         }
-        launch(&p, 0x477).expect("six packed barycentric pairs plus Z");
+        let all = |p: &[u32]| catalog_inputs(p, 4, [0x477, 0x477, 2, 0xc0000, 0, 0x4001]);
+        all(&p).expect("six packed barycentric pairs plus Z");
+        assert!(launch(&p, 0x477).err().unwrap().contains("BC_OPTIMIZE_DISABLE"));
         p[10] = 0xc8090001 | ((src + 2) % 12);
-        assert!(launch(&p, 0x477).is_err());
+        assert!(all(&p).is_err());
     }
     p[8] = 0xc8080000;
     p[9] = 0x7e060280;

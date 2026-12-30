@@ -2198,6 +2198,8 @@ TEST(orbis_graphics_exact_variants)
         set(p, 0xA30E, UINT32_MAX);
         set(p, 0xA30F, UINT32_MAX);
         for (unsigned i = 0; i < sizeof layouts / sizeof *layouts; ++i) {
+            unsigned bc = (layouts[i] & 6) == 6 ? 0x4000 : 0;
+            set(p, 0xA1B6, 2 | bc);
             catalog[0].ps_input_addr = layouts[i];
             set(p, 0xA1B4, layouts[i]);
             set(p, 0xA1B3, layouts[i]);
@@ -2205,6 +2207,9 @@ TEST(orbis_graphics_exact_variants)
             if (reason)
                 fprintf(stderr, "sampled launch %#x: %s\n", layouts[i], reason);
             CHECK(!reason && pair.use_param_spv);
+            set(p, 0xA1B6, 2 | (bc ^ 0x4000));
+            CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+            set(p, 0xA1B6, 2 | bc);
             set(p, 0xA1B3, layouts[i] ^ 2);
             CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
         }
@@ -2220,6 +2225,7 @@ TEST(orbis_graphics_exact_variants)
         set(p, 0xA30F, 0);
         CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
         set(p, 0xA30E, 0);
+        set(p, 0xA1B6, 2);
         set(p, 0xA1B3, 2);
         set(p, 0xA1B4, 2);
         catalog[0].ps_input_addr = 2;

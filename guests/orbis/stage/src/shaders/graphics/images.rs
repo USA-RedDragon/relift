@@ -44,7 +44,14 @@ impl Catalog {
             return Err(refuse("float mode"));
         }
         let wide = declared & 0x8000 == 0;
-        let declared = declared & !0x8000;
+        // Mesa d31140da ac_nir_lower_ps_late.c:75: with center and centroid
+        // enabled together hardware may omit centroid unless optimization is off.
+        let inputs = ctx.get(&0x1b4).copied().unwrap_or_default();
+        let paired = inputs & 6 == 6 || inputs & 0x60 == 0x60;
+        if paired && declared & 0x4000 == 0 {
+            return Err(refuse("centroid requires BC_OPTIMIZE_DISABLE"));
+        }
+        let declared = declared & if paired { !0xc000 } else { !0x8000 };
         if declared & !63 != 0 {
             return Err(refuse("SPI_PS_IN_CONTROL flags"));
         }

@@ -350,6 +350,17 @@ static const char *input_zero_error(uint32_t control, bool flat)
     return control & 0xFC0010C0u ? "SPI_PS_INPUT_CNTL_0.reserved" : NULL;
 }
 
+/** @brief Require BC_OPTIMIZE_DISABLE exactly for paired center and centroid. */
+static uint32_t parameter_control(const rl_orbis_pm4 *p, const rl_orbis_graphics *ps)
+{
+    uint32_t control = rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u;
+    uint32_t inputs = ps->ps_input_addr;
+    uint32_t sampled = RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_TEXTURE;
+    if ((ps->requirements & sampled) == sampled && ((inputs & 6) == 6 || (inputs & 0x60) == 0x60))
+        control ^= 0x4000u;
+    return control;
+}
+
 static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl_orbis_primitive primitive)
 {
     uint32_t flags = v->requirements;
@@ -363,10 +374,10 @@ static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl
     if (!pixel_enable(p, v->ps_input_addr, flags))
         return false;
     if (!(flags & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0)))
-        return !(flags & RL_ORBIS_PS_ARITHMETIC) || !(rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u);
+        return !(flags & RL_ORBIS_PS_ARITHMETIC) || !parameter_control(p, v);
     unsigned declared = (flags & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
     unsigned count = declared ? declared : flags & RL_ORBIS_PS_PARAM1 ? 2u : 1u;
-    if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != count)
+    if (parameter_control(p, v) != count)
         return false;
     unsigned last = (flags & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
     for (unsigned i = 0; i <= last || (i == 1 && (flags & RL_ORBIS_PS_PARAM1)); i++) {
@@ -988,7 +999,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "PS structured discard requires ordinary 2D sampling");
             return 0;
         }
-        bool unlinked = !count && !param && sampled && !(rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u);
+        bool unlinked = !count && !param && sampled && !parameter_control(p, ps);
         if ((!unlinked && (!count || !param)) || (count > 8 && !sampled) || (!images && !scalar_only) || discard ||
             !ps->pixel_load_count || !ps->pixel_loads || (ps->wave_size != 64 && !(sampled && ps->wave_size == 32)) ||
             (!layered && !shifted_mrt && !sampled && ps->ps_input_addr != 2)) {
@@ -1456,7 +1467,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, input);
             if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 2) ? 1025u : 1u))
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
-            if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
+            if (parameter_control(p, pair->pixel) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
             bool guarded_join = !discard && (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN);
             if (!declared && !guarded_join && !pair->pixel->depth_format && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
