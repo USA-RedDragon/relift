@@ -283,10 +283,12 @@ impl Facts {
                     Ok(())
                 }
                 Output::Mask(r) => {
-                    if (self.pending | (1 << options.user_sgprs)) & (width.bits << r) != 0 {
-                        return Err(stop("image predicate overlaps pending or primitive"));
+                    let written = width.bits << r;
+                    if self.pending & written != 0 {
+                        return Err(stop("image predicate overlaps pending load"));
                     }
-                    self.scalar &= !(width.bits << r);
+                    self.launch_primitive &= written & (1 << options.user_sgprs) == 0;
+                    self.scalar &= !written;
                     self.masks |= 1 << r;
                     self.coverage &= !(1 << r);
                     Ok(())

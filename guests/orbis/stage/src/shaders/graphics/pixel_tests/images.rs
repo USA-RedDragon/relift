@@ -2,6 +2,7 @@ use super::sampled_catalog as catalog_inputs;
 
 mod exits;
 mod loop_forms;
+mod primitive;
 mod unary_sdwa;
 
 pub(super) const CENTER: [u32; 21] = [
