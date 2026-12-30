@@ -370,10 +370,97 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     return true;
 }
 
+enum { PIPELINE_LIMIT = 16, PIPELINE_KEY_BYTES = 1024 * 1024 };
+
+typedef struct compute_pipeline {
+    rlvk_handle pipeline, layout, sets;
+    uint32_t *code;
+    size_t bytes;
+    bool table, dispatch_base;
+} compute_pipeline;
+
+struct rl_orbis_compute_cache {
+    const rlvk_dev *v;
+    unsigned used;
+    compute_pipeline entries[PIPELINE_LIMIT];
+};
+
+static void drop_pipeline(const rlvk_dev *v, compute_pipeline *entry)
+{
+    v->vkDestroyPipeline(v->device, entry->pipeline, NULL);
+    v->vkDestroyPipelineLayout(v->device, entry->layout, NULL);
+    v->vkDestroyDescriptorSetLayout(v->device, entry->sets, NULL);
+    free(entry->code);
+}
+
+static void free_pipelines(struct rl_orbis_compute_cache *cache)
+{
+    for (unsigned i = 0; i < cache->used; ++i)
+        drop_pipeline(cache->v, &cache->entries[i]);
+    free(cache);
+}
+
+static void check_pipelines(rl_orbis_pm4 *p, const rlvk_dev *v)
+{
+    if (p->compute_cache && (p->compute_cache->v != v || rl_vkdev_lost())) {
+        free_pipelines(p->compute_cache);
+        p->compute_cache = NULL;
+    }
+}
+
+static bool take_pipeline(rl_orbis_pm4 *p, const rl_orbis_compute *k, compute_pipeline *out)
+{
+    struct rl_orbis_compute_cache *cache = p->compute_cache;
+    if (!cache)
+        return false;
+    for (unsigned i = cache->used; i; --i) {
+        compute_pipeline *entry = &cache->entries[i - 1];
+        if (entry->bytes == k->spv_bytes && entry->table == (k->table_abi != 0) &&
+            entry->dispatch_base == (k->view_abi != 0) && !memcmp(entry->code, k->spv, k->spv_bytes)) {
+            *out = *entry;
+            memmove(entry, entry + 1, (cache->used - i) * sizeof *entry);
+            cache->entries[--cache->used] = (compute_pipeline){ 0 };
+            return true;
+        }
+    }
+    return false;
+}
+
+static void save_pipeline(rl_orbis_pm4 *p, const rlvk_dev *v, const rl_orbis_compute *k, compute_pipeline *entry)
+{
+    if (k->spv_bytes > PIPELINE_KEY_BYTES || rl_vkdev_lost())
+        return;
+    if (!entry->code) {
+        entry->code = malloc(k->spv_bytes);
+        if (!entry->code)
+            return;
+        memcpy(entry->code, k->spv, k->spv_bytes);
+        entry->bytes = k->spv_bytes;
+        entry->table = k->table_abi != 0;
+        entry->dispatch_base = k->view_abi != 0;
+    }
+    struct rl_orbis_compute_cache *cache = p->compute_cache;
+    if (!cache) {
+        cache = calloc(1, sizeof *cache);
+        if (!cache)
+            return;
+        cache->v = v;
+        p->compute_cache = cache;
+        p->free_compute_cache = free_pipelines;
+    }
+    if (cache->used == PIPELINE_LIMIT) {
+        drop_pipeline(v, cache->entries);
+        memmove(cache->entries, cache->entries + 1, (--cache->used) * sizeof *entry);
+    }
+    cache->entries[cache->used++] = *entry;
+    *entry = (compute_pipeline){ 0 };
+}
+
 typedef struct job {
     rlvk_retired retired;
     const rlvk_dev *v;
-    rlvk_handle commands, descriptors, layout, sets, module, pipeline, fence;
+    rlvk_handle commands, descriptors, module, fence;
+    compute_pipeline program;
     rlvk_buf buf[2];
 } job;
 
@@ -385,10 +472,8 @@ static void destroy(rlvk_retired *entry)
     v->vkDestroyFence(dev, j->fence, NULL);
     v->vkDestroyCommandPool(dev, j->commands, NULL);
     v->vkDestroyDescriptorPool(dev, j->descriptors, NULL);
-    v->vkDestroyPipeline(dev, j->pipeline, NULL);
+    drop_pipeline(v, &j->program);
     v->vkDestroyShaderModule(dev, j->module, NULL);
-    v->vkDestroyPipelineLayout(dev, j->layout, NULL);
-    v->vkDestroyDescriptorSetLayout(dev, j->sets, NULL);
     for (unsigned i = 0; i < 2; i++)
         rl_vkdev_buf_free(v, &j->buf[i]);
     free(j);
@@ -444,7 +529,34 @@ static void upload_pages(uint8_t *dst, const uint8_t *src, size_t n, const uint8
             memcpy(dst + i, src + i, RL_ORBIS_PAGE);
 }
 
-static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
+static bool create_pipeline(job *j, const rl_orbis_compute *k, const rlvk_descriptor_set_layout_binding *bindings,
+                            unsigned count)
+{
+    const rlvk_dev *v = j->v;
+    rlvk_handle dev = v->device;
+    rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                  .bindingCount = count,
+                                                  .pBindings = bindings };
+    rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
+                                            .setLayoutCount = 1,
+                                            .pSetLayouts = &j->program.sets };
+    rlvk_shader_module_create_info sm = { .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO, .codeSize = k->spv_bytes, .pCode = k->spv };
+    if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->program.sets)) ||
+        rl_vkdev_result(v->vkCreatePipelineLayout(dev, &pl, NULL, &j->program.layout)) ||
+        rl_vkdev_result(v->vkCreateShaderModule(dev, &sm, NULL, &j->module)))
+        return false;
+    rlvk_compute_pipeline_create_info cp = { .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+                                             .flags = k->view_abi ? VK_PIPELINE_CREATE_DISPATCH_BASE_BIT : 0,
+                                             .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                        .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                                                        .module = j->module,
+                                                        .pName = "main" },
+                                             .layout = j->program.layout,
+                                             .basePipelineIndex = -1 };
+    return rl_vkdev_result(v->vkCreateComputePipelines(dev, 0, 1, &cp, NULL, &j->program.pipeline)) == RLVK_SUCCESS;
+}
+
+static bool prepare(rl_orbis_pm4 *p, job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
                     const uint32_t *abi, const void *memory, const uint8_t *pages, rlvk_handle *cmd)
 {
     const rlvk_dev *v = j->v;
@@ -470,37 +582,19 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
                 return false;
         }
     }
-    rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = count,
-                                                  .pBindings = bindings };
-    rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
-                                            .setLayoutCount = 1,
-                                            .pSetLayouts = &j->sets };
-    rlvk_shader_module_create_info sm = { .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO, .codeSize = k->spv_bytes, .pCode = k->spv };
-    if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->sets)) ||
-        rl_vkdev_result(v->vkCreatePipelineLayout(dev, &pl, NULL, &j->layout)) ||
-        rl_vkdev_result(v->vkCreateShaderModule(dev, &sm, NULL, &j->module)))
+    if (!take_pipeline(p, k, &j->program) && !create_pipeline(j, k, bindings, count))
         return false;
-    rlvk_compute_pipeline_create_info cp = { .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
-                                             .flags = k->view_abi ? VK_PIPELINE_CREATE_DISPATCH_BASE_BIT : 0,
-                                             .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                        .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
-                                                        .module = j->module,
-                                                        .pName = "main" },
-                                             .layout = j->layout,
-                                             .basePipelineIndex = -1 };
     rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = count };
     rlvk_descriptor_pool_create_info dp = {
         .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps
     };
-    if (rl_vkdev_result(v->vkCreateComputePipelines(dev, 0, 1, &cp, NULL, &j->pipeline)) ||
-        rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
+    if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
         return false;
     rlvk_handle set;
     rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
                                              .descriptorPool = j->descriptors,
                                              .descriptorSetCount = 1,
-                                             .pSetLayouts = &j->sets };
+                                             .pSetLayouts = &j->program.sets };
     if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, &set)))
         return false;
     for (unsigned i = 0; i < count; i++) {
@@ -527,8 +621,8 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
                                              .flags = RLVK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     if (rl_vkdev_result(v->vkAllocateCommandBuffers(dev, &alloc, cmd)) || rl_vkdev_result(v->vkBeginCommandBuffer(*cmd, &begin)))
         return false;
-    v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->pipeline);
-    v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->layout, 0, 1, &set, 0, NULL);
+    v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.pipeline);
+    v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.layout, 0, 1, &set, 0, NULL);
     if (k->view_abi) {
         if (!record_grid(j, *cmd, d))
             return false;
@@ -577,10 +671,11 @@ static bool collect_output(const rl_orbis_compute *k, uint32_t *abi, const uint8
     return true;
 }
 
-static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory,
+static bool execute(rl_orbis_pm4 *p, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory,
                     const uint8_t *pages, compute_output *output)
 {
     const rlvk_dev *v = rl_vkdev();
+    check_pipelines(p, v);
     if (!v || rl_vkdev_lost())
         return false;
     job *j = calloc(1, sizeof *j);
@@ -589,13 +684,14 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
     j->v = v;
     rlvk_handle cmd;
     bool ok = false;
-    if (prepare(j, k, d, abi, memory, pages, &cmd)) {
+    if (prepare(p, j, k, d, abi, memory, pages, &cmd)) {
         rlvk_submit_info sub = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
         rl_vkdev_guest_queue_lock();
         rlvk_result result = rl_vkdev_result(v->checked_QueueSubmit(v->guest_queue, 1, &sub, j->fence));
         rl_vkdev_guest_queue_unlock();
         if (result == RLVK_SUCCESS) {
             if (rl_vkdev_result(v->checked_WaitForFences(v->device, 1, &j->fence, 1, UINT64_MAX)) != RLVK_SUCCESS) {
+                check_pipelines(p, v);
                 rl_vkdev_retire(&j->retired, destroy);
                 return false;
             }
@@ -606,9 +702,12 @@ static bool execute(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, u
                     ok = collect_output(k, abi, memory, j->buf[1].map, pages, output);
                     rl_vkdev_read_end();
                 }
+                if (ok || (k->view_abi && abi[ABI_FAULT] == 2 && abi[VIEW_MISS] == 1))
+                    save_pipeline(p, v, k, &j->program);
             }
         }
     }
+    check_pipelines(p, v);
     destroy(&j->retired);
     return ok;
 }
@@ -1226,7 +1325,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
         compute_output output = { 0 };
-        bool completed = execute(&window, d, abi, memory, staged, &output);
+        bool completed = execute(p, &window, d, abi, memory, staged, &output);
         if (staged && !completed && abi[ABI_FAULT] && !rl_vkdev_lost()) {
             bool filled = read_image_pages(p, lo, memory, staged, count, true);
             free(staged);

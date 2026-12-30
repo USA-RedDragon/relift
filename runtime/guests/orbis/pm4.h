@@ -257,6 +257,8 @@ struct rl_orbis_pm4 {
     /** @brief Only completed draw resources, owned by this command stream. */
     struct rl_orbis_draw_spare *draw_spare;
     void (*free_spare)(struct rl_orbis_draw_spare *);
+    struct rl_orbis_compute_cache *compute_cache;
+    void (*free_compute_cache)(struct rl_orbis_compute_cache *);
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */

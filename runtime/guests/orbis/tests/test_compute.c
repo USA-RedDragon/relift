@@ -327,6 +327,135 @@ TEST(orbis_compute_binds_live_descriptor_recipe_before_readback)
     rl_orbis_pm4_free(p);
 }
 
+#if defined(__linux__)
+static _Thread_local const rlvk_dev *compute_device;
+static unsigned compute_creates, compute_destroys;
+
+const rlvk_dev *__real_rl_vkdev(void);
+const rlvk_dev *__wrap_rl_vkdev(void);
+
+const rlvk_dev *__wrap_rl_vkdev(void)
+{
+    return compute_device ? compute_device : __real_rl_vkdev();
+}
+
+static rlvk_result RLVK_CALL create_compute(rlvk_handle dev, rlvk_handle cache, uint32_t count,
+                                            const rlvk_compute_pipeline_create_info *info, const void *alloc,
+                                            rlvk_handle *out)
+{
+    compute_creates += count;
+    return __real_rl_vkdev()->vkCreateComputePipelines(dev, cache, count, info, alloc, out);
+}
+
+static void RLVK_CALL destroy_compute(rlvk_handle dev, rlvk_handle pipeline, const void *alloc)
+{
+    if (pipeline)
+        ++compute_destroys;
+    __real_rl_vkdev()->vkDestroyPipeline(dev, pipeline, alloc);
+}
+
+static rlvk_result RLVK_CALL reject_compute(rlvk_handle queue, uint32_t count, const rlvk_submit_info *info,
+                                            rlvk_handle fence)
+{
+    (void)queue;
+    (void)count;
+    (void)info;
+    (void)fence;
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+static rlvk_result RLVK_CALL lose_compute(rlvk_handle dev, uint32_t count, const rlvk_handle *fences,
+                                          uint32_t all, uint64_t timeout)
+{
+    rlvk_result result = __real_rl_vkdev()->checked_WaitForFences(dev, count, fences, all, timeout);
+    return result ? result : RLVK_ERROR_DEVICE_LOST;
+}
+
+static void run_cached(rl_orbis_pm4 *p, unsigned value, bool success)
+{
+    const uint32_t commands[] = {
+        SH(0x207, 3), 1, 1, 1, SH(0x20c, 2), 8, 0,
+        SH(0x212, 2), 0x8f0000, 6, SH(0x240, 3), 16, 0, value,
+        0xc0031502, 1, 1, 1, 0x8001,
+        0xc0064900, 0x514, 1u << 29, 32, 0, 0x12345678, 0, 0,
+    };
+    mem[4] = 0xdeadbeef;
+    mem[5] = ~value;
+    mem[8] = 0;
+    memcpy(mem + 64, commands, sizeof commands);
+    CHECK_EQ(rl_orbis_pm4_run(p, 256, sizeof commands / 4), success);
+    CHECK_EQ(mem[4], success ? value : 0xdeadbeef);
+    CHECK_EQ(mem[5], ~value);
+    CHECK_EQ(mem[8], success ? 0x12345678 : 0);
+}
+
+TEST(orbis_compute_pipeline_reuse)
+{
+    static const uint32_t spv[] = {
+#include "compute_spv.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rlvk_dev device = *rl_vkdev();
+    device.vkCreateComputePipelines = create_compute;
+    device.vkDestroyPipeline = destroy_compute;
+    compute_device = &device;
+    rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv,
+        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16,
+    };
+    rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = dispatch_fixture };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p);
+    p->read = rd;
+    p->write = wr;
+    memcpy(mem + 512, code, sizeof code);
+    run_cached(p, 11, true);
+    uint32_t copy[sizeof spv / 4];
+    memcpy(copy, spv, sizeof copy);
+    kernel.spv = copy;
+    run_cached(p, 12, true);
+    CHECK_EQ(compute_creates, 1);
+    mem[512] ^= 1;
+    run_cached(p, 13, false);
+    mem[512] ^= 1;
+    device.checked_QueueSubmit = reject_compute;
+    run_cached(p, 14, false);
+    CHECK_EQ(compute_destroys, 1);
+    device.checked_QueueSubmit = __real_rl_vkdev()->checked_QueueSubmit;
+    run_cached(p, 15, true);
+    CHECK_EQ(compute_creates, 2);
+    for (unsigned i = 1; i <= 16; ++i) {
+        copy[2] = i;
+        run_cached(p, 15 + i, true);
+        CHECK_EQ(compute_creates, 2 + i);
+    }
+    CHECK_EQ(compute_destroys, 2);
+    copy[2] = 0;
+    run_cached(p, 32, true);
+    CHECK_EQ(compute_creates, 19);
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(compute_destroys, compute_creates);
+    p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p);
+    p->read = rd;
+    p->write = wr;
+    run_cached(p, 32, true);
+    copy[2] = 1;
+    run_cached(p, 33, true);
+    CHECK_EQ(compute_creates, 21);
+    device.checked_WaitForFences = lose_compute;
+    run_cached(p, 33, false);
+    CHECK(rl_vkdev_lost());
+    CHECK_EQ(compute_destroys, compute_creates - 1);
+    rl_orbis_pm4_free(p);
+    rl_vkdev_reap();
+    CHECK_EQ(compute_destroys, compute_creates);
+    compute_device = NULL;
+}
+#endif
+
 TEST(orbis_compute_one_vulkan)
 {
     static const uint32_t spv[] = {

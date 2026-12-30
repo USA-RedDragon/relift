@@ -106,6 +106,8 @@ void rl_orbis_pm4_free(rl_orbis_pm4 *p)
     }
     if (p->draw_spare)
         p->free_spare(p->draw_spare);
+    if (p->compute_cache)
+        p->free_compute_cache(p->compute_cache);
     free(p);
 }
 
