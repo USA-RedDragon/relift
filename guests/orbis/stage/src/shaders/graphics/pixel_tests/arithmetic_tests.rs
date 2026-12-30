@@ -60,6 +60,53 @@ fn scheduled_arithmetic_uses_exact_parameter_locations_and_clamp_keys() {
 }
 
 #[test]
+fn structured_sdwa_keys_clamp_and_checks_masks() {
+    let mut words = [
+        0xbefc_0304,
+        interp(P1, 2, 0, 0),
+        interp(P2, 2, 0, 0),
+        0x1006_04f9,
+        0x0686_2600,
+        0x7c08_04f9,
+        0x0606_0003,
+        0x0208_06f9,
+        0x2606_0602,
+        vop2(PACK, 5, 3, 4),
+        0xf800_1c0f,
+        0x0505,
+        0xbf81_0000,
+    ];
+    for wave in [0, 0x8000] {
+        for clamp in [0, 1 << 21] {
+            let c = catalog_inputs(&words, 4, [2, 2, 4, 0xc0000 | clamp, 0, wave | 1]).unwrap();
+            let (key, _) = c.entries.first_key_value().unwrap();
+            assert_eq!(key.mode, 0xc0000 | clamp);
+            assert_eq!(key.requirements, (1 << 30) | 256 | 8192 | (1 << 19));
+        }
+    }
+    for (at, bad, reason) in [
+        (4, 0x0686_2604, "undefined or wave-dependent operand"),
+        (6, 0x0606_8803, "SDWA compare mask"),
+        (8, 0x2606_0607, "undefined or wave-dependent operand"),
+    ] {
+        let old = std::mem::replace(&mut words[at], bad);
+        let err = catalog_inputs(&words, 4, [2, 2, 4, 0xc0000, 0, 1])
+            .err()
+            .unwrap();
+        assert!(err.contains(reason), "{err}");
+        words[at] = old;
+    }
+    for (at, dst, reason) in [(2, 2, "unmatched interpolation"), (10, 5, "defined PKRTZ")] {
+        let mut changed = words.to_vec();
+        changed.splice(at..at, [0x7e00_02f9 | dst << 17, 0x0086_0600]);
+        let err = catalog_inputs(&changed, 4, [2, 2, 4, 0xc0000, 0, 1])
+            .err()
+            .unwrap();
+        assert!(err.contains(reason), "{err}");
+    }
+}
+
+#[test]
 fn launch_unused_slots_keep_the_same_arithmetic() {
     let base = catalog_inputs(&PROGRAM, 4, [2, 2, 4, 0xc0000, 0, 4]).unwrap();
     for addr in [0x302, 0x1002, 0x2b02, 0x2702, 0x2302, 0x22] {

@@ -2260,7 +2260,33 @@ impl Catalog {
             if first.raw[0] != 0xbefc0300 | users {
                 return Err("arithmetic pixel primitive mask".into());
             }
-            let flags = pixel::arithmetic(body, export, end)?;
+            let flags = match pixel::arithmetic(body, export, end) {
+                Ok(flags) => flags,
+                Err(reason)
+                    if inputs == 2
+                        && ena == inputs
+                        && declared == 1
+                        && !back_edges
+                        && body.iter().any(|i| i.encoding().name.contains("SDWA")) =>
+                {
+                    let wide = body
+                        .iter()
+                        .any(|i| i.name() == "V_INTERP_P2_F32" && i.raw[0] & 0x200 != 0);
+                    let flags = (1 << 30) | 256 | 8192 | if wide { 128 } else { 0 };
+                    let mut options = Options::graphics(Stage::Pixel, users, inputs);
+                    options.float_mode = (mode >> 12) as u8;
+                    options.ieee = false;
+                    options.color_format = colour;
+                    options.wave64 = wave == 64;
+                    options.dx10_clamp = pixel_key(sh[&10], flags).1;
+                    structured = Some(
+                        relift_gpu_amdgpu::lower::lower_pixel_sdwa(&code, &options)
+                            .map_err(|e| format!("{reason}; {e}"))?,
+                    );
+                    flags
+                }
+                Err(reason) => return Err(reason),
+            };
             let mut channels = [0; 4];
             for i in body.iter().filter(|i| i.name() == "V_INTERP_P2_F32") {
                 record_channels(

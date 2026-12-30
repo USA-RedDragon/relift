@@ -7,7 +7,7 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
-pub use structured::{FrozenLoad, lower_pixel_frozen, lower_pixel_loop};
+pub use structured::{FrozenLoad, lower_pixel_frozen, lower_pixel_loop, lower_pixel_sdwa};
 
 use super::{
     ABI_BINDING, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, KAT_BINDING, KAT_FAULT, KAT_MEMORY,

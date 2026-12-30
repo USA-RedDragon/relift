@@ -64,7 +64,12 @@ fn project_keys(graph: &Graph, words: &[u32], wave: WaveSize) -> Res<Option<Grap
 }
 
 pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
-    lower(words, options, None)
+    lower(words, options, Route::Loop)
+}
+
+/// An acyclic center arithmetic fallback after the ordinary route refused.
+pub fn lower_pixel_sdwa(words: &[u32], options: &Options) -> Res<Vec<u32>> {
+    lower(words, options, Route::Sdwa)
 }
 
 /// The caller proves the ordered read recipes, including their SCC guards,
@@ -74,10 +79,16 @@ pub fn lower_pixel_frozen(
     options: &Options,
     loads: &[FrozenLoad],
 ) -> Res<Vec<u32>> {
-    lower(words, options, Some(loads))
+    lower(words, options, Route::Frozen(loads))
 }
 
-fn lower(words: &[u32], options: &Options, frozen: Option<&[FrozenLoad]>) -> Res<Vec<u32>> {
+enum Route<'a> {
+    Loop,
+    Frozen(&'a [FrozenLoad]),
+    Sdwa,
+}
+
+fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
         return Err(stop("requires a pixel graphics launch"));
     }
@@ -111,19 +122,34 @@ fn lower(words: &[u32], options: &Options, frozen: Option<&[FrozenLoad]>) -> Res
     } else {
         WaveSize::Wave32
     };
-    let projected = if frozen.is_some() {
-        None
-    } else {
-        project_keys(&graph, words, wave)?
+    let projected = match route {
+        Route::Loop => project_keys(&graph, words, wave)?,
+        Route::Frozen(_) | Route::Sdwa => None,
     };
     let collapsed = projected.is_some();
     let graph = projected.unwrap_or(graph);
     let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
     facts::screen(&graph)?;
-    let slots = frozen.map(|loads| frozen::bind(&graph, loads)).transpose()?;
-    if slots.is_none() && plan.loops.is_empty() && !collapsed {
-        return Err(stop("missing natural loop"));
-    }
+    let slots = match route {
+        Route::Loop if plan.loops.is_empty() && !collapsed => {
+            return Err(stop("missing natural loop"));
+        }
+        Route::Sdwa => {
+            if !plan.loops.is_empty()
+                || options.ps_input_addr != 2
+                || options.color_format != 4
+                || !graph
+                    .nodes
+                    .iter()
+                    .any(|node| node.inst.encoding().name.contains("SDWA"))
+            {
+                return Err(stop("requires acyclic center SDWA arithmetic"));
+            }
+            None
+        }
+        Route::Loop => None,
+        Route::Frozen(loads) => Some(frozen::bind(&graph, loads)?),
+    };
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
     let mut visits = vec![1u64; graph.nodes.len()];
     for (header, region) in &plan.loops {

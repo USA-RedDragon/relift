@@ -142,6 +142,55 @@ fn packed_loop_export_requires_both_pairs_on_every_path() {
 }
 
 #[test]
+fn sdwa_reads_before_writing_and_preserves_only_defined_bits() {
+    let mut words = [
+        0x7e04_02ff,
+        0x3f80_1234,
+        0x7e06_02ff,
+        0x4000_4040,
+        0x7e04_02f9,
+        0x0004_1503,
+        0x7e08_02f9,
+        0x0004_0503,
+        0xbe87_03f2,
+        0xbe86_0385,
+        0x0608_08f9,
+        0x0686_0607,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffb,
+        0xf800_180f,
+        0x0304_0202,
+        0xbf81_0000,
+    ];
+    check("sdwa", compile(&words, 0).expect("structured SDWA"));
+    for (index, bad, reason) in [
+        (7, 0x0004_1503, "undefined SDWA preserve"),
+        (7, 0x0004_1d03, "SDWA modifiers"),
+        (7, 0x0007_0503, "SDWA modifiers"),
+        (11, 0x0686_0608, "undefined or wave-dependent operand"),
+        (11, 0x0686_06ff, "SDWA scalar"),
+        (11, 0x0686_4607, "SDWA modifiers"),
+    ] {
+        let old = std::mem::replace(&mut words[index], bad);
+        let error = compile(&words, 0).unwrap_err();
+        assert!(error.contains(reason), "{error}");
+        words[index] = old;
+    }
+    let mut bypass = words.to_vec();
+    bypass.splice(0..0, [0xbf06_8080, 0xbf85_0002]);
+    let error = compile(&bypass, 0).unwrap_err();
+    assert!(error.contains("undefined SDWA preserve"), "{error}");
+    let mut masked = words.to_vec();
+    masked.insert(6, 0xbefe_0408);
+    masked.splice(4..4, [0xbe88_047e, 0x7c28_0702]);
+    check("sdwa_masked", compile(&masked, 0).unwrap());
+    masked[6] = 0x7e08_02f9;
+    let error = compile(&masked, 0).unwrap_err();
+    assert!(error.contains("undefined SDWA preserve"), "{error}");
+}
+
+#[test]
 fn uniform_pretest_and_nonzero_limit() {
     for (name, count) in [("zero", 0), ("one", 1), ("many", 17)] {
         let words = [

@@ -3,6 +3,8 @@ use crate::Inst;
 use crate::regions::Plan;
 use std::collections::BTreeSet;
 
+mod sdwa;
+
 pub(super) fn screen(graph: &Graph) -> Res<()> {
     for node in &graph.nodes {
         let i = &node.inst;
@@ -150,6 +152,9 @@ impl Facts {
         let d = w >> 16 & 127;
         if self.exported && name != "S_ENDPGM" {
             return Err(stop("instruction after DONE"));
+        }
+        if i.encoding().name.contains("SDWA") {
+            return self.sdwa(i, options);
         }
         match name {
             "S_ENDPGM" if self.pending != 0 => return Err(stop("pending scalar at exit")),
