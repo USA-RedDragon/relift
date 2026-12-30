@@ -148,7 +148,6 @@ fn table(
 /// Only register moves and paired conversions; no initial VGPRs
 /// or lane masks. Retain the float mode in the key.
 fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<u32, String> {
-    const MRT: u32 = 512;
     let [body @ .., end] = program else {
         return Err("missing export".into());
     };
@@ -159,9 +158,21 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
 
     let split = body.len().checked_sub(count).ok_or("missing export")?;
     let (moves, exports) = body.split_at(split);
-    if count > 1 {
+    export_tail(exports, colour, || {
+        defined_moves(moves, users, colour, wide)
+    })
+}
+
+fn export_tail(
+    exports: &[Inst],
+    colour: u32,
+    definitions: impl FnOnce() -> Result<(u32, [bool; 256]), String>,
+) -> Result<u32, String> {
+    const MRT: u32 = 512;
+    let count = exports.len();
+    if colour > 15 {
         let channels = pixel::mrt_exports(exports, colour)?;
-        let (flags, defined) = defined_moves(moves, users, colour, wide)?;
+        let (flags, defined) = definitions()?;
         for (index, export) in exports.iter().enumerate() {
             let mask = channels >> (4 * index) & 15;
             for c in 0..if mask == 15 { 2 } else { 1 } {
@@ -171,6 +182,9 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
             }
         }
         return Ok(flags | MRT);
+    }
+    if count != 1 {
+        return Err("expected one MRT0 export".into());
     }
     let ar_xy = colour == 3 && exports[0].field("EN") == Some(3);
     const AR_TO_RG: u32 = 32;
@@ -183,7 +197,7 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
         _ => return Err("SPI_SHADER_COL_FORMAT".into()),
     };
     let packed = matches!(colour, 4..=8);
-    let (flags, defined) = defined_moves(moves, users, colour, wide)?;
+    let (flags, defined) = definitions()?;
     for (index, export) in exports.iter().enumerate() {
         if export.name() != "EXP"
             || export.field("TGT") != Some(index as u32)

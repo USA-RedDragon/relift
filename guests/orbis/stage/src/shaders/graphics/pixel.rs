@@ -420,10 +420,16 @@ pub(super) fn fallback(
         }
         return Err(reason);
     }
-    if users > 32 || inputs != 2 || !matches!(colour, 4 | 9) || mode != 0xc0000 {
-        return Err("pixel branch requires center inputs, MRT0 ABGR32 or FP16 and mode c0".into());
+    if users > 32 || inputs & !0xf02 != 0 || mode != 0xc0000 {
+        return Err(
+            "pixel branch requires at most 32 users, center or position inputs and mode c0".into(),
+        );
     }
-    prove(program, users, colour, false)
+    let flags = prove(program, users, colour, false)?;
+    if inputs != 2 && flags & 4 == 0 {
+        return Err("pixel branch requires dead launch inputs outside center".into());
+    }
+    Ok(flags)
 }
 
 /// Straight-line center sampling: both coordinate channels originate in
@@ -738,6 +744,29 @@ pub(super) fn prove(
                         *v = Value::Ready;
                     }
                 }
+            }
+            "EXP" if !guarded && !matches!(colour, 4 | 9) => {
+                let Some((end, exports)) = program[k..].split_last() else {
+                    return Err("missing export".into());
+                };
+                if end.name() != "S_ENDPGM" {
+                    return Err("missing S_ENDPGM".into());
+                }
+                let extra = super::export_tail(exports, colour, || {
+                    Ok((
+                        0,
+                        state
+                            .values
+                            .map(|v| matches!(v, Value::Ready | Value::Center(_) | Value::Packed)),
+                    ))
+                })?;
+                if perspective && extra != 0 {
+                    return Err("pixel branch MRT or AR remap requires no live inputs".into());
+                }
+                flags |= extra;
+                state.exported = true;
+                edge(program.len() - 1, state)?;
+                continue;
             }
             "EXP" if colour == 4 && i.raw[0] == 0xf8001c0f => {
                 for reg in &i.raw[1].to_le_bytes()[..2] {

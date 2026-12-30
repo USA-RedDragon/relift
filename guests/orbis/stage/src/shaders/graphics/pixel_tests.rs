@@ -506,7 +506,7 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
     ];
     assert_eq!(
         refusal(&program, 33),
-        "pixel branch requires center inputs, MRT0 ABGR32 or FP16 and mode c0"
+        "pixel branch requires at most 32 users, center or position inputs and mode c0"
     );
     assert_eq!(refusal(&program[..5], 4), "pixel fallthrough past end");
     for (index, word, reason) in [
@@ -528,6 +528,129 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
 const DIAMOND: [u32; 8] = [
     0xbf070080, 0xbf840002, 0x7e000201, 0xbf820001, 0x7e000202, 0xf800180f, 0, 0xbf810000,
 ];
+
+#[test]
+fn branch_exports_require_each_enabled_source_on_every_edge() {
+    for (fmt, exp, extra) in [
+        (1, 0xf8001801, 0),
+        (2, 0xf8001803, 0),
+        (3, 0xf8001809, 0),
+        (3, 0xf8001803, 32),
+        (5, 0xf8001c0f, 0),
+        (7, 0xf8001c0f, 0),
+        (8, 0xf8001c0f, 0),
+    ] {
+        let mut words = DIAMOND;
+        words[5] = exp;
+        let rows = catalog(&words, fmt, 2, 2, 4).unwrap();
+        assert_eq!(
+            rows.entries.first_key_value().unwrap().0.requirements,
+            4 | extra
+        );
+        words[4] = 0x7e020202;
+        assert_eq!(
+            catalog(&words, fmt, 2, 2, 4).err().as_deref(),
+            Some("EXP reads an undefined VGPR")
+        );
+        words[4] = DIAMOND[4];
+        words[5] ^= 1024;
+        assert!(catalog(&words, fmt, 2, 2, 4).is_err());
+    }
+}
+
+#[test]
+fn branch_exports_require_a_complete_mixed_tail() {
+    let mut words = DIAMOND[..5].to_vec();
+    words.extend([
+        0x7e020203, 0xf800140f, 0x0101, 0xf8000413, 1, 0xf8000821, 0, 0xbf810000,
+    ]);
+    let rows = catalog(&words, 0x144, 2, 2, 4).unwrap();
+    assert_eq!(
+        rows.entries.first_key_value().unwrap().0.requirements,
+        4 | 512
+    );
+    assert_eq!(rows.shader_masks.values().next(), Some(&0x13f));
+    for (index, value, reason) in [
+        (4, 0x7e020202, "EXP reads an undefined VGPR"),
+        (3, 0xbf820004, "MRT export count"),
+        (
+            8,
+            0xf8001413,
+            "expected consecutive MRT exports with VM first and DONE last",
+        ),
+        (7, 0x0201, "EXP reads an undefined VGPR"),
+        (10, 0xf8000823, "EXP channel mask"),
+    ] {
+        let old = std::mem::replace(&mut words[index], value);
+        assert_eq!(
+            catalog(&words, 0x144, 2, 2, 4).err().as_deref(),
+            Some(reason)
+        );
+        words[index] = old;
+    }
+}
+
+#[test]
+fn branch_exports_ignore_only_dead_launch_inputs() {
+    let mut words = DIAMOND[..5].to_vec();
+    words.extend([0xf800140f, 0, 0xf8000c1f, 0, 0xbf810000]);
+    for inputs in [0, 2, 0x302, 0x702, 0xf02] {
+        let rows =
+            catalog_inputs(&words, 0x44, [inputs, inputs, 10, 0x2c0000, 1 << 24, 0]).unwrap();
+        let key = rows.entries.first_key_value().unwrap().0;
+        assert_eq!((key.inputs, key.requirements), (inputs, 4 | 512));
+    }
+    for inputs in [1, 0x10002] {
+        assert!(catalog(&words, 0x44, inputs, inputs, 4).is_err());
+    }
+    words[4] = 0x7e000302;
+    assert_eq!(
+        catalog(&words, 0x44, 0xf02, 0xf02, 4).err().as_deref(),
+        Some("pixel undefined VGPR on incoming edge")
+    );
+}
+
+#[test]
+fn branch_exports_reject_interpolated_mrt_and_ar_remaps() {
+    let mut words = vec![0xbefc0304, 0xc8080000, 0xc8090001, DIAMOND[0], 0xbf840000];
+    for (fmt, tail) in [
+        (
+            0x44,
+            &[0xf800140f, 0x0202, 0xf8000c1f, 0x0202, 0xbf810000][..],
+        ),
+        (3, &[0xf8001803, 0x0202, 0xbf810000]),
+    ] {
+        words.truncate(5);
+        words.extend_from_slice(tail);
+        assert_eq!(
+            catalog(&words, fmt, 2, 2, 4).err().as_deref(),
+            Some("pixel branch MRT or AR remap requires no live inputs")
+        );
+    }
+}
+
+fn branch_mixed_pixels(taken: bool) -> Catalog {
+    let (cmp, left, right) = if taken {
+        (0xbf078080, 0x3f000000, 0x3e800000)
+    } else {
+        (0xbf078180, 0x3e800000, 0x3f000000)
+    };
+    let words = [
+        cmp, 0xbf840003, 0x7e0402ff, left, 0xbf820002, 0x7e0402ff, right, 0x7e0002ff, 0x38003c00,
+        0x7e0202ff, 0x3c003400, 0xf800140f, 0x0100, 0xf8000413, 1, 0xf8000821, 2, 0xbf810000,
+    ];
+    catalog_inputs(&words, 0x144, [0xf02, 0xf02, 10, 0x2c0000, 1 << 24, 0]).unwrap()
+}
+
+#[test]
+fn branch_exports_emit_mixed_targets_for_both_scc_paths() {
+    for taken in [false, true] {
+        let mut data = String::new();
+        branch_mixed_pixels(taken).emit(&mut data).unwrap();
+        assert!(data.contains(".ps_input_addr = 0xf02"));
+        assert!(data.contains(".requirements = 516, .shader_mask = 319u"));
+    }
+}
 
 #[test]
 fn pixel_fallback_joins_both_uniform_paths() {
