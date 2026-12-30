@@ -811,14 +811,40 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "V_INTERP_P1_F32");
         let discard = program.iter().any(|i| i.name() == "S_QUADMASK_B64")
             && program.iter().any(|i| i.name() == "IMAGE_SAMPLE");
-        if back_edges
+        let discard_loop = back_edges
             && (discard
                 || relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
                 || program
                     .iter()
-                    .any(|i| i.name() == "EXP" && i.field("TGT") == Some(9)))
-        {
-            return Err("pixel loop with discard".into());
+                    .any(|i| i.name() == "EXP" && i.field("TGT") == Some(9)));
+        if discard_loop {
+            use relift_gpu_amdgpu::cfg::{Graph, WaveSize, progress};
+            if !relift_gpu_amdgpu::lower::pixel_discard_candidate(&program) {
+                return Err("pixel loop with discard".into());
+            }
+            let wave = if ctx.get(&0x1b6).ok_or("SPI_PS_IN_CONTROL")? & 0x8000 != 0 {
+                WaveSize::Wave32
+            } else {
+                WaveSize::Wave64
+            };
+            let graph = Graph::decode_fragment(super::OrdinaryLaunch, &code)
+                .map_err(|_| "pixel discard loop graph")?;
+            progress::prove(&graph, wave).map_err(|_| "pixel discard loop progress unproved")?;
+            if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+                return Err("pixel discard loop needs guarded scalar snapshot".into());
+            }
+            if inputs != 0
+                || ctx.get(&0x1b3) != Some(&0)
+                || ctx[&0x1b6] & !0x8000 != 0
+                || ctx.get(&0x1c5) != Some(&9)
+                || ctx.get(&0x1b8).is_none_or(|b| b & !(1 << 24) != 0)
+                || sh.get(&10).is_none_or(|m| m & 0x8ff000 != 0xc0000)
+                || program
+                    .iter()
+                    .any(|i| i.name().starts_with("IMAGE_") || i.encoding().name == "ENC_VINTRP")
+            {
+                return Err("pixel discard loop input or image linkage".into());
+            }
         }
         let ena = *ctx.get(&0x1b3).ok_or("SPI_PS_INPUT_ENA")?;
         let guarded = quad_join && !discard;
@@ -988,7 +1014,7 @@ impl Catalog {
             return Ok(());
         }
 
-        let loop_flags = if back_edges {
+        let loop_flags = if back_edges && !discard_loop {
             let flags = pixel::loops::validate(&program, users, colour)?;
             if mode != 0xc0000 || users > 32 || flat || !matches!(colour, 4 | 9) {
                 return Err("pixel loop format or register mode".into());

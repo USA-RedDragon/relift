@@ -330,7 +330,7 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
     if pixel && pixel_retirement(p).is_some() {
         return Some(());
     }
-    prove_impl(p, wide, pixel, None, None)
+    prove_impl(p, wide, pixel, None, None, None)
 }
 
 pub(super) fn prove_discard(
@@ -340,8 +340,16 @@ pub(super) fn prove_discard(
     users: u32,
     snapshot: bool,
     conditional: Option<&super::DiscardSnapshotGuard>,
+    retirement_exit: Option<usize>,
 ) -> Option<()> {
-    prove_impl(p, wide, true, Some((null, users, snapshot)), conditional)
+    prove_impl(
+        p,
+        wide,
+        true,
+        Some((null, users, snapshot)),
+        conditional,
+        retirement_exit,
+    )
 }
 
 fn prove_impl(
@@ -350,6 +358,7 @@ fn prove_impl(
     pixel: bool,
     discard: Option<(usize, u32, bool)>,
     conditional: Option<&super::DiscardSnapshotGuard>,
+    retirement_exit: Option<usize>,
 ) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
@@ -426,6 +435,12 @@ fn prove_impl(
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
                 let join = starts.binary_search(&target).ok()?;
+                if retirement_exit == Some(k) {
+                    (state.masks & (1 << EXEC_LO) != 0).then_some(())?;
+                    edge(join, state)?;
+                    edge(k + 1, state)?;
+                    continue;
+                }
                 let body = p.get(k + 1..join)?;
                 if body.is_empty()
                     || !body.iter().all(|i| {

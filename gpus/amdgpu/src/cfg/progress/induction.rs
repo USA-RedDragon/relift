@@ -6,6 +6,30 @@ pub(super) struct Counter {
     pub step: i64,
 }
 
+impl Counter {
+    /// With a unit increment and a strict pre-step lane test, no lane
+    /// can survive the maximum, even if the vector limit changes.
+    pub(super) fn domain_visits(self, signed: bool) -> Bound {
+        let max = if signed { i32::MAX as u32 } else { u32::MAX };
+        Bound::Constant(u64::from(max.wrapping_sub(self.start)) + 1)
+    }
+}
+
+pub(super) fn strict_lane_test(i: &Inst, reg: usize) -> bool {
+    match i.encoding().name {
+        "ENC_VOPC" => {
+            matches!(i.name(), "V_CMPX_LT_U32" | "V_CMPX_LT_I32")
+                && i.field("SRC0") == Some(reg as u32)
+        }
+        "VOPC_VOP_SDWA_SDST_ENC" => {
+            i.name() == "V_CMPX_LT_U32"
+                && i.raw[1] & 0xffff_80ff == 0x8686_0000 | reg as u32
+                && i.field("VSRC1").is_some_and(|s| s < VCC as u32)
+        }
+        _ => false,
+    }
+}
+
 enum Limit {
     Fixed(u32),
     Load(usize, u8),

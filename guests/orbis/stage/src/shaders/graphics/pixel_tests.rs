@@ -264,6 +264,64 @@ fn cdbgsys_pixel_preserves_interpolation() {
     assert!(debug.entries.values().eq(plain.entries.values()));
 }
 
+fn discard_loop_words() -> Vec<u32> {
+    vec![
+        0x7e08_02f2,
+        0x7e0a_0280,
+        0x7e0e_0280,
+        0xbe86_03c1,
+        0xbe88_03c4,
+        0xbe8a_037e,
+        0x7da2_0cf9,
+        0x8686_0008,
+        0x7c22_08f0,
+        0xbf88_0005,
+        0x060a_0af0,
+        0x7c02_0af0,
+        0x8a0a_6a0a,
+        0x8108_8108,
+        0xbf82_fff7,
+        0xbefe_030a,
+        0xbf88_0003,
+        0xf800_180f,
+        0x0407_0704,
+        0xbf81_0000,
+        0xf800_1890,
+        0,
+        0xbf81_0000,
+    ]
+}
+
+#[test]
+fn pixel_discard_loop_end() {
+    let words = discard_loop_words();
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 0, 0xc0000, 0, 0x8000]);
+    let rows = build(&words).unwrap();
+    for reset in [0xc1, 0xc2] {
+        let mut short = words.clone();
+        short[4] = 0xbe88_0300 | reset;
+        build(&short).unwrap();
+    }
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.code, words);
+    assert_eq!(key.requirements, 4 | 16384);
+    let merge = spv.iter().position(|&w| w == 0x0004_00f6).unwrap();
+    let kill = spv.iter().position(|&w| w == 0x0001_00fc).unwrap();
+    assert!(merge < kill);
+    for (index, bad) in [
+        (4, 0xbe88_0380),
+        (7, 0x8606_0008),
+        (9, 0xbf89_0005),
+        (12, 0x8a0a_6a7e),
+        (13, 0x8108_8208),
+        (15, 0xbefe_030b),
+    ] {
+        let mut changed = words.clone();
+        changed[index] = bad;
+        assert!(build(&changed).is_err());
+    }
+}
+
 #[test]
 fn exact_alpha_test_is_cataloged_as_discard() {
     let words = [

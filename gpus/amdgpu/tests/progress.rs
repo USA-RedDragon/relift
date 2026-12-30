@@ -20,6 +20,44 @@ fn rejected(words: &[u32]) {
 }
 
 #[test]
+fn exec_exit_with_lane_predicate() {
+    let mut words = [
+        0xbe88_0380,
+        0x7da2_04f9,
+        0x8686_0008,
+        0x7c22_06f0,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fffa,
+        0xbf81_0000,
+    ];
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        for (reset, bound) in [(0xc1, 1), (0xc4, 4), (0x80, 1u64 << 32)] {
+            words[0] = 0xbe88_0300 | reset;
+            assert_eq!(
+                prove(&graph(&words), wave).unwrap()[&1],
+                Bound::Constant(bound)
+            );
+        }
+    }
+    for (index, bad) in [
+        (2, 0x8606_0008),
+        (2, 0x8686_0009),
+        (2, 0x8684_0008),
+        (2, 0x8696_0008),
+        (2, 0x8486_0008),
+        (2, 0x8686_8008),
+        (3, 0xbefe_03c1),
+        (4, 0xbf89_0002),
+        (5, 0x8108_8208),
+    ] {
+        let mut changed = words;
+        changed[index] = bad;
+        rejected(&changed);
+    }
+}
+
+#[test]
 fn nand_to_an_unrelated_scalar_preserves_mask_progress() {
     let mut code = [
         0xbe8c037e, 0x7e140502, 0x7da4040a, 0x8c108181, 0x8a0c7e0c, 0xbefe030c, 0xbf85fffa,
@@ -374,5 +412,46 @@ fn sdwa_selects_the_saved_destination_by_wave_width() {
         code[1] = 0x7da40ef9;
         code[2] = 0x06060001;
         assert!(prove(&graph(&code), wave).is_err());
+    }
+}
+
+#[test]
+fn strict_lane_limit_exhausts_the_scalar_domain() {
+    let mut words = [
+        0xbe88_03c1,
+        0x7da2_0408,
+        0x7c22_06f0,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fffb,
+        0xbf81_0000,
+    ];
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        for (init, visits) in [(0xc1, 1), (0xd0, 16), (0x80, 1u64 << 32)] {
+            words[0] = 0xbe88_0300 | init;
+            assert_eq!(
+                prove(&graph(&words), wave).unwrap()[&1],
+                Bound::Constant(visits)
+            );
+        }
+        words[1] = 0x7d22_0408;
+        assert_eq!(
+            prove(&graph(&words), wave).unwrap()[&1],
+            Bound::Constant(1u64 << 31)
+        );
+        words[1] = 0x7da2_0408;
+    }
+    for (slot, bad) in [
+        (1, 0x7da2_0409),
+        (1, 0x7da6_0408),
+        (2, 0xbefe_04c1),
+        (3, 0xbf89_0002),
+        (4, 0x8108_8208),
+        (4, 0x8109_8109),
+        (4, 0xbf80_0000),
+    ] {
+        let mut changed = words;
+        changed[slot] = bad;
+        rejected(&changed);
     }
 }

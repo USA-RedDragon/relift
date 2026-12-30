@@ -567,12 +567,15 @@ fn sample_clz(t: &mut Tx, i: &Inst) -> Res<()> {
     })
 }
 
+mod retirement;
+
 struct Plan<'a> {
     body: &'a [Inst],
     exports: &'a [Inst],
     layout: Layout<'a>,
     null: usize,
     guard: Option<DiscardSnapshotGuard>,
+    retirement: Option<retirement::Retirement>,
 }
 
 impl<'a> Plan<'a> {
@@ -635,6 +638,7 @@ impl<'a> Plan<'a> {
         let layout = Layout::new(p)
             .ok_or_else(|| LowerError::Unsupported("pixel discard: layout".into()))?;
         let plan = Self {
+            retirement: retirement::Retirement::prove(p, body, &layout, options)?,
             body,
             exports,
             layout,
@@ -653,6 +657,7 @@ impl<'a> Plan<'a> {
             options.user_sgprs,
             snapshot,
             plan.guard.as_ref(),
+            plan.retirement.map(|r| r.exit),
         )
         .ok_or_else(|| {
             let reason = if plan.guard.is_some() {
@@ -830,6 +835,22 @@ impl<'a> Plan<'a> {
                 for (reg, prior) in defined.iter_mut().zip(prior) {
                     *reg &= prior;
                 }
+            }
+            if let Some(r) = self.retirement.filter(|r| (r.head..=r.latch).contains(&k)) {
+                if whole || coverage & (1 << r.saved) == 0 || regions.len() != 1 {
+                    return stop("discard loop coverage");
+                }
+                if i.name().starts_with("V_") {
+                    if i.field("VDST").is_some_and(|v| !defined[v as usize]) {
+                        return stop("discard loop undefined inactive destination");
+                    }
+                    check_vector(i, &mut defined, ancillary)?;
+                }
+                if i.name() == andn {
+                    narrowed = true;
+                    coverage = 1 << r.saved;
+                }
+                continue;
             }
             let scatter = i.encoding().name;
             let source = i.field("SSRC0").unwrap_or(255);
@@ -1251,6 +1272,11 @@ impl<'a> Plan<'a> {
     ) -> Res<()> {
         let mut k = start;
         while k < end {
+            if let Some(r) = self.retirement.filter(|r| r.head == k) {
+                r.emit(t, self.body)?;
+                k = r.latch + 1;
+                continue;
+            }
             let i = &self.body[k];
             if i.encoding().name == "ENC_SMEM"
                 && let Some((binding, offset)) = shadow.as_mut()

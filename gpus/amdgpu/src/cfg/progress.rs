@@ -75,6 +75,7 @@ enum Value {
     Unknown,
     Input,
     First(u8),
+    BelowMax(bool),
     Group,
     Next,
 }
@@ -230,6 +231,12 @@ impl Region<'_> {
                     }
                     facts.updated = true;
                     out = Some((reg, Next));
+                } else if i.name().starts_with("V_CMPX_") {
+                    if !facts.updated && counter.step == 1 && induction::strict_lane_test(i, reg) {
+                        out = Some((EXEC, BelowMax(i.name() == "V_CMPX_LT_I32")));
+                    } else if let BelowMax(signed) = facts.regs[EXEC] {
+                        out = Some((EXEC, BelowMax(signed)));
+                    }
                 } else if i.name() == "S_MOV_B32" {
                     out = copy(i, &facts).filter(|(d, _)| *d < VCC);
                 } else if i.name().starts_with("S_CMP_") {
@@ -237,6 +244,10 @@ impl Region<'_> {
                 }
             } else {
                 out = self.mask(i, &mut facts)?;
+            }
+            if counter.is_some() && self.wave == WaveSize::Wave64 && writes & (1 << (EXEC + 1)) != 0
+            {
+                facts.regs[EXEC] = Unknown;
             }
             let wide = counter.is_none() && self.wave == WaveSize::Wave64;
             let before = facts.regs[reg];
@@ -263,6 +274,13 @@ impl Region<'_> {
                 let mut next = facts;
                 let taken = edge == 0;
                 match i.name() {
+                    "S_CBRANCH_EXECNZ" | "S_CBRANCH_EXECZ"
+                        if taken == (i.name() == "S_CBRANCH_EXECNZ")
+                            && let Some(counter) = counter
+                            && let BelowMax(signed) = facts.regs[EXEC] =>
+                    {
+                        next.guard = Some(counter.domain_visits(signed));
+                    }
                     "S_CBRANCH_SCC1" | "S_CBRANCH_SCC0" => {
                         if let Some((truth, bound)) = facts.scc
                             && truth == (taken == (i.name() == "S_CBRANCH_SCC1"))
