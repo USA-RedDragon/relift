@@ -8,6 +8,11 @@ const CALL: u16 = 57;
 const RETURN_VALUE: u16 = 254;
 
 impl Tx {
+    pub(super) fn sampled_sqrt_bits(&mut self, bits: u32) -> u32 {
+        let id = *self.sqrt_fn.get_or_insert_with(|| self.m.id());
+        self.m.emit(CALL, self.u32t, &[id, bits])
+    }
+
     pub(super) fn sqrt(&mut self, i: &Inst) -> Res<()> {
         let plain = i.encoding().name == "ENC_VOP1" && i.field("SRC0").is_some_and(|s| s >= 256);
         let scaled = i.encoding().name == "VOP1_VOP_SDWA" && i.raw[1] & 0xffffff00 == 0x00164600;

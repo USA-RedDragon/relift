@@ -2165,6 +2165,7 @@ Each of the 229 partial opcodes appears once. The letters list requirements that
 - The sampled interpolation proof admits a lone P2_F16 result only for the exact half read by V_FMA_MIX_F32 or V_CVT_F32_F16. Unknown selections, pending writes, missing halves at a join and a repeated full-word operand remain refused.
 
 - Sampled VOP1 TRUNC, CEIL, RNDNE, FLOOR and RCP F32 use only checked sources (RDNA 2 §12.8, opcodes 33–36, 42); VOP3 unary output modifiers remain refused. V_CVT_F32_F16 (11) reads the low half in compact form or OP_SEL[0] in VOP3; FLOAT_MODE 0xc0 preserves input FP16 denormals. No V_SIN_F32 approximation.
+- Sampled VOP1 SDWA (RDNA 2 §§6.2.1, 6.8, 12.8, table 88) uses DWORD FP32 for FRACT, TRUNC, CEIL, RNDNE, FLOOR, EXP, LOG, RCP, RSQ and SQRT; CVT_F32_F16 selects either defined word. ABS precedes NEG at source width. Byte selects, SEXT, partial outputs, DST_U, CLAMP, OMOD and inline half constants remain refused.
 
 - Sampled SDWA output modifiers cover RDNA 2 §12.7 ADD, SUB, SUBREV, MUL, MIN and MAX F32 (3–5, 8, 15–16). Only DWORD operands and destination, no SEXT or unused-bit controls, floating ABS/NEG, IEEE off and no output denormals; CLAMP needs the draw key. Other encodings retain their existing checks.
 

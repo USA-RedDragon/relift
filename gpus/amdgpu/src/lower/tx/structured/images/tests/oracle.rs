@@ -34,7 +34,9 @@ fn coefficients() -> Vec<u8> {
 fn evaluate(code: &[u32], a: u32, b: u32, table: &[u8]) -> u32 {
     let i = Isa::Ps5.decode(code).unwrap();
     assert_eq!(i.words(), code.len());
-    assert_eq!(arithmetic(&i).unwrap().0, 2);
+    if i.encoding().name != "VOP1_VOP_SDWA" {
+        assert_eq!(arithmetic(&i).unwrap().0, 2);
+    }
     let mut opt = Options::graphics(Stage::Pixel, 2, 2);
     opt.float_mode = 0xc0;
     opt.ieee = false;
@@ -100,6 +102,8 @@ fn evaluate(code: &[u32], a: u32, b: u32, table: &[u8]) -> u32 {
     runner.main();
     runner.mem.read(0x80000, 4) as u32
 }
+
+mod unary_sdwa;
 
 #[test]
 fn sampled_arithmetic_exact_words() {

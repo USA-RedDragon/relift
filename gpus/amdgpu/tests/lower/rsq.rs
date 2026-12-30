@@ -194,6 +194,16 @@ fn sqrt_wave(code: Vec<u32>, cases: &[(u32, u32)], mutations: &[u32]) {
     let spv = lower(code.clone(), &o).unwrap();
     spirv_val(&spv);
     assert_eq!(run(&spv, &input, false), expected);
+    if code.len() == 2
+        && let Some(dir) = std::env::var_os("RELIFT_IMAGE_SPV")
+    {
+        let bytes = spv
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
+        relift_cache::write_if_changed(&std::path::Path::new(&dir).join("scaled-sqrt.spv"), &bytes)
+            .unwrap();
+    }
     if code.len() == 1 {
         let copy = lower(vop1(1, 4, v(2)), &o).unwrap();
         let mut repeated = code.clone();

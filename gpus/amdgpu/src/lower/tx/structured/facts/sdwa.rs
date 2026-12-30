@@ -17,6 +17,19 @@ impl Facts {
         let dst = (w >> 17 & 255) as usize;
         let source = b & 255;
         let second = w >> 9 & 255;
+        if options.combined_sampler && crate::lower::valu::sampled_sdwa::unary(i) {
+            let src = crate::lower::valu::sampled_sdwa::source(i)?;
+            if src >= 256 && i.op().opcode == 11 {
+                let v = (src - 256) as usize;
+                self.vm.check(v)?;
+                if !self.vector[v] && self.halves[v] & (1 << (b >> 16 & 1)) == 0 {
+                    return Err(stop("undefined SDWA half"));
+                }
+            } else {
+                self.source(src)?;
+            }
+            return self.write_vector(dst, options);
+        }
         if i.encoding().name == "VOP1_VOP_SDWA" && name == "V_MOV_B32" {
             let sel = b >> 8 & 7;
             let unused = b >> 11 & 3;

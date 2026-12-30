@@ -1645,6 +1645,17 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if self.combined_sampler
+            && self.stage == super::Stage::Pixel
+            && self.projected_masks
+            && self.snapshot_rcp
+            && self.half_mode == 0xc0
+            && self.flush
+            && !self.ieee
+            && sampled_sdwa::unary(i)
+        {
+            return self.sampled_unary(i);
+        }
         if i.name() == "V_FRACT_F32" {
             self.check_fract(i)?;
         }

@@ -30,6 +30,9 @@ fn sampled_partial_interpolation_matches_each_consumer_half() {
         let mix = |sel: u32| [0xcc20_0002 | sel << 11, 0x1c0a_1902];
         run(&mix(h * 3)).expect("MIX reads exactly the interpolated half");
         run(&[0xd58b_0002 | h << 11, 0x10c]).expect("VOP3 expands that half");
+        let expand = |half: u32| [0x7e04_16f9, 0x0004_060c | half << 16];
+        run(&expand(h)).expect("SDWA expands the defined half");
+        assert!(run(&expand(1 - h)).is_err());
         assert_eq!(run(&[0x7e04_170c]).is_ok(), h == 0);
         assert!(run(&mix((1 - h) * 3)).is_err());
         assert!(run(&[0x7e04_030c]).is_err());
