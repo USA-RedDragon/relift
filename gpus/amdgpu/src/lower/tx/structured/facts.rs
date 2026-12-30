@@ -363,7 +363,11 @@ impl Facts {
                     || !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
                 {
-                    return Err(stop("requires full center interpolation"));
+                    return Err(stop(if options.combined_sampler {
+                        "requires full center interpolation"
+                    } else {
+                        "requires full center PARAM0 interpolation"
+                    }));
                 }
                 if first {
                     if dst == 0
