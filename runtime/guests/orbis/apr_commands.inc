@@ -140,14 +140,21 @@ static void apr_commit(const char *api, uint64_t obj, uint64_t buf, uint32_t cap
         apr_field(api, completion, error);
 }
 
-static void apr_decode_writes(const char *api, const uint32_t *words, uint32_t used, uint32_t count)
+static void apr_decode_writes(const char *api, uint64_t buf, uint32_t used, uint32_t count)
 {
-    uint32_t pos = 0;
+    uint32_t words[0x1000 / 4], pos = 0, start = 0, end = 0;
     for (uint32_t i = 0; i < count; ++i) {
         if (used - pos < 8)
             apr_field(api, i, "write length");
-        const uint32_t tag = ampr_u32(words[pos / 4]), op = tag & 0xcfffu;
-        const uint64_t addr = ((uint64_t)(tag >> 16) << 32) | ampr_u32(words[pos / 4 + 1]);
+        if (end - pos < 12) {
+            start = pos;
+            end = used - pos > sizeof words ? pos + sizeof words : used;
+            if (!rl_orbis_read(buf + start, words, end - start))
+                apr_field(api, i, "buffer storage");
+        }
+        const uint32_t *record = words + (pos - start) / 4;
+        const uint32_t tag = ampr_u32(record[0]), op = tag & 0xcfffu;
+        const uint64_t addr = ((uint64_t)(tag >> 16) << 32) | ampr_u32(record[1]);
         if (op != 0x0105 && op != 0x4205)
             apr_field(api, i, "opcode");
         if (!addr || (addr & 7))
@@ -156,7 +163,7 @@ static void apr_decode_writes(const char *api, const uint32_t *words, uint32_t u
         if (op == 0x4205) {
             if (used - pos < 4)
                 apr_field(api, i, "wide length");
-            uint64_t value = ((uint64_t)ampr_u32(words[pos / 4]) << 2) | ((tag >> 12) & 3);
+            uint64_t value = ((uint64_t)ampr_u32(record[2]) << 2) | ((tag >> 12) & 3);
             if (value < 0x10000000 || value >= 0xf0000000)
                 apr_field(api, i, "wide value");
             pos += 4;
@@ -170,7 +177,6 @@ static apr_chain apr_decode(const char *api, uint64_t obj, ampr_object state)
 {
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity), used = ampr_u32(state.used), count = ampr_u32(state.count);
-    uint32_t words[0x1000 / 4];
     const uint32_t read_bytes = apr_read_bytes(cap);
     if (state.unknown)
         apr_field(api, 0, "object flags");
@@ -184,9 +190,9 @@ static apr_chain apr_decode(const char *api, uint64_t obj, ampr_object state)
     if ((buf & 3) || overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_R) || !rl_orbis_read(buf, &tag, 4))
         apr_field(api, 0, "buffer storage");
     if (ampr_u32(tag) != APR_READ_TAG) {
-        if (used > sizeof words || !rl_orbis_read(buf, words, used))
+        if (used > 0x1000)
             apr_field(api, 0, "buffer storage");
-        apr_decode_writes(api, words, used, count);
+        apr_decode_writes(api, buf, used, count);
         apr_field(api, 0, "native write submit not established");
     }
     apr_chain chain = {0};

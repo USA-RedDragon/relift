@@ -487,6 +487,48 @@ TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
 #endif
 
 #ifndef _WIN32
+static int apr_long_append(void *arg)
+{
+    const unsigned mode = *(const unsigned *)arg;
+    if (!mode && unsetenv("RELIFT_ORBIS_ASSUME"))
+        return 91;
+    if (mode == 1)
+        rl_st32(rl_orbis_mem(), APR_OBJ + 4, 4096);
+    if (mode == 2)
+        rl_st32(rl_orbis_mem(), APR_BUF + 4096, 0);
+    return (int)H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, DATA + 0x3010, 3, 0, 0, 0);
+}
+
+TEST(orbis_callgap_long_writes)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAmprCommandBufferSetBuffer,sceAmprCommandBufferWriteAddress_04_00,"
+                    "sceKernelAprSubmitCommandBuffer", 1), 0);
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 8192), 0);
+    const uint64_t dst = DATA + 0x3000;
+    for (unsigned i = 0; i < 511; ++i)
+        CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, dst, 1, 0, 0, 0), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, dst, 0x10000000, 0, 0, 0), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 4), 4100);
+    char out[4096];
+    unsigned valid = 3;
+    CHECK_EQ(in_child(apr_long_append, &valid, out, sizeof out), 0);
+    const char *const reasons[] = { "write cursor", "wide length", "wide value" };
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK_EQ(in_child(apr_long_append, &i, out, sizeof out), 70);
+        CHECK(strstr(out, reasons[i]) != NULL);
+    }
+    CHECK_EQ(apr_long_append(&valid), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 4), 4108);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 8), 513);
+    CHECK_EQ(rl_orbis_ld64(dst), 0);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1), 0);
+    CHECK_EQ(rl_orbis_ld64(dst), 0x10000000);
+    CHECK_EQ(rl_orbis_ld64(DATA + 0x3010), 3);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static int apr_first_copy(void *arg)
 {
     const unsigned mode = *(const unsigned *)arg;

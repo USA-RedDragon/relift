@@ -272,17 +272,19 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
         apr_field("sceAmprCommandBufferWriteAddress_04_00", count, "write overlap");
     if (used || count) {
         const char *api = "sceAmprCommandBufferWriteAddress_04_00";
-        uint32_t words[0x1000 / 4], tag;
-        if (!used || !count || count > used / 8 || (capacity > sizeof words && !apr_local_enabled(api)) ||
+        uint32_t tag;
+        if (!used || !count || count > used / 8 || (capacity > 0x1000 && !apr_local_enabled(api)) ||
             !apr_range(buf, used, RL_VM_R) || !rl_orbis_read(buf, &tag, 4))
             apr_field(api, 0, "write cursor");
+        if (used > 0x1000 && capacity > (64u << 20))
+            rl_orbis_stop("orbis-apr", "%s: used=%u capacity=%u count=%u", api, used, capacity, count);
+        uint32_t prefix = 0;
         if (ampr_u32(tag) == APR_READ_TAG) {
             const uint32_t read_bytes = apr_read_bytes(capacity);
             apr_read_record read = {0};
             if (!rl_orbis_local_control("sceKernelAprSubmitCommandBuffer") || !apr_capacity(capacity, read_bytes) ||
                 !apr_range(obj, 40, RL_VM_RW) || overlap(obj, 40, buf, capacity) || used < read_bytes ||
-                used - read_bytes > sizeof words || !rl_orbis_read(buf, &read, read_bytes) ||
-                !rl_orbis_read(buf + read_bytes, words, used - read_bytes))
+                !rl_orbis_read(buf, &read, read_bytes))
                 apr_field(api, count, "write shape");
             pthread_mutex_lock(&apr_mutex);
             const apr_binding *slot = apr_find(obj);
@@ -291,11 +293,12 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
             pthread_mutex_unlock(&apr_mutex);
             if (!bound || overlap(addr, 8, ampr_u64(read.dst), ampr_u64(read.len)) || overlap(addr, 8, obj, 40))
                 apr_field(api, count, "compact read binding or overlap");
-            apr_decode_writes(api, words, used - read_bytes, count - 1);
-        } else {
-            if (used > sizeof words || !rl_orbis_read(buf, words, used))
-                apr_field(api, 0, "write cursor");
-            apr_decode_writes(api, words, used, count);
+            prefix = read_bytes;
+        }
+        apr_decode_writes(api, buf + prefix, used - prefix, count - (prefix != 0));
+        if (used - prefix > 0x1000) {
+            static atomic_bool logged;
+            apr_local_warn(api, &logged, "inferred compact write list longer than 4096 bytes");
         }
     }
     if (capacity - used < bytes)
