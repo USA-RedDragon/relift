@@ -74,6 +74,10 @@ pub enum FetchError {
     Literal,
     SecondDynamic,
     Escape,
+    MoveForm,
+    MoveSource,
+    MoveDestination,
+    MoveDead,
     Unsupported,
     Wait,
     ConstantRoot,
@@ -563,6 +567,38 @@ impl Trace<'_> {
             if_false: 8,
         })
     }
+    fn retained_move(&self, at: usize) -> Result<()> {
+        let i = self.inst(at);
+        self.check_exec(at)?;
+        require(i.encoding().name == "ENC_VOP1", MoveForm)?;
+        let src = i.raw[0] & 511;
+        require(
+            matches!(src, 128..=208 | 240..=248)
+                || matches!(src, 261 | 264) && self.d.before(at, Vector(src as u8)) == Entry,
+            MoveSource,
+        )?;
+        let dst = (i.raw[0] >> 17) as u8;
+        require(dst != 0, MoveDestination)?;
+        let value = Write { node: at, word: 0 };
+        let live = self
+            .g
+            .nodes
+            .iter()
+            .enumerate()
+            .skip(at + 1)
+            .any(|(n, node)| {
+                let export = node.inst;
+                export.name() == "EXP"
+                    && self.d.before(n, Vector(dst)) == value
+                    && export.raw[1]
+                        .to_le_bytes()
+                        .iter()
+                        .enumerate()
+                        .any(|(c, &r)| r == dst && export.raw[0] & (1 << c) != 0)
+            });
+        require(live, MoveDead)
+    }
+
     fn closed(&self, fetches: &[Fetch], global: bool) -> Result<()> {
         for (at, node) in self.g.nodes.iter().enumerate().skip(self.first) {
             if self.used.contains(&at)
@@ -600,6 +636,7 @@ impl Trace<'_> {
                         }
                     }
                 }
+                "V_MOV_B32" if self.constants.values.is_empty() => self.retained_move(at)?,
                 "V_MAC_F32" | "V_MAD_F32" => self.constant_alu(at)?,
                 "V_MOV_B32" | "V_MUL_F32" if !self.constants.values.is_empty() => {
                     self.constant_alu(at)?

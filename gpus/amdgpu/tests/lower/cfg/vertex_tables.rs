@@ -27,6 +27,30 @@ fn proof(p: &[u32]) -> Result<Option<FetchPlan>, FetchError> {
     trace_fetches(&Graph::decode(Isa::Ps5, p).unwrap(), 8, 4)
 }
 #[test]
+fn retained_moves_need_a_live_export_and_an_entry_source() {
+    let mut words = PROGRAM.to_vec();
+    let mov = words.remove(14);
+    words.insert(23, mov);
+    for src in [128, 193, 242, 261, 264] {
+        words[23] = (mov & !511) | src;
+        let plan = proof(&words).expect("retained move").unwrap();
+        let graph = Graph::decode(Isa::Ps5, &words).unwrap();
+        let at = graph
+            .nodes
+            .iter()
+            .position(|n| n.inst.name() == "V_MOV_B32")
+            .unwrap();
+        assert!(!plan.remove.contains(&at));
+    }
+    for src in [0, 106, 126, 256, 262] {
+        words[23] = (mov & !511) | src;
+        assert!(proof(&words).is_err());
+    }
+    words[23] = mov ^ (1 << 17);
+    assert!(proof(&words).is_err());
+}
+
+#[test]
 fn prove_interleaved_fetches_from_their_reaching_words() {
     let plan = proof(PROGRAM).unwrap().unwrap();
     assert_eq!(plan.reads.len(), 5);

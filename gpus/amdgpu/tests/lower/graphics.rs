@@ -1787,6 +1787,82 @@ fn ngg_formatted_instance_indices() {
 }
 
 #[test]
+fn ngg_register_only_positions_and_parameters() {
+    use relift_gpu_amdgpu::{
+        Decode, Isa,
+        lower::{NggParameters, lower_ngg_inline},
+    };
+    let mut o = Options::graphics(Stage::Geometry, 4, 0);
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let lower = |words: &[u32], o: &Options| {
+        let p = Isa::Ps5.decode_all(words).unwrap();
+        lower_ngg_inline(&p, o, NggParameters::Dense)
+    };
+    let inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 4],
+        inputs: vec![(builtin(1, 42), vec![3]), (builtin(1, 43), vec![0])],
+        outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4)],
+    };
+    for (op, src, expected) in [
+        (5, v(5), f(3.0)),
+        (6, v(5), f(3.0)),
+        (7, 244, 2),
+        (8, 245, (-2i32) as u32),
+        (10, 242, 0x3c00),
+        (11, int(0), 0),
+        (12, 240, 1),
+        (13, 241, u32::MAX),
+        (17, v(5), f(3.0)),
+        (18, v(5), 0),
+        (19, v(5), 0),
+        (20, v(5), 0),
+    ] {
+        for mad in [321, 331] {
+            let mut words = prog(&[
+                vec![
+                    0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000,
+                    0xbf900009, 0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
+                ],
+                vop1(1, 6, int(0)),
+                vop3(384 + op, 6, [src, 0, 0]),
+                vop1(6, 7, v(5)),
+                vop3(mad, 9, [244, v(7), 243]),
+                exp(12, 15, true, false, [6, 7, 9, 7]),
+                vop3(384 + op, 6, [src, 0, 0]),
+                vop3(mad, 7, [240, v(9), 242]),
+                exp(32, 15, false, false, [7, 9, 6, 9]),
+            ]);
+            let (spv, window) = lower(&words, &o).unwrap();
+            assert!(window.is_none());
+            spirv_val(&spv);
+            let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(result.outputs[0], [expected, f(3.0), f(5.0), f(3.0)]);
+            assert_eq!(result.outputs[1], [f(3.5), f(5.0), expected, f(5.0)]);
+            for (at, bit) in [(15, 1 << 8), (18, 1 << 15), (22, 1 << 8), (25, 1 << 29)] {
+                words[at] ^= bit;
+                assert!(lower(&words, &o).is_err());
+                words[at] ^= bit;
+            }
+            for src in [8, 106, 126, v(31)] {
+                let mut bad = words.clone();
+                bad[19] = (bad[19] & !(511 << 9)) | (src << 9);
+                assert!(lower(&bad, &o).is_err());
+            }
+            for (float_mode, ieee) in [(0x30, false), (0xc0, true)] {
+                let bad = Options {
+                    float_mode,
+                    ieee,
+                    ..o.clone()
+                };
+                assert!(lower(&words, &bad).is_err());
+            }
+        }
+    }
+}
+
+#[test]
 fn ngg_packed_indexed_fetches() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_packed};
     let code = [
@@ -1830,6 +1906,21 @@ fn ngg_packed_indexed_fetches() {
     };
     put(&mut inv.mem, 16, &[f(4.0), f(5.0), f(6.0)]);
     inv.mem[18] = 0x40ff8000;
+    for (src, instance, expected) in [
+        (128, 2, 0),
+        (242, 2, ONE),
+        (v(5), 2, 1),
+        (v(8), 3, 1),
+        (v(8), 2, 0),
+    ] {
+        inv.inputs[1].1[0] = instance;
+        let mut moved = code;
+        moved[14] = (moved[14] & !511) | src;
+        let (binary, _) = lower(&moved).unwrap();
+        spirv_val(&binary);
+        let result = execute_module(&binary, &o, &inv, [0; 3], 0);
+        assert_eq!(result.outputs[0], [f(4.0), f(5.0), f(6.0), expected]);
+    }
     let result = execute_module(&spv, &o, &inv, [0; 3], 0);
     assert_eq!(result.outputs[0], [f(4.0), f(5.0), f(6.0), ONE]);
     assert_eq!(result.outputs[1], [0x3f008081, 0, 0x3e808081, ONE]);

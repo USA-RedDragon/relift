@@ -57,7 +57,7 @@ mod mimg;
 mod ngg;
 pub use ngg::{
     NggLdsAccess, NggLdsBroadcast, RawWindow, analyze_ngg_paths, analyze_ngg_triangle,
-    ngg_lds_broadcast, ngg_lds_payload,
+    lower_ngg_inline, ngg_lds_broadcast, ngg_lds_payload,
 };
 mod cubic;
 mod exp;

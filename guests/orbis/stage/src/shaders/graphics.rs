@@ -1038,6 +1038,33 @@ impl Catalog {
                     ),
                 }
             };
+            let lower = |layout| {
+                lower(layout).or_else(|original| {
+                    if packed.is_some()
+                        || !normalized
+                            .iter()
+                            .any(|i| matches!(i.name(), "V_MAD_F32" | "V_FMA_F32"))
+                        || !normalized.iter().any(|i| i.name().starts_with("V_CVT_"))
+                        || normalized.iter().any(|i| {
+                            !matches!(i.name(), "EXP")
+                                && !i.name().starts_with("V_")
+                                && (!i.name().starts_with("S_") || i.encoding().name == "ENC_SMEM")
+                        })
+                    {
+                        return Err(original);
+                    }
+                    let mut exact = options.clone();
+                    exact.float_mode = (mode >> 12) as u8;
+                    exact.ieee = mode & (1 << 23) != 0;
+                    relift_gpu_amdgpu::lower::lower_ngg_inline(&normalized, &exact, layout).map_err(
+                        |e| {
+                            relift_gpu_amdgpu::lower::LowerError::Unsupported(format!(
+                                "{original}; {e}"
+                            ))
+                        },
+                    )
+                })
+            };
             let (spv, raw) = lower(ParameterLayout::Legacy).map_err(|e| e.to_string())?;
             let mut channels = [0; 4];
             for i in &normalized {

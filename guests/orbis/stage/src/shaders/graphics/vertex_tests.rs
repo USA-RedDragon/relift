@@ -856,7 +856,13 @@ fn ngg_inline_position_mad() {
     assert!(lower(&words, 0x30).is_err());
     let ieee = ([0x8a, 0x8b], [1 << 23, 0]);
     assert!(ngg_catalog_headers(&words, 0, 128, 0xc0, 4, 0, ieee).is_err());
-    assert!(ngg_catalog_outputs(&words, 1, 128, 0xc0, 4, 0).is_err());
+    let declared = ngg_catalog_outputs(&words, 1, 128, 0xc0, 4, 0).expect("unused user bank");
+    assert_eq!(declared.entries.len(), 2);
+    for (key, (_, spv)) in &declared.entries {
+        assert_eq!(key.users, 1);
+        assert!(key.raw.is_none());
+        assert!(catalog.entries.values().any(|(_, old)| old == spv));
+    }
     let mut late = words.clone();
     let end = late.len() - 1;
     late.splice(end..end, global_position_mad(10, 242, 266, 243));
@@ -1722,6 +1728,39 @@ fn cdbgsys_table_keeps_the_original_key_and_normal_module() {
     catalog.emit(&mut row).unwrap();
     let fixture = include_str!("../../../../../../runtime/guests/orbis/tests/ngg_tables_1.inc");
     assert_eq!(row, fixture.replacen("0xbf800000", "0xbf970037", 1));
+}
+
+#[test]
+fn ngg_retained_move_survives_table_normalization() {
+    for mut words in [sized_table(1), sized_table(2), table_program().to_vec()] {
+        let (_, reference) = super::tables::normalize(&words, 4).unwrap();
+        let at = words.iter().position(|&w| w == 0xbf8cc07f).unwrap();
+        let mov = words.remove(14);
+        words.insert(at - 1, mov);
+        let (_, body) = super::tables::normalize(&words, 4).expect("live table move");
+        let moves = |body: &[super::Inst]| {
+            body.iter()
+                .filter(|i| i.name() == "V_MOV_B32")
+                .map(|i| i.raw[0])
+                .collect::<Vec<_>>()
+        };
+        assert!(moves(&body).contains(&mov));
+        assert_eq!(moves(&body).len(), moves(&reference).len());
+        assert_eq!(ngg_catalog(&words, 4, 2).unwrap().entries.len(), 2);
+        words[at - 1] = (mov & !511) | 256;
+        assert!(
+            ngg_catalog(&words, 4, 2)
+                .err()
+                .expect("removed source")
+                .contains("MoveSource")
+        );
+    }
+    let mut words = table_program().to_vec();
+    words.insert(117, 0x7e1402f2);
+    let error = ngg_catalog(&words, 4, 2)
+        .err()
+        .expect("pending fetch destination");
+    assert!(error.contains("pending destination"), "{error}");
 }
 
 #[test]

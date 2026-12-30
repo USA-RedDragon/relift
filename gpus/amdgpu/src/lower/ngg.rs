@@ -270,6 +270,80 @@ pub(super) fn lower(
     layout: Parameters,
     global: bool,
 ) -> Res<(Vec<u32>, Option<RawWindow>)> {
+    let route = if global { Route::Global } else { Route::Normal };
+    project(p, o, packed, constants, layout, route)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Normal,
+    Global,
+    Inline,
+}
+
+/// A declared user bank need not be read. Prove the projection with no
+/// user sources, while keeping the actual launch count in the catalog key.
+pub fn lower_ngg_inline(
+    p: &[Inst],
+    o: &Options,
+    layout: Parameters,
+) -> Res<(Vec<u32>, Option<RawWindow>)> {
+    if o.stage != Stage::Geometry || o.user_sgprs > 32 || o.ngg_clip_mask != 0 {
+        return Err(LowerError::Unsupported("NGG inline launch".into()));
+    }
+    if o.float_mode != 0xc0 || o.ieee {
+        return Err(LowerError::Unsupported("NGG inline FP mode".into()));
+    }
+    super::validate_target(Isa::Ps5, p, o.stage)?;
+    let mut projected = o.clone();
+    projected.user_sgprs = 0;
+    project(p, &projected, None, 0, layout, Route::Inline)
+}
+
+fn inline_alu(i: &Inst) -> Res<()> {
+    let name = i.name();
+    let inline = |s| matches!(s, 128..=208 | 240..=248);
+    if matches!(name, "V_MAD_F32" | "V_FMA_F32") {
+        let sources = ["SRC0", "SRC1", "SRC2"].map(|f| i.field(f).unwrap_or(0));
+        if i.encoding().name != "ENC_VOP3" || !ops::plain(i) {
+            return unsupported(i, "NGG inline ternary controls");
+        }
+        if !sources.into_iter().any(inline) || !sources.into_iter().any(|s| s >= 256) {
+            return unsupported(i, "NGG inline ternary operands");
+        }
+    } else if matches!(
+        name,
+        "V_CVT_F32_U32"
+            | "V_CVT_F32_I32"
+            | "V_CVT_I32_F32"
+            | "V_CVT_U32_F32"
+            | "V_CVT_RPI_I32_F32"
+            | "V_CVT_FLR_I32_F32"
+            | "V_CVT_F32_UBYTE0"
+            | "V_CVT_F32_UBYTE1"
+            | "V_CVT_F32_UBYTE2"
+            | "V_CVT_F32_UBYTE3"
+            | "V_CVT_F32_F16"
+            | "V_CVT_F16_F32"
+    ) {
+        if !matches!(i.encoding().name, "ENC_VOP1" | "ENC_VOP3") || !ops::plain(i) {
+            return unsupported(i, "NGG inline conversion controls");
+        }
+    } else if !(ops::integer(name) || name == "V_MOV_B32" && i.encoding().name == "ENC_VOP1") {
+        return unsupported(i, "NGG inline opcode");
+    }
+    Ok(())
+}
+
+fn project(
+    p: &[Inst],
+    o: &Options,
+    packed: Option<u32>,
+    constants: u32,
+    layout: Parameters,
+    route: Route,
+) -> Res<(Vec<u32>, Option<RawWindow>)> {
+    let global = route == Route::Global;
     if global && o.float_mode != 0xc0 {
         return Err(LowerError::Unsupported(
             "NGG GLOBAL requires FP32 flush mode".into(),
@@ -328,6 +402,23 @@ pub(super) fn lower(
         .flatten();
     for (n, i) in p.iter().enumerate() {
         if n < skip {
+            continue;
+        }
+        if route == Route::Inline && wave.vertices && i.name().starts_with("V_") {
+            if wave.position
+                && !p[n + 1..]
+                    .iter()
+                    .any(|j| j.name() == "EXP" && matches!(j.field("TGT"), Some(32..=63)))
+            {
+                return unsupported(i, "NGG inline after last export");
+            }
+            inline_alu(i)?;
+            reads.alu(i, &mut defined)?;
+            packed_arithmetic = true;
+            vertex.push(*i);
+            if !wave.position {
+                suffix = vertex.len();
+            }
             continue;
         }
         if packed.is_some() && wave.vertices && i.name() == "S_WAITCNT" {
