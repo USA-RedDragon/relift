@@ -6,6 +6,20 @@ static const struct {
     const char *library;
     const char *name;
 } service_import_stops[] = {
+    { UINT64_C(0x1b5dc7175cff7b8a), "libSceContentSearch", "sceContentSearchOpenMetadata" },
+    { UINT64_C(0x6e3025616c114c90), "libSceContentSearch", "sceContentSearchOpenMetadataByContentId" },
+    { UINT64_C(0xa3f4413d5d2aafc7), "libSceContentSearch", "sceContentSearchGetNumOfContent" },
+    { UINT64_C(0x4c45b720ac587d77), "libSceContentSearch", "sceContentSearchSearchContent" },
+    { UINT64_C(0x11b36e7c863466f7), "libSceContentSearch", "sceContentSearchGetMetadataFieldInfo" },
+    { UINT64_C(0xaee35efc5802ccef), "libSceContentSearch", "sceContentSearchGetMetadataValue" },
+    { UINT64_C(0xfd86e9685d174bf2), "libSceContentSearch", "sceContentSearchCloseMetadata" },
+    { UINT64_C(0x142ca017811ce2ca), "libSceContentExport", "sceContentExportStart" },
+    { UINT64_C(0x79126fe3153ba465), "libSceContentExport", "sceContentExportGetProgress" },
+    { UINT64_C(0x79fa877bbc0f45bb), "libSceContentExport", "sceContentExportCancel" },
+    { UINT64_C(0xb5bddc6530a5f0fb), "libSceContentExport", "sceContentExportFinish" },
+    { UINT64_C(0x396089526ad61f58), "libSceContentExport", "sceContentExportFromFile" },
+    { UINT64_C(0x00e5aa218b20547b), "libSceContentExport", "sceContentExportFromData" },
+    { UINT64_C(0xa57261dda564f0ab), "libSceContentDelete", "sceContentDeleteById" },
     { UINT64_C(0x662013a4ff601240), "libSceAppContent", "sceAppContentAddcontDelete" },
     { UINT64_C(0xee0c61fb942e6e16), "libSceAppContent", "sceAppContentAddcontEnqueueDownload" },
     { UINT64_C(0x54036121672a61a9), "libSceAppContent", "sceAppContentAddcontMount" },

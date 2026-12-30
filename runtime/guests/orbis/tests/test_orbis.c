@@ -9591,6 +9591,50 @@ TEST(orbis_ps5_stat_binds_only_the_two_verified_libraries)
     }
 }
 
+TEST(orbis_ps5_content_followups_stop_by_exact_library_and_nid)
+{
+    static const struct { const char *name, *library; uint64_t nid; } cases[] = {
+        { "sceContentSearchOpenMetadata", "libSceContentSearch", UINT64_C(0x1b5dc7175cff7b8a) },
+        { "sceContentSearchOpenMetadataByContentId", "libSceContentSearch", UINT64_C(0x6e3025616c114c90) },
+        { "sceContentSearchGetNumOfContent", "libSceContentSearch", UINT64_C(0xa3f4413d5d2aafc7) },
+        { "sceContentSearchSearchContent", "libSceContentSearch", UINT64_C(0x4c45b720ac587d77) },
+        { "sceContentSearchGetMetadataFieldInfo", "libSceContentSearch", UINT64_C(0x11b36e7c863466f7) },
+        { "sceContentSearchGetMetadataValue", "libSceContentSearch", UINT64_C(0xaee35efc5802ccef) },
+        { "sceContentSearchCloseMetadata", "libSceContentSearch", UINT64_C(0xfd86e9685d174bf2) },
+        { "sceContentExportStart", "libSceContentExport", UINT64_C(0x142ca017811ce2ca) },
+        { "sceContentExportGetProgress", "libSceContentExport", UINT64_C(0x79126fe3153ba465) },
+        { "sceContentExportCancel", "libSceContentExport", UINT64_C(0x79fa877bbc0f45bb) },
+        { "sceContentExportFinish", "libSceContentExport", UINT64_C(0xb5bddc6530a5f0fb) },
+        { "sceContentExportFromFile", "libSceContentExport", UINT64_C(0x396089526ad61f58) },
+        { "sceContentExportFromData", "libSceContentExport", UINT64_C(0x00e5aa218b20547b) },
+        { "sceContentDeleteById", "libSceContentDelete", UINT64_C(0xa57261dda564f0ab) },
+    };
+    const size_t count = sizeof cases / sizeof cases[0];
+    for (size_t i = 0; i < count + 2; ++i) {
+        const bool wrong_library = i == count;
+        const bool ps5 = i <= count;
+        const size_t row = wrong_library || !ps5 ? 0 : i;
+        const char *lib = wrong_library ? "libSceContentExport" : cases[row].library;
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        rl_orbis_import imports[] = { { SLOT_MISSING, cases[row].nid, lib, lib } };
+        rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+        p.gfx10 = ps5;
+        p.entry = CODE + 0x100;
+        run_args args = { &p, NULL };
+        char out[8192];
+        CHECK_EQ(in_child(run_it, &args, out, sizeof out), 70);
+        if (wrong_library || !ps5) {
+            CHECK(strstr(out, "orbis-nid"));
+            CHECK(!strstr(out, cases[row].name));
+        } else {
+            CHECK(strstr(out, cases[row].name));
+            CHECK(strstr(out, "import is not implemented; nonzero="));
+            CHECK(!strstr(out, "argument rdi="));
+        }
+    }
+}
+
 TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
 {
     rl_orbis_segment segs[2];
