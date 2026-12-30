@@ -64,7 +64,6 @@ fn structured_material_images() {
                 .unwrap();
         }
     }
-
 }
 
 #[test]
@@ -127,7 +126,7 @@ fn structured_repeated_definitions() {
             .map(|w| w[3])
             .collect();
         bindings.sort_unstable();
-        let mut expected = vec![7];
+        let mut expected = vec![7u32];
         expected.extend((3..).filter(|&slot| slot != 7).take(slots));
         expected.sort_unstable();
         assert_eq!(bindings, expected);
@@ -136,6 +135,12 @@ fn structured_repeated_definitions() {
             assert!(spv.windows(4).any(|w| w[0] == 0x4002b && w[3] == 128));
         }
     }
+    let mut many = one[..11].to_vec();
+    for _ in 0..257 {
+        many.extend(&one[11..15]);
+    }
+    many.extend(&one[15..]);
+    assert!(launch(&many).is_err_and(|e| e.contains("structured snapshot site limit")));
     let mut code = one[..8].to_vec();
     for _ in 0..64 {
         code.extend(&one[8..15]);
@@ -148,4 +153,26 @@ fn structured_repeated_definitions() {
     assert_eq!(plan.samples[1], [0, 12]);
     code.extend(&one[8..]);
     assert!(launch(&code).is_err_and(|e| e.contains("structured snapshot image limit")));
+}
+
+#[test]
+fn structured_binding_classes() {
+    let one = material(1, 0);
+    let mut code = one[..11].to_vec();
+    for _ in 0..33 {
+        code.extend(&one[11..15]);
+    }
+    for (op, dim, slots) in [(39u32, 1u32, 1usize), (32, 5, 2), (33, 1, 2), (64, 1, 2)] {
+        let w = 0xf0000000 | op << 18 | dim << 3 | if op == 64 { 0x100 } else { 0xf00 };
+        let body = [code.as_slice(), &[w, one[12], one[13]], &one[15..]].concat();
+        let c = catalog_inputs(&body, 4, [2, 2, 2, 0xc0000, 0, 1]).expect("typed binding reuse");
+        let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+        let plan = &c.pixel_snapshots[key];
+        assert_eq!(plan.samples, vec![[0, 8]; slots]);
+        if let Some(dir) = std::env::var_os("RELIFT_MATERIAL_SPV") {
+            let file = std::path::Path::new(&dir).join(format!("classes{op}.spv"));
+            let bytes: Vec<_> = spv.iter().flat_map(|w| w.to_le_bytes()).collect();
+            relift_cache::write_if_changed(&file, &bytes).unwrap();
+        }
+    }
 }
