@@ -17,6 +17,8 @@ mod image_forms;
 mod image_regions;
 mod images;
 mod lanes;
+mod mask_data;
+pub use mask_data::{PixelMaskStep, pixel_mask_flow};
 pub use lanes::project_pixel_lanes;
 mod width;
 use width::MaskWidth;
@@ -226,6 +228,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         options,
         slots.is_some(),
         matches!(route, Route::Sdwa),
+        coverage.as_ref(),
     )?;
     let mut t = Tx::new(options);
     t.projected_masks = true;
@@ -264,6 +267,13 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         t.graphics_inputs(options)?;
     }
     t.point = false;
+    if coverage.as_ref().is_some_and(|c| c.data.iter().flatten().any(|step| step.quad())) {
+        if options.ps_input_addr != 2 {
+            return Err(stop("quad mask requires center inputs"));
+        }
+        t.quad = true;
+        t.check_quad_layout(false, false);
+    }
     let mut enabled = vec![0; graph.nodes.len()];
     for step in plan
         .root
@@ -333,6 +343,10 @@ impl Schedule<'_> {
                                         continue;
                                     }
                                     _ if proof.projected(n) => continue,
+                                    _ if let Some(step) = proof.data[n] => {
+                                        step.emit(t);
+                                        continue;
+                                    }
                                     _ if proof.restricts(n) => {
                                         let active = t.sreg(106);
                                         t.set_sreg(126, active);

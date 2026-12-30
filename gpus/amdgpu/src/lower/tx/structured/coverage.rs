@@ -22,6 +22,7 @@ pub(super) struct Coverage<'g> {
     restore_exec: Option<usize>,
     pub(super) control: super::image_regions::Control,
     pub(super) width: MaskWidth,
+    pub(super) data: Vec<Option<super::PixelMaskStep>>,
     save: usize,
     restrict: Option<usize>,
 }
@@ -32,6 +33,7 @@ impl<'g> Coverage<'g> {
         let mut save = None;
         let mut restrict = None;
         let p: Vec<_> = graph.nodes.iter().map(|n| n.inst).collect();
+        let data = super::pixel_mask_flow(&p, wave == WaveSize::Wave64);
         let null = discard::null_tail(&p);
         if wave == WaveSize::Wave32 && graph.nodes.iter().any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_))) {
             return Err(stop("Wave32 forward branch"));
@@ -100,6 +102,13 @@ impl<'g> Coverage<'g> {
                     && matches!(p[k - 1].name(), "V_CMP_GT_F32" | "V_CMP_LT_F32")
                     && p[k - 1].encoding().name == "ENC_VOPC" => reduction = Some(k),
                 "S_CMP_EQ_U32" | "S_CMP_LG_U32" if whole && !terminal => (),
+                _ if let Some(step) = data[k] => {
+                    if !whole || terminal || reduction.is_some()
+                        || saved.is_some_and(|r| step.writes() & (width.bits << r) != 0)
+                    {
+                        return Err(stop("mask data outside full WQM or saved alias"));
+                    }
+                }
                 "S_QUADMASK_B32" | "S_QUADMASK_B64" => return Err(stop("packed quad mask requires wave observation")),
                 n if n.starts_with("V_CMPX_") || n == width.saveexec => {
                     if n == width.saveexec {
@@ -148,6 +157,7 @@ impl<'g> Coverage<'g> {
             restore_exec,
             control,
             width,
+            data,
             save: save.ok_or_else(|| stop("coverage missing EXEC save"))?,
             restrict,
         })

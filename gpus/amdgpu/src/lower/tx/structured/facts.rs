@@ -455,6 +455,7 @@ pub(super) fn prove(
     options: &Options,
     frozen: bool,
     reuse_center: bool,
+    coverage: Option<&super::coverage::Coverage<'_>>,
 ) -> Res<()> {
     if options.color_format > 15 && !options.combined_sampler {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
@@ -497,7 +498,25 @@ pub(super) fn prove(
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
         let mut state = incoming[n].unwrap();
-        state.step(&node.inst, options, frozen)?;
+        if let Some(step) = coverage.and_then(|c| c.data[n]) {
+            let written = step.writes();
+            let invalid = MaskWidth::from_wide(options.wave64).clobbered(written);
+            if state.exported || !state.full || written & (state.pending | (1 << options.user_sgprs)) != 0 {
+                return Err(stop("mask data coverage, pending or primitive"));
+            }
+            if step.projected() && step.sources.iter().any(|&r| state.masks & (1 << r) == 0) {
+                return Err(stop("mask data source no longer a predicate"));
+            }
+            state.scalar &= !written;
+            state.coverage &= !invalid;
+            state.masks &= !invalid;
+            if step.projected() {
+                state.masks |= 1 << step.dst;
+            }
+            state.scc &= !step.changes_scc;
+        } else {
+            state.step(&node.inst, options, frozen)?;
+        }
         for to in node.flow.successors() {
             let next = match incoming[to] {
                 Some(old) => old.join(state)?,

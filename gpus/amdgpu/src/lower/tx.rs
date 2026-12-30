@@ -7,7 +7,7 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
-pub use structured::project_pixel_lanes;
+pub use structured::{PixelMaskStep, pixel_mask_flow, project_pixel_lanes};
 pub use structured::{FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_loop, lower_pixel_sdwa};
 
 use super::{

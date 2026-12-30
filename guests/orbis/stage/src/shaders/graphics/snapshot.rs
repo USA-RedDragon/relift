@@ -301,6 +301,7 @@ fn prove_impl(
     image_wave64: Option<bool>,
 ) -> Result<Plan, String> {
     let images = image_wave64.is_some();
+    let mask_flow = image_wave64.map(|wide| relift_gpu_amdgpu::lower::pixel_mask_flow(program, wide));
     let narrow = image_wave64 == Some(false);
     let mask_words = if narrow { 1 } else { 2 };
     let discard = discard_wave64.is_some();
@@ -362,6 +363,11 @@ fn prove_impl(
         let a = w & 255;
         let b = w >> 8 & 255;
         let name = i.name();
+        if let Some(step) = mask_flow.as_ref().and_then(|flow| flow[k]) {
+            state.write(step.dst, step.words)?.fill(Source::default());
+            condition = None;
+            continue;
+        }
         match name {
             "S_NOP" | "S_INST_PREFETCH" | "EXP" => (),
             "S_ENDPGM" if k + 1 == program.len() => (),

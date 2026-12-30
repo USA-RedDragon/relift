@@ -102,7 +102,7 @@ pub(super) fn prove(
     if super::SampledInputs::center_xy(addr) {
         ready[2..4].fill(Some(coverage.position()));
     }
-    let mut masks = [None; 107];
+    let mut masks = [None; 108];
     let mut restricted = None;
     let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
     let mut modified = 0u128;
@@ -137,6 +137,16 @@ pub(super) fn prove(
             }
             _ if coverage.restricts(site) => {
                 restricted = Some(masks[106].ok_or_else(|| stop("image SAVEEXEC missing helper VCC"))?);
+            }
+            _ if let Some(step) = coverage.data[site] => {
+                modified |= step.writes();
+                let [a, b] = step.sources.map(|r| masks[r as usize]);
+                let inputs = [
+                    a.ok_or_else(|| stop("mask data missing helper source"))?,
+                    b.ok_or_else(|| stop("mask data missing helper source"))?,
+                ];
+                masks[step.dst as usize..(step.dst + step.words) as usize]
+                    .fill(Some(coverage.ready(site, &inputs)?));
             }
             _ if let Some(alu) = super::scalar::decode(i) => modified |= alu.writes,
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
@@ -205,7 +215,8 @@ pub(super) fn prove(
                     }
                     match effect.output {
                         Output::Mask(r) => {
-                            masks[r as usize] = Some(coverage.ready(site, &inputs)?);
+                            let words = coverage.width.bits.count_ones();
+                            masks[r as usize..(r + words) as usize].fill(Some(coverage.ready(site, &inputs)?));
                             continue;
                         }
                         Output::Exec => {

@@ -981,9 +981,11 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             if (rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr)
                 issue(pair, "shifted MRT SPI_PS_INPUT_ENA");
         }
+        if (images && record && ps->ps_input_addr == 2)
+            flags |= ps->requirements & RL_ORBIS_PS_QUAD_CONTROL;
         if (ps->requirements != (requirements | flags))
             issue(pair, "shifted sampler requirements");
-        return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT);
+        return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT | RL_ORBIS_PS_QUAD_CONTROL);
     }
     /** @brief Mesa gfx103.json: PERSP_CENTER_ENA supplies unused I/J;
      * FRONT_FACE_ALL_BITS cannot affect a shader without a face input. */

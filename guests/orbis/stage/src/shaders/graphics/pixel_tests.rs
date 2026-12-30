@@ -8,6 +8,7 @@ mod image_forms;
 mod image_regions;
 mod images;
 mod lanes;
+mod mask_data;
 mod level_zero;
 mod multiplier_tests;
 mod ordinary_mixed;
