@@ -218,3 +218,44 @@ TEST(ps_batch_large)
     free(words);
     free(sites);
 }
+
+TEST(ps_batch_dependencies)
+{
+    enum { N = 384, SRC = 300, DST = 383, LEN = 1 + 12 * N };
+    uint32_t *words = calloc(LEN, sizeof *words);
+    rl_ps_site *sites = calloc(N, sizeof *sites);
+    rl_ps_answer *answers = calloc(N, sizeof *answers);
+    CHECK(words && sites && answers);
+    words[0] = 2;
+    sites[SRC] = (rl_ps_site){ .base = 64, .extent = 16, .words = 4 };
+    sites[DST] = (rl_ps_site){ .extent = 16, .words = 1, .offset = 4, .source = { SRC + 1, 2 },
+                               .delta = { SRC + 1, 0 } };
+    rl_ps_request q = { 1, 1, 8, 0, 1, DST, 0, 0, 12, UINT32_MAX - 3, 65535, 1 };
+    memcpy(words + 1 + 12 * DST, &q, sizeof q);
+    rl_ps_answer *a = &answers[SRC];
+    *a = (rl_ps_answer){ .request = { 1, 1, 8, 0, 0, SRC, 0, 0, 0, 64, 0, 4 },
+                         .data = { 8, 0, UINT32_MAX - 15, 65535 } };
+    rl_ps_site_set live = { 0 };
+    CHECK_EQ(rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers).error, RL_PS_BATCH_DEPENDENCY);
+    live.bits[SRC / 64] |= UINT64_C(1) << (SRC % 64);
+    rl_ps_batch b = rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers);
+    CHECK_EQ(b.error, RL_PS_BATCH_OK);
+    CHECK_EQ(b.count, 1);
+    CHECK(rl_ps_has_site(b.sites, DST));
+    a->data[2] -= 4;
+    CHECK_EQ(rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers).error, RL_PS_BATCH_FIELDS);
+    a->data[2] += 8;
+    CHECK_EQ(rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers).error, RL_PS_BATCH_FIELDS);
+    a->data[2] -= 4;
+    a->data[0] = UINT32_MAX - 3;
+    CHECK_EQ(rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers).error, RL_PS_BATCH_FIELDS);
+    a->data[0] = 8;
+    sites[DST].source.word = 3;
+    CHECK_EQ(rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers).error, RL_PS_BATCH_DEPENDENCY);
+    sites[DST].source.word = 2;
+    a->request.epoch_lo--;
+    CHECK_EQ(rl_ps_batch_roots(words, LEN, sites, N, 8, 1, live, 1, answers).error, RL_PS_BATCH_DEPENDENCY);
+    free(answers);
+    free(sites);
+    free(words);
+}

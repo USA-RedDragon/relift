@@ -21,7 +21,7 @@ _Static_assert(sizeof(rl_ps_request) == 12 * sizeof(uint32_t), "PS request layou
 
 /** @brief Producer is an earlier site index plus one, or zero for launch. */
 typedef struct rl_ps_source {
-    uint8_t producer, word;
+    uint16_t producer, word;
 } rl_ps_source;
 
 /** @brief Frozen host recipe, never supplied by the request. Source selects a raw

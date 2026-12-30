@@ -11,25 +11,54 @@ rl_ps_batch_layout rl_ps_batch_sizes(size_t sites)
     return (rl_ps_batch_layout){ 1 + sites * record, 5 + sites * slot };
 }
 
-static bool matches(const rl_ps_request *q, const rl_ps_site *s)
+static const uint32_t *payload(const rl_ps_answer *answers, rl_ps_site_set live, const rl_ps_request *q,
+                               rl_ps_source src, unsigned width)
 {
-    if (s->source.producer || s->delta.producer || s->buffer || s->launch_delta)
-        return false;
-    if (!s->words || s->words > RL_PS_WORD_LIMIT || (s->words & (s->words - 1)))
-        return false;
-    if (!s->base || s->offset >= (1u << 20) || ((s->base | s->offset) & 3))
-        return false;
-    uint32_t end = s->offset + 4 * s->words;
-    if (end > s->extent || s->base > (UINT64_C(1) << 48) - end)
-        return false;
-    return q->kind == RL_PS_NEED_BYTES && q->root == s->root && q->version == s->version &&
-           q->offset == s->offset && q->words == s->words &&
-           (((uint64_t)q->hi << 32) | q->lo) == s->base + s->offset;
+    if (!src.producer || src.producer > q->site || !rl_ps_has_site(live, src.producer - 1))
+        return NULL;
+    const rl_ps_answer *a = &answers[src.producer - 1];
+    if (a->request.attempt >= q->attempt || src.word + width > a->request.words)
+        return NULL;
+    return a->data + src.word;
 }
 
-rl_ps_batch rl_ps_batch_decode(const uint32_t *words, size_t length, const rl_ps_site *sites,
+static rl_ps_batch_error resolve(const rl_ps_request *q, const rl_ps_site *s,
+                                 const rl_ps_answer *answers, rl_ps_site_set live)
+{
+    if (s->buffer || (!answers && (s->source.producer || s->delta.producer || s->launch_delta)))
+        return RL_PS_BATCH_FIELDS;
+    if (!s->words || s->words > RL_PS_WORD_LIMIT || (s->words & (s->words - 1)))
+        return RL_PS_BATCH_FIELDS;
+    uint64_t base = s->base;
+    uint32_t delta = s->launch_delta;
+    if (s->source.producer) {
+        const uint32_t *p = payload(answers, live, q, s->source, 2);
+        if (!p)
+            return RL_PS_BATCH_DEPENDENCY;
+        base = ((uint64_t)p[1] << 32) | p[0];
+    }
+    if (s->delta.producer) {
+        const uint32_t *p = payload(answers, live, q, s->delta, 1);
+        if (!p)
+            return RL_PS_BATCH_DEPENDENCY;
+        delta = *p;
+    }
+    const uint64_t limit = UINT64_C(1) << 48;
+    if (!base || s->offset >= (1u << 20) || ((base | s->offset | delta) & 3) || delta > INT32_MAX - s->offset)
+        return RL_PS_BATCH_FIELDS;
+    uint32_t offset = s->offset + delta;
+    uint32_t end = offset + 4 * s->words;
+    if (end > s->extent || base > limit - end)
+        return RL_PS_BATCH_FIELDS;
+    if (q->kind != RL_PS_NEED_BYTES || q->root != s->root || q->version != s->version ||
+        q->offset != offset || q->words != s->words || (((uint64_t)q->hi << 32) | q->lo) != base + offset)
+        return RL_PS_BATCH_FIELDS;
+    return RL_PS_BATCH_OK;
+}
+
+static rl_ps_batch decode(const uint32_t *words, size_t length, const rl_ps_site *sites,
                                size_t site_count, uint64_t epoch, uint32_t attempt,
-                               rl_ps_site_set answered, unsigned repeats)
+                               rl_ps_site_set answered, unsigned repeats, const rl_ps_answer *answers)
 {
     const size_t stride = sizeof(rl_ps_request) / sizeof *words;
     rl_ps_batch_layout layout = rl_ps_batch_sizes(site_count);
@@ -56,6 +85,13 @@ rl_ps_batch rl_ps_batch_decode(const uint32_t *words, size_t length, const rl_ps
     const rl_ps_request empty = { 0 };
     rl_ps_batch batch = { 0 };
     for (unsigned slot = 0; slot < site_count; ++slot) {
+        if (answers && rl_ps_has_site(answered, slot)) {
+            const rl_ps_request *prior = &answers[slot].request;
+            if (prior->claimed != 1 || prior->site != slot || prior->attempt >= attempt ||
+                (((uint64_t)prior->epoch_hi << 32) | prior->epoch_lo) != epoch ||
+                resolve(prior, &sites[slot], answers, answered) != RL_PS_BATCH_OK)
+                return (rl_ps_batch){ .error = RL_PS_BATCH_DEPENDENCY };
+        }
         rl_ps_request q;
         memcpy(&q, words + 1 + stride * slot, sizeof q);
         if (!memcmp(&q, &empty, sizeof q))
@@ -70,8 +106,9 @@ rl_ps_batch rl_ps_batch_decode(const uint32_t *words, size_t length, const rl_ps
             return (rl_ps_batch){ .error = RL_PS_BATCH_ATTEMPT };
         if (rl_ps_has_site(answered, slot))
             return (rl_ps_batch){ .error = RL_PS_BATCH_ANSWERED };
-        if (!matches(&q, &sites[slot]))
-            return (rl_ps_batch){ .error = RL_PS_BATCH_FIELDS };
+        rl_ps_batch_error error = resolve(&q, &sites[slot], answers, answered);
+        if (error != RL_PS_BATCH_OK)
+            return (rl_ps_batch){ .error = error };
         if (resident + batch.count >= RL_PS_BATCH_ANSWERS ||
             repeats == RL_PS_REPEATS || attempt == RL_PS_REPEATS)
             return (rl_ps_batch){ .error = RL_PS_BATCH_LIMIT };
@@ -79,6 +116,22 @@ rl_ps_batch rl_ps_batch_decode(const uint32_t *words, size_t length, const rl_ps
         ++batch.count;
     }
     return batch;
+}
+
+rl_ps_batch rl_ps_batch_decode(const uint32_t *words, size_t length, const rl_ps_site *sites,
+                               size_t site_count, uint64_t epoch, uint32_t attempt,
+                               rl_ps_site_set answered, unsigned repeats)
+{
+    return decode(words, length, sites, site_count, epoch, attempt, answered, repeats, NULL);
+}
+
+rl_ps_batch rl_ps_batch_roots(const uint32_t *words, size_t length, const rl_ps_site *sites,
+                               size_t site_count, uint64_t epoch, uint32_t attempt,
+                               rl_ps_site_set answered, unsigned repeats, const rl_ps_answer *answers)
+{
+    if (!answers && site_count)
+        return (rl_ps_batch){ .error = RL_PS_BATCH_DEPENDENCY };
+    return decode(words, length, sites, site_count, epoch, attempt, answered, repeats, answers);
 }
 
 bool rl_ps_batch_complete(const rl_ps_batch *batch)
