@@ -197,7 +197,10 @@ fn lower_with_slots(
     if options.user_sgprs > 32 {
         return Err(stop(&format!("USER_SGPR={}", options.user_sgprs)));
     }
-    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44) && !options.combined_sampler {
+    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44)
+        && !options.combined_sampler
+        && !matches!(route, Route::Checked(_))
+    {
         return Err(stop(&format!(
             "SPI_SHADER_COL_FORMAT={:#x}",
             options.color_format
@@ -259,7 +262,7 @@ fn lower_with_slots(
     let mut coverage = None;
     let mut bindings = image_regions::Bindings::default();
     if !sampled {
-        facts::screen(&graph)?;
+        facts::screen(&graph, matches!(route, Route::Checked(_)))?;
     }
     let slots = match route {
         Route::Loop if plan.loops.is_empty() && !collapsed => {
@@ -568,6 +571,13 @@ impl Schedule<'_> {
                                 }
                             }
                             if self.peer_free && readcheck::coverage::project(t, &node.inst) {
+                                continue;
+                            }
+                            if self.peer_free
+                                && node.inst.name() == "EXP"
+                                && node.inst.field("TGT") == Some(9)
+                            {
+                                readcheck::export::retire(t);
                                 continue;
                             }
                             if let Some(view) = &self.checked

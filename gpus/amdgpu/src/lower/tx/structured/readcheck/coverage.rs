@@ -10,7 +10,7 @@ pub(super) fn screen(graph: &super::Graph) -> Res<()> {
     {
         return Ok(());
     }
-    for (n, node) in graph.nodes.iter().enumerate() {
+    for node in &graph.nodes {
         let i = &node.inst;
         let name = i.name();
         if super::super::dpp::present(i) {
@@ -23,9 +23,6 @@ pub(super) fn screen(graph: &super::Graph) -> Res<()> {
             || name.contains("ATOMIC")
         {
             return Err(stop(&format!("checked WQM peer or effect {name}")));
-        }
-        if name == "EXP" && n + 2 != graph.nodes.len() {
-            return Err(stop("checked WQM early EXP"));
         }
     }
     Ok(())

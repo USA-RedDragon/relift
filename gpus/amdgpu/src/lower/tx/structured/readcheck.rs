@@ -5,6 +5,7 @@ use super::super::{
 use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
 pub(super) mod coverage;
+pub(super) mod export;
 mod scalar;
 
 /// In program order, not visit order. Root names the low USER_SGPR of
@@ -33,27 +34,22 @@ pub(super) struct Proof {
 /// extent. Each site has a direct 28-word slot: the exact expected request
 /// (including this attempt) then 16 payload words. Zero slots are absent.
 /// Repack only validated entries for this epoch; payload padding is unused.
+///
+/// Color-only, no depth, stencil or sample effects. Bind the exact channel
+/// masks by target. Discard every private attachment on any request or
+/// fault, even if another invocation finished; restart from all originals.
+/// A terminal null writes nothing. A later miss kills this invocation,
+/// including any earlier stores to its fragment outputs.
 pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
-    let (body, cutoff) = match words {
-        [
-            0x7c22_04ff,
-            k,
-            branch,
-            body @ ..,
-            0xf800_1890,
-            0,
-            0xbf81_0000,
-        ] if options.ps_input_addr == 0x302
-            && body.len() <= i16::MAX as usize
-            && *branch == 0xbf88_0000 | body.len() as u32
-            && f32::from_bits(*k).is_normal() =>
-        {
-            (body, Some(*k))
-        }
-        _ => (words, None),
-    };
-    let graph = Graph::decode(Isa::Ps5, body).map_err(|_| stop("checked control"))?;
+    let (body, cutoff) = export::split(words, options).map_or((words, None), |(p, k)| (p, Some(k)));
+    let decode = |code: &[u32]| Graph::decode(Isa::Ps5, code).map_err(|_| stop("checked control"));
+    let mut graph = decode(body)?;
+    let body = export::normalize(body, &graph, options.wave64)?;
+    if matches!(body, std::borrow::Cow::Owned(_)) {
+        graph = decode(&body)?;
+    }
     coverage::screen(&graph)?;
+    export::prove(&graph, options.color_format)?;
     let mut proof = Proof {
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
@@ -74,7 +70,7 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
                     written |= coverage::writes(i, op, options.wave64)?;
                 }
                 name if name.starts_with("S_") => written |= scalar::writes(i)?,
-                "EXP" if n + 2 == graph.nodes.len() && i.field("TGT") == Some(0) => (),
+                "EXP" => (),
                 name if name.starts_with("V_") && !name.starts_with("V_CMPX") => (),
                 name if name.starts_with("IMAGE_") => {
                     unsupported.get_or_insert("checked image dependency");
@@ -105,7 +101,7 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
     if let Some(why) = unsupported {
         return Err(stop(why));
     }
-    let module = lower(body, options, Route::Checked(&proof))?;
+    let module = lower(&body, options, Route::Checked(&proof))?;
     Ok((module, proof.sites))
 }
 

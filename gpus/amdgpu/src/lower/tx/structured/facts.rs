@@ -7,7 +7,7 @@ mod depth;
 use depth::Depth;
 mod sdwa;
 
-pub(super) fn screen(graph: &Graph) -> Res<()> {
+pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
     for node in &graph.nodes {
         let i = &node.inst;
         let name = i.name();
@@ -21,7 +21,7 @@ pub(super) fn screen(graph: &Graph) -> Res<()> {
             return Err(stop("image or derivative control unproved"));
         }
         if matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64")
-            || name == "EXP" && i.field("TGT") == Some(9)
+            || !checked && name == "EXP" && i.field("TGT") == Some(9)
         {
             return Err(stop("discard coverage unproved"));
         }
@@ -231,7 +231,7 @@ impl Facts {
         let name = i.name();
         let w = i.raw[0];
         let d = w >> 16 & 127;
-        if self.exported && name != "S_ENDPGM" {
+        if self.exported && !checked && name != "S_ENDPGM" {
             return Err(stop("instruction after DONE"));
         }
         let width = MaskWidth::from_wide(options.wave64);
@@ -584,7 +584,7 @@ impl Facts {
             "V_CVT_PKRTZ_F16_F32"
                 if frozen
                     && (options.color_format == 4
-                        || options.combined_sampler
+                        || (options.combined_sampler || checked)
                             && super::exports::packed(options.color_format))
                     && self.full
                     && i.encoding().name == "ENC_VOP3"
@@ -611,7 +611,8 @@ impl Facts {
             }
             "EXP"
                 if self.full
-                    && (options.combined_sampler
+                    && (checked
+                        || options.combined_sampler
                         || options.color_format > 15
                         || w == 0xf800_1c0f && options.color_format == 4) =>
             {
@@ -625,7 +626,7 @@ impl Facts {
                             self.source(256 + u32::from(src))?;
                         }
                     }
-                } else if options.combined_sampler {
+                } else if options.combined_sampler || checked {
                     for (enable, reg) in [(1, rg), (4, ba)] {
                         if w & enable != 0 {
                             self.source(256 + u32::from(reg))?;
@@ -714,7 +715,7 @@ fn prove_inner(
     coverage: Option<&super::coverage::Coverage<'_>>,
     checked: bool,
 ) -> Res<bool> {
-    if options.color_format > 15 && !options.combined_sampler {
+    if options.color_format > 15 && !options.combined_sampler && !checked {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
         };
