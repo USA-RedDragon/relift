@@ -50,6 +50,7 @@ typedef struct saved_pipeline {
     pipeline_key key;
     uint8_t code[];
 } saved_pipeline;
+enum { NGG_INDEX = 384 * 4, NGG_ARGS = 416 * 4, NGG_BYTES = NGG_ARGS + sizeof(VkDrawIndexedIndirectCommand) };
 
 enum { RESIDENT_LIMIT = 64 * 1024 * 1024 };
 
@@ -101,6 +102,7 @@ typedef struct draw_job {
     VkShaderModule shader[3];
     VkPipeline prepass;
     uint32_t waves;
+    PFN_vkCmdDrawIndexedIndirect indirect;
     rlvk_buf vertices;
     VkPipelineLayout layout;
     VkPipeline pipeline;
@@ -854,8 +856,11 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     if (j->waves && (programs->vertex[0] < 5 || programs->vertex[0] >= programs->vertex_bytes / 4 - 5))
         return false;
     size_t reader = j->waves ? 1 + (size_t)programs->vertex[0] : 0;
-    if (j->waves && !rl_vkdev_buf_make(j->v, &j->vertices, (size_t)d->count * 48,
-                                       RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, false))
+    size_t vertex_bytes = j->indirect ? NGG_BYTES : (size_t)d->count * 48;
+    VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    if (j->indirect)
+        usage |= VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    if (j->waves && !rl_vkdev_buf_make(j->v, &j->vertices, vertex_bytes, usage, false, false))
         return false;
     /** @brief The fragment specialization is part of its identity.
      * VkSpecializationMapEntry ignores IDs absent from older modules. Never quantize before blending. */
@@ -1025,7 +1030,12 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         j->CmdDispatch(cmd, j->waves, 1, 1);
         VkMemoryBarrier exports = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT };
-        j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+        VkPipelineStageFlags readers = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+        if (j->indirect) {
+            readers |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+            exports.dstAccessMask |= VK_ACCESS_INDEX_READ_BIT | VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+        }
+        j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, readers,
                               0, 1, &exports, 0, NULL, 0, NULL);
     }
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
@@ -1093,7 +1103,11 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     j->CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, j->pipeline);
     if (j->descriptors)
         j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, (rlvk_handle)j->layout, 0, 2, j->sets, 0, NULL);
-    if (d->index_stride) {
+    if (j->indirect) {
+        VkBuffer output = (VkBuffer)j->vertices.buffer;
+        j->CmdBindIndexBuffer(cmd, output, NGG_INDEX, VK_INDEX_TYPE_UINT32);
+        j->indirect(cmd, output, NGG_ARGS, 1, sizeof(VkDrawIndexedIndirectCommand));
+    } else if (d->index_stride) {
         j->CmdBindIndexBuffer(cmd, (VkBuffer)j->indices.buffer, 0, d->index_stride == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         j->CmdDrawIndexed(cmd, d->count, d->instances, 0, 0, 0);
     } else {
@@ -4057,14 +4071,38 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         (!sampler_anisotropy || pair->texture->anisotropy > l->maxSamplerAnisotropy))
         return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");
     const rlvk_buf *rsq = NULL;
-    if (pair->abi && !pair->packed_wave && rl_orbis_math_binding(pair->vertex, pair->vertex_bytes)) {
+    if (pair->abi && !pair->packed_wave && !pair->ngg_vertices && rl_orbis_math_binding(pair->vertex, pair->vertex_bytes)) {
         rsq = rl_orbis_rsq_table(v);
         if (!rsq || rsq->size > l->maxStorageBufferRange || l->maxPerStageDescriptorStorageBuffers < 3 ||
             l->maxDescriptorSetStorageBuffers < 5u + !!pair->fragment_shadow)
             return rl_orbis_pm4_fail(p, k, "NGG V_RSQ_F32 table unavailable or exceeds Vulkan limits");
     }
     uint32_t waves = 0;
-    if (pair->packed_wave) {
+    PFN_vkCmdDrawIndexedIndirect indirect = NULL;
+    if (pair->ngg_vertices) {
+        if (pair->packed_wave || d->restart || store || pair->fragment_shadow || textures ||
+            d->count != pair->ngg_vertices || d->count > 32 || d->count % 3 ||
+            d->primitive != RL_ORBIS_PRIM_TRIANGLES || d->index_stride || d->instances != 1 || r->provoking_last ||
+            !pair->abi || !pair->vertex || pair->vertex_bytes % 4 || pair->vertex_bytes < 44 ||
+            pair->vertex[0] < 5 || pair->vertex[0] > pair->vertex_bytes / 4 - 6)
+            return rl_orbis_pm4_fail(p, k, "NGG group needs one wave32 AUTO triangle list and a packed reader");
+        if (!(draw_features & RL_DRAW_VK12) || !shader_int64)
+            return rl_orbis_pm4_fail(p, k, "NGG compute requires Vulkan 1.2 and shaderInt64");
+        if (l->maxComputeSharedMemorySize < 512)
+            return rl_orbis_pm4_fail(p, k, "NGG exceeds maxComputeSharedMemorySize");
+        if (!l->maxComputeWorkGroupInvocations || !l->maxDrawIndirectCount || l->maxDrawIndexedIndexValue < d->count - 1)
+            return rl_orbis_pm4_fail(p, k, "NGG compute invocation or indexed indirect limit");
+        for (unsigned i = 0; i < 3; i++)
+            if (!l->maxComputeWorkGroupCount[i] || !l->maxComputeWorkGroupSize[i])
+                return rl_orbis_pm4_fail(p, k, "NGG compute workgroup limit");
+        if (l->maxStorageBufferRange < NGG_BYTES || l->maxPerStageDescriptorStorageBuffers < 3 ||
+            l->maxDescriptorSetStorageBuffers < 5)
+            return rl_orbis_pm4_fail(p, k, "NGG storage buffer or descriptor limit");
+        indirect = (PFN_vkCmdDrawIndexedIndirect)(uintptr_t)v->vkGetDeviceProcAddr(v->device, "vkCmdDrawIndexedIndirect");
+        if (!indirect)
+            return rl_orbis_pm4_fail(p, k, "NGG missing vkCmdDrawIndexedIndirect");
+        waves = 1;
+    } else if (pair->packed_wave) {
         if (!d->count || d->count > l->maxStorageBufferRange / 48)
             return rl_orbis_pm4_fail(p, k, "packed VS empty or exceeds maxStorageBufferRange");
         waves = 1 + (d->count - 1) / pair->packed_wave;
@@ -4212,6 +4250,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     j->v = v;
     j->waves = waves;
     j->rsq = rsq;
+    j->indirect = indirect;
     j->sampler_count = textures && pair->texture[0].combined ? textures : 0;
     for (unsigned slot = 0; slot < textures; slot++) {
         const rl_orbis_texture *sample = &pair->texture[slot];

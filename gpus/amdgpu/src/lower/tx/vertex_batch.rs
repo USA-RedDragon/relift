@@ -149,7 +149,46 @@ impl Batch {
         })
     }
 
-    pub(super) fn export(&self, t: &mut Tx, i: &Inst) -> Res<()> {
+    pub(super) fn ngg(t: &mut Tx, n: u32) -> Res<Self> {
+        t.waves = Some(1);
+        let base = t.cu(0);
+        let count = t.cu(n);
+        let launch = WaveLaunch::dense(t, base, count);
+        launch.begin(t, |t, lane| t.set_vreg(5, lane, lane))?;
+        Ok(Self {
+            base,
+            publish: launch.publish,
+            records: records(t),
+        })
+    }
+
+    fn output(&self, t: &mut Tx, offset: u32, value: u32) {
+        let ptr = word(t, self.records, self.base, offset);
+        t.st(ptr, value);
+    }
+
+    pub(super) fn allocate(&self, t: &mut Tx) {
+        let m0 = t.sreg(124);
+        let prims = t.opk(op::SHIFT_RIGHT_LOGICAL, m0, 12);
+        let indices = t.opk(op::I_MUL, prims, 3);
+        let one = t.cu(1);
+        let zero = t.cu(0);
+        for (k, value) in [indices, one, zero, zero, zero].into_iter().enumerate() {
+            self.output(t, 416 + k as u32, value);
+        }
+    }
+
+    pub(super) fn primitive(&self, t: &mut Tx, i: &Inst) {
+        let lane = t.cu(0);
+        let packed = t.vreg(i.raw[1] & 255, lane);
+        for k in 0..3 {
+            let index = t.opk(op::SHIFT_RIGHT_LOGICAL, packed, k * 10);
+            let index = t.opk(op::BITWISE_AND, index, 1023);
+            self.output(t, 384 + k, index);
+        }
+    }
+
+    pub(super) fn export(&self, t: &mut Tx, i: &Inst, ngg: bool) -> Res<()> {
         let offset = match i.field("TGT") {
             Some(12) => 0,
             Some(32) => 4,
@@ -157,7 +196,8 @@ impl Batch {
             _ => return unsupported(i, "dense vertex export"),
         };
         let exec = t.sreg(EXEC_LO);
-        t.masked_lanes(self.publish[0], Some(self.publish[1]), |t, lane| {
+        let mask = if ngg { exec } else { self.publish[0] };
+        t.masked_lanes(mask, Some(self.publish[1]), |t, lane| {
             let active = t.source_active(exec, lane);
             let missing = t.selk(active, 0, fault::VERTEX_EXPORT);
             t.fault(missing);

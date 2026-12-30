@@ -2,6 +2,117 @@ use super::common::*;
 use relift_gpu_amdgpu::lower::{ABI_FAULT, ABI_WORDS, Lower, Options, Stage};
 use relift_gpu_amdgpu::{Decode, Isa};
 
+fn repacked(vertices: u32, allocation: u32, extra: Vec<u32>) -> Result<Vec<u32>, String> {
+    let mut o = Options::compute_wave(0, [vertices, 1, 1], 0, 0);
+    o.stage = Stage::Geometry;
+    o.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let code = prog(&[
+        sop1(4, EXEC_LO, int(1)),
+        sop1(4, EXEC_LO, int(-1)),
+        vop1(1, 9, 242),
+        sop1(4, EXEC_LO, int(63)),
+        vop2(26, 1, int(2), 5),
+        vec![0xd8340000, 0x501],
+        sopp(12, 0),
+        sopp(10, 0),
+        sop1(4, EXEC_LO, int(7)),
+        vec![0xd8d8000c, 0x02000001],
+        sopp(12, 0),
+        vop2(26, 3, int(31), 2),
+        vop2(27, 4, int(2), 2),
+        vop2(26, 4, int(30), 4),
+        vec![vop2(28, 3, LIT, 3)[0], 1f32.to_bits()],
+        vec![vop2(28, 4, LIT, 4)[0], 1f32.to_bits()],
+        vop1(1, 7, int(0)),
+        extra,
+        vec![sop2(0, M0, LIT, int(3))[0], allocation],
+        sopp(16, 9),
+        sop1(4, EXEC_LO, int(1)),
+        vec![vop1(1, 6, LIT)[0], 0x00200400],
+        exp(20, 1, true, false, [6, 0, 0, 0]),
+        sop1(4, EXEC_LO, int(7)),
+        exp(12, 15, true, false, [3, 4, 7, 9]),
+        exp(32, 15, false, false, [9, 7, 7, 9]),
+        exp(33, 15, false, false, [7; 4]),
+    ]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    Isa::Ps5.lower(&p, &o).map_err(|e| e.to_string())
+}
+
+#[test]
+fn ngg_compute_repacks_second_triangle() {
+    use relift_gpu_spvi::{Memory, group::run_workgroup};
+    let spv = repacked(6, 4096, vec![]).expect("NGG compute launch");
+    spirv_val(&spv);
+    let mut env = env();
+    env.uniforms.insert((0, 0), 0x10000);
+    env.uniforms.insert((0, 1), 0x20000);
+    env.uniforms.insert((0, 2), 0x30000);
+    let mem = Memory {
+        regions: vec![
+            (0x10000, vec![0; 512]),
+            (0x20000, vec![0; 512]),
+            (0x30000, vec![255; 2048]),
+        ],
+    };
+    let mut done = run_workgroup(
+        &spv,
+        &env,
+        &Memory { regions: vec![] },
+        mem,
+        [1; 3],
+        1,
+        1000000,
+    )
+    .unwrap();
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    let mut word = |n: u64| done.mem.read(0x30000 + 4 * n, 4) as u32;
+    for (i, [x, y]) in [[-1f32, -1.], [1., 1.], [-1., 1.]].into_iter().enumerate() {
+        let base = 12 * i as u64;
+        assert_eq!(
+            [word(base), word(base + 1), word(base + 2), word(base + 3)],
+            [x.to_bits(), y.to_bits(), 0, 1f32.to_bits()]
+        );
+    }
+    assert_eq!(word(36), u32::MAX);
+    assert_eq!(
+        (384..388).map(&mut word).collect::<Vec<_>>(),
+        [0, 1, 2, u32::MAX]
+    );
+    assert_eq!(
+        (416..422).map(word).collect::<Vec<_>>(),
+        [3, 1, 0, 0, 0, u32::MAX]
+    );
+    let reader = relift_gpu_amdgpu::lower::vertex_reader();
+    spirv_val(&reader);
+    if let Some(path) = std::env::var_os("RELIFT_NGG_FIXTURE") {
+        use std::io::Write;
+        let mut out = Vec::new();
+        writeln!(out, "static const uint32_t ngg_repack[] = {{").unwrap();
+        let words = [vec![spv.len() as u32], spv, reader].concat();
+        for row in words.chunks(8) {
+            for word in row {
+                write!(out, " 0x{word:08x},").unwrap();
+            }
+            writeln!(out).unwrap();
+        }
+        writeln!(out, "}};").unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), &out).unwrap();
+    }
+}
+
+#[test]
+fn ngg_compute_reservation_and_store_stops() {
+    for (n, a, extra, why) in [
+        (33, 4096, vec![], "NGG group"),
+        (6, 4096 + 4, vec![], "NGG allocation"),
+        (6, 4096, global(28, 0, 1, 4, 0, 0), "NGG guest store"),
+    ] {
+        let err = repacked(n, a, extra).unwrap_err();
+        assert!(err.contains(why), "{err}");
+    }
+}
+
 #[test]
 fn recorded_vertex_separates_exec_and_publication() {
     use relift_gpu_amdgpu::lower::lower_ps5_recorded_vertex_batch;

@@ -1995,6 +1995,7 @@ mod layered;
 pub(super) mod projected;
 mod projected_proof;
 pub use layered::lower_layered_sample;
+pub(super) mod ngg_compute;
 mod vertex_batch;
 mod wave_launch;
 pub use vertex_batch::{
@@ -2499,6 +2500,7 @@ enum Variant {
     LayeredSample,
     Live,
     VertexBatch { recorded: bool },
+    NggCompute(u32),
     Guarded,
     GuardedProjected,
 }
@@ -2550,7 +2552,12 @@ fn translate_with_distance(
     variant: Variant,
     distance: Option<Distance>,
 ) -> Res<(Vec<u32>, u32)> {
-    let packed = matches!(variant, Variant::VertexBatch { .. });
+    let ngg = if let Variant::NggCompute(n) = variant {
+        Some(n)
+    } else {
+        None
+    };
+    let packed = ngg.is_some() || matches!(variant, Variant::VertexBatch { .. });
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point | Variant::PositionSnapshot);
     let joined = matches!(variant, Variant::Joined);
@@ -2914,7 +2921,9 @@ fn translate_with_distance(
         t.inits.push((var, zero));
         t.indexed_bank = Some(var);
     }
-    let batch = if packed {
+    let batch = if let Some(n) = ngg {
+        Some(vertex_batch::Batch::ngg(&mut t, n)?)
+    } else if packed {
         Some(vertex_batch::Batch::begin(&mut t, o.user_sgprs, recorded)?)
     } else {
         None
@@ -3020,8 +3029,16 @@ fn translate_with_distance(
             }
             end = match name {
                 "S_ENDPGM" => End::Stop,
+                "S_SENDMSG" if ngg.is_some() => {
+                    batch.as_ref().unwrap().allocate(&mut t);
+                    End::Next
+                }
+                "EXP" if ngg.is_some() && i.field("TGT") == Some(20) => {
+                    batch.as_ref().unwrap().primitive(&mut t, i);
+                    End::Next
+                }
                 "EXP" if let Some(batch) = &batch => {
-                    batch.export(&mut t, i)?;
+                    batch.export(&mut t, i, ngg.is_some())?;
                     End::Next
                 }
                 _ if snapshot && i.encoding().name == "ENC_SMEM" => {

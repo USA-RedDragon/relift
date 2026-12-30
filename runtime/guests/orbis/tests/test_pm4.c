@@ -1109,6 +1109,81 @@ static void triangle_mip_pixels(bool lifted)
 #include "pixel_discard_center_test.inc"
 #include "pixel_discard_flat_test.inc"
 
+#include "ngg_repack.inc"
+
+static void RLVK_CALL ngg_limit(VkPhysicalDevice device, VkPhysicalDeviceProperties *properties)
+{
+    const rlvk_dev *v = rl_vkdev();
+    PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+    get(device, properties);
+    properties->limits.maxComputeSharedMemorySize = 511;
+}
+
+static void *RLVK_CALL ngg_instance_proc(rlvk_handle instance, const char *name)
+{
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
+        return (void *)(uintptr_t)ngg_limit;
+    return rl_vkdev()->gipa(instance, name);
+}
+
+TEST(pm4_gfx10_ngg_compute_repack)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    const float corners[][8] = {
+        { -1, -1, 0, 1, 1, 0, 0, 1 }, { 1, 1, 0, 1, 1, 0, 0, 1 }, { -1, 1, 0, 1, 1, 0, 0, 1 },
+    };
+    uint32_t abi[2][36] = { { 0 } };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs pair = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    d.color[0].image = (rl_orbis_attachment){ BASE + 0x8000, 32, 32, 128, 4, 0, 0, 32 };
+    d.color[0].format = RL_ORBIS_RGBA8;
+    d.color[0].write_mask = 15;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    uint32_t *target = g_mem + 0x8000 / 4, expected[1024];
+    memset(target, 0, sizeof expected);
+    CHECK(rl_orbis_draw_execute(&pair, p, &k, &d));
+    memcpy(expected, target, sizeof expected);
+    unsigned hits = 0;
+    for (unsigned i = 0; i < 1024; i++)
+        hits += expected[i] != 0;
+    CHECK(hits == 496 || hits == 528);
+    memset(target, 0, sizeof expected);
+    memset(abi, 0, sizeof abi);
+    pair.vertex = ngg_repack;
+    pair.vertex_bytes = sizeof ngg_repack;
+    pair.ngg_vertices = 6;
+    d.count = 6;
+    if (!rl_orbis_draw_execute(&pair, p, &k, &d)) {
+        fprintf(stderr, "NGG draw failed: %s\n", p->error);
+        CHECK(false);
+    }
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(target[i], expected[i]);
+    rlvk_dev limited = *rl_vkdev();
+    limited.gipa = ngg_instance_proc;
+    pair.device = &limited;
+    memset(target, 0x5a, sizeof expected);
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "maxComputeSharedMemorySize"));
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(target[i], 0x5a5a5a5a);
+    fprintf(stderr, "NGG compute: 1024 exact pixels, %u covered, limit refused on %s\n", hits, rl_vkdev()->name);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_triangle_mips_smooth)
 {
     triangle_mip_pixels(false);

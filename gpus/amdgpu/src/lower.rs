@@ -798,6 +798,10 @@ pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {
+            if options.workgroup.is_some() {
+                validate_target(*self, program, options.stage)?;
+                return tx::ngg_compute::lower(program, options);
+            }
             return lower_ngg_passthrough(program, options);
         }
         validate_target(*self, program, options.stage)?;
