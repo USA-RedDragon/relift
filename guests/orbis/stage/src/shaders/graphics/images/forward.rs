@@ -61,7 +61,18 @@ fn local(i: &Inst) -> bool {
     )
 }
 
-pub(super) fn project(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
+mod vote;
+
+pub(super) fn project(p: &[Inst]) -> Result<Vec<Inst>, String> {
+    ordinary(p).or_else(|old| {
+        if !matches!(old, "branch needs actual wave reduction" | "branch mask entry or restore" | "branch empty-mask read or effect") {
+            return Err(old.to_owned());
+        }
+        vote::strip(p).and_then(|q| ordinary(&q)).map_err(|e| format!("{old}; image: {e}"))
+    })
+}
+
+fn ordinary(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
     let layout = Layout::new(p).ok_or("branch layout")?;
     let mut entries = vec![0usize; p.len()];
     for (k, i) in p.iter().enumerate() {
@@ -81,6 +92,9 @@ pub(super) fn project(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
         }
         let positive = name.ends_with("NZ") || name.ends_with("SCC1");
         match classify(&p[..k], name) {
+            Condition::Draw if k > 0 && vote::witness(&p[k - 1], name) => {
+                return Err("branch needs actual wave reduction");
+            }
             Condition::Draw => continue,
             Condition::Wave => return Err("branch needs actual wave reduction"),
             Condition::Ballot(test) => {

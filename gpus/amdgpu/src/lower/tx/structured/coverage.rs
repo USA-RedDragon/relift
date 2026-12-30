@@ -85,7 +85,7 @@ impl<'g> Coverage<'g> {
             }
             if control.masked[k] {
                 if !whole || terminal || reduction.is_some()
-                    || name == "S_MOV_B64" && dst == saved
+                    || matches!(name, "S_MOV_B64" | "S_AND_SAVEEXEC_B64") && dst == saved
                 {
                     return Err(stop("image temporary mask outside WQM or saved alias"));
                 }

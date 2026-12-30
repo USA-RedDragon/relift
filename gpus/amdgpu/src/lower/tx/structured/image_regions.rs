@@ -31,6 +31,11 @@ impl Control {
                 masked[k] = true;
                 if i.raw[0] == 0xbefe_0400 | d {
                     mask = None;
+                } else if name == "S_XOR_B64" && i.field("SDST") == Some(126)
+                    && matches!((i.field("SSRC0"), i.field("SSRC1")),
+                        (Some(126), Some(r)) | (Some(r), Some(126)) if r == d)
+                {
+                    test = false;
                 } else if !(name == "S_NOP" || name.starts_with("V_") && !name.starts_with("V_CMP")
                     && !name.starts_with("V_INTERP_") && !name.contains("LANE") && !name.contains("CNDMASK")
                     && !i.encoding().name.contains("DPP")) {
@@ -63,6 +68,15 @@ impl Control {
                 Flow::Next(next) if next == k + 1 => (),
                 Flow::End if !guarded[k] => (),
                 _ => return Err(stop("image unresolved edge or early end")),
+            }
+            if name == "S_AND_SAVEEXEC_B64" && i.field("SSRC0") == Some(106)
+                && matches!(i.field("SDST"), Some(0..=104))
+                && nodes.get(k + 1).is_some_and(|n| n.inst.name() == "S_NOP")
+            {
+                mask = i.field("SDST");
+                masked[k] = true;
+                test = false;
+                continue;
             }
             if matches!(name, "V_CMPX_LT_F32" | "V_CMPX_GT_F32") {
                 if k > 0 && nodes[k - 1].inst.name() != "S_MOV_B64"

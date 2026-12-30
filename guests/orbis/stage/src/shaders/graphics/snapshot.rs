@@ -617,6 +617,7 @@ fn prove_impl(
             }
             "S_MOV_B32" if dst == 124 => (),
             "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
+            "S_XOR_B64" if images && !narrow && dst == 126 && (a == 126 || b == 126) => condition = None,
             "S_MOV_B64" | "S_WQM_B64" if !narrow && dst == 126 => condition = None,
             "S_MOV_B32" | "S_WQM_B32" if (discard || narrow) && dst == 126 => condition = None,
             "S_AND_SAVEEXEC_B32" | "S_AND_SAVEEXEC_B64" if images => {

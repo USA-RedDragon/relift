@@ -123,7 +123,11 @@ pub(super) fn prove(
             })
         };
         match i.name() {
-            "S_MOV_B64" if coverage.control.masked[site] => (),
+            "S_MOV_B64" | "S_XOR_B64" if coverage.control.masked[site] => (),
+            "S_AND_SAVEEXEC_B64" if coverage.control.masked[site] => {
+                masks[106].ok_or_else(|| stop("image vote missing helper VCC"))?;
+                modified |= coverage.width.bits << (w >> 16 & 127);
+            }
             "V_CMPX_GT_F32" | "V_CMPX_LT_F32" if coverage.control.masked[site] => {
                 if w & 256 != 0 {
                     get(w & 255)?;

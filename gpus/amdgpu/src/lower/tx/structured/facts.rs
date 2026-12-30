@@ -524,7 +524,9 @@ pub(super) fn prove(
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
         let mut state = incoming[n].unwrap();
-        if let Some(step) = coverage.and_then(|c| c.data[n]) {
+        if node.inst.name() == "S_XOR_B64" && coverage.is_some_and(|c| c.control.masked[n]) {
+            state.scc = false;
+        } else if let Some(step) = coverage.and_then(|c| c.data[n]) {
             let written = step.writes();
             let invalid = MaskWidth::from_wide(options.wave64).clobbered(written);
             if state.exported || !state.full || written & (state.pending | (1 << options.user_sgprs)) != 0 {

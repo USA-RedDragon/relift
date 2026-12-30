@@ -188,3 +188,51 @@ fn sampled_draw_paths_choose_guarded_descriptors() {
     unknown[28] = 0xf4080200;
     assert!(launch(&unknown).is_err());
 }
+#[test]
+fn sampled_vote_complement_and_empty_work() {
+    let launch = |arm: &[u32]| {
+        let code = [
+            &GUARDED[..8],
+            &[0x7e140302],
+            &GUARDED[8..15],
+            arm,
+            &GUARDED[24..],
+        ]
+        .concat();
+        catalog_inputs(&code, 4, [0x302, 0x302, 3, 0xc0000, 0, 1])
+    };
+    let pair = [
+        0x7c081402, 0xbe9c246a, 0xbf880001, 0x7e0802f2, 0x89fe7e1c, 0xbf880001, 0x7e080280,
+        0xbefe041c,
+    ];
+    let c = launch(&pair).expect("vote-independent complementary arms");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+    if let Some(dir) = std::env::var_os("RELIFT_VOTE_SPV") {
+        let dir = std::path::Path::new(&dir);
+        let bytes = spv.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        relift_cache::write_if_changed(&dir.join("vote.spv"), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join("vote.inc"), text.as_bytes()).unwrap();
+    }
+    for branch in [0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001] {
+        let mut arm = pair;
+        arm[2] = branch;
+        launch(&arm).expect("predicate implies vote");
+    }
+    for (site, word) in [
+        (2, 0xbf880002), (3, 0xbe940380), (3, 0xbf8cc07f), (3, 0x7e008200), (4, 0x89fe7e1a),
+        (5, 0xbf860001), (6, 0x7c080702), (7, 0xbefe041a),
+    ] {
+        let mut bad = pair;
+        bad[site] = word;
+        assert!(launch(&bad).is_err(), "vote near miss {site}");
+    }
+    for read in [[0xf4000500, 0xfa000030], [0xf0800f09, 0x00820402]] {
+        let mut bad = pair.to_vec();
+        bad.splice(2..4, [0xbf880002, read[0], read[1]]);
+        assert!(launch(&bad).is_err());
+    }
+}
