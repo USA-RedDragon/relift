@@ -16,6 +16,11 @@ static inline uint32_t rl_orbis_gfx10_tile_rows(uint32_t bytes)
     return bytes == 1 ? 256 : bytes >= 8 ? 64 : 128;
 }
 
+static inline uint32_t rl_orbis_gfx10_4kb_s_rows(uint32_t bytes)
+{
+    return bytes == 1 ? 64 : bytes <= 4 ? 32 : 16;
+}
+
 bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uint32_t x, uint32_t y, uint64_t *offset);
 
 /** @brief Mesa d31140da gfx10addrlib.cpp:405-433,1386-1391 and addrlib2.cpp:30.

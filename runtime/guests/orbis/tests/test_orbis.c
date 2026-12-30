@@ -1933,6 +1933,28 @@ static bool tiled_keys(uint8_t *mem, unsigned kind, bool setup)
     return true;
 }
 
+/** @brief Mesa d31140da gfx10SwizzlePattern.h:124-128,3727-3731,3772-3776
+ * and PAL c5e800072a32:140-144. Index by byte size, then coordinate bit. */
+static unsigned small_color_offset(unsigned bytes, unsigned pitch, unsigned x, unsigned y)
+{
+    static const struct {
+        unsigned w, h, column[6], row[6];
+    } blocks[] = {
+        [1] = { 64, 64, { 1, 2, 4, 8, 512, 2048 }, { 16, 32, 64, 128, 256, 1024 } },
+        [2] = { 64, 32, { 2, 4, 8, 128, 512, 2048 }, { 16, 32, 64, 256, 1024 } },
+        [4] = { 32, 32, { 4, 8, 128, 512, 2048 }, { 16, 32, 64, 256, 1024 } },
+        [8] = { 32, 16, { 8, 64, 128, 512, 2048 }, { 16, 32, 256, 1024 } },
+        [16] = { 16, 16, { 64, 128, 512, 2048 }, { 16, 32, 256, 1024 } },
+    };
+    unsigned w = blocks[bytes].w, h = blocks[bytes].h;
+    unsigned offset = 4096 * (1 + y / h * ((pitch + w - 1) / w) + x / w);
+    for (unsigned i = 0; i < 6; i++) {
+        if (x & (1u << i)) offset |= blocks[bytes].column[i];
+        if (y & (1u << i)) offset |= blocks[bytes].row[i];
+    }
+    return offset;
+}
+
 static bool check_tiled_color(uint8_t *mem, bool mixed)
 {
     unsigned kind = rl_ld32(mem, DATA + 0x4C);
@@ -1942,7 +1964,8 @@ static bool check_tiled_color(uint8_t *mem, bool mixed)
     unsigned top = mixed ? 0 : bytes >= 8 ? 56 : bytes >= 2 ? 120 : 248;
     for (unsigned y = 0; y < 16; y++) {
         for (unsigned x = 0; x < 16; x++) {
-            unsigned offset = color_offset(index, x + left, y + top);
+            unsigned offset = mem[DATA + 0x74] == 0x80 ? small_color_offset(bytes, left + 16, x + left, y + top) :
+                              color_offset(index, x + left, y + top);
             memcpy(mem + DATA + 0x1000 + 256 * y + bytes * x, mem + TILED_BASE + offset, bytes);
             memset(mem + TILED_BASE + offset, 0x55, bytes);
         }
@@ -2265,7 +2288,7 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         rl_orbis_set_stop_hook(anisotropy_fixture_stop);
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
     bool tiled_color = (rl_ld32(mem, DATA + 0x74) & ~255u) == TILED_TAG;
-    bool tiled_dcc = tiled_color && mem[DATA + 0x74];
+    bool tiled_dcc = tiled_color && mem[DATA + 0x74] && mem[DATA + 0x74] != 0x80;
     if (tiled_color)
         memset(mem + TILED_BASE, 0x55, TILED_BYTES);
     if (tiled_dcc)
@@ -6198,6 +6221,21 @@ static void submit_tiled_color(run_args *args, rl_orbis_segment *data)
         draw[21] ^= 0x40;
     }
     fprintf(stderr, "R_X color %u exact bytes and padding\n", g_data[0x4C]);
+    uint32_t small[] = { 0xC0016900, 0x318, (TILED_BASE + 4096) >> 8,
+                         0xC0016900, 0x3B8, (1 << 24) | (5 << 14) };
+    memcpy(draw, small, sizeof small);
+    g_data[0x74] = 0x80;
+    rc = in_child(run_it, args, out, sizeof out);
+    if (rc != 33)
+        fprintf(stderr, "4KB_S color %u: %s\n", g_data[0x4C], out);
+    CHECK_EQ(rc, 33);
+    if (g_data[0x4C] == 4) {
+        draw[8] ^= 1;
+        CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "4KB_S base alignment"));
+    }
+    fprintf(stderr, "4KB_S color %u exact bytes and padding\n", g_data[0x4C]);
+    memcpy(draw, layout, sizeof small);
+    g_data[0x74] = 0;
     if (g_data[0x4C] != SUBMIT_MIXED_MRT) {
         uint32_t info = 0;
         for (uint8_t *at = g_data + (WORDS - DATA); at + 12 <= draw; at += 4) {

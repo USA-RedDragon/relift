@@ -1589,7 +1589,7 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
     if (!layers || !a->height || a->height % layers || (!bytes || bytes > 16 || (bytes & (bytes - 1))) || a->pitch % bytes ||
         a->pipe_bank_xor || a->address % 4096)
         return false;
-    uint32_t height = bytes == 1 ? 64 : bytes <= 4 ? 32 : 16, width = 4096 / height / bytes;
+    uint32_t height = rl_orbis_gfx10_4kb_s_rows(bytes), width = 4096 / height / bytes;
     uint32_t rows = a->height / layers, padded_rows = (rows + height - 1) & ~(height - 1);
     uint32_t pitch = a->pitch / bytes;
     uint64_t slice = (uint64_t)a->pitch * padded_rows;
@@ -1637,7 +1637,10 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
     uint32_t bpp = a->bytes_per_pixel;
     uint8_t **saved = job ? (kind == SH_STENCIL ? &job->color.stencil_tiles : &job->color.tiles) : NULL;
     rl_orbis_gfx10_layout layout;
-    if (a->mode && a->mode != RL_ORBIS_CI_DEPTH_1D &&
+    bool small = a->mode == RL_ORBIS_4KB_S;
+    if (small && (!bpp || a->pitch % bpp || a->pipe_bank_xor || (a->address & 4095) || origin_x || origin_y))
+        return false;
+    if (!small && a->mode && a->mode != RL_ORBIS_CI_DEPTH_1D &&
         (!bpp || !rl_orbis_gfx10_layout_init(&layout, a->mode, bpp, a->pitch / bpp, a->pipe_bank_xor)))
         return false;
     bool rgba8 = a->mode == RL_ORBIS_64KB_R_X && bpp == 4;
@@ -1697,7 +1700,8 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                 if (n > 2)
                     n = 2;
             } else if (a->mode) {
-                if (!rl_orbis_gfx10_address(&layout, x + origin_x, y + origin_y, &offset))
+                if (small ? !rl_orbis_gfx10_4kb_s_2d_offset(bpp, a->pitch / bpp, x, y, &offset) :
+                            !rl_orbis_gfx10_address(&layout, x + origin_x, y + origin_y, &offset))
                     return false;
                 uint32_t run = bpp >= 8 ? 16 / bpp : a->mode == RL_ORBIS_64KB_Z_X ? 2 : 4;
                 if (n > run)

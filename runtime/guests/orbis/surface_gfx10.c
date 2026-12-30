@@ -17,7 +17,7 @@ bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uin
 {
     if (!offset || x >= pitch_elements || (!bytes || bytes > 16 || (bytes & (bytes - 1))))
         return false;
-    uint32_t height = bytes == 1 ? 64 : bytes <= 4 ? 32 : 16, width = 4096 / height / bytes;
+    uint32_t height = rl_orbis_gfx10_4kb_s_rows(bytes), width = 4096 / height / bytes;
     if (pitch_elements % width)
         return false;
     uint64_t tile = (uint64_t)(y / height) * (pitch_elements / width) + x / width;
