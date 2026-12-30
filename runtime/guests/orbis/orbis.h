@@ -452,6 +452,11 @@ typedef struct rl_orbis_graphics {
     uint32_t ngg_wide[7];
     uint8_t logexp_abi;
     uint32_t depth_format;
+    /** @brief Compiled uniform guard/index expressions (bit 31, excluding UINT32_MAX).
+     * Inputs are valid user or earlier snapshot words only. The computed uint32_t index
+     * plus the byte immediate must fit below 2^20, be aligned, and the complete read
+     * must pass the descriptor, mapped span and attachment checks. */
+    bool (*pixel_eval)(uint32_t, const void *, bool (*)(const void *, uint32_t, uint32_t *), uint32_t *);
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

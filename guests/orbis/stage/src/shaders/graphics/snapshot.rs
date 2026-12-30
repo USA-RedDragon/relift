@@ -1,3 +1,5 @@
+mod scalar;
+
 use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;
 use relift_gpu_amdgpu::lower::{
@@ -35,6 +37,7 @@ struct Comparison {
 
 #[derive(Default, Eq, PartialEq)]
 pub(super) struct Plan {
+    scalar: scalar::Graph,
     predicates: Vec<Vec<Comparison>>,
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,
@@ -175,7 +178,7 @@ impl Plan {
             )?;
         }
         writeln!(c, "}};")?;
-        let mut predicates = String::new();
+        let mut predicates = self.scalar.emit(c, row)?;
         if !self.predicates.is_empty() {
             writeln!(
                 c,
@@ -191,10 +194,10 @@ impl Plan {
                 writeln!(c, "    }} }},")?;
             }
             writeln!(c, "}};")?;
-            predicates = format!(
+            write!(predicates,
                 ", .pixel_predicates = pixel_predicates{row}, .pixel_predicate_count = {}",
                 self.predicates.len()
-            );
+            )?;
         }
         let flat = if self.flat_params == 0 {
             String::new()
@@ -242,6 +245,9 @@ impl State {
     }
     fn span(&self, reg: u32, n: u32) -> Result<u32, String> {
         let first = self.read(reg)?;
+        if first.id >= scalar::BASE {
+            return Err("pixel snapshot computed descriptor".into());
+        }
         for j in 0..n {
             let v = self.read(reg + j)?;
             if v.shift != 0 || v.id != first.id + j || v.site != first.site {
@@ -304,7 +310,10 @@ pub(super) fn prove_frozen(program: &[Inst], users: u32) -> Result<Plan, String>
 }
 
 pub(super) fn prove_images(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None, Some(wide))
+    prove_impl(program, users, None, None, false, None, Some((wide, false))).or_else(|old| {
+        prove_impl(program, users, None, None, false, None, Some((wide, true)))
+            .map_err(|new| if old == new { old } else { format!("{old}; scalar: {new}") })
+    })
 }
 
 fn prove_impl(
@@ -314,8 +323,10 @@ fn prove_impl(
     region: Option<&DiscardSnapshotGuard>,
     level_zero: bool,
     mut join_pair: Option<&mut [u32; 2]>,
-    image_wave64: Option<bool>,
+    image: Option<(bool, bool)>,
 ) -> Result<Plan, String> {
+    let extended = image.is_some_and(|(_, retry)| retry);
+    let image_wave64 = image.map(|(wide, _)| wide);
     let images = image_wave64.is_some();
     let mask_flow = image_wave64.map(|wide| relift_gpu_amdgpu::lower::pixel_mask_flow(program, wide));
     let narrow = image_wave64 == Some(false);
@@ -370,6 +381,7 @@ fn prove_impl(
             }
             (guard, inner, guarded_start) = parents.pop().ok_or("pixel snapshot parent guard")?;
             condition = None;
+            plan.scalar.forget_exec();
         }
         if let Some(cmp) = comparisons.get(&k) {
             frozen.insert(k, state.freeze(cmp)?);
@@ -384,6 +396,9 @@ fn prove_impl(
             condition = None;
             continue;
         }
+        if extended && plan.scalar.step(i, &mut state, &mut condition, narrow)? {
+            continue;
+        }
         match name {
             "S_NOP" | "S_INST_PREFETCH" | "EXP" => (),
             "S_ENDPGM" if k + 1 == program.len() => (),
@@ -394,6 +409,7 @@ fn prove_impl(
                 let (_, incoming, _) = bypasses.pop().ok_or("pixel snapshot bypass")?;
                 parents.pop();
                 state.0 = incoming;
+                plan.scalar.forget_exec();
                 guard.equal = !guard.equal;
                 condition = None;
             }
@@ -463,6 +479,7 @@ fn prove_impl(
                 *end = layout.target(k).filter(|&j| j > k + 1 && j < program.len())
                     .ok_or("image alternative join")?;
                 std::mem::swap(other, &mut state.0);
+                plan.scalar.forget_exec();
                 let active = if bypasses.len() == 1 { &mut guard } else { &mut inner };
                 active.equal = !active.equal;
                 guarded_start = cursor;
@@ -492,7 +509,8 @@ fn prove_impl(
                 condition = None;
             }
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
-                if region.is_some()
+            | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ"
+                if extended || region.is_some() && !name.contains("EXEC")
                     || matches!(name, "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
                         && (images || guard.source == 0 && bypasses.is_empty()) =>
             {
@@ -503,7 +521,9 @@ fn prove_impl(
                 let (loads, writes) = region
                     .and_then(|g| g.bypasses.get(&k).copied())
                     .unwrap_or((true, 0));
-                if matches!(name, "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ") {
+                if extended && !name.contains("SCC") {
+                    condition = Some(plan.scalar.branch(name, &state, narrow)?);
+                } else if matches!(name, "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ") {
                     lod_joins.insert(target);
                     condition = None;
                     if loads {
@@ -531,6 +551,7 @@ fn prove_impl(
                 if loads {
                     let mut test = condition.take().ok_or("pixel snapshot SCC")?;
                     test.equal ^= name == "S_CBRANCH_SCC1";
+                    plan.scalar.require(test.source);
                     guarded_start = cursor;
                     if bypasses.is_empty() {
                         guard = test;
@@ -720,6 +741,7 @@ fn prove_impl(
                 if offset.id >= post_exit {
                     return Err("pixel snapshot integer chain post-exit offset".into());
                 }
+                plan.scalar.require(offset.id);
                 for turn in 0..turns {
                     plan.loads.push(Load {
                         frozen: relift_gpu_amdgpu::lower::FrozenLoad {
@@ -908,6 +930,31 @@ fn prove_impl(
 mod tests {
     use super::*;
     use relift_gpu_amdgpu::{Decode, Isa};
+
+    #[test]
+    fn computed_scalar_guard_and_offset() {
+        let mut words = [
+            0xbf060504, 0xbf840004, 0x80060405, 0xf4200200, 0x0c000004, 0xbf8cc07f,
+            0xbf810000,
+        ];
+        let trace = |w: &[u32]| prove_images(&Isa::Ps5.decode_all(w).unwrap(), 6, true);
+        let plan = trace(&words).expect("uniform register compare then computed buffer index");
+        let mut c = String::new();
+        assert!(plan.emit(&mut c, 5).unwrap().contains(".pixel_eval = pixel_eval5"));
+        assert!(plan.loads[0].guard.equal);
+        assert!(plan.loads[0].guard.source >= 0x8000_0000);
+        assert!(plan.loads[0].index >= 0x8000_0000);
+        words[0] = 0xbf0d0504;
+        trace(&words).unwrap();
+        words[0] = 0xbf0d0507;
+        assert!(trace(&words).is_err());
+        words[0] = 0xbf060504;
+        words[2] = 0x80060407;
+        assert!(trace(&words).is_err());
+        words[2] = 0x80000405;
+        words[4] = 0xfa000004;
+        assert!(trace(&words).is_err());
+    }
 
     #[test]
     fn image_scalar_math_never_licenses_a_resource() {

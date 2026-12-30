@@ -2871,6 +2871,31 @@ static const uint32_t *pixel_source(const uint32_t *user, const uint32_t *flat, 
     return id <= 32 ? user + (id - 1) : flat + (id - 33);
 }
 
+typedef struct pixel_words {
+    const uint32_t *user, *flat;
+    const bool *valid;
+    uint32_t cursor;
+} pixel_words;
+
+static bool pixel_word(const void *data, uint32_t id, uint32_t *out)
+{
+    const pixel_words *w = data;
+    const uint32_t *src = pixel_source(w->user, w->flat, w->valid, w->cursor, id, 1);
+    if (!src)
+        return false;
+    *out = *src;
+    return true;
+}
+
+static bool pixel_value(const rl_orbis_graphics *ps, const uint32_t *user, const uint32_t *flat,
+                        const bool *valid, uint32_t cursor, uint32_t id, uint32_t *out)
+{
+    const pixel_words words = { user, flat, valid, cursor };
+    if (id < 0x80000000u)
+        return pixel_word(&words, id, out);
+    return id != UINT32_MAX && ps->pixel_eval && ps->pixel_eval(id, &words, pixel_word, out);
+}
+
 static uint32_t pixel_compare_key(uint32_t bits)
 {
     if ((bits & 0x7fffffffu) < 0x00800000u)
@@ -2882,10 +2907,10 @@ static bool pixel_guard(const rl_orbis_graphics *ps, const uint32_t *user, const
                         uint32_t cursor, uint32_t source, uint32_t value, bool *match)
 {
     if (source != UINT32_MAX) {
-        const uint32_t *guard = pixel_source(user, flat, valid, cursor, source, 1);
-        if (!guard)
+        uint32_t guard;
+        if (!pixel_value(ps, user, flat, valid, cursor, source, &guard))
             return false;
-        *match = *guard == value;
+        *match = guard == value;
         return true;
     }
     if (!ps->pixel_predicates || value >= ps->pixel_predicate_count || !(ps->requirements & RL_ORBIS_PS_DISCARD) ||
@@ -2948,10 +2973,10 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             }
         }
         const uint32_t *root = pixel_source(user, flat, valid, cursor, l->root, l->buffer ? 4 : 2);
-        const uint32_t *index = pixel_source(user, flat, valid, cursor, l->index, 1);
-        if (!root || (l->index && !index))
+        uint32_t index = 0;
+        if (!root || (l->index && !pixel_value(ps, user, flat, valid, cursor, l->index, &index)))
             return rl_orbis_pm4_fail(p, k, "PS scalar missing root or index");
-        uint64_t offset = l->byte_offset + (index ? (uint64_t)*index << l->shift : 0);
+        uint64_t offset = l->byte_offset + ((uint64_t)index << l->shift);
         uint32_t bytes = 4 * l->words;
         if (offset >= (1u << 20) || (offset & 3))
             return rl_orbis_pm4_fail(p, k, "PS scalar offset");
