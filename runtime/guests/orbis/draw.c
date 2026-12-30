@@ -4407,6 +4407,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     case RL_ORBIS_RGBA16_UINT: match = format == 7 && mask == 15; break;
     case RL_ORBIS_RGBA16_SINT: match = format == 8 && mask == 15; break;
     }
+    if (pair->pixel && pair->pixel->requirements == RL_ORBIS_PS_NO_LIVE_INPUTS && pair->pixel->shader_mask == 3 &&
+        (d->color[0].format != RL_ORBIS_RG8 || format != 4 || mask != 3 || d->color[0].write_mask != 3 || d->color[0].blend))
+        match = false;
     if (discard_snapshot && !mrt && pair->pixel->shader_mask &&
         (mask != pair->pixel->shader_mask || (mask != 15 && d->color[0].blend)))
         match = false;

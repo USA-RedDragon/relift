@@ -51,6 +51,7 @@ pub(super) struct Catalog {
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     packed_inputs: BTreeMap<Vec<u32>, u32>,
     shader_masks: BTreeMap<Vec<u32>, u32>,
+    independent_rg: BTreeSet<Variant>,
     flat_params: BTreeMap<Vec<u32>, u32>,
     depth_compare_samples: BTreeSet<Vec<u32>>,
     pixel_stores: BTreeMap<Variant, (u32, u32)>,
@@ -216,6 +217,17 @@ fn independent(program: &[Inst], users: u32, colour: u32, wide: bool) -> Result<
     export_tail(exports, colour, || {
         defined_moves(moves, users, colour, wide)
     })
+}
+
+fn independent_rg(program: &[Inst], users: u32, wide: bool) -> bool {
+    let [moves @ .., export, end] = program else {
+        return false;
+    };
+    export.name() == "EXP"
+        && export.raw[0] == 0xf8001c03
+        && end.name() == "S_ENDPGM"
+        && defined_moves(moves, users, 4, wide)
+            .is_ok_and(|(flags, defined)| flags == 4 && defined[(export.raw[1] & 255) as usize])
 }
 
 fn export_tail(
@@ -2218,6 +2230,7 @@ impl Catalog {
         let mut mixed_plan = None;
         let mut flat_params = 0;
         let mut branch_plan = None;
+        let mut rg_pair = false;
         let requirements = if let Some(flags) = loop_flags {
             flags | if colour > 15 { 512 } else { 0 }
         } else if mixed {
@@ -2323,6 +2336,13 @@ impl Catalog {
                     let (flags, plan) = pixel::branch_snapshot(&program, users, colour)?;
                     branch_plan = Some(plan);
                     Ok::<_, String>(flags)
+                })
+                .or_else(|reason| {
+                    if colour != 4 || !independent_rg(&program, users, wave == 64) {
+                        return Err(reason);
+                    }
+                    rg_pair = true;
+                    Ok(4)
                 })?
         };
         if requirements == pixel::POSITION_DISCARD_MRT {
@@ -2442,6 +2462,9 @@ impl Catalog {
                 Isa::Ps5.lower(&program, &options)
             }
             .map_err(|e| e.to_string())?;
+            if rg_pair {
+                self.independent_rg.insert(key.clone());
+            }
             self.record(key, pc, spv, branch_plan.or(mixed_plan));
         }
         Ok(())
@@ -2714,6 +2737,8 @@ impl Catalog {
                         && (key.requirements & 512 != 0
                             || key.requirements & 16384 != 0 && matches!(key.colour, 1 | 4))
                 })
+                .copied()
+                .or_else(|| self.independent_rg.contains(key).then_some(3))
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
             if key.stage == 1

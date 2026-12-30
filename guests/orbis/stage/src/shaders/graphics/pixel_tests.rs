@@ -10,6 +10,35 @@ mod shifted;
 mod snapshot_limits;
 
 #[test]
+fn independent_rg_pair() {
+    let words = [0x7e0002ff, 0x38003c00, 0xf8001c03, 0, 0xbf810000];
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [0, 0, 0, 0xc0000, 0, 0]);
+    let c = launch(&words).expect("defined RG pair");
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    assert!(text.contains(".shader_mask = 3u"));
+    println!("RG_BEGIN\n{text}\nRG_END");
+    for (index, value) in [
+        (0, 0x7e0202ff),
+        (2, 0xf8001c01),
+        (2, 0xf8001c0c),
+        (2, 0xf8001803),
+        (2, 0xf8001403),
+        (2, 0xf8000c03),
+        (3, 1),
+    ] {
+        let mut bad = words;
+        bad[index] = value;
+        assert!(launch(&bad).is_err(), "{index}: {value:x}");
+    }
+    let mut full = words;
+    full[2] = 0xf8001c0f;
+    text.clear();
+    launch(&full).unwrap().emit(&mut text).unwrap();
+    assert!(!text.contains(".shader_mask ="));
+}
+
+#[test]
 fn pixstore_partition_exec() {
     let mut words = vec![
         0xf8001890, 0, 0xf40c0400, 0xfa000000, 0xbf8cc07f, 0xbeea047e, 0xbefe0a7e, 0x7e080f02,

@@ -8471,6 +8471,9 @@ static void submit_graphics(enum graphics_feature feature)
         g_data[0x4C] = 31;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         fprintf(stderr, "RGBA8 UNORM opaque clamp: 256 pixels and padding matched\n");
+        stages[1].shader_mask = 3;
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        stages[1].shader_mask = 0;
         opaque[9] |= 1u << 30;
         memcpy(tail + sizeof unused, opaque, sizeof opaque);
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
@@ -8541,6 +8544,27 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(g_data + 0x68, &narrow[i].expected, 4);
             g_data[0x6C] = narrow[i].format == 1 ? 4 : 8;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            if (narrow[i].format == 3 && narrow[i].shader == 3) {
+                stages[1].shader_mask = 3;
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                tail[sizeof unused + 12] = 15;
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+                tail[sizeof unused + 12] = 3;
+                tail[sizeof unused + 8] = 1;
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+                tail[sizeof unused + 8] = 3;
+                target[6] = 0x714;
+                memcpy(tail + sizeof unused, target, sizeof target);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+                target[6] = 0x2800C;
+                memcpy(tail + sizeof unused, target, sizeof target);
+                uint32_t blend_rg[] = { 0xC0026900, 0x1E0, 0x40000101, 0 };
+                memcpy(tail + sizeof unused + 7 * 4, blend_rg, sizeof blend_rg);
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_BLEND0_CONTROL"));
+                memcpy(tail + sizeof unused, target, sizeof target);
+                fprintf(stderr, "RG pair: RG8 pixels, RGBA8/RG16F, blend and mask refusals matched\n");
+                stages[1].shader_mask = 0;
+            }
             tail[sizeof unused + 12] = narrow[i].write ^ 3;
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
             tail[sizeof unused + 8] = 4;
