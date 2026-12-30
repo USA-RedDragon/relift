@@ -19,7 +19,9 @@ use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
 use crate::cfg::ngg as ops;
 use crate::{Decode, Inst, Isa};
-pub use cull::{NggLdsAccess, analyze_ngg_triangle, ngg_lds_payload};
+pub use cull::{
+    NggLdsAccess, NggLdsBroadcast, analyze_ngg_triangle, ngg_lds_broadcast, ngg_lds_payload,
+};
 pub use paths::analyze_ngg_paths;
 pub use raw::RawWindow;
 
@@ -99,6 +101,9 @@ impl Wave {
             let Ok(graph) = crate::cfg::Graph::decode(Isa::Ps5, &words) else {
                 return unsupported(branch, "NGG wave index SCC guarded LDS graph");
             };
+            if ngg_lds_broadcast(&graph).is_some() {
+                return unsupported(branch, cull::BROADCAST);
+            }
             return unsupported(branch, cull::refusal(&graph));
         }
         let before = self.scalar.clone();

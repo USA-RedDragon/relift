@@ -47,6 +47,11 @@ fn ngg_cull_launch_payload_precedence() {
     let mut words = scheduled(&[0xd765000a, 0x000100c1, 0xd766000a, 0x000214c1]);
     assert_eq!(
         analyze_ngg_triangle(&graph(&words), Ok(())),
+        "NGG LDS launch unproved; wave-zero v5 broadcast"
+    );
+    words[1] = 0xbefe0481;
+    assert_eq!(
+        analyze_ngg_triangle(&graph(&words), Ok(())),
         "NGG LDS v5 lane order unproved"
     );
     words[10] = 0x101;
@@ -302,4 +307,51 @@ fn ngg_payload_scheduled_vector_dependencies() {
     let mut words = scheduled(&[0xd766000a, 0x0002146b]);
     words[17] = 0x876b8103;
     assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
+}
+
+fn scc_publication_stop(words: &[u32]) -> String {
+    use relift_gpu_amdgpu::lower::{Options, Stage, lower_ngg_window};
+    let g = graph(words);
+    let program: Vec<_> = g.nodes.iter().map(|n| n.inst).collect();
+    lower_ngg_window(&program, &Options::graphics(Stage::Geometry, 4, 0))
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn ngg_scc_publication_symbolic() {
+    let mut words = guarded_broadcast();
+    for offset in [0, 4, 508] {
+        words[9] = WRITE | offset;
+        words[18] = READ | offset;
+        let stop = scc_publication_stop(&words);
+        assert!(stop.contains("wave-zero v5 broadcast"), "{stop}");
+        assert!(stop.contains(LAUNCH));
+    }
+}
+
+#[test]
+fn ngg_scc_publication_misses() {
+    for (at, value) in [
+        (1, 0xbefe0481),
+        (4, 0x9394ff04),
+        (5, 0x00040010),
+        (6, 0xbf850004),
+        (6, 0xbf850006),
+        (7, 0xbefe0482),
+        (8, 0x7e0a0280),
+        (9, WRITE | 512),
+        (10, 0x101),
+        (11, 0xbefe0481),
+        (12, WAIT | 0x100),
+        (13, 0xbf800000),
+        (14, 0x7e060301),
+        (18, READ | 4),
+        (20, WAIT | 0x100),
+    ] {
+        let mut words = guarded_broadcast();
+        words[at] = value;
+        let stop = scc_publication_stop(&words);
+        assert!(!stop.contains("wave-zero v5 broadcast"), "{at}: {stop}");
+    }
 }

@@ -1186,9 +1186,23 @@ fn ngg_cull_launch_catalog() {
 }
 
 #[test]
+fn ngg_cull_launch_broadcast() {
+    for table in [false, true] {
+        assert_eq!(
+            launch_stop(0, 0, 0xbefe04c1, 0x501, table),
+            "NGG LDS launch unproved; wave-zero v5 broadcast"
+        );
+        assert_eq!(
+            launch_stop(0x2d3, 128, 0xbefe04c1, 0x501, table),
+            "NGG LDS GE_NGG_SUBGRP_CNTL.PRIM_AMP_FACTOR=128"
+        );
+    }
+}
+
+#[test]
 fn ngg_cull_launch_does_not_assume_vertex_order_or_exec() {
     assert_eq!(
-        launch_stop(0, 0, 0xbefe04c1, 0x501, false),
+        launch_stop(0, 0, 0xbefe0481, 0x501, false),
         "NGG LDS v5 lane order unproved"
     );
     assert_eq!(

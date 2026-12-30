@@ -1,6 +1,8 @@
+mod broadcast;
 mod payload;
 use crate::Isa;
 use crate::cfg::{Flow, Graph, vmem_wait_count};
+pub use broadcast::{NggLdsBroadcast, ngg_lds_broadcast};
 pub use payload::{NggLdsAccess, ngg_lds_payload};
 
 #[derive(Clone, Copy, Default)]
@@ -93,6 +95,8 @@ pub(super) fn publication(graph: &Graph) -> Option<()> {
     (allocation && primitive && position).then_some(())
 }
 
+pub(super) const BROADCAST: &str = "NGG LDS launch unproved; wave-zero v5 broadcast";
+
 pub(super) fn refusal(graph: &Graph) -> &'static str {
     match payload_check(graph) {
         Ok(()) => "NGG LDS launch unproved",
@@ -115,6 +119,7 @@ pub fn analyze_ngg_triangle(graph: &Graph, launch: Result<(), String>) -> String
     }
     match launch {
         Err(stop) => stop,
+        Ok(()) if ngg_lds_broadcast(graph).is_some() => BROADCAST.into(),
         Ok(()) => payload::triangle_stop(graph).into(),
     }
 }
