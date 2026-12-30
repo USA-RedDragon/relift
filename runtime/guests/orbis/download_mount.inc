@@ -215,31 +215,62 @@ int rl_orbis_save_memory_open(uint32_t user, uint32_t slot, bool create, rl_save
     return result;
 }
 
-bool rl_orbis_save_directory_empty(void)
+static bool save_slot_valid(fs_handle user, const char *name)
 {
-    bool empty = false;
+    fs_handle slot = fs_host_directory(user, name);
+    if (slot == FS_HANDLE_INVALID)
+        return false;
+    fs_handle sys = fs_host_directory(slot, "sce_sys");
+    fs_host_close(slot);
+    if (sys == FS_HANDLE_INVALID)
+        return false;
+    uint8_t param[1328];
+    fs_entry entry;
+    int fd = !fs_host_stat(sys, "param.bin", &entry) && entry.regular && entry.size == sizeof param ?
+             fs_host_file(sys, "param.bin", O_RDONLY) : -1;
+    fs_host_close(sys);
+    if (fd < 0)
+        return false;
+    bool ok = read(fd, param, sizeof param) == (int)sizeof param;
+    return !close(fd) && ok && memchr(param, 0, 128) && memchr(param + 128, 0, 128) &&
+           memchr(param + 256, 0, 1024) && !rl_ld32(param, 1284) && !memcmp(param + 1296, (uint8_t[32]){0}, 32);
+}
+
+int rl_orbis_save_directory_list(char (*names)[32])
+{
+    bool missing = false;
     pthread_mutex_lock(&g_mount_lock);
-    fs_handle root = download_id[0] ? download_open_mode("savedata", &empty) : FS_HANDLE_INVALID;
+    fs_handle root = download_id[0] ? download_open_mode("savedata", &missing) : FS_HANDLE_INVALID;
     pthread_mutex_unlock(&g_mount_lock);
     if (root == FS_HANDLE_INVALID)
-        return empty;
+        return missing ? 0 : -1;
     fs_handle user = fs_host_directory(root, "1");
     int error = errno;
     fs_host_close(root);
     if (user == FS_HANDLE_INVALID)
-        return error == ENOENT;
+        return error == ENOENT ? 0 : -1;
     fs_iter it;
+    int count = 0, rc = -1;
+    bool damaged = false;
     if (!fs_iter_start(user, &it)) {
         char entry[FS_GUEST_PATH + 1];
-        int rc;
-        do {
-            rc = fs_iter_next(user, &it, entry);
-        } while (rc > 0 && (!strcmp(entry, ".") || !strcmp(entry, "..")));
-        empty = rc == 0;
+        while ((rc = fs_iter_next(user, &it, entry)) > 0) {
+            if (!strcmp(entry, ".") || !strcmp(entry, ".."))
+                continue;
+            size_t len = strlen(entry);
+            if (!names || count == RL_ORBIS_SAVE_LIST_MAX || !len || len >= 32 ||
+                strspn(entry, "abcdefghijklmnopqrstuvwxyz0123456789-") != len)
+                break;
+            if (!save_slot_valid(user, entry)) {
+                damaged = true;
+                break;
+            }
+            memcpy(names[count++], entry, len + 1);
+        }
         fs_iter_end(&it);
     }
     fs_host_close(user);
-    return empty;
+    return damaged ? -2 : rc == 0 ? count : -1;
 }
 
 #include "temporary_mount.inc"

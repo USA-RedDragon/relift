@@ -29,6 +29,46 @@ static bool save_read(uint64_t addr, void *out, size_t size)
     return addr && rl_orbis_guest_accessible(addr, size, RL_VM_R) && rl_orbis_read(addr, out, size);
 }
 
+static int save_compare_names(const void *a, const void *b)
+{
+    return strcmp(a, b);
+}
+
+static bool save_search_results(const char *name, const uint8_t *out, uint64_t a, uint64_t b,
+                                bool by_name, uint32_t order)
+{
+    char slots[RL_ORBIS_SAVE_LIST_MAX][32] = {0};
+    bool list = by_name && !rl_ld64(out, 24) && !rl_ld64(out, 32) && rl_orbis_local_control(name);
+    int count = rl_orbis_save_directory_list(list ? slots : NULL);
+    if (count == -2)
+        rl_orbis_stop("orbis-save-data", "%s: damaged or unreadable save directory metadata", name);
+    if (count < 0)
+        return false;
+    uint32_t hits = (uint32_t)count, cap = rl_ld32(out, 16), used = hits < cap ? hits : cap;
+    if (used) {
+        uint64_t dst = rl_ld64(out, 8);
+        size_t size = used * sizeof slots[0];
+        if ((dst <= a ? a - dst < size : dst - a < 64) || (dst <= b ? b - dst < size : dst - b < 56) ||
+            !rl_orbis_guest_accessible(dst, size, RL_VM_W))
+            return false;
+        qsort(slots, hits, sizeof slots[0], save_compare_names);
+        if (order) {
+            for (uint32_t i = 0; i < hits / 2; ++i) {
+                char tmp[32];
+                memcpy(tmp, slots[i], sizeof tmp);
+                memcpy(slots[i], slots[hits - 1 - i], sizeof tmp);
+                memcpy(slots[hits - 1 - i], tmp, sizeof tmp);
+            }
+        }
+        if (!rl_orbis_write(dst, slots, size))
+            return false;
+    }
+    uint8_t counts[8];
+    rl_st32(counts, 0, hits);
+    rl_st32(counts, 4, used);
+    return rl_orbis_write(b, counts, 4) && rl_orbis_write(b + 20, counts + 4, 4);
+}
+
 uint64_t h_sceSaveDataDirNameSearch(rl_orbis_call *k)
 {
     const char *name = "sceSaveDataDirNameSearch";
@@ -44,11 +84,9 @@ uint64_t h_sceSaveDataDirNameSearch(rl_orbis_call *k)
     uint8_t pattern[32];
     if (!init || !local || title || spare || (cap && !names) ||
         (filter && (!save_read(rl_ld64(cond, 16), pattern, sizeof pattern) || !memchr(pattern, 0, sizeof pattern))) ||
-        (key > 3 && key != 5) || order > 1 || !rl_orbis_save_directory_empty())
+        (key > 3 && key != 5) || order > 1 || !save_search_results(name, out, a, b, !filter && !key, order))
         rl_orbis_stop("orbis-save-data", "%s: init=%d local=%d title=%d filter=%d key=%u order=%u cap=%u names=%d params=%d infos=%d spare=%d counts=%u/%u",
                       name, init, local, title, filter, key, order, cap, names, rl_ld64(out, 24) != 0, rl_ld64(out, 32) != 0, spare, rl_ld32(out, 0), rl_ld32(out, 20));
-    if (!rl_orbis_write(b, zero, 4) || !rl_orbis_write(b + 20, zero, 4))
-        rl_orbis_stop("orbis-save-data", "%s: unavailable counts", name);
     return 0;
 }
 

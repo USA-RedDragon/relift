@@ -317,7 +317,8 @@ bool rl_orbis_guest_private(uint64_t addr, size_t n);
 /** @brief Discards process-local dialog initialization state. */
 void rl_orbis_dialogs_reset(void);
 void rl_orbis_save_data_reset(void);
-bool rl_orbis_save_directory_empty(void);
+enum { RL_ORBIS_SAVE_LIST_MAX = 128 };
+int rl_orbis_save_directory_list(char (*names)[32]);
 struct rl_save_mount;
 int rl_orbis_save_memory_open(uint32_t user, uint32_t slot, bool create, struct rl_save_mount **out, char title[10]);
 void rl_orbis_ime_reset(void);

@@ -30,7 +30,7 @@ static void catch_stop(const char *kind, const char *text)
 {
     named = !strcmp(kind, "orbis-save-data") && strstr(text, expected) != NULL;
     if (!strcmp(expected, "sceSaveDataDirNameSearch"))
-        named = named && strstr(text, "init=") && strstr(text, "counts=");
+        named = named && ((strstr(text, "init=") && strstr(text, "counts=")) || strstr(text, "damaged or unreadable save directory metadata"));
     longjmp(stopped, 1);
 }
 
@@ -137,6 +137,96 @@ TEST(orbis_save_init3_accepts_null_repeatedly_without_a_save_root)
 }
 
 #ifndef _WIN32
+static void search_success(const rl_orbis_hle *h, rl_orbis_call k)
+{
+    expected = h->name;
+    rl_orbis_set_stop_hook(catch_stop);
+    volatile bool success = false;
+    if (!setjmp(stopped))
+        success = h->fn(&k) == 0;
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(success);
+}
+
+TEST(orbis_save_search_lists_committed_names)
+{
+    const rl_orbis_hle *h = save_find("sceSaveDataDirNameSearch");
+    const rl_orbis_hle *init = save_find("sceSaveDataInitialize3");
+    CHECK(h && init);
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-listXXXXXX"));
+    prepare();
+    rl_settings_declare_runtime();
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
+    rl_orbis_download_mount_configure("TEST00001", 0);
+    CHECK_EQ(init->fn(&(rl_orbis_call){0}), 0);
+    char path[4096];
+    const char *dirs[] = {"", "/savedata", "/savedata/1"};
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001%s", root, dirs[i]) < (int)sizeof path);
+        CHECK_EQ(mkdir(path, 0700), 0);
+    }
+    uint8_t param[1328] = "Title";
+    for (int i = 3; i > 0; --i) {
+        CHECK(snprintf(path, sizeof path, "%s/ps5-TEST00001/savedata/1/slot%d", root, i) < (int)sizeof path - 20);
+        CHECK_EQ(mkdir(path, 0700), 0);
+        strcat(path, "/sce_sys");
+        CHECK_EQ(mkdir(path, 0700), 0);
+        strcat(path, "/param.bin");
+        FILE *f = fopen(path, "wb");
+        CHECK(f);
+        CHECK_EQ(fwrite(param, 1, sizeof param, f), sizeof param);
+        CHECK_EQ(fclose(f), 0);
+    }
+    free(root);
+    uint8_t cond[64] = {1}, out[56] = {42}, got[56], names[65];
+    memset(names, 0xa5, sizeof names);
+    rl_st64(out, 8, buffer);
+    rl_st32(out, 16, 2);
+    CHECK(rl_orbis_write(buffer, names, sizeof names));
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    rl_orbis_call k = { .a = { data, descriptor } };
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    check_stop(h, k);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", h->name, 1), 0);
+    search_success(h, k);
+    CHECK(rl_orbis_read(descriptor, got, sizeof got));
+    CHECK_EQ(rl_ld32(got, 0), 3);
+    CHECK_EQ(rl_ld32(got, 20), 2);
+    CHECK(rl_orbis_read(buffer, names, sizeof names));
+    CHECK(!memcmp(names, "slot1", 6) && !memcmp(names + 32, "slot2", 6));
+    CHECK_EQ(names[64], 0xa5);
+    rl_st32(cond, 28, 1);
+    CHECK(rl_orbis_write(data, cond, sizeof cond));
+    search_success(h, k);
+    CHECK(rl_orbis_read(buffer, names, sizeof names));
+    CHECK(!memcmp(names, "slot3", 6) && !memcmp(names + 32, "slot2", 6));
+    rl_st64(out, 8, 0);
+    rl_st32(out, 16, 0);
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    search_success(h, k);
+    CHECK(rl_orbis_read(descriptor, got, sizeof got));
+    CHECK_EQ(rl_ld32(got, 0), 3);
+    CHECK_EQ(rl_ld32(got, 20), 0);
+    rl_st32(out, 16, 1);
+    rl_st64(out, 8, descriptor + 8);
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    check_stop(h, k);
+    rl_st64(out, 8, buffer);
+    CHECK(rl_orbis_write(descriptor, out, sizeof out));
+    CHECK_EQ(truncate(path, 1), 0);
+    check_stop(h, k);
+    CHECK(rl_orbis_read(descriptor, got, sizeof got));
+    CHECK(!memcmp(got, out, sizeof out));
+    CHECK_EQ(unlink(path), 0);
+    CHECK_EQ(symlink("/dev/null", path), 0);
+    check_stop(h, k);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(orbis_save_search_reports_only_empty_local_storage)
 {
     const rl_orbis_hle *h = save_find("sceSaveDataDirNameSearch");
