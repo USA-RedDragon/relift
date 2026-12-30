@@ -150,6 +150,9 @@ impl State {
                     return Err("guarded quad overwritten user".into());
                 }
             }
+            ("V_MUL_F32", "ENC_VOP2") if self.s.get(a) == Some(&Scalar::Frozen) => {
+                read(b)?;
+            }
             ("V_CNDMASK_B32", "ENC_VOP2" | "ENC_VOP3") => {
                 let pair = if wide { c } else { 106 };
                 if !matches!(pair, 0 | 2 | 4 | 106)

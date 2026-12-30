@@ -2953,6 +2953,45 @@ fn guarded_quad_word_guard() {
 }
 
 #[test]
+fn guarded_quad_word_multiply() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = 0xbf070b80;
+    words.insert(10, 0x10080826);
+    words.splice(1..1, [0xf4080a03, 0xfa000000, 0xbf8cc07f]);
+    words.splice(7..7, [0xf4280914, 0xfa000000, 0xbf8cc07f]);
+    words.splice(10..10, [0xf4200b14, 0xfa000010, 0xbf8cc07f]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let key = rows.entries.keys().next().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 9);
+    let mut combined = words.clone();
+    combined[13] = 0xbf060b2c;
+    combined[22] = 0xbf850045;
+    let fixture = run(&combined).unwrap();
+    let mut text = String::new();
+    fixture.emit(&mut text).unwrap();
+    fixture.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".guard = 41, .guard_value = 12, .snapshot_equal = true"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_MUL_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    for (at, value) in [(19, 0x10080827), (19, 0x10080824)] {
+        let mut other = words.clone();
+        other[at] = value;
+        run(&other).unwrap();
+    }
+    for (at, value) in [(19, 0x10080823), (19, 0x10083e26), (19, 0x10080820)] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        assert!(run(&bad).is_err(), "accepted {value:#x}");
+    }
+    words.splice(19..19, [0xf4280914, 0xfa000000]);
+    words.insert(22, 0xbf8cc07f);
+    assert!(run(&words).is_err());
+}
+
+#[test]
 fn guarded_quad_live_snapshot() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;
