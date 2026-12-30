@@ -644,6 +644,18 @@ fn discard_snapshot_refuses_branch_dependent_read() {
 }
 
 #[test]
+fn discard_snapshot_schedules_independent_vector_work_before_wait() {
+    let mut words = DISCARD_SNAPSHOT;
+    words[2..5].rotate_left(1);
+    discard_snapshot_catalog(&words).expect("independent vector work while SGPRs are pending");
+    for reg in [16, 19, 23] {
+        words[2] = 0x7e000200 | reg;
+        let error = discard_snapshot_catalog(&words).err().unwrap();
+        assert!(error.contains("scalar wait"), "{error}");
+    }
+}
+
+#[test]
 fn discard_snapshot_distinguishes_partial_and_complete_scalar_waits() {
     let mut words = DISCARD_SNAPSHOT;
     words[2] = 0xbf8cc17f;

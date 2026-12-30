@@ -724,19 +724,21 @@ impl<'a> Plan<'a> {
         let mut snapshot_words = 0;
         let mut images = 0;
         let mut branched = false;
-        let mut pending_scalar = false;
+        let mut pending_scalar = 0u128;
         for (k, i) in self.body.iter().enumerate() {
             if snapshot {
                 let encoding = i.encoding().name;
                 if is_branch(i.name()) {
                     branched = true;
                 }
-                if pending_scalar && matches!(i.name(), "S_WAITCNT") && i.raw[0] & 0x3f00 == 0 {
-                    pending_scalar = false;
+                if pending_scalar != 0 && matches!(i.name(), "S_WAITCNT") && i.raw[0] & 0x3f00 == 0
+                {
+                    pending_scalar = 0;
                 }
-                if pending_scalar
+                if pending_scalar != 0
                     && encoding != "ENC_SMEM"
                     && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
+                    && !super::projected_proof::independent_of_loads(i, pending_scalar)
                 {
                     return unsupported(i, "pixel discard snapshot scalar wait");
                 }
@@ -835,7 +837,7 @@ impl<'a> Plan<'a> {
                         return unsupported(i, "pixel discard snapshot scalar destination");
                     }
                     snapshot_words += n;
-                    pending_scalar = true;
+                    pending_scalar |= ((1u128 << n) - 1) << d;
                 }
                 "IMAGE_LOAD" => {
                     let Some([x, y]) = load_2d_coordinates(i) else {
@@ -1056,7 +1058,9 @@ impl<'a> Plan<'a> {
             }
         }
         if snapshot
-            && (snapshot_words == 0 || pending_scalar || options.combined_sampler != (images != 0))
+            && (snapshot_words == 0
+                || pending_scalar != 0
+                || options.combined_sampler != (images != 0))
         {
             return stop("incomplete pixel snapshot");
         }

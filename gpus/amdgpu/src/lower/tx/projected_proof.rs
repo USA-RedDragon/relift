@@ -81,6 +81,34 @@ fn read(s: &State, u: Use) -> u8 {
     }
 }
 
+pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
+    let overlaps =
+        |reg: usize, words: usize| (reg..(reg + words).min(VCC)).any(|r| pending & (1 << r) != 0);
+    let enc = i.encoding().name;
+    if enc.contains("VINTRP") {
+        return true;
+    }
+    if !(is_vector(i) && !cross_lane(i)
+        || matches!(
+            i.name(),
+            "S_MOV_B32"
+                | "S_MOV_B64"
+                | "S_WQM_B64"
+                | "S_WQM_B32"
+                | "S_LSHL_B32"
+                | "S_AND_B32"
+                | "S_ADD_I32"
+                | "S_CMP_EQ_U32"
+                | "S_CMP_LG_U32"
+        ))
+    {
+        return false;
+    }
+    !uses(i).iter().any(|u| overlaps(u.reg, u.words))
+        && !mask_destination(i).is_some_and(|d| overlaps(d, 2))
+        && !i.field("SDST").is_some_and(|d| overlaps(d as usize, 2))
+}
+
 fn uses(i: &Inst) -> Vec<Use> {
     let enc = i.encoding().name;
     let mut us = Vec::new();
