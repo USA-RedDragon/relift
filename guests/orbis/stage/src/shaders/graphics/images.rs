@@ -88,6 +88,13 @@ impl Catalog {
             return Err(refuse("no SMEM"));
         }
         let image = program.iter().any(|i| i.encoding().name.contains("MIMG"));
+        if !image
+            && declared == 0
+            && colour == 4
+            && super::frozen_scalar(&code, &program, users, mode).is_ok()
+        {
+            return Err(refuse("no ordinary sample"));
+        }
         if image
             && !program.iter().any(|i| {
                 i.name().starts_with("IMAGE_SAMPLE")

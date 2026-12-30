@@ -169,6 +169,25 @@ fn pixel_key(mode: u32, requirements: u32) -> (u32, Option<bool>) {
     )
 }
 
+fn frozen_scalar(
+    code: &[u32],
+    program: &[Inst],
+    users: u32,
+    mode: u32,
+) -> Result<(snapshot::Plan, Vec<u32>), String> {
+    let mut options = Options::graphics(Stage::Pixel, users, 0);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.wave64 = true;
+    options.dx10_clamp = pixel_key(mode, 4 | 8192).1;
+    options.color_format = 4;
+    let plan = snapshot::prove_frozen(program, users)?;
+    let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
+    let module = relift_gpu_amdgpu::lower::lower_pixel_frozen(code, &options, &loads)
+        .map_err(|e| e.to_string())?;
+    Ok((plan, module))
+}
+
 fn arguments(loads: Loads<'_>, ret: u64) -> Option<(u64, u64)> {
     let d = at(loads, ret.checked_sub(19)?)?.get(..19)?;
     if d[..3] != [0x48, 0x8d, 0x35] || d[7..10] != [0x48, 0x8d, 0x15] || d[14] != 0xe8 {
@@ -2402,18 +2421,8 @@ impl Catalog {
                         return Err(reason);
                     }
                     let flags = 4 | 8192;
-                    let mut options = Options::graphics(Stage::Pixel, users, 0);
-                    options.float_mode = 0xc0;
-                    options.ieee = false;
-                    options.wave64 = true;
-                    options.dx10_clamp = pixel_key(sh[&10], flags).1;
-                    options.color_format = colour;
-                    let plan = snapshot::prove_frozen(&program, users)?;
-                    let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
-                    structured = Some(
-                        relift_gpu_amdgpu::lower::lower_pixel_frozen(&code, &options, &loads)
-                            .map_err(|e| e.to_string())?,
-                    );
+                    let (plan, module) = frozen_scalar(&code, &program, users, sh[&10])?;
+                    structured = Some(module);
                     branch_plan = Some(plan);
                     Ok(flags)
                 })?
