@@ -1625,6 +1625,37 @@ fn ngg_indexed_matrix_two_attribute_x16() {
     );
 }
 
+#[test]
+fn ngg_indexed_matrix_two_attribute_x8() {
+    let mut code = indexed_matrix_two_attributes();
+    let load = code.iter().position(|&w| w == 0xf4100804).unwrap();
+    code[load] = 0xf40c0804;
+    let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    let (table, body) = super::tables::normalize(&code, 8).unwrap();
+    assert_eq!(table.count, 2);
+    assert!(table.to_string().contains(".indexed_constant_words = 8,"));
+    assert!(
+        body.iter()
+            .any(|i| i.name() == "S_LOAD_DWORDX8" && i.field("SDATA") == Some(32))
+    );
+    if let Some(path) = std::env::var_os("RELIFT_NGG_TWO_X8_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+    let mut bad = code.clone();
+    bad[load + 1] = 0xfa000004;
+    assert!(ngg_catalog_mode(&bad, 8, 2, 0xc0).is_err());
+    bad = code.clone();
+    bad[load + 2] = 0xbf800000;
+    assert!(ngg_catalog_mode(&bad, 8, 2, 0xc0).is_err());
+    let mad = code.iter().rposition(|&w| w == 0xd541000b).unwrap();
+    code[mad + 1] += 1 << 18;
+    assert!(ngg_catalog_mode(&code, 8, 2, 0xc0).is_err());
+}
+
 fn indexed_matrix_two_constant_blocks() -> Vec<u32> {
     let mut code = indexed_matrix_two_attributes();
     let wait = code.iter().position(|&w| w == 0xf4100804).unwrap() + 2;

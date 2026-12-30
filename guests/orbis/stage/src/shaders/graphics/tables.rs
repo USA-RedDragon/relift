@@ -434,7 +434,11 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                         dst: 32,
                         words: 8,
                     }),
-                    (3, "S_LOAD_DWORDX8", _) if dst >= 8 + 6 * table.count => {}
+                    (_, "S_LOAD_DWORDX8", _) if dst >= 8 + 6 * table.count => {
+                        if table.count != 3 {
+                            table.indexed_constant_words = 8;
+                        }
+                    }
                     (3, "S_LOAD_DWORDX8", _) => {
                         return Err("NGG indexed matrix remap source range".into());
                     }

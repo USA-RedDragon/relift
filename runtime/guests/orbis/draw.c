@@ -1782,7 +1782,7 @@ static bool constant_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
 static unsigned indexed_constant_words(const rl_orbis_vertex_tables *table, unsigned slot)
 {
     if (table->constant_count == 1)
-        return table->indexed_constant_words ? 16 : 8;
+        return table->indexed_constant_words == 16 ? 16 : 8;
     return (table->indexed_narrow_mask & (1u << slot)) ? 8 : 16;
 }
 
@@ -1793,7 +1793,7 @@ static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
         return false;
     if (count == 1)
         return !table->indexed_constant_dst && !table->indexed_narrow_mask &&
-               (!table->indexed_constant_words || table->indexed_constant_words == 16) &&
+               (!table->indexed_constant_words || table->indexed_constant_words == 8 || table->indexed_constant_words == 16) &&
                table->constant[0].kind == 1 && !table->constant[0].root_offset && !table->constant[0].offset;
     if (table->indexed_constant_words || (table->indexed_narrow_mask >> count))
         return false;
