@@ -369,7 +369,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         return true;
     }
     if (different & 32)
-        issue(pair, "SPI_PS_IN_CONTROL.NUM_INTERP");
+        issue(pair, "quad requirements: SPI_PS_IN_CONTROL.NUM_INTERP");
     size_t used = strlen(pair->error);
     snprintf(pair->error + used, sizeof pair->error - used,
              "%s%s: %s; %sUSER_SGPR=%u %sRSRC1_MODE=%#x %swave %sSPI_PS_INPUT_ADDR=%#x "
@@ -857,7 +857,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 required |= RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER |
                             RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP;
             bool mrt = joined && !discard && (ps & RL_ORBIS_PS_MRT);
-            if (mrt)
+            if (mrt && rl_orbis_color_count(v->color_format) > 1)
                 required |= RL_ORBIS_PS_MRT;
             if (joined && !discard && declared > 1)
                 required |= declared << 19;

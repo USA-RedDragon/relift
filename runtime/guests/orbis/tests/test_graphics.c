@@ -1075,7 +1075,7 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0x2C0A, 0xC0000);
     for (unsigned variant = 0; variant < 3; variant++) {
         bool joined = variant != 0;
-        unsigned clamp = variant == 2, other_users = joined ? 4 : 6, other_color = joined ? 9 : 4;
+        unsigned clamp = variant == 2, other_users = joined ? 1 : 6, other_color = joined ? 9 : 4;
         unsigned ieee = 0x8C0000 | (clamp << 21);
         if (joined) {
             catalog[0].requirements = 15634;
@@ -1089,6 +1089,13 @@ TEST(orbis_graphics_exact_variants)
             reason = rl_orbis_graphics_select(&program, p, &pair);
             CHECK(reason && strstr(reason, "DX10_CLAMP key"));
             catalog[0].dx10_clamp_key = 1 + clamp;
+            set(p, 0x2C0B, 8);
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "USER_SGPR"));
+            catalog[0].user_sgprs = 4;
+            CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.pixel == catalog);
+            catalog[0].user_sgprs = 6;
+            set(p, 0x2C0B, 12);
             for (uint32_t bit = 1; bit; bit <<= 1) {
                 set(p, 0xA1B8, bit);
                 reason = rl_orbis_graphics_select(&program, p, &pair);
