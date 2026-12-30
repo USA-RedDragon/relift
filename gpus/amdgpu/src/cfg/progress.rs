@@ -3,6 +3,7 @@ use crate::{Inst, Isa};
 use std::collections::BTreeMap;
 
 mod induction;
+pub mod loaded;
 mod retirement;
 use induction::Counter;
 
@@ -23,6 +24,15 @@ pub enum Bound {
 }
 
 pub fn prove(graph: &Graph, wave: WaveSize) -> Result<BTreeMap<usize, Bound>, &'static str> {
+    regions(graph, wave, scalar_effects, |region| region.bound()).map_err(|_| STOP)
+}
+
+fn regions<T>(
+    graph: &Graph,
+    wave: WaveSize,
+    effects_of: fn(&Inst, WaveSize) -> (u128, bool),
+    mut check: impl FnMut(&Region<'_>) -> Result<T, &'static str>,
+) -> Result<BTreeMap<usize, T>, &'static str> {
     if graph.nodes.is_empty()
         || graph.nodes.iter().any(|n| {
             n.inst.isa != Isa::Ps5
@@ -35,7 +45,7 @@ pub fn prove(graph: &Graph, wave: WaveSize) -> Result<BTreeMap<usize, Bound>, &'
     let effects: Vec<_> = graph
         .nodes
         .iter()
-        .map(|n| scalar_effects(&n.inst, wave))
+        .map(|n| effects_of(&n.inst, wave))
         .collect();
     let mut result = Ok(BTreeMap::new());
     let shape = visit_loops(&graph.nodes, |header, owners, pred| {
@@ -48,7 +58,7 @@ pub fn prove(graph: &Graph, wave: WaveSize) -> Result<BTreeMap<usize, Bound>, &'
                 pred,
                 wave,
             };
-            match region.bound() {
+            match check(&region) {
                 Ok(bound) => {
                     bounds.insert(header, bound);
                 }
@@ -59,7 +69,7 @@ pub fn prove(graph: &Graph, wave: WaveSize) -> Result<BTreeMap<usize, Bound>, &'
     if shape == Shape::Irreducible {
         return Err(STOP);
     }
-    result.map_err(|_| STOP)
+    result
 }
 
 struct Region<'a> {

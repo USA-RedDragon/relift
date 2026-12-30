@@ -327,6 +327,21 @@ fn vertex_branch_loads_a_bounded_descriptor() {
     }
 }
 
+#[test]
+fn ngg_loaded_loops_require_a_snapshot_budget() {
+    let mut code = [
+        0xf4200402, 0xfa000010, 0xbf8c0000, 0xbe880380, 0xbf0a1008, 0xbf840002, 0x81088108,
+        0xbf82fffc, 0xbe880383, 0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbf810000,
+    ];
+    let stop = |words: &[u32]| ngg_catalog(words, 8, 128).err().unwrap();
+    assert_eq!(
+        stop(&code),
+        "NGG loaded loops=2 require full snapshot slots and draw work check"
+    );
+    code[11] = 0x81088208;
+    assert_eq!(stop(&code), "NGG loop unit step unproved");
+}
+
 fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String> {
     ngg_catalog_mode(words, users, config, 0)
 }

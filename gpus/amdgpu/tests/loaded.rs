@@ -1,0 +1,92 @@
+use relift_gpu_amdgpu::{
+    Isa,
+    cfg::{Graph, progress::loaded::analyze},
+};
+
+const CODE: [u32; 17] = [
+    0xf4200402, 0xfa000010, 0xbf8c0000, 0xbe880380, 0xbf0a1008, 0xbf840005, 0xf42c0602, 0xfa000040,
+    0xbf8c0000, 0x81088108, 0xbf82fff9, 0xbe880383, 0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc,
+    0xbf810000,
+];
+
+fn graph(code: &[u32]) -> Graph {
+    Graph::decode(Isa::Ps5, code).unwrap()
+}
+
+#[test]
+fn ngg_loaded_loops_charge_every_header_and_the_last_test() {
+    let plan = analyze(&graph(&CODE)).unwrap();
+    assert_eq!(plan.loops().len(), 2);
+    assert_eq!(plan.loops()[&3].load, 0);
+    assert_eq!(plan.loops()[&10].start, 3);
+    for word in [0, 1, 3, 4, u32::MAX] {
+        let cost = (15 + 6 * u64::from(word) + 4 * u64::from(word.saturating_sub(3))) * 2;
+        let slots = [(0, [word; 16])].into();
+        assert_eq!(plan.work(2, cost, &slots), Ok(cost));
+        assert_eq!(
+            plan.work(2, cost - 1, &slots),
+            Err("loop draw work exceeds budget")
+        );
+    }
+    assert_eq!(
+        plan.work(1, u64::MAX, &[(1, [1; 16])].into()),
+        Err("loop full snapshot slot missing")
+    );
+    assert_eq!(
+        plan.work(u64::MAX, u64::MAX, &[(0, [1; 16])].into()),
+        Err("loop draw work exceeds budget")
+    );
+}
+
+#[test]
+fn ngg_loaded_loops_separate_loads_and_never_step_past_max() {
+    let mut code = CODE.to_vec();
+    code[3] = 0xbe8803c1;
+    code[12] = 0xbf0a1108;
+    code.splice(2..2, [0xf4200442, 0xfa000050]);
+    let plan = analyze(&graph(&code)).unwrap();
+    let slots = [(0, [u32::MAX; 16]), (1, [5; 16])].into();
+    assert_eq!(plan.loops()[&4].start, u32::MAX);
+    assert_eq!(plan.loops()[&11].load, 1);
+    assert_eq!(plan.work(1, 24, &slots), Ok(24));
+}
+
+#[test]
+fn ngg_loaded_loops_refuse_nested_and_prior_loop_loads() {
+    let mut later = CODE.to_vec();
+    later.splice(11..11, [0xf4200402, 0xfa000010, 0xbf8c0000]);
+    assert_eq!(
+        analyze(&graph(&later)).unwrap_err(),
+        "bound load depends on prior loop or independence unproved"
+    );
+    let nested = [
+        0xf4200402, 0xfa000010, 0xbf8c0000, 0xbe880380, 0xbf0a1008, 0xbf840007, 0xbe890380,
+        0xbf0a1009, 0xbf840002, 0x81098109, 0xbf82fffc, 0x81088108, 0xbf82fff7, 0xbf810000,
+    ];
+    assert_eq!(
+        analyze(&graph(&nested)).unwrap_err(),
+        "nested loop or extra back edge"
+    );
+}
+
+#[test]
+fn ngg_loaded_loops_reject_unproved_progress() {
+    for (index, replacement) in [
+        (4, 0xbf041008),
+        (9, 0x81088208),
+        (8, 0xbe900381),
+        (8, 0xbe880380),
+        (6, 0xf4200402),
+        (6, 0xf42c0402),
+        (2, 0xbf800000),
+        (5, 0xbf850005),
+        (14, 0x80088108),
+        (8, 0xbf840001),
+        (0, 0xf4000402),
+        (3, 0xbe880309),
+    ] {
+        let mut code = CODE;
+        code[index] = replacement;
+        assert!(analyze(&graph(&code)).is_err(), "{index} {replacement:x}");
+    }
+}

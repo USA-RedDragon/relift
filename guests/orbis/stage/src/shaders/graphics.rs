@@ -625,7 +625,14 @@ impl Catalog {
         let (code, mut program) = graphics_reachable(data)?;
         if h[90] == 2 {
             if program.iter().any(backward) {
-                return Err("NGG backward control flow requires vertex proof".into());
+                use relift_gpu_amdgpu::cfg::{Graph, progress::loaded};
+                let graph = Graph::decode_fragment(super::OrdinaryLaunch, &code)
+                    .map_err(|e| format!("graphics control flow: {e:?}"))?;
+                let plan = loaded::analyze(&graph).map_err(|e| format!("NGG loop {e}"))?;
+                return Err(format!(
+                    "NGG loaded loops={} require full snapshot slots and draw work check",
+                    plan.loops().len()
+                ));
             }
             if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {
                 return Err("NGG ES program registers".into());

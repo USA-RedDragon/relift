@@ -2,7 +2,7 @@ use super::{Bound, Facts, Input, Inst, Next, Region, VCC};
 
 #[derive(Clone, Copy)]
 pub(super) struct Counter {
-    start: u32,
+    pub(super) start: u32,
     pub step: i64,
 }
 
@@ -30,7 +30,7 @@ pub(super) fn strict_lane_test(i: &Inst, reg: usize) -> bool {
     }
 }
 
-enum Limit {
+pub(super) enum Limit {
     Fixed(u32),
     Load(usize, u8),
 }
@@ -138,7 +138,7 @@ impl Region<'_> {
         i.name() == "S_CMP_LT_U32" && i.field("SSRC0") == Some(reg as u32)
     }
 
-    fn source(&self, reg: usize) -> Option<Limit> {
+    pub(super) fn source(&self, reg: usize) -> Option<Limit> {
         if self.header == 0 {
             return None;
         }
