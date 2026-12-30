@@ -1940,6 +1940,7 @@ static void target_sequence(bool lose)
 }
 
 #include "color_area_test.inc"
+#include "resident_format_test.inc"
 
 TEST(pm4_gfx10_resident_color)
 {
