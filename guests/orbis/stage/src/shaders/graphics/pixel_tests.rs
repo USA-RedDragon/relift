@@ -688,6 +688,28 @@ fn discard_snapshot_bounds_image_slots() {
 }
 
 #[test]
+fn discard_lod_snapshot_uses_waited_image_and_sampler() {
+    let mut words = [
+        0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,
+        0x100400ff, 0x3e000000, 0x7e0602f0, 0xbefe040c, 0x7e0802f2, 0xf1800308, 0x00c40802,
+        0xbf8c3f70, 0x7c2200ff, 0x41840000, 0xbf880003, 0xf800180f, 0x04030908, 0xbf810000,
+        0xf8001890, 0, 0xbf810000,
+    ];
+    let launch = [0x100, 0x100, 2, 0xc0000, 0, 0];
+    let rows = catalog_inputs(&words, 9, launch).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
+    let mut emitted = String::new();
+    rows.emit(&mut emitted).unwrap();
+    assert!(emitted.contains(".inline_sampler = { 8u }, .query_lod = true"));
+    assert!(spv[5..].contains(&0x0005_0069));
+    assert!(spv[5..].contains(&0x0001_00fc));
+    words[13] ^= 1 << 21;
+    let error = catalog_inputs(&words, 9, launch).err().unwrap();
+    assert!(error.contains("unavailable scalar sampler"), "{error}");
+}
+
+#[test]
 fn exact_discard_catalogs_direct_lod_query_with_position() {
     let mut words = [
         0xbe8c047e, 0xbefe0a7e, 0x100400ff, 0x3e000000, 0x7e0602f0, 0xbefe040c, 0x7e0802f2,

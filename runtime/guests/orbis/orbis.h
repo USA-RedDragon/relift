@@ -319,7 +319,7 @@ typedef struct rl_orbis_indirect {
         uint32_t root_sgpr, byte_offset, words, dst_sgpr;
         uint32_t guard_sgpr_plus1, guard_value, guard_when_equal;
     } loads[8];
-    struct { uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped; } samples[4];
+    struct { uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped; bool query_lod; } samples[4];
     struct {
         uint8_t buffer_root_sgpr, index_sgpr, image_root_sgpr, image_byte_offset;
         uint8_t image_halves[2];

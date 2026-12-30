@@ -26,6 +26,7 @@ pub(super) struct Plan {
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,
     dimensions: Vec<u32>,
+    lod_slots: u8,
 }
 
 impl Plan {
@@ -38,10 +39,16 @@ impl Plan {
             "    {{ .row = {row}, .version = 7, .load_count = {}, .samples = {{",
             self.samples.len()
         )?;
-        for ([image, sampler], dim) in self.samples.iter().zip(&self.dimensions) {
+        for (slot, ([image, sampler], dim)) in self.samples.iter().zip(&self.dimensions).enumerate()
+        {
+            let query = if self.lod_slots & (1 << slot) != 0 {
+                ", .query_lod = true"
+            } else {
+                ""
+            };
             writeln!(
                 c,
-                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }} }},"
+                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{query} }},"
             )?;
         }
         writeln!(c, "    }} }},")
@@ -369,6 +376,9 @@ fn prove_impl(
                 }
                 if image <= 32 || plan.samples.len() >= 4 || guard.source != 0 {
                     return Err("pixel snapshot sample control".into());
+                }
+                if discard && name == "IMAGE_GET_LOD" {
+                    plan.lod_slots |= 1 << plan.samples.len();
                 }
                 plan.samples.push([image - 33, sampler]);
                 plan.dimensions

@@ -500,10 +500,15 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "PS position snapshot launch requirements");
         return ps->requirements;
     }
+    bool position_query = false;
+    if (discard && !param && images && ps->wave_size == 64 && record && record->load_count <= 4)
+        for (unsigned i = 0; i < record->load_count; i++)
+            position_query |= record->samples[i].query_lod;
     const uint32_t requirements = input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
-        (!mrt && ps->color_format != (discard ? 9u : 4u)) || ps->ps_input_addr != (param ? 2u : 0u) ||
+        (!mrt && ps->color_format != (discard ? 9u : 4u)) ||
+        (ps->ps_input_addr != (param ? 2u : 0u) && !(position_query && ps->ps_input_addr == 0x100)) ||
         (discard ? param : ps->wave_size != 64) || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
         ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
         (rl_orbis_pm4_reg(p, 0xA1B8) & ~(discard ? 1u << 24 : 0)) ||

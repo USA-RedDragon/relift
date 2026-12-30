@@ -2162,7 +2162,10 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
             return rl_orbis_pm4_fail(p, k, "PS snapshot image source");
         uint32_t t[36] = { 0 };
         memcpy(t, image_words, 8 * sizeof(*t));
-        if ((t[3] & 0xFF000u) || (t[5] & 0xF0u))
+        bool query = record->samples[i].query_lod;
+        if (query && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || array || sampler == UINT32_MAX))
+            return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
+        if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS snapshot requires a single image level");
         if (sampler == UINT32_MAX) {
             if ((pair->pixel->requirements & RL_ORBIS_PS_DISCARD) &&
@@ -2175,6 +2178,8 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
                 return rl_orbis_pm4_fail(p, k, "PS snapshot sampler source");
             memcpy(t + 8, sampler_words, 4 * sizeof(*t));
         }
+        if (query && ((t[3] & 0xF000u) || (t[8] & (1u << 15)) || ((t[10] >> 26) & 3u) != 2u))
+            return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
         texture[i].combined = true;
         texture[i].array = array;
         normalize_inline_image(t);

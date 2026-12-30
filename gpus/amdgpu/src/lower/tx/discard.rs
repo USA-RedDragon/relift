@@ -403,13 +403,12 @@ pub(in crate::lower) fn lod_2d_form(i: &Inst) -> bool {
     lod_coordinates(i).is_some()
 }
 
-fn query_lod(t: &mut Tx, i: &Inst) {
+fn query_lod(t: &mut Tx, i: &Inst, binding: u32) {
     let [x, y] = lod_coordinates(i).expect("proved IMAGE_GET_LOD coordinates");
     let lane = t.cu(0);
     let float = t.m.t_f32();
     let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
     let sampled = t.m.t_sampled_image(image);
-    let binding = t.sampler_var.expect("proved IMAGE_GET_LOD binding");
     let resource = t.m.emit(op::LOAD, sampled, &[binding]);
     let uv = [x, y].map(|reg| {
         let bits = t.vreg(reg, lane);
@@ -699,10 +698,7 @@ impl<'a> Plan<'a> {
             }) {
                 return stop("needs separate IMAGE_GET_LOD descriptor linkage");
             }
-            if snapshot {
-                return stop("needs mixed pixel snapshot and IMAGE_GET_LOD linkage");
-            }
-            if !matches!(options.ps_input_addr, 0 | 0x100) {
+            if !snapshot && !matches!(options.ps_input_addr, 0 | 0x100) {
                 return stop("IMAGE_GET_LOD needs proven quad input launch");
             }
             if self.body.iter().any(|i| i.name() == "IMAGE_LOAD") {
@@ -938,8 +934,8 @@ impl<'a> Plan<'a> {
                         return unsupported(i, "pixel discard IMAGE_GET_LOD controls");
                     };
                     if !options.combined_sampler
-                        || options.user_sgprs < 12
-                        || i.raw[1] >> 16 != 0x40
+                        || !snapshot && (options.user_sgprs < 12 || i.raw[1] >> 16 != 0x40)
+                        || snapshot && i.raw[1] >> 26 != 0
                     {
                         return unsupported(i, "pixel discard IMAGE_GET_LOD direct descriptor");
                     }
@@ -1124,7 +1120,7 @@ impl<'a> Plan<'a> {
                     k = join;
                     continue;
                 }
-                "IMAGE_LOAD" => {
+                "IMAGE_LOAD" | "IMAGE_GET_LOD" => {
                     let binding = if shadow.is_some() {
                         let binding = bind_fetch(t, 3 + t.plane_image);
                         t.plane_image += 1;
@@ -1132,7 +1128,11 @@ impl<'a> Plan<'a> {
                     } else {
                         t.sampler_var.expect("proved discard IMAGE_LOAD binding")
                     };
-                    load_2d(t, i, binding)?;
+                    if i.name() == "IMAGE_GET_LOD" {
+                        query_lod(t, i, binding);
+                    } else {
+                        load_2d(t, i, binding)?;
+                    }
                 }
                 "IMAGE_SAMPLE_D" => {
                     let live = t.sreg(EXEC_LO);
@@ -1143,7 +1143,6 @@ impl<'a> Plan<'a> {
                 "IMAGE_SAMPLE_LZ" if sample_lz_array(i) => {
                     t.sample_single_level_with_array(i, true)?
                 }
-                "IMAGE_GET_LOD" => query_lod(t, i),
                 "IMAGE_SAMPLE_C_LZ" => sample_clz(t, i)?,
                 _ => t.inst(i)?,
             }

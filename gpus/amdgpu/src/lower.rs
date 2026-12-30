@@ -748,6 +748,7 @@ pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec
         || options.float_mode != 0xc0
         || options.ieee
         || options.ps_input_addr != 0
+            && !(options.ps_input_addr == 0x100 && p.iter().any(|i| i.name() == "IMAGE_GET_LOD"))
         || options.color_format != 9 && options.color_format >> 4 == 0
         || options.user_sgprs > 32
     {

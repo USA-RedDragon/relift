@@ -913,12 +913,25 @@ impl Catalog {
         }
         let compare = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ");
         let gradient = program.iter().find(|i| i.name() == "IMAGE_SAMPLE_D");
+        let lod = program.iter().any(|i| i.name() == "IMAGE_GET_LOD");
+        let scalar_reads = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
+        let snapshot_lod = lod
+            && scalar_reads
+            && wave == 64
+            && colour == 9
+            && matches!(inputs, 0 | 0x100)
+            && declared == 0
+            && !flat
+            && !persp
+            && mode == 0xc0000
+            && ctx[&0x1b8] & !(1 << 24) == 0;
         if !discard
             && !quad_join
-            && program.iter().any(|i| i.name() == "IMAGE_GET_LOD")
+            && lod
+            && !snapshot_lod
             && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
         {
-            if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+            if scalar_reads {
                 return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
             }
             if !matches!(inputs, 0 | 0x100)
@@ -962,12 +975,11 @@ impl Catalog {
             && !quad_join
             && (inputs == 0
                 || inputs == 0x100
-                    && (gradient.is_some() || compare)
-                    && !program.iter().any(|i| i.encoding().name == "ENC_SMEM"))
+                    && (snapshot_lod || (gradient.is_some() || compare) && !scalar_reads))
             && declared == 0
             && !flat
             && !persp
-            && sample.is_none()
+            && (sample.is_none() || snapshot_lod)
             && (colour == 9 || colour >> 4 != 0)
             && mode == 0xc0000
             && ctx[&0x1b8] & !(1 << 24) == 0
@@ -979,7 +991,7 @@ impl Catalog {
             options.color_format = colour;
             options.wave64 = wave == 64;
             let fetch = program.iter().any(|i| i.name() == "IMAGE_LOAD");
-            let snapshot = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
+            let snapshot = scalar_reads;
             if compare && snapshot {
                 if !program
                     .iter()
