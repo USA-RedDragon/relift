@@ -306,7 +306,7 @@ struct rl_orbis_pm4 {
     void (*observe_done)(bool complete);
     uint64_t *launch_writers;
     /** @brief Only completed draw resources, owned by this command stream. */
-    bool published_color, trace_samples;
+    bool published_color, trace_samples, versioned_input;
     /** @brief Test-only counter and opt-in. Requires an isolated VM with no
      * external borrowers, imports, instrumentation or untracked writers. */
     unsigned *isolated_input_skips;

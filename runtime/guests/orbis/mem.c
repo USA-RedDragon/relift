@@ -22,6 +22,7 @@
 #include "fragment_projection.h"
 #include "vkdev.h"
 #include "capture.h"
+#include "snapshot.h"
 #include <relift/settings.h>
 #include "fault_exit.h"
 #include <relift/finish.h>
@@ -2656,6 +2657,31 @@ void rl_orbis_versions_enable(bool enable)
     rl_versions_reset_locked();
     g_versions = enable;
     pthread_mutex_unlock(&g_lock);
+}
+
+bool rl_orbis_versions_allowed(void)
+{
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+    if (rl_shadow_on() || rl_pair_on() || rl_snapshot_active() || !fragment_modes_clear() ||
+        rl_setting_bool("debug.check_marks") || rl_setting_bool("debug.gdb_wait"))
+        return false;
+    const char *const settings[] = { "present.capture", "present.flash", "debug.input_record", "debug.menu_shots" };
+    char first[2];
+    for (size_t i = 0; i < sizeof settings / sizeof *settings; ++i)
+        if (!rl_setting_text(settings[i], RL_SOURCE_ENV, first, sizeof first) || first[0])
+            return false;
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool rl_orbis_versions_start(void)
+{
+    const char *value = getenv("RELIFT_ORBIS_VERSIONS");
+    bool enable = value && !strcmp(value, "1") && rl_orbis_versions_allowed();
+    rl_orbis_versions_enable(enable);
+    return enable;
 }
 
 static bool versions_available_locked(void)

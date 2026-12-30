@@ -9,6 +9,8 @@
  * identity, observer clearance or permission to omit an access.
  */
 void rl_orbis_versions_enable(bool enable);
+bool rl_orbis_versions_start(void);
+bool rl_orbis_versions_allowed(void);
 uint64_t rl_orbis_before_copy(uint64_t addr, size_t bytes);
 bool rl_orbis_unchanged(uint64_t addr, size_t bytes, uint64_t version);
 

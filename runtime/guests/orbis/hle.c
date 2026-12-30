@@ -17,6 +17,7 @@
  */
 #include "orbis_int.h"
 #include "pm4_shadow.h"
+#include "unchanged.h"
 #include "orbis_companion.h"
 #include "service_import_stops.h"
 #include "equeue.h"
@@ -56,6 +57,7 @@ static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
 static struct rl_orbis_graphics_index *g_graphics_index;
+static bool g_versioned_input;
 static const rl_orbis_program *g_gnm;
 
 static _Atomic uint64_t g_thread_dtor;
@@ -529,6 +531,8 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
     }
     if (!acb)
         rl_orbis_wave_submit(p);
+    p->versioned_input = g_versioned_input && !acb && !p->observe && !p->observe_done && !p->launch_writers &&
+                         rl_orbis_versions_allowed();
     rl_orbis_draw_submit(p, addr, count);
     rl_orbis_pm4_free(p);
 }
@@ -2423,8 +2427,10 @@ static int run_program(void *arg)
     pthread_mutex_lock(&companion_lock);
     companion_inventory = run;
     pthread_mutex_unlock(&companion_lock);
+    bool versioned_input = p->gfx10 && rl_orbis_versions_start();
     pthread_mutex_lock(&queue_closing);
     pthread_mutex_lock(&g_submit);
+    g_versioned_input = versioned_input;
     atomic_fetch_add(&queue_generation, 1);
     atomic_store(&queue_cancel, false);
     atomic_store(&worker_mode, p->gfx10 && rl_orbis_local_control("AgcQueueWorkers"));
@@ -2435,6 +2441,7 @@ static int run_program(void *arg)
     rl_orbis_videoout_title(p->name);
     int r = start(run);
     rl_orbis_queue_shutdown();
+    rl_orbis_versions_enable(false);
     rl_report_set_local_writer(NULL);
     if (p->missing_data_count) {
         __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
@@ -2449,6 +2456,7 @@ static int run_program(void *arg)
     g_gnm = NULL;
     g_gnm_completed = false;
     g_agc = NULL;
+    g_versioned_input = false;
     free(g_graphics_index);
     g_graphics_index = NULL;
     atomic_store(&worker_mode, false);

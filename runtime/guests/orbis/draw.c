@@ -8,6 +8,7 @@
 #include "color_format.h"
 #include "pm4_shadow.h"
 #include "pm4_pair.h"
+#include "unchanged.h"
 #include "draw_logexp.h"
 #include "bulk_copy.h"
 #include "compute.h"
@@ -1703,7 +1704,9 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                 .saved = saved ? *saved : NULL, .reuse = job && job->loaded
             };
             if (job && kind == SH_TARGET) {
-                if (p->isolated_input_skips && p->profile == &rl_orbis_pm4_gfx10 && p->ordered_memory &&
+                bool player = p->versioned_input && !p->acb && !p->trace_samples && !p->wait_check.enabled &&
+                              !p->observe && !p->observe_done && !p->launch_writers && rl_orbis_versions_allowed();
+                if ((player || p->isolated_input_skips) && p->profile == &rl_orbis_pm4_gfx10 && p->ordered_memory &&
                     p->write == rl_orbis_agc_write && p->publish == rl_orbis_compute_publish &&
                     !rl_shadow_on() && !rl_pair_on())
                     io.version = &job->color.input_version;
@@ -1711,7 +1714,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                     job->color.input_version = 0;
             }
             bool ok = ready && rl_orbis_transfer_tiles(&io, a, &layout, before, after, tile);
-            if (io.skipped)
+            if (io.skipped && p->isolated_input_skips)
                 ++*p->isolated_input_skips;
             if (job && !after && !io.reuse)
                 job->loaded = false;
@@ -1723,6 +1726,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
         }
     }
     if (job) {
+        job->color.input_version = 0;
         free(*saved);
         *saved = NULL;
         job->loaded = false;

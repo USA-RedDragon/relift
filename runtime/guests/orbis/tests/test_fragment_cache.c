@@ -6,6 +6,8 @@
 #include "vkdev.h"
 #include "unchanged.h"
 #include "tile_transfer.h"
+#include "pm4_pair.h"
+#include <relift/settings.h>
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -394,6 +396,40 @@ TEST(orbis_fragcache_loss)
     CHECK_EQ(rl_vkdev_result(RLVK_ERROR_DEVICE_LOST), RLVK_ERROR_DEVICE_LOST);
     CHECK(!rl_orbis_fragment_current(&color, id));
     CHECK(!rl_orbis_fragment_arm(&color));
+}
+
+TEST(orbis_player_versions)
+{
+    CHECK(setup());
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_VERSIONS"), 0);
+    CHECK(!rl_orbis_versions_start());
+    const char *bad[] = { "", "0", "yes", "true", "01", "1 ", "11" };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        CHECK_EQ(setenv("RELIFT_ORBIS_VERSIONS", bad[i], 1), 0);
+        CHECK(!rl_orbis_versions_start());
+        CHECK(!rl_orbis_before_copy(BASE, PAGE));
+    }
+    CHECK_EQ(setenv("RELIFT_ORBIS_VERSIONS", "1", 1), 0);
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+    CHECK(rl_orbis_versions_start());
+    CHECK(rl_orbis_before_copy(BASE, PAGE));
+    CHECK_EQ(rl_settings_set("debug.gdb", "1234"), RL_SETTING_OK);
+    CHECK(!rl_orbis_versions_start());
+    CHECK(!rl_orbis_before_copy(BASE, PAGE));
+    CHECK_EQ(rl_settings_set("debug.gdb", "0"), RL_SETTING_OK);
+    CHECK(rl_orbis_versions_allowed());
+    CHECK_EQ(rl_settings_set("renderdoc.capture", "1"), RL_SETTING_OK);
+    CHECK(!rl_orbis_versions_allowed());
+    CHECK_EQ(rl_settings_set("renderdoc.capture", ""), RL_SETTING_OK);
+    CHECK(rl_orbis_versions_allowed());
+    rl_shadow_enable(false);
+    CHECK(!rl_orbis_versions_allowed());
+    rl_pair_enable(false);
+    CHECK(rl_pair_on() && !rl_orbis_versions_allowed());
+#else
+    CHECK(!rl_orbis_versions_start());
+#endif
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_VERSIONS"), 0);
 }
 
 static void *foreign_pixel(void *arg)

@@ -2186,8 +2186,33 @@ static void *pair_alias_write(void *arg)
     return NULL;
 }
 
-TEST(orbis_shadow_pair)
+#if defined(__linux__)
+static _Thread_local unsigned input_hits;
+static _Thread_local uint64_t alias_out;
+static _Thread_local bool alias_done;
+bool __real_rl_orbis_unchanged(uint64_t, size_t, uint64_t);
+bool __wrap_rl_orbis_unchanged(uint64_t, size_t, uint64_t);
+
+bool __wrap_rl_orbis_unchanged(uint64_t addr, size_t bytes, uint64_t version)
 {
+    bool hit = __real_rl_orbis_unchanged(addr, bytes, version);
+    if (hit) {
+        ++input_hits;
+        if (alias_out) {
+            pthread_t mapper;
+            void *result;
+            alias_done = !pthread_create(&mapper, NULL, pair_alias_write, &alias_out) &&
+                         !pthread_join(mapper, &result) && !result;
+            alias_out = 0;
+        }
+    }
+    return hit;
+}
+#endif
+
+static void shadow_pair_draw(bool player)
+{
+    (void)player;
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
@@ -2226,6 +2251,50 @@ TEST(orbis_shadow_pair)
     CHECK(rl_orbis_agc_read(base, expected, TILE));
     CHECK(memcmp(expected, zero, TILE));
     CHECK_EQ(rl_shadow_get().producers, 0);
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+    if (player) {
+        CHECK_EQ(setenv("RELIFT_ORBIS_VERSIONS", "1", 1), 0);
+        p->versioned_input = rl_orbis_versions_start();
+        CHECK(p->versioned_input);
+        CHECK_EQ(unsetenv("RELIFT_ORBIS_VERSIONS"), 0);
+        uint64_t other = base + 2 * TILE;
+        CHECK_EQ(rl_orbis_direct_allocate(5 * RL_ORBIS_PAGE, 9 * RL_ORBIS_PAGE, TILE, RL_ORBIS_PAGE, 12, out + 8), 0);
+        CHECK(rl_orbis_write(out, &other, sizeof other));
+        CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE, 0x30, RL_ORBIS_MAP_FIXED, 5 * RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+        actual[0] = 91;
+        CHECK(!rl_orbis_draw_publish(other, zero, actual, TILE, false));
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(input_hits, 0);
+        alias_out = out;
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK(alias_done);
+        CHECK_EQ(input_hits, 1);
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(input_hits, 1);
+        expected[0] = 73;
+        CHECK(rl_orbis_agc_read(base, actual, TILE));
+        CHECK(!memcmp(actual, expected, TILE));
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(input_hits, 2);
+        CHECK_EQ(rl_orbis_munmap(base, TILE), 0);
+        CHECK(rl_orbis_write(out, &base, sizeof base));
+        CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE, 0x30, RL_ORBIS_MAP_FIXED, 5 * RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(input_hits, 2);
+        expected[0] = 91;
+        CHECK(rl_orbis_agc_read(base, actual, TILE));
+        CHECK(!memcmp(actual, expected, TILE));
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(input_hits, 3);
+        CHECK_EQ(setenv("RELIFT_ORBIS_CALLS", "capture", 1), 0);
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(input_hits, 3);
+        CHECK_EQ(unsetenv("RELIFT_ORBIS_CALLS"), 0);
+        rl_orbis_versions_enable(false);
+        rl_orbis_pm4_free(p);
+        return;
+    }
+#endif
     unsigned skips = 0;
     p->isolated_input_skips = &skips;
     rl_orbis_versions_enable(true);
@@ -2320,6 +2389,18 @@ TEST(orbis_shadow_pair)
     }
     rl_orbis_pm4_free(p);
 }
+
+TEST(orbis_shadow_pair)
+{
+    shadow_pair_draw(false);
+}
+
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+TEST(orbis_player_alias_remap)
+{
+    shadow_pair_draw(true);
+}
+#endif
 
 TEST(pm4_gfx10_tiled_depth_writeback)
 {
