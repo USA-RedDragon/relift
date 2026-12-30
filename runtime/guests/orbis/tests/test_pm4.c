@@ -1243,7 +1243,7 @@ TEST(pm4_gfx10_host_addrlib_tagged_render)
     rl_orbis_pm4_free(p);
 }
 
-static unsigned pipeline_creates, pipeline_destroys;
+static unsigned pipeline_creates, pipeline_destroys, pipeline_modules, prepass_creates;
 static const rlvk_dev *pipeline_device;
 
 static VkResult RLVK_CALL count_pipeline(VkDevice device, VkPipelineCache cache, uint32_t count,
@@ -1256,8 +1256,31 @@ static VkResult RLVK_CALL count_pipeline(VkDevice device, VkPipelineCache cache,
     return create(device, cache, count, info, alloc, out);
 }
 
+static VkResult RLVK_CALL count_prepass(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                        const VkComputePipelineCreateInfo *info, const VkAllocationCallbacks *alloc,
+                                        VkPipeline *out)
+{
+    PFN_vkCreateComputePipelines create = (PFN_vkCreateComputePipelines)(uintptr_t)
+        pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkCreateComputePipelines");
+    prepass_creates += count;
+    return create(device, cache, count, info, alloc, out);
+}
+
+static VkResult RLVK_CALL count_draw_module(VkDevice device, const VkShaderModuleCreateInfo *info,
+                                            const VkAllocationCallbacks *alloc, VkShaderModule *out)
+{
+    PFN_vkCreateShaderModule create = (PFN_vkCreateShaderModule)(uintptr_t)
+        pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkCreateShaderModule");
+    pipeline_modules++;
+    return create(device, info, alloc, out);
+}
+
 static void *RLVK_CALL pipeline_proc(rlvk_handle device, const char *name)
 {
+    if (!strcmp(name, "vkCreateComputePipelines"))
+        return (void *)(uintptr_t)count_prepass;
+    if (!strcmp(name, "vkCreateShaderModule"))
+        return (void *)(uintptr_t)count_draw_module;
     if (!strcmp(name, "vkCreateGraphicsPipelines"))
         return (void *)(uintptr_t)count_pipeline;
     return pipeline_device->vkGetDeviceProcAddr(device, name);
@@ -1292,6 +1315,58 @@ static void pipeline_pixels(rl_orbis_pm4 *p, rl_orbis_draw_programs *programs, r
             CHECK_EQ(tile[i], pixel);
         }
     }
+}
+
+TEST(pm4_gfx10_packed_prepass_cache)
+{
+#include "vertex_waves.inc"
+#include "flat_spv.inc"
+    (void)packed_code;
+    (void)projected_code;
+    (void)projected_spv;
+    (void)FlatVertex;
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    pipeline_device = rl_vkdev();
+    rlvk_dev device = *pipeline_device;
+    device.vkGetDeviceProcAddr = pipeline_proc;
+    device.vkDestroyPipeline = count_destroy_pipeline;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    uint32_t abi[2][36] = { { [32] = 3 } };
+    uint32_t vs[sizeof packed_spv / 4];
+    memcpy(vs, packed_spv, sizeof vs);
+    rl_orbis_draw_programs programs = { vs, FlatPixel, sizeof vs, sizeof FlatPixel, &device, .abi = abi, .packed_wave = 32 };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 16, .height = 16,
+                    .max_depth = 1, .right = 16, .bottom = 16 } };
+    d.color[0].image = (rl_orbis_attachment){ BASE + 65536, 16, 16, 64, 4, 0, 0, 16 };
+    d.color[0].write_mask = 8;
+    pipeline_pixels(p, &programs, d, 1);
+    CHECK_EQ(prepass_creates, 1);
+    CHECK_EQ(pipeline_modules, 3);
+    vs[3] ^= 1;
+    pipeline_pixels(p, &programs, d, 2);
+    vs[3] ^= 1;
+    pipeline_pixels(p, &programs, d, 2);
+    CHECK_EQ(prepass_creates, 2);
+    CHECK_EQ(pipeline_modules, 6);
+    CHECK_EQ(pipeline_destroys, 0);
+    device.checked_WaitForFences = lose_pipeline_fence;
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    memset(g_mem + 16384, 0x67, 1024);
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(strstr(p->error, "vkWaitForFences failed"));
+    for (unsigned i = 0; i < 256; i++)
+        CHECK_EQ(g_mem[16384 + i], 0x67676767);
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(pipeline_destroys, 2);
+    rl_vkdev_reap();
+    CHECK_EQ(pipeline_destroys, 4);
 }
 
 TEST(pm4_gfx10_pipeline_cache)
@@ -1331,6 +1406,7 @@ TEST(pm4_gfx10_pipeline_cache)
     programs.pixel = ps;
     pipeline_pixels(p, &programs, d, 1);
     CHECK_EQ(pipeline_creates, 1);
+    CHECK_EQ(pipeline_modules, 3);
     vs[2] ^= 1;
     pipeline_pixels(p, &programs, d, 2);
     vs[2] ^= 1;

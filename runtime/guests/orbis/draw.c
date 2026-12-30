@@ -45,7 +45,7 @@ typedef struct pipeline_key {
 } pipeline_key;
 
 typedef struct saved_pipeline {
-    VkPipeline pipeline;
+    VkPipeline pipeline, prepass;
     VkPipelineLayout layout;
     pipeline_key key;
     uint8_t code[];
@@ -431,6 +431,8 @@ bool rl_orbis_draw_require(void)
 static void drop_pipeline(draw_spare *s, saved_pipeline *entry)
 {
     const rlvk_dev *v = s->v;
+    if (entry->prepass)
+        v->vkDestroyPipeline(v->device, (rlvk_handle)entry->prepass, NULL);
     v->vkDestroyPipeline(v->device, (rlvk_handle)entry->pipeline, NULL);
     v->vkDestroyPipelineLayout(v->device, (rlvk_handle)entry->layout, NULL);
     free(entry);
@@ -467,6 +469,8 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
         s->recent[0] = j->saved;
         s->count++;
         j->saved->pipeline = j->pipeline;
+        j->saved->prepass = j->prepass;
+        j->prepass = 0;
         j->saved->layout = j->layout;
         j->saved = NULL;
         j->pipeline = 0;
@@ -768,7 +772,7 @@ static VkStencilOpState stencil_state(rl_orbis_stencil_face f)
 }
 
 /** @brief Remove a hit from the LRU until its fence and publication succeed. The job owns
- * both handles even on a failed wait. Shader bytes, not guest pointers or hashes, identify code. */
+ * the layout and both pipelines even on a failed wait. Shader bytes, not guest pointers or hashes, identify code. */
 static void take_pipeline(draw_job *j, draw_spare *s, pipeline_key *key, const rl_orbis_draw_programs *programs)
 {
     size_t vs = programs->vertex_bytes, ps = programs->pixel_bytes;
@@ -784,6 +788,7 @@ static void take_pipeline(draw_job *j, draw_spare *s, pipeline_key *key, const r
         s->count--;
         memmove(s->recent + i, s->recent + i + 1, (s->count - i) * sizeof *s->recent);
         j->pipeline = entry->pipeline;
+        j->prepass = entry->prepass;
         j->layout = entry->layout;
         j->saved = entry;
         return;
@@ -798,24 +803,16 @@ static void take_pipeline(draw_job *j, draw_spare *s, pipeline_key *key, const r
 
 static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs, draw_spare *s)
 {
-    if (!programs->vertex)
+    if (!programs->vertex || !programs->pixel || programs->vertex_bytes < 20 || programs->vertex_bytes % 4 ||
+        programs->pixel_bytes < 20 || programs->pixel_bytes % 4)
         return false;
     bool rectangle = d->primitive == RL_ORBIS_PRIM_RECTANGLES;
-    VkPipelineShaderStageCreateInfo stages[3];
+    if (j->waves && (programs->vertex[0] < 5 || programs->vertex[0] >= programs->vertex_bytes / 4 - 5))
+        return false;
     size_t reader = j->waves ? 1 + (size_t)programs->vertex[0] : 0;
     if (j->waves && !rl_vkdev_buf_make(j->v, &j->vertices, (size_t)d->count * 48,
                                        RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false, false))
         return false;
-    for (unsigned i = 0; i < 2; i++) {
-        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = i ? programs->pixel_bytes : programs->vertex_bytes - reader * 4,
-            .pCode = i ? programs->pixel : programs->vertex + reader };
-        if (!module.pCode || module.codeSize < 20 || module.codeSize % 4 ||
-            rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[i])))
-            return false;
-        stages[i] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-            .stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT, .module = j->shader[i], .pName = "main" };
-    }
     /** @brief The fragment specialization is part of its identity.
      * VkSpecializationMapEntry ignores IDs absent from older modules. Never quantize before blending. */
     uint32_t unorm8 = 0;
@@ -825,19 +822,6 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
                           target->format == RL_ORBIS_R8 || target->format == RL_ORBIS_RG8;
         if (normalized && !target->srgb && !target->blend)
             unorm8 |= 1u << i;
-    }
-    VkSpecializationMapEntry entry = { .constantID = 0x554E, .size = sizeof unorm8 };
-    VkSpecializationInfo conversion = { .mapEntryCount = 1, .pMapEntries = &entry,
-                                        .dataSize = sizeof unorm8, .pData = &unorm8 };
-    stages[1].pSpecializationInfo = &conversion;
-    if (rectangle) {
-        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = programs->rectangle_param1 ? sizeof dual_geom : sizeof rect_geom,
-            .pCode = programs->rectangle_param1 ? dual_geom : rect_geom };
-        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
-            return false;
-        stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-            .stage = VK_SHADER_STAGE_GEOMETRY_BIT, .module = j->shader[2], .pName = "main" };
     }
     if (programs->abi && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow, programs->shadow_words))
         return false;
@@ -919,10 +903,35 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     memcpy(key.constants, cb.blendConstants, sizeof key.constants);
     memcpy(key.blend, state, j->colors * sizeof *state);
     take_pipeline(j, s, &key, programs);
+    if (j->pipeline)
+        return true;
+    VkPipelineShaderStageCreateInfo stages[3];
+    for (unsigned i = 0; i < 2; i++) {
+        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = i ? programs->pixel_bytes : programs->vertex_bytes - reader * 4,
+            .pCode = i ? programs->pixel : programs->vertex + reader };
+        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[i])))
+            return false;
+        stages[i] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT, .module = j->shader[i], .pName = "main" };
+    }
+    VkSpecializationMapEntry entry = { .constantID = 0x554E, .size = sizeof unorm8 };
+    VkSpecializationInfo conversion = { .mapEntryCount = 1, .pMapEntries = &entry,
+                                        .dataSize = sizeof unorm8, .pData = &unorm8 };
+    stages[1].pSpecializationInfo = &conversion;
+    if (rectangle) {
+        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = programs->rectangle_param1 ? sizeof dual_geom : sizeof rect_geom,
+            .pCode = programs->rectangle_param1 ? dual_geom : rect_geom };
+        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
+            return false;
+        stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_GEOMETRY_BIT, .module = j->shader[2], .pName = "main" };
+    }
     VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };
     VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = programs->abi ? 2 : 0, .pSetLayouts = layouts };
-    if (!j->layout && rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
+    if (rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
         return false;
     if (j->waves) {
         VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
@@ -935,8 +944,6 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         if (rl_vkdev_result(j->CreateComputePipelines(j->device, 0, 1, &compute, NULL, &j->prepass)))
             return false;
     }
-    if (j->pipeline)
-        return true;
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = rectangle ? 3 : 2, .pStages = stages,
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &viewport, .pRasterizationState = &rs,
         .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .layout = j->layout, .renderPass = j->pass };
