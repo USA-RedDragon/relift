@@ -1,0 +1,140 @@
+dual-00440408	fa09fd2f9ac04eccea903a21b67b0fb5c8570c7b273cf5ea8e9b56ca3baed217
+dual-00430408	fa09fd2f9ac04eccea903a21b67b0fb5c8570c7b273cf5ea8e9b56ca3baed217
+dual-00650408	fa09fd2f9ac04eccea903a21b67b0fb5c8570c7b273cf5ea8e9b56ca3baed217
+dual-0043040c	refuse pixel inline sampler pending sample overwritten
+dual-bf8c3f71	refuse pixel inline sampler operation S_WAITCNT
+coord-0	7260d9dbe0e119270f5021d7780d911d9d97efdc12c3e9ddde98c390bf99e3bb
+coord-5	63ddbd5533ca9ade59893488ef8e56a5f5ffc56d873bf1b10ad7b173b79dd661
+dual-lgkm	refuse indexed pair sample controls, sampler or reused image half
+index-1-befc0304	refuse indexed sampler descriptor dependencies
+index-2-8f6a8304	6f7f32470f79eefdf46dff4db0824f83296c319a9c19305cfb1f19c2aafecd15
+index-2-8f6a8403	8785f2916aaa52ec191824527cf5bab5129bbada76b05c2901b1a0d812b09dc0
+index-3-f4080101	cd800bb5d25cad00994a04a6154f0720c6caafcaaef005cf0c4719359c75cf00
+index-4-fa000004	cd800bb5d25cad00994a04a6154f0720c6caafcaaef005cf0c4719359c75cf00
+index-5-bf8cc17f	refuse indexed sampler descriptor dependencies
+index-6-f4280200	cd800bb5d25cad00994a04a6154f0720c6caafcaaef005cf0c4719359c75cf00
+index-7-d6000000	refuse indexed sampler descriptor dependencies
+index-8-f40c0300	cd800bb5d25cad00994a04a6154f0720c6caafcaaef005cf0c4719359c75cf00
+index-9-fa00000c	cd800bb5d25cad00994a04a6154f0720c6caafcaaef005cf0c4719359c75cf00
+index-10-be8e047e	refuse indexed sampler whole quad
+index-11-bf800000	refuse indexed sampler whole quad
+index-13-c8210301	refuse pixel P2 attribute mismatch
+index-18-bf8cc17f	refuse indexed sampler IMAGE_SAMPLE
+index-19-f0800708	refuse indexed sampler IMAGE_SAMPLE
+index-20-00430009	b8d5953843026d76489041555f1c35851eb5b41483ce3fe443bcc0b8f0544759
+index-20-00230008	cd800bb5d25cad00994a04a6154f0720c6caafcaaef005cf0c4719359c75cf00
+index-21-bf8c3f71	refuse pixel inline sampler operation S_WAITCNT
+index-25-befe040e	refuse indexed sampler whole quad
+mode	9ffe578d980ad85a8f6549b18af46730cb7c387fb28672c99e2ab16e02cbd71f
+bary	9ffe578d980ad85a8f6549b18af46730cb7c387fb28672c99e2ab16e02cbd71f
+missing	refuse pixel interpolation requires ATTR0
+layered	fdcc7c1d719deef138777ff2edb2f9a585110d119dadd2c87b5e46f583018367
+alpha	refuse pixel undefined VGPR on incoming edge
+pending-08061503	refuse pixel sample not ready
+pending-d5040003	refuse pixel sample not ready
+sub-08061404	c0368f5e88c15b8e1ce8b1e7b2d5f0e3605f81b175774fb0ff0f657ce725cd53
+sub-080615ff	refuse pixel undefined VGPR on incoming edge
+sub-d5048003	refuse indexed sampler subtract encoding or modifiers
+mad-pending	refuse pixel sample not ready
+mad-overwrite	refuse pixel inline sampler pending sample overwritten
+mad-0-0	81c2a91745e7c8cb72eebaa70de922082728ecb379e77a9f6e6e9eefaeb3c54b
+mad-0-280	refuse pixel undefined VGPR on incoming edge
+mad-9-0	4815ed876a14b5b03eb544540c9d87ffe68fb3afc3868bfd2f4d3995e7cab0f7
+mad-9-280	refuse pixel undefined VGPR on incoming edge
+mad-18-0	a15bca825b2517e49e9eb25a4a06f88479eb1320cebabb2139d5411006ec762f
+mad-18-280	refuse pixel undefined VGPR on incoming edge
+mad-bit-8	7142bea32bb533f4894466582dc343c83a6723d1c5e93b44e6f76367cd4d8e76
+mad-bit-11	refuse indexed sampler MAD encoding or modifiers
+mad-bit-27	854a7b2bd47222281a942ae6a8205a01ea1368c7a29f00c557cc61626aa45f66
+mad-bit-29	bcc77e0bf49e61e97e2b78ee650f583981a229c441070eefbce4df0dc61233fa
+mad-literal	cab8e951dbe807e9403ef260222a8e153d515216565a23bcd7147a7c977bf224
+mad-inline	4c3fccf5e52819d7aba4632bed7bb797417da338d45cf0698564b95a74c6b43c
+mad-dual	0444a5d3d1360d3360e6d00e75c23b4696a157caa7148c53cd9105eee499b941
+mad-curve	refuse pixel inline sampler V_MAD_F32
+mad-early-0	refuse pixel interpolation reads overwritten I
+mad-early-1	refuse pixel interpolation reads overwritten J
+mad-packed	81344befa9b8aefc6a46ff229052ab5a33b1d006782a089587bbd5683d1a5594
+arm	bbc39f263fc5e62dbbb1b711b133548d70d5c45d03fbc28fd4af546b12dcf119
+later	refuse pixel guard prefix; image: branch; image: pixel snapshot unavailable scalar image; image descriptor arm: pixel snapshot split source image
+moved	bbc39f263fc5e62dbbb1b711b133548d70d5c45d03fbc28fd4af546b12dcf119
+lane-befc0302	refuse pixel guard prefix; image: branch; image: no lowering yet: pixel loop no lowering yet: pixel loop image arm coverage or primitive change; cohorts: no lowering yet: pixel loop image arm coverage or primitive change
+lane-befe0300	refuse pixel guard prefix; image: branch; image: pixel snapshot destination
+lane-be9e0300	refuse pixel guard prefix; image: branch; image: no lowering yet: pixel loop no lowering yet: pixel loop coverage EXEC or saved pair clobbered; cohorts: no lowering yet: pixel loop unproved saved cohort
+lane-be820300	6abca7de926e1b3b4f813c83975497309a37f66c269ddb5b5ae2ff58697a291e
+cnd	eb5c9b3a37143542acf367984565080ca87a993dae2663548111c6e9ddaf10f6
+cnd-8	refuse pixel SDWA V_CNDMASK_B32 dst=7 src0=6 src1=38
+cnd-9	21242812ad8cad2b31b8a9a53774c3c9e2a7ee64fda9b4e29b4a8b51f550e2cd
+cnd-10	8f0c84a7a4eaaa5e88c0ebda1d76f70f193448972bfc9f21f09f992cf724c13e
+cnd-11	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+cnd-12	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+cnd-13	refuse pixel SDWA V_CNDMASK_B32 dst=38 src0=6 src1=38
+cnd-14	refuse pixel SDWA V_CNDMASK_B32 dst=70 src0=6 src1=38
+cnd-15	refuse pixel SDWA V_CNDMASK_B32 dst=134 src0=6 src1=38
+cnd-16	refuse pixel SDWA V_CNDMASK_B32 dst=6 src0=7 src1=38
+cnd-17	0fd6b9919f86b8699b9202c45024bf17315ca52ddd2341c18310c07bc39334bb
+cnd-18	11671271668ec8e277afce9b3dfe668fe1330019811d9c20f1afc49c04e856b6
+cnd-19	refuse pixel SDWA V_CNDMASK_B32 dst=6 src0=14 src1=38
+cnd-20	944d521d6c3c6a90da8d97d5d5fde8cf61b133be4d52de5f7b0e203df3cea954
+cnd-21	bc9a9a690913cac5a9b68f349b937e72b8bab1ae59f88481707853671c316891
+cnd-22	refuse pixel SDWA V_CNDMASK_B32 dst=6 src0=70 src1=38
+cnd-23	refuse pixel vector unavailable scalar
+cnd-24	refuse pixel SDWA V_CNDMASK_B32 dst=6 src0=6 src1=39
+cnd-25	3dbda1af77b133c0058e754da915ced9f7cf4532fc3ec2a8b499e781cef31dfe
+cnd-26	ba43877e505a4a65ffe1a7336dfdc37a6684b2fb075067c5a72399f2771f8385
+cnd-27	refuse pixel SDWA V_CNDMASK_B32 dst=6 src0=6 src1=46
+cnd-28	aeb03720f6a7ee0fac8e0ce55855b0da8e73618c7e3c9ab18701d0b3e97e7316
+cnd-29	1b01d85d001dcd9534572a6433a8990d836118b7921a68fe4dc56c4e5ed0a8f5
+cnd-30	refuse pixel SDWA V_CNDMASK_B32 dst=6 src0=6 src1=102
+cnd-31	refuse pixel vector unavailable scalar
+class	eb5c9b3a37143542acf367984565080ca87a993dae2663548111c6e9ddaf10f6
+class-8	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-9	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-10	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-11	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-12	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-13	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-14	bbbc0d6318b503e6f8bf21e2bfe4727821ec43cb3af6d1f3c59c93100c6d1399
+class-15	refuse pixel SDWA V_CMP_CLASS_F32 dst=128 src0=54 src1=6
+class-16	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=55 src1=6
+class-17	54ec0163969f7235af73f5905d92ffed0cd2f0ab863c08e0a3c46df4721c9e21
+class-18	78d09638a3e9c3aad49c61f60a2b01795dc354f9617cbca480982ff7be9d0cb1
+class-19	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=62 src1=6
+class-20	8baf464a87a76dbe63868e34e1f982cb4e81ba5f9fe696490f0ac244900b5493
+class-21	ebf698b173ce5ac8f4dfb6ff870354e220e8bffcb774e5f22e380310b8ec8066
+class-22	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=118 src1=6
+class-23	refuse pixel vector unavailable scalar
+class-24	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=54 src1=7
+class-25	f1323d6bced0487d70a4973fa37414d4294294683fbaf4ccd4383d67fa404cd6
+class-26	81f8f75c8c92725bdb14e1b91cd5d7479dabc0c5f011baab70543fbdf210bad8
+class-27	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=54 src1=14
+class-28	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=54 src1=22
+class-29	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=54 src1=38
+class-30	refuse pixel SDWA V_CMP_CLASS_F32 dst=0 src0=54 src1=70
+class-31	refuse pixel undefined VGPR on incoming edge
+neq	01ca534a2cc8205eed991b98bd3d338c702a3545fe645e4c3c6b2cab906eef43
+neq-8	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-9	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-10	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-11	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-12	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-13	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-14	f6aa0f4b3750a58f37e2d7e674c4c00091a5b0496c02c35f8f08e9502dbe33a6
+neq-15	refuse pixel SDWA V_CMP_NEQ_F32 dst=128 src0=6 src1=6
+neq-16	refuse pixel SDWA V_CMP_NEQ_F32 dst=0 src0=7 src1=6
+neq-17	40cbd2dbf1168bac868161b245848e400dcb067c23ccbf800660aafcdf57e3dc
+neq-18	3f866da999bc762e9c24341f2c61d52ead97669b0e98c02840aaa22fb1093dab
+neq-19	refuse pixel SDWA V_CMP_NEQ_F32 dst=0 src0=14 src1=6
+neq-20	c64cf19f4d6f948f9b7b220dca2bc1aae5e0f0f03394db498ce84ce65a5c8ca2
+neq-21	b9438cae022fea5003e51d00493f9164273f0da38c9f34b1b2e80a9c88d85d5a
+neq-22	refuse pixel SDWA V_CMP_NEQ_F32 dst=0 src0=70 src1=6
+neq-23	refuse pixel undefined VGPR on incoming edge
+neq-24	refuse pixel SDWA V_CMP_NEQ_F32 dst=0 src0=6 src1=7
+neq-25	d599e74a73405ead6dae521a030b06b042acf798684696d4200127ff7e3bb48f
+neq-26	b8d58c56c4f2647e507a45bdeddbb14d826895347ee5c9f4c7653ff1571c4ae8
+neq-27	refuse pixel SDWA V_CMP_NEQ_F32 dst=0 src0=6 src1=14
+neq-28	bf1c59809a86e22522870b9d7db3ed9d29362ab8824e0207c58c9c811bc71cf9
+neq-29	15d88916ef1e43cd7f861555dbc91545fd6415066e3049c87591aa9f5dd4f62a
+neq-30	refuse pixel SDWA V_CMP_NEQ_F32 dst=0 src0=6 src1=70
+neq-31	refuse pixel undefined VGPR on incoming edge
+class-7d10d4f9	refuse pixel SDWA compare aliases VCC
+class-7d104ef9	refuse pixel vector unavailable scalar

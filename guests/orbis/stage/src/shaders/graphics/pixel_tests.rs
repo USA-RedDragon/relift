@@ -15,6 +15,7 @@ mod ordinary_mixed;
 mod parameters;
 mod position_quad;
 mod sampled_inputs;
+mod sampled_mutations;
 pub(super) mod shifted;
 mod slots;
 mod snapshot_limits;
@@ -6552,17 +6553,17 @@ fn indexed_dual_channels() {
 #[test]
 fn indexed_dual_rejects_unproved_descriptor_use_and_waits() {
     let words = indexed_dual_pixels(true);
-    for (from, to, error) in [
-        (0x00450408, 0x00440408, "does not read an X16 image half"),
-        (0x00450408, 0x00430408, "reused image half"),
-        (0x00450408, 0x00650408, "sampler"),
-        (0x0043000c, 0x0043040c, "pending sample overwritten"),
-        (0xbf8c3f70, 0xbf8c3f71, "S_WAITCNT"),
+    for (from, to) in [
+        (0x00450408, 0x00440408),
+        (0x00450408, 0x00430408),
+        (0x00450408, 0x00650408),
+        (0x0043000c, 0x0043040c),
+        (0xbf8c3f70, 0xbf8c3f71),
     ] {
         let mut bad = words.clone();
         let op = bad.iter_mut().find(|w| **w == from).unwrap();
         *op = to;
-        assert!(indexed_sampler_catalog(&bad).err().unwrap().contains(error));
+        sampled_mutations::check(&format!("dual-{to:08x}"), indexed_sampler_catalog(&bad));
     }
     for y in [0, 5] {
         let mut bad = words.clone();
@@ -6570,12 +6571,7 @@ fn indexed_dual_rejects_unproved_descriptor_use_and_waits() {
         bad[13] = (bad[13] & !0x700) | 0x100;
         bad[14] = (bad[14] & !0x700) | y << 8;
         bad[15] = (bad[15] & !0x700) | y << 8;
-        assert!(
-            indexed_sampler_catalog(&bad)
-                .err()
-                .unwrap()
-                .contains("coordinates")
-        );
+        sampled_mutations::check(&format!("coord-{y}"), indexed_sampler_catalog(&bad));
     }
     let mut early = words.clone();
     let second_wait = early
@@ -6584,12 +6580,7 @@ fn indexed_dual_rejects_unproved_descriptor_use_and_waits() {
         .nth(1)
         .unwrap();
     *second_wait = 0xbf8cc17f;
-    assert!(
-        indexed_sampler_catalog(&early)
-            .err()
-            .unwrap()
-            .contains("indexed pair sample")
-    );
+    sampled_mutations::check("dual-lgkm", indexed_sampler_catalog(&early));
 }
 
 fn indexed_sampler_catalog(words: &[u32]) -> Result<Catalog, String> {
@@ -6622,7 +6613,10 @@ fn indexed_sampler_requires_proven_scalar_and_lane_dependencies() {
     ] {
         let mut bad = words.clone();
         bad[i] = replacement;
-        assert!(indexed_sampler_catalog(&bad).is_err(), "bad operation {i}");
+        sampled_mutations::check(
+            &format!("index-{i}-{replacement:08x}"),
+            indexed_sampler_catalog(&bad),
+        );
     }
     for (mode, bary) in [(0xc0000, 1 << 24), (0x2c0000, 0)] {
         let rows = catalog_inputs(&words, 4, [2, 2, 5, mode, bary, 2]).unwrap();
@@ -6636,17 +6630,16 @@ fn indexed_sampler_requires_proven_scalar_and_lane_dependencies() {
         rows.emit(&mut text).unwrap();
         assert!(text.contains(".version = 7, .load_count = 1"));
         assert!(text.contains(&format!(".dx10_clamp_key = {}", 1 + (mode >> 21))));
+        sampled_mutations::check(if bary == 0 { "bary" } else { "mode" }, Ok(rows));
     }
     let missing = catalog_inputs(&words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 1]);
-    let error = missing.err().unwrap();
-    assert!(error.contains("pixel interpolation requires ATTR0"));
+    sampled_mutations::check("missing", missing);
     let layered = catalog_inputs(&words, 4, [0x302, 0x302, 5, 0x2c0000, 1 << 24, 2]);
-    let error = layered.err().unwrap();
-    assert!(error.contains("pixel layered sample descriptor origins"));
+    sampled_mutations::check("layered", layered);
     let mut alpha = indexed_sampler_pixels(true);
     let sample = alpha.iter().position(|w| *w == 0xf0800808).unwrap();
     alpha[sample + 4] = 0x10021503;
-    assert!(indexed_sampler_catalog(&alpha).is_err());
+    sampled_mutations::check("alpha", indexed_sampler_catalog(&alpha));
 }
 
 #[test]
@@ -6665,15 +6658,18 @@ fn indexed_sampler_subtract_requires_waited_vector_sources() {
         assert!(spv.contains(&0x00050083));
         let mut pending = words.clone();
         pending.remove(at - 1);
-        assert!(indexed_sampler_catalog(&pending).is_err());
+        sampled_mutations::check(
+            &format!("pending-{:08x}", sub[0]),
+            indexed_sampler_catalog(&pending),
+        );
         words.splice(at..at + sub.len(), [0x10061503]);
     }
     for bad in [0x08061404, 0x080615ff] {
         words[at] = bad;
-        assert!(indexed_sampler_catalog(&words).is_err());
+        sampled_mutations::check(&format!("sub-{bad:08x}"), indexed_sampler_catalog(&words));
     }
     words.splice(at..=at, [0xd5048003, 0x00021503]);
-    assert!(indexed_sampler_catalog(&words).is_err());
+    sampled_mutations::check("sub-d5048003", indexed_sampler_catalog(&words));
 }
 
 #[test]
@@ -6689,52 +6685,47 @@ fn indexed_sampler_mad_ready_sources() {
     let rows = indexed_sampler_catalog(&clamped).unwrap();
     let (_, (_, shader)) = rows.entries.first_key_value().unwrap();
     assert_eq!(stored_dx10_unit_clamps(shader), 1);
-    let refuse = |w: &[u32]| indexed_sampler_catalog(w).err().unwrap();
+    let check = |id: &str, w: &[u32]| sampled_mutations::check(id, indexed_sampler_catalog(w));
     let mut pending = words.clone();
     pending.remove(at - 1);
-    assert_eq!(refuse(&pending), "pixel sample not ready");
+    check("mad-pending", &pending);
     pending[at] = 0x042a150a;
-    let overwrite = "pixel inline sampler pending sample overwritten";
-    assert_eq!(refuse(&pending), overwrite);
+    check("mad-overwrite", &pending);
     for shift in [0, 9, 18] {
         let mut bad = words.clone();
         bad[at + 1] &= !(511 << shift);
-        assert_eq!(refuse(&bad), "indexed sampler MAD requires VGPR sources");
+        check(&format!("mad-{shift}-0"), &bad);
         bad[at + 1] |= 280 << shift;
-        assert_eq!(refuse(&bad), "pixel undefined VGPR on incoming edge");
+        check(&format!("mad-{shift}-280"), &bad);
     }
     for (k, bit) in [(at, 8), (at, 11), (at + 1, 27), (at + 1, 29)] {
         let mut bad = words.clone();
         bad[k] |= 1 << bit;
-        assert_eq!(refuse(&bad), "indexed sampler MAD encoding or modifiers");
+        check(&format!("mad-bit-{bit}"), &bad);
     }
     let mut literal = words.clone();
     literal[at + 1] = 0x040204ff;
     literal.insert(at + 2, 0x3f400000);
-    let encoding = "indexed sampler MAD encoding or modifiers";
-    assert_eq!(refuse(&literal), encoding);
+    check("mad-literal", &literal);
     let mut inline = words.clone();
     inline[at + 1] = 0x040204f2;
-    assert_eq!(refuse(&inline), "indexed sampler MAD requires VGPR sources");
+    check("mad-inline", &inline);
     let mut dual = indexed_dual_pixels(true);
     let pos = dual.iter().position(|&w| w == 0x10060903).unwrap();
     dual.splice(pos..=pos, [0xd5410003, 0x04020503]);
-    let unsupported = "pixel inline sampler operation V_MAD_F32";
-    assert_eq!(refuse(&dual), unsupported);
+    check("mad-dual", &dual);
     let mut curve = inline_curve();
     let pos = curve.iter().position(|&w| w == 0x1018050c).unwrap();
     curve.splice(pos..=pos, [0xd541000c, 0x040e050c]);
-    let error = inline_catalog(&curve).err().unwrap();
-    assert_eq!(error, "pixel inline sampler V_MAD_F32");
-    for (dst, axis) in [(0, "I"), (1, "J")] {
+    sampled_mutations::check("mad-curve", inline_catalog(&curve));
+    for dst in [0, 1] {
         let mut early = words.clone();
         early.splice(16..16, [0xd5410000 | dst, 0x04221308]);
-        let expected = format!("pixel interpolation reads overwritten {axis}");
-        assert_eq!(refuse(&early), expected);
+        check(&format!("mad-early-{dst}"), &early);
     }
     words.swap(at, at + 2);
     words.swap(at + 1, at + 2);
-    assert_eq!(refuse(&words), "indexed sampler MAD requires FP32 sources");
+    check("mad-packed", &words);
 }
 
 #[test]

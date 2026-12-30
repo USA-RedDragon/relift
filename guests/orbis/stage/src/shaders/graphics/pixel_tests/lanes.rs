@@ -52,7 +52,7 @@ fn sampled_lane_spill_path_definitions() {
     }
 }
 
-fn sampled(extra: &[u32], wide: bool) -> Result<Vec<u32>, String> {
+fn lane_catalog(extra: &[u32], wide: bool) -> Result<super::Catalog, String> {
     let mut code = CENTER.to_vec();
     if !wide {
         code[6] = 0xbe9f037e;
@@ -62,10 +62,15 @@ fn sampled(extra: &[u32], wide: bool) -> Result<Vec<u32>, String> {
     code.splice(15..15, extra.iter().copied());
     let control = if wide { 1 } else { 0x8001 };
     let c = catalog_inputs(&code, 4, [2, 2, 2, 0xc0000, 0, control])?;
-    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    let (key, _) = c.entries.first_key_value().unwrap();
     assert_eq!(key.code, code);
     assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
-    Ok(spv.clone())
+    Ok(c)
+}
+
+fn sampled(extra: &[u32], wide: bool) -> Result<Vec<u32>, String> {
+    let c = lane_catalog(extra, wide)?;
+    Ok(super::sampled_words(&c).to_vec())
 }
 
 #[test]
@@ -121,16 +126,18 @@ fn sampled_lane_spill_guarded_scalar_restore() {
         0x7e08_0214,
     ];
     assert_eq!(restored, sampled(&moved, true).unwrap());
+    super::sampled_mutations::check("arm", lane_catalog(&arm, true));
+    super::sampled_mutations::check("moved", lane_catalog(&moved, true));
     let mut arm = arm;
     arm[4] = 0xd760_0008;
     arm[6] = 0x7e08_0208;
     let later = [&arm[..], &CENTER[12..15]].concat();
-    assert!(sampled(&later, true).is_err());
+    super::sampled_mutations::check("later", lane_catalog(&later, true));
     for word in [0xbefc_0302, 0xbefe_0300, 0xbe9e_0300, 0xbe82_0300] {
         let mut bad = moved;
         bad[4] = word;
         bad[6] = NOP;
-        assert!(sampled(&bad, true).is_err());
+        super::sampled_mutations::check(&format!("lane-{word:08x}"), lane_catalog(&bad, true));
     }
 }
 

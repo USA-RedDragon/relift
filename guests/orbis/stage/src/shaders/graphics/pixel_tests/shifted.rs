@@ -284,49 +284,26 @@ fn shifted_sdwa_class() {
     let build =
         |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
     let words = sdwa_class_program(true);
-    build(&words).expect("shifted SDWA class mask");
-    for bit in 8..32 {
-        let mut bad = words.clone();
-        bad[35] ^= 1 << bit;
-        let result = build(&bad);
-        match bit {
-            9 | 10 | 17 | 18 | 20 | 21 | 25 | 26 | 28 | 29 => {
-                let c = result.unwrap_or_else(|e| panic!("CNDMASK control bit {bit}: {e}"));
-                assert!(super::sampled_opcode(&c, 169));
-                assert_ne!(
-                    super::sampled_words(&c),
-                    super::sampled_words(&build(&words).unwrap())
-                );
-            }
-            11 | 12 => {
-                let c = result.expect("DWORD result leaves no unused bits");
-                let mut canonical = words.clone();
-                canonical[35] ^= 1 << 11;
-                let reference = build(&canonical).unwrap();
-                assert_eq!(super::sampled_words(&c), super::sampled_words(&reference));
-            }
-            _ => assert!(result.is_err(), "CNDMASK control bit {bit}"),
-        }
-    }
     let mut neq = words.clone();
     neq[30] = 0x7c1a4af9;
     neq[31] = 0x86860024;
-    build(&neq).expect("shifted SDWA unordered not equal");
-    for bit in 8..32 {
-        let mut bad = neq.clone();
-        bad[31] ^= 1 << bit;
-        assert!(build(&bad).is_err(), "NEQ control bit {bit}");
+    for (name, at, program) in [
+        ("cnd", 35, &words),
+        ("class", 31, &words),
+        ("neq", 31, &neq),
+    ] {
+        super::sampled_mutations::check(name, build(program));
+        for bit in 8..32 {
+            let mut bad = program.clone();
+            bad[at] ^= 1 << bit;
+            super::sampled_mutations::check(&format!("{name}-{bit}"), build(&bad));
+        }
     }
-    for bit in 8..32 {
+    for op in [0x7d10d4f9, 0x7d104ef9] {
         let mut bad = words.clone();
-        bad[31] ^= 1 << bit;
-        assert!(build(&bad).is_err(), "class control bit {bit}");
+        bad[30] = op;
+        super::sampled_mutations::check(&format!("class-{op:08x}"), build(&bad));
     }
-    let mut bad = words.clone();
-    bad[30] = 0x7d10d4f9;
-    assert!(build(&bad).is_err());
-    bad[30] = 0x7d104ef9;
-    assert!(build(&bad).is_err());
 }
 
 #[test]
