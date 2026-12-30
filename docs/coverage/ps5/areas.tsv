@@ -5,14 +5,15 @@
 # cpus: Zen 2
 # Binary formats: publicly documented inventory with clear-input tests; see formats-notes.md for boundaries and fixture names.
 # Audio: firmware 13.60 legacy libSceAudioOut exports only; other audio namespaces are unmeasured. See audio-notes.md.
-# Graphics API: AGC stays unmeasured because the Apache-2.0 OpenAGC recovered ABI (https://github.com/OpenAGC/OpenAGC/tree/3c7e8072f0d7684e930454794fd5c02056946d73) and the homebrew link-stub proposal (https://github.com/ps5-payload-dev/sdk/issues/69) both describe subsets, not a complete AGC function or command inventory.
-# OS libraries: module-level only. https://github.com/orbkit-dev/orbdata/tree/6f2b242497671257e39bf245f4ff9313248c428d (Unlicense for its original names and measurements) names only a subset; https://github.com/zecoxao/sce_symbols/tree/6fd62a1ecd9574ee3394343fff84e3b4568217c1 (no stated license) is a symbol collection, not a licensed complete export inventory. Do not extrapolate a function denominator or count partly implemented modules as complete.
+# Graphics API: count all libSceAgc and libSceAgcDriver function NIDs on firmware 13.60, not a homebrew stub subset or a command inventory.
+# OS libraries: retain every SceSysModule row, including modules without measured exports. Add the remaining firmware function namespaces once. See export-notes.md.
 area	kind	table	groups
 x86-64 opcodes (Zen 2)	cpu	x86:cpus/x86/gen/missing64.txt	-
 Kernel calls: FreeBSD and Sony syscalls	os	syscalls	*	Kernel calls
-OS libraries: libSce modules	os	libraries	*	OS libraries and frameworks
+OS libraries: modules and PS5 13.60 exports	os	libraries	*	OS libraries and frameworks
 PS5 shader instructions	gpu	isa	rdna2.
-Graphics API: AGC	gpu	-	-
+Graphics API: AGC exports (PS5 13.60)	gpu	exports	libSceAgc
+OS libraries: modules and PS5 13.60 exports	os	exports	*	OS libraries and frameworks
 Audio: legacy libSceAudioOut (PS5 13.60)	audio	audio	*
 Input	input	input	*
 Binary formats: SELF and PKG	formats	formats	*
