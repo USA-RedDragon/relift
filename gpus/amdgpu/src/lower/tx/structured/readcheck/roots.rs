@@ -26,7 +26,13 @@ impl CheckedSite {
     /// from launch on a version change, discarding every resident answer.
     pub fn lower_roots(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedRead>)> {
         let mut reads = Vec::new();
-        let (module, _, _) = build(words, options, false, true, Some(&mut reads))?;
+        let (module, _, _) = build(
+            words,
+            options,
+            super::Directory::Absent,
+            true,
+            Some(&mut reads),
+        )?;
         Ok((module, reads))
     }
 }

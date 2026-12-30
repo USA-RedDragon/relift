@@ -10,6 +10,7 @@ pub use buffers::CheckedBuffer;
 pub(super) mod checkeddesc;
 pub(super) mod coverage;
 pub(super) mod export;
+mod late;
 pub(super) mod roots;
 pub use roots::CheckedRead;
 pub(super) mod scalar;
@@ -34,6 +35,7 @@ impl CheckedSite {
 pub(super) struct Proof {
     pub(super) recipes: Vec<CheckedRead>,
     pub(super) buffers: Vec<CheckedBuffer>,
+    pub(super) on_demand: bool,
     pub(super) sites: Vec<CheckedSite>,
     pub(super) reads: Vec<Option<(u32, u32)>>,
     pub(super) cutoff: Option<u32>,
@@ -62,7 +64,7 @@ pub(super) struct Proof {
 /// A terminal null writes nothing. A later miss kills this invocation,
 /// including any earlier stores to its fragment outputs.
 pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
-    let (module, sites, _) = build(words, options, false, false, None)?;
+    let (module, sites, _) = build(words, options, Directory::Absent, false, None)?;
     Ok((module, sites))
 }
 
@@ -71,13 +73,20 @@ type Buffered = (Vec<u32>, Vec<CheckedSite>, Vec<CheckedBuffer>);
 /// Same private-attempt contract as lower_pixel_checked, plus a validated,
 /// immutable binding 134 for the entire draw. See CheckedBuffer.
 pub fn lower_pixel_checked_buffers(words: &[u32], options: &Options) -> Res<Buffered> {
-    build(words, options, true, false, None)
+    build(words, options, Directory::Frozen, false, None)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Directory {
+    Absent,
+    Frozen,
+    OnDemand,
 }
 
 fn build(
     words: &[u32],
     options: &Options,
-    directory: bool,
+    directory: Directory,
     batch: bool,
     recipes: Option<&mut Vec<CheckedRead>>,
 ) -> Res<Buffered> {
@@ -89,7 +98,7 @@ fn build(
         graph = decode(&body)?;
     }
     if graph.nodes.iter().any(|n| super::dpp::present(&n.inst)) {
-        if batch || directory {
+        if batch || directory != Directory::Absent {
             return Err(stop("checked DPP batch or buffer directory"));
         }
         let (module, sites) = super::checkedimage::quad::unsampled(&graph, &body, options, cutoff)?;
@@ -105,6 +114,7 @@ fn build(
     let mut proof = Proof {
         recipes: Vec::new(),
         buffers: Vec::new(),
+        on_demand: directory == Directory::OnDemand,
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
         cutoff,
@@ -122,6 +132,9 @@ fn build(
         let i = &node.inst;
         let w = i.raw[0];
         if let Some(words) = spill::width(i) {
+            if proof.on_demand {
+                return Err(stop("checked on-demand GLOBAL"));
+            }
             if batch {
                 return Err(stop("checked batch GLOBAL"));
             }
@@ -163,10 +176,12 @@ fn build(
                 "EXP" => (),
                 name if name.starts_with("V_") && !name.starts_with("V_CMPX") => (),
                 _ if buffers::vector(i) => {
-                    if !directory {
+                    if directory == Directory::Absent {
                         return Err(stop("checked buffer directory required"));
                     }
-                    proof.record_buffer(&graph, n, options)?;
+                    if !proof.on_demand {
+                        proof.record_buffer(&graph, n, options)?;
+                    }
                 }
                 name if name.starts_with("IMAGE_") => {
                     unsupported.get_or_insert("checked image dependency");
@@ -207,6 +222,9 @@ fn build(
     }
     if let Some(why) = unsupported {
         return Err(stop(why));
+    }
+    if proof.on_demand {
+        proof.late_buffers(&graph, options)?;
     }
     if batch && proof.runs.is_none() {
         proof.runs = Some(batch::runs(&graph, &proof)?);

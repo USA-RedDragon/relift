@@ -154,3 +154,87 @@ fn checked_buffer_identity() {
     assert_eq!(sites, reads);
     assert!(recipes.is_empty());
 }
+
+fn late_program(looped: bool) -> Vec<u32> {
+    let mut words = vec![0x7e08_0280, 0x7e0c_0202];
+    if looped {
+        words.push(0xbe8a_0385);
+    } else {
+        words.extend([0xbf06_8003, 0xbf85_0008]);
+    }
+    words.extend([0xf408_0300, 0xfa00_0020, 0xbf8c_c07f]);
+    if !looped {
+        words.extend([0xbf06_8005, 0xbf85_0003]);
+    }
+    words.extend([0xe030_2000, 0x8003_0406, 0xbf8c_0000]);
+    if looped {
+        words.extend([0x808a_810a, 0xbf07_820a, 0xbf85_fff7]);
+    }
+    words.extend([0xf800_180f, 0x0404_0404, 0xbf81_0000]);
+    words
+}
+
+#[test]
+fn checked_late_pixels() {
+    for (name, looped, site) in [("forward", false, 8), ("fixed", true, 5)] {
+        let words = late_program(looped);
+        let (module, sites, recipes) = CheckedBuffer::lower_on_demand(&words, &options())
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(sites.len(), 1);
+        assert_eq!(recipes.len(), 1);
+        assert_eq!(recipes[0].site, site);
+        assert_eq!(recipes[0].source, Some((0, 0)));
+        assert!(lower_pixel_checked_buffers(&words, &options()).is_err());
+        if let Some(dir) = std::env::var_os("CHECKED_DRAW_DIR") {
+            let path = std::path::PathBuf::from(dir).join(format!("{name}.spv"));
+            let bytes = module
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>();
+            relift_cache::write_if_changed(&path, &bytes).unwrap();
+        }
+    }
+}
+
+#[test]
+fn checked_late_wraparound() {
+    let mut words = late_program(true);
+    words[2] = 0xbe8a_0380;
+    let err = CheckedBuffer::lower_on_demand(&words, &options()).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "no lowering yet: pixel loop progress unproved"
+    );
+}
+
+#[test]
+fn checked_late_global() {
+    let mut words = late_program(true);
+    words.splice(0..0, [0x7e18_0284, 0xdc30_800c, 0x0800_000c, 0xbf8c_3f70]);
+    let err = CheckedBuffer::lower_on_demand(&words, &options()).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "no lowering yet: pixel loop checked on-demand GLOBAL"
+    );
+}
+
+#[test]
+fn checked_late_refusals() {
+    for (index, bad, why) in [
+        (3, 0xbf85_0003, "unavailable descriptor"),
+        (4, 0xf400_0300, "split descriptor"),
+        (5, 0x0800_0020, "dynamic offset"),
+        (6, 0xbf80_0000, "pending descriptor"),
+        (7, 0xbe8c_0380, "modified descriptor"),
+    ] {
+        let mut words = late_program(false);
+        words[index] = bad;
+        let err = CheckedBuffer::lower_on_demand(&words, &options()).unwrap_err();
+        assert!(err.to_string().contains(why), "{why}: {err}");
+    }
+    let mut words = late_program(true);
+    words.splice(9..9, [0xf408_0300, 0xfa00_0040, 0xbf8c_c07f]);
+    words[14] = 0xbf85_fff7;
+    let err = CheckedBuffer::lower_on_demand(&words, &options()).unwrap_err();
+    assert!(err.to_string().contains("changing descriptor"), "{err}");
+}

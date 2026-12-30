@@ -22,7 +22,7 @@ impl CheckedSite {
     /// faults override all slots. Validate against the preceding view before
     /// refilling all misses together. Retain every answer until epoch change.
     pub fn lower_batch_v2(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<Self>)> {
-        let (module, sites, _) = build(words, options, false, true, None)?;
+        let (module, sites, _) = build(words, options, super::Directory::Absent, true, None)?;
         Ok((module, sites))
     }
 }

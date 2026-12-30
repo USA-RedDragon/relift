@@ -185,6 +185,7 @@ pub(super) fn prove(
         cutoff: None,
         runs: None,
         buffers: Vec::new(),
+        on_demand: false,
     };
     if graph.nodes.iter().any(|node| {
         readcheck::spill::addtid(&node.inst) || readcheck::spill::width(&node.inst).is_some()

@@ -179,6 +179,9 @@ impl View<'_> {
         let valid = t.testk(op::U_GREATER_THAN_EQUAL, len, 64);
         check(t, valid, fault::RESOURCE);
         let directory = entry(t, slot);
+        if self.proof.on_demand {
+            self.authorize_buffer(t, slot, directory);
+        }
         t.buffer_access(i, Some(directory))?;
         Ok(true)
     }
