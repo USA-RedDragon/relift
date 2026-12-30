@@ -406,6 +406,7 @@ void rl_orbis_np_callbacks_reset(void);
 void rl_orbis_system_service_reset(void);
 void rl_orbis_app_content_reset(void);
 void rl_orbis_playgo_reset(void);
+_Noreturn void rl_orbis_stop_named_import(const char *name, const uint64_t args[6]);
 bool rl_orbis_app_content_ready(void);
 void rl_orbis_game_intent_reset(void);
 

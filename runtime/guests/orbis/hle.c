@@ -1121,7 +1121,7 @@ static void stop_module_query(const char *name, const uint64_t args[6])
     rl_orbis_stop_import_args_detail(args, "orbis-import-abi", name, reason, detail);
 }
 
-static _Noreturn void stop_named_import(const char *name, const uint64_t args[6])
+_Noreturn void rl_orbis_stop_named_import(const char *name, const uint64_t args[6])
 {
     char slots[7] = {0}, extra[64] = {0};
     unsigned nonzero = 0, small = 0;
@@ -1155,7 +1155,7 @@ uint64_t h__sceKernelRtldThreadAtexitIncrement(rl_orbis_call *k)
     static atomic_bool warned;
     const char *name = "_sceKernelRtldThreadAtexitIncrement";
     if (!rl_orbis_local_control(name) || !k->a[0] || !rl_orbis_guest_accessible(k->a[0], 8, RL_VM_R))
-        stop_named_import(name, k->a);
+        rl_orbis_stop_named_import(name, k->a);
     if (!atomic_exchange(&warned, true))
         rl_log(RL_LOG_WARN, "orbis-assume", "%s: assumed success; no thread atexit count increment", name);
     return 0;
@@ -1164,7 +1164,7 @@ uint64_t h__sceKernelRtldThreadAtexitIncrement(rl_orbis_call *k)
 static uint64_t startup_registration(rl_orbis_call *k, const char *name, bool valid, atomic_bool *used, const char *effect)
 {
     if (!rl_orbis_local_control(name) || !valid || atomic_exchange(used, true))
-        stop_named_import(name, k->a);
+        rl_orbis_stop_named_import(name, k->a);
     rl_log(RL_LOG_WARN, "orbis-assume", "%s: %s (inferred, not measured)", name, effect);
     return 0;
 }
@@ -1215,7 +1215,7 @@ uint64_t h_sceTextToSpeech2Initialize(rl_orbis_call *k)
     static atomic_bool warned;
     const char *name = "sceTextToSpeech2Initialize";
     if (!rl_orbis_local_control(name))
-        stop_named_import(name, k->a);
+        rl_orbis_stop_named_import(name, k->a);
     if (!atomic_exchange(&warned, true))
         rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred EOPNOTSUPP; no speech engine started", name);
     return UINT32_C(0x8002002d);
@@ -1227,7 +1227,7 @@ uint64_t h_sceVideoOutSetGlobalBlendSpace(rl_orbis_call *k)
     const char *name = "sceVideoOutSetGlobalBlendSpace";
     if (!rl_orbis_local_control(name) || k->a[0] != 1) {
         rl_orbis_stop_graphics_query(name, k->a);
-        stop_named_import(name, k->a);
+        rl_orbis_stop_named_import(name, k->a);
     }
     if (!atomic_exchange(&warned, true))
         rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred success for first argument 1; no blend-space change applied", name);
@@ -1281,7 +1281,7 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
                 return pop_return(c, mem);
             }
             stop_module_query(name, k.a);
-            stop_named_import(name, k.a);
+            rl_orbis_stop_named_import(name, k.a);
         }
         char text[12];
         rl_orbis_nid_text(b->nid, text);

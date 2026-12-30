@@ -36,7 +36,6 @@ TEST(orbis_playgo_first_initialization_only)
     CHECK_EQ(init->profiles, RL_ORBIS_HLE_PS5);
     CHECK(!strcmp(init->library, "libScePlayGo"));
     CHECK(!strcmp(init->name, "scePlayGoInitialize"));
-    CHECK(!rl_orbis_hle_find(UINT64_C(0x3351a66b5a1cac61)));
     CHECK_EQ(rl_orbis_init(NULL), 0);
     enum { RECORD = 0x404000, WORK = 0x800000, SIZE = 0x200000 };
     const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
@@ -89,4 +88,84 @@ TEST(orbis_playgo_first_initialization_only)
     CHECK_EQ(rl_orbis_ld64(WORK + SIZE - 8), guard);
     rl_orbis_playgo_reset();
     CHECK_EQ(init->fn(&k), 0);
+}
+
+static void expect_named_stop(const rl_orbis_hle *h, rl_orbis_call *k)
+{
+    rl_orbis_set_stop_hook(catch_stop);
+    const int hit = setjmp(stopped);
+    if (!hit)
+        (void)h->fn(k);
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(hit);
+    CHECK(!strcmp(stop_kind, "orbis-import-abi"));
+    CHECK(strstr(stop_text, h->name));
+}
+
+TEST(orbis_playgo_local_lifetime_never_issues_a_handle)
+{
+    const rl_orbis_hle *term = rl_orbis_hle_find(UINT64_C(0x30f7b411e04633f1));
+    const rl_orbis_hle *open_api = rl_orbis_hle_find(UINT64_C(0x3351a66b5a1cac61));
+    const rl_orbis_hle *init = rl_orbis_hle_find(UINT64_C(0xb6ce8695938a46b1));
+    CHECK(term && open_api && init);
+    CHECK(!strcmp(term->name, "scePlayGoTerminate"));
+    CHECK(!strcmp(open_api->name, "scePlayGoOpen"));
+    CHECK_EQ(term->profiles, RL_ORBIS_HLE_PS5);
+    CHECK_EQ(open_api->profiles, RL_ORBIS_HLE_PS5);
+    CHECK(!strcmp(term->library, "libScePlayGo"));
+    CHECK(!strcmp(open_api->library, "libScePlayGo"));
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    rl_orbis_playgo_reset();
+    enum { RECORD = 0x404000, WORK = 0x800000, SIZE = 0x200000, OUT = RECORD + 32 };
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(RECORD, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(WORK, SIZE, rw), 0);
+    const uint64_t input[] = { WORK, SIZE };
+    const uint64_t guard = UINT64_C(0x123456789abcdef0);
+    CHECK(rl_orbis_write(RECORD, input, sizeof input));
+    CHECK(rl_orbis_write(OUT, &guard, sizeof guard));
+    CHECK(rl_orbis_write(WORK, &guard, sizeof guard));
+    rl_orbis_call k = { .a = { 0, 1 } };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoOpenX,scePlayGoTerminateX", 1), 0);
+    CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b2000a));
+    k.a[0] = OUT;
+    CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b20004));
+    k.a[1] = 0;
+    expect_named_stop(open_api, &k);
+    expect_named_stop(term, &k);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoOpen,scePlayGoTerminate", 1), 0);
+    CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b20005));
+    CHECK_EQ(term->fn(&k), UINT32_C(0x80b20005));
+    rl_orbis_call setup = { .a = { RECORD } };
+    CHECK_EQ(init->fn(&setup), 0);
+    CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b2000e));
+    k.a[0] = RECORD + RL_ORBIS_PAGE - 2;
+    expect_named_stop(open_api, &k);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(term->fn(&k), 0);
+    expect_named_stop(term, &k);
+    static const struct { uint64_t nid; const char *name; } operations[] = {
+        { UINT64_C(0x51ca352347650e2f), "scePlayGoClose" },
+        { UINT64_C(0xef77c5d4c154f210), "scePlayGoGetChunkId" },
+        { UINT64_C(0xfd125634c2b77c2f), "scePlayGoGetProgress" },
+        { UINT64_C(0x367ef32b09c0e6ad), "scePlayGoGetToDoList" },
+        { UINT64_C(0xe0001c4d4f51dd73), "scePlayGoSetInstallSpeed" },
+        { UINT64_C(0x8143c688e435b664), "scePlayGoSetToDoList" },
+    };
+    rl_orbis_call query = { .a = { 1, OUT, 1, OUT } };
+    for (size_t i = 0; i < sizeof operations / sizeof operations[0]; ++i) {
+        const rl_orbis_hle *h = rl_orbis_hle_find(operations[i].nid);
+        CHECK(h && h->profiles == RL_ORBIS_HLE_PS5 && !strcmp(h->library, "libScePlayGo"));
+        CHECK(!strcmp(h->name, operations[i].name));
+        expect_named_stop(h, &query);
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", h->name, 1), 0);
+        CHECK_EQ(h->fn(&query), UINT32_C(0x80b20005));
+        CHECK_EQ(init->fn(&setup), 0);
+        CHECK_EQ(h->fn(&query), UINT32_C(0x80b20009));
+        CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+        expect_named_stop(h, &query);
+        CHECK_EQ(term->fn(&query), 0);
+        CHECK_EQ(rl_orbis_ld64(OUT), guard);
+        CHECK_EQ(rl_orbis_ld64(WORK), guard);
+    }
 }

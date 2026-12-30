@@ -4851,7 +4851,15 @@ scePadSetLightBar	relift
 scePadSetMotionSensorState	relift
 scePadSetTriggerEffect	relift
 scePadSetVibration	relift
+scePlayGoClose	relift
+scePlayGoGetChunkId	relift
+scePlayGoGetProgress	relift
+scePlayGoGetToDoList	relift
 scePlayGoInitialize	relift
+scePlayGoOpen	relift
+scePlayGoSetInstallSpeed	relift
+scePlayGoSetToDoList	relift
+scePlayGoTerminate	relift
 scePthreadAttrDestroy	relift
 scePthreadAttrGet	relift
 scePthreadAttrGetaffinity	relift

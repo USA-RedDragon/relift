@@ -244,7 +244,15 @@ _ZNK3sce4Json5Value7getTypeEv	libSceJson2	ps5
 _ZN3sce4Json12MemAllocatorC2Ev	libSceJson2	ps5
 _ZN3sce4Json12MemAllocatorD2Ev	libSceJson2	ps5
 sceAppContentInitialize	libSceAppContent	ps5
+scePlayGoClose	libScePlayGo	ps5
+scePlayGoGetChunkId	libScePlayGo	ps5
+scePlayGoGetProgress	libScePlayGo	ps5
+scePlayGoGetToDoList	libScePlayGo	ps5
 scePlayGoInitialize	libScePlayGo	ps5
+scePlayGoOpen	libScePlayGo	ps5
+scePlayGoSetInstallSpeed	libScePlayGo	ps5
+scePlayGoSetToDoList	libScePlayGo	ps5
+scePlayGoTerminate	libScePlayGo	ps5
 sceAppContentDownloadDataGetAvailableSpaceKb	libSceAppContent	ps5
 sceAppContentTemporaryDataMount	libSceAppContent	ps5
 sceAppContentTemporaryDataMount2	libSceAppContent	ps5
