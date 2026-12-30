@@ -21327,6 +21327,42 @@ TEST(orbis_ps5_maps_fixed_direct_view_over_full_reservation_with_device_protecti
     CHECK_EQ(H2("sceKernelReleaseDirectMemory", rl_orbis_ld64(io + 8), granule), 0);
 }
 
+TEST(orbis_ps5_direct_unmap_preserves_split_aliases)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t io = scratch(), q = io + 64, p = RL_ORBIS_PAGE;
+    CHECK_EQ(H6("sceKernelAllocateDirectMemory", 0, 12 * p, 6 * p, p, 12, io), 0);
+    const uint64_t off = rl_orbis_ld64(io);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io + 8, 5 * p, 3, 0, off + p, p), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io + 16, 6 * p, 3, 0, off, p), 0);
+    const uint64_t a = rl_orbis_ld64(io + 8), b = rl_orbis_ld64(io + 16);
+    for (uint64_t i = 1; i <= 5; ++i)
+        CHECK(rl_orbis_write(b + i * p, &i, sizeof i));
+    CHECK_EQ(rl_orbis_munmap(a + 2 * p, p), 0);
+    CHECK(!rl_orbis_mapped(a + 2 * p, 1));
+    CHECK(!rl_orbis_direct_view_info(a + 2 * p, NULL, NULL));
+    CHECK_EQ(rl_orbis_ld64(b + 3 * p), 3);
+    CHECK_EQ(rl_orbis_munmap(a + p, 3 * p), RL_ORBIS_EOPNOTSUPP);
+    CHECK_EQ(rl_orbis_ld64(a + p), 2);
+    CHECK_EQ(rl_orbis_ld64(a + 3 * p), 4);
+    raw_process_call(73, a + 1, 1, false, 0);
+    CHECK_EQ(H2("sceKernelMunmap", a + 4 * p, p), 0);
+    for (uint64_t i = 1; i <= 3; i += 2) {
+        CHECK_EQ(H6("sceKernelVirtualQuery", a + i * p, 0, q, 72, 0, 0), 0);
+        CHECK_EQ(rl_orbis_ld64(q), a + i * p);
+        CHECK_EQ(rl_orbis_ld64(q + 8), a + (i + 1) * p);
+        CHECK_EQ(rl_orbis_ld64(q + 16), off + (i + 1) * p);
+        CHECK(rl_orbis_write(a + i * p, &i, sizeof i));
+        CHECK_EQ(rl_orbis_ld64(b + (i + 1) * p), i);
+    }
+    CHECK_EQ(H2("munmap", b, 6 * p), 0);
+    CHECK_EQ(H2("munmap", a + p, p), 0);
+    CHECK_EQ(rl_orbis_direct_release(off, 6 * p), RL_ORBIS_EBUSY);
+    CHECK_EQ(H2("munmap", a + 3 * p, p), 0);
+    CHECK_EQ(H2("sceKernelReleaseDirectMemory", off, 6 * p), 0);
+}
+
 TEST(orbis_ps5_virtual_query_reports_direct_views)
 {
     rl_orbis_set_bits(40);

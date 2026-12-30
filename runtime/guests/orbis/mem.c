@@ -844,10 +844,46 @@ static int unmap_direct(uint64_t addr, uint64_t size, bool *found)
     if (!v)
         return 0;
     *found = true;
-    if (addr != v->addr || size != v->size)
-        return RL_ORBIS_EOPNOTSUPP;
-    if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, v->gpu_only ? RL_VM_KEEP : RL_VM_DISCARD))
+    const uint64_t end = addr + size, limit = v->addr + v->size;
+    direct_view *right = NULL;
+    if (addr != v->addr || size != v->size) {
+        rl_vm_block b;
+        if (!g_ps5_space || addr < v->addr || end > limit || v->gpu_only ||
+            ((addr | size) & (g_vm.host_page - 1)) || !rl_vm_uniform(&g_vm, v->addr, v->size, &b) ||
+            ((b.tag >> FLEX_PROT_SHIFT) & ~(RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE)))
+            return RL_ORBIS_EOPNOTSUPP;
+        if (addr > v->addr && end < limit) {
+            right = calloc(1, sizeof *right);
+            if (!right)
+                return RL_ORBIS_ENOMEM;
+        }
+    }
+    if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, v->gpu_only ? RL_VM_KEEP : RL_VM_DISCARD)) {
+        free(right);
         return RL_ORBIS_EIO;
+    }
+    if (addr > v->addr || end < limit)
+        virtual_spans = span_remove(virtual_spans, v->addr);
+    if (right) {
+        *right = (direct_view){ .alloc = v->alloc, .addr = end, .size = limit - end,
+            .offset = v->offset + (end - v->addr), .next = v->next, .link = &v->next };
+        if (right->next)
+            right->next->link = &right->next;
+        v->next = right;
+        ++v->alloc->live_views;
+        virtual_spans = span_insert(virtual_spans, &right->span, end, right->size);
+    }
+    if (addr > v->addr || end < limit) {
+        if (addr > v->addr) {
+            v->size = addr - v->addr;
+        } else {
+            v->addr = end;
+            v->offset += size;
+            v->size -= size;
+        }
+        virtual_spans = span_insert(virtual_spans, &v->span, v->addr, v->size);
+        return 0;
+    }
     direct_unlink(v);
     free(v);
     return 0;
