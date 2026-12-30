@@ -910,6 +910,86 @@ AGC_FIXED_BYTES(h_sceAgcDcbSetZPassPredicationEnableGetSize, 16)
 
 #undef AGC_FIXED_BYTES
 
+uint64_t h_sceAgcGetPacketSize(rl_orbis_call *k)
+{
+    uint64_t addr = k->a[0];
+    if (!addr)
+        return 0;
+    uint32_t header;
+    if ((addr & 3) || !rl_orbis_guest_accessible(addr, sizeof header, RL_VM_R) ||
+        !rl_orbis_read(addr, &header, sizeof header))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcGetPacketSize", "invalid packet header");
+    unsigned count = (header >> 16) & 0x3fff;
+    return count == 0x3fff && ((header >> 8) & 0xff) == 0x10 ? 1 : count + 2;
+}
+
+uint64_t h_sceAgcDriverUserDataGetPacketSize(rl_orbis_call *k)
+{
+    uint64_t bytes = (uint32_t)k->a[0];
+    if (bytes <= 4)
+        return bytes ? 4 : 3;
+    return 7 + (bytes + 3) / 4;
+}
+
+static unsigned wait_packet_bytes(uint32_t selector)
+{
+    return selector < 2 ? 56 + 8 * selector : 0;
+}
+
+uint64_t h_sceAgcAcbWaitOnAddressGetSize(rl_orbis_call *k)
+{
+    return wait_packet_bytes((uint8_t)k->a[0]);
+}
+
+uint64_t h_sceAgcDcbWaitOnAddressGetSize(rl_orbis_call *k)
+{
+    return wait_packet_bytes((uint32_t)k->a[0]);
+}
+
+uint64_t h_sceAgcDcbBeginOcclusionQueryGetSize(rl_orbis_call *k)
+{
+    uint32_t query = (uint32_t)k->a[0];
+    if (!query)
+        return 16;
+    return (uint8_t)query == 1 ? 288 : 0;
+}
+
+uint64_t h_sceAgcDcbContextStateOpGetSize(rl_orbis_call *k)
+{
+    switch ((uint32_t)k->a[0]) {
+    case 0: return 20;
+    case 1:
+    case 2: return 108;
+    case 3: return 128;
+    default: return 0;
+    }
+}
+
+uint64_t h_sceAgcCbSetShRegisterRangeDirectGetSize(rl_orbis_call *k)
+{
+    return 8u + 4u * (uint32_t)k->a[0];
+}
+
+uint64_t h_sceAgcCbSetUcRegisterRangeDirectGetSize(rl_orbis_call *k)
+{
+    return h_sceAgcCbSetShRegisterRangeDirectGetSize(k);
+}
+
+uint64_t h_sceAgcCbSetShRegistersDirectGetSize(rl_orbis_call *k)
+{
+    return 12u * (uint32_t)k->a[0];
+}
+
+uint64_t h_sceAgcCbSetUcRegistersDirectGetSize(rl_orbis_call *k)
+{
+    return h_sceAgcCbSetShRegistersDirectGetSize(k);
+}
+
+uint64_t h_sceAgcDcbGetLodStatsGetSize(rl_orbis_call *k)
+{
+    return 16 + UINT64_C(4) * (uint32_t)k->a[0];
+}
+
 uint64_t h_sceAgcDcbSetIndexCountGetSize(rl_orbis_call *k)
 {
     (void)k;
@@ -1936,7 +2016,9 @@ uint64_t h_sceAgcAcbRewindGetSize(rl_orbis_call *k)
 uint64_t h_sceAgcDcbEventWriteGetSize(rl_orbis_call *k)
 {
     static atomic_bool logged;
-    return local_packet_size(k, "sceAgcDcbEventWriteGetSize", 2, agc_simple_event(k->a[0]), &logged);
+    const bool extended = k->a[0] == 0x38 || k->a[0] == 0x39;
+    return local_packet_size(k, "sceAgcDcbEventWriteGetSize", extended ? 4 : 2,
+                             extended || agc_simple_event(k->a[0]), &logged);
 }
 
 static unsigned agc_release_index(unsigned event, unsigned gcr, unsigned sel)

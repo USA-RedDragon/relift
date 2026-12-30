@@ -180,7 +180,7 @@ exports	partial	libSceAgc:k-JpyR2dYAM	Opt-in PM4 packet field patch only; packet
 exports	partial	libSceAgc:ORWsxIbk4TE	Opt-in PM4 packet field patch only; packet ABI unmeasured.
 exports	partial	libSceAgc:dbOlWdppb4o	Opt-in bounded semantic mapping assumes a 32-pair output record.
 exports	partial	libSceAgc:oz6zQq1JwCE	Opt-in packet reservation inferred from PM4 word count.
-exports	partial	libSceAgc:C4l9fB17t8w	Opt-in packet reservation inferred from PM4 word count.
+exports	partial	libSceAgc:C4l9fB17t8w	Opt-in packet reservation for simple events and selectors 0x38 and 0x39 only. Firmware 13.60 results remain unverified.
 exports	partial	libSceAgc:23LRUSvYu1M	Opt-in version 13 acknowledgement only; no initialization writes.
 exports	partial	libSceAgc:0fWWK5uG9rQ	Opt-in PM4 packet field patch only; packet ABI unmeasured.
 exports	partial	libSceAgc:MlEw1feXcjg	Opt-in PM4 packet field patch only; packet ABI unmeasured.
@@ -188,3 +188,4 @@ exports	partial	libSceAgc:ziVA3whp3p4	Opt-in PM4 packet field patch only; packet
 exports	partial	libSceAgc:h9z6+0hEydk	Opt-in acknowledgement only; does not wait for GPU or display.
 exports	partial	libSceAgc:htn36gPnBk4	Opt-in ACB memory comparison packet only; stack operands and polling interval are inferred.
 exports	partial	libSceAgc:1DeUNpRIDDA libSceAgc:1tB0xkLNjcw libSceAgc:6DFuRKT4C9w libSceAgc:6ee9Hd3EWXQ libSceAgc:9S4noWrUI0s libSceAgc:AFIh8SQkYlQ libSceAgc:Abendgtz+3o libSceAgc:CbQh3DKMSno libSceAgc:F8NLhWvFemI libSceAgc:FuVbkyKlf+s libSceAgc:KjPeVduz6jU libSceAgc:M0ttm8h7SKA libSceAgc:MMlmJAL7N5w libSceAgc:P1CugZ99Uzc libSceAgc:QhPDD513V0w libSceAgc:WrdP9Zxx3lQ libSceAgc:XN+Iuu7XsM8 libSceAgc:b5u0Jzm8TF8 libSceAgc:ca4KPvp0qLQ libSceAgc:eCjKaqeeQ5s libSceAgc:hcIxS8pmXF4 libSceAgc:j4emHHndCPY libSceAgc:mR9j7+SfM34 libSceAgc:pYoKs3lPy88 libSceAgc:qMlfB1ZhMDc libSceAgc:r98I08t+LOg libSceAgc:uZW-mqsxkrM libSceAgc:vLrBL8DQiz8 libSceAgc:yheJGN-ay+A libSceAgc:zg6u-N6Otxs	Fixed packet byte counts from an older public AGC ABI. Firmware 13.60 query results remain unverified.
+exports	partial	libSceAgc:43WJ08sSugE libSceAgc:H6vHS5cidSA libSceAgc:JOWmDrl+j20 libSceAgc:Lkf86B98qPc libSceAgc:TGEZzUWLbrc libSceAgc:bxGoVxpdSPQ libSceAgc:idlaArvdXEs libSceAgc:ms1xVoZ-Vwc libSceAgc:rUuVjyR+Rd4 libSceAgc:yUBESvCCJ4I libSceAgcDriver:VhLnEiTuuWo	Argument-dependent packet and output lengths follow public reference behavior, not yet confirmed on firmware 13.60. Invalid header pointers stop.
