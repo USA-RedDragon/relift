@@ -78,14 +78,22 @@ pub mod dt {
     pub const RELA: u64 = 7;
     /// Size of the relocations.
     pub const RELASZ: u64 = 8;
+    /// Size of one relocation with addend.
+    pub const RELAENT: u64 = 9;
     /// String table size.
     pub const STRSZ: u64 = 10;
+    /// Size of one dynamic symbol.
+    pub const SYMENT: u64 = 11;
     /// Initialization function.
     pub const INIT: u64 = 12;
     /// Termination function.
     pub const FINI: u64 = 13;
     /// The file's own name.
     pub const SONAME: u64 = 14;
+    /// Legacy library search path.
+    pub const RPATH: u64 = 15;
+    /// Relocation type of the PLT relocations.
+    pub const PLTREL: u64 = 20;
     /// PLT relocations.
     pub const JMPREL: u64 = 23;
     /// Initialization function array.
@@ -96,6 +104,8 @@ pub mod dt {
     pub const INIT_ARRAYSZ: u64 = 27;
     /// Size of the termination array.
     pub const FINI_ARRAYSZ: u64 = 28;
+    /// Library search path.
+    pub const RUNPATH: u64 = 29;
     /// Preinitialization function array.
     pub const PREINIT_ARRAY: u64 = 32;
     /// Size of the preinitialization array.
@@ -106,6 +116,8 @@ pub mod dt {
     pub const RELR: u64 = 36;
     /// Size of one packed relative relocation entry.
     pub const RELRENT: u64 = 37;
+    /// Size in bytes of the dynamic symbol table.
+    pub const SYMTABSZ: u64 = 39;
     /// Module fingerprint (20 bytes in the string table).
     pub const SCE_FINGERPRINT: u64 = 0x6100_0007;
     /// The file name the module was built as.
@@ -319,6 +331,10 @@ pub struct Dynamic {
     pub needed: Vec<String>,
     /// `DT_SONAME`.
     pub soname: Option<String>,
+    /// `DT_RPATH`, recorded only, never searched on the host.
+    pub rpath: Option<String>,
+    /// `DT_RUNPATH`, recorded only, never searched on the host.
+    pub runpath: Option<String>,
     /// `DT_SCE_ORIGINAL_FILENAME`.
     pub original_filename: Option<String>,
     /// `DT_SCE_FINGERPRINT`: 20 bytes.
@@ -659,6 +675,8 @@ impl SonyElf {
             d.needed.push(name(v)?);
         }
         d.soname = get(dt::SONAME).map(name).transpose()?;
+        d.rpath = get(dt::RPATH).map(name).transpose()?;
+        d.runpath = get(dt::RUNPATH).map(name).transpose()?;
         d.original_filename = get_either(dt::SCE_ORIGINAL_FILENAME)
             .map(name)
             .transpose()?;
@@ -693,6 +711,20 @@ impl SonyElf {
         }
         for v in all_either(dt::SCE_EXPORT_LIB) {
             d.export_libs.push(library(v, dt::SCE_EXPORT_LIB_ATTR)?);
+        }
+        for (tag, expected) in [
+            (dt::RELAENT, RELA_LEN),
+            (dt::SCE_RELAENT, RELA_LEN),
+            (dt::SYMENT, SYM_LEN),
+            (dt::SCE_SYMENT, SYM_LEN),
+            (dt::PLTREL, dt::RELA),
+            (dt::SCE_PLTREL, dt::RELA),
+        ] {
+            if all(tag).any(|value| value != expected) {
+                return format(format!(
+                    "unsupported dynamic tag {tag:#x} value; want {expected}"
+                ));
+            }
         }
         let relr_tags = [dt::RELR, dt::RELRSZ, dt::RELRENT];
         if relr_tags.iter().any(|&tag| get(tag).is_some()) {
@@ -731,19 +763,38 @@ impl SonyElf {
             .map(|t| read_relas(t.0))
             .transpose()?
             .unwrap_or_default();
+        let declared = get(dt::SYMTABSZ);
+        if declared.is_some()
+            && (all(dt::SYMTABSZ).count() != 1
+                || all(dt::SYMTAB).count() != 1
+                || get(dt::SCE_SYMTAB).is_some())
+        {
+            return format("missing or ambiguous DT_SYMTAB for DT_SYMTABSZ");
+        }
         let symtab = match (get(dt::SCE_SYMTAB), get(dt::SCE_SYMTABSZ)) {
             (Some(off), Some(len)) => Some(in_dyndata(off, len, "symbol table")?),
             _ => match get(dt::SYMTAB) {
                 Some(addr) => {
-                    let count = d
+                    let required = d
                         .rela
                         .iter()
                         .chain(&d.jmprel)
                         .map(|r| u64::from(r.sym) + 1)
                         .max()
-                        .unwrap_or(1)
-                        .max(self.hash_nchain(b, &get)?.unwrap_or(0));
-                    Some(by_addr(addr, count * SYM_LEN, "symbol table")?)
+                        .unwrap_or(1);
+                    let chains = self.hash_nchain(b, &get)?;
+                    let len = if let Some(size) = declared {
+                        if !size.is_multiple_of(SYM_LEN)
+                            || size / SYM_LEN < required
+                            || chains.is_some_and(|n| n != size / SYM_LEN)
+                        {
+                            return format("inconsistent DT_SYMTABSZ");
+                        }
+                        size
+                    } else {
+                        required.max(chains.unwrap_or(0)) * SYM_LEN
+                    };
+                    Some(by_addr(addr, len, "symbol table")?)
                 }
                 None => None,
             },
