@@ -151,6 +151,84 @@ fn ps5_program_c_distinguishes_empty_and_nonempty_tls_headers() {
 }
 
 #[test]
+fn required_ps5_companion_files_must_be_available_before_startup() {
+    use relift_orbis_formats::elf::ET_SCE_DYNAMIC;
+    use relift_orbis_formats::fself::PROP_ENCRYPTED;
+    use relift_orbis_formats::synth::{ExportSpec, ImportSpec};
+
+    let app = std::env::temp_dir().join(format!("orbis-required-{}", std::process::id()));
+    let dir = app.join("sce_module");
+    std::fs::create_dir_all(&dir).unwrap();
+    let import = |module: &str| ImportSpec {
+        library: "api".into(),
+        library_id: 7,
+        module: module.into(),
+        module_id: 9,
+        funcs: vec!["sample".into()],
+    };
+    let mut main = Program::parse(&synth::build(&Spec {
+        ps5_tags: true,
+        imports: vec![import("consumer")],
+        ..Spec::default()
+    }))
+    .unwrap();
+    for name in ["consumer", "provider", "unavailable"] {
+        let mut spec = Spec {
+            ps5_tags: true,
+            e_type: ET_SCE_DYNAMIC,
+            module: (name.into(), 1),
+            exports: vec![ExportSpec {
+                library: "api".into(),
+                library_id: 3,
+                funcs: vec![("sample".into(), 0)],
+            }],
+            ..Spec::default()
+        };
+        if name == "consumer" {
+            spec.imports.push(import("provider"));
+        }
+        let raw = synth::build(&spec);
+        let bytes = if name == "unavailable" {
+            synth::ps5_self(&raw, 0, PROP_ENCRYPTED)
+        } else {
+            raw
+        };
+        write_if_changed(&dir.join(format!("{name}.sprx")), &bytes).unwrap();
+    }
+    let (mut libs, unavailable) = modules::load(&main, &app).unwrap();
+    std::fs::remove_dir_all(app).unwrap();
+    assert_eq!(libs.len(), 2);
+    assert_eq!(unavailable.len(), 1);
+    let main_slot = main.imports[0].slot;
+    let consumer_slot = libs[0].imports[0].slot;
+    modules::bind(&mut main, &mut libs).unwrap();
+    assert_eq!(ps5_slot(&main, main_slot), libs[0].entry());
+    assert_eq!(ps5_slot(&libs[0], consumer_slot), libs[1].entry());
+    let emit = |main: &Program, libs: &[Program]| {
+        let mut c = String::new();
+        let programs = [main, &libs[0], &libs[1]];
+        companions::emit(&mut c, &programs, &unavailable, &tls::Tls::default()).map(|_| c)
+    };
+    let text = emit(&main, &libs).unwrap();
+    assert_eq!(text.matches(".startup = true").count(), 2);
+    assert!(!text.contains("unavailable.sprx"));
+    main.elf.dynamic.as_mut().unwrap().needed = vec!["unavailable.sprx".into()];
+    let missing = "required PS5 companion 1 is encrypted";
+    assert!(
+        matches!(emit(&main, &libs), Err(e) if e.to_string() == missing),
+        "required encrypted companion reached the runner"
+    );
+    main.elf.dynamic.as_mut().unwrap().needed.clear();
+    libs[1].elf.dynamic.as_mut().unwrap().needed = vec!["/app0/sce_module/unavailable.sprx".into()];
+    assert_eq!(emit(&main, &libs).unwrap_err().to_string(), missing);
+    libs[1].elf.dynamic.as_mut().unwrap().needed = vec!["/app0/sce_module/missing.sprx".into()];
+    assert_eq!(
+        emit(&main, &libs).unwrap_err().to_string(),
+        "unresolved required PS5 sce_module path"
+    );
+}
+
+#[test]
 fn ps5_program_c_records_staged_companion_dependencies() {
     use relift_orbis_formats::elf::ModuleRef;
 
@@ -205,6 +283,10 @@ fn ps5_program_c_records_staged_companion_dependencies() {
         .unwrap()
         .minor = 1;
     let mut c = String::new();
+    let err =
+        companions::emit(&mut c, &[&main, &first, &second], &[], &tls::Tls::default()).unwrap_err();
+    assert!(err.to_string().contains("ambiguous or incompatible"));
+    main.elf.dynamic.as_mut().unwrap().needed_modules.clear();
     companions::emit(&mut c, &[&main, &first, &second], &[], &tls::Tls::default()).unwrap();
     assert!(c.contains("static const size_t companion_deps_0[] = { SIZE_MAX, }"));
 
@@ -220,7 +302,7 @@ fn ps5_program_c_records_staged_companion_dependencies() {
     )
     .unwrap();
     assert!(c.contains("static const size_t companion_deps_0[] = { 1, }"));
-    assert!(c.contains(".unavailable = \"encrypted or compressed\""));
+    assert!(c.contains(".unavailable = \"encrypted\""));
     assert!(!c.contains("synthetic-unreadable.sprx"));
     assert!(c.contains(&format!(".init_array = {{{:#x}ull, 8ull}}", first.bias)));
 }

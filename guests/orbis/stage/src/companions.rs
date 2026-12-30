@@ -9,6 +9,7 @@ use relift_stage::BoxError;
 use super::{c_string, optional, tls::Tls};
 
 const WEB_API: &str = "libSceNpCppWebApi";
+const MISSING_PATH: usize = usize::MAX - 1;
 
 fn dependencies(p: &Program, companions: &[&Program], unavailable: &[OsString]) -> BTreeSet<usize> {
     let Some(parent) = &p.elf.dynamic else {
@@ -38,11 +39,12 @@ fn dependencies(p: &Program, companions: &[&Program], unavailable: &[OsString]) 
         }
     }
     for name in &parent.needed {
+        let path = name.strip_prefix("/app0/sce_module/");
         let mut exact = staged
             .clone()
             .filter_map(|(i, d)| (d.soname.as_ref() == Some(name)).then_some(i))
             .chain(unavailable.iter().enumerate().filter_map(|(i, file)| {
-                (file == OsStr::new(name)).then_some(companions.len() + i)
+                (file == OsStr::new(path.unwrap_or(name))).then_some(companions.len() + i)
             }));
         if let Some(i) = exact.next() {
             deps.insert(if exact.next().is_some() {
@@ -50,6 +52,8 @@ fn dependencies(p: &Program, companions: &[&Program], unavailable: &[OsString]) 
             } else {
                 i
             });
+        } else if path.is_some() {
+            deps.insert(MISSING_PATH);
         }
     }
     deps
@@ -81,9 +85,6 @@ pub(super) fn emit(
         .len()
         .checked_add(unavailable.len())
         .ok_or("invalid Orbis companion count")?;
-    if count == 0 {
-        return Ok(0);
-    }
     let deps: Vec<_> = companions
         .iter()
         .map(|p| dependencies(p, companions, unavailable))
@@ -93,11 +94,22 @@ pub(super) fn emit(
         .into_iter()
         .collect();
     while let Some(i) = visit.pop() {
-        if let Some(seen) = startup.get_mut(i)
-            && !std::mem::replace(seen, true)
-        {
+        if i == usize::MAX {
+            return Err("ambiguous or incompatible required PS5 companion".into());
+        }
+        if i == MISSING_PATH {
+            return Err("unresolved required PS5 sce_module path".into());
+        }
+        let Some(seen) = startup.get_mut(i) else {
+            let ordinal = i - companions.len() + 1;
+            return Err(format!("required PS5 companion {ordinal} is encrypted").into());
+        };
+        if !std::mem::replace(seen, true) {
             visit.extend(deps[i].iter().copied());
         }
+    }
+    if count == 0 {
+        return Ok(0);
     }
     for (i, edges) in deps
         .iter()
@@ -106,7 +118,7 @@ pub(super) fn emit(
     {
         write!(c, "static const size_t companion_deps_{i}[] = {{ ")?;
         for d in edges {
-            if *d == usize::MAX {
+            if *d >= count {
                 c.push_str("SIZE_MAX, ");
             } else {
                 write!(c, "{d}, ")?;
@@ -155,7 +167,7 @@ pub(super) fn emit(
     for i in 0..unavailable.len() {
         writeln!(
             c,
-            "    {{ .name = {}, .unavailable = \"encrypted or compressed\" }},",
+            "    {{ .name = {}, .unavailable = \"encrypted\" }},",
             c_string(&format!("unavailable bundled module {}", i + 1))
         )?;
     }
