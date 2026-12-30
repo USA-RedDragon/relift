@@ -217,6 +217,91 @@ _Noreturn void rl_orbis_stop_interpolants(const uint64_t a[6], const char *name)
     rl_orbis_stop_import_args_detail(a, "orbis-import-abi", name, "unverified interpolant mapping and record extent", detail);
 }
 
+uint64_t h_sceAgcCreateInterpolantMapping_10000(rl_orbis_call *k)
+{
+    const char *name = "sceAgcCreateInterpolantMapping_10000";
+    const uint64_t *a = k->a;
+    if (RL_HOST_BE || !rl_orbis_local_control(name))
+        rl_orbis_stop_interpolants(a, name);
+    agc_shader_header vs, ps = { 0 };
+    uint32_t outputs[32], inputs[32], cx[2 * UINT8_MAX];
+    if (!interpolant_header(a[1], 2, &vs))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex header");
+    if (a[2] && !interpolant_header(a[2], 1, &ps))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel header");
+    if (vs.output_count > 32 || ps.input_count > 32)
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "semantic count exceeds 32");
+    if (!interpolant_table(a[1], vs.size, vs.outputs, 4 * vs.output_count, outputs))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex output table");
+    if (!interpolant_table(a[2], ps.size, ps.inputs, 4 * ps.input_count, inputs))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel input table");
+    if (!interpolant_table(a[2], ps.size, ps.cx, 8 * ps.cx_count, cx))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel context table");
+    unsigned controls = 0, vertex = 0, primitive = 0;
+    for (unsigned i = 0; i < ps.cx_count; ++i) {
+        if (cx[2 * i] == 0x1b6) {
+            ++controls;
+            vertex = cx[2 * i + 1] & 63;
+            primitive = (cx[2 * i + 1] >> 9) & 31;
+        }
+    }
+    if (controls > 1 || (controls && (primitive || vertex != ps.input_count)))
+        rl_orbis_stop_import_args(a, "orbis-agc", name, "inconsistent pixel interpolation count");
+    uint32_t pairs[64];
+    const size_t span = sizeof pairs;
+    if (!a[0] || (a[0] & 3) || a[0] > UINT64_MAX - span || !rl_orbis_guest_accessible(a[0], span, RL_VM_W))
+        rl_orbis_stop_import_args(a, "orbis-agc", name, "invalid record");
+    const size_t lengths[] = { span, vs.size, ps.size };
+    for (unsigned i = 1; i < 3; ++i)
+        if (a[i] < a[0] + lengths[0] && a[0] < a[i] + lengths[i])
+            rl_orbis_stop_import_args(a, "orbis-agc", name, "record overlaps an interpolant input");
+    for (unsigned i = 0; i < ps.input_count; ++i) {
+        const uint32_t p = inputs[i];
+        unsigned index = vs.output_count;
+        for (unsigned j = 0; j < vs.output_count; ++j) {
+            if ((uint8_t)p != (uint8_t)outputs[j])
+                continue;
+            if (index != vs.output_count)
+                rl_orbis_stop_import_args(a, "orbis-agc", name, "ambiguous vertex output");
+            index = j;
+        }
+        if (index == vs.output_count)
+            rl_orbis_stop_import_args(a, "orbis-agc", name, "unmatched pixel semantic");
+        const uint32_t v = outputs[index];
+        const unsigned halves = (p >> 20) & 3;
+        const bool custom = (p >> 24) & 1;
+        if (((v >> 20) & halves) != halves)
+            rl_orbis_stop_import_args(a, "orbis-agc", name, "unsupported half mapping");
+        uint32_t control = (v >> 8) & 31;
+        if (halves) {
+            const unsigned primary = halves == 2 ? p >> 30 : (p >> 28) & 3;
+            control |= (halves << 24) | (1u << 19) | (primary << 8) | ((p >> 30) << 21);
+            if (custom || (p & (1u << 22)))
+                control |= 1u << 10;
+            if (halves == 1)
+                control |= 1u << 20;
+        } else {
+            control |= ((p >> 28) & 3) << 8;
+            if (p & (1u << 22))
+                control |= 1u << 10;
+            if (custom)
+                control |= (1u << 10) | (1u << 5);
+        }
+        pairs[2 * i] = 0x191 + i;
+        pairs[2 * i + 1] = control;
+    }
+    for (unsigned i = ps.input_count; i < 32; ++i) {
+        pairs[2 * i] = 0x191 + i;
+        pairs[2 * i + 1] = i;
+    }
+    if (!rl_orbis_write(a[0], pairs, span))
+        rl_orbis_stop_import_args(a, "orbis-agc", name, "interpolant publication failed");
+    static atomic_bool logged;
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed 32 interpolant pairs, identity tail and five-bit slots", name);
+    return 0;
+}
+
 typedef struct shader_ranges {
     uint64_t base, size;
     struct { uint64_t start, end; } spans[11];
@@ -488,12 +573,23 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
 /** @brief obSCEne de5efc40 agc.c:22378,22476; report-20261013-172400.log:
  * 23441-23454, 23561-23564, 23624-23627, 23668-23671, 23762-23765, 24462-24465.
  * Only the measured six-register tuples are known, not the declared arities. */
+static uint64_t reservation_size(rl_orbis_call *k, const char *name, uint64_t first, uint64_t bytes, atomic_bool *logged)
+{
+    for (unsigned i = 0; i < 6; ++i) {
+        if (k->a[i] == (i ? 0 : first))
+            continue;
+        if (!logged || !rl_orbis_local_control(name))
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured reservation inputs");
+        if (!atomic_exchange(logged, true))
+            rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed independence of reservation inputs", name);
+        break;
+    }
+    return bytes;
+}
+
 static uint64_t measured_reservation(rl_orbis_call *k, const char *name, uint64_t first, uint64_t bytes)
 {
-    for (unsigned i = 0; i < 6; ++i)
-        if (k->a[i] != (i ? 0 : first))
-            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured reservation inputs");
-    return bytes;
+    return reservation_size(k, name, first, bytes, NULL);
 }
 
 uint64_t h_sceAgcCbNopGetSize(rl_orbis_call *k)
@@ -506,27 +602,32 @@ uint64_t h_sceAgcCbNopGetSize(rl_orbis_call *k)
 
 uint64_t h_sceAgcCbQueueEndOfPipeActionGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcCbQueueEndOfPipeActionGetSize", 0, 32);
+    static atomic_bool logged;
+    return reservation_size(k, "sceAgcCbQueueEndOfPipeActionGetSize", 0, 32, &logged);
 }
 
 uint64_t h_sceAgcAcbJumpGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcAcbJumpGetSize", 0, 16);
+    static atomic_bool logged;
+    return reservation_size(k, "sceAgcAcbJumpGetSize", 0, 16, &logged);
 }
 
 uint64_t h_sceAgcDcbJumpGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcDcbJumpGetSize", 0, 16);
+    static atomic_bool logged;
+    return reservation_size(k, "sceAgcDcbJumpGetSize", 0, 16, &logged);
 }
 
 uint64_t h_sceAgcDcbCondExecGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcDcbCondExecGetSize", 0, 20);
+    static atomic_bool logged;
+    return reservation_size(k, "sceAgcDcbCondExecGetSize", 0, 20, &logged);
 }
 
 uint64_t h_sceAgcDcbRewindGetSize(rl_orbis_call *k)
 {
-    return measured_reservation(k, "sceAgcDcbRewindGetSize", 0, 8);
+    static atomic_bool logged;
+    return reservation_size(k, "sceAgcDcbRewindGetSize", 0, 8, &logged);
 }
 /** @brief obSCEne de5efc40 agc.c:22378 calls each size query with five trailing zeros.
  * report-20261013-172400.log:23522,23541,24269,24487,24527,24598,24771,24792
@@ -1176,6 +1277,211 @@ uint64_t h_sceAgcDcbWaitRegMem(rl_orbis_call *k)
     uint64_t result = append_dcb(k->a[0], packet, tail * sizeof *packet, name);
     agc_local_warn(&logged, name, "assumed tagged wait; only already-satisfied ordered comparisons run");
     return result;
+}
+
+uint64_t h_sceAgcInit_0090(rl_orbis_call *k)
+{
+    const char *name = "sceAgcInit_0090";
+    static atomic_bool logged;
+    uint8_t state[64];
+    const uint8_t zero[sizeof state] = { 0 };
+    const uint64_t addr = k->a[0];
+    if (!rl_orbis_local_control(name) || !addr || k->a[1] != 13 ||
+        !rl_orbis_guest_accessible(addr, sizeof state, RL_VM_R | RL_VM_W) ||
+        !rl_orbis_read(addr, state, sizeof state) || memcmp(state, zero, sizeof state)) {
+        rl_orbis_stop_graphics_query(name, k->a);
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified initialization state");
+    }
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed version 13 acknowledgment, no initialization writes", name);
+    return 0;
+}
+
+static uint64_t local_packet_size(rl_orbis_call *k, const char *name, unsigned words, bool valid, atomic_bool *logged)
+{
+    if (!rl_orbis_local_control(name) || !valid) {
+        rl_orbis_stop_graphics_query(name, k->a);
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified synchronization operands");
+    }
+    const unsigned bytes = words * sizeof(uint32_t);
+    if (!atomic_exchange(logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; %u bytes from PM4 packet length, not console measured", name, bytes);
+    return bytes;
+}
+
+static bool agc_simple_event(uint64_t type)
+{
+    switch (type) {
+    case 0x06: case 0x07: case 0x08: case 0x0a: case 0x0d: case 0x0e: case 0x0f:
+    case 0x10: case 0x11: case 0x12: case 0x13: case 0x16: case 0x17: case 0x18:
+    case 0x19: case 0x1a: case 0x1b: case 0x1c: case 0x1d: case 0x1f: case 0x21:
+    case 0x24: case 0x2a: case 0x2c: case 0x2e: case 0x31: case 0x32: case 0x33:
+    case 0x34: case 0x35: case 0x36: case 0x37: case 0x3a: case 0x3c: case 0x3d: case 0x3e:
+        return true;
+    default:
+        return false;
+    }
+}
+
+uint64_t h_sceAgcCbReleaseMemGetSize(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return local_packet_size(k, "sceAgcCbReleaseMemGetSize", 8, true, &logged);
+}
+
+uint64_t h_sceAgcAcbAtomicMemGetSize(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return local_packet_size(k, "sceAgcAcbAtomicMemGetSize", 9, true, &logged);
+}
+
+uint64_t h_sceAgcDcbAtomicMemGetSize(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return local_packet_size(k, "sceAgcDcbAtomicMemGetSize", 9, true, &logged);
+}
+
+uint64_t h_sceAgcAcbCondExecGetSize(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return local_packet_size(k, "sceAgcAcbCondExecGetSize", 5, true, &logged);
+}
+
+uint64_t h_sceAgcAcbRewindGetSize(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return local_packet_size(k, "sceAgcAcbRewindGetSize", 2, true, &logged);
+}
+
+uint64_t h_sceAgcDcbEventWriteGetSize(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return local_packet_size(k, "sceAgcDcbEventWriteGetSize", 2, agc_simple_event(k->a[0]), &logged);
+}
+
+static unsigned agc_release_index(unsigned event, unsigned gcr, unsigned sel)
+{
+    switch (event) {
+    case 4: case 0x14: case 0x28: case 0x29: case 0x2b: case 0x2d:
+        return 5;
+    case 0x2f: case 0x30:
+        return !gcr && (sel == 1 || sel == 2) ? 6 : 0;
+    default:
+        return 0;
+    }
+}
+
+static unsigned patch_release_words(const char *name, const uint64_t a[6], uint32_t *w, bool data)
+{
+    const unsigned sel = w[2] >> 29, intr = (w[2] >> 24) & 7, dst = (w[2] >> 16) & 3;
+    const unsigned type = w[1] & 63, index = (w[1] >> 8) & 15;
+    const unsigned expected = type <= 1 && !sel && !intr ? 5 : agc_release_index(type, (w[1] >> 12) & 0xfff, sel);
+    if (dst > 1 || (w[1] & ~0x06fff73fu) || !expected || index != expected ||
+        (w[2] & ~0xe7030000u) || intr > 3 || (intr == 1 && sel) || (intr >= 2 && !sel) || sel > 3 || w[7])
+        rl_orbis_stop("orbis-agc", "%s: unsupported release type=%u index=%u dst=%u sel=%u intr=%u", name, type, index, dst, sel, intr);
+    if (!data) {
+        unsigned bytes = sel >= 2 ? 8 : 4;
+        if (!a[1] || (a[1] & (bytes - 1)) || a[1] > (UINT64_C(1) << 48) - bytes ||
+            prim_overlap(a[0], 32, a[1], bytes))
+            rl_orbis_stop("orbis-agc", "%s: invalid label alignment, range or overlap", name);
+        w[3] = (uint32_t)a[1];
+        w[4] = (uint32_t)(a[1] >> 32);
+        return 3;
+    }
+    if ((sel != 1 && sel != 2) || (sel == 1 && a[1] > UINT32_MAX))
+        rl_orbis_stop("orbis-agc", "%s: immediate data does not fit sel=%u bits=%u", name, sel, a[1] > UINT32_MAX ? 64u : 32u);
+    w[5] = (uint32_t)a[1];
+    w[6] = (uint32_t)(a[1] >> 32);
+    return 5;
+}
+
+static uint64_t local_packet_patch(rl_orbis_call *k, unsigned i)
+{
+    static const struct { const char *name; uint32_t header; } forms[] = {
+        { "sceAgcQueueEndOfPipeActionPatchAddress", 0xc0064900 },
+        { "sceAgcQueueEndOfPipeActionPatchData", 0xc0064900 },
+        { "sceAgcAcquireMemSetEngine", 0xc0065800 },
+        { "sceAgcCondExecPatchSetEnd", 0xc0032200 },
+        { "sceAgcAsyncCondExecPatchSetEnd", 0xc0032200 },
+        { "sceAgcRewindPatchSetRewindState", 0xc0005900 },
+    };
+    static atomic_bool logged[sizeof forms / sizeof *forms];
+    const char *name = forms[i].name;
+    const uint64_t *a = k->a;
+    if (!rl_orbis_local_control(name) || RL_HOST_BE) {
+        rl_orbis_stop_graphics_query(name, a);
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified packet patch");
+    }
+    const uint64_t at = a[0], arg = a[1];
+    uint32_t w[8];
+    size_t bytes = (((forms[i].header >> 16) & 0x3fff) + 2) * sizeof *w;
+    if (!at || (at & 3) || at > (UINT64_C(1) << 48) - bytes || !rl_orbis_guest_accessible(at, bytes, RL_VM_R) ||
+        !rl_orbis_read(at, w, bytes))
+        rl_orbis_stop("orbis-agc", "%s: unreadable packet header", name);
+    if (w[0] != forms[i].header)
+        rl_orbis_stop("orbis-agc", "%s: unsupported packet header opcode=%u length=%u", name, (w[0] >> 8) & 255, ((w[0] >> 16) & 0x3fff) + 2);
+    unsigned first = 1, count = 1;
+    if (i < 2) {
+        first = patch_release_words(name, a, w, i == 1);
+        count = 2;
+    } else if (i == 3 || i == 4) {
+        if ((arg & 3) || arg < at + 20 || arg - at - 20 > 0x3fff * 4 || w[3] ||
+            !rl_orbis_guest_accessible(at, arg - at, RL_VM_R))
+            rl_orbis_stop("orbis-agc", "%s: invalid conditional end or span", name);
+        first = 4;
+        w[4] = (w[4] & ~0x3fffu) | (uint32_t)((arg - at - 20) / 4);
+    } else {
+        if ((uint8_t)arg > 1 || (i == 5 && (w[1] & 0x7fffffffu)))
+            rl_orbis_stop("orbis-agc", "%s: invalid engine or rewind state", name);
+        w[1] = (w[1] & 0x7fffffffu) | ((uint32_t)arg << 31);
+    }
+    const uint64_t out = at + first * 4;
+    if (i == 5) {
+        rl_vm *vm = rl_orbis_vm();
+        pthread_mutex_lock(&vm->lock);
+        const rl_vm_block b = rl_vm_query(vm, out);
+        const bool writable = b.tag && (b.perm & RL_VM_W) && rl_vm_host_writable(vm, out);
+        if (writable)
+            __atomic_store_n((uint32_t *)(vm->base + out), w[1], __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&vm->lock);
+        if (!writable)
+            rl_orbis_stop("orbis-agc", "%s: unwritable rewind state", name);
+    } else if (!rl_orbis_guest_accessible(out, count * 4, RL_VM_W) || !rl_orbis_write(out, w + first, count * 4)) {
+        rl_orbis_stop("orbis-agc", "%s: packet field write failed", name);
+    }
+    if (!atomic_exchange(&logged[i], true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed two-argument packet patch", name);
+    return 0;
+}
+
+uint64_t h_sceAgcQueueEndOfPipeActionPatchAddress(rl_orbis_call *k)
+{
+    return local_packet_patch(k, 0);
+}
+
+uint64_t h_sceAgcQueueEndOfPipeActionPatchData(rl_orbis_call *k)
+{
+    return local_packet_patch(k, 1);
+}
+
+uint64_t h_sceAgcAcquireMemSetEngine(rl_orbis_call *k)
+{
+    return local_packet_patch(k, 2);
+}
+
+uint64_t h_sceAgcCondExecPatchSetEnd(rl_orbis_call *k)
+{
+    return local_packet_patch(k, 3);
+}
+
+uint64_t h_sceAgcAsyncCondExecPatchSetEnd(rl_orbis_call *k)
+{
+    return local_packet_patch(k, 4);
+}
+
+uint64_t h_sceAgcRewindPatchSetRewindState(rl_orbis_call *k)
+{
+    return local_packet_patch(k, 5);
 }
 
 static uint64_t append_event(rl_orbis_call *k, uint32_t event, const char *name)

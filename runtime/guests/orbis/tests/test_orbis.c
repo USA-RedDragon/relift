@@ -219,6 +219,11 @@ static const char *const g_imports[] = {
     "sceAgcGetFusedShaderSize_0080",
     "sceAgcGetRegisterDefaults2",
     "sceAgcGetRegisterDefaults2Internal",
+    "sceAgcAcbAtomicMemGetSize", "sceAgcAcbCondExecGetSize", "sceAgcAcbRewindGetSize",
+    "sceAgcAcquireMemSetEngine", "sceAgcAsyncCondExecPatchSetEnd", "sceAgcCbReleaseMemGetSize",
+    "sceAgcCondExecPatchSetEnd", "sceAgcCreateInterpolantMapping_10000", "sceAgcDcbAtomicMemGetSize",
+    "sceAgcDcbEventWriteGetSize", "sceAgcInit_0090", "sceAgcQueueEndOfPipeActionPatchAddress",
+    "sceAgcQueueEndOfPipeActionPatchData", "sceAgcRewindPatchSetRewindState", "sceAgcSuspendPoint",
     "sceAgcCbNopGetSize",
     "sceAgcAcbJump",
     "sceAgcDcbJump",
@@ -362,6 +367,12 @@ static const char *const g_imports[] = {
     "sceAudioOut2ContextPush",
     "sceAudioOut2SpeakerArrayCreate",
     "sceAudioOut2GetSpeakerArrayMemorySize",
+    "sceAcmBatchStartBuffers",
+    "sceAcmBatchWait",
+    "sceAcmContextCreate",
+    "sceAcmContextDestroy",
+    "sceAcm_ConvReverb_SharedInput",
+    "sceAcm_FFT",
     "sceAjmBatchCancel",
     "sceAjmBatchJobControlBufferRa",
     "sceAjmBatchJobRunBufferRa",
@@ -2721,7 +2732,7 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
             if (encode) {
                 words[2] = 0xc7010101 + 8 * index;
                 words[13] = 0x800040a0 + 8 * index;
-                unsigned calls = scan_dcb_case == 13 ? 11 : 10;
+                unsigned calls = scan_dcb_case == 24 ? 267 : scan_dcb_case == 13 ? 11 : 10;
                 for (unsigned seq = 1; seq <= calls; ++seq) {
                     for (unsigned i = 0; i < 4; ++i)
                         rl_st64(mem, SCAN_DCB_DESC + i * 8, SCAN_DCB_WORDS + (i % 2 ? 256 : 0));
@@ -2736,7 +2747,7 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
                     CALL_SLOT(DATA + 0x368, CODE + 0x740, CODE + 0x730);
                     if (c->r[RL_X64_RAX] != SCAN_DCB_WORDS || rl_ld64(mem, SCAN_DCB_DESC + 16) != SCAN_DCB_WORDS + 256)
                         return rl_guest_fatal(c, "test", "AGC flip cursor");
-                    words[17] = 0x08000100 + seq;
+                    words[17] = 0x08000100 | (seq & 255u);
                     for (unsigned i = 0; i < 64; ++i)
                         if (rl_ld32(mem, SCAN_DCB_WORDS + i * 4) != (i < 19 ? words[i] : (0xdeadbeefu ^ i)))
                             return rl_guest_fatal(c, "test", "AGC flip word %u", i);
@@ -2759,6 +2770,11 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
             CALL_SLOT(SLOT_SCAN_DCB, CODE + 0x740, CODE + 0x730);
             if (c->r[RL_X64_RAX])
                 return rl_guest_fatal(c, "test", "command flip submission failed");
+            if (scan_dcb_case == 25) {
+                CALL_SLOT(DATA + 0x370, CODE + 0x748, CODE + 0x740);
+                if (c->r[RL_X64_RAX])
+                    return rl_guest_fatal(c, "test", "SuspendPoint did not acknowledge an active flip");
+            }
             if (burst && !flip) {
                 uint64_t end = rl_clock_ns() + 5000000000;
                 while (!__atomic_load_n(&scan_draws, __ATOMIC_ACQUIRE) && rl_clock_ns() < end)
@@ -4530,6 +4546,7 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
         { SLOT_SCAN_DCB, UINT64_C(0x5209492198c6b2c3), "libSceAgcDriver", "libSceAgcDriver" },
         { DATA + 0x360, UINT64_C(0x316884952344f23f), "libSceAgc", "libSceAgc" },
         { DATA + 0x368, UINT64_C(0x6147aa9324fb9844), "libSceAgc", "libSceAgc" },
+        { DATA + 0x370, UINT64_C(0x87dcfafb4844c9d9), "libSceAgc", "libSceAgc" },
         { SLOT_VIDEO_OUTPUT_STATUS, UINT64_C(0xbad3eb55dc62a3ff), "libSceVideoOut", "libSceVideoOut" },
         { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
     };
@@ -4701,6 +4718,20 @@ TEST(orbis_ps5_video_encodes_ten_flips_before_submission)
 {
     for (unsigned i = 15; i <= 17; ++i)
         check_video_scanout(NULL, false, 0, false, false, i);
+}
+
+TEST(orbis_agc_local_flip_wrap)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbSetFlipSequence", 1), 0);
+    check_video_scanout(NULL, false, 0, false, false, 24);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_local_suspend_active_flip)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcSuspendPoint", 1), 0);
+    check_video_scanout(NULL, false, 0, false, false, 25);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
 TEST(orbis_ps5_video_registers_three_measured_bgra_sets)
@@ -10026,6 +10057,100 @@ static uint64_t ajm_refusal_entry(rl_ctx *c, uint8_t *mem)
     return call(c, mem);
 }
 
+typedef struct {
+    uint64_t nid;
+    const char *name;
+    const char *assume;
+    unsigned mode;
+} acm_case;
+
+static uint64_t acm_create_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t data = DATA + 0x400, sp = data + 256, back = CODE + 4;
+    const uint64_t pc = rl_orbis_ld64(SLOT_WRITE), saved = c->r[RL_X64_RSP];
+    const uint64_t guard = UINT64_MAX;
+    rl_fn call = rl_orbis_miss(c, pc);
+    uint32_t previous = 0;
+    if (!call || !rl_orbis_write(data, &guard, sizeof guard))
+        return 94;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!rl_orbis_write(sp, &back, sizeof back))
+            return 95;
+        c->pc = pc;
+        c->r[RL_X64_RSP] = sp;
+        c->r[RL_X64_RDI] = g_data[0x48] == 2 ? DATA + 0x3ffe : data + 2;
+        if (call(c, mem) != back || c->r[RL_X64_RAX] || c->r[RL_X64_RSP] != sp + 8)
+            return 96;
+        uint32_t id = rl_ld32(mem, data + 2);
+        if (!id || id == previous || rl_ld16(mem, data) != UINT16_MAX || rl_ld16(mem, data + 6) != UINT16_MAX)
+            return 97;
+        previous = id;
+    }
+    c->r[RL_X64_RSP] = saved;
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOT_EXIT, CODE + 2, CODE + 1);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static int acm_child(void *arg)
+{
+    const acm_case *test = arg;
+    if (test->assume ? setenv("RELIFT_ORBIS_ASSUME", test->assume, 1) : unsetenv("RELIFT_ORBIS_ASSUME"))
+        return 81;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    g_data[0x48] = test->mode;
+    const rl_orbis_import imports[] = {
+        { SLOT_WRITE, test->nid, "libSceAcm", "libSceAcm" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program program = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    const rl_fn_entry entry = { CODE, 8, 0, test->mode ? acm_create_entry : ajm_refusal_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    program.gfx10 = true;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps5_acm_create_requires_exact_opt_in_and_writes_four_bytes)
+{
+    acm_case test = { UINT64_C(0x6485e59f62b75cc9), "sceAcmContextCreate", "sceAcmContextCreate", 1 };
+    char out[8192];
+    CHECK_EQ(in_child(acm_child, &test, out, sizeof out), 43);
+    const char *warn = "sceAcmContextCreate: LOCAL ONLY";
+    const char *first = strstr(out, warn);
+    CHECK(first && !strstr(first + 1, warn));
+
+    test.assume = "sceAcmContextCreateExtra";
+    CHECK_EQ(in_child(acm_child, &test, out, sizeof out), 70);
+    CHECK(strstr(out, test.name) && !strstr(out, warn));
+
+    test.assume = test.name;
+    test.mode = 2;
+    CHECK_EQ(in_child(acm_child, &test, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAcmContextCreate: output=unmapped") && !strstr(out, warn));
+}
+
+TEST(orbis_ps5_acm_unimplemented_calls_never_report_success)
+{
+    static const struct { uint64_t nid; const char *name, *detail; } cases[] = {
+        { UINT64_C(0x8c18018c08f4d91f), "sceAcmContextDestroy", "context=unknown" },
+        { UINT64_C(0xf1f7b9e64b65355a), "sceAcmBatchStartBuffers", "context=unknown count=two infos=mapped error=unmapped batch=mapped; not submitted" },
+        { UINT64_C(0x44b37781195724b1), "sceAcmBatchWait", "context=unknown batch=present timeout=finite; no completed batch" },
+        { UINT64_C(0xbbbd285a8f764984), "sceAcm_ConvReverb_SharedInput", "info=mapped mode=two input=mapped count=one filters=mapped gains=unmapped outputs=mapped" },
+        { UINT64_C(0x2a8bea6856e6b6c3), "sceAcm_FFT", "info=mapped size=two count=other input-format=one inputs=mapped output-format=two outputs=mapped flags=other" },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        acm_case test = { cases[i].nid, cases[i].name, NULL, 0 };
+        char out[8192];
+        CHECK_EQ(in_child(acm_child, &test, out, sizeof out), 70);
+        CHECK(strstr(out, test.name) && !strstr(out, cases[i].detail) && !strstr(out, "LOCAL ONLY"));
+        test.assume = test.name;
+        CHECK_EQ(in_child(acm_child, &test, out, sizeof out), 70);
+        CHECK(strstr(out, test.name) && strstr(out, cases[i].detail) && strstr(out, "LOCAL ONLY"));
+    }
+}
+
 static int ajm_refusal_child(void *arg)
 {
     rl_orbis_segment segs[2];
@@ -10754,7 +10879,6 @@ static void check_selected_import_reports(const char *only)
 {
     static const struct { const char *name, *lib; uint64_t nid; } cases[] = {
         { "sceAudioOut2PortCreate", "libSceAudioOut2", UINT64_C(0x24adb06a664fcf03) },
-        { "sceAcmContextCreate", "libSceAcm", UINT64_C(0x6485e59f62b75cc9) },
         { "sceSaveDataMount3", "libSceSaveData_native", UINT64_C(0x64fe1eeeb9733949) },
         { "sceSaveDataUmount2", "libSceSaveData_native", UINT64_C(0xb96e2f7d3c0c415a) },
         { "sceKernelMapDirectMemory2", "libkernel", UINT64_C(0x0504278a8963f6d4) },
@@ -14929,6 +15053,137 @@ TEST(orbis_ps5_agc_acquire_cache_ranges)
 }
 
 #ifndef _WIN32
+static int agc_local_refusal_child(void *opaque)
+{
+    const char *name = opaque;
+    g_c = boot_profile(NULL, true);
+    if (!g_c)
+        return 91;
+    if (!strcmp(name, "sceAgcSuspendPoint"))
+        return (int)H0(name);
+    if (!strcmp(name, "sceAgcInit_0090"))
+        return (int)H2(name, INSTANCE_WORDS, 12);
+    return (int)H1(name, UINT64_C(0x10000003e));
+}
+
+TEST(orbis_agc_local_refuses_unsupported_shapes)
+{
+    const char *names[] = { "sceAgcSuspendPoint", "sceAgcInit_0090", "sceAgcDcbEventWriteGetSize" };
+    for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
+        char out[4096];
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", names[i], 1), 0);
+        CHECK_EQ(in_child(agc_local_refusal_child, (void *)names[i], out, sizeof out), 70);
+        CHECK(strstr(out, names[i]) != NULL);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_local_init)
+{
+    const char *name = "sceAgcInit_0090";
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    const uint64_t at = INSTANCE_WORDS;
+    uint8_t data[66] = { 0 }, actual[sizeof data];
+    data[0] = 0x51;
+    data[65] = 0x82;
+    CHECK(rl_orbis_write(at - 1, data, sizeof data));
+    CHECK_EQ(H2(name, at, 13), 0);
+    CHECK_EQ(H2(name, at, 13), 0);
+    CHECK(rl_orbis_read(at - 1, actual, sizeof actual));
+    CHECK(!memcmp(data, actual, sizeof data));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_local_sizes)
+{
+    const struct { const char *name; uint64_t arg; uint32_t size; } cases[] = {
+        { "sceAgcCbReleaseMemGetSize", 0, 32 },
+        { "sceAgcAcbAtomicMemGetSize", 0, 36 },
+        { "sceAgcDcbAtomicMemGetSize", 0, 36 },
+        { "sceAgcAcbCondExecGetSize", 0, 20 },
+        { "sceAgcAcbRewindGetSize", 0, 8 },
+        { "sceAgcDcbEventWriteGetSize", 0x3e, 8 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", cases[i].name, 1), 0);
+        CHECK_EQ(H1(cases[i].name, cases[i].arg), cases[i].size);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+static int agc_release_bad_destination(void *opaque)
+{
+    const char *name = opaque;
+    const uint32_t words[8] = { 0xc0064900, 0x1500, 0x30000 };
+    g_c = boot_profile(NULL, true);
+    if (!g_c || !rl_orbis_write(INSTANCE_WORDS, words, sizeof words))
+        return 91;
+    return (int)H2(name, INSTANCE_WORDS, INSTANCE_WORDS + 64);
+}
+
+TEST(orbis_agc_patch_address_rejects_destination_three)
+{
+    const char *name = "sceAgcQueueEndOfPipeActionPatchAddress";
+    char out[4096];
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    CHECK_EQ(in_child(agc_release_bad_destination, (void *)name, out, sizeof out), 70);
+    CHECK(strstr(out, "unsupported release type=0 index=5 dst=3") != NULL);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_local_packet_patches)
+{
+    const uint64_t at = INSTANCE_WORDS;
+    const struct { const char *name; uint64_t arg; uint32_t words[9]; unsigned field; uint32_t value; } cases[] = {
+        { "sceAgcAcquireMemSetEngine", 1, { 0xc0065800, 9 }, 1, 0x80000009 },
+        { "sceAgcCondExecPatchSetEnd", at + 32, { 0xc0032200, 0, 0, 0, 0x12345 }, 4, 0x10003 },
+        { "sceAgcAsyncCondExecPatchSetEnd", at + 24, { 0xc0032200 }, 4, 1 },
+        { "sceAgcQueueEndOfPipeActionPatchAddress", at + 64, { 0xc0064900, 0x514, 0x20010000 }, 3, at + 64 },
+        { "sceAgcQueueEndOfPipeActionPatchData", 0x87654321, { 0xc0064900, 0x514, 0x20000000 }, 5, 0x87654321 },
+        { "sceAgcRewindPatchSetRewindState", 1, { 0xc0005900 }, 1, 0x80000000 },
+    };
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        uint32_t expected[9], actual[9];
+        memcpy(expected, cases[i].words, sizeof expected);
+        expected[8] = 0xaabbccdd;
+        CHECK(rl_orbis_write(at, expected, sizeof expected));
+        expected[cases[i].field] = cases[i].value;
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", cases[i].name, 1), 0);
+        CHECK_EQ(H2(cases[i].name, at, cases[i].arg), 0);
+        CHECK(rl_orbis_read(at, actual, sizeof actual));
+        CHECK(!memcmp(expected, actual, sizeof expected));
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_local_interpolants_null_pixel)
+{
+    const char *name = "sceAgcCreateInterpolantMapping_10000";
+    const uint64_t shader = INSTANCE_WORDS, out = shader + 128;
+    uint32_t h[24] = { [0] = 0x34333231, [1] = 24, [16] = 96, [22] = 0x20000 };
+    uint32_t before[66], after[66];
+    for (size_t i = 0; i < sizeof before / sizeof *before; ++i)
+        before[i] = 0xace00ff0;
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    CHECK(rl_orbis_write(shader, h, sizeof h));
+    CHECK(rl_orbis_write(out - 4, before, sizeof before));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    CHECK_EQ(H3(name, out, shader, 0), 0);
+    CHECK(rl_orbis_read(out - 4, after, sizeof after));
+    CHECK_EQ(after[0], before[0]);
+    CHECK_EQ(after[65], before[65]);
+    for (unsigned i = 0; i < 32; ++i) {
+        CHECK_EQ(after[2 * i + 1], 0x191 + i);
+        CHECK_EQ(after[2 * i + 2], i);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(orbis_dma_local_control)
 {
     const char *key = "RELIFT_ORBIS_ASSUME";
@@ -15707,6 +15962,29 @@ TEST(orbis_ps5_agc_measured_reservations)
     CHECK(strstr(out, "sceAgcDcbJumpGetSize: unmeasured"));
 #endif
 }
+
+#ifndef _WIN32
+TEST(orbis_agc_local_reservations_keep_measured_sizes)
+{
+    const struct { const char *name; int bytes; } cases[] = {
+        { "sceAgcAcbJumpGetSize", 16 },
+        { "sceAgcCbQueueEndOfPipeActionGetSize", 32 },
+        { "sceAgcDcbCondExecGetSize", 20 },
+        { "sceAgcDcbJumpGetSize", 16 },
+        { "sceAgcDcbRewindGetSize", 8 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        char out[4096];
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcAcbJumpGetSizeOther", 1), 0);
+        CHECK_EQ(in_child(unmeasured_agc_size, (void *)cases[i].name, out, sizeof out), 70);
+        CHECK(strstr(out, "unmeasured reservation inputs") != NULL);
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", cases[i].name, 1), 0);
+        CHECK_EQ(in_child(unmeasured_agc_size, (void *)cases[i].name, out, sizeof out), cases[i].bytes);
+        CHECK(strstr(out, "independence of reservation inputs") != NULL);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+#endif
 
 TEST(orbis_ps5_agc_nop_reserves_without_touching_payload)
 {

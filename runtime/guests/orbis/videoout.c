@@ -13,6 +13,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
 #include <stdlib.h>
@@ -671,13 +672,32 @@ const char *rl_orbis_videoout_wait_buffer(uint32_t index)
  * Restrict the context suffix to the first ten measured mode-one calls. */
 uint32_t rl_orbis_videoout_flip_sequence(uint64_t handle, uint32_t index)
 {
+    static atomic_bool logged;
     pthread_mutex_lock(&port_lock);
     uint32_t sequence = 0;
+    bool assumed = false;
     if (handle == PRIMARY_HANDLE && port.open && !port.shutdown && port.registered && index < MAX_BUFFERS &&
-        port.buffers[index].addr && port.encoded_flips < 10)
-        sequence = ++port.encoded_flips;
+        port.buffers[index].addr) {
+        if (port.encoded_flips < 10) {
+            sequence = ++port.encoded_flips;
+        } else if (rl_orbis_local_control("sceAgcDcbSetFlipSequence")) {
+            port.encoded_flips = 10 + ((port.encoded_flips - 9) & 255u);
+            sequence = port.encoded_flips;
+            assumed = true;
+        }
+    }
     pthread_mutex_unlock(&port_lock);
+    if (assumed && !atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "sceAgcDcbSetFlipSequence: LOCAL ONLY; assumed modulo-256 context after ten mode-one flips");
     return sequence;
+}
+
+bool rl_orbis_videoout_flip_active(void)
+{
+    pthread_mutex_lock(&port_lock);
+    bool active = port.open && !port.shutdown && (port.count || port.flip_count);
+    pthread_mutex_unlock(&port_lock);
+    return active;
 }
 
 uint32_t rl_orbis_videoout_command_flip(uint32_t index, uint64_t marker)

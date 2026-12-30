@@ -12,15 +12,15 @@ libSceAgc:-RnpfpxIhec	Unnamed export -RnpfpxIhec	libSceAgc
 libSceAgc:-pjHhph0ZUc	Unnamed export -pjHhph0ZUc	libSceAgc
 libSceAgc:-vnlTPPXPrw	sceAgcDcbAcquireMemGetSize	libSceAgc
 libSceAgc:03RZmELWWzw	Unnamed export 03RZmELWWzw	libSceAgc
-libSceAgc:0ZOG0jc9nRg	Unnamed export 0ZOG0jc9nRg	libSceAgc
-libSceAgc:0fWWK5uG9rQ	Unnamed export 0fWWK5uG9rQ	libSceAgc
+libSceAgc:0ZOG0jc9nRg	sceAgcAcbRewindGetSize	libSceAgc
+libSceAgc:0fWWK5uG9rQ	sceAgcQueueEndOfPipeActionPatchAddress	libSceAgc
 libSceAgc:0o3VDdtA6nM	Unnamed export 0o3VDdtA6nM	libSceAgc
 libSceAgc:1-gUn1PI4Sw	Unnamed export 1-gUn1PI4Sw	libSceAgc
 libSceAgc:1DeUNpRIDDA	Unnamed export 1DeUNpRIDDA	libSceAgc
 libSceAgc:1q1titRBL6o	sceAgcDcbDrawIndirect	libSceAgc
 libSceAgc:1rZSWUv1IRc	Unnamed export 1rZSWUv1IRc	libSceAgc
 libSceAgc:1tB0xkLNjcw	Unnamed export 1tB0xkLNjcw	libSceAgc
-libSceAgc:23LRUSvYu1M	Unnamed export 23LRUSvYu1M	libSceAgc
+libSceAgc:23LRUSvYu1M	sceAgcInit_0090	libSceAgc
 libSceAgc:2BS4EtAaF28	Unnamed export 2BS4EtAaF28	libSceAgc
 libSceAgc:2JtWUUiYBXs	sceAgcGetRegisterDefaults2	libSceAgc
 libSceAgc:2ccJz9LQI+w	sceAgcDcbDmaDataGetSize	libSceAgc
@@ -49,7 +49,7 @@ libSceAgc:BIPexNBSGog	sceAgcDcbCondExec	libSceAgc
 libSceAgc:BVFg3CWU6Eo	Unnamed export BVFg3CWU6Eo	libSceAgc
 libSceAgc:BYcSvEsINWU	Unnamed export BYcSvEsINWU	libSceAgc
 libSceAgc:BfBDZGbti7A	sceAgcGetIsTrinityMode	libSceAgc
-libSceAgc:C4l9fB17t8w	Unnamed export C4l9fB17t8w	libSceAgc
+libSceAgc:C4l9fB17t8w	sceAgcDcbEventWriteGetSize	libSceAgc
 libSceAgc:CQsSq6l6+kA	Unnamed export CQsSq6l6+kA	libSceAgc
 libSceAgc:CbQh3DKMSno	Unnamed export CbQh3DKMSno	libSceAgc
 libSceAgc:CtB+A9-VxO0	sceAgcDcbDispatchIndirect	libSceAgc
@@ -88,13 +88,13 @@ libSceAgc:MDLD5Ly94Xk	Unnamed export MDLD5Ly94Xk	libSceAgc
 libSceAgc:MGEQMJBhdtc	Unnamed export MGEQMJBhdtc	libSceAgc
 libSceAgc:MMlmJAL7N5w	Unnamed export MMlmJAL7N5w	libSceAgc
 libSceAgc:MWiElSNE8j8	sceAgcDcbWaitUntilSafeForRendering	libSceAgc
-libSceAgc:MlEw1feXcjg	Unnamed export MlEw1feXcjg	libSceAgc
+libSceAgc:MlEw1feXcjg	sceAgcQueueEndOfPipeActionPatchData	libSceAgc
 libSceAgc:MqAdbRMdNz4	sceAgcLinkShaders	libSceAgc
 libSceAgc:N7M3+N-sBCw	Unnamed export N7M3+N-sBCw	libSceAgc
 libSceAgc:NKIzURsgV7I	Unnamed export NKIzURsgV7I	libSceAgc
 libSceAgc:NbiQSQ-UL+M	Unnamed export NbiQSQ-UL+M	libSceAgc
 libSceAgc:OQTgEXyihvA	Unnamed export OQTgEXyihvA	libSceAgc
-libSceAgc:ORWsxIbk4TE	Unnamed export ORWsxIbk4TE	libSceAgc
+libSceAgc:ORWsxIbk4TE	sceAgcCondExecPatchSetEnd	libSceAgc
 libSceAgc:OXDc0KCnUhs	Unnamed export OXDc0KCnUhs	libSceAgc
 libSceAgc:P1CugZ99Uzc	Unnamed export P1CugZ99Uzc	libSceAgc
 libSceAgc:PxEFhy0d5v8	sceAgcDcbClearState	libSceAgc
@@ -118,7 +118,7 @@ libSceAgc:UZbQjYAwwXM	sceAgcCbSetShRegistersDirect	libSceAgc
 libSceAgc:V++UgBtQhn0	sceAgcGetDataPacketPayloadAddress_0090	libSceAgc
 libSceAgc:VEGu4dixjUg	sceAgcDcbJumpGetSize	libSceAgc
 libSceAgc:VmW0Tdpy420	sceAgcDcbWaitRegMem	libSceAgc
-libSceAgc:W0WEyog0f74	Unnamed export W0WEyog0f74	libSceAgc
+libSceAgc:W0WEyog0f74	sceAgcAcquireMemSetEngine	libSceAgc
 libSceAgc:Wi82ArQtAwg	sceAgcGetRegisterDefaults	libSceAgc
 libSceAgc:WmAc2MEj6Io	sceAgcDcbDmaData	libSceAgc
 libSceAgc:WrdP9Zxx3lQ	Unnamed export WrdP9Zxx3lQ	libSceAgc
@@ -146,8 +146,8 @@ libSceAgc:cpCILPya5Zk	Unnamed export cpCILPya5Zk	libSceAgc
 libSceAgc:cxPZ4Wgvdj8	sceAgcDcbDrawIndirectGetSize	libSceAgc
 libSceAgc:d-6uF9sZDIU	sceAgcSetCxRegIndirectPatchAddRegisters	libSceAgc
 libSceAgc:d4NZIlguzv0	Unnamed export d4NZIlguzv0	libSceAgc
-libSceAgc:da1Sm8-QDoU	Unnamed export da1Sm8-QDoU	libSceAgc
-libSceAgc:dbOlWdppb4o	Unnamed export dbOlWdppb4o	libSceAgc
+libSceAgc:da1Sm8-QDoU	sceAgcAcbAtomicMemGetSize	libSceAgc
+libSceAgc:dbOlWdppb4o	sceAgcCreateInterpolantMapping_10000	libSceAgc
 libSceAgc:ddU6mOWyY40	Unnamed export ddU6mOWyY40	libSceAgc
 libSceAgc:dolOmWH+huQ	sceAgcGetFusedShaderSize_0080	libSceAgc
 libSceAgc:e1DFTg+Sd8U	sceAgcAcbJump	libSceAgc
@@ -176,7 +176,7 @@ libSceAgc:idlaArvdXEs	Unnamed export idlaArvdXEs	libSceAgc
 libSceAgc:j3EtxFkSIhQ	sceAgcAcbDispatchIndirect	libSceAgc
 libSceAgc:j4emHHndCPY	Unnamed export j4emHHndCPY	libSceAgc
 libSceAgc:jt3pl7EN17o	Unnamed export jt3pl7EN17o	libSceAgc
-libSceAgc:k-JpyR2dYAM	Unnamed export k-JpyR2dYAM	libSceAgc
+libSceAgc:k-JpyR2dYAM	sceAgcAsyncCondExecPatchSetEnd	libSceAgc
 libSceAgc:k0E7vkgqAuE	Unnamed export k0E7vkgqAuE	libSceAgc
 libSceAgc:k3GhuSNmBLU	sceAgcCbDispatch	libSceAgc
 libSceAgc:kUlvghKs-mA	Unnamed export kUlvghKs-mA	libSceAgc
@@ -195,8 +195,8 @@ libSceAgc:nNlUtdDDvZ0	sceAgcDcbSetShRegistersIndirectGetSize	libSceAgc
 libSceAgc:nQT5kYLv0cg	Unnamed export nQT5kYLv0cg	libSceAgc
 libSceAgc:opR1JeJZCBU	Unnamed export opR1JeJZCBU	libSceAgc
 libSceAgc:ou16V5hh5sg	sceAgcDcbCondExecGetSize	libSceAgc
-libSceAgc:oz6zQq1JwCE	Unnamed export oz6zQq1JwCE	libSceAgc
-libSceAgc:ozKzBP4aki4	Unnamed export ozKzBP4aki4	libSceAgc
+libSceAgc:oz6zQq1JwCE	sceAgcDcbAtomicMemGetSize	libSceAgc
+libSceAgc:ozKzBP4aki4	sceAgcAcbCondExecGetSize	libSceAgc
 libSceAgc:p9tI+yTvx68	sceAgcDcbWriteDataGetSize	libSceAgc
 libSceAgc:pFLArOT53+w	Unnamed export pFLArOT53+w	libSceAgc
 libSceAgc:pH3-dfRpfA0	Unnamed export pH3-dfRpfA0	libSceAgc
@@ -250,7 +250,7 @@ libSceAgc:z2duB-hHQSM	sceAgcSetShRegIndirectPatchAddRegisters	libSceAgc
 libSceAgc:zARR5aCmkoY	Unnamed export zARR5aCmkoY	libSceAgc
 libSceAgc:zfcxg-ewMK8	sceAgcDcbRewind	libSceAgc
 libSceAgc:zg6u-N6Otxs	Unnamed export zg6u-N6Otxs	libSceAgc
-libSceAgc:ziVA3whp3p4	Unnamed export ziVA3whp3p4	libSceAgc
+libSceAgc:ziVA3whp3p4	sceAgcRewindPatchSetRewindState	libSceAgc
 libSceAgcDriver:+ADiO6FQvEA	Unnamed export +ADiO6FQvEA	libSceAgcDriver
 libSceAgcDriver:+T8Xo6LtFJI	Unnamed export +T8Xo6LtFJI	libSceAgcDriver
 libSceAgcDriver:+TN0oRTBxJQ	Unnamed export +TN0oRTBxJQ	libSceAgcDriver

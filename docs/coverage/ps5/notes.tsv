@@ -166,3 +166,17 @@ libraries	partial	libSceHttp2	Local HTTP/2 context creation and teardown, no req
 libraries	partial	libSceAvPlayer	Guest allocation and empty-player handle lifecycle only, no source, decode or playback. Tests: orbis_avplayer_uses_guest_allocation_and_closes_only_the_given_handle and orbis_avplayer_stops_on_unmeasured_inputs_and_active_abi.
 isa	partial	global:0x50 global:0x51 global:0x52 global:0x53 global:0x55 global:0x56 global:0x57 global:0x58 global:0x59 global:0x5a global:0x5b global:0x5c global:0x5d	Guarded compute uses the intact first user pair and an aligned writable qword. Alternate roots and graphics stages remain unsupported.
 isa	partial	vop3:0x166 vop3:0x167	FP64 MIN/MAX compute readback is verified; wave64 uniform sources stop after optimized RADV disagreed with native output, and graphics readback remains unverified.
+exports	partial	libSceAgc:da1Sm8-QDoU	Opt-in packet reservation inferred from PM4 word count.
+exports	partial	libSceAgc:ozKzBP4aki4	Opt-in packet reservation inferred from PM4 word count.
+exports	partial	libSceAgc:0ZOG0jc9nRg	Opt-in packet reservation inferred from PM4 word count.
+exports	partial	libSceAgc:W0WEyog0f74	Opt-in PM4 packet field patch only; packet ABI unmeasured.
+exports	partial	libSceAgc:k-JpyR2dYAM	Opt-in PM4 packet field patch only; packet ABI unmeasured.
+exports	partial	libSceAgc:ORWsxIbk4TE	Opt-in PM4 packet field patch only; packet ABI unmeasured.
+exports	partial	libSceAgc:dbOlWdppb4o	Opt-in bounded semantic mapping assumes a 32-pair output record.
+exports	partial	libSceAgc:oz6zQq1JwCE	Opt-in packet reservation inferred from PM4 word count.
+exports	partial	libSceAgc:C4l9fB17t8w	Opt-in packet reservation inferred from PM4 word count.
+exports	partial	libSceAgc:23LRUSvYu1M	Opt-in version 13 acknowledgement only; no initialization writes.
+exports	partial	libSceAgc:0fWWK5uG9rQ	Opt-in PM4 packet field patch only; packet ABI unmeasured.
+exports	partial	libSceAgc:MlEw1feXcjg	Opt-in PM4 packet field patch only; packet ABI unmeasured.
+exports	partial	libSceAgc:ziVA3whp3p4	Opt-in PM4 packet field patch only; packet ABI unmeasured.
+exports	partial	libSceAgc:h9z6+0hEydk	Opt-in acknowledgement only; does not wait for GPU or display.

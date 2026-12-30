@@ -521,6 +521,19 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     return 0;
 }
 
+uint64_t h_sceAgcSuspendPoint(rl_orbis_call *k)
+{
+    const char *name = "sceAgcSuspendPoint";
+    static atomic_bool logged;
+    if (!rl_orbis_local_control(name) || !rl_orbis_videoout_flip_active()) {
+        rl_orbis_stop_graphics_query(name, k->a);
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified suspension contract");
+    }
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; no suspension requested after flip enqueue, no GPU or display wait", name);
+    return 0;
+}
+
 uint64_t h_sceRandomGetRandomNumber(rl_orbis_call *k)
 {
     uint64_t dst = k->a[0], size = k->a[1];
@@ -681,12 +694,6 @@ static const struct {
     unsigned library;
     const char *name;
 } detail_imports[] = {
-    { UINT64_C(0xf1f7b9e64b65355a), 2, "sceAcmBatchStartBuffers" },
-    { UINT64_C(0x44b37781195724b1), 2, "sceAcmBatchWait" },
-    { UINT64_C(0x6485e59f62b75cc9), 2, "sceAcmContextCreate" },
-    { UINT64_C(0x8c18018c08f4d91f), 2, "sceAcmContextDestroy" },
-    { UINT64_C(0xbbbd285a8f764984), 2, "sceAcm_ConvReverb_SharedInput" },
-    { UINT64_C(0x2a8bea6856e6b6c3), 2, "sceAcm_FFT" },
     { UINT64_C(0x64fe1eeeb9733949), 3, "sceSaveDataMount3" },
     { UINT64_C(0xb96e2f7d3c0c415a), 3, "sceSaveDataUmount2" },
     { UINT64_C(0x47d940f363ab68db), 4, "sceAppContentInitialize" },
@@ -815,7 +822,7 @@ static const char *detail_import_name(const bound *b)
     return NULL;
 }
 
-static void stop_graphics_query(const char *name, const uint64_t args[6])
+void rl_orbis_stop_graphics_query(const char *name, const uint64_t args[6])
 {
     static const struct { const char *api, *check; } checks[] = {
         { "sceAgcAcbAtomicMemGetSize", "atomic reservation inputs" },
@@ -873,7 +880,7 @@ static void stop_graphics_query(const char *name, const uint64_t args[6])
 
 static void stop_module_query(const char *name, const uint64_t args[6])
 {
-    stop_graphics_query(name, args);
+    rl_orbis_stop_graphics_query(name, args);
     if (!strcmp(name, "sceAgcCreateInterpolantMapping_10000"))
         rl_orbis_stop_interpolants(args, name);
     if (!strncmp(name, "sceKernelAprSubmitCommandBuffer", sizeof "sceKernelAprSubmitCommandBuffer" - 1) ||
@@ -1016,7 +1023,7 @@ uint64_t h_sceVideoOutSetGlobalBlendSpace(rl_orbis_call *k)
     static atomic_bool warned;
     const char *name = "sceVideoOutSetGlobalBlendSpace";
     if (!rl_orbis_local_control(name) || k->a[0] != 1) {
-        stop_graphics_query(name, k->a);
+        rl_orbis_stop_graphics_query(name, k->a);
         stop_named_import(name, k->a);
     }
     if (!atomic_exchange(&warned, true))
@@ -2150,6 +2157,7 @@ static int run_program(void *arg)
     rl_orbis_uds_reset();
     rl_orbis_np_callbacks_reset();
     rl_orbis_user_service_reset();
+    rl_orbis_acm_reset();
     rl_orbis_ajm_reset();
     rl_orbis_audio_out_reset();
     rl_orbis_voice_reset();
