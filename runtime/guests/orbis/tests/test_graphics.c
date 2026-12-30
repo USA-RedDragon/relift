@@ -126,6 +126,37 @@ TEST(orbis_graphics_rectangle_parameter_mask_link)
     CHECK(strstr(pair.error, "missing NGG rectangle parameter module"));
 }
 
+TEST(orbis_graphics_constructed_windows)
+{
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3 };
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_graphics s = { .stage = 2, .requirements = RL_ORBIS_GS_RAW_BUFFER, .user_sgprs = 4,
+                            .raw_pair = 1, .raw_base_lshift = 4, .raw_size_word = 2,
+                            .raw_size_rshift = 12, .raw_size_lshift = 2, .raw_extra = { { 3, 3, 4, 16, 3 } } };
+    uint32_t abi[36] = { 0x80003, 12u << 12, 0x100000, 6u << 16 }, size = 0;
+    CHECK(rl_orbis_draw_window(p, &k, &d, &s, abi, &size));
+    CHECK_EQ(abi[34], 0x800000);
+    CHECK_EQ(size, 96);
+    abi[3] = 5u << 16;
+    CHECK(!rl_orbis_draw_window(p, &k, &d, &s, abi, &size));
+    CHECK(strstr(p->error, "gap between raw windows"));
+    p->error[0] = 0;
+    abi[3] = 0;
+    CHECK(!rl_orbis_draw_window(p, &k, &d, &s, abi, &size));
+    CHECK(strstr(p->error, "span empty"));
+    p->error[0] = 0;
+    abi[3] = 8u << 16;
+    abi[1] = 16u << 12;
+    CHECK(rl_orbis_draw_window(p, &k, &d, &s, abi, &size));
+    CHECK_EQ(size, 112);
+    s.raw_extra[0][2] = 5;
+    CHECK(!rl_orbis_draw_window(p, &k, &d, &s, abi, &size));
+    CHECK(strstr(p->error, "V# user indices"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_ordered_vertex_tables)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);

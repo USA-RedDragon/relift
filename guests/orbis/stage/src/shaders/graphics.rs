@@ -1912,7 +1912,19 @@ impl Catalog {
                 }
                 c.push_str("};\n");
             }
-            let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
+            let mut raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
+            if let Some(r) = key.raw
+                && r.extra[0][0] != 0
+            {
+                raw.push_str(", .raw_extra = {");
+                for [pair, base, word, right, left] in r.extra {
+                    if pair == 0 {
+                        break;
+                    }
+                    write!(raw, " {{ {pair}, {base}, {word}, {right}, {left} }},")?;
+                }
+                raw.push_str(" }");
+            }
             let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
             if key.stage == 1
                 && let Some(plan) = self.pixel_snapshots.get(key)

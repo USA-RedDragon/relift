@@ -860,6 +860,60 @@ fn ngg_relocated_raw_descriptor() {
     }
 }
 
+#[test]
+fn ngg_multiple_constructed_windows() {
+    let mut words = NGG.to_vec();
+    words.extend([
+        0x340e0a84, 0x8f948408, 0x90168c09, 0x8f98840a, 0x901a8c0b, 0xbe970380, 0x8f968216,
+        0x8715ff15, 65535, 0x8815ff15, 65536, 0xbe9703ff, 0x30000000, 0x8f1a821a, 0x8719ff19,
+        65535, 0x8819ff19, 65536, 0xbe9b03ff, 0x30000000, 0xe03c1000, 0x80050a07, 0xe0381000,
+        0x80061007, 0xbf8c3f70, 0x7e1a02f2, 0xf80008cf, 0x0d0c0b0a, 0xf800020f, 0x0d101110,
+        0xbf810000,
+    ]);
+    let c = ngg_catalog(&words, 4, 0).expect("two independently bounded constructed V#s");
+    assert_eq!(c.entries.len(), 2);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    assert!(text.contains(".raw_pair = 1"));
+    assert!(text.contains(".raw_extra = { { 3, 4, 4, 12, 2 }"));
+    for (at, bit) in [
+        (3, 1),
+        (4, 16),
+        (5, 1),
+        (13, 4),
+        (15, 1),
+        (17, 1),
+        (19, 1 << 23),
+        (23, 1 << 16),
+        (24, 1),
+    ] {
+        let mut bad = words.clone();
+        bad[NGG.len() + at] ^= bit;
+        assert!(ngg_catalog(&bad, 4, 0).is_err(), "at {at}");
+    }
+    let mut scheduled = words.clone();
+    scheduled[NGG.len() + 13..NGG.len() + 22].rotate_right(2);
+    assert!(ngg_catalog(&scheduled, 4, 0).is_ok());
+    let mut early = words.clone();
+    early[NGG.len() + 11..NGG.len() + 22].rotate_right(2);
+    assert!(ngg_catalog(&early, 4, 0).is_err());
+    let mut scalar = words.clone();
+    scalar.splice(
+        NGG.len() + 20..NGG.len() + 20,
+        [0xf4201aca, 0xfa000000, 0xbf8cc07f],
+    );
+    assert!(ngg_catalog(&scalar, 4, 0).is_ok());
+    for bad in [0xf4201ace, 0xf420058a] {
+        scalar[NGG.len() + 20] = bad;
+        assert!(ngg_catalog(&scalar, 4, 0).is_err());
+    }
+    for at in [13, 20, 22] {
+        let mut clobbered = words.clone();
+        clobbered.insert(NGG.len() + at, 0xbe960380);
+        assert!(ngg_catalog(&clobbered, 4, 0).is_err());
+    }
+}
+
 fn path_stop(body: &[u32]) -> String {
     let mut words = vec![0xbf068008];
     words.extend(body);

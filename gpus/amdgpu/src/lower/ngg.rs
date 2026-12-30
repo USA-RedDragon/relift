@@ -315,9 +315,7 @@ pub(super) fn lower(
                 let (window, len) = match raw::direct(&p[n..], users, &mut reads.constructed)? {
                     Some(w) => (w, 0),
                     None if packed.is_some() => return unsupported(i, "NGG missing packed V#"),
-                    None => {
-                        raw::descriptor(&p[n..], o.user_sgprs, reads.constructed, &mut defined)?
-                    }
+                    None => raw::descriptor(&p[n..], o.user_sgprs, &mut reads, &mut defined)?,
                 };
                 reads.window = Some(window);
                 if window.formatted {

@@ -390,6 +390,8 @@ typedef struct rl_orbis_graphics {
     uint32_t requirements;
     /** @brief GS raw byte window: one-based user indices, base=(pair<<shift)&low48, bytes=(word>>right)<<left. */
     uint32_t raw_pair, raw_base_lshift, raw_size_word, raw_size_rshift, raw_size_lshift;
+    /** @brief Additional constructed NGG windows with the same five fields. Zero pair ends the list. */
+    uint32_t raw_extra[7][5];
     /** @brief gfx103 SPI_SHADER_PGM_RSRC1_PS.DX10_CLAMP: 0 unused, 1 clear, 2 set. */
     uint32_t dx10_clamp_key;
     /** @brief Direct unshifted V#s at user words 4*n..4*n+3, bit n set, lowest named by raw_pair. */

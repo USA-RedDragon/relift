@@ -2522,6 +2522,34 @@ static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     return true;
 }
 
+struct raw_span { uint64_t start, end; };
+
+static bool join_raw_spans(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, struct raw_span *spans,
+                           unsigned count, uint64_t *base, uint32_t *bytes)
+{
+    for (unsigned i = 1; i < count; i++) {
+        struct raw_span span = spans[i];
+        unsigned at = i;
+        while (at && spans[at - 1].start > span.start) {
+            spans[at] = spans[at - 1];
+            at--;
+        }
+        spans[at] = span;
+    }
+    uint64_t end = spans[0].end;
+    for (unsigned i = 1; i < count; i++) {
+        if (spans[i].start > end)
+            return rl_orbis_pm4_fail(p, k, "V# gap between raw windows");
+        if (spans[i].end > end)
+            end = spans[i].end;
+    }
+    if (end - spans[0].start > UINT32_MAX)
+        return rl_orbis_pm4_fail(p, k, "V# union exceeds 32-bit storage range");
+    *base = spans[0].start;
+    *bytes = (uint32_t)(end - *base);
+    return true;
+}
+
 static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_graphics *s,
                       const uint32_t *abi, uint64_t *base, uint32_t *bytes, uint32_t max_vertex)
 {
@@ -2530,7 +2558,7 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
         return rl_orbis_pm4_fail(p, k, "V# mask requires complete NGG or multiple legacy VS user quads");
     if (s->raw_base_lshift || s->raw_size_rshift || s->raw_size_lshift)
         return rl_orbis_pm4_fail(p, k, "V# shifts unsupported for multiple descriptors");
-    struct span { uint64_t start, end; } spans[8];
+    struct raw_span spans[8];
     unsigned count = 0;
     for (unsigned i = 0; i < 8; i++) {
         if (!(mask & (1u << i)))
@@ -2557,25 +2585,9 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
         }
         if (!n || ((address | n) & 3) || n > (UINT64_C(1) << 48) - address)
             return rl_orbis_pm4_fail(p, k, "V# span %u empty, unaligned or wraps guest address", i);
-        unsigned at = count++;
-        while (at && spans[at - 1].start > address) {
-            spans[at] = spans[at - 1];
-            at--;
-        }
-        spans[at] = (struct span){ address, address + n };
+        spans[count++] = (struct raw_span){ address, address + n };
     }
-    uint64_t end = spans[0].end;
-    for (unsigned i = 1; i < count; i++) {
-        if (spans[i].start > end)
-            return rl_orbis_pm4_fail(p, k, "V# gap between raw windows");
-        if (spans[i].end > end)
-            end = spans[i].end;
-    }
-    if (end - spans[0].start > UINT32_MAX)
-        return rl_orbis_pm4_fail(p, k, "V# union exceeds 32-bit storage range");
-    *base = spans[0].start;
-    *bytes = (uint32_t)(end - *base);
-    return true;
+    return join_raw_spans(p, k, spans, count, base, bytes);
 }
 
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -2587,6 +2599,9 @@ static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
                     (end & 3) || end > 4092 + 16))
             return rl_orbis_pm4_fail(p, k, "NGG typed fetch requires a bounded direct V#");
     }
+    if (s->raw_extra[0][0] && (s->stage != 2 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) ||
+                              s->tables || s->formatted_fetch || s->raw_quads))
+        return rl_orbis_pm4_fail(p, k, "unexpected constructed V# windows");
     if (!s->tables && s->formatted_fetch && (s->formatted_fetch != 1 || s->stage != 2 || !s->raw_quads))
         return rl_orbis_pm4_fail(p, k, "NGG formatted fetch requires direct V# proof");
     bool image = s->stage == 3 && (s->requirements & RL_ORBIS_VS_IMAGE);
@@ -2620,17 +2635,28 @@ static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
     } else {
         if (!s->raw_pair || !s->raw_size_word)
             return rl_orbis_pm4_fail(p, k, "GS_RAW_BUFFER missing AOT V# address, bounds and control proof");
-        uint32_t lo = s->raw_pair - 1;
-        if ((lo & 1) || s->raw_pair >= s->user_sgprs || s->raw_size_word > s->user_sgprs)
-            return rl_orbis_pm4_fail(p, k, "V# user indices");
-        if (s->raw_base_lshift >= 32 || s->raw_size_rshift >= 32 || s->raw_size_lshift >= 32)
-            return rl_orbis_pm4_fail(p, k, "V# shift outside 32 bits");
-        uint64_t end = UINT64_C(1) << 48;
-        uint64_t pair = ((uint64_t)abi[lo + 1] << 32) | abi[lo];
-        base = (pair << s->raw_base_lshift) & (end - 1);
-        n = (abi[s->raw_size_word - 1] >> s->raw_size_rshift) << s->raw_size_lshift;
-        if (!n || ((base | n) & 3) || n > end - base)
-            return rl_orbis_pm4_fail(p, k, "V# span empty, unaligned or wraps guest address");
+        const uint32_t first[] = { s->raw_pair, s->raw_base_lshift, s->raw_size_word, s->raw_size_rshift, s->raw_size_lshift };
+        struct raw_span spans[8];
+        unsigned count = 0;
+        for (unsigned i = 0; i < 8; i++) {
+            const uint32_t *r = i ? s->raw_extra[i - 1] : first;
+            if (!r[0])
+                break;
+            uint32_t lo = r[0] - 1;
+            if ((lo & 1) || r[0] >= s->user_sgprs || !r[2] || r[2] > s->user_sgprs)
+                return rl_orbis_pm4_fail(p, k, "V# user indices");
+            if (r[1] >= 32 || r[3] >= 32 || r[4] >= 32)
+                return rl_orbis_pm4_fail(p, k, "V# shift outside 32 bits");
+            uint64_t end = UINT64_C(1) << 48;
+            uint64_t pair = ((uint64_t)abi[lo + 1] << 32) | abi[lo];
+            uint64_t address = (pair << r[1]) & (end - 1);
+            uint32_t size = (abi[r[2] - 1] >> r[3]) << r[4];
+            if (!size || ((address | size) & 3) || size > end - address)
+                return rl_orbis_pm4_fail(p, k, "V# span empty, unaligned or wraps guest address");
+            spans[count++] = (struct raw_span){ address, address + size };
+        }
+        if (!join_raw_spans(p, k, spans, count, &base, &n))
+            return false;
     }
     rl_orbis_attachment window = { .address = base, .pitch = n, .storage_rows = 1 };
     for (unsigned i = 1; i < 8; i++)

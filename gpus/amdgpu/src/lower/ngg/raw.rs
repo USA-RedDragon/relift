@@ -14,12 +14,13 @@ pub struct RawWindow {
     pub user_quads: u32,
     pub formatted: bool,
     pub typed_end: [u16; 8],
+    pub extra: [[u32; 5]; 7],
 }
 
 pub(super) fn direct(p: &[Inst], users: u32, constructed: &mut u32) -> Res<Option<RawWindow>> {
     let mut mask = 0u32;
     let mut formatted = None;
-    let mut scratch = None;
+    let mut scratch = 0u32;
     let mut typed_end = [0; 8];
     for i in p
         .iter()
@@ -34,8 +35,9 @@ pub(super) fn direct(p: &[Inst], users: u32, constructed: &mut u32) -> Res<Optio
             return unsupported(i, "NGG mixed raw and formatted fetch");
         }
         if !typed && (q < 2 || (q <= 25 && 4 * q >= 8 + users)) {
-            if scratch.replace(q).is_some_and(|old| old != q) {
-                return unsupported(i, "NGG multiple constructed V#s");
+            scratch |= 1 << q;
+            if scratch.count_ones() > 8 {
+                return unsupported(i, "NGG constructed V# window count");
             }
             continue;
         }
@@ -56,10 +58,10 @@ pub(super) fn direct(p: &[Inst], users: u32, constructed: &mut u32) -> Res<Optio
         mask |= bit;
     }
     if mask == 0 {
-        *constructed = scratch.unwrap_or(0);
+        *constructed = scratch.max(1);
         return Ok(None);
     }
-    if scratch.is_some() {
+    if scratch != 0 {
         return Err(LowerError::Unsupported(
             "NGG mixed constructed and direct V#".into(),
         ));
@@ -75,20 +77,26 @@ pub(super) fn direct(p: &[Inst], users: u32, constructed: &mut u32) -> Res<Optio
     }))
 }
 
+#[derive(Default)]
+struct Builder {
+    window: RawWindow,
+    high: Option<u32>,
+    stride: bool,
+    zero: bool,
+    bytes: bool,
+    policy: bool,
+}
+
 /// Track dependencies independently of the scheduling of base, bounds and vertex defaults.
 pub(super) fn descriptor(
     p: &[Inst],
     users: u32,
-    quad: u32,
+    reads: &mut Reads,
     defined: &mut [bool; 256],
 ) -> Res<(RawWindow, usize)> {
-    let base = 4 * quad;
-    let mut window = RawWindow::default();
-    let mut high = None;
-    let mut stride = false;
-    let mut zero = false;
-    let mut bytes = false;
-    let mut policy = false;
+    let mut builders = std::collections::BTreeMap::new();
+    let quads = reads.constructed;
+    let mut ready = 0u32;
     let user = |r| (8..8 + users).contains(&r);
     for (n, i) in p.iter().enumerate() {
         let w = i.raw[0];
@@ -96,8 +104,52 @@ pub(super) fn descriptor(
         let b = w >> 8 & 255;
         let dst = w >> 16 & 127;
         let shift = b & 31;
+        if i.name().starts_with("BUFFER_LOAD_") || i.name() == "S_WAITCNT" {
+            if i.name() != "S_WAITCNT" && ready & (1 << (i.raw[1] >> 16 & 31)) == 0 {
+                return unsupported(i, "NGG load before raw V# completion");
+            }
+            if !reads.consume(i, defined)? {
+                return unsupported(i, "NGG raw V# construction load or wait");
+            }
+            continue;
+        }
+        if matches!(
+            i.name(),
+            "V_MOV_B32" | "V_LSHLREV_B32" | "V_AND_B32" | "V_ADD_NC_U32"
+        ) {
+            if reads.vector_pending((w >> 17 & 255) as usize)
+                || (i.name() != "V_MOV_B32" && reads.vector_pending((w >> 9 & 255) as usize))
+            {
+                return unsupported(i, "NGG missing memory wait during raw V# construction");
+            }
+            super::vector(i, defined, true)?;
+            continue;
+        }
+        let target = if i.name() == "S_AND_B32" && matches!(dst, 106 | 107) {
+            if builders
+                .values()
+                .any(|v: &Builder| !v.stride && v.high == Some(dst))
+            {
+                return unsupported(i, "NGG raw V# high word clobber");
+            }
+            if a == 255 { b } else { a }
+        } else {
+            dst
+        };
+        let quad = target / 4;
+        if quad > 25 || (quads & !ready) & (1 << quad) == 0 {
+            return unsupported(i, "NGG raw V# provenance, stride or bounds policy");
+        }
+        let base = quad * 4;
+        let Builder {
+            window,
+            high,
+            stride,
+            zero,
+            bytes,
+            policy,
+        } = builders.entry(quad).or_default();
         match i.name() {
-            "V_MOV_B32" | "V_LSHLREV_B32" => super::vector(i, defined, true)?,
             "S_LSHL_B64"
                 if dst == base
                     && window.pair == 0
@@ -118,17 +170,17 @@ pub(super) fn descriptor(
                 window.size_word = a - 7;
                 window.size_rshift = shift;
             }
-            "S_MOV_B32" if w == (0xbe830380 | base << 16) && !policy => zero = true,
+            "S_MOV_B32" if w == (0xbe830380 | base << 16) && !*policy => *zero = true,
             "S_LSHL_B32" | "S_LSHL_B64"
                 if a == base + 2
                     && dst == base + 2
                     && (130..=159).contains(&b)
                     && shift <= window.size_rshift
-                    && !bytes
-                    && (i.name() == "S_LSHL_B32" || (zero && !policy)) =>
+                    && !*bytes
+                    && (i.name() == "S_LSHL_B32" || (*zero && !*policy)) =>
             {
                 window.size_lshift = shift;
-                bytes = true;
+                *bytes = true;
             }
             "S_AND_B32"
                 if window.pair != 0
@@ -137,26 +189,40 @@ pub(super) fn descriptor(
                     && ((a, b) == (base + 1, 255) || (a, b) == (255, base + 1))
                     && i.raw[1] == 65535 =>
             {
-                high = Some(dst)
+                *high = Some(dst)
             }
             "S_OR_B32"
-                if !stride
+                if !*stride
                     && dst == base + 1
-                    && Some(a) == high
+                    && Some(a) == *high
                     && b == 255
                     && i.raw[1] == 65536 =>
             {
-                stride = true
+                *stride = true
             }
             "S_MOV_B32"
                 if w == (0xbe8303ff | base << 16) && i.raw[1] & 0xfff80000 == 0x30000000 =>
             {
-                policy = true
+                *policy = true
             }
             _ => return unsupported(i, "NGG raw V# provenance, stride or bounds policy"),
         }
-        if bytes && policy && stride {
-            return Ok((window, n + 1));
+        if *bytes && *policy && *stride {
+            ready |= 1 << quad;
+            if ready == quads {
+                let mut windows = builders.into_values().map(|v| v.window);
+                let mut first = windows.next().expect("completed descriptor");
+                for (slot, w) in first.extra.iter_mut().zip(windows) {
+                    *slot = [
+                        w.pair,
+                        w.base_lshift,
+                        w.size_word,
+                        w.size_rshift,
+                        w.size_lshift,
+                    ];
+                }
+                return Ok((first, n + 1));
+            }
         }
     }
     Err(LowerError::Unsupported(
@@ -362,7 +428,12 @@ impl Reads {
     pub fn consume(&mut self, i: &Inst, defined: &mut [bool; 256]) -> Res<bool> {
         let word = i.raw[0];
         let direct = self.window.map_or(0, |w| w.user_quads);
-        if (direct != 0 || self.constructed != 0)
+        let scalar_fetch = i.name() == "S_BUFFER_LOAD_DWORD"
+            && matches!(word >> 6 & 127, 106 | 107)
+            && self.constructed & (1 << (word >> 1 & 31)) != 0;
+        let scalar_alu =
+            matches!(i.name(), "S_AND_B32" | "S_LSHR_B32") && matches!(word >> 16 & 127, 106 | 107);
+        if (direct != 0 || (self.constructed != 1 && !scalar_fetch && !scalar_alu))
             && i.name().starts_with("S_")
             && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
         {
@@ -377,7 +448,9 @@ impl Reads {
                 super::vector(i, defined, true)?
             }
             "S_BUFFER_LOAD_DWORD"
-                if word & !0x1fc0 == 0xf4200000 && i.raw[1] & 0xfff00003 == 0xfa000000 =>
+                if word & !0x1ffe == 0xf4200000
+                    && self.constructed & (1 << (word >> 1 & 31)) != 0
+                    && i.raw[1] & 0xfff00003 == 0xfa000000 =>
             {
                 let dst = (word >> 6) & 127;
                 if !(4..=107).contains(&dst) || self.pending != 0 {
@@ -419,7 +492,7 @@ impl Reads {
                 if word & 0xfc03ffff == 0xe0001000 && i.raw[1] >> 21 == 0x400 =>
             {
                 let q = i.raw[1] >> 16 & 31;
-                if (direct == 0 && q != self.constructed)
+                if (direct == 0 && self.constructed & (1 << q) == 0)
                     || (direct != 0 && (q < 2 || direct & (1 << (q - 2)) == 0))
                 {
                     return unsupported(i, "NGG mixed constructed and direct V#");
