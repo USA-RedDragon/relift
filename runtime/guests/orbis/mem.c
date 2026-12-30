@@ -17,7 +17,7 @@
 #include "fragment_cache.h"
 #include "unchanged.h"
 #include "pixel_vm.h"
-#include "ps_refill.h"
+#include "ps_refill_colors.h"
 #include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
@@ -2539,10 +2539,10 @@ static rl_fragment_result range_facts_locked(rl_fragment_span planes[2], rl_frag
     return rc;
 }
 
-rl_orbis_direct_result rl_orbis_ps_read_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out)
+static rl_orbis_direct_result ps_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out)
 {
     const uint64_t limit = UINT64_C(1) << 48;
-    if (!out || (va & 3) || bytes < 4 || bytes > 64 || (bytes & (bytes - 1)) ||
+    if (!out || (va & 3) || !bytes ||
         va >= limit || bytes > limit - va || va >= g_vm.size || bytes > g_vm.size - va)
         return RL_DIRECT_RANGE;
     if (g_pin.token || g_pin_waiters)
@@ -2606,6 +2606,13 @@ rl_orbis_direct_result rl_orbis_ps_read_span_locked(uint64_t va, size_t bytes, r
     }
     *out = (rl_orbis_ps_read_span){ a->lifetime, view, offset, bytes };
     return RL_DIRECT_OK;
+}
+
+rl_orbis_direct_result rl_orbis_ps_read_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out)
+{
+    if (bytes < 4 || bytes > 64 || (bytes & (bytes - 1)))
+        return RL_DIRECT_RANGE;
+    return ps_span_locked(va, bytes, out);
 }
 
 rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
@@ -2736,7 +2743,8 @@ static bool ps_interval_locked(uint64_t addr, size_t bytes, uint32_t rights, rl_
 {
     rl_orbis_ps_read_span span;
     if (!ps_versions_held || !versions_available_locked() ||
-        rl_orbis_ps_read_span_locked(addr, bytes, &span) != RL_DIRECT_OK)
+        (rights == RL_ORBIS_PROT_GPU_READ ? rl_orbis_ps_read_span_locked(addr, bytes, &span)
+                                           : ps_span_locked(addr, bytes, &span)) != RL_DIRECT_OK)
         return false;
     uint64_t mask = g_vm.host_page - 1, start = addr & ~mask;
     uint64_t size = ((addr + bytes + mask) & ~mask) - start;
@@ -2905,13 +2913,13 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
 static uint64_t ps_serial;
 static _Thread_local uint64_t ps_epoch;
 
-static const char *ps_color_locked(const rl_ps_refill *r, rl_orbis_direct_run *run, uint8_t **guest)
+static const char *ps_output_locked(uint64_t addr, size_t bytes, rl_orbis_direct_run *run, uint8_t **guest)
 {
     uint32_t rights = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
-    if (r->target_bytes != sizeof r->pixels || !ps_interval_locked(r->target, sizeof r->pixels, rights, run))
+    if (!ps_interval_locked(addr, bytes, rights, run))
         return "PS retry color target";
 #if defined(__linux__)
-    uint8_t *view = direct_delta_view(direct_view_at(r->target)->alloc);
+    uint8_t *view = direct_delta_view(direct_view_at(addr)->alloc);
     if (!view)
         return "PS retry color mapping";
     *guest = view + run->offset;
@@ -2920,6 +2928,84 @@ static const char *ps_color_locked(const rl_ps_refill *r, rl_orbis_direct_run *r
     (void)guest;
     return "PS retry color mapping";
 #endif
+}
+
+static const char *ps_color_locked(const rl_ps_refill *r, rl_orbis_direct_run *run, uint8_t **guest)
+{
+    if (r->target_bytes != sizeof r->pixels)
+        return "PS retry color target";
+    return ps_output_locked(r->target, sizeof r->pixels, run, guest);
+}
+
+typedef struct ps_image {
+    rl_orbis_color color;
+    size_t bytes, tight;
+    uint64_t lifetime, offset, token;
+    uint8_t *original, *pixels, *packed;
+} ps_image;
+
+typedef struct ps_images {
+    unsigned count;
+    ps_image image[8];
+    uint8_t data[];
+} ps_images;
+
+static _Thread_local ps_images *ps_targets;
+
+static bool ps_overlaps(uint64_t lifetime, uint64_t offset, size_t bytes, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i) {
+        const ps_image *p = &ps_targets->image[i];
+        if (p->lifetime == lifetime && p->offset < offset + bytes && offset < p->offset + p->bytes)
+            return true;
+    }
+    return false;
+}
+
+static const char *ps_images_locked(bool open, uint8_t **output)
+{
+    for (unsigned i = 0; i < ps_targets->count; ++i) {
+        ps_image *p = &ps_targets->image[i];
+        uint64_t addr = p->color.image.address;
+        rl_orbis_direct_run run;
+        const char *reason = ps_output_locked(addr, p->bytes, &run, &output[i]);
+        if (reason)
+            return reason;
+        if (ps_overlaps(run.lifetime, run.offset, p->bytes, i))
+            return "PS retry target overlap";
+        if (open) {
+            p->lifetime = run.lifetime;
+            p->offset = run.offset;
+            p->token = rl_versions_record_locked(addr, p->bytes, &run, 1);
+            if (!p->token)
+                return "PS retry writers";
+        } else if (run.lifetime != p->lifetime || run.offset != p->offset ||
+                   !rl_versions_match_locked(addr, p->bytes, p->token)) {
+            return "PS retry version changed";
+        }
+    }
+    return NULL;
+}
+
+static void ps_capture_locked(uint8_t **output)
+{
+    for (unsigned i = 0; i < ps_targets->count; ++i) {
+        ps_image *p = &ps_targets->image[i];
+        memcpy(p->original, output[i], p->bytes);
+    }
+}
+
+static const char *ps_convert(bool pack)
+{
+    for (unsigned i = 0; i < ps_targets->count; ++i) {
+        ps_image *p = &ps_targets->image[i];
+        rl_orbis_color_status status = pack ?
+            rl_orbis_color_pack(&p->color, p->original, p->bytes, p->pixels, p->tight, p->packed, p->bytes) :
+            rl_orbis_color_unpack(&p->color, p->original, p->bytes, p->pixels, p->tight);
+        if (status != RL_COLOR_OK)
+            return "PS retry color conversion";
+    }
+    return NULL;
 }
 
 static const char *ps_open_locked(rl_ps_refill *r)
@@ -2933,7 +3019,14 @@ static const char *ps_open_locked(rl_ps_refill *r)
         return "PS retry writers";
     if (ps_serial == UINT64_MAX)
         return "PS retry epoch exhausted";
-    if (r->color) {
+    if (ps_targets) {
+        uint8_t *output[8];
+        const char *reason = ps_images_locked(true, output);
+        if (reason)
+            return reason;
+        if (r->epoch)
+            ps_capture_locked(output);
+    } else if (r->color) {
         rl_orbis_direct_run run;
         uint8_t *guest;
         const char *reason = ps_color_locked(r, &run, &guest);
@@ -2983,8 +3076,86 @@ const char *rl_ps_refill_color(rl_ps_refill *r, rl_ps_ownership ownership, const
     return ps_start(r, ownership, sites, count, target, bytes, true);
 }
 
+static const char *ps_layout(const rl_ps_colors *set, rl_orbis_color_sizes *sizes)
+{
+    if (!set || !set->count || set->count > 8)
+        return "PS retry target count";
+    if (set->depth)
+        return "PS retry depth";
+    uint32_t formats = set->format, masks = set->shader_mask;
+    for (unsigned i = 0; i < set->count; ++i) {
+        const rl_orbis_color *c = &set->colors[i];
+        unsigned channels = c->format == RL_ORBIS_R8 || c->format == RL_ORBIS_R32F ? 1 :
+                            c->format == RL_ORBIS_RG8 || c->format == RL_ORBIS_RG16F ? 3 : 15;
+        unsigned spi = formats & 15;
+        bool exported = (spi == 1 && channels == 1) || (spi == 4 && (channels == 3 || channels == 15)) ||
+                        (spi == 9 && channels == 15);
+        if (!exported || (masks & 15) != channels)
+            return "PS retry color format";
+        if (c->write_mask & ~channels)
+            return "PS retry color mask";
+        formats >>= 4;
+        masks >>= 4;
+    }
+    if (formats || masks)
+        return "PS retry color format";
+    switch (rl_orbis_color_set_size(set->colors, set->count, sizes)) {
+    case RL_COLOR_OK: return NULL;
+    case RL_COLOR_BLEND: return "PS retry blend";
+    case RL_COLOR_FORMAT:
+    case RL_COLOR_PACKED: return "PS retry color format";
+    case RL_COLOR_TILED: return "PS retry tiled";
+    case RL_COLOR_COMPRESSION: return "PS retry compression";
+    case RL_COLOR_LAYERS: return "PS retry layers";
+    default: return "PS retry color layout";
+    }
+}
+
+const char *rl_ps_refill_targets(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+                                 unsigned count, const rl_ps_colors *set)
+{
+    if (ownership != RL_PS_ISOLATED_FIXTURE)
+        return "PS retry writers";
+    if (ps_epoch)
+        return "PS retry nested";
+    rl_orbis_color_sizes sizes;
+    const char *reason = ps_layout(set, &sizes);
+    if (reason)
+        return reason;
+    if (sizes.total > SIZE_MAX - sizeof *ps_targets)
+        return "PS retry color storage";
+    ps_targets = malloc(sizeof *ps_targets + sizes.total);
+    if (!ps_targets)
+        return "PS retry color storage";
+    ps_targets->count = set->count;
+    uint8_t *data = ps_targets->data;
+    for (unsigned i = 0; i < set->count; ++i) {
+        const rl_orbis_color *c = &set->colors[i];
+        if (rl_orbis_color_set_size(c, 1, &sizes) != RL_COLOR_OK) {
+            rl_ps_refill_end();
+            return "PS retry color layout";
+        }
+        ps_targets->image[i] = (ps_image){ .color = *c, .bytes = sizes.padded, .tight = sizes.tight,
+            .original = data, .pixels = data + sizes.padded, .packed = data + sizes.padded + sizes.tight };
+        data += sizes.total;
+    }
+    reason = ps_start(r, ownership, sites, count, set->colors[0].image.address, ps_targets->image[0].bytes, false);
+    if (reason)
+        rl_ps_refill_end();
+    return reason;
+}
+
+uint8_t *rl_ps_refill_pixels(const rl_ps_refill *r, unsigned slot)
+{
+    if (!ps_targets || !r || r->epoch != ps_epoch || !r->repeats || r->complete || r->stop || slot >= ps_targets->count)
+        return NULL;
+    return ps_targets->image[slot].pixels;
+}
+
 void rl_ps_refill_end(void)
 {
+    free(ps_targets);
+    ps_targets = NULL;
     ps_epoch = 0;
 }
 
@@ -2996,6 +3167,10 @@ static bool ps_current_locked(const rl_ps_refill *r, uint8_t **output)
         const rl_ps_entry *entry = &r->entries[i];
         if (!rl_ps_read_match_locked(entry->va, entry->span.bytes, entry->token))
             return false;
+    }
+    if (ps_targets) {
+        uint8_t *scratch[8];
+        return !ps_images_locked(false, output ? output : scratch);
     }
     if (r->color) {
         rl_orbis_direct_run run;
@@ -3091,8 +3266,9 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
         return "PS read denied";
     if (status != RL_DIRECT_OK)
         return "PS read unsupported view";
-    if (span->lifetime == r->target_lifetime && span->offset < r->target_offset + r->target_bytes &&
-        r->target_offset < span->offset + bytes)
+    if (ps_targets ? ps_overlaps(span->lifetime, span->offset, bytes, ps_targets->count) :
+        (span->lifetime == r->target_lifetime && span->offset < r->target_offset + r->target_bytes &&
+         r->target_offset < span->offset + bytes))
         return "PS read target alias";
     for (uint64_t at = va; at < va + bytes;) {
         rl_vm_block b = rl_vm_query(&g_vm, at);
@@ -3148,24 +3324,35 @@ rl_ps_action rl_ps_refill_commit(rl_ps_refill *r)
         return RL_PS_STOP;
     if (!ps_epoch || ps_epoch != r->epoch)
         r->stop = "PS retry epoch lost";
-    else if (!r->color)
+    else if (!r->color && !ps_targets)
         r->stop = "PS retry color missing";
+    else if (ps_targets && !r->repeats)
+        r->stop = "PS retry color not repeated";
     else if (!r->complete)
         r->stop = "PS retry incomplete";
     if (r->stop || !ps_lock(r))
         return RL_PS_STOP;
-    uint8_t *guest = NULL;
-    bool current = ps_current_locked(r, &guest);
-    if (current) {
+    uint8_t *guest[8];
+    bool current = ps_current_locked(r, guest);
+    if (current && ps_targets) {
+        for (unsigned i = 0; i < ps_targets->count; ++i) {
+            const ps_image *p = &ps_targets->image[i];
+            write_backstop_locked(p->color.image.address, p->bytes);
+            memcpy(guest[i], p->packed, p->bytes);
+        }
+    } else if (current) {
         write_backstop_locked(r->target, sizeof r->pixels);
-        memcpy(guest, r->pixels, sizeof r->pixels);
-        ps_epoch = 0;
+        memcpy(guest[0], r->pixels, sizeof r->pixels);
     } else {
         r->stop = ps_restart_locked(r);
         if (!r->stop)
             ++r->repeats;
     }
     rl_ps_versions_unlock();
+    if (current)
+        rl_ps_refill_end();
+    else if (!r->stop && ps_targets)
+        r->stop = ps_convert(false);
     return r->stop ? RL_PS_STOP : current ? RL_PS_COMMITTED : RL_PS_RESTART;
 }
 
@@ -3197,7 +3384,10 @@ rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const ui
     bool changed = !ps_current_locked(r, NULL);
     if (!changed && q->claimed) {
         r->stop = ps_copy_locked(r, q);
-        changed = !r->stop && !ps_current_locked(r, NULL);
+        uint8_t *output[8];
+        changed = !r->stop && !ps_current_locked(r, output);
+        if (!changed && !r->stop && ps_targets && !r->repeats)
+            ps_capture_locked(output);
         if (!changed && !r->stop && r->color)
             memcpy(r->pixels, r->original, sizeof r->pixels);
     }
@@ -3206,6 +3396,11 @@ rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const ui
     rl_ps_versions_unlock();
     if (r->stop)
         return RL_PS_STOP;
+    if (ps_targets && (changed || q->claimed || r->repeats)) {
+        r->stop = ps_convert(!changed && !q->claimed);
+        if (r->stop)
+            return RL_PS_STOP;
+    }
     if (!changed && !q->claimed) {
         r->complete = true;
         return RL_PS_COMPLETE;
