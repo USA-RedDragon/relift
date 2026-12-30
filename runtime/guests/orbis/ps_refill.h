@@ -9,7 +9,7 @@ enum {
 };
 
 typedef enum rl_ps_ownership { RL_PS_UNPROVEN, RL_PS_ISOLATED_FIXTURE } rl_ps_ownership;
-typedef enum rl_ps_action { RL_PS_STOP, RL_PS_REPEAT, RL_PS_COMPLETE } rl_ps_action;
+typedef enum rl_ps_action { RL_PS_STOP, RL_PS_REPEAT, RL_PS_COMPLETE, RL_PS_RESTART } rl_ps_action;
 
 /** @brief Proposed binding 135, all u32. A clean attempt leaves every field zero. */
 typedef struct rl_ps_request {
@@ -32,8 +32,8 @@ typedef struct rl_ps_entry {
 
 typedef struct rl_ps_refill {
     uint64_t epoch, topology, map, target, target_lifetime, target_offset, target_bytes;
-    unsigned site_count, count, bytes;
-    bool complete;
+    unsigned site_count, count, bytes, repeats;
+    bool complete, restarted;
     const char *stop;
     rl_ps_site sites[RL_PS_SITE_LIMIT];
     rl_ps_entry entries[RL_PS_REPEATS];
@@ -49,6 +49,8 @@ const char *rl_ps_refill_begin(rl_ps_refill *r, rl_ps_ownership ownership, const
 void rl_ps_refill_end(void);
 
 /** @brief Consume one fenced, immutable readback. NULL means unavailable, not zero.
+ * RESTART discards all private results; replay the frozen command with the new epoch
+ * and attempt zero. Both REPEAT and RESTART consume one of 32 extra attempts.
  * Terminal is PS ABI word 33. COMPLETE ends private resolution, never grants publication.
  */
 rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal);

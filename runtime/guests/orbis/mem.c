@@ -2964,7 +2964,8 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
     uint64_t va = s->base + s->offset;
     if (va != (((uint64_t)q->hi << 32) | q->lo) || (va & 3))
         return "PS retry address";
-    if (r->count >= RL_PS_REPEATS || bytes > RL_PS_REPEATS * RL_PS_WORD_LIMIT * 4 - r->bytes)
+    if (r->repeats >= RL_PS_REPEATS || r->count >= RL_PS_REPEATS ||
+        bytes > RL_PS_REPEATS * RL_PS_WORD_LIMIT * 4 - r->bytes)
         return "PS retry limit 32";
     for (unsigned i = 0; i < r->count; ++i)
         if (r->entries[i].site == q->site)
@@ -2996,6 +2997,22 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
     r->entries[r->count++] = entry;
     r->bytes += bytes;
     return NULL;
+}
+
+static const char *ps_restart_locked(rl_ps_refill *r)
+{
+    memset(r->entries, 0, sizeof r->entries);
+    r->count = r->bytes = 0;
+    if (r->restarted)
+        return "PS retry version changed";
+    if (r->repeats >= RL_PS_REPEATS)
+        return "PS retry limit 32";
+    if (!versions_available_locked())
+        return "PS retry writers";
+    const char *reason = ps_open_locked(r);
+    if (!reason)
+        r->restarted = true;
+    return reason;
 }
 
 rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal)
@@ -3030,16 +3047,22 @@ rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const ui
         r->stop = "PS retry writers";
         return RL_PS_STOP;
     }
-    if (!ps_current_locked(r))
-        r->stop = "PS retry version changed";
-    else if (q->claimed) {
+    bool changed = !ps_current_locked(r);
+    if (!changed && q->claimed) {
         r->stop = ps_copy_locked(r, q);
-        if (!r->stop && !ps_current_locked(r))
-            r->stop = "PS retry version changed";
-    } else
-        r->complete = true;
+        changed = !r->stop && !ps_current_locked(r);
+    }
+    if (changed)
+        r->stop = ps_restart_locked(r);
     rl_ps_versions_unlock();
-    return r->stop ? RL_PS_STOP : r->complete ? RL_PS_COMPLETE : RL_PS_REPEAT;
+    if (r->stop)
+        return RL_PS_STOP;
+    if (!changed && !q->claimed) {
+        r->complete = true;
+        return RL_PS_COMPLETE;
+    }
+    ++r->repeats;
+    return changed ? RL_PS_RESTART : RL_PS_REPEAT;
 }
 
 static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src)
