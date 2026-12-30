@@ -330,10 +330,17 @@ uint64_t h_sceAudioOut2PortSetAttributes(rl_orbis_call *k)
     audio2_attribute attr[16];
     uint64_t pcm = 0;
     uint32_t count = (uint32_t)k->a[2];
-    if (!count || count > 16 || !audio2_load(k->a[1], attr, count * sizeof *attr))
-        audio2_refuse(k, api, "empty, oversized or unreadable attribute list");
+    if (count > 16 || !audio2_load(k->a[1], attr, count ? count * sizeof *attr : 1))
+        audio2_refuse(k, api, "oversized or unreadable attribute list");
     pthread_mutex_lock(&audio2_lock);
     audio2_port *port = audio2_find(k->a[0]);
+    if (!count && port && audio2_measured && port->format == 0x800 && !port->pending && !audio2.waiting)
+        return audio2_unlock(AUDIO2_INVALID);
+    if (k->a[0] == UINT64_MAX && count == 1 && !attr[0].id && attr[0].size == 8 &&
+        audio2_load(attr[0].value, &pcm, sizeof pcm) && !pcm)
+        return audio2_unlock(AUDIO2_INVALID);
+    if (!count)
+        audio2_refuse_locked(k, api, "unverified empty attribute list");
     if (!port)
         audio2_refuse_locked(k, api, "unknown port");
     if (audio2.waiting)
