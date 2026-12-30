@@ -460,7 +460,7 @@ TEST(orbis_compute_compile_without_view_lock)
     device.checked_QueueSubmit = count_submit;
     compute_device = &device;
     const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
-    enum { N = 8 * 8 * 2 * 64, PAD = 1024 * 1024 / 4 };
+    enum { N = 8 * 8 * 2 * 64, PAD = 16 * 1024 * 1024 / 4 };
     static uint32_t data[N], padded[sizeof spv0 / 4 + PAD];
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
     CHECK_EQ(rl_orbis_map_fixed(grid_base, sizeof data, rw), 0);
@@ -571,6 +571,77 @@ static void RLVK_CALL destroy_storage(rlvk_handle dev, rlvk_handle buffer, const
         tracked_storage = 0;
     }
     __real_rl_vkdev()->vkDestroyBuffer(dev, buffer, alloc);
+}
+
+static uint32_t *padded_program(rl_orbis_compute *kernel, size_t mib)
+{
+    static const uint32_t spv[] = {
+#include "compute_spv.inc"
+    };
+    enum { FIRST_DECORATION = 31, RECORD_WORDS = 1024, OP_MODULE_PROCESSED = 330 };
+    size_t words = mib * 1024 * 1024 / sizeof(uint32_t);
+    kernel->spv_bytes = sizeof spv + words * sizeof(uint32_t);
+    uint32_t *program = malloc(kernel->spv_bytes);
+    if (!program)
+        return NULL;
+    memcpy(program, spv, FIRST_DECORATION * sizeof *program);
+    for (size_t i = FIRST_DECORATION; i < FIRST_DECORATION + words; i += RECORD_WORDS) {
+        program[i] = (RECORD_WORDS << 16) | OP_MODULE_PROCESSED;
+        memset(program + i + 1, 'A', (RECORD_WORDS - 2) * sizeof *program);
+        program[i + RECORD_WORDS - 1] = 0;
+    }
+    memcpy(program + FIRST_DECORATION + words, spv + FIRST_DECORATION, sizeof spv - FIRST_DECORATION * sizeof *program);
+    kernel->spv = program;
+    return program + FIRST_DECORATION + words - 2;
+}
+
+TEST(orbis_compute_pipeline_large_keys)
+{
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rlvk_dev device = *rl_vkdev();
+    device.vkCreateComputePipelines = create_compute;
+    device.vkDestroyPipeline = destroy_compute;
+    compute_device = &device;
+    rl_orbis_compute kernel = {
+        .code = code, .code_bytes = sizeof code,
+        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16,
+    };
+    rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = dispatch_fixture };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p);
+    p->read = rd;
+    p->write = wr;
+    memcpy(mem + 512, code, sizeof code);
+    uint32_t *tail = padded_program(&kernel, 2);
+    CHECK(tail);
+    run_cached(p, 11, true);
+    run_cached(p, 12, true);
+    CHECK_EQ(compute_creates, 1);
+    ++*tail;
+    run_cached(p, 13, true);
+    ++*tail;
+    run_cached(p, 14, true);
+    CHECK_EQ(compute_creates, 3);
+    CHECK_EQ(compute_destroys, 0);
+    rl_orbis_compute small = kernel;
+    CHECK(padded_program(&kernel, 12));
+    run_cached(p, 15, true);
+    CHECK_EQ(compute_destroys, 2);
+    free((void *)kernel.spv);
+    CHECK(padded_program(&kernel, 16));
+    run_cached(p, 16, true);
+    CHECK_EQ(compute_destroys, 3);
+    free((void *)kernel.spv);
+    kernel = small;
+    run_cached(p, 17, true);
+    CHECK_EQ(compute_creates, 5);
+    free((void *)kernel.spv);
+    rl_orbis_pm4_free(p);
+    rl_orbis_compute_reset();
+    CHECK_EQ(compute_destroys, compute_creates);
+    compute_device = NULL;
 }
 
 TEST(orbis_compute_pipeline_reuse)

@@ -382,7 +382,7 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
     return true;
 }
 
-enum { PIPELINE_LIMIT = 16, PIPELINE_KEY_BYTES = 1024 * 1024 };
+enum { PIPELINE_LIMIT = 16, PIPELINE_KEY_BUDGET = 16 * 1024 * 1024 };
 
 typedef struct compute_pipeline {
     rlvk_handle pipeline, layout, sets;
@@ -443,33 +443,42 @@ static bool take_pipeline(const rlvk_dev *v, const rl_orbis_compute *k, compute_
 
 static void save_pipeline(const rlvk_dev *v, const rl_orbis_compute *k, compute_pipeline *entry)
 {
-    if (k->spv_bytes > PIPELINE_KEY_BYTES || rl_vkdev_lost())
+    if (k->spv_bytes > PIPELINE_KEY_BUDGET || rl_vkdev_lost())
         return;
     if (!entry->code) {
         entry->code = malloc(k->spv_bytes);
         if (!entry->code)
             return;
-        memcpy(entry->code, k->spv, k->spv_bytes);
+        rl_bulk_copy(entry->code, k->spv, k->spv_bytes);
         entry->bytes = k->spv_bytes;
         entry->table = k->table_abi != 0;
         entry->dispatch_base = k->view_abi != 0;
     }
-    compute_pipeline evicted = { 0 };
+    compute_pipeline evicted[PIPELINE_LIMIT];
+    unsigned drop = 0;
     pthread_mutex_lock(&pipeline_lock);
     if (!pipeline_cleanup)
         pipeline_cleanup = atexit(rl_orbis_compute_reset) == 0;
     if (pipeline_cleanup && !rl_vkdev_lost() && (!pipelines.used || pipelines.v == v)) {
         pipelines.v = v;
-        if (pipelines.used == PIPELINE_LIMIT) {
-            evicted = pipelines.entries[0];
-            memmove(pipelines.entries, pipelines.entries + 1, (--pipelines.used) * sizeof *entry);
+        size_t bytes = entry->bytes;
+        for (unsigned i = 0; i < pipelines.used; ++i)
+            bytes += pipelines.entries[i].bytes;
+        while (pipelines.used - drop == PIPELINE_LIMIT || bytes > PIPELINE_KEY_BUDGET) {
+            evicted[drop] = pipelines.entries[drop];
+            bytes -= evicted[drop].bytes;
+            ++drop;
+        }
+        if (drop) {
+            pipelines.used -= drop;
+            memmove(pipelines.entries, pipelines.entries + drop, pipelines.used * sizeof *entry);
         }
         pipelines.entries[pipelines.used++] = *entry;
         *entry = (compute_pipeline){ 0 };
     }
     pthread_mutex_unlock(&pipeline_lock);
-    if (evicted.pipeline)
-        drop_pipeline(v, &evicted);
+    for (unsigned i = 0; i < drop; ++i)
+        drop_pipeline(v, &evicted[i]);
 }
 
 typedef struct dispatch_program {
