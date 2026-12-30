@@ -2000,8 +2000,7 @@ static int start(companion_run *run)
     pthread_mutex_unlock(&heap_trace_lock);
     if (p->gfx10)
         rl_orbis_agc_tess_reset();
-    if (p->gfx10)
-        rl_orbis_pad_reset();
+    rl_orbis_pad_reset();
     for (size_t i = 0; i < p->segment_count; i++) {
         const rl_orbis_segment *s = &p->segments[i];
         if (rl_orbis_map_fixed(s->addr, s->size, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0)
@@ -2140,9 +2139,9 @@ static int run_program(void *arg)
     g_gnm = NULL;
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
+    rl_orbis_pad_reset();
     if (p->gfx10) {
         rl_orbis_defaults_reset();
-        rl_orbis_pad_reset();
         rl_orbis_netctl_reset();
         rl_orbis_system_service_reset();
         rl_orbis_app_content_reset();

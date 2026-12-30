@@ -289,6 +289,36 @@ TEST(orbis_ps5_pad_buffer_consumes_only_successful_reports)
     rl_input_publish(&(rl_input_snapshot){0});
 }
 
+TEST(orbis_ps4_pad_standard_input_profile)
+{
+    const char *standard[] = { "hv1luiJrqQM", "xk0AcarP3V4", "6ncge5+l5Qs", "YndgXqQVV7c", "q1cHNfGycLI", "clVvL4ZDntw" };
+    for (unsigned i = 0; i < sizeof standard / sizeof standard[0]; ++i) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(standard[i], &nid));
+        const rl_orbis_hle *entry = rl_orbis_hle_find(nid);
+        CHECK(entry && entry->profiles == RL_ORBIS_HLE_BOTH);
+        CHECK(entry->library && !strcmp(entry->library, "libScePad"));
+    }
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("gjP9-KQzoUk", &nid));
+    const rl_orbis_hle *info = rl_orbis_hle_find(nid);
+    CHECK(info && info->profiles == RL_ORBIS_HLE_PS5);
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    rl_input_publish(&(rl_input_snapshot){ .pads = {{ .connected = true, .buttons = 1u << RL_BTN_SOUTH }} });
+    CHECK_EQ(read_reports(handle, OUT, 1), 1);
+    uint8_t state[120];
+    CHECK(rl_orbis_read(OUT, state, sizeof state));
+    CHECK_EQ(state[1], 0x40);
+    CHECK_EQ(state[76], 1);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
 {
     enum { OUT = 0x400000, BYTES = 120 };

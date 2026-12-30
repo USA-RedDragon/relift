@@ -391,12 +391,12 @@ sceVideoOutGetEventId	libSceVideoOut	ps5
 sceVideoOutGetFlipStatus	libSceVideoOut	both
 sceVideoOutGetOutputStatus	libSceVideoOut	ps5
 sceVideoOutOpen	libSceVideoOut	both
-scePadInit	libScePad	ps5
+scePadInit	libScePad	both
 scePadIsRemoteController	libScePad	ps5
-scePadOpen	libScePad	ps5
-scePadClose	libScePad	ps5
-scePadRead	libScePad	ps5
-scePadReadState	libScePad	ps5
+scePadOpen	libScePad	both
+scePadClose	libScePad	both
+scePadRead	libScePad	both
+scePadReadState	libScePad	both
 sceVideoOutRegisterBuffers	libSceVideoOut	ps4
 sceVideoOutRegisterBuffers2	libSceVideoOut	ps5
 sceVideoOutSetBufferAttribute2	libSceVideoOut	ps5
@@ -471,7 +471,7 @@ sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
 scePadSetLightBar	libScePad	ps5
 scePadResetLightBar	libScePad	ps5
-scePadSetMotionSensorState	libScePad	ps5
+scePadSetMotionSensorState	libScePad	both
 scePadSetTriggerEffect	libScePad	ps5
 scePadGetTriggerEffectState	libScePad	ps5
 sceAvPlayerClose	libSceAvPlayer	ps5
