@@ -17,6 +17,35 @@ fn sample(words: &[u32], wide: bool) -> Result<(u32, Vec<u32>), String> {
 }
 
 #[test]
+fn sampled_center_retries_proved_zero_quad() {
+    use super::super::{Catalog, quad_sampler};
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let run = |words: &[u32], inputs: u32| {
+        let mut c = Catalog::default();
+        let sh = [(8, 0), (9, 0), (10, 0xc0000), (11, 4)].into();
+        let ctx = [
+            (0x1b3, inputs), (0x1b4, inputs), (0x1b6, 1), (0x1b8, 0), (0x1c4, 0), (0x1c5, 4),
+        ].into();
+        let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        c.sampled_center(&sh, &ctx, 256, &data, "original".into()).unwrap_err()
+    };
+    let mut words = CENTER.to_vec();
+    words.splice(8..8, super::ZERO_QUAD[10..18].iter().copied());
+    words[15] = 0x880b_6a0b;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let folded = quad_sampler::fold(&p, 0x2b02, true).unwrap();
+    let reference: Vec<_> = folded.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect();
+    assert_ne!(reference, words);
+    let expected = run(&reference, 0x2b02);
+    let reason = run(&words, 0x2b02);
+    assert!(reason.contains("; image: proved zero quad; image:"), "missing folded retry: {reason}");
+    assert!(reason.ends_with(expected.strip_prefix("original").unwrap()), "{reason} vs {expected}");
+    assert!(run(&words, 2).ends_with("quad sampler requires single-sample wave64 launch"));
+    words[9] ^= 1;
+    assert!(run(&words, 0x2b02).ends_with("quad sampler mask not proved zero"));
+}
+
+#[test]
 fn sampled_quad_predicate_reaches_color() {
     for wide in [false, true] {
         let cmp = 0x7c02_0f04;

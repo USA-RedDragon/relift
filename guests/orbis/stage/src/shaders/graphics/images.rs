@@ -6,6 +6,17 @@ mod joins;
 mod live;
 mod loop_recipe;
 
+#[derive(Clone, Copy)]
+struct MaterialLaunch {
+    pc: u64,
+    mode: u32,
+    users: u32,
+    wide: bool,
+    inputs: u32,
+    declared: u32,
+    colour: u32,
+}
+
 impl Catalog {
     pub(super) fn sampled_center(
         &mut self,
@@ -67,14 +78,35 @@ impl Catalog {
         if !program.iter().any(|i| i.name() == wqm) {
             return Err(refuse(if wide { "no wide WQM" } else { "no narrow WQM" }));
         }
-        let mut reason = reason;
+        let launch = MaterialLaunch { pc, mode, users, wide, inputs, declared, colour };
+        if !program.iter().any(|i| i.name().starts_with("S_QUADMASK_")) {
+            return self.sampled_material(launch, code, program, reason, false);
+        }
+        let Err(reason) = self.sampled_material(launch, code.clone(), program.clone(), reason, false) else {
+            return Ok(());
+        };
+        let folded = super::quad_sampler::fold(&program, inputs, wide)
+            .map_err(|e| format!("{reason}; image: {e}"))?;
+        self.sampled_material(launch, code, folded.into_owned(), format!("{reason}; image: proved zero quad"), true)
+    }
+
+    fn sampled_material(
+        &mut self,
+        launch: MaterialLaunch,
+        code: Vec<u32>,
+        program: Vec<super::Inst>,
+        mut reason: String,
+        folded: bool,
+    ) -> Result<(), String> {
+        let MaterialLaunch { pc, mode, users, wide, inputs, declared, colour } = launch;
         let spills = relift_gpu_amdgpu::lower::project_pixel_lanes(&program, users, wide)
             .ok()
             .flatten();
-        let mut projected = spills.as_ref().map(|p| {
-            p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
-        });
+        let rewrite = folded || spills.is_some();
         let program = spills.unwrap_or(program);
+        let mut projected = rewrite.then(|| {
+            program.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
+        });
         let retirement = live::project(&program, wide).map_err(|e| format!("{reason}; image: {e}"))?;
         let terminal = retirement.is_some();
         let program = if let Some(p) = retirement {
