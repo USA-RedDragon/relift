@@ -15,6 +15,7 @@ mod facts;
 mod frozen;
 mod image_forms;
 mod image_regions;
+mod loop_regions;
 mod images;
 mod lanes;
 mod mask_data;
@@ -230,11 +231,13 @@ fn lower_with_slots(
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
     let mut visits = vec![1u64; graph.nodes.len()];
     for (header, region) in &plan.loops {
-        let count = bounds
-            .get(header)
-            .ok_or_else(|| stop("progress missing header"))?
-            .iterations(|_, _| None)
-            .ok_or_else(|| stop("loaded budget unproved"))?;
+        let bound = *bounds.get(header).ok_or_else(|| stop("progress missing header"))?;
+        let count = if sampled {
+            loop_regions::maximum(bound)
+        } else {
+            bound.iterations(|_, _| None)
+        }
+        .ok_or_else(|| stop("loaded budget unproved"))?;
         if count == 0 {
             return Err(stop("empty budget"));
         }
@@ -391,7 +394,9 @@ impl Schedule<'_> {
                                     "S_MOV_B32" if node.inst.field("SDST") == Some(124) => continue,
                                     name if image_forms::sampled(name) => {
                                         t.sampler_var = self.samplers.get(n).copied().flatten();
-                                        let previous = n.checked_sub(1).map(|k| &self.graph.nodes[k].inst);
+                                        let previous = n.checked_sub(1)
+                                            .filter(|_| self.plan.loops.is_empty() || !loop_regions::target(self.graph, n))
+                                            .map(|k| &self.graph.nodes[k].inst);
                                         image_forms::emit(t, &node.inst, previous)?;
                                         continue;
                                     }

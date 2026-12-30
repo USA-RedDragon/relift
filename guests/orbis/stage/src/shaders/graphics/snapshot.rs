@@ -95,6 +95,16 @@ impl Plan {
         }
     }
 
+    pub(super) fn check_loop_bindings(&self) -> Result<(), &'static str> {
+        if self.extended() && (self.dimensions.iter().any(|&dim| dim != 1)
+            || self.samples.iter().any(|pair| pair[1] == u32::MAX)
+            || self.lod_slots.contains(&true) || self.depth_slots.contains(&true))
+        {
+            return Err("image loop extended binding requires normalized 2D samples");
+        }
+        Ok(())
+    }
+
     pub(super) fn word_count(&self) -> u32 {
         self.loads.iter().map(|l| l.words).sum()
     }

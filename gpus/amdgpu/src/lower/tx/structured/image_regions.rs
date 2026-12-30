@@ -1,3 +1,4 @@
+use super::super::discard;
 use super::image_forms;
 use super::{Body, Flow, Graph, Plan, Res, Tx, stop};
 
@@ -114,21 +115,7 @@ pub(super) struct Bindings {
 
 impl Bindings {
     pub(super) fn schedule(graph: &Graph, plan: &Plan) -> Res<Self> {
-        let mut next = 0;
-        for step in &plan.root {
-            let Body::Nodes(nodes) = &step.body else {
-                return Err(stop("image loop"));
-            };
-            for &k in nodes {
-                if k != next {
-                    return Err(stop("image schedule order"));
-                }
-                next += 1;
-            }
-        }
-        if next != graph.nodes.len() || !plan.loops.is_empty() {
-            return Err(stop("image incomplete schedule"));
-        }
+        super::loop_regions::ordered(plan, graph.nodes.len())?;
         Ok(Self::default())
     }
 

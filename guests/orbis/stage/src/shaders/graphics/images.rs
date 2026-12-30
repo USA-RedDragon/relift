@@ -3,6 +3,7 @@ use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_material};
 
 mod forward;
 mod joins;
+mod loop_recipe;
 
 impl Catalog {
     pub(super) fn sampled_center(
@@ -79,7 +80,11 @@ impl Catalog {
             p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
         });
         let program = spills.unwrap_or(program);
-        let program = if program.iter().any(|i| i.name().contains("BRANCH")) {
+        let recipes = loop_recipe::project(&program).map_err(|e| format!("{reason}; image: {e}"))?;
+        let program = if recipes.is_some() {
+            reason.push_str(if wide { "; image: branch backward or unresolved" } else { "; image: Wave32 forward branch" });
+            program
+        } else if program.iter().any(|i| i.name().contains("BRANCH")) {
             if !wide {
                 return Err(format!("{reason}; image: Wave32 forward branch"));
             }
@@ -95,9 +100,9 @@ impl Catalog {
         let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
         let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
-        let mut plan = match snapshot::prove_images(&program, users, wide) {
+        let mut plan = match snapshot::prove_images(recipes.as_deref().unwrap_or(&program), users, wide) {
             Ok(plan) => plan,
-            Err(e) if wide && projected.is_some() && (e.ends_with(" image") || e.ends_with(" sampler")) => {
+            Err(e) if recipes.is_none() && wide && projected.is_some() && (e.ends_with(" image") || e.ends_with(" sampler")) => {
                 let split = joins::split(&program).map_err(|stop| format!("{reason}; image: {e}; {stop}"))?;
                 let plan = snapshot::prove_images(&split, users, wide)
                     .map_err(|stop| format!("{reason}; image: {e}; image descriptor arm: {stop}"))?;
@@ -106,6 +111,9 @@ impl Catalog {
             }
             Err(e) => return Err(refuse(&e)),
         };
+        if recipes.is_some() {
+            plan.check_loop_bindings().map_err(refuse)?;
+        }
         plan.flat_params = flat;
         plan.check_sampled_launch(inputs, declared, wide).map_err(refuse)?;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();

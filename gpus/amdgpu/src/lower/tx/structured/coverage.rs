@@ -35,10 +35,15 @@ impl<'g> Coverage<'g> {
         let p: Vec<_> = graph.nodes.iter().map(|n| n.inst).collect();
         let data = super::pixel_mask_flow(&p, wave == WaveSize::Wave64);
         let null = discard::null_tail(&p);
-        if wave == WaveSize::Wave32 && graph.nodes.iter().any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_))) {
+        let cyclic = graph.shape == crate::cfg::Shape::ReducibleLoop;
+        if !cyclic && wave == WaveSize::Wave32 && graph.nodes.iter().any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_))) {
             return Err(stop("Wave32 forward branch"));
         }
-        let control = super::image_regions::Control::prove(graph, null)?;
+        let control = if cyclic {
+            super::loop_regions::uniform(graph)?
+        } else {
+            super::image_regions::Control::prove(graph, null)?
+        };
         if wave == WaveSize::Wave32 && control.masked.contains(&true) {
             return Err(stop("Wave32 temporary B64 mask"));
         }

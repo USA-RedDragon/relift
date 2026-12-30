@@ -1,0 +1,67 @@
+use super::{PREFIX, SAMPLE, TAIL, check};
+
+fn counted(counter: u32, body: &[u32]) -> Vec<u32> {
+    let mut words = vec![0xbe80_0385 | counter << 16];
+    words.extend(body);
+    words.extend([
+        0x8080_8100 | counter << 16 | counter,
+        0xbf07_8200 | counter,
+        0xbf85_0000 | u32::from((-(body.len() as i16 + 3)) as u16),
+    ]);
+    words
+}
+
+fn compile(body: &[u32]) -> Result<usize, String> {
+    let words = [&PREFIX[..], body, &TAIL[1..]].concat();
+    let module = check(&words, &[[0, 8]]).map_err(|e| e.to_string())?;
+    let mut count = 0;
+    let mut rest = &module[5..];
+    while let Some(&word) = rest.first() {
+        count += usize::from(word as u16 == crate::lower::tx::op::LOOP_MERGE);
+        rest = &rest[(word >> 16) as usize..];
+    }
+    Ok(count)
+}
+
+#[test]
+fn uniform_image_loop_scopes() {
+    let sample = [SAMPLE[0], SAMPLE[1], 0xbf8c0000, 0x0604_04f2];
+    let inner = counted(6, &sample);
+    assert_eq!(compile(&inner), Ok(1));
+    assert_eq!(compile(&counted(7, &inner)), Ok(2));
+    let second = counted(7, &[0x0608_08f2]);
+    assert_eq!(compile(&[inner, second].concat()), Ok(2));
+    let early = [&sample[..], &[0xbf06_8000, 0xbf85_0003]].concat();
+    assert_eq!(compile(&counted(6, &early)), Ok(1));
+    for (opcode, extra) in [(39, 0), (36, 1), (34, 4)] {
+        let init: Vec<_> = (4..4 + extra).map(|r| 0x7e00_0280 | r << 17).collect();
+        let body = [0xf000_0f08 | opcode << 18, SAMPLE[1], 0xbf8c0000];
+        assert_eq!(compile(&[init, counted(6, &body)].concat()), Ok(1));
+    }
+}
+
+#[test]
+fn reject_unproved_image_loop_edges_and_versions() {
+    let sample = [SAMPLE[0], SAMPLE[1], 0xbf8c0000];
+    let mut body = counted(6, &sample);
+    body[4] = 0x8086_8006;
+    assert!(compile(&body).unwrap_err().contains("progress"));
+    for (extra, reason) in [
+        (&[0xbe88_0380][..], "resource"),
+        (&[0xf4000500, 0xfa000030][..], "scalar read"),
+        (&[0xbf88_0001, 0xbf80_0000][..], "quad"),
+    ] {
+        let result = compile(&counted(6, &[&sample[..], extra].concat()));
+        assert!(result.unwrap_err().contains(reason));
+    }
+    let sample_offset = [0xf0c0_0f08, 0x0082_0404, 0xbf8c_0000];
+    let mut bypass = counted(6, &sample_offset);
+    bypass.splice(1..1, [0x7e0a_0280, 0x7e0c_0280, 0x7e08_02ff, 0]);
+    assert!(compile(&bypass).unwrap_err().contains("adjacent literal"));
+    let skip = [&[0xbf06_8000, 0xbf85_0003][..], &sample].concat();
+    assert!(
+        compile(&counted(6, &skip))
+            .unwrap_err()
+            .contains("conditional image")
+    );
+}

@@ -7,6 +7,33 @@ const CENTER: [u32; 21] = [
 ];
 
 #[test]
+fn sampled_loop_keeps_one_frozen_binding() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut words = [
+        &CENTER[..12],
+        &[0xbe86_0385],
+        &CENTER[12..15],
+        &[0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff9],
+        &CENTER[15..],
+    ].concat();
+    let catalog = launch(&words).expect("sampled loop with proved progress");
+    let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
+    assert_eq!(catalog.pixel_snapshots[key].samples, [[0, 8]]);
+    assert!(spv.contains(&0x400f6));
+    if let Some(dir) = std::env::var_os("RELIFT_GENIMAGE_DIR") {
+        let path = std::path::Path::new(&dir).join("loop.spv");
+        let bytes: Vec<_> = spv.iter().flat_map(|word| word.to_le_bytes()).collect();
+        relift_cache::write_if_changed(&path, &bytes).unwrap();
+    }
+    let mut loaded = words.clone();
+    loaded[..8].rotate_right(3);
+    loaded[18] = 0xbf08_0806;
+    launch(&loaded).expect("descending bound from a waited frozen scalar");
+    words[17] = 0x8086_8006;
+    assert!(launch(&words).is_err_and(|e| e.contains("progress")));
+}
+
+#[test]
 fn structured_image_level_zero() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let mut nsa = CENTER.to_vec();
