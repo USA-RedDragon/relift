@@ -27862,14 +27862,12 @@ static uint64_t voice_probe(rl_ctx *c, uint8_t *mem)
     uint64_t args[6] = { arena, 0x40000 };
     if (!arena || !rl_orbis_write(VO_PARAM, args, sizeof args))
         return rl_guest_fatal(c, "voice-test", "arena setup");
+    VO_CALL(VO_START, VO_PARAM, 0, 0, NOT_INIT);
+    VO_CALL(VO_START, 0, 0, 0, NOT_INIT);
     if (voice_mode == 2) {
-        VO_CALL(VO_START, VO_PARAM, 0, 0, 0);
-        VO_CALL(VO_START, VO_PARAM, 0, 0, 0);
-        VO_CALL(VO_STOP, 0, 0, 0, 0);
-        VO_CALL(VO_END, 0, 0, 0, 0);
+        VO_CALL(VO_STOP, 0, 0, 0, NOT_INIT);
+        VO_CALL(VO_END, 0, 0, 0, NOT_INIT);
     } else {
-        if (voice_mode != 4)
-            VO_CALL(VO_START, VO_PARAM, 0, 0, NOT_INIT);
         args[0] = 0x08000000;
         args[1] = voice_mode == 3 || voice_mode == 4 ? CODE + 0x100 : 0;
         if (!rl_orbis_write(VO_PARAM, args, sizeof args))
@@ -27984,9 +27982,9 @@ static int voice_child(void *arg)
 {
     voice_mode = *(unsigned *)arg;
     const char *assume = voice_mode == 2 || voice_mode == 4 ? "unrelated,voice-offline,other" : "voice-offline-suffix";
-    if (voice_mode == 7) {
+    if (voice_mode == 7 || voice_mode == 8) {
+        assume = voice_mode == 7 ? "sceVoiceStart" : "voice-offline,sceVoiceStart";
         voice_mode = 2;
-        assume = "unrelated,voice-offline";
     }
     if (setenv("RELIFT_ORBIS_ASSUME", assume, 1))
         return 78;
@@ -28013,7 +28011,7 @@ static int voice_child(void *arg)
 
 TEST(orbis_ps5_voice_imports_prove_offline_lifecycle)
 {
-    for (unsigned i = 0; i < 8; ++i) {
+    for (unsigned i = 0; i < 9; ++i) {
         char out[8192];
         int rc = in_child(voice_child, &i, out, sizeof out);
         int expected = i == 1 || i == 3 || i == 5 || i == 6 ? 70 : 43;
@@ -28023,12 +28021,7 @@ TEST(orbis_ps5_voice_imports_prove_offline_lifecycle)
         CHECK_EQ(rc, expected);
         if (i == 1)
             CHECK(strstr(out, "0xe78a613c7d8b665b") != NULL && strstr(out, "libSceVoice") != NULL);
-        if (i == 2 || i == 7) {
-            const char text[] = "sceVoiceStart: assuming offline startup without observed Init";
-            const char *warning = strstr(out, text);
-            CHECK(warning != NULL);
-            CHECK(strstr(warning + sizeof text - 1, text) == NULL);
-        }
+        CHECK(strstr(out, "assuming offline startup without observed Init") == NULL);
         if (i == 3)
             CHECK(strstr(out, "callbacks are not supported offline") != NULL);
         if (i == 4)

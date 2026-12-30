@@ -22,7 +22,7 @@ typedef struct voice_port {
 
 typedef struct voice_service {
     uint32_t application, next;
-    bool initialized, started, ever_started, warned_start, warned_callback;
+    bool initialized, started, ever_started, warned_callback;
     voice_port ports[VOICE_PORTS];
 } voice_service;
 
@@ -73,23 +73,17 @@ static uint32_t voice_start(const rl_orbis_call *k)
     struct { uint64_t arena; uint32_t size, reserved[5]; } arg;
     const bool exact = rl_orbis_local_control("sceVoiceStart");
     const bool local = exact || rl_orbis_local_control("voice-offline");
-    if (!voice.initialized && !local)
-        return VOICE_NOT_INIT;
     if (!voice_read(k->a[0], &arg, sizeof arg) || !arg.arena)
         return VOICE_BAD_ARG;
     if (voice.started)
         return 0;
     uint32_t expected = voice.application >= 0x10000000 ? 0x40000 : 0xc0000;
-    if (voice.initialized ? arg.size != expected : arg.size != 0x40000 && arg.size != 0xc0000)
+    if (arg.size != expected)
         return VOICE_BAD_ARENA;
     if (!rl_orbis_guest_accessible(arg.arena, arg.size, exact ? RL_VM_R : RL_VM_RW))
         return VOICE_BAD_ARG;
     if (!local)
         rl_orbis_stop("orbis-voice", "sceVoiceStart: valid-arena startup is not verified (RELIFT_ORBIS_ASSUME=voice-offline)");
-    if (!voice.initialized && !voice.warned_start) {
-        rl_log(RL_LOG_WARN, "orbis-voice", "sceVoiceStart: assuming offline startup without observed Init");
-        voice.warned_start = true;
-    }
     voice.started = voice.ever_started = true;
     return 0;
 }
@@ -196,16 +190,16 @@ static uint32_t voice_dispatch(voice_op op, const rl_orbis_call *k)
 {
     if (op == INIT || op == INIT_HQ)
         return voice_init(k, op == INIT ? "sceVoiceInit" : "sceVoiceInitHQ");
+    if (!voice.initialized)
+        return VOICE_NOT_INIT;
     if (op == START)
         return voice_start(k);
-    if (!voice.initialized && !((op == STOP || op == END) && voice.ever_started))
-        return VOICE_NOT_INIT;
     if (op == STOP) {
         voice.started = false;
         return 0;
     }
     if (op == END) {
-        voice = (voice_service){ .warned_start = voice.warned_start, .warned_callback = voice.warned_callback };
+        voice = (voice_service){ .warned_callback = voice.warned_callback };
         return 0;
     }
     if (op == THREADS) {
