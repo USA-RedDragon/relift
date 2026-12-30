@@ -76,7 +76,11 @@ uint64_t h_nanosleep(rl_orbis_call *k)
         return rl_orbis_fail(RL_ORBIS_EFAULT);
     if (ts[0] < 0 || ts[1] < 0 || ts[1] >= 1000000000)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    rl_orbis_sleep((uint64_t)ts[0] * 1000000000ull + (uint64_t)ts[1], k->a[0]);
+    int64_t result = rl_orbis_nanosleep_request(k, ts);
+    if (result) {
+        rl_orbis_signal_finish(k);
+        return rl_orbis_fail((int)-result);
+    }
     if (k->a[1]) {
         int64_t zero[2] = { 0, 0 };
         if (!rl_orbis_write(k->a[1], zero, sizeof zero))

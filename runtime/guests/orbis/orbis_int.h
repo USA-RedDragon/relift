@@ -143,6 +143,7 @@ int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 /** @brief Copies a live thread's guest name to addr. */
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
 int64_t rl_orbis_sys_clock(rl_orbis_call *k, bool resolution);
+int64_t rl_orbis_nanosleep_request(rl_orbis_call *k, const int64_t req[2]);
 int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k);
 /** @brief Stores the caller's FreeBSD LP64 guest thread ID. */
 int64_t rl_orbis_sys_thr_self(rl_orbis_call *k);

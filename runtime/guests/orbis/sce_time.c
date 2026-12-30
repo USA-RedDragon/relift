@@ -558,6 +558,11 @@ int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k)
         return -RL_ORBIS_EINVAL;
     if (req[0] < 0 || (!req[0] && !req[1]))
         return 0;
+    return rl_orbis_nanosleep_request(k, req);
+}
+
+int64_t rl_orbis_nanosleep_request(rl_orbis_call *k, const int64_t req[2])
+{
     const uint64_t max_slice = (UINT32_MAX - UINT64_C(1)) * (NS_PER_S / 1000);
     const int64_t secs = req[0] > INT32_MAX / 2 ? INT32_MAX / 2 : req[0];
     const int64_t excess = req[0] - secs;

@@ -23398,6 +23398,40 @@ TEST(orbis_offline_net_errno_is_isolated_between_guest_threads)
     CHECK_EQ(value, marker);
 }
 
+TEST(orbis_wait_posix_nanosleep_guest_interrupt)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch(), req = s + 64, rem = s + 96, worker = s + 128;
+    const uint64_t act[4] = { CODE + 0x300, 2, 0, 0 };
+    const uint64_t delay[2] = { 0, 250000000 };
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 30, s, 0), 0);
+    CHECK(rl_orbis_write(req, delay, sizeof delay));
+    g_handler_hits = 0;
+    atomic_store(&g_signal_wait_entering, false);
+    CHECK_EQ(H6("scePthreadCreate", worker, 0, CODE + 0x3f8, 30, 0, 0), 0);
+    atomic_store(&g_signal_wait_entering, true);
+    uint64_t slept = H2("nanosleep", req, rem);
+    int err = rl_orbis_errno();
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(worker), worker + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 0);
+    CHECK_EQ(slept, UINT64_MAX);
+    CHECK_EQ(err, RL_ORBIS_EINTR);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 30);
+    CHECK_EQ(rl_orbis_ld64(rem), 0);
+    CHECK(rl_orbis_ld64(rem + 8) > 0 && rl_orbis_ld64(rem + 8) <= delay[1]);
+    const uint64_t long_delay[2] = { UINT64_MAX / 1000000000, UINT64_MAX % 1000000000 + 1 };
+    CHECK(rl_orbis_write(req, long_delay, sizeof long_delay));
+    CHECK_EQ(rl_orbis_signal_post(rl_orbis_self(), 30, true), 0);
+    CHECK_EQ(H2("_nanosleep", req, rem), UINT64_MAX);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINTR);
+    CHECK_EQ(g_handler_hits, 2);
+    CHECK(rl_orbis_ld64(rem) >= long_delay[0] - 1);
+    CHECK(rl_orbis_ld64(rem + 8) < 1000000000);
+}
+
 TEST(orbis_time_poll_sleep_and_sysconf)
 {
     g_c = boot(NULL);
