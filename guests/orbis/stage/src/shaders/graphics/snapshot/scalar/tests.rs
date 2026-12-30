@@ -1,12 +1,11 @@
 use super::*;
 use relift_gpu_amdgpu::{Decode, Isa};
 use std::fs;
-use std::process::Command;
 
 fn state() -> State {
     let mut state = State([Source::default(); 108]);
-    for r in 0..6 {
-        state.0[r].id = r as u32 + 1;
+    for (r, source) in state.0.iter_mut().take(6).enumerate() {
+        source.id = r as u32 + 1;
     }
     state
 }
@@ -106,8 +105,8 @@ fn compiled_scalar_vectors() {
     fs::create_dir(&dir).unwrap();
     let source = dir.join("scalar.c");
     let exe = dir.join("scalar");
-    fs::write(&source, code).unwrap();
-    let build = Command::new("cc")
+    relift_cache::write_if_changed(&source, code.as_bytes()).unwrap();
+    let build = relift_proc::command("cc")
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror"])
         .arg(&source)
         .arg("-o")
@@ -117,7 +116,7 @@ fn compiled_scalar_vectors() {
     let run = build
         .status
         .success()
-        .then(|| Command::new(&exe).output().unwrap());
+        .then(|| relift_proc::command(&exe).output().unwrap());
     fs::remove_dir_all(dir).unwrap();
     assert!(
         build.status.success(),
