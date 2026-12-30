@@ -207,6 +207,39 @@ fn ngg_loaded_loops_preserve_only_live_compare_results() {
 }
 
 #[test]
+fn ngg_loaded_loops_sdwa_carry_selects_vcc_or_sdst() {
+    use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
+    let mut code = CODE.to_vec();
+    code.splice(
+        0..0,
+        [
+            0x50140ef9, 0x06061401, 0xbf8c0000, 0xf4080105, 0xfa000020, 0xbf8c0000,
+        ],
+    );
+    for (sd, dst, accepted) in [
+        (0, 20, true),
+        (0, 10, true),
+        (1, 10, false),
+        (1, 20, true),
+        (1, 21, false),
+        (1, 125, false),
+    ] {
+        code[1] = 0x06060001 | sd << 15 | dst << 8;
+        let g = graph(&code);
+        let i = &g.nodes[0].inst;
+        assert_eq!(i.encoding().name, "VOP2_VOP_SDWA_SDST_ENC");
+        assert_eq!(i.field("SD"), Some(sd));
+        assert_eq!(i.field("SDST"), Some(dst));
+        let sources = snapshot_sources(&g, 10);
+        if accepted {
+            assert_eq!(sources.unwrap().1.len(), 1);
+        } else {
+            assert_eq!(sources.unwrap_err(), "descriptor not loaded from user root");
+        }
+    }
+}
+
+#[test]
 fn ngg_loaded_loops_second_root_requires_both_entry_words() {
     use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
     let mut code = CODE.to_vec();

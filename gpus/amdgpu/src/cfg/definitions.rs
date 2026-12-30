@@ -381,14 +381,18 @@ pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
             _ => unknown,
         };
     }
-    if i.isa == Isa::Ps5
-        && i.name() == "V_ADD_CO_CI_U32"
-        && matches!(
-            i.encoding().name,
-            "VOP3_SDST_ENC" | "VOP3_SDST_ENC_INST_LITERAL"
-        )
-    {
-        return match (i.field("SDST"), wave) {
+    if i.isa == Isa::Ps5 && i.name() == "V_ADD_CO_CI_U32" {
+        let dst = match i.encoding().name {
+            "ENC_VOP2" | "VOP2_INST_LITERAL" | "VOP2_VOP_DPP8" | "VOP2_VOP_DPP16" => Some(106),
+            "VOP2_VOP_SDWA_SDST_ENC" => match i.field("SD") {
+                Some(0) => Some(106),
+                Some(1) => i.field("SDST"),
+                _ => None,
+            },
+            "VOP3_SDST_ENC" | "VOP3_SDST_ENC_INST_LITERAL" => i.field("SDST"),
+            _ => return unknown,
+        };
+        return match (dst, wave) {
             (Some(d @ 0..=106), WaveSize::Wave32) => (1 << d, false),
             (Some(d @ 0..=106), WaveSize::Wave64) if d.is_multiple_of(2) => (3 << d, false),
             _ => unknown,

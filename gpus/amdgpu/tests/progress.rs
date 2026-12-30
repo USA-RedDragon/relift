@@ -112,6 +112,51 @@ fn explicit_carry_respects_wave_width_and_counter() {
 }
 
 #[test]
+fn sdwa_carry_preserves_the_counter_only_when_disjoint() {
+    let mut words = [
+        0xbe88_03c4,
+        0x5014_0ef9,
+        0x0606_0801,
+        0xbf0a_0608,
+        0x3606_0cfd,
+        0x7daa_0680,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fff8,
+        0xbf81_0000,
+    ];
+    for (control, narrow, wide) in [
+        (0x0606_0801, true, true),
+        (0x0606_8801, false, false),
+        (0x0606_9501, true, false),
+        (0x0606_9401, true, true),
+        (0x0606_fd01, false, false),
+    ] {
+        words[2] = control;
+        let g = graph(&words);
+        assert_eq!(prove(&g, WaveSize::Wave32).is_ok(), narrow);
+        assert_eq!(prove(&g, WaveSize::Wave64).is_ok(), wide);
+    }
+    for carry in [
+        &[0x5014_0f02][..],
+        &[0x5014_0eff, 0x1234_5678],
+        &[0x5014_0ee9, 0xfac6_8801],
+        &[0x5014_0efa, 0xff00_e401],
+    ] {
+        let mut plain = words.to_vec();
+        if carry.len() == 1 {
+            plain[8] = 0xbf82_fff9;
+        }
+        plain.splice(1..3, carry.iter().copied());
+        let g = graph(&plain);
+        assert_eq!(g.nodes[1].inst.name(), "V_ADD_CO_CI_U32");
+        for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+            assert_eq!(prove(&g, wave).unwrap()[&1], Bound::Constant(4));
+        }
+    }
+}
+
+#[test]
 fn sdwa_select_preserves_scalar_gate() {
     let mut words = [
         0xbe88_03c4,
