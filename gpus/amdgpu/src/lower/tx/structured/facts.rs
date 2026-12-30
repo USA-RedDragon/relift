@@ -105,9 +105,18 @@ impl Facts {
         Ok(())
     }
 
-    fn copy_mask(&mut self, d: u32, s: u32, options: &Options) -> Res<()> {
+    /// The projected entry save may end user-word lifetimes. Kill every
+    /// scalar bit in the mask here: source() then rejects reads as data,
+    /// including SMEM roots and offsets, on either arm or the next turn.
+    /// Never straddle the independent launch-primitive word.
+    fn copy_mask(&mut self, d: u32, s: u32, options: &Options, projected: bool) -> Res<()> {
         let width = MaskWidth::from_wide(options.wave64);
-        if d < options.user_sgprs
+        let user_save = projected
+            && s == 126
+            && self.full
+            && options.combined_sampler
+            && (width.bits << d) >> options.user_sgprs == 0;
+        if d < options.user_sgprs && !user_save
             || d == options.user_sgprs && !options.combined_sampler
             || self.pending & (width.bits << d) != 0
             || d != 126 && !width.valid(d)
@@ -200,7 +209,7 @@ impl Facts {
         Ok(())
     }
 
-    fn step(&mut self, i: &Inst, options: &Options, frozen: bool) -> Res<()> {
+    fn step(&mut self, i: &Inst, options: &Options, frozen: bool, projected: bool) -> Res<()> {
         let name = i.name();
         let w = i.raw[0];
         let d = w >> 16 & 127;
@@ -295,7 +304,7 @@ impl Facts {
             n if options.combined_sampler && n == width.wqm => self.scc = false,
             n if options.combined_sampler && n == width.saveexec => {
                 self.scc = false;
-                self.copy_mask(d, 126, options)?;
+                self.copy_mask(d, 126, options, false)?;
                 if w & 255 == 106 {
                     if self.masks & (1 << 106) == 0 {
                         return Err(stop("undefined SAVEEXEC VCC"));
@@ -435,7 +444,7 @@ impl Facts {
             n if n == width.mov
                 && (options.wave64 || options.combined_sampler && (d == 126 || w & 255 == 126)) =>
             {
-                self.copy_mask(d, w & 255, options)?;
+                self.copy_mask(d, w & 255, options, projected)?;
             }
             "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
                 if d > 105
@@ -677,7 +686,12 @@ pub(super) fn prove(
             }
             state.scc &= !step.changes_scc;
         } else {
-            state.step(&node.inst, options, frozen)?;
+            state.step(
+                &node.inst,
+                options,
+                frozen,
+                coverage.is_some_and(|c| c.projected(n)),
+            )?;
         }
         for to in node.flow.successors() {
             let mut state = state;
