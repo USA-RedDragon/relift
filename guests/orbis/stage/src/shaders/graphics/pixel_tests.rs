@@ -3,6 +3,7 @@ use super::Catalog;
 mod arithmetic_tests;
 mod multiplier_tests;
 mod ordinary_mixed;
+mod position_quad;
 mod shifted;
 
 #[test]

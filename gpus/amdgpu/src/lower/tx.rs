@@ -1272,7 +1272,7 @@ impl Tx {
     }
 
     /// Vulkan Quad Scope and FragCoord, RDNA 2 DPP_QUAD_PERM.
-    fn check_quad_layout(&mut self, permutation: bool) -> u32 {
+    fn check_quad_layout(&mut self, permutation: bool, position: bool) -> u32 {
         let mut lane = self.cu(0);
         let f = self.m.t_f32();
         let xyzw = self.m.t_vec(f, 4);
@@ -1283,6 +1283,11 @@ impl Tx {
             let idx = self.cu(axis);
             let component = self.m.emit(op::ACCESS_CHAIN, ptr, &[coord, idx]);
             let pos = self.m.emit(op::LOAD, f, &[component]);
+            if position {
+                let bits = self.u(pos);
+                let zero = self.cu(0);
+                self.set_vreg(2 + axis, zero, bits);
+            }
             let floor = self.ext(f, relift_gpu_nv::spirv::glsl::FLOOR, &[pos]);
             let pixel = self.m.emit(op::CONVERT_F_TO_S, self.i32t, &[floor]);
             let pixel = self.m.bitcast(self.u32t, pixel);
@@ -1824,6 +1829,9 @@ impl Tx {
                 let x = self.m.emit(op::LOAD, f, &[x]);
                 let x = self.u(x);
                 self.set_vreg(0, zero, x);
+                Ok(())
+            }
+            Stage::Pixel if self.quad && o.ps_input_addr == 0x302 && !self.combined_sampler => {
                 Ok(())
             }
             Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
@@ -2491,16 +2499,24 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         && !o.known_answer
         && !point
         && p.iter().any(|i| i.encoding().name.ends_with("DPP16"));
+    let position_quad = quad && !joined && o.ps_input_addr == 0x302 && o.color_format == 4;
     if quad && !joined {
         if p.iter().any(|i| i.isa != crate::Isa::Ps5)
-            || (o.user_sgprs, o.ps_input_addr, o.color_format, o.float_mode) != (4, 2, 9, 0xc0)
+            || o.user_sgprs != 4
+            || o.float_mode != 0xc0
+            || (!position_quad && (o.ps_input_addr, o.color_format) != (2, 9))
             || o.ieee
             || o.native_f32_flush
             || o.combined_sampler
         {
             return form("pixel quad launch");
         }
-        let clamp = super::prove_quad(p).map_err(LowerError::Unsupported)?;
+        let clamp = if position_quad {
+            super::prove_position_quad(p)
+        } else {
+            super::prove_quad(p)
+        }
+        .map_err(LowerError::Unsupported)?;
         if clamp != o.dx10_clamp.is_some() {
             return form("pixel DX10_CLAMP key");
         }
@@ -2845,7 +2861,10 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
             t.set_sreg(107, value);
         }
         if quad {
-            quad_lane = t.check_quad_layout(!joined && p.iter().any(super::quad_permutation));
+            quad_lane = t.check_quad_layout(
+                !joined && p.iter().any(super::quad_permutation),
+                position_quad,
+            );
         }
     }
     let mut fixed = None;

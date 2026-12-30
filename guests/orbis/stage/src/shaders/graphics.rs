@@ -1471,7 +1471,12 @@ impl Catalog {
         {
             return Err("PS interpolation count".into());
         }
-        if requirements & (2048 | 65536) != 0 && (ctx[&0x1b6] != 1 || ctx[&0x1b8] != 0) {
+        let position_quad = requirements & (1 | 2048) == (1 | 2048);
+        if position_quad {
+            if ctx[&0x1b6] != 0 || ctx[&0x1b8] & !(1 << 24) != 0 {
+                return Err("pixel position quad raster state".into());
+            }
+        } else if requirements & (2048 | 65536) != 0 && (ctx[&0x1b6] != 1 || ctx[&0x1b8] != 0) {
             return Err("pixel quad raster state".into());
         }
         let resolved = if requirements == 19 && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
@@ -1502,7 +1507,7 @@ impl Catalog {
                 users,
                 if extended {
                     2
-                } else if sample.is_some() || persp {
+                } else if sample.is_some() || persp || position_quad {
                     inputs
                 } else {
                     0
@@ -1520,7 +1525,7 @@ impl Catalog {
                     .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
             let spv = if mixed {
                 relift_gpu_amdgpu::lower::lower_mixed_center(&program, &options, flat_params)
-            } else if requirements & 3 == 1 {
+            } else if !position_quad && requirements & 3 == 1 {
                 if ena != inputs || ctx[&0x1b8] & !(1 << 24) != 0 {
                     return Err("pixel position branch raster inputs".into());
                 }

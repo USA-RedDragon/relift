@@ -661,6 +661,14 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "pixel discard exact launch");
             single_sample_state(p, pair, true);
             ps = RL_ORBIS_PS_NO_LIVE_INPUTS | (ps & RL_ORBIS_PS_MRT);
+        } else if ((ps & ~RL_ORBIS_PS_DX10_CLAMP) == (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_POSITION_XY)) {
+            const rl_orbis_graphics *v = pair->pixel;
+            if (param || v->ps_input_addr != 0x302 || v->user_sgprs != 4 || v->color_format != 4 ||
+                v->wave_size != 64 || (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+                rl_orbis_pm4_reg(p, 0xA1B6) || (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
+                issue(pair, "position quad requirements");
+            single_sample_state(p, pair, false);
+            ps = 0;
         } else if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
             bool joined = discard || (ps & RL_ORBIS_PS_GUARDED_JOIN);

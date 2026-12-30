@@ -3014,6 +3014,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         req = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
     req &= ~(RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_MULTIPLIER);
+    bool position_quad = quad && req == RL_ORBIS_PS_POSITION_XY;
     bool indirect = (req & RL_ORBIS_PS_INDIRECT) != 0;
     bool inline_sampler = (req & RL_ORBIS_PS_INLINE_SAMPLER) != 0;
     if (inline_sampler)
@@ -3066,7 +3067,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     (!(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot || discard_grad ? 9u : 4u))))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
-    if (pair->pixel && !sampled && !param && !position &&
+    if (pair->pixel && !sampled && !param && !position && !position_quad &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
         rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
                                  pair->pixel->ps_input_addr, pair->pixel->requirements);
@@ -3235,7 +3236,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         if (stop)
             return rl_orbis_pm4_fail(p, k, "%s", stop);
     }
-    if ((req & RL_ORBIS_PS_PERSP_PARAM0) && !perspective)
+    if (((req & RL_ORBIS_PS_PERSP_PARAM0) || position_quad) && !perspective)
         return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
     if (quad) {
         const char *stop = rl_orbis_quad_stop(quad_control, maximal_reconvergence, fragment_quad);

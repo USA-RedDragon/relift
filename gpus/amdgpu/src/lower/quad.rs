@@ -89,6 +89,7 @@ impl Tx {
 enum Value {
     Undefined,
     First(u32),
+    Packed,
     Ready,
 }
 
@@ -97,6 +98,7 @@ impl Value {
         match self {
             Self::Undefined => Err("pixel undefined VGPR on incoming edge".into()),
             Self::First(_) => Err("pixel incomplete interpolation".into()),
+            Self::Packed => Err("pixel position quad reads packed data".into()),
             Self::Ready => Ok(()),
         }
     }
@@ -195,6 +197,14 @@ pub fn quad_permutation(i: &Inst) -> bool {
 
 /// RDNA 2 S_WQM_B64, DPP_QUAD_PERM and Vulkan fragment derivative groups.
 pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
+    prove(program, false)
+}
+
+pub fn prove_position_quad(program: &[Inst]) -> Result<bool, String> {
+    prove(program, true)
+}
+
+fn prove(program: &[Inst], position: bool) -> Result<bool, String> {
     if program.iter().any(quad_permutation)
         && program.iter().any(|i| {
             !matches!(
@@ -215,6 +225,9 @@ pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
     }
     let mut clamp = false;
     let mut values = [Value::Undefined; 256];
+    if position {
+        values[2..4].fill(Value::Ready);
+    }
     let mut masks = Masks::default();
     let mut saved = None;
     let mut whole = false;
@@ -244,7 +257,7 @@ pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
                 restored = true;
             }
             "S_MOV_B64" => return Err("pixel quad EXEC restore".into()),
-            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if !position => {
                 if !whole {
                     return Err("pixel inactive quad source".into());
                 }
@@ -309,7 +322,22 @@ pub fn prove_quad(program: &[Inst]) -> Result<bool, String> {
                 values[d] = Value::Ready;
                 broadcast = true;
             }
-            "EXP" if w == 0xf800180f && broadcast => {
+            "V_CVT_PKRTZ_F16_F32"
+                if position && restored && i.encoding().name == "ENC_VOP2" && w & 256 != 0 =>
+            {
+                values[(w & 255) as usize].require()?;
+                values[(w >> 9 & 255) as usize].require()?;
+                values[(w >> 17 & 255) as usize] = Value::Packed;
+            }
+            "EXP" if position && w == 0xf8001c0f && restored && broadcast => {
+                for v in &i.raw[1].to_le_bytes()[..2] {
+                    if !matches!(values[usize::from(*v)], Value::Packed) {
+                        return Err("pixel position quad requires packed pairs".into());
+                    }
+                }
+                exported = true;
+            }
+            "EXP" if !position && w == 0xf800180f && broadcast => {
                 if !restored {
                     return Err("pixel quad export without EXEC restore".into());
                 }
