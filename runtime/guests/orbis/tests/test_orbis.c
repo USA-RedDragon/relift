@@ -1765,7 +1765,9 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT, SUBMIT_NGG_POSITION };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT, SUBMIT_NGG_POSITION, SUBMIT_GUARDED_CENTER_FORMAT };
+
+static const unsigned center_format_targets[] = { 0x1000, 0x3000, 0x4000, 0x5000, 0x7000 };
 
 static double quad_value(int x, int y, bool reverse)
 {
@@ -1862,6 +1864,25 @@ static void ngg_clip_fixture_stop(const char *kind, const char *text)
         if (color[i] != 0x5a || depth[i] != 0x6b)
             return;
     fprintf(stderr, "NGG POS1 capability stop with unchanged color, depth and fence\n");
+}
+
+static void center_format_stop(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-pm4") || !strstr(text, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") || rl_orbis_ld64(FENCE))
+        return;
+    const rlvk_dev *dev = rl_vkdev();
+    for (uint32_t i = 0; i < dev->ndevice_exts; ++i)
+        if (!strcmp(dev->device_exts[i], "VK_KHR_fragment_shader_barycentric"))
+            return;
+    uint32_t color[1024];
+    for (unsigned i = 0; i < sizeof center_format_targets / sizeof *center_format_targets; i++) {
+        if (!rl_orbis_read(DATA + center_format_targets[i], color, sizeof color))
+            return;
+        for (unsigned j = 0; j < sizeof color / sizeof *color; j++)
+            if (color[j] != 0x55555555u + i)
+                return;
+    }
+    fprintf(stderr, "center format: named device refusal; five targets and fence unchanged on %s\n", rl_vkdev()->name);
 }
 
 static void anisotropy_fixture_stop(const char *kind, const char *text)
@@ -2039,6 +2060,12 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     const char *perspective_test = perspective_fixture(submit_kind);
     if (perspective_test)
         rl_orbis_set_stop_hook(perspective_fixture_stop);
+    if (submit_kind == SUBMIT_GUARDED_CENTER_FORMAT) {
+        rl_orbis_set_stop_hook(center_format_stop);
+        for (unsigned i = 0; i < sizeof center_format_targets / sizeof *center_format_targets; i++)
+            for (unsigned off = 0; off < 4096; off += 4)
+                rl_st32(mem, DATA + center_format_targets[i] + off, 0x55555555u + i);
+    }
     if ((submit_kind >= 31 && submit_kind <= 34) || perspective_test || submit_kind == SUBMIT_INDEXED_MATRIX)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
@@ -2070,6 +2097,19 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 if (slice && (rl_ld32(mem, DATA + 0x4000 + off) || rl_ld32(mem, DATA + (slice == 1 ? 0x6000 : 0x5000) + off)))
                     done = false;
                 unsigned kind = rl_ld32(mem, DATA + 0x4C);
+                if (kind == SUBMIT_GUARDED_CENTER_FORMAT) {
+                    unsigned u = 16 * (2 * x + 1) / (128 - (2 * x + 1));
+                    unsigned channel = rl_ld32(mem, DATA + 0x68) ? 128 : u * 32;
+                    for (unsigned i = 0; i < sizeof center_format_targets / sizeof *center_format_targets; i++) {
+                        uint32_t want = x < 16 ? channel * 0x01010101u : 0x55555555u + i;
+                        uint32_t got = rl_ld32(mem, DATA + center_format_targets[i] + off);
+                        if (got != want && done) {
+                            fprintf(stderr, "center format MRT%u %u,%u: %08x != %08x\n", i, x, y, got, want);
+                            done = false;
+                        }
+                    }
+                    continue;
+                }
                 if (kind == SUBMIT_MIXED_MRT) {
                     uint32_t want[] = { x < 32 ? (x & 1 ? 0x3C003400u : 0x38003C00u) : 0,
                                         x < 16 ? 0x3C003400u : 0, x < 16 ? 0x3E800000u : 0 };
@@ -5669,6 +5709,7 @@ enum graphics_feature {
     GFX_QUADS,
     GFX_EXPORTS,
     GFX_GUARDED,
+    GFX_GUARDED_CENTER_FORMAT,
     GFX_WALK_CLEAR,
     GFX_WALK_SET,
     GFX_WALK_USER_SGPRS,
@@ -7676,6 +7717,7 @@ static void submit_graphics(enum graphics_feature feature)
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
     bool wide_walk = feature == GFX_WALK_USER_SGPRS;
     bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET || wide_walk;
+    bool center_format = feature == GFX_GUARDED_CENTER_FORMAT;
     if (feature == GFX_PROJECTED_SAMPLE) {
 #include "projected_sample.inc"
         center[1] = ProjectedSample[0];
@@ -8122,7 +8164,7 @@ static void submit_graphics(enum graphics_feature feature)
     stages[1].spv_bytes = sizeof Filtered;
     stages[1].requirements |= RL_ORBIS_PS_COMBINED_SAMPLER;
     image[0x5C] = 1;
-    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || feature == GFX_SAMPLED_DCC || feature == GFX_ANISOTROPY || walk) {
+    if (feature == GFX_GUARDED || feature == GFX_INDIRECT || feature == GFX_SAMPLED_DCC || feature == GFX_ANISOTROPY || walk || center_format) {
         stages[1].requirements |= RL_ORBIS_PS_INDIRECT;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "missing indirect descriptor metadata"));
         rl_orbis_indirect paths[2] = { {
@@ -8287,7 +8329,7 @@ static void submit_graphics(enum graphics_feature feature)
             CHECK(strstr(out, "anisotropic sampler requires native implicit sampling"));
             return;
         }
-        if (feature == GFX_GUARDED || walk) {
+        if (feature == GFX_GUARDED || walk || center_format) {
 #include "join_spv.inc"
             rl_orbis_graphics joined[] = { JoinRows[0], center[0] };
             joined[1].spv = WeightedVertex;
@@ -8309,6 +8351,63 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(stream + 36, setup, sizeof setup);
             memcpy(stream + 36 + sizeof setup, commands + prefix, 44);
             memcpy(image + 0x6820, sample + 18, 16);
+            if (center_format) {
+#define ps_code0 CenterFormatCode
+#define ps_spv0 CenterFormatModule
+#define graphics CenterFormatRows
+#define indirect CenterFormatProofs
+#include "guarded_center_format.inc"
+#undef indirect
+#undef graphics
+#undef ps_spv0
+#undef ps_code0
+                joined[0] = CenterFormatRows[0];
+                proof = CenterFormatProofs[0];
+                memcpy(image + (SHADER - DATA) + 0x200, joined[0].code, joined[0].code_bytes);
+                setup[14] = 4;
+                setup[21] = joined[0].color_format;
+                uint32_t targets[64] = { 0xC0026900, 0x8E, 0xFFFFF, 0xFFFFF };
+                unsigned at = 4;
+                for (unsigned i = 1; i < sizeof center_format_targets / sizeof *center_format_targets; i++) {
+                    uint32_t reg = 0x318 + 15 * i;
+                    uint32_t target[] = { 0xC0016900, reg, (DATA + center_format_targets[i]) >> 8,
+                        0xC0016900, reg + 4, 10 << 2, 0xC0016900, 0x3B0 + i, (15 << 14) | 15,
+                        0xC0016900, 0x3B8 + i, 1 << 24 };
+                    memcpy(targets + at, target, sizeof target);
+                    at += sizeof target / 4;
+                }
+                joined_count += at;
+                memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+                uint8_t *next = stream + 36 + sizeof setup;
+                memcpy(next, targets, at * 4);
+                memcpy(next + at * 4, commands + prefix, 44);
+                image[0x4C] = SUBMIT_GUARDED_CENTER_FORMAT;
+                for (unsigned bypass = 0; bypass < 2; bypass++) {
+                    image[0x68] = bypass;
+                    setup[26] = bypass ? 0xF0000000 : DATA + 0x6000;
+                    setup[28] = bypass ? 0 : 17;
+                    memcpy(stream + 36, setup, sizeof setup);
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    fprintf(stderr, "%s", out);
+                    if (rc == 33)
+                        fprintf(stderr, "center format: exact pixels and padding on five targets, bypass=%u\n", bypass);
+                    else
+                        CHECK(rc == 70 && strstr(out, "center format: named device refusal; five targets and fence unchanged"));
+                }
+                setup[14] = 3;
+                memcpy(stream + 36, setup, sizeof setup);
+                CHECK(in_child(run_it, &a, out, sizeof out) == 70 && strstr(out, "SPI_PS_IN_CONTROL"));
+                setup[14] = 4;
+                setup[11] = 1;
+                memcpy(stream + 36, setup, sizeof setup);
+                CHECK(in_child(run_it, &a, out, sizeof out) == 70 && strstr(out, "SPI_PS_INPUT_CNTL_0"));
+                setup[11] = 0;
+                memcpy(stream + 36, setup, sizeof setup);
+                targets[3] ^= 1u << 16;
+                memcpy(next, targets, at * 4);
+                CHECK(in_child(run_it, &a, out, sizeof out) == 70 && strstr(out, "CB_SHADER_MASK"));
+                return;
+            }
             if (walk) {
                 unsigned clamp = feature == GFX_WALK_SET;
                 uint32_t bary[] = { 0xC0016900, 0x1B8, 1u << 24 };
@@ -9772,6 +9871,11 @@ TEST(orbis_gfx10_submit_graphics_walk_set)
 TEST(orbis_gfx10_submit_graphics_guarded)
 {
     submit_graphics(GFX_GUARDED);
+}
+
+TEST(orbis_gfx10_submit_graphics_guarded_center_format)
+{
+    submit_graphics(GFX_GUARDED_CENTER_FORMAT);
 }
 
 TEST(orbis_gfx10_submit_graphics_indirect)

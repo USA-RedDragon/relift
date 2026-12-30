@@ -1649,14 +1649,26 @@ impl Catalog {
                         users,
                         (2..=32).contains(&users),
                     ),
-                    ("SPI_SHADER_COL_FORMAT", colour, colour == 4),
+                    (
+                        "SPI_SHADER_COL_FORMAT",
+                        colour,
+                        pixel::joined_format(colour),
+                    ),
                     ("SPI_SHADER_PGM_RSRC1_PS.MODE", mode, mode == 0xc0000),
-                    ("SPI_PS_IN_CONTROL", ctx[&0x1b6], ctx[&0x1b6] == 1),
+                    (
+                        "SPI_PS_IN_CONTROL",
+                        ctx[&0x1b6],
+                        (1..=31).contains(&ctx[&0x1b6]),
+                    ),
+                    ("SPI_PS_INPUT_ADDR", inputs, inputs == 2 && ena == 2),
                     ("flat_interpolation_present", u32::from(flat), !flat),
                 ] {
                     if !valid {
                         return Err(format!("pixel guarded center launch {field}={value:#x}"));
                     }
+                }
+                if (colour != 4 || declared != 1) && ctx[&0x1b8] & !(1 << 24) != 0 {
+                    return Err("pixel guarded center barycentric controls".into());
                 }
                 Some(indirect::joined(&program, users)?)
             } else {
@@ -1720,8 +1732,14 @@ impl Catalog {
             flags | (declared << 19)
         } else if multiplier.is_some() {
             256 | 128 | 262144 | 8192
+        } else if let Some((_, body)) = &joined {
+            if pixel::prove(body, users, colour, true)? != 256 {
+                return Err("pixel guarded center parameter".into());
+            }
+            let params = if declared > 1 { declared << 19 } else { 0 };
+            256 | 2 | 16 | 4096 | params | if colour > 15 { 512 } else { 0 }
         } else if extended {
-            if joined.is_some() || ctx[&0x1b8] & !(1 << 24) != 0 {
+            if ctx[&0x1b8] & !(1 << 24) != 0 {
                 return Err("PS extended center launch".into());
             }
             let flags = perspective(&program, users, colour, mode).or_else(|reason| {
@@ -1741,11 +1759,6 @@ impl Catalog {
                 return Err("PS interpolation count".into());
             }
             flags | (declared << 19)
-        } else if let Some((_, body)) = &joined {
-            if pixel::prove(body, users, colour, true)? != 256 {
-                return Err("pixel guarded center parameter".into());
-            }
-            256 | 2 | 16 | 4096
         } else if persp {
             perspective(&program, users, colour, mode).or_else(|reason| {
                 if ctx[&0x1b6] & !0x8000 != 1 {
@@ -1790,6 +1803,7 @@ impl Catalog {
         let second = requirements & 0x20000 != 0;
         if !arithmetic
             && !mixed
+            && joined.is_none()
             && !extended
             && (flat || persp)
             && (requirements >> 24 != 0

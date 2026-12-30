@@ -322,7 +322,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
                             ((v->ps_input_addr != inputs) << 3) | ((v->color_format != color) << 4);
-        if (ps && (v->requirements & RL_ORBIS_PS_GUARDED_JOIN) && (v->requirements & RL_ORBIS_PS_QUAD_CONTROL)) {
+        if (ps && (v->requirements & RL_ORBIS_PS_GUARDED_JOIN)) {
             unsigned declared = (v->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & 63) != (declared ? declared : 1u))
                 mismatch |= 32;
@@ -958,16 +958,24 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         }
         if (ps & RL_ORBIS_PS_GUARDED_JOIN) {
             const rl_orbis_graphics *v = pair->pixel;
-            if (ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
-                       RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT) ||
+            uint32_t format = v->color_format;
+            bool mrt = format > 15;
+            while (format > 15 && ((format & 15) == 4 || (format & 15) == 1))
+                format >>= 4;
+            if (format != 4 && format != 1)
+                issue(pair, "guarded perspective SPI_SHADER_COL_FORMAT");
+            if ((declared || v->color_format != 4) && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
+                issue(pair, "guarded perspective SPI_BARYC_CNTL");
+            if (v->ps_input_addr != 2 || rl_orbis_pm4_reg(p, 0xA1B3) != 2)
+                issue(pair, "guarded perspective SPI_PS_INPUT_ADDR or ENA");
+            if (declared == 1 || ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
+                       RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT | (declared << 19) | (mrt ? RL_ORBIS_PS_MRT : 0)) ||
                 gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0) || !param)
                 issue(pair, "guarded perspective requirements");
             if (v->user_sgprs < 2)
                 issue(pair, "guarded perspective USER_SGPR");
             if (v->wave_size != 64 || v->rsrc1_mode != 0xC0000)
                 issue(pair, "guarded perspective wave or RSRC1_MODE");
-            if (v->color_format != 4)
-                issue(pair, "guarded perspective SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }
         if (ps & RL_ORBIS_PS_MRT) {

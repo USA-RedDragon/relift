@@ -630,6 +630,13 @@ pub(super) fn prove_sampler_inputs(
     Err("pixel inline sampler missing export".into())
 }
 
+pub(super) fn joined_format(mut colour: u32) -> bool {
+    while colour > 15 && matches!(colour & 15, 1 | 4) {
+        colour >>= 4;
+    }
+    matches!(colour, 1 | 4)
+}
+
 pub(super) fn prove(
     program: &[Inst],
     users: u32,
@@ -685,6 +692,18 @@ fn prove_edges(
 ) -> Result<u32, String> {
     let mut pending = 0u128;
     let looping = program.iter().any(super::backward);
+    let mrt = guarded && colour > 15;
+    if mrt {
+        let (end, body) = program.split_last().ok_or("pixel missing end")?;
+        if end.name() != "S_ENDPGM" {
+            return Err("pixel missing end".into());
+        }
+        let first = body
+            .iter()
+            .position(|i| i.name() == "EXP")
+            .unwrap_or(body.len());
+        mrt_exports(&body[first..], colour)?;
+    }
     let size = guarded && relift_gpu_amdgpu::lower::prove_size(program)?;
     let mut dimensions = 0;
     let mut offset = 0;
@@ -873,13 +892,25 @@ fn prove_edges(
                 edge(program.len() - 1, state)?;
                 continue;
             }
-            "EXP" if colour == 4 && i.raw[0] == 0xf8001c0f => {
-                for reg in &i.raw[1].to_le_bytes()[..2] {
+            "EXP" if guarded && colour == 1 => {
+                if i.raw[0] != 0xf8001801 {
+                    return Err("pixel requires MRT0 R32 DONE VM".into());
+                }
+                state.require(i.raw[1] & 255)?;
+                state.exported = true;
+            }
+            "EXP" if mrt && i.field("COMPR") == Some(0) => {
+                state.require(i.raw[1] & 255)?;
+                state.exported = i.field("DONE") == Some(1);
+            }
+            "EXP" if mrt || colour == 4 && i.raw[0] == 0xf8001c0f => {
+                let pairs = if i.raw[0] & 15 == 3 { 1 } else { 2 };
+                for reg in &i.raw[1].to_le_bytes()[..pairs] {
                     if state.require(u32::from(*reg))? != Value::Packed {
                         return Err("pixel export requires PKRTZ pairs".into());
                     }
                 }
-                state.exported = true;
+                state.exported = i.field("DONE") == Some(1);
             }
             "EXP" if colour == 4 => return Err("pixel requires packed MRT0 FP16 DONE VM".into()),
             "EXP" if i.raw[0] == 0xf800180f => {

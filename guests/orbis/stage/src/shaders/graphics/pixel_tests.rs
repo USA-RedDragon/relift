@@ -4214,6 +4214,89 @@ fn guarded_center_refuses_reads_outside_declared_user_sgprs() {
     );
 }
 
+fn guarded_center_five_exports() -> Vec<u32> {
+    let mut words = CENTER_SAMPLE[..24].to_vec();
+    for target in 0..5 {
+        let flags = (u32::from(target == 0) << 12) | (u32::from(target == 4) << 11);
+        words.extend([0xf800040f | flags | (target << 4), 0xffff0404]);
+    }
+    words.push(0xbf810000);
+    words
+}
+
+#[test]
+fn guarded_center_format_largest() {
+    let words = guarded_center_five_exports();
+    let rows = catalog_inputs(&words, 0x44444, [2, 2, 6, 0xc0000, 0, 4]).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 5394 | 512 | (4 << 19));
+    assert!(key.indirect.is_some());
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../runtime/guests/orbis/tests/guarded_center_format.inc");
+    if std::env::var_os("RELIFT_REGENERATE_CENTER_FORMAT").is_some() {
+        relift_cache::write_if_changed(&fixture, text.as_bytes()).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(fixture).unwrap(), text);
+}
+
+#[test]
+fn guarded_center_format_uses_only_live_channels() {
+    for count in [2, 3, 4, 5, 7, 9, 12, 31] {
+        let fields = [2, 2, 6, 0xc0000, 1 << 24, count];
+        let single = catalog_inputs(&CENTER_SAMPLE, 4, fields).unwrap();
+        let key = single.entries.keys().next().unwrap();
+        assert_eq!(key.requirements, 5394 | (count << 19));
+        let mut mixed = CENTER_SAMPLE[..24].to_vec();
+        mixed.extend([0xf8001403, 0xfffffe04, 0xf8000811, 8, 0xbf810000]);
+        let rows = catalog_inputs(&mixed, 0x14, fields).unwrap();
+        assert_eq!(rows.shader_masks[&mixed], 0x13);
+        mixed[27] = 5;
+        assert!(catalog_inputs(&mixed, 0x14, fields).is_err());
+        assert!(catalog_inputs(&CENTER_SAMPLE, 0x14, fields).is_err());
+        let mut red = CENTER_SAMPLE;
+        red[24] = 0xf8001801;
+        red[25] = 8;
+        catalog_inputs(&red, 1, fields).unwrap();
+    }
+}
+
+#[test]
+fn guarded_center_format_rejects_near_misses() {
+    let words = guarded_center_five_exports();
+    for (fields, field) in [
+        ([2, 2, 6, 0xc0000, 0, 0x44], "one center parameter"),
+        ([2, 2, 6, 0xc0000, 0, 0x8004], "SPI_PS_IN_CONTROL"),
+        ([2, 2, 6, 0x8c0000, 0, 4], "MODE"),
+        ([2, 2, 6, 0xc0000, 1, 4], "barycentric"),
+    ] {
+        assert!(
+            catalog_inputs(&words, 0x44444, fields)
+                .err()
+                .unwrap()
+                .contains(field)
+        );
+    }
+    for (word, delta, field) in [
+        (24, 1 << 12, "VM first"),
+        (26, 1 << 11, "DONE last"),
+        (28, 1 << 4, "consecutive MRT"),
+        (31, 1, "undefined VGPR"),
+        (16, 4 << 8, "requires ATTR0"),
+    ] {
+        let mut bad = words.clone();
+        bad[word] ^= delta;
+        assert!(
+            catalog_inputs(&bad, 0x44444, [2, 2, 6, 0xc0000, 0, 4])
+                .err()
+                .unwrap()
+                .contains(field)
+        );
+    }
+}
+
 #[test]
 fn pixel_guarded_center_texture() {
     let c = catalog(&CENTER_SAMPLE, 4, 2, 2, 6).unwrap();
@@ -4250,9 +4333,8 @@ fn pixel_guarded_center_texture() {
     for (users, control, colour, mode, field) in [
         (1, 1, 4, 0xc0000, "SPI_SHADER_PGM_RSRC2_PS.USER_SGPR=0x1"),
         (33, 1, 4, 0xc0000, "SPI_SHADER_PGM_RSRC2_PS.USER_SGPR=0x21"),
-        (6, 1, 0x14, 0xc0000, "SPI_SHADER_COL_FORMAT=0x14"),
+        (6, 1, 0x54, 0xc0000, "SPI_SHADER_COL_FORMAT=0x54"),
         (6, 1, 4, 0x8c0000, "SPI_SHADER_PGM_RSRC1_PS.MODE=0x8c0000"),
-        (6, 2, 4, 0xc0000, "SPI_PS_IN_CONTROL=0x2"),
         (6, 0x8001, 4, 0xc0000, "SPI_PS_IN_CONTROL=0x8001"),
     ] {
         let err = catalog_inputs(&CENTER_SAMPLE, colour, [2, 2, users, mode, 0, control])
