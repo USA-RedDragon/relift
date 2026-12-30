@@ -17,6 +17,15 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
             return Err(reject());
         }
         [z & 511, z >> 9 & 511, z >> 18 & 511][..count].to_vec()
+    } else if valu::half::convert::accepts(i) || i.name() == "V_PACK_B32_F16" {
+        let count = if op >= 785 { 2 } else { 1 };
+        if (z & 0x07ff_ffff) >> (9 * count) != 0
+            || matches!(op, 466 | 467 | 483 | 484 | 786 | 787) && (w & 0x8000 != 0 || z >> 27 & 3 != 0)
+        {
+            return Err(reject());
+        }
+        preserve = op != 395 && op < 785;
+        [z & 511, z >> 9 & 511][..count].to_vec()
     } else if valu::half::accepts(i) || valu::half_round(i) {
         if op < 256 {
             let d = w >> 17 & 255;

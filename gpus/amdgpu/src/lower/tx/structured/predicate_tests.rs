@@ -355,3 +355,44 @@ fn sampled_integer_words() {
     assert_eq!(eval(&hi, 0xaabb0002, 2), 0x00040002);
     assert!(sample(&[&PREFIX, &[hi[0] + 2, hi[1]], &TAIL]).is_err());
 }
+
+#[test]
+fn sampled_pack_words() {
+    for (op, a, b, expected) in [
+        (401, 0x08040201, 0, 0x3f800000),
+        (402, 0x08040201, 0, 0x40000000),
+        (403, 0x08040201, 0, 0x40800000),
+        (404, 0x08040201, 0, 0x41000000),
+        (389, 2, 0, 0x40000000),
+        (390, 2, 0, 0x40000000),
+        (391, 0x40000000, 0, 2),
+        (392, 0x40000000, 0, 2),
+        (394, 0x40000000, 0, 0x40004000),
+        (395, 0xa5a54000, 0, 0x40000000),
+        (396, 0x3fe00000, 0, 2),
+        (397, 0x3fe00000, 0, 1),
+        (464, 0xa5a50002, 0, 0xa5a54000),
+        (465, 0xa5a5fffe, 0, 0xa5a5c000),
+        (466, 0xa5a54000, 0, 0xa5a50002),
+        (467, 0xa5a5c000, 0, 0xa5a5fffe),
+        (483, 0xa5a53c00, 0, 0xa5a57fff),
+        (484, 0xa5a53c00, 0, 0xa5a5ffff),
+        (785, 0xa5a53c00, 0x4000, 0x40003c00),
+        (786, 0x3c00, 0x3800, 0x40007fff),
+        (787, 0x3c00, 0x3800, 0x8000ffff),
+        (872, 0x3f800000, 0x3f000000, 0x40007fff),
+        (873, 0x3f800000, 0x3f000000, 0x8000ffff),
+        (874, 0x12345678, 3, 0x0003ffff),
+        (875, 0x12345678, 3, 0x00037fff),
+        (303, 0x3f800000, 0x40000000, 0x40003c00),
+    ] {
+        let src = if op == 303 || op >= 785 { 0x20702 } else { 0x102 };
+        let code = [0xd4000002 | op << 16, src];
+        sample(&[&PREFIX, &code, &TAIL]).unwrap_or_else(|e| panic!("pack {op}: {e}"));
+        assert_eq!(eval(&code, a, b), expected, "{op}");
+    }
+    let literal = [0x5e0406ff, 0x3f800000];
+    sample(&[&PREFIX, &literal, &TAIL]).unwrap();
+    assert_eq!(eval(&literal, 0, 0x40000000), 0x40003c00);
+    assert!(sample(&[&PREFIX, &[0xd58a0004, 0x102], &TAIL]).is_err());
+}

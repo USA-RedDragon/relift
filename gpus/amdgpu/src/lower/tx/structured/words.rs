@@ -12,7 +12,8 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
         _ => return Ok(None),
     };
     let count = match opcode {
-        439..=443 => 1,
+        389..=392 | 396 | 397 | 401..=404 | 439..=443 => 1,
+        303 | 872..=875 => 2,
         265..=268 | 273..=276 | 293..=295 | 361 | 362 | 364 | 771..=773 | 775..=782 | 788
         | 886 | 895 => 2,
         322 | 323 | 333 | 338 | 339 | 341 | 342 | 344..=349 | 369 | 832 | 850 | 851 | 853
@@ -28,13 +29,17 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
         "ENC_VOP3" | "VOP3_INST_LITERAL" => {
             preserve = matches!(opcode, 771..=788 | 832 | 850..=857 | 862);
             let allowed = if preserve { 0x4000 } else if opcode == 293 { 0x8000 } else { 0 };
-            if w & 0xff00 & !allowed != 0 || z >> (9 * count) != 0 {
+            let padding = matches!(opcode, 303 | 872 | 873) && z >> 18 == 128;
+            if w & 0xff00 & !allowed != 0 || !padding && z >> (9 * count) != 0 {
                 return Err(reject());
             }
             dst = w & 255;
             [z & 511, z >> 9 & 511, z >> 18 & 511]
         }
         "VOP1_VOP_SDWA" | "VOP2_VOP_SDWA" => {
+            if opcode == 303 {
+                return Err(reject());
+            }
             let allowed = if opcode == 293 { 0x2000 } else { 0 };
             if z & 0xe000 & !allowed != 0 || z >> 8 & 7 == 7 || z >> 11 & 3 == 3 || count == 1 && z >> 24 != 0 {
                 return Err(reject());

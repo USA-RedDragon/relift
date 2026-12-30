@@ -175,7 +175,11 @@ impl Facts {
                 return Err(stop("image undefined predicate"));
             }
             return match effect.output {
-                Output::Vector(v) => self.write_vector(v as usize, options),
+                Output::Vector(v) => {
+                    self.write_vector(v as usize, options)?;
+                    self.packed[v as usize] = name == "V_CVT_PKRTZ_F16_F32";
+                    Ok(())
+                }
                 Output::Mask(r) => {
                     if self.pending & (3 << r) != 0 || (r..r + 2).contains(&options.user_sgprs) {
                         return Err(stop("image predicate overlaps pending or primitive"));
