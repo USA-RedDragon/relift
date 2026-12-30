@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 pub mod compute;
 mod definitions;
+pub mod first_key;
 pub(crate) mod ngg;
 pub mod progress;
 pub mod vertex_tables;
