@@ -15,6 +15,7 @@ struct Guard {
 
 #[derive(Eq, PartialEq)]
 pub(super) struct Load {
+    pub(super) frozen: relift_gpu_amdgpu::lower::FrozenLoad,
     root: u32,
     words: u32,
     byte_offset: u32,
@@ -636,6 +637,13 @@ fn prove_impl(
                 }
                 for turn in 0..turns {
                     plan.loads.push(Load {
+                        frozen: relift_gpu_amdgpu::lower::FrozenLoad {
+                            site: k,
+                            dst: dest,
+                            words,
+                            offset: cursor + turn * words,
+                            guarded: guard.source != 0,
+                        },
                         root,
                         words,
                         byte_offset: byte_offset + 4 * turn,

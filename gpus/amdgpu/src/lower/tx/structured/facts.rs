@@ -26,6 +26,7 @@ pub(super) fn screen(graph: &Graph) -> Res<()> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Facts {
     scalar: u128,
+    pending: u128,
     masks: u128,
     coverage: u128,
     vector: [bool; 256],
@@ -41,6 +42,9 @@ impl Facts {
     fn join(mut self, other: Self) -> Res<Self> {
         if self.exported != other.exported {
             return Err(stop("incompatible export paths"));
+        }
+        if self.pending != other.pending {
+            return Err(stop("incompatible pending scalar paths"));
         }
         self.scalar &= other.scalar;
         self.masks &= other.masks;
@@ -79,6 +83,7 @@ impl Facts {
         if !s.is_multiple_of(2)
             || !d.is_multiple_of(2)
             || d <= users
+            || self.pending & (3 << d) != 0
             || !matches!(d, 0..=106 | 126)
             || !matches!(s, 0..=106 | 126)
             || s != 126 && self.masks & (1 << s) == 0
@@ -113,7 +118,33 @@ impl Facts {
         Ok(())
     }
 
-    fn step(&mut self, i: &Inst, options: &Options) -> Res<()> {
+    fn issue(&mut self, i: &Inst, options: &Options) -> Res<()> {
+        let (dst, words) = super::Tx::pixel_snapshot_span(i)?;
+        let base = (i.raw[0] & 63) * 2;
+        let root = if i.name().starts_with("S_BUFFER_") { 4 } else { 2 };
+        for r in base..base + root {
+            self.source(r)?;
+        }
+        let index = i.raw[1] >> 25;
+        if index != 125 {
+            self.source(index)?;
+        }
+        let written = ((1 << words) - 1) << dst;
+        if written & self.pending != 0 {
+            return Err(stop("pending scalar overwrite"));
+        }
+        if options.ps_input_addr != 0 && written & (1 << options.user_sgprs) != 0 {
+            return Err(stop("primitive scalar overwrite"));
+        }
+        self.pending |= written;
+        self.scalar &= !written;
+        let pairs = written | (written >> 1);
+        self.masks &= !pairs;
+        self.coverage &= !pairs;
+        Ok(())
+    }
+
+    fn step(&mut self, i: &Inst, options: &Options, frozen: bool) -> Res<()> {
         let name = i.name();
         let w = i.raw[0];
         let d = w >> 16 & 127;
@@ -121,12 +152,25 @@ impl Facts {
             return Err(stop("instruction after DONE"));
         }
         match name {
+            "S_ENDPGM" if self.pending != 0 => return Err(stop("pending scalar at exit")),
             "S_ENDPGM" if self.exported => (),
+            _ if frozen && i.encoding().name == "ENC_SMEM" => self.issue(i, options)?,
+            "S_WAITCNT" if frozen => {
+                if w & 0x3f00 == 0 {
+                    self.scalar |= self.pending;
+                    self.pending = 0;
+                }
+            }
             "S_ENDPGM" => return Err(stop("missing export")),
             "S_NOP" | "S_INST_PREFETCH" | "S_BRANCH" | "S_CBRANCH_EXECZ" => (),
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" if self.scc => (),
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => return Err(stop("undefined SCC")),
-            "S_MOV_B32" if w == 0xbefc0300 | options.user_sgprs => self.primitive = true,
+            "S_MOV_B32" if w == 0xbefc0300 | options.user_sgprs => {
+                if frozen && options.ps_input_addr == 0 {
+                    return Err(stop("missing primitive input"));
+                }
+                self.primitive = true;
+            }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
                 let dst = (w >> 18 & 255) as usize;
                 let attr = (w >> 8) as u8;
@@ -153,7 +197,11 @@ impl Facts {
             }
             "S_MOV_B64" if options.wave64 => self.copy_mask(d, w & 255, options.user_sgprs)?,
             "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
-                if d <= options.user_sgprs || d > 105 {
+                if d > 105
+                    || d == options.user_sgprs
+                    || !frozen && d < options.user_sgprs
+                    || self.pending & (1 << d) != 0
+                {
                     return Err(stop("scalar destination"));
                 }
                 self.source(w & 255)?;
@@ -196,6 +244,20 @@ impl Facts {
                     return Err(stop("undefined VCC"));
                 }
                 self.write_vector((w >> 17 & 255) as usize, options)?;
+            }
+            "V_CVT_PKRTZ_F16_F32"
+                if frozen
+                    && options.color_format == 4
+                    && self.full
+                    && i.encoding().name == "ENC_VOP3"
+                    && w & 0xff00 == 0
+                    && matches!(i.raw[1] >> 18, 0 | 128) =>
+            {
+                self.source(i.raw[1] & 511)?;
+                self.source(i.raw[1] >> 9 & 511)?;
+                let dst = (w & 255) as usize;
+                self.write_vector(dst, options)?;
+                self.packed[dst] = true;
             }
             "V_CVT_PKRTZ_F16_F32"
                 if options.color_format & 15 == 4
@@ -271,7 +333,7 @@ fn retirement(graph: &Graph, plan: &Plan) -> Res<()> {
     Ok(())
 }
 
-pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
+pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options, frozen: bool) -> Res<()> {
     if options.color_format > 15 {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
@@ -296,6 +358,7 @@ pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
     }
     incoming[0] = Some(Facts {
         scalar: (1 << options.user_sgprs) - 1,
+        pending: 0,
         masks: 0,
         coverage: 0,
         vector,
@@ -310,7 +373,7 @@ pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
         let mut state = incoming[n].unwrap();
-        state.step(&node.inst, options)?;
+        state.step(&node.inst, options, frozen)?;
         for to in node.flow.successors() {
             let next = match incoming[to] {
                 Some(old) => old.join(state)?,

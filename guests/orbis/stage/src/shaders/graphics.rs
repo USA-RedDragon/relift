@@ -2343,6 +2343,33 @@ impl Catalog {
                     }
                     rg_pair = true;
                     Ok(4)
+                })
+                .or_else(|reason| {
+                    if !scalar_reads
+                        || inputs != 0
+                        || ena != 0
+                        || colour != 4
+                        || mode != 0xc0000
+                        || ctx[&0x1b6] != 0
+                        || ctx[&0x1b8] != 0
+                    {
+                        return Err(reason);
+                    }
+                    let flags = 4 | 8192;
+                    let mut options = Options::graphics(Stage::Pixel, users, inputs);
+                    options.float_mode = 0xc0;
+                    options.ieee = false;
+                    options.wave64 = true;
+                    options.dx10_clamp = pixel_key(sh[&10], flags).1;
+                    options.color_format = colour;
+                    let plan = snapshot::prove(&program, users)?;
+                    let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
+                    structured = Some(
+                        relift_gpu_amdgpu::lower::lower_pixel_frozen(&code, &options, &loads)
+                            .map_err(|e| e.to_string())?,
+                    );
+                    branch_plan = Some(plan);
+                    Ok(flags)
                 })?
         };
         if requirements == pixel::POSITION_DISCARD_MRT {

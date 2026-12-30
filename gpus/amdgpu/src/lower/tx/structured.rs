@@ -4,6 +4,8 @@ use crate::cfg::{Flow, Graph, WaveSize, first_key, progress};
 use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 
 mod facts;
+mod frozen;
+pub use frozen::FrozenLoad;
 
 fn stop(reason: &str) -> LowerError {
     LowerError::Unsupported(format!("pixel loop {reason}"))
@@ -62,6 +64,20 @@ fn project_keys(graph: &Graph, words: &[u32], wave: WaveSize) -> Res<Option<Grap
 }
 
 pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
+    lower(words, options, None)
+}
+
+/// The caller proves the ordered read recipes, including their SCC guards,
+/// against this same program and binds the resulting immutable draw snapshot.
+pub fn lower_pixel_frozen(
+    words: &[u32],
+    options: &Options,
+    loads: &[FrozenLoad],
+) -> Res<Vec<u32>> {
+    lower(words, options, Some(loads))
+}
+
+fn lower(words: &[u32], options: &Options, frozen: Option<&[FrozenLoad]>) -> Res<Vec<u32>> {
     if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
         return Err(stop("requires a pixel graphics launch"));
     }
@@ -95,12 +111,17 @@ pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
     } else {
         WaveSize::Wave32
     };
-    let projected = project_keys(&graph, words, wave)?;
+    let projected = if frozen.is_some() {
+        None
+    } else {
+        project_keys(&graph, words, wave)?
+    };
     let collapsed = projected.is_some();
     let graph = projected.unwrap_or(graph);
     let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
     facts::screen(&graph)?;
-    if plan.loops.is_empty() && !collapsed {
+    let slots = frozen.map(|loads| frozen::bind(&graph, loads)).transpose()?;
+    if slots.is_none() && plan.loops.is_empty() && !collapsed {
         return Err(stop("missing natural loop"));
     }
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
@@ -121,7 +142,7 @@ pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
     if visits.into_iter().fold(0u64, u64::saturating_add) > 65536 {
         return Err(stop("budget exceeded"));
     }
-    facts::prove(&graph, &plan, options)?;
+    facts::prove(&graph, &plan, options, slots.is_some())?;
     let mut t = Tx::new(options);
     t.projected_masks = true;
     t.flush = true;
@@ -150,6 +171,7 @@ pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
         plan: &plan,
         enabled,
         exit: t.var(0),
+        snapshot: slots.map(|slots| (t.pixel_snapshot_data(), slots)),
     };
     schedule.scope(&mut t, &plan.root, None)?;
     t.m.emit_void(op::FUNCTION_END, &[]);
@@ -161,6 +183,7 @@ struct Schedule<'a> {
     plan: &'a Plan,
     enabled: Vec<u32>,
     exit: u32,
+    snapshot: Option<(u32, Vec<Option<u32>>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -190,7 +213,13 @@ impl Schedule<'_> {
                     for &n in nodes {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
-                            t.inst(&node.inst)?;
+                            if let Some((data, slots)) = &self.snapshot
+                                && let Some(mut offset) = slots[n]
+                            {
+                                t.pixel_snapshot_load(&node.inst, *data, &mut offset)?;
+                            } else {
+                                t.inst(&node.inst)?;
+                            }
                         }
                     }
                 }
