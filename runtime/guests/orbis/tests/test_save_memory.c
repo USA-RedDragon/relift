@@ -210,6 +210,60 @@ static void param_pointer(bool include_data)
     }
 }
 
+TEST(orbis_save_memory_refuses_damaged_generation)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-memoryXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    setup_record(1, 0, 16);
+    uint8_t flags = 1;
+    CHECK(rl_orbis_write(RECORD, &flags, 1));
+    CHECK_EQ(call(setup_name, RECORD, 0), 0);
+    write_payload(1, 0, 0x59);
+    char data[4096], param[4096];
+    CHECK(snprintf(data, sizeof data, "%s/ps5-TEST00001/save-memory/u00000001-s00000000/memory.bin", root) < (int)sizeof data);
+    CHECK(snprintf(param, sizeof param, "%s/ps5-TEST00001/save-memory/u00000001-s00000000/param.bin", root) < (int)sizeof param);
+    CHECK_EQ(truncate(param, 1), 0);
+    uint8_t sync[40] = {1};
+    CHECK(rl_orbis_write(RECORD, sync, sizeof sync));
+    expect_stop(sync_name, RECORD, 0, "host backing param invalid");
+    CHECK_EQ(call(event_name, 0, PARAM), UINT32_C(0x809f0008));
+    uint8_t guard = 0xa5, out;
+    data_record(false, 1, 0, BUFFER, 1, 7);
+    CHECK(rl_orbis_write(BUFFER, &guard, 1));
+    expect_stop(get_name, RECORD, 0, "host backing param invalid");
+    CHECK(rl_orbis_read(BUFFER, &out, 1));
+    CHECK_EQ(out, guard);
+    data_record(true, 1, 0, BUFFER, 1, 7);
+    param_pointer(true);
+    uint8_t replacement[PARAM_SIZE] = "Replacement";
+    CHECK(rl_orbis_write(PARAM, replacement, sizeof replacement));
+    expect_stop(set_name, RECORD, 0, "host backing param invalid");
+    FILE *f = fopen(data, "rb");
+    CHECK(f);
+    CHECK_EQ(fseek(f, 7, SEEK_SET), 0);
+    CHECK_EQ(fgetc(f), 0x59);
+    CHECK_EQ(fclose(f), 0);
+    setup_record(1, 0, 16);
+    CHECK(rl_orbis_write(RECORD, &flags, 1));
+    CHECK(rl_orbis_write(OUTPUT, &guard, 1));
+    expect_stop(setup_name, RECORD, OUTPUT, "host backing param invalid");
+    char options[4096];
+    CHECK(snprintf(options, sizeof options, "%s/ps5-TEST00001/save-memory/u00000001-s00000000/options.bin", root) < (int)sizeof options);
+    CHECK_EQ(unlink(options), 0);
+    expect_stop(setup_name, RECORD, OUTPUT, "host backing param without SET_PARAM");
+    CHECK_EQ(truncate(data, 0), 0);
+    expect_stop(setup_name, RECORD, OUTPUT, "host backing size invalid");
+    CHECK_EQ(unlink(data), 0);
+    expect_stop(setup_name, RECORD, OUTPUT, "host backing data missing");
+    CHECK(access(data, F_OK) != 0);
+    CHECK(rl_orbis_read(OUTPUT, &out, 1));
+    CHECK_EQ(out, guard);
+    free(root);
+}
+
 TEST(orbis_save_memory_get_setup_get_and_transactional_param)
 {
     T_SCOPED_DIR(dir);

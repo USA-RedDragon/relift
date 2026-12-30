@@ -87,13 +87,19 @@ static const char *memory_file(rl_save_mount *mount, save_memory_op op, uint64_t
                                void *bytes, size_t length, uint64_t *existed, bool *commit, bool *missing)
 {
     int flags = op == MEMORY_GET || op == MEMORY_SYNC ? O_RDONLY : O_RDWR;
+    bool created = false;
     int fd = rl_save_work_file(mount, "memory.bin", flags);
     if (fd < 0 && errno == ENOENT) {
+        uint8_t options[4], param[MEMORY_PARAM_SIZE];
+        if (memory_record_load(mount, "options.bin", options, sizeof options) != ENOENT ||
+            memory_record_load(mount, "param.bin", param, sizeof param) != ENOENT)
+            return "host backing data missing";
         if (op != MEMORY_SETUP) {
             *missing = true;
             return NULL;
         }
         fd = rl_save_work_file(mount, "memory.bin", flags | O_CREAT | O_EXCL);
+        created = true;
     }
     if (fd < 0)
         return "host backing file open failed";
@@ -104,11 +110,11 @@ static const char *memory_file(rl_save_mount *mount, save_memory_op op, uint64_t
     }
     const char *error = NULL;
     long size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
-    if (size < 0 || (unsigned long)size > SAVE_MEMORY_MAX)
+    if (size < 0 || (!size && !created) || (unsigned long)size > SAVE_MEMORY_MAX)
         error = "host backing size invalid";
     else if (op == MEMORY_SETUP) {
         *existed = (uint64_t)size;
-        if (size == 0) {
+        if (created) {
             if (fseek(f, (long)want - 1, SEEK_SET) || fputc(0, f) == EOF)
                 error = "host backing creation failed";
             else
@@ -116,8 +122,6 @@ static const char *memory_file(rl_save_mount *mount, save_memory_op op, uint64_t
         } else if ((uint64_t)size != want) {
             error = "setup resize is not modeled";
         }
-    } else if (size == 0) {
-        error = "host backing size invalid";
     } else if (offset > (uint64_t)size || length > (uint64_t)size - offset) {
         error = "data offset/length exceeds setup size";
     } else if (length && fseek(f, (long)offset, SEEK_SET)) {
@@ -145,6 +149,15 @@ static const char *memory_metadata(rl_save_mount *mount, save_memory_op op, uint
     uint32_t flags = result == ENOENT ? 0 : rl_ld32(wire_flags, 0);
     if (flags & ~(uint32_t)(MEMORY_SETUP_SET_PARAM | MEMORY_SETUP_DOUBLE_BUFFER))
         return "host backing setup flags invalid";
+    uint8_t previous[MEMORY_PARAM_SIZE];
+    uint8_t *stored = op == MEMORY_SET && has_param ? previous : param;
+    int loaded = memory_record_load(mount, "param.bin", stored, MEMORY_PARAM_SIZE);
+    if (flags & MEMORY_SETUP_SET_PARAM) {
+        if (loaded || !memory_param_valid(stored) || memory_reserved(stored + 1284, 4) || memory_reserved(stored + 1296, 32))
+            return "host backing param invalid";
+    } else if (loaded != ENOENT) {
+        return "host backing param without SET_PARAM";
+    }
     if (op == MEMORY_SETUP) {
         if (result == 0)
             return flags == requested ? NULL : "setup flags change is not modeled";
@@ -163,11 +176,6 @@ static const char *memory_metadata(rl_save_mount *mount, save_memory_op op, uint
     if (has_param && !(flags & MEMORY_SETUP_SET_PARAM))
         return "request param requires SET_PARAM at setup";
     bool update = op == MEMORY_SET && (flags & MEMORY_SETUP_SET_PARAM) && (has_param || length);
-    if ((op == MEMORY_GET && has_param) || (update && !has_param)) {
-        if (memory_record_load(mount, "param.bin", param, MEMORY_PARAM_SIZE) || !memory_param_valid(param) ||
-            memory_reserved(param + 1284, 4) || memory_reserved(param + 1296, 32))
-            return "host backing param invalid";
-    }
     if (update) {
         time_t timestamp = time(NULL);
         if (timestamp == (time_t)-1)

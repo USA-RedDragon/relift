@@ -2137,7 +2137,7 @@ KytyPS5 lines `817–826,862–887` permit Get/Set param only when bit 0 was set
 
 #### Host contract
 
-Setup and Set use journal commits with a pinned host-derived title directory and numeric user/slot key. Sync is a readiness check for already committed writes. The journal's durable marker is the recovery boundary: an interruption before that marker leaves the old generation readable; once a complete new generation is selected by the durable marker, reopening recovers the new generation even before rename completes. Host transaction semantics are not a claim about console power-loss timing.
+Setup and Set use journal commits with a pinned host-derived title directory and numeric user/slot key. Sync is a readiness check for already committed writes. The journal's durable marker is the recovery boundary: an interruption before that marker leaves the old generation readable; once a complete new generation is selected by the durable marker, reopening recovers the new generation even before rename completes. Host transaction semantics are not a claim about console power-loss timing. Setup refuses an existing empty payload or orphaned sidecars rather than silently rebuilding them. Setup, Get, Set and Sync validate the stored param against the setup flags, even for data-only requests. Legacy nonempty payloads without either sidecar remain readable; there is no checksum to detect arbitrary payload changes.
 
 #### Remaining SaveData calls
 
