@@ -34,7 +34,7 @@ struct Facts {
     vector: [bool; 256],
     addr: u32,
     packed: [bool; 256],
-    first: [Option<u8>; 256],
+    first: [Option<(u8, u8)>; 256],
     center: Option<[bool; 2]>,
     primitive: bool,
     full: bool,
@@ -298,7 +298,9 @@ impl Facts {
                 let dst = (w >> 18 & 255) as usize;
                 let attr = (w >> 8) as u8;
                 let first = name == "V_INTERP_P1_F32";
-                if !(options.ps_input_addr == 2 || options.combined_sampler && super::SampledInputs::center_xy(options.ps_input_addr))
+                let pair = super::SampledInputs::pair(self.addr, i)
+                    .ok_or_else(|| stop("packed interpolation I/J"))?;
+                if !(self.addr == 2 || options.combined_sampler && super::SampledInputs::valid(self.addr))
                     || !self.primitive
                     || !self.full
                     || dst == 1
@@ -306,7 +308,6 @@ impl Facts {
                     || self.center.is_some_and(|live| !live[usize::from(!first)])
                     || !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
-                    || i.field("VSRC") != Some(u32::from(!first))
                 {
                     return Err(stop("requires full center interpolation"));
                 }
@@ -316,10 +317,10 @@ impl Facts {
                     {
                         center[0] = false;
                     }
-                    self.first[dst] = Some(attr);
+                    self.first[dst] = Some((attr, pair));
                     self.vector[dst] = false;
                     self.packed[dst] = false;
-                } else if self.first[dst] == Some(attr) {
+                } else if self.first[dst] == Some((attr, pair)) {
                     self.write_vector(dst, options)?;
                 } else {
                     return Err(stop("unmatched interpolation"));
@@ -499,8 +500,10 @@ pub(super) fn prove(
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;
-    if super::SampledInputs::center_xy(options.ps_input_addr) {
-        vector[2..4].fill(true);
+    if options.combined_sampler || super::SampledInputs::center_xy(options.ps_input_addr) {
+        for r in super::SampledInputs::values(options.ps_input_addr) {
+            vector[r] = true;
+        }
     }
     incoming[0] = Some(Facts {
         scalar: (1 << options.user_sgprs) - 1,

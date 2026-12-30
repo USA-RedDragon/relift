@@ -41,17 +41,11 @@ impl Catalog {
             return Err(refuse("parameter count"));
         }
         let (&ena, &inputs) = ctx.get(&0x1b3).zip(ctx.get(&0x1b4)).ok_or_else(|| refuse("input fields"))?;
-        if (ena | inputs) & 0x44 != 0 {
-            return Err(refuse("centroid inputs"));
+        if ena != inputs {
+            return Err(refuse("sampled ENA/ADDR mismatch"));
         }
-        if (ena | inputs) & 0x11 != 0 {
-            return Err(refuse("sample inputs"));
-        }
-        if (ena | inputs) & 0x1000 != 0 && !SampledInputs::center_xy(inputs) {
-            return Err(refuse("front face"));
-        }
-        if ena != inputs || inputs != 2 && !SampledInputs::center_xy(inputs) {
-            return Err(refuse("center or center XY inputs"));
+        if !SampledInputs::valid(inputs) {
+            return Err(refuse("sampled I/J or unsupported launch field"));
         }
         if ctx.get(&0x1c4) != Some(&0) {
             return Err(refuse("depth"));
@@ -107,7 +101,7 @@ impl Catalog {
         let refuse = |name: &str| format!("{reason}; image: {name}");
         let exports: Vec<_> = program.iter().copied().filter(|i| i.name() == "EXP").collect();
         let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
-        let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
+        let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared, inputs).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let mut plan = match snapshot::prove_images(recipes.as_deref().unwrap_or(&program), users, wide) {
             Ok(plan) => plan,
@@ -140,12 +134,15 @@ impl Catalog {
         options.dx10_clamp = clamp;
         options.color_format = colour;
         options.combined_sampler = true;
-        options.ps_live_inputs = (declared == 0).then_some(inputs & 0x300);
+        options.ps_live_inputs = (declared == 0).then_some(inputs & 0x4700);
         let (spv, slots, discard) = lower_pixel_material(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
             .map_err(|e| format!("{reason}; image: {e}"))?;
         plan.retain_slots(&slots);
         if terminal && !discard {
             return Err(refuse("coverage exit without live reduction"));
+        }
+        if discard && inputs != 2 && !SampledInputs::center_xy(inputs) {
+            return Err(refuse("coverage requires center or center XY inputs"));
         }
         if discard && (declared == 0 || flat != 0 || !plan.ordinary_discard()) {
             return Err(refuse("coverage requires interpolated ordinary 2D samples"));

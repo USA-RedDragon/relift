@@ -2191,6 +2191,39 @@ TEST(orbis_graphics_exact_variants)
     if (reason)
         fprintf(stderr, "sampled mixed linkage: %s\n", reason);
     CHECK(!reason && pair.use_param_spv);
+    {
+        const unsigned layouts[] = { 1, 4, 0x20, 0x77, 0x402, 0x2002, 0x4002, 0x7F77 };
+        for (unsigned reg = 0xA2FE; reg <= 0xA30A; reg += 4)
+            set(p, reg, 0);
+        set(p, 0xA30E, UINT32_MAX);
+        set(p, 0xA30F, UINT32_MAX);
+        for (unsigned i = 0; i < sizeof layouts / sizeof *layouts; ++i) {
+            catalog[0].ps_input_addr = layouts[i];
+            set(p, 0xA1B4, layouts[i]);
+            set(p, 0xA1B3, layouts[i]);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            if (reason)
+                fprintf(stderr, "sampled launch %#x: %s\n", layouts[i], reason);
+            CHECK(!reason && pair.use_param_spv);
+            set(p, 0xA1B3, layouts[i] ^ 2);
+            CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        }
+        set(p, 0xA1B3, catalog[0].ps_input_addr);
+        set(p, 0xA2FE, 1);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "sample locations"));
+        set(p, 0xA2FE, 0);
+        set(p, 0xA2F8, 1u << 28);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "sample coverage"));
+        set(p, 0xA2F8, 0);
+        set(p, 0xA30F, 0);
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        set(p, 0xA30E, 0);
+        set(p, 0xA1B3, 2);
+        set(p, 0xA1B4, 2);
+        catalog[0].ps_input_addr = 2;
+    }
     set(p, 0xA192, 1);
     CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
     catalog[0].flat_params = 4;

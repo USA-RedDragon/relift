@@ -89,8 +89,8 @@ pub(super) fn prove(
         }
     }
     let mut ready: [Option<Ready<'_>>; 256] = [None; 256];
-    if super::SampledInputs::center_xy(addr) {
-        ready[2..4].fill(Some(coverage.position()));
+    for r in super::SampledInputs::values(addr) {
+        ready[r] = Some(coverage.position());
     }
     let mut masks = [None; 108];
     let mut restricted = None;
@@ -100,7 +100,7 @@ pub(super) fn prove(
     let mut reads = loads.iter();
     let mut modified = 0u128;
     let mut restored = false;
-    let mut overwritten = [false; 2];
+    let mut overwritten = [false; 12];
     for (site, node) in graph.nodes.iter().enumerate() {
         while bypasses.last().is_some_and(|(join, _)| site == *join) {
             let (_, before) = bypasses.pop().ok_or_else(|| stop("image missing incoming state"))?;
@@ -249,7 +249,7 @@ pub(super) fn prove(
                     "ENC_VINTRP" => {
                         let d = w >> 18 & 255;
                         let second = n == "V_INTERP_P2_F32";
-                        if n != "V_INTERP_MOV_F32" && overwritten[usize::from(second)] {
+                        if n != "V_INTERP_MOV_F32" && overwritten.get((w & 255) as usize) != Some(&false) {
                             return Err(stop("image center input clobbered"));
                         }
                         if second {

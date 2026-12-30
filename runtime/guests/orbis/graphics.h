@@ -15,11 +15,16 @@ typedef struct rl_orbis_graphics_pair {
     char error[2048];
 } rl_orbis_graphics_pair;
 
+static inline bool rl_orbis_sampled_inputs(uint32_t addr)
+{
+    return (addr & 0x77u) && !(addr & ~0x7F77u) && (!(addr & 0x800u) || (addr & 7u));
+}
+
 static inline bool rl_orbis_center_export(const rl_orbis_graphics_pair *pair)
 {
     const rl_orbis_graphics *ps = pair->pixel;
     if (!ps || !pair->pixel_snapshot_images || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
-        (ps->ps_input_addr != 2 && (ps->ps_input_addr & ~0x3C00u) != 0x302) || ps->depth_format)
+        !rl_orbis_sampled_inputs(ps->ps_input_addr) || ps->depth_format)
         return false;
     uint32_t mask = ps->shader_mask, format = ps->color_format;
     if (!format || (format == 4 && mask == 15))

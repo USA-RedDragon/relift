@@ -281,6 +281,8 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
 static bool pixel_enable(const rl_orbis_pm4 *p, uint32_t inputs, uint32_t flags)
 {
     uint32_t ena = rl_orbis_pm4_reg(p, 0xA1B3);
+    if ((flags & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_TEXTURE)) == (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_TEXTURE))
+        return ena == inputs && rl_orbis_sampled_inputs(inputs);
     bool center = (flags & RL_ORBIS_PS_DECLARED_PARAMS) ||
                   ((flags & RL_ORBIS_PS_QUAD_CONTROL) && (flags & RL_ORBIS_PS_GUARDED_JOIN));
     return center ? (inputs & ~0xFFFCu) == 2 && (ena & 2) && !(ena & ~inputs) : ena == inputs;
@@ -959,8 +961,18 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
         bool center_export = rl_orbis_center_export(pair);
         bool sampled = images && record && samples && (ps->color_format == 4 || center_export) && !ps->packed_inputs &&
-                       (ps->ps_input_addr == 2 || (ps->ps_input_addr & ~0x3C00u) == 0x302) &&
+                       rl_orbis_sampled_inputs(ps->ps_input_addr) &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
+        if (sampled && (ps->ps_input_addr & 0x11)) {
+            for (unsigned reg = 0xA2FE; reg <= 0xA30A; reg += 4)
+                if (!p->written[RL_PM4_CONTEXT][reg - p->profile->ranges[RL_PM4_CONTEXT].first] ||
+                    (rl_orbis_pm4_reg(p, reg) & 255u))
+                    issue(pair, "sample locations require explicit center");
+        }
+        if (sampled && (ps->ps_input_addr & 0x4000) &&
+            ((rl_orbis_pm4_reg(p, 0xA2F8) & 0x1F000000u) ||
+             (rl_orbis_pm4_reg(p, 0xA30E) & rl_orbis_pm4_reg(p, 0xA30F) & 0x10001u) != 0x10001u))
+            issue(pair, "sample coverage requires normal encoding and enabled sample zero");
         for (unsigned i = 0; sampled && i < record->load_count; i++)
             sampled = samples[i].dimension == 1 && !samples[i].constant_sampler && !samples[i].query_lod &&
                       !samples[i].depth_compare && samples[i].inline_sampler[0] != UINT32_MAX;
@@ -968,6 +980,10 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "sampled mixed parameter mask");
         bool scalar_only = !images && count == 2 && ps->ps_input_addr == 2 && ps->color_format == 4 &&
                            rl_orbis_pm4_reg(p, 0xA1B3) == 2 && !ps->packed_inputs && !ps->flat_params;
+        if (retire && ps->ps_input_addr != 2 && (ps->ps_input_addr & ~0x3C00u) != 0x302) {
+            issue(pair, "PS structured discard requires center or center XY inputs");
+            return 0;
+        }
         if (retire && (!sampled || (!center_export && (ps->color_format != 4 || ps->shader_mask)))) {
             issue(pair, "PS structured discard requires ordinary 2D sampling");
             return 0;
@@ -1150,7 +1166,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                                      RL_ORBIS_PS_PARAM0_ZW;
             bool shifted_mrt = snapshot && (pair->pixel->requirements & RL_ORBIS_PS_MRT) &&
                                rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
-            if (shifted_mrt || (snapshot && (pair->pixel->ps_input_addr & ~0x3C00u) == 0x302))
+            if (shifted_mrt || (snapshot && pair->pixel->ps_input_addr != 2 && rl_orbis_sampled_inputs(pair->pixel->ps_input_addr)))
                 position_raster(p, pair, primitive);
             bool unlinked = snapshot && !param && pair->pixel_snapshot_images &&
                             ps == (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP);
