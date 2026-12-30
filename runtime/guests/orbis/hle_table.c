@@ -503,6 +503,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xba9a15af330715e1ull, "scePthreadMutexTrylock", h_scePthreadMutexTrylock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xbaab951f8fc3bbbfull, "sceVideoOutClose", h_sceVideoOutClose, "libSceVideoOut", RL_ORBIS_HLE_BOTH },
     { 0xbad3eb55dc62a3ffull, "sceVideoOutGetOutputStatus", h_sceVideoOutGetOutputStatus, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
+    { 0xbb51911e9fa85a86ull, "scePadGetHandle", h_scePadGetHandle, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0xbb64f60e20398512ull, "sceAgcDcbStallCommandBufferParser", h_sceAgcDcbStallCommandBufferParser, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xbbbd285a8f764984ull, "sceAcm_ConvReverb_SharedInput", h_sceAcm_ConvReverb_SharedInput, "libSceAcm", RL_ORBIS_HLE_PS5 },
     { 0xbcbac12fc0d08b3full, "sceAgcDcbSetPredicationDisableGetSize", h_sceAgcDcbSetPredicationDisableGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },

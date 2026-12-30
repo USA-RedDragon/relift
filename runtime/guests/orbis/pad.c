@@ -13,11 +13,12 @@ enum {
     PAD_INVALID_HANDLE = 0x80920003u,
     PAD_ALREADY_OPEN = 0x80920004u,
     PAD_NOT_INITIALIZED = 0x80920005u,
+    PAD_NO_HANDLE = 0x80920008u,
     PAD_NOT_PERMITTED = 0x80920101u,
 };
 
 static pthread_mutex_t g_pad_lock = PTHREAD_MUTEX_INITIALIZER;
-static bool g_initialized, g_motion, g_deadband;
+static bool g_initialized, g_motion, g_deadband, g_triggers_disabled;
 static uint32_t g_handle, g_next_handle;
 
 enum { PAD_HISTORY = 64, PAD_BYTES = 120 };
@@ -91,10 +92,20 @@ uint64_t h_scePadOpen(rl_orbis_call *k)
         g_next_handle = g_next_handle == INT32_MAX ? 1 : g_next_handle + 1;
         result = g_handle = g_next_handle;
         g_motion = true;
+        g_triggers_disabled = false;
         g_deadband = false;
         reset_orientation();
         g_head = g_count = 0;
     }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+uint64_t h_scePadGetHandle(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    const bool local = (uint32_t)k->a[0] == RL_ORBIS_LOCAL_USER_ID && !(uint32_t)k->a[1] && !(uint32_t)k->a[2];
+    const uint32_t result = local && g_handle ? g_handle : PAD_NO_HANDLE;
     pthread_mutex_unlock(&g_pad_lock);
     return result;
 }
@@ -341,14 +352,15 @@ static void output_notice(unsigned feature, unsigned reason, const char *name, c
     }
 }
 
-static void feedback(unsigned feature, rl_pad_output_kind kind, const uint8_t *value, size_t bytes, const char *name)
+static bool feedback(unsigned feature, rl_pad_output_kind kind, const uint8_t *value, size_t bytes, const char *name)
 {
     switch (rl_pad_output(0, kind, value, bytes)) {
-    case RL_PAD_OUTPUT_ACCEPTED: break;
+    case RL_PAD_OUTPUT_ACCEPTED: return true;
     case RL_PAD_OUTPUT_NO_DEVICE: output_notice(feature, 0, name, "no physical controller; feedback was not sent"); break;
     case RL_PAD_OUTPUT_UNSUPPORTED: output_notice(feature, 1, name, "host lacks the feature; feedback was not sent"); break;
     case RL_PAD_OUTPUT_FAILED: output_notice(feature, 2, name, "host rejected feedback"); break;
     }
+    return false;
 }
 
 static uint64_t output(rl_orbis_call *k, rl_pad_output_kind kind, size_t input_size, const char *name)
@@ -499,16 +511,15 @@ uint64_t h_scePadSetTriggerEffect(rl_orbis_call *k)
             else
                 output_notice(2, 3, "scePadSetTriggerEffect", "unknown or invalid trigger command; left unchanged");
         }
-        if (report[0])
-            feedback(2, RL_PAD_OUTPUT_EFFECT, report, sizeof report, "scePadSetTriggerEffect");
+        const uint8_t off[120] = {3};
+        g_triggers_disabled = report[0] && feedback(2, RL_PAD_OUTPUT_EFFECT, report, sizeof report, "scePadSetTriggerEffect") &&
+                              !memcmp(commands, off, sizeof off);
     }
     pthread_mutex_unlock(&g_pad_lock);
     return result;
 }
 
-/** @brief SDL does not expose adaptive trigger readback; use the MIT duaLib
- * unsupported-controller error without changing the caller's result buffer.
- */
+/** @brief Only a delivered dual disable has a known result. SDL has no live force sensor. */
 uint64_t h_scePadGetTriggerEffectState(rl_orbis_call *k)
 {
     pthread_mutex_lock(&g_pad_lock);
@@ -516,7 +527,11 @@ uint64_t h_scePadGetTriggerEffectState(rl_orbis_call *k)
     if (!result) {
         if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], 2 * sizeof(uint32_t), RL_VM_W))
             result = PAD_INVALID_ARGUMENT;
-        else {
+        else if (g_triggers_disabled) {
+            const uint32_t off[2] = {0};
+            if (!rl_orbis_write(k->a[1], off, sizeof off))
+                result = PAD_INVALID_ARGUMENT;
+        } else {
             output_notice(3, 0, "scePadGetTriggerEffectState", "host does not expose trigger readback");
             result = PAD_NOT_PERMITTED;
         }

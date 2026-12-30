@@ -364,7 +364,7 @@ static const char *const g_imports[] = {
     "sceRtcTickAddDays", "sceRtcTickAddHours", "sceRtcTickAddMicroseconds", "sceRtcTickAddMinutes",
     "sceRtcTickAddSeconds", "sceRtcTickAddTicks", "sceRtcTickAddWeeks",
     "scePadIsRemoteController",
-    "scePadInit", "scePadOpen", "scePadClose", "scePadRead", "scePadReadState",
+    "scePadInit", "scePadOpen", "scePadGetHandle", "scePadClose", "scePadRead", "scePadReadState",
     "sceShareInitialize", "sceShareRegisterContentEventCallback", "sceShareTerminate", "sceShareUnregisterContentEventCallback",
     "sceSigninDialogInitialize", "sceSigninDialogTerminate", "sceSigninDialogUpdateStatus",
     "sceWebBrowserDialogInitialize", "sceWebBrowserDialogOpen",

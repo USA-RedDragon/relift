@@ -460,6 +460,7 @@ sceVideoOutSubmitChangeBufferAttribute2	libSceVideoOut	ps5
 sceVideoOutSubmitFlip	libSceVideoOut	both
 sceVideoOutWaitVblank	libSceVideoOut	ps5
 scePadGetControllerInformation	libScePad	ps5
+scePadGetHandle	libScePad	ps5
 sceKernelClose	libkernel	ps5
 sceKernelFstat	libkernel	ps5
 sceKernelGetdents	libkernel	ps5

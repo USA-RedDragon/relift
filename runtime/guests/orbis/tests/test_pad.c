@@ -42,6 +42,74 @@ static rl_pad_output_result accept_feedback(uint32_t player, rl_pad_output_kind 
     return RL_PAD_OUTPUT_ACCEPTED;
 }
 
+TEST(orbis_ps5_pad_lookup_lifetime)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const char *lookup = "u1GRHp+oWoY";
+    CHECK_EQ(pad_call(lookup, 1, 0), 0x80920008u);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    CHECK_EQ(pad_call(lookup, 1, 0), 0x80920008u);
+    uint64_t first = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(first && first <= INT32_MAX);
+    CHECK_EQ(pad_call(lookup, 1, 0), first);
+    CHECK_EQ(pad_call(lookup, 2, 0), 0x80920008u);
+    CHECK_EQ(pad_call(lookup, 1, 1), 0x80920008u);
+    CHECK_EQ(pad_call(lookup, 1, 0), first);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", first, 0), 0);
+    CHECK_EQ(pad_call(lookup, 1, 0), 0x80920008u);
+    uint64_t next = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(next && next <= INT32_MAX && first != next);
+    CHECK_EQ(pad_call(lookup, 1, 0), next);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", next, 0), 0);
+}
+
+TEST(orbis_ps5_pad_both_disabled)
+{
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t h = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(h && h <= INT32_MAX);
+    uint8_t off[120] = {3}, state[66];
+    memset(state, 0xcc, sizeof state);
+    CHECK(rl_orbis_write(OUT, state, sizeof state));
+    CHECK(rl_orbis_write(OUT + 128, off, sizeof off));
+    const char *query = "znaWI0gpuo8";
+    CHECK_EQ(pad_call(query, h, OUT + 1), 0x80920101u);
+    CHECK_EQ(pad_call("2JgFB2n9oUM", h, OUT + 128), 0);
+    CHECK_EQ(pad_call(query, h, OUT + 1), 0x80920101u);
+    static const rl_pad_hw actuator = { .output = accept_feedback };
+    rl_pad_hw_set(&actuator);
+    CHECK_EQ(pad_call("2JgFB2n9oUM", h, OUT + 128), 0);
+    CHECK_EQ(sent[0], 12);
+    CHECK_EQ(sent[10], 5);
+    CHECK_EQ(sent[21], 5);
+    CHECK_EQ(pad_call(query, h + 1, OUT + 1), 0x80920003u);
+    CHECK_EQ(pad_call(query, h, 0), 0x80920001u);
+    CHECK_EQ(pad_call(query, h, OUT + 0x3ff9), 0x80920001u);
+    CHECK_EQ(pad_call(query, h, OUT + 1), 0);
+    CHECK(rl_orbis_read(OUT, state, sizeof state));
+    for (unsigned i = 0; i < sizeof state; ++i)
+        CHECK_EQ(state[i], i && i <= 8 ? 0 : 0xcc);
+    off[0] = 1;
+    off[8] = 1;
+    off[17] = 4;
+    CHECK(rl_orbis_write(OUT + 128, off, sizeof off));
+    CHECK_EQ(pad_call("2JgFB2n9oUM", h, OUT + 128), 0);
+    CHECK_EQ(pad_call(query, h, OUT + 1), 0x80920101u);
+    CHECK(rl_orbis_write(OUT + 128, (uint8_t[120]){3}, sizeof off));
+    CHECK_EQ(pad_call("2JgFB2n9oUM", h, OUT + 128), 0);
+    CHECK_EQ(pad_call(query, h, OUT + 1), 0);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", h, 0), 0);
+    CHECK_EQ(pad_call(query, h, OUT + 1), 0x80920003u);
+    const uint64_t reopened = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(reopened && reopened <= INT32_MAX && reopened != h);
+    CHECK_EQ(pad_call(query, reopened, OUT + 1), 0x80920101u);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", reopened, 0), 0);
+    rl_pad_hw_set(NULL);
+}
+
 TEST(orbis_ps5_pad_reopen_and_input_boundaries)
 {
     enum { OUT = 0x400000 };

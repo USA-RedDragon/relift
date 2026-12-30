@@ -4882,6 +4882,7 @@ sceNpWebApi2SendRequest	relift
 sceNpWebApi2Terminate	relift
 scePadClose	relift
 scePadGetControllerInformation	relift
+scePadGetHandle	relift
 scePadGetTriggerEffectState	relift
 scePadInit	relift
 scePadIsRemoteController	relift

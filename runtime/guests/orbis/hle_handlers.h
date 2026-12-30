@@ -490,6 +490,7 @@ uint64_t h_sceNpWebApi2SendRequest(rl_orbis_call *k);
 uint64_t h_sceNpWebApi2Terminate(rl_orbis_call *k);
 uint64_t h_scePadClose(rl_orbis_call *k);
 uint64_t h_scePadGetControllerInformation(rl_orbis_call *k);
+uint64_t h_scePadGetHandle(rl_orbis_call *k);
 uint64_t h_scePadGetTriggerEffectState(rl_orbis_call *k);
 uint64_t h_scePadInit(rl_orbis_call *k);
 uint64_t h_scePadIsRemoteController(rl_orbis_call *k);
