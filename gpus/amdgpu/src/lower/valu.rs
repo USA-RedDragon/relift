@@ -1700,7 +1700,9 @@ impl Tx {
             && !self.ieee
             && !self.output_denorm
             && self.dx10_clamp.is_some();
-        let pixel_sdwa = pixel_clamp && super::ps5_pixel_sdwa_clamp(i);
+        let pixel_sdwa = pixel_clamp
+            && (super::ps5_pixel_sdwa_clamp(i)
+                || self.projected_masks && self.planes && super::tx::discard::lod_sub(i));
         let sdwa_double = i.isa == crate::Isa::Ps5
             && self.stage == super::Stage::Compute
             && self.flush
@@ -2009,10 +2011,10 @@ impl Tx {
                     let mut r = if sdwa_clamp || sdwa_double || pixel_sdwa && name != "V_MAX_F32" {
                         let a = t.flush_bits(x[0]);
                         let b = t.flush_bits(x[1]);
-                        let opcode = if name == "V_ADD_F32" {
-                            op::F_ADD
-                        } else {
-                            op::F_MUL
+                        let opcode = match name {
+                            "V_ADD_F32" => op::F_ADD,
+                            "V_SUB_F32" => op::F_SUB,
+                            _ => op::F_MUL,
                         };
                         let result = t.farith(opcode, a, b);
                         let result = t.flush_bits(result);

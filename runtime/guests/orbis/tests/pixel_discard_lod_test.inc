@@ -1,6 +1,7 @@
 #include "pixel_discard_lod_spv.inc"
 
-static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_indirect *record, bool scalar_first)
+static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_indirect *record,
+                               bool scalar_first, bool subtract)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
@@ -90,6 +91,8 @@ static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_in
             for (unsigned x = 0; x < 32; x++) {
                 bool covered = x >= 17 && x < 23 && y >= 8 && y < 24;
                 uint32_t color = bypass ? 0xff000000u : 0xff00ff00u | (max_lod == 64 ? 64u : 191u);
+                if (subtract)
+                    color = 0xff000000u | (bypass ? 255u : max_lod == 64 ? 191u : 128u);
                 CHECK_EQ(pixels[y * 32 + x], covered ? color : sentinel);
             }
     }
@@ -110,18 +113,31 @@ static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_in
 }
 TEST(pm4_gfx10_catalog_discard_lod)
 {
-    discard_lod_pixels(NULL, NULL, false);
+    discard_lod_pixels(NULL, NULL, false, false);
 }
 
 #ifdef RELIFT_UNIFORM_VCC_FIXTURE
 TEST(pm4_gfx10_discard_uniform_vcc)
 {
 #include "pixel_discard_uniform_vcc.inc"
-    discard_lod_pixels(graphics, indirect, false);
+    discard_lod_pixels(graphics, indirect, false, false);
 }
 TEST(pm4_gfx10_discard_sdwa_vcc)
 {
 #include "sdwa.inc"
-    discard_lod_pixels(graphics, indirect, true);
+    discard_lod_pixels(graphics, indirect, true, false);
+}
+#endif
+
+#ifdef RELIFT_LOD_SUB_FIXTURE
+TEST(pm4_gfx10_discard_sub_same)
+{
+#include "same.inc"
+    discard_lod_pixels(graphics, indirect, true, true);
+}
+TEST(pm4_gfx10_discard_sub_other)
+{
+#include "other.inc"
+    discard_lod_pixels(graphics, indirect, true, true);
 }
 #endif

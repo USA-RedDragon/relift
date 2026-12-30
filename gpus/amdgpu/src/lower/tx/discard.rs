@@ -115,6 +115,14 @@ fn lod_schedule(i: &Inst) -> bool {
     }
 }
 
+pub(in crate::lower) fn lod_sub(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.name() == "V_SUB_F32"
+        && i.encoding().name == "VOP2_VOP_SDWA"
+        && i.raw[1] & 0xffff_ff00 == 0x0686_2600
+        && matches!(i.field("VSRC0"), Some(128..=208 | 240..=248))
+}
+
 fn uniform_lod_bypass(prefix: &[Inst], body: &[Inst]) -> Res<()> {
     let mut producers = prefix.iter().rev().filter(|i| !lod_schedule(i));
     let plain_move = |i: &Inst| {
@@ -172,6 +180,18 @@ fn uniform_lod_bypass(prefix: &[Inst], body: &[Inst]) -> Res<()> {
         }
     {
         return stop("snapshot LOD needs uniform VCC compare");
+    }
+    if let [before @ .., query, wait, sub] = body
+        && lod_sub(sub)
+        && query.name() == "IMAGE_GET_LOD"
+        && query.field("DMASK") == Some(1)
+        && query.field("VDATA") == sub.field("VSRC1")
+        && wait.raw[0] == 0xbf8c3f70
+        && before
+            .iter()
+            .all(|i| matches!(i.name(), "S_NOP" | "S_WAITCNT"))
+    {
+        return Ok(());
     }
     let mut query = false;
     let mut pending = false;
@@ -1124,6 +1144,10 @@ impl<'a> Plan<'a> {
                         .target(k)
                         .filter(|&j| j <= self.body.len())
                         .ok_or_else(|| LowerError::Unsupported("snapshot LOD join".into()))?;
+                    let last = &self.body[join - 1];
+                    if lod_sub(last) && !last.field("VDST").is_some_and(|r| defined[r as usize]) {
+                        return stop("undefined LOD subtraction bypass");
+                    }
                     if pending_scalar != 0 {
                         if join == self.body.len() {
                             return stop("snapshot LOD bypass needs scalar wait");

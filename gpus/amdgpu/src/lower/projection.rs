@@ -378,6 +378,7 @@ fn prove_impl(
         wide,
     });
     let mut pending = vec![0];
+    let mut lod_join = None;
     while let Some(k) = pending.pop() {
         let mut state = incoming[k]?;
         let mut edge = |to: usize, s: State| {
@@ -407,7 +408,9 @@ fn prove_impl(
             "S_CBRANCH_VCCZ" if conditional.is_some_and(|g| g.bypasses.contains_key(&k)) => {
                 (state.masks & (1 << VCC_LO) != 0).then_some(())?;
                 let target = starts[k] + i.words() + i.field("SIMM16")? as usize;
-                edge(starts.binary_search(&target).ok()?, state)?;
+                let join = starts.binary_search(&target).ok()?;
+                lod_join = Some(join);
+                edge(join, state)?;
             }
             "S_ADDK_I32" | "S_MULK_I32" if retirement_exit.is_some() => {
                 let d = i.field("SDST")?;
@@ -455,6 +458,7 @@ fn prove_impl(
                 }
                 edge(join, state)?;
             }
+            "V_SUB_F32" if lod_join == Some(k + 1) && super::tx::discard::lod_sub(i) => {}
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
             "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L"
             | "IMAGE_SAMPLE_B" | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD"

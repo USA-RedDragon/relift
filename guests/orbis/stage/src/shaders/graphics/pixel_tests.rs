@@ -1568,6 +1568,59 @@ fn discard_snapshot_vccz_uses_the_prior_value_when_lod_is_bypassed() {
 }
 
 #[test]
+fn discard_snapshot_sdwa_lod_sub() {
+    let words = [
+        0xbe8c047e, 0xbefe0a7e, 0x100400ff, 0x3e000000, 0x7e060280, 0x7e1002f0, 0x7e1202f0,
+        0x7c09e0f9, 0x86860002, 0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf860006,
+        0xbf8cc07f, 0xf1800108, 0x00c40802, 0xbf8c3f70, 0x081010f9, 0x068626f0, 0xd5410008,
+        0x03c1e508, 0xbf8cc07f, 0xbefe040c, 0x7e0802f2, 0x7c2200ff, 0x41840000, 0xbf880003,
+        0xf800180f, 0x04030308, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let lower = |w: &[u32]| catalog_inputs(w, 9, [0x100, 0x100, 3, 0xc0000, 0, 0]);
+    for separate in [false, true] {
+        let mut w = words;
+        if separate {
+            w[18] = 0x081210f9;
+            w[21] = 0x03c1e509;
+        }
+        let rows = lower(&w).expect("clamped SDWA LOD subtraction");
+        if let Some(path) = std::env::var_os("RELIFT_LOD_SUB_DIR") {
+            let mut source = String::new();
+            rows.emit(&mut source).unwrap();
+            rows.emit_indirect(&mut source).unwrap();
+            let source = source.replace(", false },", ", false, 0, 0, 0 },");
+            let file = if separate { "other.inc" } else { "same.inc" };
+            relift_cache::write_if_changed(
+                &std::path::Path::new(&path).join(file),
+                source.as_bytes(),
+            )
+            .unwrap();
+        }
+        w[5 + usize::from(separate)] = 0xbf800000;
+        let why = lower(&w).err().unwrap();
+        assert!(why.contains("undefined LOD subtraction bypass"), "{why}");
+    }
+    for (index, bad) in [
+        (15, 0xf1800208),
+        (17, 0xbf800000),
+        (18, 0x081012f9),
+        (19, 0x068625f0),
+        (19, 0x068526f0),
+        (19, 0x048626f0),
+        (19, 0x068606f0),
+        (19, 0x068666f0),
+        (19, 0x068e26f0),
+        (19, 0x168626f0),
+        (19, 0x06862602),
+    ] {
+        let mut w = words;
+        w[index] = bad;
+        let why = lower(&w).err().unwrap();
+        assert!(why.contains("snapshot VCCZ bypass body"), "{why}");
+    }
+}
+
+#[test]
 fn discard_snapshot_scheduled_uniform_vcc() {
     let words = [
         0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,
