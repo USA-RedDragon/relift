@@ -1,7 +1,7 @@
 /** @file draw.c
  * @brief Synchronous offscreen GFX10 draw on the core device. Load and
  * store active pixels without touching row or tile padding. No guest
- * memory pointer or device resource survives a completed submission.
+ * memory pointer survives a completed submission.
  */
 #include "draw.h"
 #include "rectangle.geom.inc"
@@ -26,7 +26,33 @@
 
 enum { MAX_COLORS = 8, SAMPLED = MAX_COLORS + 1, MAX_SAMPLED = 4, SHADOW_WORDS = 128 };
 
+enum { PIPELINES = 16, MAX_PROGRAM_BYTES = 1024 * 1024 };
+
+typedef struct pipeline_key {
+    uint32_t vertex_bytes, pixel_bytes, geometry, unorm8;
+    uint32_t abi, packed, shadow, samplers, colors;
+    VkFormat formats[MAX_COLORS + 1];
+    VkViewport viewport;
+    VkRect2D scissor;
+    uint32_t topology, restart, discard, polygon, provoking, clamp, front_face, cull;
+    float bias_constant, bias_slope;
+    VkPipelineColorBlendAttachmentState blend[MAX_COLORS];
+    float constants[4];
+    VkStencilOpState front, back;
+    uint32_t stencil, bounds, depth, write, compare;
+    float min_depth, max_depth;
+} pipeline_key;
+
+typedef struct saved_pipeline {
+    VkPipeline pipeline;
+    VkPipelineLayout layout;
+    pipeline_key key;
+    uint8_t code[];
+} saved_pipeline;
+
 typedef struct rl_orbis_draw_spare {
+    saved_pipeline *recent[PIPELINES];
+    unsigned count;
     const rlvk_dev *v;
     rlvk_buf staging;
     uint8_t *before, *after;
@@ -52,6 +78,8 @@ typedef struct draw_job {
     VkImageAspectFlags depth_aspects;
     uint8_t *texels;
     size_t texture_bytes;
+    VkFormat formats[MAX_COLORS + 1];
+    saved_pipeline *saved;
     VkRenderPass pass;
     VkFramebuffer frame;
     VkShaderModule shader[3];
@@ -397,8 +425,18 @@ bool rl_orbis_draw_require(void)
     return true;
 }
 
+static void drop_pipeline(draw_spare *s, saved_pipeline *entry)
+{
+    const rlvk_dev *v = s->v;
+    v->vkDestroyPipeline(v->device, (rlvk_handle)entry->pipeline, NULL);
+    v->vkDestroyPipelineLayout(v->device, (rlvk_handle)entry->layout, NULL);
+    free(entry);
+}
+
 static void free_spare(draw_spare *s)
 {
+    while (s->count)
+        drop_pipeline(s, s->recent[--s->count]);
     rl_vkdev_buf_free(s->v, &s->staging);
     free(s->before);
     free(s->after);
@@ -410,11 +448,27 @@ static void free_spare(draw_spare *s)
 static void save_spare(rl_orbis_pm4 *p, draw_job *j)
 {
     if (!p->draw_spare)
-        p->draw_spare = malloc(sizeof *p->draw_spare);
+        p->draw_spare = calloc(1, sizeof *p->draw_spare);
     if (!p->draw_spare)
         return;
     p->free_spare = free_spare;
-    *p->draw_spare = (draw_spare){ .v = j->v, .staging = j->staging, .before = j->before, .after = j->after };
+    draw_spare *s = p->draw_spare;
+    s->v = j->v;
+    s->staging = j->staging;
+    s->before = j->before;
+    s->after = j->after;
+    if (j->saved) {
+        if (s->count == PIPELINES)
+            drop_pipeline(s, s->recent[--s->count]);
+        memmove(s->recent + 1, s->recent, s->count * sizeof *s->recent);
+        s->recent[0] = j->saved;
+        s->count++;
+        j->saved->pipeline = j->pipeline;
+        j->saved->layout = j->layout;
+        j->saved = NULL;
+        j->pipeline = 0;
+        j->layout = 0;
+    }
     j->staging = (rlvk_buf){ 0 };
     j->before = j->after = NULL;
 }
@@ -464,6 +518,7 @@ static void destroy(rlvk_retired *entry)
     rl_vkdev_buf_free(v, &j->staging);
     free(j->before);
     free(j->after);
+    free(j->saved);
     free(j->texels);
     free(j);
 }
@@ -559,6 +614,7 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
                              : color_format(&d->color[i]);
         if (depth && d->depth.stencil_test)
             fmt = VK_FORMAT_D32_SFLOAT_S8_UINT;
+        j->formats[i] = fmt;
         if (!create_image(j, image, i, fmt, NULL))
             return false;
         VkImageLayout layout = depth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -683,7 +739,36 @@ static VkStencilOpState stencil_state(rl_orbis_stencil_face f)
         .compareOp = (VkCompareOp)f.compare, .compareMask = f.mask, .writeMask = f.write_mask, .reference = f.reference };
 }
 
-static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs)
+/** @brief Remove a hit from the LRU until its fence and publication succeed. The job owns
+ * both handles even on a failed wait. Shader bytes, not guest pointers or hashes, identify code. */
+static void take_pipeline(draw_job *j, draw_spare *s, pipeline_key *key, const rl_orbis_draw_programs *programs)
+{
+    size_t vs = programs->vertex_bytes, ps = programs->pixel_bytes;
+    if (!j->colors || vs > MAX_PROGRAM_BYTES || ps > MAX_PROGRAM_BYTES - vs)
+        return;
+    key->vertex_bytes = (uint32_t)vs;
+    key->pixel_bytes = (uint32_t)ps;
+    for (unsigned i = 0; s && i < s->count; i++) {
+        saved_pipeline *entry = s->recent[i];
+        if (memcmp(&entry->key, key, sizeof *key) || memcmp(entry->code, programs->vertex, vs) ||
+            memcmp(entry->code + vs, programs->pixel, ps))
+            continue;
+        s->count--;
+        memmove(s->recent + i, s->recent + i + 1, (s->count - i) * sizeof *s->recent);
+        j->pipeline = entry->pipeline;
+        j->layout = entry->layout;
+        j->saved = entry;
+        return;
+    }
+    j->saved = malloc(sizeof *j->saved + vs + ps);
+    if (j->saved) {
+        memcpy(&j->saved->key, key, sizeof *key);
+        memcpy(j->saved->code, programs->vertex, vs);
+        memcpy(j->saved->code + vs, programs->pixel, ps);
+    }
+}
+
+static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs, draw_spare *s)
 {
     if (!programs->vertex)
         return false;
@@ -703,7 +788,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         stages[i] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT, .module = j->shader[i], .pName = "main" };
     }
-    /** @brief Each draw creates a new pipeline. The fragment specialization is part of its identity.
+    /** @brief The fragment specialization is part of its identity.
      * VkSpecializationMapEntry ignores IDs absent from older modules. Never quantize before blending. */
     uint32_t unorm8 = 0;
     for (unsigned i = 0; i < j->colors; i++) {
@@ -728,23 +813,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     }
     if (programs->abi && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow))
         return false;
-    VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };
-    VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = programs->abi ? 2 : 0, .pSetLayouts = layouts };
-    if (rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
-        return false;
     const rl_orbis_raster *r = &d->raster;
-    if (j->waves) {
-        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = (reader - 1) * 4, .pCode = programs->vertex + 1 };
-        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
-            return false;
-        VkComputePipelineCreateInfo compute = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-            .layout = j->layout, .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = j->shader[2], .pName = "main" } };
-        if (rl_vkdev_result(j->CreateComputePipelines(j->device, 0, 1, &compute, NULL, &j->prepass)))
-            return false;
-    }
     VkViewport vp = { r->x, r->y, r->width, r->height, r->min_depth, r->max_depth };
     VkRect2D sc = { { (int32_t)r->left, (int32_t)r->top }, { r->right - r->left, r->bottom - r->top } };
     VkPipelineViewportStateCreateInfo viewport = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
@@ -807,6 +876,39 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .stencilTestEnable = d->depth.stencil_test, .front = stencil_state(d->depth.front), .back = stencil_state(d->depth.back),
         .depthBoundsTestEnable = d->depth.bounds, .minDepthBounds = d->depth.bounds_min, .maxDepthBounds = d->depth.bounds_max,
         .depthTestEnable = d->depth.test, .depthWriteEnable = d->depth.write, .depthCompareOp = (VkCompareOp)d->depth.compare };
+    pipeline_key key = {
+        .geometry = rectangle ? 1u + programs->rectangle_param1 : 0, .unorm8 = unorm8,
+        .abi = !!programs->abi, .packed = !!j->waves, .shadow = !!programs->fragment_shadow,
+        .samplers = j->sampler_count, .colors = j->colors, .viewport = vp, .scissor = sc,
+        .topology = ia.topology, .restart = ia.primitiveRestartEnable, .discard = rs.rasterizerDiscardEnable,
+        .polygon = rs.polygonMode, .provoking = r->provoking_last, .clamp = rs.depthClampEnable,
+        .front_face = rs.frontFace, .cull = rs.cullMode, .bias_constant = rs.depthBiasConstantFactor,
+        .bias_slope = rs.depthBiasSlopeFactor, .front = ds.front, .back = ds.back, .stencil = ds.stencilTestEnable,
+        .bounds = ds.depthBoundsTestEnable, .depth = ds.depthTestEnable, .write = ds.depthWriteEnable,
+        .compare = ds.depthCompareOp, .min_depth = ds.minDepthBounds, .max_depth = ds.maxDepthBounds,
+    };
+    memcpy(key.formats, j->formats, sizeof key.formats);
+    memcpy(key.constants, cb.blendConstants, sizeof key.constants);
+    memcpy(key.blend, state, j->colors * sizeof *state);
+    take_pipeline(j, s, &key, programs);
+    VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };
+    VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = programs->abi ? 2 : 0, .pSetLayouts = layouts };
+    if (!j->layout && rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
+        return false;
+    if (j->waves) {
+        VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = (reader - 1) * 4, .pCode = programs->vertex + 1 };
+        if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
+            return false;
+        VkComputePipelineCreateInfo compute = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .layout = j->layout, .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = j->shader[2], .pName = "main" } };
+        if (rl_vkdev_result(j->CreateComputePipelines(j->device, 0, 1, &compute, NULL, &j->prepass)))
+            return false;
+    }
+    if (j->pipeline)
+        return true;
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = rectangle ? 3 : 2, .pStages = stages,
         .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &viewport, .pRasterizationState = &rs,
         .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .layout = j->layout, .renderPass = j->pass };
@@ -1177,7 +1279,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         j->staging = s->staging;
         j->before = s->before;
         j->after = s->after;
-        *s = (draw_spare){ .v = v };
+        s->staging = (rlvk_buf){ 0 };
+        s->before = s->after = NULL;
         memset(j->before, 0, bytes);
     } else {
         if (!rl_vkdev_buf_make(v, &j->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
@@ -1209,7 +1312,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             return false;
     }
     rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
-    return target(j, d) && pipeline(j, d, programs) && record(j, d, cmd) &&
+    return target(j, d) && pipeline(j, d, programs, s) && record(j, d, cmd) &&
            !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
 }
 
