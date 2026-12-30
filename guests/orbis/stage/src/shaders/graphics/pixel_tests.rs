@@ -78,6 +78,38 @@ fn biased_position_sample_uses_the_combined_2d_view() {
 }
 
 #[test]
+fn a16_nsa_array_uses_a_layered_view_and_requires_a_packed_layer() {
+    let mut words = [
+        0xbe90_047e,
+        0xbefe_0a7e,
+        0x100c_040c,
+        0x100e_060d,
+        0x5e0c_0f06,
+        0x7e0a_020e,
+        0x7e0e_020c,
+        0x5e08_0f05,
+        0x1016_040e,
+        0xf080_072b,
+        0x4040_0806,
+        4,
+        0xbf8c_3f70,
+        0xbefe_0410,
+        0x5e00_1308,
+        0x5e02_170a,
+        0xf800_1c0f,
+        0xffff_0100,
+        0xbf81_0000,
+    ];
+    let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
+    assert_eq!(
+        c.entries.first_key_value().unwrap().0.requirements,
+        19 | (1 << 29)
+    );
+    words[11] = 7;
+    assert!(catalog(&words, 4, 0x302, 0x302, 15).is_err());
+}
+
+#[test]
 fn a16_point_uses_a_2d_view_and_requires_the_packed_coordinate() {
     let mut words = [
         0xbe90_047e,

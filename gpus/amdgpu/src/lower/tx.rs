@@ -1570,7 +1570,17 @@ impl Tx {
         let coord = if packed {
             let bits = self.vreg(addr, lane);
             let vec = self.m.t_vec(float, 2);
-            self.ext(vec, relift_gpu_nv::spirv::glsl::UNPACK_HALF_2X16, &[bits])
+            let unpack = relift_gpu_nv::spirv::glsl::UNPACK_HALF_2X16;
+            let uv = self.ext(vec, unpack, &[bits]);
+            if array == 0 {
+                uv
+            } else {
+                let bits = self.vreg(i.raw[2], lane);
+                let pair = self.ext(vec, unpack, &[bits]);
+                let layer = self.m.emit(op::COMPOSITE_EXTRACT, float, &[pair, 0]);
+                let triple = self.m.t_vec(float, 3);
+                self.m.emit(op::COMPOSITE_CONSTRUCT, triple, &[uv, layer])
+            }
         } else {
             let mut components = Vec::new();
             let coordinate_offset = u32::from(bias.is_some());

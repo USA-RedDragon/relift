@@ -89,6 +89,7 @@ enum Value {
     Coordinate,
     Bias,
     PackedCoordinate,
+    PackedSlice,
     Texel,
     Packed,
 }
@@ -160,6 +161,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
             }
             "V_MOV_B32"
                 if (volume || array)
+                    && (!packed || whole)
                     && !sampled
                     && word & 0xfe01_fe00 == 0x7e00_0200
                     && (12..o.user_sgprs).contains(&(a as u32)) =>
@@ -206,10 +208,11 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
             "V_CVT_PKRTZ_F16_F32"
                 if packed && whole && !sampled && i.encoding().name == "ENC_VOP2" && a >= 256 =>
             {
-                if values[a - 256] != Coordinate || values[b] != Coordinate {
-                    return unsupported(i, "point texture packed coordinate sources");
-                }
-                values[d] = PackedCoordinate;
+                values[d] = match (values[a - 256], values[b]) {
+                    (Coordinate, Coordinate) => PackedCoordinate,
+                    (Slice, Slice | Coordinate) if array => PackedSlice,
+                    _ => return unsupported(i, "point texture packed coordinate sources"),
+                };
                 body.push(*i);
             }
             "IMAGE_SAMPLE"
@@ -238,6 +241,7 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                 let channels = (word >> 8 & 15).count_ones() as usize;
                 let defined = if packed {
                     values[addr] == PackedCoordinate
+                        && (!array || values[i.raw[2] as usize] == PackedSlice)
                 } else {
                     values[addr] == Coordinate
                         && values.get(i.field("VADDRA").map_or(addr + 1, |y| y as usize))

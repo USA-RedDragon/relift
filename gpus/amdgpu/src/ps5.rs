@@ -106,7 +106,8 @@ pub(crate) fn sample_160_nsa_array(raw: &[u32; crate::decode::MAX_WORDS]) -> boo
 }
 
 pub(crate) fn sample_160_a16(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
-    raw[0] & !0xf00 == 0xf080_0009 && raw[0] & 0xf00 != 0 && raw[1] >> 30 == 1
+    (raw[0] & !0xf00 == 0xf080_0009 && raw[0] & 0xf00 != 0 && raw[1] >> 30 == 1)
+        || (raw[0] == 0xf080_072b && raw[1] >> 26 == 16 && raw[2] <= 255)
 }
 
 pub(crate) fn sample_165(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {

@@ -270,6 +270,81 @@ fn ps5_sample_160_is_limited_to_measured_pixel_forms() {
 }
 
 #[test]
+fn ps5_a16_nsa_array_reads_the_low_layer_half_of_the_extension_register() {
+    use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
+    use relift_gpu_amdgpu::{Decode, Error, Isa};
+    use relift_gpu_nv::spirv::{glsl, op};
+
+    let sample = [0xf080_072b, 0x4040_0806, 4];
+    let inst = Isa::Ps5.decode(&sample).unwrap();
+    assert_eq!(inst.words(), 3);
+    assert_eq!(inst.field("VADDRA"), Some(4));
+    assert!(Isa::Gfx10_3.decode(&sample).is_err());
+    for bit in [1, 2, 4, 8, 11, 12, 16, 17, 25, 58, 60, 63, 72, 80] {
+        let mut bad = sample;
+        bad[bit / 32] ^= 1 << (bit % 32);
+        assert!(matches!(
+            Isa::Ps5.decode(&bad),
+            Err(Error::UnknownMimg { opcode: 160, .. })
+        ));
+    }
+
+    let mut options = Options::graphics(Stage::Pixel, 15, 0x302);
+    options.color_format = 4;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    let lower = |layer: u32, pack: u32| {
+        let code = [
+            0xbe90_047e,
+            0xbefe_0a7e,
+            0x100c_040c,
+            0x100e_060d,
+            0x5e0c_0f06,
+            0x7e0a_020e,
+            0x7e0e_020c,
+            pack,
+            0x1016_040e,
+            sample[0],
+            sample[1],
+            layer,
+            0xbf8c_3f70,
+            0xbefe_0410,
+            0x5e00_1308,
+            0x5e02_170a,
+            0xf800_1c0f,
+            0xffff_0100,
+            0xbf81_0000,
+        ];
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&code).unwrap(), &options)
+    };
+    let module = lower(4, 0x5e08_0f05).unwrap();
+    spirv_val(&module);
+    assert!(lower(7, 0x5e08_0f05).is_err());
+    assert!(lower(4, 0x5e08_0d07).is_err());
+    let mut words = &module[5..];
+    let mut unpack = Vec::new();
+    let mut color = None;
+    let mut channels = Vec::new();
+    let mut array = false;
+    while !words.is_empty() {
+        let (i, rest) = words.split_at((words[0] >> 16) as usize);
+        match i[0] as u16 {
+            op::TYPE_IMAGE if i[3..6] == [1, 0, 1] => array = true,
+            op::EXT_INST if i[4] == glsl::UNPACK_HALF_2X16 => unpack.push(i[2]),
+            op::IMAGE_SAMPLE_IMPLICIT_LOD => color = Some(i[2]),
+            op::COMPOSITE_EXTRACT if Some(i[3]) == color => channels.push(i[4]),
+            op::COMPOSITE_EXTRACT if unpack.get(1) == Some(&i[3]) => assert_eq!(i[4], 0),
+            _ => {}
+        }
+        words = rest;
+    }
+    assert!(array && color.is_some());
+    assert_eq!(unpack.len(), 2);
+    assert_eq!(channels, [0, 1, 2]);
+}
+
+#[test]
 fn ps5_a16_point_reads_both_halves_of_one_proven_register() {
     use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
     use relift_gpu_amdgpu::{Decode, Error, Isa};
