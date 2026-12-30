@@ -1,4 +1,4 @@
-use super::{catalog_inputs, images::CENTER};
+use super::{sampled_catalog as catalog_inputs, images::CENTER};
 
 mod dpp;
 

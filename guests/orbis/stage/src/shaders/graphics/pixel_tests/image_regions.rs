@@ -1,4 +1,4 @@
-use super::catalog_inputs;
+use super::sampled_catalog as catalog_inputs;
 
 const GUARDED: [u32; 30] = [
     0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbefc0303, 0xbe9e047e, 0xbefe0a7e,

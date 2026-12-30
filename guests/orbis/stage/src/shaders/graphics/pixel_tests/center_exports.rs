@@ -1,4 +1,4 @@
-use super::{catalog_inputs, images::CENTER};
+use super::{sampled_catalog as catalog_inputs, images::CENTER};
 
 fn sample(format: u32, tail: &[u32]) -> Result<super::Catalog, String> {
     let code = [&CENTER[..16], tail, &[0xbf810000]].concat();

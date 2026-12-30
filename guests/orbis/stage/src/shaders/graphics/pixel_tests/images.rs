@@ -1,4 +1,4 @@
-use super::catalog_inputs;
+use super::sampled_catalog as catalog_inputs;
 
 mod exits;
 

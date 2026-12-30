@@ -1,4 +1,4 @@
-use super::{Catalog, catalog_inputs};
+use super::{Catalog, sampled_catalog as catalog_inputs};
 
 const CHAIN: [u32; 13] = [
     0xf4040100, 0xfa000000, 0xbf8cc07f, 0xf4080002, 0xfa000000, 0xbf8cc07f, 0xd52f0000, 0x00000200,

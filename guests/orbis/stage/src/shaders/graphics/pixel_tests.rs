@@ -433,11 +433,22 @@ fn catalog_inputs_with_bary(
     fields: [u32; 6],
     bary_register: u32,
 ) -> Result<Catalog, String> {
-    catalog_inputs_full(words, colour, fields, bary_register, 0)
+    catalog_inputs_full(words, colour, fields, bary_register, 0).map_err(legacy_reason)
+}
+
+fn legacy_reason(mut reason: String) -> String {
+    if let Some(at) = reason.find("; image: ") {
+        reason.truncate(at);
+    }
+    reason
+}
+
+fn sampled_catalog(words: &[u32], colour: u32, fields: [u32; 6]) -> Result<Catalog, String> {
+    catalog_inputs_full(words, colour, fields, 0x1b8, 0)
 }
 
 fn catalog_z(words: &[u32], colour: u32, fields: [u32; 6], z: u32) -> Result<Catalog, String> {
-    catalog_inputs_full(words, colour, fields, 0x1b8, z)
+    catalog_inputs_full(words, colour, fields, 0x1b8, z).map_err(legacy_reason)
 }
 
 fn catalog_inputs_full(

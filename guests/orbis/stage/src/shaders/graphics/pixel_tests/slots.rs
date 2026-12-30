@@ -1,4 +1,4 @@
-use super::catalog_inputs;
+use super::sampled_catalog as catalog_inputs;
 
 fn padding(mut extra: u32) -> Vec<u32> {
     let mut code = Vec::new();
