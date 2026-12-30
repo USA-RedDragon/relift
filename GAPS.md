@@ -2625,6 +2625,10 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - Ordered pixel snapshots can fetch one masked red channel from a single-level 64×64×32 R16_UNORM array before sampling a 2D image. Other array layouts, unbounded coordinates and nonzero fetch levels still need bounds and descriptor proofs. Stride-16 sampler reads use the unscaled byte limit, as in the indexed sampler: RDNA 2 Tables 33 and 37 disagree on the units of `NUM_RECORDS`. Probe the ambiguous range and check the array fetch and packed result against hardware.
 
+### PS5 discard snapshots: saved coverage exits
+
+- `S_ANDN2_B64` can narrow saved coverage in place under a uniform branch while helpers stay active. A following `S_CBRANCH_SCC0` to the null tail does not guard draw-time reads: they still need frozen scalar sources, ordered memory and the usual range and descriptor checks. The draw refuses an unmapped range by name (`PS scalar values requires one readable block`), even if the console would have skipped the read. [RDNA 2 §3.3](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf) distinguishes scalar execution from the vector execution mask.
+
 ### PS5 discard snapshots: indexed loop reads
 
 - The pixel retirement loop accepts one unconditional `S_BUFFER_LOAD_DWORD` with an invariant descriptor, a zero-based byte counter and a four-byte increment. The 128-word snapshot includes the terminating header visit. Other steps, multiple indexed reads, conditional reads and unproved bounds still stop. Prove their addresses and read guards before widening the snapshot.

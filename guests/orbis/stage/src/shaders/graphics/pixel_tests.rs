@@ -1394,6 +1394,73 @@ fn discard_diamond_image_slots_use_each_arms_own_load() {
     assert!(err.contains("unavailable scalar image"), "{err}");
 }
 
+const DISCARD_SAVED_ARM: &[u32] = &[
+    0xbe90047e, 0xbefe0a7e, 0x7e0802f2, 0xbf078103, 0xbf840003, 0x7c080802, 0x8a906a10, 0xbf84000b,
+    0xbefe0410, 0xf4040100, 0xfa000000, 0xbf8cc07f, 0xf4000182, 0xfa000000, 0xbf8cc07f, 0x7e080206,
+    0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+#[test]
+fn discard_coverage_arm_reads_checked_pointer_after_saved_exit() {
+    let lower = |w: &[u32]| catalog_inputs(w, 9, [0, 0, 4, 0xc0000, 0, 0]);
+    let rows = lower(DISCARD_SAVED_ARM).expect("conditional saved mask");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 3);
+    let mut c = String::new();
+    plan.emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 2, 0, 0, 0, 0, 0, 0, false }"));
+    assert!(c.contains("{ 33, 1, 0, 0, 0, 0, 0, 0, false }"));
+    assert!(spv.contains(&0x0001_00fc));
+
+    use super::{Options, Stage};
+    use relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot;
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let mut position = DISCARD_SAVED_ARM.to_vec();
+    position[5] = 0x7c080402;
+    position.insert(0, 0xbefc0304);
+    let program = Isa::Ps5.decode_all(&position).unwrap();
+    let mut options = Options::graphics(Stage::Pixel, 4, 0x100);
+    options.wave64 = true;
+    options.color_format = 9;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.dx10_clamp = Some(false);
+    let err = lower_pixel_discard_snapshot(&program, &options).unwrap_err();
+    assert!(err.to_string().contains("pixel discard snapshot launch"));
+    options.ps_input_addr = 0x2302;
+    let pos = lower_pixel_discard_snapshot(&program, &options).unwrap();
+    assert!(pos.contains(&0x0001_00fc));
+    for (at, bad) in [
+        (4, 0xbf840002),
+        (6, 0x8a926a10),
+        (8, 0xbefe0412),
+        (11, 0xbf8cc17f),
+        (12, 0xf4000188),
+        (13, 0xd4000000),
+    ] {
+        let mut words = DISCARD_SAVED_ARM.to_vec();
+        words[at] = bad;
+        assert!(lower(&words).is_err(), "word {at}");
+    }
+}
+
+#[test]
+fn discard_coverage_arm_preserves_scalar_guard_after_unconditional_exit() {
+    let mut words = DISCARD_SAVED_ARM.to_vec();
+    words.drain(3..5);
+    words[5] = 0xbf84000d;
+    words.splice(7..7, [0xbf068102, 0xbf840007]);
+    let rows = discard_guarded_catalog(&words).expect("guard after saved mask exit");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 2, 0, 0, 0, 3, 1, 1, false }"));
+    assert!(c.contains("{ 33, 1, 0, 0, 0, 3, 1, 1, false }"));
+    words[7] = 0xbf060202;
+    assert!(discard_guarded_catalog(&words).is_err());
+}
+
 const DISCARD_FORWARD: &[u32] = &[
     0x7e0802f2, 0xbf078102, 0xbe8203f2, 0xbf850009, 0xf4000080, 0xfa000000, 0xbf8cc07f, 0xbf070280,
     0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x36080802, 0x7c2208f0, 0xbf880003,

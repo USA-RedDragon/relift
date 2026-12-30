@@ -230,13 +230,14 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     let mut joins = Vec::new();
     let mut coverage = false;
     let mut scalar_region = false;
+    let mut unchecked_exit = false;
     let pair = if wide { 2 } else { 1 };
     for (k, i) in p[..exit].iter().enumerate().skip(branch) {
         while joins.last() == Some(&k) {
             joins.pop();
         }
         if !is_branch(i.name()) {
-            if coverage && scalar_region && (scalar(i) || image(i)) {
+            if unchecked_exit && scalar_region && (scalar(i) || image(i)) {
                 return stop("snapshot read after conditional coverage exit");
             }
             if !joins.is_empty() && (i.name().starts_with("V_CMPX_") || i.name() == "S_ENDPGM") {
@@ -262,9 +263,15 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             }));
         }
         if join == null && matches!(i.name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0") {
-            if !joins.is_empty() {
+            let saved = wide
+                && i.name() == "S_CBRANCH_SCC0"
+                && k != 0
+                && p[k - 1].name() == "S_ANDN2_B64"
+                && p[k - 1].field("SDST") == p[k - 1].field("SSRC0");
+            if !joins.is_empty() && !saved {
                 return stop("snapshot conditional coverage exit");
             }
+            unchecked_exit |= !saved;
             coverage = true;
             continue;
         }
@@ -303,7 +310,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
                 if body.iter().any(image) && (!loads || !joins.is_empty()) {
                     return stop("snapshot conditional image slot");
                 }
-                if loads && (joins.len() >= 2 || coverage) {
+                if loads && (joins.len() >= 2 || unchecked_exit) {
                     return stop("snapshot read needs representable guards");
                 }
             }
@@ -1102,7 +1109,7 @@ impl<'a> Plan<'a> {
                 }
                 "S_CBRANCH_SCC0" if self.layout.target(k) == Some(self.null) => {
                     if !narrowed
-                        || regions.len() != 1
+                        || regions.len() != 1 && self.guard.is_none()
                         || k == 0
                         || self.body[k - 1].name() != andn
                         || self.body[k - 1]
@@ -1140,7 +1147,14 @@ impl<'a> Plan<'a> {
                     whole = true;
                 }
                 name if name == andn && live_source && (dest == EXEC_LO || save_dest) => {
-                    if regions.len() != 1 || dest == EXEC_LO && whole {
+                    let guarded = options.wave64
+                        && whole
+                        && dest == source
+                        && self.guard.is_some()
+                        && k + 1 < regions.last().expect("body region").0
+                        && self.body[k + 1].name() == "S_CBRANCH_SCC0"
+                        && self.layout.target(k + 1) == Some(self.null);
+                    if regions.len() != 1 && !guarded || dest == EXEC_LO && whole {
                         return unsupported(i, "pixel discard ambiguous coverage reduction");
                     }
                     coverage = 1 << dest;
