@@ -1,4 +1,4 @@
-use super::{Inst, Isa, raw::Reads};
+use super::{Inst, Isa, ops, raw::Reads};
 use crate::cfg::{Definition, Definitions, Flow, Graph, Slot};
 use crate::table::Kind;
 
@@ -59,7 +59,7 @@ fn prove(graph: &Graph, users: u32) -> Result<Definitions, String> {
             reads,
         };
         step.check(i).map_err(|reason| {
-            if reason == EFFECTS {
+            if matches!(reason, EFFECTS | "controls unproved") {
                 format!("NGG {} {reason}", i.name())
             } else {
                 reason.to_owned()
@@ -164,7 +164,23 @@ impl Step<'_> {
                 }
                 return Ok(());
             }
-            "V_MUL_HI_U32" => super::mul_hi_form(i)?,
+            _ if (ops::integer(name)
+                || ops::float(name)
+                || ops::scalar(name).is_some()
+                || name.starts_with("V_CMP_")
+                || matches!(name, "V_CNDMASK_B32" | "V_MOV_B32"))
+                && !ops::plain(i) =>
+            {
+                return Err("controls unproved");
+            }
+            "V_CNDMASK_B32"
+                if i.field("SRC2")
+                    .is_some_and(|s| s > 106 || !s.is_multiple_of(2)) =>
+            {
+                return Err(EFFECTS);
+            }
+            "S_MULK_I32" => self.scalar(i.field("SDST").ok_or(EFFECTS)?, 1, SCALAR)?,
+            _ if ops::partial(name) => self.vector(i.field("VDST").ok_or(VECTOR)? as u8)?,
             "V_FMAC_F32" | "V_MAC_F32" => self.vector(i.field("VDST").ok_or(VECTOR)? as u8)?,
             _ if name.starts_with("S_CBRANCH_") => return Err("NGG branch predicate unproved"),
             _ if name.starts_with("IMAGE_") || name.starts_with("TBUFFER_") => {

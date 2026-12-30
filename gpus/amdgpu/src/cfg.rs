@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 pub mod compute;
 mod definitions;
+pub(crate) mod ngg;
 pub mod vertex_tables;
 pub use definitions::{Definition, Definitions, Slot, WaveSize};
 

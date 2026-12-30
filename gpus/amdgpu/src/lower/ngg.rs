@@ -16,6 +16,7 @@ mod paths;
 mod raw;
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
+use crate::cfg::ngg as ops;
 use crate::{Decode, Inst, Isa};
 pub use paths::analyze_ngg_paths;
 pub use raw::RawWindow;
@@ -84,16 +85,6 @@ impl Wave {
     }
 }
 
-fn mul_hi_form(i: &Inst) -> Result<(), &'static str> {
-    if !matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
-        || i.raw[0] & 0xff00 != 0
-        || !matches!(i.raw[1] >> 18, 0 | 128)
-    {
-        return Err("NGG V_MUL_HI_U32 controls unproved");
-    }
-    Ok(())
-}
-
 fn vector(i: &Inst, defined: &mut [bool; 256], raw: bool) -> Res<()> {
     let word = i.raw[0];
     let src = word & 511;
@@ -116,6 +107,29 @@ fn vector(i: &Inst, defined: &mut [bool; 256], raw: bool) -> Res<()> {
 /// After the last fetch, no scalar VCC aliases are live inputs. The
 /// projection proof checks reaching predicate definitions at both widths.
 fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+    if ops::plain(i)
+        && matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
+        && ["SRC0", "SRC1"].into_iter().all(|f| match i.field(f) {
+            Some(128..=208 | 240..=248) => true,
+            Some(255) => i.field("LITERAL").is_some(),
+            Some(s @ 256..=511) => defined[(s - 256) as usize],
+            _ => false,
+        })
+    {
+        if i.name().starts_with("V_CMP_")
+            && i.field("VDST") == Some(106)
+            && i.op().operands.iter().all(|o| !o.input || o.bits == 32)
+        {
+            return Ok(());
+        }
+        if i.name() == "V_CNDMASK_B32"
+            && i.field("SRC2") == Some(106)
+            && let Some(dst) = i.field("VDST").filter(|&d| d != 8)
+        {
+            defined[dst as usize] = true;
+            return Ok(());
+        }
+    }
     let src = i.raw[0] & 511;
     let known = match src {
         128..=208 | 240..=248 => true,
@@ -123,8 +137,10 @@ fn predicate(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
         _ => false,
     };
     let rhs = (i.raw[0] >> 9 & 255) as usize;
-    if known && defined[rhs] && i.words() == 1 {
-        if i.encoding().name == "ENC_VOPC"
+    let literal =
+        src == 255 && matches!(i.encoding().name, "VOPC_INST_LITERAL" | "VOP2_INST_LITERAL");
+    if (literal || (known && i.words() == 1)) && defined[rhs] {
+        if matches!(i.encoding().name, "ENC_VOPC" | "VOPC_INST_LITERAL")
             && i.name().starts_with("V_CMP_")
             && i.op().operands.iter().all(|o| !o.input || o.bits <= 32)
         {
@@ -191,6 +207,7 @@ pub(super) fn lower(
     let mut matrix = matrix::Matrix::default();
     let mut global_rows = global::Rows::new();
     let mut packed_arithmetic = false;
+    let mut float_alu = false;
     let last_global = global
         .then(|| p.iter().rposition(|i| i.name() == "GLOBAL_LOAD_DWORDX4"))
         .flatten();
@@ -333,6 +350,13 @@ pub(super) fn lower(
                 suffix = vertex.len();
                 continue;
             }
+            if packed.is_none() && (ops::float(i.name()) || ops::scalar(i.name()).is_some()) {
+                reads.alu(i, &mut defined)?;
+                float_alu |= ops::float(i.name()) && i.name() != "V_CVT_F32_I32";
+                vertex.push(*i);
+                suffix = vertex.len();
+                continue;
+            }
             if !(packed.is_some() && i.raw[0] == 0xf80008cf) && reads.consume(i, &mut defined)? {
                 vertex.push(*i);
                 suffix = vertex.len();
@@ -441,10 +465,10 @@ pub(super) fn lower(
                     return unsupported(i, "NGG packed table fetch count");
                 }
                 let mut vertex_options = Options::graphics(Stage::Vertex, users, 0);
-                if global || packed_arithmetic {
+                if global || packed_arithmetic || float_alu {
                     vertex_options.float_mode = o.float_mode;
                 }
-                if packed_arithmetic {
+                if packed_arithmetic || float_alu {
                     vertex_options.ieee = o.ieee;
                 }
                 if constants != 0 {
@@ -470,9 +494,21 @@ pub(super) fn lower(
                 }?;
                 return Ok((spv, reads.window));
             }
-            "V_MUL_HI_U32" if wave.vertices && !wave.position && reads.window.is_none() => {
-                reads.mul_hi(i, &mut defined)?;
+            name if wave.vertices
+                && !wave.position
+                && reads.window.is_none()
+                && (ops::integer(name)
+                    || ops::float(name)
+                    || ops::scalar(name).is_some()
+                    || (name == "V_MOV_B32"
+                        && i.field("SRC0").is_some_and(|s| !(106..128).contains(&s)))) =>
+            {
+                reads.alu(i, &mut defined)?;
+                float_alu |= ops::float(name) && name != "V_CVT_F32_I32";
                 vertex.push(*i);
+                if !projected {
+                    suffix = vertex.len();
+                }
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {
                 if vector(i, &mut defined, false).is_err() {

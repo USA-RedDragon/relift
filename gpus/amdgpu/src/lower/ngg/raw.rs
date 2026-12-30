@@ -1,7 +1,7 @@
 //! Immutable V# inputs: constructed raw s0..3 or complete merged user quads.
 //! The draw reconstructs the bounded window from unmodified user data.
 
-use super::{Inst, LowerError, Res, unsupported};
+use super::{Inst, LowerError, Res, ops, unsupported};
 
 /// One-based USER_DATA indices and shifts for a 48-bit base and u32 byte count.
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
@@ -130,6 +130,7 @@ pub(super) struct Reads {
     pub formatted_users: u32,
     scalar: Option<u32>,
     uniform: [bool; 2],
+    temps: u128,
     pending: u128,
     unordered: bool,
     outstanding: Vec<std::ops::Range<usize>>,
@@ -216,17 +217,16 @@ impl Reads {
         for (n, i) in p.iter().enumerate().skip(2) {
             left -= i.words() as i32;
             if left < 0
-                || !matches!(
-                    i.name(),
-                    "S_AND_B32"
-                        | "S_LSHR_B32"
-                        | "V_MUL_LO_U32"
-                        | "V_MUL_HI_U32"
-                        | "V_ADD_NC_U32"
-                        | "BUFFER_LOAD_DWORDX2"
-                        | "BUFFER_LOAD_DWORDX3"
-                        | "BUFFER_LOAD_DWORDX4"
-                )
+                || !(ops::integer(i.name())
+                    || matches!(
+                        i.name(),
+                        "S_AND_B32"
+                            | "S_LSHR_B32"
+                            | "V_MUL_LO_U32"
+                            | "BUFFER_LOAD_DWORDX2"
+                            | "BUFFER_LOAD_DWORDX3"
+                            | "BUFFER_LOAD_DWORDX4"
+                    ))
                 || !self.consume(i, &mut local)?
             {
                 return unsupported(i, "NGG conditional fetch arm");
@@ -241,33 +241,80 @@ impl Reads {
         }
         unsupported(branch, "NGG missing conditional fetch")
     }
-    pub(super) fn mul_hi(&self, i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
-        super::mul_hi_form(i).map_err(|reason| LowerError::Unsupported(reason.into()))?;
-        let dst = (i.raw[0] & 255) as usize;
-        if dst == 8 || self.vector_pending(dst) {
-            return unsupported(i, "NGG live input or pending destination");
+    fn source(&self, i: &Inst, src: u32, defined: &[bool; 256]) -> Res<()> {
+        match src {
+            128..=208 | 240..=248 => Ok(()),
+            255 if i.field("LITERAL").is_some() => Ok(()),
+            256..=511 => {
+                let reg = (src - 256) as usize;
+                if !defined[reg] || self.vector_pending(reg) {
+                    return unsupported(i, "NGG undefined or pending VGPR");
+                }
+                Ok(())
+            }
+            0..=107
+                if !self.scalar_pending(src as u8)
+                    && (self.known(src)
+                        || self.scalar == Some(src)
+                        || self.temps & (1 << src) != 0
+                        || (8..8 + self.formatted_users).contains(&src)) =>
+            {
+                Ok(())
+            }
+            _ => unsupported(i, "NGG unproved scalar or special source"),
         }
-        for src in [i.raw[1] & 511, (i.raw[1] >> 9) & 511] {
-            match src {
-                128..=208 | 240..=248 | 255 => (),
-                256..=511 => {
-                    let reg = (src - 256) as usize;
-                    if !defined[reg] || self.vector_pending(reg) {
-                        return unsupported(i, "NGG undefined or pending VGPR");
+    }
+
+    pub(super) fn alu(&mut self, i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+        if !ops::plain(i) {
+            return unsupported(i, "NGG arithmetic controls unproved");
+        }
+        for op in i.op().operands.iter().filter(|o| o.input) {
+            let Some(field) = op.field else {
+                return unsupported(i, "NGG implicit input");
+            };
+            let Some(src) = i.field(field) else {
+                return unsupported(i, "NGG missing input");
+            };
+            match field {
+                "SIMM16" | "LITERAL" => (),
+                "VSRC1" => self.source(i, 256 + src, defined)?,
+                "SRC0" | "SRC1" | "SRC2" | "SSRC0" | "SSRC1" => {
+                    self.source(i, src, defined)?;
+                    if op.bits == 64 && src < 128 {
+                        if src > 104 || !src.is_multiple_of(2) {
+                            return unsupported(i, "NGG scalar pair");
+                        }
+                        self.source(i, src + 1, defined)?;
                     }
                 }
-                0..=107
-                    if !self.scalar_pending(src as u8)
-                        && (self.known(src)
-                            || self.scalar == Some(src)
-                            || (8..8 + self.formatted_users).contains(&src)) =>
-                {
-                    ()
-                }
-                _ => return unsupported(i, "NGG unproved scalar or special source"),
+                _ => return unsupported(i, "NGG arithmetic operand"),
             }
         }
-        defined[dst] = true;
+        if let Some((width, _)) = ops::scalar(i.name()) {
+            let dst = i.field("SDST").unwrap_or(128) as usize;
+            if dst + width > 106
+                || !dst.is_multiple_of(width)
+                || (self.window.is_some() && dst < 40)
+                || (dst..dst + width).any(|s| self.scalar_pending(s as u8))
+            {
+                return unsupported(i, "NGG live or pending SGPR destination");
+            }
+            if i.name() == "S_MULK_I32" {
+                self.source(i, dst as u32, defined)?;
+            }
+            self.temps |= ((1u128 << width) - 1) << dst;
+        } else {
+            let dst = i.field("VDST").unwrap_or(256) as usize;
+            if dst >= 256
+                || dst == 8
+                || self.vector_pending(dst)
+                || (ops::partial(i.name()) && !defined[dst])
+            {
+                return unsupported(i, "NGG live input or pending destination");
+            }
+            defined[dst] = true;
+        }
         Ok(())
     }
 
@@ -350,7 +397,7 @@ impl Reads {
             {
                 self.uniform[((word >> 16 & 127) - 106) as usize] = true;
             }
-            "V_MUL_HI_U32" => self.mul_hi(i, defined)?,
+            name if ops::integer(name) || name == "V_MOV_B32" => self.alu(i, defined)?,
             "V_MUL_LO_U32"
                 if self.pending == 0
                     && word & 0xffffff00 == 0xd5690000
@@ -362,27 +409,6 @@ impl Reads {
                     && word & 255 != 8 =>
             {
                 defined[(word & 255) as usize] = true;
-            }
-            "V_ADD_NC_U32"
-                if self.pending == 0
-                    && i.words() == 1
-                    && (self.known(word & 511)
-                        || (8..8 + self.formatted_users).contains(&(word & 511)))
-                    && free((word >> 9 & 255) as usize)
-                    && free((word >> 17 & 255) as usize)
-                    && defined[(word >> 9 & 255) as usize]
-                    && (word >> 17 & 255) != 8 =>
-            {
-                defined[(word >> 17 & 255) as usize] = true;
-            }
-            "V_MOV_B32"
-                if word & 0xfe01ff00 == 0x7e000200
-                    && Some(word & 255) == self.scalar
-                    && free((word >> 17 & 255) as usize)
-                    && self.pending == 0
-                    && (word >> 17 & 255) != 8 =>
-            {
-                defined[(word >> 17 & 255) as usize] = true;
             }
             _ if !self.outstanding.is_empty()
                 || (self.pending != 0 && !i.name().starts_with("V_")) =>

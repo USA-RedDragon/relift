@@ -1,4 +1,4 @@
-use super::{Graph, Shape, is_branch};
+use super::{Graph, Shape, is_branch, ngg};
 use crate::{Inst, Isa, table::Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,6 +271,10 @@ fn compare(state: &mut State, node: usize, i: &Inst, size: Option<WaveSize>) {
         "ENC_VOP3" => i.field("VDST").unwrap_or(128) as usize,
         _ => return state.fill(Unknown),
     };
+    write_compare(state, node, base, size);
+}
+
+fn write_compare(state: &mut State, node: usize, base: usize, size: Option<WaveSize>) {
     if base > 106 || !base.is_multiple_of(2) {
         return state.fill(Unknown);
     }
@@ -393,26 +397,54 @@ fn ngg_transfer(state: &mut State, node: usize, i: &Inst) {
             state[126] = Write { node, word: 0 };
             state[127] = Write { node, word: 1 };
         }
-        _ if name.starts_with("V_CMP_") => compare(state, node, i, Some(WaveSize::Wave64)),
-        "V_ADD_NC_U32"
-        | "V_MUL_LO_U32"
-        | "V_MUL_HI_U32"
+        _ if name.starts_with("V_CMP_") => match i.encoding().name {
+            "VOPC_INST_LITERAL" => write_compare(state, node, 106, Some(WaveSize::Wave64)),
+            "VOP3_INST_LITERAL" => write_compare(
+                state,
+                node,
+                i.field("VDST").unwrap_or(128) as usize,
+                Some(WaveSize::Wave64),
+            ),
+            _ => compare(state, node, i, Some(WaveSize::Wave64)),
+        },
+        _ if ngg::integer(name) || ngg::float(name) => {
+            if ngg::partial(name) {
+                if let Some(dst) = i.field("VDST").filter(|&r| r < 256) {
+                    state[VECTOR + dst as usize] = Write { node, word: 0 };
+                } else {
+                    state.fill(Unknown);
+                }
+            } else {
+                vector_write(state, node, i);
+            }
+        }
+        "V_MUL_LO_U32"
         | "V_BFE_U32"
-        | "V_AND_B32"
-        | "V_LSHRREV_B32"
-        | "V_LSHLREV_B32"
         | "V_CVT_U32_F32"
-        | "V_CVT_F32_U32"
         | "V_ADD3_U32"
         | "V_FMA_F32"
-        | "V_MUL_F32"
-        | "V_ADD_F32"
         | "V_FMAC_F32"
         | "BUFFER_LOAD_DWORD"
         | "BUFFER_LOAD_DWORDX2"
         | "BUFFER_LOAD_DWORDX3"
         | "BUFFER_LOAD_DWORDX4" => vector_write(state, node, i),
         _ => {
+            if let Some((width, scc)) = ngg::scalar(name) {
+                let dst = i.field("SDST").unwrap_or(128) as usize;
+                if dst + width > 106 || !dst.is_multiple_of(width) {
+                    return state.fill(Unknown);
+                }
+                for word in 0..width {
+                    state[dst + word] = Write {
+                        node,
+                        word: word as u8,
+                    };
+                }
+                if scc {
+                    state[SCC] = Write { node, word: 0 };
+                }
+                return;
+            }
             transfer(state, node, i, None, false, true);
             if let Some(words) = saveexec_words(name) {
                 for word in 0..words {

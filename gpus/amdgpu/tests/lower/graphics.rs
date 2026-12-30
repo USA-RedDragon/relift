@@ -1006,6 +1006,16 @@ fn ngg_formatted_instance_indices() {
             assert_eq!(result.abi[ABI_FAULT as usize], 0);
         }
     }
+    let mut address = code.to_vec();
+    address.splice(14..15, vop3(838, 6, [v(5), int(32), 16]));
+    let (spv, _) = lower(&address).unwrap();
+    spirv_val(&spv);
+    let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(result.outputs[0], pos);
+    assert_eq!(result.abi[ABI_FAULT as usize], 0);
+    let mut early = code.to_vec();
+    early.splice(20..20, vop3(838, 6, [v(5), int(1), v(10)]));
+    assert!(lower(&early).unwrap_err().to_string().contains("pending"));
     let mut product = code.to_vec();
     product.splice(21..21, vop3(362, 10, [17, v(10), 0]));
     let (spv, _) = lower(&product).unwrap();
@@ -1138,6 +1148,136 @@ fn ngg_indexed_format_values() {
     let fixed = execute_module(&spv, &o, &inv, [0; 3], 0);
     assert_eq!(fixed.outputs, result.outputs);
     assert_eq!(fixed.abi[ABI_FAULT as usize], 0);
+}
+
+#[test]
+fn ngg_integer_words() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let o = Options::graphics(Stage::Geometry, 0, 0);
+    let lower = |body| {
+        let words = prog(&[
+            vec![
+                0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000,
+                0xbf900009, 0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
+            ],
+            vop1(1, 6, int(-1)),
+            body,
+            exp(13, 4, false, false, [0, 0, 8, 0]),
+            exp(12, 15, true, false, [6; 4]),
+        ]);
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), &o)
+    };
+    let mut inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 4],
+        inputs: vec![(builtin(1, 42), vec![0]), (builtin(1, 43), vec![0])],
+        outputs: vec![(builtin(3, 0), 4)],
+    };
+    for (body, expected) in [
+        (vec![0xd7470006, 0x02090305], 0x00000204),
+        (vec![0xd76f0006, 0x02050505], 0x00000201),
+        (vec![0xd7720006, 0x02090305], 0x00000083),
+        (vec![0x380c0a81], 0x00000081),
+        (vec![0x260c0a82], 0x00000002),
+        (vec![0xd7640006, 0x02020b06], 0x000000a0),
+        (vec![0x300c0c81], 0xffffffff),
+        (vec![0x2c0c0a81], 0x00000040),
+        (vec![0x340c0a81], 0x00000100),
+        (vec![0x360c0a81], 0x00000000),
+        (vec![0x4a0c0a81], 0x00000081),
+        (vec![0xd5030006, 0x0201e8f2], 0x40400000),
+        (vec![0xd5040006, 0x0201e8f2], 0xbf800000),
+        (vec![0xd5050006, 0x0201e8f2], 0x3f800000),
+        (vec![0xd5080006, 0x0201e8f2], 0x40000000),
+        (vec![0xd50f0006, 0x0201e8f2], 0x3f800000),
+        (vec![0xd5100006, 0x0201e8f2], 0x40000000),
+        (vec![0xd5570006, 0x03c1e8f2], 0x3f800000),
+        (vec![0x7e0c48f1], 0xbf800000),
+        (vec![0x7e0c46f0], 0x00000000),
+        (vec![0x7e0c42f0], 0x00000000),
+        (vec![0x7e0c10f4], 0x00000002),
+        (vec![0x7e0c0b05], 0x43000000),
+        (vec![0x7e0c0d05], 0x43000000),
+        (vec![0xd52f0006, 0x0201e8f2], 0x40003c00),
+        (vec![0xd58a0006, 0x020100f2], 0xffff3c00),
+        (vec![0xd58b0006, 0x020100f2], 0x3f800000),
+        (vec![0xd5390006, 0x0201e8f2], 0xffff4000),
+        (vec![0x7e0c2306], 0x437f0000),
+        (vec![0x7e0c2506], 0x437f0000),
+        (vec![0x7e0c2706], 0x437f0000),
+        (vec![0x7e0c2906], 0x437f0000),
+        (vec![0x8da88080, 0x380c0a28], 0xffffffff),
+        (vec![0x912881c2, 0x380c0a28], 0xffffffff),
+        (vec![0x83288182, 0x380c0a28], 0x00000081),
+        (vec![0x92288181, 0x380c0a28], 0x00000082),
+        (vec![0x9428ff82, 0x00020000, 0x380c0a28], 0xfffffffe),
+        (vec![0x7e0c02f2, 0x400c0cf2, 0x40000000], 0x40400000),
+        (vec![0x7e0c02f2, 0x420c0cf2, 0x40000000], 0x40400000),
+        (vec![0x7d840aff, 0x00012345, 0x020c0d05], 0x00000080),
+        (
+            vec![0xd4c2006a, 0x02020aff, 0x00012345, 0xd5010006, 0x01aa0d05],
+            0x00000080,
+        ),
+        (vec![0x7e0c0305], 0x80),
+        (vec![0xd7710006, 0x020e0d05], 0x83),
+        (vec![0xd5490006, 0x021d0305], 0xffffffc0),
+        (vec![0xd54a0006, 0x020e0d05], 0x83),
+        (vec![0x4c0c0d05], 0x81),
+        (
+            vec![
+                0xb0280002, 0xb8280003, 0x93298228, 0x992a2928, 0xd7460006, 0x00a90305,
+            ],
+            0x000c0106,
+        ),
+    ] {
+        let spv = lower(body).unwrap();
+        spirv_val(&spv);
+        inv.inputs[0].1[0] = 0x80;
+        assert_eq!(
+            execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+            [expected; 4]
+        );
+    }
+    for sub in [vec![0x4e0c0d05], vec![0xd5270006, 0x02020d05]] {
+        let spv = lower(sub).unwrap();
+        spirv_val(&spv);
+        for a in [0u32, 1, 0x80000000, u32::MAX] {
+            inv.inputs[0].1[0] = a;
+            assert_eq!(
+                execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+                [u32::MAX.wrapping_sub(a); 4]
+            );
+        }
+    }
+    assert!(
+        lower(vec![0xd5278006, 0x02020d05])
+            .unwrap_err()
+            .to_string()
+            .contains("V_SUBREV_NC_U32")
+    );
+    let spv = lower(vec![0xd7460006, 0x04194305]).unwrap();
+    spirv_val(&spv);
+    for a in [0u32, 1, 0x80000000, u32::MAX] {
+        inv.inputs[0].1[0] = a;
+        let expected = a.wrapping_shl(33).wrapping_add(u32::MAX);
+        assert_eq!(
+            execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+            [expected; 4]
+        );
+    }
+    for bad in [
+        vec![0xd7460006, 0x041d4305],
+        vec![0xd7460008, 0x04194305],
+        vec![0xd7460106, 0x04194305],
+        vec![0xd7460006, 0x0c194305],
+    ] {
+        assert!(
+            lower(bad)
+                .unwrap_err()
+                .to_string()
+                .contains("V_LSHL_ADD_U32")
+        );
+    }
 }
 
 #[test]

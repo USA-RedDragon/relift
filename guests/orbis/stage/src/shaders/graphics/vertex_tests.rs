@@ -510,6 +510,67 @@ fn path_stop(body: &[u32]) -> String {
 }
 
 #[test]
+fn ngg_integer_path() {
+    let stop = |op, src, wait| {
+        path_stop(&[
+            0xbf850001, 0xbf800000, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05,
+            wait, op, src,
+        ])
+    };
+    let waited = 0xbf8c3f70;
+    let nop = 0xbf800000;
+    let op = 0xd746000b;
+    let src = 0x04294305;
+    let ready = "NGG guarded descriptor snapshot unproved";
+    assert_eq!(
+        stop(op, src, waited),
+        "NGG guarded descriptor snapshot unproved"
+    );
+    assert_eq!(stop(op, src, nop), "NGG VM wait unproved");
+    for (first, second) in [
+        (0xd7710006, 0x020e0b05),
+        (0xd5490006, 0x021d0305),
+        (0xd54a0006, 0x020e0b05),
+        (0x4c0c0b05, nop),
+        (0xb0280002, 0xb8280003),
+        (0x7c040aff, 0x12345),
+        (0x7d840aff, 0x12345),
+        (0x7c0c0aff, 0x12345),
+        (0x7d8c0aff, 0x12345),
+        (0x7c080aff, 0x12345),
+        (0x7d080aff, 0x12345),
+        (0x7d880aff, 0x12345),
+        (0x7c060aff, 0x12345),
+        (0x7d860aff, 0x12345),
+        (0x7c020aff, 0x12345),
+        (0x7d820aff, 0x12345),
+        (0x7c1a0aff, 0x12345),
+        (0x7d8a0aff, 0x12345),
+        (0x7c120aff, 0x12345),
+        (0x7c160aff, 0x12345),
+        (0x7c1c0aff, 0x12345),
+    ] {
+        assert_eq!(stop(first, second, waited), ready);
+    }
+    assert_eq!(stop(0xb8280003, nop, waited), "NGG scalar join unproved");
+    assert_eq!(
+        stop(0x4e141505, nop, waited),
+        "NGG guarded descriptor snapshot unproved"
+    );
+    assert_eq!(
+        stop(0xd527800a, 0x02021505, waited),
+        "NGG V_SUBREV_NC_U32 controls unproved"
+    );
+    assert_eq!(stop(op, 0x041d4305, waited), "NGG VGPR join unproved");
+    for (word, inputs) in [(op | 0x8000, src), (op, src | 0x80000000)] {
+        assert_eq!(
+            stop(word, inputs, waited),
+            "NGG V_LSHL_ADD_U32 controls unproved"
+        );
+    }
+}
+
+#[test]
 fn ngg_mul_hi_path() {
     let stop = |op, src, wait| {
         path_stop(&[
