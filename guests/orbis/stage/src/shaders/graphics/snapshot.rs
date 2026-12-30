@@ -149,6 +149,7 @@ struct Source {
     shift: u32,
     pending: bool,
     literal: Option<u32>,
+    moved: Option<u32>,
 }
 
 struct State([Source; 108]);
@@ -385,6 +386,9 @@ fn prove_impl(
                         moved[j as usize] = state.read(a + j)?;
                     }
                 }
+                if discard && n == 1 && dst < 106 && a >= 128 {
+                    moved[0].moved = super::indirect::constant(i, a);
+                }
                 state.write(dst, n)?.copy_from_slice(&moved[..n as usize]);
             }
             "S_AND_B32" if discard && a == 128 && b == 128 && dst % 4 == 3 => {
@@ -398,10 +402,16 @@ fn prove_impl(
                 state.write(dst, 2)?.fill(Source::default());
                 condition = None;
             }
-            "S_OR_B32" if discard && b == 128 && dst % 4 == 3 && a % 4 == 3 => {
-                let source = if a == 255 && i.words() == 2 && z & 0x3fff_f000 == 0 {
+            "S_OR_B32" if discard && b == 128 && dst % 4 == 3 => {
+                let literal = if a == 255 && i.words() == 2 {
+                    Some(z)
+                } else {
+                    state.0.get(a as usize).and_then(|v| v.moved)
+                };
+                let source = if let Some(word) = literal {
+                    super::quad_sampler::check_word(word)?;
                     Source {
-                        literal: Some(z),
+                        literal: Some(word),
                         ..Source::default()
                     }
                 } else {
@@ -488,6 +498,7 @@ fn prove_impl(
                         shift: 0,
                         pending: true,
                         literal: None,
+                        moved: None,
                     };
                     cursor += turns;
                 }

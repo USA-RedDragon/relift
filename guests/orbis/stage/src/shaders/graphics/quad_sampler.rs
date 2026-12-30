@@ -6,6 +6,7 @@ use std::borrow::Cow;
 enum Zero {
     #[default]
     Unknown,
+    Moved,
     Compared,
     Quad(usize),
     Shifted(usize),
@@ -38,6 +39,16 @@ fn scalar(word: u32) -> Result<Inst, String> {
     Isa::Ps5
         .decode(&[word])
         .map_err(|_| "quad sampler scalar encoding".into())
+}
+
+pub(super) fn check_word(word: u32) -> Result<(), String> {
+    if word & 0x0fff_f000 != 0 {
+        return Err("quad sampler literal sets bits 12..27".into());
+    }
+    if word & 0x3000_0000 != 0 {
+        return Err("quad sampler literal sets bits 28..29".into());
+    }
+    Ok(())
 }
 
 pub(super) fn fold(p: &[Inst], inputs: u32, wide: bool) -> Result<Cow<'_, [Inst]>, String> {
@@ -157,6 +168,7 @@ pub(super) fn fold(p: &[Inst], inputs: u32, wide: bool) -> Result<Cow<'_, [Inst]
         let mut width = if n.ends_with("64") { 2 } else { 1 };
         let mut value = Zero::Unknown;
         match (n, read(a)) {
+            ("S_MOV_B32", _) if d < 106 => value = Zero::Moved,
             ("S_QUADMASK_B64", _) if d <= 106 && d.is_multiple_of(2) && zero_pair(s, a) => {
                 out[k] = scalar(0x87808080 | d << 16)?;
                 value = Zero::Quad(used.len());
@@ -187,14 +199,14 @@ pub(super) fn fold(p: &[Inst], inputs: u32, wide: bool) -> Result<Cow<'_, [Inst]
                     _ => return Err("quad sampler OR not proved zero".into()),
                 };
                 let literal = source == 255 && i.words() == 2;
-                if d % 4 != 3 || d >= 106 || !literal && (source % 4 != 3 || source >= 106) {
+                if d % 4 != 3
+                    || d >= 106
+                    || !literal && read(source) != Zero::Moved && (source % 4 != 3 || source >= 106)
+                {
                     return Err("quad sampler word".into());
                 }
-                if literal && z & 0x0fff_f000 != 0 {
-                    return Err("quad sampler literal sets bits 12..27".into());
-                }
-                if literal && z & 0x3000_0000 != 0 {
-                    return Err("quad sampler literal sets bits 28..29".into());
+                if literal {
+                    check_word(z)?;
                 }
                 out[k] = Isa::Ps5
                     .decode(&[0x88008000 | d << 16 | source, z])
@@ -297,7 +309,10 @@ fn discard_zero_quad_sampler_pixels() {
         let literal = std::env::var_os("RELIFT_QUAD_LITERAL").is_some();
         let mut code = words.to_vec();
         let direct = std::env::var_os("RELIFT_QUAD_DIRECT").is_some();
-        if direct {
+        let moved = std::env::var_os("RELIFT_QUAD_MOVED").is_some();
+        if moved {
+            code.splice(17..18, [0xbe8003ff, 0x80000000, 0x881b6a00]);
+        } else if direct {
             code[16] = 0x8f1b8c6a;
             code[17] = 0xbf800000;
         } else if literal {
@@ -308,7 +323,10 @@ fn discard_zero_quad_sampler_pixels() {
         let p = Isa::Ps5.decode_all(&code).unwrap();
         let p = fold(&p, 0x2b02, true).unwrap();
         let plan = super::snapshot::prove_discard(&p, 2, true).unwrap();
-        assert_eq!(plan.samples, [[0, if literal || direct { 41 } else { 8 }]]);
+        assert_eq!(
+            plan.samples,
+            [[0, if literal || direct || moved { 41 } else { 8 }]]
+        );
         let mut options = Options::graphics(Stage::Pixel, 2, 0x2b02);
         options.wave64 = true;
         options.color_format = 9;
@@ -316,6 +334,18 @@ fn discard_zero_quad_sampler_pixels() {
         options.ieee = false;
         options.combined_sampler = true;
         options.dx10_clamp = Some(false);
+        if moved {
+            let mut undefined = code.clone();
+            undefined[17] = 0xbe8a03ff;
+            undefined[19] = 0x881b6a0a;
+            let bad = Isa::Ps5.decode_all(&undefined).unwrap();
+            let bad = fold(&bad, 0x2b02, true).unwrap();
+            let why = lower_pixel_discard_snapshot(&bad, &options).unwrap_err();
+            assert!(
+                why.to_string()
+                    .contains("conditional scalar or coverage dependencies")
+            );
+        }
         let spv = lower_pixel_discard_snapshot(&p, &options).unwrap();
         writeln!(text, "static const uint32_t QuadSampler{index}[] = {{").unwrap();
         for row in spv.chunks(8) {
@@ -361,4 +391,51 @@ fn discard_zero_quad_sampler_direct() {
     let p = fold(&p, 0x2b02, true).unwrap();
     let why = super::snapshot::prove_discard(&p, 2, true).err().unwrap();
     assert!(why.contains("pending overwrite"), "{why}");
+}
+
+#[test]
+fn discard_zero_quad_sampler_moved() {
+    let mut words = super::pixel_tests::ZERO_QUAD.to_vec();
+    words.splice(17..18, [0xbe8a03ff, 0x80000000, 0x881b6a0a]);
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let p = fold(&p, 0x2b02, true).expect("moved quad word");
+    let plan = super::snapshot::prove_discard(&p, 2, true).unwrap();
+    let mut text = String::new();
+    plan.emit_samples(&mut text, 0).unwrap();
+    assert!(text.contains("{ 41u, 0, 0, 2147483648u }, .literal_word3 = true"));
+    let mut bypass = words.clone();
+    bypass.insert(17, 0xbf840002);
+    let p = Isa::Ps5.decode_all(&bypass).unwrap();
+    assert_eq!(fold(&p, 0x2b02, true).err().unwrap(), "quad sampler word");
+    for (bit, field) in [
+        (12, "12..27"),
+        (27, "12..27"),
+        (28, "28..29"),
+        (29, "28..29"),
+    ] {
+        words[18] = 1 << bit;
+        let p = Isa::Ps5.decode_all(&words).unwrap();
+        let p = fold(&p, 0x2b02, true).unwrap();
+        let why = super::snapshot::prove_discard(&p, 2, true).err().unwrap();
+        assert_eq!(why, format!("quad sampler literal sets bits {field}"));
+    }
+}
+
+#[test]
+fn discard_zero_quad_sampler_moved_frozen() {
+    let mut words = super::pixel_tests::ZERO_QUAD.to_vec();
+    words.splice(17..18, [0xbe8a031b, 0x881b0a6a]);
+    let prove = |words: &[u32]| {
+        let p = Isa::Ps5.decode_all(words).unwrap();
+        let p = fold(&p, 0x2b02, true).unwrap();
+        super::snapshot::prove_discard(&p, 2, true)
+    };
+    assert_eq!(prove(&words).unwrap().samples, [[0, 8]]);
+    words[17] = 0xbe8a031a;
+    let why = prove(&words).err().unwrap();
+    assert!(why.contains("split source"), "{why}");
+    words[17] = 0xbe8a031b;
+    words[5] = 0xbf800000;
+    let why = prove(&words).err().unwrap();
+    assert!(why.contains("unavailable scalar"), "{why}");
 }
