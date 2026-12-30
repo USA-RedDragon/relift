@@ -80,6 +80,7 @@ pub(crate) use salu::cmp_op;
 mod smem;
 mod tx;
 pub(crate) use tx::ci::compute_wave;
+pub use tx::lower_mixed_center_wave;
 pub use tx::lower_pixel_store;
 pub use tx::{
     WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS, check_vertex_exports, lower_depth_center,

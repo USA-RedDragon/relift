@@ -62,6 +62,69 @@ fn ordinary_mixed_clamped_comparisons() {
 }
 
 #[test]
+fn ordinary_mixed_reuses_center_and_waited_vcc_words() {
+    let words = [
+        0xbefc030b, 0xf4080400, 0xfa000000, 0xc8080000, 0xc8090001, 0xc80c0800, 0xc8020402,
+        0xc80d0801, 0xbf8cc07f, 0x816b8104, 0xf4201a88, 0xfa000000, 0xbf8cc07f, 0x996a6a6b,
+        0x7e08026a, 0xf800180f, 0x04030002, 0xbf810000,
+    ];
+    let build = |w: &[u32]| catalog_inputs(w, 9, [2, 2, 11, 0xc0000, 0, 3]);
+    let mut compared = words.to_vec();
+    compared.insert(9, 0x7c020702);
+    compared.splice(16..16, [0x7e045d02, 0x7e065503]);
+    let catalog = build(&compared).unwrap();
+    let mut rows = String::new();
+    catalog.emit(&mut rows).unwrap();
+    assert!(rows.contains(".flat_params = 2u"));
+    assert!(rows.contains(".logexp_abi = 2"));
+    assert!(rows.contains(".pixel_load_count = 2"));
+    let mut early = words;
+    early.swap(5, 6);
+    assert!(build(&early).is_err_and(|e| e.contains("overwritten I")));
+    let mut late = words;
+    late[6] = 0xc8060402;
+    assert!(build(&late).is_err_and(|e| e.contains("overwritten J")));
+    late.swap(6, 7);
+    late[16] = 0x04030102;
+    build(&late).unwrap();
+    for (index, word) in [
+        (6, 0xc8020401),
+        (9, 0x817c8104),
+        (9, 0x817e8104),
+        (10, 0xf4201f08),
+        (10, 0xf4201f88),
+        (12, 0xbf800000),
+        (13, 0x996a696b),
+    ] {
+        let mut bad = words;
+        bad[index] = word;
+        assert!(build(&bad).is_err(), "word {index}: {word:x}");
+    }
+    let mut pending = words;
+    pending.swap(12, 13);
+    assert!(build(&pending).is_err());
+    let mut stale = words.to_vec();
+    stale.splice(13..15, [0x02080702]);
+    stale.insert(10, 0x7c020702);
+    assert!(build(&stale).is_err_and(|e| e.contains("defined VCC")));
+    stale[11] = 0xf4201ac8;
+    assert!(build(&stale).is_err_and(|e| e.contains("defined VCC")));
+    stale.insert(14, 0x7c020702);
+    stale[15] = 0x7e08026b;
+    assert!(build(&stale).is_err_and(|e| e.contains("unavailable scalar")));
+    stale.remove(14);
+    stale.remove(10);
+    build(&stale).unwrap();
+    stale.swap(12, 13);
+    assert!(build(&stale).is_err_and(|e| e.contains("unavailable scalar")));
+    if let Some(path) = std::env::var_os("RELIFT_MIXED_CENTER_SPV") {
+        let (_, (_, module)) = catalog.entries.first_key_value().unwrap();
+        let bytes: Vec<_> = module.iter().flat_map(|w| w.to_le_bytes()).collect();
+        relift_cache::write_if_changed(std::path::Path::new(&path), &bytes).unwrap();
+    }
+}
+
+#[test]
 fn ordinary_mixed_three_locations() {
     let words = [
         0xbefc030b, 0xc8080000, 0xc80e0402, 0xc8090001, 0xc8100800, 0xc8110801, 0xf800180f,

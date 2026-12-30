@@ -37,10 +37,11 @@ pub(in super::super) fn prove(
             "S_LOAD_DWORDX4" | "S_BUFFER_LOAD_DWORD" => {
                 let dst = (w >> 6) & 127;
                 let n = if i.name() == "S_LOAD_DWORDX4" { 4 } else { 1 };
-                if dst + n > 106 {
+                if dst + n > 108 || n != 1 && dst + n > 106 {
                     return Err("mixed center scalar destination".into());
                 }
                 let mask = ((1u128 << n) - 1) << dst;
+                vcc &= dst < 106;
                 state.scalars &= !mask;
                 primitive_live &= mask & (1 << users) == 0;
                 pending |= mask;
@@ -51,13 +52,16 @@ pub(in super::super) fn prove(
             }
             "S_ADD_I32" | "S_PACK_LL_B32_B16" => {
                 let dst = (w >> 16) & 127;
-                if dst > 105
+                let ready =
+                    |src| state.scalar(src, false) || src == 107 && state.scalars & (1 << 107) != 0;
+                if dst > 107
                     || pending & (1 << dst) != 0
-                    || !state.scalar(w & 255, false)
-                    || !state.scalar((w >> 8) & 255, false)
+                    || !ready(w & 255)
+                    || !ready((w >> 8) & 255)
                 {
                     return Err("mixed center scalar arithmetic".into());
                 }
+                vcc &= dst < 106;
                 state.scalars |= 1 << dst;
                 primitive_live &= dst != users;
             }
@@ -68,8 +72,8 @@ pub(in super::super) fn prove(
                     return Err("mixed center primitive or attribute".into());
                 }
                 if i.name() == "V_INTERP_MOV_F32" {
-                    if i.field("VSRC") != Some(2) || dst < 2 {
-                        return Err("mixed center requires flat P0 outside I/J".into());
+                    if i.field("VSRC") != Some(2) {
+                        return Err("mixed center requires flat P0".into());
                     }
                     flat |= 1 << attr;
                     state.values[dst] = Value::Ready;

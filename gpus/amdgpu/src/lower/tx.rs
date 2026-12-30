@@ -144,6 +144,7 @@ pub(super) struct Tx {
     pub(super) depth_center: bool,
     pub(super) pixel_sqrt: bool,
     pub(super) snapshot_rcp: bool,
+    pub(super) mixed_rcp: bool,
     pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
     pub(super) pixel_rsq: bool,
@@ -273,6 +274,7 @@ impl Tx {
             depth_center: false,
             pixel_sqrt: false,
             snapshot_rcp: false,
+            mixed_rcp: false,
             sqrt_fn: None,
             tables: BTreeMap::new(),
             pixel_rsq: false,
@@ -2497,6 +2499,25 @@ pub(super) fn lower_ngg_clip(
 }
 
 pub fn lower_mixed_center(p: &[Inst], o: &Options, flat: u32) -> Res<Vec<u32>> {
+    mixed_center(p, o, flat, false)
+}
+
+/// Guest wave size is independent of the lane-local host projection.
+pub fn lower_mixed_center_wave(p: &[Inst], o: &Options, flat: u32, wave: u32) -> Res<Vec<u32>> {
+    if wave != 64 || o.float_mode != 0xc0 || o.ieee || o.native_f32_flush {
+        return Err(LowerError::Unsupported("mixed center wave mode".into()));
+    }
+    for i in p {
+        if matches!(i.name(), "V_RSQ_F32" | "V_RCP_F32")
+            && (i.encoding().name != "ENC_VOP1" || !matches!(i.field("SRC0"), Some(256..=511)))
+        {
+            return unsupported(i, "mixed center requires plain VOP1 VGPR");
+        }
+    }
+    mixed_center(p, o, flat, true)
+}
+
+fn mixed_center(p: &[Inst], o: &Options, flat: u32, guest64: bool) -> Res<Vec<u32>> {
     if o.stage != Stage::Pixel
         || o.known_answer
         || o.flat_param0
@@ -2527,7 +2548,7 @@ pub fn lower_mixed_center(p: &[Inst], o: &Options, flat: u32) -> Res<Vec<u32>> {
     if !smooth || flat == 0 || seen != flat {
         return Err(LowerError::Unsupported("mixed center flat mask".into()));
     }
-    translate(p, o, Variant::MixedCenter(flat))
+    translate(p, o, Variant::MixedCenter(flat, guest64))
 }
 
 pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
@@ -2600,7 +2621,7 @@ pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
 }
 
 enum Variant {
-    MixedCenter(u32),
+    MixedCenter(u32, bool),
     DepthCenter,
     GlobalRows,
     Default,
@@ -2681,7 +2702,7 @@ fn translate_with_distance(
     let point = matches!(variant, Variant::Point | Variant::PositionSnapshot);
     let joined = matches!(variant, Variant::Joined);
     let snapshot = matches!(variant, Variant::PixelSnapshot | Variant::PositionSnapshot)
-        || matches!(variant, Variant::MixedCenter(_) | Variant::DepthCenter)
+        || matches!(variant, Variant::MixedCenter(..) | Variant::DepthCenter)
             && p.iter().any(|i| i.encoding().name == "ENC_SMEM");
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let layered = matches!(variant, Variant::LayeredSample);
@@ -2839,12 +2860,13 @@ fn translate_with_distance(
         && p[..p.len().saturating_sub(1)]
             .iter()
             .all(|i| !is_branch(i.name()) && i.name() != "S_ENDPGM");
+    let mixed_wave = matches!(variant, Variant::MixedCenter(_, true));
     let observes_mask = projects_masks
         && !o.wave64
         && !point
         && !quad
         && !projected
-        && super::projection::observes_compare_mask(p);
+        && super::projection::observes_compare_mask(p, mixed_wave);
     if (needs_projection || position_discard || observes_mask) && !projected {
         return form("ps5: observable guest wave placement requires a launch map");
     }
@@ -2892,7 +2914,7 @@ fn translate_with_distance(
         }
     };
     let mut t = Tx::new(o);
-    if let Variant::MixedCenter(mask) = variant {
+    if let Variant::MixedCenter(mask, _) = variant {
         t.flat_params = mask;
     }
     t.projected_masks = projected;
@@ -3002,7 +3024,7 @@ fn translate_with_distance(
     t.flush = o.float_mode == 0xc0
         && (inline_texture
             || quad
-            || matches!(variant, Variant::MixedCenter(_))
+            || matches!(variant, Variant::MixedCenter(..))
             || center
             || matches!(
                 variant,
@@ -3035,11 +3057,10 @@ fn translate_with_distance(
         || t.depth_center
         || matches!(variant, Variant::PixelSnapshot) && p.iter().any(|i| i.name() == "IMAGE_LOAD");
     t.snapshot_rcp = matches!(variant, Variant::PixelSnapshot);
-    t.pixel_rsq = t.snapshot_rcp
-        && o.ps_input_addr == 0x402
-        && o.color_format == 0x14
-        && o.combined_sampler
-        && p.iter().any(|i| i.name() == "V_RSQ_F32");
+    t.mixed_rcp = mixed_wave;
+    let z_snapshot =
+        t.snapshot_rcp && o.ps_input_addr == 0x402 && o.color_format == 0x14 && o.combined_sampler;
+    t.pixel_rsq = (mixed_wave || z_snapshot) && p.iter().any(|i| i.name() == "V_RSQ_F32");
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();

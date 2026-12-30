@@ -2404,7 +2404,8 @@ impl Catalog {
             let spv = if let Some(words) = structured {
                 Ok(words)
             } else if mixed {
-                relift_gpu_amdgpu::lower::lower_mixed_center(&program, &options, flat_params)
+                use relift_gpu_amdgpu::lower::lower_mixed_center_wave;
+                lower_mixed_center_wave(&program, &options, flat_params, wave)
             } else if !position_quad && requirements & 3 == 1 {
                 if ena != inputs || ctx[&0x1b8] & !(1 << 24) != 0 {
                     return Err("pixel position branch raster inputs".into());

@@ -735,6 +735,7 @@ impl Tx {
                         || self.waves.is_some()
                         || self.quad
                         || self.snapshot_rcp
+                        || self.mixed_rcp
                         || self.wide_snapshot.is_some()) =>
             {
                 self.ps5_rcp(a)

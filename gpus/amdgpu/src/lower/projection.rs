@@ -190,7 +190,27 @@ fn scalar_source(reg: u32, words: u32, mask: u128, scc: bool) -> bool {
     bits & mask != 0
 }
 
-pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
+fn waited_vcc_load(prefix: &[Inst]) -> bool {
+    for i in prefix.iter().rev() {
+        match i.name() {
+            "S_BUFFER_LOAD_DWORD" => return i.field("SDATA") == Some(VCC_LO),
+            "S_NOP" | "S_WAITCNT" => (),
+            name if name.starts_with("V_")
+                && !name.starts_with("V_CMP")
+                && !name.contains("_CO_")
+                && i.op()
+                    .operands
+                    .iter()
+                    .filter(|o| o.output)
+                    .all(|o| matches!(o.kind, crate::table::Kind::Vgpr)) => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
+pub(super) fn observes_compare_mask(p: &[Inst], mixed: bool) -> bool {
+    let straight = mixed && !p.iter().any(|i| crate::cfg::is_branch(i.name()));
     let mut offsets = vec![0];
     for i in p {
         offsets.push(offsets.last().copied().unwrap_or_default() + i.words());
@@ -230,6 +250,9 @@ pub(super) fn observes_compare_mask(p: &[Inst]) -> bool {
             _ => false,
         } {
             return true;
+        }
+        if straight && name == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0 && waited_vcc_load(&p[..k]) {
+            mask &= !(1 << VCC_LO);
         }
         if let Some(dst) = ps5_zero_ballot(i) {
             mask &= !scalar_registers(dst, 1);

@@ -460,6 +460,108 @@ fn ngg_rsq_native_words() {
 }
 
 #[test]
+fn mixed_wave_math_requires_plain_wave64_inputs() {
+    use relift_gpu_amdgpu::lower::{lower_mixed_center, lower_mixed_center_wave};
+
+    let mut o = Options::graphics(Stage::Pixel, 11, 2);
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    for op in [0x2a, 0x2e] {
+        let code = |alu| {
+            let words = prog(&[
+                vec![0xbefc030b, 0xc8080000, 0xc8090001, 0xc8020402],
+                alu,
+                vec![0xf800180f, 0x04020002],
+            ]);
+            Isa::Ps5.decode_all(&words).unwrap()
+        };
+        let p = code(vop1(op, 4, v(0)));
+        assert!(lower_mixed_center(&p, &o, 2).is_err());
+        spirv_val(&lower_mixed_center_wave(&p, &o, 2, 64).unwrap());
+        assert!(lower_mixed_center_wave(&p, &o, 2, 32).is_err());
+        for bad in [
+            Options { ieee: true, ..o },
+            Options {
+                float_mode: 0xf0,
+                ..o
+            },
+            Options {
+                native_f32_flush: true,
+                ..o
+            },
+        ] {
+            assert!(lower_mixed_center_wave(&p, &bad, 2, 64).is_err());
+        }
+        for bad in [vop1(op, 4, 0), vop3m(0x180 + op, 4, [v(0), 0, 0], 0, 0, 0)] {
+            let err = lower_mixed_center_wave(&code(bad), &o, 2, 64).unwrap_err();
+            assert!(err.to_string().contains("plain VOP1 VGPR"));
+        }
+    }
+}
+
+#[test]
+fn mixed_wave_math_binds_rsq_after_logexp_and_replaces_mask() {
+    use super::common::{builtin, in_loc, out_loc};
+    use relift_gpu_amdgpu::lower::{LOGEXP_WORDS, lower_mixed_center, lower_mixed_center_wave};
+
+    let words = [
+        0xbefc030b, 0xc8080000, 0xc8090001, 0xc8020402, 0x7c020500, 0xf4201a80, 0xfa000000,
+        0xbf8cc07f, 0x7e08026a, 0x7e045d00, 0x7e065500, 0xf800180f, 0x04000302, 0xbf810000,
+    ];
+    let mut o = Options::graphics(Stage::Pixel, 11, 2);
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    assert!(lower_mixed_center(&p, &o, 2).is_err());
+    let spv = lower_mixed_center_wave(&p, &o, 2, 64).unwrap();
+    spirv_val(&spv);
+    let module = Module::parse(&spv);
+    let mut table = vec![0xdeadbeef; LOGEXP_WORDS as usize];
+    table.extend(payload());
+    let mut env = env();
+    env.uniforms.insert((1, 0), 0x10000);
+    env.uniforms.insert((1, 1), 0x20000);
+    env.uniforms.insert((1, 2), 0x30000);
+    env.uniforms.insert((1, 7), 0x60000);
+    env.io.insert(builtin(1, 5286), 0x70000);
+    env.io.insert(in_loc(0), 0x80000);
+    env.io.insert(in_loc(1), 0x90000);
+    env.io.insert(out_loc(0), 0xa0000);
+    for (x, rsq, rcp) in [
+        (0, 0x7f800000, 0x7f800000),
+        (0x80000001, 0xff800000, 0xff800000),
+        (0x7f800000, 0, 0),
+        (0x7fc01234, 0x7fc01234, 0x7fc01234),
+        (0x40000000, 0x3f3504f3, 0x3f000000),
+    ] {
+        let regions = vec![
+            (0x10000, bytes(&[0; 36])),
+            (0x20000, bytes(&[0])),
+            (0x30000, bytes(&table)),
+            (0x60000, bytes(&[0x41301234; 128])),
+            (0x70000, bytes(&[0x3f800000, 0, 0])),
+            (0x80000, bytes(&[0x3f800000; 12])),
+            (0x90000, bytes(&[x; 4])),
+            (0xa0000, bytes(&[0xdeadbeef; 4])),
+        ];
+        let mut run = Run::new(&module, &env, Memory { regions });
+        run.main();
+        for (k, expected) in [rsq, rcp, x, 0x41301234].into_iter().enumerate() {
+            assert_eq!(run.mem.read(0xa0000 + k as u64 * 4, 4) as u32, expected);
+        }
+    }
+    for (at, change) in [(7, 0xbf800000), (7, 0xbf8cc17f), (5, 0xf4201ac0)] {
+        let mut bad = words;
+        bad[at] = change;
+        let p = Isa::Ps5.decode_all(&bad).unwrap();
+        let err = lower_mixed_center_wave(&p, &o, 2, 64).unwrap_err();
+        assert!(err.to_string().contains("observable guest wave"));
+    }
+}
+
+#[test]
 fn ps5_rsq_other_forms_stop() {
     let opcode = 0x2e;
     let o = options();
