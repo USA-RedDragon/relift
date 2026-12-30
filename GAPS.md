@@ -2804,16 +2804,20 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 ### PS5 structured pixel sample inputs
 
 - Dense Wave64 center interpolation and mixed P0 need the same slot numbers and exported components in both stages. Sparse, defaulted or remapped inputs and entirely flat launches need distinct link proofs. The catalog encodes 1–31 parameters; device varying limits still apply.
-- Only center I/J and optional position XY are live. Z, W, front face and ancillary may reserve registers after XY but a read before a proved write must stop. Prove their values, including `FRONT_FACE_ALL_BITS`, against a hardware reference before using them. Centroid, sample inputs and unequal ENA/ADDR require separate proofs.
+- Raw position W: compare guest and host bit patterns across nonuniform clip W, clipping, viewport edges and helper invocations. A numeric tolerance on one reciprocal fixture does not establish bit equality or a rounding rule.
+- Front face: require documentation of `FRONT_FACE_ALL_BITS` and its reset value, or raw front/back VGPR captures with reset, clear and set controls and both winding conventions. A Boolean SPIR-V value alone does not establish the guest encoding.
+- Ancillary: only proved SampleID and fine-rate extracts are projected. Other fields need a documented bit layout, matching pipeline state and a raw-register oracle.
+- Interpolation and coverage: require matching ENA/ADDR, standard single-sample positions, fine rasterization and full sample masks. Paired center and centroid require BC_OPTIMIZE_DISABLE. Other modes need per-sample and helper coverage oracles, including when centroid data can be absent.
 - Wave32 needs a single-word saved EXEC, WQM and restore proof throughout snapshot collection, helper tracking, emission and runtime selection. No Wave64 mask-pair inference applies.
 
 ### PS5 structured pixel samples and arithmetic
 
-- Sampled center color output requires consecutive exports from MRT0, VM on the first and DONE on the last, with no intervening EXEC changes. Only 32_R, 32_ABGR, FP16 RG or RGBA, and FP16 followed by FP16 or 32_R are checked. Wider arrays, holes and other masks need matching source and attachment proofs.
+- Sampled center color output accepts one export per dense target in any order (up to eight), VM first and DONE last, with unchanged EXEC. 32_R, 32_ABGR and FP16 RG or RGBA may mix. Sparse targets, repeated writes and other masks still need a final-value proof. The device must support the attachment count and independent blending.
 - Sampled MRTZ remains unsupported. A depth source needs an in-range proof and the runtime must bind the sampled image alongside a writable depth attachment. Stencil, sample-mask and mixed depth/color exports need independent launch and draw checks.
 
-- Structured snapshots freeze up to 1,024 scalar words, including descriptor spans. Shapes with more than four image sites or 128 words need a version 8 record matching the exact load extent. Device sampler, image, storage and per-stage limits still apply; no slots are dropped.
-- Frozen, ordered image and sampler reads only: up to 32 paired normalized 2D FP32 sample sites on a single straight-line Wave64 center cohort. Repeated pairs still cost one binding per site. No mixed masks, premature exits, unproved helper writers, pending operands, array views, or indirect sampler selection. Keep each supported derivative in uniform control; test expansion, clobber, and restore before extending.
+- Structured snapshots freeze up to 1,536 scalar words, including descriptor spans. More than four image bindings or 128 words require a version 8 record with the exact load extent. Devices with smaller per-stage, descriptor-set or storage limits refuse the draw. Constant indices into a descriptor array would still count every element against the ordinary limits.
+- Structured pixel materials accept at most 256 unconditional image sites and 128 combined bindings. Above the legacy 32-site or 1,024-word envelope, identical frozen image and sampler definitions share a slot only for matching view, depth, query, access and clamp requirements. A register reload is a new definition. No indirect descriptor selection or unproved conditional reads.
+- The Orbis draw spare retains at most 128 texture allocations totaling 64 MiB. It does not cache their contents. A multi-image draw still reads and uploads the texture data again.
 - The buffered and discard pixel paths and structured sampling share `Tx::fma` (GLSL.std.450 Fma) for fused forms. The interpreter fuses; the Vulkan path has no additional per-driver proof of single rounding. Test cancellation residuals on each target before claiming exact fused results. MAC/MAD without F use separate noncontracted multiply and add. Table-backed elementary operations reproduce the existing measured AMD references, not console measurements.
 
 ### PS5 discard snapshots: saved coverage exits
