@@ -277,6 +277,8 @@ int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock)
 {
     if (apr_wait_entered)
         atomic_store(apr_wait_entered, true);
+    if (ticket_caller)
+        return ticket_wait(cond, lock);
     return __real_pthread_cond_wait(cond, lock);
 }
 

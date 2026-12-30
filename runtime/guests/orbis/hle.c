@@ -71,12 +71,19 @@ static pthread_mutex_t g_agc_commands = PTHREAD_MUTEX_INITIALIZER;
 static atomic_bool queue_cancel, worker_mode;
 static atomic_uint worker_outstanding;
 
+typedef enum { AGC_PENDING, AGC_RETIRED, AGC_CLOSED } agc_result;
+typedef struct agc_ticket {
+    uint64_t number;
+    agc_result result;
+    struct agc_ticket *next;
+} agc_ticket;
 typedef struct agc_work { uint64_t addr; uint32_t count; bool synchronous; } agc_work;
 typedef struct agc_queue {
     pthread_t thread;
     bool started, done;
     unsigned head, used;
     uint64_t issued, retired;
+    agc_ticket *waiting;
     agc_work fifo[64];
 } agc_queue;
 static agc_queue queues[7];
@@ -525,6 +532,18 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
     rl_orbis_pm4_free(p);
 }
 
+static void queue_resolve(agc_queue *q, uint64_t number, agc_result result)
+{
+    for (agc_ticket **link = &q->waiting; *link; link = &(*link)->next) {
+        agc_ticket *ticket = *link;
+        if (ticket->number == number) {
+            *link = ticket->next;
+            ticket->result = result;
+            return;
+        }
+    }
+}
+
 static void *queue_loop(void *arg)
 {
     agc_queue *q = arg;
@@ -550,9 +569,12 @@ static void *queue_loop(void *arg)
         atomic_fetch_sub(&worker_outstanding, 1);
         pthread_mutex_lock(&g_submit);
         if (submitted) {
+            const bool closed = item.synchronous && rl_orbis_queue_cancelled();
             ++q->retired;
-            if (item.synchronous)
+            if (item.synchronous) {
+                queue_resolve(q, q->retired, closed ? AGC_CLOSED : AGC_RETIRED);
                 pthread_cond_broadcast(&queue_ready);
+            }
         }
     }
     q->done = true;
@@ -578,17 +600,21 @@ static void queue_push(unsigned id, uint64_t addr, uint32_t count, bool synchron
         rl_orbis_stop("orbis-agc", "AgcQueueWorkers: %s", error);
     }
     q->started = true;
-    const uint64_t ticket = ++q->issued;
+    agc_ticket ticket = { ++q->issued, AGC_PENDING, q->waiting };
+    if (synchronous)
+        q->waiting = &ticket;
     q->fifo[(q->head + q->used) % 64] = (agc_work){ addr, count, synchronous };
     ++q->used;
     atomic_fetch_add(&worker_outstanding, 1);
     pthread_cond_broadcast(&queue_ready);
-    while (synchronous && q->retired < ticket && !rl_orbis_queue_cancelled())
+    while (synchronous && ticket.result == AGC_PENDING)
         if (pthread_cond_wait(&queue_ready, &g_submit)) {
+            if (ticket.result == AGC_PENDING)
+                queue_resolve(q, ticket.number, AGC_CLOSED);
             error = "queue wait failed";
             break;
         }
-    if (synchronous && q->retired < ticket && !error)
+    if (ticket.result == AGC_CLOSED && !error)
         error = "queue closing";
     pthread_mutex_unlock(&g_submit);
     if (error)
@@ -606,6 +632,9 @@ void rl_orbis_queue_shutdown(void)
     uint64_t start = rl_clock_ns();
     for (;;) {
         pthread_mutex_lock(&g_submit);
+        for (unsigned i = 0; i < 7; ++i)
+            while (queues[i].waiting)
+                queue_resolve(&queues[i], queues[i].waiting->number, AGC_CLOSED);
         pthread_cond_broadcast(&queue_ready);
         bool finished = true;
         for (unsigned i = 0; i < 7; ++i)
