@@ -175,22 +175,17 @@ impl<'a> Driver<'a> {
     }
 
     fn drain(&mut self) {
-        while let Some((_, s)) = self.agenda.pop() {
-            if self.report.stats.steps >= self.config.budget {
-                self.report.stats.truncated = true;
-                return;
-            }
-            self.report.stats.runs += 1;
+        while let Some(s) = self.agenda.pop_run(
+            self.report.stats.steps >= self.config.budget,
+            &mut self.report.stats.runs,
+            &mut self.report.stats.truncated,
+        ) {
             self.path(s);
         }
     }
 
     fn insert(&mut self, mut s: State) {
-        if s.frames.len() > FRAMES_MAX {
-            let cut = s.frames.len() - FRAMES_MAX;
-            s.frames.drain(..cut);
-            s.cut = true;
-        }
+        Frame::trim(&mut s.frames, FRAMES_MAX, &mut s.cut);
         self.agenda.push(s.key(), s);
     }
 
@@ -622,5 +617,31 @@ fn changed_ram_requeues_the_saved_reader_once() {
     assert!(!driver.agenda.pending());
     assert_eq!(driver.facts.irq[&0x2345], Abs::K(7));
     driver.record(&effects, &key);
+    assert!(!driver.agenda.pending());
+}
+
+#[test]
+fn exhausted_budget_consumes_only_the_oldest_path() {
+    let rom = relift_ws_formats::synth::rom(&Default::default());
+    let mut driver = Driver::new(Image::new(&rom).unwrap(), Config::default());
+    let mut state = State::unknown(0);
+    driver.config.budget = 0;
+    driver.drain();
+    assert!(!driver.report.stats.truncated);
+    for ret in 0..=10 {
+        state.frames.push(Frame { ret, sp: None });
+    }
+    driver.insert(state.clone());
+    state.pc = 1;
+    driver.insert(state);
+    driver.drain();
+    assert!(driver.report.stats.truncated);
+    assert_eq!(driver.report.stats.runs, 0);
+    let (key, remaining) = driver.agenda.pop().unwrap();
+    assert_eq!(key, remaining.key());
+    assert_eq!(remaining.pc, 1);
+    assert!(remaining.cut);
+    assert_eq!(remaining.frames.len(), FRAMES_MAX);
+    assert_eq!(remaining.frames[0].ret, 1);
     assert!(!driver.agenda.pending());
 }

@@ -242,6 +242,18 @@ impl<K: Clone + Eq + Hash, S: PathState, R> Agenda<K, S, R> {
         self.work.push_back((key, visit));
         true
     }
+    /// Count a run only when the next queued path fits the guest's step budget.
+    #[inline]
+    pub fn pop_run(&mut self, exhausted: bool, runs: &mut u64, truncated: &mut bool) -> Option<S> {
+        let (_, state) = self.pop()?;
+        if exhausted {
+            *truncated = true;
+            return None;
+        }
+        *runs += 1;
+        Some(state)
+    }
+
     pub fn pop(&mut self) -> Option<(K, S)> {
         if self.steps == self.limit {
             return None;

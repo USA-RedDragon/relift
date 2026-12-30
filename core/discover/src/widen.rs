@@ -14,6 +14,16 @@ pub struct Frame<R, S> {
     pub sp: Option<S>,
 }
 
+impl<R, S> Frame<R, S> {
+    /// Keep the newest frames before keying a path, remembering any lost history.
+    pub fn trim(frames: &mut Vec<Self>, limit: usize, cut: &mut bool) {
+        if frames.len() > limit {
+            frames.drain(..frames.len() - limit);
+            *cut = true;
+        }
+    }
+}
+
 fn value(a: &Abs, b: &Abs) -> Abs {
     if a == b {
         return a.clone();
