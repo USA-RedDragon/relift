@@ -2144,6 +2144,8 @@ Each of the 229 partial opcodes appears once. The letters list requirements that
 
 ### PlayStation 5 (`ps5`)
 
+- **Yield scheduling.** Native imports still use the host scheduler. Compare equal-priority peers pinned to one core and timestamp an independent publisher against the next guest poll on hardware before assuming a wake bound or adding idle delays. Guest access checks do not pin mappings across a concurrent remap.
+
 - A GPU clear replaces the RGBA8 target upload only for a single constant across all active DCC blocks. Mixed, expanded and block-origin keys keep the old resolver, including its refusals. No guest reads, readbacks or publications are deferred. This does not extend PM4 format acceptance.
 
 - **AGC shadow access ledger (diagnostic only).** `RELIFT_ORBIS_SHADOW=1` follows one isolated GPU-only RGBA8 R_X span at a time, starting **after** eager draw publication. A `chain` means a compatible LOAD was attempted in that DCB, not that it completed or could reuse the bytes. No pin or content version is acquired. The ledger cannot exclude earlier or in-flight accesses, direct CPU instructions, kernel copies or external host views. An unlabeled overlapping AGC read, write or publication stops the candidate as `unknown`. Keep all comparisons, fences and writebacks.

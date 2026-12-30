@@ -1,6 +1,7 @@
 #include "orbis_int.h"
 #include "runner.h"
 #include "ps_refill.h"
+#include "hle_handlers.h"
 
 #include <pthread.h>
 #include <sched.h>
@@ -12,6 +13,62 @@
 #include <inttypes.h>
 #include <time.h>
 
+enum { ACCESS_WORKERS = 8, ACCESS_ROUNDS = 32 };
+
+typedef struct {
+    atomic_uint *turn;
+    unsigned index, completed;
+    uint64_t stack;
+} access_worker;
+
+static void *access_run(void *arg)
+{
+    access_worker *w = arg;
+    rl_orbis_call call = {0};
+    for (unsigned i = 0; i < ACCESS_ROUNDS; i++) {
+        unsigned ticket = i * ACCESS_WORKERS + w->index;
+        while (atomic_load(w->turn) < ticket) {
+            if (h_scePthreadYield(&call))
+                goto fail;
+        }
+        if (atomic_load(w->turn) != ticket || !rl_orbis_guest_accessible(w->stack, 8, RL_VM_R) ||
+            rl_orbis_guest_accessible(w->stack, 8, RL_VM_X) || h_scePthreadYield(&call))
+            goto fail;
+        if (!atomic_compare_exchange_strong(w->turn, &ticket, ticket + 1))
+            goto fail;
+        ++w->completed;
+    }
+    return NULL;
+fail:
+    atomic_store(w->turn, ACCESS_WORKERS * ACCESS_ROUNDS + 1);
+    return arg;
+}
+
+TEST(orbis_guest_access_yield_progress)
+{
+    rl_orbis_set_bits(34);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t stack = rl_orbis_stack_alloc(RL_ORBIS_PAGE);
+    CHECK(stack);
+    atomic_uint turn = 0;
+    access_worker workers[ACCESS_WORKERS];
+    pthread_t thread[ACCESS_WORKERS];
+    unsigned started = 0;
+    for (; started < ACCESS_WORKERS; started++) {
+        workers[started] = (access_worker){ &turn, started, 0, stack };
+        if (pthread_create(&thread[started], NULL, access_run, &workers[started])) {
+            atomic_store(&turn, ACCESS_WORKERS * ACCESS_ROUNDS + 1);
+            break;
+        }
+    }
+    for (unsigned i = 0; i < started; i++)
+        CHECK_EQ(pthread_join(thread[i], NULL), 0);
+    CHECK_EQ(started, ACCESS_WORKERS);
+    CHECK_EQ(atomic_load(&turn), ACCESS_WORKERS * ACCESS_ROUNDS);
+    for (unsigned i = 0; i < started; i++)
+        CHECK_EQ(workers[i].completed, ACCESS_ROUNDS);
+}
+
 static _Thread_local size_t *page_queries;
 rl_vm_block __real_rl_vm_query(const rl_vm *vm, uint64_t addr);
 rl_vm_block __wrap_rl_vm_query(const rl_vm *vm, uint64_t addr);
@@ -21,6 +78,31 @@ rl_vm_block __wrap_rl_vm_query(const rl_vm *vm, uint64_t addr)
     if (page_queries)
         ++*page_queries;
     return __real_rl_vm_query(vm, addr);
+}
+
+TEST(orbis_guest_access_queries_each_block_once)
+{
+    const uint64_t pc = RL_ORBIS_IMAGE_BASE, stack = pc + RL_ORBIS_PAGE;
+    rl_orbis_set_bits(34);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    CHECK_EQ(rl_orbis_map_fixed(pc, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    CHECK_EQ(rl_orbis_map_fixed(stack, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    size_t queries = 0;
+    page_queries = &queries;
+    bool entry = rl_orbis_guest_accessible(pc, 1, RL_VM_X);
+    bool slot = rl_orbis_guest_accessible(stack, 8, RL_VM_R);
+    bool split = rl_orbis_guest_accessible(stack - 4, 8, RL_VM_R);
+    page_queries = NULL;
+    CHECK(entry && slot && split);
+    CHECK_EQ(queries, 4);
+    CHECK(!rl_orbis_guest_accessible(stack - 4, 8, RL_VM_W));
+    CHECK(!rl_orbis_guest_accessible(stack - 4, 8, RL_VM_X));
+    CHECK(!rl_orbis_guest_accessible(stack + RL_ORBIS_PAGE - 4, 8, RL_VM_R));
+    CHECK(!rl_orbis_guest_accessible(UINT64_MAX, 8, RL_VM_R));
+    CHECK(rl_orbis_guest_accessible(UINT64_MAX, 0, RL_VM_R));
+    CHECK_EQ(rl_orbis_protect(stack, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK(!rl_orbis_guest_accessible(stack, 8, RL_VM_W));
+    CHECK(rl_orbis_guest_accessible(stack, 8, RL_VM_R));
 }
 #endif
 

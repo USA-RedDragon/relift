@@ -228,19 +228,6 @@ bool rl_orbis_local_prim_topology(uint32_t topology, uint32_t *output)
     return true;
 }
 
-bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
-{
-    if (!rl_orbis_mapped(addr, n))
-        return false;
-    for (uint64_t at = addr; at < addr + n;) {
-        rl_vm_block b = rl_vm_query(rl_orbis_vm(), at);
-        if (!b.tag || (b.perm & perm) != perm)
-            return false;
-        at = b.addr + b.size;
-    }
-    return true;
-}
-
 /** Reads a contiguous prefix of the System V stack arguments for an import.
  * call_import has already popped the return address: RSP is argument seven.
  * Supply the bytes consumed by the ABI, including intervening slot padding.

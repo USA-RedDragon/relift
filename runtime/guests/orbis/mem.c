@@ -670,8 +670,9 @@ static bool fixed_user_range(uint64_t addr, uint64_t size)
 
 static bool is_reservation(uint64_t tag) { return (tag & FLEX_TAG_MASK) == RESERVATION_TAG; }
 
-static bool mapped_range(uint64_t addr, uint64_t n, bool cpu)
+static bool mapped_with_permissions(uint64_t addr, uint64_t n, bool cpu, uint32_t perm)
 {
+    bool allowed = true;
     if (n == 0)
         return true;
     if (addr + n < addr || addr + n > g_vm.size)
@@ -682,9 +683,17 @@ static bool mapped_range(uint64_t addr, uint64_t n, bool cpu)
             rl_orbis_check_defaults_guard(p);
         if (b.tag == 0 || is_reservation(b.tag) || (cpu && (b.tag & FLEX_TAG_MASK) == DIRECT_TAG && (b.tag & GPU_ONLY_VIEW)))
             return false;
+        allowed &= (b.perm & perm) == perm;
         p = b.addr + b.size;
     }
-    return true;
+    return allowed;
+}
+
+static bool mapped_range(uint64_t addr, uint64_t n, bool cpu) { return mapped_with_permissions(addr, n, cpu, 0); }
+
+bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
+{
+    return mapped_with_permissions(addr, n, false, perm);
 }
 
 bool rl_orbis_mapped(uint64_t addr, uint64_t n) { return mapped_range(addr, n, false); }
