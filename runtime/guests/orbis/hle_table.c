@@ -540,6 +540,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xc940444af0822782ull, "sceAgcCbSetShRegistersDirectGetSize", h_sceAgcCbSetShRegistersDirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xca178918dfdacbe0ull, "sceAgcDcbSetBoolPredicationEnableGetSize", h_sceAgcDcbSetBoolPredicationEnableGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xcaed7bc06f0be452ull, "sceKernelHasTrinityMode", h_sceKernelHasTrinityMode, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0xcaf67bdee414aab9ull, "sceGnmSubmitDone", h_sceGnmSubmitDone, "libSceGnmDriver", RL_ORBIS_HLE_PS4 },
     { 0xccef542f7a8820d4ull, "sceRtcGetCurrentNetworkTick", h_sceRtcGetCurrentNetworkTick, "libSceRtc", RL_ORBIS_HLE_PS5 },
     { 0xcd3c19748f006796ull, "_ZNK3sce4Json5Value10getBooleanEv", h__ZNK3sce4Json5Value10getBooleanEv, "libSceJson2", RL_ORBIS_HLE_PS5 },
     { 0xcdf73183f7b030afull, "sceAgcDcbRewind", h_sceAgcDcbRewind, "libSceAgc", RL_ORBIS_HLE_PS5 },

@@ -65,6 +65,7 @@ static uint64_t heap_trace_storage;
 static const rl_orbis_program *g_data_faults;
 static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
+static bool g_gnm_completed;
 
 static pthread_mutex_t g_agc_commands = PTHREAD_MUTEX_INITIALIZER;
 static atomic_bool queue_cancel, worker_mode;
@@ -91,8 +92,21 @@ uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
 {
     pthread_mutex_lock(&g_submit);
     uint64_t result = rl_orbis_gnm_submit(g_gnm, k);
+    g_gnm_completed = result == 0;
     pthread_mutex_unlock(&g_submit);
     return result;
+}
+
+uint64_t h_sceGnmSubmitDone(rl_orbis_call *k)
+{
+    (void)k;
+    pthread_mutex_lock(&g_submit);
+    bool completed = g_gnm_completed;
+    g_gnm_completed = false;
+    pthread_mutex_unlock(&g_submit);
+    if (!completed)
+        rl_orbis_stop("orbis-gnm", "sceGnmSubmitDone: no matching completed submit");
+    return 0;
 }
 
 static bool data_fault(const rl_fault *f)
@@ -2383,6 +2397,7 @@ static int run_program(void *arg)
     rl_orbis_draw_reset();
     rl_orbis_compute_reset();
     g_gnm = NULL;
+    g_gnm_completed = false;
     g_agc = NULL;
     free(g_graphics_index);
     g_graphics_index = NULL;

@@ -1999,6 +1999,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 
 - PS4 `sceVideoOutSetBufferAttribute` models only linear `0x80000000` with aspect zero. Verify the 40-byte record and reserved fields on hardware before extending format, tiling or aspect support.
 
+- PS4 `sceGnmSubmitDone`: a successful synchronous direct submit permits one completion call per pending batch. The PS4 `cube0`–`cube3` captures below required a zero return after `sceGnmSubmitCommandBuffers` and checked the fence separately. They do not establish whether the call waits, what it returns without a prior submit or on a second call, or which queue or thread owns a batch. No matching completed submit is a named stop. Measure return values and independent completion markers across these boundaries before extending this contract.
+
 ##### PS4 shader rows awaiting evidence
 
 Each of the 229 partial opcodes appears once. The letters list requirements that must all be met. A console measurement resolves a hardware question, not the implementation or its translated GPU readback.

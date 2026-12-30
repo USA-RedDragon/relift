@@ -4737,6 +4737,7 @@ sceErrorDialogUpdateStatus	relift
 sceGameLiveStreamingInitialize	relift
 sceGameLiveStreamingTerminate	relift
 sceGnmSubmitCommandBuffers	relift
+sceGnmSubmitDone	relift
 sceHttp2Init	relift
 sceHttp2Term	relift
 sceHttpUriEscape	relift

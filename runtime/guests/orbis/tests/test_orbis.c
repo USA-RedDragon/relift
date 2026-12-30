@@ -376,7 +376,7 @@ static const char *const g_imports[] = {
     "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers", "sceVideoOutSetBufferAttribute",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSetFlipMaster", "sceVideoOutSetFlipRate", "sceVideoOutSubmitChangeBufferAttribute2",
-    "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
+    "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank", "sceGnmSubmitDone",
     "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
     "sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes",
@@ -4067,6 +4067,55 @@ TEST(orbis_gnm_serializes_exit)
     CHECK_EQ(rc, 0);
 }
 #endif
+
+static unsigned done_case;
+
+static uint64_t submit_done_entry(rl_ctx *c, uint8_t *mem)
+{
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { 1, DCB, DCB + 8 } };
+    const rl_orbis_hle *submit = rl_orbis_hle_find(table_nid("sceGnmSubmitCommandBuffers"));
+    const rl_orbis_hle *done = rl_orbis_hle_find(table_nid("sceGnmSubmitDone"));
+    if (!submit || !done || done->profiles != RL_ORBIS_HLE_PS4 || strcmp(done->library, "libSceGnmDriver"))
+        return rl_guest_fatal(c, "test", "missing PS4 GNM completion import");
+    rl_st64(mem, DCB, WORDS);
+    rl_st32(mem, DCB + 8, 4);
+    rl_st32(mem, WORDS, 0x80000000);
+    if (done_case && submit->fn(&k))
+        return rl_guest_fatal(c, "test", "GNM submit failed");
+    if (done_case == 1 && done->fn(&k))
+        return rl_guest_fatal(c, "test", "first completion failed");
+    if (done_case < 2)
+        done->fn(&k);
+    c->pend.kind = RL_PEND_RETURN;
+    return RL_PENDING;
+}
+
+static int submit_done_stop(void *arg)
+{
+    done_case = *(unsigned *)arg;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, NULL, 0, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, submit_done_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    if (done_case == 2) {
+        if (rl_orbis_run(&p) != 1)
+            return 2;
+        rl_orbis_call k = { 0 };
+        return (int)rl_orbis_hle_find(table_nid("sceGnmSubmitDone"))->fn(&k);
+    }
+    return rl_orbis_run(&p);
+}
+
+TEST(orbis_gnm_submit_done_requires_a_fresh_submit_in_this_run)
+{
+    for (unsigned i = 0; i < 3; ++i) {
+        char out[4096];
+        CHECK_EQ(in_child(submit_done_stop, &i, out, sizeof out), 70);
+        CHECK(strstr(out, "sceGnmSubmitDone: no matching completed submit"));
+    }
+}
 
 static int gnm_index_access(void *arg)
 {

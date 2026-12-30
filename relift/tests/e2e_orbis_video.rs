@@ -44,6 +44,7 @@ enum Scene {
     ColorFetchAlias,
     DepthCompare,
     DepthReadOnly,
+    SubmitDone,
 }
 
 /// Sea Islands 13, VOP1/VOP2 and VOP3a (384/256 plus short opcode).
@@ -904,6 +905,10 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
             },
         );
     }
+    if scene == Scene::SubmitDone {
+        call(&mut code, 8);
+        code.extend([0x85, 0xc0, 0x74, 2, 15, 11]);
+    }
     code.extend([0x89, 0xdf, 0x31, 0xf6, 0xba, 1, 0, 0, 0, 0xb9, 42, 0, 0, 0]);
     call(&mut code, 2);
     let poll = code.len();
@@ -961,6 +966,9 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                     for name in ["sigaction", "scePthreadCreate", "scePthreadJoin"] {
                         libs[1].funcs.push(name.into());
                     }
+                }
+                if scene == Scene::SubmitDone {
+                    libs[2].funcs.push("sceGnmSubmitDone".into());
                 }
                 libs
             },
@@ -2232,6 +2240,11 @@ fn ps4_gnm_scissor() {
 }
 
 #[test]
+fn ps4_gnm_submit_done() {
+    show(Scene::SubmitDone);
+}
+
+#[test]
 fn ps4_gnm_blend() {
     show(Scene::Blend);
 }
@@ -2337,6 +2350,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::ColorFetchAlias => "ps4-color-fetch-alias",
         Scene::DepthCompare => "ps4-depth-compare",
         Scene::DepthReadOnly => "ps4-depth-read-only",
+        Scene::SubmitDone => "ps4-submit-done",
     });
     let project = root.join("game");
     let capture = root.join("capture");

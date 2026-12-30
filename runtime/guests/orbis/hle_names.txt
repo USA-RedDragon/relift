@@ -224,6 +224,7 @@ __stack_chk_fail
 sceSslInit
 sceSslTerm
 sceGnmSubmitCommandBuffers
+sceGnmSubmitDone
 sceHttp2Init
 sceHttp2Term
 sceHttpUriEscape

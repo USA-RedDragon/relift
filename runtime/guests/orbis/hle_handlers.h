@@ -348,6 +348,7 @@ uint64_t h_sceErrorDialogUpdateStatus(rl_orbis_call *k);
 uint64_t h_sceGameLiveStreamingInitialize(rl_orbis_call *k);
 uint64_t h_sceGameLiveStreamingTerminate(rl_orbis_call *k);
 uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k);
+uint64_t h_sceGnmSubmitDone(rl_orbis_call *k);
 uint64_t h_sceHttp2Init(rl_orbis_call *k);
 uint64_t h_sceHttp2Term(rl_orbis_call *k);
 uint64_t h_sceHttpUriEscape(rl_orbis_call *k);
