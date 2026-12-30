@@ -4148,6 +4148,72 @@ fn buffered_sample_uses_the_live_image_and_sampler_loads() {
     }
 }
 
+fn guarded_user_words(users: u32) -> [u32; 27] {
+    let mut words = CENTER_SAMPLE;
+    let last = users - 1;
+    let table = 36;
+    let image = 48;
+    let sampler = 56;
+    words[0] = 0x7e100200 | last;
+    words[1] = 0xbf070080 | (last << 8);
+    words[3] = 0xf40c0000 | (table << 6);
+    words[6] = 0x876a8f00 | last;
+    words[8] = 0xf4280000 | (sampler << 6) | ((table + 4) / 2);
+    words[10] = 0x906b8400 | last;
+    words[12] = 0xf42c0000 | (image << 6) | (table / 2);
+    words[15] = 0xbefc0300 | users;
+    words[21] = 0x00000802 | (((image / 4) | ((sampler / 4) << 5)) << 16);
+    words
+}
+
+#[test]
+fn guarded_center_respects_the_declared_user_sgpr_range() {
+    for users in [2, 4, 5, 12, 32] {
+        let words = guarded_user_words(users);
+        let rows =
+            catalog(&words, 4, 2, 2, users).unwrap_or_else(|e| panic!("USER_SGPR={users}: {e}"));
+        let (key, (_, spirv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(key.users, users);
+        assert_eq!(key.requirements, 5394);
+        assert_eq!(spirv[0], 0x07230203);
+        let mut paths = String::new();
+        rows.emit_indirect(&mut paths).unwrap();
+        assert!(paths.contains(&format!(".guard = {users}, .guard_value = 0")));
+    }
+}
+
+#[test]
+fn guarded_center_refuses_reads_outside_declared_user_sgprs() {
+    let users = 4;
+    let words = guarded_user_words(users);
+    for (index, bad_word, reason) in [
+        (0, 0x7e100204, "pixel move reads unknown scalar"),
+        (1, 0xbf070480, "indirect guard source"),
+        (
+            6,
+            0x876a8f04,
+            "unsupported indirect descriptor operation S_AND_B32",
+        ),
+        (
+            10,
+            0x906b8404,
+            "unsupported indirect descriptor operation S_LSHR_B32",
+        ),
+        (15, 0xbefc0303, "pixel M0 primitive source"),
+    ] {
+        let mut bad = words;
+        bad[index] = bad_word;
+        let stop = catalog(&bad, 4, 2, 2, users).err().unwrap();
+        assert_eq!(stop, reason, "index {index}");
+    }
+    let mut split_pair = guarded_user_words(5);
+    split_pair[3] |= 2;
+    assert_eq!(
+        catalog(&split_pair, 4, 2, 2, 5).err().as_deref(),
+        Some("indirect table dependency")
+    );
+}
+
 #[test]
 fn pixel_guarded_center_texture() {
     let c = catalog(&CENTER_SAMPLE, 4, 2, 2, 6).unwrap();
@@ -4177,7 +4243,23 @@ fn pixel_guarded_center_texture() {
         bad[k] = w;
         assert!(catalog(&bad, 4, 2, 2, 6).is_err(), "{k}");
     }
-    assert!(catalog(&CENTER_SAMPLE, 4, 2, 2, 7).is_err());
+    assert_eq!(
+        catalog(&CENTER_SAMPLE, 4, 2, 2, 7).err().as_deref(),
+        Some("pixel M0 primitive source")
+    );
+    for (users, control, colour, mode, field) in [
+        (1, 1, 4, 0xc0000, "SPI_SHADER_PGM_RSRC2_PS.USER_SGPR=0x1"),
+        (33, 1, 4, 0xc0000, "SPI_SHADER_PGM_RSRC2_PS.USER_SGPR=0x21"),
+        (6, 1, 0x14, 0xc0000, "SPI_SHADER_COL_FORMAT=0x14"),
+        (6, 1, 4, 0x8c0000, "SPI_SHADER_PGM_RSRC1_PS.MODE=0x8c0000"),
+        (6, 2, 4, 0xc0000, "SPI_PS_IN_CONTROL=0x2"),
+        (6, 0x8001, 4, 0xc0000, "SPI_PS_IN_CONTROL=0x8001"),
+    ] {
+        let err = catalog_inputs(&CENTER_SAMPLE, colour, [2, 2, users, mode, 0, control])
+            .err()
+            .unwrap();
+        assert_eq!(err, format!("pixel guarded center launch {field}"));
+    }
 }
 
 #[test]

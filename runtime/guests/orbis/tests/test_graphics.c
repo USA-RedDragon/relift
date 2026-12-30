@@ -1148,10 +1148,32 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA1B3, 2);
     set(p, 0xA1B4, 2);
     set(p, 0x2C0A, 0xC0000);
-    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
     catalog[0].rsrc1_mode = 0xC0000;
     catalog[0].ps_input_addr = 2;
     catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_GUARDED_JOIN |
+                              RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
+    catalog[0].color_format = 4;
+    set(p, 0xA1C5, 4);
+    for (unsigned users = 0; users <= 33; users++) {
+        catalog[0].user_sgprs = users;
+        unsigned rsrc2 = ((users & 31u) << 1) | ((users & 32u) << 22);
+        set(p, 0x2C0B, rsrc2);
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        if (users >= 2 && users <= 32) {
+            CHECK(!reason && pair.pixel == catalog);
+            set(p, 0x2C0B, rsrc2 ^ 2u);
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "USER_SGPR") && !pair.pixel);
+        } else {
+            CHECK(reason && strstr(reason, "USER_SGPR") && !pair.pixel);
+        }
+    }
+    catalog[0].user_sgprs = 4;
+    catalog[0].color_format = 9;
+    set(p, 0x2C0B, 8);
+    set(p, 0xA1C5, 9);
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     program.graphics_count = 3;
     catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | (1u << 19);

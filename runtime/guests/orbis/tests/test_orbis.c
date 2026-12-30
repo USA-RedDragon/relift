@@ -8401,7 +8401,7 @@ static void submit_graphics(enum graphics_feature feature)
                 { 21, 9, &joined[0].color_format, 9, "guarded perspective SPI_SHADER_COL_FORMAT" },
                 { 24, 0x8C0000, &joined[0].rsrc1_mode, 0x8C0000, "RSRC1_MODE" },
                 { 24, 0xF0000, &joined[0].rsrc1_mode, 0xF0000, "RSRC1_MODE" },
-                { 25, 10, &joined[0].user_sgprs, 5, "guarded perspective USER_SGPR" },
+                { 25, 2, &joined[0].user_sgprs, 1, "guarded perspective USER_SGPR" },
             };
             for (unsigned i = 0; i < sizeof bad_join / sizeof bad_join[0]; i++) {
                 uint32_t *key = bad_join[i].key;

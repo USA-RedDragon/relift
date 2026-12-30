@@ -962,7 +962,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                        RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT) ||
                 gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0) || !param)
                 issue(pair, "guarded perspective requirements");
-            if (v->user_sgprs != 6)
+            if (v->user_sgprs < 2)
                 issue(pair, "guarded perspective USER_SGPR");
             if (v->wave_size != 64 || v->rsrc1_mode != 0xC0000)
                 issue(pair, "guarded perspective wave or RSRC1_MODE");

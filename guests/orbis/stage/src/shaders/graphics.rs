@@ -1643,8 +1643,20 @@ impl Catalog {
         }
         let joined =
             if persp && sample.is_some() && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8") {
-                if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
-                    return Err("pixel guarded center launch".into());
+                for (field, value, valid) in [
+                    (
+                        "SPI_SHADER_PGM_RSRC2_PS.USER_SGPR",
+                        users,
+                        (2..=32).contains(&users),
+                    ),
+                    ("SPI_SHADER_COL_FORMAT", colour, colour == 4),
+                    ("SPI_SHADER_PGM_RSRC1_PS.MODE", mode, mode == 0xc0000),
+                    ("SPI_PS_IN_CONTROL", ctx[&0x1b6], ctx[&0x1b6] == 1),
+                    ("flat_interpolation_present", u32::from(flat), !flat),
+                ] {
+                    if !valid {
+                        return Err(format!("pixel guarded center launch {field}={value:#x}"));
+                    }
                 }
                 Some(indirect::joined(&program, users)?)
             } else {
