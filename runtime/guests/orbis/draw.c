@@ -2341,13 +2341,16 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         const rl_orbis_descriptor_path *image = &record->image;
         uint32_t resolved[36] = { 0 };
         const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
-        if (record->version != 2 || record->guard || record->guard_value || ps->user_sgprs != 2 ||
-            image->user_pair || image->words != 8 || image->buffer_word || image->buffer_byte_offset ||
+        uint32_t pair = image->user_pair;
+        bool center = !(ps->requirements & RL_ORBIS_PS_PARAM1);
+        if (record->version != 2 || record->guard || record->guard_value ||
+            (ps->user_sgprs != 2 && !(center && ps->user_sgprs == 4)) ||
+            (pair & 1) || pair > ps->user_sgprs - 2 || image->words != 8 || image->buffer_word || image->buffer_byte_offset ||
             image->offset_kind || image->offset_user || image->offset_mask || image->offset_right || image->offset_left)
             return rl_orbis_pm4_fail(p, k, "unsupported inline sampler image metadata");
-        if (!written[0] || !written[1] || user[1] > 65535)
+        if (!written[pair] || !written[pair + 1] || user[pair + 1] > 65535)
             return rl_orbis_pm4_fail(p, k, "unwritten or invalid inline sampler image address");
-        uint64_t root = (uint64_t)user[1] << 32 | user[0];
+        uint64_t root = (uint64_t)user[pair + 1] << 32 | user[pair];
         /** @brief RDNA 2 ISA section 7.2.1: S_LOAD_DWORDX8 reads eight consecutive
          * dwords; the scalar address is dword-aligned, not record-aligned. */
         if (!snapshot_span(p, k, "inline sampler image", root, image->scalar_byte_offset, 32, 4) ||

@@ -2103,6 +2103,7 @@ pub fn lower_inline_prefetched_texture(
     if o.stage != Stage::Pixel
         || o.known_answer
         || !(o.user_sgprs == 2
+            || o.user_sgprs == 4 && !p.iter().any(|i| is_branch(i.name()))
             || o.user_sgprs == 5
                 && o.dx10_clamp == Some(true)
                 && !p.iter().any(|i| is_branch(i.name())))

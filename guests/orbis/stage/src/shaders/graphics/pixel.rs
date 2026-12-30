@@ -424,7 +424,10 @@ pub(super) fn prove_sampler_inputs(
 ) -> Result<(), String> {
     let wide = users == 5 && (3..=8).contains(&declared);
     let paired = samples == 2;
-    let attribute_channels = if paired {
+    let center = declared == 1;
+    let attribute_channels = if center {
+        2
+    } else if paired {
         8
     } else if wide {
         (4 * declared) as u8
@@ -454,7 +457,14 @@ pub(super) fn prove_sampler_inputs(
                     && index == body.len() - 1
                     && sampled == samples
                     && (wide
-                        || channels == if paired { 0xff } else { 0x3f }
+                        || channels
+                            == if center {
+                                3
+                            } else if paired {
+                                0xff
+                            } else {
+                                0x3f
+                            }
                         || (!paired && users == 5 && channels == 0x38))
                     && !state.values.contains(&Value::Pending) =>
             {
@@ -473,10 +483,10 @@ pub(super) fn prove_sampler_inputs(
                 if xy == 255
                     || rgba + n > state.values.len()
                     || (!paired && rgba > 252)
-                    || (!curve && users != 5 && rgba < 2)
+                    || (!center && !curve && users != 5 && rgba < 2)
                     || !matches!((state.require(xy)?, state.require(xy + 1)?),
                         (Value::Center(a), Value::Center(b))
-                            if b == a + 1 && (if paired { a % 2 == 0 } else { (wide || a == 4) && a % 4 == 0 }))
+                            if b == a + 1 && (if center { a == 0 } else if paired { a % 2 == 0 } else { (wide || a == 4) && a % 4 == 0 }))
                 {
                     return Err("pixel inline sampler PARAM1.xy coordinates or result".into());
                 }

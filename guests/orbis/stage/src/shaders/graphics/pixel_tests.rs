@@ -3103,6 +3103,63 @@ fn inline_catalog(words: &[u32]) -> Result<Catalog, String> {
     catalog_inputs(words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2])
 }
 
+const CENTER_INLINE: [u32; 24] = [
+    0xbfa00001, 0xbefc0302, 0xbe8a04ff, 0x04500000, 0xb0080012, 0x92098c8c, 0xf40c0400, 0xfa000020,
+    0xbeea047e, 0xbefe0a7e, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xbf8cc07f, 0xf0800f08,
+    0x00440c02, 0xbf8c3f70, 0xbefe046a, 0x5e001b0c, 0x5e021f0e, 0xf8001c0f, 0xffff0100, 0xbf810000,
+];
+
+#[test]
+fn center_inline_sampler_needs_only_param0_xy() {
+    let run = |words: &[u32]| catalog_inputs(words, 4, [2, 2, 2, 0x22c0042, 1 << 24, 1]);
+    let mut four = CENTER_INLINE;
+    four[1] = 0xbefc0304;
+    four[6] = 0xf40c0001;
+    four[16] = 0x00400002;
+    four[19] = 0x5e000300;
+    four[20] = 0x5e020702;
+    four[18..21].rotate_left(1);
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 4, 0x22c0042, 0, 1]);
+    let mut recipe = String::new();
+    launch(&four).unwrap().emit_indirect(&mut recipe).unwrap();
+    assert!(recipe.contains(".image = { 2, 32, 0, 0, 8,"));
+    for (index, word) in [
+        (1, 0xbefc0302),
+        (6, 0xf40c0002),
+        (16, 0x00410002),
+        (20, 0xbefe0408),
+    ] {
+        let mut bad = four;
+        bad[index] = word;
+        assert!(launch(&bad).is_err(), "four-word mutation {index}");
+    }
+    let c = run(&CENTER_INLINE).unwrap();
+    let (row, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(row.requirements, (1 << 31) | 8192 | 1024 | 256 | 16 | 2);
+    assert_eq!(spv.iter().filter(|&&w| w == 0x50057).count(), 1);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".param_channels = { 3u, 0u, 0u, 0u }"));
+    assert!(text.contains(".version = 2"));
+    assert!(text.contains("0x00000012, 0x00fff000, 0x04500000, 0x00000000"));
+    for (index, word) in [
+        (1, 0xbefc0303),
+        (4, 0xbe880301),
+        (6, 0xf40c0401),
+        (8, 0xbe90047e),
+        (11, 0xc80c0400),
+        (14, 0xbf800000),
+        (16, 0x00440c03),
+        (17, 0xbf8c3f71),
+        (18, 0xbefe0410),
+    ] {
+        let mut bad = CENTER_INLINE;
+        bad[index] = word;
+        assert!(run(&bad).is_err(), "mutation {index}");
+    }
+}
+
 #[test]
 fn two_parameter_inline_sampler_reads_one_direct_image() {
     let words = INLINE_SAMPLER;

@@ -1213,19 +1213,29 @@ impl Catalog {
             } else {
                 None
             };
+        let center_inline = matches!(users, 2 | 4)
+            && declared == 1
+            && inputs == 2
+            && program.iter().any(|i| i.name() == "S_BFM_B32")
+            && program.iter().any(|i| i.name() == "S_WQM_B64")
+            && !program
+                .iter()
+                .any(|i| i.name().starts_with("S_CBRANCH") || i.name() == "IMAGE_SAMPLE_LZ");
         let indexed_pair = users == 5
             && inputs == 2
             && declared == 2
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16");
         if persp
             && !flat
-            && (users == 2 || users == 5 && sh[&10] & (1 << 21) != 0)
+            && (center_inline || users == 2 || users == 5 && sh[&10] & (1 << 21) != 0)
             && colour == 4
             && mode == 0xc0000
             && (inputs == 2 || users == 5 && inputs == 0x302)
-            && (declared == 2 || users == 5 && inputs == 2 && (3..=8).contains(&declared))
+            && (center_inline
+                || declared == 2
+                || users == 5 && inputs == 2 && (3..=8).contains(&declared))
             && wave == 64
-            && ctx[&0x1b8] == 1 << 24
+            && (ctx[&0x1b8] == 1 << 24 || center_inline && ctx[&0x1b8] == 0)
             && sample.is_some()
             && (indexed_pair || program.iter().any(|i| i.name() == "S_LOAD_DWORDX8"))
         {
@@ -1239,10 +1249,17 @@ impl Catalog {
                 (indirect::plane_snapshot(&program)?, program.to_vec())
             } else {
                 let (record, body) = indirect::inline_sampler(&program, users)?;
-                pixel::prove_inline_sampler(&body, users)?;
+                if center_inline {
+                    pixel::prove_sampler_inputs(&body, users, 1, 1)?;
+                } else {
+                    pixel::prove_inline_sampler(&body, users)?;
+                }
                 (record, body)
             };
-            let mut requirements = (1 << 31) | (1 << 17) | 8192 | 1024 | 256 | 128 | 16 | 2;
+            let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
+            if !center_inline {
+                requirements |= (1 << 17) | 128;
+            }
             if declared > 2 {
                 let mut channels = [0; 4];
                 for i in body.iter().filter(|i| i.name() == "V_INTERP_P1_F32") {
@@ -1743,6 +1760,9 @@ impl Catalog {
                 }
                 1 if key.requirements & (1 << 31) != 0 && key.requirements & (31 << 19) != 0 => {
                     self.arithmetic_channels.get(&key.code)
+                }
+                1 if key.requirements & (1 << 31) != 0 && key.requirements & (1 << 17) == 0 => {
+                    Some(&[3, 0, 0, 0])
                 }
                 1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
                 1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
