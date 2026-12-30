@@ -86,6 +86,7 @@ mod smem;
 mod tx;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::lower_mixed_center_wave;
+pub use tx::{CheckedSite, lower_pixel_checked};
 pub use tx::{
     FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard,
     lower_pixel_material, lower_pixel_sdwa, lower_pixel_store,

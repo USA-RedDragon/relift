@@ -7,6 +7,7 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
+pub use structured::{CheckedSite, lower_pixel_checked};
 pub use structured::{
     FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard,
     lower_pixel_loop, lower_pixel_material, lower_pixel_sdwa,

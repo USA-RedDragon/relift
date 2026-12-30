@@ -1,0 +1,270 @@
+use super::super::{
+    DECO_ARRAY_STRIDE, DECO_BINDING, DECO_BLOCK, DECO_DESCRIPTOR_SET, DECO_OFFSET, STORAGE_BUFFER,
+    STORAGE_INPUT, fault, inst,
+};
+use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
+
+/// In program order, not visit order. Root names the low USER_SGPR of
+/// the sole immutable, aligned, 48-bit pointer. Offset is in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CheckedSite {
+    pub root: u32,
+    pub offset: u32,
+    pub words: u32,
+}
+
+pub(super) struct Proof {
+    sites: Vec<CheckedSite>,
+    reads: Vec<Option<(u32, u32)>>,
+    cutoff: Option<u32>,
+}
+
+/// Isolated private attempts only. Require original single-sample coverage,
+/// no early tests, immutable launch and inputs, no publication until a clean
+/// fence and host validation. Helpers and pixels retired by the leading
+/// position test exit before any request. No remaining operation depends on
+/// peers: a wave issues iff at least one real lane reaches that scalar path.
+///
+/// Set 1: ABI 0 as usual, zeroed 12-word rl_ps_request at 135, immutable
+/// view at 136. View header: epoch low/high, attempt, root version, byte
+/// extent. Each site has a direct 28-word slot: the exact expected request
+/// (including this attempt) then 16 payload words. Zero slots are absent.
+/// Repack only validated entries for this epoch; payload padding is unused.
+pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
+    let (body, cutoff) = match words {
+        [
+            0x7c22_04ff,
+            k,
+            branch,
+            body @ ..,
+            0xf800_1890,
+            0,
+            0xbf81_0000,
+        ] if options.ps_input_addr == 0x302
+            && body.len() <= i16::MAX as usize
+            && *branch == 0xbf88_0000 | body.len() as u32
+            && f32::from_bits(*k).is_normal() =>
+        {
+            (body, Some(*k))
+        }
+        _ => (words, None),
+    };
+    let graph = Graph::decode(Isa::Ps5, body).map_err(|_| stop("checked control"))?;
+    let mut proof = Proof {
+        sites: Vec::new(),
+        reads: vec![None; graph.nodes.len()],
+        cutoff,
+    };
+    let mut written = 0u128;
+    let mut root = None;
+    let mut unsupported = None;
+    for (n, node) in graph.nodes.iter().enumerate() {
+        let i = &node.inst;
+        let w = i.raw[0];
+        if i.encoding().name != "ENC_SMEM" {
+            match i.name() {
+                "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
+                    written |= 1 << (w >> 16 & 127);
+                }
+                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_BRANCH" | "S_NOP" | "S_WAITCNT"
+                | "S_ENDPGM" | "S_INST_PREFETCH" => (),
+                name if name.starts_with("S_CMP_") => (),
+                "EXP" if n + 2 == graph.nodes.len() && i.field("TGT") == Some(0) => (),
+                name if name.starts_with("V_") && !name.starts_with("V_CMPX") => (),
+                name if name.starts_with("IMAGE_") => {
+                    unsupported.get_or_insert("checked image dependency");
+                }
+                _ => {
+                    unsupported.get_or_insert("checked coverage or scalar effect unproved");
+                }
+            }
+            continue;
+        }
+        let (dst, words) = Tx::pixel_snapshot_span(i)?;
+        let base = (w & 63) * 2;
+        let z = i.raw[1];
+        if z >> 25 != 125 {
+            return Err(stop("checked dependent or dynamic offset"));
+        }
+        if i.name().starts_with("S_BUFFER_") {
+            return Err(stop("checked buffer descriptor"));
+        }
+        if w & !0x1fff != 0xf400_0000 | (words.trailing_zeros() << 18)
+            || z & 0x01f0_0003 != 0
+            || dst + words > 106
+        {
+            return Err(stop("checked pointer load controls"));
+        }
+        if base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base) {
+            return Err(stop("checked dependent or multiple roots"));
+        }
+        if proof.sites.len() == 33 {
+            return Err(stop("checked site limit"));
+        }
+        written |= ((1u128 << words) - 1) << dst;
+        proof.reads[n] = Some((proof.sites.len() as u32, dst));
+        proof.sites.push(CheckedSite {
+            root: base,
+            offset: z & 0xfffff,
+            words,
+        });
+    }
+    let root = root.ok_or_else(|| stop("checked no reads"))?;
+    if written & (3u128 << root) != 0 {
+        return Err(stop("checked dependent or overwritten root"));
+    }
+    if let Some(why) = unsupported {
+        return Err(stop(why));
+    }
+    let module = lower(body, options, Route::Checked(&proof))?;
+    Ok((module, proof.sites))
+}
+
+pub(super) struct View<'a> {
+    proof: &'a Proof,
+    request: u32,
+    data: u32,
+}
+
+fn buffer(t: &mut Tx, binding: u32) -> u32 {
+    let m = &mut t.m;
+    let arr = m.id();
+    inst(&mut m.types, op::TYPE_RUNTIME_ARRAY, &[arr, t.u32t]);
+    m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
+    let block = m.t_struct_unique(&[arr]);
+    m.deco(block, DECO_BLOCK, &[]);
+    m.member_deco(block, 0, DECO_OFFSET, &[0]);
+    let ptr = m.t_ptr(STORAGE_BUFFER, block);
+    let data = m.global(ptr, STORAGE_BUFFER);
+    m.deco(data, DECO_DESCRIPTOR_SET, &[1]);
+    m.deco(data, DECO_BINDING, &[binding]);
+    t.interface.push(data);
+    data
+}
+
+fn require(t: &mut Tx, valid: u32, fail: impl FnOnce(&mut Tx)) {
+    let [bad, next] = [(); 2].map(|_| t.m.id());
+    t.m.emit_void(op::SELECTION_MERGE, &[next, 0]);
+    t.m.emit_void(op::BRANCH_CONDITIONAL, &[valid, next, bad]);
+    t.m.emit_void(op::LABEL, &[bad]);
+    fail(t);
+    t.m.emit_void(op::KILL, &[]);
+    t.m.emit_void(op::LABEL, &[next]);
+}
+
+fn check(t: &mut Tx, valid: u32, fault: u32) {
+    require(t, valid, |t| {
+        let bits = t.cu(fault);
+        t.fault(bits);
+    });
+}
+
+impl Proof {
+    pub(super) fn bind(&self, t: &mut Tx) -> View<'_> {
+        let helper = t.io_var(STORAGE_INPUT, t.boolt, None, Some(23));
+        let helper = t.m.emit(op::LOAD, t.boolt, &[helper]);
+        let real = t.not_b(helper);
+        require(t, real, |_| {});
+        if let Some(k) = self.cutoff {
+            let zero = t.cu(0);
+            let x = t.vreg(2, zero);
+            let threshold = t.cu(k);
+            let live = t.ftest(op::F_ORD_LESS_THAN, threshold, x);
+            require(t, live, |_| {});
+        }
+        let request = buffer(t, 135);
+        let data = buffer(t, 136);
+        t.m.deco(data, 24, &[]);
+        View {
+            proof: self,
+            request,
+            data,
+        }
+    }
+}
+
+fn ptr(t: &mut Tx, data: u32, index: u32) -> u32 {
+    let zero = t.cu(0);
+    let index = t.cu(index);
+    t.m.emit(op::ACCESS_CHAIN, t.pword, &[data, zero, index])
+}
+
+impl View<'_> {
+    fn load(&self, t: &mut Tx, index: u32) -> u32 {
+        let p = ptr(t, self.data, index);
+        t.ld(p)
+    }
+
+    fn report(&self, t: &mut Tx, fields: &[u32; 12]) {
+        let p = ptr(t, self.request, 0);
+        let z = t.cu(0);
+        let one = t.cu(1);
+        let old =
+            t.m.emit(op::ATOMIC_COMPARE_EXCHANGE, t.u32t, &[p, one, z, z, one, z]);
+        let winner = t.testk(op::I_EQUAL, old, 0);
+        let [write, done] = [(); 2].map(|_| t.m.id());
+        t.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+        t.m.emit_void(op::BRANCH_CONDITIONAL, &[winner, write, done]);
+        t.m.emit_void(op::LABEL, &[write]);
+        for (i, &field) in fields.iter().enumerate().skip(1) {
+            let p = ptr(t, self.request, i as u32);
+            t.st(p, field);
+        }
+        t.m.emit_void(op::BRANCH, &[done]);
+        t.m.emit_void(op::LABEL, &[done]);
+    }
+
+    pub(super) fn issue(&self, t: &mut Tx, node: usize) -> bool {
+        let Some((site, dst)) = self.proof.reads[node] else {
+            return false;
+        };
+        let s = self.proof.sites[site as usize];
+        let slot = 5 + 28 * site;
+        for (buf, needed) in [(self.request, 12), (self.data, slot + 28)] {
+            let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[buf, 0]);
+            let valid = t.testk(op::U_GREATER_THAN_EQUAL, len, needed);
+            check(t, valid, fault::RESOURCE);
+        }
+        let lo = t.sreg(s.root);
+        let hi = t.sreg(s.root + 1);
+        let base = t.pair(lo, hi);
+        let last = s.offset + s.words * 4;
+        let nonzero = t.nz64(base);
+        let fits = t.testk64(op::U_LESS_THAN_EQUAL, base, (1 << 48) - u64::from(last));
+        let valid = t.and_b(nonzero, fits);
+        check(t, valid, fault::WRAP);
+        let low = t.opk(op::BITWISE_AND, lo, 3);
+        let aligned = t.testk(op::I_EQUAL, low, 0);
+        check(t, aligned, fault::MISALIGNED);
+        let extent = self.load(t, 4);
+        let within = t.testk(op::U_GREATER_THAN_EQUAL, extent, last);
+        check(t, within, fault::OUTSIDE);
+        let va = t.opk64(op::I_ADD, base, u64::from(s.offset));
+        let fields = [
+            t.cu(1),
+            t.cu(1),
+            self.load(t, 0),
+            self.load(t, 1),
+            self.load(t, 2),
+            t.cu(site),
+            t.cu(s.root),
+            self.load(t, 3),
+            t.cu(s.offset),
+            t.lo(va),
+            t.hi(va),
+            t.cu(s.words),
+        ];
+        let mut hit = t.m.c_bool(true);
+        for (index, &expected) in fields.iter().enumerate() {
+            let value = self.load(t, slot + index as u32);
+            let equal = t.test(op::I_EQUAL, value, expected);
+            hit = t.and_b(hit, equal);
+        }
+        require(t, hit, |t| self.report(t, &fields));
+        for j in 0..s.words {
+            let value = self.load(t, slot + 12 + j);
+            t.set_sreg(dst + j, value);
+        }
+        true
+    }
+}

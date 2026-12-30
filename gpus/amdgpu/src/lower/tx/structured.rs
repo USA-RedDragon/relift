@@ -16,6 +16,8 @@ mod image_regions;
 mod images;
 mod loop_regions;
 mod predicates;
+mod readcheck;
+pub use readcheck::{CheckedSite, lower_pixel_checked};
 mod scalar;
 mod words;
 pub use images::pixel_empty_exec_alu;
@@ -169,6 +171,7 @@ pub fn lower_pixel_material(
 }
 
 enum Route<'a> {
+    Checked(&'a readcheck::Proof),
     Images(&'a [FrozenLoad], &'a [[u32; 2]]),
     Loop,
     Frozen(&'a [FrozenLoad]),
@@ -232,7 +235,7 @@ fn lower_with_slots(
     };
     let projected = match route {
         Route::Loop => project_keys(&graph, words, wave)?,
-        Route::Frozen(_) | Route::Sdwa | Route::Images(..) => None,
+        Route::Checked(_) | Route::Frozen(_) | Route::Sdwa | Route::Images(..) => None,
     };
     let collapsed = projected.is_some();
     let mut graph = projected.unwrap_or(graph);
@@ -268,7 +271,7 @@ fn lower_with_slots(
             }
             None
         }
-        Route::Loop => None,
+        Route::Loop | Route::Checked(_) => None,
         Route::Frozen(loads) => Some(frozen::bind(&graph, loads, None)?),
         Route::Images(loads, samples) => {
             if loads.is_empty() && (options.user_sgprs != 0 || !samples.is_empty()) {
@@ -340,7 +343,7 @@ fn lower_with_slots(
         &graph,
         &plan,
         options,
-        slots.is_some(),
+        slots.is_some() || matches!(route, Route::Checked(_)),
         matches!(route, Route::Sdwa),
         coverage.as_ref(),
     )?;
@@ -432,7 +435,12 @@ fn lower_with_slots(
             enabled[node] = t.var(0);
         }
     }
+    let checked = match route {
+        Route::Checked(proof) => Some(proof.bind(&mut t)),
+        _ => None,
+    };
     let schedule = Schedule {
+        checked,
         graph: &graph,
         plan: &plan,
         enabled,
@@ -449,6 +457,7 @@ fn lower_with_slots(
 }
 
 struct Schedule<'a> {
+    checked: Option<readcheck::View<'a>>,
     graph: &'a Graph,
     plan: &'a Plan,
     enabled: Vec<u32>,
@@ -531,6 +540,11 @@ impl Schedule<'_> {
                                     "EXP" => proof.guard_export(t, n)?,
                                     _ => (),
                                 }
+                            }
+                            if let Some(view) = &self.checked
+                                && view.issue(t, n)
+                            {
+                                continue;
                             }
                             if let Some((data, slots)) = &self.snapshot
                                 && let Some(mut offset) = slots[n]
