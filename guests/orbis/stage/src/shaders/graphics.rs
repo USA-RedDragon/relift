@@ -5,6 +5,7 @@ use relift_gpu_amdgpu::lower::Stage;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
+mod checked;
 mod images;
 mod indirect;
 mod loop_work;
@@ -46,6 +47,7 @@ pub(super) struct Catalog {
     omitted: BTreeMap<String, usize>,
     conflict: Option<&'static str>,
     pixel_snapshots: BTreeMap<Variant, snapshot::Plan>,
+    checked_sites: BTreeMap<Variant, Vec<relift_gpu_amdgpu::lower::CheckedSite>>,
     ngg_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
@@ -767,6 +769,17 @@ fn pixel_logexp_table(spv: &[u32]) -> Result<u32, &'static str> {
 
 impl Catalog {
     fn record(&mut self, key: Variant, pc: u64, spv: Vec<u32>, plan: Option<snapshot::Plan>) {
+        self.record_sites(key, pc, spv, plan, None);
+    }
+
+    fn record_sites(
+        &mut self,
+        key: Variant,
+        pc: u64,
+        spv: Vec<u32>,
+        plan: Option<snapshot::Plan>,
+        sites: Option<Vec<relift_gpu_amdgpu::lower::CheckedSite>>,
+    ) {
         use std::collections::btree_map::Entry;
 
         match self.entries.entry(key) {
@@ -775,11 +788,16 @@ impl Catalog {
                     self.conflict = Some("conflicting AOT shader spv");
                 } else if self.pixel_snapshots.get(row.key()) != plan.as_ref() {
                     self.conflict = Some("conflicting AOT shader pixel_loads");
+                } else if self.checked_sites.get(row.key()) != sites.as_ref() {
+                    self.conflict = Some("conflicting AOT checked pixel sites");
                 }
             }
             Entry::Vacant(row) => {
                 if let Some(plan) = plan {
                     self.pixel_snapshots.insert(row.key().clone(), plan);
+                }
+                if let Some(sites) = sites {
+                    self.checked_sites.insert(row.key().clone(), sites);
                 }
                 row.insert((pc, spv));
             }
@@ -805,6 +823,25 @@ impl Catalog {
         h: &[u8],
         data: &[u8],
     ) -> Result<(), String> {
+        self.lower_with_options(
+            loads,
+            addr,
+            pc,
+            h,
+            data,
+            cfg!(feature = "checked-pixel-rows"),
+        )
+    }
+
+    fn lower_with_options(
+        &mut self,
+        loads: Loads<'_>,
+        addr: u64,
+        pc: u64,
+        h: &[u8],
+        data: &[u8],
+        checked: bool,
+    ) -> Result<(), String> {
         self.lower_existing(loads, addr, pc, h, data)
             .or_else(|reason| {
                 if h[90] != 1 {
@@ -812,7 +849,15 @@ impl Catalog {
                 }
                 let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
                 let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
-                self.sampled_center(&sh, &ctx, pc, data, reason)
+                let result = self.sampled_center(&sh, &ctx, pc, data, reason);
+                if checked {
+                    result.or_else(|old| {
+                        self.checked_pixel(&sh, &ctx, pc, data)
+                            .map_err(|why| format!("{old}; checked pixel: {why}"))
+                    })
+                } else {
+                    result
+                }
             })
     }
 
@@ -2816,6 +2861,9 @@ impl Catalog {
                 && let Some(plan) = self.pixel_snapshots.get(key)
             {
                 multiplier.push_str(&plan.emit(c, i)?);
+            }
+            if let Some(sites) = self.checked_sites.get(key) {
+                multiplier.push_str(&checked::emit(c, i, sites, spv)?);
             }
             let quads = if key.raw_quads != 0 {
                 let mode = if let Some(table) = key.tables {

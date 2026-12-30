@@ -1128,6 +1128,7 @@ TEST(pm4_gfx10_rectangle_dcc_expanded)
 }
 
 #include "mip-diagonal.inc"
+#include "checked-row.inc"
 #include "multi-image-snapshot-test.inc"
 
 TEST(pm4_gfx10_inline_sampler_clamp_key)

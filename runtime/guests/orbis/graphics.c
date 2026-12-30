@@ -6,12 +6,16 @@
 #include "graphics.h"
 #include "pm4_shadow.h"
 #include "orbis_int.h"
+#include "ps_refill.h"
+#include <relift/mutex.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static atomic_bool vrs_start_logged;
+static const char invalid_checked[] = "invalid AOT checked pixel table";
+static bool checked_valid(const rl_orbis_graphics *v);
 
 void rl_orbis_graphics_reset(void)
 {
@@ -57,6 +61,8 @@ struct rl_orbis_graphics_index *rl_orbis_graphics_index_new(const rl_orbis_progr
     index->count = n;
     for (size_t i = 0; i < n; i++) {
         const rl_orbis_graphics *v = &index->rows[i];
+        if (v->checked)
+            checked_valid(v);
         unsigned stage = v->stage;
         if (!stage || stage > 3 || !valid_code(v, 0))
             continue;
@@ -278,6 +284,59 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         issue(pair, "SPI_SHADER_PGM_RSRC2_GS shared VGPR, off-chip LDS, trap or exception");
 }
 
+static uint64_t checked_hash(uint64_t sum, const uint32_t *words, size_t count)
+{
+    for (size_t i = 0; i < count; i++)
+        for (unsigned shift = 0; shift < 32; shift += 8)
+            sum = (sum ^ ((words[i] >> shift) & 255)) * UINT64_C(1099511628211);
+    return sum;
+}
+
+static bool checked_table(const rl_orbis_graphics *v)
+{
+    const uint32_t *data = v->checked->data;
+    bool clamp = v->requirements & RL_ORBIS_PS_DX10_CLAMP;
+    if (!data || v->checked->words < 6 || v->stage != 1 || !valid_module(v) || v->user_sgprs > 32 ||
+        v->dx10_clamp_key != (clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0) ||
+        data[0] != 1 || data[1] > RL_PS_SITE_LIMIT || data[2] || data[3] != v->spv_bytes / 4 ||
+        v->checked->words != 6 + 3 * data[1])
+        return false;
+    for (unsigned i = 0; i < data[1]; i++) {
+        const uint32_t *site = data + 4 + 3 * i;
+        if (site[0] != data[4] || (site[0] & 1) || site[0] > 30 || site[0] + 2 > v->user_sgprs ||
+            (site[1] & ~0xffffcu) || !site[2] || site[2] > RL_PS_WORD_LIMIT || (site[2] & (site[2] - 1)) ||
+            site[1] > UINT32_MAX - 4 * site[2])
+            return false;
+    }
+    size_t end = v->checked->words - 2;
+    uint64_t sum = checked_hash(UINT64_C(14695981039346656037), data, end);
+    sum = checked_hash(sum, v->spv, data[3]);
+    return sum == (data[end] | ((uint64_t)data[end + 1] << 32));
+}
+
+static bool checked_valid(const rl_orbis_graphics *v)
+{
+    static rl_mutex lock = RL_MUTEX_INIT;
+    rl_orbis_checked_pixel *table = v->checked;
+    enum { UNCHECKED, VALID, INVALID };
+    unsigned state = atomic_load_explicit(&table->state, memory_order_acquire);
+    bool warn = false;
+    if (state == UNCHECKED) {
+        rl_mutex_lock(&lock);
+        state = atomic_load_explicit(&table->state, memory_order_acquire);
+        if (state == UNCHECKED) {
+            state = checked_table(v) ? VALID : INVALID;
+            table->owner = v;
+            atomic_store_explicit(&table->state, state, memory_order_release);
+            warn = state == INVALID;
+        }
+        rl_mutex_unlock(&lock);
+    }
+    if (warn || (table->owner != v && !atomic_exchange_explicit(&table->alias_reported, true, memory_order_relaxed)))
+        rl_log(RL_LOG_WARN, "orbis-gfx10", "%s", invalid_checked);
+    return state == VALID && table->owner == v;
+}
+
 static bool pixel_enable(const rl_orbis_pm4 *p, uint32_t inputs, const rl_orbis_graphics *ps)
 {
     uint32_t flags = ps ? ps->requirements : 0;
@@ -477,7 +536,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     uint32_t depth_format = ps ? rl_orbis_pm4_reg(p, 0xA1C4) : 0;
     if (!ps && rl_orbis_pm4_reg(p, 0xA2E5))
         issue(pair, "VGT_STRMOUT_CONFIG");
-    const rl_orbis_graphics *found = NULL;
+    const rl_orbis_graphics *found = NULL, *checked = NULL;
+    bool invalid = false, multiple_checked = false;
     unsigned different = 0, candidates = 0;
     bool colliding = false;
     const struct rl_orbis_graphics_index *index = p->graphics_index;
@@ -510,8 +570,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !v->depth_format && !v->pixel_load_count && !v->flat_params &&
-            !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))))
+        if (!v->checked && (v->dx10_clamp_key != expected || (clamp && !v->depth_format && !v->pixel_load_count && !v->flat_params &&
+            !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER)))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
@@ -527,6 +587,15 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         }
         if (v->depth_format != depth_format)
             continue;
+        if (v->checked) {
+            if (!checked_valid(v))
+                invalid = true;
+            else if (checked)
+                multiple_checked = true;
+            else
+                checked = v;
+            continue;
+        }
         if (v->logexp_abi == 3 ? (!v->trig || (!ps && !ngg)) : (v->trig || (v->logexp_abi && (!ps || v->logexp_abi > 2))))
             issue(pair, "invalid AOT LOG/EXP catalog ABI");
         if (!valid_module(v))
@@ -582,6 +651,16 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             pair->diagnostic_pixel = found;
         else
             pair->diagnostic_vertex = found;
+    }
+    if (!found && multiple_checked) {
+        issue(pair, "ambiguous AOT checked pixel rows");
+        return false;
+    }
+    if (!found && (checked || invalid)) {
+        if (ps)
+            pair->diagnostic_pixel = checked;
+        issue(pair, checked ? "checked pixel not supported yet" : invalid_checked);
+        return false;
     }
     if (ngg)
         ngg_outputs(p, r2, pair, found ? found->requirements : 0, primitive);

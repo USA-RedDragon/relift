@@ -17,6 +17,10 @@ pub struct CheckedSite {
     pub words: u32,
 }
 
+impl CheckedSite {
+    pub const LIMIT: usize = 33;
+}
+
 pub(super) struct Proof {
     pub(super) sites: Vec<CheckedSite>,
     pub(super) reads: Vec<Option<(u32, u32)>>,
@@ -90,7 +94,7 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
         if base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base) {
             return Err(stop("checked dependent or multiple roots"));
         }
-        if proof.sites.len() == 33 {
+        if proof.sites.len() == CheckedSite::LIMIT {
             return Err(stop("checked site limit"));
         }
         written |= ((1u128 << words) - 1) << dst;

@@ -19,6 +19,7 @@
 #include "core.h"
 #include "x64.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -486,7 +487,21 @@ typedef struct rl_orbis_graphics {
     rl_orbis_pixel_write writes[2];
     bool unit_depth_samples;
     const rl_orbis_trig_bank *trig;
+    /** @brief Checked pixel v1: version, site count, extension version (zero), SPIR-V words,
+     * ordered (root SGPR, byte offset, DWORD count) triples, then low/high FNV-1a64 of
+     * all preceding words followed by SPIR-V, little endian. No frozen descriptors in v1. */
+    struct rl_orbis_checked_pixel *checked;
 } rl_orbis_graphics;
+
+/** @brief One per immutable checked row. The emitter supplies only data and words.
+ * The runtime owns the zero-initialized validation cache for that row's lifetime. */
+typedef struct rl_orbis_checked_pixel {
+    const uint32_t *data;
+    size_t words;
+    const rl_orbis_graphics *owner;
+    atomic_uint state;
+    atomic_bool alias_reported;
+} rl_orbis_checked_pixel;
 
 typedef struct rl_orbis_missing_data {
     uint64_t addr, size;

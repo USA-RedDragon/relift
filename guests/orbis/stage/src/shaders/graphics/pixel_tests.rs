@@ -493,6 +493,19 @@ fn catalog_inputs_full(
     bary_register: u32,
     z: u32,
 ) -> Result<Catalog, String> {
+    let (blob, data) = pixel_fixture(words, colour, fields, bary_register, z);
+    let mut catalog = Catalog::default();
+    catalog.lower_with_options(&[(0, &blob)], 0, 256, &blob[..96], &data, false)?;
+    Ok(catalog)
+}
+
+fn pixel_fixture(
+    words: &[u32],
+    colour: u32,
+    fields: [u32; 6],
+    bary_register: u32,
+    z: u32,
+) -> ([u8; 192], Vec<u8>) {
     let [ena, addr, users, mode, bary, control] = fields;
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
@@ -524,9 +537,55 @@ fn catalog_inputs_full(
         *bytes = value.to_le_bytes();
     }
     let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    (blob, data)
+}
+
+#[test]
+fn checked_row_build_option() {
+    let words = [
+        0xbe86_0385,
+        0xf400_0100,
+        0xfa00_3ffc,
+        0xbf8c_c07f,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffa,
+        0x7e08_0204,
+        0xf800_180f,
+        0x0404_0404,
+        0xbf81_0000,
+    ];
+    let (blob, data) = pixel_fixture(&words, 9, [0x302, 0x302, 2, 0xc0000, 0, 1], 0x1b8, 0);
     let mut catalog = Catalog::default();
-    catalog.lower(&[(0, &blob)], 0, 256, &blob[..96], &data)?;
-    Ok(catalog)
+    let result = catalog.lower(&[(0, &blob)], 0, 256, &blob[..96], &data);
+    if !cfg!(feature = "checked-pixel-rows") {
+        assert!(result.is_err());
+        return;
+    }
+    result.unwrap();
+    let mut source = String::new();
+    assert_eq!(catalog.emit(&mut source).unwrap(), ("graphics", 1));
+    assert!(source.contains(".checked = &ps_sites0"));
+    if let Some(path) = std::env::var_os("RELIFT_CHECKED_ROW_FIXTURE") {
+        let limit = relift_gpu_amdgpu::lower::CheckedSite::LIMIT;
+        let fixture = format!("{source}enum {{ checked_compiler_limit = {limit} }};\n");
+        relift_cache::write_if_changed(std::path::Path::new(&path), fixture.as_bytes()).unwrap();
+    }
+    let table = source
+        .split_once("ps_checked0[] = {")
+        .unwrap()
+        .1
+        .split_once('}')
+        .unwrap()
+        .0
+        .trim()
+        .split_terminator(',')
+        .map(|word| word.trim().trim_end_matches('u').parse::<u32>().unwrap())
+        .collect::<Vec<_>>();
+    let (_, module) = catalog.entries.values().next().unwrap();
+    assert_eq!(&table[4..7], &[0, 0x3ffc, 1]);
+    assert_eq!(table.len(), 9);
+    assert_eq!(table[3] as usize, module.len());
 }
 
 #[test]
