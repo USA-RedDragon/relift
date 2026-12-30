@@ -65,6 +65,7 @@ mod log;
 mod point;
 pub use point::prove_size;
 mod projection;
+pub use tx::project_pixel_lanes;
 pub use projection::{
     pixel_curve_lane_local, pixel_retirement, prove_pixel_derivatives, ps5_zero_ballot,
     vertex_lane_local,

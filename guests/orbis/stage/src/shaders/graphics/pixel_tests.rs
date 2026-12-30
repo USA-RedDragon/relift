@@ -7,6 +7,7 @@ mod frozen;
 mod image_forms;
 mod image_regions;
 mod images;
+mod lanes;
 mod level_zero;
 mod multiplier_tests;
 mod ordinary_mixed;

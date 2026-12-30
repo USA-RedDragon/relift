@@ -16,6 +16,8 @@ mod frozen;
 mod image_forms;
 mod image_regions;
 mod images;
+mod lanes;
+pub use lanes::project_pixel_lanes;
 mod width;
 use width::MaskWidth;
 #[cfg(test)]

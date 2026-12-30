@@ -71,7 +71,12 @@ impl Catalog {
             return Err(refuse(if wide { "no wide WQM" } else { "no narrow WQM" }));
         }
         let mut reason = reason;
-        let mut projected = None;
+        let spills = relift_gpu_amdgpu::lower::project_pixel_lanes(&program, users, wide)
+            .map_err(|e| format!("{reason}; image: {e}"))?;
+        let mut projected = spills.as_ref().map(|p| {
+            p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
+        });
+        let program = spills.unwrap_or(program);
         let program = if program.iter().any(|i| i.name().contains("BRANCH")) {
             if !wide {
                 return Err(format!("{reason}; image: Wave32 forward branch"));
