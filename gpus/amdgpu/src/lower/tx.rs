@@ -146,6 +146,7 @@ pub(super) struct Tx {
     pub(super) snapshot_rcp: bool,
     pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
+    pub(super) pixel_rsq: bool,
     pub(super) ps5_cos: bool,
     pub(super) table_abi: u32,
 }
@@ -274,6 +275,7 @@ impl Tx {
             snapshot_rcp: false,
             sqrt_fn: None,
             tables: BTreeMap::new(),
+            pixel_rsq: false,
             ps5_cos: false,
             table_abi: 0,
         }
@@ -3015,6 +3017,11 @@ fn translate_with_distance(
         || t.depth_center
         || matches!(variant, Variant::PixelSnapshot) && p.iter().any(|i| i.name() == "IMAGE_LOAD");
     t.snapshot_rcp = matches!(variant, Variant::PixelSnapshot);
+    t.pixel_rsq = t.snapshot_rcp
+        && o.ps_input_addr == 0x402
+        && o.color_format == 0x14
+        && o.combined_sampler
+        && p.iter().any(|i| i.name() == "V_RSQ_F32");
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();

@@ -36,14 +36,23 @@ impl Tx {
         if self.kat || self.stage != Stage::Pixel {
             return LogExpTable::Private(self.table(name, || words.to_vec()));
         }
-        let id = if let Some(&id) = self.tables.get("ps5-logexp") {
+        let id = self.pixel_math_table();
+        LogExpTable::Pixel { id, base }
+    }
+
+    pub(super) fn pixel_math_table(&mut self) -> u32 {
+        if let Some(&id) = self.tables.get("ps5-logexp") {
             id
         } else {
-            let id = self.readonly_words(LOGEXP_SET, LOGEXP_BINDING, LOGEXP_WORDS);
+            let words = if self.pixel_rsq {
+                LOGEXP_WORDS + super::PS5_RSQ_TABLE_WORDS
+            } else {
+                LOGEXP_WORDS
+            };
+            let id = self.readonly_words(LOGEXP_SET, LOGEXP_BINDING, words);
             self.tables.insert("ps5-logexp", id);
             id
-        };
-        LogExpTable::Pixel { id, base }
+        }
     }
 
     /// `gen/probes.py` places each correction once. A tag holds the low

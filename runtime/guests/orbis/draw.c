@@ -165,6 +165,7 @@ typedef struct draw_job {
     rlvk_buf staging, indices, storage[5];
     const rlvk_buf *rsq;
     logexp_bank *logexp;
+    uint32_t logexp_bytes;
     rlvk_handle sets[2], descriptors, bindings[2];
     uint8_t *before, *after;
     rl_pair_job *pair_job;
@@ -1075,7 +1076,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
     if (j->logexp) {
-        rlvk_descriptor_buffer_info info = { .buffer = j->logexp->buffer.buffer, .range = sizeof logexp_words };
+        rlvk_descriptor_buffer_info info = { .buffer = j->logexp->buffer.buffer, .range = j->logexp_bytes };
         rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = LOGEXP_BINDING,
             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
@@ -4825,7 +4826,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         unsigned buffers = 3u + !!pair->fragment_shadow;
         if (!(draw_features & RL_DRAW_VK12) || !shader_int64)
             return rl_orbis_pm4_fail(p, k, "PS LOG/EXP requires Vulkan 1.2 and shaderInt64");
-        if (l->maxStorageBufferRange < sizeof logexp_words || l->maxPerStageDescriptorStorageBuffers < buffers ||
+        if (l->maxStorageBufferRange < logexp_size(pair->logexp_abi) || l->maxPerStageDescriptorStorageBuffers < buffers ||
             l->maxDescriptorSetStorageBuffers < buffers + 2 + !!waves + !!rsq ||
             l->maxPerStageResources < buffers + textures + colors + !!store)
             return rl_orbis_pm4_fail(p, k, "PS LOG/EXP table exceeds Vulkan descriptor limits");
@@ -5064,10 +5065,15 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         }
     }
     if (pair->logexp_abi) {
+        j->logexp_bytes = logexp_size(pair->logexp_abi);
         j->logexp = logexp_acquire(v);
         if (!j->logexp) {
             destroy(&j->retired);
             return rl_orbis_pm4_fail(p, k, "PS LOG/EXP table allocation or upload failed");
+        }
+        if (!j->logexp->buffer.buffer || j->logexp->buffer.size < j->logexp_bytes) {
+            destroy(&j->retired);
+            return rl_orbis_pm4_fail(p, k, "PS LOG/EXP table missing or short");
         }
     }
     j->colors = colors;

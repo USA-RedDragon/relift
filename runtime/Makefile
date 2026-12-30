@@ -1302,7 +1302,7 @@ $(PCE_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS)
 $(ORBIS_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ORBIS_INC) $(CFLAGS) -c $< -o $@
-$(BUILD)/obj/guests/orbis/draw.o: guests/orbis/logexp_table.inc
+$(BUILD)/obj/guests/orbis/draw.o: guests/orbis/logexp_table.inc guests/orbis/rsq_table.inc
 $(ODYSSEY2_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ODYSSEY2_INC) $(CFLAGS) -c $< -o $@

@@ -1047,6 +1047,10 @@ TEST(pm4_gfx10_inline_sampler_clamp_key)
         CHECK(strstr(error, "LOG/EXP") == NULL);
         row.logexp_abi = 2;
         error = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(error && strstr(error, "no AOT code match: vertex"));
+        CHECK(strstr(error, "LOG/EXP") == NULL);
+        row.logexp_abi = 3;
+        error = rl_orbis_graphics_select(&program, p, &pair);
         CHECK(error && strstr(error, "invalid AOT LOG/EXP catalog ABI"));
         row.logexp_abi = 0;
         row.dx10_clamp_key = 2 - i;
@@ -1176,13 +1180,24 @@ static const uint32_t logexp_frag[] = {
 };
 
 static rlvk_handle logexp_buffer;
+static rlvk_size logexp_range;
+
+static void RLVK_CALL logexp_update(rlvk_handle dev, uint32_t n, const rlvk_write_descriptor_set *writes,
+                                     uint32_t copies, const void *copy)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (writes[i].dstBinding == 2 && writes[i].pBufferInfo && writes[i].pBufferInfo->buffer == logexp_buffer)
+            logexp_range = writes[i].pBufferInfo->range;
+    rl_vkdev()->vkUpdateDescriptorSets(dev, n, writes, copies, copy);
+}
+
 static unsigned logexp_creates, logexp_destroys, logexp_failures;
 static bool logexp_fail, logexp_reset, logexp_lost, logexp_freed_early;
 
 static rlvk_result RLVK_CALL logexp_create(rlvk_handle device, const rlvk_buffer_create_info *info,
                                            const void *alloc, rlvk_handle *out)
 {
-    if (info->size != 8020 * 4)
+    if (info->size != (8020 + 31464) * 4)
         return rl_vkdev()->vkCreateBuffer(device, info, alloc, out);
     if (logexp_fail) {
         logexp_failures++;
@@ -1225,6 +1240,7 @@ TEST(pm4_gfx10_pixel_logexp_table)
     static rlvk_dev device;
     device = *rl_vkdev();
     device.vkCreateBuffer = logexp_create;
+    device.vkUpdateDescriptorSets = logexp_update;
     device.vkDestroyBuffer = logexp_destroy;
     device.checked_WaitForFences = logexp_wait;
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
@@ -1271,7 +1287,27 @@ TEST(pm4_gfx10_pixel_logexp_table)
         CHECK(strstr(p->error, "LOG/EXP table ABI"));
         p->error[0] = 0;
     }
+    memcpy(altered, logexp_frag, sizeof altered);
+    for (unsigned i = 5; i < sizeof altered / 4; i += altered[i] >> 16) {
+        if (altered[i] != 0x4002b)
+            continue;
+        switch (altered[i + 2]) {
+        case 5: altered[i + 3] = 8020 + 31464; break;
+        case 15: altered[i + 3] = 8020; break;
+        case 16: altered[i + 3] = 8020 + 31464 - 1; break;
+        case 35: altered[i + 3] = 0x02000000; break;
+        case 36: altered[i + 3] = 0x0000ff9a; break;
+        }
+    }
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "LOG/EXP table ABI"));
+    p->error[0] = 0;
     pair.pixel = logexp_frag;
+    pair.logexp_abi = 2;
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "LOG/EXP table ABI"));
+    p->error[0] = 0;
+    pair.logexp_abi = 1;
     logexp_fail = true;
     CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
     fprintf(stderr, "LOG/EXP injection: %u hits, %s\n", logexp_failures, p->error);
@@ -1281,9 +1317,13 @@ TEST(pm4_gfx10_pixel_logexp_table)
     logexp_fail = false;
     for (unsigned i = 0; i < 1024; i++)
         CHECK_EQ(target[i], 0x67676767);
-    for (unsigned round = 0; round < 3; round++) {
+    for (unsigned round = 0; round < 6; round++) {
         memset(target, 0, 4096);
-        logexp_reset = round == 1;
+        bool extended_table = (round & 1) != 0;
+        pair.pixel = extended_table ? altered : logexp_frag;
+        pair.logexp_abi = extended_table ? 2 : 1;
+        logexp_range = 0;
+        logexp_reset = round == 2;
         bool drawn = rl_orbis_draw_execute(&pair, p, &k, &d);
         if (!drawn)
             fprintf(stderr, "LOG/EXP round %u failed: %s\n", round, p->error);
@@ -1291,8 +1331,9 @@ TEST(pm4_gfx10_pixel_logexp_table)
         for (unsigned i = 0; i < 1024; i++)
             CHECK_EQ(target[i], 0xffffffffu);
         CHECK(!logexp_freed_early);
-        CHECK_EQ(logexp_creates, 1 + (round == 2));
-        CHECK_EQ(logexp_destroys, round != 0);
+        CHECK_EQ(logexp_range, (extended_table ? 8020 + 31464 : 8020) * 4);
+        CHECK_EQ(logexp_creates, 1 + (round >= 3));
+        CHECK_EQ(logexp_destroys, round >= 2);
     }
     memset(target, 0x67, 4096);
     logexp_lost = true;

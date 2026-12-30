@@ -12,11 +12,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { LOGEXP_ABI = 1, LOGEXP_BINDING = 2, LOGEXP_WORDS = 8020 };
+enum { LOGEXP_ABI = 1, LOGEXP_RSQ_ABI = 2, LOGEXP_BINDING = 2, LOGEXP_WORDS = 8020, LOGEXP_RSQ_WORDS = LOGEXP_WORDS + 31464 };
 static const uint32_t logexp_words[] = {
 #include "logexp_table.inc"
+#include "rsq_table.inc"
 };
-_Static_assert(sizeof logexp_words == LOGEXP_WORDS * 4, "LOG/EXP table size");
+_Static_assert(sizeof logexp_words == LOGEXP_RSQ_WORDS * 4, "LOG/EXP/RSQ table size");
+
+static uint32_t logexp_size(unsigned abi)
+{
+    return abi == LOGEXP_ABI ? LOGEXP_WORDS * 4 : abi == LOGEXP_RSQ_ABI ? LOGEXP_RSQ_WORDS * 4 : 0;
+}
 
 /** @brief Match an exact declaration in the trusted AOT module, independent of ID allocation. */
 static const uint32_t *logexp_decl(const uint32_t *spv, size_t n, uint32_t header, unsigned operand, uint32_t id)
@@ -55,7 +61,7 @@ static bool logexp_matches(const uint32_t *spv, size_t bytes, unsigned abi)
         }
         i += words;
     }
-    if (!id || abi != LOGEXP_ABI)
+    if (!id || !logexp_size(abi))
         return !id && !abi;
     const uint32_t *var = logexp_decl(spv, n, 0x4003b, 2, id);
     const uint32_t *ptr = var && var[3] == 12 ? logexp_decl(spv, n, 0x40020, 1, var[1]) : NULL;
@@ -63,7 +69,7 @@ static bool logexp_matches(const uint32_t *spv, size_t bytes, unsigned abi)
     const uint32_t *array = block ? logexp_decl(spv, n, 0x4001c, 1, block[2]) : NULL;
     const uint32_t *word = array ? logexp_decl(spv, n, 0x40015, 1, array[2]) : NULL;
     const uint32_t *length = array ? logexp_decl(spv, n, 0x4002b, 2, array[3]) : NULL;
-    if (!word || word[2] != 32 || word[3] || !length || length[1] != word[1] || length[3] != LOGEXP_WORDS)
+    if (!word || word[2] != 32 || word[3] || !length || length[1] != word[1] || length[3] != logexp_size(abi) / 4)
         return false;
     bool set = false, readonly = false, layout = false, offset = false, stride = false;
     for (size_t i = 5; i < n; i += spv[i] >> 16) {

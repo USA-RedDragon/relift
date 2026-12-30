@@ -667,18 +667,19 @@ fn backward(i: &Inst) -> bool {
     (i.name() == "S_BRANCH" || i.name().starts_with("S_CBRANCH_")) && i.raw[0] & 0x8000 != 0
 }
 
-fn pixel_logexp_table(spv: &[u32]) -> Result<bool, &'static str> {
-    use relift_gpu_amdgpu::lower::{LOGEXP_BINDING, LOGEXP_SET};
+fn pixel_logexp_table(spv: &[u32]) -> Result<u32, &'static str> {
+    use relift_gpu_amdgpu::lower::{LOGEXP_BINDING, LOGEXP_SET, LOGEXP_WORDS, PS5_RSQ_TABLE_WORDS};
 
     #[derive(Default)]
     struct Descriptor {
         set: Option<u32>,
         binding: Option<u32>,
         non_writable: bool,
-        storage_buffer: bool,
+        storage_buffer: Option<u32>,
     }
 
     let mut descriptors = BTreeMap::<u32, Descriptor>::new();
+    let mut types = BTreeMap::new();
     let mut words = spv.get(5..).unwrap_or_default();
     while let Some(&header) = words.first() {
         let len = (header >> 16) as usize;
@@ -691,21 +692,43 @@ fn pixel_logexp_table(spv: &[u32]) -> Result<bool, &'static str> {
             [0x40047, id, 34, set] => descriptors.entry(id).or_default().set = Some(set),
             [0x40047, id, 33, slot] => descriptors.entry(id).or_default().binding = Some(slot),
             [0x30047, id, 24] => descriptors.entry(id).or_default().non_writable = true,
-            [0x4003b, _, id, 12] => descriptors.entry(id).or_default().storage_buffer = true,
+            [0x4003b, ptr, id, 12] => descriptors.entry(id).or_default().storage_buffer = Some(ptr),
+            [0x40020, id, 12, _] | [0x3001e, id, _] | [0x4001c, id, _, _] | [0x4002b, _, id, _] => {
+                types.insert(id, inst);
+            }
             [0x50036, ..] => break,
             _ => {}
         }
     }
-    let mut found = false;
+    let mut abi = 0;
     for d in descriptors.values() {
         if d.set == Some(LOGEXP_SET) && d.binding == Some(LOGEXP_BINDING) {
-            if found || !d.non_writable || !d.storage_buffer {
+            if abi != 0 || !d.non_writable {
                 return Err("invalid pixel LOG/EXP table descriptor");
             }
-            found = true;
+            let size = d.storage_buffer.and_then(|ptr| {
+                let &[0x40020, _, 12, block] = *types.get(&ptr)? else {
+                    return None;
+                };
+                let &[0x3001e, _, array] = *types.get(&block)? else {
+                    return None;
+                };
+                let &[0x4001c, _, _, len] = *types.get(&array)? else {
+                    return None;
+                };
+                let &[0x4002b, _, _, n] = *types.get(&len)? else {
+                    return None;
+                };
+                Some(n)
+            });
+            abi = match size {
+                Some(LOGEXP_WORDS) => 1,
+                Some(n) if n == LOGEXP_WORDS + PS5_RSQ_TABLE_WORDS => 2,
+                _ => return Err("invalid pixel LOG/EXP table length"),
+            };
         }
     }
-    Ok(found)
+    Ok(abi)
 }
 
 impl Catalog {
@@ -1415,9 +1438,12 @@ impl Catalog {
             && mode != 0xc0000
             && let Some(op) = program
                 .iter()
-                .find(|i| matches!(i.name(), "V_EXP_F32" | "V_LOG_F32"))
+                .find(|i| matches!(i.name(), "V_EXP_F32" | "V_LOG_F32" | "V_RSQ_F32"))
         {
-            return Err(format!("pixel {} requires FLOAT_MODE=192 IEEE=0", op.name()));
+            return Err(format!(
+                "pixel {} requires FLOAT_MODE=192 IEEE=0",
+                op.name()
+            ));
         }
         let shifted_mrt = shifted
             && !level_zero
@@ -2523,8 +2549,11 @@ impl Catalog {
                 write!(raw, ", .ngg_wide = {{ {values} }}")?;
             }
             let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
-            if key.stage == 1 && pixel_logexp_table(spv)? {
-                multiplier.push_str(", .logexp_abi = 1");
+            if key.stage == 1 {
+                let abi = pixel_logexp_table(spv)?;
+                if abi != 0 {
+                    write!(multiplier, ", .logexp_abi = {abi}")?;
+                }
             }
             if key.stage == 1
                 && let Some(plan) = self.pixel_snapshots.get(key)

@@ -20,7 +20,7 @@ impl Tx {
         if i.isa != Isa::Ps5
             || i.encoding().name != "ENC_VOP1"
             || src < 256
-            || !(compute || vertex)
+            || !(compute || vertex || self.pixel_rsq && self.flush)
             || self.half_mode != 0xc0
             || self.ieee
         {
@@ -40,6 +40,9 @@ impl Tx {
     }
 
     pub(super) fn ps5_table(&mut self) -> u32 {
+        if self.pixel_rsq {
+            return self.pixel_math_table();
+        }
         if let Some(&table) = self.tables.get("ps5-math") {
             return table;
         }
@@ -73,10 +76,15 @@ impl Tx {
 
     fn rsq_mantissa(&mut self, key: u32) -> u32 {
         let table = self.ps5_table();
+        let start = if self.pixel_rsq {
+            crate::lower::LOGEXP_WORDS
+        } else {
+            0
+        };
         let segment = self.opk(op::SHIFT_RIGHT_LOGICAL, key, 18);
         let base = self.opk(op::I_MUL, segment, 6);
         let [a, b, c, d, carry, bias] = [0, 1, 2, 3, 4, 5].map(|offset| {
-            let index = self.opk(op::I_ADD, base, offset);
+            let index = self.opk(op::I_ADD, base, start + offset);
             self.ps5_table_word(table, index)
         });
         let x = self.opk(op::BITWISE_AND, key, 0x3ffff);
@@ -109,7 +117,7 @@ impl Tx {
         let sig = self.opk(op::SHIFT_RIGHT_ARITHMETIC, sum, 5);
         let correction = self.cubic_lookup(
             |t, i| t.ps5_table_word(table, i),
-            COEFFICIENTS,
+            start + COEFFICIENTS,
             BUCKETS,
             key,
         );

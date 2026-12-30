@@ -141,6 +141,42 @@ fn z_constant_sampler_logexp() {
 }
 
 #[test]
+fn z_snapshot_rsq_table() {
+    let mut words = super::shifted::shifted_buffer_mrt(2);
+    words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);
+    let build = |at, ops: &[u32], mode, control| {
+        let mut code = words.clone();
+        code.splice(at..at, ops.iter().copied());
+        catalog_inputs(&code, 0x14, [0x402, 0x402, 6, mode, 1 << 24, control])
+    };
+    for ops in [
+        &[0x7e105d08][..],
+        &[0x7e104f08, 0x7e104b08, 0x7e105d08],
+        &[0x7e105d08, 0x7e104b08],
+    ] {
+        let catalog = build(22, ops, 0x2c0000, 1).expect("Z snapshot RSQ");
+        let mut data = String::new();
+        catalog.emit(&mut data).unwrap();
+        assert_eq!(data.matches(".logexp_abi = 2").count(), 1);
+        assert!(!data.contains(".logexp_abi = 1"));
+    }
+    for (at, ops) in [
+        (21, &[0x7e105d08][..]),
+        (21, &[0x7e105d02]),
+        (22, &[0x7e105d2c]),
+        (22, &[0x7e105c04]),
+        (22, &[0x7e105cff, 0]),
+        (22, &[0xd5ae0008, 0x00000108]),
+        (22, &[0x7e105cf9, 0x00060608]),
+    ] {
+        assert!(build(at, ops, 0x2c0000, 1).is_err(), "{ops:x?}");
+    }
+    for (mode, control) in [(0x2c0000, 0x8001), (0xac0000, 1), (0x2f0000, 1)] {
+        assert!(build(22, &[0x7e105d08], mode, control).is_err());
+    }
+}
+
+#[test]
 fn z_constant_sampler() {
     let mut words = super::shifted::shifted_buffer_mrt(2);
     words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);
