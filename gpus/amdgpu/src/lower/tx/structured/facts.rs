@@ -1,0 +1,277 @@
+use super::{Flow, Graph, Options, Res, stop};
+use crate::Inst;
+use crate::regions::Plan;
+use std::collections::BTreeSet;
+
+pub(super) fn screen(graph: &Graph) -> Res<()> {
+    for node in &graph.nodes {
+        let i = &node.inst;
+        let name = i.name();
+        if name.contains("READFIRSTLANE") {
+            return Err(stop("first lane partition unproved"));
+        }
+        if name.contains("STORE") || name.contains("ATOMIC") || name.starts_with("DS_") {
+            return Err(stop("memory effects unproved"));
+        }
+        if i.encoding().name.contains("DPP") || name.starts_with("IMAGE_") {
+            return Err(stop("image or derivative control unproved"));
+        }
+        if name == "S_QUADMASK_B64" || name == "EXP" && i.field("TGT") == Some(9) {
+            return Err(stop("discard coverage unproved"));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Facts {
+    scalar: u128,
+    masks: u128,
+    coverage: u128,
+    vector: [bool; 256],
+    first: [Option<u8>; 256],
+    primitive: bool,
+    full: bool,
+    scc: bool,
+    exported: bool,
+}
+
+impl Facts {
+    fn join(mut self, other: Self) -> Res<Self> {
+        if self.exported != other.exported {
+            return Err(stop("incompatible export paths"));
+        }
+        self.scalar &= other.scalar;
+        self.masks &= other.masks;
+        self.coverage &= other.coverage;
+        self.scc &= other.scc;
+        self.full &= other.full;
+        self.primitive &= other.primitive;
+        for (a, b) in self.first.iter_mut().zip(other.first) {
+            if *a != b {
+                *a = None;
+            }
+        }
+        for (a, b) in self.vector.iter_mut().zip(other.vector) {
+            *a &= b;
+        }
+        Ok(self)
+    }
+
+    fn source(&self, src: u32) -> Res<()> {
+        let defined = match src {
+            0..=105 => self.scalar & (1 << src) != 0,
+            128..=208 | 240..=248 | 255 => true,
+            256..=511 => self.vector[src as usize - 256],
+            _ => false,
+        };
+        if !defined {
+            return Err(stop("undefined or wave-dependent operand"));
+        }
+        Ok(())
+    }
+
+    fn copy_mask(&mut self, d: u32, s: u32, users: u32) -> Res<()> {
+        if !s.is_multiple_of(2)
+            || !d.is_multiple_of(2)
+            || d <= users
+            || !matches!(d, 0..=106 | 126)
+            || !matches!(s, 0..=106 | 126)
+            || s != 126 && self.masks & (1 << s) == 0
+        {
+            return Err(stop("undefined saved mask"));
+        }
+        let full = if s == 126 {
+            self.full
+        } else {
+            self.coverage & (1 << s) != 0
+        };
+        if d == 126 {
+            if !full {
+                return Err(stop("EXEC restore lacks entry coverage"));
+            }
+            self.full = true;
+        } else {
+            self.scalar &= !(3 << d);
+            self.masks |= 1 << d;
+            self.coverage = (self.coverage & !(1 << d)) | (u128::from(full) << d);
+        }
+        Ok(())
+    }
+
+    fn write_vector(&mut self, dst: usize, options: &Options) -> Res<()> {
+        if options.ps_input_addr == 2 && dst < 2 {
+            return Err(stop("center I/J overwritten"));
+        }
+        self.first[dst] = None;
+        self.vector[dst] |= self.full;
+        Ok(())
+    }
+
+    fn step(&mut self, i: &Inst, options: &Options) -> Res<()> {
+        let name = i.name();
+        let w = i.raw[0];
+        let d = w >> 16 & 127;
+        if self.exported && name != "S_ENDPGM" {
+            return Err(stop("instruction after DONE"));
+        }
+        match name {
+            "S_ENDPGM" if self.exported => (),
+            "S_ENDPGM" => return Err(stop("missing export")),
+            "S_NOP" | "S_INST_PREFETCH" | "S_BRANCH" | "S_CBRANCH_EXECZ" => (),
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" if self.scc => (),
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => return Err(stop("undefined SCC")),
+            "S_MOV_B32" if w == 0xbefc0300 | options.user_sgprs => self.primitive = true,
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
+                let dst = (w >> 18 & 255) as usize;
+                let attr = (w >> 8) as u8;
+                let first = name == "V_INTERP_P1_F32";
+                if options.ps_input_addr != 2
+                    || !self.primitive
+                    || !self.full
+                    || dst < 2
+                    || attr >= 4
+                    || i.encoding().name != "ENC_VINTRP"
+                    || i.field("VSRC") != Some(u32::from(!first))
+                {
+                    return Err(stop("requires full center PARAM0 interpolation"));
+                }
+                if first {
+                    self.first[dst] = Some(attr);
+                    self.vector[dst] = false;
+                } else if self.first[dst] == Some(attr) {
+                    self.write_vector(dst, options)?;
+                } else {
+                    return Err(stop("unmatched interpolation"));
+                }
+            }
+            "S_MOV_B64" if options.wave64 => self.copy_mask(d, w & 255, options.user_sgprs)?,
+            "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
+                if d <= options.user_sgprs || d > 105 {
+                    return Err(stop("scalar destination"));
+                }
+                self.source(w & 255)?;
+                if name != "S_MOV_B32" {
+                    self.source(w >> 8 & 255)?;
+                    self.scc = true;
+                }
+                self.scalar |= 1 << d;
+                self.masks &= !(1 << (d & !1));
+                self.coverage &= !(1 << (d & !1));
+            }
+            n if n.starts_with("S_CMP_") && (n.ends_with("_U32") || n.ends_with("_I32")) => {
+                self.source(w & 255)?;
+                self.source(w >> 8 & 255)?;
+                self.scc = true;
+            }
+            "V_CMPX_GT_F32" | "V_CMPX_LT_F32" | "V_CMP_GT_F32" | "V_CMP_LT_F32"
+                if i.encoding().name == "ENC_VOPC" =>
+            {
+                self.source(w & 511)?;
+                self.source(256 + (w >> 9 & 255))?;
+                if name.starts_with("V_CMPX_") {
+                    self.full = false;
+                } else {
+                    self.masks |= 1 << 106;
+                    self.coverage &= !(1 << 106);
+                }
+            }
+            "V_MOV_B32" if matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL") => {
+                self.source(w & 511)?;
+                self.write_vector((w >> 17 & 255) as usize, options)?;
+            }
+            "V_ADD_F32" | "V_SUB_F32" | "V_SUBREV_F32" | "V_MUL_F32" | "V_MIN_F32"
+            | "V_MAX_F32" | "V_CNDMASK_B32"
+                if i.encoding().name == "ENC_VOP2" =>
+            {
+                self.source(w & 511)?;
+                self.source(256 + (w >> 9 & 255))?;
+                if name == "V_CNDMASK_B32" && self.masks & (1 << 106) == 0 {
+                    return Err(stop("undefined VCC"));
+                }
+                self.write_vector((w >> 17 & 255) as usize, options)?;
+            }
+            "EXP" if w == 0xf800_180f && self.full => {
+                for v in i.raw[1].to_le_bytes() {
+                    self.source(256 + u32::from(v))?;
+                }
+                self.exported = true;
+            }
+            "EXP" => return Err(stop("requires full coverage MRT0 DONE VM")),
+            _ => return Err(stop(&format!("unproved operation {name}"))),
+        }
+        Ok(())
+    }
+}
+
+/// Once a lane leaves through EXECZ it may miss peer iterations only if
+/// EXEC cannot grow and the sole exit restores coverage and exports VGPRs
+/// directly. No remaining scalar or condition value can reach that export.
+fn retirement(graph: &Graph, plan: &Plan) -> Res<()> {
+    let nodes = &graph.nodes;
+    for (n, node) in nodes.iter().enumerate() {
+        if node.inst.name() != "S_CBRANCH_EXECZ" {
+            continue;
+        }
+        let Flow::Branch { taken, .. } = node.flow else {
+            return Err(stop("EXECZ control"));
+        };
+        let region = plan
+            .loops
+            .values()
+            .filter(|l| l.members.binary_search(&n).is_ok())
+            .min_by_key(|l| l.members.len())
+            .ok_or_else(|| stop("EXECZ outside loop"))?;
+        if region.exits != [taken]
+            || region.members.iter().any(|&k| {
+                let i = &nodes[k].inst;
+                i.name() == "S_MOV_B64" && i.field("SDST") == Some(126)
+            })
+            || nodes[taken].inst.name() != "S_MOV_B64"
+            || nodes[taken].inst.field("SDST") != Some(126)
+            || nodes.get(taken + 1).is_none_or(|k| k.inst.name() != "EXP")
+            || nodes.get(taken + 2).is_none_or(|k| k.flow != Flow::End)
+        {
+            return Err(stop("peer work observable after EXECZ"));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
+    retirement(graph, plan)?;
+    let mut incoming = vec![None; graph.nodes.len()];
+    let mut vector = [false; 256];
+    vector[0] = options.ps_input_addr == 0x100;
+    if options.ps_input_addr == 0x302 {
+        vector[2..4].fill(true);
+    }
+    incoming[0] = Some(Facts {
+        scalar: (1 << options.user_sgprs) - 1,
+        masks: 0,
+        coverage: 0,
+        vector,
+        first: [None; 256],
+        primitive: false,
+        full: true,
+        scc: false,
+        exported: false,
+    });
+    let mut pending = BTreeSet::from([0]);
+    while let Some(n) = pending.pop_first() {
+        let node = &graph.nodes[n];
+        let mut state = incoming[n].unwrap();
+        state.step(&node.inst, options)?;
+        for to in node.flow.successors() {
+            let next = match incoming[to] {
+                Some(old) => old.join(state)?,
+                None => state,
+            };
+            if incoming[to] != Some(next) {
+                incoming[to] = Some(next);
+                pending.insert(to);
+            }
+        }
+    }
+    Ok(())
+}

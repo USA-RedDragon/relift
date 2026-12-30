@@ -1614,6 +1614,56 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
         program[index] = old;
     }
 }
+
+#[test]
+fn pixel_loop_structured_nonzero_limit() {
+    let mut words = [
+        0xbe86_0385,
+        0x7e00_0206,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffc,
+        0xf800_180f,
+        0,
+        0xbf81_0000,
+    ];
+    assert_eq!(compile(&words), Ok(1));
+    words[3] = 0xbf07_8606;
+    assert!(compile(&words).is_err());
+}
+
+#[test]
+fn pixel_loop_structured_center_and_position() {
+    let mut words = [
+        0xbefc_0304,
+        0xc808_0200,
+        0xc809_0201,
+        0xbe86_0385,
+        0x0604_04f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffc,
+        0xf800_180f,
+        0x0202_0202,
+        0xbf81_0000,
+    ];
+    let flags = |p: &[u32], addr| {
+        catalog(p, 9, addr, addr, 4).map(|c| c.entries.first_key_value().unwrap().0.requirements)
+    };
+    assert_eq!(flags(&words, 2), Ok(256 | 128));
+    assert_eq!(flags(&words[3..], 0x302), Ok(1));
+    assert!(flags(&words[3..], 2).is_err());
+    words[2] = 0xc809_0301;
+    assert!(flags(&words, 2).is_err());
+    words[2] = 0xc809_0201;
+    words[0] = 0xbf80_0000;
+    assert!(flags(&words, 2).is_err());
+    let mut sampled = words.to_vec();
+    sampled.splice(4..5, [0xf080_0108, 0x0040_0402]);
+    sampled[8] = 0xbf85_fffb;
+    assert!(flags(&sampled, 2).unwrap_err().contains("derivative"));
+}
+
 #[test]
 fn pixel_loop_carries_a_uniform_counter() {
     let mut words = [

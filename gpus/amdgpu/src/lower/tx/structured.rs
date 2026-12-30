@@ -1,0 +1,200 @@
+use super::{LowerError, Options, Res, Stage, Tx, op};
+use crate::Isa;
+use crate::cfg::{Flow, Graph, WaveSize, progress};
+use crate::regions::{self, Body, Edge, Plan, Step, Tail};
+
+mod facts;
+
+fn stop(reason: &str) -> LowerError {
+    LowerError::Unsupported(format!("pixel loop {reason}"))
+}
+
+pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
+    if options.stage != Stage::Pixel
+        || options.known_answer
+        || options.workgroup.is_some()
+        || options.user_sgprs > 32
+        || options.color_format != 9
+        || options.float_mode != 0xc0
+        || options.ieee
+        || options.native_f32_flush
+        || options.combined_sampler
+        || options.flat_param0
+        || !matches!(options.ps_input_addr, 0 | 2 | 0x100 | 0x302)
+    {
+        return Err(stop("requires MRT0 ABGR32, mode c0 and ordinary inputs"));
+    }
+    let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("unresolved control"))?;
+    let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
+    facts::screen(&graph)?;
+    if plan.loops.is_empty() {
+        return Err(stop("missing natural loop"));
+    }
+    let wave = if options.wave64 {
+        WaveSize::Wave64
+    } else {
+        WaveSize::Wave32
+    };
+    let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
+    let mut visits = vec![1u64; graph.nodes.len()];
+    for (header, region) in &plan.loops {
+        let count = bounds
+            .get(header)
+            .ok_or_else(|| stop("progress missing header"))?
+            .iterations(|_, _| None)
+            .ok_or_else(|| stop("loaded budget unproved"))?;
+        if count == 0 {
+            return Err(stop("empty budget"));
+        }
+        for &node in &region.members {
+            visits[node] = visits[node].saturating_mul(count);
+        }
+    }
+    if visits.into_iter().fold(0u64, u64::saturating_add) > 65536 {
+        return Err(stop("budget exceeded"));
+    }
+    facts::prove(&graph, &plan, options)?;
+    let mut t = Tx::new(options);
+    t.projected_masks = true;
+    t.flush = true;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    t.point = options.ps_input_addr == 0x302;
+    t.graphics_inputs(options)?;
+    t.point = false;
+    let mut enabled = vec![0; graph.nodes.len()];
+    for step in plan
+        .root
+        .iter()
+        .chain(plan.loops.values().flat_map(|l| &l.body))
+    {
+        if let Some(node) = step.guard {
+            enabled[node] = t.var(0);
+        }
+    }
+    let schedule = Schedule {
+        graph: &graph,
+        plan: &plan,
+        enabled,
+        exit: t.var(0),
+    };
+    schedule.scope(&mut t, &plan.root, None)?;
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    Ok(t.finish(main, splice, false))
+}
+
+struct Schedule<'a> {
+    graph: &'a Graph,
+    plan: &'a Plan,
+    enabled: Vec<u32>,
+    exit: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Targets {
+    again: u32,
+    done: u32,
+}
+
+impl Schedule<'_> {
+    fn scope(&self, t: &mut Tx, steps: &[Step], targets: Option<Targets>) -> Res<()> {
+        let zero = t.cu(0);
+        for node in steps.iter().filter_map(|s| s.guard) {
+            t.st(self.enabled[node], zero);
+        }
+        for step in steps {
+            let join = t.m.id();
+            if let Some(node) = step.guard {
+                let bit = t.ld(self.enabled[node]);
+                let active = t.nz(bit);
+                let run = t.m.id();
+                t.m.emit_void(op::SELECTION_MERGE, &[join, 0]);
+                t.m.emit_void(op::BRANCH_CONDITIONAL, &[active, run, join]);
+                t.m.emit_void(op::LABEL, &[run]);
+            }
+            match &step.body {
+                Body::Nodes(nodes) => {
+                    for &n in nodes {
+                        let node = &self.graph.nodes[n];
+                        if matches!(node.flow, Flow::Next(_)) {
+                            t.inst(&node.inst)?;
+                        }
+                    }
+                }
+                Body::Loop(h) => {
+                    let [head, body, again, done] = [(); 4].map(|_| t.m.id());
+                    t.m.emit_void(op::BRANCH, &[head]);
+                    t.m.emit_void(op::LABEL, &[head]);
+                    t.m.emit_void(op::LOOP_MERGE, &[done, again, 0]);
+                    t.m.emit_void(op::BRANCH, &[body]);
+                    t.m.emit_void(op::LABEL, &[body]);
+                    self.scope(t, &self.plan.loops[h].body, Some(Targets { again, done }))?;
+                    t.m.emit_void(op::LABEL, &[again]);
+                    t.m.emit_void(op::BRANCH, &[head]);
+                    t.m.emit_void(op::LABEL, &[done]);
+                }
+            }
+            match &step.tail {
+                Tail::End => t.m.emit_void(op::RETURN, &[]),
+                Tail::Go(edge) => self.edge(t, *edge, targets, join)?,
+                Tail::Select { taken, fallthrough } => {
+                    let Body::Nodes(nodes) = &step.body else {
+                        return Err(stop("selection body"));
+                    };
+                    let cond = t.branch_cond(&self.graph.nodes[*nodes.last().unwrap()].inst)?;
+                    let [yes, no, merge] = [(); 3].map(|_| t.m.id());
+                    t.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+                    t.m.emit_void(op::BRANCH_CONDITIONAL, &[cond, yes, no]);
+                    for (label, edge) in [(yes, taken), (no, fallthrough)] {
+                        t.m.emit_void(op::LABEL, &[label]);
+                        self.edge(t, *edge, targets, merge)?;
+                    }
+                    t.m.emit_void(op::LABEL, &[merge]);
+                    if matches!(taken, Edge::Enable(_)) || matches!(fallthrough, Edge::Enable(_)) {
+                        t.m.emit_void(op::BRANCH, &[join]);
+                    } else {
+                        t.m.emit_void(op::UNREACHABLE, &[]);
+                    }
+                }
+                Tail::Exits(cases) => {
+                    let tag = t.ld(self.exit);
+                    for &(index, edge) in cases {
+                        let Edge::Enable(n) = edge else {
+                            return Err(stop("nested exit"));
+                        };
+                        let selected = t.testk(op::I_EQUAL, tag, index as u32);
+                        let bit = t.selk(selected, 1, 0);
+                        t.st(self.enabled[n], bit);
+                    }
+                    t.m.emit_void(op::BRANCH, &[join]);
+                }
+            }
+            t.m.emit_void(op::LABEL, &[join]);
+        }
+        t.m.emit_void(op::UNREACHABLE, &[]);
+        Ok(())
+    }
+
+    fn edge(&self, t: &mut Tx, edge: Edge, targets: Option<Targets>, join: u32) -> Res<()> {
+        let dest = match edge {
+            Edge::Enable(n) => {
+                let one = t.cu(1);
+                t.st(self.enabled[n], one);
+                join
+            }
+            Edge::Continue => targets.ok_or_else(|| stop("unscoped continue"))?.again,
+            Edge::Break(n) => {
+                let tag = t.cu(n as u32);
+                t.st(self.exit, tag);
+                targets.ok_or_else(|| stop("unscoped break"))?.done
+            }
+        };
+        t.m.emit_void(op::BRANCH, &[dest]);
+        Ok(())
+    }
+}

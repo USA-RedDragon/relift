@@ -1156,12 +1156,44 @@ impl Catalog {
             return Ok(());
         }
 
+        let mut structured = None;
         let loop_flags = if back_edges && !discard_loop {
-            let flags = pixel::loops::validate(&program, users, colour)?;
+            let flags = match pixel::loops::validate(&program, users, colour) {
+                Ok(flags) => flags,
+                Err(_) => {
+                    if sample.is_some() || program.iter().any(|i| i.name() == "IMAGE_GET_LOD") {
+                        return Err("pixel loop derivative control unproved".into());
+                    }
+                    let (addr, flags) = if persp && center {
+                        let wide = program
+                            .iter()
+                            .any(|i| i.name() == "V_INTERP_P2_F32" && i.raw[0] & 0x200 != 0);
+                        (2, 256 | if wide { 128 } else { 0 })
+                    } else if inputs == 0x302 && ena == inputs && declared <= 31 {
+                        (inputs, 1)
+                    } else if inputs == 2 && ena == inputs {
+                        (0, 4)
+                    } else {
+                        return Err("structured pixel loop input mapping".into());
+                    };
+                    let mut options = Options::graphics(Stage::Pixel, users, addr);
+                    options.float_mode = (mode >> 12) as u8;
+                    options.ieee = mode & (1 << 23) != 0;
+                    options.color_format = colour;
+                    options.wave64 = wave == 64;
+                    structured = Some(
+                        relift_gpu_amdgpu::lower::lower_pixel_loop(&code, &options)
+                            .map_err(|e| e.to_string())?,
+                    );
+                    flags
+                }
+            };
             if mode != 0xc0000 || users > 32 || flat || !matches!(colour, 4 | 9) {
                 return Err("pixel loop format or register mode".into());
             }
-            if extended && flags & 32768 == 0 && ctx[&0x1b8] == 0 {
+            if structured.is_some() && flags == 1 && ctx[&0x1b8] & !(1 << 24) == 0 {
+                Some(flags)
+            } else if extended && flags & 32768 == 0 && ctx[&0x1b8] == 0 {
                 let last = (flags >> 24).max(u32::from(flags & 0x20000 != 0));
                 if last >= declared {
                     return Err("PS interpolation count".into());
@@ -1793,7 +1825,9 @@ impl Catalog {
                 && program
                     .iter()
                     .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
-            let spv = if mixed {
+            let spv = if let Some(words) = structured {
+                Ok(words)
+            } else if mixed {
                 relift_gpu_amdgpu::lower::lower_mixed_center(&program, &options, flat_params)
             } else if !position_quad && requirements & 3 == 1 {
                 if ena != inputs || ctx[&0x1b8] & !(1 << 24) != 0 {

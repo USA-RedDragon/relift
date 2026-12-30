@@ -6,6 +6,8 @@
 pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
+mod structured;
+pub use structured::lower_pixel_loop;
 
 use super::{
     ABI_BINDING, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, KAT_BINDING, KAT_FAULT, KAT_MEMORY,
