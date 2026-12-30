@@ -234,6 +234,15 @@ impl Region<'_> {
         } else {
             return None;
         };
+        if self.dynamic_pretest
+            && !facts.updated
+            && counter.step == 1
+            && !reversed
+            && i.name() == "S_CMP_LT_U32"
+            && operand < VCC as u32
+        {
+            return Some((true, counter.domain_visits(false)));
+        }
         let limit = if let Some(x) = immediate(i, operand) {
             Limit::Fixed(x)
         } else {

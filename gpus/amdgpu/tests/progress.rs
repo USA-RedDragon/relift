@@ -679,3 +679,54 @@ fn strict_lane_limit_exhausts_the_scalar_domain() {
         rejected(&changed);
     }
 }
+
+#[test]
+fn changing_unsigned_limit_cannot_survive_the_last_pretest() {
+    let words = [
+        0xbe88_03c4,
+        0xbf0a_0608,
+        0xbf84_0003,
+        0x8108_8108,
+        0x8106_8106,
+        0xbf82_fffb,
+        0xbf81_0000,
+    ];
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        assert_eq!(prove(&graph(&words), wave).unwrap()[&1], Bound::Constant(4));
+        for (at, bad) in [
+            (1, 0xbf0b_0608),
+            (1, 0xbf0a_0806),
+            (2, 0xbf85_0003),
+            (3, 0x8108_8208),
+            (4, 0x8108_8108),
+            (4, 0xbe88_03c4),
+        ] {
+            let mut changed = words;
+            changed[at] = bad;
+            assert!(prove(&graph(&changed), wave).is_err());
+        }
+    }
+}
+
+#[test]
+fn scalar_pretest_must_dominate_each_update() {
+    let words = [
+        0xbe88_03c4,
+        0xbf80_0000,
+        0xbf0a_0608,
+        0xbf80_0000,
+        0xbf84_0002,
+        0x8108_8108,
+        0xbf82_fffa,
+        0xbf81_0000,
+    ];
+    assert_eq!(
+        prove(&graph(&words), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(4)
+    );
+    for (at, bad) in [(1, 0xbf85_0003), (3, 0xbf0a_0609), (3, 0x8106_8106)] {
+        let mut changed = words;
+        changed[at] = bad;
+        rejected(&changed);
+    }
+}

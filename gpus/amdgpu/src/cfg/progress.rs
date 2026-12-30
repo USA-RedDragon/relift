@@ -24,7 +24,16 @@ pub enum Bound {
 }
 
 pub fn prove(graph: &Graph, wave: WaveSize) -> Result<BTreeMap<usize, Bound>, &'static str> {
-    regions(graph, wave, scalar_effects, |region| region.bound()).map_err(|_| STOP)
+    regions(graph, wave, scalar_effects, |region| {
+        region.bound().or_else(|_| {
+            Region {
+                dynamic_pretest: true,
+                ..*region
+            }
+            .bound()
+        })
+    })
+    .map_err(|_| STOP)
 }
 
 fn regions<T>(
@@ -57,6 +66,7 @@ fn regions<T>(
                 owners,
                 pred,
                 wave,
+                dynamic_pretest: false,
             };
             match check(&region) {
                 Ok(bound) => {
@@ -79,6 +89,7 @@ struct Region<'a> {
     owners: &'a [usize],
     pred: &'a [Vec<usize>],
     wave: WaveSize,
+    dynamic_pretest: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

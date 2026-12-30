@@ -63,8 +63,11 @@ impl Retirement {
         {
             return stop("discard loop saved coverage lifetime");
         }
-        let Some(exit) = (head..latch).find(|&k| p[k].name() == "S_CBRANCH_EXECZ") else {
-            return stop("discard loop missing EXEC exit");
+        let Some(exit) = (head..latch).find(|&k| {
+            p[k].name() == "S_CBRANCH_EXECZ"
+                || p[k].name() == "S_CBRANCH_SCC0" && p[k - 1].name() == "S_CMP_LT_U32"
+        }) else {
+            return stop("discard loop missing EXEC or scalar exit");
         };
         if layout.target(exit) != Some(latch + 1)
             || !matches!(p[latch - 1].name(), "S_ADD_I32" | "S_ADD_U32")
@@ -79,7 +82,7 @@ impl Retirement {
                 "S_CMP_LT_U32" => k < exit && i.encoding().name == "ENC_SOPC",
                 "V_AND_B32" => k < exit && i.encoding().name == "ENC_VOP2",
                 "V_CMPX_NE_U32" => k < exit && i.encoding().name == "ENC_VOPC",
-                "S_CBRANCH_EXECZ" => k == exit,
+                "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0" => k == exit,
                 "V_CMP_LT_F32" => i.encoding().name == "ENC_VOPC" && k > exit,
                 name if name == andn => {
                     k > exit

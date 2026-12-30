@@ -372,6 +372,27 @@ fn pixel_discard_scalar_gate() {
     );
 }
 
+fn scalar_exit_words() -> Vec<u32> {
+    let mut words = discard_loop_words();
+    words[6..10].copy_from_slice(&[0x7c22_08f0, 0x7e0e_0280, 0xbf0a_0908, 0xbf84_0005]);
+    words.insert(5, 0xbe89_0306);
+    words
+}
+
+#[test]
+fn pixel_discard_scalar_exit() {
+    let mut words = scalar_exit_words();
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 0, 0xc0000, 0, 0x8000]);
+    let rows = build(&words).unwrap();
+    let (_, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert!(spv.contains(&0x0004_00f6));
+    words[9] = 0xbf0b_0908;
+    assert_eq!(
+        build(&words).err().as_deref(),
+        Some("pixel discard loop progress unproved")
+    );
+}
+
 #[test]
 fn pixel_discard_loop_end() {
     let words = discard_loop_words();
