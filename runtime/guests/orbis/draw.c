@@ -131,6 +131,8 @@ typedef struct draw_job {
     unsigned colors;
     resident_color color;
     bool loaded, kept_sample;
+    PFN_vkCmdClearColorImage clear;
+    VkClearColorValue clear_value;
     draw_spare *spare;
     draw_target producer;
     draw_texture uploads[TEXTURES];
@@ -1371,7 +1373,7 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     }
     for (unsigned i = 0; i < j->colors; i++) {
         region.bufferOffset = j->offsets[i];
-        if (!i && j->loaded) {
+        if (!i && j->loaded && !j->clear) {
             transition(j, i, cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                        VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -1381,7 +1383,12 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         }
         transition(j, i, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        if (!i && j->clear) {
+            VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            j->clear(cmd, j->image[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &j->clear_value, 1, &range);
+        } else {
+            j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        }
         transition(j, i, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT,
                    VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
@@ -1792,6 +1799,28 @@ static void take_target(draw_job *j, draw_spare *s, size_t bytes)
     }
 }
 
+static void plan_dcc_clear(draw_job *j, const rl_orbis_color *c)
+{
+    if (c->format != RL_ORBIS_RGBA8)
+        return;
+    const rl_orbis_attachment *a = &c->image;
+    const uint8_t *page = j->dcc;
+    unsigned key = page[rl_orbis_gfx10_key_offset(0, 0, a->pipe_bank_xor)];
+    if (key & 63)
+        return;
+    for (unsigned top = 0; top < a->height; top += 512) {
+        for (unsigned left = 0; left < a->width; left += 512, page += 4096) {
+            for (unsigned y = top; y < top + 512 && y < a->height; y += 8)
+                for (unsigned x = left; x < left + 512 && x < a->width; x += 8)
+                    if (page[rl_orbis_gfx10_key_offset(x, y, a->pipe_bank_xor)] != key)
+                        return;
+        }
+    }
+    j->clear = (PFN_vkCmdClearColorImage)(uintptr_t)j->v->vkGetDeviceProcAddr(j->v->device, "vkCmdClearColorImage");
+    float rgb = key & 128 ? 1.0f : 0.0f;
+    j->clear_value = (VkClearColorValue){ .float32 = { rgb, rgb, rgb, key & 64 ? 1.0f : 0.0f } };
+}
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -1857,7 +1886,9 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         return rl_orbis_pm4_fail(p, k, "guest depth target read failed");
     if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0, SH_STENCIL))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
-    size_t start = j->loaded ? j->depth_offset : 0;
+    if (c->dcc_bytes)
+        plan_dcc_clear(j, c);
+    size_t start = j->loaded || j->clear ? j->depth_offset : 0;
     if (start < bytes)
         rl_bulk_copy((uint8_t *)j->staging.map + start, j->before + start, bytes - start);
     if (d->depth.htile.pitch && !htile_load(p, k, &d->depth, j->dcc + d->color[0].dcc_bytes,
@@ -2832,7 +2863,7 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                     if (target)
                         keys[offset] = 0xff;
                     counts[key]++;
-                    if (key == 0xff)
+                    if (key == 0xff || (job && job->clear))
                         continue;
                     if (!pixels)
                         return false;
