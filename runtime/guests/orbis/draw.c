@@ -121,6 +121,7 @@ typedef struct rl_orbis_draw_spare {
     draw_texture textures[TEXTURES];
     unsigned ntargets, target_limit, nbuffers, ntextures;
     size_t target_bytes, buffer_bytes, texture_bytes;
+    rlvk_handle completed_fence;
     saved_pipeline *recent[PIPELINES];
     unsigned count;
     const rlvk_dev *v;
@@ -577,6 +578,8 @@ static void drop_buffer(draw_spare *s)
 
 static void free_spare(draw_spare *s)
 {
+    if (s->completed_fence)
+        s->v->vkDestroyFence(s->v->device, s->completed_fence, NULL);
     rl_orbis_tile_workers_free(&s->workers);
     while (s->ntargets)
         drop_target(s->v, &s->targets[--s->ntargets]);
@@ -718,6 +721,8 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
     unsigned slots = j->colors + !!j->outputs[j->colors].bytes;
     if (s->target_limit < slots || !s->target_limit)
         s->target_limit = slots < 3 ? 3 : slots;
+    s->completed_fence = j->fence;
+    j->fence = 0;
     if (j->kept_sample) {
         if (j->view[SAMPLED] != j->producer.color.view)
             j->DestroyImageView(j->device, j->view[SAMPLED], NULL);
@@ -2032,9 +2037,20 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range)))
             return false;
     }
+    if (!target(j, d) || !pipeline(j, d, programs, s) || !record(j, d, cmd))
+        return false;
+    if (s && s->completed_fence) {
+        j->fence = s->completed_fence;
+        s->completed_fence = 0;
+        if (!rl_vkdev_result(v->vkResetFences(v->device, 1, &j->fence)))
+            return true;
+        if (rl_vkdev_lost())
+            return false;
+        v->vkDestroyFence(v->device, j->fence, NULL);
+        j->fence = 0;
+    }
     rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
-    return target(j, d) && pipeline(j, d, programs, s) && record(j, d, cmd) &&
-           !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
+    return !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
 }
 
 static bool read_tiled_array(const rl_orbis_pm4 *p, rl_orbis_attachment slice, uint32_t first,

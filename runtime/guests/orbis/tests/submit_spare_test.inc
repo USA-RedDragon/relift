@@ -7,6 +7,29 @@ static const uint64_t submit_target = UINT64_C(0x100000000);
 
 static uint64_t frame_address;
 static unsigned frame_buffers, frame_frees;
+static unsigned fence_creates, fence_resets, fence_drops;
+static rlvk_result reset_error;
+
+static rlvk_result RLVK_CALL frame_fence(rlvk_handle dev, const rlvk_fence_create_info *info,
+                                         const void *alloc, rlvk_handle *out)
+{
+    fence_creates++;
+    return pipeline_device->vkCreateFence(dev, info, alloc, out);
+}
+
+static rlvk_result RLVK_CALL reset_frame_fence(rlvk_handle dev, uint32_t count, const rlvk_handle *fences)
+{
+    fence_resets++;
+    return reset_error ? reset_error : pipeline_device->vkResetFences(dev, count, fences);
+}
+
+static void RLVK_CALL drop_frame_fence(rlvk_handle dev, rlvk_handle fence, const void *alloc)
+{
+    fence_drops++;
+    pipeline_device->vkDestroyFence(dev, fence, alloc);
+}
+
+static rlvk_result RLVK_CALL fail_submit(rlvk_handle queue, uint32_t count, const rlvk_submit_info *info, rlvk_handle fence);
 
 static rlvk_result RLVK_CALL frame_buffer(rlvk_handle device, const rlvk_buffer_create_info *info,
                                           const void *alloc, rlvk_handle *out)
@@ -71,6 +94,11 @@ static bool submit_setup(void)
     submit_device.vkDestroyImage = drop_target_image;
     frame_address = submit_target;
     frame_buffers = frame_frees = 0;
+    fence_creates = fence_resets = fence_drops = 0;
+    reset_error = RLVK_SUCCESS;
+    submit_device.vkCreateFence = frame_fence;
+    submit_device.vkResetFences = reset_frame_fence;
+    submit_device.vkDestroyFence = drop_frame_fence;
     submit_device.vkCreateBuffer = frame_buffer;
     submit_device.vkDestroyBuffer = frame_free;
     submit_device.vkDestroyPipeline = count_destroy_pipeline;
@@ -245,6 +273,8 @@ TEST(pm4_gfx10_submit_spare_idle_loss)
     rl_orbis_draw_reset();
 }
 
+static bool frame_timeout;
+
 static rlvk_result RLVK_CALL unwaited_fence(rlvk_handle device, uint32_t count, const rlvk_handle *fences,
                                            uint32_t all, uint64_t timeout)
 {
@@ -253,10 +283,10 @@ static rlvk_result RLVK_CALL unwaited_fence(rlvk_handle device, uint32_t count, 
     (void)fences;
     (void)all;
     (void)timeout;
-    return VK_ERROR_OUT_OF_HOST_MEMORY;
+    return frame_timeout ? RLVK_TIMEOUT : VK_ERROR_OUT_OF_HOST_MEMORY;
 }
 
-static void submit_retirement(bool loss)
+static void submit_retirement(bool loss, bool timeout)
 {
     CHECK(rl_orbis_compute_require());
     CHECK(rl_orbis_draw_require());
@@ -264,27 +294,80 @@ static void submit_retirement(bool loss)
         return;
     CHECK(submit_setup());
     CHECK(submit_frame(NULL));
+    frame_timeout = timeout;
     submit_device.checked_WaitForFences = loss ? lose_pipeline_fence : unwaited_fence;
     CHECK(submit_frame("vkWaitForFences failed"));
     CHECK_EQ(rl_vkdev_lost(), loss);
+    CHECK_EQ(fence_creates, 1);
+    CHECK_EQ(fence_resets, 1);
+    CHECK_EQ(fence_drops, 0);
     rl_orbis_draw_reset();
     CHECK_EQ(pipeline_destroys, 0);
     CHECK_EQ(target_drops, 0);
     CHECK_EQ(frame_frees, 0);
     rl_vkdev_reap();
+    CHECK_EQ(fence_drops, 1);
     CHECK_EQ(frame_frees, frame_buffers);
     CHECK_EQ(pipeline_destroys, 1);
     CHECK_EQ(target_drops, 1);
+    if (timeout) {
+        submit_device.checked_WaitForFences = pipeline_device->checked_WaitForFences;
+        CHECK(submit_frame(NULL));
+        CHECK_EQ(fence_creates, 2);
+        CHECK_EQ(fence_resets, 1);
+        rl_orbis_draw_reset();
+        CHECK_EQ(fence_drops, 2);
+    }
 }
 
 TEST(pm4_gfx10_submit_spare_loss)
 {
-    submit_retirement(true);
+    submit_retirement(true, false);
 }
 
 TEST(pm4_gfx10_submit_spare_pending)
 {
-    submit_retirement(false);
+    submit_retirement(false, false);
+}
+
+TEST(pm4_gfx10_submit_spare_timeout)
+{
+    submit_retirement(false, true);
+}
+
+TEST(pm4_gfx10_submit_spare_fence)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK(submit_setup());
+    CHECK(submit_frame(NULL));
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(fence_creates, 1);
+    CHECK_EQ(fence_resets, 1);
+    CHECK_EQ(fence_drops, 0);
+    reset_error = RLVK_ERROR_OUT_OF_DEVICE_MEMORY;
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(fence_creates, 2);
+    CHECK_EQ(fence_drops, 1);
+    reset_error = RLVK_SUCCESS;
+    submit_device.checked_QueueSubmit = fail_submit;
+    CHECK(submit_frame("vkQueueSubmit failed"));
+    CHECK_EQ(fence_drops, 2);
+    submit_device.checked_QueueSubmit = pipeline_device->checked_QueueSubmit;
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(fence_creates, 3);
+    CHECK_EQ(fence_resets, 3);
+    rl_orbis_draw_reset();
+    CHECK_EQ(fence_drops, 3);
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(fence_creates, 4);
+    reset_error = RLVK_ERROR_DEVICE_LOST;
+    CHECK(submit_frame("Vulkan draw preparation failed"));
+    CHECK(rl_vkdev_lost());
+    CHECK_EQ(fence_creates, 4);
+    CHECK_EQ(fence_drops, 4);
 }
 TEST(pm4_gfx10_submit_spare_pool)
 {
