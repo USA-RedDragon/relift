@@ -2759,10 +2759,32 @@ const DISCARD_NESTED: &[u32] = &[
 ];
 
 const DISCARD_SURVIVORS: &[u32] = &[
-    0xbe90047e, 0xbefe0a7e, 0x7e080202, 0x7c0808f0, 0x8a926a10, 0xbf840008, 0xbefe0412, 0xf4000100,
-    0xfa000000, 0xbf8cc07f, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+    0xbe90047e, 0xbefe0a7e, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080202, 0x7c0808f0, 0x8a926a10,
+    0xbf840005, 0xbefe0412, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
     0xbf810000,
 ];
+
+#[test]
+fn discard_refuses_load_after_distinct_mask_exit() {
+    let mut late = DISCARD_SURVIVORS.to_vec();
+    late[2..10].rotate_left(3);
+    late[5] = 0xbf840008;
+    let Some(err) = discard_guarded_catalog(&late).err() else {
+        panic!("accepted scalar load after distinct mask exit");
+    };
+    assert!(err.contains("scalar load after distinct mask exit"), "{err}");
+}
+
+#[test]
+fn discard_accepts_image_after_distinct_mask_exit() {
+    let words = [
+        0xbe98047e, 0xbefe0a7e, 0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f,
+        0x7e040208, 0x7e0a0281, 0x7e000209, 0x7c0800f0, 0x8a9a6a18, 0xbf840008, 0xbefe041a,
+        0xf0000d0a, 0x00040802, 5, 0xbf8c3f70, 0xf800180f, 0x0a090908, 0xbf810000, 0xf8001890, 0,
+        0xbf810000,
+    ];
+    discard_snapshot_catalog(&words).expect("descriptor ready before distinct mask exit");
+}
 
 #[test]
 fn discard_nested_tests_loaded_word_only_inside_outer_arm() {
@@ -2791,7 +2813,7 @@ fn discard_nested_rejects_unproved_control() {
         words[k] = word;
         assert!(discard_guarded_catalog(&words).is_err(), "{k}");
     }
-    for (k, word) in [(4, 0x8a926a08), (6, 0xbefe0410), (7, 0xf4000480)] {
+    for (k, word) in [(7, 0x8a926a08), (9, 0xbefe0410), (2, 0xf4000400)] {
         let mut words = DISCARD_SURVIVORS.to_vec();
         words[k] = word;
         assert!(discard_guarded_catalog(&words).is_err(), "{k}");
