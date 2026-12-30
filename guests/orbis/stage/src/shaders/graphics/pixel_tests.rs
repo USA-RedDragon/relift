@@ -3438,6 +3438,29 @@ fn indirect_guard_and_offset_metadata() {
 }
 
 #[test]
+fn null_done_seals_position_exports_without_terminating_execution() {
+    let mut code = vec![
+        0xf8001890, 0, 0xbfa00001, 0xf40c0401, 0xfa000000, 0xf40c0601, 0xfa000040, 0xf4080101,
+        0xfa000060, 0xbf8cc07f, 0xf42c0202, 0xfa000000, 0xbeea047e, 0xbefe0a7e, 0xbf8cc07f,
+        0xf0800f08, 0x00440806, 0xbf8c3f70, 0xbefe046a, 0xf0200f10, 0x00060804, 0xbf810000,
+    ];
+    let stop = |words: &[u32]| {
+        catalog_inputs(words, 4, [0x302, 0x302, 4, 0x2c0000, 1 << 24, 0])
+            .err()
+            .unwrap()
+    };
+    assert_eq!(stop(&code), "pixel NULL DONE requires IMAGE_STORE linkage");
+    code[19] = 0xf0000f08;
+    assert_eq!(stop(&code), "pixel NULL DONE requires colorless draw");
+    code[19] = 0xf8001c0f;
+    assert_eq!(stop(&code), "pixel export after NULL DONE");
+    for mask in [1, 1 << 10, 1 << 11, 1 << 12] {
+        code[0] = 0xf8001890 ^ mask;
+        assert_eq!(stop(&code), "indirect guard source");
+    }
+}
+
+#[test]
 fn indirect_guard_rejects_unproved_loads() {
     for (index, word, stop) in [
         (0, 0xbf071080, "indirect guard source"),

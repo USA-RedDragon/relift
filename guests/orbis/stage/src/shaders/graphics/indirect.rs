@@ -676,6 +676,21 @@ pub(super) fn inline_sampler(program: &[Inst], users: u32) -> Result<(Record, Ve
 }
 
 pub(super) fn resolve(program: &[Inst], users: u32) -> Result<(Record, Vec<Inst>), String> {
+    if let [first, tail @ ..] = program
+        && first.name() == "EXP"
+        && first.raw[0] == 0xf8001890
+    {
+        if tail.iter().any(|i| i.name() == "EXP") {
+            return Err("pixel export after NULL DONE".into());
+        }
+        if let Some(write) = tail.iter().find(|i| {
+            let name = i.name();
+            name.contains("STORE") || name.contains("ATOMIC")
+        }) {
+            return Err(format!("pixel NULL DONE requires {} linkage", write.name()));
+        }
+        return Err("pixel NULL DONE requires colorless draw".into());
+    }
     resolve_inner(program, users, None)
 }
 
