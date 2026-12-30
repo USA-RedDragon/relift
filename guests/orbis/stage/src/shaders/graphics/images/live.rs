@@ -41,7 +41,7 @@ pub(super) fn project(p: &[Inst], wide: bool) -> Result<Option<Vec<Inst>>, &'sta
     let layout = Layout::new(p).ok_or("coverage exit layout")?;
     let mut out = p[..exit].to_vec();
     let mut retired = false;
-    for (k, i) in out.iter_mut().enumerate() {
+    for (k, i) in p[..exit].iter().enumerate() {
         if !i.name().contains("BRANCH") {
             if retired && (i.encoding().name == "ENC_SMEM" || i.name().starts_with("IMAGE_")) {
                 return Err("read after conditional coverage exit");
@@ -51,15 +51,40 @@ pub(super) fn project(p: &[Inst], wide: bool) -> Result<Option<Vec<Inst>>, &'sta
         if layout.target(k) != Some(exit) {
             return Err("coverage mixed exit targets");
         }
-        let valid = match (&p[..k], i.name()) {
-            ([.., last], "S_CBRANCH_SCC0") => reduces(last),
-            ([.., reduce, last], "S_CBRANCH_EXECZ") => reduces(reduce) && restore(last),
-            _ => false,
+        let decode = |w| Isa::Ps5.decode(&[w]).map_err(|_| "coverage exit encoding");
+        let commit = if wide { 0xbefe0400 } else { 0xbefe0300 };
+        let pack_only = || {
+            p[k + 1..exit].iter().all(|i| {
+                matches!(i.name(), "S_NOP" | "S_WAITCNT" | "EXP" | "S_ENDPGM")
+                    || i.name() == "V_CVT_PKRTZ_F16_F32"
+                        && i.encoding().name == "ENC_VOP2"
+                        && i.raw[0] & 256 != 0
+            })
         };
-        if !valid {
-            return Err("coverage exit needs a saved live reduction");
+        match (&p[..k], i.name()) {
+            ([.., last], "S_CBRANCH_SCC0") if reduces(last) => out[k] = decode(0xbf800000)?,
+            ([.., reduce, last], "S_CBRANCH_EXECZ") if reduces(reduce) && restore(last) => {
+                out[k] = decode(0xbf800000)?;
+            }
+            ([.., last], "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
+                if last.name() == andn && last.field("SDST") == Some(126)
+                    && last.field("SSRC0") == Some(saved) && pack_only() =>
+            {
+                out[k - 1] = decode((last.raw[0] & !0x7f0000) | saved << 16)?;
+                out[k] = decode(commit | saved)?;
+            }
+            ([.., exact, cmp], "S_CBRANCH_EXECZ")
+                if restore(exact) && saved != 106 && cmp.encoding().name == "ENC_VOPC"
+                    && cmp.name().starts_with("V_CMPX_") && cmp.name().ends_with("_F32")
+                    && (16..32).contains(&cmp.op().opcode) && cmp.raw[0] & 256 != 0 && pack_only() =>
+            {
+                let andn2 = if wide { 0x8a806a00 } else { 0x8a006a00 };
+                out[k - 2] = decode(cmp.raw[0] ^ (31 << 17))?;
+                out[k - 1] = decode(andn2 | saved << 16 | saved)?;
+                out[k] = *exact;
+            }
+            _ => return Err("coverage exit needs a saved live reduction"),
         }
-        *i = Isa::Ps5.decode(&[0xbf800000]).map_err(|_| "coverage exit NOP")?;
         retired = true;
     }
     Ok(retired.then_some(out))

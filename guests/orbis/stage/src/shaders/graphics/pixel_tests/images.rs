@@ -158,3 +158,64 @@ fn sampled_discard_keeps_retired_coordinates() {
         assert!(launch(&early).is_err());
     }
 }
+
+#[test]
+fn sampled_mask_snapshot_uses_only_independent_versions() {
+    use relift_gpu_amdgpu::{Decode, Isa};
+    for (wide, save, whole, quad, reduce) in [
+        (true, 0xbe9e047e, 0xbefe0a7e, 0xbe982d1e, 0x8a9e6a1e),
+        (false, 0xbe9e037e, 0xbefe097e, 0xbe982c1e, 0x8a1e6a1e),
+    ] {
+        let trace = |w: &[u32]| {
+            let p = Isa::Ps5.decode_all(w).unwrap();
+            super::super::snapshot::prove_images(&p, 2, wide)
+        };
+        let words = [
+            &CENTER[..2],
+            &[save, whole, quad, 0x7c020702, reduce],
+            &CENTER[2..5],
+            &CENTER[12..15],
+            &[0xbf810000],
+        ]
+        .concat();
+        let plan = trace(&words).expect("mask-independent sample descriptors");
+        assert_eq!(plan.samples, [[0, 8]]);
+        assert_eq!(plan.loads[1].frozen.site, 6);
+        let mut address = words.clone();
+        address[4] = quad & !0x7f0000;
+        assert!(trace(&address).is_err_and(|e| e.contains("packed quad mask") && e.contains("root")));
+        let mut sampler = words.clone();
+        sampler.insert(10, (quad & !0x7f0000) | 16 << 16);
+        assert!(trace(&sampler).is_err_and(|e| e.contains("packed quad mask") && e.contains("sampler")));
+        let mut pending = words.clone();
+        pending[4] = (quad & !0x7f0000) | 8 << 16;
+        assert!(trace(&pending).is_err_and(|e| e.contains("pending overwrite")));
+        let mut branch = words.clone();
+        branch.insert(7, 0xbf840002);
+        assert!(trace(&branch).is_err());
+    }
+}
+
+#[test]
+fn sampled_terminal_kill_forms() {
+    let launch = |suffix: &[u32]| {
+        let code = [&CENTER[..15], suffix, &CENTER[16..], &[0xf8001890, 0, 0xbf810000]].concat();
+        catalog_inputs(&code, 4, [2, 2, 2, 0xc0000, 0, 1])
+    };
+    for body in [
+        &[0x7c020b04, 0x8a9e6a1e, 0xbefe041e, 0xbf880005][..],
+        &[0x7c020b04, 0x8afe6a1e, 0xbf880005],
+        &[0xbefe041e, 0x7c220b04, 0xbf880005],
+    ] {
+        let catalog = launch(body).expect("terminal exact kill");
+        let (key, _) = catalog.entries.first_key_value().unwrap();
+        assert_ne!(key.requirements & 16384, 0);
+    }
+    for bad in [
+        &[0x7c020b04, 0x8afe6a7e, 0xbf880005][..],
+        &[0x7c220b04, 0xbf880005],
+        &[0xbefe041e, 0x7c220b04, 0xbf880005, 0x7e08026a],
+    ] {
+        assert!(launch(bad).is_err());
+    }
+}
