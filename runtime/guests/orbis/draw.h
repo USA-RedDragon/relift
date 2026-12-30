@@ -41,7 +41,6 @@ typedef struct rl_orbis_texture {
     float min_lod, max_lod, anisotropy;
     bool depth_compare;
     uint32_t depth_compare_op;
-    uint32_t descriptor[12];
 } rl_orbis_texture;
 
 typedef struct rl_orbis_draw_programs {

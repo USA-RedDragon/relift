@@ -1599,8 +1599,6 @@ static void RLVK_CALL drop_target_image(rlvk_handle device, rlvk_handle image, c
     pipeline_device->vkDestroyImage(device, image, alloc);
 }
 
-#include "resident_texture_test.inc"
-
 static void target_sequence(bool lose)
 {
     CHECK(rl_orbis_draw_require());
