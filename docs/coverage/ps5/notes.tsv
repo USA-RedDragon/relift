@@ -50,7 +50,7 @@ syscalls	partial	209	POSIX readiness includes guest pipes, which support POLLINI
 syscalls	partial	93	POSIX fd-set readiness includes guest pipes, timeout, and caught guest peer signal EINTR. Windows handles regular files and guest pipes together; other host descriptors and signal races remain open.
 syscalls	partial	522 690	POSIX readiness and caught peer-signal interruption with null masks. Windows handles regular files and guest pipes together; temporary signal masks and other host descriptors remain unsupported.
 syscalls	partial	272	SCE import only; enumerates regular files and subdirectories on SCE-opened app0 directories, excluding dot entries and symlinks; no guest directory seek
-syscalls	partial	416	BSD action mask, alternate stack and siginfo for caught signals. Discarding pending signals and general nested fault handling are unsupported.
+syscalls	partial	416	BSD action mask, alternate stack and siginfo for caught signals. Ignoring a signal clears pending process, thread and timer instances. Child-specific flags and general nested fault handling are unsupported.
 syscalls	partial	417	Only the active handler context can return. Restores integer registers, PC, SP, arithmetic flags, direction and mask. Extended state changes and arbitrary contexts stop.
 syscalls	partial	37	Positive virtual self PID supports signal zero and simple caught or ignored signals. Process-group selectors, default nonignored action, realtime queueing and complete cross-thread readiness notification are not modeled.
 syscalls	partial	345 429	Raw waits consume selected thread or process signals and support relative deadlines and caught-signal interruption. Timed siginfo and legacy restart behavior remain unverified or unmodeled.

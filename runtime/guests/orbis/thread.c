@@ -449,6 +449,14 @@ const char *rl_orbis_thr_kill2(uint64_t id, int32_t sig, int64_t *result)
     return NULL;
 }
 
+rl_orbis_thread *rl_orbis_threads_lock(void)
+{
+    pthread_mutex_lock(&g_lock);
+    return g_threads;
+}
+
+void rl_orbis_threads_unlock(void) { pthread_mutex_unlock(&g_lock); }
+
 int64_t rl_orbis_signal_thread(uint64_t id, int32_t sig)
 {
     pthread_mutex_lock(&g_lock);

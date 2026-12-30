@@ -842,6 +842,29 @@ static bool sigaction_write(uint64_t addr, sig_entry old)
     return rl_orbis_guest_accessible(addr, sizeof out, RL_VM_W) && rl_orbis_write(addr, out, sizeof out);
 }
 
+static bool change_action(unsigned sig, const sig_entry *next, uint64_t copy_before, sig_entry *old)
+{
+    const bool discard = next && sig_ignored(*next, sig);
+    rl_orbis_thread *threads = discard ? rl_orbis_threads_lock() : NULL;
+    rl_mutex_lock(&g_sig_lock);
+    *old = g_sig[sig];
+    const bool ok = !copy_before || sigaction_write(copy_before, *old);
+    if (ok && next) {
+        g_sig[sig] = *next;
+        if (discard) {
+            clear_bit(g_process_pending, sig);
+            for (rl_orbis_thread *t = threads; t; t = t->next)
+                clear_bit(t->pending, sig);
+            if (sig == TIMER_ALARM_SIGNAL)
+                g_timer_pending = 0;
+        }
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    if (discard)
+        rl_orbis_threads_unlock();
+    return ok;
+}
+
 const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result)
 {
     const int32_t sig = (int32_t)k->a[0];
@@ -856,18 +879,13 @@ const char *rl_orbis_sys_sigaction(rl_orbis_call *k, int64_t *result)
         *result = -RL_ORBIS_EINVAL;
         return NULL;
     }
-    if (in_addr && sig_ignored(next, (unsigned)sig))
-        return "sigaction: discarding pending process and thread signals is not modeled";
     const uint32_t supported = FB_SA_ONSTACK | FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO;
     if (in_addr && (next.flags & ~supported))
         return "sigaction: requested signal action flags are not modeled";
     clear_bit(next.mask, SIGKILL_NUM);
     clear_bit(next.mask, SIGSTOP_NUM);
-    rl_mutex_lock(&g_sig_lock);
-    const sig_entry old = g_sig[sig];
-    if (in_addr)
-        g_sig[sig] = next;
-    rl_mutex_unlock(&g_sig_lock);
+    sig_entry old;
+    change_action((unsigned)sig, in_addr ? &next : NULL, 0, &old);
     *result = out_addr && !sigaction_write(out_addr, old) ? -RL_ORBIS_EFAULT : 0;
     return NULL;
 }
@@ -884,21 +902,9 @@ uint64_t h_sigaction(rl_orbis_call *k)
         if (!sigaction_read(k->a[1], &next))
             return rl_orbis_fail(RL_ORBIS_EFAULT);
     }
-    rl_mutex_lock(&g_sig_lock);
-    sig_entry old = g_sig[sig];
-    rl_mutex_unlock(&g_sig_lock);
-    if (k->a[2] && !sigaction_write(k->a[2], old))
+    sig_entry old;
+    if (!change_action((unsigned)sig, k->a[1] ? &next : NULL, k->a[2], &old))
         return rl_orbis_fail(RL_ORBIS_EFAULT);
-    if (k->a[1]) {
-        rl_mutex_lock(&g_sig_lock);
-        g_sig[sig] = next;
-        if (sig_ignored(next, (unsigned)sig)) {
-            clear_bit(g_process_pending, (unsigned)sig);
-            if (sig == TIMER_ALARM_SIGNAL)
-                g_timer_pending = 0;
-        }
-        rl_mutex_unlock(&g_sig_lock);
-    }
     return 0;
 }
 
@@ -907,16 +913,10 @@ uint64_t h_signal(rl_orbis_call *k)
     int32_t sig = (int32_t)k->a[0];
     if (!sig_valid(sig) || sig == SIGKILL_NUM || sig == SIGSTOP_NUM)
         return rl_orbis_fail(RL_ORBIS_EINVAL);
-    rl_mutex_lock(&g_sig_lock);
-    uint64_t old_handler = g_sig[sig].handler;
-    g_sig[sig] = (sig_entry){ .handler = k->a[1], .flags = FB_SA_RESTART };
-    if (sig_ignored(g_sig[sig], (unsigned)sig)) {
-        clear_bit(g_process_pending, (unsigned)sig);
-        if (sig == TIMER_ALARM_SIGNAL)
-            g_timer_pending = 0;
-    }
-    rl_mutex_unlock(&g_sig_lock);
-    return old_handler;
+    const sig_entry next = { .handler = k->a[1], .flags = FB_SA_RESTART };
+    sig_entry old;
+    change_action((unsigned)sig, &next, 0, &old);
+    return old.handler;
 }
 
 uint64_t h_raise(rl_orbis_call *k)

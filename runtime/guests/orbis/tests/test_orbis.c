@@ -1287,6 +1287,14 @@ static uint64_t net_errno_probe_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t ignore_alarm_fn(rl_ctx *c, uint8_t *mem)
+{
+    const rl_orbis_hle *action = rl_orbis_hle_find(table_nid("signal"));
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { 14, 1 } };
+    c->r[RL_X64_RAX] = action ? action->fn(&k) : UINT64_MAX;
+    return pop64(c, mem);
+}
+
 static uint64_t signal_mask_probe_fn(rl_ctx *c, uint8_t *mem)
 {
     uint64_t out = c->r[RL_X64_RDI];
@@ -3533,6 +3541,7 @@ static const rl_fn_entry g_fns[] = {
     { KSEM_RESTART_HANDLER, 8, 0, ksem_restart_handler_fn },
 #endif
     { CODE + 0x340, 8, 0, once_fn }, { CODE + 0x380, 8, 0, counter_fn },
+    { CODE + 0x388, 8, 0, ignore_alarm_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3c8, 8, 0, cond_producer_fn },
     { CODE + 0x3d0, 8, 0, signal_mask_probe_fn },
@@ -25381,6 +25390,50 @@ TEST(orbis_ps5_pthread_inherits_mask_not_pending_signals)
     CHECK_EQ(rl_orbis_ld64(s + 48), rl_orbis_ld64(worker));
     CHECK_EQ(rl_orbis_ld64(s + 56), rl_orbis_ld64(worker + 8));
     CHECK_EQ(g_handler_hits, 1);
+}
+
+TEST(orbis_ps5_sigaction_discards_only_ignored_pending)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t s = scratch(), handler = CODE + 0x300;
+    const uint32_t alarm = 1u << 13, urgent = 1u << 15;
+    const uint32_t mask[4] = { alarm | urgent, 0, 0, 0 };
+    const uint64_t ignore[4] = { 1, 0, 0, 0 }, dfl[4] = { 0 };
+    CHECK(rl_orbis_write(s, mask, sizeof mask));
+    CHECK(rl_orbis_write(s + 16, ignore, sizeof ignore));
+    CHECK(rl_orbis_write(s + 48, dfl, sizeof dfl));
+    CHECK_EQ(H3("sigprocmask", 1, s, 0), 0);
+    CHECK_EQ(H2("signal", 14, handler), 0);
+    CHECK_EQ(H2("signal", 16, handler), 0);
+    CHECK_EQ(H1("raise", 14), 0);
+    CHECK_EQ(H1("raise", 16), 0);
+    const uint64_t args[6] = { 0 };
+    CHECK_EQ(raw_vm_call(20, args), RL_OK);
+    raw_signal_request(37, g_c->r[RL_X64_RAX], 14, 0, 0);
+    rl_orbis_timer_alarm(1);
+    raw_signal_request(343, s + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 80), alarm | urgent);
+    CHECK_EQ(H6("scePthreadCreate", s + 96, 0, CODE + 0x388, 0, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(s + 96), s + 104), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 104), handler);
+    CHECK(!rl_orbis_timer_waiting(1));
+    CHECK_EQ(H2("signal", 14, handler), 1);
+    raw_signal_request(343, s + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 80), urgent);
+    raw_signal_request(416, 16, s + 48, s + 112, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 112), handler);
+    raw_signal_request(343, s + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 80), 0);
+    CHECK_EQ(H1("raise", 14), 0);
+    CHECK_EQ(H3("sigaction", 14, s + 16, CODE), UINT64_MAX);
+    raw_signal_request(343, s + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 80), alarm);
+    CHECK_EQ(H3("sigaction", 14, s + 16, s + 112), 0);
+    CHECK_EQ(rl_orbis_ld64(s + 112), handler);
+    raw_signal_request(343, s + 80, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(s + 80), 0);
+    raw_signal_request(416, 9, s + 16, 0, RL_ORBIS_EINVAL);
 }
 
 static void raw_sigpending_contract(bool ps5)
