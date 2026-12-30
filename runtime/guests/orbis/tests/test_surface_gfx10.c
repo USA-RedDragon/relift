@@ -31,7 +31,7 @@ TEST(pm4_gfx10_addrlib_tiles)
     CHECK(!rl_orbis_gfx10_offset(27, 4, 130, 0, 0, 0, &offset));
     CHECK(!rl_orbis_gfx10_offset(27, 4, 128, 128, 0, 0, &offset));
     CHECK(!rl_orbis_gfx10_offset(27, 4, 128, 0, 0, 16, &offset));
-    CHECK(!rl_orbis_gfx10_offset(27, 2, 256, 0, 0, 0, &offset));
+    CHECK(!rl_orbis_gfx10_offset(27, 3, 256, 0, 0, 0, &offset));
     CHECK(!rl_orbis_gfx10_offset(26, 4, 128, 0, 0, 0, &offset));
 }
 

@@ -31,10 +31,11 @@ typedef struct rl_orbis_texture {
     rl_orbis_attachment extra_mips[RL_ORBIS_MAX_MIPS - 1];
     uint32_t mip_levels;
     uint64_t dcc_base;
+    uint8_t extra_x[RL_ORBIS_MAX_MIPS - 1], extra_y[RL_ORBIS_MAX_MIPS - 1];
     bool combined, mag_linear, min_linear, volume, array;
     unsigned clamp_x, clamp_y, clamp_z;
     uint32_t sampled_format, block_format, tail_x, tail_y;
-    uint32_t depth, selectors;
+    uint32_t depth, selectors, first_layer;
     bool remap, mip_linear, internal_zero, white_border, transparent_border;
     float min_lod, max_lod, anisotropy;
     bool depth_compare;

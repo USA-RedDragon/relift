@@ -8087,7 +8087,7 @@ static void submit_graphics(enum graphics_feature feature)
         }
         return;
     }
-    static uint8_t image[0x1C000];
+    static uint8_t image[0x3C000];
     segs[1].size = sizeof image;
     memset(image, 0, sizeof image);
     segs[1].data = image;
@@ -8707,6 +8707,19 @@ static void submit_graphics(enum graphics_feature feature)
             }
             if (i == 0 || i == 5) {
                 uint32_t tiled[sizeof bc / 4];
+                memcpy(tiled, bc, sizeof tiled);
+                tiled[10] = (DATA + 0xC000) >> 8;
+                tiled[11] |= 3u << 30;
+                tiled[12] = 0x80000003 | (15 << 14);
+                tiled[13] |= 0x511000;
+                tiled[15] = 3 << 4;
+                for (unsigned j = 0; j < 4; j++) {
+                    unsigned off = (j & 1) * (bytes == 8 ? 8 : 64) + (j >> 1) * 16;
+                    memcpy(image + 0xC600 + off, image + 0x4000 + j / 2 * 256 + j % 2 * bytes, bytes);
+                }
+                image[0x74] = 2;
+                memcpy(image + (tail - g_data), tiled, sizeof tiled);
+                CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
                 memcpy(tiled, bc, sizeof bc);
                 tiled[10] = ((DATA + 0xC000) >> 8) | 0xCF;
                 tiled[13] |= RL_ORBIS_64KB_R_X << 20;
@@ -8763,6 +8776,36 @@ static void submit_graphics(enum graphics_feature feature)
     }
     if (feature == GFX_FILTERS_VOLUME) {
         uint32_t filtered[sizeof sample / sizeof *sample];
+        static const struct { unsigned format, sel, bytes, origin, pixel; uint32_t texel[4]; } cases[] = {
+            { 1, 0x204, 1, 0x4000, 0xFF00007B, { 0x7B } },
+            { 7, 0x204, 2, 0x4800, 0xFF000042, { 0x4242 } },
+            { 14, 0x22C, 2, 0x4800, 0xFF007BA5, { 0x7BA5 } },
+            { 56, 0xFAC, 4, 0x4800, 0xFF452367, { 0xFF452367 } },
+            { 71, 0xFAC, 8, 0x400, 0xFFFF00FF, { 0x3C00, 0x3C003C00 } },
+            { 77, 0xFAC, 16, 0x400, 0xFF00FF00, { 0, 0x3F800000, 0, 0x3F800000 } },
+        };
+        for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+            for (unsigned small = 0; small <= 1; small++) {
+                memcpy(filtered, sample, sizeof filtered);
+                filtered[10] = ((DATA + 0xC000) >> 8) | (small ? 0 : 0x89);
+                filtered[11] = (1u << 30) | (cases[i].format << 20);
+                filtered[12] = 0x80004000;
+                filtered[13] = (small ? 0x90511000u : 0x91B11000u) | cases[i].sel;
+                filtered[14] = 0;
+                filtered[15] = 1 << 4;
+                unsigned offset = small ? 0x600 : cases[i].origin ^ 0x8900;
+                memset(image + 0xC000, 0xA5, 65536);
+                memcpy(image + 0xC000 + offset, cases[i].texel, cases[i].bytes);
+                memcpy(image + 0x78, &cases[i].pixel, 4);
+                memcpy(image + (tail - g_data), filtered, sizeof filtered);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "sampled mip format %u small %u: %s", cases[i].format, small, out);
+                CHECK_EQ(rc, 33);
+            }
+        }
+        memset(image + 0x78, 0, 4);
+        fprintf(stderr, "R_X and 4KB_S: six formats each at mip 1, exact 256 pixels per view\n");
         memcpy(filtered, sample, sizeof filtered);
         filtered[18] = 18;
         filtered[20] = 5 << 20;
@@ -8864,6 +8907,24 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(image + (tail - g_data), filtered, sizeof filtered);
             rc = in_child(run_it, &a, out, sizeof out);
             fprintf(stderr, "mip chain %u: %s\n", i, out);
+            CHECK_EQ(rc, 33);
+            uint32_t tiled[sizeof filtered / sizeof *filtered];
+            memcpy(tiled, filtered, sizeof tiled);
+            tiled[10] = (DATA + 0xC000) >> 8;
+            tiled[13] |= 5 << 20;
+            for (unsigned y = 0; y < 8; y++) {
+                for (unsigned x = 0; x < 8; x++) {
+                    unsigned off = (x & 3) * 4 + y * 16 + (x >> 2) * 128;
+                    memcpy(image + 0xC600 + off, image + 0x2000 + y * 256 + x * 4, 4);
+                    if (x < 4 && y < 4)
+                        memcpy(image + 0xC500 + off, image + 0x4300 + y * 256 + x * 4, 4);
+                    if (x < 2 && y < 2)
+                        memcpy(image + 0xC400 + off, image + 0x4100 + y * 256 + x * 4, 4);
+                }
+            }
+            memcpy(image + (tail - g_data), tiled, sizeof tiled);
+            rc = in_child(run_it, &a, out, sizeof out);
+            fprintf(stderr, "4KB_S mip chain %u: %s\n", i, out);
             CHECK_EQ(rc, 33);
         }
         filtered[11] &= ~(3u << 30);
@@ -9072,6 +9133,52 @@ static void submit_graphics(enum graphics_feature feature)
             fprintf(stderr, "array layers %u..2: %s\n", first, out);
             CHECK_EQ(rc, 33);
         }
+        for (unsigned small = 0; small <= 1; small++) {
+            uint32_t tiled[sizeof filtered / sizeof *filtered];
+            memcpy(tiled, filtered, sizeof tiled);
+            tiled[10] = ((DATA + 0xC000) >> 8) | (small ? 0 : 0x89);
+            tiled[13] |= (small ? 5u : 27u) << 20;
+            tiled[14] = (1 << 16) | 2;
+            unsigned stride = small ? 4096 : 65536;
+            memset(image + 0xC000, 0x55, 3 * stride);
+            for (unsigned layer = 1; layer <= 2; layer++) {
+                unsigned bias = small ? 0 : layer == 1 ? 0x8100 : 0x8D00;
+                for (unsigned y = 0; y < 8; y++) {
+                    for (unsigned x = 0; x < 8; x++) {
+                        unsigned off = (x & 3) * 4 + y * 16 + (x >> 2) * 128;
+                        uint32_t pixel = (layer == 1 ? 0xFFA20000u : 0xFF620000u) | (y << 13) | (x << 5);
+                        memcpy(image + 0xC000 + layer * stride + bias + off, &pixel, 4);
+                    }
+                }
+            }
+            image[0x70] = 3;
+            memcpy(image + (tail - g_data), tiled, sizeof tiled);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "tiled array 1..2 small %u: %s", small, out);
+            CHECK_EQ(rc, 33);
+        }
+        fprintf(stderr, "R_X and 4KB_S arrays 1..2: exact 256 pixels per view\n");
+        for (unsigned small = 0; small <= 1; small++) {
+            uint32_t tiled[sizeof filtered / sizeof *filtered];
+            memcpy(tiled, filtered, sizeof tiled);
+            tiled[10] = ((DATA + 0xC000) >> 8) | (small ? 0 : 0x89);
+            tiled[11] = (3u << 30) | (169u << 20);
+            tiled[13] |= (small ? 5u : 27u) << 20;
+            tiled[14] = (1 << 16) | 2;
+            for (unsigned layer = 1; layer <= 2; layer++) {
+                unsigned base = small ? layer * 4096 : layer * 65536 + (layer == 1 ? 0x8100 : 0x8D00);
+                for (unsigned j = 0; j < 4; j++) {
+                    uint64_t block = (layer == 2 ? 0xF800 : 0) | (j & 2 ? 0x7E0 : 0);
+                    memcpy(image + 0xC000 + base + j * 8, &block, 8);
+                }
+            }
+            image[0x6C] = 1;
+            image[0x74] = 2;
+            memcpy(image + (tail - g_data), tiled, sizeof tiled);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        }
+        image[0x6C] = image[0x74] = 0;
         image[0x70] = 0;
         filtered[14] = (1 << 16) | 3;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
@@ -9092,6 +9199,7 @@ static void submit_graphics(enum graphics_feature feature)
         filtered[14] = (2 << 16) | 1;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "BASE_ARRAY exceeds last slice"));
+        filtered[15] = 1 << 4;
         filtered[14] = 1;
         filtered[13] |= 27 << 20;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
@@ -9104,6 +9212,7 @@ static void submit_graphics(enum graphics_feature feature)
         stages[1].spv = Volume;
         stages[1].requirements ^= RL_ORBIS_PS_3D | (1u << 29);
         filtered[13] = 0xA0000FAC;
+        filtered[15] = 0;
         filtered[14] = 1;
         filtered[18] = (1 << 27) | 146;
         filtered[20] = 0;

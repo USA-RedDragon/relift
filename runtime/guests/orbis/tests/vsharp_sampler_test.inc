@@ -19,6 +19,30 @@ static bool vsharp_texture_read(uint64_t addr, void *dst, size_t n)
     return read_mem(addr, dst, n);
 }
 
+TEST(pm4_gfx10_sampled_tile_vectors)
+{
+    static const struct { uint32_t mode, bytes, w, h; uint64_t hash; } cases[] = {
+        { 27, 2, 256, 128, UINT64_C(0x036ed8e075f3c325) },
+        { 5, 1, 64, 64, UINT64_C(0xda35be9a2ab76b25) },
+        { 5, 4, 32, 32, UINT64_C(0x870c616ceb3f7b25) },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uint64_t hash = UINT64_C(14695981039346656037);
+        uint32_t bytes = cases[i].bytes, width = cases[i].w;
+        for (uint32_t y = 0; y < cases[i].h; y++) {
+            for (uint32_t x = 0; x < width; x++) {
+                uint64_t offset;
+                if (cases[i].mode == 27)
+                    CHECK(rl_orbis_gfx10_offset(27, bytes, width, x, y, 0, &offset));
+                else
+                    CHECK(rl_orbis_gfx10_4kb_s_2d_offset(bytes, width, x, y, &offset));
+                hash = (hash ^ offset) * UINT64_C(1099511628211);
+            }
+        }
+        CHECK_EQ(hash, cases[i].hash);
+    }
+}
+
 TEST(pm4_gfx10_4kb_s_2d_offsets)
 {
     static const struct { uint32_t bytes, pitch, x, y; uint64_t offset; } cases[] = {
@@ -37,7 +61,7 @@ TEST(pm4_gfx10_4kb_s_2d_offsets)
     uint64_t offset;
     CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(2, 63, 0, 0, &offset));
     CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(16, 16, 16, 0, &offset));
-    CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(4, 64, 0, 0, &offset));
+    CHECK(!rl_orbis_gfx10_4kb_s_2d_offset(3, 64, 0, 0, &offset));
 }
 
 TEST(pm4_gfx10_vsharp_sampler_pixels)
