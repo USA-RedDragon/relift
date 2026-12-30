@@ -6,6 +6,7 @@
 #include <relift/input.h>
 #include <relift/pad_audio.h>
 #include <relift/ports.h>
+#include <math.h>
 
 enum {
     PAD_INVALID_ARGUMENT = 0x80920001u,
@@ -25,6 +26,16 @@ static unsigned g_head, g_count;
 static uint64_t g_report_stamp;
 
 static void record_sample(const rl_input_snapshot *sample);
+
+static float g_rotation[4];
+static uint64_t g_gyro_stamp;
+
+static void reset_orientation(void)
+{
+    g_rotation[0] = g_rotation[1] = g_rotation[2] = 0;
+    g_rotation[3] = 1;
+    g_gyro_stamp = 0;
+}
 
 /** @brief Wire bits for the ordinary (not particular-mode) ScePad button mask. */
 static const struct {
@@ -81,6 +92,7 @@ uint64_t h_scePadOpen(rl_orbis_call *k)
         result = g_handle = g_next_handle;
         g_motion = true;
         g_deadband = false;
+        reset_orientation();
         g_head = g_count = 0;
     }
     pthread_mutex_unlock(&g_pad_lock);
@@ -131,8 +143,21 @@ uint64_t h_scePadSetMotionSensorState(rl_orbis_call *k)
 {
     pthread_mutex_lock(&g_pad_lock);
     const uint32_t result = check_handle(k->a[0]);
-    if (!result)
+    if (!result) {
         g_motion = (uint8_t)k->a[1] != 0;
+        if (!g_motion)
+            reset_orientation();
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+uint64_t h_scePadResetOrientation(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    const uint32_t result = check_handle(k->a[0]);
+    if (!result)
+        reset_orientation();
     pthread_mutex_unlock(&g_pad_lock);
     return result;
 }
@@ -153,6 +178,39 @@ static void angular_velocity(const rl_input_pad *p, float out[3])
         const float v = p->gyro[i];
         out[i] = g_deadband && v > -0.017453292 && v < 0.017453292 ? 0 : v;
     }
+}
+
+static void update_orientation(const rl_input_pad *p, uint64_t stamp)
+{
+    if (!g_motion || !p->connected || !p->gyro_valid) {
+        reset_orientation();
+        return;
+    }
+    const uint64_t previous = g_gyro_stamp;
+    g_gyro_stamp = stamp;
+    if (!previous || stamp <= previous)
+        return;
+    float v[3];
+    angular_velocity(p, v);
+    const double scale = (stamp - previous) * 0.0000005;
+    const double x = v[0] * scale, y = v[1] * scale, z = v[2] * scale;
+    const double a = g_rotation[0], b = g_rotation[1], c = g_rotation[2], d = g_rotation[3];
+    const double next[] = {
+        a + d * x + b * z - c * y,
+        b + d * y + c * x - a * z,
+        c + d * z + a * y - b * x,
+        d - a * x - b * y - c * z,
+    };
+    double norm = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        norm += next[i] * next[i];
+    if (!(norm > 0) || !isfinite(norm)) {
+        reset_orientation();
+        return;
+    }
+    const double inverse = 1 / sqrt(norm);
+    for (unsigned i = 0; i < 4; ++i)
+        g_rotation[i] = (float)(next[i] * inverse);
 }
 
 static float control(const rl_input_snapshot *s, const char *id, float fallback)
@@ -222,6 +280,8 @@ static void encode_state(uint8_t out[PAD_BYTES], const rl_input_snapshot *s, uin
         memcpy(out + 32, &one, sizeof one);
     }
     if (g_motion && p->gyro_valid) {
+        const float orientation[] = { g_rotation[0], g_rotation[2], g_rotation[1], g_rotation[3] };
+        memcpy(out + 12, orientation, sizeof orientation);
         float velocity[3];
         angular_velocity(p, velocity);
         memcpy(out + 40, velocity, sizeof velocity);
@@ -462,6 +522,7 @@ static void record_sample(const rl_input_snapshot *sample)
         }
         uint8_t *report = g_history[(g_head + g_count) % PAD_HISTORY];
         memset(report, 0, PAD_BYTES);
+        update_orientation(&sample->pads[0], g_report_stamp);
         encode_state(report, sample, g_report_stamp);
         ++g_count;
     }

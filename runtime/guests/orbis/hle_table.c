@@ -427,6 +427,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xaaf3140b2c9a0922ull, "sceKernelAprSubmitCommandBufferAndGetId", h_sceKernelAprSubmitCommandBufferAndGetId, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xab570735f1b270b2ull, "scePadRead", h_scePadRead, "libScePad", RL_ORBIS_HLE_BOTH },
     { 0xabcf2543e18fe589ull, "sceAgcDcbDrawIndex", h_sceAgcDcbDrawIndex, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0xac866747a792a6f9ull, "scePadResetOrientation", h_scePadResetOrientation, "libScePad", RL_ORBIS_HLE_BOTH },
     { 0xaca054b6046bb5b9ull, "sceVideoOutRegisterBuffers2", h_sceVideoOutRegisterBuffers2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xacd856cfe96f38c5ull, "_sceKernelSetThreadDtors", h__sceKernelSetThreadDtors, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xacfa3ab55f03f5b3ull, "sceSystemServiceGetStatus", h_sceSystemServiceGetStatus, "libSceSystemService", RL_ORBIS_HLE_PS5 },

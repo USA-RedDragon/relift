@@ -291,7 +291,7 @@ TEST(orbis_ps5_pad_buffer_consumes_only_successful_reports)
 
 TEST(orbis_ps4_pad_standard_input_profile)
 {
-    const char *standard[] = { "hv1luiJrqQM", "xk0AcarP3V4", "6ncge5+l5Qs", "YndgXqQVV7c", "q1cHNfGycLI", "clVvL4ZDntw" };
+    const char *standard[] = { "hv1luiJrqQM", "xk0AcarP3V4", "6ncge5+l5Qs", "YndgXqQVV7c", "q1cHNfGycLI", "clVvL4ZDntw", "rIZnR6eSpvk" };
     for (unsigned i = 0; i < sizeof standard / sizeof standard[0]; ++i) {
         uint64_t nid;
         CHECK(rl_orbis_nid_parse(standard[i], &nid));
@@ -349,6 +349,65 @@ TEST(orbis_ps5_pad_deadband_filters_each_axis_at_publication)
     CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
     CHECK(rl_orbis_read(OUT + 40, velocity, sizeof velocity));
     CHECK(!memcmp(velocity, sample.pads[0].gyro, sizeof velocity));
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
+static uint64_t motion_time;
+static uint64_t motion_clock(void) { return motion_time; }
+
+TEST(orbis_ps5_pad_orientation_advances_once_per_gyro_publication)
+{
+    const char *reset = "rIZnR6eSpvk";
+    CHECK_EQ(pad_call(reset, 1, 0), 0x80920005u);
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    const float identity[4] = { 0, 0, 0, 1 };
+    float q[4], saved[4];
+    rl_input_snapshot sample = { .pads = {{ .connected = true, .gyro_valid = true, .gyro = { 0, 2, 0 } }} };
+    motion_time = 1000000000;
+    rl_set_guest_clock(motion_clock);
+    rl_input_publish(&sample);
+    motion_time += 100000000;
+    rl_input_publish(&sample);
+    CHECK_EQ(pad_call(reset, handle + 1, 0), 0x80920003u);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 12, saved, sizeof saved));
+    CHECK(saved[0] == 0 && saved[1] == 0 && saved[2] > 0.0995f && saved[2] < 0.0996f);
+    CHECK(saved[3] > 0.995f && saved[3] < 0.9951f);
+    motion_time += 100000000;
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 12, q, sizeof q));
+    CHECK(!memcmp(q, saved, sizeof q));
+    CHECK_EQ(pad_call(reset, handle, 0), 0);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 12, q, sizeof q));
+    CHECK(!memcmp(q, identity, sizeof q));
+    CHECK_EQ(read_reports(handle, OUT, 2), 2);
+    CHECK(rl_orbis_read(OUT + 12, q, sizeof q));
+    CHECK(!memcmp(q, identity, sizeof q));
+    CHECK(rl_orbis_read(OUT + 132, q, sizeof q));
+    CHECK(!memcmp(q, saved, sizeof q));
+    sample.pads[0].gyro[1] = 0;
+    sample.pads[0].gyro[2] = -2;
+    rl_input_publish(&sample);
+    motion_time += 100000000;
+    rl_input_publish(&sample);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 12, q, sizeof q));
+    CHECK(q[1] == -saved[2] && q[2] == 0 && q[3] == saved[3]);
+    CHECK_EQ(pad_call("clVvL4ZDntw", handle, 0), 0);
+    motion_time += 100000000;
+    CHECK_EQ(pad_call("clVvL4ZDntw", handle, 1), 0);
+    rl_input_publish(&sample);
+    rl_set_guest_clock(NULL);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 12, q, sizeof q));
+    CHECK(!memcmp(q, identity, sizeof q));
     CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
     rl_input_publish(&(rl_input_snapshot){0});
 }
