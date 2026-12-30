@@ -1909,6 +1909,12 @@ impl Catalog {
                     let mut last = 0;
                     for i in program.iter() {
                         let (attr, chan) = match i.name() {
+                            "V_INTERP_P1_F32" => {
+                                if i.raw[0] >> 10 & 63 >= declared {
+                                    return Err("pixel discard snapshot interpolation count".into());
+                                }
+                                continue;
+                            }
                             "V_INTERP_P2_F32" | "V_INTERP_MOV_F32" => {
                                 (i.raw[0] >> 10 & 63, i.raw[0] >> 8 & 3)
                             }

@@ -1519,6 +1519,131 @@ fn expect_discard_stop(result: Result<Catalog, String>, reason: &str) {
 }
 
 #[test]
+fn discard_snapshot_dead_center_pixels() {
+    use relift_gpu_amdgpu::lower::{Options, Stage, lower_pixel_discard_snapshot};
+    use relift_gpu_amdgpu::{Decode, Isa};
+    use std::fmt::Write;
+    let mut words = vec![
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e, 0xc8200100,
+        0x7e100280, 0x7e0c0308, 0xc8200000, 0xc8210001, 0xbefe040c, 0x7e0e0204, 0x7c2204ff,
+        0x41880000, 0xbf880003, 0xf800180f, 0x07060708, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let mut options = Options::graphics(Stage::Pixel, 2, 0x2b02);
+    options.wave64 = true;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.color_format = 9;
+    options.dx10_clamp = Some(false);
+    let lower = |code: &[u32]| {
+        let p = Isa::Ps5.decode_all(code).unwrap();
+        lower_pixel_discard_snapshot(&p, &options).unwrap()
+    };
+    let mut text = String::new();
+    let mut emit = |name: &str, data: &[u32]| {
+        writeln!(text, "static const uint32_t {name}[] = {{").unwrap();
+        for word in data {
+            write!(text, "0x{word:08x},").unwrap();
+        }
+        text.push_str("};\n");
+    };
+    emit("DiscardCenterCode", &words);
+    let live = lower(&words);
+    emit("DiscardCenter", &live);
+    let mut reference = words.clone();
+    reference.remove(6);
+    assert_eq!(live, lower(&reference));
+    words.splice(9..11, [0x7e1002f2]);
+    let dead = lower(&words);
+    emit("DiscardCenterDeadIJ", &dead);
+    words.remove(6);
+    assert_eq!(dead, lower(&words));
+    if let Some(path) = std::env::var_os("RELIFT_DEAD_CENTER_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn discard_snapshot_dead_center_declaration() {
+    let mut words = ZERO_QUAD.to_vec();
+    words.splice(10..10, [0xc8240400, 0x7e120280]);
+    let lower = |w: &[u32], n| catalog_inputs(w, 9, [0x2b02, 0x2b02, 2, 0xc0000, 0, n]);
+    let why = lower(&words, 1).err().expect("undeclared dead P1");
+    assert!(why.contains("snapshot interpolation count"), "{why}");
+    let rows = lower(&words, 2).expect("declared dead P1");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements >> 19 & 31, 2);
+    assert_eq!(key.requirements & (1 << 17), 0);
+    assert_eq!(rows.arithmetic_channels[&key.code], [1, 0, 0, 0]);
+    words.insert(12, 0xc81a0402);
+    let why = lower(&words, 2).err().unwrap();
+    assert!(why.contains("mixed interpolation"), "{why}");
+}
+
+#[test]
+fn discard_snapshot_dead_center_partial() {
+    let mut words = ZERO_QUAD.to_vec();
+    words.splice(10..10, [0xc8240100, 0x7e120280]);
+    let lower = |w: &[u32]| catalog_inputs(w, 9, [0x2b02, 0x2b02, 2, 0xc0000, 0, 1]);
+    let rows = lower(&words).expect("dead P1 killed by an ordinary move");
+    let mut reference = ZERO_QUAD.to_vec();
+    reference.insert(10, 0x7e120280);
+    let baseline = lower(&reference).unwrap();
+    assert_eq!(
+        rows.entries.values().next().unwrap().1,
+        baseline.entries.values().next().unwrap().1
+    );
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [1, 0, 0, 0]);
+    for bad in [0x7e120309, 0x7e140309, 0xbf800000] {
+        let mut invalid = words.clone();
+        invalid[11] = bad;
+        assert!(lower(&invalid).is_err(), "{bad:x}");
+    }
+    for p2 in [0xc8250101, 0xc8250001, 0xc8250501] {
+        let mut invalid = words.clone();
+        invalid.insert(12, p2);
+        assert!(lower(&invalid).is_err(), "{p2:x}");
+    }
+    for replacement in [[0x7e1202fa, 0xff080004], [0x7e1202f9, 0x00041501]] {
+        let mut invalid = words.clone();
+        invalid.splice(11..12, replacement);
+        assert!(lower(&invalid).is_err());
+    }
+    for (at, op) in [(0, 0xbefc0303), (10, 0xc8240101), (11, 0x7e120308)] {
+        let mut invalid = words.clone();
+        invalid[at] = op;
+        assert!(lower(&invalid).is_err(), "{at}");
+    }
+    let mut alias = words.clone();
+    alias[10..12].copy_from_slice(&[0xc8140100, 0x7e0a0280]);
+    assert!(lower(&alias).is_err());
+    let mut changed = words.clone();
+    changed.splice(11..11, [0xbefe040c, 0xbefe0a7e]);
+    assert!(lower(&changed).is_err());
+    let mut narrowed = ZERO_QUAD.to_vec();
+    narrowed.splice(24..24, [0xc8240100, 0x7e120280]);
+    assert!(lower(&narrowed).is_err());
+    let mut later = words.clone();
+    later.splice(10..10, [0xbf068000, 0xbf840001, 0xbf800000]);
+    assert!(lower(&later).is_err());
+    let mut fresh = words.clone();
+    fresh.splice(12..12, [0x7e140309, 0xc8240000, 0xc8250001]);
+    lower(&fresh).expect("P2 uses the new P1");
+    let mut stale_i = words.clone();
+    stale_i.insert(10, 0x7e000280);
+    assert!(lower(&stale_i).is_err());
+    let mut partial = ZERO_QUAD.to_vec();
+    partial.splice(7..7, [0xc8240100, 0x7e120280]);
+    let why = lower(&partial).err().unwrap();
+    assert!(why.contains("snapshot overwritten P1"), "{why}");
+    let mut skipped = words.clone();
+    skipped.splice(11..11, [0xbf068000, 0xbf840001]);
+    assert!(lower(&skipped).is_err());
+    words.insert(11, 0x7e140309);
+    assert!(lower(&words).is_err());
+}
+
+#[test]
 fn discard_zero_quad_sampler() {
     let mut words = ZERO_QUAD;
     let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 1];

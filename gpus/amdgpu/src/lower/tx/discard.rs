@@ -802,6 +802,7 @@ struct Plan<'a> {
     guard: Option<DiscardSnapshotGuard>,
     retirement: Option<retirement::Retirement>,
     shadow_words: u32,
+    dead_partials: std::collections::BTreeSet<usize>,
 }
 
 impl<'a> Plan<'a> {
@@ -860,6 +861,7 @@ impl<'a> Plan<'a> {
             .ok_or_else(|| LowerError::Unsupported("pixel discard: layout".into()))?;
         let mut plan = Self {
             shadow_words: 0,
+            dead_partials: Default::default(),
             retirement: retirement::Retirement::prove(p, body, &layout, options, snapshot)?,
             body,
             exports,
@@ -970,7 +972,7 @@ impl<'a> Plan<'a> {
         Ok(exit - 1)
     }
 
-    fn check(&self, options: &Options, snapshot: bool) -> Res<u32> {
+    fn check(&mut self, options: &Options, snapshot: bool) -> Res<u32> {
         let mut narrowed = false;
         let mut whole = false;
         let mut coverage = 1u128 << EXEC_LO;
@@ -1004,7 +1006,7 @@ impl<'a> Plan<'a> {
                 .ok()
                 .and_then(|layout| layout.vgpr(13))
                 .map(|r| r as usize);
-        let mut first = [None; 256];
+        let mut first = [None::<(usize, bool)>; 256];
         let mut packed = [None; 256];
         let mut expanded = false;
         let mut packed_params = 0u32;
@@ -1336,13 +1338,14 @@ impl<'a> Plan<'a> {
                         || !matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
                         || i.raw[0] & 255 != u32::from(second)
                         || !bary[usize::from(second)]
-                        || first[dst] != second.then_some(channel)
+                        || first[dst].map(|(site, _)| self.body[site].raw[0] >> 8 & 255)
+                            != second.then_some(channel)
                         || dst < 2
                     {
                         return unsupported(i, "pixel discard perspective center pair");
                     }
                     packed[dst] = None;
-                    first[dst] = (!second).then_some(channel);
+                    first[dst] = (!second).then_some((k, whole));
                     defined[dst] = second;
 
                     continue;
@@ -1380,8 +1383,22 @@ impl<'a> Plan<'a> {
                 if let Some((dst, n)) = writes {
                     for r in dst..(dst + n).min(256) {
                         packed[r as usize] = None;
-                        if first[r as usize].is_some() {
-                            return stop("snapshot overwritten P1");
+                        if let Some((site, full)) = first[r as usize].take() {
+                            if !full
+                                || branched
+                                || narrowed
+                                || !whole
+                                || ancillary == Some(r as usize)
+                                || self.body[site + 1..k]
+                                    .iter()
+                                    .any(|op| op.field("SDST") == Some(EXEC_LO))
+                                || i.name() != "V_MOV_B32"
+                                || scatter != "ENC_VOP1"
+                                || i.raw[0] & 511 >= 256
+                            {
+                                return stop("snapshot overwritten P1");
+                            }
+                            self.dead_partials.insert(site);
                         }
                         if r < 2 {
                             bary[r as usize] = false;
@@ -1799,6 +1816,10 @@ impl<'a> Plan<'a> {
                 k = r.latch + 1;
                 continue;
             }
+            if self.dead_partials.contains(&k) {
+                k += 1;
+                continue;
+            }
             let i = &self.body[k];
             if i.encoding().name == "ENC_SMEM"
                 && let Some((binding, offset)) = shadow.as_mut()
@@ -1939,7 +1960,7 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         t.point = !plan
             .body
             .iter()
-            .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P1LL_F16"));
+            .any(|i| matches!(i.name(), "V_INTERP_P2_F32" | "V_INTERP_P1LL_F16"));
         t.graphics_inputs(&launch)?;
         t.point = false;
         let zero = t.cu(0);
