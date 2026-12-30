@@ -135,7 +135,7 @@ Export | Status | Evidence or next measurement
 `sceAjmBatchJobDecodeSingle` | partial, opt-in | One packet, 24-byte model result; guard both ends and measure extra input, error and cursor.
 `sceAjmBatchJobDecodeSplit` | partial, opt-in | Bounded spans; measure split cursors, aliases and output edges.
 `sceAjmBatchStart` | partial, opt-in | Executes synchronously; measure publication order, tickets and error record.
-`sceAjmBatchWait` | partial, opt-in | Completed tickets; measure timeouts, repeated waits and diagnostic bytes.
+`sceAjmBatchWait` | partial, opt-in | [GT03](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261018-gt14-census.log#L2620-L2625) waited on the unchanged fill word after a failed start: `0x80930004`, 32 bytes untouched. [Probe](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/wave2_checks.inc#L4684-L4725) used third word zero, fifth 0 or 30. Apply to unissued nonzero tickets only in the local monotonically numbered model. No inference about timeout units, collected tickets, job status or PCM.
 `sceAjmBatchCancel` | refused | Need PS5 cancel race and post-cancel results.
 `sceAjmBatchJobControl` | refused | Need flag combinations and sideband extent.
 `sceAjmBatchJobRun` | refused | Need command encoding and sideband layout.

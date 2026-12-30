@@ -594,7 +594,12 @@ uint64_t h_sceAjmBatchWait(rl_orbis_call *k)
                 return 0;
             }
         }
+        bool unissued = alive((uint32_t)k->a[0]) && (uint32_t)k->a[1] > next_ticket &&
+                        !(uint32_t)k->a[2] && (!(uint32_t)k->a[4] || (uint32_t)k->a[4] == 30) &&
+                        access_ok(k->a[3], 32, RL_VM_W);
         pthread_mutex_unlock(&lock);
+        if (unissued)
+            return UINT32_C(0x80930004);
     }
     rl_orbis_stop("orbis-ajm", "sceAjmBatchWait: context=%s batch=%s timeout=%s error=%s; no completed batch",
                   ajm_context_class(k->a[0], 0, NULL), (uint32_t)k->a[1] ? "present" : "zero", (uint32_t)k->a[2] == UINT32_MAX ? "max" : (uint32_t)k->a[2] ? "finite" : "zero",

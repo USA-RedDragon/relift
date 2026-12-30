@@ -14433,8 +14433,42 @@ static int ajm_registry_child(void *arg)
     return ajm_opt_in_child(~*(int *)arg);
 }
 
+static int ajm_missing_ticket(int mode)
+{
+    uint64_t p = scratch();
+    if (!p || setenv("RELIFT_ORBIS_ASSUME", mode == 5 ? "sceAjmBatchWaitOther" : "sceAjmBatchWait", 1) ||
+        H2("sceAjmInitialize", 0, p))
+        return 85;
+    uint32_t id = rl_ld32(rl_orbis_mem(), p);
+    uint8_t before[34], after[34];
+    memset(before, 0xcc, sizeof before);
+    if (!id || !rl_orbis_write(p + 63, before, sizeof before))
+        return 86;
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t rc = H6("sceAjmBatchWait", mode == 6 ? 0 : id, UINT32_MAX, mode == 7, p + 64, i ? 30 : 0, 0);
+        if (rc != UINT32_C(0x80930004) || !rl_orbis_read(p + 63, after, sizeof after) || memcmp(before, after, sizeof after))
+            return 87;
+    }
+    return H3("sceAjmModuleRegister", id, 0, 0) ? 88 : 43;
+}
+
+TEST(orbis_ps5_ajm_unissued_ticket_preserves_error_block)
+{
+    for (int mode = 4; mode <= 7; ++mode) {
+        char out[4096];
+        int rc = in_child(ajm_registry_child, &mode, out, sizeof out);
+        if (mode == 4 && rc != 43)
+            fprintf(stderr, "unissued AJM ticket: %s\n", out);
+        CHECK_EQ(rc, mode == 4 ? 43 : 70);
+        if (mode != 4)
+            CHECK(strstr(out, "sceAjmBatchWait:"));
+    }
+}
+
 static int ajm_registry_case(int mode)
 {
+    if (mode >= 4)
+        return ajm_missing_ticket(mode);
     if (setenv("RELIFT_ORBIS_ASSUME", mode ? "sceAjmModuleRegister" : "sceAjmModuleRegisterOther", 1))
         return 81;
     uint64_t p = scratch();
