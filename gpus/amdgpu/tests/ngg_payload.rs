@@ -72,6 +72,10 @@ fn guarded_broadcast() -> Vec<u32> {
 #[test]
 fn ngg_payload_single_word() {
     let g = graph(&guarded_broadcast());
+    let program: Vec<_> = g.nodes.iter().map(|n| n.inst).collect();
+    use relift_gpu_amdgpu::lower::{Options, Stage, lower_ngg_window};
+    let err = lower_ngg_window(&program, &Options::graphics(Stage::Geometry, 4, 0)).unwrap_err();
+    assert!(err.to_string().contains(LAUNCH), "{err}");
     assert_eq!(analyze_ngg_paths(&g, 0), LAUNCH);
     let events = relift_gpu_amdgpu::lower::ngg_lds_payload(&g, 6).unwrap();
     assert_eq!(events.len(), 33);

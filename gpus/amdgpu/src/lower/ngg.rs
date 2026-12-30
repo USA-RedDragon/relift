@@ -82,6 +82,52 @@ impl Wave {
         Ok(())
     }
 
+    fn wave_allocation(&mut self, p: &[Inst], n: usize) -> Res<usize> {
+        let branch = &p[n];
+        let Some(join) = crate::cfg::Layout::new(p)
+            .and_then(|layout| layout.target(n))
+            .filter(|&j| n + 1 < j && j < p.len())
+        else {
+            return unsupported(branch, "NGG wave index SCC allocation target");
+        };
+        let arm = &p[n + 1..join];
+        if arm.iter().any(|i| i.encoding().name == "ENC_DS") {
+            let words: Vec<_> = p
+                .iter()
+                .flat_map(|i| i.raw[..i.words()].iter().copied())
+                .collect();
+            let Ok(graph) = crate::cfg::Graph::decode(Isa::Ps5, &words) else {
+                return unsupported(branch, "NGG wave index SCC guarded LDS graph");
+            };
+            return unsupported(branch, cull::refusal(&graph));
+        }
+        let before = self.scalar.clone();
+        for i in arm {
+            match i.name() {
+                "S_NOP" => (),
+                "S_LSHL_B32" | "S_OR_B32" if !self.allocated => self.scalar(i)?,
+                "S_SENDMSG"
+                    if !self.allocated
+                        && i.raw[0] & 0xffff == 9
+                        && self.scalar[124] == Value::Allocation =>
+                {
+                    self.allocated = true;
+                }
+                _ => return unsupported(i, "NGG wave index SCC allocation arm"),
+            }
+        }
+        if !self.allocated {
+            return unsupported(branch, "NGG wave index SCC missing allocation");
+        }
+        for (value, other) in self.scalar.iter_mut().zip(before) {
+            if *value != other {
+                *value = Value::Opaque;
+            }
+        }
+        self.wave_index_scc = false;
+        Ok(join)
+    }
+
     fn scalar(&mut self, i: &Inst) -> Res<()> {
         use Value::*;
         let word = i.raw[0];
@@ -426,6 +472,9 @@ pub(super) fn lower(
         }
         match i.name() {
             "S_INST_PREFETCH" | "S_NOP" | "S_WAITCNT" => (),
+            "S_CBRANCH_SCC1" if wave.wave_index_scc && !wave.allocated => {
+                skip = wave.wave_allocation(p, n)?;
+            }
             "S_SENDMSG"
                 if !wave.allocated
                     && i.raw[0] & 0xffff == 9

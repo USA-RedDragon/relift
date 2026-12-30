@@ -436,6 +436,29 @@ fn ngg_entry_exec_preserves_key() {
 }
 
 #[test]
+fn ngg_wave_allocation_preserves_key() {
+    let mut code = vec![0xbefe04c1, 0x7e0e027e];
+    code.extend(NGG);
+    code.extend([
+        0x7e140b07, 0x7e1802f2, 0xf80008cf, 0x0c0a0c0a, 0xf800020f, 0x0a0c0a0c, 0xbf810000,
+    ]);
+    let control = ngg_catalog(&code, 0, 0).unwrap();
+    for start in 4..=7 {
+        let mut guarded = code.clone();
+        guarded.splice(
+            2 + start..2 + start,
+            [0x93ebff03, 0x40018, 0xbf850008 - start as u32],
+        );
+        let catalog = ngg_catalog(&guarded, 0, 0).expect("wave zero allocates");
+        assert!(!catalog.entries.is_empty());
+        for (key, (_, spv)) in catalog.entries {
+            assert_eq!(key.code, guarded);
+            assert_eq!(spv, control.entries.values().next().unwrap().1);
+        }
+    }
+}
+
+#[test]
 fn ngg_wave_index_preserves_key() {
     let mut code = vec![0xbefe04c1, 0x93eaff03, 0x40018, 0x7e0e027e];
     code.extend(NGG);

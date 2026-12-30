@@ -1955,6 +1955,45 @@ fn ngg_entry_exec_exact_partial_triangle() {
 }
 
 #[test]
+fn ngg_wave_allocation_projection() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_passthrough};
+    let prefix = [0xbefe04c1, 0x9390ff03, 0x80008, 0x8713ff03, 255];
+    let suffix = [
+        0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1, 0x7e140b05, 0x7e1802f2,
+        0xf80000d4, 0x00080000, 0xf80008cf, 0x0c0a0c0a, 0xbf810000,
+    ];
+    let lower = |arm: &[u32]| {
+        let code = [&prefix[..], arm, &suffix].concat();
+        let program = Isa::Ps5.decode_all(&code).unwrap();
+        lower_ngg_passthrough(&program, &Options::graphics(Stage::Geometry, 0, 0))
+    };
+    let mut arm = [
+        0x93eaff03, 0x40018, 0xbf850003, 0x8f118c10, 0x887c1311, 0xbf900009,
+    ];
+    assert_eq!(lower(&arm).unwrap(), lower(&arm[3..]).unwrap());
+    for (at, bad) in [
+        (2, 0xbf840003),
+        (2, 0xbf850002),
+        (2, 0xbf850004),
+        (2, 0xbf85ffff),
+        (2, 0xbf857fff),
+        (3, 0x7e100280),
+        (4, 0x887c1011),
+        (5, 0xbf900002),
+    ] {
+        let mut altered = arm;
+        altered[at] = bad;
+        assert!(lower(&altered).is_err(), "accepted {bad:#x}");
+    }
+    arm[3] = 0x8f108c10;
+    arm[4] = 0x887c1310;
+    assert!(lower(&arm).is_err());
+    let lds = [0x93eaff03, 0x40018, 0xbf850002, 0xd8340000, 0x501];
+    let err = lower(&lds).unwrap_err();
+    assert!(err.to_string().contains("NGG LDS/repack unproved"), "{err}");
+}
+
+#[test]
 fn ngg_wave_index_projection() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_passthrough};
     let body = prog(&[
