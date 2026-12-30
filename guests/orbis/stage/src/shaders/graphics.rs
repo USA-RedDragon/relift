@@ -9,6 +9,7 @@ mod indirect;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
+mod quad_sampler;
 mod snapshot;
 mod tables;
 mod vertex;
@@ -1029,6 +1030,7 @@ impl Catalog {
                 None
             };
             let (mode, requirements, spv, plan) = if snapshot {
+                let program = quad_sampler::fold(&program, inputs, options.wave64)?;
                 let plan = snapshot::prove_discard(&program, users, options.wave64)?;
                 let mut channels = [0; 4];
                 let input = if center_snapshot {

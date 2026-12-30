@@ -2684,3 +2684,5 @@ TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
     CHECK_EQ(s.dispatch.opcode, RL_PM4_DISPATCH_INDIRECT);
     rl_orbis_pm4_free(p);
 }
+
+#include "pixel_discard_quadsampler_test.inc"

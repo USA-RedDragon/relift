@@ -277,6 +277,72 @@ fn exact_discard_links_mixed_mrt_exports() {
     assert!(text.contains(".shader_mask = 31u"));
 }
 
+pub(super) const ZERO_QUAD: [u32; 34] = [
+    0xbefc0302, 0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,
+    0xc8200000, 0xc8210001, 0xd5480006, 0x02051105, 0x7d840cf9, 0x06868e81, 0x7e0c02f2, 0xbeea2d0e,
+    0x8f6a8c6a, 0x881b6a1b, 0x100804ff, 0x3e000000, 0x7e0a02f0, 0xbefe040c, 0x7c2204ff, 0x41880000,
+    0xbf880006, 0xf0800f09, 0x00c40804, 0xbf8c3f70, 0xf800180f, 0x0b0a0908, 0xbf810000, 0xf8001890,
+    0, 0xbf810000,
+];
+
+#[test]
+fn discard_zero_quad_sampler() {
+    let mut words = ZERO_QUAD;
+    let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 1];
+    let rows = catalog_inputs(&words, 9, fields).expect("single-sample quad OR");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
+    let mut kills = 0;
+    let mut merges = Vec::new();
+    let mut samples = 0;
+    let mut k = 5;
+    while k < spv.len() {
+        match spv[k] as u16 {
+            247 => merges.push(spv[k + 1]),
+            248 if merges.last() == Some(&spv[k + 1]) => {
+                merges.pop();
+            }
+            87 => {
+                assert!(merges.is_empty());
+                samples += 1;
+            }
+            252 => {
+                assert_eq!(samples, 1);
+                kills += 1;
+            }
+            _ => {}
+        }
+        k += (spv[k] >> 16) as usize;
+    }
+    assert_eq!((samples, kills), (1, 1));
+    for (word, value) in [
+        (11, 0x02051104),
+        (14, 0xbe8e0380),
+        (13, 0x06868e80),
+        (15, 0xbeea2d0c),
+        (16, 0x8f6a8b6a),
+        (17, 0x881a6a1a),
+    ] {
+        let old = words[word];
+        words[word] = value;
+        let reason = catalog_inputs(&words, 9, fields).err().unwrap();
+        assert!(reason.contains("quad sampler"), "{word}: {reason}");
+        words[word] = old;
+    }
+    let mut reused = words.to_vec();
+    reused.insert(12, 0x7e0c0281);
+    assert!(
+        catalog_inputs(&reused, 9, fields)
+            .err()
+            .unwrap()
+            .contains("quad sampler")
+    );
+    words[12] = 0x7d840c81;
+    words[13] = 0xbf800000;
+    words[15] = 0xbeea2d6a;
+    catalog_inputs(&words, 9, fields).expect("plain VCC quad mask");
+}
+
 #[test]
 fn exact_discard_snapshot_center_inputs() {
     let mut words = [

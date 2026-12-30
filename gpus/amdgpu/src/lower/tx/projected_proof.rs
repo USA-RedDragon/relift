@@ -89,6 +89,7 @@ pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
         return true;
     }
     if !(is_vector(i) && !cross_lane(i)
+        || i.name() == "S_AND_B64" && i.raw[0] & 0xffff == 0x8080
         || matches!(
             i.name(),
             "S_MOV_B32"

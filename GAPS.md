@@ -2527,6 +2527,10 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ## 2. CPU and GPU translators
 
+### PS5 discard snapshots: nonzero quad sampler masks
+
+- `guests/orbis/stage/src/shaders/graphics/quad_sampler.rs` only folds a word-three OR when the comparison against one uses the single-sample ANCILLARY bit 8. The original descriptor then stays intact. RDNA 2 §8.2 lists border fields at 107:96 and 127:126 but does not define 123:108. Do not treat other masks as inert. Measure their effect with a changed-LOD control and partial quads before extending the translation.
+
 ### PS5 discard snapshots: remaining launch inputs
 
 - `gpus/amdgpu/src/lower/tx/discard.rs` reserves Z, W and front-face slots but refuses live reads. Only the single-sample ANCILLARY bit-8 unsigned extract is proven; do not assume zero for other bits. Check layer, viewport and multisample routing against hardware before widening this proof.

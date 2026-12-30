@@ -289,6 +289,18 @@ fn prove_impl(
                 }
                 state.write(dst, n)?.copy_from_slice(&moved[..n as usize]);
             }
+            "S_AND_B64" if discard && a == 128 && b == 128 => {
+                state.write(dst, 2)?.fill(Source::default());
+                condition = None;
+            }
+            "S_OR_B32" if discard && b == 128 && dst % 4 == 3 && a % 4 == 3 => {
+                let source = state.read(a)?;
+                if source.site == 0 || source.shift != 0 {
+                    return Err("quad sampler descriptor source".into());
+                }
+                state.write(dst, 1)?[0] = source;
+                condition = None;
+            }
             "S_LSHL_B32" if (128..160).contains(&b) => {
                 let mut src = state.read(a).map_err(|e| format!("{e} shift"))?;
                 if src.shift != 0 {
