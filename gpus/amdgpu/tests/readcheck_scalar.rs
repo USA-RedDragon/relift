@@ -116,3 +116,90 @@ fn checked_scalar_rejections() {
     let words = [&LOAD[..2], &[0xbe84_0481, LOAD[2]], &END].concat();
     assert!(compile(&words, true).unwrap_err().contains("pending"));
 }
+
+#[test]
+fn checked_exec() {
+    scalar("exec", &[0xbf06_8304, 0xbe86_047e, 0xbefe_0406]);
+}
+
+#[test]
+fn checked_whole() {
+    for (name, wide, save, whole, restore) in [
+        ("whole64", true, 0xbe86_047e, 0xbefe_0a7e, 0xbefe_0406),
+        ("whole32", false, 0xbe86_037e, 0xbefe_097e, 0xbefe_0306),
+    ] {
+        let words = [
+            &[save, whole][..],
+            &LOAD,
+            &[0x8508_8004, restore, 0xbf06_8308],
+            &END,
+        ]
+        .concat();
+        capture(name, &words, wide);
+        let guarded = [
+            &[
+                0x7c22_04ff,
+                1f32.to_bits(),
+                0xbf88_0000 | words.len() as u32,
+            ][..],
+            &words,
+            &[0xf800_1890, 0, 0xbf81_0000],
+        ]
+        .concat();
+        capture(&format!("{name}_partial"), &guarded, wide);
+        let mut retired = guarded;
+        retired[1] = 8f32.to_bits();
+        capture(&format!("{name}_retired"), &retired, wide);
+    }
+}
+
+#[test]
+fn checked_coverage_rejections() {
+    let save = 0xbe86_047e;
+    let whole = 0xbefe_0a7e;
+    let restore = 0xbefe_0406;
+    for (body, reason) in [
+        (&[save, whole][..], "WQM export"),
+        (&[whole, save, restore], "save inside WQM"),
+        (&[save, whole, 0xbe87_0380, restore], "undefined saved mask"),
+        (&[save, whole, 0xbe86_0480, restore], "undefined saved mask"),
+        (&[0xbf85_0001, save, whole, restore], "undefined saved mask"),
+        (&[save, 0xbefe_097e, restore], "WQM width"),
+        (&[save, 0xbefe_0a06, restore], "WQM source"),
+        (&[save, 0xbefe_0481], "EXEC source"),
+        (
+            &[save, 0x8708_8106, restore],
+            "undefined or wave-dependent operand",
+        ),
+        (&[save, 0xbf85_0001, whole, restore], "WQM join"),
+    ] {
+        let words = [LOAD.as_slice(), &[0xbf06_8304], body, &END].concat();
+        let err = compile(&words, true).unwrap_err();
+        assert!(err.contains(reason), "{reason}: {err}");
+    }
+}
+
+#[test]
+fn checked_peer_rejections() {
+    for (words, reason) in [
+        (&[0x7e04_02fa, 0xff00_b102][..], "DPP"),
+        (&[0xf180_0f00, 0x0062_0a14], "IMAGE_GET_LOD"),
+        (&[0xf080_0f09, 0x0040_0800], "IMAGE_SAMPLE"),
+        (&[0x7e14_0502], "V_READFIRSTLANE_B32"),
+        (&[0xd760_000a, 0x0000_0902], "V_READLANE_B32"),
+        (&[0xe070_0010, 0x1402_0a14], "BUFFER_STORE_DWORD"),
+        (&[0xf020_0f00, 0x0002_0a14], "IMAGE_STORE"),
+        (&[0xf800_000f, 0x0202_0202], "early EXP"),
+    ] {
+        let body = [
+            LOAD.as_slice(),
+            &[0xbe86_047e, 0xbefe_0a7e],
+            words,
+            &[0xbefe_0406],
+            &END,
+        ]
+        .concat();
+        let err = compile(&body, true).unwrap_err();
+        assert!(err.contains(reason), "{reason}: {err}");
+    }
+}

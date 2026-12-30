@@ -46,6 +46,7 @@ struct Facts {
     launch_primitive: bool,
     primitive: bool,
     full: bool,
+    whole: bool,
     scc: bool,
     exported: bool,
 }
@@ -54,6 +55,9 @@ impl Facts {
     fn join(mut self, other: Self) -> Res<Self> {
         if self.exported != other.exported {
             return Err(stop("incompatible export paths"));
+        }
+        if self.whole != other.whole {
+            return Err(stop("checked WQM join"));
         }
         self.pending |= other.pending;
         self.vm.join(other.vm);
@@ -249,6 +253,29 @@ impl Facts {
             self.coverage &= !width.clobbered(written);
             self.scc = false;
             return Ok(());
+        }
+        if checked {
+            use super::readcheck::coverage::{Effect, effect};
+            match effect(i) {
+                Some(Effect::Save(dst)) => {
+                    if self.whole {
+                        return Err(stop("checked EXEC save inside WQM"));
+                    }
+                    return self.copy_mask(dst, 126, options, false);
+                }
+                Some(Effect::Restore(src)) => {
+                    self.whole = false;
+                    return self.copy_mask(126, src, options, false);
+                }
+                Some(Effect::Whole) => {
+                    self.whole = true;
+                    self.scc = true;
+                    return Ok(());
+                }
+                Some(Effect::Identity) => return Ok(()),
+                None if name == "EXP" && self.whole => return Err(stop("checked WQM export")),
+                None => (),
+            }
         }
         if (options.combined_sampler || checked)
             && let Some(data) = super::scalar::decode(i)
@@ -735,6 +762,7 @@ fn prove_inner(
         launch_primitive: true,
         primitive: false,
         full: true,
+        whole: false,
         scc: false,
         exported: false,
     });

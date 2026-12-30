@@ -445,6 +445,7 @@ fn lower_with_slots(
         _ => None,
     };
     let schedule = Schedule {
+        peer_free: matches!(route, Route::Checked(_)),
         checked,
         graph: &graph,
         plan: &plan,
@@ -462,6 +463,7 @@ fn lower_with_slots(
 }
 
 struct Schedule<'a> {
+    peer_free: bool,
     checked: Option<readcheck::View<'a>>,
     graph: &'a Graph,
     plan: &'a Plan,
@@ -545,6 +547,9 @@ impl Schedule<'_> {
                                     "EXP" => proof.guard_export(t, n)?,
                                     _ => (),
                                 }
+                            }
+                            if self.peer_free && readcheck::coverage::project(t, &node.inst) {
+                                continue;
                             }
                             if let Some(view) = &self.checked
                                 && view.issue(t, n)

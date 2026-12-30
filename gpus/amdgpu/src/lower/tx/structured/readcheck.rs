@@ -4,6 +4,7 @@ use super::super::{
 };
 use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
+pub(super) mod coverage;
 mod scalar;
 
 /// In program order, not visit order. Root names the low USER_SGPR of
@@ -52,6 +53,7 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
         _ => (words, None),
     };
     let graph = Graph::decode(Isa::Ps5, body).map_err(|_| stop("checked control"))?;
+    coverage::screen(&graph)?;
     let mut proof = Proof {
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
@@ -68,6 +70,9 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
                 "S_MOV_B32" if w == 0xbefc_0300 | options.user_sgprs => (),
                 "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_BRANCH" | "S_NOP" | "S_WAITCNT"
                 | "S_ENDPGM" | "S_INST_PREFETCH" => (),
+                _ if let Some(op) = coverage::effect(i) => {
+                    written |= coverage::writes(i, op, options.wave64)?;
+                }
                 name if name.starts_with("S_") => written |= scalar::writes(i)?,
                 "EXP" if n + 2 == graph.nodes.len() && i.field("TGT") == Some(0) => (),
                 name if name.starts_with("V_") && !name.starts_with("V_CMPX") => (),
