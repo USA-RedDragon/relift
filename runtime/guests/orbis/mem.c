@@ -2891,7 +2891,26 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
 static uint64_t ps_serial;
 static _Thread_local uint64_t ps_epoch;
 
-const char *rl_ps_refill_lock(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+static const char *ps_open_locked(rl_ps_refill *r)
+{
+    uint64_t target = r->target, bytes = r->target_bytes;
+    const direct_view *v = direct_view_at(target);
+    if (!bytes || !v || !v->gpu_only || v->alloc->amm_owned || !v->alloc->lifetime ||
+        bytes > v->span.end - target || v->offset > v->alloc->size || v->size > v->alloc->size - v->offset)
+        return "PS retry target";
+    if (g_pixel_topology == UINT64_MAX)
+        return "PS retry writers";
+    if (ps_serial == UINT64_MAX)
+        return "PS retry epoch exhausted";
+    r->epoch = ps_epoch = ++ps_serial;
+    r->target_lifetime = v->alloc->lifetime;
+    r->target_offset = v->offset + (target - v->addr);
+    r->topology = g_pixel_topology;
+    r->map = g_versions_map;
+    return NULL;
+}
+
+const char *rl_ps_refill_begin(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
                               unsigned count, uint64_t target, uint64_t bytes)
 {
     if (ownership != RL_PS_ISOLATED_FIXTURE)
@@ -2900,31 +2919,31 @@ const char *rl_ps_refill_lock(rl_ps_refill *r, rl_ps_ownership ownership, const 
         return "PS retry sites";
     if (ps_epoch)
         return "PS retry nested";
-    pthread_mutex_lock(&g_lock);
-    const direct_view *v = direct_view_at(target);
-    if (!bytes || !v || !v->gpu_only || v->alloc->amm_owned || !v->alloc->lifetime ||
-        bytes > v->span.end - target || v->offset > v->alloc->size || v->size > v->alloc->size - v->offset) {
-        pthread_mutex_unlock(&g_lock);
-        return "PS retry target";
-    }
-    if (ps_serial == UINT64_MAX) {
-        pthread_mutex_unlock(&g_lock);
-        return "PS retry epoch exhausted";
-    }
-    ps_epoch = ++ps_serial;
-    *r = (rl_ps_refill){ .epoch = ps_epoch, .target_lifetime = v->alloc->lifetime,
-                         .target_offset = v->offset + (target - v->addr), .target_bytes = bytes,
-                         .site_count = count };
+    if (!rl_ps_versions_lock())
+        return "PS retry writers";
+    *r = (rl_ps_refill){ .target = target, .target_bytes = bytes, .site_count = count };
     memcpy(r->sites, sites, count * sizeof *sites);
-    return NULL;
+    const char *reason = ps_open_locked(r);
+    rl_ps_versions_unlock();
+    return reason;
 }
 
-void rl_ps_refill_unlock(void)
+void rl_ps_refill_end(void)
 {
-    if (ps_epoch) {
-        ps_epoch = 0;
-        pthread_mutex_unlock(&g_lock);
+    ps_epoch = 0;
+}
+
+static bool ps_current_locked(const rl_ps_refill *r)
+{
+    if (r->topology != g_pixel_topology || r->map != __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
+        return false;
+    for (unsigned i = 0; i < r->count; ++i) {
+        const rl_ps_entry *entry = &r->entries[i];
+        const rl_ps_site *s = &r->sites[entry->site];
+        if (!rl_ps_read_match_locked(s->base + s->offset, entry->span.bytes, entry->token))
+            return false;
     }
+    return true;
 }
 
 static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
@@ -2969,6 +2988,9 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
             return "PS retry writers";
         at = b.addr + b.size;
     }
+    entry.token = rl_ps_read_record_locked(va, bytes);
+    if (!entry.token)
+        return "PS retry writers";
     if (!direct_gpu_copy(direct_view_at(va)->alloc, span->offset, (uint8_t *)entry.data, NULL, bytes))
         return "PS read copy failed";
     r->entries[r->count++] = entry;
@@ -2976,7 +2998,7 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
     return NULL;
 }
 
-rl_ps_action rl_ps_refill_step_locked(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal)
+rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal)
 {
     static const rl_ps_request empty;
     if (r->stop)
@@ -2991,18 +3013,33 @@ rl_ps_action rl_ps_refill_step_locked(rl_ps_refill *r, const rl_ps_request *q, c
         r->stop = "PS read shader fault";
     else if (!q)
         r->stop = "PS retry missing request";
-    else if (!memcmp(q, &empty, sizeof empty)) {
-        r->complete = true;
-        return RL_PS_COMPLETE;
-    } else if (q->claimed != 1)
+    else if (memcmp(q, &empty, sizeof empty) && q->claimed != 1)
         r->stop = "PS retry malformed";
-    else if ((((uint64_t)q->epoch_hi << 32) | q->epoch_lo) != r->epoch || q->attempt != r->count)
+    else if (q->claimed && ((((uint64_t)q->epoch_hi << 32) | q->epoch_lo) != r->epoch || q->attempt != r->count))
         r->stop = "PS retry stale";
-    else if (q->kind != RL_PS_NEED_BYTES)
+    else if (q->claimed && q->kind != RL_PS_NEED_BYTES)
         r->stop = q->kind == RL_PS_NEED_DESCRIPTOR ? "PS retry descriptor unsupported" : "PS retry kind";
-    else
+    if (r->stop)
+        return RL_PS_STOP;
+    for (unsigned i = 0; i < r->count; ++i)
+        if (!r->entries[i].token) {
+            r->stop = "PS retry writers";
+            return RL_PS_STOP;
+        }
+    if (!rl_ps_versions_lock()) {
+        r->stop = "PS retry writers";
+        return RL_PS_STOP;
+    }
+    if (!ps_current_locked(r))
+        r->stop = "PS retry version changed";
+    else if (q->claimed) {
         r->stop = ps_copy_locked(r, q);
-    return r->stop ? RL_PS_STOP : RL_PS_REPEAT;
+        if (!r->stop && !ps_current_locked(r))
+            r->stop = "PS retry version changed";
+    } else
+        r->complete = true;
+    rl_ps_versions_unlock();
+    return r->stop ? RL_PS_STOP : r->complete ? RL_PS_COMPLETE : RL_PS_REPEAT;
 }
 
 static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src)

@@ -26,11 +26,12 @@ typedef struct rl_ps_site {
 
 typedef struct rl_ps_entry {
     rl_orbis_ps_read_span span;
+    uint64_t token;
     uint32_t site, data[RL_PS_WORD_LIMIT];
 } rl_ps_entry;
 
 typedef struct rl_ps_refill {
-    uint64_t epoch, target_lifetime, target_offset, target_bytes;
+    uint64_t epoch, topology, map, target, target_lifetime, target_offset, target_bytes;
     unsigned site_count, count, bytes;
     bool complete;
     const char *stop;
@@ -39,16 +40,17 @@ typedef struct rl_ps_refill {
 } rl_ps_refill;
 
 /** @brief Synthetic isolated fixtures only. No live writer or target ownership proof exists.
- * Success holds the VM mutex across attempts. Do not reenter the VM, wait on guest work,
- * cancel or invoke callbacks. Keep the host state private and release on every exit.
+ * Keep command and state private to this thread, modes stable, and end on every exit.
+ * Begin and step return unlocked. Only use entries for the immediate private attempt;
+ * fence it before stepping again. The target is an exclusion, never read or written.
  */
-const char *rl_ps_refill_lock(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+const char *rl_ps_refill_begin(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
                               unsigned count, uint64_t target, uint64_t bytes);
-void rl_ps_refill_unlock(void);
+void rl_ps_refill_end(void);
 
 /** @brief Consume one fenced, immutable readback. NULL means unavailable, not zero.
  * Terminal is PS ABI word 33. COMPLETE ends private resolution, never grants publication.
  */
-rl_ps_action rl_ps_refill_step_locked(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal);
+rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal);
 
 #endif
