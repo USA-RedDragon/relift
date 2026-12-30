@@ -1617,6 +1617,11 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
             return rl_guest_fatal(c, "orbis-syscall", "%s", stop);
         break;
     }
+    case 247:
+        if (!rl_orbis_ps5_space())
+            goto unsupported;
+        result = rl_orbis_sys_clock_getcpuclockid2(&k);
+        break;
     case 232: result = rl_orbis_sys_clock(&k, false); break;
     case 234: result = rl_orbis_sys_clock(&k, true); break;
     case 83: case 86: case 235: case 236: case 237: case 238: case 239: {

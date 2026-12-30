@@ -143,6 +143,7 @@ int rl_orbis_thread_sched_set(uint64_t handle, uint32_t policy, int32_t priority
 int rl_orbis_thread_sched_setaffinity(uint64_t handle, uint64_t mask);
 /** @brief Copies a live thread's guest name to addr. */
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
+int64_t rl_orbis_sys_clock_getcpuclockid2(rl_orbis_call *k);
 int64_t rl_orbis_sys_clock(rl_orbis_call *k, bool resolution);
 int64_t rl_orbis_nanosleep_request(rl_orbis_call *k, const int64_t req[2]);
 int64_t rl_orbis_sys_nanosleep(rl_orbis_call *k);

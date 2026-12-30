@@ -20681,6 +20681,49 @@ static void raw_nanosleep_contract(bool ps5)
     CHECK_EQ(g_c->r[RL_X64_RAX], RL_ORBIS_EFAULT);
 }
 
+TEST(orbis_ps5_cpu_clock_ids)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch(), out = p + 1, ts = p + 32;
+    const uint64_t guard = UINT64_C(0xabcdef000000005a);
+    CHECK(rl_orbis_write(p, &guard, sizeof guard));
+    CHECK(raw_io_result(247, 0, 0, out, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), guard | UINT64_C(0xc000000100));
+    CHECK(raw_io_result(232, UINT32_C(0xc0000001), ts, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(ts + 8) % 1000, 0);
+    CHECK(raw_io_result(247, 1, 0, out, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), guard | UINT64_C(0xc000000100));
+    CHECK(raw_io_result(247, 0, 1, out, 0, 0));
+    CHECK_EQ(raw_thr_self(p + 16), RL_OK);
+    const uint64_t tid = rl_orbis_ld64(p + 16);
+    const uint64_t thread_clock = UINT32_C(0x80000000) | tid;
+    CHECK_EQ(rl_orbis_ld64(p), guard | (thread_clock << 8));
+    CHECK(raw_io_result(232, thread_clock, ts, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(ts + 8) % 1000, 0);
+    CHECK(raw_io_result(247, tid, 1, out, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), guard | (thread_clock << 8));
+    CHECK(raw_io_result(247, UINT64_C(0x100000002), UINT64_C(0x100000001), out, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), guard | UINT64_C(0x8000000200));
+    CHECK(raw_io_result(232, UINT32_C(0x80000002), ts, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(232, UINT32_C(0xc0000002), ts, 0, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(234, UINT32_C(0x80000002), ts, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(ts), 0);
+    CHECK_EQ(rl_orbis_ld64(ts + 8), 1000);
+    CHECK(raw_io_result(247, UINT64_C(0x100000000), 1, out, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), guard | UINT64_C(0x8000000000));
+    CHECK(raw_io_result(247, UINT64_MAX, 1, out, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(p), guard | UINT64_C(0xffffffff00));
+    CHECK(raw_io_result(247, 2, 0, out, 0, -RL_ORBIS_ESRCH));
+    CHECK(raw_io_result(247, tid, 0, 0, 0, -RL_ORBIS_ESRCH));
+    CHECK(raw_io_result(247, 0, 2, out, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(247, 2, UINT32_MAX, CODE, 0, -RL_ORBIS_EINVAL));
+    CHECK(raw_io_result(247, 0, 0, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(247, 1, 0, CODE, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(247, 0, 1, UINT64_MAX - 1, 0, -RL_ORBIS_EFAULT));
+    CHECK_EQ(rl_orbis_ld64(p), guard | UINT64_C(0xffffffff00));
+}
+
 TEST(orbis_ps5_raw_clock_gettime) { raw_clock_contract(true); }
 TEST(orbis_ps4_raw_clock_gettime) { raw_clock_contract(false); }
 TEST(orbis_ps5_raw_clock_getres) { raw_clock_getres_contract(true); }

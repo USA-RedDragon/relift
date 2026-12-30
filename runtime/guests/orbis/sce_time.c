@@ -431,11 +431,49 @@ static bool clock_sample(guest_clock clock, bool resolution, struct timespec *ts
 }
 #endif
 
+#define CPU_CLOCK_TAG UINT32_C(0x80000000)
+#define PROCESS_CLOCK_TAG UINT32_C(0x40000000)
+
+int64_t rl_orbis_sys_clock_getcpuclockid2(rl_orbis_call *k)
+{
+    uint32_t id = (uint32_t)k->a[0];
+    switch ((uint32_t)k->a[1]) {
+    case 0:
+        if (k->a[0] && id != RL_ORBIS_PROC_PID)
+            return -RL_ORBIS_ESRCH;
+        id = PROCESS_CLOCK_TAG | RL_ORBIS_PROC_PID;
+        break;
+    case 1:
+        if (!k->a[0])
+            id = (uint32_t)h_scePthreadGetthreadid(k);
+        break;
+    default: return -RL_ORBIS_EINVAL;
+    }
+    id |= CPU_CLOCK_TAG;
+    const uint64_t out = k->a[2];
+    return out && rl_orbis_guest_accessible(out, sizeof id, RL_VM_W) && rl_orbis_write(out, &id, sizeof id) ? 0 : -RL_ORBIS_EFAULT;
+}
+
 static int clock_time(rl_orbis_call *k, const char *name, bool resolution)
 {
     uint32_t id = (uint32_t)k->a[0];
     guest_clock clock = id < sizeof clock_ids / sizeof clock_ids[0] ? clock_ids[id] : CLOCK_UNSUPPORTED;
     bool ps5 = rl_orbis_ps5_space();
+    if (ps5 && (id & CPU_CLOCK_TAG)) {
+        const uint32_t target = id & ~(CPU_CLOCK_TAG | PROCESS_CLOCK_TAG);
+        if (id & PROCESS_CLOCK_TAG) {
+            if (!resolution && target != RL_ORBIS_PROC_PID && !(target > 99999 && rl_orbis_guest_thread_live(target)))
+                return RL_ORBIS_EINVAL;
+            clock = CLOCK_PROCESS_MICRO;
+        } else {
+            if (!resolution && target != h_scePthreadGetthreadid(k)) {
+                if (!rl_orbis_guest_thread_live(target))
+                    return RL_ORBIS_EINVAL;
+                rl_orbis_stop_import_args(k->a, "orbis-time", name, "peer thread CPU accounting unavailable");
+            }
+            clock = CLOCK_THREAD_TOTAL;
+        }
+    }
     if (ps5 && id == 15)
         clock = CLOCK_PROCESS_ELAPSED;
     if (ps5 && id == 21)
