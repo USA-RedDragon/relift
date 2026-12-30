@@ -65,7 +65,7 @@ impl Tx {
         self.sel(an, a, result)
     }
 
-    pub(super) fn pixel_mix(&mut self, i: &Inst) -> Res<()> {
+    pub(in crate::lower) fn pixel_mix(&mut self, i: &Inst) -> Res<()> {
         let Some(sources) = ps5_pixel_mix_sources(i) else {
             return unsupported(i, "pixel MIX sources or modifiers");
         };

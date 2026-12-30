@@ -86,6 +86,11 @@ pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
         (reg..(reg + words).min(VCC + 2)).any(|r| pending & (1 << r) != 0)
     };
     let enc = i.encoding().name;
+    if matches!(i.name(), "S_CSELECT_B64" | "S_ANDN2_B64") {
+        return ["SSRC0", "SSRC1", "SDST"]
+            .into_iter()
+            .all(|f| i.field(f).is_some_and(|r| !overlaps(r as usize, 2)));
+    }
     if enc.contains("VINTRP") {
         return true;
     }

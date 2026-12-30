@@ -1733,7 +1733,9 @@ impl Tx {
             && self.dx10_clamp.is_some();
         let pixel_sdwa = pixel_clamp
             && (super::ps5_pixel_sdwa_clamp(i)
-                || self.projected_masks && self.planes && super::tx::discard::lod_sub(i));
+                || self.projected_masks
+                    && self.planes
+                    && (super::tx::discard::lod_sub(i) || super::tx::discard::clamped_vcc_sub(i)));
         let sdwa_double = i.isa == crate::Isa::Ps5
             && (self.stage == super::Stage::Compute || self.wide_snapshot.is_some())
             && self.flush

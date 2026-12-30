@@ -1892,15 +1892,20 @@ impl Catalog {
                     None => snapshot::prove_discard(&program, users, options.wave64)?,
                 };
                 let mut channels = [0; 4];
+                let packed = pixel::buffered::packed_inputs(&program)?;
                 let input = if center_snapshot {
                     let mut flags = 256 | (declared << 19);
                     let mut last = 0;
-                    for i in program
-                        .iter()
-                        .filter(|i| matches!(i.name(), "V_INTERP_P2_F32" | "V_INTERP_MOV_F32"))
-                    {
-                        let attr = i.raw[0] >> 10 & 63;
-                        let chan = i.raw[0] >> 8 & 3;
+                    for i in program.iter() {
+                        let (attr, chan) = match i.name() {
+                            "V_INTERP_P2_F32" | "V_INTERP_MOV_F32" => {
+                                (i.raw[0] >> 10 & 63, i.raw[0] >> 8 & 3)
+                            }
+                            "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16" => {
+                                (i.raw[1] & 63, i.raw[1] >> 6 & 3)
+                            }
+                            _ => continue,
+                        };
                         if attr >= declared {
                             return Err("pixel discard snapshot interpolation count".into());
                         }
@@ -1932,6 +1937,19 @@ impl Catalog {
                 let spv =
                     relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&program, &options)
                         .map_err(|e| e.to_string())?;
+                if packed != 0 {
+                    if plan.flat_params & 3 != 0 {
+                        return Err(
+                            "pixel discard FP16 requires perspective PARAM0 and PARAM1".into()
+                        );
+                    }
+                    if !(3..=8).contains(&declared)
+                        || dense_parameters(&channels, declared).is_none()
+                    {
+                        return Err("pixel discard FP16 needs dense extra parameters".into());
+                    }
+                    self.packed_inputs.insert(code.clone(), packed);
+                }
                 if center_snapshot {
                     self.arithmetic_channels.insert(code.clone(), channels);
                 }

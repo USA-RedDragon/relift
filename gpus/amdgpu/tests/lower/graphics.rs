@@ -1064,6 +1064,35 @@ fn ps5_discard_snapshot_center_inputs() {
 }
 
 #[test]
+fn ps5_discard_snapshot_sdwa_add_modes() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
+
+    let words = [
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0x060e04f9,
+        0x06862604, 0x7e1202ff, 0x38003400, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf8001c0f,
+        0xffff0907, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let mut o = Options::graphics(Stage::Pixel, 2, 0x2b02);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.color_format = 4;
+    o.dx10_clamp = None;
+    let err = lower_pixel_discard_snapshot(&p, &o).unwrap_err();
+    assert!(err.to_string().contains("CLAMP/OMOD"), "{err}");
+    for clamp in [false, true] {
+        o.dx10_clamp = Some(clamp);
+        spirv_val(&lower_pixel_discard_snapshot(&p, &o).unwrap());
+    }
+    o.ieee = true;
+    assert!(lower_pixel_discard_snapshot(&p, &o).is_err());
+    o.ieee = false;
+    o.float_mode = 0xf0;
+    assert!(lower_pixel_discard_snapshot(&p, &o).is_err());
+}
+
+#[test]
 fn ps5_discard_snapshot_single_color() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
 
@@ -1080,6 +1109,12 @@ fn ps5_discard_snapshot_single_color() {
         o.color_format = format;
         lower_pixel_discard_snapshot(&Isa::Ps5.decode_all(code).unwrap(), &o)
     };
+    let mut join = words.to_vec();
+    join.splice(9..9, [0x876a8104, 0xbf840001, 0x816b8204, 0x996a6a6b]);
+    let why = lower(&join, 4).unwrap_err().to_string();
+    assert!(why.contains("observable wave mask"), "{why}");
+    join.insert(9, 0x816b8104);
+    spirv_val(&lower(&join, 4).expect("both paths define VCC high"));
     let spv = lower(&words, 4).expect("packed discard snapshot");
     spirv_val(&spv);
     assert!(spv[5..].contains(&0x0001_00fc));

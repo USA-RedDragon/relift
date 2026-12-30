@@ -1314,6 +1314,192 @@ pub(super) const ZERO_QUAD: [u32; 34] = [
 ];
 
 #[test]
+fn discard_half_after_kill() {
+    let mut words = ZERO_QUAD.to_vec();
+    words[0] = 0xbefc0308;
+    words[6] = 0xbe86047e;
+    words.splice(8..8, [0xc81c0400, 0xc81d0401]);
+    words.splice(
+        23..27,
+        [0x7c0804ff, 0x41880000, 0x8a866a06, 0xbf840010, 0xbefe0a06],
+    );
+    words.splice(
+        31..31,
+        [
+            0xd742000d, 0x00020002, 0xd75a400c, 0x04360202, 0xd742000d, 0x00020102, 0xd75a000c,
+            0x04360302, 0xbefe0406,
+        ],
+    );
+    words[41] = 0x0b0a090c;
+    let build = |w: &[u32], mode| catalog_inputs(w, 9, [0x2b02, 0x2b02, 8, mode, 0, 3]);
+    let rows = build(&words, 0x2c0000).expect("post-kill packed center");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [0x111, 0, 0, 0]);
+    assert_eq!(rows.packed_inputs[&key.code], 0x30);
+    assert_ne!(key.mode & (1 << 21), 0);
+    assert_eq!(key.requirements >> 24 & 31, 2);
+    assert!(spv.contains(&0x100fc));
+    assert!(spv.windows(2).any(|w| w == [0x20011, 5284]));
+    let mut clamped = words.clone();
+    clamped[26] += 5;
+    clamped.splice(
+        31..31,
+        [0xf4201a80, 0xfa000000, 0xbf8cc07f, 0x081c08f9, 0x0686266a],
+    );
+    let buffered = |w: &[u32]| build(w, 0x2c0000);
+    let refuses = |w: &[u32], reason: &str| {
+        let why = buffered(w).err().expect("invalid discard buffer use");
+        assert!(why.contains(reason), "expected {reason}: {why}");
+    };
+    let projection = "conditional scalar or coverage dependencies";
+    buffered(&clamped).expect("waited VCC_LO as clamped subtraction data");
+    let mut conflict = clamped.clone();
+    conflict[31] = 0xf4201a82;
+    refuses(&conflict, "unavailable scalar S_BUFFER_LOAD_DWORD root");
+    let mut pack = clamped.clone();
+    pack[26] += 2;
+    pack.insert(34, 0x996a6a6b);
+    pack.insert(31, 0x816b8100);
+    buffered(&pack).expect("low load preserves ready high data");
+    for (at, value, reason) in [
+        (31, 0xbf800000, projection),
+        (31, 0x7c040902, projection),
+        (34, 0xbf8cc17f, "pixel snapshot pending overwrite"),
+    ] {
+        let mut bad = pack.clone();
+        bad[at] = value;
+        refuses(&bad, reason);
+    }
+    let mut high_load = pack.clone();
+    high_load[32] = 0xf4201ac0;
+    refuses(&high_load, "snapshot scalar destination");
+    high_load[34] = 0xbf8cc17f;
+    refuses(&high_load, "pixel snapshot incomplete");
+    let mut overwritten = pack.clone();
+    overwritten[26] += 1;
+    overwritten.insert(32, 0x7c040902);
+    refuses(&overwritten, projection);
+    let mut add = clamped.clone();
+    add[34] = 0x061c08f9;
+    buffered(&add).expect("waited VCC_LO as clamped addition data");
+    for input in [&add, &clamped] {
+        let mut late = input.clone();
+        late[33..36].rotate_left(1);
+        refuses(&late, "snapshot scalar wait");
+        for operand in [0x0686266b, 0x0685266a] {
+            let mut bad = input.clone();
+            bad[35] = operand;
+            refuses(&bad, projection);
+        }
+    }
+    for modifier in [0, 2, 3, 4, 5, 6, 7] {
+        let mut bad = clamped.clone();
+        bad[35] = 0x0686066a | modifier << 13;
+        refuses(&bad, projection);
+    }
+    let mut pending = words.clone();
+    pending[26] += 1;
+    pending.insert(28, 0xbf8cc07f);
+    pending.splice(25..25, [0xf4080800, 0xfa000040]);
+    build(&pending, 0x2c0000).expect("pending scalar across terminal SCC0");
+    pending[27] = 0x8a862006;
+    let why = build(&pending, 0x2c0000).err().unwrap();
+    assert!(
+        why.contains("S_ANDN2_B64 (pixel discard snapshot scalar wait)"),
+        "{why}"
+    );
+    let mut mixed = words.clone();
+    mixed.insert(8, 0xc83a0c02);
+    let mixed_rows = catalog_inputs(&mixed, 9, [0x2b02, 0x2b02, 8, 0x2c0000, 0, 4]).unwrap();
+    let (mixed_key, _) = mixed_rows.entries.first_key_value().unwrap();
+    assert_eq!(mixed_rows.pixel_snapshots[mixed_key].flat_params, 8);
+    assert_eq!(mixed_rows.packed_inputs[&mixed_key.code], 0x30);
+    let mut post = words.clone();
+    post[26] += 1;
+    post.insert(31, 0xc83a0c02);
+    post[42] = 0x0e0a090c;
+    let link = |w: &[u32]| catalog_inputs(w, 9, [0x2b02, 0x2b02, 8, 0x2c0000, 0, 4]);
+    link(&post).expect("post-kill whole-quad flat P0");
+    let mut reuse = post.clone();
+    reuse[31..38].rotate_left(1);
+    reuse[37] = 0xc8020c02;
+    reuse[42] = 0x000a090c;
+    link(&reuse).expect("P0 replaces I before P2 consumes J");
+    reuse[37] = 0xc8060c02;
+    let why = link(&reuse).err().unwrap();
+    assert!(why.contains("overwritten J"), "{why}");
+    reuse[37] = 0xc8020c02;
+    reuse[31..38].rotate_right(1);
+    let why = link(&reuse).err().unwrap();
+    assert!(why.contains("overwritten I"), "{why}");
+    reuse[27] = 0xbefe0406;
+    expect_discard_stop(link(&reuse), "snapshot flat P0");
+    for (at, op, reason) in [
+        (0, 0xbefc0307, "snapshot primitive mask"),
+        (26, 0xbf84000e, "discard launch"),
+        (27, 0xbf800000, "snapshot flat P0"),
+        (27, 0xbefe0a04, "S_WQM_B64 (pixel discard body)"),
+        (31, 0xc83a0c01, "snapshot flat P0"),
+        (31, 0xc83a0802, "mixed FP16/FP32 parameter linkage"),
+        (31, 0xc83a0402, "mixed interpolation on one attribute"),
+    ] {
+        let mut bad = post.clone();
+        bad[at] = op;
+        expect_discard_stop(link(&bad), reason);
+    }
+    for (at, op, reason) in [
+        (31, 0xbefc0308, "primitive mask"),
+        (31, 0xc8380000, "flat P0"),
+        (27, 0xbf800000, "flat P0"),
+    ] {
+        let mut bad = post.clone();
+        bad[26] += 1;
+        bad.insert(at, op);
+        let why = link(&bad).err().unwrap();
+        assert!(why.contains(reason), "{at}: {why}");
+    }
+    mixed[8] = 0xc83a0802;
+    expect_discard_stop(link(&mixed), "mixed FP16/FP32 parameter linkage");
+    let mut late = words.clone();
+    late[26] += 2;
+    late.splice(35..35, [0xc81c0400, 0xc81d0401]);
+    build(&late, 0x2c0000).expect("post-kill perspective pair");
+    let mut alias = words.clone();
+    alias[35] = 0xd7420000;
+    alias[38] = 0x04020302;
+    build(&alias, 0x2c0000).expect("last I consumed before overwrite");
+    alias[35] = 0xd7420001;
+    alias[38] = 0x04060302;
+    let why = build(&alias, 0x2c0000).err().unwrap();
+    assert!(why.contains("overwritten J"), "{why}");
+    let mut stale = words.clone();
+    stale[26] += 1;
+    stale.insert(33, 0x7e1a0280);
+    let why = build(&stale, 0x2c0000).err().unwrap();
+    assert!(why.contains("matching P1LL"), "{why}");
+    for (at, value, reason) in [
+        (27, 0xbf800000, "whole-quad"),
+        (34, 0x04360302, "matching P1LL"),
+        (38, 0x04360303, "interpolation count"),
+        (37, 0xd75a400c, "uninitialized VGPR export"),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        let why = build(&bad, 0x2c0000).err().unwrap();
+        assert!(why.contains(reason), "{at}: {why}");
+    }
+    let why = build(&words, 0xc0000).err().unwrap();
+    assert!(why.contains("DX10_CLAMP"), "{why}");
+}
+
+const DISCARD_PROJECTION: &str = "observable wave mask or nonuniform branch";
+
+fn expect_discard_stop(result: Result<Catalog, String>, reason: &str) {
+    let why = result.err().expect("unexpected discard translation");
+    assert!(why.contains(reason), "expected {reason}: {why}");
+}
+
+#[test]
 fn discard_zero_quad_sampler() {
     let mut words = ZERO_QUAD;
     let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 1];
@@ -1758,6 +1944,231 @@ fn discard_snapshot_compare_after_color_load() {
         assert!(error.contains(reason), "{error}");
         words[index] ^= 1 << bit;
     }
+}
+
+#[test]
+fn discard_snapshot_pending_pairs() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(
+        3..3,
+        [
+            0xbf068010, 0xf4080600, 0xfa000040, 0x858c0010, 0x85ea807e, 0xbf8cc07f,
+        ],
+    );
+    words.insert(11, 0x02000300);
+    discard_snapshot_catalog(&words).expect("select independent of outstanding load");
+    for (inst, reason) in [
+        (0x858c0018, "pixel snapshot unavailable scalar"),
+        (0x858c1810, "pixel snapshot unavailable scalar"),
+        (0x85980010, "pixel snapshot pending overwrite"),
+    ] {
+        let mut bad = words.clone();
+        bad[6] = inst;
+        expect_discard_stop(discard_snapshot_catalog(&bad), reason);
+    }
+    words[3] = 0xbf800000;
+    expect_discard_stop(discard_snapshot_catalog(&words), DISCARD_PROJECTION);
+}
+
+#[test]
+fn discard_snapshot_uniform_pack() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(
+        5..5,
+        [0x876a8110, 0x7e040c6a, 0x816b8211, 0x996a6a6b, 0x7e06026a],
+    );
+    discard_snapshot_catalog(&words).expect("uniform VCC data pack");
+    for (at, value) in [
+        (5, 0x876a811f),
+        (7, 0x816b821f),
+        (8, 0x996a1f6b),
+        (8, 0x996a6a1f),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        expect_discard_stop(discard_snapshot_catalog(&bad), DISCARD_PROJECTION);
+    }
+    let mut low = words.clone();
+    low[7] = 0x816a8211;
+    low[8] = 0x996a106a;
+    discard_snapshot_catalog(&low).expect("VCC low and ordinary scalar pack");
+    for at in [5, 7, 8] {
+        let mut stale = words.clone();
+        stale.insert(at + 1, 0x26060600);
+        stale.insert(at + 1, 0x020402f9);
+        expect_discard_stop(discard_snapshot_catalog(&stale), DISCARD_PROJECTION);
+    }
+    words.insert(8, 0x7c040300);
+    expect_discard_stop(discard_snapshot_catalog(&words), DISCARD_PROJECTION);
+}
+
+#[test]
+fn discard_snapshot_rsq_table() {
+    let build = |ops: &[u32], mode, control| {
+        let mut words = DISCARD_SNAPSHOT.to_vec();
+        words.splice(5..5, ops.iter().copied());
+        catalog_inputs(&words, 9, [0, 0, 2, mode, 0, control])
+    };
+    for ops in [&[0x7e045d01][..], &[0x7e045d01, 0x7e045d02]] {
+        let rows = build(ops, 0xc0000, 0).expect("discard snapshot RSQ");
+        let mut data = String::new();
+        rows.emit(&mut data).unwrap();
+        assert_eq!(data.matches(".logexp_abi = 2").count(), 1);
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX]]);
+        for slot in [2, 3, 7] {
+            assert_eq!(
+                spv.windows(4)
+                    .filter(|w| w[0] == 0x40047 && w[2..] == [33, slot])
+                    .count(),
+                1
+            );
+        }
+    }
+    let mut data = String::new();
+    build(&[], 0xc0000, 0).unwrap().emit(&mut data).unwrap();
+    assert!(!data.contains(".logexp_abi"));
+    let form = "NGG wave64 VOP1 VGPR, FLOAT_MODE 0xc0 and IEEE off";
+    for (mode, control, reason) in [
+        (0xc0000, 0x8000, form),
+        (0x8c0000, 0, "inputs and mode c0"),
+        (0xf0000, 0, "inputs and mode c0"),
+    ] {
+        expect_discard_stop(build(&[0x7e045d01], mode, control), reason);
+    }
+    for (ops, reason) in [
+        (&[0x7e045d02][..], "uninitialized VGPR source"),
+        (&[0x7e045c10], form),
+        (&[0x7e045cff, 0], form),
+        (&[0xd5ae0002, 0x00000101], form),
+        (&[0x7e045cf9, 0x00060601], DISCARD_PROJECTION),
+    ] {
+        expect_discard_stop(build(ops, 0xc0000, 0), reason);
+    }
+}
+
+#[test]
+fn discard_snapshot_reciprocal() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.insert(5, 0x7e045501);
+    discard_snapshot_catalog(&words).expect("discard snapshot reciprocal");
+    for (pair, reason) in [
+        ([0x7e0454ff, 0], "V_RCP_F32 (vector ALU)"),
+        ([0xd5aa0002, 0x00000101], "V_RCP_F32 (vector ALU)"),
+        ([0x7e0454f9, 0x00060601], DISCARD_PROJECTION),
+    ] {
+        let mut bad = words.clone();
+        bad.splice(5..6, pair);
+        expect_discard_stop(discard_snapshot_catalog(&bad), reason);
+    }
+    for (bad, reason) in [
+        (0x7e045502, "uninitialized VGPR source"),
+        (0x7e045410, "V_RCP_F32 (vector ALU)"),
+        (0x7e045701, "V_RCP_IFLAG_F32 (vector ALU)"),
+    ] {
+        words[5] = bad;
+        expect_discard_stop(discard_snapshot_catalog(&words), reason);
+    }
+}
+
+#[test]
+fn discard_snapshot_mix() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(5..5, [0xcc200002, 0x1c020300]);
+    for (sel, half, abs, neg, c) in [
+        (0, 3, 0, 4, 240),
+        (3, 3, 0, 0, 256),
+        (0, 3, 0, 0, 256),
+        (0, 2, 0, 4, 240),
+        (2, 2, 7, 0, 256),
+        (2, 2, 0, 4, 240),
+        (0, 2, 3, 0, 256),
+    ] {
+        let mut good = words.clone();
+        good[5] |= sel << 11 | abs << 8;
+        good[6] = 0x20300 | c << 18 | half << 27 | neg << 29;
+        discard_snapshot_catalog(&good).expect("discard paired half mix");
+    }
+    for (at, bit) in [(5, 15), (5, 11), (5, 8), (6, 8), (6, 17), (6, 29)] {
+        let mut bad = words.clone();
+        bad[at] ^= 1 << bit;
+        expect_discard_stop(discard_snapshot_catalog(&bad), DISCARD_PROJECTION);
+    }
+}
+
+#[test]
+fn discard_snapshot_sdwa_chain() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(
+        5..5,
+        [
+            0x7c040300, 0x020402f9, 0x26060600, 0x020602f9, 0x06160602, 0x100806f9, 0x06062602,
+            0x100a08f9, 0x16062603, 0x200c0af9, 0x068626f0,
+        ],
+    );
+    discard_snapshot_catalog(&words).expect("discard SDWA chain");
+    for (at, bit) in [(7, 31), (7, 20), (9, 13), (11, 21), (13, 29), (15, 28)] {
+        let mut bad = words.clone();
+        bad[at] ^= 1 << bit;
+        expect_discard_stop(discard_snapshot_catalog(&bad), DISCARD_PROJECTION);
+    }
+    words.remove(5);
+    expect_discard_stop(discard_snapshot_catalog(&words), DISCARD_PROJECTION);
+}
+
+#[test]
+fn discard_snapshot_sdwa_add() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(5..5, [0x060402f9, 0x06062600]);
+    for mode in [0xc0000, 0x2c0000] {
+        let rows = catalog_inputs(&words, 9, [0, 0, 2, mode, 0, 0]).expect("keyed SDWA add");
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_ne!(key.requirements & 8192, 0);
+        assert_eq!(key.mode & (1 << 21), mode & (1 << 21));
+        assert!(spv.contains(&0x0005_0081));
+    }
+    for (left, right) in [(0x060402f9, 0x06862610), (0x060420f9, 0x86062600)] {
+        let mut scalar = words.clone();
+        scalar[5] = left;
+        scalar[6] = right;
+        discard_snapshot_catalog(&scalar).expect("waited scalar add");
+        scalar[2..7].rotate_left(1);
+        expect_discard_stop(
+            discard_snapshot_catalog(&scalar),
+            "V_ADD_F32 (pixel discard snapshot scalar wait)",
+        );
+    }
+    for bit in [8, 11, 13, 14, 15, 16, 19, 20, 21, 22, 24, 27, 28, 29, 30] {
+        let mut bad = words.clone();
+        bad[6] ^= 1 << bit;
+        expect_discard_stop(discard_snapshot_catalog(&bad), DISCARD_PROJECTION);
+    }
+    for (at, value, reason) in [
+        (5, 0x060404f9, "uninitialized VGPR source"),
+        (6, 0x06062602, "uninitialized VGPR source"),
+        (6, 0x06862624, DISCARD_PROJECTION),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        expect_discard_stop(discard_snapshot_catalog(&bad), reason);
+    }
+}
+
+#[test]
+fn discard_snapshot_sdwa_sub() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(5..5, [0x080400f9, 0x06860610]);
+    discard_snapshot_catalog(&words).expect("ready scalar minus VGPR");
+    for operand in [0x06850610, 0x06860624, 0x06860710] {
+        let mut bad = words.clone();
+        bad[6] = operand;
+        expect_discard_stop(discard_snapshot_catalog(&bad), DISCARD_PROJECTION);
+    }
+    words[2..7].rotate_left(1);
+    expect_discard_stop(
+        discard_snapshot_catalog(&words),
+        "V_SUB_F32 (pixel discard snapshot scalar wait)",
+    );
 }
 
 #[test]

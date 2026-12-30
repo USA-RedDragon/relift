@@ -131,6 +131,14 @@ fn lod_schedule(i: &Inst) -> bool {
     }
 }
 
+pub(in crate::lower) fn clamped_vcc_sub(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.name() == "V_SUB_F32"
+        && i.encoding().name == "VOP2_VOP_SDWA"
+        && i.raw[1] & 0xffff_ff00 == 0x0686_2600
+        && i.field("VSRC0") == Some(super::VCC_LO)
+}
+
 pub(in crate::lower) fn lod_sub(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.name() == "V_SUB_F32"
@@ -748,6 +756,12 @@ fn sample_clz(t: &mut Tx, i: &Inst) -> Res<()> {
 mod execz;
 mod retirement;
 
+#[derive(Clone, Copy)]
+enum Packed {
+    First(u32),
+    Partial(u32),
+}
+
 struct Plan<'a> {
     body: &'a [Inst],
     exports: &'a [Inst],
@@ -959,6 +973,9 @@ impl<'a> Plan<'a> {
                 .and_then(|layout| layout.vgpr(13))
                 .map(|r| r as usize);
         let mut first = [None; 256];
+        let mut packed = [None; 256];
+        let mut expanded = false;
+        let mut packed_params = 0u32;
         let mut smooth = 0u32;
         let mut flat = 0u32;
 
@@ -1073,6 +1090,16 @@ impl<'a> Plan<'a> {
                     && encoding != "ENC_SMEM"
                     && !matches!(i.name(), "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ")
                     && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
+                    && !(i.name() == "S_CBRANCH_SCC0"
+                        && self.layout.target(k) == Some(self.null)
+                        && regions.len() == 1
+                        && lod_pending.is_empty()
+                        && k > 0
+                        && self.body[k - 1].name() == "S_ANDN2_B64"
+                        && super::projected_proof::independent_of_loads(
+                            &self.body[k - 1],
+                            pending_scalar,
+                        ))
                     && !super::projected_proof::independent_of_loads(i, pending_scalar)
                 {
                     return unsupported(i, "pixel discard snapshot scalar wait");
@@ -1173,6 +1200,54 @@ impl<'a> Plan<'a> {
                     && (dest >= options.user_sgprs
                         || snapshot && i.name() == mov && source == EXEC_LO
                         || snapshot && saved_exit && i.field("SSRC1") == Some(super::VCC_LO));
+            if matches!(i.name(), "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16") {
+                if !center || !whole || !expanded || regions.len() != 1 || temporary.is_some() {
+                    return stop("snapshot FP16 needs whole-quad expansion after saved exit");
+                }
+                let [w, z, ..] = i.raw;
+                let dst = (w & 255) as usize;
+                let key = z & 511;
+                let attr = z & 63;
+                if !(2..8).contains(&attr) || (flat | smooth) & (1 << attr) != 0 {
+                    return stop("snapshot FP16 needs separate packed parameter");
+                }
+                packed_params |= 1 << attr;
+                let second = i.name() == "V_INTERP_P2_F16";
+                if !bary[usize::from(second)] {
+                    return unsupported(
+                        i,
+                        if second {
+                            "snapshot overwritten J"
+                        } else {
+                            "snapshot overwritten I"
+                        },
+                    );
+                }
+                if first[dst].is_some() {
+                    return stop("snapshot FP16 pending destination");
+                }
+                if dst < 2 {
+                    bary[dst] = false;
+                }
+                if ancillary == Some(dst) && second && !defined[dst] {
+                    return stop("snapshot FP16 partial ANCILLARY destination");
+                }
+                if i.name() == "V_INTERP_P1LL_F16" {
+                    defined[dst] = true;
+                    packed[dst] = Some(Packed::First(key));
+                } else {
+                    let src = (z >> 18 & 255) as usize;
+                    if !matches!(packed[src], Some(Packed::First(x)) if x == key) {
+                        return stop(
+                            "snapshot FP16 needs matching P1LL attribute, channel and half",
+                        );
+                    }
+                    let half = w >> 14 & 1;
+                    defined[dst] |= matches!(packed[dst], Some(Packed::Partial(h)) if h != half);
+                    packed[dst] = (!defined[dst]).then_some(Packed::Partial(half));
+                }
+                continue;
+            }
             if center {
                 if primitive == Some(k) || dest == 124 {
                     if primitive != Some(k) || i.raw[0] != 0xbefc0300 | options.user_sgprs {
@@ -1192,26 +1267,40 @@ impl<'a> Plan<'a> {
                     }
                     let attr = 1u32 << (channel / 4);
                     if i.name() == "V_INTERP_MOV_F32" {
-                        if narrowed
+                        if narrowed && (!whole || !expanded || temporary.is_some())
                             || regions.len() != 1
                             || i.raw[0] & 255 != 2
-                            || dst < 2
+                            || dst < 2 && !narrowed
                             || first[dst].is_some()
                         {
                             return unsupported(i, "snapshot flat P0");
                         }
                         flat |= attr;
-                        if flat & smooth != 0 {
+                        if flat & (smooth | packed_params) != 0 {
                             return stop("snapshot mixed interpolation on one attribute");
                         }
+                        if dst < 2 {
+                            bary[dst] = false;
+                        }
+                        packed[dst] = None;
                         defined[dst] = true;
                         continue;
                     }
                     smooth |= attr;
-                    if flat & smooth != 0 {
+                    if (flat | packed_params) & smooth != 0 {
                         return stop("snapshot mixed interpolation on one attribute");
                     }
-                    if narrowed
+                    if narrowed && !bary[usize::from(second)] {
+                        return unsupported(
+                            i,
+                            if second {
+                                "snapshot overwritten J"
+                            } else {
+                                "snapshot overwritten I"
+                            },
+                        );
+                    }
+                    if narrowed && (!expanded || !whole || regions.len() != 1)
                         || !matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
                         || i.raw[0] & 255 != u32::from(second)
                         || !bary[usize::from(second)]
@@ -1220,13 +1309,23 @@ impl<'a> Plan<'a> {
                     {
                         return unsupported(i, "pixel discard perspective center pair");
                     }
+                    packed[dst] = None;
                     first[dst] = (!second).then_some(channel);
                     defined[dst] = second;
 
                     continue;
                 }
-                if is_branch(i.name()) && first.iter().any(Option::is_some) {
-                    return stop("snapshot branch splits interpolation");
+                if expanded
+                    && (dest == EXEC_LO || i.name() == andn || i.name().starts_with("V_CMPX_"))
+                    && first.iter().any(Option::is_some)
+                {
+                    return stop("snapshot mask change splits interpolation");
+                }
+                if is_branch(i.name()) {
+                    if first.iter().any(Option::is_some) {
+                        return stop("snapshot branch splits interpolation");
+                    }
+                    expanded = false;
                 }
                 let writes = if scatter.contains("MIMG") {
                     Some((i.raw[1] >> 8 & 255, (i.raw[0] & 0xf00).count_ones()))
@@ -1248,6 +1347,7 @@ impl<'a> Plan<'a> {
                 };
                 if let Some((dst, n)) = writes {
                     for r in dst..(dst + n).min(256) {
+                        packed[r as usize] = None;
                         if first[r as usize].is_some() {
                             return stop("snapshot overwritten P1");
                         }
@@ -1304,6 +1404,11 @@ impl<'a> Plan<'a> {
                         );
                     }
                     coverage &= !(1 << EXEC_LO);
+                    expanded = narrowed
+                        && k > 0
+                        && self.body[k - 1].name() == "S_CBRANCH_SCC0"
+                        && self.layout.target(k - 1) == Some(self.null);
+                    packed.fill(None);
                     whole = true;
                 }
                 name if name == andn && live_source && (dest == EXEC_LO || save_dest) => {
@@ -1311,6 +1416,7 @@ impl<'a> Plan<'a> {
                     if regions.len() != 1 && !guarded || dest == EXEC_LO && whole {
                         return unsupported(i, "pixel discard ambiguous coverage reduction");
                     }
+                    expanded = false;
                     coverage = 1 << dest;
                     narrowed = true;
                 }
@@ -1709,6 +1815,17 @@ impl<'a> Plan<'a> {
                         load_2d(t, i, binding)?;
                     }
                 }
+                "V_RCP_F32"
+                    if shadow.is_some()
+                        && i.encoding().name == "ENC_VOP1"
+                        && matches!(i.field("SRC0"), Some(256..=511)) =>
+                {
+                    t.snapshot_rcp = true;
+                    t.inst(i)?;
+                    t.snapshot_rcp = false;
+                }
+                "V_FMA_MIX_F32" if shadow.is_some() => t.pixel_mix(i)?,
+                "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16" => t.interpolate_half(i)?,
                 "IMAGE_SAMPLE_B" => t.sample_single_level(i)?,
                 "IMAGE_SAMPLE_L" => {
                     let exec = t.sreg(EXEC_LO);
@@ -1787,7 +1904,10 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         for i in plan.body.iter().filter(|i| i.name() == "V_INTERP_MOV_F32") {
             t.flat_params |= 1 << (i.raw[0] >> 10 & 63);
         }
-        t.point = !plan.body.iter().any(|i| i.name() == "V_INTERP_P1_F32");
+        t.point = !plan
+            .body
+            .iter()
+            .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P1LL_F16"));
         t.graphics_inputs(&launch)?;
         t.point = false;
         let zero = t.cu(0);
@@ -1801,6 +1921,7 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         t.graphics_inputs(options)?;
     }
     t.planes = snapshot;
+    t.pixel_rsq = snapshot && options.wave64 && p.iter().any(|i| i.name() == "V_RSQ_F32");
     t.shadow_words = plan.shadow_words;
     let mut shadow = snapshot.then(|| (t.pixel_snapshot_data(), 0));
     plan.emit_body(&mut t, 0, plan.body.len(), &mut shadow)?;

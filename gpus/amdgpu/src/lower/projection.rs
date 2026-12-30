@@ -481,6 +481,82 @@ fn prove_impl(
                 state.write(d, false, SCALAR)?;
                 state.scc |= i.name() == "S_ADDK_I32";
             }
+            "V_SUB_F32"
+                if discard.is_some_and(|(_, _, snapshot)| snapshot)
+                    && super::tx::discard::clamped_vcc_sub(i) =>
+            {
+                state.read(i, VCC_LO, false)?.uniform.then_some(())?;
+            }
+            "V_CNDMASK_B32"
+                if discard.is_some_and(|(_, _, snapshot)| snapshot)
+                    && isa == crate::Isa::Ps5
+                    && i.encoding().name == "VOP2_VOP_SDWA"
+                    && matches!(i.raw[1] & 0xffff_ff00, 0x2606_0600 | 0x0616_0600) =>
+            {
+                state.read(i, VCC_LO, wide)?.mask.then_some(())?;
+            }
+            "V_ADD_F32" | "V_SUB_F32" | "V_MUL_F32" | "V_MAX_F32"
+                if discard.is_some_and(|(_, _, snapshot)| snapshot)
+                    && (super::ps5_pixel_sdwa_clamp(i)
+                        || i.name() == "V_SUB_F32"
+                            && isa == crate::Isa::Ps5
+                            && i.encoding().name == "VOP2_VOP_SDWA"
+                            && i.raw[1] & 0x7f7f_ff00 == 0x0606_0600) =>
+            {
+                for (bank, src) in [("S0", "VSRC0"), ("S1", "VSRC1")] {
+                    if i.field(bank)? == 1 {
+                        let r = i.field(src)?;
+                        let vcc_add = i.name() == "V_ADD_F32"
+                            && r == VCC_LO
+                            && bank == "S0"
+                            && i.field("S1") == Some(0);
+                        (vcc_add || matches!(r, 0..=105 | 128..=208 | 240..=248)).then_some(())?;
+                        state.read(i, r, false)?.uniform.then_some(())?;
+                    }
+                }
+            }
+            "V_FMA_MIX_F32" if discard.is_some_and(|(_, _, snapshot)| snapshot) => {
+                super::ps5_pixel_mix_sources(i)?;
+                let [w, z, ..] = i.raw;
+                let half = z >> 27 & 3;
+                let sel = w >> 11 & 7;
+                let abs = w >> 8 & 7;
+                let neg = z >> 29;
+                matches!(
+                    (half, sel, abs, neg),
+                    (3, 0 | 3, 0, 0)
+                        | (3, 0, 0, 4)
+                        | (2, 0 | 2, 0, 4)
+                        | (2, 2, 7, 0)
+                        | (2, 0, 3, 0)
+                )
+                .then_some(())?;
+            }
+            "S_AND_B32" | "S_ADD_I32" | "S_PACK_LL_B32_B16"
+                if discard.is_some_and(|(_, _, snapshot)| snapshot)
+                    && wide
+                    && i.encoding().name == "ENC_SOP2"
+                    && matches!(i.field("SDST")?, VCC_LO | 107) =>
+            {
+                let d = i.field("SDST")?;
+                let a = i.field("SSRC0")?;
+                let b = i.field("SSRC1")?;
+                let pack = i.name() == "S_PACK_LL_B32_B16";
+                if pack {
+                    (d == VCC_LO && (a == 107 && b == VCC_LO || a == VCC_LO && b < VCC_LO))
+                        .then_some(())?;
+                } else {
+                    (a < VCC_LO
+                        && matches!(b, 128..=208)
+                        && (d == VCC_LO || i.name() == "S_ADD_I32"))
+                        .then_some(())?;
+                }
+                (state.read(i, a, false)?.uniform && state.read(i, b, false)?.uniform)
+                    .then_some(())?;
+                state.masks &= !(1 << VCC_LO);
+                state.uniform |= 1 << d;
+                state.scc |= !pack;
+            }
             "S_CSELECT_B64" if discard.is_some_and(|(_, _, snapshot)| snapshot) => {
                 state.scc.then_some(())?;
                 let a = state.read(i, i.field("SSRC0")?, true)?;
@@ -549,7 +625,8 @@ fn prove_impl(
                 if discard.is_some_and(|(_, users, snapshot)| {
                     snapshot && i.raw[0] == 0xbefc0300 | users
                 }) => {}
-            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_INTERP_MOV_F32"
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_INTERP_MOV_F32" | "V_INTERP_P1LL_F16"
+            | "V_INTERP_P2_F16"
                 if discard.is_some_and(|(_, _, snapshot)| snapshot) => {}
             "V_CMP_EQ_F32"
                 if wide
@@ -570,7 +647,6 @@ fn prove_impl(
             {
                 let src = i.field("SSRC0")?;
                 (src < VCC_LO && state.read(i, src, false)?.uniform).then_some(())?;
-                state.uniform &= !(3 << VCC_LO);
                 state.masks &= !(3 << VCC_LO);
                 state.uniform |= 1 << VCC_LO;
             }
@@ -581,10 +657,11 @@ fn prove_impl(
                 if d == VCC_LO && i.name() == "S_LOAD_DWORDX2"
                     || super::tx::discard::vcc_word_load(i, d, conditional)
                 {
-                    state.uniform &= !(3 << VCC_LO);
                     state.masks &= !(3 << VCC_LO);
                     if n == 1 {
                         state.uniform |= 1 << VCC_LO;
+                    } else {
+                        state.uniform &= !(3 << VCC_LO);
                     }
                 } else {
                     (d + n <= VCC_LO).then_some(())?;

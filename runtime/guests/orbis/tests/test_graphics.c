@@ -2096,6 +2096,39 @@ TEST(orbis_graphics_exact_variants)
         }
         set(p, 0xA193, 0x3080002);
         CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLE_STRIP, &pair));
+        catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_DISCARD |
+                                  RL_ORBIS_PS_DX10_CLAMP | (4u << 19) | (3u << 24);
+        catalog[0].ps_input_addr = 0x2b02;
+        catalog[0].color_format = 9;
+        catalog[0].param_channels[0] = 0x1111;
+        catalog[0].flat_params = 8;
+        catalog[1].requirements |= 1u << 8;
+        catalog[1].param_channels[0] |= 0x1000;
+        program.indirect_count = 0;
+        set(p, 0xA203, 0x40);
+        set(p, 0xA1C5, 9);
+        set(p, 0xA1B3, 0x2b02);
+        set(p, 0xA1B4, 0x2b02);
+        set(p, 0xA1B6, 4);
+        set(p, 0xA1B1, 6);
+        set(p, 0xA194, 1027);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        if (reason)
+            fprintf(stderr, "packed discard with flat P0: %s\n", reason);
+        CHECK(!reason && pair.use_param_spv);
+        set(p, 0xA194, 3);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "SPI_PS_INPUT_CNTL_3"));
+        catalog[0].flat_params = 4;
+        set(p, 0xA193, 0x3080402);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "FP16 interpolation"));
+        set(p, 0xA194, 0);
+        set(p, 0xA203, 0x10);
+        set(p, 0xA1C5, 4);
+        set(p, 0xA1B3, 2);
+        set(p, 0xA1B4, 2);
+        program.indirect_count = 1;
         catalog[1] = before_ngg;
         catalog[0] = shifted;
         set(p, 0xA1B8, 1u << 24);

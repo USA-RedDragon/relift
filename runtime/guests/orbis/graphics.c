@@ -292,6 +292,21 @@ static uint32_t packed_control(const rl_orbis_graphics *v, unsigned i)
     return halves ? (1u << 19) | (halves << 24) : 0;
 }
 
+static bool packed_flat_inputs(const rl_orbis_graphics *ps, unsigned count)
+{
+    if (!ps->flat_params)
+        return true;
+    if (!(ps->requirements & RL_ORBIS_PS_DISCARD) || (ps->flat_params & 3u) || count > 8 ||
+        (ps->flat_params >> count) || !(ps->requirements & RL_ORBIS_PS_PARAM1))
+        return false;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!((ps->param_channels[0] >> (4 * i)) & 15u) ||
+            ((ps->flat_params & (1u << i)) && packed_control(ps, i)))
+            return false;
+    }
+    return true;
+}
+
 static bool rectangle_uv(const rl_orbis_graphics *ps, rl_orbis_primitive primitive)
 {
     return primitive == RL_ORBIS_PRIM_RECTANGLES && ps->ps_input_addr == 2 && !ps->flat_params && !ps->packed_inputs &&
@@ -1129,7 +1144,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 declared = 1;
         }
         if (pair->pixel->packed_inputs &&
-            (!snapshot || !arithmetic || flat || primitive != RL_ORBIS_PRIM_TRIANGLES || stage != 2 ||
+            (!snapshot || !arithmetic || !packed_flat_inputs(pair->pixel, declared) ||
+             primitive != RL_ORBIS_PRIM_TRIANGLES || stage != 2 ||
              declared < 3 || declared > 8 || last + 1 != declared || pair->pixel->dx10_clamp_key != 2 ||
              (pair->pixel->packed_inputs & 15u) || (pair->pixel->packed_inputs >> (2 * declared))))
             issue(pair, "FP16 interpolation requires dense NGG triangles");
