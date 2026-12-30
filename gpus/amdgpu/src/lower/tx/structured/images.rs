@@ -1,5 +1,6 @@
 use super::coverage::{Coverage, Ready};
-use super::{Body, FrozenLoad, Graph, Plan, Res, Step, Tail, stop};
+use super::image_regions::Bindings;
+use super::{Flow, FrozenLoad, Graph, Plan, Res, stop};
 use crate::Inst;
 
 #[cfg(test)]
@@ -69,15 +70,33 @@ pub(super) fn prove(
     images: &[[u32; 2]],
     coverage: &Coverage<'_>,
     addr: u32,
-) -> Res<()> {
-    let [Step { guard: None, body: Body::Nodes(nodes), tail: Tail::End }] = plan.root.as_slice() else {
-        return Err(stop("image requires unguarded straight-line schedule"));
-    };
+) -> Res<Bindings> {
+    let mut bindings = Bindings::schedule(graph, plan)?;
     if images.len() > crate::lower::MAX_STRUCTURED_IMAGES {
         return Err(stop("structured snapshot image limit"));
     }
-    if !nodes.iter().copied().eq(0..graph.nodes.len()) || images.is_empty() {
+    if images.is_empty() {
         return Err(stop("image schedule or binding count"));
+    }
+    if graph.nodes.iter().zip(&coverage.control.guarded).any(|(n, &guarded)| {
+        guarded && super::image_forms::sampled(n.inst.name())
+    }) {
+        for node in &graph.nodes {
+            let i = &node.inst;
+            if !super::image_forms::sampled(i.name()) {
+                continue;
+            }
+            let [w, z, ..] = i.raw;
+            let ordinary = match (i.name(), i.op().opcode) {
+                ("IMAGE_SAMPLE", 32) => w & !0xf00 == 0xf080_0008,
+                ("IMAGE_SAMPLE", 160) => crate::ps5::sample_160(&i.raw),
+                ("IMAGE_SAMPLE_B", 165) => crate::ps5::sample_165(&i.raw),
+                _ => false,
+            };
+            if !ordinary || i.field("DIM") != Some(1) || z >> 26 != 0 || w & 0xf00 == 0 {
+                return Err(stop("guarded bindings require ordinary normalized 2D FP32 samples"));
+            }
+        }
     }
     let mut ready: [Option<Ready<'_>>; 256] = [None; 256];
     if super::SampledInputs::center_xy(addr) {
@@ -85,11 +104,19 @@ pub(super) fn prove(
     }
     let mut masks = [None; 54];
     let mut restricted = None;
-    let mut ordinal = 0;
+    let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
     let mut restored = false;
     let mut overwritten = [false; 2];
-    for &site in nodes {
-        let i = &graph.nodes[site].inst;
+    for (site, node) in graph.nodes.iter().enumerate() {
+        while bypasses.last().is_some_and(|(join, _)| site == *join) {
+            let (_, before) = bypasses.pop().ok_or_else(|| stop("image missing incoming state"))?;
+            for (value, old) in ready.iter_mut().zip(before) {
+                if old.is_none() {
+                    *value = None;
+                }
+            }
+        }
+        let i = &node.inst;
         let [w, z, ..] = i.raw;
         let get = |r: u32| {
             ready.get(r as usize).copied().flatten().ok_or_else(|| {
@@ -97,20 +124,39 @@ pub(super) fn prove(
             })
         };
         match i.name() {
+            "S_MOV_B64" if coverage.control.masked[site] => (),
+            "V_CMPX_GT_F32" | "V_CMPX_LT_F32" if coverage.control.masked[site] => {
+                if w & 256 != 0 {
+                    get(w & 255)?;
+                }
+                get(w >> 9 & 255)?;
+            }
             "S_MOV_B64" => restored |= i.field("SDST") == Some(126),
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
             "S_WQM_B64" | "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => (),
+            "S_CMP_EQ_U32" | "S_CMP_LG_U32" => (),
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+                let Flow::Branch { taken, .. } = node.flow else {
+                    return Err(stop("image branch encoding"));
+                };
+                bypasses.push((taken, ready));
+            }
+            "S_BRANCH" => {
+                let Flow::Jump(join) = node.flow else {
+                    return Err(stop("image alternative encoding"));
+                };
+                let (end, other) = bypasses.last_mut().ok_or_else(|| stop("image alternative state"))?;
+                *end = join;
+                std::mem::swap(other, &mut ready);
+            }
             "EXP" => coverage.commit(site)?,
             n if super::image_forms::sampled(n) => {
                 let source = [
                     slot(loads, site, (z >> 16 & 31) * 4, 8)?,
                     slot(loads, site, (z >> 21 & 31) * 4, 4)?,
                 ];
-                if images.get(ordinal) != Some(&source) {
-                    return Err(stop("image frozen binding order or version"));
-                }
-                ordinal += 1;
+                bindings.sample(site, source, images, coverage.control.guarded[site])?;
                 let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;
                 let result = coverage.sample(site, &coords)?;
                 let dst = (z >> 8 & 255) as usize;
@@ -140,6 +186,9 @@ pub(super) fn prove(
                     }
                     if let Some(r) = effect.mask {
                         inputs.push(masks[r as usize / 2].ok_or_else(|| stop("image undefined helper mask"))?);
+                    }
+                    if coverage.control.guarded[site] && !matches!(effect.output, Output::Vector(_)) {
+                        return Err(stop("guarded image predicate write"));
                     }
                     match effect.output {
                         Output::Mask(r) => {
@@ -200,6 +249,8 @@ pub(super) fn prove(
                 if let Some(active) = restricted.take() {
                     inputs.push(active);
                     inputs.push(get(dst)?);
+                } else if coverage.control.masked[site] {
+                    inputs.push(get(dst)?);
                 }
                 let dst = dst as usize;
                 ready[dst] = Some(coverage.writer(site, &inputs)?);
@@ -210,8 +261,5 @@ pub(super) fn prove(
             _ => return Err(stop("image scalar clobber or coverage change")),
         }
     }
-    if ordinal != images.len() {
-        return Err(stop("image slot count"));
-    }
-    Ok(())
+    bindings.complete(images.len())
 }

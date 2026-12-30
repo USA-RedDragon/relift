@@ -1,6 +1,8 @@
 use super::{BTreeMap, Catalog, Options, Stage, Variant, dense_parameters, graphics_reachable, pixel_key, snapshot};
 use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_images};
 
+mod forward;
+
 impl Catalog {
     pub(super) fn sampled_center(
         &mut self,
@@ -68,9 +70,17 @@ impl Catalog {
         if !program.iter().any(|i| i.name() == "S_WQM_B64") {
             return Err(refuse("no wide WQM"));
         }
-        if program.iter().any(|i| i.name().contains("BRANCH")) {
-            return Err(refuse("branch"));
-        }
+        let mut reason = reason;
+        let mut projected = None;
+        let program = if program.iter().any(|i| i.name().contains("BRANCH")) {
+            reason.push_str("; image: branch");
+            let p = forward::project(&program).map_err(|e| format!("{reason}; image: {e}"))?;
+            projected = Some(p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>());
+            p
+        } else {
+            program
+        };
+        let refuse = |name: &str| format!("{reason}; image: {name}");
         let exports: Vec<_> = program.iter().copied().filter(|i| i.name() == "EXP").collect();
         let mask = super::pixel::mrt_exports(&exports, colour).map_err(|e| refuse(&e))?;
         if inputs != 2 && (colour != 4 || mask != 15) {
@@ -92,7 +102,7 @@ impl Catalog {
         options.dx10_clamp = clamp;
         options.color_format = colour;
         options.combined_sampler = true;
-        let spv = lower_pixel_images(&code, &options, &loads, &plan.samples)
+        let spv = lower_pixel_images(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
             .map_err(|e| format!("{reason}; image: {e}"))?;
         self.arithmetic_channels.insert(code.clone(), channels);
         let key = Variant {

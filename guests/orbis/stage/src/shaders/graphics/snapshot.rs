@@ -424,6 +424,19 @@ fn prove_impl(
                 }
                 condition = None;
             }
+            "S_BRANCH" if images => {
+                let (end, other, _) = bypasses.last_mut().ok_or("image alternative without guard")?;
+                if *end != k + 1 || state.0.iter().any(|s| s.pending) {
+                    return Err("image alternative entry or pending read".into());
+                }
+                *end = layout.target(k).filter(|&j| j > k + 1 && j < program.len())
+                    .ok_or("image alternative join")?;
+                std::mem::swap(other, &mut state.0);
+                let active = if bypasses.len() == 1 { &mut guard } else { &mut inner };
+                active.equal = !active.equal;
+                guarded_start = cursor;
+                condition = None;
+            }
             "S_BRANCH" if region.is_some() => {
                 let [(end, other, _)] = bypasses.as_mut_slice() else {
                     return Err("pixel snapshot alternative depth".into());
@@ -450,8 +463,7 @@ fn prove_impl(
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
                 if region.is_some()
                     || matches!(name, "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
-                        && guard.source == 0
-                        && bypasses.is_empty() =>
+                        && (images || guard.source == 0 && bypasses.is_empty()) =>
             {
                 let target = layout
                     .target(k)
@@ -617,6 +629,9 @@ fn prove_impl(
                 condition = None;
             }
             n if n.starts_with("S_LOAD_DWORD") || n.starts_with("S_BUFFER_LOAD_DWORD") => {
+                if images && bypasses.len() > 2 {
+                    return Err("image scalar guard depth exceeds two".into());
+                }
                 let buffer = n.starts_with("S_BUFFER_");
                 let op = if buffer { 0xf4200000 } else { 0xf4000000 };
                 let size = w >> 18 & 7;
@@ -748,6 +763,14 @@ fn prove_impl(
                 }
                 if discard && plan.samples.len() == MAX_SNAPSHOT_IMAGES {
                     return Err("pixel discard snapshot image limit".into());
+                }
+                if images && guard.source != 0 {
+                    if image <= 32 || word3.is_some() || i.field("DIM") != Some(1)
+                        || !plan.samples.contains(&[image - 33, sampler])
+                    {
+                        return Err("pixel snapshot arm needs unconditional image pair".into());
+                    }
+                    continue;
                 }
                 let guarded = discard && guard.source != 0;
                 if guarded {

@@ -1910,7 +1910,7 @@ impl<'a> Plan<'a> {
     }
 }
 
-fn bind_fetch(t: &mut Tx, slot: u32, depth: bool) -> u32 {
+pub(super) fn bind_fetch(t: &mut Tx, slot: u32, depth: bool) -> u32 {
     let float = t.m.t_f32();
     let image = t.m.t_image([float, 1, u32::from(depth), 0, 0, 1, 0]);
     let sampled = t.m.t_sampled_image(image);

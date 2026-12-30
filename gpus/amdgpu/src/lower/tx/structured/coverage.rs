@@ -20,6 +20,7 @@ pub(super) struct Coverage<'g> {
     exports: Range<usize>,
     reduced: bool,
     restore_exec: Option<usize>,
+    pub(super) control: super::image_regions::Control,
 }
 
 impl<'g> Coverage<'g> {
@@ -29,6 +30,7 @@ impl<'g> Coverage<'g> {
         }
         let p: Vec<_> = graph.nodes.iter().map(|n| n.inst).collect();
         let null = discard::null_tail(&p);
+        let control = super::image_regions::Control::prove(graph, null)?;
         let end = null.unwrap_or(p.len()).checked_sub(1).ok_or_else(|| stop("missing survivor end"))?;
         let first = p[..end].iter().position(|i| i.name() == "EXP").ok_or_else(|| stop("missing survivor export"))?;
         if p[end].name() != "S_ENDPGM" || graph.nodes[end].flow != Flow::End {
@@ -54,6 +56,14 @@ impl<'g> Coverage<'g> {
             let src = i.field("SSRC0");
             let dst = i.field("SDST");
             let whole = expanded.is_some() && restored.is_none();
+            if control.masked[k] {
+                if !whole || terminal || reduction.is_some()
+                    || name == "S_MOV_B64" && dst == saved
+                {
+                    return Err(stop("image temporary mask outside WQM or saved alias"));
+                }
+                continue;
+            }
             match graph.nodes[k].flow {
                 Flow::Next(n) if n == k + 1 => (),
                 Flow::Branch { taken, fallthrough }
@@ -63,6 +73,8 @@ impl<'g> Coverage<'g> {
                     terminal = true;
                     continue;
                 }
+                Flow::Branch { .. } | Flow::Jump(_) if whole && !terminal && reduction.is_none()
+                    && matches!(name, "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1") => continue,
                 _ => return Err(stop("coverage needs uniform straight-line control")),
             }
             match name {
@@ -75,6 +87,7 @@ impl<'g> Coverage<'g> {
                     && saved != Some(VCC_LO) && i.field("SSRC1") == Some(VCC_LO)
                     && matches!(p[k - 1].name(), "V_CMP_GT_F32" | "V_CMP_LT_F32")
                     && p[k - 1].encoding().name == "ENC_VOPC" => reduction = Some(k),
+                "S_CMP_EQ_U32" | "S_CMP_LG_U32" if whole && !terminal => (),
                 n if n.starts_with("V_CMPX_") => {
                     let tail = p.get(k + 1..k + 3);
                     if !whole || reduction.is_some() || !matches!(tail, Some([mov, restore])
@@ -111,6 +124,7 @@ impl<'g> Coverage<'g> {
             exports: first..end,
             reduced: reduction.is_some(),
             restore_exec,
+            control,
         })
     }
 

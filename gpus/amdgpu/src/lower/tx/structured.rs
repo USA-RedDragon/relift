@@ -12,6 +12,7 @@ mod words;
 mod facts;
 mod frozen;
 mod image_forms;
+mod image_regions;
 mod images;
 #[cfg(test)]
 mod predicate_tests;
@@ -93,7 +94,8 @@ pub fn lower_pixel_frozen(
 }
 
 /// The caller proves the ordered scalar recipes and binds each pair of
-/// frozen word offsets to consecutive combined samplers in sample order.
+/// frozen word offsets to consecutive combined samplers in unconditional
+/// sample order. Guarded sites reuse an earlier proved matching binding.
 pub fn lower_pixel_images(
     words: &[u32],
     options: &Options,
@@ -162,6 +164,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     let graph = projected.unwrap_or(graph);
     let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
     let mut coverage = None;
+    let mut bindings = image_regions::Bindings::default();
     if !sampled {
         facts::screen(&graph)?;
     }
@@ -183,12 +186,12 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
             None
         }
         Route::Loop => None,
-        Route::Frozen(loads) => Some(frozen::bind(&graph, loads)?),
+        Route::Frozen(loads) => Some(frozen::bind(&graph, loads, None)?),
         Route::Images(loads, samples) => {
-            let slots = frozen::bind(&graph, loads)?;
             let proof = coverage::Coverage::prove(&graph, wave)?;
             exports::prove(&graph, options.color_format)?;
-            images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
+            let slots = frozen::bind(&graph, loads, Some(&proof.control.guarded))?;
+            bindings = images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
             coverage = Some(proof);
             Some(slots)
         }
@@ -271,6 +274,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         enabled,
         exit: t.var(0),
         snapshot: slots.map(|slots| (t.pixel_snapshot_data(), slots)),
+        samplers: bindings.bind(&mut t, graph.nodes.len()),
         coverage,
     };
     schedule.scope(&mut t, &plan.root, None)?;
@@ -284,6 +288,7 @@ struct Schedule<'a> {
     enabled: Vec<u32>,
     exit: u32,
     snapshot: Option<(u32, Vec<Option<u32>>)>,
+    samplers: Vec<Option<u32>>,
     coverage: Option<coverage::Coverage<'a>>,
 }
 
@@ -321,8 +326,9 @@ impl Schedule<'_> {
                                         t.set_sreg(126, one);
                                         continue;
                                     }
-                                    "S_MOV_B64" | "S_WQM_B64" | "S_MOV_B32" => continue,
+                                    "S_MOV_B64" | "S_WQM_B64" | "S_MOV_B32" if !proof.control.masked[n] => continue,
                                     name if image_forms::sampled(name) => {
+                                        t.sampler_var = self.samplers.get(n).copied().flatten();
                                         let previous = n.checked_sub(1).map(|k| &self.graph.nodes[k].inst);
                                         image_forms::emit(t, &node.inst, previous)?;
                                         continue;

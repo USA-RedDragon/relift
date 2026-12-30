@@ -1,0 +1,108 @@
+use super::catalog_inputs;
+
+const GUARDED: [u32; 30] = [
+    0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbefc0303, 0xbe9e047e, 0xbefe0a7e,
+    0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xf0800f09, 0x00820402, 0xbf8c0000, 0xbf068002,
+    0xbf840007, 0xf4000500, 0xfa000030, 0xbf8cc07f, 0xf0800f09, 0x00820402, 0xbf8c0000, 0x7e080214,
+    0xbefe041e, 0x5e100b04, 0x5e120f06, 0xf8001c0f, 0x00000908, 0xbf810000,
+];
+
+#[test]
+fn sampled_uniform_region_reuses_binding_and_guards_reads() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 3, 0xc0000, 0, 1]);
+    let c = launch(&GUARDED).expect("uniform guarded sample and load");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    let plan = &c.pixel_snapshots[key];
+    assert_eq!(plan.samples, [[0, 8]]);
+    assert_eq!(plan.word_count(), 13);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains("{ 1, 1, 48, 0, 0, 3, 0, 1, false }"));
+    assert!(text.contains(".version = 7, .load_count = 1"));
+    assert_eq!(
+        spv.windows(4)
+            .filter(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == 3)
+            .count(),
+        1
+    );
+    if let Some(dir) = std::env::var_os("RELIFT_BRANCH_SPV") {
+        let dir = std::path::Path::new(&dir);
+        let bytes = spv
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
+        relift_cache::write_if_changed(&dir.join("branch.spv"), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join("branch.inc"), text.as_bytes()).unwrap();
+    }
+    let mut opposite = GUARDED;
+    opposite[16] = 0xbf850007;
+    let mut text = String::new();
+    launch(&opposite).unwrap().emit(&mut text).unwrap();
+    assert!(text.contains("{ 1, 1, 48, 0, 0, 3, 0, 0, false }"));
+    for (site, word) in [
+        (15, 0xbf06806a),
+        (16, 0xbf880007),
+        (16, 0xbf860007),
+        (16, 0xbf840008),
+        (17, 0xf4000200),
+        (19, 0xbf8cc17f),
+        (22, 0xbf8c0001),
+        (23, 0xbefe041e),
+    ] {
+        let mut bad = GUARDED;
+        bad[site] = word;
+        assert!(launch(&bad).is_err(), "site {site}");
+    }
+    let mut absent = GUARDED.to_vec();
+    absent.drain(12..15);
+    assert!(launch(&absent).is_err());
+    let mut undefined = GUARDED;
+    undefined[13] = 0x00820a02;
+    assert!(launch(&undefined).is_err());
+}
+
+fn region(arm: &[u32]) -> Result<super::Catalog, String> {
+    let code = [&GUARDED[..15], arm, &GUARDED[24..]].concat();
+    catalog_inputs(&code, 4, [2, 2, 3, 0xc0000, 0, 1])
+}
+
+#[test]
+fn image_region_mask_skips_are_not_wave_votes() {
+    for branch in [0xbf880001, 0xbf890001] {
+        region(&[0xbe9c047e, 0x7c280702, branch, 0x7e080280, 0xbefe041c])
+            .expect("pure masked compare region");
+    }
+    for branch in [0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001] {
+        region(&[0x7c080702, 0xbe9c246a, branch, 0x7e080280, 0xbefe041c])
+            .expect("equivalent empty-work skip");
+    }
+    for op in [0xbe940380, 0x7e180280, 0xbefe041e, 0x7c080702] {
+        assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880001, op, 0xbefe041c]).is_err());
+    }
+    for effect in [[0xf4000500, 0xfa000030], [0xf0800f09, 0x00820402]] {
+        assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880002, effect[0], effect[1], 0xbefe041c]).is_err());
+    }
+    assert!(region(&[0x7c080702, 0xbf860001, 0x7e080280]).is_err());
+    assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880001, 0x7e080280, 0xbefe041a]).is_err());
+}
+
+#[test]
+fn image_region_nested_diamond_and_uniform_ballot() {
+    let nested = [
+        0xbf068002, 0xbf840008, 0xbf068001, 0xbf850004, 0xf4000500, 0xfa000030, 0xbf8cc07f, 0xbf820001,
+        0x7e080280, 0xbf820003, 0xf0800f09, 0x00820402, 0xbf8c0000,
+    ];
+    let c = region(&nested).expect("two-level frozen guard and image alternative");
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    assert!(text.contains("{ 1, 1, 48, 0, 0, 3, 0, 1, false, 2, 0, 0 }"));
+    let mut crossed = nested;
+    crossed[3] = 0xbf850007;
+    assert!(region(&crossed).is_err());
+    for branch in [0xbf860003, 0xbf870003] {
+        region(&[0x7e040280, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000])
+            .expect("uniform ballot becomes scalar draw comparison");
+        assert!(region(&[0x7e040302, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000]).is_err());
+    }
+}

@@ -11,13 +11,14 @@ pub struct FrozenLoad {
     pub guarded: bool,
 }
 
-pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad]) -> Res<Vec<Option<u32>>> {
+pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad], guards: Option<&[bool]>) -> Res<Vec<Option<u32>>> {
     let mut slots = vec![None; graph.nodes.len()];
     let mut ordinal = 0;
     let mut offset = 0;
     let mut guard_end = 0;
     for (site, node) in graph.nodes.iter().enumerate() {
         match node.flow {
+            _ if guards.is_some() => (),
             Flow::Next(_) => (),
             Flow::End if site + 1 == graph.nodes.len() => (),
             Flow::Branch { taken, .. }
@@ -38,7 +39,7 @@ pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad]) -> Res<Vec<Option<u32>>>
             dst,
             words,
             offset,
-            guarded: site < guard_end,
+            guarded: guards.map_or(site < guard_end, |g| g[site]),
         };
         if offset + words > crate::lower::MAX_SNAPSHOT_WORDS {
             return Err(stop("structured snapshot word limit"));

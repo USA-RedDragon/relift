@@ -5,6 +5,7 @@ mod array_fetch;
 mod center_exports;
 mod frozen;
 mod image_forms;
+mod image_regions;
 mod images;
 mod level_zero;
 mod multiplier_tests;
