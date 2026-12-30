@@ -96,6 +96,51 @@ fn level_zero_controls_and_dependencies() {
 }
 
 #[test]
+fn z_constant_sampler_logexp() {
+    let mut words = super::shifted::shifted_buffer_mrt(2);
+    words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);
+    let build = |at, ops: &[u32], mode| {
+        let mut code = words.clone();
+        code.splice(at..at, ops.iter().copied());
+        catalog_inputs(&code, 0x14, [0x402, 0x402, 6, mode, 1 << 24, 1])
+    };
+    for mode in [0xc0000, 0x2c0000] {
+        for ops in [&[0x7e104b08][..], &[0x7e104f08], &[0x7e104f08, 0x7e104b08]] {
+            let rows = build(22, ops, mode).expect("constant Z snapshot LOG/EXP");
+            let mut data = String::new();
+            rows.emit(&mut data).unwrap();
+            rows.emit_indirect(&mut data).unwrap();
+            assert_eq!(data.matches(".logexp_abi = 1").count(), 1);
+            assert!(data.contains(".constant_sampler = true"));
+        }
+    }
+    for mode in [0x2c1000, 0x2d0000, 0x2e0000, 0x2f0000, 0xac0000] {
+        assert_eq!(
+            build(22, &[0x7e104b08], mode).err().as_deref(),
+            Some("pixel V_EXP_F32 requires FLOAT_MODE=192 IEEE=0")
+        );
+    }
+    for (at, ops, reason) in [
+        (21, &[0x7e104b08][..], "pixel sample not ready"),
+        (21, &[0x7e104b02], "pixel vector overwrites pending sample"),
+        (22, &[0x7e104f2c], "pixel undefined VGPR on incoming edge"),
+        (22, &[0x7e104a04], "pixel V_EXP_F32 requires VGPR"),
+        (22, &[0x7e104ef2], "pixel V_LOG_F32 requires VGPR"),
+        (22, &[0x7e104aff, 0], "VOP1_INST_LITERAL"),
+        (22, &[0xd5a50008, 0x00000108], "ENC_VOP3"),
+        (22, &[0xd5a58108, 0x20000108], "ENC_VOP3"),
+        (22, &[0x7e104ae9, 0xfac68808], "VOP1_VOP_DPP8"),
+        (22, &[0x7e104af9, 0x00060608], "VOP1_VOP_SDWA"),
+        (22, &[0x7e104ef9, 0x00160608], "VOP1_VOP_SDWA"),
+        (22, &[0x7e104af9, 0x00062608], "VOP1_VOP_SDWA"),
+        (22, &[0x7e104af9, 0x00064608], "VOP1_VOP_SDWA"),
+    ] {
+        let err = build(at, ops, 0x2c0000).err().expect("unsupported LOG/EXP");
+        assert!(err.contains(reason), "{ops:x?}: {err}");
+    }
+}
+
+#[test]
 fn z_constant_sampler() {
     let mut words = super::shifted::shifted_buffer_mrt(2);
     words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);

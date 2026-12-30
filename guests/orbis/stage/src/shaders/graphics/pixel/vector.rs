@@ -96,6 +96,15 @@ impl State {
             | "V_LSHLREV_B32" | "V_CMP_LT_F32" | "V_CMP_LE_F32" | "V_CNDMASK_B32"
             | "V_CMP_GE_F32" | "V_CMP_CLASS_F32" | "V_CMP_NEQ_F32" | "V_MADAK_F32" => 2,
             "V_AND_OR_B32" | "V_LSHL_OR_B32" | "V_MAD_F32" | "V_FMA_F32" => 3,
+            "V_EXP_F32" | "V_LOG_F32" if constant_z => {
+                if i.encoding().name != "ENC_VOP1" {
+                    return Err(encoding_error());
+                }
+                if args[0] < 256 {
+                    return Err(format!("pixel {} requires VGPR", i.name()));
+                }
+                1
+            }
             "V_SUBREV_F32" if constant_z => 2,
             "V_MED3_F32" if constant_z => {
                 if w & 0xff00 != 0 || z >> 27 != 0 {

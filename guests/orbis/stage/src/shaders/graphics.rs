@@ -1410,6 +1410,15 @@ impl Catalog {
         {
             return Err("FP16 interpolation requires FLOAT_MODE=192 IEEE=0 DX10_CLAMP=1".into());
         }
+        if shifted
+            && constant_z
+            && mode != 0xc0000
+            && let Some(op) = program
+                .iter()
+                .find(|i| matches!(i.name(), "V_EXP_F32" | "V_LOG_F32"))
+        {
+            return Err(format!("pixel {} requires FLOAT_MODE=192 IEEE=0", op.name()));
+        }
         let shifted_mrt = shifted
             && !level_zero
             && matches!(
