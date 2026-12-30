@@ -540,6 +540,39 @@ TEST(orbis_compute_compile_without_view_lock)
     compute_device = NULL;
 }
 
+static unsigned storage_creates, storage_destroys;
+static rlvk_handle tracked_storage;
+static rlvk_size storage_range;
+
+static void RLVK_CALL update_storage(rlvk_handle dev, uint32_t n, const rlvk_write_descriptor_set *writes,
+                                      uint32_t copies, const void *copy)
+{
+    for (uint32_t i = 0; i < n; ++i)
+        if (writes[i].dstBinding == 1)
+            storage_range = writes[i].pBufferInfo->range;
+    __real_rl_vkdev()->vkUpdateDescriptorSets(dev, n, writes, copies, copy);
+}
+
+static rlvk_result RLVK_CALL create_storage(rlvk_handle dev, const rlvk_buffer_create_info *info, const void *alloc,
+                                           rlvk_handle *out)
+{
+    rlvk_result result = __real_rl_vkdev()->vkCreateBuffer(dev, info, alloc, out);
+    if (!result && info->size >= RL_ORBIS_PAGE) {
+        ++storage_creates;
+        tracked_storage = *out;
+    }
+    return result;
+}
+
+static void RLVK_CALL destroy_storage(rlvk_handle dev, rlvk_handle buffer, const void *alloc)
+{
+    if (buffer && buffer == tracked_storage) {
+        ++storage_destroys;
+        tracked_storage = 0;
+    }
+    __real_rl_vkdev()->vkDestroyBuffer(dev, buffer, alloc);
+}
+
 TEST(orbis_compute_pipeline_reuse)
 {
     static const uint32_t spv[] = {
@@ -551,10 +584,13 @@ TEST(orbis_compute_pipeline_reuse)
     rlvk_dev device = *rl_vkdev();
     device.vkCreateComputePipelines = create_compute;
     device.vkDestroyPipeline = destroy_compute;
+    device.vkUpdateDescriptorSets = update_storage;
+    device.vkCreateBuffer = create_storage;
+    device.vkDestroyBuffer = destroy_storage;
     compute_device = &device;
     rl_orbis_compute kernel = {
         .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv,
-        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16,
+        .rsrc2 = 6, .threads = { 1, 1, 1 }, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = RL_ORBIS_PAGE + 4,
     };
     rl_orbis_pm4_callbacks cb = { .user = &kernel, .dispatch = dispatch_fixture };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
@@ -566,13 +602,19 @@ TEST(orbis_compute_pipeline_reuse)
     uint32_t copy[sizeof spv / 4];
     memcpy(copy, spv, sizeof copy);
     kernel.spv = copy;
+    kernel.bytes -= 4;
     run_cached(p, 12, true);
+    kernel.bytes += 4;
+    CHECK_EQ(storage_range, RL_ORBIS_PAGE);
     CHECK_EQ(compute_creates, 1);
+    CHECK_EQ(storage_creates, 1);
+    CHECK_EQ(storage_destroys, 0);
     mem[512] ^= 1;
     run_cached(p, 13, false);
     mem[512] ^= 1;
     device.checked_QueueSubmit = reject_compute;
     run_cached(p, 14, false);
+    CHECK_EQ(storage_destroys, 1);
     CHECK_EQ(compute_destroys, 1);
     device.checked_QueueSubmit = __real_rl_vkdev()->checked_QueueSubmit;
     run_cached(p, 15, true);
@@ -595,6 +637,8 @@ TEST(orbis_compute_pipeline_reuse)
     run_cached(p, 32, true);
     copy[2] = 1;
     run_cached(p, 33, true);
+    CHECK_EQ(storage_creates, 2);
+    CHECK_EQ(storage_destroys, 1);
     CHECK_EQ(compute_creates, 21);
     device.checked_WaitForFences = lose_compute;
     run_cached(p, 33, false);
@@ -603,6 +647,7 @@ TEST(orbis_compute_pipeline_reuse)
     rl_orbis_pm4_free(p);
     rl_vkdev_reap();
     CHECK_EQ(compute_destroys, compute_creates);
+    CHECK_EQ(storage_destroys, storage_creates);
     compute_device = NULL;
 }
 #endif
@@ -1847,9 +1892,9 @@ bool __wrap_rl_vkdev_buf_make(const rlvk_dev *, rlvk_buf *, rlvk_size, uint32_t,
 
 bool __wrap_rl_vkdev_buf_make(const rlvk_dev *v, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host, bool cached)
 {
-    if (count_image && size == (42 + 257) * sizeof(uint32_t))
+    if (count_image && size == (42 + 288) * sizeof(uint32_t))
         image_abi = b;
-    if (count_image && size == 257 * RL_ORBIS_PAGE) {
+    if (count_image && size >= 200 * RL_ORBIS_PAGE) {
         ++image_runs;
         if (force_gap && image_abi) {
             force_gap = false;
@@ -1881,10 +1926,11 @@ TEST(orbis_compute_guarded_image_rsq_store)
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
     enum { PAGE = RL_ORBIS_PAGE, W = 8, SLICE = 4096 };
-    const uint64_t table = UINT64_C(0x400000000), surface = table + 128 * PAGE, volume = surface + 128 * PAGE;
+    const uint64_t table = UINT64_C(0x400000000), surface = table + 128 * PAGE;
+    uint64_t volume = table + 248 * PAGE;
     const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
-    CHECK_EQ(rl_orbis_map_fixed(table, 257 * PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(table, 288 * PAGE, rw), 0);
     CHECK(rl_orbis_write(table + 256, code0, sizeof code0));
     const uint32_t commands[] = {
         SH(0x207, 3), 8, 8, 1, SH(0x20c, 2), (uint32_t)((table + 256) >> 8), 0,
@@ -1896,13 +1942,12 @@ TEST(orbis_compute_guarded_image_rsq_store)
         (uint32_t)(surface >> 8), (uint32_t)(surface >> 40) | (77u << 20) | (2u << 30),
         0x00014001u, 0x90100facu, 0, 0x00700000u, 0, 0,
     };
-    const uint32_t output_desc[] = {
+    uint32_t output_desc[] = {
         (uint32_t)(volume >> 8), (uint32_t)(volume >> 40) | (71u << 20) | (3u << 30),
-        1u | (7u << 14), 0xa0500facu, 7, 0x00700000u, 0, 0,
+        1u | (7u << 14), 0xa0500facu, 1023, 0x00700000u, 0, 0,
     };
-    CHECK(rl_orbis_write(table + 32, output_desc, sizeof output_desc));
     CHECK(rl_orbis_write(table + 64, input_desc, sizeof input_desc));
-    static uint8_t before[PAGE], after[PAGE], expected[PAGE];
+    static uint8_t before[32 * PAGE], after[32 * PAGE], expected[32 * PAGE];
     memset(before, 0x57, sizeof before);
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
     const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 1, .y = 1, .z = 2, .initiator = 0x41 };
@@ -1916,8 +1961,12 @@ TEST(orbis_compute_guarded_image_rsq_store)
         queues[i]->publish = rl_orbis_compute_publish;
     }
     for (unsigned pass = 0; pass < 4; ++pass) {
+        const unsigned offsets[] = { 248, 232, 240, 256 };
+        volume = table + offsets[pass] * PAGE;
+        output_desc[0] = (uint32_t)(volume >> 8);
+        CHECK(rl_orbis_write(table + 32, output_desc, sizeof output_desc));
         uint64_t src = pass == 2 ? surface + PAGE : surface;
-        uint64_t hint = pass == 2 ? table + 40 * PAGE + 64 : 0;
+        uint64_t hint = pass == 2 ? table + 40 * PAGE + 64 : src;
         CHECK(rl_orbis_write(table + 96, &hint, sizeof hint));
         input_desc[0] = (uint32_t)(src >> 8);
         CHECK(rl_orbis_write(table + 64, input_desc, sizeof input_desc));
@@ -1973,8 +2022,8 @@ TEST(orbis_compute_guarded_image_rsq_store)
 #if defined(__linux__)
         count_image = false;
         CHECK(!force_gap);
-        CHECK_EQ(image_runs, pass == 3 ? 2 : 1);
-        CHECK_EQ(image_read_bytes, (pass == 3 ? 257 : pass == 2 ? 5 : 3) * PAGE);
+        CHECK_EQ(image_runs, pass == 3 ? 2 : pass ? 0 : 1);
+        CHECK_EQ(image_read_bytes, (pass == 3 ? 288 : pass == 2 ? 36 : 35) * PAGE);
 #endif
         if (!ok)
             fprintf(stderr, "combined image RSQ dispatch: %s\n", p->error);

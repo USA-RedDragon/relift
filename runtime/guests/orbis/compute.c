@@ -530,6 +530,24 @@ static bool record_grid(const job *j, rlvk_handle cmd, const rl_orbis_pm4_dispat
     return true;
 }
 
+enum { STORAGE_LIMIT = 1024 * 1024 * 1024, STORAGE_STEP = 64 * 1024 * 1024 };
+
+static bool make_storage(const rlvk_dev *v, rlvk_buf *buffer, size_t bytes, bool sparse)
+{
+    if (buffer->buffer)
+        return buffer->size >= bytes;
+    if (sparse && bytes >= STORAGE_STEP && bytes < STORAGE_LIMIT) {
+        size_t capacity = (bytes + STORAGE_STEP - 1) & ~(size_t)(STORAGE_STEP - 1);
+        if (capacity > bytes && capacity <= max_storage_range) {
+            if (rl_vkdev_buf_make(v, buffer, capacity, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+                return true;
+            if (rl_vkdev_lost())
+                return false;
+        }
+    }
+    return rl_vkdev_buf_make(v, buffer, bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true);
+}
+
 enum image_page { IMAGE_GAP, IMAGE_INPUT, IMAGE_OUTPUT, IMAGE_TABLE };
 enum { IMAGE_MIN_PAGES = 64, IMAGE_HINT_PAGES = 256, VIEW_READ_ONLY = 0, VIEW_IMAGE_STORE_ONLY = 2 };
 
@@ -612,7 +630,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
     const unsigned count = k->table_abi ? 3 : 2;
     for (unsigned i = 0; i < 2; i++) {
         size_t n = i ? k->bytes : abi_bytes(k);
-        if (!rl_vkdev_buf_make(v, &j->buf[i], n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+        if (!make_storage(v, &j->buf[i], n, i && pages))
             return false;
         upload_pages(j->buf[i].map, i ? memory : abi, n, i ? pages : NULL);
         if (!j->buf[i].coherent) {
@@ -638,7 +656,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         return false;
     for (unsigned i = 0; i < count; i++) {
         const rlvk_buf *buf = i == MATH_TABLE_BINDING ? &math_buffers[k->table_abi - 1] : &j->buf[i];
-        rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
+        rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = i == 1 ? k->bytes : buf->size };
         rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
                                         .dstSet = set,
                                         .dstBinding = i,
@@ -676,7 +694,63 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
     return rl_vkdev_result(v->vkEndCommandBuffer(*cmd)) == RLVK_SUCCESS;
 }
 
+typedef struct compute_storage {
+    const rlvk_dev *owner;
+    rlvk_buf buffer;
+    uint8_t *snapshot;
+} compute_storage;
+
+static pthread_mutex_t storage_lock = PTHREAD_MUTEX_INITIALIZER;
+static compute_storage idle_storage;
+static bool storage_cleanup;
+
+static void drop_storage(compute_storage storage)
+{
+    if (storage.owner)
+        rl_vkdev_buf_free(storage.owner, &storage.buffer);
+    free(storage.snapshot);
+}
+
+void rl_orbis_compute_reset(void)
+{
+    pthread_mutex_lock(&storage_lock);
+    compute_storage storage = idle_storage;
+    idle_storage = (compute_storage){ 0 };
+    pthread_mutex_unlock(&storage_lock);
+    drop_storage(storage);
+}
+
+static compute_storage take_storage(size_t bytes)
+{
+    if (bytes < RL_ORBIS_PAGE)
+        return (compute_storage){ 0 };
+    pthread_mutex_lock(&storage_lock);
+    compute_storage storage = idle_storage;
+    idle_storage = (compute_storage){ 0 };
+    pthread_mutex_unlock(&storage_lock);
+    if (storage.buffer.size >= bytes && storage.owner == rl_vkdev() && !rl_vkdev_lost())
+        return storage;
+    drop_storage(storage);
+    return (compute_storage){ 0 };
+}
+
+static void release_storage(compute_storage storage)
+{
+    if (storage.buffer.size >= RL_ORBIS_PAGE && storage.buffer.size <= STORAGE_LIMIT) {
+        pthread_mutex_lock(&storage_lock);
+        if (!storage_cleanup)
+            storage_cleanup = atexit(rl_orbis_compute_reset) == 0;
+        if (storage_cleanup && !idle_storage.owner && !rl_vkdev_lost()) {
+            idle_storage = storage;
+            storage = (compute_storage){ 0 };
+        }
+        pthread_mutex_unlock(&storage_lock);
+    }
+    drop_storage(storage);
+}
+
 typedef struct compute_output {
+    compute_storage storage;
     uint8_t *bytes;
     size_t offset, size;
 } compute_output;
@@ -720,6 +794,12 @@ static bool execute(dispatch_program *program, const rl_orbis_compute *k, const 
     if (!j)
         return false;
     j->v = v;
+    if (output->storage.owner && output->storage.owner != v) {
+        free(j);
+        return false;
+    }
+    j->buf[1] = output->storage.buffer;
+    output->storage = (compute_storage){ 0 };
     j->program = program->bundle;
     program->bundle = (compute_pipeline){ 0 };
     rlvk_handle cmd;
@@ -740,6 +820,11 @@ static bool execute(dispatch_program *program, const rl_orbis_compute *k, const 
                 if (!abi[ABI_FAULT] && rl_vkdev_read_begin(v, &j->buf[1]) == RLVK_SUCCESS) {
                     ok = collect_output(k, abi, memory, j->buf[1].map, pages, output);
                     rl_vkdev_read_end();
+                    if (ok) {
+                        output->storage.owner = v;
+                        output->storage.buffer = j->buf[1];
+                        j->buf[1] = (rlvk_buf){ 0 };
+                    }
                 }
                 if (ok || (k->view_abi && abi[ABI_FAULT])) {
                     program->bundle = j->program;
@@ -1248,6 +1333,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         if (last > hi)
             hi = (last + RL_ORBIS_PAGE - 1) & ~(RL_ORBIS_PAGE - 1);
     }
+    compute_output output = { 0 };
     uint8_t *memory = NULL;
     window.base = lo;
     window.bytes = 0;
@@ -1301,17 +1387,18 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                 }
                 bool input = image_input_page(descriptor[0], page) || image_input_page(descriptor[1], page) ||
                              image_input_page(image[0], page);
-                bool output = image_input_page(image[1], page);
-                if (output && input)
+                bool target = image_input_page(image[1], page);
+                if (target && input)
                     reason = "compute image target aliases an input page";
-                else if (output && (reason || !abi[VIEW_WORDS + i]))
+                else if (target && (reason || !abi[VIEW_WORDS + i]))
                     reason = "compute image target outside writable checked guest pages";
                 else if (reason && input)
                     reason = "compute image input outside checked guest pages";
-                else if (!reason && (input || output))
-                    abi[VIEW_WORDS + i] = output ? 2 : 0;
+                else if (!reason && (input || target))
+                    abi[VIEW_WORDS + i] = target ? 2 : 0;
                 if (reason) {
                     free(abi);
+                    drop_storage(output.storage);
                     free(memory);
                     if (k->second_pair) {
                         uint64_t at = lo + i * RL_ORBIS_PAGE;
@@ -1327,6 +1414,11 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         if (image[1].hi && !rl_orbis_compute_view_writable_locked(image[1].lo, (size_t)(image[1].hi - image[1].lo))) {
             rl_orbis_pm4_fail(p, packet, "compute image target outside writable checked guest pages");
             break;
+        }
+        if (!memory) {
+            output.storage = take_storage((size_t)(hi - lo));
+            memory = output.storage.snapshot;
+            output.storage.snapshot = NULL;
         }
         uint8_t *next = realloc(memory, (size_t)(hi - lo));
         if (!next) {
@@ -1365,7 +1457,6 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
-        compute_output output = { 0 };
         bool completed = (k->view_abi || acquire_program(program, p, k)) &&
                          execute(program, &window, d, abi, memory, staged, &output);
         if (staged && !completed && abi[ABI_FAULT] && !rl_vkdev_lost()) {
@@ -1442,7 +1533,11 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         memcpy(result, abi, VIEW_WORDS * sizeof *abi);
         free(abi);
     }
-    free(memory);
+    output.storage.snapshot = memory;
+    if (ok)
+        release_storage(output.storage);
+    else
+        drop_storage(output.storage);
     return ok;
 }
 

@@ -2359,6 +2359,7 @@ static int run_program(void *arg)
     rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     rl_orbis_wave_end();
+    rl_orbis_compute_reset();
     g_gnm = NULL;
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
