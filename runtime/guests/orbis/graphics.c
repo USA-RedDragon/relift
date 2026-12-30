@@ -762,8 +762,10 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "shifted sampler requirements");
         return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT);
     }
+    bool single_color = center && ((ps->color_format == 1 && ps->shader_mask == 1) ||
+                                   (ps->color_format == 4 && (ps->shader_mask == 3 || ps->shader_mask == 15)));
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
-        (!mrt && ps->color_format != (discard ? 9u : 4u)) ||
+        (!mrt && !single_color && ps->color_format != (discard ? 9u : 4u)) ||
         (center ? (ps->ps_input_addr & ~0x1c00u) != 0x2302u || !(params & RL_ORBIS_PS_DECLARED_PARAMS) ||
                   rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr :
                   ps->ps_input_addr != (param ? 2u : 0u) && !(position_query && ps->ps_input_addr == 0x100)) ||

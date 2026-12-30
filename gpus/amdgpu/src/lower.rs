@@ -827,7 +827,6 @@ pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec
             && options.ps_input_addr & !0x1c00 != 0x2302
             && !(options.ps_input_addr == 0x100 && p.iter().any(|i| i.name() == "IMAGE_GET_LOD"))
         || options.flat_param0
-        || options.color_format != 9 && options.color_format >> 4 == 0
         || options.user_sgprs > 32
     {
         return Err(LowerError::Unsupported(

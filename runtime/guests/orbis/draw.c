@@ -4066,7 +4066,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (joined && !discard && (quad || pair->pixel->ps_input_addr != 2))
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
-                    (!joined && !shifted_mrt && !(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot || discard_grad ? 9u : 4u))))
+                    (!joined && !shifted_mrt && !discard_snapshot && pair->pixel->color_format != (discard_grad ? 9u : 4u))))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param && !position && !position_quad &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
@@ -4094,7 +4094,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                 rl_orbis_pm4_fail(p, k, "MRT export incompatible with CB_COLOR%u_INFO", i);
         }
     } else switch (d->color[0].format) {
-    case RL_ORBIS_RG16F:
+    case RL_ORBIS_RG16F: match = discard_snapshot && format == 4 && mask == 3 && !d->color[0].blend; break;
     case RL_ORBIS_RG16_UINT: break;
     /** @brief Mesa d31140da ac_shader_util.c:896 selects FP16_ABGR for 8-bit
      * UNORM and permits 32_R for R8. Every stored component must be exported. */
@@ -4119,6 +4119,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     case RL_ORBIS_RGBA16_UINT: match = format == 7 && mask == 15; break;
     case RL_ORBIS_RGBA16_SINT: match = format == 8 && mask == 15; break;
     }
+    if (discard_snapshot && !mrt && pair->pixel->shader_mask &&
+        (mask != pair->pixel->shader_mask || (mask != 15 && d->color[0].blend)))
+        match = false;
     if (!match)
         rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };

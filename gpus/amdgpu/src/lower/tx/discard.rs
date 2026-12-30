@@ -64,7 +64,7 @@ fn null_tail(p: &[Inst]) -> Option<usize> {
 
 pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
     let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
-    if count < 2 || exports.len() != count {
+    if count == 0 || exports.len() != count {
         return Err("MRT export count".into());
     }
     let mut channels = 0;
@@ -81,12 +81,13 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
         if !match format {
             4 | 7 if colour == 0x74 => mask == 3,
             4 => matches!(mask, 3 | 15),
+            9 if count == 1 => mask == 15,
             1 => mask == 1,
             _ => return Err("SPI_SHADER_COL_FORMAT".into()),
         } {
             return Err("EXP channel mask".into());
         }
-        if export.field("COMPR") != Some(u32::from(format != 1)) {
+        if export.field("COMPR") != Some(u32::from(matches!(format, 4 | 7))) {
             return Err(
                 "EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into(),
             );
@@ -718,13 +719,8 @@ impl<'a> Plan<'a> {
             .rposition(|i| i.name() != "EXP")
             .map_or(0, |n| n + 1);
         let exports = &p[first_export..end];
-        if snapshot && options.color_format >> 4 != 0 {
+        if snapshot {
             mrt_exports(exports, options.color_format).map_err(LowerError::Unsupported)?;
-        } else if snapshot
-            && !matches!(exports, [i] if i.field("TGT") == Some(0)
-                && i.field("EN") == Some(15) && i.field("COMPR") == Some(0))
-        {
-            return stop("snapshot requires one uncompressed RGBA export");
         }
         if exports.last().is_none_or(|i| i.field("DONE") != Some(1))
             || exports.iter().filter(|i| i.field("VM") == Some(1)).count() != 1

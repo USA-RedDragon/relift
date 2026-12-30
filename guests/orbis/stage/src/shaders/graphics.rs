@@ -1077,7 +1077,10 @@ impl Catalog {
             (ena != inputs, "SPI_PS_INPUT_ENA"),
             (!persp, "missing perspective pair"),
             (!(1..=31).contains(&declared), "SPI_PS_IN_CONTROL"),
-            (colour != 9 && colour >> 4 == 0, "SPI_SHADER_COL_FORMAT"),
+            (
+                !matches!(colour, 1 | 4 | 9) && colour >> 4 == 0,
+                "SPI_SHADER_COL_FORMAT",
+            ),
             (mode != 0xc0000, "RSRC1_MODE"),
             (ctx[&0x1b8] & !(1 << 24) != 0, "SPI_BARYC_CNTL"),
         ]
@@ -1583,7 +1586,7 @@ impl Catalog {
                 return Err("pixel discard needs IMAGE_SAMPLE_C_LZ operand support".into());
             }
             let mrt = colour >> 4 != 0;
-            let mask = if mrt {
+            let mask = if mrt || center_snapshot && colour != 9 {
                 if !snapshot
                     && let Some(i) = program.iter().find(|i| i.name().starts_with("IMAGE_"))
                 {
@@ -2329,7 +2332,11 @@ impl Catalog {
             let mask = self
                 .shader_masks
                 .get(&key.code)
-                .filter(|_| key.stage == 1 && key.requirements & 512 != 0)
+                .filter(|_| {
+                    key.stage == 1
+                        && (key.requirements & 512 != 0
+                            || key.requirements & 16384 != 0 && matches!(key.colour, 1 | 4))
+                })
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
             if key.stage == 1

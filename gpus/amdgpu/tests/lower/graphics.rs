@@ -1064,6 +1064,42 @@ fn ps5_discard_snapshot_center_inputs() {
 }
 
 #[test]
+fn ps5_discard_snapshot_single_color() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
+
+    let mut words = [
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0x7e0e0204,
+        0x7e1202ff, 0x38003400, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf8001c0f, 0xffff0907,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let lower = |code: &[u32], format| {
+        let mut o = Options::graphics(Stage::Pixel, 2, 0x2b02);
+        o.wave64 = true;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        o.color_format = format;
+        lower_pixel_discard_snapshot(&Isa::Ps5.decode_all(code).unwrap(), &o)
+    };
+    let spv = lower(&words, 4).expect("packed discard snapshot");
+    spirv_val(&spv);
+    assert!(spv[5..].contains(&0x0001_00fc));
+    for (index, bit) in [(12, 0), (12, 4), (12, 10), (12, 11), (12, 12), (13, 15)] {
+        let mut bad = words;
+        bad[index] ^= 1 << bit;
+        assert!(lower(&bad, 4).is_err(), "word {index}, bit {bit}");
+    }
+    assert!(lower(&words, 9).is_err());
+    words[12] = 0xf8001c03;
+    words[13] = 0xffffff07;
+    spirv_val(&lower(&words, 4).expect("one packed pair"));
+    words[12] = 0xf8001c0f;
+    assert!(lower(&words, 4).is_err());
+    words[12] = 0xf8001801;
+    spirv_val(&lower(&words, 1).unwrap());
+    assert!(lower(&words, 4).is_err());
+}
+
+#[test]
 fn ps5_discard_snapshot_validates_mrt_masks_and_targets() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
 

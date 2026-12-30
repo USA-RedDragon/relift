@@ -932,6 +932,32 @@ fn exact_discard_snapshot_center_inputs() {
 }
 
 #[test]
+fn discard_snapshot_single_color_catalog() {
+    let mut words = [
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0x7e0e0204,
+        0x7e1202ff, 0x38003400, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf8001c0f, 0xffff0907,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 1];
+    let rows = catalog_inputs(&words, 4, fields).expect("packed discard catalog");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.colour, 4);
+    assert_eq!(key.requirements, 256 | 8192 | 16384 | (1 << 19));
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 1);
+    assert!(catalog_inputs(&words, 1, fields).is_err());
+    words[12] = 0xf8001c03;
+    let pair = catalog_inputs(&words, 4, fields).expect("one packed pair");
+    let mut data = String::new();
+    pair.emit(&mut data).unwrap();
+    assert!(data.contains(".shader_mask = 3u"));
+    words[12] = 0xf8001c01;
+    assert!(catalog_inputs(&words, 4, fields).is_err());
+    words[12] = 0xf8001801;
+    catalog_inputs(&words, 1, fields).expect("red discard catalog");
+    assert!(catalog_inputs(&words, 4, fields).is_err());
+}
+
+#[test]
 fn exact_discard_combines_mrt_with_scalar_snapshot() {
     let words = [
         0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080204, 0x7e0002ff, 0x38003c00, 0x7e0202ff,

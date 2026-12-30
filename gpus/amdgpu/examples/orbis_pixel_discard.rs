@@ -229,8 +229,39 @@ fn emit(name: &str, spv: &[u32]) {
     println!("}};");
 }
 
+fn snapshot_color() {
+    for (name, format, exp) in [
+        ("Packed", 4, 0xf8001c0f),
+        ("Pair", 4, 0xf8001c03),
+        ("Red", 1, 0xf8001801),
+    ] {
+        let mut words = vec![
+            0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0x7e0e0204,
+            0x7e1202ff, 0x38003400, 0x7c2204ff, 0x41880000, 0xbf880003, exp, 0xffff0907,
+            0xbf810000, 0xf8001890, 0, 0xbf810000,
+        ];
+        let mut o = Options::graphics(Stage::Pixel, 2, 0x2b02);
+        o.wave64 = true;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        o.color_format = format;
+        o.dx10_clamp = Some(false);
+        let lower = |code: &[u32]| {
+            let p = Isa::Ps5.decode_all(code).unwrap();
+            relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o).unwrap()
+        };
+        emit(&format!("Discard{name}Code"), &words);
+        emit(&format!("Discard{name}"), &lower(&words));
+        words.splice(4..6, [0x7e1002f2]);
+        emit(&format!("Discard{name}DeadIJ"), &lower(&words));
+    }
+}
+
 fn main() {
     let arg = std::env::args().nth(1);
+    if arg.as_deref() == Some("snapshot-color") {
+        return snapshot_color();
+    }
     if matches!(arg.as_deref(), Some("snapshot-center" | "snapshot-flat")) {
         let mut words = vec![
             0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xd5480006,

@@ -1107,6 +1107,7 @@ static void triangle_mip_pixels(bool lifted)
 #include "pixel_discard_test.inc"
 #include "pixel_discard_lod_test.inc"
 #include "pixel_discard_center_test.inc"
+#include "pixel_discard_color_test.inc"
 #include "pixel_discard_flat_test.inc"
 
 #include "ngg_repack.inc"
