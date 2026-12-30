@@ -2839,6 +2839,32 @@ fn ngg_packed_arithmetic_without_global_rejects_unsafe_operands_and_timing() {
 }
 
 #[test]
+fn ngg_global_multiply_keeps_pointer_provenance() {
+    let mut words = indexed_global_program();
+    words[119] = 0xbf8c_3f70;
+    words[133] = 0x1312_1110;
+    words.insert(132, 0x102c_2cf2);
+    words.insert(126, 0x1020_20f2);
+    let mul = super::Isa::Ps5.decode(&words[126..]).unwrap();
+    assert_eq!(mul.name(), "V_MUL_F32");
+    let mut catalog =
+        ngg_catalog_mode(&words, 8, 2, 0xc0).expect("GLOBAL pointer through multiply");
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    for bad in [0x1020_2008, 0x1020_21ff, 0x1020_fef2] {
+        words[126] = bad;
+        let err = ngg_catalog_mode(&words, 8, 2, 0xc0).err().unwrap();
+        assert!(err.contains("V_MUL_F32"), "{err}");
+    }
+    if let Some(path) = std::env::var_os("RELIFT_NGG_MUL_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_global_vector_arithmetic_feeds_position_and_parameter_exports() {
     use relift_gpu_amdgpu::Decode;
 

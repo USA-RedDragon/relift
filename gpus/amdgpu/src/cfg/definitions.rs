@@ -577,6 +577,7 @@ fn transfer(
         "V_CVT_F32_U32"
         | "V_ADD_F32"
         | "V_ADD_NC_U32"
+        | "V_MUL_F32"
         | "V_LSHL_ADD_U32"
         | "V_MADAK_F32"
         | "V_CVT_I32_F32"

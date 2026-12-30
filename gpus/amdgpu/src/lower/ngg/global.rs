@@ -55,7 +55,7 @@ impl Rows {
                 return Ok(true);
             }
             "V_CVT_I32_F32" | "V_CVT_F32_U32" if i.words() == 1 && src >= 256 && read(src) => dst,
-            "V_ADD_F32" | "V_ADD_NC_U32" | "V_LSHL_ADD_U32" => {
+            "V_ADD_F32" | "V_MUL_F32" | "V_ADD_NC_U32" | "V_LSHL_ADD_U32" => {
                 let Some(dst) = super::arithmetic::arithmetic_destination(i, reads, defined, 0)
                 else {
                     return unsupported(i, "NGG GLOBAL row arithmetic inputs");
