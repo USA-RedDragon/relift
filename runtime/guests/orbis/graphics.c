@@ -486,6 +486,14 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (images ? (!record || record->version != 7 || !record->load_count || record->load_count > 4) : record != NULL)
         issue(pair, "PS snapshot image record");
     pair->pixel_snapshot_images = record;
+    if (!images && (ps->requirements & RL_ORBIS_PS_POSITION_XY)) {
+        uint32_t extra = ps->requirements & ~RL_ORBIS_PS_POSITION_XY;
+        if ((extra && extra != RL_ORBIS_PS_MRT && extra != RL_ORBIS_PS_AR_TO_RG) || param ||
+            !ps->pixel_load_count || !ps->pixel_loads || ps->rsrc1_mode != 0xC0000 ||
+            (ps->ps_input_addr & ~0xC00u) != 0x302u || (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
+            issue(pair, "PS position snapshot launch requirements");
+        return ps->requirements;
+    }
     const uint32_t requirements = input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0);
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||

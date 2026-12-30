@@ -629,6 +629,88 @@ fn branch_exports_reject_interpolated_mrt_and_ar_remaps() {
     }
 }
 
+fn branch_load_words(load: u32) -> Vec<u32> {
+    let mut words = vec![load, 0xfa000000, 0xbf8cc07f];
+    words.extend(branch_position_words(false));
+    words[3] = 0xbf07800c;
+    words
+}
+
+#[test]
+fn branch_load_drives_position_selection() {
+    for (load, count) in [(0xf4080300, 4), (0xf40c0300, 8)] {
+        let words = branch_load_words(load);
+        let rows = catalog(&words, 0x144, 0x302, 0x302, 10).unwrap();
+        let (key, (_, shader)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(rows.pixel_snapshots[key].word_count(), count);
+        assert!(
+            shader
+                .windows(4)
+                .any(|i| i[0] == 0x40047 && i[2..] == [33, 7])
+        );
+    }
+}
+
+#[test]
+fn branch_load_requires_waited_operands_and_a_known_pointer() {
+    let check = |words: &[u32]| catalog(words, 0x144, 0x302, 0x302, 10).err();
+    let mut words = branch_load_words(0xf4080300);
+    words.swap(2, 3);
+    assert_eq!(
+        check(&words).as_deref(),
+        Some("pixel varying SCC condition")
+    );
+    words.swap(2, 3);
+    words[2] = 0xbf8c017f;
+    assert_eq!(check(&words).as_deref(), Some("pixel snapshot incomplete"));
+    words[2] = 0xbf8cc07f;
+    words[0] |= 5;
+    assert!(check(&words).unwrap().contains("S_LOAD_DWORDX4 root"));
+    words[0] = 0xf4080340;
+    assert_eq!(
+        check(&words).as_deref(),
+        Some("pixel snapshot load controls")
+    );
+    words[0] = 0xf4081a00;
+    assert_eq!(
+        check(&words).as_deref(),
+        Some("pixel branch load destination")
+    );
+}
+
+#[test]
+fn branch_load_does_not_speculate_an_arm() {
+    let mut words = branch_position_words(false).to_vec();
+    words[1] = 0xbf840005;
+    words.splice(2..2, [0xf4080300, 0xfa000000, 0xbf8cc07f]);
+    assert_eq!(
+        catalog(&words, 0x144, 0x302, 0x302, 10).err().as_deref(),
+        Some("pixel branch-dependent scalar load")
+    );
+}
+
+fn guarded_branch_load_words() -> Vec<u32> {
+    let mut words = vec![
+        0x7e080f02, 0xbf078002, 0xbf840004, 0xf4080300, 0xfa000000, 0xbf8cc07f, 0x7e08020c,
+    ];
+    words.extend_from_slice(&branch_position_words(false)[5..]);
+    words
+}
+
+#[test]
+fn branch_load_uses_the_original_user_guard() {
+    let mut words = guarded_branch_load_words();
+    let rows = catalog(&words, 0x144, 0x302, 0x302, 10).unwrap();
+    let mut data = String::new();
+    rows.emit(&mut data).unwrap();
+    assert!(data.contains("{ 1, 4, 0, 0, 0, 3, 0, 0, false }"));
+    words[7] = 0x7e080a0c;
+    assert_eq!(
+        catalog(&words, 0x144, 0x302, 0x302, 10).err().as_deref(),
+        Some("pixel move reads unknown scalar")
+    );
+}
+
 fn branch_position_words(taken: bool) -> [u32; 17] {
     let cmp = if taken { 0xbf078080 } else { 0xbf078180 };
     [

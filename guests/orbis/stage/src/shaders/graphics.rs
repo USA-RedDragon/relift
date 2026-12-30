@@ -1051,6 +1051,7 @@ impl Catalog {
             && program
                 .iter()
                 .any(|i| matches!(i.name(), "V_MUL_F32" | "V_MAC_F32"));
+        let mut branch_plan = None;
         let requirements = if arithmetic {
             if !center
                 || mode != 0xc0000
@@ -1131,7 +1132,20 @@ impl Catalog {
             }
         } else {
             independent(&program, users, colour, wave == 64)
-                .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))?
+                .or_else(|reason| pixel::fallback(&program, users, colour, inputs, mode, reason))
+                .or_else(|reason| {
+                    if !matches!(
+                        reason.as_str(),
+                        "pixel branch unsupported S_LOAD_DWORDX4"
+                            | "pixel branch unsupported S_LOAD_DWORDX8"
+                    ) || inputs & 0x302 != 0x302
+                    {
+                        return Err(reason);
+                    }
+                    let (flags, plan) = pixel::branch_snapshot(&program, users, colour)?;
+                    branch_plan = Some(plan);
+                    Ok::<_, String>(flags)
+                })?
         };
         if requirements & 512 != 0 && colour != 0x74 {
             let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
@@ -1203,7 +1217,11 @@ impl Catalog {
                     return Err("pixel position branch raster inputs".into());
                 }
                 options.ps_input_addr = inputs;
-                relift_gpu_amdgpu::lower::lower_position_branch(&program, &options)
+                if branch_plan.is_some() {
+                    relift_gpu_amdgpu::lower::lower_position_snapshot(&program, &options)
+                } else {
+                    relift_gpu_amdgpu::lower::lower_position_branch(&program, &options)
+                }
             } else if let Some((_, body)) = multiplier {
                 options.user_sgprs = 4;
                 Isa::Ps5.lower(&body, &options)
@@ -1221,6 +1239,9 @@ impl Catalog {
                 Isa::Ps5.lower(&program, &options)
             }
             .map_err(|e| e.to_string())?;
+            if let Some(plan) = branch_plan {
+                self.pixel_snapshots.insert(slot.key().clone(), plan);
+            }
             slot.insert((pc, spv));
         }
         Ok(())

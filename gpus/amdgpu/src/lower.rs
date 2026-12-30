@@ -605,6 +605,22 @@ pub fn ps5_raw_lane_copy_window(
 
 /// PS5 SOPP branches proved by the stage with only FragCoord.xy live in v2:v3.
 pub fn lower_position_branch(program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
+    position_branch(program, options, false)
+}
+
+/// Lower a position branch with stage-proved ordered scalar snapshot slots.
+pub fn lower_position_snapshot(
+    program: &[Inst],
+    options: &Options,
+) -> Result<Vec<u32>, LowerError> {
+    position_branch(program, options, true)
+}
+
+fn position_branch(
+    program: &[Inst],
+    options: &Options,
+    snapshot: bool,
+) -> Result<Vec<u32>, LowerError> {
     if options.stage != Stage::Pixel
         || options.known_answer
         || options.ps_input_addr & !0xc00 != 0x302
@@ -612,6 +628,9 @@ pub fn lower_position_branch(program: &[Inst], options: &Options) -> Result<Vec<
         || options.float_mode != 0xc0
         || options.ieee
         || program.iter().any(|i| {
+            if snapshot && matches!(i.name(), "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_WAITCNT") {
+                return false;
+            }
             !matches!(
                 i.name(),
                 "S_CMP_EQ_U32"
@@ -644,7 +663,11 @@ pub fn lower_position_branch(program: &[Inst], options: &Options) -> Result<Vec<
         ));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
-    tx::lower_point(program, options)
+    if snapshot {
+        tx::lower_position_snapshot(program, options)
+    } else {
+        tx::lower_point(program, options)
+    }
 }
 
 /// RDNA 2 SOPC/SOPP guard around a resolved, single-level 2D sample.

@@ -431,7 +431,7 @@ pub(super) fn fallback(
                 && inputs & 0x302 == 0x302
                 && !program.iter().any(|i| i.name().starts_with("V_INTERP_")) =>
         {
-            return prove_edges(program, users, colour, false, true);
+            return prove_edges(program, users, colour, false, true, false);
         }
         result => result?,
     };
@@ -629,7 +629,35 @@ pub(super) fn prove(
     colour: u32,
     guarded: bool,
 ) -> Result<u32, String> {
-    prove_edges(program, users, colour, guarded, false)
+    prove_edges(program, users, colour, guarded, false, false)
+}
+
+pub(super) fn branch_snapshot(
+    program: &[Inst],
+    users: u32,
+    colour: u32,
+) -> Result<(u32, super::snapshot::Plan), String> {
+    let first_edge = program
+        .iter()
+        .position(|i| {
+            matches!(i.name(), "S_BRANCH" | "S_ENDPGM") || i.name().starts_with("S_CBRANCH_")
+        })
+        .ok_or("pixel snapshot missing edge")?;
+    let plan = if program[first_edge..]
+        .iter()
+        .any(|i| i.encoding().name == "ENC_SMEM")
+    {
+        super::snapshot::prove(program, users).map_err(|_| "pixel branch-dependent scalar load")?
+    } else {
+        let prefix: Vec<_> = program[..first_edge]
+            .iter()
+            .copied()
+            .filter(|i| !i.name().starts_with("S_CMP_"))
+            .collect();
+        super::snapshot::prove(&prefix, users)?
+    };
+    let flags = prove_edges(program, users, colour, false, true, true)?;
+    Ok((flags, plan))
 }
 
 fn prove_edges(
@@ -638,7 +666,9 @@ fn prove_edges(
     colour: u32,
     guarded: bool,
     position: bool,
+    snapshot: bool,
 ) -> Result<u32, String> {
+    let mut pending = 0u128;
     let size = guarded && relift_gpu_amdgpu::lower::prove_size(program)?;
     let mut dimensions = 0;
     let mut offset = 0;
@@ -689,7 +719,26 @@ fn prove_edges(
             "S_ENDPGM" if state.exported => continue,
             "S_ENDPGM" => return Err("pixel export missing on one path".into()),
             _ if state.exported => return Err("pixel instruction after DONE".into()),
+            "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" if snapshot => {
+                let dst = i.raw[0] >> 6 & 127;
+                let count = if i.name() == "S_LOAD_DWORDX4" { 4 } else { 8 };
+                if dst + count > 106 {
+                    return Err("pixel branch load destination".into());
+                }
+                let mask = ((1u128 << count) - 1) << dst;
+                state.scalars &= !mask;
+                pending |= mask;
+            }
+            "S_WAITCNT" if snapshot => {
+                if i.raw[0] & 0x3f00 == 0 {
+                    state.scalars |= pending;
+                    pending = 0;
+                }
+            }
             "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+                if pending != 0 {
+                    return Err("pixel branch before scalar wait".into());
+                }
                 if i.name() != "S_BRANCH" && !state.uniform_scc {
                     return Err("pixel undefined SCC on incoming edge".into());
                 }

@@ -1952,6 +1952,10 @@ pub(super) fn lower_param1_xy(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Param1Xy)
 }
 
+pub(super) fn lower_position_snapshot(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    translate(p, o, Variant::PositionSnapshot)
+}
+
 pub(super) fn lower_point(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Point)
 }
@@ -2341,6 +2345,7 @@ enum Variant {
     InlineCurve,
     PlaneSnapshot,
     PixelSnapshot,
+    PositionSnapshot,
     LayeredSample,
     Live,
     VertexBatch { recorded: bool },
@@ -2388,9 +2393,9 @@ fn pixel_branch_conversions(p: &[Inst], o: &Options) -> bool {
 fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u32>, u32)> {
     let packed = matches!(variant, Variant::VertexBatch { .. });
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
-    let point = matches!(variant, Variant::Point);
+    let point = matches!(variant, Variant::Point | Variant::PositionSnapshot);
     let joined = matches!(variant, Variant::Joined);
-    let snapshot = matches!(variant, Variant::PixelSnapshot);
+    let snapshot = matches!(variant, Variant::PixelSnapshot | Variant::PositionSnapshot);
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let layered = matches!(variant, Variant::LayeredSample);
     let indexed_pair = matches!(variant, Variant::IndexedPair);
