@@ -112,6 +112,28 @@ fn a_ps5_self_with_plain_segments_unwraps_to_the_same_elf() {
 }
 
 #[test]
+fn extended_information_must_fit_the_declared_ps5_header() {
+    let mut bytes = synth::ps5_self(&elf(), AUTH, 0);
+    let size = u16::from_le_bytes(bytes[12..14].try_into().unwrap());
+    let ext = usize::from(size) - 64;
+    for (at, value) in [(8, 9u64), (16, 0x1122_3344), (24, 0x5566_7788)] {
+        bytes[ext + at..ext + at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let digest: [u8; 32] = std::array::from_fn(|i| i as u8);
+    bytes[ext + 32..ext + 64].copy_from_slice(&digest);
+    let parsed = FakeSelf::parse(&bytes).unwrap();
+    assert_eq!(parsed.auth_id, AUTH);
+    assert_eq!(parsed.program_type, 9);
+    assert_eq!(parsed.app_version, 0x1122_3344);
+    assert_eq!(parsed.fw_version, 0x5566_7788);
+    assert_eq!(parsed.digest, digest);
+    for bad in [size - 1, u16::MAX] {
+        bytes[12..14].copy_from_slice(&bad.to_le_bytes());
+        assert!(matches!(FakeSelf::parse(&bytes), Err(Error::Range { .. })));
+    }
+}
+
+#[test]
 fn the_version_segment_is_read_from_the_end_of_the_self() {
     let f = elf_with_version();
     let want = SonyElf::parse(&f).unwrap().version;

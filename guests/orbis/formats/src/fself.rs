@@ -209,14 +209,17 @@ impl<'a> FakeSelf<'a> {
         let ph_len = phnum * PHDR_LEN;
         let phdrs = slice(b, eh + phoff, ph_len, "program headers in SELF")?;
         let ext = ext_at(eh + phoff + ph_len);
-        let x = |o: u64| u64_at(b, ext + o, "SELF extended information");
+        let body = slice(b, 0, file_size, "SELF container")?;
+        let header_size = u64::from(u16_at(head, 12, "SELF header size")?);
+        let header = slice(body, 0, header_size, "SELF header")?;
+        let info = slice(header, ext, EXT_LEN, "SELF extended information")?;
+        let x = |o: u64| u64_at(info, o, "SELF extended information");
         let (auth_id, program_type, app_version, fw_version) = (x(0)?, x(8)?, x(16)?, x(24)?);
         let mut digest = [0; 32];
-        digest.copy_from_slice(slice(b, ext + 32, 32, "SELF extended information")?);
+        digest.copy_from_slice(&info[32..]);
 
         let mut placed = Vec::new();
         let mut sources = Vec::new();
-        let body = slice(b, 0, file_size, "SELF container")?;
         for e in entries.iter().filter(|e| e.has_blocks()) {
             let seg = u64::from(e.segment());
             if seg >= phnum {
