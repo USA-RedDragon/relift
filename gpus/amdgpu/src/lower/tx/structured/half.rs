@@ -9,7 +9,9 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     let reject = || stop(&format!("image half form {} {}", i.name(), i.encoding().name));
     let op = i.op().opcode;
     let mut preserve = false;
-    let mut words = if i.name().starts_with("V_FMA_MIX") {
+    let mut words = if let Some(effect) = single(i)? {
+        return Ok(Some(effect));
+    } else if i.name().starts_with("V_FMA_MIX") {
         ps5_pixel_mix_sources(i).ok_or_else(reject)?.map(|(r, _)| r).to_vec()
     } else if valu::half::packed_half(i) {
         let count = if op == 14 { 3 } else { 2 };
@@ -55,6 +57,62 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
         return Err(reject());
     }
     if preserve {
+        words.push(256 + dst);
+    }
+    Ok(Some(Effect { words, mask: None, output: Output::Vector(dst) }))
+}
+
+fn single(i: &Inst) -> Res<Option<Effect>> {
+    let enc = i.encoding().name;
+    let op = i.op().opcode + match enc {
+        "ENC_VOP2" | "VOP2_INST_LITERAL" | "VOP2_VOP_SDWA" => 256,
+        "ENC_VOP3" | "VOP3_INST_LITERAL" => 0,
+        _ => return Ok(None),
+    };
+    let (count, acc) = match op {
+        259..=261 | 264 | 271 | 272 => (2, false),
+        287 | 299 => (2, true),
+        321 | 331 | 337 | 340 | 343 => (3, false),
+        288 | 289 | 300 | 301 if enc == "VOP2_INST_LITERAL" => (2, false),
+        _ => return Ok(None),
+    };
+    let [w, z, ..] = i.raw;
+    let mut dst = w >> 17 & 255;
+    let reject = || stop(&format!("image helper writer {enc} {} modifiers", i.name()));
+    let mut words = match enc {
+        "ENC_VOP3" | "VOP3_INST_LITERAL" => {
+            let abs = w >> 8 & 7;
+            let neg = z >> 29;
+            let clamp = w & 0x8000 != 0;
+            let scale = z >> 27 & 3;
+            if w & 0x7800 != 0 || (abs | neg) >> count != 0
+                || count == 2 && z >> 18 & 511 != 0
+                || clamp && (!matches!(op, 287 | 321) || abs | neg | scale != 0)
+                || scale != 0 && !(scale == 1 && matches!(op, 287 | 321) && abs | neg == 0)
+            {
+                return Err(reject());
+            }
+            dst = w & 255;
+            [z & 511, z >> 9 & 511, z >> 18 & 511][..count].to_vec()
+        }
+        "VOP2_VOP_SDWA" => {
+            if z & 0x4f4f_ff00 != 0x0606_0600 {
+                return Ok(None);
+            }
+            let source = |r: u32, shift: u32| if z >> shift & 128u32 == 0 { 256 + r } else { r };
+            vec![source(z & 255, 16), source(w >> 9 & 255, 24)]
+        }
+        _ => {
+            if matches!(op, 288 | 289 | 300 | 301) && w & 511 == 255 {
+                return Err(reject());
+            }
+            vec![w & 511, 256 + (w >> 9 & 255)]
+        }
+    };
+    if words.contains(&255) && i.field("LITERAL").is_none() {
+        return Err(reject());
+    }
+    if acc {
         words.push(256 + dst);
     }
     Ok(Some(Effect { words, mask: None, output: Output::Vector(dst) }))
