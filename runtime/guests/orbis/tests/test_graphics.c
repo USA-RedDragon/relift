@@ -2294,6 +2294,16 @@ TEST(orbis_graphics_exact_variants)
         catalog[0].shader_mask ^= 2;
         reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
         CHECK(reason && strstr(reason, "center sample export"));
+        catalog[0].ps_input_addr = 0x302;
+        set(p, 0xA1B3, 0x302);
+        set(p, 0xA1B4, 0x302);
+        program.indirect = &mixed_image;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        catalog[0].shader_mask ^= 2;
+        CHECK(!rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        program.indirect = &snapshot_image;
+        set(p, 0xA1B3, 2);
+        set(p, 0xA1B4, 2);
     }
     catalog[0] = shifted;
     catalog[0].requirements |= RL_ORBIS_PS_MRT;

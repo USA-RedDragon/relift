@@ -91,9 +91,6 @@ impl Catalog {
         let refuse = |name: &str| format!("{reason}; image: {name}");
         let exports: Vec<_> = program.iter().copied().filter(|i| i.name() == "EXP").collect();
         let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
-        if inputs != 2 && (colour != 4 || mask != 15) {
-            return Err(refuse("extended exports require center inputs"));
-        }
         let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let mut plan = snapshot::prove_images(&program, users, wide).map_err(|e| format!("{reason}; image: {e}"))?;

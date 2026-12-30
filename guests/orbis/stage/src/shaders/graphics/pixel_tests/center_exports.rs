@@ -104,3 +104,15 @@ fn sampled_center_export_eight_targets() {
     }
     assert!(sample(format & !0xf0, &tail).is_err());
 }
+
+#[test]
+fn mixed_targets_with_position_inputs() {
+    let tail = [0xf8001011, 7, 0xf8000c03, 8, 0xbf810000];
+    let code = [&CENTER[..17], &tail].concat();
+    let launch = |ena, addr| catalog_inputs(&code, 0x14, [ena, addr, 2, 0xc0000, 0, 1]);
+    let c = launch(0x302, 0x302).expect("position and sampled mixed targets");
+    let (key, _) = c.entries.first_key_value().unwrap();
+    assert_eq!(key.inputs, 0x302);
+    assert_eq!(c.sampled_masks[key], 0x13);
+    assert!(launch(0x302, 2).is_err());
+}

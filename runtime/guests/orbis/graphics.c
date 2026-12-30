@@ -974,7 +974,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
         uint32_t flags = RL_ORBIS_PS_ARITHMETIC | (count << 19) | (channels & 12 ? RL_ORBIS_PS_PARAM0_ZW : 0) |
                          (count > 1 ? RL_ORBIS_PS_PARAM1 : 0) | (count > 2 ? (count - 1) << 24 : 0);
-        if (images && ps->ps_input_addr == 2 && (ps->color_format != 4 || ps->shader_mask) && !center_export)
+        if (images && (ps->shader_mask || ps->color_format != 4) && !center_export &&
+            !(shifted_mrt && (!ps->shader_mask || ps->ps_input_addr == 0x402)))
             issue(pair, "center sample export format or mask");
         if (shifted_mrt || (center_export && rl_orbis_color_count(ps->color_format) > 1)) {
             flags |= RL_ORBIS_PS_MRT;
