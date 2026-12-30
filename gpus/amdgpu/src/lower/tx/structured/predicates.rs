@@ -1,4 +1,4 @@
-use super::{Res, stop};
+use super::{MaskWidth, Res, stop};
 use crate::Inst;
 
 #[derive(Clone, Copy)]
@@ -14,15 +14,15 @@ pub(super) struct Effect {
     pub output: Output,
 }
 
-fn pair(d: u32) -> Res<u32> {
-    if d <= 106 && d.is_multiple_of(2) {
+fn checked_mask(width: MaskWidth, d: u32) -> Res<u32> {
+    if width.valid(d) {
         Ok(d)
     } else {
         Err(stop("image invalid predicate pair"))
     }
 }
 
-pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
+pub(super) fn decode(i: &Inst, width: MaskWidth) -> Res<Option<Effect>> {
     let name = i.name();
     let select = name == "V_CNDMASK_B32";
     let exec = name.starts_with("V_CMPX_");
@@ -54,7 +54,7 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
             }
             dst = w & 255;
             if !exec {
-                predicate = pair(if select { extra } else { dst })?;
+                predicate = checked_mask(width, if select { extra } else { dst })?;
             }
             [z & 511, z >> 9 & 511]
         }
@@ -77,7 +77,7 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
                 if exec {
                     return Err(reject());
                 }
-                predicate = pair(z >> 8 & 127)?;
+                predicate = checked_mask(width, z >> 8 & 127)?;
             }
             [source(z & 255, 16, 1)?, source(w >> 9 & 255, 24, 2)?]
         }

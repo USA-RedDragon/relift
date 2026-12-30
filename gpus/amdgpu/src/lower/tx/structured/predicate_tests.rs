@@ -25,6 +25,12 @@ fn options() -> Options {
 }
 
 fn sample(parts: &[&[u32]]) -> Result<Vec<u32>, String> {
+    sample_wave(parts, true)
+}
+
+fn sample_wave(parts: &[&[u32]], wide: bool) -> Result<Vec<u32>, String> {
+    let mut opt = options();
+    opt.wave64 = wide;
     let loads = [
         FrozenLoad {
             site: 0,
@@ -41,7 +47,7 @@ fn sample(parts: &[&[u32]]) -> Result<Vec<u32>, String> {
             guarded: false,
         },
     ];
-    lower_pixel_images(&parts.concat(), &options(), &loads, &[[0, 8]]).map_err(|e| e.to_string())
+    lower_pixel_images(&parts.concat(), &opt, &loads, &[[0, 8]]).map_err(|e| e.to_string())
 }
 
 #[test]
@@ -62,7 +68,13 @@ fn sampled_mask_controls_coordinate() {
 }
 
 fn eval(code: &[u32], a: u32, b: u32) -> u32 {
-    let mut t = Tx::new(&options());
+    eval_wave(code, a, b, true, 1)
+}
+
+fn eval_wave(code: &[u32], a: u32, b: u32, wide: bool, subgroup_size: u32) -> u32 {
+    let mut opt = options();
+    opt.wave64 = wide;
+    let mut t = Tx::new(&opt);
     t.flush = true;
     t.projected_masks = true;
     t.combined_sampler = true;
@@ -78,6 +90,10 @@ fn eval(code: &[u32], a: u32, b: u32) -> u32 {
     let one = t.cu(1);
     let lane = t.cu(0);
     t.set_sreg(126, one);
+    if wide {
+        t.set_sreg(127, lane);
+        t.set_sreg(107, lane);
+    }
     for (reg, bits) in [(2, a), (3, b)] {
         let val = t.cu(bits);
         t.set_vreg(reg, lane, val);
@@ -106,7 +122,7 @@ fn eval(code: &[u32], a: u32, b: u32) -> u32 {
         local_id: [0; 3],
         group_id: [0; 3],
         local_index: 0,
-        subgroup_size: 1,
+        subgroup_size,
         fold_identity: false,
     };
     let mem = Memory {
@@ -395,4 +411,56 @@ fn sampled_pack_words() {
     sample(&[&PREFIX, &literal, &TAIL]).unwrap();
     assert_eq!(eval(&literal, 0, 0x40000000), 0x40003c00);
     assert!(sample(&[&PREFIX, &[0xd58a0004, 0x102], &TAIL]).is_err());
+}
+
+#[test]
+fn sampled_wave32_predicate_words() {
+    let mut narrow = PREFIX;
+    narrow[5] = 0xbe9f037e;
+    narrow[6] = 0xbefe091f;
+    let mut tail = TAIL;
+    tail[3] = 0xbefe031f;
+    for (wide, start, end, save) in [
+        (false, narrow, tail, 0xbe983c6a),
+        (true, PREFIX, TAIL, 0xbe98246a),
+    ] {
+        let mut idempotent = start;
+        idempotent[5] = if wide { 0xbe9e247e } else { 0xbe9f3c7e };
+        sample_wave(&[&idempotent, &end], wide).expect("AND_SAVEEXEC with EXEC");
+        let mut vcc = start;
+        vcc[5] = if wide { 0xbeea047e } else { 0xbeea037e };
+        vcc[6] = if wide { 0xbefe0a6a } else { 0xbefe096a };
+        let mut restore = end;
+        restore[3] = if wide { 0xbefe046a } else { 0xbefe036a };
+        sample_wave(&[&vcc, &restore], wide).expect("save in VCC");
+        assert!(sample_wave(&[&vcc, &[LT], &restore], wide).is_err());
+        let launch = |body: &[u32]| sample_wave(&[&start, &end[..3], body, &end[3..]], wide);
+        for body in [
+            &[LT, SELECT][..],
+            &[0x7c0206f9, 0x06060002, SELECT],
+            &[0xd4010018, 0x20702, 0xd5010002, 0x00620702],
+            &[LT | 1 << 21, 0x7e040303],
+            &[LT, save, 0x7e040303],
+        ] {
+            launch(body).expect("sampled wave masks");
+            for subgroup in [1, 32, 64] {
+                for (a, b) in [(0x3f000000, 0x3f800000), (0x3f800000, 0x3f000000)] {
+                    assert_eq!(eval_wave(body, a, b, wide, subgroup), 0x3f800000);
+                }
+            }
+        }
+        let odd = [0xd4010019, 0x20702, 0xd5010002, 0x00660702];
+        assert_eq!(launch(&odd).is_ok(), !wide);
+        for body in [
+            &[LT, save ^ 0x1800, 0x7e040303][..],
+            &[LT, save, 0x7e040218],
+            &[LT, save, 0x7e040303, 0x7e040303],
+            &[LT, save | 1, 0x7e040303],
+            &[0xd4010019, 0x20702, 0xd5010002, 0x00620702],
+            &[0xd401006b, 0x20702, 0xd5010002, 0x01ae0702],
+            &[0xd401007f, 0x20702, 0xd5010002, 0x01fe0702],
+        ] {
+            assert!(launch(body).is_err(), "{wide}: {body:x?}");
+        }
+    }
 }

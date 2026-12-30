@@ -1,5 +1,5 @@
 use super::super::{EXEC_LO, VCC_LO, discard};
-use super::{Flow, Graph, Res, Tx, WaveSize, stop};
+use super::{Flow, Graph, MaskWidth, Res, Tx, WaveSize, stop};
 use crate::cfg::scalar_writes;
 use std::ops::Range;
 
@@ -21,16 +21,25 @@ pub(super) struct Coverage<'g> {
     reduced: bool,
     restore_exec: Option<usize>,
     pub(super) control: super::image_regions::Control,
+    pub(super) width: MaskWidth,
+    save: usize,
+    restrict: Option<usize>,
 }
 
 impl<'g> Coverage<'g> {
     pub(super) fn prove(graph: &'g Graph, wave: WaveSize) -> Res<Self> {
-        if wave != WaveSize::Wave64 {
-            return Err(stop("coverage needs wave64"));
-        }
+        let width = MaskWidth::new(wave);
+        let mut save = None;
+        let mut restrict = None;
         let p: Vec<_> = graph.nodes.iter().map(|n| n.inst).collect();
         let null = discard::null_tail(&p);
+        if wave == WaveSize::Wave32 && graph.nodes.iter().any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_))) {
+            return Err(stop("Wave32 forward branch"));
+        }
         let control = super::image_regions::Control::prove(graph, null)?;
+        if wave == WaveSize::Wave32 && control.masked.contains(&true) {
+            return Err(stop("Wave32 temporary B64 mask"));
+        }
         let end = null.unwrap_or(p.len()).checked_sub(1).ok_or_else(|| stop("missing survivor end"))?;
         let first = p[..end].iter().position(|i| i.name() == "EXP").ok_or_else(|| stop("missing survivor export"))?;
         if p[end].name() != "S_ENDPGM" || graph.nodes[end].flow != Flow::End {
@@ -78,21 +87,34 @@ impl<'g> Coverage<'g> {
                 _ => return Err(stop("coverage needs uniform straight-line control")),
             }
             match name {
-                "S_MOV_B64" if src == Some(EXEC_LO) && saved.is_none()
-                    && dst.is_some_and(|r| r <= VCC_LO && r.is_multiple_of(2)) => saved = dst,
-                "S_WQM_B64" if dst == Some(EXEC_LO) && saved.is_some()
+                n if (n == width.mov || n == width.saveexec) && src == Some(EXEC_LO)
+                    && saved.is_none() && dst.is_some_and(|r| width.valid(r)) => {
+                    saved = dst;
+                    save = Some(k);
+                }
+                n if n == width.wqm && dst == Some(EXEC_LO) && saved.is_some()
                     && expanded.is_none() && (src == Some(EXEC_LO) || src == saved) => expanded = Some(k + 1),
-                "S_MOV_B64" if dst == Some(EXEC_LO) && src == saved && whole => restored = Some(k),
-                "S_ANDN2_B64" if whole && reduction.is_none() && dst == saved && src == saved
+                n if n == width.mov && dst == Some(EXEC_LO) && src == saved && whole => restored = Some(k),
+                n if n == width.andn2 && whole && reduction.is_none() && dst == saved && src == saved
                     && saved != Some(VCC_LO) && i.field("SSRC1") == Some(VCC_LO)
                     && matches!(p[k - 1].name(), "V_CMP_GT_F32" | "V_CMP_LT_F32")
                     && p[k - 1].encoding().name == "ENC_VOPC" => reduction = Some(k),
                 "S_CMP_EQ_U32" | "S_CMP_LG_U32" if whole && !terminal => (),
-                n if n.starts_with("V_CMPX_") => {
+                "S_QUADMASK_B32" | "S_QUADMASK_B64" => return Err(stop("packed quad mask requires wave observation")),
+                n if n.starts_with("V_CMPX_") || n == width.saveexec => {
+                    if n == width.saveexec {
+                        if src != Some(VCC_LO) || !dst.is_some_and(|r| width.valid(r) && r < VCC_LO)
+                            || dst == saved
+                        {
+                            return Err(stop("image SAVEEXEC source or temporary"));
+                        }
+                        restrict = Some(k);
+                    }
                     let tail = p.get(k + 1..k + 3);
                     if !whole || reduction.is_some() || !matches!(tail, Some([mov, restore])
                         if mov.name() == "V_MOV_B32" && mov.encoding().name == "ENC_VOP1"
-                            && restore.name() == "S_MOV_B64" && restore.field("SDST") == Some(EXEC_LO))
+                            && restore.name() == width.mov && restore.field("SDST") == Some(EXEC_LO)
+                            && restore.field("SSRC0") == saved)
                     {
                         return Err(stop(&format!("image {n} needs masked move then exact restore")));
                     }
@@ -106,7 +128,7 @@ impl<'g> Coverage<'g> {
                     || matches!(name, "S_MOV_B32" | "S_ADD_U32" | "S_ADD_I32" | "S_SUB_U32" | "S_SUB_I32") =>
                 {
                     let written = scalar_writes(i, wave);
-                    if written & (3 << EXEC_LO) != 0 || saved.is_some_and(|r| written & (3 << r) != 0) {
+                    if written & (width.bits << EXEC_LO) != 0 || saved.is_some_and(|r| written & (width.bits << r) != 0) {
                         return Err(stop("coverage EXEC or saved pair clobbered"));
                     }
                 }
@@ -125,7 +147,18 @@ impl<'g> Coverage<'g> {
             reduced: reduction.is_some(),
             restore_exec,
             control,
+            width,
+            save: save.ok_or_else(|| stop("coverage missing EXEC save"))?,
+            restrict,
         })
+    }
+
+    pub(super) fn projected(&self, site: usize) -> bool {
+        site == self.save || site + 1 == self.helpers.start || site == self.helpers.end
+    }
+
+    pub(super) fn restricts(&self, site: usize) -> bool {
+        self.restrict == Some(site)
     }
 
     pub(super) fn restores_projection(&self, site: usize) -> bool {

@@ -29,9 +29,8 @@ impl Catalog {
         if mode & 0x8ff000 != 0xc0000 {
             return Err(refuse("float mode"));
         }
-        if declared & 0x8000 != 0 {
-            return Err(refuse("wave32"));
-        }
+        let wide = declared & 0x8000 == 0;
+        let declared = declared & !0x8000;
         if declared & !63 != 0 {
             return Err(refuse("SPI_PS_IN_CONTROL flags"));
         }
@@ -67,12 +66,16 @@ impl Catalog {
         if !program.iter().any(|i| i.name().starts_with("IMAGE_SAMPLE") || i.name().starts_with("IMAGE_GATHER4") || matches!(i.name(), "IMAGE_LOAD" | "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO" | "IMAGE_GET_LOD")) {
             return Err(refuse("no ordinary sample"));
         }
-        if !program.iter().any(|i| i.name() == "S_WQM_B64") {
-            return Err(refuse("no wide WQM"));
+        let wqm = if wide { "S_WQM_B64" } else { "S_WQM_B32" };
+        if !program.iter().any(|i| i.name() == wqm) {
+            return Err(refuse(if wide { "no wide WQM" } else { "no narrow WQM" }));
         }
         let mut reason = reason;
         let mut projected = None;
         let program = if program.iter().any(|i| i.name().contains("BRANCH")) {
+            if !wide {
+                return Err(format!("{reason}; image: Wave32 forward branch"));
+            }
             reason.push_str("; image: branch");
             let p = forward::project(&program).map_err(|e| format!("{reason}; image: {e}"))?;
             projected = Some(p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>());
@@ -88,7 +91,7 @@ impl Catalog {
         }
         let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
-        let mut plan = snapshot::prove_images(&program, users).map_err(|e| format!("{reason}; image: {e}"))?;
+        let mut plan = snapshot::prove_images(&program, users, wide).map_err(|e| format!("{reason}; image: {e}"))?;
         plan.flat_params = flat;
         plan.check_sampled_launch(inputs, declared).map_err(refuse)?;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
@@ -98,7 +101,7 @@ impl Catalog {
         let mut options = Options::graphics(Stage::Pixel, users, inputs);
         options.float_mode = 0xc0;
         options.ieee = false;
-        options.wave64 = true;
+        options.wave64 = wide;
         options.dx10_clamp = clamp;
         options.color_format = colour;
         options.combined_sampler = true;
@@ -113,7 +116,7 @@ impl Catalog {
             inputs,
             colour,
             depth_format: 0,
-            wave: 64,
+            wave: if wide { 64 } else { 32 },
             requirements,
             raw: None,
             raw_quads: 0,

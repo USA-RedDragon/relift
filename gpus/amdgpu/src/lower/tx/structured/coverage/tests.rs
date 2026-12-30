@@ -87,3 +87,23 @@ fn vcc_as_saved_coverage_must_survive_intact() {
     let graph = program(&[&prefix, &SAMPLE, &REDUCE[..1], &export]);
     assert!(Coverage::prove(&graph, WaveSize::Wave64).is_err());
 }
+
+#[test]
+fn sampled_wave32_coverage() {
+    let narrow = [0xbe9e037e, 0xbefe097e, PREFIX[2], PREFIX[3]];
+    let mut end = EXPORT;
+    end[0] = 0xbefe031e;
+    for (wave, prefix, tail, reduction, quad) in [
+        (WaveSize::Wave32, narrow, end, 0x8a1e6a1e, 0xbe982c6a),
+        (WaveSize::Wave64, PREFIX, EXPORT, REDUCE[1], 0xbe982d6a),
+    ] {
+        let graph = program(&[&prefix, &[REDUCE[0], reduction], &SAMPLE, &tail]);
+        assert!(Coverage::prove(&graph, wave).unwrap().needs_kill(9));
+        for op in [reduction ^ 0x800000, quad, quad ^ 0x100] {
+            let graph = program(&[&prefix, &[REDUCE[0], op], &SAMPLE, &tail]);
+            assert!(Coverage::prove(&graph, wave).is_err());
+        }
+        let graph = program(&[&prefix, &[0xbe9f0380], &SAMPLE, &tail]);
+        assert_eq!(Coverage::prove(&graph, wave).is_ok(), wave == WaveSize::Wave32);
+    }
+}

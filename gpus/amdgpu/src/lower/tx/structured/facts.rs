@@ -1,4 +1,4 @@
-use super::{Flow, Graph, Options, Res, stop};
+use super::{Flow, Graph, MaskWidth, Options, Res, stop};
 use crate::Inst;
 use crate::regions::Plan;
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ pub(super) fn screen(graph: &Graph) -> Res<()> {
         if i.encoding().name.contains("DPP") || name.starts_with("IMAGE_") {
             return Err(stop("image or derivative control unproved"));
         }
-        if name == "S_QUADMASK_B64" || name == "EXP" && i.field("TGT") == Some(9) {
+        if matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64") || name == "EXP" && i.field("TGT") == Some(9) {
             return Err(stop("discard coverage unproved"));
         }
     }
@@ -91,13 +91,12 @@ impl Facts {
         Ok(())
     }
 
-    fn copy_mask(&mut self, d: u32, s: u32, users: u32) -> Res<()> {
-        if !s.is_multiple_of(2)
-            || !d.is_multiple_of(2)
-            || d <= users
-            || self.pending & (3 << d) != 0
-            || !matches!(d, 0..=106 | 126)
-            || !matches!(s, 0..=106 | 126)
+    fn copy_mask(&mut self, d: u32, s: u32, options: &Options) -> Res<()> {
+        let width = MaskWidth::from_wide(options.wave64);
+        if d <= options.user_sgprs
+            || self.pending & (width.bits << d) != 0
+            || d != 126 && !width.valid(d)
+            || s != 126 && !width.valid(s)
             || s != 126 && self.masks & (1 << s) == 0
         {
             return Err(stop("undefined saved mask"));
@@ -113,7 +112,7 @@ impl Facts {
             }
             self.full = true;
         } else {
-            self.scalar &= !(3 << d);
+            self.scalar &= !(width.bits << d);
             self.masks |= 1 << d;
             self.coverage = (self.coverage & !(1 << d)) | (u128::from(full) << d);
         }
@@ -153,7 +152,7 @@ impl Facts {
         }
         self.pending |= written;
         self.scalar &= !written;
-        let pairs = written | (written >> 1);
+        let pairs = MaskWidth::from_wide(options.wave64).clobbered(written);
         self.masks &= !pairs;
         self.coverage &= !pairs;
         Ok(())
@@ -166,7 +165,8 @@ impl Facts {
         if self.exported && name != "S_ENDPGM" {
             return Err(stop("instruction after DONE"));
         }
-        if options.combined_sampler && let Some(effect) = super::predicates::decode(i)? {
+        let width = MaskWidth::from_wide(options.wave64);
+        if options.combined_sampler && let Some(effect) = super::predicates::decode(i, width)? {
             use super::predicates::Output;
             for word in effect.words {
                 self.source(word)?;
@@ -181,10 +181,10 @@ impl Facts {
                     Ok(())
                 }
                 Output::Mask(r) => {
-                    if self.pending & (3 << r) != 0 || (r..r + 2).contains(&options.user_sgprs) {
+                    if (self.pending | (1 << options.user_sgprs)) & (width.bits << r) != 0 {
                         return Err(stop("image predicate overlaps pending or primitive"));
                     }
-                    self.scalar &= !(3 << r);
+                    self.scalar &= !(width.bits << r);
                     self.masks |= 1 << r;
                     self.coverage &= !(1 << r);
                     Ok(())
@@ -205,7 +205,16 @@ impl Facts {
             return self.sdwa(i, options);
         }
         match name {
-            "S_WQM_B64" if options.combined_sampler => (),
+            n if options.combined_sampler && n == width.wqm => (),
+            n if options.combined_sampler && n == width.saveexec => {
+                self.copy_mask(d, 126, options)?;
+                if w & 255 == 106 {
+                    if self.masks & (1 << 106) == 0 {
+                        return Err(stop("undefined SAVEEXEC VCC"));
+                    }
+                    self.full = false;
+                }
+            }
             n if options.combined_sampler && super::image_forms::sampled(n) => {
                 let z = i.raw[1];
                 let sampler = if super::image_forms::samplerless(n) { 0 } else { 4 };
@@ -279,7 +288,9 @@ impl Facts {
                     return Err(stop("unmatched interpolation"));
                 }
             }
-            "S_MOV_B64" if options.wave64 => self.copy_mask(d, w & 255, options.user_sgprs)?,
+            n if n == width.mov && (options.wave64 || options.combined_sampler && (d == 126 || w & 255 == 126)) => {
+                self.copy_mask(d, w & 255, options)?;
+            }
             "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
                 if d > 105
                     || d == options.user_sgprs
@@ -294,8 +305,9 @@ impl Facts {
                     self.scc = true;
                 }
                 self.scalar |= 1 << d;
-                self.masks &= !(1 << (d & !1));
-                self.coverage &= !(1 << (d & !1));
+                let invalid = width.clobbered(1 << d);
+                self.masks &= !invalid;
+                self.coverage &= !invalid;
             }
             n if n.starts_with("S_CMP_") && (n.ends_with("_U32") || n.ends_with("_I32")) => {
                 self.source(w & 255)?;

@@ -85,3 +85,40 @@ fn sampled_center_sdwa_after_wait() {
     c.emit_indirect(&mut text).unwrap();
     capture(100, spv, &text);
 }
+
+#[test]
+fn sampled_wave32_catalog() {
+    let mut narrow = CENTER;
+    narrow[6] = 0xbe9f037e;
+    narrow[7] = 0xbefe097e;
+    narrow[15] = 0xbefe031f;
+    let launch = |p: &[u32], control| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, control]);
+    let mut modules = Vec::new();
+    for (code, other, control, wave, save) in [
+        (narrow, CENTER, 0x8001, 32, 0xbe983c6a),
+        (CENTER, narrow, 1, 64, 0xbe98246a),
+    ] {
+        let catalog = launch(&code, control).expect("sampled wave launch");
+        let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
+        assert_eq!(key.wave, wave);
+        assert_eq!(catalog.pixel_snapshots[key].samples, [[0, 8]]);
+        modules.push(spv.clone());
+        for site in [6, 7, 15] {
+            let mut bad = code;
+            bad[site] = other[site];
+            assert!(launch(&bad, control).is_err());
+        }
+        assert!(launch(&code, control ^ 0x8000).is_err());
+        assert!(launch(&code, control | 0x4000).is_err());
+        let mut masked = code.to_vec();
+        masked.splice(15..15, [0x7c020f04, save, 0x7e080307]);
+        let catalog = launch(&masked, control).expect("sampled SAVEEXEC");
+        let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
+        assert_eq!(key.wave, wave);
+        let mut text = String::new();
+        catalog.emit(&mut text).unwrap();
+        catalog.emit_indirect(&mut text).unwrap();
+        capture(200 + wave, spv, &text);
+    }
+    assert_eq!(modules[0], modules[1]);
+}

@@ -2278,6 +2278,18 @@ TEST(orbis_graphics_exact_variants)
         if (reason)
             fprintf(stderr, "center export %#x: %s\n", catalog[0].color_format, reason);
         CHECK(!reason && pair.pixel == catalog);
+        catalog[0].wave_size = 32;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        set(p, 0xA1B6, 0x8002);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "shifted sampler launch"));
+        program.indirect = &mixed_image;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(!reason && pair.pixel == catalog && pair.pixel->wave_size == 32);
+        program.indirect = &snapshot_image;
+        catalog[0].wave_size = 64;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        set(p, 0xA1B6, 2);
         catalog[0].shader_mask ^= 2;
         reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
         CHECK(reason && strstr(reason, "center sample export"));

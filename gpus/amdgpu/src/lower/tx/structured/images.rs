@@ -102,7 +102,7 @@ pub(super) fn prove(
     if super::SampledInputs::center_xy(addr) {
         ready[2..4].fill(Some(coverage.position()));
     }
-    let mut masks = [None; 54];
+    let mut masks = [None; 107];
     let mut restricted = None;
     let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
     let mut restored = false;
@@ -131,9 +131,14 @@ pub(super) fn prove(
                 }
                 get(w >> 9 & 255)?;
             }
-            "S_MOV_B64" => restored |= i.field("SDST") == Some(126),
+            _ if coverage.projected(site) => {
+                restored |= i.name() == coverage.width.mov && i.field("SDST") == Some(126);
+            }
+            _ if coverage.restricts(site) => {
+                restricted = Some(masks[106].ok_or_else(|| stop("image SAVEEXEC missing helper VCC"))?);
+            }
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
-            "S_WQM_B64" | "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
+            "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => (),
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => (),
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
@@ -178,7 +183,7 @@ pub(super) fn prove(
             n if n.starts_with("V_") && restored => (),
             n if n.starts_with("V_") => {
                 let mut inputs = Vec::new();
-                let dst = if let Some(effect) = super::predicates::decode(i)? {
+                let dst = if let Some(effect) = super::predicates::decode(i, coverage.width)? {
                     use super::predicates::Output;
                     for source in effect.words {
                         if source >= 256 {
@@ -186,14 +191,14 @@ pub(super) fn prove(
                         }
                     }
                     if let Some(r) = effect.mask {
-                        inputs.push(masks[r as usize / 2].ok_or_else(|| stop("image undefined helper mask"))?);
+                        inputs.push(masks[r as usize].ok_or_else(|| stop("image undefined helper mask"))?);
                     }
                     if coverage.control.guarded[site] && !matches!(effect.output, Output::Vector(_)) {
                         return Err(stop("guarded image predicate write"));
                     }
                     match effect.output {
                         Output::Mask(r) => {
-                            masks[r as usize / 2] = Some(coverage.ready(site, &inputs)?);
+                            masks[r as usize] = Some(coverage.ready(site, &inputs)?);
                             continue;
                         }
                         Output::Exec => {

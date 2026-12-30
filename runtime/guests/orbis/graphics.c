@@ -960,7 +960,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         bool scalar_only = !images && count == 2 && ps->ps_input_addr == 2 && ps->color_format == 4 &&
                            rl_orbis_pm4_reg(p, 0xA1B3) == 2 && !ps->packed_inputs && !ps->flat_params;
         if (!count || (count > 8 && !sampled) || (!images && !scalar_only) || discard || !param ||
-            !ps->pixel_load_count || !ps->pixel_loads || ps->wave_size != 64 ||
+            !ps->pixel_load_count || !ps->pixel_loads || (ps->wave_size != 64 && !(sampled && ps->wave_size == 32)) ||
             (!layered && !shifted_mrt && !sampled && ps->ps_input_addr != 2)) {
             issue(pair, "shifted sampler launch");
             return 0;

@@ -15,6 +15,8 @@ mod frozen;
 mod image_forms;
 mod image_regions;
 mod images;
+mod width;
+use width::MaskWidth;
 #[cfg(test)]
 mod predicate_tests;
 pub use frozen::FrozenLoad;
@@ -322,12 +324,18 @@ impl Schedule<'_> {
                         if matches!(node.flow, Flow::Next(_)) {
                             if let Some(proof) = &self.coverage {
                                 match node.inst.name() {
-                                    "S_MOV_B64" if proof.restores_projection(n) => {
+                                    _ if proof.restores_projection(n) => {
                                         let one = t.cu(1);
                                         t.set_sreg(126, one);
                                         continue;
                                     }
-                                    "S_MOV_B64" | "S_WQM_B64" | "S_MOV_B32" if !proof.control.masked[n] => continue,
+                                    _ if proof.projected(n) => continue,
+                                    _ if proof.restricts(n) => {
+                                        let active = t.sreg(106);
+                                        t.set_sreg(126, active);
+                                        continue;
+                                    }
+                                    "S_MOV_B32" if node.inst.field("SDST") == Some(124) => continue,
                                     name if image_forms::sampled(name) => {
                                         t.sampler_var = self.samplers.get(n).copied().flatten();
                                         let previous = n.checked_sub(1).map(|k| &self.graph.nodes[k].inst);

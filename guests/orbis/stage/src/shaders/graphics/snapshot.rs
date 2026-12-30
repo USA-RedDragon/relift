@@ -244,11 +244,11 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None, false)
+    prove_impl(program, users, None, None, false, None, None)
 }
 
 pub(super) fn prove_constant_sampler(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, true, None, false)
+    prove_impl(program, users, None, None, true, None, None)
 }
 
 pub(super) fn prove_join(
@@ -256,12 +256,12 @@ pub(super) fn prove_join(
     users: u32,
     pair: &mut [u32; 2],
 ) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, Some(pair), false)
+    prove_impl(program, users, None, None, false, Some(pair), None)
 }
 
 pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
     if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
-        return prove_impl(&program[..g.exit], users, Some(wide), Some(&g), false, None, false);
+        return prove_impl(&program[..g.exit], users, Some(wide), Some(&g), false, None, None);
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
@@ -273,19 +273,19 @@ pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<
     {
         return Err("pixel discard branch-dependent snapshot read".into());
     }
-    prove_impl(&program[..end], users, Some(wide), None, false, None, false)
+    prove_impl(&program[..end], users, Some(wide), None, false, None, None)
 }
 
 pub(super) fn prove_frozen(program: &[Inst], users: u32) -> Result<Plan, String> {
-    let plan = prove_images(program, users)?;
+    let plan = prove_images(program, users, true)?;
     if !plan.samples.is_empty() {
         return Err("structured scalar snapshot with images".into());
     }
     Ok(plan)
 }
 
-pub(super) fn prove_images(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None, true)
+pub(super) fn prove_images(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
+    prove_impl(program, users, None, None, false, None, Some(wide))
 }
 
 fn prove_impl(
@@ -295,8 +295,11 @@ fn prove_impl(
     region: Option<&DiscardSnapshotGuard>,
     level_zero: bool,
     mut join_pair: Option<&mut [u32; 2]>,
-    images: bool,
+    image_wave64: Option<bool>,
 ) -> Result<Plan, String> {
+    let images = image_wave64.is_some();
+    let narrow = image_wave64 == Some(false);
+    let mask_words = if narrow { 1 } else { 2 };
     let discard = discard_wave64.is_some();
     if users > 32 {
         return Err("pixel snapshot user count".into());
@@ -521,8 +524,18 @@ fn prove_impl(
             }
             "S_MOV_B32" if dst == 124 => (),
             "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
-            "S_MOV_B64" | "S_WQM_B64" if dst == 126 => condition = None,
-            "S_MOV_B32" | "S_WQM_B32" if discard && dst == 126 => condition = None,
+            "S_MOV_B64" | "S_WQM_B64" if !narrow && dst == 126 => condition = None,
+            "S_MOV_B32" | "S_WQM_B32" if (discard || narrow) && dst == 126 => condition = None,
+            "S_AND_SAVEEXEC_B32" | "S_AND_SAVEEXEC_B64" if images => {
+                if narrow != (name == "S_AND_SAVEEXEC_B32") || !narrow && !dst.is_multiple_of(2) {
+                    return Err("pixel snapshot SAVEEXEC width".into());
+                }
+                state.write(dst, mask_words)?.fill(Source::default());
+                condition = None;
+            }
+            "S_QUADMASK_B32" | "S_QUADMASK_B64" if images => {
+                return Err("pixel snapshot packed quad mask requires wave observation".into());
+            }
             "S_MOV_B64" if dst == 106 && region.is_some_and(|g| !g.ballots.is_empty()) => {
                 state.write(dst, 2)?.fill(Source::default());
             }
@@ -825,10 +838,10 @@ fn prove_impl(
                     "VOPC_VOP_SDWA_SDST_ENC" => 106,
                     enc => return Err(format!("pixel snapshot compare encoding {enc}")),
                 };
-                if !dst.is_multiple_of(2) {
+                if !narrow && !dst.is_multiple_of(2) {
                     return Err("pixel snapshot mask alignment".into());
                 }
-                state.write(dst, 2)?.fill(Source {
+                state.write(dst, mask_words)?.fill(Source {
                     lane_mask: discard_wave64 == Some(true),
                     ..Source::default()
                 });
