@@ -33,6 +33,7 @@ pub struct Split {
     pub restore: usize,
     pub key_vgpr: u8,
     pub key_sgpr: u8,
+    pub constant_key: Option<u8>,
     pub body: Vec<usize>,
     pub exit_exec: ExitExec,
     pub descriptor: Option<Descriptor>,
@@ -216,6 +217,33 @@ impl Region<'_> {
         self.ready(n)
     }
 
+    fn constant_key(&self, header: usize, latch: usize, key: u8) -> Option<u8> {
+        let mut n = header;
+        while n != 0 {
+            let mut incoming = self.pred[n]
+                .iter()
+                .copied()
+                .filter(|&p| n != header || p != latch);
+            let p = incoming.next()?;
+            if p >= n || incoming.next().is_some() {
+                return None;
+            }
+            let i = &self.nodes[p].inst;
+            if i.name() == "V_MOV_B32"
+                && i.encoding().name == "ENC_VOP1"
+                && i.field("VDST") == Some(key.into())
+            {
+                let src = i.field("SRC0")?;
+                return (128..=192).contains(&src).then(|| (src - 128) as u8);
+            }
+            if i.name() != "S_NOP" && !matches!(self.mov(i), Some((0..=105, _))) {
+                return None;
+            }
+            n = p;
+        }
+        None
+    }
+
     fn split(&self, header: usize, region: &[usize]) -> Result<Split, Stop> {
         let &[first, ref middle @ .., remove, remainder, latch] = region else {
             return Err(Stop::Region);
@@ -285,10 +313,17 @@ impl Region<'_> {
         {
             return Err(Stop::Alias);
         }
-        let mut instructions = middle.iter();
-        let &compare = instructions
-            .find(|&&n| self.nodes[n].inst.name() != "S_NOP")
-            .ok_or(Stop::Equality)?;
+        let prefix = middle
+            .iter()
+            .take_while(|&&n| {
+                matches!(
+                    self.nodes[n].inst.name(),
+                    "S_NOP" | "S_MOV_B32" | "S_WAITCNT"
+                )
+            })
+            .count();
+        let mut instructions = middle[prefix..].iter();
+        let &compare = instructions.next().ok_or(Stop::Equality)?;
         let i = &self.nodes[compare].inst;
         let equal = if direct {
             let save = &self.nodes[*instructions.next().ok_or(Stop::Equality)?].inst;
@@ -304,7 +339,11 @@ impl Region<'_> {
         } else {
             matches!(i.name(), "V_CMPX_EQ_U32" | "V_CMPX_EQ_I32")
         };
-        let body = instructions.as_slice();
+        let body: Vec<_> = middle[..prefix]
+            .iter()
+            .chain(instructions)
+            .copied()
+            .collect();
         if !equal
             || i.encoding().name != "ENC_VOPC"
             || i.field("SRC0") != Some(key_sgpr.into())
@@ -321,7 +360,7 @@ impl Region<'_> {
             shifts: [None; 106],
         };
         round.shifts[usize::from(key_sgpr)] = Some(0);
-        for &n in body {
+        for &n in &body {
             round.check(&self.nodes[n].inst)?;
         }
         let vcc = if direct { 3 << 106 } else { 0 };
@@ -332,7 +371,8 @@ impl Region<'_> {
             restore,
             key_vgpr,
             key_sgpr,
-            body: body.to_vec(),
+            constant_key: self.constant_key(header, latch, key_vgpr),
+            body,
             exit_exec: ExitExec::Entry {
                 saved_sgpr: saved as u8,
                 wave: self.wave,
@@ -445,6 +485,31 @@ impl Round {
         }
         match name {
             "S_NOP" => Ok(()),
+            "S_WAITCNT" if i.raw[0] as u16 == 0 => Ok(()),
+            "S_MOV_B32" if i.encoding().name == "ENC_SOP1" && i.field("SDST") != Some(126) => {
+                let dst = i.field("SDST").ok_or(Stop::ScalarBody)?;
+                if !matches!(dst, 0..=105 | 124)
+                    || i.field("SSRC0") != Some(self.key_sgpr.into())
+                    || dst == u32::from(self.key_sgpr)
+                    || self.masks & (1 << dst) != 0
+                {
+                    return Err(Stop::ScalarBody);
+                }
+                self.defined |= 1 << dst;
+                if let Some(shift) = self.shifts.get_mut(dst as usize) {
+                    *shift = Some(0);
+                }
+                Ok(())
+            }
+            "V_MOVRELS_B32" if i.encoding().name == "ENC_VOP1" => {
+                if i.field("VDST") == Some(self.key_vgpr.into()) {
+                    return Err(Stop::KeyWrite);
+                }
+                if self.defined & (1 << 124) == 0 || !matches!(i.field("SRC0"), Some(256..=511)) {
+                    return Err(Stop::WaveRead);
+                }
+                Ok(())
+            }
             "S_LSHL_B32" | "S_ADD_U32" | "S_AND_B32" | "S_XOR_B32"
                 if i.encoding().name == "ENC_SOP2" =>
             {

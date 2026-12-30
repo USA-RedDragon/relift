@@ -37,13 +37,19 @@ fn project_keys(graph: &Graph, words: &[u32], wave: WaveSize) -> Res<Option<Grap
         for n in split.body {
             let node = &graph.nodes[n];
             let i = &node.inst;
-            if i.name() == "S_NOP" {
+            if matches!(i.name(), "S_NOP" | "S_WAITCNT" | "S_MOV_B32") {
                 continue;
             }
             if !matches!(i.encoding().name, "ENC_VOP1" | "ENC_VOP2") {
                 return Err(stop("first lane scalar body unproved"));
             }
-            projected[node.word] = if i.field("SRC0") == Some(u32::from(split.key_sgpr)) {
+            projected[node.word] = if i.name() == "V_MOVRELS_B32" {
+                let src = split
+                    .constant_key
+                    .and_then(|k| (i.raw[0] as u8).checked_add(k))
+                    .ok_or_else(|| stop("first lane relative index unproved"))?;
+                (i.raw[0] & !0x1ffff) | 0x300 | u32::from(src)
+            } else if matches!(i.field("SRC0"), Some(0..=105)) {
                 (i.raw[0] & !511) | 256 | key
             } else {
                 i.raw[0]

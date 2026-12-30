@@ -36,6 +36,44 @@ fn split(code: &[u32], wave: WaveSize) -> Result<Split, Stop> {
 }
 
 #[test]
+fn key_body_copy_and_relative_read_are_round_local() {
+    for wave in [Wave32, Wave64] {
+        let body = [0xbe92030a, 0xbefc030a, 0x7e088702, 0x06080612];
+        let mut code = program(wave, &body);
+        let proof = split(&code, wave).expect("local key body");
+        assert_eq!(proof.body, [4, 5, 6, 7]);
+        assert!(split(&program(wave, &[0xbf8c0000, 0xbefc030a, 0x7e088702]), wave).is_ok());
+        assert_eq!(
+            split(&program(wave, &[0xbf8c0001]), wave),
+            Err(Stop::ScalarBody)
+        );
+        code.swap(3, 5);
+        assert!(split(&code, wave).is_ok());
+        for (at, replacement, why) in [
+            (4, 0xbeea030a, Stop::ScalarBody),
+            (4, 0xbe8c030a, Stop::ScalarBody),
+            (4, 0xbe8e030a, Stop::ScalarBody),
+            (4, 0xbe8a030a, Stop::ScalarBody),
+            (4, 0xbe92030c, Stop::ScalarBody),
+            (5, 0xbefc0308, Stop::ScalarBody),
+            (5, 0xbf800000, Stop::WaveRead),
+            (6, 0x7e048702, Stop::KeyWrite),
+            (6, 0x7e088602, Stop::WaveRead),
+            (6, 0x7e088502, Stop::UnknownBody),
+        ] {
+            let mut bad = program(wave, &body);
+            bad[at] = replacement;
+            assert_eq!(split(&bad, wave), Err(why), "{wave:?} {at} {replacement:x}");
+        }
+        for read in [0xbe93037c, 0xbe930312] {
+            let mut escape = program(wave, &body);
+            escape.insert(escape.len() - 1, read);
+            assert_eq!(split(&escape, wave), Err(Stop::ScalarEscape));
+        }
+    }
+}
+
+#[test]
 fn entry_mask_and_ordered_lane_body() {
     for wave in [Wave32, Wave64] {
         let mut code = program(wave, &[0x4a06060a, 0x3a08060a]);

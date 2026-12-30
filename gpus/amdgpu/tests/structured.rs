@@ -21,11 +21,11 @@ fn check(name: &str, spv: Vec<u32>) {
         ops.iter().filter(|&&o| o == op::LOOP_MERGE).count(),
         match name {
             "pair" => 2,
-            "partition" => 0,
+            "partition" | "copy" | "relative" => 0,
             _ => 1,
         }
     );
-    if name != "partition" {
+    if !matches!(name, "partition" | "copy" | "relative") {
         assert!(ops.contains(&op::SELECTION_MERGE));
     }
     assert!(!ops.contains(&op::SWITCH));
@@ -175,6 +175,38 @@ fn refuses_wrong_rank_budget_and_incomplete_joins() {
     assert!(compile(&words, 0).unwrap_err().contains("first lane"));
     words[2] = 0x7e00_0207;
     assert!(compile(&words, 0).is_err());
+}
+
+#[test]
+fn key_body_projection() {
+    let mut words = [
+        0xbe8e047e, 0x7e140502, 0x7d84040a, 0xbe8c246a, 0xbe92030a, 0x06080612, 0x8afe7e0c,
+        0xbf89fff9, 0xbefe040e, 0xf800180f, 0x04040404, 0xbf810000,
+    ];
+    check("copy", compile(&words, 0x302).expect("key copy projection"));
+    words[4] = 0xbefc030a;
+    words[5] = 0x7e088702;
+    assert!(
+        compile(&words, 0x302)
+            .unwrap_err()
+            .contains("relative index")
+    );
+    let mut fixed = vec![0x7e0a0281];
+    fixed.extend(words);
+    fixed[2] = 0x7e140505;
+    fixed[3] = 0x7d840a0a;
+    check(
+        "relative",
+        compile(&fixed, 0x302).expect("relative key projection"),
+    );
+    fixed[6] = 0x7e0887ff;
+    assert!(
+        compile(&fixed, 0x302)
+            .unwrap_err()
+            .contains("relative index")
+    );
+    fixed[6] = 0x7e088708;
+    assert!(compile(&fixed, 0x302).unwrap_err().contains("undefined"));
 }
 
 #[test]
