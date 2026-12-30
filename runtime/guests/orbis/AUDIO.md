@@ -4,87 +4,87 @@ No complete export is claimed. **Partial** covers measured subsets and local mod
 
 ## Legacy output
 
-[Measured roster](../../../docs/coverage/ps5/audio.tsv), [sources and tests](../../../docs/coverage/ps5/audio-notes.md): firmware 13.60, libSceAudioOut only. Match the current HLE table by NID, including Init and three PS4-only names missing from the roster labels. No coverage credit changed. Unknown NIDs have no PS5 binding; they do not reach a named handler.
+[Measured roster](../../../docs/coverage/ps5/audio.tsv), [sources and tests](../../../docs/coverage/ps5/audio-notes.md): firmware 13.60, libSceAudioOut only. Match the current HLE table by NID, including Init and three PS4-only names missing from the roster labels. No coverage credit changed. The [public SDK symbol list](https://github.com/ps5-payload-dev/sdk/blob/ca939c8d983adfce23df9d58d803695452424e3b/sce_stubs/libSceAudioOut.c) supplies 63 matching spellings, including 53 previously unlabelled exports. Only names were used. `python3 gen/test_audio_names.py` checks every name against the roster: SHA-1 of the ASCII spelling plus the public Orbis suffix, first eight bytes reversed, unpadded Base64 with `/` replaced by `-`. The 53 additions are diagnostic labels only, not bindings. The remaining 14 stop with library and NID. A name does not establish a signature, HRTF selection, 3D latency, privileges or a result.
 
 NID | Export | Status | Evidence or next measurement
 --- | --- | --- | ---
-`-00OAutAw+c` | `unknown` | refused | Identify import, signature and guarded result.
+`-00OAutAw+c` | `sceAudioOutGetInfo` | refused | Named stop. Need signature and guarded result.
 `-3HTIXaIx7U` | `unknown` | refused | Identify import, signature and guarded result.
-`08MKi2E-RcE` | `unknown` | refused | Identify import, signature and guarded result.
-`0TfjSulCV2A` | `unknown` | refused | Identify import, signature and guarded result.
-`1YO1ZDQXErs` | `unknown` | refused | Identify import, signature and guarded result.
-`2iP1vI69aLE` | `unknown` | refused | Identify import, signature and guarded result.
-`38tFulGgeWI` | `unknown` | refused | Identify import, signature and guarded result.
-`4055yaUg3EY` | `unknown` | refused | Identify import, signature and guarded result.
-`4UlW3CSuCa4` | `unknown` | refused | Identify import, signature and guarded result.
-`6X6dp+07h4U` | `unknown` | refused | Identify import, signature and guarded result.
+`08MKi2E-RcE` | `sceAudioOutSetHeadphoneOutMode` | refused | Named stop. Need signature and guarded result.
+`0TfjSulCV2A` | `sceAudioOutExClose` | refused | Named stop. Need signature and guarded result.
+`1YO1ZDQXErs` | `sceAudioOutEnable3DAudioForUser` | refused | Named stop. Need signature and guarded result.
+`2iP1vI69aLE` | `sceAudioOutSetCaesarVolume` | refused | Named stop. Need signature and guarded result.
+`38tFulGgeWI` | `sceAudioOutSysGetOutputInfo` | refused | Named stop. Need signature and guarded result.
+`4055yaUg3EY` | `sceAudioOutMasteringSetParam` | refused | Named stop. Need signature and guarded result.
+`4UlW3CSuCa4` | `sceAudioOutExPtOpen` | refused | Named stop. Need signature and guarded result.
+`6X6dp+07h4U` | `sceAudioOutExOpen` | refused | Named stop. Need signature and guarded result.
 `6pN5vwWUIU0` | `unknown` | refused | Identify import, signature and guarded result.
 `87IcZgIbuxQ` | `unknown` | refused | Identify import, signature and guarded result.
-`8By20nPynEo` | `unknown` | refused | Identify import, signature and guarded result.
-`DsST7TNsyfo` | `unknown` | refused | Identify import, signature and guarded result.
-`G7xphg9tZlg` | `unknown` | refused | Identify import, signature and guarded result.
-`GTP5C2Wvrhs` | `unknown` | refused | Identify import, signature and guarded result.
+`8By20nPynEo` | `sceAudioOutSetPadSpkVolume` | refused | Named stop. Need signature and guarded result.
+`DsST7TNsyfo` | `sceAudioOutExPtGetLastOutputTime` | refused | Named stop. Need signature and guarded result.
+`G7xphg9tZlg` | `sceAudioOutSysGetMonitorInfo` | refused | Named stop. Need signature and guarded result.
+`GTP5C2Wvrhs` | `sceAudioOutSetPadJackVolume` | refused | Named stop. Need signature and guarded result.
 `GrQ9s4IrNaQ` | `sceAudioOutGetPortState` | refused | PS4 only. Capture PS5 output mask and route changes.
-`HkXJ7FFaQK8` | `unknown` | refused | Identify import, signature and guarded result.
-`I3Fwcmkg5Po` | `unknown` | refused | Identify import, signature and guarded result.
+`HkXJ7FFaQK8` | `sceAudioOutExGetOutputInfo` | refused | Named stop. Need signature and guarded result.
+`I3Fwcmkg5Po` | `sceAudioOutGetFocusEnablePid` | refused | Named stop. Need signature and guarded result.
 `JfEPXVxhFqA` | `sceAudioOutInit` | partial | Once per profile; repeat code secondhand. Capture first/repeat and reset.
-`KI9cl22to7E` | `unknown` | refused | Identify import, signature and guarded result.
-`MGkAS4ncQ90` | `unknown` | refused | Identify import, signature and guarded result.
-`MapHTgeogbk` | `unknown` | refused | Identify import, signature and guarded result.
-`O3FM2WXIJaI` | `unknown` | refused | Identify import, signature and guarded result.
-`PhnNN0UEV6Y` | `unknown` | refused | Identify import, signature and guarded result.
+`KI9cl22to7E` | `sceAudioOutSetMainOutput` | refused | Named stop. Need signature and guarded result.
+`MGkAS4ncQ90` | `sceAudioOutSysOpen` | refused | Named stop. Need signature and guarded result.
+`MapHTgeogbk` | `sceAudioOutPtClose` | refused | Named stop. Need signature and guarded result.
+`O3FM2WXIJaI` | `sceAudioOutChangeAppModuleState` | refused | Named stop. Need signature and guarded result.
+`PhnNN0UEV6Y` | `sceAudioOutExGetMonitorInfo` | refused | Named stop. Need signature and guarded result.
 `Ptlts326pds` | `sceAudioOutGetLastOutputTime` | refused | PS4 only. Measure the clock and drain boundary.
 `QOQtbeDqsT4` | `sceAudioOutOutput` | partial | Authored PCM and drain; measure native blocking and underrun.
 `R5hemoKKID8` | `sceAudioOutGetSystemState` | refused | PS4 only. Guard PS5 record length and reserved bytes.
-`RVWtUgoif5o` | `unknown` | refused | Identify import, signature and guarded result.
-`RqmKxBqB8B4` | `unknown` | refused | Identify import, signature and guarded result.
-`TRbUbU6biKg` | `unknown` | refused | Identify import, signature and guarded result.
-`Tf9-yOJwF-A` | `unknown` | refused | Identify import, signature and guarded result.
-`USQ4wGz2B9M` | `unknown` | refused | Identify import, signature and guarded result.
-`VcE+gXSwFXI` | `unknown` | refused | Identify import, signature and guarded result.
+`RVWtUgoif5o` | `sceAudioOutMasteringTerm` | refused | Named stop. Need signature and guarded result.
+`RqmKxBqB8B4` | `sceAudioOutGetInfoOpenNum` | refused | Named stop. Need signature and guarded result.
+`TRbUbU6biKg` | `sceAudioOutExGetLastOutputTime` | refused | Named stop. Need signature and guarded result.
+`Tf9-yOJwF-A` | `sceAudioOutSysGetHdmiMonitorInfo` | refused | Named stop. Need signature and guarded result.
+`USQ4wGz2B9M` | `sceAudioOutSetChatBalance` | refused | Named stop. Need signature and guarded result.
+`VcE+gXSwFXI` | `sceAudioOutExConfigureOutput` | refused | Named stop. Need signature and guarded result.
 `W+ZjdeG-NYg` | `unknown` | refused | Identify import, signature and guarded result.
-`WBAO6-n0-4M` | `unknown` | refused | Identify import, signature and guarded result.
+`WBAO6-n0-4M` | `sceAudioOutAttachToApplicationByPid` | refused | Named stop. Need signature and guarded result.
 `WOfIge9NmBA` | `unknown` | refused | Identify import, signature and guarded result.
 `WPxhKNBAzis` | `unknown` | refused | Identify import, signature and guarded result.
-`WprqEZQd8e0` | `unknown` | refused | Identify import, signature and guarded result.
-`X7Cfsiujm8Y` | `unknown` | refused | Identify import, signature and guarded result.
-`Xcj8VTtnZw0` | `unknown` | refused | Identify import, signature and guarded result.
-`Y3lXfCFEWFY` | `unknown` | refused | Identify import, signature and guarded result.
+`WprqEZQd8e0` | `sceAudioOutAssignHRTF` | refused | Named stop. Need signature and guarded result.
+`X7Cfsiujm8Y` | `sceAudioOutSetUsbVolume` | refused | Named stop. Need signature and guarded result.
+`Xcj8VTtnZw0` | `sceAudioOutExSystemInfoIsSupportedAudioOutExMode` | refused | Named stop. Need signature and guarded result.
+`Y3lXfCFEWFY` | `sceAudioOutGetHandleStatusInfo` | refused | Named stop. Need signature and guarded result.
 `Y9dp33ukU-8` | `unknown` | refused | Identify import, signature and guarded result.
-`YV+bnMvMfYg` | `unknown` | refused | Identify import, signature and guarded result.
-`YZaq+UKbriQ` | `unknown` | refused | Identify import, signature and guarded result.
+`YV+bnMvMfYg` | `sceAudioOutSysHdmiMonitorInfoIsSupportedAudioOutMode` | refused | Named stop. Need signature and guarded result.
+`YZaq+UKbriQ` | `sceAudioOutPtGetLastOutputTime` | refused | Named stop. Need signature and guarded result.
 `ZGnhfsIVeTs` | `unknown` | refused | Identify import, signature and guarded result.
 `ZRVeKvNn4VI` | `unknown` | refused | Identify import, signature and guarded result.
-`ae-IVPMSWjU` | `unknown` | refused | Identify import, signature and guarded result.
+`ae-IVPMSWjU` | `sceAudioOutSetRecMode` | refused | Named stop. Need signature and guarded result.
 `b+uAV89IlxE` | `sceAudioOutSetVolume` | partial | Authored channel gains; measure masks, clipping and ramp.
-`c7mVozxJkPU` | `unknown` | refused | Identify import, signature and guarded result.
-`cJrYXu-MqFk` | `unknown` | refused | Identify import, signature and guarded result.
+`c7mVozxJkPU` | `sceAudioOutGetSimulatedBusUsableStatusByBusType` | refused | Named stop. Need signature and guarded result.
+`cJrYXu-MqFk` | `sceAudioOutArbitrationInitialize` | refused | Named stop. Need signature and guarded result.
 `cg84SbpLeac` | `unknown` | refused | Identify import, signature and guarded result.
 `ekNvsT22rsY` | `sceAudioOutOpen` | partial | Selected rates and formats; measure other grains, routing and limits.
-`iMTLCDuquQk` | `unknown` | refused | Identify import, signature and guarded result.
+`iMTLCDuquQk` | `sceAudioOutEnable3DAudioByArbitration` | refused | Named stop. Need signature and guarded result.
 `jEcHKuQ4k8I` | `unknown` | refused | Identify import, signature and guarded result.
-`ktdp5iauPQc` | `unknown` | refused | Identify import, signature and guarded result.
+`ktdp5iauPQc` | `sceAudioOutSysConfigureOutput` | refused | Named stop. Need signature and guarded result.
 `lyHeaetMYXg` | `unknown` | refused | Identify import, signature and guarded result.
-`oPLghhAWgMM` | `unknown` | refused | Identify import, signature and guarded result.
-`oRJZnXxok-M` | `unknown` | refused | Identify import, signature and guarded result.
-`ol4LbeTG8mc` | `unknown` | refused | Identify import, signature and guarded result.
-`pKY2S4K-6Mg` | `unknown` | refused | Identify import, signature and guarded result.
-`pWmS7LajYlo` | `unknown` | refused | Identify import, signature and guarded result.
+`oPLghhAWgMM` | `sceAudioOutGetSimulatedHandleStatusInfo2` | refused | Named stop. Need signature and guarded result.
+`oRJZnXxok-M` | `sceAudioOutSysConfigureOutputMode` | refused | Named stop. Need signature and guarded result.
+`ol4LbeTG8mc` | `sceAudioOutDetachFromApplicationByPid` | refused | Named stop. Need signature and guarded result.
+`pKY2S4K-6Mg` | `sceAudioOutSysClose` | refused | Named stop. Need signature and guarded result.
+`pWmS7LajYlo` | `sceAudioOutGetSimulatedHandleStatusInfo` | refused | Named stop. Need signature and guarded result.
 `pek-5zY48RE` | `unknown` | refused | Identify import, signature and guarded result.
-`qLpSK75lXI4` | `unknown` | refused | Identify import, signature and guarded result.
-`r+qKw+ueD+Q` | `unknown` | refused | Identify import, signature and guarded result.
-`r1V9IFEE+Ts` | `unknown` | refused | Identify import, signature and guarded result.
+`qLpSK75lXI4` | `sceAudioOutOpenEx` | refused | Named stop. Need signature and guarded result.
+`r+qKw+ueD+Q` | `sceAudioOutMasteringGetState` | refused | Named stop. Need signature and guarded result.
+`r1V9IFEE+Ts` | `sceAudioOutExConfigureOutputMode` | refused | Named stop. Need signature and guarded result.
 `r5LqvBxfG+0` | `unknown` | refused | Identify import, signature and guarded result.
-`rho9DH-0ehs` | `unknown` | refused | Identify import, signature and guarded result.
+`rho9DH-0ehs` | `sceAudioOutSetVolumeDown` | refused | Named stop. Need signature and guarded result.
 `s1--uE9mBFw` | `sceAudioOutClose` | partial | Queued close waits; measure playback boundary and handle reuse.
 `w3PdaSTSwGE` | `sceAudioOutOutputs` | partial | One PCM descriptor; measure mixed ports, null drains and errors.
 `wVwPU50pS1c` | `sceAudioOutSetMixLevelPadSpk` | refused | Named stop. Need pad gain ABI and physical output.
-`wZakRQsWGos` | `unknown` | refused | Identify import, signature and guarded result.
-`xOZLTgIzN-M` | `unknown` | refused | Identify import, signature and guarded result.
-`xX4RLegarbg` | `unknown` | refused | Identify import, signature and guarded result.
-`xjjhT5uw08o` | `unknown` | refused | Identify import, signature and guarded result.
-`xyT8IUCL3CI` | `unknown` | refused | Identify import, signature and guarded result.
-`y2-hP-KoTMI` | `unknown` | refused | Identify import, signature and guarded result.
+`wZakRQsWGos` | `sceAudioOutExGetSystemInfo` | refused | Named stop. Need signature and guarded result.
+`xOZLTgIzN-M` | `sceAudioOutSetAllMute` | refused | Named stop. Need signature and guarded result.
+`xX4RLegarbg` | `sceAudioOutMasteringInit` | refused | Named stop. Need signature and guarded result.
+`xjjhT5uw08o` | `sceAudioOutExPtClose` | refused | Named stop. Need signature and guarded result.
+`xyT8IUCL3CI` | `sceAudioOutPtOpen` | refused | Named stop. Need signature and guarded result.
+`y2-hP-KoTMI` | `sceAudioOutSysGetSystemInfo` | refused | Named stop. Need signature and guarded result.
 
 ## AudioOut2
 

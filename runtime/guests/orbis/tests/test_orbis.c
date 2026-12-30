@@ -10337,6 +10337,35 @@ TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
     CHECK(strstr(out, "not implemented") != NULL);
 }
 
+TEST(orbis_ps5_audioout_names_do_not_bind_unverified_exports)
+{
+    static const struct { uint64_t nid; const char *name; } cases[] = {
+        { UINT64_C(0x5a9aea11941df1ed), "sceAudioOutAssignHRTF" },
+        { UINT64_C(0xff71d3217688c7b5), NULL },
+    };
+    for (unsigned i = 0; i < 4; ++i) {
+        const char *lib = i == 2 ? "libSceAudioOut2" : "libSceAudioOut";
+        uint64_t nid = cases[i == 1].nid;
+        rl_orbis_segment segs[2];
+        fill_segments(segs);
+        rl_orbis_import imports[] = { { SLOT_MISSING, nid, lib, lib } };
+        rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+        p.gfx10 = i != 3;
+        p.entry = CODE + 0x100;
+        run_args args = { &p, NULL };
+        char out[8192], text[12];
+        CHECK_EQ(in_child(run_it, &args, out, sizeof out), 70);
+        if (!i) {
+            CHECK(strstr(out, cases[0].name));
+            CHECK(strstr(out, "import is not implemented"));
+        } else {
+            rl_orbis_nid_text(nid, text);
+            CHECK(strstr(out, text) && strstr(out, lib) && strstr(out, "orbis-nid"));
+            CHECK(!strstr(out, cases[0].name));
+        }
+    }
+}
+
 TEST(orbis_registered_video_status_stops_with_local_argument_detail)
 {
     check_video_scanout(NULL, false, 0, false, false, 6);
