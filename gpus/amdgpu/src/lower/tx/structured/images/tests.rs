@@ -92,8 +92,10 @@ fn helper_bias_uses_actual_nsa_registers() {
     }
     assert_eq!(implicit, 1);
     words[PREFIX.len() + 1] = 0xf0800f2b;
+    assert!(check(&words, &[[0, 8]]).is_err());
+    words[PREFIX.len() + 1] = 0xf0800f2a;
     check(&words, &[[0, 8]]).unwrap();
-    words[PREFIX.len() + 1] = 0xf0800f1b;
+    words[PREFIX.len() + 1] = 0xf0800f1a;
     assert!(check(&words, &[[0, 8]]).is_err_and(|e| e.to_string().contains("unsupported image view dimension")));
 }
 
