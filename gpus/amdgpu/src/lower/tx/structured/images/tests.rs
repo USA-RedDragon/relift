@@ -46,6 +46,19 @@ fn check(words: &[u32], images: &[[u32; 2]]) -> Res<Vec<u32>> {
 }
 
 #[test]
+fn computed_image_key_is_site_local() {
+    let mut words = [&PREFIX[..], &SAMPLE, &TAIL].concat();
+    words.insert(5, 0x88088108);
+    let key = (1 << 31) | 8;
+    check(&words, &[[key, 8]]).expect("image expression at the sample site");
+    for wrong in [0, key - 1, key + 1, u32::MAX] {
+        assert!(check(&words, &[[wrong, 8]]).is_err());
+    }
+    words.swap(4, 5);
+    assert!(check(&words, &[[key, 8]]).is_err());
+}
+
+#[test]
 fn computed_sampler_key_is_site_local() {
     let mut words = [&PREFIX[..], &SAMPLE, &TAIL].concat();
     words.insert(5, 0x88108110);

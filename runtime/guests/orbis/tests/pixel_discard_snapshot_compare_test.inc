@@ -87,6 +87,40 @@ TEST(pm4_gfx10_discard_snapshot_compare)
                 CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[i].expected : 0xffff0000u);
             }
     }
+    rl_orbis_sample color = indirect.samples[0];
+    const uint32_t split[8] = { 33, 34, 35, 36, 45, 46, 47, 48 };
+    const uint32_t missing[8] = { 33, 34, 35, 36, 45, 46, 47, 53 };
+    indirect.samples[0].image_sgpr = UINT32_MAX;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot computed image metadata"));
+    p->error[0] = p->detail[0] = 0;
+    indirect.samples[0].image_sgpr = 0;
+    indirect.samples[0].image_ids = &split;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot computed image metadata"));
+    p->error[0] = p->detail[0] = 0;
+    indirect.samples[0].image_sgpr = UINT32_MAX;
+    indirect.samples[0].image_ids = &missing;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot computed image source"));
+    p->error[0] = p->detail[0] = 0;
+    indirect.samples[0].image_ids = &split;
+    g_mem[descriptor / 4 + 13] = 1u << 24;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "unsupported texture WORD5 reserved bits"));
+    p->error[0] = p->detail[0] = 0;
+    g_mem[descriptor / 4 + 13] = 0;
+    g_mem[descriptor / 4 + 5] = 1u << 24;
+    g_mem[source / 4 + 64] = cases[0].texel;
+    CHECK(rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    for (unsigned y = 0; y < 32; y++)
+        for (unsigned x = 0; x < 32; x++) {
+            bool covered = x >= 8 && x < 24 && y >= 8 && y < 24;
+            CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[0].expected : 0xffff0000u);
+            g_mem[target / 4 + y * 32 + x] = 0xffff0000u;
+        }
+    g_mem[descriptor / 4 + 5] = 0;
+    indirect.samples[0] = color;
     rl_orbis_sample original = indirect.samples[1];
     rows[0].pixel_eval = compare_sampler_eval;
     indirect.samples[1] = (rl_orbis_sample){ .image_sgpr = 8, .dimension = 1, .depth_compare = true,

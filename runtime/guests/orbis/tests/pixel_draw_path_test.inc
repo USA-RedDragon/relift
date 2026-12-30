@@ -44,6 +44,9 @@ TEST(pm4_pixel_draw_path)
     rl_orbis_graphics computed = ps;
     computed.pixel_eval = skipped_sampler;
     const rl_orbis_graphics_pair inactive = { .pixel = &computed, .pixel_snapshot_images = &record };
+    const uint32_t image[8] = { 0x80000002u, 34, 35, 36, 37, 38, 39, 40 };
+    record.samples[0].image_sgpr = UINT32_MAX;
+    record.samples[0].image_ids = &image;
     record.samples[0].computed_sampler = true;
     record.samples[0].inline_sampler[0] = 0x80000001u;
     skipped_evaluations = 0;
@@ -51,6 +54,8 @@ TEST(pm4_pixel_draw_path)
     CHECK(slot.internal_zero);
     CHECK_EQ(skipped_evaluations, 0);
     CHECK_EQ(draw_path_reads, 0);
+    record.samples[0].image_sgpr = 0;
+    record.samples[0].image_ids = NULL;
     record.samples[0].computed_sampler = false;
     record.samples[0].inline_sampler[0] = 8;
     record.samples[0].path_id = 2;

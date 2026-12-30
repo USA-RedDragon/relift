@@ -194,6 +194,68 @@ fn capture(op: u32, module: &[u32], catalog: &str) {
 }
 
 #[test]
+fn sampled_split_image_words() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut code = CENTER.to_vec();
+    code[0] = 0xf4080200;
+    code.splice(4..4, [0xf4080300, 0xfa000010]);
+    let c = launch(&code).expect("split image from two waited loads");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.pixel_snapshots[key].samples, [[(1 << 31) | 11, 4]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".image_sgpr = UINT32_MAX, .image_ids = &(const uint32_t[8]){ 33u, 34u, 35u, 36u, 41u, 42u, 43u, 44u }"));
+    assert!(!text.contains(".pixel_eval ="));
+    capture(208, spv, &text);
+    code[6] = 0xbf8cc17f;
+    assert!(launch(&code).is_err());
+    code[6] = 0xbf8cc07f;
+    code.splice(12..12, [0xbf068000, 0xbf840001, 0xbe8e0380]);
+    assert!(launch(&code).is_err_and(|e| e.contains("unavailable computed image")));
+}
+
+#[test]
+fn sampled_split_image_loop_version() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut code = [
+        &CENTER[..12],
+        &[0xbe8e_0380, 0xbe86_0385],
+        &[0xf09c0f08, 0x00820402, 0xbf8c0000],
+        &[0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff9],
+        &CENTER[15..],
+    ]
+    .concat();
+    let c = launch(&code).expect("one loop-invariant image expression");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.pixel_snapshots[key].samples, [[(1 << 31) | 12, 8]]);
+    assert!(spv.contains(&0x400f6));
+    code[17] = 0x800e_810e;
+    assert!(launch(&code).is_err());
+}
+
+#[test]
+fn sampled_image_expression_words() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut code = CENTER.to_vec();
+    code.splice(5..5, [0x80088008, 0xbe8e0380, 0xbe8f030c, 0x80108010]);
+    let c = launch(&code).expect("computed image and sampler at one site");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    let site = (1 << 31) | 14;
+    assert_eq!(c.pixel_snapshots[key].samples, [[site, site]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains("read_word(data, 33u"));
+    assert!(text.contains("u, 37u }, .dimension = 1, .computed_sampler = true"));
+    capture(209, spv, &text);
+    for bad in [0x88088128, 0x8808816a, 0xbe88036a] {
+        code[5] = bad;
+        assert!(launch(&code).is_err());
+    }
+}
+
+#[test]
 fn sampled_computed_sampler_words() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let mut code = CENTER.to_vec();
@@ -218,7 +280,15 @@ fn sampled_computed_sampler_words() {
         c.emit_indirect(&mut text).unwrap();
         assert!(text.contains(&format!("read_word(data, {}u", 41 + word)));
     }
-    for bad in [0x88108128, 0x8810816a, 0x88088108] {
+    for word in 0..8 {
+        code[5] = 0x88088108 + word * 0x10001;
+        let c = launch(&code).expect("each computed image component");
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(&format!("read_word(data, {}u", 33 + word)));
+    }
+    for bad in [0x88108128, 0x8810816a, 0x88088128] {
         code[5] = bad;
         assert!(launch(&code).is_err());
     }
