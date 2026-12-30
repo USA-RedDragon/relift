@@ -1741,26 +1741,30 @@ static size_t first_overlap(const backing_interval *ranges, size_t n, uint64_t s
     return lo;
 }
 
-static rl_orbis_direct_result direct_identity_locked(uint64_t addr, uint64_t size, backing_interval *ranges,
-                                                      rl_orbis_direct_run *runs, size_t capacity, size_t *count)
+static rl_orbis_direct_result direct_planes_locked(const rl_fragment_span *planes, unsigned plane_count,
+                                                    backing_interval *ranges, rl_orbis_direct_run *runs,
+                                                    size_t capacity, size_t *count)
 {
-    if (!size || addr >= g_vm.size || size > g_vm.size - addr)
-        return RL_DIRECT_RANGE;
     size_t n = 0;
-    for (uint64_t at = addr; at < addr + size;) {
-        const direct_view *v = direct_view_at(at);
-        if (!v)
-            return RL_DIRECT_NOT_DIRECT;
-        if (v->alloc->amm_owned)
-            return RL_DIRECT_AMM;
-        if (!v->alloc->lifetime)
-            return RL_DIRECT_NO_ID;
-        if (n == capacity)
-            return RL_DIRECT_CAPACITY;
-        uint64_t next = v->span.end < addr + size ? v->span.end : addr + size;
-        uint64_t start = v->alloc->offset + v->offset + (at - v->addr);
-        ranges[n++] = (backing_interval){ start, start + (next - at) };
-        at = next;
+    for (unsigned k = 0; k < plane_count; ++k) {
+        uint64_t addr = planes[k].addr, size = planes[k].size;
+        if (!size || addr >= g_vm.size || size > g_vm.size - addr)
+            return RL_DIRECT_RANGE;
+        for (uint64_t at = addr; at < addr + size;) {
+            const direct_view *v = direct_view_at(at);
+            if (!v)
+                return RL_DIRECT_NOT_DIRECT;
+            if (v->alloc->amm_owned)
+                return RL_DIRECT_AMM;
+            if (!v->alloc->lifetime)
+                return RL_DIRECT_NO_ID;
+            if (n == capacity)
+                return RL_DIRECT_CAPACITY;
+            uint64_t next = v->span.end < addr + size ? v->span.end : addr + size;
+            uint64_t start = v->alloc->offset + v->offset + (at - v->addr);
+            ranges[n++] = (backing_interval){ start, start + (next - at) };
+            at = next;
+        }
     }
     n = backing_union(ranges, n);
     size_t used = 0;
@@ -1788,6 +1792,13 @@ static rl_orbis_direct_result direct_identity_locked(uint64_t addr, uint64_t siz
     }
     *count = used;
     return RL_DIRECT_OK;
+}
+
+static rl_orbis_direct_result direct_identity_locked(uint64_t addr, uint64_t size, backing_interval *ranges,
+                                                      rl_orbis_direct_run *runs, size_t capacity, size_t *count)
+{
+    const rl_fragment_span plane = { addr, size };
+    return direct_planes_locked(&plane, 1, ranges, runs, capacity, count);
 }
 
 static rl_orbis_direct_result pin_locked(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs, size_t n,
@@ -2307,52 +2318,101 @@ static bool image_gpu_access_locked(uint64_t addr, size_t size, uint32_t need)
     return allowed;
 }
 
-typedef struct {
-    backing_interval ranges[RL_FRAG_LIMIT];
-    rl_orbis_direct_run runs[RL_FRAG_LIMIT];
-    rl_fragment_region regions[RL_FRAG_LIMIT];
-} fragment_walk;
+static bool fragment_available_locked(void);
 
-static bool fragment_collect_locked(fragment_walk *walk, const rl_orbis_color *color, uint64_t epoch)
+rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
+                                                  size_t capacity, size_t *count)
 {
+    if (!count)
+        return RL_FRAG_BAD_RANGE;
+    *count = 0;
+    if (!rows || !color || !capacity || capacity > RL_FRAG_LIMIT)
+        return RL_FRAG_CAPACITY;
+    if (!fragment_available_locked())
+        return RL_FRAG_OBSERVER;
+    uint64_t generation = __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE);
+    if (!generation || generation == UINT64_MAX)
+        return RL_FRAG_INCOMPLETE;
     rl_fragment_span planes[2];
-    if (rl_fragment_surface(color, planes) != RL_FRAG_OK)
-        return false;
-    size_t used = 0;
-    for (unsigned k = 0; k < 2; ++k) {
-        if (!planes[k].size)
-            continue;
-        size_t count = 0;
-        if (direct_identity_locked(planes[k].addr, planes[k].size, walk->ranges, walk->runs,
-                                   RL_FRAG_LIMIT - used, &count) != RL_DIRECT_OK || !count)
-            return false;
-        for (size_t i = 0; i < count; ++i) {
-            const rl_orbis_direct_run *r = &walk->runs[i];
-            const direct_view *v = direct_view_at(r->addr);
-            if (!v || r->size > SIZE_MAX || !image_gpu_access_locked(r->addr, r->size,
-                    RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE))
-                return false;
-            if (rl_vm_query(&g_vm, r->addr).linked_exec || rl_cw_host_masked(&g_vm, r->addr, r->size) ||
-                rl_cw_host_code_guarded(&g_vm, r->addr, r->size))
-                return false;
-            const direct_alloc *a = v->alloc;
-            uint64_t resident = 0;
-#if defined(__linux__)
-            if (a->delta_view)
-                resident = a->backing_size;
-#else
-            if (a->backing.host)
-                resident = a->size;
-#endif
-            walk->regions[used++] = (rl_fragment_region){
-                .mapping = *r, .allocation_size = a->size, .delta_view_size = resident,
-                .direct = !a->amm_owned && a->lifetime == r->lifetime,
-                .isolated = !((v->addr | v->offset | v->size) & (g_vm.host_page - 1)),
-                .unobserved = false
-            };
-        }
+    rl_fragment_result rc = rl_fragment_surface(color, planes);
+    if (rc != RL_FRAG_OK)
+        return rc;
+    /** Validate both edges of a partial DCC page at the effective protection
+     * granularity. Only the projection clips the checked rows to image bytes. */
+    unsigned nplanes = planes[1].size ? 2 : 1;
+    uint64_t mask = g_vm.host_page - 1;
+    for (unsigned i = 0; i < nplanes; ++i) {
+        uint64_t end = planes[i].addr + planes[i].size;
+        if (end > g_vm.size || end > UINT64_MAX - mask)
+            return RL_FRAG_BAD_RANGE;
+        planes[i].addr &= ~mask;
+        planes[i].size = ((end + mask) & ~mask) - planes[i].addr;
     }
-    return rl_fragment_rebuild_vm(g_fragment, color, walk->regions, used, epoch, true) == RL_FRAG_OK;
+    backing_interval *ranges = malloc(capacity * sizeof *ranges);
+    rl_orbis_direct_run *runs = malloc(capacity * sizeof *runs);
+    size_t n = 0;
+    rl_orbis_direct_result identity = !ranges || !runs ? RL_DIRECT_NO_MEMORY :
+        direct_planes_locked(planes, nplanes, ranges, runs, capacity - 1, &n);
+    free(ranges);
+    if (identity != RL_DIRECT_OK || !n) {
+        free(runs);
+        if (identity == RL_DIRECT_NO_MEMORY)
+            return RL_FRAG_NO_MEMORY;
+        return identity == RL_DIRECT_CAPACITY ? RL_FRAG_CAPACITY : RL_FRAG_INCOMPLETE;
+    }
+    const uint32_t rw = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    for (size_t i = 0; i < n; ++i) {
+        const rl_orbis_direct_run *r = &runs[i];
+        const direct_view *v = direct_view_at(r->addr);
+        if (!v || !r->view || !r->lifetime || v->alloc->amm_owned || v->alloc->lifetime != r->lifetime ||
+            r->size > v->span.end - r->addr || r->offset != v->offset + (r->addr - v->addr)) {
+            rc = RL_FRAG_UNKNOWN_ID;
+            break;
+        }
+        const direct_alloc *a = v->alloc;
+        if (!r->gpu_only || r->perm != RL_VM_NONE) {
+            rc = RL_FRAG_CPU_VISIBLE_ALIAS;
+            break;
+        }
+        if ((r->addr | r->offset | r->size | v->addr | v->offset | v->size) & mask) {
+            rc = RL_FRAG_SHARED_EDGE;
+            break;
+        }
+        if (r->protection != rw || r->size > SIZE_MAX || !image_gpu_access_locked(r->addr, r->size, rw)) {
+            rc = RL_FRAG_UNKNOWN_RIGHTS;
+            break;
+        }
+        if (rl_vm_query(&g_vm, r->addr).linked_exec || rl_cw_host_masked(&g_vm, r->addr, r->size) ||
+            rl_cw_host_code_guarded(&g_vm, r->addr, r->size)) {
+            rc = RL_FRAG_OBSERVER;
+            break;
+        }
+        uint64_t extent = a->size;
+#if defined(__linux__)
+        if (a->backing_size < extent || (a->backing_offset & mask)) {
+            rc = RL_FRAG_BAD_RANGE;
+            break;
+        }
+        bool resident = a->delta_view != NULL;
+#else
+        bool resident = a->backing.host != NULL;
+#endif
+        if (r->offset > extent || r->size > extent - r->offset) {
+            rc = RL_FRAG_BAD_RANGE;
+            break;
+        }
+        rows[i] = (rl_fragment_region){
+            .mapping = *r, .allocation_size = extent, .delta_view_size = resident ? extent : 0,
+            .direct = true, .isolated = true,
+            .unobserved = false /** External observers have no common registration interlock. */
+        };
+    }
+    free(runs);
+    if (generation != __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
+        return RL_FRAG_INCOMPLETE;
+    if (rc == RL_FRAG_OK)
+        *count = n;
+    return rc;
 }
 
 static bool fragment_guards_clear_locked(void)
@@ -2384,10 +2444,12 @@ uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color)
         if (!g_fragment)
             g_fragment = calloc(1, sizeof *g_fragment);
         if (g_fragment && !rl_fragment_lookup_vm(g_fragment, color, g_fragment->value.epoch)) {
-            fragment_walk *walk = malloc(sizeof *walk);
-            if (!walk || !fragment_collect_locked(walk, color, serial))
+            rl_fragment_region *rows = malloc(RL_FRAG_LIMIT * sizeof *rows);
+            size_t n;
+            if (!rows || rl_orbis_fragment_facts_locked(color, rows, RL_FRAG_LIMIT, &n) != RL_FRAG_OK ||
+                rl_fragment_rebuild_vm(g_fragment, color, rows, n, serial, true) != RL_FRAG_OK)
                 fragment_drop_locked();
-            free(walk);
+            free(rows);
         }
         if (g_fragment && fragment_available_locked() && fragment_guards_clear_locked())
             g_fragment_generation = serial;

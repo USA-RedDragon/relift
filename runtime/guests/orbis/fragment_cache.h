@@ -1,7 +1,15 @@
 #ifndef RELIFT_ORBIS_FRAGMENT_CACHE_H
 #define RELIFT_ORBIS_FRAGMENT_CACHE_H
 
-#include "pm4.h"
+#include "fragment_projection.h"
+
+/** @brief Collect both planes and their aliases with the Orbis VM lock held.
+ * Rows include the entire effective host pages. Only [0, count) is valid;
+ * failure always clears count. OK reports coverage, not read eligibility:
+ * external observer exclusion remains unknown. No pointer escapes the walk.
+ */
+rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
+                                                  size_t capacity, size_t *count);
 
 /** @brief Start one observation interval, superseding the previous one even on failure.
  * Zero means refused. No pointer or pin escapes the VM lock. A current generation only
