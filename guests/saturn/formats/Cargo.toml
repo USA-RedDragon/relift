@@ -11,8 +11,7 @@ publish.workspace = true
 band = "2"
 
 [dependencies]
-iso9660 = { workspace = true }
-rcue = { workspace = true }
+relift-cdimage = { workspace = true }
 
 [dev-dependencies]
 relift-cache = { workspace = true }

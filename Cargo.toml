@@ -229,6 +229,7 @@ relift-sysfiles = { path = "core/sysfiles" }
 relift-proc = { path = "core/proc" }
 relift-rtcode = { path = "core/rtcode" }
 relift-diff = { path = "core/diff" }
+relift-cdimage = { path = "core/cdimage" }
 relift-diskimg = { path = "core/diskimg" }
 relift-objfile = { path = "core/objfile" }
 relift-native = { path = "core/native" }

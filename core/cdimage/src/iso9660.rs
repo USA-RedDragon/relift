@@ -1,11 +1,10 @@
 //! A read-only ISO 9660 reader: the primary volume descriptor at sector 16
-//! of the first data track, directory records and path lookup.
+//! of the first data track, directory records, path lookup and bounded
+//! ranged file reads.
 //!
-//! Saturn discs are plain ISO 9660. The 1st read file is file identifier 2
-//! of the CD block: the first entry of the root directory after `.` and
-//! `..`, in record order (the disc format sheet and the boot documents say
-//! the boot system takes the first file of the root, whatever its name or
-//! position on the disc).
+//! For systems with a boot area before the volume descriptor, every file extent is
+//! checked against the disc before it is read, so a record that names more
+//! than the disc holds is an error and never an allocation.
 
 use std::io;
 
@@ -17,6 +16,7 @@ use crate::error::{Error, Result};
 /// The sector of the primary volume descriptor, relative to the track.
 pub const PVD_SECTOR: u32 = 16;
 const MAX_DEPTH: usize = 32;
+const MAX_ENTRIES: usize = 200_000;
 
 /// A directory record.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,7 +110,8 @@ impl<'a> Volume<'a> {
             .ok_or_else(|| Error::Unsupported("the disc has no data track".to_owned()))?
             .start_lba;
         let mut pvd = [0u8; USER];
-        disc.read_user(base + PVD_SECTOR, &mut pvd)?;
+        let sector = base.checked_add(PVD_SECTOR).ok_or(Error::OutOfRange(-1))?;
+        disc.read_user(sector, &mut pvd)?;
         if &pvd[1..6] != b"CD001" {
             return Err(Error::Iso("no volume descriptor with id CD001".to_owned()));
         }
@@ -159,9 +160,14 @@ impl<'a> Volume<'a> {
         let DirectoryEntry::Directory(d) = self.open(&dir.path)? else {
             return Err(Error::Iso(format!("`{}` is not a directory", dir.name)));
         };
-        d.contents()
-            .map(|e| e.map(|e| entry_of(&dir.path, &e)).map_err(iso_err))
-            .collect()
+        let mut entries = Vec::new();
+        for entry in d.contents() {
+            if entries.len() >= MAX_ENTRIES + 2 {
+                return Err(Error::Iso("more than 200000 directory entries".to_owned()));
+            }
+            entries.push(entry_of(&dir.path, &entry.map_err(iso_err)?));
+        }
+        Ok(entries)
     }
 
     /// The entries of the root after `.` and `..`, in record order.
@@ -225,11 +231,16 @@ impl<'a> Volume<'a> {
     ///
     /// # Errors
     ///
-    /// As [`Volume::list`], or the tree is deeper than 32 levels.
+    /// As [`Volume::list`], or the tree exceeds 32 levels or 200,000 entries.
     pub fn walk(&self) -> Result<Vec<(String, Entry)>> {
         let mut out = Vec::new();
         self.walk_into(&self.root, 0, &mut out)?;
         Ok(out)
+    }
+
+    /// The disc this volume is mounted on.
+    pub fn disc(&self) -> &'a dyn SectorReader {
+        self.disc
     }
 
     fn walk_into(&self, dir: &Entry, depth: usize, out: &mut Vec<(String, Entry)>) -> Result<()> {
@@ -241,6 +252,9 @@ impl<'a> Volume<'a> {
         for e in self.list(dir)? {
             if e.name == "." || e.name == ".." {
                 continue;
+            }
+            if out.len() >= MAX_ENTRIES {
+                return Err(Error::Iso("more than 200000 directory entries".to_owned()));
             }
             out.push((e.path.clone(), e.clone()));
             if e.directory {
@@ -254,19 +268,46 @@ impl<'a> Volume<'a> {
     ///
     /// # Errors
     ///
-    /// The entry is a directory or a sector cannot be read.
+    /// The entry is a directory, its extent is not on the disc, or a sector
+    /// cannot be read.
     pub fn read_file(&self, entry: &Entry) -> Result<Vec<u8>> {
+        self.read_range(entry, 0, entry.size as usize)
+    }
+
+    /// Up to `len` bytes of a file from `offset`; fewer when the file ends.
+    ///
+    /// # Errors
+    ///
+    /// The entry is a directory, its extent is not on the disc, or a sector
+    /// cannot be read.
+    pub fn read_range(&self, entry: &Entry, offset: u64, len: usize) -> Result<Vec<u8>> {
         if entry.directory {
             return Err(Error::Iso(format!("`{}` is a directory", entry.name)));
         }
-        let mut out = Vec::with_capacity(entry.size as usize);
+        let size = u64::from(entry.size);
+        let sectors = size.div_ceil(USER as u64);
+        let first = u64::from(self.base) + u64::from(entry.extent);
+        if first + sectors > u64::from(self.disc.sector_count()) {
+            return Err(Error::Iso(format!(
+                "`{}` extends past the end of the disc",
+                entry.name
+            )));
+        }
+        let end = size.min(offset.saturating_add(len as u64));
+        if offset >= end {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::with_capacity(usize::try_from(end - offset).unwrap_or(0).min(1 << 20));
         let mut buf = [0u8; USER];
-        let mut sector = entry.extent;
-        while out.len() < entry.size as usize {
-            self.disc.read_user(self.base + sector, &mut buf)?;
-            let take = (entry.size as usize - out.len()).min(USER);
-            out.extend_from_slice(&buf[..take]);
-            sector += 1;
+        let mut at = offset;
+        while at < end {
+            let sector =
+                u32::try_from(first + at / USER as u64).map_err(|_| Error::OutOfRange(-1))?;
+            self.disc.read_user(sector, &mut buf)?;
+            let from = (at % USER as u64) as usize;
+            let take = ((end - at) as usize).min(USER - from);
+            out.extend_from_slice(&buf[from..from + take]);
+            at += take as u64;
         }
         Ok(out)
     }

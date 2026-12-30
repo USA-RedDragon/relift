@@ -1,9 +1,9 @@
-//! The one error type of the disc reader.
+//! Errors from a disc reader or its system-area parser.
 
 use std::fmt;
 use std::io::ErrorKind;
 
-/// A failure to read a disc image, its system area or its file system.
+/// A failure to read a disc image, its IPL, its file system or an executable.
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
@@ -18,8 +18,8 @@ pub enum Error {
         /// Bytes present.
         have: usize,
     },
-    /// The system area does not start with the Saturn hardware id.
-    BadHardwareId,
+    /// The system area lacks the expected hardware identifier.
+    BadHardwareId(&'static str),
     /// A header field holds a value the format does not allow.
     BadField {
         /// The field name.
@@ -34,6 +34,13 @@ pub enum Error {
         /// What is wrong with it.
         reason: String,
     },
+    /// The CloneCD control file is malformed; the 1-based line and the reason.
+    Ccd {
+        /// The line of the file.
+        line: usize,
+        /// What is wrong with it.
+        reason: String,
+    },
     /// The ISO 9660 structures are malformed.
     Iso(String),
     /// The image is valid but uses something this reader does not handle.
@@ -44,11 +51,15 @@ pub enum Error {
     NotData(u32),
     /// A raw read of a sector the image cannot give as 2352 bytes.
     NoRaw(u32),
+    /// An audio read of a track that is not an audio track.
+    NotAudio(u8),
+    /// A track number that is not on the disc.
+    NoTrack(u8),
     /// A path that is not on the disc.
     NotFound(String),
 }
 
-/// The result type of the disc reader.
+/// The result type of the readers.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl From<std::io::Error> for Error {
@@ -64,17 +75,17 @@ impl fmt::Display for Error {
             Error::Truncated { what, needed, have } => {
                 write!(f, "truncated: {what} needs {needed} bytes, {have} present")
             }
-            Error::BadHardwareId => write!(
-                f,
-                "not a Saturn disc: the system area does not start with `SEGA SEGASATURN `"
-            ),
+            Error::BadHardwareId(reason) => f.write_str(reason),
             Error::BadField { field, reason } => write!(f, "malformed: {field}: {reason}"),
             Error::Cue { line, reason } => write!(f, "malformed CUE sheet, line {line}: {reason}"),
+            Error::Ccd { line, reason } => write!(f, "malformed CCD file, line {line}: {reason}"),
             Error::Iso(m) => write!(f, "malformed ISO 9660: {m}"),
             Error::Unsupported(m) => write!(f, "unsupported: {m}"),
             Error::OutOfRange(l) => write!(f, "sector {l} is outside the disc"),
             Error::NotData(l) => write!(f, "sector {l} is not in a data track"),
             Error::NoRaw(l) => write!(f, "sector {l} has no raw 2352-byte form in this image"),
+            Error::NotAudio(t) => write!(f, "track {t} is not an audio track"),
+            Error::NoTrack(t) => write!(f, "the disc has no track {t}"),
             Error::NotFound(p) => write!(f, "not found: {p}"),
         }
     }

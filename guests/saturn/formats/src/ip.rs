@@ -107,7 +107,9 @@ impl Header {
             });
         }
         if &ip[..16] != HARDWARE_ID {
-            return Err(Error::BadHardwareId);
+            return Err(Error::BadHardwareId(
+                "not a Saturn disc: the system area does not start with `SEGA SEGASATURN `",
+            ));
         }
         let areas = text(&ip[0x40..0x4A])?.replace(' ', "");
         if let Some(c) = areas.bytes().find(|c| !AREA_SYMBOLS.contains(c)) {

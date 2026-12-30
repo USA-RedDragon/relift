@@ -1,6 +1,6 @@
 //! CUE sheet parsing: files, tracks, pregaps and indexes, read by the `rcue`
 //! crate and mapped to frame-exact sector numbers. The sheet is
-//! parsed to a value without touching any file; [`crate::Disc::from_cue`]
+//! parsed to a value without touching any file; [`crate::Disc::from_cue_file`]
 //! resolves the files.
 
 use std::time::Duration;

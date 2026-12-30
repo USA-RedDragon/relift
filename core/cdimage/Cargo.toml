@@ -1,0 +1,22 @@
+[package]
+name = "relift-cdimage"
+description = "Shared CD image readers for CUE/BIN, CloneCD, raw sectors and ISO 9660"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[dependencies]
+iso9660 = { workspace = true }
+rcue = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

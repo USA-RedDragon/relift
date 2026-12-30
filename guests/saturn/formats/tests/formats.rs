@@ -65,8 +65,11 @@ fn header_errors_are_clear() {
     let mut bad = good.clone();
     bad[0] = b'X';
     let e = Header::parse(&bad).expect_err("id");
-    assert_eq!(e, Error::BadHardwareId);
-    assert!(e.to_string().contains("SEGA SEGASATURN"));
+    assert!(matches!(e, Error::BadHardwareId(_)));
+    assert_eq!(
+        e.to_string(),
+        "not a Saturn disc: the system area does not start with `SEGA SEGASATURN `"
+    );
     let size = synth::ip_bin(&IpSpec {
         ip_size: 0x1000,
         ..IpSpec::default()
@@ -422,4 +425,55 @@ fn system_area_is_sixteen_sectors() {
     let area = ip::system_area(&disc).expect("area");
     assert_eq!(area.len(), 16 * 2048);
     assert_eq!(&area[..16], ip::HARDWARE_ID);
+}
+
+#[test]
+fn mode_two_form_two_is_raw_only() {
+    let mut bin = synth::raw(&sample_iso(), 2);
+    bin[18] = 0x20;
+    bin[22] = 0x20;
+    let disc = Disc::from_single(mem(bin)).expect("raw");
+    let mut raw = [0; RAW];
+    disc.read_raw(0, &mut raw).expect("raw still available");
+    assert_eq!(raw[18], 0x20);
+    assert!(
+        matches!(disc.read_user(0, &mut [0; USER]), Err(Error::Unsupported(s)) if s.contains("Mode 2 form 2"))
+    );
+}
+
+#[test]
+fn an_invalid_extent_rejects_even_an_in_bounds_prefix() {
+    let disc = Disc::from_iso_bytes(sample_iso()).expect("iso");
+    let vol = Volume::mount(&disc).expect("mount");
+    let mut first = vol.first_read_file().expect("first");
+    assert_eq!(vol.read_range(&first, 0, 1).expect("prefix"), [0xAA]);
+    first.extent = disc.sector_count() - 1;
+    first.size = USER as u32 + 1;
+    assert!(
+        matches!(vol.read_range(&first, 0, 1), Err(Error::Iso(s)) if s.contains("extends past the end"))
+    );
+}
+
+#[test]
+fn tree_walk_refuses_the_entry_after_two_hundred_thousand() {
+    let mut iso = synth::iso(&[], &[("X", b"x")]);
+    let start = 18 * USER + 68;
+    let record = iso[start..start + usize::from(iso[start])].to_vec();
+    let sectors = 5001;
+    iso.truncate(18 * USER);
+    iso.resize((18 + sectors) * USER, 0);
+    let size = (sectors * USER) as u32;
+    let at = 16 * USER + 156 + 10;
+    iso[at..at + 4].copy_from_slice(&size.to_le_bytes());
+    iso[at + 4..at + 8].copy_from_slice(&size.to_be_bytes());
+    for block in iso[18 * USER..].as_chunks_mut::<USER>().0 {
+        for slot in block.chunks_exact_mut(record.len()).take(40) {
+            slot.copy_from_slice(&record);
+        }
+    }
+    let last = iso.len() - USER;
+    iso[last + record.len()..].fill(0);
+    let disc = Disc::from_iso_bytes(iso).expect("iso");
+    let vol = Volume::mount(&disc).expect("mount");
+    assert!(matches!(vol.walk(), Err(Error::Iso(s)) if s == "more than 200000 directory entries"));
 }

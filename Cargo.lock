@@ -2648,6 +2648,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cdimage"
+version = "0.0.0"
+dependencies = [
+ "iso9660",
+ "rcue",
+]
+
+[[package]]
 name = "relift-channelf"
 version = "0.0.0"
 dependencies = [
@@ -5091,9 +5099,8 @@ dependencies = [
 name = "relift-saturn-formats"
 version = "0.0.0"
 dependencies = [
- "iso9660",
- "rcue",
  "relift-cache",
+ "relift-cdimage",
 ]
 
 [[package]]

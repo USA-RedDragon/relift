@@ -8,16 +8,8 @@
 //! area codes are located by offset and size only. A disc image is a plain
 //! dump, so nothing here needs keys. Every test builds its input with
 //! [`synth`]; no game data is involved.
-//!
-//! No crate for CD images exists in the workspace to share: the PlayStation
-//! importer keeps a private boot-file reader inside `relift`.
 
-pub mod cue;
-pub mod disc;
-pub mod error;
 pub mod ip;
-pub mod iso9660;
-pub mod storage;
 pub mod synth;
 
 pub use cue::{CueSheet, Mode};
@@ -25,4 +17,5 @@ pub use disc::{Disc, SectorReader, Toc, Track, TrackKind};
 pub use error::{Error, Result};
 pub use ip::Header;
 pub use iso9660::{Entry, Volume};
+pub use relift_cdimage::{cue, disc, error, iso9660, storage};
 pub use storage::{FileStorage, Memory, Storage};
