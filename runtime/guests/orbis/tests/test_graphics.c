@@ -2266,6 +2266,7 @@ TEST(orbis_graphics_exact_variants)
     program.indirect = &snapshot_image;
     const struct { unsigned format, mask; } center_exports[] = {
         { 1, 1 }, { 4, 3 }, { 9, 15 }, { 0x14, 0x13 }, { 0x44, 0x3F },
+        { 0x411, 0xF11 }, { 0x444444, 0xF3FFFF }, { 0x44914941, 0xF3F1FF31 },
     };
     for (unsigned i = 0; i < sizeof center_exports / sizeof *center_exports; i++) {
         catalog[0] = shifted;

@@ -64,3 +64,43 @@ fn sampled_center_export_near_misses() {
         assert!(sample(0x14, &bad).is_err());
     }
 }
+
+#[test]
+fn sampled_center_export_eight_targets() {
+    let format = 0x44914941;
+    let tail = [
+        0x5e100b04, 0x5e120f06, 0xf800147f, 0x00000809, 0xf800043f, 0x00000908, 0xf8000001,
+        0x00000004, 0xf8000041, 0x00000005, 0xf8000463, 0x00000008, 0xf8000413, 0x00000009,
+        0xf800005f, 0x05040504, 0xf800082f, 0x04050607,
+    ];
+    let c = sample(format, &tail).expect("eight mixed sampled targets");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(key.colour, format);
+    assert_ne!(key.requirements & 512, 0);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".shader_mask = 4092722993u"));
+    if let Some(dir) = std::env::var_os("RELIFT_EXPORT_SPV") {
+        let dir = std::path::Path::new(&dir);
+        let bytes: Vec<_> = spv.iter().flat_map(|word| word.to_le_bytes()).collect();
+        relift_cache::write_if_changed(&dir.join(format!("{format}.spv")), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join(format!("{format}.inc")), text.as_bytes()).unwrap();
+    }
+    for (index, word) in [
+        (2, 0xf800047f),
+        (4, 0xf800047f),
+        (6, 0xf8000081),
+        (8, 0xf8000841),
+        (10, 0xf8001463),
+        (13, 4),
+        (14, 0xf800045f),
+        (15, 0xff040504),
+        (16, 0xf800002f),
+    ] {
+        let mut bad = tail;
+        bad[index] = word;
+        assert!(sample(format, &bad).is_err(), "word {index}");
+    }
+    assert!(sample(format & !0xf0, &tail).is_err());
+}

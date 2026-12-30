@@ -158,3 +158,30 @@ fn capture(module: &[u32]) {
         relift_cache::write_if_changed(&path, &bytes).unwrap();
     }
 }
+
+#[test]
+fn sampled_mrt_in_reverse_order() {
+    let mut options = Options::graphics(Stage::Pixel, 2, 2);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.wave64 = true;
+    options.combined_sampler = true;
+    let mut format = 0;
+    for count in 1usize..=8 {
+        format = (format << 4) | [9, 4, 1][count % 3];
+        options.color_format = format;
+        let mut words = [&PREFIX[..], &SAMPLE, &TAIL[..4]].concat();
+        for i in (0..count).rev() {
+            let (bits, src) = match format >> (i * 4) & 15 {
+                1 => (1, 4),
+                4 => (0x40f, 0x908),
+                _ => (15, 0x07060504),
+            };
+            let vm = u32::from(i == count - 1) << 12;
+            let done = u32::from(i == 0) << 11;
+            words.extend([0xf8000000 | vm | done | ((i as u32) << 4) | bits, src]);
+        }
+        words.push(0xbf810000);
+        lower_pixel_images(&words, &options, &LOADS, &[[0, 8]]).expect("reverse sampled MRT");
+    }
+}
