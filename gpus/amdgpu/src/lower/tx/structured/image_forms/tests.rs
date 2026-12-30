@@ -10,7 +10,7 @@ fn run(code: u32, dim: u32, flags: u32, nsa: bool, mask: u32, count: u32) -> Vec
         words.push(0x7e000280 | r << 17);
     }
     words.extend([0x7e1802ff, 0x0000023f]);
-    if code == 1 {
+    if matches!(code, 1 | 14) {
         words.push(0x7e000280 | regs.last().unwrap() << 17);
     }
     let mut extra = [0u32; 3];
@@ -19,7 +19,7 @@ fn run(code: u32, dim: u32, flags: u32, nsa: bool, mask: u32, count: u32) -> Vec
         extra[k / 4] |= r << (8 * (k % 4));
     }
     words.push(0xf0000000 | code << 18 | mask << 8 | dim << 3 | ext << 1);
-    words.push(if code <= 1 { 0x0002040c } else { 0x0082040c } | flags);
+    words.push(if matches!(code, 0 | 1 | 14) { 0x0002040c } else { 0x0082040c } | flags);
     words.extend(&extra[..ext as usize]);
     words.extend([0xbf8c0000, 0xbefe041e, 0x5e100b04, 0x5e120f06, 0xf8001c0f, 0x00000908, 0xbf810000]);
     let loads = [
@@ -32,7 +32,7 @@ fn run(code: u32, dim: u32, flags: u32, nsa: bool, mask: u32, count: u32) -> Vec
     options.wave64 = true;
     options.color_format = 4;
     options.combined_sampler = true;
-    let spv = lower_pixel_images(&words, &options, &loads, &[[0, if code <= 1 { u32::MAX } else { 8 }]])
+    let spv = lower_pixel_images(&words, &options, &loads, &[[0, if matches!(code, 0 | 1 | 14) { u32::MAX } else { 8 }]])
         .unwrap_or_else(|e| panic!("structured family {code} DIM{dim} {flags:x} NSA{ext}: {e}"));
     if let Some(dir) = std::env::var_os("RELIFT_GENIMAGE_DIR") {
         let name = format!("op{code}-{dim}-{flags}-{ext}-{mask}.spv");
@@ -153,5 +153,20 @@ fn structured_load_family() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn structured_query_family() {
+    for mask in 1..=3 {
+        for nsa in [false, true] {
+            let lod = run(96, 1, 0, nsa, mask, 2);
+            assert!(lod.contains(&0x50069));
+        }
+    }
+    for dim in [1, 2, 5] {
+        let info = run(14, dim, 0, false, if dim == 1 { 11 } else { 15 }, 1);
+        assert!(info.contains(&0x50067));
+        assert!(info.contains(&0x4006a));
     }
 }

@@ -50,7 +50,10 @@ pub(super) struct Plan {
 
 impl Plan {
     pub(super) fn check_sampled_launch(&self, inputs: u32, declared: u32) -> Result<(), &'static str> {
-        let extended = self.dimensions.iter().any(|&d| d != 1) || self.depth_slots.contains(&true);
+        let extended = self.dimensions.iter().any(|&d| d != 1)
+            || self.depth_slots.contains(&true)
+            || self.lod_slots.contains(&true)
+            || self.samples.iter().any(|s| s[1] == u32::MAX);
         if inputs != 2 && (extended || self.clamp_slots.contains(&true)) {
             return Err("extended image requires center inputs");
         }
@@ -718,7 +721,7 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || images && (n.starts_with("IMAGE_SAMPLE") || n.starts_with("IMAGE_GATHER4") || n == "IMAGE_LOAD_MIP")
+            ) || images && (n.starts_with("IMAGE_SAMPLE") || n.starts_with("IMAGE_GATHER4") || matches!(n, "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO"))
                 || level_zero && n == "IMAGE_SAMPLE_LZ"
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
@@ -730,7 +733,7 @@ fn prove_impl(
                 let mut word3 = None;
                 let sampler = if level_zero {
                     0
-                } else if matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP") {
+                } else if matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO") {
                     u32::MAX
                 } else {
                     let regs = state
@@ -798,7 +801,7 @@ fn prove_impl(
                 {
                     return Err("pixel snapshot sample control".into());
                 }
-                plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");
+                plan.lod_slots.push((discard || images) && name == "IMAGE_GET_LOD");
                 if images && word3.is_some() {
                     return Err("pixel snapshot image requires frozen sampler".into());
                 }

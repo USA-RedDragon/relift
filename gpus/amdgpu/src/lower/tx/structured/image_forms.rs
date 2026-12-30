@@ -28,11 +28,11 @@ const MODES: [(Lod, bool); 8] = [
 ];
 
 pub(super) fn sampled(name: &str) -> bool {
-    name.starts_with("IMAGE_SAMPLE") || name.starts_with("IMAGE_GATHER4") || samplerless(name)
+    name.starts_with("IMAGE_SAMPLE") || name.starts_with("IMAGE_GATHER4") || samplerless(name) || name == "IMAGE_GET_LOD"
 }
 
 pub(super) fn samplerless(name: &str) -> bool {
-    matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP")
+    matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO")
 }
 
 pub(super) struct Form {
@@ -85,6 +85,8 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     let opcode = match i.op().opcode {
         0 if fetch => 39,
         1 if fetch => 36,
+        14 if fetch => 36,
+        96 if i.name() == "IMAGE_GET_LOD" => 32,
         160 if ps5::sample_160(&i.raw) => 32,
         165 if ps5::sample_165(&i.raw) => 37,
         op @ 32..=63 => op,
@@ -125,6 +127,16 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     let slopes = if lod == Lod::Grad { 2 * axes } else { 0 };
     let body = coords + usize::from(clamp || lod == Lod::Level);
     let words = prefix + slopes + if half { body.div_ceil(2) } else { body };
+    let words = match i.name() {
+        "IMAGE_GET_RESINFO" if z >> 31 != 0 || dim == 1 && w & 0x400 != 0 => {
+            return Err(refuse("unproved depth or packed result"));
+        }
+        "IMAGE_GET_RESINFO" => 1,
+        "IMAGE_GET_LOD" if z >> 31 != 0 || dim != 1 || w & 0xc00 != 0 => {
+            return Err(refuse("requires a 2D floating-point LOD pair"));
+        }
+        _ => words,
+    };
     let regs = tuple(i, words)?;
     Ok(Form { regs, dim, lod, offset, shadow, gather, half, axes, coords })
 }
@@ -168,7 +180,7 @@ impl Form {
             let dst = self.regs.last().unwrap() << 17;
             if !previous.is_some_and(|mov| mov.raw[0] == (0x7e00_0280 | dst)
                 || (mov.raw[0] == (0x7e00_02ff | dst) && mov.raw[1] == 0)) {
-                return Err(stop("IMAGE_LOAD_MIP needs proved level zero"));
+                return Err(stop(&format!("{} needs proved level zero", i.name())));
             }
         }
         relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[50]);
@@ -176,6 +188,22 @@ impl Form {
         let lane = t.cu(0);
         let ty = t.m.t_vec(t.u32t, self.coords as u32);
         let size = t.m.emit(op::IMAGE_QUERY_SIZE_LOD, ty, &[view, lane]);
+        if i.name() == "IMAGE_GET_RESINFO" {
+            let mask = i.raw[0] >> 8 & 15;
+            let mut dst = i.raw[1] >> 8 & 255;
+            for k in 0..4 {
+                if mask & (1 << k) != 0 {
+                    let value = if k == 3 {
+                        t.m.emit(op::IMAGE_QUERY_LEVELS, t.u32t, &[view])
+                    } else {
+                        t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k])
+                    };
+                    t.set_vreg(dst, lane, value);
+                    dst += 1;
+                }
+            }
+            return Ok(());
+        }
         let mut values = Vec::new();
         let mut valid = None;
         for k in 0..self.coords {
@@ -278,6 +306,13 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
         }
     }
     let coord = vector(t, float, &body[..form.coords]);
+    if i.name() == "IMAGE_GET_LOD" {
+        relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[50]);
+        let pair = t.m.t_vec(float, 2);
+        let lod = t.m.emit(op::IMAGE_QUERY_LOD, pair, &[resource, coord]);
+        form.write(t, i, float, lod, lane);
+        return Ok(());
+    }
     if form.gather {
         let component = (i.raw[0] >> 8 & 15).trailing_zeros();
         let (opcode, last) = match reference {

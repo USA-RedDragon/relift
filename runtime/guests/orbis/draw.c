@@ -3564,7 +3564,7 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         if (compare && ((!discard && !center) || query || array || volume || sampler == UINT32_MAX))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_SAMPLE_C_LZ metadata");
         texture[i].depth_compare = compare;
-        if (query && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || array || sampler == UINT32_MAX))
+        if (query && ((!discard && !center) || array || volume || sampler == UINT32_MAX || samples[i].lod_clamp))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
         if (samples[i].allow_skipped) {
             bool active;
