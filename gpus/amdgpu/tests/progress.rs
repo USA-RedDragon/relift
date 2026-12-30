@@ -20,6 +20,70 @@ fn rejected(words: &[u32]) {
 }
 
 #[test]
+fn nand_to_an_unrelated_scalar_preserves_mask_progress() {
+    let mut code = [
+        0xbe8c037e, 0x7e140502, 0x7da4040a, 0x8c108181, 0x8a0c7e0c, 0xbefe030c, 0xbf85fffa,
+        0xbf810000,
+    ];
+    let g = graph(&code);
+    assert_eq!(g.nodes[3].inst.name(), "S_NAND_B32");
+    assert_eq!(
+        prove(&g, WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(32)
+    );
+    for overwrite in [0x8c7e8181, 0x8c0c8181] {
+        code[3] = overwrite;
+        rejected(&code);
+    }
+    code[3] = 0x8c108181;
+    code[4] = 0x8c0c7e0c;
+    rejected(&code);
+}
+
+#[test]
+fn nand_can_clobber_induction_or_its_guard() {
+    let mut code = [
+        0xbe880380, 0x80088208, 0x8c108181, 0xbf0a8508, 0xbf800000, 0xbf85fffb, 0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(3)
+    );
+    code[2] = 0x8c088181;
+    rejected(&code);
+    code[2] = 0xbf800000;
+    code[4] = 0x8c108181;
+    rejected(&code);
+}
+
+#[test]
+fn scalar_logic_preserves_only_nonoverlapping_mask_words() {
+    for op in [0x8b00_0000, 0x8c00_0000, 0x8d00_0000, 0x8e00_0000] {
+        let mut code = [
+            0x7e14_0502,
+            0x7d84_040a,
+            op | 0x0051_0c08,
+            0x8afe_6a7e,
+            0xbf89_fffb,
+            0xbf81_0000,
+        ];
+        assert_eq!(
+            prove(&graph(&code), WaveSize::Wave64).unwrap()[&0],
+            Bound::Constant(64)
+        );
+        code[2] = op | 0x00d0_0c08;
+        assert_eq!(
+            prove(&graph(&code), WaveSize::Wave64).unwrap()[&0],
+            Bound::Constant(64)
+        );
+        code[2] = op | 0x007f_0c08;
+        assert!(prove(&graph(&code), WaveSize::Wave64).is_err());
+        code[2] = op | 0x00fe_0c08;
+        assert!(prove(&graph(&code), WaveSize::Wave64).is_err());
+    }
+}
+
+#[test]
 fn induction_checks_final_add_and_signed_domain() {
     let mut code = [0xbe880380, 0x80088208, 0xbf0a8508, 0xbf85fffd, 0xbf810000];
     assert_eq!(

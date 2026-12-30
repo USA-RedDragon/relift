@@ -362,6 +362,26 @@ fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
 
 pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
     let unknown = (u128::MAX, true);
+    if i.isa == Isa::Ps5
+        && matches!(i.encoding().name, "ENC_SOP2" | "SOP2_INST_LITERAL")
+        && matches!(i.op().opcode, 22..=29)
+    {
+        let Some((dst, bits)) = i
+            .op()
+            .operands
+            .iter()
+            .find(|o| o.output && o.field == Some("SDST"))
+            .and_then(|o| Some((i.field(o.field?)?, o.bits)))
+        else {
+            return unknown;
+        };
+        return match (dst, bits) {
+            (125, 32 | 64) => (0, true),
+            (0..=127, 32) => (1 << dst, true),
+            (0..=122 | 126, 64) if dst.is_multiple_of(2) => (3 << dst, true),
+            _ => unknown,
+        };
+    }
     if matches!(
         i.name(),
         "S_ANDN2_B32" | "S_BFM_B32" | "S_MOVK_I32" | "S_MUL_I32"
