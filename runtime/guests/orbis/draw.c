@@ -3030,7 +3030,7 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index attribute must be RGBA8 UNORM");
     uint64_t root = abi[2] | ((uint64_t)abi[3] << 32);
     uint32_t pointer[2];
-    if (!snapshot_read(p, k, d, "NGG GLOBAL pointer", root, 0, 8, pointer))
+    if (!snapshot_read(p, k, d, "NGG GLOBAL pointer", root, t->global_pointer_offset, 8, pointer))
         return false;
     uint64_t addr = pointer[0] | ((uint64_t)pointer[1] << 32);
     uint32_t bytes = rows * 16;

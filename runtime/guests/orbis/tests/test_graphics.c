@@ -736,7 +736,7 @@ static void global_span_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d,
     }
     CHECK_EQ(global_reads, reads);
     if (ok || (reads && !t->global_stride)) {
-        CHECK_EQ(global_read_address, abi[2] | ((uint64_t)abi[3] << 32));
+        CHECK_EQ(global_read_address, (abi[2] | ((uint64_t)abi[3] << 32)) + t->global_pointer_offset);
         CHECK_EQ(global_read_size, 8);
     }
 }
@@ -881,6 +881,14 @@ TEST(orbis_graphics_global_span_boundaries)
     global_span_case(p, &d, &t, packed, abi, format, 0, 0, 0);
     packed[3] = RGBA8_UNORM | 0xFAC;
 
+    abi[2] = (uint32_t)pointer - 16;
+    t.global_pointer_offset = 16;
+    global_span_case(p, &d, &t, packed, abi, NULL, 1, ROWS, 16384);
+    t.global_pointer_offset = 24;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL pointer requires one readable block", 0, 0, 0);
+    t.global_pointer_offset = 1u << 20;
+    global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL pointer address or alignment", 0, 0, 0);
+    t.global_pointer_offset = 0;
     abi[2] = (uint32_t)pointer - 4;
     global_span_case(p, &d, &t, packed, abi, "NGG GLOBAL pointer address or alignment", 0, 0, 0);
     abi[2] = (uint32_t)pointer + 8;

@@ -17,6 +17,7 @@ pub(super) struct Tables {
     pub(super) global: Option<(u32, u8, u32)>,
     global_stride: u32,
     global_index: u32,
+    global_pointer_offset: u32,
     pub(super) indexed_matrix: bool,
     indexed_constant_words: u32,
     indexed_narrow_mask: u32,
@@ -91,6 +92,13 @@ impl fmt::Display for Tables {
             if self.global_stride != 0 {
                 write!(f, ", .global_stride = {}", self.global_stride)?;
             }
+            if self.global_pointer_offset != 0 {
+                write!(
+                    f,
+                    ", .global_pointer_offset = {}",
+                    self.global_pointer_offset
+                )?;
+            }
             if self.global_index != 0 {
                 write!(f, ", .global_index = {}", self.global_index)?;
             }
@@ -126,6 +134,7 @@ fn check(
         global,
         global_stride: 0,
         global_index: 0,
+        global_pointer_offset: 0,
         indexed_matrix,
         indexed_constant_words: 0,
         indexed_narrow_mask: 0,
@@ -398,6 +407,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         .any(|n| n.inst.name().starts_with("GLOBAL_"));
     let mut global_stride = 0;
     let mut global_index = 0;
+    let mut global_pointer_offset = 0;
     let (global, plan) = if users >= 8 && has_global {
         let (rows, plan) = trace_global_fetches(&graph)?;
         let (slot, index) = match rows.source {
@@ -412,6 +422,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             RowSource::Instance => (0, 2),
         };
         global_index = index;
+        global_pointer_offset = rows.pointer_offset;
         global_stride = rows.stride;
         (Some((slot as u32, rows.channel, rows.rows)), plan)
     } else {
@@ -441,6 +452,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
     let mut table = check(&plan, global, indexed_matrix)?;
     table.global_stride = global_stride;
     table.global_index = global_index;
+    table.global_pointer_offset = global_pointer_offset;
     let mut constant_blocks = Vec::new();
     if table.constant_words.contains(&4)
         && (indexed_matrix

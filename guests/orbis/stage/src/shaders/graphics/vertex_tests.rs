@@ -2548,6 +2548,36 @@ fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
 }
 
 #[test]
+fn ngg_global_pointer_offset() {
+    let mut words = indexed_global_program();
+    words[133] = 0x1312_1110;
+    words[16] = 0xfa00_0010;
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).expect("GLOBAL pointer at byte offset");
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.entries.keys().all(|k| {
+        k.tables
+            .unwrap()
+            .to_string()
+            .contains(".global_pointer_offset = 16")
+    }));
+    for bad in [0xfa00_0002, 0xfa10_0000, 0x0400_0010] {
+        words[16] = bad;
+        let err = super::tables::normalize(&words, 8).err().unwrap();
+        assert!(err.contains("root or root wait"), "{err}");
+    }
+    words[16] = 0xfa00_0010;
+    words.insert(126, 0xbe89_0380);
+    let err = super::tables::normalize(&words, 8).err().unwrap();
+    assert!(err.contains("root or root wait"), "{err}");
+    if let Some(path) = std::env::var_os("RELIFT_NGG_OFFSET_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_global_launch_rows() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;

@@ -10,6 +10,7 @@ pub enum RowSource {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GlobalRows {
     pub root: usize,
+    pub pointer_offset: u32,
     pub source: RowSource,
     pub channel: u8,
     pub rows: u32,
@@ -207,7 +208,7 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
         let (root, _) = preceding(&d, at, Slot::Scalar(8), "unknown pointer root")?;
         let r = nodes[root].inst;
         if r.raw[0] != 0xf404_0205
-            || r.raw[1] != 0xfa00_0000
+            || r.raw[1] & !0x000f_fffc != 0xfa00_0000
             || d.before(at, Slot::Scalar(9))
                 != (Definition::Write {
                     node: root,
@@ -263,6 +264,7 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
         } else {
             result = Some(GlobalRows {
                 root,
+                pointer_offset: r.raw[1] & 0x000f_fffc,
                 source,
                 channel,
                 rows,
