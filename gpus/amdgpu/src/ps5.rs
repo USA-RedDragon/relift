@@ -100,7 +100,7 @@ pub(crate) fn sample_160_nsa_array(raw: &[u32; crate::decode::MAX_WORDS]) -> boo
         && raw[2] <= 0xffff
         && match (raw[0] >> 8) & 15 {
             10 => raw[1] >> 30 == 0,
-            3 | 6 | 7 | 8 => raw[1] >> 26 == 0,
+            1..=4 | 6..=8 => raw[1] >> 26 == 0,
             _ => false,
         }
 }

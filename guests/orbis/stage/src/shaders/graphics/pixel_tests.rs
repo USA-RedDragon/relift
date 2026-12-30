@@ -335,7 +335,7 @@ fn nsa_array_requires_a_distinct_layered_binding() {
         0xffff_0100,
         0xbf81_0000,
     ];
-    for mask in [3, 6, 7, 8, 10] {
+    for mask in [1, 2, 3, 4, 6, 7, 8, 10] {
         words[8] = 0xf080_002b | (mask << 8);
         let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
         assert_eq!(

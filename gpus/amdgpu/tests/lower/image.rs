@@ -650,7 +650,7 @@ fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_measured_channels() 
     options.ieee = false;
     options.combined_sampler = true;
     let sample = |mask: u32| [0xf080_002b | mask << 8, 0x0040_0806, 0x405];
-    for mask in [0, 1, 2, 4, 5, 9, 11, 12, 13, 14, 15] {
+    for mask in [0, 5, 9, 11, 12, 13, 14, 15] {
         assert!(matches!(
             Isa::Ps5.decode(&sample(mask)),
             Err(Error::UnknownMimg { opcode: 160, .. })
@@ -683,7 +683,7 @@ fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_measured_channels() 
         lower(160, 10, 0x405).unwrap(),
         lower(32, 10, 0x405).unwrap()
     );
-    for mask in [3, 6, 7, 8, 10] {
+    for mask in [1, 2, 3, 4, 6, 7, 8, 10] {
         let words = sample(mask);
         let inst = Isa::Ps5.decode(&words).unwrap();
         assert_eq!(inst.words(), 3);
