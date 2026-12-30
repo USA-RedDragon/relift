@@ -100,7 +100,7 @@ pub(super) struct Tx {
     pub point: bool,
     pub flush: bool,
     native_flush: bool,
-    combined_sampler: bool,
+    pub(super) combined_sampler: bool,
     pub(super) implicit_sampler: bool,
     pub(super) wide_param1: bool,
     indexed_pair: bool,
