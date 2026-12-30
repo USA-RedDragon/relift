@@ -8,6 +8,45 @@ mod shifted;
 mod snapshot_limits;
 
 #[test]
+fn pixstore_terminal_exec() {
+    let words = [
+        0xf8001890, 0, 0xf40c0400, 0xfa000000, 0xbf8cc07f, 0xbeea047e, 0xbefe0a7e, 0x7e080f02,
+        0x7e0a0f03, 0x7e1002f2, 0x7e120280, 0x7e1402f2, 0x7e160280, 0xbefe046a, 0x7d860881,
+        0xbe98246a, 0xbf880002, 0xf0200f08, 0x00040804, 0xbf810000,
+    ];
+    let launch = |p: &[u32]| catalog_inputs(p, 0, [0x302, 0x302, 4, 0xc0000, 0, 0]);
+    let c = launch(&words).expect("terminal EXEC store");
+    let mut equivalent = words.to_vec();
+    equivalent.splice(14..17, [0x7da60881]);
+    let reference = launch(&equivalent).unwrap();
+    assert_eq!(
+        c.entries.values().next().unwrap().1,
+        reference.entries.values().next().unwrap().1
+    );
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    println!("PIXSTORE_BEGIN\n{text}\nPIXSTORE_END");
+    for (index, replacement) in [
+        (13, 0xbf800000),
+        (14, 0x7d861081),
+        (14, 0x7d860800),
+        (15, 0xbe98247e),
+        (15, 0xbe90246a),
+        (15, 0xbe97246a),
+        (16, 0xbf880000),
+        (16, 0xbf890002),
+    ] {
+        let mut bad = words;
+        bad[index] = replacement;
+        assert!(launch(&bad).is_err(), "changed word {index}");
+    }
+    let mut sampled = words.to_vec();
+    sampled.splice(14..14, [0xf0940709, 0x00400805]);
+    assert!(launch(&sampled).is_err());
+}
+
+#[test]
 fn pixstore_coverage() {
     let words = [
         0xf8001890, 0, 0xf40c0400, 0xfa000000, 0xbf8cc07f, 0x7e080f02, 0x7e0a0f03, 0x7e1002f2,

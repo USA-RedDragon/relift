@@ -24,6 +24,24 @@ pub fn lower_pixel_store(program: &[Inst], users: u32) -> Res<(Vec<u32>, u32, u3
     {
         return Err(stop("requires a terminal full 2D IMAGE_STORE"));
     }
+    let (body, terminal) = match body {
+        [prefix @ .., cmp, save, branch]
+            if cmp.name() == "V_CMP_LE_U32"
+                && cmp.raw[0] >> 17 == 0x3ec3
+                && (128..=192).contains(&(cmp.raw[0] & 511))
+                && save.name() == "S_AND_SAVEEXEC_B64"
+                && save.field("SSRC0") == Some(106)
+                && branch.raw[0] == 0xbf880002 =>
+        {
+            let dst = save.field("SDST").ok_or_else(|| stop("mask destination"))?;
+            let image = 4 * ((store.raw[1] >> 16) & 31);
+            if dst > 104 || !dst.is_multiple_of(2) || (dst < image + 8 && image < dst + 2) {
+                return Err(stop("mask destination"));
+            }
+            (prefix, Some(cmp.raw[0]))
+        }
+        _ => (body, None),
+    };
     let mut regs = [None; 256];
     regs[2] = Some(Value::Position(0));
     regs[3] = Some(Value::Position(1));
@@ -82,6 +100,12 @@ pub fn lower_pixel_store(program: &[Inst], users: u32) -> Res<(Vec<u32>, u32, u3
     }
     if saved {
         return Err(stop("requires exact EXEC restore before write"));
+    }
+    if let Some(w) = terminal {
+        let Some(Value::Coordinate(axis)) = regs[((w >> 9) & 255) as usize] else {
+            return Err(stop("mask source"));
+        };
+        predicates.push((axis, (w & 511) - 128));
     }
     let (pair, offset) = descriptor
         .filter(|_| ready)

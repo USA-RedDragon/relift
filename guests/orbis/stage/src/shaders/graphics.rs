@@ -946,7 +946,12 @@ impl Catalog {
         if program.first().is_some_and(|i| i.raw[0] == 0xf8001890)
             && program.iter().any(|i| i.name() == "IMAGE_STORE")
         {
-            if program.iter().any(|i| i.name() == "S_AND_SAVEEXEC_B64") {
+            if program.iter().any(|i| i.name() == "S_AND_SAVEEXEC_B64")
+                && !matches!(program.as_slice(), [.., cmp, save, branch, _, _]
+                    if cmp.name() == "V_CMP_LE_U32"
+                        && save.name() == "S_AND_SAVEEXEC_B64"
+                        && branch.name() == "S_CBRANCH_EXECZ")
+            {
                 return Err(
                     "pixel store divergent EXEC requires live-mask and image alias proof".into(),
                 );
