@@ -558,7 +558,7 @@ const CTR_PAD: &[Row] = &[
 
 const T: ControlKind = ControlKind::Trigger;
 
-const DS3_PAD: &[Row] = &[
+const PLAYSTATION_BUTTONS: &[Row] = &[
     ("cross", B, "Cross", "gamepad:south,key:k"),
     ("circle", B, "Circle", "gamepad:east,key:l"),
     ("square", B, "Square", "gamepad:west,key:j"),
@@ -569,6 +569,9 @@ const DS3_PAD: &[Row] = &[
     ("r2", T, "R2", "gamepad:right_trigger,key:c"),
     ("l3", B, "L3", "gamepad:left_stick,key:left_shift"),
     ("r3", B, "R3", "gamepad:right_stick,key:right_shift"),
+];
+
+const DS3_PAD: &[Row] = &[
     ("start", B, "Start", "gamepad:start,key:enter"),
     ("select", B, "Select", "gamepad:back,key:backspace"),
     ("up", B, "D-pad up", "gamepad:dpad_up,key:up"),
@@ -599,6 +602,35 @@ const DS3_PAD: &[Row] = &[
         "Right stick vertical",
         "gamepad:right_y,mouse:look_y",
     ),
+];
+
+const ORBIS_OPTIONS: &[Row] = &[("options", B, "Options", "gamepad:start,key:enter")];
+const ORBIS_STICKS_AND_PAD: &[Row] = &[
+    (
+        "left_x",
+        X,
+        "Left stick horizontal",
+        "gamepad:left_x,key:d+,key:a-",
+    ),
+    (
+        "left_y",
+        X,
+        "Left stick vertical",
+        "gamepad:left_y,key:w+,key:s-",
+    ),
+    (
+        "right_x",
+        X,
+        "Right stick horizontal",
+        "gamepad:right_x,mouse:look_x",
+    ),
+    (
+        "right_y",
+        X,
+        "Right stick vertical",
+        "gamepad:right_y,mouse:look_y",
+    ),
+    ("touchpad", B, "Touchpad", "gamepad:touchpad,key:backspace"),
 ];
 
 const PSP_PAD: &[Row] = &[
@@ -777,7 +809,21 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             Port::new("pad", "PC Engine joypad", controls(&[PC_ENGINE_PAD], true))
                 .labeled("Player 1"),
         ],
-        "orbis" | "java" => Vec::new(),
+        "orbis" | "ps5" => {
+            let name = if platform == "ps5" {
+                "DualSense"
+            } else {
+                "DualShock 4"
+            };
+            let groups = [
+                PLAYSTATION_BUTTONS,
+                ORBIS_OPTIONS,
+                SWITCH_DPAD,
+                ORBIS_STICKS_AND_PAD,
+            ];
+            vec![Port::new("p1", name, controls(&groups, true)).labeled(name)]
+        }
+        "java" => Vec::new(),
         "psp" => vec![
             Port::new("p1", "PlayStation Portable", controls(&[PSP_PAD], true)).labeled("Player 1"),
         ],
@@ -794,7 +840,7 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
                 Port::new(
                     &format!("p{n}"),
                     "DualShock 3",
-                    controls(&[DS3_PAD], n == 1),
+                    controls(&[PLAYSTATION_BUTTONS, DS3_PAD], n == 1),
                 )
                 .labeled(&format!("Player {n}"))
             })

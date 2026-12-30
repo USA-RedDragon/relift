@@ -2,9 +2,11 @@
 #include "runner.h"
 
 #include <relift/input.h>
+#include <relift/menu.h>
 #include <relift/pad_audio.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
+#include <stdlib.h>
 #include <string.h>
 
 static uint64_t pad_call(const char *text, uint64_t a0, uint64_t a1)
@@ -76,6 +78,63 @@ TEST(orbis_ps5_pad_reopen_and_input_boundaries)
     }
     CHECK_EQ(pad_call("6ncge5+l5Qs", next, 0), 0);
     rl_input_publish(&(rl_input_snapshot){0});
+}
+
+TEST(orbis_ps5_pad_controls_page_rebinds_cross)
+{
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    T_SCOPED_DIR(home);
+    CHECK(t_scoped_dir_make(&home, "orbis-pad-XXXXXX"));
+    CHECK_EQ(setenv("HOME", home.path, 1), 0);
+    CHECK_EQ(setenv("XDG_DATA_HOME", home.path, 1), 0);
+    rl_settings_test_all_layer(1);
+    rl_settings_set_app("orbis-pad-test");
+    static const rl_control_decl face[] = {
+        { "cross", RL_CONTROL_BUTTON, "gamepad:south,key:k" },
+        { "circle", RL_CONTROL_BUTTON, "gamepad:east,key:l" },
+    };
+    static const rl_port_decl pad = { "p1", "DualSense", 2, face };
+    CHECK(rl_ports_declare(&pad, 1));
+    char *args[] = { "orbis-pad-test", NULL };
+    rl_settings_args(1, args);
+    rl_input_snapshot input = { .pads = {{ .connected = true, .buttons = 1u << RL_BTN_EAST }} };
+    rl_input_publish(&input);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK_EQ(rl_orbis_ld64(OUT) & 0x6000, 0x2000);
+    rl_menu_view(1920, 1080, 0);
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    CHECK(rl_menu_show_page("Controls"));
+    char title[128], rows[64][128];
+    const int count = (int)rl_menu_test_rows(title, sizeof title, rows, 64);
+    int row = 0;
+    while (row < count && strcmp(rows[row], "Cross"))
+        row++;
+    CHECK(row < count);
+    for (int i = 0; i < count && rl_menu_test_focus() != row; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), row);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    rl_menu_capture("gamepad:east");
+    CHECK(!rl_menu_capturing());
+    rl_menu_close();
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK_EQ(rl_orbis_ld64(OUT) & 0x6000, 0x4000);
+    input.pads[0].buttons = 1u << RL_BTN_SOUTH;
+    rl_input_publish(&input);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK_EQ(rl_orbis_ld64(OUT) & 0x6000, 0);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+    rl_settings_test_all_layer(-1);
+    rl_menu_reset();
+    rl_ports_reset();
+    rl_settings_reset();
 }
 
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)

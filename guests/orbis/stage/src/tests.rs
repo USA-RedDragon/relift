@@ -654,6 +654,10 @@ fn the_container_selects_the_cpu_and_gpu_together() {
         )
         .unwrap();
         assert!(text.contains(&format!(".gfx10 = {ps5},")), "{text}");
+        let (setup, _) = text.split_once("rl_settings_args(argc, argv)").unwrap();
+        let model = if ps5 { "DualSense" } else { "DualShock 4" };
+        assert!(setup.contains(&format!(r#""p1", "{model}", 20,"#)));
+        assert!(setup.contains("rl_ports_declare(rl_orbis_ports, rl_orbis_ports_count)"));
         if ps5 {
             let (_, main) = text.split_once("int main(").unwrap();
             let (before_run, _) = main

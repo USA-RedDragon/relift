@@ -506,7 +506,7 @@ const char orbis_hash{i}[] = "{digest:?}";"#
             .into_iter()
             .collect();
         doc.identity.default_language = doc.identity.first_language();
-        doc.input = relift_input::input_section(&relift_input::native_ports(STAGE.key)?);
+        doc.input = relift_input::input_section(&controller_ports(program.ps5)?);
         doc.save.kind = "none".into();
         tk.stamp(&mut doc)?;
         let mut sources = vec![
@@ -674,6 +674,10 @@ fn optional(value: Option<&str>) -> String {
     value.map_or_else(|| "NULL".into(), c_string)
 }
 
+fn controller_ports(ps5: bool) -> Result<relift_input::PortSet, relift_input::Error> {
+    relift_input::native_ports(if ps5 { "ps5" } else { STAGE.key })
+}
+
 fn program_c(
     programs: &[&Program],
     (shaders, tls): (&shaders::Shaders, &tls::Tls),
@@ -825,12 +829,19 @@ extern int relift_info_main(void);
     } else {
         0
     };
+    c.push_str("#include <relift/ports.h>\n");
+    c.push_str(&relift_input::declarations_c(
+        "rl_orbis_ports",
+        controller_ports(p.ps5)?.ports(),
+    ));
     c.push_str(
         r#"#include <relift/settings.h>
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--relift-info") == 0)
         return rl_finish_main(relift_info_main());
+    if (!rl_ports_declare(rl_orbis_ports, rl_orbis_ports_count))
+        return rl_finish_main(1);
     rl_settings_args(argc, argv);
 "#,
     );

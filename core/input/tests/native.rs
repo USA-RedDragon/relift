@@ -262,10 +262,47 @@ fn cartridge_joypads_match_the_runtime_bindings() {
 }
 
 #[test]
-fn headless_guests_explicitly_have_no_controls() {
-    for guest in ["orbis", "java"] {
-        assert!(native_ports(guest).unwrap().ports().is_empty());
+fn orbis_controllers_expose_the_local_pad() {
+    use relift_input::ControlKind::{Axis, Button, Trigger};
+    for (guest, name) in [("orbis", "DualShock 4"), ("ps5", "DualSense")] {
+        let ports = native_ports(guest).unwrap();
+        assert_eq!(ports.ports().len(), 1, "expected one local pad for {guest}");
+        let pad = ports.port("p1").unwrap();
+        assert_eq!(pad.kind, name);
+        let expected = [
+            ("cross", Button),
+            ("circle", Button),
+            ("square", Button),
+            ("triangle", Button),
+            ("l1", Button),
+            ("r1", Button),
+            ("l2", Trigger),
+            ("r2", Trigger),
+            ("l3", Button),
+            ("r3", Button),
+            ("options", Button),
+            ("dpad_up", Button),
+            ("dpad_right", Button),
+            ("dpad_down", Button),
+            ("dpad_left", Button),
+            ("left_x", Axis),
+            ("left_y", Axis),
+            ("right_x", Axis),
+            ("right_y", Axis),
+            ("touchpad", Button),
+        ];
+        assert_eq!(pad.controls.len(), expected.len());
+        for (control, want) in pad.controls.iter().zip(expected) {
+            assert_eq!((control.id.as_str(), control.kind), want);
+            assert!(!control.defaults.is_empty());
+        }
+        assert!(touchpad_port(guest).is_none());
     }
+}
+
+#[test]
+fn java_has_no_native_controls() {
+    assert!(native_ports("java").unwrap().ports().is_empty());
     assert!(native_ports("unknown-guest").is_err());
 }
 
