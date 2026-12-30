@@ -354,8 +354,20 @@ fn compact_level_zero_array_keeps_unproved_discard_linkage_stopped() {
             "pixel discard needs a descriptor and scalar memory snapshot"
         );
     }
+}
+
+#[test]
+fn nonconsecutive_level_zero_array_keeps_unproved_discard_linkage_stopped() {
+    use relift_gpu_amdgpu::Decode;
+    let program = relift_gpu_amdgpu::Isa::Ps5
+        .decode_all(&[0xf4100200, 0xfa000018, 0xf09c072a, 0x00400800, 0x0703])
+        .unwrap();
+    assert_eq!(
+        super::discard_stop(&program, 0, 9),
+        "pixel discard needs a descriptor and scalar memory snapshot"
+    );
     let unsupported = relift_gpu_amdgpu::Isa::Ps5
-        .decode_all(&[0xf09c012a, 0x00400800, 0x07060504])
+        .decode_all(&[0xf09c012a, 0x40400800, 0x07060504])
         .unwrap();
     assert_eq!(
         super::discard_stop(&unsupported, 0, 9),

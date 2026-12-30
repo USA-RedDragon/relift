@@ -413,6 +413,23 @@ fn ps5_discard_sample_lz_refuses_unproved_nonconsecutive_2d_operands() {
 }
 
 #[test]
+fn ps5_discard_sample_lz_nonconsecutive_array_reads_layer() {
+    let sample = [0xf09c072a, 0x004008ff, 0x0703];
+    let prefix = [vop1(1, 3, 241), vop1(1, 11, 242), vop1(1, 7, 242)];
+    let lower = |prefix: &[Vec<u32>]| {
+        ps5_discard_sample_lz(&sample, vop1(1, 255, 240), sopp(12, 0x3f70), prefix)
+    };
+    let spv = lower(&prefix).expect("level-zero sample with independent Y and layer");
+    spirv_val(&spv);
+    assert!(
+        spv.windows(6)
+            .any(|w| w[0] == 0x0009_0019 && w[3..] == [1, 0, 1])
+    );
+    let err = lower(&prefix[..2]).unwrap_err();
+    assert!(err.to_string().contains("uninitialized VGPR coordinates"));
+}
+
+#[test]
 fn ps5_discard_sample_lz_refuses_unproved_array_operands() {
     let valid = [0xf09c0128, 0x00400800];
     let coordinates = [vop1(1, 1, 241), vop1(1, 2, 242)];
@@ -433,9 +450,9 @@ fn ps5_discard_sample_lz_refuses_unproved_array_operands() {
             "direct sampler",
         ),
         (
-            &[valid[0] | 2, valid[1], 0x00000201],
+            &[valid[0] | 2, valid[1], 0x00000701],
             &coordinates[..],
-            "level-zero sample operands",
+            "uninitialized VGPR coordinates",
         ),
         (
             &[valid[0] | 1 << 12, valid[1]],

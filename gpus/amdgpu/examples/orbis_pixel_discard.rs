@@ -204,6 +204,13 @@ fn main() {
         emit("DiscardMrt", &mrt_pixel());
         return;
     }
+    if arg.as_deref() == Some("array-nsa") {
+        emit(
+            "DiscardLzArrayNsa",
+            &pixel_lz_operands(&[0xf09c072a, 0x00400803, 0x0402], 0x0b0a0908),
+        );
+        return;
+    }
     if arg.as_deref() == Some("volume") {
         emit(
             "DiscardLzVolume",

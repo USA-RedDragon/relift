@@ -160,7 +160,7 @@ pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
         && i.name() == "IMAGE_SAMPLE_LZ"
         && matches!(
             i.raw[0] & !0xf00,
-            0xf09c0008 | 0xf09c000a | 0xf09c0010 | 0xf09c0028
+            0xf09c0008 | 0xf09c000a | 0xf09c0010 | 0xf09c0028 | 0xf09c002a
         )
         && i.raw[0] & 0xf00 != 0
         && i.raw[1] >> 30 == 0
@@ -625,7 +625,14 @@ impl<'a> Plan<'a> {
                     }
                     let addr = (i.raw[1] & 255) as usize;
                     let y = i.field("VADDRA").map_or(addr + 1, |reg| reg as usize);
-                    let coords = [addr, y, addr + 2];
+                    if snapshot && sample_lz_array(i) && i.field("NSA") == Some(1) {
+                        return unsupported(
+                            i,
+                            "pixel discard needs 2D-array snapshot sample linkage",
+                        );
+                    }
+                    let z = i.field("VADDRB").map_or(addr + 2, |reg| reg as usize);
+                    let coords = [addr, y, z];
                     let xyz = sample_lz_array(i) || sample_lz_volume(i);
                     let coords = &coords[..if xyz { 3 } else { 2 }];
                     let dst = (i.raw[1] >> 8 & 255) as usize;
