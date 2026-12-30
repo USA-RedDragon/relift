@@ -267,7 +267,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             "S_CBRANCH_VCCZ" if k == branch => uniform_lod_bypass(&p[..k], body)?,
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 scalar_region = true;
-                if body.iter().any(image) {
+                if body.iter().any(image) && (!loads || !joins.is_empty()) {
                     return stop("snapshot conditional image slot");
                 }
                 if loads && (joins.len() >= 2 || coverage) {

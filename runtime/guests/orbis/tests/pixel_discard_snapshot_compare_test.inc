@@ -106,6 +106,11 @@ TEST(pm4_gfx10_discard_snapshot_compare)
     indirect.samples[1].literal_word3 = false;
     indirect.samples[1].inline_sampler[0] = 16;
     g_mem[descriptor / 4 + 19] = 0;
+    indirect.samples[1].allow_skipped = 1;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot image and sampler guard mismatch"));
+    p->error[0] = 0;
+    indirect.samples[1].allow_skipped = 0;
     indirect.samples[1].query_lod = true;
     CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
     CHECK(strstr(p->error, "PS snapshot IMAGE_SAMPLE_C_LZ metadata"));

@@ -33,6 +33,7 @@ pub(super) struct Plan {
     word3: Vec<Option<u32>>,
     lod_slots: Vec<bool>,
     depth_slots: Vec<bool>,
+    guarded_slots: Vec<bool>,
     pub(super) flat_params: u32,
 }
 
@@ -77,16 +78,21 @@ impl Plan {
             } else {
                 ""
             };
+            let skipped = if self.guarded_slots[slot] {
+                ", .allow_skipped = 1"
+            } else {
+                ""
+            };
             if let Some(word) = self.word3[slot] {
                 writeln!(
                     c,
-                    "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u, 0, 0, {word}u }}, .literal_word3 = true{usage} }},"
+                    "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u, 0, 0, {word}u }}, .literal_word3 = true{usage}{skipped} }},"
                 )?;
                 continue;
             }
             writeln!(
                 c,
-                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage} }},"
+                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage}{skipped} }},"
             )?;
         }
         writeln!(c, "    }} }},")
@@ -224,6 +230,7 @@ fn prove_impl(
     let mut inner = Guard::default();
     let mut parents = Vec::new();
     let mut guard = Guard::default();
+    let mut guarded_start = 0;
     let transparent = region.is_some_and(|g| !g.bypasses.values().any(|&(loads, _)| loads));
     for (k, i) in program.iter().enumerate() {
         while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
@@ -316,6 +323,7 @@ fn prove_impl(
                     test.equal ^= name == "S_CBRANCH_SCC1";
                     if bypasses.is_empty() {
                         guard = test;
+                        guarded_start = cursor;
                     } else {
                         inner = test;
                     }
@@ -482,7 +490,23 @@ fn prove_impl(
                 if discard && plan.samples.len() == MAX_SNAPSHOT_IMAGES {
                     return Err("pixel discard snapshot image limit".into());
                 }
-                if image <= 32 || (!discard && plan.samples.len() >= 4) || guard.source != 0 {
+                let guarded = discard && guard.source != 0;
+                if guarded {
+                    let first = 33 + guarded_start;
+                    if bypasses.len() != 1 || image < first || i.field("DIM") != Some(1) {
+                        return Err("pixel snapshot image needs a matching load guard".into());
+                    }
+                    let sampler_start = if word3.is_some() {
+                        first
+                    } else {
+                        guarded_start
+                    };
+                    if sampler < sampler_start {
+                        return Err("pixel snapshot sampler needs a matching load guard".into());
+                    }
+                }
+                plan.guarded_slots.push(guarded);
+                if image <= 32 || (!discard && (plan.samples.len() >= 4 || guard.source != 0)) {
                     return Err("pixel snapshot sample control".into());
                 }
                 plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");

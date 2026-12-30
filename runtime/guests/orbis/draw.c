@@ -2821,6 +2821,44 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     return true;
 }
 
+static const rl_orbis_pixel_load *slot_load(const rl_orbis_graphics *ps, uint32_t start, uint32_t count)
+{
+    for (unsigned i = 0; i < ps->pixel_load_count; ++i) {
+        const rl_orbis_pixel_load *l = ps->pixel_loads + i;
+        if (start < l->words)
+            return count <= l->words - start && l->guard && !l->inner_guard ? l : NULL;
+        start -= l->words;
+    }
+    return NULL;
+}
+
+static bool slot_guard(const rl_orbis_graphics *ps, const rl_orbis_sample *s, const bool *valid, bool *active)
+{
+    uint32_t image = s->image_sgpr, sampler = s->inline_sampler[0];
+    const rl_orbis_pixel_load *load = slot_load(ps, image, 8);
+    if (!load || s->allow_skipped != 1 || s->dimension != 1 || !(ps->requirements & RL_ORBIS_PS_DISCARD))
+        return false;
+    *active = valid[32 + image];
+    for (unsigned j = 1; j < 8; ++j)
+        if (valid[32 + image + j] != *active)
+            return false;
+    if (sampler == UINT32_MAX)
+        return true;
+    unsigned count = s->literal_word3 ? 3 : 4;
+    if (s->literal_word3) {
+        if (sampler < 33)
+            return false;
+        sampler -= 33;
+    }
+    const rl_orbis_pixel_load *other = slot_load(ps, sampler, count);
+    if (!other || load->guard != other->guard || load->value != other->value || load->equal != other->equal)
+        return false;
+    for (unsigned j = 0; j < count; ++j)
+        if (valid[32 + sampler + j] != *active)
+            return false;
+    return true;
+}
+
 static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                            const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
                            uint32_t *flat, uint32_t *texture_count)
@@ -2839,18 +2877,13 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && samples[i].dimension == 5 && sampler != UINT32_MAX;
         bool constant = samples[i].constant_sampler;
-        if ((!array && samples[i].dimension != 1) || samples[i].allow_skipped ||
+        if ((!array && samples[i].dimension != 1) ||
             (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
                           samples[i].query_lod || samples[i].depth_compare)) ||
             (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] ||
                            (literal ? !(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || sampler == UINT32_MAX ||
                                       (samples[i].inline_sampler[3] & 0x3FFFF000u) : samples[i].inline_sampler[3] != 0))))
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
-        const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
-        if (!image_words)
-            return rl_orbis_pm4_fail(p, k, "PS snapshot image source");
-        uint32_t t[36] = { 0 };
-        memcpy(t, image_words, 8 * sizeof(*t));
         bool query = samples[i].query_lod;
         bool compare = samples[i].depth_compare;
         if (compare && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || query || array || sampler == UINT32_MAX))
@@ -2858,6 +2891,25 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         texture[i].depth_compare = compare;
         if (query && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || array || sampler == UINT32_MAX))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
+        if (samples[i].allow_skipped) {
+            bool active;
+            if (!slot_guard(pair->pixel, &samples[i], valid, &active))
+                return rl_orbis_pm4_fail(p, k, "PS snapshot image and sampler guard mismatch");
+            if (!active) {
+                texture[i].combined = true;
+                texture[i].internal_zero = true;
+                texture[i].image = (rl_orbis_attachment){ .width = 1, .height = 1, .bytes_per_pixel = 4 };
+                texture[i].depth = 1;
+                texture[i].selectors = 0xFAC;
+                texture[i].sampled_format = compare ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
+                continue;
+            }
+        }
+        const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
+        if (!image_words)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot image source");
+        uint32_t t[36] = { 0 };
+        memcpy(t, image_words, 8 * sizeof(*t));
         if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS snapshot requires a single image level");
         if (constant) {

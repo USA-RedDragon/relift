@@ -1138,6 +1138,85 @@ fn discard_snapshot_catalog(words: &[u32]) -> Result<Catalog, String> {
 }
 
 #[test]
+fn discard_conditional_image_uses_matching_load_guard() {
+    let mut words = [
+        0x7e100280, 0x7e1202f2, 0x7e0c02f2, 0xbf078000, 0xbf840015, 0xf40c0200, 0xfa000000,
+        0xf40c0400, 0xfa000020, 0xf4080600, 0xfa000040, 0xbf8cc07f, 0x7e000280, 0x7e020281,
+        0xf0000908, 0x00020800, 0xbf8c3f70, 0x7e0602ff, 0x3f000000, 0x7e0802ff, 0x3e800000,
+        0x7e0a02ff, 0x3e800000, 0xf0bc0108, 0x00c40603, 0xbf8c3f70, 0x7c2212f0, 0xbf880003,
+        0xf800180f, 0x09060608, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = discard_snapshot_catalog(&words).expect("uniform sample bypass");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
+    let mut metadata = String::new();
+    rows.pixel_snapshots[key].emit(&mut metadata, 0).unwrap();
+    assert_eq!(metadata.matches(", 1, 0, 0, false }").count(), 3);
+    rows.emit_indirect(&mut metadata).unwrap();
+    assert_eq!(metadata.matches(".allow_skipped = 1").count(), 2);
+    let mut outside = words.to_vec();
+    outside.splice(26..26, words[23..26].iter().copied());
+    let err = discard_snapshot_catalog(&outside).err().unwrap();
+    assert!(err.contains("unavailable scalar image"), "{err}");
+    let mut earlier = words.to_vec();
+    earlier[3..11].rotate_right(2);
+    earlier[6] = 0xbf840013;
+    let err = discard_snapshot_catalog(&earlier).err().unwrap();
+    assert!(err.contains("sampler needs a matching load guard"), "{err}");
+    let mut joins = Vec::new();
+    let mut k = 5;
+    let mut samples = 0;
+    while k < spv.len() {
+        match spv[k] as u16 {
+            247 => joins.push(spv[k + 1]),
+            248 if joins.last() == Some(&spv[k + 1]) => {
+                joins.pop();
+            }
+            90 => {
+                assert!(!joins.is_empty());
+                samples += 1;
+            }
+            _ => (),
+        }
+        k += (spv[k] >> 16) as usize;
+    }
+    assert_eq!(samples, 1);
+    if let Some(path) = std::env::var_os("RELIFT_CONDSLOT_FIXTURE") {
+        use std::fmt::Write;
+        let mut text = String::new();
+        for (suffix, data) in [("Code", words.as_slice()), ("", spv.as_slice())] {
+            write!(
+                text,
+                "static const uint32_t DiscardSnapshotCompare{suffix}[] = {{"
+            )
+            .unwrap();
+            for value in data {
+                write!(text, "0x{value:08x},").unwrap();
+            }
+            text.push_str("};\n");
+        }
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    let mut preloaded = words.to_vec();
+    preloaded[3..7].rotate_left(2);
+    preloaded[6] = 0xbf840013;
+    let err = discard_snapshot_catalog(&preloaded).err().unwrap();
+    assert!(err.contains("matching load guard"), "{err}");
+    for (index, bad, reason) in [
+        (0, 0x7e140280, "uninitialized VGPR export"),
+        (25, 0xbf8c3f71, "wait"),
+        (24, 0x00e40603, "sampler"),
+        (24, 0x00c50603, "image"),
+    ] {
+        let old = words[index];
+        words[index] = bad;
+        let err = discard_snapshot_catalog(&words).err().unwrap();
+        assert!(err.contains(reason), "{err}");
+        words[index] = old;
+    }
+}
+
+#[test]
 fn discard_snapshot_compare_after_color_load() {
     let mut words = [
         0xf40c0200, 0xfa000000, 0xf40c0400, 0xfa000020, 0xf4080600, 0xfa000040, 0xbf8cc07f,
