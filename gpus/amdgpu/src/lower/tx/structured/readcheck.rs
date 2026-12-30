@@ -23,6 +23,7 @@ pub struct CheckedSite {
 
 impl CheckedSite {
     pub const LIMIT: usize = 33;
+    pub const BATCH_LIMIT: usize = 384;
 }
 
 pub(super) struct Proof {
@@ -96,6 +97,11 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
         cutoff,
         runs: None,
     };
+    let limit = if batch {
+        CheckedSite::BATCH_LIMIT
+    } else {
+        CheckedSite::LIMIT
+    };
     let mut written = 0u128;
     let mut root = None;
     let mut unsupported = None;
@@ -110,7 +116,7 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
             if root.replace(site.root).is_some_and(|r| r != site.root) {
                 return Err(stop("checked GLOBAL multiple roots"));
             }
-            if proof.sites.len() + 1 + usize::from(words == 3) > 33 {
+            if proof.sites.len() + 1 + usize::from(words == 3) > CheckedSite::LIMIT {
                 return Err(stop("checked site limit"));
             }
             proof.reads[n] = Some((proof.sites.len() as u32, 256 + (i.raw[1] >> 24)));
@@ -164,7 +170,7 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
         if base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base) {
             return Err(stop("checked dependent or multiple roots"));
         }
-        if proof.sites.len() == CheckedSite::LIMIT {
+        if proof.sites.len() >= limit {
             return Err(stop("checked site limit"));
         }
         written |= ((1u128 << words) - 1) << dst;
@@ -179,7 +185,7 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
         return Err(stop(why));
     }
     if batch {
-        proof.runs = Some(batch::runs(&graph, &proof));
+        proof.runs = Some(batch::runs(&graph, &proof)?);
     }
     let module = lower(&body, options, Route::Checked(&proof))?;
     Ok((module, proof.sites, proof.buffers))

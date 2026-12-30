@@ -1,5 +1,5 @@
 use super::{BTreeMap, BoxError, Catalog, Options, Stage, Variant, graphics_reachable};
-use relift_gpu_amdgpu::lower::{CheckedSite, lower_pixel_checked};
+use relift_gpu_amdgpu::lower::CheckedSite;
 use std::fmt::Write;
 
 impl Catalog {
@@ -36,7 +36,8 @@ impl Catalog {
         const DX10_CLAMP: u32 = 1 << 13;
         let (mode, clamp) = super::pixel_key(mode, DX10_CLAMP);
         options.dx10_clamp = clamp;
-        let (module, sites) = lower_pixel_checked(&code, &options).map_err(|e| e.to_string())?;
+        let (module, sites) =
+            CheckedSite::lower_catalog(&code, &options).map_err(|e| e.to_string())?;
         let key = Variant {
             stage: 1,
             code,
@@ -72,7 +73,18 @@ fn encode(sites: &[CheckedSite], module: &[u32]) -> Result<Vec<u32>, BoxError> {
     if sites.len() > CheckedSite::LIMIT {
         return Err("checked site limit".into());
     }
-    let mut data = vec![1, sites.len() as u32, 0, u32::try_from(module.len())?];
+    table(1, sites, module)
+}
+
+fn encode_batch(sites: &[CheckedSite], module: &[u32]) -> Result<Vec<u32>, BoxError> {
+    if !(CheckedSite::LIMIT + 1..=CheckedSite::BATCH_LIMIT).contains(&sites.len()) {
+        return Err("checked site limit".into());
+    }
+    table(2, sites, module)
+}
+
+fn table(version: u32, sites: &[CheckedSite], module: &[u32]) -> Result<Vec<u32>, BoxError> {
+    let mut data = vec![version, sites.len() as u32, 0, u32::try_from(module.len())?];
     for site in sites {
         data.extend([site.root, site.offset, site.words]);
     }
@@ -88,7 +100,12 @@ pub(super) fn emit(
     module: &[u32],
 ) -> Result<String, BoxError> {
     write!(c, "static const uint32_t ps_checked{row}[] = {{")?;
-    for word in encode(sites, module)? {
+    let data = if sites.len() > CheckedSite::LIMIT {
+        encode_batch(sites, module)?
+    } else {
+        encode(sites, module)?
+    };
+    for word in data {
         write!(c, " {word}u,")?;
     }
     writeln!(c, " }};")?;
@@ -153,6 +170,57 @@ mod tests {
                 ".source = 0x100ull, .requirements = 0 },\n};\n"
             )
         );
+    }
+
+    #[test]
+    fn checked_large_catalog() {
+        let sh = BTreeMap::from([(8, 0), (9, 0), (10, 0xc0000), (11, 4)]);
+        let ctx = BTreeMap::from([
+            (0x1b3, 0x302),
+            (0x1b4, 0x302),
+            (0x1b6, 1),
+            (0x1b8, 0),
+            (0x1c4, 0),
+            (0x1c5, 9),
+        ]);
+        let mut code = Vec::new();
+        for i in 0..34u32 {
+            code.extend([0xf400_0100 + (i << 6), 0xfa00_0000 + i * 4]);
+        }
+        code.extend([
+            0xbf8c_c07f,
+            0x7e08_0225,
+            0xf800_180f,
+            0x0404_0404,
+            0xbf81_0000,
+        ]);
+        let data = code
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let mut catalog = Catalog::default();
+        catalog.checked_pixel(&sh, &ctx, 256, &data).unwrap();
+        let mut source = String::new();
+        catalog.emit(&mut source).unwrap();
+        assert!(source.contains("ps_checked0[] = { 2u, 34u, 0u,"));
+    }
+
+    #[test]
+    fn checked_batch_row() {
+        let module = [0x0723_0203, 0x10000, 0, 1, 0];
+        let site = CheckedSite {
+            root: 0,
+            offset: 0x3ffc,
+            words: 1,
+        };
+        let sites = vec![site; 385];
+        assert!(encode_batch(&sites[..33], &module).is_err());
+        assert!(encode_batch(&sites, &module).is_err());
+        for (n, sum) in [(34, 0x2e5a_3cef_213b_219bu64), (384, 0xae3d_1917_8e43_c02e)] {
+            let data = encode_batch(&sites[..n], &module).unwrap();
+            assert_eq!(&data[..4], &[2, n as u32, 0, 5]);
+            assert_eq!(&data[4 + 3 * n..], &[sum as u32, (sum >> 32) as u32]);
+        }
     }
 
     #[test]

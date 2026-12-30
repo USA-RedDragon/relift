@@ -292,13 +292,20 @@ static uint64_t checked_hash(uint64_t sum, const uint32_t *words, size_t count)
     return sum;
 }
 
+static bool checked_site_count(uint32_t version, uint32_t count)
+{
+    if (version == 1)
+        return count <= RL_PS_SITE_LIMIT;
+    return version == 2 && count > RL_PS_SITE_LIMIT && count <= RL_PS_BATCH_SITES;
+}
+
 static bool checked_table(const rl_orbis_graphics *v)
 {
     const uint32_t *data = v->checked->data;
     bool clamp = v->requirements & RL_ORBIS_PS_DX10_CLAMP;
     if (!data || v->checked->words < 6 || v->stage != 1 || !valid_module(v) || v->user_sgprs > 32 ||
         v->dx10_clamp_key != (clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0) ||
-        data[0] != 1 || data[1] > RL_PS_SITE_LIMIT || data[2] || data[3] != v->spv_bytes / 4 ||
+        !checked_site_count(data[0], data[1]) || data[2] || data[3] != v->spv_bytes / 4 ||
         v->checked->words != 6 + 3 * data[1])
         return false;
     for (unsigned i = 0; i < data[1]; i++) {

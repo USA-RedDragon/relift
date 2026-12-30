@@ -1,14 +1,26 @@
 use super::{
-    CheckedSite, Graph, Options, Proof, Res, Tx, View, build, check, fault, op, ptr, require,
+    CheckedSite, Graph, Options, Proof, Res, Tx, View, build, check, fault, lower_pixel_checked,
+    op, ptr, require, stop,
 };
 use crate::cfg::Flow;
 
+const MAX_RUNS: usize = 32;
+const _: () = assert!(CheckedSite::BATCH_LIMIT <= ((u32::MAX - 5) / 28) as usize);
+
 impl CheckedSite {
+    /// Use v1 whenever it fits. Only larger direct tables can use v2 here.
+    pub fn lower_catalog(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<Self>)> {
+        match lower_pixel_checked(words, options) {
+            Err(e) if e == stop("checked site limit") => Self::lower_batch_v2(words, options),
+            result => result,
+        }
+    }
+
     /// Same private-attempt contract as `lower_pixel_checked`, except set 1
     /// binding 135 must hold exactly the version word 2 then one zeroed
     /// 12-word request per returned site. Fence before reading any request;
     /// faults override all slots. Validate against the preceding view before
-    /// refilling once per batch. Keep the 32-entry and 32-repeat limits.
+    /// refilling all misses together. Retain every answer until epoch change.
     pub fn lower_batch_v2(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<Self>)> {
         let (module, sites, _) = build(words, options, false, true)?;
         Ok((module, sites))
@@ -17,7 +29,8 @@ impl CheckedSite {
 
 /// Only adjacent loads, already proved to use an immutable root and
 /// immediate offsets. No interior entry may bypass the all-hit guard.
-pub(super) fn runs(graph: &Graph, proof: &Proof) -> Vec<u32> {
+/// Each successful refill resolves at least one whole run for this epoch.
+pub(super) fn runs(graph: &Graph, proof: &Proof) -> Res<Vec<u32>> {
     let mut incoming = vec![0usize; graph.nodes.len()];
     for node in &graph.nodes {
         for next in node.flow.successors() {
@@ -37,7 +50,10 @@ pub(super) fn runs(graph: &Graph, proof: &Proof) -> Vec<u32> {
         }
         lengths[head] += 1;
     }
-    lengths
+    if lengths.iter().filter(|&&len| len != 0).count() > MAX_RUNS {
+        return Err(stop("checked batch run limit"));
+    }
+    Ok(lengths)
 }
 
 pub(super) fn header(t: &mut Tx, request: u32, sites: u32) {

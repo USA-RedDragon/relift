@@ -68,6 +68,31 @@ TEST(pm4_checked_row)
         CHECK(checked_result(p, row, table, end + 1, false));
         CHECK(checked_result(p, row, table, 0, false));
     }
+    const unsigned sizes[] = { 33, 34, 64, 65, 128, 256, 384, 385 };
+    const uint64_t batch_sums[] = {
+        UINT64_C(0xd4dc31d6d3465b1c), UINT64_C(0x2e5a3cef213b219b),
+        UINT64_C(0xbbb4ef90c5049b1d), UINT64_C(0xf4c814576b6750fc),
+        UINT64_C(0xb4f76a69fab3f05d), UINT64_C(0xb7037da525c47bae),
+        UINT64_C(0xae3d19178e43c02e), UINT64_C(0x86903fb614ee483f)
+    };
+    uint32_t *batch = calloc(6 + 3 * 385, sizeof *batch);
+    CHECK(batch);
+    batch[0] = 2;
+    batch[3] = 5;
+    for (unsigned k = 0; k < sizeof sizes / sizeof *sizes; ++k) {
+        unsigned n = sizes[k];
+        batch[1] = n;
+        for (unsigned j = 0; j < n; ++j) {
+            batch[4 + 3 * j] = 0;
+            batch[5 + 3 * j] = 0x3ffc;
+            batch[6 + 3 * j] = 1;
+        }
+        batch[4 + 3 * n] = (uint32_t)batch_sums[k];
+        batch[5 + 3 * n] = (uint32_t)(batch_sums[k] >> 32);
+        CHECK(checked_result(p, row, batch, 6 + 3 * n, n > 33 && n <= 384));
+        CHECK(checked_result(p, row, batch, 5 + 3 * n, false));
+    }
+    free(batch);
     CHECK(checked_result(p, row, NULL, 6, false));
     const uint32_t invalid[][5] = {
         { 2, 0, 1, 0x6865a190, 0x16c589b2 },

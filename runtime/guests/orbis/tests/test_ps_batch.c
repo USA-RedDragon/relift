@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MAX_WORDS = 1 + 12 * RL_PS_SITE_LIMIT };
+enum { SHORT_WORDS = 1 + 12 * 33, MAX_WORDS = 1 + 12 * RL_PS_BATCH_SITES };
 
 static rl_ps_site recipe(void)
 {
@@ -18,13 +18,18 @@ static void report(uint32_t *words, unsigned slot, unsigned site, unsigned attem
     memcpy(words + 1 + 12 * slot, record, sizeof record);
 }
 
-static rl_ps_batch decode(const uint32_t *words, size_t len, unsigned n, uint64_t answered,
+static rl_ps_batch decode(const uint32_t *words, size_t len, unsigned n, uint64_t first_bank,
                           unsigned attempt, unsigned repeats)
 {
-    rl_ps_site sites[RL_PS_SITE_LIMIT];
-    for (unsigned i = 0; i < RL_PS_SITE_LIMIT; ++i)
+    rl_ps_site *sites = calloc(n, sizeof *sites);
+    if (n && !sites)
+        abort();
+    for (unsigned i = 0; i < n; ++i)
         sites[i] = recipe();
-    return rl_ps_batch_decode(words, len, sites, n, UINT64_C(0x30000000b), attempt, answered, repeats);
+    rl_ps_site_set live = { .bits = { first_bank } };
+    rl_ps_batch b = rl_ps_batch_decode(words, len, sites, n, UINT64_C(0x30000000b), attempt, live, repeats);
+    free(sites);
+    return b;
 }
 
 TEST(ps_batch_slot)
@@ -39,39 +44,39 @@ TEST(ps_batch_slot)
 
 TEST(ps_batch_order)
 {
-    uint32_t guarded[MAX_WORDS + 2] = { 0x12345678, 2, [MAX_WORDS + 1] = 0xabcdef01 };
+    uint32_t guarded[SHORT_WORDS + 2] = { 0x12345678, 2, [SHORT_WORDS + 1] = 0xabcdef01 };
     uint32_t *words = guarded + 1;
     rl_ps_batch b = decode(words, 1, 0, 0, 0, 0);
     CHECK(rl_ps_batch_complete(&b));
-    b = decode(words, MAX_WORDS, 33, 0, 0, 0);
+    b = decode(words, SHORT_WORDS, 33, 0, 0, 0);
     CHECK(rl_ps_batch_complete(&b));
     report(words, 32, 32, 1);
-    b = decode(words, MAX_WORDS, 33, 3, 1, 2);
+    b = decode(words, SHORT_WORDS, 33, 3, 1, 2);
     CHECK_EQ(b.error, RL_PS_BATCH_OK);
     CHECK_EQ(b.count, 1);
-    CHECK_EQ(b.sites[0], 32);
+    CHECK(rl_ps_has_site(b.sites, 32));
     CHECK(!rl_ps_batch_complete(&b));
     report(words, 9, 9, 1);
     report(words, 2, 2, 1);
-    b = decode(words, MAX_WORDS, 33, 3, 1, 2);
+    b = decode(words, SHORT_WORDS, 33, 3, 1, 2);
     CHECK_EQ(b.error, RL_PS_BATCH_OK);
     CHECK_EQ(b.count, 3);
-    CHECK_EQ(b.sites[0], 2);
-    CHECK_EQ(b.sites[1], 9);
-    CHECK_EQ(b.sites[2], 32);
+    CHECK(rl_ps_has_site(b.sites, 2));
+    CHECK(rl_ps_has_site(b.sites, 9));
+    CHECK(rl_ps_has_site(b.sites, 32));
     for (unsigned i = 0; i < 32; ++i)
         report(words, i, i, 0);
     b = decode(words, 385, 32, 0, 0, 31);
     CHECK_EQ(b.error, RL_PS_BATCH_OK);
     CHECK_EQ(b.count, 32);
     for (unsigned i = 0; i < b.count; ++i)
-        CHECK_EQ(b.sites[i], i);
+        CHECK(rl_ps_has_site(b.sites, i));
     report(words, 32, 32, 0);
-    b = decode(words, MAX_WORDS, 33, 0, 0, 0);
-    CHECK_EQ(b.error, RL_PS_BATCH_LIMIT);
-    CHECK_EQ(b.count, 0);
+    b = decode(words, SHORT_WORDS, 33, 0, 0, 0);
+    CHECK_EQ(b.error, RL_PS_BATCH_OK);
+    CHECK_EQ(b.count, 33);
     CHECK_EQ(guarded[0], 0x12345678);
-    CHECK_EQ(guarded[MAX_WORDS + 1], 0xabcdef01);
+    CHECK_EQ(guarded[SHORT_WORDS + 1], 0xabcdef01);
 }
 
 TEST(ps_batch_errors)
@@ -82,7 +87,7 @@ TEST(ps_batch_errors)
     CHECK_EQ(decode(words, 24, 2, 0, 0, 0).error, RL_PS_BATCH_LENGTH);
     CHECK_EQ(decode(words, 26, 2, 0, 0, 0).error, RL_PS_BATCH_LENGTH);
     CHECK_EQ(decode(NULL, 0, 0, 0, 0, 0).error, RL_PS_BATCH_LENGTH);
-    CHECK_EQ(decode(words, 25, 34, 0, 0, 0).error, RL_PS_BATCH_LIMIT);
+    CHECK_EQ(decode(words, 25, 385, 0, 0, 0).error, RL_PS_BATCH_LIMIT);
     CHECK_EQ(decode(words, 25, 2, 4, 0, 0).error, RL_PS_BATCH_LIMIT);
     CHECK_EQ(decode(words, 25, 2, 0, 0, 33).error, RL_PS_BATCH_LIMIT);
     report(words, 0, 0, 0);
@@ -109,7 +114,7 @@ TEST(ps_batch_errors)
     CHECK_EQ(decode(words, 25, 2, 0, 0, 32).error, RL_PS_BATCH_LIMIT);
     rl_ps_site site = recipe();
     site.source.producer = 1;
-    CHECK_EQ(rl_ps_batch_decode(words, 13, &site, 1, UINT64_C(0x30000000b), 0, 0, 0).error,
+    CHECK_EQ(rl_ps_batch_decode(words, 13, &site, 1, UINT64_C(0x30000000b), 0, (rl_ps_site_set){ 0 }, 0).error,
              RL_PS_BATCH_FIELDS);
 }
 
@@ -117,35 +122,35 @@ TEST(ps_batch_recipe)
 {
     rl_ps_site sites[2] = { recipe(), { .base = 4, .extent = 4, .words = 1 } };
     uint32_t words[25] = { [0] = 2, [13] = 1, [14] = 1, [18] = 1, [22] = 4, [24] = 1 };
-    rl_ps_batch b = rl_ps_batch_decode(words, 25, sites, 2, 0, 0, 0, 0);
+    rl_ps_batch b = rl_ps_batch_decode(words, 25, sites, 2, 0, 0, (rl_ps_site_set){ 0 }, 0);
     CHECK_EQ(b.error, RL_PS_BATCH_OK);
     CHECK_EQ(b.count, 1);
-    CHECK_EQ(b.sites[0], 1);
+    CHECK(rl_ps_has_site(b.sites, 1));
     sites[1].extent = 3;
-    CHECK_EQ(rl_ps_batch_decode(words, 25, sites, 2, 0, 0, 0, 0).error, RL_PS_BATCH_FIELDS);
+    CHECK_EQ(rl_ps_batch_decode(words, 25, sites, 2, 0, 0, (rl_ps_site_set){ 0 }, 0).error, RL_PS_BATCH_FIELDS);
     sites[1].extent = 4;
     sites[1].base = UINT64_C(1) << 48;
     words[22] = 0;
     words[23] = 1u << 16;
-    CHECK_EQ(rl_ps_batch_decode(words, 25, sites, 2, 0, 0, 0, 0).error, RL_PS_BATCH_FIELDS);
+    CHECK_EQ(rl_ps_batch_decode(words, 25, sites, 2, 0, 0, (rl_ps_site_set){ 0 }, 0).error, RL_PS_BATCH_FIELDS);
 }
 
 TEST(ps_batch_limits)
 {
-    uint32_t words[MAX_WORDS] = { 2 };
-    rl_ps_batch b = decode(words, MAX_WORDS, 33, UINT32_MAX, 32, 32);
+    uint32_t words[SHORT_WORDS] = { 2 };
+    rl_ps_batch b = decode(words, SHORT_WORDS, 33, UINT32_MAX, 32, 32);
     CHECK(rl_ps_batch_complete(&b));
-    CHECK_EQ(decode(words, MAX_WORDS, 33, UINT64_C(0x1ffffffff), 1, 1).error, RL_PS_BATCH_LIMIT);
+    CHECK_EQ(decode(words, SHORT_WORDS, 33, UINT64_C(0x1ffffffff), 1, 1).error, RL_PS_BATCH_OK);
     report(words, 32, 32, 1);
-    CHECK_EQ(decode(words, MAX_WORDS, 33, UINT32_MAX, 1, 1).error, RL_PS_BATCH_LIMIT);
-    CHECK_EQ(decode(words, MAX_WORDS, 33, UINT64_C(1) << 32, 1, 1).error, RL_PS_BATCH_ANSWERED);
+    CHECK_EQ(decode(words, SHORT_WORDS, 33, UINT32_MAX, 1, 1).error, RL_PS_BATCH_OK);
+    CHECK_EQ(decode(words, SHORT_WORDS, 33, UINT64_C(1) << 32, 1, 1).error, RL_PS_BATCH_ANSWERED);
 }
 
 TEST(ps_batch_random)
 {
     uint32_t seed = 42;
     for (unsigned i = 0; i < 4096; ++i) {
-        unsigned n = 1 + i % 33;
+        unsigned n = 1 + i % RL_PS_BATCH_SITES;
         size_t exact = 1 + 12 * n;
         size_t len = i % 4 ? exact : seed % (MAX_WORDS + 2);
         uint32_t *words = malloc(len * sizeof *words);
@@ -169,4 +174,47 @@ TEST(ps_batch_random)
         CHECK_EQ(b.count, 0);
         CHECK(!rl_ps_batch_complete(&b));
     }
+}
+TEST(ps_batch_large)
+{
+    const unsigned counts[] = { 33, 34, 64, 65, 128, 256, 384 };
+    rl_ps_site *sites = calloc(384, sizeof *sites);
+    uint32_t *words = calloc(MAX_WORDS, sizeof *words);
+    CHECK(sites && words);
+    words[0] = 2;
+    const uint64_t epoch = UINT64_C(0x30000000b);
+    rl_ps_site_set empty = { 0 };
+    for (unsigned k = 0; k < sizeof counts / sizeof *counts; ++k) {
+        unsigned n = counts[k];
+        size_t len = 1 + 12 * n;
+        rl_ps_batch_layout layout = rl_ps_batch_sizes(n);
+        CHECK_EQ(layout.request_words, len);
+        CHECK_EQ(layout.view_words, 5 + 28 * n);
+        for (unsigned i = 0; i < n; ++i) {
+            sites[i] = recipe();
+            report(words, i, i, 0);
+        }
+        rl_ps_batch b = rl_ps_batch_decode(words, len, sites, n, epoch, 0, empty, 0);
+        CHECK_EQ(b.error, RL_PS_BATCH_OK);
+        CHECK_EQ(b.count, n);
+        for (unsigned i = 0; i < n; ++i)
+            CHECK(rl_ps_has_site(b.sites, i));
+        CHECK(!rl_ps_has_site(b.sites, n));
+        memset(words + 1, 0, (len - 1) * sizeof *words);
+        rl_ps_batch clean = rl_ps_batch_decode(words, len, sites, n, epoch, 1, b.sites, 1);
+        CHECK(rl_ps_batch_complete(&clean));
+        CHECK_EQ(rl_ps_batch_decode(words, len - 12, sites, n - 1, epoch, 1, b.sites, 1).error,
+                 RL_PS_BATCH_LIMIT);
+        report(words, n - 1, n - 1, 1);
+        CHECK_EQ(rl_ps_batch_decode(words, len, sites, n, epoch, 1, b.sites, 1).error,
+                 RL_PS_BATCH_ANSWERED);
+    }
+    CHECK_EQ(rl_ps_batch_sizes(385).view_words, 0);
+    CHECK_EQ(rl_ps_batch_sizes(SIZE_MAX).request_words, 0);
+    CHECK_EQ(rl_ps_batch_decode(words, MAX_WORDS + 12, sites, 385, epoch, 0, empty, 0).error,
+             RL_PS_BATCH_LIMIT);
+    CHECK_EQ(rl_ps_batch_decode(words, SIZE_MAX, sites, SIZE_MAX, epoch, 0, empty, 0).error,
+             RL_PS_BATCH_LIMIT);
+    free(words);
+    free(sites);
 }

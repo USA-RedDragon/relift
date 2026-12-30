@@ -151,17 +151,78 @@ fn no_dependent_address_or_pending_overwrite() {
         assert!(err.to_string().contains(why), "{err}");
     }
 }
-#[test]
-fn site_and_width_limits() {
+
+fn loads(count: usize, group: usize) -> Vec<u32> {
     let mut words = Vec::new();
-    for _ in 0..33 {
+    for i in 0..count {
+        if i > 0 && i.is_multiple_of(group) {
+            words.push(WAIT);
+        }
+        words.extend([A[0] + (((i % group) as u32) << 6), A[1] + 4 * i as u32]);
+    }
+    let last = 4 + ((count - 1) % group) as u32;
+    words.extend([
+        WAIT,
+        0x7e08_0200 | last,
+        0xf800_180f,
+        0x0404_0404,
+        0xbf81_0000,
+    ]);
+    words
+}
+
+#[test]
+fn batch_crosses_old_limit() {
+    let words = loads(34, 32);
+    let err = lower_pixel_checked(&words, &options()).unwrap_err();
+    assert!(err.to_string().contains("checked site limit"), "{err}");
+    let (_, sites) = CheckedSite::lower_batch_v2(&words, &options()).expect("batch site 33");
+    assert_eq!(sites[33].offset, 132);
+    let (_, catalog) = CheckedSite::lower_catalog(&words, &options()).unwrap();
+    assert_eq!(sites, catalog);
+    let short = loads(33, 32);
+    assert_eq!(
+        CheckedSite::lower_catalog(&short, &options()).unwrap(),
+        lower_pixel_checked(&short, &options()).unwrap()
+    );
+}
+
+#[test]
+fn batch_attempt_budget() {
+    let mut words = Vec::new();
+    for _ in 0..32 {
         words.extend([A[0] | (4 << 18), A[1], WAIT]);
     }
     words.extend(END);
     let (_, sites) = CheckedSite::lower_batch_v2(&words, &options()).unwrap();
-    assert_eq!(sites.len(), 33);
+    assert_eq!(sites.len(), 32);
     assert!(sites.iter().all(|site| site.words == 16));
     words.splice(0..0, [A[0], A[1], WAIT]);
     let err = CheckedSite::lower_batch_v2(&words, &options()).unwrap_err();
+    assert!(err.to_string().contains("checked batch run limit"), "{err}");
+}
+
+#[test]
+fn batch_site_boundaries() {
+    for n in [33, 34, 64, 65, 128, 256, 384] {
+        let words = loads(n, 32);
+        let start = std::time::Instant::now();
+        let (module, sites) = CheckedSite::lower_batch_v2(&words, &options()).unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!(sites.len(), n);
+        for (i, site) in sites.iter().enumerate() {
+            assert_eq!((site.root, site.offset, site.words), (0, 4 * i as u32, 1));
+        }
+        if let Some(dir) = std::env::var_os("CHECKED_LIMIT_DIR") {
+            let path = std::path::PathBuf::from(dir).join(format!("batch_{n}.spv"));
+            let bytes = module
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>();
+            println!("sites={n} bytes={} lower={elapsed:?}", bytes.len());
+            relift_cache::write_if_changed(&path, &bytes).unwrap();
+        }
+    }
+    let err = CheckedSite::lower_batch_v2(&loads(385, 32), &options()).unwrap_err();
     assert!(err.to_string().contains("checked site limit"), "{err}");
 }
