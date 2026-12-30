@@ -1296,7 +1296,7 @@ static void linear_mips(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             *level = (rl_orbis_attachment){ address, w >> i ? w >> i : 1, h >> i ? h >> i : 1, pitch, 4, 0, 0, rows };
             if (!check_texture_overlap(p, k, d, level))
                 return;
-            if (size > SIZE_MAX || !rl_orbis_guest_accessible(address, (size_t)size, RL_VM_R)) {
+            if (size > SIZE_MAX || !rl_orbis_agc_accessible(address, (size_t)size, RL_VM_R)) {
                 rl_orbis_pm4_fail(p, k, "texture mip level %u outside readable mapped memory", i);
                 return;
             }
@@ -1644,7 +1644,7 @@ static bool snapshot_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const c
     if (!vm || addr >= vm->size)
         return rl_orbis_pm4_fail(p, k, "%s outside VM", name);
     rl_vm_block b = rl_vm_query(vm, addr);
-    if (!(b.perm & RL_VM_R) || addr + bytes > b.addr + b.size)
+    if (addr + bytes > b.addr + b.size || !rl_orbis_agc_accessible(addr, bytes, RL_VM_R))
         return rl_orbis_pm4_fail(p, k, "%s requires one readable block", name);
     return true;
 }
@@ -1896,9 +1896,9 @@ static bool validate_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     }
     if (overlaps_depth(&metadata, &d->depth))
         return rl_orbis_pm4_fail(p, k, "sampled DCC metadata overlaps depth");
-    if (address > (UINT64_C(1) << 48) - bytes || !rl_orbis_guest_accessible(address, bytes, RL_VM_R))
+    if (address > (UINT64_C(1) << 48) - bytes || !rl_orbis_agc_accessible(address, bytes, RL_VM_R))
         return rl_orbis_pm4_fail(p, k, "sampled DCC metadata outside readable mapped memory");
-    if (!rl_orbis_guest_accessible(image->address, (size_t)image->pitch * image->storage_rows, RL_VM_R))
+    if (!rl_orbis_agc_accessible(image->address, (size_t)image->pitch * image->storage_rows, RL_VM_R))
         return rl_orbis_pm4_fail(p, k, "sampled DCC texture outside readable mapped memory");
     bool clear;
     if (!rl_orbis_gfx10_dcc_state(p, k, address, bytes, &clear))
@@ -2533,8 +2533,8 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
     uint32_t bytes = rows * 16;
     if (!addr || (addr & 15) || addr > (UINT64_C(1) << 48) - bytes)
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot address or alignment");
-    if (!rl_orbis_guest_accessible(addr, bytes, RL_VM_R))
-        return rl_orbis_pm4_fail(p, k, "%s", rl_orbis_guest_accessible(addr, 1, RL_VM_R) ?
+    if (!rl_orbis_agc_accessible(addr, bytes, RL_VM_R))
+        return rl_orbis_pm4_fail(p, k, "%s", rl_orbis_agc_accessible(addr, 1, RL_VM_R) ?
                                 "NGG GLOBAL unreadable snapshot tail" : "NGG GLOBAL unreadable snapshot start");
     rl_orbis_attachment span = { .address = addr, .pitch = bytes, .storage_rows = 1 };
     for (unsigned i = 0; i < 8; i++)
@@ -2556,7 +2556,7 @@ static bool table_index_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         d->count > NGG_TABLE_INDEX_LIMIT || d->count > d->index_max)
         return rl_orbis_pm4_fail(p, k, "NGG table indexed draw shape");
     size_t n = d->count * sizeof indices->values[0];
-    if (!d->index_addr || (d->index_addr & 1) || !rl_orbis_guest_accessible(d->index_addr, n, RL_VM_R) ||
+    if (!d->index_addr || (d->index_addr & 1) || !rl_orbis_agc_accessible(d->index_addr, n, RL_VM_R) ||
         !p->read(d->index_addr, indices->values, n))
         return rl_orbis_pm4_fail(p, k, "NGG table unreadable index span");
     indices->min = indices->max = indices->values[0];
@@ -2659,7 +2659,7 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     if (!raw_window(p, k, d, s, packed, bytes, indices ? indices->max : 2))
         return false;
     uint64_t base = packed[34] | ((uint64_t)packed[35] << 32);
-    if (indices && !rl_orbis_guest_accessible(base, *bytes, RL_VM_R)) {
+    if (indices && !rl_orbis_agc_accessible(base, *bytes, RL_VM_R)) {
         *bytes = 0;
         return rl_orbis_pm4_fail(p, k, "NGG table unreadable vertex span for indices %u..%u", (unsigned)indices->min,
                                  (unsigned)indices->max);

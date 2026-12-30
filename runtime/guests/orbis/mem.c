@@ -175,6 +175,7 @@ static size_t g_image_header_count;
 static const uint32_t g_image_gpu_bits[] = { RL_ORBIS_PROT_GPU_READ, RL_ORBIS_PROT_GPU_WRITE };
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
 static uint64_t g_reservation_id, g_direct_view_id;
+#define FLEX_PROT_SHIFT 56
 #define GPU_ONLY_VIEW (UINT64_C(1) << 55)
 
 enum { KERNEL_LO = 0x40000000ull, KERNEL_HI = 0x50000000ull, MMAP_LO = 0x100000000ull };
@@ -261,9 +262,14 @@ static direct_view *direct_view_at(uint64_t addr)
     return (direct_view *)span_overlap(virtual_spans, addr, 1);
 }
 
+static bool gpu_direct_block(const rl_vm_block *b)
+{
+    return (b->tag & FLEX_TAG_MASK) == DIRECT_TAG && b->perm == RL_VM_NONE;
+}
+
 static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
 {
-    if (!b->tag || !(b->perm & RL_VM_R) || !b->size || b->addr >= (UINT64_C(1) << 48)
+    if (!b->tag || (!(b->perm & RL_VM_R) && !gpu_direct_block(b)) || !b->size || b->addr >= (UINT64_C(1) << 48)
         || b->size > (UINT64_C(1) << 48) - b->addr || b->size > SIZE_MAX)
         return "compute live view needs a mapped CPU-readable span";
     if ((b->tag & FLEX_TAG_MASK) != DIRECT_TAG)
@@ -271,6 +277,8 @@ static const char *compute_view_region(uint64_t anchor, rl_vm_block *b)
     const direct_view *v = direct_view_at(anchor);
     if (!v)
         return "compute live view has no direct mapping record";
+    if (gpu_direct_block(b) && (!v->gpu_only || !((b->tag >> FLEX_PROT_SHIFT) & RL_ORBIS_PROT_GPU_READ)))
+        return "compute live view needs GPU read permission";
     uint64_t end = b->addr + b->size;
     if (end > v->span.end)
         end = v->span.end;
@@ -600,13 +608,12 @@ static bool is_flex(uint64_t tag) { return (tag & FLEX_TAG_MASK) == FLEX_TAG; }
 
 enum { ORBIS_MAP_EXCL = 0x4000, ORBIS_MS_ASYNC = 1, ORBIS_MS_INVALIDATE = 2 };
 
-#define FLEX_PROT_SHIFT 56
 #define FLEX_PROT_MASK (UINT64_C(0xff) << FLEX_PROT_SHIFT)
 
 /** @brief The image-only RW window preserves v1 compatibility, not a native
  * GPU permission claim: there is no native evidence for ELF image rights.
  * Never extend this exception beyond the original block. For device mappings
- * GPU read is mandatory and CPU write is required for the copy-back path.
+ * GPU read is mandatory. GPU-only direct views publish through their allocation.
  */
 const char *rl_orbis_compute_page_run_locked(const rl_vm_block *first, uint64_t page, uint64_t *run_end,
                                              uint32_t *writable)
@@ -630,7 +637,7 @@ const char *rl_orbis_compute_page_run_locked(const rl_vm_block *first, uint64_t 
             prot = (uint32_t)(b.tag >> FLEX_PROT_SHIFT);
         if (!(prot & RL_ORBIS_PROT_GPU_READ))
             return "compute live view needs GPU read permission";
-        *writable = (b.perm & RL_VM_W) && (prot & RL_ORBIS_PROT_GPU_WRITE);
+        *writable = ((b.perm & RL_VM_W) || gpu_direct_block(&b)) && (prot & RL_ORBIS_PROT_GPU_WRITE);
     }
     *run_end = end - (end - page) % RL_ORBIS_PAGE;
     return NULL;
@@ -1596,38 +1603,57 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
     return true;
 }
 
-static bool direct_gpu_span(uint64_t addr, size_t n, uint32_t need, uint8_t *dst, const uint8_t *src)
+static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src)
 {
+    if (!perm || (perm & ~RL_VM_RW))
+        return false;
+    uint32_t need = 0;
+    if (perm & RL_VM_R)
+        need |= RL_ORBIS_PROT_GPU_READ;
+    if (perm & RL_VM_W)
+        need |= RL_ORBIS_PROT_GPU_WRITE;
     if (!rl_orbis_mapped(addr, n) || !image_gpu_access_locked(addr, n, need))
         return false;
     for (size_t done = 0; done < n;) {
         uint64_t at = addr + done;
         rl_vm_block b = rl_vm_query(&g_vm, at);
-        if ((b.tag & FLEX_TAG_MASK) != DIRECT_TAG || b.perm != RL_VM_NONE ||
-            ((b.tag >> FLEX_PROT_SHIFT) & need) != need)
-            return false;
-        direct_view *v = direct_view_at(at);
-        if (!v)
-            return false;
-        uint64_t inside = at - v->addr;
         size_t bytes = n - done;
-        if (bytes > v->size - inside)
-            bytes = v->size - inside;
         if (bytes > b.size - (at - b.addr))
             bytes = b.size - (at - b.addr);
-        if (!bytes || ((src || dst) && !direct_gpu_copy(v->alloc, v->offset + inside,
-                dst ? dst + done : NULL, src ? src + done : NULL, bytes)))
+        if (!bytes)
             return false;
+        if (gpu_direct_block(&b)) {
+            direct_view *v = direct_view_at(at);
+            if (!v || ((b.tag >> FLEX_PROT_SHIFT) & need) != need)
+                return false;
+            uint64_t inside = at - v->addr;
+            if (bytes > v->size - inside)
+                bytes = v->size - inside;
+            if ((src || dst) && !direct_gpu_copy(v->alloc, v->offset + inside,
+                    dst ? dst + done : NULL, src ? src + done : NULL, bytes))
+                return false;
+        } else if ((b.perm & perm) != perm || ((b.tag & FLEX_TAG_MASK) == DIRECT_TAG && (b.tag & GPU_ONLY_VIEW)) ||
+                   (dst && rl_vm_kernel_read_checked(&g_vm, dst + done, at, bytes)) ||
+                   (src && rl_vm_kernel_write_checked(&g_vm, at, src + done, bytes))) {
+            return false;
+        }
         done += bytes;
     }
     return true;
 }
 
+bool rl_orbis_agc_accessible(uint64_t addr, size_t n, uint32_t perm)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = gpu_span_locked(addr, n, perm, NULL, NULL);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
 bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n)
 {
     pthread_mutex_lock(&g_lock);
-    bool ok = rl_orbis_guest_accessible(addr, n, RL_VM_R) ? rl_orbis_compute_view_read_locked(addr, dst, n)
-              : direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_READ, dst, NULL);
+    bool ok = rl_orbis_compute_view_read_locked(addr, dst, n);
     pthread_mutex_unlock(&g_lock);
     return ok;
 }
@@ -1635,34 +1661,29 @@ bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n)
 bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n)
 {
     pthread_mutex_lock(&g_lock);
-    bool ok = rl_orbis_guest_accessible(addr, n, RL_VM_W) ? rl_orbis_compute_view_write_locked(addr, src, n)
-              : direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, NULL) &&
-                direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, src);
+    bool ok = rl_orbis_compute_view_write_locked(addr, src, n);
     pthread_mutex_unlock(&g_lock);
     return ok;
 }
 
 bool rl_orbis_compute_view_readable_locked(uint64_t addr, size_t n)
 {
-    return image_gpu_access_locked(addr, n, RL_ORBIS_PROT_GPU_READ) &&
-           rl_orbis_guest_accessible(addr, n, RL_VM_R) && mapped_range(addr, n, true);
+    return gpu_span_locked(addr, n, RL_VM_R, NULL, NULL);
 }
 
 bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n)
 {
-    return rl_orbis_compute_view_readable_locked(addr, n) && !rl_vm_kernel_read_checked(&g_vm, dst, addr, n);
+    return gpu_span_locked(addr, n, RL_VM_R, dst, NULL);
 }
 
 bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n)
 {
-    return image_gpu_access_locked(addr, n, RL_ORBIS_PROT_GPU_WRITE) &&
-           rl_orbis_guest_accessible(addr, n, RL_VM_RW);
+    return gpu_span_locked(addr, n, RL_VM_RW, NULL, NULL);
 }
 
 bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n)
 {
-    return image_gpu_access_locked(addr, n, RL_ORBIS_PROT_GPU_WRITE) &&
-           rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
+    return gpu_span_locked(addr, n, RL_VM_W, NULL, NULL) && gpu_span_locked(addr, n, RL_VM_W, NULL, src);
 }
 
 #if defined(__linux__)
@@ -1703,8 +1724,6 @@ static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_
 
 static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n)
 {
-    if (!direct_gpu_span(addr, n, RL_ORBIS_PROT_GPU_WRITE, NULL, NULL))
-        return "GPU copyback needs writable direct views";
     for (size_t done = 0; done < n;) {
         direct_view *v = direct_view_at(addr + done);
         if (!v)
@@ -1763,27 +1782,35 @@ const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const
     if (!locked)
         pthread_mutex_lock(&g_lock);
     const char *reason = NULL;
-    if (n && addr < g_vm.size && rl_vm_query(&g_vm, addr).perm == RL_VM_NONE && direct_view_at(addr)) {
-        reason = direct_gpu_delta(addr, before, after, n);
-        if (!locked)
-            pthread_mutex_unlock(&g_lock);
-        return reason;
-    }
-    for (size_t offset = 0; offset < n;) {
+    if (addr > g_vm.size || n > g_vm.size - addr)
+        reason = "vm-delta-outside-space";
+    for (size_t offset = 0; !reason && offset < n;) {
         uint64_t at = addr + offset;
         size_t bytes = RL_ORBIS_PAGE - at % RL_ORBIS_PAGE;
         if (bytes > n - offset)
             bytes = n - offset;
-        if (memcmp(before + offset, after + offset, bytes) &&
-            (!image_gpu_access_locked(at, bytes, RL_ORBIS_PROT_GPU_WRITE) ||
-             !rl_orbis_guest_accessible(at, bytes, RL_VM_RW))) {
+        if (memcmp(before + offset, after + offset, bytes) && !rl_orbis_compute_view_writable_locked(at, bytes))
             reason = "compute copyback needs a writable mapping";
-            break;
+        offset += bytes;
+    }
+    size_t start = 0;
+    for (size_t offset = 0; !reason && offset < n;) {
+        uint64_t at = addr + offset;
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        size_t bytes = n - offset;
+        if (bytes > b.size - (at - b.addr))
+            bytes = b.size - (at - b.addr);
+        if (gpu_direct_block(&b)) {
+            if (start < offset)
+                reason = rl_vm_kernel_delta_checked(&g_vm, addr + start, before + start, after + start, offset - start);
+            if (!reason && memcmp(before + offset, after + offset, bytes))
+                reason = direct_gpu_delta(at, before + offset, after + offset, bytes);
+            start = offset + bytes;
         }
         offset += bytes;
     }
-    if (!reason)
-        reason = rl_vm_kernel_delta_checked(&g_vm, addr, before, after, n);
+    if (!reason && start < n)
+        reason = rl_vm_kernel_delta_checked(&g_vm, addr + start, before + start, after + start, n - start);
     if (!locked)
         pthread_mutex_unlock(&g_lock);
     return reason;

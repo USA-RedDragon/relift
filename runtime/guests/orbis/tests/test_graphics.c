@@ -544,6 +544,37 @@ static void global_span_case(rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d,
     }
 }
 
+static bool read_gpu_global_pointer(uint64_t address, void *out, size_t size)
+{
+    global_reads++;
+    global_read_address = address;
+    global_read_size = size;
+    return rl_orbis_agc_read(address, out, size);
+}
+
+TEST(orbis_graphics_global_gpu_only)
+{
+    const uint64_t tile = 65536, root = UINT64_C(0x200010000), rows = root + 16;
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t io = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
+    CHECK(io);
+    CHECK_EQ(rl_orbis_direct_allocate(tile, 2 * tile, tile, tile, 12, io), 0);
+    CHECK(rl_orbis_write(io, &root, sizeof root));
+    CHECK_EQ(rl_orbis_reserve_range(io, tile, true, false, 0), 0);
+    CHECK_EQ(rl_orbis_direct_map_gpu(io, tile), 0);
+    CHECK(rl_orbis_agc_write(root, &rows, sizeof rows));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_gpu_global_pointer;
+    p->ordered_memory = true;
+    const rl_orbis_pm4_draw d = { 0 };
+    const rl_orbis_vertex_tables t = { .version = 3, .indexed = 1, .count = 1, .global_rows = 1 };
+    const uint32_t packed[36] = { [3] = (56 << 12) | 0xFAC };
+    const uint32_t abi[36] = { [2] = (uint32_t)root, [3] = (uint32_t)(root >> 32) };
+    global_span_case(p, &d, &t, packed, abi, NULL, 1, rows, 16);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_global_span_boundaries)
 {
     enum { ROOT = 0x600000, ROWS = 0x800000, RGBA8_UNORM = 56 << 12 };

@@ -45,6 +45,95 @@ static bool same_reason(const char *a, const char *b)
     return a && b ? !strcmp(a, b) : a == b;
 }
 
+TEST(orbis_compute_gpu_only_live_view)
+{
+    const uint64_t tile = 65536, gpu = UINT64_C(0x200010000), cpu = gpu - tile, input = gpu + tile;
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t io = rl_orbis_kernel_alloc(page_bytes);
+    CHECK(io);
+    CHECK_EQ(rl_orbis_direct_allocate(0, 3 * tile, 3 * tile, tile, 12, io), 0);
+    CHECK(map_view(io, cpu, tile / page_bytes, rw));
+    CHECK(rl_orbis_write(io, &gpu, sizeof gpu));
+    CHECK_EQ(rl_orbis_reserve_range(io, tile, true, false, 0), 0);
+    CHECK_EQ(rl_orbis_direct_map_gpu(io, tile), 0);
+    CHECK(rl_orbis_write(io, &input, sizeof input));
+    CHECK_EQ(rl_orbis_direct_map(io, tile, ro, RL_ORBIS_MAP_FIXED, 2 * tile, tile), 0);
+    const uint64_t alias = input + tile;
+    CHECK(rl_orbis_write(io, &alias, sizeof alias));
+    CHECK_EQ(rl_orbis_direct_map(io, 2 * tile, rw, RL_ORBIS_MAP_FIXED, tile, tile), 0);
+    uint8_t got[4] = {0};
+    const uint8_t seed[] = { 1, 2, 3, 4 }, next[] = { 5, 2, 3, 6 };
+    CHECK(rl_orbis_write(alias + tile - 2, seed, sizeof seed));
+    CHECK(!rl_orbis_guest_accessible(gpu, 1, RL_VM_R));
+    CHECK(!rl_orbis_guest_accessible(gpu, 1, RL_VM_W));
+    CHECK(!rl_orbis_read(gpu, got, sizeof got));
+    CHECK(!rl_orbis_write(gpu, seed, sizeof seed));
+    uint64_t base, end;
+    size_t bytes;
+    uint32_t writable;
+    CHECK(!rl_orbis_compute_view_lock(gpu + 7, &base, &bytes));
+    CHECK_EQ(base, gpu);
+    CHECK_EQ(bytes, tile);
+    const rl_vm_block first = rl_vm_query(rl_orbis_vm(), gpu);
+    CHECK_EQ(first.perm, RL_VM_NONE);
+    CHECK(!rl_orbis_compute_page_run_locked(&first, gpu, &end, &writable));
+    CHECK_EQ(end, input);
+    CHECK_EQ(writable, 1);
+    CHECK(!rl_orbis_compute_page(gpu, input, &writable));
+    CHECK_EQ(writable, 0);
+    CHECK(!rl_orbis_compute_view_aliases_locked(cpu, 3 * tile));
+    CHECK(rl_orbis_compute_view_aliases_locked(cpu, 3 * tile + 1));
+    CHECK(rl_orbis_compute_view_read_locked(input - 2, got, sizeof got));
+    CHECK(!memcmp(got, seed, sizeof got));
+    CHECK(!rl_orbis_compute_view_writable_locked(input - 2, sizeof got));
+    CHECK(!rl_orbis_compute_view_write_locked(input - 2, next, sizeof next));
+    CHECK(rl_orbis_compute_publish(input - 2, seed, next, sizeof seed, true));
+    CHECK(rl_orbis_read(alias + tile - 2, got, sizeof got));
+    CHECK(!memcmp(got, seed, sizeof got));
+    CHECK(!rl_orbis_compute_publish(input - 2, seed, (uint8_t[]){ 9, 2, 3, 4 }, sizeof seed, true));
+    CHECK(rl_orbis_compute_view_readable_locked(gpu - 2, sizeof got));
+    CHECK(rl_orbis_compute_view_writable_locked(gpu - 2, sizeof got));
+    CHECK(rl_orbis_compute_view_write_locked(gpu - 2, seed, sizeof seed));
+    CHECK(rl_orbis_compute_view_read_locked(gpu - 2, got, sizeof got));
+    CHECK(!memcmp(got, seed, sizeof got));
+    CHECK(rl_orbis_write(alias, (uint8_t[]){ 8 }, 1));
+    CHECK(!rl_orbis_compute_publish(gpu - 2, seed, next, sizeof seed, true));
+    rl_orbis_compute_view_unlock();
+    CHECK(rl_orbis_agc_read(gpu - 2, got, sizeof got));
+    CHECK(!memcmp(got, (uint8_t[]){ 5, 2, 8, 6 }, sizeof got));
+    CHECK(rl_orbis_read(alias + tile - 2, got, sizeof got));
+    CHECK(!memcmp(got, (uint8_t[]){ 9, 2, 3, 4 }, sizeof got));
+    CHECK(!rl_orbis_read(gpu, got, sizeof got));
+    CHECK(!rl_orbis_write(gpu, seed, sizeof seed));
+}
+
+TEST(orbis_compute_publish_requires_snapshot_access)
+{
+    uint64_t io;
+    CHECK(alloc_views(&io, 2));
+    const uint64_t base = rl_orbis_mmap_lo(), tail = base + page_bytes;
+    CHECK(map_view(io, base, 1, RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE));
+    CHECK(rl_orbis_write(io, &tail, sizeof tail));
+    CHECK_EQ(rl_orbis_direct_map(io, page_bytes, RL_ORBIS_PROT_GPU_WRITE, RL_ORBIS_MAP_FIXED, page_bytes, page_bytes), 0);
+    const uint8_t before[] = { 1, 2 }, after[] = { 3, 4 };
+    CHECK(rl_orbis_agc_write(tail - 1, before, sizeof before));
+    uint8_t got;
+    CHECK(!rl_orbis_agc_read(tail, &got, 1));
+    CHECK(rl_orbis_compute_publish(tail - 1, before, after, sizeof before, false));
+    CHECK(rl_orbis_agc_read(tail - 1, &got, 1));
+    CHECK_EQ(got, before[0]);
+    CHECK(!rl_orbis_guest_accessible(tail, 1, RL_VM_W));
+    CHECK_EQ(rl_orbis_munmap(tail, page_bytes), 0);
+    CHECK(rl_orbis_write(io, &tail, sizeof tail));
+    CHECK_EQ(rl_orbis_direct_map(io, page_bytes, RL_ORBIS_PROT_GPU_READ, RL_ORBIS_MAP_FIXED, page_bytes, page_bytes), 0);
+    CHECK(rl_orbis_agc_read(tail, &got, 1));
+    CHECK_EQ(got, before[1]);
+    CHECK(!rl_orbis_agc_write(tail, after + 1, 1));
+    CHECK(rl_orbis_compute_publish(tail - 1, before, after, sizeof before, false));
+    CHECK(rl_orbis_agc_read(tail - 1, &got, 1));
+    CHECK_EQ(got, before[0]);
+}
+
 TEST(orbis_compute_pages_respect_view_and_protection_boundaries)
 {
     uint64_t io;
