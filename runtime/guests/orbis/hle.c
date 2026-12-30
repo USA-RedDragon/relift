@@ -681,18 +681,6 @@ static const struct {
     unsigned library;
     const char *name;
 } detail_imports[] = {
-    { UINT64_C(0x3c4db31cca8b487b), 0, "sceAudioOut2ContextAdvance" },
-    { UINT64_C(0xa27e991fb01ba35d), 0, "sceAudioOut2ContextDestroy" },
-    { UINT64_C(0xe1dab6adb956960d), 0, "sceAudioOut2ContextSetAttributes" },
-    { UINT64_C(0x0c89b3d85b7d1368), 0, "sceAudioOut2GetSpeakerInfo" },
-    { UINT64_C(0x24adb06a664fcf03), 0, "sceAudioOut2PortCreate" },
-    { UINT64_C(0x71df91b70f83d71f), 0, "sceAudioOut2PortDestroy" },
-    { UINT64_C(0x81ab4450a1be11ae), 0, "sceAudioOut2PortGetState" },
-    { UINT64_C(0xf174c0ad23f25879), 0, "sceAudioOut2PortSetAttributes" },
-    { UINT64_C(0x4d5883d4465790d2), 0, "sceAudioOut2Set3DLatency" },
-    { UINT64_C(0x7ab096411e5e2a24), 0, "sceAudioOut2SpeakerArrayDestroy" },
-    { UINT64_C(0xc72c1871107b9db4), 0, "sceAudioOut2UserCreate" },
-    { UINT64_C(0x21a65727d33bf6ea), 0, "sceAudioOut2UserDestroy" },
     { UINT64_C(0xf1f7b9e64b65355a), 2, "sceAcmBatchStartBuffers" },
     { UINT64_C(0x44b37781195724b1), 2, "sceAcmBatchWait" },
     { UINT64_C(0x6485e59f62b75cc9), 2, "sceAcmContextCreate" },
