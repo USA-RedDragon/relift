@@ -1,5 +1,7 @@
+mod payload;
 use crate::Isa;
 use crate::cfg::{Flow, Graph, vmem_wait_count};
+pub use payload::{NggLdsAccess, ngg_lds_payload};
 
 #[derive(Clone, Copy, Default)]
 struct Path {
@@ -89,4 +91,17 @@ pub(super) fn publication(graph: &Graph) -> Option<()> {
         }
     }
     (allocation && primitive && position).then_some(())
+}
+
+pub(super) fn refusal(graph: &Graph) -> &'static str {
+    if publication(graph).is_none() {
+        "NGG LDS/repack unproved"
+    } else if (3..=32)
+        .step_by(3)
+        .any(|n| payload::trace(graph, n).is_some())
+    {
+        "NGG LDS launch unproved"
+    } else {
+        "NGG LDS payload unproved"
+    }
 }

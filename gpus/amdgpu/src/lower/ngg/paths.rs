@@ -31,10 +31,7 @@ fn prove(graph: &Graph, users: u32) -> Result<Definitions, String> {
         lds |= i.encoding().name == "ENC_DS" || i.field("LDS") == Some(1);
     }
     if lds {
-        if super::cull::publication(graph).is_some() {
-            return Err("NGG LDS payload unproved".into());
-        }
-        return Err("NGG LDS/repack unproved".into());
+        return Err(super::cull::refusal(graph).into());
     }
     if users > 32
         || graph.nodes.iter().enumerate().any(|(at, node)| {

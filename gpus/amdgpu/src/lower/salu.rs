@@ -6,7 +6,7 @@ use crate::Inst;
 use relift_gpu_nv::spirv::{glsl, op};
 
 /// The 32-bit inline floats of codes 240..=248 (ISA §6.2).
-const F32_INLINE: [u32; 9] = [
+pub(super) const F32_INLINE: [u32; 9] = [
     0x3f00_0000,
     0xbf00_0000,
     0x3f80_0000,

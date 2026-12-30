@@ -1,0 +1,172 @@
+use crate::Inst;
+use crate::cfg::{Flow, Graph, vmem_wait_count};
+use crate::lower::salu::F32_INLINE;
+
+/// A decoded DS access and its unique defining store, indexed by graph node
+/// and wave lane. For stores the two sites coincide. Values are raw bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NggLdsAccess {
+    pub node: usize,
+    pub lane: u32,
+    pub byte: u32,
+    pub writer: usize,
+    pub writer_lane: u32,
+    pub value: u32,
+}
+
+fn integer(i: &Inst, src: u32) -> Option<u32> {
+    match src {
+        128..=192 => Some(src - 128),
+        193..=208 => Some(192u32.wrapping_sub(src)),
+        255 => i.field("LITERAL"),
+        _ => None,
+    }
+}
+
+type Registers = [Option<u32>; 256];
+
+fn vector(i: &Inst, lane: u32, v: &mut Registers) -> Option<()> {
+    let word = i.raw[0];
+    let src = |code: u32| match code {
+        256..=511 => v[(code - 256) as usize],
+        240..=248 => Some(F32_INLINE[(code - 240) as usize]),
+        _ => integer(i, code),
+    };
+    let dst = (word >> 17 & 255) as usize;
+    match (i.name(), i.encoding().name) {
+        ("V_MOV_B32", "ENC_VOP1" | "VOP1_INST_LITERAL") => v[dst] = Some(src(word & 511)?),
+        ("V_MBCNT_LO_U32_B32", "ENC_VOP3") if word & 0xff00 == 0 && i.raw[1] >> 18 == 0 => {
+            let mask = src(i.raw[1] & 511)?;
+            let add = src(i.raw[1] >> 9 & 511)?;
+            v[(word & 255) as usize] =
+                Some(add.wrapping_add((mask & ((1 << lane) - 1)).count_ones()));
+        }
+        (name, "ENC_VOP2" | "VOP2_INST_LITERAL") => {
+            let a = src(word & 511)?;
+            let b = v[(word >> 9 & 255) as usize]?;
+            v[dst] = Some(match name {
+                "V_LSHLREV_B32" => b.wrapping_shl(a),
+                "V_LSHRREV_B32" => b.wrapping_shr(a),
+                "V_AND_B32" => a & b,
+                "V_OR_B32" => a | b,
+                "V_XOR_B32" => a ^ b,
+                "V_ADD_NC_U32" => a.wrapping_add(b),
+                _ => return None,
+            });
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+/// Conditional on one Wave32 AUTO triangle list, a single 512-byte LDS
+/// block, prefix EXEC and v5 = zero-based vertex ID. This does not establish
+/// those launch facts or validate exports. No input except v5 is assumed.
+pub fn ngg_lds_payload(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
+    super::publication(graph)?;
+    trace(graph, vertices)
+}
+
+pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
+    if !(3..=32).contains(&vertices) || !vertices.is_multiple_of(3) {
+        return None;
+    }
+    let last = graph
+        .nodes
+        .iter()
+        .rposition(|n| n.inst.encoding().name == "ENC_DS")?;
+    let mut regs: Vec<Registers> = vec![[None; 256]; 32];
+    for lane in 0..vertices {
+        regs[lane as usize][5] = Some(lane);
+    }
+    let prefix = u32::MAX >> (32 - vertices);
+    let mut exec = prefix;
+    let mut slots: [Option<NggLdsAccess>; 128] = [None; 128];
+    let mut written = [false; 128];
+    let mut events = Vec::new();
+    let mut pending = false;
+    let mut at = 0;
+    while at <= last || pending {
+        let node = graph.nodes.get(at)?;
+        let i = &node.inst;
+        let word = i.raw[0];
+        let name = i.name();
+        if pending && name != "S_WAITCNT" {
+            return None;
+        }
+        match name {
+            "S_WAITCNT" if vmem_wait_count(i).is_some() && word & 0x3f00 == 0 => pending = false,
+            "S_BARRIER" => written.fill(false),
+            "S_MOV_B64" if word >> 16 & 127 == 126 => exec = integer(i, word & 255)?,
+            "S_BRANCH" | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ" | "S_NOP" => {}
+            "DS_WRITE_B32" | "DS_READ_B32" => {
+                let [addr, data, extra, dst] = i.raw[1].to_le_bytes();
+                let write = name == "DS_WRITE_B32";
+                if exec & !prefix != 0
+                    || extra != 0
+                    || (write && dst != 0)
+                    || (!write && data != 0)
+                    || word & 0x10000 != 0
+                {
+                    return None;
+                }
+                for lane in 0..32 {
+                    if exec & (1 << lane) == 0 {
+                        continue;
+                    }
+                    let v = &mut regs[lane as usize];
+                    let byte = v[addr as usize]?.checked_add(word & 65535)?;
+                    if byte & 3 != 0 {
+                        return None;
+                    }
+                    let index = (byte / 4) as usize;
+                    let slot = slots.get_mut(index)?;
+                    if write {
+                        if written[index] {
+                            return None;
+                        }
+                        written[index] = true;
+                        *slot = Some(NggLdsAccess {
+                            node: at,
+                            lane,
+                            byte,
+                            writer: at,
+                            writer_lane: lane,
+                            value: v[data as usize]?,
+                        });
+                    }
+                    let source = (*slot)?;
+                    if !write {
+                        v[dst as usize] = Some(source.value);
+                    }
+                    events.push(NggLdsAccess {
+                        node: at,
+                        lane,
+                        ..source
+                    });
+                }
+                pending = !write;
+            }
+            _ if exec != 0 && name.starts_with("V_") => {
+                for lane in 0..32 {
+                    if exec & (1 << lane) != 0 {
+                        vector(i, lane, &mut regs[lane as usize])?;
+                    }
+                }
+            }
+            _ => return None,
+        }
+        at = match node.flow {
+            Flow::Next(to) | Flow::Jump(to) => to,
+            Flow::Branch { taken, fallthrough } => {
+                if (name == "S_CBRANCH_EXECZ") == (exec == 0) {
+                    taken
+                } else {
+                    fallthrough
+                }
+            }
+            _ => return None,
+        };
+    }
+    events.iter().any(|e| e.node != e.writer).then_some(events)
+}

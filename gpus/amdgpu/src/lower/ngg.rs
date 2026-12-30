@@ -19,6 +19,7 @@ use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
 use crate::cfg::ngg as ops;
 use crate::{Decode, Inst, Isa};
+pub use cull::{NggLdsAccess, ngg_lds_payload};
 pub use paths::analyze_ngg_paths;
 pub use raw::RawWindow;
 
