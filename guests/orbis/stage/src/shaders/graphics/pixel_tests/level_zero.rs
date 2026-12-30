@@ -221,6 +221,13 @@ fn z_constant_sampler_logexp() {
         (22, &[0x7e104af9, 0x00062608], "VOP1_VOP_SDWA"),
         (22, &[0x7e104af9, 0x00064608], "VOP1_VOP_SDWA"),
     ] {
+        if at == 22 && ops == [0x7e104ae9, 0xfac68808] {
+            let quad = build(at, ops, 0x2c0000).expect("identity DPP8 EXP after wait");
+            assert!(super::sampled_opcode(&quad, 365));
+            let out = super::computed_words(&quad,[2147483658,2147483659,2147483655,2147483656]);
+            assert!(out.contains(".logexp_abi = 1"));
+            continue;
+        }
         let err = build(at, ops, 0x2c0000).err().expect("unsupported LOG/EXP");
         assert!(err.contains(reason), "{ops:x?}: {err}");
     }
