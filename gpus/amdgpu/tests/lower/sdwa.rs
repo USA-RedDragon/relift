@@ -13,6 +13,109 @@ fn sdwa(words: [u32; 2], wave: &Wave) -> Wave {
 }
 
 #[test]
+fn sdwa_class_f32_inspects_bits_in_flush_mode() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vec![0x7d100ef9, 0x86060002]]))
+        .unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let module = Module::parse(&spv);
+    let modified = Isa::Ps5
+        .decode_all(&prog(&[vec![0x7d100ef9, 0x86360002]]))
+        .unwrap();
+    let signed = Isa::Ps5.lower(&modified, &o).unwrap();
+    spirv_val(&signed);
+    let signed = Module::parse(&signed);
+    let classes = [0, 1, 2, 3, 4, 5, 5, 4, 3, 2];
+    let mut w = Wave::new();
+    let values = [
+        0x7f800001, 0xffc00000, 0xff800000, 0x80800000, 0x807fffff, 0x80000000, 0, 1, 0x00800000,
+        0x7f800000,
+    ];
+    w.v[2] = std::array::from_fn(|lane| values[lane % values.len()]);
+    w.s[EXEC_LO as usize] = 0x7fff7fff;
+    for mask in (0..10)
+        .map(|bit| 1u32 << bit)
+        .chain([0x3ff, 0xffffff00, 0xfffffc00, 0x90])
+    {
+        w.s[7] = mask;
+        let expected = (0..32).fold(0, |out, lane| out | ((mask >> (lane % 10) & 1) << lane));
+        let result = run_module(&module, &w);
+        assert_eq!(
+            result.s[VCC_LO as usize],
+            expected & w.s[EXEC_LO as usize],
+            "class mask {mask:x}"
+        );
+        let expected = (0..32).fold(0, |out, lane| {
+            out | ((mask >> classes[lane % 10] & 1u32) << lane)
+        });
+        let result = run_module(&signed, &w);
+        assert_eq!(
+            result.s[VCC_LO as usize],
+            expected & w.s[EXEC_LO as usize],
+            "negative absolute class mask {mask:x}"
+        );
+    }
+}
+
+#[test]
+fn sdwa_class_companion_neq_is_unordered_and_flushes() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vec![0x7c1a0ef9, 0x86060002]]))
+        .unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let module = Module::parse(&spv);
+    let mut w = Wave::new();
+    w.v[2][..8].copy_from_slice(&[
+        0, 0x80000000, 1, 0x807fffff, 0x7fc00000, 0xff800001, 0x00800000, 0xff800000,
+    ]);
+    w.s[EXEC_LO as usize] = 255;
+    for (rhs, expected) in [(0, 0xf0), (1, 0xf0), (0x7fc00000, 0xff), (0xff800000, 0x7f)] {
+        w.s[7] = rhs;
+        let result = run_module(&module, &w);
+        assert_eq!(result.s[VCC_LO as usize], expected, "rhs {rhs:x}");
+    }
+}
+
+#[test]
+fn sdwa_class_select_clears_only_the_true_source_sign() {
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let p = Isa::Ps5
+        .decode_all(&prog(&[vec![0x02140ef9, 0x26060602]]))
+        .unwrap();
+    let spv = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&spv);
+    let module = Module::parse(&spv);
+    let mut w = Wave::new();
+    let bits = [
+        0x80000000, 0x80000001, 0x807fffff, 0xff812345, 0xffc54321, 0xff800000, 0xbf800000,
+        0x00000001,
+    ];
+    w.v[2] = std::array::from_fn(|lane| bits[lane % 8]);
+    w.v[7] = std::array::from_fn(|lane| bits[(lane + 1) % 8]);
+    w.s[VCC_LO as usize] = 0x00ff00ff;
+    w.s[EXEC_LO as usize] = 0x0000ffff;
+    let result = run_module(&module, &w);
+    for lane in 0..32 {
+        let expected = match lane {
+            0..8 => w.v[7][lane] & 0x7fff_ffff,
+            8..16 => w.v[2][lane],
+            _ => w.v[10][lane],
+        };
+        assert_eq!(result.v[10][lane], expected, "lane {lane}");
+    }
+}
+
+#[test]
 fn sdwa_half_scale_uses_mode_and_normalizes_negative_zero() {
     let mut o = options();
     o.float_mode = 0xc0;

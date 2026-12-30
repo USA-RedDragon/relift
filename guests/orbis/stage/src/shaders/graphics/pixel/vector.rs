@@ -4,9 +4,12 @@ impl State {
     pub(super) fn vector(&mut self, i: &Inst, vcc: &mut bool) -> Result<(), String> {
         let [w, z, ..] = i.raw;
         let compare = matches!(i.name(), "V_CMP_LT_F32" | "V_CMP_LE_F32");
-        let ge = i.name() == "V_CMP_GE_F32";
+        let sdwa_compare = matches!(
+            i.name(),
+            "V_CMP_GE_F32" | "V_CMP_CLASS_F32" | "V_CMP_NEQ_F32"
+        );
         if compare && i.encoding().name != "ENC_VOPC"
-            || ge && i.encoding().name != "VOPC_VOP_SDWA_SDST_ENC"
+            || sdwa_compare && i.encoding().name != "VOPC_VOP_SDWA_SDST_ENC"
         {
             return Err(format!(
                 "pixel compare encoding {} {}",
@@ -42,11 +45,14 @@ impl State {
             ),
             "VOPC_VOP_SDWA_SDST_ENC" | "VOP2_VOP_SDWA" => {
                 let supported = match i.name() {
-                    "V_CMP_GE_F32" => {
+                    "V_CMP_CLASS_F32" => z & 0x7f7f_ff00 == 0x0636_0000,
+                    "V_CMP_GE_F32" | "V_CMP_NEQ_F32" => {
                         relift_gpu_amdgpu::lower::ps5_pixel_sdwa_vcc(i) && z & 0xff00 == 0
                     }
                     "V_SUB_F32" => z & 0x7f7f_ff00 == 0x0606_0600,
-                    "V_CNDMASK_B32" => matches!(z >> 8, 0x061606 | 0x868606),
+                    "V_CNDMASK_B32" => {
+                        matches!(z >> 8, 0x061606 | 0x868606) || z & 0x7f7f_ff00 == 0x2606_0600
+                    }
                     "V_MUL_F32" | "V_MAX_F32" | "V_ADD_F32" => {
                         z & 0x4f4f_ff00 == 0x0606_0600
                             || relift_gpu_amdgpu::lower::ps5_pixel_sdwa_clamp(i)
@@ -77,12 +83,12 @@ impl State {
             "V_MOV_B32" | "V_CVT_U32_F32" | "V_RCP_F32" | "V_RSQ_F32" => 1,
             "V_ADD_F32" | "V_SUB_F32" | "V_MUL_F32" | "V_MAC_F32" | "V_MIN_F32" | "V_MAX_F32"
             | "V_LSHLREV_B32" | "V_CMP_LT_F32" | "V_CMP_LE_F32" | "V_CNDMASK_B32"
-            | "V_CMP_GE_F32" | "V_MADAK_F32" => 2,
+            | "V_CMP_GE_F32" | "V_CMP_CLASS_F32" | "V_CMP_NEQ_F32" | "V_MADAK_F32" => 2,
             "V_AND_OR_B32" | "V_LSHL_OR_B32" | "V_MAD_F32" | "V_FMA_F32" => 3,
             name => return Err(format!("pixel vector unsupported {name}")),
         };
-        if ge && args[..2].iter().any(|&r| matches!(r, 106 | 107)) {
-            return Err("pixel SDWA GE aliases VCC".into());
+        if sdwa_compare && args[..2].iter().any(|&r| matches!(r, 106 | 107)) {
+            return Err("pixel SDWA compare aliases VCC".into());
         }
         for &src in &args[..n] {
             if src >= 256 {
@@ -93,7 +99,7 @@ impl State {
                 return Err("pixel vector unavailable scalar".into());
             }
         }
-        if compare || ge {
+        if compare || sdwa_compare {
             self.scalars &= !(3 << 106);
             *vcc = true;
             return Ok(());

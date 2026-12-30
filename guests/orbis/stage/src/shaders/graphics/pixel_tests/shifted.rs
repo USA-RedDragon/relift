@@ -220,6 +220,51 @@ fn shifted_sdwa_snapshot() {
     }
 }
 
+pub(super) fn sdwa_class_program(xy: bool) -> Vec<u32> {
+    let mut words = sdwa_program(xy);
+    words[24] = 0x081448f9;
+    words[25] = 0x86860625;
+    words.splice(28..30, [0x7e1a02ff, 0x3e800000, 0x021614f9, 0x2606060d]);
+    let mask = if xy { 0x10 } else { 0x20 };
+    words.splice(
+        26..28,
+        [0x7e1802ff, 1, 0xbea603ff, mask, 0x7d104cf9, 0x8636000c],
+    );
+    words
+}
+
+#[test]
+fn shifted_sdwa_class() {
+    let build =
+        |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
+    let words = sdwa_class_program(true);
+    build(&words).expect("shifted SDWA class mask");
+    for bit in 8..32 {
+        let mut bad = words.clone();
+        bad[35] ^= 1 << bit;
+        assert!(build(&bad).is_err(), "CNDMASK control bit {bit}");
+    }
+    let mut neq = words.clone();
+    neq[30] = 0x7c1a4af9;
+    neq[31] = 0x86860024;
+    build(&neq).expect("shifted SDWA unordered not equal");
+    for bit in 8..32 {
+        let mut bad = neq.clone();
+        bad[31] ^= 1 << bit;
+        assert!(build(&bad).is_err(), "NEQ control bit {bit}");
+    }
+    for bit in 8..32 {
+        let mut bad = words.clone();
+        bad[31] ^= 1 << bit;
+        assert!(build(&bad).is_err(), "class control bit {bit}");
+    }
+    let mut bad = words.clone();
+    bad[30] = 0x7d10d4f9;
+    assert!(build(&bad).is_err());
+    bad[30] = 0x7d104ef9;
+    assert!(build(&bad).is_err());
+}
+
 #[test]
 fn shifted_buffer_move() {
     let build =
