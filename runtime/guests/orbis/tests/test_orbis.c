@@ -22214,6 +22214,26 @@ static int mtype_inferred_child(void *arg)
     return (int)H6(mtypeprotect_name, a[0], a[1], 11, 0x12, 0, 0);
 }
 
+#ifdef __linux__
+static int mtype_failed_protect(void *arg)
+{
+    const uint64_t *a = arg;
+    const size_t page = rl_orbis_vm()->host_page;
+    if (munmap(rl_orbis_mem() + a[0] + a[1] - page, page))
+        return 91;
+    const char *reason = NULL;
+    if (rl_orbis_ps5_mtypeprotect(a[0], a[1], 11, 0x12, true, &reason) != RL_ORBIS_EIO ||
+        !reason || strcmp(reason, "could not update host protection"))
+        return 92;
+    const uint64_t query = scratch();
+    if (H6("sceKernelVirtualQuery", a[2], 0, query, 72, 0, 0) ||
+        rl_ld32(rl_orbis_mem(), query + 28) != 12 || rl_orbis_ld64(query) != a[2] ||
+        rl_orbis_ld64(query + 8) != a[2] + a[1] + 0x20000)
+        return 93;
+    return 0;
+}
+#endif
+
 static void mtype_inferred_case(bool whole)
 {
     rl_orbis_set_bits(40);
@@ -22222,14 +22242,14 @@ static void mtype_inferred_case(bool whole)
     const uint64_t offset = 0x4000000, len = 0x1000000, span = len + 0x20000;
     const uint64_t io = scratch(), query = io + 128;
     CHECK(io);
-    CHECK_EQ(rl_orbis_direct_allocate(offset, offset + span, span, 0x10000, whole ? 11 : 12, io), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(offset, offset + span, span, 0x10000, 12, io), 0);
     CHECK(rl_orbis_write(io, &base, sizeof base));
-    CHECK_EQ(H6("sceKernelMapDirectMemory", io, whole ? len : span, 3, 0x10, offset, 0x10000), 0);
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, whole ? len : span, 1, 0x10, offset + (whole ? 0x10000 : 0), 0x10000), 0);
     CHECK(rl_orbis_write(io, &alias, sizeof alias));
     CHECK_EQ(H6("sceKernelMapDirectMemory", io, span, 3, 0x10, offset, 0x10000), 0);
     const uint64_t start = base + (whole ? 0 : 0x10000);
     char out[4096];
-    uint64_t good[] = { start, len };
+    uint64_t good[] = { start, len, alias };
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceKernelMtypeprotectOther", 1), 0);
     CHECK_EQ(in_child(mtype_inferred_child, good, out, sizeof out), 70);
     CHECK(strstr(out, mtypeprotect_name));
@@ -22240,19 +22260,21 @@ static void mtype_inferred_case(bool whole)
         CHECK_EQ(in_child(mtype_inferred_child, bad[i], out, sizeof out), 70);
         CHECK(strstr(out, "type=11 prot=0x12"));
     }
+#ifdef __linux__
+    CHECK_EQ(in_child(mtype_failed_protect, good, out, sizeof out), 0);
+#endif
     CHECK_EQ(mtype_inferred_child(good), 0);
     CHECK_EQ(H6("sceKernelVirtualQuery", start, 0, query, 72, 0, 0), 0);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 24), 0x13);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 11);
-    CHECK_EQ(H6("sceKernelVirtualQuery", alias + (start - base), 0, query, 72, 0, 0), 0);
+    CHECK_EQ(H6("sceKernelVirtualQuery", alias + 0x10000, 0, query, 72, 0, 0), 0);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 24), 3);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 11);
-    if (!whole) {
-        CHECK_EQ(H6("sceKernelVirtualQuery", alias, 0, query, 72, 0, 0), 0);
-        CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 12);
-        CHECK_EQ(H6("sceKernelVirtualQuery", alias + len + 0x10000, 0, query, 72, 0, 0), 0);
-        CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 12);
-    }
+    CHECK_EQ(rl_orbis_ld64(query + 16), offset + 0x10000);
+    CHECK_EQ(H6("sceKernelVirtualQuery", alias, 0, query, 72, 0, 0), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 12);
+    CHECK_EQ(H6("sceKernelVirtualQuery", alias + len + 0x10000, 0, query, 72, 0, 0), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 12);
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
