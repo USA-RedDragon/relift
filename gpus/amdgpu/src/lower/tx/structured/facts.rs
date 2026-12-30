@@ -237,6 +237,12 @@ impl Facts {
             use super::predicates::Output;
             for word in effect.words {
                 self.source(word)?;
+                if options.wave64
+                    && let Output::Mask(r) = effect.output
+                    && (word == r || word == r + 1)
+                {
+                    return Err(stop("Wave64 predicate aliases scalar input"));
+                }
             }
             if effect.mask.is_some_and(|r| self.masks & (1 << r) == 0) {
                 return Err(stop("image undefined predicate"));
