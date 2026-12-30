@@ -189,6 +189,50 @@ fn ngg_loaded_loops_select_only_complete_waited_descriptor_quads() {
 }
 
 #[test]
+fn ngg_loaded_loops_bfm_descriptor() {
+    use relift_gpu_amdgpu::cfg::{
+        progress::loaded::snapshot_sources, vertex_tables::ConstantSource,
+    };
+    for at in [2, 3] {
+        let mut code = CODE.to_vec();
+        code.splice(0..0, [0xf4080104, 0xfa000020, 0xbf8c0000]);
+        code.insert(at, 0x92d08080);
+        let (_, loads) = snapshot_sources(&graph(&code), 8).unwrap();
+        assert_eq!(loads[0].source, ConstantSource::Buffer(32));
+        assert_eq!(
+            snapshot_sources(&graph(&code), 10).unwrap_err(),
+            "descriptor not loaded from user root"
+        );
+        for clobber in [0x92848080, 0x92868080, 0x92838080] {
+            code[at] = clobber;
+            assert_eq!(
+                snapshot_sources(&graph(&code), 8).unwrap_err(),
+                "descriptor not loaded from user root"
+            );
+        }
+    }
+}
+
+#[test]
+fn ngg_loaded_loops_bfm_preserves_compare() {
+    let mut code = CODE.to_vec();
+    code[10] = 0xbf82fff8;
+    code.insert(5, 0x92d08080);
+    assert!(analyze(&graph(&code)).is_ok());
+    code[5] = 0x92908080;
+    assert!(analyze(&graph(&code)).is_err());
+    code.splice(5..6, [0x92d080ff, 31]);
+    code[12] = 0xbf82fff7;
+    assert!(analyze(&graph(&code)).is_ok());
+    code[3] = 0xbe890380;
+    code[4] = 0xbf0a1009;
+    code[10] = 0x81098109;
+    assert!(analyze(&graph(&code)).is_ok());
+    code[5] = 0x928880ff;
+    assert_eq!(analyze(&graph(&code)).unwrap_err(), "unit step unproved");
+}
+
+#[test]
 fn ngg_loaded_loops_price_saved_exec_partitions() {
     let partition = [
         0x7e140502, 0x7d84040a, 0xbe90246a, 0xbf800000, 0x8afe6a10, 0xbf89fffa,
