@@ -2177,6 +2177,8 @@ K = KytyPS5, `569ec04d1a77127c601eed522ad5bba187173f9d`, GPL-2.0, `src/libs/libS
 
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
+- Prefetched straight-line `S_LOAD_DWORDX8` image tables with shifted buffer samplers use the existing wave64 center snapshot proof: dense parameters, one packed RGBA target, at most 128 scalar words and four samples. Window coordinates plus multiple render targets, split descriptor sources and conditional reads need independent proofs. Console parity of descriptor resolution and implicit derivatives remains unverified.
+
 - Guarded center texture draws require matching `SPI_PS_INPUT_ENA` and `ADDR`. Confirm half-pixel XY (`0x302`) and compact window Z in v2 (`0x402`) on console for both guard outcomes. Partial enables, shifted center slots, coarse shading and nonzero depth bias are not covered by this position proof.
 
 - Exact discard `IMAGE_SAMPLE_B` reads FP32 bias before normalized 2D U,V (RDNA 2 ISA §8.2.5). Require whole-quad execution outside conditional regions, defined helper operands and the existing descriptor and wait checks. Opcode 165 still requires the measured mask and address combinations below. PS5 derivative precision and behavior with masked coordinate writes are unverified.

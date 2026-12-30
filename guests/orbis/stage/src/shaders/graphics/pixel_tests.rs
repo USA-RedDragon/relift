@@ -3807,14 +3807,25 @@ fn indexed_sampler_requires_proven_scalar_and_lane_dependencies() {
         bad[i] = replacement;
         assert!(indexed_sampler_catalog(&bad).is_err(), "bad operation {i}");
     }
-    for fields in [
-        [2, 2, 5, 0xc0000, 1 << 24, 2],
-        [2, 2, 5, 0x2c0000, 0, 2],
-        [2, 2, 5, 0x2c0000, 1 << 24, 1],
-        [0x302, 0x302, 5, 0x2c0000, 1 << 24, 2],
-    ] {
-        assert!(catalog_inputs(&words, 4, fields).is_err());
+    for (mode, bary) in [(0xc0000, 1 << 24), (0x2c0000, 0)] {
+        let rows = catalog_inputs(&words, 4, [2, 2, 5, mode, bary, 2]).unwrap();
+        let key = rows.entries.first_key_value().unwrap().0;
+        assert_eq!((key.mode, key.inputs), (mode, 2));
+        assert_eq!((key.users, key.wave), (5, 64));
+        assert_eq!(key.requirements, 0xc012_2592);
+        assert_eq!(rows.arithmetic_channels[&key.code], [0x38, 0, 0, 0]);
+        let mut text = String::new();
+        rows.emit_indirect(&mut text).unwrap();
+        rows.emit(&mut text).unwrap();
+        assert!(text.contains(".version = 7, .load_count = 1"));
+        assert!(text.contains(&format!(".dx10_clamp_key = {}", 1 + (mode >> 21))));
     }
+    let missing = catalog_inputs(&words, 4, [2, 2, 5, 0x2c0000, 1 << 24, 1]);
+    let error = missing.err().unwrap();
+    assert!(error.contains("pixel interpolation requires ATTR0"));
+    let layered = catalog_inputs(&words, 4, [0x302, 0x302, 5, 0x2c0000, 1 << 24, 2]);
+    let error = layered.err().unwrap();
+    assert!(error.contains("pixel layered sample descriptor origins"));
     let mut alpha = indexed_sampler_pixels(true);
     let sample = alpha.iter().position(|w| *w == 0xf0800808).unwrap();
     alpha[sample + 4] = 0x10021503;

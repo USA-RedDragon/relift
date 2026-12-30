@@ -343,6 +343,16 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         if (colliding && !launch_matches(p, v, primitive))
             continue;
         if (found) {
+            uint32_t common = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_PARAM1;
+            uint32_t bary = rl_orbis_pm4_reg(p, 0xA1B8);
+            if (ps && users == 5 && inputs == 2 && keyed_mode == 0x2C0000 && found->code_bytes == v->code_bytes &&
+                (found->requirements & v->requirements & common) == common &&
+                ((found->requirements ^ v->requirements) & RL_ORBIS_PS_ARITHMETIC) &&
+                !!found->pixel_load_count != !!v->pixel_load_count && !(bary & ~(1u << 24))) {
+                if (!!v->pixel_load_count == !bary)
+                    found = v;
+                continue;
+            }
             ambiguous(pair, found, v);
             return false;
         }

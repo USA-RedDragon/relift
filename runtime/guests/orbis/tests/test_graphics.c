@@ -1681,6 +1681,47 @@ TEST(orbis_graphics_exact_variants)
     if (reason)
         fprintf(stderr, "%s\n", reason);
     CHECK(!reason);
+    const rl_orbis_pixel_load load = { .root = 1, .words = 4 };
+    const rl_orbis_graphics saved_inline = catalog[0];
+    set(p, 0x2C0A, 0x2C0000);
+    set(p, 0x2C0B, 10);
+    catalog[0].user_sgprs = 5;
+    catalog[0].rsrc1_mode = 0x2C0000;
+    catalog[0].dx10_clamp_key = 2;
+    const rl_orbis_graphics indexed = catalog[0];
+    rl_orbis_graphics shifted = indexed;
+    shifted.requirements |= RL_ORBIS_PS_ARITHMETIC | (2u << 19);
+    shifted.pixel_loads = &load;
+    shifted.pixel_load_count = 1;
+    shifted.param_channels[0] = 0x38;
+    rl_orbis_indirect records[] = { { .version = 4 }, { .row = 2, .version = 7, .load_count = 1 } };
+    program.indirect = records;
+    CHECK(!rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair) && pair.pixel == catalog);
+    program.graphics_count = 3;
+    program.indirect_count = 2;
+    for (unsigned legacy = 0; legacy <= 2; legacy += 2) {
+        records[0].row = legacy;
+        records[1].row = 2 - legacy;
+        catalog[legacy] = indexed;
+        catalog[2 - legacy] = shifted;
+        for (unsigned bit = 0; bit <= 1; bit++) {
+            set(p, 0xA1B8, bit << 24);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            if (reason)
+                fprintf(stderr, "indexed/shifted collision: %s\n", reason);
+            CHECK(!reason && pair.pixel == &catalog[bit ? legacy : 2 - legacy]);
+        }
+        set(p, 0xA1B8, 1);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "ambiguous AOT shader: pixel") && !pair.pixel);
+        set(p, 0xA1B8, 1u << 24);
+    }
+    catalog[0] = saved_inline;
+    program.graphics_count = 2;
+    program.indirect_count = 1;
+    program.indirect = &inline_image;
+    set(p, 0x2C0A, 0xC0000);
+    set(p, 0x2C0B, 4);
     const struct { uint32_t root; const char *error; } image_cases[] = {
         { 0, "inline sampler image address or alignment" },
         { base + 2, "inline sampler image address or alignment" },

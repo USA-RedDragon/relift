@@ -1132,9 +1132,19 @@ impl Catalog {
             && users <= 32
             && program.iter().any(|i| i.name() == "S_LSHL_B32")
             && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX4")
-            && !program
-                .iter()
-                .any(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX8"))
+            && !program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8")
+            && (!program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+                || users > 4
+                    && program
+                        .first()
+                        .is_some_and(|i| i.name() == "S_INST_PREFETCH")
+                    && !program
+                        .iter()
+                        .any(|i| i.name().starts_with("S_CBRANCH") || i.name() == "S_BRANCH")
+                    && !(users == 5
+                        && declared > 1
+                        && sh[&10] & (1 << 21) != 0
+                        && ctx[&0x1b8] == 1 << 24))
             && !(users == 5
                 && declared == 2
                 && sh[&10] & (1 << 21) != 0
