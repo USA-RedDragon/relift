@@ -364,6 +364,18 @@ fn compact_level_zero_array_keeps_unproved_discard_linkage_stopped() {
 }
 
 #[test]
+fn compact_level_zero_volume_keeps_unproved_discard_linkage_stopped() {
+    use relift_gpu_amdgpu::Decode;
+    let program = relift_gpu_amdgpu::Isa::Ps5
+        .decode_all(&[0xf4100200, 0xfa000018, 0xf09c0710, 0x00400800])
+        .unwrap();
+    assert_eq!(
+        super::discard_stop(&program, 0, 9),
+        "pixel discard needs a descriptor and scalar memory snapshot"
+    );
+}
+
+#[test]
 fn nonconsecutive_level_zero_2d_keeps_unproved_discard_linkage_stopped() {
     use relift_gpu_amdgpu::Decode;
 

@@ -475,6 +475,23 @@ fn ps5_discard_sample_lz_refuses_mixed_array_and_2d_binding() {
 }
 
 #[test]
+fn ps5_discard_sample_lz_refuses_mixed_volume_and_2d_binding() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = [
+        0x7e000280, 0x7e020280, 0x7e0402f2, 0x7e0802f2, 0x7c2208f0, 0xbf880009, 0xf09c0f10,
+        0x00400800, 0xbf8c3f70, 0xf09c0f08, 0x00400800, 0xbf8c3f70, 0xf800180f, 0x0b0a0908,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let program = Isa::Ps5.decode_all(&code).unwrap();
+    let mut o = Options::graphics(Stage::Pixel, 12, 0);
+    o.wave64 = true;
+    o.combined_sampler = true;
+    let err = Isa::Ps5.lower(&program, &o).unwrap_err();
+    assert!(err.to_string().contains("mixed 2D and 3D sample linkage"));
+}
+
+#[test]
 fn ps5_discard_refuses_mixed_load_and_level_zero_sample_linkage() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 
@@ -495,6 +512,23 @@ fn ps5_discard_refuses_mixed_load_and_level_zero_sample_linkage() {
             "{err}"
         );
     }
+}
+
+#[test]
+fn ps5_discard_sample_lz_compact_volume_reads_z() {
+    let sample = [0xf09c0710, 0x00400800];
+    let prefix = [vop1(1, 1, 241), vop1(1, 11, 242), vop1(1, 2, 242)];
+    let lower = |prefix: &[Vec<u32>]| {
+        ps5_discard_sample_lz(&sample, vop1(1, 0, 240), sopp(12, 0x3f70), prefix)
+    };
+    let spv = lower(&prefix).expect("compact XYZ level-zero sample");
+    spirv_val(&spv);
+    assert!(
+        spv.windows(6)
+            .any(|w| w[0] == 0x0009_0019 && w[3..] == [2, 0, 0])
+    );
+    let err = lower(&prefix[..2]).unwrap_err();
+    assert!(err.to_string().contains("uninitialized VGPR coordinates"));
 }
 
 #[test]
@@ -526,7 +560,7 @@ fn ps5_discard_sample_lz_refuses_unproved_operands_and_wait() {
             true,
             true,
             false,
-            "level-zero sample operands",
+            "uninitialized VGPR coordinates",
         ),
         (
             [0xf09c0f08, 0x40400800],

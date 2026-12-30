@@ -158,13 +158,20 @@ pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
 pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.name() == "IMAGE_SAMPLE_LZ"
-        && matches!(i.raw[0] & !0xf00, 0xf09c0008 | 0xf09c000a | 0xf09c0028)
+        && matches!(
+            i.raw[0] & !0xf00,
+            0xf09c0008 | 0xf09c000a | 0xf09c0010 | 0xf09c0028
+        )
         && i.raw[0] & 0xf00 != 0
         && i.raw[1] >> 30 == 0
 }
 
 fn sample_lz_array(i: &Inst) -> bool {
     sample_lz_format(i) && i.field("DIM") == Some(5)
+}
+
+fn sample_lz_volume(i: &Inst) -> bool {
+    sample_lz_format(i) && i.field("DIM") == Some(2)
 }
 
 fn vector_source(i: &Inst, field: &str) -> Option<usize> {
@@ -452,6 +459,16 @@ impl<'a> Plan<'a> {
         {
             return stop("needs mixed 2D and 2D-array sample linkage");
         }
+        if self.body.iter().any(sample_lz_volume) {
+            if snapshot {
+                return stop("needs 3D snapshot sample linkage");
+            }
+            if self.body.iter().any(|i| {
+                matches!(i.name(), "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ") && !sample_lz_volume(i)
+            }) {
+                return stop("needs mixed 2D and 3D sample linkage");
+            }
+        }
         let mut exits = 0;
         let mut snapshot_words = 0;
         let mut images = 0;
@@ -609,7 +626,8 @@ impl<'a> Plan<'a> {
                     let addr = (i.raw[1] & 255) as usize;
                     let y = i.field("VADDRA").map_or(addr + 1, |reg| reg as usize);
                     let coords = [addr, y, addr + 2];
-                    let coords = &coords[..if sample_lz_array(i) { 3 } else { 2 }];
+                    let xyz = sample_lz_array(i) || sample_lz_volume(i);
+                    let coords = &coords[..if xyz { 3 } else { 2 }];
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
                     if !options.combined_sampler
