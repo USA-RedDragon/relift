@@ -1133,14 +1133,19 @@ static bool measured_control(const rl_orbis_call *k, unsigned marker)
     return (!k->a[1] || k->a[1] == marker) && !(k->a[2] | k->a[3] | k->a[4] | k->a[5]);
 }
 
+static bool jump_range(uint64_t target, uint32_t words)
+{
+    return !(target & 3) && !(target >> 48) && words <= 0xfffff && (!words || target) &&
+           target <= (UINT64_C(1) << 48) - (uint64_t)words * 4;
+}
+
 static uint64_t append_local_jump(rl_orbis_call *k, const char *name, bool compute)
 {
     unsigned chain = compute ? 1 : (uint8_t)k->a[1];
     unsigned policy = (uint8_t)k->a[compute ? 1 : 2];
     uint64_t target = k->a[compute ? 2 : 3];
     uint32_t words = (uint32_t)k->a[compute ? 3 : 4];
-    if (chain > 1 || policy > 3 || (target & 3) || target >> 48 || words > 0xfffff ||
-        (words && !target) || target > (UINT64_C(1) << 48) - (uint64_t)words * 4)
+    if (chain > 1 || policy > 3 || !jump_range(target, words))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid chain, cache policy, target or dword count");
     uint32_t flags = (compute ? 0x0f800000u : 0x0f200000u) | (chain << 20) | (policy << 28);
     const uint32_t packet[] = { 0xc0023f00, (uint32_t)target, (uint32_t)(target >> 32), flags | words };
@@ -1176,9 +1181,11 @@ uint64_t h_sceAgcJumpPatchSetTarget_0300(rl_orbis_call *k)
     uint32_t words = (uint32_t)k->a[3], packet[4];
     if (!at || (at & 3) || at > UINT64_MAX - sizeof packet ||
         !rl_orbis_guest_accessible(at, sizeof packet, RL_VM_RW) || !rl_orbis_read(at, packet, sizeof packet) ||
-        packet[0] != 0xc0023f00 || policy > 3 || !target || (target & 3) || !words || words > 0xfffff ||
-        target > (UINT64_C(1) << 48) - (uint64_t)words * 4)
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid jump packet, policy, target or count");
+        packet[0] != 0xc0023f00 || policy > 3 || !jump_range(target, words)) {
+        char why[128];
+        snprintf(why, sizeof why, "invalid jump packet, policy, target or count: policy=%" PRIu64 " words=%u", policy, words);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+    }
     uint32_t preserved = packet[3] & ~0x300fffffu;
     if (preserved != 0x0f200000 && preserved != 0x0f300000 && preserved != 0x0f900000)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unknown jump producer");
@@ -1210,9 +1217,16 @@ uint64_t h_sceAgcDcbRewind(rl_orbis_call *k)
     const char *name = "sceAgcDcbRewind";
     uint32_t state = 0;
     if (!measured_control(k, 4096) && rl_orbis_local_control(name)) {
-        if (k->a[1] > 1 && k->a[1] != 4096)
-            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid rewind state");
-        state = (uint32_t)(k->a[1] & 1) << 31;
+        static atomic_bool logged;
+        uint32_t selector = (uint32_t)k->a[1];
+        if (selector > 1 && selector != 4096) {
+            char why[64];
+            snprintf(why, sizeof why, "invalid rewind state=%u", selector);
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+        }
+        if (selector != k->a[1])
+            agc_local_warn(&logged, name, "inferred 32-bit rewind state");
+        state = (selector & 1) << 31;
     } else {
         control_operand(k, name, 4096);
     }
@@ -1227,9 +1241,15 @@ uint64_t h_sceAgcDcbSetBaseIndirectArgs(rl_orbis_call *k)
     uint32_t value;
     if (!measured_control(k, 1) && rl_orbis_local_control(name)) {
         base = k->a[2];
-        if (k->a[1] > 1 || (base & 7) || base >> 48)
-            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid shader type or base address");
+        static atomic_bool logged;
         value = (uint32_t)k->a[1];
+        if (value > 1 || (base & 7) || base >> 48) {
+            char why[80];
+            snprintf(why, sizeof why, "invalid shader type or base address: shader=%u", value);
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+        }
+        if (value != k->a[1])
+            agc_local_warn(&logged, name, "inferred 32-bit shader type");
     } else {
         value = control_operand(k, name, 1);
     }
@@ -1686,13 +1706,23 @@ static uint64_t append_local_release(rl_orbis_call *k, const uint64_t stack[6], 
     uint64_t addr = k->a[5], data = stack[1];
     unsigned sel = (uint8_t)stack[0], off = (uint16_t)stack[2], count = (uint16_t)stack[3];
     unsigned intr = (uint8_t)stack[4], ctx = (uint32_t)stack[5];
+    if (event <= 1 && !(gcr | dst | policy | addr | sel | data | off | count | intr | ctx)) {
+        static atomic_bool logged;
+        const uint32_t packet[8] = { 0xc0064900u, 0x500u | event };
+        agc_local_warn(&logged, name, "inferred padding on empty release arguments");
+        return append_dcb(k, packet, sizeof packet, name);
+    }
     unsigned index = rl_orbis_gfx10_release_index(event, gcr, sel);
-    const char *why = rl_orbis_gcr_error(gcr, true, true);
-    if (why)
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+    const char *error = rl_orbis_gcr_error(gcr, true, true);
+    if (error)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, error);
     gcr |= (gcr & 0x100) << 1;
-    if (!index || dst > 1 || policy > 3)
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release event, cache control or destination");
+    if (!index || dst > 1 || policy > 3) {
+        char why[144];
+        snprintf(why, sizeof why, "unsupported release event, cache control or destination: event=%u gcr=%#x dst=%u policy=%u sel=%u",
+                 event, gcr, dst, policy, sel);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+    }
     if (sel > 3 || off || count > 1 || intr > 3 || ctx || (intr == 1 && sel) || (intr >= 2 && !sel))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release payload or interrupt");
     if (addr >> 48 || (addr & (sel >= 2 ? 7 : 3)) || (sel && !addr))

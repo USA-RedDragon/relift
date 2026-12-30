@@ -15944,6 +15944,84 @@ TEST(orbis_agc_port_acb_write)
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
+static void padded_agc_control(const char *name, stack_packet_case packet, uint64_t invalid, const char *reason)
+{
+    stack_packet_run run = { name, &packet };
+    char out[2048];
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+    CHECK(strstr(out, name) != NULL);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    check_stack_packet(name, &packet);
+    packet.a[1] = invalid;
+    CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+    CHECK(strstr(out, reason) != NULL);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_callgap_rewind)
+{
+    const stack_packet_case t = { .a = { INSTANCE_DCB, UINT64_C(0x100000001) },
+        .packet = { 0xc0005900, 0x80000000 }, .words = 2 };
+    padded_agc_control("sceAgcDcbRewind", t, UINT64_C(0x100000002), "state=2");
+}
+
+TEST(orbis_callgap_set_base)
+{
+    const stack_packet_case t = { .a = { INSTANCE_DCB, UINT64_C(0x100000001), 0x4000 },
+        .packet = { 0xc0021102, 1, 0x4000, 0 }, .words = 4 };
+    padded_agc_control("sceAgcDcbSetBaseIndirectArgs", t, UINT64_C(0x100000002), "shader=2");
+}
+
+TEST(orbis_callgap_release)
+{
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 0x101, 0x10000, 0x100, 0x100 },
+        .stack = { 0x100, 0, 0x10000, 0x10000, 0x100, UINT64_C(0x100000000) },
+        .packet = { 0xc0064900, 0x501 }, .words = 8 };
+    padded_agc_control("sceAgcCbReleaseMem", t, 0x102, "event=2");
+}
+
+static int empty_jump_child(void *arg)
+{
+    const uint64_t *a = arg;
+    g_c = boot(NULL);
+    const uint32_t packet[] = { 0xc0023f00, 0x4000, 0, 0x0f300008 };
+    if (!g_c || !rl_orbis_write(INSTANCE_WORDS, packet, sizeof packet))
+        return 1;
+    return (int)H6("sceAgcJumpPatchSetTarget_0300", INSTANCE_WORDS, 2, a[0], a[1], 0, 0);
+}
+
+TEST(orbis_callgap_empty_jump)
+{
+    const char *name = "sceAgcJumpPatchSetTarget_0300";
+    char out[2048];
+    uint64_t a[] = { 0, 0 };
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(in_child(empty_jump_child, a, out, sizeof out), 70);
+    CHECK(strstr(out, name) != NULL);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    CHECK_EQ(in_child(empty_jump_child, a, out, sizeof out), 0);
+    a[1] = 1;
+    CHECK_EQ(in_child(empty_jump_child, a, out, sizeof out), 70);
+    CHECK(strstr(out, "words=1") != NULL);
+    a[1] = 0;
+    a[0] = UINT64_C(1) << 48;
+    CHECK_EQ(in_child(empty_jump_child, a, out, sizeof out), 70);
+    CHECK(strstr(out, "words=0") != NULL);
+    a[0] = 0;
+    CHECK_EQ(empty_jump_child(a), 0);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_WORDS), 0xc0023f00);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_WORDS + 8), UINT64_C(0x2f30000000000000));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    CHECK(!rl_orbis_pm4_run(p, INSTANCE_WORDS, 4));
+    CHECK(strstr(p->error, "empty or out of range") != NULL);
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(H6(name, INSTANCE_WORDS, 0, 0x4000, 0, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_WORDS), UINT64_C(0x4000c0023f00));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(orbis_agc_port_jump_patch)
 {
     const char *name = "sceAgcJumpPatchSetTarget_0300";
