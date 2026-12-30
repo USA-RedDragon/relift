@@ -271,6 +271,9 @@ fn lower_with_slots(
         Route::Loop => None,
         Route::Frozen(loads) => Some(frozen::bind(&graph, loads, None)?),
         Route::Images(loads, samples) => {
+            if loads.is_empty() && (options.user_sgprs != 0 || !samples.is_empty()) {
+                return Err(stop("frozen scalar recipe count"));
+            }
             let prove = |cohorts, reload| {
                 let proof = if cohorts {
                     coverage::Coverage::cohorts(&graph, wave)?
@@ -308,7 +311,7 @@ fn lower_with_slots(
             })?;
             bindings = binds;
             coverage = Some(proof);
-            Some(slots)
+            (!loads.is_empty()).then_some(slots)
         }
     };
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;

@@ -46,7 +46,7 @@ impl Catalog {
         if super::super::ordinary_launch(mode, rsrc).is_err() {
             return Err(refuse("launch flags"));
         }
-        if !(2..=32).contains(&users) {
+        if users == 1 || users > 32 {
             return Err(refuse("users"));
         }
         if mode & 0x8ff000 != 0xc0000 {
@@ -83,10 +83,18 @@ impl Catalog {
             return Err(refuse("barycentric"));
         }
         let (code, program) = graphics_reachable(data).map_err(|_| refuse("decode"))?;
-        if !program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+        let loads = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
+        let image = program.iter().any(|i| i.encoding().name.contains("MIMG"));
+        if users == 0 {
+            if image || loads {
+                return Err(refuse("zero users require resource-free arithmetic"));
+            }
+            if inputs != 2 || colour != 4 || declared == 0 || depth_format != 0 {
+                return Err(refuse("resource-free arithmetic requires linked center color"));
+            }
+        } else if !loads {
             return Err(refuse("no SMEM"));
         }
-        let image = program.iter().any(|i| i.encoding().name.contains("MIMG"));
         if !image
             && declared == 0
             && colour == 4
@@ -271,7 +279,12 @@ impl Catalog {
         } = SampledInputs::prove(&program, declared, inputs).map_err(refuse)?;
         let params =
             dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
-        let snapshot = if computed {
+        let snapshot = if users == 0 {
+            if flat != 0 || packed != 0 || mask != 15 || terminal || recipes.is_some() {
+                return Err(refuse("resource-free arithmetic needs plain center inputs and RGBA"));
+            }
+            Ok(snapshot::Plan::default())
+        } else if computed {
             if terminal {
                 return Err(refuse("computed descriptor needs nonterminal path"));
             }
@@ -327,6 +340,9 @@ impl Catalog {
                 .iter()
                 .flatten()
                 .any(|step| step.quad());
+        if users == 0 && quad {
+            return Err(refuse("resource-free arithmetic requires independent lanes"));
+        }
         let requirements = requirements | if quad { 2048 } else { 0 };
         let (mode, clamp) = pixel_key(mode, requirements);
         let mut options = Options::graphics(Stage::Pixel, users, inputs);
@@ -382,7 +398,7 @@ impl Catalog {
         if colour != 4 || mask != 15 {
             self.sampled_masks.insert(key.clone(), mask);
         }
-        self.record(key, pc, spv, Some(plan));
+        self.record(key, pc, spv, (users != 0).then_some(plan));
         Ok(())
     }
 }

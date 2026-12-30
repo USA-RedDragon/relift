@@ -57,7 +57,7 @@ pub(super) fn bind(
         ordinal += 1;
         offset += words;
     }
-    if ordinal == 0 || ordinal != loads.len() {
+    if ordinal != loads.len() || (ordinal == 0 && guards.is_none()) {
         return Err(stop("frozen scalar recipe count"));
     }
     Ok(slots)

@@ -15,6 +15,7 @@ mod multiplier_tests;
 mod ordinary_mixed;
 mod parameters;
 mod position_quad;
+mod primitive_only;
 mod sampled_inputs;
 mod sampled_mutations;
 pub(super) mod shifted;
