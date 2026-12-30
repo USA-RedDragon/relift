@@ -946,7 +946,15 @@ impl Catalog {
         if program.first().is_some_and(|i| i.raw[0] == 0xf8001890)
             && program.iter().any(|i| i.name() == "IMAGE_STORE")
         {
-            if program.iter().any(|i| i.name() == "S_AND_SAVEEXEC_B64")
+            let divergent = program.iter().any(|i| i.name() == "S_AND_SAVEEXEC_B64");
+            if divergent
+                && program
+                    .iter()
+                    .any(|i| i.name().starts_with("IMAGE_") && i.name() != "IMAGE_STORE")
+            {
+                return Err("pixel store divergent EXEC: unproved helper coverage, image read/write alias and write order".into());
+            }
+            if divergent
                 && !matches!(program.as_slice(), [.., cmp, save, branch, _, _]
                     if cmp.name() == "V_CMP_LE_U32"
                         && save.name() == "S_AND_SAVEEXEC_B64"

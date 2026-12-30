@@ -8,6 +8,58 @@ mod shifted;
 mod snapshot_limits;
 
 #[test]
+fn pixstore_partition_exec() {
+    let mut words = vec![
+        0xf8001890, 0, 0xf40c0400, 0xfa000000, 0xbf8cc07f, 0xbeea047e, 0xbefe0a7e, 0x7e080f02,
+        0x7e0a0f03, 0x7e1002f2, 0x7e120280, 0x7e1402f2, 0x7e160280, 0x7e1802f2, 0xbefe046a,
+    ];
+    for x in [3, 1, 2] {
+        words.extend([
+            0x7d840880 + x,
+            0xbe98246a,
+            0xbf880002,
+            0xf0200f08,
+            if x == 2 { 0x00040804 } else { 0x00040904 },
+            0xbefe0418,
+        ]);
+    }
+    words.extend([
+        0x7d860884, 0xbe98246a, 0xbf880002, 0xf0200f08, 0x00040804, 0xbf810000,
+    ]);
+    let launch = |p: &[u32]| catalog_inputs(p, 0, [0x302, 0x302, 4, 0xc0000, 0, 0]);
+    let c = launch(&words).expect("partitioned EXEC stores");
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    println!("PIXSTORE_PARTITION\nPIXSTORE_BEGIN\n{text}\nPIXSTORE_END");
+    for (index, replacement, why) in [
+        (14, 0xbf800000, "exact EXEC restore"),
+        (15, 0x7d840884, "overlapping"),
+        (15, 0x7d840881, "overlapping"),
+        (15, 0x7d840a83, "coordinate"),
+        (16, 0xbe90246a, "mask destination"),
+        (17, 0xbf880003, "order"),
+        (18, 0xf0200708, "full 2D"),
+        (19, 0x00080904, "alias"),
+        (19, 0x00040905, "pixel XY"),
+        (19, 0x00040a04, "non-endpoint"),
+        (20, 0xbefe041a, "restore"),
+    ] {
+        let mut bad = words.clone();
+        bad[index] = replacement;
+        assert!(
+            launch(&bad).is_err_and(|e| e.contains(why)),
+            "word {index}: expected {why}"
+        );
+    }
+    for at in [15, 21, 33] {
+        let mut bad = words.clone();
+        bad.splice(at..at, [0xf0940709, 0x00400805]);
+        assert!(launch(&bad).is_err_and(|e| e.contains("read/write alias")));
+    }
+}
+
+#[test]
 fn pixstore_terminal_exec() {
     let words = [
         0xf8001890, 0, 0xf40c0400, 0xfa000000, 0xbf8cc07f, 0xbeea047e, 0xbefe0a7e, 0x7e080f02,

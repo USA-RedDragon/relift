@@ -10,8 +10,68 @@ enum Value {
     Endpoint(u32),
 }
 
+fn stop(reason: &str) -> LowerError {
+    LowerError::Unsupported(format!("pixel store {reason}"))
+}
+
+fn saved_pair(save: &Inst, store: &Inst) -> Res<u32> {
+    let dst = save.field("SDST").ok_or_else(|| stop("mask destination"))?;
+    let image = 4 * ((store.raw[1] >> 16) & 31);
+    if save.name() != "S_AND_SAVEEXEC_B64"
+        || save.field("SSRC0") != Some(106)
+        || dst > 104
+        || !dst.is_multiple_of(2)
+        || (dst < image + 8 && image < dst + 2)
+    {
+        return Err(stop("mask destination"));
+    }
+    Ok(dst)
+}
+
+type Cases<'a> = Vec<(u32, &'a Inst)>;
+
+fn partition<'a>(
+    mut body: &'a [Inst],
+    terminal: u32,
+    store: &Inst,
+) -> Res<(&'a [Inst], Cases<'a>)> {
+    let mut cases = Vec::new();
+    while let [prefix @ .., cmp, save, branch, write, restore] = body {
+        if write.name() != "IMAGE_STORE" {
+            break;
+        }
+        if write.raw[0] != 0xf0200f08 || write.raw[1] >> 21 != 0 {
+            return Err(stop("requires full 2D IMAGE_STORE"));
+        }
+        if write.raw[1] >> 16 != store.raw[1] >> 16 {
+            return Err(stop("unproved image alias"));
+        }
+        let dst = saved_pair(save, store)?;
+        if restore.raw[0] != (0xbefe0400 | dst) {
+            return Err(stop("requires matching EXEC restore"));
+        }
+        if branch.raw[0] != 0xbf880002 {
+            return Err(stop("unproved guarded write order"));
+        }
+        let w = cmp.raw[0];
+        if cmp.name() != "V_CMP_EQ_U32"
+            || w >> 17 != 0x3ec2
+            || (w ^ terminal) & 0x1fe00 != 0
+            || !(128..=192).contains(&(w & 511))
+        {
+            return Err(stop("unproved coordinate partition"));
+        }
+        let key = (w & 511) - 128;
+        if key >= (terminal & 511) - 128 || cases.iter().any(|&(k, _)| k == key) {
+            return Err(stop("overlapping pixel writes"));
+        }
+        cases.push((key, write));
+        body = prefix;
+    }
+    Ok((body, cases))
+}
+
 pub fn lower_pixel_store(program: &[Inst], users: u32) -> Res<(Vec<u32>, u32, u32)> {
-    let stop = |reason: &str| LowerError::Unsupported(format!("pixel store {reason}"));
     let [null, body @ .., store, end] = program else {
         return Err(stop("shape"));
     };
@@ -33,15 +93,18 @@ pub fn lower_pixel_store(program: &[Inst], users: u32) -> Res<(Vec<u32>, u32, u3
                 && save.field("SSRC0") == Some(106)
                 && branch.raw[0] == 0xbf880002 =>
         {
-            let dst = save.field("SDST").ok_or_else(|| stop("mask destination"))?;
-            let image = 4 * ((store.raw[1] >> 16) & 31);
-            if dst > 104 || !dst.is_multiple_of(2) || (dst < image + 8 && image < dst + 2) {
-                return Err(stop("mask destination"));
-            }
+            saved_pair(save, store)?;
             (prefix, Some(cmp.raw[0]))
         }
         _ => (body, None),
     };
+    let (body, cases) = match terminal {
+        Some(w) => partition(body, w, store)?,
+        None => (body, Vec::new()),
+    };
+    if body.iter().any(|i| i.name() == "IMAGE_STORE") {
+        return Err(stop("unproved image alias and write order"));
+    }
     let mut regs = [None; 256];
     regs[2] = Some(Value::Position(0));
     regs[3] = Some(Value::Position(1));
@@ -110,6 +173,15 @@ pub fn lower_pixel_store(program: &[Inst], users: u32) -> Res<(Vec<u32>, u32, u3
     let (pair, offset) = descriptor
         .filter(|_| ready)
         .ok_or_else(|| stop("descriptor wait"))?;
+    let rgba = channels(store, &regs)?;
+    let variants = cases
+        .into_iter()
+        .map(|(key, write)| Ok((key, channels(write, &regs)?)))
+        .collect::<Res<Vec<_>>>()?;
+    Ok((emit(&predicates, rgba, &variants), pair, offset))
+}
+
+fn channels(store: &Inst, regs: &[Option<Value>]) -> Res<[u32; 4]> {
     let addr = (store.raw[1] & 255) as usize;
     if regs.get(addr..addr + 2)
         != Some(&[Some(Value::Coordinate(0)), Some(Value::Coordinate(1))][..])
@@ -124,10 +196,10 @@ pub fn lower_pixel_store(program: &[Inst], users: u32) -> Res<(Vec<u32>, u32, u3
         };
         *value = *bits;
     }
-    Ok((emit(&predicates, rgba), pair, offset))
+    Ok(rgba)
 }
 
-fn emit(predicates: &[(usize, u32)], rgba: [u32; 4]) -> Vec<u32> {
+fn emit(predicates: &[(usize, u32)], rgba: [u32; 4], variants: &[(u32, [u32; 4])]) -> Vec<u32> {
     const HELPER_INVOCATION: u32 = 23;
     const FRAG_COORD: u32 = 15;
     const RGBA8: u32 = 4;
@@ -154,8 +226,16 @@ fn emit(predicates: &[(usize, u32)], rgba: [u32; 4]) -> Vec<u32> {
         let component = t.m.emit(op::COMPOSITE_EXTRACT, float, &[pos, axis]);
         t.un(op::CONVERT_F_TO_U, component)
     });
-    for &(axis, threshold) in predicates {
-        let keep = t.testk(op::U_GREATER_THAN_EQUAL, xy[axis], threshold);
+    let mut selections = Vec::new();
+    for (index, &(axis, threshold)) in predicates.iter().enumerate() {
+        let mut keep = t.testk(op::U_GREATER_THAN_EQUAL, xy[axis], threshold);
+        if index + 1 == predicates.len() {
+            for &(key, channels) in variants {
+                let matched = t.testk(op::I_EQUAL, xy[axis], key);
+                keep = t.or_b(keep, matched);
+                selections.push((matched, channels));
+            }
+        }
         active = t.and_b(active, keep);
     }
     let write = t.m.id();
@@ -166,7 +246,13 @@ fn emit(predicates: &[(usize, u32)], rgba: [u32; 4]) -> Vec<u32> {
     let dst = t.m.emit(op::LOAD, image, &[var]);
     let vec2 = t.m.t_vec(t.u32t, 2);
     let coords = t.m.emit(op::COMPOSITE_CONSTRUCT, vec2, &xy);
-    let values = rgba.map(|bits| t.m.c_f32(bits));
+    let mut values = rgba.map(|bits| t.m.c_f32(bits));
+    for (matched, channels) in selections {
+        for (value, bits) in values.iter_mut().zip(channels) {
+            let selected = t.m.c_f32(bits);
+            *value = t.m.select(float, matched, selected, *value);
+        }
+    }
     let texel = t.m.emit(op::COMPOSITE_CONSTRUCT, vec4, &values);
     t.m.emit_void(op::IMAGE_WRITE, &[dst, coords, texel]);
     t.m.emit_void(op::BRANCH, &[join]);

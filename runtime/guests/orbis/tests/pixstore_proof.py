@@ -37,7 +37,10 @@ def lavapipe():
 
 def proof(log, build):
     flags = f'-DRL_ORBIS_TEST_PIXEL_STORE -I{build}'
-    if catalog(log.read_text(), build):
+    output = log.read_text()
+    if 'PIXSTORE_PARTITION' in output:
+        flags += ' -DRL_ORBIS_TEST_STORE_PARTITION'
+    if catalog(output, build):
         flags += ' -DRL_ORBIS_TEST_STORE_INDIRECT'
     binary = build / 'orbis_tests'
     runtime = Path(__file__).resolve().parents[3]

@@ -13,6 +13,10 @@ static bool pixstore_pixels(bool written)
         unsigned x = i % 64, y = i / 64;
         bool live = written && x >= 1 && x < 15 && y < 13;
         uint32_t want = live ? 0x00FF00FFu : 0xA55A0000u + i + 1;
+#if defined(RL_ORBIS_TEST_STORE_PARTITION)
+        if (live && (x == 1 || x == 3))
+            want = 0xFF00FF00u;
+#endif
         if (words[i + 1] != want) {
             fprintf(stderr, "pixstore (%u,%u): %08x != %08x\n", x, y, words[i + 1], want);
             return false;
