@@ -4,6 +4,7 @@
  * memory pointer survives a completed submission.
  */
 #include "draw.h"
+#include "bulk_copy.h"
 #include "compute.h"
 #include "rectangle.geom.inc"
 #include "dual.geom.inc"
@@ -976,7 +977,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         if (!draw_buf(j, b, n, usage))
             return false;
         if (i == 2 && j->texels)
-            memcpy(b->map, j->texels, n);
+            rl_bulk_copy(b->map, j->texels, n);
         else
             memcpy(b->map, i == 2 ? &empty : abi[i], n);
         if (!b->coherent) {
@@ -1822,7 +1823,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     size_t start = j->loaded ? j->depth_offset : 0;
     if (start < bytes)
-        memcpy((uint8_t *)j->staging.map + start, j->before + start, bytes - start);
+        rl_bulk_copy((uint8_t *)j->staging.map + start, j->before + start, bytes - start);
     if (d->depth.htile.pitch && !htile_load(p, k, &d->depth, j->dcc + d->color[0].dcc_bytes,
                                            (uint8_t *)j->staging.map + j->depth_offset,
                                            (uint8_t *)j->staging.map + j->stencil_offset))
@@ -2658,7 +2659,7 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                     if (!pixels)
                         return false;
                     if (job && job->loaded) {
-                        memcpy(pixels, job->before, job->depth_offset);
+                        rl_bulk_copy(pixels, job->before, job->depth_offset);
                         job->loaded = false;
                     }
                     uint8_t *origin = pixels + 4 * ((size_t)y * a->width + x);
@@ -4641,7 +4642,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         }
     }
     if (ht->pitch)
-        memcpy(keys + ht->pitch, keys, ht->pitch);
+        rl_bulk_copy(keys + ht->pitch, keys, ht->pitch);
     if (metadata && !dcc_state(p, k, d, pair, textures, j->dcc)) {
         free(j);
         return false;
@@ -4799,7 +4800,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 }
             }
             if (!rl_vkdev_read_begin(v, &j->staging)) {
-                memcpy(j->after, j->staging.map, bytes);
+                rl_bulk_copy(j->after, j->staging.map, bytes);
                 rl_vkdev_read_end();
                 if (j->colors && d->color[0].format == RL_ORBIS_A8) {
                     for (size_t i = 0; i < (size_t)a->width * a->height; i++)

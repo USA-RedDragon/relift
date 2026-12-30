@@ -4,6 +4,7 @@
  * Register offsets and masks from AMD PAL c5e80007 gfx9_plus_merged_offset.h
  * and gfx9_plus_merged_mask.h (MIT). These are not GNM register definitions.
  */
+#include "bulk_copy.h"
 #include "compute.h"
 #include "orbis_int.h"
 #include "compute_recipe.h"
@@ -558,7 +559,7 @@ enum { IMAGE_MIN_PAGES = 64, IMAGE_HINT_PAGES = 256, VIEW_READ_ONLY = 0, VIEW_IM
 static void upload_pages(uint8_t *dst, const uint8_t *src, size_t n, const uint8_t *pages)
 {
     if (!pages) {
-        memcpy(dst, src, n);
+        rl_bulk_copy(dst, src, n);
         return;
     }
     for (size_t i = 0; i < n; i += RL_ORBIS_PAGE)
@@ -783,7 +784,7 @@ static bool collect_output(const rl_orbis_compute *k, uint32_t *abi, const uint8
     output->bytes = malloc(end - first);
     if (!output->bytes)
         return false;
-    memcpy(output->bytes, after + first, end - first);
+    rl_bulk_copy(output->bytes, after + first, end - first);
     output->offset = first;
     output->size = end - first;
     return true;
