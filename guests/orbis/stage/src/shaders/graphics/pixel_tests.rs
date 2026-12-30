@@ -543,6 +543,129 @@ fn mrtz_discard_skips_the_depth_store_on_retired_lanes() {
 }
 
 #[test]
+fn mrtz_empty_exit_retires_only_the_rejected_positions() {
+    let code = [
+        0xf4080300, 0xfa000000, 0xbf8cc07f, 0x7c02040c, 0x8aea6a7e, 0xbf840004, 0xbefe046a,
+        0xf8001881, 4, 0xbf810000, 0xbefe0480, 0xf8001880, 0, 0xbf810000,
+    ];
+    let fields = [0x702, 0x702, 2, 0x2c0000, 0, 0];
+    let rows = catalog_z(&code, 0, fields, 1).expect("MRTZ waited threshold and empty exit");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 8192 | 16384);
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 4);
+    assert!(spv.contains(&0x100fc));
+    assert!(spv.windows(3).any(|w| w[0] == 0x30010 && w[2] == 12));
+    assert!(!spv.windows(3).any(|w| w[0] == 0x30010 && w[2] == 9));
+    for (at, replacement) in [
+        (2, 0xbf800000),
+        (3, 0x7c020410),
+        (4, 0x8aea7e6a),
+        (5, 0xbf840005),
+        (5, 0xbf850004),
+        (6, 0xbefe040c),
+        (7, 0xf8001081),
+        (7, 0xf8000881),
+        (8, 2),
+        (10, 0xbefe0481),
+        (11, 0xf8001881),
+        (11, 0xf8001080),
+        (11, 0xf8000880),
+        (11, 0xf8001890),
+        (11, 0xf8001c80),
+    ] {
+        let mut bad = code;
+        bad[at] = replacement;
+        assert!(catalog_z(&bad, 0, fields, 1).is_err(), "word {at}");
+    }
+    for (at, replacement) in [(3, 0xc0000), (5, 0x8000), (5, 1)] {
+        let mut bad = fields;
+        bad[at] = replacement;
+        assert!(catalog_z(&code, 0, bad, 1).is_err());
+    }
+    for (at, extra) in [
+        (3, &[0xbefe0480][..]),
+        (3, &[0xbf840001][..]),
+        (6, &[0xf4080300, 0xfa000000][..]),
+        (11, &[0xbf800000][..]),
+    ] {
+        let mut bad = code.to_vec();
+        if at == 6 {
+            bad[5] += extra.len() as u32;
+        }
+        bad.splice(at..at, extra.iter().copied());
+        assert!(catalog_z(&bad, 0, fields, 1).is_err());
+    }
+    for half in [106, 107] {
+        let mut data = code.to_vec();
+        data[3] = 0x7c020400 | half;
+        data.splice(
+            3..3,
+            [
+                0xf4200006 | half << 6,
+                0xfa000000,
+                0xbf8cc07f,
+                0x81008100 | half << 16 | half,
+                0x87008f00 | half << 16 | half,
+            ],
+        );
+        catalog_z(&data, 0, fields, 1).expect("waited VCC data before LT_F32 retirement");
+        for (at, replacement) in [
+            (5, 0xbf800000),
+            (8, 0x7c080400 | half),
+            (8, 0x7c020400 | (half ^ 1)),
+            (9, 0x8aea6a6a),
+        ] {
+            let mut bad = data.clone();
+            bad[at] = replacement;
+            assert!(catalog_z(&bad, 0, fields, 1).is_err());
+        }
+        data.insert(9, 0x87108100 | half);
+        assert!(catalog_z(&data, 0, fields, 1).is_err());
+    }
+    let mut partial = code.to_vec();
+    partial[3] = 0x7c02046a;
+    partial.splice(3..3, [0xf4201a86, 0xfa000000, 0xbf8cc07f]);
+    partial.insert(7, 0x876b810c);
+    assert!(catalog_z(&partial, 0, fields, 1).is_err());
+    let mut indexed = code.to_vec();
+    indexed.splice(3..3, [0x8710810c, 0xf4200506, 0x20000000, 0xbf8cc07f]);
+    assert!(
+        catalog_z(&indexed, 0, fields, 1)
+            .err()
+            .unwrap()
+            .contains("unavailable scalar S_BUFFER_LOAD_DWORD index")
+    );
+    let mut literal = code.to_vec();
+    literal.splice(3..3, [0x8110ff0c, 0x1234, 0x8710ff10, 0xffff]);
+    catalog_z(&literal, 0, fields, 1).expect("SOP2 literal add and mask");
+    let mut back = code;
+    back[5] = 0xbf84fffa;
+    assert!(catalog_z(&back, 0, fields, 1).is_err());
+    let mut fixture = code.to_vec();
+    fixture[3] = 0x7c02046a;
+    fixture.splice(
+        3..3,
+        [
+            0xf4201a86, 0xfa000000, 0xbf8cc07f, 0x816a806a, 0x876aff6a, 0x7fffffff,
+        ],
+    );
+    let rows = catalog_z(&fixture, 0, fields, 1).expect("VCC buffer threshold for window Z");
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    let text = text
+        .replace(", false },", ", false, 0, 0, 0 },")
+        .replace(", true },", ", true, 0, 0, 0 },");
+    if let Some(path) = std::env::var_os("RELIFT_DEPTH_RETIRE_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    } else {
+        assert_eq!(
+            text,
+            include_str!("../../../../../../runtime/guests/orbis/tests/depth_retire.inc")
+        );
+    }
+}
+
+#[test]
 fn mrtz_waited_threshold_is_snapshotted_before_depth_test() {
     let mut code = [
         0xf4080100, 0xfa000000, 0xbf8cc07f, 0x7e0202ff, 0x3e800000, 0x7e0402ff, 0x3ec00000,

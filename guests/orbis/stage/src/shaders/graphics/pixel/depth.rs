@@ -20,6 +20,62 @@ enum Exec {
     Restored,
 }
 
+pub(in crate::shaders::graphics) fn retirement(
+    program: &[Inst],
+) -> Result<Option<&[Inst]>, String> {
+    let [live @ .., clear, empty, end] = program else {
+        return Ok(None);
+    };
+    if empty.raw[0] != 0xf8001880 || empty.name() != "EXP" {
+        return Ok(None);
+    }
+    let [prefix @ .., cmp, mask, branch, restore, export, stop] = live else {
+        return Err("MRTZ missing retirement sequence".into());
+    };
+    let dst = mask.field("SDST").ok_or("MRTZ missing survivor mask")?;
+    if clear.raw[0] != 0xbefe0480
+        || end.raw[0] != 0xbf810000
+        || stop.raw[0] != 0xbf810000
+        || export.raw[0] != 0xf8001881
+        || mask.name() != "S_ANDN2_B64"
+        || dst > 106
+        || !dst.is_multiple_of(2)
+        || mask.field("SSRC0") != Some(126)
+        || mask.field("SSRC1") != Some(106)
+        || branch.name() != "S_CBRANCH_SCC0"
+        || relift_gpu_amdgpu::cfg::Layout::new(program).and_then(|l| l.target(prefix.len() + 2))
+            != Some(live.len())
+        || restore.raw[0] != 0xbefe0400 | dst
+        || cmp.name() != "V_CMP_LT_F32"
+        || cmp.encoding().name != "ENC_VOPC"
+    {
+        return Err("MRTZ requires EXEC minus compare, SCC0 to clear and empty VM exit".into());
+    }
+    if !prefix.iter().any(|i| i.encoding().name == "ENC_SMEM")
+        || prefix.iter().any(|i| {
+            !matches!(
+                i.name(),
+                "S_INST_PREFETCH"
+                    | "S_NOP"
+                    | "S_LOAD_DWORDX4"
+                    | "S_BUFFER_LOAD_DWORD"
+                    | "S_WAITCNT"
+                    | "S_ADD_I32"
+                    | "S_AND_B32"
+                    | "V_CVT_F32_U32"
+                    | "V_MADMK_F32"
+                    | "V_MUL_F32"
+                    | "V_FRACT_F32"
+            )
+        })
+    {
+        return Err(
+            "MRTZ retirement needs straight scalar snapshot and position arithmetic".into(),
+        );
+    }
+    Ok(Some(live))
+}
+
 pub(in crate::shaders::graphics) fn projected(
     body: &[Inst],
     export: &Inst,
@@ -27,6 +83,7 @@ pub(in crate::shaders::graphics) fn projected(
     clamp: bool,
     launch: super::Launch,
     interpolate: bool,
+    retire: bool,
 ) -> Result<(Vec<Inst>, u32, u32), String> {
     let mut state = State {
         values: [Value::Undefined; 256],
@@ -107,6 +164,19 @@ pub(in crate::shaders::graphics) fn projected(
                 masks &= !(span | span >> 1);
                 state.scalars &= !span;
                 pending |= span;
+            }
+            "S_ADD_I32" | "S_AND_B32" if retire => {
+                let dst = word >> 16 & 127;
+                let ready =
+                    |r| state.scalar(r, false) || r == 107 && state.scalars & (1 << 107) != 0;
+                if dst > 107
+                    || pending & (1 << dst) != 0
+                    || !ready(word & 255)
+                    || !ready(word >> 8 & 255)
+                {
+                    return Err("MRTZ retirement unavailable scalar operand or destination".into());
+                }
+                state.scalars |= 1 << dst;
             }
             "S_MOV_B32" if word == 0xbefc0300 | users && primitive_live => {
                 state.primitive = true;
@@ -233,6 +303,9 @@ pub(in crate::shaders::graphics) fn projected(
                 if !(compare && (vop3 || matches!(enc, "ENC_VOPC" | "VOPC_INST_LITERAL"))
                     || (conditional || arithmetic)
                         && (vop3 || matches!(enc, "ENC_VOP2" | "VOP2_INST_LITERAL"))
+                    || retire
+                        && name == "V_CVT_F32_U32"
+                        && matches!(enc, "ENC_VOP1" | "VOP1_INST_LITERAL")
                     || name == "V_FRACT_F32"
                         && (vop3 || matches!(enc, "ENC_VOP1" | "VOP1_INST_LITERAL"))
                     || name == "V_SQRT_F32"
@@ -321,7 +394,13 @@ pub(in crate::shaders::graphics) fn projected(
     }
     let src = export.field("VSRC0").ok_or("missing MRTZ R source")?;
     state.require(src)?;
-    if !bounded[src as usize] {
+    if retire {
+        if incoming[src as usize] != 1 << 10 || pending != 0 {
+            return Err("MRTZ retirement needs unmodified window Z and waited loads".into());
+        }
+        position |= 1 << 10;
+        flags |= 8192 | 16384;
+    } else if !bounded[src as usize] {
         return Err("MRTZ R source lacks a defined normal depth in [0,1] or +0".into());
     }
     if state.values.iter().any(|v| matches!(v, Value::First(_))) {

@@ -1139,7 +1139,19 @@ impl Catalog {
                 return Err("MRTZ 32_R depth-only launch".into());
             }
             let exact_discard = relift_gpu_amdgpu::lower::pixel_discard_candidate(&program);
-            let live = if exact_discard {
+            let retirement = pixel::depth::retirement(&program)?;
+            let retire = retirement.is_some();
+            let live = if let Some(live) = retirement {
+                if wave != 64
+                    || inputs != 0x702
+                    || ctx[&0x1b6] != 0
+                    || mode != 0xc0000
+                    || sh[&10] & (1 << 21) == 0
+                {
+                    return Err("MRTZ retirement requires Wave64 XYZ and keyed clamp".into());
+                }
+                live
+            } else if exact_discard {
                 if mode != 0xc0000 || wave != 64 || ctx[&0x1b6] != 0 || inputs != 0x302 {
                     return Err("MRTZ 32_R exact discard launch".into());
                 }
@@ -1168,10 +1180,18 @@ impl Catalog {
                 &program
             };
             let (body, export, end) = depth_export(live)?;
+            let body = if retire {
+                &body[..body.len() - 3]
+            } else {
+                body
+            };
             let interpolate = body.iter().any(|i| i.name() == "V_INTERP_P1_F32");
             let launch = pixel::Launch::new(ena, inputs)?;
             let plan = if !exact_discard && body.iter().any(|i| i.encoding().name == "ENC_SMEM") {
-                Some(snapshot::prove(&program, users)?)
+                Some(snapshot::prove(
+                    if retire { body } else { &program },
+                    users,
+                )?)
             } else {
                 None
             };
@@ -1193,7 +1213,11 @@ impl Catalog {
                     sh[&10] & (1 << 21) != 0,
                     launch,
                     interpolate,
+                    retire,
                 )?;
+                if retire {
+                    normalized.push(live[body.len()]);
+                }
                 if flags & 2048 != 0 && (wave != 64 || inputs != 0x302) {
                     return Err("MRTZ lane-zero broadcast needs wave64 center XY".into());
                 }

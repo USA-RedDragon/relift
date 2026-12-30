@@ -64,15 +64,37 @@ struct State {
     wide: bool,
 }
 
-pub(super) fn depth_snapshot(body: &[Inst], wide: bool) -> Option<()> {
+pub(super) fn depth_snapshot(body: &[Inst], wide: bool, retire: bool) -> Option<()> {
     let mut state = State {
         uniform: (1 << VCC_LO) - 1,
         masks: 1 << EXEC_LO,
         scc: false,
         wide,
     };
-    for i in body {
+    for (index, i) in body.iter().enumerate() {
         match i.encoding().name {
+            _ if retire && index + 1 == body.len() && super::valu::depth_lt_alias(i) => {
+                state
+                    .read(i, i.field("SRC0")?, false)?
+                    .uniform
+                    .then_some(())?;
+                state.uniform &= !(3 << VCC_LO);
+                state.write(VCC_LO, wide, MASK)?;
+            }
+            _ if retire
+                && matches!(i.name(), "S_ADD_I32" | "S_AND_B32")
+                && matches!(i.field("SDST"), Some(106 | 107)) =>
+            {
+                for field in ["SSRC0", "SSRC1"] {
+                    state
+                        .read(i, i.field(field)?, false)?
+                        .uniform
+                        .then_some(())?;
+                }
+                state.uniform |= 1 << i.field("SDST")?;
+                state.masks &= !(1 << VCC_LO);
+                state.scc = true;
+            }
             "ENC_VINTRP" => (),
             _ if super::quad_broadcast_lane(i).is_some() => (),
             "ENC_SMEM" => {

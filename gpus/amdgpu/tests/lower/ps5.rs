@@ -589,6 +589,19 @@ fn ps5_wave64_sdwa_vcc_scalar_aliases_snapshot_both_sources() {
 }
 
 #[test]
+fn ps5_wave64_compute_does_not_inherit_depth_retirement_alias() {
+    let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [64, 1, 1], 0, 0);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    for src in [VCC_LO, VCC_LO + 1] {
+        let p = Isa::Ps5.decode_all(&prog(&[vopc(1, src, 0)])).unwrap();
+        let e = Isa::Ps5.lower(&p, &o).unwrap_err();
+        assert!(e.to_string().contains("wave64 overlap"), "{e}");
+    }
+}
+
+#[test]
 fn ps5_wave64_refuses_unproved_pass_dependencies() {
     let mut o = relift_gpu_amdgpu::lower::Options::compute_wave(2, [64, 1, 1], 0, 0);
     o.wave64 = true;

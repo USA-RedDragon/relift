@@ -2535,6 +2535,23 @@ pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let [body @ .., export, end] = p else {
         return Err(form());
     };
+    let (body, retire) = match body {
+        [prefix @ .., mask] if mask.name() == "S_ANDN2_B64" => {
+            if mask.field("SSRC0") != Some(EXEC_LO)
+                || mask.field("SSRC1") != Some(VCC_LO)
+                || o.ps_input_addr != 0x702
+                || o.ps_live_inputs.is_none_or(|bits| bits & 0x400 == 0)
+                || o.dx10_clamp != Some(true)
+                || !prefix.last().is_some_and(|cmp| {
+                    cmp.name() == "V_CMP_LT_F32" && cmp.encoding().name == "ENC_VOPC"
+                })
+            {
+                return Err(form());
+            }
+            (prefix, true)
+        }
+        _ => (body, false),
+    };
     if o.stage != Stage::Pixel
         || o.known_answer
         || o.workgroup.is_some()
@@ -2557,22 +2574,23 @@ pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
         || end.name() != "S_ENDPGM"
         || p.iter().any(|i| i.isa != crate::Isa::Ps5)
         || body.iter().any(|i| {
-            !i.encoding().name.starts_with("ENC_V")
-                && !i.encoding().name.ends_with("_INST_LITERAL")
-                && !matches!(
+            !(i.encoding().name.starts_with("ENC_V")
+                || i.encoding().name.ends_with("_INST_LITERAL")
+                || retire && matches!(i.name(), "S_ADD_I32" | "S_AND_B32")
+                || matches!(
                     i.encoding().name,
                     "ENC_SMEM"
                         | "VOP2_VOP_SDWA"
                         | "VOPC_VOP_SDWA_SDST_ENC"
                         | "VOP1_VOP_DPP16"
                         | "VOP2_VOP_DPP16"
-                )
+                ))
         })
     {
         return Err(form());
     }
-    if super::projection::depth_snapshot(body, false).is_none()
-        || super::projection::depth_snapshot(body, true).is_none()
+    if super::projection::depth_snapshot(body, false, retire).is_none()
+        || super::projection::depth_snapshot(body, true, retire).is_none()
     {
         return Err(LowerError::Unsupported(
             "depth-only observable guest mask".into(),
@@ -3167,6 +3185,14 @@ fn translate_with_distance(
             }
             end = match name {
                 "S_ENDPGM" => End::Stop,
+                "S_ANDN2_B64" if t.depth_center && k + 3 == p.len() => {
+                    let exec = t.sreg(EXEC_LO);
+                    let rejected = t.sreg(VCC_LO);
+                    let keep = t.not(rejected);
+                    let survivors = t.op(op::BITWISE_AND, exec, keep);
+                    t.set_sreg(EXEC_LO, survivors);
+                    End::Next
+                }
                 "S_SENDMSG" if ngg.is_some() => {
                     batch.as_ref().unwrap().allocate(&mut t);
                     End::Next

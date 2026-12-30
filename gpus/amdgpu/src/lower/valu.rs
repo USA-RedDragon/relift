@@ -100,6 +100,13 @@ enum Out {
     Carry(u32),
 }
 
+pub(super) fn depth_lt_alias(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.encoding().name == "ENC_VOPC"
+        && i.name() == "V_CMP_LT_F32"
+        && matches!(i.field("SRC0"), Some(106 | 107))
+}
+
 /// AMD RDNA 2 §6.2.4 calls first-pass scalar overlap unpredictable.
 /// gfx1036 measured the original source for both passes; gfx1013 unverified.
 /// Uniform operands are read before the lane loop publishes either mask word.

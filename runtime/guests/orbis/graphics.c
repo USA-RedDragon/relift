@@ -791,6 +791,13 @@ bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair)
     return true;
 }
 
+static bool depth_retirement(const rl_orbis_graphics *ps)
+{
+    return ps->depth_format == 1 && ps->ps_input_addr == 0x702 && ps->wave_size == 64 &&
+           ps->requirements == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_DX10_CLAMP) &&
+           ps->rsrc1_mode == 0x2C0000 && ps->pixel_loads && ps->pixel_load_count;
+}
+
 static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_orbis_pm4 *p,
                                       rl_orbis_graphics_pair *pair, bool param)
 {
@@ -873,10 +880,10 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     }
     pair->pixel_snapshot_images = record;
     if (ps->depth_format == 1) {
-        if (images || record || discard || !ps->pixel_loads || !ps->pixel_load_count ||
+        if (images || record || (discard && !depth_retirement(ps)) || !ps->pixel_loads || !ps->pixel_load_count ||
             (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000)
             issue(pair, "MRTZ scalar snapshot metadata");
-        return ps->requirements & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_QUAD_CONTROL);
+        return ps->requirements & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD);
     }
     if (!images && (ps->requirements & RL_ORBIS_PS_POSITION_XY)) {
         if (ps->requirements == RL_ORBIS_PS_POSITION_DISCARD_MRT) {
@@ -1006,6 +1013,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
         if (pair->pixel->depth_format == 1) {
+            bool retire = depth_retirement(pair->pixel);
             bool depth_kill = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS);
             uint32_t depth_inputs = ps & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_QUAD_CONTROL);
             if ((ps & RL_ORBIS_PS_QUAD_CONTROL) && (pair->pixel->wave_size != 64 || pair->pixel->ps_input_addr != 0x302))
@@ -1013,7 +1021,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             bool center = depth_inputs == RL_ORBIS_PS_PERSP_PARAM0 ||
                           depth_inputs == (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW);
             if ((!center && depth_inputs != RL_ORBIS_PS_NO_LIVE_INPUTS) ||
-                ((ps & RL_ORBIS_PS_DISCARD) && !depth_kill) ||
+                ((ps & RL_ORBIS_PS_DISCARD) && !depth_kill && !retire) ||
+                (retire && rl_orbis_pm4_reg(p, 0xA1B6)) ||
                 (depth_kill && (pair->pixel->ps_input_addr != 0x302 ||
                  pair->pixel->rsrc1_mode != 0xC0000 || pair->pixel->wave_size != 64 || rl_orbis_pm4_reg(p, 0xA1B6))) ||
                 (pair->pixel->ps_input_addr != 0x302 && pair->pixel->ps_input_addr != 0x702) ||
@@ -1033,7 +1042,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             if (primitive == RL_ORBIS_PRIM_RECTANGLES)
                 issue(pair, "MRTZ 32_R rectangle draw");
             position_raster(p, pair, primitive);
-            single_sample_state(p, pair, depth_kill);
+            single_sample_state(p, pair, depth_kill || retire);
         }
         bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
         if (pair->pixel->pixel_store) {
