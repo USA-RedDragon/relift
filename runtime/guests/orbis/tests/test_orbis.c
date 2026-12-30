@@ -19617,6 +19617,63 @@ TEST(orbis_ps5_audio2_invalid_attributes_leave_the_port_idle)
     unsetenv("RELIFT_ORBIS_ASSUME");
 }
 
+TEST(orbis_ps5_audio2_object_ports_use_shared_stereo_projection)
+{
+    uint64_t p;
+    CHECK(audio2_fixture(&p));
+    CHECK(!setenv("RELIFT_ORBIS_ASSUME", "sceAudioOut2UserCreate,sceAudioOut2UserDestroy,sceAudioOut2PortCreate,"
+                  "sceAudioOut2PortSetAttributes,sceAudioOut2ContextPush,sceAudioOut2ContextAdvance,"
+                  "sceAudioOut2PortDestroy,sceAudioOut2GetSpeakerInfo,sceAudioOut2ContextDestroy", 1));
+    g_pcm_output.b = &g_pcm_backend;
+    g_pcm_frames = g_pcm_pauses = g_pcm_closes = g_pcm_backlog = 0;
+    rl_audio_set_backend(&g_pcm_backend);
+    CHECK_EQ(H2("sceAudioOut2UserCreate", 255, p + 0x700), 0);
+    uint64_t user = rl_orbis_ld64(p + 0x700);
+    const uint64_t desc[8] = {UINT64_C(0x10000000100), 48000, user, 0, 0, 0, 0, UINT64_MAX};
+    CHECK(rl_orbis_write(p + 0x740, desc, sizeof desc));
+    for (unsigned i = 0; i < 36; ++i) {
+        CHECK_EQ(H3("sceAudioOut2PortCreate", 0, p + 0x740, p + 0x708), 0);
+        CHECK_EQ(rl_orbis_ld64(p + 0x708), UINT32_C(0x80000000) + i);
+    }
+    CHECK_EQ(rl_orbis_ld64(p + 0x778), UINT64_MAX);
+    uint8_t info[82], prefix[16] = {0, 0, 0, 0, 3};
+    for (unsigned flag = 0; flag < 2; ++flag) {
+        memset(info, 0xcc, sizeof info);
+        CHECK(rl_orbis_write(p + 0x800, info, sizeof info));
+        CHECK_EQ(H2("sceAudioOut2GetSpeakerInfo", p + 0x801, flag), 0);
+        CHECK(rl_orbis_read(p + 0x800, info, sizeof info));
+        CHECK(info[0] == 0xcc && info[81] == 0xcc && !memcmp(info + 1, prefix, sizeof prefix));
+        for (unsigned i = 1; i <= 80; ++i)
+            CHECK(info[i] != 0xcc);
+    }
+    uint64_t port = UINT32_C(0x80000000);
+    const uint64_t attrs[] = {0, p + 0x980, 8, 8, p + 0x988, 4, 4, p + 0x98c, 4};
+    uint64_t values[2] = {0};
+    CHECK(rl_orbis_write(p + 0x900, attrs, sizeof attrs));
+    CHECK(rl_orbis_write(p + 0x980, values, sizeof values));
+    CHECK_EQ(H3("sceAudioOut2PortSetAttributes", port, p + 0x900, 3), UINT32_C(0x80268001));
+    values[0] = p + 0x1000;
+    values[1] = 65;
+    float mono[256] = {0.5f};
+    CHECK(rl_orbis_write(p + 0x980, values, sizeof values));
+    CHECK(rl_orbis_write(p + 0x1000, mono, sizeof mono));
+    CHECK_EQ(H3("sceAudioOut2PortSetAttributes", port, p + 0x900, 3), 0);
+    CHECK_EQ(H2("sceAudioOut2ContextPush", 0, 1), 0);
+    CHECK_EQ(H1("sceAudioOut2ContextAdvance", 0), 0);
+    CHECK_EQ(g_pcm_frames, 256);
+    CHECK_EQ(g_pcm[0], 5793);
+    CHECK_EQ(g_pcm[1], -5793);
+    for (unsigned i = 2; i < 512; ++i)
+        CHECK_EQ(g_pcm[i], 0);
+    for (unsigned i = 0; i < 36; ++i)
+        CHECK_EQ(H1("sceAudioOut2PortDestroy", port + i), 0);
+    CHECK_EQ(H1("sceAudioOut2PortDestroy", port), UINT32_C(0x80268009));
+    CHECK_EQ(H1("sceAudioOut2UserDestroy", user), 0);
+    CHECK_EQ(H1("sceAudioOut2ContextDestroy", 0), 0);
+    rl_audio_set_backend(NULL);
+    unsetenv("RELIFT_ORBIS_ASSUME");
+}
+
 TEST(orbis_ps5_audio2_assumed_context_attributes_and_speaker_lifecycle)
 {
     uint64_t p;

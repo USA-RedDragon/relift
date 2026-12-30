@@ -228,8 +228,8 @@ uint64_t h_sceAudioOut2PortCreate(rl_orbis_call *k)
     pthread_mutex_lock(&audio2_lock);
     if (k->a[0] || !audio2_frames || !audio2_is_user(user))
         audio2_refuse_locked(k, api, "unsupported context or user handle");
-    if (audio2_measured && object)
-        audio2_refuse_locked(k, api, "object and ambisonic ports are not modeled");
+    if (audio2_measured && object && user != audio2.users[1])
+        audio2_refuse_locked(k, api, "object and ambisonic ports require the measured user selector");
     if (audio2_measured && audio2_peripheral(type))
         audio2_refuse_locked(k, api, "controller speaker, personal audio and vibration ports are not modeled");
     if (audio2.waiting)
