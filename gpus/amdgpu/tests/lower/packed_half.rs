@@ -124,7 +124,7 @@ fn packed_half_pixel_exports() {
                 .into_iter()
                 .flat_map(u32::to_le_bytes)
                 .collect::<Vec<_>>();
-            std::fs::write(file, bytes).unwrap();
+            relift_cache::write_if_changed(&file, &bytes).unwrap();
         }
     }
 }
