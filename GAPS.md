@@ -2171,6 +2171,7 @@ Each of the 229 partial opcodes appears once. The letters list requirements that
 - Sampled VOP1 SDWA (RDNA 2 §§6.2.1, 6.8, 12.8, table 88) uses DWORD FP32 for FRACT, TRUNC, CEIL, RNDNE, FLOOR, EXP, LOG, RCP, RSQ and SQRT; CVT_F32_F16 selects either defined word. ABS precedes NEG at source width. Byte selects, SEXT, partial outputs, DST_U, CLAMP, OMOD and inline half constants remain refused.
 
 - Sampled SDWA output modifiers cover RDNA 2 §12.7 ADD, SUB, SUBREV, MUL, MIN and MAX F32 (3–5, 8, 15–16). Only DWORD operands and destination, no SEXT or unused-bit controls, floating ABS/NEG, IEEE off and no output denormals; CLAMP needs the draw key. Other encodings retain their existing checks.
+- Sampled FP32 OMOD /2 before CLAMP (RDNA 2 §6.2.2): gfx1036 matched exponent decrement with signed underflow and either zero mapped to +0 on 16,777,216 sampled tuples per wave32/64 and DX10_CLAMP setting, FLOAT_MODE 0xc0, IEEE clear. This compares scaling against native unscaled results for SDWA 3–5, 8, 15–16 and VOP3 331, 337, 340, 343, not the underlying arithmetic or every operand combination. PS5 parity is inferred. Applying the same rule to the finished V_MAD_F32 (321) result is inferred, not measured; gfx1036 has no V_MAD_F32. Separate MUL then ADD is only a proxy.
 
 - Sampled entry EXEC saves can retire complete user SGPRs only at a proved projection. A pending load, a mask straddling the primitive input, a clobbered restore, or any surviving scalar use on an arm or latch still stops. Temporary masks cannot take user words.
 

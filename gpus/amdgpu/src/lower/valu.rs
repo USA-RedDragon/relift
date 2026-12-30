@@ -309,9 +309,8 @@ impl Tx {
         self.sel(nonzero, scaled, zero)
     }
 
-    /// RDNA 2 §6.2.2: OMOD precedes CLAMP. The largest value with exponent
-    /// one halves to a tie that rounds to the smallest normal; lower results
-    /// flush to +0. Leave infinity and NaN payloads untouched.
+    /// RDNA 2 §6.2.2: OMOD precedes CLAMP. Sampled gfx1036 halves map
+    /// either zero to +0 but preserve the sign when a normal underflows.
     fn sampled_scale(&mut self, value: u32, mode: u32) -> u32 {
         if mode != 3 {
             let mut scaled = self.flush_bits(value);
@@ -320,17 +319,13 @@ impl Tx {
             }
             return scaled;
         }
-        let mag = self.opk(op::BITWISE_AND, value, 0x7fff_ffff);
-        let finite = self.testk(op::U_LESS_THAN, mag, 0x7f80_0000);
-        let normal = self.testk(op::U_GREATER_THAN, mag, 0x00ff_ffff);
-        let tie = self.testk(op::I_EQUAL, mag, 0x00ff_ffff);
-        let sign = self.opk(op::BITWISE_AND, value, 0x8000_0000);
-        let least = self.opk(op::BITWISE_OR, sign, 0x0080_0000);
-        let zero = self.cu(0);
-        let tiny = self.sel(tie, least, zero);
+        let exponent = self.opk(op::BITWISE_AND, value, 0x7f80_0000);
+        let special = self.testk(op::I_EQUAL, exponent, 0x7f80_0000);
+        let zero = self.testk(op::I_EQUAL, exponent, 0);
         let half = self.opk(op::I_SUB, value, 0x0080_0000);
-        let scaled = self.sel(normal, half, tiny);
-        self.sel(finite, scaled, value)
+        let half = self.flush_bits(half);
+        let half = self.selk_keep(zero, 0, half);
+        self.sel(special, value, half)
     }
 
     fn round_single(&mut self, kind: u32, a: u32) -> u32 {

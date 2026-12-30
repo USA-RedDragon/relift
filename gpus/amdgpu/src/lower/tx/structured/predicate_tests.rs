@@ -573,6 +573,45 @@ fn sampled_unary_reads_only_defined_sources() {
 }
 
 #[test]
+fn sampled_half_scale_edges() {
+    let add = [0x0604_06f9, 0x0606_c602];
+    for (x, expected) in [
+        (0x8080_0000, 0x8000_0000),
+        (0x0080_0000, 0),
+        (0x00ff_ffff, 0),
+        (0x80ff_ffff, 0x8000_0000),
+        (0x0100_0000, 0x0080_0000),
+        (0, 0),
+        (0x8000_0000, 0),
+        (0x7f80_0000, 0x7f80_0000),
+        (0xff80_0000, 0xff80_0000),
+        (0x7f80_0001, 0x7f80_0001),
+        (0xffc0_1234, 0xffc0_1234),
+    ] {
+        for wide in [false, true] {
+            let result = eval_wave(&add, x, 0x8000_0000, wide, 1);
+            assert_eq!(result, expected, "half scale {x:08x} wide={wide}");
+        }
+    }
+    for wide in [false, true] {
+        let mut prefix = PREFIX;
+        let mut tail = TAIL;
+        if !wide {
+            prefix[5] = 0xbe9e037e;
+            prefix[6] = 0xbefe097e;
+            tail[3] = 0xbefe031e;
+        }
+        sample_wave(&[&prefix, &add, &tail], wide).unwrap();
+        for (word, expected) in [(0xd541_0002, 0x8000_0000), (0xd541_8002, 0)] {
+            let mad = [word, 0x1c0a_0702];
+            sample_wave(&[&prefix, &mad, &tail], wide).unwrap();
+            assert_eq!(eval_wave(&mad, 0x8080_0000, 0, wide, 1), expected);
+            assert_eq!(eval_wave(&mad, 0x00ff_ffff, 0, wide, 1), 0);
+        }
+    }
+}
+
+#[test]
 fn sampled_ternary_scale_before_clamp() {
     for (w, z, x, y, expected) in [
         (
@@ -584,6 +623,20 @@ fn sampled_ternary_scale_before_clamp() {
         ),
         (
             0xd541_8002,
+            0x1c0a_0702,
+            0x3e80_0000,
+            0x4080_0000,
+            0x3f20_0000,
+        ),
+        (
+            0xd54b_0002,
+            0x1c0a_0702,
+            0x4000_0000,
+            0x4080_0000,
+            0x40a0_0000,
+        ),
+        (
+            0xd54b_8002,
             0x1c0a_0702,
             0x3e80_0000,
             0x4080_0000,
@@ -611,13 +664,7 @@ fn sampled_ternary_scale_before_clamp() {
             0x3f00_0000,
         ),
         (0xd557_0002, 0x1c0a_0702, 0x0080_0000, 0x4080_0000, 0),
-        (
-            0xd557_0002,
-            0x1c0a_0702,
-            0x00ff_ffff,
-            0x4080_0000,
-            0x0080_0000,
-        ),
+        (0xd557_0002, 0x1c0a_0702, 0x00ff_ffff, 0x4080_0000, 0),
         (0xd557_0002, 0x1c0a_0702, 0x8000_0000, 0x8000_0000, 0),
         (
             0xd557_0002,
