@@ -18,15 +18,26 @@ typedef struct rl_ps_request {
 
 _Static_assert(sizeof(rl_ps_request) == 12 * sizeof(uint32_t), "PS request layout");
 
-/** @brief Host authority for one exact, fixed-offset site. Extent and offset in bytes. */
+/** @brief Producer is an earlier site index plus one, or zero for launch. */
+typedef struct rl_ps_source {
+    uint8_t producer, word;
+} rl_ps_source;
+
+/** @brief Frozen host recipe, never supplied by the request. Source selects a raw
+ * pair (extent in bytes) or a scalar buffer tuple (launch base packs words 0:1,
+ * extent is word 2; word 3 unused). Add delta or launch_delta to the immediate
+ * byte offset. Request offset is the resolved sum. One result per site and epoch.
+ */
 typedef struct rl_ps_site {
     uint64_t base;
-    uint32_t extent, root, version, offset, words;
+    uint32_t extent, root, version, offset, words, launch_delta;
+    rl_ps_source source, delta;
+    bool buffer;
 } rl_ps_site;
 
 typedef struct rl_ps_entry {
     rl_orbis_ps_read_span span;
-    uint64_t token;
+    uint64_t token, va;
     uint32_t site, data[RL_PS_WORD_LIMIT];
 } rl_ps_entry;
 

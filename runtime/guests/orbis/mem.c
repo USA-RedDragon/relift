@@ -2985,8 +2985,7 @@ static bool ps_current_locked(const rl_ps_refill *r, uint8_t **output)
         return false;
     for (unsigned i = 0; i < r->count; ++i) {
         const rl_ps_entry *entry = &r->entries[i];
-        const rl_ps_site *s = &r->sites[entry->site];
-        if (!rl_ps_read_match_locked(s->base + s->offset, entry->span.bytes, entry->token))
+        if (!rl_ps_read_match_locked(entry->va, entry->span.bytes, entry->token))
             return false;
     }
     if (r->color) {
@@ -3001,24 +3000,72 @@ static bool ps_current_locked(const rl_ps_refill *r, uint8_t **output)
     return true;
 }
 
+static const uint32_t *ps_payload(const rl_ps_refill *r, unsigned site, rl_ps_source src, unsigned words)
+{
+    if (!src.producer || src.producer > site)
+        return NULL;
+    for (unsigned i = 0; i < r->count; ++i) {
+        const rl_ps_entry *entry = &r->entries[i];
+        if (entry->site + 1 == src.producer && src.word + words <= entry->span.bytes / 4)
+            return entry->data + src.word;
+    }
+    return NULL;
+}
+
+static const char *ps_resolve(const rl_ps_refill *r, const rl_ps_request *q, unsigned bytes, uint64_t *va)
+{
+    const rl_ps_site *s = &r->sites[q->site];
+    uint64_t base = s->base;
+    uint32_t extent = s->extent, delta = s->launch_delta;
+    if (s->source.producer) {
+        const uint32_t *p = ps_payload(r, q->site, s->source, s->buffer ? 4 : 2);
+        if (!p)
+            return "PS retry dependency";
+        base = ((uint64_t)p[1] << 32) | p[0];
+        if (s->buffer)
+            extent = p[2];
+    }
+    if (s->delta.producer) {
+        const uint32_t *p = ps_payload(r, q->site, s->delta, 1);
+        if (!p)
+            return "PS retry dependency";
+        delta = *p;
+    }
+    const uint64_t limit = UINT64_C(1) << 48;
+    if (s->buffer) {
+        if ((base >> 48) > 1)
+            return "PS read buffer controls";
+        base &= limit - 1;
+    }
+    if (s->offset >= (1u << 20) || ((s->offset | delta) & 3) || delta > INT32_MAX - s->offset)
+        return "PS read offset";
+    uint32_t offset = s->offset + delta;
+    if (q->offset != offset)
+        return "PS retry source mismatch";
+    if (!base || base >= limit || offset >= limit - base || bytes > limit - base - offset)
+        return "PS read wrap";
+    if (offset > extent || bytes > extent - offset)
+        return "PS read bounds";
+    *va = base + offset;
+    if (*va != (((uint64_t)q->hi << 32) | q->lo) || (*va & 3))
+        return "PS retry address";
+    return NULL;
+}
+
 static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
 {
     if (q->site >= r->site_count)
         return "PS retry site";
     const rl_ps_site *s = &r->sites[q->site];
-    if (q->root != s->root || q->version != s->version || q->offset != s->offset)
+    if (q->root != s->root || q->version != s->version)
         return "PS retry source mismatch";
     if (q->words != s->words || !s->words || s->words > RL_PS_WORD_LIMIT || (s->words & (s->words - 1)))
         return "PS retry count";
     unsigned bytes = s->words * 4;
-    const uint64_t limit = UINT64_C(1) << 48;
-    if (!s->base || s->base >= limit || s->offset >= limit - s->base || bytes > limit - s->base - s->offset)
-        return "PS read wrap";
-    if (s->offset > s->extent || bytes > s->extent - s->offset)
-        return "PS read bounds";
-    uint64_t va = s->base + s->offset;
-    if (va != (((uint64_t)q->hi << 32) | q->lo) || (va & 3))
-        return "PS retry address";
+    uint64_t va;
+    const char *reason = ps_resolve(r, q, bytes, &va);
+    if (reason)
+        return reason;
     if (r->repeats >= RL_PS_REPEATS || r->count >= RL_PS_REPEATS ||
         bytes > RL_PS_REPEATS * RL_PS_WORD_LIMIT * 4 - r->bytes)
         return "PS retry limit 32";
@@ -3026,7 +3073,7 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
         if (r->entries[i].site == q->site)
             return "PS retry no progress";
 
-    rl_ps_entry entry = { .site = q->site };
+    rl_ps_entry entry = { .site = q->site, .va = va };
     rl_orbis_ps_read_span *span = &entry.span;
     rl_orbis_direct_result status = rl_orbis_ps_read_span_locked(va, bytes, span);
     if (status == RL_DIRECT_UNMAPPED)
