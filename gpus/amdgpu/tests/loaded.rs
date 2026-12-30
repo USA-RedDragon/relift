@@ -156,3 +156,43 @@ fn ngg_loaded_loops_cross_prior_loop_only_with_frozen_descriptor() {
         assert_eq!(snapshot_sources(&graph(&bad), 8).unwrap_err(), stop);
     }
 }
+
+#[test]
+fn ngg_loaded_loops_price_saved_exec_partitions() {
+    let partition = [
+        0x7e140502, 0x7d84040a, 0xbe90246a, 0xbf800000, 0x8afe6a10, 0xbf89fffa,
+    ];
+    let mut code = partition.to_vec();
+    code.push(0xbf810000);
+    let plan = analyze(&graph(&code)).unwrap();
+    assert_eq!(plan.work(1, 385, &Default::default()), Ok(385));
+    assert!(plan.work(1, 384, &Default::default()).is_err());
+    for (at, word) in [
+        (0, 0x7e140503),
+        (1, 0x7d84040b),
+        (2, 0xbe90240c),
+        (3, 0xbe910380),
+        (3, 0xbeeb0380),
+        (3, 0xbf840001),
+        (4, 0x8afe106a),
+        (5, 0xbf88fffa),
+    ] {
+        let mut bad = code.clone();
+        bad[at] = word;
+        assert!(analyze(&graph(&bad)).is_err(), "{at}");
+    }
+    for at in [0, 1, 2] {
+        let mut gap = code.clone();
+        gap[5] = 0xbf89fff9;
+        gap.insert(at, 0xbe8c0380);
+        assert!(analyze(&graph(&gap)).is_ok());
+        gap[at] = [0xbefe0480, 0xbe8a0380, 0xbeea0380][at];
+        assert!(analyze(&graph(&gap)).is_err());
+    }
+    let mut mixed = CODE.to_vec();
+    mixed.splice(16..16, partition);
+    let plan = analyze(&graph(&mixed)).unwrap();
+    assert_eq!(plan.loops().len(), 2);
+    let slots = [(0, [5; 16])].into();
+    assert_eq!(plan.work(1, 437, &slots), Ok(437));
+}

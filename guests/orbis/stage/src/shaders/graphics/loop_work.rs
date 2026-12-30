@@ -37,6 +37,9 @@ impl fmt::Display for Work {
 
 pub(super) fn bind(graph: &Graph, users: u32) -> Result<Work, &'static str> {
     let (plan, sources) = loaded::snapshot_sources(graph, 8)?;
+    if !plan.partitions().is_empty() {
+        return Err("saved EXEC partitions require lane and repeated read proof");
+    }
     if !(6..=32).contains(&users) {
         return Err("snapshot requires version 2 user roots");
     }

@@ -340,6 +340,17 @@ fn ngg_loaded_loops_require_a_snapshot_budget() {
 }
 
 #[test]
+fn ngg_loaded_loops_hold_partitions_for_lane_proof() {
+    let code = [
+        0x7e140502, 0x7d84040a, 0xbe90246a, 0xbf800000, 0x8afe6a10, 0xbf89fffa, 0xbf810000,
+    ];
+    assert_eq!(
+        ngg_catalog(&code, 8, 128).err().unwrap(),
+        "NGG loop saved EXEC partitions require lane and repeated read proof"
+    );
+}
+
+#[test]
 fn ngg_loaded_loops_bind_frozen_limits_before_lowering() {
     let mut code = [
         0xf4080104, 0xfa000020, 0xbf8c0000, 0xf4200402, 0xfa000010, 0xbf8c0000, 0xbe880380,

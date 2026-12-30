@@ -2,6 +2,7 @@ use super::{Graph, Inst, Region, VCC, WaveSize, induction, regions, scalar_effec
 use crate::cfg::Flow;
 use std::collections::BTreeMap;
 
+mod partition;
 mod snapshot;
 pub use snapshot::snapshot_sources;
 
@@ -15,10 +16,17 @@ pub struct Loop {
 #[derive(Debug)]
 pub struct Plan {
     nodes: u64,
+    partitions: BTreeMap<usize, u64>,
     loops: BTreeMap<usize, Loop>,
 }
 
 impl Plan {
+    /// Straight-line saved-EXEC body lengths by header. Each back edge removes
+    /// at least the first active lane, so Wave64 needs at most 63 extra visits.
+    pub fn partitions(&self) -> &BTreeMap<usize, u64> {
+        &self.partitions
+    }
+
     pub fn loops(&self) -> &BTreeMap<usize, Loop> {
         &self.loops
     }
@@ -35,6 +43,11 @@ impl Plan {
     ) -> Result<u64, &'static str> {
         let stop = "loop draw work exceeds budget";
         let mut nodes = self.nodes;
+        for &body in self.partitions.values() {
+            nodes = nodes
+                .checked_add(body.checked_mul(63).ok_or(stop)?)
+                .ok_or(stop)?;
+        }
         for region in self.loops.values() {
             let bound = snapshots
                 .get(&region.load)
@@ -64,20 +77,29 @@ fn effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
 
 fn structure(graph: &Graph) -> Result<Plan, &'static str> {
     let mut member = vec![false; graph.nodes.len()];
+    let mut partitions = BTreeMap::new();
     let loops = regions(graph, WaveSize::Wave64, effects, |region| {
         for (n, used) in member.iter_mut().enumerate() {
             if region.inside(n) && std::mem::replace(used, true) {
                 return Err("nested loop");
             }
         }
-        region.loaded_loop()
+        if let Some(body) = region.partition()? {
+            partitions.insert(region.header, body);
+            return Ok(None);
+        }
+        region.loaded_loop().map(Some)
     })?;
     if loops.is_empty() {
         return Err("no natural loop");
     }
     Ok(Plan {
         nodes: graph.nodes.len() as u64,
-        loops,
+        loops: loops
+            .into_iter()
+            .filter_map(|(n, r)| r.map(|r| (n, r)))
+            .collect(),
+        partitions,
     })
 }
 
@@ -85,7 +107,12 @@ fn structure(graph: &Graph) -> Result<Plan, &'static str> {
 pub fn analyze(graph: &Graph) -> Result<Plan, &'static str> {
     let plan = structure(graph)?;
     let mut seen = vec![false; graph.nodes.len()];
-    let mut todo: Vec<_> = plan.loops.keys().copied().collect();
+    let mut todo: Vec<_> = plan
+        .loops
+        .keys()
+        .chain(plan.partitions.keys())
+        .copied()
+        .collect();
     while let Some(n) = todo.pop() {
         if !std::mem::replace(&mut seen[n], true) {
             todo.extend(graph.nodes[n].flow.successors());
