@@ -494,6 +494,7 @@ sceVoiceSetThreadsParams	libSceVoice	ps5
 sceVoiceStart	libSceVoice	ps5
 sceVoiceStop	libSceVoice	ps5
 sceVoiceWriteToIPort	libSceVoice	ps5
+sceAgcAcbWaitRegMem	libSceAgc	ps5
 sceAmprAmmCommandBufferAllocatePaForPrt	libSceAmpr	ps5
 sceAmprAmmCommandBufferConstructor	libSceAmpr	ps5
 sceAmprAmmCommandBufferDestructor	libSceAmpr	ps5

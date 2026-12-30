@@ -4494,6 +4494,7 @@ sceAgcAcbEventWriteGetSize	relift
 sceAgcAcbJump	relift
 sceAgcAcbJumpGetSize	relift
 sceAgcAcbRewindGetSize	relift
+sceAgcAcbWaitRegMem	relift
 sceAgcAcbWriteData	relift
 sceAgcAcquireMemSetEngine	relift
 sceAgcAsyncCondExecPatchSetEnd	relift

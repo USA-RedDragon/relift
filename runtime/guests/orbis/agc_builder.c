@@ -862,9 +862,11 @@ static uint64_t measured_reservation(rl_orbis_call *k, const char *name, uint64_
 
 uint64_t h_sceAgcCbNopGetSize(rl_orbis_call *k)
 {
-    uint64_t n = k->a[0];
-    if ((n != 0 && n != 1 && n != 2 && n != 4 && n != 8) || k->a[1] || k->a[2] || k->a[3] || k->a[4] || k->a[5])
-        rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCbNopGetSize", "unmeasured reservation inputs");
+    const char *name = "sceAgcCbNopGetSize";
+    const uint64_t n = k->a[0];
+    if (!(n == 17 && rl_orbis_local_control(name)) &&
+        ((n != 0 && n != 1 && n != 2 && n != 4 && n != 8) || k->a[1] || k->a[2] || k->a[3] || k->a[4] || k->a[5]))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured reservation inputs");
     return 4 * n;
 }
 
@@ -941,14 +943,97 @@ uint64_t h_sceAgcDcbSetUcRegistersIndirectGetSize(rl_orbis_call *k)
 }
 
 
-static uint64_t reserve_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, size_t reserved, const char *name)
+typedef struct {
+    uint64_t start, end, up, down, callback, user;
+    uint32_t held;
+} agc_cursors;
+
+static bool builder_entry(uint64_t addr)
 {
+    return addr && (rl_dispatch_find(addr) || (rl_orbis_staged_image(addr) && rl_orbis_guest_accessible(addr, 1, RL_VM_X)));
+}
+
+static _Noreturn void cursor_stop(const char *name, const char *reason)
+{
+    rl_orbis_stop("orbis-agc", "%s: invalid builder cursor: %s", name, reason);
+}
+
+static bool indirect_offsets(uint64_t table, size_t bytes, unsigned limit)
+{
+    if (!rl_orbis_guest_accessible(table, bytes, RL_VM_R))
+        return false;
+    for (size_t i = 0; i < bytes; i += 8) {
+        uint32_t offset;
+        if (!rl_orbis_read(table + i, &offset, sizeof offset) || offset >= limit)
+            return false;
+    }
+    return true;
+}
+
+static _Thread_local bool growing_builder;
+
+static uint64_t grow_dcb(rl_orbis_call *k, const uint32_t *words, size_t bytes, size_t reserved,
+                         const char *name, uint64_t source, size_t source_bytes, unsigned source_limit)
+{
+    const uint64_t dcb = k->a[0];
+    const size_t span = offsetof(agc_cursors, held) + sizeof(uint32_t);
+    agc_cursors b = { 0 };
+    if (!dcb || dcb > UINT64_MAX - span)
+        cursor_stop(name, "invalid builder span");
+    if (source_bytes && prim_overlap(dcb, span, source, source_bytes))
+        cursor_stop(name, "register table overlaps builder");
+    for (unsigned pass = 0; ; ++pass) {
+        if (!rl_orbis_guest_accessible(dcb, span, RL_VM_R) || !rl_orbis_read(dcb, &b, span))
+            rl_orbis_stop("orbis-agc", "%s: unreadable command buffer builder need=%zu", name, reserved);
+        if (!b.down && b.end)
+            b.down = b.end;
+        const char *bad = !b.start && (b.end || b.up || b.down) ? "null start" :
+                          (b.start | b.end | b.up | b.down) & 3 ? "misaligned builder" :
+                          b.up < b.start ? "backward cursor" : b.down > b.end ? "limit above end" :
+                          b.up > b.down ? "cursor past limit" : NULL;
+        if (bad)
+            cursor_stop(name, bad);
+        if (b.down - b.up >= reserved + (uint64_t)b.held * 4)
+            break;
+        if (pass)
+            cursor_stop(name, "callback returned insufficient space");
+        if (!b.callback)
+            cursor_stop(name, "overflow callback required");
+        if (!builder_entry(b.callback) || b.held > UINT32_MAX - reserved / 4 || growing_builder)
+            cursor_stop(name, "invalid callback, recursion or size overflow");
+        growing_builder = true;
+        uint8_t ok = (uint8_t)rl_orbis_call_guest(k->c, b.callback, dcb, reserved / 4 + b.held, b.user);
+        growing_builder = false;
+        if (rl_orbis_pending(k->c)) {
+            k->leave = true;
+            return 0;
+        }
+        if (!ok)
+            cursor_stop(name, "callback failed");
+    }
+    uint64_t next = b.up + reserved;
+    if (source_bytes && (prim_overlap(b.up, reserved, source, source_bytes) || !indirect_offsets(source, source_bytes, source_limit)))
+        cursor_stop(name, "indirect register table is unavailable after growth");
+    if (prim_overlap(dcb, span, b.up, reserved) || !rl_orbis_guest_accessible(b.up, reserved, RL_VM_W) ||
+        !rl_orbis_guest_accessible(dcb + 16, sizeof next, RL_VM_W) || !rl_orbis_write(b.up, words, bytes) ||
+        !rl_orbis_write(dcb + 16, &next, sizeof next))
+        cursor_stop(name, "command buffer write is unavailable");
+    return b.up;
+}
+
+static uint64_t reserve_dcb_span(rl_orbis_call *k, const uint32_t *words, size_t bytes, size_t reserved,
+                                 const char *name, uint64_t source, size_t source_bytes, unsigned source_limit)
+{
+    const uint64_t dcb = k->a[0];
     uint64_t limits[4];
     if (!dcb || !rl_orbis_guest_accessible(dcb, sizeof limits, RL_VM_R) || !rl_orbis_read(dcb, limits, sizeof limits))
         rl_orbis_stop("orbis-agc", "%s: unreadable command buffer builder", name);
     uint64_t at = limits[2];
-    if (!limits[0] || (at & 3) || at < limits[0] || limits[1] < limits[3] || at > limits[3] || limits[3] - at < reserved)
+    if (!limits[0] || (at & 3) || at < limits[0] || limits[1] < limits[3] || at > limits[3] || limits[3] - at < reserved) {
+        if (rl_orbis_local_control(name))
+            return grow_dcb(k, words, bytes, reserved, name, source, source_bytes, source_limit);
         rl_orbis_stop("orbis-agc", "%s: invalid builder cursor or overflow callback required", name);
+    }
     uint64_t next = at + reserved;
     if (!rl_orbis_guest_accessible(at, bytes, RL_VM_W) || !rl_orbis_guest_accessible(dcb + 16, sizeof next, RL_VM_W) ||
         !rl_orbis_write(at, words, bytes) || !rl_orbis_write(dcb + 16, &next, sizeof next))
@@ -956,9 +1041,14 @@ static uint64_t reserve_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, s
     return at;
 }
 
-static uint64_t append_dcb(uint64_t dcb, const uint32_t *words, size_t bytes, const char *name)
+static uint64_t reserve_dcb(rl_orbis_call *k, const uint32_t *words, size_t bytes, size_t reserved, const char *name)
 {
-    return reserve_dcb(dcb, words, bytes, bytes, name);
+    return reserve_dcb_span(k, words, bytes, reserved, name, 0, 0, 0);
+}
+
+static uint64_t append_dcb(rl_orbis_call *k, const uint32_t *words, size_t bytes, const char *name)
+{
+    return reserve_dcb(k, words, bytes, bytes, name);
 }
 
 /** @brief Both empty probes returned null without advancing the writer.
@@ -990,7 +1080,7 @@ uint64_t h_sceAgcCbSetShRegistersDirect(rl_orbis_call *k)
             while (start < end)
                 words[used++] = pairs[start++][1];
         }
-        return append_dcb(k->a[0], words, used * sizeof words[0], name);
+        return append_dcb(k, words, used * sizeof words[0], name);
     }
     uint64_t writer[4];
     if ((k->a[1] != 0 && k->a[1] != 0x1000) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
@@ -1010,10 +1100,16 @@ uint64_t h_sceAgcDcbSetIndexSize_0600(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbSetIndexSize_0600";
     const uint32_t values[] = { 0x400, 0x441, 0x480 };
-    if (k->a[2] > 2 || k->a[1] != (uint64_t)(k->a[2] == 1) || k->a[3] || k->a[4] || k->a[5])
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured index size or policy tuple");
-    const uint32_t packet[] = { 0xc0017a00, 0x20000243, values[k->a[2]] };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    uint32_t value;
+    if (k->a[2] > 2 || k->a[1] != (uint64_t)(k->a[2] == 1) || k->a[3] || k->a[4] || k->a[5]) {
+        if (!rl_orbis_local_control(name) || k->a[1] > 2 || k->a[2] > 3 || (uint8_t)k->a[3])
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured index size or policy tuple");
+        value = 0x400 | (uint32_t)k->a[1] | ((uint32_t)k->a[2] << 6);
+    } else {
+        value = values[k->a[2]];
+    }
+    const uint32_t packet[] = { 0xc0017a00, 0x20000243, value };
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief obSCEne de5efc40 agc.c:22372-22445 uses the writer, 0 or 4096,
@@ -1053,20 +1149,43 @@ static void agc_local_warn(atomic_bool *logged, const char *name, const char *mo
         rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; %s", name, model);
 }
 
+static bool measured_control(const rl_orbis_call *k, unsigned marker)
+{
+    return (!k->a[1] || k->a[1] == marker) && !(k->a[2] | k->a[3] | k->a[4] | k->a[5]);
+}
+
+static uint64_t append_local_jump(rl_orbis_call *k, const char *name, bool compute)
+{
+    unsigned chain = compute ? 1 : (uint8_t)k->a[1];
+    unsigned policy = (uint8_t)k->a[compute ? 1 : 2];
+    uint64_t target = k->a[compute ? 2 : 3];
+    uint32_t words = (uint32_t)k->a[compute ? 3 : 4];
+    if (chain > 1 || policy > 3 || (target & 3) || target >> 48 || words > 0xfffff ||
+        (words && !target) || target > (UINT64_C(1) << 48) - (uint64_t)words * 4)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid chain, cache policy, target or dword count");
+    uint32_t flags = (compute ? 0x0f800000u : 0x0f200000u) | (chain << 20) | (policy << 28);
+    const uint32_t packet[] = { 0xc0023f00, (uint32_t)target, (uint32_t)(target >> 32), flags | words };
+    return append_dcb(k, packet, sizeof packet, name);
+}
+
 uint64_t h_sceAgcAcbJump(rl_orbis_call *k)
 {
     const char *name = "sceAgcAcbJump";
+    if (!measured_control(k, 4096) && rl_orbis_local_control(name))
+        return append_local_jump(k, name, true);
     control_operand(k, name, 4096);
     const uint32_t packet[] = { 0xc0023f00u, 0, 0, 0x0f900000 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcDcbJump(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbJump";
+    if (!measured_control(k, 4096) && rl_orbis_local_control(name))
+        return append_local_jump(k, name, false);
     control_operand(k, name, 4096);
     const uint32_t packet[] = { 0xc0023f00u, 0, 0, 0x0f200000 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcJumpPatchSetTarget_0300(rl_orbis_call *k)
@@ -1094,33 +1213,67 @@ uint64_t h_sceAgcJumpPatchSetTarget_0300(rl_orbis_call *k)
 uint64_t h_sceAgcDcbCondExec(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbCondExec";
+    if (!measured_control(k, 4096) && rl_orbis_local_control(name)) {
+        uint64_t addr = k->a[1];
+        uint32_t count = (uint32_t)k->a[2];
+        if (!addr || (addr & 3) || addr >> 48 || count > 0x3fff)
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid condition address or count");
+        const uint32_t packet[] = { 0xc0032200u, (uint32_t)addr, (uint32_t)(addr >> 32), 0, count };
+        return append_dcb(k, packet, sizeof packet, name);
+    }
     uint32_t value = control_operand(k, name, 4096);
     const uint32_t packet[] = { 0xc0032200u, value, 0, 0, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcDcbRewind(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbRewind";
-    control_operand(k, name, 4096);
-    const uint32_t packet[] = { 0xc0005900u, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    uint32_t state = 0;
+    if (!measured_control(k, 4096) && rl_orbis_local_control(name)) {
+        if (k->a[1] > 1 && k->a[1] != 4096)
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid rewind state");
+        state = (uint32_t)(k->a[1] & 1) << 31;
+    } else {
+        control_operand(k, name, 4096);
+    }
+    const uint32_t packet[] = { 0xc0005900u, state };
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcDcbSetBaseIndirectArgs(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbSetBaseIndirectArgs";
-    uint32_t value = control_operand(k, name, 1);
-    const uint32_t packet[] = { 0xc0021100u | (value << 1), 1, 0, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    uint64_t base = 0;
+    uint32_t value;
+    if (!measured_control(k, 1) && rl_orbis_local_control(name)) {
+        base = k->a[2];
+        if (k->a[1] > 1 || (base & 7) || base >> 48)
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid shader type or base address");
+        value = (uint32_t)k->a[1];
+    } else {
+        value = control_operand(k, name, 1);
+    }
+    const uint32_t packet[] = { 0xc0021100u | (value << 1), 1, (uint32_t)base, (uint32_t)(base >> 32) };
+    return append_dcb(k, packet, sizeof packet, name);
+}
+
+static bool local_draw(rl_orbis_call *k, const char *name, bool indexed, bool indirect)
+{
+    if (!rl_orbis_local_control(name))
+        return false;
+    uint64_t modifier = k->a[indexed && !indirect ? 3 : 2];
+    uint64_t mask = UINT64_C(0x140000100) | (indirect ? 0 : 3);
+    return !(modifier & ~mask) && ((modifier >> 32) || !(modifier & 0x100)) &&
+           (!indirect || (!(k->a[1] & 3) && k->a[1] <= UINT32_MAX));
 }
 
 uint64_t h_sceAgcDcbDrawIndexIndirect(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDrawIndexIndirect";
-    uint32_t value = control_operand(k, name, 4096);
+    uint32_t value = (!measured_control(k, 4096) && local_draw(k, name, true, true)) ? (uint32_t)k->a[1] : control_operand(k, name, 4096);
     const uint32_t packet[] = { 0xc0032500u, value, 0x280, 0x280, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcDcbDrawIndexIndirectGetSize(rl_orbis_call *k)
@@ -1151,7 +1304,7 @@ uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
         if (why)
             rl_orbis_stop("orbis-agc", "%s: %s", name, why);
         const uint32_t copy[] = { 0xc0055000, 0xe0302000, src, src >> 32, dst, dst >> 32, 0x40000044 };
-        return append_dcb(k->a[0], copy, sizeof copy, name);
+        return append_dcb(k, copy, sizeof copy, name);
     }
     if (nonzero && !(nonzero == 1 && k->a[1] == 0x1000)) {
         char reason[96];
@@ -1167,7 +1320,7 @@ uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
     if (occupied && !(occupied == 1 && stack[1] == UINT64_MAX && !nonzero))
         rl_orbis_stop("orbis-agc", "%s: unverified DMA stack operands; nonzero=%u", name, occupied);
     const uint32_t packet[] = { 0xc0055000u, 0, (uint32_t)stack[1], (uint32_t)(stack[1] >> 32), 0, 0, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcDcbDmaDataGetSize(rl_orbis_call *k)
@@ -1197,12 +1350,13 @@ uint64_t h_sceAgcGetDataPacketPayloadAddress_0090(rl_orbis_call *k)
 uint64_t h_sceAgcCbNop(rl_orbis_call *k)
 {
     const char *name = "sceAgcCbNop";
-    if (k->a[1] > 2)
+    const uint64_t n = k->a[1];
+    if (n > 2 && (n != 17 || !rl_orbis_local_control(name)))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured NOP count");
-    if (!k->a[1])
+    if (!n)
         return 0;
-    uint32_t header = k->a[1] == 1 ? 0xffff1000u : 0xc0001000u;
-    return reserve_dcb(k->a[0], &header, sizeof header, (size_t)k->a[1] * 4, name);
+    const uint32_t header = n == 1 ? 0xffff1000u : 0xc0001000u | ((uint32_t)(n - 2) << 16);
+    return reserve_dcb(k, &header, sizeof header, (size_t)n * 4, name);
 }
 
 /** @brief Appends the observed GFX10 NUM_INSTANCES packet.
@@ -1211,7 +1365,7 @@ uint64_t h_sceAgcCbNop(rl_orbis_call *k)
 uint64_t h_sceAgcDcbSetNumInstances(rl_orbis_call *k)
 {
     uint32_t words[] = { 0xc0002f00u, (uint32_t)k->a[1] };
-    return append_dcb(k->a[0], words, sizeof words, "sceAgcDcbSetNumInstances");
+    return append_dcb(k, words, sizeof words, "sceAgcDcbSetNumInstances");
 }
 
 /** @brief Appends the observed GFX10 INDEX_BASE packet.
@@ -1219,10 +1373,12 @@ uint64_t h_sceAgcDcbSetNumInstances(rl_orbis_call *k)
  */
 uint64_t h_sceAgcDcbSetIndexBuffer(rl_orbis_call *k)
 {
-    if (k->a[1] > UINT32_MAX)
-        rl_orbis_stop("orbis-agc", "sceAgcDcbSetIndexBuffer: unmeasured upper address word");
-    uint32_t words[] = { 0xc0012600u, (uint32_t)k->a[1], 0 };
-    return append_dcb(k->a[0], words, sizeof words, "sceAgcDcbSetIndexBuffer");
+    if (k->a[1] > UINT32_MAX) {
+        if (!rl_orbis_local_control("sceAgcDcbSetIndexBuffer") || k->a[1] >> 48 || (k->a[1] & 1))
+            rl_orbis_stop("orbis-agc", "sceAgcDcbSetIndexBuffer: unmeasured upper address word");
+    }
+    uint32_t words[] = { 0xc0012600u, (uint32_t)k->a[1], (uint32_t)(k->a[1] >> 32) };
+    return append_dcb(k, words, sizeof words, "sceAgcDcbSetIndexBuffer");
 }
 
 /** @brief Appends the observed GFX10 INDEX_BUFFER_SIZE packet.
@@ -1231,7 +1387,7 @@ uint64_t h_sceAgcDcbSetIndexBuffer(rl_orbis_call *k)
 uint64_t h_sceAgcDcbSetIndexCount(rl_orbis_call *k)
 {
     uint32_t words[] = { 0xc0001300u, (uint32_t)k->a[1] };
-    return append_dcb(k->a[0], words, sizeof words, "sceAgcDcbSetIndexCount");
+    return append_dcb(k, words, sizeof words, "sceAgcDcbSetIndexCount");
 }
 
 /** @brief Appends the GFX10 parser-stall packet without interpreting it.
@@ -1240,7 +1396,7 @@ uint64_t h_sceAgcDcbSetIndexCount(rl_orbis_call *k)
 uint64_t h_sceAgcDcbStallCommandBufferParser(rl_orbis_call *k)
 {
     uint32_t words[] = { 0xc0004200u, 0 };
-    return append_dcb(k->a[0], words, sizeof words, "sceAgcDcbStallCommandBufferParser");
+    return append_dcb(k, words, sizeof words, "sceAgcDcbStallCommandBufferParser");
 }
 
 uint64_t h_sceAgcDcbStallCommandBufferParserGetSize(rl_orbis_call *k)
@@ -1255,7 +1411,7 @@ static uint64_t append_packed_register(rl_orbis_call *k, uint32_t header, uint32
     if (offset >= limit)
         rl_orbis_stop("orbis-agc", "%s: unsupported register offset", name);
     uint32_t words[] = { header, offset, (uint32_t)(k->a[1] >> 32) };
-    return append_dcb(k->a[0], words, sizeof words, name);
+    return append_dcb(k, words, sizeof words, name);
 }
 
 /** @brief Writes the observed packed offset/value as SET_CONTEXT_REG.
@@ -1286,9 +1442,11 @@ uint64_t h_sceAgcCbSetShRegisterRangeDirect(rl_orbis_call *k)
     uint32_t words[SH_REGS + 2] = { 0xc0007600u | (count << 16), offset };
     size_t bytes = (size_t)count * sizeof words[0];
     uint64_t src = k->a[2];
+    if (!src && rl_orbis_local_control("AgcReserveShRange"))
+        return append_dcb(k, words, bytes + 2 * sizeof words[0], "sceAgcCbSetShRegisterRangeDirect");
     if (!src || !rl_orbis_guest_accessible(src, bytes, RL_VM_R) || !rl_orbis_read(src, words + 2, bytes))
         rl_orbis_stop("orbis-agc", "sceAgcCbSetShRegisterRangeDirect: unreadable register values");
-    return append_dcb(k->a[0], words, bytes + 2 * sizeof words[0], "sceAgcCbSetShRegisterRangeDirect");
+    return append_dcb(k, words, bytes + 2 * sizeof words[0], "sceAgcCbSetShRegisterRangeDirect");
 }
 
 /** @brief Emits the empty forms from obSCEne de5efc40 agc.c:22425-22432.
@@ -1300,7 +1458,7 @@ static uint64_t append_empty_indirect_regs(rl_orbis_call *k, uint32_t header, co
     if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2])
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect register selector or populated table");
     uint32_t packet[] = { header, (uint32_t)selector, 0, 0x80000000u, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief Kyty 4733b7e1 Graphics.cpp:1874,1899,1924 gives table/count order.
@@ -1310,6 +1468,8 @@ static uint64_t append_empty_indirect_regs(rl_orbis_call *k, uint32_t header, co
 static uint64_t append_indirect_regs(rl_orbis_call *k, uint32_t header, rl_orbis_pm4_space space, const char *name)
 {
     uint64_t dcb = k->a[0], table = k->a[1];
+    if (space == RL_PM4_SH)
+        reject_fetch(table, name);
     uint32_t count = (uint32_t)k->a[2];
     if (!count)
         return append_empty_indirect_regs(k, header, name);
@@ -1322,13 +1482,11 @@ static uint64_t append_indirect_regs(rl_orbis_call *k, uint32_t header, rl_orbis
         prim_overlap(dcb, sizeof builder, table, bytes) || prim_overlap(builder[2], 20, table, bytes) ||
         prim_overlap(dcb, sizeof builder, builder[2], 20))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid or overlapping register table");
-    for (unsigned i = 0; i < count; ++i) {
-        uint32_t offset;
-        if (!rl_orbis_read(table + 8 * i, &offset, sizeof offset) || offset >= rl_orbis_pm4_gfx10.ranges[space].count)
-            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid indirect register offset");
-    }
+    const unsigned limit = rl_orbis_pm4_gfx10.ranges[space].count;
+    if (!indirect_offsets(table, bytes, limit))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid indirect register offset");
     uint32_t packet[] = { header, (uint32_t)table, (uint32_t)(table >> 32), 0x80000000u, count };
-    return append_dcb(dcb, packet, sizeof packet, name);
+    return reserve_dcb_span(k, packet, sizeof packet, sizeof packet, name, table, bytes, limit);
 }
 
 uint64_t h_sceAgcDcbSetCxRegistersIndirect(rl_orbis_call *k)
@@ -1430,7 +1588,41 @@ enum { ACQUIRE_DWORDS = 8 };
 static uint64_t append_acquire(rl_orbis_call *k, uint32_t control, const char *name)
 {
     uint32_t packet[ACQUIRE_DWORDS] = { 0xc0065800u, 0, 0, 0, 0, 0, 0, control };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
+}
+
+static _Noreturn void cache_stop(rl_orbis_call *k, const char *name, uint32_t gcr, bool full, const char *why)
+{
+    char reason[160];
+    snprintf(reason, sizeof reason, "%s GCR=0x%x range=%s", why, gcr, full ? "full" : "finite");
+    rl_orbis_stop_import_args(k->a, "orbis-agc", name, reason);
+}
+
+static uint64_t append_local_acquire(rl_orbis_call *k, uint32_t gcr, uint64_t base, uint64_t size,
+    uint32_t poll, bool dcb, const char *name)
+{
+    const uint64_t limit = UINT64_C(1) << 48;
+    const bool full = !base && !size;
+    const uint32_t engine = dcb ? (uint8_t)k->a[1] : 0, cbdb = dcb ? (uint32_t)k->a[2] : 0;
+    if (engine > 1)
+        cache_stop(k, name, gcr, full, "unsupported engine");
+    if (cbdb & ~0x06007fc0u)
+        cache_stop(k, name, gcr, full, "unsupported CB/DB control");
+    const char *why = rl_orbis_gcr_error(gcr, false, full);
+    if (why)
+        cache_stop(k, name, gcr, full, why);
+    if (poll > (dcb ? 0xfffffu : 0xffffu))
+        cache_stop(k, name, gcr, full, "unsupported poll interval");
+    if (!full && (!base || !size || base >= limit || size >= limit - base))
+        cache_stop(k, name, gcr, full, "unsupported finite memory range");
+    const bool db = (cbdb & 0x04004000u) != 0;
+    const uint64_t first = db ? 1 : base >> 8;
+    const uint64_t blocks = db ? (limit >> 8) - 2 : (size + (base & 0xff) + 0xff) >> 8;
+    if (!full && !db && (blocks >= (limit >> 8) || !rl_orbis_agc_acquire_range(first << 8, blocks << 8)))
+        cache_stop(k, name, gcr, full, "unmapped aligned memory range");
+    const uint32_t packet[ACQUIRE_DWORDS] = { 0xc0065800u, (engine << 31) | cbdb, (uint32_t)blocks, (uint32_t)(blocks >> 32),
+        (uint32_t)first, (uint32_t)(first >> 32), poll >> 4, gcr | ((gcr & 0x4000) << 1) };
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief The observed zero-range ACB barrier, including the GCR selector.
@@ -1442,8 +1634,11 @@ uint64_t h_sceAgcAcbAcquireMem(rl_orbis_call *k)
 {
     const char *name = "sceAgcAcbAcquireMem";
     uint32_t selector = (uint32_t)k->a[1];
-    if ((selector != 0 && selector != 0x1000) || k->a[2] || k->a[3] || (uint32_t)k->a[4])
+    if ((selector != 0 && selector != 0x1000) || k->a[2] || k->a[3] || (uint32_t)k->a[4]) {
+        if (rl_orbis_local_control(name))
+            return append_local_acquire(k, selector, k->a[2], k->a[3], (uint32_t)k->a[4], false, name);
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured cache control, memory range or poll interval");
+    }
     return append_acquire(k, selector, name);
 }
 
@@ -1471,13 +1666,16 @@ uint64_t h_sceAgcDcbAcquireMem(rl_orbis_call *k)
     const bool range = base && size && !((base | size) & 255) && base < limit && size <= limit - base &&
         ((engine == 1 && (action == CB_ACTION_ENA || action == DB_ACTION_ENA) && !gcr) ||
          (!action && ((engine == 1 && gcr == 0x9000) || (engine == 0 && gcr == 0x2d388))));
-    if (poll != 400 || !(full || range))
+    if (poll != 400 || !(full || range)) {
+        if (rl_orbis_local_control(name))
+            return append_local_acquire(k, gcr, base, size, poll, true, name);
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured engine, cache control, memory range or poll interval");
+    }
     const uint64_t page = action == DB_ACTION_ENA ? 1 : base >> 8;
     const uint64_t blocks = action == DB_ACTION_ENA ? UINT64_C(0xfffffffffe) : size >> 8;
     const uint32_t packet[ACQUIRE_DWORDS] = { 0xc0065800u, ((uint32_t)engine << 31) | action,
         (uint32_t)blocks, (uint32_t)(blocks >> 32), (uint32_t)page, (uint32_t)(page >> 32), poll >> 4, gcr };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcAcbAcquireMemGetSize(rl_orbis_call *k)
@@ -1492,6 +1690,29 @@ uint64_t h_sceAgcDcbAcquireMemGetSize(rl_orbis_call *k)
     return ACQUIRE_DWORDS * sizeof(uint32_t);
 }
 
+static uint64_t append_local_release(rl_orbis_call *k, const uint64_t stack[6], const char *name)
+{
+    unsigned event = (uint8_t)k->a[1], gcr = (uint16_t)k->a[2], dst = (uint8_t)k->a[3], policy = (uint8_t)k->a[4];
+    uint64_t addr = k->a[5], data = stack[1];
+    unsigned sel = (uint8_t)stack[0], off = (uint16_t)stack[2], count = (uint16_t)stack[3];
+    unsigned intr = (uint8_t)stack[4], ctx = (uint32_t)stack[5];
+    unsigned index = rl_orbis_gfx10_release_index(event, gcr, sel);
+    const char *why = rl_orbis_gcr_error(gcr, true, true);
+    if (why)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+    gcr |= (gcr & 0x100) << 1;
+    if (!index || dst > 1 || policy > 3)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release event, cache control or destination");
+    if (sel > 3 || off || count > 1 || intr > 3 || ctx || (intr == 1 && sel) || (intr >= 2 && !sel))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release payload or interrupt");
+    if (addr >> 48 || (addr & (sel >= 2 ? 7 : 3)) || (sel && !addr))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid release label address");
+    uint32_t packet[] = { 0xc0064900, (index << 8) | event | (gcr << 12) | (policy << 25),
+        (dst << 16) | (intr << 24) | (sel << 29), (uint32_t)addr, (uint32_t)(addr >> 32),
+        (uint32_t)data, (uint32_t)(data >> 32), ctx };
+    return append_dcb(k, packet, sizeof packet, name);
+}
+
 /** @brief Emits the measured release event without a destination, payload or interrupt.
  * obSCEne de5efc40 report-20261013-172400.log:23924-24022 measures inputs through a11.
  * Direct call sites suggest 32-bit a2 through a4. The observed a5 and a7 span both
@@ -1503,15 +1724,20 @@ uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
     uint64_t extra[6];
     if (!rl_orbis_import_stack_read(k, extra, sizeof extra))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable stack arguments");
-    for (unsigned i = 0; i < sizeof extra / sizeof extra[0]; ++i)
-        if (extra[i])
-            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release payload or interrupt");
+    if (extra[0] | extra[1] | extra[2] | extra[3] | extra[4] | extra[5]) {
+        if (rl_orbis_local_control(name))
+            return append_local_release(k, extra, name);
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release payload or interrupt");
+    }
     uint32_t event = (uint32_t)k->a[1];
     if ((event != 0 && event != 1 && event != 0x2b) ||
-        (uint32_t)k->a[2] || (uint32_t)k->a[3] || (uint32_t)k->a[4] || k->a[5])
+        (uint32_t)k->a[2] || (uint32_t)k->a[3] || (uint32_t)k->a[4] || k->a[5]) {
+        if (rl_orbis_local_control(name))
+            return append_local_release(k, extra, name);
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported release event, cache control or destination");
+    }
     uint32_t packet[8] = { 0xc0064900u, 0x500u | event };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 uint64_t h_sceAgcDcbWaitRegMem(rl_orbis_call *k)
@@ -1542,9 +1768,39 @@ uint64_t h_sceAgcDcbWaitRegMem(rl_orbis_call *k)
     packet[tail++] = 0xc0017904;
     packet[tail++] = 0x342;
     packet[tail++] = 0xc8000000;
-    uint64_t result = append_dcb(k->a[0], packet, tail * sizeof *packet, name);
+    uint64_t result = append_dcb(k, packet, tail * sizeof *packet, name);
     agc_local_warn(&logged, name, "assumed tagged wait; only already-satisfied ordered comparisons run");
     return result;
+}
+
+uint64_t h_sceAgcAcbWaitRegMem(rl_orbis_call *k)
+{
+    const char *name = "sceAgcAcbWaitRegMem";
+    agc_local_require(k, name, "compute compare and mask");
+    uint64_t stack[2];
+    if (!rl_orbis_import_stack_read(k, stack, sizeof stack))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable wait stack");
+    unsigned width = (uint8_t)k->a[1], cmp = (uint8_t)k->a[2], policy = (uint8_t)k->a[3];
+    uint64_t addr = k->a[4], ref = k->a[5], mask = stack[0];
+    if (width > 1 || cmp > 6 || policy > 3 || !addr || (addr >> 48) || (addr & (width ? 7 : 3)))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported wait operation, address or width");
+    uint32_t poll = (uint32_t)stack[1] >> 4;
+    if (poll > UINT16_MAX)
+        poll = UINT16_MAX;
+    uint32_t packet[16] = { 0xc0027900, 0x342, (width ? 0xc8020000u : 0xc8010000u) | (uint32_t)(addr >> 32),
+        (uint32_t)addr, width ? 0xc0079300u : 0xc0053c00u, 0x10u | cmp | (policy << 25),
+        (uint32_t)addr, (uint32_t)(addr >> 32), (uint32_t)ref };
+    unsigned tail = 9;
+    if (width)
+        packet[tail++] = (uint32_t)(ref >> 32);
+    packet[tail++] = (uint32_t)mask;
+    if (width)
+        packet[tail++] = (uint32_t)(mask >> 32);
+    packet[tail++] = poll;
+    packet[tail++] = 0xc0017900;
+    packet[tail++] = 0x342;
+    packet[tail++] = 0xc8000000;
+    return append_dcb(k, packet, tail * sizeof *packet, name);
 }
 
 uint64_t h_sceAgcInit_0090(rl_orbis_call *k)
@@ -1755,7 +2011,7 @@ uint64_t h_sceAgcRewindPatchSetRewindState(rl_orbis_call *k)
 static uint64_t append_event(rl_orbis_call *k, uint32_t event, const char *name)
 {
     uint32_t packet[2] = { 0xc0004600u, event };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief Emits the measured legacy-pipeline event, not other DCB event forms.
@@ -1764,8 +2020,17 @@ static uint64_t append_event(rl_orbis_call *k, uint32_t event, const char *name)
 uint64_t h_sceAgcDcbEventWrite(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbEventWrite";
-    if ((uint32_t)k->a[1] != 0x3e || (uint32_t)k->a[2])
+    if ((uint32_t)k->a[1] != 0x3e || (uint32_t)k->a[2]) {
+        if (!k->a[2] && rl_orbis_local_control(name)) {
+            const uint64_t type = k->a[1];
+            unsigned index = rl_orbis_gfx10_event_index(type);
+            if (index == 4)
+                return append_event(k, 0x400u | (uint32_t)type, name);
+            if (!index && rl_orbis_gfx10_simple_event(type))
+                return append_event(k, (uint32_t)type, name);
+        }
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured event or event control");
+    }
     return append_event(k, 0x3e, name);
 }
 
@@ -1776,8 +2041,16 @@ uint64_t h_sceAgcAcbEventWrite(rl_orbis_call *k)
 {
     const char *name = "sceAgcAcbEventWrite";
     uint32_t selector = (uint32_t)k->a[1];
-    if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2])
+    if ((selector != 0 && selector != 0x1000) || (uint32_t)k->a[2]) {
+        if (!k->a[2] && rl_orbis_local_control(name)) {
+            const uint64_t type = k->a[1];
+            if (type == 7)
+                return append_event(k, 0x407, name);
+            if (!rl_orbis_gfx10_event_index(type) && rl_orbis_gfx10_simple_event(type))
+                return append_event(k, (uint32_t)type, name);
+        }
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured event or event control");
+    }
     return append_event(k, 0, name);
 }
 
@@ -1790,11 +2063,23 @@ uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k)
 static uint64_t append_write_payload(rl_orbis_call *k, uint32_t control, unsigned count, const char *name)
 {
     uint64_t addr = k->a[3];
-    uint32_t packet[6] = { 0xc0023700u + (count << 16), control, (uint32_t)addr, (uint32_t)(addr >> 32) };
+    uint32_t packet[68] = { 0xc0023700u + (count << 16), control, (uint32_t)addr, (uint32_t)(addr >> 32) };
     size_t bytes = count * sizeof packet[0];
     if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], bytes, RL_VM_R) || !rl_orbis_read(k->a[4], packet + 4, bytes))
         rl_orbis_stop("orbis-agc", "%s: unreadable write payload", name);
-    return append_dcb(k->a[0], packet, bytes + 4 * sizeof packet[0], name);
+    return append_dcb(k, packet, bytes + 4 * sizeof packet[0], name);
+}
+
+static uint32_t local_write_control(rl_orbis_call *k, unsigned first, unsigned second, unsigned count,
+                                    const uint64_t flags[2], bool compute, const char *name)
+{
+    const unsigned dst = compute ? first : first >> 1;
+    const unsigned increment = (uint8_t)flags[0], confirm = (uint8_t)flags[1];
+    const uint64_t addr = k->a[3];
+    if ((!compute && (first & 1)) || (dst != 1 && dst != 2 && dst != 5) || second > 3 || increment > 1 ||
+        confirm > 1 || !addr || (addr & 3) || addr >> 48 || !count || count > 64)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured write control or count");
+    return (dst << 8) | (increment << 16) | (confirm << 20) | (second << 25);
 }
 
 uint64_t h_sceAgcAcbWriteData(rl_orbis_call *k)
@@ -1807,7 +2092,8 @@ uint64_t h_sceAgcAcbWriteData(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable write stack");
     if ((uint8_t)k->a[1] != 2 || (uint8_t)k->a[2] || !addr || (addr & 3) || (addr >> 48) ||
         (uint32_t)k->a[5] != 1 || (uint8_t)flags[0] || (uint8_t)flags[1] != 1)
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB write outside the single confirmed label form");
+        return append_write_payload(k, local_write_control(k, (uint8_t)k->a[1], (uint8_t)k->a[2],
+                                                            (uint32_t)k->a[5], flags, true, name), (uint32_t)k->a[5], name);
     uint64_t result = append_write_payload(k, 0x00100200, 1, name);
     agc_local_warn(&logged, name, "assumed ACB write arguments for the single confirmed label packet");
     return result;
@@ -1832,6 +2118,8 @@ uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k)
         control = 0x04021000u;
     else if (!increment && first == 1 && second == 3 && count == 2 && !confirm)
         control = 0x46000000u;
+    else if (rl_orbis_local_control(name))
+        control = local_write_control(k, first, second, count, flags, false, name);
     else
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured write control or count");
     return append_write_payload(k, control, count, name);
@@ -1855,8 +2143,9 @@ uint64_t h_sceAgcDcbWriteDataGetSize(rl_orbis_call *k)
 uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
 {
     uint32_t packet[] = { 0xc0031500u, (uint32_t)k->a[1], (uint32_t)k->a[2], (uint32_t)k->a[3], 0x41 };
-    uint64_t at = append_dcb(k->a[0], packet, sizeof packet, "sceAgcCbDispatch");
-    rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_DIRECT, k->a);
+    uint64_t at = append_dcb(k, packet, sizeof packet, "sceAgcCbDispatch");
+    if (at)
+        rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_DIRECT, k->a);
     return at;
 }
 
@@ -1865,7 +2154,7 @@ uint64_t h_sceAgcCbDispatch(rl_orbis_call *k)
 uint64_t h_sceAgcDcbSetFlip(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbSetFlip";
-    if (k->a[2] > 4 || k->a[3] != 1 || k->a[5])
+    if (k->a[2] > 4 || k->a[3] != 1 || (k->a[5] && (k->a[2] > 1 || !rl_orbis_local_control(name))))
         rl_orbis_stop("orbis-agc", "%s: expected buffer zero through four, mode one and no flags", name);
     uint32_t index = (uint32_t)k->a[2];
     uint32_t seq = rl_orbis_videoout_flip_sequence(k->a[1], index);
@@ -1878,7 +2167,7 @@ uint64_t h_sceAgcDcbSetFlip(rl_orbis_call *k)
         0xc0064900, 0x06200504, 0x42010000, 0x800040a0 + 8 * index, 0xc, 1, 0, 0x08000100 | seq,
         0xc02c1000,
     };
-    return reserve_dcb(k->a[0], words, sizeof words, RL_ORBIS_AGC_FLIP_DWORDS * 4u, name);
+    return reserve_dcb(k, words, sizeof words, RL_ORBIS_AGC_FLIP_DWORDS * 4u, name);
 }
 
 /** @brief obSCEne de5efc40 agc.c:24680, report-20261013-172400:24822-24870.
@@ -1887,10 +2176,10 @@ uint64_t h_sceAgcDcbWaitUntilSafeForRendering(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbWaitUntilSafeForRendering";
     uint32_t words[16];
-    if (k->a[3] || k->a[4] || k->a[5] || !rl_orbis_videoout_primary_open(k->a[1]) ||
+    if (((k->a[3] || k->a[4] || k->a[5]) && !rl_orbis_local_control(name)) || !rl_orbis_videoout_primary_open(k->a[1]) ||
         !rl_orbis_agc_wait_words(k->a[2], words))
         rl_orbis_stop("orbis-agc", "%s: expected a live primary port and measured buffer index", name);
-    return reserve_dcb(k->a[0], words, sizeof words, 128, name);
+    return reserve_dcb(k, words, sizeof words, 128, name);
 }
 
 /** @brief Serializes the two measured DRAW_INDIRECT packets, without submitting them.
@@ -1900,10 +2189,10 @@ uint64_t h_sceAgcDcbDrawIndirect(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDrawIndirect";
     uint64_t offset = k->a[1];
-    if ((offset != 0 && offset != 0x1000) || k->a[2] || k->a[3] || k->a[4] || k->a[5])
+    if (!measured_control(k, 4096) && !local_draw(k, name, false, true))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect draw arguments");
     const uint32_t packet[] = { 0xc0032400u, (uint32_t)offset, 0x280, 0x280, 2 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief Emits the observed six-dword DRAW_INDEX_2 form, without reading the indices.
@@ -1915,10 +2204,11 @@ uint64_t h_sceAgcDcbDrawIndex(rl_orbis_call *k)
     const char *name = "sceAgcDcbDrawIndex";
     uint32_t count = (uint32_t)k->a[1], flags = (uint32_t)k->a[3];
     uint64_t source = k->a[2];
-    if (count != 3 || flags > 2 || !source || source > UINT32_MAX || (source & 3))
+    const bool measured = count == 3 && flags <= 2 && source && source <= UINT32_MAX && !(source & 3);
+    if (!measured && (!local_draw(k, name, true, false) || !count || !source || source >> 48 || (source & 1)))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indexed draw arguments");
-    const uint32_t packet[] = { 0xc0042700u, count, (uint32_t)source, 0, count, 0 };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    const uint32_t packet[] = { 0xc0042700u, count, (uint32_t)source, (uint32_t)(source >> 32), count, 0 };
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief Appends the measured automatic-index draw form.
@@ -1928,10 +2218,10 @@ uint64_t h_sceAgcDcbDrawIndexAuto(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDrawIndexAuto";
     uint32_t initiator = (uint32_t)k->a[2];
-    if (initiator != 2)
+    if (initiator != 2 && !local_draw(k, name, false, false))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured automatic-index draw initiator");
-    uint32_t packet[] = { 0xc0012d00u, (uint32_t)k->a[1], initiator };
-    return append_dcb(k->a[0], packet, sizeof packet, name);
+    uint32_t packet[] = { 0xc0012d00u, (uint32_t)k->a[1], 2 };
+    return append_dcb(k, packet, sizeof packet, name);
 }
 
 /** @brief Appends the measured DCB indirect dispatch using the current SET_BASE.
@@ -1945,8 +2235,9 @@ uint64_t h_sceAgcDcbDispatchIndirect(rl_orbis_call *k)
     if (offset != 0 && offset != 0x1000)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect dispatch offset");
     uint32_t packet[] = { 0xc0011600u, offset, 0x41 };
-    uint64_t at = append_dcb(k->a[0], packet, sizeof packet, name);
-    rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_GFX_INDIRECT, k->a);
+    uint64_t at = append_dcb(k, packet, sizeof packet, name);
+    if (at)
+        rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_GFX_INDIRECT, k->a);
     return at;
 }
 
@@ -1961,7 +2252,8 @@ uint64_t h_sceAgcAcbDispatchIndirect(rl_orbis_call *k)
     if (address & 3)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unaligned indirect dispatch address");
     uint32_t packet[] = { 0xc0021600u, (uint32_t)address, (uint32_t)(address >> 32), 0x41 };
-    uint64_t at = append_dcb(k->a[0], packet, sizeof packet, name);
-    rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_MEC_INDIRECT, k->a);
+    uint64_t at = append_dcb(k, packet, sizeof packet, name);
+    if (at)
+        rl_orbis_wave_replacement(at, RL_ORBIS_WAVE_MEC_INDIRECT, k->a);
     return at;
 }

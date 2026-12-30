@@ -180,3 +180,4 @@ exports	partial	libSceAgc:0fWWK5uG9rQ	Opt-in PM4 packet field patch only; packet
 exports	partial	libSceAgc:MlEw1feXcjg	Opt-in PM4 packet field patch only; packet ABI unmeasured.
 exports	partial	libSceAgc:ziVA3whp3p4	Opt-in PM4 packet field patch only; packet ABI unmeasured.
 exports	partial	libSceAgc:h9z6+0hEydk	Opt-in acknowledgement only; does not wait for GPU or display.
+exports	partial	libSceAgc:htn36gPnBk4	Opt-in ACB memory comparison packet only; stack operands and polling interval are inferred.

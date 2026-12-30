@@ -105,6 +105,7 @@ uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcAcbJump(rl_orbis_call *k);
 uint64_t h_sceAgcAcbJumpGetSize(rl_orbis_call *k);
 uint64_t h_sceAgcAcbRewindGetSize(rl_orbis_call *k);
+uint64_t h_sceAgcAcbWaitRegMem(rl_orbis_call *k);
 uint64_t h_sceAgcAcbWriteData(rl_orbis_call *k);
 uint64_t h_sceAgcAcquireMemSetEngine(rl_orbis_call *k);
 uint64_t h_sceAgcAsyncCondExecPatchSetEnd(rl_orbis_call *k);

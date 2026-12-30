@@ -165,6 +165,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcAcbWaitRegMem",
     "sceAmprAmmCommandBufferAllocatePaForPrt",
     "sceAmprAmmCommandBufferConstructor",
     "sceAmprAmmCommandBufferDestructor",

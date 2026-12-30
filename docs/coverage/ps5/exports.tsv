@@ -169,7 +169,7 @@ libSceAgc:hFQ9pUxoLQ4	Unnamed export hFQ9pUxoLQ4	libSceAgc
 libSceAgc:hL7C0IRpWZI	sceAgcCbQueueEndOfPipeActionGetSize	libSceAgc
 libSceAgc:hXAnLgDHCoI	Unnamed export hXAnLgDHCoI	libSceAgc
 libSceAgc:hcIxS8pmXF4	Unnamed export hcIxS8pmXF4	libSceAgc
-libSceAgc:htn36gPnBk4	Unnamed export htn36gPnBk4	libSceAgc
+libSceAgc:htn36gPnBk4	sceAgcAcbWaitRegMem	libSceAgc
 libSceAgc:hvUfkUIQcOE	sceAgcDcbSetUcRegistersIndirect	libSceAgc
 libSceAgc:i1jyy49AjXU	sceAgcDcbWriteData	libSceAgc
 libSceAgc:idlaArvdXEs	Unnamed export idlaArvdXEs	libSceAgc
