@@ -1294,6 +1294,112 @@ static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
 static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_attachment *a,
                         uint64_t address, uint8_t *target, uint8_t *pixels);
 
+/** @brief Mesa d31140da GFX10_HTILE_SW_PATTERN[4], nibble to byte,
+ * then slice zero and pipe XOR zero. Each entry describes 8x8 pixels. */
+static uint32_t htile_offset(unsigned width, unsigned x, unsigned y)
+{
+    unsigned block = (y / 512) * ((width + 1023) / 1024) + x / 1024;
+    unsigned low = ((x >> 1) & 4) | ((y >> 1) & 8) | ((x >> 2) & 16) | ((y >> 1) & 32) |
+                   ((x >> 1) & 64) | (y & 128);
+    unsigned pipe = (((x ^ y) >> 3) & 3) | (((y >> 3) ^ (x >> 4)) & 4) | (((x >> 2) ^ (y >> 3)) & 8);
+    return block * 32768 + (low | (pipe << 8) | ((x & 256) << 4) | ((y & 256) << 5) | ((x & 512) << 5));
+}
+
+/** @brief Mesa ac_descriptors.h HTILE_Z(S)_CLEAR_REG and PAL c5e80007
+ * Gfx9Htile::GetInitialValue. Only endpoint clears with matching registers. */
+static bool htile_load(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_depth *z,
+                       const uint8_t *keys, uint8_t *depth, uint8_t *stencil)
+{
+    uint32_t clear = rl_orbis_pm4_reg(p, 0xA00B), s = rl_orbis_pm4_reg(p, 0xA00A);
+    uint32_t width = z->image.width, mask = z->htile_zs ? 0xFFFFF00Fu : UINT32_MAX;
+    for (unsigned y = 0; y < z->image.height; y += 8) {
+        for (unsigned x = 0; x < width; x += 8) {
+            uint32_t key;
+            memcpy(&key, keys + htile_offset(width, x, y), 4);
+            uint32_t zm = key & 15, sm = z->htile_zs ? (key >> 8) & 3 : 3;
+            if (zm && zm != 15)
+                return rl_orbis_pm4_fail(p, k, "unsupported HTILE ZMASK=%u", zm);
+            if (sm && sm != 3)
+                return rl_orbis_pm4_fail(p, k, "unsupported HTILE SMEM=%u", sm);
+            if (z->htile_zs && (key & 0xCF0) != 0xF0)
+                return rl_orbis_pm4_fail(p, k, "unsupported HTILE stencil pretest or reserved bits");
+            if (!zm) {
+                if (!p->written[RL_PM4_CONTEXT][0xB] || (clear && clear != 0x3F800000) ||
+                    (key & mask) != (clear ? (z->htile_zs ? 0xFFFC0000u : 0xFFFFFFF0u) : 0))
+                    return rl_orbis_pm4_fail(p, k, "unsupported HTILE depth clear or DB_DEPTH_CLEAR mismatch");
+            } else if ((key & mask) != (z->htile_zs ? 0xFFFFF00Fu : 0xFFFC000Fu)) {
+                return rl_orbis_pm4_fail(p, k, "unsupported HTILE expanded depth range");
+            }
+            if (!sm && (!p->written[RL_PM4_CONTEXT][0xA] || s > 255 || (z->htile_tc && s)))
+                return rl_orbis_pm4_fail(p, k, "unsupported HTILE DB_STENCIL_CLEAR");
+            if (zm && sm)
+                continue;
+            for (unsigned row = 0; row < 8; row++) {
+                size_t pixel = (size_t)(y + row) * width + x;
+                if (!zm)
+                    for (unsigned i = 0; i < 8; i++)
+                        memcpy(depth + 4 * (pixel + i), &clear, 4);
+                if (!sm && z->stencil_test)
+                    memset(stencil + pixel, s, 8);
+            }
+        }
+    }
+    return true;
+}
+
+/** @brief A changed clear tile needs all 64 samples, even outside the
+ * scissor. An unchanged one keeps both its clear key and stale backing. */
+static bool htile_changed(draw_job *j, unsigned width, unsigned x, unsigned y, size_t offset,
+                          unsigned bytes, uint32_t clear)
+{
+    for (unsigned row = 0; row < 8; row++) {
+        size_t at = offset + ((size_t)(y + row) * width + x) * bytes;
+        for (unsigned i = 0; i < 8; i++)
+            if (memcmp(j->after + at + i * bytes, &clear, bytes))
+                return true;
+    }
+    for (unsigned row = 0; row < 8; row++) {
+        size_t at = offset + ((size_t)(y + row) * width + x) * bytes;
+        memcpy(j->after + at, j->before + at, 8 * bytes);
+    }
+    return false;
+}
+
+static void htile_update(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_depth *z, uint8_t *keys)
+{
+    uint32_t width = z->image.width;
+    for (unsigned y = 0; y < z->image.height; y += 8) {
+        for (unsigned x = 0; x < width; x += 8) {
+            uint8_t *entry = keys + htile_offset(width, x, y);
+            uint32_t key;
+            memcpy(&key, entry, 4);
+            if (z->write && !(key & 15) && htile_changed(j, width, x, y, j->depth_offset, 4, rl_orbis_pm4_reg(p, 0xA00B)))
+                key = z->htile_zs ? (key & 0xFF0) | 0xFFFFF00Fu : 0xFFFC000Fu;
+            if (z->stencil_write && !(key & 0x300) && htile_changed(j, width, x, y, j->stencil_offset, 1, rl_orbis_pm4_reg(p, 0xA00A)))
+                key |= 0x300;
+            memcpy(entry, &key, 4);
+        }
+    }
+}
+
+static bool htile_publish(rl_orbis_pm4 *p, const rl_orbis_attachment *meta, const uint8_t *keys)
+{
+    const uint8_t *before = keys + meta->pitch;
+    for (uint32_t at = 0; at < meta->pitch;) {
+        if (!memcmp(before + at, keys + at, 4)) {
+            at += 4;
+            continue;
+        }
+        uint32_t start = at;
+        do {
+            at += 4;
+        } while (at % 4096 && memcmp(before + at, keys + at, 4));
+        if (!p->write(meta->address + start, keys + start, at - start))
+            return false;
+    }
+    return true;
+}
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -1355,6 +1461,10 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     memcpy(j->staging.map, j->before, bytes);
+    if (d->depth.htile.pitch && !htile_load(p, k, &d->depth, j->dcc + d->color[0].dcc_bytes,
+                                           (uint8_t *)j->staging.map + j->depth_offset,
+                                           (uint8_t *)j->staging.map + j->stencil_offset))
+        return false;
     if (j->colors && d->color[0].format == RL_ORBIS_A8) {
         const rl_orbis_attachment *a = &d->color[0].image;
         uint8_t *rgba = j->staging.map;
@@ -1381,7 +1491,8 @@ static bool overlaps(const rl_orbis_attachment *a, const rl_orbis_attachment *b)
 
 static bool overlaps_depth(const rl_orbis_attachment *a, const rl_orbis_depth *z)
 {
-    return (z->test && overlaps(a, &z->image)) || (z->stencil_test && overlaps(a, &z->stencil));
+    return (z->test && overlaps(a, &z->image)) || (z->stencil_test && overlaps(a, &z->stencil)) ||
+           (z->htile.pitch && overlaps(a, &z->htile));
 }
 
 /** @brief Mesa Gfx10Lib::HwlComputeSurfaceInfoTiled and Lib::GetMipTailDim,
@@ -3847,9 +3958,39 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     if (metadata && (colors != 1 || a->bytes_per_pixel != 4 || a->mode != RL_ORBIS_64KB_R_X ||
                      metadata != rl_orbis_gfx10_dcc_bytes(a->width, a->height)))
         return rl_orbis_pm4_fail(p, k, "invalid target DCC layout");
-    draw_job *j = calloc(1, sizeof *j + metadata);
+    const rl_orbis_attachment *ht = &d->depth.htile;
+    if (ht->pitch) {
+        if (!d->depth.test || z->mode != RL_ORBIS_64KB_Z_X || z->bytes_per_pixel != 4 ||
+            !z->width || !z->height || z->width > 16384 || z->height > 16384 || ((z->width | z->height) & 7) ||
+            ht->pitch != ((z->width + 1023) / 1024) * ((z->height + 511) / 512) * 32768 ||
+            (d->depth.stencil_test && !d->depth.htile_zs))
+            return rl_orbis_pm4_fail(p, k, "invalid HTILE layout");
+        if (overlaps(ht, z) || (d->depth.stencil_test && overlaps(ht, &d->depth.stencil)))
+            return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps depth or stencil");
+        for (unsigned i = 0; i < colors; i++)
+            if (overlaps(ht, &d->color[i].image))
+                return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps color");
+        for (unsigned i = 0; i < textures; i++) {
+            const rl_orbis_texture *sample = &pair->texture[i];
+            if (sample->mip_levels > RL_ORBIS_MAX_MIPS || overlaps(ht, &sample->image))
+                return rl_orbis_pm4_fail(p, k, "invalid HTILE texture span or overlap");
+            for (unsigned level = 1; level < sample->mip_levels; level++)
+                if (overlaps(ht, &sample->extra_mips[level - 1]))
+                    return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps texture mip");
+        }
+    }
+    draw_job *j = calloc(1, sizeof *j + metadata + 2 * ht->pitch);
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
+    uint8_t *keys = j->dcc + metadata;
+    for (unsigned off = 0; off < ht->pitch; off += 4096) {
+        if (!p->read(ht->address + off, keys + off, 4096)) {
+            free(j);
+            return rl_orbis_pm4_fail(p, k, "HTILE metadata unreadable");
+        }
+    }
+    if (ht->pitch)
+        memcpy(keys + ht->pitch, keys, ht->pitch);
     if (metadata && !dcc_state(p, k, d, pair, textures, j->dcc)) {
         free(j);
         return false;
@@ -3985,6 +4126,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     reason = "DCC metadata write failed";
                     ok = dcc_publish(p, &d->color[0], j->dcc);
                 }
+                if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write))
+                    htile_update(j, p, &d->depth, keys);
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
                     ok = transfer(p, z, j->before + j->depth_offset, j->after + j->depth_offset, 0, 0);
@@ -3992,6 +4135,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 if (ok && d->depth.stencil_write) {
                     reason = "guest stencil target write failed";
                     ok = transfer(p, &d->depth.stencil, j->before + j->stencil_offset, j->after + j->stencil_offset, 0, 0);
+                }
+                if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write)) {
+                    reason = "HTILE metadata write failed";
+                    ok = htile_publish(p, ht, keys);
                 }
             }
         }

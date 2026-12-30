@@ -2037,6 +2037,138 @@ static void window_draws(rl_orbis_pm4_callbacks cb, const uint32_t *words, size_
     free(saved);
 }
 
+static bool htile_write(uint64_t addr, const void *src, size_t n)
+{
+    if (addr < 0x40000)
+        return write_mem(addr, src, n);
+    if (addr >= 0x48000 || n > 0x48000 - addr || ((addr | n) & 3))
+        return false;
+    for (size_t i = 0; i < n; i += 4) {
+        uint32_t old, key;
+        if (!read_mem(addr + i, &old, 4))
+            return false;
+        memcpy(&key, (const uint8_t *)src + i, 4);
+        if (key == old || ((key & 15) && g_mem[16384] != 0x3F800000))
+            return false;
+    }
+    memcpy((uint8_t *)g_mem + (addr - BASE), src, n);
+    return true;
+}
+
+static void htile_draws(rl_orbis_pm4_callbacks cb, const uint32_t *setup, unsigned count, const uint32_t *reference)
+{
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = htile_write;
+    memcpy(g_mem, setup, count * 4);
+    CHECK(rl_orbis_pm4_run(p, BASE, count - 3));
+    uint32_t packet[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 0x16,
+        hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x10, 0xAF800183, 0x20000000, 0x200, 0x300, 0x200, 0x300,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 0x10B, 0x30, 0x01FFFFA5,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x2AF, 0x40002,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 5, 0x400,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 7, 0x000F000F,
+        hdr(RL_PM4_SET_CONTEXT_REG, 3), 10, 0x35, 0x3F800000,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    const unsigned offsets[] = { 0, 65, 64, 1 };
+    uint32_t *keys = g_mem + 49152;
+    uint8_t *s8 = (uint8_t *)(g_mem + 32768);
+    for (unsigned trial = 0; trial < 6; trial++) {
+        bool stencil = trial >= 3, read_only = trial == 2;
+        memcpy(g_mem, packet, sizeof packet);
+        if (stencil) {
+            g_mem[2] = 0x717;
+            g_mem[6] = 0x08000181;
+        }
+        if (read_only || trial == 5)
+            g_mem[2] &= ~4u;
+        memset(g_mem + 1024, 0, 4096);
+        for (unsigned i = 0; i < 16384; i++)
+            g_mem[16384 + i] = 0x3E800000;
+        memset(s8, 0xEA, 65536);
+        memset(keys, 0x99, 32768);
+        for (unsigned i = 0; i < 4; i++) {
+            bool raw = (trial == 1 && i == 1) || (trial == 4 && i == 2);
+            keys[offsets[i]] = stencil ? (raw ? 0xFFFFF3FF : 0xFFFC00F0) : (raw ? 0xFFFC000F : 0xFFFFFFF0);
+        }
+        bool ok = rl_orbis_pm4_run(p, BASE, sizeof packet / 4);
+        if (!ok)
+            fprintf(stderr, "HTILE trial %u: %s\n", trial, p->error);
+        CHECK(ok);
+        for (unsigned y = 0; y < 16; y++) {
+            for (unsigned x = 0; x < 16; x++) {
+                unsigned tile = (x / 8) + 2 * (y / 8);
+                bool raw = (trial == 1 && tile == 1) || (trial == 4 && tile == 2);
+                bool pass = !raw && x >= 2 && x < 14 && y >= 3 && y < 13;
+                uint64_t z, s;
+                CHECK(rl_orbis_gfx10_offset(24, 4, 128, x, y, 0, &z));
+                CHECK(rl_orbis_gfx10_offset(24, 1, 256, x, y, 0, &s));
+                CHECK_EQ(g_mem[1024 + y * 64 + x], pass ? reference[y * 64 + x] : 0);
+                CHECK_EQ(g_mem[16384 + z / 4], raw || read_only || trial == 5 ? 0x3E800000 : pass ? 0x3F000000 : 0x3F800000);
+                CHECK_EQ(s8[s], !stencil || raw ? 0xEA : pass ? 0xA5 : 0x35);
+                CHECK_EQ(keys[offsets[tile]], read_only ? 0xFFFFFFF0 : trial == 5 ? 0xFFFC03F0 : stencil ? 0xFFFFF3FF : 0xFFFC000F);
+            }
+        }
+        for (unsigned i = 2; i < 8192; i++)
+            if (i != 64 && i != 65)
+                CHECK_EQ(keys[i], 0x99999999);
+    }
+    memcpy(g_mem, packet, sizeof packet);
+    for (unsigned i = 0; i < 4; i++)
+        keys[offsets[i]] = 0xFFFC000F;
+    g_mem[2] = 0x76;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(keys[offsets[i]], 0xFFFC000F);
+    for (unsigned y = 0; y < 16; y++) {
+        for (unsigned x = 0; x < 16; x++) {
+            uint64_t z;
+            CHECK(rl_orbis_gfx10_offset(24, 4, 128, x, y, 0, &z));
+            bool pass = x >= 2 && x < 14 && y >= 3 && y < 13;
+            CHECK_EQ(g_mem[16384 + z / 4], pass ? 0x3F000000 : 0x3E800000);
+        }
+    }
+    g_mem[2] = 0x16;
+    g_mem[5] = 0xA2800983;
+    g_mem[27] = 0;
+    for (unsigned i = 0; i < 4; i++)
+        keys[offsets[i]] = 0;
+    memset(g_mem + 1024, 0, 4096);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(keys[offsets[i]], 0);
+    g_mem[27] = 0x3F800000;
+    g_mem[5] = packet[5];
+    g_mem[2] = 0x717;
+    g_mem[6] = 0x08000181;
+    for (unsigned i = 0; i < 4; i++)
+        keys[offsets[i]] = 0xFFFC00F0;
+    keys[1] = 0xFFFC00F3;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    CHECK(strstr(p->error, "HTILE ZMASK"));
+    keys[1] = 0xFFFC01F0;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    CHECK(strstr(p->error, "HTILE SMEM"));
+    keys[1] = 0xFFFC03FF;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    CHECK(strstr(p->error, "HTILE expanded depth range"));
+    keys[1] = 0xF0;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    CHECK(strstr(p->error, "HTILE depth clear"));
+    g_mem[20] = 0x600;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    CHECK(strstr(p->error, "HTILE metadata unreadable"));
+    g_mem[20] = 0x200;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof packet / 4));
+    CHECK(strstr(p->error, "HTILE metadata overlaps"));
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(g_mem[1024 + i], 0);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_vulkan_scissored_draw)
 {
 static const uint32_t fullscreen[] = {
@@ -2130,6 +2262,7 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    htile_draws(cb, words, sizeof words / 4, reference);
     window_draws(cb, words, sizeof words / 4, reference);
     const char *index_env = getenv("RELIFT_ORBIS_ASSUME");
     char *index_saved = index_env ? strdup(index_env) : NULL;

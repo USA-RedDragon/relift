@@ -944,6 +944,37 @@ static bool stencil_writes(rl_orbis_stencil_face f)
     return f.write_mask && (f.fail || f.pass || f.zfail);
 }
 
+/** @brief Mesa d31140da gfx103.json, ac_descriptors.c and GFX10 AddrLib:
+ * Navi1x 16 pipes, one sample, 32 KiB pipe-aligned metadata blocks. */
+static void depth_metadata(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_depth *z)
+{
+    uint32_t surface = rl_orbis_pm4_reg(p, 0xA2AF), stencil = rl_orbis_pm4_reg(p, 0xA011);
+    uint32_t info = rl_orbis_pm4_reg(p, 0xA010), planes = (info >> 23) & 15;
+    if (surface != 0x40002)
+        rl_orbis_pm4_fail(p, k, "unsupported DB_HTILE_SURFACE requires PIPE_ALIGNED FULL_CACHE without VRS");
+    if (rl_orbis_pm4_reg(p, 0xA003) || rl_orbis_pm4_reg(p, 0xA004))
+        rl_orbis_pm4_fail(p, k, "unsupported HTILE DB_RENDER_OVERRIDE");
+    z->htile_tc = (info & (1u << 11)) != 0;
+    if (planes != (z->htile_tc ? 5u : (info & (1u << 27)) ? 15u : 0u))
+        rl_orbis_pm4_fail(p, k, "unsupported HTILE DECOMPRESS_ON_N_ZPLANES");
+    z->htile_zs = !(stencil & (1u << 29));
+    if (!p->written[RL_PM4_CONTEXT][0x11] ||
+        (z->htile_zs ? ((stencil & ~0x08000800u) != 0x181 || !z->zrange_precision ||
+                        ((stencil ^ info) & 0x800)) :
+                       (z->stencil_test || (stencil != 0x20000000 && stencil != 0x20000180))))
+        rl_orbis_pm4_fail(p, k, "unsupported HTILE DB_STENCIL_INFO or ZRANGE_PRECISION");
+    if (z->image.pipe_bank_xor || (z->stencil_test && z->stencil.pipe_bank_xor))
+        rl_orbis_pm4_fail(p, k, "unsupported HTILE pipe/bank XOR");
+    if ((z->image.width | z->image.height) & 7)
+        rl_orbis_pm4_fail(p, k, "unsupported HTILE partial edge block");
+    uint32_t lo = rl_orbis_pm4_reg(p, 0xA005), hi = rl_orbis_pm4_reg(p, 0xA01E);
+    uint64_t base = ((uint64_t)hi << 40) | ((uint64_t)lo << 8);
+    uint32_t bytes = ((z->image.width + 1023) / 1024) * ((z->image.height + 511) / 512) * 32768;
+    if (hi > 255 || !base || (base & 32767) || base > (UINT64_C(1) << 48) - bytes)
+        rl_orbis_pm4_fail(p, k, "invalid DB_HTILE_DATA_BASE or metadata span");
+    z->htile = (rl_orbis_attachment){ .address = base, .pitch = bytes, .storage_rows = 1 };
+}
+
 static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     uint32_t cb = rl_orbis_pm4_reg(p, 0xA202), mask = rl_orbis_pm4_reg(p, 0xA08E);
@@ -990,7 +1021,8 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     if (!(ctrl & 2))
         return;
     uint32_t info = rl_orbis_pm4_reg(p, 0xA010), size = rl_orbis_pm4_reg(p, 0xA007);
-    if (info & (1u << 29)) {
+    bool htile = (info & (1u << 29)) != 0;
+    if (htile && (info & ~0xAF800800u) != 0x183) {
         uint32_t view = rl_orbis_pm4_reg(p, 0xA002), last = ((view >> 13) & 2047) | ((view >> 30) << 11);
         rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.TILE_SURFACE_ENABLE (HTILE) layout=%u format=%u samples=%u layers=%u..%u mip=%u max_mip=%u",
                           (info >> 4) & 31, info & 3, 1u << ((info >> 2) & 3), view & 8191, last, (view >> 26) & 15, (info >> 16) & 15);
@@ -1001,6 +1033,8 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     if (mode && mode != RL_ORBIS_64KB_Z_X)
         rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO.SW_MODE");
     d->depth.zrange_precision = (info >> 31) != 0;
+    if (htile)
+        info &= ~0x2F800800u;
     info &= ~0x800001F0u;
     if (info != 1 && info != 3)
         rl_orbis_pm4_fail(p, k, "unsupported DB_Z_INFO format or control %#x", info);
@@ -1032,7 +1066,7 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     d->depth.image.address += stride * first;
     d->depth.extra_layers = last - first;
     if (ctrl & 1) {
-        if (info != 3 || mode != RL_ORBIS_64KB_Z_X || rl_orbis_pm4_reg(p, 0xA011) != 0x181)
+        if (info != 3 || mode != RL_ORBIS_64KB_Z_X || (!htile && rl_orbis_pm4_reg(p, 0xA011) != 0x181))
             rl_orbis_pm4_fail(p, k, "STENCIL_ENABLE requires D32 Z_X and DB_STENCIL_INFO S8 Z_X");
         d->depth.stencil_test = true;
         d->depth.front = stencil_face(p, k, ctrl, false);
@@ -1046,6 +1080,8 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
             rl_orbis_pm4_fail(p, k, "separate DB_STENCIL_WRITE_BASE unsupported");
         surface(p, k, &d->depth.stencil, lo, hi, d->depth.image.width, d->depth.image.height, 1, mode);
     }
+    if (htile)
+        depth_metadata(p, k, &d->depth);
 }
 
 /** @brief Mesa gfx10.json VGT_DI_PRIM_TYPE and VGT_INDEX_TYPE_MODE.
