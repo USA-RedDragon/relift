@@ -692,3 +692,29 @@ fn end_and_no_ops() {
     assert_eq!(w.s[0], 3);
     assert_eq!(w.fault, relift_gpu_amdgpu::lower::fault::RAN_OFF);
 }
+
+#[test]
+fn checked_vote_scc_matches_both_halves() {
+    for (op, and_not) in [(15, false), (21, true)] {
+        for vcc in [0u64, u64::MAX, 1, 1 << 63, !(1 << 63)] {
+            let value = if and_not { !vcc } else { vcc };
+            let wave = scalar(
+                &[sop2(op, 6, EXEC_LO, VCC_LO)],
+                &[
+                    (EXEC_LO, u32::MAX),
+                    (EXEC_HI, u32::MAX),
+                    (VCC_LO, vcc as u32),
+                    (VCC_HI, (vcc >> 32) as u32),
+                ],
+                value == 0,
+            );
+            assert_eq!(wave.fault, 0);
+            assert_eq!((wave.s[6], wave.s[7]), split(value));
+            assert_eq!(wave.scc, value != 0);
+            if vcc != 0 && vcc != u64::MAX {
+                let absent = value.trailing_ones();
+                assert_ne!(wave.scc, value & (1 << absent) != 0);
+            }
+        }
+    }
+}

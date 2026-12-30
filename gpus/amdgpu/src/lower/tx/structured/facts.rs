@@ -3,6 +3,7 @@ use crate::Inst;
 use crate::regions::Plan;
 use std::collections::BTreeSet;
 
+pub(super) mod branch;
 mod depth;
 use depth::Depth;
 mod sdwa;
@@ -20,8 +21,9 @@ pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
         if i.encoding().name.contains("DPP") || name.starts_with("IMAGE_") {
             return Err(stop("image or derivative control unproved"));
         }
-        if matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64")
-            || !checked && name == "EXP" && i.field("TGT") == Some(9)
+        if !checked
+            && (matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64")
+                || name == "EXP" && i.field("TGT") == Some(9))
         {
             return Err(stop("discard coverage unproved"));
         }
@@ -35,6 +37,7 @@ struct Facts {
     pending: u128,
     vm: super::waits::Vm,
     masks: u128,
+    votes: branch::Votes,
     coverage: u128,
     vector: [bool; 256],
     addr: u32,
@@ -63,6 +66,7 @@ impl Facts {
         self.vm.join(other.vm);
         self.scalar &= other.scalar;
         self.masks &= other.masks;
+        self.votes.meet(other.votes);
         self.coverage &= other.coverage;
         self.scc &= other.scc;
         self.full &= other.full;
@@ -730,11 +734,13 @@ fn prove_inner(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    retirement(
-        graph,
-        plan,
-        coverage.and_then(|c| c.retirement).map(|r| r.exit),
-    )?;
+    if !checked {
+        retirement(
+            graph,
+            plan,
+            coverage.and_then(|c| c.retirement).map(|r| r.exit),
+        )?;
+    }
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;
@@ -753,6 +759,7 @@ fn prove_inner(
         pending: 0,
         vm: super::waits::Vm::EMPTY,
         masks: 0,
+        votes: branch::Votes::ENTRY,
         coverage: 0,
         vector,
         addr: options.ps_input_addr,
@@ -804,13 +811,17 @@ fn prove_inner(
             }
             state.scc &= !step.changes_scc;
         } else {
-            state.step(
-                &node.inst,
-                options,
-                frozen,
-                coverage.is_some_and(|c| c.projected(n)),
-                checked,
-            )?;
+            if checked {
+                state.checked_step(graph, n, options)?;
+            } else {
+                state.step(
+                    &node.inst,
+                    options,
+                    frozen,
+                    coverage.is_some_and(|c| c.projected(n)),
+                    false,
+                )?;
+            }
             if node.inst.name() == "EXP" && node.inst.field("TGT") == Some(8) {
                 unit_samples |= state.depth[(node.inst.raw[1] & 255) as usize] == Depth::Sample;
             }

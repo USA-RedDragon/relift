@@ -63,7 +63,7 @@ pub(super) fn writes(i: &Inst, op: Effect, wide: bool) -> Res<u128> {
         return Err(stop("checked EXEC width"));
     }
     match op {
-        Effect::Save(d) if d < 106 && width.valid(d) => Ok(width.bits << d),
+        Effect::Save(d) if width.valid(d) => Ok(width.bits << d),
         Effect::Save(_) => Err(stop("checked EXEC destination")),
         Effect::Restore(s) if s >= 106 || !width.valid(s) => Err(stop("checked EXEC source")),
         _ => Ok(0),
@@ -80,6 +80,7 @@ pub(in super::super) fn project(t: &mut Tx, i: &Inst) -> bool {
     if matches!(op, Effect::Whole) {
         let live = t.m.c_bool(true);
         t.set_scc(live);
+        return true;
     }
-    true
+    matches!(op, Effect::Identity)
 }

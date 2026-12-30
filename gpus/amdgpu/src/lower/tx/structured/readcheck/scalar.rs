@@ -1,7 +1,7 @@
 use super::{Res, stop};
 use crate::Inst;
 
-pub(super) fn writes(i: &Inst) -> Res<u128> {
+pub(in super::super) fn writes(i: &Inst) -> Res<u128> {
     let refusal = || stop(&format!("checked scalar operands {}", i.name()));
     let data = super::super::scalar::decode(i).ok_or_else(refusal)?;
     if data.writes >> 106 != 0

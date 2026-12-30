@@ -6,7 +6,7 @@ use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
 pub(super) mod coverage;
 pub(super) mod export;
-mod scalar;
+pub(super) mod scalar;
 
 /// In program order, not visit order. Root names the low USER_SGPR of
 /// the sole immutable, aligned, 48-bit pointer. Offset is in bytes.
@@ -68,6 +68,9 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
                 | "S_ENDPGM" | "S_INST_PREFETCH" => (),
                 _ if let Some(op) = coverage::effect(i) => {
                     written |= coverage::writes(i, op, options.wave64)?;
+                }
+                _ if let Some(bits) = super::facts::branch::writes(&graph, n, options.wave64)? => {
+                    written |= bits;
                 }
                 name if name.starts_with("S_") => written |= scalar::writes(i)?,
                 "EXP" => (),
