@@ -136,7 +136,8 @@ pub fn lower_pixel_images_with_discard(
 }
 
 /// Returns the unconditional sample indices to keep, in binding order.
-/// Legacy recipes keep their original layout and exact module bytes.
+/// The final flags report discard and the draw-time UNORM requirement
+/// for a depth value derived from a texel. Legacy layouts and bytes are unchanged.
 /// For marked images or samplers the caller proves all eight or four draw-uniform words
 /// and supplies bit 31 plus the sample instruction index instead of an offset.
 /// Unlike a frozen span this key never aliases another instruction or a fetch.
@@ -145,7 +146,7 @@ pub fn lower_pixel_material(
     options: &Options,
     loads: &[FrozenLoad],
     samples: &[[u32; 2]],
-) -> Res<(Vec<u32>, Vec<usize>, bool)> {
+) -> Res<(Vec<u32>, Vec<usize>, bool, bool)> {
     if SampledInputs::center_xy(options.ps_input_addr)
         && options.ps_input_addr & 0x400 != 0
         && options.ps_live_inputs.is_none()
@@ -157,13 +158,14 @@ pub fn lower_pixel_material(
         }
     }
     let mut slots = Vec::new();
+    let mut unit_samples = false;
     let (spv, discard) = lower_with_slots(
         words,
         options,
         Route::Images(loads, samples),
-        Some(&mut slots),
+        Some((&mut slots, &mut unit_samples)),
     )?;
-    Ok((spv, slots, discard))
+    Ok((spv, slots, discard, unit_samples))
 }
 
 enum Route<'a> {
@@ -181,7 +183,7 @@ fn lower_with_slots(
     words: &[u32],
     options: &Options,
     route: Route<'_>,
-    selected: Option<&mut Vec<usize>>,
+    selected: Option<(&mut Vec<usize>, &mut bool)>,
 ) -> Res<(Vec<u32>, bool)> {
     if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
         return Err(stop("requires a pixel graphics launch"));
@@ -331,7 +333,7 @@ fn lower_with_slots(
     if visits.into_iter().fold(0u64, u64::saturating_add) > 65536 {
         return Err(stop("budget exceeded"));
     }
-    facts::prove(
+    let unit_samples = facts::prove(
         &graph,
         &plan,
         options,
@@ -339,6 +341,9 @@ fn lower_with_slots(
         matches!(route, Route::Sdwa),
         coverage.as_ref(),
     )?;
+    if unit_samples && selected.is_none() {
+        return Err(stop("sampled MRTZ needs a draw-time UNORM guard"));
+    }
     let mut t = Tx::new(options);
     t.projected_masks = true;
     t.combined_sampler = sampled;
@@ -348,7 +353,8 @@ fn lower_with_slots(
     {
         let words = last.offset + last.words;
         if let Route::Images(_, samples) = route {
-            if let Some(slots) = selected {
+            if let Some((slots, unit)) = selected {
+                *unit = unit_samples;
                 if samples.len() > 32 || words > crate::lower::MAX_SNAPSHOT_WORDS {
                     bindings.compact(&graph, samples, slots)?;
                 } else {

@@ -3,6 +3,8 @@ use crate::Inst;
 use crate::regions::Plan;
 use std::collections::BTreeSet;
 
+mod depth;
+use depth::Depth;
 mod sdwa;
 
 pub(super) fn screen(graph: &Graph) -> Res<()> {
@@ -37,6 +39,7 @@ struct Facts {
     vector: [bool; 256],
     addr: u32,
     packed: [bool; 256],
+    depth: [Depth; 256],
     first: [Option<(u16, u8)>; 256],
     halves: [u8; 256],
     center: Option<[bool; 2]>,
@@ -75,6 +78,9 @@ impl Facts {
         }
         for (a, b) in self.vector.iter_mut().zip(other.vector) {
             *a &= b;
+        }
+        for (a, b) in self.depth.iter_mut().zip(other.depth) {
+            *a = (*a).max(b);
         }
         for (a, b) in self.packed.iter_mut().zip(other.packed) {
             *a &= b;
@@ -155,6 +161,7 @@ impl Facts {
         self.first[dst] = None;
         self.halves[dst] = 0;
         self.packed[dst] = false;
+        self.depth[dst] = Depth::Unknown;
         self.vector[dst] |= self.full;
         Ok(())
     }
@@ -256,7 +263,7 @@ impl Facts {
             && let Some(effect) = super::predicates::decode(i, width)?
         {
             use super::predicates::Output;
-            for (index, word) in effect.words.into_iter().enumerate() {
+            for (index, word) in effect.words.iter().copied().enumerate() {
                 if (256..=511).contains(&word) && !self.vector[(word - 256) as usize] {
                     let v = (word - 256) as usize;
                     let required = super::half::required(i, index);
@@ -278,7 +285,11 @@ impl Facts {
             }
             return match effect.output {
                 Output::Vector(v) => {
+                    let depth = self.depth_select(i, &effect.words);
                     self.write_vector(v as usize, options)?;
+                    if name == "V_CNDMASK_B32" {
+                        self.depth[v as usize] = depth;
+                    }
                     self.packed[v as usize] = name == "V_CVT_PKRTZ_F16_F32";
                     Ok(())
                 }
@@ -340,6 +351,12 @@ impl Facts {
                 let result = super::waits::result(i)?;
                 for r in result.clone() {
                     self.write_vector(r as usize, options)?;
+                    if self.full
+                        && z >> 31 == 0
+                        && !matches!(n, "IMAGE_GET_LOD" | "IMAGE_GET_RESINFO")
+                    {
+                        self.depth[r as usize] = Depth::Sample;
+                    }
                 }
                 self.vm.issue(result);
             }
@@ -445,6 +462,7 @@ impl Facts {
                     self.first[dst] = Some((attr, pair));
                     self.vector[dst] = false;
                     self.packed[dst] = false;
+                    self.depth[dst] = Depth::Unknown;
                 } else if self.first[dst] == Some((attr, pair)) {
                     self.write_vector(dst, options)?;
                 } else {
@@ -493,7 +511,12 @@ impl Facts {
             }
             "V_MOV_B32" if matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL") => {
                 self.source(w & 511)?;
-                self.write_vector((w >> 17 & 255) as usize, options)?;
+                let bounded = self.depth_source(i, w & 511);
+                let dst = (w >> 17 & 255) as usize;
+                self.write_vector(dst, options)?;
+                if self.full {
+                    self.depth[dst] = bounded;
+                }
             }
             "V_ADD_F32" | "V_SUB_F32" | "V_SUBREV_F32" | "V_MUL_F32" | "V_MIN_F32"
             | "V_MAX_F32" | "V_CNDMASK_B32"
@@ -504,7 +527,12 @@ impl Facts {
                 if name == "V_CNDMASK_B32" && self.masks & (1 << 106) == 0 {
                     return Err(stop("undefined VCC"));
                 }
-                self.write_vector((w >> 17 & 255) as usize, options)?;
+                let depth = self.depth_select(i, &[w & 511, 256 + (w >> 9 & 255)]);
+                let dst = (w >> 17 & 255) as usize;
+                self.write_vector(dst, options)?;
+                if matches!(name, "V_MIN_F32" | "V_MAX_F32") {
+                    self.depth[dst] = depth;
+                }
             }
             "V_CVT_PKRTZ_F16_F32"
                 if frozen
@@ -536,11 +564,14 @@ impl Facts {
             }
             "EXP"
                 if self.full
-                    && (options.combined_sampler && options.color_format != 9
+                    && (options.combined_sampler
                         || options.color_format > 15
                         || w == 0xf800_1c0f && options.color_format == 4) =>
             {
                 let [rg, ba, ..] = i.raw[1].to_le_bytes();
+                if i.field("TGT") == Some(8) && self.depth[usize::from(rg)] == Depth::Unknown {
+                    return Err(stop("unbounded MRTZ depth"));
+                }
                 if i.field("COMPR") == Some(0) {
                     for (channel, src) in i.raw[1].to_le_bytes().into_iter().enumerate() {
                         if w & (1 << channel) != 0 {
@@ -619,7 +650,7 @@ pub(super) fn prove(
     frozen: bool,
     reuse_center: bool,
     coverage: Option<&super::coverage::Coverage<'_>>,
-) -> Res<()> {
+) -> Res<bool> {
     if options.color_format > 15 && !options.combined_sampler {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
@@ -648,7 +679,12 @@ pub(super) fn prove(
             vector[r] = true;
         }
     }
+    let mut depth = [Depth::Unknown; 256];
+    if let Some(z) = super::SampledInputs::register(options.ps_input_addr, 10) {
+        depth[z as usize] = Depth::Unit;
+    }
     incoming[0] = Some(Facts {
+        depth,
         scalar: (1 << options.user_sgprs) - 1,
         pending: 0,
         vm: super::waits::Vm::EMPTY,
@@ -666,6 +702,7 @@ pub(super) fn prove(
         scc: false,
         exported: false,
     });
+    let mut unit_samples = false;
     let mut pending = BTreeSet::from([0]);
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
@@ -708,6 +745,9 @@ pub(super) fn prove(
                 frozen,
                 coverage.is_some_and(|c| c.projected(n)),
             )?;
+            if node.inst.name() == "EXP" && node.inst.field("TGT") == Some(8) {
+                unit_samples |= state.depth[(node.inst.raw[1] & 255) as usize] == Depth::Sample;
+            }
         }
         for to in node.flow.successors() {
             let mut state = state;
@@ -727,5 +767,5 @@ pub(super) fn prove(
             }
         }
     }
-    Ok(())
+    Ok(unit_samples)
 }

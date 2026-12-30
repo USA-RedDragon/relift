@@ -1,5 +1,6 @@
 use super::sampled_catalog as catalog_inputs;
 
+mod depth;
 mod exits;
 mod loop_forms;
 mod primitive;

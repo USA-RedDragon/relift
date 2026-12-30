@@ -18,6 +18,7 @@ struct MaterialLaunch {
     inputs: u32,
     declared: u32,
     colour: u32,
+    depth_format: u32,
     computed: bool,
 }
 
@@ -74,10 +75,8 @@ impl Catalog {
         if !SampledInputs::valid(inputs) {
             return Err(refuse("sampled I/J or unsupported launch field"));
         }
-        if ctx.get(&0x1c4) != Some(&0) {
-            return Err(refuse("depth"));
-        }
-        let Some(colour) = ctx.get(&0x1c5).copied().filter(|&v| v != 0) else {
+        let depth_format = ctx.get(&0x1c4).copied().ok_or_else(|| refuse("depth"))?;
+        let Some(colour) = ctx.get(&0x1c5).copied() else {
             return Err(refuse("color format"));
         };
         if ctx.get(&0x1b8).is_none_or(|b| b & !(1 << 24) != 0) {
@@ -121,6 +120,7 @@ impl Catalog {
             inputs,
             declared,
             colour,
+            depth_format,
             computed: false,
         };
         let Err(old) = self.sampled_original(launch, code.clone(), program.clone(), reason) else {
@@ -194,6 +194,7 @@ impl Catalog {
             inputs,
             declared,
             colour,
+            depth_format,
             computed,
         } = launch;
         let spills = relift_gpu_amdgpu::lower::project_pixel_lanes(&program, users, wide)
@@ -254,8 +255,15 @@ impl Catalog {
             .copied()
             .filter(|i| i.name() == "EXP")
             .collect();
+        let mrtz = exports.iter().any(|i| i.field("TGT") == Some(8));
+        if !mrtz && colour == 0 && depth_format == 0 {
+            return Err(refuse("color format"));
+        }
         let mask =
             relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
+        if depth_format != u32::from(mrtz) {
+            return Err(refuse("MRTZ format conflicts with SPI_SHADER_Z_FORMAT"));
+        }
         let SampledInputs {
             channels,
             flat,
@@ -329,13 +337,14 @@ impl Catalog {
         options.color_format = colour;
         options.combined_sampler = true;
         options.ps_live_inputs = (declared == 0).then_some(inputs & 0x4700);
-        let (spv, slots, discard) = lower_pixel_material(
+        let (spv, slots, discard, unit_samples) = lower_pixel_material(
             projected.as_deref().unwrap_or(&code),
             &options,
             &loads,
             &plan.samples,
         )
         .map_err(|e| format!("{reason}; image: {e}"))?;
+        plan.unit_depth_samples = unit_samples;
         plan.retain_slots(&slots);
         if scalar && discard {
             return Err(refuse("scalar material discard"));
@@ -346,7 +355,7 @@ impl Catalog {
         if discard && inputs != 2 && !SampledInputs::center_xy(inputs) {
             return Err(refuse("coverage requires center or center XY inputs"));
         }
-        if discard && (declared == 0 || flat != 0 || !plan.ordinary_discard()) {
+        if discard && (declared == 0 && !mrtz || flat != 0 || !plan.ordinary_discard()) {
             return Err(refuse("coverage requires interpolated ordinary 2D samples"));
         }
         let requirements = requirements | if discard { 16384 } else { 0 };
@@ -361,7 +370,7 @@ impl Catalog {
             mode,
             inputs,
             colour,
-            depth_format: 0,
+            depth_format,
             wave: if wide { 64 } else { 32 },
             requirements,
             raw: None,

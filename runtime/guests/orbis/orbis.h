@@ -478,6 +478,7 @@ typedef struct rl_orbis_graphics {
     uint32_t pixel_path_count;
     uint32_t write_count;
     rl_orbis_pixel_write writes[2];
+    bool unit_depth_samples;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

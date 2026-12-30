@@ -50,7 +50,7 @@
 
 mod atomic;
 mod export;
-pub use export::PixelLaunch;
+pub use export::{PixelLaunch, bounded_depth_bits, inline_depth};
 mod format;
 mod lds;
 mod mimg;

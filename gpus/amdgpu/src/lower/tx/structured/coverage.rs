@@ -83,12 +83,16 @@ impl<'g> Coverage<'g> {
         if p[end].name() != "S_ENDPGM" || graph.nodes[end].flow != Flow::End {
             return Err(stop("survivor end"));
         }
+        let vm = p[first..end]
+            .iter()
+            .position(|i| i.field("TGT") != Some(8))
+            .unwrap_or(0);
         for (k, i) in p[first..end].iter().enumerate() {
             if i.name() != "EXP"
                 || !matches!(i.field("TGT"), Some(0..=8))
                 || i.field("EN").is_none_or(|en| en == 0)
                 || i.field("DONE") != Some(u32::from(first + k + 1 == end))
-                || i.field("VM") != Some(u32::from(k == 0))
+                || i.field("VM") != Some(u32::from(k == vm))
             {
                 return Err(stop("coverage survivor export controls"));
             }

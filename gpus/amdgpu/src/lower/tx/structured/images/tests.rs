@@ -2,6 +2,7 @@ use super::super::lower_pixel_images;
 use super::*;
 use crate::lower::{Options, Stage};
 
+mod depth;
 mod loop_forms;
 mod loop_writes;
 mod loops;

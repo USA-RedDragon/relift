@@ -3899,6 +3899,15 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         if (samples[i].lod_clamp && texture[i].min_linear != texture[i].mag_linear)
             return rl_orbis_pm4_fail(p, k, "PS snapshot LOD clamp requires equal single-level filters");
     }
+    if (pair->pixel->unit_depth_samples) {
+        for (unsigned i = 0; i < record->load_count; i++) {
+            const rl_orbis_texture *t = &texture[i];
+            if (t->block_format || t->anisotropy > 1 || t->depth_compare ||
+                (t->sampled_format != VK_FORMAT_R8_UNORM && t->sampled_format != VK_FORMAT_R16_UNORM &&
+                 t->sampled_format != VK_FORMAT_R8G8_UNORM && t->sampled_format != VK_FORMAT_R8G8B8A8_UNORM))
+                return rl_orbis_pm4_fail(p, k, "MRTZ sample requires nearest or linear UNORM views");
+        }
+    }
     *texture_count = record->load_count;
     return true;
 }
@@ -4975,19 +4984,22 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                                  pair->pixel->ps_input_addr, pair->pixel->requirements);
     unsigned format = rl_orbis_pm4_reg(p, 0xA1C5);
     unsigned mask = rl_orbis_pm4_reg(p, 0xA08F);
-    bool depth_only = pair->pixel && pair->pixel->depth_format == 1;
+    bool exports_z = pair->pixel && pair->pixel->depth_format == 1;
+    bool depth_only = exports_z && !format;
     bool match = false;
     unsigned colors = depth_only || store_only || atomic_only ? 0 : rl_orbis_color_count(format);
-    if (store_only || atomic_only)
-        match = !mask && (!format || format == 4);
-    else if (depth_only) {
-        match = !format && !mask;
+    if (exports_z) {
         if (!d->depth.test || !d->depth.write || d->depth.image.bytes_per_pixel != 4)
             rl_orbis_pm4_fail(p, k, "MRTZ 32_R requires writable D32 depth target");
         if (d->raster.min_depth != 0 || d->raster.max_depth != 1 || d->raster.depth_clamp ||
             d->raster.bias_constant != 0 || d->raster.bias_slope != 0)
             rl_orbis_pm4_fail(p, k, "MRTZ 32_R requires [0,1] viewport depth without clamp or bias");
-    } else if (colors > 1 || mrt) {
+    }
+    if (store_only || atomic_only)
+        match = !mask && (!format || format == 4);
+    else if (depth_only)
+        match = !mask;
+    else if (colors > 1 || mrt) {
         uint32_t channels = format == 0x74 ? 0x33u : UINT32_MAX >> (4 * (8 - colors));
         if (pair->pixel && pair->pixel->shader_mask)
             channels = pair->pixel->shader_mask;
@@ -5050,7 +5062,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (pair->pixel && pair->pixel->requirements == RL_ORBIS_PS_NO_LIVE_INPUTS && pair->pixel->shader_mask == 3 &&
         (d->color[0].format != RL_ORBIS_RG8 || format != 4 || mask != 3 || d->color[0].write_mask != 3 || d->color[0].blend))
         match = false;
-    if (center_export && !mrt) {
+    if (center_export && !mrt && !depth_only) {
         const rl_orbis_color *c = &d->color[0];
         if (mask != pair->pixel->shader_mask || (mask != 15 && (c->blend || (c->write_mask & ~mask))) ||
             (mask == 3 && c->format != RL_ORBIS_RG8 && c->format != RL_ORBIS_RG16F))
@@ -5519,7 +5531,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         if (textures + 3 + colors > l->maxPerStageResources)
             return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxPerStageResources");
     }
-    if (programs->depth_only) {
+    if (programs->depth_only || rl_orbis_pm4_reg(p, 0xA1C4) == 1) {
         VkFormatProperties ds;
         query((VkPhysicalDevice)(uintptr_t)v->phys, VK_FORMAT_D32_SFLOAT, &ds);
         uint32_t flags = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;

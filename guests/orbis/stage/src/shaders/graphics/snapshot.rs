@@ -53,6 +53,7 @@ pub(super) struct Plan {
     clamp_slots: Vec<bool>,
     guarded_slots: Vec<bool>,
     pub(super) flat_params: u32,
+    pub(super) unit_depth_samples: bool,
 }
 
 mod draw_path;
@@ -233,6 +234,9 @@ impl Plan {
         }
         writeln!(c, "}};")?;
         let mut predicates = self.scalar.emit(c, row)?;
+        if self.unit_depth_samples {
+            predicates.push_str(", .unit_depth_samples = true");
+        }
         if !self.predicates.is_empty() {
             writeln!(
                 c,

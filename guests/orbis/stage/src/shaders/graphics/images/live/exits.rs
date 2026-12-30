@@ -32,7 +32,8 @@ pub(super) fn quiet(p: &[Inst], target: usize, mov: &str, execz: bool) -> bool {
                     && i.field("EN") == Some(0)
                     && i.field("DONE") == Some(1)
                     && i.field("VM") == Some(1)
-                    && (i.field("TGT") == Some(9) || clear && i.field("TGT") == Some(0)) =>
+                    && (i.field("TGT") == Some(9)
+                        || clear && matches!(i.field("TGT"), Some(0 | 8))) =>
             {
                 null = true;
             }

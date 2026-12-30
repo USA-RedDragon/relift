@@ -31,10 +31,12 @@ static inline bool rl_orbis_center_export(const rl_orbis_graphics_pair *pair)
 {
     const rl_orbis_graphics *ps = pair->pixel;
     if (!ps || (!pair->pixel_snapshot_images && !rl_orbis_scalar_material(ps)) || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
-        !rl_orbis_sampled_inputs(ps->ps_input_addr) || ps->depth_format)
+        !rl_orbis_sampled_inputs(ps->ps_input_addr) || ps->depth_format > 1)
         return false;
     uint32_t mask = ps->shader_mask, format = ps->color_format;
-    if (!format || (format == 4 && mask == 15))
+    if (!format)
+        return ps->depth_format == 1 && !mask;
+    if (format == 4 && mask == 15)
         return false;
     while (format) {
         unsigned channels = mask & 15;

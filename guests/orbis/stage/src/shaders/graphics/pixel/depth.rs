@@ -1,16 +1,7 @@
 use super::{Inst, State, Value};
 
-pub(in crate::shaders::graphics) fn bounded_bits(bits: u32) -> bool {
-    bits == 0 || (0x0080_0000..=0x3f80_0000).contains(&bits)
-}
-
-fn inline_depth(i: &Inst, source: u32) -> bool {
-    match source {
-        128 | 240 | 242 | 248 => true,
-        255 => i.field("LITERAL").is_some_and(bounded_bits),
-        _ => false,
-    }
-}
+pub(in crate::shaders::graphics) use relift_gpu_amdgpu::lower::bounded_depth_bits as bounded_bits;
+use relift_gpu_amdgpu::lower::inline_depth;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Exec {

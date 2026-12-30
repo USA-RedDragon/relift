@@ -90,7 +90,26 @@ pub fn sampled_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
 
 fn color_exports(exports: &[Inst], colour: u32, sampled: bool) -> Result<u32, String> {
     let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
-    if count == 0 || exports.len() != count {
+    let mut depth = false;
+    if sampled {
+        for export in exports.iter().filter(|e| e.field("TGT") == Some(8)) {
+            if depth {
+                return Err("MRTZ repeated".into());
+            }
+            depth = true;
+            let mask = export.raw[0] & 15;
+            if mask & 4 != 0 {
+                return Err("MRTZ sample mask requires a sample coverage contract".into());
+            }
+            if mask & 2 != 0 {
+                return Err("MRTZ stencil export requires VK_EXT_shader_stencil_export".into());
+            }
+            if mask != 1 || export.field("COMPR") != Some(0) {
+                return Err("MRTZ requires uncompressed 32_R".into());
+            }
+        }
+    }
+    if exports.is_empty() || exports.len() != count + usize::from(depth) {
         return Err("MRT export count".into());
     }
     let mut channels = 0;
@@ -98,10 +117,16 @@ fn color_exports(exports: &[Inst], colour: u32, sampled: bool) -> Result<u32, St
         let target = export.field("TGT").ok_or("missing MRT target")? as usize;
         if export.name() != "EXP"
             || !sampled && target != index
-            || export.field("VM") != Some(u32::from(index == 0))
-            || export.field("DONE") != Some(u32::from(index + 1 == count))
+            || export.field("VM") != Some(u32::from(channels == 0 && (target != 8 || count == 0)))
+            || export.field("DONE") != Some(u32::from(index + 1 == exports.len()))
         {
+            if depth {
+                return Err("MRTZ order requires VM on first color or lone Z and DONE last".into());
+            }
             return Err("expected consecutive MRT exports with VM first and DONE last".into());
+        }
+        if depth && target == 8 {
+            continue;
         }
         if target >= count || channels >> (4 * target) & 15 != 0 {
             return Err("MRT target outside format or repeated".into());

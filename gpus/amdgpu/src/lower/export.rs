@@ -63,6 +63,18 @@ pub struct PixelLaunch {
     addr: u32,
 }
 
+pub fn bounded_depth_bits(bits: u32) -> bool {
+    bits == 0 || (0x0080_0000..=0x3f80_0000).contains(&bits)
+}
+
+pub fn inline_depth(i: &Inst, source: u32) -> bool {
+    match source {
+        128 | 240 | 242 | 248 => true,
+        255 => i.field("LITERAL").is_some_and(bounded_depth_bits),
+        _ => false,
+    }
+}
+
 impl PixelLaunch {
     pub fn new(ena: u32, addr: u32) -> Result<Self, String> {
         if ena & !addr != 0 || addr >> PS_INPUTS.len() != 0 {

@@ -442,7 +442,8 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
         issue(pair, "packed_inputs");
     if (a->flat_params != b->flat_params)
         issue(pair, "flat_params");
-    if (a->depth_compare_sample != b->depth_compare_sample || a->texture_explicit_lod != b->texture_explicit_lod)
+    if (a->depth_compare_sample != b->depth_compare_sample || a->texture_explicit_lod != b->texture_explicit_lod ||
+        a->unit_depth_samples != b->unit_depth_samples)
         issue(pair, "sample mode");
 }
 
@@ -839,7 +840,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
     const bool retire = (ps->requirements & RL_ORBIS_PS_DISCARD) && (ps->requirements & RL_ORBIS_PS_ARITHMETIC);
     const bool discard = !retire && (ps->requirements & RL_ORBIS_PS_DISCARD);
-    if (retire && (!images || !param || ps->flat_params || ps->depth_format)) {
+    if (retire && (!images || (!param && !ps->depth_format) || ps->flat_params)) {
         issue(pair, "PS structured discard launch");
         return 0;
     }
@@ -939,8 +940,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
     }
     pair->pixel_snapshot_images = record;
-    if (ps->depth_format == 1) {
-        if (images || record || (discard && !depth_retirement(ps)) || !ps->pixel_loads || !ps->pixel_load_count ||
+    if (ps->depth_format == 1 && !images) {
+        if (record || (discard && !depth_retirement(ps)) || !ps->pixel_loads || !ps->pixel_load_count ||
             (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000)
             issue(pair, "MRTZ scalar snapshot metadata");
         return ps->requirements & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD);
@@ -1162,7 +1163,20 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
-        if (pair->pixel->depth_format == 1) {
+        if (pair->pixel->depth_format == 1 && (rl_orbis_pm4_reg(p, 0xA200) & 6) != 6)
+            issue(pair, "MRTZ 32_R requires DB_DEPTH_CONTROL.Z_ENABLE and Z_WRITE_ENABLE");
+        bool sampled_z = pair->pixel->depth_format == 1 && (ps & RL_ORBIS_PS_TEXTURE);
+        if (pair->pixel->unit_depth_samples && !sampled_z)
+            issue(pair, "MRTZ sample range without depth output");
+        if (sampled_z) {
+            if (!(ps & RL_ORBIS_PS_ARITHMETIC) || !pair->pixel->pixel_loads || !pair->pixel->pixel_load_count ||
+                pair->pixel->pixel_store || primitive == RL_ORBIS_PRIM_RECTANGLES)
+                issue(pair, "MRTZ sampled launch");
+            uint32_t cb = rl_orbis_pm4_reg(p, 0xA202);
+            if (pair->pixel->color_format ? cb != 0xCC0010 : ((cb && cb != 0xCC0000) || rl_orbis_pm4_reg(p, 0xA08F)))
+                issue(pair, "MRTZ sampled color control or mask");
+        }
+        if (pair->pixel->depth_format == 1 && !sampled_z) {
             bool retire = depth_retirement(pair->pixel);
             bool depth_kill = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS);
             uint32_t depth_inputs = ps & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_QUAD_CONTROL);
@@ -1182,8 +1196,6 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 (center && (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000))
                 issue(pair, "MRTZ 32_R depth-only launch");
             ps = depth_inputs;
-            if ((rl_orbis_pm4_reg(p, 0xA200) & 6) != 6)
-                issue(pair, "MRTZ 32_R requires DB_DEPTH_CONTROL.Z_ENABLE and Z_WRITE_ENABLE");
             uint32_t cb = rl_orbis_pm4_reg(p, 0xA202);
             if (cb && cb != 0xCC0000)
                 issue(pair, "MRTZ 32_R requires CB_COLOR_CONTROL.MODE disabled");
