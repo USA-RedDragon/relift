@@ -1660,14 +1660,18 @@ impl Catalog {
                         ctx[&0x1b6],
                         (1..=31).contains(&ctx[&0x1b6]),
                     ),
-                    ("SPI_PS_INPUT_ADDR", inputs, inputs == 2 && ena == 2),
+                    (
+                        "SPI_PS_INPUT_ADDR",
+                        inputs,
+                        matches!(inputs, 2 | 0x302) && ena == inputs,
+                    ),
                     ("flat_interpolation_present", u32::from(flat), !flat),
                 ] {
                     if !valid {
                         return Err(format!("pixel guarded center launch {field}={value:#x}"));
                     }
                 }
-                if (colour != 4 || declared != 1) && ctx[&0x1b8] & !(1 << 24) != 0 {
+                if (colour != 4 || declared != 1 || inputs != 2) && ctx[&0x1b8] & !(1 << 24) != 0 {
                     return Err("pixel guarded center barycentric controls".into());
                 }
                 Some(indirect::joined(&program, users)?)
@@ -1733,7 +1737,7 @@ impl Catalog {
         } else if multiplier.is_some() {
             256 | 128 | 262144 | 8192
         } else if let Some((_, body)) = &joined {
-            if pixel::prove(body, users, colour, true)? != 256 {
+            if pixel::prove_edges(body, users, colour, true, inputs == 0x302, false)? != 256 {
                 return Err("pixel guarded center parameter".into());
             }
             let params = if declared > 1 { declared << 19 } else { 0 };
@@ -1884,7 +1888,12 @@ impl Catalog {
             } else if let Some((_, body)) = &resolved
                 && persp
             {
-                Isa::Ps5.lower(body, &options)
+                if inputs == 0x302 {
+                    options.ps_input_addr = inputs;
+                    relift_gpu_amdgpu::lower::lower_guarded_center_xy(body, &options)
+                } else {
+                    Isa::Ps5.lower(body, &options)
+                }
             } else if let Some((_, body)) = resolved {
                 relift_gpu_amdgpu::lower::lower_guarded_point(
                     &body,

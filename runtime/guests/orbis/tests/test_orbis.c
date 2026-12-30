@@ -2102,6 +2102,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     unsigned channel = rl_ld32(mem, DATA + 0x68) ? 128 : u * 32;
                     for (unsigned i = 0; i < sizeof center_format_targets / sizeof *center_format_targets; i++) {
                         uint32_t want = x < 16 ? channel * 0x01010101u : 0x55555555u + i;
+                        if (x < 16 && rl_ld32(mem, DATA + 0x6C))
+                            want = (x ? 255u : 128u) | ((y ? 255u : 128u) << 8) | (channel * 0x01010000u);
                         uint32_t got = rl_ld32(mem, DATA + center_format_targets[i] + off);
                         if (got != want && done) {
                             fprintf(stderr, "center format MRT%u %u,%u: %08x != %08x\n", i, x, y, got, want);
@@ -5710,6 +5712,7 @@ enum graphics_feature {
     GFX_EXPORTS,
     GFX_GUARDED,
     GFX_GUARDED_CENTER_FORMAT,
+    GFX_GUARDED_CENTER_POSITION,
     GFX_WALK_CLEAR,
     GFX_WALK_SET,
     GFX_WALK_USER_SGPRS,
@@ -7717,7 +7720,8 @@ static void submit_graphics(enum graphics_feature feature)
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
     bool wide_walk = feature == GFX_WALK_USER_SGPRS;
     bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET || wide_walk;
-    bool center_format = feature == GFX_GUARDED_CENTER_FORMAT;
+    bool center_xy = feature == GFX_GUARDED_CENTER_POSITION;
+    bool center_format = feature == GFX_GUARDED_CENTER_FORMAT || center_xy;
     if (feature == GFX_PROJECTED_SAMPLE) {
 #include "projected_sample.inc"
         center[1] = ProjectedSample[0];
@@ -8363,11 +8367,31 @@ static void submit_graphics(enum graphics_feature feature)
 #undef ps_code0
                 joined[0] = CenterFormatRows[0];
                 proof = CenterFormatProofs[0];
+                image[0x6C] = center_xy;
+                if (center_xy) {
+#define ps_code0 CenterPositionCode
+#define ps_spv0 CenterPositionModule
+#define graphics CenterPositionRows
+#define indirect CenterPositionProofs
+#include "guarded_center_position.inc"
+#undef indirect
+#undef graphics
+#undef ps_spv0
+#undef ps_code0
+                    joined[0] = CenterPositionRows[0];
+                    proof = CenterPositionProofs[0];
+                    setup[17] = setup[18] = 0x302;
+                }
                 memcpy(image + (SHADER - DATA) + 0x200, joined[0].code, joined[0].code_bytes);
                 setup[14] = 4;
                 setup[21] = joined[0].color_format;
                 uint32_t targets[64] = { 0xC0026900, 0x8E, 0xFFFFF, 0xFFFFF };
                 unsigned at = 4;
+                if (center_xy) {
+                    targets[at++] = 0xC0017900;
+                    targets[at++] = 0x263;
+                    targets[at++] = 0;
+                }
                 for (unsigned i = 1; i < sizeof center_format_targets / sizeof *center_format_targets; i++) {
                     uint32_t reg = 0x318 + 15 * i;
                     uint32_t target[] = { 0xC0016900, reg, (DATA + center_format_targets[i]) >> 8,
@@ -8393,6 +8417,12 @@ static void submit_graphics(enum graphics_feature feature)
                         fprintf(stderr, "center format: exact pixels and padding on five targets, bypass=%u\n", bypass);
                     else
                         CHECK(rc == 70 && strstr(out, "center format: named device refusal; five targets and fence unchanged"));
+                }
+                if (center_xy) {
+                    setup[17] = 0x102;
+                    memcpy(stream + 36, setup, sizeof setup);
+                    CHECK(in_child(run_it, &a, out, sizeof out) == 70 && strstr(out, "guarded perspective SPI_PS_INPUT_ADDR or ENA"));
+                    return;
                 }
                 setup[14] = 3;
                 memcpy(stream + 36, setup, sizeof setup);
@@ -9871,6 +9901,11 @@ TEST(orbis_gfx10_submit_graphics_walk_set)
 TEST(orbis_gfx10_submit_graphics_guarded)
 {
     submit_graphics(GFX_GUARDED);
+}
+
+TEST(orbis_gfx10_submit_graphics_guarded_center_position)
+{
+    submit_graphics(GFX_GUARDED_CENTER_POSITION);
 }
 
 TEST(orbis_gfx10_submit_graphics_guarded_center_format)

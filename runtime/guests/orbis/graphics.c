@@ -719,6 +719,35 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     return (param ? input : 0) | params | (mrt && !center ? RL_ORBIS_PS_MRT : 0);
 }
 
+static void position_raster(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, rl_orbis_primitive primitive)
+{
+    static const struct { unsigned reg, mask; const char *name; } unsupported[] = {
+        { 0xA204, 3u << 26, "depth clamp PA_CL_CLIP_CNTL.ZCLIP_DISABLE" },
+        { 0xA205, 0x3818, "PS position depth bias or non-fill polygon mode" },
+        { 0xA292, 1, "MSAA PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
+        { 0xA293, 1u << 16, "MSAA PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
+        { 0xA2F8, 7 | (7u << 20), "MSAA PA_SC_AA_CONFIG" },
+        { 0xA201, 0x0f007777, "MSAA DB_EQAA" },
+        { 0xA31D, (7u << 12) | (3u << 15), "MSAA CB_COLOR0_ATTRIB" },
+        { 0xA010, 3u << 2, "MSAA DB_Z_INFO.NUM_SAMPLES" },
+        { 0xA207, 1u << 28, "coarse shading PA_CL_VS_OUT_CNTL.USE_VTX_VRS_RATE" },
+        { 0xA2A6, (1u << 3) | (1u << 6), "coarse shading VGT_DRAW_PAYLOAD_CNTL" },
+        { 0xA2AF, 3u << 19, "coarse shading DB_HTILE_SURFACE.VRS_HTILE_ENCODING" },
+        { 0xA019, UINT32_MAX, "coarse shading DB_VRS_OVERRIDE_CNTL" },
+        { 0xA212, UINT32_MAX, "coarse shading PA_CL_VRS_CNTL" },
+        { 0xC263, UINT32_MAX, "coarse shading GE_VRS_RATE" },
+    };
+    if (primitive != RL_ORBIS_PRIM_TRIANGLES && primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP)
+        issue(pair, "PS position primitive is not a triangle or triangle strip");
+    for (size_t i = 0; i < sizeof unsupported / sizeof *unsupported; i++)
+        if (rl_orbis_pm4_reg(p, unsupported[i].reg) & unsupported[i].mask)
+            issue(pair, unsupported[i].name);
+    if (!p->written[RL_PM4_UCONFIG][0xC263 - p->profile->ranges[RL_PM4_UCONFIG].first] &&
+        (!p->written[RL_PM4_CONTEXT][0xA2A6 - p->profile->ranges[RL_PM4_CONTEXT].first] ||
+         rl_orbis_pm4_reg(p, 0xA2A6)))
+        issue(pair, "PS position needs explicit fine GE_VRS_RATE or zero VGT_DRAW_PAYLOAD_CNTL");
+}
+
 const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
                                           rl_orbis_primitive primitive, rl_orbis_graphics_pair *pair)
 {
@@ -966,7 +995,12 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "guarded perspective SPI_SHADER_COL_FORMAT");
             if ((declared || v->color_format != 4) && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "guarded perspective SPI_BARYC_CNTL");
-            if (v->ps_input_addr != 2 || rl_orbis_pm4_reg(p, 0xA1B3) != 2)
+            if (v->ps_input_addr == 0x302) {
+                position_raster(p, pair, primitive);
+                if (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24))
+                    issue(pair, "guarded position SPI_BARYC_CNTL");
+            }
+            if ((v->ps_input_addr != 2 && v->ps_input_addr != 0x302) || rl_orbis_pm4_reg(p, 0xA1B3) != v->ps_input_addr)
                 issue(pair, "guarded perspective SPI_PS_INPUT_ADDR or ENA");
             if (declared == 1 || ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
                        RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT | (declared << 19) | (mrt ? RL_ORBIS_PS_MRT : 0)) ||
@@ -1014,9 +1048,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
-            bool guarded_quad = (pair->pixel->requirements & RL_ORBIS_PS_QUAD_CONTROL) &&
-                                (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN);
-            if (!declared && !guarded_quad && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
+            bool guarded_join = (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN) != 0;
+            if (!declared && !guarded_join && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }
     }

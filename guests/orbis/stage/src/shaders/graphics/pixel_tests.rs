@@ -4225,6 +4225,53 @@ fn guarded_center_five_exports() -> Vec<u32> {
 }
 
 #[test]
+fn guarded_center_position_xy() {
+    let mut words = guarded_center_five_exports();
+    for op in &mut words[16..20] {
+        *op += 4 << 18;
+    }
+    words[21] += 4;
+    words.insert(24, 0x5e0a0702);
+    for exp in words[25..].as_chunks_mut::<2>().0 {
+        exp[1] = 0xffff0405;
+    }
+    let translate =
+        |w: &[u32], ena, addr| catalog_inputs(w, 0x44444, [ena, addr, 6, 0xc0000, 0, 4]);
+    let rows = translate(&words, 0x302, 0x302).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.inputs, 0x302);
+    assert!(
+        spv.windows(4)
+            .any(|x| x[0] == 0x40047 && x[2..] == [11, 15])
+    );
+    for (ena, addr, stop) in [
+        (2, 2, "undefined VGPR"),
+        (0x102, 0x302, "input enable"),
+        (0x302, 0x102, "input enable"),
+        (0x402, 0x402, "SPI_PS_INPUT_ADDR"),
+    ] {
+        assert!(translate(&words, ena, addr).err().unwrap().contains(stop));
+    }
+    let mut bad = words.clone();
+    bad[24] = 0x5e0a0d02;
+    assert!(
+        translate(&bad, 0x302, 0x302)
+            .err()
+            .unwrap()
+            .contains("undefined VGPR")
+    );
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../runtime/guests/orbis/tests/guarded_center_position.inc");
+    if std::env::var_os("RELIFT_REGENERATE_CENTER_POSITION").is_some() {
+        relift_cache::write_if_changed(&fixture, text.as_bytes()).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(fixture).unwrap(), text);
+}
+
+#[test]
 fn guarded_center_format_largest() {
     let words = guarded_center_five_exports();
     let rows = catalog_inputs(&words, 0x44444, [2, 2, 6, 0xc0000, 0, 4]).unwrap();

@@ -2796,7 +2796,7 @@ fn translate_with_distance(
         !joined && o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;
     let center = o.stage == Stage::Pixel
         && !o.known_answer
-        && o.ps_input_addr == 2
+        && (o.ps_input_addr == 2 || o.ps_input_addr == 0x302 && o.combined_sampler && !point)
         && !o.native_f32_flush
         && p.iter().any(|i| i.name() == "V_INTERP_P1_F32")
         && p.iter().all(|i| {

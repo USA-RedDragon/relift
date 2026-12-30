@@ -682,7 +682,7 @@ pub(super) fn branch_snapshot(
     Ok((flags, plan))
 }
 
-fn prove_edges(
+pub(super) fn prove_edges(
     program: &[Inst],
     users: u32,
     colour: u32,
@@ -724,6 +724,9 @@ fn prove_edges(
     let mut values = [Value::Undefined; 256];
     const POSITION_XY: u32 = 1;
     let mut flags = if perspective {
+        if guarded && position {
+            values[2..4].fill(Value::Ready);
+        }
         PERSP_PARAM0
     } else if position {
         values[2..4].fill(Value::Ready);
