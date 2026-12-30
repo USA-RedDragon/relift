@@ -4,6 +4,7 @@ use super::Inst;
 pub(super) use relift_gpu_amdgpu::lower::PixelLaunch as Launch;
 
 pub(super) mod buffered;
+pub(super) mod depth;
 pub(super) mod loops;
 mod mix;
 pub(super) mod mixed;

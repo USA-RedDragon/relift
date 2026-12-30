@@ -72,7 +72,7 @@ pub use projection::{
 mod quad;
 pub use quad::{
     QuadTexture, lower_guarded_discard, lower_quad_snapshot, lower_quad_texture,
-    prove_position_quad, prove_quad, quad_permutation,
+    prove_position_quad, prove_quad, quad_broadcast_lane, quad_permutation,
 };
 mod rcp;
 mod salu;
@@ -82,7 +82,7 @@ mod tx;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::lower_pixel_store;
 pub use tx::{
-    WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS, check_vertex_exports,
+    WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS, check_vertex_exports, lower_depth_center,
     lower_inline_prefetched_texture, lower_layered_sample, lower_mixed_center, lower_pixel_loop,
     lower_pixel_snapshot, lower_plane_snapshot, lower_ps5_distance, lower_ps5_live_v1,
     lower_ps5_live_v2, lower_ps5_live_v2_with_table, lower_ps5_recorded_vertex_batch,
@@ -159,6 +159,7 @@ pub struct Options {
     /// Graphics form, pixel stage: `SPI_PS_INPUT_ADDR`, which inputs the
     /// wave's first VGPRs hold, in bit order.
     pub ps_input_addr: u32,
+    pub ps_live_inputs: Option<u32>,
     /// Pixel `SPI_SHADER_COL_FORMAT`. Zero disables compressed exports.
     pub color_format: u32,
     /// Bind a validated, single-level RGBA8 image and sampler at set 1,
@@ -187,6 +188,7 @@ impl Options {
             native_f32_flush: false,
             user_sgprs: 0,
             ps_input_addr: 0,
+            ps_live_inputs: None,
             color_format: 0,
             combined_sampler: false,
             flat_param0: false,

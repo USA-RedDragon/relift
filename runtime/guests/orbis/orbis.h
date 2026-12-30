@@ -450,6 +450,7 @@ typedef struct rl_orbis_graphics {
     /** @brief NGG X8 and X2 one-based root pairs and offsets, then scalar, indirect and indexed offsets. */
     uint32_t ngg_wide[7];
     uint8_t logexp_abi;
+    uint32_t depth_format;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

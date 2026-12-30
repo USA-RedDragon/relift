@@ -5,6 +5,7 @@
 pub(super) mod compare;
 mod cos;
 pub(super) mod double;
+mod fract;
 pub(super) mod half;
 pub(super) mod mix;
 mod rsq;
@@ -734,6 +735,7 @@ impl Tx {
             "V_TRUNC_F32" => self.fext(glsl::TRUNC, a),
             "V_CEIL_F32" => self.fext(glsl::CEIL, a),
             "V_RNDNE_F32" => self.fext(glsl::ROUND_EVEN, a),
+            "V_FRACT_F32" => self.fract_f32(a),
             "V_FLOOR_F32" => self.fext(glsl::FLOOR, a),
             "V_CNDMASK_B32" => {
                 need(2)?;
@@ -1579,6 +1581,9 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        if i.name() == "V_FRACT_F32" {
+            self.check_fract(i)?;
+        }
         if i.name() == "V_SQRT_F32" {
             return self.sqrt(i);
         }
@@ -1750,7 +1755,14 @@ impl Tx {
         let unit_clamp = vop3
             && (name == "V_MAC_F32" || pixel_clamp && name == "V_MAD_F32" && enc == "ENC_VOP3")
             && get("CLAMP") != 0
-            && abs | neg | get("OMOD") == 0
+            && neg | get("OMOD") == 0
+            && (abs == 0
+                || self.depth_center
+                    && pixel_clamp
+                    && self.dx10_clamp == Some(true)
+                    && enc == "ENC_VOP3"
+                    && name == "V_MAC_F32"
+                    && abs == 1)
             && self.flush
             && !self.ieee
             && self.dx10_clamp.is_some();

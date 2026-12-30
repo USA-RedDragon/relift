@@ -2776,6 +2776,129 @@ fn projected_pixel_selects_its_own_interpolant() {
 }
 
 #[test]
+fn ps5_pixel_fract_matches_dx_endpoint() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = prog(&[
+        vop1(32, 4, v(0)),
+        vop3(416, 5, [v(1), 0, 0]),
+        vop1(1, 6, 0),
+        vop1(32, 6, v(6)),
+        exp(0, 15, true, true, [4, 5, 6, 0]),
+    ]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    assert_eq!(p[0].name(), "V_FRACT_F32");
+    assert_eq!(p[1].name(), "V_FRACT_F32");
+    let cases = [
+        (0x0000_0000, 0, 0),
+        (0x8000_0000, 0, 0),
+        (0x0000_0001, 0, 0x0000_0001),
+        (0x007f_ffff, 0, 0x007f_ffff),
+        (0x8000_0001, 0, 0x3f7f_ffff),
+        (0x807f_ffff, 0, 0x3f7f_ffff),
+        (0x0080_0000, 0x0080_0000, 0x0080_0000),
+        (0x8080_0000, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0xb300_0000, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0xb300_0001, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0xb37f_ffff, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0xb380_0000, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0xb380_0001, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0xb380_0002, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0x3f7f_fffd, 0x3f7f_fffd, 0x3f7f_fffd),
+        (0x3f7f_fffe, 0x3f7f_fffe, 0x3f7f_fffe),
+        (0x3f7f_ffff, 0x3f7f_ffff, 0x3f7f_ffff),
+        (0x3f80_0000, 0, 0),
+        (0x3f80_0001, 0x3400_0000, 0x3400_0000),
+        (0x4070_0000, 0x3f40_0000, 0x3f40_0000),
+        (0xbf80_0000, 0, 0),
+        (0xbf80_0001, 0x3f7f_fffe, 0x3f7f_fffe),
+        (0xbfa0_0000, 0x3f40_0000, 0x3f40_0000),
+        (0xbf7f_ffff, 0x3380_0000, 0x3380_0000),
+        (0x7f80_0000, 0xffc0_0000, 0xffc0_0000),
+        (0xff80_0000, 0xffc0_0000, 0xffc0_0000),
+        (0x7fc1_2345, 0x7fc1_2345, 0x7fc1_2345),
+        (0x7f81_2345, 0x7f81_2345, 0x7f81_2345),
+        (0xffc2_3456, 0xffc2_3456, 0xffc2_3456),
+        (0xff82_3456, 0xff82_3456, 0xff82_3456),
+        (0x7f7f_ffff, 0, 0),
+        (0xff7f_ffff, 0, 0),
+    ];
+    for (mode, keep) in [(0xc0, false), (0xf0, true)] {
+        let mut o = Options::graphics(Stage::Pixel, 1, 0x300);
+        o.float_mode = mode;
+        let spv = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&spv);
+        for (index, &(a, flush, preserve)) in cases.iter().enumerate() {
+            let (b, b_flush, b_preserve) = cases[(index + 5) % cases.len()];
+            let inv = Invocation {
+                abi: abi(&[0xb300_0000], 0),
+                mem: vec![0; 4],
+                inputs: vec![(builtin(1, 15), vec![a, b, 0, ONE])],
+                outputs: vec![(out_loc(0), 4)],
+            };
+            let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+            assert_eq!(
+                result.outputs[0],
+                [
+                    if keep { preserve } else { flush },
+                    if keep { b_preserve } else { b_flush },
+                    0x3f7f_ffff,
+                    a,
+                ],
+                "MODE={mode:02x}, input={a:08x}/{b:08x}"
+            );
+        }
+        if let Some(dir) = std::env::var_os("RELIFT_FRACT_PIXEL_FIXTURE") {
+            let file = std::path::PathBuf::from(dir).join(format!("fract-{mode:02x}.spv"));
+            let bytes = spv
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect::<Vec<_>>();
+            relift_cache::write_if_changed(&file, &bytes).unwrap();
+        }
+    }
+}
+
+#[test]
+fn ps5_pixel_fract_refuses_unproved_controls_by_name() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let lower = |inst, mode| {
+        let mut o = Options::graphics(Stage::Pixel, 0, 0x300);
+        o.float_mode = mode;
+        let words = prog(&[inst, exp(0, 15, true, true, [4; 4])]);
+        let p = Isa::Ps5.decode_all(&words).unwrap();
+        assert_eq!(p[0].name(), "V_FRACT_F32");
+        Isa::Ps5.lower(&p, &o)
+    };
+    let vop3 = |abs, neg, omod| vop3m(416, 4, [v(0), 0, 0], abs, neg, omod);
+    let mut clamp = vop3(0, 0, 0);
+    clamp[0] |= 1 << 15;
+    let mut op_sel = vop3(0, 0, 0);
+    op_sel[0] |= 1 << 11;
+    for (inst, expected) in [
+        (vop3(1, 0, 0), "ABS"),
+        (vop3(0, 1, 0), "NEG"),
+        (vop3(0, 0, 1), "OMOD"),
+        (clamp, "CLAMP"),
+        (op_sel, "OP_SEL"),
+        (vec![vop1(32, 4, 249)[0], 0x0006_0600], "SDWA"),
+        (vec![vop1(32, 4, 233)[0], 0xfac6_8800], "DPP"),
+    ] {
+        assert!(
+            matches!(lower(inst, 0xc0), Err(LowerError::Unsupported(m)) if m.contains("V_FRACT_F32") && m.contains(expected)),
+            "{expected}"
+        );
+    }
+    for mode in [0xc1, 0xd0, 0xe0] {
+        assert!(
+            matches!(lower(vop1(32, 4, v(0)), mode), Err(LowerError::Unsupported(m)) if m.contains("V_FRACT_F32") && m.contains("MODE")),
+            "{mode:02x}"
+        );
+    }
+}
+
+#[test]
 fn pixel_center_position_pair() {
     let o = Options::graphics(Stage::Pixel, 0, 0x302);
     let code = prog(&[exp(0, 15, true, true, [0, 1, 2, 3])]);

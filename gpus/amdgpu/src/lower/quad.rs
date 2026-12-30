@@ -188,6 +188,15 @@ impl Masks {
     }
 }
 
+pub fn quad_broadcast_lane(i: &Inst) -> Option<u32> {
+    match (i.encoding().name, i.name(), i.raw[1] & !255) {
+        ("VOP1_VOP_DPP16", "V_MOV_B32", 0xff080000) => Some(0),
+        ("VOP2_VOP_DPP16", "V_SUB_F32", 0xff085500) => Some(1),
+        ("VOP2_VOP_DPP16", "V_SUB_F32", 0xff08aa00) => Some(2),
+        _ => None,
+    }
+}
+
 pub fn quad_permutation(i: &Inst) -> bool {
     i.encoding().name == "VOP1_VOP_DPP16"
         && i.name() == "V_MOV_B32"
@@ -304,15 +313,7 @@ fn prove(program: &[Inst], position: bool) -> Result<bool, String> {
                     return Err("pixel inactive quad source".into());
                 }
                 let d = (w >> 17 & 255) as usize;
-                let ctrl = i.raw[1] & !255;
-                if d < 2
-                    || !quad_permutation(i)
-                        && !matches!(
-                            (i.encoding().name, i.name(), ctrl),
-                            ("VOP1_VOP_DPP16", "V_MOV_B32", 0xff080000)
-                                | ("VOP2_VOP_DPP16", "V_SUB_F32", 0xff085500 | 0xff08aa00)
-                        )
-                {
+                if d < 2 || !quad_permutation(i) && quad_broadcast_lane(i).is_none() {
                     return Err("pixel quad DPP modifiers".into());
                 }
                 values[(i.raw[1] & 255) as usize].require()?;

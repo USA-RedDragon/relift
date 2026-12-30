@@ -141,6 +141,7 @@ pub(super) struct Tx {
     pub sample_rate: bool,
     pub(super) ngg_arithmetic: bool,
     pub(super) wide_snapshot: Option<u32>,
+    pub(super) depth_center: bool,
     pub(super) pixel_sqrt: bool,
     pub(super) snapshot_rcp: bool,
     pub(super) sqrt_fn: Option<u32>,
@@ -268,6 +269,7 @@ impl Tx {
             sample_rate: false,
             ngg_arithmetic: false,
             wide_snapshot: None,
+            depth_center: false,
             pixel_sqrt: false,
             snapshot_rcp: false,
             sqrt_fn: None,
@@ -1860,11 +1862,14 @@ impl Tx {
                 self.set_vreg(3, zero, i);
                 Ok(())
             }
+            Stage::Pixel if o.ps_live_inputs.is_some() => {
+                self.pixel_inputs(o.ps_input_addr, o.ps_live_inputs)
+            }
             Stage::Pixel
                 if self.point || matches!(o.ps_input_addr, 0x302 | 0x402) && !self.quad =>
             {
                 if !self.point {
-                    self.pixel_inputs(2)?;
+                    self.pixel_inputs(2, None)?;
                 }
                 let f = self.m.t_f32();
                 let xyzw = self.m.t_vec(f, 4);
@@ -1896,7 +1901,7 @@ impl Tx {
             Stage::Pixel if self.quad && o.ps_input_addr == 0x302 && !self.combined_sampler => {
                 Ok(())
             }
-            Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
+            Stage::Pixel => self.pixel_inputs(o.ps_input_addr, o.ps_live_inputs),
             Stage::Compute => {
                 if let Some(g) = o.workgroup {
                     return self.wave_inputs(g, o.user_sgprs);
@@ -2523,8 +2528,60 @@ pub fn lower_mixed_center(p: &[Inst], o: &Options, flat: u32) -> Res<Vec<u32>> {
     translate(p, o, Variant::MixedCenter(flat))
 }
 
+pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
+    let form = || LowerError::Unsupported("depth-only normalized center contract".into());
+    let [body @ .., export, end] = p else {
+        return Err(form());
+    };
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.workgroup.is_some()
+        || match o.ps_live_inputs {
+            None => !matches!(o.ps_input_addr, 0 | 2),
+            Some(live) => {
+                !matches!(o.ps_input_addr, 0x302 | 0x702)
+                    || live & !o.ps_input_addr != 0
+                    || live & 0x700 == 0
+            }
+        }
+        || o.color_format != 0
+        || o.ieee
+        || o.float_mode != 0xc0
+        || o.native_f32_flush
+        || o.combined_sampler
+        || o.wave64
+        || export.raw[0] != 0xf8001881
+        || export.name() != "EXP"
+        || end.name() != "S_ENDPGM"
+        || p.iter().any(|i| i.isa != crate::Isa::Ps5)
+        || body.iter().any(|i| {
+            !i.encoding().name.starts_with("ENC_V")
+                && !i.encoding().name.ends_with("_INST_LITERAL")
+                && !matches!(
+                    i.encoding().name,
+                    "ENC_SMEM"
+                        | "VOP2_VOP_SDWA"
+                        | "VOPC_VOP_SDWA_SDST_ENC"
+                        | "VOP1_VOP_DPP16"
+                        | "VOP2_VOP_DPP16"
+                )
+        })
+    {
+        return Err(form());
+    }
+    if super::projection::depth_snapshot(body, false).is_none()
+        || super::projection::depth_snapshot(body, true).is_none()
+    {
+        return Err(LowerError::Unsupported(
+            "depth-only observable guest mask".into(),
+        ));
+    }
+    translate(p, o, Variant::DepthCenter)
+}
+
 enum Variant {
     MixedCenter(u32),
+    DepthCenter,
     GlobalRows,
     Default,
     Param1Xy,
@@ -2604,7 +2661,7 @@ fn translate_with_distance(
     let point = matches!(variant, Variant::Point | Variant::PositionSnapshot);
     let joined = matches!(variant, Variant::Joined);
     let snapshot = matches!(variant, Variant::PixelSnapshot | Variant::PositionSnapshot)
-        || matches!(variant, Variant::MixedCenter(_))
+        || matches!(variant, Variant::MixedCenter(_) | Variant::DepthCenter)
             && p.iter().any(|i| i.encoding().name == "ENC_SMEM");
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let layered = matches!(variant, Variant::LayeredSample);
@@ -2623,8 +2680,9 @@ fn translate_with_distance(
         && !o.known_answer
         && !point
         && p.iter().any(|i| i.encoding().name.ends_with("DPP16"));
+    let depth_quad = quad && matches!(variant, Variant::DepthCenter);
     let position_quad = quad && !joined && o.ps_input_addr == 0x302 && o.color_format == 4;
-    if quad && !joined {
+    if quad && !joined && !depth_quad {
         if p.iter().any(|i| i.isa != crate::Isa::Ps5)
             || o.user_sgprs != 4
             || o.float_mode != 0xc0
@@ -2737,9 +2795,11 @@ fn translate_with_distance(
             let name = i.name();
             name.starts_with("V_CMP") || name.contains("_CO_")
         });
-    let projected = matches!(variant, Variant::InlineCurve | Variant::WideSnapshot(_))
-        || projects_masks
-            && super::projection::prove(p, o.wave64, o.stage == Stage::Pixel).is_some();
+    let projected = matches!(
+        variant,
+        Variant::InlineCurve | Variant::DepthCenter | Variant::WideSnapshot(_)
+    ) || projects_masks
+        && super::projection::prove(p, o.wave64, o.stage == Stage::Pixel).is_some();
     let needs_projection = projects_masks
         && p.iter().zip(&live).any(|(i, &l)| {
             l && super::valu::compare::accepts(i) && super::ps5_zero_ballot(i).is_none()
@@ -2926,7 +2986,10 @@ fn translate_with_distance(
             || center
             || matches!(
                 variant,
-                Variant::Matrix(_) | Variant::PackedArithmetic(_) | Variant::WideSnapshot(_)
+                Variant::Matrix(_)
+                    | Variant::PackedArithmetic(_)
+                    | Variant::DepthCenter
+                    | Variant::WideSnapshot(_)
             )
             || matches!(variant, Variant::GlobalRows)
             || matches!(variant, Variant::Default) && pixel_branch_conversions(p, o)
@@ -2947,7 +3010,9 @@ fn translate_with_distance(
         Variant::PackedArithmetic(_) | Variant::WideSnapshot(_)
     );
     t.wide_snapshot = matches!(variant, Variant::WideSnapshot(_)).then_some(o.user_sgprs);
+    t.depth_center = matches!(variant, Variant::DepthCenter);
     t.pixel_sqrt = layered
+        || t.depth_center
         || matches!(variant, Variant::PixelSnapshot) && p.iter().any(|i| i.name() == "IMAGE_LOAD");
     t.snapshot_rcp = matches!(variant, Variant::PixelSnapshot);
     let void = t.m.t_void();
@@ -2992,7 +3057,17 @@ fn translate_with_distance(
     };
     let mut quad_lane = 0;
     if !o.known_answer && !packed {
-        t.graphics_inputs(o)?;
+        if depth_quad {
+            if o.ps_input_addr == 0x702 {
+                return form("depth quad position Z");
+            }
+            let mut inputs = o.clone();
+            inputs.ps_input_addr = o.ps_live_inputs.unwrap_or(o.ps_input_addr) & 2;
+            inputs.ps_live_inputs = None;
+            t.graphics_inputs(&inputs)?;
+        } else {
+            t.graphics_inputs(o)?;
+        }
         if layered {
             let zero = t.cu(0);
             let ptr =
@@ -3003,7 +3078,7 @@ fn translate_with_distance(
         if quad {
             quad_lane = t.check_quad_layout(
                 !joined && p.iter().any(super::quad_permutation),
-                position_quad,
+                position_quad || depth_quad,
             );
         }
     }
@@ -3136,7 +3211,9 @@ fn translate_with_distance(
                     End::Next
                 }
                 "S_WQM_B64" | "S_MOV_B64" if quad => End::Next,
-                "V_ADD_F32" | "V_MUL_F32" if quad && i.encoding().name == "VOP2_VOP_SDWA" => {
+                "V_ADD_F32" | "V_MUL_F32"
+                    if quad && !depth_quad && i.encoding().name == "VOP2_VOP_SDWA" =>
+                {
                     t.quad_sdwa(i, o.dx10_clamp);
                     End::Next
                 }
@@ -3360,20 +3437,25 @@ fn translate_with_distance(
             && (i.name().contains("_F32")
                 || i.op().operands.iter().any(|arg| arg.format == "NUM_F32"))
     });
-    let explicit_flush = reachable().all(|i| {
-        matches!(
-            i.name(),
-            "V_MAC_F32"
-                | "V_MAD_F32"
-                | "V_MADAK_F32"
-                | "V_MADMK_F32"
-                | "V_MOV_B32"
-                | "GLOBAL_STORE_DWORD"
-                | "GLOBAL_LOAD_DWORD"
-                | "S_ENDPGM"
-                | "S_WAITCNT"
-        )
-    });
+    let fract_only = o.stage == Stage::Pixel
+        && reachable().any(|i| i.name() == "V_FRACT_F32")
+        && reachable()
+            .all(|i| matches!(i.name(), "V_FRACT_F32" | "V_MOV_B32" | "EXP" | "S_ENDPGM"));
+    let explicit_flush = fract_only
+        || reachable().all(|i| {
+            matches!(
+                i.name(),
+                "V_MAC_F32"
+                    | "V_MAD_F32"
+                    | "V_MADAK_F32"
+                    | "V_MADMK_F32"
+                    | "V_MOV_B32"
+                    | "GLOBAL_STORE_DWORD"
+                    | "GLOBAL_LOAD_DWORD"
+                    | "S_ENDPGM"
+                    | "S_WAITCNT"
+            )
+        });
     if !point
         && !t.flush
         && (float_ops || (t.m.has_f32() && !bitwise_exports))

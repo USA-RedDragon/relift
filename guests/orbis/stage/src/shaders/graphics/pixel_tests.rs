@@ -393,6 +393,20 @@ fn catalog_inputs_with_bary(
     fields: [u32; 6],
     bary_register: u32,
 ) -> Result<Catalog, String> {
+    catalog_inputs_full(words, colour, fields, bary_register, 0)
+}
+
+fn catalog_z(words: &[u32], colour: u32, fields: [u32; 6], z: u32) -> Result<Catalog, String> {
+    catalog_inputs_full(words, colour, fields, 0x1b8, z)
+}
+
+fn catalog_inputs_full(
+    words: &[u32],
+    colour: u32,
+    fields: [u32; 6],
+    bary_register: u32,
+    z: u32,
+) -> Result<Catalog, String> {
     let [ena, addr, users, mode, bary, control] = fields;
     let mut blob = [0u8; 192];
     blob[24..32].copy_from_slice(&72i64.to_le_bytes());
@@ -401,7 +415,7 @@ fn catalog_inputs_with_bary(
     blob[92] = 4;
     for (bytes, value) in blob[96..].as_chunks_mut::<4>().0.iter_mut().zip([
         0x1c4u32,
-        0,
+        z,
         0x1c5,
         colour,
         0x1b3,
@@ -427,6 +441,357 @@ fn catalog_inputs_with_bary(
     let mut catalog = Catalog::default();
     catalog.lower(&[(0, &blob)], 0, 256, &blob[..96], &data)?;
     Ok(catalog)
+}
+
+#[test]
+fn mrtz_32_r_is_frag_depth_without_a_colour_output() {
+    let code = [0x7e0002ff, 0x3e800000, 0xf8001881, 0, 0xbf810000];
+    let fields = [0x302, 0x302, 0, 0xc0000, 0, 0];
+    let compiled = catalog_z(&code, 0, fields, 1).unwrap();
+    let (key, (_, module)) = compiled.entries.first_key_value().unwrap();
+    assert_eq!(key.colour, 0);
+    assert!(
+        module
+            .windows(4)
+            .any(|w| w[0] == 0x40047 && w[2..] == [11, 22])
+    );
+    assert!(module.windows(3).any(|w| w[0] == 0x30010 && w[2] == 12));
+    let mut text = String::new();
+    compiled.emit(&mut text).unwrap();
+    if let Some(path) = std::env::var_os("RELIFT_DEPTH_ONLY_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    } else {
+        assert_eq!(
+            text,
+            include_str!("../../../../../../runtime/guests/orbis/tests/depth_only.inc")
+        );
+    }
+}
+
+#[test]
+fn mrtz_32_r_refuses_unproven_depth_only_forms() {
+    let code = [0x7e0002ff, 0x3e800000, 0xf8001881, 0, 0xbf810000];
+    let fields = [0x302, 0x302, 0, 0xc0000, 0, 0];
+    let reject = |words: &[u32], color, launch, z, name| {
+        assert!(
+            catalog_z(words, color, launch, z)
+                .err()
+                .unwrap()
+                .contains(name)
+        );
+    };
+    reject(&code, 0, fields, 2, "SPI_SHADER_Z_FORMAT");
+    reject(&code, 9, fields, 1, "mixed MRTZ and color exports");
+    for (ena, addr) in [(0x2302, 0x2302), (0x302, 0x702), (0xb02, 0xb02)] {
+        reject(
+            &code,
+            0,
+            [ena, addr, 0, 0xc0000, 0, 0],
+            1,
+            "depth-only launch",
+        );
+    }
+    for flip in [2, 1 << 8, 1 << 10, 1 << 11, 1 << 12] {
+        let mut bad = code;
+        bad[2] ^= flip;
+        reject(&bad, 0, fields, 1, "final MRTZ R export");
+    }
+    for bits in [1, 0x3f800001, 0x7fc00000, 0xbf000000] {
+        let mut bad = code;
+        bad[1] = bits;
+        reject(&bad, 0, fields, 1, "MRTZ R source");
+    }
+    let mut bad = code;
+    bad[3] = 1;
+    reject(&bad, 0, fields, 1, "MRTZ R source");
+}
+
+#[test]
+fn mrtz_discard_skips_the_depth_store_on_retired_lanes() {
+    let code = [
+        0x7e0802f2, 0x7c220800, 0xbf880005, 0x7e0802ff, 0x3e800000, 0xf8001881, 4, 0xbf810000,
+        0xf8001890, 0, 0xbf810000,
+    ];
+    let fields = [0x302, 0x302, 1, 0xc0000, 0, 0];
+    let compiled = catalog_z(&code, 0, fields, 1).unwrap();
+    let (key, (_, module)) = compiled.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384);
+    assert!(
+        module
+            .windows(4)
+            .any(|w| w[0] == 0x40047 && w[2..] == [11, 22])
+    );
+    assert!(module.contains(&0x0001_00fc));
+    let mut bad = code;
+    bad[4] = 0x7fc00000;
+    assert!(
+        catalog_z(&bad, 0, fields, 1)
+            .err()
+            .unwrap()
+            .contains("MRTZ R source")
+    );
+    let mut text = String::new();
+    compiled.emit(&mut text).unwrap();
+    if let Some(path) = std::env::var_os("RELIFT_DEPTH_DISCARD_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    } else {
+        assert_eq!(
+            text,
+            include_str!("../../../../../../runtime/guests/orbis/tests/depth_discard.inc")
+        );
+    }
+}
+
+#[test]
+fn mrtz_waited_threshold_is_snapshotted_before_depth_test() {
+    let mut code = [
+        0xf4080100, 0xfa000000, 0xbf8cc07f, 0x7e0202ff, 0x3e800000, 0x7e0402ff, 0x3ec00000,
+        0x7e060204, 0x7e084104, 0x7c0c0704, 0x020a0501, 0xf8001881, 5, 0xbf810000,
+    ];
+    let fields = [0x702, 0x702, 2, 0xc0000, 0, 0];
+    let compiled = catalog_z(&code, 0, fields, 1).unwrap();
+    assert_eq!(compiled.pixel_snapshots.len(), 1);
+    let snapshot = compiled.pixel_snapshots.values().next().unwrap();
+    assert_eq!(snapshot.word_count(), 4);
+    code.swap(2, 7);
+    assert!(catalog_z(&code, 0, fields, 1).is_err());
+    code.swap(2, 7);
+    code[0] = 0xf4041a80;
+    for source in [106, 107] {
+        code[7] = 0x7e060200 | source;
+        catalog_z(&code, 0, fields, 1).expect("waited VCC word as uniform threshold");
+    }
+    let mut stale = code.to_vec();
+    stale.remove(9);
+    assert!(
+        catalog_z(&stale, 0, fields, 1)
+            .err()
+            .unwrap()
+            .contains("condition mask")
+    );
+    code[0] |= 1;
+    assert!(catalog_z(&code, 0, fields, 1).is_err());
+}
+
+#[test]
+fn mrtz_absolute_mac_clamps_snapshot_endpoints() {
+    let code = [
+        0xf4040100, 0xfa000000, 0xbf8cc07f, 0x7e0c02ff, 0xbf800000, 0x7e0a0280, 0xd51f8105,
+        0x00000906, 0xf8001881, 5, 0xbf810000,
+    ];
+    let fields = [0x702, 0x702, 2, 0x2c0000, 0, 0];
+    let compiled = catalog_z(&code, 0, fields, 1).unwrap();
+    let mut text = String::new();
+    compiled.emit(&mut text).unwrap();
+    let text = text.replace(", false },", ", false, 0, 0, 0 },");
+    if let Some(path) = std::env::var_os("RELIFT_DEPTH_MAC_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    } else {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../runtime/guests/orbis/tests/depth_mac.inc");
+        assert_eq!(text, std::fs::read_to_string(path).unwrap());
+    }
+}
+
+#[test]
+fn mrtz_pos_z_reads_v4_and_exports_only_depth() {
+    let code = [
+        0xf4041a80, 0xfa000000, 0xbf8cc07f, 0x7e0c02ff, 0x3d800000, 0x100e04f9, 0x06062606,
+        0x7e0202ff, 0x3e800000, 0x7e0402ff, 0x3ec00000, 0x7e06406a, 0x06080f04, 0x7c0c0704,
+        0x020a0501, 0x7e1002ff, 0xffc00000, 0x7e1202ff, 1, 0x7e1402ff, 0x7f7fffff, 0x7e1602ff,
+        0xbf800000, 0x7e180280, 0xd51f810c, 0x00021108, 0xd51f810c, 0x00021509, 0xd51f810c,
+        0x00020b0b, 0xf8001881, 12, 0xbf810000,
+    ];
+    let fields = [0x702, 0x702, 2, 0x2c0000, 0, 0];
+    for (at, bit) in [(24, 9), (25, 29), (25, 27), (28, 15)] {
+        let mut bad = code;
+        bad[at] ^= 1 << bit;
+        assert!(catalog_z(&bad, 0, fields, 1).is_err());
+    }
+    for mode in [0xc0000, 0xac0000, 0x2f0000, 0x2c1000] {
+        let mut bad = fields;
+        bad[3] = mode;
+        assert!(catalog_z(&code, 0, bad, 1).is_err());
+    }
+    let compiled = catalog_z(&code, 0, fields, 1).unwrap();
+    let (key, (_, module)) = compiled.entries.first_key_value().unwrap();
+    assert_eq!(key.inputs, 0x702);
+    for builtin in [15, 22] {
+        assert!(
+            module
+                .windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [11, builtin])
+        );
+    }
+    assert!(!module.windows(4).any(|w| w[0] == 0x40047 && w[2] == 30));
+    for source in [0, 13] {
+        let mut wrong = code;
+        wrong[12] = wrong[12] & !255 | source;
+        assert!(
+            catalog_z(&wrong, 0, fields, 1)
+                .err()
+                .unwrap()
+                .contains("undefined VGPR")
+        );
+    }
+    let mut text = String::new();
+    compiled.emit(&mut text).unwrap();
+    let text = text.replace(", false },", ", false, 0, 0, 0 },");
+    if let Some(path) = std::env::var_os("RELIFT_DEPTH_POS_Z_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    } else {
+        assert_eq!(
+            text,
+            include_str!("../../../../../../runtime/guests/orbis/tests/depth_pos_z.inc")
+        );
+    }
+}
+
+#[test]
+fn mrtz_lane_zero_broadcast_needs_whole_quad_producers() {
+    let code = [
+        0xbefc0302, 0xbe82047e, 0xbefe0a7e, 0xc8100000, 0xc8110001, 0x7e0c02fa, 0xff080004,
+        0x7c0c0d02, 0x7e0802ff, 0x3ec00000, 0x7e0402ff, 0x3e800000, 0x020a0504, 0xbefe0402,
+        0xf8001881, 5, 0xbf810000,
+    ];
+    let fields = [0x302, 0x302, 2, 0x2c0000, 1 << 24, 1];
+    let rows = catalog_z(&code, 0, fields, 1).unwrap();
+    let (key, (_, module)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 256 | 2048);
+    for mode in [5088, 5089, 6023] {
+        assert!(module.windows(3).any(|w| w[0] == 0x30010 && w[2] == mode));
+    }
+    for bit in [8, 18, 19, 20, 24, 28] {
+        let mut bad = code;
+        bad[6] ^= 1 << bit;
+        assert!(catalog_z(&bad, 0, fields, 1).is_err());
+    }
+    let mut bad = code;
+    bad[6] = 0xff080007;
+    assert!(catalog_z(&bad, 0, fields, 1).is_err());
+    bad = code;
+    bad[2..5].rotate_left(1);
+    assert!(catalog_z(&bad, 0, fields, 1).is_err());
+    let mut sub = code.to_vec();
+    sub.splice(7..7, [0x080e0cfa, 0xff085504, 0x7c080ef9, 0x06068806]);
+    catalog_z(&sub, 0, fields, 1).expect("quad lane one minus lane zero and explicit mask");
+    for (at, flip) in [(7, 1 << 13), (8, 1 << 18), (8, 1 << 19), (10, 1 << 8)] {
+        let mut bad = sub.clone();
+        bad[at] ^= flip;
+        assert!(catalog_z(&bad, 0, fields, 1).is_err());
+    }
+}
+
+#[test]
+fn mrtz_dword_compare_and_select_require_a_live_mask_and_bounded_arms() {
+    let mut code = [
+        0x7e0a02ff, 0x3e800000, 0x7e0c02ff, 0x3ec00000, 0x7c0206f9, 0x06060002, 0x020e0cf9,
+        0x06060605, 0xf8001881, 7, 0xbf810000,
+    ];
+    let fields = [0x702, 0x702, 0, 0xc0000, 0, 0];
+    catalog_z(&code, 0, fields, 1).unwrap();
+    for bad in [0x06160605, 0x06060505, 0x06060609, 0x0686066a] {
+        code[7] = bad;
+        assert!(catalog_z(&code, 0, fields, 1).is_err());
+    }
+    code[7] = 0x06060605;
+    code[5] = 0x06050002;
+    assert!(catalog_z(&code, 0, fields, 1).is_err());
+}
+
+#[test]
+fn mrtz_window_x_dword_multiply_needs_a_proven_unit_clamp() {
+    let mut code = [
+        0xf4041a80, 0xfa000000, 0xbf8cc07f, 0x100a04f9, 0x0686266a, 0xf8001881, 5, 0xbf810000,
+    ];
+    let fields = [0x302, 0x302, 2, 0x2c0000, 0, 0];
+    let rows = catalog_z(&code, 0, fields, 1).unwrap();
+    let (key, (_, module)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 8192);
+    assert!(!module.windows(2).any(|w| w == [0x20011, 5284]));
+    for bad in [0x0686066a, 0x0686256a, 0x06862668, 0x068626ff] {
+        code[4] = bad;
+        assert!(catalog_z(&code, 0, fields, 1).is_err());
+    }
+}
+
+#[test]
+fn mrtz_center_preserves_live_window_coordinates_until_overwrite() {
+    for source in [2, 3] {
+        let mut code = [
+            0xbefc0302,
+            0xbe82047e,
+            0xbefe0a7e,
+            0xc8100000,
+            0xc8110001,
+            0x7c0c0900 | source,
+            0x7e0802ff,
+            0x3ec00000,
+            0x7e0402ff,
+            0x3e800000,
+            0x020a0504,
+            0xbefe0402,
+            0xf8001881,
+            5,
+            0xbf810000,
+        ];
+        let fields = [0x302, 0x302, 2, 0x2c0000, 1 << 24, 1];
+        let rows = catalog_z(&code, 0, fields, 1).unwrap();
+        let (_, (_, module)) = rows.entries.first_key_value().unwrap();
+        assert!(
+            module
+                .windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [11, 15])
+        );
+        code.swap(0, 1);
+        assert!(catalog_z(&code, 0, fields, 1).is_err());
+        code.swap(0, 1);
+        code[5] = 0x7c0c0906;
+        assert!(catalog_z(&code, 0, fields, 1).is_err());
+    }
+}
+
+#[test]
+fn mrtz_center_only_projects_restored_wqm() {
+    let code = [
+        0xbefc0302, 0xbe82047e, 0xbefe0a7e, 0x7e0c02fa, 0xff080002, 0x080e04fa, 0xff085502,
+        0x7c020e80, 0xc8080000, 0xc8090001, 0xf4040100, 0xfa000000, 0xbf8cc07f, 0x7e064004,
+        0x7e0802ff, 0x3ec00000, 0x7e0402ff, 0x3e800000, 0x020a0504, 0xbefe0402, 0xf8001881, 5,
+        0xbf810000,
+    ];
+    let fields = [0x302, 0x302, 2, 0x2c0000, 1 << 24, 1];
+    let compiled = catalog_z(&code, 0, fields, 1).unwrap();
+    let (key, _) = compiled.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 256 | 2048);
+    let mut text = String::new();
+    compiled.emit(&mut text).unwrap();
+    let text = text.replace(", false },", ", false, 0, 0, 0 },");
+    if let Some(path) = std::env::var_os("RELIFT_DEPTH_CENTER_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    } else {
+        assert_eq!(
+            text,
+            include_str!("../../../../../../runtime/guests/orbis/tests/depth_center.inc")
+        );
+    }
+    for (at, invalid, reason) in [
+        (9, 0xc8090101, "P2 attribute mismatch"),
+        (14, 0x7e084102, "MRTZ R source"),
+        (18, 0x020a1104, "undefined VGPR"),
+        (19, 0xbefe0404, "EXEC restore"),
+    ] {
+        let mut bad = code.to_vec();
+        bad[at] = invalid;
+        if at == 14 {
+            bad.remove(15);
+        }
+        assert!(
+            catalog_z(&bad, 0, fields, 1)
+                .err()
+                .unwrap()
+                .contains(reason)
+        );
+    }
 }
 
 #[test]

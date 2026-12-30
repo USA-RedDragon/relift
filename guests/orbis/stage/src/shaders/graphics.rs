@@ -27,6 +27,7 @@ struct Variant {
     mode: u32,
     inputs: u32,
     colour: u32,
+    depth_format: u32,
     wave: u32,
     requirements: u32,
     raw_quads: u32,
@@ -278,6 +279,49 @@ fn export_tail(
         }
     }
     Ok(flags | if ar_xy { AR_TO_RG } else { 0 })
+}
+
+fn depth_export(program: &[Inst]) -> Result<(&[Inst], &Inst, &Inst), String> {
+    let [moves @ .., export, end] = program else {
+        return Err("missing final MRTZ export and S_ENDPGM".into());
+    };
+    if end.name() != "S_ENDPGM"
+        || export.name() != "EXP"
+        || export.field("TGT") != Some(8)
+        || export.field("EN") != Some(1)
+        || export.field("COMPR") != Some(0)
+        || export.field("DONE") != Some(1)
+        || export.field("VM") != Some(1)
+    {
+        return Err("expected one uncompressed final MRTZ R export with DONE and VM".into());
+    }
+    Ok((moves, export, end))
+}
+
+fn depth_only(moves: &[Inst], export: &Inst) -> Result<(), String> {
+    let mut values = [None; 256];
+    for i in moves {
+        if matches!(i.name(), "S_NOP" | "S_INST_PREFETCH") {
+            continue;
+        }
+        if i.name() != "V_MOV_B32" || i.raw[0] & 0xfe01_fe00 != 0x7e00_0200 {
+            return Err(format!("{} outside depth-only moves", i.name()));
+        }
+        let bits = match i.raw[0] & 511 {
+            128 => Some(0),
+            240 => Some(0x3f00_0000),
+            242 => Some(0x3f80_0000),
+            248 => Some(0x3e22_f983),
+            255 => Some(i.raw[1]),
+            src @ 256..=511 => values[(src - 256) as usize],
+            _ => None,
+        };
+        values[(i.raw[0] >> 17 & 255) as usize] = bits;
+    }
+    if !values[(export.raw[1] & 255) as usize].is_some_and(pixel::depth::bounded_bits) {
+        return Err("MRTZ R source lacks a defined normal depth in [0,1] or +0".into());
+    }
+    Ok(())
 }
 
 fn defined_moves(
@@ -966,6 +1010,7 @@ impl Catalog {
                     mode,
                     inputs: 0,
                     colour: 0,
+                    depth_format: 0,
                     wave,
                     requirements: VERTEX_PASSTHROUGH
                         | route
@@ -1044,19 +1089,135 @@ impl Catalog {
             quad_bary(*ctx.get(&0x1b8).ok_or("SPI_BARYC_CNTL")?)?;
         }
         let center = pixel::Launch::new(ena, inputs).is_ok_and(|layout| layout.center());
-        if (!guarded && ena != inputs && (!center || discard))
-            || ctx.get(&0x1c4) != Some(&0)
-            || !ctx.contains_key(&0x1b8)
-        {
+        if (!guarded && ena != inputs && (!center || discard)) || !ctx.contains_key(&0x1b8) {
             return Err("PS input enable or depth export".into());
         }
         let colour = *ctx.get(&0x1c5).ok_or("SPI_SHADER_COL_FORMAT")?;
+        let depth_format = *ctx.get(&0x1c4).ok_or("SPI_SHADER_Z_FORMAT")?;
         let wave = if ctx.get(&0x1b6).ok_or("SPI_PS_IN_CONTROL")? & 0x8000 != 0 {
             32
         } else {
             64
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
+        if depth_format != 0 {
+            if depth_format != 1 {
+                return Err("unsupported SPI_SHADER_Z_FORMAT (expected MRTZ 32_R)".into());
+            }
+            if colour != 0 {
+                return Err("mixed MRTZ and color exports".into());
+            }
+            if !matches!(inputs, 0x302 | 0x702)
+                || ena != inputs
+                || ctx[&0x1b6] & !0x8001 != 0
+                || ctx[&0x1b8] & !(1 << 24) != 0
+                || users > 32
+            {
+                return Err("MRTZ 32_R depth-only launch".into());
+            }
+            let exact_discard = relift_gpu_amdgpu::lower::pixel_discard_candidate(&program);
+            let live = if exact_discard {
+                if mode != 0xc0000 || wave != 64 || ctx[&0x1b6] != 0 || inputs != 0x302 {
+                    return Err("MRTZ 32_R exact discard launch".into());
+                }
+                let [live @ .., null, _] = program.as_slice() else {
+                    return Err("MRTZ 32_R discard needs a NULL tail".into());
+                };
+                if null.raw[0] != 0xf8001890
+                    || program.iter().filter(|i| i.name() == "EXP").count() != 2
+                    || live.iter().any(|i| {
+                        !i.encoding().name.starts_with("ENC_V")
+                            && !i.encoding().name.starts_with("ENC_S")
+                            && !i.encoding().name.ends_with("_INST_LITERAL")
+                            && i.name() != "EXP"
+                    })
+                    || live.iter().any(|i| {
+                        i.encoding().name == "ENC_VINTRP"
+                            || i.name().starts_with("S_CBRANCH_") && i.name() != "S_CBRANCH_EXECZ"
+                    })
+                {
+                    return Err(
+                        "MRTZ 32_R discard needs a lane-local no-input body and NULL tail".into(),
+                    );
+                }
+                live
+            } else {
+                &program
+            };
+            let (body, export, end) = depth_export(live)?;
+            let interpolate = body.iter().any(|i| i.name() == "V_INTERP_P1_F32");
+            let launch = pixel::Launch::new(ena, inputs)?;
+            let plan = if !exact_discard && body.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+                Some(snapshot::prove(&program, users)?)
+            } else {
+                None
+            };
+            let projected = interpolate || launch.vgpr(10).is_some() || plan.is_some();
+            let (normalized, requirements, position_inputs) = if exact_discard {
+                let last = body
+                    .last()
+                    .ok_or("MRTZ R source needs a bounded final move")?;
+                depth_only(std::slice::from_ref(last), export)?;
+                (program, 4 | 16384, 0)
+            } else if projected {
+                if mode != 0xc0000 || interpolate && (!center || ctx[&0x1b6] & !0x8000 != 1) {
+                    return Err("MRTZ 32_R center launch".into());
+                }
+                let (mut normalized, flags, position) = pixel::depth::projected(
+                    body,
+                    export,
+                    users,
+                    sh[&10] & (1 << 21) != 0,
+                    launch,
+                    interpolate,
+                )?;
+                if flags & 2048 != 0 && (wave != 64 || inputs != 0x302) {
+                    return Err("MRTZ lane-zero broadcast needs wave64 center XY".into());
+                }
+                normalized.extend([*export, *end]);
+                (normalized, flags, position)
+            } else {
+                depth_only(body, export)?;
+                (program, 4, 0)
+            };
+            let (mode, clamp) = pixel_key(sh[&10], requirements);
+            let mut options =
+                Options::graphics(Stage::Pixel, users, if interpolate { 2 } else { 0 });
+            options.float_mode = (mode >> 12) as u8;
+            options.ieee = mode & (1 << 23) != 0;
+            options.dx10_clamp = clamp;
+            if position_inputs != 0 {
+                options.ps_input_addr = inputs;
+                options.ps_live_inputs = Some(position_inputs | if interpolate { 2 } else { 0 });
+            }
+            let module = if exact_discard {
+                options.wave64 = true;
+                relift_gpu_amdgpu::lower::lower_pixel_discard(&normalized, &options)
+            } else if projected {
+                relift_gpu_amdgpu::lower::lower_depth_center(&normalized, &options)
+            } else {
+                Isa::Ps5.lower(&normalized, &options)
+            }
+            .map_err(|e| e.to_string())?;
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                depth_format,
+                wave,
+                requirements,
+                raw: None,
+                raw_quads: 0,
+                indirect: None,
+                multiplier: None,
+                tables: None,
+            };
+            self.record(key, pc, module, plan);
+            return Ok(());
+        }
         if colour == 6 && wave != 64 {
             return Err("SNORM16 requires wave64".into());
         }
@@ -1104,6 +1265,7 @@ impl Catalog {
                 mode,
                 inputs,
                 colour,
+                depth_format: 0,
                 wave,
                 requirements: 1,
                 raw_quads: 0,
@@ -1354,6 +1516,7 @@ impl Catalog {
                 mode,
                 inputs,
                 colour,
+                depth_format: 0,
                 wave,
                 requirements,
                 raw: None,
@@ -1538,6 +1701,7 @@ impl Catalog {
                 mode,
                 inputs,
                 colour,
+                depth_format: 0,
                 wave,
                 requirements,
                 raw: None,
@@ -1605,6 +1769,7 @@ impl Catalog {
                 mode,
                 inputs,
                 colour,
+                depth_format: 0,
                 wave,
                 requirements: 16384 | 2 | 16,
                 raw: None,
@@ -1745,6 +1910,7 @@ impl Catalog {
                 mode,
                 inputs,
                 colour,
+                depth_format: 0,
                 wave,
                 requirements: requirements | (u32::from(mrt) << 9),
                 raw: None,
@@ -1841,6 +2007,7 @@ impl Catalog {
                 mode,
                 inputs,
                 colour,
+                depth_format: 0,
                 wave,
                 requirements,
                 raw: None,
@@ -2073,6 +2240,7 @@ impl Catalog {
             mode,
             inputs,
             colour,
+            depth_format: 0,
             wave,
             requirements: requirements | if resolved.is_some() { 1024 } else { 0 },
             raw: None,
@@ -2458,6 +2626,11 @@ impl Catalog {
             } else {
                 quads.trim_end_matches(',')
             };
+            let depth_format = if key.depth_format == 0 {
+                String::new()
+            } else {
+                format!(", .depth_format = {}u", key.depth_format)
+            };
             let comparison = if key.stage == 1 && self.depth_compare_samples.contains(&key.code) {
                 ", .depth_compare_sample = true"
             } else {
@@ -2465,7 +2638,7 @@ impl Catalog {
             };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels}{mask}{comparison} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels}{mask}{comparison}{depth_format} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

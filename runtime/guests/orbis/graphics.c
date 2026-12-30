@@ -441,8 +441,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         issue(pair, "PGM_HI");
     if (users > 32)
         issue(pair, "USER_SGPR overflow");
-    if (ps && rl_orbis_pm4_reg(p, 0xA1C4))
-        issue(pair, "SPI_SHADER_Z_FORMAT");
+    uint32_t depth_format = ps ? rl_orbis_pm4_reg(p, 0xA1C4) : 0;
     if (!ps && rl_orbis_pm4_reg(p, 0xA2E5))
         issue(pair, "VGT_STRMOUT_CONFIG");
     const rl_orbis_graphics *found = NULL;
@@ -478,7 +477,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !v->pixel_load_count && !v->flat_params &&
+        if (v->dx10_clamp_key != expected || (clamp && !v->depth_format && !v->pixel_load_count && !v->flat_params &&
             !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
@@ -493,6 +492,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             different |= mismatch;
             continue;
         }
+        if (v->depth_format != depth_format)
+            continue;
         if (v->logexp_abi && (!ps || v->logexp_abi != 1))
             issue(pair, "invalid AOT LOG/EXP catalog ABI");
         if (!valid_module(v))
@@ -539,6 +540,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         snprintf(field, sizeof field, "VGT_SHADER_STAGES_EN=0x%08x ES_EN=%u", stages, (stages >> 3) & 3);
         issue(pair, field);
     }
+    if (ps && depth_format && (depth_format != 1 || !found))
+        issue(pair, "SPI_SHADER_Z_FORMAT");
     if (ps && !pixel_enable(p, inputs, found ? found->requirements : 0))
         issue(pair, "SPI_PS_INPUT_ENA != ADDR or missing center");
     if (candidates == 1 && users <= 32) {
@@ -689,8 +692,9 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                  (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) &&
                  (pair->pixel->color_format == 4 || shifted_mrt) &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
-    unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
-    if (kill && ps == RL_ORBIS_PS_POSITION_DISCARD_MRT) {
+    bool depth = pair->pixel->depth_format == 1;
+    unsigned shader = depth ? (kill ? 0x41u : 1u) : kill ? 0x40u : early ? 0x10u : 0;
+    if (!depth && kill && ps == RL_ORBIS_PS_POSITION_DISCARD_MRT) {
         unsigned db = rl_orbis_pm4_reg(p, 0xA203);
         if (db != 0x40 && db != 0x1050)
             issue(pair, "position discard DB_SHADER_CONTROL");
@@ -710,8 +714,10 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
         if (reg == 0xA191 && ((pair->pixel->flat_params & 1) ||
             ((pair->vertex->requirements & RL_ORBIS_GS_PARAM0) && rl_orbis_pm4_reg(p, reg))))
             continue;
-        if (exact_discard && reg == 0xA200 && (fields[i].mask == 2 || fields[i].mask == 4))
+        unsigned mask = fields[i].mask;
+        if ((depth || exact_discard) && reg == 0xA200 && (mask == 2 || mask == 4))
             continue;
+        unsigned expected = reg == 0xA203 ? shader : depth && reg == 0xA1C4 ? 1 : 0;
         if (reg == 0xC263 && !p->written[RL_PM4_UCONFIG][reg - p->profile->ranges[RL_PM4_UCONFIG].first] &&
             p->written[RL_PM4_CONTEXT][0xA2A6 - p->profile->ranges[RL_PM4_CONTEXT].first] && !rl_orbis_pm4_reg(p, 0xA2A6))
             continue;
@@ -735,7 +741,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
             if (!i || fields[i - 1].reg != reg)
                 issue(pair, "unwritten discard state");
             issue(pair, fields[i].name);
-        } else if ((rl_orbis_pm4_reg(p, reg) ^ (reg == 0xA203 ? shader : 0)) & fields[i].mask) {
+        } else if ((rl_orbis_pm4_reg(p, reg) ^ expected) & mask) {
             issue(pair, fields[i].name);
         }
     }
@@ -866,6 +872,12 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
     }
     pair->pixel_snapshot_images = record;
+    if (ps->depth_format == 1) {
+        if (images || record || discard || !ps->pixel_loads || !ps->pixel_load_count ||
+            (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000)
+            issue(pair, "MRTZ scalar snapshot metadata");
+        return ps->requirements & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_QUAD_CONTROL);
+    }
     if (!images && (ps->requirements & RL_ORBIS_PS_POSITION_XY)) {
         if (ps->requirements == RL_ORBIS_PS_POSITION_DISCARD_MRT) {
             if (param || record || !ps->pixel_load_count || !ps->pixel_loads || ps->wave_size != 64 ||
@@ -993,6 +1005,36 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
+        if (pair->pixel->depth_format == 1) {
+            bool depth_kill = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS);
+            uint32_t depth_inputs = ps & ~(RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_QUAD_CONTROL);
+            if ((ps & RL_ORBIS_PS_QUAD_CONTROL) && (pair->pixel->wave_size != 64 || pair->pixel->ps_input_addr != 0x302))
+                issue(pair, "MRTZ lane-zero broadcast needs wave64 center XY");
+            bool center = depth_inputs == RL_ORBIS_PS_PERSP_PARAM0 ||
+                          depth_inputs == (RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW);
+            if ((!center && depth_inputs != RL_ORBIS_PS_NO_LIVE_INPUTS) ||
+                ((ps & RL_ORBIS_PS_DISCARD) && !depth_kill) ||
+                (depth_kill && (pair->pixel->ps_input_addr != 0x302 ||
+                 pair->pixel->rsrc1_mode != 0xC0000 || pair->pixel->wave_size != 64 || rl_orbis_pm4_reg(p, 0xA1B6))) ||
+                (pair->pixel->ps_input_addr != 0x302 && pair->pixel->ps_input_addr != 0x702) ||
+                rl_orbis_pm4_reg(p, 0xA1B3) != pair->pixel->ps_input_addr ||
+                pair->pixel->color_format || pair->pixel->shader_mask ||
+                (rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8001u) ||
+                (center && (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000))
+                issue(pair, "MRTZ 32_R depth-only launch");
+            ps = depth_inputs;
+            if ((rl_orbis_pm4_reg(p, 0xA200) & 6) != 6)
+                issue(pair, "MRTZ 32_R requires DB_DEPTH_CONTROL.Z_ENABLE and Z_WRITE_ENABLE");
+            uint32_t cb = rl_orbis_pm4_reg(p, 0xA202);
+            if (cb && cb != 0xCC0000)
+                issue(pair, "MRTZ 32_R requires CB_COLOR_CONTROL.MODE disabled");
+            if (rl_orbis_pm4_reg(p, 0xA08F))
+                issue(pair, "MRTZ 32_R requires CB_SHADER_MASK zero");
+            if (primitive == RL_ORBIS_PRIM_RECTANGLES)
+                issue(pair, "MRTZ 32_R rectangle draw");
+            position_raster(p, pair, primitive);
+            single_sample_state(p, pair, depth_kill);
+        }
         bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
         if (pair->pixel->pixel_store) {
             const rl_orbis_graphics *v = pair->pixel;
@@ -1321,7 +1363,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");
             bool guarded_join = !discard && (pair->pixel->requirements & RL_ORBIS_PS_GUARDED_JOIN);
-            if (!declared && !guarded_join && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
+            if (!declared && !guarded_join && !pair->pixel->depth_format && pair->pixel->ps_input_addr != (discard ? 0x2002u : layered ? 0x302u : 2u))
                 issue(pair, "PARAM0 SPI_PS_INPUT_ADDR");
         }
     }

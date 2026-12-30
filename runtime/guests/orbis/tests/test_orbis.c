@@ -1766,7 +1766,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT, SUBMIT_NGG_POSITION, SUBMIT_GUARDED_CENTER_FORMAT };
+enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT, SUBMIT_NGG_POSITION, SUBMIT_GUARDED_CENTER_FORMAT, SUBMIT_DEPTH_ONLY, SUBMIT_DEPTH_CENTER, SUBMIT_DEPTH_POS_Z, SUBMIT_DEPTH_DISCARD };
 
 static const unsigned center_format_targets[] = { 0x1000, 0x3000, 0x4000, 0x5000, 0x7000 };
 
@@ -1884,6 +1884,30 @@ static void center_format_stop(const char *kind, const char *text)
                 return;
     }
     fprintf(stderr, "center format: named device refusal; five targets and fence unchanged on %s\n", rl_vkdev()->name);
+}
+
+static const uint32_t depth_mac_cases[][2] = {
+    { 0xffc00000, 0 }, { 1, 0 }, { 0x007fffff, 0 }, { 0xbe800000, 0 },
+    { 0x3fc00000, 0x3f800000 }, { 0x3e800000, 0x3e800000 },
+};
+
+static uint32_t initial_depth(unsigned x, unsigned y, bool center)
+{
+    return (center ? y : x) & 1 ? 0x3e000000u : 0x3f000000u;
+}
+
+static void depth_only_stop(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-pm4") || !text || rl_orbis_ld64(FENCE))
+        return;
+    uint32_t color[1024], depth[1024];
+    if (!rl_orbis_read(DATA + 0x1000, color, sizeof color) || !rl_orbis_read(DATA + 0x2000, depth, sizeof depth))
+        return;
+    bool center = (uint32_t)rl_orbis_ld64(DATA + 0x4C) == SUBMIT_DEPTH_CENTER;
+    for (unsigned i = 0; i < sizeof color / sizeof *color; i++)
+        if (color[i] != 0xa55aa55a || depth[i] != initial_depth(i % 64, i / 64, center))
+            return;
+    fprintf(stderr, "MRTZ refusal left color, depth and fence unchanged\n");
 }
 
 static void anisotropy_fixture_stop(const char *kind, const char *text)
@@ -2067,6 +2091,21 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             for (unsigned off = 0; off < 4096; off += 4)
                 rl_st32(mem, DATA + center_format_targets[i] + off, 0x55555555u + i);
     }
+    if (submit_kind == SUBMIT_DEPTH_ONLY || submit_kind == SUBMIT_DEPTH_CENTER ||
+        submit_kind == SUBMIT_DEPTH_POS_Z || submit_kind == SUBMIT_DEPTH_DISCARD) {
+        rl_orbis_set_stop_hook(depth_only_stop);
+        unsigned sample = rl_ld32(mem, DATA + 0x50);
+        rl_st32(mem, DATA + 0x3000, submit_kind == SUBMIT_DEPTH_POS_Z && sample >= 2 &&
+                sample - 2 < sizeof depth_mac_cases / sizeof *depth_mac_cases ? depth_mac_cases[sample - 2][0] :
+                sample ? 0x3f800000 : 0x3fc00000);
+        for (unsigned y = 0; y < 16; y++) {
+            for (unsigned x = 0; x < 64; x++) {
+                uint32_t off = y * 256 + x * 4;
+                rl_st32(mem, DATA + 0x1000 + off, 0xa55aa55a);
+                rl_st32(mem, DATA + 0x2000 + off, initial_depth(x, y, submit_kind == SUBMIT_DEPTH_CENTER));
+            }
+        }
+    }
     if ((submit_kind >= 31 && submit_kind <= 34) || perspective_test || submit_kind == SUBMIT_INDEXED_MATRIX)
         for (unsigned i = 0; i < 1024; i++)
             rl_st32(mem, DATA + 0x1000 + 4 * i, 0x55555555);
@@ -2112,6 +2151,25 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                             fprintf(stderr, "center format MRT%u %u,%u: %08x != %08x\n", i, x, y, got, want);
                             done = false;
                         }
+                    }
+                    continue;
+                }
+                if (kind == SUBMIT_DEPTH_ONLY || kind == SUBMIT_DEPTH_CENTER ||
+                    kind == SUBMIT_DEPTH_POS_Z || kind == SUBMIT_DEPTH_DISCARD) {
+                    bool center = kind == SUBMIT_DEPTH_CENTER;
+                    uint32_t depth = rl_ld32(mem, DATA + 0x2000 + off);
+                    uint32_t want = initial_depth(x, y, center);
+                    if (x < 16 && want == 0x3f000000 && !(kind == SUBMIT_DEPTH_DISCARD && rl_ld32(mem, DATA + 0x50)))
+                        want = !center || !(x & 1) ? 0x3e800000 : 0x3ec00000;
+                    if (kind == SUBMIT_DEPTH_POS_Z && (x >= 8 || rl_ld32(mem, DATA + 0x50)) && want == 0x3e800000)
+                        want = 0x3ec00000;
+                    unsigned sample = rl_ld32(mem, DATA + 0x50);
+                    if (kind == SUBMIT_DEPTH_POS_Z && x < 16 && sample >= 2 &&
+                        sample - 2 < sizeof depth_mac_cases / sizeof *depth_mac_cases)
+                        want = depth_mac_cases[sample - 2][1];
+                    if (done && (depth != want || value != 0xa55aa55a)) {
+                        fprintf(stderr, "depth-only %u,%u: depth %08x != %08x or color %08x changed\n", x, y, depth, want, value);
+                        done = false;
                     }
                     continue;
                 }
@@ -5710,6 +5768,10 @@ enum graphics_feature {
     GFX_MRT_UNORM8,
     GFX_NGG,
     GFX_NGG_POSITION,
+    GFX_DEPTH_ONLY,
+    GFX_DEPTH_CENTER,
+    GFX_DEPTH_POS_Z,
+    GFX_DEPTH_DISCARD,
     GFX_VERTEX_WAVES,
     GFX_VERTEX_WINDOWS,
     GFX_VERTEX_IMAGE,
@@ -5865,6 +5927,99 @@ static void submit_graphics(enum graphics_feature feature)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+    if (feature == GFX_DEPTH_ONLY || feature == GFX_DEPTH_POS_Z || feature == GFX_DEPTH_DISCARD) {
+        bool pos_z = feature == GFX_DEPTH_POS_Z, kill = feature == GFX_DEPTH_DISCARD;
+        rl_orbis_graphics modules[] = { catalog[0], { 0 } };
+        if (pos_z) {
+#include "depth_pos_z.inc"
+            modules[1] = graphics[0];
+        } else if (kill) {
+#include "depth_discard.inc"
+            modules[1] = graphics[0];
+        } else {
+#include "depth_only.inc"
+            modules[1] = graphics[0];
+        }
+        p.graphics = modules;
+        memcpy(g_data + (SHADER - DATA) + 0x200, modules[1].code, modules[1].code_bytes);
+        uint32_t zbase = (DATA + 0x2000) >> 8;
+        uint32_t state[] = {
+            0xC0026900, 0x200, 0x16, 0,
+            0xC0026900, 0x202, 0, kill ? 0x41 : 1,
+            0xC0026900, 0x8E, 0, 0,
+            0xC0026900, 0x1B3, modules[1].ps_input_addr, modules[1].ps_input_addr,
+            0xC0016900, 0x1B6, 0, 0xC0016900, 0x1B8, 1u << 24,
+            0xC0026900, 0x1C4, 1, 0,
+            0xC0047600, 0xA, pos_z ? 0x2C0000 : 0xC0000, modules[1].user_sgprs * 2, pos_z ? DATA + 0x3000 : 0, 0,
+            0xC0016900, 7, (15 << 16) | 15,
+            0xC0016900, 0x10, 3, 0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase,
+            0xC0016900, 0x19, 0, 0xC0016900, 0x212, 0, 0xC0017900, 0x263, 0,
+        };
+        uint8_t *tail = g_data + (WORDS - DATA) + 4 * (count - 11);
+        uint32_t length = count + sizeof state / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        memcpy(tail, state, sizeof state);
+        memcpy(tail + sizeof state, commands + count - 11, 44);
+        g_data[0x4C] = kill ? SUBMIT_DEPTH_DISCARD : pos_z ? SUBMIT_DEPTH_POS_Z : SUBMIT_DEPTH_ONLY;
+        g_data[0x50] = 0;
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        if (kill) {
+            state[30] = 0x3f800000;
+            g_data[0x50] = 1;
+            memcpy(tail, state, sizeof state);
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+        }
+        if (pos_z) {
+            g_data[0x50] = 1;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "%s", out);
+            CHECK_EQ(rc, 33);
+            state[30] = DATA + 0x2000;
+            memcpy(tail, state, sizeof state);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "PS scalar values overlaps depth") &&
+                  strstr(out, "MRTZ refusal left color, depth and fence unchanged"));
+            state[30] = DATA + 0x3000;
+            rl_orbis_graphics original = modules[1];
+            {
+#include "depth_mac.inc"
+                modules[1] = graphics[0];
+            }
+            memcpy(g_data + (SHADER - DATA) + 0x200, modules[1].code, modules[1].code_bytes);
+            state[2] = 0x76;
+            memcpy(tail, state, sizeof state);
+            for (unsigned i = 0; i < sizeof depth_mac_cases / sizeof *depth_mac_cases; i++) {
+                g_data[0x50] = (uint8_t)(2 + i);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "%s", out);
+                CHECK_EQ(rc, 33);
+                fprintf(stderr, "MRTZ abs MAC %08x -> %08x exact D32\n", depth_mac_cases[i][0], depth_mac_cases[i][1]);
+            }
+            modules[1] = original;
+            memcpy(g_data + (SHADER - DATA) + 0x200, modules[1].code, modules[1].code_bytes);
+            state[2] = 0x16;
+            g_data[0x50] = 0;
+        }
+        fprintf(stderr, "GFX10 MRTZ 32_R%s: exact D32 depth tests, unchanged color and padding\n",
+                kill ? " discard" : pos_z ? " POS_Z" : "");
+        const uint32_t bad[] = { 0, 0x11, 0x21, 0x31, 0x101, 0x1001, 0x2001, 0x41 };
+        const char *name[] = { "Z_EXPORT_ENABLE", "Z_ORDER", "Z_ORDER", "Z_ORDER", "MASK_EXPORT_ENABLE",
+                               "DEPTH_BEFORE_SHADER", "CONSERVATIVE_Z_EXPORT", "KILL_ENABLE" };
+        for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+            state[7] = bad[i] ^ (kill ? 0x40 : 0);
+            memcpy(tail, state, sizeof state);
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, name[i]) &&
+                  strstr(out, "MRTZ refusal left color, depth and fence unchanged"));
+        }
+        return;
+    }
 #include "flat_spv.inc"
     if (feature == GFX_VERTEX_WAVES || feature == GFX_VERTEX_WINDOWS || feature == GFX_VERTEX_IMAGE) {
 #include "vertex_waves.inc"
@@ -7747,6 +7902,42 @@ static void submit_graphics(enum graphics_feature feature)
     bool center_z = feature == GFX_GUARDED_CENTER_DEPTH;
     bool center_xy = feature == GFX_GUARDED_CENTER_POSITION || center_z;
     bool center_format = feature == GFX_GUARDED_CENTER_FORMAT || center_xy;
+    if (feature == GFX_DEPTH_CENTER) {
+#include "depth_center.inc"
+        center[1] = graphics[0];
+        p.graphics = center;
+        memcpy(g_data + (SHADER - DATA) + 0x200, center[1].code, center[1].code_bytes);
+        draw[36 + 45] = 0;
+        uint32_t zbase = (DATA + 0x2000) >> 8;
+        const uint32_t state[] = {
+            0xC0026900, 0x200, 0x16, 0,
+            0xC0026900, 0x202, 0xcc0000, 1,
+            0xC0026900, 0x8E, 15, 0,
+            0xC0026900, 0x1B3, 0x302, 0x302,
+            0xC0016900, 0x1B6, 1, 0xC0016900, 0x1B8, 1u << 24,
+            0xC0026900, 0x1C4, 1, 0,
+            0xC0047600, 0xA, 0x2C0000, 4, DATA + 0x3000, 0,
+            0xC0016900, 7, (15 << 16) | 15,
+            0xC0016900, 0x10, 3, 0xC0016900, 0x12, zbase, 0xC0016900, 0x14, zbase,
+            0xC0016900, 0x19, 0, 0xC0016900, 0x212, 0, 0xC0017900, 0x263, 0,
+        };
+        uint32_t length = flat_count + sizeof state / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        memcpy(regs, state, sizeof state);
+        memcpy(regs + sizeof state, commands + prefix, 44);
+        g_data[0x4C] = SUBMIT_DEPTH_CENTER;
+        g_data[0x50] = 0;
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc == 33) {
+            fprintf(stderr, "GFX10 center MRTZ 32_R: exact varied D32 depth, unchanged color and padding\n");
+            return;
+        }
+        fprintf(stderr, "%s", out);
+        CHECK(rc > 0 && (strstr(out, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric") ||
+                         strstr(out, "quad requires VK_KHR_shader_") || strstr(out, "quad requires fragment subgroup QUAD")) &&
+              strstr(out, "MRTZ refusal left color, depth and fence unchanged"));
+        return;
+    }
     if (feature == GFX_PROJECTED_SAMPLE) {
 #include "projected_sample.inc"
         center[1] = ProjectedSample[0];
@@ -9925,6 +10116,26 @@ TEST(orbis_gfx10_submit_graphics_exports)
 TEST(orbis_gfx10_submit_graphics_walk_user_sgprs)
 {
     submit_graphics(GFX_WALK_USER_SGPRS);
+}
+
+TEST(agc_submit_depth_only)
+{
+    submit_graphics(GFX_DEPTH_ONLY);
+}
+
+TEST(agc_submit_depth_pos_z)
+{
+    submit_graphics(GFX_DEPTH_POS_Z);
+}
+
+TEST(agc_submit_depth_discard)
+{
+    submit_graphics(GFX_DEPTH_DISCARD);
+}
+
+TEST(agc_submit_depth_center)
+{
+    submit_graphics(GFX_DEPTH_CENTER);
 }
 
 TEST(orbis_gfx10_submit_graphics_walk_clear)

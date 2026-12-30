@@ -360,6 +360,7 @@ impl Catalog {
                 mode,
                 inputs: 0,
                 colour: 0,
+                depth_format: 0,
                 wave,
                 requirements: flags
                     | if dense.is_some() && !packed {

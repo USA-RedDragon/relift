@@ -502,12 +502,16 @@ impl Tx {
     /// second and third weights of `BaryCoordKHR` (perspective) or
     /// `BaryCoordNoPerspKHR` (linear), decorated `Sample` or `Centroid` as
     /// the field says.
-    pub(super) fn pixel_inputs(&mut self, addr: u32) -> Res<()> {
+    pub(super) fn pixel_inputs(&mut self, addr: u32, live: Option<u32>) -> Res<()> {
         let mut next = 0;
         let zero = self.cu(0);
         let mut position = None;
         for (bit, &(name, n)) in PS_INPUTS.iter().enumerate() {
             if addr >> bit & 1 == 0 {
+                continue;
+            }
+            if live.is_some_and(|mask| mask >> bit & 1 == 0) {
+                next += n;
                 continue;
             }
             let (builtin, deco) = match bit {
@@ -517,7 +521,7 @@ impl Tx {
                 4 => (BUILTIN_BARY_COORD_NO_PERSP, Some(DECO_SAMPLE)),
                 5 => (BUILTIN_BARY_COORD_NO_PERSP, None),
                 6 => (BUILTIN_BARY_COORD_NO_PERSP, Some(DECO_CENTROID)),
-                8..=9 => {
+                8..=10 if bit != 10 || live.is_some() => {
                     let f = self.m.t_f32();
                     let var = *position.get_or_insert_with(|| {
                         let ty = self.m.t_vec(f, 4);

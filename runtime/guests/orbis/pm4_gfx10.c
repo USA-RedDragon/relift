@@ -1065,10 +1065,11 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
         rl_orbis_pm4_fail(p, k, "unwritten CB_TARGET_MASK");
     if (cb & 2)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL[1]");
-    if (cb && cb != 0xCC0010)
+    bool depth_only = cb == 0xCC0000 && rl_orbis_pm4_reg(p, 0xA1C4) == 1 && !rl_orbis_pm4_reg(p, 0xA1C5);
+    if (cb && cb != 0xCC0010 && !depth_only)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL.MODE or ROP3 %#x", cb);
     unsigned n = rl_orbis_color_count(rl_orbis_pm4_reg(p, 0xA1C5));
-    for (unsigned i = 0; cb && i < 8; i++) {
+    for (unsigned i = 0; cb && !depth_only && i < 8; i++) {
         d->color[i].write_mask = (mask >> (4 * i)) & 15;
         bool exported = n > 1 && i < n;
         if (exported && (!p->written[RL_PM4_CONTEXT][0xA318 + 15 * i - p->profile->ranges[RL_PM4_CONTEXT].first] ||

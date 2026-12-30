@@ -64,6 +64,45 @@ struct State {
     wide: bool,
 }
 
+pub(super) fn depth_snapshot(body: &[Inst], wide: bool) -> Option<()> {
+    let mut state = State {
+        uniform: (1 << VCC_LO) - 1,
+        masks: 1 << EXEC_LO,
+        scc: false,
+        wide,
+    };
+    for i in body {
+        match i.encoding().name {
+            "ENC_VINTRP" => (),
+            _ if super::quad_broadcast_lane(i).is_some() => (),
+            "ENC_SMEM" => {
+                let (dst, n) = super::tx::Tx::pixel_snapshot_span(i).ok()?;
+                let span = ((1u128 << n) - 1) << dst;
+                state.uniform |= span;
+                state.masks &= !(span | span >> 1);
+            }
+            "VOP2_VOP_SDWA"
+                if matches!(
+                    i.name(),
+                    "V_MUL_F32" | "V_ADD_F32" | "V_MAX_F32" | "V_CNDMASK_B32"
+                ) =>
+            {
+                if i.name() == "V_CNDMASK_B32" {
+                    state.read(i, VCC_LO, wide)?.mask.then_some(())?;
+                }
+                let [w, z, ..] = i.raw;
+                for (reg, scalar) in [(z & 255, z >> 23 & 1), (w >> 9 & 255, z >> 31)] {
+                    if scalar != 0 {
+                        state.read(i, reg, false)?.uniform.then_some(())?;
+                    }
+                }
+            }
+            _ => state.step(i)?,
+        }
+    }
+    Some(())
+}
+
 fn scalar_registers(reg: u32, words: u32) -> u128 {
     let end = reg.saturating_add(words).min(128);
     (reg..end).fold(0, |bits, n| if n == NULL { bits } else { bits | 1 << n })
@@ -565,7 +604,7 @@ fn registers(c: u32, wide: bool) -> Option<u128> {
 impl State {
     fn read(&self, i: &Inst, c: u32, wide: bool) -> Option<Value> {
         let splat = match c {
-            107 if !wide && self.wide && self.uniform & (1 << 107) != 0 => return Some(SCALAR),
+            107 if !wide && self.uniform & (1 << 107) != 0 => return Some(SCALAR),
             NULL | 128 | 193 => true,
             129..=192 | 194..=208 | 240..=248 => false,
             253 if self.scc => false,

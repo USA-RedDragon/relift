@@ -2801,6 +2801,7 @@ fn ngg_table_rows_emit_valid_parameter_metadata() {
             mode: 0,
             inputs: 0,
             colour: 0,
+            depth_format: 0,
             wave: 32,
             requirements: if dense {
                 (1 << 30) | (1 << 17)
