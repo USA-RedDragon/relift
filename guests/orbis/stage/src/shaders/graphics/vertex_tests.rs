@@ -401,6 +401,20 @@ fn ngg_entry_exec_preserves_key() {
     }
 }
 
+#[test]
+fn ngg_wave_index_preserves_key() {
+    let mut code = vec![0xbefe04c1, 0x93eaff03, 0x40018, 0x7e0e027e];
+    code.extend(NGG);
+    code.extend([
+        0x7e140b07, 0x7e1802f2, 0xf80008cf, 0x0c0a0c0a, 0xf800020f, 0x0a0c0a0c, 0xbf810000,
+    ]);
+    let catalog = ngg_catalog(&code, 0, 0).expect("dead NGG wave index");
+    assert!(!catalog.entries.is_empty());
+    assert!(catalog.entries.keys().all(|key| key.code == code));
+    code[3] = 0x7e0e026a;
+    assert!(ngg_catalog(&code, 0, 0).is_err());
+}
+
 fn debug_ngg() -> Vec<u32> {
     let mut p = NGG.to_vec();
     p.extend([

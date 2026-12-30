@@ -1876,6 +1876,64 @@ fn ngg_entry_exec_exact_partial_triangle() {
 }
 
 #[test]
+fn ngg_wave_index_projection() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_passthrough};
+    let body = prog(&[
+        vec![0x9390_ff03, 0x80008, 0x8713_ff03, 255],
+        sop2(30, 17, 16, int(12)),
+        sop2(16, 124, 17, 19),
+        sopp(16, 9),
+        sop2(3, 18, int(64), 16),
+        sop2(33, EXEC_LO, int(-1), 18),
+        exp(20, 1, true, false, [0; 4]),
+        sop2(3, 21, int(64), 19),
+        sop2(33, EXEC_LO, int(-1), 21),
+        vop1(5, 6, v(5)),
+        vop1(1, 9, 242),
+        exp(13, 4, false, false, [0, 0, 8, 0]),
+        exp(12, 15, true, false, [6, 9, 6, 9]),
+    ]);
+    let lower = |prefix: &[u32]| {
+        let words = [prefix, &body].concat();
+        let program = Isa::Ps5.decode_all(&words).unwrap();
+        lower_ngg_passthrough(&program, &Options::graphics(Stage::Geometry, 0, 0))
+    };
+    let control = lower(&[]).unwrap();
+    let full = 0xbefe_04c1;
+    let extract = 0x9398_ff03;
+    let field = 0x40018;
+    assert_eq!(lower(&[full, extract, field]).unwrap(), control);
+    let copied = [full, 0xbe99_0303, 0x9398_ff19, field];
+    assert_eq!(lower(&copied).unwrap(), control);
+    for prefix in [
+        vec![extract, field],
+        vec![full, extract, field + 1],
+        vec![full, extract, 0x50018],
+        vec![full, 0x9398_ff04, field],
+        vec![full, 0x93ec_ff03, field],
+        vec![full, 0x93fc_ff03, field],
+        vec![full, 0x9383_ff03, field],
+        vec![full, 0xbe98_047e, extract, field, 0x7e0e_0218],
+    ] {
+        assert!(lower(&prefix).is_err());
+    }
+    for half in [106, 107] {
+        let write = 0x9380_ff03 | half << 16;
+        let copy = 0xbe98_0300 | half;
+        let other = 0xbe98_0300 | (half ^ 1);
+        assert_eq!(lower(&[full, write, field, copy]).unwrap(), control);
+        assert!(lower(&[full, write, field, other]).is_err());
+        assert!(lower(&[full, write, field, 0x7e0e_0200 | half]).is_err());
+        let err = lower(&[full, write, field, 0xbf85_0001, 0xbf80_0000]).unwrap_err();
+        assert!(err.to_string().contains("NGG wave index SCC"), "{err}");
+    }
+    for branch in [0xbf84_0001, 0xbf85_0001] {
+        let err = lower(&[full, extract, field, 0xbe99_0318, branch, 0xbf80_0000]).unwrap_err();
+        assert!(err.to_string().contains("NGG wave index SCC"), "{err}");
+    }
+}
+
+#[test]
 fn single_wave_ngg_passthrough() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let words = prog(&[

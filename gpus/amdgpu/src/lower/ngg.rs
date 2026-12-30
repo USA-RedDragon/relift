@@ -30,6 +30,7 @@ enum Value {
     FullLow,
     Opaque,
     Merged,
+    WaveIndex,
     Vertices,
     Primitives,
     PackedPrimitives,
@@ -42,6 +43,7 @@ enum Value {
 struct Wave {
     scalar: Vec<Value>,
     full: bool,
+    wave_index_scc: bool,
     allocated: bool,
     primitive: bool,
     vertices: bool,
@@ -88,8 +90,10 @@ impl Wave {
         let b = (word >> 8 & 255) as usize;
         let x = self.scalar[a];
         let y = self.scalar[b];
+        let entry = self.full && !self.allocated;
         let v = match i.name() {
             "S_BFE_U32" if x == Merged && b == 255 && i.raw[1] == 0x80008 => Primitives,
+            _ if entry && x == Merged && ops::wave_index(i, dst) => WaveIndex,
             "S_AND_B32" if x == Merged && b == 255 && i.raw[1] == 255 => Vertices,
             "S_LSHL_B32" if x == Primitives && b == 140 => PackedPrimitives,
             "S_OR_B32"
@@ -104,6 +108,7 @@ impl Wave {
             "S_SUB_I32" if a == 192 && y == Primitives => PrimitiveShift,
             "S_LSHR_B64" if dst == 126 && a == 193 && self.allocated => {
                 self.full = false;
+                self.wave_index_scc = false;
                 match (self.primitive, self.vertices, y) {
                     (false, false, PrimitiveShift) => self.primitive = true,
                     (true, false, VertexShift) => self.vertices = true,
@@ -111,11 +116,17 @@ impl Wave {
                 }
                 return Ok(());
             }
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CSELECT_B32" | "S_CSELECT_B64"
+                if self.wave_index_scc =>
+            {
+                return unsupported(i, "NGG wave index SCC");
+            }
             _ => return unsupported(i, "NGG scalar data flow"),
         };
         if !matches!(dst, 0..=107 | 124) {
             return unsupported(i, "NGG special destination");
         }
+        self.wave_index_scc = v == WaveIndex;
         self.scalar[dst] = v;
         Ok(())
     }

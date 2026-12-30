@@ -1,5 +1,16 @@
 use crate::Inst;
 
+pub fn wave_index(i: &Inst, dst: usize) -> bool {
+    use super::{WaveSize, definitions::scalar_effects};
+    dst <= 107
+        && i.name() == "S_BFE_U32"
+        && i.field("SSRC1") == Some(255)
+        && i.raw[1] == 0x40018
+        && [WaveSize::Wave32, WaveSize::Wave64]
+            .into_iter()
+            .all(|size| scalar_effects(i, size) == (1 << dst, true))
+}
+
 pub fn integer(name: &str) -> bool {
     matches!(
         name,
