@@ -160,7 +160,275 @@ TEST(orbis_ps5_apr_chain_orders_bytes_before_completion)
     }
 }
 
+#ifdef __linux__
+static _Thread_local atomic_bool *apr_wait_entered;
+
+int __real_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock);
+int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock);
+
+int __wrap_pthread_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock)
+{
+    if (apr_wait_entered)
+        atomic_store(apr_wait_entered, true);
+    return __real_pthread_cond_wait(cond, lock);
+}
+
+typedef struct apr_counter_waiter {
+    uint32_t ticket;
+    atomic_bool entered, done;
+    uint64_t rc;
+} apr_counter_waiter;
+
+static void *apr_counter_wait_main(void *arg)
+{
+    apr_counter_waiter *w = arg;
+    apr_wait_entered = &w->entered;
+    w->rc = H1("sceKernelAprWaitCommandBuffer", w->ticket);
+    atomic_store(&w->done, true);
+    return NULL;
+}
+
+static void apr_counter_release_waiter(uint32_t ticket, uint64_t writer)
+{
+    alarm(10);
+    apr_counter_waiter waiter = { .ticket = ticket, .rc = UINT64_MAX };
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, apr_counter_wait_main, &waiter), 0);
+    const uint64_t limit = rl_clock_ns() + UINT64_C(1000000000);
+    while (!atomic_load(&waiter.entered) && !atomic_load(&waiter.done) && rl_clock_ns() < limit)
+        sched_yield();
+    const bool parked = atomic_load(&waiter.entered) && !atomic_load(&waiter.done);
+    const uint64_t rc = H2("sceKernelAprSubmitCommandBuffer", writer, 1);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    CHECK(parked);
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(waiter.rc, 0);
+    CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", ticket), 0);
+    alarm(0);
+}
+
+TEST(orbis_ps5_apr_counter_submit_wait)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-counterXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    g_c = boot_profile(dir.path, true);
+    CHECK(g_c);
+    const uint64_t p = scratch(), path = p + 16;
+    CHECK(rl_orbis_write(p, "/app0/", 7));
+    CHECK(rl_orbis_write(path, "file", 5));
+    CHECK(rl_orbis_write(p + 32, &path, sizeof path));
+    CHECK_EQ(H6(apr_resolve_name, p, p + 32, 1, APR_ID, p + 48, p + 56), 0);
+    const uint32_t file = rl_ld32(rl_orbis_mem(), APR_ID);
+    CHECK(file);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME",
+                    "sceAmprCommandBufferGetBufferBaseAddress,sceAmprCommandBufferWriteCounter_04_00,"
+                    "sceAmprCommandBufferWaitOnCounter_04_00,sceAmprAprCommandBufferReadFile,"
+                    "sceAmprCommandBufferWriteAddress_04_00,sceAmprCommandBufferReset,"
+                    "sceKernelAprSubmitCommandBuffer,sceKernelAprSubmitCommandBufferAndGetResult,"
+                    "sceKernelAprSubmitCommandBufferAndGetId,sceKernelAprWaitCommandBuffer", 1), 0);
+    const uint64_t writer = APR_OBJ + 64, writer_buf = DATA + 0x1200, result = APR_ID + 8, ticket = APR_ID + 16;
+    const uint64_t signal = APR_DONE + 8, old_sp = g_c->r[RL_X64_RSP];
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", writer, writer_buf, 128), 0);
+    CHECK_EQ(H1("sceAmprCommandBufferGetBufferBaseAddress", APR_OBJ), APR_BUF);
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, 0xff);
+    rl_st64(rl_orbis_mem(), APR_ARG + 8, 0);
+    rl_st64(rl_orbis_mem(), APR_DST, UINT64_MAX);
+    rl_st64(rl_orbis_mem(), signal, UINT64_MAX);
+    rl_st64(rl_orbis_mem(), result, UINT64_MAX);
+    rl_st64(rl_orbis_mem(), ticket, UINT64_MAX);
+    CHECK_EQ(H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, 0x103, 0, 1), 0);
+    CHECK_EQ(apr_enqueue(file, APR_DST, 1), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, signal, 9, 0, 0, 0), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 2, 1, 7, 0, 0), 0);
+    CHECK_EQ(apr_enqueue(file, APR_DST + 3, 4), 0);
+    CHECK_EQ(H6("sceKernelAprSubmitCommandBufferAndGetResult", APR_OBJ, 1, result, ticket, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(result), UINT64_C(0xffffffff00000000));
+    CHECK_EQ(rl_orbis_ld64(ticket), UINT64_C(0xffffffff00000001));
+    CHECK_EQ(rl_orbis_ld64(APR_DST), UINT64_MAX);
+    CHECK_EQ(rl_orbis_ld64(signal), UINT64_MAX);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteCounter_04_00", writer, 1, 1, 3, 0, 0), 0);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", writer, 1), 0);
+    CHECK_EQ(rl_orbis_ld64(APR_DST), UINT64_C(0xffffffffff646362));
+    CHECK_EQ(rl_ldar(rl_orbis_mem(), signal, 8), 9);
+    CHECK(rl_orbis_write(APR_DST, "XYZ", 3));
+    rl_stlr(rl_orbis_mem(), signal, 8, 11);
+    CHECK_EQ(H1("sceAmprCommandBufferReset", writer), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteCounter_04_00", writer, 2, 1, 7, 0, 0), 0);
+    apr_counter_release_waiter(rl_ld32(rl_orbis_mem(), ticket), writer);
+    CHECK_EQ(rl_orbis_ld64(APR_DST), UINT64_C(0xffff6766655a5958));
+    CHECK_EQ(rl_orbis_ld64(signal), 11);
+
+    CHECK_EQ(H1("sceAmprCommandBufferReset", APR_OBJ), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 2, 1, 7, 0, 0), 0);
+    CHECK_EQ(H3("sceKernelAprSubmitCommandBufferAndGetId", APR_OBJ, 1, ticket), 0);
+    CHECK_EQ(rl_orbis_ld64(ticket), UINT64_C(0xffffffff00000004));
+    CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", 4), 0);
+
+    CHECK_EQ(H1("sceAmprCommandBufferReset", APR_OBJ), 0);
+    CHECK_EQ(H1("sceAmprCommandBufferReset", writer), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 3, 1, 11, 0, 0), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, signal, 19, 0, 0, 0), 0);
+    CHECK_EQ(H3("sceKernelAprSubmitCommandBufferAndGetId", APR_OBJ, 1, ticket), 0);
+    CHECK_EQ(rl_orbis_ld64(ticket), UINT64_C(0xffffffff00000005));
+    CHECK_EQ(rl_orbis_ld64(signal), 11);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteCounter_04_00", writer, 3, 1, 11, 0, 0), 0);
+    apr_counter_release_waiter(rl_ld32(rl_orbis_mem(), ticket), writer);
+    CHECK_EQ(rl_orbis_ld64(signal), 19);
+    g_c->r[RL_X64_RSP] = old_sp;
+    unsetenv("RELIFT_ORBIS_ASSUME");
+}
+
+extern _Thread_local void (*test_orbis_before_pread)(void *);
+extern _Thread_local void *test_orbis_before_pread_arg;
+
+typedef struct apr_read_gate {
+    atomic_bool entered, release, finished_store;
+    uint64_t read_rc, store_rc;
+} apr_read_gate;
+
+static bool apr_wait_flag(atomic_bool *flag)
+{
+    const uint64_t limit = rl_clock_ns() + UINT64_C(2000000000);
+    while (!atomic_load(flag) && rl_clock_ns() < limit)
+        sched_yield();
+    return atomic_load(flag);
+}
+
+static void apr_pause_pread(void *arg)
+{
+    apr_read_gate *gate = arg;
+    test_orbis_before_pread = NULL;
+    atomic_store(&gate->entered, true);
+    const uint64_t limit = rl_clock_ns() + UINT64_C(8000000000);
+    while (!atomic_load(&gate->release) && rl_clock_ns() < limit)
+        sched_yield();
+}
+
+static void *apr_read_thread(void *arg)
+{
+    apr_read_gate *gate = arg;
+    test_orbis_before_pread = apr_pause_pread;
+    test_orbis_before_pread_arg = gate;
+    gate->read_rc = H3("sceKernelAprSubmitCommandBufferAndGetId", APR_OBJ, 1, APR_ID + 16);
+    return NULL;
+}
+
+static void *apr_store_thread(void *arg)
+{
+    apr_read_gate *gate = arg;
+    const uint64_t obj = APR_OBJ + 64;
+    gate->store_rc = H6("sceAmprCommandBufferWriteCounter_04_00", obj, 6, 1, 1, 0, 0);
+    if (!gate->store_rc)
+        gate->store_rc = H3("sceKernelAprSubmitCommandBufferAndGetId", obj, 1, APR_ID + 24);
+    atomic_store(&gate->finished_store, true);
+    return NULL;
+}
+
+TEST(orbis_ps5_apr_read_does_not_hold_command_lock)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-read-lockXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    g_c = boot_profile(dir.path, true);
+    CHECK(g_c);
+    const uint64_t p = scratch(), path = p + 16;
+    CHECK(rl_orbis_write(p, "/app0/", 7));
+    CHECK(rl_orbis_write(path, "file", 5));
+    CHECK(rl_orbis_write(p + 32, &path, sizeof path));
+    CHECK_EQ(H6(apr_resolve_name, p, p + 32, 1, APR_ID, p + 48, p + 56), 0);
+    const uint32_t file = rl_ld32(rl_orbis_mem(), APR_ID);
+    CHECK(file);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME",
+                    "sceAmprCommandBufferWriteCounter_04_00,sceAmprCommandBufferWaitOnCounter_04_00,"
+                    "sceAmprAprCommandBufferReadFile,sceKernelAprSubmitCommandBufferAndGetId,sceKernelAprWaitCommandBuffer", 1), 0);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ + 64, DATA + 0x1200, 128), 0);
+    const uint64_t old_sp = g_c->r[RL_X64_RSP];
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, 0);
+    rl_st64(rl_orbis_mem(), APR_ARG + 8, 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 5, 1, 0, 0, 0), 0);
+    CHECK_EQ(apr_enqueue(file, APR_DST, 2), 0);
+    rl_st64(rl_orbis_mem(), APR_DST, UINT64_MAX);
+    apr_read_gate gate = { .read_rc = UINT64_MAX, .store_rc = UINT64_MAX };
+    pthread_t reader, writer;
+    CHECK_EQ(pthread_create(&reader, NULL, apr_read_thread, &gate), 0);
+    const bool reached = apr_wait_flag(&gate.entered);
+    const int spawn = pthread_create(&writer, NULL, apr_store_thread, &gate);
+    const bool independent = !spawn && apr_wait_flag(&gate.finished_store);
+    const uint64_t before = rl_orbis_ld64(APR_DST);
+    atomic_store(&gate.release, true);
+    const int read_join = pthread_join(reader, NULL);
+    const int store_join = !spawn ? pthread_join(writer, NULL) : -1;
+    CHECK_EQ(spawn, 0);
+    CHECK_EQ(read_join, 0);
+    CHECK_EQ(store_join, 0);
+    CHECK(reached);
+    CHECK(independent);
+    CHECK_EQ(before, UINT64_MAX);
+    CHECK_EQ(gate.read_rc, 0);
+    CHECK_EQ(gate.store_rc, 0);
+    CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", rl_ld32(rl_orbis_mem(), APR_ID + 16)), 0);
+    CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", rl_ld32(rl_orbis_mem(), APR_ID + 24)), 0);
+    CHECK_EQ(rl_orbis_ld64(APR_DST), UINT64_C(0xffffffffff656463));
+    g_c->r[RL_X64_RSP] = old_sp;
+    unsetenv("RELIFT_ORBIS_ASSUME");
+}
+#endif
+
 #ifndef _WIN32
+static int apr_counter_refusal(void *arg)
+{
+    const unsigned mode = *(const unsigned *)arg;
+    if (mode < 6) {
+        if (setenv("RELIFT_ORBIS_ASSUME", "sceAmprCommandBuffer,sceKernelApr", 1))
+            return 91;
+        switch (mode) {
+        case 0: return H1("sceAmprCommandBufferGetBufferBaseAddress", APR_OBJ) == APR_BUF ? 92 : 93;
+        case 1: return H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 1, 1, 3, 0, 0) ? 93 : 92;
+        case 2: return H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, 3, 0, 0) ? 93 : 92;
+        case 3: return H6("sceKernelAprSubmitCommandBufferAndGetResult", APR_OBJ, 1, APR_ID, APR_ID + 16, 0, 0) ? 93 : 92;
+        case 4: return H3("sceKernelAprSubmitCommandBufferAndGetId", APR_OBJ, 1, APR_ID) ? 93 : 92;
+        default: return H1("sceKernelAprWaitCommandBuffer", 1) ? 93 : 92;
+        }
+    }
+    if (setenv("RELIFT_ORBIS_ASSUME", "sceAmprCommandBufferWriteCounter_04_00,sceAmprCommandBufferWaitOnCounter_04_00,"
+                                   "sceKernelAprSubmitCommandBufferAndGetResult,sceKernelAprWaitCommandBuffer", 1))
+        return 91;
+    if (mode == 6)
+        return (int)H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 128, 1, 3, 0, 0);
+    if (mode == 7)
+        return (int)H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, 3, 7, 0);
+    if (mode == 8)
+        return (int)H1("sceKernelAprWaitCommandBuffer", 1);
+    if (H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 1, 1, 3, 0, 0))
+        return 94;
+    if (mode == 10)
+        rl_st8(rl_orbis_mem(), APR_BUF, 1);
+    return (int)H6("sceKernelAprSubmitCommandBufferAndGetResult", APR_OBJ, 1, APR_ID, APR_ID + (mode == 9 ? 0 : 16), 0, 0);
+}
+
+TEST(orbis_ps5_apr_counter_refusals)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    const char *const expected[] = {
+        "sceAmprCommandBufferGetBufferBaseAddress", "sceAmprCommandBufferWriteCounter_04_00", "sceAmprCommandBufferWaitOnCounter_04_00",
+        "sceKernelAprSubmitCommandBufferAndGetResult", "sceKernelAprSubmitCommandBufferAndGetId", "sceKernelAprWaitCommandBuffer",
+        "unsupported counter store", "unsupported counter wait", "no matching local completion", "invalid or overlapping submit outputs",
+        "command cursor or backing bytes changed",
+    };
+    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
+        char out[4096];
+        CHECK_EQ(in_child(apr_counter_refusal, &i, out, sizeof out), 70);
+        CHECK(strstr(out, expected[i]));
+    }
+}
+
 static int apr_private_cursor_probe(void *arg)
 {
     bool signal = *(const bool *)arg;

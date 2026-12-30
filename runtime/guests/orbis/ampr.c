@@ -7,6 +7,7 @@
  */
 #include "hle_handlers.h"
 #include "orbis_int.h"
+#include <stdatomic.h>
 #include <stdlib.h>
 
 #define AMPR_EBUSY UINT32_C(0x80020010)
@@ -61,6 +62,8 @@ uint64_t h_sceAmprCommandBufferConstructor(rl_orbis_call *k)
 {
     const ampr_object zero = {0};
     const uint64_t obj = k->a[0];
+    if (!apr_local_forget(obj, false))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprCommandBufferConstructor", "local command list is pending");
     if (!obj || !rl_orbis_guest_accessible(obj, sizeof zero, RL_VM_W) || !rl_orbis_write(obj, &zero, sizeof zero))
         rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprCommandBufferConstructor", "invalid object address");
     apr_forget(obj);
@@ -144,6 +147,12 @@ uint64_t h_sceAmprCommandBufferGetCurrentOffset(rl_orbis_call *k)
 uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
 {
     const uint64_t obj = k->a[0], addr = k->a[1];
+    if (apr_local_tracked(obj)) {
+        if (k->a[3] || (addr & 7) || addr >= APR_LOCAL_CPU_END || !apr_range(addr, 8, RL_VM_RW))
+            write_stop(k, "unsupported local write shape");
+        const apr_local_step step = { .kind = APR_SIGNAL, .addr = addr, .value = k->a[2] };
+        return apr_local_append("sceAmprCommandBufferWriteAddress_04_00", obj, step, 24);
+    }
     const uint32_t value = (uint32_t)k->a[2];
     if (value == 4 && (uint32_t)k->a[3] == 0 && apr_append_completion(obj, addr))
         return 0;

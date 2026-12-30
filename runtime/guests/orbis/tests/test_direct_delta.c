@@ -15,6 +15,8 @@ static bool tracing, reject_full, discarded_after_unmap;
 static unsigned attempts, temporary, removed;
 static void *kept;
 static unsigned backing_reads;
+_Thread_local void (*test_orbis_before_pread)(void *);
+_Thread_local void *test_orbis_before_pread_arg;
 
 ssize_t __real_pread(int, void *, size_t, off_t);
 ssize_t __wrap_pread(int, void *, size_t, off_t);
@@ -23,6 +25,8 @@ ssize_t __wrap_pread(int fd, void *dst, size_t size, off_t offset)
 {
     if (tracing)
         backing_reads++;
+    if (test_orbis_before_pread)
+        test_orbis_before_pread(test_orbis_before_pread_arg);
     return __real_pread(fd, dst, size, offset);
 }
 

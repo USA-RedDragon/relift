@@ -5,6 +5,7 @@
 #include "hle_handlers.h"
 
 const rl_orbis_hle rl_orbis_hle_table[] = {
+    { 0x012a16e5613f50faull, "sceKernelAprSubmitCommandBufferAndGetResult", h_sceKernelAprSubmitCommandBufferAndGetResult, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x0145d5c5678953f0ull, "sceKernelUnlink", h_sceKernelUnlink, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x028d9835203bfd0aull, "sceVoiceStop", h_sceVoiceStop, "libSceVoice", RL_ORBIS_HLE_PS5 },
     { 0x02a54cb2caf9d917ull, "sceRtcTickAddTicks", h_sceRtcTickAddTicks, "libSceRtc", RL_ORBIS_HLE_PS4 },
@@ -135,6 +136,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x437541c425e1507bull, "memcpy", h_memcpy, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x43777216ec069faeull, "sceAjmModuleRegister", h_sceAjmModuleRegister, "libSceAjm", RL_ORBIS_HLE_BOTH },
     { 0x437bad26f99ae0caull, "sceSystemServiceSetNoticeScreenSkipFlag", h_sceSystemServiceSetNoticeScreenSkipFlag, "libSceSystemService", RL_ORBIS_HLE_PS5 },
+    { 0x44f080871fda69b1ull, "sceAmprCommandBufferGetBufferBaseAddress", h_sceAmprCommandBufferGetBufferBaseAddress, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0x451e27a2f50410d6ull, "scePadSetLightBar", h_scePadSetLightBar, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x4575ea8b80ad17ccull, "pthread_cond_destroy", h_pthread_cond_destroy, NULL, RL_ORBIS_HLE_BOTH },
     { 0x45b2dbb8abfcce1aull, "sceAjmInstanceDestroy", h_sceAjmInstanceDestroy, "libSceAjm", RL_ORBIS_HLE_BOTH },
@@ -238,6 +240,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x7056b39a75e924e1ull, "sceAgcAcbEventWrite", h_sceAgcAcbEventWrite, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x7092ee7f3a2ee9b7ull, "sceVoiceGetBitRate", h_sceVoiceGetBitRate, "libSceVoice", RL_ORBIS_HLE_PS5 },
     { 0x70ae9b6077ff4391ull, "_ZN3sce4Json11InitializerC1Ev", h__ZN3sce4Json11InitializerC1Ev, "libSceJson2", RL_ORBIS_HLE_PS5 },
+    { 0x7106fc66bf10d18dull, "sceAmprCommandBufferWaitOnCounter_04_00", h_sceAmprCommandBufferWaitOnCounter_04_00, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0x71091ef54b8140e9ull, "sceKernelMunmap", h_sceKernelMunmap, NULL, RL_ORBIS_HLE_BOTH },
     { 0x710e831ac4048d5eull, "sceVoiceReadFromOPort", h_sceVoiceReadFromOPort, "libSceVoice", RL_ORBIS_HLE_PS5 },
     { 0x71120b004be7fbd3ull, "sceNpUnregisterNpReachabilityStateCallback", h_sceNpUnregisterNpReachabilityStateCallback, "libSceNpManager", RL_ORBIS_HLE_PS5 },
@@ -314,6 +317,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x890c378903e1bd44ull, "sceNetCtlCheckCallback", h_sceNetCtlCheckCallback, "libSceNetCtl", RL_ORBIS_HLE_PS5 },
     { 0x8acaeeaad86961ccull, "sceSharePlayInitialize", h_sceSharePlayInitialize, "libSceSharePlay", RL_ORBIS_HLE_PS5 },
     { 0x8b58f2cb8f408d75ull, "sceAgcDcbWriteData", h_sceAgcDcbWriteData, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0x8cafb2b98088ecc0ull, "sceAmprCommandBufferWriteCounter_04_00", h_sceAmprCommandBufferWriteCounter_04_00, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0x8cc370a98af847f9ull, "sceRtcGetTickResolution", h_sceRtcGetTickResolution, "libSceRtc", RL_ORBIS_HLE_PS4 },
     { 0x8cef0333ca327a0aull, "sceNpEntitlementAccessInitialize", h_sceNpEntitlementAccessInitialize, "libSceNpEntitlementAccess", RL_ORBIS_HLE_PS5 },
     { 0x8d509672d8627ebfull, "sceAjmBatchJobRun", h_sceAjmBatchJobRun, "libSceAjm", RL_ORBIS_HLE_PS5 },
@@ -374,6 +378,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xa81323ab2067dce3ull, "_ZN3sce4Json5ValueC1Ev", h__ZN3sce4Json5ValueC1Ev, "libSceJson2", RL_ORBIS_HLE_PS5 },
     { 0xa9025f3bc1c089a6ull, "sceNpRegisterStateCallbackA", h_sceNpRegisterStateCallbackA, "libSceNpManager", RL_ORBIS_HLE_PS5 },
     { 0xa96607385c2a0b16ull, "sceUserServiceGetAccessibilityVibration", h_sceUserServiceGetAccessibilityVibration, "libSceUserService", RL_ORBIS_HLE_PS5 },
+    { 0xaaf3140b2c9a0922ull, "sceKernelAprSubmitCommandBufferAndGetId", h_sceKernelAprSubmitCommandBufferAndGetId, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xabcf2543e18fe589ull, "sceAgcDcbDrawIndex", h_sceAgcDcbDrawIndex, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0xaca054b6046bb5b9ull, "sceVideoOutRegisterBuffers2", h_sceVideoOutRegisterBuffers2, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xacd856cfe96f38c5ull, "_sceKernelSetThreadDtors", h__sceKernelSetThreadDtors, "libkernel", RL_ORBIS_HLE_PS5 },
@@ -384,6 +389,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xadb9276948e9a96aull, "sceNpGetAccountIdA", h_sceNpGetAccountIdA, "libSceNpManager", RL_ORBIS_HLE_PS5 },
     { 0xadcad5149b105916ull, "scePthreadGetaffinity", h_scePthreadGetaffinity, NULL, RL_ORBIS_HLE_BOTH },
     { 0xae71211ea1bfe31aull, "sceUserServiceGetAccessibilityChatTranscription", h_sceUserServiceGetAccessibilityChatTranscription, "libSceUserService", RL_ORBIS_HLE_PS5 },
+    { 0xaeac05288e0f0223ull, "sceKernelAprWaitCommandBuffer", h_sceKernelAprWaitCommandBuffer, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0xb08951bd0aac3766ull, "pthread_rwlock_wrlock", h_pthread_rwlock_wrlock, NULL, RL_ORBIS_HLE_BOTH },
     { 0xb0e994e2f9f1decdull, "_ZN3sce4Json5ValueC1Ed", h__ZN3sce4Json5ValueC1Ed, "libSceJson2", RL_ORBIS_HLE_PS5 },
     { 0xb236a86c182a781eull, "sceNpUniversalDataSystemInitialize", h_sceNpUniversalDataSystemInitialize, "libSceNpUniversalDataSystem", RL_ORBIS_HLE_PS5 },

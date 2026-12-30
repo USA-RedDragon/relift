@@ -24,6 +24,8 @@ static _Noreturn void apr_stop(const char *api, const char *why)
     rl_orbis_stop("orbis-apr", "%s: %s", api, why);
 }
 
+#include "apr_counter.inc"
+
 typedef struct apr_binding {
     uint64_t object, buffer;
     apr_chain bytes;
@@ -69,6 +71,7 @@ static void apr_forget(uint64_t obj)
 
 void rl_orbis_apr_reset(void)
 {
+    apr_local_reset();
     pthread_mutex_lock(&apr_mutex);
     free(apr_bindings);
     apr_bindings = NULL;
@@ -245,6 +248,13 @@ uint64_t h_sceAmprCommandBufferReset(rl_orbis_call *k)
     const uint32_t cap = ampr_u32(state.capacity);
     if (!buf && !cap)
         return UINT32_C(0x80020001);
+    if (apr_local_tracked(obj)) {
+        if (!apr_local_enabled(api) || !apr_local_forget(obj, true))
+            apr_stop(api, "unsupported attached buffer state");
+        static atomic_bool logged;
+        apr_local_warn(api, &logged, "assumed reset of an idle local command list");
+        return 0;
+    }
     const uint32_t cursor[2] = {0};
     if ((cap != 0x100 && cap != 0x1000) || (buf & 3) || overlap(obj, 40, buf, cap) ||
         !apr_range(buf, cap, RL_VM_R | RL_VM_W) || (cap == 0x1000 && !measured_reset_pair(state, buf)) ||
@@ -275,6 +285,12 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
         apr_stop(api, "unsupported file range");
     if (!rl_orbis_apr_file_known(id))
         apr_stop(api, "unresolved file ID");
+    if (apr_local_tracked(obj)) {
+        if (len > UINT32_MAX)
+            apr_stop(api, "unsupported local read length");
+        const apr_local_step step = { .kind = APR_READ, .addr = dst, .value = len, .offset = offset, .index = id };
+        return apr_local_append(api, obj, step, offset > UINT32_MAX ? 24 : 20);
+    }
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity);
     if (state.used || state.count || cap != 0x100 || (buf & 3) || overlap(obj, 40, buf, cap) ||
@@ -313,6 +329,10 @@ uint64_t h_sceKernelAprSubmitCommandBuffer(rl_orbis_call *k)
     const char *api = "sceKernelAprSubmitCommandBuffer";
     const uint64_t obj = k->a[0];
     const uint32_t flags = (uint32_t)k->a[1];
+    if (apr_local_tracked(obj)) {
+        static atomic_bool logged;
+        return apr_local_submit(k, api, 0, 0, &logged);
+    }
     if (flags != 1)
         rl_orbis_stop("orbis-apr", "%s: unsupported submit flags %#x", api, flags);
     ampr_object state;

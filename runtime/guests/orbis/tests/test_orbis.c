@@ -177,6 +177,8 @@ static const char *const g_imports[] = {
     "sceAmprAprCommandBufferReadFile",
     "sceAmprCommandBufferReset",
     "sceKernelAprSubmitCommandBuffer",
+    "sceKernelAprSubmitCommandBufferAndGetId", "sceKernelAprSubmitCommandBufferAndGetResult", "sceKernelAprWaitCommandBuffer",
+    "sceAmprCommandBufferGetBufferBaseAddress", "sceAmprCommandBufferWaitOnCounter_04_00", "sceAmprCommandBufferWriteCounter_04_00",
     "sceAmprCommandBufferConstructor", "sceAmprCommandBufferGetCurrentOffset",
     "sceAmprCommandBufferSetBuffer", "sceAmprCommandBufferWriteAddress_04_00",
     "sceNetCtlCheckCallback", "sceNetCtlGetInfo", "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback",
