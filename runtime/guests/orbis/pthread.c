@@ -20,6 +20,12 @@
 enum { KIND_MUTEX = 0x4d, KIND_COND = 0x43, KIND_RWLOCK = 0x52, KIND_ATTR = 0x41, HANDLE_DESTROYED = 2 };
 enum { TYPE_ERRORCHECK = 1, TYPE_RECURSIVE = 2, TYPE_NORMAL = 3, TYPE_ADAPTIVE = 4 };
 
+typedef struct cond_waiter {
+    struct cond_waiter *next;
+    pthread_cond_t cv;
+    bool notified;
+} cond_waiter;
+
 typedef struct object {
     unsigned kind;
     pthread_mutex_t m;
@@ -27,7 +33,7 @@ typedef struct object {
     int type;
     uint64_t owner;
     uint32_t count;
-    uint64_t seq;
+    cond_waiter *conditions;
     int32_t readers;
     uint32_t waiters;
 } object;
@@ -338,33 +344,43 @@ uint64_t h_pthread_cond_destroy(rl_orbis_call *k)
     int rc = 0;
     if (!o)
         rc = RL_ORBIS_EINVAL;
-    else if (o->waiters)
-        rc = RL_ORBIS_EBUSY;
     else {
-        drop(h);
-        uint64_t d = HANDLE_DESTROYED;
-        (void)rl_orbis_write(k->a[0], &d, 8);
+        pthread_mutex_lock(&o->m);
+        if (o->conditions)
+            rc = RL_ORBIS_EBUSY;
+        pthread_mutex_unlock(&o->m);
+        if (!rc) {
+            drop(h);
+            uint64_t d = HANDLE_DESTROYED;
+            (void)rl_orbis_write(k->a[0], &d, 8);
+        }
     }
     pthread_mutex_unlock(&g_reg);
     return (uint64_t)rc;
 }
 
-static uint64_t cond_wake(uint64_t addr)
+static uint64_t cond_wake(uint64_t addr, bool all)
 {
     int err = 0;
     object *o = resolve(addr, KIND_COND, 0, &err);
     if (!o)
         return (uint64_t)err;
     pthread_mutex_lock(&o->m);
-    o->seq++;
-    pthread_cond_broadcast(&o->cv);
+    for (cond_waiter *w = o->conditions; w; w = w->next) {
+        if (w->notified)
+            continue;
+        w->notified = true;
+        pthread_cond_signal(&w->cv);
+        if (!all)
+            break;
+    }
     pthread_mutex_unlock(&o->m);
     return 0;
 }
 
-uint64_t h_pthread_cond_signal(rl_orbis_call *k) { return cond_wake(k->a[0]); }
+uint64_t h_pthread_cond_signal(rl_orbis_call *k) { return cond_wake(k->a[0], false); }
 
-uint64_t h_pthread_cond_broadcast(rl_orbis_call *k) { return cond_wake(k->a[0]); }
+uint64_t h_pthread_cond_broadcast(rl_orbis_call *k) { return cond_wake(k->a[0], true); }
 
 int rl_orbis_cond_init(uint64_t addr)
 {
@@ -407,25 +423,30 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
     pthread_mutex_unlock(&m->m);
     if (!mine)
         return RL_ORBIS_EPERM;
+    cond_waiter waiter = {0};
+    if (pthread_cond_init(&waiter.cv, NULL))
+        return RL_ORBIS_ENOMEM;
     pthread_mutex_lock(&c->m);
-    uint64_t seq = c->seq;
-    c->waiters++;
+    cond_waiter **slot = &c->conditions;
+    while (*slot)
+        slot = &(*slot)->next;
+    *slot = &waiter;
     uint32_t depth = 1;
     (void)mutex_unlock(m, &depth);
     int rc = 0;
     rl_orbis_wait_begin("condition", k->a[0]);
-    while (c->seq == seq && rc == 0) {
-        if (timed) {
-            int r = pthread_cond_timedwait(&c->cv, &c->m, &until);
-            if (r == ETIMEDOUT && c->seq == seq)
-                rc = RL_ORBIS_ETIMEDOUT;
-        } else {
-            pthread_cond_wait(&c->cv, &c->m);
-        }
+    while (!waiter.notified && !rc) {
+        int r = timed ? pthread_cond_timedwait(&waiter.cv, &c->m, &until) : pthread_cond_wait(&waiter.cv, &c->m);
+        if (r && !waiter.notified)
+            rc = r == ETIMEDOUT ? RL_ORBIS_ETIMEDOUT : RL_ORBIS_EINVAL;
     }
     rl_orbis_wait_end();
-    c->waiters--;
+    slot = &c->conditions;
+    while (*slot != &waiter)
+        slot = &(*slot)->next;
+    *slot = waiter.next;
     pthread_mutex_unlock(&c->m);
+    pthread_cond_destroy(&waiter.cv);
     (void)mutex_lock(m, k->a[1], true, NULL);
     if (depth > 1) {
         pthread_mutex_lock(&m->m);

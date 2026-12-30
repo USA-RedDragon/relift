@@ -3219,6 +3219,7 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t cond_consumer_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t cond_producer_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
@@ -3431,6 +3432,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3c8, 8, 0, cond_producer_fn },
     { CODE + 0x3d0, 8, 0, signal_mask_probe_fn },
+    { CODE + 0x3d8, 8, 0, cond_consumer_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x3f0, 8, 0, timed_reader_fn },
     { CODE + 0x3f8, 8, 0, signal_sender_fn },
@@ -23516,6 +23518,43 @@ TEST(orbis_wait_recursive_condition_releases_and_restores_depth)
     CHECK_EQ((uint32_t)H1("scePthreadMutexUnlock", m), 0x80020001u);
     CHECK_EQ(H1("scePthreadMutexDestroy", m), 0);
     CHECK_EQ(H1("scePthreadCondDestroy", cv), 0);
+}
+
+static uint64_t cond_consumer_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t m = c->r[RL_X64_RDI];
+    uint64_t rc = H1("scePthreadMutexLock", m);
+    if (!rc) {
+        rl_st64(mem, m + 24, rl_ld64(mem, m + 24) + 1);
+        rc = H1("scePthreadCondSignal", m + 16);
+        if (!rc)
+            rc = H3("scePthreadCondTimedwait", m + 8, m, 250000);
+        if (H1("scePthreadMutexUnlock", m))
+            rc = UINT64_MAX;
+    }
+    c->r[RL_X64_RAX] = rc;
+    return pop64(c, mem);
+}
+
+TEST(orbis_wait_condition_signal_selects_one)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    uint64_t m = scratch(), cv = m + 8, ready = m + 16, count = m + 24, workers = m + 32, results = m + 48;
+    CHECK_EQ(H1("scePthreadMutexLock", m), 0);
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK_EQ(H6("scePthreadCreate", workers + 8 * i, 0, CODE + 0x3d8, m, 0, 0), 0);
+    while (rl_orbis_ld64(count) != 2)
+        CHECK_EQ(H3("scePthreadCondTimedwait", ready, m, 1000000), 0);
+    CHECK_EQ(H1("scePthreadCondSignal", cv), 0);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(workers + 8 * i), results + 8 * i), 0);
+    uint32_t a = (uint32_t)rl_orbis_ld64(results), b = (uint32_t)rl_orbis_ld64(results + 8);
+    CHECK((a == 0 && b == 0x8002003cu) || (b == 0 && a == 0x8002003cu));
+    CHECK_EQ(H1("scePthreadCondDestroy", cv), 0);
+    CHECK_EQ(H1("scePthreadCondDestroy", ready), 0);
+    CHECK_EQ(H1("scePthreadMutexDestroy", m), 0);
 }
 
 #ifndef _WIN32
