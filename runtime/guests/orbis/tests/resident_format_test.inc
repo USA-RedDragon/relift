@@ -104,3 +104,88 @@ TEST(pm4_gfx10_resident_formats)
     }
     rl_orbis_pm4_free(p);
 }
+
+static const uint32_t resident_mrt[] = {
+    0x07230203,0x00010000,0,19,0,
+    0x20011,1,0x3000e,0,1,0xd000f,4,10,0x6e69616d,0,6,12,13,14,15,16,17,18,0x30010,10,7,
+    0x40047,6,30,0,0x40047,12,30,1,0x40047,13,30,2,
+    0x40047,14,30,3,0x40047,15,30,4,0x40047,16,30,5,
+    0x40047,17,30,6,0x40047,18,30,7,0x20013,1,0x30021,2,1,0x30016,3,32,0x40017,4,3,4,
+    0x40020,5,3,4,0x4003b,5,6,3,0x4003b,5,12,3,0x4003b,5,13,3,
+    0x4003b,5,14,3,0x4003b,5,15,3,0x4003b,5,16,3,
+    0x4003b,5,17,3,0x4003b,5,18,3,0x4002b,3,7,0,0x4002b,3,8,0x3f800000,
+    0x7002c,4,9,8,7,7,8,0x50036,1,10,0,2,0x200f8,11,0x3003e,6,9,0x3003e,12,9,0x3003e,13,9,
+    0x3003e,14,9,0x3003e,15,9,0x3003e,16,9,
+    0x3003e,17,9,0x3003e,18,9,0x100fd,0x10038
+};
+
+TEST(pm4_gfx10_resident_mrt)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    p->read = read_tile;
+    p->write = write_tile;
+    p->publish = area_publish;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, resident_mrt, sizeof rect_vert, sizeof resident_mrt, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 32, .height = 32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 0x44444444 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    pipeline_device = rl_vkdev();
+    rlvk_dev device = *pipeline_device;
+    device.vkGetDeviceProcAddr = target_proc;
+    programs.device = &device;
+    for (unsigned i = 0; i < 8; i++)
+        d.color[i] = (rl_orbis_color){ .image = { BASE + 65536 + i * 8192, 32, 32, 256, i & 1 ? 8 : 4, 0, 0, 32 },
+            .format = i & 1 ? RL_ORBIS_RGBA16F : RL_ORBIS_RGBA8, .write_mask = 15 };
+    static uint8_t cold[4][65536];
+    uint8_t *live = (uint8_t *)g_mem + 65536;
+    for (unsigned warm = 0; warm < 2; warm++) {
+        memset(live, 0x35, 65536);
+        target_uploads = 0;
+        for (unsigned step = 0; step < 4; step++) {
+            if (step == 2)
+                live[5 * 8192 + 31 * 256] ^= 1;
+            if (step == 1 || step == 3) {
+                rl_orbis_color tmp = d.color[0];
+                d.color[0] = d.color[2];
+                d.color[2] = tmp;
+            }
+            if ((!warm || !step) && p->draw_spare) {
+                p->free_spare(p->draw_spare);
+                p->draw_spare = NULL;
+                p->published_color = false;
+            }
+            d.raster.bottom = step + 1;
+            CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+            for (unsigned i = 0; i < 8; i++)
+                CHECK(live[i * 8192 + step * 256] != 0x35);
+            if (!warm)
+                memcpy(cold[step], live, 65536);
+            else
+                CHECK(!memcmp(cold[step], live, 65536));
+        }
+        if (warm)
+            CHECK_EQ(target_uploads, 9);
+        else
+            CHECK_EQ(target_uploads, 32);
+    }
+    d.color[1].image.address = d.color[0].image.address;
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(strstr(p->error, "overlapping color targets"));
+    CHECK(!memcmp(cold[3], live, 65536));
+    rl_orbis_pm4_free(p);
+}

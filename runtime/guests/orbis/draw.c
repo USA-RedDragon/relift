@@ -81,12 +81,14 @@ typedef struct resident_color {
     VkRect2D damage;
 } resident_color;
 
-enum { TARGETS = 3, BUFFERS = 24, TEXTURES = 8 };
+enum { TARGETS = MAX_COLORS + 1, BUFFERS = 24, TEXTURES = 8 };
 
 typedef struct draw_target {
     resident_color color;
     uint8_t *before, *after;
     size_t bytes;
+    bool loaded;
+    VkRect2D damage;
 } draw_target;
 
 typedef struct draw_buffer {
@@ -117,7 +119,7 @@ typedef struct rl_orbis_draw_spare {
     draw_target targets[TARGETS];
     draw_buffer buffers[BUFFERS];
     draw_texture textures[TEXTURES];
-    unsigned ntargets, nbuffers, ntextures;
+    unsigned ntargets, target_limit, nbuffers, ntextures;
     size_t target_bytes, buffer_bytes, texture_bytes;
     saved_pipeline *recent[PIPELINES];
     unsigned count;
@@ -132,8 +134,8 @@ typedef struct draw_job {
 #undef FIELD
     VkDevice device;
     unsigned colors;
-    resident_color color;
-    bool loaded, kept_sample;
+    draw_target outputs[TARGETS];
+    bool kept_sample;
     PFN_vkCmdClearColorImage clear;
     VkClearColorValue clear_value;
     draw_spare *spare;
@@ -143,7 +145,6 @@ typedef struct draw_job {
     unsigned nallocations;
     rl_orbis_attachment fragment_store;
     bool depth_only, resolved;
-    VkRect2D damage;
     size_t offsets[MAX_COLORS];
     VkImage image[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
     VkDeviceMemory memory[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
@@ -173,7 +174,6 @@ typedef struct draw_job {
     logexp_bank *logexp;
     uint32_t logexp_bytes;
     rlvk_handle sets[2], descriptors, bindings[2];
-    uint8_t *before, *after;
     rl_pair_job *pair_job;
     uint8_t dcc[];
 } draw_job;
@@ -548,7 +548,7 @@ static draw_target remove_target(draw_spare *s, unsigned i)
 static void keep_target(draw_spare *s, draw_target t)
 {
     size_t cost = target_cost(&t);
-    while (s->ntargets == TARGETS || s->target_bytes + cost > 6 * RESIDENT_LIMIT) {
+    while (s->ntargets == s->target_limit || s->target_bytes + cost > 6 * RESIDENT_LIMIT) {
         draw_target old = remove_target(s, s->ntargets - 1);
         drop_target(s->v, &old);
     }
@@ -714,6 +714,9 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
     p->free_spare = free_spare;
     draw_spare *s = p->draw_spare;
     s->v = j->v;
+    unsigned slots = j->colors + !!j->outputs[j->colors].bytes;
+    if (s->target_limit < slots || !s->target_limit)
+        s->target_limit = slots < 3 ? 3 : slots;
     if (j->kept_sample) {
         if (j->view[SAMPLED] != j->producer.color.view)
             j->DestroyImageView(j->device, j->view[SAMPLED], NULL);
@@ -724,22 +727,28 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
     }
     keep_uploads(s, j);
     p->published_color = false;
-    if (j->staging.size <= RESIDENT_LIMIT) {
-        draw_target t = { .bytes = (size_t)j->staging.size, .before = j->before, .after = j->after };
-        if (j->color.allocation && j->color.info && (j->color.tiles || !j->color.surface.mode)) {
-            t.color = j->color;
-            t.color.image = j->image[0];
-            t.color.memory = j->memory[0];
-            t.color.view = j->view[0];
-            t.color.destroy_view = j->DestroyImageView;
-            j->color.tiles = NULL;
-            j->image[0] = 0;
-            j->memory[0] = 0;
-            j->view[0] = 0;
-            p->published_color = true;
+    while (slots) {
+        unsigned i = --slots;
+        draw_target *t = &j->outputs[i];
+        if (t->bytes > RESIDENT_LIMIT)
+            continue;
+        resident_color *c = &t->color;
+        if (c->allocation && c->info && (c->tiles || !c->surface.mode)) {
+            c->image = j->image[i];
+            c->memory = j->memory[i];
+            c->view = j->view[i];
+            c->destroy_view = j->DestroyImageView;
+            j->image[i] = 0;
+            j->memory[i] = 0;
+            j->view[i] = 0;
+            if (!i)
+                p->published_color = true;
+        } else {
+            free(c->tiles);
+            *c = (resident_color){ 0 };
         }
-        keep_target(s, t);
-        j->before = j->after = NULL;
+        keep_target(s, *t);
+        *t = (draw_target){ 0 };
     }
     for (unsigned i = 0; i < j->nallocations; i++)
         keep_buffer(s, j->allocations[i].buf, j->allocations[i].usage);
@@ -809,9 +818,11 @@ static void destroy(rlvk_retired *entry)
     rl_vkdev_buf_free(v, &j->vertices);
     rl_vkdev_buf_free(v, &j->indices);
     rl_vkdev_buf_free(v, &j->staging);
-    free(j->color.tiles);
-    free(j->before);
-    free(j->after);
+    for (unsigned i = 0; i < TARGETS; i++) {
+        free(j->outputs[i].color.tiles);
+        free(j->outputs[i].before);
+        free(j->outputs[i].after);
+    }
     free(j->saved);
     logexp_release(j->logexp);
     free(j->pair_job);
@@ -826,7 +837,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
         .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .usage = (i == j->colors ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
-    if (!i && j->color.tiles && j->color.info->sample) {
+    if (i < j->colors && j->outputs[i].color.tiles && j->outputs[i].color.info->sample) {
         const rlvk_dev *v = j->v;
         PFN_vkGetPhysicalDeviceImageFormatProperties query = (PFN_vkGetPhysicalDeviceImageFormatProperties)(uintptr_t)
             v->gipa(v->instance, "vkGetPhysicalDeviceImageFormatProperties");
@@ -839,7 +850,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
             (props.sampleCounts & VK_SAMPLE_COUNT_1_BIT)) {
             image.usage = usage;
             image.flags = flags;
-            j->color.sampleable = true;
+            j->outputs[i].color.sampleable = true;
         }
     }
     if (volume_depth) {
@@ -886,12 +897,8 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     j->GetImageMemoryRequirements(j->device, j->image[i], &req);
     if (i >= SAMPLED && i < SAMPLED + TEXTURES && req.size <= RESIDENT_LIMIT)
         j->uploads[i - SAMPLED].allocation = (size_t)req.size;
-    if (!i && req.size <= RESIDENT_LIMIT)
-        j->color.allocation = (size_t)req.size;
-    if (!i && req.size > RESIDENT_LIMIT) {
-        free(j->color.tiles);
-        j->color.tiles = NULL;
-    }
+    if (i < j->colors && req.size <= RESIDENT_LIMIT)
+        j->outputs[i].color.allocation = (size_t)req.size;
     int type = rl_vkdev_memory_type(j->v, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
     if (type < 0)
         return false;
@@ -1296,14 +1303,14 @@ static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayo
 
 /** @brief Bound readback by complete storage tiles. Expanded alpha and active
  * metadata resolves need the full host representation. */
-static VkRect2D color_damage(const draw_job *j, const rl_orbis_raster *r)
+static VkRect2D color_damage(const resident_color *c, bool resolved, const rl_orbis_raster *r)
 {
-    const rl_orbis_attachment *a = &j->color.surface;
+    const rl_orbis_attachment *a = &c->surface;
     VkRect2D full = { .extent = { a->width, a->height } };
     uint32_t right = r->right < a->width ? r->right : a->width;
     uint32_t bottom = r->bottom < a->height ? r->bottom : a->height;
-    const rl_orbis_color_info *info = j->color.info;
-    if (info->bytes != info->host_bytes || j->resolved || r->left >= right || r->top >= bottom ||
+    const rl_orbis_color_info *info = c->info;
+    if (info->bytes != info->host_bytes || resolved || r->left >= right || r->top >= bottom ||
         !(r->x <= r->left && (double)r->x + r->width >= right &&
           (r->height > 0 ? r->y <= r->top && (double)r->y + r->height >= bottom :
                            r->y >= bottom && (double)r->y + r->height <= r->top)))
@@ -1333,22 +1340,26 @@ static void copy_area(uint8_t *dst, const uint8_t *src, const rl_orbis_attachmen
 /** @brief take_target swapped the old output and input. If every guest tile
  * still matched, repair their previous difference before overlaying the new
  * one. Otherwise staging already contains the full uploaded input. */
-static void snapshot(draw_job *j, size_t bytes)
+static void snapshot(draw_job *j)
 {
-    const rl_orbis_attachment *a = &j->color.surface;
-    VkRect2D area = j->damage;
-    if (!j->loaded || (area.extent.width == a->width && area.extent.height == a->height)) {
-        rl_bulk_copy(j->after, j->staging.map, bytes);
-    } else {
-        VkRect2D prev = j->color.damage;
-        if (prev.offset.x != area.offset.x || prev.offset.y != area.offset.y ||
-            prev.extent.width != area.extent.width || prev.extent.height != area.extent.height)
-            copy_area(j->after, j->before, a, prev);
-        copy_area(j->after, j->staging.map, a, area);
-        if (bytes > j->depth_offset)
-            rl_bulk_copy(j->after + j->depth_offset, (uint8_t *)j->staging.map + j->depth_offset, bytes - j->depth_offset);
+    for (unsigned i = 0; i <= j->colors; i++) {
+        draw_target *t = &j->outputs[i];
+        if (!t->bytes)
+            continue;
+        const uint8_t *src = (uint8_t *)j->staging.map + (i < j->colors ? j->offsets[i] : j->colors ? j->depth_offset : 0);
+        const rl_orbis_attachment *a = &t->color.surface;
+        VkRect2D area = t->damage;
+        if (!t->loaded || (area.extent.width == a->width && area.extent.height == a->height)) {
+            rl_bulk_copy(t->after, src, t->bytes);
+        } else {
+            VkRect2D prev = t->color.damage;
+            if (prev.offset.x != area.offset.x || prev.offset.y != area.offset.y ||
+                prev.extent.width != area.extent.width || prev.extent.height != area.extent.height)
+                copy_area(t->after, t->before, a, prev);
+            copy_area(t->after, src, a, area);
+        }
+        t->color.damage = area;
     }
-    j->color.damage = area;
 }
 
 static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out)
@@ -1418,7 +1429,7 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     }
     for (unsigned i = 0; i < j->colors; i++) {
         region.bufferOffset = j->offsets[i];
-        if (!i && j->loaded && !j->clear) {
+        if (j->outputs[i].loaded && !j->clear) {
             transition(j, i, cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                        VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
                        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -1479,14 +1490,15 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         region.bufferOffset = j->offsets[i];
         transition(j, i, cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                    VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        if (j->color.format) {
-            j->damage = color_damage(j, &d->raster);
-            region.imageOffset.x = j->damage.offset.x;
-            region.imageOffset.y = j->damage.offset.y;
-            region.imageExtent.width = j->damage.extent.width;
-            region.imageExtent.height = j->damage.extent.height;
-            region.bufferOffset = ((VkDeviceSize)region.imageOffset.y * a->width + region.imageOffset.x) * j->color.info->host_bytes;
-        }
+        draw_target *t = &j->outputs[i];
+        t->damage = t->color.info ? color_damage(&t->color, j->resolved, &d->raster) :
+                    (VkRect2D){ .extent = { a->width, a->height } };
+        region.imageOffset.x = t->damage.offset.x;
+        region.imageOffset.y = t->damage.offset.y;
+        region.imageExtent.width = t->damage.extent.width;
+        region.imageExtent.height = t->damage.extent.height;
+        region.bufferOffset += ((VkDeviceSize)region.imageOffset.y * a->width + region.imageOffset.x) *
+                               rl_orbis_color_desc(&d->color[i])->host_bytes;
         j->CmdCopyImageToBuffer(cmd, j->image[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
     }
     if (d->depth.write || d->depth.stencil_write) {
@@ -1555,7 +1567,7 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
  * BC rows have 16 contiguous bytes. Guest accesses are outside the Vulkan
  * read guard and omit unchanged bytes. */
 static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_t *before, const uint8_t *after,
-                             uint32_t origin_x, uint32_t origin_y, draw_job *job, rl_shadow_kind kind)
+                             uint32_t origin_x, uint32_t origin_y, draw_target *job, rl_shadow_kind kind)
 {
     uint32_t bpp = a->bytes_per_pixel;
     rl_orbis_gfx10_layout layout;
@@ -1583,7 +1595,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
             rl_orbis_tile_io io = {
                 .kind = kind, .read = p->read, .publish = p->publish == rl_orbis_compute_publish ? rl_orbis_draw_publish : p->publish,
                 .workers = p->draw_spare ? &p->draw_spare->workers : NULL, .locked = guarded,
-                .saved = job ? job->color.tiles : NULL, .reuse = job && job->image[0]
+                .saved = job ? job->color.tiles : NULL, .reuse = job && job->loaded
             };
             bool ok = ready && rl_orbis_transfer_tiles(&io, a, &layout, before, after, tile);
             if (job && !after && !io.reuse)
@@ -1776,14 +1788,14 @@ static bool htile_changed(draw_job *j, unsigned width, unsigned x, unsigned y, s
                           unsigned bytes, uint32_t clear)
 {
     for (unsigned row = 0; row < 8; row++) {
-        size_t at = offset + ((size_t)(y + row) * width + x) * bytes;
+        size_t at = offset - j->depth_offset + ((size_t)(y + row) * width + x) * bytes;
         for (unsigned i = 0; i < 8; i++)
-            if (memcmp(j->after + at + i * bytes, &clear, bytes))
+            if (memcmp(j->outputs[j->colors].after + at + i * bytes, &clear, bytes))
                 return true;
     }
     for (unsigned row = 0; row < 8; row++) {
-        size_t at = offset + ((size_t)(y + row) * width + x) * bytes;
-        memcpy(j->after + at, j->before + at, 8 * bytes);
+        size_t at = offset - j->depth_offset + ((size_t)(y + row) * width + x) * bytes;
+        memcpy(j->outputs[j->colors].after + at, j->outputs[j->colors].before + at, 8 * bytes);
     }
     return false;
 }
@@ -1830,26 +1842,47 @@ static bool same_surface(const rl_orbis_attachment *a, const rl_orbis_attachment
            a->pipe_bank_xor == b->pipe_bank_xor && a->storage_rows == b->storage_rows;
 }
 
-static void take_target(draw_job *j, draw_spare *s, size_t bytes)
+static bool take_target(draw_job *j, draw_spare *s, unsigned slot, size_t bytes)
 {
+    draw_target *t = &j->outputs[slot];
+    t->bytes = bytes;
     for (unsigned i = 0; s && i < s->ntargets; i++) {
         draw_target *entry = &s->targets[i];
         resident_color *c = &entry->color;
-        if (entry->bytes != bytes || c->format != j->color.format ||
-            (c->image && !same_surface(&c->surface, &j->color.surface)))
+        if (entry->bytes != bytes || c->format != t->color.format ||
+            (c->image && !same_surface(&c->surface, &t->color.surface)))
             continue;
-        draw_target t = remove_target(s, i);
-        j->before = t.after;
-        j->after = t.before;
-        if (t.color.image) {
-            j->color = t.color;
-            j->image[0] = t.color.image;
-            j->memory[0] = t.color.memory;
-            j->view[0] = t.color.view;
-            j->loaded = true;
+        draw_target old = remove_target(s, i);
+        t->before = old.after;
+        t->after = old.before;
+        if (old.color.image) {
+            t->color = old.color;
+            j->image[slot] = old.color.image;
+            j->memory[slot] = old.color.memory;
+            j->view[slot] = old.color.view;
+            t->loaded = true;
+        } else {
+            memset(t->before, 0, bytes);
         }
-        return;
+        return true;
     }
+    t->before = calloc(1, bytes);
+    t->after = malloc(bytes);
+    return t->before && t->after;
+}
+
+static bool read_target(rl_orbis_pm4 *p, draw_target *t, const rl_orbis_attachment *image, rl_shadow_kind kind)
+{
+    uint8_t *input = !image->mode && t->loaded ? t->after : t->before;
+    if (!transfer_surface(p, image, input, NULL, 0, 0, image->mode && t->color.format ? t : NULL, kind))
+        return false;
+    if (input != t->before) {
+        size_t n = (size_t)image->width * image->height * image->bytes_per_pixel;
+        t->loaded = !memcmp(input, t->before, n);
+        if (!t->loaded)
+            rl_bulk_copy(t->before, input, n);
+    }
+    return true;
 }
 
 static void plan_dcc_clear(draw_job *j, const rl_orbis_color *c)
@@ -1907,65 +1940,56 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     }
     draw_spare *s = p->draw_spare;
     const rl_orbis_color *c = &d->color[0];
-    if (j->colors == 1 && p->publish && bytes <= RESIDENT_LIMIT &&
-        c->image.width <= c->image.pitch / c->image.bytes_per_pixel && c->image.height <= c->image.storage_rows &&
-        (!c->image.mode || c->image.mode == RL_ORBIS_64KB_R_X || c->image.mode == RL_ORBIS_64KB_Z_X) &&
-        (!c->dcc_bytes || rl_orbis_color_desc(c)->dcc)) {
-        j->color.info = rl_orbis_color_desc(c);
-        j->color.surface = c->image;
-        j->color.format = color_format(c);
-    }
     if (!draw_buf(j, &j->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT))
         return false;
-    take_target(j, s, bytes);
-    if (j->before) {
-        size_t start = j->color.format ? j->depth_offset : 0;
-        memset(j->before + start, 0, bytes - start);
-    } else {
-        j->before = calloc(1, bytes);
-        j->after = malloc(bytes);
-        if (!j->before || !j->after)
+    for (unsigned i = 0; i < j->colors; i++) {
+        const rl_orbis_color *cb = &d->color[i];
+        const rl_orbis_attachment *image = &cb->image;
+        const rl_orbis_color_info *info = rl_orbis_color_desc(cb);
+        size_t size = (size_t)image->width * image->height * info->host_bytes;
+        if (p->publish && size <= RESIDENT_LIMIT && image->width <= image->pitch / image->bytes_per_pixel &&
+            image->height <= image->storage_rows && (!image->mode || image->mode == RL_ORBIS_64KB_R_X ||
+            image->mode == RL_ORBIS_64KB_Z_X) && (!cb->dcc_bytes || info->dcc))
+            j->outputs[i].color = (resident_color){ .surface = *image, .format = color_format(cb), .info = info };
+        if (!take_target(j, s, i, size))
             return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
     }
+    draw_target *aux = &j->outputs[j->colors];
+    size_t start = j->colors ? j->depth_offset : 0;
+    if (bytes > start && !take_target(j, s, j->colors, bytes - start))
+        return rl_orbis_pm4_fail(p, k, "out of memory staging auxiliary target");
     if (rl_shadow_on()) {
         rl_shadow_load(p, d, j->colors);
         if (rl_pair_on())
             j->pair_job = rl_pair_load(p, d, j->colors, j->dcc);
     }
-    if (!j->colors && !j->depth_only && !transfer(p, &j->fragment_store, j->before, NULL, 0, 0, SH_STORE))
+    if (!j->colors && !j->depth_only && !transfer(p, &j->fragment_store, aux->before, NULL, 0, 0, SH_STORE))
         return rl_orbis_pm4_fail(p, k, "guest fragment storage image read failed");
-    for (unsigned i = 0; i < j->colors; i++) {
-        const rl_orbis_attachment *image = &d->color[i].image;
-        uint8_t *before = j->before + j->offsets[i];
-        uint8_t *input = !image->mode && j->loaded ? j->after + j->offsets[i] : before;
-        if (!transfer_surface(p, image, input, NULL, 0, 0, image->mode && j->color.format ? j : NULL, SH_TARGET))
+    for (unsigned i = 0; i < j->colors; i++)
+        if (!read_target(p, &j->outputs[i], &d->color[i].image, SH_TARGET))
             return rl_orbis_pm4_fail(p, k, "guest color target read failed");
-        if (input != before) {
-            size_t n = (size_t)image->width * image->height * image->bytes_per_pixel;
-            j->loaded = !memcmp(input, before, n);
-            if (!j->loaded)
-                rl_bulk_copy(before, input, n);
-        }
-    }
-    if (d->depth.test && !transfer(p, &d->depth.image, j->before + j->depth_offset, NULL, 0, 0, SH_DEPTH))
+    if (d->depth.test && !transfer(p, &d->depth.image, aux->before, NULL, 0, 0, SH_DEPTH))
         return rl_orbis_pm4_fail(p, k, "guest depth target read failed");
-    if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0, SH_STENCIL))
+    if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, aux->before + (j->stencil_offset - start), NULL, 0, 0, SH_STENCIL))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     if (c->dcc_bytes)
         plan_dcc_clear(j, c);
-    size_t start = j->loaded || j->clear ? j->depth_offset : 0;
-    if (start < bytes)
-        rl_bulk_copy((uint8_t *)j->staging.map + start, j->before + start, bytes - start);
+    for (unsigned i = 0; i < j->colors; i++) {
+        draw_target *t = &j->outputs[i];
+        if (t->loaded || j->clear)
+            continue;
+        uint8_t *dst = (uint8_t *)j->staging.map + j->offsets[i];
+        rl_bulk_copy(dst, t->before, t->bytes);
+        if (d->color[i].format == RL_ORBIS_A8)
+            for (size_t n = 0; n < t->bytes / 4; n++)
+                dst[4 * n + 3] = t->before[n];
+    }
+    if (aux->bytes)
+        rl_bulk_copy((uint8_t *)j->staging.map + start, aux->before, aux->bytes);
     if (d->depth.htile.pitch && !htile_load(p, k, &d->depth, j->dcc + d->color[0].dcc_bytes,
                                            (uint8_t *)j->staging.map + j->depth_offset,
                                            (uint8_t *)j->staging.map + j->stencil_offset))
         return false;
-    if (!j->loaded && j->colors && d->color[0].format == RL_ORBIS_A8) {
-        const rl_orbis_attachment *a = &d->color[0].image;
-        uint8_t *rgba = j->staging.map;
-        for (size_t i = 0; i < (size_t)a->width * a->height; i++)
-            rgba[4 * i + 3] = j->before[i];
-    }
     if (d->color[0].dcc_bytes && !resolve_dcc(p, k, &d->color[0].image, 0, j->dcc, j->staging.map, j))
         return false;
     if (!j->staging.coherent) {
@@ -2934,9 +2958,9 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                         continue;
                     if (!pixels)
                         return false;
-                    if (job && job->loaded) {
-                        rl_bulk_copy(pixels, job->before, job->depth_offset);
-                        job->loaded = false;
+                    if (job && job->outputs[0].loaded) {
+                        rl_bulk_copy(pixels, job->outputs[0].before, job->outputs[0].bytes);
+                        job->outputs[0].loaded = false;
                     }
                     uint8_t *origin = pixels + 4 * ((size_t)y * a->width + x);
                     uint8_t color[4];
@@ -5233,17 +5257,18 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 }
             }
             if (!rl_vkdev_read_begin(v, &j->staging)) {
-                snapshot(j, bytes);
+                snapshot(j);
                 rl_vkdev_read_end();
-                if (j->colors && d->color[0].format == RL_ORBIS_A8) {
-                    for (size_t i = 0; i < (size_t)a->width * a->height; i++)
-                        j->after[i] = j->after[4 * i + 3];
-                }
+                draw_target *aux = &j->outputs[j->colors];
                 reason = j->colors ? "guest color target write failed" : "guest fragment storage image write failed";
-                ok = j->colors || j->depth_only || transfer(p, &j->fragment_store, j->before, j->after, 0, 0, SH_STORE);
-                for (unsigned i = 0; ok && i < j->colors; i++)
-                    ok = transfer_surface(p, &d->color[i].image, j->before + j->offsets[i], j->after + j->offsets[i],
-                                          0, 0, j->color.tiles ? j : NULL, SH_TARGET);
+                ok = j->colors || j->depth_only || transfer(p, &j->fragment_store, aux->before, aux->after, 0, 0, SH_STORE);
+                for (unsigned i = 0; ok && i < j->colors; i++) {
+                    draw_target *t = &j->outputs[i];
+                    if (d->color[i].format == RL_ORBIS_A8)
+                        for (size_t n = 0; n < t->bytes / 4; n++)
+                            t->after[n] = t->after[4 * n + 3];
+                    ok = transfer_surface(p, &d->color[i].image, t->before, t->after, 0, 0, t->color.tiles ? t : NULL, SH_TARGET);
+                }
                 if (ok && d->color[0].dcc_bytes) {
                     reason = "DCC metadata write failed";
                     ok = dcc_publish(p, &d->color[0], j->dcc);
@@ -5252,11 +5277,12 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     htile_update(j, p, &d->depth, keys);
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
-                    ok = transfer(p, z, j->before + j->depth_offset, j->after + j->depth_offset, 0, 0, SH_DEPTH);
+                    ok = transfer(p, z, aux->before, aux->after, 0, 0, SH_DEPTH);
                 }
                 if (ok && d->depth.stencil_write) {
                     reason = "guest stencil target write failed";
-                    ok = transfer(p, &d->depth.stencil, j->before + j->stencil_offset, j->after + j->stencil_offset, 0, 0, SH_STENCIL);
+                    size_t offset = j->stencil_offset - j->depth_offset;
+                    ok = transfer(p, &d->depth.stencil, aux->before + offset, aux->after + offset, 0, 0, SH_STENCIL);
                 }
                 if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write)) {
                     reason = "HTILE metadata write failed";
