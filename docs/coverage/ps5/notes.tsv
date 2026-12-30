@@ -11,6 +11,7 @@ isa	partial	vop1:0x01 vop1:0x05 vop1:0x06 vop1:0x07 vop1:0x08 vop1:0x0c vop1:0x0
 isa	partial	vop1:0x42 vop1:0x43 vop1:0x44	Relative DPP8 and DPP16 moves require serialized compute lanes; graphics lane order remains unverified. SDWA supports dwords only.
 syscalls	partial	81	The guest returns its initial virtual process group. Mutable process-group and session membership are not modeled. Process, parent, user and group IDs are relift's own virtual values, not console measurements.
 syscalls	partial	135	Unnamed AF_LOCAL streams with protocol 0, optional CLOEXEC/NONBLOCK, bidirectional queue I/O and close. Other families, types and protocols, addressed/socket-specific operations, and console queue limits are not modeled.
+syscalls	partial	10 128	Raw unlink and rename share confined regular-file mutations with SCE imports. Directory rename, general links, cross-mount operations, temporary replacement and native quota or permission rules are not modeled.
 syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
 syscalls	partial	97	Unbound blocking IPv4 UDP sockets with protocol zero or explicit UDP; ordinary close releases them. Other families, types, flags and protocols stop; socket I/O and readiness are not wired. See socket-syscall-notes.md.

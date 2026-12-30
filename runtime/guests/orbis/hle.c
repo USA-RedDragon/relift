@@ -1684,6 +1684,11 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
     case 3: result = rl_orbis_sys_transfer(&k, false, false, false); break;
     case 4: result = rl_orbis_sys_transfer(&k, true, false, false); break;
     case 5: result = rl_orbis_sys_open(&k); break;
+    case 10: case 128:
+        if (!rl_orbis_ps5_space())
+            goto unsupported;
+        result = rl_orbis_sys_mutate_file(&k, target == 128);
+        break;
     case 41: result = rl_orbis_sys_dup(&k, false); break;
     case 90: result = rl_orbis_sys_dup(&k, true); break;
     case 92: result = rl_orbis_sys_fcntl(&k); break;

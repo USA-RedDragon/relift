@@ -23660,6 +23660,71 @@ static int inherited_process_mask(void *arg)
     return raw_io_result(60, 0, 0, 0, 0, 0277) ? 0 : 1;
 }
 
+static bool raw_mutation_mount(const char *root)
+{
+    rl_settings_declare_runtime();
+    if (rl_settings_set("save.dir", root) != RL_SETTING_OK)
+        return false;
+    g_c = boot_profile(NULL, true);
+    if (!g_c)
+        return false;
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    return true;
+}
+
+TEST(orbis_ps5_raw_unlink)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-unlink-XXXXXX"));
+    CHECK(raw_mutation_mount(dir.path));
+    const uint64_t p = scratch(), st = p + 128;
+    CHECK(rl_orbis_write(p, "/download0/cache", sizeof "/download0/cache"));
+    CHECK(raw_io_result(5, p, 0xa02, 0600, 0, 3));
+    CHECK(raw_io_result(10, p, 0, 0, 0, 0));
+    CHECK(raw_io_result(188, p, st, 0, 0, -RL_ORBIS_ENOENT));
+    CHECK(raw_io_result(10, p, 0, 0, 0, -RL_ORBIS_ENOENT));
+    CHECK(raw_io_result(4, 3, p, 8, 0, 8));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK_EQ(H2("sceKernelMkdir", p, 0777), 0);
+    CHECK(raw_io_result(10, p, 0, 0, 0, -RL_ORBIS_EPERM));
+    CHECK(raw_io_result(10, 0, 0, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(rl_orbis_write(p, "/download0/../bad", sizeof "/download0/../bad"));
+    CHECK(raw_io_result(10, p, 0, 0, 0, -RL_ORBIS_EACCES));
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
+TEST(orbis_ps5_raw_rename)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-rename-XXXXXX"));
+    CHECK(raw_mutation_mount(dir.path));
+    const uint64_t p = scratch(), to = p + 64, st = p + 128;
+    CHECK(rl_orbis_write(p, "/download0/staging", sizeof "/download0/staging"));
+    CHECK(rl_orbis_write(to, "/download0/cache", sizeof "/download0/cache"));
+    CHECK(raw_io_result(5, p, 0xa02, 0600, 0, 3));
+    CHECK(raw_io_result(4, 3, p, 8, 0, 8));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(raw_io_result(5, to, 0xa02, 0600, 0, 3));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(raw_io_result(128, p, to, 0, 0, 0));
+    CHECK(raw_io_result(188, p, st, 0, 0, -RL_ORBIS_ENOENT));
+    CHECK(raw_io_result(128, p, to, 0, 0, -RL_ORBIS_ENOENT));
+    CHECK(raw_io_result(128, to, 0, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(raw_io_result(128, 0, to, 0, 0, -RL_ORBIS_EFAULT));
+    CHECK(rl_orbis_write(p, "/app0/cache", sizeof "/app0/cache"));
+    CHECK(raw_io_result(128, to, p, 0, 0, -RL_ORBIS_EROFS));
+    CHECK(rl_orbis_write(p, "/download0/../bad", sizeof "/download0/../bad"));
+    CHECK(raw_io_result(128, to, p, 0, 0, -RL_ORBIS_EACCES));
+    CHECK(raw_io_result(5, to, 0, 0, 0, 3));
+    CHECK(raw_io_result(3, 3, st, 8, 0, 8));
+    CHECK_EQ(rl_orbis_ld64(st), rl_orbis_ld64(to));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(rl_orbis_write(p, "/download0/new", sizeof "/download0/new"));
+    CHECK(raw_io_result(128, to, p, 0, 0, 0));
+    CHECK(raw_io_result(188, p, st, 0, 0, 0));
+    rl_orbis_download_mount_configure(NULL, 0);
+}
+
 TEST(orbis_ps5_umask_filters_only_new_guest_entries)
 {
     T_SCOPED_DIR(dir);

@@ -738,6 +738,7 @@ static int mutate_file(rl_orbis_call *k, const char *api, bool rename)
         return e;
     }
     e = download_file_leaf(source, old, directory, false);
+    const bool directory_rename = k->raw && rename && e == RL_ORBIS_EISDIR;
     bool unsupported = temporary && e == RL_ORBIS_EISDIR;
     if (!rename) {
         if (!e && fs_host_unlink(source, old, false))
@@ -760,9 +761,16 @@ static int mutate_file(rl_orbis_call *k, const char *api, bool rename)
     }
     fs_host_close(source);
     pthread_mutex_unlock(&g_mount_lock);
+    if (directory_rename)
+        rl_orbis_stop("orbis-fs", "%s: directory rename not modeled", api);
     if (unsupported)
         rl_orbis_stop("orbis-fs", "%s: unsupported temporary mutation", api);
     return e;
+}
+
+int64_t rl_orbis_sys_mutate_file(rl_orbis_call *k, bool rename)
+{
+    return -mutate_file(k, rename ? "sys_rename" : "sys_unlink", rename);
 }
 
 uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return rl_orbis_sce_error(mutate_file(k, "sceKernelUnlink", false)); }
