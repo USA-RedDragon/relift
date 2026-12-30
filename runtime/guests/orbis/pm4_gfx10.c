@@ -852,6 +852,12 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     unsigned type = (info >> 8) & 7, swap = (info >> 11) & 3;
     /** @brief Mesa d31140da ac_descriptors.c:1480-1502 sets BLEND_CLAMP and SIMPLE_FLOAT
      * for UNORM. Accept that exact control pair on non-blended narrow targets. */
+    unsigned storage = (info >> 2) & 31;
+    bool tiled_keys = i == 0 && (info & (1u << 28)) && attr == 0x4DC6C000 && !(size >> 28) &&
+                      !rl_orbis_pm4_reg(p, base + 3) && !rl_orbis_pm4_reg(p, base + 5) &&
+                      (storage == 1 || storage == 3 || storage == 4 || storage == 11 || storage == 12 || storage == 14);
+    if (tiled_keys)
+        info &= ~(1u << 28);
     bool alpha = i == 0 && info == 0x9804 && rl_orbis_pm4_reg(p, 0xA1C5) == 4;
     bool narrow = info == (0x28000 | (1 << 2)) || info == (0x28000 | (3 << 2));
     /** @brief Mesa 8e87a503e ac_descriptors.c:1421–1449 sets BLEND_CLAMP by number type,
@@ -934,7 +940,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     unsigned fmask = (attr >> 19) & 31;
     bool rgba_fmask = c->format == RL_ORBIS_RGBA8 && rl_orbis_pm4_reg(p, 0xA08E) == 15 &&
                       (unorm || !(rl_orbis_pm4_reg(p, 0xA1E0) & (1u << 30)));
-    if (fmask && (fmask != RL_ORBIS_64KB_Z_X || mode != RL_ORBIS_64KB_R_X || attrib || i || (!alpha && !rgba_fmask)))
+    if (fmask && (fmask != RL_ORBIS_64KB_Z_X || mode != RL_ORBIS_64KB_R_X || attrib || i || (!alpha && !rgba_fmask && !tiled_keys)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.FMASK_SW_MODE %u", i, fmask);
     if ((attr & ~0x4CFFDFFFu) != (1u << 24))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3 resource %#x", i, attr);
@@ -982,14 +988,14 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (stride * (last + 1) > (UINT64_C(1) << 48) - c->image.address)
         rl_orbis_pm4_fail(p, k, "CB_COLOR%u_VIEW slice address overflow", i);
     c->image.address += stride * slice;
-    if (dcc && unorm) {
+    if ((dcc && unorm) || tiled_keys) {
         /** @brief Mesa 8e87a503e ac_descriptors.c:1497–1506 masks tile XOR to the metadata alignment. */
         uint32_t lo = rl_orbis_pm4_reg(p, 0xA325), hi = rl_orbis_pm4_reg(p, 0xA3A8);
         uint32_t control = rl_orbis_pm4_reg(p, 0xA31E);
         if (control != 0x180028)
             rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR0_DCC_CONTROL %#x", control);
         c->dcc_base = ((uint64_t)hi << 40) | ((uint64_t)(lo & ~15u) << 8);
-        c->dcc_bytes = rl_orbis_gfx10_dcc_bytes(c->image.width, c->image.height);
+        c->dcc_bytes = rl_orbis_gfx10_color_keys(c->image.width, c->image.height, bytes);
         if (hi > 255 || !c->dcc_base || (lo & 15) != (c->image.pipe_bank_xor & 15) ||
             c->dcc_base > (UINT64_C(1) << 48) - c->dcc_bytes)
             rl_orbis_pm4_fail(p, k, "invalid CB_COLOR0_DCC_BASE or tile XOR");

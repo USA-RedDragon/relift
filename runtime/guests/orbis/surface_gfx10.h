@@ -18,13 +18,21 @@ static inline uint32_t rl_orbis_gfx10_tile_rows(uint32_t bytes)
 
 bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uint32_t x, uint32_t y, uint64_t *offset);
 
+/** @brief Mesa d31140da gfx10addrlib.cpp:405-433,1386-1391 and addrlib2.cpp:30.
+ * Each 4 KiB metadata page covers 64 by 64 compression blocks of 256 bytes. */
+static inline uint32_t rl_orbis_gfx10_color_keys(uint32_t width, uint32_t height, uint32_t bytes)
+{
+    if (!width || !height || width > 16384 || height > 16384 || !bytes || bytes > 16 || (bytes & (bytes - 1)))
+        return 0;
+    uint32_t h = rl_orbis_gfx10_tile_rows(bytes) * 4, w = 1048576 / h / bytes;
+    return ((width + w - 1) / w) * ((height + h - 1) / h) * 4096;
+}
+
 /** @brief Mesa 8e87a503e gfx10addrlib.cpp HwlComputeDccInfo and GetMetaBlkSize:
  * Navi1x 16 pipes, 256-byte interleave, 1x 32bpp R_X, 4 KiB per 512x512. */
 static inline uint32_t rl_orbis_gfx10_dcc_bytes(uint32_t width, uint32_t height)
 {
-    if (!width || !height || width > 16384 || height > 16384)
-        return 0;
-    return ((width + 511) / 512) * ((height + 511) / 512) * 4096;
+    return rl_orbis_gfx10_color_keys(width, height, 4);
 }
 
 bool rl_orbis_gfx10_offset(uint32_t mode, uint32_t bytes, uint32_t pitch, uint32_t x, uint32_t y,
@@ -54,14 +62,22 @@ void rl_orbis_gfx10_tile_64kb(const rl_orbis_gfx10_layout *layout, uint8_t *tile
                               size_t stride, uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes,
                               uint16_t tile_origin);
 
-/** @brief Mesa d31140da gfx10SwizzlePattern.h pattern 25, 16 pipes,
- * 32 bpp pipe-aligned R_X. Slice zero, byte offset in a 512x512 tile. */
-static inline unsigned rl_orbis_gfx10_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
+/** @brief Mesa d31140da gfx10SwizzlePattern.h:5859-5863, patterns 23-27.
+ * Slice zero. The low byte selects eight consecutive bits from
+ * X2 Y2 X3 Y4 X6 Y6 X7 Y7 X8 Y8 X9 Y9. The pipe bits are common. */
+static inline unsigned rl_orbis_gfx10_color_key(unsigned x, unsigned y, unsigned pipe_xor, unsigned bytes)
 {
-    unsigned low = ((x >> 3) & 1) | ((y >> 3) & 2) | ((x >> 4) & 4) | ((y >> 3) & 8) |
-                   ((x >> 3) & 16) | ((y >> 2) & 32) | ((x >> 2) & 64) | ((y >> 1) & 128);
+    unsigned bits = ((x >> 2) & 1) | ((y >> 1) & 2) | ((x >> 1) & 4) | ((y >> 1) & 8) |
+                    ((x >> 2) & 16) | ((y >> 1) & 32) | ((x >> 1) & 64) | (y & 128) |
+                    (x & 256) | ((y << 1) & 512) | ((x << 1) & 1024) | ((y << 2) & 2048);
+    unsigned low = ((bits * bytes) >> 4) & 255;
     unsigned pipe = (((x ^ y) >> 3) & 3) | (((y >> 3) ^ (x >> 4)) & 4) | (((x >> 2) ^ (y >> 3)) & 8);
     return low | (((pipe ^ pipe_xor) & 15) << 8);
+}
+
+static inline unsigned rl_orbis_gfx10_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
+{
+    return rl_orbis_gfx10_color_key(x, y, pipe_xor, 4);
 }
 
 #endif

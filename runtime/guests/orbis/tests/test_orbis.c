@@ -1839,36 +1839,107 @@ enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT =
 enum { TILED_BASE = 0x410000, TILED_BYTES = 4 * 65536, TILED_TAG = 0x52580000, SUBMIT_RGBA32F = 0x70 };
 
 /** @brief AMD PAL c5e800072a32 gfx10SwizzlePattern.h:586 and Mesa d31140da:570,
- * 64K_R_X_1xaa PATINFO[20,21,23,24], slice zero. Each entry lists the output bits
+ * 64K_R_X_1xaa PATINFO[20..24], slice zero. Each entry lists the output bits
  * toggled by one coordinate bit, including pipe selection across blocks. */
-static bool check_tiled_color(uint8_t *mem, bool mixed)
+static unsigned color_offset(unsigned index, unsigned x, unsigned y)
 {
     static const unsigned columns[][9] = {
         { 1, 2, 4, 0x140, 0x200, 0x800, 0x2400, 0x8000, 0x10000 },
         { 2, 4, 8, 0x180, 0x200, 0x800, 0x2400, 0x8000, 0x10000 },
         { 8, 32, 64, 0x2100, 0x200, 0x800, 0x8400, 0x10000 },
         { 16, 64, 0x2000, 0x100, 0x8200, 0x800, 0x10400 },
+        { 4, 8, 128, 0x100, 0x2200, 0x800, 0x8400, 0x10000 },
     };
     static const unsigned rows[][9] = {
         { 16, 8, 32, 0x100, 0x280, 0x400, 0x1800, 0x4000, 0x20000 },
         { 16, 32, 64, 0x100, 0x1200, 0x400, 0x4800, 0x20000 },
         { 16, 128, 0x1000, 0x100, 0x4200, 0x400, 0x20800 },
         { 32, 128, 0x1000, 0x4100, 0x200, 0x400, 0x20800 },
+        { 16, 32, 64, 0x1100, 0x200, 0x400, 0x4800, 0x20000 },
     };
+    unsigned offset = 0xcf00;
+    for (unsigned i = 0; i < 9; i++) {
+        if (x & (1u << i))
+            offset ^= columns[index][i];
+        if (y & (1u << i))
+            offset ^= rows[index][i];
+    }
+    return offset;
+}
+
+enum { TILED_META = TILED_BASE + TILED_BYTES };
+
+/** @brief Mesa d31140da gfx10SwizzlePattern.h:5859-5863. Four horizontal
+ * compression blocks outside the scissor, first page, pipe XOR 15. */
+static bool tiled_keys(uint8_t *mem, unsigned kind, bool setup)
+{
+    static const unsigned offsets[][4] = {
+        { 0xf00, 0xd00, 0x700, 0x500 }, { 0xf00, 0xd00, 0x700, 0x500 },
+        { 0xf00, 0xe02, 0xd00, 0xc02 }, { 0xf00, 0xf01, 0xe04, 0xe05 },
+        { 0xf00, 0xe01, 0xd00, 0xc01 },
+    };
+    unsigned bytes = kind == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : kind == SUBMIT_RGBA32F ? 16 : kind == 2 ? 4 : 8;
+    unsigned index = bytes == 4 ? 4 : bytes == 16 ? 3 : bytes == 8 ? 2 : bytes - 1;
+    unsigned width = bytes <= 2 ? 16 : bytes <= 8 ? 8 : 4;
+    unsigned channels = bytes <= 2 ? bytes : kind == 2 ? 1 : kind == 3 ? 2 : 4;
+    unsigned one = kind == 31 ? 255 : kind == 4 ? 0x3c00 : kind == 5 || kind == 7 ? 0xffff :
+                   kind == 6 || kind == 8 ? 0x7fff : 0x3f800000;
+    uint8_t *page = mem + TILED_META;
+    if (bytes == 1) {
+        if (setup) {
+            memset(page, 255, 4096);
+            if (mem[DATA + 0x74] != 1)
+                page[4095] = 0xc0;
+            return true;
+        }
+        for (unsigned i = 0; i < 4096; i++)
+            if (page[i] != 255)
+                return false;
+        return true;
+    }
+    if (setup) {
+        memset(page, 255, 4096);
+        page[4095] = 0x59;
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned key = channels == 1 ? (i % 2 ? 192 : 0) : 64 * i;
+        if (setup) {
+            page[offsets[index][i]] = (uint8_t)key;
+            continue;
+        }
+        for (unsigned y = 0; y < 256 / (bytes * width); y++) {
+            for (unsigned x = 0; x < width; x++) {
+                uint8_t *pixel = mem + TILED_BASE + color_offset(index, x + width * i, y);
+                for (unsigned c = 0; c < channels; c++) {
+                    unsigned value = key & (c + 1 == channels ? 64 : 128) ? one : 0;
+                    if (memcmp(pixel + c * (bytes / channels), &value, bytes / channels))
+                        return false;
+                }
+                memset(pixel, 0x55, bytes);
+            }
+        }
+    }
+    if (setup) {
+        if (mem[DATA + 0x74] > 1)
+            page[0xf00] = mem[DATA + 0x74];
+        return true;
+    }
+    for (unsigned i = 0; i < 4096; i++)
+        if (page[i] != (i == 4095 ? 0x59 : 255))
+            return false;
+    return true;
+}
+
+static bool check_tiled_color(uint8_t *mem, bool mixed)
+{
     unsigned kind = rl_ld32(mem, DATA + 0x4C);
-    unsigned bytes = kind == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : kind == SUBMIT_RGBA32F ? 16 : 8;
-    unsigned index = bytes == 16 ? 3 : bytes == 8 ? 2 : bytes - 1;
-    unsigned left = mixed ? 0 : bytes == 16 ? 56 : bytes == 8 ? 120 : 248;
-    unsigned top = mixed ? 0 : bytes >= 8 ? 56 : bytes == 2 ? 120 : 248;
+    unsigned bytes = kind == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : kind == SUBMIT_RGBA32F ? 16 : kind == 2 ? 4 : 8;
+    unsigned index = bytes == 4 ? 4 : bytes == 16 ? 3 : bytes == 8 ? 2 : bytes - 1;
+    unsigned left = mixed ? 0 : bytes == 16 ? 56 : bytes >= 4 ? 120 : 248;
+    unsigned top = mixed ? 0 : bytes >= 8 ? 56 : bytes >= 2 ? 120 : 248;
     for (unsigned y = 0; y < 16; y++) {
         for (unsigned x = 0; x < 16; x++) {
-            unsigned offset = 0xcf00;
-            for (unsigned i = 0; i < 9; i++) {
-                if ((x + left) & (1u << i))
-                    offset ^= columns[index][i];
-                if ((y + top) & (1u << i))
-                    offset ^= rows[index][i];
-            }
+            unsigned offset = color_offset(index, x + left, y + top);
             memcpy(mem + DATA + 0x1000 + 256 * y + bytes * x, mem + TILED_BASE + offset, bytes);
             memset(mem + TILED_BASE + offset, 0x55, bytes);
         }
@@ -2190,9 +2261,12 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     if (rl_ld32(mem, DATA + 0x7C))
         rl_orbis_set_stop_hook(anisotropy_fixture_stop);
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
-    bool tiled_color = rl_ld32(mem, DATA + 0x74) == TILED_TAG;
+    bool tiled_color = (rl_ld32(mem, DATA + 0x74) & ~255u) == TILED_TAG;
+    bool tiled_dcc = tiled_color && mem[DATA + 0x74];
     if (tiled_color)
         memset(mem + TILED_BASE, 0x55, TILED_BYTES);
+    if (tiled_dcc)
+        tiled_keys(mem, submit_kind, true);
     if (submit_kind == SUBMIT_NGG_POSITION && rl_ld32(mem, DATA + 0x6C)) {
         memset(mem + DATA + 0x1000, 0x5a, 4096);
         memset(mem + DATA + 0x7000, 0x6b, 4096);
@@ -2245,6 +2319,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 rl_ld32(mem, OUTPUT + 4) == 0x76543210;
     if (rl_ld32(mem, DATA + 0x4C)) {
         done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
+        if (tiled_dcc && !tiled_keys(mem, submit_kind, false))
+            done = false;
         if (tiled_color && !check_tiled_color(mem, submit_kind == SUBMIT_MIXED_MRT))
             done = false;
         for (unsigned y = 0; y < 16; y++) {
@@ -6083,9 +6159,10 @@ static void submit_tiled_color(run_args *args, rl_orbis_segment *data)
     uint32_t length, tag = TILED_TAG;
     memcpy(&length, g_data + (DCB - DATA) + 8, 4);
     memcpy(g_data + 0x74, &tag, 4);
-    bool narrow = g_data[0x4C] == 31;
+    bool narrow = g_data[0x4C] == 31 && g_data[0x6C] < 16;
+    bool word = g_data[0x4C] == 2 || (g_data[0x4C] == 31 && !narrow);
     unsigned x = narrow ? 256 : g_data[0x4C] == SUBMIT_RGBA32F ? 64 : 128;
-    unsigned y = !narrow ? 64 : g_data[0x6C] == 4 ? 256 : 128;
+    unsigned y = word ? 128 : !narrow ? 64 : g_data[0x6C] == 4 ? 256 : 128;
     unsigned br = ((y + 8) << 16) | (x + 8);
     uint32_t layout[] = {
         0xC0016900, 0x318, (TILED_BASE >> 8) | 0xCF,
@@ -6114,8 +6191,48 @@ static void submit_tiled_color(run_args *args, rl_orbis_segment *data)
         draw[8] ^= 0x10;
         draw[21] ^= 0x40;
         CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "COLOR_SW_MODE"));
+        draw[21] ^= 0x40;
     }
     fprintf(stderr, "R_X color %u exact bytes and padding\n", g_data[0x4C]);
+    if (g_data[0x4C] != SUBMIT_MIXED_MRT) {
+        uint32_t info = 0;
+        for (uint8_t *at = g_data + (WORDS - DATA); at + 12 <= draw; at += 4) {
+            uint32_t packet[3];
+            memcpy(packet, at, sizeof packet);
+            if (packet[0] == 0xC0016900 && packet[1] == 0x31C)
+                info = packet[2];
+        }
+        CHECK(info != 0);
+        uint32_t dcc[] = { 0xC0016900, 0x31C, info | (1u << 28), 0xC0016900, 0x3B8, 0x4DC6C000,
+                           0xC0016900, 0x31E, 0x180028, 0xC0016900, 0x325, (TILED_META >> 8) | 15 };
+        draw += 4 * words;
+        CHECK(draw + sizeof dcc + 44 <= g_data + (SHADER - DATA));
+        memmove(draw + sizeof dcc, draw, 44);
+        memcpy(draw, dcc, sizeof dcc);
+        length += sizeof dcc / 4;
+        memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+        data->size += 0x4000;
+        g_data[0x74] = 1;
+        rc = in_child(run_it, args, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "DCC color %#x: %s\n", info, out);
+        CHECK_EQ(rc, 33);
+        if (narrow && g_data[0x6C] == 4) {
+            g_data[0x74] = 0xc0;
+            CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "8bpp DCC key=0xc0"));
+        }
+        if (g_data[0x4C] == 4) {
+            g_data[0x74] = 0x10;
+            CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "DCC SINGLE"));
+            g_data[0x74] = 0x20;
+            CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "DCC register clear"));
+            g_data[0x74] = 0x22;
+            CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "DCC compressed"));
+            draw[44] ^= 1;
+            CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "DCC_BASE or tile XOR"));
+        }
+        fprintf(stderr, "DCC color %#x exact keys and pixels\n", info);
+    }
     memcpy(g_data, saved, sizeof saved);
     data->size = size;
 }
@@ -8575,6 +8692,7 @@ static void submit_graphics(enum graphics_feature feature)
         g_data[0x6C] = 16;
         g_data[0x4C] = 31;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        submit_tiled_color(&a, &segs[1]);
         fprintf(stderr, "RGBA8 UNORM opaque clamp: 256 pixels and padding matched\n");
         stages[1].shader_mask = 3;
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
@@ -8595,6 +8713,8 @@ static void submit_graphics(enum graphics_feature feature)
             uint32_t alpha = mask & 8 ? 0x40404040 : 0x55555555;
             memcpy(g_data + 0x68, &alpha, 4);
             memcpy(tail + sizeof unused, opaque, sizeof opaque);
+            if (i == 0)
+                submit_tiled_color(&a, &segs[1]);
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         }
         opaque[2] = 15;
@@ -8693,8 +8813,7 @@ static void submit_graphics(enum graphics_feature feature)
             tail[4 * 6] = n;
             stages[1].color_format = n;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
-            if (n == 2)
-                submit_tiled_color(&a, &segs[1]);
+            submit_tiled_color(&a, &segs[1]);
             tail[4 * 6] = 3;
             stages[1].color_format = 3;
             tail[sizeof unused + 12] = 9;

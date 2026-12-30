@@ -1008,6 +1008,43 @@ TEST(pm4_gfx10_rectangle_blend_clamp)
     rectangle_blend(false);
 }
 
+/** @brief AMD PAL c5e800072a32 gfx10SwizzlePattern.h:5874-5878, matched
+ * Mesa d31140da:5859-5863. Slice zero, input coordinate masks per output bit. */
+TEST(pm4_gfx10_color_key_pages)
+{
+    static const unsigned low[5][8] = {
+        { 64, 64 << 10, 128, 128 << 10, 256, 256 << 10, 512, 512 << 10 },
+        { 16 << 10, 64, 64 << 10, 128, 128 << 10, 256, 256 << 10, 512 },
+        { 8, 16 << 10, 64, 64 << 10, 128, 128 << 10, 256, 256 << 10 },
+        { 4 << 10, 8, 16 << 10, 64, 64 << 10, 128, 128 << 10, 256 },
+        { 4, 4 << 10, 8, 16 << 10, 64, 64 << 10, 128, 128 << 10 },
+    };
+    static const unsigned block[][2] = { {16, 16}, {16, 8}, {8, 8}, {8, 4}, {4, 4} };
+    for (unsigned n = 0; n < 5; n++) {
+        unsigned bytes = 1u << n, w = block[n][0] * 64, h = block[n][1] * 64;
+        CHECK_EQ(rl_orbis_gfx10_color_keys(w, h, bytes), 4096);
+        CHECK_EQ(rl_orbis_gfx10_color_keys(w + 1, h + 1, bytes), 16384);
+        unsigned seen[4096] = {0};
+        for (unsigned y = 0; y < h; y += block[n][1]) {
+            for (unsigned x = 0; x < w; x += block[n][0]) {
+                unsigned expected = 0xb00, xy = x | (y << 10);
+                for (unsigned i = 0; i < 8; i++)
+                    if (xy & low[n][i])
+                        expected |= 1u << i;
+                if (!!(x & 8) != !!(y & 8)) expected ^= 0x100;
+                if (!!(x & 16) != !!(y & 16)) expected ^= 0x200;
+                if (!!(x & 64) != !!(y & 32)) expected ^= 0x400;
+                if (!!(x & 32) != !!(y & 64)) expected ^= 0x800;
+                seen[expected]++;
+                CHECK_EQ(rl_orbis_gfx10_color_key(x + w, y + h, 0xcb, bytes), expected);
+            }
+        }
+        for (unsigned i = 0; i < 4096; i++)
+            CHECK_EQ(seen[i], n ? 1 : (i & 256) ? 2 : 0);
+    }
+    CHECK_EQ(rl_orbis_gfx10_color_keys(128, 128, 3), 0);
+}
+
 TEST(pm4_gfx10_rectangle_dcc_expanded)
 {
     rl_shadow_enable(false);

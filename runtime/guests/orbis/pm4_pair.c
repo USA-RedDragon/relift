@@ -336,7 +336,7 @@ static void classify_keys(rl_pair_job *job, const rl_orbis_color *c, const uint8
 {
     rl_pair_keys *k = &job->keys;
     const rl_orbis_attachment *a = &c->image;
-    if (!c->dcc_bytes || (job->fail & PAIR_METADATA))
+    if (!c->dcc_bytes || (job->fail & (PAIR_METADATA | PAIR_FORMAT)))
         return;
     unsigned nonexpanded = 0;
     for (uint32_t i = 0; i < c->dcc_bytes; i++) {

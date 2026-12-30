@@ -1770,7 +1770,7 @@ static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
 }
 
 static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_attachment *a,
-                        uint64_t address, uint8_t *target, uint8_t *pixels, draw_job *job);
+                        uint64_t address, const rl_orbis_color *view, uint8_t *pixels, draw_job *job);
 
 /** @brief Mesa d31140da GFX10_HTILE_SW_PATTERN[4], nibble to byte,
  * then slice zero and pipe XOR zero. Each entry describes 8x8 pixels. */
@@ -2049,7 +2049,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
                                            (uint8_t *)j->staging.map + j->depth_offset,
                                            (uint8_t *)j->staging.map + j->stencil_offset, aux))
         return false;
-    if (d->color[0].dcc_bytes && !resolve_dcc(p, k, &d->color[0].image, 0, j->dcc, j->staging.map, j))
+    if (d->color[0].dcc_bytes && !resolve_dcc(p, k, &d->color[0].image, 0, c, j->staging.map, j))
         return false;
     if (!j->staging.coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = j->staging.memory, .size = UINT64_MAX };
@@ -2999,25 +2999,70 @@ static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32
     return *offset % 4 == 0;
 }
 
-/** @brief Mesa ac_descriptors.h and radv_meta_clear.c: GFX10 fast clears
- * with alpha on MSB. radv_meta_nir.c stores SINGLE at the block origin. */
+/** @brief Mesa d31140da ac_descriptors.h:29-38, ac_formats.c:752-767 and
+ * radv_meta_clear.c:1420-1495. The most significant component has its own
+ * clear bit. For one component the two bits must match. */
+static bool dcc_constant(const rl_orbis_color *view, unsigned key, uint8_t *pixel)
+{
+    unsigned channels = 4, size = 1, one = 255;
+    if (view) {
+        switch (view->format) {
+        case RL_ORBIS_RGBA8: break;
+
+        case RL_ORBIS_R32F: channels = 1; size = 4; one = 0x3f800000; break;
+        case RL_ORBIS_RG8: channels = 2; break;
+        case RL_ORBIS_RG32F:
+        case RL_ORBIS_RA32F: channels = 2; size = 4; one = 0x3f800000; break;
+        case RL_ORBIS_RGBA32F: size = 4; one = 0x3f800000; break;
+        case RL_ORBIS_RGBA16F: size = 2; one = 0x3c00; break;
+        case RL_ORBIS_RGBA16_UNORM:
+        case RL_ORBIS_RGBA16_UINT: size = 2; one = 0xffff; break;
+        case RL_ORBIS_RGBA16_SNORM:
+        case RL_ORBIS_RGBA16_SINT: size = 2; one = 0x7fff; break;
+        default: return false;
+        }
+    }
+    if (channels == 1 && key && key != 0xc0)
+        return false;
+    for (unsigned i = 0; i < channels; i++) {
+        uint32_t value = key & (i + 1 == channels ? 64 : 128) ? one : 0;
+        memcpy(pixel + i * size, &value, size);
+    }
+    return true;
+}
+
+/** @brief Mesa radv_meta_nir.c stores SINGLE at the block origin. */
 static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_attachment *a,
-                        uint64_t address, uint8_t *target, uint8_t *pixels, draw_job *job)
+                        uint64_t address, const rl_orbis_color *view, uint8_t *pixels, draw_job *job)
 {
     uint32_t counts[256] = {0};
     uint8_t sampled[4096];
+    uint8_t *target = job ? job->dcc : NULL;
+    unsigned bytes = a->bytes_per_pixel, height = rl_orbis_gfx10_tile_rows(bytes) * 4;
+    unsigned width = 1048576 / height / bytes, bw = width / 64, bh = height / 64;
+    unsigned stride = view && view->format == RL_ORBIS_A8 ? 4 : bytes;
+    if (job && job->outputs[0].loaded && stride != bytes)
+        return rl_orbis_pm4_fail(p, k, "unsupported resident A8 DCC expansion");
     bool unsupported = false;
-    for (unsigned top = 0; top < a->height; top += 512) {
-        for (unsigned left = 0; left < a->width; left += 512) {
+    for (unsigned top = 0; top < a->height; top += height) {
+        for (unsigned left = 0; left < a->width; left += width) {
             uint8_t *keys = target ? target : sampled;
             if (target)
                 target += sizeof sampled;
             else if (!rl_shadow_read(p, SH_METADATA, address, sampled, sizeof sampled))
                 return pixels && rl_orbis_pm4_fail(p, k, "sampled DCC metadata unreadable");
             address += sizeof sampled;
-            for (unsigned y = top; y < top + 512 && y < a->height; y += 8) {
-                for (unsigned x = left; x < left + 512 && x < a->width; x += 8) {
-                    unsigned offset = rl_orbis_gfx10_key_offset(x, y, a->pipe_bank_xor);
+            /** @brief Mesa d31140da gfx10SwizzlePattern.h:5859 aliases (0,0)
+             * and (16,16) for 8bpp. Only an entirely expanded page is unambiguous. */
+            if (bytes == 1) {
+                for (unsigned i = 0; i < sizeof sampled; i++)
+                    if (keys[i] != 0xff)
+                        return rl_orbis_pm4_fail(p, k, "unsupported 8bpp DCC key=0x%02x", keys[i]);
+                continue;
+            }
+            for (unsigned y = top; y < top + height && y < a->height; y += bh) {
+                for (unsigned x = left; x < left + width && x < a->width; x += bw) {
+                    unsigned offset = rl_orbis_gfx10_color_key(x, y, a->pipe_bank_xor, bytes);
                     unsigned key = keys[offset];
                     if (job && key != 0xff)
                         job->resolved = true;
@@ -3032,20 +3077,22 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                         rl_bulk_copy(pixels, job->outputs[0].before, job->outputs[0].bytes);
                         job->outputs[0].loaded = false;
                     }
-                    uint8_t *origin = pixels + 4 * ((size_t)y * a->width + x);
-                    uint8_t color[4];
-                    if (key == 0x10) {
-                        memcpy(color, origin, sizeof color);
+                    uint8_t *origin = pixels + (stride - bytes) + stride * ((size_t)y * a->width + x);
+                    uint8_t color[16];
+                    if (key == 0x10 && (!view || view->format == RL_ORBIS_RGBA8)) {
+                        memcpy(color, origin, bytes);
+                    } else if (key == 0x10) {
+                        return rl_orbis_pm4_fail(p, k, "unsupported target DCC SINGLE key=0x10");
                     } else if (!(key & 63)) {
-                        memset(color, key & 128 ? 255 : 0, 3);
-                        color[3] = key & 64 ? 255 : 0;
+                        if (!dcc_constant(view, key, color))
+                            return rl_orbis_pm4_fail(p, k, "unsupported target DCC constant key=0x%02x", key);
                     } else {
                         unsupported = true;
                         continue;
                     }
-                    for (unsigned j = 0; j < 8 && y + j < a->height; j++)
-                        for (unsigned i = 0; i < 8 && x + i < a->width; i++)
-                            memcpy(origin + 4 * (j * a->width + i), color, sizeof color);
+                    for (unsigned j = 0; j < bh && y + j < a->height; j++)
+                        for (unsigned i = 0; i < bw && x + i < a->width; i++)
+                            memcpy(origin + stride * (j * a->width + i), color, bytes);
                 }
             }
         }
@@ -5121,8 +5168,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     if (total > SIZE_MAX)
         return rl_orbis_pm4_fail(p, k, "attachment staging exceeds host address space");
     uint32_t metadata = d->color[0].dcc_bytes;
-    if (metadata && (colors != 1 || a->bytes_per_pixel != 4 || a->mode != RL_ORBIS_64KB_R_X ||
-                     metadata != rl_orbis_gfx10_dcc_bytes(a->width, a->height)))
+    if (metadata && (colors != 1 || a->mode != RL_ORBIS_64KB_R_X ||
+                     metadata != rl_orbis_gfx10_color_keys(a->width, a->height, a->bytes_per_pixel)))
         return rl_orbis_pm4_fail(p, k, "invalid target DCC layout");
     const rl_orbis_attachment *ht = &d->depth.htile;
     if (ht->pitch) {
