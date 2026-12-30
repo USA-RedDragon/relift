@@ -3228,6 +3228,13 @@ static void watch_indirect(uint32_t instances, uint32_t first)
     indirect_watch.first = first;
 }
 
+static void *reregister_indirect_watch(void *unused)
+{
+    (void)unused;
+    nvn_draw_indirect_watch_for_test(watch_indirect);
+    return NULL;
+}
+
 TEST(nvn_indirect_watch_is_owner_only)
 {
     RECORDING(c, heap, cb);
@@ -3253,11 +3260,14 @@ TEST(nvn_indirect_watch_is_owner_only)
 
     indirect_watch.calls = 0;
     nvn_draw_indirect_watch_for_test(watch_indirect);
+    pthread_t writer;
+    CHECK_EQ(pthread_create(&writer, NULL, reregister_indirect_watch, NULL), 0);
     nvn_vk_rctx_use(rc);
     nvn_rec_seg_begin(seg);
     int worker = nvn_draw_range_cmd(&r, &s->cmds[0]);
     nvn_rec_seg_end();
     nvn_vk_rctx_use(NULL);
+    CHECK_EQ(pthread_join(writer, NULL), 0);
     unsigned worker_calls = indirect_watch.calls;
     bool worker_refused = nvn_vk_rctx_failed(rc, NULL) && !nvn_rec_seg_calls(seg);
     nvn_rec_seg_free(seg);

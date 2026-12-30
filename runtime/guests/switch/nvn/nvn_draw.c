@@ -8989,7 +8989,10 @@ bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size)
 
 #ifdef RL_CHECKS
 static void (*test_indirect_watch)(uint32_t instances, uint32_t first);
-void nvn_draw_indirect_watch_for_test(void (*hook)(uint32_t instances, uint32_t first)) { test_indirect_watch = hook; }
+void nvn_draw_indirect_watch_for_test(void (*hook)(uint32_t instances, uint32_t first))
+{
+    __atomic_store_n(&test_indirect_watch, hook, __ATOMIC_RELEASE);
+}
 #endif
 
 void nvn_draw_indirect_counts(uint64_t out[3])
@@ -9120,10 +9123,11 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
             return RL_PENDING;
         nvn_indirect_record(p, indexed, &rec);
 #ifdef RL_CHECKS
-        if (test_indirect_watch) {
+        void (*watch)(uint32_t, uint32_t) = __atomic_load_n(&test_indirect_watch, __ATOMIC_ACQUIRE);
+        if (watch) {
             if (NVN_OWNER("indirect draw observation"))
                 return RL_PENDING;
-            test_indirect_watch(rec.instances, rec.first);
+            watch(rec.instances, rec.first);
         }
 #endif
         indirect_read observed;
