@@ -42,6 +42,70 @@ static uint64_t setup(void)
     return rl_orbis_draw_publish(BASE, &before, &after, 1, false) ? 0 : out;
 }
 
+#ifdef __linux__
+static _Thread_local unsigned fail_set, failed_sets;
+int __real_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
+int __wrap_rl_vm_set(rl_vm *, uint64_t, uint64_t, uint32_t, uint64_t, int);
+
+int __wrap_rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint64_t tag, int content)
+{
+    if (fail_set && addr == ALIAS + 2 * PAGE && size == PAGE &&
+        content == (failed_sets ? RL_VM_DISCARD : RL_VM_KEEP)) {
+        --fail_set;
+        ++failed_sets;
+        return -1;
+    }
+    return __real_rl_vm_set(vm, addr, size, perm, tag, content);
+}
+
+static void failed_rollback(bool enabled)
+{
+    uint64_t out = setup(), hidden = ALIAS + 2 * PAGE;
+    CHECK(out);
+    rl_orbis_versions_enable(true);
+    CHECK(rl_orbis_before_copy(BASE, PAGE));
+    fail_set = 1;
+    CHECK_EQ(attach(out, hidden, 1, 2, 3), RL_ORBIS_ENOMEM);
+    CHECK_EQ(failed_sets, 1);
+    uint64_t old = rl_orbis_before_copy(BASE, PAGE);
+    CHECK(old);
+    if (!enabled)
+        rl_orbis_versions_enable(false);
+    failed_sets = 0;
+    fail_set = 2;
+    CHECK_EQ(attach(out, hidden, 1, 2, 3), RL_ORBIS_EIO);
+    CHECK_EQ(failed_sets, 2);
+    CHECK(!rl_orbis_unchanged(BASE, PAGE, old));
+    CHECK_EQ(rl_vm_set(rl_orbis_vm(), hidden, PAGE, RL_VM_RW, 0, RL_VM_KEEP), 0);
+    uint8_t byte = 0;
+    *(volatile uint8_t *)(rl_orbis_vm()->base + hidden) = 73;
+    CHECK(rl_orbis_agc_read(BASE, &byte, 1));
+    CHECK_EQ(byte, 73);
+    if (!enabled)
+        rl_orbis_versions_enable(true);
+    CHECK(!rl_orbis_before_copy(BASE, PAGE));
+    rl_orbis_versions_enable(false);
+    rl_orbis_versions_enable(true);
+    CHECK(!rl_orbis_before_copy(BASE + PAGE, PAGE));
+    CHECK_EQ(rl_vm_set(rl_orbis_vm(), hidden, PAGE, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
+    rl_orbis_direct_reset();
+    CHECK(setup());
+    rl_orbis_versions_enable(true);
+    CHECK(!rl_orbis_before_copy(BASE, PAGE));
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_versions_failed_rollback)
+{
+    failed_rollback(true);
+}
+
+TEST(orbis_versions_disabled_rollback)
+{
+    failed_rollback(false);
+}
+#endif
+
 static uint64_t arm(void)
 {
     uint64_t id = rl_orbis_fragment_arm(&color);

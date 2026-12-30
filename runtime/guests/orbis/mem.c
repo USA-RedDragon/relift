@@ -183,7 +183,7 @@ static pthread_cond_t g_pin_changed = PTHREAD_COND_INITIALIZER;
 
 static rl_fragment_vm_cache *g_fragment;
 static uint64_t g_fragment_serial, g_fragment_generation;
-static bool g_versions;
+static bool g_versions, g_cpu_rollback_failed;
 static uint64_t g_versions_map;
 static uint64_t g_pixel_topology;
 
@@ -1529,8 +1529,11 @@ static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags
         } else if (rl_vm_set(&g_vm, addr, size, perm_of(effective), tag, RL_VM_KEEP)) {
             free(v);
             rc = RL_ORBIS_ENOMEM;
-            if (!gpu_only && rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD))
+            if (!gpu_only && rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, RL_VM_DISCARD)) {
+                g_cpu_rollback_failed = true;
+                rl_versions_reset_locked();
                 rc = RL_ORBIS_EIO;
+            }
         } else {
             g_direct_view_id = id;
             *v = (direct_view){ .alloc = a, .addr = addr, .size = size, .offset = inside, .gpu_only = gpu_only };
@@ -2627,7 +2630,7 @@ static bool fragment_guards_clear_locked(void)
 
 static bool fragment_available_locked(void)
 {
-    return !g_pin.token && !g_pin_waiters && !rl_vkdev_lost() && !rl_cw_any_watched(&g_vm) &&
+    return !g_cpu_rollback_failed && !g_pin.token && !g_pin_waiters && !rl_vkdev_lost() && !rl_cw_any_watched(&g_vm) &&
            !__atomic_load_n(&g_vm.release_hook, __ATOMIC_ACQUIRE) &&
            !__atomic_load_n(&g_vm.host_import_hook, __ATOMIC_ACQUIRE) &&
            !__atomic_load_n(&g_vm.change_hook, __ATOMIC_ACQUIRE);
