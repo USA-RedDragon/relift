@@ -276,8 +276,9 @@ impl Facts {
                 if options.wave64
                     && let Output::Mask(r) = effect.output
                     && (word == r || word == r + 1)
+                    && !crate::lower::valu::sampled_compare_alias(i, r, &effect.words)
                 {
-                    return Err(stop("Wave64 predicate aliases scalar input"));
+                    return Err(stop("Wave64 predicate aliases scalar input: unmeasured form"));
                 }
             }
             if effect.mask.is_some_and(|r| self.masks & (1 << r) == 0) {

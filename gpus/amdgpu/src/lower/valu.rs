@@ -149,17 +149,35 @@ fn measured_alias(i: &Inst, d: u32, inputs: &[u32], args: &[Arg]) -> bool {
             && inputs == [d, d + 1]
             && args.iter().any(|a| matches!(a.src, Src::Pair(_)));
     }
-    if !matches!(inputs,[s] if *s==d||*s==d+1)
-        || !args.iter().any(|a| matches!(a.src, Src::Vgpr(_)))
-    {
+    args.iter().any(|a| matches!(a.src, Src::Vgpr(_))) && measured_word_alias(i, d, inputs)
+}
+
+fn measured_word_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
+    if !matches!(inputs, [s] if *s == d || *s == d + 1) {
         return false;
     }
+    let enc = i.encoding().name;
     match i.name() {
         "V_CMP_LT_U32" | "V_CMP_GE_U32" | "V_CMP_EQ_U32" | "V_CMP_NE_U32" | "V_CMP_GT_U32"
         | "V_CMP_LE_U32" | "V_CMP_LE_I32" | "V_CMP_LE_F32" | "V_CMP_NEQ_F32" => {
             matches!(enc, "ENC_VOPC" | "ENC_VOP3" | "VOPC_VOP_SDWA_SDST_ENC")
         }
         "V_ADD_CO_U32" | "V_SUBREV_CO_U32" => enc == "VOP3_SDST_ENC",
+        _ => false,
+    }
+}
+
+pub(super) fn sampled_compare_alias(i: &Inst, dst: u32, words: &[u32]) -> bool {
+    let &[src, 256..=511] = words else {
+        return false;
+    };
+    if i.isa != crate::Isa::Ps5 || !measured_word_alias(i, dst, &[src]) {
+        return false;
+    }
+    match i.encoding().name {
+        "ENC_VOPC" => dst == VCC_LO,
+        "ENC_VOP3" => dst < VCC_LO && i.raw[0] & 0xff00 == 0 && i.raw[1] >> 27 == 0,
+        "VOPC_VOP_SDWA_SDST_ENC" => dst < VCC_LO && i.raw[1] & 0xffff_8000 == 0x0686_8000,
         _ => false,
     }
 }

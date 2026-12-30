@@ -2,6 +2,7 @@ use super::{FrozenLoad, Options, Stage, Tx, lower_pixel_images, op};
 use crate::{Decode, Isa};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
 
+mod compare_alias;
 mod cube;
 mod loop_forms;
 mod mac_clamp;
