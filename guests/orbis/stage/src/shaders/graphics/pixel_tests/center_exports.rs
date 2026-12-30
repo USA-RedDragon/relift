@@ -82,20 +82,25 @@ fn sampled_packed_export_requires_all_lanes() {
         reason.contains("undefined or wave-dependent operand"),
         "{reason}"
     );
-    for prefix in [&[0xbf068000, 0xbf840001][..], &[0x7c020f04, 0xbe98246a]] {
-        let code = [
+    for (prefix, expected) in [
+        (
+            [0xbf068000, 0xbf840001],
+            "undefined or wave-dependent operand",
+        ),
+        ([0x7c020f04, 0xbe98246a], "image undefined helper input"),
+    ] {
+        let mut code = [
             &CENTER[..15],
-            prefix,
+            &prefix,
             &[0x7e100304, CENTER[15], raw[0], 8, raw[2]],
         ]
         .concat();
         let reason = launch(&code)
             .err()
             .expect("partial packed write before restore");
-        assert!(
-            reason.contains("undefined or wave-dependent operand"),
-            "{reason}"
-        );
+        assert!(reason.contains(expected), "{prefix:x?}: {reason}");
+        code.insert(15, 0x7e100307);
+        launch(&code).expect("v8 initialized from v7 before the partial write");
     }
 }
 

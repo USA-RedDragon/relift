@@ -451,8 +451,18 @@ fn z_constant_sampler() {
     let c = build(&clamped).expect("waited clamped MED3 with normalized point sampler");
     let text = super::computed_words(&c, [2147483658, 2147483659, 2147483655, 2147483656]);
     assert!(text.contains(".dx10_clamp_key = 2"));
-    assert!(text.contains("v2147483657 = 134217746ULL"));
-    assert!(text.contains("v2147483651 = 0ULL"));
+    for assignment in [
+        "v2147483652 = 0ULL;",
+        "v2147483653 = 44ULL;",
+        "v2147483654 = ((1ULL << (v2147483652 & 63)) - 1) << (v2147483653 & 63);",
+        "v2147483655 = (uint32_t)v2147483654;",
+        "v2147483656 = v2147483654 >> 32;",
+        "v2147483657 = 134217746ULL;",
+        "v2147483658 = (uint32_t)v2147483657;",
+        "v2147483659 = v2147483657 >> 32;",
+    ] {
+        assert!(text.contains(assignment), "missing {assignment} in {text}");
+    }
     assert_median_clamp(super::sampled_words(&c));
     for (at, args, reason) in [
         (21, 0x042a1308, "pixel sample not ready"),
