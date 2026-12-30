@@ -18,7 +18,7 @@ diff -u docs/coverage/ps5/exports.tsv /tmp/ps5-exports.tsv
 python3 runtime/guests/orbis/gen/test_ps5_exports.py
 ```
 
-Only `measured/` and `names/` from orbdata are used, under the [Unlicense](https://github.com/orbkit-dev/orbdata/blob/8ae46faa555b8ed32c384b4e7059694747d5f60d/README.md#licence). Labels come from matching relift and public spellings by NID, independent of which profile binds them. The roster fingerprint covers the sorted `namespace:NID` lines including audio, each terminated by LF. When changing the pin, review the namespace and audio splits before updating the fingerprint and area tests.
+Only `measured/` and `names/` from orbdata are used, under the [Unlicense](https://github.com/orbkit-dev/orbdata/blob/8ae46faa555b8ed32c384b4e7059694747d5f60d/README.md#licence). Labels come from matching relift and public spellings by NID, independent of which profile binds them. `runtime/guests/orbis/gen/agc_names.txt` adds spellings matched to firmware NIDs from the pinned OpenAGC revision above (`include/{agcdriver,agc_nids,agc_re,agc_cb}.h`, `src/{game_compat,cb_builders}.c`). These labels do not register handlers or imply API coverage. The roster fingerprint covers the sorted `namespace:NID` lines including audio, each terminated by LF. When changing the pin, review the namespace and audio splits before updating the fingerprint and area tests.
 
 ## Reviewing a handler
 

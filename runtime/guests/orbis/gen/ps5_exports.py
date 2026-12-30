@@ -24,6 +24,7 @@ def fingerprint(ids):
 
 def render(orbdata):
     labels = {identifier(name): name for name in (HERE / "hle_names.txt").read_text().split()}
+    labels.update({identifier(name): name for name in (HERE / "gen/agc_names.txt").read_text().split()})
     rows = {}
     for path in sorted(orbdata.glob("measured/ps5/*/core.json")):
         data = json.loads(path.read_text())

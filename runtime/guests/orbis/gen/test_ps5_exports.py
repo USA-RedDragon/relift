@@ -20,6 +20,14 @@ class Exports(unittest.TestCase):
         keys.extend(f"{library}:{key}" for key, _, library in rows(COVERAGE / "audio.tsv"))
         self.assertEqual(fingerprint(keys), ROSTER)
 
+    def test_public_agc_spellings(self):
+        labels = {key: label for key, label, _ in rows(COVERAGE / "exports.tsv")}
+        names = (HERE / "gen/agc_names.txt").read_text().split()
+        self.assertEqual(len(set(names)), 180)
+        for name in names:
+            library = "libSceAgcDriver" if name.startswith("sceAgcDriver") else "libSceAgc"
+            self.assertEqual(labels[f"{library}:{identifier(name)}"], name)
+
     def test_ps5_bindings_match_marks_except_named_stops(self):
         policies = {}
         for line in (HERE / "hle_libraries.tsv").read_text().splitlines():
