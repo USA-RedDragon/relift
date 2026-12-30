@@ -295,6 +295,7 @@ struct rl_orbis_pm4 {
      * Draw snapshots require every preceding writer to finish before advancing.
      * DMA_DATA is synchronous; any deferred writer must clear this guarantee. */
     bool ordered_memory;
+    bool predicate_set, predicate_pass;
     /** @brief Nonempty command span for a synchronous, single-owner MEC stream. */
     uint64_t mec_begin, mec_end;
     void (*observe)(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);

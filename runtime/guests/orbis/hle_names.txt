@@ -1,3 +1,4 @@
+sceAgcAcbCondExec
 sceAgcAcbCopyData
 sceAgcCreateShader
 sceAgcCreatePrimState
@@ -6,6 +7,7 @@ sceAgcDcbDrawIndexIndirectMulti
 sceAgcDcbDrawIndirectMulti
 sceAgcDcbSetIndexSize_0600
 sceAgcCbSetShRegistersDirect
+sceAgcDcbSetPredication
 sceAgcFuseShaderHalves_0200
 sceAgcGetFusedShaderSize_0080
 sceAgcGetRegisterDefaults2

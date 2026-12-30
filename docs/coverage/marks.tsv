@@ -1265,3 +1265,5 @@ runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:1rZSWUv1IRc li
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:1rZSWUv1IRc libSceAgc:qzMN2XKGA4k
 runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:kUlvghKs-mA libSceAgc:ypVBz4uPKcQ
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:kUlvghKs-mA libSceAgc:ypVBz4uPKcQ
+runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:bbFueFP+J4k libSceAgc:qyM2bxYFPAk
+runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:bbFueFP+J4k libSceAgc:qyM2bxYFPAk

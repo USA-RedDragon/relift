@@ -4487,6 +4487,7 @@ sceAgcAcbAcquireMem	relift
 sceAgcAcbAcquireMemGetSize	relift
 sceAgcAcbAtomicGdsGetSize	relift
 sceAgcAcbAtomicMemGetSize	relift
+sceAgcAcbCondExec	relift
 sceAgcAcbCondExecGetSize	relift
 sceAgcAcbCopyData	relift
 sceAgcAcbCopyDataGetSize	relift
@@ -4580,6 +4581,7 @@ sceAgcDcbSetIndexSizeGetSize	relift
 sceAgcDcbSetIndexSize_0600	relift
 sceAgcDcbSetNumInstances	relift
 sceAgcDcbSetNumInstancesGetSize	relift
+sceAgcDcbSetPredication	relift
 sceAgcDcbSetPredicationDisableGetSize	relift
 sceAgcDcbSetShRegisterDirectGetSize	relift
 sceAgcDcbSetShRegistersIndirect	relift

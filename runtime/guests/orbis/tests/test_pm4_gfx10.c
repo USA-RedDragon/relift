@@ -96,6 +96,73 @@ static void release(uint32_t *w, unsigned data_sel, unsigned int_sel, uint64_t a
 static bool fence64(uint64_t *out) { return read_mem(FENCE, out, 8); }
 
 #ifndef _WIN32
+TEST(pm4_gfx10_conditional_span_and_predicate)
+{
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(p);
+    p->ordered_memory = true;
+    enum { AT = (FENCE - BASE) / 4 };
+    const uint32_t conditional[] = {
+        0xc0032200, FENCE, 0, 0, 5,
+        0xc0033700, 0x100200, FENCE + 8, 0, 0xabc,
+        0xc0064900, 0x514, 0x20000000, FENCE + 16, 0, 0xdef, 0, 0,
+    };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcAcbCondExec,sceAgcDcbCondExec,sceAgcDriverSubmitAcb,sceAgcDcbSetPredication", 1), 0);
+    for (unsigned queue = 0; queue < 2; ++queue) {
+        p->acb = queue != 0;
+        memcpy(g_mem, conditional, sizeof conditional);
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            g_mem[AT] = pass << 31;
+            g_mem[AT + 1] = UINT32_MAX;
+            g_mem[AT + 2] = g_mem[AT + 4] = 0x777;
+            CHECK(rl_orbis_pm4_run(p, BASE, 18));
+            CHECK_EQ(g_mem[AT + 2], pass ? 0xabc : 0x777);
+            CHECK_EQ(g_mem[AT + 4], 0xdef);
+        }
+        const struct { unsigned index, value; } bad[] = {
+            { 0, 0xc0032201 }, { 1, FENCE + 1 }, { 2, 65536 }, { 3, 1 }, { 4, 14 }, { 4, 0x4000 },
+        };
+        for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+            memcpy(g_mem, conditional, sizeof conditional);
+            g_mem[bad[i].index] = bad[i].value;
+            g_mem[AT + 2] = g_mem[AT + 4] = 0x777;
+            CHECK(!rl_orbis_pm4_run(p, BASE, 18));
+            CHECK_EQ(g_mem[AT + 2], 0x777);
+            CHECK_EQ(g_mem[AT + 4], 0x777);
+        }
+    }
+    p->acb = false;
+    const uint32_t predicated[] = {
+        0xc0022000, 0, FENCE, 0,
+        0xc0033701, 0x100200, FENCE + 8, 0, 0xabc,
+        0xc0022000, 0, 0, 0,
+        0xc0033700, 0x100200, FENCE + 16, 0, 0xdef,
+    };
+    for (unsigned wide = 0; wide < 2; ++wide) {
+        for (unsigned positive = 0; positive < 2; ++positive) {
+            memcpy(g_mem, predicated, sizeof predicated);
+            g_mem[1] = ((wide ? 3 : 4) << 16) | (positive << 8);
+            g_mem[AT] = 0;
+            g_mem[AT + 1] = 0x80;
+            g_mem[AT + 2] = g_mem[AT + 4] = 0x777;
+            CHECK(rl_orbis_pm4_run(p, BASE, 18));
+            CHECK_EQ(g_mem[AT + 2], wide == positive ? 0xabc : 0x777);
+            CHECK_EQ(g_mem[AT + 4], 0xdef);
+        }
+    }
+    g_mem[1] = 1u << 16;
+    g_mem[AT + 4] = 0;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 18));
+    CHECK_EQ(g_mem[AT + 4], 0);
+    g_mem[1] = 3u << 16;
+    g_mem[2] += 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 18));
+    CHECK_EQ(g_mem[AT + 4], 0);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    rl_orbis_pm4_free(p);
+}
+
 static unsigned wait_samples;
 static uint64_t wait_before, wait_after;
 

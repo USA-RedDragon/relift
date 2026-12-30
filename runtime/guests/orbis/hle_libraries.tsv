@@ -17,6 +17,7 @@ sceVideoOutSetGlobalBlendSpace	libSceVideoOut	ps5
 sceLibcHeapGetTraceInfo	libSceLibcInternalExt	ps5
 sceKernelGetModuleInfoFromAddr	libkernel	ps5
 signal	libkernel	ps5
+sceAgcAcbCondExec	libSceAgc	ps5
 sceAgcAcbCopyData	libSceAgc	ps5
 sceAgcCreateShader	libSceAgc	ps5
 sceAgcCreatePrimState	libSceAgc	ps5
@@ -25,6 +26,7 @@ sceAgcDcbDrawIndexIndirectMulti	libSceAgc	ps5
 sceAgcDcbDrawIndirectMulti	libSceAgc	ps5
 sceAgcDcbSetIndexSize_0600	libSceAgc	ps5
 sceAgcCbSetShRegistersDirect	libSceAgc	ps5
+sceAgcDcbSetPredication	libSceAgc	ps5
 sceAgcFuseShaderHalves_0200	libSceAgc	ps5
 sceAgcGetFusedShaderSize_0080	libSceAgc	ps5
 sceAgcGetRegisterDefaults2	libSceAgc	ps5

@@ -344,6 +344,7 @@ static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->header == 0xc0027900u && k->body[0] == 0x342 && (k->body[1] >> 16 == 0xc801 || k->body[1] >> 16 == 0xc802))
         return true;
     switch (k->opcode) {
+    case 0x22:
     case 0x40:
     case 0x50:
         return true;
@@ -428,6 +429,51 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
     return false;
 }
 
+static bool condition_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t addr, size_t n, bool *positive)
+{
+    rl_shadow_stop(SH_WAIT);
+    uint8_t data[8];
+    if (!addr || addr >> 48 || (addr & (n - 1)) ||
+        !(p->worker ? rl_orbis_queue_label(addr, data, NULL, n) : rl_shadow_read(p, SH_LABEL, addr, data, n)))
+        return rl_orbis_pm4_fail(p, k, "invalid or unreadable condition address");
+    *positive = (n == 8 ? rl_ld64(data, 0) : rl_ld32(data, 0)) != 0;
+    return true;
+}
+
+static bool set_predication(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const uint32_t *w = k->body;
+    if (!p->ordered_memory || !rl_orbis_local_control("sceAgcDcbSetPredication") || k->header != 0xc0022000 ||
+        (w[0] & ~0x70100u) || w[2] > 0xff)
+        return rl_orbis_pm4_fail(p, k, "SET_PREDICATION unsupported control, address or missing opt-in");
+    uint32_t op = w[0] >> 16;
+    uint64_t addr = (uint64_t)w[2] << 32 | w[1];
+    if (!op && !addr) {
+        p->predicate_set = p->predicate_pass = false;
+        return true;
+    }
+    if (op != 3 && op != 4)
+        return rl_orbis_pm4_fail(p, k, "SET_PREDICATION unsupported operation %u", op);
+    bool positive;
+    if (!condition_read(p, k, addr, op == 3 ? 8 : 4, &positive))
+        return false;
+    p->predicate_set = true;
+    p->predicate_pass = positive == ((w[0] & 0x100) != 0);
+    return true;
+}
+
+static bool predicable(uint32_t opcode)
+{
+    switch (opcode) {
+    case RL_PM4_DRAW_INDEX_2: case RL_PM4_DRAW_INDEX_AUTO: case RL_PM4_DRAW_INDEX_OFFSET_2:
+    case RL_PM4_DISPATCH_DIRECT: case RL_PM4_DISPATCH_INDIRECT: case RL_PM4_WRITE_DATA:
+    case 0x24: case 0x25: case 0x2c: case 0x38: case 0x40: case 0x50:
+        return true;
+    default:
+        return false;
+    }
+}
+
 static bool ib_enter(rl_orbis_pm4 *p, uint64_t addr)
 {
     if (p->ib_used == p->ib_capacity) {
@@ -476,6 +522,17 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             }
             return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " with %" PRIu32 " dwords runs past the buffer's end", k.opcode, k.count);
         }
+        if (k.predicate && p->predicate_set) {
+            if (!predicable(k.opcode))
+                return rl_orbis_pm4_fail(p, &k, "unsupported predicated opcode %#x", k.opcode);
+            if (!p->predicate_pass) {
+                ++p->packets;
+                addr += 4 + (uint64_t)k.count * 4;
+                continue;
+            }
+            k.header &= ~1u;
+            k.predicate = false;
+        }
         if (k.count && !rl_shadow_read(p, SH_COMMAND, addr + 4, p->body, (size_t)k.count * 4)) {
             if (p->observe) {
                 rl_shadow_stop(SH_HOOK);
@@ -511,6 +568,26 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         }
         if (p->mec_end && !mec_packet(p, &k))
             return false;
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.opcode == 0x22) {
+            const char *name = p->acb || p->mec_end ? "sceAgcAcbCondExec" : "sceAgcDcbCondExec";
+            if (!p->ordered_memory || !rl_orbis_local_control(name) || k.header != 0xc0032200 || k.body[2] ||
+                k.body[3] > 0x3fff || k.body[3] > (end - addr - 20) / 4)
+                return rl_orbis_pm4_fail(p, &k, "COND_EXEC invalid control, span or missing %s opt-in", name);
+            uint64_t label = (uint64_t)k.body[1] << 32 | k.body[0];
+            bool positive;
+            if (!condition_read(p, &k, label, 4, &positive))
+                return false;
+            addr += 20 + (positive ? 0 : 4 * k.body[3]);
+            ++p->packets;
+            continue;
+        }
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.opcode == 0x20) {
+            if (!set_predication(p, &k))
+                return false;
+            addr += 16;
+            ++p->packets;
+            continue;
+        }
         if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0017904 && k.body[0] == 0x342 && k.body[1] == 0xc6000005) {
             uint32_t words[13];
             if (end - addr < 64 || !rl_shadow_read(p, SH_COMMAND, addr + 12, words, sizeof words) ||
@@ -590,6 +667,7 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     p->depth = 0;
     p->hops = 0;
     p->ib_used = 0;
+    p->predicate_set = p->predicate_pass = false;
     p->published_color = false;
     if (p->profile == &rl_orbis_pm4_gfx10) {
         const char *samples = getenv("RELIFT_ORBIS_CHECK_SAMPLES");

@@ -1312,6 +1312,32 @@ uint64_t h_sceAgcJumpPatchSetTarget_0300(rl_orbis_call *k)
     return 0;
 }
 
+uint64_t h_sceAgcAcbCondExec(rl_orbis_call *k)
+{
+    const char *name = "sceAgcAcbCondExec";
+    agc_local_require(k, name, "compute predicate and skip span");
+    const uint64_t out = k->a[0], addr = k->a[2];
+    const uint32_t count = k->a[3];
+    const uint32_t words[] = { 0xc0032200, addr, addr >> 32, 0, count };
+    if ((uint32_t)k->a[1] < 5 || !addr || (addr & 3) || addr >> 48 || count > 0x3fff || !out || (out & 3) ||
+        !rl_orbis_guest_accessible(out, sizeof words, RL_VM_W) || !rl_orbis_write(out, words, sizeof words))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB condition, count or command buffer");
+    return 5;
+}
+
+uint64_t h_sceAgcDcbSetPredication(rl_orbis_call *k)
+{
+    const char *name = "sceAgcDcbSetPredication";
+    agc_local_require(k, name, "boolean predicate arguments");
+    const uint64_t addr = k->a[1];
+    const uint32_t op = k->a[2], positive = (uint8_t)k->a[4];
+    if ((uint32_t)k->a[3] || positive > 1 || addr >> 40 || (op && op != 3 && op != 4) ||
+        (op ? (!addr || (addr & (op == 3 ? 7 : 3))) : addr != 0))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported predicate operation, continuation or address");
+    const uint32_t words[] = { 0xc0022000, (op << 16) | (positive << 8), addr, addr >> 32 };
+    return append_dcb(k, words, sizeof words, name);
+}
+
 uint64_t h_sceAgcDcbCondExec(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbCondExec";

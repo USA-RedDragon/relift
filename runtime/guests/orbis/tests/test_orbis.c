@@ -166,6 +166,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcAcbCondExec", "sceAgcDcbSetPredication",
     "sceAgcDcbDrawIndexIndirectMulti", "sceAgcDcbDrawIndirectMulti",
     "sceAgcAcbCopyData", "sceAgcDcbCopyData",
     "sceAgcAcbWaitRegMem",
@@ -17008,6 +17009,48 @@ static void check_stack_packet(const char *name, const stack_packet_case *t)
 }
 
 #ifndef _WIN32
+TEST(orbis_agc_conditional_builders)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c);
+    const uint64_t at = INSTANCE_WORDS, label = at + 128, dst = at + 136;
+    const uint64_t row[] = { at, at + 40, at, at + 40 };
+    const uint32_t tail[] = { 0xc0033700, 0x100200, dst, 0, 0xaabbccdd };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbCondExec,sceAgcAcbCondExec,sceAgcDcbSetPredication,sceAgcDriverSubmitAcb", 1), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->ordered_memory = true;
+    for (unsigned queue = 0; queue < 2; ++queue) {
+        CHECK(rl_orbis_write(INSTANCE_DCB, row, sizeof row));
+        CHECK(rl_orbis_write(at + 20, tail, sizeof tail));
+        if (queue)
+            CHECK_EQ(H6("sceAgcAcbCondExec", at, 5, label, 5, 0, 0), 5);
+        else
+            CHECK_EQ(H6("sceAgcDcbCondExec", INSTANCE_DCB, label, 5, 0, 0, 0), at);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), queue ? at : at + 20);
+        uint32_t words[5];
+        const uint32_t expect[] = { 0xc0032200, label, 0, 0, 5 };
+        CHECK(rl_orbis_read(at, words, sizeof words));
+        CHECK(!memcmp(words, expect, sizeof words));
+        p->acb = queue != 0;
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            CHECK(rl_orbis_write(label, &pass, 4));
+            CHECK(rl_orbis_write(dst, (uint32_t[]){ 0x3322 }, 4));
+            CHECK(rl_orbis_pm4_run(p, at, 10));
+            CHECK_EQ((uint32_t)rl_orbis_ld64(dst), pass ? 0xaabbccdd : 0x3322);
+        }
+    }
+    CHECK_EQ(H6("sceAgcDcbSetPredication", INSTANCE_DCB, label, 3, 0, 1, 0), at);
+    CHECK_EQ(rl_orbis_ld64(at), UINT64_C(0x00030100c0022000));
+    CHECK_EQ(rl_orbis_ld64(at + 8), label);
+    CHECK_EQ(H6("sceAgcDcbSetPredication", INSTANCE_DCB, 0, 0, 0, 0, 0), at + 16);
+    CHECK_EQ(rl_orbis_ld64(at + 16), 0xc0022000);
+    CHECK_EQ(rl_orbis_ld64(at + 24), 0);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), at + 32);
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(orbis_agc_multi_draw_builders)
 {
     const char *names[] = { "sceAgcDcbDrawIndexIndirectMulti", "sceAgcDcbDrawIndirectMulti" };
