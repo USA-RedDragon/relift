@@ -80,10 +80,11 @@ fn array_fetch_bounds_and_waits() {
     }
     let mut plain = super::shifted::image_table(1);
     plain.insert(22, 0x7e10_6708);
-    assert!(
-        catalog_inputs(&plain, 4, [2, 2, 6, 0xc0000, 0, 2])
-            .is_err_and(|e| e.contains("V_SQRT_F32"))
-    );
+    let launch = |w: &[u32]| catalog_inputs(w, 4, [2, 2, 6, 0xc0000, 0, 2]);
+    let sqrt = launch(&plain).expect("plain SQRT reads waited image v8");
+    assert!(super::sampled_opcode(&sqrt, 57));
+    plain.swap(21, 22);
+    assert!(launch(&plain).is_err_and(|e| e.contains("sample not ready")));
     let mut pending = p.clone();
     pending[13] = 0xbf80_0000;
     assert!(catalog_inputs(&pending, 4, LAUNCH).is_err());
