@@ -76,6 +76,9 @@ impl Retirement {
             let i = &p[k];
             let ok = match i.name() {
                 "V_CMPX_LT_U32" | "V_CMPX_LT_F32" => k < exit,
+                "S_CMP_LT_U32" => k < exit && i.encoding().name == "ENC_SOPC",
+                "V_AND_B32" => k < exit && i.encoding().name == "ENC_VOP2",
+                "V_CMPX_NE_U32" => k < exit && i.encoding().name == "ENC_VOPC",
                 "S_CBRANCH_EXECZ" => k == exit,
                 "V_CMP_LT_F32" => i.encoding().name == "ENC_VOPC" && k > exit,
                 name if name == andn => {

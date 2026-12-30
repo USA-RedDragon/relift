@@ -232,7 +232,10 @@ impl Region<'_> {
                     facts.updated = true;
                     out = Some((reg, Next));
                 } else if i.name().starts_with("V_CMPX_") {
-                    if !facts.updated && counter.step == 1 && induction::strict_lane_test(i, reg) {
+                    if !facts.updated
+                        && counter.step == 1
+                        && (induction::strict_lane_test(i, reg) || self.scalar_gate(n, reg))
+                    {
                         out = Some((EXEC, BelowMax(i.name() == "V_CMPX_LT_I32")));
                     } else if let BelowMax(signed) = facts.regs[EXEC] {
                         out = Some((EXEC, BelowMax(signed)));

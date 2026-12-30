@@ -91,6 +91,53 @@ impl Bound {
 }
 
 impl Region<'_> {
+    /// A surviving lane proves the AND was nonzero, hence SCC was true.
+    /// Do not cross a join, the header, or any intervening EXEC write.
+    pub(super) fn scalar_gate(&self, n: usize, reg: usize) -> bool {
+        let cmp = &self.nodes[n].inst;
+        if cmp.name() != "V_CMPX_NE_U32"
+            || cmp.encoding().name != "ENC_VOPC"
+            || cmp.field("SRC0") != Some(128)
+        {
+            return false;
+        }
+        let previous = |k: usize| {
+            if k == self.header {
+                return None;
+            }
+            let [p] = self.pred[k].as_slice() else {
+                return None;
+            };
+            self.inside(*p).then_some(*p)
+        };
+        let Some(and) = previous(n) else {
+            return false;
+        };
+        let mask = &self.nodes[and].inst;
+        if mask.name() != "V_AND_B32"
+            || mask.encoding().name != "ENC_VOP2"
+            || mask.field("SRC0") != Some(253)
+            || mask.field("VDST") != cmp.field("VSRC1")
+        {
+            return false;
+        }
+        let Some(test) = previous(and) else {
+            return false;
+        };
+        let test = if self.nodes[test].inst.name() == "V_CNDMASK_B32"
+            && self.nodes[test].inst.encoding().name == "VOP2_VOP_SDWA"
+        {
+            let Some(before) = previous(test) else {
+                return false;
+            };
+            before
+        } else {
+            test
+        };
+        let i = &self.nodes[test].inst;
+        i.name() == "S_CMP_LT_U32" && i.field("SSRC0") == Some(reg as u32)
+    }
+
     fn source(&self, reg: usize) -> Option<Limit> {
         if self.header == 0 {
             return None;

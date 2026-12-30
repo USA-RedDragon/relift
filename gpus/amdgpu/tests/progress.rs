@@ -20,6 +20,101 @@ fn rejected(words: &[u32]) {
 }
 
 #[test]
+fn exec_exit_with_scalar_gate() {
+    let mut words = [
+        0xbe88_03c4,
+        0xbf0a_0608,
+        0x3606_0cfd,
+        0x7daa_0680,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fffa,
+        0xbf81_0000,
+    ];
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        for (start, visits) in [(0xc4, 4), (0xc1, 1), (0x80, 1u64 << 32)] {
+            words[0] = 0xbe88_0300 | start;
+            assert_eq!(
+                prove(&graph(&words), wave).unwrap()[&1],
+                Bound::Constant(visits)
+            );
+        }
+    }
+    for (k, bad) in [
+        (1, 0xbf0a_0806),
+        (1, 0xbf0b_0608),
+        (2, 0x3606_0c81),
+        (2, 0x3806_0cfd),
+        (3, 0x7daa_0681),
+        (3, 0x7daa_0880),
+        (4, 0xbf89_0002),
+        (5, 0x8108_8208),
+        (5, 0xbe88_0380),
+    ] {
+        let mut changed = words;
+        changed[k] = bad;
+        rejected(&changed);
+    }
+}
+
+#[test]
+fn scalar_gate_cannot_be_bypassed_or_overwritten() {
+    let mut words = vec![
+        0xbe88_0380,
+        0xbf0a_0608,
+        0x3606_0cfd,
+        0x7daa_0680,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fff9,
+        0xbf81_0000,
+    ];
+    for (index, extra) in [
+        (1, 0xbf85_0001),
+        (1, 0xbf85_0002),
+        (2, 0xbf0a_8180),
+        (3, 0x7e06_0281),
+        (3, 0xbefe_03c1),
+        (4, 0xbefe_03c1),
+        (6, 0x8108_8108),
+    ] {
+        words.insert(index, extra);
+        rejected(&words);
+        words.remove(index);
+    }
+}
+
+#[test]
+fn sdwa_select_preserves_scalar_gate() {
+    let mut words = [
+        0xbe88_03c4,
+        0x7c08_0ef9,
+        0x0606_eb01,
+        0xbf0a_0608,
+        0x0206_0ef9,
+        0x0606_0601,
+        0x3606_06fd,
+        0x7daa_0680,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fff6,
+        0xbf81_0000,
+    ];
+    let g = graph(&words);
+    assert_eq!(g.nodes[1].inst.field("SDST"), Some(107));
+    assert_eq!(g.nodes[3].inst.name(), "V_CNDMASK_B32");
+    assert_eq!(prove(&g, WaveSize::Wave32).unwrap()[&1], Bound::Constant(4));
+    assert!(prove(&g, WaveSize::Wave64).is_err());
+    words[2] = 0x0606_8801;
+    rejected(&words);
+    words[2] = 0x0606_8a01;
+    assert_eq!(
+        prove(&graph(&words), WaveSize::Wave64).unwrap()[&1],
+        Bound::Constant(4)
+    );
+}
+
+#[test]
 fn exec_exit_with_lane_predicate() {
     let mut words = [
         0xbe88_0380,

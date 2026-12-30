@@ -292,6 +292,27 @@ fn discard_loop_words() -> Vec<u32> {
     ]
 }
 
+fn scalar_gate_words() -> Vec<u32> {
+    let mut words = discard_loop_words();
+    words[6..9].copy_from_slice(&[0xbf0a_0608, 0x3606_0cfd, 0x7daa_0680]);
+    words.splice(5..5, [0x7e0c_0281, 0x7e06_0280]);
+    words
+}
+
+#[test]
+fn pixel_discard_scalar_gate() {
+    let mut words = scalar_gate_words();
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 0, 0xc0000, 0, 0x8000]);
+    let rows = build(&words).unwrap();
+    let (_, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert!(spv.contains(&0x0004_00f6));
+    words[9] = 0x3806_0cfd;
+    assert_eq!(
+        build(&words).err().as_deref(),
+        Some("pixel discard loop progress unproved")
+    );
+}
+
 #[test]
 fn pixel_discard_loop_end() {
     let words = discard_loop_words();

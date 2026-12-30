@@ -419,6 +419,11 @@ pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
         };
         let mask = if wave == WaveSize::Wave32 { 1u128 } else { 3 };
         return match dst {
+            Some(107)
+                if wave == WaveSize::Wave32 && i.encoding().name == "VOPC_VOP_SDWA_SDST_ENC" =>
+            {
+                (1 << 107, false)
+            }
             Some(d)
                 if (d <= 106 || d == 126) && (wave == WaveSize::Wave32 || d.is_multiple_of(2)) =>
             {
