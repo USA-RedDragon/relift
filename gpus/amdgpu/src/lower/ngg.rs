@@ -234,6 +234,13 @@ pub(super) fn lower(
             "NGG launch or rounding mode".into(),
         ));
     }
+    let rsq = p.iter().any(|i| i.name() == "V_RSQ_F32");
+    if rsq && (!o.wave64 || o.float_mode != 0xc0 || o.ieee || global || constants != 0) {
+        return Err(LowerError::Unsupported(
+            "NGG V_RSQ_F32 requires wave64, FLOAT_MODE 0xc0, IEEE off and no global rows or matrices"
+                .into(),
+        ));
+    }
     let mut wave = Wave {
         scalar: vec![Value::Unknown; 256],
         ..Wave::default()
@@ -275,6 +282,12 @@ pub(super) fn lower(
             }
         }
         if wave.vertices && packed == Some(slot) {
+            if i.name() == "V_RSQ_F32" && !wave.position {
+                reads.alu(i, &mut defined)?;
+                packed_arithmetic = true;
+                vertex.push(*i);
+                continue;
+            }
             let words = if global {
                 last_global.filter(|&last| last < n).map(|_| 0)
             } else if exported
@@ -599,7 +612,7 @@ pub(super) fn lower(
                 } else {
                     match (constants != 0, xy) {
                         (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),
-                        (false, _) if packed_arithmetic => {
+                        (false, _) if packed_arithmetic || rsq => {
                             tx::lower_packed_arithmetic(&vertex, &vertex_options, xy)
                         }
                         (false, false) => tx::lower(&vertex, &vertex_options),

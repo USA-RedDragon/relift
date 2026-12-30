@@ -14,19 +14,19 @@ const BUCKETS: u32 = 512;
 impl Tx {
     pub(super) fn rsq(&mut self, i: &Inst) -> Res<()> {
         let src = i.field("SRC0").unwrap_or(0);
+        let compute =
+            self.stage == Stage::Compute && self.waves.is_some() && self.guarded && self.wave64;
+        let vertex = self.stage == Stage::Vertex && self.ngg_rsq;
         if i.isa != Isa::Ps5
             || i.encoding().name != "ENC_VOP1"
             || src < 256
-            || self.stage != Stage::Compute
-            || self.waves.is_none()
-            || !self.guarded
-            || !self.wave64
+            || !(compute || vertex)
             || self.half_mode != 0xc0
             || self.ieee
         {
             return unsupported(
                 i,
-                "requires guarded live-v2 wave64 compute VOP1 VGPR, FLOAT_MODE 0xc0 and IEEE off",
+                "requires guarded live-v2 compute or NGG wave64 VOP1 VGPR, FLOAT_MODE 0xc0 and IEEE off",
             );
         }
         let dst = i.field("VDST").unwrap_or(0);

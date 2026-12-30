@@ -741,7 +741,9 @@ impl Catalog {
             if clip_mask != 0 && global && constants.is_some() {
                 return Err("NGG POS1 GLOBAL and matrix constants cannot be combined".into());
             }
-            if packed.is_some() {
+            let rsq = normalized.iter().any(|i| i.name() == "V_RSQ_F32");
+            options.wave64 = rsq;
+            if packed.is_some() || rsq {
                 options.float_mode = (mode >> 12) as u8;
                 if !global {
                     options.ieee = mode & (1 << 23) != 0;
@@ -837,6 +839,9 @@ impl Catalog {
                     });
             }
             for wave in [32, 64] {
+                if rsq && wave != 64 {
+                    continue;
+                }
                 let key = Variant {
                     stage: 2,
                     code: code.clone(),

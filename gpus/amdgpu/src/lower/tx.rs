@@ -136,6 +136,7 @@ pub(super) struct Tx {
     pub distance: Option<Distance>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
+    pub(super) ngg_rsq: bool,
     pub(super) pixel_sqrt: bool,
     pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
@@ -259,6 +260,7 @@ impl Tx {
             flat_params: 0,
             distance: None,
             sample_rate: false,
+            ngg_rsq: false,
             pixel_sqrt: false,
             sqrt_fn: None,
             tables: BTreeMap::new(),
@@ -2862,6 +2864,7 @@ fn translate_with_distance(
                 .any(|i| i.name() == "V_INTERP_P1_F32" && matches!(i.raw[0] >> 8 & 255, 6 | 7));
     t.indexed_pair = indexed_pair;
     t.planes = planes || snapshot;
+    t.ngg_rsq = matches!(variant, Variant::PackedArithmetic(_));
     t.pixel_sqrt = layered;
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);

@@ -4,6 +4,7 @@
  * memory pointer survives a completed submission.
  */
 #include "draw.h"
+#include "compute.h"
 #include "rectangle.geom.inc"
 #include "dual.geom.inc"
 #include "graphics.h"
@@ -92,6 +93,7 @@ typedef struct draw_job {
     VkCommandPool pool;
     rlvk_handle fence;
     rlvk_buf staging, indices, storage[5];
+    const rlvk_buf *rsq;
     rlvk_handle sets[2], descriptors, bindings[2];
     uint8_t *before, *after;
 } draw_job;
@@ -689,6 +691,9 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         if (!i && rectangle)
             binds[0].stageFlags |= VK_SHADER_STAGE_GEOMETRY_BIT;
         unsigned n = packed ? 3 : 2;
+        if (!i && j->rsq)
+            binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = 2, .descriptorCount = 1,
+                .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT };
         if (i) {
             for (unsigned slot = 0; slot < j->sampler_count; slot++)
                 binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = image_binding(slot), .descriptorCount = 1,
@@ -705,7 +710,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->bindings[i])))
             return false;
     }
-    rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4u + !!j->waves + !!shadow } };
+    rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4u + !!j->waves + !!shadow + !!j->rsq } };
     unsigned sizes = 1;
     if (j->sampler_count)
         ps[sizes++] = (rlvk_descriptor_pool_size){ RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, j->sampler_count };
@@ -720,9 +725,9 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
     if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->sets)))
         return false;
     for (unsigned i = 0; i < 2; i++) {
-        for (unsigned b = 0; b < (!i && j->waves ? 3u : 2u); b++) {
+        for (unsigned b = 0; b < (!i && (j->waves || j->rsq) ? 3u : 2u); b++) {
             unsigned window = !i && j->storage[3].buffer ? 3 : 2;
-            const rlvk_buf *buf = b == 2 ? &j->vertices : &j->storage[b ? window : i];
+            const rlvk_buf *buf = b == 2 ? (j->rsq ? j->rsq : &j->vertices) : &j->storage[b ? window : i];
             rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
             rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[i],
                 .dstBinding = b, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
@@ -3322,7 +3327,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.vertex = pair->vertex->param_spv;
         modules.vertex_bytes = pair->vertex->param_spv_bytes;
     }
-    if ((!ngg && pair->vertex->requirements) || constant_bytes || global.bytes) {
+    bool rsq = ngg && rl_orbis_math_binding(modules.vertex, modules.vertex_bytes);
+    if (rsq && (pair->vertex->wave_size != 64 || pair->vertex->rsrc1_mode != 0xc0000))
+        return rl_orbis_pm4_fail(p, k, "NGG V_RSQ_F32 launch mode");
+    if ((!ngg && pair->vertex->requirements) || constant_bytes || global.bytes || rsq) {
         if (!(draw_features & RL_DRAW_VK12))
             return rl_orbis_pm4_fail(p, k, "VS requires Vulkan 1.2");
         const uint32_t *spv = modules.vertex;
@@ -3549,6 +3557,13 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     if (pair->texture && pair->texture->anisotropy > 1 &&
         (!sampler_anisotropy || pair->texture->anisotropy > l->maxSamplerAnisotropy))
         return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");
+    const rlvk_buf *rsq = NULL;
+    if (pair->abi && !pair->packed_wave && rl_orbis_math_binding(pair->vertex, pair->vertex_bytes)) {
+        rsq = rl_orbis_rsq_table(v);
+        if (!rsq || rsq->size > l->maxStorageBufferRange || l->maxPerStageDescriptorStorageBuffers < 3 ||
+            l->maxDescriptorSetStorageBuffers < 5u + !!pair->fragment_shadow)
+            return rl_orbis_pm4_fail(p, k, "NGG V_RSQ_F32 table unavailable or exceeds Vulkan limits");
+    }
     uint32_t waves = 0;
     if (pair->packed_wave) {
         if (!d->count || d->count > l->maxStorageBufferRange / 48)
@@ -3662,6 +3677,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
     j->waves = waves;
+    j->rsq = rsq;
     j->clear_dcc = clear;
     j->sampler_count = textures && pair->texture[0].combined ? textures : 0;
     for (unsigned slot = 0; slot < textures; slot++) {

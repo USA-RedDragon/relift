@@ -39,6 +39,7 @@ pub fn float(name: &str) -> bool {
     matches!(
         name,
         "V_ADD_F32"
+            | "V_RSQ_F32"
             | "V_MUL_F32"
             | "V_MIN_F32"
             | "V_MAX_F32"
@@ -81,6 +82,9 @@ pub fn partial(name: &str) -> bool {
 
 pub fn plain(i: &Inst) -> bool {
     let enc = i.encoding().name;
+    if i.name() == "V_RSQ_F32" {
+        return enc == "ENC_VOP1" && i.field("SRC0").is_some_and(|s| s >= 256);
+    }
     let vop3 = matches!(enc, "ENC_VOP3" | "VOP3_INST_LITERAL");
     if (partial(i.name()) || i.name() == "V_CVT_F32_F16") && !vop3 {
         return false;

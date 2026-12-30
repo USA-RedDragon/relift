@@ -7,6 +7,11 @@
 
 #include "pm4.h"
 
+struct rlvk_buf;
+struct rlvk_dev;
+bool rl_orbis_math_binding(const uint32_t *spv, size_t bytes);
+const struct rlvk_buf *rl_orbis_rsq_table(const struct rlvk_dev *v);
+
 typedef enum rl_orbis_recipe_kind {
     RL_ORBIS_RECIPE_CONST, RL_ORBIS_RECIPE_USER, RL_ORBIS_RECIPE_BITSET1, RL_ORBIS_RECIPE_COPY,
 } rl_orbis_recipe_kind;

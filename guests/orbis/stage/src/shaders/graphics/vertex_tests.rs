@@ -791,6 +791,23 @@ fn path_stop(body: &[u32]) -> String {
 }
 
 #[test]
+fn ngg_rsq_catalog() {
+    let mut code = NGG.to_vec();
+    code.extend([
+        0x7e145d05, 0x7e1802f2, 0xf80000d4, 0x00080000, 0xf80008cf, 0x0c0a0c0a, 0xbf810000,
+    ]);
+    let catalog = ngg_catalog_mode(&code, 0, 128, 0xc0).expect("NGG measured RSQ");
+    assert_eq!(catalog.entries.len(), 1);
+    let key = catalog.entries.keys().next().unwrap();
+    assert_eq!(key.wave, 64);
+    assert_eq!(key.mode, 0xc0000);
+    assert_eq!(key.code, code);
+    for mode in [0, 0xc1, 0xf0] {
+        assert!(ngg_catalog_mode(&code, 0, 128, mode).is_err());
+    }
+}
+
+#[test]
 fn ngg_integer_path() {
     let stop = |op, src, wait| {
         path_stop(&[

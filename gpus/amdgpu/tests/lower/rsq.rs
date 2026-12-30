@@ -388,6 +388,78 @@ fn ps5_rsq_guarded_requests_immutable_binding_two() {
 }
 
 #[test]
+fn ngg_rsq_native_words() {
+    use super::common::{builtin, exp};
+    let lower = |op, o: &Options| {
+        let words = prog(&[
+            vec![
+                0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000,
+                0xbf900009, 0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
+            ],
+            op,
+            exp(13, 4, false, false, [0, 0, 8, 0]),
+            exp(12, 15, true, false, [6; 4]),
+        ]);
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), o)
+    };
+    let o = Options {
+        wave64: true,
+        float_mode: 0xc0,
+        ieee: false,
+        ..Options::graphics(Stage::Geometry, 0, 0)
+    };
+    let op = vop1(0x2e, 6, v(5));
+    let spv = lower(op.clone(), &o).expect("NGG measured RSQ");
+    spirv_val(&spv);
+    let m = Module::parse(&spv);
+    let table = payload();
+    for &(x, y) in CASES {
+        let mut env = env();
+        env.uniforms.insert((0, 0), 0x10000);
+        env.uniforms.insert((0, 1), 0x20000);
+        env.uniforms.insert((0, 2), 0x30000);
+        env.io.insert(builtin(1, 42), 0x60000);
+        env.io.insert(builtin(1, 43), 0x70000);
+        env.io.insert(builtin(3, 0), 0x80000);
+        let regions = vec![
+            (0x10000, bytes(&[0; 36])),
+            (0x20000, bytes(&[0])),
+            (0x30000, bytes(&table)),
+            (0x60000, bytes(&[x])),
+            (0x70000, bytes(&[0])),
+            (0x80000, bytes(&[0xdeadbeef; 4])),
+        ];
+        let mut run = Run::new(&m, &env, Memory { regions });
+        run.main();
+        for c in 0..4 {
+            assert_eq!(run.mem.read(0x80000 + c * 4, 4), u64::from(y), "{x:08x}");
+        }
+    }
+    for bad in [
+        Options { wave64: false, ..o },
+        Options { ieee: true, ..o },
+        Options {
+            float_mode: 0xf0,
+            ..o
+        },
+        Options {
+            float_mode: 0xc1,
+            ..o
+        },
+    ] {
+        assert!(lower(op.clone(), &bad).is_err());
+    }
+    for bad in [
+        vop1(0x2e, 6, v(4)),
+        vop1(0x2e, 6, 242),
+        vop1(0x2e, 8, v(5)),
+        vop3m(0x1ae, 6, [v(5), 0, 0], 0, 0, 0),
+    ] {
+        assert!(lower(bad, &o).is_err());
+    }
+}
+
+#[test]
 fn ps5_rsq_other_forms_stop() {
     let opcode = 0x2e;
     let o = options();

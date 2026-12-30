@@ -107,13 +107,24 @@ static const char *math_prepare(const rlvk_dev *v, const rl_orbis_compute *k)
     return error;
 }
 
+const rlvk_buf *rl_orbis_rsq_table(const rlvk_dev *v)
+{
+    const rl_orbis_compute k = { .table_abi = RSQ_TABLE_ABI };
+    return math_prepare(v, &k) ? NULL : &math_buffers[RSQ_TABLE_ABI - 1];
+}
+
 static bool rsq_binding(const rl_orbis_compute *k)
 {
-    if (!k->spv || k->spv_bytes % 4)
+    return rl_orbis_math_binding(k->spv, k->spv_bytes);
+}
+
+bool rl_orbis_math_binding(const uint32_t *spv, size_t bytes)
+{
+    if (!spv || bytes % 4)
         return false;
-    const size_t n = k->spv_bytes / 4;
+    const size_t n = bytes / 4;
     for (size_t i = 5; i < n;) {
-        const uint32_t *p = k->spv + i;
+        const uint32_t *p = spv + i;
         size_t words = p[0] >> 16;
         if (!words || words > n - i)
             return false;
