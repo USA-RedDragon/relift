@@ -140,6 +140,23 @@ fn ngg_loaded_loops_wait_at_header_before_first_compare() {
 }
 
 #[test]
+fn ngg_loaded_loops_charge_forward_mask_branches() {
+    for branch in [0xbf860003, 0xbf870003, 0xbf880003, 0xbf890003] {
+        let mut code = diamond();
+        code[15] = branch;
+        let plan = analyze(&graph(&code)).expect("forward mask branch");
+        assert_eq!(plan.loops()[&10].body_nodes, 12);
+        let slots = [(0, [5; 16])].into();
+        assert_eq!(plan.work(1, 77, &slots), Ok(77));
+        assert!(plan.work(1, 76, &slots).is_err());
+        for target in [0x0007, 0x0008, 0xfffc] {
+            code[15] = (branch & 0xffff0000) | target;
+            assert!(analyze(&graph(&code)).is_err());
+        }
+    }
+}
+
+#[test]
 fn ngg_loaded_loops_reject_bypasses_and_clobbers() {
     for (index, replacement) in [
         (15, 0xbf840007),

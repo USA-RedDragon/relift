@@ -170,7 +170,15 @@ impl Region<'_> {
                 }
                 Flow::Branch { taken, fallthrough }
                     if exit.is_some()
-                        && matches!(node.inst.name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+                        && matches!(
+                            node.inst.name(),
+                            "S_CBRANCH_SCC0"
+                                | "S_CBRANCH_SCC1"
+                                | "S_CBRANCH_VCCZ"
+                                | "S_CBRANCH_VCCNZ"
+                                | "S_CBRANCH_EXECZ"
+                                | "S_CBRANCH_EXECNZ"
+                        )
                         && taken > n
                         && self.inside(taken)
                         && fallthrough == n + 1
