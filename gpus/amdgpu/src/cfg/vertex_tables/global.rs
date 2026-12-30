@@ -194,9 +194,11 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
         if i.encoding().name != "ENC_FLAT_GLBL" {
             continue;
         }
+        let pair = i.field("SADDR").ok_or_else(|| no("load form"))?;
         if i.name() != "GLOBAL_LOAD_DWORDX4"
             || i.field("SEG") != Some(2)
-            || i.field("SADDR") != Some(8)
+            || pair > 102
+            || !pair.is_multiple_of(2)
             || i.field("OFFSET") != Some(0)
             || ["LDS", "DLC", "SLC", "GLC"]
                 .iter()
@@ -205,11 +207,11 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
         {
             return Err(no("load form"));
         }
-        let (root, _) = preceding(&d, at, Slot::Scalar(8), "unknown pointer root")?;
+        let (root, _) = preceding(&d, at, Slot::Scalar(pair as u8), "unknown pointer root")?;
         let r = nodes[root].inst;
-        if r.raw[0] != 0xf404_0205
+        if r.raw[0] != (0xf404_0005 | (pair << 6))
             || r.raw[1] & !0x000f_fffc != 0xfa00_0000
-            || d.before(at, Slot::Scalar(9))
+            || d.before(at, Slot::Scalar(pair as u8 + 1))
                 != (Definition::Write {
                     node: root,
                     word: 1,

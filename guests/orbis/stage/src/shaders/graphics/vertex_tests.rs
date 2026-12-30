@@ -2802,6 +2802,53 @@ fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
 }
 
 #[test]
+fn ngg_global_pointer_pair() {
+    let mut words = indexed_global_program();
+    words[133] = 0x1312_1110;
+    words[15] = 0xf404_0805;
+    words[127] = 0x1420_0018;
+    let row = words[122..129].to_vec();
+    for bias in (1..=5).rev() {
+        let mut next = row.clone();
+        next[1] = (bias as f32).to_bits();
+        words.splice(129..129, next);
+    }
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).expect("waited GLOBAL pointer pair");
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    for (load, addr) in [
+        (0xf404_0805, 0x1421_0018),
+        (0xf404_0805, 0x1422_0018),
+        (0xf404_0804, 0x1420_0018),
+        (0xf404_0105, 0x1404_0018),
+        (0xf404_0405, 0x1410_0018),
+    ] {
+        let mut bad = words.clone();
+        bad[15] = load;
+        for i in (127..).step_by(7).take(6) {
+            bad[i] = addr;
+        }
+        assert!(super::tables::normalize(&bad, 8).is_err());
+    }
+    for clobber in [0xbea0_0380, 0xbea1_0380] {
+        let mut bad = words.clone();
+        bad.insert(126, clobber);
+        assert!(super::tables::normalize(&bad, 8).is_err());
+    }
+    let mut late = words.clone();
+    let load: Vec<_> = late.drain(15..17).collect();
+    late.splice(124..124, load);
+    let err = super::tables::normalize(&late, 8).err().unwrap();
+    assert!(err.contains("root or root wait"), "{err}");
+    if let Some(path) = std::env::var_os("RELIFT_NGG_PAIR_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_global_pointer_offset() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;
