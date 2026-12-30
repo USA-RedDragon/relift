@@ -2218,6 +2218,27 @@ fn discard_guarded_catalog(words: &[u32]) -> Result<Catalog, String> {
 }
 
 #[test]
+fn discard_execz_refuses_plain_load_after_null_exit() {
+    let mut words = [
+        0x7e0802f0, 0x7c2208f0, 0xbf880007, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x36080804,
+        0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let why = discard_guarded_catalog(&words)
+        .err()
+        .expect("accepted plain snapshot load after empty EXEC");
+    assert!(why.contains("scalar load after EXECZ null exit"), "{why}");
+    words[..6].rotate_right(3);
+    words[5] = 0xbf880004;
+    let rows = discard_guarded_catalog(&words).expect("load dominates the EXECZ exit");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 1);
+    let mut c = String::new();
+    plan.emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 0, 0, 0, false }"));
+}
+
+#[test]
 fn exact_discard_snapshots_guarded_scalar_loads() {
     let rows = discard_guarded_catalog(&DISCARD_GUARDED_LOADS).unwrap();
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();

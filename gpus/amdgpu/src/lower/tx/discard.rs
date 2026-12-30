@@ -256,6 +256,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     let mut coverage = false;
     let mut scalar_region = false;
     let mut unchecked_exit = false;
+    let mut empty_exit = false;
     let mut restore = 0;
     let pair = if wide { 2 } else { 1 };
     for (k, i) in p[..exit].iter().enumerate().skip(branch) {
@@ -267,6 +268,9 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             block = k;
         }
         if !is_branch(i.name()) {
+            if empty_exit && scalar(i) {
+                return stop("scalar load after EXECZ null exit");
+            }
             if unchecked_exit && scalar_region && (scalar(i) || image(i)) {
                 return stop("snapshot read after conditional coverage exit");
             }
@@ -302,6 +306,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             if !joins.is_empty() && !saved {
                 return stop("snapshot conditional coverage exit");
             }
+            empty_exit |= i.name() == "S_CBRANCH_EXECZ";
             unchecked_exit |= !saved;
             coverage = true;
             continue;
