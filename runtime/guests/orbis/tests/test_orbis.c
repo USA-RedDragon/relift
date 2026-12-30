@@ -20541,6 +20541,102 @@ static const rl_pad_audio_backend g_speaker_backend = {
     .name = "synthetic controller speaker", .open = speaker_open, .write = speaker_write,
 };
 
+#ifndef _WIN32
+typedef struct {
+    const char *controls;
+    uint32_t type;
+    bool available, play;
+} audio2_pad_case;
+
+static int audio2_pad_child(void *arg)
+{
+    const audio2_pad_case *test = arg;
+    char controls[768];
+    snprintf(controls, sizeof controls,
+             "sceAudioOut2ContextCreate,sceAudioOut2ContextPush,sceAudioOut2ContextAdvance,sceAudioOut2ContextDestroy,"
+             "sceAudioOut2UserCreate,sceAudioOut2UserDestroy,sceAudioOut2PortCreate,sceAudioOut2PortDestroy,"
+             "sceAudioOut2PortSetAttributes,%s", test->controls);
+    g_c = boot(NULL);
+    if (!g_c || setenv("RELIFT_ORBIS_ASSUME", controls, 1) || H0("sceAudioOut2Initialize"))
+        return 1;
+    g_pcm_output.b = &g_pcm_backend;
+    g_pcm_frames = g_pad_frames = g_pcm_backlog = 0;
+    g_pad_available = test->available;
+    rl_audio_set_backend(&g_pcm_backend);
+    rl_pad_audio_reset();
+    rl_pad_audio_set_backend(&g_speaker_backend);
+    const uint32_t params[16] = {3, 0, 0, 1, 64, 1};
+    uint64_t p = rl_orbis_kernel_alloc(0x4000), work = rl_orbis_kernel_alloc(0x80000);
+    if (!p || !work || !rl_orbis_write(p, params, sizeof params) ||
+        H6("sceAudioOut2ContextCreate", p, work, 0x80000, p + 64, 0, 0) || H2("sceAudioOut2UserCreate", 1, p + 72))
+        return 2;
+    uint64_t user = rl_orbis_ld64(p + 72), ports[3];
+    const float mono[64] = {0.25f, -0.5f, 1.0f, -1.0f};
+    const int16_t stereo[128] = {37, -51, -23, 72};
+    if (!rl_orbis_write(p + 0x1000, mono, sizeof mono) || !rl_orbis_write(p + 0x2000, stereo, sizeof stereo))
+        return 3;
+    for (unsigned i = 0; i < 3; ++i) {
+        const uint64_t desc[8] = {i == 2 ? UINT64_C(0x201) << 32 : (UINT64_C(0x100) << 32) | test->type,
+                                  i == 2 ? (UINT64_C(2) << 32) | 48000 : 48000, user};
+        if (!rl_orbis_write(p + 128, desc, sizeof desc) || H3("sceAudioOut2PortCreate", 0, p + 128, p + 80))
+            return 4;
+        ports[i] = rl_orbis_ld64(p + 80);
+    }
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        if (!audio2_attributes(p, ports[0], p + 0x1000, 0.5f) ||
+            (pass && (!audio2_attributes(p, ports[1], p + 0x1000, 1) || !audio2_attributes(p, ports[2], p + 0x2000, 1))))
+            return 5;
+        g_pad_frames = 0;
+        uint64_t start = rl_clock_ns();
+        if (H2("sceAudioOut2ContextPush", 0, pass) || rl_clock_ns() - start < UINT64_C(1000000000) * 64 / 48000)
+            return 6;
+        if (g_pad_frames != (test->play ? 64u : 0u))
+            return 7;
+        const int16_t expected[2][64] = {{4096, -8192, 16384, -16384}, {12288, -24576, INT16_MAX, INT16_MIN}};
+        for (unsigned i = 0; i < 2 * g_pad_frames; ++i)
+            if (g_pad_samples[i] != expected[pass][i / 2])
+                return 8;
+        if (g_pcm_frames != pass * 64 || (pass && memcmp(stereo, g_pcm, sizeof stereo)))
+            return 9;
+    }
+    if (H1("sceAudioOut2ContextAdvance", 0))
+        return 10;
+    for (unsigned i = 0; i < 3; ++i)
+        if (H1("sceAudioOut2PortDestroy", ports[i]))
+            return 11;
+    return H1("sceAudioOut2UserDestroy", user) || H1("sceAudioOut2ContextDestroy", 0) ? 12 : 0;
+}
+
+TEST(orbis_ps5_audio2_pad_speaker_keeps_main_separate)
+{
+    char out[8192];
+    audio2_pad_case cases[] = {
+        {"AudioOut2PadSpeaker,AudioOut2DiscardPeripheral", 3, true, true},
+        {"AudioOut2PadSpeaker", 3, true, true},
+        {"AudioOut2DiscardPeripheral", 3, true, false},
+        {"AudioOut2PadSpeaker,AudioOut2DiscardPeripheral", 3, false, false},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i)
+        CHECK_EQ(in_child(audio2_pad_child, cases + i, out, sizeof out), 0);
+}
+
+TEST(orbis_ps5_audio2_pad_speaker_requires_exact_route)
+{
+    char out[8192];
+    audio2_pad_case cases[] = {
+        {"AudioOut2PadSpeakerExtra", 3, true, false},
+        {"AudioOut2PadSpeaker", 4, true, false},
+        {"AudioOut2PadSpeaker", 6, true, false},
+        {"AudioOut2PadSpeaker", 3, false, false},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        CHECK_EQ(in_child(audio2_pad_child, cases + i, out, sizeof out), 70);
+        CHECK(strstr(out, "sceAudioOut2ContextPush"));
+        CHECK(strstr(out, i == 3 ? "controller speaker unavailable" : "no output device for port type"));
+    }
+}
+#endif
+
 TEST(orbis_audioout_pad_speaker_routes_mono_without_tv_fallback)
 {
     g_c = boot(NULL);

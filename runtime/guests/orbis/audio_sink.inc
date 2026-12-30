@@ -7,7 +7,7 @@ typedef struct {
     rl_audio_out *device;
     sink_action action;
     bool busy, claimed, stalled, closing, pad, paused;
-    uint32_t frames, channels, queued;
+    uint32_t frames, channels, result;
     int16_t pcm[MAX_FRAMES * 2];
 } audio_sink;
 
@@ -25,13 +25,14 @@ static void *sink_main(void *arg)
             break;
         sink_action action = s->action;
         pthread_mutex_unlock(&s->lock);
-        uint32_t queued = 0;
+        uint32_t result = 0;
         if (action == SINK_QUEUE) {
-            queued = rl_audio_queued(s->device);
+            result = rl_audio_queued(s->device);
         } else if (action == SINK_PAUSE) {
             rl_audio_pause(s->device, s->paused);
         } else if (s->pad) {
-            if (!rl_pad_audio_write_direct(s->pcm, s->frames, AUDIO_RATE) && !warned) {
+            result = rl_pad_audio_write_direct(s->pcm, s->frames, AUDIO_RATE);
+            if (!result && !warned) {
                 rl_log(RL_LOG_WARN, "orbis-audioout", "controller speaker unavailable; dropping its PCM");
                 warned = true;
             }
@@ -39,7 +40,7 @@ static void *sink_main(void *arg)
             rl_audio_write(s->device, s->pcm, s->frames);
         }
         pthread_mutex_lock(&s->lock);
-        s->queued = queued;
+        s->result = result;
         s->action = SINK_IDLE;
         pthread_cond_signal(&s->changed);
     }
@@ -85,9 +86,9 @@ static uint32_t sink_request(rl_audio_out *out, sink_action action, const int16_
     }
     if (action == SINK_CLOSE)
         s->claimed = false;
-    uint32_t queued = s->stalled ? 0 : s->queued;
+    uint32_t result = s->stalled ? 0 : s->result;
     pthread_mutex_unlock(&s->lock);
-    return queued;
+    return result;
 }
 
 static void sink_close(rl_audio_out *out) { sink_request(out, SINK_CLOSE, NULL, 0); }

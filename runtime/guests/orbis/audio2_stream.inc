@@ -1,4 +1,4 @@
-enum { AUDIO2_PORTS = 64, AUDIO2_OBJECT = 0x100 };
+enum { AUDIO2_PORTS = 64, AUDIO2_PAD_SPEAKER = 3, AUDIO2_OBJECT = 0x100 };
 #define AUDIO2_INVALID UINT32_C(0x80268001)
 #define AUDIO2_BUSY UINT32_C(0x80268007)
 
@@ -12,7 +12,7 @@ typedef struct {
 } audio2_port;
 
 static struct {
-    rl_audio_out *out;
+    rl_audio_out *out, *pad;
     rl_audio_clock clock;
     uint64_t users[2], speaker, submitted, peripheral_until;
     uint32_t next[2], count[2];
@@ -76,7 +76,7 @@ static bool audio2_is_user(uint64_t handle)
 static void audio2_reset_locked(void)
 {
     ++audio2_epoch;
-    rl_audio_out *out = audio2.out;
+    rl_audio_out *out = audio2.out, *pad = audio2.pad;
     for (unsigned i = 0; i < AUDIO2_PORTS; ++i)
         free(audio2.ports[i].samples);
     memset(&audio2, 0, sizeof audio2);
@@ -86,6 +86,7 @@ static void audio2_reset_locked(void)
     atomic_store(&audio2_initialized, false);
     pthread_mutex_unlock(&audio2_lock);
     rl_audio_close(out);
+    rl_audio_close(pad);
 }
 
 typedef struct {
@@ -238,7 +239,7 @@ uint64_t h_sceAudioOut2Set3DLatency(rl_orbis_call *k)
 
 static bool audio2_peripheral(uint32_t type)
 {
-    return type == 3 || type == 4 || type == 6;
+    return type == AUDIO2_PAD_SPEAKER || type == 4 || type == 6;
 }
 
 uint64_t h_sceAudioOut2PortCreate(rl_orbis_call *k)
@@ -448,6 +449,30 @@ static void audio2_wait(const rl_orbis_call *k, const char *api, uint32_t lead, 
     }
 }
 
+static void audio2_write_pad(const rl_orbis_call *k, const char *api, bool allow_discard)
+{
+    static atomic_bool warned;
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "AudioOut2PadSpeaker: LOCAL ONLY; routing port type 3 to the controller speaker");
+    if (!audio2.pad) {
+        pthread_once(&g_once, setup_ports);
+        audio2.pad = sink_open(true, 2, false);
+        if (!audio2.pad)
+            audio2_refuse_locked(k, api, "cannot allocate controller speaker worker");
+    }
+    memset(audio2.mix, 0, audio2_frames * sizeof *audio2.mix);
+    for (unsigned i = 0; i < AUDIO2_PORTS; ++i) {
+        const audio2_port *port = &audio2.ports[i];
+        if (port->pending && port->type == AUDIO2_PAD_SPEAKER)
+            for (unsigned j = 0; j < audio2_frames; ++j)
+                audio2.mix[j] += port->samples[2 * j] * port->gain;
+    }
+    for (unsigned j = 0; j < audio2_frames; ++j)
+        audio2.pcm[2 * j] = audio2.pcm[2 * j + 1] = pcm_sample(audio2.mix[j], UNITY);
+    if (!sink_request(audio2.pad, SINK_WRITE, audio2.pcm, audio2_frames) && !allow_discard)
+        audio2_refuse_locked(k, api, "port type 3 controller speaker unavailable or stalled");
+}
+
 static uint64_t audio2_push(rl_orbis_call *k)
 {
     const char *api = "sceAudioOut2ContextPush";
@@ -458,7 +483,7 @@ static uint64_t audio2_push(rl_orbis_call *k)
         return audio2_unlock(AUDIO2_BUSY);
     if (k->a[0] || !audio2_frames || !(audio2.count[0] || audio2.count[1]) || (uint32_t)k->a[1] > 1)
         audio2_refuse_locked(k, api, "unknown context, missing port or invalid blocking flag");
-    bool peripheral = false, audible = false;
+    bool peripheral = false, audible = false, speaker = false;
     const char *discard = "AudioOut2DiscardPeripheral";
     static atomic_bool warned_type[7];
     for (unsigned i = 0; i < AUDIO2_PORTS; ++i) {
@@ -469,16 +494,26 @@ static uint64_t audio2_push(rl_orbis_call *k)
             audible = true;
             continue;
         }
+        peripheral = true;
+        if (port->type == AUDIO2_PAD_SPEAKER && rl_orbis_local_control("AudioOut2PadSpeaker")) {
+            speaker = true;
+            continue;
+        }
         if (!rl_orbis_local_control(discard)) {
             const uint32_t type = port->type;
             pthread_mutex_unlock(&audio2_lock);
             rl_orbis_stop("orbis-audioout2", "%s: no output device for port type %u (RELIFT_ORBIS_ASSUME=%s)", api, type, discard);
         }
-        peripheral = true;
         if (!atomic_exchange(&warned_type[port->type], true))
             rl_log(RL_LOG_WARN, "orbis-assume", "%s: PCM for port type %u is clock-paced and discarded, not played", discard, port->type);
     }
     audio2_wait(k, api, audio2_frames, peripheral);
+    if (peripheral) {
+        const uint64_t duration = (UINT64_C(1000000000) * audio2_frames + AUDIO_RATE - 1) / AUDIO_RATE;
+        audio2.peripheral_until = rl_menu_game_clock_ns() + duration;
+    }
+    if (speaker)
+        audio2_write_pad(k, api, rl_orbis_local_control(discard));
     memset(audio2.mix, 0, 2 * audio2_frames * sizeof *audio2.mix);
     for (unsigned i = 0; i < AUDIO2_PORTS; ++i) {
         audio2_port *port = &audio2.ports[i];
@@ -488,10 +523,6 @@ static uint64_t audio2_push(rl_orbis_call *k)
             for (unsigned j = 0; j < 2 * audio2_frames; ++j)
                 audio2.mix[j] += port->samples[j] * port->gain * port->projection[j % 2];
         port->pending = false;
-    }
-    if (peripheral) {
-        const uint64_t duration = (UINT64_C(1000000000) * audio2_frames + AUDIO_RATE - 1) / AUDIO_RATE;
-        audio2.peripheral_until = rl_menu_game_clock_ns() + duration;
     }
     if (audio2.out && (audible || !peripheral)) {
         for (unsigned i = 0; i < 2 * audio2_frames; ++i)
@@ -542,12 +573,13 @@ uint64_t h_sceAudioOut2PortDestroy(rl_orbis_call *k)
     *port = (audio2_port){0};
     if (!last)
         return audio2_unlock(0);
-    rl_audio_out *out = audio2.out;
-    audio2.out = NULL;
+    rl_audio_out *out = audio2.out, *pad = audio2.pad;
+    audio2.out = audio2.pad = NULL;
     audio2.submitted = 0;
     audio2.peripheral_until = 0;
     pthread_mutex_unlock(&audio2_lock);
     rl_audio_close(out);
+    rl_audio_close(pad);
     return 0;
 }
 

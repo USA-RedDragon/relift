@@ -114,6 +114,23 @@ Export | Status | Evidence or next measurement
 `sceAudioOut2PortSetAttributes` | partial, opt-in | [Empty list on idle 0x800](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261018-gt14-census.log#L85-L98) and [invalid handle with null PCM](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261018-gt14-census.log#L1924) return `0x80268001`. The [selection](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/base.c#L778-L816) used the eight-channel port because the stereo handle was zero. The all-fill nonempty record is not a general error oracle. Measure pointer lifetime and channel order.
 `sceAudioOut2PortDestroy` | partial, opt-in | Last-port drain; verify pending buffers, invalid handles and busy precedence.
 
+### Output routes and pacing (local model, not console timing)
+
+API and type | Accepted PCM at 48 kHz | Destination
+--- | --- | ---
+Legacy AudioOut 0, 1 | S16 mono/stereo (0/1), float mono/stereo (3/4) | Separate host streams with per-channel volume.
+Legacy AudioOut 4 | S16 or float mono (0/3) | Duplicated to the controller via the core pad stream; warns and drops if unavailable. Legacy type 3 is not accepted.
+AudioOut2 0 | Stereo float `0x200`, stereo S16 `0x201`, eight-channel float `0x800`; flags 2 | Shared stereo mix. Eight-channel input adds half center, side and rear per side, omitting LFE.
+AudioOut2 `0x100` | Mono float `0x100`, flags 0 | Same mix, both sides or selected ambisonic projection. The measured context shape requires user selector 255 here.
+AudioOut2 3 | Mono float `0x100`, flags 0 | Alternate local contexts only. Exact `AudioOut2PadSpeaker` in `RELIFT_ORBIS_ASSUME` mixes pending type 3 grains with their gains, clips once to S16 and duplicates to the core controller stream, never to main.
+AudioOut2 4, 6 | Mono float `0x100`; 6 also stereo float `0x200`; flags 0 | Alternate local contexts only. No modeled output device.
+
+Legacy open (index zero, 1–4096 frames) returns a positive handle; output returns a grain in frames, waiting for the previous deadline before a new write. A single null output drains with a host timeout. PS5 close drains submitted non-pad audio and returns zero.
+
+AudioOut2 still needs the individual API opt-ins above. Create writes a handle (zero can be valid) and returns zero. Attribute 0 copies one context grain per port; a second pending grain stops. A valid Push returns zero and consumes the pending grains. Both flag values 0 and 1 use the same wait: at most one main grain outstanding before enqueue. A peripheral submission also waits through one game-clock grain, rounded up to nanoseconds, shared across peripherals. Peripheral-only pushes do not write silence to main. Advance and last-port destruction wait for the main clock and peripheral deadline, not hardware confirmation of speaker playback. Queue mutations during a wait can return `0x80268007`.
+
+Without a route, Push stops by port type unless `AudioOut2DiscardPeripheral` explicitly allows paced discard. Discard alone never opens the pad. With both controls, type 3 tries the speaker first; a failed core write or a timed-out worker warns and permits continuation. With only the speaker control, that failure stops by name. A timed-out callback may still complete late. A successful write means delivery to the backend, not proof of audible output. The peripheral state record remains zero, even on a successful write.
+
 `orbis_ps5_audioout_host_stalls_and_headless_cadence` exercises blocked write, queue query, unpause and close, plus six 512-frame grains through null output. `orbis_ps5_audio2_blocked_write_releases_the_guest_and_keeps_pcm` checks that a late write retains the original samples while later pushes advance. The 250 ms callback limit is host policy, not a PS5 value. A timed-out stream stays muted; the worker owns its copy and device until the callback returns and close completes. A permanently stuck worker holds one of 32 slots; no unsafe cancellation or reuse. Ordinary null playback keeps 48 kHz timing. Alternate strict profiles still require real output; peripheral discard is not playback. Opening uses the shared core deadline.
 
 ## AJM
