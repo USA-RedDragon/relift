@@ -60,3 +60,62 @@ fn ngg_payload_refuses_undefined_or_aliased_data() {
         assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
     }
 }
+
+fn guarded_broadcast() -> Vec<u32> {
+    vec![
+        0xbfa00001, 0xbefe04c1, 0xbe900408, 0xbe92030a, 0x9394ff03, 0x00040018, 0xbf850005,
+        0xbefe0481, 0x7e020280, WRITE, 0x501, 0xbefe04c1, WAIT, FENCE, 0x7e060280, 0xf4080402,
+        0xfa000010, 0x87158103, READ, 0x02000003, WAIT, 0x7e140502,
+    ]
+}
+
+#[test]
+fn ngg_payload_single_word() {
+    let g = graph(&guarded_broadcast());
+    assert_eq!(analyze_ngg_paths(&g, 0), LAUNCH);
+    let events = relift_gpu_amdgpu::lower::ngg_lds_payload(&g, 6).unwrap();
+    assert_eq!(events.len(), 33);
+    for (lane, load) in events[1..].iter().enumerate() {
+        assert_eq!(load.lane as usize, lane);
+        assert_eq!(
+            (load.writer, load.writer_lane, load.byte, load.value),
+            (8, 0, 0, 0)
+        );
+    }
+}
+
+#[test]
+fn ngg_payload_single_word_scalar_copies() {
+    for moves in [[0xbe900408, 0xbe92040a], [0xbe900308, 0xbe910309]] {
+        let mut words = guarded_broadcast();
+        words[2..4].copy_from_slice(&moves);
+        words[7] = 0xbefe0484;
+        let events = relift_gpu_amdgpu::lower::ngg_lds_payload(&graph(&words), 3).unwrap();
+        assert_eq!(events.len(), 33);
+        assert!(events.iter().all(|e| e.writer_lane == 2 && e.value == 2));
+    }
+}
+
+#[test]
+fn ngg_payload_single_word_misses() {
+    for (at, value, stop) in [
+        (12, 0xbf800000, "NGG LDS/repack unproved"),
+        (20, 0xbf800000, "NGG LDS/repack unproved"),
+        (2, 0xbe820408, PAYLOAD),
+        (2, 0xbeea0408, PAYLOAD),
+        (17, 0x87158110, PAYLOAD),
+        (17, 0x877e8103, PAYLOAD),
+        (4, 0x9394ff04, PAYLOAD),
+        (5, 0x00040010, PAYLOAD),
+        (6, 0xbf840005, PAYLOAD),
+        (7, THREE, PAYLOAD),
+        (10, 0x601, PAYLOAD),
+        (13, 0xbf800000, "NGG LDS/repack unproved"),
+        (14, 0x7e060284, PAYLOAD),
+        (18, READ | 4, PAYLOAD),
+    ] {
+        let mut words = guarded_broadcast();
+        words[at] = value;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), stop, "{at}");
+    }
+}

@@ -61,7 +61,8 @@ fn vector(i: &Inst, lane: u32, v: &mut Registers) -> Option<()> {
 
 /// Conditional on one Wave32 AUTO triangle list, a single 512-byte LDS
 /// block, prefix EXEC and v5 = zero-based vertex ID. This does not establish
-/// those launch facts or validate exports. No input except v5 is assumed.
+/// those launch facts or validate exports. The wave index in merged wave
+/// info (s3 bits 24..27) is zero. Other entry inputs remain unknown.
 pub fn ngg_lds_payload(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
     super::publication(graph)?;
     trace(graph, vertices)
@@ -85,6 +86,9 @@ pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
     let mut written = [false; 128];
     let mut events = Vec::new();
     let mut pending = false;
+    let mut merged = true;
+    let mut load = 0u128;
+    let mut scc = None;
     let mut at = 0;
     while at <= last || pending {
         let node = graph.nodes.get(at)?;
@@ -94,15 +98,52 @@ pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
         if pending && name != "S_WAITCNT" {
             return None;
         }
+        let dst = word >> 16 & 127;
         match name {
-            "S_WAITCNT" if vmem_wait_count(i).is_some() && word & 0x3f00 == 0 => pending = false,
+            "S_WAITCNT" if vmem_wait_count(i).is_some() && word & 0x3f00 == 0 => {
+                pending = false;
+                load = 0;
+            }
             "S_BARRIER" => written.fill(false),
-            "S_MOV_B64" if word >> 16 & 127 == 126 => exec = integer(i, word & 255)?,
-            "S_BRANCH" | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ" | "S_NOP" => {}
+            "S_MOV_B64" if dst == 126 => exec = integer(i, word & 255)?,
+            "S_MOV_B32" | "S_MOV_B64" if load == 0 => {
+                let width = if name == "S_MOV_B64" { 2 } else { 1 };
+                if dst + width > 106 || !dst.is_multiple_of(width) {
+                    return None;
+                }
+                merged &= !(dst..dst + width).contains(&3);
+            }
+            "S_LOAD_DWORDX4" if load == 0 => {
+                let base = i.field("SDATA")?;
+                if base > 102 || !base.is_multiple_of(4) {
+                    return None;
+                }
+                load = 15 << base;
+                merged &= load & (1 << 3) == 0;
+            }
+            "S_AND_B32" if dst < 106 => {
+                if [dst, word & 255, word >> 8 & 255]
+                    .into_iter()
+                    .any(|r| r < 128 && load & (1 << r) != 0)
+                {
+                    return None;
+                }
+                merged &= dst != 3;
+                scc = None;
+            }
+            "S_BFE_U32" if load == 0 && merged && word & 65535 == 0xff03 && i.raw[1] == 0x40018 => {
+                if dst > 105 {
+                    return None;
+                }
+                merged = dst != 3;
+                scc = Some(false);
+            }
+            "S_BRANCH" | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ" | "S_NOP" | "S_INST_PREFETCH"
+            | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {}
             "DS_WRITE_B32" | "DS_READ_B32" => {
                 let [addr, data, extra, dst] = i.raw[1].to_le_bytes();
                 let write = name == "DS_WRITE_B32";
-                if exec & !prefix != 0
+                if (write && exec & !prefix != 0)
                     || extra != 0
                     || (write && dst != 0)
                     || (!write && data != 0)
@@ -159,11 +200,14 @@ pub(super) fn trace(graph: &Graph, vertices: u32) -> Option<Vec<NggLdsAccess>> {
         at = match node.flow {
             Flow::Next(to) | Flow::Jump(to) => to,
             Flow::Branch { taken, fallthrough } => {
-                if (name == "S_CBRANCH_EXECZ") == (exec == 0) {
-                    taken
-                } else {
-                    fallthrough
-                }
+                let jump = match name {
+                    "S_CBRANCH_EXECZ" => exec == 0,
+                    "S_CBRANCH_EXECNZ" => exec != 0,
+                    "S_CBRANCH_SCC0" => !scc?,
+                    "S_CBRANCH_SCC1" => scc?,
+                    _ => return None,
+                };
+                if jump { taken } else { fallthrough }
             }
             _ => return None,
         };
