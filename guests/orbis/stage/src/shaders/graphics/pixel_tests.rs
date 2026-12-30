@@ -2285,6 +2285,36 @@ const DISCARD_DIAMOND: &[u32] = &[
 ];
 
 #[test]
+fn discard_diamond_rejects_arm_local_scc_after_join() {
+    let mut words = DISCARD_DIAMOND.to_vec();
+    words[1] = 0xbf840006;
+    words.insert(6, 0xbf068002);
+    words.splice(12..12, [0xbf840001, 0x7e080280]);
+    let err = discard_guarded_catalog(&words)
+        .err()
+        .expect("branch consumed arm-local SCC after load diamond");
+    assert!(err.contains("conditional scalar or coverage"), "{err}");
+    words.insert(12, 0xbf068102);
+    discard_guarded_catalog(&words).expect("uniform compare after join");
+}
+
+#[test]
+fn discard_diamond_requires_fresh_scc_for_select() {
+    for writes in [false, true] {
+        let mut words = DISCARD_DIAMOND.to_vec();
+        words.insert(11, 0x85860000);
+        if writes {
+            words[1] = 0xbf840006;
+            words.insert(6, 0xbf068002);
+        }
+        let err = discard_guarded_catalog(&words).err().unwrap();
+        assert!(err.contains("conditional scalar or coverage"), "{err}");
+        words.insert(11 + usize::from(writes), 0xbf068102);
+        discard_guarded_catalog(&words).expect("fresh SCC for select");
+    }
+}
+
+#[test]
 fn discard_diamond_freezes_complementary_guards() {
     let rows = discard_guarded_catalog(DISCARD_DIAMOND).expect("two uniform snapshot arms");
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();

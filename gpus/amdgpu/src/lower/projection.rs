@@ -577,6 +577,9 @@ fn prove_impl(
             "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
+                if conditional.is_some_and(|g| g.alternatives.contains_key(&k)) {
+                    state.scc = false;
+                }
                 edge(starts.binary_search(&target).ok()?, state)?;
                 if i.name() == "S_BRANCH" {
                     continue;
