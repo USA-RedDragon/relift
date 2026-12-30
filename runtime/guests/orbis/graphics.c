@@ -517,8 +517,13 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned ps = pair->pixel->requirements;
     unsigned multiplier = RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
     unsigned sample = RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER;
+    /** @brief GFX10.3 Z_ORDER=1 (Mesa d31140da gfx103.json, radv_shader_graphics.c:596) can only
+     * change test timing here: no depth/stencil operations, kill, shader side effects or mask export. */
+    bool shifted_mrt = pair->pixel_snapshot_images && (ps & RL_ORBIS_PS_ARITHMETIC) && (ps & RL_ORBIS_PS_MRT) &&
+                       rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
     bool early = !kill && p->written[RL_PM4_CONTEXT][0xA203 - p->profile->ranges[RL_PM4_CONTEXT].first] &&
-                 (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
+                 (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) &&
+                 (pair->pixel->color_format == 4 || shifted_mrt) &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     unsigned base = ps & ~RL_ORBIS_PS_MRT;
@@ -554,7 +559,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
             if (i && fields[i - 1].reg != reg)
                 issue(pair, vrs_stop);
         }
-        if (!written && (!known_single_sample_start(reg) || (reg == 0xA203 && shader))) {
+        if (!written && (!known_single_sample_start(reg) || (reg == 0xA203 && (shader || shifted_mrt)))) {
             if (!i || fields[i - 1].reg != reg)
                 issue(pair, "unwritten discard state");
             issue(pair, fields[i].name);
@@ -709,13 +714,14 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (ps->requirements & RL_ORBIS_PS_ARITHMETIC) {
         unsigned count = (ps->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         uint32_t channels = ps->param_channels[0];
+        bool shifted_mrt = rl_orbis_shifted_mrt(ps->ps_input_addr, ps->color_format);
         bool layered = ps->ps_input_addr == 0x302 && ps->color_format == 4 && record && record->load_count == 2 &&
                        samples && samples[0].dimension == 5 && samples[0].inline_sampler[0] == UINT32_MAX &&
                        samples[1].dimension == 1 && samples[1].inline_sampler[0] != UINT32_MAX &&
                        !samples[0].constant_sampler && !samples[1].constant_sampler &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
         if (!count || count > 8 || !images || discard || !param || !ps->pixel_load_count || !ps->pixel_loads ||
-            ps->wave_size != 64 || (!layered && ps->ps_input_addr != 2) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
+            ps->wave_size != 64 || (!layered && !shifted_mrt && ps->ps_input_addr != 2) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
             (count < 8 && (channels >> (4 * count)))) {
             issue(pair, "shifted sampler launch");
             return 0;
@@ -725,9 +731,14 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
                 issue(pair, "shifted sampler sparse parameters");
         uint32_t flags = RL_ORBIS_PS_ARITHMETIC | (count << 19) | (channels & 12 ? RL_ORBIS_PS_PARAM0_ZW : 0) |
                          (count > 1 ? RL_ORBIS_PS_PARAM1 : 0) | (count > 2 ? (count - 1) << 24 : 0);
+        if (shifted_mrt) {
+            flags |= RL_ORBIS_PS_MRT;
+            if (rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr)
+                issue(pair, "shifted MRT SPI_PS_INPUT_ENA");
+        }
         if (ps->requirements != (requirements | flags))
             issue(pair, "shifted sampler requirements");
-        return ps->requirements & ~image_bits;
+        return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT);
     }
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
         (!mrt && ps->color_format != (discard ? 9u : 4u)) ||
@@ -822,14 +833,16 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         }
         bool arithmetic = (ps & RL_ORBIS_PS_ARITHMETIC) != 0;
         if (arithmetic) {
-            if (snapshot && pair->pixel->ps_input_addr == 0x302)
-                position_raster(p, pair, primitive);
             const uint32_t allowed = RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DECLARED_PARAMS |
                                      RL_ORBIS_PS_LAST_EXTRA_PARAM | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 |
                                      RL_ORBIS_PS_PARAM0_ZW;
+            bool shifted_mrt = snapshot && (pair->pixel->requirements & RL_ORBIS_PS_MRT) &&
+                               rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
+            if (shifted_mrt || (snapshot && pair->pixel->ps_input_addr == 0x302))
+                position_raster(p, pair, primitive);
             if ((ps & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
                 !(ps & RL_ORBIS_PS_PERSP_PARAM0) || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
-                pair->pixel->color_format != 4) {
+                (!shifted_mrt && pair->pixel->color_format != 4)) {
                 issue(pair, "PS arithmetic requirements");
             } else {
                 single_sample_state(p, pair, false);

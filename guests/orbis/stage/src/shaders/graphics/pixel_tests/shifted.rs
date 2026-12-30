@@ -88,6 +88,84 @@ fn prefetched_shifted_image_table() {
     }
 }
 
+pub(super) fn shifted_buffer_mrt(targets: u32) -> Vec<u32> {
+    let xy = targets > 2;
+    let mut words = image_table(1);
+    words.drain(13..15);
+    words.splice(3..7, [0xf40c0401, 0xfa000000]);
+    words.insert(7, if xy { 0x5e0c0702 } else { 0x5e0c0502 });
+    words.splice(15..15, [0xf42c060a, 0xd4000000]);
+    words.truncate(24);
+    if xy {
+        for target in 0..targets {
+            let flags = (u32::from(target == 0) << 12) | (u32::from(target + 1 == targets) << 11);
+            words.extend([0xf800040f | flags | (target << 4), 0xffff0106]);
+        }
+    } else {
+        words.extend([0xf800140f, 0xffff0106, 0xf8000811, 8]);
+    }
+    words.push(0xbf810000);
+    words
+}
+
+#[test]
+fn shifted_buffer_position_targets() {
+    for (addr, format, n) in [(0x302, 0x44444, 5), (0x302, 0x444444, 6), (0x402, 0x14, 2)] {
+        let words = shifted_buffer_mrt(n);
+        let build =
+            |w: &[u32], ena| super::catalog_inputs(w, format, [ena, addr, 6, 0x2c0000, 1 << 24, 1]);
+        let rows = build(&words, addr).expect("shifted x8 position MRT");
+        let mut c = String::new();
+        rows.emit(&mut c).unwrap();
+        rows.emit_indirect(&mut c).unwrap();
+        assert!(c.contains(".version = 7, .load_count = 1"));
+        assert!(c.contains("{ 37, 8, 0, 5, 5, 0, 0, 0, true }"));
+        assert!(build(&words, 2).is_err());
+        for k in [7, 12, 17, 20, 24] {
+            let mut bad = words.clone();
+            bad[k] = 0xbf800000;
+            assert!(build(&bad, addr).is_err(), "{k}");
+        }
+    }
+}
+
+#[test]
+fn shifted_buffer_move() {
+    let build =
+        |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
+    let mut words = shifted_buffer_mrt(5);
+    words.insert(2, 0xbea40304);
+    words[3] = 0x8f6a8524;
+    build(&words).expect("shifted x8 user move");
+    words[2] = 0xbea40306;
+    assert!(build(&words).is_err());
+    words[2] = 0xbea40381;
+    assert!(build(&words).is_err());
+    words[3] = 0x8f6a8504;
+    build(&words).expect("shifted x8 constant move");
+    words[2] = 0xbea40304;
+    words.insert(8, 0xbe8e0380);
+    assert!(build(&words).is_err());
+}
+
+#[test]
+fn shifted_buffer_image_table() {
+    let build = |w: &[u32]| super::catalog_inputs(w, 4, [2, 2, 6, 0xc0000, 0, 2]);
+    let mut words = image_table(2);
+    words[3] = 0xf42c0600;
+    let rows = build(&words).expect("shifted x8 buffer snapshot");
+    let mut c = String::new();
+    rows.emit_indirect(&mut c).unwrap();
+    rows.emit(&mut c).unwrap();
+    assert!(c.contains(".version = 7, .load_count = 2"));
+    assert!(c.contains("{ 1, 8, 0, 5, 5, 0, 0, 0, true }"));
+    for (k, value) in [(3, 0xf42c0601), (3, 0xf42c0602), (4, 0xd4000002)] {
+        let mut bad = words.clone();
+        bad[k] = value;
+        assert!(build(&bad).is_err(), "{k}");
+    }
+}
+
 #[test]
 fn shifted_table_reciprocal() {
     let build = |w: &[u32]| super::catalog_inputs(w, 4, [2, 2, 6, 0xc0000, 0, 2]);

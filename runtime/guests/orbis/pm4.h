@@ -111,6 +111,11 @@ typedef struct rl_orbis_equation {
     unsigned source, destination, operation;
 } rl_orbis_equation;
 
+static inline bool rl_orbis_shifted_mrt(uint32_t inputs, uint32_t format)
+{
+    return (inputs == 0x302 && (format == 0x44444 || format == 0x444444)) || (inputs == 0x402 && format == 0x14);
+}
+
 /** @brief Dense MRT contracts proven by the build-time export checker. */
 static inline unsigned rl_orbis_color_count(uint32_t format)
 {

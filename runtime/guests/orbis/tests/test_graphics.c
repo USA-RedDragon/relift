@@ -1763,9 +1763,45 @@ TEST(orbis_graphics_exact_variants)
         CHECK(reason && strstr(reason, "ambiguous AOT shader: pixel") && !pair.pixel);
         set(p, 0xA1B8, 1u << 24);
     }
-    catalog[0] = saved_inline;
     program.graphics_count = 2;
     program.indirect_count = 1;
+    const rl_orbis_indirect snapshot_image = { .version = 7, .load_count = 1 };
+    program.indirect = &snapshot_image;
+    catalog[0] = shifted;
+    catalog[0].requirements |= RL_ORBIS_PS_MRT;
+    set(p, 0xA010, 0);
+    const uint32_t formats[] = { 0x44444, 0x444444, 0x14 };
+    for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
+        catalog[0].color_format = formats[i];
+        catalog[0].ps_input_addr = formats[i] == 0x14 ? 0x402 : 0x302;
+        set(p, 0xA1B3, catalog[0].ps_input_addr);
+        set(p, 0xA1B4, catalog[0].ps_input_addr);
+        set(p, 0xA1C5, formats[i]);
+        for (unsigned z = 0; z <= 0x10; z += 0x10) {
+            set(p, 0xA203, z);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            if (reason)
+                fprintf(stderr, "shifted MRT %#x order %#x: %s\n", formats[i], z, reason);
+            CHECK(!reason && pair.pixel == catalog);
+        }
+        p->written[RL_PM4_CONTEXT][0x203] = 0;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "unwritten") && strstr(reason, "DB_SHADER_CONTROL.Z_ORDER"));
+        for (unsigned j = 0; j < sizeof order / sizeof *order; j++) {
+            set(p, 0xA203, order[j].value);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            CHECK(reason && strstr(reason, order[j].field));
+        }
+        set(p, 0xA203, 0x10);
+        set(p, 0xA200, 2);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "DB_DEPTH_CONTROL.Z_ENABLE"));
+        set(p, 0xA200, 0);
+    }
+    set(p, 0xA1B3, 2);
+    set(p, 0xA1B4, 2);
+    set(p, 0xA1C5, 4);
+    catalog[0] = saved_inline;
     program.indirect = &inline_image;
     set(p, 0x2C0A, 0xC0000);
     set(p, 0x2C0B, 4);

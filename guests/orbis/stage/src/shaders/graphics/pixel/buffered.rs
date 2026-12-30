@@ -4,10 +4,12 @@ pub(crate) fn prove(
     p: &[Inst],
     users: u32,
     declared: u32,
+    inputs: u32,
+    colour: u32,
     level_zero: bool,
-    array_fetch: bool,
     inline: &mut Vec<[u32; 4]>,
 ) -> Result<[u32; 4], String> {
+    let array_fetch = inputs == 0x302 && colour == 4;
     let mut constants = [None; 108];
     let mut state = State {
         values: [Value::Undefined; 256],
@@ -16,8 +18,10 @@ pub(crate) fn prove(
         scalars: (1u128 << users) - 1,
         exported: false,
     };
-    if array_fetch {
+    if inputs == 0x302 {
         state.values[2..4].fill(Value::Ready);
+    } else if inputs == 0x402 {
+        state.values[2] = Value::Ready;
     }
     let mut saved = None;
     let mut whole = false;
@@ -58,6 +62,17 @@ pub(crate) fn prove(
             _ if state.exported => return Err("buffered operation after DONE".into()),
             "S_NOP" | "S_INST_PREFETCH" => (),
             "S_MOV_B32" if w == 0xbefc0300 | users && primitive_live => state.primitive = true,
+            "S_MOV_B32" if colour > 15 && dst < 106 => {
+                if !(source < users && state.scalar(source, false)
+                    || super::super::indirect::constant(i, source).is_some()
+                    || matches!(source, 240..=248))
+                {
+                    return Err("buffered scalar move source".into());
+                }
+                let mask = scalar_range(dst, 1)?;
+                state.scalars |= mask;
+                primitive_live &= dst != users;
+            }
             "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if level_zero => {
                 let constant = |s| {
                     super::super::indirect::constant(i, s).ok_or("level-zero sampler immediate")
@@ -205,13 +220,18 @@ pub(crate) fn prove(
                     Value::Ready
                 };
             }
-            "EXP" if restored && w == 0xf8001c0f => {
-                for r in &z.to_le_bytes()[..2] {
+            "EXP" if restored && colour > 15 && i.field("COMPR") == Some(0) => {
+                state.require(z & 255)?;
+                state.exported = i.field("DONE") == Some(1);
+            }
+            "EXP" if restored && (colour > 15 || w == 0xf8001c0f) => {
+                let pairs = if w & 15 == 3 { 1 } else { 2 };
+                for r in &z.to_le_bytes()[..pairs] {
                     if state.require(u32::from(*r))? != Value::Packed {
                         return Err("buffered packed output".into());
                     }
                 }
-                state.exported = true;
+                state.exported = i.field("DONE") == Some(1);
             }
             "V_CMP_LT_F32" | "V_CMP_LE_F32" if saved == Some(106) || pending & (3 << 106) != 0 => {
                 return Err("buffered compare aliases saved EXEC or pending VCC".into());

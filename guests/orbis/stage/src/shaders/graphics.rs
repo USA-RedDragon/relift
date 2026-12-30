@@ -1148,11 +1148,12 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ")
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16")
             && !program.iter().any(|i| i.name() == "S_WQM_B64");
+        let buffered = declared == 1 && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8");
         let shifted = (1..=8).contains(&declared)
             && users <= 32
             && program.iter().any(|i| i.name() == "S_LSHL_B32")
             && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX4")
-            && !program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8")
+            && !(buffered && colour == 4)
             && (!program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
                 || users > 4
                     && program
@@ -1181,22 +1182,25 @@ impl Catalog {
                 .filter(|i| i.name().starts_with("IMAGE_"))
                 .map(Inst::name)
                 .eq(["IMAGE_LOAD", "IMAGE_SAMPLE"]);
+        let shifted_mrt = shifted
+            && !level_zero
+            && matches!(
+                (inputs, colour),
+                (0x302, 0x44444 | 0x444444) | (0x402, 0x14)
+            )
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8");
         if !back_edges
             && persp
             && !flat
             && !quad_join
             && !discard
             && (sample.is_some() || level_zero)
-            && colour == 4
+            && (colour == 4 && (inputs == 2 || array_fetch) || shifted_mrt)
             && mode == 0xc0000
             && wave == 64
-            && (inputs == 2 || array_fetch)
             && ctx[&0x1b8] & !(1 << 24) == 0
             && (level_zero
-                || (array_fetch
-                    || shifted
-                    || declared == 1
-                        && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8"))
+                || (array_fetch || shifted || buffered)
                     && program.iter().any(|i| i.name() == "S_WQM_B64"))
         {
             let mut plan = if level_zero {
@@ -1204,18 +1208,35 @@ impl Catalog {
             } else {
                 snapshot::prove(&program, users)?
             };
+            let mask = if shifted_mrt {
+                if ena != inputs {
+                    return Err("shifted sampler SPI_PS_INPUT_ENA".into());
+                }
+                let end = program.len() - 1;
+                let first = program[..end]
+                    .iter()
+                    .position(|i| i.name() == "EXP")
+                    .unwrap_or(end);
+                Some(pixel::mrt_exports(&program[first..end], colour)?)
+            } else {
+                None
+            };
             let channels = pixel::buffered::prove(
                 &program,
                 users,
                 declared,
+                inputs,
+                colour,
                 level_zero,
-                array_fetch,
                 &mut plan.inline,
             )?;
             if level_zero && plan.inline.len() != plan.samples.len() {
                 return Err("level-zero sampler count".into());
             }
             let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
+            if shifted_mrt {
+                requirements |= 512;
+            }
             if shifted || level_zero || array_fetch {
                 requirements |= (1 << 30) | (declared << 19);
                 requirements |= dense_parameters(&channels, declared)
@@ -1243,6 +1264,9 @@ impl Catalog {
             };
             let spv = relift_gpu_amdgpu::lower::lower_pixel_snapshot(instructions, &o)
                 .map_err(|e| e.to_string())?;
+            if let Some(mask) = mask {
+                self.shader_masks.insert(code.clone(), mask);
+            }
             self.arithmetic_channels.insert(code.clone(), channels);
             let key = Variant {
                 stage: 1,
