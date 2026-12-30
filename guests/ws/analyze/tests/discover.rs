@@ -166,6 +166,18 @@ fn code_in_a_window_with_an_unknown_bank_goes_to_the_stop_report() {
     assert_eq!(r.count(&[UnresolvedKind::Bank]), 1, "{:?}", r.unresolved);
 }
 
+/// Store just the opcode of a far jump in RAM. The four operand bytes
+/// are unknown; the decoder's zero padding must not become a lifted target.
+#[test]
+fn a_partial_ram_instruction_never_becomes_a_dispatch_entry() {
+    let code = [
+        0xB8, 0x00, 0x00, 0x8E, 0xD8, 0xC6, 0x06, 0x00, 0x20, 0xEA, 0xEA, 0x00, 0x20, 0x00, 0x00,
+    ];
+    let r = run(&cart(2, &[(0, &code)]));
+    assert_eq!(r.count(&[UnresolvedKind::IramUnknown]), 1);
+    assert!(!r.instructions.keys().any(|loc| loc.pc == 0x2000));
+}
+
 #[test]
 fn a_zero_budget_counts_distinct_pending_interrupt_roots() {
     let rom = cart(2, &[(0, &[0xEB, 0xFE])]);

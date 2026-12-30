@@ -353,8 +353,12 @@ impl<'a> Driver<'a> {
             let loc = Loc {
                 pc: addr,
                 src: match src {
+                    CodeSrc::Iram { .. } if usize::from(len) > bytes.len() => {
+                        self.unresolved(Loc { pc: addr, src }, UnresolvedKind::IramUnknown);
+                        return;
+                    }
                     CodeSrc::Iram { .. } => CodeSrc::Iram {
-                        bytes: bytes[..usize::from(len).min(bytes.len())].to_vec(),
+                        bytes: bytes[..usize::from(len)].to_vec(),
                     },
                     o => o,
                 },
