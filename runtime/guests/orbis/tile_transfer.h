@@ -1,0 +1,29 @@
+/** @file tile_transfer.h
+ * @brief Ordered transfer between guest memory and a private linear surface.
+ */
+#ifndef RELIFT_ORBIS_TILE_TRANSFER_H
+#define RELIFT_ORBIS_TILE_TRANSFER_H
+
+#include "pm4.h"
+#include "surface_gfx10.h"
+#include "work_pool.h"
+
+typedef struct rl_orbis_tile_workers {
+    rl_work_pool *pool;
+    uint8_t *scratch;
+    bool initialized;
+} rl_orbis_tile_workers;
+
+typedef struct rl_orbis_tile_io {
+    bool (*read)(uint64_t, void *, size_t);
+    const char *(*publish)(uint64_t, const uint8_t *, const uint8_t *, size_t, bool);
+    rl_orbis_tile_workers *workers;
+    uint8_t *saved;
+    bool locked, reuse;
+} rl_orbis_tile_io;
+
+void rl_orbis_tile_workers_free(rl_orbis_tile_workers *workers);
+bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a, const rl_orbis_gfx10_layout *layout,
+                             uint8_t *before, const uint8_t *after, uint8_t *scratch);
+
+#endif

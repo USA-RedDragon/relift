@@ -10,6 +10,7 @@
 #include "graphics.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
+#include "tile_transfer.h"
 #include "vkdev.h"
 #include "vkg_types.h"
 #include <inttypes.h>
@@ -65,6 +66,7 @@ typedef struct resident_color {
 } resident_color;
 
 typedef struct rl_orbis_draw_spare {
+    rl_orbis_tile_workers workers;
     resident_color color;
     saved_pipeline *recent[PIPELINES];
     unsigned count;
@@ -469,6 +471,7 @@ static void drop_color(draw_spare *s)
 
 static void free_spare(draw_spare *s)
 {
+    rl_orbis_tile_workers_free(&s->workers);
     drop_color(s);
     while (s->count)
         drop_pipeline(s, s->recent[--s->count]);
@@ -1138,75 +1141,6 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     return !rl_vkdev_result(j->EndCommandBuffer(cmd));
 }
 
-static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_t *before,
-                           const uint8_t *after, uint8_t *tile, const rl_orbis_gfx10_layout *layout, bool locked, draw_job *job)
-{
-    uint8_t *tiles = job ? job->color.tiles : NULL;
-    const uint32_t size = 65536, bpp = a->bytes_per_pixel;
-    const size_t stride = (size_t)a->width * bpp;
-    uint8_t *next = tile + size;
-    for (uint32_t top = 0; top < a->height; top += layout->height) {
-        for (uint32_t left = 0; left < a->width; left += layout->width) {
-            uint64_t offset;
-            if (!rl_orbis_gfx10_address(layout, left, top, &offset))
-                return false;
-            uint64_t base = offset & ~UINT64_C(65535);
-            if (a->address > UINT64_MAX - base - (size - 1))
-                return false;
-            uint64_t addr = a->address + base;
-            uint32_t w = a->width - left < layout->width ? a->width - left : layout->width;
-            uint32_t h = a->height - top < layout->height ? a->height - top : layout->height;
-            uint8_t *saved = tiles;
-            if (tiles)
-                tiles += size;
-            if (!after) {
-                if (!p->read(addr, tile, size))
-                    return false;
-                if (saved) {
-                    if (job->image[0] && !memcmp(saved, tile, size))
-                        continue;
-                    job->loaded = false;
-                    memcpy(saved, tile, size);
-                }
-            } else {
-                uint32_t row = 0;
-                for (; row < h; row++) {
-                    size_t i = (size_t)(top + row) * stride + left * bpp;
-                    if (memcmp(before + i, after + i, w * bpp))
-                        break;
-                }
-                if (row == h)
-                    continue;
-                if (w != layout->width || h != layout->height) {
-                    if (saved)
-                        memcpy(next, saved, size);
-                    else
-                        memset(tile, 0, 2 * size);
-                }
-            }
-            size_t i = (size_t)top * stride + left * bpp;
-            if (!after) {
-                rl_orbis_gfx10_detile_64kb(layout, before + i, stride, tile, w, h, a->mode, bpp, (uint16_t)offset);
-            } else {
-                if (!saved)
-                    rl_orbis_gfx10_tile_64kb(layout, tile, before + i, stride, w, h, a->mode, bpp, (uint16_t)offset);
-                rl_orbis_gfx10_tile_64kb(layout, next, after + i, stride, w, h, a->mode, bpp, (uint16_t)offset);
-            }
-            if (after) {
-                const uint8_t *prior = saved ? saved : tile;
-                const char *reason = p->publish == rl_orbis_compute_publish
-                    ? rl_orbis_draw_publish(addr, prior, next, size, locked)
-                    : p->publish(addr, prior, next, size, locked);
-                if (reason)
-                    return false;
-                if (saved)
-                    memcpy(saved, next, size);
-            }
-        }
-    }
-    return true;
-}
-
 static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint32_t layers, uint8_t *out,
                                  uint32_t origin_x, uint32_t origin_y)
 {
@@ -1280,7 +1214,14 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                 if (count && count <= RESIDENT_LIMIT / 65536)
                     job->color.tiles = malloc((size_t)count * 65536);
             }
-            bool ok = ready && transfer_tiles(p, a, before, after, tile, &layout, guarded, job);
+            rl_orbis_tile_io io = {
+                .read = p->read, .publish = p->publish == rl_orbis_compute_publish ? rl_orbis_draw_publish : p->publish,
+                .workers = p->draw_spare ? &p->draw_spare->workers : NULL, .locked = guarded,
+                .saved = job ? job->color.tiles : NULL, .reuse = job && job->image[0]
+            };
+            bool ok = ready && rl_orbis_transfer_tiles(&io, a, &layout, before, after, tile);
+            if (job && !after && !io.reuse)
+                job->loaded = false;
             if (guarded && ready)
                 rl_orbis_compute_view_unlock();
             free(tile);
