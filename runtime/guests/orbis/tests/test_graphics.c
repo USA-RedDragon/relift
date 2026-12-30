@@ -1046,6 +1046,16 @@ TEST(orbis_graphics_exact_discard_runtime)
     if (reason)
         fprintf(stderr, "discard catalog: %s\n", reason);
     CHECK(!reason && pair.pixel == &rows[0]);
+    rows[1].requirements = RL_ORBIS_GS_PARAM0 | (2u << 8);
+    set(p, 0xA1C3, 4);
+    set(p, 0xA191, 1);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    if (reason)
+        fprintf(stderr, "no PS parameters with PARAM0 export: %s\n", reason);
+    CHECK(reason && strstr(reason, "mismatched PARAM0 stages") && strstr(reason, "SPI_PS_INPUT_CNTL_0.OFFSET"));
+    rows[1].requirements = 0;
+    set(p, 0xA1C3, 0);
+    set(p, 0xA191, 0);
     set(p, 0xA200, 6);
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     set(p, 0xA203, 0x50);
