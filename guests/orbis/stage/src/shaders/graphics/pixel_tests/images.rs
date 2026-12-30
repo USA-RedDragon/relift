@@ -9,6 +9,33 @@ pub(super) const CENTER: [u32; 21] = [
 ];
 
 #[test]
+fn sampled_ternary_clamp_amd() {
+    let mut code = [
+        &CENTER[..5],
+        &CENTER[6..8],
+        &[0x7e04_0280, 0x7e06_0280],
+        &CENTER[12..15],
+        &[
+            0xd554_8005, 0x0419_e904, 0x7e0c_0304, 0xd54b_8004, 0x041d_ed04, 0x0608_08f3,
+            0x060a_0af3,
+        ],
+        &CENTER[15..],
+    ]
+    .concat();
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [0x320, 0x320, 2, 0xc0000, 0, 0]);
+    let c = launch(&code).expect("clamp MAX3 and FMA before subtraction");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+    assert_eq!(c.arithmetic_channels[&key.code], [0; 4]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    capture(213, spv, &text);
+    code[16] ^= 16 << 18;
+    assert!(launch(&code).is_err());
+}
+
+#[test]
 fn sampled_launch_word_amd() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 8, 0xc0000, 0, 1]);
     let mut code = CENTER;
