@@ -1818,6 +1818,64 @@ fn ngg_mul_hi_words() {
 }
 
 #[test]
+fn ngg_entry_exec_exact_partial_triangle() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let words = prog(&[
+        sop1(4, EXEC_LO, int(-1)),
+        sop1(4, 24, EXEC_LO),
+        vop1(1, 7, 24),
+        vop1(1, 9, 242),
+        vec![
+            0x9390_ff03,
+            0x80008,
+            0x8713_ff03,
+            255,
+            0x8f11_8c10,
+            0x887c_1311,
+            0xbf90_0009,
+            0x8192_10c0,
+            0x90fe_12c1,
+            0xf800_0941,
+            0,
+            0x8195_13c0,
+            0x90fe_15c1,
+        ],
+        vop1(5, 6, v(5)),
+        vop1(5, 10, v(7)),
+        exp(12, 15, true, false, [6, 10, 6, 9]),
+        exp(32, 15, false, false, [10, 6, 9, 10]),
+    ]);
+    let o = Options::graphics(Stage::Geometry, 0, 0);
+    let lower = |w: &[u32]| Isa::Ps5.lower(&Isa::Ps5.decode_all(w).unwrap(), &o);
+    let spv = lower(&words).unwrap();
+    spirv_val(&spv);
+    for index in 0..3 {
+        let inv = Invocation {
+            abi: [0; ABI_WORDS as usize],
+            mem: vec![0; 4],
+            inputs: vec![(builtin(1, 42), vec![index]), (builtin(1, 43), vec![0])],
+            outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4)],
+        };
+        let r = execute_module(&spv, &o, &inv, [0; 3], 0);
+        let x = f(index as f32);
+        assert_eq!(r.outputs[0], [x, f(-1.0), x, ONE]);
+        assert_eq!(r.outputs[1], [f(-1.0), x, ONE, f(-1.0)]);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+    }
+    for (at, bad) in [
+        (0, sop1(4, EXEC_LO, int(1))),
+        (1, sop1(4, 24, 26)),
+        (2, vop1(1, 7, 25)),
+        (2, vop1(1, 0, EXEC_LO)),
+        (2, vop1(5, 7, v(5))),
+    ] {
+        let mut changed = words.clone();
+        changed[at] = bad[0];
+        assert!(lower(&changed).is_err());
+    }
+}
+
+#[test]
 fn single_wave_ngg_passthrough() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let words = prog(&[

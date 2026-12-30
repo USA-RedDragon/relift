@@ -385,6 +385,22 @@ const NGG: [u32; 14] = [
     0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
 ];
 
+#[test]
+fn ngg_entry_exec_preserves_key() {
+    let mut code = vec![0xbefe04c1, 0x7e0e027e];
+    code.extend(NGG);
+    code.extend([
+        0x7e140b07, 0x7e1802f2, 0xf80008cf, 0x0c0a0c0a, 0xf800020f, 0x0a0c0a0c, 0xbf810000,
+    ]);
+    let catalog = ngg_catalog(&code, 0, 0).expect("full NGG entry mask");
+    assert!(!catalog.entries.is_empty());
+    assert!(catalog.entries.keys().all(|key| key.code == code));
+    for word in [0xbefe0481, 0xbefe0480, 0xbefe0418] {
+        code[0] = word;
+        assert!(ngg_catalog(&code, 0, 0).is_err());
+    }
+}
+
 fn debug_ngg() -> Vec<u32> {
     let mut p = NGG.to_vec();
     p.extend([

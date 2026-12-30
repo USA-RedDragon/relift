@@ -25,6 +25,8 @@ pub use raw::RawWindow;
 enum Value {
     #[default]
     Unknown,
+    FullLow,
+    Opaque,
     Merged,
     Vertices,
     Primitives,
@@ -37,6 +39,7 @@ enum Value {
 #[derive(Default)]
 struct Wave {
     scalar: Vec<Value>,
+    full: bool,
     allocated: bool,
     primitive: bool,
     vertices: bool,
@@ -45,6 +48,36 @@ struct Wave {
 }
 
 impl Wave {
+    fn entry_copy(&mut self, i: &Inst, users: u32) -> Res<()> {
+        let word = i.raw[0];
+        let dst = (word >> 16 & 127) as usize;
+        let src = (word & 255) as usize;
+        let width = if i.name() == "S_MOV_B64" { 2 } else { 1 };
+        if width == 2 && dst == 126 && src == 193 && !self.allocated {
+            self.full = true;
+            self.scalar[126] = Value::FullLow;
+            self.scalar[127] = Value::Opaque;
+            return Ok(());
+        }
+        if !self.full
+            || dst + width > 106
+            || !dst.is_multiple_of(width)
+            || !src.is_multiple_of(width)
+            || src + width > 128
+        {
+            return unsupported(i, "NGG entry mask or scalar copy");
+        }
+        for k in 0..width {
+            let v = self.scalar[src + k];
+            self.scalar[dst + k] = match v {
+                Value::Unknown if (8..8 + users as usize).contains(&(src + k)) => Value::Opaque,
+                Value::Unknown => return unsupported(i, "NGG undefined entry scalar"),
+                _ => v,
+            };
+        }
+        Ok(())
+    }
+
     fn scalar(&mut self, i: &Inst) -> Res<()> {
         use Value::*;
         let word = i.raw[0];
@@ -68,6 +101,7 @@ impl Wave {
             "S_SUB_I32" if a == 192 && y == Vertices => VertexShift,
             "S_SUB_I32" if a == 192 && y == Primitives => PrimitiveShift,
             "S_LSHR_B64" if dst == 126 && a == 193 && self.allocated => {
+                self.full = false;
                 match (self.primitive, self.vertices, y) {
                     (false, false, PrimitiveShift) => self.primitive = true,
                     (true, false, VertexShift) => self.vertices = true,
@@ -519,6 +553,24 @@ pub(super) fn lower(
                     predicate(i, &mut defined)?;
                 }
                 vertex.push(*i);
+            }
+            "S_MOV_B64" | "S_MOV_B32" if !wave.primitive => wave.entry_copy(i, users)?,
+            "V_MOV_B32" if wave.full && i.words() == 1 && o.user_sgprs == 0 => {
+                let word = i.raw[0];
+                let dst = (word >> 17 & 255) as usize;
+                let src = (word & 511) as usize;
+                if matches!(dst, 0 | 5 | 8) {
+                    return unsupported(i, "NGG full EXEC writes launch input");
+                }
+                let projected_move = if wave.scalar.get(src) == Some(&Value::FullLow) {
+                    Isa::Ps5
+                        .decode(&[(word & !511) | 193])
+                        .expect("inline negative one")
+                } else {
+                    *i
+                };
+                vector(&projected_move, &mut defined, false)?;
+                vertex.push(projected_move);
             }
             name if name.starts_with("S_") && !wave.vertices && i.raw[0] >> 30 == 2 => {
                 wave.scalar(i)?

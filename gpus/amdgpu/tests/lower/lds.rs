@@ -236,6 +236,51 @@ fn run_spv(spv: &[u32], o: &Options) -> relift_gpu_spvi::group::Done {
     .unwrap()
 }
 #[test]
+fn ngg_entry_exec_partial_wave_reference() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    for width in [32, 64] {
+        let mut o = Options::compute_wave(2, [width, 1, 1], 0, 0);
+        o.wave64 = width == 64;
+        for full in [true, false] {
+            let p = prog(&[
+                vop2(26, 1, int(2), 0),
+                vop1(1, 7, int(13)),
+                sop1(4, EXEC_LO, int(7)),
+                if full {
+                    sop1(4, EXEC_LO, int(-1))
+                } else {
+                    sopp(0, 0)
+                },
+                sop1(4, 24, EXEC_LO),
+                vop1(1, 7, 24),
+                sop1(4, EXEC_LO, int(-1)),
+                vop1(5, 10, v(7)),
+                global(28, 0, 1, 10, 0, 0),
+                sopp(12, 0),
+            ]);
+            let spv = Isa::Ps5
+                .lower(&Isa::Ps5.decode_all(&p).unwrap(), &o)
+                .unwrap();
+            let mut done = run_spv(&spv, &o);
+            assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+            for lane in 0..u64::from(width) {
+                let value = if full {
+                    -1.0_f32
+                } else if lane < 3 {
+                    7.0
+                } else {
+                    13.0
+                };
+                assert_eq!(
+                    done.mem.read(0x100000 + 4 * lane, 4),
+                    u64::from(value.to_bits())
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn ps5_wave64_lds_atomics_respect_exec_and_return_pre_op_values() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let mut o = Options::compute_wave(2, [64, 1, 1], 0, 0);
