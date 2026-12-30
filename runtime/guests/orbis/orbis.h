@@ -307,7 +307,7 @@ typedef struct rl_orbis_descriptor_path {
     uint32_t offset_kind, offset_user, offset_mask, offset_right, offset_left;
 } rl_orbis_descriptor_path;
 
-enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024 };
+enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024, RL_ORBIS_STRUCTURED_IMAGES = 32 };
 
 typedef struct rl_orbis_sample {
     uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped;

@@ -2407,7 +2407,7 @@ impl Catalog {
                     options.wave64 = true;
                     options.dx10_clamp = pixel_key(sh[&10], flags).1;
                     options.color_format = colour;
-                    let plan = snapshot::prove(&program, users)?;
+                    let plan = snapshot::prove_frozen(&program, users)?;
                     let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
                     structured = Some(
                         relift_gpu_amdgpu::lower::lower_pixel_frozen(&code, &options, &loads)

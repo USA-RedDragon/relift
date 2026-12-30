@@ -208,6 +208,14 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     t.projected_masks = true;
     t.combined_sampler = sampled;
     t.planes = sampled;
+    if let Route::Frozen(loads) | Route::Images(loads, _) = route
+        && let Some(last) = loads.last()
+    {
+        let words = last.offset + last.words;
+        if words > t.shadow_words || matches!(route, Route::Images(_, samples) if samples.len() > 4) {
+            t.shadow_words = words;
+        }
+    }
     t.snapshot_rcp = sampled;
     t.pixel_sqrt = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_SQRT_F32");
     t.pixel_rsq = sampled && graph.nodes.iter().any(|n| n.inst.name() == "V_RSQ_F32");

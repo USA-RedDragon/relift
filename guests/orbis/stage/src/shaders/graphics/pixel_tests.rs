@@ -10,6 +10,7 @@ mod ordinary_mixed;
 mod sampled_inputs;
 mod position_quad;
 mod shifted;
+mod slots;
 mod snapshot_limits;
 
 #[test]

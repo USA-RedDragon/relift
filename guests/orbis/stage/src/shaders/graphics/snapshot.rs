@@ -2,7 +2,7 @@ use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;
 use relift_gpu_amdgpu::lower::{
     BallotCompare, BallotInput, DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS,
-    pixel_discard_snapshot_guard,
+    MAX_STRUCTURED_IMAGES, pixel_discard_snapshot_guard,
 };
 use std::fmt::{self, Write};
 
@@ -258,6 +258,14 @@ pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<
         return Err("pixel discard branch-dependent snapshot read".into());
     }
     prove_impl(&program[..end], users, Some(wide), None, false, None, false)
+}
+
+pub(super) fn prove_frozen(program: &[Inst], users: u32) -> Result<Plan, String> {
+    let plan = prove_images(program, users)?;
+    if !plan.samples.is_empty() {
+        return Err("structured scalar snapshot with images".into());
+    }
+    Ok(plan)
 }
 
 pub(super) fn prove_images(program: &[Inst], users: u32) -> Result<Plan, String> {
@@ -605,7 +613,10 @@ fn prove_impl(
                 if discard && cursor + words > MAX_SNAPSHOT_WORDS {
                     return Err("pixel discard snapshot word limit".into());
                 }
-                if (!discard && cursor + words > 128)
+                if images && cursor + words > MAX_SNAPSHOT_WORDS {
+                    return Err("structured snapshot word limit".into());
+                }
+                if (!discard && !images && cursor + words > 128)
                     || size > 4
                     || w & !0x1fff != op | (size << 18)
                     || z & 0x01f00003 != 0
@@ -743,7 +754,12 @@ fn prove_impl(
                     }
                 }
                 plan.guarded_slots.push(guarded);
-                if image <= 32 || (!discard && (plan.samples.len() >= 4 || guard.source != 0)) {
+                if images && plan.samples.len() == MAX_STRUCTURED_IMAGES {
+                    return Err("structured snapshot image limit".into());
+                }
+                if image <= 32
+                    || (!discard && (!images && plan.samples.len() >= 4 || guard.source != 0))
+                {
                     return Err("pixel snapshot sample control".into());
                 }
                 plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");

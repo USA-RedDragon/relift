@@ -40,7 +40,10 @@ pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad]) -> Res<Vec<Option<u32>>>
             offset,
             guarded: site < guard_end,
         };
-        if loads.get(ordinal) != Some(&expected) || offset + words > 128 || dst + words > 106 {
+        if offset + words > crate::lower::MAX_SNAPSHOT_WORDS {
+            return Err(stop("structured snapshot word limit"));
+        }
+        if loads.get(ordinal) != Some(&expected) || dst + words > 106 {
             return Err(stop("frozen scalar site or span"));
         }
         slots[site] = Some(offset);

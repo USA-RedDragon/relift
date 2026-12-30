@@ -85,7 +85,10 @@ pub(super) fn prove(
     let [Step { guard: None, body: Body::Nodes(nodes), tail: Tail::End }] = plan.root.as_slice() else {
         return Err(stop("image requires unguarded straight-line schedule"));
     };
-    if !nodes.iter().copied().eq(0..graph.nodes.len()) || !(1..=4).contains(&images.len()) {
+    if images.len() > crate::lower::MAX_STRUCTURED_IMAGES {
+        return Err(stop("structured snapshot image limit"));
+    }
+    if !nodes.iter().copied().eq(0..graph.nodes.len()) || images.is_empty() {
         return Err(stop("image schedule or binding count"));
     }
     let mut ready: [Option<Ready<'_>>; 256] = [None; 256];
