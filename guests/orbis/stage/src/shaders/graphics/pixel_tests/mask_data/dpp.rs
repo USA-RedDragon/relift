@@ -24,6 +24,27 @@ fn sampled_dpp_quad_requires_device_support() {
 }
 
 #[test]
+fn sampled_dpp_reentered_cohort_requires_all_helper_inputs() {
+    let restore = 0xbefe_041e;
+    let expand = 0xbefe_0a7e;
+    let mov = 0x7e08_02fa;
+    let map = 0xff08_b104;
+    let expected = sample(&[mov, map], true).unwrap();
+    let reentered = sample(&[restore, expand, mov, map], true).expect("DPP after full re-expansion");
+    assert_eq!(reentered, expected);
+    for (clobber, alu, control) in [
+        (0x7e08_0280, mov, map),
+        (0x7e0a_0280, 0x0808_0afa, map),
+        (0x7e08_0280, 0x5608_0afa, 0xff08_b106),
+    ] {
+        let reason = sample(&[restore, clobber, expand, alu, control], true).unwrap_err();
+        assert!(reason.contains("DPP undefined helpers"), "{reason}");
+    }
+    let reason = sample(&[restore, mov, map, expand], true).unwrap_err();
+    assert!(reason.contains("DPP requires full WQM"), "{reason}");
+}
+
+#[test]
 fn sampled_dpp_near_misses() {
     for (word, control, refusal) in [
         (0x7e08_02fa, 0xff09_0104, "row shift"),

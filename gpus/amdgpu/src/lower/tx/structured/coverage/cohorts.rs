@@ -41,7 +41,14 @@ impl State {
                 return Ok(true);
             }
         }
-        if name.starts_with("V_CMPX") || name.contains("LANE") || i.encoding().name.contains("DPP")
+        if super::super::dpp::present(i) {
+            if self.whole & (1 << EXEC_LO) == 0 {
+                return Err(stop("DPP requires full WQM"));
+            }
+            super::super::dpp::effect(i, width)?;
+            return Ok(false);
+        }
+        if name.starts_with("V_CMPX") || name.contains("LANE")
             || name.starts_with("S_QUADMASK") || name.contains("SAVEEXEC")
         {
             return Err(stop("cohort lane effect"));

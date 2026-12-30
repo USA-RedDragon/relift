@@ -285,7 +285,11 @@ impl<'g> Coverage<'g> {
     /// The caller supplies every current vector input, after wait and component checks.
     pub(super) fn writer(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
         let token = self.ready(site, inputs)?;
-        let name = self.graph.nodes[site].inst.name();
+        let i = &self.graph.nodes[site].inst;
+        if super::dpp::present(i) && !token.helpers {
+            return Err(stop("DPP undefined helpers"));
+        }
+        let name = i.name();
         if !name.starts_with("V_") || name.starts_with("V_CMP") {
             return Err(stop("coverage expected helper writer"));
         }
