@@ -933,7 +933,23 @@ impl Run<'_> {
         self.work.clear();
     }
 
+    /// A successor in a different copy is a checked entry, not part of this body.
     fn succ(&mut self, from: Loc, to: Loc, st: State) {
+        if let Some(copy) = self.entry.copy {
+            if to.copy != Some(copy) {
+                self.tail(from, to, &st);
+                return;
+            }
+            if !self.env.image.holds(copy, to.addr)
+                && let Ok(targets) = locs(self.env.image, from, to.addr, to.thumb)
+                && !targets.is_empty()
+            {
+                for target in targets {
+                    self.tail(from, target, &st);
+                }
+                return;
+            }
+        }
         if to != self.fall_loc(from) {
             self.out.branches.insert((from, to));
         }
