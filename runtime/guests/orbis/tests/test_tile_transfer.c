@@ -119,6 +119,50 @@ static const char *snapshot_publish(uint64_t address, const uint8_t *prior, cons
     return NULL;
 }
 
+TEST(pm4_gfx10_clipped_snapshot)
+{
+    enum { W = 9 * 128 - 3, H = 5 * 128 - 9, N = W * H * 4 };
+    uint8_t *data = malloc(3 * STORAGE);
+    CHECK(data);
+    rl_work_pool *pool = rl_work_pool_create();
+    for (unsigned threaded = 0; threaded < 2; threaded++) {
+        uint8_t *before = data, *after = data + STORAGE, *expected = after + STORAGE;
+        memset(data, 0x52, 3 * STORAGE);
+        rl_orbis_tile_changes changes = { .valid = true };
+        changes.rows[0] = 1;
+        changes.rows[4] = 256;
+        after[0] ^= 1;
+        after[N - 1] ^= 1;
+        const unsigned areas[][4] = {
+            { 128, 128, 256, 256 }, { 256, 0, W, H }, { 0, 0, 256, 128 }, { 0, 0, 128, 128 }, { 0, 0, W, 256 }
+        };
+        for (unsigned i = 0; i < sizeof areas / sizeof *areas; i++) {
+            const unsigned *r = areas[i];
+            for (unsigned y = r[1]; y < r[3]; y++) {
+                size_t offset = 4 * (y * W + r[0]);
+                memcpy(after + offset, before + offset, 4 * (r[2] - r[0]));
+            }
+            unsigned last = 4 * ((r[3] - 1) * W + r[2]) - 1;
+            if (i != 2) {
+                after[last] ^= 1;
+                expected[last] ^= 1;
+            }
+            rl_orbis_finish_clip(threaded ? pool : NULL, W, H, before, after, &changes, r[0], r[1], r[2], r[3]);
+            CHECK(!memcmp(after, expected, STORAGE));
+            CHECK(changes.valid);
+            for (unsigned row = 0; row < 5; row++) {
+                uint64_t bits = i != 2 && row == (r[3] - 1) / 128 ? UINT64_C(1) << ((r[2] - 1) / 128) : 0;
+                CHECK_EQ(changes.rows[row], bits);
+            }
+            uint8_t *swap = before;
+            before = after;
+            after = swap;
+        }
+    }
+    rl_work_pool_free(pool);
+    free(data);
+}
+
 TEST(pm4_gfx10_snapshot_changes)
 {
     enum { WIDTH = 9 * 128 - 3, HEIGHT = 5 * 128 - 9, VISIBLE = WIDTH * HEIGHT * 4 };

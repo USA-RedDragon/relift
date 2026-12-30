@@ -1453,7 +1453,6 @@ static void snapshot(draw_job *j, const rl_orbis_depth *z)
             continue;
         }
         t->color.changes.record = false;
-        t->color.changes.valid = false;
         if (i == j->colors && t->loaded && !z->write && !z->stencil_write) {
             uint8_t *swap = t->after;
             t->after = t->before;
@@ -1462,11 +1461,25 @@ static void snapshot(draw_job *j, const rl_orbis_depth *z)
             rl_bulk_copy(t->after, src, t->bytes);
         } else {
             VkRect2D prev = t->color.damage;
-            if (prev.offset.x != area.offset.x || prev.offset.y != area.offset.y ||
-                prev.extent.width != area.extent.width || prev.extent.height != area.extent.height)
+            const rl_orbis_color_info *info = t->color.info;
+            bool classify = !j->resolved && t->color.tiles && info && info->host_bytes == 4 &&
+                info->tile_width == 128 && info->tile_height == 128 && a->mode == RL_ORBIS_64KB_R_X &&
+                a->bytes_per_pixel == 4 && a->width <= 8192 && a->height <= 8192;
+            if ((!classify || !t->color.changes.valid) &&
+                (prev.offset.x != area.offset.x || prev.offset.y != area.offset.y ||
+                 prev.extent.width != area.extent.width || prev.extent.height != area.extent.height))
                 copy_area(t->after, t->before, a, prev);
             copy_area(t->after, src, a, area);
+            if (classify) {
+                unsigned x = area.offset.x, y = area.offset.y;
+                rl_orbis_finish_clip(j->spare ? j->spare->workers.pool : NULL, a->width, a->height,
+                                     t->before, t->after, &t->color.changes, x, y,
+                                     x + area.extent.width, y + area.extent.height);
+                t->color.damage = area;
+                continue;
+            }
         }
+        t->color.changes.valid = false;
         t->color.damage = area;
     }
 }

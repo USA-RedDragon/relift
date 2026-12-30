@@ -27,6 +27,13 @@ typedef struct rl_orbis_tile_changes {
 bool rl_orbis_snapshot_tiles(rl_work_pool *pool, const rl_orbis_attachment *a, const uint8_t *before,
                              uint8_t *after, const uint8_t *mapped, rl_orbis_tile_changes *changes);
 
+/** @brief Finish a tile-aligned 32-bit R_X overlay, at most 64 by 64 tiles.
+ * Outside the overlay the swapped pair must either have a valid difference
+ * mask or have already been repaired. Bounds are exclusive at right and bottom. */
+void rl_orbis_finish_clip(rl_work_pool *pool, unsigned width, unsigned height, const uint8_t *before,
+                          uint8_t *after, rl_orbis_tile_changes *changes, unsigned left, unsigned top,
+                          unsigned right, unsigned bottom);
+
 typedef struct rl_orbis_tile_io {
     /** @brief Optional private witness paired with these exact saved tiles.
      * Only for isolated, ordered AGC transfers. Discard on any failure. */

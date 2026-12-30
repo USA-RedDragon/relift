@@ -84,6 +84,50 @@ bool rl_orbis_snapshot_tiles(rl_work_pool *pool, const rl_orbis_attachment *a, c
     return true;
 }
 
+typedef struct clip_batch {
+    const uint8_t *before;
+    uint8_t *after;
+    rl_orbis_tile_changes *changes;
+    unsigned width, height, left, top, right, bottom;
+} clip_batch;
+
+/** @brief The overlay replaced complete visible tiles. Elsewhere a set bit
+ * still refers to the swapped images, so restore that tile before clearing it. */
+static void finish_band(void *context, unsigned band)
+{
+    clip_batch *b = context;
+    unsigned y = band * 128, end = y + 128 < b->height ? y + 128 : b->height;
+    uint64_t stale = b->changes->valid ? b->changes->rows[band] : 0;
+    uint64_t changed = 0;
+    size_t stride = b->width * 4;
+    for (unsigned x = 0; x < b->width; x += 128) {
+        uint64_t bit = UINT64_C(1) << (x / 128);
+        size_t offset = y * stride + x * 4;
+        size_t n = b->width - x < 128 ? (b->width - x) * 4 : 512;
+        if (y >= b->top && y < b->bottom && x >= b->left && x < b->right) {
+            for (unsigned row = y; row < end; row++, offset += stride) {
+                if (memcmp(b->before + offset, b->after + offset, n)) {
+                    changed |= bit;
+                    break;
+                }
+            }
+        } else if (stale & bit) {
+            for (unsigned row = y; row < end; row++, offset += stride)
+                memcpy(b->after + offset, b->before + offset, n);
+        }
+    }
+    b->changes->rows[band] = changed;
+}
+
+void rl_orbis_finish_clip(rl_work_pool *pool, unsigned width, unsigned height, const uint8_t *before,
+                          uint8_t *after, rl_orbis_tile_changes *changes, unsigned left, unsigned top,
+                          unsigned right, unsigned bottom)
+{
+    clip_batch b = { before, after, changes, width, height, left, top, right, bottom };
+    rl_work_pool_run(pool, (height + 127) / 128, finish_band, &b);
+    changes->valid = true;
+}
+
 typedef struct tile_task {
     uint64_t address;
     uint8_t *tile, *saved;

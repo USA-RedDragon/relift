@@ -71,7 +71,8 @@ TEST(pm4_gfx10_color_area)
     static const unsigned cases[][4] = {
         { 7, 128, 0, 128 }, { 128, 129, 128, 128 }, { 255, 257, 128, 256 }, { 127, 129, 0, 256 },
         { 256, 384, 256, 128 }, { 7, 9, 0, 128 }, { 256, 265, 0, 384 }, { 128, 136, 128, 128 },
-        { 0, 384, 0, 384 }, { 256, 257, 256, 128 }, { 7, 9, 0, 128 }
+        { 0, 384, 0, 384 }, { 256, 257, 256, 128 }, { 7, 9, 0, 128 },
+        { 127, 129, 0, 256 }, { 255, 257, 128, 256 }, { 128, 129, 128, 128 }, { 0, 384, 0, 384 }
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         d.raster.left = cases[i][0];
@@ -79,6 +80,8 @@ TEST(pm4_gfx10_color_area)
         d.raster.top = 7;
         d.raster.bottom = 9;
         d.color[0].blend = i == 3;
+        if (i == 12)
+            expected[0] = tiles[0] = 0x51efbecd;
         if (i == 5)
             expected[32768] = tiles[32768] = 0xabcdef01;
         if (i == 6)
@@ -103,6 +106,6 @@ TEST(pm4_gfx10_color_area)
         CHECK_EQ(area_copy.bufferRowLength, 384);
         CHECK_EQ(area_copy.imageExtent.height, 128);
     }
-    CHECK_EQ(target_uploads, 3);
+    CHECK_EQ(target_uploads, 4);
     rl_orbis_pm4_free(p);
 }
