@@ -2391,18 +2391,17 @@ impl Catalog {
                     Ok(4)
                 })
                 .or_else(|reason| {
+                    let launch = (inputs, ena, ctx[&0x1b8]);
                     if !scalar_reads
-                        || inputs != 0
-                        || ena != 0
+                        || !matches!(launch, (0, 0, 0) | (2, 2, 0x1000000))
                         || colour != 4
                         || mode != 0xc0000
                         || ctx[&0x1b6] != 0
-                        || ctx[&0x1b8] != 0
                     {
                         return Err(reason);
                     }
                     let flags = 4 | 8192;
-                    let mut options = Options::graphics(Stage::Pixel, users, inputs);
+                    let mut options = Options::graphics(Stage::Pixel, users, 0);
                     options.float_mode = 0xc0;
                     options.ieee = false;
                     options.wave64 = true;

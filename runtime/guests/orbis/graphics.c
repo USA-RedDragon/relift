@@ -985,16 +985,20 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "shifted sampler requirements");
         return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT);
     }
+    /** @brief Mesa gfx103.json: PERSP_CENTER_ENA supplies unused I/J;
+     * FRONT_FACE_ALL_BITS cannot affect a shader without a face input. */
+    bool dead_center = !param && !images && !discard && ps->ps_input_addr == 2 &&
+                       rl_orbis_pm4_reg(p, 0xA1B3) == 2 && rl_orbis_pm4_reg(p, 0xA1B8) == (1u << 24);
     bool single_color = center && ((ps->color_format == 1 && ps->shader_mask == 1) ||
                                    (ps->color_format == 4 && (ps->shader_mask == 3 || ps->shader_mask == 15)));
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
         (!mrt && !single_color && ps->color_format != (discard ? 9u : 4u)) ||
         (center ? (ps->ps_input_addr & ~0x1c00u) != 0x2302u || !(params & RL_ORBIS_PS_DECLARED_PARAMS) ||
                   rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr :
-                  ps->ps_input_addr != (param ? 2u : 0u) && !(position_query && ps->ps_input_addr == 0x100)) ||
+                  ps->ps_input_addr != (param || dead_center ? 2u : 0u) && !(position_query && ps->ps_input_addr == 0x100)) ||
         (!discard && ps->wave_size != 64) || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
         (!center && (ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3])) ||
-        (rl_orbis_pm4_reg(p, 0xA1B8) & ~(discard ? 1u << 24 : 0)) ||
+        (rl_orbis_pm4_reg(p, 0xA1B8) & ~(discard || dead_center ? 1u << 24 : 0)) ||
         (!param && (rl_orbis_pm4_reg(p, 0xA1B6) & ~(discard ? 0x8000u : 0))))
         issue(pair, "PS snapshot launch requirements");
     if (param)

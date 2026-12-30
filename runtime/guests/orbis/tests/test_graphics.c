@@ -1219,6 +1219,42 @@ TEST(orbis_graphics_exact_discard_runtime)
     if (reason)
         fprintf(stderr, "discard catalog: %s\n", reason);
     CHECK(!reason && pair.pixel == &rows[0]);
+    const rl_orbis_graphics saved = rows[0];
+    const rl_orbis_pixel_load frozen = { .root = 1, .words = 2 };
+    rows[0].requirements = RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_DX10_CLAMP;
+    rows[0].pixel_loads = &frozen;
+    rows[0].pixel_load_count = 1;
+    rows[0].user_sgprs = 2;
+    rows[0].dx10_clamp_key = 1;
+    rows[0].ps_input_addr = 2;
+    rows[0].color_format = 4;
+    set(p, 0x2C0B, 4);
+    set(p, 0xA203, 0);
+    set(p, 0xA1C5, 4);
+    set(p, 0xA1B3, 2);
+    set(p, 0xA1B4, 2);
+    set(p, 0xA1B8, 1u << 24);
+    CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.pixel == rows);
+    const struct { unsigned reg, value; } bad[] = {
+        { 0xA1B3, 0 }, { 0xA1B4, 0 }, { 0xA1B8, 0 }, { 0xA1B8, 1 }, { 0xA1B6, 1 }, { 0xA1B6, 0x8000 },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        uint32_t before = rl_orbis_pm4_reg(p, bad[i].reg);
+        set(p, bad[i].reg, bad[i].value);
+        CHECK(rl_orbis_graphics_select(&program, p, &pair) && !pair.pixel);
+        set(p, bad[i].reg, before);
+    }
+    rows[0].ps_input_addr = 0x302;
+    set(p, 0xA1B3, 0x302);
+    set(p, 0xA1B4, 0x302);
+    CHECK(rl_orbis_graphics_select(&program, p, &pair));
+    rows[0] = saved;
+    set(p, 0x2C0B, 0);
+    set(p, 0xA203, 0x40);
+    set(p, 0xA1C5, 9);
+    set(p, 0xA1B3, 0);
+    set(p, 0xA1B4, 0);
+    set(p, 0xA1B8, 0);
     rows[1].requirements = RL_ORBIS_GS_PARAM0 | (2u << 8);
     set(p, 0xA1C3, 4);
     set(p, 0xA191, 1);

@@ -58,6 +58,27 @@ fn frozen_scalar_cannot_reuse_clobbered_pointer() {
 }
 
 #[test]
+fn frozen_scalar_dead_center() {
+    let fields = [2, 2, 2, 0xc0000, 1 << 24, 0];
+    let rows = catalog_inputs(&CHAIN, 4, fields).expect("dead center snapshot");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!((key.inputs, key.wave, key.requirements), (2, 64, 8192 | 4));
+    let empty = launch(&CHAIN).unwrap();
+    assert_eq!(spv, &empty.entries.first_key_value().unwrap().1.1);
+    let mut live = CHAIN;
+    live[7] = 0x00000300;
+    assert!(catalog_inputs(&live, 4, fields).is_err());
+    for (index, value) in [(0, 0), (1, 0), (4, 0), (4, 1), (5, 1), (5, 0x8000)] {
+        let mut bad = fields;
+        bad[index] = value;
+        assert!(catalog_inputs(&CHAIN, 4, bad).is_err());
+    }
+    let mut other = fields;
+    other[..2].fill(0x302);
+    assert!(catalog_inputs(&CHAIN, 4, other).is_err());
+}
+
+#[test]
 fn frozen_scalar_join() {
     let mut words = CHAIN.to_vec();
     words.splice(
