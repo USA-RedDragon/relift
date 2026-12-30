@@ -6,6 +6,8 @@ use std::collections::BTreeSet;
 use std::fmt::{self, Write};
 
 mod alu;
+#[cfg(all(test, target_os = "linux"))]
+mod tests;
 
 pub(super) const BASE: u32 = 1 << 31;
 
@@ -199,7 +201,7 @@ impl Graph {
         let enc = i.encoding().name;
         if !["SOP1", "SOP2", "SOPC", "SOPK"]
             .iter()
-            .any(|kind| enc.contains(kind))
+            .any(|&kind| enc.contains(kind))
             || name.contains("SAVEEXEC")
             || name.contains("WREXEC")
             || name.starts_with("S_WQM_")

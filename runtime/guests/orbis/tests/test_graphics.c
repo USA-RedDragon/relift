@@ -510,6 +510,20 @@ TEST(orbis_graphics_ordered_vertex_tables)
     rl_orbis_pm4_free(p);
 }
 
+static bool test_pixel_eval(uint32_t id, const void *data, bool (*word)(const void *, uint32_t, uint32_t *), uint32_t *out)
+{
+    uint32_t value;
+    if (id == 0x80000000u && word(data, 4, &value)) {
+        *out = value == 7;
+        return true;
+    }
+    if (id == 0x80000001u && word(data, 3, &value)) {
+        *out = value << 2;
+        return true;
+    }
+    return id == 0x80000002u && word(data, 37, out);
+}
+
 TEST(orbis_graphics_pixel_loads)
 {
     enum { ROOT = 0x600000, BUF = 0x800000 };
@@ -555,6 +569,41 @@ TEST(orbis_graphics_pixel_loads)
     user[3] = 7;
     CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 20 }, 4));
     const rl_orbis_pixel_load expected = loads[1];
+    loads[1].guard = 0x80000000u;
+    loads[1].value = 1;
+    loads[1].index = 0x80000001u;
+    loads[1].shift = 0;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar guard"));
+    p->error[0] = 0;
+    s.pixel_eval = test_pixel_eval;
+    CHECK(rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK_EQ(flat[4], 42);
+    CHECK_EQ(flat[5], 57);
+    user[2] = 3;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar buffer bounds"));
+    p->error[0] = 0;
+    user[2] = 0x3fffffffu;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar offset"));
+    p->error[0] = 0;
+    user[2] = 2;
+    p->written[RL_PM4_SH][reg + 2] = false;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar missing root or index"));
+    p->error[0] = 0;
+    p->written[RL_PM4_SH][reg + 2] = true;
+    loads[1].index = 0x80000002u;
+    CHECK(!rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK(strstr(p->error, "PS scalar missing root or index"));
+    p->error[0] = 0;
+    user[3] = 0;
+    CHECK(rl_orbis_pixel_loads(p, &k, &d, &s, user, flat));
+    CHECK_EQ(flat[4], 0);
+    user[3] = 7;
+    s.pixel_eval = NULL;
+    loads[1] = expected;
     const rl_orbis_pixel_predicate predicates[] = {
         { .terms = { { .op = 2, .left = 4 }, { .op = 6, .left = 3 } } },
         { .terms = { { .op = 13, .left = 4 } } },

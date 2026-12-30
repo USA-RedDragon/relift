@@ -2833,6 +2833,12 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - The pixel retirement loop accepts one unconditional `S_BUFFER_LOAD_DWORD` with an invariant descriptor, a zero-based byte counter and a four-byte increment. The 128-word snapshot includes the terminating header visit. Other steps, multiple indexed reads, conditional reads and unproved bounds still stop. Prove their addresses and read guards before widening the snapshot.
 
+### PS5 structured pixel snapshot expressions
+
+- Uniform scalar guards and byte indices may depend on written user words and waited earlier loads. Lane comparisons, entry coverage, SAVEEXEC and unresolved EXEC/VCC masks cannot authorize a draw-time read. Path joins that disagree still lose the affected source.
+- An expression is not an image, sampler, pointer or buffer descriptor span. Constructed and split descriptors still require a separate binding proof. Shader coverage and forward-branch checks apply independently of the snapshot.
+- The ALU wraps at the instruction width. The final index plus byte immediate must be aligned and below 1 MiB without wrapping. The complete read must fit the descriptor range and pass the ordinary memory and attachment checks.
+
 ### PS5 guarded quad parameters and scalar loads
 
 - Before WQM, `S_AND_B32` in a frozen prefix takes a user or waited word and an inline integer or literal mask. Its result can feed byte conversion and post-join extraction, not a guard, address or descriptor. Preserve pending words, saved EXEC and the incoming primitive mask. Vector writes here still lack helper-lane values; prove their uses or overwrites before admitting them.

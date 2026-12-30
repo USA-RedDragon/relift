@@ -48,7 +48,6 @@ impl Control {
                         return Err(stop("image crossing, deep or backward region"));
                     }
                     stack.push(taken);
-                    test = false;
                     continue;
                 }
                 Flow::Jump(join) if name == "S_BRANCH" => {
@@ -85,9 +84,8 @@ impl Control {
                 test = false;
                 continue;
             }
-            if matches!(name, "S_CMP_EQ_U32" | "S_CMP_LG_U32") {
-                test = matches!(i.field("SSRC0"), Some(0..=105))
-                    && matches!(i.field("SSRC1"), Some(128..=208 | 255));
+            if let Some(data) = super::scalar::decode(i) {
+                test |= data.sets_scc;
             } else if !(name.starts_with("V_") || matches!(name, "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH")
                 || i.encoding().name == "ENC_SMEM") {
                 test = false;

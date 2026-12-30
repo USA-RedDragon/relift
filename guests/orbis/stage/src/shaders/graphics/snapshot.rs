@@ -226,7 +226,8 @@ impl Plan {
                 writeln!(c, "    }} }},")?;
             }
             writeln!(c, "}};")?;
-            write!(predicates,
+            write!(
+                predicates,
                 ", .pixel_predicates = pixel_predicates{row}, .pixel_predicate_count = {}",
                 self.predicates.len()
             )?;
@@ -560,6 +561,7 @@ fn prove_impl(
                 let (loads, writes) = region
                     .and_then(|g| g.bypasses.get(&k).copied())
                     .unwrap_or((true, 0));
+                let prior_scc = condition;
                 if extended && !name.contains("SCC") {
                     condition = Some(plan.scalar.branch(name, &state, narrow)?);
                 } else if matches!(name, "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ") {
@@ -607,6 +609,9 @@ fn prove_impl(
                     .any(|(r, v)| v.site != 0 && writes & (1 << r) != 0)
                 {
                     return Err("pixel snapshot bypass overwrites a loaded scalar".into());
+                }
+                if extended {
+                    condition = prior_scc;
                 }
                 bypasses.push((target, state.0, writes));
             }

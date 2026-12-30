@@ -1,5 +1,7 @@
 use crate::Inst;
 
+mod uniform;
+
 pub(super) struct Data {
     pub reads: Vec<u32>,
     pub writes: u128,
@@ -46,7 +48,7 @@ pub(super) fn decode(i: &Inst) -> Option<Data> {
             sets_scc = true;
             vec![a, b]
         }
-        _ => return None,
+        _ => return uniform::decode(i),
     };
     Some(Data { reads, writes, needs_scc, sets_scc })
 }

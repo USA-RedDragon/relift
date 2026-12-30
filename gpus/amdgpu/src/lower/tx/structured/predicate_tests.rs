@@ -2,6 +2,8 @@ use super::{FrozenLoad, Options, Stage, Tx, lower_pixel_images, op};
 use crate::{Decode, Isa};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
 
+mod scalar_vectors;
+
 const PREFIX: [u32; 9] = [
     0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbe9e047e, 0xbefe0a7e, 0x7e040280,
     0x7e060280,
