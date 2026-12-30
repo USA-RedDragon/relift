@@ -19,6 +19,7 @@ pub(super) struct Coverage<'g> {
     helpers: Range<usize>,
     exports: Range<usize>,
     reduced: bool,
+    reductions: Vec<bool>,
     restore_exec: Option<usize>,
     pub(super) control: super::image_regions::Control,
     pub(super) width: MaskWidth,
@@ -65,6 +66,7 @@ impl<'g> Coverage<'g> {
         let mut expanded = None;
         let mut restored = None;
         let mut reduction = None;
+        let mut reductions = vec![false; p.len()];
         let mut terminal = false;
         let mut restore_exec = None;
         for (k, i) in p[..first].iter().enumerate() {
@@ -102,10 +104,13 @@ impl<'g> Coverage<'g> {
                 n if n == width.wqm && dst == Some(EXEC_LO) && saved.is_some()
                     && expanded.is_none() && (src == Some(EXEC_LO) || src == saved) => expanded = Some(k + 1),
                 n if n == width.mov && dst == Some(EXEC_LO) && src == saved && whole => restored = Some(k),
-                n if n == width.andn2 && whole && reduction.is_none() && dst == saved && src == saved
-                    && saved != Some(VCC_LO) && i.field("SSRC1") == Some(VCC_LO)
-                    && matches!(p[k - 1].name(), "V_CMP_GT_F32" | "V_CMP_LT_F32")
-                    && p[k - 1].encoding().name == "ENC_VOPC" => reduction = Some(k),
+                n if n == width.andn2 && whole && dst == saved && src == saved => {
+                    if control.guarded[k] || !i.field("SSRC1").is_some_and(|r| width.valid(r) && Some(r) != saved) {
+                        return Err(stop("coverage conditional or aliased reduction"));
+                    }
+                    reductions[k] = true;
+                    reduction = Some(k);
+                }
                 "S_CMP_EQ_U32" | "S_CMP_LG_U32" if whole && !terminal => (),
                 _ if let Some(step) = data[k] => {
                     if !whole || terminal || reduction.is_some()
@@ -114,7 +119,14 @@ impl<'g> Coverage<'g> {
                         return Err(stop("mask data outside full WQM or saved alias"));
                     }
                 }
-                "S_QUADMASK_B32" | "S_QUADMASK_B64" => return Err(stop("packed quad mask requires wave observation")),
+                "S_QUADMASK_B32" | "S_QUADMASK_B64" => {
+                    if !whole || control.guarded[k] || (name == "S_QUADMASK_B64") != (width.bits == 3)
+                        || !dst.is_some_and(|r| width.valid(r)) || dst == saved
+                        || !(src == saved || src == Some(EXEC_LO))
+                    {
+                        return Err(stop("packed quad mask requires wave observation"));
+                    }
+                }
                 n if n.starts_with("V_CMPX_") || n == width.saveexec => {
                     if n == width.saveexec {
                         if src != Some(VCC_LO) || !dst.is_some_and(|r| width.valid(r) && r < VCC_LO)
@@ -159,6 +171,7 @@ impl<'g> Coverage<'g> {
             helpers: begin..restore,
             exports: first..end,
             reduced: reduction.is_some(),
+            reductions,
             restore_exec,
             control,
             width,
@@ -166,6 +179,42 @@ impl<'g> Coverage<'g> {
             save: save.ok_or_else(|| stop("coverage missing EXEC save"))?,
             restrict,
         })
+    }
+
+    pub(super) fn discards(&self) -> bool {
+        self.reduced
+    }
+
+    pub(super) fn predicate(&self, site: usize) -> Option<u32> {
+        self.reductions[site].then(|| self.graph.nodes[site].inst.raw[0] >> 8 & 255)
+    }
+
+    pub(super) fn emit_mask(&self, t: &mut Tx, site: usize) -> bool {
+        let i = &self.graph.nodes[site].inst;
+        if matches!(i.name(), "S_QUADMASK_B32" | "S_QUADMASK_B64") {
+            return true;
+        }
+        if !self.reduced {
+            return false;
+        }
+        let saved = self.graph.nodes[self.save].inst.raw[0] >> 16 & 127;
+        if site == self.save {
+            let live = t.cu(1);
+            t.set_sreg(saved, live);
+        } else if let Some(mask) = self.predicate(site) {
+            let before = t.sreg(saved);
+            let retire = t.sreg(mask);
+            let zero = t.cu(0);
+            let killed = t.nz(retire);
+            let after = t.sel(killed, zero, before);
+            t.set_sreg(saved, after);
+        } else if site == self.helpers.end {
+            let live = t.sreg(saved);
+            t.set_sreg(EXEC_LO, live);
+        } else {
+            return false;
+        }
+        true
     }
 
     pub(super) fn projected(&self, site: usize) -> bool {

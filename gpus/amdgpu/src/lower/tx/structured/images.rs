@@ -126,6 +126,14 @@ pub(super) fn prove(
                 }
                 get(w >> 9 & 255)?;
             }
+            _ if let Some(mask) = coverage.predicate(site) => {
+                masks[mask as usize].ok_or_else(|| stop("image discard missing helper predicate"))?;
+            }
+            "S_QUADMASK_B32" | "S_QUADMASK_B64" => {
+                let d = w >> 16 & 127;
+                masks[d as usize] = None;
+                modified |= coverage.width.bits << d;
+            }
             _ if coverage.projected(site) => {
                 restored |= i.name() == coverage.width.mov && i.field("SDST") == Some(126);
             }

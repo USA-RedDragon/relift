@@ -557,3 +557,40 @@ fn sampled_frozen_vcc_requires_distinct_live_ranges() {
     assert!(check(&[], &[SELECT]).is_err());
     assert!(check(&[], &[LT, 0x7e04026b]).is_err());
 }
+#[test]
+fn saved_pixel_liveness_survives_helper_samples() {
+    for wide in [true, false] {
+        let mut start = PREFIX;
+        let mut end = TAIL;
+        let reduce = if wide {
+            0x8a9e6a1e
+        } else {
+            start[5] = 0xbe9e037e;
+            start[6] = 0xbefe091e;
+            end[3] = 0xbefe031e;
+            0x8a1e6a1e
+        };
+        let launch = |body: &[u32]| sample_wave(&[&start, body, &end], wide);
+        let module = launch(&[LT, reduce, LT, reduce]).expect("saved live mask reduction");
+        let mut body = &module[5..];
+        let mut operations = Vec::new();
+        while !body.is_empty() {
+            let code = body[0] as u16;
+            if matches!(code, op::IMAGE_SAMPLE_IMPLICIT_LOD | op::KILL) {
+                operations.push(code);
+            }
+            body = &body[(body[0] >> 16) as usize..];
+        }
+        assert_eq!(operations, [op::IMAGE_SAMPLE_IMPLICIT_LOD, op::KILL]);
+        for bad in [
+            &[reduce][..],
+            &[LT, reduce ^ 1],
+            &[LT, reduce ^ 0x800000],
+            &[LT, reduce, 0x85148483],
+            &[LT, reduce, 0x7e04021e],
+            &[LT, 0xbeea0380, reduce],
+        ] {
+            assert!(launch(bad).is_err(), "{wide} {bad:x?}");
+        }
+    }
+}

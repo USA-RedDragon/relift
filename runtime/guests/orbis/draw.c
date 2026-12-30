@@ -3676,7 +3676,7 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         }
         if (samples[i].lod_clamp && ((t[3] >> 12) & 15u) != ((t[3] >> 16) & 15u))
             return rl_orbis_pm4_fail(p, k, "PS snapshot LOD clamp requires a single view level");
-        if (center && (t[8] & (1u << 15)))
+        if ((center || (discard && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC))) && (t[8] & (1u << 15)))
             return rl_orbis_pm4_fail(p, k, "PS center snapshot requires normalized sampler coordinates");
         if (query && ((t[3] & 0xF000u) || (t[8] & (1u << 15)) || ((t[10] >> 26) & 3u) != 2u))
             return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");

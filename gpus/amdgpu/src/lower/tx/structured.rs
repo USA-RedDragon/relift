@@ -111,7 +111,17 @@ pub fn lower_pixel_images(
     loads: &[FrozenLoad],
     samples: &[[u32; 2]],
 ) -> Res<Vec<u32>> {
-    lower(words, options, Route::Images(loads, samples))
+    lower_pixel_images_with_discard(words, options, loads, samples).map(|(module, _)| module)
+}
+
+/// Returns the same module and the late-discard requirement proved for its exports.
+pub fn lower_pixel_images_with_discard(
+    words: &[u32],
+    options: &Options,
+    loads: &[FrozenLoad],
+    samples: &[[u32; 2]],
+) -> Res<(Vec<u32>, bool)> {
+    lower_with_slots(words, options, Route::Images(loads, samples), None)
 }
 
 /// Returns the unconditional sample indices to keep, in binding order.
@@ -121,10 +131,10 @@ pub fn lower_pixel_material(
     options: &Options,
     loads: &[FrozenLoad],
     samples: &[[u32; 2]],
-) -> Res<(Vec<u32>, Vec<usize>)> {
+) -> Res<(Vec<u32>, Vec<usize>, bool)> {
     let mut slots = Vec::new();
-    let spv = lower_with_slots(words, options, Route::Images(loads, samples), Some(&mut slots))?;
-    Ok((spv, slots))
+    let (spv, discard) = lower_with_slots(words, options, Route::Images(loads, samples), Some(&mut slots))?;
+    Ok((spv, slots, discard))
 }
 
 enum Route<'a> {
@@ -135,7 +145,7 @@ enum Route<'a> {
 }
 
 fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
-    lower_with_slots(words, options, route, None)
+    lower_with_slots(words, options, route, None).map(|(module, _)| module)
 }
 
 fn lower_with_slots(
@@ -143,7 +153,7 @@ fn lower_with_slots(
     options: &Options,
     route: Route<'_>,
     selected: Option<&mut Vec<usize>>,
-) -> Res<Vec<u32>> {
+) -> Res<(Vec<u32>, bool)> {
     if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
         return Err(stop("requires a pixel graphics launch"));
     }
@@ -334,7 +344,8 @@ fn lower_with_slots(
     };
     schedule.scope(&mut t, &plan.root, None)?;
     t.m.emit_void(op::FUNCTION_END, &[]);
-    Ok(t.finish(main, splice, false))
+    let discards = schedule.coverage.as_ref().is_some_and(|c| c.discards());
+    Ok((t.finish(main, splice, false), discards))
 }
 
 struct Schedule<'a> {
@@ -381,7 +392,7 @@ impl Schedule<'_> {
                                         t.set_sreg(126, one);
                                         continue;
                                     }
-                                    _ if proof.projected(n) => continue,
+                                    _ if proof.emit_mask(t, n) || proof.projected(n) => continue,
                                     _ if let Some(step) = proof.data[n] => {
                                         step.emit(t);
                                         continue;

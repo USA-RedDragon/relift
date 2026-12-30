@@ -822,7 +822,12 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const uint32_t image_bits = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
     const uint32_t input = param ? RL_ORBIS_PS_PERSP_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS;
     const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
-    const bool discard = (ps->requirements & RL_ORBIS_PS_DISCARD) != 0;
+    const bool retire = (ps->requirements & RL_ORBIS_PS_DISCARD) && (ps->requirements & RL_ORBIS_PS_ARITHMETIC);
+    const bool discard = !retire && (ps->requirements & RL_ORBIS_PS_DISCARD);
+    if (retire && (!images || !param || ps->flat_params || ps->depth_format)) {
+        issue(pair, "PS structured discard launch");
+        return 0;
+    }
     const bool mrt = discard && (ps->requirements & RL_ORBIS_PS_MRT);
     const bool center = param && discard;
     if (ps->flat_params && discard) {
@@ -963,6 +968,10 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "sampled mixed parameter mask");
         bool scalar_only = !images && count == 2 && ps->ps_input_addr == 2 && ps->color_format == 4 &&
                            rl_orbis_pm4_reg(p, 0xA1B3) == 2 && !ps->packed_inputs && !ps->flat_params;
+        if (retire && (!sampled || (!center_export && (ps->color_format != 4 || ps->shader_mask)))) {
+            issue(pair, "PS structured discard requires ordinary 2D sampling");
+            return 0;
+        }
         bool unlinked = !count && !param && sampled && !(rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u);
         if ((!unlinked && (!count || !param)) || (count > 8 && !sampled) || (!images && !scalar_only) || discard ||
             !ps->pixel_load_count || !ps->pixel_loads || (ps->wave_size != 64 && !(sampled && ps->wave_size == 32)) ||
@@ -987,12 +996,14 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             if (rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr)
                 issue(pair, "shifted MRT SPI_PS_INPUT_ENA");
         }
+        if (retire)
+            flags |= RL_ORBIS_PS_DISCARD;
         if (images && record && ps->ps_input_addr == 2)
             flags |= ps->requirements & RL_ORBIS_PS_QUAD_CONTROL;
         uint32_t expected = unlinked ? requirements & ~RL_ORBIS_PS_NO_LIVE_INPUTS : requirements;
         if (ps->requirements != (expected | flags))
             issue(pair, "shifted sampler requirements");
-        return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT | RL_ORBIS_PS_QUAD_CONTROL);
+        return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT | RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD);
     }
     /** @brief Mesa gfx103.json: PERSP_CENTER_ENA supplies unused I/J;
      * FRONT_FACE_ALL_BITS cannot affect a shader without a face input. */
@@ -1148,7 +1159,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 (!shifted_mrt && !rl_orbis_center_export(pair) && pair->pixel->color_format != 4)) {
                 issue(pair, "PS arithmetic requirements");
             } else {
-                single_sample_state(p, pair, false);
+                single_sample_state(p, pair, snapshot && (pair->pixel->requirements & RL_ORBIS_PS_DISCARD));
                 ps &= ~(RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP);
             }
         }

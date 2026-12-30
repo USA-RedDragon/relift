@@ -3,6 +3,7 @@ use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_material};
 
 mod forward;
 mod joins;
+mod live;
 mod loop_recipe;
 
 impl Catalog {
@@ -80,6 +81,14 @@ impl Catalog {
             p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
         });
         let program = spills.unwrap_or(program);
+        let retirement = live::project(&program, wide).map_err(|e| format!("{reason}; image: {e}"))?;
+        let terminal = retirement.is_some();
+        let program = if let Some(p) = retirement {
+            projected = Some(p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>());
+            p
+        } else {
+            program
+        };
         let recipes = loop_recipe::project(&program).map_err(|e| format!("{reason}; image: {e}"))?;
         let program = if recipes.is_some() {
             reason.push_str(if wide { "; image: branch backward or unresolved" } else { "; image: Wave32 forward branch" });
@@ -132,9 +141,16 @@ impl Catalog {
         options.color_format = colour;
         options.combined_sampler = true;
         options.ps_live_inputs = (declared == 0).then_some(inputs & 0x300);
-        let (spv, slots) = lower_pixel_material(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
+        let (spv, slots, discard) = lower_pixel_material(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
             .map_err(|e| format!("{reason}; image: {e}"))?;
         plan.retain_slots(&slots);
+        if terminal && !discard {
+            return Err(refuse("coverage exit without live reduction"));
+        }
+        if discard && (declared == 0 || flat != 0 || !plan.ordinary_discard()) {
+            return Err(refuse("coverage requires interpolated ordinary 2D samples"));
+        }
+        let requirements = requirements | if discard { 16384 } else { 0 };
         self.arithmetic_channels.insert(code.clone(), channels);
         let key = Variant {
             stage: 1,

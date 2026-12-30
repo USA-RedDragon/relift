@@ -166,6 +166,25 @@ impl Facts {
             return Err(stop("instruction after DONE"));
         }
         let width = MaskWidth::from_wide(options.wave64);
+        if options.combined_sampler && name == width.andn2 && self.coverage & (1 << d) != 0 {
+            let predicate = w >> 8 & 255;
+            if w & 255 != d || !width.valid(predicate) || self.masks & (1 << predicate) == 0 {
+                return Err(stop("image discard requires defined predicate"));
+            }
+            self.scc = false;
+            return Ok(());
+        }
+        if options.combined_sampler && matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64") {
+            let written = width.bits << d;
+            if written & (self.pending | (1 << options.user_sgprs)) != 0 {
+                return Err(stop("image packed mask overlaps pending or primitive"));
+            }
+            self.scalar &= !written;
+            self.masks &= !width.clobbered(written);
+            self.coverage &= !width.clobbered(written);
+            self.scc = false;
+            return Ok(());
+        }
         if options.combined_sampler && let Some(data) = super::scalar::decode(i) {
             if data.needs_scc && !self.scc {
                 return Err(stop("image undefined SCC"));

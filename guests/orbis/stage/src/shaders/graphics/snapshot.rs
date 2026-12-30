@@ -105,6 +105,14 @@ impl Plan {
         Ok(())
     }
 
+    pub(super) fn ordinary_discard(&self) -> bool {
+        self.dimensions.iter().all(|&d| d == 1)
+            && !self.depth_slots.contains(&true)
+            && !self.lod_slots.contains(&true)
+            && !self.clamp_slots.contains(&true)
+            && self.samples.iter().all(|s| s[1] != u32::MAX)
+    }
+
     pub(super) fn word_count(&self) -> u32 {
         self.loads.iter().map(|l| l.words).sum()
     }
@@ -262,11 +270,11 @@ impl State {
     }
 
     fn read(&self, reg: u32) -> Result<Source, String> {
-        self.0
-            .get(reg as usize)
-            .copied()
-            .filter(|v| v.id != 0 && !v.pending)
-            .ok_or_else(|| "pixel snapshot unavailable scalar".into())
+        match self.0.get(reg as usize) {
+            Some(v) if v.lane_mask => Err("pixel snapshot wave or packed quad mask used as data".into()),
+            Some(v) if v.id != 0 && !v.pending => Ok(*v),
+            _ => Err("pixel snapshot unavailable scalar".into()),
+        }
     }
     fn span(&self, reg: u32, n: u32) -> Result<u32, String> {
         let first = self.read(reg)?;
@@ -610,11 +618,45 @@ fn prove_impl(
                 if narrow != (name == "S_AND_SAVEEXEC_B32") || !narrow && !dst.is_multiple_of(2) {
                     return Err("pixel snapshot SAVEEXEC width".into());
                 }
-                state.write(dst, mask_words)?.fill(Source::default());
+                state.write(dst, mask_words)?.fill(Source {
+                    lane_mask: true,
+                    ..Source::default()
+                });
                 condition = None;
             }
-            "S_QUADMASK_B32" | "S_QUADMASK_B64" if images => {
-                return Err("pixel snapshot packed quad mask requires wave observation".into());
+            "S_QUADMASK_B32" | "S_QUADMASK_B64" | "S_WQM_B32" | "S_WQM_B64" if images => {
+                if narrow != name.ends_with("_B32") || !narrow && !dst.is_multiple_of(2) {
+                    return Err("pixel snapshot quad mask width".into());
+                }
+                state.write(dst, mask_words)?.fill(Source {
+                    lane_mask: true,
+                    ..Source::default()
+                });
+                condition = None;
+            }
+            "S_ANDN2_B32" | "S_ANDN2_B64" | "S_AND_B32" | "S_AND_B64" | "S_OR_B32" | "S_OR_B64"
+                if images && ([a, b, dst].contains(&126)
+                    || [a, b].iter().any(|&r| state.0.get(r as usize).is_some_and(|s| s.lane_mask))) =>
+            {
+                if narrow != name.ends_with("_B32") || !narrow && !dst.is_multiple_of(2) {
+                    return Err("pixel snapshot live mask width".into());
+                }
+                if dst != 126 {
+                    state.write(dst, mask_words)?.fill(Source {
+                        lane_mask: true,
+                        ..Source::default()
+                    });
+                }
+                condition = None;
+            }
+            "S_MOV_B32" | "S_MOV_B64" if images && a == 126 => {
+                if narrow != name.ends_with("_B32") || !narrow && !dst.is_multiple_of(2) {
+                    return Err("pixel snapshot saved EXEC width".into());
+                }
+                state.write(dst, mask_words)?.fill(Source {
+                    lane_mask: true,
+                    ..Source::default()
+                });
             }
             "S_MOV_B64" if dst == 106 && region.is_some_and(|g| !g.ballots.is_empty()) => {
                 state.write(dst, 2)?.fill(Source::default());
@@ -936,7 +978,7 @@ fn prove_impl(
                     return Err("pixel snapshot mask alignment".into());
                 }
                 state.write(dst, mask_words)?.fill(Source {
-                    lane_mask: discard_wave64 == Some(true),
+                    lane_mask: discard_wave64 == Some(true) || images,
                     ..Source::default()
                 });
             }

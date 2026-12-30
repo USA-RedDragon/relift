@@ -122,3 +122,39 @@ fn sampled_wave32_catalog() {
     }
     assert_eq!(modules[0], modules[1]);
 }
+#[test]
+fn sampled_discard_keeps_retired_coordinates() {
+    for (control, save, whole, reduce, restore) in [
+        (1, 0xbe9e047e, 0xbefe0a7e, 0x8a9e6a1e, 0xbefe041e),
+        (0x8001, 0xbe9e037e, 0xbefe097e, 0x8a1e6a1e, 0xbefe031e),
+    ] {
+        let launch = |w: &[u32]| catalog_inputs(w, 4, [0x302, 0x302, 2, 0xc0000, 0, control]);
+        let words = [
+            &CENTER[..6],
+            &[save, whole, 0x7c0804ff, 0x41700000, reduce],
+            &CENTER[8..15],
+            &[reduce, 0xbf840006, restore],
+            &CENTER[16..],
+            &[0xf8001890, 0, 0xbf810000],
+        ]
+        .concat();
+        let c = launch(&words).expect("sampled discard after helper interpolation");
+        let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+        assert_ne!(key.requirements & 16384, 0);
+        assert_ne!(key.requirements & (1 << 30), 0);
+        assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        capture(600 + control, spv, &text);
+        for (site, value) in [(19, 0xbf850006), (19, 0xbf840005), (20, restore ^ 2)] {
+            let mut bad = words.clone();
+            bad[site] = value;
+            assert!(launch(&bad).is_err(), "{control} {site} {value:x}");
+        }
+        let mut early = words.clone();
+        early[19] = 0xbf800000;
+        early.insert(11, 0xbf84000f);
+        assert!(launch(&early).is_err());
+    }
+}
