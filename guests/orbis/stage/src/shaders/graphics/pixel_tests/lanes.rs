@@ -67,6 +67,29 @@ fn sampled_lane_spill_restores_the_saved_word() {
 }
 
 #[test]
+fn sampled_lane_spill_guarded_scalar_restore() {
+    let arm = [
+        0xbf06_8000, 0xbf84_0005, 0xd761_0018, 0x10001, 0xd760_0014, 0x10118, 0x7e08_0214,
+    ];
+    let restored = sampled(&arm, true).expect("guarded lane spill scalar restore");
+    let moved = [
+        0xbf06_8000, 0xbf84_0005, 0xbee9_0301, NOP, 0xbe94_0369, NOP, 0x7e08_0214,
+    ];
+    assert_eq!(restored, sampled(&moved, true).unwrap());
+    let mut arm = arm;
+    arm[4] = 0xd760_0008;
+    arm[6] = 0x7e08_0208;
+    let later = [&arm[..], &CENTER[12..15]].concat();
+    assert!(sampled(&later, true).is_err());
+    for word in [0xbefc_0302, 0xbefe_0300, 0xbe9e_0300, 0xbe82_0300] {
+        let mut bad = moved;
+        bad[4] = word;
+        bad[6] = NOP;
+        assert!(sampled(&bad, true).is_err());
+    }
+}
+
+#[test]
 fn sampled_lane_spill_rejects_peer_observations() {
     for wide in [false, true] {
         let code = [0xd761_0018, 0x10000, 0xd760_0014, 0x10118, 0x7e08_0214];

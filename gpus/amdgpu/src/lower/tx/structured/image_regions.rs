@@ -97,7 +97,12 @@ impl Control {
             return Err(stop("image incomplete mask or region"));
         }
         for (k, node) in nodes.iter().enumerate() {
-            if guarded[k] && !masked[k] && matches!(node.inst.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32" | "EXP") {
+            let i = &node.inst;
+            let data_move = i.name() == "S_MOV_B32" && matches!(i.field("SDST"), Some(0..=105))
+                && matches!(i.field("SSRC0"), Some(0..=105 | 128..=208 | 240..=248 | 255));
+            if guarded[k] && !masked[k] && !data_move
+                && matches!(i.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32" | "EXP")
+            {
                 return Err(stop("image arm coverage or primitive change"));
             }
         }
