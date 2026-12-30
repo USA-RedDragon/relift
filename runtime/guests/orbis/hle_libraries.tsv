@@ -180,7 +180,7 @@ sceAudioOut2Initialize	libSceAudioOut2	ps5
 sceAudioOut2SpeakerArrayCreate	libSceAudioOut2	ps5
 sceAudioOutClose	libSceAudioOut	both
 sceAudioOutGetLastOutputTime	libSceAudioOut	ps4
-sceAudioOutGetPortState	libSceAudioOut	ps4
+sceAudioOutGetPortState	libSceAudioOut	both
 sceAudioOutGetSystemState	libSceAudioOut	ps4
 sceAudioOutInit	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both

@@ -19211,7 +19211,8 @@ TEST(orbis_ps4_audio_state_measured_refusals)
         uint64_t nid;
         CHECK(rl_orbis_nid_parse(ids[i], &nid));
         const rl_orbis_hle *h = rl_orbis_hle_find(nid);
-        CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && h->library && !strcmp(h->library, "libSceAudioOut"));
+        CHECK(h && h->profiles == (i ? RL_ORBIS_HLE_PS4 : RL_ORBIS_HLE_BOTH) &&
+              h->library && !strcmp(h->library, "libSceAudioOut"));
     }
     for (unsigned i = 0; i <= 5; ++i) {
         char out[8192];
@@ -19309,9 +19310,41 @@ static const rl_audio_backend ps5_block_backend = {
     .queued = ps5_block_queued, .pause = ps5_block_pause,
 };
 
+static unsigned ps5_state_mode;
+
+static bool ps5_main_state(void)
+{
+    const char *name = "sceAudioOutGetPortState";
+    if (setenv("RELIFT_ORBIS_ASSUME", ps5_state_mode == 2 ? "sceAudioOutGetPortStateOther" : name, 1) ||
+        H0("sceAudioOutInit"))
+        return false;
+    for (unsigned format = 0; format <= 1; ++format) {
+        uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, ps5_state_mode == 3 ? 3 : format);
+        if (!port || port > INT32_MAX)
+            return false;
+        for (unsigned i = 0; i < 2; ++i) {
+            uint8_t expected[32], actual[32];
+            memset(expected, i ? 0x5a : 0xa5, sizeof expected);
+            if (!rl_orbis_write(DATA + 0x1000, expected, sizeof expected) ||
+                H2(name, port, ps5_state_mode == 4 ? UINT64_MAX : DATA + 0x1008))
+                return false;
+            const uint8_t state[16] = {0x81, 0, (uint8_t)(format + 1), expected[11], 255, 255, 5};
+            memcpy(expected + 8, state, sizeof state);
+            if (!rl_orbis_read(DATA + 0x1000, actual, sizeof actual) || memcmp(expected, actual, sizeof actual))
+                return false;
+        }
+        if (H1("sceAudioOutClose", port))
+            return false;
+    }
+    return true;
+}
+
 static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
 {
-    if (ps5_stall) {
+    if (ps5_state_mode) {
+        if (!ps5_main_state())
+            return rl_guest_fatal(c, "test-audio", "wrong initial PS5 state or write mask");
+    } else if (ps5_stall) {
         bool headless = ps5_stall == 5;
         atomic_store(&ps5_entered, false);
         atomic_store(&ps5_release, false);
@@ -19382,6 +19415,27 @@ static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = 43;
     CALL_SLOT(SLOT_EXIT, CODE + 0xfd0, CODE + 0xfc0);
     return rl_guest_fatal(c, "test-audio", "_exit returned");
+}
+
+TEST(orbis_ps5_audioout_initial_main_state_preserves_padding)
+{
+    rl_orbis_segment segments[2];
+    fill_segments(segments);
+    rl_orbis_import imp = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segments, &imp, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0xfc0;
+    run_args a = { &p, NULL };
+    for (unsigned mode = 1; mode <= 4; ++mode) {
+        char log[4096];
+        ps5_state_mode = mode;
+        int rc = in_child(run_it, &a, log, sizeof log);
+        ps5_state_mode = 0;
+        if (mode == 1 && rc != 43)
+            fputs(log, stderr);
+        CHECK_EQ(rc, mode == 1 ? 43 : 70);
+        CHECK(strstr(log, "sceAudioOutGetPortState:"));
+    }
 }
 
 TEST(orbis_ps5_audioout_host_stalls_and_headless_cadence)

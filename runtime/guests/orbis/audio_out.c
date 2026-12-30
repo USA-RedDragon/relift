@@ -451,7 +451,25 @@ uint64_t h_sceAudioOutGetPortState(rl_orbis_call *k)
 {
     const uint32_t handle = (uint32_t)k->a[0];
     const uint64_t addr = k->a[1];
-    if (!rl_orbis_is_ps5() && atomic_load(&audio_initialized)) {
+    if (rl_orbis_is_ps5()) {
+        const char *name = "sceAudioOutGetPortState";
+        if (!rl_orbis_local_control(name))
+            rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "import is not implemented without the exact local control");
+        audio_port *p = atomic_load(&audio_initialized) ? lock_port(handle) : NULL;
+        if (p) {
+            const bool initial = p->main_port && p->frames == 512 && !p->floating && !p->submitted;
+            const uint8_t prefix[3] = {0x81, 0, (uint8_t)p->channels};
+            const uint8_t tail[12] = {255, 255, 5};
+            pthread_mutex_unlock(&p->lock);
+            if (initial && audio2_access(addr, 16, RL_VM_W) && rl_orbis_write(addr, prefix, sizeof prefix) &&
+                rl_orbis_write(addr + 4, tail, sizeof tail)) {
+                static atomic_bool warned;
+                if (!atomic_exchange(&warned, true))
+                    rl_log(RL_LOG_WARN, "orbis-assume", "%s: assuming success for the measured initial PS5 route", name);
+                return 0;
+            }
+        }
+    } else if (atomic_load(&audio_initialized)) {
         if (handle == UINT32_MAX && audio2_access(addr, 32, RL_VM_W))
             return AUDIO_INVALID_PORT;
         audio_port *p = lock_port(handle);

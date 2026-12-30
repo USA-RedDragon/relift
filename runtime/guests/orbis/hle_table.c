@@ -57,7 +57,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x1810a1df30a28685ull, "sceAgcDcbSetCxRegistersIndirectGetSize", h_sceAgcDcbSetCxRegistersIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x1a5eb0e62d09a246ull, "sceAppContentDownloadDataGetAvailableSpaceKb", h_sceAppContentDownloadDataGetAvailableSpaceKb, "libSceAppContent", RL_ORBIS_HLE_PS5 },
     { 0x1a7c4a38711ac219ull, "sceAmprCommandBufferGetCurrentOffset", h_sceAmprCommandBufferGetCurrentOffset, "libSceAmpr", RL_ORBIS_HLE_PS5 },
-    { 0x1ab43db3822b35a4ull, "sceAudioOutGetPortState", h_sceAudioOutGetPortState, "libSceAudioOut", RL_ORBIS_HLE_PS4 },
+    { 0x1ab43db3822b35a4ull, "sceAudioOutGetPortState", h_sceAudioOutGetPortState, "libSceAudioOut", RL_ORBIS_HLE_BOTH },
     { 0x1b3d6b99466944e3ull, "sceNpTrophy2CreateHandle", h_sceNpTrophy2CreateHandle, "libSceNpTrophy2", RL_ORBIS_HLE_PS5 },
     { 0x1b560e2832585f66ull, "sceAudioOut2GetSpeakerArrayMemorySize", h_sceAudioOut2GetSpeakerArrayMemorySize, "libSceAudioOut2", RL_ORBIS_HLE_PS5 },
     { 0x1c3d58295536ebf3ull, "sceAvPlayerPostInit", h_sceAvPlayerPostInit, "libSceAvPlayer", RL_ORBIS_HLE_PS5 },

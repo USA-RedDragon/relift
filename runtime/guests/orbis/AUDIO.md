@@ -4,7 +4,7 @@ No complete export is claimed. **Partial** covers measured subsets and local mod
 
 ## Legacy output
 
-[Measured roster](../../../docs/coverage/ps5/audio.tsv), [sources and tests](../../../docs/coverage/ps5/audio-notes.md): firmware 13.60, libSceAudioOut only. Match the current HLE table by NID, including Init and three PS4-only names missing from the roster labels. No coverage credit changed. The [public SDK symbol list](https://github.com/ps5-payload-dev/sdk/blob/ca939c8d983adfce23df9d58d803695452424e3b/sce_stubs/libSceAudioOut.c) supplies 63 matching spellings, including 53 previously unlabelled exports. Only names were used. `python3 gen/test_audio_names.py` checks every name against the roster: SHA-1 of the ASCII spelling plus the public Orbis suffix, first eight bytes reversed, unpadded Base64 with `/` replaced by `-`. The 53 additions are diagnostic labels only, not bindings. The remaining 14 stop with library and NID. A name does not establish a signature, HRTF selection, 3D latency, privileges or a result.
+[Measured roster](../../../docs/coverage/ps5/audio.tsv), [sources and tests](../../../docs/coverage/ps5/audio-notes.md): firmware 13.60, libSceAudioOut only. Match the current HLE table by NID, including Init and GetPortState and two PS4-only names missing from the roster labels. No coverage credit changed. The [public SDK symbol list](https://github.com/ps5-payload-dev/sdk/blob/ca939c8d983adfce23df9d58d803695452424e3b/sce_stubs/libSceAudioOut.c) supplies 63 matching spellings, including 53 previously unlabelled exports. Only names were used. `python3 gen/test_audio_names.py` checks every name against the roster: SHA-1 of the ASCII spelling plus the public Orbis suffix, first eight bytes reversed, unpadded Base64 with `/` replaced by `-`. The 53 additions are diagnostic labels only, not bindings. The remaining 14 stop with library and NID. A name does not establish a signature, HRTF selection, 3D latency, privileges or a result.
 
 NID | Export | Status | Evidence or next measurement
 --- | --- | --- | ---
@@ -24,7 +24,7 @@ NID | Export | Status | Evidence or next measurement
 `DsST7TNsyfo` | `sceAudioOutExPtGetLastOutputTime` | refused | Named stop. Need signature and guarded result.
 `G7xphg9tZlg` | `sceAudioOutSysGetMonitorInfo` | refused | Named stop. Need signature and guarded result.
 `GTP5C2Wvrhs` | `sceAudioOutSetPadJackVolume` | refused | Named stop. Need signature and guarded result.
-`GrQ9s4IrNaQ` | `sceAudioOutGetPortState` | refused | PS4 only. Capture PS5 output mask and route changes.
+`GrQ9s4IrNaQ` | `sceAudioOutGetPortState` | partial, opt-in | [PS5 main selectors 0 and 1](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L6671-L6683) change 15 bytes in a 16-byte extent, preserving byte 3 under one fill. The [probe](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/media.c#L1514-L1567) discards the result. Zero success is a local assumption based on PS4, not a PS5 measurement. Verify a second fill, the return, selector 2 PCM and state after output or route changes.
 `HkXJ7FFaQK8` | `sceAudioOutExGetOutputInfo` | refused | Named stop. Need signature and guarded result.
 `I3Fwcmkg5Po` | `sceAudioOutGetFocusEnablePid` | refused | Named stop. Need signature and guarded result.
 `JfEPXVxhFqA` | `sceAudioOutInit` | partial | Once per profile; repeat code secondhand. Capture first/repeat and reset.
