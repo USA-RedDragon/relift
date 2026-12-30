@@ -11,10 +11,12 @@
 mod formatted;
 mod global;
 mod matrix;
+mod paths;
 mod raw;
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
 use crate::{Decode, Inst, Isa};
+pub use paths::analyze_ngg_paths;
 pub use raw::RawWindow;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

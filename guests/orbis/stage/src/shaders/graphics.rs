@@ -552,6 +552,14 @@ impl Catalog {
                     .iter()
                     .any(|i| i.name().starts_with("BUFFER_LOAD_FORMAT_"))
             {
+                if program
+                    .iter()
+                    .any(|i| i.op().flags & relift_gpu_amdgpu::table::flag::BRANCH != 0)
+                {
+                    let graph = relift_gpu_amdgpu::cfg::Graph::decode(super::OrdinaryLaunch, &code)
+                        .map_err(|e| format!("NGG forward graph: {e:?}"))?;
+                    return Err(relift_gpu_amdgpu::lower::analyze_ngg_paths(&graph, inputs));
+                }
                 let (table, body) = tables::normalize(&code, inputs)?;
                 options.user_sgprs = if table.global.is_some() || table.indexed_matrix {
                     8

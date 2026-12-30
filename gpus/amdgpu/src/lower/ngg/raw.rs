@@ -124,13 +124,14 @@ pub(super) fn descriptor(
     ))
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Reads {
     pub window: Option<RawWindow>,
     pub formatted_users: u32,
     scalar: Option<u32>,
     uniform: [bool; 2],
-    pending: bool,
+    pending: u128,
+    unordered: bool,
     outstanding: Vec<std::ops::Range<usize>>,
     vector: bool,
 }
@@ -143,18 +144,41 @@ impl Reads {
         self.outstanding.iter().any(|range| range.contains(&reg))
     }
 
+    pub(super) fn join_pending(&mut self, other: &Self) {
+        self.pending |= other.pending;
+        self.unordered |= other.unordered || self.outstanding != other.outstanding;
+        for dst in &other.outstanding {
+            if !self.outstanding.contains(dst) {
+                self.outstanding.push(dst.clone());
+            }
+        }
+    }
+
+    pub(super) fn scalar_pending(&self, reg: u8) -> bool {
+        self.pending & (1 << reg) != 0
+    }
+
+    pub(super) fn push_scalar(&mut self, dst: std::ops::Range<u8>) {
+        for reg in dst {
+            self.pending |= 1 << reg;
+        }
+    }
+
     pub fn ready(&self) -> bool {
-        self.vector && !self.pending && self.outstanding.is_empty()
+        self.vector && self.pending == 0 && self.outstanding.is_empty()
     }
 
     pub fn wait_packed(&mut self, i: &Inst) -> Res<()> {
         let Some(vm) = crate::cfg::vmem_wait_count(i) else {
             return unsupported(i, "NGG packed wait reserved bit");
         };
-        let complete = self.outstanding.len().saturating_sub(vm);
-        self.outstanding.drain(..complete);
+        if vm == 0 || !self.unordered {
+            let complete = self.outstanding.len().saturating_sub(vm);
+            self.outstanding.drain(..complete);
+            self.unordered = false;
+        }
         if i.raw[0] & 0x3f00 == 0 {
-            self.pending = false;
+            self.pending = 0;
         }
         Ok(())
     }
@@ -179,7 +203,7 @@ impl Reads {
         let Some(branch) = p.get(1) else {
             return unsupported(cmp, "NGG missing branch");
         };
-        if self.pending
+        if self.pending != 0
             || !self.known(cmp.raw[0] >> 8 & 255)
             || !(128..=208).contains(&(cmp.raw[0] & 255))
             || branch.name() != "S_CBRANCH_SCC1"
@@ -237,14 +261,14 @@ impl Reads {
                 if word & !0x1fc0 == 0xf4200000 && i.raw[1] & 0xfff00003 == 0xfa000000 =>
             {
                 let dst = (word >> 6) & 127;
-                if !(4..=107).contains(&dst) || self.pending {
+                if !(4..=107).contains(&dst) || self.pending != 0 {
                     return unsupported(i, "NGG scalar load destination");
                 }
                 self.scalar = Some(dst);
                 if dst >= 106 {
                     self.uniform[(dst - 106) as usize] = true;
                 }
-                self.pending = true;
+                self.pending = 1 << dst;
             }
             "BUFFER_LOAD_FORMAT_XY" | "BUFFER_LOAD_FORMAT_XYZ" | "BUFFER_LOAD_FORMAT_XYZW" => {
                 let (src, dst) = super::formatted::indexed(i, direct)?;
@@ -281,14 +305,14 @@ impl Reads {
             }
             "S_WAITCNT" if matches!(word, 0xbf8c0070 | 0xbf8cc07f | 0xbf8c3f70) => {
                 if word != 0xbf8c3f70 {
-                    self.pending = false;
+                    self.pending = 0;
                 }
                 if word != 0xbf8cc07f {
                     self.outstanding.clear();
                 }
             }
             "S_AND_B32" | "S_LSHR_B32"
-                if !self.pending
+                if self.pending == 0
                     && self.known(word & 255)
                     && (128..=208).contains(&(word >> 8 & 255))
                     && matches!(word >> 16 & 127, 106 | 107) =>
@@ -296,7 +320,7 @@ impl Reads {
                 self.uniform[((word >> 16 & 127) - 106) as usize] = true;
             }
             "V_MUL_LO_U32"
-                if !self.pending
+                if self.pending == 0
                     && word & 0xffffff00 == 0xd5690000
                     && matches!(i.raw[1] & 0xfffe0000, 0x02020000 | 0x00020000)
                     && free((i.raw[1] >> 9 & 255) as usize)
@@ -308,7 +332,7 @@ impl Reads {
                 defined[(word & 255) as usize] = true;
             }
             "V_ADD_NC_U32"
-                if !self.pending
+                if self.pending == 0
                     && i.words() == 1
                     && (self.known(word & 511)
                         || (8..8 + self.formatted_users).contains(&(word & 511)))
@@ -323,12 +347,14 @@ impl Reads {
                 if word & 0xfe01ff00 == 0x7e000200
                     && Some(word & 255) == self.scalar
                     && free((word >> 17 & 255) as usize)
-                    && !self.pending
+                    && self.pending == 0
                     && (word >> 17 & 255) != 8 =>
             {
                 defined[(word >> 17 & 255) as usize] = true;
             }
-            _ if !self.outstanding.is_empty() || (self.pending && !i.name().starts_with("V_")) => {
+            _ if !self.outstanding.is_empty()
+                || (self.pending != 0 && !i.name().starts_with("V_")) =>
+            {
                 return unsupported(i, "NGG missing memory wait");
             }
             _ => return Ok(false),

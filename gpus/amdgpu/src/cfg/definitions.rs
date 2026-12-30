@@ -57,6 +57,46 @@ impl Definitions {
         global_rows: bool,
         compute: bool,
     ) -> Option<Self> {
+        Self::walk(graph, |_, out, from, inst| {
+            let exec = [out[126], out[127]];
+            if !compute || !compute_vector_writes(out, from, inst) {
+                transfer(out, from, inst, size, global_rows, compute);
+            }
+            if out[126..128] != exec {
+                for def in &mut out[VECTOR..] {
+                    if *def != Entry {
+                        *def = Unknown;
+                    }
+                }
+            }
+        })
+    }
+
+    pub(crate) fn analyze_ngg(
+        graph: &Graph,
+        mut check: impl FnMut(&Self, usize) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        let mut error = None;
+        let defs = Self::walk(graph, |defs, out, from, i| {
+            if error.is_some() {
+                return;
+            }
+            if let Err(reason) = check(defs, from) {
+                error = Some(reason);
+                return;
+            }
+            ngg_transfer(out, from, i);
+            if out.contains(&Unknown) {
+                error = Some(format!("NGG {} register effects unproved", i.name()));
+            }
+        });
+        if let Some(error) = error {
+            return Err(error);
+        }
+        defs.ok_or_else(|| "NGG forward graph unproved".into())
+    }
+
+    fn walk(graph: &Graph, mut step: impl FnMut(&Self, &mut State, usize, &Inst)) -> Option<Self> {
         let n = graph.nodes.len();
         if n == 0 || graph.shape != Shape::Acyclic {
             return None;
@@ -74,33 +114,27 @@ impl Definitions {
             return None;
         }
         let mut pending: Vec<_> = predecessors.iter().map(Vec::len).collect();
-        let mut incoming = vec![[Entry; SLOTS]; n];
+        let mut defs = Self {
+            predecessors,
+            incoming: vec![[Entry; SLOTS]; n],
+        };
         let mut ready = vec![0];
         let mut visited = 0;
         while let Some(from) = ready.pop() {
             visited += 1;
             let node = &graph.nodes[from];
-            let mut out = incoming[from];
-            if !compute || !compute_vector_writes(&mut out, from, &node.inst) {
-                transfer(&mut out, from, &node.inst, size, global_rows, compute);
-            }
-            if out[126..128] != incoming[from][126..128] {
-                for def in &mut out[VECTOR..] {
-                    if *def != Entry {
-                        *def = Unknown;
-                    }
-                }
-            }
+            let mut out = defs.incoming[from];
+            step(&defs, &mut out, from, &node.inst);
             let mut previous = None;
             for to in node.flow.successors() {
                 if previous == Some(to) {
                     continue;
                 }
                 previous = Some(to);
-                if pending[to] == predecessors[to].len() {
-                    incoming[to] = out;
+                if pending[to] == defs.predecessors[to].len() {
+                    defs.incoming[to] = out;
                 } else {
-                    for (dst, src) in incoming[to].iter_mut().zip(out) {
+                    for (dst, src) in defs.incoming[to].iter_mut().zip(out) {
                         if *dst != src {
                             *dst = if *dst == Unknown || src == Unknown {
                                 Unknown
@@ -116,10 +150,7 @@ impl Definitions {
                 }
             }
         }
-        (visited == n).then_some(Self {
-            predecessors,
-            incoming,
-        })
+        (visited == n).then_some(defs)
     }
 
     pub fn predecessors(&self, node: usize) -> &[usize] {
@@ -346,6 +377,51 @@ fn saveexec_words(name: &str) -> Option<usize> {
         "B32" => Some(1),
         "B64" => Some(2),
         _ => None,
+    }
+}
+
+fn ngg_transfer(state: &mut State, node: usize, i: &Inst) {
+    let name = i.name();
+    match name {
+        _ if name.starts_with("S_CMP_")
+            || name.starts_with("S_CMPK_")
+            || name.starts_with("S_BITCMP") =>
+        {
+            state[SCC] = Write { node, word: 0 };
+        }
+        _ if name.starts_with("V_CMPX_") => {
+            state[126] = Write { node, word: 0 };
+            state[127] = Write { node, word: 1 };
+        }
+        _ if name.starts_with("V_CMP_") => compare(state, node, i, Some(WaveSize::Wave64)),
+        "V_ADD_NC_U32"
+        | "V_MUL_LO_U32"
+        | "V_BFE_U32"
+        | "V_AND_B32"
+        | "V_LSHRREV_B32"
+        | "V_LSHLREV_B32"
+        | "V_CVT_U32_F32"
+        | "V_CVT_F32_U32"
+        | "V_ADD3_U32"
+        | "V_FMA_F32"
+        | "V_MUL_F32"
+        | "V_ADD_F32"
+        | "V_FMAC_F32"
+        | "BUFFER_LOAD_DWORD"
+        | "BUFFER_LOAD_DWORDX2"
+        | "BUFFER_LOAD_DWORDX3"
+        | "BUFFER_LOAD_DWORDX4" => vector_write(state, node, i),
+        _ => {
+            transfer(state, node, i, None, false, true);
+            if let Some(words) = saveexec_words(name) {
+                for word in 0..words {
+                    state[126 + word] = Write {
+                        node,
+                        word: word as u8,
+                    };
+                }
+            }
+        }
     }
 }
 

@@ -55,7 +55,7 @@ mod format;
 mod lds;
 mod mimg;
 mod ngg;
-pub use ngg::RawWindow;
+pub use ngg::{RawWindow, analyze_ngg_paths};
 mod cubic;
 mod exp;
 mod log;

@@ -479,6 +479,161 @@ fn new_ngg_parameter_count_matches_registers() {
     }
 }
 
+#[test]
+fn ngg_guarded_raw_bypasses_table_analysis() {
+    let mut words = NGG.to_vec();
+    words.extend([
+        0x7e1c02f2, 0x90028c09, 0xbe830380, 0x8f808408, 0x876a01ff, 65535, 0x8f828202, 0xbe8303ff,
+        0x30021000, 0x8801ff6a, 65536, 0xf4201ac0, 0xfa000034, 0xbf8cc07f, 0x7e140280, 0x7e160280,
+        0x7e180280, 0x7e1a02f2, 0x876a816b, 0xbf076a80, 0xbf850007, 0x876a8f6b, 0x906b846b,
+        0xd5690007, 0x02020a6b, 0x4a0e0e6a, 0xe0381000, 0x80000a07, 0xbf8c3f70, 0xf80008cf,
+        0x0d0c0b0a, 0xf800020f, 0x0e0e0c0e, 0xbf810000,
+    ]);
+    let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let (_, program) = super::reachable(&data).unwrap();
+    let options = super::Options::graphics(super::Stage::Geometry, 2, 0);
+    let (spv, window) = relift_gpu_amdgpu::lower::lower_ngg_window(&program, &options).unwrap();
+    let catalog = ngg_catalog(&words, 2, 0).unwrap();
+    assert_eq!(catalog.entries.len(), 2);
+    for (key, (_, module)) in catalog.entries {
+        assert!(key.tables.is_none());
+        assert_eq!(key.raw, window);
+        assert_eq!(module, spv);
+    }
+}
+
+fn path_stop(body: &[u32]) -> String {
+    let mut words = vec![0xbf068008];
+    words.extend(body);
+    words.extend([0xf8000201, 10, 0xbf810000]);
+    ngg_catalog(&words, 4, 0).err().expect("analysis only")
+}
+
+#[test]
+fn ngg_path_effects() {
+    for (effect, stop) in [
+        (0xd8340000, "NGG LDS/repack unproved"),
+        (0xd8360000, "NGG guest-visible store"),
+        (0xe07c0000, "NGG guest-visible store"),
+    ] {
+        assert_eq!(
+            path_stop(&[
+                0xbf850002, effect, 0, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05,
+                0xbf8c3f70
+            ]),
+            stop
+        );
+    }
+}
+
+#[test]
+fn ngg_path_load_or_pointer_bypass() {
+    for (branch, next, reason) in [
+        (0xbf850003, 0xbf800000, "NGG descriptor join unproved"),
+        (0xbf850001, 0xbe890380, "NGG pointer join unproved"),
+        (0xbf850001, 0xbe880380, "NGG pointer join unproved"),
+    ] {
+        assert_eq!(
+            path_stop(&[
+                branch, next, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05,
+                0xbf8c3f70
+            ]),
+            reason
+        );
+    }
+}
+
+#[test]
+fn ngg_path_wait_bypass() {
+    for next in [0xbf800000, 0xbe910380] {
+        assert_eq!(
+            path_stop(&[
+                0xf4080404, 0xfa000000, 0xbf850001, 0xbf8cc07f, next, 0xe0002000, 0x80040a05,
+                0xbf8c3f70
+            ]),
+            "NGG LGKM wait unproved"
+        );
+    }
+    for next in [0xbf800000, 0x7e140280] {
+        assert_eq!(
+            path_stop(&[
+                0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05, 0xbf850001, 0xbf8c3f70,
+                next
+            ]),
+            "NGG VM wait unproved"
+        );
+    }
+}
+
+#[test]
+fn ngg_path_guarded_null_and_branch_into_table() {
+    let mut p = vec![
+        0xbf850006, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05, 0xbf8c3f70,
+    ];
+    p.extend([0x7e140280]);
+    assert_eq!(path_stop(&p), "NGG guarded descriptor snapshot unproved");
+    let mut code = table_program().to_vec();
+    code[6] = 0xbf880010;
+    assert_eq!(
+        ngg_catalog(&code, 4, 2).err().unwrap(),
+        "NGG scalar join unproved"
+    );
+}
+
+#[test]
+fn ngg_path_mask_and_condition_joins() {
+    for (arm, consumer, stop) in [
+        (0xbf068009, 0xbf850000, "NGG SCC join unproved"),
+        (0xbefe0480, 0xbf880000, "NGG EXEC join unproved"),
+        (0xbeea0480, 0xbf860000, "NGG VCC join unproved"),
+        (0x7e0a0280, 0x7e0c0305, "NGG VGPR join unproved"),
+    ] {
+        assert_eq!(
+            path_stop(&[
+                0xbf850001, arm, consumer, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000,
+                0x80040a05, 0xbf8c3f70
+            ]),
+            stop
+        );
+    }
+}
+
+#[test]
+fn ngg_path_inactive_lanes_need_a_previous_value() {
+    for (write, read, expected) in [
+        (
+            0x7e0a0280,
+            0x7e0c0305,
+            "NGG guarded descriptor snapshot unproved",
+        ),
+        (0x7e080280, 0x7e0c0304, "NGG VGPR join unproved"),
+    ] {
+        assert_eq!(
+            path_stop(&[
+                0xbf850000, 0xbefe0480, write, 0xbefe04c1, read, 0xf4080404, 0xfa000000,
+                0xbf8cc07f, 0xe0002000, 0x80040a05, 0xbf8c3f70
+            ]),
+            expected
+        );
+    }
+}
+
+#[test]
+fn ngg_path_common_wait_completes_both_edges() {
+    for (wait, expected) in [
+        (0xbf8c3f71, "NGG VM wait unproved"),
+        (0xbf8c3f70, "NGG guarded descriptor snapshot unproved"),
+    ] {
+        assert_eq!(
+            path_stop(&[
+                0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05, 0xbf850002, 0xe0002000,
+                0x80040b05, wait
+            ]),
+            expected
+        );
+    }
+}
+
 fn table_program() -> [u32; 125] {
     [
         0x9398ff03, 0x00080008, 0x871bff03, 0x000000ff, 0x8f198c18, 0x887c1b19, 0xbf800000,
