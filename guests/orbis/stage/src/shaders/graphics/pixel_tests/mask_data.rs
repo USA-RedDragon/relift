@@ -37,6 +37,16 @@ fn sampled_quad_predicate_reaches_color() {
 }
 
 #[test]
+fn sampled_packed_quad_copy_preserves_token() {
+    let cmp = 0x7c02_0f04;
+    let quad = 0xbe98_2d6a;
+    let copy = 0xbe9a_0418;
+    let (_, dead) = sample(&[cmp, quad, copy], true).expect("packed quad copy token");
+    assert_eq!(dead, sample(&[cmp, 0xbf80_0000, 0xbf80_0000], true).unwrap().1);
+    assert!(sample(&[cmp, quad, copy, 0x7e08_021a], true).is_err());
+}
+
+#[test]
 fn sampled_packed_masks_must_not_escape() {
     for wide in [false, true] {
         let cmp = 0x7c02_0f04;
