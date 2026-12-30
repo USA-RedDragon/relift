@@ -265,7 +265,8 @@ struct Source {
     moved: Option<u32>,
 }
 
-struct State([Source; 108]);
+// The sampled analysis distinguishes wave masks from other unavailable scalar words.
+struct State([Source; 108], bool);
 impl State {
     fn freeze(&self, cmp: &BallotCompare) -> Result<Comparison, String> {
         let operand = |input| match input {
@@ -281,8 +282,8 @@ impl State {
 
     fn read(&self, reg: u32) -> Result<Source, String> {
         match self.0.get(reg as usize) {
-            Some(v) if v.lane_mask => Err("pixel snapshot wave or packed quad mask used as data".into()),
-            Some(v) if v.id != 0 && !v.pending => Ok(*v),
+            Some(v) if self.1 && v.lane_mask => Err("pixel snapshot wave or packed quad mask used as data".into()),
+            Some(v) if !v.lane_mask && v.id != 0 && !v.pending => Ok(*v),
             _ => Err("pixel snapshot unavailable scalar".into()),
         }
     }
@@ -391,7 +392,7 @@ fn prove_impl(
         return Err("pixel snapshot user count".into());
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
-    let mut state = State([Source::default(); 108]);
+    let mut state = State([Source::default(); 108], images);
     for r in 0..users {
         state.0[r as usize].id = r + 1;
     }

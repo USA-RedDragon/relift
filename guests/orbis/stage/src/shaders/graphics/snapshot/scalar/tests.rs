@@ -3,7 +3,7 @@ use relift_gpu_amdgpu::{Decode, Isa};
 use std::fs;
 
 fn state() -> State {
-    let mut state = State([Source::default(); 108]);
+    let mut state = State([Source::default(); 108], true);
     for (r, source) in state.0.iter_mut().take(6).enumerate() {
         source.id = r as u32 + 1;
     }
