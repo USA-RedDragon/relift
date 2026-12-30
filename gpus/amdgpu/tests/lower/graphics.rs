@@ -1006,6 +1006,18 @@ fn ngg_formatted_instance_indices() {
             assert_eq!(result.abi[ABI_FAULT as usize], 0);
         }
     }
+    let mut product = code.to_vec();
+    product.splice(21..21, vop3(362, 10, [17, v(10), 0]));
+    let (spv, _) = lower(&product).unwrap();
+    spirv_val(&spv);
+    let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+    let hi = ((u64::from(pos[0]) * 3) >> 32) as u32;
+    assert_eq!(result.outputs[0], [hi, pos[1], pos[2], pos[3]]);
+    for (dst, src) in [(10, v(5)), (6, v(10))] {
+        let mut early = code.to_vec();
+        early.splice(20..20, vop3(362, dst, [src, 17, 0]));
+        assert!(lower(&early).unwrap_err().to_string().contains("pending"));
+    }
     let mut constant = code.to_vec();
     constant.insert(15, 0x7e100280);
     let (spv, _) = lower(&constant).unwrap();
@@ -1126,6 +1138,61 @@ fn ngg_indexed_format_values() {
     let fixed = execute_module(&spv, &o, &inv, [0; 3], 0);
     assert_eq!(fixed.outputs, result.outputs);
     assert_eq!(fixed.abi[ABI_FAULT as usize], 0);
+}
+
+#[test]
+fn ngg_mul_hi_words() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+    let o = Options::graphics(Stage::Geometry, 0, 0);
+    let lower = |mul| {
+        let words = prog(&[
+            vec![
+                0x9390ff03, 0x80008, 0x8713ff03, 255, 0x8f118c10, 0x887c1311, 0xbf800000,
+                0xbf900009, 0x819210c0, 0x90fe12c1, 0xf8000941, 0, 0x819513c0, 0x90fe15c1,
+            ],
+            vop1(1, 6, int(-1)),
+            mul,
+            exp(13, 4, false, false, [0, 0, 8, 0]),
+            exp(12, 15, true, false, [6; 4]),
+        ]);
+        Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), &o)
+    };
+    let mut inv = Invocation {
+        abi: [0; ABI_WORDS as usize],
+        mem: vec![0; 4],
+        inputs: vec![(builtin(1, 42), vec![0]), (builtin(1, 43), vec![0])],
+        outputs: vec![(builtin(3, 0), 4)],
+    };
+    let values = [0u32, 1, 0x80000000, u32::MAX];
+    for b in values {
+        let mut mul = vop3(362, 6, [v(5), LIT, 0]);
+        mul.push(b);
+        let spv = lower(mul).unwrap();
+        spirv_val(&spv);
+        for a in values {
+            inv.inputs[0].1[0] = a;
+            let hi = ((u64::from(a) * u64::from(b)) >> 32) as u32;
+            assert_eq!(
+                execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+                [hi; 4]
+            );
+        }
+    }
+    for src in [[v(6), v(6), 0], [int(-1), v(6), int(0)]] {
+        let spv = lower(vop3(362, 6, src)).unwrap();
+        assert_eq!(
+            execute_module(&spv, &o, &inv, [0; 3], 0).outputs[0],
+            [u32::MAX - 1; 4]
+        );
+    }
+    for bad in [
+        vop3(362, 6, [v(7), v(6), 0]),
+        vop3(362, 6, [v(6), 8, 0]),
+        vop3(362, 8, [v(6), v(6), 0]),
+        vop3m(362, 6, [v(6), v(6), 0], 0, 1, 0),
+    ] {
+        assert!(lower(bad).unwrap_err().to_string().contains("V_MUL_HI_U32"));
+    }
 }
 
 #[test]

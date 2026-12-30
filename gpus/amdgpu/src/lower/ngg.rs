@@ -84,6 +84,16 @@ impl Wave {
     }
 }
 
+fn mul_hi_form(i: &Inst) -> Result<(), &'static str> {
+    if !matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
+        || i.raw[0] & 0xff00 != 0
+        || !matches!(i.raw[1] >> 18, 0 | 128)
+    {
+        return Err("NGG V_MUL_HI_U32 controls unproved");
+    }
+    Ok(())
+}
+
 fn vector(i: &Inst, defined: &mut [bool; 256], raw: bool) -> Res<()> {
     let word = i.raw[0];
     let src = word & 511;
@@ -459,6 +469,10 @@ pub(super) fn lower(
                     (true, _) => tx::lower_matrix(&vertex, &vertex_options, xy),
                 }?;
                 return Ok((spv, reads.window));
+            }
+            "V_MUL_HI_U32" if wave.vertices && !wave.position && reads.window.is_none() => {
+                reads.mul_hi(i, &mut defined)?;
+                vertex.push(*i);
             }
             name if name.starts_with("V_") && wave.vertices && !wave.position => {
                 if vector(i, &mut defined, false).is_err() {

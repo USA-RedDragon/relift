@@ -510,6 +510,36 @@ fn path_stop(body: &[u32]) -> String {
 }
 
 #[test]
+fn ngg_mul_hi_path() {
+    let stop = |op, src, wait| {
+        path_stop(&[
+            0xbf850001, 0xbf800000, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05,
+            wait, op, src,
+        ])
+    };
+    let waited = 0xbf8c3f70;
+    let op = 0xd56a000a;
+    let ready = "NGG guarded descriptor snapshot unproved";
+    for src in [
+        8 | (266 << 9),
+        266 | (8 << 9),
+        261 | (266 << 9),
+        193 | (266 << 9),
+    ] {
+        assert_eq!(stop(op, src, waited), ready);
+    }
+    let nop = 0xbf800000;
+    assert_eq!(stop(op, 8 | (261 << 9), nop), "NGG VM wait unproved");
+    assert_eq!(stop(op + 1, 266 | (8 << 9), nop), "NGG VM wait unproved");
+    assert_eq!(stop(op, 267 | (8 << 9), waited), "NGG VGPR join unproved");
+    assert_eq!(stop(op, 7 | (261 << 9), waited), "NGG scalar join unproved");
+    assert_eq!(
+        stop(op | 0x8000, 8 | (261 << 9), waited),
+        "NGG V_MUL_HI_U32 controls unproved"
+    );
+}
+
+#[test]
 fn ngg_path_effects() {
     for (effect, stop) in [
         (0xd8340000, "NGG LDS/repack unproved"),

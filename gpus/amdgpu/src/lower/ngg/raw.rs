@@ -221,6 +221,7 @@ impl Reads {
                     "S_AND_B32"
                         | "S_LSHR_B32"
                         | "V_MUL_LO_U32"
+                        | "V_MUL_HI_U32"
                         | "V_ADD_NC_U32"
                         | "BUFFER_LOAD_DWORDX2"
                         | "BUFFER_LOAD_DWORDX3"
@@ -240,6 +241,36 @@ impl Reads {
         }
         unsupported(branch, "NGG missing conditional fetch")
     }
+    pub(super) fn mul_hi(&self, i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+        super::mul_hi_form(i).map_err(|reason| LowerError::Unsupported(reason.into()))?;
+        let dst = (i.raw[0] & 255) as usize;
+        if dst == 8 || self.vector_pending(dst) {
+            return unsupported(i, "NGG live input or pending destination");
+        }
+        for src in [i.raw[1] & 511, (i.raw[1] >> 9) & 511] {
+            match src {
+                128..=208 | 240..=248 | 255 => (),
+                256..=511 => {
+                    let reg = (src - 256) as usize;
+                    if !defined[reg] || self.vector_pending(reg) {
+                        return unsupported(i, "NGG undefined or pending VGPR");
+                    }
+                }
+                0..=107
+                    if !self.scalar_pending(src as u8)
+                        && (self.known(src)
+                            || self.scalar == Some(src)
+                            || (8..8 + self.formatted_users).contains(&src)) =>
+                {
+                    ()
+                }
+                _ => return unsupported(i, "NGG unproved scalar or special source"),
+            }
+        }
+        defined[dst] = true;
+        Ok(())
+    }
+
     pub fn consume(&mut self, i: &Inst, defined: &mut [bool; 256]) -> Res<bool> {
         let word = i.raw[0];
         let direct = self.window.map_or(0, |w| w.user_quads);
@@ -319,6 +350,7 @@ impl Reads {
             {
                 self.uniform[((word >> 16 & 127) - 106) as usize] = true;
             }
+            "V_MUL_HI_U32" => self.mul_hi(i, defined)?,
             "V_MUL_LO_U32"
                 if self.pending == 0
                     && word & 0xffffff00 == 0xd5690000

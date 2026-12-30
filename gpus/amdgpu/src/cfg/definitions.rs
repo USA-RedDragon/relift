@@ -396,6 +396,7 @@ fn ngg_transfer(state: &mut State, node: usize, i: &Inst) {
         _ if name.starts_with("V_CMP_") => compare(state, node, i, Some(WaveSize::Wave64)),
         "V_ADD_NC_U32"
         | "V_MUL_LO_U32"
+        | "V_MUL_HI_U32"
         | "V_BFE_U32"
         | "V_AND_B32"
         | "V_LSHRREV_B32"

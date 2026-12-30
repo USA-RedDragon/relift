@@ -164,6 +164,7 @@ impl Step<'_> {
                 }
                 return Ok(());
             }
+            "V_MUL_HI_U32" => super::mul_hi_form(i)?,
             "V_FMAC_F32" | "V_MAC_F32" => self.vector(i.field("VDST").ok_or(VECTOR)? as u8)?,
             _ if name.starts_with("S_CBRANCH_") => return Err("NGG branch predicate unproved"),
             _ if name.starts_with("IMAGE_") || name.starts_with("TBUFFER_") => {
