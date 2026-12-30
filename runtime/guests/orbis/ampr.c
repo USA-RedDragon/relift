@@ -52,11 +52,74 @@ static _Noreturn void write_stop(const rl_orbis_call *k, const char *reason)
  * Neither a successful donation nor a mapper pool follows from this. */
 uint64_t h_sceAmprAmmGiveDirectMemory(rl_orbis_call *k)
 {
-    for (unsigned i = 0; i < 6; ++i)
-        if (k->a[i])
-            rl_orbis_stop_import_args(k->a, "orbis-ampr", "sceAmprAmmGiveDirectMemory", "unverified direct-memory donation");
-    return AMPR_EINVAL;
+    const char *name = "sceAmprAmmGiveDirectMemory";
+    const uint64_t *a = k->a;
+    if (!(a[0] | a[1] | a[2] | a[3] | a[4] | a[5]))
+        return AMPR_EINVAL;
+    if (!rl_orbis_ps5_space() || !rl_orbis_local_control(name))
+        rl_orbis_stop_import_args(a, "orbis-ampr", name, "unverified direct-memory donation; local assumption disabled");
+    uint64_t pool = rl_orbis_direct_pool();
+    const uint64_t unit = UINT64_C(2) << 20;
+    bool writable = a[5] && !(a[5] & 7) && rl_orbis_guest_accessible(a[5], 8, RL_VM_W);
+    if (a[0] || !pool || !a[1] || a[1] > pool || !a[2] || a[2] > a[1] || !a[3] || a[3] > a[2] ||
+        ((a[1] | a[2]) & (a[3] - 1)) || ((a[1] | a[2] | a[3]) & (unit - 1)) ||
+        (a[3] & (a[3] - 1)) || a[4] != 1 || !writable)
+        rl_orbis_stop_import_args(a, "orbis-ampr", name, "unverified donation shape");
+    int rc = rl_orbis_amm_give(a[1], a[2], a[3], a[5]);
+    if (rc)
+        rl_orbis_stop_import_args(a, "orbis-ampr", name, "no aligned mapper allocation or output publication failed");
+    static atomic_bool logged;
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed usage 1 first-fit donation and zero return", name);
+    return 0;
 }
+
+uint64_t h_sceAmprAmmGetVirtualAddressRanges(rl_orbis_call *k)
+{
+    const char *name = "sceAmprAmmGetVirtualAddressRanges";
+    if (!rl_orbis_local_control(name) || !rl_orbis_ps5_space() || rl_orbis_vm()->size != RL_AMM_END)
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "AMM reservation and return not enabled");
+    for (unsigned i = 0; i < 4; ++i) {
+        uint64_t addr = k->a[i];
+        if (!addr || (addr & 7) || !rl_orbis_guest_accessible(addr, 8, RL_VM_W))
+            rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "invalid AMM bounds output");
+        for (unsigned j = 0; j < i; ++j)
+            if (addr == k->a[j])
+                rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "aliased AMM bounds outputs");
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        uint64_t value = ampr_u64(i ? RL_AMM_END : RL_AMM_START);
+        if (!rl_orbis_write(k->a[i], &value, sizeof value))
+            rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "AMM bounds publication failed");
+    }
+    static atomic_bool logged;
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed return zero, 512 GiB VA, empty MultiMap", name);
+    return 0;
+}
+
+
+uint64_t h_sceAmprAmmCommandBufferConstructor(rl_orbis_call *k)
+{
+    const char *name = "sceAmprAmmCommandBufferConstructor";
+    const uint64_t obj = k->a[0];
+    const ampr_object zero = {0};
+    ampr_object prefix;
+    if (!rl_orbis_ps5_space() || !rl_orbis_local_control(name))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "unverified AMM constructor");
+    if (!obj || (obj & 15) || !rl_orbis_guest_accessible(obj, sizeof prefix, RL_VM_RW) ||
+        !rl_orbis_read(obj, &prefix, sizeof prefix))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "invalid AMM prefix storage or alignment");
+    if (memcmp(&prefix, &zero, sizeof prefix) || !apr_local_forget(obj, false))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "nonzero AMM prefix");
+    if (!rl_orbis_write(obj, &zero, sizeof zero))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", name, "AMM prefix write failed");
+    static atomic_bool logged;
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; assumed AMM prefix 24 bytes, preserve RAX, ignore args 2-6, no event registration", name);
+    return k->c->r[RL_X64_RAX];
+}
+
 
 uint64_t h_sceAmprCommandBufferConstructor(rl_orbis_call *k)
 {
@@ -90,16 +153,35 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
     if (state.buffer || state.used || state.count || state.capacity) {
         const uint64_t old = ampr_u64(state.buffer);
         apr_chain previous;
-        if (old == buf && capacity == 0x100 && ampr_u32(state.capacity) == capacity && apr_pair(obj, state, &previous))
+        ampr_object list;
+        if (old == buf && ampr_u32(state.capacity) == capacity &&
+            (apr_pair(obj, state, &previous) || apr_list_state(obj, &list)))
             return 0;
         if (old && capacity == 0x10 && ampr_u32(state.capacity) == 0x1000 && !state.used && !state.count &&
             !(old & 3) && !overlap(obj, sizeof state, old, 0x1000) && rl_orbis_guest_accessible(old, 0x1000, RL_VM_W))
             return AMPR_EBUSY;
-        set_stop(k, "unsupported buffer replacement");
+        const char *api = "sceAmprCommandBufferSetBuffer";
+        if (apr_local_tracked(obj)) {
+            if (capacity == 0x401)
+                return AMPR_EINVAL;
+            if (!apr_local_enabled(api) || !capacity || (capacity & 3) || capacity > (64u << 20) ||
+                !apr_local_rebind(obj, buf, capacity))
+                set_stop(k, "unsupported tracked buffer replacement");
+            return 0;
+        } else {
+            uint32_t tag;
+            if (state.used || state.count || state.unknown || !apr_lists() || !apr_capacity(ampr_u32(state.capacity), 20) ||
+                !apr_range(old, sizeof tag, RL_VM_R) || !rl_orbis_read(old, &tag, sizeof tag) ||
+                (ampr_u32(tag) & 0xffff0000u) != APR_LIST_TAG || !apr_capacity(capacity, 20) ||
+                overlap(obj, 40, buf, capacity) || !apr_range(buf, capacity, RL_VM_RW))
+                set_stop(k, "unsupported buffer replacement");
+        }
     }
     if (capacity == 0x401)
         return AMPR_EINVAL;
-    if (capacity < 0x20 || capacity > 0x1000 || (capacity & (capacity - 1)))
+    if ((capacity < 0x20 || capacity > 0x1000 || (capacity & (capacity - 1))) &&
+        (!capacity || (capacity & 3) || capacity > (64u << 20) || (obj & 7) || state.unknown ||
+         !apr_local_enabled("sceAmprCommandBufferSetBuffer")))
         set_stop(k, "unsupported capacity");
     state.capacity = ampr_u32(capacity);
     state.buffer = ampr_u64(buf);
@@ -153,6 +235,9 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
         const apr_local_step step = { .kind = APR_SIGNAL, .addr = addr, .value = k->a[2] };
         return apr_local_append("sceAmprCommandBufferWriteAddress_04_00", obj, step, 24);
     }
+    ampr_object list;
+    if (apr_list_state(obj, &list))
+        return apr_signal("sceAmprCommandBufferWriteAddress_04_00", k, list, false);
     const uint32_t value = (uint32_t)k->a[2];
     if (value == 4 && (uint32_t)k->a[3] == 0 && apr_append_completion(obj, addr))
         return 0;
@@ -187,13 +272,31 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
         apr_field("sceAmprCommandBufferWriteAddress_04_00", count, "write overlap");
     if (used || count) {
         const char *api = "sceAmprCommandBufferWriteAddress_04_00";
-        uint32_t words[0x1000 / 4];
-        if (!used || !count || count > used / 8 || capacity > sizeof words || !apr_range(buf, used, RL_VM_R) ||
-            !rl_orbis_read(buf, words, used))
+        uint32_t words[0x1000 / 4], tag;
+        if (!used || !count || count > used / 8 || (capacity > sizeof words && !apr_local_enabled(api)) ||
+            !apr_range(buf, used, RL_VM_R) || !rl_orbis_read(buf, &tag, 4))
             apr_field(api, 0, "write cursor");
-        if (ampr_u32(words[0]) == APR_READ_TAG)
-            apr_field(api, count, "write shape");
-        apr_decode_writes(api, words, used, count);
+        if (ampr_u32(tag) == APR_READ_TAG) {
+            const uint32_t read_bytes = apr_read_bytes(capacity);
+            apr_read_record read = {0};
+            if (!rl_orbis_local_control("sceKernelAprSubmitCommandBuffer") || !apr_capacity(capacity, read_bytes) ||
+                !apr_range(obj, 40, RL_VM_RW) || overlap(obj, 40, buf, capacity) || used < read_bytes ||
+                used - read_bytes > sizeof words || !rl_orbis_read(buf, &read, read_bytes) ||
+                !rl_orbis_read(buf + read_bytes, words, used - read_bytes))
+                apr_field(api, count, "write shape");
+            pthread_mutex_lock(&apr_mutex);
+            const apr_binding *slot = apr_find(obj);
+            const bool bound = slot && slot->buffer == buf && slot->used == read_bytes &&
+                               !memcmp(&slot->bytes.read, &read, read_bytes);
+            pthread_mutex_unlock(&apr_mutex);
+            if (!bound || overlap(addr, 8, ampr_u64(read.dst), ampr_u64(read.len)) || overlap(addr, 8, obj, 40))
+                apr_field(api, count, "compact read binding or overlap");
+            apr_decode_writes(api, words, used - read_bytes, count - 1);
+        } else {
+            if (used > sizeof words || !rl_orbis_read(buf, words, used))
+                apr_field(api, 0, "write cursor");
+            apr_decode_writes(api, words, used, count);
+        }
     }
     if (capacity - used < bytes)
         return AMPR_EBUSY;
@@ -209,4 +312,141 @@ uint64_t h_sceAmprCommandBufferWriteAddress_04_00(rl_orbis_call *k)
     if (!rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor))
         write_stop(k, "could not commit the command cursor");
     return 0;
+}
+
+static bool amm_span(uint64_t addr, uint64_t len)
+{
+    return addr >= RL_AMM_START && addr < RL_AMM_END && len && len <= RL_AMM_END - addr &&
+           !((addr | len) & (RL_ORBIS_PAGE - 1));
+}
+
+static bool amm_pa_shape(uint32_t type, uint32_t prot)
+{
+    return type == RL_ORBIS_DIRECT_CACHED_SHARED && !(prot & ~0xf3u);
+}
+
+static uint64_t amm_map_command(rl_orbis_call *k, apr_local_kind kind)
+{
+    const char *api = apr_local_commands[kind];
+    const uint64_t addr = k->a[1], len = k->a[2];
+    const uint32_t type = kind == AMM_UNMAP ? RL_PRT_UNMAP : kind == AMM_ALLOCATE ? (uint32_t)k->a[3] : 0;
+    const uint32_t prot = kind == AMM_ALLOCATE ? (uint32_t)k->a[4] : 0;
+    if (!amm_enabled(api) || !amm_span(addr, len) || (kind == AMM_ALLOCATE && !amm_pa_shape(type, prot)))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unverified AMM map command");
+    const apr_local_step step = { .kind = kind, .addr = addr, .value = len, .index = type, .mask = prot };
+    return apr_local_append(api, k->a[0], step, kind == AMM_ALLOCATE ? 40 : kind == AMM_MAP ? 24 : 12);
+}
+
+uint64_t h_sceAmprAmmCommandBufferMapAsPrt(rl_orbis_call *k) { return amm_map_command(k, AMM_MAP); }
+uint64_t h_sceAmprAmmCommandBufferAllocatePaForPrt(rl_orbis_call *k) { return amm_map_command(k, AMM_ALLOCATE); }
+uint64_t h_sceAmprAmmCommandBufferUnmapToPrt(rl_orbis_call *k) { return amm_map_command(k, AMM_UNMAP); }
+
+static uint64_t amm_measure(rl_orbis_call *k, const char *api, bool alloc)
+{
+    if (!amm_enabled(api) || !amm_span(k->a[0], k->a[1]) || (alloc && !amm_pa_shape((uint32_t)k->a[2], (uint32_t)k->a[3])))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unverified AMM measure command");
+    return alloc ? 40 : 24;
+}
+
+uint64_t h_sceAmprAmmMeasureAmmCommandSizeMapAsPrt(rl_orbis_call *k)
+{
+    return amm_measure(k, "sceAmprAmmMeasureAmmCommandSizeMapAsPrt", false);
+}
+
+uint64_t h_sceAmprAmmMeasureAmmCommandSizeAllocatePaForPrt(rl_orbis_call *k)
+{
+    return amm_measure(k, "sceAmprAmmMeasureAmmCommandSizeAllocatePaForPrt", true);
+}
+
+uint64_t h_sceAmprAmmCommandBufferDestructor(rl_orbis_call *k)
+{
+    const char *api = "sceAmprAmmCommandBufferDestructor";
+    const uint64_t obj = k->a[0];
+    ampr_object state;
+    if (!amm_enabled(api) || !apr_local_state(obj, sizeof state, &state))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unverified AMM object");
+    pthread_mutex_lock(&apr_local_lock);
+    apr_local_list *p = apr_local_find(obj);
+    const bool ok = p ? !p->pending && apr_local_matches(p) : !state.used && !state.count;
+    if (ok && p)
+        p->object = 0;
+    pthread_mutex_unlock(&apr_local_lock);
+    if (!ok)
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "AMM object is busy or changed");
+    return 0;
+}
+
+uint64_t h_sceAmprAmmSubmitCommandBuffer(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return amm_submit(k, "sceAmprAmmSubmitCommandBuffer", 0, 0, &logged);
+}
+
+uint64_t h_sceAmprAmmSubmitCommandBuffer2(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return amm_submit(k, "sceAmprAmmSubmitCommandBuffer2", k->a[3], k->a[4], &logged);
+}
+
+uint64_t h_sceAmprAmmSubmitCommandBuffer3(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    return amm_submit(k, "sceAmprAmmSubmitCommandBuffer3", 0, k->a[3], &logged);
+}
+
+static uint64_t ampr_local_command(rl_orbis_call *k, apr_local_kind kind)
+{
+    const char *api = apr_local_commands[kind];
+    const uint64_t addr = k->a[1], value = k->a[2];
+    if (kind == APR_COMPLETE && apr_local_enabled(api)) {
+        ampr_object list;
+        if (!apr_local_tracked(k->a[0]) && apr_list_state(k->a[0], &list))
+            return apr_signal(api, k, list, true);
+    }
+    if (!amm_enabled(api))
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unverified command or opt-in disabled");
+    apr_local_step step = { .kind = kind, .addr = addr, .value = value };
+    uint32_t bytes = 24;
+    if (apr_local_output_kind(kind)) {
+        if (!addr || (addr & 7) || addr >= RL_AMM_START || !apr_range(addr, 8, RL_VM_W) ||
+            (kind == APR_TIME && value) || (kind == APR_COPY_COUNTER && k->a[3]))
+            rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unsupported output command");
+        if (kind == APR_COPY_COUNTER)
+            step.index = (uint8_t)value;
+    } else if (kind == APR_NOP) {
+        if (!(uint32_t)addr || (uint32_t)addr > 16)
+            rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unsupported no-op size");
+        bytes = (uint32_t)addr * 4;
+    } else if (kind == APR_MARK_POP) {
+        bytes = 8;
+    } else {
+        bytes = 0;
+        for (unsigned i = 0; i < 56; ++i) {
+            uint8_t ch;
+            if (!addr || addr > UINT64_MAX - i || !apr_range(addr + i, 1, RL_VM_R) || !rl_orbis_read(addr + i, &ch, 1))
+                break;
+            if (!ch) {
+                bytes = 8 + ((i + 8) & ~7u);
+                break;
+            }
+        }
+        if (!bytes)
+            rl_orbis_stop_import_args(k->a, "orbis-ampr", api, "unsupported marker storage");
+        step.addr = step.value = 0;
+    }
+    return apr_local_append(api, k->a[0], step, bytes);
+}
+
+uint64_t h_sceAmprCommandBufferWriteAddressOnCompletion(rl_orbis_call *k) { return ampr_local_command(k, APR_COMPLETE); }
+uint64_t h_sceAmprCommandBufferWriteAddressFromCounter_04_00(rl_orbis_call *k) { return ampr_local_command(k, APR_COPY_COUNTER); }
+uint64_t h_sceAmprCommandBufferWriteAddressFromTimeCounter_04_00(rl_orbis_call *k) { return ampr_local_command(k, APR_TIME); }
+uint64_t h_sceAmprCommandBufferWriteAddressFromTimeCounterOnCompletion(rl_orbis_call *k) { return ampr_local_command(k, APR_TIME_COMPLETE); }
+uint64_t h_sceAmprCommandBufferNop(rl_orbis_call *k) { return ampr_local_command(k, APR_NOP); }
+uint64_t h_sceAmprCommandBufferSetMarker(rl_orbis_call *k) { return ampr_local_command(k, APR_MARK_SET); }
+uint64_t h_sceAmprCommandBufferPushMarker(rl_orbis_call *k) { return ampr_local_command(k, APR_MARK_PUSH); }
+uint64_t h_sceAmprCommandBufferPopMarker(rl_orbis_call *k) { return ampr_local_command(k, APR_MARK_POP); }
+
+void rl_orbis_prt_reset(void)
+{
+    apr_local_reset();
 }

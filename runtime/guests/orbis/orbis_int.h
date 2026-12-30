@@ -305,6 +305,23 @@ void rl_orbis_compute_view_unlock(void);
 const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked);
 const char *rl_orbis_draw_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked);
 void rl_orbis_apr_reset(void);
+#define RL_AMM_START UINT64_C(0x80000000000)
+#define RL_AMM_END UINT64_C(0x88000000000)
+enum { RL_PRT_MAX = 1024 };
+#define RL_PRT_UNMAP UINT32_MAX
+typedef struct rl_prt_op {
+    uint64_t addr, len;
+    uint32_t type, prot;
+} rl_prt_op;
+typedef struct rl_prt_output { uint64_t addr, value; unsigned size; } rl_prt_output;
+bool rl_orbis_prt_transaction(const rl_prt_op *ops, unsigned count, const rl_prt_output *outputs, unsigned n);
+bool rl_orbis_queue_label(uint64_t addr, void *dst, const void *src, size_t n);
+bool rl_orbis_queue_cancelled(void);
+void rl_orbis_queue_shutdown(void);
+int rl_orbis_prt_gpu(uint64_t addr, size_t size, void *dst, const void *src);
+bool rl_orbis_prt_apply(const rl_prt_op *ops, unsigned count);
+void rl_orbis_prt_reset(void);
+int rl_orbis_amm_give(uint64_t hi, uint64_t size, uint64_t align, uint64_t out);
 bool rl_orbis_apr_file_known(uint32_t id);
 const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset);
 /** @brief Validates and registers the program's static TLS templates before thread allocation. */
@@ -362,6 +379,7 @@ bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protecti
 const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
+int rl_orbis_direct_map2_inferred(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
 int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset);
 int rl_orbis_direct_release(uint64_t offset, uint64_t size);
 void rl_orbis_direct_reset(void);

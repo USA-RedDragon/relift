@@ -1,8 +1,12 @@
 #define APR_LOCAL_CPU_END UINT64_C(0x80000000000)
 
-enum { APR_LOCAL_SLOTS = 16, APR_LOCAL_STEPS = 64, APR_LOCAL_CAP = 0x1000 };
+enum { APR_LOCAL_SLOTS = 16, APR_LOCAL_STEPS = RL_PRT_MAX, APR_LOCAL_CAP = RL_PRT_MAX * 64 };
 
-typedef enum apr_local_kind { APR_STORE, APR_WAIT, APR_READ, APR_SIGNAL } apr_local_kind;
+typedef enum apr_local_kind {
+    APR_STORE, APR_WAIT, APR_READ, APR_SIGNAL, APR_WAIT_READ, APR_COMPLETE, APR_COPY_COUNTER,
+    APR_TIME, APR_TIME_COMPLETE, APR_NOP, APR_MARK_SET, APR_MARK_PUSH, APR_MARK_POP,
+    AMM_MAP, AMM_ALLOCATE, AMM_UNMAP,
+} apr_local_kind;
 
 typedef struct apr_local_step {
     apr_local_kind kind;
@@ -13,7 +17,8 @@ typedef struct apr_local_step {
 typedef struct apr_local_list {
     uint64_t object, buffer;
     uint32_t capacity, used, count, cursor, ticket;
-    bool pending, running;
+    bool pending, running, submitted, amm, id_published;
+    uint64_t order, result, id;
     apr_local_step steps[APR_LOCAL_STEPS];
     uint8_t saved[APR_LOCAL_CAP];
 } apr_local_list;
@@ -23,19 +28,47 @@ static const char *const apr_local_commands[] = {
     [APR_WAIT] = "sceAmprCommandBufferWaitOnCounter_04_00",
     [APR_READ] = "sceAmprAprCommandBufferReadFile",
     [APR_SIGNAL] = "sceAmprCommandBufferWriteAddress_04_00",
+    [APR_WAIT_READ] = "AprWaitRead",
+    [APR_COMPLETE] = "sceAmprCommandBufferWriteAddressOnCompletion",
+    [APR_COPY_COUNTER] = "sceAmprCommandBufferWriteAddressFromCounter_04_00",
+    [APR_TIME] = "sceAmprCommandBufferWriteAddressFromTimeCounter_04_00",
+    [APR_TIME_COMPLETE] = "sceAmprCommandBufferWriteAddressFromTimeCounterOnCompletion",
+    [APR_NOP] = "sceAmprCommandBufferNop",
+    [APR_MARK_SET] = "sceAmprCommandBufferSetMarker",
+    [APR_MARK_PUSH] = "sceAmprCommandBufferPushMarker",
+    [APR_MARK_POP] = "sceAmprCommandBufferPopMarker",
+    [AMM_MAP] = "sceAmprAmmCommandBufferMapAsPrt",
+    [AMM_ALLOCATE] = "sceAmprAmmCommandBufferAllocatePaForPrt",
+    [AMM_UNMAP] = "sceAmprAmmCommandBufferUnmapToPrt",
 };
 
 static pthread_mutex_t apr_local_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t apr_local_changed = PTHREAD_COND_INITIALIZER;
 static apr_local_list apr_local_lists[APR_LOCAL_SLOTS];
 static uint32_t apr_local_values[256], apr_local_issued;
-static uint64_t apr_local_generation;
+static uint64_t apr_local_generation, apr_local_order;
+static uint32_t amm_issued;
 static unsigned apr_local_inflight;
 static bool apr_local_resetting;
 
 static bool apr_local_enabled(const char *name)
 {
     return rl_orbis_ps5_space() && rl_orbis_local_control(name);
+}
+
+static bool apr_local_read_kind(apr_local_kind kind)
+{
+    return kind == APR_READ || kind == APR_WAIT_READ;
+}
+
+static bool apr_local_output_kind(apr_local_kind kind)
+{
+    return kind == APR_SIGNAL || kind == APR_COMPLETE || kind == APR_COPY_COUNTER || kind == APR_TIME || kind == APR_TIME_COMPLETE;
+}
+
+static bool amm_enabled(const char *api)
+{
+    return apr_local_enabled(api) && rl_orbis_vm()->size == RL_AMM_END;
 }
 
 static void apr_local_warn(const char *name, atomic_bool *logged, const char *behavior)
@@ -54,7 +87,8 @@ static void apr_local_reset(void)
         pthread_cond_wait(&apr_local_changed, &apr_local_lock);
     memset(apr_local_lists, 0, sizeof apr_local_lists);
     memset(apr_local_values, 0, sizeof apr_local_values);
-    apr_local_issued = 0;
+    apr_local_issued = amm_issued = 0;
+    apr_local_order = 0;
     apr_local_resetting = false;
     pthread_mutex_unlock(&apr_local_lock);
 }
@@ -89,7 +123,8 @@ static bool apr_local_matches(const apr_local_list *p)
 {
     ampr_object s;
     uint8_t current[APR_LOCAL_CAP];
-    return apr_local_state(p->object, 40, &s) && ampr_u64(s.buffer) == p->buffer &&
+    const size_t prefix = rl_orbis_vm()->size == RL_AMM_END ? sizeof s : 40;
+    return apr_local_state(p->object, prefix, &s) && ampr_u64(s.buffer) == p->buffer &&
            ampr_u32(s.capacity) == p->capacity && ampr_u32(s.used) == p->used && ampr_u32(s.count) == p->count &&
            rl_orbis_read(p->buffer, current, p->used) && !memcmp(p->saved, current, p->used);
 }
@@ -112,23 +147,47 @@ static bool apr_local_forget(uint64_t obj, bool clear)
     return ok;
 }
 
+static bool apr_local_rebind(uint64_t obj, uint64_t buffer, uint32_t cap)
+{
+    const ampr_object fresh = { .capacity = ampr_u32(cap), .buffer = ampr_u64(buffer) };
+    pthread_mutex_lock(&apr_local_lock);
+    apr_local_list *p = apr_local_find(obj);
+    const bool ok = p && !p->pending && apr_local_matches(p) && rl_orbis_write(obj, &fresh, sizeof fresh);
+    if (ok)
+        p->object = 0;
+    pthread_mutex_unlock(&apr_local_lock);
+    return ok;
+}
+
 static bool apr_local_span(const apr_local_list *p, uint64_t addr, uint64_t len, uint32_t perm)
 {
-    return apr_range(addr, len, perm) && !overlap(addr, len, p->object, 40) && !overlap(addr, len, p->buffer, p->capacity);
+    return apr_range(addr, len, perm) && !overlap(addr, len, p->object, p->amm ? sizeof(ampr_object) : 40) &&
+           !overlap(addr, len, p->buffer, p->capacity);
 }
 
 static bool apr_local_follows(const apr_local_list *p, apr_local_kind kind)
 {
     if (!p->count)
-        return kind == APR_STORE || kind == APR_WAIT;
+        return kind == APR_STORE || kind == APR_WAIT || kind >= AMM_MAP;
     const apr_local_kind last = p->steps[p->count - 1].kind;
-    switch (kind) {
-    case APR_STORE: return last == APR_STORE;
-    case APR_WAIT: return last == APR_READ || last == APR_SIGNAL;
-    case APR_READ: return last == APR_WAIT || last == APR_READ;
-    case APR_SIGNAL: return last != APR_STORE;
+    if (p->count > 1 && apr_local_read_kind(p->steps[1].kind)) {
+        if (apr_local_read_kind(kind))
+            return last == APR_WAIT || apr_local_read_kind(last);
+        if (kind == APR_WAIT)
+            return apr_local_read_kind(last) || last == APR_SIGNAL;
+        return kind == APR_COMPLETE || (kind == APR_SIGNAL && last != APR_COMPLETE);
     }
-    return false;
+    if (apr_local_read_kind(kind))
+        return p->count == 1 && last == APR_WAIT;
+    if (kind >= AMM_MAP)
+        return true;
+    if (kind == APR_STORE)
+        return last == APR_STORE || rl_orbis_vm()->size == RL_AMM_END;
+    if (kind == APR_WAIT)
+        return rl_orbis_vm()->size == RL_AMM_END || last == APR_SIGNAL;
+    if (kind == APR_SIGNAL)
+        return last != APR_STORE || rl_orbis_vm()->size == RL_AMM_END;
+    return true;
 }
 
 static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step step, uint32_t bytes)
@@ -140,8 +199,9 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
     pthread_mutex_lock(&apr_local_lock);
     apr_local_list *p = apr_local_find(obj);
     ampr_object state;
-    if (apr_local_resetting || !apr_local_state(obj, 40, &state) || ampr_u32(state.capacity) > APR_LOCAL_CAP ||
-        (p ? (p->ticket || !apr_local_matches(p)) : (state.used || state.count))) {
+    const size_t prefix = rl_orbis_vm()->size == RL_AMM_END && !apr_local_read_kind(step.kind) ? sizeof state : 40;
+    if (!obj || apr_local_resetting || !apr_local_state(obj, prefix, &state) ||
+        (p ? (p->submitted || !apr_local_matches(p)) : (state.used || state.count))) {
         error = "unsupported command buffer state";
     } else if (!p && !(p = apr_local_find(0))) {
         error = "local command list slots exhausted";
@@ -150,14 +210,19 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
             p->buffer = ampr_u64(state.buffer);
             p->capacity = ampr_u32(state.capacity);
             p->used = p->count = p->cursor = p->ticket = 0;
-            p->pending = p->running = false;
+            p->pending = p->running = p->submitted = p->amm = p->id_published = false;
+            p->result = p->id = p->order = 0;
         }
-        if (!apr_local_follows(p, step.kind)) {
-            error = "unsupported command sequence";
-        } else if ((step.kind == APR_READ && !apr_local_span(p, step.addr, step.value, RL_VM_W)) ||
-                   (step.kind == APR_SIGNAL && !apr_local_span(p, step.addr, 8, RL_VM_RW))) {
+        for (unsigned i = 0; i < APR_LOCAL_SLOTS && !error; ++i)
+            if (apr_local_lists + i != p && apr_local_lists[i].object &&
+                overlap(apr_local_lists[i].buffer, apr_local_lists[i].capacity, p->buffer, p->capacity))
+                error = "command buffer overlaps another tracked list";
+        if (error || !apr_local_follows(p, step.kind)) {
+            error = error ? error : "unsupported command sequence";
+        } else if ((apr_local_read_kind(step.kind) && !apr_local_span(p, step.addr, step.value, RL_VM_W)) ||
+                   (apr_local_output_kind(step.kind) && !apr_local_span(p, step.addr, 8, RL_VM_W))) {
             error = "invalid or overlapping command output";
-        } else if (p->count == APR_LOCAL_STEPS || bytes > p->capacity - p->used) {
+        } else if (p->count == APR_LOCAL_STEPS || bytes > p->capacity - p->used || bytes > APR_LOCAL_CAP - p->used) {
             full = true;
         } else {
             const uint32_t cursor[] = { ampr_u32(p->used + bytes), ampr_u32(p->count + 1) };
@@ -220,10 +285,10 @@ static uint64_t apr_local_counter(rl_orbis_call *k, apr_local_kind kind)
 uint64_t h_sceAmprCommandBufferWriteCounter_04_00(rl_orbis_call *k) { return apr_local_counter(k, APR_STORE); }
 uint64_t h_sceAmprCommandBufferWaitOnCounter_04_00(rl_orbis_call *k) { return apr_local_counter(k, APR_WAIT); }
 
-static bool apr_local_ready(const apr_local_step *s)
+static bool apr_local_ready(const apr_local_step *s, const uint32_t counters[256])
 {
     const uint32_t high = UINT32_C(0x80000000);
-    const uint32_t value = apr_local_values[s->index] & s->mask, ref = (uint32_t)s->value & s->mask;
+    const uint32_t value = counters[s->index] & s->mask, ref = (uint32_t)s->value & s->mask;
     switch (s->compare) {
     case 0: return value == ref;
     case 1: return value > ref;
@@ -238,9 +303,11 @@ static bool apr_local_ready(const apr_local_step *s)
 
 static const char *apr_local_preflight(const apr_local_list *p, uint64_t result, uint64_t id)
 {
-    if (!apr_local_matches(p))
+    ampr_object state;
+    if (!apr_local_state(p->object, 40, &state) || !apr_local_matches(p))
         return "command cursor or backing bytes changed";
-    if (p->count > 1 && p->steps[p->count - 1].kind == APR_WAIT)
+    if (p->count > 1 && p->steps[p->count - 1].kind == APR_WAIT &&
+        (rl_orbis_vm()->size != RL_AMM_END || apr_local_read_kind(p->steps[1].kind)))
         return "trailing counter wait";
     if ((result && ((result & 3) || result >= APR_LOCAL_CPU_END || !apr_local_span(p, result, 4, RL_VM_W))) ||
         (id && ((id & 3) || id >= APR_LOCAL_CPU_END || !apr_local_span(p, id, 4, RL_VM_W))) ||
@@ -250,17 +317,19 @@ static const char *apr_local_preflight(const apr_local_list *p, uint64_t result,
         const apr_local_step *s = p->steps + i;
         if (!apr_local_enabled(apr_local_commands[s->kind]))
             return "command opt-in was removed";
-        if (s->kind != APR_READ && s->kind != APR_SIGNAL)
+        if (s->kind >= AMM_MAP)
+            return "AMM mappings require AMM submission";
+        if (!apr_local_read_kind(s->kind) && !apr_local_output_kind(s->kind))
             continue;
-        const bool read = s->kind == APR_READ;
+        const bool read = apr_local_read_kind(s->kind);
         const uint64_t len = read ? s->value : 8;
         if (!apr_local_span(p, s->addr, len, read ? RL_VM_W : RL_VM_RW) ||
             (result && overlap(s->addr, len, result, 4)) || (id && overlap(s->addr, len, id, 4)))
             return "invalid or overlapping command output";
         for (unsigned j = 0; j < i; ++j) {
             const apr_local_step *other = p->steps + j;
-            if ((other->kind == APR_SIGNAL && overlap(s->addr, len, other->addr, 8)) ||
-                (!read && other->kind == APR_READ && overlap(s->addr, len, other->addr, other->value)))
+            if ((apr_local_output_kind(other->kind) && overlap(s->addr, len, other->addr, 8)) ||
+                (!read && apr_local_read_kind(other->kind) && overlap(s->addr, len, other->addr, other->value)))
                 return "command outputs overlap";
         }
     }
@@ -276,10 +345,11 @@ static const char *apr_local_advance(apr_local_list *p)
             apr_local_values[s->index] = (uint32_t)s->value;
             break;
         case APR_WAIT:
-            if (!apr_local_ready(s))
+            if (!apr_local_ready(s, apr_local_values))
                 return NULL;
             break;
-        case APR_READ: {
+        case APR_READ:
+        case APR_WAIT_READ: {
             const apr_local_step read = *s;
             const uint64_t generation = apr_local_generation;
             p->running = true;
@@ -300,12 +370,28 @@ static const char *apr_local_advance(apr_local_list *p)
             break;
         }
         case APR_SIGNAL:
+        case APR_COMPLETE:
+        case APR_COPY_COUNTER:
+        case APR_TIME:
+        case APR_TIME_COMPLETE: {
             if (!apr_local_span(p, s->addr, 8, RL_VM_RW))
                 return "signal became inaccessible";
+            const uint64_t value = s->kind == APR_COPY_COUNTER ? apr_local_values[s->index] :
+                s->kind == APR_TIME || s->kind == APR_TIME_COMPLETE ? h_sceKernelGetProcessTimeCounter(NULL) : s->value;
             rl_cw_written(s->addr, 8);
-            rl_stlr(rl_orbis_mem(), s->addr, 8, ampr_u64(s->value));
+            rl_stlr(rl_orbis_mem(), s->addr, 8, ampr_u64(value));
             rl_dirty_mark_vm(rl_orbis_vm(), s->addr, 8);
             break;
+        }
+        case APR_NOP:
+        case APR_MARK_SET:
+        case APR_MARK_PUSH:
+        case APR_MARK_POP:
+            break;
+        case AMM_MAP:
+        case AMM_ALLOCATE:
+        case AMM_UNMAP:
+            return "AMM mappings require AMM submission";
         }
     }
     p->pending = false;
@@ -313,24 +399,30 @@ static const char *apr_local_advance(apr_local_list *p)
     return NULL;
 }
 
+static const char *amm_advance(apr_local_list *p);
+
 static const char *apr_local_pump(void)
 {
-    uint32_t after = 0;
+    uint64_t after[2] = {0};
     for (;;) {
         apr_local_list *next = NULL;
         for (unsigned i = 0; i < APR_LOCAL_SLOTS; ++i) {
             apr_local_list *p = apr_local_lists + i;
-            if (p->pending && !p->running && p->ticket > after && (!next || p->ticket < next->ticket))
+            if (p->pending && !p->running && p->order > after[p->amm] &&
+                (!next || (p->amm != next->amm ? p->amm : p->order < next->order)))
                 next = p;
         }
         if (!next)
             return NULL;
-        const char *error = apr_local_preflight(next, 0, 0);
-        if (!error)
+        const char *error = next->amm ? amm_advance(next) : apr_local_preflight(next, 0, 0);
+        if (!error && !next->amm)
             error = apr_local_advance(next);
         if (error)
             return error;
-        after = next->pending ? next->ticket : 0;
+        if (next->pending)
+            after[next->amm] = next->order;
+        else
+            after[0] = after[1] = 0;
     }
 }
 
@@ -340,7 +432,7 @@ static uint64_t apr_local_submit(rl_orbis_call *k, const char *api, uint64_t res
         apr_stop(api, "unsupported submit or wait variant");
     pthread_mutex_lock(&apr_local_lock);
     apr_local_list *p = k->a[0] ? apr_local_find(k->a[0]) : NULL;
-    const char *error = (apr_local_resetting || !p || p->ticket || apr_local_issued == UINT32_MAX) ? "no unsubmitted local command list" :
+    const char *error = (apr_local_resetting || !p || p->submitted || apr_local_issued == UINT32_MAX || apr_local_order == UINT64_MAX) ? "no unsubmitted local command list" :
                         apr_local_preflight(p, result, id);
     if (!error) {
         const uint32_t ticket = apr_local_issued + 1, encoded = ampr_u32(ticket), zero = 0;
@@ -348,7 +440,8 @@ static uint64_t apr_local_submit(rl_orbis_call *k, const char *api, uint64_t res
             error = "submit output became inaccessible";
         } else {
             apr_local_issued = p->ticket = ticket;
-            p->pending = true;
+            p->order = ++apr_local_order;
+            p->submitted = p->pending = true;
             error = apr_local_pump();
         }
     }
@@ -380,7 +473,7 @@ uint64_t h_sceKernelAprSubmitCommandBufferAndGetId(rl_orbis_call *k)
 static bool apr_local_pending(uint32_t ticket)
 {
     for (unsigned i = 0; i < APR_LOCAL_SLOTS; ++i)
-        if (apr_local_lists[i].pending && apr_local_lists[i].ticket == ticket)
+        if (apr_local_lists[i].pending && !apr_local_lists[i].amm && apr_local_lists[i].ticket == ticket)
             return true;
     return false;
 }
@@ -411,5 +504,140 @@ uint64_t h_sceKernelAprWaitCommandBuffer(rl_orbis_call *k)
         apr_stop(api, error);
     static atomic_bool logged;
     apr_local_warn(api, &logged, "assumed blocking wait on a local ticket");
+    return 0;
+}
+
+static bool amm_stage(const apr_local_list *p, rl_prt_output *out, unsigned *count, uint64_t addr, uint64_t value, unsigned size)
+{
+    if (addr >= RL_AMM_START || (addr & (size - 1)) || !apr_local_span(p, addr, size, RL_VM_RW))
+        return false;
+    for (unsigned i = 0; i < *count; ++i)
+        if (overlap(addr, size, out[i].addr, out[i].size))
+            return false;
+    out[(*count)++] = (rl_prt_output){addr, size == 4 ? ampr_u32((uint32_t)value) : ampr_u64(value), size};
+    return true;
+}
+
+static const char *amm_advance(apr_local_list *p)
+{
+    uint32_t counters[256];
+    rl_prt_op ops[RL_PRT_MAX];
+    rl_prt_output out[RL_PRT_MAX + 2];
+    unsigned memory = 0, n = 0;
+    bool blocked = false;
+    memcpy(counters, apr_local_values, sizeof counters);
+    if (!apr_local_matches(p) || (p->id && !amm_stage(p, out, &n, p->id, p->ticket, 4)) ||
+        (p->result && !amm_stage(p, out, &n, p->result, 0, 8)))
+        return "invalid command list or submission output";
+    for (unsigned i = 0; i < p->count; ++i) {
+        const apr_local_step *s = p->steps + i;
+        if (!amm_enabled(apr_local_commands[s->kind]))
+            return "command opt-in was removed";
+        if (s->kind >= AMM_MAP) {
+            if (i != memory)
+                return "AMM mappings must precede nonmapping commands";
+            ops[memory++] = (rl_prt_op){s->addr, s->value, s->index, s->mask};
+        } else if (s->kind == APR_STORE) {
+            counters[s->index] = (uint32_t)s->value;
+        } else if (s->kind == APR_WAIT) {
+            blocked |= !apr_local_ready(s, counters);
+        } else if (apr_local_read_kind(s->kind)) {
+            return "APR reads require APR submission";
+        } else if (apr_local_output_kind(s->kind)) {
+            const uint64_t value = s->kind == APR_COPY_COUNTER ? counters[s->index] :
+                s->kind == APR_TIME || s->kind == APR_TIME_COMPLETE ? h_sceKernelGetProcessTimeCounter(NULL) : s->value;
+            if (!amm_stage(p, out, &n, s->addr, value, 8))
+                return "invalid command completion output";
+        }
+    }
+    const unsigned first = p->id_published;
+    if (blocked) {
+        if (p->id && !p->id_published && !rl_orbis_prt_transaction(NULL, 0, out, 1))
+            return "submission ID became inaccessible";
+        p->id_published = p->id != 0;
+        return NULL;
+    }
+    if (!rl_orbis_prt_transaction(ops, memory, out + first, n - first))
+        return "could not apply the AMM batch";
+    memcpy(apr_local_values, counters, sizeof counters);
+    p->pending = false;
+    pthread_cond_broadcast(&apr_local_changed);
+    return NULL;
+}
+
+static uint64_t amm_submit(rl_orbis_call *k, const char *api, uint64_t result, uint64_t id, atomic_bool *logged)
+{
+    if (!amm_enabled(api) || (uint32_t)k->a[2] > 2)
+        apr_stop(api, "unsupported AMM submission");
+    pthread_mutex_lock(&apr_local_lock);
+    apr_local_list *p = NULL;
+    for (unsigned i = 0; i < APR_LOCAL_SLOTS; ++i) {
+        apr_local_list *list = apr_local_lists + i;
+        if (list->object && list->buffer == k->a[0] && list->used == (uint32_t)k->a[1]) {
+            p = list;
+            break;
+        }
+    }
+    const char *error = NULL;
+    if (apr_local_resetting || !p || p->submitted || apr_local_order == UINT64_MAX || (id && amm_issued == UINT32_MAX)) {
+        error = "no unsubmitted AMM command list";
+    } else {
+        p->amm = p->pending = p->submitted = true;
+        p->ticket = id ? amm_issued + 1 : 0;
+        p->result = result;
+        p->id = id;
+        p->order = ++apr_local_order;
+        error = amm_advance(p);
+        if (error) {
+            p->amm = p->pending = p->submitted = false;
+            p->order = p->id = p->result = p->ticket = 0;
+        } else {
+            if (id)
+                amm_issued = p->ticket;
+            if (!p->pending)
+                error = apr_local_pump();
+        }
+    }
+    pthread_mutex_unlock(&apr_local_lock);
+    if (error)
+        rl_orbis_stop_import_args(k->a, "orbis-ampr", api, error);
+    apr_local_warn(api, logged, "assumed AMM submission, ordering and completion");
+    return 0;
+}
+
+static bool amm_pending(uint32_t ticket)
+{
+    for (unsigned i = 0; i < APR_LOCAL_SLOTS; ++i)
+        if (apr_local_lists[i].pending && apr_local_lists[i].amm && apr_local_lists[i].ticket == ticket)
+            return true;
+    return false;
+}
+
+uint64_t h_sceAmprAmmWaitCommandBufferCompletion(rl_orbis_call *k)
+{
+    const char *api = "sceAmprAmmWaitCommandBufferCompletion";
+    const uint32_t ticket = (uint32_t)k->a[0];
+    if (!amm_enabled(api))
+        apr_stop(api, "unsupported AMM wait");
+    pthread_mutex_lock(&apr_local_lock);
+    const uint64_t generation = apr_local_generation;
+    const char *error = NULL;
+    if (apr_local_resetting || !ticket || ticket > amm_issued) {
+        error = "no matching local completion";
+    } else {
+        while (generation == apr_local_generation && amm_pending(ticket)) {
+            if (pthread_cond_wait(&apr_local_changed, &apr_local_lock)) {
+                error = "local wait failed";
+                break;
+            }
+        }
+        if (generation != apr_local_generation)
+            error = "local command list session reset";
+    }
+    pthread_mutex_unlock(&apr_local_lock);
+    if (error)
+        apr_stop(api, error);
+    static atomic_bool logged;
+    apr_local_warn(api, &logged, "assumed blocking wait on a local AMM ticket");
     return 0;
 }

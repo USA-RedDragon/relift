@@ -12,6 +12,7 @@
  * free space, so the allocator needs no table of its own.
  */
 #include "orbis_int.h"
+#include "fault_exit.h"
 #include <relift/finish.h>
 
 #include <inttypes.h>
@@ -25,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const rl_guest_desc g_guest = {
+static rl_guest_desc g_guest = {
     .name = "orbis",
     .page_size = RL_ORBIS_PAGE,
     .address_bits = 40,
@@ -147,6 +148,7 @@ struct direct_alloc {
     uint64_t offset, size;
     uint32_t type;
     uint8_t *page_types;
+    bool amm_owned;
 #if defined(__linux__)
     uint64_t backing_offset, backing_size;
     uint8_t *delta_view;
@@ -375,17 +377,38 @@ static uint32_t perm_of(uint32_t prot)
  * not a claim about the original kernel's exact allowable ranges. The tail holds only this run's
  * import stubs plus the two synthetic returns, rounded to a guest page.
  */
+static bool amm_fault(const rl_fault *f)
+{
+    if (!f->guard_slot && g_vm.size == RL_AMM_END && f->guest_addr >= RL_AMM_START &&
+        f->guest_addr < RL_AMM_END + RL_VM_GUARD_HI) {
+        static const char message[] = "orbis-ampr: unmapped or protected AMM access\n";
+        rl_signal_stop(message, sizeof message - 1);
+    }
+    return false;
+}
+
 static int init_space(const char *app0, bool direct, bool ps5, size_t imports)
 {
     rl_orbis_time_reset();
     rl_orbis_json_reset();
     rl_orbis_mspace_reset();
+    rl_orbis_share_reset();
     if (g_ready)
         return rl_orbis_fs_init(app0);
+    const bool amm = ps5 && rl_orbis_local_control("sceAmprAmmGetVirtualAddressRanges");
+    g_guest.address_bits = amm ? 44 : 40;
     if (rl_core_init(&g_guest, rl_x64_cpu()) != 0)
         return -1;
-    unsigned bits = g_want_bits < 34 ? 34 : g_want_bits > g_guest.address_bits ? g_guest.address_bits : g_want_bits;
-    if (!direct || rl_vm_init_direct(&g_vm, RL_ORBIS_IMAGE_BASE, 1ull << bits) != 0) {
+    unsigned bits = g_want_bits < 34 ? 34 : g_want_bits > 40 ? 40 : g_want_bits;
+    if (amm) {
+        if ((!direct || rl_vm_init_direct(&g_vm, RL_ORBIS_IMAGE_BASE, RL_AMM_END)) &&
+            rl_vm_init_size(&g_vm, RL_AMM_END, 0))
+            return -1;
+        if (rl_vm_set(&g_vm, RL_AMM_START, RL_AMM_END - RL_AMM_START, RL_VM_NONE, RESERVATION_TAG, RL_VM_KEEP)) {
+            rl_vm_destroy(&g_vm);
+            return -1;
+        }
+    } else if (!direct || rl_vm_init_direct(&g_vm, RL_ORBIS_IMAGE_BASE, 1ull << bits) != 0) {
         if (direct)
             rl_log(RL_LOG_INFO, "orbis", "native-x64-address: exact guest space unavailable; using lifted code");
         for (; bits >= 34; bits -= 2)
@@ -394,7 +417,7 @@ static int init_space(const char *app0, bool direct, bool ps5, size_t imports)
     }
     if (bits < 34)
         return -1;
-    g_bits = bits;
+    g_bits = amm ? 44 : bits;
     uint64_t size = 1ull << bits;
     g_mmap_lo = MMAP_LO;
     g_mmap_hi = size / 8 * 7;
@@ -404,9 +427,11 @@ static int init_space(const char *app0, bool direct, bool ps5, size_t imports)
     }
     g_stub_base = ps5 ? size - page_up((imports + 2) * RL_ORBIS_STUB_SIZE) : g_mmap_hi;
     g_ps5_space = ps5;
-    rl_x64_set_address_bits(bits);
+    rl_x64_set_address_bits(g_bits);
     rl_set_mem_base(g_vm.base);
     rl_fault_install(&g_vm);
+    if (amm && (!rl_fault_installed() || !rl_fault_add_hook(amm_fault)))
+        rl_orbis_stop("orbis-ampr", "sceAmprAmmGetVirtualAddressRanges: AMM fault guard unavailable");
     g_ready = true;
     return rl_orbis_fs_init(app0);
 }
@@ -793,6 +818,26 @@ static void flex_names_prune(uint64_t addr, uint64_t end)
     }
 }
 
+static void direct_link(direct_view *v)
+{
+    virtual_spans = span_insert(virtual_spans, &v->span, v->addr, v->size);
+    ++v->alloc->live_views;
+    v->next = g_direct_views;
+    v->link = &g_direct_views;
+    if (v->next)
+        v->next->link = &v->next;
+    g_direct_views = v;
+}
+
+static void direct_unlink(direct_view *v)
+{
+    virtual_spans = span_remove(virtual_spans, v->addr);
+    --v->alloc->live_views;
+    *v->link = v->next;
+    if (v->next)
+        v->next->link = v->link;
+}
+
 static int unmap_direct(uint64_t addr, uint64_t size, bool *found)
 {
     direct_view *v = (direct_view *)span_overlap(virtual_spans, addr, size);
@@ -803,11 +848,7 @@ static int unmap_direct(uint64_t addr, uint64_t size, bool *found)
         return RL_ORBIS_EOPNOTSUPP;
     if (rl_vm_set(&g_vm, addr, size, RL_VM_NONE, 0, v->gpu_only ? RL_VM_KEEP : RL_VM_DISCARD))
         return RL_ORBIS_EIO;
-    virtual_spans = span_remove(virtual_spans, addr);
-    --v->alloc->live_views;
-    *v->link = v->next;
-    if (v->next)
-        v->next->link = v->link;
+    direct_unlink(v);
     free(v);
     return 0;
 }
@@ -1044,6 +1085,19 @@ static int direct_backing_map(direct_alloc *a, uint64_t addr, uint64_t size, uin
 }
 
 #if defined(__linux__)
+static uint8_t *direct_delta_view(direct_alloc *a)
+{
+    if (!a->delta_view && a->backing_size <= SIZE_MAX) {
+        void *full = mmap(NULL, a->backing_size, PROT_READ | PROT_WRITE, MAP_SHARED,
+                          g_direct_backing.fd, (off_t)a->backing_offset);
+        if (full != MAP_FAILED) {
+            a->delta_view = full;
+            a->mapped = true;
+        }
+    }
+    return a->delta_view;
+}
+
 static int direct_delta_unmap(direct_alloc *a)
 {
     if (a->delta_view && munmap(a->delta_view, a->backing_size))
@@ -1065,7 +1119,7 @@ static int direct_backing_release(direct_alloc *a)
 #endif
 }
 
-int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out)
+static int direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out, bool amm_owned)
 {
     if (!size || size % RL_ORBIS_PAGE || !direct_align(align) || lo >= hi || hi > INT64_MAX)
         return RL_ORBIS_EINVAL;
@@ -1094,6 +1148,7 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
             a->offset = offset;
             a->size = size;
             a->type = type;
+            a->amm_owned = amm_owned;
             if (direct_backing_fit(a)) {
                 if (rl_orbis_write(out, &offset, sizeof offset)) {
                     physical_spans = span_insert(physical_spans, &a->span, offset, size);
@@ -1117,8 +1172,18 @@ int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t a
     return rc;
 }
 
+int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out)
+{
+    return direct_allocate(lo, hi, size, align, type, out, false);
+}
+
+int rl_orbis_amm_give(uint64_t hi, uint64_t size, uint64_t align, uint64_t out)
+{
+    return direct_allocate(0, hi, size, align, RL_ORBIS_DIRECT_CACHED_SHARED, out, true);
+}
+
 static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align,
-                      bool gpu_only)
+                      bool gpu_only, bool reserved_gpu)
 {
     if (!align)
         align = RL_ORBIS_PAGE;
@@ -1130,9 +1195,9 @@ static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags
     pthread_mutex_lock(&g_lock);
     direct_alloc *a = (direct_alloc *)span_overlap(physical_spans, offset, 1);
     uint64_t inside = a ? offset - a->offset : 0;
-    int rc = !a || size > a->size - inside ? RL_ORBIS_EINVAL : 0;
+    int rc = !a || size > a->size - inside ? RL_ORBIS_EINVAL : a->amm_owned ? RL_ORBIS_EBUSY : 0;
     rl_vm_block reservation = { 0 };
-    if (!rc && gpu_only && (!g_ps5_space || !rl_vm_uniform(&g_vm, addr, size, &reservation) ||
+    if (!rc && reserved_gpu && (!g_ps5_space || !rl_vm_uniform(&g_vm, addr, size, &reservation) ||
                             !is_reservation(reservation.tag) || reservation.perm != RL_VM_NONE))
         rc = RL_ORBIS_EOPNOTSUPP;
     if (!rc && ((inside | size) & (g_vm.host_page - 1)))
@@ -1183,13 +1248,8 @@ static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags
                 rc = RL_ORBIS_EIO;
         } else {
             g_direct_view_id = id;
-            *v = (direct_view){ .next = g_direct_views, .link = &g_direct_views, .alloc = a,
-                .addr = addr, .size = size, .offset = inside, .gpu_only = gpu_only };
-            virtual_spans = span_insert(virtual_spans, &v->span, addr, size);
-            ++a->live_views;
-            if (v->next)
-                v->next->link = &v->next;
-            g_direct_views = v;
+            *v = (direct_view){ .alloc = a, .addr = addr, .size = size, .offset = inside, .gpu_only = gpu_only };
+            direct_link(v);
             if (!rl_orbis_write(out, &addr, sizeof addr))
                 rc = RL_ORBIS_EIO;
         }
@@ -1200,7 +1260,7 @@ static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags
 
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align)
 {
-    return map_direct(out, size, prot, flags, offset, align, false);
+    return map_direct(out, size, prot, flags, offset, align, false, false);
 }
 
 int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset)
@@ -1208,7 +1268,206 @@ int rl_orbis_direct_map_gpu(uint64_t out, uint64_t offset)
     if (!offset || offset % 0x10000)
         return RL_ORBIS_EINVAL;
     return map_direct(out, 0x10000, RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE, RL_ORBIS_MAP_FIXED,
-                      offset, 0x10000, true);
+                      offset, 0x10000, true, true);
+}
+
+int rl_orbis_direct_map2_inferred(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align)
+{
+    const bool gpu_only = (prot & RL_ORBIS_DEVICE_PROT) && !(prot & (RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE));
+    return map_direct(out, size, prot, flags, offset, align, gpu_only, false);
+}
+
+#define AMM_PRT_TAG ((UINT64_C(1) << 63) | RESERVATION_TAG)
+
+typedef struct amm_change {
+    struct amm_change *prev;
+    uint64_t addr, size, tag;
+    uint32_t perm;
+    direct_view *old, *added[2];
+} amm_change;
+
+static direct_view *amm_view(direct_alloc *a, uint64_t addr, uint64_t size, uint64_t offset)
+{
+    direct_view *v = calloc(1, sizeof *v);
+    if (v)
+        *v = (direct_view){ .alloc = a, .addr = addr, .size = size, .offset = offset };
+    return v;
+}
+
+static direct_view *amm_allocate(uint64_t addr, uint64_t size)
+{
+    for (direct_alloc *a = g_direct_allocs; a; a = a->next) {
+        if (!a->amm_owned || size > a->size)
+            continue;
+        for (uint64_t at = 0; at <= a->size - size;) {
+            uint64_t next = at;
+            for (direct_view *v = g_direct_views; v; v = v->next)
+                if (v->alloc == a && v->offset < at + size && v->offset + v->size > next)
+                    next = v->offset + v->size;
+            if (next == at)
+                return amm_view(a, addr, size, at);
+            at = next;
+        }
+    }
+    return NULL;
+}
+
+static bool amm_change_range(amm_change **log, const rl_prt_op *op)
+{
+    const uint64_t end = op->addr + op->len;
+    for (uint64_t at = op->addr; at < end;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        uint64_t limit = b.addr + b.size < end ? b.addr + b.size : end;
+        direct_view *old = direct_view_at(at);
+        direct_view *left = NULL, *right = NULL;
+        uint64_t tag = AMM_PRT_TAG;
+        uint32_t perm = RL_VM_NONE;
+        if (op->type == RL_PRT_UNMAP) {
+            if (!old) {
+                if (b.tag != AMM_PRT_TAG)
+                    return false;
+                at = limit;
+                continue;
+            }
+            if (!old->alloc->amm_owned)
+                return false;
+            const uint64_t hi = old->addr + old->size;
+            if (limit > hi)
+                limit = hi;
+            if (at > old->addr && !(left = amm_view(old->alloc, old->addr, at - old->addr, old->offset)))
+                return false;
+            if (limit < hi && !(right = amm_view(old->alloc, limit, hi - limit, old->offset + limit - old->addr))) {
+                free(left);
+                return false;
+            }
+        } else {
+            if (old || limit != end || b.perm != RL_VM_NONE)
+                return false;
+            if (!op->type) {
+                if (b.tag == AMM_PRT_TAG)
+                    return true;
+                if (b.tag != RESERVATION_TAG)
+                    return false;
+            } else {
+                if (b.tag != AMM_PRT_TAG || op->type != RL_ORBIS_DIRECT_CACHED_SHARED || (op->prot & ~0xf3u) ||
+                    ++g_direct_view_id >= (GPU_ONLY_VIEW >> FLEX_TAG_SHIFT) || !(left = amm_allocate(at, op->len)))
+                    return false;
+                if (left->offset & (g_vm.host_page - 1)) {
+                    free(left);
+                    return false;
+                }
+                uint32_t prot = direct_protection(op->prot);
+                perm = perm_of(prot);
+                left->gpu_only = perm == RL_VM_NONE;
+                tag = flex_tag((g_direct_view_id << FLEX_TAG_SHIFT) | DIRECT_TAG, prot);
+                if (left->gpu_only)
+                    tag |= GPU_ONLY_VIEW;
+            }
+        }
+        if (old) {
+            if (left)
+                left->gpu_only = old->gpu_only;
+            if (right)
+                right->gpu_only = old->gpu_only;
+        }
+        amm_change *change = malloc(sizeof *change);
+        if (!change) {
+            free(left);
+            free(right);
+            return false;
+        }
+        *change = (amm_change){ *log, at, limit - at, b.tag, b.perm, old, { left, right } };
+        *log = change;
+        if (old)
+            direct_unlink(old);
+        if (left)
+            direct_link(left);
+        if (right)
+            direct_link(right);
+        if (!old && left && !left->gpu_only && direct_backing_map(left->alloc, at, limit - at, left->offset))
+            return false;
+        if (rl_vm_set(&g_vm, at, limit - at, perm, tag, old && !old->gpu_only ? RL_VM_DISCARD : RL_VM_KEEP))
+            return false;
+        at = limit;
+    }
+    return true;
+}
+
+static void amm_finish(amm_change *log, bool commit)
+{
+    while (log) {
+        amm_change *c = log;
+        log = c->prev;
+        if (commit) {
+            free(c->old);
+        } else {
+            for (unsigned i = 0; i < 2; ++i) {
+                if (c->added[i]) {
+                    direct_unlink(c->added[i]);
+                    free(c->added[i]);
+                }
+            }
+            if (c->old) {
+                direct_link(c->old);
+                if (!c->old->gpu_only && direct_backing_map(c->old->alloc, c->addr, c->size, c->old->offset + c->addr - c->old->addr))
+                    rl_orbis_stop("orbis-ampr", "cannot restore AMM backing");
+            }
+            if (rl_vm_set(&g_vm, c->addr, c->size, c->perm, c->tag, c->old ? RL_VM_KEEP : RL_VM_DISCARD))
+                rl_orbis_stop("orbis-ampr", "cannot restore AMM reservation");
+        }
+        free(c);
+    }
+}
+
+bool rl_orbis_prt_transaction(const rl_prt_op *ops, unsigned count, const rl_prt_output *out, unsigned n)
+{
+    if (!count && !n)
+        return true;
+    if ((count && !ops) || (n && !out) || count > RL_PRT_MAX || n > RL_PRT_MAX + 2 ||
+        !g_ps5_space || g_vm.size != RL_AMM_END)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    const uint64_t saved = g_direct_view_id;
+    uint64_t originals[RL_PRT_MAX + 2];
+    amm_change *log = NULL;
+    bool ok = true;
+    for (unsigned i = 0; ok && i < n; ++i) {
+        const rl_prt_output *o = out + i;
+        ok = (o->size == 4 || o->size == 8) && o->addr < RL_AMM_START && !(o->addr & (o->size - 1)) &&
+             user_access(o->addr, o->size, RL_VM_RW) && rl_orbis_read(o->addr, originals + i, o->size);
+    }
+    for (unsigned i = 0; ok && i < count; ++i) {
+        const rl_prt_op *op = ops + i;
+        ok = op->addr >= RL_AMM_START && op->addr < RL_AMM_END && op->len && op->len <= RL_AMM_END - op->addr &&
+             !((op->addr | op->len) & (RL_ORBIS_PAGE - 1)) &&
+             !((op->addr | op->len) & (g_vm.host_page - 1)) && amm_change_range(&log, op);
+    }
+    unsigned done = 0;
+    for (; ok && done < n; ++done) {
+        const rl_prt_output *o = out + done;
+        if (o->size == 4) {
+            const uint32_t v = (uint32_t)o->value;
+            ok = rl_orbis_write(o->addr, &v, sizeof v);
+        } else {
+            ok = rl_orbis_write(o->addr, &o->value, sizeof o->value);
+        }
+    }
+    if (!ok) {
+        while (done) {
+            --done;
+            if (!rl_orbis_write(out[done].addr, originals + done, out[done].size))
+                rl_orbis_stop("orbis-ampr", "cannot restore AMM output");
+        }
+        g_direct_view_id = saved;
+    }
+    amm_finish(log, ok);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_orbis_prt_apply(const rl_prt_op *ops, unsigned count)
+{
+    return count && rl_orbis_prt_transaction(ops, count, NULL, 0);
 }
 
 static uint32_t direct_type_at(const direct_view *v, uint64_t addr)
@@ -1273,7 +1532,7 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size)
         p = &(*p)->next;
     direct_alloc *a = *p;
     int rc = !a ? RL_ORBIS_EINVAL : (offset != a->offset || size != a->size) ? RL_ORBIS_EOPNOTSUPP : 0;
-    if (!rc && a->live_views)
+    if (!rc && (a->live_views || a->amm_owned))
         rc = RL_ORBIS_EBUSY;
     if (!rc && direct_backing_release(a))
         rc = RL_ORBIS_EIO;
@@ -1293,6 +1552,8 @@ int rl_orbis_direct_release(uint64_t offset, uint64_t size)
 
 void rl_orbis_direct_reset(void)
 {
+    if (g_vm.size == RL_AMM_END)
+        rl_orbis_prt_reset();
     pthread_mutex_lock(&g_lock);
     while (g_direct_views) {
         bool found = false;
@@ -1577,6 +1838,16 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
     if (offset > a->size || n > a->size - offset)
         return false;
 #if defined(__linux__)
+    if (a->amm_owned) {
+        uint8_t *view = direct_delta_view(a);
+        if (!view)
+            return false;
+        if (src)
+            memcpy(view + offset, src, n);
+        else
+            memcpy(dst, view + offset, n);
+        return true;
+    }
     if (dst && a->delta_view) {
         memcpy(dst, a->delta_view + offset, n);
         return true;
@@ -1646,6 +1917,51 @@ bool rl_orbis_agc_accessible(uint64_t addr, size_t n, uint32_t perm)
 {
     pthread_mutex_lock(&g_lock);
     bool ok = gpu_span_locked(addr, n, perm, NULL, NULL);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+int rl_orbis_prt_gpu(uint64_t addr, size_t size, void *dst, const void *src)
+{
+    if (!size || addr < RL_AMM_START || addr >= RL_AMM_END || !!dst == !!src)
+        return -1;
+    pthread_mutex_lock(&g_lock);
+    const direct_view *v = direct_view_at(addr);
+    const rl_vm_block b = rl_vm_query(&g_vm, addr);
+    const uint32_t need = src ? RL_ORBIS_PROT_GPU_WRITE : RL_ORBIS_PROT_GPU_READ;
+    int result = -1;
+    if (v && v->alloc->amm_owned)
+        result = ((b.tag >> FLEX_PROT_SHIFT) & need) && size <= v->span.end - addr &&
+                 size <= b.size - (addr - b.addr) && direct_gpu_copy(v->alloc, v->offset + addr - v->addr, dst, src, size);
+    pthread_mutex_unlock(&g_lock);
+    return result;
+}
+
+bool rl_orbis_queue_label(uint64_t addr, void *dst, const void *src, size_t n)
+{
+    if (!!dst == !!src || (n != 4 && n != 8) || (addr & (n - 1)) || !addr || addr > UINT64_MAX - n)
+        return false;
+    pthread_mutex_lock(&g_lock);
+
+    uint32_t need = src ? RL_ORBIS_PROT_GPU_WRITE : RL_ORBIS_PROT_GPU_READ;
+    direct_view *v = direct_view_at(addr);
+    bool ok = (!v || (!v->gpu_only && !v->alloc->amm_owned)) && image_gpu_access_locked(addr, n, need) &&
+              rl_orbis_guest_accessible(addr, n, src ? RL_VM_W : RL_VM_R);
+    if (ok) {
+        void *word = g_vm.base + addr;
+        uint64_t value = 0;
+        if (src) {
+            memcpy(&value, src, n);
+            if (n == 4)
+                __atomic_store_n((uint32_t *)word, (uint32_t)value, __ATOMIC_RELEASE);
+            else
+                __atomic_store_n((uint64_t *)word, value, __ATOMIC_RELEASE);
+            rl_dirty_mark_vm(&g_vm, addr, n);
+        } else {
+            value = n == 4 ? __atomic_load_n((uint32_t *)word, __ATOMIC_ACQUIRE) : __atomic_load_n((uint64_t *)word, __ATOMIC_ACQUIRE);
+            memcpy(dst, &value, n);
+        }
+    }
     pthread_mutex_unlock(&g_lock);
     return ok;
 }
@@ -1791,15 +2107,7 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
             continue;
         }
 #if defined(__linux__)
-        if (!a->delta_view && a->backing_size <= SIZE_MAX) {
-            void *full = mmap(NULL, a->backing_size, PROT_READ | PROT_WRITE, MAP_SHARED,
-                              g_direct_backing.fd, (off_t)a->backing_offset);
-            if (full != MAP_FAILED) {
-                a->delta_view = full;
-                a->mapped = true;
-            }
-        }
-        if (a->delta_view) {
+        if (direct_delta_view(a)) {
             direct_delta_words(a->delta_view + offset, before + done, after + done, bytes);
             done += bytes;
             continue;

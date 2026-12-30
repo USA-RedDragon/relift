@@ -26,6 +26,24 @@ static _Noreturn void apr_stop(const char *api, const char *why)
 
 #include "apr_counter.inc"
 
+static bool apr_capacity(uint32_t cap, size_t need)
+{
+    if (cap == 0x100)
+        return true;
+    if (!cap || cap < need || (cap & 3) || cap > (64u << 20) || !rl_orbis_local_control("AprReadCapacity"))
+        return false;
+    static atomic_bool logged;
+    apr_local_warn("AprReadCapacity", &logged, "assumed word-aligned APR buffer capacity");
+    return true;
+}
+
+static uint32_t apr_read_bytes(uint32_t cap)
+{
+    return cap == 0x100 ? sizeof(apr_read_record) : offsetof(apr_read_record, generation);
+}
+
+#include "apr_list.inc"
+
 typedef struct apr_binding {
     uint64_t object, buffer;
     apr_chain bytes;
@@ -34,7 +52,7 @@ typedef struct apr_binding {
 
 static pthread_mutex_t apr_mutex = PTHREAD_MUTEX_INITIALIZER;
 static apr_binding *apr_bindings;
-static size_t apr_count, apr_capacity;
+static size_t apr_count, apr_binding_capacity;
 static uint64_t apr_generation;
 
 static apr_binding *apr_find(uint64_t obj)
@@ -47,15 +65,15 @@ static apr_binding *apr_find(uint64_t obj)
 
 static apr_binding *apr_reserve(void)
 {
-    if (apr_count == apr_capacity) {
-        if (apr_capacity > SIZE_MAX / sizeof *apr_bindings / 2)
+    if (apr_count == apr_binding_capacity) {
+        if (apr_binding_capacity > SIZE_MAX / sizeof *apr_bindings / 2)
             return NULL;
-        const size_t capacity = apr_capacity ? 2 * apr_capacity : 16;
+        const size_t capacity = apr_binding_capacity ? 2 * apr_binding_capacity : 16;
         apr_binding *grown = realloc(apr_bindings, capacity * sizeof *grown);
         if (!grown)
             return NULL;
         apr_bindings = grown;
-        apr_capacity = capacity;
+        apr_binding_capacity = capacity;
     }
     return &apr_bindings[apr_count];
 }
@@ -71,11 +89,11 @@ static void apr_forget(uint64_t obj)
 
 void rl_orbis_apr_reset(void)
 {
-    apr_local_reset();
+    rl_orbis_prt_reset();
     pthread_mutex_lock(&apr_mutex);
     free(apr_bindings);
     apr_bindings = NULL;
-    apr_count = apr_capacity = 0;
+    apr_count = apr_binding_capacity = 0;
     pthread_mutex_unlock(&apr_mutex);
 }
 
@@ -84,12 +102,13 @@ static _Noreturn void apr_field(const char *api, unsigned index, const char *fie
     rl_orbis_stop("orbis-apr", "%s: command %u: %s", api, index, field);
 }
 
-static void apr_commit(const char *api, uint64_t obj, uint64_t buf, apr_chain *chain, bool completion)
+static void apr_commit(const char *api, uint64_t obj, uint64_t buf, uint32_t cap, apr_chain *chain, bool completion)
 {
-    const uint32_t old = completion ? sizeof chain->read : 0;
-    const uint32_t used = completion ? sizeof *chain : sizeof chain->read;
+    const uint32_t read_bytes = apr_read_bytes(cap);
+    const uint32_t old = completion ? read_bytes : 0;
+    const uint32_t used = read_bytes + (completion ? sizeof chain->done_tag + sizeof chain->done : 0);
     const uint32_t cursor[] = { ampr_u32(used), ampr_u32(completion ? 2 : 1) };
-    uint8_t before[sizeof *chain];
+    uint8_t before[sizeof *chain], wire[sizeof *chain];
     pthread_mutex_lock(&apr_mutex);
     apr_binding *slot = apr_find(obj);
     const char *error = NULL;
@@ -102,8 +121,11 @@ static void apr_commit(const char *api, uint64_t obj, uint64_t buf, apr_chain *c
         chain->read.generation = ampr_u64(++apr_generation);
     }
     if (!error) {
+        memcpy(wire, &chain->read, read_bytes);
+        if (completion)
+            memcpy(wire + read_bytes, &chain->done_tag, used - read_bytes);
         if (!rl_orbis_read(buf + old, before, used - old) ||
-            !rl_orbis_write(buf + old, (const uint8_t *)chain + old, used - old))
+            !rl_orbis_write(buf + old, wire + old, used - old))
             error = "command bytes";
         else if (!rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor))
             error = rl_orbis_write(buf + old, before, used - old) ? "cursor" : "cursor rollback";
@@ -149,28 +171,32 @@ static apr_chain apr_decode(const char *api, uint64_t obj, ampr_object state)
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity), used = ampr_u32(state.used), count = ampr_u32(state.count);
     uint32_t words[0x1000 / 4];
+    const uint32_t read_bytes = apr_read_bytes(cap);
     if (state.unknown)
         apr_field(api, 0, "object flags");
-    if (!cap || cap > sizeof words || (cap & 3))
+    if (!apr_capacity(cap, 0))
         apr_field(api, 0, "capacity");
     if (!used || (used & 3) || used > cap)
         apr_field(api, 0, "used");
     if (!count || count > used / 8)
         apr_field(api, 0, "count");
-    if ((buf & 3) || overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_R) || !rl_orbis_read(buf, words, used))
+    uint32_t tag;
+    if ((buf & 3) || overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_R) || !rl_orbis_read(buf, &tag, 4))
         apr_field(api, 0, "buffer storage");
-    if (ampr_u32(words[0]) != APR_READ_TAG) {
+    if (ampr_u32(tag) != APR_READ_TAG) {
+        if (used > sizeof words || !rl_orbis_read(buf, words, used))
+            apr_field(api, 0, "buffer storage");
         apr_decode_writes(api, words, used, count);
         apr_field(api, 0, "native write submit not established");
     }
-    apr_chain chain;
-    if (cap != 0x100)
-        apr_field(api, 0, "private capacity");
+    apr_chain chain = {0};
     if (count != 2)
         apr_field(api, count < 2 ? count : 2, "count");
-    if (used != sizeof chain)
-        apr_field(api, used < sizeof chain.read ? 0 : 1, "record length");
-    memcpy(&chain, words, sizeof chain);
+    if (used != read_bytes + sizeof chain.done_tag + sizeof chain.done)
+        apr_field(api, used < read_bytes ? 0 : 1, "record length");
+    if (!rl_orbis_read(buf, &chain.read, read_bytes) ||
+        !rl_orbis_read(buf + read_bytes, &chain.done_tag, used - read_bytes))
+        apr_field(api, 0, "buffer storage");
     if (ampr_u64(chain.done_tag) != APR_DONE_TAG)
         apr_field(api, 1, "completion tag");
     if (!rl_orbis_apr_file_known(ampr_u32(chain.read.id)))
@@ -188,6 +214,8 @@ static apr_chain apr_decode(const char *api, uint64_t obj, ampr_object state)
     pthread_mutex_lock(&apr_mutex);
     const apr_binding *slot = apr_find(obj);
     const char *error = NULL;
+    if (slot && cap != 0x100)
+        chain.read.generation = slot->bytes.read.generation;
     if (!slot || slot->bytes.read.generation != chain.read.generation)
         error = "generation";
     else if (slot->buffer != buf)
@@ -204,9 +232,12 @@ static bool apr_pair(uint64_t obj, ampr_object state, apr_chain *out)
 {
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity);
-    return ampr_u32(state.count) == 2 && ampr_u32(state.used) == sizeof *out && cap == 0x100 &&
+    const uint32_t read_bytes = apr_read_bytes(cap), used = read_bytes + sizeof out->done_tag + sizeof out->done;
+    *out = (apr_chain){0};
+    return ampr_u32(state.count) == 2 && ampr_u32(state.used) == used && apr_capacity(cap, used) &&
            !(buf & 3) && !overlap(obj, 40, buf, cap) && apr_range(buf, cap, RL_VM_R) &&
-           rl_orbis_read(buf, out, sizeof *out) && ampr_u32(out->read.tag) == APR_READ_TAG && ampr_u64(out->done_tag) == APR_DONE_TAG;
+           rl_orbis_read(buf, &out->read, read_bytes) && rl_orbis_read(buf + read_bytes, &out->done_tag, used - read_bytes) &&
+           ampr_u32(out->read.tag) == APR_READ_TAG && ampr_u64(out->done_tag) == APR_DONE_TAG;
 }
 
 /** @brief Exact extension writes from obSCEne FW 12.40, report-20261013-172400.log:18770-18828.
@@ -256,8 +287,9 @@ uint64_t h_sceAmprCommandBufferReset(rl_orbis_call *k)
         return 0;
     }
     const uint32_t cursor[2] = {0};
-    if ((cap != 0x100 && cap != 0x1000) || (buf & 3) || overlap(obj, 40, buf, cap) ||
-        !apr_range(buf, cap, RL_VM_R | RL_VM_W) || (cap == 0x1000 && !measured_reset_pair(state, buf)) ||
+    const bool measured = cap == 0x100 || (cap == 0x1000 && measured_reset_pair(state, buf));
+    if ((!measured && !apr_capacity(cap, 0)) || (buf & 3) || overlap(obj, 40, buf, cap) ||
+        !apr_range(buf, cap, RL_VM_R | RL_VM_W) ||
         !rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor))
         apr_stop(api, "unsupported attached buffer state");
     apr_forget(obj);
@@ -288,18 +320,31 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
     if (apr_local_tracked(obj)) {
         if (len > UINT32_MAX)
             apr_stop(api, "unsupported local read length");
-        const apr_local_step step = { .kind = APR_READ, .addr = dst, .value = len, .offset = offset, .index = id };
-        return apr_local_append(api, obj, step, offset > UINT32_MAX ? 24 : 20);
+        const bool original_wait_read = amm_enabled("AprWaitRead");
+        const apr_local_step step = { .kind = original_wait_read ? APR_WAIT_READ : APR_READ,
+                                     .addr = dst, .value = len, .offset = offset, .index = id };
+        return apr_local_append(original_wait_read ? "AprWaitRead" : api, obj, step, offset > UINT32_MAX ? 24 : 20);
     }
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity);
-    if (state.used || state.count || cap != 0x100 || (buf & 3) || overlap(obj, 40, buf, cap) ||
+    if (apr_lists()) {
+        if (len > UINT32_MAX || id > 511 || state.unknown || !apr_capacity(cap, 0) || (buf & 3) ||
+            overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_RW) ||
+            (state.used && !apr_list_state(obj, &state)) || !apr_range(dst, len, RL_VM_W) ||
+            overlap(dst, len, obj, 40) || overlap(dst, len, buf, cap))
+            apr_stop(api, "invalid packed list read");
+        const bool wide = offset > UINT32_MAX;
+        uint32_t words[] = {APR_LIST_TAG | id | (wide ? 0x8000u : 0), (uint32_t)dst, (uint32_t)(dst >> 32),
+                            (uint32_t)len, (uint32_t)offset, (uint32_t)(offset >> 32)};
+        return apr_pack(api, obj, state, words, wide ? 24 : 20);
+    }
+    if (state.used || state.count || !apr_capacity(cap, apr_read_bytes(cap)) || (buf & 3) || overlap(obj, 40, buf, cap) ||
         !apr_range(buf, cap, RL_VM_R | RL_VM_W))
         apr_stop(api, "unsupported command buffer state or insufficient space");
     if (!apr_range(dst, len, RL_VM_W) || overlap(dst, len, obj, 40) || overlap(dst, len, buf, cap))
         apr_stop(api, "destination is not writable or overlaps command state");
     apr_chain chain = { .read = { ampr_u32(APR_READ_TAG), ampr_u32(id), ampr_u64(dst), ampr_u64(len), ampr_u64(offset), 0 } };
-    apr_commit(api, obj, buf, &chain, false);
+    apr_commit(api, obj, buf, cap, &chain, false);
     return 0;
 }
 
@@ -307,21 +352,116 @@ static bool apr_append_completion(uint64_t obj, uint64_t dst)
 {
     const char *api = "sceAmprCommandBufferWriteAddress_04_00";
     ampr_object state;
-    apr_read_record read;
-    if (!apr_range(obj, 40, RL_VM_R | RL_VM_W) || !rl_orbis_read(obj, &state, sizeof state) ||
-        ampr_u32(state.used) != sizeof read || ampr_u32(state.count) != 1 || ampr_u32(state.capacity) != 0x100)
+    apr_read_record read = {0};
+    if (!apr_range(obj, 40, RL_VM_R | RL_VM_W) || !rl_orbis_read(obj, &state, sizeof state))
         return false;
     const uint64_t buf = ampr_u64(state.buffer);
-    if ((buf & 3) || overlap(obj, 40, buf, 0x100) || !apr_range(buf, 0x100, RL_VM_R | RL_VM_W) ||
-        !rl_orbis_read(buf, &read, sizeof read) || ampr_u32(read.tag) != APR_READ_TAG)
+    const uint32_t cap = ampr_u32(state.capacity), read_bytes = apr_read_bytes(cap);
+    if (ampr_u32(state.used) != read_bytes || ampr_u32(state.count) != 1 ||
+        !apr_capacity(cap, read_bytes + 16) || (buf & 3) || overlap(obj, 40, buf, cap) ||
+        !apr_range(buf, cap, RL_VM_R | RL_VM_W) || !rl_orbis_read(buf, &read, read_bytes) ||
+        ampr_u32(read.tag) != APR_READ_TAG)
         return false;
-    if ((dst & 7) || !apr_range(dst, 8, RL_VM_R | RL_VM_W) || overlap(dst, 8, obj, 40) || overlap(dst, 8, buf, 0x100))
+    if ((dst & 7) || !apr_range(dst, 8, RL_VM_R | RL_VM_W) || overlap(dst, 8, obj, 40) || overlap(dst, 8, buf, cap))
         apr_stop(api, "unsupported completion storage");
     if (overlap(dst, 8, ampr_u64(read.dst), ampr_u64(read.len)))
         apr_field(api, 1, "completion overlap");
     apr_chain chain = { read, ampr_u64(APR_DONE_TAG), ampr_u64(dst) };
-    apr_commit(api, obj, buf, &chain, true);
+    if (cap != 0x100) {
+        pthread_mutex_lock(&apr_mutex);
+        const apr_binding *slot = apr_find(obj);
+        if (slot)
+            chain.read.generation = slot->bytes.read.generation;
+        pthread_mutex_unlock(&apr_mutex);
+    }
+    apr_commit(api, obj, buf, cap, &chain, true);
     return true;
+}
+
+static uint64_t apr_compact_submit(const char *api, uint64_t obj, ampr_object state)
+{
+    const uint64_t buf = ampr_u64(state.buffer);
+    const uint32_t cap = ampr_u32(state.capacity), used = ampr_u32(state.used), count = ampr_u32(state.count);
+    if (!rl_orbis_local_control(api) || state.unknown || !count || count > used / 8 || used > cap || cap > (64u << 20) ||
+        ((used | cap | buf) & 3) || overlap(obj, 40, buf, cap) || !apr_range(buf, used, RL_VM_R))
+        apr_stop(api, "invalid compact command list");
+    apr_step *ops = calloc(count, sizeof *ops);
+    if (!ops)
+        apr_stop(api, "compact list allocation failed");
+    uint32_t pos = 0, reads = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t words[3] = {0};
+        if (used - pos < 8 || !rl_orbis_read(buf + pos, words, 8))
+            goto invalid;
+        uint32_t tag = ampr_u32(words[0]);
+        apr_step *p = &ops[i];
+        if (!i && tag == APR_READ_TAG) {
+            apr_read_record read = {0};
+            const uint32_t read_bytes = apr_read_bytes(cap);
+            if (count < 2 || used < read_bytes || !rl_orbis_read(buf, &read, read_bytes) || read.tag != words[0])
+                goto invalid;
+            p->id = ampr_u32(read.id);
+            p->dst = ampr_u64(read.dst);
+            p->len = ampr_u64(read.len);
+            p->offset = ampr_u64(read.offset);
+            if (!rl_orbis_apr_file_known(p->id) || p->offset > INT64_MAX || p->len > INT64_MAX - p->offset)
+                goto invalid;
+            pthread_mutex_lock(&apr_mutex);
+            const apr_binding *slot = apr_find(obj);
+            const bool bound = slot && slot->buffer == buf && slot->used == read_bytes &&
+                               !memcmp(&slot->bytes.read, &read, read_bytes);
+            pthread_mutex_unlock(&apr_mutex);
+            if (!bound)
+                goto invalid;
+            pos = read_bytes;
+            reads = 1;
+        } else {
+            uint32_t opcode = tag & 0xcfffu;
+            if (opcode != 0x0105 && opcode != 0x4205)
+                goto invalid;
+            p->dst = ((uint64_t)(tag >> 16) << 32) | ampr_u32(words[1]);
+            p->len = 8;
+            p->offset = (tag >> 12) & 3;
+            pos += 8;
+            if (opcode == 0x4205) {
+                if (used - pos < 4 || !rl_orbis_read(buf + pos, words + 2, 4))
+                    goto invalid;
+                p->offset |= (uint64_t)ampr_u32(words[2]) << 2;
+                if (p->offset < 0x10000000 || p->offset >= 0xf0000000)
+                    goto invalid;
+                pos += 4;
+            }
+            if ((p->dst & 7) || (reads && overlap(p->dst, 8, ops[0].dst, ops[0].len)))
+                goto invalid;
+        }
+        if (!apr_range(p->dst, p->len, RL_VM_W) || overlap(p->dst, p->len, obj, 40) || overlap(p->dst, p->len, buf, cap))
+            goto invalid;
+    }
+    if (pos != used)
+        goto invalid;
+    static atomic_bool logged;
+    if (!atomic_exchange(&logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; synchronous compact write submission", api);
+    if (reads) {
+        const char *error = rl_orbis_apr_read_file(ops->id, ops->dst, ops->len, ops->offset);
+        if (error) {
+            free(ops);
+            apr_stop(api, error);
+        }
+    }
+    for (uint32_t i = reads; i < count; ++i) {
+        uint64_t dst = ops[i].dst;
+        if (!apr_range(dst, 8, RL_VM_W))
+            goto invalid;
+        rl_cw_written(dst, 8);
+        rl_stlr(rl_orbis_mem(), dst, 8, ampr_u64(ops[i].offset));
+        rl_dirty_mark_vm(rl_orbis_vm(), dst, 8);
+    }
+    free(ops);
+    return 0;
+invalid:
+    free(ops);
+    apr_stop(api, "invalid compact command list");
 }
 
 uint64_t h_sceKernelAprSubmitCommandBuffer(rl_orbis_call *k)
@@ -335,9 +475,17 @@ uint64_t h_sceKernelAprSubmitCommandBuffer(rl_orbis_call *k)
     }
     if (flags != 1)
         rl_orbis_stop("orbis-apr", "%s: unsupported submit flags %#x", api, flags);
+    ampr_object list;
+    if (apr_list_state(obj, &list))
+        return apr_replay(api, obj, list);
     ampr_object state;
     if (!apr_range(obj, 40, RL_VM_R) || !rl_orbis_read(obj, &state, sizeof state))
         apr_field(api, 0, "object storage");
+    if (rl_orbis_local_control(api)) {
+        apr_chain candidate;
+        if (!apr_pair(obj, state, &candidate))
+            return apr_compact_submit(api, obj, state);
+    }
     const apr_chain chain = apr_decode(api, obj, state);
     const uint64_t dst = ampr_u64(chain.read.dst), len = ampr_u64(chain.read.len), offset = ampr_u64(chain.read.offset);
     const uint64_t done = ampr_u64(chain.done);

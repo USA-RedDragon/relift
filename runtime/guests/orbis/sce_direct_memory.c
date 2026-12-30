@@ -72,10 +72,24 @@ uint64_t h_sceKernelMapDirectMemory2(rl_orbis_call *k)
     uint64_t alignment;
     char detail[64];
     if (rl_orbis_import_stack_read(k, &alignment, sizeof alignment)) {
-        if (!alignment && k->a[1] == 0x10000 && (uint32_t)k->a[2] == RL_ORBIS_DIRECT_CACHED_SHARED &&
-            (uint32_t)k->a[3] == (RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE) &&
-            (uint32_t)k->a[4] == RL_ORBIS_MAP_FIXED && !rl_orbis_direct_map_gpu(k->a[0], k->a[5]))
-            return 0;
+        const char *name = "sceKernelMapDirectMemory2";
+        const uint32_t prot = (uint32_t)k->a[3], flags = (uint32_t)k->a[4];
+        const bool measured = !alignment && k->a[1] == 0x10000 && (uint32_t)k->a[2] == RL_ORBIS_DIRECT_CACHED_SHARED &&
+                              prot == (RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE) && flags == RL_ORBIS_MAP_FIXED;
+        if (measured) {
+            if (!rl_orbis_direct_map_gpu(k->a[0], k->a[5]))
+                return 0;
+        } else if (rl_orbis_ps5_space() && rl_orbis_local_control(name)) {
+            const uint32_t allowed = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE | RL_ORBIS_DEVICE_PROT;
+            if (prot & ~allowed)
+                rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported protection");
+            if (flags & ~(uint32_t)(RL_ORBIS_MAP_FIXED | RL_ORBIS_DIRECT_NO_OVERWRITE | RL_ORBIS_DIRECT_NO_COALESCE))
+                rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unsupported flags");
+            const int rc = rl_orbis_direct_map2_inferred(k->a[0], k->a[1], prot, flags, k->a[5], alignment);
+            if (rc == RL_ORBIS_FIXED_RANGE || rc == RL_ORBIS_DIRECT_HOST_PAGE || rc == RL_ORBIS_EOPNOTSUPP || rc == RL_ORBIS_EIO)
+                rl_orbis_stop_import_args(k->a, "orbis-memory", name, "could not publish inferred direct view");
+            return rl_orbis_sce_error(rc);
+        }
         snprintf(detail, sizeof detail, "alignment (stack)=0x%016" PRIx64, alignment);
     } else
         snprintf(detail, sizeof detail, "alignment (stack) unreadable");
