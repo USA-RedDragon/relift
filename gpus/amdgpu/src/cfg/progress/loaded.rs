@@ -62,7 +62,7 @@ fn effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
     scalar_effects(i, wave)
 }
 
-pub fn analyze(graph: &Graph) -> Result<Plan, &'static str> {
+fn structure(graph: &Graph) -> Result<Plan, &'static str> {
     let mut member = vec![false; graph.nodes.len()];
     let loops = regions(graph, WaveSize::Wave64, effects, |region| {
         for (n, used) in member.iter_mut().enumerate() {
@@ -75,20 +75,26 @@ pub fn analyze(graph: &Graph) -> Result<Plan, &'static str> {
     if loops.is_empty() {
         return Err("no natural loop");
     }
+    Ok(Plan {
+        nodes: graph.nodes.len() as u64,
+        loops,
+    })
+}
+
+/// Without a snapshot root, keep all limits ahead of every loop.
+pub fn analyze(graph: &Graph) -> Result<Plan, &'static str> {
+    let plan = structure(graph)?;
     let mut seen = vec![false; graph.nodes.len()];
-    let mut todo: Vec<_> = loops.keys().copied().collect();
+    let mut todo: Vec<_> = plan.loops.keys().copied().collect();
     while let Some(n) = todo.pop() {
         if !std::mem::replace(&mut seen[n], true) {
             todo.extend(graph.nodes[n].flow.successors());
         }
     }
-    if loops.values().any(|region| seen[region.load]) {
+    if plan.loops.values().any(|region| seen[region.load]) {
         return Err("bound load depends on prior loop or independence unproved");
     }
-    Ok(Plan {
-        nodes: graph.nodes.len() as u64,
-        loops,
-    })
+    Ok(plan)
 }
 
 impl Region<'_> {

@@ -1,4 +1,4 @@
-use super::{BTreeMap, Graph, Inst, Plan, WaveSize, analyze, effects};
+use super::{BTreeMap, Graph, Inst, Plan, WaveSize, effects, structure};
 use crate::cfg::vertex_tables::{Constant, ConstantSource};
 
 fn offset(i: &Inst) -> Result<u32, &'static str> {
@@ -97,10 +97,10 @@ impl Prefix<'_> {
     }
 }
 
-/// Resolve the invariant scalar loads before any loop, never cutting a cyclic
+/// Trace each load through prior loops to a waited descriptor, never cutting a cyclic
 /// predecessor path to infer an entry value. The root is an entry SGPR pair.
 pub fn snapshot_sources(graph: &Graph, root: u8) -> Result<(Plan, Vec<Constant>), &'static str> {
-    let plan = analyze(graph)?;
+    let plan = structure(graph)?;
     if root > 104 || !root.is_multiple_of(2) {
         return Err("snapshot root pair");
     }

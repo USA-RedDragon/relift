@@ -132,3 +132,27 @@ fn ngg_loaded_loops_reject_bypasses_and_clobbers() {
         assert!(analyze(&graph(&code)).is_err(), "{index} {replacement:x}");
     }
 }
+
+#[test]
+fn ngg_loaded_loops_cross_prior_loop_only_with_frozen_descriptor() {
+    use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
+    let mut code = CODE.to_vec();
+    code.splice(11..11, [0xf4200402, 0xfa000050, 0xbf8c0000]);
+    code.splice(0..0, [0xf4080104, 0xfa000020, 0xbf8c0000]);
+    let (plan, loads) = snapshot_sources(&graph(&code), 8).unwrap();
+    assert_eq!(loads.len(), 2);
+    assert_eq!((loads[0].at, loads[0].offset), (2, 16));
+    assert_eq!((loads[1].at, loads[1].offset), (11, 80));
+    let slots = [(2, [2; 16]), (11, [5; 16])].into();
+    assert_eq!(plan.work(1, 39, &slots), Ok(39));
+    assert!(plan.work(1, 38, &slots).is_err());
+    for (at, replacement, stop) in [
+        (11, 0xbe850380, "descriptor not loaded from user root"),
+        (15, 0xfa000051, "snapshot offset or controls"),
+        (16, 0xbf800000, "waited invariant bound load unproved"),
+    ] {
+        let mut bad = code.clone();
+        bad[at] = replacement;
+        assert_eq!(snapshot_sources(&graph(&bad), 8).unwrap_err(), stop);
+    }
+}
