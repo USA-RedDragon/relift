@@ -539,3 +539,21 @@ fn sampled_scalar_data_not_ballots() {
     }
     assert!(sample(&[&PREFIX[..4], &[0xbe940308], &PREFIX[4..], &TAIL]).is_err());
 }
+
+#[test]
+fn sampled_frozen_vcc_requires_distinct_live_ranges() {
+    let loads = [
+        FrozenLoad { site: 0, dst: 8, words: 8, offset: 0, guarded: false },
+        FrozenLoad { site: 1, dst: 16, words: 4, offset: 8, guarded: false },
+        FrozenLoad { site: 2, dst: 106, words: 2, offset: 12, guarded: false },
+    ];
+    let check = |early: &[u32], body: &[u32]| {
+        let words = [&PREFIX[..4], &[0xf4041a80, 0xfa000030], early, &PREFIX[4..], body, &TAIL].concat();
+        lower_pixel_images(&words, &options(), &loads, &[[0, 8]])
+    };
+    check(&[], &[0x7e04026a, 0x7e06026b, LT, SELECT]).expect("waited VCC data then predicate");
+    assert!(check(&[0xbe94036a], &[]).is_err());
+    assert!(check(&[LT], &[]).is_err());
+    assert!(check(&[], &[SELECT]).is_err());
+    assert!(check(&[], &[LT, 0x7e04026b]).is_err());
+}
