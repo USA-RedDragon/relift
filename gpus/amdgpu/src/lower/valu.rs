@@ -711,7 +711,8 @@ impl Tx {
                 self.ps5_rcp(a)
             }
             "V_RCP_F32"
-                if i.isa == crate::Isa::Ps5 && (self.kat || self.waves.is_some() || self.quad) =>
+                if i.isa == crate::Isa::Ps5
+                    && (self.kat || self.waves.is_some() || self.quad || self.snapshot_rcp) =>
             {
                 self.ps5_rcp(a)
             }

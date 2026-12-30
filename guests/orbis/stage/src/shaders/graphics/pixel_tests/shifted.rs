@@ -89,6 +89,22 @@ fn prefetched_shifted_image_table() {
 }
 
 #[test]
+fn shifted_table_reciprocal() {
+    let build = |w: &[u32]| super::catalog_inputs(w, 4, [2, 2, 6, 0xc0000, 0, 2]);
+    let mut words = image_table(1);
+    words.insert(22, 0x7e105508);
+    build(&words).expect("snapshot reciprocal");
+    for mode in [0xc1000, 0xfc000, 0x8c0000] {
+        assert!(super::catalog_inputs(&words, 4, [2, 2, 6, mode, 0, 2]).is_err());
+    }
+    words.swap(21, 22);
+    assert!(build(&words).is_err());
+    words.swap(21, 22);
+    words[22] = 0x7e10550c;
+    assert!(build(&words).is_err());
+}
+
+#[test]
 fn shifted_dense_buffered_sampler() {
     let words = [
         0xbefc0305, 0x8f6a8504, 0xf4100600, 0xd4000000, 0xf4080401, 0xfa000000, 0xbe8e047e,

@@ -140,6 +140,7 @@ pub(super) struct Tx {
     pub sample_rate: bool,
     pub(super) ngg_arithmetic: bool,
     pub(super) pixel_sqrt: bool,
+    pub(super) snapshot_rcp: bool,
     pub(super) sqrt_fn: Option<u32>,
     pub tables: BTreeMap<&'static str, u32>,
     pub(super) ps5_cos: bool,
@@ -264,6 +265,7 @@ impl Tx {
             sample_rate: false,
             ngg_arithmetic: false,
             pixel_sqrt: false,
+            snapshot_rcp: false,
             sqrt_fn: None,
             tables: BTreeMap::new(),
             ps5_cos: false,
@@ -2899,6 +2901,7 @@ fn translate_with_distance(
     t.planes = planes || snapshot;
     t.ngg_arithmetic = matches!(variant, Variant::PackedArithmetic(_));
     t.pixel_sqrt = layered;
+    t.snapshot_rcp = matches!(variant, Variant::PixelSnapshot);
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
     let main = t.m.id();
