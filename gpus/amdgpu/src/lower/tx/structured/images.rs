@@ -154,7 +154,8 @@ pub(super) fn prove(
             n if super::image_forms::sampled(n) => {
                 let source = [
                     slot(loads, site, (z >> 16 & 31) * 4, 8)?,
-                    slot(loads, site, (z >> 21 & 31) * 4, 4)?,
+                    if super::image_forms::samplerless(n) { u32::MAX }
+                    else { slot(loads, site, (z >> 21 & 31) * 4, 4)? },
                 ];
                 bindings.sample(site, source, images, coverage.control.guarded[site])?;
                 let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;

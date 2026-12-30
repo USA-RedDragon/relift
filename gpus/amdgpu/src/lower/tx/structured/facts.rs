@@ -208,7 +208,8 @@ impl Facts {
             "S_WQM_B64" if options.combined_sampler => (),
             n if options.combined_sampler && super::image_forms::sampled(n) => {
                 let z = i.raw[1];
-                for (base, words) in [((z >> 16 & 31) * 4, 8), ((z >> 21 & 31) * 4, 4)] {
+                let sampler = if super::image_forms::samplerless(n) { 0 } else { 4 };
+                for (base, words) in [((z >> 16 & 31) * 4, 8), ((z >> 21 & 31) * 4, sampler)] {
                     for r in base..base + words {
                         self.source(r)?;
                     }

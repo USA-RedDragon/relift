@@ -718,7 +718,7 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || images && (n.starts_with("IMAGE_SAMPLE") || n.starts_with("IMAGE_GATHER4"))
+            ) || images && (n.starts_with("IMAGE_SAMPLE") || n.starts_with("IMAGE_GATHER4") || n == "IMAGE_LOAD_MIP")
                 || level_zero && n == "IMAGE_SAMPLE_LZ"
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
@@ -730,7 +730,7 @@ fn prove_impl(
                 let mut word3 = None;
                 let sampler = if level_zero {
                     0
-                } else if name == "IMAGE_LOAD" {
+                } else if matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP") {
                     u32::MAX
                 } else {
                     let regs = state

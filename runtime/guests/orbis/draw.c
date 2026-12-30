@@ -3545,8 +3545,8 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         bool discard = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) != 0;
         bool center = !discard && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
                       pair->pixel->ps_input_addr == 2 && !samples[i].constant_sampler && !literal &&
-                      !samples[i].allow_skipped && sampler != UINT32_MAX;
-        bool array = (discard || center) && samples[i].dimension == 5 && sampler != UINT32_MAX;
+                      !samples[i].allow_skipped;
+        bool array = (center || (discard && sampler != UINT32_MAX)) && samples[i].dimension == 5;
         bool volume = center && samples[i].dimension == 2;
         bool constant = samples[i].constant_sampler;
         bool layered = (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) && pair->pixel->ps_input_addr == 0x302 &&
@@ -3595,6 +3595,8 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         if (constant) {
             memcpy(t + 8, samples[i].inline_sampler, sizeof samples[i].inline_sampler);
         } else if (sampler == UINT32_MAX) {
+            if (center && (((t[1] >> 20) & 511u) != 56u || (t[3] & 0x000FFFFFu) != 0xFACu))
+                return rl_orbis_pm4_fail(p, k, "PS center IMAGE_LOAD requires identity single-level RGBA8");
             if ((pair->pixel->requirements & RL_ORBIS_PS_DISCARD) &&
                 (((t[1] >> 20) & 511u) != 56u || (t[3] & 0x000FFFFFu) != 0xFACu))
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");

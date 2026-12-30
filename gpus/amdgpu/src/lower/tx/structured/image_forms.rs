@@ -28,7 +28,11 @@ const MODES: [(Lod, bool); 8] = [
 ];
 
 pub(super) fn sampled(name: &str) -> bool {
-    name.starts_with("IMAGE_SAMPLE") || name.starts_with("IMAGE_GATHER4")
+    name.starts_with("IMAGE_SAMPLE") || name.starts_with("IMAGE_GATHER4") || samplerless(name)
+}
+
+pub(super) fn samplerless(name: &str) -> bool {
+    matches!(name, "IMAGE_LOAD" | "IMAGE_LOAD_MIP")
 }
 
 pub(super) struct Form {
@@ -77,14 +81,20 @@ fn tuple(i: &Inst, count: usize) -> Res<Vec<u32>> {
 pub(super) fn decode(i: &Inst) -> Res<Form> {
     let [w, z, ..] = i.raw;
     let refuse = |why: &str| stop(&format!("{} {why}", i.name()));
+    let fetch = samplerless(i.name());
     let opcode = match i.op().opcode {
+        0 if fetch => 39,
+        1 if fetch => 36,
         160 if ps5::sample_160(&i.raw) => 32,
         165 if ps5::sample_165(&i.raw) => 37,
         op @ 32..=63 => op,
         op @ 64..=95 if i.name().starts_with("IMAGE_GATHER4") => op,
         _ => return Err(refuse("unproved opcode")),
     };
-    if w & 0x0203_f0c0 != 0 || z & 0x3c00_0000 != 0 || w & 0xf00 == 0 {
+    if fetch && z & 0x03e0_0000 != 0 {
+        return Err(refuse("unexpected sampler field"));
+    }
+    if w & 0x0203_e0c0 != 0 || (!fetch && w & 0x1000 != 0) || z & 0x3c00_0000 != 0 || w & 0xf00 == 0 {
         return Err(refuse("normalized coordinates and clear modifiers required"));
     }
     let dim = w >> 3 & 7;
@@ -141,7 +151,7 @@ fn vector(t: &mut Tx, float: u32, values: &[u32]) -> u32 {
 }
 
 impl Form {
-    fn resource(&self, t: &mut Tx, float: u32) -> u32 {
+    fn resource(&self, t: &mut Tx, float: u32) -> (u32, u32) {
         let view = if self.dim == 2 { 2 } else { 1 };
         let image = t.m.t_image([float, view, u32::from(self.shadow), u32::from(self.dim == 5), 0, 1, 0]);
         let sampled = t.m.t_sampled_image(image);
@@ -150,7 +160,48 @@ impl Form {
         let slot = t.image_binding();
         t.m.deco(var, DECO_BINDING, &[slot]);
         t.plane_image += 1;
-        t.m.emit(op::LOAD, sampled, &[var])
+        (image, t.m.emit(op::LOAD, sampled, &[var]))
+    }
+
+    fn fetch(&self, t: &mut Tx, i: &Inst, previous: Option<&Inst>, image: u32, resource: u32) -> Res<()> {
+        if self.lod == Lod::Level {
+            let dst = self.regs.last().unwrap() << 17;
+            if !previous.is_some_and(|mov| mov.raw[0] == (0x7e00_0280 | dst)
+                || (mov.raw[0] == (0x7e00_02ff | dst) && mov.raw[1] == 0)) {
+                return Err(stop("IMAGE_LOAD_MIP needs proved level zero"));
+            }
+        }
+        relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[50]);
+        let view = t.m.emit(100, image, &[resource]);
+        let lane = t.cu(0);
+        let ty = t.m.t_vec(t.u32t, self.coords as u32);
+        let size = t.m.emit(op::IMAGE_QUERY_SIZE_LOD, ty, &[view, lane]);
+        let mut values = Vec::new();
+        let mut valid = None;
+        for k in 0..self.coords {
+            let reg = self.regs[if self.half { k / 2 } else { k }];
+            let mut coord = t.vreg(reg, lane);
+            if self.half {
+                coord = if k % 2 == 0 { t.opk(op::BITWISE_AND, coord, 65535) }
+                    else { t.opk(op::SHIFT_RIGHT_LOGICAL, coord, 16) };
+            }
+            values.push(coord);
+            let limit = t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k as u32]);
+            let inside = t.test(op::U_LESS_THAN, coord, limit);
+            valid = Some(valid.map_or(inside, |prior| t.and_b(prior, inside)));
+        }
+        let dst = i.raw[1] >> 8 & 255;
+        for k in 0..result_words(i) {
+            t.set_vreg(dst + k, lane, lane);
+        }
+        t.when(valid.unwrap(), |t| {
+            let coord = t.m.emit(op::COMPOSITE_CONSTRUCT, ty, &values);
+            let float = t.m.t_f32();
+            let rgba = t.m.t_vec(float, 4);
+            let result = t.m.emit(op::IMAGE_FETCH, rgba, &[view, coord, 2, lane]);
+            self.write(t, i, float, result, lane);
+            Ok(())
+        })
     }
 
     fn write(&self, t: &mut Tx, i: &Inst, float: u32, result: u32, lane: u32) {
@@ -184,7 +235,10 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
     }
     let float = t.m.t_f32();
     let lane = t.cu(0);
-    let resource = form.resource(t, float);
+    let (image, resource) = form.resource(t, float);
+    if samplerless(i.name()) {
+        return form.fetch(t, i, previous, image, resource);
+    }
     let mut regs = form.regs.iter().copied();
     let offset = if form.offset {
         Some(constant_offset(t, previous, regs.next().unwrap(), form.axes)?)
