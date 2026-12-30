@@ -161,6 +161,51 @@ struct direct_alloc {
 #endif
 };
 
+typedef struct direct_pin {
+    uint64_t token, addr, size, physical;
+} direct_pin;
+
+static direct_pin g_pin;
+static uint64_t g_pin_serial;
+static size_t g_pin_waiters;
+static pthread_cond_t g_pin_changed = PTHREAD_COND_INITIALIZER;
+
+static bool pin_overlaps(uint64_t start, uint64_t at, uint64_t size)
+{
+    return g_pin.token && size && (at < start ? start - at < size : at - start < g_pin.size);
+}
+
+#if !defined(__ANDROID__)
+static void cancel_pin_wait(void *unused)
+{
+    (void)unused;
+    --g_pin_waiters;
+    pthread_mutex_unlock(&g_lock);
+}
+#endif
+
+static void wait_for_pin(void)
+{
+    if (!g_pin.token)
+        return;
+    ++g_pin_waiters;
+#if !defined(__ANDROID__)
+    pthread_cleanup_push(cancel_pin_wait, NULL);
+#endif
+    while (g_pin.token)
+        pthread_cond_wait(&g_pin_changed, &g_lock);
+#if !defined(__ANDROID__)
+    pthread_cleanup_pop(0);
+#endif
+    --g_pin_waiters;
+}
+
+static void wait_for_address(uint64_t addr, uint64_t size)
+{
+    if (pin_overlaps(g_pin.addr, addr, size))
+        wait_for_pin();
+}
+
 static direct_alloc *g_direct_allocs;
 static direct_alloc **g_direct_prefix = &g_direct_allocs;
 static uint64_t g_direct_prefix_end;
@@ -552,6 +597,7 @@ uint64_t rl_orbis_kernel_alloc(uint64_t len) { return rl_orbis_alloc(len, RL_ORB
 void rl_orbis_release(uint64_t addr, uint64_t len)
 {
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, page_up(len));
     (void)rl_vm_set(&g_vm, addr, page_up(len), RL_VM_NONE, 0, RL_VM_DISCARD);
     pthread_mutex_unlock(&g_lock);
 }
@@ -569,6 +615,7 @@ uint64_t rl_orbis_stack_alloc_guarded(uint64_t size, uint64_t guard)
     if (!a || !guard)
         return a;
     pthread_mutex_lock(&g_lock);
+    wait_for_address(a, guard);
     int rc = rl_vm_set(&g_vm, a, guard, RL_VM_NONE, RL_ORBIS_TAG_GUARD, RL_VM_KEEP);
     pthread_mutex_unlock(&g_lock);
     if (rc) {
@@ -593,6 +640,7 @@ int rl_orbis_map_fixed(uint64_t addr, uint64_t len, uint32_t prot)
     if (addr % RL_ORBIS_PAGE || len == 0 || addr + len < addr || addr + len > g_stub_base)
         return RL_ORBIS_EINVAL;
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, len);
     uint64_t next = 0;
     int rc = 0;
     if (!range_free(addr, len, &next))
@@ -606,9 +654,14 @@ int rl_orbis_map_fixed(uint64_t addr, uint64_t len, uint32_t prot)
 int rl_orbis_protect(uint64_t addr, uint64_t len, uint32_t prot)
 {
     len = page_up(len);
-    if (addr % RL_ORBIS_PAGE || !mapped_range(addr, len, true))
+    if (addr % RL_ORBIS_PAGE)
         return RL_ORBIS_ENOMEM;
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, len);
+    if (!mapped_range(addr, len, true)) {
+        pthread_mutex_unlock(&g_lock);
+        return RL_ORBIS_ENOMEM;
+    }
     int rc = 0;
     for (uint64_t p = addr; p < addr + len && rc == 0;) {
         rl_vm_block b = rl_vm_query(&g_vm, p);
@@ -730,6 +783,8 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
     uint64_t align = shift >= 14 && shift < 40 ? 1ull << shift : RL_ORBIS_PAGE;
     uint32_t tag = anon ? RL_ORBIS_TAG_MMAP : RL_ORBIS_TAG_FILE;
     pthread_mutex_lock(&g_lock);
+    if (flags & RL_ORBIS_MAP_FIXED)
+        wait_for_address(addr, size);
     uint64_t a = 0;
     int rc = 0;
     if (flags & RL_ORBIS_MAP_FIXED) {
@@ -774,7 +829,10 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
         rl_vm_kernel_write(&g_vm, a, buf, (uint64_t)n);
         free(buf);
     }
+    pthread_mutex_lock(&g_lock);
+    wait_for_address(a, size);
     rc = rl_vm_set(&g_vm, a, size, perm_of((uint32_t)prot), tag, RL_VM_KEEP) != 0 ? RL_ORBIS_ENOMEM : 0;
+    pthread_mutex_unlock(&g_lock);
     if (rc) {
         rl_orbis_munmap(a, size);
         return rc;
@@ -902,6 +960,7 @@ int rl_orbis_munmap(uint64_t addr, uint64_t len)
     if (!fixed_user_range(addr, size))
         return fixed_range_error();
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, size);
     bool direct = false;
     int rc = unmap_direct(addr, size, &direct);
     if (direct) {
@@ -958,6 +1017,7 @@ static const char *raw_protect(uint64_t addr, uint64_t size, uint32_t prot, int6
     if (prot & ~cpu)
         return "mprotect: unmodeled protection flags";
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, size);
     const uint64_t end = addr + size;
     uint64_t tag = 0;
     for (uint64_t p = addr; p < end;) {
@@ -1165,6 +1225,8 @@ static int direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t ali
     if (!user_access(out, sizeof(uint64_t), RL_VM_W))
         return RL_ORBIS_EFAULT;
     pthread_mutex_lock(&g_lock);
+    if (amm_owned)
+        wait_for_pin();
     if (g_direct_limit && hi > g_direct_limit)
         hi = g_direct_limit;
     direct_alloc **p = g_direct_prefix;
@@ -1234,6 +1296,14 @@ static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags
     if (!user_access(out, sizeof addr, RL_VM_RW) || !rl_orbis_read(out, &addr, sizeof addr))
         return RL_ORBIS_EFAULT;
     pthread_mutex_lock(&g_lock);
+    if (pin_overlaps(g_pin.physical, offset, size) ||
+        ((flags & RL_ORBIS_MAP_FIXED) && pin_overlaps(g_pin.addr, addr, size))) {
+        wait_for_pin();
+        if (!user_access(out, sizeof addr, RL_VM_RW)) {
+            pthread_mutex_unlock(&g_lock);
+            return RL_ORBIS_EFAULT;
+        }
+    }
     direct_alloc *a = (direct_alloc *)span_overlap(physical_spans, offset, 1);
     uint64_t inside = a ? offset - a->offset : 0;
     int rc = !a || size > a->size - inside ? RL_ORBIS_EINVAL : a->amm_owned ? RL_ORBIS_EBUSY : 0;
@@ -1468,6 +1538,7 @@ bool rl_orbis_prt_transaction(const rl_prt_op *ops, unsigned count, const rl_prt
         !g_ps5_space || g_vm.size != RL_AMM_END)
         return false;
     pthread_mutex_lock(&g_lock);
+    wait_for_pin();
     const uint64_t saved = g_direct_view_id;
     uint64_t originals[RL_PRT_MAX + 2];
     amm_change *log = NULL;
@@ -1656,8 +1727,44 @@ static rl_orbis_direct_result direct_identity_locked(uint64_t addr, uint64_t siz
     return RL_DIRECT_OK;
 }
 
-rl_orbis_direct_result rl_orbis_direct_identity(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
-                                                size_t capacity, size_t *count)
+static rl_orbis_direct_result pin_locked(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs, size_t n,
+                                          uint64_t *token)
+{
+    if (!n)
+        return RL_DIRECT_INCONSISTENT;
+    if (g_pin_serial == UINT64_MAX)
+        return RL_DIRECT_NO_ID;
+    if (__atomic_load_n(&g_vm.host_import_hook, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&g_vm.change_hook, __ATOMIC_ACQUIRE) ||
+        rl_cw_host_masked(&g_vm, addr, size))
+        return RL_DIRECT_OBSERVER;
+    qsort(runs, n, sizeof *runs, by_run_address);
+    for (size_t i = 0; i < n; ++i)
+        if (!runs[i].gpu_only || runs[i].perm != RL_VM_NONE)
+            return RL_DIRECT_CPU;
+    uint64_t next = addr;
+    for (size_t i = 0; i < n; ++i) {
+        const rl_orbis_direct_run *r = runs + i;
+        if (r->addr != next || r->size > addr + size - next)
+            return RL_DIRECT_ALIAS;
+        if (r->lifetime != runs[0].lifetime || r->offset != runs[0].offset + (next - addr))
+            return RL_DIRECT_FRAGMENTED;
+        if (r->protection != (RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE))
+            return RL_DIRECT_RIGHTS;
+        if (!r->view || rl_vm_query(&g_vm, next).linked_exec)
+            return RL_DIRECT_OBSERVER;
+        next += r->size;
+    }
+    if (next != addr + size)
+        return RL_DIRECT_INCONSISTENT;
+    const direct_alloc *a = direct_view_at(addr)->alloc;
+    g_pin = (direct_pin){ ++g_pin_serial, addr, size, a->offset + runs[0].offset };
+    *token = g_pin.token;
+    return RL_DIRECT_OK;
+}
+
+static rl_orbis_direct_result direct_snapshot(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
+                                               size_t capacity, size_t *count, uint64_t *token)
 {
     if (!count)
         return RL_DIRECT_RANGE;
@@ -1668,17 +1775,60 @@ rl_orbis_direct_result rl_orbis_direct_identity(uint64_t addr, uint64_t size, rl
     if (!ranges)
         return RL_DIRECT_NO_MEMORY;
     pthread_mutex_lock(&g_lock);
-    rl_orbis_direct_result result = direct_identity_locked(addr, size, ranges, runs, capacity, count);
+    rl_orbis_direct_result result = token && (g_pin.token || g_pin_waiters) ? RL_DIRECT_BUSY :
+        direct_identity_locked(addr, size, ranges, runs, capacity, count);
+    if (token && result == RL_DIRECT_OK) {
+        result = pin_locked(addr, size, runs, *count, token);
+        if (result != RL_DIRECT_OK)
+            *count = 0;
+    }
     pthread_mutex_unlock(&g_lock);
     free(ranges);
-    if (result == RL_DIRECT_OK)
+    if (!token && result == RL_DIRECT_OK)
         qsort(runs, *count, sizeof *runs, by_run_address);
     return result;
+}
+
+rl_orbis_direct_result rl_orbis_direct_identity(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
+                                                size_t capacity, size_t *count)
+{
+    return direct_snapshot(addr, size, runs, capacity, count, NULL);
+}
+
+rl_orbis_direct_result rl_orbis_direct_pin(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
+                                          size_t capacity, size_t *count, uint64_t *token)
+{
+    if (!token)
+        return RL_DIRECT_RANGE;
+    *token = 0;
+    return direct_snapshot(addr, size, runs, capacity, count, token);
+}
+
+bool rl_orbis_direct_closing(uint64_t token)
+{
+    pthread_mutex_lock(&g_lock);
+    bool closing = token && token == g_pin.token && g_pin_waiters;
+    pthread_mutex_unlock(&g_lock);
+    return closing;
+}
+
+bool rl_orbis_direct_unpin(uint64_t token)
+{
+    pthread_mutex_lock(&g_lock);
+    bool held = token && token == g_pin.token;
+    if (held) {
+        g_pin = (direct_pin){ 0 };
+        pthread_cond_broadcast(&g_pin_changed);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return held;
 }
 
 int rl_orbis_direct_release(uint64_t offset, uint64_t size)
 {
     pthread_mutex_lock(&g_lock);
+    if (pin_overlaps(g_pin.physical, offset, size))
+        wait_for_pin();
     direct_alloc **p = &g_direct_allocs;
     while (*p && !(offset >= (*p)->offset && offset - (*p)->offset < (*p)->size))
         p = &(*p)->next;
@@ -1707,6 +1857,7 @@ void rl_orbis_direct_reset(void)
     if (g_vm.size == RL_AMM_END)
         rl_orbis_prt_reset();
     pthread_mutex_lock(&g_lock);
+    wait_for_pin();
     while (g_direct_views) {
         bool found = false;
         int rc = unmap_direct(g_direct_views->addr, g_direct_views->size, &found);
@@ -1894,6 +2045,7 @@ int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot)
     if (addr > g_vm.size || len > g_vm.size - addr)
         return RL_ORBIS_EINVAL;
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, len);
     direct_view *view = direct_view_at(addr);
     if (view) {
         int rc = RL_ORBIS_EOPNOTSUPP;
@@ -2511,6 +2663,7 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
         return RL_ORBIS_EINVAL;
     uint64_t start = addr & ~(uint64_t)(RL_ORBIS_PAGE - 1), end = page_up(addr + len);
     pthread_mutex_lock(&g_lock);
+    wait_for_address(start, end - start);
     uint64_t tag = start < g_stub_base ? rl_vm_query(&g_vm, start).tag : 0;
     const uint64_t first = tag & FLEX_TAG_MASK;
     *kind = protection_kind(tag);
@@ -2645,6 +2798,7 @@ int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_
     }
     const uint64_t end = addr + len;
     pthread_mutex_lock(&g_lock);
+    wait_for_address(addr, len);
     if (inferred) {
         int rc = mtypeprotect_inferred(addr, len, prot, reason);
         pthread_mutex_unlock(&g_lock);

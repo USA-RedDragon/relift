@@ -395,7 +395,8 @@ typedef struct rl_orbis_direct_run {
 
 typedef enum rl_orbis_direct_result {
     RL_DIRECT_OK, RL_DIRECT_RANGE, RL_DIRECT_NOT_DIRECT, RL_DIRECT_AMM, RL_DIRECT_NO_ID,
-    RL_DIRECT_INCONSISTENT, RL_DIRECT_CAPACITY, RL_DIRECT_NO_MEMORY
+    RL_DIRECT_INCONSISTENT, RL_DIRECT_CAPACITY, RL_DIRECT_NO_MEMORY,
+    RL_DIRECT_BUSY, RL_DIRECT_CPU, RL_DIRECT_RIGHTS, RL_DIRECT_ALIAS, RL_DIRECT_FRAGMENTED, RL_DIRECT_OBSERVER
 } rl_orbis_direct_result;
 
 /** @brief Snapshot every VA mapping the requested backing bytes, including the request itself, in VA order.
@@ -404,6 +405,15 @@ typedef enum rl_orbis_direct_result {
  */
 rl_orbis_direct_result rl_orbis_direct_identity(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
                                                 size_t capacity, size_t *count);
+
+/** @brief Pin the topology of one contiguous, isolated GPU-only backing span. No content ownership.
+ * Only OK returns a token and valid runs. Call unpin on completion or cancellation after all users drain.
+ * A conflicting mapper requests closure and waits without the VM lock. Never mutate the span while holding its pin.
+ */
+rl_orbis_direct_result rl_orbis_direct_pin(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
+                                          size_t capacity, size_t *count, uint64_t *token);
+bool rl_orbis_direct_closing(uint64_t token);
+bool rl_orbis_direct_unpin(uint64_t token);
 
 const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
