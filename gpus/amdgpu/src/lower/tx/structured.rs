@@ -137,7 +137,7 @@ pub fn lower_pixel_images_with_discard(
 
 /// Returns the unconditional sample indices to keep, in binding order.
 /// Legacy recipes keep their original layout and exact module bytes.
-/// For a computed sampler the caller proves all four draw-uniform expressions
+/// For marked images or samplers the caller proves all eight or four draw-uniform words
 /// and supplies bit 31 plus the sample instruction index instead of an offset.
 /// Unlike a frozen span this key never aliases another instruction or a fetch.
 pub fn lower_pixel_material(

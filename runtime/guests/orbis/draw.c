@@ -3654,6 +3654,10 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     for (unsigned i = 0; i < record->load_count; i++) {
         bool literal = samples[i].literal_word3;
         bool computed = samples[i].computed_sampler;
+        const uint32_t (*ids)[8] = samples[i].image_ids;
+        if ((samples[i].image_sgpr == UINT32_MAX) != (ids != NULL) ||
+            (ids && (samples[i].allow_skipped || samples[i].constant_sampler || literal)))
+            return rl_orbis_pm4_fail(p, k, "PS snapshot computed image metadata");
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool discard = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) != 0;
         bool extended_2d = samples[i].dimension == 1 && rl_orbis_sampled_inputs(pair->pixel->ps_input_addr) &&
@@ -3701,11 +3705,17 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
                 continue;
             }
         }
-        const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
-        if (!image_words)
-            return rl_orbis_pm4_fail(p, k, "PS snapshot image source");
         uint32_t t[36] = { 0 };
-        memcpy(t, image_words, 8 * sizeof(*t));
+        if (ids) {
+            for (unsigned j = 0; j < 8; j++)
+                if (!pixel_value(pair->pixel, user, flat, valid, words, (*ids)[j], &t[j]))
+                    return rl_orbis_pm4_fail(p, k, "PS snapshot computed image source");
+        } else {
+            const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
+            if (!image_words)
+                return rl_orbis_pm4_fail(p, k, "PS snapshot image source");
+            memcpy(t, image_words, 8 * sizeof(*t));
+        }
         if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS snapshot requires a single image level");
         if (fetch) {

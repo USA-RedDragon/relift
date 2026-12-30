@@ -39,6 +39,7 @@ struct Comparison {
 pub(super) struct Plan {
     scalar: scalar::Graph,
     computed: std::collections::BTreeMap<u32, [u32; 4]>,
+    image_ids: std::collections::BTreeMap<u32, [u32; 8]>,
     predicates: Vec<Vec<Comparison>>,
     paths: Vec<Vec<Guard>>,
     sample_paths: Vec<usize>,
@@ -175,6 +176,7 @@ impl Plan {
             } else {
                 ""
             };
+            let image = self.image_initializer(*image);
             if let Some([a, b, d, e]) = self.computed.get(sampler) {
                 writeln!(
                     c,
@@ -965,9 +967,12 @@ fn prove_impl(
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
             {
-                let image = state
-                    .span((z >> 16 & 31) * 4, 8)
-                    .map_err(|e| format!("{e} image"))?;
+                let resource = (z >> 16 & 31) * 4;
+                let image = if computed {
+                    plan.image(k, &state, resource)?
+                } else {
+                    state.span(resource, 8).map_err(|e| format!("{e} image"))?
+                };
                 let base = (z >> 21 & 31) * 4;
                 let mut word3 = None;
                 let sampler = if level_zero {

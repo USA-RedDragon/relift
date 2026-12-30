@@ -119,7 +119,16 @@ impl Catalog {
         let Err(old) = self.sampled_original(launch, code.clone(), program.clone(), reason) else {
             return Ok(());
         };
-        if !old.contains(" sampler") {
+        if ![
+            " sampler",
+            "split source image",
+            "computed descriptor image",
+            "unavailable scalar image",
+            "image scalar write to frozen resource",
+        ]
+        .iter()
+        .any(|reason| old.contains(reason))
+        {
             return Err(old);
         }
         self.sampled_material(
@@ -248,10 +257,10 @@ impl Catalog {
         let params =
             dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let snapshot = if computed {
-            if recipes.is_some() || terminal {
-                return Err(refuse("computed sampler needs acyclic nonterminal path"));
+            if terminal {
+                return Err(refuse("computed descriptor needs nonterminal path"));
             }
-            snapshot::prove_samplers(&program, users, wide)
+            snapshot::prove_samplers(recipes.as_deref().unwrap_or(&program), users, wide)
         } else {
             snapshot::prove_images(recipes.as_deref().unwrap_or(&program), users, wide)
         };

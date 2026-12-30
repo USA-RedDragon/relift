@@ -324,6 +324,7 @@ typedef struct rl_orbis_sample {
     bool query_lod, depth_compare, constant_sampler, literal_word3, lod_clamp;
     uint32_t path_id;
     bool computed_sampler;
+    const uint32_t (*image_ids)[8];
 } rl_orbis_sample;
 
 /** @brief Version 1 proves unmodified descriptors. A nonzero guard is the

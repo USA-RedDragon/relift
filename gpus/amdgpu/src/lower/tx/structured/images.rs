@@ -130,6 +130,11 @@ pub(super) fn prove(
     let mut arms = Vec::new();
     let mut reads = loads.iter();
     let mut modified = 0u128;
+    let loop_writes = if plan.loops.is_empty() {
+        0
+    } else {
+        descriptors::loop_writes(graph, coverage.width.bits == 3)
+    };
     let mut restored = false;
     let mut overwritten = [false; 12];
     for (site, node) in graph.nodes.iter().enumerate() {
@@ -252,11 +257,20 @@ pub(super) fn prove(
                 if computed && (!plan.loops.is_empty() || retiring || modified & sampler == 0) {
                     return Err(stop("computed sampler requires acyclic scalar definition"));
                 }
-                if modified & (255 << image) != 0 || !computed && modified & sampler != 0 {
+                let split = images.get(bindings.len()).is_some_and(|s| s[0] == key);
+                if split && loop_writes & (255 << image) != 0 {
+                    return Err(stop("computed image depends on loop write"));
+                }
+                if !split && modified & (255 << image) != 0 || !computed && modified & sampler != 0
+                {
                     return Err(stop("image scalar write to frozen resource"));
                 }
                 let source = [
-                    descriptors.slot(image, 8)?,
+                    if split {
+                        key
+                    } else {
+                        descriptors.slot(image, 8)?
+                    },
                     if super::image_forms::samplerless(n) {
                         u32::MAX
                     } else if computed {

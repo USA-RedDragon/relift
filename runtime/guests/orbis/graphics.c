@@ -916,6 +916,11 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
                 issue(pair, "PS structured snapshot sample");
                 return 0;
             }
+            if ((samples[i].image_sgpr == UINT32_MAX) != (samples[i].image_ids != NULL) ||
+                (samples[i].image_ids && (samples[i].allow_skipped || samples[i].constant_sampler || samples[i].literal_word3))) {
+                issue(pair, "PS snapshot computed image metadata");
+                return 0;
+            }
             if (samples[i].computed_sampler && (!ps->pixel_eval || samples[i].allow_skipped ||
                 samples[i].constant_sampler || samples[i].literal_word3 || samples[i].inline_sampler[0] == UINT32_MAX)) {
                 issue(pair, "PS snapshot computed sampler metadata");

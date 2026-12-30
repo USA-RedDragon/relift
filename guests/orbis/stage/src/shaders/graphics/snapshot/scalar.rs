@@ -1,5 +1,5 @@
-//! Draw-uniform scalar SSA. Only a guard or index can request generated C;
-//! descriptor spans always require consecutive original words from one load.
+//! Draw-uniform scalar SSA for guards, indices and marked descriptor words.
+//! Pointer roots still require consecutive original words from one load.
 
 use super::{Guard, Inst, Source, State};
 use std::collections::BTreeSet;
