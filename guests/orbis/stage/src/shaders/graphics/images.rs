@@ -90,7 +90,9 @@ impl Catalog {
                 return Err(refuse("zero users require resource-free arithmetic"));
             }
             if inputs != 2 || colour != 4 || declared == 0 || depth_format != 0 {
-                return Err(refuse("resource-free arithmetic requires linked center color"));
+                return Err(refuse(
+                    "resource-free arithmetic requires linked center color",
+                ));
             }
         } else if !loads {
             return Err(refuse("no SMEM"));
@@ -281,7 +283,9 @@ impl Catalog {
             dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let snapshot = if users == 0 {
             if flat != 0 || packed != 0 || mask != 15 || terminal || recipes.is_some() {
-                return Err(refuse("resource-free arithmetic needs plain center inputs and RGBA"));
+                return Err(refuse(
+                    "resource-free arithmetic needs plain center inputs and RGBA",
+                ));
             }
             Ok(snapshot::Plan::default())
         } else if computed {
@@ -341,7 +345,9 @@ impl Catalog {
                 .flatten()
                 .any(|step| step.quad());
         if users == 0 && quad {
-            return Err(refuse("resource-free arithmetic requires independent lanes"));
+            return Err(refuse(
+                "resource-free arithmetic requires independent lanes",
+            ));
         }
         let requirements = requirements | if quad { 2048 } else { 0 };
         let (mode, clamp) = pixel_key(mode, requirements);

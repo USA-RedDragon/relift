@@ -3,8 +3,8 @@ use super::sampled_catalog;
 #[test]
 fn primitive_without_user_data() {
     let code = [
-        0x7e080280, 0xbefc0300, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0x7e0a02f2, 0x5e0c0702,
-        0x5e0e0b04, 0xf8001c0f, 0x0706, 0xbf810000,
+        0x7e080280, 0xbefc0300, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0x7e0a02f2,
+        0x5e0c0702, 0x5e0e0b04, 0xf8001c0f, 0x0706, 0xbf810000,
     ];
     let launch = |p: &[u32], count| sampled_catalog(p, 4, [2, 2, 0, 0xc0000, 0, count]);
     let c = launch(&code, 1).expect("center arithmetic without user data");
