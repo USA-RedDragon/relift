@@ -544,6 +544,33 @@ fn sampled_float_modifiers() {
 }
 
 #[test]
+fn sampled_ternary_clamp_tracks_all_sources() {
+    for (op, expected) in [
+        (321, 0x3f80_0000),
+        (331, 0x3f80_0000),
+        (337, 0),
+        (340, 0x3f80_0000),
+        (343, 0x3f00_0000),
+    ] {
+        let w = 0xd400_8102 | op << 16;
+        let code = [w, 0x040a_0702];
+        sample(&[&PREFIX, &code, &TAIL]).expect("clamp after modified ternary");
+        assert_eq!(eval(&code, 0xbf00_0000, 0x4080_0000), expected);
+        let missing = [w, 0x0426_0702];
+        let error = sample(&[&PREFIX, &missing, &TAIL]).unwrap_err();
+        assert!(error.contains("undefined helper input"), "{error}");
+        for invalid in [[w | 0x800, code[1]], [w, code[1] | 0x0800_0000]] {
+            assert!(sample(&[&PREFIX, &invalid, &TAIL]).is_err());
+        }
+    }
+    let stale = [&PREFIX[..6], &[0x7e12_0280], &PREFIX[6..]].concat();
+    assert!(sample(&[&stale, &[0xd541_8102, 0x0426_0702], &TAIL]).is_err());
+    let negated = [0xd541_8102, 0x440a_0702];
+    sample(&[&PREFIX, &negated, &TAIL]).unwrap();
+    assert_eq!(eval(&negated, 0xbf00_0000, 0x4080_0000), 0);
+}
+
+#[test]
 fn sampled_scalar_data_not_ballots() {
     const READ: u32 = 0x7e040214;
     for (words, result) in [

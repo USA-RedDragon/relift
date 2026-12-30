@@ -2847,7 +2847,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 structured pixel snapshot expressions
 
-- The sampled route rejects V_INTERP_P1_F32 with coincident source and destination until the target HALF_LDS rule is established (AMD RDNA 2 ISA §12.11, V_INTERP_P1_F32). A dead I input alone does not prove that the encoding is legal.
+- Sampled VOP3 FP32 MAD, FMA and three-input extrema use each source's ABS then NEG before the keyed output clamp. OP_SEL, simultaneous scaling and clamping, missing helper inputs and unproved cube-coordinate writers remain stops. P1 may consume and replace I; reading I again, replacing J early or using a mismatched P2 is not proved.
+
 
 - Sampled pixels may reuse the launch primitive SGPR for a frozen load or uniform scalar result. Every path to a copy into M0 must still carry the original launch word, including paths through loop latches. Reconstructing the word, changing a frozen binding, reading a pending result or observing scalar work after lane retirement remains unsupported.
 

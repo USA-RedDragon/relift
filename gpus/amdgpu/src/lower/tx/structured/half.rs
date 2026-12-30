@@ -87,7 +87,7 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
     let (count, acc) = match op {
         259..=261 | 264 | 271 | 272 => (2, false),
         287 | 299 => (2, true),
-        321 | 331 | 337 | 340 | 343 => (3, false),
+        _ if valu::sampled_float_ternary(i) => (3, false),
         288 | 289 | 300 | 301 if enc == "VOP2_INST_LITERAL" => (2, false),
         _ => return Ok(None),
     };
@@ -103,7 +103,7 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
             if w & 0x7800 != 0
                 || (abs | neg) >> count != 0
                 || count == 2 && z >> 18 & 511 != 0
-                || clamp && (!matches!(op, 287 | 321) || abs | neg | scale != 0)
+                || clamp && (scale != 0 || count != 3 && (op != 287 || abs | neg != 0))
                 || scale != 0 && !(scale == 1 && matches!(op, 287 | 321) && abs | neg == 0)
             {
                 return Err(reject());

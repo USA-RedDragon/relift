@@ -178,6 +178,11 @@ fn ps5_sdwa_vcc_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
     }
 }
 
+pub(super) fn sampled_float_ternary(i: &Inst) -> bool {
+    matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
+        && matches!(i.op().opcode, 321 | 331 | 337 | 340 | 343)
+}
+
 pub(super) fn pixel_eq_alias(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.encoding().name == "VOPC_VOP_SDWA_SDST_ENC"
@@ -1762,7 +1767,13 @@ impl Tx {
         if integer_pack && get("OMOD") != 0 {
             return unsupported(i, "OMOD on packed integers");
         }
-        let unit_clamp = vop3
+        let sampled_clamp = pixel_clamp
+            && self.combined_sampler
+            && self.projected_masks
+            && sampled_float_ternary(i)
+            && get("CLAMP") != 0
+            && get("OMOD") == 0;
+        let mad_clamp = vop3
             && (name == "V_MAC_F32"
                 || pixel_clamp
                     && name == "V_MAD_F32"
@@ -1779,6 +1790,7 @@ impl Tx {
             && self.flush
             && !self.ieee
             && self.dx10_clamp.is_some();
+        let unit_clamp = mad_clamp || sampled_clamp;
         if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack && !unit_clamp {
             return unsupported(i, "CLAMP");
         }
