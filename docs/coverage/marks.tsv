@@ -1263,3 +1263,5 @@ guests/fmtowns/formats/src/inventory.rs	coverage	fmtowns/formats	exe.inventory
 guests/fmtowns/formats/tests/formats.rs	coverage-test	fmtowns/formats	disc.iso disc.bin disc.cue disc.cue.pregap disc.ccd disc.sub track.table sector.user sector.raw sector.audio boot.ipl4 iso.pvd iso.tree exe.mz exe.mp exe.p3 exe.com exe.inventory
 runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:1rZSWUv1IRc libSceAgc:qzMN2XKGA4k
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:1rZSWUv1IRc libSceAgc:qzMN2XKGA4k
+runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:kUlvghKs-mA libSceAgc:ypVBz4uPKcQ
+runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:kUlvghKs-mA libSceAgc:ypVBz4uPKcQ

@@ -312,6 +312,8 @@ bool rl_orbis_pm4_dispatch_indirect(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
         at = p->base[1] + k->body[0];
         initiator = k->body[1];
     }
+    if (p->profile == &rl_orbis_pm4_gfx10 && ((at & 3) || at > (UINT64_C(1) << 48) - 12 || (!mec && k->count != 2)))
+        return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT invalid argument span");
     uint32_t xyz[3];
     if ((mec ? !at : !p->base[1]) || !rl_shadow_read(p, SH_INDIRECT, at, xyz, sizeof xyz))
         return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT reads its group counts at %#" PRIx64 ", which is not mapped", at);
@@ -509,6 +511,20 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         }
         if (p->mec_end && !mec_packet(p, &k))
             return false;
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0017904 && k.body[0] == 0x342 && k.body[1] == 0xc6000005) {
+            uint32_t words[13];
+            if (end - addr < 64 || !rl_shadow_read(p, SH_COMMAND, addr + 12, words, sizeof words) ||
+                (words[0] != 0xc0083800 && words[0] != 0xc0082c00) || words[10] != 0xc0017904 ||
+                words[11] != 0x342 || words[12] != 0xc6000000)
+                return rl_orbis_pm4_fail(p, &k, "invalid indirect multi tag or span");
+            rl_orbis_pm4_packet draw = { .addr = addr + 12, .header = words[0], .opcode = (words[0] >> 8) & 255,
+                .count = 9, .body = words + 1 };
+            if (!p->profile->handlers[draw.opcode](p, &draw))
+                return false;
+            p->packets += 3;
+            addr += 64;
+            continue;
+        }
         if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0017904 && k.body[0] == 0x342 &&
             (k.body[1] >> 24) == 0xcb) {
             if (!rl_orbis_agc_first_wait(p, &k, end))

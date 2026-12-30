@@ -393,6 +393,78 @@ TEST(pm4_gfx10_rectangle_pair)
     rl_orbis_pm4_free(p);
 }
 
+static int window_assumption(const char *value);
+
+static bool multi_release(uint64_t addr, const void *src, size_t n)
+{
+    if (addr != BASE + 0x608 || n != 4)
+        return false;
+    memcpy(g_mem + 0x608 / 4, src, n);
+    return true;
+}
+
+TEST(pm4_gfx10_multi_counted_release)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(write_window(p));
+    p->ordered_memory = true;
+    p->write = multi_release;
+    enum { ARGS = BASE + 0x400, COUNT = BASE + 0x600, DONE = COUNT + 8 };
+    uint32_t words[] = {
+        0xc0021100, 1, ARGS, 0,
+        0xc0012600, BASE + 0x800, 0, 0xc0001300, 9,
+        0xc0017904, 0x342, 0xc6000005,
+        0xc0083800, 4, 0x280, 0x280, 0x40000280, 2, COUNT, 0, 24, 0,
+        0xc0017904, 0x342, 0xc6000000,
+        0xc0064900, 0x514, 0x20000000, DONE, 0, 0xcafe, 0, 0,
+    };
+    const uint32_t records[] = { 0xbad, 3, 1, 0, 0, 0, 0xbad, 6, 2, 3, 0, 0, 0xbad, 6, 3, 8, 9, 9 };
+    memcpy(g_mem, words, sizeof words);
+    memcpy(g_mem + (ARGS - BASE) / 4, records, sizeof records);
+    g_mem[(COUNT - BASE) / 4] = 3;
+    CHECK_EQ(window_assumption("sceAgcDcbDrawIndexIndirectMulti,sceAgcDcbDrawIndirectMulti"), 0);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 2);
+    CHECK_EQ(s.draw.count, 6);
+    CHECK_EQ(s.draw.instances, 2);
+    CHECK_EQ(s.draw.index_addr, BASE + 0x806);
+    CHECK_EQ(g_mem[(DONE - BASE) / 4], 0xcafe);
+    g_mem[(COUNT - BASE) / 4] = 0;
+    g_mem[(DONE - BASE) / 4] = 0;
+    g_mem[2] = BASE + sizeof g_mem;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 2);
+    CHECK_EQ(g_mem[(DONE - BASE) / 4], 0xcafe);
+    g_mem[(COUNT - BASE) / 4] = 1;
+    const struct { unsigned at, value; } bad[] = {
+        { 23, 0x343 }, { 24, 0xc6000001 }, { 12, 0xc0083801 }, { 16, 0xc0000280 },
+        { 18, COUNT + 2 }, { 19, 0x10000 }, { 20, 16 }, { 13, 3 }, { 21, 2 },
+        { 2, BASE + sizeof g_mem }, { 17, UINT32_MAX },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        memcpy(g_mem, words, sizeof words);
+        g_mem[bad[i].at] = bad[i].value;
+        g_mem[(DONE - BASE) / 4] = 0;
+        CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+        CHECK_EQ(g_mem[(DONE - BASE) / 4], 0);
+        CHECK_EQ(s.draws, 2);
+    }
+    memcpy(g_mem, words, sizeof words);
+    g_mem[12] = 0xc0082c00;
+    g_mem[16] = 0x280;
+    g_mem[18] = 0;
+    g_mem[21] = 2;
+    g_mem[(ARGS - BASE) / 4 + 9] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK_EQ(s.draws, 4);
+    CHECK_EQ(s.draw.opcode, RL_PM4_DRAW_INDEX_AUTO);
+    CHECK_EQ(s.draw.instances, 2);
+    CHECK_EQ(g_mem[(DONE - BASE) / 4], 0xcafe);
+    CHECK_EQ(window_assumption(NULL), 0);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_single_instance_index_packing)
 {
     seen s = { 0 };

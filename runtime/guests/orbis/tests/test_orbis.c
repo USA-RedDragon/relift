@@ -166,6 +166,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcDcbDrawIndexIndirectMulti", "sceAgcDcbDrawIndirectMulti",
     "sceAgcAcbCopyData", "sceAgcDcbCopyData",
     "sceAgcAcbWaitRegMem",
     "sceAmprAmmCommandBufferAllocatePaForPrt",
@@ -3830,7 +3831,8 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
             p->ordered_memory = true;
             ok &= rl_ld32(mem, t->packet[4]) == 0;
         }
-        if (t->tagged_wait || t->packet[0] == 0xc0044000)
+        const bool multi = t->packet[0] == 0xc0017904 && t->packet[2] == 0xc6000005;
+        if (t->tagged_wait || multi || t->packet[0] == 0xc0044000)
             p->ordered_memory = true;
         p->acb = t->raw_acb;
         if (t->write_dst) {
@@ -3843,9 +3845,9 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
             ok &= rl_ld32(mem, t->write_dst) == 0x12345678;
         }
         const bool decoded = rl_orbis_pm4_run(p, INSTANCE_WORDS, t->words);
-        if (p->ordered_memory && !t->tagged_wait)
+        if (p->ordered_memory && !t->tagged_wait && !multi)
             ok &= rl_ld32(mem, t->packet[4]) == 0x12345678 && rl_ld32(mem, t->packet[4] + 4) == 0x878542cf;
-        ok &= t->decode_error ? !decoded && strstr(p->error, t->decode_error) != NULL : decoded && p->packets == (t->tagged_wait ? 3u : 1u);
+        ok &= t->decode_error ? !decoded && strstr(p->error, t->decode_error) != NULL : decoded && p->packets == (t->tagged_wait || multi ? 3u : 1u);
         rl_orbis_pm4_free(p);
     } else {
         ok = false;
@@ -10576,6 +10578,31 @@ static void submit_graphics_snapshot(bool with_discard)
             printf("PS snapshot with discard catalog: exact version 7 RGBA8 pixel\n");
             return;
         }
+        if (!n) {
+            const uint32_t indirect[] = {
+                0xc0021100, 1, DATA + 0x600, 0,
+                0xc0012600, DATA + 0x640, 0, 0xc0001300, 3,
+                0xc0017904, 0x342, 0xc6000005,
+                0xc0083800, 0, 0x280, 0x280, 0x40000280, 1, DATA + 0x620, 0, 20, 0,
+                0xc0017904, 0x342, 0xc6000000,
+            };
+            uint32_t total = command_count - 3 + sizeof indirect / 4;
+            uint8_t *draw = memory + (WORDS - DATA) + sizeof commands - 44;
+            memcpy(draw, indirect, sizeof indirect);
+            memcpy(draw + sizeof indirect, commands + command_count - 8, 32);
+            memcpy(memory + 0x600, (uint32_t[]){ 3, 1, 0, 0, 0 }, 20);
+            rl_st32(memory, 0x620, 1);
+            memcpy(memory + 0x640, (uint16_t[]){ 0, 1, 2 }, 6);
+            rl_st32(memory, DCB - DATA + 8, total);
+            CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDrawIndexIndirectMulti", 1), 0);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+            if (rc != 33)
+                fprintf(stderr, "counted triangle: %s\n", out);
+            CHECK_EQ(rc, 33);
+            memcpy(memory + (WORDS - DATA), commands, sizeof commands);
+            rl_st32(memory, DCB - DATA + 8, command_count);
+        }
         const char *prefix = "PS snapshot device: ";
         const char *device = strstr(out, prefix);
         CHECK(device);
@@ -16981,6 +17008,34 @@ static void check_stack_packet(const char *name, const stack_packet_case *t)
 }
 
 #ifndef _WIN32
+TEST(orbis_agc_multi_draw_builders)
+{
+    const char *names[] = { "sceAgcDcbDrawIndexIndirectMulti", "sceAgcDcbDrawIndirectMulti" };
+    for (unsigned i = 0; i < 2; ++i) {
+        stack_packet_case t = { .a = { INSTANCE_DCB, 4096 },
+            .packet = { 0xc0017904, 0x342, 0xc6000005, i ? 0xc0082c00 : 0xc0083800,
+                        4096, 0x280, 0x280, 0x280, 0, 0, 0, 0, i ? 2 : 0,
+                        0xc0017904, 0x342, 0xc6000000 }, .words = 16 };
+        CHECK(table_nid(names[i]));
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", names[i], 1), 0);
+        check_stack_packet(names[i], &t);
+        t.a[2] = 1;
+        t.packet[7] |= 1u << 30;
+        t.a[3] = t.packet[8] = 2;
+        t.a[4] = t.packet[9] = INSTANCE_WORDS + 128;
+        t.a[5] = t.packet[11] = 24;
+        check_stack_packet(names[i], &t);
+        stack_packet_run run = { names[i], &t };
+        char out[2048];
+        t.stack[0] = 1;
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, names[i]));
+        CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, names[i]));
+    }
+}
+
 TEST(orbis_agc_port_dcb_wait)
 {
     const char *name = "sceAgcDcbWaitRegMem";
@@ -19084,8 +19139,10 @@ TEST(orbis_ps5_agc_dcb_indirect_dispatch_consumes_base_relative_group_counts)
     const uint64_t record[] = { INSTANCE_WORDS, end, first, end };
     const uint32_t base[] = { 0xc0021100u, 1, (uint32_t)address, (uint32_t)(address >> 32) };
     CHECK(rl_orbis_write(INSTANCE_WORDS, base, sizeof base));
-    const uint32_t offsets[] = { 0, 0x1000 };
+    const uint32_t offsets[] = { 0, 0x1000, 12, 0x1ff4 };
     for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        if (i == 2)
+            CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDispatchIndirect", 1), 0);
         const uint32_t xyz[] = { 5 + i, 7 + i, 11 + i };
         CHECK(rl_orbis_write(address + offsets[i], xyz, sizeof xyz));
         CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
@@ -19108,6 +19165,7 @@ TEST(orbis_ps5_agc_dcb_indirect_dispatch_consumes_base_relative_group_counts)
         CHECK_EQ(seen.initiator, 0x41);
         CHECK_EQ(seen.header, 0xc0011600u);
     }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
 static bool run_agc_acb_dispatch(uint64_t first, const uint32_t xyz[3])

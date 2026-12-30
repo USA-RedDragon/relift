@@ -415,18 +415,12 @@ static bool event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
                              word & 63, (word >> 8) & 15, k->count, k->header & 0xFF, word & ~0xF3Fu);
 }
 
-static bool indirect_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+static bool indirect_record(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     const bool indexed = k->opcode == 0x25;
-    const char *name = indexed ? "sceAgcDcbDrawIndexIndirect" : "sceAgcDcbDrawIndirect";
-    if (!rl_orbis_local_control(name))
-        return rl_orbis_pm4_fail(p, k, "opcode %#" PRIx32 " in profile %s", k->opcode, p->profile->name);
     uint32_t args[5];
     size_t bytes = indexed ? sizeof args : 4 * sizeof *args;
     uint64_t base = p->base[1];
-    if (k->count != 4 || (k->header & 255) || (k->body[0] & 3) || k->body[1] != 0x280 ||
-        k->body[2] != 0x280 || k->body[3] != (indexed ? 0u : 2u))
-        return rl_orbis_pm4_fail(p, k, "unsupported indirect draw control or register patch");
     if (!base || (base & 3) || base > (UINT64_C(1) << 48) - k->body[0] - bytes || !rl_shadow_read(p, SH_INDIRECT, base + k->body[0], args, bytes))
         return rl_orbis_pm4_fail(p, k, "indirect draw missing SET_BASE or unreadable arguments");
     if (args[indexed ? 3 : 2] || args[indexed ? 4 : 3])
@@ -441,6 +435,54 @@ static bool indirect_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (indexed)
         resolved.body = index_body;
     return rl_orbis_pm4_emit_draw(p, &resolved, &d);
+}
+
+static bool indirect_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const bool indexed = k->opcode == 0x25;
+    const char *name = indexed ? "sceAgcDcbDrawIndexIndirect" : "sceAgcDcbDrawIndirect";
+    if (!rl_orbis_local_control(name))
+        return rl_orbis_pm4_fail(p, k, "opcode %#" PRIx32 " in profile %s", k->opcode, p->profile->name);
+    if (k->count != 4 || (k->header & 255) || (k->body[0] & 3) || k->body[1] != 0x280 ||
+        k->body[2] != 0x280 || k->body[3] != (indexed ? 0u : 2u))
+        return rl_orbis_pm4_fail(p, k, "unsupported indirect draw control or register patch");
+    return indirect_record(p, k);
+}
+
+static bool indirect_multi(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const bool indexed = k->opcode == 0x38;
+    const char *name = indexed ? "sceAgcDcbDrawIndexIndirectMulti" : "sceAgcDcbDrawIndirectMulti";
+    if (!p->ordered_memory || !rl_orbis_local_control(name))
+        return rl_orbis_pm4_fail(p, k, "indirect multi requires ordered memory and %s opt-in", name);
+    const uint32_t *w = k->body;
+    if (k->count != 9 || (k->header & 255) || (w[0] & 3) || w[1] != 0x280 || w[2] != 0x280 ||
+        (w[3] & ~0x40000000u) != 0x280 || w[4] > 65536 || (w[5] & 3) || w[6] > UINT16_MAX ||
+        (w[7] & 3) || (w[4] > 1 && w[7] < (indexed ? 20u : 16u)) || w[8] != (indexed ? 0u : 2u))
+        return rl_orbis_pm4_fail(p, k, "unsupported indirect multi layout, limit or stride");
+    uint32_t count = w[4];
+    uint64_t counter = (uint64_t)w[6] << 32 | w[5];
+    if ((w[3] >> 30) != (counter != 0))
+        return rl_orbis_pm4_fail(p, k, "inconsistent indirect multi count address");
+    if (count && counter) {
+        uint32_t loaded;
+        if (!rl_shadow_read(p, SH_INDIRECT, counter, &loaded, sizeof loaded))
+            return rl_orbis_pm4_fail(p, k, "unreadable indirect multi count");
+        if (loaded < count)
+            count = loaded;
+    }
+    if (count && (uint64_t)(count - 1) * w[7] + w[0] > UINT32_MAX)
+        return rl_orbis_pm4_fail(p, k, "indirect multi record offset overflow");
+    uint32_t args[] = { w[0], w[1], w[2], w[8] };
+    rl_orbis_pm4_packet record = { .addr = k->addr, .header = indexed ? 0xc0032500 : 0xc0032400,
+        .opcode = indexed ? 0x25 : 0x24, .count = 4, .body = args };
+    const unsigned stride = w[7];
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!indirect_record(p, &record))
+            return false;
+        args[0] += stride;
+    }
+    return true;
 }
 
 static bool decode_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -1326,6 +1368,8 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
         [0x24] = indirect_draw,
         [0x25] = indirect_draw,
+        [0x2C] = indirect_multi,
+        [0x38] = indirect_multi,
         [0x26] = index_state,
         [RL_PM4_DRAW_INDEX_2] = direct_draw,
         [0x28] = unsupported_context_state,

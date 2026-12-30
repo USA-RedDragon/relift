@@ -1383,6 +1383,35 @@ static bool local_draw(rl_orbis_call *k, const char *name, bool indexed, bool in
            (!indirect || (!(k->a[1] & 3) && k->a[1] <= UINT32_MAX));
 }
 
+static uint64_t draw_multi(rl_orbis_call *k, bool indexed)
+{
+    const char *name = indexed ? "sceAgcDcbDrawIndexIndirectMulti" : "sceAgcDcbDrawIndirectMulti";
+    agc_local_require(k, name, "multi draw argument and count layout");
+    const uint32_t offset = k->a[1], indirect = k->a[2], count = k->a[3], stride = k->a[5];
+    uint64_t counter = k->a[4], modifier;
+    if (!rl_orbis_import_stack_read(k, &modifier, sizeof modifier) || modifier || (offset & 3) ||
+        indirect != (counter != 0) || counter >> 48 || (counter & 3) || count > 65536 ||
+        (stride & 3) || (count > 1 && stride < (indexed ? 20u : 16u)))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported multi draw modifier, counter, stride or limit");
+    const uint32_t words[] = {
+        0xc0017904, 0x342, 0xc6000005,
+        indexed ? 0xc0083800 : 0xc0082c00, offset, 0x280, 0x280, 0x280 | (indirect << 30),
+        count, counter, counter >> 32, stride, indexed ? 0 : 2,
+        0xc0017904, 0x342, 0xc6000000,
+    };
+    return append_dcb(k, words, sizeof words, name);
+}
+
+uint64_t h_sceAgcDcbDrawIndexIndirectMulti(rl_orbis_call *k)
+{
+    return draw_multi(k, true);
+}
+
+uint64_t h_sceAgcDcbDrawIndirectMulti(rl_orbis_call *k)
+{
+    return draw_multi(k, false);
+}
+
 uint64_t h_sceAgcDcbDrawIndexIndirect(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDrawIndexIndirect";
@@ -2399,7 +2428,7 @@ uint64_t h_sceAgcDcbDispatchIndirect(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDispatchIndirect";
     uint32_t offset = (uint32_t)k->a[1];
-    if (offset != 0 && offset != 0x1000)
+    if (offset != 0 && offset != 0x1000 && ((offset & 3) || !rl_orbis_local_control(name)))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured indirect dispatch offset");
     uint32_t packet[] = { 0xc0011600u, offset, 0x41 };
     uint64_t at = append_dcb(k, packet, sizeof packet, name);
