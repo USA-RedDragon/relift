@@ -113,6 +113,7 @@ static bool is_app0(const char path[PATH_BYTES])
 }
 
 #include "download_mount.inc"
+#include "trophy_catalog.inc"
 
 static int sce_file_path(uint64_t addr, char path[PATH_BYTES], const char *api)
 {

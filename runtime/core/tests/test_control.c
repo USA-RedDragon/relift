@@ -12,6 +12,7 @@
 #include <relift/settings.h>
 
 #include "control_int.h"
+#include "json_view.h"
 
 #include <stdlib.h>
 
@@ -32,6 +33,32 @@ static void ask(rl_ctl_client *c, const char *line, rl_ctl_buf *out)
     if (out->p)
         out->p[0] = 0;
     rl_ctl_handle(c, line, strlen(line), out);
+}
+
+TEST(control_json_views_bound_nested_arrays_and_reject_invalid_objects)
+{
+    const char text[] = "{\"items\":[{\"n\":[1,2]},false,[]]}";
+    rl_json_view doc = {text, sizeof text - 1}, one, two;
+    rl_json_view items = rl_json_get(doc, "items");
+    CHECK_EQ(rl_json_next(&items, &one), 1);
+    rl_json_view numbers = rl_json_get(one, "n");
+    CHECK_EQ(rl_json_next(&numbers, &two), 1);
+    CHECK(two.size == 1 && *two.data == '1');
+    CHECK_EQ(rl_json_next(&numbers, &two), 1);
+    CHECK(two.size == 1 && *two.data == '2');
+    CHECK_EQ(rl_json_next(&numbers, &two), 0);
+    CHECK_EQ(rl_json_next(&items, &one), 1);
+    CHECK(one.size == 5 && !memcmp(one.data, "false", 5));
+    CHECK_EQ(rl_json_next(&items, &one), 1);
+    CHECK_EQ(rl_json_next(&one, &two), 0);
+    CHECK_EQ(rl_json_next(&items, &one), 0);
+    for (size_t n = 0; n < sizeof text - 1; ++n)
+        CHECK(!rl_json_get((rl_json_view){text, n}, "items").data);
+    const char duplicate[] = "{\"n\":1,\"n\":2}";
+    CHECK(!rl_json_get((rl_json_view){duplicate, sizeof duplicate - 1}, "n").data);
+    const char unfinished[] = "[{\"n\":[1";
+    rl_json_view broken = {unfinished, sizeof unfinished - 1};
+    CHECK_EQ(rl_json_next(&broken, &one), -1);
 }
 
 TEST(control_publish_takes_named_json_values_and_refuses_the_rest)

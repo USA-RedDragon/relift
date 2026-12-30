@@ -436,6 +436,8 @@ int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, 
 void rl_orbis_netctl_reset(void);
 void rl_orbis_uds_reset(void);
 void rl_orbis_np_callbacks_reset(void);
+/** @brief Loads a locked local catalog from the pinned title. Caller owns the allocation. */
+struct rl_orbis_trophy_catalog *rl_orbis_trophy_load(const char **reason);
 void rl_orbis_system_service_reset(void);
 void rl_orbis_app_content_reset(void);
 void rl_orbis_playgo_reset(void);

@@ -2,6 +2,7 @@
 #include "hle_handlers.h"
 #include "user_service.h"
 #include <stdatomic.h>
+#include <stdlib.h>
 
 #define NP_SIGNED_OUT UINT32_C(0x80550006)
 
@@ -98,6 +99,13 @@ static bool dispatching;
 static pthread_mutex_t trophy_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t trophy_context, trophy_handle, trophy_next;
 static atomic_bool trophy_registration_warned;
+static struct rl_orbis_trophy_catalog *trophy_set;
+
+static void trophy_clear(void)
+{
+    free(trophy_set);
+    trophy_set = NULL;
+}
 
 static uint64_t trophy_local(rl_orbis_call *k, const char *name, bool context, bool create)
 {
@@ -119,6 +127,8 @@ static uint64_t trophy_local(rl_orbis_call *k, const char *name, bool context, b
         }
     } else if (!create && *slot && *slot == (uint32_t)k->a[0]) {
         *slot = 0;
+        if (context)
+            trophy_clear();
         ok = true;
     }
     pthread_mutex_unlock(&trophy_lock);
@@ -149,17 +159,28 @@ uint64_t h_sceNpTrophy2DestroyHandle(rl_orbis_call *k)
 
 uint64_t h_sceNpTrophy2RegisterContext(rl_orbis_call *k)
 {
-    const char *api = "sceNpTrophy2RegisterContext";
-    if (!rl_orbis_local_control(api))
-        rl_orbis_stop("orbis-trophy", "%s: requires an exact RELIFT_ORBIS_ASSUME entry", api);
+    const char *api = "sceNpTrophy2RegisterContext", *option = "trophy2-offline-registration";
+    bool local = rl_orbis_local_control(option);
+    if (!local && !rl_orbis_local_control(api))
+        rl_orbis_stop("orbis-trophy", "%s: offline registration is unverified; requires an exact RELIFT_ORBIS_ASSUME entry", api);
     pthread_mutex_lock(&trophy_lock);
-    bool live = trophy_context && trophy_handle && trophy_context == (uint32_t)k->a[0] && trophy_handle == (uint32_t)k->a[1];
-    pthread_mutex_unlock(&trophy_lock);
-    if (!live || k->a[2])
+    if (!trophy_context || !trophy_handle || trophy_context != (uint32_t)k->a[0] ||
+        trophy_handle != (uint32_t)k->a[1] || k->a[2]) {
+        pthread_mutex_unlock(&trophy_lock);
         rl_orbis_stop("orbis-trophy", "%s: unsupported local trophy registration arguments", api);
-    if (!atomic_exchange(&trophy_registration_warned, true))
-        rl_log(RL_LOG_WARN, "orbis-assume", "%s: assuming local refusal without trophy registration", api);
-    return UINT32_C(0x8055060a);
+    }
+    const char *reason = "offline registration is unverified";
+    bool load = local && !trophy_set;
+    if (load)
+        trophy_set = rl_orbis_trophy_load(&reason);
+    bool registered = local && trophy_set;
+    pthread_mutex_unlock(&trophy_lock);
+    if (load)
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: %s: %s", api, option,
+               registered ? "assuming local registration, all trophies locked" : reason);
+    if (!local && !atomic_exchange(&trophy_registration_warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: %s; assuming local refusal", api, reason);
+    return registered ? 0 : UINT32_C(0x8055060a);
 }
 
 void rl_orbis_np_callbacks_reset(void)
@@ -167,6 +188,7 @@ void rl_orbis_np_callbacks_reset(void)
     atomic_store(&entitlement_count_warned, false);
     atomic_store(&trophy_registration_warned, false);
     pthread_mutex_lock(&trophy_lock);
+    trophy_clear();
     trophy_context = trophy_handle = trophy_next = 0;
     pthread_mutex_unlock(&trophy_lock);
     pthread_mutex_lock(&callback_lock);

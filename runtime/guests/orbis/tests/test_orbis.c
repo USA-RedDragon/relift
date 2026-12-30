@@ -19237,6 +19237,8 @@ static bool offline_named_stop(struct offline_refusal_case test)
     return in_child(offline_refusal_child, &test, log, sizeof log) == 70 && strstr(log, test.api);
 }
 
+#include "trophy_registration.inc"
+
 TEST(orbis_ps5_offline_trophy_registration_refuses_live_local_ids)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);

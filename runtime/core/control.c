@@ -5,6 +5,7 @@
  * host (control_posix.c, control_win.c). The protocol functions do no I/O, so tests drive them with plain lines.
  */
 #include "control_int.h"
+#include "json_view.h"
 
 #include "core.h"
 
@@ -282,6 +283,48 @@ static bool as_string(const member *m, char *out, size_t cap)
     memcpy(out, m->val + 1, m->val_n - 2);
     out[m->val_n - 2] = 0;
     return !memchr(out, '\\', m->val_n - 2);
+}
+
+rl_json_view rl_json_get(rl_json_view object, const char *key)
+{
+    member fields[33];
+    if (!object.data || memchr(object.data, 0, object.size))
+        return (rl_json_view){0};
+    int count = parse_object(object.data, object.size, fields, 33);
+    if (count < 1 || count > 32)
+        return (rl_json_view){0};
+    for (int i = 0; i < count; ++i) {
+        if (memchr(fields[i].key, '\\', fields[i].key_n))
+            return (rl_json_view){0};
+        for (int j = 0; j < i; ++j)
+            if (fields[j].key_n == fields[i].key_n && !memcmp(fields[j].key, fields[i].key, fields[i].key_n))
+                return (rl_json_view){0};
+    }
+    if (!key)
+        return object;
+    const member *m = find(fields, count, key);
+    return m ? (rl_json_view){m->val, m->val_n} : (rl_json_view){0};
+}
+
+int rl_json_next(rl_json_view *array, rl_json_view *element)
+{
+    if (!array->data || !array->size)
+        return -1;
+    const char *p = array->data, *end = p + array->size;
+    if (*p == ']' && array->size == 1)
+        return 0;
+    if (*p != '[' && *p != ',')
+        return -1;
+    p = skip_ws(p + 1, end);
+    if (p == end - 1 && *p == ']')
+        return 0;
+    const char *after = skip_value(p, end, 0);
+    if (!after)
+        return -1;
+    *element = (rl_json_view){p, (size_t)(after - p)};
+    p = skip_ws(after, end);
+    *array = (rl_json_view){p, (size_t)(end - p)};
+    return 1;
 }
 
 static bool as_int(const member *m, int64_t *v)
