@@ -363,7 +363,8 @@ fn prove_impl(
                 edge(join, state)?;
             }
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
-            "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "S_INST_PREFETCH"
+            "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D"
+            | "S_INST_PREFETCH"
                 if discard.is_some() => {}
             _ if i.encoding().name == "ENC_SMEM"
                 && discard.is_some_and(|(_, _, snapshot)| snapshot) =>

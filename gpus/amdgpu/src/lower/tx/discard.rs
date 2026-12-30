@@ -166,6 +166,29 @@ pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
         && i.raw[1] >> 30 == 0
 }
 
+pub(in crate::lower) fn gradient_regs(i: &Inst) -> Option<Vec<u32>> {
+    if i.isa != crate::Isa::Ps5
+        || i.name() != "IMAGE_SAMPLE_D"
+        || !matches!(i.raw[0] & !0xf04, 0xf0880008 | 0xf0880028)
+        || i.raw[0] & 0xf00 == 0
+        || i.raw[1] >> 26 != 0
+    {
+        return None;
+    }
+    let n = if i.field("DIM") == Some(5) { 7 } else { 6 };
+    let first = i.raw[1] & 255;
+    if i.field("NSA") == Some(0) {
+        return (first + n <= 256).then(|| (first..first + n).collect());
+    }
+    [
+        "VADDR", "VADDRA", "VADDRB", "VADDRC", "VADDRD", "VADDRE", "VADDRF",
+    ]
+    .into_iter()
+    .take(n as usize)
+    .map(|name| i.field(name))
+    .collect()
+}
+
 fn sample_lz_array(i: &Inst) -> bool {
     sample_lz_format(i) && i.field("DIM") == Some(5)
 }
@@ -405,7 +428,7 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
             words = words.max(match i.name() {
-                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" => 12,
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D" => 12,
                 "IMAGE_LOAD" => 8,
                 _ => 0,
             });
@@ -468,6 +491,15 @@ impl<'a> Plan<'a> {
             }) {
                 return stop("needs mixed 2D and 3D sample linkage");
             }
+        }
+        if !snapshot
+            && let Some(grad) = self.body.iter().find(|i| i.name() == "IMAGE_SAMPLE_D")
+            && self.body.iter().any(|i| {
+                i.name() == "IMAGE_LOAD"
+                    || i.name().starts_with("IMAGE_SAMPLE") && i.field("DIM") != grad.field("DIM")
+            })
+        {
+            return stop("needs separate IMAGE_SAMPLE_D descriptor linkage");
         }
         let mut exits = 0;
         let mut snapshot_words = 0;
@@ -612,6 +644,36 @@ impl<'a> Plan<'a> {
                     }
                     if whole && (helper_stale[x] || helper_stale[y]) {
                         return unsupported(i, "pixel discard IMAGE_LOAD masked coordinate write");
+                    }
+                    defined[dst..dst + count].fill(true);
+                    helper_stale[dst..dst + count]
+                        .iter_mut()
+                        .for_each(|x| *x |= narrowed && !whole);
+                }
+                "IMAGE_SAMPLE_D" => {
+                    let Some(regs) = gradient_regs(i) else {
+                        return unsupported(i, "pixel discard IMAGE_SAMPLE_D operands");
+                    };
+                    let dst = (i.raw[1] >> 8 & 255) as usize;
+                    let count = (i.raw[0] & 0xf00).count_ones() as usize;
+                    if !options.combined_sampler
+                        || !snapshot && (options.user_sgprs < 12 || i.raw[1] >> 16 != 0x40)
+                        || dst + count > 256
+                        || self.body.get(k + 1).is_none_or(|i| i.raw[0] != 0xbf8c3f70)
+                    {
+                        return unsupported(
+                            i,
+                            "pixel discard IMAGE_SAMPLE_D sampler, destination or wait",
+                        );
+                    }
+                    if regs.iter().any(|&r| !defined[r as usize]) {
+                        return unsupported(
+                            i,
+                            "pixel discard uninitialized gradient or coordinate",
+                        );
+                    }
+                    if whole && regs.iter().any(|&r| helper_stale[r as usize]) {
+                        return unsupported(i, "pixel discard masked gradient or coordinate");
                     }
                     defined[dst..dst + count].fill(true);
                     helper_stale[dst..dst + count]
@@ -779,6 +841,12 @@ impl<'a> Plan<'a> {
                         t.sampler_var.expect("proved discard IMAGE_LOAD binding")
                     };
                     load_2d(t, i, binding)?;
+                }
+                "IMAGE_SAMPLE_D" => {
+                    let live = t.sreg(EXEC_LO);
+                    let live = t.nz(live);
+                    let regs = gradient_regs(i).expect("proved gradient operands");
+                    t.when(live, |t| t.sample_with_gradients(i, true, Some(&regs)))?;
                 }
                 "IMAGE_SAMPLE_LZ" if sample_lz_array(i) => {
                     t.sample_single_level_with_array(i, true)?

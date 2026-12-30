@@ -301,6 +301,83 @@ fn ps5_discard_sample_lz_needs_only_live_coordinates() {
     assert!(spv[5..].contains(&(0x0001_0000 | u32::from(op::KILL))));
 }
 
+fn ps5_discard_gradient(sample: &[u32], skip_reg: Option<u8>) -> Result<Vec<u32>, LowerError> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut body = vec![vop1(1, 16, 242), vopc(0x11, 240, 16), sopp(8, 0)];
+    let branch = body.len() - 1;
+    for reg in 0..=6 {
+        if skip_reg != Some(reg) {
+            body.push(vop1(1, u32::from(reg), 240));
+        }
+    }
+    body.extend([
+        sample.to_vec(),
+        sopp(12, 0x3f70),
+        exp(0, 15, true, true, [8, 9, 10, 11]),
+        sopp(1, 0),
+    ]);
+    let skip = body[branch + 1..].iter().map(Vec::len).sum::<usize>();
+    body[branch] = sopp(8, i16::try_from(skip).unwrap());
+    body.push(exp(9, 0, true, true, [0; 4]));
+    let program = Isa::Ps5.decode_all(&prog(&body)).unwrap();
+    let mut options = Options::graphics(Stage::Pixel, 12, 0);
+    options.wave64 = true;
+    options.combined_sampler = true;
+    Isa::Ps5.lower(&program, &options)
+}
+
+#[test]
+fn ps5_discard_sample_d_uses_explicit_gradients_on_surviving_lanes() {
+    use relift_gpu_nv::spirv::op;
+
+    for sample in [
+        vec![0xf0880f08, 0x00400800],
+        vec![0xf0880f28, 0x00400800],
+        vec![0xf0880f0c, 0x00400800, 0x04030201, 5],
+        vec![0xf0880f2c, 0x00400800, 0x05010304, 0x0206],
+    ] {
+        let spv = ps5_discard_gradient(&sample, None).expect("lower discard IMAGE_SAMPLE_D");
+        spirv_val(&spv);
+        let mut hits = 0;
+        let mut words = &spv[5..];
+        while let Some(&header) = words.first() {
+            let len = (header >> 16) as usize;
+            let (i, tail) = words.split_at(len);
+            if header as u16 == op::IMAGE_SAMPLE_EXPLICIT_LOD {
+                assert_eq!(i.len(), 8);
+                assert_eq!(i[5], 4);
+                hits += 1;
+            }
+            words = tail;
+        }
+        assert_eq!(hits, 1);
+    }
+}
+
+#[test]
+fn ps5_discard_sample_d_refuses_bad_operands() {
+    for reg in 0..=6 {
+        let err = ps5_discard_gradient(&[0xf0880f28, 0x00400800], Some(reg)).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("uninitialized gradient or coordinate")
+        );
+    }
+    for sample in [
+        vec![0xf0880f08, 0x004008fb],
+        vec![0xf0880f08, 0x0040fe00],
+        vec![0xf0880f08, 0x40400800],
+        vec![0xf0880f08, 0x80400800],
+        vec![0xf0880f08, 0x00600800],
+        vec![0xf0880f10, 0x00400800],
+        vec![0xf0880f0a, 0x00400800, 0x04030201],
+        vec![0xf0880f2c, 0x00400800, 0x04030201, 0xff05],
+    ] {
+        assert!(ps5_discard_gradient(&sample, None).is_err());
+    }
+}
+
 #[test]
 fn ps5_discard_sample_lz_compact_array_uses_three_coordinates() {
     for mask in [1, 7, 15] {

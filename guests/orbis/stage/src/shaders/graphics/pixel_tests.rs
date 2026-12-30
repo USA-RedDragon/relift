@@ -409,6 +409,22 @@ fn nonconsecutive_level_zero_2d_keeps_unproved_discard_linkage_stopped() {
 }
 
 #[test]
+fn exact_discard_sample_d_binds_image_and_sampler() {
+    for (op, array) in [(0xf0880f08, 0), (0xf0880f28, 1 << 29)] {
+        let words = [
+            0x7e040280, 0x7e0602f0, 0x7e0802f2, 0x7e0a0280, 0x7e0c02f0, 0x7e0e02f0, 0x7e1002f2,
+            0x7c2200ff, 0x41880000, 0xbf880006, op, 0x00400802, 0xbf8c3f70, 0xf800180f, 0x0b0a0908,
+            0xbf810000, 0xf8001890, 0, 0xbf810000,
+        ];
+        let rows = catalog_inputs(&words, 9, [0x100, 0x100, 12, 0xc0000, 0, 0]).unwrap();
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(key.requirements, array | 4 | 16384 | 8192 | 2 | 16);
+        assert!(spv[5..].contains(&0x0008_0058));
+        assert!(catalog_inputs(&words, 9, [0x100, 0x100, 11, 0xc0000, 0, 0]).is_err());
+    }
+}
+
+#[test]
 fn exact_discard_with_inline_image_is_cataloged_as_fetch() {
     let words = [
         0x7e000280, 0x7e020281, 0xf0000908, 0x800, 0xbf8c3f70, 0x7c2212f0, 0xbf880003, 0xf800180f,

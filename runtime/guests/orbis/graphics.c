@@ -385,6 +385,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
     unsigned base = ps & ~RL_ORBIS_PS_MRT;
     bool exact_discard = base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD;
+    exact_discard |= (ps & ~RL_ORBIS_PS_2D_ARRAY) == RL_ORBIS_PS_DISCARD_GRAD;
     bool vrs_checked = false;
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
@@ -603,7 +604,15 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         }
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
         uint32_t discard_base = ps & ~RL_ORBIS_PS_MRT;
-        if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD) {
+        if ((ps & ~RL_ORBIS_PS_2D_ARRAY) == RL_ORBIS_PS_DISCARD_GRAD) {
+            const rl_orbis_graphics *v = pair->pixel;
+            if (v->user_sgprs < 12 || (v->ps_input_addr && v->ps_input_addr != 0x100) ||
+                v->color_format != 9 || (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+                (rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) || (rl_orbis_pm4_reg(p, 0xA200) & 6) == 4)
+                issue(pair, "pixel discard IMAGE_SAMPLE_D exact launch");
+            single_sample_state(p, pair, true);
+            ps = RL_ORBIS_PS_NO_LIVE_INPUTS;
+        } else if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD) {
             const rl_orbis_graphics *v = pair->pixel;
             bool mrt = (ps & RL_ORBIS_PS_MRT) != 0;
             if (ps == RL_ORBIS_PS_DISCARD_LOAD && v->user_sgprs < 8)

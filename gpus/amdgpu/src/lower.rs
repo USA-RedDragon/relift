@@ -708,6 +708,10 @@ pub fn ps5_discard_sample_lz_format(i: &Inst) -> bool {
     tx::discard::sample_lz_format(i)
 }
 
+pub fn ps5_discard_sample_d_format(i: &Inst) -> bool {
+    tx::discard::gradient_regs(i).is_some()
+}
+
 pub fn pixel_discard_candidate(p: &[Inst]) -> bool {
     tx::pixel_discard_candidate(p)
 }

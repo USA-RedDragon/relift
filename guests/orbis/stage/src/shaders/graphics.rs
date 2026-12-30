@@ -66,6 +66,7 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
             && i.name() != "IMAGE_SAMPLE"
             && !relift_gpu_amdgpu::lower::discard_load_2d_form(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format(i)
+            && !relift_gpu_amdgpu::lower::ps5_discard_sample_d_format(i)
     }) {
         if i.name() == "IMAGE_SAMPLE_LZ" {
             return "pixel discard needs IMAGE_SAMPLE_LZ operand support".into();
@@ -887,9 +888,13 @@ impl Catalog {
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
         }
+        let gradient = program.iter().find(|i| i.name() == "IMAGE_SAMPLE_D");
         if !discard
             && !quad_join
-            && inputs == 0
+            && (inputs == 0
+                || inputs == 0x100
+                    && gradient.is_some()
+                    && !program.iter().any(|i| i.encoding().name == "ENC_SMEM"))
             && declared == 0
             && !flat
             && !persp
@@ -936,6 +941,15 @@ impl Catalog {
                     relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&program, &options)
                         .map_err(|e| e.to_string())?;
                 (mode, requirements, spv, Some(plan))
+            } else if let Some(grad) = gradient {
+                let array = grad.field("DIM") == Some(5);
+                let requirements = 4 | 16384 | 8192 | 2 | 16 | (u32::from(array) << 29);
+                let (mode, clamp) = pixel_key(sh[&10], requirements);
+                options.dx10_clamp = clamp;
+                options.combined_sampler = true;
+                let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
+                    .map_err(|e| e.to_string())?;
+                (mode, requirements, spv, None)
             } else {
                 let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
                     .map_err(|e| e.to_string())?;

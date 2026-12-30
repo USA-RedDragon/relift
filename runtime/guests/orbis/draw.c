@@ -2118,7 +2118,8 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         return true;
     for (unsigned i = 0; i < record->load_count; i++) {
         uint32_t image = record->samples[i].image_sgpr, sampler = record->samples[i].inline_sampler[0];
-        if (record->samples[i].dimension != 1 || record->samples[i].allow_skipped ||
+        bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && record->samples[i].dimension == 5 && sampler != UINT32_MAX;
+        if ((!array && record->samples[i].dimension != 1) || record->samples[i].allow_skipped ||
             record->samples[i].inline_sampler[1] || record->samples[i].inline_sampler[2] || record->samples[i].inline_sampler[3])
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
         const uint32_t *image_words = image < SHADOW_WORDS ? pixel_source(user, flat, valid, 33 + image, 8) : NULL;
@@ -2140,6 +2141,7 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
             memcpy(t + 8, sampler_words, 4 * sizeof(*t));
         }
         texture[i].combined = true;
+        texture[i].array = array;
         normalize_inline_image(t);
         if (!ordered_sampled_image(p, k, t, d, &texture[i]))
             return false;
@@ -2843,10 +2845,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (req & RL_ORBIS_PS_PROJECTED)
         req &= ~(RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
+    bool discard_grad = (req & ~RL_ORBIS_PS_2D_ARRAY) == RL_ORBIS_PS_DISCARD_GRAD;
+    bool grad_array = discard_grad && (req & RL_ORBIS_PS_2D_ARRAY);
     uint32_t discard_base = req & ~RL_ORBIS_PS_MRT;
     bool discard_load = req == RL_ORBIS_PS_DISCARD_LOAD;
     bool discard_snapshot = discard && pair->pixel->pixel_load_count;
-    if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load)
+    if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load || discard_grad)
         req = RL_ORBIS_PS_NO_LIVE_INPUTS | (req & RL_ORBIS_PS_MRT);
     if (discard_snapshot)
         req &= ~RL_ORBIS_PS_DISCARD;
@@ -2890,18 +2894,20 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool volume = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_3D);
     if ((req & RL_ORBIS_PS_3D) && !volume)
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_3D combination");
-    bool array = req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_2D_ARRAY);
+    bool array = grad_array || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_2D_ARRAY);
     if ((req & RL_ORBIS_PS_2D_ARRAY) && (!array || indirect))
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_2D_ARRAY combination");
-    bool combined = discard_load || joined || inline_sampler || projected_sample || volume || array ||
+    bool combined = discard_load || discard_grad || joined || inline_sampler || projected_sample || volume || array ||
                     req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = !discard_load && (req == point || combined);
     unsigned inputs = discard && !discard_snapshot ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
                       (joined || projected_sample) ? 2u : 0x302u;
+    if (discard_grad)
+        inputs = pair->pixel->ps_input_addr;
     if (joined && quad)
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
-                    (!(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot ? 9u : 4u))))
+                    (!(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot || discard_grad ? 9u : 4u))))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param && !position &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
@@ -2979,7 +2985,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             sampled_image(p, k, abi[1], d, texture, false);
         if (!p->error[0] && texture[0].anisotropy > 1 && !texture_lod_implicit(pair->pixel, false))
             return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
-        if (!p->error[0] && !inline_sampler && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(texture) &&
+        if (!p->error[0] && !discard_grad && !inline_sampler && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(texture) &&
             (indirect || projected_sample || !texture[0].combined || !texture_lod_implicit(pair->pixel, true)))
             return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }

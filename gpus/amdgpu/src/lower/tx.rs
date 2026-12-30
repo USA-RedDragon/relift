@@ -1446,6 +1446,15 @@ impl Tx {
     }
 
     fn sample_single_level_with_array(&mut self, i: &Inst, discard_array: bool) -> Res<()> {
+        self.sample_with_gradients(i, discard_array, None)
+    }
+
+    fn sample_with_gradients(
+        &mut self,
+        i: &Inst,
+        discard_array: bool,
+        gradients: Option<&[u32]>,
+    ) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
         const LOD: u32 = 2;
         let packed = crate::ps5::sample_160_a16(&i.raw);
@@ -1515,6 +1524,29 @@ impl Tx {
         } else {
             None
         };
+        if let Some(regs) = gradients {
+            let values: Vec<_> = regs
+                .iter()
+                .map(|&r| {
+                    let bits = self.vreg(r, lane);
+                    self.f(bits)
+                })
+                .collect();
+            let pair = self.m.t_vec(float, 2);
+            let dx = self.m.emit(op::COMPOSITE_CONSTRUCT, pair, &values[..2]);
+            let dy = self.m.emit(op::COMPOSITE_CONSTRUCT, pair, &values[2..4]);
+            let vec = self.m.t_vec(float, 2 + array);
+            let coord = self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &values[4..]);
+            let rgba = self.m.t_vec(float, 4);
+            const GRAD: u32 = 4;
+            let color = self.m.emit(
+                op::IMAGE_SAMPLE_EXPLICIT_LOD,
+                rgba,
+                &[resource, coord, GRAD, dx, dy],
+            );
+            self.write_sample(i, dst, lane, float, color);
+            return Ok(());
+        }
         let coord = if packed {
             let bits = self.vreg(addr, lane);
             let vec = self.m.t_vec(float, 2);
@@ -1553,6 +1585,11 @@ impl Tx {
                 &[resource, coord, LOD, zero],
             )
         };
+        self.write_sample(i, dst, lane, float, color);
+        Ok(())
+    }
+
+    fn write_sample(&mut self, i: &Inst, dst: u32, lane: u32, float: u32, color: u32) {
         let mut next = dst;
         for c in 0..4 {
             if i.raw[0] & (0x100 << c) != 0 {
@@ -1562,7 +1599,6 @@ impl Tx {
                 next += 1;
             }
         }
-        Ok(())
     }
 
     fn finish(mut self, main: u32, splice_at: usize, bitwise_exports: bool) -> Vec<u32> {
