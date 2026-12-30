@@ -4,6 +4,8 @@ use super::super::{
 };
 use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
+mod scalar;
+
 /// In program order, not visit order. Root names the low USER_SGPR of
 /// the sole immutable, aligned, 48-bit pointer. Offset is in bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,12 +65,10 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
         let w = i.raw[0];
         if i.encoding().name != "ENC_SMEM" {
             match i.name() {
-                "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
-                    written |= 1 << (w >> 16 & 127);
-                }
+                "S_MOV_B32" if w == 0xbefc_0300 | options.user_sgprs => (),
                 "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_BRANCH" | "S_NOP" | "S_WAITCNT"
                 | "S_ENDPGM" | "S_INST_PREFETCH" => (),
-                name if name.starts_with("S_CMP_") => (),
+                name if name.starts_with("S_") => written |= scalar::writes(i)?,
                 "EXP" if n + 2 == graph.nodes.len() && i.field("TGT") == Some(0) => (),
                 name if name.starts_with("V_") && !name.starts_with("V_CMPX") => (),
                 name if name.starts_with("IMAGE_") => {

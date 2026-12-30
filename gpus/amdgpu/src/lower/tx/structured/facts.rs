@@ -216,7 +216,14 @@ impl Facts {
         Ok(())
     }
 
-    fn step(&mut self, i: &Inst, options: &Options, frozen: bool, projected: bool) -> Res<()> {
+    fn step(
+        &mut self,
+        i: &Inst,
+        options: &Options,
+        frozen: bool,
+        projected: bool,
+        checked: bool,
+    ) -> Res<()> {
         let name = i.name();
         let w = i.raw[0];
         let d = w >> 16 & 127;
@@ -243,18 +250,26 @@ impl Facts {
             self.scc = false;
             return Ok(());
         }
-        if options.combined_sampler
+        if (options.combined_sampler || checked)
             && let Some(data) = super::scalar::decode(i)
         {
             if data.needs_scc && !self.scc {
-                return Err(stop("image undefined SCC"));
+                return Err(stop(if checked {
+                    "checked undefined SCC"
+                } else {
+                    "image undefined SCC"
+                }));
             }
             for r in data.reads {
                 self.source(r)?;
             }
             let written = data.writes;
             if written >> 108 != 0 || written & self.pending != 0 {
-                return Err(stop("image scalar destination or pending"));
+                return Err(stop(if checked {
+                    "checked scalar destination or pending"
+                } else {
+                    "image scalar destination or pending"
+                }));
             }
             self.scc |= data.sets_scc;
             return self.define_scalar(written, options);
@@ -656,6 +671,22 @@ pub(super) fn prove(
     reuse_center: bool,
     coverage: Option<&super::coverage::Coverage<'_>>,
 ) -> Res<bool> {
+    prove_inner(graph, plan, options, frozen, reuse_center, coverage, false)
+}
+
+pub(super) fn checked(graph: &Graph, plan: &Plan, options: &Options) -> Res<bool> {
+    prove_inner(graph, plan, options, true, false, None, true)
+}
+
+fn prove_inner(
+    graph: &Graph,
+    plan: &Plan,
+    options: &Options,
+    frozen: bool,
+    reuse_center: bool,
+    coverage: Option<&super::coverage::Coverage<'_>>,
+    checked: bool,
+) -> Res<bool> {
     if options.color_format > 15 && !options.combined_sampler {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
@@ -749,6 +780,7 @@ pub(super) fn prove(
                 options,
                 frozen,
                 coverage.is_some_and(|c| c.projected(n)),
+                checked,
             )?;
             if node.inst.name() == "EXP" && node.inst.field("TGT") == Some(8) {
                 unit_samples |= state.depth[(node.inst.raw[1] & 255) as usize] == Depth::Sample;

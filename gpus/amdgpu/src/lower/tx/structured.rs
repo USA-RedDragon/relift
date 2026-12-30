@@ -340,14 +340,18 @@ fn lower_with_slots(
     if visits.into_iter().fold(0u64, u64::saturating_add) > 65536 {
         return Err(stop("budget exceeded"));
     }
-    let unit_samples = facts::prove(
-        &graph,
-        &plan,
-        options,
-        slots.is_some() || matches!(route, Route::Checked(_)),
-        matches!(route, Route::Sdwa),
-        coverage.as_ref(),
-    )?;
+    let unit_samples = if matches!(route, Route::Checked(_)) {
+        facts::checked(&graph, &plan, options)?
+    } else {
+        facts::prove(
+            &graph,
+            &plan,
+            options,
+            slots.is_some(),
+            matches!(route, Route::Sdwa),
+            coverage.as_ref(),
+        )?
+    };
     if unit_samples && selected.is_none() {
         return Err(stop("sampled MRTZ needs a draw-time UNORM guard"));
     }
