@@ -290,6 +290,8 @@ static void emit_close(rl_window *w)
 }
 
 static SDL_Gamepad *g_pads[RL_INPUT_PADS];
+static rl_input_contact g_contacts[RL_INPUT_PADS][2];
+static uint8_t g_contact_id[RL_INPUT_PADS];
 typedef struct pad_wanted {
     Uint8 motors[2], led[3], effect[47];
     bool has_motors, has_led;
@@ -1399,6 +1401,7 @@ static void pad_event_locked(const SDL_Event *e)
             SDL_strlcpy(name, n ? n : "", sizeof name);
             suspend_outputs_locked((unsigned)i);
             SDL_zero(g_outputs[i]);
+            memset(g_contacts[i], 0, sizeof g_contacts[i]);
             SDL_CloseGamepad(g_pads[i]);
             g_pads[i] = NULL;
             assign_outputs_locked();
@@ -1783,6 +1786,26 @@ static void publish(void)
         p->connected = true;
         p->family = pad_family(g);
         p->model = pad_model(g);
+        if (SDL_GetNumGamepadTouchpads(g) > 0) {
+            const int fingers = SDL_GetNumGamepadTouchpadFingers(g, 0);
+            for (int f = 0; f < 2 && f < fingers; f++) {
+                rl_input_contact *contact = &p->contacts[f];
+                if (SDL_GetGamepadTouchpadFinger(g, 0, f, &contact->down, &contact->x, &contact->y, NULL) && contact->down) {
+                    const rl_input_contact *old = &g_contacts[i][f];
+                    if (old->down) {
+                        contact->id = old->id;
+                    } else {
+                        const rl_input_contact *other = f ? &p->contacts[0] : &g_contacts[i][1];
+                        contact->id = ++g_contact_id[i];
+                        if (other->down && contact->id == other->id)
+                            contact->id = ++g_contact_id[i];
+                    }
+                } else {
+                    *contact = (rl_input_contact){0};
+                }
+            }
+        }
+        memcpy(g_contacts[i], p->contacts, sizeof p->contacts);
         if (SDL_GamepadHasSensor(g, SDL_SENSOR_ACCEL)) {
             if (!SDL_GamepadSensorEnabled(g, SDL_SENSOR_ACCEL))
                 SDL_SetGamepadSensorEnabled(g, SDL_SENSOR_ACCEL, true);

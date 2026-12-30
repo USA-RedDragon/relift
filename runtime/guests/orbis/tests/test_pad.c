@@ -137,6 +137,41 @@ TEST(orbis_ps5_pad_controls_page_rebinds_cross)
     rl_settings_reset();
 }
 
+TEST(orbis_ps5_pad_contacts_are_not_screen_touches)
+{
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    rl_input_snapshot s = { .touch_count = 1, .touches = {{ .id = 9, .x = 112 }} };
+    s.pads[0].connected = true;
+    s.pads[0].contacts[0] = (rl_input_contact){ .down = true, .id = 23, .x = 0.5f, .y = 0.25f };
+    s.pads[0].contacts[1] = (rl_input_contact){ .down = true, .id = 42, .x = 1, .y = 1 };
+    rl_input_publish(&s);
+    uint8_t touch[24];
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 52, touch, sizeof touch));
+    CHECK_EQ(touch[0], 2);
+    const uint8_t expected[24] = { [0] = 2, [8] = 0xc0, 3, 14, 1, 23, [16] = 0x7f, 7, 0x37, 4, 42 };
+    CHECK(memcmp(touch, expected, sizeof touch) == 0);
+    s.pads[0].contacts[0].down = false;
+    rl_input_publish(&s);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 52, touch, sizeof touch));
+    CHECK_EQ(touch[0], 1);
+    CHECK_EQ(touch[12], 42);
+    CHECK_EQ(touch[20], 0);
+    s.pads[0].connected = false;
+    rl_input_publish(&s);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 52, touch, sizeof touch));
+    CHECK_EQ(touch[0], 0);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
 {
     enum { OUT = 0x400000, BYTES = 120 };

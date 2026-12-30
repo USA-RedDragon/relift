@@ -81,6 +81,13 @@ enum rl_input_family {
     RL_FAMILY_COUNT
 };
 
+/** @brief A physical controller touch surface, normalized from the upper left to the lower right. */
+typedef struct rl_input_contact {
+    float x, y;
+    uint8_t id;
+    bool down;
+} rl_input_contact;
+
 /** @brief State of one gamepad. Sticks run from -32767 to 32767, up and right positive. */
 typedef struct rl_input_pad {
     /** @brief True while the pad is connected. */
@@ -100,6 +107,7 @@ typedef struct rl_input_pad {
     /** @brief Motion in SDL's controller frame: m/s^2 and radians/s. */
     float accel[3], gyro[3];
     bool accel_valid, gyro_valid;
+    rl_input_contact contacts[2];
 } rl_input_pad;
 
 /** @brief One touch point: x and y run from 0 to 65535 across the view. */

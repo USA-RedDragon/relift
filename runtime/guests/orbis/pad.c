@@ -139,6 +139,14 @@ static float trigger(const rl_input_snapshot *s, const char *name, uint8_t analo
     return value >= 1.0f ? 1.0f : value > 0.0f ? value : 0.0f;
 }
 
+static uint16_t touch_axis(float unit, unsigned extent)
+{
+    if (!(unit > 0))
+        return 0;
+    const float scaled = unit * extent + 0.5f;
+    return scaled >= extent ? (uint16_t)(extent - 1) : (uint16_t)scaled;
+}
+
 static void encode_state(uint8_t out[120], const rl_input_snapshot *s)
 {
     const rl_input_pad neutral = {0};
@@ -165,6 +173,15 @@ static void encode_state(uint8_t out[120], const rl_input_snapshot *s)
     const float one = 1.0f;
     memcpy(out + 24, &one, sizeof one);
     memcpy(out + 32, &one, sizeof one);
+    for (unsigned i = 0; i < 2; i++) {
+        const rl_input_contact *c = &p->contacts[i];
+        if (!c->down)
+            continue;
+        uint8_t *point = out + 60 + 8 * out[52]++;
+        const uint16_t xy[] = { touch_axis(c->x, 1920), touch_axis(c->y, 1080) };
+        memcpy(point, xy, sizeof xy);
+        point[4] = c->id;
+    }
     out[76] = out[104] = 1;
     const uint64_t stamp = rl_guest_clock_ns() / 1000;
     memcpy(out + 80, &stamp, sizeof stamp);
