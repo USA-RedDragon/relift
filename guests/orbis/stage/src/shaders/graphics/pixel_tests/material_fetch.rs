@@ -26,7 +26,14 @@ fn material_fetch_without_parameters() {
     launch(&code, 2, 0).expect("unlinked center 2D fetch");
     assert!(launch(&code, 0x302, 1).is_err());
     assert!(launch(&code, 0x302, 0x8000).is_err());
-    for (k, mask) in [(7, 0x20), (8, 1 << 21), (9, 1)] {
+    let mut array = code.clone();
+    array[7] |= 0x20;
+    let why = launch(&array, 0x302, 0).err().expect("undefined layer");
+    assert!(why.contains("image undefined helper input"), "{why}");
+    array.insert(7, 0x7e08_0280);
+    let guarded = launch(&array, 0x302, 0).expect("defined array layer");
+    assert!(super::sampled_opcode(&guarded, 95));
+    for (k, mask) in [(8, 1 << 21), (9, 1)] {
         let mut bad = code.clone();
         bad[k] |= mask;
         assert!(launch(&bad, 0x302, 0).is_err(), "word {k}");

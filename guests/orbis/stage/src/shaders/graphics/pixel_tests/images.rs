@@ -3,6 +3,7 @@ use super::sampled_catalog as catalog_inputs;
 mod compare_alias;
 mod depth;
 mod exits;
+mod launch;
 mod loop_forms;
 mod primitive;
 mod unary_sdwa;

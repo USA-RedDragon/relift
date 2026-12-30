@@ -1,6 +1,6 @@
 use super::{CENTER, catalog_inputs};
 
-const LAYERED: &str = "layered image requires linked center inputs";
+const LAYERED: &str = "unsupported image view dimension";
 const NORMALIZED: &str = "normalized coordinates and clear modifiers required";
 
 #[test]

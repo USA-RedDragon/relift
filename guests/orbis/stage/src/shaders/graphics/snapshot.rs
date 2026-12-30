@@ -60,27 +60,45 @@ mod draw_path;
 mod sampler;
 
 impl Plan {
-    pub(super) fn check_sampled_launch(
-        &self,
-        inputs: u32,
-        declared: u32,
-        wide: bool,
-    ) -> Result<(), &'static str> {
-        let layered = self.dimensions.iter().any(|&d| !matches!(d, 0 | 1 | 3));
-        if layered && (inputs != 2 || declared == 0) {
-            return Err("layered image requires linked center inputs");
-        }
-        let extended = layered
-            || self.dimensions.iter().any(|&d| matches!(d, 0 | 3))
-            || self.depth_slots.contains(&true)
-            || self.lod_slots.contains(&true)
-            || self.samples.iter().any(|s| s[1] == u32::MAX)
-            || (inputs != 2 && self.clamp_slots.contains(&true));
-        if extended && !wide {
-            return Err("Wave32 extended image");
-        }
-        if extended && (self.flat_params != 0 || declared > 8) {
-            return Err("extended image requires up to eight interpolated parameters");
+    pub(super) fn check_sampled_launch(&self, inputs: u32, wide: bool) -> Result<(), &'static str> {
+        const SAMPLE: u8 = 1;
+        const CLAMP: u8 = 2;
+        const LOAD: u8 = 4;
+        const QUERY: u8 = 8;
+        const COMPARE: u8 = 16;
+        const VIEWS: [u8; 8] = [
+            SAMPLE,
+            SAMPLE | CLAMP | LOAD | QUERY | COMPARE,
+            SAMPLE | CLAMP | LOAD,
+            SAMPLE,
+            0,
+            SAMPLE | CLAMP | LOAD,
+            0,
+            0,
+        ];
+        for (slot, &dim) in self.dimensions.iter().enumerate() {
+            let mut access = if self.samples[slot][1] == u32::MAX {
+                LOAD
+            } else if self.lod_slots[slot] {
+                QUERY
+            } else if self.depth_slots[slot] {
+                COMPARE
+            } else {
+                SAMPLE
+            };
+            if self.clamp_slots[slot] {
+                access |= CLAMP;
+            }
+            if VIEWS[dim as usize] == 0 {
+                return Err("unsupported image view dimension");
+            }
+            if access & !VIEWS[dim as usize] != 0 {
+                return Err("image access incompatible with view dimension");
+            }
+            let plain = access == SAMPLE || inputs == 2 && access == (SAMPLE | CLAMP);
+            if !wide && (dim != 1 || !plain) {
+                return Err("Wave32 extended image");
+            }
         }
         Ok(())
     }
@@ -104,24 +122,12 @@ impl Plan {
         }
     }
 
-    pub(super) fn check_loop_bindings(&self) -> Result<(), &'static str> {
-        if self.extended()
-            && (self.dimensions.iter().any(|&dim| !matches!(dim, 0 | 1 | 3))
-                || self.samples.iter().any(|pair| pair[1] == u32::MAX)
-                || self.lod_slots.contains(&true)
-                || self.depth_slots.contains(&true))
-        {
-            return Err("image loop extended binding requires normalized 2D samples");
-        }
-        Ok(())
+    pub(super) fn starts_with_array_fetch(&self) -> bool {
+        self.dimensions.first() == Some(&5) && self.samples[0][1] == u32::MAX
     }
 
-    pub(super) fn ordinary_discard(&self) -> bool {
-        self.dimensions.iter().all(|&d| d == 1)
-            && !self.depth_slots.contains(&true)
-            && !self.lod_slots.contains(&true)
-            && !self.clamp_slots.contains(&true)
-            && self.samples.iter().all(|s| s[1] != u32::MAX)
+    pub(super) fn draw_paths(&self) -> bool {
+        !self.paths.is_empty()
     }
 
     pub(super) fn word_count(&self) -> u32 {

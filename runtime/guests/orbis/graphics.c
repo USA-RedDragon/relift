@@ -840,7 +840,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
     const bool retire = (ps->requirements & RL_ORBIS_PS_DISCARD) && (ps->requirements & RL_ORBIS_PS_ARITHMETIC);
     const bool discard = !retire && (ps->requirements & RL_ORBIS_PS_DISCARD);
-    if (retire && (!images || (!param && !ps->depth_format) || ps->flat_params)) {
+    if (retire && (!images || ps->pixel_path_count)) {
         issue(pair, "PS structured discard launch");
         return 0;
     }
@@ -913,7 +913,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         for (unsigned i = 0; i < record->load_count; i++) {
             if (!discard && record->version == 8 &&
                 (samples[i].allow_skipped || samples[i].constant_sampler || samples[i].literal_word3 ||
-                 (ps->ps_input_addr != 2 && samples[i].dimension > 1 && samples[i].dimension != 3))) {
+                 (ps->ps_input_addr != 2 && samples[i].dimension > 1 && samples[i].dimension != 3 &&
+                  !rl_orbis_material_view(ps, &samples[i])))) {
                 issue(pair, "PS structured snapshot sample");
                 return 0;
             }
@@ -997,27 +998,14 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             ((rl_orbis_pm4_reg(p, 0xA2F8) & 0x1F000000u) ||
              (rl_orbis_pm4_reg(p, 0xA30E) & rl_orbis_pm4_reg(p, 0xA30F) & 0x10001u) != 0x10001u))
             issue(pair, "sample coverage requires normal encoding and enabled sample zero");
-        for (unsigned i = 0; sampled && images && i < record->load_count; i++) {
-            bool ordinary = !samples[i].query_lod && !samples[i].depth_compare &&
-                            samples[i].inline_sampler[0] != UINT32_MAX && (!samples[i].lod_clamp || ps->ps_input_addr == 2);
-            bool projected = (samples[i].dimension == 0 || samples[i].dimension == 3) && ordinary &&
-                        !retire && ps->wave_size == 64 &&
-                        !ps->flat_params && count <= 8 && !samples[i].allow_skipped && !samples[i].literal_word3 &&
-                        !samples[i].lod_clamp && !samples[i].path_id;
-            sampled = (samples[i].dimension == 1 || projected) && !samples[i].constant_sampler &&
-                      (ordinary || (!retire && ps->wave_size == 64 && !ps->flat_params && count <= 8 &&
-                                    !samples[i].allow_skipped && !samples[i].literal_word3 && !samples[i].path_id));
-        }
+        for (unsigned i = 0; sampled && images && i < record->load_count; i++)
+            sampled = rl_orbis_material_view(ps, &samples[i]);
         if (ps->flat_params && (!sampled || ps->flat_params >= (1u << count) - 1))
             issue(pair, "sampled mixed parameter mask");
         if (scalar_only && !sampled)
             issue(pair, "scalar material launch");
-        if (retire && ps->ps_input_addr != 2 && (ps->ps_input_addr & ~0x3C00u) != 0x302) {
-            issue(pair, "PS structured discard requires center or center XY inputs");
-            return 0;
-        }
         if (retire && (!sampled || (!center_export && (ps->color_format != 4 || ps->shader_mask)))) {
-            issue(pair, "PS structured discard requires ordinary 2D sampling");
+            issue(pair, "PS structured discard requires compatible image views and exports");
             return 0;
         }
         bool unlinked = !count && !param && sampled && !parameter_control(p, ps);

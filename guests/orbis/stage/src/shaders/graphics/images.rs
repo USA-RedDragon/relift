@@ -323,12 +323,8 @@ impl Catalog {
             }
             Err(e) => return Err(refuse(&e)),
         };
-        if recipes.is_some() {
-            plan.check_loop_bindings().map_err(refuse)?;
-        }
         plan.flat_params = flat;
-        plan.check_sampled_launch(inputs, declared, wide)
-            .map_err(refuse)?;
+        plan.check_sampled_launch(inputs, wide).map_err(refuse)?;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
         let link = if declared == 0 {
             0
@@ -368,17 +364,17 @@ impl Catalog {
         .map_err(|e| format!("{reason}; image: {e}"))?;
         plan.unit_depth_samples = unit_samples;
         plan.retain_slots(&slots);
+        if inputs == 0x302 && declared != 0 && colour == 4 && plan.starts_with_array_fetch() {
+            return Err(refuse("linked array fetch requires bounded coordinates"));
+        }
         if scalar && discard {
             return Err(refuse("scalar material discard"));
         }
         if terminal && !discard {
             return Err(refuse("coverage exit without live reduction"));
         }
-        if discard && inputs != 2 && !SampledInputs::center_xy(inputs) {
-            return Err(refuse("coverage requires center or center XY inputs"));
-        }
-        if discard && (declared == 0 && !mrtz || flat != 0 || !plan.ordinary_discard()) {
-            return Err(refuse("coverage requires interpolated ordinary 2D samples"));
+        if discard && plan.draw_paths() {
+            return Err(refuse("coverage requires unconditional snapshot paths"));
         }
         let requirements = requirements | if discard { 16384 } else { 0 };
         if packed != 0 {

@@ -43,6 +43,21 @@ fn array_fetch_table() {
 }
 
 #[test]
+fn linked_array_fetch_keeps_layer_bound() {
+    let mut bad = table();
+    assert_eq!(bad[21], 0x360e_089f);
+    bad[21] = 0x360e_08bf;
+    let why = super::sampled_catalog(&bad, 4, LAUNCH)
+        .err()
+        .expect("linked array fetch accepted a six-bit layer");
+    assert!(why.starts_with("array fetch unbounded coordinate"), "{why}");
+    assert!(
+        why.contains("linked array fetch requires bounded coordinates"),
+        "{why}"
+    );
+}
+
+#[test]
 fn array_fetch_bounds_and_waits() {
     let p = table();
     for (word, flip) in [

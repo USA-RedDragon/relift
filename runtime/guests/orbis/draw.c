@@ -3771,23 +3771,18 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
             return rl_orbis_pm4_fail(p, k, "PS snapshot computed image metadata");
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool discard = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) != 0;
-        bool extended_2d = samples[i].dimension == 1 && rl_orbis_sampled_inputs(pair->pixel->ps_input_addr) &&
-                           (sampler == UINT32_MAX || samples[i].query_lod || samples[i].depth_compare || samples[i].lod_clamp);
-        bool center = !discard && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
-                      (pair->pixel->ps_input_addr == 2 || extended_2d) && !samples[i].constant_sampler && !literal &&
-                      !samples[i].allow_skipped;
+        bool material = rl_orbis_material_view(pair->pixel, &samples[i]);
+        bool center = material && (pair->pixel->ps_input_addr == 2 || samples[i].dimension != 1 ||
+                       sampler == UINT32_MAX || samples[i].query_lod || samples[i].depth_compare || samples[i].lod_clamp);
         bool array = (center || (discard && sampler != UINT32_MAX)) && samples[i].dimension == 5;
         bool volume = center && samples[i].dimension == 2;
-        bool projected = (samples[i].dimension == 0 || samples[i].dimension == 3) && !discard &&
-                    (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
-                    rl_orbis_sampled_inputs(pair->pixel->ps_input_addr) && !samples[i].constant_sampler && !literal &&
-                    !samples[i].allow_skipped && !samples[i].path_id && !samples[i].lod_clamp &&
-                    !samples[i].query_lod && !samples[i].depth_compare && sampler != UINT32_MAX;
+        bool projected = material && (samples[i].dimension == 0 || samples[i].dimension == 3);
         bool cube = projected && samples[i].dimension == 3;
         bool constant = samples[i].constant_sampler;
         bool layered = (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) && pair->pixel->ps_input_addr == 0x302 &&
                        pair->pixel->color_format == 4;
-        bool fetch = layered && i == 0 && samples[i].dimension == 5 && sampler == UINT32_MAX;
+        bool fetch = layered && (pair->pixel->requirements & RL_ORBIS_PS_DECLARED_PARAMS) &&
+                     i == 0 && samples[i].dimension == 5 && sampler == UINT32_MAX;
         if ((!array && !fetch && !volume && !projected && samples[i].dimension != 1) || (samples[i].lod_clamp && !center) ||
             (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
                           samples[i].query_lod || samples[i].depth_compare)) ||
@@ -3887,7 +3882,7 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         }
         texture[i].array = array;
         texture[i].volume = volume;
-        if (layered && ((t[1] >> 20) & 511u) == 77) {
+        if (layered && samples[i].dimension == 1 && ((t[1] >> 20) & 511u) == 77) {
             if (!layered_color(p, k, d, t, &texture[i]))
                 return false;
             continue;

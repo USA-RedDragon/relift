@@ -20,6 +20,31 @@ static inline bool rl_orbis_sampled_inputs(uint32_t addr)
     return (addr & 0x77u) && !(addr & ~0x7F77u) && (!(addr & 0x800u) || (addr & 7u));
 }
 
+static inline bool rl_orbis_material_view(const rl_orbis_graphics *ps, const rl_orbis_sample *s)
+{
+    enum { sample = 1, clamp = 2, load = 4, query = 8, compare = 16 };
+    static const unsigned views[] = {
+        sample, sample | clamp | load | query | compare, sample | clamp | load,
+        sample, 0, sample | clamp | load, 0, 0,
+    };
+    if (!(ps->requirements & RL_ORBIS_PS_ARITHMETIC) || !rl_orbis_sampled_inputs(ps->ps_input_addr) ||
+        s->constant_sampler || s->literal_word3 || s->allow_skipped || s->dimension >= sizeof views / sizeof *views)
+        return false;
+    bool fetch = s->inline_sampler[0] == UINT32_MAX;
+    if ((fetch && (s->query_lod || s->depth_compare || s->lod_clamp)) ||
+        (s->query_lod && (s->depth_compare || s->lod_clamp)))
+        return false;
+    unsigned access = fetch ? load : s->query_lod ? query : s->depth_compare ? compare : sample;
+    if (s->lod_clamp)
+        access |= clamp;
+    if (access & ~views[s->dimension])
+        return false;
+    if (s->path_id && (s->dimension != 1 || access != sample || (ps->requirements & RL_ORBIS_PS_DISCARD)))
+        return false;
+    return ps->wave_size == 64 || (ps->wave_size == 32 && s->dimension == 1 &&
+           (access == sample || (ps->ps_input_addr == 2 && access == (sample | clamp))));
+}
+
 static inline bool rl_orbis_scalar_material(const rl_orbis_graphics *ps)
 {
     return ps && ps->pixel_load_count && ps->pixel_loads && !ps->depth_format &&

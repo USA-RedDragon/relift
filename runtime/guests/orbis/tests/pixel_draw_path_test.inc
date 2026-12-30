@@ -1,3 +1,46 @@
+TEST(pm4_linked_array_bounds)
+{
+    enum { DESC = BASE + 0x4000, TEXELS = BASE + 0x10000 };
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DESC, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK_EQ(rl_orbis_map_fixed(TEXELS, 256 * 1024, RL_ORBIS_PROT_READ), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->ordered_memory = true;
+    p->read = read_mem;
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    const rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    uint32_t user[] = { DESC, 0 }, flat[128], count = 0;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, user, 2));
+    const rl_orbis_pixel_load load = { .root = 1, .words = 8 };
+    rl_orbis_graphics ps = { .stage = 1, .wave_size = 64, .user_sgprs = 2, .requirements = RL_ORBIS_PS_ARITHMETIC,
+        .color_format = 4, .ps_input_addr = 0x302, .pixel_loads = &load, .pixel_load_count = 1 };
+    const rl_orbis_indirect record = { .version = 7, .load_count = 1,
+        .samples = { { .dimension = 5, .inline_sampler = { UINT32_MAX } } } };
+    const rl_orbis_graphics_pair pair = { .pixel = &ps, .pixel_snapshot_images = &record };
+    rl_orbis_texture slot = { 0 };
+    const uint32_t small[] = { TEXELS >> 8, (3u << 30) | (56u << 20), 0x80000001u | (7u << 14),
+                               0xD0000FACu, 1, 0, 0, 0 };
+    CHECK(rectangle_write(DESC, small, sizeof small));
+    CHECK(rl_orbis_pixel_snapshot(p, &packet, &draw, &pair, user, &slot, flat, &count));
+    CHECK_EQ(slot.depth, 2);
+    CHECK_EQ(slot.sampled_format, VK_FORMAT_R8G8B8A8_UNORM);
+    ps.requirements |= RL_ORBIS_PS_PERSP_PARAM0 | (2u << 19);
+    slot = (rl_orbis_texture){ 0 };
+    bool linked_small_view = rl_orbis_pixel_snapshot(p, &packet, &draw, &pair, user, &slot, flat, &count);
+    CHECK(!linked_small_view);
+    CHECK(strstr(p->error, "layered array needs one 64x64x32"));
+    CHECK_EQ(slot.depth, 0);
+    p->error[0] = p->detail[0] = 0;
+    const uint32_t bounded[] = { TEXELS >> 8, (3u << 30) | (7u << 20), (63u << 14) | 15,
+                                 (13u << 28) | (RL_ORBIS_4KB_S << 20) | 0x204, 31, 0x700000, 0, 0 };
+    CHECK(rectangle_write(DESC, bounded, sizeof bounded));
+    CHECK(rl_orbis_pixel_snapshot(p, &packet, &draw, &pair, user, &slot, flat, &count));
+    CHECK_EQ(slot.depth, 32);
+    CHECK_EQ(slot.sampled_format, VK_FORMAT_R16_UNORM);
+    rl_orbis_pm4_free(p);
+}
+
 static unsigned draw_path_reads;
 static unsigned skipped_evaluations;
 
