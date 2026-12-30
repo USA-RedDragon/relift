@@ -4,6 +4,7 @@ use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
 
 mod cube;
 mod loop_forms;
+mod mac_clamp;
 mod primitive;
 mod scalar_vectors;
 

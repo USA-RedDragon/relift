@@ -186,6 +186,18 @@ pub(super) fn sampled_float_ternary(i: &Inst) -> bool {
         && matches!(i.op().opcode, 321 | 331 | 337 | 340 | 343)
 }
 
+/// RDNA §§6.2.1–2 and 12.12: NEG affects the two multiplicands, not
+/// the implicit accumulator. CLAMP acts on the rounded, flushed MAC result.
+pub(super) fn sampled_negated_mac(i: &Inst) -> bool {
+    let [w, z, ..] = i.raw;
+    i.isa == crate::Isa::Ps5
+        && i.encoding().name == "ENC_VOP3"
+        && i.op().opcode == 287
+        && w & 0xff00 == 0x8000
+        && z & 0x1ffc_0000 == 0
+        && matches!(z >> 29, 1..=3)
+}
+
 pub(super) fn pixel_eq_alias(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.encoding().name == "VOPC_VOP_SDWA_SDST_ENC"
@@ -1873,7 +1885,9 @@ impl Tx {
             && self.flush
             && !self.ieee
             && self.dx10_clamp.is_some();
-        let unit_clamp = mad_clamp || sampled_clamp;
+        let mac_neg =
+            pixel_clamp && self.combined_sampler && self.projected_masks && sampled_negated_mac(i);
+        let unit_clamp = mad_clamp || sampled_clamp || mac_neg;
         if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack && !unit_clamp {
             return unsupported(i, "CLAMP");
         }

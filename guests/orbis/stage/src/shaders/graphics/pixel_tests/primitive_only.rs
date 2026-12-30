@@ -22,6 +22,22 @@ fn primitive_without_user_data() {
         relift_cache::write_if_changed(&dir.join("pure.spv"), &bytes).unwrap();
         relift_cache::write_if_changed(&dir.join("pure.inc"), text.as_bytes()).unwrap();
     }
+    for neg in 1..=3 {
+        let mut mac = code.to_vec();
+        mac.splice(7..7, [0xd51f8004, (neg << 29) | 0x20af5]);
+        let c = launch(&mac, 1).expect("negated MAC without resources");
+        assert!(c.pixel_snapshots.is_empty());
+        if let Some(dir) = std::env::var_os("RELIFT_PRIMITIVE_ONLY") {
+            let dir = std::path::Path::new(&dir);
+            let mut text = String::new();
+            c.emit(&mut text).unwrap();
+            let (_, (_, spv)) = c.entries.first_key_value().unwrap();
+            let bytes = spv.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>();
+            relift_cache::write_if_changed(&dir.join(format!("mac{neg}.spv")), &bytes).unwrap();
+            relift_cache::write_if_changed(&dir.join(format!("mac{neg}.inc")), text.as_bytes())
+                .unwrap();
+        }
+    }
     for (k, word) in [(0, 0x7e080201), (1, 0xbefc0301), (4, 0xc8090101)] {
         let mut bad = code;
         bad[k] = word;

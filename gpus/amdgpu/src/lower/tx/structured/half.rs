@@ -125,6 +125,7 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
                 || count == 2 && z >> 18 & 511 != 0
                 || count == 2
                     && (clamp || scale != 0)
+                    && !valu::sampled_negated_mac(i)
                     && (op != 287 || abs | neg != 0 || scale > 1 || clamp && scale != 0)
             {
                 return Err(reject());
