@@ -652,6 +652,47 @@ fn branch_conversions_join_signed_and_unsigned_paths() {
 }
 
 #[test]
+fn branch_conversions_truncate_both_signs_of_subnormal_inputs() {
+    for taken in [true, false] {
+        for bits in [1, 0x007f_ffff, 0x8000_0001, 0x807f_ffff] {
+            let mut words = branch_conversion_words(taken);
+            words[3] = bits;
+            words[6] = bits;
+            let rows = branch_conversion_catalog(&words).unwrap();
+            let (_, spv) = rows.entries.values().next().unwrap();
+            assert!(spv.windows(2).any(|w| w == [4462, 32]));
+            assert!(!spv.windows(2).any(|w| w == [4459, 32]));
+        }
+    }
+}
+
+#[test]
+fn branch_conversions_keep_other_float_modes_and_opcodes_closed() {
+    use super::{Isa, Lower, Options, Stage};
+    use relift_gpu_amdgpu::Decode;
+    for (mode, op) in [(0xc1, 0x7e040b02), (0xc0, 0x7e040d02), (0xc0, 0x10040502)] {
+        let mut words = branch_conversion_words(false);
+        words[7] = op;
+        let mut program = Vec::new();
+        let mut rest = &words[..];
+        while !rest.is_empty() {
+            let i = Isa::Ps5.decode(rest).unwrap();
+            rest = &rest[i.words()..];
+            program.push(i);
+        }
+        let mut options = Options::graphics(Stage::Pixel, 10, 0);
+        options.ieee = false;
+        options.float_mode = mode;
+        options.color_format = 0x144;
+        let reason = Isa::Ps5.lower(&program, &options).unwrap_err().to_string();
+        assert!(
+            reason.contains("single-precision denormals kept"),
+            "{reason}"
+        );
+    }
+}
+
+#[test]
 fn branch_conversions_require_defined_operands_on_every_edge() {
     for (index, word, reason) in [
         (2, 0x7e060eff, "pixel undefined VGPR on incoming edge"),

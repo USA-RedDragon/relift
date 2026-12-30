@@ -2352,6 +2352,39 @@ fn translate(p: &[Inst], o: &Options, variant: Variant) -> Res<Vec<u32>> {
     translate_with_table(p, o, variant).map(|(words, _)| words)
 }
 
+/// PS5 MODE 0xc0: truncation maps either sign of a subnormal to integer zero.
+/// A nonzero integer converts to a normal float; retain RTE for inexact conversions.
+fn pixel_branch_conversions(p: &[Inst], o: &Options) -> bool {
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.ieee
+        || o.native_f32_flush
+        || o.ps_input_addr != 0
+        || o.combined_sampler
+    {
+        return false;
+    }
+    let mut branch = false;
+    let mut conversion = false;
+    for i in p {
+        match i.name() {
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => branch = true,
+            "V_CVT_U32_F32" | "V_CVT_I32_F32" | "V_CVT_F32_I32"
+                if matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL") =>
+            {
+                conversion = true;
+            }
+            "S_CMP_EQ_U32" | "S_CMP_LG_U32" | "S_CMP_LE_U32" | "S_BRANCH" | "S_MOV_B32"
+            | "S_MOV_B64" | "S_BFE_U32" | "S_LSHR_B32" | "S_LSHL_B32" | "S_AND_B32"
+            | "S_CSELECT_B64" | "S_NOP" | "S_INST_PREFETCH" | "EXP" | "S_ENDPGM" => {}
+            "V_MOV_B32" if matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL") => {}
+            "V_CVT_PKRTZ_F16_F32" if i.encoding().name == "ENC_VOP2" => {}
+            _ => return false,
+        }
+    }
+    branch && conversion
+}
+
 fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u32>, u32)> {
     let packed = matches!(variant, Variant::VertexBatch { .. });
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
@@ -2652,6 +2685,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
             || center
             || matches!(variant, Variant::Matrix(_) | Variant::PackedArithmetic(_))
             || matches!(variant, Variant::GlobalRows)
+            || matches!(variant, Variant::Default) && pixel_branch_conversions(p, o)
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
         && p.first().is_some_and(|i| i.isa == crate::Isa::Ps5);
     t.native_flush = t.flush && o.native_f32_flush;
