@@ -375,6 +375,21 @@ uint64_t h_scePadSetVibration(rl_orbis_call *k)
     return output(k, RL_PAD_OUTPUT_RUMBLE, 2, "scePadSetVibration");
 }
 
+uint64_t h_scePadSetVibrationMode(rl_orbis_call *k)
+{
+    const int32_t mode = (int32_t)k->a[1];
+    pthread_mutex_lock(&g_pad_lock);
+    const uint32_t result = check_handle(k->a[0]);
+    pthread_mutex_unlock(&g_pad_lock);
+    if (result)
+        return result;
+    if (mode <= 0)
+        return PAD_INVALID_ARGUMENT;
+    if (mode != 2)
+        rl_orbis_stop("orbis-pad", "scePadSetVibrationMode: unsupported %s", mode == 1 ? "waveform haptics" : "mode");
+    return 0;
+}
+
 uint64_t h_scePadSetLightBar(rl_orbis_call *k)
 {
     return output(k, RL_PAD_OUTPUT_LED, 3, "scePadSetLightBar");

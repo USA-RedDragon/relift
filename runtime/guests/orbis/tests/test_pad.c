@@ -6,6 +6,7 @@
 #include <relift/pad_audio.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
+#include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -410,6 +411,53 @@ TEST(orbis_ps5_pad_orientation_advances_once_per_gyro_publication)
     CHECK(!memcmp(q, identity, sizeof q));
     CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
     rl_input_publish(&(rl_input_snapshot){0});
+}
+
+static jmp_buf mode_stop;
+static bool refused_mode;
+
+static void catch_mode_stop(const char *kind, const char *text)
+{
+    refused_mode = !strcmp(kind, "orbis-pad") && strstr(text, "scePadSetVibrationMode");
+    longjmp(mode_stop, 1);
+}
+
+static void check_mode_stop(uint64_t handle, unsigned mode)
+{
+    refused_mode = false;
+    rl_orbis_set_stop_hook(catch_mode_stop);
+    if (!setjmp(mode_stop))
+        (void)pad_call("W2G-yoyMF5U", handle, mode);
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(refused_mode);
+}
+
+TEST(orbis_ps5_pad_vibration_mode_only_admits_standard_rumble)
+{
+    const char *mode = "W2G-yoyMF5U";
+    CHECK_EQ(pad_call(mode, 1, 2), 0x80920005u);
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    CHECK_EQ(pad_call(mode, handle + 1, 2), 0x80920003u);
+    CHECK_EQ(pad_call(mode, handle, 0), 0x80920001u);
+    CHECK_EQ(pad_call(mode, handle, UINT32_MAX), 0x80920001u);
+    check_mode_stop(handle, 1);
+    check_mode_stop(handle, 3);
+    CHECK_EQ(pad_call(mode, handle, 2), 0);
+    static const rl_pad_hw actuator = { .output = accept_feedback };
+    rl_pad_hw_set(&actuator);
+    const uint8_t motors[] = { 7, 33 };
+    CHECK(rl_orbis_write(OUT, motors, sizeof motors));
+    CHECK_EQ(pad_call("yFVnOdGxvZY", handle, OUT), 0);
+    CHECK_EQ(sent_kind, RL_PAD_OUTPUT_RUMBLE);
+    CHECK_EQ(sent_bytes, sizeof motors);
+    CHECK(!memcmp(sent, motors, sizeof motors));
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_pad_hw_set(NULL);
 }
 
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)

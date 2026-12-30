@@ -210,6 +210,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x5ab38bbc7534c903ull, "pthread_setspecific", h_pthread_setspecific, NULL, RL_ORBIS_HLE_BOTH },
     { 0x5b41e99b65f4b8f1ull, "scePthreadSetprio", h_scePthreadSetprio, NULL, RL_ORBIS_HLE_BOTH },
     { 0x5b4584ca88347fbeull, "sceAgcAcquireMemSetEngine", h_sceAgcAcquireMemSetEngine, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0x5b61bfca8c8c1795ull, "scePadSetVibrationMode", h_scePadSetVibrationMode, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x5b9cf8799ae311abull, "sceAgcDriverRegisterResource", h_sceAgcDriverRegisterResource, "libSceAgcDriver", RL_ORBIS_HLE_PS5 },
     { 0x5ba4a25528820ed2ull, "sceLibcMspaceDestroy", h_sceLibcMspaceDestroy, "libSceLibcInternal", RL_ORBIS_HLE_PS5 },
     { 0x5c3de60dec9b0a79ull, "scePthreadRwlockTryrdlock", h_scePthreadRwlockTryrdlock, "libkernel", RL_ORBIS_HLE_PS5 },

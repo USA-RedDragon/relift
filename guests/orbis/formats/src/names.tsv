@@ -4853,6 +4853,7 @@ scePadSetLightBar	relift
 scePadSetMotionSensorState	relift
 scePadSetTriggerEffect	relift
 scePadSetVibration	relift
+scePadSetVibrationMode	relift
 scePlayGoClose	relift
 scePlayGoGetChunkId	relift
 scePlayGoGetProgress	relift
