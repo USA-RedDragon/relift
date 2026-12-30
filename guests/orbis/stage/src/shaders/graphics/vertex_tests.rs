@@ -334,12 +334,74 @@ fn ngg_loaded_loops_require_a_snapshot_budget() {
         0xbf82fffc, 0xbe880383, 0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbf810000,
     ];
     let stop = |words: &[u32]| ngg_catalog(words, 8, 128).err().unwrap();
-    assert_eq!(
-        stop(&code),
-        "NGG loaded loops=2 require full snapshot slots and draw work check"
-    );
+    assert_eq!(stop(&code), "NGG loop descriptor not loaded from user root");
     code[11] = 0x81088208;
     assert_eq!(stop(&code), "NGG loop unit step unproved");
+}
+
+#[test]
+fn ngg_loaded_loops_bind_frozen_limits_before_lowering() {
+    let mut code = [
+        0xf4080104, 0xfa000020, 0xbf8c0000, 0xf4200402, 0xfa000010, 0xbf8c0000, 0xbe880380,
+        0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbe880383, 0xbf0a1008, 0xbf840002,
+        0x81088108, 0xbf82fffc, 0xbf810000,
+    ];
+    let stop = |words: &[u32]| ngg_catalog(words, 8, 128).err().unwrap();
+    assert_eq!(
+        stop(&code),
+        "NGG loaded loops=2 slots=1 require structured lowering and repeated read proof"
+    );
+    for (i, word, reason) in [
+        (0, 0xf4080105, "descriptor not loaded from user root"),
+        (1, 0xfa000021, "snapshot offset or controls"),
+        (2, 0xbf800000, "descriptor wait unproved"),
+        (4, 0x30000000, "snapshot offset or controls"),
+    ] {
+        let old = std::mem::replace(&mut code[i], word);
+        assert_eq!(stop(&code), format!("NGG loop {reason}"));
+        code[i] = old;
+    }
+    let mut pending = code.to_vec();
+    pending.splice(3..3, [0xf4200402, 0xfa000030]);
+    assert_eq!(
+        stop(&pending),
+        "NGG loop pending snapshot destination overlap"
+    );
+    for (at, word) in [(0, 0xbe880380), (3, 0xbe870380), (2, 0xbf850001)] {
+        let mut bad = code.to_vec();
+        bad.insert(at, word);
+        assert!(stop(&bad).contains("descriptor"));
+    }
+}
+
+#[test]
+fn ngg_loaded_loops_record_uses_the_shader_appendix_words() {
+    use relift_gpu_amdgpu::{Isa, cfg::Graph};
+    let mut code = [
+        0xf4080104, 0xfa000020, 0xbf8c0000, 0xf4200402, 0xfa000010, 0xf4200442, 0xfa000050,
+        0xbf8c0000, 0xbe880380, 0xbf0a1108, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbe880383,
+        0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbf810000,
+    ];
+    let bind = |words: &[u32]| {
+        let graph = Graph::decode(Isa::Ps5, words).unwrap();
+        super::loop_work::bind(&graph, 8).unwrap()
+    };
+    let work = bind(&code);
+    assert_eq!(work.appendix_word(2), Ok(0));
+    assert_eq!(work.appendix_word(3), Ok(16));
+    assert_eq!(work.appendix_word(4), Err("unbound limit"));
+    assert_eq!(
+        work.to_string(),
+        concat!(
+            ".constant_count = 2, .constant = { { 2, 32, 16 }, { 2, 32, 80 }, }, ",
+            ".loop_nodes = 16, .loop_count = 2, .loops = { { 1, 0, 4 }, { 0, 3, 4 }, }"
+        )
+    );
+    code[6] = code[4];
+    let shared = bind(&code);
+    assert_eq!(shared.slots.len(), 1);
+    assert_eq!(shared.appendix_word(2), shared.appendix_word(3));
+    assert_eq!(shared.terms, [(0, 0, 4), (0, 3, 4)]);
 }
 
 fn ngg_catalog(words: &[u32], users: u32, config: u32) -> Result<Catalog, String> {

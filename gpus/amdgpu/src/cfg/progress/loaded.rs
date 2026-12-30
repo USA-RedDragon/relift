@@ -2,6 +2,9 @@ use super::{Graph, Inst, Region, VCC, WaveSize, induction, regions, scalar_effec
 use crate::cfg::Flow;
 use std::collections::BTreeMap;
 
+mod snapshot;
+pub use snapshot::snapshot_sources;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Loop {
     pub load: usize,

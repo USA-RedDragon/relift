@@ -1,0 +1,127 @@
+use super::{BTreeMap, Graph, Inst, Plan, WaveSize, analyze, effects};
+use crate::cfg::vertex_tables::{Constant, ConstantSource};
+
+fn offset(i: &Inst) -> Result<u32, &'static str> {
+    let value = i.raw[1] & 0x1ff_ffff;
+    if i.raw[0] & 0x3e000 != 0 || i.raw[1] >> 25 != 125 || value >= 1 << 20 || value & 3 != 0 {
+        return Err("snapshot offset or controls");
+    }
+    Ok(value)
+}
+
+struct Prefix<'a> {
+    graph: &'a Graph,
+    pred: Vec<Vec<usize>>,
+    writes: Vec<u128>,
+}
+
+impl Prefix<'_> {
+    fn check_pending(&self, at: usize, mask: u128) -> Result<(), &'static str> {
+        let mut todo = self.pred[at].clone();
+        let mut seen = vec![false; self.pred.len()];
+        while let Some(n) = todo.pop() {
+            if std::mem::replace(&mut seen[n], true) {
+                continue;
+            }
+            let i = &self.graph.nodes[n].inst;
+            if i.name() == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0 {
+                continue;
+            }
+            if self.writes[n] & mask != 0
+                && (i.field("SDATA").is_some() || self.writes[n] == u128::MAX)
+            {
+                return Err("pending snapshot destination overlap");
+            }
+            todo.extend_from_slice(&self.pred[n]);
+        }
+        Ok(())
+    }
+
+    fn descriptor(&self, load: usize, root: u8) -> Result<Constant, &'static str> {
+        let stop = "descriptor not loaded from user root";
+        let i = &self.graph.nodes[load].inst;
+        let base = 2 * i.field("SBASE").ok_or(stop)?;
+        if base > 100 || !base.is_multiple_of(4) {
+            return Err(stop);
+        }
+        let mut seen = vec![[false; 2]; self.pred.len()];
+        let mut todo = vec![(load, false)];
+        let mut descriptor = None;
+        while let Some((at, waited)) = todo.pop() {
+            if std::mem::replace(&mut seen[at][usize::from(waited)], true) {
+                continue;
+            }
+            if at == 0 {
+                return Err(stop);
+            }
+            for &n in &self.pred[at] {
+                let def = &self.graph.nodes[n].inst;
+                if self.writes[n] & (15 << base) == 0 {
+                    todo.push((
+                        n,
+                        waited || def.name() == "S_WAITCNT" && def.raw[0] & 0x3f00 == 0,
+                    ));
+                    continue;
+                }
+                if def.name() != "S_LOAD_DWORDX4"
+                    || def.field("SDATA") != Some(base)
+                    || def.field("SBASE") != Some(u32::from(root / 2))
+                    || descriptor.replace(n).is_some_and(|other| other != n)
+                {
+                    return Err(stop);
+                }
+                if !waited {
+                    return Err("descriptor wait unproved");
+                }
+            }
+        }
+        let node = descriptor.ok_or(stop)?;
+        self.check_pending(node, 15 << base)?;
+        self.check_pending(load, 1 << i.field("SDATA").ok_or(stop)?)?;
+        let mut todo = self.pred[node].clone();
+        let mut visited = vec![false; self.pred.len()];
+        while let Some(n) = todo.pop() {
+            if !std::mem::replace(&mut visited[n], true) {
+                if self.writes[n] & (3 << root) != 0 {
+                    return Err(stop);
+                }
+                todo.extend_from_slice(&self.pred[n]);
+            }
+        }
+        Ok(Constant {
+            at: load,
+            source: ConstantSource::Buffer(offset(&self.graph.nodes[node].inst)?),
+            offset: offset(i)?,
+            words: 1,
+        })
+    }
+}
+
+/// Resolve the invariant scalar loads before any loop, never cutting a cyclic
+/// predecessor path to infer an entry value. The root is an entry SGPR pair.
+pub fn snapshot_sources(graph: &Graph, root: u8) -> Result<(Plan, Vec<Constant>), &'static str> {
+    let plan = analyze(graph)?;
+    if root > 104 || !root.is_multiple_of(2) {
+        return Err("snapshot root pair");
+    }
+    let mut pred = vec![Vec::new(); graph.nodes.len()];
+    let mut writes = Vec::with_capacity(graph.nodes.len());
+    for (n, node) in graph.nodes.iter().enumerate() {
+        writes.push(effects(&node.inst, WaveSize::Wave64).0);
+        for to in node.flow.successors() {
+            pred[to].push(n);
+        }
+    }
+    let prefix = Prefix {
+        graph,
+        pred,
+        writes,
+    };
+    let mut sources = BTreeMap::new();
+    for region in plan.loops().values() {
+        if let std::collections::btree_map::Entry::Vacant(entry) = sources.entry(region.load) {
+            entry.insert(prefix.descriptor(region.load, root)?);
+        }
+    }
+    Ok((plan, sources.into_values().collect()))
+}

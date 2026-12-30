@@ -2047,6 +2047,36 @@ static bool strip_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
     return vectors == 1 || rl_orbis_pm4_fail(p, k, "NGG strip constant vector count");
 }
 
+static bool loop_work(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                      const rl_orbis_vertex_tables *t, const uint32_t values[64])
+{
+    if (!t->loop_count && !t->loop_nodes)
+        return true;
+    if (t->version != 2 || !t->loop_nodes || !t->loop_count || t->loop_count > 8)
+        return rl_orbis_pm4_fail(p, k, "NGG loop work metadata");
+    if (d->primitive != RL_ORBIS_PRIM_TRIANGLES || d->restart || !d->count || d->count % 3 || !d->instances)
+        return rl_orbis_pm4_fail(p, k, "NGG loop work requires complete triangle lists");
+    uint64_t nodes = t->loop_nodes;
+    for (unsigned i = 0; i < t->loop_count; ++i) {
+        uint32_t slot = t->loops[i].slot, start = t->loops[i].start, body = t->loops[i].body_nodes;
+        if (slot >= t->constant_count || t->constant[slot].kind != 2)
+            return rl_orbis_pm4_fail(p, k, "NGG loop full snapshot slot missing");
+        if (!body || body > t->loop_nodes)
+            return rl_orbis_pm4_fail(p, k, "NGG loop body metadata");
+        uint32_t bound = values[16 * slot];
+        uint64_t turns = bound > start ? bound - start : 0;
+        if (turns > (UINT64_MAX - nodes) / body)
+            return rl_orbis_pm4_fail(p, k, "NGG loop draw work overflow");
+        nodes += turns * body;
+    }
+    uint64_t lanes = ((uint64_t)d->count + d->count / 3) * 64;
+    if (lanes > UINT64_MAX / d->instances || nodes > UINT64_MAX / (lanes * d->instances))
+        return rl_orbis_pm4_fail(p, k, "NGG loop draw work overflow");
+    if (nodes * lanes * d->instances > (UINT64_C(1) << 26))
+        return rl_orbis_pm4_fail(p, k, "NGG loop draw work exceeds budget");
+    return true;
+}
+
 /** @brief Snapshot checked scalar-load inputs before submitting a draw.
  * RDNA 2 ISA section 7.2.1 uses only base, stride and Num_records for S_BUFFER_LOAD;
  * the entire fourth descriptor word is ignored. In word 1, bits 30 and 31 are
@@ -2057,7 +2087,7 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
 {
     bool indexed_matrix = table->version == 4;
     bool strip = table->version == 5;
-    if (!p->ordered_memory || (table->version != 2 && !indexed_matrix && !strip) ||
+    if (!p->ordered_memory || !p->read || (table->version != 2 && !indexed_matrix && !strip) ||
         !table->constant_count || table->constant_count > 4)
         return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
     if (strip && !strip_constants(p, k, d, table))
@@ -2081,12 +2111,13 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         } else if (kind || root_offset) {
             return rl_orbis_pm4_fail(p, k, "NGG constant path metadata");
         }
-        if (!constant_read(p, k, d, "NGG constant values", base, offset, length, values + 16 * i))
+        const char *name = table->loop_count ? "NGG loop limit" : "NGG constant values";
+        if (!constant_read(p, k, d, name, base, offset, length, values + 16 * i))
             return false;
         if (length < 64)
             memset(values + 16 * i + length / 4, 0, 64 - length);
     }
-    return true;
+    return loop_work(p, k, d, table, values);
 }
 
 static const uint32_t *pixel_source(const uint32_t *user, const uint32_t *flat, const bool *valid,
@@ -3057,6 +3088,8 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
     if (!t || t->version < 1 || t->version > 5 || (t->version == 2 && s->user_sgprs < 6))
         return rl_orbis_pm4_fail(p, k, "NGG table version");
+    if ((t->loop_count || t->loop_nodes) && t->version != 2)
+        return rl_orbis_pm4_fail(p, k, "NGG loop work requires version 2 snapshots");
     bool indexed_matrix = t->version == 4;
     bool constants = t->version == 2 || indexed_matrix || vector_strip, global_table = t->version == 3;
     if (constants ? !t->constant_count || t->constant_count > 4 : t->constant_count != 0)

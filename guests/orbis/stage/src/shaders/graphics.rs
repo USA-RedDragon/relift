@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod indirect;
+mod loop_work;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
@@ -626,13 +627,16 @@ impl Catalog {
         let (code, mut program) = graphics_reachable(data)?;
         if h[90] == 2 {
             if program.iter().any(backward) {
-                use relift_gpu_amdgpu::cfg::{Graph, progress::loaded};
+                use relift_gpu_amdgpu::cfg::Graph;
                 let graph = Graph::decode_fragment(super::OrdinaryLaunch, &code)
                     .map_err(|e| format!("graphics control flow: {e:?}"))?;
-                let plan = loaded::analyze(&graph).map_err(|e| format!("NGG loop {e}"))?;
+                let rsrc2 = *sh.get(&0x8b).ok_or("SPI_SHADER_PGM_RSRC2_GS")?;
+                let users = ((rsrc2 >> 1) & 31) | ((rsrc2 >> 22) & 32);
+                let work = loop_work::bind(&graph, users).map_err(|e| format!("NGG loop {e}"))?;
                 return Err(format!(
-                    "NGG loaded loops={} require full snapshot slots and draw work check",
-                    plan.loops().len()
+                    "NGG loaded loops={} slots={} require structured lowering and repeated read proof",
+                    work.terms.len(),
+                    work.slots.len()
                 ));
             }
             if sh.get(&0xc8) != Some(&0) || sh.get(&0xc9) != Some(&0) {
