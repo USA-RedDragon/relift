@@ -18,6 +18,8 @@ struct MaterialLaunch {
 }
 
 impl Catalog {
+    /// With center and centroid enabled together the hardware may omit centroid unless
+    /// optimization is off (Mesa d31140da, ac_nir_lower_ps_late.c:75).
     pub(super) fn sampled_center(
         &mut self,
         sh: &BTreeMap<u32, u32>,
@@ -44,8 +46,6 @@ impl Catalog {
             return Err(refuse("float mode"));
         }
         let wide = declared & 0x8000 == 0;
-        // Mesa d31140da ac_nir_lower_ps_late.c:75: with center and centroid
-        // enabled together hardware may omit centroid unless optimization is off.
         let inputs = ctx.get(&0x1b4).copied().unwrap_or_default();
         let paired = inputs & 6 == 6 || inputs & 0x60 == 0x60;
         if paired && declared & 0x4000 == 0 {
