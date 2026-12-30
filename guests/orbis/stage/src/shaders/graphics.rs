@@ -1198,7 +1198,13 @@ impl Catalog {
                 && program
                     .iter()
                     .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
-            let spv = if let Some((_, body)) = multiplier {
+            let spv = if requirements & 3 == 1 {
+                if ena != inputs || ctx[&0x1b8] & !(1 << 24) != 0 {
+                    return Err("pixel position branch raster inputs".into());
+                }
+                options.ps_input_addr = inputs;
+                relift_gpu_amdgpu::lower::lower_position_branch(&program, &options)
+            } else if let Some((_, body)) = multiplier {
                 options.user_sgprs = 4;
                 Isa::Ps5.lower(&body, &options)
             } else if let Some((_, body)) = &resolved

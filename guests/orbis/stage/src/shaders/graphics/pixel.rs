@@ -425,7 +425,16 @@ pub(super) fn fallback(
             "pixel branch requires at most 32 users, center or position inputs and mode c0".into(),
         );
     }
-    let flags = prove(program, users, colour, false)?;
+    let flags = match prove(program, users, colour, false) {
+        Err(reason)
+            if reason == "pixel undefined VGPR on incoming edge"
+                && inputs & 0x302 == 0x302
+                && !program.iter().any(|i| i.name().starts_with("V_INTERP_")) =>
+        {
+            return prove_edges(program, users, colour, false, true);
+        }
+        result => result?,
+    };
     if inputs != 2 && flags & 4 == 0 {
         return Err("pixel branch requires dead launch inputs outside center".into());
     }
@@ -620,6 +629,16 @@ pub(super) fn prove(
     colour: u32,
     guarded: bool,
 ) -> Result<u32, String> {
+    prove_edges(program, users, colour, guarded, false)
+}
+
+fn prove_edges(
+    program: &[Inst],
+    users: u32,
+    colour: u32,
+    guarded: bool,
+    position: bool,
+) -> Result<u32, String> {
     let size = guarded && relift_gpu_amdgpu::lower::prove_size(program)?;
     let mut dimensions = 0;
     let mut offset = 0;
@@ -637,13 +656,18 @@ pub(super) fn prove(
         .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
     const PROVEN_NO_LIVE_INPUT: u32 = 4;
     const PERSP_PARAM0: u32 = 256;
+    let mut values = [Value::Undefined; 256];
+    const POSITION_XY: u32 = 1;
     let mut flags = if perspective {
         PERSP_PARAM0
+    } else if position {
+        values[2..4].fill(Value::Ready);
+        POSITION_XY
     } else {
         PROVEN_NO_LIVE_INPUT
     };
     incoming[0] = Some(State {
-        values: [Value::Undefined; 256],
+        values,
         primitive: false,
         uniform_scc: false,
         scalars: (1u128 << users) - 1,

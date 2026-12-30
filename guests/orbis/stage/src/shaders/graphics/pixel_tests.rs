@@ -603,7 +603,7 @@ fn branch_exports_ignore_only_dead_launch_inputs() {
     for inputs in [1, 0x10002] {
         assert!(catalog(&words, 0x44, inputs, inputs, 4).is_err());
     }
-    words[4] = 0x7e000302;
+    words[4] = 0x7e000306;
     assert_eq!(
         catalog(&words, 0x44, 0xf02, 0xf02, 4).err().as_deref(),
         Some("pixel undefined VGPR on incoming edge")
@@ -627,6 +627,59 @@ fn branch_exports_reject_interpolated_mrt_and_ar_remaps() {
             Some("pixel branch MRT or AR remap requires no live inputs")
         );
     }
+}
+
+fn branch_position_words(taken: bool) -> [u32; 17] {
+    let cmp = if taken { 0xbf078080 } else { 0xbf078180 };
+    [
+        cmp, 0xbf840002, 0x7e080f02, 0xbf820001, 0x7e081103, 0x7e080b04, 0x7e0002ff, 0x38003c00,
+        0x7e0202ff, 0x3c003400, 0xf800140f, 0x0100, 0xf8000413, 1, 0xf8000821, 4, 0xbf810000,
+    ]
+}
+
+#[test]
+fn branch_position_reads_enabled_xy_on_both_edges() {
+    for taken in [true, false] {
+        let words = branch_position_words(taken);
+        for mask in [0x302, 0x702, 0xb02, 0xf02] {
+            let rows =
+                catalog_inputs(&words, 0x144, [mask, mask, 10, 0x2c0000, 1 << 24, 0]).unwrap();
+            let key = rows.entries.first_key_value().unwrap().0;
+            assert_eq!((key.inputs, key.requirements), (mask, 513));
+        }
+    }
+}
+
+#[test]
+fn branch_position_rejects_missing_or_unproven_sources() {
+    let mut words = branch_position_words(false);
+    for (ena, addr) in [(2, 2), (0x102, 0x102), (0x302, 0x702), (0x300, 0x300)] {
+        assert!(catalog(&words, 0x144, ena, addr, 10).is_err());
+    }
+    assert!(catalog_bary(&words, 0x144, 0x302, 0x302, 10, 0xc0000, 1).is_err());
+    for index in [2, 4] {
+        let saved = std::mem::replace(&mut words[index], 0xbf800000);
+        assert_eq!(
+            catalog(&words, 0x144, 0xf02, 0xf02, 10).err().as_deref(),
+            Some("pixel undefined VGPR on incoming edge")
+        );
+        words[index] = saved;
+    }
+}
+
+#[test]
+fn branch_position_joins_an_overwrite_with_the_launch_value() {
+    let mut words = branch_position_words(false);
+    words[2] = 0x7e040303;
+    words[4] = 0xbf800000;
+    words[5] = 0x7e080f02;
+    let rows = catalog(&words, 0x144, 0x302, 0x302, 10).unwrap();
+    assert_eq!(rows.entries.first_key_value().unwrap().0.requirements, 513);
+    words[5] = 0x7e080f04;
+    assert_eq!(
+        catalog(&words, 0x144, 0xf02, 0xf02, 10).err().as_deref(),
+        Some("pixel undefined VGPR on incoming edge")
+    );
 }
 
 fn branch_conversion_words(taken: bool) -> [u32; 19] {

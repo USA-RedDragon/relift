@@ -603,6 +603,50 @@ pub fn ps5_raw_lane_copy_window(
     })
 }
 
+/// PS5 SOPP branches proved by the stage with only FragCoord.xy live in v2:v3.
+pub fn lower_position_branch(program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
+    if options.stage != Stage::Pixel
+        || options.known_answer
+        || options.ps_input_addr & !0xc00 != 0x302
+        || options.combined_sampler
+        || options.float_mode != 0xc0
+        || options.ieee
+        || program.iter().any(|i| {
+            !matches!(
+                i.name(),
+                "S_CMP_EQ_U32"
+                    | "S_CMP_LG_U32"
+                    | "S_CMP_LE_U32"
+                    | "S_CBRANCH_SCC0"
+                    | "S_CBRANCH_SCC1"
+                    | "S_BRANCH"
+                    | "S_MOV_B32"
+                    | "S_MOV_B64"
+                    | "S_BFE_U32"
+                    | "S_LSHR_B32"
+                    | "S_LSHL_B32"
+                    | "S_AND_B32"
+                    | "S_CSELECT_B64"
+                    | "S_NOP"
+                    | "S_INST_PREFETCH"
+                    | "V_CVT_U32_F32"
+                    | "V_CVT_I32_F32"
+                    | "V_CVT_F32_I32"
+                    | "V_CVT_PKRTZ_F16_F32"
+                    | "V_MOV_B32"
+                    | "EXP"
+                    | "S_ENDPGM"
+            )
+        })
+    {
+        return Err(LowerError::Unsupported(
+            "pixel position branch launch".into(),
+        ));
+    }
+    validate_target(Isa::Ps5, program, options.stage)?;
+    tx::lower_point(program, options)
+}
+
 /// RDNA 2 SOPC/SOPP guard around a resolved, single-level 2D sample.
 pub fn lower_guarded_point(
     program: &[Inst],
