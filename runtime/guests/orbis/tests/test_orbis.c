@@ -7133,6 +7133,27 @@ static void submit_graphics(enum graphics_feature feature)
                 rc = in_child(run_it, &a, out, sizeof out);
                 CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
                 check_perspective_result(rc, out, "inactive HTILE opt-in");
+                memcpy(next - 12, (uint32_t[]){ 0xC0016900, 0x200, 0x530 }, 12);
+                memcpy(rate + 12, (uint32_t[]){ 0xC0016900, 0x2AF, (1u << 18) | 2 }, 12);
+                CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcDisabledDepthHtileExtra,AgcInactiveHtile", 1), 0);
+                rc = in_child(run_it, &a, out, sizeof out);
+                CHECK(rc == 70 && strstr(out, "DB_Z_INFO.TILE_SURFACE_ENABLE"));
+                CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcDisabledDepthHtile", 1), 0);
+                rc = in_child(run_it, &a, out, sizeof out);
+                check_perspective_result(rc, out, "disabled depth HTILE");
+                const uint32_t rejects[][2] = {
+                    { 1, 2 }, { 2, 2 }, { 4, 2 }, { 8, 2 }, { 1u << 30, 2 }, { 0x70, 1 }, { 0x70, 1u << 19 },
+                };
+                for (unsigned i = 0; i < sizeof rejects / sizeof *rejects; ++i) {
+                    memcpy(next - 4, &rejects[i][0], 4);
+                    memcpy(rate + 20, &rejects[i][1], 4);
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    CHECK(rc == 70 && (strstr(out, "TILE_SURFACE_ENABLE") || strstr(out, "DB_HTILE_SURFACE") ||
+                                       strstr(out, "DB_DEPTH_CONTROL") || strstr(out, "STENCIL_ENABLE") ||
+                                       strstr(out, "DEPTH_BOUNDS_ENABLE")));
+                }
+                CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+                memcpy(next - 12, commands + prefix, 12);
 
                 const uint32_t context_packets[][3] = { { 0xC0001200, 0, 0x80000000 }, { 0xC0012800, 0, 0 } };
                 const char *const unsupported[] = { "CLEAR_STATE", "CONTEXT_CONTROL" };

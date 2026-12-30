@@ -424,11 +424,16 @@ static const char *vrs_start_stop(const rl_orbis_pm4 *p, const rl_orbis_graphics
         return "VGT_DRAW_PAYLOAD_CNTL.EN_PRIM_PAYLOAD";
     if (rl_orbis_pm4_reg(p, 0xA2AF) & (3u << 19))
         return "DB_HTILE_SURFACE.VRS_HTILE_ENCODING";
-    if ((rl_orbis_pm4_reg(p, 0xA010) & (1u << 29)) &&
-        (rl_orbis_pm4_reg(p, 0xA200) || rl_orbis_pm4_reg(p, 0xA2AF) ||
-         !p->written[RL_PM4_CONTEXT][0xA2AF - p->profile->ranges[RL_PM4_CONTEXT].first] ||
-         !rl_orbis_local_control("AgcInactiveHtile")))
-        return "DB_Z_INFO.TILE_SURFACE_ENABLE";
+    if (rl_orbis_pm4_reg(p, 0xA010) & (1u << 29)) {
+        uint32_t depth = rl_orbis_pm4_reg(p, 0xA200), surface = rl_orbis_pm4_reg(p, 0xA2AF);
+        uint32_t first = p->profile->ranges[RL_PM4_CONTEXT].first;
+        bool empty = !depth && !surface && rl_orbis_local_control("AgcInactiveHtile");
+        bool disabled = p->written[RL_PM4_CONTEXT][0xA200 - first] && !(depth & ~0x700770u) &&
+                        !(surface & ~0x50002u) && !rl_orbis_pm4_reg(p, 0xA000) &&
+                        rl_orbis_local_control("AgcDisabledDepthHtile");
+        if (!p->written[RL_PM4_CONTEXT][0xA2AF - first] || (!empty && !disabled))
+            return "DB_Z_INFO.TILE_SURFACE_ENABLE";
+    }
     uint32_t vertex = pair->vertex->requirements;
     uint32_t required = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
     if (kill || pair->vertex->stage != 2 || (vertex & required) != required || (vertex & RL_ORBIS_VS_USER_ROUTE) ||
