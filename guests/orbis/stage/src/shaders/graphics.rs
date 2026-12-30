@@ -1153,13 +1153,54 @@ impl Catalog {
             None
         };
         if (quad_join || discard) && !center_snapshot {
-            if (!discard && users != 6)
-                || colour != 4
-                || mode != 0xc0000
-                || ctx[&0x1b6] != 1
-                || flat
-            {
-                return Err("guarded quad launch".into());
+            if discard {
+                if colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
+                    return Err("guarded quad launch".into());
+                }
+            } else {
+                let control = ctx[&0x1b6];
+                let mut failures = Vec::new();
+                for (field, value, valid) in [
+                    (
+                        "SPI_SHADER_PGM_RSRC2_PS.USER_SGPR",
+                        users,
+                        relift_gpu_amdgpu::lower::guarded_pixel_user_sgprs(users),
+                    ),
+                    ("SPI_SHADER_COL_FORMAT", colour, colour == 4),
+                    (
+                        "SPI_SHADER_PGM_RSRC1_PS.FLOAT_MODE",
+                        (mode >> 12) & 0xff,
+                        (mode >> 12) & 0xff == 0xc0,
+                    ),
+                    (
+                        "SPI_SHADER_PGM_RSRC1_PS.IEEE_MODE",
+                        mode >> 23,
+                        mode >> 23 == 0,
+                    ),
+                    (
+                        "SPI_PS_IN_CONTROL.NUM_INTERP",
+                        control & 0x3f,
+                        control & 0x3f == 1,
+                    ),
+                    (
+                        "SPI_PS_IN_CONTROL.PS_W32_EN",
+                        (control >> 15) & 1,
+                        (control >> 15) & 1 == 0,
+                    ),
+                    (
+                        "SPI_PS_IN_CONTROL.OTHER_BITS",
+                        control & !0x803f,
+                        control & !0x803f == 0,
+                    ),
+                    ("flat interpolation", u32::from(flat), !flat),
+                ] {
+                    if !valid {
+                        failures.push(format!("{field}={value:#x}"));
+                    }
+                }
+                if !failures.is_empty() {
+                    return Err(format!("guarded quad launch {}", failures.join(", ")));
+                }
             }
             let requirements =
                 256 | 2 | 16 | 1024 | 4096 | 8192 | if discard { 16384 } else { 2048 };
@@ -1168,7 +1209,7 @@ impl Catalog {
             let (record, spv) = if discard {
                 indirect::discard(&program, users, clamp)?
             } else {
-                indirect::quad(&program, clamp)?
+                indirect::quad(&program, users, clamp)?
             };
             let key = Variant {
                 stage: 1,

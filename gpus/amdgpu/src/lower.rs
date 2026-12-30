@@ -91,6 +91,14 @@ pub use vmem::ps5_global_integer_qword;
 
 use crate::{Inst, Isa};
 
+pub fn guarded_pixel_user_sgprs(users: u32) -> bool {
+    (2..=32).contains(&users)
+}
+
+pub fn pixel_primitive_mask_move(i: &Inst, users: u32) -> bool {
+    users <= 32 && i.raw[0] == 0xbefc0300 | users
+}
+
 /// The pipeline stage a program runs in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {

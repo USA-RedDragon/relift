@@ -2007,6 +2007,43 @@ fn guarded_quad_reconciles_both_edges_before_packing() {
 }
 
 #[test]
+fn guarded_quad_uses_only_proven_launch_sgprs() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = (words[4] & !0xff00) | (11 << 8);
+    let rows = catalog(&words, 4, 2, 2, 12).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.users, 12);
+    let mut generated = String::new();
+    rows.emit(&mut generated).unwrap();
+    rows.emit_indirect(&mut generated).unwrap();
+    assert!(generated.contains(".guard = 12,"));
+    if let Some(path) = std::env::var_os("RELIFT_GUARDED_QUAD_USERS_FIXTURE") {
+        std::fs::write(path, generated).unwrap();
+    }
+}
+
+#[test]
+fn guarded_quad_refuses_unproven_launch_sgprs() {
+    let mut base = packed_indices();
+    base[1] = 0xbefc030c;
+    for (word, raw, reason) in [
+        (1, 0xbefc0306, "guarded quad primitive mask USER_SGPR"),
+        (4, 0xbf070c80, "guarded quad uniform guard source"),
+        (14, 0x906a880c, "guarded quad descriptor offset source"),
+        (15, 0xf40c0406, "guarded quad table pointer"),
+    ] {
+        let mut words = base.clone();
+        words[word] = raw;
+        assert_eq!(catalog(&words, 4, 2, 2, 12).err().as_deref(), Some(reason));
+    }
+    assert_eq!(
+        catalog(&base, 4, 2, 2, 33).err().as_deref(),
+        Some("guarded quad launch SPI_SHADER_PGM_RSRC2_PS.USER_SGPR=0x21")
+    );
+}
+
+#[test]
 fn guarded_quad_refuses_stale_definitions() {
     for (index, word, rule) in [
         (82, 0x7e0a2200, "guarded quad overwritten user"),

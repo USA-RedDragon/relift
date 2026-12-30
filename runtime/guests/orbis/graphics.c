@@ -858,7 +858,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 single_sample_state(p, pair, true);
             else if (joined && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "quad SPI_BARYC_CNTL");
-            if (discard ? v->user_sgprs < 2u || v->user_sgprs > 32u : v->user_sgprs != (joined ? 6u : 4u))
+            if (discard ? v->user_sgprs < 2u || v->user_sgprs > 32u : joined ? v->user_sgprs < 2u : v->user_sgprs != 4u)
                 issue(pair, "quad USER_SGPR");
             if (v->wave_size != 64)
                 issue(pair, "quad wave");

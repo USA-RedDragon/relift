@@ -1836,6 +1836,20 @@ static void quad_snapshot(const char *kind, const char *text)
         fprintf(stderr, "quad target unchanged\n");
 }
 
+static void quad_sgpr_snapshot(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-pm4") || (!strstr(text, "joined quad requires") &&
+        !strstr(text, "quad requires VK_KHR_shader_") && !strstr(text, "quad requires fragment subgroup QUAD")))
+        return;
+    uint32_t target[1024];
+    if (!rl_orbis_read(DATA + 0x1000, target, sizeof target) || rl_orbis_ld64(FENCE))
+        return;
+    for (unsigned i = 0; i < sizeof target / sizeof *target; i++)
+        if (target[i] != 0x55555555u)
+            return;
+    fprintf(stderr, "GFX10 joined quad 12 user SGPRs capability refusal, target and fence unchanged: %s\n", rl_vkdev()->name);
+}
+
 static void calls_snapshot(const char *kind, const char *text)
 {
     (void)kind;
@@ -1881,6 +1895,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
         rl_orbis_set_stop_hook(calls_snapshot);
     if (rl_ld32(mem, DATA + 0x4C) == 16)
         rl_orbis_set_stop_hook(quad_snapshot);
+    if (rl_ld32(mem, DATA + 0x4C) == 29 && rl_ld32(mem, DATA + 0x74) == 12)
+        rl_orbis_set_stop_hook(quad_sgpr_snapshot);
     if (rl_ld32(mem, DATA + 0x48)) {
         int status = rl_vkdev_probe();
         if (status != 1) {
@@ -5385,6 +5401,7 @@ enum graphics_feature {
     GFX_GUARDED,
     GFX_WALK_CLEAR,
     GFX_WALK_SET,
+    GFX_WALK_USER_SGPRS,
     GFX_INDIRECT,
     GFX_SAMPLED_DCC,
     GFX_ANISOTROPY,
@@ -7330,7 +7347,8 @@ static void submit_graphics(enum graphics_feature feature)
     center[1].spv = PerspPixel;
     center[1].spv_bytes = sizeof PerspPixel;
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
-    bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET;
+    bool wide_walk = feature == GFX_WALK_USER_SGPRS;
+    bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET || wide_walk;
     if (feature == GFX_PROJECTED_SAMPLE) {
 #include "projected_sample.inc"
         center[1] = ProjectedSample[0];
@@ -7933,9 +7951,24 @@ static void submit_graphics(enum graphics_feature feature)
                 memcpy(stream + 36 + sizeof setup + sizeof bary, commands + prefix, 44);
                 setup[29] = 0;
                 setup[30] = 0xFF000000;
+                uint32_t extra[] = { 0xC0067600, 0x12, 0x10325476, 0x98BADCFE, 0x2468ACE0, 0x13579BDF, 0, 0 };
+                uint8_t *extra_packet = stream + 36 + sizeof setup + sizeof bary;
+                if (wide_walk) {
+                    image[0x74] = 12;
+                    joined_count += sizeof extra / 4;
+                    memcpy(image + (DCB - DATA) + 8, &joined_count, 4);
+                    memcpy(extra_packet + sizeof extra, commands + prefix, 44);
+                    setup[25] = 24;
+                }
                 memset(image + 0x1000, 0x55, 4096);
-                for (unsigned reverse = 0; reverse < 2; reverse++) {
-                    walk_row(clamp, reverse != 0, joined, &proof);
+                for (unsigned reverse = wide_walk; reverse < 2; reverse++) {
+                    if (wide_walk) {
+#include "quad_launch_users.inc"
+                        joined[0] = graphics[0];
+                        proof = indirect[0];
+                    } else {
+                        walk_row(clamp, reverse != 0, joined, &proof);
+                    }
                     memcpy(image + (SHADER - DATA) + 0x200, joined[0].code, joined[0].code_bytes);
                     setup[24] = joined[0].rsrc1_mode;
                     if (reverse) {
@@ -7948,21 +7981,38 @@ static void submit_graphics(enum graphics_feature feature)
                         memcpy(image + 0x6820, sample + 18, 16);
                     }
                     joined[1] = edges[reverse];
+                    if (wide_walk) {
+                        uint32_t wrong = 22;
+                        memcpy(stream + 36, setup, sizeof setup);
+                        memcpy(stream + 36 + 25 * 4, &wrong, sizeof wrong);
+                        memcpy(extra_packet, extra, sizeof extra);
+                        rc = in_child(run_it, &a, out, sizeof out);
+                        CHECK(rc > 0 && strstr(out, "AOT state mismatch: pixel; *USER_SGPR=11"));
+                    }
                     for (unsigned pass = 0; pass < 3; pass++) {
                         image[0x4C] = 28 + reverse;
                         image[0x68] = pass == 1 ? 0 : 255;
                         setup[26] = pass ? DATA + 0x6000 : 0xF0000000;
                         setup[28] = pass ? (reverse ? 1 : 17) : 0;
+                        if (wide_walk) {
+                            setup[28] = !pass;
+                            extra[7] = pass ? 17 : 0;
+                            memcpy(extra_packet, extra, sizeof extra);
+                        }
                         memset(image + 0x2000, pass == 1 ? 255 : 0, 2048);
                         memcpy(stream + 36, setup, sizeof setup);
                         rc = in_child(run_it, &a, out, sizeof out);
                         if (rc != 33) {
                             fprintf(stderr, "GFX10 joined quad: %s\n", out);
-                            CHECK(!pass && !reverse && rc > 0 && (strstr(out, "joined quad requires") ||
+                            CHECK(!pass && (!reverse || wide_walk) && rc > 0 && (strstr(out, "joined quad requires") ||
                                   strstr(out, "quad requires VK_KHR_shader_") || strstr(out, "quad requires fragment subgroup QUAD")));
+                            if (wide_walk)
+                                CHECK(strstr(out, "12 user SGPRs capability refusal, target and fence unchanged:"));
                             return;
                         }
                         fprintf(stderr, "GFX10 joined quad clamp=%u reverse=%u path=%u pixels and padding matched\n", clamp, reverse, pass);
+                        if (wide_walk)
+                            fprintf(stderr, "GFX10 joined quad 12 user SGPRs path=%u pixels and padding matched\n", pass);
                     }
                 }
                 return;
@@ -9180,6 +9230,11 @@ TEST(orbis_gfx10_submit_graphics_quads)
 TEST(orbis_gfx10_submit_graphics_exports)
 {
     submit_graphics(GFX_EXPORTS);
+}
+
+TEST(orbis_gfx10_submit_graphics_walk_user_sgprs)
+{
+    submit_graphics(GFX_WALK_USER_SGPRS);
 }
 
 TEST(orbis_gfx10_submit_graphics_walk_clear)

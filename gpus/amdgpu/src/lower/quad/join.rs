@@ -2,7 +2,9 @@
 use super::{Masks, Sdwa, Value};
 use crate::{
     Inst, Isa,
-    lower::{Options, Stage, tx, validate_target},
+    lower::{
+        Options, Stage, guarded_pixel_user_sgprs, pixel_primitive_mask_move, tx, validate_target,
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -148,7 +150,12 @@ pub struct QuadTexture {
 }
 
 /// RDNA 2 ISA pp. 29, 217: VM_CNT retires image operations in issue order.
-pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String> {
+pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadTexture, String> {
+    if !guarded_pixel_user_sgprs(users) {
+        return Err(format!(
+            "guarded quad launch SPI_SHADER_PGM_RSRC2_PS.USER_SGPR={users:#x}"
+        ));
+    }
     validate_target(Isa::Ps5, p, Stage::Pixel).map_err(|e| e.to_string())?;
     if p.len() != 91 {
         return Err("guarded quad schedule".into());
@@ -159,7 +166,7 @@ pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String>
         exec: Exec::Entry,
         outstanding: 0,
     };
-    state.s[..6].fill(Scalar::User);
+    state.s[..users as usize].fill(Scalar::User);
     state.v[..2].copy_from_slice(&[Lane::I, Lane::J]);
     let mut bypass = None;
     let mut body: Vec<Inst> = Vec::new();
@@ -185,7 +192,9 @@ pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String>
             return Err("guarded quad inactive helper".into());
         }
         match (k, i.name()) {
-            (0, "S_INST_PREFETCH") | (1, "S_MOV_B32") if k == 0 || w == 0xbefc0306 => (),
+            (0, "S_INST_PREFETCH") => (),
+            (1, "S_MOV_B32") if pixel_primitive_mask_move(i, users) => (),
+            (1, _) => return Err("guarded quad primitive mask USER_SGPR".into()),
             (2, "S_MOV_B64")
                 if w & 0xff80ffff == 0xbe80047e
                     && (6..=104).contains(&d)
@@ -195,7 +204,11 @@ pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String>
                 state.s[d..d + 2].fill(Scalar::Saved)
             }
             (3, "S_WQM_B64") if w == 0xbefe0a7e => state.exec = Exec::Whole,
-            (4, "S_CMP_LG_U32") if (128..=208).contains(&a) && b < 6 => (),
+            (4, "S_CMP_LG_U32") if (128..=208).contains(&a) => {
+                if state.s.get(b) != Some(&Scalar::User) {
+                    return Err("guarded quad uniform guard source".into());
+                }
+            }
             (5 | 6, "V_INTERP_P1_F32") | (8 | 9, "V_INTERP_P2_F32") => {
                 let dest = (w >> 18 & 255) as usize;
                 let channel = w >> 8 & 255;
@@ -224,9 +237,10 @@ pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String>
                 bypass = Some(state.clone())
             }
             (12, "V_MOV_B32") if w & !(255 << 17) == 0x7e000280 => state.v[v] = Lane::Zero,
-            (13, "S_LSHR_B32") | (16, "S_AND_B32")
-                if matches!(d, 106 | 107) && a < 6 && state.s[a] == Scalar::User =>
-            {
+            (13, "S_LSHR_B32") | (16, "S_AND_B32") if matches!(d, 106 | 107) => {
+                if state.s.get(a) != Some(&Scalar::User) {
+                    return Err("guarded quad descriptor offset source".into());
+                }
                 state.s[d] = match (k, b) {
                     (13, 128..=159) => Scalar::Shift,
                     (16, 255) if i.words() == 2 => Scalar::Mask,
@@ -261,8 +275,7 @@ pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String>
                 if k == 14 {
                     if w & !0x1fff != 0xf40c0000
                         || offset != 125
-                        || src > 4
-                        || state.s[src..src + 2] != [Scalar::User; 2]
+                        || state.s.get(src..src + 2) != Some(&[Scalar::User; 2])
                     {
                         return Err("guarded quad table pointer".into());
                     }
@@ -431,7 +444,7 @@ pub fn lower_quad_texture(p: &[Inst], dx10: bool) -> Result<QuadTexture, String>
         body.push(*i);
     }
 
-    let mut options = Options::graphics(Stage::Pixel, 6, 2);
+    let mut options = Options::graphics(Stage::Pixel, users, 2);
     options.float_mode = 0xc0;
     options.ieee = false;
     options.color_format = 4;

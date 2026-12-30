@@ -792,7 +792,7 @@ fn prove_edges(
                 return Err("pixel branch observes EXEC or VCC".into());
             }
             "S_MOV_B32" if i.raw[0] >> 16 & 127 == 124 => {
-                if i.raw[0] != (0xbefc0300 | users) {
+                if !relift_gpu_amdgpu::lower::pixel_primitive_mask_move(i, users) {
                     return Err("pixel M0 primitive source".into());
                 }
                 state.primitive = true;

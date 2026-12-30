@@ -116,8 +116,8 @@ impl Record {
     }
 }
 
-pub(super) fn quad(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), String> {
-    let proof = relift_gpu_amdgpu::lower::lower_quad_texture(program, dx10)?;
+pub(super) fn quad(program: &[Inst], users: u32, dx10: bool) -> Result<(Record, Vec<u32>), String> {
+    let proof = relift_gpu_amdgpu::lower::lower_quad_texture(program, users, dx10)?;
     paths(program, proof, 14, [13, 15, 18], [16, 21, 22])
 }
 
