@@ -165,3 +165,41 @@ fn a_bl_can_return_to_the_middle_of_a_longer_copy() {
         assert!(r.functions[&resume].instructions.contains_key(&resume));
     }
 }
+
+#[test]
+fn a_shared_veneer_rechecks_the_loop_before_its_entry() {
+    let veneer = loc(DESTINATION + 20, 0);
+    let countdown = loc(DESTINATION + 4, 0);
+    let branch = 0xeaff_ffff;
+    let bx_r11 = 0xe12f_ff1b;
+    let shared = [0xe250_0001, 0x1aff_fffc, RETURN, 0x46c0_4778, 0xeaff_fffa];
+    let r = discover(
+        &Ram,
+        &Config {
+            roots: vec![veneer],
+            loads: vec![copy(0, &[branch], &shared), copy(1, &[bx_r11], &[])],
+            ..Config::default()
+        },
+    );
+    let stub = &r.functions[&veneer];
+    assert!(
+        !stub.instructions.contains_key(&loc(DESTINATION, 0)),
+        "the shared veneer hardwired one copy's loop body"
+    );
+    assert!(stub.edges.contains(&Edge {
+        site: veneer,
+        target: countdown,
+        kind: EdgeKind::Tail,
+    }));
+    let loop_end = &r.functions[&countdown];
+    assert!(!loop_end.instructions.contains_key(&loc(DESTINATION, 0)));
+    for id in [0, 1] {
+        let target = loc(DESTINATION, id);
+        assert!(loop_end.edges.contains(&Edge {
+            site: loc(DESTINATION + 8, 0),
+            target,
+            kind: EdgeKind::Tail,
+        }));
+        assert!(r.functions[&target].instructions.contains_key(&target));
+    }
+}

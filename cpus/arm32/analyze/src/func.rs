@@ -2343,6 +2343,26 @@ impl Run<'_> {
                     self.call(site, t, st, EdgeKind::LinkedJump);
                     return;
                 }
+                let image = self.env.image;
+                if v < self.entry.addr
+                    && let Some(copy) = self.entry.copy
+                    && image.is_table(copy)
+                    && image.holds(copy, v)
+                {
+                    let entry_word = image.fetch(self.entry);
+                    for id in image.copies_at(v) {
+                        let copy = Some(id);
+                        let other = image.fetch(Loc { copy, ..self.entry });
+                        if other.is_none() || other == entry_word {
+                            let target = Loc {
+                                copy,
+                                ..Loc::rom(v, thumb)
+                            };
+                            self.tail(site, target, st);
+                        }
+                    }
+                    return;
+                }
                 let tos = self.targets(site, v, thumb);
                 if tos.is_empty() {
                     // A jump to code the run cannot reach (another unit's
