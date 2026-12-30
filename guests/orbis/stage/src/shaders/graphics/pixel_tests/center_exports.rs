@@ -116,3 +116,45 @@ fn mixed_targets_with_position_inputs() {
     assert_eq!(c.sampled_masks[key], 0x13);
     assert!(launch(0x302, 2).is_err());
 }
+
+#[test]
+fn sampled_mrt_empty_exit() {
+    let tail = [
+        0x7c020b04, 0x8a9e6a1e, 0xbf84000a, 0xbefe041e, 0x5e100b04, 0x5e120f06, 0xf8001423,
+        0x00000009, 0xf8000011, 0x00000004, 0xf8000c0f, 0x00000908, 0xbf810000, 0xbefe0480,
+        0xf8001c00, 0x00000000, 0xbf810000,
+    ];
+    let launch = |suffix: &[u32]| {
+        let code = [&CENTER[..15], suffix].concat();
+        catalog_inputs(&code, 0x414, [2, 2, 2, 0xc0000, 0, 1])
+    };
+    let c = launch(&tail).expect("mixed targets after a proven empty exit");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements & (16384 | 512), 16384 | 512);
+    assert_eq!(c.sampled_masks[key], 0x31f);
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".shader_mask = 799u"));
+    if let Some(dir) = std::env::var_os("RELIFT_EXPORT_SPV") {
+        let dir = std::path::Path::new(&dir);
+        let bytes: Vec<_> = spv.iter().flat_map(|word| word.to_le_bytes()).collect();
+        relift_cache::write_if_changed(&dir.join("1044.spv"), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join("1044.inc"), text.as_bytes()).unwrap();
+    }
+    for (index, word) in [
+        (2, 0xbf84000b),
+        (6, 0xf8000423),
+        (8, 0xf8000811),
+        (10, 0xf800040f),
+        (13, 0xbf800000),
+        (14, 0xf8000c00),
+        (14, 0xf8001400),
+        (14, 0xf8001c03),
+    ] {
+        let mut bad = tail;
+        bad[index] = word;
+        assert!(launch(&bad).is_err(), "word {index}");
+    }
+}
