@@ -281,6 +281,11 @@ fn z_constant_sampler_logexp() {
             Some("pixel V_EXP_F32 requires FLOAT_MODE=192 IEEE=0")
         );
     }
+    let quad =
+        build(22, &[0x7e104ae9, 0xfac68808], 0x2c0000).expect("identity DPP8 EXP after wait");
+    assert!(super::sampled_opcode(&quad, 365));
+    let out = super::computed_words(&quad, [2147483658, 2147483659, 2147483655, 2147483656]);
+    assert!(out.contains(".logexp_abi = 1"));
     for (at, ops, reason) in [
         (21, &[0x7e104b08][..], "pixel sample not ready"),
         (21, &[0x7e104b02], "pixel vector overwrites pending sample"),
@@ -290,22 +295,67 @@ fn z_constant_sampler_logexp() {
         (22, &[0x7e104aff, 0], "VOP1_INST_LITERAL"),
         (22, &[0xd5a50008, 0x00000108], "ENC_VOP3"),
         (22, &[0xd5a58108, 0x20000108], "ENC_VOP3"),
-        (22, &[0x7e104ae9, 0xfac68808], "VOP1_VOP_DPP8"),
-        (22, &[0x7e104af9, 0x00060608], "VOP1_VOP_SDWA"),
-        (22, &[0x7e104ef9, 0x00160608], "VOP1_VOP_SDWA"),
-        (22, &[0x7e104af9, 0x00062608], "VOP1_VOP_SDWA"),
-        (22, &[0x7e104af9, 0x00064608], "VOP1_VOP_SDWA"),
     ] {
-        if at == 22 && ops == [0x7e104ae9, 0xfac68808] {
-            let quad = build(at, ops, 0x2c0000).expect("identity DPP8 EXP after wait");
-            assert!(super::sampled_opcode(&quad, 365));
-            let out =
-                super::computed_words(&quad, [2147483658, 2147483659, 2147483655, 2147483656]);
-            assert!(out.contains(".logexp_abi = 1"));
-            continue;
-        }
         let err = build(at, ops, 0x2c0000).err().expect("unsupported LOG/EXP");
         assert!(err.contains(reason), "{ops:x?}: {err}");
+    }
+}
+
+#[test]
+fn z_snapshot_sdwa_tables() {
+    let mut words = super::shifted::shifted_buffer_mrt(2);
+    words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);
+    for (op, name, abi, marker, opcode, operand) in [
+        (0x7e104af9, "V_EXP_F32", 1, 0x42ffffff, 169, 5),
+        (0x7e104ef9, "V_LOG_F32", 1, 0x3f7c0001, 130, 4),
+        (0x7e105cf9, "V_RSQ_F32", 2, 190, 130, 3),
+    ] {
+        let build = |at, src| {
+            let mut code = words.clone();
+            code.splice(at..at, [op, src]);
+            super::sampled_catalog(&code, 0x14, [0x402, 0x402, 6, 0x2c0000, 1 << 24, 1])
+        };
+        for src in [0x00060608, 0x00160608, 0x00260608, 0x00360608] {
+            let rows = build(22, src).expect("SDWA after VM completion");
+            let ids = [2147483658, 2147483659, 2147483655, 2147483656];
+            let data = super::computed_words(&rows, ids);
+            assert_eq!(data.matches(".logexp_abi").count(), 1);
+            assert!(data.contains(&format!(".logexp_abi = {abi}")));
+            let spv = super::sampled_words(&rows);
+            assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [33, 2]));
+            let mut constants = vec![None; spv[3] as usize];
+            let mut body = &spv[5..];
+            let mut found = false;
+            while let Some(&header) = body.first() {
+                assert!(header >> 16 > 0);
+                let (inst, rest) = body.split_at((header >> 16) as usize);
+                if header == 0x4002b {
+                    constants[inst[2] as usize] = Some(inst[3]);
+                }
+                if header as u16 == opcode && constants[inst[operand] as usize] == Some(marker) {
+                    found = true;
+                }
+                body = rest;
+            }
+            assert!(found, "missing {name} calculation for {src:x}");
+        }
+        for (src, why) in [
+            (0x00062608, "SDWA unary CLAMP"),
+            (0x00064608, "SDWA unary OMOD"),
+            (0x00060408, "SDWA partial destination or DST_U"),
+            (0x00000608, "SDWA float byte select"),
+            (0x000e0608, "SDWA float SEXT"),
+        ] {
+            let err = build(22, src).err().expect("unsupported SDWA");
+            assert!(err.contains(&format!("{name} ({why})")), "{src:x}: {err}");
+        }
+        for src in [0x00060608, 0x00060602] {
+            let err = build(21, src).err().expect("pending sample");
+            let reason = "image needs VM completion before read or overwrite";
+            assert!(err.contains(reason), "{err}");
+        }
+        let err = build(22, 0x0006062c).err().expect("undefined source");
+        assert!(err.contains("image undefined helper input"), "{err}");
     }
 }
 
@@ -336,7 +386,6 @@ fn z_snapshot_rsq_table() {
         (22, &[0x7e105c04]),
         (22, &[0x7e105cff, 0]),
         (22, &[0xd5ae0008, 0x00000108]),
-        (22, &[0x7e105cf9, 0x00060608]),
     ] {
         assert!(build(at, ops, 0x2c0000, 1).is_err(), "{ops:x?}");
     }
