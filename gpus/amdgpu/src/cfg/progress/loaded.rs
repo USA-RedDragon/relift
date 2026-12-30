@@ -225,7 +225,9 @@ impl Region<'_> {
             return Err("unit step unproved");
         }
         let start = self.counter(counter, 1)?.start;
-        let Some(induction::Limit::Load(load, 0)) = self.source(bound) else {
+        let first = &self.nodes[self.header].inst;
+        let waited = first.name() == "S_WAITCNT" && first.raw[0] & 0x3f00 == 0;
+        let Some(induction::Limit::Load(load, 0)) = self.entry_source(bound, waited) else {
             return Err("waited invariant bound load unproved");
         };
         let i = &self.nodes[load].inst;

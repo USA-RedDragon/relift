@@ -372,6 +372,15 @@ fn ngg_loaded_loops_bind_frozen_limits_before_lowering() {
         assert_eq!(stop(&code), format!("NGG loop {reason}"));
         code[i] = old;
     }
+    let mut header = code;
+    header.swap(5, 6);
+    header[10] = 0xbf82fffb;
+    assert_eq!(stop(&header), stop(&code));
+    header.swap(6, 7);
+    assert_eq!(
+        stop(&header),
+        "NGG loop waited invariant bound load unproved"
+    );
     let mut pending = code.to_vec();
     pending.splice(3..3, [0xf4200402, 0xfa000030]);
     assert_eq!(

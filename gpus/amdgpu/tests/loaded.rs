@@ -115,6 +115,31 @@ fn ngg_loaded_loops_charge_both_arms_of_forward_branches() {
 }
 
 #[test]
+fn ngg_loaded_loops_wait_at_header_before_first_compare() {
+    use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
+    let mut code = [
+        0xf4080104, 0xfa000020, 0xbf8c0000, 0xf4200402, 0xfa000010, 0xbe880380, 0xbf8cc07f,
+        0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffb, 0xbf810000,
+    ];
+    let (plan, loads) = snapshot_sources(&graph(&code), 8).expect("header wait");
+    assert_eq!(loads[0].at, 2);
+    assert_eq!(plan.loops()[&4].body_nodes, 5);
+    let slots = [(2, [3; 16])].into();
+    assert_eq!(plan.work(1, 25, &slots), Ok(25));
+    assert!(plan.work(1, 24, &slots).is_err());
+    for replacement in [0xbf8cc17f, 0xbf800000, 0xbe900380] {
+        let mut bad = code;
+        bad[6] = replacement;
+        assert!(snapshot_sources(&graph(&bad), 8).is_err());
+    }
+    code.swap(6, 7);
+    assert_eq!(
+        snapshot_sources(&graph(&code), 8).unwrap_err(),
+        "waited invariant bound load unproved"
+    );
+}
+
+#[test]
 fn ngg_loaded_loops_reject_bypasses_and_clobbers() {
     for (index, replacement) in [
         (15, 0xbf840007),

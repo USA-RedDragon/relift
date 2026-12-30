@@ -139,13 +139,17 @@ impl Region<'_> {
     }
 
     pub(super) fn source(&self, reg: usize) -> Option<Limit> {
+        self.entry_source(reg, false)
+    }
+
+    pub(super) fn entry_source(&self, reg: usize, waited: bool) -> Option<Limit> {
         if self.header == 0 {
             return None;
         }
         let mut todo: Vec<_> = self.pred[self.header]
             .iter()
             .filter(|&&n| !self.inside(n))
-            .map(|&n| (n, false))
+            .map(|&n| (n, waited))
             .collect();
         let mut visited = vec![[false; 2]; self.nodes.len()];
         let mut def = None;
