@@ -852,6 +852,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case (7 << 8) | (11 << 2): c->format = RL_ORBIS_RG32F; break;
     case (1 << 11) | (7 << 8) | (11 << 2): c->format = RL_ORBIS_RA32F; break;
     case (7 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16F; break;
+    case (7 << 8) | (14 << 2): c->format = RL_ORBIS_RGBA32F; break;
     case 12 << 2: c->format = RL_ORBIS_RGBA16_UNORM; break;
     case (1 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SNORM; break;
     case (7 << 16) | (4 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_UINT; break;
@@ -867,6 +868,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
         bytes = 1;
     else if (narrow)
         bytes = c->format == RL_ORBIS_R8 ? 1 : 2;
+    else if (c->format == RL_ORBIS_RGBA32F)
+        bytes = 16;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     unsigned end = view >> 13;

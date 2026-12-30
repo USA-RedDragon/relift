@@ -933,6 +933,7 @@ static VkFormat color_format(const rl_orbis_color *c)
     case RL_ORBIS_RA32F:
     case RL_ORBIS_RG32F: fmt = VK_FORMAT_R32G32_SFLOAT; break;
     case RL_ORBIS_RGBA16F: fmt = VK_FORMAT_R16G16B16A16_SFLOAT; break;
+    case RL_ORBIS_RGBA32F: fmt = VK_FORMAT_R32G32B32A32_SFLOAT; break;
     case RL_ORBIS_RGBA16_UNORM: fmt = VK_FORMAT_R16G16B16A16_UNORM; break;
     case RL_ORBIS_RGBA16_SNORM: fmt = VK_FORMAT_R16G16B16A16_SNORM; break;
     case RL_ORBIS_RGBA16_UINT: fmt = VK_FORMAT_R16G16B16A16_UINT; break;
@@ -4500,6 +4501,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             rl_orbis_pm4_fail(p, k, "32_AR needs proven XY exports");
         match = format == 3 && mask == 9;
         break;
+    /** @brief Mesa d31140da gfx103.json:165 and ac_shader_util.c:967-971:
+     * COLOR_32_32_32_32 uses a full 32_ABGR export. */
+    case RL_ORBIS_RGBA32F: match = format == 9 && mask == 15; break;
     case RL_ORBIS_RGBA16F: match = format == 4 && mask == 15; break;
     case RL_ORBIS_RGBA16_UNORM: match = format == 5 && mask == 15; break;
     case RL_ORBIS_RGBA16_SNORM: match = format == 6 && mask == 15; break;

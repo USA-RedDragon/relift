@@ -1833,10 +1833,10 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { TILED_BASE = 0x410000, TILED_BYTES = 4 * 65536, TILED_TAG = 0x52580000 };
+enum { TILED_BASE = 0x410000, TILED_BYTES = 4 * 65536, TILED_TAG = 0x52580000, SUBMIT_RGBA32F = 0x70 };
 
 /** @brief AMD PAL c5e800072a32 gfx10SwizzlePattern.h:586 and Mesa d31140da:570,
- * 64K_R_X_1xaa PATINFO[20,21,23], slice zero. Each entry lists the output bits
+ * 64K_R_X_1xaa PATINFO[20,21,23,24], slice zero. Each entry lists the output bits
  * toggled by one coordinate bit, including pipe selection across blocks. */
 static bool check_tiled_color(uint8_t *mem, bool mixed)
 {
@@ -1844,16 +1844,19 @@ static bool check_tiled_color(uint8_t *mem, bool mixed)
         { 1, 2, 4, 0x140, 0x200, 0x800, 0x2400, 0x8000, 0x10000 },
         { 2, 4, 8, 0x180, 0x200, 0x800, 0x2400, 0x8000, 0x10000 },
         { 8, 32, 64, 0x2100, 0x200, 0x800, 0x8400, 0x10000 },
+        { 16, 64, 0x2000, 0x100, 0x8200, 0x800, 0x10400 },
     };
     static const unsigned rows[][9] = {
         { 16, 8, 32, 0x100, 0x280, 0x400, 0x1800, 0x4000, 0x20000 },
         { 16, 32, 64, 0x100, 0x1200, 0x400, 0x4800, 0x20000 },
         { 16, 128, 0x1000, 0x100, 0x4200, 0x400, 0x20800 },
+        { 32, 128, 0x1000, 0x4100, 0x200, 0x400, 0x20800 },
     };
-    unsigned bytes = rl_ld32(mem, DATA + 0x4C) == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : 8;
-    unsigned index = bytes == 8 ? 2 : bytes - 1;
-    unsigned left = mixed ? 0 : bytes == 8 ? 120 : 248;
-    unsigned top = mixed ? 0 : bytes == 8 ? 56 : bytes == 2 ? 120 : 248;
+    unsigned kind = rl_ld32(mem, DATA + 0x4C);
+    unsigned bytes = kind == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : kind == SUBMIT_RGBA32F ? 16 : 8;
+    unsigned index = bytes == 16 ? 3 : bytes == 8 ? 2 : bytes - 1;
+    unsigned left = mixed ? 0 : bytes == 16 ? 56 : bytes == 8 ? 120 : 248;
+    unsigned top = mixed ? 0 : bytes >= 8 ? 56 : bytes == 2 ? 120 : 248;
     for (unsigned y = 0; y < 16; y++) {
         for (unsigned x = 0; x < 16; x++) {
             unsigned offset = 0xcf00;
@@ -2294,6 +2297,11 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         fprintf(stderr, "depth-only %u,%u: depth %08x != %08x or color %08x changed\n", x, y, depth, want, value);
                         done = false;
                     }
+                    continue;
+                }
+                if (kind == SUBMIT_RGBA32F) {
+                    if (value != (x % 4 == 1 ? 0x3F000000u : 0x3F800000u))
+                        done = false;
                     continue;
                 }
                 if (kind == SUBMIT_MIXED_MRT) {
@@ -6071,13 +6079,14 @@ static void submit_tiled_color(run_args *args, rl_orbis_segment *data)
     memcpy(&length, g_data + (DCB - DATA) + 8, 4);
     memcpy(g_data + 0x74, &tag, 4);
     bool narrow = g_data[0x4C] == 31;
-    unsigned x = narrow ? 256 : 128, y = !narrow ? 64 : g_data[0x6C] == 4 ? 256 : 128;
+    unsigned x = narrow ? 256 : g_data[0x4C] == SUBMIT_RGBA32F ? 64 : 128;
+    unsigned y = !narrow ? 64 : g_data[0x6C] == 4 ? 256 : 128;
     unsigned br = ((y + 8) << 16) | (x + 8);
     uint32_t layout[] = {
         0xC0016900, 0x318, (TILED_BASE >> 8) | 0xCF,
         0xC0016900, 0x3B8, (1 << 24) | (27 << 14),
         0xC0016900, 0x3B0, ((x + 7) << 14) | (y + 7),
-        0xC0036900, 0x110, x == 256 ? 0x43800000 : 0x43000000, 0x41000000,
+        0xC0036900, 0x110, x == 256 ? 0x43800000 : x == 128 ? 0x43000000 : 0x42800000, 0x41000000,
         y == 256 ? 0x43800000 : y == 128 ? 0x43000000 : 0x42800000,
         0xC0026900, 0x0C, ((y - 8) << 16) | (x - 8), br,
         0xC0016900, 0x82, br, 0xC0016900, 0x91, br,
@@ -8709,6 +8718,22 @@ static void submit_graphics(enum graphics_feature feature)
             stages[1].color_format = n;
             tail[sizeof unused + 12] ^= 1;
             CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
+        }
+        {
+            uint32_t target[] = { 0xC0016900, 0x31C, (7 << 8) | (14 << 2), 0xC0017600, 0x0D, 0x3F000000 };
+            uint32_t length = final + sizeof target / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof unused, target, sizeof target);
+            memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+            g_data[0x4C] = SUBMIT_RGBA32F;
+            tail[4 * 6] = stages[1].color_format = 9;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (rc != 33)
+                fprintf(stderr, "RGBA32F: %s\n", out);
+            CHECK_EQ(rc, 33);
+            submit_tiled_color(&a, &segs[1]);
+            tail[4 * 6] = stages[1].color_format = 4;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "SPI_SHADER_COL_FORMAT"));
         }
         static const unsigned types[] = { 7, 0, 1, 4, 5 };
         for (unsigned fmt = 4; fmt <= 8; fmt++) {
