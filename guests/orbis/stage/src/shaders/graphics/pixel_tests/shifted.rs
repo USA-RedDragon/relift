@@ -487,7 +487,16 @@ fn shifted_vcc_reuse() {
     for bad in [0x8f6b8504, 0x8f6a856b, 0x8f6a850e, 0x8f6aa004, 0x8f0e8504] {
         let mut w = words.clone();
         w[16] = bad;
-        assert!(build(&w).is_err(), "{bad:x}");
+        if bad == 0x8f6aa004 {
+            let shifted=build(&w).expect("inline shift 32 wraps to zero");
+            let mut text=String::new();
+            shifted.emit(&mut text).unwrap();
+            assert!(text.contains("read_word(data, 5u"));
+            assert!(text.contains("v2147483648 = 32ULL"));
+            assert!(text.contains("v5 << (v2147483648 & 31)"));
+        } else {
+            assert!(build(&w).is_err(), "{bad:x}");
+        }
     }
 }
 
