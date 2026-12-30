@@ -53,7 +53,12 @@ fn level_zero_single_descriptor() {
     ] {
         let mut bad = words.clone();
         bad[k] = op;
-        assert!(build(&bad).is_err(), "accepted mutation {k}");
+        if (k, op) == (9, 0xbe8b0300) {
+            let user = build(&bad).expect("sampler word three from s0");
+            super::computed_words(&user, [2147483649, 2147483653, 2147483648, 1]);
+        } else {
+            assert!(build(&bad).is_err(), "accepted mutation {k} {op:x}");
+        }
     }
     for (at, op, reason) in [
         (1, 0xbe820380, "buffered pixel S_MOV_B32"),
@@ -65,8 +70,13 @@ fn level_zero_single_descriptor() {
     ] {
         let mut bad = words.clone();
         bad.insert(at, op);
-        let error = build(&bad).err().expect("stale scalar provenance");
-        assert!(error.contains(reason), "{error}");
+        if (at, op) == (17, 0xbe8a0300) {
+            let user = build(&bad).expect("sampler word two replaced by s0");
+            super::computed_words(&user, [2147483650, 2147483654, 1, 2147483649]);
+        } else {
+            let error = build(&bad).err().expect("stale scalar provenance");
+            assert!(error.contains(reason), "{error}");
+        }
     }
     let mut copied = words;
     copied.splice(17..17, [0xbe8c0310, 0x7e10020c]);
