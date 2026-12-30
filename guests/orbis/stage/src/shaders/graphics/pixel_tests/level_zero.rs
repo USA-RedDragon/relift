@@ -74,6 +74,28 @@ fn level_zero_single_descriptor() {
 }
 
 #[test]
+fn level_zero_literal_multiplier() {
+    let build = |at, op| {
+        let mut words = single_descriptor();
+        words.splice(at..at, [op, 0x3f800000]);
+        catalog_inputs(&words, 4, [2, 2, 2, 0xc0000, 0, 1])
+    };
+    let rows = build(17, 0x40040502).expect("literal MADMK on completed center arguments");
+    let mut data = String::new();
+    rows.emit(&mut data).unwrap();
+    rows.emit_indirect(&mut data).unwrap();
+    println!("MADMK_BEGIN\n{data}MADMK_END");
+    for (at, op) in [
+        (14, 0x40040502),
+        (17, 0x40040507),
+        (19, 0x4004050c),
+        (19, 0x40180502),
+    ] {
+        assert!(build(at, op).is_err());
+    }
+}
+
+#[test]
 fn level_zero_image_pair() {
     let words = level_zero();
     let rows = catalog_inputs(&words, 4, [2, 2, 2, 0xc0000, 0, 1]).expect("level-zero pair");

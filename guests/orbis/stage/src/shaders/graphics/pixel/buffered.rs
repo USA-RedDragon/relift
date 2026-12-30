@@ -348,6 +348,7 @@ pub(crate) fn prove(
             n if level_zero && (n.starts_with("V_CMP") || n == "V_CNDMASK_B32") => {
                 return Err("level-zero mask dataflow".into());
             }
+            "V_MADMK_F32" if level_zero => array_vector(&mut state, i)?,
             "V_CVT_I32_F32" | "V_AND_B32" | "V_MADMK_F32" | "V_SQRT_F32" | "V_BFI_B32"
                 if array_fetch && whole =>
             {
