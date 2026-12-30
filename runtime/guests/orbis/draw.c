@@ -76,6 +76,7 @@ typedef struct resident_color {
     uint8_t *tiles;
     bool sampleable;
     size_t allocation, tile_bytes;
+    VkRect2D damage;
 } resident_color;
 
 enum { TARGETS = 3, BUFFERS = 24, TEXTURES = 8 };
@@ -139,7 +140,8 @@ typedef struct draw_job {
     struct { rlvk_buf *buf; uint32_t usage; } allocations[8];
     unsigned nallocations;
     rl_orbis_attachment fragment_store;
-    bool depth_only;
+    bool depth_only, resolved;
+    VkRect2D damage;
     size_t offsets[MAX_COLORS];
     VkImage image[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
     VkDeviceMemory memory[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
@@ -1306,6 +1308,62 @@ static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayo
     j->CmdPipelineBarrier(cmd, before, after, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
+/** @brief Only the resident RGBA8 path has a pair of persistent linear snapshots.
+ * Clip to the attachment; use the viewport intersection only when it contains
+ * that scissor. A viewport transform alone is not a rasterization boundary.
+ * Outward rounding covers complete 128x128 tiles and their 8x8 DCC blocks. */
+static VkRect2D color_damage(const draw_job *j, const rl_orbis_raster *r)
+{
+    const rl_orbis_attachment *a = &j->color.surface;
+    VkRect2D full = { .extent = { a->width, a->height } };
+    uint32_t right = r->right < a->width ? r->right : a->width;
+    uint32_t bottom = r->bottom < a->height ? r->bottom : a->height;
+    if (j->resolved || r->left >= right || r->top >= bottom ||
+        !(r->x <= r->left && (double)r->x + r->width >= right &&
+          (r->height > 0 ? r->y <= r->top && (double)r->y + r->height >= bottom :
+                           r->y >= bottom && (double)r->y + r->height <= r->top)))
+        return full;
+    uint32_t x = r->left & ~127u, y = r->top & ~127u;
+    right = ((right - 1) | 127u);
+    bottom = ((bottom - 1) | 127u);
+    right = right < a->width ? right + 1 : a->width;
+    bottom = bottom < a->height ? bottom + 1 : a->height;
+    return (VkRect2D){ { (int32_t)x, (int32_t)y }, { right - x, bottom - y } };
+}
+
+static void copy_area(uint8_t *dst, const uint8_t *src, uint32_t width, VkRect2D area)
+{
+    size_t stride = (size_t)width * 4;
+    size_t offset = (size_t)area.offset.y * stride + (size_t)area.offset.x * 4;
+    if (area.extent.width == width) {
+        rl_bulk_copy(dst + offset, src + offset, stride * area.extent.height);
+        return;
+    }
+    for (unsigned y = 0; y < area.extent.height; y++, offset += stride)
+        memcpy(dst + offset, src + offset, (size_t)area.extent.width * 4);
+}
+
+/** @brief take_target swapped the old output and input. If every guest tile
+ * still matched, repair their previous difference before overlaying the new
+ * one. Otherwise staging already contains the full uploaded input. */
+static void snapshot(draw_job *j, size_t bytes)
+{
+    const rl_orbis_attachment *a = &j->color.surface;
+    VkRect2D area = j->damage;
+    if (!j->loaded || (area.extent.width == a->width && area.extent.height == a->height)) {
+        rl_bulk_copy(j->after, j->staging.map, bytes);
+    } else {
+        VkRect2D prev = j->color.damage;
+        if (prev.offset.x != area.offset.x || prev.offset.y != area.offset.y ||
+            prev.extent.width != area.extent.width || prev.extent.height != area.extent.height)
+            copy_area(j->after, j->before, a->width, prev);
+        copy_area(j->after, j->staging.map, a->width, area);
+        if (bytes > j->depth_offset)
+            rl_bulk_copy(j->after + j->depth_offset, (uint8_t *)j->staging.map + j->depth_offset, bytes - j->depth_offset);
+    }
+    j->color.damage = area;
+}
+
 static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out)
 {
     VkCommandPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = j->v->family };
@@ -1434,6 +1492,14 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         region.bufferOffset = j->offsets[i];
         transition(j, i, cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                    VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        if (j->color.format) {
+            j->damage = color_damage(j, &d->raster);
+            region.imageOffset.x = j->damage.offset.x;
+            region.imageOffset.y = j->damage.offset.y;
+            region.imageExtent.width = j->damage.extent.width;
+            region.imageExtent.height = j->damage.extent.height;
+            region.bufferOffset = ((VkDeviceSize)region.imageOffset.y * a->width + region.imageOffset.x) * 4;
+        }
         j->CmdCopyImageToBuffer(cmd, j->image[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
     }
     if (d->depth.write || d->depth.stencil_write) {
@@ -2860,6 +2926,8 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                 for (unsigned x = left; x < left + 512 && x < a->width; x += 8) {
                     unsigned offset = rl_orbis_gfx10_key_offset(x, y, a->pipe_bank_xor);
                     unsigned key = keys[offset];
+                    if (job && key != 0xff)
+                        job->resolved = true;
                     if (target)
                         keys[offset] = 0xff;
                     counts[key]++;
@@ -5161,7 +5229,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 }
             }
             if (!rl_vkdev_read_begin(v, &j->staging)) {
-                rl_bulk_copy(j->after, j->staging.map, bytes);
+                snapshot(j, bytes);
                 rl_vkdev_read_end();
                 if (j->colors && d->color[0].format == RL_ORBIS_A8) {
                     for (size_t i = 0; i < (size_t)a->width * a->height; i++)

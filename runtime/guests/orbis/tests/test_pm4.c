@@ -1939,6 +1939,8 @@ static void target_sequence(bool lose)
     CHECK_EQ(tile[16383], 0xff13579b);
 }
 
+#include "color_area_test.inc"
+
 TEST(pm4_gfx10_resident_color)
 {
     target_sequence(false);
