@@ -2122,7 +2122,43 @@ static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_
             dst[i] = after[i];
 }
 
-static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n)
+static void compute_delta_words(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t bytes)
+{
+    for (size_t i = 0; i < bytes;) {
+        if (before[i] == after[i]) {
+            ++i;
+            continue;
+        }
+        size_t end = i + 1;
+        while (end < bytes && before[end] != after[end])
+            ++end;
+        while (i < end) {
+            uintptr_t addr = (uintptr_t)(dst + i);
+            if (!(addr & 7) && end - i >= 8) {
+                uint64_t v;
+                memcpy(&v, after + i, sizeof v);
+                __atomic_store_n((uint64_t *)(dst + i), v, __ATOMIC_RELEASE);
+                i += sizeof v;
+            } else if (!(addr & 3) && end - i >= 4) {
+                uint32_t v;
+                memcpy(&v, after + i, sizeof v);
+                __atomic_store_n((uint32_t *)(dst + i), v, __ATOMIC_RELEASE);
+                i += sizeof v;
+            } else if (!(addr & 1) && end - i >= 2) {
+                uint16_t v;
+                memcpy(&v, after + i, sizeof v);
+                __atomic_store_n((uint16_t *)(dst + i), v, __ATOMIC_RELEASE);
+                i += sizeof v;
+            } else {
+                __atomic_store_n(dst + i, after[i], __ATOMIC_RELEASE);
+                ++i;
+            }
+        }
+    }
+}
+
+static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n,
+                                    rl_vm_delta_store store)
 {
     for (size_t done = 0; done < n;) {
         direct_view *v = direct_view_at(addr + done);
@@ -2144,7 +2180,7 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
         }
 #if defined(__linux__)
         if (direct_delta_view(a)) {
-            direct_delta_words(a->delta_view + offset, before + done, after + done, bytes);
+            store(a->delta_view + offset, before + done, after + done, bytes);
             done += bytes;
             continue;
         }
@@ -2155,14 +2191,11 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
         if (view == MAP_FAILED)
             return "GPU copyback cannot map backing";
         a->mapped = true;
-        direct_delta_words((uint8_t *)view + skip, before + done, after + done, bytes);
+        store((uint8_t *)view + skip, before + done, after + done, bytes);
         if (munmap(view, skip + bytes))
             return "GPU copyback cannot unmap backing";
 #else
-        uint8_t *dst = a->backing.host + offset;
-        for (size_t i = 0; i < bytes; i++)
-            if (before[done + i] != after[done + i])
-                dst[i] = after[done + i];
+        store(a->backing.host + offset, before + done, after + done, bytes);
 #endif
         done += bytes;
     }
@@ -2197,7 +2230,7 @@ static const char *publish_delta(uint64_t addr, const uint8_t *before, const uin
             if (start < offset)
                 reason = rl_vm_kernel_delta_apply_checked(&g_vm, addr + start, before + start, after + start, offset - start, store);
             if (!reason && memcmp(before + offset, after + offset, bytes))
-                reason = direct_gpu_delta(at, before + offset, after + offset, bytes);
+                reason = direct_gpu_delta(at, before + offset, after + offset, bytes, store);
             start = offset + bytes;
         }
         offset += bytes;
@@ -2211,7 +2244,7 @@ static const char *publish_delta(uint64_t addr, const uint8_t *before, const uin
 
 const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
 {
-    return publish_delta(addr, before, after, n, locked, NULL);
+    return publish_delta(addr, before, after, n, locked, compute_delta_words);
 }
 
 const char *rl_orbis_draw_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)

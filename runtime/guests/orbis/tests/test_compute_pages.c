@@ -1,10 +1,13 @@
 #include "orbis_int.h"
 #include "runner.h"
 
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #ifdef __linux__
 #include <inttypes.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -116,6 +119,64 @@ TEST(orbis_compute_gpu_only_live_view)
     CHECK(rl_orbis_draw_publish(input - 2, seed, next, sizeof seed, false));
     CHECK(rl_orbis_read(alias + tile - 2, got, sizeof got));
     CHECK(!memcmp(got, (uint8_t[]){ 9, 2, 3, 4 }, sizeof got));
+}
+
+typedef struct {
+    uint8_t *neighbor;
+    atomic_bool ready, done;
+    uint8_t last;
+} byte_writer;
+
+static void *write_adjacent_byte(void *arg)
+{
+    byte_writer *w = arg;
+    do {
+        __atomic_store_n(w->neighbor, ++w->last, __ATOMIC_RELAXED);
+        atomic_store(&w->ready, true);
+    } while (!atomic_load(&w->done));
+    return NULL;
+}
+
+TEST(orbis_compute_publish_disjoint_writers)
+{
+    const uint64_t tile = 65536, gpu = UINT64_C(0x200010000), cpu = gpu - tile;
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    const uint64_t io = rl_orbis_kernel_alloc(page_bytes);
+    CHECK(io);
+    CHECK_EQ(rl_orbis_direct_allocate(0, 2 * tile, 2 * tile, tile, 12, io), 0);
+    CHECK(map_view(io, cpu, tile / page_bytes, rw));
+    CHECK(rl_orbis_write(io, &gpu, sizeof gpu));
+    CHECK_EQ(rl_orbis_reserve_range(io, tile, true, false, 0), 0);
+    CHECK_EQ(rl_orbis_direct_map_gpu(io, tile), 0);
+    const uint64_t alias = gpu + tile;
+    CHECK(rl_orbis_write(io, &alias, sizeof alias));
+    CHECK_EQ(rl_orbis_direct_map(io, tile, rw, RL_ORBIS_MAP_FIXED, tile, tile), 0);
+    for (unsigned pass = 0; pass < 4; ++pass) {
+        uint64_t dst = pass & 1 ? gpu : cpu, visible = pass & 1 ? alias : cpu;
+        uint8_t before[25] = { 0 }, after[25], got[25];
+        memset(after, 0xad, sizeof after);
+        after[1] = after[7] = after[19] = 0;
+        CHECK(rl_orbis_write(visible, before, sizeof before));
+        CHECK(rl_orbis_write(visible + 7, (uint8_t[]){ 0xba }, 1));
+        byte_writer w = { .neighbor = rl_orbis_mem() + visible + 1 };
+        pthread_t writer;
+        CHECK_EQ(pthread_create(&writer, NULL, write_adjacent_byte, &w), 0);
+        while (!atomic_load(&w.ready))
+            sched_yield();
+        const char *reason = NULL;
+        for (unsigned i = 0; i < 512 && !reason; ++i)
+            reason = pass < 2 ? rl_orbis_compute_publish(dst, before, after, sizeof after, false)
+                              : rl_orbis_draw_publish(dst, before, after, sizeof after, false);
+        atomic_store(&w.done, true);
+        CHECK_EQ(pthread_join(writer, NULL), 0);
+        if (reason)
+            fprintf(stderr, "disjoint byte publication: %s\n", reason);
+        CHECK(!reason);
+        CHECK(rl_orbis_read(visible, got, sizeof got));
+        after[1] = w.last;
+        after[7] = 0xba;
+        CHECK(!memcmp(got, after, sizeof got));
+    }
 }
 
 TEST(orbis_compute_publish_requires_snapshot_access)
