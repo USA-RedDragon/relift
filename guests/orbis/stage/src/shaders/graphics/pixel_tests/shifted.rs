@@ -40,6 +40,11 @@ fn shifted_dense_buffered_sampler() {
         0xbefe040e, 0x5e001308, 0x5e02170a, 0xf8001c0f, 0xffff0100, 0xbf810000,
     ];
     let build = |w: &[u32]| super::catalog_inputs(w, 4, [2, 2, 5, 0xc0000, 0, 2]);
+    let mut mad = words.to_vec();
+    mad.splice(21..21, [0xd5410008, 0x03ca10f0]);
+    build(&mad).unwrap();
+    mad[22] = 0x03ca30f0;
+    assert!(build(&mad).is_err());
     let rows = build(&words).unwrap();
     let mut c = String::new();
     rows.emit_indirect(&mut c).unwrap();

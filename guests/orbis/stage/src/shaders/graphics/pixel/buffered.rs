@@ -137,6 +137,7 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                 }
                 state.exported = true;
             }
+            n if n.starts_with("V_") => state.vector(i)?,
             n => return Err(format!("buffered pixel {n}")),
         }
     }

@@ -60,23 +60,6 @@ pub(in super::super) fn prove(
                 state.scalars |= 1 << dst;
                 primitive_live &= dst != users;
             }
-            "V_MOV_B32" | "V_MUL_F32" | "V_MAC_F32" | "V_MAX_F32" | "V_LSHLREV_B32"
-                if matches!(i.encoding().name, "ENC_VOP1" | "ENC_VOP2") =>
-            {
-                let dst = (w >> 17) & 255;
-                if w & 256 != 0 {
-                    state.require(w & 255)?;
-                } else if !state.scalar(w & 255, false) && !matches!(w & 255, 240..=248) {
-                    return Err("mixed center unavailable scalar".into());
-                }
-                if i.name() != "V_MOV_B32" {
-                    state.require((w >> 9) & 255)?;
-                }
-                if i.name() == "V_MAC_F32" {
-                    state.require(dst)?;
-                }
-                state.values[dst as usize] = Value::Ready;
-            }
             "V_INTERP_MOV_F32" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
                 let attr = (w >> 10) & 63;
                 let dst = (w >> 18 & 255) as usize;
@@ -95,6 +78,7 @@ pub(in super::super) fn prove(
                 }
                 record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
             }
+            name if name.starts_with("V_") => state.vector(i)?,
             name => return Err(format!("mixed center unsupported {name}")),
         }
     }

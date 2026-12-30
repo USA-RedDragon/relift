@@ -8,6 +8,7 @@ pub(super) mod loops;
 pub(super) mod mixed;
 pub(super) mod multiplier;
 pub(super) mod planes;
+mod vector;
 
 pub(super) use relift_gpu_amdgpu::lower::mrt_exports;
 
