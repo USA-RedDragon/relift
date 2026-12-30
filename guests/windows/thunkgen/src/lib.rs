@@ -7,6 +7,7 @@
 //! offsets in the x86-64 layout. Design: `.work/design/windows-guest.md` 3.3.
 
 pub mod md;
+pub mod signature;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -347,6 +348,42 @@ impl Win32 {
         }
     }
 
+    fn method_callbacks(&self, m: u32) -> BTreeSet<String> {
+        let sig = self.md.blob(self.md.col(tbl::METHOD_DEF, m, 4));
+        let mut p = 1;
+        if sig.first().is_some_and(|c| c & 0x10 != 0) {
+            p += decode_compressed(&sig[p..]).1;
+        }
+        let (count, n) = decode_compressed(&sig[p..]);
+        p += n;
+        let (_, n) = self.ty(&sig[p..]);
+        p += n;
+        let mut items = BTreeSet::new();
+        for i in 0..count {
+            if p >= sig.len() {
+                break;
+            }
+            let (t, n) = self.ty(&sig[p..]);
+            p += n;
+            match t {
+                Ty::Delegate => {
+                    items.insert(format!("arg:{i}"));
+                }
+                Ty::Ptr(inner) => {
+                    if let Ty::Struct(s) = *inner {
+                        let mut offs = BTreeSet::new();
+                        self.delegate_fields(s, 0, 0, &mut offs);
+                        for o in offs {
+                            items.insert(format!("field:{i}:{o}"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        items
+    }
+
     /// Every function an ImplMap exports with a callback position.
     pub fn functions(&self) -> Vec<Func> {
         let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -357,38 +394,7 @@ impl Win32 {
             }
             let m = fwd >> 1;
             let name = self.md.str_col(tbl::IMPL_MAP, k, 2).to_string();
-            let sig = self.md.blob(self.md.col(tbl::METHOD_DEF, m, 4));
-            let mut p = 1;
-            if sig.first().is_some_and(|c| c & 0x10 != 0) {
-                p += decode_compressed(&sig[p..]).1;
-            }
-            let (count, n) = decode_compressed(&sig[p..]);
-            p += n;
-            let (_, n) = self.ty(&sig[p..]);
-            p += n;
-            let mut items = BTreeSet::new();
-            for i in 0..count {
-                if p >= sig.len() {
-                    break;
-                }
-                let (t, n) = self.ty(&sig[p..]);
-                p += n;
-                match t {
-                    Ty::Delegate => {
-                        items.insert(format!("arg:{i}"));
-                    }
-                    Ty::Ptr(inner) => {
-                        if let Ty::Struct(s) = *inner {
-                            let mut offs = BTreeSet::new();
-                            self.delegate_fields(s, 0, 0, &mut offs);
-                            for o in offs {
-                                items.insert(format!("field:{i}:{o}"));
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            let items = self.method_callbacks(m);
             if !items.is_empty() {
                 out.entry(name).or_default().extend(items);
             }

@@ -39,12 +39,25 @@ fn run() -> Result<(), String> {
         value(&config, "commit").unwrap_or("?")
     );
     let w = relift_windows_thunkgen::Win32::new(bytes).map_err(|e| e.0)?;
+    let abi = args
+        .iter()
+        .any(|a| a == "--abi-out")
+        .then(|| {
+            let path = arg("--abi-out")?;
+            let text = relift_windows_thunkgen::signature::table(&w, &source).map_err(|e| e.0)?;
+            Ok::<_, String>((path, text))
+        })
+        .transpose()?;
     let funcs = w.functions();
     relift_cache::write_if_changed(
         std::path::Path::new(&out),
         relift_windows_thunkgen::table(&funcs, &source).as_bytes(),
     )
     .map_err(|e| format!("{out}: {e}"))?;
+    if let Some((path, text)) = abi {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes())
+            .map_err(|e| format!("{path}: {e}"))?;
+    }
     eprintln!("{} functions with callbacks", funcs.len());
     Ok(())
 }

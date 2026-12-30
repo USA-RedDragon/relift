@@ -179,9 +179,11 @@ class ReleaseNotices(unittest.TestCase):
                 self.fail(f'missing pinned Rust toolchain notices: {index}')
             self.skipTest('requires the pinned Rust toolchain notices prepared by the Release CLI notices job')
 
-    def assert_aarchmrs_notice(self, data):
+    def assert_metadata_notices(self, data):
         expected = (ROOT / 'cpus/arm64/NOTICE-AARCHMRS').read_bytes()
         self.assertEqual(data.count(expected), 1, 'expected one byte-exact Arm AARCHMRS notice')
+        windows = (ROOT / 'guests/windows/thunkgen/NOTICE-windows-rs').read_bytes()
+        self.assertEqual(data.count(windows), 1, 'expected one byte-exact windows-rs notice')
 
     def test_wasi_aarchmrs_notice(self):
         self.require_toolchain_notices()
@@ -189,7 +191,7 @@ class ReleaseNotices(unittest.TestCase):
             output = Path(scratch) / 'relift-cli-LICENSE.txt'
             subprocess.run(['python3', '-IB', 'scripts/ci/rust_notices.py', '--wasi', output],
                            cwd=ROOT, check=True)
-            self.assert_aarchmrs_notice(output.read_bytes())
+            self.assert_metadata_notices(output.read_bytes())
 
     def test_release(self):
         self.require_toolchain_notices()
@@ -216,7 +218,7 @@ class ReleaseNotices(unittest.TestCase):
             self.assertEqual(identities['lock_sha256'], lock_digest)
             self.assertEqual(len(identities['targets']), 6)
             self.assertIn(b'Rust standard library and runtime', data)
-            self.assert_aarchmrs_notice(data)
+            self.assert_metadata_notices(data)
             rows = [line.split(' | ') for line in data.decode().splitlines() if line.startswith('| ')]
             for arch in ('aarch64', 'x86_64'):
                 for system in ('unknown-linux-gnu', 'apple-darwin', 'pc-windows-gnullvm'):

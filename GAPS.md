@@ -1094,6 +1094,13 @@ The Windows guest lifts an x86-64 EXE and its own DLLs to PE images. It uses the
 - Read first: the Windows PE image-size and alignment rules; distinguish file length from mapped image length.
 - Verify: test the boundary with synthetic section layouts, then check a rejected case against Windows and verify that supported split images still load in Wine.
 
+#### Win32 call signatures (medium)
+
+- Missing: the Windows stage reads callback positions only. No runtime call uses the ABI registry. Unknown and unsupported exports lack layouts; variadic tails need call-site types.
+- Why: metadata describes a fixed prefix, not the values passed after it.
+- Where: `guests/windows/thunkgen/ABI-REGISTRY.md`, `relift/src/windows.rs`.
+- Verify: before using a layout for dispatch, compare authored calls with native Windows and reject any unresolved argument types.
+
 #### Direct3D 11 beyond the corpus triangle (large)
 
 - Missing: the triangle proves the basic API path. Programs with guest-owned COM implementations, deferred contexts, flip-model presentation or other graphics and input libraries need their own forwarding and lifetime checks. An unconverted guest callback can still reach the safety net.

@@ -422,9 +422,11 @@ def main():
     document = (ROOT / 'LICENSE').read_bytes() + b'\n' + render_markdown([
         ('cli', 'wasm32-wasip1' if args.wasi else None, entries), ('toolchain', None, [(*toolchain, [])]),
     ])
-    aarchmrs = (ROOT / 'cpus/arm64/NOTICE-AARCHMRS').read_bytes()
-    document += b'## Arm AARCHMRS (BSD-3-Clause)\n\n```text\n' + aarchmrs
-    document += b'```\n' if aarchmrs.endswith(b'\n') else b'\n```\n'
+    for title, path in [('Arm AARCHMRS (BSD-3-Clause)', 'cpus/arm64/NOTICE-AARCHMRS'),
+                        ('Win32 metadata (MIT)', 'guests/windows/thunkgen/NOTICE-windows-rs')]:
+        notice = (ROOT / path).read_bytes()
+        document += f'## {title}\n\n```text\n'.encode() + notice
+        document += b'```\n' if notice.endswith(b'\n') else b'\n```\n'
     update_output(args.output, document, check=args.check)
 
 
