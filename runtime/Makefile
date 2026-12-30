@@ -2226,6 +2226,7 @@ TEST_WRAP_LDLIBS_$(ORBIS_TESTS) := -Wl,--wrap=pthread_mutex_lock,--wrap=rl_orbis
     -Wl,--wrap=openat,--wrap=pread,--wrap=mmap,--wrap=munmap,--wrap=rl_shm_sparse_discard,--wrap=rl_vkdev_buf_make,--wrap=rl_vm_query \
     -Wl,--wrap=rl_orbis_compute_view_read_locked,--wrap=pthread_cond_wait,--wrap=rl_vkdev \
     -Wl,--wrap=rl_orbis_startup_services_reset,--wrap=rl_orbis_draw_submit \
+    -Wl,--wrap=pthread_mutex_unlock,--wrap=pthread_join,--wrap=rl_orbis_queue_label,--wrap=rl_orbis_agc_write,--wrap=rl_orbis_videoout_reset \
     -Wl,--wrap=fsync,--wrap=write,--wrap=fwrite,--wrap=fputc,--wrap=fclose,--wrap=mkdirat,--wrap=renameat,--wrap=unlinkat
 endif
 $(BUILD)/obj/guests/orbis/tests/test_compute.o: ../guests/orbis/stage/data/cos-table.zst

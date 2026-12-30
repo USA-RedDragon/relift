@@ -67,7 +67,8 @@ static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
 static bool g_gnm_completed;
 
-static pthread_mutex_t g_agc_commands = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t queue_closing = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic uint64_t queue_generation;
 static atomic_bool queue_cancel, worker_mode;
 static atomic_uint worker_outstanding;
 
@@ -82,7 +83,7 @@ typedef struct agc_queue {
     pthread_t thread;
     bool started, done;
     unsigned head, used;
-    uint64_t issued, retired;
+    uint64_t issued, retired, active;
     agc_ticket *waiting;
     agc_work fifo[64];
 } agc_queue;
@@ -557,17 +558,27 @@ static void *queue_loop(void *arg)
         agc_work item = q->fifo[q->head];
         q->head = (q->head + 1) % 64;
         --q->used;
+        if (!acb) {
+            if (q->active) {
+                pthread_mutex_unlock(&g_submit);
+                rl_orbis_stop("orbis-agc", "AgcQueueWorkers: overlapping graphics walk");
+            }
+            q->active = q->retired + 1;
+        }
         pthread_mutex_unlock(&g_submit);
-        if (!acb)
-            pthread_mutex_lock(&g_agc_commands);
         bool submitted = !rl_orbis_queue_cancelled();
         if (submitted)
             submit_commands(item.addr, item.count, acb, !item.synchronous);
-        if (!acb)
-            pthread_mutex_unlock(&g_agc_commands);
         rl_shadow_stop(SH_QUEUE);
         atomic_fetch_sub(&worker_outstanding, 1);
         pthread_mutex_lock(&g_submit);
+        if (!acb) {
+            if (q->active != q->retired + 1) {
+                pthread_mutex_unlock(&g_submit);
+                rl_orbis_stop("orbis-agc", "AgcQueueWorkers: lost graphics walk ownership");
+            }
+            q->active = 0;
+        }
         if (submitted) {
             const bool closed = item.synchronous && rl_orbis_queue_cancelled();
             ++q->retired;
@@ -624,10 +635,14 @@ static void queue_push(unsigned id, uint64_t addr, uint32_t count, bool synchron
 void rl_orbis_queue_shutdown(void)
 {
     rl_shadow_stop(SH_QUEUE);
-    static pthread_mutex_t closing = PTHREAD_MUTEX_INITIALIZER;
+    const uint64_t generation = atomic_load(&queue_generation);
     if (!atomic_load(&worker_mode))
         return;
-    pthread_mutex_lock(&closing);
+    pthread_mutex_lock(&queue_closing);
+    if (generation != atomic_load(&queue_generation) || !atomic_load(&worker_mode)) {
+        pthread_mutex_unlock(&queue_closing);
+        return;
+    }
     atomic_store(&queue_cancel, true);
     uint64_t start = rl_clock_ns();
     for (;;) {
@@ -636,7 +651,7 @@ void rl_orbis_queue_shutdown(void)
             while (queues[i].waiting)
                 queue_resolve(&queues[i], queues[i].waiting->number, AGC_CLOSED);
         pthread_cond_broadcast(&queue_ready);
-        bool finished = true;
+        bool finished = !queues[0].active;
         for (unsigned i = 0; i < 7; ++i)
             finished &= !queues[i].started || queues[i].done;
         pthread_mutex_unlock(&g_submit);
@@ -656,7 +671,7 @@ void rl_orbis_queue_shutdown(void)
     memset(queues, 0, sizeof queues);
     atomic_store(&worker_outstanding, 0);
     pthread_mutex_unlock(&g_submit);
-    pthread_mutex_unlock(&closing);
+    pthread_mutex_unlock(&queue_closing);
 }
 
 uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
@@ -2408,8 +2423,13 @@ static int run_program(void *arg)
     pthread_mutex_lock(&companion_lock);
     companion_inventory = run;
     pthread_mutex_unlock(&companion_lock);
+    pthread_mutex_lock(&queue_closing);
+    pthread_mutex_lock(&g_submit);
+    atomic_fetch_add(&queue_generation, 1);
     atomic_store(&queue_cancel, false);
     atomic_store(&worker_mode, p->gfx10 && rl_orbis_local_control("AgcQueueWorkers"));
+    pthread_mutex_unlock(&g_submit);
+    pthread_mutex_unlock(&queue_closing);
     if (p->gfx10)
         rl_orbis_wave_start(p);
     rl_orbis_videoout_title(p->name);
@@ -2421,7 +2441,6 @@ static int run_program(void *arg)
         while (__atomic_load_n(&g_data_fault_readers, __ATOMIC_SEQ_CST))
             rl_host_yield();
     }
-    pthread_mutex_lock(&g_agc_commands);
     rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     rl_orbis_wave_end();
@@ -2432,9 +2451,8 @@ static int run_program(void *arg)
     g_agc = NULL;
     free(g_graphics_index);
     g_graphics_index = NULL;
-    pthread_mutex_unlock(&g_submit);
-    pthread_mutex_unlock(&g_agc_commands);
     atomic_store(&worker_mode, false);
+    pthread_mutex_unlock(&g_submit);
     rl_orbis_pad_reset();
     if (p->gfx10) {
         rl_orbis_defaults_reset();
@@ -2476,10 +2494,22 @@ static int run_program(void *arg)
     return r;
 }
 
+static int run_exclusive(companion_run *run)
+{
+    static atomic_flag active = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&active)) {
+        fprintf(stderr, "orbis: another Orbis run is still active\n");
+        return 64;
+    }
+    int result = rl_window_main(run_program, run);
+    atomic_flag_clear(&active);
+    return result;
+}
+
 int rl_orbis_run(const rl_orbis_program *p)
 {
     companion_run run = { .program = p };
-    return rl_window_main(run_program, &run);
+    return run_exclusive(&run);
 }
 
 int rl_orbis_run_with_companions(const rl_orbis_program *p, const rl_orbis_companion *companions, size_t count)
@@ -2487,5 +2517,5 @@ int rl_orbis_run_with_companions(const rl_orbis_program *p, const rl_orbis_compa
     if (count && !companions)
         return 64;
     companion_run run = { .program = p, .rows = companions, .count = count };
-    return rl_window_main(run_program, &run);
+    return run_exclusive(&run);
 }

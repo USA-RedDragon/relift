@@ -4169,6 +4169,10 @@ TEST(orbis_random_number_stops_at_an_unwritable_tail)
 #ifdef __linux__
 #include <sched.h>
 
+static atomic_bool owner_tracking;
+static _Thread_local int owner_locks;
+static _Thread_local bool owner_stale;
+static atomic_bool owner_parked, owner_reopened;
 static _Thread_local bool g_first_submit;
 static _Atomic(pthread_mutex_t *) g_submit_gate;
 static atomic_bool g_submit_inside, g_submit_contended, g_submit_overlap;
@@ -4188,6 +4192,12 @@ void __wrap_rl_orbis_wave_end(void);
 /** @brief Release the paused submit only after a contender reaches its still-owned lock. */
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)
 {
+    if (owner_stale) {
+        owner_stale = false;
+        owner_parked = true;
+        while (!owner_reopened)
+            sched_yield();
+    }
     if (report_under_lock) {
         report_under_lock = false;
         if (__real_pthread_mutex_lock(lock))
@@ -4213,7 +4223,10 @@ int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)
         else
             g_submit_overlap = true;
     }
-    return __real_pthread_mutex_lock(lock);
+    int rc = __real_pthread_mutex_lock(lock);
+    if (!rc && owner_tracking)
+        ++owner_locks;
+    return rc;
 }
 
 uint64_t __wrap_rl_orbis_gnm_submit(const rl_orbis_program *p, rl_orbis_call *k)
@@ -25582,6 +25595,7 @@ TEST(orbis_ps5_apr_resolver_is_confined_and_transactional)
 }
 
 #ifdef __linux__
+#include "queue_owner.inc"
 #include "queue_ticket.inc"
 #endif
 #include "apr_chain.inc"

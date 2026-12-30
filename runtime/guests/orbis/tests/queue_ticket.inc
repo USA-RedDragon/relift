@@ -30,7 +30,13 @@ static int ticket_wait(pthread_cond_t *cond, pthread_mutex_t *lock)
 
 void __wrap_rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
+    if (owner_tracking && owner_locks) {
+        fputs("queue walk holds a mutex\n", stderr);
+        _exit(90);
+    }
     __real_rl_orbis_draw_submit(p, addr, dwords);
+    if (owner_tracking && addr == WORDS)
+        owner_event(6);
     if (ticket_mode && ticket_run == 1) {
         ticket_walk = true;
         if (ticket_mode == TICKET_REUSE)
@@ -74,6 +80,8 @@ static void ticket_release(void)
 void __wrap_rl_orbis_startup_services_reset(void)
 {
     __real_rl_orbis_startup_services_reset();
+    if (owner_tracking)
+        owner_start();
     if (!ticket_mode)
         return;
     ++ticket_run;
