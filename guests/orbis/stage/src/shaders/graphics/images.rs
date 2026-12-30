@@ -112,8 +112,9 @@ impl Catalog {
         let Err(reason) = self.sampled_material(launch, code.clone(), program.clone(), reason, false) else {
             return Ok(());
         };
-        let folded = super::quad_sampler::fold(&program, inputs, wide)
-            .map_err(|e| format!("{reason}; image: {e}"))?;
+        let Ok(folded) = super::quad_sampler::fold(&program, inputs, wide) else {
+            return Err(reason);
+        };
         self.sampled_material(launch, code, folded.into_owned(), format!("{reason}; image: proved zero quad"), true)
     }
 
@@ -176,7 +177,7 @@ impl Catalog {
         };
         let mut plan = match snapshot {
             Ok(plan) => plan,
-            Err(e) if !computed && recipes.is_none() && wide && projected.is_some() && (e.ends_with(" image") || e.ends_with(" sampler")) => {
+            Err(e) if !computed && recipes.is_none() && wide && projected.is_some() && program.iter().any(|i| matches!(i.name(), "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")) && (e.ends_with(" image") || e.ends_with(" sampler")) => {
                 let split = joins::split(&program).map_err(|stop| format!("{reason}; image: {e}; {stop}"))?;
                 let plan = snapshot::prove_images(&split, users, wide)
                     .map_err(|stop| format!("{reason}; image: {e}; image descriptor arm: {stop}"))?;

@@ -42,9 +42,12 @@ fn sampled_center_retries_proved_zero_quad() {
     let reason = run(&words, 0x2b02);
     assert!(reason.contains("; image: proved zero quad; image:"), "missing folded retry: {reason}");
     assert!(reason.ends_with(expected.strip_prefix("original").unwrap()), "{reason} vs {expected}");
-    assert!(run(&words, 2).ends_with("quad sampler requires single-sample wave64 launch"));
+    assert_eq!(quad_sampler::fold(&p, 2, true).err().as_deref(), Some("quad sampler requires single-sample wave64 launch"));
+    assert!(!run(&words, 2).contains("quad sampler requires"));
     words[9] ^= 1;
-    assert!(run(&words, 0x2b02).ends_with("quad sampler mask not proved zero"));
+    let bad = Isa::Ps5.decode_all(&words).unwrap();
+    assert_eq!(quad_sampler::fold(&bad, 0x2b02, true).err().as_deref(), Some("quad sampler mask not proved zero"));
+    assert!(!run(&words, 0x2b02).contains("quad sampler mask not proved zero"));
 }
 
 #[test]
