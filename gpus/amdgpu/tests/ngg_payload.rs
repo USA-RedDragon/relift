@@ -38,6 +38,35 @@ fn ngg_payload_cross_lane() {
     assert_eq!(analyze_ngg_paths(&graph(&exchange()), 0), LAUNCH);
 }
 #[test]
+fn ngg_cull_launch_payload_precedence() {
+    use relift_gpu_amdgpu::lower::analyze_ngg_triangle;
+    assert_eq!(
+        analyze_ngg_triangle(&graph(&exchange()), Ok(())),
+        "NGG LDS single triangle payload unproved"
+    );
+    let mut words = scheduled(&[0xd765000a, 0x000100c1, 0xd766000a, 0x000214c1]);
+    assert_eq!(
+        analyze_ngg_triangle(&graph(&words), Ok(())),
+        "NGG LDS v5 lane order unproved"
+    );
+    words[10] = 0x101;
+    assert_eq!(
+        analyze_ngg_triangle(&graph(&words), Ok(())),
+        "NGG LDS draw witness required; cull predicate unproved"
+    );
+    words[10] = 0x601;
+    assert_eq!(
+        analyze_ngg_triangle(&graph(&words), Err("header".into())),
+        PAYLOAD
+    );
+    words[12] = 0xbf800000;
+    assert_eq!(
+        analyze_ngg_triangle(&graph(&words), Err("header".into())),
+        "NGG LDS/repack unproved"
+    );
+}
+
+#[test]
 fn ngg_payload_refuses_undefined_or_aliased_data() {
     for (at, value) in [
         (0, THREE),

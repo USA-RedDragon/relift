@@ -113,6 +113,31 @@ pub(super) fn trace(
     vertices: u32,
     vcc_read: &mut bool,
 ) -> Option<Vec<NggLdsAccess>> {
+    simulate(graph, vertices, vcc_read, true, true)
+}
+
+/// AUTO and zero offsets define the vertex IDs, not an arbitrary lane ordering.
+/// Discharge both assumptions by dropping those definitions and entry EXEC.
+/// A single triangle cannot split across primitive groups.
+pub(super) fn triangle_stop(graph: &Graph) -> &'static str {
+    if trace(graph, 3, &mut false).is_none() {
+        "NGG LDS single triangle payload unproved"
+    } else if simulate(graph, 3, &mut false, false, true).is_none() {
+        "NGG LDS entry EXEC unproved"
+    } else if simulate(graph, 3, &mut false, false, false).is_none() {
+        "NGG LDS v5 lane order unproved"
+    } else {
+        "NGG LDS draw witness required; cull predicate unproved"
+    }
+}
+
+fn simulate(
+    graph: &Graph,
+    vertices: u32,
+    vcc_read: &mut bool,
+    prefix_known: bool,
+    ordered: bool,
+) -> Option<Vec<NggLdsAccess>> {
     let mut vcc = 0u128;
     if !(3..=32).contains(&vertices) || !vertices.is_multiple_of(3) {
         return None;
@@ -123,10 +148,10 @@ pub(super) fn trace(
         .rposition(|n| n.inst.encoding().name == "ENC_DS")?;
     let mut regs: Vec<Registers> = vec![[None; 256]; 32];
     for lane in 0..vertices {
-        regs[lane as usize][5] = Some(lane);
+        regs[lane as usize][5] = ordered.then_some(lane);
     }
     let prefix = u32::MAX >> (32 - vertices);
-    let mut exec = prefix;
+    let mut exec = prefix_known.then_some(prefix);
     let mut slots: [Option<NggLdsAccess>; 128] = [None; 128];
     let mut written = [false; 128];
     let mut events = Vec::new();
@@ -157,7 +182,7 @@ pub(super) fn trace(
                 load = 0;
             }
             "S_BARRIER" => written.fill(false),
-            "S_MOV_B64" if dst == 126 => exec = integer(i, word & 255)?,
+            "S_MOV_B64" if dst == 126 => exec = Some(integer(i, word & 255)?),
             "S_MOV_B32" | "S_MOV_B64" if load == 0 => {
                 let width = if name == "S_MOV_B64" { 2 } else { 1 };
                 if dst + width > 106 || !dst.is_multiple_of(width) {
@@ -216,6 +241,7 @@ pub(super) fn trace(
             "DS_WRITE_B32" | "DS_READ_B32" => {
                 let [addr, data, extra, dst] = i.raw[1].to_le_bytes();
                 let write = name == "DS_WRITE_B32";
+                let exec = exec?;
                 if (write && exec & !prefix != 0)
                     || extra != 0
                     || (write && dst != 0)
@@ -262,7 +288,8 @@ pub(super) fn trace(
                 pending = (!write).then_some(dst);
             }
             _ if pending.is_some() && name.starts_with("V_") => {}
-            _ if exec != 0 && name.starts_with("V_") => {
+            _ if name.starts_with("V_") && exec? != 0 => {
+                let exec = exec?;
                 for lane in 0..32 {
                     if exec & (1 << lane) != 0 {
                         vector(i, lane, &mut regs[lane as usize])?;
@@ -275,8 +302,8 @@ pub(super) fn trace(
             Flow::Next(to) | Flow::Jump(to) => to,
             Flow::Branch { taken, fallthrough } => {
                 let jump = match name {
-                    "S_CBRANCH_EXECZ" => exec == 0,
-                    "S_CBRANCH_EXECNZ" => exec != 0,
+                    "S_CBRANCH_EXECZ" => exec? == 0,
+                    "S_CBRANCH_EXECNZ" => exec? != 0,
                     "S_CBRANCH_SCC0" => !scc?,
                     "S_CBRANCH_SCC1" => scc?,
                     _ => return None,

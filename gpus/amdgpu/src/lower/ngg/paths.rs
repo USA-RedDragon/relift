@@ -20,12 +20,16 @@ pub fn analyze_ngg_paths(graph: &Graph, users: u32) -> String {
     }
 }
 
+pub(super) fn store(i: &Inst) -> bool {
+    let name = i.name();
+    i.field("GDS") == Some(1) || name.contains("_STORE") || name.contains("_ATOMIC")
+}
+
 fn prove(graph: &Graph, users: u32) -> Result<Definitions, String> {
     let mut lds = false;
     for node in &graph.nodes {
         let i = &node.inst;
-        let name = i.name();
-        if i.field("GDS") == Some(1) || name.contains("_STORE") || name.contains("_ATOMIC") {
+        if store(i) {
             return Err("NGG guest-visible store".into());
         }
         lds |= i.encoding().name == "ENC_DS" || i.field("LDS") == Some(1);

@@ -566,6 +566,44 @@ fn graphics_reachable(data: &[u8]) -> Result<(Vec<u32>, Vec<Inst>), String> {
     Ok((code, program))
 }
 
+/// No entry VGPR is defined in the stronger payload proof, regardless of
+/// GS/ES_VGPR_COMP_CNT. THDS_PER_SUBGRP controls fast launch only, which
+/// a live draw witness must exclude (Mesa d31140da, radv_shader_graphics.c:459).
+fn ngg_triangle_launch(r2: u32, ctx: &BTreeMap<u32, u32>) -> Result<(), String> {
+    let sub = ctx
+        .get(&0x2d3)
+        .ok_or("NGG LDS GE_NGG_SUBGRP_CNTL missing")?;
+    if sub & 511 != 1 {
+        return Err(format!(
+            "NGG LDS GE_NGG_SUBGRP_CNTL.PRIM_AMP_FACTOR={}",
+            sub & 511
+        ));
+    }
+    if sub >> 18 != 0 {
+        return Err("NGG LDS GE_NGG_SUBGRP_CNTL reserved bits".into());
+    }
+    for (reg, value, stop) in [
+        (0x1c2, 1, "NGG LDS SPI_SHADER_IDX_FORMAT"),
+        (0x2e4, 0, "NGG LDS VGT_GS_INSTANCE_CNT"),
+    ] {
+        if ctx.get(&reg) != Some(&value) {
+            return Err(stop.into());
+        }
+    }
+    for (bits, expected, stop) in [
+        (r2 & 1, 0, "NGG LDS SCRATCH_EN"),
+        (r2 & 0xff80, 0, "NGG LDS EXCP_EN"),
+        (r2 >> 18 & 1, 0, "NGG LDS OC_LDS_EN"),
+        (r2 >> 28, 0, "NGG LDS SHARED_VGPR_CNT"),
+        (r2 >> 19 & 255, 1, "NGG LDS LDS_SIZE"),
+    ] {
+        if bits != expected {
+            return Err(stop.into());
+        }
+    }
+    Ok(())
+}
+
 fn backward(i: &Inst) -> bool {
     (i.name() == "S_BRANCH" || i.name().starts_with("S_CBRANCH_")) && i.raw[0] & 0x8000 != 0
 }
@@ -712,6 +750,16 @@ impl Catalog {
             let mut options = Options::graphics(Stage::Geometry, inputs, 0);
             options.ngg_pos0_only = pos0_only;
             options.ngg_clip_mask = clip_mask;
+            if program.iter().any(|i| i.name() == "DS_WRITE_B32")
+                && program.iter().any(|i| i.name() == "DS_READ_B32")
+            {
+                let graph = relift_gpu_amdgpu::cfg::Graph::decode(super::OrdinaryLaunch, &code)
+                    .map_err(|e| format!("NGG forward graph: {e:?}"))?;
+                return Err(relift_gpu_amdgpu::lower::analyze_ngg_triangle(
+                    &graph,
+                    ngg_triangle_launch(rsrc2, &ctx),
+                ));
+            }
             let mut tables = None;
             let normalized = if program.iter().any(|i| i.name() == "S_LOAD_DWORDX4")
                 && program

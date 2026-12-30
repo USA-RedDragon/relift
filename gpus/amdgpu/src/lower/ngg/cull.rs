@@ -94,17 +94,43 @@ pub(super) fn publication(graph: &Graph) -> Option<()> {
 }
 
 pub(super) fn refusal(graph: &Graph) -> &'static str {
+    match payload_check(graph) {
+        Ok(()) => "NGG LDS launch unproved",
+        Err(stop) => stop,
+    }
+}
+
+/// The static launch check is only a prerequisite. A Wave32 AUTO draw,
+/// no fast launch, one triangle and the cull predicate still need proof.
+pub fn analyze_ngg_triangle(graph: &Graph, launch: Result<(), String>) -> String {
+    if graph
+        .nodes
+        .iter()
+        .any(|node| super::paths::store(&node.inst))
+    {
+        return "NGG guest-visible store".into();
+    }
+    if let Err(stop) = payload_check(graph) {
+        return stop.into();
+    }
+    match launch {
+        Err(stop) => stop,
+        Ok(()) => payload::triangle_stop(graph).into(),
+    }
+}
+
+fn payload_check(graph: &Graph) -> Result<(), &'static str> {
     let mut vcc_read = false;
     if publication(graph).is_none() {
-        "NGG LDS/repack unproved"
+        Err("NGG LDS/repack unproved")
     } else if (3..=32)
         .step_by(3)
         .any(|n| payload::trace(graph, n, &mut vcc_read).is_some())
     {
-        "NGG LDS launch unproved"
+        Ok(())
     } else if vcc_read {
-        "NGG LDS VCC unproved"
+        Err("NGG LDS VCC unproved")
     } else {
-        "NGG LDS payload unproved"
+        Err("NGG LDS payload unproved")
     }
 }

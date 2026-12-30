@@ -55,7 +55,7 @@ mod format;
 mod lds;
 mod mimg;
 mod ngg;
-pub use ngg::{NggLdsAccess, RawWindow, analyze_ngg_paths, ngg_lds_payload};
+pub use ngg::{NggLdsAccess, RawWindow, analyze_ngg_paths, analyze_ngg_triangle, ngg_lds_payload};
 mod cubic;
 mod exp;
 mod log;

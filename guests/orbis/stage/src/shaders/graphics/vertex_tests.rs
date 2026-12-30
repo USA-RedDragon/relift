@@ -1112,6 +1112,91 @@ fn ngg_multiple_constructed_windows() {
     }
 }
 
+fn launch_stop(reg: u32, value: u32, first: u32, data: u32, table: bool) -> String {
+    let mut h = [0u8; 176];
+    h[24..32].copy_from_slice(&72i64.to_le_bytes());
+    h[32..40].copy_from_slice(&112i64.to_le_bytes());
+    h[90] = 2;
+    h[92] = 4;
+    for (pair, (key, initial)) in h[96..].as_chunks_mut::<8>().0.iter_mut().zip([
+        (0x1b1u32, 0),
+        (0x1c3, 4),
+        (0x207, 0),
+        (0x1c2, 1),
+        (0x2d3, 1),
+        (0x2e4, 0),
+        (0xc8, 0),
+        (0xc9, 0),
+        (0x8a, 3 << 29),
+        (0x8b, (1 << 19) | (3 << 16) | 8),
+    ]) {
+        pair[..4].copy_from_slice(&key.to_le_bytes());
+        let bits = if key == reg { value } else { initial };
+        pair[4..].copy_from_slice(&bits.to_le_bytes());
+    }
+    let mut words = vec![
+        first, 0x9394ff03, 0x00040018, 0xbf850005, 0xbefe0481, 0x7e020280, 0xd8340000, data,
+        0xbefe04c1, 0xbf8c0000, 0xbf8a0000, 0x7e060280, 0xf4080402, 0xfa000010, 0x87158103,
+        0xd8d80000, 0x02000003, 0xbf8c0000, 0xe0002000, 0x80040a05, 0xbf8c3f70, 0xbf900009,
+        0xf8000941, 0, 0xf80008cf, 0x0a0a0a0a, 0xf8000201, 10, 0xbf810000,
+    ];
+    if !table {
+        words.drain(18..20);
+    }
+    let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut c = Catalog::default();
+    let stop = c.lower(&[(0, &h)], 0, 256, &h[..96], &bytes).unwrap_err();
+    assert!(c.entries.is_empty());
+    stop
+}
+
+#[test]
+fn ngg_cull_launch_catalog() {
+    let stop = |r, v| launch_stop(r, v, 0xbefe04c1, 0x101, true);
+    for amp in [128, 0, 2, 257, 511] {
+        for table in [true, false] {
+            assert_eq!(
+                launch_stop(0x2d3, (32 << 9) | amp, 0xbefe04c1, 0x101, table),
+                format!("NGG LDS GE_NGG_SUBGRP_CNTL.PRIM_AMP_FACTOR={amp}")
+            );
+        }
+    }
+    assert_eq!(
+        stop(0, 0),
+        "NGG LDS draw witness required; cull predicate unproved"
+    );
+    for count in 0..=3 {
+        assert_eq!(stop(0x8a, count << 29), stop(0, 0));
+        assert_eq!(stop(0x8b, (1 << 19) | (count << 16) | 8), stop(0, 0));
+    }
+    assert_eq!(stop(0x2d3, (32 << 9) | 1), stop(0, 0));
+    for (reg, value, reason) in [
+        (0x1c2, 2, "SPI_SHADER_IDX_FORMAT"),
+        (0x2d3, 0x40001, "GE_NGG_SUBGRP_CNTL reserved bits"),
+        (0x2e4, 1, "VGT_GS_INSTANCE_CNT"),
+        (0x8b, 3 << 16, "LDS_SIZE"),
+        (0x8b, 0x130000, "LDS_SIZE"),
+        (0x8b, 0xb0001, "SCRATCH_EN"),
+        (0x8b, 0xf0000, "OC_LDS_EN"),
+        (0x8b, 0x100b0000, "SHARED_VGPR_CNT"),
+        (0x8b, 0xb0080, "EXCP_EN"),
+    ] {
+        assert_eq!(stop(reg, value), format!("NGG LDS {reason}"));
+    }
+}
+
+#[test]
+fn ngg_cull_launch_does_not_assume_vertex_order_or_exec() {
+    assert_eq!(
+        launch_stop(0, 0, 0xbefe04c1, 0x501, false),
+        "NGG LDS v5 lane order unproved"
+    );
+    assert_eq!(
+        launch_stop(0, 0, 0x7e060280, 0x101, true),
+        "NGG LDS entry EXEC unproved"
+    );
+}
+
 fn path_stop(body: &[u32]) -> String {
     let mut words = vec![0xbf068008];
     words.extend(body);
