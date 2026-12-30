@@ -25,7 +25,9 @@ pub(crate) fn prove(
 ) -> Result<[u32; 4], String> {
     let array_fetch = inputs == 0x302 && colour == 4;
     let scalar_only = inputs == 2 && declared == 2 && colour == 4 && scalar_only(p);
+    let center = inputs == 2 && !level_zero && inline.is_some();
     let mut constants = [None; 108];
+    let mut written = 0u128;
     let mut state = State {
         values: [Value::Undefined; 256],
         primitive: false,
@@ -70,6 +72,9 @@ pub(crate) fn prove(
             {
                 return Err("buffered saved EXEC or pending overwrite".into());
             }
+            if center && written & mask != 0 {
+                return Err("center constant sampler overwritten word".into());
+            }
             Ok(mask)
         };
         match i.name() {
@@ -83,6 +88,9 @@ pub(crate) fn prove(
                 return Ok(channels);
             }
             _ if state.exported => return Err("buffered operation after DONE".into()),
+            n if center && !whole && !restored && n.starts_with("V_") => {
+                return Err("center constant sampler vector before WQM".into());
+            }
             "S_NOP" | "S_INST_PREFETCH" => (),
             "S_MOV_B32" if w == 0xbefc0300 | users && primitive_live => state.primitive = true,
             "S_MOV_B32" if level_zero && dst < 106 => {
@@ -108,7 +116,7 @@ pub(crate) fn prove(
                 primitive_live &= dst != users;
             }
             "S_BFM_B64" | "S_MOV_B64"
-                if !level_zero && inline.is_some() && dst < 106 && source != 126 =>
+                if !center && !level_zero && inline.is_some() && dst < 106 && source != 126 =>
             {
                 if !dst.is_multiple_of(2) {
                     return Err("Z sampler pair alignment".into());
@@ -131,7 +139,10 @@ pub(crate) fn prove(
                 constants[dst as usize] = Some(value as u32);
                 constants[dst as usize + 1] = Some((value >> 32) as u32);
             }
-            "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if level_zero => {
+            "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32"
+                if level_zero
+                    || center && (i.name() != "S_MOV_B64" || dst != 126 && source != 126) =>
+            {
                 let constant = |s| {
                     super::super::indirect::constant(i, s).ok_or("level-zero sampler immediate")
                 };
@@ -153,6 +164,7 @@ pub(crate) fn prove(
                 }
                 state.scalars &= !mask;
                 primitive_live &= mask & (1 << users) == 0;
+                written |= mask;
                 constants[dst as usize] = Some(value);
                 if n == 2 {
                     constants[dst as usize + 1] = Some(0);
@@ -250,6 +262,9 @@ pub(crate) fn prove(
                     let Some([Some(a), Some(b), Some(c), Some(d)]) =
                         constants.get(start..start + 4)
                     else {
+                        if center {
+                            return Err("center constant sampler unknown word".into());
+                        }
                         return Err("level-zero sampler provenance".into());
                     };
                     inline.push([*a, *b, *c, *d]);
@@ -358,7 +373,7 @@ pub(crate) fn prove(
                 return Err("array fetch mask dataflow".into());
             }
             n if n.starts_with("V_") => {
-                state.vector(i, &mut vcc, !level_zero && inline.is_some())?
+                state.vector(i, &mut vcc, !center && !level_zero && inline.is_some())?
             }
             n => return Err(format!("buffered pixel {n}")),
         }

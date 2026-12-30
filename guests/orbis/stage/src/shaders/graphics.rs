@@ -1448,6 +1448,29 @@ impl Catalog {
                 && sh[&10] & (1 << 21) != 0
                 && ctx[&0x1b8] == 1 << 24
                 && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16"));
+        let constant_center = inputs == 2
+            && ena == inputs
+            && colour == 4
+            && (1..=8).contains(&declared)
+            && (2..=32).contains(&users)
+            && !(matches!(users, 2 | 4) && declared == 1)
+            && !(users == 2 && declared == 2 && ctx[&0x1b8] == 1 << 24)
+            && !(users == 5 && declared > 1 && sh[&10] & (1 << 21) != 0 && ctx[&0x1b8] == 1 << 24)
+            && !shifted
+            && !buffered
+            && program
+                .first()
+                .is_some_and(|i| i.name() == "S_INST_PREFETCH")
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+            && program.iter().any(|i| i.name() == "S_BFM_B32")
+            && !program
+                .iter()
+                .any(|i| i.name().starts_with("S_CBRANCH") || i.name() == "S_BRANCH")
+            && program
+                .iter()
+                .filter(|i| i.encoding().name.contains("MIMG"))
+                .map(Inst::name)
+                .eq(["IMAGE_SAMPLE"]);
         let array_fetch = inputs == 0x302
             && ena == inputs
             && (1..=8).contains(&declared)
@@ -1503,10 +1526,14 @@ impl Catalog {
             && ctx[&0x1b8] & !(1 << 24) == 0
             && (level_zero
                 || scalar_only
+                || constant_center
                 || (array_fetch || shifted || buffered)
                     && program.iter().any(|i| i.name() == "S_WQM_B64"))
         {
-            let constant_sampler = level_zero || constant_z;
+            if constant_center && !program.iter().any(|i| i.name() == "S_WQM_B64") {
+                return Err("center constant sampler requires WQM".into());
+            }
+            let constant_sampler = level_zero || constant_z || constant_center;
             let mut plan = if constant_sampler {
                 snapshot::prove_constant_sampler(&program, users)?
             } else {
@@ -1548,7 +1575,7 @@ impl Catalog {
             if shifted_mrt {
                 requirements |= 512;
             }
-            if shifted || level_zero || array_fetch || scalar_only {
+            if shifted || level_zero || array_fetch || scalar_only || constant_center {
                 requirements |= (1 << 30) | (declared << 19);
                 requirements |= dense_parameters(&channels, declared)
                     .ok_or("shifted sampler sparse parameters")?;

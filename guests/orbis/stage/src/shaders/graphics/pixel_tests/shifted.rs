@@ -498,3 +498,54 @@ fn shifted_dense_buffered_sampler() {
         assert!(build(&bad).is_err(), "{k}");
     }
 }
+
+#[test]
+fn center_constant_sampler() {
+    let mut words = super::CENTER_INLINE;
+    words[1] = 0xbefc0306;
+    let build = |p: &[u32]| super::catalog_inputs(p, 4, [2, 2, 6, 0x2c0000, 1 << 24, 1]);
+    let rows = build(&words).expect("center implicit constant sampler");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(spv.iter().filter(|&&w| w == 0x50057).count(), 1);
+    assert_eq!(rows.arithmetic_channels[&key.code], [3, 0, 0, 0]);
+    let mut data = String::new();
+    rows.emit(&mut data).unwrap();
+    rows.emit_indirect(&mut data).unwrap();
+    assert!(data.contains(".version = 7, .load_count = 1"));
+    assert!(data.contains(".constant_sampler = true"));
+    assert!(data.contains(".inline_sampler = { 18u, 16773120u, 72351744u, 0u }"));
+    println!("CENTER_BEGIN\n{data}CENTER_END");
+    for width in [0, 32] {
+        let mut boundary = words;
+        boundary[3] = 0x7fff1234;
+        boundary[4] = 0xb0088001;
+        boundary[5] = 0x92098c80 | width;
+        let rows = build(&boundary).unwrap();
+        let plan = rows.pixel_snapshots.values().next().unwrap();
+        assert_eq!(plan.inline, [[0xffff8001, 0, 0x7fff1234, 0]]);
+    }
+    let reject = |p: &[u32], why: &str| assert_eq!(build(p).err().as_deref(), Some(why));
+    let mut unknown = words;
+    unknown[4] = 0xbf800000;
+    reject(&unknown, "center constant sampler unknown word");
+    let mut no_wqm = words;
+    no_wqm[9] = 0xbf800000;
+    reject(&no_wqm, "center constant sampler requires WQM");
+    let mut inline = words.to_vec();
+    inline.splice(2..4, [0xbe8a0481]);
+    reject(&inline, "level-zero sampler pair");
+    let mut high = words;
+    high[3] |= 1 << 31;
+    reject(&high, "level-zero sampler literal high bit");
+    let mut copy = words.to_vec();
+    copy.insert(6, 0xbe880300);
+    reject(&copy, "buffered pixel S_MOV_B32");
+    for op in [0xb0080013, 0x92098c80, 0x8f0a8100] {
+        let mut overwrite = words.to_vec();
+        overwrite.insert(6, op);
+        reject(&overwrite, "center constant sampler overwritten word");
+    }
+    let mut load = words.to_vec();
+    load.splice(6..6, [0xf40002c0, 0xfa000000]);
+    reject(&load, "center constant sampler overwritten word");
+}
