@@ -32,6 +32,7 @@ struct Facts {
     masks: u128,
     coverage: u128,
     vector: [bool; 256],
+    addr: u32,
     packed: [bool; 256],
     first: [Option<u8>; 256],
     primitive: bool,
@@ -76,7 +77,11 @@ impl Facts {
             _ => false,
         };
         if !defined {
-            return Err(stop("undefined or wave-dependent operand"));
+            return Err(stop(super::SampledInputs::unknown(
+                self.addr,
+                src.wrapping_sub(256),
+                "undefined or wave-dependent operand",
+            )));
         }
         Ok(())
     }
@@ -198,19 +203,26 @@ impl Facts {
                 }
                 self.primitive = true;
             }
+            "V_INTERP_MOV_F32" if options.combined_sampler => {
+                let dst = (w >> 18 & 255) as usize;
+                if !self.primitive || !self.full || dst < 2 || i.field("VSRC") != Some(2) {
+                    return Err(stop("flat P0 primitive or destination"));
+                }
+                self.write_vector(dst, options)?;
+            }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
                 let dst = (w >> 18 & 255) as usize;
                 let attr = (w >> 8) as u8;
                 let first = name == "V_INTERP_P1_F32";
-                if options.ps_input_addr != 2
+                if !(options.ps_input_addr == 2 || options.combined_sampler && super::SampledInputs::center_xy(options.ps_input_addr))
                     || !self.primitive
                     || !self.full
                     || dst < 2
-                    || attr >= 4
+                    || !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
                     || i.field("VSRC") != Some(u32::from(!first))
                 {
-                    return Err(stop("requires full center PARAM0 interpolation"));
+                    return Err(stop("requires full center interpolation"));
                 }
                 if first {
                     self.first[dst] = Some(attr);
@@ -380,7 +392,7 @@ pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options, frozen: bool)
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;
-    if options.ps_input_addr == 0x302 {
+    if super::SampledInputs::center_xy(options.ps_input_addr) {
         vector[2..4].fill(true);
     }
     incoming[0] = Some(Facts {
@@ -389,6 +401,7 @@ pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options, frozen: bool)
         masks: 0,
         coverage: 0,
         vector,
+        addr: options.ps_input_addr,
         packed: [false; 256],
         first: [None; 256],
         primitive: false,

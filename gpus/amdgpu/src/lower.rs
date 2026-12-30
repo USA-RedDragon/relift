@@ -77,6 +77,8 @@ pub use quad::{
 mod rcp;
 mod salu;
 pub(crate) use salu::cmp_op;
+mod sampled_inputs;
+pub use sampled_inputs::SampledInputs;
 mod smem;
 mod tx;
 pub(crate) use tx::ci::compute_wave;

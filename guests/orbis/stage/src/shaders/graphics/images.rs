@@ -1,5 +1,5 @@
-use super::{BTreeMap, Catalog, Options, Stage, Variant, dense_parameters, graphics_reachable, pixel_key, record_channels, snapshot};
-use relift_gpu_amdgpu::lower::lower_pixel_images;
+use super::{BTreeMap, Catalog, Options, Stage, Variant, dense_parameters, graphics_reachable, pixel_key, snapshot};
+use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_images};
 
 impl Catalog {
     pub(super) fn sampled_center(
@@ -27,11 +27,27 @@ impl Catalog {
         if mode & 0x8ff000 != 0xc0000 {
             return Err(refuse("float mode"));
         }
-        if declared != 1 {
-            return Err(refuse("wave or parameter count"));
+        if declared & 0x8000 != 0 {
+            return Err(refuse("wave32"));
         }
-        if ctx.get(&0x1b3) != Some(&2) || ctx.get(&0x1b4) != Some(&2) {
-            return Err(refuse("center inputs"));
+        if declared & !63 != 0 {
+            return Err(refuse("SPI_PS_IN_CONTROL flags"));
+        }
+        if !(1..=31).contains(&declared) {
+            return Err(refuse("parameter count"));
+        }
+        let (&ena, &inputs) = ctx.get(&0x1b3).zip(ctx.get(&0x1b4)).ok_or_else(|| refuse("input fields"))?;
+        if (ena | inputs) & 0x44 != 0 {
+            return Err(refuse("centroid inputs"));
+        }
+        if (ena | inputs) & 0x11 != 0 {
+            return Err(refuse("sample inputs"));
+        }
+        if (ena | inputs) & 0x1000 != 0 && !SampledInputs::center_xy(inputs) {
+            return Err(refuse("front face"));
+        }
+        if ena != inputs || inputs != 2 && !SampledInputs::center_xy(inputs) {
+            return Err(refuse("center or center XY inputs"));
         }
         if ctx.get(&0x1c4) != Some(&0) {
             return Err(refuse("depth"));
@@ -55,21 +71,14 @@ impl Catalog {
         if program.iter().any(|i| i.name().contains("BRANCH")) {
             return Err(refuse("branch"));
         }
-        let mut channels = [0; 4];
-        for i in program.iter().filter(|i| i.name() == "V_INTERP_P2_F32") {
-            if i.field("ATTR") != Some(0) {
-                return Err(refuse("nonzero PARAM"));
-            }
-            record_channels(&mut channels, 0, 1 << (i.raw[0] >> 8 & 3));
-        }
-        let Some(params) = dense_parameters(&channels, declared) else {
-            return Err(refuse("missing PARAM0"));
-        };
-        let plan = snapshot::prove_images(&program, users).map_err(|e| format!("{reason}; image: {e}"))?;
+        let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
+        let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
+        let mut plan = snapshot::prove_images(&program, users).map_err(|e| format!("{reason}; image: {e}"))?;
+        plan.flat_params = flat;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
         let requirements = (1 << 31) | (1 << 30) | (declared << 19) | params | 8192 | 1024 | 256 | 16 | 2;
         let (mode, clamp) = pixel_key(mode, requirements);
-        let mut options = Options::graphics(Stage::Pixel, users, 2);
+        let mut options = Options::graphics(Stage::Pixel, users, inputs);
         options.float_mode = 0xc0;
         options.ieee = false;
         options.wave64 = true;
@@ -84,7 +93,7 @@ impl Catalog {
             code,
             users,
             mode,
-            inputs: 2,
+            inputs,
             colour: 4,
             depth_format: 0,
             wave: 64,

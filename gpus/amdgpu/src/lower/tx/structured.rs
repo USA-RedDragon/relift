@@ -3,6 +3,8 @@ use crate::Isa;
 use crate::cfg::{Flow, Graph, WaveSize, first_key, progress};
 use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 
+use crate::lower::SampledInputs;
+
 mod coverage;
 mod facts;
 mod frozen;
@@ -124,7 +126,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     let sampled = matches!(route, Route::Images(..));
     if sampled && (!options.combined_sampler
         || options.color_format != 4
-        || options.ps_input_addr != 2
+        || options.ps_input_addr != 2 && !SampledInputs::center_xy(options.ps_input_addr)
         || options.ps_live_inputs.is_some()
         || options.flat_param0)
     {
@@ -133,7 +135,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     if !sampled && (options.combined_sampler || options.flat_param0) {
         return Err(stop("requires unsampled non-flat inputs"));
     }
-    if !matches!(options.ps_input_addr, 0 | 2 | 0x100 | 0x302) {
+    if !sampled && !matches!(options.ps_input_addr, 0 | 2 | 0x100 | 0x302) {
         return Err(stop(&format!(
             "SPI_PS_INPUT_ADDR={:#x}",
             options.ps_input_addr
@@ -178,7 +180,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         Route::Images(loads, samples) => {
             let slots = frozen::bind(&graph, loads)?;
             let proof = coverage::Coverage::prove(&graph, wave)?;
-            images::prove(&graph, &plan, loads, samples, &proof)?;
+            images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
             coverage = Some(proof);
             Some(slots)
         }
@@ -217,8 +219,19 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
-    t.point = options.ps_input_addr == 0x302;
-    t.graphics_inputs(options)?;
+    if sampled {
+        t.flat_params = SampledInputs::prove(graph.nodes.iter().map(|n| &n.inst), 31)
+            .map_err(stop)?
+            .flat;
+    }
+    t.point = !sampled && options.ps_input_addr == 0x302;
+    if sampled && SampledInputs::center_xy(options.ps_input_addr) {
+        let mut launch = options.clone();
+        launch.ps_live_inputs = Some(0x302);
+        t.graphics_inputs(&launch)?;
+    } else {
+        t.graphics_inputs(options)?;
+    }
     t.point = false;
     let mut enabled = vec![0; graph.nodes.len()];
     for step in plan

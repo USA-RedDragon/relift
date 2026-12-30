@@ -9,7 +9,7 @@ mod tests;
 #[derive(Clone, Copy)]
 pub(super) struct Ready<'g> {
     graph: &'g Graph,
-    writer: usize,
+    writer: Option<usize>,
 }
 
 /// One uninterrupted helper cohort. Slot ownership, VM readiness, scalar
@@ -103,11 +103,15 @@ impl<'g> Coverage<'g> {
 
     fn ready(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
         if !self.helpers.contains(&site)
-            || inputs.iter().any(|r| !std::ptr::eq(self.graph, r.graph) || r.writer >= site)
+            || inputs.iter().any(|r| !std::ptr::eq(self.graph, r.graph) || r.writer.is_some_and(|w| w >= site))
         {
             return Err(stop("coverage helper cohort or writer order"));
         }
-        Ok(Ready { graph: self.graph, writer: site })
+        Ok(Ready { graph: self.graph, writer: Some(site) })
+    }
+
+    pub(super) fn position(&self) -> Ready<'g> {
+        Ready { graph: self.graph, writer: None }
     }
 
     /// The caller supplies every current vector input, after wait and component checks.

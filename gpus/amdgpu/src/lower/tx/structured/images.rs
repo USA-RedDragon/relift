@@ -80,6 +80,7 @@ pub(super) fn prove(
     loads: &[FrozenLoad],
     images: &[[u32; 2]],
     coverage: &Coverage<'_>,
+    addr: u32,
 ) -> Res<()> {
     let [Step { guard: None, body: Body::Nodes(nodes), tail: Tail::End }] = plan.root.as_slice() else {
         return Err(stop("image requires unguarded straight-line schedule"));
@@ -88,6 +89,9 @@ pub(super) fn prove(
         return Err(stop("image schedule or binding count"));
     }
     let mut ready: [Option<Ready<'_>>; 256] = [None; 256];
+    if super::SampledInputs::center_xy(addr) {
+        ready[2..4].fill(Some(coverage.position()));
+    }
     let mut ordinal = 0;
     let mut restored = false;
     let mut overwritten = [false; 2];
@@ -95,7 +99,9 @@ pub(super) fn prove(
         let i = &graph.nodes[site].inst;
         let [w, z, ..] = i.raw;
         let get = |r: u32| {
-            ready.get(r as usize).copied().flatten().ok_or_else(|| stop("image undefined helper input"))
+            ready.get(r as usize).copied().flatten().ok_or_else(|| {
+                stop(super::SampledInputs::unknown(addr, r, "image undefined helper input"))
+            })
         };
         match i.name() {
             "S_MOV_B64" => restored |= i.field("SDST") == Some(126),
@@ -144,7 +150,7 @@ pub(super) fn prove(
                     "ENC_VINTRP" => {
                         let d = w >> 18 & 255;
                         let second = n == "V_INTERP_P2_F32";
-                        if overwritten[usize::from(second)] {
+                        if n != "V_INTERP_MOV_F32" && overwritten[usize::from(second)] {
                             return Err(stop("image center input clobbered"));
                         }
                         if second {

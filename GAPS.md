@@ -2794,6 +2794,12 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - Ordered pixel snapshots can fetch one masked red channel from a single-level 64×64×32 R16_UNORM array before sampling a 2D image. Other array layouts, unbounded coordinates and nonzero fetch levels still need bounds and descriptor proofs. Stride-16 sampler reads use the unscaled byte limit, as in the indexed sampler: RDNA 2 Tables 33 and 37 disagree on the units of `NUM_RECORDS`. Probe the ambiguous range and check the array fetch and packed result against hardware.
 
+### PS5 structured pixel sample inputs
+
+- Dense Wave64 center interpolation and mixed P0 need the same slot numbers and exported components in both stages. Sparse, defaulted or remapped inputs and entirely flat launches need distinct link proofs. The catalog encodes 1–31 parameters; device varying limits still apply.
+- Only center I/J and optional position XY are live. Z, W, front face and ancillary may reserve registers after XY but a read before a proved write must stop. Prove their values, including `FRONT_FACE_ALL_BITS`, against a hardware reference before using them. Centroid, sample inputs and unequal ENA/ADDR require separate proofs.
+- Wave32 needs a single-word saved EXEC, WQM and restore proof throughout snapshot collection, helper tracking, emission and runtime selection. No Wave64 mask-pair inference applies.
+
 ### PS5 structured pixel samples and arithmetic
 
 - Frozen, ordered image and sampler reads only: up to four paired normalized 2D FP32 samples on a single straight-line Wave64 center cohort. No mixed masks, premature exits, unproved helper writers, pending operands, array views, or indirect sampler selection. Keep each supported derivative in uniform control; test expansion, clobber, and restore before extending.

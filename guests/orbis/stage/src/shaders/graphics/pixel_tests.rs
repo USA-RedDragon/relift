@@ -7,6 +7,7 @@ mod images;
 mod level_zero;
 mod multiplier_tests;
 mod ordinary_mixed;
+mod sampled_inputs;
 mod position_quad;
 mod shifted;
 mod snapshot_limits;

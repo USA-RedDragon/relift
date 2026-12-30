@@ -2067,6 +2067,68 @@ TEST(orbis_graphics_exact_variants)
     program.graphics_count = 2;
     program.indirect_count = 1;
     const rl_orbis_indirect snapshot_image = { .version = 7, .load_count = 1 };
+    catalog[0] = shifted;
+    const rl_orbis_indirect mixed_image = { .version = 7, .load_count = 1, .samples = { { .dimension = 1 } } };
+    program.indirect = &mixed_image;
+    catalog[0].flat_params = 2;
+    set(p, 0xA192, 1025);
+    reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+    if (reason)
+        fprintf(stderr, "sampled mixed linkage: %s\n", reason);
+    CHECK(!reason && pair.use_param_spv);
+    set(p, 0xA192, 1);
+    CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+    catalog[0].flat_params = 4;
+    CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+    catalog[0] = shifted;
+    {
+        const rl_orbis_graphics vertex = catalog[1];
+        catalog[0].requirements = (shifted.requirements & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_PARAM0_ZW)) |
+                                  (8u << 19) | (7u << 24);
+        catalog[0].param_channels[0] = 0x11111111;
+        catalog[1].requirements = (vertex.requirements & ~RL_ORBIS_GS_EXTRA_PARAMS) | (7u << 8);
+        catalog[1].param_channels[0] = 0x11111111;
+        set(p, 0xA1B6, 8);
+        set(p, 0xA1B1, 14);
+        for (unsigned i = 2; i < 8; i++)
+            set(p, 0xA191 + i, i);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(!reason && pair.use_param_spv);
+        catalog[1].param_channels[0] &= 0x0FFFFFFF;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "PARAM7 shader reads unexported components"));
+        catalog[1].param_channels[0] = 0x11111111;
+        set(p, 0xA198, 6);
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        set(p, 0xA198, 7);
+        for (unsigned i = 0; i < 3; i++) {
+            const unsigned mismatch[] = { 7, 0x8008, 0x48 };
+            set(p, 0xA1B6, mismatch[i]);
+            CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        }
+        catalog[0].requirements = (catalog[0].requirements & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM)) |
+                                  (12u << 19) | (11u << 24);
+        catalog[0].param_channels[1] = 0x1111;
+        catalog[1].requirements = (vertex.requirements & ~RL_ORBIS_GS_EXTRA_PARAMS) | (11u << 8);
+        catalog[1].param_channels[1] = 0x1111;
+        set(p, 0xA1B6, 12);
+        set(p, 0xA1B1, 22);
+        for (unsigned i = 8; i < 12; i++)
+            set(p, 0xA191 + i, i);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(!reason && pair.use_param_spv);
+        catalog[0].param_channels[1] |= 0x10000;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        catalog[0].param_channels[1] = 0x1111;
+        catalog[1].param_channels[1] = 0x111;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "PARAM11 shader reads unexported components"));
+        catalog[1] = vertex;
+        set(p, 0xA1B6, 2);
+        set(p, 0xA1B1, 2);
+        for (unsigned i = 2; i < 12; i++)
+            set(p, 0xA191 + i, 0);
+    }
     program.indirect = &snapshot_image;
     catalog[0] = shifted;
     {
