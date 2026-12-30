@@ -166,6 +166,28 @@ static void catalog_discard_mrt(bool snapshot)
             }
         p->error[0] = '\0';
     }
+    if (snapshot) {
+        rows[0].ps_input_addr = 0xf02;
+        rows[0].requirements = RL_ORBIS_PS_POSITION_DISCARD_MRT;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 0xf02, 0xf02 }, 2));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA200, (uint32_t[]){ 0 }, 1));
+        rl_orbis_graphics_pair pair;
+        CHECK(!rl_orbis_graphics_select_draw(&catalog, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA203, (uint32_t[]){ 0x1050 }, 1));
+        CHECK(!rl_orbis_graphics_select_draw(&catalog, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA200, (uint32_t[]){ 6 }, 1));
+        const char *err = rl_orbis_graphics_select_draw(&catalog, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(err && strstr(err, "DB_DEPTH_CONTROL"));
+        for (unsigned bit = 1; bit <= 8; bit <<= 1) {
+            CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA200, &bit, 1));
+            err = rl_orbis_graphics_select_draw(&catalog, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            CHECK(err && strstr(err, "DB_DEPTH_CONTROL"));
+        }
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA200, (uint32_t[]){ 0 }, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA203, (uint32_t[]){ 0x10 }, 1));
+        err = rl_orbis_graphics_select_draw(&catalog, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(err && strstr(err, "DB_SHADER_CONTROL"));
+    }
     fprintf(stderr, "discard MRT%s: exact 32x32 RGBA8, R32F and depth pixels on %s\n",
             snapshot ? " (v7 snapshot)" : "", rl_vkdev()->name);
     rl_orbis_pm4_free(p);

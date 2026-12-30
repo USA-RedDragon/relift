@@ -799,6 +799,58 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
+    fn position_mask(&self, options: &Options) -> Res<usize> {
+        if !options.wave64
+            || options.color_format <= 15
+            || options.dx10_clamp.is_none()
+            || options.combined_sampler
+        {
+            return stop("position MRT requires wave64 and keyed clamp");
+        }
+        let Some(exit) = self.body.iter().position(|i| is_branch(i.name())) else {
+            return stop("position MRT coverage exit");
+        };
+        let Some((mask, prefix)) = self.body[..exit].split_last() else {
+            return stop("position MRT missing coverage reduction");
+        };
+        if mask.name() != "S_ANDN2_B64"
+            || mask.field("SDST") != Some(super::VCC_LO)
+            || mask.field("SSRC0") != Some(EXEC_LO)
+            || mask.field("SSRC1") != Some(super::VCC_LO)
+            || self.body[exit].name() != "S_CBRANCH_SCC0"
+            || self.layout.target(exit) != Some(self.null)
+        {
+            return stop("position MRT needs EXEC minus VCC and SCC0 null exit");
+        }
+        let mut restored = false;
+        for i in &self.body[exit + 1..] {
+            match i.name() {
+                "S_MOV_B64"
+                    if !restored
+                        && i.field("SDST") == Some(EXEC_LO)
+                        && i.field("SSRC0") == Some(super::VCC_LO) =>
+                {
+                    restored = true;
+                }
+                "V_MOV_B32" | "V_CVT_PKRTZ_F16_F32" | "S_NOP" => (),
+                _ => return unsupported(i, "position MRT survivor body"),
+            }
+        }
+        if !restored {
+            return stop("position MRT missing EXEC restore");
+        }
+        for i in prefix {
+            match i.name() {
+                "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX4" | "S_WAITCNT"
+                | "S_INST_PREFETCH" | "S_NOP" | "V_MOV_B32" | "V_CVT_U32_F32" | "V_AND_B32"
+                | "V_ASHRREV_I32" | "V_LSHL_ADD_U32" | "V_CMP_EQ_U32" | "V_CMP_GT_F32"
+                | "V_CNDMASK_B32" => (),
+                _ => return unsupported(i, "position MRT mask prefix"),
+            }
+        }
+        Ok(exit - 1)
+    }
+
     fn check(&self, options: &Options, snapshot: bool) -> Res<u32> {
         let mut narrowed = false;
         let mut whole = false;
@@ -825,6 +877,9 @@ impl<'a> Plan<'a> {
         let mut helper_stale = [false; 256];
         let mut defined = [false; 256];
         let center = snapshot && options.ps_input_addr & 0x2000 != 0;
+        let position_mask = (snapshot && options.ps_input_addr == 0x302)
+            .then(|| self.position_mask(options))
+            .transpose()?;
         let ancillary =
             super::super::PixelLaunch::new(options.ps_input_addr, options.ps_input_addr)
                 .ok()
@@ -839,7 +894,10 @@ impl<'a> Plan<'a> {
             .iter()
             .position(|i| !matches!(i.name(), "S_INST_PREFETCH" | "S_NOP"));
         let mut bary = [true; 2];
-        let incoming = if center {
+        let incoming = if position_mask.is_some() {
+            defined[2..4].fill(true);
+            0
+        } else if center {
             4
         } else if options.ps_input_addr == 1 << 8 {
             1
@@ -1013,7 +1071,8 @@ impl<'a> Plan<'a> {
             let source = i.field("SSRC0").unwrap_or(255);
             let dest = i.field("SDST").unwrap_or(255);
             let live_source = source < 128 && coverage & (1 << source) != 0;
-            let save_dest = (options.user_sgprs..=105).contains(&dest) && dest % pair == 0;
+            let save_dest = position_mask == Some(k)
+                || (options.user_sgprs..=105).contains(&dest) && dest % pair == 0;
             if center {
                 if primitive == Some(k) || dest == 124 {
                     if primitive != Some(k) || i.raw[0] != 0xbefc0300 | options.user_sgprs {
@@ -1587,6 +1646,7 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     let mut t = Tx::new(options);
     t.projected_masks = true;
     t.position_discard = options.ps_input_addr == 1 << 8;
+    t.point = snapshot && options.ps_input_addr == 0x302;
     t.flush = options.float_mode == 0xc0;
     t.native_flush = t.flush && options.native_f32_flush;
     t.combined_sampler = options.combined_sampler;

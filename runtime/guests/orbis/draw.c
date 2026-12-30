@@ -4021,7 +4021,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor requirements");
     bool position = req == RL_ORBIS_PS_POSITION_XY || req == (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_MRT) ||
                     req == (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_AR_TO_RG);
-    if (position && ((pair->pixel->ps_input_addr & ~0xC00u) != 0x302u || pair->pixel->rsrc1_mode != 0xC0000 ||
+    bool position_kill = discard_snapshot && pair->pixel->requirements == RL_ORBIS_PS_POSITION_DISCARD_MRT;
+    if (position_kill && (d->depth.test || d->depth.write || d->depth.bounds || d->depth.stencil_test || d->depth.stencil_write))
+        return rl_orbis_pm4_fail(p, k, "position discard requires depth and stencil disabled");
+    if (position && ((pair->pixel->ps_input_addr & ~0xC00u) != 0x302u ||
+                     (pair->pixel->rsrc1_mode & ~(position_kill ? 1u << 21 : 0u)) != 0xC0000 ||
                      (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24))))
         rl_orbis_pm4_fail(p, k, "pixel position branch raster inputs");
     bool mrt = (req & RL_ORBIS_PS_MRT) != 0;

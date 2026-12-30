@@ -1963,7 +1963,10 @@ impl Catalog {
                     Ok::<_, String>(flags)
                 })?
         };
-        if requirements & 512 != 0 && colour != 0x74 {
+        if requirements == pixel::POSITION_DISCARD_MRT {
+            let mask = discard_mrt_exports(&program, colour)?;
+            self.shader_masks.insert(code.clone(), mask);
+        } else if requirements & 512 != 0 && colour != 0x74 {
             let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
             let exports = &program[program.len() - 1 - count..program.len() - 1];
             let mask = pixel::mrt_exports(exports, colour)?;
@@ -2044,7 +2047,11 @@ impl Catalog {
                     return Err("pixel position branch raster inputs".into());
                 }
                 options.ps_input_addr = inputs;
-                if branch_plan.is_some() {
+                if requirements == pixel::POSITION_DISCARD_MRT {
+                    options.wave64 = wave == 64;
+                    options.ps_input_addr = 0x302;
+                    relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&program, &options)
+                } else if branch_plan.is_some() {
                     relift_gpu_amdgpu::lower::lower_position_snapshot(&program, &options)
                 } else {
                     relift_gpu_amdgpu::lower::lower_position_branch(&program, &options)

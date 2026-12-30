@@ -650,6 +650,8 @@ pub(super) fn prove(
     prove_edges(program, users, colour, guarded, 0, false)
 }
 
+pub(super) const POSITION_DISCARD_MRT: u32 = 1 | 512 | 8192 | 16384;
+
 pub(super) fn branch_snapshot(
     program: &[Inst],
     users: u32,
@@ -682,6 +684,14 @@ pub(super) fn branch_snapshot(
             .collect();
         super::snapshot::prove(&prefix, users)?
     };
+    if colour > 15
+        && program[first_edge].name() == "S_CBRANCH_SCC0"
+        && program[..first_edge]
+            .last()
+            .is_some_and(|i| i.name() == "S_ANDN2_B64" && i.field("SDST") == Some(106))
+    {
+        return Ok((POSITION_DISCARD_MRT, plan));
+    }
     let flags = prove_edges(program, users, colour, false, 0x302, true)?;
     Ok((flags, plan))
 }

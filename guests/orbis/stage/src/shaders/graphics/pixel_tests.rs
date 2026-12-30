@@ -2442,6 +2442,61 @@ fn branch_exports_reject_interpolated_mrt_and_ar_remaps() {
     }
 }
 
+const POSITION_KILL: &[u32] = &[
+    0xf4080300, 0xfa000000, 0xbf8cc07f, 0x7e080f02, 0x3608080c, 0x7d840880, 0x8aea6a7e, 0xbf84000c,
+    0xbefe046a, 0x7e0002ff, 0x38003c00, 0x7e0202ff, 0x3c003400, 0x7e0402ff, 0x3e800000, 0xf800140f,
+    0x0100, 0xf8000811, 2, 0xbf810000, 0xbefe0480, 0xf8001800, 0, 0xbf810000,
+];
+
+#[test]
+fn position_kill_projects_waited_mask_to_both_targets() {
+    for inputs in [0x302, 0xf02] {
+        let fields = [inputs, inputs, 2, 0x2c0000, 1 << 24, 0];
+        let rows = catalog_inputs(POSITION_KILL, 0x14, fields).unwrap();
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(key.requirements, 1 | 512 | 8192 | 16384);
+        assert_eq!(rows.pixel_snapshots[key].word_count(), 4);
+        assert!(spv.contains(&0x100fc));
+        let mut text = String::new();
+        rows.emit(&mut text).unwrap();
+        assert!(text.contains(".shader_mask = 31u"));
+    }
+}
+
+#[test]
+fn position_kill_requires_exact_live_mask_and_null_exit() {
+    for (at, word) in [
+        (2, 0xbf8c017f),
+        (3, 0x7e080f00),
+        (4, 0x36080810),
+        (6, 0x8aea7e6a),
+        (7, 0xbf84000d),
+        (8, 0xbefe0480),
+        (20, 0xbefe0481),
+        (21, 0xf8001801),
+    ] {
+        let mut words = POSITION_KILL.to_vec();
+        words[at] = word;
+        assert!(catalog(&words, 0x14, 0x302, 0x302, 2).is_err(), "{at}");
+    }
+    let mut unproved = POSITION_KILL.to_vec();
+    unproved[5] = 0xbf800000;
+    assert!(catalog(&unproved, 0x14, 0x302, 0x302, 2).is_err());
+    let mut hidden = POSITION_KILL.to_vec();
+    hidden[9] = 0x7c2208f0;
+    assert!(catalog(&hidden, 0x14, 0x302, 0x302, 2).is_err());
+    let mut nan = POSITION_KILL.to_vec();
+    nan.splice(4..4, [0x7e0a02ff, 0x7fc00000, 0xd51f8005, 0x00020b05]);
+    for mode in [0xc0000, 0x2c0000] {
+        let fields = [0x302, 0x302, 2, mode, 0, 0];
+        assert!(catalog_inputs(&nan, 0x14, fields).is_err());
+        let rows = catalog_inputs(POSITION_KILL, 0x14, fields).unwrap();
+        assert_eq!(rows.entries.first_key_value().unwrap().0.mode, mode);
+    }
+    let wave32 = [0x302, 0x302, 2, 0xc0000, 0, 0x8000];
+    assert!(catalog_inputs(POSITION_KILL, 0x14, wave32).is_err());
+}
+
 fn branch_mask_guarded_buffer() -> Vec<u32> {
     let mut words = guarded_branch_load_words();
     words[2] = 0xbf840007;

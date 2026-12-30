@@ -533,6 +533,13 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                  (pair->pixel->color_format == 4 || shifted_mrt) &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
+    if (kill && ps == RL_ORBIS_PS_POSITION_DISCARD_MRT) {
+        unsigned db = rl_orbis_pm4_reg(p, 0xA203);
+        if (db != 0x40 && db != 0x1050)
+            issue(pair, "position discard DB_SHADER_CONTROL");
+        else if (!(rl_orbis_pm4_reg(p, 0xA200) & 15))
+            shader = db;
+    }
     unsigned base = ps & ~RL_ORBIS_PS_MRT;
     bool exact_discard = base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD;
     exact_discard |= (ps & ~RL_ORBIS_PS_2D_ARRAY) == RL_ORBIS_PS_DISCARD_GRAD;
@@ -700,6 +707,14 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     }
     pair->pixel_snapshot_images = record;
     if (!images && (ps->requirements & RL_ORBIS_PS_POSITION_XY)) {
+        if (ps->requirements == RL_ORBIS_PS_POSITION_DISCARD_MRT) {
+            if (param || record || !ps->pixel_load_count || !ps->pixel_loads || ps->wave_size != 64 ||
+                (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 || (ps->ps_input_addr & ~0xC00u) != 0x302u ||
+                rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr || (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
+                issue(pair, "PS position discard MRT launch requirements");
+            single_sample_state(p, pair, true);
+            return RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_MRT;
+        }
         uint32_t extra = ps->requirements & ~RL_ORBIS_PS_POSITION_XY;
         if ((extra && extra != RL_ORBIS_PS_MRT && extra != RL_ORBIS_PS_AR_TO_RG) || param ||
             !ps->pixel_load_count || !ps->pixel_loads || ps->rsrc1_mode != 0xC0000 ||
@@ -833,6 +848,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "guarded quad scalar snapshot metadata");
             snapshot = false;
         }
+        if (snapshot && ps == RL_ORBIS_PS_POSITION_DISCARD_MRT)
+            position_raster(p, pair, primitive);
         if (snapshot)
             ps = snapshot_requirements(program, p, pair, param);
         if ((ps & RL_ORBIS_PS_MULTIPLIER) && !(ps & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))) {
