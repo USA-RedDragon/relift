@@ -160,6 +160,7 @@ struct Kernel {
     image_read: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     image_store: Option<relift_gpu_amdgpu::cfg::compute::ImageDescriptor>,
     image_store_1d: bool,
+    typed_grid: bool,
     view_abi: u32,
     table_abi: u32,
 }
@@ -182,6 +183,7 @@ impl Kernel {
             image_read: None,
             image_store: None,
             image_store_1d: false,
+            typed_grid: false,
             view_abi: 0,
             table_abi: 0,
         }
@@ -506,6 +508,7 @@ fn translate_live(pc: u64, program: &[Inst], options: &Options) -> Result<Kernel
         image_read,
         image_store,
         image_store_1d,
+        typed_grid: typed && anchor::typed_grid(program, options).is_ok(),
         view_abi: 2,
         table_abi,
         ..Kernel::new(pc, spv, 0)
@@ -936,6 +939,9 @@ fn emit(catalog: &Catalog, c: &mut String) -> Result<(&'static str, usize), BoxE
         }
         if k.root == RootKind::TypedBuffer {
             view.push_str(", .root_kind = RL_ORBIS_COMPUTE_TYPED_BUFFER");
+            if k.typed_grid {
+                view.push_str(", .typed_grid = true");
+            }
         }
         if !k.indexed.is_empty() {
             view.push_str(", .root_kind = RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER, .indexed = {");

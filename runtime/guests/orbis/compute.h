@@ -65,7 +65,7 @@ typedef struct rl_orbis_compute {
     uint64_t second_anchor;
     rl_orbis_compute_image_read image_read, image_store;
     uint32_t table_abi;
-    bool image_store_1d;
+    bool image_store_1d, typed_grid;
     const uint8_t *cos_table_zstd;
     size_t cos_table_zstd_size;
     size_t (*cos_table_decode)(void *, size_t, const void *, size_t);

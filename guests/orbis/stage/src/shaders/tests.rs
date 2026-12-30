@@ -612,6 +612,49 @@ fn guarded_full_wave_formatted_store_enters_catalog() {
     }
 }
 
+#[test]
+fn typed_grid_requires_one_unmodified_linear_index() {
+    let code = [
+        0xd7460003, 0x04010c08, 0x7e020281, 0x7e040282, 0xe01c2000, 0x80000003, 0xbf810000,
+    ];
+    let catalog = referenced_catalog(&code, &[([64, 1, 1], 0x90, Some(true))]);
+    let (_, kernel) = catalog.first_key_value().unwrap();
+    assert!(kernel.typed_grid);
+    let (_, program) = reachable(&bytes(&code)).unwrap();
+    let mut options = Options::compute_wave(8, [64, 1, 1], 1, 0);
+    options.wave64 = true;
+    options.float_mode = 0xc0;
+    let spv = relift_gpu_amdgpu::lower::lower_ps5_live_v2(&program, &options).unwrap();
+    assert_eq!(kernel.spv, spv);
+    let mut offset = code;
+    offset[4] |= 1;
+    assert!(referenced_catalog(&offset, &[([64, 1, 1], 0x90, Some(true))]).is_empty());
+    let mut c = String::new();
+    emit(&catalog, &mut c).unwrap();
+    assert!(c.contains(".typed_grid = true"));
+    if let Some(path) = std::env::var_os("RELIFT_TYPED_GRID_CATALOG") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), c.as_bytes()).unwrap();
+    }
+    for (at, change) in [(1, 0x600), (1, 15), (2, 0x40000), (5, 3)] {
+        let mut bad = code;
+        bad[at] ^= change;
+        let catalog = referenced_catalog(&bad, &[([64, 1, 1], 0x90, Some(true))]);
+        assert!(!catalog.first_key_value().unwrap().1.typed_grid);
+    }
+    for (name, access) in [
+        ("BUFFER_LOAD_DWORD", [0xe0301000, 0x80000401]),
+        ("BUFFER_ATOMIC_ADD", [0xe0c80010, 0x80020a14]),
+    ] {
+        let bad = [access.as_slice(), &code].concat();
+        let (_, program) = reachable(&bytes(&bad)).unwrap();
+        assert_eq!(program[0].name(), name);
+        assert_eq!(
+            anchor::typed_store_root(&program, 8),
+            Err("typed_store_nonvector_prefix")
+        );
+    }
+}
+
 const GUARDED_IMAGE_READ: &[u32] = &[
     0xf40c0402, 0xfa000020, 0xbf8cc07f, 0x7e020286, 0x7e040285, 0x7e060280, 0xf0000308, 0x00040401,
     0xf0001308, 0x00040601, 0xbf8c3f70, 0xdc708000, 0x403, 0xdc708004, 0x703, 0xbbfd0000,

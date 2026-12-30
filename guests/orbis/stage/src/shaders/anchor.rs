@@ -100,6 +100,51 @@ pub(super) fn typed_store_root(program: &[Inst], users: u32) -> Proof<u32> {
     Ok(root)
 }
 
+/// After typed_store_root and live formatted-store lowering, prove the sole
+/// index is group.x * 64 + local.x. Runtime checks the grid and V# extent.
+pub(super) fn typed_grid(program: &[Inst], options: &super::Options) -> Proof<()> {
+    let g = options.workgroup.ok_or("typed_grid_no_workgroup")?;
+    if !options.wave64
+        || g.threads != [64, 1, 1]
+        || g.group_ids != 1
+        || g.thread_components != 0
+        || g.lds_blocks != 0
+    {
+        return Err("typed_grid_launch");
+    }
+    let [prefix @ .., store, _] = program else {
+        return Err("typed_grid_missing_store");
+    };
+    let index = store.field("VADDR").ok_or("typed_grid_missing_index")?;
+    let mut defined = false;
+    for i in prefix {
+        let dst = i.field("VDST").ok_or("typed_grid_unknown_destination")?;
+        if i.name() == "V_MOV_B32" && i.encoding().name == "ENC_VOP1" && i.words() == 1 {
+            if dst == if defined { index } else { 0 } {
+                return Err("typed_grid_overwritten_lane_or_index");
+            }
+            continue;
+        }
+        if defined
+            || i.name() != "V_LSHL_ADD_U32"
+            || i.encoding().name != "ENC_VOP3"
+            || dst != index
+            || i.field("SRC0") != Some(options.user_sgprs)
+            || i.field("SRC1") != Some(128 + g.threads[0].trailing_zeros())
+            || i.field("SRC2") != Some(256)
+            || ["CLAMP", "OMOD", "OP_SEL", "NEG", "ABS"]
+                .iter()
+                .any(|f| i.field(f).unwrap_or(0) != 0)
+        {
+            return Err("typed_grid_non_affine_index");
+        }
+        defined = true;
+    }
+    defined
+        .then_some(())
+        .ok_or("typed_grid_no_index_definition")
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) struct Read {
     pub pair: u32,

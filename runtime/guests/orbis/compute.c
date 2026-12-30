@@ -647,6 +647,30 @@ static bool independent_image_grid(const rl_orbis_compute *k, const rl_orbis_pm4
            (uint64_t)d->x * k->threads[0] <= UINT32_MAX && (uint64_t)d->y * k->threads[1] <= UINT32_MAX;
 }
 
+static bool typed_grid_shape(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d)
+{
+    return k->typed_grid && k->view_abi == 2 && k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER &&
+           k->wave64 && k->threads[0] == 64 && k->threads[1] == 1 && k->threads[2] == 1 &&
+           d->x && d->x <= UINT32_MAX / 64 && d->y == 1 && d->z == 1;
+}
+
+/** @brief The complete indexed extent must fit the uploaded window even for
+ * direct dispatch callers. Otherwise preserve the ordered first miss. */
+static bool independent_typed_grid(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, const uint32_t *abi)
+{
+    if (!typed_grid_shape(k, d))
+        return false;
+    uint32_t root = k->pointer_pair - 1;
+    if (root >= 16 || root + 3 >= user_sgprs(k->rsrc2))
+        return false;
+    uint32_t high = abi[root + 1];
+    uint64_t base = abi[root] | ((uint64_t)(high & 0xffffu) << 32);
+    uint32_t stride = high >> 16;
+    uint64_t span = (uint64_t)stride * abi[root + 2];
+    return !(base % 4) && stride >= 16 && !(stride % 4) && stride < (1u << 14) &&
+           base >= k->base && span <= k->bytes && base - k->base <= k->bytes - span;
+}
+
 static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
                     const uint32_t *abi, const void *memory, const uint8_t *pages, rlvk_handle *cmd)
 {
@@ -705,7 +729,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         return false;
     v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.pipeline);
     v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.layout, 0, 1, &set, 0, NULL);
-    if (k->view_abi && !independent_image_grid(k, d, pages)) {
+    if (k->view_abi && !independent_image_grid(k, d, pages) && !independent_typed_grid(k, d, abi)) {
         if (!record_grid(j, *cmd, d))
             return false;
     } else {
@@ -1053,8 +1077,10 @@ const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p, co
             d->x > UINT32_MAX / k->threads[0] || d->y > UINT32_MAX / k->threads[1])
             return "compute image store cannot prove disjoint launch coordinates";
     }
-    if (k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER)
+    if (k->root_kind == RL_ORBIS_COMPUTE_TYPED_BUFFER) {
+        k->typed_grid = typed_grid_shape(k, d);
         return bind_typed_buffer(k, p);
+    }
     if (k->root_kind == RL_ORBIS_COMPUTE_INDEXED_USER_BUFFER)
         return bind_indexed_buffers(k, p);
     if (k->root_kind != RL_ORBIS_COMPUTE_POINTER)

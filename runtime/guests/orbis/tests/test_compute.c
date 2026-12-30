@@ -2017,6 +2017,133 @@ bool __wrap_rl_vkdev_buf_make(const rlvk_dev *v, rlvk_buf *b, rlvk_size size, ui
 }
 #endif
 
+#if defined(__linux__)
+static _Thread_local unsigned typed_base_calls;
+static _Thread_local void (RLVK_CALL *typed_base)(rlvk_handle, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+
+static void RLVK_CALL count_typed_base(rlvk_handle cmd, uint32_t x, uint32_t y, uint32_t z,
+                                       uint32_t nx, uint32_t ny, uint32_t nz)
+{
+    ++typed_base_calls;
+    typed_base(cmd, x, y, z, nx, ny, nz);
+}
+
+static void *RLVK_CALL typed_proc(rlvk_handle instance, const char *name)
+{
+    void *fn = __real_rl_vkdev()->gipa(instance, name);
+    if (fn && !strcmp(name, "vkCmdDispatchBase")) {
+        typed_base = (void (RLVK_CALL *)(rlvk_handle, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t))fn;
+        return (void *)(uintptr_t)count_typed_base;
+    }
+    return fn;
+}
+#endif
+
+TEST(orbis_compute_typed_grid_matches_ordered)
+{
+#include "compute_typed_grid_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+#if defined(__linux__)
+    static rlvk_dev device;
+    device = *rl_vkdev();
+    device.gipa = typed_proc;
+    device.vkCmdDispatch = count_image_grid;
+    device.checked_QueueSubmit = count_submit;
+    compute_device = &device;
+#endif
+    enum { RECORDS = 33 * 64, WORDS = 5, SIZE = RECORDS * WORDS + 2 };
+    const uint64_t mapping = UINT64_C(0x400000000), base = mapping + 256;
+    uint32_t data[SIZE], ordered[SIZE];
+    char first[16384];
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(mapping, 3 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    memcpy(mem + 512, code0, sizeof code0);
+    const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
+    for (unsigned pass = 0; pass < 8; ++pass) {
+        bool fault = pass == 2 || pass == 3;
+        unsigned records = pass < 2 ? RECORDS : RECORDS - 61;
+        const rl_orbis_pm4_dispatch d = {
+            .header = 0xc0031500, .x = 33, .y = 1 + (pass == 6), .z = 1 + (pass == 7), .initiator = 0x41,
+        };
+        const uint32_t commands[] = {
+            SH(0x207, 3), 64, 1, 1, SH(0x20c, 2), 8, 0,
+            SH(0x212, 2), 0x402c0041, 0x90, SH(0x228, 1), 0,
+            SH(0x240, 8), (uint32_t)base, (uint32_t)(base >> 32) | (WORDS * 4u << 16),
+            records, 0x4bfac, 0, 0, 0, 0,
+        };
+        memcpy(mem + 64, commands, sizeof commands);
+        memset(data, 0xa5, sizeof data);
+        CHECK(rl_orbis_write(base - 4, data, sizeof data));
+        rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        CHECK(p);
+        p->read = rd;
+        CHECK(rl_orbis_pm4_run(p, 256, sizeof commands / 4));
+        const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, NULL);
+        CHECK(selected == kernels && selected->typed_grid);
+        rl_orbis_compute k = *selected;
+        CHECK(!rl_orbis_compute_bind(&k, p, &d));
+        if (pass < 6 && !(pass % 2))
+            k.typed_grid = false;
+        if (fault)
+            k.bytes = RL_ORBIS_PAGE - 256;
+        uint64_t locked_base;
+        size_t locked_bytes;
+        CHECK(!rl_orbis_compute_view_lock(k.base, &locked_base, &locked_bytes));
+        p->read = read_formatted_store;
+        p->publish = rl_orbis_compute_publish;
+#if defined(__linux__)
+        typed_base_calls = 0;
+        image_grids = image_groups = compute_submits = 0;
+        p->publish = publish_grid;
+        image_publications = 0;
+#endif
+        bool ok = rl_orbis_compute_dispatch(&k, p, &packet, &d);
+        rl_orbis_compute_view_unlock();
+        CHECK_EQ(ok, !fault);
+#if defined(__linux__)
+        bool parallel = pass == 1 || pass == 5;
+        CHECK_EQ(image_grids, parallel);
+        CHECK_EQ(image_groups, parallel ? d.x : 0);
+        CHECK_EQ(typed_base_calls, parallel ? 0 : d.x * d.y * d.z);
+        CHECK_EQ(compute_submits, 1);
+        CHECK_EQ(image_publications, !fault);
+#endif
+        CHECK(rl_orbis_read(base - 4, data, sizeof data));
+        CHECK_EQ(data[0], 0xa5a5a5a5);
+        CHECK_EQ(data[SIZE - 1], 0xa5a5a5a5);
+        for (unsigned i = 0; i < RECORDS; ++i) {
+            const uint32_t expected[] = { i % 64, 1, 2, i, 0xa5a5a5a5 };
+            for (unsigned c = 0; c < WORDS; ++c)
+                CHECK_EQ(data[1 + i * WORDS + c], ok && i < records ? expected[c] : 0xa5a5a5a5);
+        }
+        if (!pass || pass == 4)
+            memcpy(ordered, data, sizeof data);
+        else if (!fault)
+            CHECK_EQ(memcmp(ordered, data, sizeof data), 0);
+        else {
+            CHECK(strstr(p->error, "compute live view miss"));
+            CHECK(strstr(p->detail, "first compute live view miss"));
+            if (pass == 2)
+                memcpy(first, p->detail, sizeof first);
+            else
+                CHECK_EQ(strcmp(first, p->detail), 0);
+        }
+        if (pass == 1) {
+            rl_orbis_pm4_dispatch overflow = d;
+            overflow.x = UINT32_MAX / 64 + 1;
+            k = *selected;
+            CHECK(!rl_orbis_compute_bind(&k, p, &overflow));
+            CHECK(!k.typed_grid);
+        }
+        rl_orbis_pm4_free(p);
+    }
+#if defined(__linux__)
+    compute_device = NULL;
+#endif
+}
+
 TEST(orbis_compute_guarded_image_rsq_store)
 {
 #include "compute_image_rsq_catalog.inc"
