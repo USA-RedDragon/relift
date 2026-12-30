@@ -545,6 +545,12 @@ impl Facts {
                             self.source(256 + u32::from(src))?;
                         }
                     }
+                } else if options.combined_sampler {
+                    for (enable, reg) in [(1, rg), (4, ba)] {
+                        if w & enable != 0 {
+                            self.source(256 + u32::from(reg))?;
+                        }
+                    }
                 } else {
                     self.vm.check(usize::from(rg))?;
                     if w & 12 != 0 {

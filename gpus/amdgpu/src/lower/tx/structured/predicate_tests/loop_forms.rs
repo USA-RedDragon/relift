@@ -59,3 +59,24 @@ fn sampled_sdwa_output_modifiers_follow_float_inputs() {
         assert!(sample(&[&PREFIX, &code, &TAIL]).is_err(), "{code:x?}");
     }
 }
+
+#[test]
+fn sampled_compressed_export_requires_each_enabled_word() {
+    let run = |pairs: &[u32], mask: u32| {
+        sample(&[
+            &PREFIX,
+            &TAIL[..4],
+            pairs,
+            &[0xf800_1c00 | mask, 0x0908, 0xbf81_0000],
+        ])
+    };
+    let moved = [0x7e10_02ff, 0x3c00_3800];
+    run(&moved, 3).expect("RG fully defined, BA disabled");
+    run(&[moved[0], moved[1], 0x7e12_0308], 15).expect("copied packed color");
+    run(&[moved[0], moved[1], 0x7e12_7080], 15).expect("bit-reversed packed color");
+    assert!(run(&moved, 15).is_err());
+    assert!(run(&[0x7e12_0280], 15).is_err());
+    assert!(run(&[0x7e10_0309], 3).is_err());
+    assert!(run(&[0xbf06_8000, 0xbf85_0001, 0x7e10_0280], 3).is_err());
+    assert!(run(&moved, 1).is_err());
+}

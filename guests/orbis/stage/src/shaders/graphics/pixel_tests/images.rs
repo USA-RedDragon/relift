@@ -1,6 +1,7 @@
 use super::sampled_catalog as catalog_inputs;
 
 mod exits;
+mod loop_forms;
 
 pub(super) const CENTER: [u32; 21] = [
     0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbefc0302, 0xbe9e047e, 0xbefe0a7e,
@@ -16,7 +17,12 @@ fn sampled_ternary_clamp_amd() {
         &[0x7e04_0280, 0x7e06_0280],
         &CENTER[12..15],
         &[
-            0xd554_8005, 0x0419_e904, 0x7e0c_0304, 0xd54b_8004, 0x041d_ed04, 0x0608_08f3,
+            0xd554_8005,
+            0x0419_e904,
+            0x7e0c_0304,
+            0xd54b_8004,
+            0x041d_ed04,
+            0x0608_08f3,
             0x060a_0af3,
         ],
         &CENTER[15..],
