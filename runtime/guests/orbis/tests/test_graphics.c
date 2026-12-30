@@ -1200,6 +1200,84 @@ TEST(orbis_graphics_exact_variants)
                               RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
     catalog[0].color_format = 4;
     set(p, 0xA1C5, 4);
+    catalog[0].user_sgprs = 4;
+    set(p, 0x2C0B, 8);
+    set(p, 0xC263, 0);
+    for (unsigned z = 0; z < 2; z++) {
+        catalog[0].ps_input_addr = z ? 0x402 : 0x302;
+        set(p, 0xA1B3, catalog[0].ps_input_addr);
+        set(p, 0xA1B4, catalog[0].ps_input_addr);
+        set(p, 0xA205, 0x1000248);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        if (reason)
+            fprintf(stderr, "position fill: %s\n", reason);
+        CHECK(!reason && pair.pixel == catalog);
+        for (unsigned state = 0; state < 8; state++) {
+            set(p, 0xA205, 0x1000248 | state);
+            CHECK(!rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        }
+        set(p, 0xA205, 0x120);
+        CHECK(!rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLE_STRIP, &pair));
+        set(p, 0xA205, 0x1000128);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "PS position wireframe"));
+        set(p, 0xA205, 0x1000148);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "POLY_MODE"));
+        set(p, 0xA205, 0x1001A48);
+        set(p, 0xA200, 2);
+        set(p, 0xA010, 3);
+        if (!z) {
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            CHECK(reason && strstr(reason, "POLY_OFFSET unwritten"));
+        }
+        set(p, 0xA2DE, 0x1E9);
+        set(p, 0xA2DF, 0);
+        for (unsigned depth = 0; depth < 2; depth++) {
+            set(p, 0xA200, depth << 1);
+            for (unsigned bias = 0; bias < 2; bias++) {
+                for (unsigned face = 0; face < 2; face++) {
+                    set(p, 0xA2E0 + face * 2, bias ? 0x41800000 : 0);
+                    set(p, 0xA2E1 + face * 2, bias ? 0xC1000000 : 0);
+                }
+                reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+                if (z && bias)
+                    CHECK(reason && strstr(reason, "POS_Z depth bias"));
+                else
+                    CHECK(!reason && pair.pixel == catalog);
+            }
+        }
+    }
+    const struct { unsigned reg, value; const char *name; } offsets[] = {
+        { 0xA205, 0x800, "POLY_OFFSET face" }, { 0xA205, 0x3800, "POLY_OFFSET_PARA" },
+        { 0xA2E2, 0, "POLY_OFFSET face" }, { 0xA2E3, 0, "POLY_OFFSET face" },
+        { 0xA2DE, 0, "POLY_OFFSET_DB_FMT_CNTL" }, { 0xA2DF, 0x3F800000, "POLY_OFFSET_CLAMP" },
+        { 0xA010, 1, "POLY_OFFSET requires D32" },
+    };
+    catalog[0].ps_input_addr = 0x302;
+    set(p, 0xA1B3, 0x302);
+    set(p, 0xA1B4, 0x302);
+    for (unsigned i = 0; i < sizeof offsets / sizeof *offsets; i++) {
+        uint32_t old = rl_orbis_pm4_reg(p, offsets[i].reg);
+        set(p, offsets[i].reg, offsets[i].value);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, offsets[i].name));
+        set(p, offsets[i].reg, old);
+    }
+    p->written[RL_PM4_CONTEXT][0x2DF] = 0;
+    reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+    CHECK(reason && strstr(reason, "unwritten PA_SU_POLY_OFFSET_CLAMP"));
+    set(p, 0xA2DF, 0);
+    set(p, 0xA2E0, 0x7F800000);
+    set(p, 0xA2E2, 0x7F800000);
+    reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+    CHECK(reason && strstr(reason, "nonfinite PA_SU_POLY_OFFSET"));
+    set(p, 0xA205, 0);
+    set(p, 0xA200, 0);
+    set(p, 0xA010, 0);
+    catalog[0].ps_input_addr = 2;
+    set(p, 0xA1B3, 2);
+    set(p, 0xA1B4, 2);
     for (unsigned users = 0; users <= 33; users++) {
         catalog[0].user_sgprs = users;
         unsigned rsrc2 = ((users & 31u) << 1) | ((users & 32u) << 22);

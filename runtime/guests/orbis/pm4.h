@@ -315,6 +315,10 @@ extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
 
 void rl_orbis_agc_initial_context(rl_orbis_pm4 *p);
 
+/** @brief Resolve GFX10 fill and polygon offset for both catalog selection and draw setup. */
+uint32_t rl_orbis_gfx10_polygon_mode(const rl_orbis_pm4 *p, rl_orbis_primitive primitive);
+const char *rl_orbis_gfx10_polygon(const rl_orbis_pm4 *p, uint32_t mode, rl_orbis_raster *r);
+
 /** @brief Project a statically proven VS route onto a single Vulkan draw. */
 bool rl_orbis_gfx10_route(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d, unsigned layer, unsigned vp);
 

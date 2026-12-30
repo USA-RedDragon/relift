@@ -2765,6 +2765,20 @@ static const uint32_t fullscreen[] = {
                 CHECK(!memcmp(plain, g_mem + 1024, sizeof plain));
         }
     }
+    for (unsigned bias = 0; bias < 2; bias++) {
+        uint32_t scale = bias ? 0x41800000 : 0, offset = bias ? 0xC1000000 : 0;
+        const uint32_t no_depth[] = {
+            hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x1001A48,
+            hdr(RL_PM4_SET_CONTEXT_REG, 7), 0x2DE, 0x1E9, 0, scale, offset, scale, offset,
+            hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        };
+        memcpy(g_mem, no_depth, sizeof no_depth);
+        for (unsigned i = 0; i < 1024; i++)
+            g_mem[1024 + i] = 0xFF200000u | i;
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof no_depth / 4));
+        CHECK(!memcmp(reference, g_mem + 1024, sizeof reference));
+    }
+    fprintf(stderr, "filled XY without depth: zero and nonzero offset exact including padding\n");
     const uint32_t filled[] = {
         hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x205, 0x100024A,
         hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,

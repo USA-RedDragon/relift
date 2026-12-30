@@ -650,42 +650,73 @@ static void scissor(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_rast
         r->bottom = r->top;
 }
 
-static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r, unsigned vp)
+/** @brief Mesa gfx103.json and radv_emit_raster_state: POLY_MODE zero ignores
+ * both PTYPEs. Both X_DRAW_TRIANGLES with KEEP_TOGETHER also rasterize solid. */
+uint32_t rl_orbis_gfx10_polygon_mode(const rl_orbis_pm4 *p, rl_orbis_primitive primitive)
 {
-    uint32_t mode = rl_orbis_pm4_reg(p, 0xA205), clip = rl_orbis_pm4_reg(p, 0xA204);
-    /** @brief Mesa d31140da gfx103.json and radv_cmd_buffer.c:13719 map bit 19 to LAST_VERTEX_EXT. */
-    r->provoking_last = (mode & (1u << 19)) != 0;
-    /** @brief Mesa d31140da radv_raster_prim_is_line and radv_emit_raster_state:
-     * GFX10 rectangular polygon lines use KEEP_TOGETHER, matching face types,
-     * perpendicular endcaps and width in eighths. Scissor rejects stipple.
-     * Mesa 8e87a503e radv_cmd_buffer.c:12975–12988: both X_DRAW_TRIANGLES
-     * faces fill; KEEP_TOGETHER preserves PA primitive order. Offset and provoking
-     * vertex controls are independent of polygon mode and remain checked below. */
-    uint32_t primitive = rl_orbis_pm4_reg(p, 0xC242);
+    uint32_t mode = rl_orbis_pm4_reg(p, 0xA205);
     if ((mode & 0x10007F8u) == 0x1000248u && primitive >= RL_ORBIS_PRIM_TRIANGLES &&
         primitive <= RL_ORBIS_PRIM_RECTANGLES)
         mode &= ~0x10007F8u;
+    return mode;
+}
+
+/** @brief Mesa d31140da radv_cmd_buffer.c:4653-4696,13715-13719.
+ * The Vulkan bias pair applies to both faces. A depth-only offset cannot
+ * affect XY coverage. Do not infer shader-visible Z from depth copyback. */
+const char *rl_orbis_gfx10_polygon(const rl_orbis_pm4 *p, uint32_t mode, rl_orbis_raster *r)
+{
     r->wireframe = (mode & 0x10007F8u) == 0x1000128u;
+    if (!r->wireframe && (mode & 0x18u))
+        return "unsupported PA_SU_SC_MODE_CNTL.POLY_MODE";
+    r->bias_slope = r->bias_constant = 0;
+    if (!(mode & 0x3800u))
+        return NULL;
+    if (mode & 0x2000u)
+        return "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET_PARA_ENABLE";
+    if (r->wireframe)
+        return "unsupported wireframe POLY_OFFSET";
+    if ((mode & 0x1800u) != 0x1800u)
+        return "unsupported POLY_OFFSET face enables";
+    for (unsigned reg = 0xA2E0; reg <= 0xA2E3; reg++)
+        if (!p->written[RL_PM4_CONTEXT][reg - p->profile->ranges[RL_PM4_CONTEXT].first])
+            return "PA_SU_POLY_OFFSET unwritten factors";
+    uint32_t slope = rl_orbis_pm4_reg(p, 0xA2E0), constant = rl_orbis_pm4_reg(p, 0xA2E1);
+    if (slope != rl_orbis_pm4_reg(p, 0xA2E2) || constant != rl_orbis_pm4_reg(p, 0xA2E3))
+        return "unsupported POLY_OFFSET face factors";
+    if (!((slope | constant) & 0x7FFFFFFFu))
+        return NULL;
+    if (rl_orbis_pm4_reg(p, 0xA1B3) & (1u << 10))
+        return "PS position POS_Z depth bias";
+    if (!(rl_orbis_pm4_reg(p, 0xA200) & 2))
+        return NULL;
+    if ((rl_orbis_pm4_reg(p, 0xA010) & 3) != 3)
+        return "PA_SU_POLY_OFFSET requires D32";
+    if (rl_orbis_pm4_reg(p, 0xA2DE) != 0x1E9)
+        return "unsupported PA_SU_POLY_OFFSET_DB_FMT_CNTL";
+    if (!p->written[RL_PM4_CONTEXT][0xA2DF - p->profile->ranges[RL_PM4_CONTEXT].first] || rl_orbis_pm4_reg(p, 0xA2DF))
+        return "unsupported or unwritten PA_SU_POLY_OFFSET_CLAMP";
+    memcpy(&r->bias_slope, &slope, sizeof slope);
+    memcpy(&r->bias_constant, &constant, sizeof constant);
+    if (!isfinite(r->bias_slope) || !isfinite(r->bias_constant))
+        return "nonfinite PA_SU_POLY_OFFSET";
+    r->bias_slope /= 16;
+    return NULL;
+}
+
+static void raster(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_raster *r, unsigned vp)
+{
+    uint32_t mode = rl_orbis_gfx10_polygon_mode(p, (rl_orbis_primitive)rl_orbis_pm4_reg(p, 0xC242));
+    uint32_t clip = rl_orbis_pm4_reg(p, 0xA204);
+    r->provoking_last = (mode & (1u << 19)) != 0;
+    const char *error = rl_orbis_gfx10_polygon(p, mode, r);
+    if (error)
+        rl_orbis_pm4_fail(p, k, "%s %#x", error, mode);
     if (r->wireframe) {
         if (rl_orbis_pm4_reg(p, 0xA282) != 8)
             rl_orbis_pm4_fail(p, k, "unsupported PA_SU_LINE_CNTL width or control");
         if (rl_orbis_pm4_reg(p, 0xA2F7) != (1u << 11))
             rl_orbis_pm4_fail(p, k, "unsupported PA_SC_LINE_CNTL endcaps or control");
-    } else if (mode & 0x18u)
-        rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_MODE %#x", mode);
-    /** @brief Mesa d31140da radv_cmd_buffer.c:4653-4696,13715-13716.
-     * Vulkan has one factor pair for both faces. RADV scales slope by 16. */
-    if (mode & 0x3800u) {
-        uint32_t slope = rl_orbis_pm4_reg(p, 0xA2E0), constant = rl_orbis_pm4_reg(p, 0xA2E1);
-        if ((mode & 0x3800u) != 0x1800 || r->wireframe || rl_orbis_pm4_reg(p, 0xA2DE) != 0x1E9 ||
-            rl_orbis_pm4_reg(p, 0xA2DF) || slope != rl_orbis_pm4_reg(p, 0xA2E2) ||
-            constant != rl_orbis_pm4_reg(p, 0xA2E3))
-            rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.POLY_OFFSET %#x", mode);
-        memcpy(&r->bias_slope, &slope, sizeof slope);
-        memcpy(&r->bias_constant, &constant, sizeof constant);
-        if (!isfinite(r->bias_slope) || !isfinite(r->bias_constant))
-            rl_orbis_pm4_fail(p, k, "nonfinite PA_SU_POLY_OFFSET");
-        r->bias_slope /= 16;
     }
     if (mode & 0x100000u)
         rl_orbis_pm4_fail(p, k, "unsupported PA_SU_SC_MODE_CNTL.PERSP_CORR_DIS %#x", mode);
@@ -1144,8 +1175,6 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
         rl_orbis_pm4_fail(p, k, "rectangle requires AUTO triples: opcode %#x count %u", d->opcode, d->count);
     raster(p, k, &d->raster, 0);
     attachments(p, k, d);
-    if ((rl_orbis_pm4_reg(p, 0xA205) & 0x3800u) && (!d->depth.test || d->depth.image.bytes_per_pixel != 4))
-        rl_orbis_pm4_fail(p, k, "PA_SU_POLY_OFFSET requires D32");
     d->primitive = (rl_orbis_primitive)primitive;
     if (k->opcode != 0x24 && k->opcode != 0x25)
         d->instances = rl_orbis_pm4_reg(p, 0xC24D);

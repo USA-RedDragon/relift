@@ -43,8 +43,7 @@ static bool filled_ngg(const rl_orbis_pm4 *p, rl_orbis_primitive primitive, uint
     if (!(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH) || (flags & RL_ORBIS_VS_USER_ROUTE) ||
         (primitive != RL_ORBIS_PRIM_TRIANGLES && primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP))
         return false;
-    uint32_t mode = rl_orbis_pm4_reg(p, 0xA205);
-    return !(mode & 0x18u) || (mode & 0x10007F8u) == 0x1000248u;
+    return !(rl_orbis_gfx10_polygon_mode(p, primitive) & 0x18u);
 }
 
 /** @brief GFX10 passthrough with POS0 and either POS1.z or a PARAM0.
@@ -762,7 +761,6 @@ static void position_raster(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair,
 {
     static const struct { unsigned reg, mask; const char *name; } unsupported[] = {
         { 0xA204, 3u << 26, "depth clamp PA_CL_CLIP_CNTL.ZCLIP_DISABLE" },
-        { 0xA205, 0x3818, "PS position depth bias or non-fill polygon mode" },
         { 0xA292, 1, "MSAA PA_SC_MODE_CNTL_0.MSAA_ENABLE" },
         { 0xA293, 1u << 16, "MSAA PA_SC_MODE_CNTL_1.PS_ITER_SAMPLE" },
         { 0xA2F8, 7 | (7u << 20), "MSAA PA_SC_AA_CONFIG" },
@@ -778,6 +776,12 @@ static void position_raster(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair,
     };
     if (primitive != RL_ORBIS_PRIM_TRIANGLES && primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP)
         issue(pair, "PS position primitive is not a triangle or triangle strip");
+    rl_orbis_raster raster = { 0 };
+    const char *error = rl_orbis_gfx10_polygon(p, rl_orbis_gfx10_polygon_mode(p, primitive), &raster);
+    if (error)
+        issue(pair, error);
+    else if (raster.wireframe)
+        issue(pair, "PS position wireframe");
     for (size_t i = 0; i < sizeof unsupported / sizeof *unsupported; i++)
         if (rl_orbis_pm4_reg(p, unsupported[i].reg) & unsupported[i].mask)
             issue(pair, unsupported[i].name);
