@@ -1206,6 +1206,27 @@ static void push64(rl_ctx *c, uint8_t *mem, uint64_t v)
     rl_st64(mem, c->r[RL_X64_RSP], v);
 }
 
+static uint32_t g_lwp_info[5];
+
+static uint64_t lwp_handler_fn(rl_ctx *c, uint8_t *mem)
+{
+    if (!rl_orbis_read(c->r[RL_X64_RSI], g_lwp_info, sizeof g_lwp_info))
+        return rl_guest_fatal(c, "test", "missing LWP signal info");
+    g_handler_hits++;
+    return pop64(c, mem);
+}
+
+static uint64_t lwp_sender_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RAX] = 481;
+    c->r[RL_X64_RSI] = c->r[RL_X64_RDI];
+    c->r[RL_X64_RDI] = 1;
+    c->r[RL_X64_RDX] = 30;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+        c->r[RL_X64_RAX] = UINT64_MAX;
+    return pop64(c, mem);
+}
+
 static uint64_t handler_fn(rl_ctx *c, uint8_t *mem)
 {
     g_handler_hits++;
@@ -3546,6 +3567,8 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x2d0, 8, 0, apr_poll_data },
     { CODE + 0x2e0, 0x18, 0, posix_time_fn },
     { CODE + 0x300, 8, 0, handler_fn },
+    { CODE + 0x308, 8, 0, lwp_handler_fn },
+    { CODE + 0x310, 8, 0, lwp_sender_fn },
 #ifndef _WIN32
     { KSEM_RESTART_HANDLER, 8, 0, ksem_restart_handler_fn },
 #endif
@@ -25146,6 +25169,58 @@ TEST(orbis_ps5_rr_interval_copyout)
     args[1] = p;
     CHECK_EQ(raw_vm_call(334, args), RL_PENDING);
     CHECK_EQ(rl_orbis_ld64(p), guard);
+}
+
+TEST(orbis_ps5_thr_kill2_lwp)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t p = scratch();
+    CHECK_EQ(raw_thr_self(p), RL_OK);
+    const uint64_t tid = rl_orbis_ld64(p);
+    const uint64_t action[4] = { CODE + 0x308, 0x40, 0, 0 };
+    const uint32_t mask[4] = { UINT32_C(1) << 29, 0, 0, 0 };
+    CHECK(rl_orbis_write(p + 16, action, sizeof action));
+    CHECK(rl_orbis_write(p + 48, mask, sizeof mask));
+    raw_signal_request(416, 30, p + 16, 0, 0);
+    raw_signal_request(340, 1, p + 48, 0, 0);
+    g_handler_hits = 0;
+    const uint64_t send[6] = { 1, tid, 30 };
+    CHECK_EQ(raw_vm_call(481, send), RL_OK);
+    CHECK_EQ(g_c->cf, 0);
+    CHECK_EQ(g_c->r[RL_X64_RAX], 0);
+    CHECK_EQ(g_handler_hits, 0);
+    raw_signal_request(343, p + 64, 0, 0, 0);
+    CHECK_EQ(rl_orbis_ld64(p + 64), mask[0]);
+    raw_signal_request(340, 2, p + 48, 0, 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_lwp_info[0], 30);
+    CHECK_EQ(g_lwp_info[1], 0);
+    CHECK_EQ(g_lwp_info[2], 0x10007);
+    CHECK_EQ(g_lwp_info[3], 1);
+    CHECK_EQ(g_lwp_info[4], 1000);
+    raw_signal_request(481, 2, tid, 30, RL_ORBIS_ESRCH);
+    raw_signal_request(481, 1, 0, 30, RL_ORBIS_ESRCH);
+    raw_signal_request(481, 1, tid + 1, 129, RL_ORBIS_ESRCH);
+    raw_signal_request(481, 1, UINT64_MAX, 129, RL_ORBIS_EINVAL);
+    raw_signal_request(481, 1, UINT64_MAX, 30, RL_ORBIS_ESRCH);
+    raw_signal_request(481, 1, tid, 16, 0);
+    CHECK_EQ(g_handler_hits, 1);
+    raw_signal_request(481, UINT32_MAX, tid, 30, 0);
+    CHECK_EQ(g_handler_hits, 2);
+    const uint64_t targets[] = { tid, UINT64_MAX };
+    for (size_t i = 0; i < 2; ++i) {
+        raw_signal_request(340, 1, p + 48, 0, 0);
+        CHECK_EQ(H6("scePthreadCreate", p + 96, 0, CODE + 0x310, targets[i], 0, 0), 0);
+        CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(p + 96), p + 104), 0);
+        CHECK_EQ(rl_orbis_ld64(p + 104), 0);
+        memset(g_lwp_info, 0, sizeof g_lwp_info);
+        raw_signal_request(340, 2, p + 48, 0, 0);
+        CHECK_EQ(g_handler_hits, 3 + i);
+        CHECK_EQ(g_lwp_info[2], 0x10007);
+    }
+    const uint64_t unsupported[6] = { 1, tid, 9 };
+    CHECK_EQ(raw_vm_call(481, unsupported), RL_PENDING);
 }
 
 static void raw_process_group_followup(bool ps5, uint32_t nr)

@@ -201,7 +201,7 @@ struct rl_orbis_thread {
     rl_orbis_sched sched;
     uint32_t inherit;
     /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
-    uint32_t mask[4], pending[4];
+    uint32_t mask[4], pending[4], pending_lwp[4];
     bool self_wake, peer_wake, alt_enabled;
     uint64_t alt_sp, alt_size, signal_context, retry_pc, retry_address;
     unsigned signal_depth, retry_signal;
@@ -260,7 +260,8 @@ void rl_orbis_threads_unlock(void);
 int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer);
 bool rl_orbis_guest_thread_live(uint64_t id);
 int64_t rl_orbis_sys_thr_set_name(const rl_orbis_call *k);
-const char *rl_orbis_thr_kill2(uint64_t id, int32_t sig, int64_t *result);
+enum { RL_ORBIS_PROC_PID = 1, RL_ORBIS_PROC_UID = 1000 };
+const char *rl_orbis_thr_kill2(rl_ctx *c, uint64_t id, int32_t sig, int64_t *result);
 int64_t rl_orbis_signal_peers(int32_t sig);
 int64_t rl_orbis_signal_thread(uint64_t id, int32_t sig);
 bool rl_orbis_signal_image_watch(void (*wake)(void *), void *arg);

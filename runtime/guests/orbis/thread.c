@@ -424,31 +424,6 @@ int64_t rl_orbis_sys_thr_set_name(const rl_orbis_call *k)
     return found ? 0 : -RL_ORBIS_ESRCH;
 }
 
-const char *rl_orbis_thr_kill2(uint64_t id, int32_t sig, int64_t *result)
-{
-    pthread_mutex_lock(&g_lock);
-    bool found = false;
-    if (id == UINT64_MAX) {
-        for (rl_orbis_thread *t = g_threads; t; t = t->next)
-            if (t != t_self && !t->finished && !t->raw_exiting) {
-                found = true;
-                break;
-            }
-    } else {
-        found = find_guest_thread((uint32_t)id) != NULL;
-    }
-    pthread_mutex_unlock(&g_lock);
-    if ((found || id == UINT64_MAX) && (sig < 0 || sig > 128))
-        *result = -RL_ORBIS_EINVAL;
-    else if (!found)
-        *result = -RL_ORBIS_ESRCH;
-    else if (sig)
-        return "thr_kill2: nonzero signal delivery is not modeled";
-    else
-        *result = 0;
-    return NULL;
-}
-
 rl_orbis_thread *rl_orbis_threads_lock(void)
 {
     pthread_mutex_lock(&g_lock);

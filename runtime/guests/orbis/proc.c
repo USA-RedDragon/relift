@@ -8,7 +8,7 @@
 #include <stdatomic.h>
 
 enum {
-    PROC_PID = 1, PROC_PARENT = 0, PROC_UID = 1000, PROC_GID = 1000,
+    PROC_PID = RL_ORBIS_PROC_PID, PROC_PARENT = 0, PROC_UID = RL_ORBIS_PROC_UID, PROC_GID = 1000,
     UMASK_DEFAULT = 022, UMASK_ALLPERMS = 07777,
     LIMIT_NOFILE = 8, LIMIT_COUNT = 15,
     USAGE_CHILDREN = -1, USAGE_SELF = 0, USAGE_THREAD = 1,
@@ -291,7 +291,7 @@ const char *rl_orbis_proc_syscall(rl_orbis_call *k, uint32_t nr, int64_t *result
             *result = -RL_ORBIS_ESRCH;
             return NULL;
         }
-        return rl_orbis_thr_kill2(k->a[1], (int32_t)k->a[2], result);
+        return rl_orbis_thr_kill2(k->c, k->a[1], (int32_t)k->a[2], result);
     case 207:
         if (a != 0 && a != PROC_PID) {
             *result = -RL_ORBIS_ESRCH;

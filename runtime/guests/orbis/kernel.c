@@ -189,19 +189,17 @@ static bool signal_pending(const rl_orbis_thread *t, unsigned sig)
 
 static void signal_remove(rl_orbis_thread *t, unsigned sig)
 {
-    if (has_bit(t->pending, sig))
+    if (has_bit(t->pending, sig)) {
         clear_bit(t->pending, sig);
-    else if (has_bit(g_process_pending, sig))
+        clear_bit(t->pending_lwp, sig);
+    } else if (has_bit(g_process_pending, sig))
         clear_bit(g_process_pending, sig);
     else if (sig == TIMER_ALARM_SIGNAL && g_timer_pending)
         g_timer_pending &= g_timer_pending - 1;
 }
 
-int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
+static int signal_post_locked(rl_orbis_thread *t, int32_t sig, bool peer)
 {
-    if (!sig_valid(sig))
-        return RL_ORBIS_EINVAL;
-    rl_mutex_lock(&g_sig_lock);
     const sig_entry e = g_sig[sig];
     int error = 0;
     if (!sig_ignored(e, (unsigned)sig)) {
@@ -209,14 +207,64 @@ int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
                      (e.flags & ~(FB_SA_RESTART | FB_SA_RESETHAND | FB_SA_NODEFER | FB_SA_SIGINFO | FB_SA_ONSTACK)))) {
             error = RL_ORBIS_EOPNOTSUPP;
         } else {
+            if (peer && !has_bit(t->pending, (unsigned)sig))
+                set_bit(t->pending_lwp, (unsigned)sig);
             set_bit(t->pending, (unsigned)sig);
             rl_cond_broadcast(&g_sig_ready);
             if (t->signal_wake)
                 t->signal_wake(t->signal_wake_arg);
         }
     }
+    return error;
+}
+
+int rl_orbis_signal_post(rl_orbis_thread *t, int32_t sig, bool peer)
+{
+    if (!sig_valid(sig))
+        return RL_ORBIS_EINVAL;
+    rl_mutex_lock(&g_sig_lock);
+    int error = signal_post_locked(t, sig, peer);
     rl_mutex_unlock(&g_sig_lock);
     return error;
+}
+
+const char *rl_orbis_thr_kill2(rl_ctx *c, uint64_t id, int32_t sig, int64_t *result)
+{
+    const bool peers = id == UINT64_MAX;
+    if (!peers && !(uint32_t)id) {
+        *result = -RL_ORBIS_ESRCH;
+        return NULL;
+    }
+    const bool invalid = sig && !sig_valid(sig);
+    rl_orbis_thread *self = rl_orbis_self();
+    rl_orbis_thread *threads = rl_orbis_threads_lock();
+    bool deliver = false;
+    int error = peers && invalid ? RL_ORBIS_EINVAL : RL_ORBIS_ESRCH;
+    rl_mutex_lock(&g_sig_lock);
+    for (rl_orbis_thread *t = threads; t; t = t->next) {
+        if (t->finished || t->raw_exiting || (peers ? t == self : t->guest_tid != (uint32_t)id))
+            continue;
+        if (invalid) {
+            error = RL_ORBIS_EINVAL;
+            break;
+        }
+        if (sig > 64 && !sig_ignored(g_sig[sig], (unsigned)sig)) {
+            error = RL_ORBIS_EOPNOTSUPP;
+            break;
+        }
+        error = sig ? signal_post_locked(t, sig, true) : 0;
+        deliver = sig && !error && t == self;
+        if (!peers || !sig || error)
+            break;
+    }
+    rl_mutex_unlock(&g_sig_lock);
+    rl_orbis_threads_unlock();
+    if (error == RL_ORBIS_EOPNOTSUPP)
+        return "thr_kill2: requested signal disposition or queueing is not modeled";
+    *result = -error;
+    if (deliver)
+        rl_orbis_signals_deliver(c);
+    return NULL;
 }
 
 typedef struct {
@@ -337,7 +385,7 @@ int64_t rl_orbis_sys_sigaltstack(rl_orbis_call *k)
 }
 
 static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e, const rl_orbis_fault *fault,
-                        const uint32_t return_mask[4])
+                        const uint32_t return_mask[4], bool lwp)
 {
     if (sig_ignored(e, sig))
         return;
@@ -373,6 +421,10 @@ static void deliver_one(rl_ctx *c, rl_orbis_thread *t, unsigned sig, sig_entry e
         if (fault) {
             memcpy(si + 6, &fault->address, sizeof fault->address);
             si[10] = fault->trap;
+        } else if (lwp) {
+            si[2] = 0x10007u;
+            si[3] = RL_ORBIS_PROC_PID;
+            si[4] = RL_ORBIS_PROC_UID;
         }
         uc = (top - 128 - sizeof u) & ~UINT64_C(15);
         info = uc - sizeof si;
@@ -430,7 +482,7 @@ bool rl_orbis_signal_fault(rl_ctx *c, const rl_orbis_fault *fault)
     if (t->retry_pc == c->pc && t->retry_address == address && t->retry_signal == sig)
         rl_orbis_stop("orbis-signal-unrepaired", "guest signal %u recurred after sigreturn", sig);
     uint64_t pc = c->pc;
-    deliver_one(c, t, sig, e, fault, NULL);
+    deliver_one(c, t, sig, e, fault, NULL, false);
     t->retry_pc = pc;
     t->retry_address = address;
     t->retry_signal = c->pc == pc ? sig : 0;
@@ -441,6 +493,7 @@ static bool take_signal(rl_orbis_thread *t, rl_orbis_call *k, unsigned first)
     for (unsigned sig = first; sig <= NSIG_GUEST; ++sig) {
         if (!signal_pending(t, sig) || has_bit(t->mask, sig))
             continue;
+        k->wait_signal.lwp = has_bit(t->pending_lwp, sig);
         signal_remove(t, sig);
         const sig_entry e = g_sig[sig];
         if (sig_ignored(e, sig))
@@ -563,7 +616,7 @@ void rl_orbis_signal_finish(rl_orbis_call *k)
         k->wait_signal.number = 0;
         const uint32_t *return_mask = k->wait_signal.has_return_mask ? k->wait_signal.return_mask : NULL;
         k->wait_signal.has_return_mask = false;
-        deliver_one(k->c, rl_orbis_self(), sig, e, NULL, return_mask);
+        deliver_one(k->c, rl_orbis_self(), sig, e, NULL, return_mask, k->wait_signal.lwp);
     }
 }
 
@@ -853,8 +906,10 @@ static bool change_action(unsigned sig, const sig_entry *next, uint64_t copy_bef
         g_sig[sig] = *next;
         if (discard) {
             clear_bit(g_process_pending, sig);
-            for (rl_orbis_thread *t = threads; t; t = t->next)
+            for (rl_orbis_thread *t = threads; t; t = t->next) {
                 clear_bit(t->pending, sig);
+                clear_bit(t->pending_lwp, sig);
+            }
             if (sig == TIMER_ALARM_SIGNAL)
                 g_timer_pending = 0;
         }

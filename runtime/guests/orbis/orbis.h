@@ -88,7 +88,7 @@ typedef struct rl_orbis_call {
         uint64_t handler;
         uint32_t flags, mask[4], number;
         uint32_t return_mask[4];
-        bool has_return_mask;
+        bool has_return_mask, lwp;
     } wait_signal;
 } rl_orbis_call;
 
