@@ -2,6 +2,8 @@ use super::tx::{EXEC_LO, NULL, VCC_LO};
 use crate::Inst;
 
 mod curve;
+mod derivatives;
+pub use derivatives::prove_pixel_derivatives;
 
 /// AMD RDNA 2 ISA, Vector Condition Code and Table 61: a comparison
 /// overwrites D[n] with EXEC[n] & predicate[n]. For F the result is zero
