@@ -386,6 +386,35 @@ fn ngg_loaded_loops_bind_frozen_limits_before_lowering() {
 }
 
 #[test]
+fn ngg_loop_descriptor_origin() {
+    use relift_gpu_amdgpu::{Isa, cfg::Graph};
+    let code = [
+        0xf40c0004, 0xfa000010, 0xbf8c0000, 0xf4200402, 0xfa000010, 0xbf8c0000, 0xbe880380,
+        0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc, 0xf4200442, 0xfa000050, 0xbf8c0000,
+        0xbe880383, 0xbf0a1108, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbf810000,
+    ];
+    let stop = |words: &[u32]| ngg_catalog(words, 8, 128).err().unwrap();
+    assert_eq!(
+        stop(&code),
+        "NGG loaded loops=2 slots=2 require structured lowering and repeated read proof"
+    );
+    let graph = Graph::decode(Isa::Ps5, &code).unwrap();
+    let work = super::loop_work::bind(&graph, 8).unwrap();
+    assert_eq!(work.slots, [(32, 16), (32, 80)]);
+    assert_eq!(work.terms, [(0, 0, 4), (1, 3, 4)]);
+    for (n, replacement) in [
+        (0, 0xf40c0005),
+        (0, 0xf4080004),
+        (1, 0xfa0ffff0),
+        (2, 0xbf800000),
+    ] {
+        let mut bad = code;
+        bad[n] = replacement;
+        assert!(stop(&bad).starts_with("NGG loop "));
+    }
+}
+
+#[test]
 fn ngg_loaded_loops_record_uses_the_shader_appendix_words() {
     use relift_gpu_amdgpu::{Isa, cfg::Graph};
     let mut code = [

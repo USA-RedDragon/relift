@@ -63,8 +63,17 @@ impl Prefix<'_> {
                     ));
                     continue;
                 }
-                if def.name() != "S_LOAD_DWORDX4"
-                    || def.field("SDATA") != Some(base)
+                let words = match def.name() {
+                    "S_LOAD_DWORDX4" => 4,
+                    "S_LOAD_DWORDX8" => 8,
+                    "S_LOAD_DWORDX16" => 16,
+                    _ => return Err(stop),
+                };
+                let dst = def.field("SDATA").ok_or(stop)?;
+                if !dst.is_multiple_of(4)
+                    || dst + words > 106
+                    || base < dst
+                    || base + 4 > dst + words
                     || def.field("SBASE") != Some(u32::from(root / 2))
                     || descriptor.replace(n).is_some_and(|other| other != n)
                 {
@@ -76,7 +85,12 @@ impl Prefix<'_> {
             }
         }
         let node = descriptor.ok_or(stop)?;
-        self.check_pending(node, 15 << base)?;
+        let def = &self.graph.nodes[node].inst;
+        let byte = offset(def)? + (base - def.field("SDATA").ok_or(stop)?) * 4;
+        if byte >= 1 << 20 {
+            return Err("snapshot descriptor offset");
+        }
+        self.check_pending(node, self.writes[node])?;
         self.check_pending(load, 1 << i.field("SDATA").ok_or(stop)?)?;
         let mut todo = self.pred[node].clone();
         let mut visited = vec![false; self.pred.len()];
@@ -90,7 +104,7 @@ impl Prefix<'_> {
         }
         Ok(Constant {
             at: load,
-            source: ConstantSource::Buffer(offset(&self.graph.nodes[node].inst)?),
+            source: ConstantSource::Buffer(byte),
             offset: offset(i)?,
             words: 1,
         })

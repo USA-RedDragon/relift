@@ -158,6 +158,37 @@ fn ngg_loaded_loops_cross_prior_loop_only_with_frozen_descriptor() {
 }
 
 #[test]
+fn ngg_loaded_loops_select_only_complete_waited_descriptor_quads() {
+    use relift_gpu_amdgpu::cfg::{
+        progress::loaded::snapshot_sources, vertex_tables::ConstantSource,
+    };
+    for (word, quads) in [(0xf40c0504, 2), (0xf4100504, 4)] {
+        for quad in 0..quads {
+            let mut code = CODE.to_vec();
+            code[0] = 0xf420040a + 2 * quad;
+            code.splice(0..0, [word, 0xfa000020, 0xbf8c0000]);
+            let (_, loads) = snapshot_sources(&graph(&code), 8).unwrap();
+            assert_eq!(loads[0].source, ConstantSource::Buffer(32 + 16 * quad));
+            for (at, clobber) in [
+                (0, 0xbe890380),
+                (2, 0xbf850001),
+                (3, 0xbe940380 + (quad << 18)),
+            ] {
+                let mut bad = code.clone();
+                bad.insert(at, clobber);
+                assert!(snapshot_sources(&graph(&bad), 8).is_err());
+            }
+            let mut pending = code;
+            pending.splice(0..0, [0xf4000504, 0xfa000000]);
+            assert_eq!(
+                snapshot_sources(&graph(&pending), 8).unwrap_err(),
+                "pending snapshot destination overlap"
+            );
+        }
+    }
+}
+
+#[test]
 fn ngg_loaded_loops_price_saved_exec_partitions() {
     let partition = [
         0x7e140502, 0x7d84040a, 0xbe90246a, 0xbf800000, 0x8afe6a10, 0xbf89fffa,

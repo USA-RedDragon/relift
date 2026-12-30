@@ -575,6 +575,23 @@ TEST(orbis_graphics_ngg_loop_work)
     CHECK(rl_orbis_write(ROOT + 32, (uint32_t[]){ BUF + RL_ORBIS_PAGE }, 4));
     CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
     CHECK(strstr(p->error, "NGG loop limit requires one readable block"));
+    p->error[0] = 0;
+    t = (rl_orbis_vertex_tables){ .version = 2, .constant_count = 2,
+        .constant = { { 2, 32, 16 }, { 2, 32, 80 } }, .loop_nodes = 17, .loop_count = 2,
+        .loops = { { 0, 0, 4 }, { 1, 3, 4 } } };
+    CHECK(rl_orbis_write(ROOT + 32, (uint32_t[]){ BUF, 0, 144, 0 }, 16));
+    CHECK(rl_orbis_write(BUF + 16, (uint32_t[]){ 1 }, 4));
+    CHECK(rl_orbis_write(BUF + 80, (uint32_t[]){ 65533 }, 4));
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK_EQ(values[0], 1);
+    CHECK_EQ(values[16], 65533);
+    CHECK(rl_orbis_write(BUF + 80, (uint32_t[]){ 65534 }, 4));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(strstr(p->error, "NGG loop draw work exceeds budget"));
+    p->error[0] = 0;
+    CHECK(rl_orbis_write(ROOT + 40, (uint32_t[]){ 143 }, 4));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(strstr(p->error, "NGG constant buffer bounds"));
     rl_orbis_pm4_free(p);
 }
 
