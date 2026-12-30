@@ -390,11 +390,15 @@ typedef struct compute_pipeline {
     bool table, dispatch_base;
 } compute_pipeline;
 
-struct rl_orbis_compute_cache {
+typedef struct compute_cache {
     const rlvk_dev *v;
     unsigned used;
     compute_pipeline entries[PIPELINE_LIMIT];
-};
+} compute_cache;
+
+static pthread_mutex_t pipeline_lock = PTHREAD_MUTEX_INITIALIZER;
+static compute_cache pipelines;
+static bool pipeline_cleanup;
 
 static void drop_pipeline(const rlvk_dev *v, compute_pipeline *entry)
 {
@@ -404,40 +408,39 @@ static void drop_pipeline(const rlvk_dev *v, compute_pipeline *entry)
     free(entry->code);
 }
 
-static void free_pipelines(struct rl_orbis_compute_cache *cache)
+static void check_pipelines(const rlvk_dev *v)
 {
-    for (unsigned i = 0; i < cache->used; ++i)
-        drop_pipeline(cache->v, &cache->entries[i]);
-    free(cache);
-}
-
-static void check_pipelines(rl_orbis_pm4 *p, const rlvk_dev *v)
-{
-    if (p->compute_cache && (p->compute_cache->v != v || rl_vkdev_lost())) {
-        free_pipelines(p->compute_cache);
-        p->compute_cache = NULL;
+    compute_cache stale = { 0 };
+    pthread_mutex_lock(&pipeline_lock);
+    if (pipelines.used && (pipelines.v != v || rl_vkdev_lost())) {
+        stale = pipelines;
+        pipelines = (compute_cache){ 0 };
     }
+    pthread_mutex_unlock(&pipeline_lock);
+    for (unsigned i = 0; i < stale.used; ++i)
+        drop_pipeline(stale.v, &stale.entries[i]);
 }
 
-static bool take_pipeline(rl_orbis_pm4 *p, const rl_orbis_compute *k, compute_pipeline *out)
+static bool take_pipeline(const rlvk_dev *v, const rl_orbis_compute *k, compute_pipeline *out)
 {
-    struct rl_orbis_compute_cache *cache = p->compute_cache;
-    if (!cache)
-        return false;
-    for (unsigned i = cache->used; i; --i) {
-        compute_pipeline *entry = &cache->entries[i - 1];
+    bool found = false;
+    pthread_mutex_lock(&pipeline_lock);
+    for (unsigned i = pipelines.v == v && !rl_vkdev_lost() ? pipelines.used : 0; i; --i) {
+        compute_pipeline *entry = &pipelines.entries[i - 1];
         if (entry->bytes == k->spv_bytes && entry->table == (k->table_abi != 0) &&
             entry->dispatch_base == (k->view_abi != 0) && !memcmp(entry->code, k->spv, k->spv_bytes)) {
             *out = *entry;
-            memmove(entry, entry + 1, (cache->used - i) * sizeof *entry);
-            cache->entries[--cache->used] = (compute_pipeline){ 0 };
-            return true;
+            memmove(entry, entry + 1, (pipelines.used - i) * sizeof *entry);
+            pipelines.entries[--pipelines.used] = (compute_pipeline){ 0 };
+            found = true;
+            break;
         }
     }
-    return false;
+    pthread_mutex_unlock(&pipeline_lock);
+    return found;
 }
 
-static void save_pipeline(rl_orbis_pm4 *p, const rlvk_dev *v, const rl_orbis_compute *k, compute_pipeline *entry)
+static void save_pipeline(const rlvk_dev *v, const rl_orbis_compute *k, compute_pipeline *entry)
 {
     if (k->spv_bytes > PIPELINE_KEY_BYTES || rl_vkdev_lost())
         return;
@@ -450,21 +453,22 @@ static void save_pipeline(rl_orbis_pm4 *p, const rlvk_dev *v, const rl_orbis_com
         entry->table = k->table_abi != 0;
         entry->dispatch_base = k->view_abi != 0;
     }
-    struct rl_orbis_compute_cache *cache = p->compute_cache;
-    if (!cache) {
-        cache = calloc(1, sizeof *cache);
-        if (!cache)
-            return;
-        cache->v = v;
-        p->compute_cache = cache;
-        p->free_compute_cache = free_pipelines;
+    compute_pipeline evicted = { 0 };
+    pthread_mutex_lock(&pipeline_lock);
+    if (!pipeline_cleanup)
+        pipeline_cleanup = atexit(rl_orbis_compute_reset) == 0;
+    if (pipeline_cleanup && !rl_vkdev_lost() && (!pipelines.used || pipelines.v == v)) {
+        pipelines.v = v;
+        if (pipelines.used == PIPELINE_LIMIT) {
+            evicted = pipelines.entries[0];
+            memmove(pipelines.entries, pipelines.entries + 1, (--pipelines.used) * sizeof *entry);
+        }
+        pipelines.entries[pipelines.used++] = *entry;
+        *entry = (compute_pipeline){ 0 };
     }
-    if (cache->used == PIPELINE_LIMIT) {
-        drop_pipeline(v, cache->entries);
-        memmove(cache->entries, cache->entries + 1, (--cache->used) * sizeof *entry);
-    }
-    cache->entries[cache->used++] = *entry;
-    *entry = (compute_pipeline){ 0 };
+    pthread_mutex_unlock(&pipeline_lock);
+    if (evicted.pipeline)
+        drop_pipeline(v, &evicted);
 }
 
 typedef struct dispatch_program {
@@ -598,27 +602,27 @@ static bool create_pipeline(const rlvk_dev *v, const rl_orbis_compute *k, comput
     return result == RLVK_SUCCESS;
 }
 
-static bool acquire_program(dispatch_program *program, rl_orbis_pm4 *p, const rl_orbis_compute *k)
+static bool acquire_program(dispatch_program *program, const rl_orbis_compute *k)
 {
     const rlvk_dev *v = program->v;
-    check_pipelines(p, v);
+    check_pipelines(v);
     if (!v || rl_vkdev_lost())
         return false;
-    if (take_pipeline(p, k, &program->bundle) || create_pipeline(v, k, &program->bundle))
+    if (take_pipeline(v, k, &program->bundle) || create_pipeline(v, k, &program->bundle))
         return true;
     drop_pipeline(v, &program->bundle);
     program->bundle = (compute_pipeline){ 0 };
-    check_pipelines(p, v);
+    check_pipelines(v);
     return false;
 }
 
-static bool finish_program(dispatch_program *program, rl_orbis_pm4 *p, const rl_orbis_compute *k, bool ok)
+static bool finish_program(dispatch_program *program, const rl_orbis_compute *k, bool ok)
 {
     if (ok)
-        save_pipeline(p, program->v, k, &program->bundle);
+        save_pipeline(program->v, k, &program->bundle);
     if (program->bundle.pipeline)
         drop_pipeline(program->v, &program->bundle);
-    check_pipelines(p, program->v);
+    check_pipelines(program->v);
     return ok;
 }
 
@@ -713,6 +717,7 @@ static void drop_storage(compute_storage storage)
 
 void rl_orbis_compute_reset(void)
 {
+    check_pipelines(NULL);
     pthread_mutex_lock(&storage_lock);
     compute_storage storage = idle_storage;
     idle_storage = (compute_storage){ 0 };
@@ -1457,7 +1462,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         unsigned base_word = k->view_abi ? VIEW_BASE : ABI_BASE;
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
-        bool completed = (k->view_abi || acquire_program(program, p, k)) &&
+        bool completed = (k->view_abi || acquire_program(program, k)) &&
                          execute(program, &window, d, abi, memory, staged, &output);
         if (staged && !completed && abi[ABI_FAULT] && !rl_vkdev_lost()) {
             bool filled = read_image_pages(p, lo, memory, staged, count, true);
@@ -1546,7 +1551,7 @@ static bool preflight(dispatch_program *program, const rl_orbis_compute *k, rl_o
 {
     const rlvk_dev *v = rl_vkdev();
     program->v = v;
-    check_pipelines(p, v);
+    check_pipelines(v);
     if (!v || rl_vkdev_lost())
         return k->view_abi && missing_shader_int64
                    ? rl_orbis_pm4_fail(p, packet, "compute live view requires shaderInt64")
@@ -1566,7 +1571,7 @@ static bool preflight(dispatch_program *program, const rl_orbis_compute *k, rl_o
         if (error)
             return rl_orbis_pm4_fail(p, packet, "%s", error);
     }
-    return !k->view_abi || acquire_program(program, p, k);
+    return !k->view_abi || acquire_program(program, k);
 }
 
 static bool dispatch_bound(dispatch_program *program, const rl_orbis_compute *k, rl_orbis_pm4 *p,
@@ -1645,7 +1650,7 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
     if (!preflight(&program, k, p, packet, d))
         return false;
     bool ok = dispatch_bound(&program, k, p, packet, d);
-    return finish_program(&program, p, k, ok);
+    return finish_program(&program, k, ok);
 }
 
 bool rl_orbis_compute_launch(const rl_orbis_compute *kernels, size_t count, rl_orbis_pm4 *p,
@@ -1675,7 +1680,7 @@ bool rl_orbis_compute_launch(const rl_orbis_compute *kernels, size_t count, rl_o
     size_t mapped_bytes;
     *reason = rl_orbis_compute_view_lock(bound.base, &mapped_base, &mapped_bytes);
     if (*reason)
-        return finish_program(&program, p, &bound, false);
+        return finish_program(&program, &bound, false);
     if (bound.root_kind == RL_ORBIS_COMPUTE_POINTER) {
         bound.base = mapped_base;
         bound.bytes = mapped_bytes;
@@ -1692,7 +1697,7 @@ bool rl_orbis_compute_launch(const rl_orbis_compute *kernels, size_t count, rl_o
     p->read = rl_orbis_agc_read;
     p->write = rl_orbis_agc_write;
     rl_orbis_compute_view_unlock();
-    return finish_program(&program, p, &bound, ok);
+    return finish_program(&program, &bound, ok);
 }
 
 bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
@@ -1706,7 +1711,7 @@ bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, co
     uint32_t abi[VIEW_WORDS] = { 0 };
     dispatch_program program = { .v = rl_vkdev() };
     bool ok = run_window(k, p, packet, d, abi, 64 - rl_orbis_pm4_reg(p, 0x2e07), &program);
-    if (!finish_program(&program, p, k, ok)) {
+    if (!finish_program(&program, k, ok)) {
         uint32_t fault = abi[ABI_FAULT];
         return rl_orbis_pm4_fail(p, packet, "CI compute execution or writeback failed (fault %#x)%s%s%s", fault,
                                  fault & VIEW_GROUP_UNINITIALIZED ? " read of uninitialized LDS;" : "",
