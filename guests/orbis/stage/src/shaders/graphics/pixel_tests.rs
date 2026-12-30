@@ -2019,7 +2019,7 @@ fn guarded_quad_uses_only_proven_launch_sgprs() {
     rows.emit_indirect(&mut generated).unwrap();
     assert!(generated.contains(".guard = 12,"));
     if let Some(path) = std::env::var_os("RELIFT_GUARDED_QUAD_USERS_FIXTURE") {
-        std::fs::write(path, generated).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), generated.as_bytes()).unwrap();
     }
 }
 

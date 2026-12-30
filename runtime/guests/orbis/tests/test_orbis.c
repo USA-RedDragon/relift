@@ -5412,6 +5412,13 @@ enum graphics_feature {
 };
 
 /** @brief Two AOT modules from the same synthetic shader. Only the DX10_CLAMP operand differs. */
+static void wide_walk_row(rl_orbis_graphics *row, rl_orbis_indirect *proof)
+{
+#include "quad_launch_users.inc"
+    *row = graphics[0];
+    *proof = indirect[0];
+}
+
 static void walk_row(unsigned clamp, bool packed, rl_orbis_graphics *row, rl_orbis_indirect *proof)
 {
 #include "walk_spv.inc"
@@ -7963,9 +7970,7 @@ static void submit_graphics(enum graphics_feature feature)
                 memset(image + 0x1000, 0x55, 4096);
                 for (unsigned reverse = wide_walk; reverse < 2; reverse++) {
                     if (wide_walk) {
-#include "quad_launch_users.inc"
-                        joined[0] = graphics[0];
-                        proof = indirect[0];
+                        wide_walk_row(joined, &proof);
                     } else {
                         walk_row(clamp, reverse != 0, joined, &proof);
                     }
