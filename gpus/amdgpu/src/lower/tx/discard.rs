@@ -99,6 +99,7 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
 pub struct DiscardSnapshotGuard {
     pub loop_array: Option<(usize, u32)>,
     pub exit: usize,
+    pub alternatives: std::collections::BTreeMap<usize, usize>,
     pub bypasses: std::collections::BTreeMap<usize, (bool, u128)>,
 }
 
@@ -238,6 +239,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         return stop("snapshot read or branch after survivor export");
     }
     let mut bypasses = std::collections::BTreeMap::new();
+    let mut alternatives = std::collections::BTreeMap::new();
     let mut joins = Vec::new();
     let mut coverage = false;
     let mut scalar_region = false;
@@ -267,6 +269,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         {
             return Ok(Some(DiscardSnapshotGuard {
                 exit: k,
+                alternatives,
                 bypasses,
                 loop_array,
             }));
@@ -278,9 +281,32 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             coverage = true;
             continue;
         }
+        if alternatives.contains_key(&k) {
+            continue;
+        }
         if joins.len() >= 63 || join > joins.last().copied().unwrap_or(exit) {
             return stop("snapshot crossing or deep forward regions");
         }
+        let join = if joins.is_empty()
+            && matches!(i.name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+            && p[join - 1].name() == "S_BRANCH"
+            && let Some(end) = layout
+                .target(join - 1)
+                .filter(|&end| join < end && end <= exit)
+            && p[k + 1..end].iter().any(scalar)
+        {
+            if p[k + 1..join - 1]
+                .iter()
+                .chain(&p[join..end])
+                .any(|op| is_branch(op.name()))
+            {
+                return stop("snapshot nested alternative");
+            }
+            alternatives.insert(join - 1, end);
+            end
+        } else {
+            join
+        };
         let body = &p[k + 1..join];
         let loads = body.iter().any(scalar);
         match i.name() {
@@ -328,6 +354,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     }
     Ok(Some(DiscardSnapshotGuard {
         exit,
+        alternatives,
         bypasses,
         loop_array,
     }))
@@ -1156,6 +1183,19 @@ impl<'a> Plan<'a> {
                     }
                     regions.push((join, defined));
                 }
+                "S_BRANCH"
+                    if self
+                        .guard
+                        .as_ref()
+                        .is_some_and(|g| g.alternatives.contains_key(&k)) =>
+                {
+                    let (end, other) = regions.last_mut().expect("alternative region");
+                    if *end != k + 1 || pending_scalar != 0 {
+                        return stop("snapshot alternative needs matching wait and join");
+                    }
+                    *end = self.layout.target(k).expect("proved alternative");
+                    std::mem::swap(other, &mut defined);
+                }
                 "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                     let Some(join) = self.layout.target(k).filter(|&j| {
                         j > k && j <= regions.last().expect("body region").0 && regions.len() < 64
@@ -1471,8 +1511,18 @@ impl<'a> Plan<'a> {
                     let join = self.layout.target(k).expect("proved forward region");
                     let skip = t.branch_cond(i)?;
                     let take = t.not_b(skip);
-                    t.when(take, |t| self.emit_body(t, k + 1, join, shadow))?;
-                    k = join;
+                    if let Some(&end) = self
+                        .guard
+                        .as_ref()
+                        .and_then(|g| g.alternatives.get(&(join - 1)))
+                    {
+                        t.when(take, |t| self.emit_body(t, k + 1, join - 1, shadow))?;
+                        t.when(skip, |t| self.emit_body(t, join, end, shadow))?;
+                        k = end;
+                    } else {
+                        t.when(take, |t| self.emit_body(t, k + 1, join, shadow))?;
+                        k = join;
+                    }
                     continue;
                 }
                 "IMAGE_LOAD" | "IMAGE_GET_LOD" => {

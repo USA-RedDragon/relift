@@ -17,7 +17,10 @@ impl Retirement {
         options: &Options,
         snapshot: bool,
     ) -> Res<Option<Self>> {
-        let Some(latch) = body.iter().position(|i| i.name() == "S_BRANCH") else {
+        let Some(latch) = (0..body.len()).find(|&k| {
+            body[k].name() == "S_BRANCH"
+                && !(snapshot && layout.target(k).is_some_and(|end| end > k))
+        }) else {
             return Ok(None);
         };
         let Some(head) = layout.target(latch).filter(|&h| h > 0 && h < latch) else {

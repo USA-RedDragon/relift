@@ -1328,6 +1328,71 @@ fn discard_uniform_guard_uses_prior_snapshot_word_and_literal_inequality() {
     assert!(c.contains("{ 1, 1, 4, 0, 0, 33, 837, 0, false }"));
 }
 
+const DISCARD_DIAMOND: &[u32] = &[
+    0xbf068102, 0xbf840005, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080204, 0xbf820004, 0xf4000100,
+    0xfa000004, 0xbf8cc07f, 0x7e080204, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000,
+    0xf8001890, 0, 0xbf810000,
+];
+
+#[test]
+fn discard_diamond_freezes_complementary_guards() {
+    let rows = discard_guarded_catalog(DISCARD_DIAMOND).expect("two uniform snapshot arms");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 3, 1, 1, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 3, 1, 0, false }"));
+    assert!(spv.contains(&0x0001_00fc));
+    for (k, bad) in [
+        (0, 0xbf068104),
+        (1, 0xbf840004),
+        (4, 0xbf8cc17f),
+        (5, 0x7e0a0204),
+        (6, 0xbf820005),
+        (7, 0xf4000102),
+        (9, 0xbf8cc17f),
+        (10, 0x7e0a0204),
+    ] {
+        let mut words = DISCARD_DIAMOND.to_vec();
+        words[k] = bad;
+        assert!(discard_guarded_catalog(&words).is_err(), "word {k}");
+    }
+}
+
+#[test]
+fn discard_diamond_refuses_crossing_and_unfrozen_branches() {
+    let mut words = DISCARD_DIAMOND.to_vec();
+    words[6] = 0xbf850004;
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("crossing or deep forward regions"), "{err}");
+    words[6] = DISCARD_DIAMOND[6];
+    words.insert(1, 0x87068002);
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("snapshot SCC"), "{err}");
+}
+
+#[test]
+fn discard_diamond_image_slots_use_each_arms_own_load() {
+    let mut words = vec![0xf4000180, 0xfa000008, 0xbf8cc07f, 0xbf078006, 0xbf850009];
+    words.extend_from_slice(&DISCARD_SNAPSHOT[..8]);
+    words.push(0xbf820008);
+    words.extend_from_slice(&DISCARD_SNAPSHOT);
+    words[15] = 0xfa000040;
+    let rows = discard_snapshot_catalog(&words).expect("waited scalar image selection");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.samples, [[1, u32::MAX], [9, u32::MAX]]);
+    let mut c = String::new();
+    plan.emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 8, 32, 0, 0, 33, 0, 1, false }"));
+    assert!(c.contains("{ 1, 8, 64, 0, 0, 33, 0, 0, false }"));
+    rows.emit_indirect(&mut c).unwrap();
+    assert_eq!(c.matches(".allow_skipped = 1").count(), 2);
+    words[14] = 0xf40c0200;
+    let err = discard_snapshot_catalog(&words).err().unwrap();
+    assert!(err.contains("unavailable scalar image"), "{err}");
+}
+
 const DISCARD_FORWARD: &[u32] = &[
     0x7e0802f2, 0xbf078102, 0xbe8203f2, 0xbf850009, 0xf4000080, 0xfa000000, 0xbf8cc07f, 0xbf070280,
     0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x36080802, 0x7c2208f0, 0xbf880003,

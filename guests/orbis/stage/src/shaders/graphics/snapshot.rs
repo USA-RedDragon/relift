@@ -310,6 +310,21 @@ fn prove_impl(
                 }
                 condition = None;
             }
+            "S_BRANCH" if region.is_some() => {
+                let [(end, other, _)] = bypasses.as_mut_slice() else {
+                    return Err("pixel snapshot alternative depth".into());
+                };
+                if *end != k + 1 || guard.source == 0 || state.0.iter().any(|s| s.pending) {
+                    return Err("pixel snapshot alternative guard or pending read".into());
+                }
+                *end = *region
+                    .and_then(|g| g.alternatives.get(&k))
+                    .ok_or("pixel snapshot alternative join")?;
+                std::mem::swap(other, &mut state.0);
+                guarded_start = cursor;
+                guard.equal = !guard.equal;
+                condition = None;
+            }
             "S_CBRANCH_SCC0" | "S_CBRANCH_EXECZ"
                 if region.is_some_and(|g| !g.bypasses.contains_key(&k)) =>
             {
