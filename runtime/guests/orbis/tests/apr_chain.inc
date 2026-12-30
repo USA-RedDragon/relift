@@ -92,6 +92,113 @@ TEST(orbis_ps5_apr_stream_many_live_bindings)
     }
 }
 
+#ifdef __linux__
+extern _Thread_local ssize_t (*test_orbis_pread_size)(size_t, off_t);
+
+static _Thread_local struct {
+    const char *path;
+    uint64_t protect;
+    unsigned calls;
+    bool early, failed, interrupted, resumed;
+} apr_probe;
+
+static ssize_t apr_stream_observe(size_t n, off_t offset)
+{
+    if (rl_ldar(rl_orbis_mem(), APR_DONE, 8))
+        apr_probe.early = true;
+    if (++apr_probe.calls == 1) {
+        if (apr_probe.path)
+            apr_probe.failed = truncate(apr_probe.path, 8195) != 0;
+        else if (apr_probe.protect)
+            apr_probe.failed = rl_orbis_protect(apr_probe.protect, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ) != 0;
+        else
+            return 12000;
+    } else if (offset == 12000) {
+        if (!apr_probe.interrupted) {
+            apr_probe.interrupted = true;
+            errno = EINTR;
+            return -1;
+        }
+        apr_probe.resumed = true;
+    }
+    return (ssize_t)n;
+}
+
+TEST(orbis_ps5_apr_stream_batched_prefix)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-apr-prefixXXXXXX"));
+    char path[PATH_MAX + 16];
+    snprintf(path, sizeof path, "%s/file", dir.path);
+    enum { span = 512 * 1024 + 5 };
+    const uint64_t dst = 0x10000000;
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fseek(f, 8191, SEEK_SET), 0);
+    CHECK_EQ(fputc(31, f), 31);
+    CHECK_EQ(fseek(f, span - 1, SEEK_SET), 0);
+    CHECK_EQ(fputc('e', f), 'e');
+    CHECK_EQ(fclose(f), 0);
+    const uint32_t id = apr_fixture(dir.path);
+    CHECK(id != 0);
+    CHECK_EQ(rl_orbis_map_fixed(dst, span - 5 + RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_st64(rl_orbis_mem(), dst + 8192, UINT64_MAX);
+    rl_st64(rl_orbis_mem(), dst + span - 1, UINT64_MAX);
+    rl_stlr(rl_orbis_mem(), APR_DONE, 8, 0);
+    apr_probe.path = path;
+    test_orbis_pread_size = apr_stream_observe;
+    const char *error = rl_orbis_apr_read_file(id, dst, span, 0);
+    test_orbis_pread_size = NULL;
+    CHECK(!apr_probe.failed && !apr_probe.early);
+    CHECK(error && !strcmp(error, "short read"));
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), dst + 8191), 31);
+    CHECK_EQ(rl_orbis_ld64(dst + 8192), UINT64_MAX);
+    f = fopen(path, "r+b");
+    CHECK(f != NULL);
+    CHECK_EQ(fseek(f, 11999, SEEK_SET), 0);
+    CHECK_EQ(fwrite("AB", 1, 2, f), 2);
+    CHECK_EQ(fseek(f, span - 3, SEEK_SET), 0);
+    CHECK_EQ(fwrite("cde", 1, 3, f), 3);
+    CHECK_EQ(fclose(f), 0);
+    const uint64_t edge = dst + RL_ORBIS_PAGE;
+    rl_st64(rl_orbis_mem(), edge - 8, UINT64_MAX);
+    rl_st64(rl_orbis_mem(), edge, UINT64_MAX);
+    memset(&apr_probe, 0, sizeof apr_probe);
+    apr_probe.protect = edge;
+    test_orbis_pread_size = apr_stream_observe;
+    error = rl_orbis_apr_read_file(id, dst, span, 0);
+    test_orbis_pread_size = NULL;
+    CHECK(!apr_probe.failed && !apr_probe.early);
+    CHECK(error && !strcmp(error, "destination is not writable"));
+    CHECK_EQ(rl_orbis_ld64(edge - 8), 0);
+    CHECK_EQ(rl_orbis_ld64(edge), UINT64_MAX);
+    CHECK_EQ(rl_orbis_protect(edge, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    apr_stream_list(APR_OBJ, id, dst, span);
+    CHECK_EQ(rl_ldar(rl_orbis_mem(), APR_DONE, 8), 0);
+    rl_stlr(rl_orbis_mem(), APR_DONE + 8, 8, 0);
+    CHECK_EQ(H6("scePthreadCreate", APR_ARG + 8, 0, CODE + 0x2d0, dst + span - 3, 0, 0), 0);
+    for (unsigned i = 0; i < 10000 && !rl_ldar(rl_orbis_mem(), APR_DONE + 8, 8); ++i)
+        rl_sleep_ns(10000);
+    bool ready = rl_ldar(rl_orbis_mem(), APR_DONE + 8, 8) == 1;
+    memset(&apr_probe, 0, sizeof apr_probe);
+    test_orbis_pread_size = apr_stream_observe;
+    const uint64_t result = H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1);
+    test_orbis_pread_size = NULL;
+    CHECK_EQ(H2("pthread_join", rl_orbis_ld64(APR_ARG + 8), APR_ARG + 16), 0);
+    CHECK(ready);
+    CHECK_EQ(rl_orbis_ld64(APR_ARG + 16), 0);
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), dst + 11999), 'A');
+    CHECK_EQ(rl_ld8(rl_orbis_mem(), dst + 12000), 'B');
+    CHECK(!apr_probe.early);
+    CHECK_EQ(result, 0);
+    CHECK_EQ(rl_ldar(rl_orbis_mem(), APR_DONE, 8), 4);
+    CHECK_EQ(rl_orbis_ld64(dst + 8192), 0);
+    CHECK_EQ(rl_orbis_ld64(dst + span - 1), UINT64_C(0xffffffffffffff65));
+    CHECK(apr_probe.interrupted && apr_probe.resumed);
+    CHECK(apr_probe.calls <= 11);
+}
+#endif
+
 TEST(orbis_ps5_apr_stream_sparse_large_read)
 {
     T_SCOPED_DIR(dir);

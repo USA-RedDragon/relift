@@ -1177,27 +1177,45 @@ const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint
     pthread_mutex_unlock(&g_apr_lock);
     if (fd < 0)
         return known ? "cannot pin APR file descriptor" : "unresolved file ID";
-    uint8_t bytes[8192];
     const char *error = apr_check_read(fd, dst, len, offset);
+    enum { unit = 8192, batch = 128 * 1024 };
+    uint8_t local[unit];
+    size_t capacity = len < batch ? (size_t)len : batch;
+    uint8_t *large = !error && capacity > unit ? malloc(capacity) : NULL;
+    if (!large)
+        capacity = unit;
+    uint8_t *bytes = large ? large : local;
     while (!error && len) {
-        size_t n = len > sizeof bytes ? sizeof bytes : (size_t)len;
-        rl_orbis_wait_begin("file-read", id);
-        int64_t got = positional_read(fd, bytes, n, offset);
-        rl_orbis_wait_end();
-        if (got < 0 && errno == EINTR)
-            continue;
-        if (got < 0 || (uint64_t)got != n) {
-            error = got < 0 ? "host read failed" : "short read";
-            break;
+        const size_t n = len < capacity ? (size_t)len : capacity;
+        size_t filled = 0, written = 0;
+        while (!error && filled < n) {
+            rl_orbis_wait_begin("file-read", id);
+            int64_t got = positional_read(fd, bytes + filled, n - filled, offset + filled);
+            rl_orbis_wait_end();
+            if (got < 0 && errno == EINTR)
+                continue;
+            if (got <= 0) {
+                error = got < 0 ? "host read failed" : "short read";
+                break;
+            }
+            filled += (size_t)got;
+            while (written < filled) {
+                const size_t part = n - written < unit ? n - written : unit;
+                if (filled - written < part)
+                    break;
+                if (!rl_orbis_guest_accessible(dst + written, part, RL_VM_W) ||
+                    !rl_orbis_write(dst + written, bytes + written, part)) {
+                    error = "destination is not writable";
+                    break;
+                }
+                written += part;
+            }
         }
-        if (!rl_orbis_guest_accessible(dst, n, RL_VM_W) || !rl_orbis_write(dst, bytes, n)) {
-            error = "destination is not writable";
-            break;
-        }
-        len -= n;
-        dst += n;
-        offset += n;
+        len -= written;
+        dst += written;
+        offset += written;
     }
+    free(large);
     apr_close(fd);
     return error;
 }

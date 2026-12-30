@@ -17,6 +17,7 @@ static void *kept;
 static unsigned backing_reads;
 _Thread_local void (*test_orbis_before_pread)(void *);
 _Thread_local void *test_orbis_before_pread_arg;
+_Thread_local ssize_t (*test_orbis_pread_size)(size_t, off_t);
 
 ssize_t __real_pread(int, void *, size_t, off_t);
 ssize_t __wrap_pread(int, void *, size_t, off_t);
@@ -27,6 +28,13 @@ ssize_t __wrap_pread(int fd, void *dst, size_t size, off_t offset)
         backing_reads++;
     if (test_orbis_before_pread)
         test_orbis_before_pread(test_orbis_before_pread_arg);
+    if (test_orbis_pread_size) {
+        ssize_t n = test_orbis_pread_size(size, offset);
+        if (n < 0)
+            return -1;
+        if ((size_t)n < size)
+            size = (size_t)n;
+    }
     return __real_pread(fd, dst, size, offset);
 }
 
