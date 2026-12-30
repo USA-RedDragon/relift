@@ -2,6 +2,9 @@ use super::{MaskWidth, Tx, op, predicates, scalar};
 use crate::Inst;
 use crate::cfg::{WaveSize, is_branch, scalar_writes};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Copy,
