@@ -69,10 +69,11 @@ fn frozen_primitive_is_live_at_interpolation() {
 fn frozen_users_are_not_ready_at_issue() {
     let mut words = WORDS;
     words[2] = 0xbf8cc17f;
-    assert!(compile(&words, &LOADS, 0).is_err_and(|e| e.contains("undefined")));
+    let pending = "scalar needs LGKM completion before read";
+    assert!(compile(&words, &LOADS, 0).is_err_and(|e| e.ends_with(pending)));
     let mut early = WORDS.to_vec();
     early.insert(5, 0x7e040200);
-    assert!(compile(&early, &LOADS, 0).is_err_and(|e| e.contains("undefined")));
+    assert!(compile(&early, &LOADS, 0).is_err_and(|e| e.ends_with(pending)));
     let mut clobber = WORDS.to_vec();
     clobber.insert(5, 0xbe800380);
     assert!(compile(&clobber, &LOADS, 0).is_err_and(|e| e.contains("scalar destination")));
