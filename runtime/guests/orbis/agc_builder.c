@@ -7,6 +7,7 @@
 
 #include "fault_exit.h"
 #include "agc_defaults.inc"
+#include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
 
@@ -1326,17 +1327,26 @@ uint64_t h_sceAgcGetDataPacketPayloadAddress_0090(rl_orbis_call *k)
 }
 
 /** @brief obSCEne de5efc40 agc.c:22874-22923 and report-20261013-172400.log:24060-24077.
- * Count two reserves a payload word without writing it. */
+ * Count two reserves a payload word without writing it. For larger counts,
+ * the 14-bit n - 2 field must stay below 0x3fff (the one-word NOP). */
 uint64_t h_sceAgcCbNop(rl_orbis_call *k)
 {
     const char *name = "sceAgcCbNop";
     const uint64_t n = k->a[1];
-    if (n > 2 && ((n != 4 && n != 17) || !rl_orbis_local_control(name)))
-        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured NOP count");
+    if (n > 2) {
+        const char *reason = !rl_orbis_local_control(name) ? "unmeasured NOP count" :
+                             n - 2 >= 0x3fff ? "count exceeds the PM4 NOP encoding" : NULL;
+        if (reason) {
+            char detail[96];
+            snprintf(detail, sizeof detail, "%s: %" PRIu64, reason, n);
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, detail);
+        }
+    }
     if (!n)
         return 0;
     const uint32_t header = n == 1 ? 0xffff1000u : 0xc0001000u | ((uint32_t)(n - 2) << 16);
-    return reserve_dcb(k, &header, sizeof header, (size_t)n * 4, name);
+    const uint64_t reserved = n * 4;
+    return reserve_dcb(k, &header, sizeof header, (size_t)reserved, name);
 }
 
 /** @brief Appends the observed GFX10 NUM_INSTANCES packet.

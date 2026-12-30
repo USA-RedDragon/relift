@@ -3413,6 +3413,18 @@ static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t apr_poll_data(rl_ctx *c, uint8_t *mem);
 #ifndef _WIN32
 static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem);
+
+enum { NOP_GROW = CODE + 0xfe0 };
+
+static uint64_t nop_grow_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RAX] = 0;
+    if (c->r[RL_X64_RDI] == INSTANCE_DCB && c->r[RL_X64_RSI] == 6 && c->r[RL_X64_RDX] == 0x9876) {
+        rl_st64(mem, INSTANCE_DCB + 24, INSTANCE_WORDS + 24);
+        c->r[RL_X64_RAX] = 1;
+    }
+    return pop64(c, mem);
+}
 #endif
 
 enum { KEY_WORKER = CODE + 0x460, KEY_DESTRUCTOR = CODE + 0x470, KEY_LOG = DATA + 0x1800 };
@@ -3650,6 +3662,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xfa0, 0x20, 0, wave_replacement_fn },
 #ifndef _WIN32
     { CODE + 0xfc0, 0x20, 0, ps5_audio_probe_fn },
+    { NOP_GROW, 0x10, 0, nop_grow_fn },
 #endif
     { AV_ALLOC, 8, 0, av_alloc_fn },
     { AV_FREE, 8, 0, av_free_fn },
@@ -15507,7 +15520,7 @@ TEST(orbis_ps5_agc_register_builder_refusal_preserves_cursor_and_buffer)
         { "sceAgcGetDataPacketPayloadAddress_0090", "unsupported payload type", INSTANCE_WORDS, 0, 24, true },
         { "sceAgcGetDataPacketPayloadAddress_0090", "invalid packet", 0, 0, 24, false },
         { "sceAgcGetDataPacketPayloadAddress_0090", "invalid output", INSTANCE_DCB, 0, 24, false },
-        { "sceAgcCbNop", "unmeasured", 3, 0, 24, false },
+        { "sceAgcCbNop", "unmeasured NOP count: 3", 3, 0, 24, false },
         { "sceAgcCbNop", "overflow callback required", 2, 0, 4, false },
         { "sceAgcDcbSetCxRegisterDirect", "unsupported register offset", 0x2000, 0, 24, true },
         { "sceAgcDcbSetUcRegisterDirect", "unsupported register offset", 0x4000, 0, 24, true },
@@ -16968,6 +16981,72 @@ TEST(orbis_ps5_agc_measured_control_and_indexed_indirect_packets)
 }
 
 #ifndef _WIN32
+TEST(orbis_ps5_agc_nop_five_word_overflow_callback)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t record[] = { INSTANCE_WORDS, INSTANCE_WORDS + 24, INSTANCE_WORDS, INSTANCE_WORDS + 16,
+                                NOP_GROW, 0x9876, 1 };
+    uint32_t words[] = { 11, 0xc0016900, 0x210, 0x04000000, 55, 66 }, got[6];
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK(rl_orbis_write(INSTANCE_WORDS, words, sizeof words));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcCbNop", 1), 0);
+    CHECK_EQ(H2("sceAgcCbNop", INSTANCE_DCB, 5), INSTANCE_WORDS);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), INSTANCE_WORDS + 20);
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 24), INSTANCE_WORDS + 24);
+    words[0] = 0xc0031000;
+    CHECK(rl_orbis_read(INSTANCE_WORDS, got, sizeof got));
+    CHECK(!memcmp(words, got, sizeof got));
+}
+
+TEST(orbis_ps5_agc_nop_packet_lengths)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t first = DATA + RL_ORBIS_PAGE;
+    CHECK_EQ(rl_orbis_map_fixed(first, 5 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcCbNop", 1), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    uint32_t words[16385], got[16385];
+    for (uint32_t n = 0; n <= 16384; ++n) {
+        uint64_t bytes = H1("sceAgcCbNopGetSize", n);
+        CHECK_EQ(bytes, 4u * n);
+        uint64_t record[] = { first, first + bytes, first, first + bytes };
+        CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+        bool inspect = n == 1 || n == 2 || n == 3 || n == 5 || n == 16 || n == 17 || n == 18 || n == 16384;
+        if (inspect) {
+            memset(words, 0xa5, sizeof words);
+            words[1] = 0xc0016900;
+            words[2] = 0x210;
+            words[3] = 0x04000000;
+            words[n] = 0xffff1000;
+            CHECK(rl_orbis_write(first, words, bytes + 4));
+        }
+        CHECK_EQ(H2("sceAgcCbNop", INSTANCE_DCB, n), n ? first : 0);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first + bytes);
+        if (inspect) {
+            words[0] = n == 1 ? 0xffff1000u : 0xc0001000u | ((n - 2) << 16);
+            CHECK(rl_orbis_read(first, got, bytes + 4));
+            CHECK(!memcmp(words, got, bytes + 4));
+            if (n > 1)
+                CHECK(!rl_orbis_pm4_run(p, first, n - 1));
+            uint64_t before = p->packets;
+            CHECK(rl_orbis_pm4_run(p, first, n + 1));
+            CHECK_EQ(p->packets, before + 2);
+            CHECK_EQ(rl_orbis_pm4_reg(p, 0xA210), 0);
+        } else if (n) {
+            uint64_t before = p->packets;
+            CHECK(rl_orbis_pm4_run(p, first, n));
+            CHECK_EQ(p->packets, before + 1);
+        }
+    }
+    CHECK_EQ(H1("sceAgcCbNopGetSize", 16385), 65540);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    rl_orbis_pm4_free(p);
+}
+
 static int agc_nop_four(void *unused)
 {
     (void)unused;
@@ -17004,9 +17083,10 @@ TEST(orbis_ps5_agc_nop_four_requires_exact_permission)
     CHECK_EQ(in_child(agc_builder_refusal_child, &t, out, sizeof out), 70);
     CHECK(strstr(out, t.reason) && strstr(out, "AGC builder record and packet buffer unchanged"));
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", t.api, 1), 0);
-    t.offset = 5;
+    t.offset = 16385;
     CHECK_EQ(in_child(agc_builder_refusal_child, &t, out, sizeof out), 70);
-    CHECK(strstr(out, t.reason) && strstr(out, "AGC builder record and packet buffer unchanged"));
+    CHECK(strstr(out, "sceAgcCbNop: count exceeds the PM4 NOP encoding: 16385") &&
+          strstr(out, "AGC builder record and packet buffer unchanged"));
     int rc = in_child(agc_nop_four, NULL, out, sizeof out);
     if (rc)
         fprintf(stderr, "four-word NOP: %s\n", out);
