@@ -3,6 +3,8 @@ use crate::Isa;
 use crate::cfg::{Flow, Graph, WaveSize, first_key, progress};
 use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 
+#[cfg(test)]
+mod coverage;
 mod facts;
 mod frozen;
 pub use frozen::FrozenLoad;

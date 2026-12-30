@@ -1,0 +1,156 @@
+use super::super::{EXEC_LO, VCC_LO, discard};
+use super::{Flow, Graph, Res, Tx, WaveSize, stop};
+use crate::cfg::scalar_writes;
+use std::ops::Range;
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy)]
+pub(super) struct Ready<'g> {
+    graph: &'g Graph,
+    writer: usize,
+}
+
+/// One uninterrupted helper cohort. Slot ownership, VM readiness, scalar
+/// projection, resource authority and target formats are independent proofs.
+pub(super) struct Coverage<'g> {
+    graph: &'g Graph,
+    helpers: Range<usize>,
+    exports: Range<usize>,
+    reduced: bool,
+}
+
+impl<'g> Coverage<'g> {
+    pub(super) fn prove(graph: &'g Graph, wave: WaveSize) -> Res<Self> {
+        if wave != WaveSize::Wave64 {
+            return Err(stop("coverage needs wave64"));
+        }
+        let p: Vec<_> = graph.nodes.iter().map(|n| n.inst).collect();
+        let null = discard::null_tail(&p);
+        let end = null.unwrap_or(p.len()).checked_sub(1).ok_or_else(|| stop("missing survivor end"))?;
+        let first = p[..end].iter().position(|i| i.name() == "EXP").ok_or_else(|| stop("missing survivor export"))?;
+        if p[end].name() != "S_ENDPGM" || graph.nodes[end].flow != Flow::End {
+            return Err(stop("survivor end"));
+        }
+        for (k, i) in p[first..end].iter().enumerate() {
+            if i.name() != "EXP" || !matches!(i.field("TGT"), Some(0..=8))
+                || i.field("EN").is_none_or(|en| en == 0)
+                || i.field("DONE") != Some(u32::from(first + k + 1 == end))
+                || i.field("VM") != Some(u32::from(k == 0))
+            {
+                return Err(stop("coverage survivor export controls"));
+            }
+        }
+        let mut saved = None;
+        let mut expanded = None;
+        let mut restored = None;
+        let mut reduction = None;
+        let mut terminal = false;
+        for (k, i) in p[..first].iter().enumerate() {
+            let name = i.name();
+            let src = i.field("SSRC0");
+            let dst = i.field("SDST");
+            let whole = expanded.is_some() && restored.is_none();
+            match graph.nodes[k].flow {
+                Flow::Next(n) if n == k + 1 => (),
+                Flow::Branch { taken, fallthrough }
+                    if name == "S_CBRANCH_SCC0" && Some(taken) == null
+                        && fallthrough == k + 1 && reduction == k.checked_sub(1) && k != 0 =>
+                {
+                    terminal = true;
+                    continue;
+                }
+                _ => return Err(stop("coverage needs uniform straight-line control")),
+            }
+            match name {
+                "S_MOV_B64" if src == Some(EXEC_LO) && saved.is_none()
+                    && dst.is_some_and(|r| r <= VCC_LO && r.is_multiple_of(2)) => saved = dst,
+                "S_WQM_B64" if dst == Some(EXEC_LO) && saved.is_some()
+                    && expanded.is_none() && (src == Some(EXEC_LO) || src == saved) => expanded = Some(k + 1),
+                "S_MOV_B64" if dst == Some(EXEC_LO) && src == saved && whole => restored = Some(k),
+                "S_ANDN2_B64" if whole && reduction.is_none() && dst == saved && src == saved
+                    && saved != Some(VCC_LO) && i.field("SSRC1") == Some(VCC_LO)
+                    && matches!(p[k - 1].name(), "V_CMP_GT_F32" | "V_CMP_LT_F32")
+                    && p[k - 1].encoding().name == "ENC_VOPC" => reduction = Some(k),
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" if whole && !terminal => (),
+                "S_NOP" | "S_INST_PREFETCH" | "S_WAITCNT" => (),
+                _ if name.starts_with("V_") && !name.starts_with("V_CMPX")
+                    && !name.contains("LANE") && !i.encoding().name.contains("DPP")
+                    || !terminal && i.encoding().name == "ENC_SMEM" && name.contains("LOAD")
+                    || matches!(name, "S_MOV_B32" | "S_ADD_U32" | "S_ADD_I32" | "S_SUB_U32" | "S_SUB_I32") =>
+                {
+                    let written = scalar_writes(i, wave);
+                    if written & (3 << EXEC_LO) != 0 || saved.is_some_and(|r| written & (3 << r) != 0) {
+                        return Err(stop("coverage EXEC or saved pair clobbered"));
+                    }
+                }
+                _ => return Err(stop("coverage unsupported mask, derivative or effect")),
+            }
+        }
+        if terminal != null.is_some() {
+            return Err(stop("coverage unmatched null tail"));
+        }
+        let begin = expanded.ok_or_else(|| stop("coverage missing WQM"))?;
+        let restore = restored.ok_or_else(|| stop("coverage missing exact restore"))?;
+        Ok(Self {
+            graph,
+            helpers: begin..restore,
+            exports: first..end,
+            reduced: reduction.is_some(),
+        })
+    }
+
+    fn ready(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
+        if !self.helpers.contains(&site)
+            || inputs.iter().any(|r| !std::ptr::eq(self.graph, r.graph) || r.writer >= site)
+        {
+            return Err(stop("coverage helper cohort or writer order"));
+        }
+        Ok(Ready { graph: self.graph, writer: site })
+    }
+
+    /// The caller supplies every current vector input, after wait and component checks.
+    pub(super) fn writer(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
+        let token = self.ready(site, inputs)?;
+        let name = self.graph.nodes[site].inst.name();
+        if !name.starts_with("V_") || name.starts_with("V_CMP") {
+            return Err(stop("coverage expected helper writer"));
+        }
+        Ok(token)
+    }
+
+    /// Do not publish the result as an input until its VM wait completes.
+    pub(super) fn sample(&self, site: usize, coords: &[Ready<'g>]) -> Res<Ready<'g>> {
+        let token = self.ready(site, coords)?;
+        let count = match self.graph.nodes[site].inst.name() {
+            "IMAGE_SAMPLE" => 2,
+            "IMAGE_SAMPLE_B" => 3,
+            _ => return Err(stop("coverage expected implicit sample")),
+        };
+        if coords.len() < count {
+            return Err(stop("coverage missing helper coordinates"));
+        }
+        Ok(token)
+    }
+
+    pub(super) fn commit(&self, site: usize) -> Res<()> {
+        if !self.exports.contains(&site) {
+            return Err(stop("coverage not a survivor export"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn needs_kill(&self, site: usize) -> bool {
+        self.reduced && site == self.exports.start
+    }
+
+    /// Emit in program order before each survivor export, never in the null arm.
+    pub(super) fn guard_export(&self, t: &mut Tx, site: usize) -> Res<()> {
+        self.commit(site)?;
+        if self.needs_kill(site) {
+            discard::kill_inactive(t);
+        }
+        Ok(())
+    }
+}

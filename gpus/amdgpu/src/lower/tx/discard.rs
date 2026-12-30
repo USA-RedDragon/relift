@@ -56,7 +56,7 @@ fn writes_descriptor(i: &Inst, words: u32, wave_words: u32) -> bool {
     })
 }
 
-fn null_tail(p: &[Inst]) -> Option<usize> {
+pub(super) fn null_tail(p: &[Inst]) -> Option<usize> {
     let [body @ .., null, end] = p else {
         return None;
     };
@@ -1928,6 +1928,17 @@ pub(in crate::lower) fn lower_snapshot(p: &[Inst], options: &Options) -> Res<Vec
     emit(p, options, true)
 }
 
+pub(super) fn kill_inactive(t: &mut Tx) {
+    let live = t.sreg(EXEC_LO);
+    let reject = t.testk(op::I_EQUAL, live, 0);
+    let [kill, commit] = [(); 2].map(|_| t.m.id());
+    t.m.emit_void(op::SELECTION_MERGE, &[commit, 0]);
+    t.m.emit_void(op::BRANCH_CONDITIONAL, &[reject, kill, commit]);
+    t.m.emit_void(op::LABEL, &[kill]);
+    t.m.emit_void(op::KILL, &[]);
+    t.m.emit_void(op::LABEL, &[commit]);
+}
+
 fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     let plan = Plan::new(p, options, snapshot)?;
     let mut t = Tx::new(options);
@@ -1985,14 +1996,7 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     t.shadow_words = plan.shadow_words;
     let mut shadow = snapshot.then(|| (t.pixel_snapshot_data(), 0));
     plan.emit_body(&mut t, 0, plan.body.len(), &mut shadow)?;
-    let live = t.sreg(EXEC_LO);
-    let reject = t.testk(op::I_EQUAL, live, 0);
-    let [kill, commit] = [(); 2].map(|_| t.m.id());
-    t.m.emit_void(op::SELECTION_MERGE, &[commit, 0]);
-    t.m.emit_void(op::BRANCH_CONDITIONAL, &[reject, kill, commit]);
-    t.m.emit_void(op::LABEL, &[kill]);
-    t.m.emit_void(op::KILL, &[]);
-    t.m.emit_void(op::LABEL, &[commit]);
+    kill_inactive(&mut t);
     for i in plan.exports {
         t.export(i)?;
     }
