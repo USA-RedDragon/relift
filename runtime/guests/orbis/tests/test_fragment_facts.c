@@ -3,6 +3,7 @@
 #include "runner.h"
 #include "surface_gfx10.h"
 
+#include <relift/settings.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -108,6 +109,55 @@ TEST(orbis_fragfacts_rows)
     CHECK(rl_orbis_write(out, &va, sizeof va));
     CHECK_EQ(rl_orbis_reserve_range(out, PAGE, true, false, 0), 0);
     CHECK_EQ(snapshot(&small, rows, 5, &n), RL_FRAG_INCOMPLETE);
+}
+
+static bool imported(uint64_t addr, uint64_t size)
+{
+    return addr == DCC && size == PAGE;
+}
+
+TEST(orbis_fragfacts_observers)
+{
+    uint64_t out = init(5);
+    CHECK(out);
+    CHECK_EQ(attach(out, BASE, 0, 5, 0x30), 0);
+    uint8_t before = 0, after = 1;
+    CHECK(!rl_orbis_draw_publish(BASE, &before, &after, 1, false));
+    uint64_t id = rl_orbis_fragment_arm(&small);
+    CHECK(id);
+    CHECK_EQ(setenv("RELIFT_ORBIS_CALLS", "capture", 1), 0);
+    CHECK(!rl_orbis_fragment_current(&small, id));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_CALLS"), 0);
+    CHECK(!rl_orbis_fragment_current(&small, id));
+    CHECK_EQ(rl_settings_set("debug.gdb", "11111"), RL_SETTING_OK);
+    CHECK(!rl_orbis_fragment_arm(&small));
+    CHECK_EQ(rl_settings_set("debug.gdb", "0"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("debug.trace_fn", "trace"), RL_SETTING_OK);
+    CHECK(!rl_orbis_fragment_arm(&small));
+    CHECK_EQ(rl_settings_set("debug.trace_fn", ""), RL_SETTING_OK);
+    CHECK_EQ(setenv("ENABLE_VULKAN_RENDERDOC_CAPTURE", "1", 1), 0);
+    CHECK(!rl_orbis_fragment_arm(&small));
+    CHECK_EQ(unsetenv("ENABLE_VULKAN_RENDERDOC_CAPTURE"), 0);
+    id = rl_orbis_fragment_arm(&small);
+    CHECK(id);
+    rl_vm *vm = rl_orbis_vm();
+    __atomic_store_n(&vm->host_import_hook, imported, __ATOMIC_RELEASE);
+    CHECK(!rl_orbis_fragment_current(&small, id));
+    rl_fragment_region rows[4];
+    size_t n;
+    CHECK_EQ(snapshot(&small, rows, 4, &n), RL_FRAG_OBSERVER);
+    CHECK_EQ(n, 0);
+    __atomic_store_n(&vm->host_import_hook, NULL, __ATOMIC_RELEASE);
+    CHECK(!rl_orbis_fragment_current(&small, id));
+    CHECK_EQ(rl_cw_init(vm), 0);
+    id = rl_orbis_fragment_arm(&small);
+    CHECK(id);
+    CHECK_EQ(rl_cw_set(out, PAGE, RL_CW_RUN), 0);
+    CHECK_EQ(rl_cw_watch(out), 0);
+    CHECK(!rl_orbis_fragment_current(&small, id));
+    CHECK_EQ(rl_cw_set(out, PAGE, RL_CW_NONE), 0);
+    CHECK(!rl_orbis_fragment_current(&small, id));
+    CHECK(rl_orbis_fragment_arm(&small));
 }
 
 struct remap {

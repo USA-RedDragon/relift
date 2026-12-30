@@ -15,6 +15,9 @@ rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, r
  * Zero means refused. No pointer or pin escapes the VM lock. A current generation only
  * reports absence of intervening VM writes and topology changes at the instant checked;
  * it neither owns the submitted image nor authorizes skipping a read.
+ * Before installing any Orbis debugger, watch, capture or host import,
+ * invalidate under the VM lock and exclude new arms until release. Current
+ * mode checks can veto an interval, not detect a transient attach/detach.
  */
 uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color);
 bool rl_orbis_fragment_current(const rl_orbis_color *color, uint64_t generation);

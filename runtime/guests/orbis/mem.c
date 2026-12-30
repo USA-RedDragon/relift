@@ -17,6 +17,8 @@
 #include "fragment_cache.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
+#include "capture.h"
+#include <relift/settings.h>
 #include "fault_exit.h"
 #include <relift/finish.h>
 
@@ -2421,7 +2423,8 @@ static bool fragment_guards_clear_locked(void)
     for (unsigned k = 0; k < 2; ++k) {
         for (size_t i = 0; i < p->count[k]; ++i) {
             const rl_orbis_direct_run *r = &p->inverse[k][i];
-            if (rl_cw_host_masked(&g_vm, r->addr, r->size) || rl_cw_host_code_guarded(&g_vm, r->addr, r->size))
+            if (rl_vm_query(&g_vm, r->addr).linked_exec || rl_cw_host_masked(&g_vm, r->addr, r->size) ||
+                rl_cw_host_code_guarded(&g_vm, r->addr, r->size))
                 return false;
         }
     }
@@ -2430,16 +2433,32 @@ static bool fragment_guards_clear_locked(void)
 
 static bool fragment_available_locked(void)
 {
-    return !g_pin.token && !g_pin_waiters && !rl_vkdev_lost() &&
+    return !g_pin.token && !g_pin_waiters && !rl_vkdev_lost() && !rl_cw_any_watched(&g_vm) &&
+           !__atomic_load_n(&g_vm.release_hook, __ATOMIC_ACQUIRE) &&
            !__atomic_load_n(&g_vm.host_import_hook, __ATOMIC_ACQUIRE) &&
            !__atomic_load_n(&g_vm.change_hook, __ATOMIC_ACQUIRE);
 }
 
+/** Keep settings and dynamic loader locks outside the VM lock. These are
+ * vetoes only: no negative result is proof of absence of observers. */
+static bool fragment_modes_clear(void)
+{
+    const char *folder = getenv("RELIFT_ORBIS_CALLS");
+    if ((folder && *folder) || rl_capture_tool())
+        return false;
+    rl_settings_declare_runtime();
+    char first[2];
+    return !rl_setting_int("debug.gdb") &&
+           rl_setting_text("debug.trace_fn", RL_SOURCE_ENV, first, sizeof first) && !first[0] &&
+           rl_setting_text("renderdoc.capture", RL_SOURCE_ENV, first, sizeof first) && !first[0];
+}
+
 uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color)
 {
+    bool clear = fragment_modes_clear();
     pthread_mutex_lock(&g_lock);
     g_fragment_generation = 0;
-    if (color && fragment_available_locked() && g_fragment_serial < UINT64_MAX - 1) {
+    if (clear && color && fragment_available_locked() && g_fragment_serial < UINT64_MAX - 1) {
         uint64_t serial = ++g_fragment_serial;
         if (!g_fragment)
             g_fragment = calloc(1, sizeof *g_fragment);
@@ -2463,8 +2482,9 @@ uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color)
 
 bool rl_orbis_fragment_current(const rl_orbis_color *color, uint64_t generation)
 {
+    bool clear = fragment_modes_clear();
     pthread_mutex_lock(&g_lock);
-    if (g_fragment && (!fragment_available_locked() || !fragment_guards_clear_locked()))
+    if (g_fragment && (!clear || !fragment_available_locked() || !fragment_guards_clear_locked()))
         fragment_drop_locked();
     bool current = generation && generation == g_fragment_generation && color &&
                    rl_fragment_lookup_vm(g_fragment, color, g_fragment->value.epoch);
