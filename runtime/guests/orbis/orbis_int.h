@@ -300,6 +300,11 @@ const char *rl_orbis_compute_view_lock(uint64_t anchor, uint64_t *base, size_t *
 bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n);
 bool rl_orbis_agc_accessible(uint64_t addr, size_t n, uint32_t perm);
 bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n);
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+/** @brief Read a 64 KiB tile against a private saved copy. On success either
+ * equal is true and dst is untouched, or dst contains the complete read. */
+bool rl_orbis_agc_read_tile(uint64_t addr, uint8_t *dst, const uint8_t *saved, bool *equal);
+#endif
 bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n);
 bool rl_orbis_draw_write_lock(uint64_t addr, size_t n);
 bool rl_orbis_compute_view_readable_locked(uint64_t addr, size_t n);

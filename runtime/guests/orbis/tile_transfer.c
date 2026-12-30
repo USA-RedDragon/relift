@@ -90,7 +90,7 @@ typedef struct tile_task {
     size_t index;
     uint32_t width, height;
     uint16_t origin;
-    bool changed;
+    bool changed, equal;
 } tile_task;
 
 typedef struct tile_batch {
@@ -108,6 +108,8 @@ static void convert(void *context, unsigned index)
     tile_batch *b = context;
     tile_task *t = &b->tasks[index];
     const rl_orbis_gfx10_layout *layout = b->layout;
+    if (t->equal)
+        return;
     if (!b->before) {
         t->changed = memcmp(t->saved, t->tile, TILE_BYTES) != 0;
         return;
@@ -210,6 +212,11 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
     for (uint64_t first = 0; first < count;) {
         unsigned n = 0;
         bool failed = false, convert_batch = !b.classified;
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+        if (!after && before && io->saved && io->reuse && !io->version && io->kind == SH_TARGET &&
+            io->read == rl_orbis_agc_read && !io->locked)
+            convert_batch = false;
+#endif
         for (; n < capacity && first + n < count; n++) {
             uint64_t id = first + n, offset;
             uint32_t left = (id % columns) * layout->width, top = (id / columns) * layout->height;
@@ -230,6 +237,16 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
             }
             if (!after)
                 rl_shadow_access(io->kind, t->address, TILE_BYTES, false);
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+            if (!after && !convert_batch) {
+                if (!rl_orbis_agc_read_tile(t->address, t->tile, t->saved, &t->equal)) {
+                    failed = true;
+                    break;
+                }
+                convert_batch = !t->equal;
+                continue;
+            }
+#endif
             if (!after && !io->read(t->address, t->tile, TILE_BYTES)) {
                 failed = true;
                 break;

@@ -3205,7 +3205,39 @@ rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const ui
     return changed ? RL_PS_RESTART : RL_PS_REPEAT;
 }
 
-static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src)
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+/** @brief Read each mapped lane once. The private equal prefix and captured
+ * mismatch reconstruct the tile without going back to a live alias. */
+static bool equal_mapped_tile(const uint8_t *mapped, const uint8_t *saved, uint8_t *dst)
+{
+    const volatile __m128i_u *live = (const volatile __m128i_u *)mapped;
+    for (size_t i = 0; i < 65536; i += 64) {
+        __m128i a = live[i / 16];
+        __m128i b = live[i / 16 + 1];
+        __m128i c = live[i / 16 + 2];
+        __m128i d = live[i / 16 + 3];
+        const __m128i_u *old = (const __m128i_u *)(saved + i);
+        __m128i lo = _mm_and_si128(_mm_cmpeq_epi8(a, old[0]), _mm_cmpeq_epi8(b, old[1]));
+        __m128i hi = _mm_and_si128(_mm_cmpeq_epi8(c, old[2]), _mm_cmpeq_epi8(d, old[3]));
+        if (_mm_movemask_epi8(_mm_and_si128(lo, hi)) == 0xffff)
+            continue;
+        memcpy(dst, saved, i);
+        memcpy(dst + i, &a, 16);
+        memcpy(dst + i + 16, &b, 16);
+        memcpy(dst + i + 32, &c, 16);
+        memcpy(dst + i + 48, &d, 16);
+        for (size_t j = i + 64; j < 65536; j += 16) {
+            __m128i word = live[j / 16];
+            memcpy(dst + j, &word, 16);
+        }
+        return false;
+    }
+    return true;
+}
+#endif
+
+static bool gpu_transfer_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src,
+                                const uint8_t *saved, bool *equal)
 {
     if (!perm || (perm & ~RL_VM_RW))
         return false;
@@ -3231,6 +3263,18 @@ static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst
             uint64_t inside = at - v->addr;
             if (bytes > v->size - inside)
                 bytes = v->size - inside;
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+            if (saved && bytes == n && !v->alloc->amm_owned && v->alloc->delta_view) {
+                uint64_t offset = v->offset + inside;
+                if (offset > v->alloc->size || n > v->alloc->size - offset)
+                    return false;
+                *equal = equal_mapped_tile(v->alloc->delta_view + offset, saved, dst);
+                return true;
+            }
+#else
+            (void)saved;
+            (void)equal;
+#endif
             if ((src || dst) && !direct_gpu_copy(v->alloc, v->offset + inside,
                     dst ? dst + done : NULL, src ? src + done : NULL, bytes))
                 return false;
@@ -3243,6 +3287,23 @@ static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst
     }
     return true;
 }
+
+static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src)
+{
+    return gpu_transfer_locked(addr, n, perm, dst, src, NULL, NULL);
+}
+
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+bool rl_orbis_agc_read_tile(uint64_t addr, uint8_t *dst, const uint8_t *saved, bool *equal)
+{
+    *equal = false;
+    pthread_mutex_lock(&g_lock);
+    rl_shadow_access(SH_BACKSTOP, addr, 65536, false);
+    bool ok = gpu_transfer_locked(addr, 65536, RL_VM_R, dst, NULL, saved, equal);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+#endif
 
 bool rl_orbis_agc_accessible(uint64_t addr, size_t n, uint32_t perm)
 {

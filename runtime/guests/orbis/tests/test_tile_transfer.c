@@ -2,6 +2,7 @@
  * @brief Ordered guest traffic, prefix failures and identical host buffers across tile batches.
  */
 #include "tile_transfer.h"
+#include "orbis_int.h"
 #include "runner.h"
 #include <pthread.h>
 #include <stdlib.h>
@@ -219,3 +220,73 @@ TEST(pm4_gfx10_snapshot_changes)
     rl_orbis_tile_workers_free(&workers);
     free(data);
 }
+
+#if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+TEST(pm4_gfx10_mapped_input_chunks)
+{
+    rl_orbis_set_bits(34);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t out = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), base = UINT64_C(0x200010000);
+    CHECK(out && rl_orbis_write(out, &base, sizeof base));
+    CHECK_EQ(rl_orbis_direct_allocate(RL_ORBIS_PAGE, 9 * RL_ORBIS_PAGE, TILE, RL_ORBIS_PAGE, 12, out + 8), 0);
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE, 0x30, RL_ORBIS_MAP_FIXED, RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+    rl_orbis_attachment a = { .address = base, .width = 128, .height = 128, .mode = RL_ORBIS_64KB_R_X,
+                              .bytes_per_pixel = 4 };
+    rl_orbis_gfx10_layout layout;
+    CHECK(rl_orbis_gfx10_layout_init(&layout, a.mode, 4, 128, 0));
+    static uint8_t saved[TILE], guest[TILE], scratch[TILE], expected[TILE], linear[TILE];
+    rl_orbis_tile_io io = { .read = rl_orbis_agc_read, .saved = saved, .kind = SH_TARGET };
+    for (unsigned i = 0; i < TILE; ++i)
+        guest[i] = (uint8_t)(37 * i + (i >> 9));
+    CHECK(!rl_orbis_draw_publish(base, saved, guest, TILE, false));
+    CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+    CHECK(!memcmp(saved, guest, TILE));
+    io.reuse = true;
+    memset(scratch, 0x59, TILE);
+    CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+    CHECK(io.reuse);
+    for (unsigned i = 0; i < TILE; ++i)
+        CHECK_EQ(scratch[i], 0x59);
+    const unsigned offsets[] = { TILE - 1, 0, 31, 32, 63, 64, 127, 128, 32775 };
+    for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        guest[offsets[i]] ^= 0xa5;
+        CHECK(rl_orbis_agc_write(base + offsets[i], guest + offsets[i], 1));
+        io.reuse = true;
+        CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+        rl_orbis_gfx10_detile_rgba8(&layout, expected, 512, guest, 128, 128);
+        CHECK(!memcmp(linear, expected, TILE));
+        CHECK(!memcmp(saved, guest, TILE));
+        CHECK(!io.reuse);
+    }
+    uint64_t alias = base + 2 * TILE;
+    CHECK(rl_orbis_write(out, &alias, sizeof alias));
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE, 3, RL_ORBIS_MAP_FIXED, RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+    guest[129] ^= 0x47;
+    guest[TILE - 2] ^= 0x36;
+    CHECK(rl_orbis_write(alias, guest, TILE));
+    io.reuse = true;
+    CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+    CHECK(!io.reuse);
+    CHECK(!memcmp(saved, guest, TILE));
+    CHECK_EQ(rl_orbis_munmap(alias, TILE), 0);
+    CHECK_EQ(rl_orbis_munmap(base, TILE), 0);
+    io.reuse = true;
+    CHECK(!rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+    CHECK(!memcmp(saved, guest, TILE));
+    uint64_t middle = base + TILE / 2;
+    CHECK(rl_orbis_write(out, &base, sizeof base));
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE / 2, 0x30, RL_ORBIS_MAP_FIXED, RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+    CHECK(rl_orbis_write(out, &middle, sizeof middle));
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE / 2, 0x30, RL_ORBIS_MAP_FIXED, RL_ORBIS_PAGE + TILE / 2, RL_ORBIS_PAGE), 0);
+    memset(scratch, 0, TILE);
+    CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+    CHECK(io.reuse);
+    CHECK(!memcmp(scratch, guest, TILE));
+    CHECK_EQ(rl_orbis_munmap(middle, TILE / 2), 0);
+    CHECK(rl_orbis_write(out, &middle, sizeof middle));
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE / 2, RL_ORBIS_PROT_GPU_WRITE, RL_ORBIS_MAP_FIXED,
+                                         RL_ORBIS_PAGE + TILE / 2, RL_ORBIS_PAGE), 0);
+    CHECK(!rl_orbis_transfer_tiles(&io, &a, &layout, linear, NULL, scratch));
+    CHECK(!memcmp(saved, guest, TILE));
+}
+#endif
