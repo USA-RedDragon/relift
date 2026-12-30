@@ -2525,6 +2525,75 @@ static rl_fragment_result range_facts_locked(rl_fragment_span planes[2], rl_frag
     return rc;
 }
 
+rl_orbis_direct_result rl_orbis_ps_read_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out)
+{
+    const uint64_t limit = UINT64_C(1) << 48;
+    if (!out || (va & 3) || bytes < 4 || bytes > 64 || (bytes & (bytes - 1)) ||
+        va >= limit || bytes > limit - va || va >= g_vm.size || bytes > g_vm.size - va)
+        return RL_DIRECT_RANGE;
+    if (g_pin.token || g_pin_waiters)
+        return RL_DIRECT_BUSY;
+    const direct_view *v = direct_view_at(va);
+    if (!v || bytes > v->span.end - va) {
+        rl_vm_block b = rl_vm_query(&g_vm, v ? v->span.end : va);
+        if (!b.tag || is_reservation(b.tag))
+            return RL_DIRECT_UNMAPPED;
+        return v ? RL_DIRECT_FRAGMENTED : RL_DIRECT_NOT_DIRECT;
+    }
+    const direct_alloc *a = v->alloc;
+    if (a->amm_owned)
+        return RL_DIRECT_AMM;
+    if (!a->lifetime)
+        return RL_DIRECT_NO_ID;
+    if (!v->gpu_only)
+        return RL_DIRECT_CPU;
+    if (v->offset > a->size || v->size > a->size - v->offset)
+        return RL_DIRECT_INCONSISTENT;
+#if defined(__linux__)
+    if (g_direct_backing.fd < 0 || a->backing_size < a->size || a->backing_offset > g_direct_backing.size ||
+        a->backing_size > g_direct_backing.size - a->backing_offset)
+        return RL_DIRECT_INCONSISTENT;
+#else
+    if (!a->backing.host || a->backing.size < a->size)
+        return RL_DIRECT_INCONSISTENT;
+#endif
+    uint64_t view = 0;
+    for (uint64_t at = va; at < va + bytes;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        if (!b.tag || is_reservation(b.tag))
+            return RL_DIRECT_UNMAPPED;
+        if (at < b.addr || at - b.addr >= b.size || !gpu_direct_block(&b) || !(b.tag & GPU_ONLY_VIEW))
+            return RL_DIRECT_INCONSISTENT;
+        uint64_t id = (b.tag & (GPU_ONLY_VIEW - 1)) >> FLEX_TAG_SHIFT;
+        if (!id)
+            return RL_DIRECT_NO_ID;
+        if (view && view != id)
+            return RL_DIRECT_FRAGMENTED;
+        view = id;
+        if (!((b.tag >> FLEX_PROT_SHIFT) & RL_ORBIS_PROT_GPU_READ))
+            return RL_DIRECT_RIGHTS;
+        if (b.linked_exec)
+            return RL_DIRECT_OBSERVER;
+        at = b.addr + b.size;
+    }
+    if (!image_gpu_access_locked(va, bytes, RL_ORBIS_PROT_GPU_READ))
+        return RL_DIRECT_RIGHTS;
+    if (__atomic_load_n(&g_vm.release_hook, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&g_vm.host_import_hook, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&g_vm.change_hook, __ATOMIC_ACQUIRE) || rl_cw_any_watched(&g_vm) ||
+        rl_cw_host_masked(&g_vm, va, bytes) || rl_cw_host_code_guarded(&g_vm, va, bytes) ||
+        rl_orbis_video_observed_locked(va, bytes))
+        return RL_DIRECT_OBSERVER;
+    uint64_t offset = v->offset + (va - v->addr);
+    if (a->live_views > 1) {
+        for (const direct_view *x = g_direct_views; x; x = x->next)
+            if (x != v && x->alloc == a && x->offset < offset + bytes && offset < x->offset + x->size)
+                return RL_DIRECT_ALIAS;
+    }
+    *out = (rl_orbis_ps_read_span){ a->lifetime, view, offset, bytes };
+    return RL_DIRECT_OK;
+}
+
 rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
                                                   size_t capacity, size_t *count)
 {

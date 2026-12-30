@@ -396,8 +396,18 @@ typedef struct rl_orbis_direct_run {
 typedef enum rl_orbis_direct_result {
     RL_DIRECT_OK, RL_DIRECT_RANGE, RL_DIRECT_NOT_DIRECT, RL_DIRECT_AMM, RL_DIRECT_NO_ID,
     RL_DIRECT_INCONSISTENT, RL_DIRECT_CAPACITY, RL_DIRECT_NO_MEMORY,
-    RL_DIRECT_BUSY, RL_DIRECT_CPU, RL_DIRECT_RIGHTS, RL_DIRECT_ALIAS, RL_DIRECT_FRAGMENTED, RL_DIRECT_OBSERVER
+    RL_DIRECT_BUSY, RL_DIRECT_CPU, RL_DIRECT_RIGHTS, RL_DIRECT_ALIAS, RL_DIRECT_FRAGMENTED, RL_DIRECT_OBSERVER,
+    RL_DIRECT_UNMAPPED
 } rl_orbis_direct_result;
+
+typedef struct rl_orbis_ps_read_span {
+    uint64_t lifetime, view, offset, bytes;
+} rl_orbis_ps_read_span;
+
+/** @brief Check one dword-aligned pixel read with the VM lock held. Only OK updates out.
+ * Offset is allocation-relative. Metadata only: no pin, content ownership or validity after unlock.
+ */
+rl_orbis_direct_result rl_orbis_ps_read_span_locked(uint64_t va, size_t bytes, rl_orbis_ps_read_span *out);
 
 /** @brief Snapshot every VA mapping the requested backing bytes, including the request itself, in VA order.
  * Offsets are relative to allocation lifetime. Retain both VM permissions and stored protection bits.

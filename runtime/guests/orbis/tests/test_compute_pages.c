@@ -5,10 +5,10 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef __linux__
 #include <inttypes.h>
-#include <stdlib.h>
 #include <time.h>
 
 static _Thread_local size_t *page_queries;
@@ -46,6 +46,158 @@ static bool alloc_views(uint64_t *io, unsigned max_pages)
 static bool same_reason(const char *a, const char *b)
 {
     return a && b ? !strcmp(a, b) : a == b;
+}
+
+static const uint64_t ps_gpu = UINT64_C(0x200010000);
+
+static int ps_map(uint64_t io, uint64_t addr, uint64_t offset, unsigned pages, uint32_t prot)
+{
+    if (!rl_orbis_write(io, &addr, sizeof addr))
+        return -1;
+    return rl_orbis_direct_map2_inferred(io, pages * page_bytes, prot, RL_ORBIS_MAP_FIXED, offset, page_bytes);
+}
+
+static uint64_t ps_setup(void)
+{
+    rl_orbis_set_bits(34);
+    if (rl_orbis_init_ps5_space(NULL, false, 0))
+        return 0;
+    uint64_t io = rl_orbis_kernel_alloc(page_bytes);
+    if (!io || rl_orbis_direct_allocate(page_bytes, 5 * page_bytes, 4 * page_bytes, page_bytes, 12, io) ||
+        ps_map(io, ps_gpu, 2 * page_bytes, 2, RL_ORBIS_PROT_GPU_READ))
+        return 0;
+    return io;
+}
+
+static bool ps_refused(uint64_t addr, size_t bytes, rl_orbis_direct_result expected)
+{
+    const rl_orbis_ps_read_span sentinel = { 11, 22, 33, 44 };
+    rl_orbis_ps_read_span got = sentinel;
+    return rl_orbis_ps_read_span_locked(addr, bytes, &got) == expected && !memcmp(&got, &sentinel, sizeof got);
+}
+
+TEST(orbis_ps_read_span_edges)
+{
+    uint64_t io = ps_setup();
+    CHECK(io);
+    uint64_t base, last = ps_gpu + 2 * page_bytes - 4;
+    size_t bytes;
+    rl_orbis_ps_read_span first, next;
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK_EQ(rl_orbis_ps_read_span_locked(last, 4, &first), RL_DIRECT_OK);
+    CHECK(first.lifetime && first.view);
+    CHECK_EQ(first.offset, 3 * page_bytes - 4);
+    CHECK_EQ(first.bytes, 4);
+    CHECK(ps_refused(last, 8, RL_DIRECT_UNMAPPED));
+    CHECK(ps_refused(last + 4, 4, RL_DIRECT_UNMAPPED));
+    CHECK(ps_refused(ps_gpu + 2, 4, RL_DIRECT_RANGE));
+    CHECK(ps_refused(ps_gpu, 0, RL_DIRECT_RANGE));
+    CHECK(ps_refused(ps_gpu, 12, RL_DIRECT_RANGE));
+    CHECK(ps_refused(ps_gpu, 128, RL_DIRECT_RANGE));
+    CHECK(ps_refused(UINT64_MAX - 3, 8, RL_DIRECT_RANGE));
+    CHECK(ps_refused((UINT64_C(1) << 48) - 4, 8, RL_DIRECT_RANGE));
+    CHECK_EQ(rl_orbis_ps_read_span_locked(ps_gpu, 4, NULL), RL_DIRECT_RANGE);
+    for (size_t width = 8; width <= 64; width *= 2) {
+        CHECK_EQ(rl_orbis_ps_read_span_locked(ps_gpu + page_bytes - 4, width, &next), RL_DIRECT_OK);
+        CHECK_EQ(next.offset, 2 * page_bytes - 4);
+        CHECK_EQ(next.bytes, width);
+        CHECK_EQ(next.view, first.view);
+        CHECK_EQ(next.lifetime, first.lifetime);
+    }
+    rl_orbis_compute_view_unlock();
+    CHECK_EQ(rl_orbis_munmap(ps_gpu, 2 * page_bytes), 0);
+    CHECK_EQ(ps_map(io, ps_gpu, 2 * page_bytes, 2, RL_ORBIS_PROT_GPU_READ), 0);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK_EQ(rl_orbis_ps_read_span_locked(last, 4, &next), RL_DIRECT_OK);
+    CHECK(next.view != first.view && next.lifetime == first.lifetime);
+    rl_orbis_compute_view_unlock();
+    CHECK_EQ(rl_orbis_munmap(ps_gpu, 2 * page_bytes), 0);
+    CHECK_EQ(rl_orbis_direct_release(page_bytes, 4 * page_bytes), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(page_bytes, 5 * page_bytes, 4 * page_bytes, page_bytes, 12, io), 0);
+    CHECK_EQ(ps_map(io, ps_gpu, 2 * page_bytes, 2, RL_ORBIS_PROT_GPU_READ), 0);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK_EQ(rl_orbis_ps_read_span_locked(last, 4, &next), RL_DIRECT_OK);
+    CHECK(next.lifetime != first.lifetime && next.view != first.view);
+    rl_orbis_compute_view_unlock();
+}
+
+static bool ps_import(uint64_t addr, uint64_t bytes)
+{
+    return addr == ps_gpu && bytes == 4;
+}
+
+static void *ps_attach_alias(void *arg)
+{
+    uint64_t io = *(uint64_t *)arg;
+    return ps_map(io, ps_gpu + 4 * page_bytes, 3 * page_bytes, 1, rw) ? arg : NULL;
+}
+
+TEST(orbis_ps_read_span_isolation)
+{
+    uint64_t io = ps_setup();
+    CHECK(io);
+    uint64_t base, end = ps_gpu + 2 * page_bytes, cpu = end + page_bytes;
+    size_t bytes;
+    CHECK_EQ(ps_map(io, end, 4 * page_bytes, 1, RL_ORBIS_PROT_GPU_WRITE), 0);
+    CHECK_EQ(ps_map(io, cpu, page_bytes, 1, rw), 0);
+    CHECK_EQ(ps_map(io, cpu + page_bytes, 3 * page_bytes, 1, RL_ORBIS_PROT_GPU_READ), 0);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK(ps_refused(end, 4, RL_DIRECT_RIGHTS));
+    CHECK(ps_refused(end - 4, 8, RL_DIRECT_FRAGMENTED));
+    CHECK(ps_refused(cpu, 4, RL_DIRECT_CPU));
+    CHECK(ps_refused(ps_gpu + page_bytes - 4, 8, RL_DIRECT_ALIAS));
+    rl_orbis_ps_read_span got;
+    CHECK_EQ(rl_orbis_ps_read_span_locked(ps_gpu, 4, &got), RL_DIRECT_OK);
+    rl_vm *vm = rl_orbis_vm();
+    __atomic_store_n(&vm->host_import_hook, ps_import, __ATOMIC_RELEASE);
+    CHECK(ps_refused(ps_gpu, 4, RL_DIRECT_OBSERVER));
+    __atomic_store_n(&vm->host_import_hook, NULL, __ATOMIC_RELEASE);
+    rl_orbis_compute_view_unlock();
+    CHECK_EQ(rl_orbis_munmap(cpu + page_bytes, page_bytes), 0);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, ps_attach_alias, &io), 0);
+    rl_orbis_direct_result before = rl_orbis_ps_read_span_locked(ps_gpu + page_bytes - 4, 8, &got);
+    rl_orbis_compute_view_unlock();
+    void *result;
+    CHECK_EQ(pthread_join(worker, &result), 0);
+    CHECK(!result);
+    CHECK_EQ(before, RL_DIRECT_OK);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK(ps_refused(ps_gpu + page_bytes - 4, 8, RL_DIRECT_ALIAS));
+    rl_orbis_compute_view_unlock();
+}
+
+TEST(orbis_ps_read_span_blocks)
+{
+    uint64_t io = ps_setup(), base, second = ps_gpu + page_bytes, other = second + page_bytes;
+    size_t bytes;
+    CHECK(io);
+    CHECK_EQ(ps_map(io, other, 4 * page_bytes, 1, RL_ORBIS_PROT_GPU_READ), 0);
+    rl_vm *vm = rl_orbis_vm();
+    rl_vm_block b = rl_vm_query(vm, other);
+    CHECK_EQ(rl_vm_set(vm, second, page_bytes, b.perm, b.tag, RL_VM_KEEP), 0);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK(ps_refused(second - 4, 8, RL_DIRECT_FRAGMENTED));
+    rl_orbis_compute_view_unlock();
+    CHECK_EQ(rl_vm_set(vm, second, page_bytes, RL_VM_NONE, 0, RL_VM_KEEP), 0);
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK(ps_refused(second - 4, 8, RL_DIRECT_UNMAPPED));
+    rl_orbis_compute_view_unlock();
+}
+
+TEST(orbis_ps_read_span_amm)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAmprAmmGetVirtualAddressRanges", 1), 0);
+    uint64_t io = ps_setup(), base;
+    size_t bytes;
+    CHECK(io);
+    CHECK_EQ(rl_orbis_amm_give(32 * page_bytes, page_bytes, page_bytes, io), 0);
+    const rl_prt_op ops[] = { { RL_AMM_START, page_bytes, 0, 0 }, { RL_AMM_START, page_bytes, 12, 0x30 } };
+    CHECK(rl_orbis_prt_apply(ops, 2));
+    CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
+    CHECK(ps_refused(RL_AMM_START, 4, RL_DIRECT_AMM));
+    rl_orbis_compute_view_unlock();
 }
 
 TEST(orbis_compute_gpu_only_live_view)
