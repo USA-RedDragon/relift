@@ -179,8 +179,15 @@ static fs_handle download_open_mode(const char *mount, bool *missing)
         fs_handle next = fs_host_directory(cur, p);
         if (missing && next == FS_HANDLE_INVALID && errno == ENOENT)
             *missing = p >= full + strlen(path) - strlen(key);
-        if (!missing && next == FS_HANDLE_INVALID && errno == ENOENT && (!fs_host_mkdir(cur, p) || errno == EEXIST))
-            next = fs_host_directory(cur, p);
+        if (!missing && next == FS_HANDLE_INVALID && errno == ENOENT) {
+#ifdef _WIN32
+            int rc = fs_win_mkdir(cur, p, FILE_WRITE_THROUGH);
+#else
+            int rc = fs_host_mkdir(cur, p);
+#endif
+            if (!rc || errno == EEXIST)
+                next = fs_host_directory(cur, p);
+        }
         int error = errno;
         fs_host_close(cur);
         errno = error;
@@ -195,6 +202,36 @@ static fs_handle download_open_root(const char *mount)
     return download_open_mode(mount, NULL);
 }
 
+static bool save_memory_sync_path(fs_handle base)
+{
+#ifdef _WIN32
+    return fs_win_sync_directory(base) == 0;
+#else
+    fs_handle dir = fs_host_directory(base, ".");
+    while (dir != FS_HANDLE_INVALID) {
+        struct stat here, above;
+        if (fstat(dir, &here) || fsync(dir)) {
+            fs_host_close(dir);
+            return false;
+        }
+        fs_handle parent = fs_host_directory(dir, "..");
+        fs_host_close(dir);
+        if (parent == FS_HANDLE_INVALID)
+            return false;
+        if (fstat(parent, &above)) {
+            fs_host_close(parent);
+            return false;
+        }
+        if (here.st_dev != above.st_dev || here.st_ino == above.st_ino) {
+            fs_host_close(parent);
+            return true;
+        }
+        dir = parent;
+    }
+    return false;
+#endif
+}
+
 int rl_orbis_save_memory_open(uint32_t user, uint32_t slot, bool create, rl_save_mount **out, char title[10])
 {
     pthread_mutex_lock(&g_mount_lock);
@@ -207,6 +244,10 @@ int rl_orbis_save_memory_open(uint32_t user, uint32_t slot, bool create, rl_save
     pthread_mutex_unlock(&g_mount_lock);
     if (base == FS_HANDLE_INVALID)
         return result;
+    if (!save_memory_sync_path(base)) {
+        fs_host_close(base);
+        return EIO;
+    }
     char identity[32];
     snprintf(identity, sizeof identity, "./u%08" PRIx32 "-s%08" PRIx32, user, slot);
     result = create ? rl_save_open_at(identity, (intptr_t)base, out) :

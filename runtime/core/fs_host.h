@@ -185,14 +185,28 @@ static inline int fs_host_stat(fs_handle parent, const char *name, fs_entry *out
     return rc;
 }
 
-static inline int fs_host_mkdir_mode(fs_handle parent, const char *name, unsigned mode)
+static inline int fs_win_sync_directory(fs_handle dir)
 {
-    (void)mode;
+    fs_handle writer = ReOpenFile(dir, GENERIC_WRITE, FS_WIN_SHARE, FILE_FLAG_BACKUP_SEMANTICS);
+    if (writer == FS_HANDLE_INVALID)
+        return EIO;
+    bool flushed = FlushFileBuffers(writer) != 0;
+    return CloseHandle(writer) && flushed ? 0 : EIO;
+}
+
+static inline int fs_win_mkdir(fs_handle parent, const char *name, ULONG options)
+{
     fs_handle h;
-    if (fs_win_open(parent, name, FILE_READ_ATTRIBUTES, FILE_CREATE, FILE_DIRECTORY_FILE, &h))
+    if (fs_win_open(parent, name, FILE_READ_ATTRIBUTES, FILE_CREATE, FILE_DIRECTORY_FILE | options, &h))
         return -1;
     fs_host_close(h);
     return 0;
+}
+
+static inline int fs_host_mkdir_mode(fs_handle parent, const char *name, unsigned mode)
+{
+    (void)mode;
+    return fs_win_mkdir(parent, name, 0);
 }
 
 static inline int fs_host_unlink(fs_handle parent, const char *name, bool directory)

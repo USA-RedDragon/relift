@@ -279,6 +279,228 @@ TEST(orbis_save_memory_initial_param_is_create_only)
     free(root);
 }
 
+#ifdef __linux__
+#include <errno.h>
+#include <limits.h>
+#include <sys/stat.h>
+
+static _Thread_local unsigned crash_after;
+static _Thread_local bool fail_parent_sync;
+static _Thread_local const char *fail_stage_sync;
+static _Thread_local struct stat parent_stat;
+
+void orbis_test_save_mutation(void);
+void orbis_test_save_mutation(void)
+{
+    if (crash_after && !--crash_after)
+        _exit(77);
+}
+
+int __real_fsync(int fd);
+int __wrap_fsync(int fd);
+int __wrap_fsync(int fd)
+{
+    struct stat item, stage;
+    if (fail_stage_sync && !fstat(fd, &item) && S_ISDIR(item.st_mode) && !stat(fail_stage_sync, &stage) &&
+        item.st_dev == stage.st_dev && item.st_ino == stage.st_ino) {
+        errno = EIO;
+        return -1;
+    }
+    if (fail_parent_sync && !fstat(fd, &item) && item.st_dev == parent_stat.st_dev && item.st_ino == parent_stat.st_ino) {
+        errno = EIO;
+        return -1;
+    }
+    int rc = __real_fsync(fd);
+    if (!rc)
+        orbis_test_save_mutation();
+    return rc;
+}
+
+ssize_t __real_write(int fd, const void *bytes, size_t size);
+ssize_t __wrap_write(int fd, const void *bytes, size_t size);
+ssize_t __wrap_write(int fd, const void *bytes, size_t size)
+{
+    ssize_t rc = __real_write(fd, bytes, size);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+size_t __real_fwrite(const void *bytes, size_t size, size_t n, FILE *stream);
+size_t __wrap_fwrite(const void *bytes, size_t size, size_t n, FILE *stream);
+size_t __wrap_fwrite(const void *bytes, size_t size, size_t n, FILE *stream)
+{
+    size_t rc = __real_fwrite(bytes, size, n, stream);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+int __real_fputc(int c, FILE *stream);
+int __wrap_fputc(int c, FILE *stream);
+int __wrap_fputc(int c, FILE *stream)
+{
+    int rc = __real_fputc(c, stream);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+int __real_fclose(FILE *stream);
+int __wrap_fclose(FILE *stream);
+int __wrap_fclose(FILE *stream)
+{
+    int rc = __real_fclose(stream);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+int __real_mkdirat(int fd, const char *name, mode_t mode);
+int __wrap_mkdirat(int fd, const char *name, mode_t mode);
+int __wrap_mkdirat(int fd, const char *name, mode_t mode)
+{
+    int rc = __real_mkdirat(fd, name, mode);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+int __real_renameat(int src, const char *before, int dst, const char *after);
+int __wrap_renameat(int src, const char *before, int dst, const char *after);
+int __wrap_renameat(int src, const char *before, int dst, const char *after)
+{
+    int rc = __real_renameat(src, before, dst, after);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+int __real_unlinkat(int fd, const char *name, int flags);
+int __wrap_unlinkat(int fd, const char *name, int flags);
+int __wrap_unlinkat(int fd, const char *name, int flags)
+{
+    int rc = __real_unlinkat(fd, name, flags);
+    orbis_test_save_mutation();
+    return rc;
+}
+
+TEST(orbis_save_memory_requires_durable_parents)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-parentXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    CHECK_EQ(stat(root, &parent_stat), 0);
+    setup_record(1, 0, 16);
+    uint8_t guard = 0xa5, result;
+    CHECK(rl_orbis_write(OUTPUT, &guard, 1));
+    fail_parent_sync = true;
+    expect_stop(setup_name, RECORD, OUTPUT, "host save root/title unavailable");
+    fail_parent_sync = false;
+    CHECK(rl_orbis_read(OUTPUT, &result, 1));
+    CHECK_EQ(result, guard);
+    CHECK_EQ(setup(1, 0), 0);
+    write_payload(1, 0, 0x67);
+    uint8_t sync[40] = {1};
+    CHECK(rl_orbis_write(RECORD, sync, sizeof sync));
+    fail_parent_sync = true;
+    expect_stop(sync_name, RECORD, 0, "host save root/title unavailable");
+    fail_parent_sync = false;
+    CHECK_EQ(call(event_name, 0, PARAM), UINT32_C(0x809f0008));
+    check_payload(1, 0, 0x67);
+    free(root);
+}
+
+TEST(orbis_save_memory_stage_flush_failure_keeps_old_generation)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-stageXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    char stage[PATH_MAX];
+    CHECK(snprintf(stage, sizeof stage, "%s/ps5-TEST00001/save-memory/.u00000001-s00000000.new", root) < (int)sizeof stage);
+    free(root);
+    CHECK_EQ(setup(1, 0), 0);
+    write_payload(1, 0, 0x43);
+    data_record(true, 1, 0, BUFFER, 1, 7);
+    uint8_t next = 0x64;
+    CHECK(rl_orbis_write(BUFFER, &next, 1));
+    fail_stage_sync = stage;
+    expect_stop(set_name, RECORD, 0, "host save commit failed");
+    fail_stage_sync = NULL;
+    check_payload(1, 0, 0x43);
+    write_payload(1, 0, next);
+    check_payload(1, 0, next);
+}
+
+static void crash_at_each_mutation(bool update)
+{
+    unsigned step;
+    for (step = 1; step <= 128; ++step) {
+        T_SCOPED_DIR(dir);
+        CHECK(t_scoped_dir_make(&dir, "orbis-crashXXXXXX"));
+        char *root = realpath(dir.path, NULL);
+        CHECK(root);
+        CHECK_EQ(rl_settings_set("save.dir", root), RL_SETTING_OK);
+        free(root);
+        setup_record(1, 0, 16);
+        uint8_t flags = 1, next[PARAM_SIZE] = "Next", payload = 0x63;
+        CHECK(rl_orbis_write(RECORD, &flags, 1));
+        if (update) {
+            CHECK_EQ(call(setup_name, RECORD, 0), 0);
+            write_payload(1, 0, 0x41);
+            data_record(true, 1, 0, BUFFER, 1, 7);
+            param_pointer(true);
+            CHECK(rl_orbis_write(PARAM, next, sizeof next));
+            CHECK(rl_orbis_write(BUFFER, &payload, 1));
+        }
+        pid_t pid = fork();
+        CHECK(pid >= 0);
+        if (!pid) {
+            crash_after = step;
+            uint64_t reply = call(update ? set_name : setup_name, RECORD, 0);
+            _exit(reply ? 2 : 0);
+        }
+        int status;
+        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        CHECK(WIFEXITED(status));
+        bool completed = WEXITSTATUS(status) == 0;
+        CHECK(completed || WEXITSTATUS(status) == 77);
+        select_title("TEST00001");
+        data_record(false, 1, 0, BUFFER, 1, 7);
+        param_pointer(true);
+        uint64_t result = call(get_name, RECORD, 0);
+        if (!update && !completed && result == NOT_READY)
+            continue;
+        CHECK_EQ(result, 0);
+        uint8_t got[PARAM_SIZE], byte;
+        CHECK(rl_orbis_read(PARAM, got, sizeof got));
+        CHECK(rl_orbis_read(BUFFER, &byte, 1));
+        bool published = update && byte == payload;
+        CHECK_EQ(byte, published ? payload : update ? 0x41 : 0);
+        uint8_t initial[PARAM_SIZE] = "Saved Data";
+        if (update)
+            rl_st64(got, 1288, 0);
+        CHECK(!memcmp(got, published ? next : initial, sizeof got));
+        if (completed) {
+            CHECK(!update || published);
+            break;
+        }
+    }
+    CHECK(step > 15 && step <= 128);
+    fprintf(stderr, "save crash boundaries update=%d stops=%u\n", update, step - 1);
+}
+
+TEST(orbis_save_memory_crash_after_every_mutation)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-crash-startXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    free(root);
+    crash_at_each_mutation(false);
+    crash_at_each_mutation(true);
+}
+#endif
+
 TEST(orbis_save_memory_refuses_damaged_generation)
 {
     T_SCOPED_DIR(dir);

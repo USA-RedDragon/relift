@@ -95,8 +95,7 @@ static int sync_fd(int fd)
 static int sync_dir(fs_handle dir)
 {
 #if defined(_WIN32)
-    (void)dir;
-    return 0;
+    return fs_win_sync_directory(dir);
 #else
     return sync_fd(dir);
 #endif

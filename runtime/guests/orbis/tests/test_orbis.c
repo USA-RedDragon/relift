@@ -22661,6 +22661,7 @@ TEST(orbis_ps5_raw_file_birthtime) { raw_file_birthtime(true); }
 
 #ifdef __linux__
 static _Thread_local int g_open_swap;
+void orbis_test_save_mutation(void);
 int __real_openat(int dir, const char *name, int flags, ...);
 int __wrap_openat(int dir, const char *name, int flags, ...);
 
@@ -22679,7 +22680,10 @@ int __wrap_openat(int dir, const char *name, int flags, ...)
         g_open_swap = renameat(dir, name, dir, "saved-leaf") ? -1 : 2;
     if (g_open_swap == 4 && !strcmp(name, "checked-leaf"))
         g_open_swap = renameat(dir, "saved-leaf", dir, name) ? -1 : 2;
-    return __real_openat(dir, name, flags, mode);
+    int fd = __real_openat(dir, name, flags, mode);
+    if (fd >= 0 && (flags & (O_CREAT | O_TRUNC)))
+        orbis_test_save_mutation();
+    return fd;
 }
 
 static void raw_open_checks_identity(bool ps5)
