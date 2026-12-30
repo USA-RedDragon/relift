@@ -2632,6 +2632,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 discard snapshots: indexed loop reads
 
+- Wave64 position XY snapshots with multiple render targets accept one `S_ANDN2_B64` reduction of EXEC into VCC, an SCC0 null exit and a restore of EXEC from VCC. Only `DB_SHADER_CONTROL` 0x40 or 0x1050 is accepted, with depth, stencil and bounds off. Require a keyed DX10 clamp mode and waited prefix loads. Wave32, extra mask writers, branch-dependent memory, live I/J or Z/W, texture reads and unproved MRT masks still stop.
+
 - The pixel retirement loop accepts one unconditional `S_BUFFER_LOAD_DWORD` with an invariant descriptor, a zero-based byte counter and a four-byte increment. The 128-word snapshot includes the terminating header visit. Other steps, multiple indexed reads, conditional reads and unproved bounds still stop. Prove their addresses and read guards before widening the snapshot.
 
 ### PS5 guarded quad parameters and scalar loads
