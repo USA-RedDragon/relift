@@ -1957,7 +1957,7 @@ static bool fail_rsq_allocation;
 static _Thread_local size_t image_read_bytes, image_runs;
 static _Thread_local bool count_image, force_gap;
 static _Thread_local rlvk_buf *image_abi;
-static _Thread_local unsigned image_grids, image_groups, deny_target_page, image_publications;
+static _Thread_local unsigned image_grids, image_groups, image_grid_x, deny_target_page, image_publications;
 
 static const char *publish_grid(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
 {
@@ -1968,6 +1968,7 @@ static const char *publish_grid(uint64_t addr, const uint8_t *before, const uint
 static void RLVK_CALL count_image_grid(rlvk_handle cmd, uint32_t x, uint32_t y, uint32_t z)
 {
     ++image_grids;
+    image_grid_x = x;
     image_groups += x * y * z;
     __real_rl_vkdev()->vkCmdDispatch(cmd, x, y, z);
 }
@@ -2053,19 +2054,34 @@ TEST(orbis_compute_typed_grid_matches_ordered)
     device.checked_QueueSubmit = count_submit;
     compute_device = &device;
 #endif
-    enum { RECORDS = 33 * 64, WORDS = 5, SIZE = RECORDS * WORDS + 2 };
+    enum { RECORDS = 33 * 64, WORDS = 5, SIZE = (RECORDS + 1) * WORDS + 2 };
     const uint64_t mapping = UINT64_C(0x400000000), base = mapping + 256;
     uint32_t data[SIZE], ordered[SIZE];
-    char first[16384];
+    char first[16384], error[16384];
     CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
     CHECK_EQ(rl_orbis_map_fixed(mapping, 3 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     memcpy(mem + 512, code0, sizeof code0);
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
-    for (unsigned pass = 0; pass < 8; ++pass) {
-        bool fault = pass == 2 || pass == 3;
-        unsigned records = pass < 2 ? RECORDS : RECORDS - 61;
+    enum { NORMAL, SHORT_WINDOW, STALE_COUNT };
+    static const struct { unsigned records, y, z, groups, mode; } cases[] = {
+        { RECORDS, 1, 1, 33, NORMAL },
+        { RECORDS - 61, 1, 1, 33, NORMAL },
+        { 128, 1, 1, 2, NORMAL },
+        { 127, 1, 1, 2, NORMAL },
+        { 129, 1, 1, 3, NORMAL },
+        { 1, 1, 1, 1, NORMAL },
+        { RECORDS + 1, 1, 1, 33, NORMAL },
+        { 0, 1, 1, 0, NORMAL },
+        { 128, 2, 1, 0, NORMAL },
+        { 128, 1, 2, 0, NORMAL },
+        { 1024, 1, 1, 0, SHORT_WINDOW },
+        { 130, 1, 1, 0, STALE_COUNT },
+    };
+    for (unsigned pass = 0; pass < 2 * (sizeof cases / sizeof *cases); ++pass) {
+        unsigned row = pass / 2, records = cases[row].records;
+        bool marked = pass % 2, fault = cases[row].mode == SHORT_WINDOW;
         const rl_orbis_pm4_dispatch d = {
-            .header = 0xc0031500, .x = 33, .y = 1 + (pass == 6), .z = 1 + (pass == 7), .initiator = 0x41,
+            .header = 0xc0031500, .x = 33, .y = cases[row].y, .z = cases[row].z, .initiator = 0x41,
         };
         const uint32_t commands[] = {
             SH(0x207, 3), 64, 1, 1, SH(0x20c, 2), 8, 0,
@@ -2083,9 +2099,20 @@ TEST(orbis_compute_typed_grid_matches_ordered)
         const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, NULL);
         CHECK(selected == kernels && selected->typed_grid);
         rl_orbis_compute k = *selected;
-        CHECK(!rl_orbis_compute_bind(&k, p, &d));
-        if (pass < 6 && !(pass % 2))
+        if (!marked)
             k.typed_grid = false;
+        const char *reason = rl_orbis_compute_bind(&k, p, &d);
+        if (!records) {
+            CHECK(reason && !strcmp(reason, "compute typed buffer zero NUM_RECORDS"));
+            CHECK(rl_orbis_read(base - 4, data, sizeof data));
+            for (unsigned i = 0; i < SIZE; ++i)
+                CHECK_EQ(data[i], 0xa5a5a5a5);
+            rl_orbis_pm4_free(p);
+            continue;
+        }
+        CHECK(!reason);
+        if (marked && cases[row].mode == STALE_COUNT)
+            k.typed_records = 1;
         if (fault)
             k.bytes = RL_ORBIS_PAGE - 256;
         uint64_t locked_base;
@@ -2103,9 +2130,12 @@ TEST(orbis_compute_typed_grid_matches_ordered)
         rl_orbis_compute_view_unlock();
         CHECK_EQ(ok, !fault);
 #if defined(__linux__)
-        bool parallel = pass == 1 || pass == 5;
+        unsigned groups = marked ? cases[row].groups : 0;
+        bool parallel = groups != 0;
         CHECK_EQ(image_grids, parallel);
-        CHECK_EQ(image_groups, parallel ? d.x : 0);
+        if (parallel)
+            CHECK_EQ(image_grid_x, groups);
+        CHECK_EQ(image_groups, groups);
         CHECK_EQ(typed_base_calls, parallel ? 0 : d.x * d.y * d.z);
         CHECK_EQ(compute_submits, 1);
         CHECK_EQ(image_publications, !fault);
@@ -2113,22 +2143,25 @@ TEST(orbis_compute_typed_grid_matches_ordered)
         CHECK(rl_orbis_read(base - 4, data, sizeof data));
         CHECK_EQ(data[0], 0xa5a5a5a5);
         CHECK_EQ(data[SIZE - 1], 0xa5a5a5a5);
-        for (unsigned i = 0; i < RECORDS; ++i) {
+        for (unsigned i = 0; i <= RECORDS; ++i) {
             const uint32_t expected[] = { i % 64, 1, 2, i, 0xa5a5a5a5 };
             for (unsigned c = 0; c < WORDS; ++c)
-                CHECK_EQ(data[1 + i * WORDS + c], ok && i < records ? expected[c] : 0xa5a5a5a5);
+                CHECK_EQ(data[1 + i * WORDS + c], ok && i < records && i < RECORDS ? expected[c] : 0xa5a5a5a5);
         }
-        if (!pass || pass == 4)
+        if (!marked)
             memcpy(ordered, data, sizeof data);
-        else if (!fault)
+        else
             CHECK_EQ(memcmp(ordered, data, sizeof data), 0);
-        else {
+        if (fault) {
             CHECK(strstr(p->error, "compute live view miss"));
             CHECK(strstr(p->detail, "first compute live view miss"));
-            if (pass == 2)
+            if (!marked) {
                 memcpy(first, p->detail, sizeof first);
-            else
+                memcpy(error, p->error, sizeof error);
+            } else {
                 CHECK_EQ(strcmp(first, p->detail), 0);
+                CHECK_EQ(strcmp(error, p->error), 0);
+            }
         }
         if (pass == 1) {
             rl_orbis_pm4_dispatch overflow = d;

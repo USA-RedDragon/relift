@@ -667,7 +667,8 @@ static bool independent_typed_grid(const rl_orbis_compute *k, const rl_orbis_pm4
     uint64_t base = abi[root] | ((uint64_t)(high & 0xffffu) << 32);
     uint32_t stride = high >> 16;
     uint64_t span = (uint64_t)stride * abi[root + 2];
-    return !(base % 4) && stride >= 16 && !(stride % 4) && stride < (1u << 14) &&
+    return k->typed_records && k->typed_records == abi[root + 2] &&
+           !(base % 4) && stride >= 16 && !(stride % 4) && stride < (1u << 14) &&
            base >= k->base && span <= k->bytes && base - k->base <= k->bytes - span;
 }
 
@@ -729,7 +730,10 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         return false;
     v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.pipeline);
     v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.layout, 0, 1, &set, 0, NULL);
-    if (k->view_abi && !independent_image_grid(k, d, pages) && !independent_typed_grid(k, d, abi)) {
+    if (independent_typed_grid(k, d, abi)) {
+        uint32_t groups = 1 + (k->typed_records - 1) / 64;
+        v->vkCmdDispatch(*cmd, groups < d->x ? groups : d->x, 1, 1);
+    } else if (k->view_abi && !independent_image_grid(k, d, pages)) {
         if (!record_grid(j, *cmd, d))
             return false;
     } else {
@@ -963,6 +967,8 @@ static const char *bind_typed_buffer(rl_orbis_compute *k, const rl_orbis_pm4 *p)
     k->base = base;
     k->view_anchor = base;
     k->bytes = (size_t)span;
+    if (k->typed_grid)
+        k->typed_records = count;
     return NULL;
 }
 
