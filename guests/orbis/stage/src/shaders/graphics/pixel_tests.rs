@@ -706,6 +706,27 @@ fn pixel_discard_addk_limit() {
 }
 
 #[test]
+fn pixel_discard_mulk_limit() {
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 0, 0xc0000, 0, 0x8000]);
+    for factor in [0, 1] {
+        let mut words = addk_limit_words(0);
+        words[14] = 0xb809_0000 | factor;
+        let rows = build(&words).unwrap();
+        let (_, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert!(spv.contains(&0x0004_00f6));
+        words[14] = 0xb808_0000;
+        assert_eq!(
+            build(&words).err().as_deref(),
+            Some("pixel discard loop progress unproved")
+        );
+        for bad in [0xb80a_0000, 0xb810_0000] {
+            words[14] = bad;
+            assert!(build(&words).is_err());
+        }
+    }
+}
+
+#[test]
 fn pixel_discard_addk_snapshot() {
     let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 3, 0xc0000, 0, 0x8000]);
     let mut words = invariant_loop_words();

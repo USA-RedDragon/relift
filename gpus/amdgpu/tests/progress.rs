@@ -865,6 +865,40 @@ fn wave64_nonempty_exec_does_not_prove_a_nonempty_removed_group() {
 }
 
 #[test]
+fn discard_scalar_effects_preserve_only_disjoint_ranks() {
+    for (op, name, clobber, scc) in [
+        (0xbf0d_0c08, "S_BITCMP1_B32", None, true),
+        (0xb388_1234, "S_CMPK_LT_I32", None, true),
+        (0xb810_1234, "S_MULK_I32", Some(0xb808_1234), false),
+        (0xbe90_2d08, "S_QUADMASK_B64", Some(0xbe88_2d08), true),
+    ] {
+        let code = [
+            0xbe88_0380,
+            0x8008_8208,
+            op,
+            0xbf0a_8508,
+            0xbf80_0000,
+            0xbf85_fffb,
+            0xbf81_0000,
+        ];
+        let g = graph(&code);
+        assert_eq!(g.nodes[2].inst.name(), name);
+        for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+            assert_eq!(
+                prove(&g, wave).expect("disjoint rank")[&1],
+                Bound::Constant(3)
+            );
+            let mut bad = code;
+            bad[2] = clobber.unwrap_or(0xbe88_0380);
+            assert!(prove(&graph(&bad), wave).is_err());
+            let mut guard = code;
+            guard.swap(2, 4);
+            assert_eq!(prove(&graph(&guard), wave).is_err(), scc, "{name}");
+        }
+    }
+}
+
+#[test]
 fn cmpk_lg_reads_the_rank_but_replaces_scc() {
     let code = [
         0xbe880380, 0x80088208, 0xb5081234, 0xbf0a8508, 0xbf800000, 0xbf85fffb, 0xbf810000,

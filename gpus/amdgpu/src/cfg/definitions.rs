@@ -401,6 +401,25 @@ pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
             _ => unknown,
         };
     }
+    if i.isa == Isa::Ps5 {
+        match i.name() {
+            "S_BITCMP1_B32" | "S_CMPK_LT_I32" => return (0, true),
+            "S_QUADMASK_B64" => {
+                return match i.field("SDST") {
+                    Some(125) => (0, true),
+                    Some(d @ (0..=106 | 126)) if d.is_multiple_of(2) => (3 << d, true),
+                    _ => unknown,
+                };
+            }
+            "S_MULK_I32" => {
+                return match i.field("SDST") {
+                    Some(d @ 0..=105) => (1 << d, false),
+                    _ => unknown,
+                };
+            }
+            _ => {}
+        }
+    }
     if i.isa == Isa::Ps5 && i.name() == "S_ADDK_I32" {
         return match i.field("SDST") {
             Some(d @ 0..=105) => (1 << d, true),
