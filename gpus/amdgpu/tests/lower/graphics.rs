@@ -254,7 +254,7 @@ fn ps5_pixel_discards_all_lanes_with_execz() {
 }
 
 fn ps5_discard_sample_lz(
-    sample: [u32; 2],
+    sample: &[u32],
     coord: Vec<u32>,
     wait: Vec<u32>,
     prefix: &[Vec<u32>],
@@ -289,7 +289,7 @@ fn ps5_discard_sample_lz_needs_only_live_coordinates() {
     use relift_gpu_nv::spirv::op;
 
     let spv = ps5_discard_sample_lz(
-        [0xf09c0f08, 0x00400800],
+        &[0xf09c0f08, 0x00400800],
         vop1(1, 0, 240),
         sopp(12, 0x3f70),
         &[vop1(1, 1, 240)],
@@ -299,6 +299,106 @@ fn ps5_discard_sample_lz_needs_only_live_coordinates() {
     assert!(spv[5..].contains(&(0x0007_0000 | u32::from(op::IMAGE_SAMPLE_EXPLICIT_LOD))));
     assert!(!spv[5..].contains(&(0x0005_0000 | u32::from(op::IMAGE_SAMPLE_IMPLICIT_LOD))));
     assert!(spv[5..].contains(&(0x0001_0000 | u32::from(op::KILL))));
+}
+
+#[test]
+fn ps5_discard_sample_lz_compact_array_uses_three_coordinates() {
+    for mask in [1, 7, 15] {
+        let spv = ps5_discard_sample_lz(
+            &[0xf09c0028 | mask << 8, 0x00400800],
+            vop1(1, 0, 240),
+            sopp(12, 0x3f70),
+            &[
+                vop1(1, 1, 241),
+                vop1(1, 2, 242),
+                vop1(1, 9, 128),
+                vop1(1, 10, 128),
+                vop1(1, 11, 242),
+            ],
+        )
+        .expect("level-zero sampling from a compact 2D array");
+        spirv_val(&spv);
+        let mut words = &spv[5..];
+        let (mut array, mut lod) = (None, None);
+        while !words.is_empty() {
+            let (i, rest) = words.split_at((words[0] >> 16) as usize);
+            match i[0] as u16 {
+                25 if i[3] == 1 && i[5] == 1 => array = Some(i[1]),
+                88 if i[5] == 2 => lod = Some(i[6]),
+                _ => {}
+            }
+            words = rest;
+        }
+        assert!(array.is_some());
+        let lod = lod.expect("explicit LOD operand");
+        assert!(
+            spv.windows(4)
+                .any(|i| i[0] == 0x0004_002b && i[2..] == [lod, 0])
+        );
+        assert!(spv[5..].contains(&0x0001_00fc));
+    }
+}
+
+#[test]
+fn ps5_discard_sample_lz_refuses_unproved_array_operands() {
+    let valid = [0xf09c0128, 0x00400800];
+    let coordinates = [vop1(1, 1, 241), vop1(1, 2, 242)];
+    for (sample, prefix, reason) in [
+        (
+            &valid[..],
+            &coordinates[..1],
+            "uninitialized VGPR coordinates",
+        ),
+        (
+            &[valid[0], valid[1] | 254],
+            &coordinates[..],
+            "coordinates or wait",
+        ),
+        (
+            &[valid[0], valid[1] | 1 << 16],
+            &coordinates[..],
+            "direct sampler",
+        ),
+        (
+            &[valid[0] | 2, valid[1], 0x00000201],
+            &coordinates[..],
+            "level-zero sample operands",
+        ),
+        (
+            &[valid[0] | 1 << 12, valid[1]],
+            &coordinates[..],
+            "level-zero sample operands",
+        ),
+        (
+            &[valid[0] & !0xf00, valid[1]],
+            &coordinates[..],
+            "level-zero sample operands",
+        ),
+    ] {
+        let err =
+            ps5_discard_sample_lz(sample, vop1(1, 0, 240), sopp(12, 0x3f70), prefix).unwrap_err();
+        assert!(err.to_string().contains(reason), "{sample:x?}: {err}");
+    }
+}
+
+#[test]
+fn ps5_discard_sample_lz_refuses_mixed_array_and_2d_binding() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let code = [
+        0x7e000280, 0x7e020280, 0x7e0402f2, 0x7e0802f2, 0x7c2208f0, 0xbf880009, 0xf09c0f28,
+        0x00400800, 0xbf8c3f70, 0xf09c0f08, 0x00400800, 0xbf8c3f70, 0xf800180f, 0x0b0a0908,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let program = Isa::Ps5.decode_all(&code).unwrap();
+    let mut o = Options::graphics(Stage::Pixel, 12, 0);
+    o.wave64 = true;
+    o.combined_sampler = true;
+    let err = Isa::Ps5.lower(&program, &o).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("mixed 2D and 2D-array sample linkage")
+    );
 }
 
 #[test]
@@ -384,7 +484,7 @@ fn ps5_discard_sample_lz_refuses_unproved_operands_and_wait() {
         }
         let coord = if defined { vop1(1, 0, 240) } else { sopp(0, 0) };
         let wait = if waited { sopp(12, 0x3f70) } else { sopp(0, 0) };
-        let err = ps5_discard_sample_lz(sample, coord, wait, &prefix).unwrap_err();
+        let err = ps5_discard_sample_lz(&sample, coord, wait, &prefix).unwrap_err();
         assert!(err.to_string().contains(reason), "{sample:x?}: {err}");
     }
 }

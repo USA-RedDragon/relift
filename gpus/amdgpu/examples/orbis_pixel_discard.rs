@@ -134,6 +134,31 @@ fn mrt_pixel() -> Vec<u32> {
     relift_gpu_amdgpu::lower::lower_pixel_discard(&p, &o).expect("lower discard MRT")
 }
 
+fn pixel_lz_operands(sample: &[u32], export: u32) -> Vec<u32> {
+    let mut words = vec![
+        0x7e0402ff, 0x3e000000, 0x7e0602ff, 0x3f200000, 0x7e0802f2, 0x7e120280, 0x7e140280,
+        0x7e1602f2, 0x7c2200ff, 0x41800000,
+    ];
+    let skip = u32::try_from(sample.len() + 4).unwrap();
+    words.push(0xbf880000 | skip);
+    words.extend_from_slice(sample);
+    words.extend([
+        0xbf8c3f70, 0xf800180f, export, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ]);
+    let p = Isa::Ps5
+        .decode_all(&words)
+        .expect("decode authored level-zero sample");
+    let mut o = Options::graphics(Stage::Pixel, 12, 1 << 8);
+    o.wave64 = true;
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.combined_sampler = true;
+    Isa::Ps5
+        .lower(&p, &o)
+        .expect("lower authored level-zero sample operands")
+}
+
 fn emit(name: &str, spv: &[u32]) {
     println!("static const uint32_t {name}[] = {{");
     for row in spv.chunks(8) {
@@ -158,6 +183,13 @@ fn main() {
     if arg.as_deref() == Some("mrt") {
         emit("DiscardMrtCode", DISCARD_MRT);
         emit("DiscardMrt", &mrt_pixel());
+        return;
+    }
+    if arg.as_deref() == Some("operands") {
+        emit(
+            "DiscardLzOperands",
+            &pixel_lz_operands(&[0xf09c0128, 0x00400802], 0x0b0a0908),
+        );
         return;
     }
     if arg.as_deref() == Some("load") {

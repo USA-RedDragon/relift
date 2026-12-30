@@ -343,6 +343,27 @@ fn exact_alpha_test_refuses_missing_barycentric_register() {
 }
 
 #[test]
+fn compact_level_zero_array_keeps_unproved_discard_linkage_stopped() {
+    use relift_gpu_amdgpu::Decode;
+    for mask in [1, 7, 15] {
+        let program = relift_gpu_amdgpu::Isa::Ps5
+            .decode_all(&[0xf4100200, 0xfa000018, 0xf09c0028 | mask << 8, 0x00400800])
+            .unwrap();
+        assert_eq!(
+            super::discard_stop(&program, 0, 9),
+            "pixel discard needs a descriptor and scalar memory snapshot"
+        );
+    }
+    let unsupported = relift_gpu_amdgpu::Isa::Ps5
+        .decode_all(&[0xf09c012a, 0x00400800, 0x07060504])
+        .unwrap();
+    assert_eq!(
+        super::discard_stop(&unsupported, 0, 9),
+        "pixel discard needs IMAGE_SAMPLE_LZ operand support"
+    );
+}
+
+#[test]
 fn exact_discard_with_inline_image_is_cataloged_as_fetch() {
     let words = [
         0x7e000280, 0x7e020281, 0xf0000908, 0x800, 0xbf8c3f70, 0x7c2212f0, 0xbf880003, 0xf800180f,

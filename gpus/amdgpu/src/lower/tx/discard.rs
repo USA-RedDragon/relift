@@ -72,9 +72,13 @@ pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
 pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.name() == "IMAGE_SAMPLE_LZ"
-        && i.raw[0] & !0xf00 == 0xf09c0008
+        && matches!(i.raw[0] & !0xf00, 0xf09c0008 | 0xf09c0028)
         && i.raw[0] & 0xf00 != 0
         && i.raw[1] >> 30 == 0
+}
+
+fn sample_lz_array(i: &Inst) -> bool {
+    sample_lz_format(i) && i.field("DIM") == Some(5)
 }
 
 fn vector_source(i: &Inst, field: &str) -> Option<usize> {
@@ -342,6 +346,16 @@ impl<'a> Plan<'a> {
         {
             return stop("needs mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage");
         }
+        if snapshot && self.body.iter().any(sample_lz_array) {
+            return stop("needs 2D-array snapshot image linkage");
+        }
+        if self.body.iter().any(sample_lz_array)
+            && self.body.iter().any(|i| {
+                matches!(i.name(), "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ") && !sample_lz_array(i)
+            })
+        {
+            return stop("needs mixed 2D and 2D-array sample linkage");
+        }
         let mut exits = 0;
         let mut snapshot_words = 0;
         let mut images = 0;
@@ -494,6 +508,7 @@ impl<'a> Plan<'a> {
                         return unsupported(i, "pixel discard level-zero sample operands");
                     }
                     let addr = (i.raw[1] & 255) as usize;
+                    let coords = addr..addr + if sample_lz_array(i) { 3 } else { 2 };
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
                     if !options.combined_sampler
@@ -502,19 +517,19 @@ impl<'a> Plan<'a> {
                         || !explicit_zero && i.raw[0] & !0xf01 != 0xf0800008
                         || count == 0
                         || dst + count > 256
-                        || addr == 255
+                        || coords.end > defined.len()
                         || self.body.get(k + 1).is_none_or(|i| i.raw[0] != 0xbf8c3f70)
                     {
                         return unsupported(i, "pixel discard direct sampler, coordinates or wait");
                     }
-                    let stale = helper_stale[addr] || helper_stale[addr + 1];
+                    let stale = helper_stale[coords.clone()].iter().any(|&stale| stale);
                     if !explicit_zero && stale {
                         return unsupported(
                             i,
                             "pixel discard derivative uses a masked coordinate write",
                         );
                     }
-                    if !defined[addr] || !defined[addr + 1] {
+                    if !defined[coords].iter().all(|&live| live) {
                         return unsupported(i, "pixel discard uninitialized VGPR coordinates");
                     }
                     defined[dst..dst + count].fill(true);
@@ -638,6 +653,9 @@ impl<'a> Plan<'a> {
                         t.sampler_var.expect("proved discard IMAGE_LOAD binding")
                     };
                     load_2d(t, i, binding)?;
+                }
+                "IMAGE_SAMPLE_LZ" if sample_lz_array(i) => {
+                    t.sample_single_level_with_array(i, true)?
                 }
                 _ => t.inst(i)?,
             }

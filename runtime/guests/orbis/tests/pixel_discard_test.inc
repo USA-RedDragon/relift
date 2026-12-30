@@ -3,6 +3,7 @@
 #include "pixel_discard_snapshot_spv.inc"
 #include "pixel_discard_mrt_spv.inc"
 #include "pixel_discard_snapshot_mrt_spv.inc"
+#include "pixel_discard_lz_operands_spv.inc"
 
 static void catalog_discard_mrt(bool snapshot)
 {
@@ -319,5 +320,56 @@ TEST(pm4_gfx10_exact_discard)
             }
     }
     fprintf(stderr, "pixel discard: exact 32x32 color/depth pixels, including explicit LOD0, on %s\n", device->name);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_discard_lz_operands)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    const rlvk_dev *device = rl_vkdev();
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    enum { source = 0x4000, target = 0x8000 };
+    uint32_t abi[2][36] = {{ 0x3f800000 }};
+    rl_orbis_texture texture = {
+        .image = { BASE + source, 4, 4, 16, 4, 0, 0, 8 },
+        .mip_levels = 1, .combined = true, .clamp_x = 2, .clamp_y = 2, .depth = 2, .array = true,
+        .sampled_format = VK_FORMAT_R8G8B8A8_UNORM,
+    };
+    rl_orbis_draw_programs programs = {
+        mip_diagonal_vert, DiscardLzOperands, sizeof mip_diagonal_vert, sizeof DiscardLzOperands,
+        device, .abi = abi, .texture = &texture,
+    };
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32,
+                    .height = -32, .max_depth = 1, .right = 32, .bottom = 32 },
+        .color[0] = { .image = { BASE + target, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    draw.color[0].rgb = (rl_orbis_equation){ VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_OP_ADD };
+    draw.color[0].alpha = draw.color[0].rgb;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 9 }, 1));
+    const uint32_t untouched = 0x91821324u;
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        const uint32_t texel = pass == 0 ? 0xffd6194bu : 0xff21e8b4u;
+        for (unsigned j = 0; j < 32; ++j)
+            g_mem[source / 4 + j] = 0xffa0b0c0u;
+        g_mem[source / 4 + 16 + 8] = texel;
+        for (unsigned j = 0; j < 32 * 32; ++j)
+            g_mem[target / 4 + j] = untouched;
+        if (!rl_orbis_draw_execute(&programs, p, &packet, &draw)) {
+            fprintf(stderr, "discard IMAGE_SAMPLE_LZ operands: %s\n", p->error);
+            CHECK(false);
+        }
+        const uint32_t expected = 0xff000000u | (texel & 255u);
+        for (unsigned y = 0; y < 32; ++y)
+            for (unsigned x = 0; x < 32; ++x)
+                CHECK_EQ(g_mem[target / 4 + y * 32 + x], x >= 16 && x < 24 && y >= 8 && y < 24 ? expected : untouched);
+    }
+    fprintf(stderr, "discard IMAGE_SAMPLE_LZ operands: exact 32x32 RGBA8 pixels on %s\n", device->name);
     rl_orbis_pm4_free(p);
 }

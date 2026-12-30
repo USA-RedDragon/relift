@@ -1442,6 +1442,10 @@ impl Tx {
 
     /// RDNA 2 §8.2.7: proved fragment IMAGE_SAMPLE preserves implicit LOD; explicit zero stays explicit.
     fn sample_single_level(&mut self, i: &Inst) -> Res<()> {
+        self.sample_single_level_with_array(i, false)
+    }
+
+    fn sample_single_level_with_array(&mut self, i: &Inst, discard_array: bool) -> Res<()> {
         const UNIFORM_CONSTANT: u32 = 0;
         const LOD: u32 = 2;
         let packed = crate::ps5::sample_160_a16(&i.raw);
@@ -1453,7 +1457,7 @@ impl Tx {
         }
         let (dim, array) = match i.field("DIM") {
             Some(d @ (1 | 2)) => (d, 0),
-            Some(5) if i.name() == "IMAGE_SAMPLE" => (1, 1),
+            Some(5) if i.name() == "IMAGE_SAMPLE" || discard_array => (1, 1),
             Some(5) if self.pixel_sqrt && i.name() == "IMAGE_LOAD" => (1, 1),
             _ => return unsupported(i, "sampled image dimension"),
         };
