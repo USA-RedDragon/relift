@@ -2849,7 +2849,7 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - Sampled cube-coordinate ALU follows RDNA §12.12 with ordered Z, Y, X priority. This does not prove a cubemap view, edge filtering or descriptor. Cube OP_SEL, CLAMP and OMOD remain refused; no console result for NaN payloads is claimed.
 
-- Sampled VOP3 FP32 MAD, FMA and three-input extrema use each source's ABS then NEG before the keyed output clamp. OP_SEL, simultaneous scaling and clamping, and missing helper inputs remain stops. P1 may consume and replace I; reading I again, replacing J early or using a mismatched P2 is not proved.
+- Sampled VOP3 FP32 MAD, FMA and three-input extrema use each source's ABS then NEG before the keyed output clamp. Output scaling precedes clamping. OP_SEL and missing helper inputs remain stops. P1 may consume and replace I; reading I again, replacing J early or using a mismatched P2 is not proved.
 
 
 - Sampled pixels may reuse the launch primitive SGPR for a frozen load or uniform scalar result. Every path to a copy into M0 must still carry the original launch word, including paths through loop latches. Reconstructing the word, changing a frozen binding, reading a pending result or observing scalar work after lane retirement remains unsupported.

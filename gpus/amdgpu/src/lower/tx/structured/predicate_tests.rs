@@ -537,10 +537,29 @@ fn sampled_float_modifiers() {
     }
     for code in [
         [0xd51f0104, 0x20702],
-        [0xd5410002, 0x140a0702],
+        [0xd5410802, 0x140a0702],
         [0xd5038002, 0x20702],
     ] {
         assert!(sample(&[&PREFIX, &code, &TAIL]).is_err());
+    }
+}
+
+#[test]
+fn sampled_ternary_scale_before_clamp() {
+    for (w, z, x, y, expected) in [
+        (0xd541_0002, 0x1c0a_0702, 0x4000_0000, 0x4080_0000, 0x40a0_0000),
+        (0xd541_8002, 0x1c0a_0702, 0x3e80_0000, 0x4080_0000, 0x3f20_0000),
+        (0xd541_0002, 0x140a_0702, 0x4000_0000, 0x4080_0000, 0x4220_0000),
+        (0xd541_0002, 0x140a_0703, 0x4000_0000, 0x4080_0000, 0x4290_0000),
+        (0xd557_0002, 0x0c0a_0702, 0x3e80_0000, 0x4080_0000, 0x3f00_0000),
+        (0xd557_0002, 0x1c0a_0702, 0x0080_0000, 0x4080_0000, 0),
+        (0xd557_0002, 0x1c0a_0702, 0x00ff_ffff, 0x4080_0000, 0x0080_0000),
+        (0xd557_0002, 0x1c0a_0702, 0x8000_0000, 0x8000_0000, 0),
+        (0xd557_0002, 0x140a_0702, 0x7f00_0000, 0x4080_0000, 0x7f80_0000),
+    ] {
+        let code = [w, z];
+        sample(&[&PREFIX, &code, &TAIL]).expect("power-of-two scale before clamp");
+        assert_eq!(eval(&code, x, y), expected);
     }
 }
 
@@ -560,7 +579,7 @@ fn sampled_ternary_clamp_tracks_all_sources() {
         let missing = [w, 0x0426_0702];
         let error = sample(&[&PREFIX, &missing, &TAIL]).unwrap_err();
         assert!(error.contains("undefined helper input"), "{error}");
-        for invalid in [[w | 0x800, code[1]], [w, code[1] | 0x0800_0000]] {
+        for invalid in [[w | 0x800, code[1]], [w | 0x4000, code[1] | 0x0800_0000]] {
             assert!(sample(&[&PREFIX, &invalid, &TAIL]).is_err());
         }
     }

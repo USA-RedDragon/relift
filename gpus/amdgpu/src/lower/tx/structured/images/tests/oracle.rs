@@ -197,7 +197,7 @@ fn sampled_arithmetic_exact_words() {
         check(&body, &[[0, 8]]).unwrap();
         assert_eq!(evaluate(op, a, b, &table), expected, "{op:x?} {a:x} {b:x}");
     }
-    let bad = [0xd5410002, 0x140a0703];
+    let bad = [0xd5410802, 0x140a0703];
     let body = [&PREFIX[..], &bad, &SAMPLE, &TAIL].concat();
     assert!(check(&body, &[[0, 8]]).is_err_and(|e| {
         e.to_string()

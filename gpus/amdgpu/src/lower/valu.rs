@@ -248,6 +248,30 @@ impl Tx {
         self.sel(nonzero, scaled, zero)
     }
 
+    /// RDNA 2 §6.2.2: OMOD precedes CLAMP. The largest value with exponent
+    /// one halves to a tie that rounds to the smallest normal; lower results
+    /// flush to +0. Leave infinity and NaN payloads untouched.
+    fn sampled_scale(&mut self, value: u32, mode: u32) -> u32 {
+        if mode != 3 {
+            let mut scaled = self.flush_bits(value);
+            for _ in 0..mode {
+                scaled = self.double_mad_result(scaled);
+            }
+            return scaled;
+        }
+        let mag = self.opk(op::BITWISE_AND, value, 0x7fff_ffff);
+        let finite = self.testk(op::U_LESS_THAN, mag, 0x7f80_0000);
+        let normal = self.testk(op::U_GREATER_THAN, mag, 0x00ff_ffff);
+        let tie = self.testk(op::I_EQUAL, mag, 0x00ff_ffff);
+        let sign = self.opk(op::BITWISE_AND, value, 0x8000_0000);
+        let least = self.opk(op::BITWISE_OR, sign, 0x0080_0000);
+        let zero = self.cu(0);
+        let tiny = self.sel(tie, least, zero);
+        let half = self.opk(op::I_SUB, value, 0x0080_0000);
+        let scaled = self.sel(normal, half, tiny);
+        self.sel(finite, scaled, value)
+    }
+
     fn dword_input(i: &Inst) -> bool {
         match i.encoding().name {
             "ENC_VOP1" => matches!(i.field("SRC0"), Some(256..=511)),
@@ -1713,6 +1737,14 @@ impl Tx {
         if vop3 && !half_result && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
+        let sampled_ternary = self.stage == super::Stage::Pixel
+            && i.isa == crate::Isa::Ps5
+            && self.combined_sampler
+            && self.projected_masks
+            && self.flush
+            && !self.ieee
+            && !self.output_denorm
+            && sampled_float_ternary(i);
         let mad_double = vop3
             && matches!(name, "V_MAD_F32" | "V_MAC_F32")
             && get("OMOD") == 1
@@ -1721,6 +1753,7 @@ impl Tx {
         if matches!(name, "V_MAC_F32" | "V_MAD_F32" | "V_CVT_PKRTZ_F16_F32")
             && get("OMOD") != 0
             && !mad_double
+            && !sampled_ternary
         {
             return unsupported(i, "OMOD");
         }
@@ -1729,7 +1762,7 @@ impl Tx {
         let bits = i.raw[1];
         let unused = if destination { (bits >> 11) & 3 } else { 0 };
         let dst = Subword::new(i, if destination { (bits >> 8) & 7 } else { 6 })?;
-        if self.flush && !self.ieee && vop3 && get("OMOD") != 0 && !mad_double {
+        if self.flush && !self.ieee && vop3 && get("OMOD") != 0 && !mad_double && !sampled_ternary {
             return unsupported(i, "VOP3 OMOD");
         }
         let saturating_add = name == "V_ADD_NC_U32" && get("CLAMP") != 0;
@@ -1775,12 +1808,7 @@ impl Tx {
         if integer_pack && get("OMOD") != 0 {
             return unsupported(i, "OMOD on packed integers");
         }
-        let sampled_clamp = pixel_clamp
-            && self.combined_sampler
-            && self.projected_masks
-            && sampled_float_ternary(i)
-            && get("CLAMP") != 0
-            && get("OMOD") == 0;
+        let sampled_clamp = pixel_clamp && sampled_ternary && get("CLAMP") != 0;
         let mad_clamp = vop3
             && (name == "V_MAC_F32"
                 || pixel_clamp
@@ -2105,6 +2133,8 @@ impl Tx {
                     }
                     if mad_double && !t.ieee && !t.output_denorm {
                         r = t.double_mad_result(r);
+                    } else if sampled_ternary && get("OMOD") != 0 {
+                        r = t.sampled_scale(r, get("OMOD"));
                     }
                     if unit_clamp || sdwa_clamp || pixel_sdwa {
                         let dx10 = if sdwa_clamp {

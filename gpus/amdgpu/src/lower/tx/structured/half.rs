@@ -103,8 +103,8 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
             if w & 0x7800 != 0
                 || (abs | neg) >> count != 0
                 || count == 2 && z >> 18 & 511 != 0
-                || clamp && (scale != 0 || count != 3 && (op != 287 || abs | neg != 0))
-                || scale != 0 && !(scale == 1 && matches!(op, 287 | 321) && abs | neg == 0)
+                || count == 2 && (clamp || scale != 0)
+                    && (op != 287 || abs | neg != 0 || scale > 1 || clamp && scale != 0)
             {
                 return Err(reject());
             }
