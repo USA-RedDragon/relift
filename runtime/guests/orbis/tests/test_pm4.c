@@ -808,6 +808,17 @@ TEST(pm4_gfx10_anisotropy_sampler_request)
     CHECK(!rl_orbis_draw_execute(&programs, p, &packet, &draw));
     CHECK(strstr(p->error, "requires Vulkan samplerAnisotropy"));
     CHECK_EQ(aniso_calls, calls);
+    rl_orbis_texture views[] = { texture, texture };
+    views[0].anisotropy = 1;
+    programs.texture = views;
+    programs.abi = (uint32_t[2][36]){ { 0 } };
+    programs.texture_version = 7;
+    programs.texture_count = 2;
+    programs.fragment_shadow = (uint32_t[128]){ 0 };
+    p->error[0] = 0;
+    CHECK(!rl_orbis_draw_execute(&programs, p, &packet, &draw));
+    CHECK(strstr(p->error, "requires Vulkan samplerAnisotropy"));
+    CHECK_EQ(aniso_calls, calls);
     for (unsigned i = 0; i < 256; i++)
         CHECK_EQ(g_mem[i], 0x55555555u);
     fprintf(stderr, "4x sampler request and host limit on %s: %s\n", aniso_device->name,
@@ -1102,6 +1113,7 @@ static void triangle_mip_pixels(bool lifted)
 
 #include "inline_surface_test.inc"
 #include "vsharp_sampler_test.inc"
+#include "rectangle_offset_test.inc"
 #include "layered_sampler_test.inc"
 #include "indexed_pair_test.inc"
 #include "pixel_discard_test.inc"
@@ -2146,10 +2158,39 @@ static void rectangle_pixels(bool dual)
         { .25f, .75f, .5f, 1, 1, 0, 0, .5f },
         { -.75f, -.25f, .5f, 1, 0, 1, 0, 1 },
     };
-    d.count = 6;
-    d.instances = 2;
     d.raster.cull_front = false;
     memcpy(abi[0], valid, sizeof valid);
+    if (!dual) {
+        uint32_t selected[sizeof rect_vert / 4];
+        memcpy(selected, rect_vert, sizeof selected);
+        unsigned locations = 0;
+        for (size_t i = 5; i < sizeof selected / 4; i += selected[i] >> 16) {
+            CHECK(selected[i] >> 16);
+            if (selected[i] == 0x40047 && selected[i + 2] == 30) {
+                CHECK_EQ(selected[i + 3], 0);
+                selected[i + 3] = 1;
+                locations++;
+            }
+        }
+        CHECK_EQ(locations, 1);
+        programs.vertex = selected;
+        programs.rectangle_offset_one = true;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA191, (uint32_t[]){ 1 }, 1));
+        memset(g_mem, 0, sizeof g_mem);
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        for (unsigned i = 0; i < 1024; i++) {
+            unsigned x = i % 32, y = i / 32;
+            bool inside = x >= 4 && x < 20 && y >= 4 && y < 20;
+            CHECK(rectangle_sample(2 * i) == (inside ? (x - 3.5f) / 16 : 0));
+            CHECK(rectangle_sample(2 * i + 1) == (inside ? (y - 3.5f) / 16 : 0));
+        }
+        fprintf(stderr, "rectangle PARAM1.xy -> ATTR0.xy exact 256 pixels and padding\n");
+        programs.vertex = rect_vert;
+        programs.rectangle_offset_one = false;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA191, (uint32_t[]){ 0 }, 1));
+    }
+    d.count = 6;
+    d.instances = 2;
     memset(g_mem, 0, sizeof g_mem);
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     for (unsigned i = 0; i < 1024; i++) {

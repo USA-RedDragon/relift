@@ -54,7 +54,7 @@ typedef struct rl_orbis_draw_programs {
     const uint16_t *index_snapshot;
     const void *raw_appendix;
     uint32_t raw_appendix_bytes;
-    bool rectangle_param1;
+    bool rectangle_param1, rectangle_offset_one;
     uint32_t texture_count;
     const uint32_t *fragment_shadow;
     uint32_t texture_version;
@@ -62,6 +62,11 @@ typedef struct rl_orbis_draw_programs {
     uint32_t shadow_words;
     uint32_t ngg_vertices;
 } rl_orbis_draw_programs;
+
+struct rl_orbis_graphics_pair;
+bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                             const struct rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
+                             uint32_t *flat, uint32_t *texture_count);
 
 enum {
     RL_DRAW_VK12 = 1, RL_DRAW_BARYCENTRIC = 2, RL_DRAW_RTE = 4, RL_DRAW_PRESERVE = 8,

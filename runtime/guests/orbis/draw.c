@@ -6,7 +6,14 @@
 #include "draw.h"
 #include "bulk_copy.h"
 #include "compute.h"
+#define RECT_INPUT_LOCATION 0u
 #include "rectangle.geom.inc"
+#undef RECT_INPUT_LOCATION
+#define RECT_INPUT_LOCATION 1u
+#define rect_geom offset_one_geom
+#include "rectangle.geom.inc"
+#undef rect_geom
+#undef RECT_INPUT_LOCATION
 #include "dual.geom.inc"
 #include "graphics.h"
 #include "orbis_int.h"
@@ -1202,7 +1209,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         .depthBoundsTestEnable = d->depth.bounds, .minDepthBounds = d->depth.bounds_min, .maxDepthBounds = d->depth.bounds_max,
         .depthTestEnable = d->depth.test, .depthWriteEnable = d->depth.write, .depthCompareOp = (VkCompareOp)d->depth.compare };
     pipeline_key key = {
-        .geometry = rectangle ? 1u + programs->rectangle_param1 : 0, .unorm8 = unorm8,
+        .geometry = rectangle ? (programs->rectangle_offset_one ? 3u : 1u + programs->rectangle_param1) : 0, .unorm8 = unorm8,
         .abi = !!programs->abi, .packed = !!j->waves, .shadow = !!programs->fragment_shadow,
         .samplers = j->sampler_count, .colors = j->colors, .viewport = vp, .scissor = sc,
         .topology = ia.topology, .restart = ia.primitiveRestartEnable, .discard = rs.rasterizerDiscardEnable,
@@ -1235,7 +1242,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
     if (rectangle) {
         VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
             .codeSize = programs->rectangle_param1 ? sizeof dual_geom : sizeof rect_geom,
-            .pCode = programs->rectangle_param1 ? dual_geom : rect_geom };
+            .pCode = programs->rectangle_param1 ? dual_geom : programs->rectangle_offset_one ? offset_one_geom : rect_geom };
         if (rl_vkdev_result(j->CreateShaderModule(j->device, &module, NULL, &j->shader[2])))
             return false;
         stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -2001,6 +2008,48 @@ static bool texture_lod_fixed(const rl_orbis_texture *texture)
     return (uint32_t)low == (uint32_t)high && (float)(uint32_t)low != low;
 }
 
+/** @brief The LZ lowering emits OpConstant f32 +0 and a Lod-only sample.
+ * A dynamic level, bias, gradients or another sample opcode is not LZ. */
+static bool texture_lod_zero(const rl_orbis_graphics *stage)
+{
+    const uint32_t *m = stage->spv;
+    size_t words = stage->spv_bytes / sizeof(*m);
+    if (!m || words < 5 || stage->spv_bytes % sizeof(*m) || m[0] != 0x07230203u)
+        return false;
+    uint32_t f32 = 0, zero = 0;
+    bool sampled = false;
+    for (size_t i = 5; i < words;) {
+        unsigned count = m[i] >> 16, op = m[i] & 65535u;
+        if (!count || count > words - i)
+            return false;
+        if (op == 22 && count == 3 && m[i + 2] == 32)
+            f32 = m[i + 1];
+        if (op == 43 && count == 4 && f32 && m[i + 1] == f32 && !m[i + 3])
+            zero = m[i + 2];
+        if ((op >= 87 && op <= 99) || (op >= 101 && op <= 107)) {
+            if (op != 88 || count != 7 || m[i + 5] != 2 || !zero || m[i + 6] != zero)
+                return false;
+            sampled = true;
+        }
+        i += count;
+    }
+    return sampled;
+}
+
+/** @brief Same PS5 RESOURCE_LEVEL convention as the indexed BC3 path:
+ * 2D, identity, single-level 4KB_S, PERF_MOD 7 and no metadata. */
+static bool level_zero_bc3(const uint32_t *t)
+{
+    return (t[1] & 0x3FFFFF00u) == (173u << 20) && !(t[2] & 0x70003000u) &&
+           t[3] == ((9u << 28) | (RL_ORBIS_4KB_S << 20) | 0xFACu) && !t[4] && t[5] == 0x700000u && !t[6] && !t[7];
+}
+
+static bool level_zero_anisotropy(const uint32_t *t)
+{
+    return level_zero_bc3(t) && t[8] == (2u << 9) && t[9] == (4095u << 12) &&
+           t[10] == ((15u << 20) | (2u << 24) | (2u << 26)) && !t[11];
+}
+
 static bool sampled_anisotropy(const uint32_t *t)
 {
     return ((t[1] >> 20) & 511u) == 56 && t[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) &&
@@ -2012,7 +2061,7 @@ static bool sampled_anisotropy(const uint32_t *t)
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
 static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
-                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture, bool ordered)
+                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture, bool ordered, bool level_zero)
 {
     rl_orbis_attachment *image = &texture->image;
     if ((t[3] >> 28) != (texture->array ? 13u : texture->volume ? 10u : 9u))
@@ -2071,8 +2120,24 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     }
     if (t[1] & 0x200FFF00)
         rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD or control");
-    if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
-        rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
+    if (t[2] & 0x70003000u)
+        rl_orbis_pm4_fail(p, k, "unsupported texture WORD2 reserved bits");
+    if (!(t[2] & (1u << 31)))
+        rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL");
+    if (t[5] & 15)
+        rl_orbis_pm4_fail(p, k, "unsupported texture ARRAY_PITCH");
+    if (t[5] & (4095u << 8))
+        rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD_WARN");
+    if (t[5] & (1u << 23))
+        rl_orbis_pm4_fail(p, k, "unsupported texture CORNER_SAMPLES");
+    if (t[5] & (1u << 25))
+        rl_orbis_pm4_fail(p, k, "unsupported texture LOD_HDW_CNT_EN");
+    if (t[5] & (1u << 26))
+        rl_orbis_pm4_fail(p, k, "unsupported texture PRT_DEFAULT");
+    if (t[5] & (1u << 31))
+        rl_orbis_pm4_fail(p, k, "unsupported texture BIG_PAGE");
+    if (t[5] & 0x79000000u)
+        rl_orbis_pm4_fail(p, k, "unsupported texture WORD5 reserved bits");
     uint32_t channels = format == 175 || format == 1 || format == 7 || texture->depth_compare ? 1 :
                         format == 177 || format == 14 ? 2 : format == 36 ? 3 : 4;
     texture->selectors = t[3] & 4095;
@@ -2163,7 +2228,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
                  (filters == (1u << 20) || filters == (4u << 20));
     /** @brief RDNA 2 ISA table 46: XY filter 3 is anisotropic bilinear,
      * MAX_ANISO_RATIO 2 selects 4x, and a 2D view has no Z filter axis. */
-    bool aniso = ordered && texture->combined && !texture->array && !texture->volume && sampled_anisotropy(t);
+    bool aniso = ordered && texture->combined && !texture->array && !texture->volume &&
+                 (sampled_anisotropy(t) || (level_zero && level_zero_anisotropy(t)));
     bool linear = aniso || mixed || (texture->combined && filters == (5u << 20));
     texture->mag_linear = linear && (filters & (1u << 20));
     texture->min_linear = linear && (filters & (4u << 20));
@@ -2177,11 +2243,62 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         texture->depth_compare_op = (sampler_control >> 12) & 7;
         sampler_control &= ~(7u << 12);
     }
-    if (!aniso && (sampler_control & ~0x81FFu) != (linear ? 0 : 1u << 27))
-        rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
-    if ((t[9] >> 24) || min_lod > max_lod || (!aniso && !one_level_linear && max_lod > 15 * 256) || mip_filter == 3 ||
-        (!texture->combined && (mip_filter || t[9])) || (!linear && filters) || (t[11] && !opaque))
-        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD, FILTER or border control");
+    if (!aniso && (sampler_control & (7u << 9)))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler MAX_ANISO_RATIO");
+    if (sampler_control & (7u << 12))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler DEPTH_COMPARE_FUNC");
+    if (sampler_control & (7u << 16))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler ANISO_THRESHOLD");
+    if (sampler_control & (1u << 19))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler MC_COORD_TRUNC");
+    if (sampler_control & (1u << 20))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler FORCE_DEGAMMA");
+    if (sampler_control & (63u << 21))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler ANISO_BIAS");
+    if (!!(sampler_control & (1u << 27)) == linear)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD");
+    if (sampler_control & (1u << 28))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler DISABLE_CUBE_WRAP");
+    if (sampler_control & (3u << 29))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler FILTER_MODE");
+    if (sampler_control & (1u << 31))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler SKIP_DEGAMMA");
+    if (t[9] & (15u << 24))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler PERF_MIP");
+    if (t[9] >> 28)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler PERF_Z");
+    if (min_lod > max_lod)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD MIN_LOD exceeds MAX_LOD");
+    if (!aniso && !one_level_linear && max_lod > 15 * 256)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD MAX_LOD");
+    if (!texture->combined && t[9])
+        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD for separate sampler");
+    if (mip_filter == 3 || (!texture->combined && mip_filter))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler MIP_FILTER");
+    if (filters & 16383u)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD_BIAS");
+    if (filters & (63u << 14))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler LOD_BIAS_SEC");
+    if (!linear && (filters & (3u << 20)))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler XY_MAG_FILTER");
+    if (!linear && (filters & (3u << 22)))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler XY_MIN_FILTER");
+    if (!aniso && (filters & (3u << 24)))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler Z_FILTER");
+    if (filters & (1u << 28))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler MIP_POINT_PRECLAMP");
+    if (filters & (1u << 29))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler ANISO_OVERRIDE");
+    if (filters & (1u << 30))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler BLEND_ZERO_PRT");
+    if (filters & (1u << 31))
+        rl_orbis_pm4_fail(p, k, "unsupported sampler WORD2 reserved bits");
+    if (t[11] & 4095u)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler border control BORDER_COLOR_PTR");
+    if (t[11] & 0x3FFFF000u)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler border control WORD3 reserved bits");
+    if ((t[11] >> 30) && !opaque)
+        rl_orbis_pm4_fail(p, k, "unsupported sampler border control BORDER_COLOR_TYPE");
     uint32_t bytes = format == 1 ? 1 : (format == 7 || format == 14) ? 2 : format == 71 ? 8 : format == 77 ? 16 : 4;
     if (texture->block_format)
         bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
@@ -2788,7 +2905,7 @@ static bool ordered_sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
         keys = ((uint64_t)t[7] << 16) | ((t[6] >> 24) << 8);
         t[6] = t[7] = 0;
     }
-    sampled_image(p, k, t, d, texture, true);
+    sampled_image(p, k, t, d, texture, true, false);
     if (p->error[0] || (dcc && !validate_sampled_dcc(p, k, d, &texture->image, keys)))
         return false;
     texture->dcc_base = keys & ~UINT64_C(4095);
@@ -2871,7 +2988,7 @@ static bool multi_sample(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl
             return rl_orbis_pm4_fail(p, k, "unsupported multi-image 2D texture; requires linear R8 and DST_SEL 0x204");
         }
         t[2] |= 1u << 31;
-        sampled_image(p, k, t, d, sample, true);
+        sampled_image(p, k, t, d, sample, true, false);
         if (p->error[0])
             return false;
         if (sample->volume)
@@ -2951,9 +3068,9 @@ static bool indexed_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     if ((resolved[3] >> 28) != 9)
         return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
     uint32_t format = (resolved[1] >> 20) & 511u;
-    if (!(resolved[1] & 0x200FFF00u) && !(resolved[2] & 0x70003000u) && !resolved[4] &&
-        resolved[5] == 0x700000u && !resolved[6] && !resolved[7] &&
-        ((format == 173 && resolved[3] == 0x90500FACu) || (format == 1 && resolved[3] == 0x90000800u)))
+    if (level_zero_bc3(resolved) ||
+        (!(resolved[1] & 0x200FFF00u) && !(resolved[2] & 0x70003000u) && !resolved[4] &&
+         resolved[5] == 0x700000u && !resolved[6] && !resolved[7] && format == 1 && resolved[3] == 0x90000800u))
         resolved[2] |= 1u << 31;
     normalize_inline_image(resolved);
     if (ordered_sampled_image(p, k, resolved, d, texture))
@@ -3062,9 +3179,9 @@ static bool slot_guard(const rl_orbis_graphics *ps, const rl_orbis_sample *s, co
     return true;
 }
 
-static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                           const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
-                           uint32_t *flat, uint32_t *texture_count)
+bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                             const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
+                             uint32_t *flat, uint32_t *texture_count)
 {
     bool valid[32 + RL_ORBIS_SNAPSHOT_WORDS];
     const rl_orbis_indirect *record = pair->pixel_snapshot_images;
@@ -3148,6 +3265,18 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         texture[i].array = array;
         if (layered && ((t[1] >> 20) & 511u) == 77) {
             if (!layered_color(p, k, d, t, &texture[i]))
+                return false;
+            continue;
+        }
+        /** @brief On RDNA2 the same stretched BC3 lookup at 1x and 4x
+         * differed for IMAGE_SAMPLE but not IMAGE_SAMPLE_LZ. Keep both
+         * native linear filters and the ratio; require actual LZ operands. */
+        if (constant && level_zero_anisotropy(t)) {
+            if (!texture_lod_zero(pair->pixel))
+                return rl_orbis_pm4_fail(p, k, "PS snapshot anisotropic sampler requires explicit LOD zero");
+            t[2] |= 1u << 31;
+            sampled_image(p, k, t, d, &texture[i], true, true);
+            if (p->error[0])
                 return false;
             continue;
         }
@@ -4146,13 +4275,13 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         if (projected_sample && ((abi[1][3] & 0xFF000u) || (abi[1][5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS projected sample requires one level");
         if (pair->pixel->pixel_load_count && !(joined && !discard) && !p->error[0])
-            pixel_snapshot(p, k, d, pair, abi[1], texture, shadow, &texture_count);
+            rl_orbis_pixel_snapshot(p, k, d, pair, abi[1], texture, shadow, &texture_count);
         else if (discard_lod && !p->error[0]) {
             uint32_t image[36];
             memcpy(image, abi[1], sizeof image);
             if ((image[3] & 0xF000u) || (image[8] & (1u << 15)) || ((image[10] >> 26) & 3u) != 2u)
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
-            sampled_image(p, k, image, d, texture, false);
+            sampled_image(p, k, image, d, texture, false, false);
         }
         else if (compare && !p->error[0]) {
             const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
@@ -4160,19 +4289,20 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                 if (!written[i])
                     return rl_orbis_pm4_fail(p, k, "unwritten IMAGE_SAMPLE_C_LZ descriptor word");
             texture->depth_compare = true;
-            sampled_image(p, k, abi[1], d, texture, false);
+            sampled_image(p, k, abi[1], d, texture, false, false);
         } else if (discard_load && !p->error[0]) {
             uint32_t image[36] = { [8] = 18 | (1u << 27) };
             memcpy(image, abi[1], 8 * sizeof(*image));
             if (((image[1] >> 20) & 511u) != 56u || (image[3] & 0x000FFFFFu) != 0xFACu ||
                 (image[5] & 0xF0u))
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");
-            sampled_image(p, k, image, d, texture, false);
+            sampled_image(p, k, image, d, texture, false, false);
         } else if (indirect && !p->error[0])
             indirect_sample(program, p, k, d, pair->pixel, abi[1], texture, shadow, &texture_count);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
-            sampled_image(p, k, abi[1], d, texture, false);
-        if (!p->error[0] && texture[0].anisotropy > 1 && !texture_lod_implicit(pair->pixel, false))
+            sampled_image(p, k, abi[1], d, texture, false, false);
+        if (!p->error[0] && texture[0].anisotropy > 1 && !texture_lod_implicit(pair->pixel, false) &&
+            !(snapshot && snapshot->version == 7 && snapshot->samples[0].constant_sampler && texture_lod_zero(pair->pixel)))
             return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
         if (!p->error[0] && !discard_grad && !discard_lod && !inline_sampler && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(texture) &&
             (indirect || projected_sample || !texture[0].combined || !texture_lod_implicit(pair->pixel, true)))
@@ -4233,6 +4363,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.vertex = pair->vertex->rect_param_spv;
         modules.vertex_bytes = pair->vertex->rect_param_spv_bytes;
     } else if (pair->use_param_spv) {
+        modules.rectangle_offset_one = pair->rectangle_offset_one;
         modules.vertex = pair->vertex->param_spv;
         modules.vertex_bytes = pair->vertex->param_spv_bytes;
     }
@@ -4444,7 +4575,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             d->opcode != RL_PM4_DRAW_INDEX_AUTO || !d->count || d->count % 3 || !d->instances || d->restart)
             return rl_orbis_pm4_fail(p, k, "rectangle requires NGG AUTO 7/3: output %u opcode %#x count %u instances %u",
                                      out, d->opcode, d->count, d->instances);
-        if (r->wireframe || r->provoking_last || attr || ena != 2 || addr != 2)
+        if (r->wireframe || r->provoking_last || attr != (uint32_t)pair->rectangle_offset_one ||
+            (pair->rectangle_offset_one && pair->rectangle_param1) || ena != 2 || addr != 2)
             return rl_orbis_pm4_fail(p, k, "rectangle requires fill and perspective center: wire %u provoking %u attr %#x ena %#x addr %#x",
                                      r->wireframe, r->provoking_last, attr, ena, addr);
         if (!geometry_shader || !writable_stages)
@@ -4476,9 +4608,11 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         if (stop)
             return rl_orbis_pm4_fail(p, k, "%s", stop);
     }
-    if (pair->texture && pair->texture->anisotropy > 1 &&
-        (!sampler_anisotropy || pair->texture->anisotropy > l->maxSamplerAnisotropy))
-        return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");
+    for (unsigned i = 0; i < textures; i++) {
+        float ratio = pair->texture[i].anisotropy;
+        if (ratio > 1 && (!sampler_anisotropy || ratio > l->maxSamplerAnisotropy))
+            return rl_orbis_pm4_fail(p, k, "sampled texture requires Vulkan samplerAnisotropy and maxSamplerAnisotropy >= 4");
+    }
     const rlvk_buf *rsq = NULL;
     if (pair->abi && !pair->packed_wave && !pair->ngg_vertices && rl_orbis_math_binding(pair->vertex, pair->vertex_bytes)) {
         rsq = rl_orbis_rsq_table(v);

@@ -1880,8 +1880,54 @@ TEST(orbis_graphics_exact_variants)
         set(p, 0xA1B1, 2);
         set(p, 0xA193, 0);
     }
-    catalog[0].requirements |= RL_ORBIS_PS_MRT;
     set(p, 0xA010, 0);
+    rl_orbis_indirect constant = { .version = 7, .load_count = 2,
+        .samples = { { .constant_sampler = true, .dimension = 1 }, { .constant_sampler = true, .dimension = 1 } } };
+    program.indirect = &constant;
+    catalog[0] = shifted;
+    catalog[0].requirements &= ~(RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_DECLARED_PARAMS);
+    catalog[0].requirements |= 1u << 19;
+    catalog[0].param_channels[0] = 3;
+    set(p, 0xA1B6, 1);
+    set(p, 0xA191, 1);
+    reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_RECTANGLES, &pair);
+    if (reason)
+        fprintf(stderr, "rectangle ATTR0 from PARAM1: %s\n", reason);
+    CHECK(!reason && pair.use_param_spv && !pair.rectangle_param1);
+    for (unsigned i = 0; i < 2; i++) {
+        catalog[1].param_channels[0] = 15u | (i << 4);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_RECTANGLES, &pair);
+        CHECK(reason && strstr(reason, "PARAM1 shader reads unexported components"));
+    }
+    catalog[1].param_channels[0] = 0x3F;
+    catalog[1].param_spv = NULL;
+    reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_RECTANGLES, &pair);
+    CHECK(reason && strstr(reason, "missing NGG parameter module"));
+    catalog[1].param_spv = module;
+    set(p, 0xA191, 2);
+    reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_RECTANGLES, &pair);
+    CHECK(reason && strstr(reason, "SPI_PS_INPUT_CNTL_0.OFFSET"));
+    set(p, 0xA191, 0);
+    set(p, 0xA1B6, 2);
+    program.indirect = &snapshot_image;
+    catalog[0] = shifted;
+    catalog[0].requirements |= RL_ORBIS_PS_MRT;
+    const struct { unsigned bit; const char *field; } inputs[] = {
+        { 0, "SPI_PS_INPUT_CNTL_0.OFFSET" },
+        { 5, "SPI_PS_INPUT_CNTL_0.DEFAULT_VAL" },
+        { 10, "SPI_PS_INPUT_CNTL_0.FLAT_SHADE" },
+        { 11, "SPI_PS_INPUT_CNTL_0.ROTATE_PC_PTR" },
+        { 13, "SPI_PS_INPUT_CNTL_0.CYL_WRAP" },
+        { 17, "SPI_PS_INPUT_CNTL_0.PT_SPRITE_TEX" },
+        { 18, "SPI_PS_INPUT_CNTL_0.DUP" },
+        { 19, "SPI_PS_INPUT_CNTL_0.FP16_INTERP_MODE" },
+        { 20, "SPI_PS_INPUT_CNTL_0.USE_DEFAULT_ATTR1" },
+        { 21, "SPI_PS_INPUT_CNTL_0.DEFAULT_VAL_ATTR1" },
+        { 23, "SPI_PS_INPUT_CNTL_0.PT_SPRITE_TEX_ATTR1" },
+        { 24, "SPI_PS_INPUT_CNTL_0.ATTR0_VALID" },
+        { 25, "SPI_PS_INPUT_CNTL_0.ATTR1_VALID" },
+        { 31, "SPI_PS_INPUT_CNTL_0.reserved" },
+    };
     const uint32_t formats[] = { 0x44444, 0x444444, 0x14 };
     for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
         catalog[0].color_format = formats[i];
@@ -1896,6 +1942,14 @@ TEST(orbis_graphics_exact_variants)
                 fprintf(stderr, "shifted MRT %#x order %#x: %s\n", formats[i], z, reason);
             CHECK(!reason && pair.pixel == catalog);
         }
+        for (unsigned j = 0; j < sizeof inputs / sizeof *inputs; j++) {
+            set(p, 0xA191, 1u << inputs[j].bit);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            if (!reason || !strstr(reason, inputs[j].field))
+                fprintf(stderr, "input expected %s: %s\n", inputs[j].field, reason ? reason : "accepted");
+            CHECK(reason && strstr(reason, inputs[j].field));
+        }
+        set(p, 0xA191, 0);
         p->written[RL_PM4_CONTEXT][0x203] = 0;
         reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
         CHECK(reason && strstr(reason, "unwritten") && strstr(reason, "DB_SHADER_CONTROL.Z_ORDER"));
@@ -1942,15 +1996,23 @@ TEST(orbis_graphics_exact_variants)
     const struct { unsigned word, flip; const char *stop; } resource_cases[] = {
         { 2, 1u << 31, NULL },
         { 2, 0, NULL },
-        { 2, 1u << 30, "unsupported texture RESOURCE_LEVEL or WORD5" },
-        { 5, 1, "unsupported texture RESOURCE_LEVEL or WORD5" },
-        { 3, 27u << 20, "unsupported texture RESOURCE_LEVEL or WORD5" },
+        { 2, 1u << 30, "unsupported texture WORD2 reserved" },
+        { 5, 1u << 0, "unsupported texture ARRAY_PITCH" },
+        { 5, 1u << 8, "unsupported texture MIN_LOD_WARN" },
+        { 5, 1u << 23, "unsupported texture CORNER_SAMPLES" },
+        { 5, 1u << 25, "unsupported texture LOD_HDW_CNT_EN" },
+        { 5, 1u << 26, "unsupported texture PRT_DEFAULT" },
+        { 5, 1u << 31, "unsupported texture BIG_PAGE" },
+        { 5, 1u << 24, "unsupported texture WORD5 reserved" },
+        { 3, 27u << 20, "unsupported texture RESOURCE_LEVEL" },
         { 3, 1u << 16, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP" },
     };
     for (unsigned i = 0; i < sizeof resource_cases / sizeof *resource_cases; i++) {
         uint32_t raw[8];
         memcpy(raw, texture, sizeof raw);
         raw[resource_cases[i].word] ^= resource_cases[i].flip;
+        if (resource_cases[i].word == 5)
+            raw[2] |= 1u << 31;
         CHECK(rl_orbis_write(base + 32, raw, sizeof raw));
         p->error[0] = p->detail[0] = 0;
         CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
@@ -1961,6 +2023,45 @@ TEST(orbis_graphics_exact_variants)
         if (!matched)
             fprintf(stderr, "inline RESOURCE_LEVEL case %u: %s\n", i, p->error);
         CHECK(matched);
+    }
+    const struct { unsigned word, flip; const char *stop; } sampler_cases[] = {
+        { 0, 1u << 9, "MAX_ANISO_RATIO" },
+        { 0, 1u << 12, "DEPTH_COMPARE_FUNC" },
+        { 0, 1u << 16, "ANISO_THRESHOLD" },
+        { 0, 1u << 19, "MC_COORD_TRUNC" },
+        { 0, 1u << 20, "FORCE_DEGAMMA" },
+        { 0, 1u << 21, "ANISO_BIAS" },
+        { 0, 1u << 27, "TRUNC_COORD" },
+        { 0, 1u << 28, "DISABLE_CUBE_WRAP" },
+        { 0, 1u << 29, "FILTER_MODE" },
+        { 0, 1u << 31, "SKIP_DEGAMMA" },
+        { 1, 1u << 0, "LOD MIN_LOD" },
+        { 1, 1u << 24, "PERF_MIP" },
+        { 1, 1u << 28, "PERF_Z" },
+        { 2, 1u << 0, "LOD_BIAS" },
+        { 2, 1u << 14, "LOD_BIAS_SEC" },
+        { 2, 1u << 21, "XY_MAG_FILTER" },
+        { 2, 1u << 23, "XY_MIN_FILTER" },
+        { 2, 1u << 24, "Z_FILTER" },
+        { 2, 1u << 28, "MIP_POINT_PRECLAMP" },
+        { 2, 1u << 29, "ANISO_OVERRIDE" },
+        { 2, 1u << 30, "BLEND_ZERO_PRT" },
+        { 2, 1u << 31, "WORD2 reserved" },
+        { 3, 1u << 0, "BORDER_COLOR_PTR" },
+        { 3, 1u << 12, "WORD3 reserved" },
+        { 2, 3u << 26, "MIP_FILTER" },
+        { 3, 3u << 30, "BORDER_COLOR_TYPE" },
+    };
+    CHECK(rl_orbis_write(base + 32, texture, sizeof texture));
+    for (unsigned i = 0; i < sizeof sampler_cases / sizeof *sampler_cases; i++) {
+        rl_orbis_indirect changed = inline_image;
+        changed.inline_sampler[sampler_cases[i].word] ^= sampler_cases[i].flip;
+        program.indirect = &changed;
+        p->error[0] = p->detail[0] = 0;
+        CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+        if (!strstr(p->error, sampler_cases[i].stop))
+            fprintf(stderr, "inline sampler %s: %s\n", sampler_cases[i].stop, p->error);
+        CHECK(strstr(p->error, sampler_cases[i].stop));
     }
     rl_orbis_pm4_free(p);
 }

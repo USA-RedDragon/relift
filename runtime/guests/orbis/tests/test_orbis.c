@@ -8340,7 +8340,7 @@ static void submit_graphics(enum graphics_feature feature)
                 sampler[word] ^= unsupported_aniso[i].flip;
                 memcpy(image + 0x6830, sampler, sizeof sampler);
                 CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
-                CHECK(strstr(out, "TRUNC_COORD, anisotropy or control"));
+                CHECK(strstr(out, "MAX_ANISO_RATIO"));
                 sampler[word] ^= unsupported_aniso[i].flip;
             }
             memcpy(image + 0x6830, sampler, sizeof sampler);
@@ -9229,7 +9229,7 @@ static void submit_graphics(enum graphics_feature feature)
             { 0xFFF000u, 0x06500000u, NULL },
             { 0xFFF000u, 0x07500000u, "FILTER" },
             { 0xFFF000u, 0x0E500000u, "FILTER" },
-            { 0x1FFF000u, 0x06500000u, "LOD" },
+            { 0x1FFF000u, 0x06500000u, "PERF_MIP" },
         };
         filtered[18] = 0x92;
         for (unsigned i = 0; i < sizeof one_level_2d / sizeof *one_level_2d; i++) {

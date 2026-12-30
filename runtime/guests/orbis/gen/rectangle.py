@@ -21,8 +21,23 @@ def compile_stage(source, output, dual=False):
         name = "dual_" + source.suffix[1:]
     with Path(str(source) + ".inc").open("w", encoding="ascii", newline="\n") as stream:
         print("static const uint32_t " + name + "[] = {", file=stream)
+        literals = [f"0x{w:08X}u" for w in words]
+        if name == "rect_geom":
+            inputs = set()
+            locations = {}
+            i = 5
+            while i < len(words):
+                size, opcode = divmod(words[i], 65536)
+                if opcode == 59 and words[i + 3] == 1:
+                    inputs.add(words[i + 2])
+                if opcode == 71 and words[i + 2] == 30:
+                    locations[words[i + 1]] = i + 3
+                i += size
+            index, = (locations[key] for key in inputs if key in locations)
+            assert words[index] == 0
+            literals[index] = "RECT_INPUT_LOCATION"
         for i in range(0, len(words), 8):
-            print("    " + ", ".join(f"0x{w:08X}u" for w in words[i:i + 8]) + ",", file=stream)
+            print("    " + ", ".join(literals[i:i + 8]) + ",", file=stream)
         print("};", file=stream)
 
 

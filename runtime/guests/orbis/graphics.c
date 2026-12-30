@@ -291,6 +291,47 @@ static uint32_t packed_control(const rl_orbis_graphics *v, unsigned i)
     return halves ? (1u << 19) | (halves << 24) : 0;
 }
 
+static bool rectangle_uv(const rl_orbis_graphics *ps, rl_orbis_primitive primitive)
+{
+    return primitive == RL_ORBIS_PRIM_RECTANGLES && ps->ps_input_addr == 2 && !ps->flat_params && !ps->packed_inputs &&
+           ps->pixel_load_count && (ps->requirements & RL_ORBIS_PS_ARITHMETIC) &&
+           (ps->requirements & RL_ORBIS_PS_DECLARED_PARAMS) == (1u << 19) && ps->param_channels[0] == 3 &&
+           !ps->param_channels[1] && !ps->param_channels[2] && !ps->param_channels[3];
+}
+
+static const char *input_zero_error(uint32_t control, bool flat)
+{
+    if (control & (1u << 5))
+        return "SPI_PS_INPUT_CNTL_0.DEFAULT_VAL";
+    if (control & 31u)
+        return "SPI_PS_INPUT_CNTL_0.OFFSET";
+    if (!!(control & (1u << 10)) != flat)
+        return "SPI_PS_INPUT_CNTL_0.FLAT_SHADE";
+    if (control & (1u << 11))
+        return "SPI_PS_INPUT_CNTL_0.ROTATE_PC_PTR";
+    if (control & (15u << 13))
+        return "SPI_PS_INPUT_CNTL_0.CYL_WRAP";
+    if (control & (1u << 17))
+        return "SPI_PS_INPUT_CNTL_0.PT_SPRITE_TEX";
+    if (control & (1u << 18))
+        return "SPI_PS_INPUT_CNTL_0.DUP";
+    if (control & (1u << 19))
+        return "SPI_PS_INPUT_CNTL_0.FP16_INTERP_MODE";
+    if (control & (1u << 20))
+        return "SPI_PS_INPUT_CNTL_0.USE_DEFAULT_ATTR1";
+    if (control & (3u << 21))
+        return "SPI_PS_INPUT_CNTL_0.DEFAULT_VAL_ATTR1";
+    if (control & (1u << 23))
+        return "SPI_PS_INPUT_CNTL_0.PT_SPRITE_TEX_ATTR1";
+    if (control & (1u << 24))
+        return "SPI_PS_INPUT_CNTL_0.ATTR0_VALID";
+    if (control & (1u << 25))
+        return "SPI_PS_INPUT_CNTL_0.ATTR1_VALID";
+    if (control & (3u << 8))
+        return "SPI_PS_INPUT_CNTL_0.DEFAULT_VAL";
+    return control & 0xFC0010C0u ? "SPI_PS_INPUT_CNTL_0.reserved" : NULL;
+}
+
 static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl_orbis_primitive primitive)
 {
     uint32_t flags = v->requirements;
@@ -314,7 +355,10 @@ static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl
         if (i == 1 && !(flags & RL_ORBIS_PS_PARAM1))
             continue;
         bool flat = (flags & RL_ORBIS_PS_FLAT_PARAM0) || (v->flat_params & (1u << i));
-        if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (flat ? 1024u : 0u) | packed_control(v, i)))
+        uint32_t control = rl_orbis_pm4_reg(p, 0xA191 + i);
+        if (!i && control == 1 && rectangle_uv(v, primitive))
+            continue;
+        if (control != (i | (flat ? 1024u : 0u) | packed_control(v, i)))
             return false;
     }
     return true;
@@ -655,7 +699,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
-        if (reg == 0xA191 && (pair->pixel->flat_params & 1))
+        if (reg == 0xA191 && ((pair->pixel->flat_params & 1) ||
+            ((pair->vertex->requirements & RL_ORBIS_GS_PARAM0) && rl_orbis_pm4_reg(p, reg))))
             continue;
         if (exact_discard && reg == 0xA200 && (fields[i].mask == 2 || fields[i].mask == 4))
             continue;
@@ -693,10 +738,11 @@ static bool parameter_channels(rl_orbis_graphics_pair *pair)
     bool live = false;
     for (unsigned i = 0; i < 32; i++) {
         uint32_t read = (pair->pixel->param_channels[i / 8] >> (4 * (i % 8))) & 15u;
-        uint32_t write = (pair->vertex->param_channels[i / 8] >> (4 * (i % 8))) & 15u;
+        unsigned source = i == 0 && pair->rectangle_offset_one ? 1 : i;
+        uint32_t write = (pair->vertex->param_channels[source / 8] >> (4 * (source % 8))) & 15u;
         if (read & ~write) {
             char field[64];
-            snprintf(field, sizeof field, "PARAM%u shader reads unexported components %#x", i, read & ~write);
+            snprintf(field, sizeof field, "PARAM%u shader reads unexported components %#x", source, read & ~write);
             issue(pair, field);
             return false;
         }
@@ -959,6 +1005,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             position_raster(p, pair, primitive);
         if (snapshot)
             ps = snapshot_requirements(program, p, pair, param);
+        pair->rectangle_offset_one = stage == 2 && param && ngg_params >= 2 && pair->pixel_snapshot_images &&
+                                     rectangle_uv(pair->pixel, primitive) && rl_orbis_pm4_reg(p, 0xA191) == 1;
         if ((ps & RL_ORBIS_PS_MULTIPLIER) && !(ps & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))) {
             if (ps != (RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW) ||
                 (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 || pair->pixel->color_format != 4 ||
@@ -1045,7 +1093,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 }
             }
             bool channels = !linked || stage != 2 || parameter_channels(pair);
-            if (channels && linked && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1))) {
+            if (channels && linked && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1) || pair->rectangle_offset_one)) {
                 const rl_orbis_graphics *v = pair->vertex;
                 if (!v->param_spv || v->param_spv_bytes < 20 || v->param_spv_bytes % 4 || v->param_spv[0] != 0x07230203) {
                     issue(pair, "missing NGG parameter module");
@@ -1256,8 +1304,9 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "PARAM0 requirements");
             if ((ps & RL_ORBIS_PS_PARAM0_ZW) && !(gs & RL_ORBIS_GS_PARAM0_ZW))
                 issue(pair, "PARAM0_ZW missing");
-            if (rl_orbis_pm4_reg(p, 0xA191) != (mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 1) ? 1u << 10 : 0))
-                issue(pair, "SPI_PS_INPUT_CNTL_0");
+            const char *input = input_zero_error(rl_orbis_pm4_reg(p, 0xA191), mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 1));
+            if (input && !(pair->rectangle_offset_one && pair->use_param_spv))
+                issue(pair, input);
             if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 2) ? 1025u : 1u))
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
