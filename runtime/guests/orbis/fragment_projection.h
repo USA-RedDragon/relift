@@ -17,7 +17,9 @@ typedef struct {
 } rl_fragment_span;
 
 /** @brief One disjoint VA region from the same locked snapshot. Split at any change of facts.
- * Supply positive evidence of direct ownership, host-page isolation and absence of observers.
+ * Supply positive evidence of direct ownership, host-page isolation and exclusion
+ * of registered VM observers. External tool and pending writer lifetimes need
+ * separate proof before using any projection to omit a read.
  * delta_view_size is the existing infallible memcpy extent from allocation offset zero, or zero.
  */
 typedef struct {

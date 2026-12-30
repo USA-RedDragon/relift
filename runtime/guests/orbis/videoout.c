@@ -4,6 +4,7 @@
 #include "hle_handlers.h"
 #include "orbis_int.h"
 #include "videoout.h"
+#include "videoout_ranges.h"
 
 #include <relift/frame.h>
 #include <relift/menu.h>
@@ -24,7 +25,7 @@
 #define VBLANK_NS_NUM UINT64_C(1001000000000)
 #define VBLANK_NS_DEN 60000u
 
-enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff, ATTR_BYTES = 80, DESC_BYTES = 32, MAX_BUFFERS = 16, MAX_FLIPS = 16 };
+enum { PRIMARY_HANDLE = 1, SYSTEM_USER = 0xff, ATTR_BYTES = 80, DESC_BYTES = 32, MAX_BUFFERS = RL_VIDEO_BUFFERS, MAX_FLIPS = RL_VIDEO_FLIPS };
 enum { TILE_WIDTH = 512, TILE_HEIGHT = 128, TILE_WORDS = TILE_WIDTH * TILE_HEIGHT };
 enum { VIDEO_FILTER = -13, FLIP_EVENT = 6, FLAG_CLEAR = 0x20, EVENT_BYTES = 32 };
 #define FLIP_IDENT ((uint64_t)FLIP_EVENT << 48 | (uint64_t)PRIMARY_HANDLE << 40)
@@ -249,6 +250,14 @@ static void *watch_presentation(void *arg)
     return NULL;
 }
 
+static void require_mirror(bool ok)
+{
+    if (!ok) {
+        pthread_mutex_unlock(&port_lock);
+        rl_orbis_stop("orbis-videoout", "cannot track display buffer lifetime");
+    }
+}
+
 static void *video_clock(void *unused)
 {
     (void)unused;
@@ -281,11 +290,14 @@ static void *video_clock(void *unused)
         uint64_t generation = port.generation;
         uint64_t next = rl_pacing_period_index_ns(now - port.opened_ns, VBLANK_NS_NUM, VBLANK_NS_DEN);
         input_frame += next - port.vblank;
-        video_flip flip = port.flips[port.flip_head];
+        uint32_t slot = port.flip_head;
+        video_flip flip = port.flips[slot];
         bool pending = port.flip_count != 0 && (!flip.rate || next - port.last_flip_vblank > flip.rate);
         video_buffer buffer = port.buffers[flip.index];
         const char *title = port.title;
         bool unavailable = false;
+        if (pending)
+            require_mirror(rl_orbis_video_begin(generation, slot, flip.index));
         if (pending && rl_window_backend_current()) {
             if (!attempted) {
                 attempted = true;
@@ -303,6 +315,8 @@ static void *video_clock(void *unused)
         if (!request_window_close(win) && pending)
             present_buffer(&buffer, title, &win);
         pthread_mutex_lock(&port_lock);
+        if (pending)
+            require_mirror(rl_orbis_video_end(generation, slot));
         watch.active = false;
         bool notify = false;
         if (port.open && port.generation == generation) {
@@ -354,6 +368,7 @@ void rl_orbis_videoout_reset(void)
     if (port.started)
         pthread_join(port.worker, NULL);
     pthread_mutex_lock(&port_lock);
+    require_mirror(rl_orbis_video_cancel(shutdown_generation));
     memset(&port, 0, sizeof port);
     port.generation = shutdown_generation;
     pthread_mutex_unlock(&port_lock);
@@ -366,7 +381,7 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
         rl_orbis_stop("orbis-videoout", "sceVideoOutOpen: unsupported user %#x, bus %#x, index %u or parameter %#" PRIx64,
                       user, bus, index, k->a[3]);
     pthread_mutex_lock(&port_lock);
-    if (port.open || port.shutdown) {
+    if (port.open || port.shutdown || port.generation == UINT64_MAX) {
         pthread_mutex_unlock(&port_lock);
         rl_orbis_stop("orbis-videoout", "sceVideoOutOpen: primary bus cannot be opened");
     }
@@ -401,6 +416,11 @@ uint64_t h_sceVideoOutClose(rl_orbis_call *k)
         rl_orbis_stop("orbis-videoout", "sceVideoOutClose: invalid handle %#x", (uint32_t)k->a[0]);
     }
     port.open = false;
+    if (!rl_orbis_video_cancel(port.generation)) {
+        pthread_mutex_unlock(&port_lock);
+        pthread_mutex_unlock(&subscription_lock);
+        rl_orbis_stop("orbis-videoout", "cannot cancel display buffer references");
+    }
     pthread_cond_broadcast(&port_change);
     pthread_mutex_unlock(&port_lock);
     clear_subscriptions();
@@ -498,6 +518,16 @@ uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k)
     return 0;
 }
 
+static void publish_set(uint32_t first, uint32_t count, const video_buffer *buffers)
+{
+    rl_video_range ranges[MAX_BUFFERS];
+    for (uint32_t i = 0; i < count; ++i)
+        ranges[i] = (rl_video_range){ buffers[i].addr, buffers[i].bytes };
+    require_mirror(rl_orbis_video_register(port.generation, first, count, ranges));
+    memcpy(port.buffers + first, buffers, count * sizeof buffers[0]);
+    port.registered = true;
+}
+
 static uint64_t register_set(uint64_t handle, uint32_t first, uint32_t count, const video_buffer *buffers, const char *name)
 {
     pthread_mutex_lock(&port_lock);
@@ -505,8 +535,7 @@ static uint64_t register_set(uint64_t handle, uint32_t first, uint32_t count, co
         pthread_mutex_unlock(&port_lock);
         rl_orbis_stop("orbis-videoout", "%s: closed port or already registered set", name);
     }
-    memcpy(port.buffers + first, buffers, count * sizeof buffers[0]);
-    port.registered = true;
+    publish_set(first, count, buffers);
     pthread_mutex_unlock(&port_lock);
     return 0;
 }
@@ -580,8 +609,7 @@ static uint64_t register_bgra_set(uint64_t handle, uint32_t set, uint32_t first,
         pthread_mutex_unlock(&port_lock);
         return 0x80290001u;
     }
-    memcpy(port.buffers + first, buffers, sizeof buffers);
-    port.registered = true;
+    publish_set(first, count, buffers);
     ++port.bgra_sets;
     pthread_mutex_unlock(&port_lock);
     return 0;
@@ -656,6 +684,7 @@ static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, boo
         return 0x80290012u;
     }
     uint32_t tail = (port.flip_head + port.flip_count) % MAX_FLIPS;
+    require_mirror(rl_orbis_video_enqueue(generation, tail, index));
     port.flips[tail] = (video_flip){ marker, index, port.flip_rate };
     ++port.flip_count;
     pthread_mutex_unlock(&port_lock);

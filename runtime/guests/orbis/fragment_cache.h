@@ -6,7 +6,8 @@
 /** @brief Collect both planes and their aliases with the Orbis VM lock held.
  * Rows include the entire effective host pages. Only [0, count) is valid;
  * failure always clears count. OK reports coverage, not read eligibility:
- * external observer exclusion remains unknown. No pointer escapes the walk.
+ * unobserved covers the VM's VideoOut registry, not transient external tools,
+ * pending writes or a future read. No pointer escapes the walk.
  */
 rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
                                                   size_t capacity, size_t *count);

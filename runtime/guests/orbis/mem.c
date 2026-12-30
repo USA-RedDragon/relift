@@ -15,6 +15,7 @@
 #include "pm4_shadow.h"
 #include "pm4_pair.h"
 #include "fragment_cache.h"
+#include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
 #include "capture.h"
@@ -214,6 +215,109 @@ static void fragment_write_locked(uint64_t addr, size_t bytes)
             return;
         }
     }
+}
+
+/** Pending references are one-based indices into immutable registrations of the
+ * same generation. A close cancels both atomically. Only the clock's copy can
+ * outlive the port; it must not alias a reused ring slot on reopen. */
+static struct {
+    uint64_t generation;
+    rl_video_range registered[RL_VIDEO_BUFFERS];
+    unsigned pending[RL_VIDEO_FLIPS];
+} video;
+static struct {
+    uint64_t generation;
+    unsigned slot;
+    rl_video_range range;
+} scanout;
+
+bool rl_orbis_video_register(uint64_t generation, unsigned first, unsigned count, const rl_video_range *ranges)
+{
+    if (!generation || !ranges || !count || first >= RL_VIDEO_BUFFERS || count > RL_VIDEO_BUFFERS - first)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    bool ok = !video.generation || video.generation == generation;
+    for (unsigned i = 0; ok && i < count; ++i) {
+        uint64_t addr = ranges[i].addr;
+        ok = !video.registered[first + i].bytes && addr && ranges[i].bytes &&
+             addr < g_vm.size && ranges[i].bytes <= g_vm.size - addr;
+    }
+    if (ok) {
+        video.generation = generation;
+        for (unsigned i = 0; i < count; ++i) {
+            fragment_write_locked(ranges[i].addr, ranges[i].bytes);
+            video.registered[first + i] = ranges[i];
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_orbis_video_enqueue(uint64_t generation, unsigned slot, unsigned index)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = generation && generation == video.generation && slot < RL_VIDEO_FLIPS &&
+              !video.pending[slot] && index < RL_VIDEO_BUFFERS && video.registered[index].bytes;
+    if (ok)
+        video.pending[slot] = index + 1;
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_orbis_video_begin(uint64_t generation, unsigned slot, unsigned index)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = !scanout.generation && generation && generation == video.generation && slot < RL_VIDEO_FLIPS &&
+              index < RL_VIDEO_BUFFERS && video.pending[slot] == index + 1;
+    if (ok) {
+        scanout.generation = generation;
+        scanout.slot = slot;
+        scanout.range = video.registered[index];
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_orbis_video_end(uint64_t generation, unsigned slot)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = generation && generation == scanout.generation && slot == scanout.slot;
+    if (ok) {
+        if (generation == video.generation)
+            video.pending[slot] = 0;
+        memset(&scanout, 0, sizeof scanout);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+bool rl_orbis_video_cancel(uint64_t generation)
+{
+    pthread_mutex_lock(&g_lock);
+    bool ok = !video.generation || generation == video.generation;
+    if (ok)
+        memset(&video, 0, sizeof video);
+    pthread_mutex_unlock(&g_lock);
+    return ok;
+}
+
+static bool video_overlap(rl_video_range r, uint64_t start, uint64_t end)
+{
+    return r.bytes && start < r.addr + r.bytes && r.addr < end;
+}
+
+bool rl_orbis_video_observed_locked(uint64_t addr, uint64_t bytes)
+{
+    if (!addr || !bytes || addr >= g_vm.size || bytes > g_vm.size - addr)
+        return true;
+    if (video_overlap(scanout.range, addr, addr + bytes))
+        return true;
+    if (video.generation) {
+        for (unsigned i = 0; i < RL_VIDEO_BUFFERS; ++i)
+            if (video_overlap(video.registered[i], addr, addr + bytes))
+                return true;
+    }
+    return false;
 }
 
 static void write_backstop_locked(uint64_t addr, size_t bytes)
@@ -2406,7 +2510,7 @@ rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, r
         rows[i] = (rl_fragment_region){
             .mapping = *r, .allocation_size = extent, .delta_view_size = resident ? extent : 0,
             .direct = true, .isolated = true,
-            .unobserved = false /** External observers have no common registration interlock. */
+            .unobserved = !rl_orbis_video_observed_locked(r->addr, r->size)
         };
     }
     free(runs);
@@ -2423,7 +2527,8 @@ static bool fragment_guards_clear_locked(void)
     for (unsigned k = 0; k < 2; ++k) {
         for (size_t i = 0; i < p->count[k]; ++i) {
             const rl_orbis_direct_run *r = &p->inverse[k][i];
-            if (rl_vm_query(&g_vm, r->addr).linked_exec || rl_cw_host_masked(&g_vm, r->addr, r->size) ||
+            if (rl_orbis_video_observed_locked(r->addr, r->size) ||
+                rl_vm_query(&g_vm, r->addr).linked_exec || rl_cw_host_masked(&g_vm, r->addr, r->size) ||
                 rl_cw_host_code_guarded(&g_vm, r->addr, r->size))
                 return false;
         }

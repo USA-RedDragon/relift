@@ -1,4 +1,5 @@
 #include "fragment_cache.h"
+#include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "runner.h"
 #include "surface_gfx10.h"
@@ -73,7 +74,7 @@ TEST(orbis_fragfacts_rows)
     CHECK_EQ(n, 3);
     for (size_t i = 0; i < n; ++i) {
         CHECK(rows[i].direct && rows[i].isolated);
-        CHECK(!rows[i].unobserved);
+        CHECK(rows[i].unobserved);
         CHECK_EQ(rows[i].allocation_size, 5 * PAGE);
         CHECK_EQ(rows[i].delta_view_size, 5 * PAGE);
         CHECK(rows[i].mapping.lifetime && rows[i].mapping.view);
@@ -82,10 +83,13 @@ TEST(orbis_fragfacts_rows)
     }
     rl_fragment_cache *cache = calloc(1, sizeof *cache);
     CHECK(cache);
+    /** Reproduce a checked address remapped before registration commits. */
+    rl_video_range last = { MIRROR + PAGE + 8191, 1 };
+    CHECK(rl_orbis_video_register(1, 0, 1, &last));
+    CHECK_EQ(snapshot(&small, rows, 5, &n), RL_FRAG_OK);
     CHECK_EQ(rl_fragment_rebuild(cache, &small, rows, n, 1, true), RL_FRAG_OBSERVER);
-    /** This isolated test process owns the only clients of the mappings. */
-    for (size_t i = 0; i < n; ++i)
-        rows[i].unobserved = true;
+    CHECK(rl_orbis_video_cancel(1));
+    CHECK_EQ(snapshot(&small, rows, 5, &n), RL_FRAG_OK);
     CHECK_EQ(rl_fragment_rebuild(cache, &small, rows, n, 1, true), RL_FRAG_OK);
     CHECK_EQ(cache->value.count[0], 2);
     CHECK_EQ(cache->value.count[1], 2);
@@ -109,6 +113,56 @@ TEST(orbis_fragfacts_rows)
     CHECK(rl_orbis_write(out, &va, sizeof va));
     CHECK_EQ(rl_orbis_reserve_range(out, PAGE, true, false, 0), 0);
     CHECK_EQ(snapshot(&small, rows, 5, &n), RL_FRAG_INCOMPLETE);
+}
+
+TEST(orbis_fragvideo_ranges)
+{
+    uint64_t out = init(5);
+    CHECK(out);
+    CHECK_EQ(attach(out, BASE, 0, 5, 0x30), 0);
+    CHECK_EQ(attach(out, MIRROR, 4, 1, 0x30), 0);
+    uint8_t before = 0, after = 1;
+    CHECK(!rl_orbis_draw_publish(BASE, &before, &after, 1, false));
+    uint64_t id = rl_orbis_fragment_arm(&small);
+    CHECK(id);
+    rl_video_range pair[] = { { BASE, 1 }, { UINT64_MAX - 2, 4 } };
+    CHECK(!rl_orbis_video_register(1, 0, 2, pair));
+    CHECK(!rl_orbis_video_register(1, 15, 2, pair));
+    CHECK(!rl_orbis_video_register(0, 0, 1, pair));
+    CHECK(rl_orbis_fragment_current(&small, id));
+    rl_video_range adjacent = { MIRROR + 8192, 1 };
+    CHECK(rl_orbis_video_register(1, 0, 1, &adjacent));
+    CHECK(rl_orbis_fragment_current(&small, id));
+    CHECK(!rl_orbis_video_register(1, 0, 1, pair));
+    CHECK(!rl_orbis_video_enqueue(1, 16, 0));
+    CHECK(!rl_orbis_video_enqueue(1, 0, 1));
+    CHECK(rl_orbis_video_enqueue(1, 0, 0));
+    CHECK(!rl_orbis_video_enqueue(1, 0, 0));
+    CHECK(!rl_orbis_video_begin(1, 1, 0));
+    CHECK(rl_orbis_video_begin(1, 0, 0));
+    CHECK(!rl_orbis_video_cancel(2));
+    CHECK(rl_orbis_video_cancel(1));
+    CHECK(!rl_orbis_video_end(2, 0));
+    CHECK(rl_orbis_video_end(1, 0));
+    const uint64_t addresses[] = { BASE, DCC - 1, DCC + 8191, MIRROR + 8191 };
+    for (unsigned i = 0; i < sizeof addresses / sizeof addresses[0]; ++i) {
+        rl_video_range byte = { addresses[i], 1 };
+        CHECK(rl_orbis_video_register(i + 2, 15, 1, &byte));
+        CHECK(rl_orbis_video_cancel(i + 2));
+        CHECK(!rl_orbis_fragment_current(&small, id));
+        CHECK(rl_orbis_video_register(i + 2, 15, 1, &byte));
+        CHECK(!rl_orbis_fragment_arm(&small));
+        if (i == 3) {
+            CHECK_EQ(rl_orbis_munmap(MIRROR, PAGE), 0);
+            CHECK(rl_orbis_fragment_arm(&small));
+            CHECK_EQ(attach(out, MIRROR, 4, 1, 0x30), 0);
+            CHECK(!rl_orbis_fragment_arm(&small));
+        }
+        CHECK(rl_orbis_video_cancel(i + 2));
+        CHECK(!rl_orbis_fragment_current(&small, id));
+        id = rl_orbis_fragment_arm(&small);
+        CHECK(id);
+    }
 }
 
 static bool imported(uint64_t addr, uint64_t size)
