@@ -296,6 +296,21 @@ mod tests {
     use crate::{Decode, Isa};
 
     #[test]
+    fn discard_snapshot_mask_waits_for_both_halves() {
+        use super::super::projected_proof::independent_of_loads;
+
+        let p = Isa::Ps5.decode_all(&[0x87ea0802, 0x87ea8080]).unwrap();
+        for r in 0..108 {
+            let pending = 1u128 << r;
+            assert_eq!(
+                independent_of_loads(&p[0], pending),
+                !matches!(r, 2 | 3 | 8 | 9 | 106 | 107)
+            );
+            assert_eq!(independent_of_loads(&p[1], pending), r < 106);
+        }
+    }
+
+    #[test]
     fn mask_memory_and_cross_lane_operations_end_vector_runs() {
         for (words, name) in [
             (&[0xbefe0480][..], "S_MOV_B64"),

@@ -1917,14 +1917,18 @@ fn discard_conditional_image_uses_matching_load_guard() {
     }
 }
 
-#[test]
-fn discard_snapshot_compare_after_color_load() {
-    let mut words = [
+fn discard_compare_words() -> [u32; 29] {
+    [
         0xf40c0200, 0xfa000000, 0xf40c0400, 0xfa000020, 0xf4080600, 0xfa000040, 0xbf8cc07f,
         0x7e000280, 0x7e020281, 0xf0000908, 0x00020800, 0xbf8c3f70, 0x7e0602ff, 0x3f000000,
         0x7e0802ff, 0x3e800000, 0x7e0a02ff, 0x3e800000, 0xf0bc0108, 0x00c40603, 0xbf8c3f70,
         0x7c2212f0, 0xbf880003, 0xf800180f, 0x09060608, 0xbf810000, 0xf8001890, 0, 0xbf810000,
-    ];
+    ]
+}
+
+#[test]
+fn discard_snapshot_compare_after_color_load() {
+    let mut words = discard_compare_words();
     let rows = discard_snapshot_catalog(&words).expect("snapshot depth compare after color");
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
     assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
@@ -2169,6 +2173,100 @@ fn discard_snapshot_sdwa_sub() {
         discard_snapshot_catalog(&words),
         "V_SUB_F32 (pixel discard snapshot scalar wait)",
     );
+}
+
+#[test]
+fn discard_snapshot_mask_chain() {
+    let mut chain = discard_compare_words().to_vec();
+    chain.splice(21..21, [0x7c0206f0, 0x87ea6a02, 0x02101100]);
+    chain.splice(
+        6..6,
+        [
+            0x7c0700f9, 0x86868280, 0x7c0d00f9, 0x86860080, 0x87ea6a02, 0x8782026a,
+        ],
+    );
+    let run = discard_snapshot_catalog;
+    let rows = run(&chain).expect("snapshot comparison mask chain across unrelated loads");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
+    if let Some(path) = std::env::var_os("RELIFT_MASK_CHAIN_FIXTURE") {
+        use std::fmt::Write;
+        let mut text = String::new();
+        for (suffix, data) in [("Code", chain.as_slice()), ("", spv.as_slice())] {
+            write!(
+                text,
+                "static const uint32_t DiscardSnapshotCompare{suffix}[] = {{"
+            )
+            .unwrap();
+            for value in data {
+                write!(text, "0x{value:08x},").unwrap();
+            }
+            text.push_str("};\n");
+        }
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    for (at, inst) in [
+        (10, 0x87ea6a00),
+        (10, 0x87ea6a03),
+        (10, 0x87ea6a10),
+        (10, 0x87906a02),
+        (11, 0x8782106a),
+        (11, 0x87fe026a),
+        (28, 0x87ea6a10),
+        (29, 0x7e10026a),
+    ] {
+        let mut bad = chain.clone();
+        bad[at] = inst;
+        assert!(run(&bad).is_err(), "{at} {inst:x}");
+    }
+    for op in [0xbe820300, 0xbe830300] {
+        let mut bad = chain.clone();
+        bad.insert(28, op);
+        let reason = run(&bad).err().unwrap();
+        assert!(reason.contains("not a lane mask"), "{reason}");
+    }
+    for (tail, reason) in [
+        (&[0xf4000701, 0xfa000000][..], "scalar S_LOAD_DWORD root"),
+        (&[0xf4000700, 0x04000000], "scalar S_LOAD_DWORD index"),
+        (&[0xbe840302], "unavailable scalar"),
+    ] {
+        let mut bad = chain.clone();
+        bad.splice(13..13, tail.iter().copied());
+        let error = run(&bad).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+    let mut descriptor = chain.clone();
+    descriptor.insert(15, 0x87880202);
+    let error = run(&descriptor).err().unwrap();
+    assert!(error.contains("unavailable scalar image"), "{error}");
+}
+
+#[test]
+fn discard_snapshot_mask_join() {
+    for before in [&[][..], &[0xbe860400], &[0x7c0700f9, 0x86868680]] {
+        let mut words = DISCARD_GUARDED_LOADS.to_vec();
+        words[2] = 0xbf840009;
+        words.splice(10..10, [0x7c0d00f9, 0x86868680, 0x87ea0606]);
+        words.splice(1..1, before.iter().copied());
+        let error = discard_guarded_catalog(&words).err().unwrap();
+        assert!(error.contains("not a lane mask"), "{error}");
+    }
+}
+
+#[test]
+fn discard_snapshot_mask_existing_forms() {
+    let rows = branch_catalog(&WAVE_BRANCH).unwrap();
+    let key = rows.entries.first_key_value().unwrap().0;
+    let fields = rows.pixel_snapshots[key]
+        .emit(&mut String::new(), 0)
+        .unwrap();
+    assert!(fields.contains(".pixel_predicate_count = 2"));
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.insert(2, 0x878a8080);
+    discard_snapshot_catalog(&words).unwrap();
+    words[2] = 0x87908080;
+    let error = discard_snapshot_catalog(&words).err().unwrap();
+    assert!(error.contains("pending overwrite"), "{error}");
 }
 
 #[test]

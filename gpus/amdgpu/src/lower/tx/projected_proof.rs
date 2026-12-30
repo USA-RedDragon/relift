@@ -94,8 +94,12 @@ pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
     if enc.contains("VINTRP") {
         return true;
     }
+    if i.name() == "S_AND_B64" {
+        return ["SSRC0", "SSRC1", "SDST"]
+            .into_iter()
+            .all(|f| i.field(f).is_some_and(|r| !overlaps(r as usize, 2)));
+    }
     if !(is_vector(i) && !cross_lane(i)
-        || i.name() == "S_AND_B64" && i.raw[0] & 0xffff == 0x8080
         || matches!(
             i.name(),
             "S_MOV_B32"

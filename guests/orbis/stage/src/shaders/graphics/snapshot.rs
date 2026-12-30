@@ -178,6 +178,7 @@ struct Source {
     site: usize,
     shift: u32,
     pending: bool,
+    lane_mask: bool,
     literal: Option<u32>,
     moved: Option<u32>,
 }
@@ -226,11 +227,11 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, false, None, false, None)
+    prove_impl(program, users, None, None, false, None)
 }
 
 pub(super) fn prove_constant_sampler(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, false, None, true, None)
+    prove_impl(program, users, None, None, true, None)
 }
 
 pub(super) fn prove_join(
@@ -238,12 +239,12 @@ pub(super) fn prove_join(
     users: u32,
     pair: &mut [u32; 2],
 ) -> Result<Plan, String> {
-    prove_impl(program, users, false, None, false, Some(pair))
+    prove_impl(program, users, None, None, false, Some(pair))
 }
 
 pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
     if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
-        return prove_impl(&program[..g.exit], users, true, Some(&g), false, None);
+        return prove_impl(&program[..g.exit], users, Some(wide), Some(&g), false, None);
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
@@ -255,17 +256,18 @@ pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<
     {
         return Err("pixel discard branch-dependent snapshot read".into());
     }
-    prove_impl(&program[..end], users, true, None, false, None)
+    prove_impl(&program[..end], users, Some(wide), None, false, None)
 }
 
 fn prove_impl(
     program: &[Inst],
     users: u32,
-    discard: bool,
+    discard_wave64: Option<bool>,
     region: Option<&DiscardSnapshotGuard>,
     level_zero: bool,
     mut join_pair: Option<&mut [u32; 2]>,
 ) -> Result<Plan, String> {
+    let discard = discard_wave64.is_some();
     if users > 32 {
         return Err("pixel snapshot user count".into());
     }
@@ -517,6 +519,28 @@ fn prove_impl(
                 state.write(dst, 2)?.fill(Source::default());
                 condition = None;
             }
+            "S_AND_B64" if discard_wave64 == Some(true) => {
+                for (reg, role) in [(a, "left"), (b, "right")] {
+                    if reg > 106 || !reg.is_multiple_of(2) {
+                        return Err(format!("pixel snapshot AND {role} mask pair"));
+                    }
+                    let pair = &state.0[reg as usize..reg as usize + 2];
+                    if pair.iter().any(|v| v.pending) {
+                        return Err(format!("pixel snapshot AND {role} mask pending load"));
+                    }
+                    if !pair.iter().all(|v| v.lane_mask) {
+                        return Err(format!("pixel snapshot AND {role} not a lane mask"));
+                    }
+                }
+                if dst > 106 || !dst.is_multiple_of(2) {
+                    return Err("pixel snapshot AND mask destination".into());
+                }
+                state.write(dst, 2)?.fill(Source {
+                    lane_mask: true,
+                    ..Source::default()
+                });
+                condition = None;
+            }
             "S_OR_B32" if discard && b == 128 && dst % 4 == 3 => {
                 let literal = if a == 255 && i.words() == 2 {
                     Some(z)
@@ -612,6 +636,7 @@ fn prove_impl(
                         site: k + 1,
                         shift: 0,
                         pending: true,
+                        lane_mask: false,
                         literal: None,
                         moved: None,
                     };
@@ -702,7 +727,10 @@ fn prove_impl(
                 if !dst.is_multiple_of(2) {
                     return Err("pixel snapshot mask alignment".into());
                 }
-                state.write(dst, 2)?.fill(Source::default());
+                state.write(dst, 2)?.fill(Source {
+                    lane_mask: discard_wave64 == Some(true),
+                    ..Source::default()
+                });
             }
             n if n.starts_with("V_")
                 && i.op()
