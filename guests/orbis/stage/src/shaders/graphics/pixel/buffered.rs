@@ -1,5 +1,19 @@
 use super::{Inst, State, Value};
 
+pub(crate) fn scalar_only(p: &[Inst]) -> bool {
+    p.iter().all(|i| {
+        let name = i.name();
+        matches!(
+            name,
+            "S_INST_PREFETCH" | "S_NOP" | "S_MOV_B32" | "S_WAITCNT"
+        ) || matches!(name, "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4")
+            || matches!(name, "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
+            || matches!(name, "V_MUL_F32" | "V_MAC_F32" | "V_SUB_F32" | "V_RCP_F32")
+            || matches!(name, "V_MAD_F32" | "V_MADAK_F32" | "V_CVT_PKRTZ_F16_F32")
+            || matches!(name, "EXP" | "S_ENDPGM")
+    })
+}
+
 pub(crate) fn prove(
     p: &[Inst],
     users: u32,
@@ -10,6 +24,7 @@ pub(crate) fn prove(
     mut inline: Option<&mut Vec<[u32; 4]>>,
 ) -> Result<[u32; 4], String> {
     let array_fetch = inputs == 0x302 && colour == 4;
+    let scalar_only = inputs == 2 && declared == 2 && colour == 4 && scalar_only(p);
     let mut constants = [None; 108];
     let mut state = State {
         values: [Value::Undefined; 256],
@@ -25,7 +40,7 @@ pub(crate) fn prove(
     }
     let mut saved = None;
     let mut whole = false;
-    let mut restored = level_zero;
+    let mut restored = level_zero || scalar_only;
     let mut channels = [0; 4];
     let mut vcc = false;
     let mut pending = 0u128;
@@ -61,7 +76,7 @@ pub(crate) fn prove(
             "S_ENDPGM"
                 if k + 1 == p.len()
                     && state.exported
-                    && samples > 0
+                    && (samples > 0 || scalar_only)
                     && vm.is_empty()
                     && pending == 0 =>
             {
@@ -194,7 +209,7 @@ pub(crate) fn prove(
                 state.half_pair(i, declared)?;
                 super::super::record_channels(&mut channels, z & 63, 1 << (z >> 6 & 3));
             }
-            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if whole || level_zero => {
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if whole || level_zero || scalar_only => {
                 state.interpolate_params(i, true, (4 * declared) as u8)?;
                 let attr = (w >> 10) & 63;
                 super::super::record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
@@ -251,7 +266,9 @@ pub(crate) fn prove(
                 let dest = (w >> 17) & 255;
                 if w & 256 != 0 {
                     state.require(source)?;
-                } else if level_zero && source == 255 || !state.vector_scalar(source, false) {
+                } else if (level_zero || scalar_only) && source == 255
+                    || !state.vector_scalar(source, false)
+                {
                     return Err("buffered scalar not ready".into());
                 }
                 state.require((w >> 9) & 255)?;

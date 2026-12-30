@@ -23,6 +23,42 @@ fn packed_center_mrt() {
     }
 }
 #[test]
+fn arithmetic_snapshot_two_center_inputs() {
+    let mut words = [
+        &PACKED[..2],
+        &[0xf4040100, 0xfa000008, 0xbf8cc07f, 0xf4080002, 0xfa000010],
+        &PACKED[2..6],
+        &[0xc8100400, 0xc8110401, 0xc8140500, 0xc8150501],
+        &[0xbf8cc07f, 0x10040400, 0x10060601, 0x10080802, 0x100a0a03],
+        &PACKED[10..],
+    ]
+    .concat();
+    let launch = |words: &[u32]| super::catalog_inputs(words, 4, [2, 2, 4, 0xc0000, 0, 2]);
+    let c = launch(&words).expect("two center inputs and waited scalar factors");
+    let (key, _) = c.entries.first_key_value().unwrap();
+    assert!(key.multiplier.is_none());
+    assert_eq!(c.arithmetic_channels[&key.code], [0x33, 0, 0, 0]);
+    assert_eq!(c.pixel_snapshots[key].word_count(), 6);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    assert!(text.contains(".pixel_load_count = 2"));
+    assert!(text.contains(".param_channels = { 51u"));
+    assert!(c.emit_indirect(&mut text).unwrap().is_empty());
+    println!("SCALAR_BEGIN\n{text}SCALAR_END");
+    for (at, replacement) in [
+        (4, 0xbf800000),
+        (15, 0xbf800000),
+        (11, 0xc8100800),
+        (16, 0x1004040a),
+        (22, 0xf800180f),
+    ] {
+        let original = std::mem::replace(&mut words[at], replacement);
+        assert!(launch(&words).is_err(), "invalid word {at}");
+        words[at] = original;
+    }
+}
+
+#[test]
 fn chained_multiplier() {
     let words = [
         &PACKED[..2],

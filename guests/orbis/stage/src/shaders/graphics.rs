@@ -1469,6 +1469,13 @@ impl Catalog {
                 op.name()
             ));
         }
+        let scalar_only = inputs == 2
+            && ena == inputs
+            && colour == 4
+            && declared == 2
+            && (2..=32).contains(&users)
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX2")
+            && pixel::buffered::scalar_only(&program);
         let shifted_mrt = shifted
             && !level_zero
             && matches!(
@@ -1481,12 +1488,13 @@ impl Catalog {
             && !flat
             && !quad_join
             && !discard
-            && (sample.is_some() || level_zero)
+            && (sample.is_some() || level_zero || scalar_only)
             && (colour == 4 && (inputs == 2 || array_fetch) || shifted_mrt)
             && mode == 0xc0000
             && wave == 64
             && ctx[&0x1b8] & !(1 << 24) == 0
             && (level_zero
+                || scalar_only
                 || (array_fetch || shifted || buffered)
                     && program.iter().any(|i| i.name() == "S_WQM_B64"))
         {
@@ -1525,11 +1533,14 @@ impl Catalog {
             if constant_sampler && plan.inline.len() != plan.samples.len() {
                 return Err("level-zero sampler count".into());
             }
-            let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
+            let mut requirements = 8192 | 256;
+            if !scalar_only {
+                requirements |= (1 << 31) | 1024 | 16 | 2;
+            }
             if shifted_mrt {
                 requirements |= 512;
             }
-            if shifted || level_zero || array_fetch {
+            if shifted || level_zero || array_fetch || scalar_only {
                 requirements |= (1 << 30) | (declared << 19);
                 requirements |= dense_parameters(&channels, declared)
                     .ok_or("shifted sampler sparse parameters")?;
@@ -1542,7 +1553,7 @@ impl Catalog {
             o.ieee = false;
             o.dx10_clamp = clamp;
             o.color_format = colour;
-            o.combined_sampler = true;
+            o.combined_sampler = !scalar_only;
             let body;
             let instructions = if constant_sampler {
                 body = program

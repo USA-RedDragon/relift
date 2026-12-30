@@ -936,7 +936,9 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
                        samples[1].dimension == 1 && samples[1].inline_sampler[0] != UINT32_MAX &&
                        !samples[0].constant_sampler && !samples[1].constant_sampler &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
-        if (!count || count > 8 || !images || discard || !param || !ps->pixel_load_count || !ps->pixel_loads ||
+        bool scalar_only = !images && count == 2 && ps->ps_input_addr == 2 && ps->color_format == 4 &&
+                           rl_orbis_pm4_reg(p, 0xA1B3) == 2 && !ps->packed_inputs && !ps->flat_params;
+        if (!count || count > 8 || (!images && !scalar_only) || discard || !param || !ps->pixel_load_count || !ps->pixel_loads ||
             ps->wave_size != 64 || (!layered && !shifted_mrt && ps->ps_input_addr != 2) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
             (count < 8 && (channels >> (4 * count)))) {
             issue(pair, "shifted sampler launch");
