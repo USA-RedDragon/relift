@@ -1572,10 +1572,14 @@ impl Run<'_> {
         }
     }
 
-    fn mapped_table_copy(&mut self, site: Loc, callee: Loc, st: &State) {
+    fn bounded_table_copy(&mut self, site: Loc, callee: Loc, st: &State) -> bool {
         let img = self.env.image;
-        let Some(dst) = st.reg(0).k32().filter(|&a| img.is_copyable_image(a)) else {
-            return;
+        let Some(dst) = st
+            .reg(0)
+            .k32()
+            .filter(|&a| img.is_ram(a) || img.is_copyable_image(a))
+        else {
+            return false;
         };
         let (
             Abs::Tab(src),
@@ -1586,13 +1590,13 @@ impl Run<'_> {
             },
         ) = (st.reg(1), st.reg(2))
         else {
-            return;
+            return false;
         };
         let Some(key) = src.key.filter(|_| start == src && end != src.base) else {
-            return;
+            return false;
         };
         if self.probe.is_some() || !img.in_image(src.base) || !img.in_image(end) {
-            return;
+            return false;
         }
         let length = st.reg(2);
         let mut check = site;
@@ -1605,7 +1609,7 @@ impl Run<'_> {
             Some((check, reg))
         });
         let Some((check, reg)) = guard else {
-            return;
+            return false;
         };
         let len = src
             .n
@@ -1634,9 +1638,13 @@ impl Run<'_> {
             let addr = ptr & !1;
             let thumb = ptr & 1 != 0;
             if (!thumb && addr % 4 != 0)
-                || !dst
-                    .checked_add(n - 1)
-                    .is_some_and(|last| img.is_copyable_image(last))
+                || !dst.checked_add(n - 1).is_some_and(|last| {
+                    if img.is_ram(dst) {
+                        img.is_ram(last)
+                    } else {
+                        img.is_copyable_image(last)
+                    }
+                })
             {
                 continue;
             }
@@ -1671,6 +1679,7 @@ impl Run<'_> {
                 bytes: Arc::from(bytes),
             });
         }
+        true
     }
 
     /// A jump from the image at `site` into RAM that copies already hold:
@@ -1780,9 +1789,8 @@ impl Run<'_> {
             self.out.edge_psr.push(st.psr());
             let ran = self.constant_call(site, callee, st);
             let cs = self.env.summary(callee);
-            if cs.writes {
+            if cs.writes && !self.bounded_table_copy(site, callee, st) {
                 self.table_copy(site, st);
-                self.mapped_table_copy(site, callee, st);
             }
             self.out.writes |= cs.writes;
             let addr = |a: Abs| {
@@ -2559,6 +2567,10 @@ impl Run<'_> {
         let (enc, _) = &*self.lift(l, w).ok()?;
         match enc {
             Encoding::CMP_i_T1 => Some((((w >> 8) & 7) as u8, w & 0xFF)),
+            Encoding::CMP_r_T1 => Some((
+                (w & 7) as u8,
+                self.merged.get(&l)?.reg(((w >> 3) & 7) as u8).k32()?,
+            )),
             Encoding::CMP_i_T2 => {
                 let imm12 = (w >> 10 & 1) << 11 | (w >> 28 & 7) << 8 | (w >> 16 & 0xFF);
                 Some(((w & 0xF) as u8, thumb_expand_imm(imm12)?))

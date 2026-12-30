@@ -515,7 +515,6 @@ pub(crate) fn eval(
     mut scratch: Option<&mut Scratch>,
 ) -> Out {
     let tag_load = scratch.is_none()
-        && image.copyable_code.is_some()
         && loc.copy.is_none()
         && b.insts
             .iter()
