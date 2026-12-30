@@ -158,7 +158,7 @@ pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
 pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.name() == "IMAGE_SAMPLE_LZ"
-        && matches!(i.raw[0] & !0xf00, 0xf09c0008 | 0xf09c0028)
+        && matches!(i.raw[0] & !0xf00, 0xf09c0008 | 0xf09c000a | 0xf09c0028)
         && i.raw[0] & 0xf00 != 0
         && i.raw[1] >> 30 == 0
 }
@@ -607,7 +607,9 @@ impl<'a> Plan<'a> {
                         return unsupported(i, "pixel discard level-zero sample operands");
                     }
                     let addr = (i.raw[1] & 255) as usize;
-                    let coords = addr..addr + if sample_lz_array(i) { 3 } else { 2 };
+                    let y = i.field("VADDRA").map_or(addr + 1, |reg| reg as usize);
+                    let coords = [addr, y, addr + 2];
+                    let coords = &coords[..if sample_lz_array(i) { 3 } else { 2 }];
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
                     if !options.combined_sampler
@@ -616,19 +618,19 @@ impl<'a> Plan<'a> {
                         || !explicit_zero && i.raw[0] & !0xf01 != 0xf0800008
                         || count == 0
                         || dst + count > 256
-                        || coords.end > defined.len()
+                        || coords.iter().any(|&reg| reg >= defined.len())
                         || self.body.get(k + 1).is_none_or(|i| i.raw[0] != 0xbf8c3f70)
                     {
                         return unsupported(i, "pixel discard direct sampler, coordinates or wait");
                     }
-                    let stale = helper_stale[coords.clone()].iter().any(|&stale| stale);
+                    let stale = coords.iter().any(|&reg| helper_stale[reg]);
                     if !explicit_zero && stale {
                         return unsupported(
                             i,
                             "pixel discard derivative uses a masked coordinate write",
                         );
                     }
-                    if !defined[coords].iter().all(|&live| live) {
+                    if coords.iter().any(|&reg| !defined[reg]) {
                         return unsupported(i, "pixel discard uninitialized VGPR coordinates");
                     }
                     defined[dst..dst + count].fill(true);

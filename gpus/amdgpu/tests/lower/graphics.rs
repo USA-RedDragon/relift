@@ -340,6 +340,79 @@ fn ps5_discard_sample_lz_compact_array_uses_three_coordinates() {
 }
 
 #[test]
+fn ps5_discard_sample_lz_reads_nonconsecutive_2d_coordinates() {
+    use relift_gpu_nv::spirv::op;
+
+    for mask in [1, 7] {
+        let spv = ps5_discard_sample_lz(
+            &[0xf09c000a | mask << 8, 0x004008ff, 7],
+            vop1(1, 255, 240),
+            sopp(12, 0x3f70),
+            &[
+                vop1(1, 7, 241),
+                vop1(1, 9, 128),
+                vop1(1, 10, 128),
+                vop1(1, 11, 242),
+            ],
+        )
+        .expect("2D level-zero sample reads Y from VADDRA, not VADDR + 1");
+        spirv_val(&spv);
+        assert!(spv[5..].contains(&(0x0007_0000 | u32::from(op::IMAGE_SAMPLE_EXPLICIT_LOD))));
+        assert!(spv[5..].contains(&(0x0001_0000 | u32::from(op::KILL))));
+    }
+}
+
+#[test]
+fn ps5_discard_sample_lz_refuses_unproved_nonconsecutive_2d_operands() {
+    let word = 0xf09c070a;
+    let descriptor = 0x00400800;
+    let prefix = [vop1(1, 1, 241), vop1(1, 7, 242)];
+    for (words, source, wait, reason) in [
+        (
+            [word, descriptor, 7],
+            &prefix[..1],
+            0x3f70,
+            "uninitialized VGPR coordinates",
+        ),
+        ([word, descriptor, 7], &prefix[..], 0, "coordinates or wait"),
+        (
+            [word, descriptor | 1 << 16, 7],
+            &prefix[..],
+            0x3f70,
+            "direct sampler",
+        ),
+        (
+            [word | 1 << 12, descriptor, 7],
+            &prefix[..],
+            0x3f70,
+            "level-zero sample operands",
+        ),
+        (
+            [word, descriptor | 1 << 30, 7],
+            &prefix[..],
+            0x3f70,
+            "level-zero sample operands",
+        ),
+        (
+            [word & !0xf00, descriptor, 7],
+            &prefix[..],
+            0x3f70,
+            "level-zero sample operands",
+        ),
+        (
+            [word ^ 0x18, descriptor, 7],
+            &prefix[..],
+            0x3f70,
+            "level-zero sample operands",
+        ),
+    ] {
+        let err =
+            ps5_discard_sample_lz(&words, vop1(1, 0, 240), sopp(12, wait), source).unwrap_err();
+        assert!(err.to_string().contains(reason), "{words:x?}: {err}");
+    }
+}
+
+#[test]
 fn ps5_discard_sample_lz_refuses_unproved_array_operands() {
     let valid = [0xf09c0128, 0x00400800];
     let coordinates = [vop1(1, 1, 241), vop1(1, 2, 242)];
