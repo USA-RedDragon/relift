@@ -392,6 +392,8 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
     if (a->raw_quads != b->raw_quads || a->raw_pair != b->raw_pair || a->raw_base_lshift != b->raw_base_lshift ||
         a->raw_size_word != b->raw_size_word || a->raw_size_rshift != b->raw_size_rshift || a->raw_size_lshift != b->raw_size_lshift)
         issue(pair, "raw window");
+    if (memcmp(a->ngg_wide, b->ngg_wide, sizeof a->ngg_wide))
+        issue(pair, "NGG X8");
     if (a->formatted_fetch != b->formatted_fetch || a->tables != b->tables)
         issue(pair, "formatted_fetch/tables");
     if (a->pixel_load_count != b->pixel_load_count || a->pixel_loads != b->pixel_loads ||
@@ -990,7 +992,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
         if (pair->pixel->pixel_store) {
             const rl_orbis_graphics *v = pair->pixel;
-            if (snapshot || param || pair->vertex->raw_quads || pair->vertex->raw_pair || pair->vertex->tables ||
+            if (snapshot || param || pair->vertex->raw_quads || pair->vertex->raw_pair || pair->vertex->ngg_wide[0] || pair->vertex->tables ||
                 (stage == 3 && (pair->vertex->requirements & RL_ORBIS_VS_IMAGE)) ||
                 ps != RL_ORBIS_PS_POSITION_XY || v->ps_input_addr != 0x302 || v->wave_size != 64 ||
                 (v->color_format && v->color_format != 4) || v->rsrc1_mode != 0xC0000 ||

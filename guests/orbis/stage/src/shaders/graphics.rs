@@ -811,7 +811,15 @@ impl Catalog {
             }
             let rsq = normalized.iter().any(|i| i.name() == "V_RSQ_F32");
             options.wave64 = rsq;
-            if packed.is_some() || rsq {
+            let wide = packed.is_none()
+                && normalized.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+                && normalized
+                    .iter()
+                    .any(|i| i.name() == "S_BUFFER_LOAD_DWORDX4");
+            if wide && rsrc2 & 0xf004_ffc0 != 0 {
+                return Err("NGG X8 shared VGPR, off-chip LDS, trap or exception".into());
+            }
+            if packed.is_some() || rsq || wide {
                 options.float_mode = (mode >> 12) as u8;
                 if !global {
                     options.ieee = mode & (1 << 23) != 0;
@@ -2291,6 +2299,10 @@ impl Catalog {
                     write!(raw, " {{ {pair}, {base}, {word}, {right}, {left} }},")?;
                 }
                 raw.push_str(" }");
+            }
+            if let Some(w) = key.raw.filter(|w| w.wide[0] != 0) {
+                let values = w.wide.map(|v| v.to_string()).join(", ");
+                write!(raw, ", .ngg_wide = {{ {values} }}")?;
             }
             let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
             if key.stage == 1

@@ -714,7 +714,7 @@ impl Tx {
             }
             "V_RCP_IFLAG_F32"
                 if i.isa == crate::Isa::Ps5
-                    && (self.kat || self.waves.is_some())
+                    && (self.kat || self.waves.is_some() || self.wide_snapshot.is_some())
                     && self.flush
                     && !self.ieee
                     && Self::dword_input(i) =>
@@ -723,7 +723,11 @@ impl Tx {
             }
             "V_RCP_F32"
                 if i.isa == crate::Isa::Ps5
-                    && (self.kat || self.waves.is_some() || self.quad || self.snapshot_rcp) =>
+                    && (self.kat
+                        || self.waves.is_some()
+                        || self.quad
+                        || self.snapshot_rcp
+                        || self.wide_snapshot.is_some()) =>
             {
                 self.ps5_rcp(a)
             }
@@ -1024,7 +1028,10 @@ impl Tx {
     /// V_READFIRSTLANE_B32, V_READLANE_B32 and V_WRITELANE_B32, which run
     /// once for the wave.
     fn lane_access(&mut self, i: &Inst) -> Res<()> {
-        if !self.kat && self.waves.is_none() {
+        if !self.kat
+            && self.waves.is_none()
+            && !(self.wide_snapshot.is_some() && i.name() == "V_READFIRSTLANE_B32")
+        {
             return unsupported(i, "another lane's register in the graphics form");
         }
         let name = i.name();
@@ -1716,7 +1723,7 @@ impl Tx {
             && (super::ps5_pixel_sdwa_clamp(i)
                 || self.projected_masks && self.planes && super::tx::discard::lod_sub(i));
         let sdwa_double = i.isa == crate::Isa::Ps5
-            && self.stage == super::Stage::Compute
+            && (self.stage == super::Stage::Compute || self.wide_snapshot.is_some())
             && self.flush
             && !self.ieee
             && !self.output_denorm

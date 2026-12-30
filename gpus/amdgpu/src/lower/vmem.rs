@@ -635,7 +635,7 @@ impl Tx {
             kind(i, "BUFFER_")?
         };
         let b = self.buffer(i)?;
-        let bad = if self.live_view {
+        let bad = if self.live_view || self.wide_snapshot.is_some() {
             b.bad
         } else {
             let not_raw = self.testk(op::I_NOT_EQUAL, b.oob, 3);
@@ -661,6 +661,12 @@ impl Tx {
             let valid = move |t: &mut Tx, c: u32| {
                 let end = t.opk64(op::I_ADD, checked, u64::from(4 * c) + size);
                 let inside = t.test(op::U_LESS_THAN_EQUAL, end, limit);
+                if t.wide_snapshot.is_some() {
+                    let in_index = t.test(op::U_LESS_THAN, idx, limit);
+                    let raw = t.testk(op::I_EQUAL, b.oob, 3);
+                    let valid = t.sel_b(raw, inside, in_index);
+                    return t.and_b(valid, good);
+                }
                 if t.live_view {
                     let at = t.opk64(op::I_ADD, off, u64::from(4 * c));
                     let in_stride = t.test(op::U_LESS_THAN, at, st);

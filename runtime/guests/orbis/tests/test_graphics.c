@@ -172,6 +172,134 @@ TEST(orbis_graphics_constructed_windows)
     rl_orbis_pm4_free(p);
 }
 
+static bool read_wide(uint64_t address, void *out, size_t size)
+{
+    calls++;
+    if (calls == fail_call)
+        return false;
+    if (address == DESC + 32 && size == 32)
+        memcpy(out, slots, size);
+    else if (address == ATTR + 8 && size == 8)
+        memcpy(out, (uint32_t[]){ ATTR + 32, 0 }, 8);
+    else if (address == DESC + 80 && size == 16)
+        memcpy(out, (uint32_t[]){ 1, 2, 3, 4 }, 16);
+    else if (address == ATTR + 36 && size == 4)
+        memcpy(out, (uint32_t[]){ 77 }, 4);
+    else
+        return false;
+    return true;
+}
+
+TEST(orbis_graphics_ngg_wide)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(ATTR, RL_ORBIS_PAGE * 2, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_wide;
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3 };
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_graphics s = { .stage = 2, .user_sgprs = 4, .requirements = RL_ORBIS_GS_RAW_BUFFER,
+                            .ngg_wide = { 1, 32, 3, 8, 16, 4, 4 } };
+    fail_call = 0;
+    for (unsigned pass = 0; pass < 19; pass++) {
+        uint32_t abi[36] = { DESC, 0, ATTR, 0 }, bytes = 0;
+        memcpy(slots[0], (uint32_t[]){ 0x800000, 8 << 16, 3, 0x11014FAC }, 16);
+        memcpy(slots[1], (uint32_t[]){ DESC + 64, 0, 32, 0x30014FAC }, 16);
+        p->error[0] = 0;
+        calls = 0;
+        if (pass == 1)
+            p->ordered_memory = true;
+        if (pass == 2)
+            for (unsigned i = 0; i < 4; i++)
+                set(p, 0x2C8C + i, abi[i]);
+        if (pass == 3)
+            slots[1][2]--;
+        if (pass == 4)
+            slots[0][1] = 4 << 16;
+        if (pass == 5)
+            slots[0][3] = 0x21014FAC;
+        if (pass == 6)
+            slots[0][3] = 0x31014FAC;
+        if (pass == 7)
+            slots[1][1] = 0x80000000;
+        if (pass == 8)
+            slots[0][3] = 0x01014FAC;
+        if (pass == 9)
+            slots[0][2] = UINT32_MAX;
+        if (pass == 10)
+            slots[0][0] = 0x800004;
+        if (pass == 11) {
+            slots[0][1] = 0;
+            slots[0][2] = 24;
+            slots[0][3] = 0x31014FAC;
+        }
+        if (pass == 12)
+            slots[1][3] = 0x11014FAC;
+        d.instances = pass == 13 ? 2 : 1;
+        if (pass == 14)
+            slots[0][2] = 0;
+        if (pass == 15) {
+            slots[0][0] = 0xFFFFFFF8;
+            slots[0][1] |= 0xFFFF;
+        }
+        if (pass == 16)
+            slots[1][1] = 4u << 16;
+        if (pass == 17 || pass == 18) {
+            s.user_sgprs = pass;
+            for (unsigned i = 4; i < pass; i++)
+                set(p, 0x2C8C + i, 0);
+        }
+        bool ok = rl_orbis_draw_window(p, &k, &d, &s, abi, &bytes);
+        if (pass == 2 || pass == 8 || pass == 10 || pass == 11 || pass == 17) {
+            CHECK(ok);
+            CHECK_EQ(calls, 4);
+            CHECK_EQ(bytes, 24);
+            CHECK_EQ(abi[34], slots[0][0]);
+            CHECK_EQ(abi[s.user_sgprs], slots[0][0]);
+            CHECK_EQ(abi[s.user_sgprs + 14], 77);
+        } else {
+            CHECK(!ok && p->error[0]);
+            CHECK_EQ(calls, (pass < 2 || pass == 13 || pass == 18) ? 0 : 1);
+            CHECK_EQ(bytes, 0);
+            CHECK_EQ(abi[4], 0);
+        }
+    }
+    s.user_sgprs = 4;
+    static const unsigned locations[] = { DESC + 32, ATTR + 8, DESC + 80, ATTR + 36, 0x800000 };
+    for (unsigned i = 0; i < 5; i++) {
+        for (unsigned depth = 0; depth < 2; depth++) {
+            uint32_t abi[36] = { DESC, 0, ATTR, 0 }, bytes = 0;
+            d.depth.test = depth != 0;
+            rl_orbis_attachment target = { .address = locations[i], .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
+            d.depth.image = target;
+            d.color[0].image = target;
+            if (depth)
+                d.color[0].image.bytes_per_pixel = 0;
+            calls = 0;
+            p->error[0] = 0;
+            CHECK(!rl_orbis_draw_window(p, &k, &d, &s, abi, &bytes));
+            CHECK(strstr(p->error, depth ? "overlaps depth" : "overlaps color"));
+            CHECK_EQ(calls, i == 4 ? 1 : i);
+            CHECK_EQ(bytes, 0);
+            CHECK_EQ(abi[4], 0);
+        }
+    }
+    d.depth.test = false;
+    for (fail_call = 1; fail_call <= 4; fail_call++) {
+        uint32_t abi[36] = { DESC, 0, ATTR, 0 }, bytes = 0;
+        calls = 0;
+        p->error[0] = 0;
+        CHECK(!rl_orbis_draw_window(p, &k, &d, &s, abi, &bytes));
+        CHECK(strstr(p->error, "unreadable"));
+        CHECK_EQ(calls, fail_call);
+        CHECK_EQ(bytes, 0);
+        CHECK_EQ(abi[4], 0);
+    }
+    fail_call = 0;
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_ordered_vertex_tables)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);
@@ -1371,6 +1499,10 @@ TEST(orbis_graphics_exact_variants)
     catalog[2] = catalog[1];
     reason = rl_orbis_graphics_select(&program, p, &pair);
     CHECK(reason && strstr(reason, "ambiguous AOT shader: NGG"));
+    catalog[2].ngg_wide[0] = 1;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "ambiguous AOT shader: NGG") && strstr(reason, "NGG X8") && !pair.vertex);
+    catalog[2].ngg_wide[0] = 0;
     catalog[2].param_channels[0] = 3;
     reason = rl_orbis_graphics_select(&program, p, &pair);
     CHECK(reason && strstr(reason, "ambiguous AOT shader: NGG") && strstr(reason, "param_channels") && !pair.vertex);

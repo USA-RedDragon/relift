@@ -3797,11 +3797,68 @@ static bool table_index_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     return true;
 }
 
+/** @brief The X8 supplies two independent V#s. Table 35 index checks agree for
+ * OOB_SELECT 0 and 1 when the whole dword fits the stride. Table 37 scalar reads
+ * here use a raw byte span and must be wholly in bounds before any data read. */
+static bool wide_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes)
+{
+    const uint32_t *w = s->ngg_wide;
+    uint32_t users = s->user_sgprs;
+    if (p->error[0])
+        return false;
+    if (!p->ordered_memory || !p->read || p->profile != &rl_orbis_pm4_gfx10 || s->stage != 2 ||
+        d->instances != 1 || !(s->requirements & RL_ORBIS_GS_RAW_BUFFER) || users > 17 || s->tables || s->formatted_fetch ||
+        s->raw_pair || s->raw_quads || !w[2] || w[0] >= users || w[2] >= users || !(w[0] & 1) || !(w[2] & 1) ||
+        w[6] > 4092 || (w[6] & 3))
+        return rl_orbis_pm4_fail(p, k, "NGG X8 requires ordered memory and bounded user pairs");
+    unsigned reg = 0x2C8C - p->profile->ranges[RL_PM4_SH].first;
+    for (unsigned i = 0; i < users; i++)
+        if (!p->written[RL_PM4_SH][reg + i])
+            return rl_orbis_pm4_fail(p, k, "NGG X8 missing user word");
+    uint64_t root = abi[w[0] - 1] | ((uint64_t)abi[w[0]] << 32);
+    uint64_t indirect = abi[w[2] - 1] | ((uint64_t)abi[w[2]] << 32);
+    uint32_t data[15];
+    if (!constant_read(p, k, d, "NGG X8 descriptors", root, w[1], 32, data))
+        return false;
+    const uint32_t *hi = data + 4;
+    uint64_t high = hi[0] | ((uint64_t)(hi[1] & 65535) << 32);
+    uint64_t low = data[0] | ((uint64_t)(data[1] & 65535) << 32);
+    uint32_t stride = (data[1] >> 16) & 0x3FFF;
+    uint32_t policy = (data[3] >> 28) & 3;
+    if ((hi[1] >> 16) || (hi[3] & 0xFEF80000) != 0x30000000 || (high & 3) ||
+        (uint64_t)w[4] + 16 > hi[2] || hi[2] > (UINT64_C(1) << 48) - high)
+        return rl_orbis_pm4_fail(p, k, "NGG X8 high scalar V# bounds or controls");
+    if ((data[1] >> 30) || (data[3] & 0xCEF80000) || !low || (low & 3) || !data[2] ||
+        (stride & 3) || policy == 2 || (policy == 3 ? stride != 0 : stride < w[6] + 4))
+        return rl_orbis_pm4_fail(p, k, "NGG X8 low indexed V# policy or stride");
+    uint64_t n = policy == 3 ? data[2] : (uint64_t)(data[2] - 1) * stride + w[6] + 4;
+    if ((n & 3) || n > UINT32_MAX || n > (UINT64_C(1) << 48) - low)
+        return rl_orbis_pm4_fail(p, k, "NGG X8 low V# span");
+    rl_orbis_attachment span = { .address = low, .pitch = (uint32_t)n, .storage_rows = 1 };
+    for (unsigned i = 0; i < 8; i++)
+        if (d->color[i].image.bytes_per_pixel && overlaps(&span, &d->color[i].image))
+            return rl_orbis_pm4_fail(p, k, "NGG X8 overlaps color");
+    if (overlaps_depth(&span, &d->depth))
+        return rl_orbis_pm4_fail(p, k, "NGG X8 overlaps depth");
+    if (!constant_read(p, k, d, "NGG X8 pointer", indirect, w[3], 8, data + 8) ||
+        !constant_read(p, k, d, "NGG X8 scalar", high, w[4], 16, data + 10) ||
+        !constant_read(p, k, d, "NGG X8 indirect", data[8] | ((uint64_t)data[9] << 32), w[5], 4, data + 14))
+        return false;
+    memcpy(abi + users, data, sizeof data);
+    abi[34] = (uint32_t)low;
+    abi[35] = (uint32_t)(low >> 32);
+    *bytes = (uint32_t)n;
+    return true;
+}
+
 static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                         const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes, const table_indices *indices,
                         table_global *global)
 {
     const rl_orbis_vertex_tables *t = s->tables;
+    if (s->ngg_wide[0])
+        return wide_window(p, k, d, s, abi, bytes);
     if (s->formatted_fetch != 2) {
         if (t)
             return rl_orbis_pm4_fail(p, k, "NGG table metadata without table fetch");

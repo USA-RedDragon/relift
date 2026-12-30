@@ -140,6 +140,7 @@ pub(super) struct Tx {
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
     pub(super) ngg_arithmetic: bool,
+    pub(super) wide_snapshot: Option<u32>,
     pub(super) pixel_sqrt: bool,
     pub(super) snapshot_rcp: bool,
     pub(super) sqrt_fn: Option<u32>,
@@ -266,6 +267,7 @@ impl Tx {
             distance: None,
             sample_rate: false,
             ngg_arithmetic: false,
+            wide_snapshot: None,
             pixel_sqrt: false,
             snapshot_rcp: false,
             sqrt_fn: None,
@@ -1372,6 +1374,21 @@ impl Tx {
                 self.mubuf_format(i, u32::from(i.op().opcode) + 1)
             }
             "ENC_MUBUF" | "ENC_FLAT_GLBL" => self.vmem(i),
+            "ENC_SMEM" if self.wide_snapshot.is_some() => {
+                let (offset, width) = match i.name() {
+                    "S_LOAD_DWORDX8" => (0, 8),
+                    "S_LOAD_DWORDX2" => (8, 2),
+                    "S_BUFFER_LOAD_DWORDX4" => (10, 4),
+                    "S_LOAD_DWORD" => (14, 1),
+                    _ => return unsupported(i, "NGG X8 snapshot instruction"),
+                };
+                let first = ABI_USER_SGPR + self.wide_snapshot.expect("checked snapshot") + offset;
+                for j in 0..width {
+                    let value = self.load_word(first + j);
+                    self.set_sreg((i.raw[0] >> 6 & 127) + j, value);
+                }
+                Ok(())
+            }
             "ENC_SMEM" => self.smem(i),
             "ENC_EXP" => self.export(i),
             "ENC_VINTRP" => self.vintrp(i),
@@ -2033,6 +2050,10 @@ pub(super) fn lower_matrix(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
     translate(p, o, Variant::Matrix(xy))
 }
 
+pub(super) fn lower_wide(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
+    translate(p, o, Variant::WideSnapshot(xy))
+}
+
 pub(super) fn lower_packed_arithmetic(p: &[Inst], o: &Options, xy: bool) -> Res<Vec<u32>> {
     translate(p, o, Variant::PackedArithmetic(xy))
 }
@@ -2502,6 +2523,7 @@ enum Variant {
     Param1Xy,
     Matrix(bool),
     PackedArithmetic(bool),
+    WideSnapshot(bool),
     Point,
     Joined,
     InlineTexture,
@@ -2708,7 +2730,7 @@ fn translate_with_distance(
             let name = i.name();
             name.starts_with("V_CMP") || name.contains("_CO_")
         });
-    let projected = matches!(variant, Variant::InlineCurve)
+    let projected = matches!(variant, Variant::InlineCurve | Variant::WideSnapshot(_))
         || projects_masks
             && super::projection::prove(p, o.wave64, o.stage == Stage::Pixel).is_some();
     let needs_projection = projects_masks
@@ -2791,7 +2813,10 @@ fn translate_with_distance(
     t.distance = distance;
     t.param1_xy = matches!(
         variant,
-        Variant::Param1Xy | Variant::Matrix(true) | Variant::PackedArithmetic(true)
+        Variant::Param1Xy
+            | Variant::Matrix(true)
+            | Variant::PackedArithmetic(true)
+            | Variant::WideSnapshot(true)
     );
     t.point = point;
     t.live_view = live_view;
@@ -2892,7 +2917,10 @@ fn translate_with_distance(
             || quad
             || matches!(variant, Variant::MixedCenter(_))
             || center
-            || matches!(variant, Variant::Matrix(_) | Variant::PackedArithmetic(_))
+            || matches!(
+                variant,
+                Variant::Matrix(_) | Variant::PackedArithmetic(_) | Variant::WideSnapshot(_)
+            )
             || matches!(variant, Variant::GlobalRows)
             || matches!(variant, Variant::Default) && pixel_branch_conversions(p, o)
             || (o.stage == Stage::Compute && (o.workgroup.is_some() || o.known_answer)))
@@ -2907,7 +2935,11 @@ fn translate_with_distance(
                 .any(|i| i.name() == "V_INTERP_P1_F32" && matches!(i.raw[0] >> 8 & 255, 6 | 7));
     t.indexed_pair = indexed_pair;
     t.planes = planes || snapshot;
-    t.ngg_arithmetic = matches!(variant, Variant::PackedArithmetic(_));
+    t.ngg_arithmetic = matches!(
+        variant,
+        Variant::PackedArithmetic(_) | Variant::WideSnapshot(_)
+    );
+    t.wide_snapshot = matches!(variant, Variant::WideSnapshot(_)).then_some(o.user_sgprs);
     t.pixel_sqrt = layered
         || matches!(variant, Variant::PixelSnapshot) && p.iter().any(|i| i.name() == "IMAGE_LOAD");
     t.snapshot_rcp = matches!(variant, Variant::PixelSnapshot);

@@ -499,7 +499,15 @@ fn ngg_registers(
         (128, _) => (0x44, 0x012c0000),
         _ => (4, 0),
     };
-    ngg_catalog_headers(words, users, config, mode, position, control, registers)
+    ngg_catalog_headers(
+        words,
+        users,
+        config,
+        mode,
+        position,
+        control,
+        (registers, [0; 2]),
+    )
 }
 
 fn ngg_catalog_outputs(
@@ -510,7 +518,15 @@ fn ngg_catalog_outputs(
     position: u32,
     control: u32,
 ) -> Result<Catalog, String> {
-    ngg_catalog_headers(words, users, config, mode, position, control, [0x8a, 0x8b])
+    ngg_catalog_headers(
+        words,
+        users,
+        config,
+        mode,
+        position,
+        control,
+        ([0x8a, 0x8b], [0; 2]),
+    )
 }
 
 fn ngg_catalog_headers(
@@ -520,7 +536,7 @@ fn ngg_catalog_headers(
     mode: u8,
     position: u32,
     control: u32,
-    registers: [u32; 2],
+    (registers, flags): ([u32; 2], [u32; 2]),
 ) -> Result<Catalog, String> {
     let mut h = [0u8; 176];
     h[24..32].copy_from_slice(&72i64.to_le_bytes());
@@ -538,9 +554,12 @@ fn ngg_catalog_headers(
         (0xc9, 0),
         (
             registers[0],
-            u32::from(if users == 6 && mode == 0 { 0xc0 } else { mode }) << 12,
+            (u32::from(if users == 6 && mode == 0 { 0xc0 } else { mode }) << 12) | flags[0],
         ),
-        (registers[1], ((users & 31) << 1) | ((users & 32) << 22)),
+        (
+            registers[1],
+            ((users & 31) << 1) | ((users & 32) << 22) | flags[1],
+        ),
     ]) {
         pair[..4].copy_from_slice(&reg.to_le_bytes());
         pair[4..].copy_from_slice(&value.to_le_bytes());
@@ -941,6 +960,83 @@ fn ngg_guarded_raw_bypasses_table_analysis() {
         assert_eq!(key.raw, window);
         assert_eq!(module, spv);
     }
+}
+
+#[test]
+fn ngg_rawfetch() {
+    let mut words = NGG.to_vec();
+    words.extend([
+        0x7e1202f4, 0xf40c0604, 0xfa000020, 0xf4040805, 0xfa000008, 0x8f308181, 0xbf8cc07f,
+        0xf4280a0e, 0xfa000010, 0xf4000b10, 0xfa000004, 0xbf8cc07f, 0x81b12c80, 0x93322031,
+        0x9ab32132, 0x4a0e0a81, 0x7e280229, 0x7e285714, 0x102828ff, 0x4f7fffff, 0x7e280f14,
+        0xd56a0007, 0x00022907, 0x4a0e0e81, 0xe0302004, 0x80061307, 0x36140a81, 0x36160a82,
+        0x7e140d0a, 0x7e160d0b, 0x101414f9, 0x06064609, 0x101616f4, 0x061414f3, 0x061616f3,
+        0x7e1802f0, 0x7e1a02f2, 0x7e200228, 0x7e220229, 0x7e225711, 0x7e225511, 0x7e5a0511,
+        0x7e22022d, 0x7e24022c, 0xbf8c3f70, 0xf80008cf, 0x0d0c0b0a, 0xf800020f, 0x12101113,
+        0xbf810000,
+    ]);
+    let lower = |words: &[u32]| ngg_catalog_mode(words, 4, 0, 0xc0);
+    let mut catalog = lower(&words).expect("NGG X8 scalar and vector descriptors");
+    assert_eq!(catalog.entries.len(), 2);
+    catalog.entries.retain(|k, _| k.wave == 32);
+    let mut emitted = String::new();
+    catalog.emit(&mut emitted).unwrap();
+    assert!(emitted.contains(".ngg_wide = { 1, 32, 3, 8, 16, 4, 4 }"));
+    if let Some(path) = std::env::var_os("RELIFT_NGG_RAWFETCH") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), emitted.as_bytes()).unwrap();
+    }
+    for (at, bad) in [
+        (1, 0xf40c0606),
+        (2, 0xfa000021),
+        (3, 0xf4040605),
+        (6, 0xbf800000),
+        (6, 0xbf8cc17f),
+        (7, 0xf4280a0c),
+        (8, 0x2a000010),
+        (9, 0xf4000b11),
+        (11, 0xbf800000),
+        (11, 0xbf8cc17f),
+        (24, 0xe0303004),
+        (25, 0x80071305),
+        (25, 0x8006130f),
+        (31, 0x06064509),
+        (31, 0x0606460f),
+        (39, 0x7e2256f2),
+        (40, 0x7e2254f2),
+        (41, 0x7e5a0505),
+        (41, 0x7e5a0513),
+        (44, 0xbf800000),
+        (44, 0xbf8c3f71),
+    ] {
+        let mut changed = words.clone();
+        changed[NGG.len() + at] = bad;
+        assert!(lower(&changed).is_err(), "at {at}");
+    }
+    assert!(ngg_catalog_mode(&words, 4, 0, 0x30).is_err());
+    for flags in [[1 << 23, 0], [0, 1 << 6], [0, 1 << 7]] {
+        assert!(ngg_catalog_headers(&words, 4, 0, 0xc0, 4, 0, ([0x8a, 0x8b], flags)).is_err());
+    }
+    let insert = |at: usize, instructions: &[u32]| {
+        let mut modified = words.clone();
+        let start = NGG.len() + at;
+        modified.splice(start..start, instructions.iter().copied());
+        lower(&modified)
+    };
+    for (at, clobber) in [
+        (7, 0x8f1c8181),
+        (9, 0x8f218181),
+        (16, 0x8f188181),
+        (47, 0x7e120280),
+    ] {
+        assert!(insert(at, &[clobber]).is_err(), "clobber at {at}");
+    }
+    assert!(insert(7, &[0xf40c0604, 0xfa000020]).is_err());
+    assert!(insert(44, &[0x7d820a80, 0x02121309]).is_ok());
+    assert!(insert(44, &[0x7d820a80, 0x8f6b8181, 0x02121309]).is_err());
+    let mut clip = words.clone();
+    clip[NGG.len() + 45] = 0xf80000cf;
+    clip.splice(NGG.len() + 47..NGG.len() + 47, [0xf80008d1, 10]);
+    assert!(ngg_catalog_outputs(&clip, 4, 0, 0xc0, 0x44, 0x400001).is_err());
 }
 
 #[test]

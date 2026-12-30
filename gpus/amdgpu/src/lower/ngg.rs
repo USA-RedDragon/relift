@@ -15,6 +15,7 @@ mod global;
 mod matrix;
 mod paths;
 mod raw;
+mod wide;
 use super::tx::{Res, unsupported};
 use super::{LowerError, Options, Stage, tx};
 use crate::cfg::ngg as ops;
@@ -363,10 +364,27 @@ pub(super) fn lower(
                 if (8..8 + o.user_sgprs).any(|s| wave.scalar[s as usize] != Value::Unknown) {
                     return unsupported(i, "NGG clobbered user data");
                 }
-                let (window, len) = match raw::direct(&p[n..], users, &mut reads.constructed)? {
-                    Some(w) => (w, 0),
-                    None if packed.is_some() => return unsupported(i, "NGG missing packed V#"),
-                    None => raw::descriptor(&p[n..], o.user_sgprs, &mut reads, &mut defined)?,
+                let (window, len) = if p[n..]
+                    .iter()
+                    .find(|j| j.encoding().name == "ENC_SMEM")
+                    .is_some_and(|j| j.name() == "S_LOAD_DWORDX8")
+                    && packed.is_none()
+                    && p[n..].iter().any(|j| j.name() == "S_BUFFER_LOAD_DWORDX4")
+                {
+                    if o.ngg_clip_mask != 0 || o.float_mode != 0xc0 || o.ieee || vertex.len() != 1 {
+                        return unsupported(
+                            i,
+                            "NGG X8 requires ordinary position and FP32 flush mode",
+                        );
+                    }
+                    vertex.push(Isa::Ps5.decode(&[0x7e10_0303]).expect("v_mov_b32 v8, v3"));
+                    wide::prove(&p[n..], users, &mut reads, &mut defined)?
+                } else {
+                    match raw::direct(&p[n..], users, &mut reads.constructed)? {
+                        Some(w) => (w, 0),
+                        None if packed.is_some() => return unsupported(i, "NGG missing packed V#"),
+                        None => raw::descriptor(&p[n..], o.user_sgprs, &mut reads, &mut defined)?,
+                    }
                 };
                 reads.window = Some(window);
                 if window.formatted {
@@ -396,6 +414,9 @@ pub(super) fn lower(
                     suffix = vertex.len();
                     continue;
                 }
+            }
+            if reads.window.is_some_and(|w| w.wide[0] != 0) && i.name() != "EXP" {
+                return unsupported(i, "NGG X8 export sequence");
             }
             if constants != 0 && matrix.consume(i, constants, 8 + users, &reads, &mut defined)? {
                 if let Some((dst, _)) = crate::cfg::vertex_tables::matrix_alu(i) {
@@ -650,7 +671,11 @@ pub(super) fn lower(
                 if global && xy {
                     return unsupported(i, "NGG GLOBAL rectangle parameters");
                 }
-                let spv = if let Some(distance) = clip {
+                let spv = if reads.window.is_some_and(|w| w.wide[0] != 0) {
+                    vertex_options.float_mode = o.float_mode;
+                    vertex_options.ieee = o.ieee;
+                    tx::lower_wide(&vertex, &vertex_options, xy)
+                } else if let Some(distance) = clip {
                     if packed_arithmetic {
                         return unsupported(i, "NGG POS1 with packed arithmetic");
                     }

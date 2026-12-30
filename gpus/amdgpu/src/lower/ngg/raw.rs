@@ -13,6 +13,7 @@ pub struct RawWindow {
     pub size_lshift: u32,
     pub user_quads: u32,
     pub formatted: bool,
+    pub wide: [u32; 7],
     pub typed_end: [u16; 8],
     pub extra: [[u32; 5]; 7],
 }
