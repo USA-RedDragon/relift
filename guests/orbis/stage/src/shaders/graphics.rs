@@ -295,6 +295,9 @@ fn defined_moves(
         capture_exec(moves, users, wide)?
     };
     for i in moves {
+        if i.name() == "S_INST_PREFETCH" {
+            continue;
+        }
         if !flat && let Some(d) = relift_gpu_amdgpu::lower::ps5_zero_ballot(i) {
             if d > 106 || wide && !d.is_multiple_of(2) {
                 return Err("PS compare destination".into());

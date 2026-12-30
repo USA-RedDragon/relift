@@ -276,6 +276,25 @@ fn mixed_mrt_pixels() {
 }
 
 #[test]
+fn prefetch_between_independent_moves_keeps_register_proof() {
+    let mut words = [
+        0x7e0002ff, 0x38003c00, 0xbfa00001, 0x7e0202ff, 0x3c003400, 0x7e0402ff, 0x3e800000,
+        0xf800140f, 0x0100, 0xf8000413, 1, 0xf8000821, 2, 0xbf810000,
+    ];
+    let fields = [2, 2, 10, 0x2c0000, 1 << 24, 0];
+    let plain: Vec<_> = words[..2].iter().chain(&words[3..]).copied().collect();
+    let plain = catalog_inputs(&plain, 0x144, fields).expect("baseline independent moves");
+    let hinted = catalog_inputs(&words, 0x144, fields)
+        .expect("instruction prefetch preserves independent moves");
+    let (_, (_, plain_spv)) = plain.entries.first_key_value().unwrap();
+    let (_, (_, hinted_spv)) = hinted.entries.first_key_value().unwrap();
+    assert_eq!(plain_spv, hinted_spv);
+    words[5] = 0x7e040305;
+    words[6] = 0xbf800000;
+    assert!(catalog_inputs(&words, 0x144, fields).is_err());
+}
+
+#[test]
 fn launch_partial_and_mixed_mrt_masks() {
     for (fmt, exp, mask) in [(0x14, 0xf8000811, 0x1f), (0x44, 0xf8000c13, 0x3f)] {
         let mut words = [0x7e000280, 0xf800140f, 0, exp, 0, 0xbf810000];
