@@ -465,6 +465,22 @@ uint64_t h_sceVideoOutSubmitChangeBufferAttribute2(rl_orbis_call *k)
     rl_orbis_stop_import_args(k->a, "orbis-import-abi", "sceVideoOutSubmitChangeBufferAttribute2", "unverified buffer-attribute change");
 }
 
+uint64_t h_sceVideoOutSetBufferAttribute(rl_orbis_call *k)
+{
+    uint32_t pitch;
+    if (!rl_orbis_import_stack_read(k, &pitch, sizeof pitch))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSetBufferAttribute: unreadable pitch");
+    if ((uint32_t)k->a[1] != 0x80000000u || (uint32_t)k->a[2] != 1 || (uint32_t)k->a[3])
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSetBufferAttribute: unsupported format, tiling or aspect ratio");
+    uint8_t a[40] = { 0 };
+    for (size_t i = 0; i < 5; ++i)
+        set32(a + 4 * i, (uint32_t)k->a[i + 1]);
+    set32(a + 20, pitch);
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof a, RL_VM_W) || !rl_orbis_write(k->a[0], a, sizeof a))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutSetBufferAttribute: invalid output address");
+    return 0;
+}
+
 uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k)
 {
     uint64_t stack[2];

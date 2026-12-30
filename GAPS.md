@@ -1997,6 +1997,8 @@ Use a source-authored guest program and change one input at a time. Record conso
 - GDS ownership and reset on PS4 are unknown. On an authorized PS4, preload a unique GDS sentinel and compare reads across successive dispatches, distinct queues and contexts, and context/process teardown and recreation; record which boundary preserves, isolates, or clears the bytes.
 - Verify: Add separate PS4 synthetic tests for one GNM draw with pixel readback and one pad lifecycle with scripted input; compare each with a public hardware answer if available.
 
+- PS4 `sceVideoOutSetBufferAttribute` models only linear `0x80000000` with aspect zero. Verify the 40-byte record and reserved fields on hardware before extending format, tiling or aspect support.
+
 ##### PS4 shader rows awaiting evidence
 
 Each of the 229 partial opcodes appears once. The letters list requirements that must all be met. A console measurement resolves a hardware question, not the implementation or its translated GPU readback.

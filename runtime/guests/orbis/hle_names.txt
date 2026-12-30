@@ -178,6 +178,7 @@ sceVideoOutGetOutputStatus
 sceVideoOutOpen
 sceVideoOutRegisterBuffers
 sceVideoOutRegisterBuffers2
+sceVideoOutSetBufferAttribute
 sceVideoOutSetBufferAttribute2
 sceVideoOutSetFlipMaster
 sceVideoOutSetFlipRate

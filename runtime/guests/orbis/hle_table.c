@@ -375,6 +375,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x89d95a02bbdd5c4bull, "sceAgcAcbWaitOnAddressGetSize", h_sceAgcAcbWaitOnAddressGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },
     { 0x8acaeeaad86961ccull, "sceSharePlayInitialize", h_sceSharePlayInitialize, "libSceSharePlay", RL_ORBIS_HLE_PS5 },
     { 0x8b58f2cb8f408d75ull, "sceAgcDcbWriteData", h_sceAgcDcbWriteData, "libSceAgc", RL_ORBIS_HLE_PS5 },
+    { 0x8bafec47dd56b7feull, "sceVideoOutSetBufferAttribute", h_sceVideoOutSetBufferAttribute, "libSceVideoOut", RL_ORBIS_HLE_PS4 },
     { 0x8c18018c08f4d91full, "sceAcmContextDestroy", h_sceAcmContextDestroy, "libSceAcm", RL_ORBIS_HLE_PS5 },
     { 0x8cafb2b98088ecc0ull, "sceAmprCommandBufferWriteCounter_04_00", h_sceAmprCommandBufferWriteCounter_04_00, "libSceAmpr", RL_ORBIS_HLE_PS5 },
     { 0x8cc370a98af847f9ull, "sceRtcGetTickResolution", h_sceRtcGetTickResolution, "libSceRtc", RL_ORBIS_HLE_BOTH },

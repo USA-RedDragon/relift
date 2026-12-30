@@ -654,6 +654,7 @@ uint64_t h_sceVideoOutGetOutputStatus(rl_orbis_call *k);
 uint64_t h_sceVideoOutOpen(rl_orbis_call *k);
 uint64_t h_sceVideoOutRegisterBuffers(rl_orbis_call *k);
 uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k);
+uint64_t h_sceVideoOutSetBufferAttribute(rl_orbis_call *k);
 uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k);
 uint64_t h_sceVideoOutSetFlipMaster(rl_orbis_call *k);
 uint64_t h_sceVideoOutSetFlipRate(rl_orbis_call *k);

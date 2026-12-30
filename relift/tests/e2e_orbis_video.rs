@@ -15,6 +15,7 @@ const PITCH: u32 = 2048;
 enum Scene {
     Clear,
     Triangle,
+    Attribute,
     Logic(bool),
     Scalar(u32),
     Compare(u32),
@@ -518,7 +519,28 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
     }
     code.extend([0x53, 0xbf, 255, 0, 0, 0, 0x31, 0xf6, 0x31, 0xd2, 0x31, 0xc9]);
     call(&mut code, 0);
-    code.extend([0x89, 0xc3, 0x89, 0xdf, 0x31, 0xf6, 0xba]);
+    code.extend([0x89, 0xc3]);
+    if scene == Scene::Attribute {
+        data.copy_within(..40, 0xa0);
+        data[..40].fill(0xa5);
+        code.extend([0x48, 0x83, 0xec, 8, 0x68]);
+        code.extend(PITCH.to_le_bytes());
+        code.push(0xbf);
+        code.extend(attributes.to_le_bytes());
+        code.extend([
+            0xbe, 0, 0, 0, 0x80, 0xba, 1, 0, 0, 0, 0x31, 0xc9, 0x41, 0xb8,
+        ]);
+        code.extend(WIDTH.to_le_bytes());
+        code.extend([0x41, 0xb9]);
+        code.extend(HEIGHT.to_le_bytes());
+        call(&mut code, 5);
+        code.extend([0x48, 0x83, 0xc4, 16, 0xbf]);
+        code.extend(attributes.to_le_bytes());
+        code.push(0xbe);
+        code.extend((attributes + 0xa0).to_le_bytes());
+        code.extend([0xb9, 40, 0, 0, 0, 0xf3, 0xa6, 0x74, 2, 15, 11]);
+    }
+    code.extend([0x89, 0xdf, 0x31, 0xf6, 0xba]);
     code.extend(addresses.to_le_bytes());
     code.extend([0xb9, 1, 0, 0, 0, 0x41, 0xb8]);
     code.extend(attributes.to_le_bytes());
@@ -871,7 +893,16 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
         code.push(0xba);
         code.extend((attributes + 0xe8).to_le_bytes());
         code.extend([0x31, 0xc9, 0x45, 0x31, 0xc0]);
-        call(&mut code, if parity { 10 } else { 7 });
+        call(
+            &mut code,
+            if parity {
+                10
+            } else if scene == Scene::Attribute {
+                8
+            } else {
+                7
+            },
+        );
     }
     code.extend([0x89, 0xdf, 0x31, 0xf6, 0xba, 1, 0, 0, 0, 0xb9, 42, 0, 0, 0]);
     call(&mut code, 2);
@@ -885,11 +916,11 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
     code.push((poll as isize - code.len() as isize - 1) as u8);
     code.push(0xbf);
     code.extend(3_000_000u32.to_le_bytes());
-    call(&mut code, 6);
+    call(&mut code, if scene == Scene::Attribute { 7 } else { 6 });
     code.extend([0x89, 0xdf]);
     call(&mut code, 4);
     code.extend([0x89, 0xc7]);
-    call(&mut code, 5);
+    call(&mut code, if scene == Scene::Attribute { 6 } else { 5 });
     code.extend([0x5b, 0xc3]);
     let library = |name: &str, id, funcs: &[&str]| ImportSpec {
         library: name.into(),
@@ -923,6 +954,9 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
                         &["sceGnmSubmitCommandBuffers"],
                     ));
                 }
+                if scene == Scene::Attribute {
+                    libs[0].funcs.push("sceVideoOutSetBufferAttribute".into());
+                }
                 if parity {
                     for name in ["sigaction", "scePthreadCreate", "scePthreadJoin"] {
                         libs[1].funcs.push(name.into());
@@ -939,6 +973,11 @@ fn image(scene: Scene, parity: bool) -> Vec<u8> {
 #[test]
 fn ps4_linear_clear() {
     show(Scene::Clear);
+}
+
+#[test]
+fn ps4_gnm_attribute() {
+    show(Scene::Attribute);
 }
 
 #[test]
@@ -2257,6 +2296,7 @@ fn render(scene: Scene, parity: Option<bool>) -> Vec<u8> {
         Scene::Clear => "ps4-clear",
         Scene::Triangle if parity.is_some() => "ps4-whole-triangle",
         Scene::Triangle => "ps4-triangle",
+        Scene::Attribute => "ps4-attribute",
         Scene::Integer(..) => "ps4-scalar-integer",
         Scene::Scalar(_) => "ps4-scalar",
         Scene::FloatCompare(..) => "ps4-float-compare",

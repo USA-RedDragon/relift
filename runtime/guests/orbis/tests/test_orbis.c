@@ -373,7 +373,7 @@ static const char *const g_imports[] = {
     "sceContentSearchInit",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceImeKeyboardOpen", "sceImeKeyboardClose", "sceImeUpdate",
-    "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers",
+    "sceGnmSubmitCommandBuffers", "sceVideoOutRegisterBuffers", "sceVideoOutSetBufferAttribute",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSetFlipMaster", "sceVideoOutSetFlipRate", "sceVideoOutSubmitChangeBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
@@ -545,6 +545,31 @@ TEST(orbis_nid_lookup_reaches_both_ends_of_the_import_inventory)
     const rl_orbis_hle *first = rl_orbis_hle_table, *last = first + count - 1;
     CHECK(rl_orbis_hle_find(first->nid) == first);
     CHECK(rl_orbis_hle_find(last->nid) == last);
+}
+
+TEST(orbis_ps4_buffer_attribute_uses_one_stack_dword_and_writes_forty_bytes)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x8bafec47dd56b7fe));
+    CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && !strcmp(h->library, "libSceVideoOut"));
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t bytes[56];
+    memset(bytes, 0xa5, sizeof bytes);
+    CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
+    rl_ctx c = { 0 };
+    uint64_t sp = DATA + RL_ORBIS_PAGE - 4;
+    c.r[RL_X64_RSP] = sp;
+    rl_st32(rl_orbis_mem(), sp, 2048);
+    rl_orbis_call k = { .c = &c, .a = { DATA + 8, 0x80000000, 1, 0, 1920, 1080 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, bytes, sizeof bytes));
+    const uint32_t expected[10] = { 0x80000000, 1, 0, 1920, 1080, 2048 };
+    CHECK(!memcmp(bytes + 8, expected, sizeof expected));
+    for (size_t i = 0; i < 8; ++i) {
+        CHECK_EQ(bytes[i], 0xa5);
+        CHECK_EQ(bytes[48 + i], 0xa5);
+    }
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), sp), 2048);
 }
 
 TEST(orbis_random_number_checks_the_full_range_and_fills_only_requested_bytes)
@@ -3870,6 +3895,29 @@ static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
     int st = 0;
     waitpid(pid, &st, 0);
     return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + WTERMSIG(st);
+}
+
+static int attribute_tail(void *arg)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(UINT64_C(0x8bafec47dd56b7fe));
+    rl_ctx c = { 0 };
+    c.r[RL_X64_RSP] = DATA;
+    rl_st32(rl_orbis_mem(), DATA, 2048);
+    uint64_t dest = DATA + RL_ORBIS_PAGE - *(unsigned *)arg;
+    rl_orbis_call k = { .c = &c, .a = { dest, 0x80000000, 1, 0, 1920, 1080 } };
+    return (int)h->fn(&k);
+}
+
+TEST(orbis_ps4_buffer_attribute_requires_exactly_forty_writable_bytes)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    char out[2048];
+    unsigned remaining = 40;
+    CHECK_EQ(in_child(attribute_tail, &remaining, out, sizeof out), 0);
+    remaining = 39;
+    CHECK_EQ(in_child(attribute_tail, &remaining, out, sizeof out), 70);
+    CHECK(strstr(out, "sceVideoOutSetBufferAttribute: invalid output address"));
 }
 
 static int random_unwritable(void *arg)

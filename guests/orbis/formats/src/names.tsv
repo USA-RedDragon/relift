@@ -5046,6 +5046,7 @@ sceVideoOutGetOutputStatus	relift
 sceVideoOutOpen	relift
 sceVideoOutRegisterBuffers	relift
 sceVideoOutRegisterBuffers2	relift
+sceVideoOutSetBufferAttribute	relift
 sceVideoOutSetBufferAttribute2	relift
 sceVideoOutSetFlipMaster	relift
 sceVideoOutSetFlipRate	relift

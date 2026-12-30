@@ -451,6 +451,7 @@ scePadRead	libScePad	both
 scePadReadState	libScePad	both
 sceVideoOutRegisterBuffers	libSceVideoOut	ps4
 sceVideoOutRegisterBuffers2	libSceVideoOut	ps5
+sceVideoOutSetBufferAttribute	libSceVideoOut	ps4
 sceVideoOutSetBufferAttribute2	libSceVideoOut	ps5
 sceVideoOutSetFlipMaster	libSceVideoOut	ps5
 sceVideoOutSetFlipRate	libSceVideoOut	ps5
