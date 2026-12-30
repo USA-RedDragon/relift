@@ -3,6 +3,21 @@ use super::{Res, stop};
 use crate::Inst;
 use crate::lower::{ps5_pixel_mix_sources, valu};
 
+/// RDNA 2 §§12.8, 12.12: an FP16 interpolation need only supply the
+/// selected half. Index by operand, not VGPR: MIX may reread it as FP32.
+pub(super) fn required(i: &Inst, index: usize) -> u8 {
+    if let Some(sources) = ps5_pixel_mix_sources(i) {
+        sources[index].1
+    } else if i.name() == "V_CVT_F32_F16"
+        && index == 0
+        && (valu::half::convert::compact_expand(i) || valu::half::convert::accepts(i))
+    {
+        1 << (i.field("OP_SEL").unwrap_or(0) & 1)
+    } else {
+        3
+    }
+}
+
 pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     let [w, z, ..] = i.raw;
     let dst = w & 255;

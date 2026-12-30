@@ -17,6 +17,28 @@ fn lower(parts: &[&[u32]]) -> Result<Vec<u32>, String> {
 }
 
 #[test]
+fn sampled_partial_interpolation_matches_each_consumer_half() {
+    for h in [0, 1] {
+        let pair = [
+            0xbefc_0302,
+            0xd742_000d,
+            0x20000,
+            0xd75a_000c | h << 14,
+            0x0436_0200,
+        ];
+        let run = |use_words: &[u32]| lower(&[&PREFIX, &pair, use_words, &SAMPLE, &TAIL]);
+        let mix = |sel: u32| [0xcc20_0002 | sel << 11, 0x1c0a_1902];
+        run(&mix(h * 3)).expect("MIX reads exactly the interpolated half");
+        run(&[0xd58b_0002 | h << 11, 0x10c]).expect("VOP3 expands that half");
+        assert_eq!(run(&[0x7e04_170c]).is_ok(), h == 0);
+        assert!(run(&mix((1 - h) * 3)).is_err());
+        assert!(run(&[0x7e04_030c]).is_err());
+        assert!(run(&[0xd58b_0002 | (1 - h) << 11, 0x10c]).is_err());
+        assert!(run(&[0xcc20_0002 | (h * 3) << 11, 0x1c32_1902]).is_err());
+    }
+}
+
+#[test]
 fn sampled_exec_save_ends_both_user_words() {
     let run = |save: u32, body: &[u32]| {
         let mut prefix = PREFIX;

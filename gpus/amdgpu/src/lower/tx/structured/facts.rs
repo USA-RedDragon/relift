@@ -256,7 +256,15 @@ impl Facts {
             && let Some(effect) = super::predicates::decode(i, width)?
         {
             use super::predicates::Output;
-            for word in effect.words {
+            for (index, word) in effect.words.into_iter().enumerate() {
+                if (256..=511).contains(&word) && !self.vector[(word - 256) as usize] {
+                    let v = (word - 256) as usize;
+                    let required = super::half::required(i, index);
+                    if self.halves[v] & required == required {
+                        self.vm.check(v)?;
+                        continue;
+                    }
+                }
                 self.source(word)?;
                 if options.wave64
                     && let Output::Mask(r) = effect.output
