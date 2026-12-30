@@ -125,6 +125,26 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     unsigned dst = (cntl >> 16) & 3, intr = (cntl >> 24) & 7, sel = cntl >> 29;
     uint64_t addr = ((uint64_t)k->body[3] << 32) | k->body[2];
     uint64_t value = ((uint64_t)k->body[5] << 32) | k->body[4];
+    uint32_t op = k->body[0];
+    unsigned event = op & 63, index = (op >> 8) & 15, gcr = (op >> 12) & 0xfff;
+    bool done = event == 47 || event == 48;
+    bool timestamp = event == 4 || event == 20 || event == 40 || event == 43 || event == 45;
+    bool empty = (op == 0x500 || op == 0x501) && !cntl && !addr && !value;
+    if (k->header & 255)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM header control %#x", k->header & 255);
+    if ((op & ~0x06ffffbfu) || (!done && !timestamp && !empty) || index != (done ? 6u : 5u))
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM unsupported event %u index %u control %#x", event, index, op);
+    if ((done && gcr) || (gcr & 0xf0) || (gcr >> 10) == 3)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM unsupported GCR_CNTL %#x", gcr);
+    if (cntl & ~0xe7030000u)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM unsupported data control %#x", cntl);
+    if (k->body[6])
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM unsupported interrupt context");
+    if (intr > 3 || (intr == 1 && sel) || (intr >= 2 && !sel))
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM unsupported interrupt select %u with data select %u", intr, sel);
+    bool interrupt = intr == 1 || intr == 2;
+    if (interrupt && !p->cb.interrupt)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM interrupt select %u with no interrupt callback", intr);
     if (dst != DST_MEM && dst != DST_TC_L2)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM to destination %u", dst);
     if (sel == DATA_TIMESTAMP) {
@@ -139,12 +159,8 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not %zu-byte aligned", n, addr, n);
     if (n && !(p->worker ? rl_orbis_pm4_release_label(p, addr, &value, n) : p->write(addr, &value, n)))
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not mapped", n, addr);
-    if (intr) {
-        if (!p->cb.interrupt)
-            return rl_orbis_pm4_fail(p, k, "RELEASE_MEM interrupt select %u with no interrupt callback", intr);
-        if (!p->cb.interrupt(p->cb.user, p, addr, value))
-            return rl_orbis_pm4_fail(p, k, "the RELEASE_MEM interrupt failed");
-    }
+    if (interrupt && !p->cb.interrupt(p->cb.user, p, addr, value))
+        return rl_orbis_pm4_fail(p, k, "the RELEASE_MEM interrupt failed");
     return true;
 }
 

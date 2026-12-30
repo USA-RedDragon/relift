@@ -290,6 +290,37 @@ TEST(pm4_gfx10_release_mem_writes_values_and_the_clock)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_release_controls_before_publication)
+{
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, true, true);
+    CHECK(p);
+    memset(g_mem, 0, sizeof g_mem);
+    const struct { unsigned word, value; const char *why; } bad[] = {
+        { 1, 0x515, "event" }, { 1, 0x614, "index" }, { 0, 0xc0064901, "header" },
+        { 1, 0xc00514, "GCR" }, { 1, 0x80514, "GCR" }, { 1, 0x1062f, "GCR" },
+        { 1, 0x80000514, "event" }, { 2, 0x20000001, "control" }, { 2, 0x21000000, "interrupt" },
+        { 2, 0x24000000, "interrupt" }, { 2, 0x02000000, "interrupt" }, { 7, 1, "context" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        release(g_mem, 1, 2, FENCE, 42);
+        g_mem[bad[i].word] = bad[i].value;
+        CHECK(!rl_orbis_pm4_run(p, BASE, 8));
+        CHECK(strstr(p->error, "RELEASE_MEM") && strstr(p->error, bad[i].why));
+        CHECK_EQ(g_mem[(FENCE - BASE) / 4], 0);
+        CHECK_EQ(s.interrupts, 0);
+    }
+    const unsigned events[] = { 0x06200504, 0x514, 0x528, 0x52b, 0x52d, 0x62f, 0x630 };
+    for (unsigned i = 0; i < sizeof events / sizeof *events; i++) {
+        release(g_mem, 1, 3, FENCE, i + 1);
+        g_mem[1] = events[i];
+        CHECK(rl_orbis_pm4_run(p, BASE, 8));
+        CHECK_EQ(g_mem[(FENCE - BASE) / 4], i + 1);
+        CHECK_EQ(s.interrupts, 0);
+    }
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_release_mem_failures_name_the_packet)
 {
     uint32_t w[8];
