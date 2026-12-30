@@ -100,7 +100,7 @@ pub(super) fn replaces_scalar(graph: &Graph) -> bool {
 
 pub(super) enum Sources {
     Frozen { reload: bool },
-    Checked { users: u32 },
+    Checked { users: u32, demand: bool },
 }
 
 pub(super) fn prove(
@@ -158,7 +158,7 @@ pub(super) fn prove(
     let mut restricted = None;
     let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
     let mut descriptors = Descriptors::new();
-    if let Sources::Checked { users } = sources {
+    if let Sources::Checked { users, .. } = sources {
         descriptors.load(FrozenLoad {
             site: usize::MAX,
             dst: 0,
@@ -328,7 +328,9 @@ pub(super) fn prove(
                         descriptors.slot((z >> 21 & 31) * 4, 4)?
                     },
                 ];
-                bindings.sample(site, source, images, coverage.control.guarded[site])?;
+                let share = coverage.control.guarded[site]
+                    && !matches!(sources, Sources::Checked { demand: true, .. });
+                bindings.sample(site, source, images, share)?;
                 if retiring {
                     continue;
                 }

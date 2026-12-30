@@ -7,6 +7,7 @@ use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 mod batch;
 pub(super) mod buffers;
 pub use buffers::CheckedBuffer;
+pub(super) mod checkeddesc;
 pub(super) mod coverage;
 pub(super) mod export;
 pub(super) mod roots;
@@ -247,6 +248,7 @@ fn load(i: &crate::Inst, dst: u32, words: u32, opcode: u32) -> Res<(u32, Checked
 
 pub(super) struct View<'a> {
     proof: &'a Proof,
+    descriptors: &'a [checkeddesc::CheckedDescriptor],
     reporter: Option<u32>,
     request: u32,
     data: u32,
@@ -308,6 +310,7 @@ impl Proof {
         }
         View {
             proof: self,
+            descriptors: &[],
             reporter: helpers.then_some(real),
             request,
             data,

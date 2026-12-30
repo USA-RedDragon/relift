@@ -13,6 +13,7 @@ pub(super) struct Recipe<'a> {
     pub(super) proof: Proof,
     pub(super) loads: &'a [FrozenLoad],
     pub(super) samples: &'a [[u32; 2]],
+    pub(super) descriptors: &'a [super::CheckedDescriptor],
 }
 
 impl Recipe<'_> {
@@ -39,15 +40,23 @@ impl Recipe<'_> {
         {
             return Err(stop("checked image requires uniform scalar participation"));
         }
+        let spans;
+        let loads = if self.descriptors.is_empty() {
+            self.loads
+        } else {
+            spans = readcheck::checkeddesc::spans(&self.proof);
+            &spans
+        };
         let bindings = images::prove(
             graph,
             plan,
-            self.loads,
+            loads,
             self.samples,
             &proof,
             options.ps_input_addr,
             images::Sources::Checked {
                 users: options.user_sgprs,
+                demand: !self.descriptors.is_empty(),
             },
         )?;
         Ok((proof, bindings))
@@ -112,11 +121,12 @@ fn build(
         return Err(stop("checked computed descriptor"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked image control"))?;
-    let proof = prove(&graph, options, loads, rich)?;
+    let proof = prove(&graph, options, loads, rich, false)?;
     let recipe = Recipe {
         proof,
         loads,
         samples,
+        descriptors: &[],
     };
     let module = lower(words, options, Route::CheckedImages(&recipe))?;
     Ok((module, recipe.proof))
@@ -156,7 +166,13 @@ fn null_exit(graph: &Graph) -> Res<Option<usize>> {
     Ok(Some(k))
 }
 
-fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad], rich: bool) -> Res<Proof> {
+pub(super) fn prove(
+    graph: &Graph,
+    options: &Options,
+    loads: &[FrozenLoad],
+    rich: bool,
+    demand: bool,
+) -> Res<Proof> {
     let wave = if options.wave64 {
         WaveSize::Wave64
     } else {
@@ -183,6 +199,7 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad], rich: bool) -> 
     let mut checked = 0u128;
     let mut written = 0u128;
     let mut descriptors = 0u128;
+    let mut sampler_words = 0u128;
     for (site, node) in graph.nodes.iter().enumerate() {
         let i = &node.inst;
         let name = i.name();
@@ -192,7 +209,7 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad], rich: bool) -> 
             let z = i.raw[1];
             descriptors |= 255 << ((z >> 16 & 31) * 4);
             if !image_forms::samplerless(name) {
-                descriptors |= 15 << ((z >> 21 & 31) * 4);
+                sampler_words |= 15 << ((z >> 21 & 31) * 4);
             }
             continue;
         }
@@ -254,7 +271,14 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad], rich: bool) -> 
     if frozen.len() != 0 || proof.sites.is_empty() {
         return Err(stop("checked image missing read"));
     }
-    if descriptors & checked != 0 {
+    if demand && descriptors & written != 0 {
+        return Err(stop("checked computed image descriptor clobber"));
+    }
+    if demand && sampler_words & written != 0 {
+        return Err(stop("checked computed sampler descriptor clobber"));
+    }
+    descriptors |= sampler_words;
+    if !demand && descriptors & checked != 0 {
         return Err(stop("image or sampler descriptor from checked read"));
     }
     if descriptors & written != 0 {

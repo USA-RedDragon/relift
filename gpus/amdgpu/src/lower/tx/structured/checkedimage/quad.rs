@@ -27,11 +27,12 @@ pub(in super::super) fn unsampled(
     if options.combined_sampler || !matches!(options.ps_input_addr, 2 | 0x302) {
         return Err(stop("checked DPP unsampled launch"));
     }
-    let proof = prove(graph, options, &[], false)?;
+    let proof = prove(graph, options, &[], false, false)?;
     let recipe = Recipe {
         proof,
         loads: &[],
         samples: &[],
+        descriptors: &[],
     };
     let mut launch = options.clone();
     launch.combined_sampler = true;

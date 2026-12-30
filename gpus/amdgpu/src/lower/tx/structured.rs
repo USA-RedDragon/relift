@@ -19,6 +19,9 @@ mod images;
 mod loop_regions;
 mod predicates;
 mod readcheck;
+pub use readcheck::checkeddesc::{
+    CheckedDescriptor, CheckedPixel, CheckedSlice, lower_pixel_checked_descriptors,
+};
 pub use readcheck::{
     CheckedBuffer, CheckedRead, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
 };
@@ -468,7 +471,12 @@ fn lower_with_slots(
     }
     let checked = match route {
         Route::Checked(proof) => Some(proof.bind(&mut t, false)),
-        Route::CheckedImages(recipe) => Some(recipe.proof.bind(&mut t, true)),
+        Route::CheckedImages(recipe) => Some(
+            recipe
+                .proof
+                .bind(&mut t, true)
+                .with_descriptors(recipe.descriptors),
+        ),
         _ => None,
     };
     let schedule = Schedule {
@@ -562,6 +570,9 @@ impl Schedule<'_> {
                                     }
                                     "S_MOV_B32" if node.inst.field("SDST") == Some(124) => continue,
                                     name if image_forms::sampled(name) => {
+                                        if let Some(view) = &self.checked {
+                                            view.authorize(t, n, &node.inst)?;
+                                        }
                                         t.sampler_var = self.samplers.get(n).copied().flatten();
                                         let previous = n
                                             .checked_sub(1)

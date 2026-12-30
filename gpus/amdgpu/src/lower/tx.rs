@@ -8,7 +8,8 @@ mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
 pub use structured::{
-    CheckedBuffer, CheckedRead, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
+    CheckedBuffer, CheckedDescriptor, CheckedPixel, CheckedRead, CheckedSite, CheckedSlice,
+    lower_pixel_checked, lower_pixel_checked_buffers, lower_pixel_checked_descriptors,
     lower_pixel_checked_images,
 };
 pub use structured::{
@@ -1479,7 +1480,11 @@ impl Tx {
     }
 
     fn image_binding(&self) -> u32 {
-        3 + self.plane_image + u32::from(self.plane_image >= 4)
+        Self::image_slot(self.plane_image)
+    }
+
+    fn image_slot(slot: u32) -> u32 {
+        3 + slot + u32::from(slot >= 4)
     }
 
     pub(super) fn pixel_snapshot_data(&mut self) -> u32 {
