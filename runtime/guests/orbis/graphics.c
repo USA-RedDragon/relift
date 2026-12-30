@@ -383,7 +383,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                  (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) && pair->pixel->color_format == 4 &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     unsigned shader = kill ? 0x40u : early ? 0x10u : 0;
-    bool exact_discard = ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD;
+    unsigned base = ps & ~RL_ORBIS_PS_MRT;
+    bool exact_discard = base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD;
     bool vrs_checked = false;
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
@@ -470,6 +471,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const uint32_t input = param ? RL_ORBIS_PS_PERSP_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS;
     const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
     const bool discard = (ps->requirements & RL_ORBIS_PS_DISCARD) != 0;
+    const bool mrt = discard && (ps->requirements & RL_ORBIS_PS_MRT);
     const rl_orbis_indirect *record = NULL;
     if (program->indirect_count && !program->indirect)
         issue(pair, "missing indirect descriptor table");
@@ -495,9 +497,9 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         return ps->requirements;
     }
     const uint32_t requirements = input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
-                                  (discard ? RL_ORBIS_PS_DISCARD : 0);
+                                  (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
-        ps->color_format != (discard ? 9u : 4u) || ps->ps_input_addr != (param ? 2u : 0u) ||
+        (!mrt && ps->color_format != (discard ? 9u : 4u)) || ps->ps_input_addr != (param ? 2u : 0u) ||
         (discard ? param : ps->wave_size != 64) || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
         ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
         (rl_orbis_pm4_reg(p, 0xA1B8) & ~(discard ? 1u << 24 : 0)) ||
@@ -506,7 +508,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (param)
         parameter_channels(pair);
     single_sample_state(p, pair, discard);
-    return param ? input : 0;
+    return (param ? input : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
 }
 
 const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
@@ -600,15 +602,17 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             ps = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
         }
         bool discard = (ps & RL_ORBIS_PS_DISCARD) != 0;
-        if (ps == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD) {
+        uint32_t discard_base = ps & ~RL_ORBIS_PS_MRT;
+        if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD) {
             const rl_orbis_graphics *v = pair->pixel;
+            bool mrt = (ps & RL_ORBIS_PS_MRT) != 0;
             if (ps == RL_ORBIS_PS_DISCARD_LOAD && v->user_sgprs < 8)
                 issue(pair, "pixel discard IMAGE_LOAD requires eight inline image words");
-            if (v->ps_input_addr || v->color_format != 9 || v->rsrc1_mode != 0xC0000 ||
+            if (v->ps_input_addr || (!mrt && v->color_format != 9) || v->rsrc1_mode != 0xC0000 ||
                 rl_orbis_pm4_reg(p, 0xA1B6) || (rl_orbis_pm4_reg(p, 0xA200) & 6) == 4)
                 issue(pair, "pixel discard exact launch");
             single_sample_state(p, pair, true);
-            ps = RL_ORBIS_PS_NO_LIVE_INPUTS;
+            ps = RL_ORBIS_PS_NO_LIVE_INPUTS | (ps & RL_ORBIS_PS_MRT);
         } else if (discard || (ps & RL_ORBIS_PS_QUAD_CONTROL)) {
             const rl_orbis_graphics *v = pair->pixel;
             bool joined = discard || (ps & RL_ORBIS_PS_GUARDED_JOIN);

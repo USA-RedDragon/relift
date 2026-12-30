@@ -97,6 +97,43 @@ fn snapshot_pixel() -> Vec<u32> {
     relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o).expect("lower discard snapshot")
 }
 
+const DISCARD_MRT: &[u32] = &[
+    0x7e080200, 0x7e0002ff, 0x38003c00, 0x7e0202ff, 0x3c003400, 0x7e0402ff, 0x3e800000, 0x7c2208f0,
+    0xbf880005, 0xf800140f, 0x0100, 0xf8000811, 2, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+const DISCARD_SNAPSHOT_MRT: &[u32] = &[
+    0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080204, 0x7e0002ff, 0x38003c00, 0x7e0202ff, 0x3c003400,
+    0x7e0402ff, 0x3e800000, 0x7c2208f0, 0xbf880005, 0xf800140f, 0x0100, 0xf8000811, 2, 0xbf810000,
+    0xf8001890, 0, 0xbf810000,
+];
+
+fn snapshot_mrt_pixel() -> Vec<u32> {
+    let p = Isa::Ps5
+        .decode_all(DISCARD_SNAPSHOT_MRT)
+        .expect("decode discard snapshot MRT");
+    let mut o = Options::graphics(Stage::Pixel, 2, 0);
+    o.wave64 = true;
+    o.color_format = 0x14;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.dx10_clamp = Some(false);
+    relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o)
+        .expect("lower discard snapshot MRT")
+}
+
+fn mrt_pixel() -> Vec<u32> {
+    let p = Isa::Ps5
+        .decode_all(DISCARD_MRT)
+        .expect("decode discard MRT");
+    let mut o = Options::graphics(Stage::Pixel, 1, 0);
+    o.wave64 = true;
+    o.color_format = 0x14;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    relift_gpu_amdgpu::lower::lower_pixel_discard(&p, &o).expect("lower discard MRT")
+}
+
 fn emit(name: &str, spv: &[u32]) {
     println!("static const uint32_t {name}[] = {{");
     for row in spv.chunks(8) {
@@ -111,6 +148,16 @@ fn main() {
     if arg.as_deref() == Some("snapshot") {
         emit("DiscardSnapshotCode", DISCARD_SNAPSHOT);
         emit("DiscardSnapshot", &snapshot_pixel());
+        return;
+    }
+    if arg.as_deref() == Some("snapshot-mrt") {
+        emit("DiscardSnapshotMrtCode", DISCARD_SNAPSHOT_MRT);
+        emit("DiscardSnapshotMrt", &snapshot_mrt_pixel());
+        return;
+    }
+    if arg.as_deref() == Some("mrt") {
+        emit("DiscardMrtCode", DISCARD_MRT);
+        emit("DiscardMrt", &mrt_pixel());
         return;
     }
     if arg.as_deref() == Some("load") {

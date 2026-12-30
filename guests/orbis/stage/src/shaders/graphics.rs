@@ -48,6 +48,18 @@ pub(super) struct Catalog {
     shader_masks: BTreeMap<Vec<u32>, u32>,
 }
 
+fn discard_mrt_exports(program: &[Inst], color: u32) -> Result<u32, String> {
+    let end = program
+        .iter()
+        .position(|i| i.name() == "S_ENDPGM")
+        .ok_or("missing MRT export end")?;
+    let first = program[..end]
+        .iter()
+        .rposition(|i| i.name() != "EXP")
+        .map_or(0, |n| n + 1);
+    pixel::mrt_exports(&program[first..end], color)
+}
+
 fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
     if let Some(i) = program.iter().find(|i| {
         i.name().starts_with("IMAGE_")
@@ -60,8 +72,10 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
         }
         return format!("pixel discard needs {} lowering", i.name());
     }
-    if color >> 4 != 0 {
-        return "pixel discard needs multiple render target linkage".into();
+    if color >> 4 != 0
+        && let Err(reason) = discard_mrt_exports(program, color)
+    {
+        return format!("pixel discard MRT: {reason}");
     }
     if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
         return "pixel discard needs a descriptor and scalar memory snapshot".into();
@@ -880,7 +894,7 @@ impl Catalog {
             && !flat
             && !persp
             && sample.is_none()
-            && colour == 9
+            && (colour == 9 || colour >> 4 != 0)
             && mode == 0xc0000
             && ctx[&0x1b8] & !(1 << 24) == 0
             && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
@@ -892,6 +906,20 @@ impl Catalog {
             options.wave64 = wave == 64;
             let fetch = program.iter().any(|i| i.name() == "IMAGE_LOAD");
             let snapshot = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
+            let mrt = colour >> 4 != 0;
+            let mask = if mrt {
+                if !snapshot
+                    && let Some(i) = program.iter().find(|i| i.name().starts_with("IMAGE_"))
+                {
+                    return Err(format!("pixel discard MRT needs {} linkage", i.name()));
+                }
+                Some(
+                    discard_mrt_exports(&program, colour)
+                        .map_err(|e| format!("pixel discard MRT: {e}"))?,
+                )
+            } else {
+                None
+            };
             let (mode, requirements, spv, plan) = if snapshot {
                 let requirements = 4 | 16384 | 8192;
                 let plan = snapshot::prove_discard(&program, users)?;
@@ -913,6 +941,9 @@ impl Catalog {
                     .map_err(|e| e.to_string())?;
                 (mode, 4 | 16384 | if fetch { 2 | 16 } else { 0 }, spv, None)
             };
+            if let Some(mask) = mask {
+                self.shader_masks.insert(code.clone(), mask);
+            }
             let key = Variant {
                 stage: 1,
                 code,
@@ -921,7 +952,7 @@ impl Catalog {
                 inputs,
                 colour,
                 wave,
-                requirements,
+                requirements: requirements | (u32::from(mrt) << 9),
                 raw: None,
                 raw_quads: 0,
                 indirect: None,

@@ -2843,10 +2843,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (req & RL_ORBIS_PS_PROJECTED)
         req &= ~(RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
+    uint32_t discard_base = req & ~RL_ORBIS_PS_MRT;
     bool discard_load = req == RL_ORBIS_PS_DISCARD_LOAD;
     bool discard_snapshot = discard && pair->pixel->pixel_load_count;
-    if (req == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load)
-        req = RL_ORBIS_PS_NO_LIVE_INPUTS;
+    if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load)
+        req = RL_ORBIS_PS_NO_LIVE_INPUTS | (req & RL_ORBIS_PS_MRT);
     if (discard_snapshot)
         req &= ~RL_ORBIS_PS_DISCARD;
     if (req == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0))
@@ -2900,7 +2901,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (joined && quad)
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
-                    pair->pixel->color_format != (discard_snapshot ? 9u : 4u)))
+                    (!(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot ? 9u : 4u))))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param && !position &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))

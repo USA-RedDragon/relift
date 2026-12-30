@@ -1,6 +1,109 @@
 #include "pixel_discard_spv.inc"
 #include "pixel_discard_load_spv.inc"
 #include "pixel_discard_snapshot_spv.inc"
+#include "pixel_discard_mrt_spv.inc"
+#include "pixel_discard_snapshot_mrt_spv.inc"
+
+static void catalog_discard_mrt(bool snapshot)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { color0 = 0x8000, color1 = 0x9000, zbuffer = 0xa000, scalar = 0x3000, pixels = 32 * 32 };
+    if (snapshot) {
+        CHECK_EQ(rl_orbis_init(NULL), 0);
+        CHECK_EQ(rl_orbis_map_fixed(BASE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    }
+    const uint32_t vs[] = { 0xbf810000u };
+    const rl_orbis_pixel_load load = { .root = 1, .words = 1 };
+    rl_orbis_graphics rows[] = {
+        { DiscardMrtCode, DiscardMrt, sizeof DiscardMrtCode, sizeof DiscardMrt, 1, 1, 0xc0000, 0, 0x14, 64,
+          .requirements = RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_MRT, .shader_mask = 0x1f },
+        { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 256 },
+    };
+    const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    if (snapshot) {
+        rows[0] = (rl_orbis_graphics){ DiscardSnapshotMrtCode, DiscardSnapshotMrt,
+            sizeof DiscardSnapshotMrtCode, sizeof DiscardSnapshotMrt, 1, 2, 0xc0000, 0, 0x14, 64,
+            .requirements = rows[0].requirements | RL_ORBIS_PS_DX10_CLAMP, .shader_mask = 0x1f,
+            .pixel_loads = &load, .pixel_load_count = 1, .dx10_clamp_key = 1 };
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ BASE + scalar, 0 }, 2));
+        p->ordered_memory = true;
+    }
+    memcpy(g_mem, rows[0].code, rows[0].code_bytes);
+    memcpy(g_mem + 64, vs, sizeof vs);
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 2u * rows[0].user_sgprs }, 4));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 256) >> 8, 0, 0, 2, 0x3f800000 }, 5));
+    const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA2DC, 0xA019, 0xA212, 0xA191,
+                               0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C4, 0xA000, 0xA010, 0xC263 };
+    for (unsigned i = 0; i < sizeof state / sizeof *state; i++) {
+        rl_orbis_pm4_space space = state[i] >= 0xC000 ? RL_PM4_UCONFIG : RL_PM4_CONTEXT;
+        CHECK(rl_orbis_pm4_set(p, space, state[i], (uint32_t[]){ 0 }, 1));
+    }
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA200, (uint32_t[]){ 6 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA203, (uint32_t[]){ 0x40 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 0x14 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 1u << 23 }, 1));
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 },
+        .color = {
+            { .image = { BASE + color0, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 },
+            { .image = { BASE + color1, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_R32F, .write_mask = 1 },
+        },
+        .depth = { .test = true, .write = true, .zrange_precision = true, .compare = VK_COMPARE_OP_LESS,
+                   .image = { BASE + zbuffer, 32, 32, 128, 4, 0, 0, 32 } },
+    };
+    const uint32_t offsets[] = { color0 / 4, color1 / 4, zbuffer / 4 };
+    const uint32_t before[] = { 0x8f5a31b9, 0x3f600000, 0x3f400000 };
+    const uint32_t after[] = { 0xff4080ff, 0x3e800000, 0x3f000000 };
+    for (unsigned run = 0; run < 4; run++) {
+        if (snapshot)
+            g_mem[scalar / 4] = run ? 0x3f800000 : 0;
+        else
+            CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ run ? 0x3f800000 : 0 }, 1));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA08F, (uint32_t[]){ run == 2 ? 0xff : 0x1f }, 1));
+        if (run == 3)
+            draw.color[1].format = RL_ORBIS_RGBA8;
+        for (unsigned i = 0; i < 3; i++)
+            for (unsigned n = 0; n < pixels; n++)
+                g_mem[offsets[i] + n] = before[i];
+        bool ok = rl_orbis_draw_catalog(&catalog, p, &packet, &draw);
+        if (run < 2 && !ok)
+            fprintf(stderr, "discard MRT run %u: %s\n", run, p->error);
+        CHECK_EQ(ok, run < 2);
+        if (run == 2)
+            CHECK(strstr(p->error, "CB_SHADER_MASK"));
+        if (run == 3)
+            CHECK(strstr(p->error, "MRT export incompatible with CB_COLOR1_INFO"));
+        for (unsigned y = 0; y < 32; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                const bool keep = run == 1 && x >= 8 && x < 24 && y >= 8 && y < 24;
+                for (unsigned i = 0; i < 3; i++)
+                    CHECK_EQ(g_mem[offsets[i] + y * 32 + x], keep ? after[i] : before[i]);
+            }
+        p->error[0] = '\0';
+    }
+    fprintf(stderr, "discard MRT%s: exact 32x32 RGBA8, R32F and depth pixels on %s\n",
+            snapshot ? " (v7 snapshot)" : "", rl_vkdev()->name);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_catalog_discard_mrt)
+{
+    catalog_discard_mrt(false);
+}
+
+TEST(pm4_gfx10_catalog_discard_snapshot_mrt)
+{
+    catalog_discard_mrt(true);
+}
 
 static unsigned discard_snapshot_reads[2];
 

@@ -248,6 +248,88 @@ fn exact_alpha_test_is_cataloged_as_discard() {
     assert!(spv[5..].contains(&0x0001_00fc));
 }
 
+const EXACT_DISCARD_MRT: [u32; 15] = [
+    0x7e080200, 0x7e0002ff, 0x38003c00, 0x7e0202ff, 0x3c003400, 0x7e0402ff, 0x3e800000, 0x7c2208f0,
+    0xbf880005, 0xf800140f, 0x0100, 0xf8000811, 2, 0xbf810000, 0xf8001890,
+];
+
+fn exact_discard_mrt_words() -> Vec<u32> {
+    let mut words = EXACT_DISCARD_MRT.to_vec();
+    words.extend([0, 0xbf810000]);
+    words
+}
+
+#[test]
+fn exact_discard_links_mixed_mrt_exports() {
+    let words = exact_discard_mrt_words();
+    let rows = catalog_inputs(&words, 0x14, [0, 0, 1, 0xc0000, 0, 0]).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 512 | 16384);
+    assert!(spv[5..].contains(&0x0001_00fc));
+    for location in 0..2 {
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [30, location])
+        );
+    }
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    assert!(text.contains(".shader_mask = 31u"));
+}
+
+#[test]
+fn exact_discard_combines_mrt_with_scalar_snapshot() {
+    let words = [
+        0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080204, 0x7e0002ff, 0x38003c00, 0x7e0202ff,
+        0x3c003400, 0x7e0402ff, 0x3e800000, 0x7c2208f0, 0xbf880005, 0xf800140f, 0x0100, 0xf8000811,
+        2, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = catalog_inputs(&words, 0x14, [0, 0, 2, 0xc0000, 0, 0]).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 512 | 8192 | 16384);
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 1);
+    assert!(plan.samples.is_empty());
+    for location in 0..2 {
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [30, location])
+        );
+    }
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    assert!(text.contains(".shader_mask = 31u"));
+    assert!(text.contains(".pixel_load_count = 1"));
+}
+
+#[test]
+fn exact_discard_refuses_unproved_mrt_exports() {
+    let launch = [0, 0, 1, 0xc0000, 0, 0];
+    let words = exact_discard_mrt_words();
+    assert_eq!(
+        catalog_inputs(&words, 0x54, launch).err().as_deref(),
+        Some("pixel discard MRT: SPI_SHADER_COL_FORMAT")
+    );
+    for (index, flip, reason) in [
+        (9, 1 << 11, "consecutive MRT exports"),
+        (9, 1 << 12, "consecutive MRT exports"),
+        (11, 1 << 4, "consecutive MRT exports"),
+        (11, 1 << 10, "COMPR"),
+        (12, 32, "uninitialized VGPR export"),
+    ] {
+        let mut bad = words.clone();
+        bad[index] ^= flip;
+        let error = catalog_inputs(&bad, 0x14, launch).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+    let mut packed = words;
+    packed[11] = 0xf8000c13;
+    let rows = catalog_inputs(&packed, 0x44, launch).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    assert!(text.contains(".shader_mask = 63u"));
+}
+
 #[test]
 fn exact_alpha_test_refuses_missing_barycentric_register() {
     let words = [
