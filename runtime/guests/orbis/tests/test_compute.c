@@ -329,8 +329,49 @@ TEST(orbis_compute_binds_live_descriptor_recipe_before_readback)
 }
 
 #if defined(__linux__)
+#include <pthread.h>
+#include <time.h>
+
 static _Thread_local const rlvk_dev *compute_device;
-static unsigned compute_creates, compute_destroys;
+static unsigned compute_creates, compute_destroys, compute_submits;
+static const uint64_t grid_base = UINT64_C(0x400000000), grid_pc = UINT64_C(0x500000000);
+static pthread_mutex_t compile_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t compile_cond = PTHREAD_COND_INITIALIZER;
+static pthread_t mapper;
+static enum { NO_GATE, MAP_OTHER, REVOKE_ANCHOR, CHANGE_SHADER } gate_action;
+static bool mapper_started, mapper_done, mapped_during_compile;
+static int mapper_result;
+
+static void *map_during_compile(void *arg)
+{
+    (void)arg;
+    if (gate_action == MAP_OTHER)
+        mapper_result = rl_orbis_map_fixed(grid_base + 0x100000, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ);
+    else if (gate_action == REVOKE_ANCHOR)
+        mapper_result = rl_orbis_protect(grid_base, RL_ORBIS_PAGE, 0);
+    else
+        mapper_result = !rl_orbis_agc_write(grid_pc, &(uint32_t){0}, 4);
+    pthread_mutex_lock(&compile_mutex);
+    mapper_done = true;
+    pthread_cond_signal(&compile_cond);
+    pthread_mutex_unlock(&compile_mutex);
+    return NULL;
+}
+
+static void compile_gate(void)
+{
+    struct timespec until;
+    if (clock_gettime(CLOCK_REALTIME, &until))
+        return;
+    until.tv_sec += 3;
+    pthread_mutex_lock(&compile_mutex);
+    mapper_started = pthread_create(&mapper, NULL, map_during_compile, NULL) == 0;
+    while (mapper_started && !mapper_done)
+        if (pthread_cond_timedwait(&compile_cond, &compile_mutex, &until))
+            break;
+    mapped_during_compile = mapper_done;
+    pthread_mutex_unlock(&compile_mutex);
+}
 
 const rlvk_dev *__real_rl_vkdev(void);
 const rlvk_dev *__wrap_rl_vkdev(void);
@@ -345,6 +386,8 @@ static rlvk_result RLVK_CALL create_compute(rlvk_handle dev, rlvk_handle cache, 
                                             rlvk_handle *out)
 {
     compute_creates += count;
+    if (gate_action && !mapper_started)
+        compile_gate();
     return __real_rl_vkdev()->vkCreateComputePipelines(dev, cache, count, info, alloc, out);
 }
 
@@ -388,6 +431,113 @@ static void run_cached(rl_orbis_pm4 *p, unsigned value, bool success)
     CHECK_EQ(mem[4], success ? value : 0xdeadbeef);
     CHECK_EQ(mem[5], ~value);
     CHECK_EQ(mem[8], success ? 0x12345678 : 0);
+}
+
+static rlvk_result RLVK_CALL count_submit(rlvk_handle queue, uint32_t count, const rlvk_submit_info *info,
+                                          rlvk_handle fence)
+{
+    ++compute_submits;
+    return __real_rl_vkdev()->checked_QueueSubmit(queue, count, info, fence);
+}
+
+static bool grid_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                          const rl_orbis_pm4_dispatch *d)
+{
+    const char *reason = NULL;
+    bool ok = rl_orbis_compute_launch(user, 1, p, packet, d, &reason);
+    return reason ? rl_orbis_pm4_fail(p, packet, "%s", reason) : ok;
+}
+
+TEST(orbis_compute_compile_without_view_lock)
+{
+#include "compute_xyz_grid_catalog.inc"
+    CHECK(rl_orbis_compute_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rlvk_dev device = *rl_vkdev();
+    device.vkCreateComputePipelines = create_compute;
+    device.vkDestroyPipeline = destroy_compute;
+    device.checked_QueueSubmit = count_submit;
+    compute_device = &device;
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    enum { N = 8 * 8 * 2 * 64, PAD = 1024 * 1024 / 4 };
+    static uint32_t data[N], padded[sizeof spv0 / 4 + PAD];
+    CHECK_EQ(rl_orbis_init_space(NULL, false), 0);
+    CHECK_EQ(rl_orbis_map_fixed(grid_base, sizeof data, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(grid_pc, RL_ORBIS_PAGE, rw), 0);
+    const uint64_t label = grid_pc + 512, stream = grid_pc + 1024;
+    uint32_t commands[] = {
+        SH(0x207, 3), 8, 8, 1, SH(0x20c, 2), (uint32_t)(grid_pc >> 8), 0,
+        SH(0x212, 2), 0x402c0286, 0xb88, SH(0x228, 1), 0,
+        SH(0x240, 4), (uint32_t)grid_base, (uint32_t)(grid_base >> 32), 0, 0,
+        0xc0031500, 8, 8, 2, 0x41,
+        0xc0064900, 0x514, 1u << 29, (uint32_t)label, (uint32_t)(label >> 32), 0x12345678, 0, 0,
+    };
+    CHECK(rl_orbis_write(stream, commands, sizeof commands));
+    rl_orbis_compute kernel = kernels[0];
+    rl_orbis_pm4_callbacks cb = { .dispatch = grid_dispatch, .user = &kernel };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(p);
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    p->publish = rl_orbis_compute_publish;
+    p->ordered_memory = true;
+    enum { REVOKE, CHANGE, COLD, WARM, SUBMIT_FAIL, OVERSIZE, REPEAT, LOST };
+    for (unsigned pass = REVOKE; pass <= LOST; ++pass) {
+        gate_action = pass == REVOKE ? REVOKE_ANCHOR : pass == CHANGE ? CHANGE_SHADER : pass == COLD ? MAP_OTHER : NO_GATE;
+        mapper_started = mapper_done = mapped_during_compile = false;
+        if (pass == SUBMIT_FAIL)
+            device.checked_QueueSubmit = reject_compute;
+        if (pass == OVERSIZE) {
+            device.checked_QueueSubmit = count_submit;
+            size_t at = sizeof spv0 / 4 - 2;
+            CHECK_EQ(spv0[at], 0x100fd);
+            memcpy(padded, spv0, at * 4);
+            for (size_t i = 0; i < PAD; ++i)
+                padded[at + i] = 0x10000;
+            memcpy(padded + at + PAD, spv0 + at, 8);
+            kernel.spv = padded;
+            kernel.spv_bytes = sizeof padded;
+        }
+        if (pass == LOST)
+            device.checked_WaitForFences = lose_compute;
+        memset(data, 0xa5, sizeof data);
+        uint32_t value = 0;
+        CHECK(rl_orbis_write(grid_base, data, sizeof data));
+        CHECK(rl_orbis_write(grid_pc, code0, sizeof code0));
+        CHECK(rl_orbis_write(label, &value, sizeof value));
+        unsigned creates = compute_creates;
+        compute_submits = 0;
+        bool ok = rl_orbis_pm4_run(p, stream, sizeof commands / 4);
+        if (mapper_started)
+            CHECK_EQ(pthread_join(mapper, NULL), 0);
+        if (gate_action) {
+            CHECK(mapper_started);
+            CHECK_EQ(mapper_result, 0);
+            CHECK(mapped_during_compile);
+        }
+        if (pass == REVOKE) {
+            CHECK(strstr(p->error, "mapped CPU-readable span"));
+            CHECK_EQ(rl_orbis_protect(grid_base, RL_ORBIS_PAGE, rw), 0);
+        }
+        bool success = pass == COLD || pass == WARM || pass == OVERSIZE || pass == REPEAT;
+        if (success && !ok)
+            fprintf(stderr, "grid failure: %s\n", p->error);
+        CHECK_EQ(ok, success);
+        CHECK_EQ(compute_creates - creates, pass != WARM && pass != SUBMIT_FAIL);
+        CHECK_EQ(compute_submits, success ? 2 : pass == LOST ? 1 : 0);
+        CHECK_EQ(compute_creates - compute_destroys, pass == COLD || pass == WARM || pass == LOST);
+        CHECK(rl_orbis_read(label, &value, sizeof value));
+        CHECK_EQ(value, success ? 0x12345678 : 0);
+        CHECK(rl_orbis_read(grid_base, data, sizeof data));
+        for (unsigned i = 0; i < N; ++i)
+            CHECK_EQ(data[i], success ? i : 0xa5a5a5a5);
+    }
+    CHECK(rl_vkdev_lost());
+    rl_orbis_pm4_free(p);
+    rl_vkdev_reap();
+    CHECK_EQ(compute_creates, compute_destroys);
+    compute_device = NULL;
 }
 
 TEST(orbis_compute_pipeline_reuse)

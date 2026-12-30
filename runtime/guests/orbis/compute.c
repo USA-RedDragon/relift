@@ -467,10 +467,15 @@ static void save_pipeline(rl_orbis_pm4 *p, const rlvk_dev *v, const rl_orbis_com
     *entry = (compute_pipeline){ 0 };
 }
 
+typedef struct dispatch_program {
+    const rlvk_dev *v;
+    compute_pipeline bundle;
+} dispatch_program;
+
 typedef struct job {
     rlvk_retired retired;
     const rlvk_dev *v;
-    rlvk_handle commands, descriptors, module, fence;
+    rlvk_handle commands, descriptors, fence;
     compute_pipeline program;
     rlvk_buf buf[2];
 } job;
@@ -484,7 +489,6 @@ static void destroy(rlvk_retired *entry)
     v->vkDestroyCommandPool(dev, j->commands, NULL);
     v->vkDestroyDescriptorPool(dev, j->descriptors, NULL);
     drop_pipeline(v, &j->program);
-    v->vkDestroyShaderModule(dev, j->module, NULL);
     for (unsigned i = 0; i < 2; i++)
         rl_vkdev_buf_free(v, &j->buf[i]);
     free(j);
@@ -540,38 +544,8 @@ static void upload_pages(uint8_t *dst, const uint8_t *src, size_t n, const uint8
             memcpy(dst + i, src + i, RL_ORBIS_PAGE);
 }
 
-static bool create_pipeline(job *j, const rl_orbis_compute *k, const rlvk_descriptor_set_layout_binding *bindings,
-                            unsigned count)
+static bool create_pipeline(const rlvk_dev *v, const rl_orbis_compute *k, compute_pipeline *program)
 {
-    const rlvk_dev *v = j->v;
-    rlvk_handle dev = v->device;
-    rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = count,
-                                                  .pBindings = bindings };
-    rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
-                                            .setLayoutCount = 1,
-                                            .pSetLayouts = &j->program.sets };
-    rlvk_shader_module_create_info sm = { .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO, .codeSize = k->spv_bytes, .pCode = k->spv };
-    if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->program.sets)) ||
-        rl_vkdev_result(v->vkCreatePipelineLayout(dev, &pl, NULL, &j->program.layout)) ||
-        rl_vkdev_result(v->vkCreateShaderModule(dev, &sm, NULL, &j->module)))
-        return false;
-    rlvk_compute_pipeline_create_info cp = { .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
-                                             .flags = k->view_abi ? VK_PIPELINE_CREATE_DISPATCH_BASE_BIT : 0,
-                                             .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                        .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
-                                                        .module = j->module,
-                                                        .pName = "main" },
-                                             .layout = j->program.layout,
-                                             .basePipelineIndex = -1 };
-    return rl_vkdev_result(v->vkCreateComputePipelines(dev, 0, 1, &cp, NULL, &j->program.pipeline)) == RLVK_SUCCESS;
-}
-
-static bool prepare(rl_orbis_pm4 *p, job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
-                    const uint32_t *abi, const void *memory, const uint8_t *pages, rlvk_handle *cmd)
-{
-    const rlvk_dev *v = j->v;
-    rlvk_handle dev = v->device;
     const unsigned count = k->table_abi ? 3 : 2;
     rlvk_descriptor_set_layout_binding bindings[3];
     for (unsigned i = 0; i < count; i++) {
@@ -579,8 +553,64 @@ static bool prepare(rl_orbis_pm4 *p, job *j, const rl_orbis_compute *k, const rl
                                                             .descriptorCount = 1,
                                                             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                                             .stageFlags = RLVK_SHADER_STAGE_COMPUTE_BIT };
-        if (i == MATH_TABLE_BINDING)
-            continue;
+    }
+    rlvk_handle module;
+    rlvk_handle dev = v->device;
+    rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                  .bindingCount = count,
+                                                  .pBindings = bindings };
+    rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
+                                            .setLayoutCount = 1,
+                                            .pSetLayouts = &program->sets };
+    rlvk_shader_module_create_info sm = { .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO, .codeSize = k->spv_bytes, .pCode = k->spv };
+    if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &program->sets)) ||
+        rl_vkdev_result(v->vkCreatePipelineLayout(dev, &pl, NULL, &program->layout)) ||
+        rl_vkdev_result(v->vkCreateShaderModule(dev, &sm, NULL, &module)))
+        return false;
+    rlvk_compute_pipeline_create_info cp = { .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+                                             .flags = k->view_abi ? VK_PIPELINE_CREATE_DISPATCH_BASE_BIT : 0,
+                                             .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                        .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                                                        .module = module,
+                                                        .pName = "main" },
+                                             .layout = program->layout,
+                                             .basePipelineIndex = -1 };
+    rlvk_result result = rl_vkdev_result(v->vkCreateComputePipelines(dev, 0, 1, &cp, NULL, &program->pipeline));
+    v->vkDestroyShaderModule(dev, module, NULL);
+    return result == RLVK_SUCCESS;
+}
+
+static bool acquire_program(dispatch_program *program, rl_orbis_pm4 *p, const rl_orbis_compute *k)
+{
+    const rlvk_dev *v = program->v;
+    check_pipelines(p, v);
+    if (!v || rl_vkdev_lost())
+        return false;
+    if (take_pipeline(p, k, &program->bundle) || create_pipeline(v, k, &program->bundle))
+        return true;
+    drop_pipeline(v, &program->bundle);
+    program->bundle = (compute_pipeline){ 0 };
+    check_pipelines(p, v);
+    return false;
+}
+
+static bool finish_program(dispatch_program *program, rl_orbis_pm4 *p, const rl_orbis_compute *k, bool ok)
+{
+    if (ok)
+        save_pipeline(p, program->v, k, &program->bundle);
+    if (program->bundle.pipeline)
+        drop_pipeline(program->v, &program->bundle);
+    check_pipelines(p, program->v);
+    return ok;
+}
+
+static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
+                    const uint32_t *abi, const void *memory, const uint8_t *pages, rlvk_handle *cmd)
+{
+    const rlvk_dev *v = j->v;
+    rlvk_handle dev = v->device;
+    const unsigned count = k->table_abi ? 3 : 2;
+    for (unsigned i = 0; i < 2; i++) {
         size_t n = i ? k->bytes : abi_bytes(k);
         if (!rl_vkdev_buf_make(v, &j->buf[i], n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
             return false;
@@ -593,8 +623,6 @@ static bool prepare(rl_orbis_pm4 *p, job *j, const rl_orbis_compute *k, const rl
                 return false;
         }
     }
-    if (!take_pipeline(p, k, &j->program) && !create_pipeline(j, k, bindings, count))
-        return false;
     rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = count };
     rlvk_descriptor_pool_create_info dp = {
         .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps
@@ -682,27 +710,27 @@ static bool collect_output(const rl_orbis_compute *k, uint32_t *abi, const uint8
     return true;
 }
 
-static bool execute(rl_orbis_pm4 *p, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory,
+static bool execute(dispatch_program *program, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, uint32_t *abi, void *memory,
                     const uint8_t *pages, compute_output *output)
 {
-    const rlvk_dev *v = rl_vkdev();
-    check_pipelines(p, v);
-    if (!v || rl_vkdev_lost())
+    const rlvk_dev *v = program->v;
+    if (rl_vkdev() != v || rl_vkdev_lost() || !program->bundle.pipeline)
         return false;
     job *j = calloc(1, sizeof *j);
     if (!j)
         return false;
     j->v = v;
+    j->program = program->bundle;
+    program->bundle = (compute_pipeline){ 0 };
     rlvk_handle cmd;
     bool ok = false;
-    if (prepare(p, j, k, d, abi, memory, pages, &cmd)) {
+    if (prepare(j, k, d, abi, memory, pages, &cmd)) {
         rlvk_submit_info sub = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
         rl_vkdev_guest_queue_lock();
         rlvk_result result = rl_vkdev_result(v->checked_QueueSubmit(v->guest_queue, 1, &sub, j->fence));
         rl_vkdev_guest_queue_unlock();
         if (result == RLVK_SUCCESS) {
             if (rl_vkdev_result(v->checked_WaitForFences(v->device, 1, &j->fence, 1, UINT64_MAX)) != RLVK_SUCCESS) {
-                check_pipelines(p, v);
                 rl_vkdev_retire(&j->retired, destroy);
                 return false;
             }
@@ -713,12 +741,13 @@ static bool execute(rl_orbis_pm4 *p, const rl_orbis_compute *k, const rl_orbis_p
                     ok = collect_output(k, abi, memory, j->buf[1].map, pages, output);
                     rl_vkdev_read_end();
                 }
-                if (ok || (k->view_abi && abi[ABI_FAULT] == 2 && abi[VIEW_MISS] == 1))
-                    save_pipeline(p, v, k, &j->program);
+                if (ok || (k->view_abi && abi[ABI_FAULT])) {
+                    program->bundle = j->program;
+                    j->program = (compute_pipeline){ 0 };
+                }
             }
         }
     }
-    check_pipelines(p, v);
     destroy(&j->retired);
     return ok;
 }
@@ -1149,7 +1178,8 @@ static bool stage_image(const rl_orbis_pm4 *p, uint64_t lo, uint8_t *memory, uin
  * Failed stores and atomics never reach the saved input.
  */
 static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
-                       const rl_orbis_pm4_dispatch *d, uint32_t result[VIEW_WORDS], uint32_t ci_inactive)
+                       const rl_orbis_pm4_dispatch *d, uint32_t result[VIEW_WORDS], uint32_t ci_inactive,
+                       dispatch_program *program)
 {
     uint32_t *abi = result;
     rl_orbis_compute window = *k;
@@ -1336,7 +1366,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         abi[base_word] = (uint32_t)lo;
         abi[base_word + 1] = (uint32_t)(lo >> 32);
         compute_output output = { 0 };
-        bool completed = execute(p, &window, d, abi, memory, staged, &output);
+        bool completed = (k->view_abi || acquire_program(program, p, k)) &&
+                         execute(program, &window, d, abi, memory, staged, &output);
         if (staged && !completed && abi[ABI_FAULT] && !rl_vkdev_lost()) {
             bool filled = read_image_pages(p, lo, memory, staged, count, true);
             free(staged);
@@ -1415,42 +1446,46 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
     return ok;
 }
 
-bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+static bool preflight(dispatch_program *program, const rl_orbis_compute *k, rl_orbis_pm4 *p,
+                      const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
-    const char *error = rl_orbis_compute_state(p, d, k);
-    if (error && k && (k->view_abi || k->table_abi || rsq_binding(k)))
-        return rl_orbis_pm4_fail(p, packet, "%s", error);
-    if (!registered || error || !matches(k, p, d))
-        return false;
     const rlvk_dev *v = rl_vkdev();
-    if (!v)
+    program->v = v;
+    check_pipelines(p, v);
+    if (!v || rl_vkdev_lost())
         return k->view_abi && missing_shader_int64
                    ? rl_orbis_pm4_fail(p, packet, "compute live view requires shaderInt64")
                    : false;
-    if (k->view_abi && (!k->bytes || k->bytes % 4 || k->base % 4 || k->base >= (UINT64_C(1) << 48) ||
-                        k->bytes > (UINT64_C(1) << 48) - k->base))
-        return rl_orbis_pm4_fail(p, packet, "invalid compute live view span");
     if (k->view_abi && k->threads[0] == 128 && (k->wave64 ? 2u : 4u) > max_local_x)
         return rl_orbis_pm4_fail(p, packet, "multiwave dispatch exceeds host local workgroup limits");
     if (d->x > max_group_count[0] || d->y > max_group_count[1] || d->z > max_group_count[2])
         return rl_orbis_pm4_fail(p, packet, "dispatch exceeds host workgroup limits");
-    if (needs_atomic64(k)) {
-        if (!atomic64_enabled(v->device_pnext))
-            return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");
-        if (k->base % 8)
-            return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
-    }
+    if (needs_atomic64(k) && !atomic64_enabled(v->device_pnext))
+        return rl_orbis_pm4_fail(p, packet, "compute dispatch requires shaderBufferInt64Atomics");
     if (k->table_abi) {
         if (!rsq_three_descriptors || max_storage_range < math_table_size(k->table_abi)) {
             const char *op = k->table_abi == COS_TABLE_ABI ? "V_COS_F32" : "V_RSQ_F32";
             return rl_orbis_pm4_fail(p, packet, "%s table exceeds host storage buffer limits", op);
         }
-        error = math_prepare(v, k);
+        const char *error = math_prepare(v, k);
         if (error)
             return rl_orbis_pm4_fail(p, packet, "%s", error);
     }
+    return !k->view_abi || acquire_program(program, p, k);
+}
+
+static bool dispatch_bound(dispatch_program *program, const rl_orbis_compute *k, rl_orbis_pm4 *p,
+                           const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+{
+    if (rl_vkdev() != program->v || rl_vkdev_lost())
+        return false;
+    if (k->view_abi && (!k->bytes || k->bytes % 4 || k->base % 4 || k->base >= (UINT64_C(1) << 48) ||
+                        k->bytes > (UINT64_C(1) << 48) - k->base))
+        return rl_orbis_pm4_fail(p, packet, "invalid compute live view span");
+    if (needs_atomic64(k) && k->base % 8)
+        return rl_orbis_pm4_fail(p, packet, "compute dispatch Int64Atomics needs a qword-aligned window");
     uint32_t abi[VIEW_WORDS] = { 0 };
-    bool ok = run_window(k, p, packet, d, abi, 0);
+    bool ok = run_window(k, p, packet, d, abi, 0, program);
     uint32_t fault = abi[ABI_FAULT];
     if (fault && k->view_abi) {
         if (fault & (1u << 25))
@@ -1504,6 +1539,67 @@ bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const
     return ok;
 }
 
+bool rl_orbis_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
+{
+    const char *error = rl_orbis_compute_state(p, d, k);
+    if (error && k && (k->view_abi || k->table_abi || rsq_binding(k)))
+        return rl_orbis_pm4_fail(p, packet, "%s", error);
+    if (!registered || error || !matches(k, p, d))
+        return false;
+    dispatch_program program = { 0 };
+    if (!preflight(&program, k, p, packet, d))
+        return false;
+    bool ok = dispatch_bound(&program, k, p, packet, d);
+    return finish_program(&program, p, k, ok);
+}
+
+bool rl_orbis_compute_launch(const rl_orbis_compute *kernels, size_t count, rl_orbis_pm4 *p,
+                             const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d, const char **reason)
+{
+    const rl_orbis_compute *kernel = rl_orbis_compute_select(kernels, count, p, d, reason);
+    if (!kernel) {
+        if (!*reason)
+            *reason = "no unique supported AOT shader";
+        return false;
+    }
+    rl_orbis_compute bound = *kernel;
+    *reason = rl_orbis_compute_bind(&bound, p, d);
+    if (*reason)
+        return false;
+    if (!kernel->view_abi) {
+        if ((kernel->raw_buffer || kernel->group_store) && !rl_orbis_agc_accessible(bound.base, bound.bytes, RL_VM_RW)) {
+            *reason = kernel->raw_buffer ? "V# base is not accessible" : "per-group GLOBAL window is not accessible";
+            return false;
+        }
+        return rl_orbis_compute_dispatch(&bound, p, packet, d);
+    }
+    dispatch_program program = { 0 };
+    if (!registered || !preflight(&program, &bound, p, packet, d))
+        return false;
+    uint64_t mapped_base;
+    size_t mapped_bytes;
+    *reason = rl_orbis_compute_view_lock(bound.base, &mapped_base, &mapped_bytes);
+    if (*reason)
+        return finish_program(&program, p, &bound, false);
+    if (bound.root_kind == RL_ORBIS_COMPUTE_POINTER) {
+        bound.base = mapped_base;
+        bound.bytes = mapped_bytes;
+    }
+    p->read = rl_orbis_compute_view_read_locked;
+    p->write = rl_orbis_compute_view_write_locked;
+    if (bound.view_abi == 1) {
+        uint32_t writable = 0;
+        *reason = rl_orbis_compute_page(bound.base, bound.base, &writable);
+        if (!*reason && !writable)
+            *reason = "unguarded compute view cannot bind input-only memory";
+    }
+    bool ok = !*reason && matches(&bound, p, d) && dispatch_bound(&program, &bound, p, packet, d);
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    rl_orbis_compute_view_unlock();
+    return finish_program(&program, p, &bound, ok);
+}
+
 bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d)
 {
     if (!registered || !rl_vkdev() || !p->publish)
@@ -1513,7 +1609,9 @@ bool rl_orbis_ci_compute_dispatch(const rl_orbis_compute *k, rl_orbis_pm4 *p, co
     if (needs_atomic64(k) && !atomic64_enabled(rl_vkdev()->device_pnext))
         return rl_orbis_pm4_fail(p, packet, "CI compute requires shaderBufferInt64Atomics");
     uint32_t abi[VIEW_WORDS] = { 0 };
-    if (!run_window(k, p, packet, d, abi, 64 - rl_orbis_pm4_reg(p, 0x2e07))) {
+    dispatch_program program = { .v = rl_vkdev() };
+    bool ok = run_window(k, p, packet, d, abi, 64 - rl_orbis_pm4_reg(p, 0x2e07), &program);
+    if (!finish_program(&program, p, k, ok)) {
         uint32_t fault = abi[ABI_FAULT];
         return rl_orbis_pm4_fail(p, packet, "CI compute execution or writeback failed (fault %#x)%s%s%s", fault,
                                  fault & VIEW_GROUP_UNINITIALIZED ? " read of uninitialized LDS;" : "",

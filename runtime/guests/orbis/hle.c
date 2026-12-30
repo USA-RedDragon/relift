@@ -435,44 +435,11 @@ static bool agc_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet 
         rl_orbis_stop("orbis-agc", "call capture unavailable");
 #endif
     }
-    const char *state = NULL;
-    const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d, &state);
-    if (!kernel)
-        shader_miss(p, d, state ? state : "no unique supported AOT shader");
-    rl_orbis_compute bound_kernel = *kernel;
-    const char *reason = rl_orbis_compute_bind(&bound_kernel, p, d);
+    const char *reason = NULL;
+    bool ok = rl_orbis_compute_launch(g_agc->kernels, g_agc->kernel_count, p, packet, d, &reason);
     if (reason)
         shader_miss(p, d, reason);
-    if (kernel->view_abi) {
-        uint64_t mapped_base;
-        size_t mapped_bytes;
-        reason = rl_orbis_compute_view_lock(bound_kernel.base, &mapped_base, &mapped_bytes);
-        if (reason)
-            shader_miss(p, d, reason);
-        if (bound_kernel.root_kind == RL_ORBIS_COMPUTE_POINTER) {
-            bound_kernel.base = mapped_base;
-            bound_kernel.bytes = mapped_bytes;
-        }
-        p->read = rl_orbis_compute_view_read_locked;
-        p->write = rl_orbis_compute_view_write_locked;
-        if (kernel->view_abi == 1) {
-            uint32_t writable = 0;
-            reason = rl_orbis_compute_page(bound_kernel.base, bound_kernel.base, &writable);
-            if (reason || !writable) {
-                rl_orbis_compute_view_unlock();
-                shader_miss(p, d, reason ? reason : "unguarded compute view cannot bind input-only memory");
-            }
-        }
-        bool ok = rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
-        p->read = rl_orbis_agc_read;
-        p->write = rl_orbis_agc_write;
-        rl_orbis_compute_view_unlock();
-        return ok;
-    }
-    if ((kernel->raw_buffer || kernel->group_store) &&
-        !rl_orbis_agc_accessible(bound_kernel.base, bound_kernel.bytes, RL_VM_RW))
-        shader_miss(p, d, kernel->raw_buffer ? "V# base is not accessible" : "per-group GLOBAL window is not accessible");
-    return rl_orbis_compute_dispatch(&bound_kernel, p, packet, d);
+    return ok;
 }
 
 static void agc_diagnose(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
