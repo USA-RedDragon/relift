@@ -546,17 +546,83 @@ fn sampled_float_modifiers() {
 }
 
 #[test]
+fn sampled_unary_reads_only_defined_sources() {
+    for (opcode, expected) in [
+        (33, -1.0f32),
+        (34, -1.0),
+        (35, -2.0),
+        (36, -2.0),
+        (42, -0.5),
+    ] {
+        let plain = [0x7e04_0102 | opcode << 9];
+        let extended = [0xd580_0102 | opcode << 16, 0x2000_0102];
+        let x = if opcode == 42 { -2.0f32 } else { -1.5 };
+        for code in [&plain[..], &extended[..]] {
+            sample(&[&PREFIX, code, &TAIL]).expect("defined unary helper");
+            assert_eq!(eval(code, x.to_bits(), 0), expected.to_bits());
+        }
+        for z in [0x104, 0x302, 0x4000_0102, 0x0400_0102] {
+            assert!(sample(&[&PREFIX, &[extended[0], z], &TAIL]).is_err());
+        }
+    }
+    assert_eq!(eval(&[0x7e04_4902], 0x8000_0001, 0), 0x8000_0000);
+    assert_eq!(eval(&[0x7e04_4902], 0x7fc1_2345, 0), 0x7fc1_2345);
+}
+
+#[test]
 fn sampled_ternary_scale_before_clamp() {
     for (w, z, x, y, expected) in [
-        (0xd541_0002, 0x1c0a_0702, 0x4000_0000, 0x4080_0000, 0x40a0_0000),
-        (0xd541_8002, 0x1c0a_0702, 0x3e80_0000, 0x4080_0000, 0x3f20_0000),
-        (0xd541_0002, 0x140a_0702, 0x4000_0000, 0x4080_0000, 0x4220_0000),
-        (0xd541_0002, 0x140a_0703, 0x4000_0000, 0x4080_0000, 0x4290_0000),
-        (0xd557_0002, 0x0c0a_0702, 0x3e80_0000, 0x4080_0000, 0x3f00_0000),
+        (
+            0xd541_0002,
+            0x1c0a_0702,
+            0x4000_0000,
+            0x4080_0000,
+            0x40a0_0000,
+        ),
+        (
+            0xd541_8002,
+            0x1c0a_0702,
+            0x3e80_0000,
+            0x4080_0000,
+            0x3f20_0000,
+        ),
+        (
+            0xd541_0002,
+            0x140a_0702,
+            0x4000_0000,
+            0x4080_0000,
+            0x4220_0000,
+        ),
+        (
+            0xd541_0002,
+            0x140a_0703,
+            0x4000_0000,
+            0x4080_0000,
+            0x4290_0000,
+        ),
+        (
+            0xd557_0002,
+            0x0c0a_0702,
+            0x3e80_0000,
+            0x4080_0000,
+            0x3f00_0000,
+        ),
         (0xd557_0002, 0x1c0a_0702, 0x0080_0000, 0x4080_0000, 0),
-        (0xd557_0002, 0x1c0a_0702, 0x00ff_ffff, 0x4080_0000, 0x0080_0000),
+        (
+            0xd557_0002,
+            0x1c0a_0702,
+            0x00ff_ffff,
+            0x4080_0000,
+            0x0080_0000,
+        ),
         (0xd557_0002, 0x1c0a_0702, 0x8000_0000, 0x8000_0000, 0),
-        (0xd557_0002, 0x140a_0702, 0x7f00_0000, 0x4080_0000, 0x7f80_0000),
+        (
+            0xd557_0002,
+            0x140a_0702,
+            0x7f00_0000,
+            0x4080_0000,
+            0x7f80_0000,
+        ),
     ] {
         let code = [w, z];
         sample(&[&PREFIX, &code, &TAIL]).expect("power-of-two scale before clamp");

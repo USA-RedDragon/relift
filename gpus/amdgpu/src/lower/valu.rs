@@ -273,6 +273,21 @@ impl Tx {
         self.sel(finite, scaled, value)
     }
 
+    fn round_single(&mut self, kind: u32, a: u32) -> u32 {
+        if !(self.combined_sampler && self.projected_masks && self.flush && !self.ieee) {
+            return self.fext(kind, a);
+        }
+        let input = self.flush_bits(a);
+        let magnitude = self.opk(op::BITWISE_AND, input, 0x7fff_ffff);
+        let exact = self.testk(op::U_GREATER_THAN_EQUAL, magnitude, 0x4b00_0000);
+        let zero = self.cu(0);
+        let finite = self.sel(exact, zero, input);
+        let rounded = self.fext(kind, finite);
+        let sign = self.opk(op::BITWISE_AND, input, 0x8000_0000);
+        let signed = self.op(op::BITWISE_OR, rounded, sign);
+        self.sel(exact, input, signed)
+    }
+
     fn dword_input(i: &Inst) -> bool {
         match i.encoding().name {
             "ENC_VOP1" => matches!(i.field("SRC0"), Some(256..=511)),
@@ -664,7 +679,10 @@ impl Tx {
         let a = x[0];
         let b = x.get(1).copied().unwrap_or(a);
         let c = x.get(2).copied().unwrap_or(a);
-        if self.combined_sampler && self.projected_masks && self.flush && !self.ieee
+        if self.combined_sampler
+            && self.projected_masks
+            && self.flush
+            && !self.ieee
             && let Some(cube) = Cube::decode(i)
         {
             need(3)?;
@@ -778,11 +796,11 @@ impl Tx {
             {
                 self.ps5_rcp(a)
             }
-            "V_TRUNC_F32" => self.fext(glsl::TRUNC, a),
-            "V_CEIL_F32" => self.fext(glsl::CEIL, a),
-            "V_RNDNE_F32" => self.fext(glsl::ROUND_EVEN, a),
+            "V_TRUNC_F32" => self.round_single(glsl::TRUNC, a),
+            "V_CEIL_F32" => self.round_single(glsl::CEIL, a),
+            "V_RNDNE_F32" => self.round_single(glsl::ROUND_EVEN, a),
             "V_FRACT_F32" => self.fract_f32(a),
-            "V_FLOOR_F32" => self.fext(glsl::FLOOR, a),
+            "V_FLOOR_F32" => self.round_single(glsl::FLOOR, a),
             "V_CNDMASK_B32" => {
                 need(2)?;
                 let index = self.bit_index(lane);
@@ -1651,7 +1669,12 @@ impl Tx {
         if self.snapshot_rcp && i.name() == "V_FMA_MIX_F32" {
             return self.pixel_mix(i);
         }
-        if half::convert::accepts(i) {
+        if half::convert::accepts(i)
+            || self.combined_sampler
+                && self.projected_masks
+                && self.half_mode == 0xc0
+                && half::convert::compact_expand(i)
+        {
             return self.convert_half(i);
         }
         if half::packed_half(i) {

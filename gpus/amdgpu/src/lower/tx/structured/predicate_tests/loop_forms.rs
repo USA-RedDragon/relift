@@ -1,6 +1,20 @@
 use super::{PREFIX, TAIL, eval, sample};
 
 #[test]
+fn sampled_expand_half_reads_the_selected_word() {
+    for (code, input, expected) in [
+        (&[0x7e04_1702][..], 0x4000_0001, 0x3380_0000),
+        (&[0x7e04_16ff, 0x3c00_8000], 0, 0x8000_0000),
+        (&[0x7e04_16f2], 0, 0x3f80_0000),
+        (&[0xd58b_0802, 0x102], 0xbc00_0000, 0xbf80_0000),
+    ] {
+        sample(&[&PREFIX, code, &TAIL]).expect("expand binary16 including subnormal");
+        assert_eq!(eval(code, input, 0), expected);
+    }
+    assert!(sample(&[&PREFIX, &[0x7e04_1704], &TAIL]).is_err());
+}
+
+#[test]
 fn sampled_sdwa_output_modifiers_follow_float_inputs() {
     for (op, expected) in [
         (3, -1.0f32),

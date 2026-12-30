@@ -80,11 +80,14 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
     let enc = i.encoding().name;
     let op = i.op().opcode
         + match enc {
+            "ENC_VOP1" | "VOP1_INST_LITERAL" => 384,
             "ENC_VOP2" | "VOP2_INST_LITERAL" | "VOP2_VOP_SDWA" => 256,
             "ENC_VOP3" | "VOP3_INST_LITERAL" => 0,
             _ => return Ok(None),
         };
     let (count, acc) = match op {
+        417..=420 | 426 => (1, false),
+        395 if valu::half::convert::compact_expand(i) => (1, false),
         259..=261 | 264 | 271 | 272 => (2, false),
         287 | 299 => (2, true),
         _ if valu::sampled_float_ternary(i) || valu::Cube::decode(i).is_some() => (3, false),
@@ -95,6 +98,7 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
     let mut dst = w >> 17 & 255;
     let reject = || stop(&format!("image helper writer {enc} {} modifiers", i.name()));
     let mut words = match enc {
+        "ENC_VOP1" | "VOP1_INST_LITERAL" => vec![w & 511],
         "ENC_VOP3" | "VOP3_INST_LITERAL" => {
             let abs = w >> 8 & 7;
             let neg = z >> 29;
@@ -102,8 +106,10 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
             let scale = z >> 27 & 3;
             if w & 0x7800 != 0
                 || (abs | neg) >> count != 0
+                || count == 1 && (clamp || z & 0x1fff_fe00 != 0)
                 || count == 2 && z >> 18 & 511 != 0
-                || count == 2 && (clamp || scale != 0)
+                || count == 2
+                    && (clamp || scale != 0)
                     && (op != 287 || abs | neg != 0 || scale > 1 || clamp && scale != 0)
             {
                 return Err(reject());

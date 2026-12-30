@@ -1,6 +1,14 @@
 use super::{Arg, EXEC_LO, Inst, Res, SIGN, Subword, Tx, unsupported};
 use relift_gpu_nv::spirv::{glsl, op};
 
+/// RDNA 2 §§12.8 (VOP1 11), 6.2.5: compact expansion reads low FP16;
+/// VOP3 uses OP_SEL[0]. MODE 0xc0 preserves FP16 input denormals.
+pub(in crate::lower) fn compact_expand(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL")
+        && i.op().opcode == 11
+}
+
 pub(in crate::lower) fn accepts(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
@@ -151,7 +159,11 @@ impl Tx {
 
     pub(in crate::lower::valu) fn convert_half(&mut self, i: &Inst) -> Res<()> {
         let get = |field| i.field(field).unwrap_or(0);
-        let opcode = i.op().opcode;
+        let opcode = if compact_expand(i) {
+            0x18b
+        } else {
+            i.op().opcode
+        };
         if self.waves.is_some() && self.wave64 && matches!(opcode, 0x18b | 0x1d2 | 0x1d3) {
             return unsupported(i, "unverified wave64 half conversion");
         }
