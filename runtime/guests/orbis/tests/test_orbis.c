@@ -223,6 +223,7 @@ static const char *const g_imports[] = {
     "sceNpUniversalDataSystemInitialize", "sceNpUniversalDataSystemCreateContext", "sceNpUniversalDataSystemCreateHandle",
     "sceNpTrophy2CreateContext", "sceNpTrophy2CreateHandle", "sceNpTrophy2DestroyContext", "sceNpTrophy2DestroyHandle",
     "sceNpUniversalDataSystemRegisterContext", "sceNpUniversalDataSystemCreateEvent", "sceNpUniversalDataSystemPostEvent",
+    "sceNpUniversalDataSystemDestroyHandle",
     "sceNpUniversalDataSystemDestroyContext", "sceNpUniversalDataSystemDestroyEvent", "sceNpUniversalDataSystemTerminate",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbSetCxRegisterDirect", "sceAgcDcbSetUcRegisterDirect", "sceAgcCbSetShRegisterRangeDirect",

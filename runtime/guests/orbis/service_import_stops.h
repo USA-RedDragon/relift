@@ -122,7 +122,6 @@ static const struct {
     { UINT64_C(0x8d90aa58580c7a11), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemAbortHandle" },
     { UINT64_C(0xc01ec85b31a9dafd), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemDestroyContext" },
     { UINT64_C(0xc06fbce299cd22ea), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemDestroyEvent" },
-    { UINT64_C(0x0142076fb8d45f72), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemDestroyHandle" },
     { UINT64_C(0x31f0dbfb83659fae), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemEventPropertyObjectSetString" },
     { UINT64_C(0xe3b50012e425fa22), "libSceNpUniversalDataSystem", "sceNpUniversalDataSystemTerminate" },
     { UINT64_C(0x7a038ebeb9c5ea62), "libSceNpWebApi2", "sceNpWebApi2AddHttpRequestHeader" },

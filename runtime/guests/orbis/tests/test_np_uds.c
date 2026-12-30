@@ -82,6 +82,51 @@ static uint64_t uds_invoke(const char *name, uint64_t a, uint64_t b, uint64_t c,
     return h ? h->fn(&k) : UINT64_MAX;
 }
 
+TEST(orbis_uds_retires_only_live_handles_and_reports_repeat_destruction)
+{
+    const char *destroy = "sceNpUniversalDataSystemDestroyHandle";
+    const char *reg = "sceNpUniversalDataSystemRegisterContext";
+    const char *term = "sceNpUniversalDataSystemTerminate";
+    const rl_orbis_hle *binding = uds_find(destroy);
+    CHECK(binding != NULL);
+    CHECK_EQ(binding->nid, UINT64_C(0x0142076fb8d45f72));
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(data, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t param = data + 64;
+    rl_st64(rl_orbis_mem(), param, 16);
+    rl_st64(rl_orbis_mem(), param + 8, 0x40000);
+    check_uds_stop(destroy, 0x20001, 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemInitialize", param, 0, 0, 0), 0);
+    CHECK(rl_orbis_write(data, &marker, sizeof marker));
+    uint32_t handles[65];
+    for (unsigned i = 0; i < 65; ++i) {
+        CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateHandle", data, 0, 0, 0), 0);
+        handles[i] = (uint32_t)rl_orbis_ld64(data);
+    }
+    check_uds_stop(destroy, 0, 0);
+    check_uds_stop(destroy, 0x40001, 0);
+    check_uds_stop(destroy, UINT64_C(0x100000000) | handles[0], 0);
+    check_uds_stop(destroy, handles[64] + 1, 0);
+    CHECK_EQ(uds_invoke(destroy, handles[64], 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke(destroy, handles[64], 0, 0, 0), UINT32_C(0x80553106));
+    check_uds_stop(reg, 0, handles[64]);
+    CHECK_EQ(uds_invoke(reg, 0, handles[0], 0, 0), UINT32_C(0x80553104));
+    for (unsigned i = 0; i < 64; ++i) {
+        check_uds_stop(term, 0, 0);
+        CHECK_EQ(uds_invoke(destroy, handles[i], 0, 0, 0), 0);
+    }
+    CHECK_EQ(rl_orbis_ld64(data), (marker & UINT64_C(0xffffffff00000000)) | handles[64]);
+    CHECK_EQ(uds_invoke(term, 0, 0, 0, 0), 0);
+    check_uds_stop(destroy, handles[0], 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemInitialize", param, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke("sceNpUniversalDataSystemCreateHandle", data, 0, 0, 0), 0);
+    uint32_t fresh = (uint32_t)rl_orbis_ld64(data);
+    CHECK(fresh != handles[0]);
+    check_uds_stop(destroy, handles[0], 0);
+    CHECK_EQ(uds_invoke(destroy, fresh, 0, 0, 0), 0);
+    CHECK_EQ(uds_invoke(term, 0, 0, 0, 0), 0);
+}
+
 TEST(orbis_uds_releases_only_owned_objects_before_terminating)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);

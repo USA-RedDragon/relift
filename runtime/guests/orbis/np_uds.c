@@ -5,8 +5,8 @@
 static pthread_mutex_t uds_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct uds_state {
     uint64_t pool_size, event;
-    uint32_t handles, contexts;
-    uint64_t live_contexts[1024];
+    uint32_t handles, contexts, handle_floor;
+    uint64_t live_contexts[1024], live_handles[1024];
     uint32_t live_count;
     bool initialized;
 } uds;
@@ -63,10 +63,9 @@ static uint64_t uds_id(rl_orbis_call *k, bool context, const char *name)
         id = __builtin_bswap32(id);
     bool ok = rl_orbis_write(k->a[0], &id, sizeof id);
     if (ok) {
-        if (context) {
-            uds.live_contexts[*count / 64] |= UINT64_C(1) << (*count % 64);
-            ++uds.live_count;
-        }
+        uint64_t *live = context ? uds.live_contexts : uds.live_handles;
+        live[*count / 64] |= UINT64_C(1) << (*count % 64);
+        ++uds.live_count;
         ++*count;
     }
     pthread_mutex_unlock(&uds_lock);
@@ -88,11 +87,30 @@ uint64_t h_sceNpUniversalDataSystemCreateHandle(rl_orbis_call *k)
     return uds_id(k, false, "sceNpUniversalDataSystemCreateHandle");
 }
 
+uint64_t h_sceNpUniversalDataSystemDestroyHandle(rl_orbis_call *k)
+{
+    uint64_t index = k->a[0] - 0x20001u;
+    pthread_mutex_lock(&uds_lock);
+    if (!uds.initialized || index < uds.handle_floor || index >= uds.handles) {
+        pthread_mutex_unlock(&uds_lock);
+        uds_stop("sceNpUniversalDataSystemDestroyHandle");
+    }
+    uint64_t bit = UINT64_C(1) << (index % 64);
+    bool live = (uds.live_handles[index / 64] & bit) != 0;
+    if (live) {
+        uds.live_handles[index / 64] &= ~bit;
+        --uds.live_count;
+    }
+    pthread_mutex_unlock(&uds_lock);
+    return live ? 0 : UINT32_C(0x80553106);
+}
+
 static uint64_t uds_invalid_context(rl_orbis_call *k, bool post, const char *name)
 {
-    uint32_t handle = (uint32_t)k->a[1];
+    uint32_t index = (uint32_t)k->a[1] - 0x20001u;
     pthread_mutex_lock(&uds_lock);
-    bool invalid = uds.initialized && !(uint32_t)k->a[0] && handle > 0x20000 && handle <= 0x20000 + uds.handles &&
+    bool invalid = uds.initialized && !(uint32_t)k->a[0] && index < uds.handles &&
+                   (uds.live_handles[index / 64] & (UINT64_C(1) << (index % 64))) &&
                    (post ? uds.event && k->a[2] == uds.event && !k->a[3] : !k->a[2]);
     pthread_mutex_unlock(&uds_lock);
     if (!invalid)
@@ -159,11 +177,12 @@ uint64_t h_sceNpUniversalDataSystemTerminate(rl_orbis_call *k)
 {
     (void)k;
     pthread_mutex_lock(&uds_lock);
-    if (!uds.initialized || uds.live_count || uds.event || uds.handles) {
+    if (!uds.initialized || uds.live_count || uds.event) {
         pthread_mutex_unlock(&uds_lock);
         uds_stop("sceNpUniversalDataSystemTerminate");
     }
     uds.initialized = false;
+    uds.handle_floor = uds.handles;
     uds.pool_size = 0;
     pthread_mutex_unlock(&uds_lock);
     return 0;

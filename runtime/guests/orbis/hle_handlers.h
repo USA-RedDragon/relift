@@ -423,6 +423,7 @@ uint64_t h_sceNpUniversalDataSystemCreateEvent(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemCreateHandle(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemDestroyContext(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemDestroyEvent(rl_orbis_call *k);
+uint64_t h_sceNpUniversalDataSystemDestroyHandle(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemInitialize(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemPostEvent(rl_orbis_call *k);
 uint64_t h_sceNpUniversalDataSystemRegisterContext(rl_orbis_call *k);

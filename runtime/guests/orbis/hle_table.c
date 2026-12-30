@@ -6,6 +6,7 @@
 
 const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x012a16e5613f50faull, "sceKernelAprSubmitCommandBufferAndGetResult", h_sceKernelAprSubmitCommandBufferAndGetResult, "libkernel", RL_ORBIS_HLE_PS5 },
+    { 0x0142076fb8d45f72ull, "sceNpUniversalDataSystemDestroyHandle", h_sceNpUniversalDataSystemDestroyHandle, "libSceNpUniversalDataSystem", RL_ORBIS_HLE_PS5 },
     { 0x0145d5c5678953f0ull, "sceKernelUnlink", h_sceKernelUnlink, "libkernel", RL_ORBIS_HLE_PS5 },
     { 0x028d9835203bfd0aull, "sceVoiceStop", h_sceVoiceStop, "libSceVoice", RL_ORBIS_HLE_PS5 },
     { 0x0299186876fc49e9ull, "sceKernelAprGetFileStat", h_sceKernelAprGetFileStat, "libkernel", RL_ORBIS_HLE_PS5 },
