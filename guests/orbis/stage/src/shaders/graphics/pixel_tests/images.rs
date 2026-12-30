@@ -1,0 +1,87 @@
+use super::catalog_inputs;
+
+const CENTER: [u32; 21] = [
+    0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbefc0302, 0xbe9e047e, 0xbefe0a7e,
+    0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xf0800f09, 0x00820402, 0xbf8c0000, 0xbefe041e,
+    0x5e100b04, 0x5e120f06, 0xf8001c0f, 0x00000908, 0xbf810000,
+];
+
+#[test]
+fn structured_frozen_image_center() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let c = launch(&CENTER).expect("whole-quad frozen center sample");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, (3 << 30) | (1 << 19) | 8192 | 1024 | 256 | 16 | 2);
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+    assert_eq!(c.arithmetic_channels[&key.code], [3, 0, 0, 0]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".version = 7, .load_count = 1"));
+    assert!(text.contains(".image_sgpr = 0, .dimension = 1, .inline_sampler = { 8u }"));
+    for binding in [3, 7] {
+        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == binding));
+    }
+    capture(0, spv, &text);
+    for (k, word) in [
+        (4, 0xbf8cc17f),
+        (7, 0xbf800000),
+        (10, 0xbf800000),
+        (12, 0xf0800f29),
+        (13, 0x00a20402),
+        (14, 0xbf8c0001),
+        (15, 0xbefe041c),
+    ] {
+        let mut bad = CENTER;
+        bad[k] = word;
+        assert!(launch(&bad).is_err(), "word {k}");
+    }
+    let mut split = CENTER.to_vec();
+    split.splice(5..5, [0xf4000240, 0xfa000020, 0xbf8cc07f]);
+    assert!(launch(&split).is_err_and(|e| e.contains("split source")));
+    let mut branch = CENTER.to_vec();
+    branch.insert(12, 0xbf880002);
+    assert!(launch(&branch).is_err());
+}
+
+#[test]
+fn sampled_center_math_table_abi() {
+    for (op, abi) in [(39, 1), (42, 0), (51, 0), (37, 1), (46, 2)] {
+        let mut code = CENTER.to_vec();
+        code.insert(15, 0x7e080107 | (op << 9));
+        let c = catalog_inputs(&code, 4, [2, 2, 2, 0xc0000, 0, 1]).expect("post-sample math table");
+        let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+        assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        capture(op, spv, &text);
+        assert_eq!(text.contains(".logexp_abi"), abi != 0);
+        if abi != 0 {
+            assert!(text.contains(&format!(".logexp_abi = {abi}")));
+        }
+        assert_eq!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [33, 2]), abi != 0);
+    }
+}
+
+fn capture(op: u32, module: &[u32], catalog: &str) {
+    if let Some(dir) = std::env::var_os("RELIFT_IMAGE_SPV") {
+        let dir = std::path::Path::new(&dir);
+        let bytes = module.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        relift_cache::write_if_changed(&dir.join(format!("stage{op}.spv")), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join(format!("stage{op}.inc")), catalog.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn sampled_center_sdwa_after_wait() {
+    let mut code = CENTER.to_vec();
+    code.splice(15..15, [0x0608_08f9, 0x0686_06f2]);
+    let c = catalog_inputs(&code, 4, [2, 2, 2, 0xc0000, 0, 1]).expect("sample with waited SDWA");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    capture(100, spv, &text);
+}

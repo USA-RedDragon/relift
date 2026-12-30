@@ -3,6 +3,7 @@ use super::Catalog;
 mod arithmetic_tests;
 mod array_fetch;
 mod frozen;
+mod images;
 mod level_zero;
 mod multiplier_tests;
 mod ordinary_mixed;

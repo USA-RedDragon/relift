@@ -2794,6 +2794,11 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - Ordered pixel snapshots can fetch one masked red channel from a single-level 64×64×32 R16_UNORM array before sampling a 2D image. Other array layouts, unbounded coordinates and nonzero fetch levels still need bounds and descriptor proofs. Stride-16 sampler reads use the unscaled byte limit, as in the indexed sampler: RDNA 2 Tables 33 and 37 disagree on the units of `NUM_RECORDS`. Probe the ambiguous range and check the array fetch and packed result against hardware.
 
+### PS5 structured pixel samples and arithmetic
+
+- Frozen, ordered image and sampler reads only: up to four paired normalized 2D FP32 samples on a single straight-line Wave64 center cohort. No mixed masks, premature exits, unproved helper writers, pending operands, array views, or indirect sampler selection. Keep each supported derivative in uniform control; test expansion, clobber, and restore before extending.
+- The buffered and discard pixel paths and structured sampling share `Tx::fma` (GLSL.std.450 Fma) for fused forms. The interpreter fuses; the Vulkan path has no additional per-driver proof of single rounding. Test cancellation residuals on each target before claiming exact fused results. MAC/MAD without F use separate noncontracted multiply and add. Table-backed elementary operations reproduce the existing measured AMD references, not console measurements.
+
 ### PS5 discard snapshots: saved coverage exits
 
 - After an in-place saved-mask reduction and an SCC0 null exit, Relift can stop a draw on a scalar read that every wave would skip. Even a successful read can call a memory provider, record a shadow access or install a memory mapping. Packet order and bounds checks do not guarantee a stable mapping or a side-effect-free read. Relift cannot defer a failed read until a pixel actually executes the load. [RDNA 2 §3.3](https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf) distinguishes scalar execution from the vector execution mask.
