@@ -17641,11 +17641,13 @@ typedef struct {
     unsigned bytes;
 } agc_size_case;
 
+#ifndef _WIN32
 static int agc_size_child(void *opaque)
 {
     const agc_size_case *test = opaque;
     return (int)H1(test->name, test->arg);
 }
+#endif
 
 TEST(orbis_ps5_agc_reservations_require_exact_opt_in)
 {
@@ -17661,12 +17663,16 @@ TEST(orbis_ps5_agc_reservations_require_exact_opt_in)
         { "sceAgcDcbEventWriteGetSize", 0x3a, 8 },
     };
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
-        char out[4096];
         CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+#ifndef _WIN32
+        char out[4096];
         CHECK_EQ(in_child(agc_size_child, &cases[i], out, sizeof out), 70);
         CHECK(strstr(out, cases[i].name) && strstr(out, "unverified "));
+#endif
         CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", cases[i].name, 1), 0);
+#ifndef _WIN32
         CHECK_EQ(in_child(agc_size_child, &cases[i], out, sizeof out), cases[i].bytes);
+#endif
         CHECK_EQ(H1(cases[i].name, cases[i].arg), cases[i].bytes);
     }
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
@@ -17690,11 +17696,13 @@ TEST(orbis_ps5_agc_selector_reservations)
         CHECK_EQ(H1("sceAgcDcbWaitOnAddressGetSize", arg), cases[i].dcb);
         if (cases[i].event) {
             CHECK_EQ(H1(event, arg), cases[i].event);
+#ifndef _WIN32
         } else {
             agc_size_case bad = { event, arg, 0 };
             char out[4096];
             CHECK_EQ(in_child(agc_size_child, &bad, out, sizeof out), 70);
             CHECK(strstr(out, event) && strstr(out, "unverified "));
+#endif
         }
         CHECK_EQ(H1("sceAgcDcbBeginOcclusionQueryGetSize", arg), cases[i].query);
         CHECK_EQ(H1("sceAgcDcbContextStateOpGetSize", arg), cases[i].context);
