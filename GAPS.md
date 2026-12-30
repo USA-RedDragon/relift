@@ -2645,6 +2645,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - Before WQM, `S_AND_B32` in a frozen prefix takes a user or waited word and an inline integer or literal mask. Its result can feed byte conversion and post-join extraction, not a guard, address or descriptor. Preserve pending words, saved EXEC and the incoming primitive mask. Vector writes here still lack helper-lane values; prove their uses or overwrites before admitting them.
 
+- Between the primitive mask move and WQM, `S_MOV_B32` can write an inline or literal constant to an ordinary SGPR or VCC half. It cannot overwrite the primitive input, M0, saved EXEC or a pending result. An unrelated move does not retire loads. The constant is not a user word, descriptor root, snapshot index or frozen guard operand.
+
 - A prefix with `S_LOAD_DWORD` or `S_BUFFER_LOAD_DWORD` freezes the proven direct and buffer loads before the first SCC branch in issue order. Record version 9 compares two frozen or user values with `S_CMP_EQ_U32` (at least one frozen). Pending values and new snapshot loads inside the branch stop; the image and sampler descriptor loads retain their separate proof.
 - Version 10 compares a waited snapshot word with inline bits (integer or raw 32-bit float encoding), in either order, using the SCC branch polarity. A following `S_CSELECT_B64` can select whole-quad EXEC or zero, not a new guard source. Pending loads, saved EXEC overwrites and other mask inputs stop.
 - A VOP2 `V_MUL_F32` can read a waited frozen word with a whole-quad vector. Unwritten, unretired and path-only values still stop.

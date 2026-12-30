@@ -3069,6 +3069,69 @@ fn pixel_clamp_key_is_only_required_for_sensitive_rows() {
 }
 
 #[test]
+fn guarded_quad_entry_constants() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = 0xbf06806a;
+    words[12] = 0xbf850045;
+    assert_eq!(&words[85..87], &[0xbe8003ff, 0x3b808081]);
+    for at in [89, 91, 93] {
+        words[at] |= 34;
+    }
+    words.drain(85..87);
+    words.splice(
+        2..2,
+        [
+            0xf4040a03, 0xfa000000, 0xbe8703c1, 0xbeeb03f2, 0xbea203ff, 0x3b808081, 0xbf8cc07f,
+        ],
+    );
+    words.splice(11..11, [0xf4001a94, 0xfa000000, 0xbf8cc07f]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".guard = 35, .guard_value = 0, .snapshot_equal = true"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_ENTRY_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    for (at, value, reason) in [
+        (1, 0xbe870380, "primitive mask"),
+        (4, 0xbefc0380, "primitive mask"),
+        (4, 0xbe8c0380, "primitive mask"),
+        (4, 0xbe870300, "primitive mask"),
+        (4, 0xbea90380, "constant overwrite"),
+        (4, 0xbe800380, "table pointer"),
+        (4, 0xbe850380, "descriptor offset source"),
+        (4, 0xbe840380, "overwritten user"),
+        (12, 0x0e000000, "unavailable scalar"),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        assert!(
+            run(&bad).is_err_and(|e| e.contains(reason)),
+            "{at} {value:#x}"
+        );
+    }
+    for (at, value, reason) in [
+        (9, 0xbea80380, "unavailable scalar"),
+        (10, 0xbea10380, "constant overwrite"),
+    ] {
+        let mut bad = words.clone();
+        bad.insert(at, value);
+        assert!(
+            run(&bad).is_err_and(|e| e.contains(reason)),
+            "{at} {value:#x}"
+        );
+    }
+    words.splice(4..4, [0xbf8c017f, 0xbea80380]);
+    assert_eq!(
+        run(&words).err().as_deref(),
+        Some("guarded quad inactive helper")
+    );
+}
+
+#[test]
 fn pixel_reciprocal_requires_a_ready_whole_quad_source() {
     let mut words = QUAD.to_vec();
     words[13] = 0x07040605;

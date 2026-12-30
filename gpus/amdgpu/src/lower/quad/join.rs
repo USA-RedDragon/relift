@@ -328,6 +328,19 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                 }
                 state.s[d] = Scalar::EntryWord;
             }
+            "S_MOV_B32"
+                if state.exec == Exec::Entry
+                    && primitive
+                    && d < state.s.len()
+                    && d != users as usize
+                    && (a == 255 && i.words() == 2
+                        || QuadTexture::inline_guard(a as u32).is_some()) =>
+            {
+                if matches!(state.s[d], Scalar::Saved | Scalar::Pending) {
+                    return Err("guarded quad scalar entry constant overwrite".into());
+                }
+                state.s[d] = Scalar::Literal;
+            }
             "S_MOV_B32" if state.exec == Exec::Entry => {
                 if !pixel_primitive_mask_move(i, users)
                     || saved.is_some()
