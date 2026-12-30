@@ -2228,6 +2228,24 @@ TEST(orbis_graphics_exact_variants)
     set(p, 0xA191, 0);
     set(p, 0xA1B6, 2);
     program.indirect = &snapshot_image;
+    const struct { unsigned format, mask; } center_exports[] = {
+        { 1, 1 }, { 4, 3 }, { 9, 15 }, { 0x14, 0x13 }, { 0x44, 0x3F },
+    };
+    for (unsigned i = 0; i < sizeof center_exports / sizeof *center_exports; i++) {
+        catalog[0] = shifted;
+        catalog[0].color_format = center_exports[i].format;
+        catalog[0].shader_mask = center_exports[i].mask;
+        if (catalog[0].color_format > 15)
+            catalog[0].requirements |= RL_ORBIS_PS_MRT;
+        set(p, 0xA1C5, catalog[0].color_format);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        if (reason)
+            fprintf(stderr, "center export %#x: %s\n", catalog[0].color_format, reason);
+        CHECK(!reason && pair.pixel == catalog);
+        catalog[0].shader_mask ^= 2;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "center sample export"));
+    }
     catalog[0] = shifted;
     catalog[0].requirements |= RL_ORBIS_PS_MRT;
     const struct { unsigned bit; const char *field; } inputs[] = {

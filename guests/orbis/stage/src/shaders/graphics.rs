@@ -50,6 +50,7 @@ pub(super) struct Catalog {
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
+    sampled_masks: BTreeMap<Variant, u32>,
     packed_inputs: BTreeMap<Vec<u32>, u32>,
     shader_masks: BTreeMap<Vec<u32>, u32>,
     independent_rg: BTreeSet<Variant>,
@@ -2811,6 +2812,7 @@ impl Catalog {
                 })
                 .copied()
                 .or_else(|| self.independent_rg.contains(key).then_some(3))
+                .or_else(|| self.sampled_masks.get(key).copied())
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
             if key.stage == 1

@@ -52,9 +52,9 @@ impl Catalog {
         if ctx.get(&0x1c4) != Some(&0) {
             return Err(refuse("depth"));
         }
-        if ctx.get(&0x1c5) != Some(&4) {
+        let Some(colour @ (1 | 4 | 9 | 0x14 | 0x44)) = ctx.get(&0x1c5).copied() else {
             return Err(refuse("color format"));
-        }
+        };
         if ctx.get(&0x1b8).is_none_or(|b| b & !(1 << 24) != 0) {
             return Err(refuse("barycentric"));
         }
@@ -71,19 +71,25 @@ impl Catalog {
         if program.iter().any(|i| i.name().contains("BRANCH")) {
             return Err(refuse("branch"));
         }
+        let exports: Vec<_> = program.iter().copied().filter(|i| i.name() == "EXP").collect();
+        let mask = super::pixel::mrt_exports(&exports, colour).map_err(|e| refuse(&e))?;
+        if inputs != 2 && (colour != 4 || mask != 15) {
+            return Err(refuse("extended exports require center inputs"));
+        }
         let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let mut plan = snapshot::prove_images(&program, users).map_err(|e| format!("{reason}; image: {e}"))?;
         plan.flat_params = flat;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
         let requirements = (1 << 31) | (1 << 30) | (declared << 19) | params | 8192 | 1024 | 256 | 16 | 2;
+        let requirements = requirements | if colour > 15 { 512 } else { 0 };
         let (mode, clamp) = pixel_key(mode, requirements);
         let mut options = Options::graphics(Stage::Pixel, users, inputs);
         options.float_mode = 0xc0;
         options.ieee = false;
         options.wave64 = true;
         options.dx10_clamp = clamp;
-        options.color_format = 4;
+        options.color_format = colour;
         options.combined_sampler = true;
         let spv = lower_pixel_images(&code, &options, &loads, &plan.samples)
             .map_err(|e| format!("{reason}; image: {e}"))?;
@@ -94,7 +100,7 @@ impl Catalog {
             users,
             mode,
             inputs,
-            colour: 4,
+            colour,
             depth_format: 0,
             wave: 64,
             requirements,
@@ -104,6 +110,9 @@ impl Catalog {
             multiplier: None,
             tables: None,
         };
+        if colour != 4 || mask != 15 {
+            self.sampled_masks.insert(key.clone(), mask);
+        }
         self.record(key, pc, spv, Some(plan));
         Ok(())
     }

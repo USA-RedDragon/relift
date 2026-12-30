@@ -2802,6 +2802,9 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 structured pixel samples and arithmetic
 
+- Sampled center color output requires consecutive exports from MRT0, VM on the first and DONE on the last, with no intervening EXEC changes. Only 32_R, 32_ABGR, FP16 RG or RGBA, and FP16 followed by FP16 or 32_R are checked. Wider arrays, holes and other masks need matching source and attachment proofs.
+- Sampled MRTZ remains unsupported. A depth source needs an in-range proof and the runtime must bind the sampled image alongside a writable depth attachment. Stencil, sample-mask and mixed depth/color exports need independent launch and draw checks.
+
 - Structured snapshots freeze up to 1,024 scalar words, including descriptor spans. Shapes with more than four image sites or 128 words need a version 8 record matching the exact load extent. Device sampler, image, storage and per-stage limits still apply; no slots are dropped.
 - Frozen, ordered image and sampler reads only: up to 32 paired normalized 2D FP32 sample sites on a single straight-line Wave64 center cohort. Repeated pairs still cost one binding per site. No mixed masks, premature exits, unproved helper writers, pending operands, array views, or indirect sampler selection. Keep each supported derivative in uniform control; test expansion, clobber, and restore before extending.
 - The buffered and discard pixel paths and structured sampling share `Tx::fma` (GLSL.std.450 Fma) for fused forms. The interpreter fuses; the Vulkan path has no additional per-driver proof of single rounding. Test cancellation residuals on each target before claiming exact fused results. MAC/MAD without F use separate noncontracted multiply and add. Table-backed elementary operations reproduce the existing measured AMD references, not console measurements.

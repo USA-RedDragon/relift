@@ -2,6 +2,7 @@ use super::Catalog;
 
 mod arithmetic_tests;
 mod array_fetch;
+mod center_exports;
 mod frozen;
 mod images;
 mod level_zero;

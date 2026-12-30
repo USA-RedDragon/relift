@@ -15,6 +15,23 @@ typedef struct rl_orbis_graphics_pair {
     char error[2048];
 } rl_orbis_graphics_pair;
 
+static inline bool rl_orbis_center_export(const rl_orbis_graphics_pair *pair)
+{
+    const rl_orbis_graphics *ps = pair->pixel;
+    if (!ps || !pair->pixel_snapshot_images || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
+        ps->ps_input_addr != 2 || ps->depth_format)
+        return false;
+    unsigned mask = ps->shader_mask;
+    switch (ps->color_format) {
+    case 1: return mask == 1;
+    case 4: return mask == 3;
+    case 9: return mask == 15;
+    case 0x14: return mask == 0x13 || mask == 0x1F;
+    case 0x44: return mask == 0x33 || mask == 0x3F || mask == 0xF3 || mask == 0xFF;
+    default: return false;
+    }
+}
+
 /** @brief Optional lookup for an immutable catalog. Free after its last walker exits. */
 struct rl_orbis_graphics_index *rl_orbis_graphics_index_new(const rl_orbis_program *program);
 

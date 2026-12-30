@@ -4584,10 +4584,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool shifted_mrt = mrt && inline_sampler && indirect && pair->pixel_snapshot_images &&
                        (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
                        rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
+    bool center_export = inline_sampler && indirect && rl_orbis_center_export(pair);
     if (mrt) {
         req &= ~RL_ORBIS_PS_MRT;
         if (!(joined && req == RL_ORBIS_PS_PERSP_PARAM0) && !position && req != RL_ORBIS_PS_NO_LIVE_INPUTS && req != RL_ORBIS_PS_FLAT_PARAM0 &&
-            !((discard_snapshot || shifted_mrt) && (req & RL_ORBIS_PS_PERSP_PARAM0)) &&
+            !((discard_snapshot || shifted_mrt || center_export) && (req & RL_ORBIS_PS_PERSP_PARAM0)) &&
             req != (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
             rl_orbis_pm4_fail(p, k, "unsupported MRT input requirements");
     }
@@ -4618,7 +4619,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (joined && !discard && (quad || pair->pixel->ps_input_addr != 2))
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
-                    (!joined && !shifted_mrt && !discard_snapshot && pair->pixel->color_format != (discard_grad ? 9u : 4u))))
+                    (!joined && !shifted_mrt && !center_export && !discard_snapshot && pair->pixel->color_format != (discard_grad ? 9u : 4u))))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param && !position && !position_quad &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
@@ -4655,7 +4656,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         }
     } else switch (d->color[0].format) {
     case RL_ORBIS_RG16F:
-        if (discard_snapshot && format == 4 && mask == 3 && !d->color[0].blend) {
+        if ((discard_snapshot || center_export) && format == 4 && mask == 3 && !d->color[0].blend) {
             match = true;
             break;
         }
@@ -4695,6 +4696,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (pair->pixel && pair->pixel->requirements == RL_ORBIS_PS_NO_LIVE_INPUTS && pair->pixel->shader_mask == 3 &&
         (d->color[0].format != RL_ORBIS_RG8 || format != 4 || mask != 3 || d->color[0].write_mask != 3 || d->color[0].blend))
         match = false;
+    if (center_export && !mrt) {
+        const rl_orbis_color *c = &d->color[0];
+        if (mask != pair->pixel->shader_mask || (mask != 15 && (c->blend || (c->write_mask & ~mask))) ||
+            (mask == 3 && c->format != RL_ORBIS_RG8 && c->format != RL_ORBIS_RG16F))
+            match = false;
+    }
     if (discard_snapshot && !mrt && pair->pixel->shader_mask &&
         (mask != pair->pixel->shader_mask || (mask != 15 && d->color[0].blend)))
         match = false;

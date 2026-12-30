@@ -6,6 +6,7 @@ use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 use crate::lower::SampledInputs;
 
 mod coverage;
+mod exports;
 mod facts;
 mod frozen;
 mod images;
@@ -111,7 +112,9 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     if options.user_sgprs > 32 {
         return Err(stop(&format!("USER_SGPR={}", options.user_sgprs)));
     }
-    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44) {
+    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44)
+        && !(options.combined_sampler && options.color_format == 1)
+    {
         return Err(stop(&format!(
             "SPI_SHADER_COL_FORMAT={:#x}",
             options.color_format
@@ -125,12 +128,11 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     }
     let sampled = matches!(route, Route::Images(..));
     if sampled && (!options.combined_sampler
-        || options.color_format != 4
         || options.ps_input_addr != 2 && !SampledInputs::center_xy(options.ps_input_addr)
         || options.ps_live_inputs.is_some()
         || options.flat_param0)
     {
-        return Err(stop("image requires FP16 target and full center launch"));
+        return Err(stop("image requires combined sampler and full center launch"));
     }
     if !sampled && (options.combined_sampler || options.flat_param0) {
         return Err(stop("requires unsampled non-flat inputs"));
@@ -180,6 +182,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         Route::Images(loads, samples) => {
             let slots = frozen::bind(&graph, loads)?;
             let proof = coverage::Coverage::prove(&graph, wave)?;
+            exports::prove(&graph, options.color_format)?;
             images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
             coverage = Some(proof);
             Some(slots)

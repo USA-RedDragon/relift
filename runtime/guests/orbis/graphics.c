@@ -705,7 +705,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
                        rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
     bool early = !kill && p->written[RL_PM4_CONTEXT][0xA203 - p->profile->ranges[RL_PM4_CONTEXT].first] &&
                  (pair->pixel->pixel_load_count || ps == multiplier || ps == sample || (ps & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))) &&
-                 (pair->pixel->color_format == 4 || shifted_mrt) &&
+                 (pair->pixel->color_format == 4 || shifted_mrt || rl_orbis_center_export(pair)) &&
                  !(rl_orbis_pm4_reg(p, 0xA200) & 15) && rl_orbis_pm4_reg(p, 0xA203) == 0x10;
     bool depth = pair->pixel->depth_format == 1;
     unsigned shader = depth ? (kill ? 0x41u : 1u) : kill ? 0x40u : early ? 0x10u : 0;
@@ -973,7 +973,10 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
         uint32_t flags = RL_ORBIS_PS_ARITHMETIC | (count << 19) | (channels & 12 ? RL_ORBIS_PS_PARAM0_ZW : 0) |
                          (count > 1 ? RL_ORBIS_PS_PARAM1 : 0) | (count > 2 ? (count - 1) << 24 : 0);
-        if (shifted_mrt) {
+        bool center_export = rl_orbis_center_export(pair);
+        if (images && ps->ps_input_addr == 2 && (ps->color_format != 4 || ps->shader_mask) && !center_export)
+            issue(pair, "center sample export format or mask");
+        if (shifted_mrt || (center_export && ps->color_format > 15)) {
             flags |= RL_ORBIS_PS_MRT;
             if (rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr)
                 issue(pair, "shifted MRT SPI_PS_INPUT_ENA");
@@ -1127,7 +1130,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 position_raster(p, pair, primitive);
             if ((ps & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
                 !(ps & RL_ORBIS_PS_PERSP_PARAM0) || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
-                (!shifted_mrt && pair->pixel->color_format != 4)) {
+                (!shifted_mrt && !rl_orbis_center_export(pair) && pair->pixel->color_format != 4)) {
                 issue(pair, "PS arithmetic requirements");
             } else {
                 single_sample_state(p, pair, false);

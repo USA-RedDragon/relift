@@ -286,7 +286,8 @@ impl Facts {
             }
             "V_CVT_PKRTZ_F16_F32"
                 if frozen
-                    && options.color_format == 4
+                    && (options.color_format == 4
+                        || options.combined_sampler && options.color_format & 15 == 4)
                     && self.full
                     && i.encoding().name == "ENC_VOP3"
                     && w & 0xff00 == 0
@@ -312,7 +313,8 @@ impl Facts {
             }
             "EXP"
                 if self.full
-                    && (options.color_format > 15
+                    && (options.combined_sampler && options.color_format != 9
+                        || options.color_format > 15
                         || w == 0xf800_1c0f && options.color_format == 4) =>
             {
                 let [rg, ba, ..] = i.raw[1].to_le_bytes();
@@ -373,7 +375,7 @@ fn retirement(graph: &Graph, plan: &Plan) -> Res<()> {
 }
 
 pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options, frozen: bool) -> Res<()> {
-    if options.color_format > 15 {
+    if options.color_format > 15 && !options.combined_sampler {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
         };
