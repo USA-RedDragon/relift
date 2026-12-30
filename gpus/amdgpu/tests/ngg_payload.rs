@@ -164,3 +164,17 @@ fn ngg_payload_bfe_destination() {
     words[17] = 0x8715816a;
     assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
 }
+
+#[test]
+fn ngg_payload_bitcmp() {
+    let mut words = guarded_broadcast();
+    words[17] = 0xbf0d0c08;
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    for op in [0xbf0d0c10, 0xbf0d1008] {
+        words[17] = op;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+    }
+    let mut words = guarded_broadcast();
+    words.insert(6, 0xbf0d0c08);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+}

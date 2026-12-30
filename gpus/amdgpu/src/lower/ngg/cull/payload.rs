@@ -152,6 +152,15 @@ pub(super) fn trace(
                 load = 15 << base;
                 merged &= load & (1 << 3) == 0;
             }
+            "S_BITCMP1_B32" => {
+                if [word & 255, word >> 8 & 255]
+                    .into_iter()
+                    .any(|r| r < 128 && load & (1 << r) != 0)
+                {
+                    return None;
+                }
+                scc = None;
+            }
             "S_AND_B32" if dst <= VCC_LO + 1 => {
                 if [dst, word & 255, word >> 8 & 255]
                     .into_iter()
