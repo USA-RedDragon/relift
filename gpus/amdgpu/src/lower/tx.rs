@@ -1538,7 +1538,7 @@ impl Tx {
             self.set_vreg(dst, lane, bits);
             return Ok(());
         }
-        let bias = if i.op().opcode == 165 && i.name() == "IMAGE_SAMPLE_B" {
+        let bias = if i.name() == "IMAGE_SAMPLE_B" {
             let bits = self.vreg(addr, lane);
             Some(self.f(bits))
         } else {

@@ -749,6 +749,22 @@ fn nonconsecutive_level_zero_2d_keeps_unproved_discard_linkage_stopped() {
 }
 
 #[test]
+fn exact_discard_bias_uses_the_combined_sampler() {
+    let mut words = [
+        0xbe8c047e, 0xbefe0a7e, 0x7e0402f3, 0x100600ff, 0x3f000000, 0x7e0802f0, 0xf0940f0a,
+        0x00400802, 0x0403, 0xbf8c3f70, 0xbefe040c, 0x7c2200ff, 0x40e00000, 0xbf880003, 0xf800180f,
+        0x0b0a0908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let launch = [0x100, 0x100, 12, 0xc0000, 0, 0];
+    let rows = catalog_inputs(&words, 9, launch).expect("direct IMAGE_SAMPLE_B");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384 | 8192 | 2 | 16);
+    assert!(spv[5..].contains(&0x0007_0057));
+    words[7] ^= 1 << 21;
+    assert!(catalog_inputs(&words, 9, launch).is_err());
+}
+
+#[test]
 fn exact_discard_explicit_level_uses_sampler_and_snapshot() {
     let words = [
         0x7e040280, 0x7e0602f0, 0x7e0802f2, 0xf0900f0a, 0x00400802, 0x0403, 0xbf8c3f70, 0x7c2200ff,

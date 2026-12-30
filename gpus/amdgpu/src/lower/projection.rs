@@ -451,7 +451,8 @@ fn prove_impl(
             }
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
             "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L"
-            | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD" | "S_INST_PREFETCH"
+            | "IMAGE_SAMPLE_B" | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD"
+            | "S_INST_PREFETCH"
                 if discard.is_some() => {}
             "S_MOV_B32"
                 if discard.is_some_and(|(_, users, snapshot)| {

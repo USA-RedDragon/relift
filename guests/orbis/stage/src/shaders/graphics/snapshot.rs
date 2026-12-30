@@ -395,7 +395,8 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || discard && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L") =>
+            ) || discard
+                && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
             {
                 let image = state
                     .span((z >> 16 & 31) * 4, 8)

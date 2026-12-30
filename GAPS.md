@@ -2172,6 +2172,8 @@ K = KytyPS5, `569ec04d1a77127c601eed522ad5bba187173f9d`, GPL-2.0, `src/libs/libS
 
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
+- Exact discard `IMAGE_SAMPLE_B` reads FP32 bias before normalized 2D U,V (RDNA 2 ISA §8.2.5). Require whole-quad execution outside conditional regions, defined helper operands and the existing descriptor and wait checks. Opcode 165 still requires the measured mask and address combinations below. PS5 derivative precision and behavior with masked coordinate writes are unverified.
+
 - Exact discard `IMAGE_SAMPLE_L` uses the trailing FP32 level after normalized 2D U,V (RDNA 2 ISA §8.2.4, table 43), with contiguous or NSA1 addresses and immediate completion wait. Other dimensions, packed levels, modifiers and unresolved sampler descriptors remain unsupported. Confirm fractional mip selection and special values on PS5.
 
 - Pixel MIMG opcode 165 is inferred from gfx1036, not measured on PS5. Unmodified 2D FP32 forms matched `IMAGE_SAMPLE_B` in paired compute and pixel probes. Contiguous operands are bias, U, V; NSA 1 reads bias at VADDR and U, V from the low two extension bytes. Only the measured channel masks (NSA 0: 1, 3, 7, 10, 15; NSA 1: 1, 7, 8, 15) and a proven whole-quad pixel path are admitted. The additional masks (3 contiguous, 8 and 15 NSA) matched in wave32 compute probes against opcode 37 with tagged mips, signed bias and destination guards. The Vulkan sample uses implicit UV derivatives and a shader bias. Existing Orbis sampler descriptor limits still apply, including the refusal for a nonzero descriptor LOD bias. Other flags, dimensions, anisotropy and special-value/LOD precision parity remain unverified.

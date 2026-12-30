@@ -264,19 +264,24 @@ pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
         && i.raw[1] >> 30 == 0
 }
 
-pub(in crate::lower) fn level_regs(i: &Inst) -> Option<[u32; 3]> {
+pub(in crate::lower) fn level_or_bias_regs(i: &Inst) -> Option<[u32; 3]> {
+    let base = match i.name() {
+        "IMAGE_SAMPLE_L" => 0xf0900008,
+        "IMAGE_SAMPLE_B" if crate::ps5::sample_165(&i.raw) => 0xf0940009,
+        "IMAGE_SAMPLE_B" => 0xf0940008,
+        _ => return None,
+    };
     if i.isa != crate::Isa::Ps5
-        || i.name() != "IMAGE_SAMPLE_L"
-        || i.raw[0] & !0xf02 != 0xf0900008
+        || i.raw[0] & !0xf02 != base
         || i.raw[0] & 0xf00 == 0
         || i.raw[1] >> 26 != 0
     {
         return None;
     }
-    let x = i.raw[1] & 255;
+    let first = i.raw[1] & 255;
     match i.field("NSA")? {
-        0 if x <= 253 => Some([x, x + 1, x + 2]),
-        1 if i.raw[2] <= 0xffff => Some([x, i.field("VADDRA")?, i.field("VADDRB")?]),
+        0 if first <= 253 => Some([first, first + 1, first + 2]),
+        1 if i.raw[2] <= 0xffff => Some([first, i.field("VADDRA")?, i.field("VADDRB")?]),
         _ => None,
     }
 }
@@ -668,8 +673,8 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
             words = words.max(match i.name() {
-                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_D"
-                | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD" => 12,
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B"
+                | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD" => 12,
                 "IMAGE_LOAD" => 8,
                 _ => 0,
             });
@@ -729,12 +734,15 @@ impl<'a> Plan<'a> {
             defined[..2].fill(false);
         }
         let mut regions = vec![(self.body.len(), [true; 256])];
-        if self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_L")
+        if self
+            .body
+            .iter()
+            .any(|i| matches!(i.name(), "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B"))
             && self.body.iter().any(|i| {
                 sample_lz_volume(i) || sample_lz_array(i) || !snapshot && i.name() == "IMAGE_LOAD"
             })
         {
-            return stop("needs separate IMAGE_SAMPLE_L descriptor linkage");
+            return stop("needs separate level or bias descriptor linkage");
         }
         if !snapshot && self.body.iter().any(sample_lz_format) && self.body.iter().any(load_2d_form)
         {
@@ -1096,14 +1104,17 @@ impl<'a> Plan<'a> {
                     defined[dst] = true;
                     helper_stale[dst] |= stale || narrowed && !whole;
                 }
-                "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_D" => {
-                    let regs = if i.name() == "IMAGE_SAMPLE_L" {
-                        level_regs(i).map(Vec::from)
-                    } else {
+                "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B" | "IMAGE_SAMPLE_D" => {
+                    if i.name() == "IMAGE_SAMPLE_B" && (!whole || regions.len() != 1) {
+                        return unsupported(i, "pixel discard bias requires uniform whole quads");
+                    }
+                    let regs = if i.name() == "IMAGE_SAMPLE_D" {
                         gradient_regs(i)
+                    } else {
+                        level_or_bias_regs(i).map(Vec::from)
                     };
                     let Some(regs) = regs else {
-                        return unsupported(i, "pixel discard gradient or level operands");
+                        return unsupported(i, "pixel discard gradient, bias or level operands");
                     };
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
@@ -1114,7 +1125,7 @@ impl<'a> Plan<'a> {
                     {
                         return unsupported(
                             i,
-                            "pixel discard gradient or level sampler, destination or wait",
+                            "pixel discard gradient, bias or level sampler, destination or wait",
                         );
                     }
                     if regs.iter().any(|&r| !defined[r as usize]) {
@@ -1352,6 +1363,7 @@ impl<'a> Plan<'a> {
                         load_2d(t, i, binding)?;
                     }
                 }
+                "IMAGE_SAMPLE_B" => t.sample_single_level(i)?,
                 "IMAGE_SAMPLE_L" => {
                     let exec = t.sreg(EXEC_LO);
                     let live = t.nz(exec);

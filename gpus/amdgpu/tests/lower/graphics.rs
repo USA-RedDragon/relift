@@ -414,6 +414,64 @@ fn ps5_discard_gradient(sample: &[u32], skip_reg: Option<u8>) -> Result<Vec<u32>
 }
 
 #[test]
+fn ps5_discard_sample_bias_requires_whole_quads() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard};
+    let lower = |sample: &[u32], wqm: bool| {
+        let mut words = vec![0xbe8c047e];
+        if wqm {
+            words.push(0xbefe0a7e);
+        }
+        words.extend([0x7e0402f3, 0x100600ff, 0x3f000000, 0x7e0802f0]);
+        words.extend_from_slice(sample);
+        words.extend([
+            0xbf8c3f70, 0xbefe040c, 0x7c2200ff, 0x40e00000, 0xbf880003, 0xf800180f, 0x0b0a0908,
+            0xbf810000, 0xf8001890, 0, 0xbf810000,
+        ]);
+        let program = Isa::Ps5.decode_all(&words).unwrap();
+        let mut options = Options::graphics(Stage::Pixel, 12, 0x100);
+        options.wave64 = true;
+        options.combined_sampler = true;
+        options.color_format = 9;
+        options.float_mode = 0xc0;
+        options.ieee = false;
+        options.dx10_clamp = Some(false);
+        lower_pixel_discard(&program, &options)
+    };
+    for sample in [
+        vec![0xf0940f08, 0x00400802],
+        vec![0xf0940f0a, 0x00400802, 0x0403],
+        vec![0xf0940f0b, 0x00400802, 0x0403],
+    ] {
+        let module = lower(&sample, true).expect("lower discard IMAGE_SAMPLE_B");
+        spirv_val(&module);
+        let mut words = &module[5..];
+        let mut merges = Vec::new();
+        let mut seen = false;
+        while let Some(&header) = words.first() {
+            let (i, tail) = words.split_at((header >> 16) as usize);
+            match header as u16 {
+                247 => merges.push(i[1]),
+                248 if merges.last() == Some(&i[1]) => {
+                    merges.pop();
+                }
+                87 => {
+                    assert!(!seen && merges.is_empty());
+                    assert_eq!(i[5], 1);
+                    seen = true;
+                }
+                252 => assert!(seen),
+                _ => (),
+            }
+            words = tail;
+        }
+        assert!(seen);
+        assert!(lower(&sample, false).is_err());
+    }
+    assert!(lower(&[0xf0940f0a, 0x00400802, 0x0503], true).is_err());
+    assert!(lower(&[0xf0940f08, 0x40400802], true).is_err());
+}
+
+#[test]
 fn ps5_discard_sample_l_preserves_explicit_level() {
     for sample in [
         vec![0xf0900f08, 0x00400800],

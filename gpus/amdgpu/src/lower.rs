@@ -734,8 +734,8 @@ pub fn ps5_discard_sample_lz_format(i: &Inst) -> bool {
     tx::discard::sample_lz_format(i)
 }
 
-pub fn ps5_discard_sample_l_format(i: &Inst) -> bool {
-    tx::discard::level_regs(i).is_some()
+pub fn ps5_discard_level_or_bias_format(i: &Inst) -> bool {
+    tx::discard::level_or_bias_regs(i).is_some()
 }
 
 pub fn ps5_discard_sample_d_format(i: &Inst) -> bool {

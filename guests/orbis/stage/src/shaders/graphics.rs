@@ -72,7 +72,7 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32, snapshot_stop: &str) 
             && !relift_gpu_amdgpu::lower::discard_load_2d_form(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_d_format(i)
-            && !relift_gpu_amdgpu::lower::ps5_discard_sample_l_format(i)
+            && !relift_gpu_amdgpu::lower::ps5_discard_level_or_bias_format(i)
             && !relift_gpu_amdgpu::lower::discard_lod_2d_form(i)
             && !relift_gpu_amdgpu::lower::discard_sample_clz_form(i)
     }) {
@@ -1251,9 +1251,12 @@ impl Catalog {
             return Ok(());
         }
         let compare = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ");
-        let sampled = program
-            .iter()
-            .find(|i| matches!(i.name(), "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_L"));
+        let sampled = program.iter().find(|i| {
+            matches!(
+                i.name(),
+                "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B"
+            )
+        });
         let lod = program.iter().any(|i| i.name() == "IMAGE_GET_LOD");
         let scalar_reads = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
         let snapshot_lod = lod
