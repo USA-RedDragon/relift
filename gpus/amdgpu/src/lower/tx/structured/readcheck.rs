@@ -4,6 +4,7 @@ use super::super::{
 };
 use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
+mod batch;
 pub(super) mod coverage;
 pub(super) mod export;
 pub(super) mod scalar;
@@ -25,6 +26,7 @@ pub(super) struct Proof {
     pub(super) sites: Vec<CheckedSite>,
     pub(super) reads: Vec<Option<(u32, u32)>>,
     pub(super) cutoff: Option<u32>,
+    pub(super) runs: Option<Vec<u32>>,
 }
 
 /// Isolated private attempts only. Require original single-sample coverage,
@@ -45,6 +47,10 @@ pub(super) struct Proof {
 /// A terminal null writes nothing. A later miss kills this invocation,
 /// including any earlier stores to its fragment outputs.
 pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
+    build(words, options, false)
+}
+
+fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
     let (body, cutoff) = export::split(words, options).map_or((words, None), |(p, k)| (p, Some(k)));
     let decode = |code: &[u32]| Graph::decode(Isa::Ps5, code).map_err(|_| stop("checked control"));
     let mut graph = decode(body)?;
@@ -58,6 +64,7 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
         cutoff,
+        runs: None,
     };
     let mut written = 0u128;
     let mut root = None;
@@ -107,6 +114,9 @@ pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, V
     }
     if let Some(why) = unsupported {
         return Err(stop(why));
+    }
+    if batch {
+        proof.runs = Some(batch::runs(&graph, &proof));
     }
     let module = lower(&body, options, Route::Checked(&proof))?;
     Ok((module, proof.sites))
@@ -197,6 +207,9 @@ impl Proof {
         let request = buffer(t, 135);
         let data = buffer(t, 136);
         t.m.deco(data, 24, &[]);
+        if self.runs.is_some() {
+            batch::header(t, request, self.sites.len() as u32);
+        }
         View {
             proof: self,
             reporter: helpers.then_some(real),
@@ -218,11 +231,11 @@ impl View<'_> {
         t.ld(p)
     }
 
-    fn report(&self, t: &mut Tx, fields: &[u32; 12]) {
+    fn report(&self, t: &mut Tx, start: u32, fields: &[u32; 12]) {
         if let Some(real) = self.reporter {
             require(t, real, |_| {});
         }
-        let p = ptr(t, self.request, 0);
+        let p = ptr(t, self.request, start);
         let z = t.cu(0);
         let one = t.cu(1);
         let old =
@@ -233,17 +246,14 @@ impl View<'_> {
         t.m.emit_void(op::BRANCH_CONDITIONAL, &[winner, write, done]);
         t.m.emit_void(op::LABEL, &[write]);
         for (i, &field) in fields.iter().enumerate().skip(1) {
-            let p = ptr(t, self.request, i as u32);
+            let p = ptr(t, self.request, start + i as u32);
             t.st(p, field);
         }
         t.m.emit_void(op::BRANCH, &[done]);
         t.m.emit_void(op::LABEL, &[done]);
     }
 
-    pub(super) fn issue(&self, t: &mut Tx, node: usize) -> bool {
-        let Some((site, dst)) = self.proof.reads[node] else {
-            return false;
-        };
+    fn probe(&self, t: &mut Tx, site: u32) -> (u32, [u32; 12]) {
         let s = self.proof.sites[site as usize];
         let slot = 5 + 28 * site;
         for (buf, needed) in [(self.request, 12), (self.data, slot + 28)] {
@@ -286,7 +296,21 @@ impl View<'_> {
             let equal = t.test(op::I_EQUAL, value, expected);
             hit = t.and_b(hit, equal);
         }
-        require(t, hit, |t| self.report(t, &fields));
+        (hit, fields)
+    }
+
+    pub(super) fn issue(&self, t: &mut Tx, node: usize) -> bool {
+        let Some((site, dst)) = self.proof.reads[node] else {
+            return false;
+        };
+        if let Some(runs) = &self.proof.runs {
+            self.batch(t, site, runs[site as usize]);
+        } else {
+            let (hit, fields) = self.probe(t, site);
+            require(t, hit, |t| self.report(t, 0, &fields));
+        }
+        let s = self.proof.sites[site as usize];
+        let slot = 5 + 28 * site;
         for j in 0..s.words {
             let value = self.load(t, slot + 12 + j);
             t.set_sreg(dst + j, value);

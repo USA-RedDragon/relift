@@ -139,6 +139,7 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
         cutoff: None,
+        runs: None,
     };
     let mut frozen = loads.iter();
     let mut offset = 0;

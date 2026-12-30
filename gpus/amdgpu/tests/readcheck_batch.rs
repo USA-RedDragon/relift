@@ -1,0 +1,167 @@
+use relift_gpu_amdgpu::lower::{CheckedSite, Options, Stage, lower_pixel_checked};
+use relift_gpu_nv::spirv::op;
+
+const A: [u32; 2] = [0xf400_0100, 0xfa00_0000];
+const B: [u32; 2] = [0xf400_0140, 0xfa00_0004];
+const C: [u32; 2] = [0xf400_0180, 0xfa00_0008];
+const D: [u32; 2] = [0xf400_01c0, 0xfa00_000c];
+const WAIT: u32 = 0xbf8c_c07f;
+const END: [u32; 6] = [
+    WAIT,
+    0x7e08_0204,
+    0x7e0a_0205,
+    0xf800_180f,
+    0x0504_0504,
+    0xbf81_0000,
+];
+
+fn options() -> Options {
+    let mut options = Options::graphics(Stage::Pixel, 2, 0x302);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.wave64 = true;
+    options.color_format = 9;
+    options
+}
+
+fn capture(name: &str, words: &[u32], count: usize, first_run: usize) {
+    let (old, sites) = lower_pixel_checked(words, &options()).unwrap();
+    let (module, batch) = CheckedSite::lower_batch_v2(words, &options()).unwrap();
+    assert_eq!(sites, batch);
+    assert_eq!(sites.len(), count);
+    for (prefix, code, expected) in [("single", old, 1), ("batch", module, first_run)] {
+        if let Some(dir) = std::env::var_os("CHECKED_DRAW_DIR") {
+            let path = std::path::PathBuf::from(dir).join(format!("{prefix}_{name}.spv"));
+            let bytes = code
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect::<Vec<_>>();
+            relift_cache::write_if_changed(&path, &bytes).unwrap();
+        }
+        let mut body = &code[5..];
+        let mut constants = vec![None; code[3] as usize];
+        let mut view = None;
+        let mut claims = Vec::new();
+        let mut first = None;
+        let mut access = vec![None; code[3] as usize];
+        while let Some(&w) = body.first() {
+            let (i, rest) = body.split_at((w >> 16) as usize);
+            body = rest;
+            match w as u16 {
+                op::CONSTANT => constants[i[2] as usize] = Some(i[3]),
+                op::DECORATE if i[2..] == [33, 136] => view = Some(i[1]),
+                op::ACCESS_CHAIN if i.len() == 6 => {
+                    let index = constants[i[5] as usize];
+                    access[i[2] as usize] = index;
+                    if Some(i[3]) == view && index == Some(17) {
+                        first.get_or_insert(claims.len());
+                    }
+                }
+                op::ATOMIC_COMPARE_EXCHANGE => claims.push(access[i[3] as usize].unwrap()),
+                _ => (),
+            }
+        }
+        assert_eq!(
+            first,
+            Some(expected),
+            "{name}: issue boundary before first payload"
+        );
+        assert_eq!(claims.len(), count);
+        claims.sort_unstable();
+        for (site, offset) in claims.into_iter().enumerate() {
+            assert_eq!(
+                offset,
+                if prefix == "batch" {
+                    1 + 12 * site as u32
+                } else {
+                    0
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn contiguous_reads() {
+    let two = [A.as_slice(), &B, &END].concat();
+    capture("two", &two, 2, 2);
+    let four = [
+        A.as_slice(),
+        &B,
+        &C,
+        &D,
+        &[
+            WAIT,
+            0x7e08_0204,
+            0x7e0a_0205,
+            0x7e0c_0206,
+            0x7e0e_0207,
+            0xf800_180f,
+            0x0706_0504,
+            0xbf81_0000,
+        ],
+    ]
+    .concat();
+    capture("four", &four, 4, 4);
+    let guarded = [
+        &[0x7c22_04ff, 1f32.to_bits(), 0xbf88_0000 | two.len() as u32][..],
+        &two,
+        &[0xf800_1890, 0, 0xbf81_0000],
+    ]
+    .concat();
+    capture("helpers", &guarded, 2, 2);
+}
+
+#[test]
+fn dependent_third() {
+    let words = [
+        A.as_slice(),
+        &B,
+        &[WAIT, 0xbf06_8004, 0xbf85_0002],
+        &C,
+        &END,
+    ]
+    .concat();
+    capture("dependent", &words, 3, 2);
+}
+
+#[test]
+fn wait_and_join() {
+    capture("wait", &[A.as_slice(), &[WAIT], &B, &END].concat(), 2, 1);
+    let join = [
+        A.as_slice(),
+        &[WAIT, 0xbf06_8004, 0xbf85_0002],
+        &C,
+        &B,
+        &END,
+    ]
+    .concat();
+    capture("join", &join, 3, 1);
+}
+
+#[test]
+fn no_dependent_address_or_pending_overwrite() {
+    for (third, why) in [
+        ([C[0] | 2, C[1]], "dependent or multiple roots"),
+        ([C[0], 0x0800_0000], "dependent or dynamic offset"),
+        (A, "pending scalar overwrite"),
+    ] {
+        let words = [A.as_slice(), &B, &third, &END].concat();
+        let err = CheckedSite::lower_batch_v2(&words, &options()).unwrap_err();
+        assert!(err.to_string().contains(why), "{err}");
+    }
+}
+#[test]
+fn site_and_width_limits() {
+    let mut words = Vec::new();
+    for _ in 0..33 {
+        words.extend([A[0] | (4 << 18), A[1], WAIT]);
+    }
+    words.extend(END);
+    let (_, sites) = CheckedSite::lower_batch_v2(&words, &options()).unwrap();
+    assert_eq!(sites.len(), 33);
+    assert!(sites.iter().all(|site| site.words == 16));
+    words.splice(0..0, [A[0], A[1], WAIT]);
+    let err = CheckedSite::lower_batch_v2(&words, &options()).unwrap_err();
+    assert!(err.to_string().contains("checked site limit"), "{err}");
+}
