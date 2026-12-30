@@ -34,7 +34,7 @@ pub(super) fn direct(p: &[Inst], users: u32, constructed: &mut u32) -> Res<Optio
         if formatted.replace(typed).is_some_and(|old| old != typed) {
             return unsupported(i, "NGG mixed raw and formatted fetch");
         }
-        if !typed && (q < 2 || (q <= 25 && 4 * q >= 8 + users)) {
+        if !typed && (q < 2 || (q <= 25 && 4 * (q + 1) > 8 + users)) {
             scratch |= 1 << q;
             if scratch.count_ones() > 8 {
                 return unsupported(i, "NGG constructed V# window count");
@@ -99,12 +99,14 @@ pub(super) fn descriptor(
     let mut ready = 0u32;
     let mut count = None;
     let user = |r| (8..8 + users).contains(&r);
+    let mut written = 0u128;
     for (n, i) in p.iter().enumerate() {
         let w = i.raw[0];
         let a = w & 255;
         let b = w >> 8 & 255;
         let dst = w >> 16 & 127;
         let shift = b & 31;
+        let original = |r| user(r) && written & (1 << r) == 0;
         if i.name().starts_with("BUFFER_LOAD_") || i.name() == "S_WAITCNT" {
             if i.name() != "S_WAITCNT" && ready & (1 << (i.raw[1] >> 16 & 31)) == 0 {
                 return unsupported(i, "NGG load before raw V# completion");
@@ -130,7 +132,7 @@ pub(super) fn descriptor(
             if dst >= 104
                 || !dst.is_multiple_of(2)
                 || user(dst)
-                || !user(a)
+                || !original(a)
                 || !(130..=159).contains(&b)
                 || count.is_some()
             {
@@ -176,8 +178,8 @@ pub(super) fn descriptor(
             "S_LSHL_B64"
                 if dst == base
                     && window.pair == 0
-                    && user(a)
-                    && user(a + 1)
+                    && original(a)
+                    && original(a + 1)
                     && a.is_multiple_of(2)
                     && (130..=144).contains(&b) =>
             {
@@ -186,7 +188,7 @@ pub(super) fn descriptor(
             }
             "S_LSHR_B32"
                 if dst == base + 2
-                    && user(a)
+                    && original(a)
                     && (130..=159).contains(&b)
                     && window.size_word == 0 =>
             {
@@ -247,6 +249,7 @@ pub(super) fn descriptor(
             }
             _ => return unsupported(i, "NGG raw V# provenance, stride or bounds policy"),
         }
+        written |= if i.name() == "S_LSHL_B64" { 3 } else { 1 } << dst;
         if *bytes && *policy && *stride {
             ready |= 1 << quad;
             if ready == quads {

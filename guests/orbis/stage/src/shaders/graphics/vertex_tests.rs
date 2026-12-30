@@ -986,6 +986,38 @@ fn ngg_relocated_raw_descriptor() {
 }
 
 #[test]
+fn ngg_partial_user_quad() {
+    let mut words = NGG.to_vec();
+    words.extend([
+        0x340e0a84, 0x8f948408, 0x90168c09, 0x8f168216, 0x8715ff15, 65535, 0x8815ff15, 65536,
+        0xbe9703ff, 0x30000000, 0xe03c1000, 0x80050a07, 0x900e8c0d, 0x8f8c840c, 0x8f0e820e,
+        0x870dff0d, 65535, 0x880dff0d, 65536, 0xbe8f03ff, 0x30000000, 0xe03c1000, 0x80031007,
+        0xbf8c3f70, 0x7e1a02f2, 0xf80008cf, 0x0d0c0b0a, 0xf800020f, 0x0d111210, 0xbf810000,
+    ]);
+    let c = ngg_catalog(&words, 6, 0).expect("construct V# over its consumed user pair");
+    for key in c.entries.keys() {
+        let w = key.raw.unwrap();
+        assert_eq!((w.pair, w.size_word, w.user_quads), (5, 6, 0));
+        assert_eq!(w.extra[0], [1, 4, 2, 12, 2]);
+    }
+    let mut stale = words.clone();
+    stale.swap(NGG.len() + 12, NGG.len() + 13);
+    assert!(ngg_catalog(&stale, 6, 0).is_err());
+    assert!(ngg_catalog(&words, 5, 0).is_err());
+    for (at, bad) in [
+        (12, 0x900e8c0e),
+        (18, 131072),
+        (20, 0x10000000),
+        (22, 0x8003fe07),
+        (23, 0xbf8c3f71),
+    ] {
+        let mut changed = words.clone();
+        changed[NGG.len() + at] = bad;
+        assert!(ngg_catalog(&changed, 6, 0).is_err(), "at {at}");
+    }
+}
+
+#[test]
 fn ngg_shifted_count_pair() {
     let mut words = NGG.to_vec();
     words.extend([
