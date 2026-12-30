@@ -13,6 +13,24 @@ fn stop<T>(reason: &str) -> Res<T> {
     Err(LowerError::Unsupported(format!("pixel discard: {reason}")))
 }
 
+fn before_primitive(i: &Inst, users: u32) -> bool {
+    let (first, words) = match i.name() {
+        "S_INST_PREFETCH" | "S_NOP" | "S_WAITCNT" => return true,
+        _ if i.encoding().name == "ENC_SMEM" => {
+            let Ok(span) = Tx::pixel_snapshot_span(i) else {
+                return false;
+            };
+            span
+        }
+        "S_MOV_B64" | "S_WQM_B64" => (i.raw[0] >> 16 & 127, 2),
+        "S_MOV_B32" | "S_ADD_I32" | "S_LSHL_B32" | "S_AND_B32" | "S_OR_B32" => {
+            (i.raw[0] >> 16 & 127, 1)
+        }
+        _ => return false,
+    };
+    !(first..first + words).contains(&users) && !(first..first + words).contains(&124)
+}
+
 fn clobbers_live(coverage: u128, first: u32, saved_width: u32, written_width: u32) -> bool {
     let start = first.saturating_sub(saved_width - 1);
     (start..(first + written_width).min(128)).any(|r| coverage & (1 << r) != 0)
@@ -987,7 +1005,7 @@ impl<'a> Plan<'a> {
         let primitive = self
             .body
             .iter()
-            .position(|i| !matches!(i.name(), "S_INST_PREFETCH" | "S_NOP"));
+            .position(|i| !before_primitive(i, options.user_sgprs));
         let mut bary = [true; 2];
         let incoming = if position_mask.is_some() {
             defined[2..4].fill(true);

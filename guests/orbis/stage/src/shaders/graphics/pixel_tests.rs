@@ -1584,6 +1584,37 @@ fn discard_snapshot_links_flat_p0_beside_perspective() {
 }
 
 #[test]
+fn discard_snapshot_mask_entry() {
+    let words = [
+        0xf4000100, 0xfa000000, 0x81008000, 0xbefc0302, 0xbf8cc07f, 0xc8200000, 0xc8210001,
+        0xd5480006, 0x02051105, 0x7e0e0204, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf800180f,
+        0x07060708, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let run = |w: &[u32]| catalog_inputs(w, 9, [0x2b02, 0x2b02, 2, 0xc0000, 0, 1]);
+    run(&words).expect("snapshot entry scalar prefix");
+    let mut shift = words;
+    shift[2] = 0x8f008100;
+    run(&shift).unwrap();
+    for (at, op) in [
+        (2, 0x81028000),
+        (2, 0xbe820400),
+        (0, 0xf4000080),
+        (3, 0xbefc0301),
+        (3, 0xbf800000),
+    ] {
+        let mut bad = words;
+        bad[at] = op;
+        assert!(run(&bad).is_err(), "{at} {op:x}");
+    }
+    let mut late = words;
+    late.swap(3, 5);
+    assert!(run(&late).is_err());
+    let mut duplicate = words.to_vec();
+    duplicate.insert(4, words[3]);
+    assert!(run(&duplicate).is_err());
+}
+
+#[test]
 fn exact_discard_snapshot_center_inputs() {
     let mut words = [
         0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xd5480006,
