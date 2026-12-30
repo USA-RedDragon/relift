@@ -26,7 +26,7 @@ static int by_va(const void *a, const void *b)
     return (x->mapping.addr > y->mapping.addr) - (x->mapping.addr < y->mapping.addr);
 }
 
-static rl_fragment_result access_check(const rl_fragment_region *v, unsigned plane, uint64_t end)
+static rl_fragment_result access_check(const rl_fragment_region *v, unsigned plane, uint64_t end, bool vm_only)
 {
     const run *r = &v->mapping;
     if (!v->direct || !r->view)
@@ -37,7 +37,7 @@ static rl_fragment_result access_check(const rl_fragment_region *v, unsigned pla
         return RL_FRAG_UNKNOWN_RIGHTS;
     if (!v->isolated)
         return RL_FRAG_SHARED_EDGE;
-    if (!v->unobserved)
+    if (!vm_only && !v->unobserved)
         return RL_FRAG_OBSERVER;
     if (!plane && (end > v->delta_view_size || (uint64_t)(size_t)end != end))
         return RL_FRAG_FALLIBLE_READ;
@@ -66,7 +66,8 @@ static rl_fragment_result append_run(rl_fragment_projection *p, unsigned k, run 
     return RL_FRAG_OK;
 }
 
-static rl_fragment_result invert(rl_fragment_projection *out, const rl_fragment_region *v, const backing *index, size_t used)
+static rl_fragment_result invert(rl_fragment_projection *out, const rl_fragment_region *v, const backing *index, size_t used,
+                                 bool vm_only)
 {
     const run *r = &v->mapping;
     size_t lo = 0, hi = used;
@@ -84,7 +85,7 @@ static rl_fragment_result invert(rl_fragment_projection *out, const rl_fragment_
             break;
         uint64_t begin = b->offset > r->offset ? b->offset : r->offset;
         uint64_t end = b->end < r->offset + r->size ? b->end : r->offset + r->size;
-        rl_fragment_result status = access_check(v, b->plane, end);
+        rl_fragment_result status = access_check(v, b->plane, end, vm_only);
         if (status != RL_FRAG_OK)
             return status;
         run clipped = *r;
@@ -99,7 +100,7 @@ static rl_fragment_result invert(rl_fragment_projection *out, const rl_fragment_
 }
 
 static rl_fragment_result collect(rl_fragment_projection *out, const rl_fragment_span plane[2],
-                                  rl_fragment_region *rows, size_t n, backing *index)
+                                  rl_fragment_region *rows, size_t n, backing *index, bool vm_only)
 {
     qsort(rows, n, sizeof *rows, by_va);
     uint64_t cursor[2] = { plane[0].addr, plane[1].addr };
@@ -135,7 +136,7 @@ static rl_fragment_result collect(rl_fragment_projection *out, const rl_fragment
         if (index[i - 1].lifetime == index[i].lifetime && index[i - 1].end > index[i].offset)
             return RL_FRAG_BACKING_ALIAS;
     for (size_t i = 0; i < n; ++i) {
-        rl_fragment_result status = invert(out, &rows[i], index, used);
+        rl_fragment_result status = invert(out, &rows[i], index, used, vm_only);
         if (status != RL_FRAG_OK)
             return status;
     }
@@ -151,8 +152,8 @@ static rl_fragment_result checked_planes(const rl_fragment_span plane[2])
     return RL_FRAG_OK;
 }
 
-rl_fragment_result rl_fragment_project(rl_fragment_projection *out, const rl_fragment_span plane[2],
-                                       const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete)
+static rl_fragment_result project(rl_fragment_projection *out, const rl_fragment_span plane[2],
+                                  const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete, bool vm_only)
 {
     out->epoch = 0;
     for (unsigned k = 0; k < 2; ++k) {
@@ -171,7 +172,7 @@ rl_fragment_result rl_fragment_project(rl_fragment_projection *out, const rl_fra
     rl_fragment_result status = RL_FRAG_NO_MEMORY;
     if (rows && index) {
         memcpy(rows, vm, n * sizeof *rows);
-        status = collect(out, plane, rows, n, index);
+        status = collect(out, plane, rows, n, index, vm_only);
     }
     free(index);
     free(rows);
@@ -185,6 +186,12 @@ rl_fragment_result rl_fragment_project(rl_fragment_projection *out, const rl_fra
     }
     out->epoch = epoch;
     return RL_FRAG_OK;
+}
+
+rl_fragment_result rl_fragment_project(rl_fragment_projection *out, const rl_fragment_span plane[2],
+                                       const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete)
+{
+    return project(out, plane, vm, n, epoch, complete, false);
 }
 
 bool rl_fragment_identical(const rl_fragment_projection *a, const rl_fragment_projection *b)
@@ -231,27 +238,49 @@ rl_fragment_result rl_fragment_surface(const rl_orbis_color *c, rl_fragment_span
     return checked_planes(plane);
 }
 
-const rl_fragment_projection *rl_fragment_lookup(const rl_fragment_cache *cache, const rl_orbis_color *c, uint64_t epoch)
+static bool matches(const rl_orbis_color *key, const rl_orbis_color *c)
 {
-    const rl_orbis_color *key = &cache->key;
     const rl_orbis_attachment *a = &key->image, *b = &c->image;
-    if (!epoch || cache->value.epoch != epoch || key->format != c->format || key->extra_layers != c->extra_layers ||
+    if (key->format != c->format || key->extra_layers != c->extra_layers ||
         key->srgb != c->srgb || key->swap_rb != c->swap_rb || key->dcc_base != c->dcc_base ||
         key->dcc_bytes != c->dcc_bytes || a->address != b->address || a->width != b->width || a->height != b->height ||
         a->pitch != b->pitch || a->bytes_per_pixel != b->bytes_per_pixel || a->mode != b->mode ||
         a->pipe_bank_xor != b->pipe_bank_xor || a->storage_rows != b->storage_rows)
-        return NULL;
-    return &cache->value;
+        return false;
+    return true;
+}
+
+const rl_fragment_projection *rl_fragment_lookup(const rl_fragment_cache *cache, const rl_orbis_color *c, uint64_t epoch)
+{
+    return epoch && cache->value.epoch == epoch && matches(&cache->key, c) ? &cache->value : NULL;
+}
+
+const rl_fragment_projection *rl_fragment_lookup_vm(const rl_fragment_vm_cache *cache, const rl_orbis_color *c,
+                                                     uint64_t epoch)
+{
+    return epoch && cache->value.epoch == epoch && matches(&cache->key, c) ? &cache->value : NULL;
+}
+
+static rl_fragment_result rebuild(rl_fragment_projection *out, rl_orbis_color *key, const rl_orbis_color *c,
+                                  const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete, bool vm_only)
+{
+    rl_fragment_span plane[2];
+    out->epoch = 0;
+    rl_fragment_result status = rl_fragment_surface(c, plane);
+    if (status != RL_FRAG_OK)
+        return status;
+    *key = *c;
+    return project(out, plane, vm, n, epoch, complete, vm_only);
 }
 
 rl_fragment_result rl_fragment_rebuild(rl_fragment_cache *cache, const rl_orbis_color *c,
                                        const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete)
 {
-    rl_fragment_span plane[2];
-    cache->value.epoch = 0;
-    rl_fragment_result status = rl_fragment_surface(c, plane);
-    if (status != RL_FRAG_OK)
-        return status;
-    cache->key = *c;
-    return rl_fragment_project(&cache->value, plane, vm, n, epoch, complete);
+    return rebuild(&cache->value, &cache->key, c, vm, n, epoch, complete, false);
+}
+
+rl_fragment_result rl_fragment_rebuild_vm(rl_fragment_vm_cache *cache, const rl_orbis_color *c,
+                                          const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete)
+{
+    return rebuild(&cache->value, &cache->key, c, vm, n, epoch, complete, true);
 }

@@ -56,4 +56,19 @@ rl_fragment_result rl_fragment_rebuild(rl_fragment_cache *cache, const rl_orbis_
                                        const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete);
 const rl_fragment_projection *rl_fragment_lookup(const rl_fragment_cache *cache, const rl_orbis_color *c, uint64_t epoch);
 
+/** @brief VM-local only. With a current generation this proves the same mapping and no
+ * intervening write or mapping change through relift. It does not prove absence of
+ * observers, freshness of a GPU image, or permission to skip a read. The locked caller
+ * must exclude hooks, linked code and guarded mappings before rebuilding.
+ */
+typedef struct {
+    rl_orbis_color key;
+    rl_fragment_projection value;
+} rl_fragment_vm_cache;
+
+rl_fragment_result rl_fragment_rebuild_vm(rl_fragment_vm_cache *cache, const rl_orbis_color *c,
+                                          const rl_fragment_region *vm, size_t n, uint64_t epoch, bool complete);
+const rl_fragment_projection *rl_fragment_lookup_vm(const rl_fragment_vm_cache *cache, const rl_orbis_color *c,
+                                                     uint64_t epoch);
+
 #endif

@@ -10,6 +10,7 @@
 #include "pm4.h"
 #include "pm4_shadow.h"
 #include "pm4_pair.h"
+#include "fragment_cache.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "draw.h"
@@ -2058,6 +2059,17 @@ static const char *pair_publish(uint64_t addr, const uint8_t *before, const uint
     return rl_orbis_compute_publish(addr, before, after, n, locked);
 }
 
+static void *pair_alias_write(void *arg)
+{
+    uint64_t out = *(uint64_t *)arg, alias = UINT64_C(0x200040000);
+    uint8_t byte = 73;
+    if (!rl_orbis_write(out, &alias, sizeof alias) ||
+        rl_orbis_direct_map2_inferred(out, RL_ORBIS_PAGE, 3, RL_ORBIS_MAP_FIXED, RL_ORBIS_PAGE, RL_ORBIS_PAGE) ||
+        !rl_orbis_write(alias, &byte, 1) || rl_orbis_munmap(alias, RL_ORBIS_PAGE))
+        return arg;
+    return NULL;
+}
+
 TEST(orbis_shadow_pair)
 {
     CHECK(rl_orbis_draw_require());
@@ -2109,6 +2121,18 @@ TEST(orbis_shadow_pair)
     CHECK_EQ(rl_shadow_get().last, SH_UNKNOWN);
     CHECK_EQ(rl_shadow_get().reads[SH_TARGET], 2);
     CHECK(rl_shadow_get().writes[SH_TARGET]);
+    uint64_t generation = rl_orbis_fragment_arm(d.color);
+    CHECK(generation && rl_orbis_fragment_current(d.color, generation));
+    pthread_t mapper;
+    CHECK_EQ(pthread_create(&mapper, NULL, pair_alias_write, &out), 0);
+    void *result;
+    CHECK_EQ(pthread_join(mapper, &result), 0);
+    CHECK(!result);
+    CHECK(!rl_orbis_fragment_current(d.color, generation));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(rl_orbis_agc_read(base, actual, TILE));
+    CHECK_EQ(actual[0], 73);
+    CHECK(!memcmp(actual + 1, expected + 1, TILE - 1));
     uint64_t meta = base + TILE;
     CHECK(rl_orbis_write(out, &meta, sizeof meta));
     CHECK_EQ(rl_orbis_direct_allocate(5 * RL_ORBIS_PAGE, 9 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PAGE, 12, out + 8), 0);
