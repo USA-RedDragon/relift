@@ -280,3 +280,33 @@ TEST(pm4_gfx10_resident_depth)
     CHECK(!memcmp(cold[5], live, 3 * TILE));
     rl_orbis_pm4_free(p);
 }
+
+#include "resident_budget.h"
+
+TEST(pm4_gfx10_resident_budget)
+{
+    enum { MIB = 1024 * 1024 };
+    rlvk_memory_properties m = { .memoryHeapCount = 3, .memoryHeaps = {
+        { 16ull * 1024 * MIB, 0 }, { 2ull * 1024 * MIB, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT },
+        { 4ull * 1024 * MIB, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT } } };
+    rl_orbis_target_budget b = rl_orbis_target_limits(&m, 16384, false);
+    size_t pixels = 3840 * 2160, padded = 3840 * 2176;
+    size_t hdr = pixels * 16 + padded * 8;
+    size_t ds = pixels * 10 + padded * 4 + 3840 * 2304;
+    CHECK(b.host >= 4 * hdr + ds);
+    CHECK(b.device >= padded * 40);
+    CHECK(b.item >= padded * 16);
+    CHECK_EQ(b.host, 1024u * MIB);
+    CHECK_EQ(b.device, 512u * MIB);
+    b = rl_orbis_target_limits(&m, 8192, true);
+    CHECK_EQ(b.host, 512u * MIB);
+    CHECK_EQ(b.device, 256u * MIB);
+    m.memoryHeapCount = 2;
+    b = rl_orbis_target_limits(&m, 32768, false);
+    CHECK_EQ(b.device, 256u * MIB);
+    m.memoryHeapCount = 1;
+    b = rl_orbis_target_limits(&m, 0, true);
+    CHECK_EQ(b.host, 192u * MIB);
+    CHECK_EQ(b.device, 64u * MIB);
+    CHECK_EQ(b.item, 64u * MIB);
+}

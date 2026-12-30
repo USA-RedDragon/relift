@@ -24,6 +24,8 @@
 #include "surface_gfx10.h"
 #include "tile_transfer.h"
 #include "vkdev.h"
+#include "resident_budget.h"
+#include <relift/hwprofile.h>
 #include "vkg_types.h"
 #include <inttypes.h>
 #include <stdatomic.h>
@@ -86,7 +88,7 @@ enum { TARGETS = MAX_COLORS + 1, BUFFERS = 24, TEXTURES = 8 };
 typedef struct draw_target {
     resident_color color;
     uint8_t *before, *after;
-    size_t bytes;
+    size_t bytes, limit;
     bool loaded;
     VkRect2D damage;
 } draw_target;
@@ -119,7 +121,8 @@ typedef struct rl_orbis_draw_spare {
     draw_buffer buffers[BUFFERS];
     draw_texture textures[TEXTURES];
     unsigned ntargets, target_limit, nbuffers, ntextures;
-    size_t target_bytes, buffer_bytes, texture_bytes;
+    size_t target_bytes, target_images, buffer_bytes, texture_bytes;
+    rl_orbis_target_budget budget;
     rlvk_handle completed_fence;
     saved_pipeline *recent[PIPELINES];
     unsigned count;
@@ -139,6 +142,7 @@ typedef struct draw_job {
     PFN_vkCmdClearColorImage clear;
     VkClearColorValue clear_value;
     draw_spare *spare;
+    rl_orbis_target_budget budget;
     draw_target producer;
     draw_texture uploads[TEXTURES];
     struct { rlvk_buf *buf; uint32_t usage; } allocations[8];
@@ -520,7 +524,7 @@ static void drop_pipeline(draw_spare *s, saved_pipeline *entry)
 
 static size_t target_cost(const draw_target *t)
 {
-    return t->bytes * 2 + t->color.allocation + t->color.tile_bytes + t->color.stencil_bytes;
+    return t->bytes * 2 + t->color.tile_bytes + t->color.stencil_bytes;
 }
 
 static void drop_target(const rlvk_dev *v, draw_target *t)
@@ -541,15 +545,21 @@ static draw_target remove_target(draw_spare *s, unsigned i)
 {
     draw_target t = s->targets[i];
     s->target_bytes -= target_cost(&t);
+    s->target_images -= t.color.allocation;
     s->ntargets--;
     memmove(s->targets + i, s->targets + i + 1, (s->ntargets - i) * sizeof t);
     return t;
 }
 
-static void keep_target(draw_spare *s, draw_target t)
+static bool keep_target(draw_spare *s, draw_target t)
 {
     size_t cost = target_cost(&t);
-    while (s->ntargets == s->target_limit || s->target_bytes + cost > 6 * RESIDENT_LIMIT) {
+    if (cost > s->budget.host || t.color.allocation > s->budget.device) {
+        drop_target(s->v, &t);
+        return false;
+    }
+    while (s->ntargets == s->target_limit || cost > s->budget.host - s->target_bytes ||
+           t.color.allocation > s->budget.device - s->target_images) {
         draw_target old = remove_target(s, s->ntargets - 1);
         drop_target(s->v, &old);
     }
@@ -557,6 +567,8 @@ static void keep_target(draw_spare *s, draw_target t)
     s->targets[0] = t;
     s->ntargets++;
     s->target_bytes += cost;
+    s->target_images += t.color.allocation;
+    return true;
 }
 
 static void drop_texture(draw_spare *s)
@@ -722,6 +734,7 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
     p->free_spare = free_spare;
     draw_spare *s = p->draw_spare;
     s->v = j->v;
+    s->budget = j->budget;
     unsigned slots = j->colors + !!j->outputs[j->colors].bytes;
     if (s->target_limit < slots || !s->target_limit)
         s->target_limit = slots < 3 ? 3 : slots;
@@ -740,7 +753,7 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
     while (slots) {
         unsigned i = --slots;
         draw_target *t = &j->outputs[i];
-        if (t->bytes > RESIDENT_LIMIT)
+        if (t->bytes > j->budget.item)
             continue;
         resident_color *c = &t->color;
         if (c->allocation && c->format && (c->tiles || !c->surface.mode) && (!c->stencil.mode || c->stencil_tiles)) {
@@ -758,7 +771,8 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
             free(c->stencil_tiles);
             *c = (resident_color){ 0 };
         }
-        keep_target(s, *t);
+        if (!keep_target(s, *t) && !i)
+            p->published_color = false;
         *t = (draw_target){ 0 };
     }
     for (unsigned i = 0; i < j->nallocations; i++)
@@ -909,7 +923,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     j->GetImageMemoryRequirements(j->device, j->image[i], &req);
     if (i >= SAMPLED && i < SAMPLED + TEXTURES && req.size <= RESIDENT_LIMIT)
         j->uploads[i - SAMPLED].allocation = (size_t)req.size;
-    if (i <= j->colors && req.size <= RESIDENT_LIMIT)
+    if (i <= j->colors && req.size <= j->budget.item)
         j->outputs[i].color.allocation = (size_t)req.size;
     int type = rl_vkdev_memory_type(j->v, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
     if (type < 0)
@@ -1614,7 +1628,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
             if (saved && !after && !*saved) {
                 uint64_t count = ((uint64_t)a->width + layout.width - 1) / layout.width *
                                  (((uint64_t)a->height + layout.height - 1) / layout.height);
-                if (count && count <= RESIDENT_LIMIT / 65536)
+                if (count && count <= job->limit / 65536)
                     *saved = malloc((size_t)count * 65536);
                 if (*saved) {
                     size_t *size = kind == SH_STENCIL ? &job->color.stencil_bytes : &job->color.tile_bytes;
@@ -1880,6 +1894,7 @@ static bool take_target(draw_job *j, draw_spare *s, unsigned slot, size_t bytes)
 {
     draw_target *t = &j->outputs[slot];
     t->bytes = bytes;
+    t->limit = j->budget.item;
     for (unsigned i = 0; s && i < s->ntargets; i++) {
         draw_target *entry = &s->targets[i];
         resident_color *c = &entry->color;
@@ -1982,7 +1997,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         const rl_orbis_attachment *image = &cb->image;
         const rl_orbis_color_info *info = rl_orbis_color_desc(cb);
         size_t size = (size_t)image->width * image->height * info->host_bytes;
-        if (p->publish && size <= RESIDENT_LIMIT && image->width <= image->pitch / image->bytes_per_pixel &&
+        if (p->publish && size <= j->budget.item && image->width <= image->pitch / image->bytes_per_pixel &&
             image->height <= image->storage_rows && (!image->mode || image->mode == RL_ORBIS_64KB_R_X ||
             image->mode == RL_ORBIS_64KB_Z_X) && (!cb->dcc_bytes || info->dcc))
             j->outputs[i].color = (resident_color){ .surface = *image, .format = color_format(cb), .info = info };
@@ -1992,7 +2007,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     draw_target *aux = &j->outputs[j->colors];
     size_t start = j->colors ? j->depth_offset : 0;
     const rl_orbis_depth *z = &d->depth;
-    if (p->publish && z->test && bytes - start <= RESIDENT_LIMIT &&
+    if (p->publish && z->test && bytes - start <= j->budget.item &&
         (!z->image.mode || (z->image.mode == RL_ORBIS_64KB_Z_X && p->write == rl_orbis_agc_write)) &&
         (!z->stencil_test || z->stencil.mode == z->image.mode)) {
         aux->color.surface = z->image;
@@ -5152,6 +5167,13 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         p->published_color = false;
     }
     j->spare = p->draw_spare;
+    if (j->spare) {
+        j->budget = j->spare->budget;
+    } else {
+        rl_hw hw = { 0 };
+        bool known = rl_hwprofile_get(&hw);
+        j->budget = rl_orbis_target_limits(&v->mem, known ? hw.ram_mb : 0, !known || hw.shared_memory);
+    }
     j->v = v;
     j->waves = waves;
     j->rsq = rsq;
