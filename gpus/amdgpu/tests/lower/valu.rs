@@ -2281,6 +2281,12 @@ fn ps5_median_flushes_signed_inputs_and_takes_the_numeric_minimum_for_nan() {
         [0xbf800000, 0x007fffff, 0x3f800000, 0],
         [0x80000001, 0xbf800000, 0x3f800000, 0x80000000],
         [0x00000001, 0xbf800000, 0xc0000000, 0xbf800000],
+        [0x80000000, 0x80000000, 0, 0x80000000],
+        [0x80000000, 0, 0x80000000, 0x80000000],
+        [0, 0x80000000, 0x80000000, 0x80000000],
+        [0x80000000, 0, 0, 0],
+        [0x80000001, 0x807fffff, 1, 0x80000000],
+        [0x80779e89, 0xcba1ec7c, 0xdc7c5d90, 0xcba1ec7c],
     ];
     for (lane, [a, b, c, _]) in cases.into_iter().enumerate() {
         w.v[2][lane] = a;

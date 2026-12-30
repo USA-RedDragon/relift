@@ -430,8 +430,14 @@ impl Tx {
         let mx = self.fminmax(true, ab, c);
         let bc = self.fminmax(true, b, c);
         let ac = self.fminmax(true, a, c);
-        let ea = self.ftest(op::F_ORD_EQUAL, mx, a);
-        let eb = self.ftest(op::F_ORD_EQUAL, mx, b);
+        let [ea, eb] = [a, b].map(|x| {
+            if self.flush && self.half_mode == 0xc0 && !self.ieee {
+                let x = self.flush_bits(x);
+                self.test(op::I_EQUAL, mx, x)
+            } else {
+                self.ftest(op::F_ORD_EQUAL, mx, x)
+            }
+        });
         let r = self.sel(eb, ac, ab);
         let r = self.sel(ea, bc, r);
         let na = self.is_nan(a);
