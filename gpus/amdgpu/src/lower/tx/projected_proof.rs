@@ -94,6 +94,17 @@ pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
     if enc.contains("VINTRP") {
         return true;
     }
+    if i.name() == "S_OR_B32" {
+        let w = i.raw[0];
+        let src = (w & 255) as usize;
+        let dst = (w >> 16 & 127) as usize;
+        return w >> 8 & 255 == 128
+            && dst < VCC
+            && dst % 4 == 3
+            && (src < VCC + 2 || src == 255 && i.words() == 2)
+            && !overlaps(src, 1)
+            && !overlaps(dst, 1);
+    }
     if i.name() == "S_AND_B64" {
         return ["SSRC0", "SSRC1", "SDST"]
             .into_iter()

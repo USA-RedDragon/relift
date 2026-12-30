@@ -2207,6 +2207,21 @@ fn discard_snapshot_sdwa_sub() {
 }
 
 #[test]
+fn discard_snapshot_mask_sampler_wait() {
+    let mut words = discard_compare_words().to_vec();
+    words.splice(7..7, [0xf4000700, 0xfa000000, 0x881b801b, 0xbf8cc07f]);
+    let run = discard_snapshot_catalog;
+    let rows = run(&words).expect("sampler OR disjoint from scalar load");
+    let key = rows.entries.first_key_value().unwrap().0;
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
+    for (at, op) in [(7, 0xf40006c0), (9, 0x881b801c), (9, 0x881b811b)] {
+        let mut bad = words.clone();
+        bad[at] = op;
+        assert!(run(&bad).is_err(), "{at} {op:x}");
+    }
+}
+
+#[test]
 fn discard_snapshot_mask_chain() {
     let mut chain = discard_compare_words().to_vec();
     chain.splice(21..21, [0x7c0206f0, 0x87ea6a02, 0x02101100]);

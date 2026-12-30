@@ -296,6 +296,18 @@ mod tests {
     use crate::{Decode, Isa};
 
     #[test]
+    fn discard_snapshot_mask_sampler_or_wait() {
+        use super::super::projected_proof::independent_of_loads;
+
+        let p = Isa::Ps5.decode_all(&[0x88078002, 0x88070280]).unwrap();
+        for r in 0..108 {
+            let pending = 1u128 << r;
+            assert_eq!(independent_of_loads(&p[0], pending), r != 2 && r != 7);
+            assert!(!independent_of_loads(&p[1], pending));
+        }
+    }
+
+    #[test]
     fn discard_snapshot_mask_waits_for_both_halves() {
         use super::super::projected_proof::independent_of_loads;
 
