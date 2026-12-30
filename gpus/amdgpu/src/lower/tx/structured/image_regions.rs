@@ -1,6 +1,6 @@
 use super::super::discard;
 use super::image_forms;
-use super::{Body, Flow, Graph, Plan, Res, Tx, stop};
+use super::{Flow, Graph, Plan, Res, Tx, stop};
 
 #[derive(Default)]
 pub(super) struct Control {
