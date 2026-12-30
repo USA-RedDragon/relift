@@ -1234,6 +1234,36 @@ TEST(nvn_indirect_words_survive_a_concurrent_rewrite)
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_mesh_dispatch_rounds_without_wrapping)
+{
+    static const struct {
+        uint32_t n, slots, x, y;
+        bool fits;
+    } cases[] = {
+        { UINT32_MAX, 1, 65535, 65537, false },
+        { UINT32_MAX - 65533, 1, 65535, 65537, false },
+        { UINT32_MAX - 65534, 1, 65535, 65537, false },
+        { UINT32_MAX - 65535, 1, 65535, 65536, false },
+        { 65535u * 65535u + 1, 1, 65535, 65536, false },
+        { 65535u * 65535u, 1, 65535, 65535, true },
+        { 65535u * 32768u * 2u, 2, 65535, 32768, true },
+        { 65535u * 32768u * 2u + 1, 2, 65535, 32769, false },
+        { UINT32_MAX, 2, 65535, 32769, false },
+        { UINT32_MAX, 4, 65535, 16385, false },
+        { 65535, 0, 65535, 1, true },
+        { 65536, 1, 65535, 2, true },
+        { 65536, 2, 32768, 1, true },
+        { 0, 0, 1, 1, true },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint32_t x, y;
+        int fits = nvn_test_dispatch_dims(cases[i].n, cases[i].slots, &x, &y);
+        CHECK_EQ(x, cases[i].x);
+        CHECK_EQ(y, cases[i].y);
+        CHECK_EQ(fits, cases[i].fits);
+    }
+}
+
 TEST(nvn_indirect_mesh_draws_stop_when_their_records_or_count_leave_the_pool)
 {
     rl_ctx *c = t_boot(NULL);

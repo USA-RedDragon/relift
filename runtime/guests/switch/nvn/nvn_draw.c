@@ -6214,13 +6214,23 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     return RL_OK;
 }
 
-/** @brief Guest workgroups of slots per compute workgroup that cover n of them, as an x and y of a dispatch (x at most MESH_DISPATCH_X). */
-static void dispatch_dims(uint32_t n, uint32_t slots, uint32_t *x, uint32_t *y)
+/** @brief Cover n guest workgroups, without exceeding Vulkan's guaranteed grid or wrapping a padded 32-bit slot ID. */
+static bool dispatch_dims(uint32_t n, uint32_t slots, uint32_t *x, uint32_t *y)
 {
-    uint32_t groups = (uint32_t)(((uint64_t)n + (slots ? slots : 1) - 1) / (slots ? slots : 1));
-    *x = groups < MESH_DISPATCH_X ? (groups ? groups : 1) : MESH_DISPATCH_X;
-    *y = groups <= MESH_DISPATCH_X ? 1 : (groups + MESH_DISPATCH_X - 1) / MESH_DISPATCH_X;
+    if (!slots)
+        slots = 1;
+    uint32_t groups = n ? 1 + (n - 1) / slots : 1;
+    *x = groups < MESH_DISPATCH_X ? groups : MESH_DISPATCH_X;
+    *y = 1 + (groups - 1) / MESH_DISPATCH_X;
+    return *y <= MESH_DISPATCH_X && (uint64_t)*x * *y * slots <= (UINT64_C(1) << 32);
 }
+
+#ifdef NVN_INDEX_TEST
+int nvn_test_dispatch_dims(uint32_t n, uint32_t slots, uint32_t *x, uint32_t *y)
+{
+    return dispatch_dims(n, slots, x, y);
+}
+#endif
 
 void nvn_draw_mesh_status_copy(VkBuffer mesh, VkBuffer status)
 {
@@ -6290,7 +6300,8 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     hdr[MESH_H_MESH_RECS] = (uint32_t)mesh_at;
     hdr[MESH_H_INDEXES] = (uint32_t)(mesh_at + cap * mi->record_words);
     uint32_t mx, my;
-    dispatch_dims(count, mi->slots, &mx, &my);
+    if (!dispatch_dims(count, ti ? ti->slots : mi->slots, &mx, &my))
+        return nvn_vk_stop(r, "mesh dispatch for %u workgroups exceeds the compute grid", count);
     if (!ti) {
         hdr[MESH_H_MESHES] = count;
         hdr[MESH_H_DISPATCH] = mx;
@@ -6346,10 +6357,8 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
         return nvn_vk_stop(r, "cannot make the required pool descriptor set");
     nvn_cmd_push(d.mlayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof cfp, &cfp);
     if (task) {
-        uint32_t tx, ty;
-        dispatch_dims((uint32_t)n, ti->slots, &tx, &ty);
         nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, tp);
-        VK(vkCmdDispatch)(g.cb, tx, ty, 1);
+        VK(vkCmdDispatch)(g.cb, mx, my, 1);
         nvn_vk_barrier(g.cb);
         nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, sp);
         VK(vkCmdDispatch)(g.cb, 1, 1, 1);
