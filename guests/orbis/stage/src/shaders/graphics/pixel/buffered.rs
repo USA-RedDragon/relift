@@ -12,6 +12,7 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
     let mut whole = false;
     let mut restored = false;
     let mut channels = [0; 4];
+    let mut vcc = false;
     let mut pending = 0u128;
     let mut primitive_live = true;
     let mut samples = 0;
@@ -25,7 +26,10 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                 return Err("buffered scalar destination".into());
             }
             let mask = ((1u128 << n) - 1) << dst;
-            if mask & pending != 0 || saved.is_some_and(|s: u32| mask & (3u128 << s) != 0) {
+            if mask & pending != 0
+                || vcc && mask & (3 << 106) != 0
+                || saved.is_some_and(|s: u32| mask & (3u128 << s) != 0)
+            {
                 return Err("buffered saved EXEC or pending overwrite".into());
             }
             Ok(mask)
@@ -55,7 +59,10 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                 primitive_live &= mask & (1 << users) == 0;
                 saved = Some(dst);
             }
-            "S_WQM_B64" if w == 0xbefe0a7e && saved.is_some() && !whole => whole = true,
+            "S_WQM_B64" if w == 0xbefe0a7e && saved.is_some() && !whole => {
+                vcc = false;
+                whole = true;
+            }
             "S_MOV_B64" if w & !255 == 0xbefe0400 && whole && saved == Some(source) => {
                 whole = false;
                 restored = true;
@@ -137,7 +144,10 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                 }
                 state.exported = true;
             }
-            n if n.starts_with("V_") => state.vector(i)?,
+            "V_CMP_LT_F32" | "V_CMP_LE_F32" if saved == Some(106) || pending & (3 << 106) != 0 => {
+                return Err("buffered compare aliases saved EXEC or pending VCC".into());
+            }
+            n if n.starts_with("V_") => state.vector(i, &mut vcc)?,
             n => return Err(format!("buffered pixel {n}")),
         }
     }

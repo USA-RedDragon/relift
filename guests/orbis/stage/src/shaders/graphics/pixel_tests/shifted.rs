@@ -40,6 +40,15 @@ fn shifted_dense_buffered_sampler() {
         0xbefe040e, 0x5e001308, 0x5e02170a, 0xf8001c0f, 0xffff0100, 0xbf810000,
     ];
     let build = |w: &[u32]| super::catalog_inputs(w, 4, [2, 2, 5, 0xc0000, 0, 2]);
+    let mut compare = words.to_vec();
+    compare.splice(21..21, [0x7c021308, 0x02101508]);
+    build(&compare).unwrap();
+    compare.swap(20, 21);
+    assert!(build(&compare).is_err());
+    compare.swap(20, 21);
+    compare[6] = 0xbeea047e;
+    compare[23] = 0xbefe046a;
+    assert!(build(&compare).is_err());
     let mut mad = words.to_vec();
     mad.splice(21..21, [0xd5410008, 0x03ca10f0]);
     build(&mad).unwrap();

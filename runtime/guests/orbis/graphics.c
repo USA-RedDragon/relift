@@ -213,7 +213,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;
-        if (v->dx10_clamp_key != expected || (clamp && !v->pixel_load_count &&
+        if (v->dx10_clamp_key != expected || (clamp && !v->pixel_load_count && !v->flat_params &&
             !(v->requirements & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_MULTIPLIER | RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_INLINE_SAMPLER))))
             issue(pair, "quad requirements: DX10_CLAMP key");
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
@@ -599,11 +599,12 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         unsigned last = (ps & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
         uint32_t flat = pair->pixel->flat_params;
         if (flat) {
-            uint32_t mixed = RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
+            ps &= ~RL_ORBIS_PS_DX10_CLAMP;
+            uint32_t mixed = RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
                              RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW;
             if (declared < 3 || last + 1 != declared || flat >= (1u << declared) - 1 ||
                 (pair->pixel->requirements & ~mixed) || !(ps & RL_ORBIS_PS_PARAM1) ||
-                pair->pixel->color_format != 9 || pair->pixel->rsrc1_mode != 0xC0000 ||
+                pair->pixel->color_format != 9 || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
                 pair->pixel->ps_input_addr != 2 || pair->pixel->wave_size != 64)
                 issue(pair, "mixed center requirements");
             single_sample_state(p, pair, false);

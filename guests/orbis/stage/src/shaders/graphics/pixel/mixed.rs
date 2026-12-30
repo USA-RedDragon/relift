@@ -23,6 +23,7 @@ pub(in super::super) fn prove(
         scalars: (1u128 << users) - 1,
         exported: false,
     };
+    let mut vcc = false;
     let mut pending = 0u128;
     let mut primitive_live = true;
     let mut flat = 0u32;
@@ -78,7 +79,7 @@ pub(in super::super) fn prove(
                 }
                 record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
             }
-            name if name.starts_with("V_") => state.vector(i)?,
+            name if name.starts_with("V_") => state.vector(i, &mut vcc)?,
             name => return Err(format!("mixed center unsupported {name}")),
         }
     }
@@ -88,7 +89,11 @@ pub(in super::super) fn prove(
     for reg in export.raw[1].to_le_bytes() {
         state.require(u32::from(reg))?;
     }
-    let flags = 256 | 0x20000 | ((declared - 1) << 24) | (declared << 19);
+    let clamp = body
+        .iter()
+        .any(|i| i.field("CLAMP") == Some(1) && matches!(i.name(), "V_MAD_F32" | "V_MUL_F32"));
+    let flags =
+        (u32::from(clamp) << 13) | 256 | 0x20000 | ((declared - 1) << 24) | (declared << 19);
     Ok((
         flags | if channels[0] & 12 != 0 { 128 } else { 0 },
         flat,

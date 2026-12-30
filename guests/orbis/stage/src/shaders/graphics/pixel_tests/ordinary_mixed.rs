@@ -1,6 +1,40 @@
 use super::catalog_inputs;
 
 #[test]
+fn ordinary_mixed_clamped_comparisons() {
+    let words = [
+        0xbefc030b, 0xc8080000, 0xc80e0402, 0xc8090001, 0xc8100800, 0xc8110801, 0x7e0a02f3,
+        0x100c08f9, 0x16062605, 0x7c020d06, 0x020e0b06, 0x7c060d07, 0x02080f05, 0xd5418004,
+        0x03c208f0, 0xf800180f, 0x02040302, 0xbf810000,
+    ];
+    let build = |w: &[u32], mode| catalog_inputs(w, 9, [2, 2, 11, mode, 1 << 24, 3]);
+    let off = build(&words, 0xc0000).unwrap();
+    let on = build(&words, 0x2c0000).unwrap();
+    let (key, (_, a)) = off.entries.first_key_value().unwrap();
+    let (other, (_, b)) = on.entries.first_key_value().unwrap();
+    assert_ne!(key.requirements & 8192, 0);
+    assert_eq!(key.mode ^ other.mode, 1 << 21);
+    assert_ne!(a, b);
+    for (k, word) in [
+        (8, 0x16052605),
+        (8, 0x16066605),
+        (8, 0x06062605),
+        (8, 0x36062605),
+        (8, 0x1686260b),
+        (9, 0x7c020d08),
+        (9, 0x7c040d06),
+        (9, 0xbf800000),
+        (13, 0xd5418104),
+        (14, 0x23c208f0),
+        (14, 0x0bc208f0),
+    ] {
+        let mut bad = words;
+        bad[k] = word;
+        assert!(build(&bad, 0xc0000).is_err(), "{k} {word:x}");
+    }
+}
+
+#[test]
 fn ordinary_mixed_three_locations() {
     let words = [
         0xbefc030b, 0xc8080000, 0xc80e0402, 0xc8090001, 0xc8100800, 0xc8110801, 0xf800180f,

@@ -1688,6 +1688,13 @@ impl Tx {
             && !self.ieee
             && !self.output_denorm
             && self.compute_sdwa_dx10_clamp.is_some();
+        let pixel_clamp = self.stage == super::Stage::Pixel
+            && i.isa == crate::Isa::Ps5
+            && self.flush
+            && !self.ieee
+            && !self.output_denorm
+            && self.dx10_clamp.is_some();
+        let pixel_mul = pixel_clamp && super::ps5_pixel_sdwa_clamp(i);
         let sdwa_double = i.isa == crate::Isa::Ps5
             && self.stage == super::Stage::Compute
             && self.flush
@@ -1704,7 +1711,7 @@ impl Tx {
         if destination
             && (unused == 3
                 || (get("OMOD") != 0 && !half_scale && !sdwa_double)
-                || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp))
+                || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp && !pixel_mul))
         {
             return unsupported(i, "reserved SDWA destination or CLAMP/OMOD");
         }
@@ -1714,7 +1721,7 @@ impl Tx {
             return unsupported(i, "OMOD on packed integers");
         }
         let unit_clamp = vop3
-            && name == "V_MAC_F32"
+            && (name == "V_MAC_F32" || pixel_clamp && name == "V_MAD_F32" && enc == "ENC_VOP3")
             && get("CLAMP") != 0
             && abs | neg | get("OMOD") == 0
             && self.flush
@@ -1993,7 +2000,7 @@ impl Tx {
                     } else {
                         zero
                     };
-                    let mut r = if sdwa_clamp || sdwa_double {
+                    let mut r = if sdwa_clamp || pixel_mul || sdwa_double {
                         let a = t.flush_bits(x[0]);
                         let b = t.flush_bits(x[1]);
                         let opcode = if name == "V_ADD_F32" {
@@ -2021,7 +2028,7 @@ impl Tx {
                     if mad_double && !t.ieee && !t.output_denorm {
                         r = t.double_mad_result(r);
                     }
-                    if unit_clamp || sdwa_clamp {
+                    if unit_clamp || sdwa_clamp || pixel_mul {
                         let dx10 = if sdwa_clamp {
                             t.compute_sdwa_dx10_clamp
                         } else {
