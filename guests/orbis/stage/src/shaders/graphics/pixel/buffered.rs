@@ -85,6 +85,16 @@ pub(crate) fn prove(
             _ if state.exported => return Err("buffered operation after DONE".into()),
             "S_NOP" | "S_INST_PREFETCH" => (),
             "S_MOV_B32" if w == 0xbefc0300 | users && primitive_live => state.primitive = true,
+            "S_MOV_B32" if level_zero && dst < 106 => {
+                let mask = scalar_range(dst, 1)?;
+                let value = super::super::indirect::constant(i, source);
+                if value.is_none() && !(source < 106 && state.scalar(source, false)) {
+                    return Err("level-zero scalar move source".into());
+                }
+                constants[dst as usize] = value;
+                state.scalars |= mask;
+                primitive_live &= dst != users;
+            }
             "S_MOV_B32" if colour > 15 && dst < 106 => {
                 if !(source < users && state.scalar(source, false)
                     || super::super::indirect::constant(i, source).is_some()

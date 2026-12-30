@@ -19,6 +19,60 @@ fn level_zero() -> Vec<u32> {
     p
 }
 
+fn single_descriptor() -> Vec<u32> {
+    vec![
+        0xbfa00001, 0xbefc0302, 0xf4040100, 0xfa000000, 0xbf8cc07f, 0xf40c0402, 0xfa000020,
+        0xbe8a03ff, 0x04500000, 0xbe8b0380, 0xb0080012, 0x92098c8c, 0xc8080000, 0xc80c0100,
+        0xc8090001, 0xc80d0101, 0xbf8cc07f, 0xf09c0f08, 0x00440c02, 0xbf8c3f70, 0x5e001b0c,
+        0x5e021f0e, 0xf8001c0f, 0xffff0100, 0xbf810000,
+    ]
+}
+
+#[test]
+fn level_zero_single_descriptor() {
+    let words = single_descriptor();
+    let build = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let rows = build(&words).expect("one waited descriptor and exact sampler moves");
+    let mut data = String::new();
+    rows.emit(&mut data).unwrap();
+    rows.emit_indirect(&mut data).unwrap();
+    assert!(data.contains(".version = 7, .load_count = 1"));
+    assert!(data.contains(".image_sgpr = 2,"));
+    assert!(data.contains(".inline_sampler = { 18u, 16773120u, 72351744u, 0u }"));
+    assert!(data.contains(".constant_sampler = true"));
+    println!("SINGLE_BEGIN\n{data}SINGLE_END");
+    for (k, op) in [
+        (4, 0xbf800000),
+        (5, 0xf4080402),
+        (9, 0xbe8b0300),
+        (9, 0xbe8b0310),
+        (9, 0xbe900380),
+        (9, 0xbeea0380),
+        (16, 0xbf800000),
+        (19, 0xbf800000),
+    ] {
+        let mut bad = words.clone();
+        bad[k] = op;
+        assert!(build(&bad).is_err(), "accepted mutation {k}");
+    }
+    for (at, op, reason) in [
+        (1, 0xbe820380, "buffered pixel S_MOV_B32"),
+        (5, 0xbe840380, "unavailable scalar S_LOAD_DWORDX8 root"),
+        (5, 0xbe850300, "split source S_LOAD_DWORDX8 root"),
+        (17, 0xbe900380, "unavailable scalar image"),
+        (17, 0xbe910300, "split source image"),
+        (17, 0xbe8a0300, "level-zero sampler provenance"),
+    ] {
+        let mut bad = words.clone();
+        bad.insert(at, op);
+        let error = build(&bad).err().expect("stale scalar provenance");
+        assert!(error.contains(reason), "{error}");
+    }
+    let mut copied = words;
+    copied.splice(17..17, [0xbe8c0310, 0x7e10020c]);
+    build(&copied).expect("waited scalar copy used only as data");
+}
+
 #[test]
 fn level_zero_image_pair() {
     let words = level_zero();

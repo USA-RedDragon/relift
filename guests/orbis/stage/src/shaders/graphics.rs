@@ -1408,7 +1408,15 @@ impl Catalog {
             && (2..=32).contains(&users)
             && sample.is_none()
             && program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ")
-            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16")
+            && (program.iter().any(|i| i.name() == "S_LOAD_DWORDX16")
+                || inputs == 2
+                    && ena == inputs
+                    && colour == 4
+                    && declared == 1
+                    && program.iter().any(|i| i.name() == "S_LOAD_DWORDX2")
+                    && program
+                        .iter()
+                        .any(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX8")))
             && !program.iter().any(|i| i.name() == "S_WQM_B64");
         let buffered = declared == 1 && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8");
         let constant_z = inputs == 0x402
