@@ -201,6 +201,10 @@ pub(crate) fn matrix_alu(i: &Inst) -> Option<(usize, [Option<u32>; 3])> {
     let byte = |n: u32| (n & 255) as usize;
     match (i.name(), i.encoding().name) {
         ("V_MOV_B32", "ENC_VOP1") => Some((byte(a >> 17), [Some(a & 511), None, None])),
+        ("V_MUL_F32", "ENC_VOP2") => Some((
+            byte(a >> 17),
+            [Some(a & 511), Some(256 | (a >> 9 & 255)), None],
+        )),
         ("V_MAC_F32", "ENC_VOP2") => {
             let dst = byte(a >> 17);
             Some((

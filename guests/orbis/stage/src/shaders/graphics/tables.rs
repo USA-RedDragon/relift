@@ -282,7 +282,10 @@ fn place_indexed_blocks(
             }
         }
     }
-    for width in [16, 8] {
+    if blocks.iter().any(|b| b.words == 4) {
+        occupied |= scalar_mask(40..43);
+    }
+    for width in [16, 8, 4] {
         for b in blocks
             .iter_mut()
             .filter(|b| b.src < first_free && b.words == width)
@@ -365,6 +368,7 @@ fn rewrite_indexed_reads(
                 }
                 let (word, shift) = match (enc, i.name(), field) {
                     ("ENC_VOP1", "V_MOV_B32", "SRC0") | ("ENC_VOP2", "V_MAC_F32", "SRC0") => (0, 0),
+                    ("ENC_VOP2", "V_MUL_F32", "SRC0") if b.words == 4 => (0, 0),
                     ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC0") => (1, 0),
                     ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC1") => (1, 9),
                     ("ENC_VOP3", "V_MAD_F32", "SRC2") => (1, 18),
@@ -544,14 +548,45 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         *remove.get_mut(at).ok_or("NGG table removal range")? = true;
     }
     let first_free = 8 + 6 * table.count;
+    if table.constant_words.contains(&4)
+        && plan.constants.iter().any(|c| {
+            c.words == 4
+                && graph.nodes[c.at]
+                    .inst
+                    .field("SDATA")
+                    .is_some_and(|s| s < first_free)
+        })
+    {
+        let mut seen = 0u128;
+        for c in &plan.constants {
+            let src = graph.nodes[c.at]
+                .inst
+                .field("SDATA")
+                .ok_or("NGG strip destination")?;
+            let span = scalar_mask(src..src + c.words);
+            if seen & span != 0 || c.words != 4 && src < first_free {
+                return Err("NGG strip overlapping constant destinations".into());
+            }
+            seen |= span;
+            constant_blocks.push(ConstantBlock {
+                at: c.at,
+                src,
+                dst: src,
+                words: c.words,
+            });
+        }
+    }
     if constant_blocks.len() >= 2 && constant_blocks.iter().any(|b| b.src < first_free) {
-        table.indexed_constant_dst = place_indexed_blocks(
+        let packed = place_indexed_blocks(
             &graph,
             &remove,
             &plan.fetches,
             &mut constant_blocks,
             first_free,
         )?;
+        if indexed_matrix {
+            table.indexed_constant_dst = packed;
+        }
     }
     let remapped = constant_blocks
         .iter()
@@ -627,6 +662,36 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strip_relocation_keeps_appendix_and_selector_live() {
+        let mut code = vec![0xf408_0600, 0xfa00_0000, 0xbf8c_c07f];
+        for reg in (28..104).step_by(4).filter(|&s| s != 40) {
+            code.push(0x7e00_0200 | reg);
+        }
+        code.push(0xbf81_0000);
+        let graph = Graph::decode(Isa::Ps5, &code).unwrap();
+        let removed = vec![false; graph.nodes.len()];
+        let mut blocks = [ConstantBlock {
+            at: 0,
+            src: 24,
+            dst: 24,
+            words: 4,
+        }];
+        let err = place_indexed_blocks(&graph, &removed, &[], &mut blocks, 26).unwrap_err();
+        assert_eq!(err, "NGG indexed matrix no free constant block range");
+        let code = [
+            0xf408_0600,
+            0xfa00_0000,
+            0xbf8c_c07f,
+            0xbe81_0319,
+            0xbf81_0000,
+        ];
+        let graph = Graph::decode(Isa::Ps5, &code).unwrap();
+        blocks[0].dst = 28;
+        let err = rewrite_indexed_reads(&graph, &[false; 4], &[], &blocks).unwrap_err();
+        assert_eq!(err, "NGG indexed matrix remap other source reader");
+    }
 
     #[test]
     fn refuses_unsupported_scalar_reader_of_a_relocated_block() {

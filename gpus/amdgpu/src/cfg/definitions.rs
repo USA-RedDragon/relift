@@ -610,6 +610,9 @@ fn transfer(
         {
             return vector_write(state, node, i);
         }
+        "V_MUL_F32" if i.isa == Isa::Ps5 && i.encoding().name == "ENC_VOP2" => {
+            return vector_write(state, node, i);
+        }
         "V_CNDMASK_B32"
         | "V_MOV_B32"
         | "V_MAC_F32"

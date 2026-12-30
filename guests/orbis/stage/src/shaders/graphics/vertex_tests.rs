@@ -2527,6 +2527,65 @@ fn ngg_strip_pointer_width_follows_scalar_load() {
         let mut emitted = String::new();
         catalog.emit(&mut emitted).unwrap();
         assert!(emitted.contains(&metadata));
+        let mut multiply = code.clone();
+        multiply.insert(pos + 5, 0x1014_1451);
+        let mut scaled = ngg_catalog(&multiply, 6, 2).expect("waited strip multiply");
+        scaled.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        scaled.emit(&mut output).unwrap();
+        assert!(output.contains(&metadata));
+        assert_ne!(
+            scaled.entries.values().next().unwrap().1,
+            catalog.entries.values().next().unwrap().1
+        );
+        for bad in [
+            &[0x1014_1410][..],
+            &[0x1014_0051],
+            &[0x1014_144d],
+            &[0x1015_ce51],
+            &[0x1014_14ff, 0x4080_0001],
+            &[0x1014_14f9, 0x0606_160b],
+            &[0x1014_14fa, 0xff01_010b],
+            &[0xd508_000a, 0x0202_1451],
+        ] {
+            let mut rejected = code.clone();
+            rejected.splice(pos + 5..pos + 5, bad.iter().copied());
+            assert!(ngg_catalog(&rejected, 6, 2).is_err(), "{bad:x?}");
+        }
+        let mut low = multiply.clone();
+        low[pos] = 0xf408_0620;
+        low[pos + 4] = (27 << 18) | (266 << 9) | 24;
+        low[pos + 5] = 0x1014_1419;
+        let (layout, lowered) = super::tables::normalize(&low, 6).unwrap();
+        assert_eq!(layout.to_string(), metadata);
+        let load = lowered
+            .iter()
+            .find(|i| i.name() == "S_LOAD_DWORDX4")
+            .unwrap();
+        let dst = load.field("SDATA").unwrap();
+        assert_eq!(dst, 64);
+        let mul = lowered.iter().find(|i| i.name() == "V_MUL_F32").unwrap();
+        assert_eq!(mul.raw[0], 0x1014_1400 | (dst + 1));
+        let mut moved = ngg_catalog(&low, 6, 2).expect("relocated strip multiply");
+        moved.entries.retain(|key, _| key.wave == 32);
+        let mut relocated = String::new();
+        moved.emit(&mut relocated).unwrap();
+        assert!(relocated.contains(&metadata));
+        for (wide, narrow) in [(32, 24), (24, 16)] {
+            let mut bad = low.clone();
+            bad[19] = 0xf410_0004 | (wide << 6);
+            bad[pos] = 0xf408_0020 | (narrow << 6);
+            bad[pos + 4] = ((narrow + 3) << 18) | (266 << 9) | narrow;
+            bad[pos + 5] = 0x1014_1400 | (narrow + 1);
+            if wide == 32 {
+                bad[21] = 0xf410_0804;
+                bad.insert(21, 0xbf8c_c07f);
+            }
+            let err = super::tables::normalize(&bad, 6).err().unwrap();
+            assert_eq!(err, "NGG strip overlapping constant destinations");
+        }
+        multiply.swap(pos + 2, pos + 5);
+        assert!(ngg_catalog(&multiply, 6, 2).is_err());
         for (at, raw) in [
             (24, 0xfa000002),
             (pos + 1, 0xfa100000),
