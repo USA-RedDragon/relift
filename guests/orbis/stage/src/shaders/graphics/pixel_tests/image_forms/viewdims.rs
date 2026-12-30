@@ -1,10 +1,13 @@
 use super::{CENTER, catalog_inputs};
 
+const LAYERED: &str = "layered image requires linked center inputs";
+const NORMALIZED: &str = "normalized coordinates and clear modifiers required";
+
 #[test]
 fn implicit_line_sample() {
     let mut code = CENTER[..5].to_vec();
     code.extend([0xbe9e047e, 0xbefe0a7e, 0x7e0402ff, 0.3125f32.to_bits()]);
-    code.extend([0xf0800f01, 0x00820402]);
+    code.extend([0xf0800f00, 0x00820402]);
     code.extend_from_slice(&CENTER[14..]);
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 0]);
     let c = launch(&code).expect("implicit 1D sample with one initialized coordinate");
@@ -20,9 +23,22 @@ fn implicit_line_sample() {
         relift_cache::write_if_changed(&path.with_extension("spv"), &bytes).unwrap();
         relift_cache::write_if_changed(&path.with_extension("inc"), text.as_bytes()).unwrap();
     }
-    for bad in [0xf0800f21, 0xf0800f31, 0xf0800f39, 0xf0801f01, 0xf0880f01] {
+    code[9] = 0xf0800f01;
+    let error = launch(&code).err().expect("DIM=0 is not opcode 160");
+    assert_eq!(
+        error,
+        r#"graphics control flow: Decode(UnknownMimg { opcode: 160, fields: " NSA=0 DIM=0 DLC=0 DMASK=15 UNRM=0 GLC=0 DA=0 R128=0 TFE=0 LWE=0 SLC=0 A16=0 D16=0" }); image: decode"#
+    );
+    for (bad, reason) in [
+        (0xf0800f20, LAYERED),
+        (0xf0800f30, LAYERED),
+        (0xf0800f38, LAYERED),
+        (0xf0801f00, NORMALIZED),
+        (0xf0880f00, "unsupported image view dimension: 1D"),
+    ] {
         code[9] = bad;
-        assert!(launch(&code).is_err());
+        let error = launch(&code).err().expect("invalid line sample");
+        assert!(error.contains(reason), "{bad:x}: {error}");
     }
 }
 
@@ -70,9 +86,15 @@ fn explicit_cube_faces() {
                 }
                 code[site] = 0xf09c0f18;
                 launch(&code).expect("explicit cube level zero");
-                for bad in [0xf0900f38, 0xf0900f30, 0xf0901f18, 0xf0880f18] {
+                for (bad, reason) in [
+                    (0xf0900f38, LAYERED),
+                    (0xf0900f30, LAYERED),
+                    (0xf0901f18, NORMALIZED),
+                    (0xf0880f18, "cube needs FP32 SAMPLE_L or LZ"),
+                ] {
                     code[site] = bad;
-                    assert!(launch(&code).is_err());
+                    let error = launch(&code).err().expect("invalid cube sample");
+                    assert!(error.contains(reason), "{bad:x}: {error}");
                 }
             }
         }
