@@ -1880,8 +1880,39 @@ static void calls_snapshot(const char *kind, const char *text)
         fprintf(stderr, "calls after ordinary dispatch\n");
 }
 
+static uint64_t release_test_ns(void) { return UINT64_C(42949672969); }
+
 static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
 {
+    if (rl_ld32(mem, DATA + 0x4C) == 0xDCB1) {
+        if (rl_ld32(mem, DATA + 0x50)) {
+            rl_orbis_queue_shutdown();
+        } else {
+            c->r[RL_X64_RDI] = DCB;
+            CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+            if (c->r[RL_X64_RAX])
+                return rl_guest_fatal(c, "test", "asynchronous submit failed");
+        }
+        c->r[RL_X64_RDI] = DCB + 16;
+        CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+        rl_orbis_queue_shutdown();
+        bool ok = !c->r[RL_X64_RAX] && rl_ld32(mem, FENCE) == 2 && rl_ld32(mem, FENCE + 4) == 3;
+        c->r[RL_X64_RDI] = ok ? 33 : 34;
+        CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
+        return rl_guest_fatal(c, "test", "_exit returned");
+    }
+    if (rl_ld32(mem, DATA + 0x4C) == 0xDCB) {
+        c->r[RL_X64_RDI] = DCB;
+        rl_set_guest_clock(release_test_ns);
+        CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+        rl_set_guest_clock(NULL);
+        bool ok = !c->r[RL_X64_RAX] && rl_ld64(mem, FENCE) == UINT64_C(4294967296) &&
+                  rl_ld64(mem, FENCE + 8) == UINT64_C(4294967296) &&
+                  rl_ld32(mem, FENCE - 4) == 0xa5a5a5a5 && rl_ld32(mem, FENCE + 16) == 0x53535353;
+        c->r[RL_X64_RDI] = ok ? 33 : 34;
+        CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
+        return rl_guest_fatal(c, "test", "_exit returned");
+    }
     if (rl_ld32(mem, DATA + 0x4C) == 0xACB) {
         uint32_t prot = rl_ld32(mem, DATA + 0x58);
         uint64_t fence = FENCE, gpu = 0;
@@ -4975,6 +5006,81 @@ TEST(orbis_gfx10_submit_dcb_import)
     if (rc != 33)
         fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
+}
+
+TEST(orbis_ps5_release_mem_timestamp_uses_100mhz)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid("sceAgcDriverSubmitDcb"), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    const uint32_t words[] = {
+        0xc0064900, 0x0030c528, 0x63000000, FENCE, 0, 0, 0, 0,
+        0xc0064900, 0x0030c528, 0x60000000, FENCE + 8, 0, 0, 0, 0,
+    };
+    rl_st32(g_data, 0x4c, 0xDCB);
+    rl_st64(g_data, DCB - DATA, WORDS);
+    rl_st32(g_data, DCB - DATA + 8, sizeof words / sizeof *words);
+    rl_st32(g_data, FENCE - DATA - 4, 0xa5a5a5a5);
+    rl_st32(g_data, FENCE - DATA + 16, 0x53535353);
+    memcpy(g_data + (WORDS - DATA), words, sizeof words);
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "release-clock-XXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcCbReleaseMem,AgcReleaseClock", 1), 0);
+    int status = in_child(run_it, &a, out, sizeof out);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    if (status != 33)
+        fprintf(stderr, "RELEASE_MEM selector 3 at 100 MHz: %s\n", out);
+    CHECK_EQ(status, 33);
+}
+
+TEST(orbis_ps5_mixed_dcb_retirement_and_cancellation)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, table_nid("sceAgcDriverSubmitDcb"), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    const uint32_t words[] = {
+        0xc0064900, 0x514, 1u << 29, FENCE, 0, 1, 0, 0,
+        0xc0064900, 0x514, 1u << 29, FENCE + 4, 0, 3, 0, 0,
+        0xc0064900, 0x514, 1u << 29, FENCE, 0, 2, 0, 0,
+    };
+    rl_st32(g_data, 0x4c, 0xDCB1);
+    rl_st64(g_data, DCB - DATA, WORDS);
+    rl_st32(g_data, DCB - DATA + 8, 16);
+    rl_st32(g_data, DCB - DATA + 12, 0);
+    rl_st64(g_data, DCB - DATA + 16, WORDS + 64);
+    rl_st32(g_data, DCB - DATA + 24, 8);
+    rl_st32(g_data, DCB - DATA + 28, 1);
+    memcpy(g_data + (WORDS - DATA), words, sizeof words);
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "mixed-dcb-XXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcQueueWorkers", 1), 0);
+    rl_st32(g_data, 0x50, 1);
+    int stopped = in_child(run_it, &a, out, sizeof out);
+    bool closing = strstr(out, "AgcQueueWorkers: queue closing") != NULL;
+    rl_st32(g_data, 0x50, 0);
+    int retired = in_child(run_it, &a, out, sizeof out);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(stopped, 70);
+    CHECK(closing);
+    if (retired != 33)
+        fprintf(stderr, "mixed DCB: %s\n", out);
+    CHECK_EQ(retired, 33);
 }
 
 TEST(orbis_ps5_submit_acb_single_label)
