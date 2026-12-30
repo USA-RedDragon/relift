@@ -498,6 +498,8 @@ uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
         get32(a + 8) || get32(a + 20))
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported scanout layout %#x or format %#" PRIx64,
                       tiling, format);
+    if (get32(a) || memcmp(a + 52, (uint8_t[ATTR_BYTES - 52]){ 0 }, ATTR_BYTES - 52))
+        rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unverified RGBA attribute bytes");
     if ((width != 1920 || height != 1080) && (width != 3840 || height != 2160))
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported scanout size %ux%u", width, height);
     size_t words = (size_t)((height - 1) / TILE_HEIGHT) * TILE_HEIGHT * width +

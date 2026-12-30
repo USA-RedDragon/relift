@@ -2547,10 +2547,14 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
         rl_st64(mem, (burst ? DATA + 0xa00 : SCAN_DESC) + i * 32u, SCAN_BASE + i * 0x40000u);
     if (burst)
         c->r[RL_X64_RCX] = DATA + 0xa00;
+    if (scan_dcb_case == 26 || scan_dcb_case == 27)
+        rl_st8(mem, SCAN_ATTR + (scan_dcb_case == 26 ? 0 : 79), 1);
     CALL_SLOT(SLOT_VIDEO_BUFFERS, CODE + 0x730, CODE + 0x720);
     c->r[RL_X64_RSP] = stack;
     if (c->r[RL_X64_RAX] != 0)
         return rl_guest_fatal(c, "test", "sceVideoOutRegisterBuffers2 failed");
+    if (scan_dcb_case == 26 || scan_dcb_case == 27)
+        return rl_guest_fatal(c, "test", "unverified attribute accepted");
     if (scan_dcb_case >= 7 && index != 2 && index != 3) {
         const uint32_t expected[] = {
             0xc0017904, 0x342, 0xcb000000 | index, 0xc0079300, 0x06000113, 0x800040a0 + 8 * index, 0xc, 0,
@@ -4428,6 +4432,12 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
         CHECK_EQ(count, 1);
         return;
     }
+    if (dcb_case == 26 || dcb_case == 27) {
+        CHECK(!strstr(out, "unverified attribute accepted"));
+        CHECK(strstr(out, "sceVideoOutRegisterBuffers2: unverified RGBA attribute bytes"));
+        CHECK_EQ(status, 70);
+        return;
+    }
     if (dcb_case == 19 || dcb_case == 20) {
         CHECK_EQ(status, 70);
         CHECK(strstr(out, "sceVideoOutRegisterBuffers2: unsupported set"));
@@ -4556,6 +4566,12 @@ TEST(orbis_ps5_video_registers_three_measured_bgra_sets)
 {
     for (unsigned i = 18; i <= 20; ++i)
         check_video_scanout(NULL, false, 0, false, false, i);
+}
+
+TEST(orbis_ps5_video_refuses_unknown_rgba_attributes)
+{
+    check_video_scanout(NULL, false, 0, false, false, 26);
+    check_video_scanout(NULL, false, 0, false, false, 27);
 }
 
 TEST(orbis_ps5_video_buffer_reuse)
