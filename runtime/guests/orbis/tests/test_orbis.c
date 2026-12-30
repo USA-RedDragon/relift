@@ -2102,7 +2102,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                     unsigned channel = rl_ld32(mem, DATA + 0x68) ? 128 : u * 32;
                     for (unsigned i = 0; i < sizeof center_format_targets / sizeof *center_format_targets; i++) {
                         uint32_t want = x < 16 ? channel * 0x01010101u : 0x55555555u + i;
-                        if (x < 16 && rl_ld32(mem, DATA + 0x6C))
+                        if (x < 16 && rl_ld32(mem, DATA + 0x6C) == 2)
+                            want = 0x8080u | (channel * 0x01010000u);
+                        else if (x < 16 && rl_ld32(mem, DATA + 0x6C))
                             want = (x ? 255u : 128u) | ((y ? 255u : 128u) << 8) | (channel * 0x01010000u);
                         uint32_t got = rl_ld32(mem, DATA + center_format_targets[i] + off);
                         if (got != want && done) {
@@ -5713,6 +5715,7 @@ enum graphics_feature {
     GFX_GUARDED,
     GFX_GUARDED_CENTER_FORMAT,
     GFX_GUARDED_CENTER_POSITION,
+    GFX_GUARDED_CENTER_DEPTH,
     GFX_WALK_CLEAR,
     GFX_WALK_SET,
     GFX_WALK_USER_SGPRS,
@@ -7720,7 +7723,8 @@ static void submit_graphics(enum graphics_feature feature)
     center[1].requirements = RL_ORBIS_PS_PERSP_PARAM0;
     bool wide_walk = feature == GFX_WALK_USER_SGPRS;
     bool walk = feature == GFX_WALK_CLEAR || feature == GFX_WALK_SET || wide_walk;
-    bool center_xy = feature == GFX_GUARDED_CENTER_POSITION;
+    bool center_z = feature == GFX_GUARDED_CENTER_DEPTH;
+    bool center_xy = feature == GFX_GUARDED_CENTER_POSITION || center_z;
     bool center_format = feature == GFX_GUARDED_CENTER_FORMAT || center_xy;
     if (feature == GFX_PROJECTED_SAMPLE) {
 #include "projected_sample.inc"
@@ -8367,8 +8371,22 @@ static void submit_graphics(enum graphics_feature feature)
 #undef ps_code0
                 joined[0] = CenterFormatRows[0];
                 proof = CenterFormatProofs[0];
-                image[0x6C] = center_xy;
-                if (center_xy) {
+                image[0x6C] = center_z ? 2 : center_xy;
+                if (center_z) {
+#define ps_code0 CenterDepthCode
+#define ps_spv0 CenterDepthModule
+#define graphics CenterDepthRows
+#define indirect CenterDepthProofs
+#include "guarded_center_depth.inc"
+#undef indirect
+#undef graphics
+#undef ps_spv0
+#undef ps_code0
+                    joined[0] = CenterDepthRows[0];
+                    proof = CenterDepthProofs[0];
+                    setup[17] = setup[18] = 0x402;
+                    setup[25] = 8;
+                } else if (center_xy) {
 #define ps_code0 CenterPositionCode
 #define ps_spv0 CenterPositionModule
 #define graphics CenterPositionRows
@@ -8419,7 +8437,7 @@ static void submit_graphics(enum graphics_feature feature)
                         CHECK(rc == 70 && strstr(out, "center format: named device refusal; five targets and fence unchanged"));
                 }
                 if (center_xy) {
-                    setup[17] = 0x102;
+                    setup[17] = 2;
                     memcpy(stream + 36, setup, sizeof setup);
                     CHECK(in_child(run_it, &a, out, sizeof out) == 70 && strstr(out, "guarded perspective SPI_PS_INPUT_ADDR or ENA"));
                     return;
@@ -9901,6 +9919,11 @@ TEST(orbis_gfx10_submit_graphics_walk_set)
 TEST(orbis_gfx10_submit_graphics_guarded)
 {
     submit_graphics(GFX_GUARDED);
+}
+
+TEST(orbis_gfx10_submit_graphics_guarded_center_depth)
+{
+    submit_graphics(GFX_GUARDED_CENTER_DEPTH);
 }
 
 TEST(orbis_gfx10_submit_graphics_guarded_center_position)

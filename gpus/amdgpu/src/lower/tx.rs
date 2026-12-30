@@ -1832,7 +1832,9 @@ impl Tx {
                 self.set_vreg(3, zero, i);
                 Ok(())
             }
-            Stage::Pixel if self.point || o.ps_input_addr == 0x302 && !self.quad => {
+            Stage::Pixel
+                if self.point || matches!(o.ps_input_addr, 0x302 | 0x402) && !self.quad =>
+            {
                 if !self.point {
                     self.pixel_inputs(2)?;
                 }
@@ -1841,12 +1843,13 @@ impl Tx {
                 let coord = self.io_var(STORAGE_INPUT, xyzw, None, Some(15));
                 let ptr = self.m.t_ptr(STORAGE_INPUT, f);
                 let zero = self.cu(0);
-                for c in 0..2 {
+                let components = if o.ps_input_addr == 0x402 { 2..3 } else { 0..2 };
+                for c in components.clone() {
                     let idx = self.cu(c);
                     let component = self.m.emit(op::ACCESS_CHAIN, ptr, &[coord, idx]);
                     let val = self.m.emit(op::LOAD, f, &[component]);
                     let bits = self.u(val);
-                    self.set_vreg(c + 2, zero, bits);
+                    self.set_vreg(c + 2 - components.start, zero, bits);
                 }
                 Ok(())
             }
@@ -2796,7 +2799,8 @@ fn translate_with_distance(
         !joined && o.combined_sampler && super::prove_size(p).map_err(LowerError::Unsupported)?;
     let center = o.stage == Stage::Pixel
         && !o.known_answer
-        && (o.ps_input_addr == 2 || o.ps_input_addr == 0x302 && o.combined_sampler && !point)
+        && (o.ps_input_addr == 2
+            || matches!(o.ps_input_addr, 0x302 | 0x402) && o.combined_sampler && !point)
         && !o.native_f32_flush
         && p.iter().any(|i| i.name() == "V_INTERP_P1_F32")
         && p.iter().all(|i| {

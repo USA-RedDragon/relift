@@ -4248,10 +4248,22 @@ fn guarded_center_position_xy() {
         (2, 2, "undefined VGPR"),
         (0x102, 0x302, "input enable"),
         (0x302, 0x102, "input enable"),
-        (0x402, 0x402, "SPI_PS_INPUT_ADDR"),
+        (0x402, 0x402, "undefined VGPR"),
+        (0x802, 0x802, "SPI_PS_INPUT_ADDR"),
     ] {
         assert!(translate(&words, ena, addr).err().unwrap().contains(stop));
     }
+    let mut depth = words.clone();
+    depth[24] = 0x5e0a0502;
+    depth[15] = 0xbefc0304;
+    let z = catalog_inputs(&depth, 0x44444, [0x402, 0x402, 4, 0xc0000, 0, 4]).unwrap();
+    let (z_key, (_, z_spv)) = z.entries.first_key_value().unwrap();
+    assert_eq!(z_key.inputs, 0x402);
+    assert!(
+        z_spv
+            .windows(4)
+            .any(|x| x[0] == 0x40047 && x[2..] == [11, 15])
+    );
     let mut bad = words.clone();
     bad[24] = 0x5e0a0d02;
     assert!(
@@ -4260,15 +4272,18 @@ fn guarded_center_position_xy() {
             .unwrap()
             .contains("undefined VGPR")
     );
-    let mut text = String::new();
-    rows.emit(&mut text).unwrap();
-    rows.emit_indirect(&mut text).unwrap();
-    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../runtime/guests/orbis/tests/guarded_center_position.inc");
-    if std::env::var_os("RELIFT_REGENERATE_CENTER_POSITION").is_some() {
-        relift_cache::write_if_changed(&fixture, text.as_bytes()).unwrap();
+    for (catalog, name) in [(rows, "position"), (z, "depth")] {
+        let mut text = String::new();
+        catalog.emit(&mut text).unwrap();
+        catalog.emit_indirect(&mut text).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+            "../../../runtime/guests/orbis/tests/guarded_center_{name}.inc"
+        ));
+        if std::env::var_os("RELIFT_REGENERATE_CENTER_POSITION").is_some() {
+            relift_cache::write_if_changed(&fixture, text.as_bytes()).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(fixture).unwrap(), text);
     }
-    assert_eq!(std::fs::read_to_string(fixture).unwrap(), text);
 }
 
 #[test]

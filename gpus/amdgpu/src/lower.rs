@@ -707,18 +707,18 @@ fn position_branch(
 }
 
 /// Resolved center sample with the original position VGPRs on both guard edges.
-pub fn lower_guarded_center_xy(
+pub fn lower_guarded_center_position(
     program: &[Inst],
     options: &Options,
 ) -> Result<Vec<u32>, LowerError> {
     if options.stage != Stage::Pixel
         || options.known_answer
-        || options.ps_input_addr != 0x302
+        || !matches!(options.ps_input_addr, 0x302 | 0x402)
         || !options.combined_sampler
         || !program.iter().any(|i| i.name() == "V_INTERP_P1_F32")
         || !program.iter().any(|i| i.name() == "S_CBRANCH_SCC0")
     {
-        return Err(LowerError::Unsupported("guarded center XY launch".into()));
+        return Err(LowerError::Unsupported("guarded center position".into()));
     }
     validate_target(Isa::Ps5, program, options.stage)?;
     tx::lower(program, options)

@@ -1663,7 +1663,7 @@ impl Catalog {
                     (
                         "SPI_PS_INPUT_ADDR",
                         inputs,
-                        matches!(inputs, 2 | 0x302) && ena == inputs,
+                        matches!(inputs, 2 | 0x302 | 0x402) && ena == inputs,
                     ),
                     ("flat_interpolation_present", u32::from(flat), !flat),
                 ] {
@@ -1737,7 +1737,7 @@ impl Catalog {
         } else if multiplier.is_some() {
             256 | 128 | 262144 | 8192
         } else if let Some((_, body)) = &joined {
-            if pixel::prove_edges(body, users, colour, true, inputs == 0x302, false)? != 256 {
+            if pixel::prove_edges(body, users, colour, true, inputs, false)? != 256 {
                 return Err("pixel guarded center parameter".into());
             }
             let params = if declared > 1 { declared << 19 } else { 0 };
@@ -1888,9 +1888,9 @@ impl Catalog {
             } else if let Some((_, body)) = &resolved
                 && persp
             {
-                if inputs == 0x302 {
+                if matches!(inputs, 0x302 | 0x402) {
                     options.ps_input_addr = inputs;
-                    relift_gpu_amdgpu::lower::lower_guarded_center_xy(body, &options)
+                    relift_gpu_amdgpu::lower::lower_guarded_center_position(body, &options)
                 } else {
                     Isa::Ps5.lower(body, &options)
                 }

@@ -3659,7 +3659,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                       (joined || projected_sample) ? 2u : 0x302u;
     if (discard_grad)
         inputs = pair->pixel->ps_input_addr;
-    if (joined && (quad || pair->pixel->ps_input_addr == 0x302))
+    if (joined && (quad || pair->pixel->ps_input_addr != 2))
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
                     (!joined && !(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot || discard_grad ? 9u : 4u))))

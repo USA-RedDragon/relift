@@ -995,12 +995,13 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "guarded perspective SPI_SHADER_COL_FORMAT");
             if ((declared || v->color_format != 4) && (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "guarded perspective SPI_BARYC_CNTL");
-            if (v->ps_input_addr == 0x302) {
+            if (v->ps_input_addr == 0x302 || v->ps_input_addr == 0x402) {
                 position_raster(p, pair, primitive);
                 if (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24))
                     issue(pair, "guarded position SPI_BARYC_CNTL");
             }
-            if ((v->ps_input_addr != 2 && v->ps_input_addr != 0x302) || rl_orbis_pm4_reg(p, 0xA1B3) != v->ps_input_addr)
+            if ((v->ps_input_addr != 2 && v->ps_input_addr != 0x302 && v->ps_input_addr != 0x402) ||
+                rl_orbis_pm4_reg(p, 0xA1B3) != v->ps_input_addr)
                 issue(pair, "guarded perspective SPI_PS_INPUT_ADDR or ENA");
             if (declared == 1 || ps != (RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_TEXTURE |
                        RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT | (declared << 19) | (mrt ? RL_ORBIS_PS_MRT : 0)) ||

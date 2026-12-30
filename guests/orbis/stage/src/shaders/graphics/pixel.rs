@@ -407,7 +407,7 @@ pub(super) fn fallback(
                 && inputs & 0x302 == 0x302
                 && !program.iter().any(|i| i.name().starts_with("V_INTERP_")) =>
         {
-            return prove_edges(program, users, colour, false, true, false);
+            return prove_edges(program, users, colour, false, 0x302, false);
         }
         result => result?,
     };
@@ -643,7 +643,7 @@ pub(super) fn prove(
     colour: u32,
     guarded: bool,
 ) -> Result<u32, String> {
-    prove_edges(program, users, colour, guarded, false, false)
+    prove_edges(program, users, colour, guarded, 0, false)
 }
 
 pub(super) fn branch_snapshot(
@@ -678,7 +678,7 @@ pub(super) fn branch_snapshot(
             .collect();
         super::snapshot::prove(&prefix, users)?
     };
-    let flags = prove_edges(program, users, colour, false, true, true)?;
+    let flags = prove_edges(program, users, colour, false, 0x302, true)?;
     Ok((flags, plan))
 }
 
@@ -687,7 +687,7 @@ pub(super) fn prove_edges(
     users: u32,
     colour: u32,
     guarded: bool,
-    position: bool,
+    inputs: u32,
     snapshot: bool,
 ) -> Result<u32, String> {
     let mut pending = 0u128;
@@ -724,11 +724,15 @@ pub(super) fn prove_edges(
     let mut values = [Value::Undefined; 256];
     const POSITION_XY: u32 = 1;
     let mut flags = if perspective {
-        if guarded && position {
-            values[2..4].fill(Value::Ready);
+        if guarded {
+            match inputs {
+                0x302 => values[2..4].fill(Value::Ready),
+                0x402 => values[2] = Value::Ready,
+                _ => {}
+            }
         }
         PERSP_PARAM0
-    } else if position {
+    } else if inputs == 0x302 {
         values[2..4].fill(Value::Ready);
         POSITION_XY
     } else {
