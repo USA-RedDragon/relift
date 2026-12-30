@@ -68,7 +68,7 @@ pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
     if options.user_sgprs > 32 {
         return Err(stop(&format!("USER_SGPR={}", options.user_sgprs)));
     }
-    if !matches!(options.color_format, 4 | 9) {
+    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44) {
         return Err(stop(&format!(
             "SPI_SHADER_COL_FORMAT={:#x}",
             options.color_format

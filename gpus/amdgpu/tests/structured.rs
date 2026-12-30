@@ -40,6 +40,43 @@ fn check(name: &str, spv: Vec<u32>) {
 }
 
 #[test]
+fn packed_mrt_loop_exports_require_a_single_entry_tail() {
+    let mut words = [
+        0xbe86_0385,
+        0x0604_04f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffc,
+        0x5e08_0702,
+        0x5e0a_0503,
+        0xf800_140f,
+        0xffff_0504,
+        0xf800_0c1f,
+        0xffff_0405,
+        0xbf81_0000,
+    ];
+    let mut options = Options::graphics(Stage::Pixel, 0, 0x302);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.color_format = 0x44;
+    options.wave64 = true;
+    let lower = |w: &[u32]| lower_pixel_loop(w, &options);
+    check("packed_mrt", lower(&words).expect("packed MRT loop"));
+    let mut bypass = words.to_vec();
+    bypass.insert(7, 0xbf85_0002);
+    assert!(lower(&bypass).is_err());
+    words[10] = 0xffff_0305;
+    assert!(lower(&words).is_err());
+    words[9] = 0xf800_0811;
+    words[10] = 2;
+    options.color_format = 0x14;
+    check(
+        "mixed_mrt",
+        lower_pixel_loop(&words, &options).expect("mixed MRT loop"),
+    );
+}
+
+#[test]
 fn structured_loop_launch_names_the_failed_field() {
     let mut options = Options::graphics(Stage::Pixel, 0, 0);
     options.float_mode = 0xc0;

@@ -1740,6 +1740,42 @@ fn pixel_loop_partition_by_position() {
 }
 
 #[test]
+fn pixel_loop_structured_mrt_masks() {
+    for (fmt, exp, reg, mask) in [(0x14, 0xf8000811, 2, 0x1f), (0x44, 0xf8000c13, 5, 0x3f)] {
+        let mut words = [
+            0xbe86_0385,
+            0x0604_04f2,
+            0x8086_8106,
+            0xbf07_8206,
+            0xbf85_fffc,
+            0x5e08_0702,
+            0x5e0a_0503,
+            0xf800_140f,
+            0xffff_0504,
+            exp,
+            reg,
+            0xbf81_0000,
+        ];
+        let lower = |p: &[u32]| catalog(p, fmt, 0x302, 0x302, 4);
+        let rows = lower(&words).expect("structured loop MRT pair");
+        let (key, _) = rows.entries.first_key_value().unwrap();
+        assert_eq!(key.requirements, 1 | 512);
+        assert_eq!(rows.shader_masks.get(&key.code), Some(&mask));
+        for flip in [1, 16, 1024, 2048, 4096] {
+            words[9] = exp ^ flip;
+            assert!(lower(&words).is_err());
+        }
+        words[9] = exp;
+        words[10] = 12;
+        assert!(lower(&words).is_err());
+        words[10] = reg;
+        let mut bypass = words.to_vec();
+        bypass.insert(7, 0xbf85_0002);
+        assert!(lower(&bypass).is_err());
+    }
+}
+
+#[test]
 fn pixel_loop_structured_packed_position() {
     let mut words = [
         0xbe86_0385,

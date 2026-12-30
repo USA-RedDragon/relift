@@ -1259,7 +1259,11 @@ impl Catalog {
                     flags
                 }
             };
-            if mode != 0xc0000 || users > 32 || flat || !matches!(colour, 4 | 9) {
+            if mode != 0xc0000
+                || users > 32
+                || flat
+                || structured.is_none() && !matches!(colour, 4 | 9)
+            {
                 return Err("pixel loop format or register mode".into());
             }
             if structured.is_some() && flags == 1 && ctx[&0x1b8] & !(1 << 24) == 0 {
@@ -1748,7 +1752,7 @@ impl Catalog {
         let mut flat_params = 0;
         let mut branch_plan = None;
         let requirements = if let Some(flags) = loop_flags {
-            flags
+            flags | if colour > 15 { 512 } else { 0 }
         } else if mixed {
             if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
                 mixed_plan = Some(snapshot::prove(&program, users)?);

@@ -198,7 +198,7 @@ impl Facts {
                 self.write_vector((w >> 17 & 255) as usize, options)?;
             }
             "V_CVT_PKRTZ_F16_F32"
-                if options.color_format == 4
+                if options.color_format & 15 == 4
                     && self.full
                     && i.encoding().name == "ENC_VOP2"
                     && w & 256 != 0 =>
@@ -209,12 +209,20 @@ impl Facts {
                 self.write_vector(dst, options)?;
                 self.packed[dst] = true;
             }
-            "EXP" if options.color_format == 4 && w == 0xf800_1c0f && self.full => {
+            "EXP"
+                if self.full
+                    && (options.color_format > 15
+                        || w == 0xf800_1c0f && options.color_format == 4) =>
+            {
                 let [rg, ba, ..] = i.raw[1].to_le_bytes();
-                if !self.packed[usize::from(rg)] || !self.packed[usize::from(ba)] {
-                    return Err(stop("requires two defined PKRTZ pairs"));
+                if i.field("COMPR") == Some(0) {
+                    self.source(256 + u32::from(rg))?;
+                } else if !self.packed[usize::from(rg)]
+                    || w & 12 != 0 && !self.packed[usize::from(ba)]
+                {
+                    return Err(stop("requires defined PKRTZ pairs"));
                 }
-                self.exported = true;
+                self.exported = i.field("DONE") == Some(1);
             }
             "EXP" if options.color_format == 9 && w == 0xf800_180f && self.full => {
                 for v in i.raw[1].to_le_bytes() {
@@ -264,6 +272,21 @@ fn retirement(graph: &Graph, plan: &Plan) -> Res<()> {
 }
 
 pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
+    if options.color_format > 15 {
+        let [body @ .., first, second, end] = graph.nodes.as_slice() else {
+            return Err(stop("missing MRT tail"));
+        };
+        if end.inst.name() != "S_ENDPGM"
+            || body.iter().any(|node| {
+                matches!(node.inst.name(), "EXP" | "S_ENDPGM")
+                    || node.flow.successors().any(|to| to > body.len())
+            })
+        {
+            return Err(stop("requires a single-entry MRT tail"));
+        }
+        crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
+            .map_err(|reason| stop(&reason))?;
+    }
     retirement(graph, plan)?;
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
