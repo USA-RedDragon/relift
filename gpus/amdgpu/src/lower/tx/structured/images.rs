@@ -95,6 +95,8 @@ pub(super) fn prove(
     if super::SampledInputs::center_xy(addr) {
         ready[2..4].fill(Some(coverage.position()));
     }
+    let mut masks = [None; 54];
+    let mut restricted = None;
     let mut ordinal = 0;
     let mut restored = false;
     let mut overwritten = [false; 2];
@@ -141,7 +143,28 @@ pub(super) fn prove(
             n if n.starts_with("V_") && restored => (),
             n if n.starts_with("V_") => {
                 let mut inputs = Vec::new();
-                let dst = if let Some((dst, sources)) = arithmetic(i) {
+                let dst = if let Some(effect) = super::predicates::decode(i)? {
+                    use super::predicates::Output;
+                    for source in effect.words {
+                        if source >= 256 {
+                            inputs.push(get(source - 256)?);
+                        }
+                    }
+                    if let Some(r) = effect.mask {
+                        inputs.push(masks[r as usize / 2].ok_or_else(|| stop("image undefined helper mask"))?);
+                    }
+                    match effect.output {
+                        Output::Mask(r) => {
+                            masks[r as usize / 2] = Some(coverage.ready(site, &inputs)?);
+                            continue;
+                        }
+                        Output::Exec => {
+                            restricted = Some(coverage.ready(site, &inputs)?);
+                            continue;
+                        }
+                        Output::Vector(v) => v,
+                    }
+                } else if let Some((dst, sources)) = arithmetic(i) {
                     for source in sources {
                         if source >= 256 {
                             inputs.push(get(source - 256)?);
@@ -186,6 +209,10 @@ pub(super) fn prove(
                                         encoding => return Err(stop(&format!("image helper writer {encoding} {n}"))),
                     }
                 };
+                if let Some(active) = restricted.take() {
+                    inputs.push(active);
+                    inputs.push(get(dst)?);
+                }
                 let dst = dst as usize;
                 ready[dst] = Some(coverage.writer(site, &inputs)?);
                 if let Some(v) = overwritten.get_mut(dst) {

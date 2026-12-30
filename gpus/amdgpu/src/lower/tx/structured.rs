@@ -7,9 +7,12 @@ use crate::lower::SampledInputs;
 
 mod coverage;
 mod exports;
+mod predicates;
 mod facts;
 mod frozen;
 mod images;
+#[cfg(test)]
+mod predicate_tests;
 pub use frozen::FrozenLoad;
 
 fn stop(reason: &str) -> LowerError {
@@ -311,6 +314,11 @@ impl Schedule<'_> {
                         if matches!(node.flow, Flow::Next(_)) {
                             if let Some(proof) = &self.coverage {
                                 match node.inst.name() {
+                                    "S_MOV_B64" if proof.restores_projection(n) => {
+                                        let one = t.cu(1);
+                                        t.set_sreg(126, one);
+                                        continue;
+                                    }
                                     "S_MOV_B64" | "S_WQM_B64" | "S_MOV_B32" => continue,
                                     "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" => {
                                         t.sample_single_level(&node.inst)?;

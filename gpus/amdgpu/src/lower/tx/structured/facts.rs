@@ -166,6 +166,31 @@ impl Facts {
         if self.exported && name != "S_ENDPGM" {
             return Err(stop("instruction after DONE"));
         }
+        if options.combined_sampler && let Some(effect) = super::predicates::decode(i)? {
+            use super::predicates::Output;
+            for word in effect.words {
+                self.source(word)?;
+            }
+            if effect.mask.is_some_and(|r| self.masks & (1 << r) == 0) {
+                return Err(stop("image undefined predicate"));
+            }
+            return match effect.output {
+                Output::Vector(v) => self.write_vector(v as usize, options),
+                Output::Mask(r) => {
+                    if self.pending & (3 << r) != 0 || (r..r + 2).contains(&options.user_sgprs) {
+                        return Err(stop("image predicate overlaps pending or primitive"));
+                    }
+                    self.scalar &= !(3 << r);
+                    self.masks |= 1 << r;
+                    self.coverage &= !(1 << r);
+                    Ok(())
+                }
+                Output::Exec => {
+                    self.full = false;
+                    Ok(())
+                }
+            };
+        }
         if options.combined_sampler && let Some((dst, sources)) = super::images::arithmetic(i) {
             for source in sources {
                 self.source(source)?;

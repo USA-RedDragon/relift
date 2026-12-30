@@ -770,7 +770,7 @@ fn prove_impl(
                 plan.dimensions
                     .push(i.field("DIM").ok_or("pixel snapshot dimension")?);
             }
-            n if discard && n.starts_with("V_CMPX_") => (),
+            n if (discard || images) && n.starts_with("V_CMPX_") => (),
             n if n.starts_with("V_CMP") => {
                 let dst = match i.encoding().name {
                     "ENC_VOPC" | "VOPC_INST_LITERAL" => 106,

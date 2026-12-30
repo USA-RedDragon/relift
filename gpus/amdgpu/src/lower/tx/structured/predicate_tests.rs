@@ -1,0 +1,191 @@
+use super::{FrozenLoad, Options, Stage, Tx, lower_pixel_images, op};
+use crate::{Decode, Isa};
+use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
+
+const PREFIX: [u32; 9] = [
+    0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbe9e047e, 0xbefe0a7e, 0x7e040280,
+    0x7e060280,
+];
+const TAIL: [u32; 9] = [
+    0xf0800f09, 0x00820402, 0xbf8c0000, 0xbefe041e, 0x5e100b04, 0x5e120f06, 0xf8001c0f, 0x00000908,
+    0xbf810000,
+];
+const LT: u32 = 0x7c020702;
+const SELECT: u32 = 0x02040702;
+
+fn options() -> Options {
+    let mut options = Options::graphics(Stage::Pixel, 2, 2);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.wave64 = true;
+    options.color_format = 4;
+    options.combined_sampler = true;
+    options.dx10_clamp = Some(false);
+    options
+}
+
+fn sample(parts: &[&[u32]]) -> Result<Vec<u32>, String> {
+    let loads = [
+        FrozenLoad {
+            site: 0,
+            dst: 8,
+            words: 8,
+            offset: 0,
+            guarded: false,
+        },
+        FrozenLoad {
+            site: 1,
+            dst: 16,
+            words: 4,
+            offset: 8,
+            guarded: false,
+        },
+    ];
+    lower_pixel_images(&parts.concat(), &options(), &loads, &[[0, 8]]).map_err(|e| e.to_string())
+}
+
+#[test]
+fn sampled_mask_controls_coordinate() {
+    sample(&[&PREFIX, &[LT, SELECT], &TAIL]).expect("helper comparison and select");
+    for bad in [&[SELECT][..], &[LT, 0x02040704], &[0x7c020704, SELECT]] {
+        assert!(sample(&[&PREFIX, bad, &TAIL]).is_err());
+    }
+    let early = [&PREFIX[..6], &[0x7e040280], &PREFIX[6..7], &PREFIX[8..]];
+    assert!(sample(&[&early.concat(), &[LT, SELECT], &TAIL])
+        .is_err_and(|e| e.contains("coverage helper cohort")));
+    let mut saved = PREFIX;
+    saved[5] = 0xbeea047e;
+    let mut restore = TAIL;
+    restore[3] = 0xbefe046a;
+    assert!(sample(&[&saved, &[LT, SELECT], &restore])
+        .is_err_and(|e| e.contains("saved pair clobbered")));
+}
+
+fn eval(code: &[u32], a: u32, b: u32) -> u32 {
+    let mut t = Tx::new(&options());
+    t.flush = true;
+    t.projected_masks = true;
+    t.combined_sampler = true;
+    t.planes = true;
+    t.snapshot_rcp = true;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    let one = t.cu(1);
+    let lane = t.cu(0);
+    t.set_sreg(126, one);
+    for (reg, bits) in [(2, a), (3, b)] {
+        let val = t.cu(bits);
+        t.set_vreg(reg, lane, val);
+    }
+    let mut rest = code;
+    while !rest.is_empty() {
+        let i = Isa::Ps5.decode(rest).unwrap();
+        t.inst(&i).unwrap();
+        rest = &rest[i.words()..];
+    }
+    let result = t.vreg(2, lane);
+    let out = t.io_var(3, t.u32t, Some(0), None);
+    t.m.emit_void(op::STORE, &[out, result]);
+    t.m.emit_void(op::RETURN, &[]);
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    let module = Module::parse(&t.finish(main, splice, false));
+    let env = Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms: [((1, 0), 0x10000), ((1, 1), 0x20000), ((1, 2), 0x30000)].into(),
+        arrays: Default::default(),
+        io: [(io_key(3, 0, false), 0x80000)].into(),
+        images: Default::default(),
+        log_stores: false,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 1,
+        fold_identity: false,
+    };
+    let mem = Memory {
+        regions: vec![
+            (0x10000, vec![0; 256]),
+            (0x20000, vec![0; 4]),
+            (0x30000, vec![0; 4]),
+            (0x80000, vec![0x55; 4]),
+        ],
+    };
+    let mut runner = Run::new(&module, &env, mem);
+    runner.main();
+    runner.mem.read(0x80000, 4) as u32
+}
+
+#[test]
+fn sampled_mask_exact_words() {
+    for (a, b, want) in [
+        (0x3f000000, 0x3f800000, 0x3f800000),
+        (0x3f800000, 0x3f000000, 0x3f800000),
+        (0x80000000, 0, 0x80000000),
+        (0x7fc01234, 0x3f800000, 0x7fc01234),
+    ] {
+        assert_eq!(eval(&[LT, SELECT], a, b), want);
+    }
+}
+
+#[test]
+fn sampled_predicate_encodings() {
+    for (base, len, a, b, truth) in [
+        (0, 16, 0xbf800000, 0x3f800000, 0xaaaa_u32),
+        (128, 8, u32::MAX, 1, 0xaa),
+        (192, 8, u32::MAX, 1, 0xf0),
+        (200, 8, 0xbc00, 0x3c00, 0xaa),
+        (232, 8, 0xbc00, 0x3c00, 0xaa),
+        (136, 1, 0x7fc12345, 2, 1),
+        (143, 1, 0x7e01, 2, 1),
+    ] {
+        for cond in 0..len {
+            let opcode = base + cond;
+            let expected = if truth >> cond & 1 != 0 { b } else { a };
+            let e32 = 0x7c000702 | opcode << 17;
+            let e64 = 0xd4000018 | opcode << 16;
+            for code in [
+                &[e32, SELECT][..],
+                &[e64, 0x20702, 0xd5010002, 0x00620702],
+                &[e32 & !511 | 249, 0x06060002, 0x020406f9, 0x06060602],
+            ] {
+                sample(&[&PREFIX, code, &TAIL]).unwrap_or_else(|e| panic!("{opcode}: {e}"));
+                assert_eq!(eval(code, a, b), expected, "{code:x?}");
+            }
+            let masked = [e32 | 1 << 21, 0x7e040303];
+            sample(&[&PREFIX, &TAIL[..3], &masked, &TAIL[3..]]).expect("masked overwrite");
+            assert_eq!(eval(&masked, a, b), expected, "CMPX {opcode}");
+            assert!(sample(&[&PREFIX, &masked, &TAIL]).is_err());
+        }
+    }
+}
+
+#[test]
+fn sampled_predicate_aliases_and_modifiers() {
+    let sdwa = [LT, 0x020406f9, 0x06061002];
+    assert_eq!(eval(&sdwa, 0x3f000010, 0x3f8000ff), 0x3f0000ff);
+    sample(&[&PREFIX, &sdwa, &TAIL]).unwrap();
+    let negate = [0xd401006a, 0x20020702, SELECT];
+    assert_eq!(eval(&negate, 0x40000000, 0x3f800000), 0x3f800000);
+    sample(&[&PREFIX, &negate, &TAIL]).unwrap();
+    let literal = [0x7c0206ff, 0x3f000000, SELECT];
+    sample(&[&PREFIX, &literal, &TAIL]).unwrap();
+    assert_eq!(eval(&literal, 0x40000000, 0x3f800000), 0x3f800000);
+    for code in [
+        &[LT, 0x020806f9, 0x06061002][..],
+        &[LT, 0xd5010002, 0x00620702],
+        &[0xd401001e, 0x20702, SELECT],
+        &[0xd4010018, 0x20702, SELECT],
+        &[0x7c0206f9, 0x06069802, 0x02040718],
+        &[0x7c020702, 0x0204066a],
+        &[0x7c220702, 0x7e080303],
+    ] {
+        assert!(sample(&[&PREFIX, code, &TAIL]).is_err(), "{code:x?}");
+    }
+}

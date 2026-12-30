@@ -19,6 +19,7 @@ pub(super) struct Coverage<'g> {
     helpers: Range<usize>,
     exports: Range<usize>,
     reduced: bool,
+    restore_exec: Option<usize>,
 }
 
 impl<'g> Coverage<'g> {
@@ -47,6 +48,7 @@ impl<'g> Coverage<'g> {
         let mut restored = None;
         let mut reduction = None;
         let mut terminal = false;
+        let mut restore_exec = None;
         for (k, i) in p[..first].iter().enumerate() {
             let name = i.name();
             let src = i.field("SSRC0");
@@ -73,6 +75,16 @@ impl<'g> Coverage<'g> {
                     && saved != Some(VCC_LO) && i.field("SSRC1") == Some(VCC_LO)
                     && matches!(p[k - 1].name(), "V_CMP_GT_F32" | "V_CMP_LT_F32")
                     && p[k - 1].encoding().name == "ENC_VOPC" => reduction = Some(k),
+                n if n.starts_with("V_CMPX_") => {
+                    let tail = p.get(k + 1..k + 3);
+                    if !whole || reduction.is_some() || !matches!(tail, Some([mov, restore])
+                        if mov.name() == "V_MOV_B32" && mov.encoding().name == "ENC_VOP1"
+                            && restore.name() == "S_MOV_B64" && restore.field("SDST") == Some(EXEC_LO))
+                    {
+                        return Err(stop(&format!("image {n} needs masked move then exact restore")));
+                    }
+                    restore_exec = Some(k + 2);
+                }
                 "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" if whole && !terminal => (),
                 "S_NOP" | "S_INST_PREFETCH" | "S_WAITCNT" => (),
                 _ if name.starts_with("V_") && !name.starts_with("V_CMPX")
@@ -98,10 +110,15 @@ impl<'g> Coverage<'g> {
             helpers: begin..restore,
             exports: first..end,
             reduced: reduction.is_some(),
+            restore_exec,
         })
     }
 
-    fn ready(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
+    pub(super) fn restores_projection(&self, site: usize) -> bool {
+        self.restore_exec == Some(site)
+    }
+
+    pub(super) fn ready(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
         if !self.helpers.contains(&site)
             || inputs.iter().any(|r| !std::ptr::eq(self.graph, r.graph) || r.writer.is_some_and(|w| w >= site))
         {
