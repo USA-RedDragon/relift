@@ -1938,7 +1938,12 @@ mod native_ps5 {
 
     #[test]
     fn whole_companion_export() {
-        let root = tiny::scratch("whole-companion");
+        check_companion_export("whole-companion", 0);
+        check_companion_export("whole-companion-failed-start", 17);
+    }
+
+    fn check_companion_export(name: &str, start_status: u8) {
+        let root = tiny::scratch(name);
         let project = root.join("whole-module");
         let app = root.join("app");
         let modules = app.join("sce_module");
@@ -1967,9 +1972,13 @@ mod native_ps5 {
             },
             &[],
         );
+        let mut code = vec![0xb8, 37, 0, 0, 0, 0xc3];
+        let entry = code.len() as u64;
+        code.extend([0xb8, start_status, 0, 0, 0, 0xc3]);
         let lib = synth::build_split(
             &Spec {
-                code: vec![0xb8, 37, 0, 0, 0, 0xc3],
+                code,
+                entry,
                 e_type: relift_orbis_formats::elf::ET_SCE_DYNAMIC,
                 module: ("sample_module".into(), 4),
                 exports: vec![synth::ExportSpec {
@@ -2002,7 +2011,14 @@ mod native_ps5 {
             .output()
             .unwrap();
         if !unsupported(&out) {
-            assert_eq!(out.status.code(), Some(37), "{out:?}");
+            if start_status == 0 {
+                assert_eq!(out.status.code(), Some(37), "{out:?}");
+            } else {
+                assert_eq!(out.status.code(), Some(70), "{out:?}");
+                let text = String::from_utf8_lossy(&out.stderr);
+                let stop = "orbis-companion: required companion sample_module failed to start";
+                assert!(text.contains(stop), "{text}");
+            }
         }
         std::fs::remove_dir_all(root).unwrap();
     }
