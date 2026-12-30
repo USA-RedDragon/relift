@@ -52,10 +52,10 @@ class PackageNotices(unittest.TestCase):
         # Check the actual output paths/routes without requiring signing keys,
         # SDKs or a game ROM. The byte-level staging test exercises the writer.
         layouts = {
-            'macOS': ('relift/src/macapp.rs', '"Resources"', 'stage_dir(&resources.join("licenses"))'),
+            'macOS': ('relift/src/macapp.rs', '"Resources"', 'crate::runtime_notices::stage_dir_from_program(&resources.join("licenses"), false, req.exe)?;'),
             # iOS has a slug-named executable at the bundle root: use a
             # directory name no slug can equal (e.g. for a game named licenses).
-            'iOS': ('relift/src/ios.rs', '"{name}.app"', 'stage_dir(&app.join("Relift.Licenses"))'),
+            'iOS': ('relift/src/ios.rs', '"{name}.app"', 'crate::runtime_notices::stage_dir_from_program(&app.join("Relift.Licenses"), false, c.exe)?;'),
             'Windows PE': ('relift/src/windows.rs', 'out.join("bin")', 'stage_dir(&bin.join("licenses"))'),
             'Windows native': ('relift/src/build.rs', 'cfg!(windows)', 'runtime_notices::beside('),
             'Windows launcher publication': ('launcher/src/backend.rs', 'source.join("licenses")', 'publish_notices::copy('),
