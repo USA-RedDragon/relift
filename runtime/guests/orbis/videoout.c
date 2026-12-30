@@ -5,12 +5,15 @@
 #include "videoout.h"
 
 #include <relift/frame.h>
+#include <relift/menu.h>
 #include <relift/pacing.h>
 #include <relift/ports.h>
+#include <relift/touchpad.h>
 #include <relift/window.h>
 
 #include <errno.h>
 #include <inttypes.h>
+#include <stdio.h>
 #include <time.h>
 #include <stdlib.h>
 
@@ -186,11 +189,54 @@ static void present_buffer(const video_buffer *b, const char *title, rl_window *
     free(tiled);
 }
 
+static pthread_cond_t watch_change = PTHREAD_COND_INITIALIZER;
+
+typedef struct presentation_watch {
+    uint64_t serial;
+    bool active, done;
+} presentation_watch;
+
+static void *watch_presentation(void *arg)
+{
+    presentation_watch *watch = arg;
+    uint64_t serial = 0, start = 0, warned = 0;
+    pthread_mutex_lock(&port_lock);
+    while (!watch->done) {
+        if (!watch->active || warned == watch->serial) {
+            pthread_cond_wait(&watch_change, &port_lock);
+            continue;
+        }
+        uint64_t current = watch->serial;
+        pthread_mutex_unlock(&port_lock);
+        uint64_t now = rl_menu_game_clock_ns();
+        if (current != serial || rl_touchpad_paused()) {
+            serial = current;
+            start = now;
+        }
+        if (now - start >= UINT64_C(3000000000)) {
+            pthread_mutex_lock(&port_lock);
+            bool stalled = watch->active && watch->serial == serial;
+            pthread_mutex_unlock(&port_lock);
+            if (stalled) {
+                warned = serial;
+                fputs("orbis-videoout: warning: host presentation stalled for 3 seconds; waiting for the window to resume, keeping queued flips\n", stderr);
+            }
+        }
+        rl_sleep_ns(100000000);
+        pthread_mutex_lock(&port_lock);
+    }
+    pthread_mutex_unlock(&port_lock);
+    return NULL;
+}
+
 static void *video_clock(void *unused)
 {
     (void)unused;
     rl_window *win = NULL;
     uint64_t input_frame = 0;
+    presentation_watch watch = { 0 };
+    pthread_t monitor;
+    bool attempted = false, started = false;
     pthread_mutex_lock(&port_lock);
     while (!port.shutdown) {
         if (!port.open) {
@@ -219,11 +265,25 @@ static void *video_clock(void *unused)
         video_flip flip = port.flips[port.flip_head];
         video_buffer buffer = port.buffers[flip.index];
         const char *title = port.title;
+        bool unavailable = false;
+        if (pending && rl_window_backend_current()) {
+            if (!attempted) {
+                attempted = true;
+                started = pthread_create(&monitor, NULL, watch_presentation, &watch) == 0;
+                unavailable = !started;
+            }
+            watch.active = true;
+            ++watch.serial;
+            pthread_cond_signal(&watch_change);
+        }
         pthread_mutex_unlock(&port_lock);
+        if (unavailable)
+            fputs("orbis-videoout: warning: cannot monitor host presentation stalls\n", stderr);
         rl_ports_script_frame(input_frame);
         if (!request_window_close(win) && pending)
             present_buffer(&buffer, title, &win);
         pthread_mutex_lock(&port_lock);
+        watch.active = false;
         bool notify = false;
         if (port.open && port.generation == generation) {
             port.vblank = next;
@@ -243,7 +303,11 @@ static void *video_clock(void *unused)
             pthread_mutex_lock(&port_lock);
         }
     }
+    watch.done = true;
+    pthread_cond_signal(&watch_change);
     pthread_mutex_unlock(&port_lock);
+    if (started)
+        pthread_join(monitor, NULL);
     rl_window_close_display(win);
     return NULL;
 }
@@ -577,22 +641,27 @@ const char *rl_orbis_videoout_wait_buffer(uint32_t index)
     if (!port.open || port.shutdown || !port.registered || index >= MAX_BUFFERS || !port.buffers[index].addr) {
         failure = "AGC wait requires a registered buffer";
     } else if (buffer_busy(index)) {
-        if (timespec_get(&deadline, TIME_UTC) != TIME_UTC) {
-            failure = "AGC wait clock unavailable";
-        } else {
-            deadline.tv_sec += 3;
-            rl_orbis_wait_begin("gpu-label", RL_ORBIS_PRIMARY_LABEL + 8 * index);
-            do {
-                int rc = pthread_cond_timedwait(&port_change, &port_lock, &deadline);
-                if (port.shutdown || !port.open || generation != port.generation)
-                    failure = "AGC wait interrupted by port closure";
-                else if (rc == ETIMEDOUT && buffer_busy(index))
-                    failure = "AGC wait timed out awaiting display buffer release";
-                else if (rc && rc != ETIMEDOUT)
-                    failure = "AGC wait failed";
-            } while (!failure && buffer_busy(index));
-            rl_orbis_wait_end();
-        }
+        bool timed = false;
+        rl_orbis_wait_begin("gpu-label", RL_ORBIS_PRIMARY_LABEL + 8 * index);
+        do {
+            if (!port.flip_count && !timed) {
+                if (timespec_get(&deadline, TIME_UTC) != TIME_UTC) {
+                    failure = "AGC wait clock unavailable";
+                    break;
+                }
+                deadline.tv_sec += 3;
+            }
+            timed = !port.flip_count;
+            int rc = timed ? pthread_cond_timedwait(&port_change, &port_lock, &deadline)
+                           : pthread_cond_wait(&port_change, &port_lock);
+            if (port.shutdown || !port.open || generation != port.generation)
+                failure = "AGC wait interrupted by port closure";
+            else if (rc == ETIMEDOUT && !port.flip_count && buffer_busy(index))
+                failure = "AGC wait timed out awaiting display buffer release";
+            else if (rc && rc != ETIMEDOUT)
+                failure = "AGC wait failed";
+        } while (!failure && buffer_busy(index));
+        rl_orbis_wait_end();
     }
     pthread_mutex_unlock(&port_lock);
     return failure;

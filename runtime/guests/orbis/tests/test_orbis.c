@@ -2377,7 +2377,7 @@ static bool scan_idle, scan_queue, scan_queue_released;
 static pthread_mutex_t scan_queue_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t scan_queue_changed = PTHREAD_COND_INITIALIZER;
 static unsigned scan_dcb_case;
-static bool scan_dcb_close, scan_dcb_close_started;
+static bool scan_dcb_close, scan_dcb_close_started, scan_stalled;
 static bool scan_dcb_final_entered, scan_dcb_final_returned, scan_dcb_blocked, scan_dcb_wrong_pixel;
 static rl_window scan_window;
 static const rl_window_backend scan_backend;
@@ -2399,7 +2399,7 @@ static void scan_queue_unblock(bool *held)
 static void *scan_release_wait(void *arg)
 {
     unsigned mode = *(unsigned *)arg;
-    rl_sleep_ns(50000000);
+    rl_sleep_ns(scan_stalled ? UINT64_C(4000000000) : 50000000);
     if (mode == 21) {
         bool held = true;
         scan_queue_unblock(&held);
@@ -2448,7 +2448,7 @@ static void scan_fake_draw(rl_window *win, const uint8_t *rgb, uint32_t w, uint3
             while (!__atomic_load_n(&scan_dcb_final_entered, __ATOMIC_ACQUIRE) && rl_clock_ns() < end)
                 rl_sleep_ns(1000000);
             if (__atomic_load_n(&scan_dcb_final_entered, __ATOMIC_ACQUIRE)) {
-                rl_sleep_ns(150000000);
+                rl_sleep_ns(scan_stalled ? UINT64_C(4000000000) : 150000000);
                 __atomic_store_n(&scan_dcb_blocked, !__atomic_load_n(&scan_dcb_final_returned, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE);
                 if (scan_dcb_close) {
                     __atomic_store_n(&scan_dcb_close_started, true, __ATOMIC_RELEASE);
@@ -4473,7 +4473,8 @@ static int run_scanout(void *arg)
     scan_close_after = r->close_after;
     scan_queue = r->queue;
     scan_dcb_close = r->dcb_case == 5;
-    scan_dcb_case = scan_dcb_close ? 3 : r->dcb_case;
+    scan_stalled = r->dcb_case == 28 || r->dcb_case == 29;
+    scan_dcb_case = scan_stalled ? (scan_queue ? 21 : 3) : scan_dcb_close ? 3 : r->dcb_case;
     bool fake = r->close_after || r->queue || scan_dcb_case == 3;
     if (unsetenv(RL_WINDOW_ENV) != 0)
         return 41;
@@ -4490,7 +4491,7 @@ static int run_scanout(void *arg)
     scan_capture = r->capture != NULL || r->default_aa;
     scan_default_aa = r->default_aa;
     scan_events = r->events;
-    if (r->queue) {
+    if (r->queue || scan_stalled) {
         sigset_t signals;
         if (sigemptyset(&signals) || sigaddset(&signals, SIGALRM) ||
             signal(SIGALRM, SIG_DFL) == SIG_ERR || pthread_sigmask(SIG_UNBLOCK, &signals, NULL)) {
@@ -4621,6 +4622,12 @@ static void check_video_scanout(const char *capture, bool default_aa, unsigned c
     if (status != 39 || capture)
         fprintf(stderr, "%s", out);
     CHECK_EQ(status, 39);
+    if (dcb_case == 28 || dcb_case == 29) {
+        const char *warning = strstr(out, "host presentation stalled");
+        CHECK(warning != NULL);
+        CHECK(!strstr(warning + 1, "host presentation stalled"));
+        CHECK(!strstr(out, "stop report"));
+    }
     if (!capture)
         return;
     char path[4096];
@@ -4733,6 +4740,16 @@ TEST(orbis_ps5_video_rejects_an_agc_flip_for_the_wrong_label)
 TEST(orbis_ps5_video_waits_for_a_free_command_flip_slot)
 {
     check_video_scanout(NULL, false, 0, false, false, 3);
+}
+
+TEST(orbis_ps5_video_stalled_present_preserves_command_order)
+{
+    check_video_scanout(NULL, false, 0, false, false, 28);
+}
+
+TEST(orbis_ps5_video_stalled_present_preserves_buffer_wait)
+{
+    check_video_scanout(NULL, false, 0, true, false, 29);
 }
 
 TEST(orbis_ps5_video_closes_with_a_command_flip_waiting)
