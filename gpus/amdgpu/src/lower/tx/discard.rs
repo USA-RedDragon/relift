@@ -114,9 +114,6 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     }
     let layout = Layout::new(p)
         .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot layout".into()))?;
-    if p[branch].name() != "S_CBRANCH_SCC0" {
-        return stop("snapshot guard needs SCC0 bypass");
-    }
     let Some(join) = layout
         .target(branch)
         .filter(|&j| j > branch + 1 && j < p.len())
@@ -126,10 +123,12 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     let body = &p[branch + 1..join];
     if null_tail(p) == Some(join) {
         let andn = if wide { "S_ANDN2_B64" } else { "S_ANDN2_B32" };
-        if branch == 0
-            || p[branch - 1].name() != andn
-            || body.iter().any(|i| is_branch(i.name()) || image(i))
-        {
+        if (branch..join).any(|k| {
+            is_branch(p[k].name())
+                && (layout.target(k) != Some(join)
+                    || !matches!(p[k].name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
+                    || p[k].name() == "S_CBRANCH_SCC0" && (k == 0 || p[k - 1].name() != andn))
+        }) {
             return stop("snapshot unproved coverage exit");
         }
         let exit = (branch + 1..join)
@@ -137,7 +136,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             .ok_or_else(|| {
                 LowerError::Unsupported("pixel discard: missing survivor export".into())
             })?;
-        if p[exit..].iter().any(scalar) {
+        if p[exit..].iter().any(|i| scalar(i) || image(i)) {
             return stop("snapshot load after survivor export");
         }
         return Ok(Some(DiscardSnapshotGuard {
@@ -149,6 +148,9 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             has_scalar_loads: true,
             scalar_writes: 0,
         }));
+    }
+    if p[branch].name() != "S_CBRANCH_SCC0" {
+        return stop("snapshot guard needs SCC0 bypass");
     }
     let mut nested = None;
     for k in (branch + 1..join).filter(|&k| is_branch(p[k].name())) {

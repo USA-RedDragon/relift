@@ -614,6 +614,26 @@ fn discard_nested_rejects_unproved_control() {
 }
 
 #[test]
+fn discard_snapshot_binds_images_for_surviving_lanes() {
+    let mut words = [
+        0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f, 0x7e040208, 0x7e0a0281,
+        0x7e000209, 0x7c2200f0, 0xbf880007, 0xf0000d0a, 0x00040802, 5, 0xbf8c3f70, 0xf800180f,
+        0x0a090908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = discard_snapshot_catalog(&words).expect("waited survivor image");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX]]);
+    assert!(spv[5..].contains(&0x0007_005f));
+    assert!(spv[5..].contains(&0x0001_00fc));
+    for (k, bad) in [(9, 0xbf880004), (11, 0x00050802), (13, 0xbf8c3f71)] {
+        let old = words[k];
+        words[k] = bad;
+        assert!(discard_snapshot_catalog(&words).is_err(), "word {k}");
+        words[k] = old;
+    }
+}
+
+#[test]
 fn discard_snapshot_refuses_branch_dependent_read() {
     let mut words = DISCARD_SNAPSHOT.to_vec();
     words.splice(0..0, [0xbf060080, 0xbf840003]);

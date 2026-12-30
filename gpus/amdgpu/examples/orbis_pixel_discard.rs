@@ -104,10 +104,8 @@ const DISCARD_SNAPSHOT: &[u32] = &[
     0xbf810000, 0xf8001890, 0, 0xbf810000,
 ];
 
-fn snapshot_pixel() -> Vec<u32> {
-    let p = Isa::Ps5
-        .decode_all(DISCARD_SNAPSHOT)
-        .expect("decode discard snapshot");
+fn snapshot_pixel(words: &[u32]) -> Vec<u32> {
+    let p = Isa::Ps5.decode_all(words).expect("decode discard snapshot");
     let mut o = Options::graphics(Stage::Pixel, 2, 0);
     o.wave64 = true;
     o.color_format = 9;
@@ -220,9 +218,14 @@ fn emit(name: &str, spv: &[u32]) {
 
 fn main() {
     let arg = std::env::args().nth(1);
-    if arg.as_deref() == Some("snapshot") {
-        emit("DiscardSnapshotCode", DISCARD_SNAPSHOT);
-        emit("DiscardSnapshot", &snapshot_pixel());
+    if matches!(arg.as_deref(), Some("snapshot" | "survivor-image")) {
+        let mut words = DISCARD_SNAPSHOT.to_vec();
+        if arg.as_deref() == Some("survivor-image") {
+            words[8..14].rotate_right(2);
+            words[9] = 0xbf880007;
+        }
+        emit("DiscardSnapshotCode", &words);
+        emit("DiscardSnapshot", &snapshot_pixel(&words));
         return;
     }
     if arg.as_deref() == Some("snapshot-mrt") {
