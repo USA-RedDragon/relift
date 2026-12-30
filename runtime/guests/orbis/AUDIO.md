@@ -1,0 +1,158 @@
+# PS5 audio output and decoder jobs
+
+No complete export is claimed. **Partial** covers measured subsets and local models, never console parity. **Opt-in** below means partial only with the exact export name in `RELIFT_ORBIS_ASSUME`; otherwise the call stops. **Refused** includes named stops and unresolved imports. Tests below are authored runtime fixtures in `tests/test_orbis.c`, not console captures. [Probe sources and gaps](../../../GAPS.md#ps5-audioout2-refusals-and-decoder-jobs) distinguish hardware observations from compatibility layouts.
+
+## Legacy output
+
+[Measured roster](../../../docs/coverage/ps5/audio.tsv), [sources and tests](../../../docs/coverage/ps5/audio-notes.md): firmware 13.60, libSceAudioOut only. Match the current HLE table by NID, including Init and three PS4-only names missing from the roster labels. No coverage credit changed. Unknown NIDs have no PS5 binding; they do not reach a named handler.
+
+NID | Export | Status | Evidence or next measurement
+--- | --- | --- | ---
+`-00OAutAw+c` | `unknown` | refused | Identify import, signature and guarded result.
+`-3HTIXaIx7U` | `unknown` | refused | Identify import, signature and guarded result.
+`08MKi2E-RcE` | `unknown` | refused | Identify import, signature and guarded result.
+`0TfjSulCV2A` | `unknown` | refused | Identify import, signature and guarded result.
+`1YO1ZDQXErs` | `unknown` | refused | Identify import, signature and guarded result.
+`2iP1vI69aLE` | `unknown` | refused | Identify import, signature and guarded result.
+`38tFulGgeWI` | `unknown` | refused | Identify import, signature and guarded result.
+`4055yaUg3EY` | `unknown` | refused | Identify import, signature and guarded result.
+`4UlW3CSuCa4` | `unknown` | refused | Identify import, signature and guarded result.
+`6X6dp+07h4U` | `unknown` | refused | Identify import, signature and guarded result.
+`6pN5vwWUIU0` | `unknown` | refused | Identify import, signature and guarded result.
+`87IcZgIbuxQ` | `unknown` | refused | Identify import, signature and guarded result.
+`8By20nPynEo` | `unknown` | refused | Identify import, signature and guarded result.
+`DsST7TNsyfo` | `unknown` | refused | Identify import, signature and guarded result.
+`G7xphg9tZlg` | `unknown` | refused | Identify import, signature and guarded result.
+`GTP5C2Wvrhs` | `unknown` | refused | Identify import, signature and guarded result.
+`GrQ9s4IrNaQ` | `sceAudioOutGetPortState` | refused | PS4 only. Capture PS5 output mask and route changes.
+`HkXJ7FFaQK8` | `unknown` | refused | Identify import, signature and guarded result.
+`I3Fwcmkg5Po` | `unknown` | refused | Identify import, signature and guarded result.
+`JfEPXVxhFqA` | `sceAudioOutInit` | partial | Once per profile; repeat code secondhand. Capture first/repeat and reset.
+`KI9cl22to7E` | `unknown` | refused | Identify import, signature and guarded result.
+`MGkAS4ncQ90` | `unknown` | refused | Identify import, signature and guarded result.
+`MapHTgeogbk` | `unknown` | refused | Identify import, signature and guarded result.
+`O3FM2WXIJaI` | `unknown` | refused | Identify import, signature and guarded result.
+`PhnNN0UEV6Y` | `unknown` | refused | Identify import, signature and guarded result.
+`Ptlts326pds` | `sceAudioOutGetLastOutputTime` | refused | PS4 only. Measure the clock and drain boundary.
+`QOQtbeDqsT4` | `sceAudioOutOutput` | partial | Authored PCM and drain; measure native blocking and underrun.
+`R5hemoKKID8` | `sceAudioOutGetSystemState` | refused | PS4 only. Guard PS5 record length and reserved bytes.
+`RVWtUgoif5o` | `unknown` | refused | Identify import, signature and guarded result.
+`RqmKxBqB8B4` | `unknown` | refused | Identify import, signature and guarded result.
+`TRbUbU6biKg` | `unknown` | refused | Identify import, signature and guarded result.
+`Tf9-yOJwF-A` | `unknown` | refused | Identify import, signature and guarded result.
+`USQ4wGz2B9M` | `unknown` | refused | Identify import, signature and guarded result.
+`VcE+gXSwFXI` | `unknown` | refused | Identify import, signature and guarded result.
+`W+ZjdeG-NYg` | `unknown` | refused | Identify import, signature and guarded result.
+`WBAO6-n0-4M` | `unknown` | refused | Identify import, signature and guarded result.
+`WOfIge9NmBA` | `unknown` | refused | Identify import, signature and guarded result.
+`WPxhKNBAzis` | `unknown` | refused | Identify import, signature and guarded result.
+`WprqEZQd8e0` | `unknown` | refused | Identify import, signature and guarded result.
+`X7Cfsiujm8Y` | `unknown` | refused | Identify import, signature and guarded result.
+`Xcj8VTtnZw0` | `unknown` | refused | Identify import, signature and guarded result.
+`Y3lXfCFEWFY` | `unknown` | refused | Identify import, signature and guarded result.
+`Y9dp33ukU-8` | `unknown` | refused | Identify import, signature and guarded result.
+`YV+bnMvMfYg` | `unknown` | refused | Identify import, signature and guarded result.
+`YZaq+UKbriQ` | `unknown` | refused | Identify import, signature and guarded result.
+`ZGnhfsIVeTs` | `unknown` | refused | Identify import, signature and guarded result.
+`ZRVeKvNn4VI` | `unknown` | refused | Identify import, signature and guarded result.
+`ae-IVPMSWjU` | `unknown` | refused | Identify import, signature and guarded result.
+`b+uAV89IlxE` | `sceAudioOutSetVolume` | partial | Authored channel gains; measure masks, clipping and ramp.
+`c7mVozxJkPU` | `unknown` | refused | Identify import, signature and guarded result.
+`cJrYXu-MqFk` | `unknown` | refused | Identify import, signature and guarded result.
+`cg84SbpLeac` | `unknown` | refused | Identify import, signature and guarded result.
+`ekNvsT22rsY` | `sceAudioOutOpen` | partial | Selected rates and formats; measure other grains, routing and limits.
+`iMTLCDuquQk` | `unknown` | refused | Identify import, signature and guarded result.
+`jEcHKuQ4k8I` | `unknown` | refused | Identify import, signature and guarded result.
+`ktdp5iauPQc` | `unknown` | refused | Identify import, signature and guarded result.
+`lyHeaetMYXg` | `unknown` | refused | Identify import, signature and guarded result.
+`oPLghhAWgMM` | `unknown` | refused | Identify import, signature and guarded result.
+`oRJZnXxok-M` | `unknown` | refused | Identify import, signature and guarded result.
+`ol4LbeTG8mc` | `unknown` | refused | Identify import, signature and guarded result.
+`pKY2S4K-6Mg` | `unknown` | refused | Identify import, signature and guarded result.
+`pWmS7LajYlo` | `unknown` | refused | Identify import, signature and guarded result.
+`pek-5zY48RE` | `unknown` | refused | Identify import, signature and guarded result.
+`qLpSK75lXI4` | `unknown` | refused | Identify import, signature and guarded result.
+`r+qKw+ueD+Q` | `unknown` | refused | Identify import, signature and guarded result.
+`r1V9IFEE+Ts` | `unknown` | refused | Identify import, signature and guarded result.
+`r5LqvBxfG+0` | `unknown` | refused | Identify import, signature and guarded result.
+`rho9DH-0ehs` | `unknown` | refused | Identify import, signature and guarded result.
+`s1--uE9mBFw` | `sceAudioOutClose` | partial | Queued close waits; measure playback boundary and handle reuse.
+`w3PdaSTSwGE` | `sceAudioOutOutputs` | partial | One PCM descriptor; measure mixed ports, null drains and errors.
+`wVwPU50pS1c` | `sceAudioOutSetMixLevelPadSpk` | refused | Named stop. Need pad gain ABI and physical output.
+`wZakRQsWGos` | `unknown` | refused | Identify import, signature and guarded result.
+`xOZLTgIzN-M` | `unknown` | refused | Identify import, signature and guarded result.
+`xX4RLegarbg` | `unknown` | refused | Identify import, signature and guarded result.
+`xjjhT5uw08o` | `unknown` | refused | Identify import, signature and guarded result.
+`xyT8IUCL3CI` | `unknown` | refused | Identify import, signature and guarded result.
+`y2-hP-KoTMI` | `unknown` | refused | Identify import, signature and guarded result.
+
+## AudioOut2
+
+This and the job tables cover PS5/both entries from `hle_libraries.tsv`, not a complete firmware export census. See `orbis_ps5_audio2_*`, `orbis_ps5_speaker_array_sizes_match_only_six_probed_tuples` and the [local model](../../../GAPS.md#ps5-audioout2-local-main-output). A successful local mix does not identify the console's speaker layout or queue.
+
+Export | Status | Evidence or next measurement
+--- | --- | ---
+`sceAudioOut2Initialize` | partial | First and repeat; verify reset lifetime.
+`sceAudioOut2ContextResetParam` | partial | One default record; guard its extent on other firmware.
+`sceAudioOut2ContextQueryMemory` | partial | Two measured tuples. Other accepted sizes are local; measure alignment and formula.
+`sceAudioOut2ContextCreate` | partial | One measured zero handle; verify work writes, capacity and reuse.
+`sceAudioOut2ContextSetAttributes` | partial, opt-in | Recognizes selected widths; measure effects and validation order.
+`sceAudioOut2ContextAdvance` | partial, opt-in | Drains a local clock; measure blocking and native cursor changes.
+`sceAudioOut2ContextPush` | partial | Empty-request refusal only by default; verify resolved alias, valid descriptors and queue depth. Local mix is opt-in.
+`sceAudioOut2ContextDestroy` | partial, opt-in | Empty context only; measure live-user and pending cases.
+`sceAudioOut2UserCreate` | partial, opt-in | Local identities; verify selectors, object layout and capacity.
+`sceAudioOut2UserDestroy` | partial, opt-in | Local ownership; measure outstanding ports and reuse.
+`sceAudioOut2GetSpeakerArrayMemorySize` | partial | Six observed tuples; probe additional layouts.
+`sceAudioOut2GetSpeakerInfo` | partial, opt-in | Fixed model; capture route-dependent fields and exact write mask.
+`sceAudioOut2SpeakerArrayCreate` | partial | Zero-block refusals; opt-in stereo model needs guarded success and ownership proof.
+`sceAudioOut2SpeakerArrayDestroy` | partial, opt-in | Local handle only; probe invalid and attached arrays.
+`sceAudioOut2Set3DLatency` | partial, opt-in | Selector checks; no proof of latency units or effect.
+`sceAudioOut2PortCreate` | partial, opt-in | Selected descriptors; measure supported formats, object and peripheral routes.
+`sceAudioOut2PortGetState` | partial, opt-in | Model record; guard state before and after push and disconnection.
+`sceAudioOut2PortSetAttributes` | partial, opt-in | Authored sample and gain tests; measure pointer lifetime, projection and channel order.
+`sceAudioOut2PortDestroy` | partial, opt-in | Last-port drain; verify pending buffers, invalid handles and busy precedence.
+
+`orbis_ps5_audioout_host_stalls_and_headless_cadence` exercises blocked write, queue query, unpause and close, plus six 512-frame grains through null output. `orbis_ps5_audio2_blocked_write_releases_the_guest_and_keeps_pcm` checks that a late write retains the original samples while later pushes advance. The 250 ms callback limit is host policy, not a PS5 value. A timed-out stream stays muted; the worker owns its copy and device until the callback returns and close completes. A permanently stuck worker holds one of 32 slots; no unsafe cancellation or reuse. Ordinary null playback keeps 48 kHz timing. Alternate strict profiles still require real output; peripheral discard is not playback. Opening uses the shared core deadline.
+
+## AJM
+
+[Conflicting initialization evidence and Opus sources](../../../GAPS.md#ps5-ajm-batch-initialization). `orbis_ps5_ajm_opus_two_guest_threads_match_reference` compares mono/stereo with libopus, including a short result path and a retry. The model consumes length-prefixed family-zero packets through `rl_opus_*`. Without libopus it stops at instance creation. Codec registration does not prove decoding. There is no PS5 contract here for MP3 reservoir continuity, ATRAC9 initialization/superframes or AAC raw versus ADTS, profile and SBR rate. Capture per-job consumed/written bytes, sample history, PCM and error detail before connecting shared decoders. PS4 ATRAC9 tests do not establish PS5 behavior.
+
+Export | Status | Evidence or next measurement
+--- | --- | ---
+`sceAjmInitialize` | partial | Zero options, four-byte ID; measure nonzero options and failure writes.
+`sceAjmFinalize` | partial, opt-in | Idle context; need live-job behavior and ID reuse.
+`sceAjmModuleRegister` | partial | First codec zero registration; Opus opt-in. Probe duplicate and unsupported codecs.
+`sceAjmModuleUnregister` | refused | Measure idle versus active module and missing registration.
+`sceAjmInstanceCreate` | partial, opt-in | Mono/stereo Opus; measure flag fields, limits and failure writes.
+`sceAjmInstanceDestroy` | partial, opt-in | Idle only; measure queued jobs and stale IDs.
+`sceAjmBatchInitialize` | partial, opt-in | Compatibility record conflicts with reported arena writes; guard both.
+`sceAjmBatchJobInitialize` | partial, opt-in | 12-byte prefix; measure mapping extensions and failed reconfiguration.
+`sceAjmBatchJobClearContext` | partial, opt-in | Authored history reset; measure counters and pending output.
+`sceAjmBatchJobDecode` | partial, opt-in | Multi-packet model; measure final packet truncation and partial output.
+`sceAjmBatchJobDecodeSingle` | partial, opt-in | One packet, 24-byte model result; guard both ends and measure extra input, error and cursor.
+`sceAjmBatchJobDecodeSplit` | partial, opt-in | Bounded spans; measure split cursors, aliases and output edges.
+`sceAjmBatchStart` | partial, opt-in | Executes synchronously; measure publication order, tickets and error record.
+`sceAjmBatchWait` | partial, opt-in | Completed tickets; measure timeouts, repeated waits and diagnostic bytes.
+`sceAjmBatchCancel` | refused | Need PS5 cancel race and post-cancel results.
+`sceAjmBatchJobControl` | refused | Need flag combinations and sideband extent.
+`sceAjmBatchJobRun` | refused | Need command encoding and sideband layout.
+`sceAjmBatchJobRunSplit` | refused | Need scatter/gather lifetime and command encoding.
+`sceAjmBatchJobSetGaplessDecode` | refused | Measure skip and end counters across jobs.
+`sceAjmBatchJobGetResampleInfo` | refused | Guard result and compare actual rates.
+`sceAjmBatchJobSetResampleParameters` | refused | Measure ratio convention and reset.
+`sceAjmBatchJobSetResampleParametersEx` | refused | Measure extended flags and history.
+`sceAjmBatchJobGetStatistics` | refused | Need write mask and per-context counters.
+
+## ACM
+
+`orbis_ps5_acm_create_requires_exact_opt_in_and_writes_four_bytes` and `orbis_ps5_acm_unimplemented_calls_never_report_success` cover identity and refusals, not DSP.
+
+Export | Status | Evidence or next measurement
+--- | --- | ---
+`sceAcmContextCreate` | partial, opt-in | Local ID only; measure native allocation and errors.
+`sceAcmContextDestroy` | refused | Need lifetime and queued-job behavior.
+`sceAcmBatchStartBuffers` | refused | Need serialized buffer format and ticket writes.
+`sceAcmBatchWait` | refused | Need completion, timeout units and error layout.
+`sceAcm_FFT` | refused | Need strides, direction, scale and numerical oracle.
+`sceAcm_ConvReverb_SharedInput` | refused | Need partition, gain, overlap and history traces.
