@@ -363,7 +363,7 @@ fn ngg_loaded_loops_bind_frozen_limits_before_lowering() {
         "NGG loaded loops=2 slots=1 require structured lowering and repeated read proof"
     );
     for (i, word, reason) in [
-        (0, 0xf4080105, "descriptor not loaded from user root"),
+        (0, 0xf4080106, "descriptor not loaded from user root"),
         (1, 0xfa000021, "snapshot offset or controls"),
         (2, 0xbf800000, "descriptor wait unproved"),
         (4, 0x30000000, "snapshot offset or controls"),
@@ -386,6 +386,32 @@ fn ngg_loaded_loops_bind_frozen_limits_before_lowering() {
 }
 
 #[test]
+fn ngg_loop_mixed_roots() {
+    use relift_gpu_amdgpu::{Isa, cfg::Graph};
+    let mut code = [
+        0xf4080104, 0xfa000020, 0xf4080305, 0xfa000020, 0xbf8c0000, 0xf4200402, 0xfa000010,
+        0xf4200446, 0xfa000010, 0xbf8c0000, 0xbe880380, 0xbf0a1108, 0xbf840002, 0x81088108,
+        0xbf82fffc, 0xbe880383, 0xbf0a1008, 0xbf840002, 0x81088108, 0xbf82fffc, 0xbf810000,
+    ];
+    let bind = |words: &[u32], users| {
+        let graph = Graph::decode(Isa::Ps5, words).unwrap();
+        super::loop_work::bind(&graph, users)
+    };
+    let mixed = bind(&code, 6).unwrap();
+    assert_eq!(mixed.appendix_word(3), Ok(0));
+    assert_eq!(mixed.appendix_word(4), Ok(16));
+    assert!(mixed.to_string().contains(".constant_pair = { 0, 2, }"));
+    assert_eq!(mixed.terms, [(1, 0, 4), (0, 3, 4)]);
+    for users in [3, 5, 33] {
+        assert!(bind(&code, users).is_err());
+    }
+    code[0] = 0xf4080105;
+    let shared = bind(&code, 6).unwrap();
+    assert_eq!(shared.slots.len(), 1);
+    assert!(shared.to_string().contains(".constant_pair = { 2, }"));
+}
+
+#[test]
 fn ngg_loop_descriptor_origin() {
     use relift_gpu_amdgpu::{Isa, cfg::Graph};
     let code = [
@@ -400,10 +426,10 @@ fn ngg_loop_descriptor_origin() {
     );
     let graph = Graph::decode(Isa::Ps5, &code).unwrap();
     let work = super::loop_work::bind(&graph, 8).unwrap();
-    assert_eq!(work.slots, [(32, 16), (32, 80)]);
+    assert!(work.to_string().contains("{ 2, 32, 16 }, { 2, 32, 80 }"));
     assert_eq!(work.terms, [(0, 0, 4), (1, 3, 4)]);
     for (n, replacement) in [
-        (0, 0xf40c0005),
+        (0, 0xf40c0006),
         (0, 0xf4080004),
         (1, 0xfa0ffff0),
         (2, 0xbf800000),

@@ -358,6 +358,7 @@ typedef struct rl_orbis_indirect {
  * N vertex/instance selectors and N scalar byte offsets. The shader key retains the declared user count.
  * Version 2: at least six users, with word pair 0 rooting 64-byte constant reads. Kind 0 reads
  * the root directly, kind 1 follows a pointer at root_offset, and kind 2 reads a V# there.
+ * Version 2 loop V# slots may select user words 2:3 via constant_pair instead of 0:1.
  * Version 5: explicit dword counts for two full reads and one kind 3 four-word
  * read through a pointer at root_offset. Each still occupies a 64-byte slot. */
 typedef struct rl_orbis_vertex_tables {
@@ -376,6 +377,7 @@ typedef struct rl_orbis_vertex_tables {
     struct { uint32_t slot, start, body_nodes; } loops[8];
     uint32_t global_index;
     uint32_t global_pointer_offset;
+    uint32_t constant_pair[4];
 } rl_orbis_vertex_tables;
 
 /** @brief One-based sources: 1..32 user SGPRs, 33 onward earlier snapshot words.

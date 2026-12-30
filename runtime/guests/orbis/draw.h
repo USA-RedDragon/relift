@@ -16,7 +16,8 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
                                const uint16_t *indices, uint64_t *address, uint32_t *length);
 
 bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                             const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64]);
+                             const rl_orbis_vertex_tables *table, const uint32_t user[4], unsigned users,
+                             uint32_t values[64]);
 
 bool rl_orbis_pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                           const rl_orbis_graphics *ps, const uint32_t *user, uint32_t flat[128]);

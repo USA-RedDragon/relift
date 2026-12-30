@@ -499,6 +499,51 @@ static bool change_loop_limit_after_read(uint64_t addr, void *dst, size_t bytes)
     return bytes != 64 || rl_orbis_write(addr, (uint32_t[]){ UINT32_MAX }, 4);
 }
 
+TEST(orbis_graphics_ngg_mixed_roots)
+{
+    enum { ROOT = 0x600000, BUF = 0x800000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(BUF, RL_ORBIS_PAGE, rw), 0);
+    CHECK(rl_orbis_write(ROOT + 32, (uint32_t[]){ BUF, 0, 80, 0 }, 16));
+    CHECK(rl_orbis_write(ROOT + 96, (uint32_t[]){ BUF + 64, 0, 80, 0 }, 16));
+    CHECK(rl_orbis_write(BUF + 16, (uint32_t[]){ 1 }, 4));
+    CHECK(rl_orbis_write(BUF + 80, (uint32_t[]){ 7 }, 4));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->ordered_memory = true;
+    p->read = rl_orbis_read;
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .count = 3, .instances = 1, .primitive = RL_ORBIS_PRIM_TRIANGLES };
+    rl_orbis_vertex_tables t = { .version = 2, .constant_count = 2, .constant_pair = { 0, 2 },
+        .constant = { { 2, 32, 16 }, { 2, 32, 16 } }, .loop_nodes = 16, .loop_count = 2,
+        .loops = { { 0, 0, 4 }, { 1, 3, 4 } } };
+    uint32_t user[4] = { ROOT, 0, ROOT + 64, 0 }, values[64];
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, user, 6, values));
+    CHECK_EQ(values[0], 1);
+    CHECK_EQ(values[16], 7);
+    user[2] = ROOT;
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, user, 6, values));
+    CHECK_EQ(values[16], 1);
+    user[2] = ROOT + 64;
+    CHECK(rl_orbis_write(BUF + 80, (uint32_t[]){ UINT32_MAX }, 4));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, user, 6, values));
+    CHECK(strstr(p->error, "exceeds budget"));
+    p->error[0] = 0;
+    CHECK(rl_orbis_write(ROOT + 104, (uint32_t[]){ 79 }, 4));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, user, 6, values));
+    CHECK(strstr(p->error, "constant buffer bounds"));
+    p->error[0] = 0;
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, user, 3, values));
+    CHECK(strstr(p->error, "constant user"));
+    p->error[0] = 0;
+    t.constant_pair[1] = 4;
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, user, 6, values));
+    CHECK(strstr(p->error, "constant user"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_ngg_loop_work)
 {
     enum { ROOT = 0x600000, BUF = 0x800000 };
@@ -519,34 +564,34 @@ TEST(orbis_graphics_ngg_loop_work)
     const uint32_t limits[] = { 0, 3, 4, 50, 65535 };
     for (unsigned i = 0; i < sizeof limits / sizeof *limits; ++i) {
         CHECK(rl_orbis_write(BUF + 16, limits + i, 4));
-        CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+        CHECK(rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
         CHECK_EQ(values[0], limits[i]);
         CHECK(rl_orbis_read(BUF + 16, &changed, 4));
         CHECK_EQ(changed, UINT32_MAX);
     }
     p->read = rl_orbis_read;
     CHECK(rl_orbis_write(BUF + 16, (uint32_t[]){ 65536 }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG loop draw work exceeds budget"));
     p->error[0] = 0;
     CHECK(rl_orbis_write(BUF + 16, (uint32_t[]){ 65535 }, 4));
     d.count = 6;
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "exceeds budget"));
     p->error[0] = 0;
     d.count = 3;
     d.instances = 2;
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "exceeds budget"));
     p->error[0] = 0;
     d.instances = 1;
     t.loop_count = 2;
     t.loops[1] = t.loops[0];
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "exceeds budget"));
     p->error[0] = 0;
     t.loops[1].slot = 1;
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG loop full snapshot slot missing"));
     p->error[0] = 0;
     t.loop_count = 1;
@@ -555,7 +600,7 @@ TEST(orbis_graphics_ngg_loop_work)
     t.constant[1] = t.constant[0];
     t.constant[1].offset = 0;
     CHECK(rl_orbis_write(BUF, (uint32_t[]){ 65536 }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "exceeds budget"));
     CHECK_EQ(values[16], 65536);
     p->error[0] = 0;
@@ -563,17 +608,17 @@ TEST(orbis_graphics_ngg_loop_work)
     t.constant_count = 1;
     d.instances = UINT32_MAX;
     d.count = UINT32_MAX;
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG loop draw work overflow"));
     p->error[0] = 0;
     d.count = 3;
     CHECK(rl_orbis_write(BUF + 16, (uint32_t[]){ UINT32_MAX }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG loop draw work overflow"));
     p->error[0] = 0;
     d.instances = 1;
     CHECK(rl_orbis_write(ROOT + 32, (uint32_t[]){ BUF + RL_ORBIS_PAGE }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG loop limit requires one readable block"));
     p->error[0] = 0;
     t = (rl_orbis_vertex_tables){ .version = 2, .constant_count = 2,
@@ -582,15 +627,15 @@ TEST(orbis_graphics_ngg_loop_work)
     CHECK(rl_orbis_write(ROOT + 32, (uint32_t[]){ BUF, 0, 144, 0 }, 16));
     CHECK(rl_orbis_write(BUF + 16, (uint32_t[]){ 1 }, 4));
     CHECK(rl_orbis_write(BUF + 80, (uint32_t[]){ 65533 }, 4));
-    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK_EQ(values[0], 1);
     CHECK_EQ(values[16], 65533);
     CHECK(rl_orbis_write(BUF + 80, (uint32_t[]){ 65534 }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG loop draw work exceeds budget"));
     p->error[0] = 0;
     CHECK(rl_orbis_write(ROOT + 40, (uint32_t[]){ 143 }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, values));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, values));
     CHECK(strstr(p->error, "NGG constant buffer bounds"));
     rl_orbis_pm4_free(p);
 }
@@ -618,32 +663,32 @@ TEST(orbis_graphics_matrix_constants)
     CHECK(rl_orbis_write(ROOT + 128, expected + 32, 64));
     CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ PTR, 0 }, 8));
     CHECK(rl_orbis_write(ROOT, (uint32_t[]){ BUF, 0x10000, 76, UINT32_MAX }, 16));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
     CHECK(strstr(p->error, "NGG constant metadata or memory order"));
     p->ordered_memory = true;
     p->error[0] = 0;
-    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
     CHECK_EQ(memcmp(expected, output, sizeof expected), 0);
     CHECK_EQ(output[48], 0);
     for (unsigned bit = 30; bit <= 31; bit++) {
         CHECK(rl_orbis_write(ROOT + 4, (uint32_t[]){ 0x10000 | (1u << bit) }, 4));
-        CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+        CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
         CHECK(strstr(p->error, "NGG constant buffer bounds, stride or alignment"));
         p->error[0] = 0;
     }
     CHECK(rl_orbis_write(ROOT + 4, (uint32_t[]){ 0x10000 }, 4));
     CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 75 }, 4));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
     CHECK(strstr(p->error, "NGG constant buffer bounds"));
     CHECK(rl_orbis_write(ROOT + 8, (uint32_t[]){ 76 }, 4));
     p->error[0] = 0;
     CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ PTR + RL_ORBIS_PAGE - 356, 0 }, 8));
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
     CHECK(strstr(p->error, "NGG constant values requires one readable block"));
     CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ PTR, 0 }, 8));
     p->error[0] = 0;
     d.color[0].image = (rl_orbis_attachment){ .address = BUF + 72, .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
     CHECK(strstr(p->error, "NGG constant values overlaps color"));
     rl_orbis_pm4_free(p);
 }
@@ -671,7 +716,7 @@ TEST(orbis_graphics_strip_constant_width)
     CHECK(rl_orbis_write(ROOT + 128, expected, 128));
     CHECK(rl_orbis_write(END - 16, expected + 32, 16));
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
-    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
     CHECK(strstr(p->error, "AgcFilledNgg"));
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcFilledNgg", 1), 0);
     const unsigned offsets[][2] = { { 20, 12 }, { 72, 124 } };
@@ -681,7 +726,7 @@ TEST(orbis_graphics_strip_constant_width)
         t.constant[2].offset = offsets[i][1];
         CHECK(rl_orbis_write(ROOT + offsets[i][0], (uint32_t[]){ END - 16 - offsets[i][1], 0 }, 8));
         memset(output, 0xff, sizeof output);
-        CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+        CHECK(rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
         CHECK_EQ(memcmp(expected, output, sizeof expected), 0);
         CHECK_EQ(output[48], UINT32_MAX);
     }
@@ -701,7 +746,7 @@ TEST(orbis_graphics_strip_constant_width)
         p->error[0] = 0;
         uint32_t saved = *bad[i].field;
         *bad[i].field = bad[i].value;
-        CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+        CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, (uint32_t[4]){ ROOT }, 6, output));
         CHECK(strstr(p->error, bad[i].stop));
         *bad[i].field = saved;
     }

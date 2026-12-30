@@ -134,6 +134,28 @@ fn ngg_loaded_loops_reject_bypasses_and_clobbers() {
 }
 
 #[test]
+fn ngg_loaded_loops_second_root_requires_both_entry_words() {
+    use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
+    let mut code = CODE.to_vec();
+    code.splice(
+        0..0,
+        [0xbf8a0000, 0xbf0d0c08, 0xf4080105, 0xfa000020, 0xbf8c0000],
+    );
+    assert!(snapshot_sources(&graph(&code), 10).is_ok());
+    assert!(snapshot_sources(&graph(&code), 8).is_err());
+    for mov in [0xbe8a0380, 0xbe8b0380] {
+        let mut bad = code.clone();
+        bad.splice(0..0, [0xbf850001, mov]);
+        assert!(snapshot_sources(&graph(&bad), 10).is_err());
+    }
+    code.swap(1, 4);
+    assert_eq!(
+        snapshot_sources(&graph(&code), 10).unwrap_err(),
+        "descriptor wait unproved"
+    );
+}
+
+#[test]
 fn ngg_loaded_loops_cross_prior_loop_only_with_frozen_descriptor() {
     use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
     let mut code = CODE.to_vec();

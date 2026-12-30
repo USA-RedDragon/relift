@@ -2206,13 +2206,16 @@ static bool loop_work(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
  * cache-bank and address swizzle, respectively (table 37); this path rejects both.
  */
 bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                             const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64])
+                             const rl_orbis_vertex_tables *table, const uint32_t user[4], unsigned users,
+                             uint32_t values[64])
 {
     bool indexed_matrix = table->version == 4;
     bool strip = table->version == 5;
     if (!p->ordered_memory || !p->read || (table->version != 2 && !indexed_matrix && !strip) ||
         !table->constant_count || table->constant_count > 4)
         return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
+    if (!user || users > 32 || users < (indexed_matrix ? 8u : 6u))
+        return rl_orbis_pm4_fail(p, k, "NGG constant user count");
     if (strip && !strip_constants(p, k, d, table))
         return false;
     if (indexed_matrix && !indexed_constants_valid(table))
@@ -2221,6 +2224,12 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         const bool narrow_matrix = indexed_matrix && indexed_constant_words(table, i) == 8;
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
+        uint32_t pair = table->constant_pair[i];
+        if (pair && (pair != 2 || table->version != 2 || !table->loop_count || kind != 2))
+            return rl_orbis_pm4_fail(p, k, "NGG constant user pair");
+        if (indexed_matrix)
+            pair = 2;
+        uint64_t root = (uint64_t)user[pair + 1] << 32 | user[pair];
         uint64_t base = root;
         unsigned length = strip ? 4 * table->constant_words[i] : narrow_matrix ? 32 : 64;
         if (kind == 1 || kind == 2 || (strip && kind == 3)) {
@@ -3776,10 +3785,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             if (!table_index_snapshot(p, k, d, table->version == 4, &indices))
                 return false;
         }
-        unsigned constant_pair = table && table->version == 4 ? 2 : 0;
-        uint64_t root = (uint64_t)abi[0][constant_pair + 1] << 32 | abi[0][constant_pair];
+        uint32_t constant_user[4];
+        memcpy(constant_user, abi[0], sizeof constant_user);
         if (draw_window(p, k, d, pair->vertex, abi[0], &raw_bytes, indexed_tables ? &indices : NULL, &global) && table &&
-            table->constant_count && rl_orbis_draw_constants(p, k, d, table, root, constant_values)) {
+            table->constant_count && rl_orbis_draw_constants(p, k, d, table, constant_user, pair->vertex->user_sgprs,
+                                                        constant_values)) {
             uint64_t base = (uint64_t)abi[0][35] << 32 | abi[0][34];
             uint64_t appendix = base + raw_bytes;
             constant_bytes = 64 * table->constant_count;

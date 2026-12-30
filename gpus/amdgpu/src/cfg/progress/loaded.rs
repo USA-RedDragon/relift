@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 mod partition;
 mod snapshot;
-pub use snapshot::snapshot_sources;
+pub use snapshot::{Snapshot, snapshot_roots, snapshot_sources};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Loop {

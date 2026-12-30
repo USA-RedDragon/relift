@@ -9,6 +9,12 @@ fn offset(i: &Inst) -> Result<u32, &'static str> {
     Ok(value)
 }
 
+#[derive(Debug)]
+pub struct Snapshot {
+    pub root: u8,
+    pub load: Constant,
+}
+
 struct Prefix<'a> {
     graph: &'a Graph,
     pred: Vec<Vec<usize>>,
@@ -37,7 +43,7 @@ impl Prefix<'_> {
         Ok(())
     }
 
-    fn descriptor(&self, load: usize, root: u8) -> Result<Constant, &'static str> {
+    fn descriptor(&self, load: usize, roots: &[u8]) -> Result<Snapshot, &'static str> {
         let stop = "descriptor not loaded from user root";
         let i = &self.graph.nodes[load].inst;
         let base = 2 * i.field("SBASE").ok_or(stop)?;
@@ -74,7 +80,6 @@ impl Prefix<'_> {
                     || dst + words > 106
                     || base < dst
                     || base + 4 > dst + words
-                    || def.field("SBASE") != Some(u32::from(root / 2))
                     || descriptor.replace(n).is_some_and(|other| other != n)
                 {
                     return Err(stop);
@@ -86,6 +91,10 @@ impl Prefix<'_> {
         }
         let node = descriptor.ok_or(stop)?;
         let def = &self.graph.nodes[node].inst;
+        let root = u8::try_from(2 * def.field("SBASE").ok_or(stop)?).map_err(|_| stop)?;
+        if !roots.contains(&root) {
+            return Err(stop);
+        }
         let byte = offset(def)? + (base - def.field("SDATA").ok_or(stop)?) * 4;
         if byte >= 1 << 20 {
             return Err("snapshot descriptor offset");
@@ -102,11 +111,14 @@ impl Prefix<'_> {
                 todo.extend_from_slice(&self.pred[n]);
             }
         }
-        Ok(Constant {
-            at: load,
-            source: ConstantSource::Buffer(byte),
-            offset: offset(i)?,
-            words: 1,
+        Ok(Snapshot {
+            root,
+            load: Constant {
+                at: load,
+                source: ConstantSource::Buffer(byte),
+                offset: offset(i)?,
+                words: 1,
+            },
         })
     }
 }
@@ -114,14 +126,29 @@ impl Prefix<'_> {
 /// Trace each load through prior loops to a waited descriptor, never cutting a cyclic
 /// predecessor path to infer an entry value. The root is an entry SGPR pair.
 pub fn snapshot_sources(graph: &Graph, root: u8) -> Result<(Plan, Vec<Constant>), &'static str> {
+    let (plan, sources) = snapshot_roots(graph, &[root])?;
+    Ok((plan, sources.into_iter().map(|s| s.load).collect()))
+}
+
+/// Each snapshot retains its own entry SGPR pair, even at identical byte offsets.
+pub fn snapshot_roots(graph: &Graph, roots: &[u8]) -> Result<(Plan, Vec<Snapshot>), &'static str> {
     let plan = structure(graph)?;
-    if root > 104 || !root.is_multiple_of(2) {
+    if roots.is_empty()
+        || roots
+            .iter()
+            .any(|&root| root > 104 || !root.is_multiple_of(2))
+    {
         return Err("snapshot root pair");
     }
     let mut pred = vec![Vec::new(); graph.nodes.len()];
     let mut writes = Vec::with_capacity(graph.nodes.len());
     for (n, node) in graph.nodes.iter().enumerate() {
-        writes.push(effects(&node.inst, WaveSize::Wave64).0);
+        let i = &node.inst;
+        let mask = match (i.isa, i.name()) {
+            (crate::Isa::Ps5, "S_BARRIER" | "S_BITCMP1_B32") => 0,
+            _ => effects(i, WaveSize::Wave64).0,
+        };
+        writes.push(mask);
         for to in node.flow.successors() {
             pred[to].push(n);
         }
@@ -134,7 +161,7 @@ pub fn snapshot_sources(graph: &Graph, root: u8) -> Result<(Plan, Vec<Constant>)
     let mut sources = BTreeMap::new();
     for region in plan.loops().values() {
         if let std::collections::btree_map::Entry::Vacant(entry) = sources.entry(region.load) {
-            entry.insert(prefix.descriptor(region.load, root)?);
+            entry.insert(prefix.descriptor(region.load, roots)?);
         }
     }
     Ok((plan, sources.into_values().collect()))

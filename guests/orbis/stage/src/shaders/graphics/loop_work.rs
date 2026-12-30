@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, fmt};
 
 pub(super) struct Work {
     nodes: u32,
-    pub(super) slots: Vec<(u32, u32)>,
+    pub(super) slots: Vec<(u8, u32, u32)>,
     pub(super) terms: Vec<(u32, u32, u32)>,
     words: BTreeMap<usize, u32>,
 }
@@ -19,8 +19,14 @@ impl Work {
 impl fmt::Display for Work {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, ".constant_count = {}, .constant = {{", self.slots.len())?;
-        for (root, offset) in &self.slots {
+        for (_, root, offset) in &self.slots {
             write!(f, " {{ 2, {root}, {offset} }},")?;
+        }
+        if self.slots.iter().any(|s| s.0 != 0) {
+            f.write_str(" }, .constant_pair = {")?;
+            for (pair, _, _) in &self.slots {
+                write!(f, " {pair},")?;
+            }
         }
         write!(
             f,
@@ -36,7 +42,7 @@ impl fmt::Display for Work {
 }
 
 pub(super) fn bind(graph: &Graph, users: u32) -> Result<Work, &'static str> {
-    let (plan, sources) = loaded::snapshot_sources(graph, 8)?;
+    let (plan, sources) = loaded::snapshot_roots(graph, &[8, 10])?;
     if !plan.partitions().is_empty() {
         return Err("saved EXEC partitions require lane and repeated read proof");
     }
@@ -52,11 +58,12 @@ pub(super) fn bind(graph: &Graph, users: u32) -> Result<Work, &'static str> {
         terms: Vec::new(),
         words: BTreeMap::new(),
     };
-    for source in sources {
+    for snapshot in sources {
+        let source = snapshot.load;
         let ConstantSource::Buffer(root) = source.source else {
             return Err("snapshot requires buffer descriptor");
         };
-        let key = (root, source.offset);
+        let key = (snapshot.root - 8, root, source.offset);
         let slot = match work.slots.iter().position(|&s| s == key) {
             Some(slot) => slot,
             None if work.slots.len() < 4 => {
