@@ -186,7 +186,7 @@ pub(super) fn prove(
                 descriptors.load(*load);
             }
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => (),
-            _ if !plan.loops.is_empty() && matches!(node.flow, Flow::Branch { .. } | Flow::Jump(_)) => (),
+            _ if !plan.loops.is_empty() && matches!(node.flow, Flow::Branch { .. } | Flow::Jump(_)) => {}
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let Flow::Branch { taken, .. } = node.flow else {
                     return Err(stop("image branch encoding"));
