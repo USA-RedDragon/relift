@@ -6,6 +6,7 @@ use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 use crate::lower::SampledInputs;
 
 mod coverage;
+mod dpp;
 mod exports;
 mod predicates;
 mod words;
@@ -355,7 +356,13 @@ fn lower_with_slots(
         t.graphics_inputs(options)?;
     }
     t.point = false;
-    if coverage.as_ref().is_some_and(|c| c.data.iter().flatten().any(|step| step.quad())) {
+    let quad_lane = if sampled && graph.nodes.iter().any(|node| dpp::present(&node.inst)) {
+        t.quad = true;
+        Some(t.check_quad_layout(true, false))
+    } else {
+        None
+    };
+    if quad_lane.is_none() && coverage.as_ref().is_some_and(|c| c.data.iter().flatten().any(|step| step.quad())) {
         if options.ps_input_addr != 2 {
             return Err(stop("quad mask requires center inputs"));
         }
@@ -380,6 +387,7 @@ fn lower_with_slots(
         snapshot: slots.map(|slots| (t.pixel_snapshot_data(), slots)),
         samplers: bindings.bind(&mut t, &graph)?,
         coverage,
+        quad_lane,
     };
     schedule.scope(&mut t, &plan.root, None)?;
     t.m.emit_void(op::FUNCTION_END, &[]);
@@ -395,6 +403,7 @@ struct Schedule<'a> {
     snapshot: Option<(u32, Vec<Option<u32>>)>,
     samplers: Vec<Option<u32>>,
     coverage: Option<coverage::Coverage<'a>>,
+    quad_lane: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -426,6 +435,11 @@ impl Schedule<'_> {
                         if matches!(node.flow, Flow::Next(_)) {
                             if let Some(proof) = &self.coverage {
                                 match node.inst.name() {
+                                    _ if dpp::present(&node.inst) => {
+                                        let lane = self.quad_lane.ok_or_else(|| stop("DPP missing layout"))?;
+                                        dpp::emit(t, &node.inst, proof.width, lane)?;
+                                        continue;
+                                    }
                                     _ if proof.restores_projection(n) => {
                                         let one = t.cu(1);
                                         t.set_sreg(126, one);

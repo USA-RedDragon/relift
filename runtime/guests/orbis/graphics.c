@@ -1025,7 +1025,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
         if (retire)
             flags |= RL_ORBIS_PS_DISCARD;
-        if (images && record && ps->ps_input_addr == 2)
+        if (images && record && rl_orbis_sampled_inputs(ps->ps_input_addr))
             flags |= ps->requirements & RL_ORBIS_PS_QUAD_CONTROL;
         uint32_t expected = unlinked ? requirements & ~RL_ORBIS_PS_NO_LIVE_INPUTS : requirements;
         if (ps->requirements != (expected | flags))

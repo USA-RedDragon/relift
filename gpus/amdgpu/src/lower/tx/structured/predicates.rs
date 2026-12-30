@@ -23,6 +23,9 @@ fn checked_mask(width: MaskWidth, d: u32) -> Res<u32> {
 }
 
 pub(super) fn decode(i: &Inst, width: MaskWidth) -> Res<Option<Effect>> {
+    if super::dpp::present(i) {
+        return super::dpp::effect(i, width).map(Some);
+    }
     let name = i.name();
     let select = name == "V_CNDMASK_B32";
     let exec = name.starts_with("V_CMPX_");

@@ -1,5 +1,7 @@
 use super::{catalog_inputs, images::CENTER};
 
+mod dpp;
+
 fn sample(words: &[u32], wide: bool) -> Result<(u32, Vec<u32>), String> {
     let mut code = CENTER.to_vec();
     if !wide {

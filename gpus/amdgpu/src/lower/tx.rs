@@ -134,6 +134,7 @@ pub(super) struct Tx {
     pub valid: Option<u32>,
     pub barycentric: bool,
     pub(super) quad: bool,
+    frag_coord: Option<u32>,
     pub(super) discard: bool,
     pub flat_param0: bool,
     pub flat_params: u32,
@@ -265,6 +266,7 @@ impl Tx {
             valid: None,
             barycentric: false,
             quad: false,
+            frag_coord: None,
             discard: false,
             flat_param0: o.flat_param0,
             flat_params: 0,
@@ -302,8 +304,15 @@ impl Tx {
 
     /// A global variable of `ty` in `class` the entry point lists.
     pub fn io_var(&mut self, class: u32, ty: u32, loc: Option<u32>, builtin: Option<u32>) -> u32 {
+        let frag_coord = class == STORAGE_INPUT && builtin == Some(15);
+        if frag_coord && let Some(var) = self.frag_coord {
+            return var;
+        }
         let pt = self.m.t_ptr(class, ty);
         let v = self.m.global(pt, class);
+        if frag_coord {
+            self.frag_coord = Some(v);
+        }
         if let Some(l) = loc {
             self.m.deco(v, DECO_LOCATION, &[l]);
         }

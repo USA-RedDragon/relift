@@ -88,6 +88,13 @@ impl<'g> Coverage<'g> {
             let src = i.field("SSRC0");
             let dst = i.field("SDST");
             let whole = expanded.is_some() && restored.is_none();
+            if super::dpp::present(i) {
+                if !whole || terminal || control.masked[k] || super::loop_regions::includes(retirement, k) {
+                    return Err(stop("DPP requires full WQM"));
+                }
+                super::dpp::effect(i, width)?;
+                continue;
+            }
             if super::loop_regions::includes(retirement, k) {
                 if restored.is_none() || reduction.is_some() || terminal {
                     return Err(stop("image loop retirement needs exact coverage"));
@@ -169,7 +176,7 @@ impl<'g> Coverage<'g> {
                 n if whole && !terminal && super::image_forms::sampled(n) => (),
                 "S_NOP" | "S_INST_PREFETCH" | "S_WAITCNT" => (),
                 _ if name.starts_with("V_") && !name.starts_with("V_CMPX")
-                    && !name.contains("LANE") && !i.encoding().name.contains("DPP")
+                    && !name.contains("LANE")
                     || !terminal && i.encoding().name == "ENC_SMEM" && name.contains("LOAD")
                     || name == "S_MOV_B32" || super::scalar::decode(i).is_some() =>
                 {

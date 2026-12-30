@@ -168,7 +168,8 @@ impl Catalog {
         let link = if declared == 0 { 0 } else { 256 | (declared << 19) | params };
         let requirements = (1 << 31) | (1 << 30) | link | 8192 | 1024 | 16 | 2;
         let requirements = requirements | if colour > 15 { 512 } else { 0 };
-        let quad = relift_gpu_amdgpu::lower::pixel_mask_flow(&program, wide)
+        let quad = program.iter().any(|i| i.encoding().name.contains("DPP"))
+            || relift_gpu_amdgpu::lower::pixel_mask_flow(&program, wide)
             .iter().flatten().any(|step| step.quad());
         let requirements = requirements | if quad { 2048 } else { 0 };
         let (mode, clamp) = pixel_key(mode, requirements);
