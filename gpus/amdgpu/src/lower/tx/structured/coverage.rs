@@ -38,10 +38,15 @@ pub(super) struct Coverage<'g> {
     save: usize,
     restrict: Option<usize>,
     cohorts: Option<Cohorts>,
+    pub(super) checked_vote: Option<usize>,
 }
 
 impl<'g> Coverage<'g> {
     pub(super) fn prove(graph: &'g Graph, wave: WaveSize) -> Res<Self> {
+        Self::checked(graph, wave, None)
+    }
+
+    pub(super) fn checked(graph: &'g Graph, wave: WaveSize, exit: Option<usize>) -> Res<Self> {
         let width = MaskWidth::new(wave);
         let mut save = None;
         let mut restrict = None;
@@ -138,6 +143,13 @@ impl<'g> Coverage<'g> {
             }
             match graph.nodes[k].flow {
                 Flow::Next(n) if n == k + 1 => (),
+                Flow::Branch { taken, .. } if exit == Some(k) => {
+                    if Some(taken) != null || restored != k.checked_sub(1) || reduction.is_some() {
+                        return Err(stop("checked image null requires exact restore"));
+                    }
+                    terminal = true;
+                    continue;
+                }
                 Flow::Branch { taken, fallthrough }
                     if name == "S_CBRANCH_SCC0"
                         && Some(taken) == null
@@ -276,6 +288,7 @@ impl<'g> Coverage<'g> {
             save: save.ok_or_else(|| stop("coverage missing EXEC save"))?,
             restrict,
             cohorts: None,
+            checked_vote: exit.filter(|&k| p[k].name().starts_with("S_CBRANCH_VCC")),
         })
     }
 

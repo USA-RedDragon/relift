@@ -21,8 +21,15 @@ impl Recipe<'_> {
         options: &Options,
         wave: WaveSize,
     ) -> Res<(coverage::Coverage<'g>, Bindings)> {
-        let proof = coverage::Coverage::prove(graph, wave)
-            .or_else(|_| coverage::Coverage::cohorts(graph, wave))?;
+        let proof = if let Some(exit) = null_exit(graph)? {
+            readcheck::export::prove(graph, options.color_format)?;
+            coverage::Coverage::checked(graph, wave, Some(exit))?
+        } else {
+            let proof = coverage::Coverage::prove(graph, wave)
+                .or_else(|_| coverage::Coverage::cohorts(graph, wave))?;
+            exports::prove(graph, options.color_format)?;
+            proof
+        };
         if proof.discards()
             || proof.retirement.is_some()
             || proof.control.masked.contains(&true)
@@ -30,7 +37,6 @@ impl Recipe<'_> {
         {
             return Err(stop("checked image requires uniform scalar participation"));
         }
-        exports::prove(graph, options.color_format)?;
         let bindings = images::prove(
             graph,
             plan,
@@ -89,6 +95,40 @@ pub fn lower_pixel_checked_images(
     Ok((module, recipe.proof.sites))
 }
 
+/// A single forward edge to a sole null after the color path. No other edge
+/// can bypass the comparison or exact restore. A VCC vote must refer to the
+/// immediately preceding WQM comparison, not an older mask or an inactive arm.
+fn null_exit(graph: &Graph) -> Res<Option<usize>> {
+    let nodes = &graph.nodes;
+    let Some(null) = nodes
+        .iter()
+        .position(|n| n.inst.name() == "EXP" && n.inst.field("TGT") == Some(9))
+    else {
+        return Ok(None);
+    };
+    let reject = || stop("checked image null export needs uniform terminal branch");
+    let mut branches = nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_)));
+    let (k, branch) = branches.next().ok_or_else(reject)?;
+    if branches.next().is_some()
+        || null + 2 != nodes.len()
+        || k < 2
+        || k + 1 >= null
+        || !matches!(branch.flow, Flow::Branch { taken, fallthrough }
+            if taken == null && fallthrough == k + 1)
+    {
+        return Err(reject());
+    }
+    match branch.inst.name() {
+        "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => (),
+        "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ" if nodes[k - 2].inst.name().starts_with("V_CMP_") => {}
+        _ => return Err(reject()),
+    }
+    Ok(Some(k))
+}
+
 fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
     let wave = if options.wave64 {
         WaveSize::Wave64
@@ -112,9 +152,6 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
         let i = &node.inst;
         let name = i.name();
         prefix &= matches!(node.flow, Flow::Next(_));
-        if name == "EXP" && i.field("TGT") == Some(9) {
-            return Err(stop("checked image null export"));
-        }
         if image_forms::sampled(name) {
             prefix = false;
             let z = i.raw[1];

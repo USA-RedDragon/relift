@@ -811,7 +811,11 @@ fn prove_inner(
             }
             state.scc &= !step.changes_scc;
         } else {
-            if checked {
+            if checked
+                || coverage
+                    .and_then(|c| c.checked_vote)
+                    .is_some_and(|k| n == k || n + 2 == k)
+            {
                 state.checked_step(graph, n, options)?;
             } else {
                 state.step(

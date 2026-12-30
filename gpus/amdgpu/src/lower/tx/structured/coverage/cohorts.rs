@@ -177,6 +177,7 @@ impl<'g> Coverage<'g> {
             save: first,
             restrict: None,
             cohorts: Some(Cohorts { whole, projected }),
+            checked_vote: None,
         })
     }
 }

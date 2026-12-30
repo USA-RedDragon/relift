@@ -58,7 +58,7 @@ struct Path {
     done: bool,
 }
 
-pub(super) fn prove(graph: &Graph, format: u32) -> Res<()> {
+pub(in super::super) fn prove(graph: &Graph, format: u32) -> Res<()> {
     let nodes = &graph.nodes;
     let mut incoming = vec![None; nodes.len()];
     incoming[0] = Some(Path::default());

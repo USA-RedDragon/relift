@@ -290,6 +290,8 @@ pub(super) fn prove(
                     .ok_or_else(|| stop("image descriptor alternative"))?;
                 std::mem::swap(prior, &mut descriptors);
             }
+            _ if coverage.checked_vote == Some(site) => (),
+            "EXP" if matches!(sources, Sources::Checked { .. }) && i.field("TGT") == Some(9) => (),
             "EXP" => coverage.commit(site)?,
             n if super::image_forms::sampled(n) => {
                 let image = (z >> 16 & 31) * 4;

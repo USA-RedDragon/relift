@@ -524,6 +524,13 @@ impl Schedule<'_> {
                     for &n in nodes {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
+                            if self.checked.is_some()
+                                && node.inst.name() == "EXP"
+                                && node.inst.field("TGT") == Some(9)
+                            {
+                                readcheck::export::retire(t);
+                                continue;
+                            }
                             if let Some(proof) = &self.coverage {
                                 match node.inst.name() {
                                     _ if dpp::present(&node.inst) => {
@@ -571,13 +578,6 @@ impl Schedule<'_> {
                                 }
                             }
                             if self.peer_free && readcheck::coverage::project(t, &node.inst) {
-                                continue;
-                            }
-                            if self.peer_free
-                                && node.inst.name() == "EXP"
-                                && node.inst.field("TGT") == Some(9)
-                            {
-                                readcheck::export::retire(t);
                                 continue;
                             }
                             if let Some(view) = &self.checked
