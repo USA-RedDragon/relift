@@ -8,7 +8,7 @@ mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
 pub use structured::{
-    CheckedBuffer, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
+    CheckedBuffer, CheckedRead, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
     lower_pixel_checked_images,
 };
 pub use structured::{

@@ -22,13 +22,13 @@ impl CheckedSite {
     /// faults override all slots. Validate against the preceding view before
     /// refilling all misses together. Retain every answer until epoch change.
     pub fn lower_batch_v2(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<Self>)> {
-        let (module, sites, _) = build(words, options, false, true)?;
+        let (module, sites, _) = build(words, options, false, true, None)?;
         Ok((module, sites))
     }
 }
 
-/// Only adjacent loads, already proved to use an immutable root and
-/// immediate offsets. No interior entry may bypass the all-hit guard.
+/// Only adjacent loads with no dependencies within the run. No interior
+/// entry may bypass the all-hit guard.
 /// Each successful refill resolves at least one whole run for this epoch.
 pub(super) fn runs(graph: &Graph, proof: &Proof) -> Res<Vec<u32>> {
     let mut incoming = vec![0usize; graph.nodes.len()];
@@ -45,6 +45,12 @@ pub(super) fn runs(graph: &Graph, proof: &Proof) -> Res<Vec<u32>> {
             || incoming[n] != 1
             || proof.reads[n - 1].is_none()
             || graph.nodes[n - 1].flow != Flow::Next(n)
+            || proof.recipes.get(site as usize).is_some_and(|read| {
+                [read.source, read.delta]
+                    .into_iter()
+                    .flatten()
+                    .any(|(p, _)| p as usize > head)
+            })
         {
             head = site as usize;
         }

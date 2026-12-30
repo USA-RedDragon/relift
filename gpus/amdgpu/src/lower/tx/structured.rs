@@ -19,7 +19,9 @@ mod images;
 mod loop_regions;
 mod predicates;
 mod readcheck;
-pub use readcheck::{CheckedBuffer, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers};
+pub use readcheck::{
+    CheckedBuffer, CheckedRead, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
+};
 mod scalar;
 mod words;
 pub use images::pixel_empty_exec_alu;

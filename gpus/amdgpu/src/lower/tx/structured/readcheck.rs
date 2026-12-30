@@ -9,11 +9,14 @@ pub(super) mod buffers;
 pub use buffers::CheckedBuffer;
 pub(super) mod coverage;
 pub(super) mod export;
+pub(super) mod roots;
+pub use roots::CheckedRead;
 pub(super) mod scalar;
 pub(super) mod spill;
 
-/// In program order, not visit order. Root names the low USER_SGPR of
-/// the sole immutable, aligned, 48-bit pointer. Offset is in bytes.
+/// In program order, not visit order. Root names the low register of the
+/// pointer at issue. Without a CheckedRead recipe it must be an immutable
+/// launch pair. Offset is the immediate byte displacement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckedSite {
     pub root: u32,
@@ -27,6 +30,7 @@ impl CheckedSite {
 }
 
 pub(super) struct Proof {
+    pub(super) recipes: Vec<CheckedRead>,
     pub(super) buffers: Vec<CheckedBuffer>,
     pub(super) sites: Vec<CheckedSite>,
     pub(super) reads: Vec<Option<(u32, u32)>>,
@@ -56,7 +60,7 @@ pub(super) struct Proof {
 /// A terminal null writes nothing. A later miss kills this invocation,
 /// including any earlier stores to its fragment outputs.
 pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
-    let (module, sites, _) = build(words, options, false, false)?;
+    let (module, sites, _) = build(words, options, false, false, None)?;
     Ok((module, sites))
 }
 
@@ -65,10 +69,16 @@ type Buffered = (Vec<u32>, Vec<CheckedSite>, Vec<CheckedBuffer>);
 /// Same private-attempt contract as lower_pixel_checked, plus a validated,
 /// immutable binding 134 for the entire draw. See CheckedBuffer.
 pub fn lower_pixel_checked_buffers(words: &[u32], options: &Options) -> Res<Buffered> {
-    build(words, options, true, false)
+    build(words, options, true, false, None)
 }
 
-fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<Buffered> {
+fn build(
+    words: &[u32],
+    options: &Options,
+    directory: bool,
+    batch: bool,
+    recipes: Option<&mut Vec<CheckedRead>>,
+) -> Res<Buffered> {
     let (body, cutoff) = export::split(words, options).map_or((words, None), |(p, k)| (p, Some(k)));
     let decode = |code: &[u32]| Graph::decode(Isa::Ps5, code).map_err(|_| stop("checked control"));
     let mut graph = decode(body)?;
@@ -91,6 +101,7 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
     coverage::screen(&graph)?;
     export::prove(&graph, options.color_format)?;
     let mut proof = Proof {
+        recipes: Vec::new(),
         buffers: Vec::new(),
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
@@ -164,10 +175,16 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
             }
             continue;
         }
-        let (dst, site) = pointer(i)?;
+        let (dst, site) = if recipes.is_some() {
+            roots::decode(i)?
+        } else {
+            pointer(i)?
+        };
         let base = site.root;
         let words = site.words;
-        if base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base) {
+        if recipes.is_none()
+            && (base + 2 > options.user_sgprs || root.replace(base).is_some_and(|r| r != base))
+        {
             return Err(stop("checked dependent or multiple roots"));
         }
         if proof.sites.len() >= limit {
@@ -177,14 +194,19 @@ fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<
         proof.reads[n] = Some((proof.sites.len() as u32, dst));
         proof.sites.push(site);
     }
-    let root = root.ok_or_else(|| stop("checked no reads"))?;
-    if written & (3u128 << root) != 0 {
-        return Err(stop("checked dependent or overwritten root"));
+    if let Some(out) = recipes {
+        roots::prove(&graph, options, &mut proof)?;
+        out.clone_from(&proof.recipes);
+    } else {
+        let root = root.ok_or_else(|| stop("checked no reads"))?;
+        if written & (3u128 << root) != 0 {
+            return Err(stop("checked dependent or overwritten root"));
+        }
     }
     if let Some(why) = unsupported {
         return Err(stop(why));
     }
-    if batch {
+    if batch && proof.runs.is_none() {
         proof.runs = Some(batch::runs(&graph, &proof)?);
     }
     let module = lower(&body, options, Route::Checked(&proof))?;
@@ -336,18 +358,25 @@ impl View<'_> {
         let lo = t.sreg(s.root);
         let hi = t.sreg(s.root + 1);
         let base = t.pair(lo, hi);
-        let last = s.offset + if split { 12 } else { s.words * 4 };
-        let nonzero = t.nz64(base);
-        let fits = t.testk64(op::U_LESS_THAN_EQUAL, base, (1 << 48) - u64::from(last));
-        let valid = t.and_b(nonzero, fits);
-        check(t, valid, fault::WRAP);
-        let low = t.opk(op::BITWISE_AND, lo, 3);
-        let aligned = t.testk(op::I_EQUAL, low, 0);
-        check(t, aligned, fault::MISALIGNED);
-        let extent = self.load(t, 4);
-        let within = t.testk(op::U_GREATER_THAN_EQUAL, extent, last);
-        check(t, within, fault::OUTSIDE);
-        let va = t.opk64(op::I_ADD, base, u64::from(s.offset));
+        let (dynamic, va) = if let Some(&read) = self.proof.recipes.get(site as usize) {
+            let extent = self.load(t, 4);
+            let (offset, va) = roots::address(t, read, base, extent);
+            (Some(offset), va)
+        } else {
+            let last = s.offset + if split { 12 } else { s.words * 4 };
+            let nonzero = t.nz64(base);
+            let fits = t.testk64(op::U_LESS_THAN_EQUAL, base, (1 << 48) - u64::from(last));
+            let valid = t.and_b(nonzero, fits);
+            check(t, valid, fault::WRAP);
+            let low = t.opk(op::BITWISE_AND, lo, 3);
+            let aligned = t.testk(op::I_EQUAL, low, 0);
+            check(t, aligned, fault::MISALIGNED);
+            let extent = self.load(t, 4);
+            let within = t.testk(op::U_GREATER_THAN_EQUAL, extent, last);
+            check(t, within, fault::OUTSIDE);
+            let va = t.opk64(op::I_ADD, base, u64::from(s.offset));
+            (None, va)
+        };
         let fields = [
             t.cu(1),
             t.cu(1),
@@ -357,7 +386,7 @@ impl View<'_> {
             t.cu(site),
             t.cu(s.root),
             self.load(t, 3),
-            t.cu(s.offset),
+            dynamic.unwrap_or_else(|| t.cu(s.offset)),
             t.lo(va),
             t.hi(va),
             t.cu(s.words),

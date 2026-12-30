@@ -1,4 +1,4 @@
-use super::readcheck::{self, CheckedSite, Proof};
+use super::readcheck::{self, CheckedRead, CheckedSite, Proof};
 use super::{
     Flow, FrozenLoad, Graph, Isa, Options, Res, Route, WaveSize, image_forms, lower, stop,
 };
@@ -77,6 +77,31 @@ pub fn lower_pixel_checked_images(
     loads: &[FrozenLoad],
     samples: &[[u32; 2]],
 ) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
+    let (module, proof) = build(words, options, loads, samples, false)?;
+    Ok((module, proof.sites))
+}
+
+impl CheckedSite {
+    /// As lower_pixel_checked_images, with lower_roots v2 reports and recipes.
+    /// A frozen prefix is not a resident answer and cannot supply a pointer.
+    pub fn lower_image_roots(
+        words: &[u32],
+        options: &Options,
+        loads: &[FrozenLoad],
+        samples: &[[u32; 2]],
+    ) -> Res<(Vec<u32>, Vec<CheckedRead>)> {
+        let (module, proof) = build(words, options, loads, samples, true)?;
+        Ok((module, proof.recipes))
+    }
+}
+
+fn build(
+    words: &[u32],
+    options: &Options,
+    loads: &[FrozenLoad],
+    samples: &[[u32; 2]],
+    rich: bool,
+) -> Res<(Vec<u32>, Proof)> {
     if samples.is_empty() || samples.len() > crate::lower::MAX_SNAPSHOT_IMAGES {
         return Err(stop("checked image binding count"));
     }
@@ -87,14 +112,14 @@ pub fn lower_pixel_checked_images(
         return Err(stop("checked computed descriptor"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked image control"))?;
-    let proof = prove(&graph, options, loads)?;
+    let proof = prove(&graph, options, loads, rich)?;
     let recipe = Recipe {
         proof,
         loads,
         samples,
     };
     let module = lower(words, options, Route::CheckedImages(&recipe))?;
-    Ok((module, recipe.proof.sites))
+    Ok((module, recipe.proof))
 }
 
 /// A single forward edge to a sole null after the color path. No other edge
@@ -131,13 +156,14 @@ fn null_exit(graph: &Graph) -> Res<Option<usize>> {
     Ok(Some(k))
 }
 
-fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
+fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad], rich: bool) -> Res<Proof> {
     let wave = if options.wave64 {
         WaveSize::Wave64
     } else {
         WaveSize::Wave32
     };
     let mut proof = Proof {
+        recipes: Vec::new(),
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
         cutoff: None,
@@ -184,11 +210,16 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
             }
             continue;
         }
-        let (dst, read) = readcheck::pointer(i)?;
-        if read.root + 2 > options.user_sgprs {
-            return Err(stop("checked image dependent root"));
-        }
-        roots |= 3 << read.root;
+        let (dst, read) = if rich && frozen.len() == 0 {
+            readcheck::roots::decode(i)?
+        } else {
+            let pair = readcheck::pointer(i)?;
+            if pair.1.root + 2 > options.user_sgprs {
+                return Err(stop("checked image dependent root"));
+            }
+            roots |= 3 << pair.1.root;
+            pair
+        };
         let span = ((1u128 << read.words) - 1) << dst;
         if let Some(load) = frozen.next() {
             let expected = FrozenLoad {
@@ -205,10 +236,15 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
             prefetched |= span;
             continue;
         }
-        if proof.sites.first().is_some_and(|s| s.root != read.root) {
+        if !rich && proof.sites.first().is_some_and(|s| s.root != read.root) {
             return Err(stop("checked image multiple roots"));
         }
-        if proof.sites.len() == 33 {
+        let limit = if rich {
+            CheckedSite::BATCH_LIMIT
+        } else {
+            CheckedSite::LIMIT
+        };
+        if proof.sites.len() == limit {
             return Err(stop("checked site limit"));
         }
         checked |= span;
@@ -226,6 +262,9 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
     }
     if roots & (written | checked | prefetched) != 0 {
         return Err(stop("checked image overwritten root"));
+    }
+    if rich {
+        readcheck::roots::prove(graph, options, &mut proof)?;
     }
     Ok(proof)
 }

@@ -87,7 +87,7 @@ mod tx;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::lower_mixed_center_wave;
 pub use tx::{
-    CheckedBuffer, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
+    CheckedBuffer, CheckedRead, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
     lower_pixel_checked_images,
 };
 pub use tx::{
