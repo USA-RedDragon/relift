@@ -72,7 +72,8 @@ impl Catalog {
         }
         let mut reason = reason;
         let spills = relift_gpu_amdgpu::lower::project_pixel_lanes(&program, users, wide)
-            .map_err(|e| format!("{reason}; image: {e}"))?;
+            .ok()
+            .flatten();
         let mut projected = spills.as_ref().map(|p| {
             p.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
         });

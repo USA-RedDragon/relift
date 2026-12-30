@@ -2,6 +2,38 @@ use super::{catalog_inputs, images::CENTER};
 
 const NOP: u32 = 0xbf80_0000;
 
+fn project(code: &[u32], wide: bool) -> Result<Vec<u32>, &'static str> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::project_pixel_lanes};
+    let program = Isa::Ps5.decode_all(code).unwrap();
+    let result = project_pixel_lanes(&program, 2, wide)?.unwrap();
+    Ok(result.into_iter().flat_map(|i| i.raw.into_iter().take(i.words())).collect())
+}
+
+#[test]
+fn sampled_lane_spill_path_definitions() {
+    let write = [0xd761_0018, 0x10000];
+    let read = [0xd760_0014, 0x10118];
+    let end = [0xbf81_0000];
+    for wide in [false, true] {
+        let inside = [&[0xbf84_0004][..], &write, &read, &end].concat();
+        assert_eq!(project(&inside, wide).expect("matched spill inside arm"),
+            [0xbf84_0004, 0xbee9_0300, NOP, 0xbe94_0369, NOP, end[0]]);
+        let one_arm = [&[0xbf84_0002][..], &write, &read, &end].concat();
+        assert_eq!(project(&one_arm, wide), Err("lane spill undefined slot"));
+        let back = [&read[..], &write, &[0xbf84_fffb], &end].concat();
+        assert_eq!(project(&back, wide), Err("lane spill undefined slot"));
+        let both = [&[0xbf84_0003][..], &write, &[0xbf82_0002], &[write[0], 0x10001], &read, &end].concat();
+        let joined = project(&both, wide).unwrap();
+        assert_eq!([joined[1], joined[4], joined[6]], [0xbee9_0300, 0xbee9_0301, 0xbe94_0369]);
+        let save = if wide { 0xbe98_246a } else { 0xbe98_3c6a };
+        let restore = if wide { 0xbefe_0418 } else { 0xbefe_0318 };
+        let narrowed = [&[save][..], &write, &[restore], &read, &end].concat();
+        let moved = project(&narrowed, wide).unwrap();
+        assert_eq!(moved, [save, 0xbee9_0300, NOP, restore, 0xbe94_0369, NOP, end[0]]);
+    }
+}
+
+
 fn sampled(extra: &[u32], wide: bool) -> Result<Vec<u32>, String> {
     let mut code = CENTER.to_vec();
     if !wide {
@@ -48,7 +80,8 @@ fn sampled_lane_spill_rejects_peer_observations() {
         ] {
             let mut bad = code;
             bad[k] = word;
-            assert!(sampled(&bad, wide).is_err_and(|e| e.contains(reason)), "{reason}");
+            assert!(project(&bad, wide).is_err_and(|e| e.contains(reason)), "{reason}");
+            assert!(sampled(&bad, wide).is_err_and(|e| !e.contains("lane spill")));
         }
     }
 }
