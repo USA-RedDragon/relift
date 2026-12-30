@@ -509,6 +509,24 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             position_query |= record->samples[i].query_lod;
     const uint32_t requirements = input | params | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
+    if (ps->requirements & RL_ORBIS_PS_ARITHMETIC) {
+        unsigned count = (ps->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
+        uint32_t channels = ps->param_channels[0];
+        if (!count || count > 8 || !images || discard || !param || !ps->pixel_load_count || !ps->pixel_loads ||
+            ps->wave_size != 64 || ps->ps_input_addr != 2 || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
+            (count < 8 && (channels >> (4 * count)))) {
+            issue(pair, "shifted sampler launch");
+            return 0;
+        }
+        for (unsigned i = 0; i < count; i++)
+            if (!((channels >> (4 * i)) & 15))
+                issue(pair, "shifted sampler sparse parameters");
+        uint32_t flags = RL_ORBIS_PS_ARITHMETIC | (count << 19) | (channels & 12 ? RL_ORBIS_PS_PARAM0_ZW : 0) |
+                         (count > 1 ? RL_ORBIS_PS_PARAM1 : 0) | (count > 2 ? (count - 1) << 24 : 0);
+        if (ps->requirements != (requirements | flags))
+            issue(pair, "shifted sampler requirements");
+        return ps->requirements & ~image_bits;
+    }
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
         (!mrt && ps->color_format != (discard ? 9u : 4u)) ||
         (center ? (ps->ps_input_addr & ~0x1c00u) != 0x2302u || !(params & RL_ORBIS_PS_DECLARED_PARAMS) ||
@@ -560,7 +578,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             const uint32_t allowed = RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DECLARED_PARAMS |
                                      RL_ORBIS_PS_LAST_EXTRA_PARAM | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 |
                                      RL_ORBIS_PS_PARAM0_ZW;
-            if ((pair->pixel->requirements & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
+            if ((ps & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
                 !(ps & RL_ORBIS_PS_PERSP_PARAM0) || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
                 pair->pixel->color_format != 4) {
                 issue(pair, "PS arithmetic requirements");

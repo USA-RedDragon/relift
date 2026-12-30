@@ -107,7 +107,7 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                 vm.push(first..first + n);
                 samples += 1;
             }
-            "V_CVT_PKRTZ_F16_F32" | "V_MUL_F32" | "V_ADD_F32" | "V_MAC_F32"
+            "V_CVT_PKRTZ_F16_F32" | "V_MUL_F32" | "V_ADD_F32" | "V_SUB_F32" | "V_MAC_F32"
                 if i.encoding().name == "ENC_VOP2" && (whole || restored) =>
             {
                 let dest = (w >> 17) & 255;

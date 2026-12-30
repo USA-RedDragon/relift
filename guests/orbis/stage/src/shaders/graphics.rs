@@ -911,6 +911,18 @@ impl Catalog {
                     && i.op().opcode == 165
                     && i.name() == "IMAGE_SAMPLE_B")
         });
+        let shifted = (1..=8).contains(&declared)
+            && users <= 32
+            && program.iter().any(|i| i.name() == "S_LSHL_B32")
+            && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX4")
+            && !program
+                .iter()
+                .any(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX8"))
+            && !(users == 5
+                && declared == 2
+                && sh[&10] & (1 << 21) != 0
+                && ctx[&0x1b8] == 1 << 24
+                && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16"));
         if !back_edges
             && persp
             && !flat
@@ -921,17 +933,31 @@ impl Catalog {
             && mode == 0xc0000
             && wave == 64
             && inputs == 2
-            && declared == 1
             && ctx[&0x1b8] & !(1 << 24) == 0
-            && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8")
+            && (shifted
+                || declared == 1 && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8"))
             && program.iter().any(|i| i.name() == "S_WQM_B64")
         {
             let plan = snapshot::prove(&program, users)?;
             let channels = pixel::buffered::prove(&program, users, declared)?;
-            if channels != [3, 0, 0, 0] {
+            let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
+            if shifted {
+                if (0..declared).any(|n| (channels[0] >> (4 * n)) & 15 == 0) {
+                    return Err("shifted sampler sparse parameters".into());
+                }
+                requirements |= (1 << 30) | (declared << 19);
+                if channels[0] & 12 != 0 {
+                    requirements |= 128;
+                }
+                if declared >= 2 {
+                    requirements |= 1 << 17;
+                }
+                if declared >= 3 {
+                    requirements |= (declared - 1) << 24;
+                }
+            } else if channels != [3, 0, 0, 0] {
                 return Err("buffered pixel parameter channels".into());
             }
-            let requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
             let (mode, clamp) = pixel_key(sh[&10], requirements);
             let mut o = Options::graphics(Stage::Pixel, users, inputs);
             o.float_mode = (mode >> 12) as u8;

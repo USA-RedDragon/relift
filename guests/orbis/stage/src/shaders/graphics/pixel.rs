@@ -33,7 +33,7 @@ struct State {
 impl State {
     fn scalar(&self, source: u32, pair: bool) -> bool {
         match source {
-            0..=105 if !pair || source.is_multiple_of(2) => {
+            0..=106 if !pair || source.is_multiple_of(2) => {
                 let mask = if pair { 3 } else { 1 };
                 (self.scalars >> source) & mask == mask
             }
@@ -52,7 +52,8 @@ impl State {
         if d == users {
             return Err("pixel primitive mask overwritten".into());
         }
-        if d > 105 || wide && d & 1 != 0 {
+        let vcc_low = d == 106 && i.name() == "S_LSHL_B32";
+        if (d > 105 && !vcc_low) || wide && d & 1 != 0 {
             return Err("pixel scalar pair destination".into());
         }
         let select = i.name() == "S_CSELECT_B64";
