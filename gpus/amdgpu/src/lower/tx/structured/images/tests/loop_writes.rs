@@ -84,6 +84,20 @@ fn sampled_back_edge_reuses_launch_after_copy() {
 }
 
 #[test]
+fn sampled_last_i_read_can_write_p1() {
+    let run = |pair: &[u32]| {
+        linear(2, &[&[], &PREFIX, &[0xbefc_0302], pair, &[0x7e04_0300], &SAMPLE, &TAIL])
+    };
+    let alias = [0xc800_0000, 0xc801_0001];
+    let module = run(&alias).expect("P1 consumes I before replacing it");
+    assert_eq!(run(&[0xd600_0000, 0x20000, 0xd601_0000, 0x20200]).unwrap(), module);
+    for stale in [[0xc808_0000, 0xc809_0001], [0xc804_0000, 0xc805_0001]] {
+        assert!(run(&[alias, stale].concat()).unwrap_err().contains("input clobbered"));
+    }
+    assert!(run(&[0xc804_0000, 0xc805_0001]).unwrap_err().contains("input clobbered"));
+}
+
+#[test]
 fn sampled_retirement_scalar_is_local_to_survivors() {
     let mut body = [
         0xbe86_0385,

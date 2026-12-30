@@ -31,6 +31,32 @@ fn sampled_launch_word_amd() {
 }
 
 #[test]
+fn sampled_last_i_material() {
+    let mut code = CENTER.to_vec();
+    code.splice(12..12, [0xc8000400, 0xc8010401]);
+    code[18] = 0x5e100500;
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 2]);
+    let c = launch(&code).expect("read I before replacing it with PARAM1.x");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.arithmetic_channels[&key.code], [0x13, 0, 0, 0]);
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    if let Some(dir) = std::env::var_os("RELIFT_LAST_I") {
+        let dir = std::path::Path::new(&dir);
+        let bytes = spv.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<_>>();
+        relift_cache::write_if_changed(&dir.join("last.spv"), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join("last.inc"), text.as_bytes()).unwrap();
+    }
+    let mut stale = code.clone();
+    stale.splice(14..14, [0xc8200000, 0xc8210001]);
+    assert!(launch(&stale).is_err_and(|why| why.contains("input clobbered")));
+    code[13] ^= 1 << 8;
+    assert!(launch(&code).is_err());
+}
+
+#[test]
 fn structured_frozen_image_center() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let c = launch(&CENTER).expect("whole-quad frozen center sample");

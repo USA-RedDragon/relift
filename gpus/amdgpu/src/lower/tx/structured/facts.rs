@@ -404,7 +404,6 @@ impl Facts {
                     || !self.primitive
                     || !self.full
                     || !options.combined_sampler && (dst == 1 || dst == 0 && self.center.is_none())
-                    || first && options.combined_sampler && dst == (w & 255) as usize
                     || self.center.is_some_and(|live| !live[usize::from(!first)])
                     || !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
