@@ -63,7 +63,7 @@ fn discard_mrt_exports(program: &[Inst], color: u32) -> Result<u32, String> {
     pixel::mrt_exports(&program[first..end], color)
 }
 
-fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
+fn discard_stop(program: &[Inst], inputs: u32, color: u32, snapshot_stop: &str) -> String {
     if let Some(i) = program.iter().find(|i| {
         i.name().starts_with("IMAGE_")
             && i.name() != "IMAGE_SAMPLE"
@@ -90,7 +90,7 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
         return format!("pixel discard MRT: {reason}");
     }
     if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
-        return "pixel discard needs a descriptor and scalar memory snapshot".into();
+        return format!("pixel discard snapshot: {snapshot_stop}");
     }
     if inputs & (1 << 13) != 0 {
         return "pixel discard needs an ANCILLARY consumer proof".into();
@@ -906,21 +906,30 @@ impl Catalog {
             .iter()
             .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
         let declared = ctx[&0x1b6] & !0x8000;
-        let center_snapshot = inputs & !0x1c00 == 0x2302
-            && ena == inputs
-            && persp
-            && !flat
-            && (1..=31).contains(&declared)
-            && (colour == 9 || colour >> 4 != 0)
-            && mode == 0xc0000
-            && ctx[&0x1b8] & !(1 << 24) == 0
+        let snapshot_stop = [
+            (inputs & !0x1c00 != 0x2302, "SPI_PS_INPUT_ADDR"),
+            (ena != inputs, "SPI_PS_INPUT_ENA"),
+            (!persp, "missing perspective pair"),
+            (!(1..=31).contains(&declared), "SPI_PS_IN_CONTROL"),
+            (colour != 9 && colour >> 4 == 0, "SPI_SHADER_COL_FORMAT"),
+            (mode != 0xc0000, "RSRC1_MODE"),
+            (ctx[&0x1b8] & !(1 << 24) != 0, "SPI_BARYC_CNTL"),
+        ]
+        .into_iter()
+        .find_map(|(failed, reason)| failed.then_some(reason));
+        let center_snapshot = snapshot_stop.is_none()
             && program.iter().any(|i| i.encoding().name == "ENC_SMEM")
             && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program);
         if !center_snapshot && discard && (inputs != 0x2002 || !persp || quad_join) {
             if relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
                 && relift_gpu_amdgpu::lower::lower_guarded_discard(&program, users, false).is_err()
             {
-                return Err(discard_stop(&program, inputs, colour));
+                return Err(discard_stop(
+                    &program,
+                    inputs,
+                    colour,
+                    snapshot_stop.unwrap_or("guarded launch"),
+                ));
             }
             return Err("discard launch".into());
         }
@@ -953,6 +962,7 @@ impl Catalog {
             && (inputs != 2 || declared > 2);
         if !extended
             && !mixed
+            && !center_snapshot
             && !discard
             && !guarded
             && (flat || persp)
@@ -1121,7 +1131,8 @@ impl Catalog {
             && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
         {
             if scalar_reads {
-                return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
+                let cause = snapshot_stop.unwrap_or("IMAGE_GET_LOD launch");
+                return Err(format!("pixel discard snapshot: {cause}"));
             }
             if !matches!(inputs, 0 | 0x100)
                 || declared != 0
@@ -1190,7 +1201,9 @@ impl Catalog {
                 {
                     return Err("pixel discard needs IMAGE_SAMPLE_C_LZ operand support".into());
                 }
-                return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
+                return Err(
+                    "pixel discard snapshot: IMAGE_SAMPLE_C_LZ depth descriptor linkage".into(),
+                );
             }
             let mrt = colour >> 4 != 0;
             let mask = if mrt {
@@ -1208,16 +1221,22 @@ impl Catalog {
             };
             let (mode, requirements, spv, plan) = if snapshot {
                 let program = quad_sampler::fold(&program, inputs, options.wave64)?;
-                let plan = snapshot::prove_discard(&program, users, options.wave64)?;
+                let mut plan = snapshot::prove_discard(&program, users, options.wave64)?;
                 let mut channels = [0; 4];
                 let input = if center_snapshot {
                     let mut flags = 256 | (declared << 19);
                     let mut last = 0;
-                    for i in program.iter().filter(|i| i.name() == "V_INTERP_P2_F32") {
+                    for i in program
+                        .iter()
+                        .filter(|i| matches!(i.name(), "V_INTERP_P2_F32" | "V_INTERP_MOV_F32"))
+                    {
                         let attr = i.raw[0] >> 10 & 63;
                         let chan = i.raw[0] >> 8 & 3;
                         if attr >= declared {
                             return Err("pixel discard snapshot interpolation count".into());
+                        }
+                        if i.name() == "V_INTERP_MOV_F32" {
+                            plan.flat_params |= 1 << attr;
                         }
                         record_channels(&mut channels, attr, 1 << chan);
                         match attr {

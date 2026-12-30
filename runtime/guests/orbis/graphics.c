@@ -486,6 +486,15 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const bool discard = (ps->requirements & RL_ORBIS_PS_DISCARD) != 0;
     const bool mrt = discard && (ps->requirements & RL_ORBIS_PS_MRT);
     const bool center = param && discard;
+    if (ps->flat_params && discard) {
+        unsigned declared = (ps->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
+        uint32_t live = 0;
+        for (unsigned i = 0; i < declared; i++)
+            if ((ps->param_channels[i / 8] >> (4 * (i % 8))) & 15u)
+                live |= 1u << i;
+        if (!center || (ps->flat_params & ~live) || !(live & ~ps->flat_params))
+            issue(pair, "discard snapshot flat parameters");
+    }
     const uint32_t params = center ? ps->requirements & (RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
                                                         RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) : 0;
     const rl_orbis_indirect *record = NULL;
@@ -518,8 +527,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             position_query |= record->samples[i].query_lod;
     const uint32_t requirements = input | params | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
-    if (ps->flat_params) {
-        if (images || discard || !param || !ps->pixel_load_count || !ps->pixel_loads)
+    if (ps->flat_params && !discard) {
+        if (images || !param || !ps->pixel_load_count || !ps->pixel_loads)
             issue(pair, "mixed center snapshot");
         return ps->requirements;
     }
@@ -605,7 +614,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         unsigned declared = (ps & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         unsigned last = (ps & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
         uint32_t flat = pair->pixel->flat_params;
-        if (flat) {
+        if (flat && !(snapshot && (pair->pixel->requirements & RL_ORBIS_PS_DISCARD))) {
             ps &= ~RL_ORBIS_PS_DX10_CLAMP;
             uint32_t mixed = RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
                              RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW;

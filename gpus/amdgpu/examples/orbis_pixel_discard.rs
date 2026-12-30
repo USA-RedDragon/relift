@@ -224,7 +224,7 @@ fn emit(name: &str, spv: &[u32]) {
 
 fn main() {
     let arg = std::env::args().nth(1);
-    if arg.as_deref() == Some("snapshot-center") {
+    if matches!(arg.as_deref(), Some("snapshot-center" | "snapshot-flat")) {
         let mut words = vec![
             0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xd5480006,
             0x02051105, 0x7e0e0204, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf800180f, 0x07060708,
@@ -240,6 +240,14 @@ fn main() {
             let p = Isa::Ps5.decode_all(code).unwrap();
             relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o).unwrap()
         };
+        if arg.as_deref() == Some("snapshot-flat") {
+            words.splice(4..6, [0xc8240400, 0xc8220002, 0xc8250401]);
+            emit("DiscardMixedCode", &words);
+            emit("DiscardMixed", &lower(&words));
+            words.splice(4..7, [0xc8220002]);
+            emit("DiscardFlat", &lower(&words));
+            return;
+        }
         emit("DiscardCenterCode", &words);
         emit("DiscardCenter", &lower(&words));
         words.splice(4..6, [0x7e1002f2]);

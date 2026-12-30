@@ -687,6 +687,8 @@ impl<'a> Plan<'a> {
                 .and_then(|layout| layout.vgpr(13))
                 .map(|r| r as usize);
         let mut first = [None; 256];
+        let mut smooth = 0u32;
+        let mut flat = 0u32;
 
         let primitive = self
             .body
@@ -836,12 +838,38 @@ impl<'a> Plan<'a> {
                     }
                     continue;
                 }
+                if i.name().starts_with("V_INTERP_") && scatter != "ENC_VINTRP" {
+                    return unsupported(i, "snapshot interpolation encoding");
+                }
                 if scatter == "ENC_VINTRP" {
                     let second = i.name() == "V_INTERP_P2_F32";
                     let dst = (i.raw[0] >> 18 & 255) as usize;
                     let channel = i.raw[0] >> 8 & 255;
+                    if channel >= 31 * 4 {
+                        return stop("snapshot interpolation attribute");
+                    }
+                    let attr = 1u32 << (channel / 4);
+                    if i.name() == "V_INTERP_MOV_F32" {
+                        if narrowed
+                            || regions.len() != 1
+                            || i.raw[0] & 255 != 2
+                            || dst < 2
+                            || first[dst].is_some()
+                        {
+                            return unsupported(i, "snapshot flat P0");
+                        }
+                        flat |= attr;
+                        if flat & smooth != 0 {
+                            return stop("snapshot mixed interpolation on one attribute");
+                        }
+                        defined[dst] = true;
+                        continue;
+                    }
+                    smooth |= attr;
+                    if flat & smooth != 0 {
+                        return stop("snapshot mixed interpolation on one attribute");
+                    }
                     if narrowed
-                        || channel >= 31 * 4
                         || !matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
                         || i.raw[0] & 255 != u32::from(second)
                         || !bary[usize::from(second)]
@@ -1359,7 +1387,10 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     if snapshot && options.ps_input_addr & 0x2000 != 0 {
         let mut launch = options.clone();
         launch.ps_input_addr = 0x302;
-        t.point = !plan.body.iter().any(|i| i.encoding().name == "ENC_VINTRP");
+        for i in plan.body.iter().filter(|i| i.name() == "V_INTERP_MOV_F32") {
+            t.flat_params |= 1 << (i.raw[0] >> 10 & 63);
+        }
+        t.point = !plan.body.iter().any(|i| i.name() == "V_INTERP_P1_F32");
         t.graphics_inputs(&launch)?;
         t.point = false;
         let zero = t.cu(0);

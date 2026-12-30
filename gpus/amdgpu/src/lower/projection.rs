@@ -455,7 +455,7 @@ fn prove_impl(
                 if discard.is_some_and(|(_, users, snapshot)| {
                     snapshot && i.raw[0] == 0xbefc0300 | users
                 }) => {}
-            "V_INTERP_P1_F32" | "V_INTERP_P2_F32"
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_INTERP_MOV_F32"
                 if discard.is_some_and(|(_, _, snapshot)| snapshot) => {}
             _ if i.encoding().name == "ENC_SMEM"
                 && discard.is_some_and(|(_, _, snapshot)| snapshot) =>

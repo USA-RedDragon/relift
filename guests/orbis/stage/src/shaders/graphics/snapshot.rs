@@ -27,6 +27,7 @@ pub(super) struct Plan {
     pub(super) samples: Vec<[u32; 2]>,
     dimensions: Vec<u32>,
     lod_slots: u8,
+    pub(super) flat_params: u32,
 }
 
 impl Plan {
@@ -86,8 +87,13 @@ impl Plan {
             )?;
         }
         writeln!(c, "}};")?;
+        let flat = if self.flat_params == 0 {
+            String::new()
+        } else {
+            format!(", .flat_params = {}u", self.flat_params)
+        };
         Ok(format!(
-            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}",
+            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}{flat}",
             self.loads.len()
         ))
     }

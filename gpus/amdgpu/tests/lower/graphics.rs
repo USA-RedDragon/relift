@@ -883,6 +883,30 @@ fn ps5_pixel_discards_before_mrt_exports_with_vm_on_the_first_target() {
 }
 
 #[test]
+fn ps5_discard_snapshot_interleaves_flat_and_smooth_inputs() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
+    let mut words = vec![
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8240400, 0xc8220002, 0xc8250401,
+        0xd5480006, 0x02051105, 0x7e0e0204, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf800180f,
+        0x07060708, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let mut o = Options::graphics(Stage::Pixel, 2, 0x2b02);
+    o.wave64 = true;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.color_format = 9;
+    let lower =
+        |code: &[u32]| lower_pixel_discard_snapshot(&Isa::Ps5.decode_all(code).unwrap(), &o);
+    let mixed = lower(&words).expect("discard mixed P0 SPIR-V");
+    spirv_val(&mixed);
+    assert!(mixed.windows(3).any(|w| w[0] == 0x30047 && w[2] == 14));
+    words[5] = 0xc8260002;
+    assert!(lower(&words).is_err());
+    words.splice(4..7, [0xc8220002]);
+    spirv_val(&lower(&words).unwrap());
+}
+
+#[test]
 fn ps5_discard_snapshot_center_inputs() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_pixel_discard_snapshot};
 

@@ -430,6 +430,32 @@ fn discard_zero_quad_sampler() {
 }
 
 #[test]
+fn discard_snapshot_links_flat_p0_beside_perspective() {
+    let mut words = [
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xc81a0402,
+        0x7e0e0204, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf800180f, 0x07060708, 0xbf810000,
+        0xf8001890, 0, 0xbf810000,
+    ];
+    let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 2];
+    let rows = catalog_inputs(&words, 9, fields).expect("discard mixed P0 catalog");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [0x11, 0, 0, 0]);
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    assert!(text.contains(".flat_params = 2u"));
+    assert!(spv.windows(3).any(|w| w[0] == 0x30047 && w[2] == 14));
+    for (bad, reason) in [
+        (0xc81a0002, "mixed interpolation"),
+        (0xc81a0401, "flat P0"),
+        (0xc81a0802, "interpolation count"),
+    ] {
+        words[6] = bad;
+        let error = catalog_inputs(&words, 9, fields).err().unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
 fn exact_discard_snapshot_center_inputs() {
     let mut words = [
         0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xd5480006,
@@ -524,8 +550,8 @@ fn compact_level_zero_array_keeps_unproved_discard_linkage_stopped() {
             .decode_all(&[0xf4100200, 0xfa000018, 0xf09c0028 | mask << 8, 0x00400800])
             .unwrap();
         assert_eq!(
-            super::discard_stop(&program, 0, 9),
-            "pixel discard needs a descriptor and scalar memory snapshot"
+            super::discard_stop(&program, 0, 9, "SPI_PS_INPUT_ADDR"),
+            "pixel discard snapshot: SPI_PS_INPUT_ADDR"
         );
     }
 }
@@ -537,14 +563,14 @@ fn nonconsecutive_level_zero_array_keeps_unproved_discard_linkage_stopped() {
         .decode_all(&[0xf4100200, 0xfa000018, 0xf09c072a, 0x00400800, 0x0703])
         .unwrap();
     assert_eq!(
-        super::discard_stop(&program, 0, 9),
-        "pixel discard needs a descriptor and scalar memory snapshot"
+        super::discard_stop(&program, 0, 9, "SPI_PS_INPUT_ADDR"),
+        "pixel discard snapshot: SPI_PS_INPUT_ADDR"
     );
     let unsupported = relift_gpu_amdgpu::Isa::Ps5
         .decode_all(&[0xf09c012a, 0x40400800, 0x07060504])
         .unwrap();
     assert_eq!(
-        super::discard_stop(&unsupported, 0, 9),
+        super::discard_stop(&unsupported, 0, 9, "SPI_PS_INPUT_ADDR"),
         "pixel discard needs IMAGE_SAMPLE_LZ operand support"
     );
 }
@@ -556,8 +582,8 @@ fn compact_level_zero_volume_keeps_unproved_discard_linkage_stopped() {
         .decode_all(&[0xf4100200, 0xfa000018, 0xf09c0710, 0x00400800])
         .unwrap();
     assert_eq!(
-        super::discard_stop(&program, 0, 9),
-        "pixel discard needs a descriptor and scalar memory snapshot"
+        super::discard_stop(&program, 0, 9, "SPI_PS_INPUT_ADDR"),
+        "pixel discard snapshot: SPI_PS_INPUT_ADDR"
     );
 }
 
@@ -576,8 +602,8 @@ fn nonconsecutive_level_zero_2d_keeps_unproved_discard_linkage_stopped() {
             ])
             .unwrap();
         assert_eq!(
-            super::discard_stop(&program, 0, 9),
-            "pixel discard needs a descriptor and scalar memory snapshot"
+            super::discard_stop(&program, 0, 9, "SPI_PS_INPUT_ADDR"),
+            "pixel discard snapshot: SPI_PS_INPUT_ADDR"
         );
     }
 }
