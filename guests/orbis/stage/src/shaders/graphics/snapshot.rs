@@ -17,6 +17,7 @@ pub(super) struct Load {
     index: u32,
     shift: u32,
     guard: Guard,
+    inner: Guard,
     buffer: bool,
 }
 
@@ -52,9 +53,20 @@ impl Plan {
         )?;
         for l in &self.loads {
             let g = l.guard;
+            let inner = l.inner;
+            let suffix = if inner.source == 0 {
+                String::new()
+            } else {
+                format!(
+                    ", {}, {}, {}",
+                    inner.source,
+                    inner.value,
+                    u32::from(inner.equal)
+                )
+            };
             writeln!(
                 c,
-                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {} }},",
+                "    {{ {}, {}, {}, {}, {}, {}, {}, {}, {}{suffix} }},",
                 l.root,
                 l.words,
                 l.byte_offset,
@@ -151,24 +163,27 @@ fn prove_impl(
     let mut plan = Plan::default();
     let mut cursor = 0;
     let mut condition = None;
-    let mut bypass: Option<(usize, [Source; 108])> = None;
+    let mut bypasses: Vec<(usize, [Source; 108], u128)> = Vec::new();
+    let mut inner = Guard::default();
+    let coverage = region.is_some_and(|g| g.coverage_exit);
     let mut guard = Guard::default();
     let transparent = region.is_some_and(|g| !g.has_scalar_loads);
     let conditional_writes = region.map_or(0, |g| g.scalar_writes);
     for (k, i) in program.iter().enumerate() {
-        if let Some((end, incoming)) = &bypass
-            && *end == k
-        {
-            for (r, (v, old)) in state.0.iter_mut().zip(*incoming).enumerate() {
-                if *v != old || conditional_writes & (1 << r) != 0 {
+        while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
+            let (_, incoming, writes) = bypasses.pop().ok_or("pixel snapshot join")?;
+            for (r, (v, old)) in state.0.iter_mut().zip(incoming).enumerate() {
+                if *v != old || writes & (1 << r) != 0 {
                     if v.pending || old.pending {
                         return Err("pixel snapshot pending join".into());
                     }
                     *v = Source::default();
                 }
             }
-            bypass = None;
-            guard = Guard::default();
+            inner = Guard::default();
+            if bypasses.is_empty() {
+                guard = Guard::default();
+            }
             condition = None;
         }
         let [w, z, ..] = i.raw;
@@ -180,10 +195,10 @@ fn prove_impl(
             "S_NOP" | "S_INST_PREFETCH" | "EXP" => (),
             "S_ENDPGM" if k + 1 == program.len() => (),
             "S_ENDPGM"
-                if bypass.as_ref().is_some_and(|(end, _)| *end == k + 1)
+                if bypasses.last().is_some_and(|(end, _, _)| *end == k + 1)
                     && !state.0.iter().any(|s| s.pending) =>
             {
-                let (_, incoming) = bypass.take().ok_or("pixel snapshot bypass")?;
+                let (_, incoming, _) = bypasses.pop().ok_or("pixel snapshot bypass")?;
                 state.0 = incoming;
                 guard.equal = !guard.equal;
                 condition = None;
@@ -211,7 +226,19 @@ fn prove_impl(
                     equal: name == "S_CMP_EQ_U32",
                 });
             }
-            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" if guard.source == 0 && bypass.is_none() => {
+            "S_ANDN2_B64" | "S_ANDN2_B32" if coverage => {
+                if dst != 126 {
+                    state
+                        .write(dst, if name == "S_ANDN2_B64" { 2 } else { 1 })?
+                        .fill(Source::default());
+                }
+                condition = None;
+            }
+            "S_CBRANCH_SCC0" if coverage && region.is_some_and(|g| g.branch == k) => (),
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
+                if guard.source == 0 && bypasses.is_empty()
+                    || region.and_then(|g| g.nested).is_some_and(|(at, _)| at == k) =>
+            {
                 let target = layout
                     .target(k)
                     .filter(|&end| end > k && (end < program.len() || discard))
@@ -226,10 +253,19 @@ fn prove_impl(
                         return Err("pixel snapshot bypass overwrites a loaded scalar".into());
                     }
                 } else {
-                    guard = condition.take().ok_or("pixel snapshot SCC")?;
-                    guard.equal ^= name == "S_CBRANCH_SCC1";
+                    let mut test = condition.take().ok_or("pixel snapshot SCC")?;
+                    test.equal ^= name == "S_CBRANCH_SCC1";
+                    if bypasses.is_empty() {
+                        guard = test;
+                    } else {
+                        inner = test;
+                    }
                 }
-                bypass = Some((target, state.0));
+                let writes = region
+                    .and_then(|g| g.nested)
+                    .filter(|&(at, _)| at == k)
+                    .map_or(conditional_writes, |(_, writes)| writes);
+                bypasses.push((target, state.0, writes));
             }
             "S_MOV_B32" if dst == 124 => (),
             "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
@@ -294,6 +330,7 @@ fn prove_impl(
                     index: offset.id,
                     shift: offset.shift,
                     guard,
+                    inner,
                     buffer,
                 });
                 for v in state.write(dest, words)? {
@@ -362,7 +399,7 @@ fn prove_impl(
             _ => return Err(format!("pixel snapshot {name}")),
         }
     }
-    if bypass.is_some_and(|(end, incoming)| {
+    if bypasses.into_iter().any(|(end, incoming, _)| {
         !discard || end != program.len() || incoming.iter().any(|s| s.pending)
     }) || plan.loads.is_empty()
         || state.0.iter().any(|s| s.pending)

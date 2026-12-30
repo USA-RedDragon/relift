@@ -186,10 +186,20 @@ const DISCARD_GUARDED: &[u32] = &[
     0, 0xbf810000,
 ];
 
-fn guarded_pixel() -> Vec<u32> {
-    let p = Isa::Ps5
-        .decode_all(DISCARD_GUARDED)
-        .expect("decode guarded pixel");
+const DISCARD_NESTED: &[u32] = &[
+    0x7e0802f2, 0xbf068102, 0xbf84000a, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x36080804, 0xbf070480,
+    0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x7c2208f0, 0xbf880003, 0xf800180f,
+    0x04040404, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+const DISCARD_SURVIVORS: &[u32] = &[
+    0xbe90047e, 0xbefe0a7e, 0x7e080202, 0x7c0808f0, 0x8a926a10, 0xbf840008, 0xbefe0412, 0xf4000100,
+    0xfa000000, 0xbf8cc07f, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+    0xbf810000,
+];
+
+fn guarded_pixel(words: &[u32]) -> Vec<u32> {
+    let p = Isa::Ps5.decode_all(words).expect("decode guarded pixel");
     let mut o = Options::graphics(Stage::Pixel, 3, 0);
     o.wave64 = true;
     o.color_format = 9;
@@ -255,7 +265,14 @@ fn main() {
     }
     if arg.as_deref() == Some("guarded") {
         emit("DiscardGuardedCode", DISCARD_GUARDED);
-        emit("DiscardGuarded", &guarded_pixel());
+        emit("DiscardGuarded", &guarded_pixel(DISCARD_GUARDED));
+        return;
+    }
+    if arg.as_deref() == Some("nested") {
+        emit("DiscardNestedCode", DISCARD_NESTED);
+        emit("DiscardNested", &guarded_pixel(DISCARD_NESTED));
+        emit("DiscardSurvivorsCode", DISCARD_SURVIVORS);
+        emit("DiscardSurvivors", &guarded_pixel(DISCARD_SURVIVORS));
         return;
     }
     if arg.as_deref() == Some("compare") {

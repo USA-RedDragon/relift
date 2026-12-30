@@ -62,6 +62,8 @@ fn null_tail(p: &[Inst]) -> Option<usize> {
 pub struct DiscardSnapshotGuard {
     pub branch: usize,
     pub join: usize,
+    pub nested: Option<(usize, u128)>,
+    pub coverage_exit: bool,
     pub exit: usize,
     pub has_scalar_loads: bool,
     pub scalar_writes: u128,
@@ -88,8 +90,41 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         return stop("snapshot guard needs forward join");
     };
     let body = &p[branch + 1..join];
-    if body.iter().any(|i| is_branch(i.name())) {
-        return stop("snapshot nested guard");
+    if null_tail(p) == Some(join) {
+        let andn = if wide { "S_ANDN2_B64" } else { "S_ANDN2_B32" };
+        if branch == 0
+            || p[branch - 1].name() != andn
+            || body.iter().any(|i| is_branch(i.name()) || image(i))
+        {
+            return stop("snapshot unproved coverage exit");
+        }
+        let exit = (branch + 1..join)
+            .find(|&k| p[k].name() == "EXP")
+            .ok_or_else(|| {
+                LowerError::Unsupported("pixel discard: missing survivor export".into())
+            })?;
+        if p[exit..].iter().any(scalar) {
+            return stop("snapshot load after survivor export");
+        }
+        return Ok(Some(DiscardSnapshotGuard {
+            branch,
+            join,
+            exit,
+            nested: None,
+            coverage_exit: true,
+            has_scalar_loads: true,
+            scalar_writes: 0,
+        }));
+    }
+    let mut nested = None;
+    for k in (branch + 1..join).filter(|&k| is_branch(p[k].name())) {
+        if nested.is_some()
+            || !matches!(p[k].name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+            || layout.target(k).is_none_or(|end| end <= k || end > join)
+        {
+            return stop("snapshot nested guard");
+        }
+        nested = Some((k, 0));
     }
     if body.iter().any(|i| i.name() == "S_ENDPGM") {
         return stop("snapshot guard needs matching join");
@@ -110,7 +145,7 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     }
     let pair = if wide { 2 } else { 1 };
     let mut scalar_writes = 0;
-    for i in body {
+    for (k, i) in p.iter().enumerate().take(join).skip(branch + 1) {
         if i.name().starts_with("V_CMPX_") {
             return unsupported(i, "pixel discard conditional coverage reduction");
         }
@@ -133,6 +168,12 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         if let Some((d, n)) = write {
             for r in d..(d + n).min(EXEC_LO) {
                 scalar_writes |= 1 << r;
+                if let Some((inner, writes)) = &mut nested
+                    && k > *inner
+                    && layout.target(*inner).is_some_and(|end| k < end)
+                {
+                    *writes |= 1 << r;
+                }
             }
         }
     }
@@ -140,6 +181,8 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         branch,
         join,
         exit,
+        nested,
+        coverage_exit: false,
         has_scalar_loads: body.iter().any(scalar),
         scalar_writes,
     }))
@@ -516,7 +559,7 @@ impl<'a> Plan<'a> {
             null,
             options.user_sgprs,
             snapshot,
-            plan.guard.as_ref().map(|g| (g.branch, g.scalar_writes)),
+            plan.guard.as_ref(),
         )
         .ok_or_else(|| {
             let reason = if plan.guard.is_some() {

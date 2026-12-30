@@ -364,6 +364,7 @@ typedef struct rl_orbis_vertex_tables {
 typedef struct rl_orbis_pixel_load {
     uint32_t root, words, byte_offset, index, shift, guard, value, equal;
     bool buffer;
+    uint32_t inner_guard, inner_value, inner_equal;
 } rl_orbis_pixel_load;
 
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */

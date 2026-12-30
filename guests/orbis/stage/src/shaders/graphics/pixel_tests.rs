@@ -567,13 +567,50 @@ fn discard_uniform_guard_requires_full_scalar_wait() {
     );
 }
 
+const DISCARD_NESTED: &[u32] = &[
+    0x7e0802f2, 0xbf068102, 0xbf84000a, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x36080804, 0xbf070480,
+    0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x7c2208f0, 0xbf880003, 0xf800180f,
+    0x04040404, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+const DISCARD_SURVIVORS: &[u32] = &[
+    0xbe90047e, 0xbefe0a7e, 0x7e080202, 0x7c0808f0, 0x8a926a10, 0xbf840008, 0xbefe0412, 0xf4000100,
+    0xfa000000, 0xbf8cc07f, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+    0xbf810000,
+];
+
 #[test]
-fn discard_uniform_guard_rejects_nested_guard() {
-    let mut words = DISCARD_GUARDED_LOADS.to_vec();
-    words[2] = 0xbf840009;
-    words.splice(3..3, [0xbf068102, 0xbf840007]);
-    let err = discard_guarded_catalog(&words).err().unwrap();
-    assert!(err.contains("nested guard"), "{err}");
+fn discard_nested_tests_loaded_word_only_inside_outer_arm() {
+    let rows = discard_guarded_catalog(DISCARD_NESTED).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 3, 1, 1, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 3, 1, 1, false, 33, 0, 0 }"));
+}
+
+#[test]
+fn discard_nested_survivors_use_checked_snapshot() {
+    let rows = discard_guarded_catalog(DISCARD_SURVIVORS).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 0, 0, 0, false }"));
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
+fn discard_nested_rejects_unproved_control() {
+    for (k, word) in [(8, 0xbf840005), (7, 0xbf070580), (5, 0xbf8cc17f)] {
+        let mut words = DISCARD_NESTED.to_vec();
+        words[k] = word;
+        assert!(discard_guarded_catalog(&words).is_err(), "{k}");
+    }
+    for (k, word) in [(4, 0x8a926a08), (6, 0xbefe0410), (7, 0xf4000480)] {
+        let mut words = DISCARD_SURVIVORS.to_vec();
+        words[k] = word;
+        assert!(discard_guarded_catalog(&words).is_err(), "{k}");
+    }
 }
 
 #[test]

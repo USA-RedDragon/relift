@@ -1773,13 +1773,23 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     for (unsigned i = 0; i < ps->pixel_load_count; i++) {
         const rl_orbis_pixel_load *l = ps->pixel_loads + i;
         if (!l->words || l->words > 16 || (l->words & (l->words - 1)) || l->words > SHADOW_WORDS - cursor ||
-            l->shift > 31 || (!l->index && l->shift) || l->equal > 1)
+            l->shift > 31 || (!l->index && l->shift) || l->equal > 1 || l->inner_equal > 1 ||
+            (l->inner_guard && !l->guard))
             return rl_orbis_pm4_fail(p, k, "PS scalar load shape");
         if (l->guard) {
             const uint32_t *guard = pixel_source(user, flat, valid, l->guard, 1);
             if (!guard)
                 return rl_orbis_pm4_fail(p, k, "PS scalar guard");
             if ((*guard == l->value) != (l->equal != 0)) {
+                cursor += l->words;
+                continue;
+            }
+        }
+        if (l->inner_guard) {
+            const uint32_t *guard = pixel_source(user, flat, valid, l->inner_guard, 1);
+            if (!guard)
+                return rl_orbis_pm4_fail(p, k, "PS scalar inner guard");
+            if ((*guard == l->inner_value) != (l->inner_equal != 0)) {
                 cursor += l->words;
                 continue;
             }

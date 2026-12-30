@@ -319,6 +319,7 @@ TEST(pm4_gfx10_catalog_discard_snapshot)
 }
 
 #include "pixel_discard_guarded_spv.inc"
+#include "pixel_discard_nested_spv.inc"
 
 static unsigned discard_guard_reads[2], discard_guard_writes;
 
@@ -335,7 +336,7 @@ static bool discard_guard_write(uint64_t addr, const void *src, size_t bytes)
     return rectangle_write(addr, src, bytes);
 }
 
-static void catalog_discard_guarded(unsigned first, unsigned count)
+static void catalog_discard_guarded(unsigned first, unsigned count, bool nested, bool survivors)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
@@ -343,23 +344,40 @@ static void catalog_discard_guarded(unsigned first, unsigned count)
     CHECK_EQ(rl_orbis_init(NULL), 0);
     CHECK_EQ(rl_orbis_map_fixed(BASE, 4 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
     const uint32_t vs[] = { 0xbf810000u };
-    const rl_orbis_pixel_load loads[] = {
+    rl_orbis_pixel_load loads[] = {
         { .root = 1, .words = 1, .guard = 3, .value = 1, .equal = 1 },
         { .root = 1, .words = 1, .byte_offset = 4, .guard = 3, .value = 1, .equal = 1 },
     };
-    const rl_orbis_graphics rows[] = {
+    if (nested) {
+        loads[1].inner_guard = 33;
+    } else if (survivors) {
+        loads[0].guard = 0;
+    }
+    rl_orbis_graphics rows[] = {
         { DiscardGuardedCode, DiscardGuarded, sizeof DiscardGuardedCode, sizeof DiscardGuarded, 1, 3, 0xc0000, 0, 9, 64,
           .requirements = RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_DX10_CLAMP,
           .pixel_loads = loads, .pixel_load_count = 2, .dx10_clamp_key = 1 },
         { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 256 },
     };
+    if (nested) {
+        rows[0].code = DiscardNestedCode;
+        rows[0].spv = DiscardNested;
+        rows[0].code_bytes = sizeof DiscardNestedCode;
+        rows[0].spv_bytes = sizeof DiscardNested;
+    } else if (survivors) {
+        rows[0].code = DiscardSurvivorsCode;
+        rows[0].spv = DiscardSurvivors;
+        rows[0].code_bytes = sizeof DiscardSurvivorsCode;
+        rows[0].spv_bytes = sizeof DiscardSurvivors;
+        rows[0].pixel_load_count = 1;
+    }
     const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p != NULL);
     p->read = discard_guard_read;
     p->write = discard_guard_write;
     p->ordered_memory = true;
-    memcpy(g_mem, DiscardGuardedCode, sizeof DiscardGuardedCode);
+    memcpy(g_mem, rows[0].code, rows[0].code_bytes);
     memcpy(g_mem + 64, vs, sizeof vs);
     CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 6 }, 4));
     CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 256) >> 8, 0, 0, 2, 0x3f800000 }, 5));
@@ -390,6 +408,7 @@ static void catalog_discard_guarded(unsigned first, unsigned count)
         { source, 1, 0x3f800000, 0, false },
         { unmapped, 0, 0, 0, true },
         { unmapped, 1, 0, 0, false },
+        { source, 0xbf800000, 0x3f800000, 0, false },
     };
     CHECK(first + count <= sizeof cases / sizeof *cases);
     for (unsigned i = first; i < first + count; ++i) {
@@ -403,15 +422,15 @@ static void catalog_discard_guarded(unsigned first, unsigned count)
         bool submitted = rl_orbis_draw_catalog(&catalog, p, &packet, &draw);
         if (refused) {
             CHECK(!submitted);
-            CHECK(strstr(p->error, "PS scalar values outside VM"));
+            CHECK(strstr(p->error, "PS scalar values requires one readable block"));
             CHECK_EQ(discard_guard_writes, 0);
         } else if (!submitted) {
             fprintf(stderr, "guarded discard case %u: %s\n", i, p->error);
             CHECK(false);
         }
-        unsigned reads = cases[i].guard && !refused;
+        unsigned reads = (survivors || cases[i].guard) && !refused;
         CHECK_EQ(discard_guard_reads[0], reads);
-        CHECK_EQ(discard_guard_reads[1], reads);
+        CHECK_EQ(discard_guard_reads[1], reads && !survivors && (!nested || cases[i].a));
         for (unsigned y = 0; y < 32; y++)
             for (unsigned x = 0; x < 32; x++) {
                 bool white = cases[i].keep && x >= 8 && x < 24 && y >= 8 && y < 24;
@@ -424,22 +443,42 @@ static void catalog_discard_guarded(unsigned first, unsigned count)
 
 TEST(pm4_gfx10_discard_guarded_bypass_pixels)
 {
-    catalog_discard_guarded(0, 1);
+    catalog_discard_guarded(0, 1, false, false);
 }
 
 TEST(pm4_gfx10_discard_guarded_taken_pixels)
 {
-    catalog_discard_guarded(1, 3);
+    catalog_discard_guarded(1, 3, false, false);
 }
 
 TEST(pm4_gfx10_discard_guarded_bypass_unmapped)
 {
-    catalog_discard_guarded(4, 1);
+    catalog_discard_guarded(4, 1, false, false);
 }
 
 TEST(pm4_gfx10_discard_guarded_taken_unmapped)
 {
-    catalog_discard_guarded(5, 1);
+    catalog_discard_guarded(5, 1, false, false);
+}
+
+TEST(pm4_gfx10_discard_guarded_nested)
+{
+    catalog_discard_guarded(0, 6, true, false);
+}
+
+TEST(pm4_gfx10_discard_guarded_survivors)
+{
+    catalog_discard_guarded(1, 1, false, true);
+}
+
+TEST(pm4_gfx10_discard_guarded_empty_wave)
+{
+    catalog_discard_guarded(6, 1, false, true);
+}
+
+TEST(pm4_gfx10_discard_guarded_survivors_unmapped)
+{
+    catalog_discard_guarded(5, 1, false, true);
 }
 
 TEST(pm4_gfx10_exact_discard)

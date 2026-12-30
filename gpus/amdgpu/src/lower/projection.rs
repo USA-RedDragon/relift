@@ -267,7 +267,7 @@ pub(super) fn prove_discard(
     null: usize,
     users: u32,
     snapshot: bool,
-    conditional: Option<(usize, u128)>,
+    conditional: Option<&super::DiscardSnapshotGuard>,
 ) -> Option<()> {
     prove_impl(p, wide, true, Some((null, users, snapshot)), conditional)
 }
@@ -277,7 +277,7 @@ fn prove_impl(
     wide: bool,
     pixel: bool,
     discard: Option<(usize, u32, bool)>,
-    conditional: Option<(usize, u128)>,
+    conditional: Option<&super::DiscardSnapshotGuard>,
 ) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
@@ -329,9 +329,15 @@ fn prove_impl(
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
                 let mut bypass = state;
-                if let Some((branch, unavailable)) = conditional
-                    && branch == k
-                {
+                if let Some(unavailable) = conditional.and_then(|g| {
+                    if k == g.branch {
+                        Some(g.scalar_writes)
+                    } else {
+                        g.nested
+                            .filter(|&(branch, _)| branch == k)
+                            .map(|(_, writes)| writes)
+                    }
+                }) {
                     bypass.uniform &= !unavailable;
                     bypass.masks &= !(unavailable | if wide { unavailable >> 1 } else { 0 });
                 }
