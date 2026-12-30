@@ -2577,6 +2577,52 @@ fn guarded_quad_reconciles_both_edges_before_packing() {
 }
 
 #[test]
+fn guarded_quad_helper_uniform_entry_loads() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = (words[4] & !0xff00) | (11 << 8);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let reference = run(&words).unwrap();
+    words.splice(1..1, [0xf4080a03, 0xfa000000, 0xf4040b03, 0xfa000008]);
+    words.insert(7, 0xbf8cc07f);
+    let rows = run(&words).unwrap();
+    assert_eq!(
+        rows.entries.values().next().unwrap().1,
+        reference.entries.values().next().unwrap().1
+    );
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_HELPER_FIXTURE") {
+        let mut text = String::new();
+        rows.emit(&mut text).unwrap();
+        rows.emit_indirect(&mut text).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    let mut chained = words.clone();
+    chained.splice(3..5, [0xbf8cc07f, 0xf4100c14, 0xfa000000]);
+    assert!(run(&chained).is_err());
+    chained[4] = 0xf40c0c14;
+    run(&chained).unwrap();
+    let mut late = words.clone();
+    late.swap(7, 8);
+    run(&late).unwrap();
+    for (at, raw) in [
+        (1, 0xf4080300),
+        (1, 0xf4080000),
+        (1, 0xf4080800),
+        (1, 0xf4080a3f),
+        (2, 0xfc000000),
+        (3, 0xf4040a01),
+        (3, 0xf4040b14),
+        (7, 0xbf8c3f70),
+        (7, 0x7e080204),
+        (7, 0xbefe0420),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = raw;
+        assert!(run(&bad).is_err());
+    }
+}
+
+#[test]
 fn guarded_quad_uses_only_proven_launch_sgprs() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;

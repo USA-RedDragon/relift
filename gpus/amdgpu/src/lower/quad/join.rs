@@ -12,6 +12,8 @@ enum Scalar {
     Unknown,
     User,
     Saved,
+    Pending,
+    Opaque,
     Table(u32),
     Image,
     Sampler,
@@ -73,6 +75,33 @@ impl State {
                 *x = Lane::Missing
             }
         }
+        Ok(())
+    }
+
+    /// Scalar memory ignores EXEC. Keep nonvolatile results unavailable to the
+    /// joined emitter: only a dead load (or a dead address chain) may disappear.
+    fn entry_load(&mut self, i: &Inst) -> Result<(), String> {
+        let [w, z, ..] = i.raw;
+        let (dst, count) = tx::Tx::pixel_snapshot_span(i).map_err(|e| e.to_string())?;
+        let base = (w & 63) as usize * 2;
+        let end = (dst + count) as usize;
+        if w & !0x1fff != 0xf400_0000 | count.trailing_zeros() << 18
+            || z & 0xfff0_0003 != 0xfa00_0000
+            || end > 106
+        {
+            return Err("guarded quad scalar entry load controls".into());
+        }
+        if !matches!(
+            self.s.get(base..base + 2),
+            Some([Scalar::User, Scalar::User] | [Scalar::Opaque, Scalar::Opaque])
+        ) {
+            return Err("guarded quad scalar entry pointer".into());
+        }
+        let target = &mut self.s[dst as usize..end];
+        if target.contains(&Scalar::Saved) || target.contains(&Scalar::Pending) {
+            return Err("guarded quad scalar entry overwrite".into());
+        }
+        target.fill(Scalar::Pending);
         Ok(())
     }
 
@@ -225,8 +254,23 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
         let inside = bypass.is_some();
         match i.name() {
             "S_INST_PREFETCH" if state.exec == Exec::Entry => (),
+            "S_LOAD_DWORDX2" | "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" if state.exec == Exec::Entry => {
+                state.entry_load(i)?;
+                continue;
+            }
+            "S_WAITCNT" if w & 0x3f00 == 0 && state.s.contains(&Scalar::Pending) => {
+                for s in &mut state.s {
+                    if *s == Scalar::Pending {
+                        *s = Scalar::Opaque;
+                    }
+                }
+                continue;
+            }
             "S_MOV_B32" if state.exec == Exec::Entry => {
-                if !pixel_primitive_mask_move(i, users) || saved.is_some() {
+                if !pixel_primitive_mask_move(i, users)
+                    || saved.is_some()
+                    || matches!(state.s[users as usize], Scalar::Pending | Scalar::Opaque)
+                {
                     return Err("guarded quad primitive mask USER_SGPR".into());
                 }
                 primitive = true;
@@ -239,6 +283,9 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                     && (6..=104).contains(&d)
                     && d.is_multiple_of(2) =>
             {
+                if state.s[d..d + 2].contains(&Scalar::Pending) {
+                    return Err("guarded quad scalar entry EXEC overwrite".into());
+                }
                 saved = Some(d);
                 state.s[d..d + 2].fill(Scalar::Saved);
             }
@@ -270,6 +317,9 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                 guard = Some(k);
             }
             "S_CBRANCH_SCC0" if guard.is_some() && !inside && !joined && w & 0x8000 == 0 => {
+                if state.s.contains(&Scalar::Pending) {
+                    return Err("guarded quad scalar entry wait".into());
+                }
                 bypass = Some((pc + (w & 65535) as usize, body.len(), state.clone()));
             }
             "V_INTERP_MOV_F32" => {
