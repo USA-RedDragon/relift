@@ -1,7 +1,7 @@
 use super::sampled_catalog;
 
 const SCALAR: [u32; 17] = [
-    0xf4080200, 0xfa000000, 0xbf8cc07f, 0xbefc0302, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101,
+    0xf4080100, 0xfa000000, 0xbf8cc07f, 0xbefc0302, 0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101,
     0x7e080204, 0x7e0a0205, 0x7e0c0206, 0x7e0e0207, 0x5e100b04, 0x5e120f06, 0xf8001c0f, 0x00000908,
     0xbf810000,
 ];
@@ -39,7 +39,12 @@ fn scalar_material_no_texture() {
     ] {
         let mut bad = mrt.clone();
         bad[k] = word;
-        assert!(launch(&bad, 0x14, 1).is_err(), "word {k}");
+        let why = launch(&bad, 0x14, 1).err().expect("scalar near miss");
+        match k {
+            2 => assert!(why.contains("pixel snapshot incomplete"), "{why}"),
+            8 => assert!(why.contains("undefined or wave-dependent operand"), "{why}"),
+            _ => (),
+        }
     }
     assert!(launch(&mrt, 0x14, 0).is_err());
     assert!(launch(&mrt, 0x14, 2).is_err());

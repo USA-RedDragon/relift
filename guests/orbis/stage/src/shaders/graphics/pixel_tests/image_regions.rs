@@ -244,9 +244,20 @@ fn sampled_draw_paths_choose_guarded_descriptors() {
         bad[site] = word;
         assert!(launch(&bad).is_err(), "site {site}");
     }
-    let mut unknown = code;
-    unknown[28] = 0xf4080200;
-    assert!(launch(&unknown).is_err());
+    let mut split = code;
+    split[28] = 0xf4080200;
+    let c = launch(&split).expect("guarded low half and unconditional high half");
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert_eq!(text.matches(".path_count = 3").count(), 2);
+    assert_eq!(text.matches(".path_count = 1").count(), 1);
+    assert!(text.contains(".image_sgpr = UINT32_MAX, .image_ids = &(const uint32_t[8]){ 53u, 54u, 55u, 56u, 37u, 38u, 39u, 40u }, .dimension = 1, .inline_sampler = { 8u }, .path_id = 3"), "{text}");
+    split[30] = 0xbf8cc17f;
+    let error = launch(&split)
+        .err()
+        .expect("guarded low half still pending");
+    assert!(error.contains("unavailable scalar image"), "{error}");
 }
 #[test]
 fn sampled_vote_complement_and_empty_work() {

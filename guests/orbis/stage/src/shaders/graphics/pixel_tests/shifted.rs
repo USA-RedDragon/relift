@@ -241,6 +241,30 @@ fn shifted_sdwa_snapshot() {
             bad[k] ^= 1 << bit;
             let result = build(&bad);
             match (k, bit) {
+                (25, 13..=15) => {
+                    let c = result.unwrap_or_else(|e| panic!("SDWA modifier bit {bit}: {e}"));
+                    let key = c.entries.keys().next().unwrap();
+                    assert_eq!(c.sampled_masks[key], 0xfffff);
+                    assert!(super::sampled_opcode(&c, 131) && super::sampled_opcode(&c, 190));
+                    assert_ne!(super::sampled_words(&c), spv.as_slice());
+                    if bit == 13 {
+                        let launch = |w: &[u32], mode| {
+                            super::sampled_catalog(w, 0x44444, [0x302, 0x302, 6, mode, 1 << 24, 1])
+                        };
+                        let off = launch(&bad, 0xc0000).expect("SDWA CLAMP without DX10");
+                        for (rows, clamp) in [(&off, 1), (&c, 2)] {
+                            let mut text = String::new();
+                            rows.emit(&mut text).unwrap();
+                            assert!(text.contains(&format!(".dx10_clamp_key = {clamp}")));
+                        }
+                        assert_ne!(super::sampled_words(&off), super::sampled_words(&c));
+                        bad[25] = 0x86862626;
+                        let why = launch(&bad, 0x2c0000).err().expect("undefined s38");
+                        assert!(why.contains("undefined or wave-dependent operand"), "{why}");
+                    } else {
+                        assert!(super::sampled_words(&c).contains(&0x7eff_ffff));
+                    }
+                }
                 (25 | 27, 20 | 21 | 28 | 29) | (27, 17 | 18 | 25 | 26) => {
                     let c = result.unwrap_or_else(|e| panic!("control {k} bit {bit}: {e}"));
                     assert!(super::sampled_opcode(&c, 131) && super::sampled_opcode(&c, 190));

@@ -64,8 +64,8 @@ fn level_zero_single_descriptor() {
         (1, 0xbe820380, "buffered pixel S_MOV_B32"),
         (5, 0xbe840380, "unavailable scalar S_LOAD_DWORDX8 root"),
         (5, 0xbe850300, "split source S_LOAD_DWORDX8 root"),
-        (17, 0xbe900380, "unavailable scalar image"),
-        (17, 0xbe910300, "split source image"),
+        (16, 0xbe900380, "pixel snapshot pending overwrite"),
+        (17, 0xbe91032c, "pixel snapshot unavailable scalar"),
         (17, 0xbe8a0300, "level-zero sampler provenance"),
     ] {
         let mut bad = words.clone();
@@ -76,6 +76,24 @@ fn level_zero_single_descriptor() {
         } else {
             let error = build(&bad).err().expect("stale scalar provenance");
             assert!(error.contains(reason), "{error}");
+        }
+    }
+    for (op, ids) in [
+        (0xbe900380, "2147483655u, 36u, 37u, 38u, 39u, 40u, 41u, 42u"),
+        (0xbe910300, "35u, 1u, 37u, 38u, 39u, 40u, 41u, 42u"),
+    ] {
+        let mut replaced = words.clone();
+        replaced.insert(17, op);
+        let c = build(&replaced).expect("waited image with one replaced word");
+        let text = super::computed_words(&c, [2147483650, 2147483654, 2147483648, 2147483649]);
+        assert!(
+            text.contains(&format!(
+                ".image_sgpr = UINT32_MAX, .image_ids = &(const uint32_t[8]){{ {ids} }}"
+            )),
+            "{text}"
+        );
+        if op == 0xbe900380 {
+            assert!(text.contains("v2147483655 = 0ULL"));
         }
     }
     let mut copied = words;
@@ -123,40 +141,97 @@ fn level_zero_image_pair() {
 fn level_zero_controls_and_dependencies() {
     let build = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let words = level_zero();
+    let mut width = words.clone();
+    width[12] = 0x92098c04;
+    let c = build(&width).expect("waited s4 supplies both sampler widths");
+    let text = super::computed_words(&c, [2147483651, 2147483654, 2147483649, 2147483650]);
+    assert_eq!(
+        text.matches(".inline_sampler = { 2147483651u, 2147483654u, 2147483649u, 2147483650u }")
+            .count(),
+        2
+    );
+    assert!(text.contains("read_word(data, 33u, &w33)"));
+    assert!(text.contains("v2147483652 = 12ULL"));
+    assert!(text.contains("v2147483653 = ((1ULL << (v33 & 31)) - 1) << (v2147483652 & 31)"));
+    assert!(text.contains("v2147483654 = (uint32_t)v2147483653"));
+    width[12] = 0x92098c2c;
+    let error = super::sampled_catalog(&width, 4, [2, 2, 2, 0xc0000, 0, 1])
+        .err()
+        .expect("undefined s44 width");
+    assert!(error.contains("unavailable computed sampler"), "{error}");
     for (at, op) in [
         (7, 0xbf800000),
-        (12, 0x92098c04),
         (19, 0xbf800000),
         (20, 0xf09c0f10),
         (20, 0xf09c0008),
         (20, 0xf09c0108),
-        (23, 0x00661002),
         (24, 0xbf8c3f71),
     ] {
         let mut bad = words.clone();
         bad[at] = op;
         assert!(build(&bad).is_err(), "accepted mutation {at}");
     }
+    let buffered = |code: &[u32]| {
+        use relift_gpu_amdgpu::{Decode, Isa};
+        let program = Isa::Ps5.decode_all(code).unwrap();
+        super::super::pixel::buffered::prove(&program, 2, 1, 2, 4, true, Some(&mut Vec::new()))
+    };
+    let sampler = [2147483651, 2147483655, 2147483649, 2147483650];
+    let mut mixed = words.clone();
+    mixed[23] = 0x00661002;
+    assert_eq!(
+        buffered(&mixed).unwrap_err(),
+        "level-zero sampler provenance"
+    );
+    let c = build(&mixed).expect("second sample uses the waited s12:15 descriptor");
+    let text = super::computed_words(&c, sampler);
+    assert!(text.contains(".image_sgpr = 14, .dimension = 1, .inline_sampler = { 2u }"));
     let mut split = words.clone();
     split.insert(20, 0xb0100001);
-    assert!(build(&split).is_err());
+    let c = build(&split).expect("first image word replaced after LGKM completion");
+    let text = super::computed_words(&c, sampler);
+    assert!(text.contains("v2147483656 = 1ULL"));
+    assert!(text.contains(
+        ".image_ids = &(const uint32_t[8]){ 2147483656u, 40u, 41u, 42u, 43u, 44u, 45u, 46u }"
+    ));
+    split[19] = 0xbf8cc17f;
+    assert!(build(&split).is_err_and(|e| e.contains("pending overwrite")));
     let mut negative = words.clone();
     negative[10] |= 1 << 31;
     assert_eq!(
-        build(&negative).err().as_deref(),
-        Some("level-zero sampler literal high bit")
+        buffered(&negative).unwrap_err(),
+        "level-zero sampler literal high bit"
     );
+    let c = build(&negative).expect("computed sampler keeps both halves of literal pair");
+    let text = super::computed_words(&c, sampler);
+    assert!(text.contains("v2147483649 = (uint32_t)v2147483648"));
+    assert!(text.contains("v2147483650 = v2147483648 >> 32"));
     for s in 8..12 {
         let mut read = words.clone();
         read.insert(13, 0x7e125400 | s);
-        assert!(build(&read).is_err(), "consumed sampler s{s}");
+        assert_eq!(
+            buffered(&read).unwrap_err(),
+            "pixel vector unavailable scalar"
+        );
+        let c = build(&read).expect("scalar reciprocal preserves the computed sampler");
+        super::computed_words(&c, sampler);
     }
     let mut root = words.clone();
     root[13] |= 5;
     assert!(build(&root).is_err_and(|e| e.contains("S_LOAD_DWORDX16 root")));
     let mut overwritten = words.clone();
     overwritten.splice(20..20, [0xf4040200, 0xfa000000, 0xbf8cc07f]);
-    assert!(build(&overwritten).is_err_and(|e| e.contains("sampler provenance")));
+    assert_eq!(
+        buffered(&overwritten).unwrap_err(),
+        "level-zero sampler provenance"
+    );
+    let c = build(&overwritten).expect("waited sampler prefix replaces two expressions");
+    super::computed_words(&c, [55, 56, 2147483649, 2147483650]);
+    overwritten[22] = 0xbf8cc17f;
+    let error = super::sampled_catalog(&overwritten, 4, [2, 2, 2, 0xc0000, 0, 1])
+        .err()
+        .expect("unwaited sampler prefix");
+    assert!(error.contains("unavailable computed sampler"), "{error}");
     let mut partial = words.clone();
     partial.drain(9..11);
     assert!(build(&partial).is_err_and(|e| e.contains("sampler provenance")));
@@ -296,6 +371,61 @@ fn z_snapshot_literal_mad() {
     );
 }
 
+fn assert_median_clamp(spv: &[u32]) {
+    let mut constants = vec![None; spv[3] as usize];
+    let mut ops = Vec::new();
+    let mut words = &spv[5..];
+    while !words.is_empty() {
+        let (op, rest) = words.split_at((words[0] >> 16) as usize);
+        if op[0] as u16 == 43 && op.len() == 4 {
+            constants[op[2] as usize] = Some(op[3]);
+        }
+        ops.push(op);
+        words = rest;
+    }
+    let value = |id: u32| constants[id as usize];
+    let mut clamps = 0;
+    for window in ops.windows(9) {
+        let &[
+            median,
+            magnitude,
+            nan,
+            above,
+            upper,
+            negative,
+            lower,
+            result,
+            store,
+        ] = window
+        else {
+            unreachable!();
+        };
+        if window
+            .iter()
+            .map(|op| op[0] as u16)
+            .ne([169, 199, 172, 172, 169, 172, 169, 169, 62])
+        {
+            continue;
+        }
+        let x = median[2];
+        assert_eq!(magnitude[3], x);
+        assert_eq!(value(magnitude[4]), Some(0x7fff_ffff));
+        assert_eq!(nan[3], magnitude[2]);
+        assert_eq!(value(nan[4]), Some(0x7f80_0000));
+        assert_eq!(above[3], x);
+        assert_eq!(value(above[4]), Some(1.0f32.to_bits()));
+        assert_eq!(upper[3..], [above[2], above[4], x]);
+        assert_eq!(negative[3..], [x, magnitude[4]]);
+        assert_eq!(value(lower[4]), Some(0));
+        assert_eq!(lower[3], negative[2]);
+        assert_eq!(lower[5], upper[2]);
+        assert_eq!(result[3..], [nan[2], lower[4], lower[2]]);
+        assert_eq!(store[2], result[2]);
+        clamps += 1;
+    }
+    assert_eq!(clamps, 1);
+}
+
 #[test]
 fn z_constant_sampler() {
     let mut words = super::shifted::shifted_buffer_mrt(2);
@@ -313,22 +443,32 @@ fn z_constant_sampler() {
     let mut median = words.clone();
     median.splice(22..22, [0xd5570008, 0x042a1308]);
     build(&median).expect("Z sampler register median");
-    for (at, op, args) in [
-        (21, 0xd5570008, 0x042a1308),
-        (22, 0xd5570008, 0x04b21308),
-        (22, 0xd5570008, 0x00a21308),
-        (22, 0xd5578008, 0x042a1308),
-        (22, 0xd5570008, 0x242a1308),
+    let mut drawable = words.clone();
+    drawable[13] = 0x92aaac80;
+    drawable[15] = 0x08000012;
+    let mut clamped = drawable.clone();
+    clamped.splice(22..22, [0xd5578008, 0x042a1308]);
+    let c = build(&clamped).expect("waited clamped MED3 with normalized point sampler");
+    let text = super::computed_words(&c, [2147483658, 2147483659, 2147483655, 2147483656]);
+    assert!(text.contains(".dx10_clamp_key = 2"));
+    assert!(text.contains("v2147483657 = 134217746ULL"));
+    assert!(text.contains("v2147483651 = 0ULL"));
+    assert_median_clamp(super::sampled_words(&c));
+    for (at, args, reason) in [
+        (21, 0x042a1308, "pixel sample not ready"),
+        (22, 0x04b21308, "pixel undefined VGPR on incoming edge"),
     ] {
-        let mut bad = words.clone();
-        bad.splice(at..at, [op, args]);
-        if at == 22 && op == 0xd5570008 && matches!(args, 0x00a21308 | 0x242a1308) {
-            let c = build(&bad).expect("waited MED3 with s40 or negated first operand");
-            super::computed_words(&c, [2147483658, 2147483659, 2147483655, 2147483656]);
-            assert_ne!(super::sampled_words(&c), super::sampled_words(&rows));
-        } else {
-            assert!(build(&bad).is_err(), "{at} {op:x} {args:x}");
-        }
+        let mut bad = drawable.clone();
+        bad.splice(at..at, [0xd5570008, args]);
+        let error = build(&bad).err().expect("MED3 input unavailable");
+        assert_eq!(error, reason);
+    }
+    for args in [0x00a21308, 0x242a1308] {
+        let mut changed = words.clone();
+        changed.splice(22..22, [0xd5570008, args]);
+        let c = build(&changed).expect("waited MED3 with s40 or negated first operand");
+        super::computed_words(&c, [2147483658, 2147483659, 2147483655, 2147483656]);
+        assert_ne!(super::sampled_words(&c), super::sampled_words(&rows));
     }
     for k in [6, 12, 13, 18, 21] {
         let mut bad = words.clone();

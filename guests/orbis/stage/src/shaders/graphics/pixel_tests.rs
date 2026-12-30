@@ -6320,6 +6320,25 @@ fn layered_sample_refuses_unproved_inputs() {
             }
             let mut bad = p.clone();
             bad[k] ^= 1 << bit;
+            if (word, bit) == (0xf000_0128, 5) {
+                assert_eq!(bad[k], 0xf000_0108);
+                let rows = sampled_catalog(&bad, 4, launch).expect("2D fetch with split image");
+                let plan = rows.pixel_snapshots.values().next().unwrap();
+                assert_eq!(plan.samples.len(), 2);
+                assert_eq!(plan.samples[0][1], u32::MAX);
+                assert_eq!(plan.samples[1], [19, 15]);
+                assert!(sampled_opcode(&rows, 95) && sampled_opcode(&rows, 87));
+                let mut recipe = String::new();
+                rows.emit_indirect(&mut recipe).unwrap();
+                assert_eq!(recipe.matches(".dimension = 1,").count(), 2);
+                assert!(recipe.contains(".image_ids = &(const uint32_t[8]){ 35u, 36u, 37u, 38u, 39u, 40u, 42u, 43u }, .dimension = 1, .inline_sampler = { 4294967295u }"));
+                bad[k + 1] = 0x0000_0685;
+                let why = sampled_catalog(&bad, 4, launch)
+                    .err()
+                    .expect("undefined v133");
+                assert!(why.contains("image undefined helper input"), "{why}");
+                continue;
+            }
             assert!(
                 catalog_inputs(&bad, 4, launch).is_err(),
                 "operation {k} bit {bit}"
@@ -6973,16 +6992,22 @@ fn center_inline_sampler_needs_only_param0_xy() {
     four[19] = 0x5e000300;
     four[20] = 0x5e020702;
     four[18..21].rotate_left(1);
-    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 4, 0x22c0042, 0, 1]);
+    let launch = |p: &[u32]| sampled_catalog(p, 4, [2, 2, 4, 0x22c0042, 0, 1]);
     let mut recipe = String::new();
     launch(&four).unwrap().emit_indirect(&mut recipe).unwrap();
     assert!(recipe.contains(".image = { 2, 32, 0, 0, 8,"));
-    for (index, word) in [
-        (1, 0xbefc0302),
-        (6, 0xf40c0002),
-        (16, 0x00410002),
-        (20, 0xbefe0408),
-    ] {
+    let mut overlap = four;
+    overlap[16] = 0x00410002;
+    let split = launch(&overlap).expect("s4:7 followed by the four sampler words");
+    let text = computed_words(&split, [2147483651, 2147483655, 2147483649, 2147483650]);
+    assert!(text.contains(".image_ids = &(const uint32_t[8]){ 37u, 38u, 39u, 40u, 2147483651u, 2147483655u, 2147483649u, 2147483650u }, .dimension = 1, .computed_sampler = true"));
+    overlap[16] = 0x00430002;
+    let why = launch(&overlap).err().expect("undefined s12:19");
+    assert!(
+        why.contains("pixel snapshot unavailable computed image"),
+        "{why}"
+    );
+    for (index, word) in [(1, 0xbefc0302), (6, 0xf40c0002), (20, 0xbefe0408)] {
         let mut bad = four;
         bad[index] = word;
         assert!(launch(&bad).is_err(), "four-word mutation {index}");

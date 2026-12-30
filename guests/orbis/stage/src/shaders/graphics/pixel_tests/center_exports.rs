@@ -46,7 +46,6 @@ fn sampled_center_export_near_misses() {
         (1, [0xf8001c01, 4]),
         (1, [0xf8001881, 4]),
         (9, [0xf800180f, 0xff060504]),
-        (4, [0xf8001c03, 4]),
         (0x44, [0xf8001c0f, 0x504]),
     ] {
         assert!(sample(format, &tail).is_err());
@@ -62,6 +61,41 @@ fn sampled_center_export_near_misses() {
         let mut bad = [0x5e100b04, 0xf8001403, 8, 0xf8000811, 7];
         bad[index] = word;
         assert!(sample(0x14, &bad).is_err());
+    }
+}
+
+#[test]
+fn sampled_packed_export_requires_all_lanes() {
+    let raw = [0xf8001c03, 4, 0xbf810000];
+    let launch = |code: &[u32]| catalog_inputs(code, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let c = sample(4, &raw[..2]).expect("completed packed source");
+    let (key, _) = c.entries.first_key_value().unwrap();
+    assert_eq!(c.sampled_masks[key], 3);
+    let mut code = [&CENTER[..16], &raw].concat();
+    code[14] = 0xbf8c0001;
+    let reason = launch(&code).err().expect("vmcnt(1) before packed export");
+    assert!(reason.contains("VM completion"), "{reason}");
+    code[14] = CENTER[14];
+    code[17] = 255;
+    let reason = launch(&code).err().expect("undefined packed word");
+    assert!(
+        reason.contains("undefined or wave-dependent operand"),
+        "{reason}"
+    );
+    for prefix in [&[0xbf068000, 0xbf840001][..], &[0x7c020f04, 0xbe98246a]] {
+        let code = [
+            &CENTER[..15],
+            prefix,
+            &[0x7e100304, CENTER[15], raw[0], 8, raw[2]],
+        ]
+        .concat();
+        let reason = launch(&code)
+            .err()
+            .expect("partial packed write before restore");
+        assert!(
+            reason.contains("undefined or wave-dependent operand"),
+            "{reason}"
+        );
     }
 }
 
@@ -94,7 +128,6 @@ fn sampled_center_export_eight_targets() {
         (6, 0xf8000081),
         (8, 0xf8000841),
         (10, 0xf8001463),
-        (13, 4),
         (14, 0xf800045f),
         (15, 0xff040504),
         (16, 0xf800002f),
@@ -103,6 +136,18 @@ fn sampled_center_export_eight_targets() {
         bad[index] = word;
         assert!(sample(format, &bad).is_err(), "word {index}");
     }
+    let mut raw = tail;
+    raw[13] = 4;
+    let raw_catalog = sample(format, &raw).expect("packed bits in a completed image word");
+    assert_ne!(super::sampled_words(&raw_catalog), spv.as_slice());
+    raw[13] = 255;
+    let reason = sample(format, &raw)
+        .err()
+        .expect("undefined packed MRT word");
+    assert!(
+        reason.contains("undefined or wave-dependent operand"),
+        "{reason}"
+    );
     assert!(sample(format & !0xf0, &tail).is_err());
 }
 

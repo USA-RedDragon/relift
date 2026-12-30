@@ -177,7 +177,26 @@ fn structured_frozen_image_center() {
     }
     let mut split = CENTER.to_vec();
     split.splice(5..5, [0xf4000240, 0xfa000020, 0xbf8cc07f]);
-    assert!(launch(&split).is_err_and(|e| e.contains("split source")));
+    let image = ".image_sgpr = UINT32_MAX, .image_ids = &(const uint32_t[8]){ 33u, 45u, 35u, 36u, 37u, 38u, 39u, 40u }, .dimension = 1, .inline_sampler = { 8u }";
+    for offset in [32, 48] {
+        split[6] = 0xfa000000 | offset;
+        let c = launch(&split).expect("waited image word from a shared or distinct offset");
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(&format!("{{ 1, 1, {offset}, 0, 0, 0, 0, 0, false }}")));
+        assert!(text.contains(image), "{text}");
+    }
+    split[7] = 0xbf8cc17f;
+    let error = launch(&split).err().expect("pending replacement word");
+    assert!(error.contains("unavailable scalar image"), "{error}");
+    let mut root = CENTER.to_vec();
+    root.insert(0, 0xbe810300);
+    let error = launch(&root).err().expect("split descriptor pointer");
+    assert!(
+        error.contains("split source S_LOAD_DWORDX8 root"),
+        "{error}"
+    );
     let mut branch = CENTER.to_vec();
     branch.insert(12, 0xbf880002);
     assert!(launch(&branch).is_err());

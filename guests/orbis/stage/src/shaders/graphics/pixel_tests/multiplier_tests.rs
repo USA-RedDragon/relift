@@ -110,14 +110,31 @@ fn chained_multiplier() {
             .unwrap()
             .contains("reads overwritten J")
     );
-    let mut wrong = low.clone();
-    wrong[20] = 0x5e020501;
-    assert!(
-        catalog(&wrong, 4, 2, 2, 2)
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let mut swizzle = low.clone();
+    swizzle[20] = 0x5e020501;
+    let program = Isa::Ps5.decode_all(&swizzle).unwrap();
+    assert_eq!(
+        super::super::pixel::multiplier::prove(&program, 2)
             .err()
-            .unwrap()
-            .contains("packed output provenance")
+            .as_deref(),
+        Some("PS multiplier packed output provenance")
     );
+    let material = |p: &[u32]| super::sampled_catalog(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let ra = material(&swizzle).expect("RA and BA from waited products");
+    let key = ra.entries.keys().next().unwrap();
+    assert!(key.multiplier.is_none());
+    let plan = &ra.pixel_snapshots[key];
+    assert_eq!(plan.loads.len(), 2);
+    assert_eq!(plan.word_count(), 6);
+    assert!(plan.samples.is_empty());
+    swizzle[20] = 0x5e020101;
+    let rb = material(&swizzle).expect("RB and BA from the same products");
+    assert!(plan == rb.pixel_snapshots.values().next().unwrap());
+    assert_ne!(super::sampled_words(&ra), super::sampled_words(&rb));
+    swizzle[20] = 0x5e021901;
+    let why = material(&swizzle).err().expect("undefined v12");
+    assert!(why.contains("image undefined helper input"), "{why}");
     let mut late = reuse.clone();
     late.swap(7, 10);
     assert!(
@@ -154,20 +171,50 @@ fn chained_multiplier() {
             .unwrap();
         assert!(error.contains("SPI_BARYC_CNTL"));
     }
-    for (at, bad) in [
-        (2, 0xf4040102),
-        (3, 0xfa000001),
-        (4, 0xbf800000),
-        (5, 0xf4080001),
-        (6, 0x00000010),
-        (15, 0xbf800000),
-        (16, 0x10040404),
-        (17, 0x10060600),
-        (20, 0x5e040702 | 8),
-        (23, 0x0202),
+    let [direct, indexed, pointer, reused, duplicate] = [
+        (5, 0xf4080001, "pointer provenance", 3, 0),
+        (6, 0x00000010, "load form", 33, 1),
+        (16, 0x10040404, "channel provenance", 33, 0),
+        (17, 0x10060600, "channel provenance", 33, 0),
+        (23, 0x0202, "packed output provenance", 33, 0),
+    ]
+    .map(|(at, value, stop, root, index)| {
+        let mut alternate = words.clone();
+        alternate[at] = value;
+        let program = Isa::Ps5.decode_all(&alternate).unwrap();
+        assert_eq!(
+            super::super::pixel::multiplier::prove(&program, 4).err(),
+            Some(format!("PS multiplier {stop}"))
+        );
+        let rows = super::sampled_catalog(&alternate, 4, [2, 2, 4, 0xc0000, 0, 1])
+            .unwrap_or_else(|why| panic!("scalar alternative {at}: {why}"));
+        let key = rows.entries.keys().next().unwrap();
+        assert!(key.multiplier.is_none());
+        let plan = &rows.pixel_snapshots[key];
+        assert!(plan.samples.is_empty());
+        assert_eq!(plan.loads.len(), 2);
+        let mut text = String::new();
+        plan.emit(&mut text, 0).unwrap();
+        assert!(text.contains("{ 1, 2, 8, 0, 0, 0, 0, 0, false },"));
+        assert!(text.contains(&format!("{{ {root}, 4, 16, {index}, 0, 0, 0, 0, false }},")));
+        super::sampled_words(&rows).to_vec()
+    });
+    assert_eq!(direct, indexed);
+    for changed in [pointer, reused, duplicate] {
+        assert_ne!(changed, direct);
+    }
+    for (at, bad, stop) in [
+        (2, 0xf4040102, "unavailable scalar S_LOAD_DWORDX2 root"),
+        (3, 0xfa000001, "pixel snapshot load controls"),
+        (4, 0xbf800000, "unavailable scalar S_LOAD_DWORDX4 root"),
+        (15, 0xbf800000, "pixel snapshot incomplete"),
+        (20, 0x5e040702 | 8, "image undefined helper input"),
     ] {
         let mut invalid = words.clone();
         invalid[at] = bad;
-        assert!(catalog(&invalid, 4, 2, 2, 4).is_err(), "{at}");
+        let why = super::sampled_catalog(&invalid, 4, [2, 2, 4, 0xc0000, 0, 1])
+            .err()
+            .expect(stop);
+        assert!(why.contains(stop), "word {at}: {why}");
     }
 }

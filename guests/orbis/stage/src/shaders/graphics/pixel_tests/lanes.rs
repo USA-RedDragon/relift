@@ -132,7 +132,13 @@ fn sampled_lane_spill_guarded_scalar_restore() {
     arm[4] = 0xd760_0008;
     arm[6] = 0x7e08_0208;
     let later = [&arm[..], &CENTER[12..15]].concat();
-    super::sampled_mutations::check("later", lane_catalog(&later, true));
+    let error = lane_catalog(&later, true)
+        .err()
+        .expect("partially restored image");
+    let old = error
+        .strip_suffix("; image: branch; image: pixel snapshot unavailable computed image")
+        .unwrap_or_else(|| panic!("{error}"));
+    super::sampled_mutations::check("later", Err(old.to_owned()));
     for word in [0xbefc_0302, 0xbefe_0300, 0xbe9e_0300, 0xbe82_0300] {
         let mut bad = moved;
         bad[4] = word;
