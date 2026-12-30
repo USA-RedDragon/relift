@@ -15,6 +15,7 @@
 #include "pm4_shadow.h"
 #include "pm4_pair.h"
 #include "fragment_cache.h"
+#include "unchanged.h"
 #include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
@@ -180,6 +181,8 @@ static pthread_cond_t g_pin_changed = PTHREAD_COND_INITIALIZER;
 
 static rl_fragment_vm_cache *g_fragment;
 static uint64_t g_fragment_serial, g_fragment_generation;
+static bool g_versions;
+static uint64_t g_versions_map;
 
 static void fragment_drop_locked(void)
 {
@@ -190,6 +193,8 @@ static void fragment_drop_locked(void)
 
 static void topology_locked(rl_shadow_kind kind)
 {
+    if (g_versions)
+        rl_versions_reset_locked();
     if (g_fragment)
         fragment_drop_locked();
     rl_shadow_stop(kind);
@@ -197,6 +202,8 @@ static void topology_locked(rl_shadow_kind kind)
 
 static void fragment_write_locked(uint64_t addr, size_t bytes)
 {
+    if (g_versions)
+        rl_versions_write_locked(addr, bytes);
     if (!g_fragment_generation || !bytes)
         return;
     const rl_fragment_projection *p = &g_fragment->value;
@@ -2427,23 +2434,15 @@ static bool image_gpu_access_locked(uint64_t addr, size_t size, uint32_t need)
 
 static bool fragment_available_locked(void);
 
-rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
-                                                  size_t capacity, size_t *count)
+static rl_fragment_result range_facts_locked(rl_fragment_span planes[2], rl_fragment_region *rows,
+                                             size_t capacity, size_t *count)
 {
-    if (!count)
-        return RL_FRAG_BAD_RANGE;
-    *count = 0;
-    if (!rows || !color || !capacity || capacity > RL_FRAG_LIMIT)
-        return RL_FRAG_CAPACITY;
     if (!fragment_available_locked())
         return RL_FRAG_OBSERVER;
     uint64_t generation = __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE);
     if (!generation || generation == UINT64_MAX)
         return RL_FRAG_INCOMPLETE;
-    rl_fragment_span planes[2];
-    rl_fragment_result rc = rl_fragment_surface(color, planes);
-    if (rc != RL_FRAG_OK)
-        return rc;
+    rl_fragment_result rc = RL_FRAG_OK;
     /** Validate both edges of a partial DCC page at the effective protection
      * granularity. Only the projection clips the checked rows to image bytes. */
     unsigned nplanes = planes[1].size ? 2 : 1;
@@ -2522,6 +2521,21 @@ rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, r
     return rc;
 }
 
+rl_fragment_result rl_orbis_fragment_facts_locked(const rl_orbis_color *color, rl_fragment_region *rows,
+                                                  size_t capacity, size_t *count)
+{
+    if (!count)
+        return RL_FRAG_BAD_RANGE;
+    *count = 0;
+    if (!rows || !color || !capacity || capacity > RL_FRAG_LIMIT)
+        return RL_FRAG_CAPACITY;
+    if (!fragment_available_locked())
+        return RL_FRAG_OBSERVER;
+    rl_fragment_span planes[2];
+    rl_fragment_result rc = rl_fragment_surface(color, planes);
+    return rc == RL_FRAG_OK ? range_facts_locked(planes, rows, capacity, count) : rc;
+}
+
 static bool fragment_guards_clear_locked(void)
 {
     const rl_fragment_projection *p = &g_fragment->value;
@@ -2557,6 +2571,71 @@ static bool fragment_modes_clear(void)
     return !rl_setting_int("debug.gdb") &&
            rl_setting_text("debug.trace_fn", RL_SOURCE_ENV, first, sizeof first) && !first[0] &&
            rl_setting_text("renderdoc.capture", RL_SOURCE_ENV, first, sizeof first) && !first[0];
+}
+
+void rl_orbis_versions_enable(bool enable)
+{
+    pthread_mutex_lock(&g_lock);
+    rl_versions_reset_locked();
+    g_versions = enable;
+    pthread_mutex_unlock(&g_lock);
+}
+
+static bool versions_available_locked(void)
+{
+    if (!g_versions)
+        return false;
+    uint64_t map = __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE);
+    if (map != g_versions_map) {
+        rl_versions_reset_locked();
+        g_versions_map = map;
+    }
+    if (!map || map == UINT64_MAX || !fragment_available_locked()) {
+        rl_versions_reset_locked();
+        return false;
+    }
+    return true;
+}
+
+uint64_t rl_orbis_before_copy(uint64_t addr, size_t bytes)
+{
+    if (!bytes || bytes > UINT64_MAX - addr)
+        return 0;
+    pthread_mutex_lock(&g_lock);
+    uint64_t version = 0;
+    if (g_vm.host_page && g_ps5_space && versions_available_locked()) {
+        rl_fragment_region *rows = malloc(RL_FRAG_LIMIT * sizeof *rows);
+        rl_fragment_projection *pages = malloc(sizeof *pages);
+        rl_fragment_span planes[2] = { { addr, bytes }, { 0, 0 } };
+        size_t n = 0;
+        if (rows && pages && range_facts_locked(planes, rows, RL_FRAG_LIMIT, &n) == RL_FRAG_OK &&
+            rl_fragment_project(pages, planes, rows, n, g_versions_map, true) == RL_FRAG_OK &&
+            g_versions_map == __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
+            version = rl_versions_record_locked(addr, bytes, pages);
+        free(pages);
+        free(rows);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return version;
+}
+
+bool rl_orbis_unchanged(uint64_t addr, size_t bytes, uint64_t version)
+{
+    pthread_mutex_lock(&g_lock);
+    bool current = versions_available_locked() && rl_versions_match_locked(addr, bytes, version);
+    pthread_mutex_unlock(&g_lock);
+    return current;
+}
+
+const char *rl_orbis_version_publish(uint64_t *version, uint64_t addr, const uint8_t *before,
+                                     const uint8_t *after, size_t bytes)
+{
+    pthread_mutex_lock(&g_lock);
+    if (!versions_available_locked())
+        *version = 0;
+    const char *reason = rl_versions_publish_locked(version, addr, before, after, bytes);
+    pthread_mutex_unlock(&g_lock);
+    return reason;
 }
 
 uint64_t rl_orbis_fragment_arm(const rl_orbis_color *color)

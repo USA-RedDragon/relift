@@ -4,6 +4,7 @@
 #include "runner.h"
 #include "surface_gfx10.h"
 #include "vkdev.h"
+#include "unchanged.h"
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -149,6 +150,9 @@ TEST(orbis_fragcache_dma)
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDmaData", 1), 0);
     rl_orbis_pm4 *p = processor();
     CHECK(p);
+    rl_orbis_versions_enable(true);
+    uint64_t observed = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(observed);
     uint64_t id = arm();
     CHECK(id);
     uint32_t src[17] = { 43 }, dst[17];
@@ -160,12 +164,15 @@ TEST(orbis_fragcache_dma)
     CHECK(rl_orbis_read(out + 256, dst, sizeof dst));
     CHECK(!memcmp(src, dst, sizeof src));
     CHECK(rl_orbis_fragment_current(&color, id));
+    CHECK(rl_orbis_unchanged(BASE, 4 * PAGE, observed));
     dma[4] = (uint32_t)ALIAS;
     dma[5] = ALIAS >> 32;
     CHECK(rl_orbis_write(out, dma, sizeof dma));
     CHECK(!rl_orbis_pm4_run(p, out, 7));
     CHECK(strstr(p->error, "unwritable DMA_DATA destination"));
     CHECK(!rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, observed));
+    rl_orbis_versions_enable(false);
     rl_orbis_pm4_free(p);
 }
 
@@ -186,6 +193,9 @@ TEST(orbis_fragcache_other_queue)
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverSubmitAcb", 1), 0);
     p->worker = p->acb = true;
     p->cb.dispatch = dispatch_store;
+    rl_orbis_versions_enable(true);
+    uint64_t observed = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(observed);
     uint64_t id = arm();
     CHECK(id);
     uint32_t cmd[] = { 0xc0031500, 19, 27, 1, 0x41 }, got[2];
@@ -195,12 +205,17 @@ TEST(orbis_fragcache_other_queue)
     CHECK_EQ(got[0], 19);
     CHECK_EQ(got[1], 27);
     CHECK(!rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, observed));
+    observed = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(observed);
     id = arm();
     CHECK(id);
     uint32_t label[] = { 0xc0033700, 0x00100200, (uint32_t)ALIAS, ALIAS >> 32, 13 };
     CHECK(rl_orbis_write(out, label, sizeof label));
     CHECK(!rl_orbis_pm4_run(p, out, 5));
     CHECK(!rl_orbis_fragment_current(&color, id));
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, observed));
+    rl_orbis_versions_enable(false);
     rl_orbis_pm4_free(p);
 }
 
@@ -314,4 +329,250 @@ TEST(orbis_fragcache_loss)
     CHECK_EQ(rl_vkdev_result(RLVK_ERROR_DEVICE_LOST), RLVK_ERROR_DEVICE_LOST);
     CHECK(!rl_orbis_fragment_current(&color, id));
     CHECK(!rl_orbis_fragment_arm(&color));
+}
+
+TEST(orbis_versions_publish)
+{
+    CHECK(setup());
+    CHECK(!rl_orbis_before_copy(BASE, 4 * PAGE));
+    rl_orbis_versions_enable(true);
+    CHECK(!rl_orbis_before_copy(BASE, 0));
+    CHECK(!rl_orbis_before_copy(UINT64_MAX - 5, 8));
+    uint64_t id = rl_orbis_before_copy(BASE, 4 * PAGE);
+    uint64_t other = rl_orbis_before_copy(ALIAS, PAGE);
+    uint64_t separate = rl_orbis_before_copy(META, 1);
+    CHECK(id && other && separate);
+    CHECK(!rl_orbis_unchanged(BASE, PAGE, id));
+    uint8_t before[2] = { 0 }, after[2] = { 5, 0 }, byte = 19, got[2];
+    uint64_t target = BASE + 3 * PAGE;
+    CHECK(rl_orbis_agc_read(target, before, 2));
+    CHECK(rl_orbis_agc_write(ALIAS + 1, &byte, 1));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, other));
+    CHECK(!rl_orbis_version_publish(&id, target, before, after, 2));
+    CHECK(!id);
+    CHECK(rl_orbis_agc_read(target, got, 2));
+    CHECK_EQ(got[0], 5);
+    CHECK_EQ(got[1], 19);
+    CHECK(rl_orbis_unchanged(META, 1, separate));
+    id = rl_orbis_before_copy(BASE, 4 * PAGE);
+    other = rl_orbis_before_copy(ALIAS, PAGE);
+    uint64_t old = id;
+    CHECK(id && other);
+    CHECK(!rl_orbis_version_publish(&id, target, got, before, 2));
+    CHECK(id && id != old && rl_orbis_unchanged(BASE, 4 * PAGE, id));
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, old));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, other));
+    CHECK(!rl_orbis_version_publish(&id, ALIAS, before, after, 2));
+    CHECK(!id);
+    rl_orbis_versions_enable(false);
+    rl_orbis_versions_enable(true);
+    CHECK(!rl_orbis_unchanged(META, 1, separate));
+    id = rl_orbis_before_copy(META, 1);
+    CHECK(id);
+    for (unsigned i = 0; i < 4095; ++i)
+        CHECK(rl_orbis_before_copy(BASE + i, 1));
+    CHECK(rl_orbis_unchanged(META, 1, id));
+    CHECK(rl_orbis_before_copy(ALIAS, 1));
+    CHECK(!rl_orbis_unchanged(META, 1, id));
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_versions_remap)
+{
+    uint64_t out = setup(), cpu = ALIAS + 2 * PAGE;
+    CHECK(out);
+    rl_orbis_versions_enable(true);
+    uint64_t id = rl_orbis_before_copy(ALIAS, PAGE);
+    CHECK(id);
+    CHECK_EQ(rl_orbis_munmap(ALIAS, PAGE), 0);
+    CHECK(!rl_orbis_before_copy(ALIAS, PAGE));
+    CHECK_EQ(attach(out, ALIAS, 1, 1, 0x30), 0);
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    id = rl_orbis_before_copy(ALIAS, PAGE);
+    CHECK(id);
+    CHECK_EQ(rl_orbis_protect(out, PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    CHECK_EQ(rl_orbis_protect(out, PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    id = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(id);
+    CHECK_EQ(attach(out, cpu, 1, 1, 3), 0);
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, id));
+    CHECK(!rl_orbis_before_copy(BASE, 4 * PAGE));
+    CHECK(!rl_orbis_before_copy(cpu, PAGE));
+    volatile uint8_t *native = rl_orbis_vm()->base + cpu;
+    *native = 71;
+    uint8_t got;
+    CHECK(rl_orbis_agc_read(ALIAS, &got, 1));
+    CHECK_EQ(got, 71);
+    CHECK_EQ(rl_orbis_munmap(cpu, PAGE), 0);
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, id));
+    id = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(id);
+    rl_orbis_direct_reset();
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, id));
+    rl_orbis_versions_enable(false);
+}
+
+static uint64_t dma_out, dma_record;
+
+static bool dma_between(uint64_t addr, const void *src, size_t n)
+{
+    if (addr != ALIAS + 2 * PAGE || n != 128 || rl_orbis_munmap(addr, PAGE) ||
+        attach(dma_out + 512, addr, 1, 1, 0x30))
+        return false;
+    dma_record = rl_orbis_before_copy(ALIAS, PAGE);
+    return dma_record && rl_orbis_unchanged(ALIAS, PAGE, dma_record) && rl_orbis_agc_write(addr, src, n);
+}
+
+TEST(orbis_versions_dma_gap)
+{
+    dma_out = setup();
+    uint64_t dst = ALIAS + 2 * PAGE;
+    CHECK(dma_out && !attach(dma_out + 512, dst, 1, 1, 3));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDmaData", 1), 0);
+    rl_orbis_pm4 *p = processor();
+    CHECK(p);
+    p->write = dma_between;
+    rl_orbis_versions_enable(true);
+    CHECK(!rl_orbis_before_copy(ALIAS, PAGE));
+    uint32_t src[32] = { 37, 51 }, got[32];
+    uint32_t dma[] = { 0xc0055000, 0xe0302000, (uint32_t)dma_out + 128, dma_out >> 32,
+                       (uint32_t)dst, dst >> 32, 0x40000080 };
+    CHECK(rl_orbis_write(dma_out + 128, src, sizeof src));
+    CHECK(rl_orbis_write(dma_out, dma, sizeof dma));
+    CHECK(rl_orbis_pm4_run(p, dma_out, 7));
+    CHECK(dma_record);
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, dma_record));
+    CHECK(rl_orbis_agc_read(ALIAS, got, sizeof got));
+    CHECK(!memcmp(src, got, sizeof src));
+    rl_orbis_versions_enable(false);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_versions_writers)
+{
+    CHECK(setup());
+    rl_orbis_versions_enable(true);
+    uint64_t id = rl_orbis_before_copy(ALIAS, PAGE);
+    uint8_t zero = 0, byte = 1, fill[64];
+    memset(fill, 53, sizeof fill);
+    CHECK(id);
+    CHECK(rl_orbis_agc_write(BASE + 3 * PAGE, fill, sizeof fill));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    id = rl_orbis_before_copy(ALIAS, PAGE);
+    uint64_t start;
+    size_t size;
+    CHECK(id && !rl_orbis_compute_view_lock(ALIAS, &start, &size));
+    bool ok = rl_orbis_compute_view_write_locked(ALIAS, &byte, 1);
+    rl_orbis_compute_view_unlock();
+    CHECK(ok && !rl_orbis_unchanged(ALIAS, PAGE, id));
+    id = rl_orbis_before_copy(ALIAS, PAGE);
+    CHECK(id && !rl_orbis_compute_publish(ALIAS, &byte, &zero, 1, false));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    id = rl_orbis_before_copy(ALIAS, PAGE);
+    CHECK(id && !rl_orbis_draw_publish(ALIAS, &zero, &byte, 1, false));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    id = rl_orbis_before_copy(ALIAS, PAGE);
+    uint32_t word = 33;
+    CHECK(id && !rl_orbis_queue_label(ALIAS, NULL, &word, sizeof word));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    id = rl_orbis_before_copy(ALIAS, PAGE);
+    CHECK(id && rl_orbis_agc_write(ALIAS, &zero, 1));
+    CHECK(rl_orbis_agc_write(ALIAS, &byte, 1));
+    CHECK(!rl_orbis_unchanged(ALIAS, PAGE, id));
+    rl_orbis_versions_enable(false);
+}
+
+static void *write_alias(void *arg)
+{
+    uint64_t at = *(uint64_t *)arg;
+    for (unsigned i = 1; i <= 2000; ++i)
+        if (!rl_orbis_agc_write(at, &i, sizeof i))
+            return arg;
+    return NULL;
+}
+
+TEST(orbis_versions_threads)
+{
+    CHECK(setup());
+    rl_orbis_versions_enable(true);
+    uint64_t id = rl_orbis_before_copy(BASE, 4 * PAGE);
+    CHECK(id);
+    uint64_t at[] = { ALIAS, BASE + 3 * PAGE + 4 };
+    pthread_t threads[2];
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK_EQ(pthread_create(&threads[i], NULL, write_alias, &at[i]), 0);
+    uint8_t before = 0, after = 7;
+    CHECK(!rl_orbis_version_publish(&id, BASE + PAGE, &before, &after, 1));
+    for (unsigned i = 0; i < 2000; ++i)
+        (void)rl_orbis_unchanged(BASE, 4 * PAGE, id);
+    for (unsigned i = 0; i < 2; ++i) {
+        void *result;
+        CHECK_EQ(pthread_join(threads[i], &result), 0);
+        CHECK(!result);
+    }
+    CHECK(!rl_orbis_unchanged(BASE, 4 * PAGE, id));
+    unsigned got[2];
+    CHECK(rl_orbis_agc_read(ALIAS, got, sizeof got));
+    CHECK_EQ(got[0], 2000);
+    CHECK_EQ(got[1], 2000);
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_versions_turnover)
+{
+    CHECK(setup());
+    rl_orbis_versions_enable(true);
+    uint64_t *versions = malloc(4096 * sizeof *versions);
+    CHECK(versions);
+    for (unsigned i = 0; i < 8192; ++i) {
+        unsigned slot = i % 4096;
+        uint64_t addr = BASE + (slot % 4) * PAGE;
+        uint64_t old = i < 4096 ? 0 : versions[slot];
+        versions[slot] = rl_orbis_before_copy(addr, PAGE);
+        CHECK(versions[slot] && !rl_orbis_unchanged(addr, PAGE, old));
+    }
+    uint8_t byte = 7;
+    CHECK(rl_orbis_agc_write(ALIAS + PAGE - 1, &byte, 1));
+    for (unsigned i = 0; i < 4096; ++i) {
+        uint64_t addr = BASE + (i % 4) * PAGE;
+        CHECK_EQ(rl_orbis_unchanged(addr, PAGE, versions[i]), i % 4 != 3);
+    }
+    free(versions);
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_versions_compare)
+{
+    CHECK(setup());
+    rl_orbis_versions_enable(true);
+    uint8_t *copy = malloc(4 * PAGE), *actual = malloc(4 * PAGE);
+    CHECK(copy && actual);
+    uint32_t state = 534725;
+    unsigned hits = 0, changes = 0;
+    for (unsigned i = 0; i < 2048; ++i) {
+        state = state * 1664525u + 1013904223u;
+        size_t first = (state >> 16) % (3 * PAGE);
+        size_t size = 4 * PAGE - first;
+        uint64_t id = rl_orbis_before_copy(BASE + first, size);
+        CHECK(id && rl_orbis_agc_read(BASE + first, copy, size / 2));
+        uint64_t dest = (state & 1 ? ALIAS : META) + (state >> 2) % PAGE;
+        uint8_t value = (uint8_t)(state >> 24);
+        CHECK(rl_orbis_agc_write(dest, &value, 1));
+        CHECK(rl_orbis_agc_read(BASE + first + size / 2, copy + size / 2, size - size / 2));
+        if (state & 2)
+            CHECK(rl_orbis_agc_write(BASE + (state >> 8) % (4 * PAGE), &value, 1));
+        CHECK(rl_orbis_agc_read(BASE + first, actual, size));
+        bool current = rl_orbis_unchanged(BASE + first, size, id);
+        bool changed = memcmp(copy, actual, size) != 0;
+        CHECK(!current || !changed);
+        if (state & 1)
+            CHECK(!current);
+        hits += current;
+        changes += changed;
+    }
+    CHECK(hits && changes);
+    free(actual);
+    free(copy);
+    rl_orbis_versions_enable(false);
 }
