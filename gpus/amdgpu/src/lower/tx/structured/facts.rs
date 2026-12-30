@@ -29,6 +29,7 @@ pub(super) fn screen(graph: &Graph) -> Res<()> {
 struct Facts {
     scalar: u128,
     pending: u128,
+    vm: super::waits::Vm,
     masks: u128,
     coverage: u128,
     vector: [bool; 256],
@@ -47,9 +48,8 @@ impl Facts {
         if self.exported != other.exported {
             return Err(stop("incompatible export paths"));
         }
-        if self.pending != other.pending {
-            return Err(stop("incompatible pending scalar paths"));
-        }
+        self.pending |= other.pending;
+        self.vm.join(other.vm);
         self.scalar &= other.scalar;
         self.masks &= other.masks;
         self.coverage &= other.coverage;
@@ -75,10 +75,16 @@ impl Facts {
     }
 
     fn source(&self, src: u32) -> Res<()> {
+        if src < 108 && self.pending & (1 << src) != 0 {
+            return Err(stop("scalar needs LGKM completion before read"));
+        }
         let defined = match src {
             0..=107 => self.scalar & (1 << src) != 0,
             128..=208 | 240..=248 | 255 => true,
-            256..=511 => self.vector[src as usize - 256],
+            256..=511 => {
+                self.vm.check(src as usize - 256)?;
+                self.vector[src as usize - 256]
+            }
             _ => false,
         };
         if !defined {
@@ -120,6 +126,7 @@ impl Facts {
     }
 
     fn write_vector(&mut self, dst: usize, options: &Options) -> Res<()> {
+        self.vm.check(dst)?;
         if !options.combined_sampler && options.ps_input_addr == 2 && dst < 2 {
             let Some(center) = &mut self.center else {
                 return Err(stop("center I/J overwritten"));
@@ -134,6 +141,13 @@ impl Facts {
 
     fn issue(&mut self, i: &Inst, options: &Options) -> Res<()> {
         let (dst, words) = super::Tx::pixel_snapshot_span(i)?;
+        if i.field("SDATA") != Some(dst)
+            || !i.op().operands.iter().any(|o| {
+                o.output && o.field == Some("SDATA") && u32::from(o.bits) == words * 32
+            })
+        {
+            return Err(stop("scalar result effect"));
+        }
         let base = (i.raw[0] & 63) * 2;
         let root = if i.name().starts_with("S_BUFFER_") { 4 } else { 2 };
         for r in base..base + root {
@@ -151,7 +165,7 @@ impl Facts {
             return Err(stop("primitive scalar overwrite"));
         }
         self.pending |= written;
-        self.scalar &= !written;
+        self.scalar |= written;
         let pairs = MaskWidth::from_wide(options.wave64).clobbered(written);
         self.masks &= !pairs;
         self.coverage &= !pairs;
@@ -263,17 +277,18 @@ impl Facts {
                 for r in super::images::coordinates(i)? {
                     self.source(256 + r)?;
                 }
-                let dst = z >> 8 & 255;
-                for r in dst..dst + super::image_forms::result_words(i) {
+                let result = super::waits::result(i)?;
+                for r in result.clone() {
                     self.write_vector(r as usize, options)?;
                 }
+                self.vm.issue(result);
             }
             "S_ENDPGM" if self.pending != 0 => return Err(stop("pending scalar at exit")),
             "S_ENDPGM" if self.exported => (),
             _ if frozen && i.encoding().name == "ENC_SMEM" => self.issue(i, options)?,
             "S_WAITCNT" if frozen => {
+                self.vm.wait(i);
                 if w & 0x3f00 == 0 {
-                    self.scalar |= self.pending;
                     self.pending = 0;
                 }
             }
@@ -296,6 +311,8 @@ impl Facts {
             }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
                 let dst = (w >> 18 & 255) as usize;
+                self.vm.check((w & 255) as usize)?;
+                self.vm.check(dst)?;
                 let attr = (w >> 8) as u8;
                 let first = name == "V_INTERP_P1_F32";
                 let pair = super::SampledInputs::pair(self.addr, i)
@@ -419,10 +436,16 @@ impl Facts {
                             self.source(256 + u32::from(src))?;
                         }
                     }
-                } else if !self.packed[usize::from(rg)]
-                    || w & 12 != 0 && !self.packed[usize::from(ba)]
-                {
-                    return Err(stop("requires defined PKRTZ pairs"));
+                } else {
+                    self.vm.check(usize::from(rg))?;
+                    if w & 12 != 0 {
+                        self.vm.check(usize::from(ba))?;
+                    }
+                    if !self.packed[usize::from(rg)]
+                        || w & 12 != 0 && !self.packed[usize::from(ba)]
+                    {
+                        return Err(stop("requires defined PKRTZ pairs"));
+                    }
                 }
                 self.exported = i.field("DONE") == Some(1);
             }
@@ -508,6 +531,7 @@ pub(super) fn prove(
     incoming[0] = Some(Facts {
         scalar: (1 << options.user_sgprs) - 1,
         pending: 0,
+        vm: super::waits::Vm::EMPTY,
         masks: 0,
         coverage: 0,
         vector,

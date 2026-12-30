@@ -285,7 +285,7 @@ impl<'g> Coverage<'g> {
         Ok(token)
     }
 
-    /// Do not publish the result as an input until its VM wait completes.
+    /// This token proves helper provenance only. Facts checks VM completion.
     pub(super) fn sample(&self, site: usize, coords: &[Ready<'g>]) -> Res<Ready<'g>> {
         let token = self.ready(site, coords)?;
         let i = &self.graph.nodes[site].inst;

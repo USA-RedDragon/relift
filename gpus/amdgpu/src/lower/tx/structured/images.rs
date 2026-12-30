@@ -199,11 +199,6 @@ pub(super) fn prove(
                     else { descriptors.slot((z >> 21 & 31) * 4, 4)? },
                 ];
                 bindings.sample(site, source, images, coverage.control.guarded[site])?;
-                if graph.nodes.get(site + 1).is_none_or(|n| {
-                    n.inst.name() != "S_WAITCNT" || n.inst.raw[0] & 0xc00f != 0
-                }) {
-                    return Err(stop("image requires immediate VM completion"));
-                }
                 if retiring {
                     continue;
                 }

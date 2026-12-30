@@ -24,6 +24,50 @@ fn compile(body: &[u32]) -> Result<usize, String> {
 }
 
 #[test]
+fn image_wait_paths_and_back_edges() {
+    let arms = [0xbf06_8000, 0xbf85_0002, 0xbf8c_3f70, 0xbf82_0001, 0xbf8c_0070];
+    let mut words = [&SAMPLE[..], &arms].concat();
+    assert_eq!(compile(&words), Ok(0));
+    for index in [4, 6] {
+        let saved = std::mem::replace(&mut words[index], 0xbf80_0000);
+        assert!(compile(&words).unwrap_err().contains("VM completion"));
+        words[index] = saved;
+    }
+    let mut cycle = counted(6, &[0xbf8c_0000, SAMPLE[0], SAMPLE[1]]);
+    cycle.push(0xbf8c_0000);
+    assert_eq!(compile(&cycle), Ok(1));
+    for index in [1, cycle.len() - 1] {
+        let saved = std::mem::replace(&mut cycle[index], 0xbf80_0000);
+        assert!(compile(&cycle).unwrap_err().contains("VM completion"));
+        cycle[index] = saved;
+    }
+}
+
+#[test]
+fn image_wait_youngest_component() {
+    let run = |body: &[u32]| {
+        let words = [&PREFIX[..], &SAMPLE, body, &TAIL].concat();
+        check(&words, &[[0, 8], [0, 8]]).map_err(|e| e.to_string())
+    };
+    let mut body = [0xf09c_0f08, 0x8082_0a02, 0xbf8c_3f71, 0x7e18_0307];
+    run(&body).expect("old sample ready at vmcnt(1)");
+    body[3] = 0x7e18_030b;
+    assert!(run(&body).unwrap_err().contains("VM completion"));
+    body[3] = 0x7e18_0280;
+    run(&body).expect("D16 ends before v12");
+    body[3] = 0x7e16_0280;
+    assert!(run(&body).unwrap_err().contains("VM completion"));
+    body[2] = 0xbf8c_3f70;
+    run(&body).expect("post-wait overwrite");
+    body[1] = 0x8082_0a06;
+    assert!(run(&body).unwrap_err().contains("VM completion"));
+    for op in [&[0x7e08_02f9, 0x0004_1503][..], &[0x3e08_0703], &[0x7e14_0307]] {
+        let early = [&SAMPLE[..], op, &TAIL[..1]].concat();
+        assert!(compile(&early).unwrap_err().contains("VM completion"));
+    }
+}
+
+#[test]
 fn uniform_image_loop_scopes() {
     let sample = [SAMPLE[0], SAMPLE[1], 0xbf8c0000, 0x0604_04f2];
     let inner = counted(6, &sample);

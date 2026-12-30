@@ -45,6 +45,28 @@ fn structured_frozen_image_center() {
 }
 
 #[test]
+fn sampled_wait_after_restore() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let immediate = launch(&CENTER).unwrap();
+    let (key, (_, expected)) = immediate.entries.first_key_value().unwrap();
+    let mut code = CENTER;
+    code.swap(14, 15);
+    for (lgkm, vm) in [(0xbf8cc07f, 0xbf8c3f70), (0xbd7d0000, 0xbc7d0000)] {
+        code[4] = lgkm;
+        code[15] = vm;
+        let waited = launch(&code).expect("genwait delayed completion");
+        let (other, (_, actual)) = waited.entries.first_key_value().unwrap();
+        assert_eq!(other.requirements, key.requirements);
+        assert_eq!(waited.pixel_snapshots[other].samples, [[0, 8]]);
+        assert_eq!(actual, expected);
+    }
+    for wrong in [0xbf8c3f71, 0xbf8c7f70, 0xbc7d0001, 0xbcfd0000, 0xbbfd0000, 0xbd7d0000] {
+        code[15] = wrong;
+        assert!(launch(&code).is_err_and(|why| why.contains("VM completion")));
+    }
+}
+
+#[test]
 fn sampled_center_math_table_abi() {
     for (op, abi) in [(39, 1), (42, 0), (51, 0), (37, 1), (46, 2)] {
         let mut code = CENTER.to_vec();
@@ -147,6 +169,13 @@ fn sampled_discard_keeps_retired_coordinates() {
         c.emit(&mut text).unwrap();
         c.emit_indirect(&mut text).unwrap();
         capture(600 + control, spv, &text);
+        let mut delayed = words.clone();
+        delayed.insert(17, 0xbf8cc07f);
+        let waited = launch(&delayed).expect("delayed discard VM completion");
+        let (other, (_, module)) = waited.entries.first_key_value().unwrap();
+        assert_eq!(other.requirements, key.requirements);
+        assert_eq!(waited.pixel_snapshots[other].samples, [[0, 8]]);
+        assert_eq!(module, spv);
         for (site, value) in [(19, 0xbf850006), (19, 0xbf840005), (20, restore ^ 2)] {
             let mut bad = words.clone();
             bad[site] = value;

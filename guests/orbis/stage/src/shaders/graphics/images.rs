@@ -111,8 +111,12 @@ impl Catalog {
         let spills = relift_gpu_amdgpu::lower::project_pixel_lanes(&program, users, wide)
             .ok()
             .flatten();
-        let rewrite = folded || spills.is_some();
-        let program = spills.unwrap_or(program);
+        let mut rewrite = folded || spills.is_some();
+        let mut program = spills.unwrap_or(program);
+        for i in &mut program {
+            rewrite |= relift_gpu_amdgpu::lower::normalize_pixel_wait(i)
+                .map_err(|e| format!("{reason}; image: {e}"))?;
+        }
         let mut projected = rewrite.then(|| {
             program.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect::<Vec<_>>()
         });

@@ -22,6 +22,8 @@ mod launch;
 mod mask_data;
 pub use mask_data::{PixelMaskStep, pixel_mask_flow};
 pub use lanes::project_pixel_lanes;
+mod waits;
+pub use waits::normalize_pixel_wait;
 mod width;
 use width::MaskWidth;
 #[cfg(test)]
@@ -226,6 +228,9 @@ fn lower_with_slots(
     let collapsed = projected.is_some();
     let mut graph = projected.unwrap_or(graph);
     if sampled {
+        for node in &mut graph.nodes {
+            normalize_pixel_wait(&mut node.inst).map_err(stop)?;
+        }
         launch::project(&mut graph, options.ps_input_addr)?;
     }
     let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
