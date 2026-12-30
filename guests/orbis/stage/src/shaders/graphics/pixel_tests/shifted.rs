@@ -249,7 +249,9 @@ fn shifted_sdwa_snapshot() {
                 (27, 8..=14) => {
                     let c=result.expect("SD=0 still writes VCC irrespective of SDST");
                     assert!(super::sampled_opcode(&c,190));
-                    assert_eq!(c.pixel_snapshots.values().next().unwrap().samples.len(),1);
+                    let mut fixed=words.clone();
+                    fixed[27] ^= 1 << 8;
+                    assert_eq!(super::sampled_words(&c),super::sampled_words(&build(&fixed).unwrap()));
                 }
                 _ => assert!(result.is_err(), "control {k} bit {bit}"),
             }
