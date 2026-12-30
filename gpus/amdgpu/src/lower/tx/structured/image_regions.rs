@@ -167,7 +167,7 @@ impl Bindings {
             return Vec::new();
         }
         let vars: Vec<_> = (0..self.count)
-            .map(|slot| discard::bind_fetch(t, 3 + slot as u32, false))
+            .map(|slot| discard::bind_fetch(t, 3 + slot as u32 + u32::from(slot >= 4), false))
             .collect();
         let mut sites = vec![None; length];
         for (site, slot) in self.sites {

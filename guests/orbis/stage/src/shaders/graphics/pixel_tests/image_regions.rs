@@ -62,6 +62,24 @@ fn sampled_uniform_region_reuses_binding_and_guards_reads() {
     assert!(launch(&undefined).is_err());
 }
 
+#[test]
+fn guarded_samplers_skip_frozen_binding() {
+    let mut words = GUARDED[..12].to_vec();
+    for _ in 0..5 {
+        words.extend(&GUARDED[12..15]);
+    }
+    words.extend(&GUARDED[15..]);
+    let c = catalog_inputs(&words, 4, [2, 2, 3, 0xc0000, 0, 1]).unwrap();
+    let (_, (_, spv)) = c.entries.first_key_value().unwrap();
+    let mut bindings: Vec<_> = spv
+        .windows(4)
+        .filter(|w| w[0] == 0x40047 && w[2] == 33 && w[3] >= 3)
+        .map(|w| w[3])
+        .collect();
+    bindings.sort_unstable();
+    assert_eq!(bindings, [3, 4, 5, 6, 7, 8]);
+}
+
 fn region(arm: &[u32]) -> Result<super::Catalog, String> {
     let code = [&GUARDED[..15], arm, &GUARDED[24..]].concat();
     catalog_inputs(&code, 4, [2, 2, 3, 0xc0000, 0, 1])
