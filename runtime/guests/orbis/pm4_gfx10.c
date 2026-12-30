@@ -1019,6 +1019,13 @@ static void depth_metadata(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
 static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     uint32_t cb = rl_orbis_pm4_reg(p, 0xA202), mask = rl_orbis_pm4_reg(p, 0xA08E);
+    const uint8_t *written = p->written[RL_PM4_CONTEXT];
+    uint32_t context_base = p->profile->ranges[RL_PM4_CONTEXT].first;
+    bool have_mask = written[0xA08E - context_base];
+    if (!written[0xA202 - context_base] && (mask || (!have_mask && rl_orbis_pm4_reg(p, 0xA1C5))))
+        rl_orbis_pm4_fail(p, k, "unwritten CB_COLOR_CONTROL");
+    if (cb == 0xCC0010 && !have_mask)
+        rl_orbis_pm4_fail(p, k, "unwritten CB_TARGET_MASK");
     if (cb & 2)
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR_CONTROL[1]");
     if (cb && cb != 0xCC0010)

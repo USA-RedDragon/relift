@@ -568,6 +568,41 @@ TEST(pm4_gfx10_zrange_precision)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_color_setup_at_draw)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p && write_window(p));
+    const uint32_t words[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x1C5, 4,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x202, 0xCC0010,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 6));
+    CHECK(strstr(p->error, "unwritten CB_COLOR_CONTROL"));
+    CHECK(!rl_orbis_pm4_run(p, BASE + 24, 6));
+    CHECK(strstr(p->error, "unwritten CB_TARGET_MASK"));
+    CHECK_EQ(s.draws, 0);
+    rl_orbis_pm4_free(p);
+
+    p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p && write_window(p));
+    g_mem[1] = 0x8E;
+    g_mem[2] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
+    g_mem[2] = 0xF0;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 6));
+    CHECK(strstr(p->error, "unwritten CB_COLOR_CONTROL"));
+    g_mem[8] = 0;
+    CHECK(rl_orbis_pm4_run(p, BASE + 24, 6));
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
+    CHECK_EQ(s.draws, 3);
+    CHECK_EQ(s.draw.color[1].write_mask, 0);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_attachment_state_at_draw)
 {
     seen s = { 0 };
@@ -2262,6 +2297,25 @@ static const uint32_t fullscreen[] = {
     programs.device = rl_vkdev();
     uint32_t reference[1024];
     memcpy(reference, g_mem + 1024, sizeof reference);
+    rl_orbis_pm4 *fresh = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    CHECK(fresh);
+    fresh->read = read_mem;
+    fresh->write = write_mem;
+    size_t cb_packet = 0;
+    while (cb_packet + 2 < sizeof words / 4 && words[cb_packet + 1] != 0x202)
+        cb_packet++;
+    CHECK(cb_packet + 2 < sizeof words / 4 && words[cb_packet] == hdr(RL_PM4_SET_CONTEXT_REG, 2));
+    memcpy(g_mem, words, sizeof words);
+    g_mem[cb_packet] = hdr(RL_PM4_NOP, 2);
+    for (unsigned i = 0; i < 1024; i++)
+        g_mem[1024 + i] = 0xFF200000u | i;
+    CHECK(!rl_orbis_pm4_run(fresh, BASE, sizeof words / 4));
+    CHECK(strstr(fresh->error, "unwritten CB_COLOR_CONTROL"));
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(g_mem[1024 + i], 0xFF200000u | i);
+    rl_orbis_pm4_free(fresh);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(!memcmp(g_mem + 1024, reference, sizeof reference));
     htile_draws(cb, words, sizeof words / 4, reference);
     window_draws(cb, words, sizeof words / 4, reference);
     const char *index_env = getenv("RELIFT_ORBIS_ASSUME");
