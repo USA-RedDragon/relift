@@ -570,19 +570,33 @@ fn center_constant_sampler() {
     reject(&no_wqm, "center constant sampler requires WQM");
     let mut inline = words.to_vec();
     inline.splice(2..4, [0xbe8a0481]);
-    reject(&inline, "level-zero sampler pair");
+    let pair=[2147483651,2147483655,2147483649,2147483650];
+    let out=super::computed_words(&build(&inline).unwrap(), pair);
+    assert!(out.contains("v2147483648 = 1ULL"));
+    assert!(out.contains("v2147483650 = v2147483648 >> 32"));
     let mut high = words;
     high[3] |= 1 << 31;
-    reject(&high, "level-zero sampler literal high bit");
-    let mut copy = words.to_vec();
-    copy.insert(6, 0xbe880300);
-    reject(&copy, "buffered pixel S_MOV_B32");
-    for op in [0xb0080013, 0x92098c80, 0x8f0a8100] {
+    let out=super::computed_words(&build(&high).unwrap(), pair);
+    assert!(out.contains("v2147483648 = 2219835392ULL"));
+    assert!(out.contains("v2147483650 = v2147483648 >> 32"));
+    for (op, slot, id, expr) in [
+        (0xbe880300,0,1,".pixel_eval = pixel_eval"),
+        (0xb0080013,0,2147483656,"v2147483656 = 19ULL"),
+        (0x92098c80,1,2147483659,"((1ULL << (v2147483656 & 31)) - 1) << (v2147483657 & 31)"),
+        (0x8f0a8100,2,2147483658,"v1 << (v2147483656 & 31)"),
+    ] {
         let mut overwrite = words.to_vec();
         overwrite.insert(6, op);
-        reject(&overwrite, "center constant sampler overwritten word");
+        let mut ids=pair;
+        ids[slot]=id;
+        let out=super::computed_words(&build(&overwrite).unwrap(),ids);
+        assert!(out.contains(expr),"{op:x}");
     }
     let mut load = words.to_vec();
     load.splice(6..6, [0xf40002c0, 0xfa000000]);
-    reject(&load, "center constant sampler overwritten word");
+    let mut ids=pair;
+    ids[3]=33;
+    let c=build(&load).expect("word three comes from first waited load");
+    super::computed_words(&c,ids);
+    assert_eq!(c.pixel_snapshots.values().next().unwrap().loads.len(),2);
 }
