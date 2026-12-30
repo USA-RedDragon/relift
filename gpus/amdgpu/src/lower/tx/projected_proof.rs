@@ -94,6 +94,20 @@ pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
     if enc.contains("VINTRP") {
         return true;
     }
+    if matches!(i.name(), "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16") {
+        let [w, z, ..] = i.raw;
+        let second = i.name() == "V_INTERP_P2_F16";
+        return enc == "ENC_VOP3"
+            && w & 0xbf00 == 0
+            && z >> 27 == 0
+            && z & 63 < 8
+            && z >> 9 & 511 == 256 + u32::from(second)
+            && if second {
+                z >> 18 >= 256
+            } else {
+                z >> 18 == 0 && w & 0x4000 == 0
+            };
+    }
     if i.name() == "IMAGE_SAMPLE" {
         let z = i.raw[1] as usize;
         let image = (z >> 16 & 31) * 4;

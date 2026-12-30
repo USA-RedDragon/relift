@@ -1353,6 +1353,11 @@ fn discard_half_after_kill() {
     };
     let projection = "conditional scalar or coverage dependencies";
     buffered(&clamped).expect("waited VCC_LO as clamped subtraction data");
+    let mut scheduled = clamped.clone();
+    scheduled[33..40].rotate_right(4);
+    buffered(&scheduled).expect("packed interpolation while unrelated buffer word is pending");
+    scheduled[37..40].rotate_left(1);
+    refuses(&scheduled, "snapshot scalar wait");
     let mut early = clamped.clone();
     early[28..33].rotate_right(2);
     buffered(&early).expect("sample while unrelated buffer word is pending");
