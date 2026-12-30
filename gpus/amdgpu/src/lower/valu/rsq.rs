@@ -16,7 +16,7 @@ impl Tx {
         let src = i.field("SRC0").unwrap_or(0);
         let compute =
             self.stage == Stage::Compute && self.waves.is_some() && self.guarded && self.wave64;
-        let vertex = self.stage == Stage::Vertex && self.ngg_rsq;
+        let vertex = self.stage == Stage::Vertex && self.ngg_arithmetic;
         if i.isa != Isa::Ps5
             || i.encoding().name != "ENC_VOP1"
             || src < 256

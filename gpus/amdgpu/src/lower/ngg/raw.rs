@@ -13,16 +13,22 @@ pub struct RawWindow {
     pub size_lshift: u32,
     pub user_quads: u32,
     pub formatted: bool,
+    pub typed_end: [u16; 8],
 }
 
 pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
     let mut mask = 0u32;
     let mut formatted = None;
-    for i in p.iter().filter(|i| i.name().starts_with("BUFFER_LOAD_")) {
+    let mut typed_end = [0; 8];
+    for i in p
+        .iter()
+        .filter(|i| i.name().starts_with("BUFFER_LOAD_") || i.encoding().name == "ENC_MTBUF")
+    {
         let Some(q) = i.field("SRSRC") else {
             return unsupported(i, "NGG missing V# register");
         };
-        let typed = i.name().starts_with("BUFFER_LOAD_FORMAT_");
+        let mtbuf = i.encoding().name == "ENC_MTBUF";
+        let typed = mtbuf || i.name().starts_with("BUFFER_LOAD_FORMAT_");
         if formatted.replace(typed).is_some_and(|old| old != typed) {
             return unsupported(i, "NGG mixed raw and formatted fetch");
         }
@@ -32,7 +38,18 @@ pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
         if q < 2 || 4 * (q - 1) > users {
             return unsupported(i, "NGG V# outside merged user data");
         }
-        mask |= 1 << (q - 2);
+        let bit = 1 << (q - 2);
+        let span = &mut typed_end[(q - 2) as usize];
+        if mask & bit != 0 && (*span != 0) != mtbuf {
+            return unsupported(i, "NGG mixed instruction and descriptor format for one V#");
+        }
+        if mtbuf {
+            let Some(end) = ops::typed_end(i) else {
+                return unsupported(i, "NGG typed format or address controls");
+            };
+            *span = (*span).max(end);
+        }
+        mask |= bit;
     }
     if mask == 0 {
         return Ok(None);
@@ -43,6 +60,7 @@ pub(super) fn direct(p: &[Inst], users: u32) -> Res<Option<RawWindow>> {
         size_word: first + 3,
         user_quads: mask,
         formatted: formatted == Some(true),
+        typed_end,
         ..RawWindow::default()
     }))
 }
@@ -347,6 +365,23 @@ impl Reads {
                     self.uniform[(dst - 106) as usize] = true;
                 }
                 self.pending = 1 << dst;
+            }
+            _ if ops::typed_end(i).is_some() => {
+                let q = i.field("SRSRC").unwrap_or(0);
+                let src = (i.raw[1] & 255) as usize;
+                let dst = (i.raw[1] >> 8 & 255) as usize;
+                let end = dst + i.op().opcode as usize + 1;
+                if q < 2
+                    || direct & (1 << (q - 2)) == 0
+                    || end > 256
+                    || !defined[src]
+                    || !free(src)
+                    || !(dst..end).all(free)
+                {
+                    return unsupported(i, "NGG typed descriptor, address or destination");
+                }
+                defined[dst..end].fill(true);
+                self.push_vector(dst..end);
             }
             "BUFFER_LOAD_FORMAT_XY" | "BUFFER_LOAD_FORMAT_XYZ" | "BUFFER_LOAD_FORMAT_XYZW" => {
                 let (src, dst) = super::formatted::indexed(i, direct)?;

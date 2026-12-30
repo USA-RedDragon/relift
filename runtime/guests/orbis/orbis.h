@@ -416,6 +416,7 @@ typedef struct rl_orbis_graphics {
     uint32_t flat_params;
     bool pixel_store;
     uint32_t store_pair, store_offset;
+    uint16_t typed_end[8];
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

@@ -612,7 +612,11 @@ pub(super) fn lower(
                 } else {
                     match (constants != 0, xy) {
                         (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),
-                        (false, _) if packed_arithmetic || rsq => {
+                        (false, _)
+                            if packed_arithmetic
+                                || rsq
+                                || reads.window.is_some_and(|w| w.typed_end != [0; 8]) =>
+                        {
                             tx::lower_packed_arithmetic(&vertex, &vertex_options, xy)
                         }
                         (false, false) => tx::lower(&vertex, &vertex_options),

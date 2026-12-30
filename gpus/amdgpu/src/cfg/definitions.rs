@@ -498,6 +498,7 @@ fn ngg_transfer(state: &mut State, node: usize, i: &Inst) {
             ),
             _ => compare(state, node, i, Some(WaveSize::Wave64)),
         },
+        _ if ngg::typed_end(i).is_some() => vector_write(state, node, i),
         _ if ngg::integer(name) || ngg::float(name) => {
             if ngg::partial(name) {
                 if let Some(dst) = i.field("VDST").filter(|&r| r < 256) {

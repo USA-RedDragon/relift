@@ -2479,7 +2479,7 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
  * accept either value as an inferred compatibility rule: KytyPS5 and AnyPS5 fixtures and one observed
  * PS5 program use a clear bit. This is not a measurement on the console GPU. */
 static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const uint32_t *v,
-                           bool ordered_tables, uint32_t *bytes)
+                           bool ordered_tables, uint32_t typed_end, uint32_t *bytes)
 {
     uint32_t stride = (v[1] >> 16) & 0x3FFF;
     uint32_t format = (v[3] >> 12) & 127;
@@ -2504,6 +2504,8 @@ static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     default:
         width = 0;
     }
+    if (typed_end)
+        width = typed_end;
     bool valid = width && !(v[1] >> 30) && !(v[3] & 0xEEF80000) &&
                  (ordered_tables || (v[3] & 0x01000000)) &&
                  stride >= width && !((stride | v[0]) & 3) && v[2];
@@ -2540,7 +2542,7 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
             return rl_orbis_pm4_fail(p, k, "V# first quad disagrees with address or size index");
         uint64_t address = ((uint64_t)(abi[lo + 1] & 0xFFFF) << 32) | abi[lo];
         uint32_t n = abi[lo + 2];
-        if (s->formatted_fetch && !formatted_span(p, k, &abi[lo], s->tables != NULL, &n))
+        if (s->formatted_fetch && !formatted_span(p, k, &abi[lo], s->tables != NULL, s->typed_end[i], &n))
             return false;
         if (s->tables) {
             unsigned nattrs = s->tables->count;
@@ -2579,6 +2581,12 @@ static bool raw_union(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
 static bool raw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                        const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes, uint32_t max_vertex)
 {
+    for (unsigned i = 0; i < 8; i++) {
+        unsigned end = s->typed_end[i];
+        if (end && (s->stage != 2 || s->tables || s->formatted_fetch != 1 || !(s->raw_quads & (1u << i)) ||
+                    (end & 3) || end > 4092 + 16))
+            return rl_orbis_pm4_fail(p, k, "NGG typed fetch requires a bounded direct V#");
+    }
     if (!s->tables && s->formatted_fetch && (s->formatted_fetch != 1 || s->stage != 2 || !s->raw_quads))
         return rl_orbis_pm4_fail(p, k, "NGG formatted fetch requires direct V# proof");
     bool image = s->stage == 3 && (s->requirements & RL_ORBIS_VS_IMAGE);

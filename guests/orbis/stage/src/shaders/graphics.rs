@@ -1931,7 +1931,12 @@ impl Catalog {
                 } else {
                     String::new()
                 };
-                format!(", .raw_quads = {},{mode}", key.raw_quads)
+                let mut quads = format!(", .raw_quads = {},{mode}", key.raw_quads);
+                if let Some(w) = key.raw.filter(|w| w.typed_end != [0; 8]) {
+                    let ends = w.typed_end.map(|v| v.to_string()).join(", ");
+                    write!(quads, " .typed_end = {{ {ends} }},")?;
+                }
+                quads
             } else {
                 String::new()
             };

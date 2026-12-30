@@ -411,6 +411,9 @@ impl Tx {
     /// A MUBUF instruction's buffer resource and address fields.
     fn buffer(&mut self, i: &Inst) -> Res<Buf> {
         for f in ["LDS", "TFE"] {
+            if f == "LDS" && i.encoding().name == "ENC_MTBUF" {
+                continue;
+            }
             if self.mfield(i, f)? != 0 {
                 return unsupported(i, f);
             }
@@ -764,13 +767,17 @@ impl Tx {
     /// DST_SEL, unswizzled, with OOB_SELECT 0 to 3 (§8.1.5, Table 35): an
     /// element is in range or out as a whole, and out of range reads zero
     /// but 1 where DST_SEL is 1.
-    fn mubuf_format(&mut self, i: &Inst, n: u32) -> Res<()> {
+    pub(super) fn mubuf_format(&mut self, i: &Inst, n: u32) -> Res<()> {
         if !(1..=4).contains(&n) {
             return unsupported(i, "D16");
         }
         let b = self.buffer(i)?;
-        let fmt = self.opk(op::SHIFT_RIGHT_LOGICAL, b.w3, 12);
-        let fmt = self.opk(op::BITWISE_AND, fmt, 0x7f);
+        let fmt = if let Some(format) = i.field("FORMAT") {
+            self.cu(format)
+        } else {
+            let fmt = self.opk(op::SHIFT_RIGHT_LOGICAL, b.w3, 12);
+            self.opk(op::BITWISE_AND, fmt, 0x7f)
+        };
         let f = self.format(fmt);
         let unknown = self.not_b(f.valid);
         self.resource_fault(&b, b.bad, fault::RESOURCE);

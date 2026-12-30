@@ -11,6 +11,30 @@ pub fn wave_index(i: &Inst, dst: usize) -> bool {
             .all(|size| scalar_effects(i, size) == (1 << dst, true))
 }
 
+pub fn typed_end(i: &Inst) -> Option<u16> {
+    if i.encoding().name != "ENC_MTBUF"
+        || !matches!(
+            i.name(),
+            "TBUFFER_LOAD_FORMAT_X"
+                | "TBUFFER_LOAD_FORMAT_XY"
+                | "TBUFFER_LOAD_FORMAT_XYZ"
+                | "TBUFFER_LOAD_FORMAT_XYZW"
+        )
+        || i.raw[0] & 0xf003 != 0x2000
+        || i.raw[1] >> 21 != 0x400
+    {
+        return None;
+    }
+    let width = match i.field("FORMAT")? {
+        20..=22 | 27 | 28 | 56 | 57 | 60 | 61 => 4,
+        62..=64 | 69 | 70 => 8,
+        72..=74 => 12,
+        75..=77 => 16,
+        _ => return None,
+    };
+    Some(i.field("OFFSET")? as u16 + width)
+}
+
 pub fn integer(name: &str) -> bool {
     matches!(
         name,

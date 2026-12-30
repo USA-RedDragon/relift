@@ -2909,6 +2909,45 @@ fn ngg_formatted_instance_fetch() {
 }
 
 #[test]
+fn ngg_typed_read_path() {
+    let stop = |op, args, wait| {
+        path_stop(&[
+            0xbf850001, 0xbf800000, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a05,
+            0xbf8c3f70, op, args, wait,
+        ])
+    };
+    for op in [0xe8b02000, 0xea012000, 0xea522000, 0xe9c32000] {
+        assert_eq!(
+            stop(op, 0x80040a05, 0xbf8c3f70),
+            "NGG guarded descriptor snapshot unproved"
+        );
+        assert_eq!(stop(op, 0x80040a05, 0xbf800000), "NGG VM wait unproved");
+    }
+    for (op, args) in [(0xea012000, 0x80840a05), (0xebf92000, 0x80040a05)] {
+        assert!(stop(op, args, 0xbf8c3f70).contains("TBUFFER_LOAD_FORMAT_XY"));
+    }
+}
+
+#[test]
+fn ngg_typed_catalog() {
+    let code = [
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1, 0xea012000, 0x80020a05,
+        0xea522000, 0x80030c05, 0xe9c32000, 0x80041005, 0xbf8c0070, 0xf80008cf, 0x0e0d0b0a,
+        0xf800020f, 0x13121110, 0xbf810000,
+    ];
+    let mut c = ngg_catalog(&code, 12, 0).expect("NGG typed window");
+    assert!(ngg_catalog(&code, 11, 0).is_err());
+    c.entries.retain(|k, _| k.wave == 32);
+    let mut emitted = String::new();
+    c.emit(&mut emitted).unwrap();
+    assert!(emitted.contains(".typed_end = { 8, 12, 4, 0, 0, 0, 0, 0 }"));
+    if let Some(path) = std::env::var_os("RELIFT_NGG_TYPED_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), emitted.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_indexed_format_fetch() {
     let mut p = vec![
         0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,

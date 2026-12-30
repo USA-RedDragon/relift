@@ -1657,6 +1657,61 @@ fn ngg_indexed_format_values() {
 }
 
 #[test]
+fn ngg_typed_formats_override_descriptor() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_window};
+    let code = [
+        0x9398ff03, 0x80008, 0x871bff03, 255, 0x8f198c18, 0x887c1b19, 0xbf800000, 0xbf900009,
+        0x819a18c0, 0x90fe1ac1, 0xf8000941, 0, 0x819d1bc0, 0x90fe1dc1, 0xea012004, 0x80020a05,
+        0xea522000, 0x80030c05, 0xe9c32000, 0x80041005, 0xbf8c0070, 0xf80008cf, 0x0e0d0b0a,
+        0xf800020f, 0x13121110, 0xbf810000,
+    ];
+    let o = Options::graphics(Stage::Geometry, 12, 0);
+    let lower = |words: &[u32]| lower_ngg_window(&Isa::Ps5.decode_all(words).unwrap(), &o);
+    let (spv, _) = lower(&code).expect("NGG typed window");
+    spirv_val(&spv);
+    let desc = [
+        vsharp(0x4000, 12, 2, 56, [5, 4, 0, 1], 0),
+        vsharp(0x4018, 12, 2, 22, [4, 5, 6, 7], 1),
+        vsharp(0x4030, 4, 2, 77, [5, 4, 7, 1], 1),
+    ];
+    let mut inv = Invocation {
+        abi: abi(&desc.concat(), 0x4000),
+        mem: vec![0xdeadbeef; 14],
+        inputs: vec![(builtin(1, 42), vec![1]), (builtin(1, 43), vec![0])],
+        outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4)],
+    };
+    put(&mut inv.mem, 16, &[f(2.0), f(3.0)]);
+    put(&mut inv.mem, 36, &[f(4.0), f(5.0), f(6.0)]);
+    inv.mem[13] = 0x40ff8000;
+    let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(result.outputs[0], [f(3.0), f(2.0), f(5.0), f(6.0)]);
+    assert_eq!(result.outputs[1], [0x3f008081, 0, 0x3e808081, ONE]);
+    assert_eq!(result.abi[ABI_FAULT as usize], 0);
+    inv.inputs[0].1[0] = 2;
+    let past = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(past.outputs[0], [0; 4]);
+    assert_eq!(past.outputs[1], [0, 0, 0, ONE]);
+    assert_eq!(past.abi[ABI_FAULT as usize], 0);
+    for (at, word) in [
+        (14, 0xea012002),
+        (14, 0xea013000),
+        (14, 0xea016000),
+        (14, 0xebf92000),
+        (15, 0x80820a05),
+        (15, 0x81020a05),
+        (15, 0x80010a05),
+        (15, 0x8002ff05),
+        (15, 0x80020a04),
+        (17, 0x80030c0a),
+        (20, 0xbf800000),
+    ] {
+        let mut bad = code;
+        bad[at] = word;
+        assert!(lower(&bad).is_err(), "{at}: {word:x}");
+    }
+}
+
+#[test]
 fn ngg_integer_words() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
     let o = Options::graphics(Stage::Geometry, 0, 0);

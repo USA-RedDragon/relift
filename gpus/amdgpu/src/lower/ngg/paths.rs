@@ -136,6 +136,7 @@ impl Step<'_> {
         let name = i.name();
         if name.starts_with("V_")
             || name.starts_with("BUFFER_")
+            || name.starts_with("TBUFFER_")
             || name == "EXP"
             || name.contains("_SAVEEXEC_")
         {
@@ -183,7 +184,9 @@ impl Step<'_> {
             _ if ops::partial(name) => self.vector(i.field("VDST").ok_or(VECTOR)? as u8)?,
             "V_FMAC_F32" | "V_MAC_F32" => self.vector(i.field("VDST").ok_or(VECTOR)? as u8)?,
             _ if name.starts_with("S_CBRANCH_") => return Err("NGG branch predicate unproved"),
-            _ if name.starts_with("IMAGE_") || name.starts_with("TBUFFER_") => {
+            _ if name.starts_with("IMAGE_")
+                || name.starts_with("TBUFFER_") && ops::typed_end(i).is_none() =>
+            {
                 return Err(EFFECTS);
             }
             _ => (),
