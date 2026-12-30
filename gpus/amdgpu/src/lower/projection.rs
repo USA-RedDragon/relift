@@ -415,6 +415,28 @@ pub(super) fn prove_discard(
     )
 }
 
+fn vcc_integer_source(p: &[Inst], k: usize, r: u32) -> Option<&'static str> {
+    for i in p[..k].iter().rev() {
+        if crate::cfg::is_branch(i.name()) {
+            return None;
+        }
+        if i.encoding().name == "ENC_SMEM" {
+            let (d, n) = super::tx::Tx::pixel_snapshot_span(i).ok()?;
+            if (d..d + n).contains(&r) {
+                return Some(i.name());
+            }
+        } else if compare_destination(i) == Some(VCC_LO)
+            || i.name().contains("_CO_")
+            || i.field("SDST") == Some(VCC_LO) && i.name().ends_with("64")
+        {
+            return None;
+        } else if i.field("SDST") == Some(r) {
+            return Some(i.name());
+        }
+    }
+    None
+}
+
 fn prove_impl(
     p: &[Inst],
     wide: bool,
@@ -531,6 +553,31 @@ fn prove_impl(
                         | (2, 0, 3, 0)
                 )
                 .then_some(())?;
+            }
+            "S_ADD_I32" | "S_AND_B32" | "S_LSHL_B32"
+                if discard.is_some_and(|(_, _, snapshot)| snapshot)
+                    && wide
+                    && i.encoding().name == "ENC_SOP2"
+                    && matches!(i.field("SSRC0")?, VCC_LO | 107)
+                    && matches!(i.field("SDST")?, VCC_LO | 107) =>
+            {
+                let d = i.field("SDST")?;
+                let a = i.field("SSRC0")?;
+                let b = i.field("SSRC1")?;
+                let source = vcc_integer_source(p, k, a)?;
+                let valid = match i.name() {
+                    "S_ADD_I32" => {
+                        d == a && source == "S_BUFFER_LOAD_DWORD" && matches!(b, 128..=208)
+                    }
+                    "S_LSHL_B32" => {
+                        d == a && source == "S_BUFFER_LOAD_DWORD" && matches!(b, 128..160)
+                    }
+                    _ => source == "S_ADD_I32" && matches!(b, 128..=208),
+                };
+                (valid && state.read(i, a, false)?.uniform).then_some(())?;
+                state.masks &= !(3 << VCC_LO);
+                state.uniform |= 1 << d;
+                state.scc = true;
             }
             "S_AND_B32" | "S_ADD_I32" | "S_PACK_LL_B32_B16"
                 if discard.is_some_and(|(_, _, snapshot)| snapshot)

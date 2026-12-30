@@ -2025,6 +2025,43 @@ fn discard_snapshot_pending_pairs() {
 }
 
 #[test]
+fn discard_snapshot_vcc_integer_chain() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(
+        5..5,
+        [
+            0xf4201a88, 0xfa000000, 0xbf8cc07f, 0x816a816a, 0x876b816a, 0xf4201a88, 0xfa000004,
+            0xbf8cc07f, 0x8f6a816a, 0x7e040c6b,
+        ],
+    );
+    let run = discard_snapshot_catalog;
+    run(&words).expect("independent low shift and high conversion");
+    let mut low = words.clone();
+    low[9] = 0x876a816a;
+    low[14] = 0x7e040c6a;
+    low[5..14].rotate_right(4);
+    run(&low).expect("shift before in-place low add and mask");
+    for (at, op) in [
+        (7, 0xbf8cc17f),
+        (8, 0x816a816b),
+        (8, 0x816a6b6a),
+        (9, 0x876b816b),
+        (12, 0xbf8cc17f),
+        (13, 0x8f6a816b),
+        (14, 0x02040200),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = op;
+        assert!(run(&bad).is_err(), "{at} {op:x}");
+    }
+    for z in [0xd4000000, 0xd6000000] {
+        let mut bad = words.clone();
+        bad.splice(10..10, [0xf4000180, z, 0xbf8cc07f]);
+        assert!(run(&bad).is_err());
+    }
+}
+
+#[test]
 fn discard_snapshot_uniform_pack() {
     let mut words = DISCARD_SNAPSHOT.to_vec();
     words.splice(
