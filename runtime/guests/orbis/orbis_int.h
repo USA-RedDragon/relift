@@ -386,6 +386,25 @@ enum { RL_ORBIS_DEVICE_PROT = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE |
 enum { RL_ORBIS_DIRECT_NO_OVERWRITE = 0x80, RL_ORBIS_DIRECT_NO_COALESCE = 0x400000 };
 int rl_orbis_direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t align, uint32_t type, uint64_t out);
 bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protection);
+
+typedef struct rl_orbis_direct_run {
+    uint64_t addr, size, lifetime, offset, view;
+    uint32_t perm, protection;
+    bool gpu_only;
+} rl_orbis_direct_run;
+
+typedef enum rl_orbis_direct_result {
+    RL_DIRECT_OK, RL_DIRECT_RANGE, RL_DIRECT_NOT_DIRECT, RL_DIRECT_AMM, RL_DIRECT_NO_ID,
+    RL_DIRECT_INCONSISTENT, RL_DIRECT_CAPACITY, RL_DIRECT_NO_MEMORY
+} rl_orbis_direct_result;
+
+/** @brief Snapshot every VA mapping the requested backing bytes, including the request itself, in VA order.
+ * Offsets are relative to allocation lifetime. Retain both VM permissions and stored protection bits.
+ * Only OK makes runs valid. No pin, content version, permission grant or guarantee after unlock.
+ */
+rl_orbis_direct_result rl_orbis_direct_identity(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
+                                                size_t capacity, size_t *count);
+
 const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);

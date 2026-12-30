@@ -148,7 +148,7 @@ struct direct_alloc {
     direct_span span;
     direct_alloc *next;
     size_t live_views;
-    uint64_t offset, size;
+    uint64_t offset, size, lifetime;
     uint32_t type;
     uint8_t *page_types;
     bool amm_owned;
@@ -179,7 +179,7 @@ static const rl_orbis_segment *g_image_headers;
 static size_t g_image_header_count;
 static const uint32_t g_image_gpu_bits[] = { RL_ORBIS_PROT_GPU_READ, RL_ORBIS_PROT_GPU_WRITE };
 enum { DIRECT_TAG = 8, RESERVATION_TAG = 9 };
-static uint64_t g_reservation_id, g_direct_view_id;
+static uint64_t g_reservation_id, g_direct_view_id, g_direct_lifetime;
 #define FLEX_PROT_SHIFT 56
 #define GPU_ONLY_VIEW (UINT64_C(1) << 55)
 
@@ -1190,6 +1190,8 @@ static int direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t ali
             a->amm_owned = amm_owned;
             if (direct_backing_fit(a)) {
                 if (rl_orbis_write(out, &offset, sizeof offset)) {
+                    if (g_direct_lifetime != UINT64_MAX)
+                        a->lifetime = ++g_direct_lifetime;
                     physical_spans = span_insert(physical_spans, &a->span, offset, size);
                     a->next = *p;
                     *p = a;
@@ -1561,6 +1563,117 @@ bool rl_orbis_direct_view_info(uint64_t addr, uint32_t *type, uint32_t *protecti
     }
     pthread_mutex_unlock(&g_lock);
     return found;
+}
+
+typedef struct backing_interval {
+    uint64_t start, end;
+} backing_interval;
+
+static int by_backing_start(const void *a, const void *b)
+{
+    const backing_interval *x = a, *y = b;
+    return (x->start > y->start) - (x->start < y->start);
+}
+
+static int by_run_address(const void *a, const void *b)
+{
+    const rl_orbis_direct_run *x = a, *y = b;
+    return (x->addr > y->addr) - (x->addr < y->addr);
+}
+
+static size_t backing_union(backing_interval *ranges, size_t n)
+{
+    qsort(ranges, n, sizeof *ranges, by_backing_start);
+    size_t used = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!used || ranges[i].start > ranges[used - 1].end)
+            ranges[used++] = ranges[i];
+        else if (ranges[i].end > ranges[used - 1].end)
+            ranges[used - 1].end = ranges[i].end;
+    }
+    return used;
+}
+
+static size_t first_overlap(const backing_interval *ranges, size_t n, uint64_t start)
+{
+    size_t lo = 0;
+    while (lo < n) {
+        size_t mid = lo + (n - lo) / 2;
+        if (ranges[mid].end <= start)
+            lo = mid + 1;
+        else
+            n = mid;
+    }
+    return lo;
+}
+
+static rl_orbis_direct_result direct_identity_locked(uint64_t addr, uint64_t size, backing_interval *ranges,
+                                                      rl_orbis_direct_run *runs, size_t capacity, size_t *count)
+{
+    if (!size || addr >= g_vm.size || size > g_vm.size - addr)
+        return RL_DIRECT_RANGE;
+    size_t n = 0;
+    for (uint64_t at = addr; at < addr + size;) {
+        const direct_view *v = direct_view_at(at);
+        if (!v)
+            return RL_DIRECT_NOT_DIRECT;
+        if (v->alloc->amm_owned)
+            return RL_DIRECT_AMM;
+        if (!v->alloc->lifetime)
+            return RL_DIRECT_NO_ID;
+        if (n == capacity)
+            return RL_DIRECT_CAPACITY;
+        uint64_t next = v->span.end < addr + size ? v->span.end : addr + size;
+        uint64_t start = v->alloc->offset + v->offset + (at - v->addr);
+        ranges[n++] = (backing_interval){ start, start + (next - at) };
+        at = next;
+    }
+    n = backing_union(ranges, n);
+    size_t used = 0;
+    for (const direct_view *v = g_direct_views; v; v = v->next) {
+        uint64_t start = v->alloc->offset + v->offset, end = start + v->size;
+        for (size_t i = first_overlap(ranges, n, start); i < n && ranges[i].start < end; ++i) {
+            uint64_t at = v->addr + (ranges[i].start > start ? ranges[i].start - start : 0);
+            uint64_t limit = v->addr + ((ranges[i].end < end ? ranges[i].end : end) - start);
+            while (at < limit) {
+                if (used == capacity)
+                    return RL_DIRECT_CAPACITY;
+                rl_vm_block b = rl_vm_query(&g_vm, at);
+                if ((b.tag & FLEX_TAG_MASK) != DIRECT_TAG || !!(b.tag & GPU_ONLY_VIEW) != v->gpu_only ||
+                    at < b.addr || at - b.addr >= b.size || (v->gpu_only && b.perm != RL_VM_NONE))
+                    return RL_DIRECT_INCONSISTENT;
+                uint64_t next = b.addr + b.size < limit ? b.addr + b.size : limit;
+                runs[used++] = (rl_orbis_direct_run){
+                    .addr = at, .size = next - at, .lifetime = v->alloc->lifetime, .offset = v->offset + (at - v->addr),
+                    .view = (b.tag & (GPU_ONLY_VIEW - 1)) >> FLEX_TAG_SHIFT, .perm = b.perm,
+                    .protection = (uint32_t)(b.tag >> FLEX_PROT_SHIFT), .gpu_only = v->gpu_only
+                };
+                at = next;
+            }
+        }
+    }
+    *count = used;
+    return RL_DIRECT_OK;
+}
+
+rl_orbis_direct_result rl_orbis_direct_identity(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
+                                                size_t capacity, size_t *count)
+{
+    if (!count)
+        return RL_DIRECT_RANGE;
+    *count = 0;
+    if (!runs || !capacity || capacity > SIZE_MAX / sizeof *runs)
+        return RL_DIRECT_CAPACITY;
+    backing_interval *ranges = malloc(capacity * sizeof *ranges);
+    if (!ranges)
+        return RL_DIRECT_NO_MEMORY;
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_direct_result result = direct_identity_locked(addr, size, ranges, runs, capacity, count);
+    pthread_mutex_unlock(&g_lock);
+    free(ranges);
+    if (result == RL_DIRECT_OK)
+        qsort(runs, *count, sizeof *runs, by_run_address);
+    return result;
 }
 
 int rl_orbis_direct_release(uint64_t offset, uint64_t size)
