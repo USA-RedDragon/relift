@@ -48,6 +48,7 @@ pub(super) struct Catalog {
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
+    packed_inputs: BTreeMap<Vec<u32>, u32>,
     shader_masks: BTreeMap<Vec<u32>, u32>,
     flat_params: BTreeMap<Vec<u32>, u32>,
     depth_compare_samples: BTreeSet<Vec<u32>>,
@@ -1182,6 +1183,12 @@ impl Catalog {
                 .filter(|i| i.name().starts_with("IMAGE_"))
                 .map(Inst::name)
                 .eq(["IMAGE_LOAD", "IMAGE_SAMPLE"]);
+        if shifted
+            && program.iter().any(|i| i.name() == "V_INTERP_P1LL_F16")
+            && (mode != 0xc0000 || sh[&10] & (1 << 21) == 0)
+        {
+            return Err("FP16 interpolation requires FLOAT_MODE=192 IEEE=0 DX10_CLAMP=1".into());
+        }
         let shifted_mrt = shifted
             && !level_zero
             && matches!(
@@ -1221,6 +1228,10 @@ impl Catalog {
             } else {
                 None
             };
+            let packed_inputs = pixel::buffered::packed_inputs(&program)?;
+            if packed_inputs != 0 && (!shifted || level_zero || array_fetch) {
+                return Err("FP16 interpolation requires shifted sampler".into());
+            }
             let channels = pixel::buffered::prove(
                 &program,
                 users,
@@ -1266,6 +1277,9 @@ impl Catalog {
                 .map_err(|e| e.to_string())?;
             if let Some(mask) = mask {
                 self.shader_masks.insert(code.clone(), mask);
+            }
+            if packed_inputs != 0 {
+                self.packed_inputs.insert(code.clone(), packed_inputs);
             }
             self.arithmetic_channels.insert(code.clone(), channels);
             let key = Variant {
@@ -2315,6 +2329,11 @@ impl Catalog {
                 && let Some(mask) = self.flat_params.get(&key.code)
             {
                 write!(multiplier, ", .flat_params = {mask}u")?;
+            }
+            if key.stage == 1
+                && let Some(mask) = self.packed_inputs.get(&key.code)
+            {
+                write!(multiplier, ", .packed_inputs = {mask}u")?;
             }
             let mask = if let Some((pair, offset)) = self.pixel_stores.get(key) {
                 format!(", .pixel_store = true, .store_pair = {pair}, .store_offset = {offset}")

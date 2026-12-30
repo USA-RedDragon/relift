@@ -16,10 +16,12 @@ pub(super) use relift_gpu_amdgpu::lower::mrt_exports;
 enum Value {
     Undefined,
     First(u8),
+    FirstHalf(u16),
     Center(u8),
     Bounded(u8),
     Pending,
     Ready,
+    PartialHalf(u8),
     Packed,
 }
 
@@ -77,7 +79,8 @@ impl State {
         match self.values[reg as usize] {
             Value::Undefined => Err("pixel undefined VGPR on incoming edge".into()),
             Value::Pending => Err("pixel sample not ready".into()),
-            Value::First(_) => Err("pixel incomplete interpolation".into()),
+            Value::First(_) | Value::FirstHalf(_) => Err("pixel incomplete interpolation".into()),
+            Value::PartialHalf(_) => Err("pixel partial VGPR".into()),
             value => Ok(value),
         }
     }

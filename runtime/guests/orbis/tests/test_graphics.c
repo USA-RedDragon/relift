@@ -1846,6 +1846,40 @@ TEST(orbis_graphics_exact_variants)
     const rl_orbis_indirect snapshot_image = { .version = 7, .load_count = 1 };
     program.indirect = &snapshot_image;
     catalog[0] = shifted;
+    {
+        rl_orbis_graphics before_ngg = catalog[1];
+        catalog[0].requirements |= (1u << 19) | (2u << 24);
+        catalog[0].param_channels[0] |= 0x100;
+        catalog[0].packed_inputs = 0x30;
+        catalog[1].requirements = (catalog[1].requirements & ~(1u << 8)) | (2u << 8);
+        catalog[1].param_channels[0] |= 0x100;
+        set(p, 0xA1B8, 0);
+        set(p, 0xA1B6, 3);
+        set(p, 0xA1B1, 4);
+        set(p, 0xA193, 0x3080002);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        if (reason)
+            fprintf(stderr, "packed center linkage: %s\n", reason);
+        CHECK(!reason && pair.use_param_spv);
+        catalog[1].param_channels[0] &= ~0x100u;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "PARAM2 shader reads unexported components"));
+        catalog[1].param_channels[0] |= 0x100;
+        const uint32_t missing_half[] = { 2, 0x1080002, 0x2080002, 0x3080402, 0x3080020 };
+        for (unsigned i = 0; i < sizeof missing_half / sizeof *missing_half; i++) {
+            set(p, 0xA193, missing_half[i]);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            CHECK(reason && strstr(reason, "SPI_PS_INPUT_CNTL"));
+        }
+        set(p, 0xA193, 0x3080002);
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLE_STRIP, &pair));
+        catalog[1] = before_ngg;
+        catalog[0] = shifted;
+        set(p, 0xA1B8, 1u << 24);
+        set(p, 0xA1B6, 2);
+        set(p, 0xA1B1, 2);
+        set(p, 0xA193, 0);
+    }
     catalog[0].requirements |= RL_ORBIS_PS_MRT;
     set(p, 0xA010, 0);
     const uint32_t formats[] = { 0x44444, 0x444444, 0x14 };

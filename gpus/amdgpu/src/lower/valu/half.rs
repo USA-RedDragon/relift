@@ -1,6 +1,7 @@
 //! RDNA 2 binary16 arithmetic, independently of host float controls.
 
 pub(in crate::lower) mod convert;
+mod interp;
 mod packed;
 
 pub(in crate::lower) use packed::accepts as packed_half;

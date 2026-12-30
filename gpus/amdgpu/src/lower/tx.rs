@@ -3056,6 +3056,10 @@ fn translate_with_distance(
                     batch.export(&mut t, i, ngg.is_some())?;
                     End::Next
                 }
+                "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16" if t.snapshot_rcp => {
+                    t.interpolate_half(i)?;
+                    End::Next
+                }
                 _ if appendix && i.encoding().name == "ENC_SMEM" => {
                     t.pixel_snapshot_load(i, plane_data, &mut plane_offset)?;
                     End::Next

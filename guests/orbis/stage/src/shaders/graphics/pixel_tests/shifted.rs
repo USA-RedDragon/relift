@@ -274,6 +274,51 @@ fn shifted_table_reciprocal() {
 }
 
 #[test]
+fn packed_parameter_center() {
+    let mut words = image_table(1);
+    let insert = [
+        0xd742000d, 0x00020002, 0xd75a400c, 0x04360202, 0xd742000d, 0x00020102, 0xd75a000c,
+        0x04360302,
+    ];
+    words.splice(15..15, insert);
+    let build = |w: &[u32], mode| super::catalog_inputs(w, 4, [2, 2, 6, mode, 0, 3]);
+    let rows = build(&words, 0x2c0000).expect("packed center pair");
+    let mut out = String::new();
+    rows.emit(&mut out).unwrap();
+    assert!(out.contains(".packed_inputs = 48u"));
+    assert!(out.contains(".param_channels = { 275u,"));
+    for mode in [0xc0000, 0x2c1000, 0xac0000] {
+        assert!(build(&words, mode).is_err());
+    }
+    for (k, bit) in [
+        (15, 1 << 14),
+        (15, 1 << 8),
+        (16, 1 << 9),
+        (17, 1 << 15),
+        (18, 1 << 8),
+        (18, 1 << 6),
+        (18, 1 << 18),
+        (18, 1 << 27),
+        (18, 1 << 29),
+    ] {
+        let mut bad = words.clone();
+        bad[k] ^= bit;
+        assert!(build(&bad, 0x2c0000).is_err(), "{k} {bit}");
+    }
+    let mut alias = words.clone();
+    alias[17] = 0xd75a400d;
+    build(&alias, 0x2c0000).unwrap();
+    let mut partial = words.clone();
+    partial.insert(19, 0x7e1c030c);
+    assert_eq!(
+        build(&partial, 0x2c0000).err().as_deref(),
+        Some("pixel partial VGPR")
+    );
+    words.insert(23, 0x7e1c030c);
+    build(&words, 0x2c0000).unwrap();
+}
+
+#[test]
 fn shifted_dense_buffered_sampler() {
     let words = [
         0xbefc0305, 0x8f6a8504, 0xf4100600, 0xd4000000, 0xf4080401, 0xfa000000, 0xbe8e047e,

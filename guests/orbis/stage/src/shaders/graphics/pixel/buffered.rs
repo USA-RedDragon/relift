@@ -145,6 +145,10 @@ pub(crate) fn prove(
                     state.values[span].fill(Value::Ready);
                 }
             }
+            "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16" if whole => {
+                state.half_pair(i, declared)?;
+                super::super::record_channels(&mut channels, z & 63, 1 << (z >> 6 & 3));
+            }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if whole || level_zero => {
                 state.interpolate_params(i, true, (4 * declared) as u8)?;
                 let attr = (w >> 10) & 63;
@@ -285,6 +289,81 @@ pub(crate) fn prove(
         }
     }
     Err("buffered missing end".into())
+}
+
+pub(crate) fn packed_inputs(p: &[Inst]) -> Result<u32, String> {
+    let mut packed = 0;
+    for i in p
+        .iter()
+        .filter(|i| matches!(i.name(), "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16"))
+    {
+        let z = i.raw[1];
+        let attr = z & 63;
+        if !(2..8).contains(&attr) {
+            return Err("FP16 interpolation requires a dense extra PARAM".into());
+        }
+        packed |= 1 << (2 * attr + (z >> 8 & 1));
+    }
+    if packed != 0
+        && p.iter().any(|i| {
+            i.encoding().name == "ENC_VINTRP"
+                && (i.raw[0] >> 10 & 63) < 8
+                && packed >> (2 * (i.raw[0] >> 10 & 63)) & 3 != 0
+        })
+    {
+        return Err("mixed FP16/FP32 parameter linkage".into());
+    }
+    Ok(packed)
+}
+
+impl State {
+    fn half_pair(&mut self, i: &Inst, declared: u32) -> Result<(), String> {
+        let [w, z, ..] = i.raw;
+        let d = (w & 255) as usize;
+        let key = (z & 511) as u16;
+        let second = i.name() == "V_INTERP_P2_F16";
+        let src = z >> 18 & 511;
+        if i.encoding().name != "ENC_VOP3"
+            || z >> 27 != 0
+            || w & 0xbf00 != 0
+            || z & 63 >= declared
+            || z >> 9 & 511 != 256 + u32::from(second)
+            || if second {
+                src < 256
+            } else {
+                src != 0 || w & 0x4000 != 0
+            }
+        {
+            return Err("FP16 interpolation operands".into());
+        }
+        if !self.primitive || self.values[usize::from(second)] != Value::Undefined {
+            return Err("FP16 primitive mask or overwritten center".into());
+        }
+        let old = self.values[d];
+        if old == Value::Pending {
+            return Err("FP16 interpolation pending destination".into());
+        }
+        self.values[d] = if second {
+            if self.values[(src - 256) as usize] != Value::FirstHalf(key) {
+                return Err("FP16 P2 requires matching P1LL attribute, channel and half".into());
+            }
+            let previous = match old {
+                Value::Undefined => 0,
+                Value::PartialHalf(mask) => mask,
+                Value::First(_) => {
+                    return Err("FP16 overwrite of incomplete FP32 interpolation".into());
+                }
+                _ => 3,
+            };
+            match previous | (1 << (w >> 14 & 1)) {
+                3 => Value::Ready,
+                mask => Value::PartialHalf(mask),
+            }
+        } else {
+            Value::FirstHalf(key)
+        };
+        Ok(())
+    }
 }
 
 fn array_vector(state: &mut State, i: &Inst) -> Result<(), String> {

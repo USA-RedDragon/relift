@@ -202,6 +202,12 @@ static bool pixel_enable(const rl_orbis_pm4 *p, uint32_t inputs, uint32_t flags)
     return center ? (inputs & ~0xFFFCu) == 2 && (ena & 2) && !(ena & ~inputs) : ena == inputs;
 }
 
+static uint32_t packed_control(const rl_orbis_graphics *v, unsigned i)
+{
+    unsigned halves = i < 8 ? (v->packed_inputs >> (2 * i)) & 3u : 0;
+    return halves ? (1u << 19) | (halves << 24) : 0;
+}
+
 static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl_orbis_primitive primitive)
 {
     uint32_t flags = v->requirements;
@@ -225,7 +231,7 @@ static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl
         if (i == 1 && !(flags & RL_ORBIS_PS_PARAM1))
             continue;
         bool flat = (flags & RL_ORBIS_PS_FLAT_PARAM0) || (v->flat_params & (1u << i));
-        if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (flat ? 1024u : 0u)))
+        if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (flat ? 1024u : 0u) | packed_control(v, i)))
             return false;
     }
     return true;
@@ -267,6 +273,8 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
         issue(pair, "multiplier");
     if (a->shader_mask != b->shader_mask)
         issue(pair, "shader_mask");
+    if (a->packed_inputs != b->packed_inputs)
+        issue(pair, "packed_inputs");
     if (a->flat_params != b->flat_params)
         issue(pair, "flat_params");
     if (a->depth_compare_sample != b->depth_compare_sample || a->texture_explicit_lod != b->texture_explicit_lod)
@@ -888,6 +896,11 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             if (!declared)
                 declared = 1;
         }
+        if (pair->pixel->packed_inputs &&
+            (!snapshot || !arithmetic || flat || primitive != RL_ORBIS_PRIM_TRIANGLES || stage != 2 ||
+             declared < 3 || declared > 8 || last + 1 != declared || pair->pixel->dx10_clamp_key != 2 ||
+             (pair->pixel->packed_inputs & 15u) || (pair->pixel->packed_inputs >> (2 * declared))))
+            issue(pair, "FP16 interpolation requires dense NGG triangles");
         bool linked = arithmetic || flat || wide_quad;
         if (wide_quad || ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
                                                         RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW)))) {
@@ -901,7 +914,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                                       !(gs & RL_ORBIS_VS_DENSE_PARAMS) || ((gs >> 8) & 63) <= last + 1))
                 issue(pair, "missing dense VS parameters");
             for (unsigned i = 2; i <= last; i++) {
-                if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (((flat >> i) & 1u) << 10))) {
+                if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (((flat >> i) & 1u) << 10) | packed_control(pair->pixel, i))) {
                     char field[32];
                     snprintf(field, sizeof field, "SPI_PS_INPUT_CNTL_%u", i);
                     issue(pair, field);

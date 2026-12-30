@@ -153,7 +153,7 @@ impl Tx {
 
     /// Widen the selected half as bits. The least subnormal is 2^-24;
     /// retain the sign on zero and propagate the exponent-31 payload.
-    fn half_channel(&mut self, pair: u32, channel: u32) -> u32 {
+    pub(super) fn half_channel(&mut self, pair: u32, channel: u32) -> u32 {
         let h = self.opk(op::SHIFT_RIGHT_LOGICAL, pair, 16 * (channel & 1));
         let sign = self.opk(op::BITWISE_AND, h, 0x8000);
         let sign = self.opk(op::SHIFT_LEFT_LOGICAL, sign, 16);
@@ -383,7 +383,7 @@ impl Tx {
     }
 
     /// The graphics form's `PerVertexKHR` input of attribute `a`.
-    fn attr_var(&mut self, a: u32) -> u32 {
+    pub(super) fn attr_var(&mut self, a: u32) -> u32 {
         if let Some(&v) = self.attrs.get(&a) {
             return v;
         }
