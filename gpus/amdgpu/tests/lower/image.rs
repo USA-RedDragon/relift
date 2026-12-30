@@ -24,8 +24,8 @@ fn ps5_sample_bias_decode_measured_forms() {
                 0,
             ];
             let admitted = match nsa {
-                0 => matches!(mask, 1 | 7 | 10 | 15),
-                1 => matches!(mask, 1 | 7),
+                0 => matches!(mask, 1 | 3 | 7 | 10 | 15),
+                1 => matches!(mask, 1 | 7 | 8 | 15),
                 _ => false,
             };
             let inst = Isa::Ps5.decode(&words);
@@ -130,7 +130,10 @@ fn ps5_sample_bias_uses_implicit_lod_and_packs_mask_in_channel_order() {
     for (mask, nsa) in [
         (1, true),
         (7, true),
+        (8, true),
+        (15, true),
         (1, false),
+        (3, false),
         (7, false),
         (10, false),
         (15, false),

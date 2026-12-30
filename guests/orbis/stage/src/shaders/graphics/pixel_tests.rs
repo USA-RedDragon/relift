@@ -65,9 +65,16 @@ fn biased_position_sample_uses_the_combined_2d_view() {
         0xffff_0100,
         0xbf81_0000,
     ];
-    let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
-    assert_eq!(c.entries.first_key_value().unwrap().0.requirements, 19);
-    assert!(catalog(&words, 4, 0x302, 0x302, 14).is_err());
+    for mask in [3, 7] {
+        let mut words = words;
+        words[6] = 0xf094_0009 | mask << 8;
+        if mask == 3 {
+            words[11] = 0x5e02_170b;
+        }
+        let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
+        assert_eq!(c.entries.first_key_value().unwrap().0.requirements, 19);
+        assert!(catalog(&words, 4, 0x302, 0x302, 14).is_err());
+    }
 }
 
 #[test]

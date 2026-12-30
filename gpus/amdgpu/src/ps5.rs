@@ -113,8 +113,8 @@ pub(crate) fn sample_165(raw: &[u32; crate::decode::MAX_WORDS]) -> bool {
     let mask = (raw[0] >> 8) & 15;
     raw[1] >> 26 == 0
         && match raw[0] & !0xf00 {
-            0xf094_0009 => matches!(mask, 1 | 7 | 10 | 15),
-            0xf094_000b => matches!(mask, 1 | 7) && raw[2] <= 0xffff,
+            0xf094_0009 => matches!(mask, 1 | 3 | 7 | 10 | 15),
+            0xf094_000b => matches!(mask, 1 | 7 | 8 | 15) && raw[2] <= 0xffff,
             _ => false,
         }
 }
