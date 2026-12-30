@@ -11,6 +11,7 @@ mod fract;
 pub(super) mod half;
 pub(super) mod mix;
 mod rsq;
+pub(super) mod sampled_sdwa;
 mod sqrt;
 
 use super::salu::cmp_op;
@@ -1783,7 +1784,17 @@ impl Tx {
                 || self.projected_masks
                     && self.planes
                     && (super::tx::discard::lod_sub(i) || super::tx::discard::clamped_vcc_sub(i)));
-        let sdwa_double = i.isa == crate::Isa::Ps5
+        let modified_sdwa = self.combined_sampler
+            && self.projected_masks
+            && self.snapshot_rcp
+            && self.flush
+            && !self.ieee
+            && !self.output_denorm
+            && !pixel_sdwa
+            && (get("CLAMP") == 0 || pixel_clamp)
+            && sampled_sdwa::modified(i);
+        let sdwa_double = !modified_sdwa
+            && i.isa == crate::Isa::Ps5
             && (self.stage == super::Stage::Compute || self.wide_snapshot.is_some())
             && self.flush
             && !self.ieee
@@ -1791,12 +1802,14 @@ impl Tx {
             && enc == "VOP2_VOP_SDWA"
             && name == "V_MUL_F32"
             && bits & 0xffff_ff00 == 0x0606_4600;
-        let half_scale = self.flush
+        let half_scale = !modified_sdwa
+            && self.flush
             && !self.ieee
             && destination
             && matches!(name, "V_ADD_F32" | "V_SUB_F32")
             && get("OMOD") == 3;
         if destination
+            && !modified_sdwa
             && (unused == 3
                 || (get("OMOD") != 0 && !half_scale && !sdwa_double)
                 || (get("CLAMP") != 0 && !saturating_add && !sdwa_clamp && !pixel_sdwa))
@@ -2106,15 +2119,23 @@ impl Tx {
                     } else {
                         zero
                     };
-                    let mut r = if sdwa_clamp || sdwa_double || pixel_sdwa && name != "V_MAX_F32" {
+                    let mut r = if sdwa_clamp
+                        || sdwa_double
+                        || pixel_sdwa && name != "V_MAX_F32"
+                        || modified_sdwa && matches!(i.op().opcode, 3..=5 | 8)
+                    {
                         let a = t.flush_bits(x[0]);
                         let b = t.flush_bits(x[1]);
                         let opcode = match name {
                             "V_ADD_F32" => op::F_ADD,
-                            "V_SUB_F32" => op::F_SUB,
+                            "V_SUB_F32" | "V_SUBREV_F32" => op::F_SUB,
                             _ => op::F_MUL,
                         };
-                        let result = t.farith(opcode, a, b);
+                        let result = if name == "V_SUBREV_F32" {
+                            t.farith(opcode, b, a)
+                        } else {
+                            t.farith(opcode, a, b)
+                        };
                         let result = t.flush_bits(result);
                         let invalid = t.is_nan(result);
                         let nan = t.cu(0xffc0_0000);
@@ -2133,10 +2154,11 @@ impl Tx {
                     }
                     if mad_double && !t.ieee && !t.output_denorm {
                         r = t.double_mad_result(r);
-                    } else if sampled_ternary && get("OMOD") != 0 {
+                    } else if (sampled_ternary || modified_sdwa) && get("OMOD") != 0 {
                         r = t.sampled_scale(r, get("OMOD"));
                     }
-                    if unit_clamp || sdwa_clamp || pixel_sdwa {
+                    if unit_clamp || sdwa_clamp || pixel_sdwa || modified_sdwa && get("CLAMP") != 0
+                    {
                         let dx10 = if sdwa_clamp {
                             t.compute_sdwa_dx10_clamp
                         } else {

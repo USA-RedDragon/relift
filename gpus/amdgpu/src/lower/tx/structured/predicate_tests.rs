@@ -3,6 +3,7 @@ use crate::{Decode, Isa};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
 
 mod cube;
+mod loop_forms;
 mod scalar_vectors;
 
 const PREFIX: [u32; 9] = [

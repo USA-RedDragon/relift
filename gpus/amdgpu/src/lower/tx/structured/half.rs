@@ -112,7 +112,7 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
             [z & 511, z >> 9 & 511, z >> 18 & 511][..count].to_vec()
         }
         "VOP2_VOP_SDWA" => {
-            if z & 0x4f4f_ff00 != 0x0606_0600 {
+            if z & 0x4f4f_ff00 != 0x0606_0600 && !valu::sampled_sdwa::modified(i) {
                 return Ok(None);
             }
             let source = |r: u32, shift: u32| if z >> shift & 128u32 == 0 { 256 + r } else { r };
