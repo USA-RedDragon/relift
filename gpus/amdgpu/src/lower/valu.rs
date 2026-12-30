@@ -1581,6 +1581,9 @@ impl Tx {
         if half::convert::accepts(i) {
             return self.convert_half(i);
         }
+        if half::packed_half(i) {
+            return self.packed_half(i);
+        }
         if half::accepts(i) {
             return self.arithmetic_half(i);
         }

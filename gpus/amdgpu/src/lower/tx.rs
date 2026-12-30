@@ -2633,11 +2633,12 @@ fn translate_with_distance(
                     && i.name() != "V_PACK_B32_F16"
                     && !super::valu::half_round(i)
                     && !super::valu::half::accepts(i)
+                    && !super::valu::half::packed_half(i)
                     && !super::valu::half::convert::accepts(i)
                     && !super::valu::double::accepts(i)
                     && !super::valu::compare::accepts(i)
                     && super::ps5_zero_ballot(i).is_none())
-                || i.name().starts_with("V_PK_")
+                || (i.name().starts_with("V_PK_") && !super::valu::half::packed_half(i))
             {
                 return unsupported(i, "wave compute");
             }
@@ -3239,6 +3240,7 @@ fn translate_with_distance(
                 || super::ps5_zero_ballot(i).is_some()
                 || super::valu::half_round(i)
                 || super::valu::half::accepts(i)
+                || super::valu::half::packed_half(i)
                 || super::valu::half::convert::accepts(i)
                 || (o.flat_param0 && matches!(i.name(), "V_INTERP_MOV_F32" | "S_MOV_B32"))
                 || matches!(

@@ -1,6 +1,9 @@
 //! RDNA 2 binary16 arithmetic, independently of host float controls.
 
 pub(in crate::lower) mod convert;
+mod packed;
+
+pub(in crate::lower) use packed::accepts as packed_half;
 
 use super::{Arg, EXEC_LO, Inst, Res, Subword, Tx, unsupported};
 use relift_gpu_nv::spirv::{glsl, op};

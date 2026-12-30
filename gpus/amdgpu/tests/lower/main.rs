@@ -13,6 +13,7 @@ mod graphics;
 mod image;
 mod lds;
 mod live;
+mod packed_half;
 mod projection;
 mod ps5;
 mod rsq;
