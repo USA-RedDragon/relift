@@ -137,7 +137,8 @@ typedef struct rl_orbis_color {
            RL_ORBIS_RGBA16_UINT, RL_ORBIS_RGBA16_SINT, RL_ORBIS_RG16F, RL_ORBIS_RG16_UINT, RL_ORBIS_RGBA16_SNORM,
            RL_ORBIS_R8, RL_ORBIS_RG8, RL_ORBIS_A8, RL_ORBIS_RGBA32F,
            RL_ORBIS_R16F, RL_ORBIS_R16_UNORM, RL_ORBIS_R16_SNORM, RL_ORBIS_R16_UINT, RL_ORBIS_R16_SINT,
-           RL_ORBIS_RG16_UNORM, RL_ORBIS_RG16_SNORM, RL_ORBIS_RG16_SINT } format;
+           RL_ORBIS_RG16_UNORM, RL_ORBIS_RG16_SNORM, RL_ORBIS_RG16_SINT, RL_ORBIS_PACKED } format;
+    unsigned packed_index;
     rl_orbis_equation rgb, alpha;
     float constants[4];
     uint64_t dcc_base;

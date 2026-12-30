@@ -917,7 +917,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     unsigned storage = (info >> 2) & 31;
     bool tiled_keys = i == 0 && (info & (1u << 28)) && attr == 0x4DC6C000 && !(size >> 28) &&
                       !rl_orbis_pm4_reg(p, base + 3) && !rl_orbis_pm4_reg(p, base + 5) &&
-                      ((storage >= 1 && storage <= 5) || storage == 11 || storage == 12 || storage == 14);
+                      ((storage >= 1 && storage <= 5) || storage == 11 || storage == 12 || storage == 14 ||
+                       rl_orbis_packed_index(info & ~(1u << 28)) != UINT32_MAX);
     if (tiled_keys)
         info &= ~(1u << 28);
     bool alpha = i == 0 && info == 0x9804 && rl_orbis_pm4_reg(p, 0xA1C5) == 4;
@@ -973,9 +974,23 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case (7 << 16) | (4 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_UINT; break;
     case (7 << 16) | (5 << 8) | (12 << 2): c->format = RL_ORBIS_RGBA16_SINT; break;
     default:
-        if ((info & 0xFF) != (10 << 2) || (type != 0 && type != 6) || swap > 1 || (!unorm && (info & ~0x21FFFu)))
-            rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
-        c->format = RL_ORBIS_RGBA8;
+        if ((info & 0xFF) == (10 << 2) && (type == 0 || type == 6) && swap <= 1 && (unorm || !(info & ~0x21FFFu))) {
+            c->format = RL_ORBIS_RGBA8;
+            break;
+        }
+        /** @brief Mesa d31140da radv_formats.c:472-482 disables both signed
+         * 2:10:10:10 image types. An attachment bit alone is not a byte proof. */
+        if (storage == 9 && (type == 1 || type == 5)) {
+            rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO signed 2_10_10_10", i);
+            return;
+        }
+        c->packed_index = rl_orbis_packed_index(info);
+        if (c->packed_index == UINT32_MAX) {
+            rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x COLOR_FORMAT=%u NUMBER_TYPE=%u COMP_SWAP=%u",
+                              i, info, storage, type, swap);
+            return;
+        }
+        c->format = RL_ORBIS_PACKED;
     }
     const rl_orbis_color_info *desc = rl_orbis_color_desc(c);
     unsigned bytes = desc->bytes;
@@ -1022,6 +1037,11 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     /** @brief Mesa d31140da ac_shader_util.c:910-942 selects FP16_ABGR with or without
      * blending for FLOAT. Normalized 16-bit blending needs full-width exports. */
     uint32_t export_type = (rl_orbis_pm4_reg(p, 0xA1C5) >> (4 * i)) & 15;
+    if (c->format == RL_ORBIS_PACKED) {
+        channels = rl_orbis_packed_views[c->packed_index].channels;
+        if (storage == 24 && c->write_mask != 7)
+            rl_orbis_pm4_fail(p, k, "unsupported RGB9E5 partial CB_TARGET_MASK");
+    }
     bool fp16_blend = c->format == RL_ORBIS_RGBA16F && export_type == 4;
     bool can_blend = alpha || c->format == RL_ORBIS_RGBA8 || fp16_blend;
     if ((!can_blend && c->blend) || (c->write_mask >> channels))

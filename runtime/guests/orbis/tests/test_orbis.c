@@ -1870,6 +1870,44 @@ static unsigned color_offset(unsigned index, unsigned x, unsigned y)
     return offset;
 }
 
+/** @brief Authored ABGR exports: float (0,0,1,1), uint (1,2,3,1), sint (-2,-1,3,1).
+ * Expected storage, then independent clear-key component groups in guest order. */
+static const struct packed_case {
+    unsigned info, spi, mask, bytes, pixel, rgb, alpha;
+} packed_cases[] = {
+    { 0x00104, 4,  1, 1, 0x00000000, 0x00000000, 0x0000007f },
+    { 0x70404, 7,  1, 1, 0x00000001, 0x00000000, 0x000000ff },
+    { 0x70504, 8,  1, 1, 0x000000fe, 0x00000000, 0x0000007f },
+    { 0x00604, 4,  1, 1, 0x00000000, 0x00000000, 0x000000ff },
+    { 0x0010c, 4,  3, 2, 0x00000000, 0x0000007f, 0x00007f00 },
+    { 0x7040c, 7,  3, 2, 0x00000201, 0x000000ff, 0x0000ff00 },
+    { 0x7050c, 8,  3, 2, 0x0000fffe, 0x0000007f, 0x00007f00 },
+    { 0x0060c, 4,  3, 2, 0x00000000, 0x000000ff, 0x0000ff00 },
+    { 0x00128, 4, 15, 4, 0x7f7f0000, 0x007f7f7f, 0x7f000000 },
+    { 0x70428, 7, 15, 4, 0x01030201, 0x00ffffff, 0xff000000 },
+    { 0x70528, 8, 15, 4, 0x0103fffe, 0x007f7f7f, 0x7f000000 },
+    { 0x00928, 4, 15, 4, 0x7f00007f, 0x007f7f7f, 0x7f000000 },
+    { 0x70c28, 7, 15, 4, 0x01010203, 0x00ffffff, 0xff000000 },
+    { 0x70d28, 8, 15, 4, 0x01feff03, 0x007f7f7f, 0x7f000000 },
+    { 0x00024, 4, 15, 4, 0xfff00000, 0x3fffffff, 0xc0000000 },
+    { 0x00124, 4, 15, 4, 0x5ff00000, 0x1ff7fdff, 0x40000000 },
+    { 0x70424, 7, 15, 4, 0x40300801, 0x3fffffff, 0xc0000000 },
+    { 0x70524, 8, 15, 4, 0x403ffffe, 0x1ff7fdff, 0x40000000 },
+    { 0x00824, 4, 15, 4, 0xc00003ff, 0x3fffffff, 0xc0000000 },
+    { 0x00924, 4, 15, 4, 0x400001ff, 0x1ff7fdff, 0x40000000 },
+    { 0x70c24, 7, 15, 4, 0x40100803, 0x3fffffff, 0xc0000000 },
+    { 0x70d24, 8, 15, 4, 0x7feffc03, 0x1ff7fdff, 0x40000000 },
+    { 0x00718, 4,  7, 4, 0x78000000, 0x781e03c0, 0x00000000 },
+    { 0x00760, 4,  7, 4, 0x84000000, 0x00000000, 0x00000000 },
+    { 0x00040, 4,  7, 2, 0x0000f800, 0x0000ffff, 0x00000000 },
+    { 0x01040, 4,  7, 2, 0x0000001f, 0x0000ffff, 0x00000000 },
+    { 0x00844, 4, 15, 2, 0x0000801f, 0x00007fff, 0x00008000 },
+    { 0x01048, 4, 15, 2, 0x0000003f, 0x0000fffe, 0x00000001 },
+    { 0x01848, 4, 15, 2, 0x0000f801, 0x0000fffe, 0x00000001 },
+    { 0x0104c, 4, 15, 2, 0x000000ff, 0x0000fff0, 0x0000000f },
+    { 0x0184c, 4, 15, 2, 0x0000f00f, 0x0000fff0, 0x0000000f },
+};
+
 enum { TILED_META = TILED_BASE + TILED_BYTES };
 
 /** @brief Mesa d31140da gfx10SwizzlePattern.h:5859-5863. Four horizontal
@@ -1893,6 +1931,9 @@ static bool tiled_keys(uint8_t *mem, unsigned kind, bool setup)
         channels = bytes / 2;
         one = fmt == 4 ? 0x3c00 : fmt == 5 || fmt == 7 ? 0xffff : 0x7fff;
     }
+    unsigned tag = mem[DATA + 0x70];
+    const struct packed_case *test = kind == 31 && tag > 0 && tag <= sizeof packed_cases / sizeof *packed_cases
+                                     ? &packed_cases[tag - 1] : NULL;
     uint8_t *page = mem + TILED_META;
     if (bytes == 1) {
         if (setup) {
@@ -1912,6 +1953,10 @@ static bool tiled_keys(uint8_t *mem, unsigned kind, bool setup)
     }
     for (unsigned i = 0; i < 4; i++) {
         unsigned key = channels == 1 ? (i % 2 ? 192 : 0) : 64 * i;
+        if (test && !test->alpha)
+            key = test->rgb ? (i % 2 ? 192 : 0) : 255;
+        if (key == 255)
+            continue;
         if (setup) {
             page[offsets[index][i]] = (uint8_t)key;
             continue;
@@ -1919,7 +1964,11 @@ static bool tiled_keys(uint8_t *mem, unsigned kind, bool setup)
         for (unsigned y = 0; y < 256 / (bytes * width); y++) {
             for (unsigned x = 0; x < width; x++) {
                 uint8_t *pixel = mem + TILED_BASE + color_offset(index, x + width * i, y);
-                for (unsigned c = 0; c < channels; c++) {
+                if (test) {
+                    unsigned value = (key & 64 ? test->alpha : 0) | (key & 128 ? test->rgb : 0);
+                    if (memcmp(pixel, &value, bytes))
+                        return false;
+                } else for (unsigned c = 0; c < channels; c++) {
                     unsigned value = key & (c + 1 == channels ? 64 : 128) ? one : 0;
                     if (memcmp(pixel + c * (bytes / channels), &value, bytes / channels))
                         return false;
@@ -2503,8 +2552,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 }
                 if (kind == 31) {
                     uint32_t expected = x < rl_ld32(mem, DATA + 0x6C) ? rl_ld32(mem, DATA + 0x68) : 0x55555555;
-                    if (value != expected)
+                    if (value != expected && done) {
+                        fprintf(stderr, "color word %u,%u: %08x != %08x\n", x, y, value, expected);
                         done = false;
+                    }
                     continue;
                 }
                 if (kind == 28 || kind == 29) {
@@ -8859,6 +8910,63 @@ static void submit_graphics(enum graphics_feature feature)
         stages[1].spv = Pixel;
         stages[1].spv_bytes = sizeof Pixel;
         fprintf(stderr, "GFX10 R8/RG8: masks, half-up ties, pixels and padding matched\n");
+        unsigned mismatches = 0;
+        for (unsigned i = 0; i < sizeof packed_cases / sizeof *packed_cases; i++) {
+            const struct packed_case *test = &packed_cases[i];
+            uint32_t target[] = {
+                0xC0026900, 0x8E, test->mask, 15, 0xC0016900, 0x31C, test->info,
+                0xC0027600, 0x0C, 0, 0,
+            };
+            uint32_t integer[sizeof PixelUint / 4];
+            if (test->spi != 4) {
+                bool sign = test->spi == 8;
+                memcpy(integer, sign ? PixelSint : PixelUint, sizeof integer);
+                CHECK_EQ(integer[59], 7);
+                integer[47] = sign ? UINT32_MAX - 1 : 1;
+                integer[51] = sign ? UINT32_MAX : 2;
+                integer[55] = 3;
+                integer[59] = 1;
+                stages[1].spv = integer;
+                stages[1].spv_bytes = sizeof integer;
+            } else {
+                stages[1].spv = Pixel;
+                stages[1].spv_bytes = sizeof Pixel;
+            }
+            uint32_t length = final + sizeof target / 4;
+            memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+            memcpy(tail + sizeof unused, target, sizeof target);
+            memcpy(tail + sizeof unused + sizeof target, commands + prefix, 44);
+            tail[4 * 6] = stages[1].color_format = test->spi;
+            unsigned repeat = test->bytes == 1 ? 0x01010101 : test->bytes == 2 ? 0x00010001 : 1;
+            uint32_t pixel = test->pixel * repeat;
+            memcpy(g_data + 0x68, &pixel, 4);
+            g_data[0x6C] = test->bytes * 4;
+            g_data[0x70] = i + 1;
+            rc = in_child(run_it, &a, out, sizeof out);
+            if (test->info == 0x124 || test->info == 0x924 || test->info == 0x70524 || test->info == 0x70d24) {
+                CHECK(rc == 70 && strstr(out, "signed 2_10_10_10"));
+                fprintf(stderr, "packed color %#x refused signed 2_10_10_10\n", test->info);
+                continue;
+            }
+            bool transfer = strstr(out, "CB_COLOR0 lacks Vulkan color transfer support") != NULL;
+            if (rc == 70 && (transfer || strstr(out, "CB_COLOR0 lacks Vulkan color attachment support"))) {
+                fprintf(stderr, "packed color %#x lacks Vulkan color %s support\n", test->info, transfer ? "transfer" : "attachment");
+                continue;
+            }
+            if (rc != 33) {
+                fprintf(stderr, "packed color %#x: %s\n", test->info, out);
+                mismatches++;
+                continue;
+            }
+            submit_tiled_color(&a, &segs[1]);
+            tail[sizeof unused + 25] ^= 0x20;
+            CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "FAST_CLEAR"));
+            fprintf(stderr, "packed color %#x exact linear and tiled bytes\n", test->info);
+        }
+        CHECK_EQ(mismatches, 0);
+        g_data[0x70] = 0;
+        stages[1].spv = Pixel;
+        stages[1].spv_bytes = sizeof Pixel;
         for (unsigned n = 1; n <= 2; n++) {
             uint32_t mask = (1u << n) - 1;
             uint32_t target[] = {

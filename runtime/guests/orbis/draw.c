@@ -3092,6 +3092,14 @@ static bool dcc_constant(const rl_orbis_color *view, unsigned key, uint8_t *pixe
     unsigned channels = 4, size = 1, one = 255;
     if (view) {
         const rl_orbis_color_info *info = rl_orbis_color_desc(view);
+        if (view->format == RL_ORBIS_PACKED) {
+            const rl_orbis_packed_color *packed = &rl_orbis_packed_views[view->packed_index];
+            if (!packed->main_bits || (!packed->extra_bits && key && key != 0xc0))
+                return false;
+            uint32_t value = (key & 128 ? packed->main_bits : 0) | (key & 64 ? packed->extra_bits : 0);
+            memcpy(pixel, &value, info->bytes);
+            return true;
+        }
         if (info->export16) {
             channels = info->bytes / 2;
             size = 2;
@@ -4742,6 +4750,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                 rl_orbis_pm4_fail(p, k, "MRT export incompatible with CB_COLOR%u_INFO", i);
         }
     } else switch (d->color[0].format) {
+    case RL_ORBIS_PACKED:
+        match = format == rl_orbis_packed_views[d->color[0].packed_index].spi && mask == 15 && !d->color[0].blend;
+        break;
     case RL_ORBIS_RG16F:
         if ((discard_snapshot || center_export) && format == 4 && mask == 3 && !d->color[0].blend) {
             match = true;
@@ -5285,7 +5296,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         VkFormatProperties props_i;
         query((VkPhysicalDevice)(uintptr_t)v->phys, color_format(&d->color[i]), &props_i);
         uint32_t transfers = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-        if (rl_orbis_color_desc(&d->color[i])->export16 && (props_i.optimalTilingFeatures & transfers) != transfers)
+        if ((rl_orbis_color_desc(&d->color[i])->export16 || d->color[i].format == RL_ORBIS_PACKED) &&
+            (props_i.optimalTilingFeatures & transfers) != transfers)
             return rl_orbis_pm4_fail(p, k, "CB_COLOR%u lacks Vulkan color transfer support", i);
         if (!(props_i.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
             return rl_orbis_pm4_fail(p, k, "CB_COLOR%u lacks Vulkan color attachment support", i);
