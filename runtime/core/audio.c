@@ -12,12 +12,39 @@
 #include "wav_record.h"
 
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <relift/thread_name.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+bool rl_audio_ambisonic_stereo(unsigned channel, bool fuma, double gain[2])
+{
+    if (channel >= (fuma ? 16u : 36u))
+        return false;
+    static const unsigned fuma_acn[] = {0, 3, 1, 2, 6, 7, 5, 8, 4, 12, 13, 11, 14, 10, 15, 9};
+    static const double maxn_squared[] = {
+        2, 1, 1, 1, 1, 0.75, 0.75, 0.75, 0.75, 1, 32.0/45, 32.0/45, 5.0/9, 5.0/9, 0.625, 0.625
+    };
+    int acn = (int)(fuma ? fuma_acn[channel] : channel);
+    int order = (int)sqrt(acn);
+    int degree = acn - order * (order + 1);
+    int m = abs(degree);
+    double norm = (m ? 1.0 : 0.5) * (fuma ? maxn_squared[channel] : 1.0);
+    for (int i = order - m + 1; i <= order + m; ++i)
+        norm /= i;
+    double equator = (order - m) % 2 ? 0.0 : 1.0;
+    for (int i = 1; i <= m; ++i)
+        equator *= 2 * i - 1;
+    for (int i = m + 2; i <= order; i += 2)
+        equator *= -(double)(i + m - 1) / (i - m);
+    double azimuth = m * (3.141592653589793 / 6);
+    gain[0] = sqrt(norm) * equator * (degree < 0 ? sin(azimuth) : cos(azimuth));
+    gain[1] = degree < 0 ? -gain[0] : gain[0];
+    return true;
+}
 
 static const rl_audio_backend *g_audio;
 static const rl_opus_backend *g_opus;

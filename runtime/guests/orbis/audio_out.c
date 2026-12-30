@@ -15,6 +15,7 @@
 #include <inttypes.h>
 #include <math.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -111,7 +112,8 @@ uint64_t h_sceAudioOut2Initialize(rl_orbis_call *k)
 }
 
 static pthread_mutex_t audio2_lock = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t audio2_frames;
+static uint32_t audio2_frames, audio2_limit[2];
+static bool audio2_measured;
 static const uint32_t audio2_default[16] = {8, 0, 0, 1, 256};
 static const uint32_t audio2_first[16] = {4, 72, 0, 2, 256, 1};
 static const uint32_t audio2_second[16] = {20, 512, 0, 1, 512, 1};
@@ -151,6 +153,13 @@ uint64_t h_sceAudioOut2ContextResetParam(rl_orbis_call *k)
     return 0;
 }
 
+static bool audio2_local_size(const char *name, const uint32_t p[16])
+{
+    return rl_orbis_local_control(name) && !memcmp(p + 6, audio2_default + 6, 40) &&
+           (p[0] || p[1]) && p[0] <= 256 && p[1] <= 1024 && p[2] <= p[1] && p[3] && p[3] <= 16 &&
+           p[4] >= 32 && p[4] <= MAX_FRAMES && !(p[4] & (p[4] - 1)) && p[5] <= 1;
+}
+
 uint64_t h_sceAudioOut2ContextQueryMemory(rl_orbis_call *k)
 {
     const char *name = "sceAudioOut2ContextQueryMemory";
@@ -161,6 +170,8 @@ uint64_t h_sceAudioOut2ContextQueryMemory(rl_orbis_call *k)
         size = 0x45698;
     else if (!memcmp(p, audio2_second, sizeof p))
         size = 0x78e9c;
+    else if (audio2_local_size(name, p))
+        size = 0x80000;
     else
         audio2_shape(name, p);
     if (RL_HOST_BE)
@@ -176,15 +187,21 @@ uint64_t h_sceAudioOut2ContextCreate(rl_orbis_call *k)
     uint32_t p[16];
     audio2_params(name, k->a[0], p);
     const uint64_t buf = k->a[1], size = k->a[2], out = k->a[3], handle = 0;
-    bool match = !memcmp(p, audio2_first, sizeof p) && size == 0x45698;
-    if (!match || (buf & 15) || !audio2_access(buf, size, RL_VM_RW) ||
+    const bool measured = !memcmp(p, audio2_first, sizeof p) && size == 0x45698;
+    const bool local = size == 0x80000 && memcmp(p, audio2_first, sizeof p) && memcmp(p, audio2_second, sizeof p) &&
+                       audio2_local_size(name, p);
+    if ((!measured && !local) || (buf & 15) || !audio2_access(buf, size, RL_VM_RW) ||
         (out < buf ? buf - out < 8 : out - buf < size) ||
         (k->a[0] < buf ? buf - k->a[0] < sizeof p : k->a[0] - buf < size))
         audio2_shape(name, p);
     pthread_mutex_lock(&audio2_lock);
     bool ok = !audio2_frames && audio2_store(out, &handle, sizeof handle);
-    if (ok)
+    if (ok) {
         audio2_frames = p[4];
+        audio2_limit[0] = p[0];
+        audio2_limit[1] = p[1];
+        audio2_measured = measured;
+    }
     pthread_mutex_unlock(&audio2_lock);
     if (!ok)
         audio2_shape(name, p);
@@ -194,7 +211,7 @@ uint64_t h_sceAudioOut2ContextCreate(rl_orbis_call *k)
 static bool audio2_live_context(void)
 {
     pthread_mutex_lock(&audio2_lock);
-    bool live = audio2_frames == 256;
+    bool live = audio2_measured && audio2_frames == 256;
     pthread_mutex_unlock(&audio2_lock);
     return live;
 }

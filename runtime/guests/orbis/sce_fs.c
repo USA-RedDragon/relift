@@ -566,7 +566,7 @@ uint64_t h_sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes(rl_orbis_call
         if (errors[i])
             continue;
         bool starts = path[0] == '/';
-        if (!ends || starts)
+        if (!ends || (starts && !rl_orbis_local_control(api)))
             rl_orbis_stop("orbis-apr", "%s: unverified join (prefix ends in separator: %s, path starts with separator: %s)",
                           api, ends ? "yes" : "no", starts ? "yes" : "no");
         size_t len = strlen(path);
@@ -1165,32 +1165,40 @@ static const char *apr_check_read(int fd, uint64_t dst, uint64_t len, uint64_t o
 const char *rl_orbis_apr_read_file(uint32_t id, uint64_t dst, uint64_t len, uint64_t offset)
 {
     pthread_mutex_lock(&g_apr_lock);
-    const char *error = "unresolved file ID";
-    if (id && id <= g_apr_count) {
-        const int fd = g_apr_files[id - 1].fd;
-        uint8_t bytes[8192];
-        error = apr_check_read(fd, dst, len, offset);
-        while (!error && len) {
-            size_t n = len > sizeof bytes ? sizeof bytes : (size_t)len;
-            rl_orbis_wait_begin("file-read", id);
-            int64_t got = positional_read(fd, bytes, n, offset);
-            rl_orbis_wait_end();
-            if (got < 0 && errno == EINTR)
-                continue;
-            if (got < 0 || (uint64_t)got != n) {
-                error = got < 0 ? "host read failed" : "short read";
-                break;
-            }
-            if (!rl_orbis_guest_accessible(dst, n, RL_VM_W) || !rl_orbis_write(dst, bytes, n)) {
-                error = "destination is not writable";
-                break;
-            }
-            len -= n;
-            dst += n;
-            offset += n;
-        }
+    const bool known = id && id <= g_apr_count;
+    int fd = -1;
+    if (known) {
+#ifdef _WIN32
+        fd = positional_handle(g_apr_files[id - 1].fd);
+#else
+        fd = fcntl(g_apr_files[id - 1].fd, F_DUPFD_CLOEXEC, 0);
+#endif
     }
     pthread_mutex_unlock(&g_apr_lock);
+    if (fd < 0)
+        return known ? "cannot pin APR file descriptor" : "unresolved file ID";
+    uint8_t bytes[8192];
+    const char *error = apr_check_read(fd, dst, len, offset);
+    while (!error && len) {
+        size_t n = len > sizeof bytes ? sizeof bytes : (size_t)len;
+        rl_orbis_wait_begin("file-read", id);
+        int64_t got = positional_read(fd, bytes, n, offset);
+        rl_orbis_wait_end();
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got < 0 || (uint64_t)got != n) {
+            error = got < 0 ? "host read failed" : "short read";
+            break;
+        }
+        if (!rl_orbis_guest_accessible(dst, n, RL_VM_W) || !rl_orbis_write(dst, bytes, n)) {
+            error = "destination is not writable";
+            break;
+        }
+        len -= n;
+        dst += n;
+        offset += n;
+    }
+    apr_close(fd);
     return error;
 }
 

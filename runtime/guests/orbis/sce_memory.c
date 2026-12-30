@@ -1,6 +1,8 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+#include <stdatomic.h>
+
 static uint64_t checked_result(rl_orbis_call *k, const char *name, int rc)
 {
     if (rc == RL_ORBIS_FIXED_RANGE)
@@ -86,12 +88,19 @@ uint64_t h_sceKernelMtypeprotect(rl_orbis_call *k)
 {
     const char *name = "sceKernelMtypeprotect";
     const uint32_t type = (uint32_t)k->a[2], prot = (uint32_t)k->a[3];
-    if (!rl_orbis_ps5_space() || (type != 0 && type != 3) || prot != RL_ORBIS_PROT_READ)
+    const bool ps5 = rl_orbis_ps5_space();
+    const bool measured = ps5 && (type == 0 || type == 3) && prot == RL_ORBIS_PROT_READ;
+    const bool inferred = ps5 && type == RL_ORBIS_DIRECT_CACHED &&
+                          prot == (RL_ORBIS_PROT_WRITE | RL_ORBIS_PROT_GPU_READ) && rl_orbis_local_control(name);
+    if (!measured && !inferred)
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, "unmeasured memory type or protection");
     const char *reason = NULL;
-    int rc = rl_orbis_ps5_mtypeprotect(k->a[0], k->a[1], (uint8_t)type, prot, &reason);
+    int rc = rl_orbis_ps5_mtypeprotect(k->a[0], k->a[1], (uint8_t)type, prot, inferred, &reason);
     if (reason)
         rl_orbis_stop_import_args(k->a, "orbis-memory", name, reason);
+    static atomic_bool warned;
+    if (inferred && !rc && !atomic_exchange_explicit(&warned, true, memory_order_relaxed))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred type and protection on coherent host (type 0xb unchanged, 0x12 becomes 0x13 in a partial view)", name);
     return rl_orbis_sce_error(rc);
 }
 

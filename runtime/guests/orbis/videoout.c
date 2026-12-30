@@ -42,7 +42,7 @@ typedef struct video_buffer {
 
 typedef struct video_flip {
     uint64_t marker;
-    uint32_t index;
+    uint32_t index, rate;
 } video_flip;
 
 static pthread_mutex_t port_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -54,8 +54,8 @@ static uint64_t shutdown_generation;
 static struct {
     pthread_t worker;
     bool started, shutdown, open, registered;
-    uint64_t generation, opened_ns, vblank, count, marker;
-    uint32_t current_index, flip_head, flip_count, encoded_flips, bgra_sets;
+    uint64_t generation, opened_ns, vblank, count, marker, last_flip_vblank;
+    uint32_t current_index, flip_head, flip_count, encoded_flips, bgra_sets, flip_rate;
     video_flip flips[MAX_FLIPS];
     const char *title;
     video_buffer buffers[MAX_BUFFERS];
@@ -262,8 +262,8 @@ static void *video_clock(void *unused)
         uint64_t generation = port.generation;
         uint64_t next = rl_pacing_period_index_ns(now - port.opened_ns, VBLANK_NS_NUM, VBLANK_NS_DEN);
         input_frame += next - port.vblank;
-        bool pending = port.flip_count != 0;
         video_flip flip = port.flips[port.flip_head];
+        bool pending = port.flip_count != 0 && (!flip.rate || next - port.last_flip_vblank > flip.rate);
         video_buffer buffer = port.buffers[flip.index];
         const char *title = port.title;
         bool unavailable = false;
@@ -291,6 +291,7 @@ static void *video_clock(void *unused)
             if (pending) {
                 port.flip_head = (port.flip_head + 1) % MAX_FLIPS;
                 --port.flip_count;
+                port.last_flip_vblank = next;
                 port.marker = flip.marker;
                 port.current_index = flip.index;
                 ++port.count;
@@ -360,7 +361,8 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
     port.registered = false;
     port.bgra_sets = 0;
     port.opened_ns = rl_clock_ns();
-    port.count = port.vblank = 0;
+    port.count = port.vblank = port.last_flip_vblank = 0;
+    port.flip_rate = 0;
     port.marker = UINT64_MAX;
     port.current_index = UINT32_MAX;
     ++port.generation;
@@ -398,6 +400,15 @@ uint64_t h_sceVideoOutSetFlipRate(rl_orbis_call *k)
         return UINT32_C(0x8029000b);
     if (fresh && (rate == UINT32_MAX || rate == 30 || rate == 60 || rate == INT32_MAX))
         return UINT32_C(0x80290001);
+    if (rate <= 3 && rl_orbis_local_control("sceVideoOutSetFlipRate")) {
+        pthread_mutex_lock(&port_lock);
+        bool live = active_handle(k->a[0]);
+        if (live)
+            port.flip_rate = rate;
+        pthread_mutex_unlock(&port_lock);
+        if (live)
+            return 0;
+    }
     rl_orbis_stop_import_args(k->a, "orbis-import-abi", "sceVideoOutSetFlipRate", "unverified flip-rate behavior");
 }
 
@@ -609,7 +620,7 @@ static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, boo
         return 0x80290012u;
     }
     uint32_t tail = (port.flip_head + port.flip_count) % MAX_FLIPS;
-    port.flips[tail] = (video_flip){ marker, index };
+    port.flips[tail] = (video_flip){ marker, index, port.flip_rate };
     ++port.flip_count;
     pthread_mutex_unlock(&port_lock);
     return 0;

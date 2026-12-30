@@ -2053,17 +2053,57 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
     return rc;
 }
 
+static int mtypeprotect_inferred(uint64_t addr, uint64_t len, uint32_t prot, const char **reason)
+{
+    const uint64_t end = addr + len;
+    const direct_view *v = direct_view_at(addr);
+    if (!v || v->gpu_only || end > v->span.end || len == v->size ||
+        ((addr | len) & ((UINT64_C(1) << 16) - 1)) ||
+        len < (UINT64_C(1) << 24) || len >= (UINT64_C(1) << 25) ||
+        ((addr | len) & (g_vm.host_page - 1))) {
+        *reason = "unmeasured memory type or protection";
+        return RL_ORBIS_EOPNOTSUPP;
+    }
+    const uint64_t tag = rl_vm_query(&g_vm, addr).tag;
+    for (uint64_t at = addr; at < end;) {
+        const rl_vm_block b = rl_vm_query(&g_vm, at);
+        const uint64_t next = b.addr + b.size < end ? b.addr + b.size : end;
+        if ((b.tag & FLEX_TAG_MASK) != DIRECT_TAG || (b.tag & ~FLEX_PROT_MASK) != (tag & ~FLEX_PROT_MASK)) {
+            *reason = "unmeasured memory type or protection";
+            return RL_ORBIS_EOPNOTSUPP;
+        }
+        at = next;
+    }
+    for (uint64_t at = addr; at < end; at += RL_ORBIS_PAGE) {
+        if (direct_type_at(v, at) != RL_ORBIS_DIRECT_CACHED) {
+            *reason = "unmeasured memory type or protection";
+            return RL_ORBIS_EOPNOTSUPP;
+        }
+    }
+    const uint32_t effective = direct_protection(prot);
+    if (rl_vm_set(&g_vm, addr, len, perm_of(effective), flex_tag(tag, effective), RL_VM_KEEP)) {
+        *reason = "could not update host protection";
+        return RL_ORBIS_EIO;
+    }
+    return 0;
+}
+
 /** FW 13.60 mtype.c:25-67,87-108 and mtype.console.log:14-36 in gist
  * 810385b1955e6c721b8d7eda2d629791. The probe queries type by physical offset
  * and protection by VA. Physical type is metadata on the coherent host. */
-int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_t prot, const char **reason)
+int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_t prot, bool inferred, const char **reason)
 {
     if (!len || ((addr | len) & (RL_ORBIS_PAGE - 1)) || addr >= g_stub_base || len > g_stub_base - addr) {
-        *reason = "unverified range or alignment";
+        *reason = inferred ? "unmeasured memory type or protection" : "unverified range or alignment";
         return RL_ORBIS_EOPNOTSUPP;
     }
     const uint64_t end = addr + len;
     pthread_mutex_lock(&g_lock);
+    if (inferred) {
+        int rc = mtypeprotect_inferred(addr, len, prot, reason);
+        pthread_mutex_unlock(&g_lock);
+        return rc;
+    }
     direct_alloc *alloc = NULL;
     bool flexible = false;
     for (uint64_t at = addr; at < end;) {

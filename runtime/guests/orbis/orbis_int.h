@@ -372,7 +372,7 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
 bool rl_orbis_image_gpu_access(uint64_t addr, size_t size, uint32_t need);
 void rl_orbis_set_image_headers(const rl_orbis_segment *headers, size_t count);
 int rl_orbis_vquery(uint64_t addr, uint64_t out, const char **kind);
-int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_t prot, const char **reason);
+int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_t prot, bool inferred, const char **reason);
 int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, uint64_t prot);
 
 /** @brief Clears the process's offline network callback registrations. */

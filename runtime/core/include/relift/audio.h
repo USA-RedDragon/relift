@@ -31,6 +31,8 @@
 
 typedef struct rl_audio_backend rl_audio_backend;
 
+RL_RUNTIME_API bool rl_audio_ambisonic_stereo(unsigned channel, bool fuma, double gain[2]);
+
 /** @brief An open host output stream. A backend embeds this as the first member of its stream. */
 typedef struct rl_audio_out {
     /** @brief The backend that opened the stream (set by the backend). */
