@@ -115,6 +115,135 @@ fn sdwa_select_preserves_scalar_gate() {
 }
 
 #[test]
+fn mixed_exit_checks_the_current_counter_before_the_backedge() {
+    let mut code = [
+        0xbe86_0383,
+        0x7e00_0206,
+        0xbf06_8106,
+        0xbf85_0002,
+        0x8086_8106,
+        0xbf89_fffb,
+        0xbf81_0000,
+    ];
+    for latch in [0xbf89_fffb, 0xbf82_fffb] {
+        code[5] = latch;
+        assert_eq!(
+            prove(&graph(&code), WaveSize::Wave64).unwrap()[&1],
+            Bound::Constant(3)
+        );
+    }
+    for (at, word) in [
+        (1, 0xbf86_0002),
+        (2, 0xbf06_8107),
+        (3, 0xbf84_0002),
+        (4, 0x8086_8306),
+        (4, 0x8086_8006),
+        (4, 0xbe86_0383),
+    ] {
+        let mut broken = code;
+        broken[at] = word;
+        assert_eq!(
+            prove(&graph(&broken), WaveSize::Wave64),
+            Err("loop progress unproved")
+        );
+    }
+}
+
+#[test]
+fn exec_and_vcc_can_only_survive_a_bounded_scalar_guard() {
+    for (wave, select, narrow, latch) in [
+        (WaveSize::Wave32, 0x850c_807e, 0x877e_0c7e, 0xbf89_fffb),
+        (WaveSize::Wave64, 0x858c_807e, 0x87fe_0c7e, 0xbf89_fffb),
+        (WaveSize::Wave64, 0x858c_807e, 0x87ea_0c7e, 0xbf87_fffb),
+    ] {
+        let mut words = [
+            0xbe88_0380,
+            0x8008_8108,
+            0xbf0a_8408,
+            select,
+            narrow,
+            latch,
+            0xbf81_0000,
+        ];
+        assert_eq!(prove(&graph(&words), wave).unwrap()[&1], Bound::Constant(4));
+        for (n, replacement) in [
+            (1, 0x8008_8008),
+            (2, 0xbf0a_8409),
+            (3, select ^ 0xfefe),
+            (4, narrow ^ 0x0f00_0000),
+            (5, latch ^ 0x10000),
+        ] {
+            let mut bad = words;
+            bad[n] = replacement;
+            assert_eq!(prove(&graph(&bad), wave), Err("loop progress unproved"));
+        }
+        words[4] = 0x877e_0c7e;
+        if wave == WaveSize::Wave64 {
+            assert!(prove(&graph(&words), wave).is_err());
+        }
+    }
+}
+
+#[test]
+fn high_word_writes_invalidate_a_pending_mask_and_early_exits_only_shorten_the_loop() {
+    let mut code = [
+        0xbe88_0380,
+        0x8008_8108,
+        0xbf0a_8408,
+        0x858c_807e,
+        0xbf80_0000,
+        0x87fe_0c7e,
+        0xbf88_0002,
+        0xbf80_0000,
+        0xbf82_fff8,
+        0xbf81_0000,
+    ];
+    let check = |words: &[u32]| prove(&graph(words), WaveSize::Wave64);
+    assert_eq!(check(&code).unwrap()[&1], Bound::Constant(4));
+    for (at, replacement) in [
+        (4, 0xbe8d_0381),
+        (4, 0xbe8c_0381),
+        (4, 0xbf86_0002),
+        (5, 0xbefe_040e),
+        (6, 0xbf89_0002),
+    ] {
+        let mut bad = code;
+        bad[at] = replacement;
+        assert_eq!(check(&bad), Err("loop progress unproved"));
+    }
+    code[7] = 0xbefe_040e;
+    assert_eq!(check(&code).unwrap()[&1], Bound::Constant(4));
+}
+
+#[test]
+fn pre_step_guard_checks_reachability_and_domain_endpoints() {
+    let mut code = [
+        0xbe88_0380,
+        0xbf0a_8408,
+        0xbf84_0002,
+        0x8008_8208,
+        0xbf82_fffc,
+        0xbf81_0000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(3)
+    );
+    code[1] = 0xbf0b_8408;
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(4)
+    );
+    code[1] = 0xbf0a_c108;
+    rejected(&code);
+    code[1] = 0xbf07_8008;
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave32).unwrap()[&1],
+        Bound::Constant(1)
+    );
+}
+
+#[test]
 fn exec_exit_with_lane_predicate() {
     let mut words = [
         0xbe88_0380,

@@ -3,6 +3,7 @@ use crate::{Inst, Isa};
 use std::collections::BTreeMap;
 
 mod induction;
+mod retirement;
 use induction::Counter;
 
 const STOP: &str = "loop progress unproved";
@@ -87,6 +88,7 @@ struct Facts {
     updated: bool,
     scc: Option<(bool, Bound)>,
     guard: Option<Bound>,
+    remaining: Option<(usize, Bound)>,
 }
 
 impl Region<'_> {
@@ -200,6 +202,7 @@ impl Region<'_> {
             regs: [Unknown; 128],
             updated: false,
             scc: None,
+            remaining: None,
             guard: None,
         };
         initial.regs[reg] = Input;
@@ -221,6 +224,9 @@ impl Region<'_> {
             let i = &self.nodes[n].inst;
             let (mut writes, scc) = self.effects[n];
             let mut out = None;
+            if counter.is_some() {
+                self.retirement(&mut facts, i, writes);
+            }
             if scc {
                 facts.scc = None;
             }
@@ -298,7 +304,7 @@ impl Region<'_> {
                     {
                         next.guard = Some(self.wave_bound())
                     }
-                    _ => (),
+                    _ => next.nonempty(i, taken),
                 }
                 if to != self.header {
                     todo.push((to, next));

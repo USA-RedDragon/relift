@@ -1,4 +1,4 @@
-use super::{Bound, Facts, Inst, Next, Region, VCC};
+use super::{Bound, Facts, Input, Inst, Next, Region, VCC};
 
 #[derive(Clone, Copy)]
 pub(super) struct Counter {
@@ -225,10 +225,11 @@ impl Region<'_> {
         }
         let a = i.field("SSRC0")?;
         let b = i.field("SSRC1")?;
-        let reversed = facts.regs.get(b as usize) == Some(&Next);
+        let rank = if facts.updated { Next } else { Input };
+        let reversed = facts.regs.get(b as usize) == Some(&rank);
         let operand = if reversed {
             a
-        } else if facts.regs.get(a as usize) == Some(&Next) {
+        } else if facts.regs.get(a as usize) == Some(&rank) {
             b
         } else {
             return None;
@@ -268,18 +269,20 @@ impl Region<'_> {
         let bound = match limit {
             Limit::Fixed(bits) => {
                 let distance = (value(bits, signed) - start) * step.signum();
-                if equality && (distance <= 0 || distance % step.abs() != 0) {
+                let first = i64::from(facts.updated);
+                if equality && (distance < first || distance % step.abs() != 0) {
                     return None;
                 }
-                let n = ((distance + i64::from(inclusive)).max(1) as u64)
+                let n = ((distance + i64::from(inclusive)).max(first) as u64)
                     .div_ceil(step.unsigned_abs()) as i64;
                 if !(min..=max).contains(&(start + n * step)) {
                     return None;
                 }
-                Bound::Constant(n as u64)
+                Bound::Constant((n + 1 - first) as u64)
             }
             Limit::Load(node, word)
-                if step.abs() == 1
+                if facts.updated
+                    && step.abs() == 1
                     && !inclusive
                     && !equality
                     && (min..=max).contains(&(start + step)) =>
