@@ -6578,6 +6578,67 @@ fn indexed_sampler_subtract_requires_waited_vector_sources() {
 }
 
 #[test]
+fn indexed_sampler_mad_ready_sources() {
+    let mut words = indexed_sampler_pixels(false);
+    let at = words.iter().position(|&w| w == 0x10061503).unwrap();
+    words.splice(at..=at, [0xd5410003, 0x04020503]);
+    let rows = indexed_sampler_catalog(&words).expect("indexed MAD after sample wait");
+    let (_, (_, shader)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(stored_dx10_unit_clamps(shader), 0);
+    let mut clamped = words.clone();
+    clamped[at] |= 1 << 15;
+    let rows = indexed_sampler_catalog(&clamped).unwrap();
+    let (_, (_, shader)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(stored_dx10_unit_clamps(shader), 1);
+    let refuse = |w: &[u32]| indexed_sampler_catalog(w).err().unwrap();
+    let mut pending = words.clone();
+    pending.remove(at - 1);
+    assert_eq!(refuse(&pending), "pixel sample not ready");
+    pending[at] = 0x042a150a;
+    let overwrite = "pixel inline sampler pending sample overwritten";
+    assert_eq!(refuse(&pending), overwrite);
+    for shift in [0, 9, 18] {
+        let mut bad = words.clone();
+        bad[at + 1] &= !(511 << shift);
+        assert_eq!(refuse(&bad), "indexed sampler MAD requires VGPR sources");
+        bad[at + 1] |= 280 << shift;
+        assert_eq!(refuse(&bad), "pixel undefined VGPR on incoming edge");
+    }
+    for (k, bit) in [(at, 8), (at, 11), (at + 1, 27), (at + 1, 29)] {
+        let mut bad = words.clone();
+        bad[k] |= 1 << bit;
+        assert_eq!(refuse(&bad), "indexed sampler MAD encoding or modifiers");
+    }
+    let mut literal = words.clone();
+    literal[at + 1] = 0x040204ff;
+    literal.insert(at + 2, 0x3f400000);
+    let encoding = "indexed sampler MAD encoding or modifiers";
+    assert_eq!(refuse(&literal), encoding);
+    let mut inline = words.clone();
+    inline[at + 1] = 0x040204f2;
+    assert_eq!(refuse(&inline), "indexed sampler MAD requires VGPR sources");
+    let mut dual = indexed_dual_pixels(true);
+    let pos = dual.iter().position(|&w| w == 0x10060903).unwrap();
+    dual.splice(pos..=pos, [0xd5410003, 0x04020503]);
+    let unsupported = "pixel inline sampler operation V_MAD_F32";
+    assert_eq!(refuse(&dual), unsupported);
+    let mut curve = inline_curve();
+    let pos = curve.iter().position(|&w| w == 0x1018050c).unwrap();
+    curve.splice(pos..=pos, [0xd541000c, 0x040e050c]);
+    let error = inline_catalog(&curve).err().unwrap();
+    assert_eq!(error, "pixel inline sampler V_MAD_F32");
+    for (dst, axis) in [(0, "I"), (1, "J")] {
+        let mut early = words.clone();
+        early.splice(16..16, [0xd5410000 | dst, 0x04221308]);
+        let expected = format!("pixel interpolation reads overwritten {axis}");
+        assert_eq!(refuse(&early), expected);
+    }
+    words.swap(at, at + 2);
+    words.swap(at + 1, at + 2);
+    assert_eq!(refuse(&words), "indexed sampler MAD requires FP32 sources");
+}
+
+#[test]
 fn indexed_sampler_offset_does_not_select_version() {
     let mut text = String::new();
     super::indirect::Record::indexed(48)

@@ -2260,6 +2260,7 @@ K = KytyPS5, `569ec04d1a77127c601eed522ad5bba187173f9d`, GPL-2.0, `src/libs/libS
 - At an NGG branch join, matching register names do not prove that every incoming lane has a defined value. Relift still refuses unproved register effects, missing waits and guarded descriptor reads that it cannot reproduce at draw time.
 
 - Indexed sampler `V_SUB_F32` needs two ready FP32 vector sources and plain VOP2 or unmodified VOP3. It cannot overwrite a pending sample. Check exact subtraction pixels with live center interpolation on a device with fragment barycentrics.
+- PS5 single-image indexed sampler `V_MAD_F32` accepts three ready FP32 VGPRs and plain VOP3 with optional DX10 clamp. Scalar, literal, packed, unfinished or pending sources, pending destinations, ABS, NEG, OP_SEL, OMOD and paired-image MAD remain refused. Check `indexed_sampler_mad_ready_sources` and draw the emitted catalog on a device with fragment barycentrics.
 
 - Graphics shader selection refuses two matching catalog entries. A source address cannot resolve different shader code or vertex outputs for the same draw state. Pipeline caching skips combined vertex and pixel programs above 1 MiB and compute programs above 16 MiB. The cache limits do not bound driver memory or work in flight.
 

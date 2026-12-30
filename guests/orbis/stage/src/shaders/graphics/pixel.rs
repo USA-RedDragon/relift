@@ -591,6 +591,25 @@ pub(super) fn prove_sampler_inputs(
                 }
                 state.values[dst] = Value::Ready;
             }
+            "V_MAD_F32" if users == 5 && !paired && !curve => {
+                let v = i.raw[1];
+                if i.encoding().name != "ENC_VOP3" || w & 0x7f00 != 0 || v >> 27 != 0 {
+                    return Err("indexed sampler MAD encoding or modifiers".into());
+                }
+                for r in [v & 511, v >> 9 & 511, v >> 18 & 511] {
+                    if r < 256 {
+                        return Err("indexed sampler MAD requires VGPR sources".into());
+                    }
+                    if !matches!(state.require(r - 256)?, Value::Ready | Value::Center(_)) {
+                        return Err("indexed sampler MAD requires FP32 sources".into());
+                    }
+                }
+                let dest = (w & 255) as usize;
+                if state.values[dest] == Value::Pending {
+                    return Err("pixel inline sampler pending sample overwritten".into());
+                }
+                state.values[dest] = Value::Ready;
+            }
             "V_MAC_F32" if !paired && users == 5 && sampled == 1 => {
                 let (a, b, accum) = match i.encoding().name {
                     "ENC_VOP2" => (source, 256 + second, dst),
