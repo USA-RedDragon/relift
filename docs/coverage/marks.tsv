@@ -789,7 +789,6 @@ runtime/guests/orbis/system_service.c	coverage	ps5/libraries	libSceSystemService
 runtime/guests/orbis/kernel_sync.c	coverage	orbis/syscalls	538 539 542 543 544 549 550 553 554 555
 runtime/guests/orbis/kernel_sync.c	coverage	ps5/syscalls	538 539 542 543 544 549 550 553 554 555
 runtime/guests/orbis/dialogs.c	coverage	ps5/libraries	libSceCommonDialog libSceImeDialog libSceWebBrowserDialog
-runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info
 runtime/guests/orbis/sce_time.c	coverage	orbis/syscalls	83 86 116 232 234 235 236 237 238 239
 runtime/guests/orbis/sce_time.c	coverage	ps5/syscalls	83 86 116 232 234 235 236 237 238 239
 runtime/guests/orbis/hle.c	coverage	orbis/syscalls	0 65 198 290 321 345 401 402 403 404 407 408 429 441 464 481
@@ -806,7 +805,7 @@ gpus/amdgpu/src/lower/tx/ci/relative.rs	coverage	orbis/gpu-isa	sop1:0x2e sop1:0x
 gpus/amdgpu/src/lower/tx/ci/saveexec.rs	coverage	orbis/gpu-isa	sop1:0x24 sop1:0x25 sop1:0x26 sop1:0x27 sop1:0x28 sop1:0x29 sop1:0x2a sop1:0x2b
 runtime/guests/orbis/thread.c	coverage	ps5/syscalls	431 432 443 455
 runtime/guests/orbis/umtx.c	coverage	ps5/syscalls	454
-runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info vibration light-bar trigger-effects
+runtime/guests/orbis/pad.c	coverage	ps5/input	pad-init pad-open pad-close pad-read-state connection face dpad options shoulders stick-clicks sticks triggers touch-click pad-info vibration light-bar trigger-effects pad-read touch-points motion motion-settings vibration-mode
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	pic.master.cmd pic.master.data pic.slave.cmd pic.slave.data
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	nmi.disable nmi.enable a20.f2 a20.f6 rtc.latch22
 runtime/guests/pc98/machine.c	coverage	pc98/hardware	pit.counter0 pit.counter1 pit.counter2 pit.control

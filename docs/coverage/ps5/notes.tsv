@@ -74,7 +74,11 @@ syscalls	partial	74 547 572	libkernel HLE: Mprotect handles homogeneous flexible
 libraries	partial	libSceUserService	One pre-logged-in local user, with startup event, fixed anonymous name in the verified 17-byte ABI, and six virtual accessibility preferences. Zoom follow focus is set in the local virtual profile (one four-byte value) and does not enable zoom or a host overlay. PS5 12.40 output measurements: project-oops/obSCEne de5efc406319ade18df00654025494804405a7fb (MIT OR Apache-2.0), report-20261013-172400.log lines 2967-3004, 3247-3248, 3551-3559 and 9612-9618; PS5 13.60 accessibility lifecycle returns: orbkit-dev/orbdata 6fc5a31e6d0040c5b523c4a38c14b276bbaacb62 (Unlicense). Age and game presets are named stops; no local policy value is invented. Additional users and live login/logout events are not implemented.
 syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 input	partial	pad-open	one standard local user and port; other types and users are not modeled
-input	partial	pad-read-state	latest shared-input snapshot only; no physical touch coordinates, orientation fusion, device identity or extension data
+input	partial	pad-read	consumes up to 64 queued host publications oldest first, including count one; no queue for callback-only sources, no hardware cadence or native mixed-count ordering verified
+input	partial	pad-read-state	latest shared snapshot with two pad contacts and sensor vectors; no device identity or extension data
+input	partial	motion	gyro-only orientation advances on publication, not polling; no gravity fusion, controller calibration or integration of callback-only samples
+input	partial	motion-settings	sensor enable, orientation reset and angular velocity deadband; no tilt or angular velocity bias correction
+input	partial	vibration-mode	mode 2 selects the only supported virtual output, standard rumble; waveform haptics and unknown positive modes stop by name
 input	partial	connection	the virtual first pad stays connected across host hotplug; no host disconnects reported to the guest; guest monotonic sample time, not controller hardware time
 libraries	partial	libSceCommonDialog	Implements process-local initialization and repeat-initialization error, not a shared shell dialogue service.
 libraries	partial	libSceImeDialog	Implements idle status, result validation, and idle termination. Opening text entry requires a window integration and stops instead of returning invented input.
