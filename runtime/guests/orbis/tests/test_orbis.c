@@ -12392,15 +12392,41 @@ static int rtc_units_child(void *arg)
     return 0;
 }
 
-TEST(orbis_ps4_rtc_fixed_units)
+TEST(orbis_ps5_rtc_fixed_units)
 {
     for (size_t i = 0; i < sizeof rtc_units / sizeof *rtc_units; ++i) {
         uint64_t nid;
         CHECK(rl_orbis_nid_parse(rtc_units[i].nid, &nid));
         const rl_orbis_hle *h = rl_orbis_hle_find(nid);
-        CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && h->library && !strcmp(h->library, "libSceRtc"));
+        CHECK(h && h->profiles == RL_ORBIS_HLE_BOTH && h->library && !strcmp(h->library, "libSceRtc"));
         CHECK(!strcmp(h->name, rtc_units[i].name));
     }
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c);
+    CHECK_EQ(H0("sceRtcGetTickResolution"), 1000000);
+    for (size_t i = 1; i < sizeof rtc_units / sizeof *rtc_units; ++i) {
+        const rtc_unit_case *u = &rtc_units[i];
+        const uint64_t words[] = { 0xaaaa, 0, 0xbbbb, UINT64_MAX, 0xcccc };
+        CHECK(rl_orbis_write(DATA, words, sizeof words));
+        CHECK_EQ(H3(u->name, DATA + 8, DATA + 24, UINT64_C(0x100000001)), 0);
+        const uint64_t count = u->narrow ? 1 : UINT64_C(0x100000001);
+        CHECK_EQ(rl_orbis_ld64(DATA + 8), count * u->scale - 1);
+        CHECK_EQ(H3(u->name, DATA + 8, DATA + 8, u->narrow ? UINT32_MAX : UINT64_MAX), 0);
+        CHECK_EQ(rl_orbis_ld64(DATA + 8), (count - 1) * u->scale - 1);
+        CHECK_EQ(H3(u->name, DATA + 8, DATA + 24, u->narrow ? INT32_MAX : INT64_MAX), 0);
+        const uint64_t large = u->narrow ? INT32_MAX : INT64_MAX;
+        CHECK_EQ(H3(u->name, DATA + 8, 0, 1), 0x80b50002u);
+        CHECK_EQ(H3(u->name, 0, DATA + 24, 1), 0x80b50002u);
+        CHECK_EQ(rl_orbis_ld64(DATA + 8), large * u->scale - 1);
+        CHECK_EQ(rl_orbis_ld64(DATA), words[0]);
+        CHECK_EQ(rl_orbis_ld64(DATA + 16), words[2]);
+        CHECK_EQ(rl_orbis_ld64(DATA + 24), words[3]);
+        CHECK_EQ(rl_orbis_ld64(DATA + 32), words[4]);
+    }
+}
+
+TEST(orbis_ps4_rtc_fixed_units)
+{
     for (unsigned mode = 0; mode <= 9; ++mode) {
         char out[8192];
         const int rc = in_child(rtc_units_child, &mode, out, sizeof out);

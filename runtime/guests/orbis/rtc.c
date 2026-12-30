@@ -41,8 +41,9 @@ uint64_t h_sceRtcGetTickResolution(rl_orbis_call *k)
 static uint64_t rtc_add_unit(const rl_orbis_call *k, const char *api, uint64_t scale, int64_t count)
 {
     const uint64_t dst = k->a[0], src = k->a[1];
+    const bool ps5 = rl_orbis_ps5_space();
     if (!dst || !src) {
-        if (!rl_orbis_local_control(api))
+        if (!ps5 && !rl_orbis_local_control(api))
             rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "null tick operand needs an exact RELIFT_ORBIS_ASSUME entry");
         return RTC_POINTER;
     }
@@ -51,10 +52,10 @@ static uint64_t rtc_add_unit(const rl_orbis_call *k, const char *api, uint64_t s
         !rl_orbis_guest_accessible(src, sizeof tick, RL_VM_R) || !rl_orbis_read(src, &tick, sizeof tick))
         rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified tick address or alignment");
     const uint64_t magnitude = count < 0 ? 0 - (uint64_t)count : (uint64_t)count;
-    if (magnitude > INT64_MAX / scale)
+    if (!ps5 && magnitude > INT64_MAX / scale)
         rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified tick scale overflow");
     const uint64_t delta = magnitude * scale;
-    if (delta > (count < 0 ? tick : UINT64_MAX - tick))
+    if (!ps5 && delta > (count < 0 ? tick : UINT64_MAX - tick))
         rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified tick result overflow");
     const uint64_t result = count < 0 ? tick - delta : tick + delta;
     if (!rl_orbis_write(dst, &result, sizeof result))

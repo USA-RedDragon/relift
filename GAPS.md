@@ -2741,6 +2741,24 @@ PS4, partial — one 2026-12-29 app session (`r2-user.log`, SHA-256 `3834893700d
 
 Repeat the resolution check across revisions and exercise each addition at the representable boundaries. Check null operands separately. Overflow, underflow, unaligned operands and protected output require isolated evidence before extending the model. No PS5 behavior follows from these assumptions.
 
+### PS5 RTC fixed units (partial)
+
+[PS5 13.60](https://github.com/orbkit-dev/orbdata/tree/8ae46faa555b8ed32c384b4e7059694747d5f60d/measured/ps5/libSceRtc) and [PS4 11.00](https://github.com/orbkit-dev/orbdata/tree/8ae46faa555b8ed32c384b4e7059694747d5f60d/measured/ps4/libSceRtc) agree on the following `libSceRtc` exports. For each addition, `core.json` records use of the third integer register, `structures.json` shows a single eight-byte write through argument 0 and an eight-byte read through argument 1, both at offset zero, and `values.json` records 32-bit returns of zero and `0x80b50002`. The [typed PS5 entries](https://github.com/orbkit-dev/orbdata/blob/8ae46faa555b8ed32c384b4e7059694747d5f60d/names/ps5/libSceRtc.yaml#L43-L154) identify the null check, in-place operation, signed count and unchecked sum. They are static interpretations, not PS5 console runs. For seconds and minutes the width comes from the 64-bit multiply in those entries, not from the register-width table.
+
+| Export suffix after `sceRtcTickAdd` | NID | Count | Ticks per unit |
+| --- | --- | --- | ---: |
+| Days | `NR1J0N7L2xY` | i32 | 86400000000 |
+| Hours | `MDc5cd8HfCA` | i32 | 3600000000 |
+| Microseconds | `XPIiw58C+GM` | i64 | 1 |
+| Minutes | `mn-tf4QiFzk` | i64 | 60000000 |
+| Seconds | `07O525HgICs` | i64 | 1000000 |
+| Ticks | `AqVMssr52Rc` | i64 | 1 |
+| Weeks | `gI4t194c2W8` | i32 | 604800000000 |
+
+[`sceRtcGetTickResolution`](https://github.com/orbkit-dev/orbdata/blob/8ae46faa555b8ed32c384b4e7059694747d5f60d/names/ps5/libSceRtc.yaml#L260-L268) (`jMNwqYr4R-k`) takes no arguments. Both value tables give the sole 32-bit result `0xf4240` (1,000,000).
+
+On PS5 the additions return the pointer error for either null tick and retain the low 64 bits on overflow. They stop for unaligned or inaccessible non-null operands. Repeat the guarded PS4 cases on PS5, including nulls, signed extremes, wrap and isolated misaligned accesses, before calling these complete. PS4 keeps its existing stops.
+
 ### Process time (PS4 elapsed; PS5 clock source unverified)
 
 On one PS4, `sceKernelGetProcessTime` (`4J2sUJmuHZQ`) and `sceKernelGetProcessTimeCounter` (`fgxnMeTNUtY`) both advanced with elapsed time. The relift `process-clock-v1` probe on 2026-12-29 measured 1,001,413, 1,000,009 and 1,000,059 microseconds while sleeping, running one worker and running two concurrent workers. `sceKernelGetProcessTimeCounterFrequency` returned 1,593,767,905 Hz on that unit, not a universal constant. Capture SHA-256: `1c8ed6e18b2d5700d3f9dc810a9ad49bf8f08393f847b7dce976f31cfa622281`. Relift uses elapsed guest nanoseconds for its counter at 1 GHz and the same origin for PS4 process microseconds and audio submission times. Guest pause freezes both by policy. The measurement did not establish when audio hardware stamps a submission. PS5 still returns host process CPU microseconds including kernel time.
