@@ -72,7 +72,7 @@ fn sampled_alias_requires_full_unmodified_scalar_first() {
         &[0xbeea_0380, 0x7c06_06f9, 0x0686_006a],
         &[0xd402_0018, 0x20618],
         &[0xbeea_0380, 0xd403_006a, 0x2066a],
-        &[0xbeea_0380, 0x7c1a_d4f9, 0x8686_0080],
+        &[0xbeea_0380, 0x7c1a_d4f9, 0x8686_0180],
     ] {
         let result = sample(&[&PREFIX, &[init], code, &TAIL]);
         assert!(
@@ -138,4 +138,71 @@ fn sampled_alias_narrow_keeps_the_adjacent_word() {
     };
     run(107u32).expect("Wave32 compare writes only the low word");
     assert!(run(106).is_err());
+}
+
+/// gfx1036, 2026-12-30, capture sd{0,1}-{0..8}.raw (log ae4eaca4b6f5d7a5).
+/// Each block records sixteen RHS words and ten alias masks. A set bit means
+/// both words equalled EXEC rather than zero, full then split (55555555:aaaaaaaa).
+#[test]
+fn sampled_neq_captured_predicates() {
+    let codes: Vec<_> = (128..=208).chain(240..=248).collect();
+    let mut rows = include_str!("gfx1036-neq.txt").lines();
+    for sd in [0, 0xea00] {
+        for block in codes.as_chunks::<10>().0 {
+            let row: Vec<_> = rows
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .map(|word| u32::from_str_radix(word, 16).unwrap())
+                .collect();
+            assert_eq!(row.len(), 26);
+            for (&src, &mask) in block.iter().zip(&row[16..]) {
+                let cmp = [0x7c1a_d4f9, 0x8686_0000 | sd | src];
+                sample(&[&PREFIX, &[0xbeea_0380], &cmp, &[SELECT], &TAIL]).unwrap();
+                for (bit, &rhs) in row[..16].iter().enumerate() {
+                    let code = [0xbeea_03ff, rhs, cmp[0], cmp[1], SELECT];
+                    let got = eval(&code, 0, 1);
+                    assert_eq!(got, mask >> bit & 1, "full {code:x?}");
+                    assert_eq!(got, mask >> (bit + 16) & 1, "split {code:x?}");
+                }
+            }
+        }
+    }
+    assert!(rows.next().is_none());
+}
+
+#[test]
+fn sampled_neq_only_measured_aliases() {
+    use crate::lower::valu::sampled_sdwa_alias;
+    use crate::{Decode, Isa};
+
+    let cmp = 0x7c1a_d4f9;
+    let init = [0xbeea_0380, 0xbeeb_0380, 0xbe98_0380];
+    for z in [0x8686_0080, 0x8686_ea80] {
+        let i = Isa::Ps5.decode(&[cmp, z]).unwrap();
+        assert_eq!(sampled_sdwa_alias(&i, 106, false), Err("Wave32"));
+        let other = Isa::Gfx10_3.decode(&[cmp, z]).unwrap();
+        assert_eq!(sampled_sdwa_alias(&other, 106, true), Err("encoding"));
+        let other = Isa::Ps5.decode(&[0x7c1a_30f9, z]).unwrap();
+        assert_eq!(sampled_sdwa_alias(&other, 106, true), Err("other SRC1"));
+        let run = |body: &[u32]| sample(&[&PREFIX, &init, body, &TAIL]);
+        run(&[cmp, z, SELECT]).unwrap();
+        for read in [0x7e04_026a, 0x7e04_026b] {
+            assert!(run(&[cmp, z, SELECT, read]).is_err());
+        }
+        assert!(run(&[cmp, z, cmp, z]).is_err());
+        for (w, control, reason) in [
+            (cmp, z ^ 0x98, "non-inline SRC0"),
+            (cmp + 512, z, "VCC_HI"),
+            (cmp ^ (1 << 17), z, "opcode"),
+            (cmp, z ^ (3 << 16), "selectors"),
+            (cmp, z ^ (3 << 24), "selectors"),
+            (cmp, z | (1 << 20), "modifiers"),
+            (cmp, z | (1 << 29), "modifiers"),
+            (0x7c1a_30f9, 0x8686_9880, "destination"),
+        ] {
+            let error = run(&[w, control]).unwrap_err();
+            assert!(error.contains(reason), "{w:x} {control:x}: {error}");
+        }
+    }
 }

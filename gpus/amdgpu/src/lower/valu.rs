@@ -168,6 +168,35 @@ fn measured_word_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
     }
 }
 
+/// gfx1036 read the old VCC_LO for both passes, separately measured for
+/// implicit and explicit VCC. This is an inference for PS5, not an ISA rule.
+pub(super) fn sampled_sdwa_alias(i: &Inst, dst: u32, wide: bool) -> Result<(), &'static str> {
+    let [w, z, ..] = i.raw;
+    if !wide {
+        return Err("Wave32");
+    }
+    if i.isa != crate::Isa::Ps5 || i.encoding().name != "VOPC_VOP_SDWA_SDST_ENC" {
+        return Err("encoding");
+    }
+    if i.name() != "V_CMP_NEQ_F32" {
+        return Err("opcode");
+    }
+    if dst != VCC_LO || !matches!(z & 0xff00, 0 | 0xea00) {
+        return Err("destination");
+    }
+    if z >> 16 != 0x8686 {
+        return Err("SDWA selectors or modifiers");
+    }
+    if !matches!(z & 255, 128..=208 | 240..=248) {
+        return Err("non-inline SRC0");
+    }
+    match w >> 9 & 255 {
+        VCC_LO => Ok(()),
+        107 => Err("VCC_HI"),
+        _ => Err("other SRC1"),
+    }
+}
+
 pub(super) fn sampled_compare_alias(i: &Inst, dst: u32, words: &[u32]) -> bool {
     let &[src, 256..=511] = words else {
         return false;
@@ -2060,6 +2089,22 @@ impl Tx {
         } else {
             Out::Value
         };
+        if self.stage == super::Stage::Pixel
+            && self.half_mode == 0xc0
+            && self.flush
+            && !self.ieee
+            && self.projected_masks
+            && self.combined_sampler
+            && self.wide_ballot
+            && sdwa
+            && let Out::Mask(d) = out
+            && d == VCC_LO
+            && bits & 0x8000_0000 != 0
+            && matches!(i.raw[0] >> 9 & 255, 106 | 107)
+            && let Err(reason) = sampled_sdwa_alias(i, d, self.wide_ballot)
+        {
+            return unsupported(i, reason);
+        }
         if self.wave64
             && let Out::Mask(d) | Out::Carry(d) = out
             && d != NULL

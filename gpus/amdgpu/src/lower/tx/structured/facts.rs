@@ -263,6 +263,7 @@ impl Facts {
             && let Some(effect) = super::predicates::decode(i, width)?
         {
             use super::predicates::Output;
+            use crate::lower::valu::sampled_sdwa_alias;
             for (index, word) in effect.words.iter().copied().enumerate() {
                 if (256..=511).contains(&word) && !self.vector[(word - 256) as usize] {
                     let v = (word - 256) as usize;
@@ -277,10 +278,11 @@ impl Facts {
                     && let Output::Mask(r) = effect.output
                     && (word == r || word == r + 1)
                     && !crate::lower::valu::sampled_compare_alias(i, r, &effect.words)
+                    && let Err(reason) = sampled_sdwa_alias(i, r, options.wave64)
                 {
-                    return Err(stop(
-                        "Wave64 predicate aliases scalar input: unmeasured form",
-                    ));
+                    return Err(stop(&format!(
+                        "Wave64 predicate aliases scalar input: unmeasured form: {reason}"
+                    )));
                 }
             }
             if effect.mask.is_some_and(|r| self.masks & (1 << r) == 0) {
