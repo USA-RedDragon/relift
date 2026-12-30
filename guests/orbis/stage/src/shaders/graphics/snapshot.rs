@@ -242,6 +242,7 @@ fn prove_impl(
     let mut guard = Guard::default();
     let mut guarded_start = 0;
     let joined = join_pair.is_some();
+    let mut whole = false;
     let transparent = region.is_some_and(|g| !g.bypasses.values().any(|&(loads, _)| loads));
     for (k, i) in program.iter().enumerate() {
         while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
@@ -294,7 +295,11 @@ fn prove_impl(
                     super::indirect::guard_constant(i, b).ok_or("pixel snapshot bit index")?;
                 *pair = [state.span(a, 1)?, 1 << (bit & 31)];
             }
-            "S_AND_B32" if let Some(pair) = join_pair.as_deref_mut() => {
+            "S_WQM_B64" if joined && dst == 126 => {
+                whole = true;
+                condition = None;
+            }
+            "S_AND_B32" if whole && let Some(pair) = join_pair.as_deref_mut() => {
                 let mask =
                     super::indirect::guard_constant(i, b).ok_or("pixel snapshot AND mask")?;
                 *pair = [state.span(a, 1)?, mask];

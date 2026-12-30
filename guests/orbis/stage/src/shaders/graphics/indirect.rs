@@ -159,7 +159,10 @@ pub(super) fn quad(
         if matches!(
             program[proof.guard].name(),
             "S_CMP_EQ_U32" | "S_BITCMP1_B32"
-        ) || prefix.iter().any(|i| i.name() == "S_AND_B32")
+        ) || prefix
+            .iter()
+            .skip_while(|i| i.name() != "S_WQM_B64")
+            .any(|i| i.name() == "S_AND_B32")
         {
             let mut pair = [0; 2];
             *plan = Some(super::snapshot::prove_join(prefix, users, &mut pair)?);

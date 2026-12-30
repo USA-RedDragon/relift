@@ -3421,6 +3421,55 @@ fn guarded_quad_live_snapshot() {
 }
 
 #[test]
+fn guarded_quad_entry_scalar_alu() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = (words[4] & !0xff00) | (11 << 8);
+    words.splice(1..1, [0xf4040a03, 0xfa000000, 0xbf8cc07f]);
+    words.splice(7..7, [0xf4001a94, 0xfa000000, 0xbf8cc07f]);
+    words[10] = 0xbf060b6a;
+    words[18] = 0xbf850045;
+    words.splice(5..5, [0x8704ff04, 0xff000000]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".guard = 35, .guard_value = 12, .snapshot_equal = true"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_ENTRY_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    let mut uniform = words.clone();
+    uniform[12] = 0xbf070b80;
+    uniform[20] = 0xbf840045;
+    let mut direct = String::new();
+    run(&uniform).unwrap().emit_indirect(&mut direct).unwrap();
+    assert!(direct.contains(".guard = 12,"));
+    assert!(!direct.contains(".guard_mask"));
+    let mut masked = uniform.clone();
+    masked.splice(12..13, [0x8706856a, 0xbf078106]);
+    let mut indirect = String::new();
+    run(&masked).unwrap().emit_indirect(&mut indirect).unwrap();
+    assert!(indirect.contains(".guard_mask = 5u"));
+    let mut loaded = words.clone();
+    loaded[5] = 0x8704ff28;
+    run(&loaded).unwrap();
+    for op in [0x8704ff7e, 0x877eff04, 0x8704ff36, 0x870bff04, 0x8728ff04] {
+        let mut bad = words.clone();
+        bad[5] = op;
+        assert!(run(&bad).is_err(), "accepted {op:x}");
+    }
+    for op in [0x8710ff28, 0x8728ff04] {
+        let mut pending = words.clone();
+        pending.splice(3..3, [op, 255]);
+        assert!(run(&pending).is_err());
+    }
+    let mut clobber = words.clone();
+    clobber.insert(8, 0x87208104);
+    assert!(run(&clobber).is_err());
+}
+
+#[test]
 fn guarded_quad_helper_uniform_entry_loads() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;

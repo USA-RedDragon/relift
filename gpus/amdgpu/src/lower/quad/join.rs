@@ -15,6 +15,7 @@ enum Scalar {
     Pending,
     Opaque,
     Frozen,
+    EntryWord,
     Table(u32),
     Image,
     Sampler,
@@ -147,7 +148,10 @@ impl State {
                 "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2" | "V_CVT_F32_UBYTE3",
                 "ENC_VOP1",
             ) => {
-                if !matches!(self.s.get(a), Some(Scalar::User | Scalar::Frozen)) {
+                if !matches!(
+                    self.s.get(a),
+                    Some(Scalar::User | Scalar::Frozen | Scalar::EntryWord)
+                ) {
                     return Err("guarded quad overwritten user".into());
                 }
             }
@@ -309,6 +313,20 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                     }
                 }
                 continue;
+            }
+            "S_AND_B32" if frozen && state.exec == Exec::Entry => {
+                if !matches!(state.s.get(a), Some(Scalar::User | Scalar::Frozen))
+                    || !(matches!(b, 128..=208) || b == 255 && i.words() == 2)
+                {
+                    return Err("guarded quad entry mask source".into());
+                }
+                if d >= state.s.len()
+                    || matches!(state.s[d], Scalar::Saved | Scalar::Pending)
+                    || !primitive && d == users as usize
+                {
+                    return Err("guarded quad entry mask destination".into());
+                }
+                state.s[d] = Scalar::EntryWord;
             }
             "S_MOV_B32" if state.exec == Exec::Entry => {
                 if !pixel_primitive_mask_move(i, users)
@@ -659,7 +677,10 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                     && matches!(d, 0..=5 | 106 | 107)
                     && b == 255
                     && i.words() == 2
-                    && matches!(state.s.get(a), Some(Scalar::User | Scalar::Frozen)) =>
+                    && matches!(
+                        state.s.get(a),
+                        Some(Scalar::User | Scalar::Frozen | Scalar::EntryWord)
+                    ) =>
             {
                 compared = false;
                 state.s[d] = Scalar::Extract;
