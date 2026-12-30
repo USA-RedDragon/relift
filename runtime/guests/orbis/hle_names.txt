@@ -6,6 +6,7 @@ sceAgcFuseShaderHalves_0200
 sceAgcGetFusedShaderSize_0080
 sceAgcGetRegisterDefaults2
 sceAgcGetRegisterDefaults2Internal
+sceAgcJumpPatchSetTarget_0300
 sceAgcCbNopGetSize
 sceAgcAcbJump
 sceAgcDcbJump
@@ -28,6 +29,7 @@ sceAgcDcbDispatchIndirectGetSize
 sceAgcDcbDrawIndirectGetSize
 sceAgcDcbSetFlip
 sceAgcDcbWaitUntilSafeForRendering
+sceAgcDcbWaitRegMem
 sceAgcDcbSetCxRegistersIndirectGetSize
 sceAgcDcbSetShRegistersIndirectGetSize
 sceAgcDcbSetUcRegistersIndirectGetSize
@@ -41,6 +43,7 @@ sceAgcAcbEventWrite
 sceAgcAcbEventWriteGetSize
 sceAgcDcbEventWrite
 sceAgcDcbWriteData
+sceAgcAcbWriteData
 sceAgcDcbWriteDataGetSize
 sceAgcCbDispatch
 sceAgcAcbDispatchIndirect

@@ -7,6 +7,7 @@
 
 #include "fault_exit.h"
 #include "agc_defaults.inc"
+#include <stdatomic.h>
 #include <stdio.h>
 
 typedef struct defaults_table {
@@ -663,6 +664,26 @@ static uint32_t control_operand(rl_orbis_call *k, const char *name, unsigned mar
     return (uint32_t)k->a[1];
 }
 
+static void agc_local_require(rl_orbis_call *k, const char *name, const char *check)
+{
+    if (rl_orbis_local_control(name))
+        return;
+    unsigned nonzero = 0, small = 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        nonzero += k->a[i] != 0;
+        small += k->a[i] != 0 && k->a[i] <= 255;
+    }
+    char reason[144];
+    snprintf(reason, sizeof reason, "import is not implemented: unverified %s; nonzero=%u small=%u", check, nonzero, small);
+    rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, reason);
+}
+
+static void agc_local_warn(atomic_bool *logged, const char *name, const char *model)
+{
+    if (!atomic_exchange(logged, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; %s", name, model);
+}
+
 uint64_t h_sceAgcAcbJump(rl_orbis_call *k)
 {
     const char *name = "sceAgcAcbJump";
@@ -677,6 +698,28 @@ uint64_t h_sceAgcDcbJump(rl_orbis_call *k)
     control_operand(k, name, 4096);
     const uint32_t packet[] = { 0xc0023f00u, 0, 0, 0x0f200000 };
     return append_dcb(k->a[0], packet, sizeof packet, name);
+}
+
+uint64_t h_sceAgcJumpPatchSetTarget_0300(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    const char *name = "sceAgcJumpPatchSetTarget_0300";
+    agc_local_require(k, name, "target and length masks");
+    uint64_t at = k->a[0], policy = k->a[1], target = k->a[2];
+    uint32_t words = (uint32_t)k->a[3], packet[4];
+    if (!at || (at & 3) || at > UINT64_MAX - sizeof packet ||
+        !rl_orbis_guest_accessible(at, sizeof packet, RL_VM_RW) || !rl_orbis_read(at, packet, sizeof packet) ||
+        packet[0] != 0xc0023f00 || policy > 3 || !target || (target & 3) || !words || words > 0xfffff ||
+        target > (UINT64_C(1) << 48) - (uint64_t)words * 4)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid jump packet, policy, target or count");
+    uint32_t preserved = packet[3] & ~0x300fffffu;
+    if (preserved != 0x0f200000 && preserved != 0x0f300000 && preserved != 0x0f900000)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unknown jump producer");
+    uint32_t body[] = { (uint32_t)target, (uint32_t)(target >> 32), preserved | ((uint32_t)policy << 28) | words };
+    if (!rl_orbis_write(at + 4, body, sizeof body))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unwritable jump body");
+    agc_local_warn(&logged, name, "assumed direct IB patch");
+    return 0;
 }
 
 uint64_t h_sceAgcDcbCondExec(rl_orbis_call *k)
@@ -1102,6 +1145,39 @@ uint64_t h_sceAgcCbReleaseMem(rl_orbis_call *k)
     return append_dcb(k->a[0], packet, sizeof packet, name);
 }
 
+uint64_t h_sceAgcDcbWaitRegMem(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    const char *name = "sceAgcDcbWaitRegMem";
+    agc_local_require(k, name, "draw compare and mask");
+    uint64_t stack[3];
+    if (!rl_orbis_import_stack_read(k, stack, sizeof stack))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable wait stack");
+    unsigned width = (uint8_t)k->a[1], cmp = (uint8_t)k->a[2], policy = (uint8_t)k->a[4];
+    uint64_t addr = k->a[5], ref = stack[0], mask = stack[1];
+    if (width > 1 || cmp > 6 || (uint8_t)k->a[3] || policy > 3 || !addr || (addr >> 48) || (addr & (width ? 7 : 3)))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported wait operation, address or width");
+    uint32_t poll = (uint32_t)stack[2] >> 4;
+    if (poll > UINT16_MAX)
+        poll = UINT16_MAX;
+    uint32_t packet[16] = { 0xc0027904, 0x342, (width ? 0xc8020000u : 0xc8010000u) | (uint32_t)(addr >> 32),
+        (uint32_t)addr, width ? 0xc0079300u : 0xc0053c00u, 0x10u | cmp | (policy << 25),
+        (uint32_t)addr, (uint32_t)(addr >> 32), (uint32_t)ref };
+    unsigned tail = 9;
+    if (width)
+        packet[tail++] = (uint32_t)(ref >> 32);
+    packet[tail++] = (uint32_t)mask;
+    if (width)
+        packet[tail++] = (uint32_t)(mask >> 32);
+    packet[tail++] = poll;
+    packet[tail++] = 0xc0017904;
+    packet[tail++] = 0x342;
+    packet[tail++] = 0xc8000000;
+    uint64_t result = append_dcb(k->a[0], packet, tail * sizeof *packet, name);
+    agc_local_warn(&logged, name, "assumed tagged wait; only already-satisfied ordered comparisons run");
+    return result;
+}
+
 static uint64_t append_event(rl_orbis_call *k, uint32_t event, const char *name)
 {
     uint32_t packet[2] = { 0xc0004600u, event };
@@ -1137,6 +1213,32 @@ uint64_t h_sceAgcAcbEventWriteGetSize(rl_orbis_call *k)
     return 2 * sizeof(uint32_t);
 }
 
+static uint64_t append_write_payload(rl_orbis_call *k, uint32_t control, unsigned count, const char *name)
+{
+    uint64_t addr = k->a[3];
+    uint32_t packet[6] = { 0xc0023700u + (count << 16), control, (uint32_t)addr, (uint32_t)(addr >> 32) };
+    size_t bytes = count * sizeof packet[0];
+    if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], bytes, RL_VM_R) || !rl_orbis_read(k->a[4], packet + 4, bytes))
+        rl_orbis_stop("orbis-agc", "%s: unreadable write payload", name);
+    return append_dcb(k->a[0], packet, bytes + 4 * sizeof packet[0], name);
+}
+
+uint64_t h_sceAgcAcbWriteData(rl_orbis_call *k)
+{
+    static atomic_bool logged;
+    const char *name = "sceAgcAcbWriteData";
+    agc_local_require(k, name, "compute destination and payload");
+    uint64_t flags[2], addr = k->a[3];
+    if (!rl_orbis_import_stack_read(k, flags, sizeof flags))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable write stack");
+    if ((uint8_t)k->a[1] != 2 || (uint8_t)k->a[2] || !addr || (addr & 3) || (addr >> 48) ||
+        (uint32_t)k->a[5] != 1 || (uint8_t)flags[0] || (uint8_t)flags[1] != 1)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB write outside the single confirmed label form");
+    uint64_t result = append_write_payload(k, 0x00100200, 1, name);
+    agc_local_warn(&logged, name, "assumed ACB write arguments for the single confirmed label packet");
+    return result;
+}
+
 /** @brief Emits the observed DCB write encodings without inferring other control combinations.
  * obSCEne de5efc40 report-20261013-172400.log:24882-24901.
  */
@@ -1158,11 +1260,7 @@ uint64_t h_sceAgcDcbWriteData(rl_orbis_call *k)
         control = 0x46000000u;
     else
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured write control or count");
-    uint32_t packet[6] = { 0xc0023700u + (count << 16), control, (uint32_t)addr, (uint32_t)(addr >> 32) };
-    size_t bytes = count * sizeof packet[0];
-    if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], bytes, RL_VM_R) || !rl_orbis_read(k->a[4], packet + 4, bytes))
-        rl_orbis_stop("orbis-agc", "%s: unreadable write payload", name);
-    return append_dcb(k->a[0], packet, bytes + 4 * sizeof packet[0], name);
+    return append_write_payload(k, control, count, name);
 }
 
 /** @brief Returns the measured byte count for zero, one or two data words.

@@ -12,6 +12,7 @@
 #include "runner.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { BASE = 0x20000, WORDS = 0x400, FENCE = BASE + 0x800 };
@@ -93,6 +94,73 @@ static void release(uint32_t *w, unsigned data_sel, unsigned int_sel, uint64_t a
 }
 
 static bool fence64(uint64_t *out) { return read_mem(FENCE, out, 8); }
+
+#ifndef _WIN32
+TEST(pm4_gfx10_tagged_wait_needs_exact_control_and_an_ordered_satisfied_label)
+{
+    enum { MARKER = FENCE + 16 };
+    const uint32_t stream[] = {
+        0xc0043700, 0x00100200, FENCE, 0, 0x88880037, 0xbaadc0df,
+        0xc0027904, 0x342, 0xc8020000, FENCE,
+        0xc0079300, 0x02000013, FENCE, 0, 0x37, 0xbaadc0d0, 0xffff, 0xfffffff0, 16,
+        0xc0017904, 0x342, 0xc8000000,
+        0xc0033700, 0x00100200, MARKER, 0, 0x42,
+    };
+    const unsigned total = sizeof stream / sizeof *stream;
+    memcpy(g_mem, stream, sizeof stream);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(p);
+    p->ordered_memory = true;
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbWaitRegMemExtra", 1), 0);
+    CHECK(!rl_orbis_pm4_run(p, BASE, total));
+    CHECK(strstr(p->error, "WAIT_REG_MEM tagged wait requires"));
+    CHECK_EQ(g_mem[(MARKER - BASE) / 4], 0);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbWaitRegMem", 1), 0);
+    p->ordered_memory = false;
+    CHECK(!rl_orbis_pm4_run(p, BASE, total));
+    CHECK(strstr(p->error, "ordered memory"));
+    p->ordered_memory = true;
+    CHECK(rl_orbis_pm4_run(p, BASE, total));
+    CHECK_EQ(g_mem[(MARKER - BASE) / 4], 0x42);
+    g_mem[(MARKER - BASE) / 4] = 0;
+    g_mem[5] ^= 0x10;
+    CHECK(!rl_orbis_pm4_run(p, BASE, total));
+    CHECK(strstr(p->error, "WAIT_REG_MEM unsatisfied"));
+    CHECK_EQ(g_mem[(MARKER - BASE) / 4], 0);
+    g_mem[5] = stream[5];
+    g_mem[21] ^= 1;
+    CHECK(!rl_orbis_pm4_run(p, BASE, total));
+    CHECK(strstr(p->error, "WAIT_REG_MEM invalid"));
+    g_mem[21] = stream[21];
+    CHECK(!rl_orbis_pm4_run(p, BASE, 21));
+    CHECK(strstr(p->error, "WAIT_REG_MEM invalid"));
+    CHECK_EQ(g_mem[(MARKER - BASE) / 4], 0);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_live_indirect_buffer_rejects_malformed_targets)
+{
+    const uint32_t good[] = { 0xc0023f00, FENCE, 0, 1, 0x80000000 };
+    memcpy(g_mem, good, sizeof good);
+    g_mem[(FENCE - BASE) / 4] = 0x80000000;
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(p);
+    CHECK(rl_orbis_pm4_run(p, BASE, 4));
+    const struct { unsigned word; uint32_t value; } bad[] = {
+        { 0, 0xc0033f00 }, { 1, FENCE | 1 }, { 2, 0x10000 }, { 1, 0 }, { 3, 0 },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        memcpy(g_mem, good, sizeof good);
+        g_mem[bad[i].word] = bad[i].value;
+        CHECK(!rl_orbis_pm4_run(p, BASE, 5));
+        CHECK(strstr(p->error, "INDIRECT_BUFFER"));
+    }
+    rl_orbis_pm4_free(p);
+}
+#endif
 
 TEST(pm4_gfx10_event_write_synchronous_flushes)
 {

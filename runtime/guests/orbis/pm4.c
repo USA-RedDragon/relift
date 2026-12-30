@@ -338,6 +338,30 @@ static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_fail(p, k, "unsupported MEC packet %#x", k->header);
 }
 
+static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end, size_t *bytes)
+{
+    if (!p->ordered_memory || !rl_orbis_local_control("sceAgcDcbWaitRegMem"))
+        return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM tagged wait requires ordered memory and sceAgcDcbWaitRegMem opt-in");
+    bool wide = k->body[1] >> 16 == 0xc802;
+    unsigned tail = wide ? 9 : 7;
+    *bytes = (tail + 7) * 4;
+    uint32_t w[12];
+    uint64_t addr = (uint64_t)(k->body[1] & 0xffff) << 32 | k->body[2];
+    if (end - k->addr < *bytes || !p->read(k->addr + 16, w, *bytes - 16) ||
+        w[0] != (wide ? 0xc0079300u : 0xc0053c00u) || (w[1] & ~0x06000007u) != 0x10 || (w[1] & 7) == 7 ||
+        w[2] != (uint32_t)addr || w[3] != addr >> 32 || !addr || (addr & (wide ? 7 : 3)) ||
+        w[tail - 1] > UINT16_MAX || w[tail] != 0xc0017904 || w[tail + 1] != 0x342 || w[tail + 2] != 0xc8000000)
+        return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM invalid tagged comparison");
+    uint64_t ref = wide ? (uint64_t)w[5] << 32 | w[4] : w[4];
+    uint64_t mask = wide ? (uint64_t)w[7] << 32 | w[6] : w[5];
+    uint8_t label[8];
+    if (!p->read(addr, label, wide ? 8 : 4))
+        return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unreadable label");
+    uint64_t value = (wide ? rl_ld64(label, 0) : rl_ld32(label, 0)) & mask;
+    bool passed[] = { true, value < ref, value <= ref, value == ref, value != ref, value >= ref, value > ref };
+    return passed[w[1] & 7] || rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unsatisfied tagged comparison");
+}
+
 static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
     uint64_t end = addr + dwords * 4;
@@ -381,6 +405,15 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             p->packets += 4;
             continue;
         }
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0027904 && k.body[0] == 0x342 &&
+            (k.body[1] >> 16 == 0xc801 || k.body[1] >> 16 == 0xc802)) {
+            size_t bytes;
+            if (!agc_tagged_wait(p, &k, end, &bytes))
+                return false;
+            addr += bytes;
+            p->packets += 3;
+            continue;
+        }
         if (rl_orbis_agc_flip_starts(p, &k)) {
             if (!rl_orbis_agc_flip_decode(p, &k, end))
                 return false;
@@ -394,6 +427,14 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         if (!h)
             return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " in profile %s", k.opcode, p->profile->name);
         p->packets++;
+        if (p->profile == &rl_orbis_pm4_gfx10 && k.opcode == RL_PM4_INDIRECT_BUFFER) {
+            if (k.count != 3 || (k.body[0] & 3) || k.body[1] > UINT16_MAX)
+                return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER invalid length, alignment or upper address");
+            uint64_t target = (uint64_t)k.body[1] << 32 | k.body[0];
+            uint32_t size = k.body[2] & IB_SIZE_MASK;
+            if (!target || !size || target > (UINT64_C(1) << 48) - (uint64_t)size * 4)
+                return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER empty or out of range at submission");
+        }
         if (k.opcode == RL_PM4_INDIRECT_BUFFER && h == rl_orbis_pm4_indirect_buffer && k.count >= 3 && (k.body[2] & IB_CHAIN)) {
             if (++p->hops > RL_ORBIS_PM4_CHAIN_HOPS)
                 return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER chains more than %u times in one submit", RL_ORBIS_PM4_CHAIN_HOPS);

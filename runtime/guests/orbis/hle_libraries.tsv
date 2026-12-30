@@ -14,6 +14,7 @@ sceAgcFuseShaderHalves_0200	libSceAgc	ps5
 sceAgcGetFusedShaderSize_0080	libSceAgc	ps5
 sceAgcGetRegisterDefaults2	libSceAgc	ps5
 sceAgcGetRegisterDefaults2Internal	libSceAgc	ps5
+sceAgcJumpPatchSetTarget_0300	libSceAgc	ps5
 sceAgcCbNopGetSize	libSceAgc	ps5
 sceAgcAcbJump	libSceAgc	ps5
 sceAgcDcbJump	libSceAgc	ps5
@@ -36,6 +37,7 @@ sceAgcDcbDispatchIndirectGetSize	libSceAgc	ps5
 sceAgcDcbDrawIndirectGetSize	libSceAgc	ps5
 sceAgcDcbSetFlip	libSceAgc	ps5
 sceAgcDcbWaitUntilSafeForRendering	libSceAgc	ps5
+sceAgcDcbWaitRegMem	libSceAgc	ps5
 sceAgcDcbSetCxRegistersIndirectGetSize	libSceAgc	ps5
 sceAgcDcbSetShRegistersIndirectGetSize	libSceAgc	ps5
 sceAgcDcbSetUcRegistersIndirectGetSize	libSceAgc	ps5
@@ -49,6 +51,7 @@ sceAgcAcbEventWrite	libSceAgc	ps5
 sceAgcAcbEventWriteGetSize	libSceAgc	ps5
 sceAgcDcbEventWrite	libSceAgc	ps5
 sceAgcDcbWriteData	libSceAgc	ps5
+sceAgcAcbWriteData	libSceAgc	ps5
 sceAgcDcbWriteDataGetSize	libSceAgc	ps5
 sceAgcCbDispatch	libSceAgc	ps5
 sceAgcAcbDispatchIndirect	libSceAgc	ps5

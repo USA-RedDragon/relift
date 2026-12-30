@@ -8,6 +8,7 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis_int.h"
+#include "hle_handlers.h"
 #include "orbis_companion.h"
 #include "core.h"
 #include "agc_tess.h"
@@ -429,6 +430,8 @@ static const char *const g_imports[] = {
     "sceNpWebApi2SendRequest", "sceNpWebApi2PushEventCreatePushContext",
     "sceNpTrophy2RegisterContext", "sceShareCaptureScreenshot",
     "sceShareFeaturePermit", "sceShareFeatureProhibit",
+    "sceAgcJumpPatchSetTarget_0300", "sceAgcDcbWaitRegMem",
+    "sceAgcAcbWriteData",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -3271,9 +3274,11 @@ static uint64_t download_mkdir_entry(rl_ctx *c, uint8_t *mem)
 
 typedef struct {
     uint64_t a[6], stack[7];
-    uint32_t packet[8];
+    uint32_t packet[16];
     size_t words;
     const char *decode_error;
+    bool tagged_wait;
+    uint64_t write_dst;
 } stack_packet_case;
 
 static const stack_packet_case *g_stack_packet;
@@ -3318,10 +3323,21 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
             p->ordered_memory = true;
             ok &= rl_ld32(mem, t->packet[4]) == 0;
         }
+        if (t->tagged_wait)
+            p->ordered_memory = true;
+        if (t->write_dst) {
+            const uint64_t desc = INSTANCE_WORDS + 96;
+            rl_st64(mem, desc, INSTANCE_WORDS);
+            rl_st64(mem, desc + 8, 5);
+            rl_orbis_call submit = { .c = c, .mem = mem, .a = { 0x20, desc } };
+            ok &= rl_ld32(mem, t->write_dst) == 0;
+            ok &= h_sceAgcDriverSubmitAcb(&submit) == 0;
+            ok &= rl_ld32(mem, t->write_dst) == 0x12345678;
+        }
         const bool decoded = rl_orbis_pm4_run(p, INSTANCE_WORDS, t->words);
-        if (p->ordered_memory)
+        if (p->ordered_memory && !t->tagged_wait)
             ok &= rl_ld32(mem, t->packet[4]) == 0x12345678 && rl_ld32(mem, t->packet[4] + 4) == 0x878542cf;
-        ok &= t->decode_error ? !decoded && strstr(p->error, t->decode_error) != NULL : decoded && p->packets == 1;
+        ok &= t->decode_error ? !decoded && strstr(p->error, t->decode_error) != NULL : decoded && p->packets == (t->tagged_wait ? 3u : 1u);
         rl_orbis_pm4_free(p);
     } else {
         ok = false;
@@ -14517,6 +14533,58 @@ static void check_stack_packet(const char *name, const stack_packet_case *t)
     CHECK_EQ(status, 43);
 #endif
 }
+
+#ifndef _WIN32
+TEST(orbis_agc_port_dcb_wait)
+{
+    const char *name = "sceAgcDcbWaitRegMem";
+    const uint64_t dst = INSTANCE_WORDS + 128;
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 0, 3, 0, 3, dst }, .stack = { 0, UINT64_MAX, 64 },
+        .packet = { 0xc0027904, 0x342, 0xc8010000, dst, 0xc0053c00, 0x06000013, dst, 0, 0, UINT32_MAX, 4,
+                    0xc0017904, 0x342, 0xc8000000 }, .words = 14, .tagged_wait = true };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    CHECK(table_nid(name));
+    check_stack_packet(name, &t);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_port_acb_write)
+{
+    const char *name = "sceAgcAcbWriteData";
+    const uint64_t dst = INSTANCE_WORDS + 128;
+    const stack_packet_case t = { .a = { INSTANCE_DCB, 2, 0, dst, INSTANCE_WORDS + 64, 1 }, .stack = { 0, 1 },
+        .packet = { 0xc0033700, 0x00100200, dst, 0, 0x12345678 }, .words = 5, .write_dst = dst };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    CHECK(table_nid(name));
+    check_stack_packet(name, &t);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_agc_port_jump_patch)
+{
+    const char *name = "sceAgcJumpPatchSetTarget_0300";
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", name, 1), 0);
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    const uint64_t at = INSTANCE_WORDS, target = at + 64, dst = at + 128;
+    const uint64_t record[] = { at, at + 16, at, at + 16 };
+    const uint32_t write[] = { 0xc0033700, 0x500, dst, 0, 0x41 };
+    CHECK(rl_orbis_write(target, write, sizeof write));
+    CHECK(rl_orbis_write(INSTANCE_DCB, record, sizeof record));
+    CHECK_EQ(H2("sceAgcDcbJump", INSTANCE_DCB, 0), at);
+    CHECK_EQ(rl_orbis_ld64(at + 8), UINT64_C(0x0f20000000000000));
+    CHECK_EQ(H6(name, at, 2, target, 5, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(at), (target << 32) | UINT64_C(0xc0023f00));
+    CHECK_EQ(rl_orbis_ld64(at + 8), UINT64_C(0x2f20000500000000));
+    CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), at + 16);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    CHECK(rl_orbis_pm4_run(p, at, 4));
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), dst), 0x41);
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+#endif
 
 TEST(orbis_ps5_agc_import_stack_acquire)
 {

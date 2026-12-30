@@ -4481,6 +4481,7 @@ sceAgcAcbEventWrite	relift
 sceAgcAcbEventWriteGetSize	relift
 sceAgcAcbJump	relift
 sceAgcAcbJumpGetSize	relift
+sceAgcAcbWriteData	relift
 sceAgcCbDispatch	relift
 sceAgcCbNop	relift
 sceAgcCbNopGetSize	relift
@@ -4527,6 +4528,7 @@ sceAgcDcbSetUcRegistersIndirect	relift
 sceAgcDcbSetUcRegistersIndirectGetSize	relift
 sceAgcDcbStallCommandBufferParser	relift
 sceAgcDcbStallCommandBufferParserGetSize	relift
+sceAgcDcbWaitRegMem	relift
 sceAgcDcbWaitUntilSafeForRendering	relift
 sceAgcDcbWriteData	relift
 sceAgcDcbWriteDataGetSize	relift
@@ -4542,6 +4544,7 @@ sceAgcGetFusedShaderSize_0080	relift
 sceAgcGetIsTrinityMode	relift
 sceAgcGetRegisterDefaults2	relift
 sceAgcGetRegisterDefaults2Internal	relift
+sceAgcJumpPatchSetTarget_0300	relift
 sceAgcSetCxRegIndirectPatchAddRegisters	relift
 sceAgcSetCxRegIndirectPatchSetAddress	relift
 sceAgcSetShRegIndirectPatchAddRegisters	relift
