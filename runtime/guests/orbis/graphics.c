@@ -1099,6 +1099,10 @@ static void position_raster(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair,
 static void pixel_write_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, rl_orbis_primitive primitive)
 {
     const rl_orbis_graphics *v = pair->pixel, *vs = pair->vertex;
+    if (v->pixel_eval || v->pixel_paths || v->pixel_path_count)
+        issue(pair, "pixel atomic snapshot paths");
+    if (v->raw_pair || v->raw_quads || v->formatted_fetch || v->tables || v->ngg_wide[0] || v->logexp_abi)
+        issue(pair, "pixel atomic buffer inputs");
     if (v->pixel_store || v->pixel_load_count || v->pixel_loads || v->pixel_predicates || v->pixel_predicate_count ||
         v->color_format || v->depth_format || v->shader_mask || v->requirements != RL_ORBIS_PS_POSITION_XY ||
         v->ps_input_addr != 0x302 || v->wave_size != 64 || v->rsrc1_mode != 0xC0000 || v->user_sgprs > 32 ||

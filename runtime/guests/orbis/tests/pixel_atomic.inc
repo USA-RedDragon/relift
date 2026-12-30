@@ -1,7 +1,7 @@
 enum pixel_atomic_case {
     PA_DRAW, PA_EMPTY, PA_BEFORE, PA_NONE, PA_RESTORE, PA_ALIAS, PA_UNMAP, PA_OVERLAP, PA_TAIL, PA_FORMAT,
     PA_PITCH, PA_BOUNDS, PA_COMMANDS, PA_CODE, PA_MASK, PA_DB, PA_BINDING, PA_WIDTH, PA_OP,
-    PA_CENTER, PA_CONSERVATIVE, PA_CAPABILITY
+    PA_CENTER, PA_CONSERVATIVE, PA_EVAL, PA_PATH, PA_COUNT, PA_READ, PA_CAPABILITY
 };
 
 enum { PA_OFFSET = 64, PA_PITCH_WORDS = 64, PA_IMAGE_WORDS = PA_PITCH_WORDS * 16, PA_PS = SHADER + 0x200, PA_COMMAND_BASE = DATA + 0x2000 };
@@ -178,6 +178,15 @@ static uint64_t pa_submit(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static bool pa_unexpected_eval(uint32_t id, const void *context, bool (*read_word)(const void *, uint32_t, uint32_t *), uint32_t *out)
+{
+    (void)id;
+    (void)context;
+    (void)read_word;
+    (void)out;
+    abort();
+}
+
 TEST(orbis_gfx10_pixel_atomic)
 {
 #include "graphics_spv.inc"
@@ -230,6 +239,10 @@ TEST(orbis_gfx10_pixel_atomic)
         { 4, PA_OP, "pixel atomic descriptor contract" },
         { 3, PA_CENTER, "pixel atomic requires center-sampled nonconservative rasterization" },
         { 3, PA_CONSERVATIVE, "pixel atomic requires center-sampled nonconservative rasterization" },
+        { 4, PA_EVAL, "pixel atomic snapshot paths" },
+        { 4, PA_PATH, "pixel atomic snapshot paths" },
+        { 4, PA_COUNT, "pixel atomic snapshot paths" },
+        { 4, PA_READ, "pixel atomic buffer inputs" },
         { 4, PA_CAPABILITY, capability },
     };
     rl_orbis_segment segs[2];
@@ -282,6 +295,15 @@ TEST(orbis_gfx10_pixel_atomic)
             rows[1].writes[1].width = 64;
         if (pa.test == PA_OP)
             rows[1].writes[1].op = 5;
+        static const rl_orbis_draw_path path = { 0 };
+        if (pa.test == PA_EVAL)
+            rows[1].pixel_eval = pa_unexpected_eval;
+        if (pa.test == PA_PATH)
+            rows[1].pixel_paths = &path;
+        if (pa.test == PA_COUNT)
+            rows[1].pixel_path_count = 1;
+        if (pa.test == PA_READ)
+            rows[1].raw_pair = 1;
         char out[16384];
         int rc = in_child(run_it, &a, out, sizeof out);
         fprintf(stderr, "pixel atomic case %u: %s\n", i, out);
