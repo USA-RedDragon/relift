@@ -83,6 +83,12 @@
     "ares · TLCS-900/H interrupts and micro-DMA": {
       "runtime/cpus/tlcs900h/NOTICE": "131a76380709c95803ea3cb404e3f6f3b006b6e8483a71e63f513c0a8476cdce"
     },
+    "ares · V30MZ bus clocks and HLT": {
+      "runtime/cpus/v30mz/NOTICE": "36c59dd2c0a9717d0146deff0175c8c6539a79c77848d0da0aca6495c46ce541"
+    },
+    "ares · WonderSwan machine": {
+      "runtime/guests/ws/NOTICE": "d92d14ffb957ecb00e1ffe38cb35002cae216d08488eccd7b24a52c2113c4c2f"
+    },
     "Ryujinx and envytools": {
       "gpus/sm53/NOTICE": "a408e021d16005fcad23d6c6233624b751386817c6e87cee3283055500bee269"
     },

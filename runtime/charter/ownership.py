@@ -86,6 +86,7 @@ def compiler(root, unit):
         "sms": "z80",
         "vectrex": "m6809",
         "ngp": "tlcs900h",
+        "ws": "v30mz",
         "odyssey2": "mcs48",
         "pokemini": "s1c88",
         "channelf": "f8",

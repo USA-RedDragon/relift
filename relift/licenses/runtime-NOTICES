@@ -1762,6 +1762,83 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · V30MZ bus clocks and HLT =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares/tree/0b928930af4cc59ed99e942996f0d3c815379388
+Source in relift: runtime/cpus/v30mz/NOTICE
+
+Provenance of the V30MZ CPU layer (runtime/cpus/v30mz)
+
+v30mz.c and include/relift/v30mz/abi.h
+            the clock rule of a word's second bus byte (a bus cycle only on
+            an 8-bit bus or at an even address) and HLT ended by any
+            interrupt request whatever IE is
+                                   component/processor/v30mz/memory.cpp,
+                                   component/processor/v30mz/instruction.cpp
+            ported from ares, https://github.com/ares-emulator/ares, at
+            revision 0b928930af4cc59ed99e942996f0d3c815379388. The code is
+            new C11 over relift's scheduler; v30mz.c keeps the ISC notice in
+            its header. The rest of the layer (the context, dispatch,
+            interrupt entry through the lifted entry blocks and reports) is
+            relift's own code.
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+===== ares · WonderSwan machine =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares/tree/0b928930af4cc59ed99e942996f0d3c815379388
+Source in relift: runtime/guests/ws/NOTICE
+
+Provenance of the WonderSwan machine (runtime/guests/ws)
+
+ws.c        the 20-bit memory map and the cartridge bank decoding, the
+            interrupt controller (base, enable, status, acknowledge and the
+            vector read), the display line counter with its line-compare and
+            VBlank interrupts, the HBlank and VBlank timers, the bus widths
+            and wait states of HW_FLAGS, the power-on state the machine
+            starts from without a boot ROM and the internal EEPROM defaults
+                                   ws/memory/memory.cpp,
+                                   ws/cartridge/memory.cpp, ws/cartridge/io.cpp,
+                                   ws/cpu/cpu.cpp, ws/cpu/io.cpp,
+                                   ws/cpu/interrupt.cpp, ws/ppu/ppu.cpp,
+                                   ws/ppu/timer.cpp, ws/ppu/io.cpp,
+                                   ws/apu/apu.cpp, ws/system/system.cpp
+            ported from ares, https://github.com/ares-emulator/ares, at
+            revision 0b928930af4cc59ed99e942996f0d3c815379388. The code is
+            new C11; ws.c keeps the ISC notice in its header. run/ (the
+            scheduler binding, banked dispatch, the sync point and the
+            internal RAM code lookup) is relift's own code.
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== ymfm · YM2610 =====
 License: BSD 3-Clause
 Link: ymfm source | https://github.com/aaronsgiles/ymfm

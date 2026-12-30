@@ -1,0 +1,30 @@
+Provenance of the V30MZ CPU layer (runtime/cpus/v30mz)
+
+v30mz.c and include/relift/v30mz/abi.h
+            the clock rule of a word's second bus byte (a bus cycle only on
+            an 8-bit bus or at an even address) and HLT ended by any
+            interrupt request whatever IE is
+                                   component/processor/v30mz/memory.cpp,
+                                   component/processor/v30mz/instruction.cpp
+            ported from ares, https://github.com/ares-emulator/ares, at
+            revision 0b928930af4cc59ed99e942996f0d3c815379388. The code is
+            new C11 over relift's scheduler; v30mz.c keeps the ISC notice in
+            its header. The rest of the layer (the context, dispatch,
+            interrupt entry through the lifted entry blocks and reports) is
+            relift's own code.
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

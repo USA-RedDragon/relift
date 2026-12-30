@@ -5,6 +5,7 @@ chips/via6522/NOTICE
 chips/mc6845/NOTICE
 core/NOTICE-musl-fmt-fp
 cpus/tlcs900h/NOTICE
+cpus/v30mz/NOTICE
 gpuapi/vk/NOTICE
 guests/a2600/NOTICE
 guests/bbc/NOTICE
@@ -29,6 +30,7 @@ guests/pc98/NOTICE-neetan
 guests/pce/NOTICE
 guests/sms/NOTICE
 guests/vectrex/NOTICE
+guests/ws/NOTICE
 guests/segacd/NOTICE
 guests/segacd/NOTICE-buram
 guests/switch/nvn/tools/check_spec.review
