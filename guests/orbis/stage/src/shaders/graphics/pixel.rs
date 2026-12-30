@@ -649,10 +649,18 @@ pub(super) fn branch_snapshot(
     {
         super::snapshot::prove(program, users).map_err(|_| "pixel branch-dependent scalar load")?
     } else {
-        let prefix: Vec<_> = program[..first_edge]
+        let prefix = &program[..first_edge];
+        let last_load = prefix
             .iter()
-            .copied()
-            .filter(|i| !i.name().starts_with("S_CMP_"))
+            .rposition(|i| i.encoding().name == "ENC_SMEM")
+            .ok_or("pixel snapshot missing load")?;
+        let prefix: Vec<_> = prefix
+            .iter()
+            .enumerate()
+            .filter(|(k, i)| {
+                !i.name().starts_with("S_CMP_") && (*k <= last_load || i.name() != "S_ANDN2_B64")
+            })
+            .map(|(_, i)| *i)
             .collect();
         super::snapshot::prove(&prefix, users)?
     };
@@ -719,15 +727,22 @@ fn prove_edges(
             "S_ENDPGM" if state.exported => continue,
             "S_ENDPGM" => return Err("pixel export missing on one path".into()),
             _ if state.exported => return Err("pixel instruction after DONE".into()),
-            "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" if snapshot => {
+            "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX4" if snapshot => {
                 let dst = i.raw[0] >> 6 & 127;
-                let count = if i.name() == "S_LOAD_DWORDX4" { 4 } else { 8 };
+                let count = if i.name() == "S_LOAD_DWORDX8" { 8 } else { 4 };
                 if dst + count > 106 {
                     return Err("pixel branch load destination".into());
                 }
                 let mask = ((1u128 << count) - 1) << dst;
                 state.scalars &= !mask;
                 pending |= mask;
+            }
+            "S_ANDN2_B64" if snapshot => {
+                let dst = i.raw[0] >> 16 & 127;
+                if pending & (3 << dst) != 0 {
+                    return Err("pixel branch pending mask destination".into());
+                }
+                state.scalar_op(i, users)?;
             }
             "S_WAITCNT" if snapshot => {
                 if i.raw[0] & 0x3f00 == 0 {

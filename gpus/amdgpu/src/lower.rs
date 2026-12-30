@@ -628,8 +628,18 @@ fn position_branch(
         || options.float_mode != 0xc0
         || options.ieee
         || program.iter().any(|i| {
-            if snapshot && matches!(i.name(), "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_WAITCNT") {
+            if snapshot
+                && matches!(
+                    i.name(),
+                    "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX4" | "S_WAITCNT"
+                )
+            {
                 return false;
+            }
+            if snapshot && i.name() == "S_ANDN2_B64" {
+                let w = i.raw[0];
+                let pair = |s: u32| s < 106 && s.is_multiple_of(2);
+                return !pair(w >> 16 & 127) || !pair(w & 255) || !pair(w >> 8 & 255);
             }
             !matches!(
                 i.name(),

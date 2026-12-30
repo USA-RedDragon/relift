@@ -629,6 +629,52 @@ fn branch_exports_reject_interpolated_mrt_and_ar_remaps() {
     }
 }
 
+fn branch_mask_guarded_buffer() -> Vec<u32> {
+    let mut words = guarded_branch_load_words();
+    words[2] = 0xbf840007;
+    words.splice(6..7, [0xf4280406, 0xfa000000, 0xbf8cc07f, 0x7e080210]);
+    words
+}
+
+#[test]
+fn branch_mask_guards_descriptor_and_buffer_together() {
+    let mut words = branch_mask_guarded_buffer();
+    let rows = catalog(&words, 0x144, 0x302, 0x302, 10).unwrap();
+    let mut data = String::new();
+    rows.emit(&mut data).unwrap();
+    assert!(data.contains("{ 1, 4, 0, 0, 0, 3, 0, 0, false }"));
+    assert!(data.contains("{ 33, 4, 0, 0, 0, 3, 0, 0, true }"));
+    words[2] = 0xbf840003;
+    assert!(catalog(&words, 0x144, 0x302, 0x302, 10).is_err());
+}
+
+fn branch_mask_words(mask: u32) -> Vec<u32> {
+    let mut words = vec![
+        0xf4080300, 0xfa000000, 0xbf8cc07f, 0xf4280406, 0xfa000000, 0xbf8cc07f, mask,
+    ];
+    words.extend_from_slice(&branch_position_words(false)[1..]);
+    words
+}
+
+#[test]
+fn branch_mask_drives_position_selection() {
+    let words = branch_mask_words(0x8a941210);
+    let rows = catalog(&words, 0x144, 0x302, 0x302, 10).unwrap();
+    let key = rows.entries.first_key_value().unwrap().0;
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 8);
+}
+
+#[test]
+fn branch_mask_requires_waited_uniform_pairs() {
+    let check = |words: &[u32]| catalog(words, 0x144, 0x302, 0x302, 10).err();
+    for mask in [0x8afe1210, 0x8a94126a, 0x8a947e10, 0x8a941610, 0x8a941110] {
+        assert!(check(&branch_mask_words(mask)).is_some());
+    }
+    let mut words = branch_mask_words(0x8a941210);
+    words.swap(5, 6);
+    assert!(check(&words).is_some());
+}
+
 fn branch_load_words(load: u32) -> Vec<u32> {
     let mut words = vec![load, 0xfa000000, 0xbf8cc07f];
     words.extend(branch_position_words(false));
