@@ -260,6 +260,12 @@ impl Region<'_> {
                     out = Some((reg, Next));
                 } else if i.name().starts_with("V_CMPX_") {
                     if !facts.updated
+                        && counter.step == 4
+                        && self.scalar_gate(n, reg)
+                        && let Some((true, bound @ Bound::Constant(_))) = facts.scc
+                    {
+                        facts.remaining = Some((EXEC, bound));
+                    } else if !facts.updated
                         && counter.step == 1
                         && (induction::strict_lane_test(i, reg) || self.scalar_gate(n, reg))
                     {

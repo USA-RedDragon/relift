@@ -97,6 +97,7 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
 }
 
 pub struct DiscardSnapshotGuard {
+    pub loop_array: Option<(usize, u32)>,
     pub exit: usize,
     pub bypasses: std::collections::BTreeMap<usize, (bool, u128)>,
 }
@@ -149,8 +150,8 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     let image = |i: &Inst| i.encoding().name.contains("MIMG");
     let layout = Layout::new(p)
         .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot layout".into()))?;
-    retirement::snapshot_addresses(p, &layout, wide)?;
-    if !p[branch + 1..].iter().any(|i| scalar(i) || image(i)) {
+    let loop_array = retirement::snapshot_addresses(p, &layout, wide)?;
+    if loop_array.is_none() && !p[branch + 1..].iter().any(|i| scalar(i) || image(i)) {
         return Ok(None);
     }
     let null = null_tail(p)
@@ -193,7 +194,11 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
             && layout.target(join - 1).is_some_and(|head| head < k)
             && !p[k + 1..].iter().any(|op| scalar(op) || image(op))
         {
-            return Ok(Some(DiscardSnapshotGuard { exit: k, bypasses }));
+            return Ok(Some(DiscardSnapshotGuard {
+                exit: k,
+                bypasses,
+                loop_array,
+            }));
         }
         if join == null && matches!(i.name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0") {
             if !joins.is_empty() {
@@ -250,7 +255,11 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     if !coverage {
         return stop("snapshot guard needs coverage exit");
     }
-    Ok(Some(DiscardSnapshotGuard { exit, bypasses }))
+    Ok(Some(DiscardSnapshotGuard {
+        exit,
+        bypasses,
+        loop_array,
+    }))
 }
 
 pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
@@ -863,13 +872,22 @@ impl<'a> Plan<'a> {
             }
             let mut record_load = || {
                 let (d, n) = Tx::pixel_snapshot_span(i)?;
+                let array = self.guard.as_ref().and_then(|g| g.loop_array);
+                let count = array
+                    .filter(|&(site, _)| site == k)
+                    .map_or(n, |(_, count)| count);
+                let limit = if array.is_some() {
+                    128
+                } else {
+                    MAX_SNAPSHOT_WORDS
+                };
                 if d + n > 106
                     || clobbers_live(coverage, d, pair, n)
-                    || snapshot_words + n > MAX_SNAPSHOT_WORDS
+                    || snapshot_words + count > limit
                 {
                     return unsupported(i, "pixel discard snapshot scalar destination");
                 }
-                snapshot_words += n;
+                snapshot_words += count;
                 pending_scalar |= ((1u128 << n) - 1) << d;
                 Ok(())
             };
@@ -1340,7 +1358,8 @@ impl<'a> Plan<'a> {
         let mut k = start;
         while k < end {
             if let Some(r) = self.retirement.filter(|r| r.head == k) {
-                r.emit(t, self.body, shadow)?;
+                let array = self.guard.as_ref().and_then(|g| g.loop_array);
+                r.emit(t, self.body, shadow, array)?;
                 k = r.latch + 1;
                 continue;
             }

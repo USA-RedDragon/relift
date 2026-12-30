@@ -564,6 +564,50 @@ fn scalar_gate_words() -> Vec<u32> {
     words
 }
 
+fn loop_array_words() -> Vec<u32> {
+    let mut words = scalar_gate_words();
+    words[3] = 0xbe86_0388;
+    words[4..7].rotate_left(1);
+    words[6] = 0xbe88_0380;
+    words[12] = 0x060a_0a0c;
+    words[15] = 0x8108_8408;
+    words[16] = 0xbf82_fff4;
+    words[20] = 0x0404_0404;
+    words.splice(8..8, [0xf420_0300, 0x1000_0000, 0xbf8c_c07f]);
+    words
+}
+
+#[test]
+fn pixel_discard_loop_array() {
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut words = loop_array_words();
+    let program = Isa::Ps5.decode_all(&words).unwrap();
+    let plan = super::snapshot::prove_discard(&program, 4, false).unwrap();
+    assert_eq!(plan.word_count(), 3);
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 4, 0xc0000, 0, 0x8000]);
+    let rows = build(&words).unwrap();
+    let mut c = String::new();
+    rows.emit(&mut c).unwrap();
+    for offset in [0, 4, 8] {
+        assert!(c.contains(&format!("{{ 1, 1, {offset}, 0, 0, 0, 0, 0, true }}")));
+    }
+    for (at, bad) in [
+        (3, 0xbe86_0302),
+        (6, 0xbe88_0384),
+        (8, 0xf400_0300),
+        (8, 0xf420_0200),
+        (8, 0xf424_0300),
+        (9, 0x100f_fffc),
+        (10, 0xbf8c_c17f),
+        (18, 0x8108_8208),
+    ] {
+        let old = std::mem::replace(&mut words[at], bad);
+        assert!(build(&words).is_err(), "word {at}");
+        words[at] = old;
+    }
+}
+
 #[test]
 fn pixel_discard_scalar_gate() {
     let mut words = scalar_gate_words();

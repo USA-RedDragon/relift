@@ -28,19 +28,8 @@ impl Retirement {
         } else {
             WaveSize::Wave32
         };
-        let words: Vec<_> = p
-            .iter()
-            .flat_map(|i| &i.raw[..i.words()])
-            .copied()
-            .collect();
-        let bound = Graph::decode(crate::Isa::Ps5, &words)
-            .ok()
-            .filter(|g| g.nodes.len() == p.len())
-            .and_then(|g| progress::prove(&g, wave).ok());
-        if !matches!(
-            bound.as_ref().and_then(|b| b.get(&head)),
-            Some(progress::Bound::Constant(1..=256))
-        ) {
+        let bound = loop_bound(p, head, wave);
+        if !matches!(bound, Some(progress::Bound::Constant(1..=256))) {
             return stop("discard loop work bound");
         }
         let save = &p[head - 1];
@@ -115,18 +104,37 @@ impl Retirement {
         }))
     }
 
-    pub fn emit(self, t: &mut Tx, body: &[Inst], shadow: &mut Option<(u32, u32)>) -> Res<()> {
+    pub fn emit(
+        self,
+        t: &mut Tx,
+        body: &[Inst],
+        shadow: &mut Option<(u32, u32)>,
+        array: Option<(usize, u32)>,
+    ) -> Res<()> {
         let [header, test, run, cont, merge] = [(); 5].map(|_| t.m.id());
         t.m.emit_void(op::BRANCH, &[header]);
         t.m.emit_void(op::LABEL, &[header]);
         t.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
         t.m.emit_void(op::BRANCH, &[test]);
         t.m.emit_void(op::LABEL, &[test]);
-        for i in &body[self.head..self.exit] {
+        for (k, i) in body.iter().enumerate().take(self.exit).skip(self.head) {
             if i.encoding().name == "ENC_SMEM"
                 && let Some((binding, offset)) = shadow.as_mut()
             {
-                t.pixel_snapshot_load(i, *binding, offset)?;
+                if let Some((_, count)) = array.filter(|&(site, _)| site == k) {
+                    let (dst, _) = Tx::pixel_snapshot_span(i)?;
+                    let bytes = t.sreg(i.raw[1] >> 25);
+                    let turn = t.opk(op::SHIFT_RIGHT_LOGICAL, bytes, 2);
+                    let index = t.opk(op::I_ADD, turn, *offset);
+                    let zero = t.cu(0);
+                    let ptr =
+                        t.m.emit(op::ACCESS_CHAIN, t.pword, &[*binding, zero, index]);
+                    let val = t.m.emit(op::LOAD, t.u32t, &[ptr]);
+                    t.set_sreg(dst, val);
+                    *offset += count;
+                } else {
+                    t.pixel_snapshot_load(i, *binding, offset)?;
+                }
             } else {
                 t.inst(i)?;
             }
@@ -145,13 +153,28 @@ impl Retirement {
     }
 }
 
-pub(super) fn snapshot_addresses(p: &[Inst], layout: &Layout<'_>, wide: bool) -> Res<()> {
+fn loop_bound(p: &[Inst], head: usize, wave: WaveSize) -> Option<progress::Bound> {
+    let words: Vec<_> = p
+        .iter()
+        .flat_map(|i| &i.raw[..i.words()])
+        .copied()
+        .collect();
+    let graph = Graph::decode(crate::Isa::Ps5, &words).ok()?;
+    (graph.nodes.len() == p.len()).then_some(())?;
+    progress::prove(&graph, wave).ok()?.get(&head).copied()
+}
+
+pub(super) fn snapshot_addresses(
+    p: &[Inst],
+    layout: &Layout<'_>,
+    wide: bool,
+) -> Res<Option<(usize, u32)>> {
     let mut edges = (0..p.len()).filter_map(|k| {
         let head = layout.target(k)?;
         (head <= k).then_some((head, k))
     });
     let Some((head, latch)) = edges.next() else {
-        return Ok(());
+        return Ok(None);
     };
     if edges.next().is_some() {
         return stop("snapshot needs one loop");
@@ -166,7 +189,8 @@ pub(super) fn snapshot_addresses(p: &[Inst], layout: &Layout<'_>, wide: bool) ->
         .iter()
         .fold(0u128, |set, i| set | crate::cfg::scalar_writes(i, wave));
     let mut conditional = false;
-    for i in body {
+    let mut array = None;
+    for (k, i) in body.iter().enumerate() {
         conditional |= is_branch(i.name());
         if i.encoding().name != "ENC_SMEM" {
             continue;
@@ -182,11 +206,38 @@ pub(super) fn snapshot_addresses(p: &[Inst], layout: &Layout<'_>, wide: bool) ->
         }
         let index = i.raw[1] >> 25;
         if index != 125 && writes & (1 << index) != 0 {
-            return stop("discard loop scalar index not invariant");
+            let step = &p[latch.saturating_sub(1)];
+            if index >= 106
+                || i.name() != "S_BUFFER_LOAD_DWORD"
+                || head < 2
+                || latch <= head + 1
+                || p[head - 2].name() != "S_MOV_B32"
+                || p[head - 2].field("SDST") != Some(index)
+                || p[head - 2].field("SSRC0") != Some(128)
+                || p[..head].iter().any(|op| is_branch(op.name()))
+                || !matches!(step.name(), "S_ADD_U32" | "S_ADD_I32")
+                || step.field("SDST") != Some(index)
+                || step.field("SSRC0") != Some(index)
+                || step.field("SSRC1") != Some(132)
+                || p[head - 1..latch - 1]
+                    .iter()
+                    .any(|op| crate::cfg::scalar_writes(op, wave) & (1 << index) != 0)
+                || body
+                    .iter()
+                    .filter(|op| op.encoding().name == "ENC_SMEM")
+                    .count()
+                    != 1
+            {
+                return stop("discard loop scalar index not invariant");
+            }
+            let Some(progress::Bound::Constant(count @ 1..=128)) = loop_bound(p, head, wave) else {
+                return stop("discard loop scalar array bound");
+            };
+            array = Some((head + k, count as u32));
         }
         if conditional {
             return stop("discard loop conditional scalar read");
         }
     }
-    Ok(())
+    Ok(array)
 }

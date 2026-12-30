@@ -364,23 +364,35 @@ fn prove_impl(
                 let root = state
                     .span(base, if buffer { 4 } else { 2 })
                     .map_err(|e| format!("{e} {name} root"))?;
-                let offset = if z >> 25 == 125 {
+                let array = region
+                    .and_then(|g| g.loop_array)
+                    .filter(|&(site, _)| site == k);
+                let turns = array.map_or(1, |(_, count)| count);
+                let byte_offset = z & 0xfffff;
+                if (region.is_some_and(|g| g.loop_array.is_some()) && cursor + words * turns > 128)
+                    || byte_offset + 4 * (turns - 1) >= 1 << 20
+                {
+                    return Err("pixel snapshot loop array span".into());
+                }
+                let offset = if z >> 25 == 125 || array.is_some() {
                     Source::default()
                 } else {
                     state
                         .read(z >> 25)
                         .map_err(|e| format!("{e} {name} index"))?
                 };
-                plan.loads.push(Load {
-                    root,
-                    words,
-                    byte_offset: z & 0xfffff,
-                    index: offset.id,
-                    shift: offset.shift,
-                    guard,
-                    inner,
-                    buffer,
-                });
+                for turn in 0..turns {
+                    plan.loads.push(Load {
+                        root,
+                        words,
+                        byte_offset: byte_offset + 4 * turn,
+                        index: offset.id,
+                        shift: offset.shift,
+                        guard,
+                        inner,
+                        buffer,
+                    });
+                }
                 for v in state.write(dest, words)? {
                     *v = Source {
                         id: 33 + cursor,
@@ -388,7 +400,7 @@ fn prove_impl(
                         shift: 0,
                         pending: true,
                     };
-                    cursor += 1;
+                    cursor += turns;
                 }
             }
             n if matches!(
