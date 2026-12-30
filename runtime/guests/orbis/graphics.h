@@ -15,6 +15,9 @@ typedef struct rl_orbis_graphics_pair {
     char error[2048];
 } rl_orbis_graphics_pair;
 
+/** @brief Optional lookup for an immutable catalog. Free after its last walker exits. */
+struct rl_orbis_graphics_index *rl_orbis_graphics_index_new(const rl_orbis_program *program);
+
 void rl_orbis_graphics_reset(void);
 
 /** @brief Validate and select the NGG vec4/vec2 link from proven catalog rows. */

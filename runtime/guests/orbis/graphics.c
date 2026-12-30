@@ -7,6 +7,7 @@
 #include "orbis_int.h"
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static atomic_bool vrs_start_logged;
@@ -16,12 +17,94 @@ void rl_orbis_graphics_reset(void)
     atomic_store_explicit(&vrs_start_logged, false, memory_order_relaxed);
 }
 
-static bool matches(const rl_orbis_pm4 *p, uint64_t pc, const rl_orbis_graphics *v)
+enum { CODE_CHUNK = 256, KEY_BYTES = 32 };
+
+typedef struct {
+    size_t head, next;
+} catalog_link;
+
+struct rl_orbis_graphics_index {
+    const rl_orbis_graphics *rows;
+    size_t count, first[4], width[4];
+    catalog_link links[];
+};
+
+static size_t bucket(const struct rl_orbis_graphics_index *index, unsigned stage, const void *code)
 {
-    if (!v->code || !v->code_bytes || v->code_bytes % 4 || v->code_bytes > (UINT64_C(1) << 48) - pc)
+    const uint8_t *bytes = code;
+    uint32_t hash = stage;
+    for (size_t i = 0; i < index->width[stage]; i++)
+        hash = (hash ^ bytes[i]) * 16777619u;
+    return hash % index->count;
+}
+
+static bool valid_code(const rl_orbis_graphics *v, uint64_t pc)
+{
+    return v->code && v->code_bytes && !(v->code_bytes % 4) && v->code_bytes <= (UINT64_C(1) << 48) - pc;
+}
+
+struct rl_orbis_graphics_index *rl_orbis_graphics_index_new(const rl_orbis_program *program)
+{
+    struct rl_orbis_graphics_index *index;
+    size_t n = program->graphics_count;
+    if (!program->graphics || !n || n > (SIZE_MAX - sizeof *index) / sizeof(catalog_link))
+        return NULL;
+    index = calloc(1, sizeof *index + n * sizeof(catalog_link));
+    if (!index)
+        return NULL;
+    index->rows = program->graphics;
+    index->count = n;
+    for (size_t i = 0; i < n; i++) {
+        const rl_orbis_graphics *v = &index->rows[i];
+        unsigned stage = v->stage;
+        if (!stage || stage > 3 || !valid_code(v, 0))
+            continue;
+        if (!index->width[stage]) {
+            index->first[stage] = i;
+            index->width[stage] = KEY_BYTES;
+        }
+        if (index->width[stage] > v->code_bytes)
+            index->width[stage] = v->code_bytes;
+    }
+    /** @brief One-based links, prepended in reverse so even collisions retain catalog order. */
+    for (size_t i = n; i-- > 0;) {
+        const rl_orbis_graphics *v = &index->rows[i];
+        if (!v->stage || v->stage > 3 || !valid_code(v, 0))
+            continue;
+        size_t slot = bucket(index, v->stage, v->code);
+        index->links[i].next = index->links[slot].head;
+        index->links[slot].head = i + 1;
+    }
+    return index;
+}
+
+typedef struct {
+    uint8_t bytes[CODE_CHUNK];
+    size_t size;
+} code_prefix;
+
+static bool matches(const rl_orbis_pm4 *p, uint64_t pc, const rl_orbis_graphics *v, code_prefix *prefix)
+{
+    if (!valid_code(v, pc))
         return false;
-    uint8_t bytes[256];
-    for (size_t i = 0; i < v->code_bytes;) {
+    uint8_t bytes[CODE_CHUNK];
+    size_t i = 0;
+    if (prefix->size) {
+        i = v->code_bytes < prefix->size ? v->code_bytes : prefix->size;
+        if (memcmp(prefix->bytes, v->code, i))
+            return false;
+        if (i < v->code_bytes && i < CODE_CHUNK) {
+            size_t n = v->code_bytes < CODE_CHUNK ? v->code_bytes : CODE_CHUNK;
+            if (!p->read(pc, bytes, n) || memcmp(prefix->bytes, bytes, i))
+                return false;
+            memcpy(prefix->bytes, bytes, n);
+            prefix->size = n;
+            if (memcmp(bytes, v->code, n))
+                return false;
+            i = n;
+        }
+    }
+    for (; i < v->code_bytes;) {
         size_t n = v->code_bytes - i;
         if (n > sizeof bytes)
             n = sizeof bytes;
@@ -315,11 +398,33 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     const rl_orbis_graphics *found = NULL;
     unsigned different = 0, candidates = 0;
     bool colliding = false;
-    for (size_t i = 0; program->graphics && i < program->graphics_count; i++) {
+    const struct rl_orbis_graphics_index *index = p->graphics_index;
+    size_t count = program->graphics && hi <= 255 ? program->graphics_count : 0;
+    size_t first = 0;
+    /** @brief Snapshot only the first otherwise-required read for this stage. If it fails,
+     * resume the linear walk after that row: shorter programs can still be readable. */
+    code_prefix prefix;
+    prefix.size = 0;
+    if (index && index->rows == program->graphics && index->count == count) {
+        if (!index->width[stage]) {
+            first = count;
+        } else {
+            first = index->first[stage];
+            const rl_orbis_graphics *v = &program->graphics[first];
+            size_t n = v->code_bytes < CODE_CHUNK ? v->code_bytes : CODE_CHUNK;
+            if (valid_code(v, pc) && p->read(pc, prefix.bytes, n)) {
+                prefix.size = n;
+                first = index->links[bucket(index, stage, prefix.bytes)].head - 1;
+            } else {
+                first++;
+            }
+        }
+    }
+    for (size_t i = first; i < count; i = prefix.size ? index->links[i].next - 1 : i + 1) {
         const rl_orbis_graphics *v = &program->graphics[i];
-        if (v->stage != stage || hi > 255)
+        if (v->stage != stage)
             continue;
-        if (!matches(p, pc, v))
+        if (!matches(p, pc, v, &prefix))
             continue;
         bool clamp = ps && (v->requirements & RL_ORBIS_PS_DX10_CLAMP);
         uint32_t expected = clamp ? 1 + ((v->rsrc1_mode >> 21) & 1) : 0;

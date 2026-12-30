@@ -54,6 +54,7 @@ typedef struct bound {
 static bound *g_bound;
 static size_t g_nbound;
 static const rl_orbis_program *g_agc;
+static struct rl_orbis_graphics_index *g_graphics_index;
 static const rl_orbis_program *g_gnm;
 
 static _Atomic uint64_t g_thread_dtor;
@@ -480,6 +481,7 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
         rl_orbis_stop("orbis-agc", "cannot allocate command processor");
     p->ordered_memory = true;
     p->diagnose_draw = agc_diagnose;
+    p->graphics_index = g_graphics_index;
     p->read = rl_orbis_agc_read;
     p->write = rl_orbis_agc_write;
     p->publish = rl_orbis_compute_publish;
@@ -2249,6 +2251,8 @@ static int start(companion_run *run)
     rl_orbis_set_proc_param(p->proc_param);
     g_gnm = p->gfx10 ? NULL : p;
     g_agc = p->gfx10 ? p : NULL;
+    if (g_agc)
+        g_graphics_index = rl_orbis_graphics_index_new(g_agc);
     rl_orbis_startup_services_reset();
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
         return 64 + 3;
@@ -2363,6 +2367,8 @@ static int run_program(void *arg)
     rl_orbis_compute_reset();
     g_gnm = NULL;
     g_agc = NULL;
+    free(g_graphics_index);
+    g_graphics_index = NULL;
     pthread_mutex_unlock(&g_submit);
     pthread_mutex_unlock(&g_agc_commands);
     atomic_store(&worker_mode, false);

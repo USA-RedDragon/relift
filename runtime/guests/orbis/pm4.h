@@ -255,6 +255,7 @@ typedef struct rl_orbis_pm4_callbacks {
 struct rl_orbis_pm4 {
     const rl_orbis_pm4_profile *profile;
     rl_orbis_pm4_callbacks cb;
+    const struct rl_orbis_graphics_index *graphics_index;
     struct {
         bool enabled, warned;
         unsigned count, next;
