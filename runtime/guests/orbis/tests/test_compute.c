@@ -4,6 +4,7 @@
  * fence.
  */
 #include "compute.h"
+#include "pm4_shadow.h"
 #include "orbis_int.h"
 #include "runner.h"
 #include <stdio.h>
@@ -2609,6 +2610,7 @@ static bool edit_snapshot(uint64_t a, void *dst, size_t n)
 
 TEST(orbis_compute_live_view_merges_snapshot_bytes)
 {
+    rl_shadow_enable(false);
     static const uint32_t shader[] = {
         0xf4000203, 0xfa000008, 0xbf8c0000, 0x7e020208, 0xe0700000, 0x80000100, 0xbbfd0000,
         0xdc308000, 0x02040000, 0xbf8c0000, 0xdc708004, 0x00040200, 0xbbfd0000, 0xbf810000,
@@ -2666,6 +2668,8 @@ TEST(orbis_compute_live_view_merges_snapshot_bytes)
     CHECK_EQ(got[3], 0x12345678);
     CHECK_EQ(retry_read_count, 2);
     CHECK_EQ(retry_bytes_written, 0);
+    CHECK(rl_shadow_get().reads[SH_COMPUTE]);
+    CHECK(rl_shadow_get().writes[SH_COMPUTE]);
     rl_orbis_pm4_free(p);
 }
 

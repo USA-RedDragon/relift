@@ -5,6 +5,7 @@
 #define RELIFT_ORBIS_TILE_TRANSFER_H
 
 #include "pm4.h"
+#include "pm4_shadow.h"
 #include "surface_gfx10.h"
 #include "work_pool.h"
 
@@ -20,6 +21,7 @@ typedef struct rl_orbis_tile_io {
     rl_orbis_tile_workers *workers;
     uint8_t *saved;
     bool locked, reuse;
+    rl_shadow_kind kind;
 } rl_orbis_tile_io;
 
 void rl_orbis_tile_workers_free(rl_orbis_tile_workers *workers);

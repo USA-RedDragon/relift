@@ -4,6 +4,7 @@
  * memory pointer survives a completed submission.
  */
 #include "draw.h"
+#include "pm4_shadow.h"
 #include "bulk_copy.h"
 #include "compute.h"
 #define RECT_INPUT_LOCATION 0u
@@ -1456,7 +1457,7 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
             for (uint32_t left = 0; left < a->width; left += width) {
                 uint64_t off;
                 if (!rl_orbis_gfx10_4kb_s_2d_offset(bytes, pitch, left, top, &off) ||
-                    !p->read(a->address + layer * slice + off, tile, sizeof tile))
+                    !rl_shadow_read(p, SH_TEXTURE, a->address + layer * slice + off, tile, sizeof tile))
                     return false;
                 uint32_t h = rows - top < height ? rows - top : height;
                 uint32_t w = a->width - left < width ? a->width - left : width;
@@ -1475,7 +1476,7 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
  * BC rows have 16 contiguous bytes. Guest accesses are outside the Vulkan
  * read guard and omit unchanged bytes. */
 static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_t *before, const uint8_t *after,
-                             uint32_t origin_x, uint32_t origin_y, draw_job *job)
+                             uint32_t origin_x, uint32_t origin_y, draw_job *job, rl_shadow_kind kind)
 {
     uint32_t bpp = a->bytes_per_pixel;
     rl_orbis_gfx10_layout layout;
@@ -1501,7 +1502,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                     job->color.tile_bytes = (size_t)count * 65536;
             }
             rl_orbis_tile_io io = {
-                .read = p->read, .publish = p->publish == rl_orbis_compute_publish ? rl_orbis_draw_publish : p->publish,
+                .kind = kind, .read = p->read, .publish = p->publish == rl_orbis_compute_publish ? rl_orbis_draw_publish : p->publish,
                 .workers = p->draw_spare ? &p->draw_spare->workers : NULL, .locked = guarded,
                 .saved = job ? job->color.tiles : NULL, .reuse = job && job->image[0]
             };
@@ -1546,7 +1547,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
             size_t i = ((size_t)y * a->width + x) * bpp;
             uint32_t bytes = n * bpp;
             if (!after) {
-                if (!p->read(a->address + offset, before + i, bytes))
+                if (!rl_shadow_read(p, kind, a->address + offset, before + i, bytes))
                     return false;
             } else {
                 for (uint32_t start = 0; start < bytes;) {
@@ -1557,7 +1558,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                     uint32_t end = start + 1;
                     while (end < bytes && before[i + end] != after[i + end])
                         end++;
-                    if (!p->write(a->address + offset + start, after + i + start, end - start))
+                    if (!rl_shadow_write(p, kind, a->address + offset + start, after + i + start, end - start))
                         return false;
                     start = end;
                 }
@@ -1569,9 +1570,9 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
 }
 
 static bool transfer(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint8_t *before, const uint8_t *after,
-                     uint32_t origin_x, uint32_t origin_y)
+                     uint32_t origin_x, uint32_t origin_y, rl_shadow_kind kind)
 {
-    return transfer_surface(p, a, before, after, origin_x, origin_y, NULL);
+    return transfer_surface(p, a, before, after, origin_x, origin_y, NULL, kind);
 }
 
 static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_draw_programs *pair,
@@ -1588,7 +1589,7 @@ static bool upload_raw(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     if (!draw_buf(j, b, total, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
         return rl_orbis_pm4_fail(p, k, "V# allocation failed");
     uint64_t base = ((uint64_t)pair->abi[0][35] << 32) | pair->abi[0][34];
-    if (!p->read(base, b->map, pair->raw_bytes))
+    if (!rl_shadow_read(p, SH_VERTEX, base, b->map, pair->raw_bytes))
         return rl_orbis_pm4_fail(p, k, "V# read failed");
     if (pair->raw_appendix_bytes)
         memcpy((uint8_t *)b->map + pair->raw_bytes, pair->raw_appendix, pair->raw_appendix_bytes);
@@ -1608,7 +1609,7 @@ static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
         return rl_orbis_pm4_fail(p, k, "index buffer allocation failed");
     if (snapshot)
         memcpy(j->indices.map, snapshot, (size_t)d->count * sizeof *snapshot);
-    else if (!p->read(d->index_addr, j->indices.map, (size_t)d->count * d->index_stride))
+    else if (!rl_shadow_read(p, SH_INDEX, d->index_addr, j->indices.map, (size_t)d->count * d->index_stride))
         return rl_orbis_pm4_fail(p, k, "guest index buffer read failed");
     if (d->index_stride == 1) {
         uint8_t *bytes = j->indices.map;
@@ -1733,7 +1734,7 @@ static bool htile_publish(rl_orbis_pm4 *p, const rl_orbis_attachment *meta, cons
         do {
             at += 4;
         } while (at % 4096 && memcmp(before + at, keys + at, 4));
-        if (!p->write(meta->address + start, keys + start, at - start))
+        if (!rl_shadow_write(p, SH_METADATA, meta->address + start, keys + start, at - start))
             return false;
     }
     return true;
@@ -1818,15 +1819,17 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         if (!j->before || !j->after)
             return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
     }
-    if (!j->colors && !transfer(p, &j->fragment_store, j->before, NULL, 0, 0))
+    if (rl_shadow_on())
+        rl_shadow_load(p, d, j->colors);
+    if (!j->colors && !transfer(p, &j->fragment_store, j->before, NULL, 0, 0, SH_STORE))
         return rl_orbis_pm4_fail(p, k, "guest fragment storage image read failed");
     for (unsigned i = 0; i < j->colors; i++)
         if (!transfer_surface(p, &d->color[i].image, j->before + j->offsets[i], NULL, 0, 0,
-                              j->color.format ? j : NULL))
+                              j->color.format ? j : NULL, SH_TARGET))
             return rl_orbis_pm4_fail(p, k, "guest color target read failed");
-    if (d->depth.test && !transfer(p, &d->depth.image, j->before + j->depth_offset, NULL, 0, 0))
+    if (d->depth.test && !transfer(p, &d->depth.image, j->before + j->depth_offset, NULL, 0, 0, SH_DEPTH))
         return rl_orbis_pm4_fail(p, k, "guest depth target read failed");
-    if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0))
+    if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, j->before + j->stencil_offset, NULL, 0, 0, SH_STENCIL))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     size_t start = j->loaded ? j->depth_offset : 0;
     if (start < bytes)
@@ -1864,7 +1867,7 @@ static bool read_tiled_array(const rl_orbis_pm4 *p, rl_orbis_attachment slice, u
     for (uint32_t z = first; z < first + layers; z++) {
         uint32_t pipes = ((z & 1) << 3) | ((z & 2) << 1) | ((z & 4) >> 1) | ((z & 8) >> 3);
         slice.pipe_bank_xor = base_xor ^ pipes;
-        if (!transfer(p, &slice, out, NULL, 0, 0))
+        if (!transfer(p, &slice, out, NULL, 0, 0, SH_TEXTURE))
             return false;
         slice.address += (uint64_t)slice.pitch * slice.storage_rows;
         out += (size_t)slice.width * slice.height * slice.bytes_per_pixel;
@@ -2415,7 +2418,7 @@ static bool descriptor_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const
             return rl_orbis_pm4_fail(p, k, "indirect descriptor overlaps color");
     if (overlaps_depth(&span, &d->depth))
         return rl_orbis_pm4_fail(p, k, "indirect descriptor overlaps depth");
-    return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "indirect descriptor unreadable");
+    return rl_shadow_read(p, SH_DESCRIPTOR, address, dst, bytes) || rl_orbis_pm4_fail(p, k, "indirect descriptor unreadable");
 }
 
 static bool snapshot_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *name,
@@ -2452,7 +2455,7 @@ static bool constant_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
             return rl_orbis_pm4_fail(p, k, "%s overlaps color", name);
     if (overlaps_depth(&span, &d->depth))
         return rl_orbis_pm4_fail(p, k, "%s overlaps depth", name);
-    return p->read(address, dst, bytes) || rl_orbis_pm4_fail(p, k, "%s unreadable", name);
+    return rl_shadow_read(p, SH_CONSTANT, address, dst, bytes) || rl_orbis_pm4_fail(p, k, "%s unreadable", name);
 }
 
 static unsigned indexed_constant_words(const rl_orbis_vertex_tables *table, unsigned slot)
@@ -2722,7 +2725,7 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         }
         if (overlaps_depth(&span, &d->depth))
             return rl_orbis_pm4_fail(p, k, "%s overlaps depth", name);
-        if (!p->read(span.address, flat + cursor, bytes))
+        if (!rl_shadow_read(p, SH_VERTEX, span.address, flat + cursor, bytes))
             return rl_orbis_pm4_fail(p, k, "%s unreadable", name);
         for (unsigned j = 0; j < l->words; j++)
             valid[32 + cursor + j] = true;
@@ -2801,7 +2804,7 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             uint8_t *keys = target ? target : sampled;
             if (target)
                 target += sizeof sampled;
-            else if (!p->read(address, sampled, sizeof sampled))
+            else if (!rl_shadow_read(p, SH_METADATA, address, sampled, sizeof sampled))
                 return pixels && rl_orbis_pm4_fail(p, k, "sampled DCC metadata unreadable");
             address += sizeof sampled;
             for (unsigned y = top; y < top + 512 && y < a->height; y += 8) {
@@ -2873,7 +2876,7 @@ static const char *take_sample(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_
     rl_orbis_gfx10_layout layout;
     if (!rl_orbis_gfx10_layout_init(&layout, a->mode, 4, a->pitch / 4, a->pipe_bank_xor))
         return "layout";
-    rl_orbis_tile_io io = { .read = p->read, .workers = &s->workers, .saved = c->tiles, .reuse = true };
+    rl_orbis_tile_io io = { .kind = SH_TEXTURE, .read = p->read, .workers = &s->workers, .saved = c->tiles, .reuse = true };
     uint8_t *tile = malloc(65536);
     bool equal = tile && rl_orbis_transfer_tiles(&io, a, &layout, NULL, NULL, tile) && io.reuse;
     free(tile);
@@ -3775,7 +3778,7 @@ static bool table_index_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         return rl_orbis_pm4_fail(p, k, "NGG table indexed draw shape");
     size_t n = d->count * sizeof indices->values[0];
     if (!d->index_addr || (d->index_addr & 1) || !rl_orbis_agc_accessible(d->index_addr, n, RL_VM_R) ||
-        !p->read(d->index_addr, indices->values, n))
+        !rl_shadow_read(p, SH_INDEX, d->index_addr, indices->values, n))
         return rl_orbis_pm4_fail(p, k, "NGG table unreadable index span");
     indices->min = indices->max = indices->values[0];
     for (unsigned i = 1; i < d->count; i++) {
@@ -3984,7 +3987,7 @@ static void shader_identity(rl_orbis_pm4 *p, const char *name, uint32_t reg,
             hash = (hash ^ code[n++]) * UINT64_C(1099511628211);
     } else if (hi <= 255 && pc) {
         uint8_t word[4];
-        while (n < 256 && p->read(pc + n, word, sizeof word)) {
+        while (n < 256 && rl_shadow_read(p, SH_SHADER, pc + n, word, sizeof word)) {
             for (unsigned i = 0; i < sizeof word; i++)
                 hash = (hash ^ word[i]) * UINT64_C(1099511628211);
             n += sizeof word;
@@ -4449,7 +4452,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         appendix = malloc(global.bytes);
         if (!appendix)
             return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot allocation failed");
-        if (!p->read(global.addr, appendix, global.bytes)) {
+        if (!rl_shadow_read(p, SH_VERTEX, global.addr, appendix, global.bytes)) {
             free(appendix);
             return rl_orbis_pm4_fail(p, k, "NGG GLOBAL unreadable snapshot");
         }
@@ -4519,7 +4522,7 @@ static bool dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
                 return rl_orbis_pm4_fail(p, k, "DCC metadata overlaps texture mip");
     }
     for (uint32_t off = 0; off < c->dcc_bytes; off += 4096)
-        if (!p->read(c->dcc_base + off, keys + off, 4096))
+        if (!rl_shadow_read(p, SH_METADATA, c->dcc_base + off, keys + off, 4096))
             return rl_orbis_pm4_fail(p, k, "DCC metadata unreadable");
     return true;
 }
@@ -4527,7 +4530,7 @@ static bool dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
 static bool dcc_publish(rl_orbis_pm4 *p, const rl_orbis_color *c, const uint8_t *keys)
 {
     for (uint32_t off = 0; off < c->dcc_bytes; off += 4096)
-        if (!p->write(c->dcc_base + off, keys + off, 4096))
+        if (!rl_shadow_write(p, SH_METADATA, c->dcc_base + off, keys + off, 4096))
             return false;
     return true;
 }
@@ -4820,7 +4823,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     uint8_t *keys = j->dcc + metadata;
     for (unsigned off = 0; off < ht->pitch; off += 4096) {
-        if (!p->read(ht->address + off, keys + off, 4096)) {
+        if (!rl_shadow_read(p, SH_METADATA, ht->address + off, keys + off, 4096)) {
             free(j);
             return rl_orbis_pm4_fail(p, k, "HTILE metadata unreadable");
         }
@@ -4898,7 +4901,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 } else if (sample->array && source.mode == RL_ORBIS_64KB_R_X) {
                     if (!read_tiled_array(p, source, sample->first_layer, depth, bytes + offset))
                         sample_stop = "guest tiled array texture read failed";
-                } else if (!transfer(p, &source, bytes + offset, NULL, sample->tail_x, sample->tail_y)) {
+                } else if (!transfer(p, &source, bytes + offset, NULL, sample->tail_x, sample->tail_y, SH_TEXTURE)) {
                     sample_stop = "guest texture read failed";
                 } else if (sample->dcc_base && !resolve_dcc(p, k, tex, sample->dcc_base, NULL, bytes + offset, NULL)) {
                     free(j->texels);
@@ -4910,7 +4913,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     const rl_orbis_attachment *mip = &sample->extra_mips[i - 1];
                     bool ok = mip->mode == RL_ORBIS_4KB_S ?
                               read_4kb_s_texture(p, mip, 1, bytes + next, sample->extra_x[i - 1], sample->extra_y[i - 1]) :
-                              transfer(p, mip, bytes + next, NULL, 0, 0);
+                              transfer(p, mip, bytes + next, NULL, 0, 0, SH_TEXTURE);
                     if (!ok)
                         sample_stop = "guest texture mip read failed";
                     next += (size_t)mip->width * mip->height * mip->bytes_per_pixel;
@@ -4991,10 +4994,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                         j->after[i] = j->after[4 * i + 3];
                 }
                 reason = j->colors ? "guest color target write failed" : "guest fragment storage image write failed";
-                ok = j->colors || transfer(p, &j->fragment_store, j->before, j->after, 0, 0);
+                ok = j->colors || transfer(p, &j->fragment_store, j->before, j->after, 0, 0, SH_STORE);
                 for (unsigned i = 0; ok && i < j->colors; i++)
                     ok = transfer_surface(p, &d->color[i].image, j->before + j->offsets[i], j->after + j->offsets[i],
-                                          0, 0, j->color.tiles ? j : NULL);
+                                          0, 0, j->color.tiles ? j : NULL, SH_TARGET);
                 if (ok && d->color[0].dcc_bytes) {
                     reason = "DCC metadata write failed";
                     ok = dcc_publish(p, &d->color[0], j->dcc);
@@ -5003,11 +5006,11 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     htile_update(j, p, &d->depth, keys);
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
-                    ok = transfer(p, z, j->before + j->depth_offset, j->after + j->depth_offset, 0, 0);
+                    ok = transfer(p, z, j->before + j->depth_offset, j->after + j->depth_offset, 0, 0, SH_DEPTH);
                 }
                 if (ok && d->depth.stencil_write) {
                     reason = "guest stencil target write failed";
-                    ok = transfer(p, &d->depth.stencil, j->before + j->stencil_offset, j->after + j->stencil_offset, 0, 0);
+                    ok = transfer(p, &d->depth.stencil, j->before + j->stencil_offset, j->after + j->stencil_offset, 0, 0, SH_STENCIL);
                 }
                 if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write)) {
                     reason = "HTILE metadata write failed";
@@ -5016,6 +5019,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             }
         }
     }
+    if (ok && rl_shadow_on())
+        rl_shadow_produce(p, d, j->colors);
     if (ok && !rl_vkdev_lost())
         save_spare(p, j);
     destroy(&j->retired);

@@ -8,6 +8,7 @@
  * Guest memory is a host buffer behind the front end's read hook.
  */
 #include "pm4.h"
+#include "pm4_shadow.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "draw.h"
@@ -1007,7 +1008,10 @@ TEST(pm4_gfx10_rectangle_blend_clamp)
 
 TEST(pm4_gfx10_rectangle_dcc_expanded)
 {
+    rl_shadow_enable(false);
     rectangle_blend(true);
+    CHECK(rl_shadow_get().reads[SH_METADATA]);
+    CHECK(rl_shadow_get().writes[SH_METADATA]);
 }
 
 #include "mip-diagonal.inc"
@@ -1015,6 +1019,7 @@ TEST(pm4_gfx10_rectangle_dcc_expanded)
 
 TEST(pm4_gfx10_inline_sampler_clamp_key)
 {
+    rl_shadow_enable(false);
     const uint32_t code[] = { 0xbf810000u };
     rl_orbis_graphics row = { .code = code, .code_bytes = sizeof code, .spv = mip_lifted_frag,
         .spv_bytes = sizeof mip_lifted_frag, .stage = 1, .user_sgprs = 2, .ps_input_addr = 2,
@@ -1036,6 +1041,7 @@ TEST(pm4_gfx10_inline_sampler_clamp_key)
         CHECK(error && strstr(error, "no AOT code match: vertex"));
         CHECK(pair.diagnostic_pixel == &row);
         CHECK(strstr(error, "DX10_CLAMP key") == NULL);
+        CHECK(rl_shadow_get().reads[SH_SHADER]);
         row.dx10_clamp_key = 2 - i;
         error = rl_orbis_graphics_select(&program, p, &pair);
         CHECK(error && strstr(error, "DX10_CLAMP key"));
@@ -1199,7 +1205,10 @@ TEST(pm4_gfx10_ngg_compute_repack)
 
 TEST(pm4_gfx10_triangle_mips_smooth)
 {
+    rl_shadow_enable(false);
     triangle_mip_pixels(false);
+    CHECK(rl_shadow_get().reads[SH_TEXTURE]);
+    CHECK(rl_shadow_get().writes[SH_TARGET]);
 }
 
 TEST(pm4_gfx10_triangle_mips_lifted)
@@ -1822,8 +1831,63 @@ static bool read_then_change_tile(uint64_t addr, void *out, size_t n)
     return true;
 }
 
+TEST(orbis_shadow_pair)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { WIDTH = 7, HEIGHT = 5, PITCH = 128, MASK = 0, TILE = 65536 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    p->publish = rl_orbis_compute_publish;
+    p->ordered_memory = true;
+    rl_orbis_set_bits(34);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t out = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), base = UINT64_C(0x200010000);
+    CHECK(out && rl_orbis_write(out, &base, sizeof base));
+    CHECK_EQ(rl_orbis_direct_allocate(RL_ORBIS_PAGE, 9 * RL_ORBIS_PAGE, TILE, RL_ORBIS_PAGE, 12, out + 8), 0);
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, TILE, 0x30, RL_ORBIS_MAP_FIXED, RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = WIDTH, .height = HEIGHT,
+                    .max_depth = 1, .right = WIDTH, .bottom = HEIGHT } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    d.color[0].image = (rl_orbis_attachment){ base, WIDTH, HEIGHT, 4 * PITCH, 4, RL_ORBIS_64KB_R_X, MASK, PITCH };
+    d.color[0].write_mask = 8;
+    static uint8_t zero[TILE], expected[TILE], actual[TILE];
+    CHECK(rl_orbis_agc_write(base, zero, TILE));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(rl_orbis_agc_read(base, expected, TILE));
+    CHECK(memcmp(expected, zero, TILE));
+    CHECK_EQ(rl_shadow_get().producers, 0);
+    CHECK(rl_orbis_agc_write(base, zero, TILE));
+    rl_shadow_enable(false);
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(rl_shadow_get().chains, 1);
+    CHECK_EQ(rl_shadow_get().producers, 2);
+    CHECK(rl_orbis_agc_read(base, actual, TILE));
+    CHECK(!memcmp(actual, expected, TILE));
+    CHECK_EQ(rl_shadow_get().last, SH_UNKNOWN);
+    CHECK_EQ(rl_shadow_get().reads[SH_TARGET], 2);
+    CHECK(rl_shadow_get().writes[SH_TARGET]);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_tiled_depth_writeback)
 {
+    rl_shadow_enable(false);
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
@@ -1895,6 +1959,8 @@ TEST(pm4_gfx10_tiled_depth_writeback)
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     CHECK_EQ(depth_publications, 1);
     p->read = read_then_change_tile;
+    CHECK(rl_shadow_get().reads[SH_DEPTH]);
+    CHECK(rl_shadow_get().writes[SH_DEPTH]);
     p->publish = rl_orbis_compute_publish;
     CHECK(rl_orbis_write(0x420000, initial, TILE));
     static uint8_t color[TILE];

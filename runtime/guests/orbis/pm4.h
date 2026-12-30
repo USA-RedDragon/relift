@@ -282,7 +282,7 @@ struct rl_orbis_pm4 {
     unsigned depth, hops;
     uint64_t *ib_path;
     unsigned ib_used, ib_capacity;
-    bool acb, worker;
+    bool acb, worker, shadow_draw;
     /** @brief Packets the walk handled. */
     uint64_t packets;
     /** @brief The first failed packet, including independent GFX10 draw issues. */

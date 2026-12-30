@@ -12,6 +12,7 @@
  * walk jumps to it in place (no recursion, no depth) and counts the hops.
  */
 #include "pm4.h"
+#include "pm4_shadow.h"
 #include "agc_flip.h"
 
 #include "orbis_int.h"
@@ -100,6 +101,7 @@ void rl_orbis_pm4_free(rl_orbis_pm4 *p)
 {
     if (!p)
         return;
+    rl_shadow_stop(SH_END);
     for (unsigned s = 0; s < RL_PM4_SPACES; s++) {
         free(p->regs[s]);
         free(p->written[s]);
@@ -152,7 +154,7 @@ bool rl_orbis_pm4_set_base(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
  * writes. A fixed destination receives each data word in order. */
 bool rl_orbis_pm4_release_label(rl_orbis_pm4 *p, uint64_t addr, const void *src, size_t bytes)
 {
-    return p->worker ? rl_orbis_queue_label(addr, NULL, src, bytes) : p->write(addr, src, bytes);
+    return p->worker ? rl_orbis_queue_label(addr, NULL, src, bytes) : rl_shadow_write(p, SH_LABEL, addr, src, bytes);
 }
 
 bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t allowed)
@@ -172,8 +174,9 @@ bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint
     size_t bytes = fixed ? 4 : (k->count - 3) * 4;
     if (addr > UINT64_MAX - (bytes - 1))
         return rl_orbis_pm4_fail(p, k, "WRITE_DATA address overflow at %#" PRIx64, addr);
+    rl_shadow_stop(SH_WRITE);
     for (uint32_t i = 3; i < k->count; i += bytes / 4) {
-        if (!(p->worker && bytes == 4 ? rl_orbis_pm4_release_label(p, addr, k->body + i, bytes) : p->write(addr, k->body + i, bytes)))
+        if (!(p->worker && bytes == 4 ? rl_orbis_pm4_release_label(p, addr, k->body + i, bytes) : rl_shadow_write(p, SH_WRITE, addr, k->body + i, bytes)))
             return rl_orbis_pm4_fail(p, k, "WRITE_DATA writes %zu bytes at %#" PRIx64 ", which is not mapped", bytes, addr);
     }
     return true;
@@ -223,12 +226,15 @@ bool rl_orbis_pm4_indirect_buffer(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 bool rl_orbis_pm4_emit_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d)
 {
     if (p->profile->prepare_draw && !p->profile->prepare_draw(p, k, d)) {
+        rl_shadow_stop(SH_FAILURE);
         if (p->diagnose_draw)
             p->diagnose_draw(p, k, d);
         return false;
     }
     if (!p->cb.draw)
         return rl_orbis_pm4_fail(p, k, "draw opcode %#" PRIx32 " with no draw callback", k->opcode);
+    if (!p->shadow_draw)
+        rl_shadow_stop(SH_UNKNOWN);
     if (!p->cb.draw(p->cb.user, p, k, d))
         return p->error[0] ? false : rl_orbis_pm4_fail(p, k, "the draw of opcode %#" PRIx32 " failed", k->opcode);
     if (p->wait_check.enabled && !p->wait_check.warned) {
@@ -271,6 +277,7 @@ bool rl_orbis_pm4_draw_index_2(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 static bool dispatch(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_dispatch *d)
 {
+    rl_shadow_stop(SH_COMPUTE);
     if (!p->cb.dispatch)
         return rl_orbis_pm4_fail(p, k, "dispatch opcode %#" PRIx32 " with no dispatch callback", k->opcode);
     if (!p->cb.dispatch(p->cb.user, p, k, d))
@@ -306,7 +313,7 @@ bool rl_orbis_pm4_dispatch_indirect(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
         initiator = k->body[1];
     }
     uint32_t xyz[3];
-    if ((mec ? !at : !p->base[1]) || !p->read(at, xyz, sizeof xyz))
+    if ((mec ? !at : !p->base[1]) || !rl_shadow_read(p, SH_INDIRECT, at, xyz, sizeof xyz))
         return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT reads its group counts at %#" PRIx64 ", which is not mapped", at);
     rl_orbis_pm4_dispatch d = { k->addr, k->opcode, xyz[0], xyz[1], xyz[2], initiator, k->header };
     return dispatch(p, k, &d);
@@ -376,6 +383,7 @@ static bool acb_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, bool singl
 
 static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end, size_t *bytes)
 {
+    rl_shadow_stop(SH_WAIT);
     const bool compute = !(k->header & 4);
     const char *name = compute ? "sceAgcAcbWaitRegMem" : "sceAgcDcbWaitRegMem";
     if (!p->ordered_memory || !rl_orbis_local_control(name))
@@ -385,7 +393,7 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
     *bytes = (tail + 7) * 4;
     uint32_t w[12];
     uint64_t addr = (uint64_t)(k->body[1] & 0xffff) << 32 | k->body[2];
-    if (end - k->addr < *bytes || !p->read(k->addr + 16, w, *bytes - 16) ||
+    if (end - k->addr < *bytes || !rl_shadow_read(p, SH_COMMAND, k->addr + 16, w, *bytes - 16) ||
         w[0] != (wide ? 0xc0079300u : 0xc0053c00u) || (w[1] & ~0x06000007u) != 0x10 || (w[1] & 7) == 7 ||
         w[2] != (uint32_t)addr || w[3] != addr >> 32 || !addr || (addr & (wide ? 7 : 3)) ||
         w[tail - 1] > UINT16_MAX || w[tail] != (0xc0017900u | (k->header & 4)) || w[tail + 1] != 0x342 || w[tail + 2] != 0xc8000000)
@@ -396,7 +404,7 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
     const uint64_t start = p->worker ? rl_clock_ns() : 0;
     do {
         uint8_t label[8];
-        if (!(p->worker ? rl_orbis_queue_label(addr, label, NULL, width) : p->read(addr, label, width)))
+        if (!(p->worker ? rl_orbis_queue_label(addr, label, NULL, width) : rl_shadow_read(p, SH_LABEL, addr, label, width)))
             return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unreadable label");
         uint64_t value = (wide ? rl_ld64(label, 0) : rl_ld32(label, 0)) & mask;
         bool passed[] = { true, value < ref, value <= ref, value == ref, value != ref, value >= ref, value > ref };
@@ -439,7 +447,7 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         if (p->worker && rl_orbis_queue_cancelled())
             return false;
         rl_orbis_pm4_packet k = { .addr = addr };
-        if (!p->read(addr, &k.header, 4))
+        if (!rl_shadow_read(p, SH_COMMAND, addr, &k.header, 4))
             return rl_orbis_pm4_fail(p, &k, "the command buffer is not mapped");
         unsigned type = k.header >> TYPE_SHIFT;
         if (type == 2) {
@@ -457,22 +465,29 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         k.predicate = (k.header & 1) != 0;
         k.compute = (k.header & 2) != 0;
         if (addr + 4 + (uint64_t)k.count * 4 > end) {
-            if (p->observe)
+            if (p->observe) {
+                rl_shadow_stop(SH_HOOK);
                 p->observe(p, &k);
+            }
             return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " with %" PRIu32 " dwords runs past the buffer's end", k.opcode, k.count);
         }
-        if (k.count && !p->read(addr + 4, p->body, (size_t)k.count * 4)) {
-            if (p->observe)
+        if (k.count && !rl_shadow_read(p, SH_COMMAND, addr + 4, p->body, (size_t)k.count * 4)) {
+            if (p->observe) {
+                rl_shadow_stop(SH_HOOK);
                 p->observe(p, &k);
+            }
             return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);
         }
         k.body = p->body;
-        if (p->observe)
+        if (p->observe) {
+            rl_shadow_stop(SH_HOOK);
             p->observe(p, &k);
+        }
         if (p->acb && !acb_packet(p, &k, addr == start_addr && k.count + 1 == dwords, stream))
             return false;
         const char *rewind = k.compute ? "sceAgcAcbRewind" : "sceAgcDcbRewind";
         if (!p->mec_end && p->profile == &rl_orbis_pm4_gfx10 && k.opcode == 0x59 && rl_orbis_local_control(rewind)) {
+            rl_shadow_stop(SH_REWIND);
             if ((k.header & ~2u) != 0xc0005900u)
                 return rl_orbis_pm4_fail(p, &k, "REWIND unsupported header");
             const uint64_t start = p->worker ? rl_clock_ns() : 0;
@@ -569,9 +584,18 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             p->wait_check.mask = 0;
         }
     }
+    if (p->acb || p->mec_end)
+        rl_shadow_stop(SH_ACB);
     if (p->mec_end && (!dwords || (addr & 3) || addr < p->mec_begin || addr >= p->mec_end || dwords > (p->mec_end - addr) / 4))
         return rl_orbis_pm4_fail(p, NULL, "submission outside the mapped MEC command span");
-    return walk(p, addr, dwords);
+    if (rl_shadow_on() && (p->profile != &rl_orbis_pm4_gfx10 || p->read != rl_orbis_agc_read || p->write != rl_orbis_agc_write))
+        rl_shadow_stop(SH_UNKNOWN);
+    bool ok = walk(p, addr, dwords);
+    if (rl_shadow_on()) {
+        rl_shadow_stop(!ok ? SH_FAILURE : p->observe_done ? SH_HOOK : SH_END);
+        rl_shadow_report();
+    }
+    return ok;
 }
 
 void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)

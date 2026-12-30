@@ -8,6 +8,7 @@
  * links the core, the x86-64 layer and the orbis layer only.
  */
 #include "orbis_int.h"
+#include "pm4_shadow.h"
 #include "hle_handlers.h"
 #include "orbis_companion.h"
 #include "core.h"
@@ -3061,6 +3062,11 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = handle;
     c->r[RL_X64_RSI] = SCAN_STATUS;
     CALL_SLOT(SLOT_VIDEO_STATUS, CODE + 0x760, CODE + 0x750);
+    if (scan_capture && !scan_default_aa && !scan_dcb_case) {
+        rl_shadow_stats s = rl_shadow_get();
+        if (!s.events[SH_FLIP] || !s.reads[SH_SCANOUT] || !s.reads[SH_VIDEO] || !s.writes[SH_VIDEO])
+            return rl_guest_fatal(c, "test", "missing shadow scanout, registration, flip or status");
+    }
     bool shown = c->r[RL_X64_RAX] == 0 && rl_ld64(mem, SCAN_STATUS) == 1 &&
                  rl_ld64(mem, SCAN_STATUS + 24) == marker && rl_ld32(mem, SCAN_STATUS + 52) == 0 &&
                  rl_ld32(mem, SCAN_STATUS + 56) == index;
@@ -4713,6 +4719,8 @@ static int run_scanout(void *arg)
                        rl_settings_set("present.capture", r->capture) != RL_SETTING_OK))
         return 42;
     scan_capture = r->capture != NULL || r->default_aa;
+    if (r->capture)
+        rl_shadow_enable(false);
     scan_default_aa = r->default_aa;
     scan_events = r->events;
     if (r->queue || scan_stalled) {

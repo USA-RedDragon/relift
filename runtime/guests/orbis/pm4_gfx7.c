@@ -6,6 +6,7 @@
  * windows), ME memory uploads and synchronous end-of-pipe writes.
  */
 #include "pm4.h"
+#include "pm4_shadow.h"
 
 #include <inttypes.h>
 
@@ -42,7 +43,7 @@ static bool event_write_eop(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
             return rl_orbis_pm4_fail(p, k, "EVENT_WRITE_EOP timestamp with no clock");
         value = p->cb.timestamp(p->cb.user);
     }
-    if (n && !p->write(addr, &value, n))
+    if (n && !rl_shadow_write(p, SH_LABEL, addr, &value, n))
         return rl_orbis_pm4_fail(p, k, "EVENT_WRITE_EOP writes %zu bytes at %#" PRIx64 ", which is not mapped", n, addr);
     if (intr && !p->cb.interrupt(p->cb.user, p, addr, value))
         return rl_orbis_pm4_fail(p, k, "the EVENT_WRITE_EOP interrupt failed");

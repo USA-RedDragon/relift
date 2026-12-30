@@ -124,6 +124,8 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
                 .index = top * b.stride + left * b.bytes,
                 .width = a->width - left < layout->width ? a->width - left : layout->width,
                 .height = a->height - top < layout->height ? a->height - top : layout->height };
+            if (!after)
+                rl_shadow_access(io->kind, t->address, TILE_BYTES, false);
             if (!after && !io->read(t->address, t->tile, TILE_BYTES)) {
                 failed = true;
                 break;
@@ -141,6 +143,7 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
                 continue;
             }
             uint8_t *next = t->tile + TILE_BYTES;
+            rl_shadow_access(io->kind, t->address, TILE_BYTES, true);
             if (io->publish(t->address, t->saved ? t->saved : t->tile, next, TILE_BYTES, io->locked))
                 return false;
             if (t->saved)

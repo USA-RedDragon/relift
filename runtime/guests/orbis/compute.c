@@ -5,6 +5,7 @@
  * and gfx9_plus_merged_mask.h (MIT). These are not GNM register definitions.
  */
 #include "bulk_copy.h"
+#include "pm4_shadow.h"
 #include "compute.h"
 #include "orbis_int.h"
 #include "compute_recipe.h"
@@ -376,7 +377,7 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
         return false;
     for (size_t i = 0; i < k->code_bytes / 4; i++) {
         uint32_t w;
-        if (!p->read(pc + i * 4, &w, 4) || w != k->code[i])
+        if (!rl_shadow_read(p, SH_SHADER, pc + i * 4, &w, 4) || w != k->code[i])
             return false;
     }
     return true;
@@ -1195,7 +1196,7 @@ static const char *bind_image(const rl_orbis_compute *k, const rl_orbis_pm4 *p, 
         if (prior.lo != descriptor->lo || prior.hi != descriptor->hi)
             return "compute image descriptor reads partially overlap";
         memcpy(w, prior_words, (size_t)length);
-    } else if (!p->read(descriptor->lo, w, (size_t)length)) {
+    } else if (!rl_shadow_read(p, SH_DESCRIPTOR, descriptor->lo, w, (size_t)length)) {
         return "compute image descriptor read failed";
     }
     const uint32_t *t = w + d->first_word;
@@ -1244,7 +1245,7 @@ static bool read_image_pages(const rl_orbis_pm4 *p, uint64_t lo, uint8_t *memory
         if (pages[first] == IMAGE_TABLE || (pages[first] == IMAGE_GAP) != gaps)
             continue;
         size_t off = first * RL_ORBIS_PAGE;
-        if (!p->read(lo + off, memory + off, (i - first) * RL_ORBIS_PAGE))
+        if (!rl_shadow_read(p, SH_COMPUTE, lo + off, memory + off, (i - first) * RL_ORBIS_PAGE))
             return false;
     }
     return true;
@@ -1259,7 +1260,7 @@ static bool stage_image(const rl_orbis_pm4 *p, uint64_t lo, uint8_t *memory, uin
         if (image_input_page(descriptor[0], at) || image_input_page(descriptor[1], at)) {
             pages[i] = IMAGE_TABLE;
             uint8_t *table = memory + i * RL_ORBIS_PAGE;
-            if (!p->read(at, table, RL_ORBIS_PAGE))
+            if (!rl_shadow_read(p, SH_COMPUTE, at, table, RL_ORBIS_PAGE))
                 return false;
             for (size_t off = 0; off + 8 <= RL_ORBIS_PAGE && hints < IMAGE_HINT_PAGES; off += 4) {
                 uint64_t value;
@@ -1464,10 +1465,10 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
         if (!staged && lo < window.base) {
             size_t prefix = (size_t)(window.base - lo);
             memmove(memory + prefix, memory, window.bytes);
-            if (!p->read(lo, memory, prefix))
+            if (!rl_shadow_read(p, SH_COMPUTE, lo, memory, prefix))
                 break;
         }
-        if (!staged && hi > old_end && !p->read(old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
+        if (!staged && hi > old_end && !rl_shadow_read(p, SH_COMPUTE, old_end, memory + (old_end - lo), (size_t)(hi - old_end)))
             break;
         for (unsigned i = 0; i < 2; ++i)
             if (descriptor[i].hi)
@@ -1504,6 +1505,8 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                     uint64_t at = dst + skip;
                     n = at >= end ? 0 : n > end - at ? (size_t)(end - at) : n;
                 }
+                if (n)
+                    rl_shadow_access(SH_COMPUTE, dst + skip, n, true);
                 const char *reason = n ? p->publish(dst + skip, before + skip, output.bytes + skip, n,
                                                     k->view_abi != 0) : NULL;
                 if (reason)
@@ -1517,7 +1520,7 @@ static bool run_window(const rl_orbis_compute *k, rl_orbis_pm4 *p, const rl_orbi
                     size_t start = i++;
                     while (i < output.size && before[i] != output.bytes[i])
                         ++i;
-                    ok = p->write(dst + start, output.bytes + start, i - start);
+                    ok = rl_shadow_write(p, SH_COMPUTE, dst + start, output.bytes + start, i - start);
                 }
             }
             free(output.bytes);

@@ -16,6 +16,7 @@
  * interpreted or compiled at run time.
  */
 #include "orbis_int.h"
+#include "pm4_shadow.h"
 #include "orbis_companion.h"
 #include "service_import_stops.h"
 #include "equeue.h"
@@ -226,6 +227,12 @@ bool rl_orbis_import_stack_read(const rl_orbis_call *k, void *dst, size_t n)
     return sp && rl_orbis_guest_accessible(sp, n, RL_VM_R) && rl_orbis_read(sp, dst, n);
 }
 
+static bool shadow_copy(rl_shadow_kind kind, uint64_t addr, void *dst, size_t n, bool gpu)
+{
+    rl_shadow_access(kind, addr, n, false);
+    return gpu ? rl_orbis_agc_read(addr, dst, n) : rl_orbis_read(addr, dst, n);
+}
+
 static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char *reason)
 {
     if (p->observe_done)
@@ -241,7 +248,7 @@ static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_disp
     size_t n = 0;
     while (n < (bytes ? bytes : 256)) {
         uint8_t word[4];
-        if (!p->read(pc + n, word, sizeof word))
+        if (!rl_shadow_read(p, SH_SHADER, pc + n, word, sizeof word))
             break;
         for (size_t i = 0; i < sizeof word; i++)
             hash = (hash ^ word[i]) * UINT64_C(1099511628211);
@@ -267,7 +274,7 @@ static bool call_match(uint64_t pc, const uint8_t *code, size_t n)
     uint8_t buf[4096];
     for (size_t off = 0; off < n;) {
         size_t k = n - off < sizeof buf ? n - off : sizeof buf;
-        if (!rl_orbis_agc_read(pc + off, buf, k) || memcmp(buf, code + off, k))
+        if (!shadow_copy(SH_SHADER, pc + off, buf, k, true) || memcmp(buf, code + off, k))
             return false;
         off += k;
     }
@@ -298,7 +305,7 @@ static enum call_status call_record(int dir, FILE *request, uint64_t len, const 
         size_t n = hdr[1] * 4;
         while (available && at < n) {
             size_t k = n - at < sizeof buf ? n - at : sizeof buf;
-            if (n > vm->size - pc || !rl_orbis_agc_read(pc + at, buf, k)) {
+            if (n > vm->size - pc || !shadow_copy(SH_SHADER, pc + at, buf, k, true)) {
                 available = false;
                 break;
             }
@@ -332,7 +339,7 @@ static enum call_status call_record(int dir, FILE *request, uint64_t len, const 
     uint64_t (*rows)[10] = calloc(count, sizeof *rows);
     uint8_t **bodies = calloc(count, sizeof *bodies);
     bool ok = false;
-    if (!code || !rows || !bodies || !rl_orbis_agc_read(pc, code, bytes))
+    if (!code || !rows || !bodies || !shadow_copy(SH_SHADER, pc, code, bytes, true))
         goto done;
     rl_data_sha256_init(&sha);
     rl_data_sha256_add(&sha, code, bytes);
@@ -360,7 +367,7 @@ static enum call_status call_record(int dir, FILE *request, uint64_t len, const 
             goto done;
         uint64_t row[] = { in[0], in[1], target, lo, hi, b.addr, b.size, b.tag, b.perm, in[3] };
         memcpy(rows[j], row, sizeof row);
-        if (copy && (!(bodies[j] = malloc(n)) || !rl_orbis_agc_read(target, bodies[j], n)))
+        if (copy && (!(bodies[j] = malloc(n)) || !shadow_copy(SH_SHADER, target, bodies[j], n, true)))
             goto done;
     }
     for (size_t j = 0; copy && j < count; ++j)
@@ -481,6 +488,7 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
         rl_orbis_stop("orbis-agc", "cannot allocate command processor");
     p->ordered_memory = true;
     p->diagnose_draw = agc_diagnose;
+    p->shadow_draw = true;
     p->graphics_index = g_graphics_index;
     p->read = rl_orbis_agc_read;
     p->write = rl_orbis_agc_write;
@@ -522,6 +530,7 @@ static void *queue_loop(void *arg)
             submit_commands(item.addr, item.count, acb, !item.synchronous);
         if (!acb)
             pthread_mutex_unlock(&g_agc_commands);
+        rl_shadow_stop(SH_QUEUE);
         atomic_fetch_sub(&worker_outstanding, 1);
         pthread_mutex_lock(&g_submit);
         if (submitted) {
@@ -537,6 +546,7 @@ static void *queue_loop(void *arg)
 
 static void queue_push(unsigned id, uint64_t addr, uint32_t count, bool synchronous)
 {
+    rl_shadow_stop(SH_QUEUE);
     agc_queue *q = &queues[id];
     const char *error = NULL;
     if (!g_agc || atomic_load(&queue_cancel))
@@ -571,6 +581,7 @@ static void queue_push(unsigned id, uint64_t addr, uint32_t count, bool synchron
 
 void rl_orbis_queue_shutdown(void)
 {
+    rl_shadow_stop(SH_QUEUE);
     static pthread_mutex_t closing = PTHREAD_MUTEX_INITIALIZER;
     if (!atomic_load(&worker_mode))
         return;
@@ -605,6 +616,8 @@ void rl_orbis_queue_shutdown(void)
 
 uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
 {
+    rl_shadow_start();
+    rl_shadow_stop(SH_ACB);
     const char *name = "sceAgcDriverSubmitAcb";
     switch ((uint32_t)k->a[0]) {
     case 0x20: case 0x30: case 0x40: case 0x50: case 0x57: case 0x58:
@@ -614,7 +627,7 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
     }
     uint8_t descriptor[16];
     if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof descriptor, RL_VM_R) ||
-        !rl_orbis_read(k->a[1], descriptor, sizeof descriptor))
+        !shadow_copy(SH_DESCRIPTOR, k->a[1], descriptor, sizeof descriptor, false))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable ACB descriptor");
     uint32_t words[5];
     uint32_t count = rl_ld32(descriptor, 8);
@@ -633,9 +646,9 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
             rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command span");
     } else if (release) {
         uint32_t packet[8];
-        if (!rl_orbis_agc_read(addr, packet, sizeof packet) || packet[0] != 0xc0064900u)
+        if (!shadow_copy(SH_COMMAND, addr, packet, sizeof packet, true) || packet[0] != 0xc0064900u)
             rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB release packet");
-    } else if (!rl_orbis_agc_read(addr, words, sizeof words)) {
+    } else if (!shadow_copy(SH_COMMAND, addr, words, sizeof words, true)) {
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
     }
     if (!stream && !release && (words[0] != 0xc0033700 || words[1] != 0x00100200))
@@ -654,6 +667,8 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
         return 0;
     }
     uint64_t dst = (uint64_t)words[3] << 32 | words[2];
+    if (dst && !(dst & 3))
+        rl_shadow_access(SH_LABEL, dst, sizeof words[4], true);
     if (!dst || (dst & 3) || !rl_orbis_agc_write(dst, &words[4], sizeof words[4]))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB label destination");
     pthread_mutex_unlock(&g_submit);
@@ -667,10 +682,12 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
  */
 uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
 {
+    rl_shadow_start();
+    rl_shadow_stop(SH_QUEUE);
     uint8_t record[13];
     uint64_t addr;
     uint32_t count;
-    if (!rl_orbis_guest_accessible(k->a[0], sizeof record, RL_VM_R) || !rl_orbis_read(k->a[0], record, sizeof record))
+    if (!rl_orbis_guest_accessible(k->a[0], sizeof record, RL_VM_R) || !shadow_copy(SH_DESCRIPTOR, k->a[0], record, sizeof record, false))
         rl_orbis_stop("orbis-agc", "unreadable DCB descriptor at %#" PRIx64, k->a[0]);
     memcpy(&addr, record, 8);
     memcpy(&count, record + 8, 4);

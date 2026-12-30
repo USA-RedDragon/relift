@@ -18,6 +18,7 @@
  * high, the poll interval and GCR_CNTL.
  */
 #include "pm4.h"
+#include "pm4_shadow.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 
@@ -55,6 +56,7 @@ unsigned rl_orbis_gfx10_release_index(unsigned event, unsigned gcr, unsigned sel
 
 static bool dma_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
+    rl_shadow_stop(SH_DMA);
     if (k->header != 0xc0055000 || k->count != 6 || k->body[0] != 0xe0302000 || k->body[5] != 0x40000044 ||
         !p->ordered_memory || p->mec_begin || !rl_orbis_local_control("sceAgcDcbDmaData"))
         return rl_orbis_pm4_fail(p, k, "opcode 0x50: unverified DMA_DATA form or ordering");
@@ -64,7 +66,7 @@ static bool dma_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (why)
         return rl_orbis_pm4_fail(p, k, "%s", why);
     uint8_t data[68];
-    if (!p->read(src, data, sizeof data) || !p->write(dst, data, sizeof data))
+    if (!rl_shadow_read(p, SH_DMA, src, data, sizeof data) || !rl_shadow_write(p, SH_DMA, dst, data, sizeof data))
         return rl_orbis_pm4_fail(p, k, "DMA_DATA transfer failed");
     return true;
 }
@@ -111,6 +113,7 @@ static bool local_release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
+    rl_shadow_stop(SH_RELEASE);
     if (k->count != RELEASE_MEM_BODY)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with %" PRIu32 " dwords, want %u", k->count, RELEASE_MEM_BODY);
     uint32_t cntl = k->body[1];
@@ -157,7 +160,7 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with data select %u", sel);
     if (n && addr % n)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not %zu-byte aligned", n, addr, n);
-    if (n && !(p->worker ? rl_orbis_pm4_release_label(p, addr, &value, n) : p->write(addr, &value, n)))
+    if (n && !(p->worker ? rl_orbis_pm4_release_label(p, addr, &value, n) : rl_shadow_write(p, SH_LABEL, addr, &value, n)))
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not mapped", n, addr);
     if (interrupt && !p->cb.interrupt(p->cb.user, p, addr, value))
         return rl_orbis_pm4_fail(p, k, "the RELEASE_MEM interrupt failed");
@@ -191,6 +194,7 @@ static bool check_acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 static bool acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
+    rl_shadow_stop(SH_ACQUIRE);
     if (k->count != ACQUIRE_MEM_BODY)
         return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM with %" PRIu32 " dwords, want %u", k->count, ACQUIRE_MEM_BODY);
     if (p->mec_end)
@@ -265,6 +269,7 @@ static bool index_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
  * synchronous walker completes each handler before fetching the next header. */
 static bool pfp_sync_me(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
+    rl_shadow_stop(SH_SYNC);
     if (k->count != 1 || (k->header & 0xFF) || k->body[0])
         return rl_orbis_pm4_fail(p, k, "unsupported PFP_SYNC_ME length, control or payload");
     return true;
@@ -298,7 +303,7 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     uint32_t *pairs = malloc(bytes);
     if (!pairs)
         return rl_orbis_pm4_fail(p, k, "%s cannot allocate register pairs", name);
-    if (!p->read(addr, pairs, bytes)) {
+    if (!rl_shadow_read(p, SH_REGISTER, addr, pairs, bytes)) {
         free(pairs);
         return rl_orbis_pm4_fail(p, k, "%s unreadable register-pair memory", name);
     }
@@ -357,6 +362,7 @@ bool rl_orbis_gfx10_simple_event(uint64_t type)
  * for their Vulkan fences and commit guest writes before returning. */
 static bool event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
+    rl_shadow_stop(SH_EVENT);
     uint32_t word = k->body[0];
     if (k->count == 1 && !(k->header & 0xFF) &&
         (word == 0xE || word == 0x24 || word == 0x2C || word == 0x2E ||
@@ -383,7 +389,7 @@ static bool indirect_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->count != 4 || (k->header & 255) || (k->body[0] & 3) || k->body[1] != 0x280 ||
         k->body[2] != 0x280 || k->body[3] != (indexed ? 0u : 2u))
         return rl_orbis_pm4_fail(p, k, "unsupported indirect draw control or register patch");
-    if (!base || (base & 3) || base > (UINT64_C(1) << 48) - k->body[0] - bytes || !p->read(base + k->body[0], args, bytes))
+    if (!base || (base & 3) || base > (UINT64_C(1) << 48) - k->body[0] - bytes || !rl_shadow_read(p, SH_INDIRECT, base + k->body[0], args, bytes))
         return rl_orbis_pm4_fail(p, k, "indirect draw missing SET_BASE or unreadable arguments");
     if (args[indexed ? 3 : 2] || args[indexed ? 4 : 3])
         return rl_orbis_pm4_fail(p, k, "indirect draw requires zero base vertex and first instance");

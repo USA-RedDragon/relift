@@ -1,4 +1,5 @@
 #include "agc_flip.h"
+#include "pm4_shadow.h"
 #include "equeue.h"
 #include "hle_handlers.h"
 #include "orbis_int.h"
@@ -153,6 +154,24 @@ static bool request_window_close(rl_window *win)
     return true;
 }
 
+static bool video_write(uint64_t addr, const void *src, size_t bytes)
+{
+    rl_shadow_access(SH_VIDEO, addr, bytes, true);
+    return rl_orbis_write(addr, src, bytes);
+}
+
+static bool scanout_read(uint64_t addr, void *dst, size_t bytes)
+{
+    rl_shadow_access(SH_SCANOUT, addr, bytes, false);
+    return rl_orbis_read(addr, dst, bytes);
+}
+
+static bool video_read(uint64_t addr, void *dst, size_t bytes)
+{
+    rl_shadow_access(SH_VIDEO, addr, bytes, false);
+    return rl_orbis_read(addr, dst, bytes);
+}
+
 static void present_buffer(const video_buffer *b, const char *title, rl_window **win)
 {
     const rl_window_backend *backend = rl_window_backend_current();
@@ -161,7 +180,7 @@ static void present_buffer(const video_buffer *b, const char *title, rl_window *
         return;
     }
     uint8_t *tiled = malloc(b->bytes), *rgb = malloc((size_t)b->width * b->height * 3u);
-    if (!tiled || !rgb || !b->addr || !rl_orbis_guest_accessible(b->addr, b->bytes, RL_VM_R) || !rl_orbis_read(b->addr, tiled, b->bytes))
+    if (!tiled || !rgb || !b->addr || !rl_orbis_guest_accessible(b->addr, b->bytes, RL_VM_R) || !scanout_read(b->addr, tiled, b->bytes))
         rl_orbis_stop("orbis-videoout", "scanout: cannot read registered buffer");
     for (uint32_t y = 0; y < b->height; ++y) {
         for (uint32_t x = 0; x < b->width; ++x) {
@@ -439,7 +458,7 @@ uint64_t h_sceVideoOutSubmitChangeBufferAttribute2(rl_orbis_call *k)
         } else if (fresh && set == 0) {
             uint8_t option[64], zero[64] = {0};
             if (rl_orbis_guest_accessible(k->a[3], sizeof option, RL_VM_R) &&
-                rl_orbis_read(k->a[3], option, sizeof option) && !memcmp(option, zero, sizeof option))
+                video_read(k->a[3], option, sizeof option) && !memcmp(option, zero, sizeof option))
                 return UINT32_C(0x8029001a);
         }
     }
@@ -458,7 +477,7 @@ uint64_t h_sceVideoOutSetBufferAttribute2(rl_orbis_call *k)
     set64(a + 32, k->a[1]);
     set64(a + 40, stack[1]);
     set32(a + 48, (uint32_t)stack[0]);
-    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof a, RL_VM_W) || !rl_orbis_write(k->a[0], a, sizeof a))
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], sizeof a, RL_VM_W) || !video_write(k->a[0], a, sizeof a))
         rl_orbis_stop("orbis-videoout", "sceVideoOutSetBufferAttribute2: invalid output address");
     return 0;
 }
@@ -486,8 +505,8 @@ uint64_t h_sceVideoOutRegisterBuffers(rl_orbis_call *k)
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unsupported buffer range");
     uint8_t a[40], addresses[8 * MAX_BUFFERS];
     size_t size = count * 8u;
-    if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], sizeof a, RL_VM_R) || !rl_orbis_read(k->a[4], a, sizeof a) ||
-        !k->a[2] || !rl_orbis_guest_accessible(k->a[2], size, RL_VM_R) || !rl_orbis_read(k->a[2], addresses, size))
+    if (!k->a[4] || !rl_orbis_guest_accessible(k->a[4], sizeof a, RL_VM_R) || !video_read(k->a[4], a, sizeof a) ||
+        !k->a[2] || !rl_orbis_guest_accessible(k->a[2], size, RL_VM_R) || !video_read(k->a[2], addresses, size))
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers: unreadable attribute or addresses");
     uint32_t width = get32(a + 12), height = get32(a + 16), pitch = get32(a + 20);
     if (get32(a) != 0x80000000u || get32(a + 4) != 1 || get32(a + 8) || get32(a + 24) ||
@@ -561,8 +580,8 @@ uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unsupported set, buffer range, category or option");
     uint8_t a[ATTR_BYTES], d[DESC_BYTES * MAX_BUFFERS];
     size_t size = (size_t)count * DESC_BYTES;
-    if (!k->a[5] || !rl_orbis_guest_accessible(k->a[5], sizeof a, RL_VM_R) || !rl_orbis_read(k->a[5], a, sizeof a) ||
-        !k->a[3] || !rl_orbis_guest_accessible(k->a[3], size, RL_VM_R) || !rl_orbis_read(k->a[3], d, size))
+    if (!k->a[5] || !rl_orbis_guest_accessible(k->a[5], sizeof a, RL_VM_R) || !video_read(k->a[5], a, sizeof a) ||
+        !k->a[3] || !rl_orbis_guest_accessible(k->a[3], size, RL_VM_R) || !video_read(k->a[3], d, size))
         rl_orbis_stop("orbis-videoout", "sceVideoOutRegisterBuffers2: unreadable attribute or descriptors");
     uint32_t tiling = get32(a + 4), width = get32(a + 12), height = get32(a + 16);
     uint64_t format = get64(a + 32);
@@ -593,6 +612,7 @@ uint64_t h_sceVideoOutRegisterBuffers2(rl_orbis_call *k)
 
 static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, bool command)
 {
+    rl_shadow_stop(SH_FLIP);
     pthread_mutex_lock(&port_lock);
     uint64_t generation = port.generation;
     if (!active_handle(handle) || index >= MAX_BUFFERS || !port.buffers[index].addr) {
@@ -646,6 +666,7 @@ static bool buffer_busy(uint32_t index)
 
 const char *rl_orbis_videoout_wait_buffer(uint32_t index)
 {
+    rl_shadow_stop(SH_WAIT);
     pthread_mutex_lock(&port_lock);
     const uint64_t generation = port.generation;
     const char *failure = NULL;
@@ -737,7 +758,7 @@ uint64_t h_sceVideoOutGetOutputStatus(rl_orbis_call *k)
     if (registered)
         rl_orbis_stop_import_args(k->a, "orbis-videoout", "sceVideoOutGetOutputStatus",
                                   "status after buffer registration is not implemented");
-    return rl_orbis_write(k->a[1], status, sizeof status) ? 0 : 0x80290002u;
+    return video_write(k->a[1], status, sizeof status) ? 0 : 0x80290002u;
 }
 
 uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)
@@ -753,7 +774,7 @@ uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)
     set32(status + 52, port.flip_count);
     set32(status + 56, port.current_index);
     pthread_mutex_unlock(&port_lock);
-    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof status, RL_VM_W) || !rl_orbis_write(k->a[1], status, sizeof status))
+    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof status, RL_VM_W) || !video_write(k->a[1], status, sizeof status))
         return 0x80290002u;
     return 0;
 }
@@ -832,7 +853,7 @@ static uint16_t get16(const uint8_t *p)
 
 static void read_event(uint64_t addr, uint8_t event[EVENT_BYTES], const char *name)
 {
-    if (!addr || !rl_orbis_guest_accessible(addr, EVENT_BYTES, RL_VM_R) || !rl_orbis_read(addr, event, EVENT_BYTES))
+    if (!addr || !rl_orbis_guest_accessible(addr, EVENT_BYTES, RL_VM_R) || !video_read(addr, event, EVENT_BYTES))
         rl_orbis_stop("orbis-videoout", "%s: unreadable event record", name);
 }
 
@@ -869,7 +890,7 @@ uint64_t h_sceVideoOutGetEventData(rl_orbis_call *k)
         data |= UINT64_C(0xffff000000000000);
     uint8_t out[8];
     set64(out, data);
-    if (!rl_orbis_guest_accessible(k->a[1], sizeof out, RL_VM_W) || !rl_orbis_write(k->a[1], out, sizeof out))
+    if (!rl_orbis_guest_accessible(k->a[1], sizeof out, RL_VM_W) || !video_write(k->a[1], out, sizeof out))
         rl_orbis_stop("orbis-videoout", "sceVideoOutGetEventData: unwritable result");
     return 0;
 }

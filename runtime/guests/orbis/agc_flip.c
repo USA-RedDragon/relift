@@ -1,4 +1,5 @@
 #include "agc_flip.h"
+#include "pm4_shadow.h"
 #include <string.h>
 
 #define PRIMARY_LABEL_LO ((uint32_t)RL_ORBIS_PRIMARY_LABEL)
@@ -19,8 +20,9 @@ bool rl_orbis_agc_wait_words(uint64_t index, uint32_t words[16])
 
 bool rl_orbis_agc_first_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end)
 {
+    rl_shadow_stop(SH_WAIT);
     uint32_t actual[16], expected[16];
-    if (end - k->addr < RL_ORBIS_AGC_WAIT_DWORDS * 4u || !p->read(k->addr, actual, sizeof actual))
+    if (end - k->addr < RL_ORBIS_AGC_WAIT_DWORDS * 4u || !rl_shadow_read(p, SH_COMMAND, k->addr, actual, sizeof actual))
         return rl_orbis_pm4_fail(p, k, "truncated AGC wait reservation");
     uint32_t index = actual[2] & 0xff;
     if (!rl_orbis_agc_wait_words(index, expected) || memcmp(actual, expected, sizeof actual))
@@ -48,8 +50,9 @@ bool rl_orbis_agc_flip_starts(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
 
 bool rl_orbis_agc_flip_decode(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end)
 {
+    rl_shadow_stop(SH_FLIP);
     uint32_t w[19];
-    if (end - k->addr < RL_ORBIS_AGC_FLIP_DWORDS * 4u || !p->read(k->addr, w, sizeof w))
+    if (end - k->addr < RL_ORBIS_AGC_FLIP_DWORDS * 4u || !rl_shadow_read(p, SH_COMMAND, k->addr, w, sizeof w))
         return rl_orbis_pm4_fail(p, k, "truncated AGC flip reservation");
     uint32_t slot = w[2] - UINT32_C(0xc7010101);
     if ((slot & 7) || slot >= 16 * 8u || w[3])

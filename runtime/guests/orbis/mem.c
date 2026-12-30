@@ -12,6 +12,7 @@
  * free space, so the allocator needs no table of its own.
  */
 #include "orbis_int.h"
+#include "pm4_shadow.h"
 #include "fault_exit.h"
 #include <relift/finish.h>
 
@@ -202,6 +203,7 @@ static void wait_for_pin(void)
 
 static void wait_for_address(uint64_t addr, uint64_t size)
 {
+    rl_shadow_stop(SH_MAP);
     if (pin_overlaps(g_pin.addr, addr, size))
         wait_for_pin();
 }
@@ -585,6 +587,7 @@ uint64_t rl_orbis_alloc(uint64_t len, uint64_t align, uint64_t lo, uint64_t hi, 
     if (len == 0)
         return 0;
     pthread_mutex_lock(&g_lock);
+    rl_shadow_stop(SH_MAP);
     uint64_t a = find_gap(lo, hi, len, align);
     if (a && rl_vm_set(&g_vm, a, len, perm_of(prot), tag, RL_VM_FRESH) != 0)
         a = 0;
@@ -785,6 +788,8 @@ int rl_orbis_mmap(uint64_t addr, uint64_t len, int prot, int flags, int fd, int6
     pthread_mutex_lock(&g_lock);
     if (flags & RL_ORBIS_MAP_FIXED)
         wait_for_address(addr, size);
+    else
+        rl_shadow_stop(SH_MAP);
     uint64_t a = 0;
     int rc = 0;
     if (flags & RL_ORBIS_MAP_FIXED) {
@@ -1225,6 +1230,7 @@ static int direct_allocate(uint64_t lo, uint64_t hi, uint64_t size, uint64_t ali
     if (!user_access(out, sizeof(uint64_t), RL_VM_W))
         return RL_ORBIS_EFAULT;
     pthread_mutex_lock(&g_lock);
+    rl_shadow_stop(amm_owned ? SH_AMM : SH_MAP);
     if (amm_owned)
         wait_for_pin();
     if (g_direct_limit && hi > g_direct_limit)
@@ -1296,6 +1302,7 @@ static int map_direct(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags
     if (!user_access(out, sizeof addr, RL_VM_RW) || !rl_orbis_read(out, &addr, sizeof addr))
         return RL_ORBIS_EFAULT;
     pthread_mutex_lock(&g_lock);
+    rl_shadow_stop(SH_ATTACH);
     if (pin_overlaps(g_pin.physical, offset, size) ||
         ((flags & RL_ORBIS_MAP_FIXED) && pin_overlaps(g_pin.addr, addr, size))) {
         wait_for_pin();
@@ -1538,6 +1545,7 @@ bool rl_orbis_prt_transaction(const rl_prt_op *ops, unsigned count, const rl_prt
         !g_ps5_space || g_vm.size != RL_AMM_END)
         return false;
     pthread_mutex_lock(&g_lock);
+    rl_shadow_stop(SH_AMM);
     wait_for_pin();
     const uint64_t saved = g_direct_view_id;
     uint64_t originals[RL_PRT_MAX + 2];
@@ -1757,10 +1765,48 @@ static rl_orbis_direct_result pin_locked(uint64_t addr, uint64_t size, rl_orbis_
     }
     if (next != addr + size)
         return RL_DIRECT_INCONSISTENT;
+    if (!token)
+        return RL_DIRECT_OK;
     const direct_alloc *a = direct_view_at(addr)->alloc;
     g_pin = (direct_pin){ ++g_pin_serial, addr, size, a->offset + runs[0].offset };
     *token = g_pin.token;
     return RL_DIRECT_OK;
+}
+
+void rl_shadow_load(const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, unsigned colors)
+{
+    uint64_t addr = d->color[0].image.address;
+    pthread_mutex_lock(&g_lock);
+    const direct_view *v = direct_view_at(addr);
+    rl_shadow_match(p, d, colors, v ? v->alloc->lifetime : 0, v ? v->offset + (addr - v->addr) : 0);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void rl_shadow_snapshot(const rl_orbis_pm4 *p, const rl_orbis_color *c, uint64_t bytes)
+{
+    enum { LIMIT = 1024 };
+    static const rl_shadow_kind reasons[] = {
+        [RL_DIRECT_OK] = SH_OPEN, [RL_DIRECT_RANGE] = SH_RANGE, [RL_DIRECT_NOT_DIRECT] = SH_NOT_DIRECT,
+        [RL_DIRECT_AMM] = SH_AMM_OWNED, [RL_DIRECT_NO_ID] = SH_NO_ID, [RL_DIRECT_INCONSISTENT] = SH_INCONSISTENT,
+        [RL_DIRECT_CAPACITY] = SH_CAPACITY, [RL_DIRECT_NO_MEMORY] = SH_NO_MEMORY, [RL_DIRECT_BUSY] = SH_BUSY,
+        [RL_DIRECT_CPU] = SH_CPU, [RL_DIRECT_RIGHTS] = SH_RIGHTS, [RL_DIRECT_ALIAS] = SH_ALIAS,
+        [RL_DIRECT_FRAGMENTED] = SH_FRAGMENTED, [RL_DIRECT_OBSERVER] = SH_OBSERVER
+    };
+    backing_interval *ranges = malloc(LIMIT * sizeof *ranges);
+    rl_orbis_direct_run *runs = malloc(LIMIT * sizeof *runs);
+    uint64_t addr = c->image.address;
+    size_t n = 0;
+    pthread_mutex_lock(&g_lock);
+    rl_orbis_direct_result result = !runs || !ranges ? RL_DIRECT_NO_MEMORY :
+        g_pin.token || g_pin_waiters ? RL_DIRECT_BUSY : direct_identity_locked(addr, bytes, ranges, runs, LIMIT, &n);
+    if (result == RL_DIRECT_OK)
+        result = pin_locked(addr, bytes, runs, n, NULL);
+    bool ok = result == RL_DIRECT_OK;
+    rl_shadow_admit(p, c, bytes, (unsigned)result < sizeof reasons / sizeof *reasons ? reasons[result] : SH_UNKNOWN,
+                    ok ? runs[0].lifetime : 0, ok ? runs[0].offset : 0);
+    pthread_mutex_unlock(&g_lock);
+    free(runs);
+    free(ranges);
 }
 
 static rl_orbis_direct_result direct_snapshot(uint64_t addr, uint64_t size, rl_orbis_direct_run *runs,
@@ -1827,6 +1873,7 @@ bool rl_orbis_direct_unpin(uint64_t token)
 int rl_orbis_direct_release(uint64_t offset, uint64_t size)
 {
     pthread_mutex_lock(&g_lock);
+    rl_shadow_stop(SH_FREE);
     if (pin_overlaps(g_pin.physical, offset, size))
         wait_for_pin();
     direct_alloc **p = &g_direct_allocs;
@@ -1857,6 +1904,7 @@ void rl_orbis_direct_reset(void)
     if (g_vm.size == RL_AMM_END)
         rl_orbis_prt_reset();
     pthread_mutex_lock(&g_lock);
+    rl_shadow_stop(SH_RESET);
     wait_for_pin();
     while (g_direct_views) {
         bool found = false;
@@ -1944,6 +1992,7 @@ int rl_orbis_reserve_range(uint64_t out, uint64_t len, bool fixed, bool no_overw
             rc = RL_ORBIS_ENOMEM;
     }
     if (!rc) {
+        rl_shadow_stop(SH_MAP);
         uint64_t id = g_reservation_id + 1;
         if (id > (UINT64_MAX >> FLEX_TAG_SHIFT) || rl_vm_set(&g_vm, addr, len, RL_VM_NONE, (id << FLEX_TAG_SHIFT) | RESERVATION_TAG, RL_VM_KEEP)) {
             rc = RL_ORBIS_ENOMEM;
@@ -2012,6 +2061,7 @@ int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, boo
     flex_name *entry = !rc && name ? calloc(1, sizeof *entry) : NULL;
     if (!rc && ((name && !entry) || g_flex_id == ((UINT64_C(1) << (FLEX_PROT_SHIFT - FLEX_TAG_SHIFT)) - 1)))
         rc = RL_ORBIS_ENOMEM;
+    rl_shadow_stop(SH_MAP);
     uint64_t tag = ((g_flex_id + 1) << FLEX_TAG_SHIFT) | FLEX_TAG;
     if (!rc && rl_vm_set(&g_vm, addr, len, perm_of(prot), flex_tag(tag, prot), content) != 0)
         rc = RL_ORBIS_ENOMEM;
@@ -2243,6 +2293,7 @@ int rl_orbis_prt_gpu(uint64_t addr, size_t size, void *dst, const void *src)
 
 bool rl_orbis_queue_label(uint64_t addr, void *dst, const void *src, size_t n)
 {
+    rl_shadow_access(SH_LABEL, addr, n, src != NULL);
     if (!!dst == !!src || (n != 4 && n != 8) || (addr & (n - 1)) || !addr || addr > UINT64_MAX - n)
         return false;
     pthread_mutex_lock(&g_lock);
@@ -2343,6 +2394,7 @@ bool rl_orbis_compute_view_readable_locked(uint64_t addr, size_t n)
 
 bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n)
 {
+    rl_shadow_access(SH_BACKSTOP, addr, n, false);
     return gpu_span_locked(addr, n, RL_VM_R, dst, NULL);
 }
 
@@ -2353,6 +2405,7 @@ bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n)
 
 bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n)
 {
+    rl_shadow_access(SH_BACKSTOP, addr, n, true);
     return gpu_span_locked(addr, n, RL_VM_W, NULL, NULL) && gpu_span_locked(addr, n, RL_VM_W, NULL, src);
 }
 
@@ -2513,6 +2566,7 @@ static const char *publish_delta(uint64_t addr, const uint8_t *before, const uin
 {
     if (!locked)
         pthread_mutex_lock(&g_lock);
+    rl_shadow_access(SH_BACKSTOP, addr, n, true);
     const char *reason = NULL;
     if (addr > g_vm.size || n > g_vm.size - addr)
         reason = "vm-delta-outside-space";

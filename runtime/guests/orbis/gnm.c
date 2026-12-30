@@ -3,6 +3,7 @@
  * gives byte addresses; register numbers below are dword offsets.
  */
 #include "compute.h"
+#include "pm4_shadow.h"
 #include "draw.h"
 #include "orbis_int.h"
 #include "vkdev.h"
@@ -352,6 +353,7 @@ static bool registers(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 uint64_t rl_orbis_gnm_submit(const rl_orbis_program *program, rl_orbis_call *k)
 {
+    rl_shadow_stop(SH_UNKNOWN);
     uint64_t base;
     uint32_t bytes;
     if (!program || (uint32_t)k->a[0] != 1 || k->a[3] || k->a[4])
