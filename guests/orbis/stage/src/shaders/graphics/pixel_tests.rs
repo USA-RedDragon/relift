@@ -481,6 +481,82 @@ fn discard_loop_words() -> Vec<u32> {
     ]
 }
 
+fn guarded_loop_words() -> Vec<u32> {
+    let mut words = discard_loop_words();
+    words[4] = 0xbe88_03c2;
+    words[18] = 0x0404_0404;
+    words.insert(5, words[8]);
+    words.splice(0..1, DISCARD_GUARDED_LOADS[..10].iter().copied());
+    words
+}
+
+#[test]
+fn pixel_discard_loop_snapshot() {
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 3, 0xc0000, 0, 0x8000]);
+    let mut words = guarded_loop_words();
+    let rows = build(&words).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384 | 8192);
+    assert!(spv.contains(&0x0004_00f6));
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 2);
+    let mut c = String::new();
+    plan.emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 3, 1, 1, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 3, 1, 1, false }"));
+    for (at, bad) in [(1, 0xbf060202), (2, 0xbf880007), (7, 0xbf8cc17f)] {
+        let old = std::mem::replace(&mut words[at], bad);
+        assert!(build(&words).is_err());
+        words[at] = old;
+    }
+}
+
+fn invariant_loop_words() -> Vec<u32> {
+    let mut words = discard_loop_words();
+    words[14] = 0xbf82_fff4;
+    words.splice(6..6, [0xf400_0300, 0xfa00_0000, 0xbf8c_c07f]);
+    words[13] = 0x060a_0a0c;
+    words[21] = 0x0404_0404;
+    words
+}
+
+#[test]
+fn pixel_discard_loop_invariant_address() {
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 3, 0xc0000, 0, 0x8000]);
+    let mut words = invariant_loop_words();
+    let rows = build(&words).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 1);
+    assert!(spv.contains(&0x0004_00f6));
+    for (at, bad) in [
+        (6, 0xf400_0000),
+        (6, 0xf400_0280),
+        (7, 0x1000_0000),
+        (8, 0xbf8c_c17f),
+    ] {
+        let old = std::mem::replace(&mut words[at], bad);
+        assert!(build(&words).is_err());
+        words[at] = old;
+    }
+    let mut skipped = discard_loop_words();
+    skipped[9] = 0xbf88_0008;
+    skipped[14] = 0xbf82_fff4;
+    skipped.splice(10..10, [0xf400_0300, 0xfa00_0000, 0xbf8c_c07f]);
+    assert!(
+        build(&skipped)
+            .err()
+            .unwrap()
+            .contains("conditional scalar read")
+    );
+    words[7] = 0x1000_0000;
+    assert!(
+        build(&words)
+            .err()
+            .unwrap()
+            .contains("scalar index not invariant")
+    );
+}
+
 fn scalar_gate_words() -> Vec<u32> {
     let mut words = discard_loop_words();
     words[6..9].copy_from_slice(&[0xbf0a_0608, 0x3606_0cfd, 0x7daa_0680]);

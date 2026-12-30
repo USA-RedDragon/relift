@@ -15,6 +15,7 @@ impl Retirement {
         body: &[Inst],
         layout: &Layout<'_>,
         options: &Options,
+        snapshot: bool,
     ) -> Res<Option<Self>> {
         let Some(latch) = body.iter().position(|i| i.name() == "S_BRANCH") else {
             return Ok(None);
@@ -59,7 +60,12 @@ impl Retirement {
             || restore.field("SDST") != Some(EXEC_LO)
             || restore.field("SSRC0") != Some(saved)
             || !matches!(suffix, [test] if test.name() == "S_CBRANCH_EXECZ")
-            || body[..head].iter().any(|i| is_branch(i.name()))
+            || body[..head].iter().enumerate().any(|(k, i)| {
+                is_branch(i.name())
+                    && !(snapshot
+                        && matches!(i.name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+                        && layout.target(k).is_some_and(|end| k < end && end < head))
+            })
         {
             return stop("discard loop saved coverage lifetime");
         }
@@ -78,6 +84,8 @@ impl Retirement {
         for k in head..latch - 1 {
             let i = &p[k];
             let ok = match i.name() {
+                _ if snapshot && k < exit && i.encoding().name == "ENC_SMEM" => true,
+                "S_WAITCNT" if snapshot && k < exit => i.raw[0] & 0x3f00 == 0,
                 "V_CMPX_LT_U32" | "V_CMPX_LT_F32" => k < exit,
                 "S_CMP_LT_U32" => k < exit && i.encoding().name == "ENC_SOPC",
                 "V_AND_B32" => k < exit && i.encoding().name == "ENC_VOP2",
@@ -107,7 +115,7 @@ impl Retirement {
         }))
     }
 
-    pub fn emit(self, t: &mut Tx, body: &[Inst]) -> Res<()> {
+    pub fn emit(self, t: &mut Tx, body: &[Inst], shadow: &mut Option<(u32, u32)>) -> Res<()> {
         let [header, test, run, cont, merge] = [(); 5].map(|_| t.m.id());
         t.m.emit_void(op::BRANCH, &[header]);
         t.m.emit_void(op::LABEL, &[header]);
@@ -115,7 +123,13 @@ impl Retirement {
         t.m.emit_void(op::BRANCH, &[test]);
         t.m.emit_void(op::LABEL, &[test]);
         for i in &body[self.head..self.exit] {
-            t.inst(i)?;
+            if i.encoding().name == "ENC_SMEM"
+                && let Some((binding, offset)) = shadow.as_mut()
+            {
+                t.pixel_snapshot_load(i, *binding, offset)?;
+            } else {
+                t.inst(i)?;
+            }
         }
         let done = t.branch_cond(&body[self.exit])?;
         t.m.emit_void(op::BRANCH_CONDITIONAL, &[done, merge, run]);
@@ -129,4 +143,50 @@ impl Retirement {
         t.m.emit_void(op::LABEL, &[merge]);
         Ok(())
     }
+}
+
+pub(super) fn snapshot_addresses(p: &[Inst], layout: &Layout<'_>, wide: bool) -> Res<()> {
+    let mut edges = (0..p.len()).filter_map(|k| {
+        let head = layout.target(k)?;
+        (head <= k).then_some((head, k))
+    });
+    let Some((head, latch)) = edges.next() else {
+        return Ok(());
+    };
+    if edges.next().is_some() {
+        return stop("snapshot needs one loop");
+    }
+    let body = &p[head..=latch];
+    let wave = if wide {
+        WaveSize::Wave64
+    } else {
+        WaveSize::Wave32
+    };
+    let writes = body
+        .iter()
+        .fold(0u128, |set, i| set | crate::cfg::scalar_writes(i, wave));
+    let mut conditional = false;
+    for i in body {
+        conditional |= is_branch(i.name());
+        if i.encoding().name != "ENC_SMEM" {
+            continue;
+        }
+        let base = (i.raw[0] & 63) * 2;
+        let span = if i.name().starts_with("S_BUFFER_") {
+            4
+        } else {
+            2
+        };
+        if base + span > 106 || writes & (((1u128 << span) - 1) << base) != 0 {
+            return stop("discard loop scalar root not invariant");
+        }
+        let index = i.raw[1] >> 25;
+        if index != 125 && writes & (1 << index) != 0 {
+            return stop("discard loop scalar index not invariant");
+        }
+        if conditional {
+            return stop("discard loop conditional scalar read");
+        }
+    }
+    Ok(())
 }

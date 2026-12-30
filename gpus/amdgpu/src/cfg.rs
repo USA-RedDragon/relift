@@ -9,6 +9,10 @@ pub mod progress;
 pub mod vertex_tables;
 pub use definitions::{Definition, Definitions, Slot, WaveSize};
 
+pub(crate) fn scalar_writes(i: &Inst, wave: WaveSize) -> u128 {
+    definitions::scalar_effects(i, wave).0
+}
+
 pub(crate) fn vmem_wait_count(i: &Inst) -> Option<usize> {
     let word = i.raw[0];
     (i.name() == "S_WAITCNT" && word & 0x80 == 0)

@@ -147,11 +147,12 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     };
     let scalar = |i: &Inst| i.encoding().name == "ENC_SMEM";
     let image = |i: &Inst| i.encoding().name.contains("MIMG");
+    let layout = Layout::new(p)
+        .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot layout".into()))?;
+    retirement::snapshot_addresses(p, &layout, wide)?;
     if !p[branch + 1..].iter().any(|i| scalar(i) || image(i)) {
         return Ok(None);
     }
-    let layout = Layout::new(p)
-        .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot layout".into()))?;
     let null = null_tail(p)
         .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot coverage tail".into()))?;
     let exit = p[..null]
@@ -185,6 +186,15 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         let Some(join) = layout.target(k).filter(|&j| j > k) else {
             return stop("snapshot guard needs forward join");
         };
+        if i.name() == "S_CBRANCH_EXECZ"
+            && joins.is_empty()
+            && join < exit
+            && p[join - 1].name() == "S_BRANCH"
+            && layout.target(join - 1).is_some_and(|head| head < k)
+            && !p[k + 1..].iter().any(|op| scalar(op) || image(op))
+        {
+            return Ok(Some(DiscardSnapshotGuard { exit: k, bypasses }));
+        }
         if join == null && matches!(i.name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0") {
             if !joins.is_empty() {
                 return stop("snapshot conditional coverage exit");
@@ -640,7 +650,7 @@ impl<'a> Plan<'a> {
             .ok_or_else(|| LowerError::Unsupported("pixel discard: layout".into()))?;
         let mut plan = Self {
             shadow_words: 0,
-            retirement: retirement::Retirement::prove(p, body, &layout, options)?,
+            retirement: retirement::Retirement::prove(p, body, &layout, options, snapshot)?,
             body,
             exports,
             layout,
@@ -851,9 +861,24 @@ impl<'a> Plan<'a> {
                     *reg &= prior;
                 }
             }
+            let mut record_load = || {
+                let (d, n) = Tx::pixel_snapshot_span(i)?;
+                if d + n > 106
+                    || clobbers_live(coverage, d, pair, n)
+                    || snapshot_words + n > MAX_SNAPSHOT_WORDS
+                {
+                    return unsupported(i, "pixel discard snapshot scalar destination");
+                }
+                snapshot_words += n;
+                pending_scalar |= ((1u128 << n) - 1) << d;
+                Ok(())
+            };
             if let Some(r) = self.retirement.filter(|r| (r.head..=r.latch).contains(&k)) {
                 if whole || coverage & (1 << r.saved) == 0 || regions.len() != 1 {
                     return stop("discard loop coverage");
+                }
+                if i.encoding().name == "ENC_SMEM" {
+                    record_load()?;
                 }
                 if i.name().starts_with("V_") {
                     if i.field("VDST").is_some_and(|v| !defined[v as usize]) {
@@ -1033,17 +1058,7 @@ impl<'a> Plan<'a> {
                     };
                     regions.push((join, defined));
                 }
-                _ if snapshot && scatter == "ENC_SMEM" => {
-                    let (d, n) = Tx::pixel_snapshot_span(i)?;
-                    if d + n > 106
-                        || clobbers_live(coverage, d, pair, n)
-                        || snapshot_words + n > MAX_SNAPSHOT_WORDS
-                    {
-                        return unsupported(i, "pixel discard snapshot scalar destination");
-                    }
-                    snapshot_words += n;
-                    pending_scalar |= ((1u128 << n) - 1) << d;
-                }
+                _ if snapshot && scatter == "ENC_SMEM" => record_load()?,
                 "IMAGE_LOAD" => {
                     let Some([x, y]) = load_2d_coordinates(i) else {
                         return unsupported(i, "pixel discard IMAGE_LOAD controls");
@@ -1325,7 +1340,7 @@ impl<'a> Plan<'a> {
         let mut k = start;
         while k < end {
             if let Some(r) = self.retirement.filter(|r| r.head == k) {
-                r.emit(t, self.body)?;
+                r.emit(t, self.body, shadow)?;
                 k = r.latch + 1;
                 continue;
             }

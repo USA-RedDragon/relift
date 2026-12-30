@@ -889,6 +889,7 @@ impl Catalog {
                 || program
                     .iter()
                     .any(|i| i.name() == "EXP" && i.field("TGT") == Some(9)));
+        let mut loop_snapshot = None;
         if discard_loop {
             use relift_gpu_amdgpu::cfg::{Graph, WaveSize, progress};
             if !relift_gpu_amdgpu::lower::pixel_discard_candidate(&program) {
@@ -903,7 +904,11 @@ impl Catalog {
                 .map_err(|_| "pixel discard loop graph")?;
             progress::prove(&graph, wave).map_err(|_| "pixel discard loop progress unproved")?;
             if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
-                return Err("pixel discard loop needs guarded scalar snapshot".into());
+                loop_snapshot = Some(snapshot::prove_discard(
+                    &program,
+                    users,
+                    wave == WaveSize::Wave64,
+                )?);
             }
             if inputs != 0
                 || ctx.get(&0x1b3) != Some(&0)
@@ -1381,7 +1386,10 @@ impl Catalog {
             };
             let (mode, requirements, spv, plan) = if snapshot {
                 let program = quad_sampler::fold(&program, inputs, options.wave64)?;
-                let mut plan = snapshot::prove_discard(&program, users, options.wave64)?;
+                let mut plan = match loop_snapshot {
+                    Some(plan) => plan,
+                    None => snapshot::prove_discard(&program, users, options.wave64)?,
+                };
                 let mut channels = [0; 4];
                 let input = if center_snapshot {
                     let mut flags = 256 | (declared << 19);
