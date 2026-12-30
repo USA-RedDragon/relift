@@ -127,3 +127,64 @@ fn image_region_nested_diamond_and_uniform_ballot() {
         assert!(region(&[0x7e040302, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000]).is_err());
     }
 }
+
+#[test]
+fn sampled_descriptor_join_preserves_both_versions() {
+    let mut arm = [
+        0xbf068002, 0xbf840004, 0xf40c0200, 0xfa000040, 0xbf8cc07f, 0xbf820003, 0xf40c0200,
+        0xfa000060, 0xbf8cc07f, 0xf0800f09, 0x00820402, 0xbf8c0000,
+    ];
+    let c = region(&arm).expect("waited image chosen at the join");
+    let key = c.entries.first_key_value().unwrap().0;
+    assert_eq!(c.pixel_snapshots[key].samples, [[0, 8], [12, 8], [20, 8]]);
+    arm[8] = 0xbf8cc17f;
+    assert!(region(&arm).is_err());
+    arm[8] = 0xbf8cc07f;
+    arm[5] = 0xbf820004;
+    assert!(region(&arm).is_err());
+}
+
+fn guarded_diamond() -> Vec<u32> {
+    let arm = |offset| [0xf40c0200, offset, 0xbf8cc07f, 0xf0800f09, 0x00820402, 0xbf8c0000];
+    [
+        &GUARDED[..15],
+        &[0xbf068002, 0xbf84000b, 0xbf068102, 0xbf850008, 0xbf068002, 0xbf840006],
+        &arm(0xfa000040),
+        &[0xbf820006],
+        &arm(0xfa000060),
+        &GUARDED[24..],
+    ]
+    .concat()
+}
+
+#[test]
+fn sampled_draw_paths_choose_guarded_descriptors() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 3, 0xc0000, 0, 1]);
+    let code = guarded_diamond();
+    let c = launch(&code).expect("draw path selects three-deep image");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    let plan = &c.pixel_snapshots[key];
+    assert_eq!(plan.samples, [[0, 8], [12, 8], [20, 8]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert_eq!(text.matches(".path_count = 3").count(), 2);
+    assert_eq!(text.matches(".path_count = 1").count(), 1);
+    for binding in 3..=5 {
+        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == binding));
+    }
+    if let Some(dir) = std::env::var_os("RELIFT_GUARD_SPV") {
+        let dir = std::path::Path::new(&dir);
+        let bytes = spv.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        relift_cache::write_if_changed(&dir.join("guard.spv"), &bytes).unwrap();
+        relift_cache::write_if_changed(&dir.join("guard.inc"), text.as_bytes()).unwrap();
+    }
+    for (site, word) in [(16, 0xbf86000b), (23, 0xbf8cc17f), (30, 0xbf8cc17f), (27, 0xbf820004)] {
+        let mut bad = code.clone();
+        bad[site] = word;
+        assert!(launch(&bad).is_err(), "site {site}");
+    }
+    let mut unknown = code;
+    unknown[28] = 0xf4080200;
+    assert!(launch(&unknown).is_err());
+}

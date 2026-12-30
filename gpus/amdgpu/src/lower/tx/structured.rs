@@ -101,9 +101,9 @@ pub fn lower_pixel_frozen(
     lower(words, options, Route::Frozen(loads))
 }
 
-/// The caller proves the ordered scalar recipes and binds each pair of
-/// frozen word offsets to consecutive combined samplers in unconditional
-/// sample order. Guarded sites reuse an earlier proved matching binding.
+/// The caller proves the ordered scalar recipes and the draw path of every
+/// arm-local binding. In sample order, allocate a slot unless a guarded
+/// sample reuses an earlier unconditional pair of frozen word offsets.
 pub fn lower_pixel_images(
     words: &[u32],
     options: &Options,

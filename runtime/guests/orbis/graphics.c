@@ -414,6 +414,7 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
     if (a->formatted_fetch != b->formatted_fetch || a->tables != b->tables)
         issue(pair, "formatted_fetch/tables");
     if (a->pixel_load_count != b->pixel_load_count || a->pixel_loads != b->pixel_loads ||
+        a->pixel_paths != b->pixel_paths || a->pixel_path_count != b->pixel_path_count ||
         a->pixel_predicates != b->pixel_predicates || a->pixel_predicate_count != b->pixel_predicate_count ||
         a->pixel_eval != b->pixel_eval)
         issue(pair, "pixel_loads");

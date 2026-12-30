@@ -310,9 +310,19 @@ typedef struct rl_orbis_descriptor_path {
 enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024,
        RL_ORBIS_STRUCTURED_IMAGES = RL_ORBIS_SNAPSHOT_IMAGES, RL_ORBIS_STRUCTURED_WORDS = 1536 };
 
+typedef struct rl_orbis_draw_test {
+    uint32_t source, value, equal;
+} rl_orbis_draw_test;
+
+typedef struct rl_orbis_draw_path {
+    const rl_orbis_draw_test *tests;
+    uint32_t path_count;
+} rl_orbis_draw_path;
+
 typedef struct rl_orbis_sample {
     uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped;
     bool query_lod, depth_compare, constant_sampler, literal_word3, lod_clamp;
+    uint32_t path_id;
 } rl_orbis_sample;
 
 /** @brief Version 1 proves unmodified descriptors. A nonzero guard is the
@@ -457,6 +467,8 @@ typedef struct rl_orbis_graphics {
      * plus the byte immediate must fit below 2^20, be aligned, and the complete read
      * must pass the descriptor, mapped span and attachment checks. */
     bool (*pixel_eval)(uint32_t, const void *, bool (*)(const void *, uint32_t, uint32_t *), uint32_t *);
+    const rl_orbis_draw_path *pixel_paths;
+    uint32_t pixel_path_count;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

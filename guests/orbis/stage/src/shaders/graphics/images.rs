@@ -2,6 +2,7 @@ use super::{BTreeMap, Catalog, Options, Stage, Variant, dense_parameters, graphi
 use relift_gpu_amdgpu::lower::{SampledInputs, lower_pixel_material};
 
 mod forward;
+mod joins;
 
 impl Catalog {
     pub(super) fn sampled_center(
@@ -94,7 +95,17 @@ impl Catalog {
         let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
         let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
-        let mut plan = snapshot::prove_images(&program, users, wide).map_err(|e| format!("{reason}; image: {e}"))?;
+        let mut plan = match snapshot::prove_images(&program, users, wide) {
+            Ok(plan) => plan,
+            Err(e) if wide && projected.is_some() && (e.ends_with(" image") || e.ends_with(" sampler")) => {
+                let split = joins::split(&program).map_err(|stop| format!("{reason}; image: {e}; {stop}"))?;
+                let plan = snapshot::prove_images(&split, users, wide)
+                    .map_err(|stop| format!("{reason}; image: {e}; image descriptor arm: {stop}"))?;
+                projected = Some(split.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect());
+                plan
+            }
+            Err(e) => return Err(refuse(&e)),
+        };
         plan.flat_params = flat;
         plan.check_sampled_launch(inputs, declared, wide).map_err(refuse)?;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();

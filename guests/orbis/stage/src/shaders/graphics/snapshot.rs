@@ -39,6 +39,8 @@ struct Comparison {
 pub(super) struct Plan {
     scalar: scalar::Graph,
     predicates: Vec<Vec<Comparison>>,
+    paths: Vec<Vec<Guard>>,
+    sample_paths: Vec<usize>,
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,
     pub(super) inline: Vec<[u32; 4]>,
@@ -50,6 +52,8 @@ pub(super) struct Plan {
     guarded_slots: Vec<bool>,
     pub(super) flat_params: u32,
 }
+
+mod draw_path;
 
 impl Plan {
     pub(super) fn check_sampled_launch(&self, inputs: u32, declared: u32, wide: bool) -> Result<(), &'static str> {
@@ -86,6 +90,9 @@ impl Plan {
         retain(&mut self.depth_slots, slots);
         retain(&mut self.clamp_slots, slots);
         retain(&mut self.guarded_slots, slots);
+        if !self.sample_paths.is_empty() {
+            retain(&mut self.sample_paths, slots);
+        }
     }
 
     pub(super) fn word_count(&self) -> u32 {
@@ -129,6 +136,10 @@ impl Plan {
                 ""
             };
             let clamp = if self.clamp_slots[slot] { ", .lod_clamp = true" } else { "" };
+            let path = match self.sample_paths.get(slot) {
+                Some(&id) if id != 0 => format!(", .path_id = {id}"),
+                _ => String::new(),
+            };
             let skipped = if self.guarded_slots[slot] {
                 ", .allow_skipped = 1"
             } else {
@@ -143,7 +154,7 @@ impl Plan {
             }
             writeln!(
                 c,
-                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage}{clamp}{skipped} }},"
+                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage}{clamp}{skipped}{path} }},"
             )?;
         }
         writeln!(c, "    }} }},")
@@ -202,13 +213,14 @@ impl Plan {
                 self.predicates.len()
             )?;
         }
+        let paths = self.emit_paths(c, row)?;
         let flat = if self.flat_params == 0 {
             String::new()
         } else {
             format!(", .flat_params = {}u", self.flat_params)
         };
         Ok(format!(
-            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}{flat}{predicates}",
+            ", .pixel_loads = pixel_loads{row}, .pixel_load_count = {}{flat}{predicates}{paths}",
             self.loads.len()
         ))
     }
@@ -363,6 +375,7 @@ fn prove_impl(
     let mut lod_joins = std::collections::BTreeSet::new();
     let mut inner = Guard::default();
     let mut parents = Vec::new();
+    let mut path = Vec::<Guard>::new();
     let mut guard = Guard::default();
     let mut guarded_start = 0;
     let joined = join_pair.is_some();
@@ -383,6 +396,9 @@ fn prove_impl(
                 }
             }
             (guard, inner, guarded_start) = parents.pop().ok_or("pixel snapshot parent guard")?;
+            if images {
+                path.pop().ok_or("image path join")?;
+            }
             condition = None;
             plan.scalar.forget_exec();
         }
@@ -485,6 +501,8 @@ fn prove_impl(
                 plan.scalar.forget_exec();
                 let active = if bypasses.len() == 1 { &mut guard } else { &mut inner };
                 active.equal = !active.equal;
+                let current = path.last_mut().ok_or("image alternative path")?;
+                current.equal = !current.equal;
                 guarded_start = cursor;
                 condition = None;
             }
@@ -555,6 +573,9 @@ fn prove_impl(
                     let mut test = condition.take().ok_or("pixel snapshot SCC")?;
                     test.equal ^= name == "S_CBRANCH_SCC1";
                     plan.scalar.require(test.source);
+                    if images {
+                        path.push(test);
+                    }
                     guarded_start = cursor;
                     if bypasses.is_empty() {
                         guard = test;
@@ -694,9 +715,6 @@ fn prove_impl(
                 condition = None;
             }
             n if n.starts_with("S_LOAD_DWORD") || n.starts_with("S_BUFFER_LOAD_DWORD") => {
-                if images && bypasses.len() > 2 {
-                    return Err("image scalar guard depth exceeds two".into());
-                }
                 let buffer = n.starts_with("S_BUFFER_");
                 let op = if buffer { 0xf4200000 } else { 0xf4000000 };
                 let size = w >> 18 & 7;
@@ -746,6 +764,16 @@ fn prove_impl(
                 }
                 plan.scalar.require(offset.id);
                 for turn in 0..turns {
+                    let (guard, inner) = if path.len() > 2 {
+                        let test = Guard {
+                            source: u32::MAX,
+                            value: plan.path_id(&path) as u32,
+                            equal: true,
+                        };
+                        (test, Guard::default())
+                    } else {
+                        (guard, inner)
+                    };
                     plan.loads.push(Load {
                         frozen: relift_gpu_amdgpu::lower::FrozenLoad {
                             site: k,
@@ -831,12 +859,14 @@ fn prove_impl(
                     return Err("pixel discard snapshot image limit".into());
                 }
                 if images && guard.source != 0 {
-                    if image <= 32 || word3.is_some() || i.field("DIM") != Some(1)
-                        || !plan.samples.contains(&[image - 33, sampler])
-                    {
-                        return Err("pixel snapshot arm needs unconditional image pair".into());
+                    if image <= 32 || word3.is_some() || i.field("DIM") != Some(1) || path.is_empty() {
+                        return Err("pixel snapshot unproved image arm".into());
                     }
-                    continue;
+                    if plan.samples.iter().zip(&plan.sample_paths).any(|(&pair, &id)| {
+                        id == 0 && pair == [image - 33, sampler]
+                    }) {
+                        continue;
+                    }
                 }
                 let guarded = discard && guard.source != 0;
                 if guarded {
@@ -855,12 +885,16 @@ fn prove_impl(
                         return Err("pixel snapshot sampler needs a matching load guard".into());
                     }
                 }
+                if images {
+                    let id = plan.path_id(&path);
+                    plan.sample_paths.push(id);
+                }
                 plan.guarded_slots.push(guarded);
                 if images && plan.samples.len() == MAX_STRUCTURED_SITES {
                     return Err("structured snapshot site limit".into());
                 }
                 if image <= 32
-                    || (!discard && (!images && plan.samples.len() >= 4 || guard.source != 0))
+                    || (!discard && !images && (plan.samples.len() >= 4 || guard.source != 0))
                 {
                     return Err("pixel snapshot sample control".into());
                 }

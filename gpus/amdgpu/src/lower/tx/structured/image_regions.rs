@@ -108,6 +108,7 @@ impl Control {
 #[derive(Default)]
 pub(super) struct Bindings {
     sites: Vec<(usize, usize)>,
+    conditional: Vec<usize>,
     count: usize,
 }
 
@@ -138,15 +139,18 @@ impl Bindings {
         images: &[[u32; 2]],
         guarded: bool,
     ) -> Res<()> {
-        let slot = if guarded {
-            images[..self.count]
-                .iter()
-                .position(|&pair| pair == source)
-                .ok_or_else(|| stop("image arm needs earlier unconditional binding"))?
+        let slot = if guarded
+            && let Some(slot) = (0..self.count)
+                .find(|slot| images[*slot] == source && !self.conditional.contains(slot))
+        {
+            slot
         } else {
             let slot = self.count;
             if images.get(slot) != Some(&source) {
                 return Err(stop("image frozen binding order or version"));
+            }
+            if guarded {
+                self.conditional.push(slot);
             }
             self.count += 1;
             slot
@@ -178,7 +182,7 @@ impl Bindings {
         let mut by_value = std::collections::BTreeMap::new();
         for (site, slot) in &mut self.sites {
             let inst = &graph.nodes[*site].inst;
-            let key = (images[*slot], image_forms::view(inst)?);
+            let key = (images[*slot], image_forms::view(inst)?, self.conditional.contains(slot).then_some(*slot));
             *slot = *by_value.entry(key).or_insert_with(|| {
                 let next = selected.len();
                 selected.push(*slot);

@@ -2936,6 +2936,29 @@ static bool pixel_guard(const rl_orbis_graphics *ps, const uint32_t *user, const
     return true;
 }
 
+static bool pixel_path(const rl_orbis_graphics *ps, const uint32_t *user, const uint32_t *flat, const bool *valid,
+                       uint32_t cursor, uint32_t id, bool *active)
+{
+    if (!id || id > ps->pixel_path_count || !ps->pixel_paths || (ps->requirements & RL_ORBIS_PS_DISCARD))
+        return false;
+    const rl_orbis_draw_path *path = ps->pixel_paths + (id - 1);
+    if (!path->tests || !path->path_count)
+        return false;
+    *active = true;
+    for (unsigned i = 0; i < path->path_count; ++i) {
+        const rl_orbis_draw_test *test = path->tests + i;
+        bool match;
+        if (!test->source || test->source == UINT32_MAX || test->equal > 1 ||
+            !pixel_guard(ps, user, flat, valid, cursor, test->source, test->value, &match))
+            return false;
+        if (match != (test->equal != 0)) {
+            *active = false;
+            break;
+        }
+    }
+    return true;
+}
+
 static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                         const rl_orbis_graphics *ps, const uint32_t *user, uint32_t *flat, bool *valid, uint32_t words)
 {
@@ -2956,7 +2979,10 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             return rl_orbis_pm4_fail(p, k, "PS scalar load shape");
         if (l->guard) {
             bool match;
-            if (!pixel_guard(ps, user, flat, valid, cursor, l->guard, l->value, &match))
+            if (l->guard == UINT32_MAX && !(ps->requirements & RL_ORBIS_PS_DISCARD)) {
+                if (!l->equal || l->inner_guard || !pixel_path(ps, user, flat, valid, cursor, l->value, &match))
+                    return rl_orbis_pm4_fail(p, k, "PS scalar draw path");
+            } else if (!pixel_guard(ps, user, flat, valid, cursor, l->guard, l->value, &match))
                 return rl_orbis_pm4_fail(p, k, "PS scalar guard");
             if (match != (l->equal != 0)) {
                 cursor += l->words;
@@ -3596,9 +3622,14 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         texture[i].depth_compare = compare;
         if (query && ((!discard && !center) || array || volume || sampler == UINT32_MAX || samples[i].lod_clamp))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
-        if (samples[i].allow_skipped) {
+        if (samples[i].allow_skipped || samples[i].path_id) {
             bool active;
-            if (!slot_guard(pair->pixel, &samples[i], valid, &active))
+            if (samples[i].path_id) {
+                if (discard || samples[i].allow_skipped || constant || literal || query || compare ||
+                    samples[i].dimension != 1 || sampler == UINT32_MAX || samples[i].lod_clamp ||
+                    !pixel_path(pair->pixel, user, flat, valid, words, samples[i].path_id, &active))
+                    return rl_orbis_pm4_fail(p, k, "PS snapshot image draw path");
+            } else if (!slot_guard(pair->pixel, &samples[i], valid, &active))
                 return rl_orbis_pm4_fail(p, k, "PS snapshot image and sampler guard mismatch");
             if (!active) {
                 texture[i].combined = true;

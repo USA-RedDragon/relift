@@ -6,18 +6,8 @@ use crate::Inst;
 #[cfg(test)]
 mod tests;
 
-fn slot(loads: &[FrozenLoad], site: usize, base: u32, width: u32) -> Res<u32> {
-    let end = base + width;
-    let span = loads.iter().rev().find(|l| {
-        l.site < site && l.dst < end && base < l.dst + l.words
-    });
-    match span {
-        Some(l) if !l.guarded && l.dst <= base && end <= l.dst + l.words => {
-            Ok(l.offset + (base - l.dst))
-        }
-        _ => Err(stop("image needs one frozen descriptor or sampler span")),
-    }
-}
+mod descriptors;
+use descriptors::Descriptors;
 
 pub(super) fn coordinates(i: &Inst) -> Res<Vec<u32>> {
     Ok(super::image_forms::decode(i)?.regs)
@@ -105,12 +95,16 @@ pub(super) fn prove(
     let mut masks = [None; 108];
     let mut restricted = None;
     let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
+    let mut descriptors = Descriptors::new();
+    let mut arms = Vec::new();
+    let mut reads = loads.iter();
     let mut modified = 0u128;
     let mut restored = false;
     let mut overwritten = [false; 2];
     for (site, node) in graph.nodes.iter().enumerate() {
         while bypasses.last().is_some_and(|(join, _)| site == *join) {
             let (_, before) = bypasses.pop().ok_or_else(|| stop("image missing incoming state"))?;
+            descriptors.meet(arms.pop().ok_or_else(|| stop("image descriptor join"))?);
             for (value, old) in ready.iter_mut().zip(before) {
                 if old.is_none() {
                     *value = None;
@@ -151,13 +145,17 @@ pub(super) fn prove(
             _ if let Some(alu) = super::scalar::decode(i) => modified |= alu.writes,
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
             "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
-            _ if i.encoding().name == "ENC_SMEM" => (),
+            _ if i.encoding().name == "ENC_SMEM" => {
+                let load = reads.next().filter(|l| l.site == site).ok_or_else(|| stop("image descriptor site"))?;
+                descriptors.load(*load);
+            }
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => (),
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let Flow::Branch { taken, .. } = node.flow else {
                     return Err(stop("image branch encoding"));
                 };
                 bypasses.push((taken, ready));
+                arms.push(descriptors);
             }
             "S_BRANCH" => {
                 let Flow::Jump(join) = node.flow else {
@@ -166,6 +164,8 @@ pub(super) fn prove(
                 let (end, other) = bypasses.last_mut().ok_or_else(|| stop("image alternative state"))?;
                 *end = join;
                 std::mem::swap(other, &mut ready);
+                let prior = arms.last_mut().ok_or_else(|| stop("image descriptor alternative"))?;
+                std::mem::swap(prior, &mut descriptors);
             }
             "EXP" => coverage.commit(site)?,
             n if super::image_forms::sampled(n) => {
@@ -175,9 +175,9 @@ pub(super) fn prove(
                     return Err(stop("image scalar write to frozen resource"));
                 }
                 let source = [
-                    slot(loads, site, (z >> 16 & 31) * 4, 8)?,
+                    descriptors.slot(image, 8)?,
                     if super::image_forms::samplerless(n) { u32::MAX }
-                    else { slot(loads, site, (z >> 21 & 31) * 4, 4)? },
+                    else { descriptors.slot((z >> 21 & 31) * 4, 4)? },
                 ];
                 bindings.sample(site, source, images, coverage.control.guarded[site])?;
                 let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;
