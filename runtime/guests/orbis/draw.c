@@ -3613,6 +3613,8 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
                 return rl_orbis_pm4_fail(p, k, "PS snapshot sampler source");
             memcpy(t + 8, sampler_words, 4 * sizeof(*t));
         }
+        if (samples[i].lod_clamp && ((t[3] >> 12) & 15u) != ((t[3] >> 16) & 15u))
+            return rl_orbis_pm4_fail(p, k, "PS snapshot LOD clamp requires a single view level");
         if (center && (t[8] & (1u << 15)))
             return rl_orbis_pm4_fail(p, k, "PS center snapshot requires normalized sampler coordinates");
         if (query && ((t[3] & 0xF000u) || (t[8] & (1u << 15)) || ((t[10] >> 26) & 3u) != 2u))

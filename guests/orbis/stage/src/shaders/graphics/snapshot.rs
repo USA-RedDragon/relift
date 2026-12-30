@@ -821,7 +821,7 @@ fn prove_impl(
                 if images && word3.is_some() {
                     return Err("pixel snapshot image requires frozen sampler".into());
                 }
-                plan.clamp_slots.push(images && name.split('_').any(|part| part == "CL"));
+                plan.clamp_slots.push(images && (name.starts_with("IMAGE_GATHER4") || name.split('_').any(|part| part == "CL")));
                 let depth = discard && name == "IMAGE_SAMPLE_C_LZ"
                     || images && name.split('_').any(|part| part == "C");
                 plan.depth_slots.push(depth);

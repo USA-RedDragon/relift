@@ -106,7 +106,7 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
         5 => (2, 3),
         _ => return Err(refuse("unsupported image view dimension")),
     };
-    let (lod, clamp) = MODES[opcode as usize & 7];
+    let (lod, clamp) = MODES[usize::from(opcode) & 7];
     let offset = opcode & 16 != 0;
     let shadow = opcode & 8 != 0;
     let gather = opcode >= 64;
@@ -142,7 +142,7 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
 }
 
 fn constant_offset(t: &mut Tx, previous: Option<&Inst>, reg: u32, axes: usize) -> Res<u32> {
-    let Some(mov) = previous.filter(|i| i.raw[0] == (0x7e00_02ff | reg << 17)) else {
+    let Some(mov) = previous.filter(|i| i.raw[0] == (0x7e00_02ff | (reg << 17))) else {
         return Err(stop("image offset needs adjacent literal V_MOV_B32"));
     };
     let mut components = Vec::new();
