@@ -49,8 +49,8 @@ jobs:
       - name: Core names no guest OS or CPU; Vulkan types hold the guest layout
         run: scripts/ci/runtime-charter.sh
 
-      - name: Check every Switch test outcome path
-        run: make -C runtime check-vk-outcomes
+      - name: Check Switch test outcomes, NVN memory and commands
+        run: make -C runtime nvn-guards CC=clang
 
       - name: Test the standalone viewer's embedded C notice parser
         run: |

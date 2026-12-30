@@ -44,6 +44,8 @@ if platform.system() == 'Linux':
             sources = [str(runtime / 'core/thread.c')]
             if case == 'nvn_guest_ranges':
                 sources.append(str(runtime / 'core/dirty.c'))
+            elif case == 'nvn_report_ranges':
+                sources.append(str(here.parent / 'nvn/nvn_cmd.c'))
             subprocess.run([arg for arg in cc if arg != '-fsyntax-only'] + [
                 '-O2', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
                 str(here / f'nvn_runtime/{case}.c'), str(here.parent / 'nvn/nvn_memory.c'), *sources, '-o', exe],
