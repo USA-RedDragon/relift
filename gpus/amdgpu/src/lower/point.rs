@@ -222,7 +222,8 @@ pub(super) fn lower(p: &[Inst], o: &Options, guard: Option<[Inst; 2]>) -> Res<Ve
                         word == 0xf080_0f10
                     } else if array {
                         (word & !0xf01 == 0xf080_0028 && word & 0xf00 != 0)
-                            || (word & !1 == 0xf080_0a2a && i.raw[2] <= 0xffff)
+                            || (word == 0xf080_0a2a && i.raw[2] <= 0xffff)
+                            || crate::ps5::sample_160_nsa_array(&i.raw)
                     } else {
                         word & 0xf00 != 0
                             && match word & !0xf01 {

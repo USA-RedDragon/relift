@@ -527,7 +527,7 @@ fn ps5_array_contiguous_masks_use_the_third_coordinate() {
 }
 
 #[test]
-fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_green_alpha() {
+fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_measured_channels() {
     use relift_gpu_amdgpu::lower::{Lower, Options, Stage};
     use relift_gpu_amdgpu::{Decode, Error, Isa};
     use relift_gpu_nv::spirv::op;
@@ -537,26 +537,24 @@ fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_green_alpha() {
     options.float_mode = 0xc0;
     options.ieee = false;
     options.combined_sampler = true;
-    let sample = [0xf080_0a2b, 0x0040_0806, 0x405];
-    let inst = Isa::Ps5.decode(&sample).unwrap();
-    assert_eq!(inst.field("VADDRB"), Some(4));
-    assert!(Isa::Gfx10_3.decode(&sample).is_err());
-    for bad in [0xf080_0029, 0xf080_0b2b, 0xf080_1a2b] {
+    let sample = |mask: u32| [0xf080_002b | mask << 8, 0x0040_0806, 0x405];
+    for mask in [0, 1, 2, 4, 5, 9, 11, 12, 13, 14, 15] {
         assert!(matches!(
-            Isa::Ps5.decode(&[bad, sample[1], sample[2]]),
+            Isa::Ps5.decode(&sample(mask)),
             Err(Error::UnknownMimg { opcode: 160, .. })
         ));
     }
-    let lower = |op: u32, regs: u32| {
+    let lower = |opcode: u32, mask: u32, regs: u32| {
         let words = [
             0xbe90_047e,
             0xbefe_0a7e,
             0x100c_040c,
             0x100a_060d,
             0x7e08_020e,
+            0x1012_040e,
             0x1014_060e,
             0x1016_040e,
-            0xf080_0a2a | (op >> 7),
+            0xf080_002a | mask << 8 | (opcode >> 7),
             0x0040_0806,
             regs,
             0xbf8c_3f70,
@@ -569,15 +567,60 @@ fn ps5_sample_nsa_array_uses_independent_slice_and_compacts_green_alpha() {
         ];
         Isa::Ps5.lower(&Isa::Ps5.decode_all(&words).unwrap(), &options)
     };
-    let module = lower(160u32, 0x405).unwrap();
-    assert_eq!(module, lower(32, 0x405).unwrap());
-    assert!(lower(160, 0x705).is_err());
-    spirv_val(&module);
-    assert!(
-        module
-            .windows(9)
-            .any(|i| i[0] as u16 == op::TYPE_IMAGE && i[3..6] == [1, 0, 1])
+    assert_eq!(
+        lower(160, 10, 0x405).unwrap(),
+        lower(32, 10, 0x405).unwrap()
     );
+    for mask in [3, 6, 7, 8, 10] {
+        let words = sample(mask);
+        let inst = Isa::Ps5.decode(&words).unwrap();
+        assert_eq!(inst.words(), 3);
+        assert_eq!(inst.field("VADDRA"), Some(5));
+        assert_eq!(inst.field("VADDRB"), Some(4));
+        assert!(Isa::Gfx10_3.decode(&words).is_err());
+        for bit in [2, 6, 7, 12, 13, 14, 15, 16, 17, 25, 62, 63, 80] {
+            let mut bad = words;
+            bad[bit / 32] ^= 1 << (bit % 32);
+            assert!(matches!(
+                Isa::Ps5.decode(&bad),
+                Err(Error::UnknownMimg { opcode: 160, .. })
+            ));
+        }
+        if mask != 10 {
+            let mut reserved = words;
+            reserved[1] |= 1 << 26;
+            assert!(matches!(
+                Isa::Ps5.decode(&reserved),
+                Err(Error::UnknownMimg { opcode: 160, .. })
+            ));
+        }
+        let module = lower(160, mask, 0x405).unwrap();
+        assert!(lower(160, mask, 0x705).is_err());
+        assert!(lower(160, mask, 0x407).is_err());
+        spirv_val(&module);
+        let mut words = &module[5..];
+        let mut array = false;
+        let mut texel = None;
+        let mut channels = Vec::new();
+        while !words.is_empty() {
+            let (i, rest) = words.split_at((words[0] >> 16) as usize);
+            match i[0] as u16 {
+                op::TYPE_IMAGE if i[3..6] == [1, 0, 1] => array = true,
+                op::IMAGE_SAMPLE_IMPLICIT_LOD => {
+                    assert!(texel.replace(i[2]).is_none());
+                    assert_eq!(i.len(), 5);
+                }
+                op::COMPOSITE_EXTRACT if Some(i[3]) == texel => channels.push(i[4]),
+                _ => {}
+            }
+            words = rest;
+        }
+        assert!(array && texel.is_some());
+        assert_eq!(
+            channels,
+            (0..4).filter(|c| mask & (1 << c) != 0).collect::<Vec<_>>()
+        );
+    }
 }
 const IDENTITY: [u32; 4] = [4, 5, 6, 7];
 const R_ONLY: [u32; 4] = [4, 0, 0, 1];

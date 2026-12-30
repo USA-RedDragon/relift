@@ -81,12 +81,13 @@ fn contiguous_array_uses_a_layered_view_for_partial_masks() {
 
 #[test]
 fn nsa_array_requires_a_distinct_layered_binding() {
-    let words = [
+    let mut words = [
         0xbe90_047e,
         0xbefe_0a7e,
         0x100c_040c,
         0x100a_060d,
         0x7e08_020e,
+        0x1012_040e,
         0x1014_060e,
         0x1016_040e,
         0xf080_0a2b,
@@ -100,11 +101,14 @@ fn nsa_array_requires_a_distinct_layered_binding() {
         0xffff_0100,
         0xbf81_0000,
     ];
-    let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
-    assert_eq!(
-        c.entries.first_key_value().unwrap().0.requirements,
-        19 | (1 << 29)
-    );
+    for mask in [3, 6, 7, 8, 10] {
+        words[8] = 0xf080_002b | (mask << 8);
+        let c = catalog(&words, 4, 0x302, 0x302, 15).unwrap();
+        assert_eq!(
+            c.entries.first_key_value().unwrap().0.requirements,
+            19 | (1 << 29)
+        );
+    }
     assert!(catalog(&words, 4, 0x302, 0x302, 14).is_err());
 }
 
