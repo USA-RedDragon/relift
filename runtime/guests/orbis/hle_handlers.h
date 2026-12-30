@@ -359,6 +359,8 @@ uint64_t h_sceImeDialogTerm(rl_orbis_call *k);
 uint64_t h_sceImeKeyboardClose(rl_orbis_call *k);
 uint64_t h_sceImeKeyboardOpen(rl_orbis_call *k);
 uint64_t h_sceImeUpdate(rl_orbis_call *k);
+uint64_t h_sceKernelAioInitializeParam(rl_orbis_call *k);
+uint64_t h_sceKernelAioSetParam(rl_orbis_call *k);
 uint64_t h_sceKernelAllocateDirectMemory(rl_orbis_call *k);
 uint64_t h_sceKernelAllocateMainDirectMemory(rl_orbis_call *k);
 uint64_t h_sceKernelAprGetFileStat(rl_orbis_call *k);

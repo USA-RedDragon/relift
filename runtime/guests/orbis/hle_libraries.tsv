@@ -465,6 +465,8 @@ sceKernelClose	libkernel	ps5
 sceKernelFstat	libkernel	ps5
 sceKernelGetdents	libkernel	ps5
 sceKernelOpen	libkernel	ps5
+sceKernelAioInitializeParam	libkernel	ps5
+sceKernelAioSetParam	libkernel	ps5
 sceKernelPread	libkernel	ps5
 sceKernelRead	libkernel	ps5
 sceKernelLseek	libkernel	ps5

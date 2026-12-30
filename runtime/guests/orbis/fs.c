@@ -1349,6 +1349,38 @@ uint64_t h_sceKernelPwrite(rl_orbis_call *k)
     return result < 0 ? rl_orbis_sce_error((int)-result) : (uint64_t)result;
 }
 
+static void aio_store_params(rl_orbis_call *k, const char *name, const uint32_t *words, size_t size)
+{
+    if (!rl_orbis_guest_accessible(k->a[0], size, RL_VM_W) || !rl_orbis_write(k->a[0], words, size))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "inaccessible AIO settings");
+}
+
+uint64_t h_sceKernelAioInitializeParam(rl_orbis_call *k)
+{
+    static const uint32_t defaults[3][5] = {
+        { 32, 32, 1, 0x100000, 0x100000 },
+        { 32, 32, 1, 0x100000, 0x100000 },
+        { 32, 32, 0, 0, 0 },
+    };
+    aio_store_params(k, "sceKernelAioInitializeParam", defaults[0], sizeof defaults);
+    return 0;
+}
+
+uint64_t h_sceKernelAioSetParam(rl_orbis_call *k)
+{
+    uint32_t entry[5];
+    for (size_t i = 0; i < 5; i++)
+        entry[i] = (uint32_t)k->a[i + 1];
+    if (entry[0] > 128 || entry[1] > 128 || entry[2] > 1)
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+    if (!entry[2])
+        entry[3] = entry[4] = 0;
+    else if (!entry[3] || !entry[4] || entry[3] > 0x1000000 || entry[4] > 0x1000000)
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
+    aio_store_params(k, "sceKernelAioSetParam", entry, sizeof entry);
+    return 0;
+}
+
 int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k)
 {
     int64_t length = (int64_t)k->a[1];

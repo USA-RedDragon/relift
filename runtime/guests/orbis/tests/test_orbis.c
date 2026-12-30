@@ -413,6 +413,7 @@ static const char *const g_imports[] = {
     "scePadSetLightBar", "scePadResetLightBar", "scePadSetMotionSensorState", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "getargc", "getargv", "clock_gettime", "clock_getres", "sceKernelClockGetres", "gettimeofday", "sceKernelGetProcParam",
     "sceKernelHasTrinityMode", "sceKernelIsTrinityMode", "sceAgcGetIsTrinityMode",
+    "sceKernelAioInitializeParam", "sceKernelAioSetParam",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "signal", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -13829,6 +13830,76 @@ static bool raw_io_result(uint64_t nr, uint64_t fd, uint64_t buf, uint64_t count
     g_c->cf = expected >= 0;
     return rl_x64_trap(g_c, rl_orbis_mem(), RL_X64_TRAP_SYSCALL) == RL_OK &&
            g_c->cf == (expected < 0) && g_c->r[RL_X64_RAX] == (uint64_t)(expected < 0 ? -expected : expected);
+}
+
+static void *aio_settings_worker(void *opaque)
+{
+    const uint64_t entry = *(const uint64_t *)opaque;
+    for (unsigned i = 1; i <= 128; i++) {
+        H1("sceKernelAioInitializeParam", entry);
+        if (H6("sceKernelAioSetParam", entry, i, 1, 1, entry - DATA, i))
+            return opaque;
+    }
+    return NULL;
+}
+
+TEST(orbis_ps5_aio_settings_independent_threads)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    uint64_t entries[] = { DATA + 0x100, DATA + 0x200 };
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, aio_settings_worker, entries), 0);
+    void *peer = NULL, *local = aio_settings_worker(entries + 1);
+    CHECK_EQ(pthread_join(worker, &peer), 0);
+    CHECK(!peer && !local);
+    for (unsigned i = 0; i < 2; i++) {
+        uint32_t got[5];
+        const uint32_t expected[] = { 128, 1, 1, (uint32_t)(entries[i] - DATA), 128 };
+        CHECK(rl_orbis_read(entries[i], got, sizeof got));
+        CHECK(!memcmp(got, expected, sizeof got));
+    }
+}
+
+TEST(orbis_ps5_aio_settings_guarded_entries)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const uint64_t base = DATA + 0x100, entry = base + 24;
+    uint32_t got[17], expected[] = {
+        0x55555555, 32, 32, 1, 1048576, 1048576, 32, 32, 1, 1048576, 1048576,
+        32, 32, 0, 0, 0, 0x55555555,
+    };
+    memset(got, 0x55, sizeof got);
+    CHECK(rl_orbis_write(base, got, sizeof got));
+    uint64_t init, set;
+    CHECK(rl_orbis_nid_parse("nu4a0-arQis", &init));
+    CHECK(rl_orbis_nid_parse("9WK-vhNXimw", &set));
+    CHECK_EQ(table_nid("sceKernelAioInitializeParam"), init);
+    CHECK_EQ(table_nid("sceKernelAioSetParam"), set);
+    H1("sceKernelAioInitializeParam", base + 4);
+    CHECK(rl_orbis_read(base, got, sizeof got));
+    CHECK(!memcmp(got, expected, sizeof got));
+    CHECK_EQ(H6("sceKernelAioSetParam", entry, UINT64_C(0xdead00000080), 0, 1, 1, 0x1000000), 0);
+    const uint32_t on[] = { 128, 0, 1, 1, 0x1000000 };
+    memcpy(expected + 6, on, sizeof on);
+    CHECK(rl_orbis_read(base, got, sizeof got));
+    CHECK(!memcmp(got, expected, sizeof got));
+    static const uint32_t bad[][5] = {
+        { 129, 1, 0, 0, 0 }, { 1, 129, 0, 0, 0 }, { 1, 1, 2, 1, 1 },
+        { 0, 0, 1, 0, 1 }, { 0, 0, 1, 1, 0 }, { 0, 0, 1, 0x1000001, 1 }, { 0, 0, 1, 1, 0x1000001 },
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        const uint32_t *v = bad[i];
+        CHECK_EQ(H6("sceKernelAioSetParam", entry, v[0], v[1], v[2], v[3], v[4]), 0x80020016u);
+        CHECK(rl_orbis_read(base, got, sizeof got));
+        CHECK(!memcmp(got, expected, sizeof got));
+    }
+    CHECK_EQ(H6("sceKernelAioSetParam", entry, 0, 128, 0, UINT32_MAX, UINT32_MAX), 0);
+    const uint32_t off[] = { 0, 128, 0, 0, 0 };
+    memcpy(expected + 6, off, sizeof off);
+    CHECK(rl_orbis_read(base, got, sizeof got));
+    CHECK(!memcmp(got, expected, sizeof got));
 }
 
 static int positioned_fixture_open(const char *path, int mode)
