@@ -39,6 +39,45 @@ static rl_pad_output_result accept_feedback(uint32_t player, rl_pad_output_kind 
     return RL_PAD_OUTPUT_ACCEPTED;
 }
 
+TEST(orbis_ps5_pad_reopen_and_input_boundaries)
+{
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t first = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(first && first <= INT32_MAX);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", first, 0), 0);
+    const uint64_t next = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(next && next <= INT32_MAX && next != first);
+    CHECK_EQ(pad_call("YndgXqQVV7c", first, OUT), 0x80920003u);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", first, 0), 0x80920003u);
+    for (unsigned i = 0; i <= 255; ++i) {
+        const rl_input_snapshot sample = { .pads = {{ .connected = true, .lx = -32767, .ly = -32767,
+            .rx = 32767, .ry = 32767, .lt = (uint8_t)i, .rt = (uint8_t)(255 - i) }} };
+        rl_input_publish(&sample);
+        const uint64_t before = rl_guest_clock_ns() / 1000;
+        CHECK_EQ(pad_call("YndgXqQVV7c", next, OUT), 0);
+        const uint64_t after = rl_guest_clock_ns() / 1000;
+        uint8_t state[120];
+        CHECK(rl_orbis_read(OUT, state, sizeof state));
+        uint64_t stamp;
+        memcpy(&stamp, state + 80, sizeof stamp);
+        CHECK(stamp >= before && stamp <= after);
+        CHECK_EQ(state[1], i >= 128 ? 1 : 2);
+        CHECK_EQ(state[4], 0);
+        CHECK_EQ(state[5], 255);
+        CHECK_EQ(state[6], 255);
+        CHECK_EQ(state[7], 0);
+        CHECK_EQ(state[8], i);
+        CHECK_EQ(state[9], 255 - i);
+        CHECK_EQ(state[76], 1);
+        CHECK_EQ(state[104], 1);
+    }
+    CHECK_EQ(pad_call("6ncge5+l5Qs", next, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
 {
     enum { OUT = 0x400000, BYTES = 120 };
