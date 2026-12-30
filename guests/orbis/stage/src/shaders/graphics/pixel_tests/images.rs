@@ -9,6 +9,28 @@ pub(super) const CENTER: [u32; 21] = [
 ];
 
 #[test]
+fn sampled_launch_word_amd() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 8, 0xc0000, 0, 1]);
+    let mut code = CENTER;
+    code[5] = 0xbefc_0308;
+    code[..6].rotate_right(1);
+    let c = launch(&code).expect("perspective M0 survives frozen image load into s8");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    let plan = &c.pixel_snapshots[key];
+    assert_eq!(plan.samples, [[0, 8]]);
+    assert_eq!(plan.loads.len(), 2);
+    assert_eq!(c.arithmetic_channels[&key.code], [3, 0, 0, 0]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".version = 7, .load_count = 1"));
+    assert!(!text.contains(".logexp_abi"));
+    capture(202, spv, &text);
+    code[..6].rotate_left(1);
+    assert!(launch(&code).is_err());
+}
+
+#[test]
 fn structured_frozen_image_center() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let c = launch(&CENTER).expect("whole-quad frozen center sample");
