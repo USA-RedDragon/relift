@@ -20,6 +20,35 @@ mod slots;
 mod snapshot_limits;
 mod unlinked;
 
+fn sampled_words(c: &Catalog) -> &[u32] {
+    assert_eq!(c.entries.len(), 1);
+    &c.entries.values().next().unwrap().1
+}
+
+fn sampled_opcode(c: &Catalog, op: u16) -> bool {
+    let mut words = &sampled_words(c)[5..];
+    while let Some(&header) = words.first() {
+        if header as u16 == op {
+            return true;
+        }
+        let n = (header >> 16) as usize;
+        assert!(n > 0);
+        words = &words[n..];
+    }
+    false
+}
+
+fn computed_words(c: &Catalog, ids: [u32; 4]) -> String {
+    assert_eq!(c.pixel_snapshots.len(), 1);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    let [a, b, d, e] = ids;
+    assert!(text.contains(".pixel_eval = pixel_eval"));
+    assert!(text.contains(&format!(".computed_sampler = true, .inline_sampler = {{ {a}u, {b}u, {d}u, {e}u }}")));
+    text
+}
+
 #[test]
 fn independent_rg_pair() {
     let words = [0x7e0002ff, 0x38003c00, 0xf8001c03, 0, 0xbf810000];
@@ -6986,7 +7015,12 @@ fn center_inline_sampler_needs_only_param0_xy() {
     ] {
         let mut bad = CENTER_INLINE;
         bad[index] = word;
-        assert!(run(&bad).is_err(), "mutation {index}");
+        if (index, word) == (4, 0xbe880301) {
+            let c = run(&bad).expect("s8 copied from user word one");
+            computed_words(&c, [2, 2147483654, 2147483649, 2147483650]);
+        } else {
+            assert!(run(&bad).is_err(), "mutation {index}");
+        }
     }
 }
 
@@ -7033,10 +7067,15 @@ fn two_parameter_inline_sampler_reads_one_direct_image() {
     ] {
         let mut bad = words;
         bad[index] = replacement;
-        assert!(
-            catalog_inputs(&bad, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2]).is_err(),
-            "{index}"
-        );
+        let result = catalog_inputs(&bad, 4, [2, 2, 2, 0x22c0042, 1 << 24, 2]);
+        if (index, replacement) == (31, 0x7e1c0280) {
+            let zero = result.expect("MOV zeros v14 and preserves waited v15");
+            assert_ne!(sampled_words(&zero), spv.as_slice());
+            assert!(sampled_opcode(&zero, 87));
+            computed_words(&zero, [2147483659, 2147483654, 2147483656, 2147483658]);
+        } else {
+            assert!(result.is_err(), "{index}");
+        }
     }
     if std::env::var_os("RELIFT_TEST_INLINE_SPV").is_some() {
         println!("INLINE_SPV {spv:?}");
