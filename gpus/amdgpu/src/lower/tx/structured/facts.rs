@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 pub(super) mod branch;
 mod depth;
+pub(super) mod firstlane;
 use depth::Depth;
 mod sdwa;
 
@@ -12,7 +13,7 @@ pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
     for node in &graph.nodes {
         let i = &node.inst;
         let name = i.name();
-        if name.contains("READFIRSTLANE") {
+        if name.contains("READFIRSTLANE") && !(checked && name == firstlane::NAME) {
             return Err(stop("first lane partition unproved"));
         }
         if name.contains("STORE")
@@ -43,6 +44,7 @@ struct Facts {
     votes: branch::Votes,
     coverage: u128,
     vector: [bool; 256],
+    equal: firstlane::Equal,
     addr: u32,
     packed: [bool; 256],
     depth: [Depth; 256],
@@ -70,6 +72,9 @@ impl Facts {
         self.scalar &= other.scalar;
         self.masks &= other.masks;
         self.votes.meet(other.votes);
+        for (a, b) in self.equal.0.iter_mut().zip(other.equal.0) {
+            *a &= b;
+        }
         self.coverage &= other.coverage;
         self.scc &= other.scc;
         self.full &= other.full;
@@ -169,6 +174,7 @@ impl Facts {
             };
             center[dst] = false;
         }
+        self.equal.set(dst, false);
         self.first[dst] = None;
         self.halves[dst] = 0;
         self.packed[dst] = false;
@@ -545,6 +551,7 @@ impl Facts {
                         center[0] = false;
                     }
                     self.halves[dst] = 0;
+                    self.equal.set(dst, false);
                     self.first[dst] = Some((attr, pair));
                     self.vector[dst] = false;
                     self.packed[dst] = false;
@@ -597,9 +604,11 @@ impl Facts {
             }
             "V_MOV_B32" if matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL") => {
                 self.source(w & 511)?;
+                let equal = checked && self.equal_copy(w & 511);
                 let bounded = self.depth_source(i, w & 511);
                 let dst = (w >> 17 & 255) as usize;
                 self.write_vector(dst, options)?;
+                self.equal.set(dst, equal);
                 if self.full {
                     self.depth[dst] = bounded;
                 }
@@ -613,9 +622,15 @@ impl Facts {
                 if name == "V_CNDMASK_B32" && self.masks & (1 << 106) == 0 {
                     return Err(stop("undefined VCC"));
                 }
+                let equal = checked
+                    && name == "V_CNDMASK_B32"
+                    && self.mask_input(106) == Some(true)
+                    && self.equal_copy(w & 511)
+                    && self.equal_copy(256 + (w >> 9 & 255));
                 let depth = self.depth_select(i, &[w & 511, 256 + (w >> 9 & 255)]);
                 let dst = (w >> 17 & 255) as usize;
                 self.write_vector(dst, options)?;
+                self.equal.set(dst, equal);
                 if matches!(name, "V_MIN_F32" | "V_MAX_F32") {
                     self.depth[dst] = depth;
                 }
@@ -795,6 +810,7 @@ fn prove_inner(
         vm: super::waits::Vm::EMPTY,
         masks: 0,
         votes: branch::Votes::ENTRY,
+        equal: firstlane::Equal([0; 2]),
         coverage: 0,
         vector,
         addr: options.ps_input_addr,

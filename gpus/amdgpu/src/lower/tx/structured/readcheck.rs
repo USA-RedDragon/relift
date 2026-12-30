@@ -66,6 +66,7 @@ fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<Ch
     if batch && private {
         return Err(stop("checked batch private LDS"));
     }
+    super::facts::firstlane::screen(&graph, options.wave64)?;
     coverage::screen(&graph)?;
     export::prove(&graph, options.color_format)?;
     let mut proof = Proof {

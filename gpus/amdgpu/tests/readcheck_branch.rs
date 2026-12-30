@@ -339,7 +339,7 @@ fn varying_arm_refuses_read_wait_scalar_export_and_lane() {
             &[0xf800_180f, 0x0404_0404],
             "checked incompatible export paths",
         ),
-        (&[0x7e14_0502], "first lane partition"),
+        (&[0x7e14_0502], "S_CBRANCH_VCCZ"),
     ] {
         let branch = 0xbf86_0000 | arm.len() as u32;
         refused(

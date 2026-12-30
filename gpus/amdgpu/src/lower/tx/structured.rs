@@ -577,6 +577,11 @@ impl Schedule<'_> {
                                     _ => (),
                                 }
                             }
+                            if self.checked.is_some() && node.inst.name() == facts::firstlane::NAME
+                            {
+                                facts::firstlane::emit(t, &node.inst)?;
+                                continue;
+                            }
                             if self.peer_free && readcheck::coverage::project(t, &node.inst) {
                                 continue;
                             }

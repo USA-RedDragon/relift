@@ -73,6 +73,9 @@ fn vote(i: &Inst) -> Option<u32> {
 pub(in super::super) fn writes(graph: &Graph, n: usize, wide: bool) -> Res<Option<u128>> {
     let node = &graph.nodes[n];
     let i = &node.inst;
+    if i.name() == super::firstlane::NAME {
+        return Ok(Some(1 << super::firstlane::destination(i)?));
+    }
     if vote(i).is_some() {
         if !matches!(node.flow, Flow::Branch { taken, .. } if taken > n) {
             return Err(stop(&format!("checked backward {}", i.name())));
@@ -122,7 +125,7 @@ fn inactive_arm(graph: &Graph, n: usize) -> bool {
 }
 
 impl Facts {
-    fn mask_input(&self, r: u32) -> Option<bool> {
+    pub(super) fn mask_input(&self, r: u32) -> Option<bool> {
         match r {
             128 => Some(true),
             EXEC => Some(self.votes.uniform & (1 << EXEC) != 0),
@@ -237,6 +240,9 @@ impl Facts {
 
     pub(super) fn checked_step(&mut self, graph: &Graph, n: usize, options: &Options) -> Res<()> {
         let i = &graph.nodes[n].inst;
+        if i.name() == super::firstlane::NAME {
+            return self.first_lane(i, options);
+        }
         if let Some(r) = vote(i) {
             return self.check_vote(graph, n, r);
         }

@@ -16,7 +16,7 @@ pub(super) fn screen(graph: &super::Graph) -> Res<()> {
         if super::super::dpp::present(i) {
             return Err(stop("checked WQM DPP"));
         }
-        if name.contains("LANE")
+        if name.contains("LANE") && name != super::super::facts::firstlane::NAME
             || name.starts_with("IMAGE_")
             || name.starts_with("DS_")
             || name.contains("STORE")
