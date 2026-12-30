@@ -9,6 +9,9 @@ use crate::cfg::progress::Bound;
 /// The exact lanes have already been restored. Each lane leaves at its first
 /// false comparison. Other lanes can still change wave scalars, so the suffix
 /// can only pack and export vector data after restoring the saved mask.
+/// EXECZ immediately follows CMPX; only a live invocation reaches the
+/// fallthrough and back edge. Facts may mark that path full for this lane.
+/// Explicit image sites precede the exit, so they execute on the first visit.
 pub(super) fn retirement(graph: &Graph, wave: WaveSize) -> Res<Option<Retirement>> {
     let nodes = &graph.nodes;
     let Some(exit) = nodes
@@ -65,17 +68,30 @@ pub(super) fn retirement(graph: &Graph, wave: WaveSize) -> Res<Option<Retirement
     {
         return Err(fail());
     }
+    let mut resources = 0u128;
+    let mut modified = width.bits << saved;
     for (k, node) in nodes.iter().enumerate().take(latch).skip(head) {
         if k == exit || k + 1 == exit {
             continue;
         }
         let i = &node.inst;
         let n = i.name();
-        if let Some(data) = scalar::decode(i) {
+        if image_forms::sampled(n) {
+            image_forms::explicit(i)?;
+            if k > exit {
+                return Err(stop("conditional retirement image binding"));
+            }
+            let z = i.raw[1];
+            resources |= 255 << ((z >> 16 & 31) * 4);
+            if !image_forms::samplerless(n) {
+                resources |= 15 << ((z >> 21 & 31) * 4);
+            }
+        } else if let Some(data) = scalar::decode(i) {
+            modified |= data.writes;
             if data.writes & (width.bits << saved) != 0 {
                 return Err(fail());
             }
-        } else if !(n == "S_NOP"
+        } else if !(matches!(n, "S_NOP" | "S_WAITCNT")
             || n.starts_with("V_")
                 && !n.starts_with("V_CMP")
                 && !n.contains("LANE")
@@ -87,6 +103,9 @@ pub(super) fn retirement(graph: &Graph, wave: WaveSize) -> Res<Option<Retirement
                 "image retirement body needs lane-local register effects",
             ));
         }
+    }
+    if modified & resources != 0 {
+        return Err(stop("image retirement resource version"));
     }
     Ok(Some(Retirement {
         head,

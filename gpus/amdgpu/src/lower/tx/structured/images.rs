@@ -111,7 +111,8 @@ pub(super) fn prove(
                 }
             }
         }
-        if super::loop_regions::includes(coverage.retirement, site) {
+        let retiring = super::loop_regions::includes(coverage.retirement, site);
+        if retiring && !super::image_forms::sampled(node.inst.name()) {
             continue;
         }
         let i = &node.inst;
@@ -192,15 +193,18 @@ pub(super) fn prove(
                     else { descriptors.slot((z >> 21 & 31) * 4, 4)? },
                 ];
                 bindings.sample(site, source, images, coverage.control.guarded[site])?;
-                let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;
-                let result = coverage.sample(site, &coords)?;
-                let dst = (z >> 8 & 255) as usize;
-                let count = super::image_forms::result_words(i) as usize;
                 if graph.nodes.get(site + 1).is_none_or(|n| {
                     n.inst.name() != "S_WAITCNT" || n.inst.raw[0] & 0xc00f != 0
                 }) {
                     return Err(stop("image requires immediate VM completion"));
                 }
+                if retiring {
+                    continue;
+                }
+                let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;
+                let result = coverage.sample(site, &coords)?;
+                let dst = (z >> 8 & 255) as usize;
+                let count = super::image_forms::result_words(i) as usize;
                 ready.get_mut(dst..dst + count).ok_or_else(|| stop("image result span"))?.fill(Some(result));
                 for v in overwritten.iter_mut().skip(dst).take(count) {
                     *v = true;

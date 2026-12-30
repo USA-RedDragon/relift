@@ -141,6 +141,14 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     Ok(Form { regs, dim, lod, offset, shadow, gather, half, axes, coords })
 }
 
+pub(super) fn explicit(i: &Inst) -> Res<()> {
+    let form = decode(i)?;
+    if form.gather || !matches!(form.lod, Lod::Zero | Lod::Level | Lod::Grad) {
+        return Err(stop("image retirement needs explicit LOD or quad proof"));
+    }
+    Ok(())
+}
+
 fn constant_offset(t: &mut Tx, previous: Option<&Inst>, reg: u32, axes: usize) -> Res<u32> {
     let Some(mov) = previous.filter(|i| i.raw[0] == (0x7e00_02ff | (reg << 17))) else {
         return Err(stop("image offset needs adjacent literal V_MOV_B32"));

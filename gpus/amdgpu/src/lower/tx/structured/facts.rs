@@ -544,6 +544,10 @@ pub(super) fn prove(
             state.step(&node.inst, options, frozen)?;
         }
         for to in node.flow.successors() {
+            let mut state = state;
+            if coverage.and_then(|c| c.retirement).is_some_and(|r| n == r.exit && to == r.exit + 1) {
+                state.full = true;
+            }
             let next = match incoming[to] {
                 Some(old) => old.join(state)?,
                 None => state,

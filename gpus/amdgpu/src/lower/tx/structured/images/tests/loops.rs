@@ -85,6 +85,29 @@ fn sampled_lane_retirement_after_exact_restore() {
 }
 
 #[test]
+fn retirement_loop_explicit_image_versions() {
+    let mut body = [
+        0xbe86_0385, 0xbe94_047e, 0xf09c_0f08, 0x0082_0402, 0xbf8c_0000, 0x7c28_0902,
+        0xbf88_0004, 0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff7, 0xbefe_0414,
+    ];
+    let run = |part: &[u32]| {
+        let words = [&PREFIX[..], &TAIL[1..2], part, &TAIL[2..]].concat();
+        check(&words, &[[0, 8]]).map_err(|e| e.to_string())
+    };
+    let module = run(&body).expect("explicit image on live retirement lanes");
+    assert!(module.contains(&0x400f6));
+    for (site, word, reason) in [
+        (2, 0xf080_0f08, "quad"),
+        (4, 0xbf8c_0001, "VM completion"),
+        (7, 0xbe88_0380, "resource version"),
+    ] {
+        let original = std::mem::replace(&mut body[site], word);
+        assert!(run(&body).unwrap_err().contains(reason));
+        body[site] = original;
+    }
+}
+
+#[test]
 fn reject_unproved_image_loop_edges_and_versions() {
     let sample = [SAMPLE[0], SAMPLE[1], 0xbf8c0000];
     let mut body = counted(6, &sample);
