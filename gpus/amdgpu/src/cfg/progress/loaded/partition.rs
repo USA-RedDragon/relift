@@ -2,7 +2,7 @@ use super::{Flow, Region, VCC};
 use crate::cfg::progress::{EXEC, Facts, Value};
 
 impl Region<'_> {
-    pub(super) fn partition(&self) -> Result<Option<u64>, &'static str> {
+    pub(in crate::cfg::progress) fn partition(&self) -> Result<Option<u64>, &'static str> {
         let head = self.header;
         let Some(latch) = self.nodes.iter().enumerate().find_map(|(n, node)| {
             (self.inside(n)
@@ -33,7 +33,7 @@ impl Region<'_> {
         if first.name() != "V_READFIRSTLANE_B32"
             || first.encoding().name != "ENC_VOP1"
             || first.raw[0] & 256 == 0
-            || key >= VCC
+            || key > VCC
         {
             return Err("partition first active key unproved");
         }
@@ -48,7 +48,7 @@ impl Region<'_> {
         let compare = advance(read + 1, 1 << key);
         let group = self
             .first_match(&self.nodes[compare].inst, &facts)
-            .filter(|&r| r <= VCC)
+            .filter(|&r| r <= VCC && (key != VCC || r != VCC))
             .ok_or("partition first key equality unproved")?;
         let at = advance(compare + 1, 3 << group);
         let save = &self.nodes[at].inst;

@@ -151,6 +151,9 @@ impl Region<'_> {
                 }
             }
         }
+        if self.wave == WaveSize::Wave64 && matches!(self.partition(), Ok(Some(_))) {
+            return Ok(self.wave_bound());
+        }
         Err(reason)
     }
 
@@ -419,6 +422,17 @@ impl Region<'_> {
         let x = i.name().starts_with("V_CMPX");
         let (a, b, d) = match i.encoding().name {
             "ENC_VOPC" => (i.field("SRC0")?, 256 + i.field("VSRC1")?, VCC),
+            "VOPC_VOP_SDWA_SDST_ENC"
+                if i.name() == "V_CMP_EQ_U32"
+                    && i.raw[1] & 0xffff_8000 == 0x0686_8000
+                    && i.field("SDST")? < VCC as u32 =>
+            {
+                (
+                    i.field("VSRC0")?,
+                    256 + i.field("VSRC1")?,
+                    i.field("SDST")? as usize,
+                )
+            }
             "ENC_VOP3" if i.raw[0] & 0xff00 == 0 && i.raw[1] >> 18 == 0 => (
                 i.field("SRC0")?,
                 i.field("SRC1")?,

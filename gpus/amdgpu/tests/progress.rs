@@ -789,3 +789,50 @@ fn saved_group_retires_even_with_a_descriptor_read() {
         }
     }
 }
+
+#[test]
+fn wave64_consumed_key_is_not_the_saved_rank() {
+    let code = [
+        0x7ed40502, 0x7d8404f9, 0x06868a6a, 0xbe8c240a, 0xf42c0402, 0xfa000010, 0xbf8c0000,
+        0x7e040280, 0x8afe0a0c, 0xbf89fff6, 0xbf810000,
+    ];
+    let g = graph(&code);
+    assert_eq!(g.nodes[0].inst.field("VDST"), Some(106));
+    assert_eq!(g.nodes[1].inst.field("SDST"), Some(10));
+    assert_eq!(
+        prove(&g, WaveSize::Wave64).expect("consumed key")[&0],
+        Bound::Constant(64)
+    );
+    for (at, replacement) in [
+        (0, 0x7ed40503),
+        (1, 0x7d8406f9),
+        (2, 0x06868a69),
+        (2, 0x06068a6a),
+        (2, 0x06860a6a),
+        (2, 0x04868a6a),
+        (2, 0x06968a6a),
+        (3, 0xbe8c2408),
+        (4, 0xf42c0202),
+        (7, 0xbe8d0380),
+        (7, 0xbe8b0380),
+        (8, 0x8afe0a0e),
+        (8, 0x8afe0e0c),
+        (9, 0xbf88fff6),
+    ] {
+        let mut bad = code;
+        bad[at] = replacement;
+        assert!(prove(&graph(&bad), WaveSize::Wave64).is_err(), "{at}");
+    }
+}
+
+#[test]
+fn wave64_nonempty_exec_does_not_prove_a_nonempty_removed_group() {
+    let code = [
+        0xbf880006, 0x7daa0f02, 0xbf880004, 0x7c060f02, 0x8afe6a7e, 0xbf880001, 0xbf82fff9,
+        0xbf810000,
+    ];
+    assert_eq!(
+        prove(&graph(&code), WaveSize::Wave64),
+        Err("loop progress unproved")
+    );
+}
