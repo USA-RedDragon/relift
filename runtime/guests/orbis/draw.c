@@ -587,6 +587,24 @@ static void drop_buffer(draw_spare *s)
     rl_vkdev_buf_free(s->v, &b->buf);
 }
 
+/** @brief Only completed draws return resources to the spare. Preparing a draw
+ * removes its inputs and outputs before they can be referenced by commands. */
+static bool reclaim_idle(void *context)
+{
+    draw_spare *s = context;
+    if (!s || (!s->ntargets && !s->nbuffers && !s->ntextures))
+        return false;
+    while (s->ntargets) {
+        draw_target old = remove_target(s, s->ntargets - 1);
+        drop_target(s->v, &old);
+    }
+    while (s->nbuffers)
+        drop_buffer(s);
+    while (s->ntextures)
+        drop_texture(s);
+    return true;
+}
+
 static void free_spare(draw_spare *s)
 {
     if (s->completed_fence)
@@ -678,7 +696,7 @@ static bool draw_buf(draw_job *j, rlvk_buf *buf, size_t size, uint32_t usage)
             break;
     }
     if (best == BUFFERS)
-        return rl_vkdev_buf_make(j->v, buf, size, usage, host, host);
+        return rl_vkdev_buf_make_reclaim(j->v, buf, size, usage, host, host, reclaim_idle, s);
     draw_buffer *b = &s->buffers[best];
     *buf = b->buf;
     buf->size = size;
@@ -947,8 +965,15 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         uint32_t sel = texture->selectors;
         view.components = (VkComponentMapping){ map[sel & 7], map[sel >> 3 & 7], map[sel >> 6 & 7], map[sel >> 9 & 7] };
     }
-    if (rl_vkdev_result(j->AllocateMemory(j->device, &alloc, NULL, &j->memory[i])) ||
-        rl_vkdev_result(j->BindImageMemory(j->device, j->image[i], j->memory[i], 0)) ||
+    VkDeviceMemory memory;
+    VkResult result = j->AllocateMemory(j->device, &alloc, NULL, &memory);
+    if ((result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) &&
+        !rl_vkdev_lost() && reclaim_idle(j->spare))
+        result = j->AllocateMemory(j->device, &alloc, NULL, &memory);
+    if (rl_vkdev_result(result))
+        return false;
+    j->memory[i] = memory;
+    if (rl_vkdev_result(j->BindImageMemory(j->device, j->image[i], j->memory[i], 0)) ||
         rl_vkdev_result(j->CreateImageView(j->device, &view, NULL, &j->view[i])))
         return false;
     return true;

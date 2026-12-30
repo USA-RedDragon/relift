@@ -191,6 +191,9 @@ int rl_vkdev_memory_type(const rlvk_dev *d, uint32_t bits, uint32_t want, uint32
 void rl_offscreen_wsi(rlvk_dev *d);
 /** @brief Makes b (freeing what it held): device-local, or host-visible and mapped (cached when asked). */
 bool rl_vkdev_buf_make(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host, bool cached);
+/** @brief Retry a memory allocation once on OOM if reclaim releases idle resources. */
+bool rl_vkdev_buf_make_reclaim(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host,
+                               bool cached, bool (*reclaim)(void *), void *context);
 /** @brief Frees b and zeroes it. */
 void rl_vkdev_buf_free(const rlvk_dev *d, rlvk_buf *b);
 /** @brief Makes host writes to a mapped b visible to the device. */

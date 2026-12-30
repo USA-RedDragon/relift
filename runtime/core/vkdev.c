@@ -1154,6 +1154,12 @@ void rl_vkdev_buf_free(const rlvk_dev *d, rlvk_buf *b)
 
 bool rl_vkdev_buf_make(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host, bool cached)
 {
+    return rl_vkdev_buf_make_reclaim(d, b, size, usage, host, cached, NULL, NULL);
+}
+
+bool rl_vkdev_buf_make_reclaim(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t usage, bool host,
+                               bool cached, bool (*reclaim)(void *), void *context)
+{
     rl_vkdev_buf_free(d, b);
     rlvk_buffer_create_info ci = { .sType = RLVK_ST_BUFFER_CREATE_INFO, .size = size, .usage = usage };
     rlvk_result r = d->vkCreateBuffer(d->device, &ci, NULL, &b->buffer);
@@ -1172,9 +1178,14 @@ bool rl_vkdev_buf_make(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t 
         .allocationSize = req.size,
         .memoryTypeIndex = (uint32_t)type,
     };
-    r = d->vkAllocateMemory(d->device, &ai, NULL, &b->memory);
+    rlvk_handle memory;
+    r = d->vkAllocateMemory(d->device, &ai, NULL, &memory);
+    if ((r == RLVK_ERROR_OUT_OF_HOST_MEMORY || r == RLVK_ERROR_OUT_OF_DEVICE_MEMORY) &&
+        reclaim && !rl_vkdev_lost() && reclaim(context))
+        r = d->vkAllocateMemory(d->device, &ai, NULL, &memory);
     if (r != RLVK_SUCCESS)
         return fail("vkAllocateMemory", r);
+    b->memory = memory;
     r = d->vkBindBufferMemory(d->device, b->buffer, b->memory, 0);
     if (r != RLVK_SUCCESS)
         return fail("vkBindBufferMemory", r);
