@@ -581,7 +581,7 @@ impl Schedule<'_> {
                                 continue;
                             }
                             if let Some(view) = &self.checked
-                                && view.issue(t, n)
+                                && view.issue(t, n, &node.inst)
                             {
                                 continue;
                             }

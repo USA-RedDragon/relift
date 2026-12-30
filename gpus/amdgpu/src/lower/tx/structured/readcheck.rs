@@ -8,6 +8,7 @@ mod batch;
 pub(super) mod coverage;
 pub(super) mod export;
 pub(super) mod scalar;
+pub(super) mod spill;
 
 /// In program order, not visit order. Root names the low USER_SGPR of
 /// the sole immutable, aligned, 48-bit pointer. Offset is in bytes.
@@ -34,6 +35,9 @@ pub(super) struct Proof {
 /// fence and host validation. Helpers and pixels retired by the leading
 /// position test exit before any request. No remaining operation depends on
 /// peers: a wave issues iff at least one real lane reaches that scalar path.
+/// For ADDTID, the caller guarantees enough private, wave-disjoint LDS.
+/// GLOBAL uses the same immutable root; a three-word read occupies two
+/// contiguous sites (two words then one), never a four-word overfetch.
 ///
 /// Set 1: ABI 0 as usual, zeroed 12-word rl_ps_request at 135, immutable
 /// view at 136. View header: epoch low/high, attempt, root version, byte
@@ -58,6 +62,10 @@ fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<Ch
     if matches!(body, std::borrow::Cow::Owned(_)) {
         graph = decode(&body)?;
     }
+    let private = spill::prove(&graph, options.wave64)?;
+    if batch && private {
+        return Err(stop("checked batch private LDS"));
+    }
     coverage::screen(&graph)?;
     export::prove(&graph, options.color_format)?;
     let mut proof = Proof {
@@ -72,6 +80,33 @@ fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<Ch
     for (n, node) in graph.nodes.iter().enumerate() {
         let i = &node.inst;
         let w = i.raw[0];
+        if let Some(words) = spill::width(i) {
+            if batch {
+                return Err(stop("checked batch GLOBAL"));
+            }
+            let site = spill::global(&graph, n, words, options.user_sgprs)?;
+            if root.replace(site.root).is_some_and(|r| r != site.root) {
+                return Err(stop("checked GLOBAL multiple roots"));
+            }
+            if proof.sites.len() + 1 + usize::from(words == 3) > 33 {
+                return Err(stop("checked site limit"));
+            }
+            proof.reads[n] = Some((proof.sites.len() as u32, 256 + (i.raw[1] >> 24)));
+            if words == 3 {
+                proof.sites.push(CheckedSite { words: 2, ..site });
+                proof.sites.push(CheckedSite {
+                    offset: site.offset + 8,
+                    words: 1,
+                    ..site
+                });
+            } else {
+                proof.sites.push(site);
+            }
+            continue;
+        }
+        if private && (w == spill::ZERO_M0 || spill::addtid(i)) {
+            continue;
+        }
         if i.encoding().name != "ENC_SMEM" {
             match i.name() {
                 "S_MOV_B32" if w == 0xbefc_0300 | options.user_sgprs => (),
@@ -253,10 +288,13 @@ impl View<'_> {
         t.m.emit_void(op::LABEL, &[done]);
     }
 
-    fn probe(&self, t: &mut Tx, site: u32) -> (u32, [u32; 12]) {
+    fn probe(&self, t: &mut Tx, site: u32, split: bool) -> (u32, [u32; 12]) {
         let s = self.proof.sites[site as usize];
         let slot = 5 + 28 * site;
-        for (buf, needed) in [(self.request, 12), (self.data, slot + 28)] {
+        for (buf, needed) in [
+            (self.request, 12),
+            (self.data, slot + if split { 56 } else { 28 }),
+        ] {
             let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[buf, 0]);
             let valid = t.testk(op::U_GREATER_THAN_EQUAL, len, needed);
             check(t, valid, fault::RESOURCE);
@@ -264,7 +302,7 @@ impl View<'_> {
         let lo = t.sreg(s.root);
         let hi = t.sreg(s.root + 1);
         let base = t.pair(lo, hi);
-        let last = s.offset + s.words * 4;
+        let last = s.offset + if split { 12 } else { s.words * 4 };
         let nonzero = t.nz64(base);
         let fits = t.testk64(op::U_LESS_THAN_EQUAL, base, (1 << 48) - u64::from(last));
         let valid = t.and_b(nonzero, fits);
@@ -299,22 +337,35 @@ impl View<'_> {
         (hit, fields)
     }
 
-    pub(super) fn issue(&self, t: &mut Tx, node: usize) -> bool {
+    pub(super) fn issue(&self, t: &mut Tx, node: usize, i: &crate::Inst) -> bool {
         let Some((site, dst)) = self.proof.reads[node] else {
-            return false;
+            return spill::emit(t, i);
         };
+        let split = spill::width(i) == Some(3);
+        self.copy(t, site, dst, split);
+        if split {
+            self.copy(t, site + 1, dst + 2, false);
+        }
+        true
+    }
+
+    fn copy(&self, t: &mut Tx, site: u32, dst: u32, split: bool) {
         if let Some(runs) = &self.proof.runs {
             self.batch(t, site, runs[site as usize]);
         } else {
-            let (hit, fields) = self.probe(t, site);
+            let (hit, fields) = self.probe(t, site, split);
             require(t, hit, |t| self.report(t, 0, &fields));
         }
         let s = self.proof.sites[site as usize];
         let slot = 5 + 28 * site;
         for j in 0..s.words {
             let value = self.load(t, slot + 12 + j);
-            t.set_sreg(dst + j, value);
+            if dst >= 256 {
+                let lane = t.cu(0);
+                t.set_vreg(dst - 256 + j, lane, value);
+            } else {
+                t.set_sreg(dst + j, value);
+            }
         }
-        true
     }
 }

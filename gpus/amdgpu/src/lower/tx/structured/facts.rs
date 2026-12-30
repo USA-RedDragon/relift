@@ -15,7 +15,10 @@ pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
         if name.contains("READFIRSTLANE") {
             return Err(stop("first lane partition unproved"));
         }
-        if name.contains("STORE") || name.contains("ATOMIC") || name.starts_with("DS_") {
+        if name.contains("STORE")
+            || name.contains("ATOMIC")
+            || name.starts_with("DS_") && !(checked && super::readcheck::spill::addtid(i))
+        {
             return Err(stop("memory effects unproved"));
         }
         if i.encoding().name.contains("DPP") || name.starts_with("IMAGE_") {
@@ -260,6 +263,38 @@ impl Facts {
         }
         if checked {
             use super::readcheck::coverage::{Effect, effect};
+            use super::readcheck::spill;
+            if w == spill::ZERO_M0 {
+                return Ok(());
+            }
+            if spill::addtid(i) || spill::width(i).is_some() {
+                if !self.full || self.whole {
+                    return Err(stop("checked private memory coverage"));
+                }
+                let z = i.raw[1];
+                let dst = z >> 24;
+                if let Some(words) = spill::width(i) {
+                    let addr = z & 255;
+                    self.source(256 + addr)?;
+                    let base = z >> 16 & 127;
+                    if matches!(base, 125 | 127) {
+                        self.source(257 + addr)?;
+                    } else {
+                        self.source(base)?;
+                        self.source(base + 1)?;
+                    }
+                    for r in dst..dst + words {
+                        self.write_vector(r as usize, options)?;
+                    }
+                    self.vm.issue(dst..dst + words);
+                    return Ok(());
+                }
+                return if i.name() == "DS_WRITE_ADDTID_B32" {
+                    self.source(256 + (z >> 8 & 255))
+                } else {
+                    self.write_vector(dst as usize, options)
+                };
+            }
             match effect(i) {
                 Some(Effect::Save(dst)) => {
                     if self.whole {

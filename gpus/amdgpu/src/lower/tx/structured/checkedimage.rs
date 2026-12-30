@@ -141,6 +141,11 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
         cutoff: None,
         runs: None,
     };
+    if graph.nodes.iter().any(|node| {
+        readcheck::spill::addtid(&node.inst) || readcheck::spill::width(&node.inst).is_some()
+    }) {
+        return Err(stop("checked image private memory"));
+    }
     let mut frozen = loads.iter();
     let mut offset = 0;
     let mut prefix = true;

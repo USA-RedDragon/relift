@@ -280,17 +280,27 @@ fn prove_definitions(
         let next = flags & flag::TERMINATOR == 0 && (!branch || flags & flag::CONDITIONAL != 0);
         edges.push([taken, (next && k + 1 < program.len()).then_some(k + 1)]);
     }
+    prove_slots(&edges, count, |k| {
+        accesses[k].map(|(slot, a)| (slot, a.write))
+    })
+}
+
+pub(super) fn prove_slots(
+    edges: &[[Option<usize>; 2]],
+    count: usize,
+    access: impl Fn(usize) -> Option<(usize, bool)>,
+) -> Check<()> {
     for base in (0..count).step_by(128) {
-        let mut missing = vec![0u128; program.len()];
+        let mut missing = vec![0u128; edges.len()];
         missing[0] = u128::MAX;
         let mut queue = VecDeque::from([0]);
         while let Some(k) = queue.pop_front() {
             let mut out = missing[k];
-            if let Some((slot, a)) = accesses[k]
+            if let Some((slot, write)) = access(k)
                 && (base..base + 128).contains(&slot)
             {
                 let bit = 1 << (slot - base);
-                if a.write {
+                if write {
                     out &= !bit;
                 } else if out & bit != 0 {
                     return Err("lane spill undefined slot");

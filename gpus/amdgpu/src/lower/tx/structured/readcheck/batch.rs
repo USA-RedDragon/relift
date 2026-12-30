@@ -56,7 +56,7 @@ impl View<'_> {
         }
         let mut ready = t.m.c_bool(true);
         for site in start..start + count {
-            let (hit, fields) = self.probe(t, site);
+            let (hit, fields) = self.probe(t, site, false);
             ready = t.and_b(ready, hit);
             let [miss, next] = [(); 2].map(|_| t.m.id());
             t.m.emit_void(op::SELECTION_MERGE, &[next, 0]);
