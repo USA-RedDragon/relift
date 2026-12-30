@@ -290,7 +290,7 @@ static bool pixel_enable(const rl_orbis_pm4 *p, uint32_t inputs, uint32_t flags)
 
 static uint32_t packed_control(const rl_orbis_graphics *v, unsigned i)
 {
-    unsigned halves = i < 8 ? (v->packed_inputs >> (2 * i)) & 3u : 0;
+    unsigned halves = i < 16 ? (v->packed_inputs >> (2 * i)) & 3u : 0;
     return halves ? (1u << 19) | (halves << 24) : 0;
 }
 
@@ -298,11 +298,12 @@ static bool packed_flat_inputs(const rl_orbis_graphics *ps, unsigned count)
 {
     if (!ps->flat_params)
         return true;
-    if (!(ps->requirements & RL_ORBIS_PS_DISCARD) || (ps->flat_params & 3u) || count > 8 ||
-        (ps->flat_params >> count) || !(ps->requirements & RL_ORBIS_PS_PARAM1))
+    bool sampled = (ps->requirements & RL_ORBIS_PS_ARITHMETIC) && (ps->requirements & RL_ORBIS_PS_TEXTURE);
+    if ((!sampled && (!(ps->requirements & RL_ORBIS_PS_DISCARD) || (ps->flat_params & 3u) || count > 8)) ||
+        count > 31 || (ps->flat_params >> count) || !(ps->requirements & RL_ORBIS_PS_PARAM1))
         return false;
     for (unsigned i = 0; i < count; ++i) {
-        if (!((ps->param_channels[0] >> (4 * i)) & 15u) ||
+        if (!((ps->param_channels[i / 8] >> (4 * (i % 8))) & 15u) ||
             ((ps->flat_params & (1u << i)) && packed_control(ps, i)))
             return false;
     }
@@ -741,7 +742,7 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
-        if (reg == 0xA191 && ((pair->pixel->flat_params & 1) ||
+        if (reg == 0xA191 && ((pair->pixel->flat_params & 1) || packed_control(pair->pixel, 0) ||
             ((pair->vertex->requirements & RL_ORBIS_GS_PARAM0) && rl_orbis_pm4_reg(p, reg))))
             continue;
         unsigned mask = fields[i].mask;
@@ -971,7 +972,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
                        !samples[0].constant_sampler && !samples[1].constant_sampler &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
         bool center_export = rl_orbis_center_export(pair);
-        bool sampled = images && record && samples && (ps->color_format == 4 || center_export) && !ps->packed_inputs &&
+        bool sampled = images && record && samples && (ps->color_format == 4 || center_export) &&
                        rl_orbis_sampled_inputs(ps->ps_input_addr) &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
         if (sampled && (ps->ps_input_addr & 0x11)) {
@@ -1225,12 +1226,16 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             if (!declared)
                 declared = 1;
         }
-        if (pair->pixel->packed_inputs &&
-            (!snapshot || !arithmetic || !packed_flat_inputs(pair->pixel, declared) ||
-             primitive != RL_ORBIS_PRIM_TRIANGLES || stage != 2 ||
-             declared < 3 || declared > 8 || last + 1 != declared || pair->pixel->dx10_clamp_key != 2 ||
-             (pair->pixel->packed_inputs & 15u) || (pair->pixel->packed_inputs >> (2 * declared))))
-            issue(pair, "FP16 interpolation requires dense NGG triangles");
+        if (pair->pixel->packed_inputs) {
+            const rl_orbis_graphics *v = pair->pixel;
+            bool sampled = (v->requirements & RL_ORBIS_PS_ARITHMETIC) && (v->requirements & RL_ORBIS_PS_TEXTURE);
+            if (!snapshot || !arithmetic || !packed_flat_inputs(v, declared) ||
+                primitive != RL_ORBIS_PRIM_TRIANGLES || stage != 2 || v->dx10_clamp_key != 2 ||
+                !declared || last != (declared > 2 ? declared - 1 : 0) ||
+                (!sampled && (declared < 3 || declared > 8 || (v->packed_inputs & 15u))) ||
+                (declared < 16 && (v->packed_inputs >> (2 * declared))))
+                issue(pair, "FP16 interpolation requires dense NGG triangles");
+        }
         bool linked = arithmetic || flat || wide_quad;
         if (wide_quad || ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
                                                         RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW)))) {
@@ -1462,10 +1467,13 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "PARAM0 requirements");
             if ((ps & RL_ORBIS_PS_PARAM0_ZW) && !(gs & RL_ORBIS_GS_PARAM0_ZW))
                 issue(pair, "PARAM0_ZW missing");
-            const char *input = input_zero_error(rl_orbis_pm4_reg(p, 0xA191), mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 1));
+            uint32_t packed0 = packed_control(pair->pixel, 0);
+            const char *input = input_zero_error(rl_orbis_pm4_reg(p, 0xA191) ^ packed0,
+                                                  mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 1));
             if (input && !(pair->rectangle_offset_one && pair->use_param_spv))
                 issue(pair, input);
-            if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 2) ? 1025u : 1u))
+            uint32_t control1 = mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 2) ? 1025u : 1u;
+            if (second && rl_orbis_pm4_reg(p, 0xA192) != (control1 | packed_control(pair->pixel, 1)))
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if (parameter_control(p, pair->pixel) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");

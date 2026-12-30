@@ -146,7 +146,7 @@ impl Catalog {
         let refuse = |name: &str| format!("{reason}; image: {name}");
         let exports: Vec<_> = program.iter().copied().filter(|i| i.name() == "EXP").collect();
         let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
-        let SampledInputs { channels, flat } = SampledInputs::prove(&program, declared, inputs).map_err(refuse)?;
+        let SampledInputs { channels, flat, packed } = SampledInputs::prove(&program, declared, inputs).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let mut plan = match snapshot::prove_images(recipes.as_deref().unwrap_or(&program), users, wide) {
             Ok(plan) => plan,
@@ -194,6 +194,9 @@ impl Catalog {
             return Err(refuse("coverage requires interpolated ordinary 2D samples"));
         }
         let requirements = requirements | if discard { 16384 } else { 0 };
+        if packed != 0 {
+            self.packed_inputs.insert(code.clone(), packed);
+        }
         self.arithmetic_channels.insert(code.clone(), channels);
         let key = Variant {
             stage: 1,

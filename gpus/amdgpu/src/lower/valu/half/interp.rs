@@ -11,6 +11,8 @@ impl Tx {
         let [w, z, ..] = i.raw;
         let second = i.name() == "V_INTERP_P2_F16";
         let src = z >> 18 & 511;
+        let lv = i.name() == "V_INTERP_P1LV_F16";
+        let ij = z >> 9 & 511;
         if self.half_mode != 0xc0 || self.ieee || self.dx10_clamp != Some(true) {
             return unsupported(
                 i,
@@ -20,13 +22,11 @@ impl Tx {
         if i.encoding().name != "ENC_VOP3"
             || w & 0xbf00 != 0
             || z >> 27 != 0
-            || z & 63 >= 8
-            || z >> 9 & 511 != 256 + u32::from(second)
-            || if second {
-                src < 256
-            } else {
-                src != 0 || w & 0x4000 != 0
-            }
+            || z & 63 >= 16
+            || !self.combined_sampler && (lv || z & 63 >= 8 || ij != 256 + u32::from(second))
+            || ij < 256
+            || !second && w & 0x4000 != 0
+            || if second || lv { src < 256 } else { src != 0 }
         {
             return unsupported(i, "FP16 interpolation operands");
         }
@@ -40,9 +40,12 @@ impl Tx {
             let args = [b, one, minus].map(|x| t.half_parts(x));
             let delta = t.half_math("V_FMA_F16", args);
             let delta = t.half_channel(delta, 0);
-            let coord = t.vreg(u32::from(second), lane);
+            let coord = t.vreg(ij - 256, lane);
             let addend = if second {
                 t.vreg(src - 256, lane)
+            } else if lv {
+                let word = t.vreg(src - 256, lane);
+                t.half_channel(word, z >> 8 & 1)
             } else {
                 t.half_channel(a, 0)
             };

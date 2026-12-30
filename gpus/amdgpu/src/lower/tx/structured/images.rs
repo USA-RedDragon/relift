@@ -269,6 +269,19 @@ pub(super) fn prove(
                     dst
                 } else {
                     match i.encoding().name {
+                    "ENC_VOP3" if n.starts_with("V_INTERP_") => {
+                        let d = w & 255;
+                        if overwritten.get((z >> 9 & 255) as usize) != Some(&false) {
+                            return Err(stop("FP16 interpolation input clobbered"));
+                        }
+                        if n != "V_INTERP_P1LL_F16" {
+                            inputs.push(get(z >> 18 & 255)?);
+                        }
+                        if n == "V_INTERP_P2_F16" && let Some(old) = ready[d as usize] {
+                            inputs.push(old);
+                        }
+                        d
+                    }
                     "ENC_VINTRP" => {
                         let d = w >> 18 & 255;
                         let second = n == "V_INTERP_P2_F32";

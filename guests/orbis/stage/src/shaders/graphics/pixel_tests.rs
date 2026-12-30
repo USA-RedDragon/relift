@@ -13,6 +13,7 @@ mod level_zero;
 mod multiplier_tests;
 mod ordinary_mixed;
 mod sampled_inputs;
+mod parameters;
 mod unlinked;
 mod position_quad;
 mod shifted;

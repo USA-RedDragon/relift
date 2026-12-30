@@ -2156,6 +2156,21 @@ TEST(orbis_graphics_exact_variants)
     const rl_orbis_indirect mixed_image = { .version = 7, .load_count = 1, .samples = { { .dimension = 1 } } };
     program.indirect = &mixed_image;
     {
+        catalog[0].packed_inputs = 0xCu;
+        set(p, 0xA192, 0x3080001);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        if (reason)
+            fprintf(stderr, "sampled packed PARAM1: %s\n", reason);
+        CHECK(!reason && pair.use_param_spv);
+        set(p, 0xA192, 0x1080001);
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        set(p, 0xA192, 0x3080001);
+        catalog[0].packed_inputs |= 0x10;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        set(p, 0xA192, 1);
+        catalog[0] = shifted;
+    }
+    {
         rl_orbis_graphics vertex = catalog[1];
         catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_POS0_ONLY;
         set(p, 0xA1B1, 0x80);

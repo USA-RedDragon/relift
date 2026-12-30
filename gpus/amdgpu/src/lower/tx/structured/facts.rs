@@ -35,7 +35,8 @@ struct Facts {
     vector: [bool; 256],
     addr: u32,
     packed: [bool; 256],
-    first: [Option<(u8, u8)>; 256],
+    first: [Option<(u16, u8)>; 256],
+    halves: [u8; 256],
     center: Option<[bool; 2]>,
     primitive: bool,
     full: bool,
@@ -64,6 +65,9 @@ impl Facts {
             if *a != b {
                 *a = None;
             }
+        }
+        for (a, b) in self.halves.iter_mut().zip(other.halves) {
+            *a &= b;
         }
         for (a, b) in self.vector.iter_mut().zip(other.vector) {
             *a &= b;
@@ -134,6 +138,7 @@ impl Facts {
             center[dst] = false;
         }
         self.first[dst] = None;
+        self.halves[dst] = 0;
         self.packed[dst] = false;
         self.vector[dst] |= self.full;
         Ok(())
@@ -302,9 +307,41 @@ impl Facts {
                 }
                 self.primitive = true;
             }
+            "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16" | "V_INTERP_P2_F16" if options.combined_sampler => {
+                let z = i.raw[1];
+                let dst = (w & 255) as usize;
+                self.vm.check((z >> 9 & 255) as usize)?;
+                let key = (512 | (z & 511) as u16, super::SampledInputs::pair(self.addr, i)
+                    .ok_or_else(|| stop("FP16 interpolation I/J"))?);
+                if !self.primitive || !self.full {
+                    return Err(stop("FP16 interpolation M0 or execution mask"));
+                }
+                let src = z >> 18 & 511;
+                if name == "V_INTERP_P2_F16" {
+                    self.vm.check((src - 256) as usize)?;
+                    if self.first[(src - 256) as usize] != Some(key) {
+                        return Err(stop("FP16 P2 needs matching P1 attribute, channel, half and I/J"));
+                    }
+                    let old = if self.vector[dst] || self.first[dst].is_some_and(|(a, _)| a >= 512) {
+                        3
+                    } else {
+                        self.halves[dst]
+                    };
+                    self.write_vector(dst, options)?;
+                    self.halves[dst] = old | (1 << (w >> 14 & 1));
+                    self.vector[dst] = self.halves[dst] == 3;
+                } else {
+                    if name == "V_INTERP_P1LV_F16" {
+                        self.source(src)?;
+                    }
+                    self.write_vector(dst, options)?;
+                    self.first[dst] = Some(key);
+                    self.vector[dst] = false;
+                }
+            }
             "V_INTERP_MOV_F32" if options.combined_sampler => {
                 let dst = (w >> 18 & 255) as usize;
-                if !self.primitive || !self.full || dst < 2 || i.field("VSRC") != Some(2) {
+                if !self.primitive || !self.full || !matches!(i.field("VSRC"), Some(0..=2)) {
                     return Err(stop("flat P0 primitive or destination"));
                 }
                 self.write_vector(dst, options)?;
@@ -313,15 +350,15 @@ impl Facts {
                 let dst = (w >> 18 & 255) as usize;
                 self.vm.check((w & 255) as usize)?;
                 self.vm.check(dst)?;
-                let attr = (w >> 8) as u8;
+                let attr = u16::from((w >> 8) as u8);
                 let first = name == "V_INTERP_P1_F32";
                 let pair = super::SampledInputs::pair(self.addr, i)
                     .ok_or_else(|| stop("packed interpolation I/J"))?;
                 if !(self.addr == 2 || options.combined_sampler && super::SampledInputs::valid(self.addr))
                     || !self.primitive
                     || !self.full
-                    || dst == 1
-                    || dst == 0 && self.center.is_none()
+                    || !options.combined_sampler && (dst == 1 || dst == 0 && self.center.is_none())
+                    || first && options.combined_sampler && dst == (w & 255) as usize
                     || self.center.is_some_and(|live| !live[usize::from(!first)])
                     || !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
@@ -334,6 +371,7 @@ impl Facts {
                     {
                         center[0] = false;
                     }
+                    self.halves[dst] = 0;
                     self.first[dst] = Some((attr, pair));
                     self.vector[dst] = false;
                     self.packed[dst] = false;
@@ -538,6 +576,7 @@ pub(super) fn prove(
         addr: options.ps_input_addr,
         packed: [false; 256],
         first: [None; 256],
+        halves: [0; 256],
         center: reuse_center.then_some([true; 2]),
         primitive: false,
         full: true,

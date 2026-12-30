@@ -232,6 +232,9 @@ fn lower_with_slots(
     if sampled {
         for node in &mut graph.nodes {
             normalize_pixel_wait(&mut node.inst).map_err(stop)?;
+            if node.inst.name().starts_with("V_INTERP_") {
+                node.inst = SampledInputs::parameter(&node.inst).map_err(stop)?;
+            }
         }
         launch::project(&mut graph, options.ps_input_addr)?;
     }
@@ -462,6 +465,10 @@ impl Schedule<'_> {
                                             .filter(|_| self.plan.loops.is_empty() || !loop_regions::target(self.graph, n))
                                             .map(|k| &self.graph.nodes[k].inst);
                                         image_forms::emit(t, &node.inst, previous)?;
+                                        continue;
+                                    }
+                                    "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16" | "V_INTERP_P2_F16" => {
+                                        t.interpolate_half(&node.inst)?;
                                         continue;
                                     }
                                     "EXP" => proof.guard_export(t, n)?,
