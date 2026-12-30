@@ -407,8 +407,7 @@ pub(super) fn lower(
             if let Some(count) = packed {
                 let selector = 8 + 4 * count;
                 let src = i.raw[0] & 255;
-                if !global
-                    && i.raw[0] & !255 == 0xbeea0300
+                if i.raw[0] & !255 == 0xbeea0300
                     && (selector + slot..selector + count).contains(&src)
                 {
                     let j = p.get(n + 1).ok_or_else(|| {
@@ -423,7 +422,7 @@ pub(super) fn lower(
                     && global_rows.consume(
                         i,
                         &mut reads,
-                        slot < count,
+                        &mut selection,
                         &mut defined,
                         &mut vertex,
                     )?

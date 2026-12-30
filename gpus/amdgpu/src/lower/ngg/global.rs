@@ -13,7 +13,7 @@ impl Rows {
         &mut self,
         i: &Inst,
         reads: &mut Reads,
-        more_fetches: bool,
+        selection: &mut super::formatted::IndexSelection,
         defined: &mut [bool; 256],
         vertex: &mut Vec<Inst>,
     ) -> Res<bool> {
@@ -22,7 +22,6 @@ impl Rows {
         let rhs = (w >> 9 & 255) as usize;
         let dst = (w >> 17 & 255) as usize;
         let ready = |v: usize| defined[v] && !reads.vector_pending(v);
-        let reserved = |v| more_fetches && matches!(v, 5 | 8);
         let read = |v: u32| match v {
             128..=208 | 240..=248 => true,
             256..=511 => ready((v - 256) as usize),
@@ -38,7 +37,8 @@ impl Rows {
                 let Some(scale) = self.scales.get(src as usize).copied().flatten() else {
                     return unsupported(i, "NGG GLOBAL nonliteral MAD scale");
                 };
-                if reserved(dst) || reads.vector_pending(dst) {
+                selection.write(i, dst..dst + 1)?;
+                if reads.vector_pending(dst) {
                     return unsupported(i, "NGG GLOBAL row destination");
                 }
                 vertex.push(
@@ -81,7 +81,8 @@ impl Rows {
                     return unsupported(i, "NGG GLOBAL destination range");
                 };
                 let v = v as usize;
-                if (v..v + 4).any(|r| reserved(r) || reads.vector_pending(r)) {
+                selection.write(i, v..v + 4)?;
+                if (v..v + 4).any(|r| reads.vector_pending(r)) {
                     return unsupported(i, "NGG GLOBAL destination unavailable");
                 }
                 defined[v..v + 4].fill(true);
@@ -101,7 +102,8 @@ impl Rows {
             }
             _ => return Ok(false),
         };
-        if reserved(dst) || reads.vector_pending(dst) {
+        selection.write(i, dst..dst + 1)?;
+        if reads.vector_pending(dst) {
             return unsupported(i, "NGG GLOBAL arithmetic destination");
         }
         defined[dst] = true;

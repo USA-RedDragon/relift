@@ -2849,6 +2849,48 @@ fn ngg_global_pointer_pair() {
 }
 
 #[test]
+fn ngg_global_early_fetch_index() {
+    use relift_gpu_amdgpu::Decode;
+
+    let mut words = indexed_global_program();
+    words[133] = 0x1312_1110;
+    let row = words[122..129].to_vec();
+    for bias in (1..=5).rev() {
+        let mut next = row.clone();
+        next[1] = (bias as f32).to_bits();
+        words.splice(129..129, next);
+    }
+    let last = words.iter().position(|&w| w == 0xe00c_2000).unwrap();
+    words.insert(last, 0x7e0a_02c0);
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).expect("early GLOBAL attribute index");
+    assert_eq!(catalog.entries.len(), 2);
+    let (table, body) = super::tables::normalize(&words, 8).unwrap();
+    let mut options = super::Options::graphics(super::Stage::Geometry, 8, 0);
+    options.float_mode = 0xc0;
+    let lower = |body: &[super::Inst]| {
+        relift_gpu_amdgpu::lower::lower_ngg_global_rows(body, &options, table.count, true)
+    };
+    lower(&body).unwrap();
+    let fetch = body.iter().position(|i| i.raw[0] == 0xe00c_2000).unwrap();
+    assert_eq!(body[fetch - 1].raw[0], 0x7e0a_02c0);
+    let mut bad = body.clone();
+    bad.insert(fetch, super::Isa::Ps5.decode(&[0x7e00_0280]).unwrap());
+    let err = lower(&bad).unwrap_err().to_string();
+    assert!(err.contains("NGG packed early index overwritten"), "{err}");
+    let mut late = body;
+    let select = late.iter().position(|i| i.raw[0] == 0x0200_1105).unwrap();
+    late.drain(select - 1..=select);
+    let err = lower(&late).unwrap_err().to_string();
+    assert!(err.contains("NGG packed fetch index definition"), "{err}");
+    if let Some(path) = std::env::var_os("RELIFT_NGG_EARLY_GLOBAL_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_global_pointer_offset() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;
