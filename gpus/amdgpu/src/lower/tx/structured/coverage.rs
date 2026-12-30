@@ -125,9 +125,9 @@ impl<'g> Coverage<'g> {
                 _ if name.starts_with("V_") && !name.starts_with("V_CMPX")
                     && !name.contains("LANE") && !i.encoding().name.contains("DPP")
                     || !terminal && i.encoding().name == "ENC_SMEM" && name.contains("LOAD")
-                    || matches!(name, "S_MOV_B32" | "S_ADD_U32" | "S_ADD_I32" | "S_SUB_U32" | "S_SUB_I32") =>
+                    || name == "S_MOV_B32" || super::scalar::decode(i).is_some() =>
                 {
-                    let written = scalar_writes(i, wave);
+                    let written = super::scalar::decode(i).map_or_else(|| scalar_writes(i, wave), |alu| alu.writes);
                     if written & (width.bits << EXEC_LO) != 0 || saved.is_some_and(|r| written & (width.bits << r) != 0) {
                         return Err(stop("coverage EXEC or saved pair clobbered"));
                     }

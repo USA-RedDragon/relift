@@ -506,3 +506,36 @@ fn sampled_float_modifiers() {
         assert!(sample(&[&PREFIX, &code, &TAIL]).is_err());
     }
 }
+
+#[test]
+fn sampled_scalar_data_not_ballots() {
+    const READ: u32 = 0x7e040214;
+    for (words, result) in [
+        (&[0x8f148283][..], 12),
+        (&[0x92148283], 28),
+        (&[0xb014fffe], 0xfffffffe),
+        (&[0xbe9404ff, 0x87654321], 0x87654321),
+        (&[0xbe9404ff, 0x87654321, 0xbe940315], 0),
+        (&[0x93148283], 6),
+        (&[0x87148283], 2),
+        (&[0x88148483], 7),
+        (&[0x9394ff8a, 0x20001], 1),
+        (&[0x9414ff8e, 0x20001], u32::MAX),
+        (&[0xbf0d8182, 0x85148483], 3),
+        (&[0xbf0c8182, 0x85148483], 4),
+        (&[0xb0140003, 0xb8140007], 21),
+        (&[0xbeea0383, 0x9314826a], 6),
+    ] {
+        let code = [words, &[READ]].concat();
+        sample(&[&PREFIX, &code, &TAIL]).unwrap_or_else(|e| panic!("scalar {words:x?}: {e}"));
+        assert_eq!(eval(&code, 0, 0), result, "{words:x?}");
+    }
+    for code in [
+        &[0x8f148217][..], &[0xb8140007], &[0x85148483], &[0xbe880382], &[0xbe900382],
+        &[0xbe9f0382], &[LT, 0x9314826a], &[LT, 0xbeeb0382, SELECT], &[0xbeea0481, SELECT],
+        &[0xbeea0382, LT, 0x7e04026a], &[0xbf0d816a], &[0xb0140001, 0x931482fb],
+    ] {
+        assert!(sample(&[&PREFIX, code, &TAIL]).is_err(), "{code:x?}");
+    }
+    assert!(sample(&[&PREFIX[..4], &[0xbe940308], &PREFIX[4..], &TAIL]).is_err());
+}

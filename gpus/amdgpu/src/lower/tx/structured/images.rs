@@ -105,6 +105,7 @@ pub(super) fn prove(
     let mut masks = [None; 107];
     let mut restricted = None;
     let mut bypasses: Vec<(usize, [Option<Ready<'_>>; 256])> = Vec::new();
+    let mut modified = 0u128;
     let mut restored = false;
     let mut overwritten = [false; 2];
     for (site, node) in graph.nodes.iter().enumerate() {
@@ -137,6 +138,7 @@ pub(super) fn prove(
             _ if coverage.restricts(site) => {
                 restricted = Some(masks[106].ok_or_else(|| stop("image SAVEEXEC missing helper VCC"))?);
             }
+            _ if let Some(alu) = super::scalar::decode(i) => modified |= alu.writes,
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
             "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => (),
@@ -157,6 +159,11 @@ pub(super) fn prove(
             }
             "EXP" => coverage.commit(site)?,
             n if super::image_forms::sampled(n) => {
+                let image = (z >> 16 & 31) * 4;
+                let sampler = if super::image_forms::samplerless(n) { 0 } else { 15u128 << ((z >> 21 & 31) * 4) };
+                if modified & ((255 << image) | sampler) != 0 {
+                    return Err(stop("image scalar write to frozen resource"));
+                }
                 let source = [
                     slot(loads, site, (z >> 16 & 31) * 4, 8)?,
                     if super::image_forms::samplerless(n) { u32::MAX }

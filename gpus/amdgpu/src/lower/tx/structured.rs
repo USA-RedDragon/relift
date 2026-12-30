@@ -10,6 +10,7 @@ mod exports;
 mod predicates;
 mod words;
 mod half;
+mod scalar;
 mod facts;
 mod frozen;
 mod image_forms;

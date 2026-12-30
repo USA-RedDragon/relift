@@ -76,7 +76,7 @@ impl Facts {
 
     fn source(&self, src: u32) -> Res<()> {
         let defined = match src {
-            0..=105 => self.scalar & (1 << src) != 0,
+            0..=107 => self.scalar & (1 << src) != 0,
             128..=208 | 240..=248 | 255 => true,
             256..=511 => self.vector[src as usize - 256],
             _ => false,
@@ -166,6 +166,23 @@ impl Facts {
             return Err(stop("instruction after DONE"));
         }
         let width = MaskWidth::from_wide(options.wave64);
+        if options.combined_sampler && let Some(data) = super::scalar::decode(i) {
+            if data.needs_scc && !self.scc {
+                return Err(stop("image undefined SCC"));
+            }
+            for r in data.reads {
+                self.source(r)?;
+            }
+            let written = data.writes;
+            if written >> 108 != 0 || written & (self.pending | (1 << options.user_sgprs)) != 0 {
+                return Err(stop("image scalar destination, primitive or pending"));
+            }
+            self.scc |= data.sets_scc;
+            self.scalar |= written;
+            self.masks &= !(width.clobbered(written));
+            self.coverage &= !(width.clobbered(written));
+            return Ok(());
+        }
         if options.combined_sampler && let Some(effect) = super::predicates::decode(i, width)? {
             use super::predicates::Output;
             for word in effect.words {
@@ -205,8 +222,9 @@ impl Facts {
             return self.sdwa(i, options);
         }
         match name {
-            n if options.combined_sampler && n == width.wqm => (),
+            n if options.combined_sampler && n == width.wqm => self.scc = false,
             n if options.combined_sampler && n == width.saveexec => {
+                self.scc = false;
                 self.copy_mask(d, 126, options)?;
                 if w & 255 == 106 {
                     if self.masks & (1 << 106) == 0 {

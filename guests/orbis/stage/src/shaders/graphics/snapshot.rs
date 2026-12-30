@@ -631,7 +631,7 @@ fn prove_impl(
                 state.write(dst, 1)?[0] = source;
                 condition = None;
             }
-            "S_LSHL_B32" if (128..160).contains(&b) => {
+            "S_LSHL_B32" if (128..160).contains(&b) && (!images || state.read(a).is_ok()) => {
                 let mut src = state.read(a).map_err(|e| format!("{e} shift"))?;
                 if src.shift != 0 {
                     return Err("pixel snapshot composed shift".into());
@@ -855,6 +855,19 @@ fn prove_impl(
                     .iter()
                     .filter(|o| o.output)
                     .all(|o| matches!(o.kind, relift_gpu_amdgpu::table::Kind::Vgpr)) => {}
+            "S_BITCMP0_B32" | "S_BITCMP1_B32" if images => condition = None,
+            n if images && n.starts_with("S_CMP_") && (n.ends_with("_U32") || n.ends_with("_I32")) => {
+                condition = None;
+            }
+            "S_CSELECT_B32" | "S_ADDC_U32" | "S_SUBB_U32" | "S_ADD_U32" | "S_SUB_U32"
+            | "S_SUB_I32" | "S_MIN_U32" | "S_MAX_U32" | "S_MIN_I32" | "S_MAX_I32" | "S_OR_B32"
+            | "S_XOR_B32" | "S_ANDN2_B32" | "S_ORN2_B32" | "S_NAND_B32" | "S_NOR_B32"
+            | "S_XNOR_B32" | "S_LSHL_B32" | "S_LSHR_B32" | "S_ASHR_I32" | "S_BFE_U32"
+            | "S_BFE_I32" | "S_ABSDIFF_I32" | "S_LSHL1_ADD_U32" | "S_LSHL2_ADD_U32"
+            | "S_LSHL3_ADD_U32" | "S_LSHL4_ADD_U32" if images => {
+                state.write(dst, 1)?[0] = Source::default();
+                condition = None;
+            }
             _ => return Err(format!("pixel snapshot {name}")),
         }
     }
@@ -873,6 +886,18 @@ fn prove_impl(
 mod tests {
     use super::*;
     use relift_gpu_amdgpu::{Decode, Isa};
+
+    #[test]
+    fn image_scalar_math_never_licenses_a_resource() {
+        let mut words = [
+            0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x8f148283, 0xbf0d8114, 0x85148483, 0x88148483,
+            0xf4200208, 0xfa000010, 0xbf8cc07f, 0xbf810000,
+        ];
+        let trace = |w: &[u32]| prove_images(&Isa::Ps5.decode_all(w).unwrap(), 6, true);
+        trace(&words).unwrap();
+        words[6] = 0x88108483;
+        assert!(trace(&words).is_err());
+    }
 
     #[test]
     fn compare_literal_and_movk_clobber_only_their_destinations() {
