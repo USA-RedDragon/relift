@@ -1,4 +1,8 @@
+#[cfg(any(test, feature = "checked-pixel-rows"))]
+mod checked_sampler;
 mod scalar;
+#[cfg(any(test, feature = "checked-pixel-rows"))]
+pub use checked_sampler::{CheckedSampler, emit_checked_sampler};
 
 use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;

@@ -14,6 +14,8 @@ mod pixel;
 mod pixel_tests;
 mod quad_sampler;
 mod snapshot;
+#[cfg(any(test, feature = "checked-pixel-rows"))]
+pub use snapshot::{CheckedSampler, emit_checked_sampler};
 mod tables;
 mod vertex;
 #[cfg(test)]

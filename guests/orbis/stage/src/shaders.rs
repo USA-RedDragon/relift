@@ -13,6 +13,8 @@ mod anchor;
 mod checkpoint;
 mod gfx7;
 mod graphics;
+#[cfg(any(test, feature = "checked-pixel-rows"))]
+pub use graphics::{CheckedSampler, emit_checked_sampler};
 mod indexed_buffer;
 mod recipe;
 mod width;

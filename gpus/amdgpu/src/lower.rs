@@ -72,6 +72,7 @@ pub use projection::{
 pub use tx::{
     PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes,
 };
+pub use tx::{SamplerRecipe, SamplerValue};
 mod quad;
 pub use quad::{
     QuadTexture, lower_guarded_discard, lower_quad_snapshot, lower_quad_texture,

@@ -17,6 +17,8 @@ mod memory;
 mod metadata;
 mod modules;
 mod shaders;
+#[cfg(any(test, feature = "checked-pixel-rows"))]
+pub use shaders::{CheckedSampler, emit_checked_sampler};
 #[cfg(test)]
 mod tests;
 mod tls;

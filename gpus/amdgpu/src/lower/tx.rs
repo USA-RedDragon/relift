@@ -19,6 +19,7 @@ pub use structured::{
 pub use structured::{
     PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes,
 };
+pub use structured::{SamplerRecipe, SamplerValue};
 
 use super::{
     ABI_BINDING, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, KAT_BINDING, KAT_FAULT, KAT_MEMORY,

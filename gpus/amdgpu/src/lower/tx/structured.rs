@@ -25,6 +25,8 @@ pub use readcheck::checkeddesc::{
 pub use readcheck::{
     CheckedBuffer, CheckedRead, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
 };
+mod sampler_math;
+pub use sampler_math::{SamplerRecipe, SamplerValue};
 mod scalar;
 mod words;
 pub use images::pixel_empty_exec_alu;

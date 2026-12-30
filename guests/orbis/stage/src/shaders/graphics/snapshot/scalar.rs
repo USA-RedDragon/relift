@@ -55,9 +55,17 @@ impl Graph {
         if self.roots.is_empty() {
             return Ok(String::new());
         }
+        self.emit_named(c, &format!("pixel_eval{row}"))?;
+        Ok(format!(", .pixel_eval = pixel_eval{row}"))
+    }
+
+    pub(super) fn emit_named(&self, c: &mut String, name: &str) -> fmt::Result {
+        if self.roots.is_empty() {
+            return Ok(());
+        }
         writeln!(
             c,
-            "static bool pixel_eval{row}(uint32_t id, const void *data, bool (*read_word)(const void *, uint32_t, uint32_t *), uint32_t *out) {{"
+            "static bool {name}(uint32_t id, const void *data, bool (*read_word)(const void *, uint32_t, uint32_t *), uint32_t *out) {{"
         )?;
         writeln!(c, "    (void)data; (void)read_word;\n    switch (id) {{")?;
         for &root in &self.roots {
@@ -84,7 +92,7 @@ impl Graph {
             writeln!(c, "        *out = (uint32_t)v{root}; return true;\n    }}")?;
         }
         writeln!(c, "    default: return false;\n    }}\n}}")?;
-        Ok(format!(", .pixel_eval = pixel_eval{row}"))
+        Ok(())
     }
 
     pub(super) fn forget_exec(&mut self) {
