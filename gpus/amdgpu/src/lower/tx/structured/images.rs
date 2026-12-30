@@ -111,6 +111,9 @@ pub(super) fn prove(
                 }
             }
         }
+        if super::loop_regions::includes(coverage.retirement, site) {
+            continue;
+        }
         let i = &node.inst;
         let [w, z, ..] = i.raw;
         let get = |r: u32| {

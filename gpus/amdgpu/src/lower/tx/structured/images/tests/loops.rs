@@ -41,6 +41,50 @@ fn uniform_image_loop_scopes() {
 }
 
 #[test]
+fn sampled_lane_retirement_after_exact_restore() {
+    let mut body = [
+        0xbe86_0385,
+        0xbe94_047e,
+        0x7c28_0902,
+        0xbf88_0004,
+        0x0608_08f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffa,
+        0xbefe_0414,
+    ];
+    let run = |part: &[u32]| {
+        let words = [&PREFIX[..], &SAMPLE, &TAIL[..2], part, &TAIL[2..]].concat();
+        check(&words, &[[0, 8]]).map_err(|e| e.to_string())
+    };
+    let module = run(&body).expect("sampled per-lane retirement");
+    assert!(module.contains(&0x400f6));
+    run(&[
+        0xbe86_03c4,
+        0xbe94_047e,
+        0x7da2_0806,
+        0xbf88_0003,
+        0x0608_08f2,
+        0x8006_8106,
+        0xbf82_fffb,
+        0xbefe_0414,
+    ])
+    .expect("bounded EXEC-only termination");
+    for (site, word) in [
+        (1, 0xbe94_046a),
+        (2, 0x7c08_0902),
+        (3, 0xbf86_0004),
+        (4, 0x7e08_0215),
+        (5, 0x8086_8006),
+        (8, 0xbefe_0416),
+    ] {
+        let original = std::mem::replace(&mut body[site], word);
+        assert!(run(&body).is_err(), "site {site}");
+        body[site] = original;
+    }
+}
+
+#[test]
 fn reject_unproved_image_loop_edges_and_versions() {
     let sample = [SAMPLE[0], SAMPLE[1], 0xbf8c0000];
     let mut body = counted(6, &sample);

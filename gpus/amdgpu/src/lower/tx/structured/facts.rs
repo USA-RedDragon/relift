@@ -441,10 +441,10 @@ impl Facts {
 /// Once a lane leaves through EXECZ it may miss peer iterations only if
 /// EXEC cannot grow and the sole exit restores coverage and exports VGPRs
 /// directly. No remaining scalar or condition value can reach that export.
-fn retirement(graph: &Graph, plan: &Plan) -> Res<()> {
+fn retirement(graph: &Graph, plan: &Plan, certified_exit: Option<usize>) -> Res<()> {
     let nodes = &graph.nodes;
     for (n, node) in nodes.iter().enumerate() {
-        if node.inst.name() != "S_CBRANCH_EXECZ" {
+        if node.inst.name() != "S_CBRANCH_EXECZ" || certified_exit == Some(n) {
             continue;
         }
         let Flow::Branch { taken, .. } = node.flow else {
@@ -495,7 +495,7 @@ pub(super) fn prove(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    retirement(graph, plan)?;
+    retirement(graph, plan, coverage.and_then(|c| c.retirement).map(|r| r.exit))?;
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;

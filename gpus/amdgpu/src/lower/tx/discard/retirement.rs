@@ -2,7 +2,7 @@ use super::{EXEC_LO, Inst, Layout, Options, Res, Tx, is_branch, op, stop};
 use crate::cfg::{Graph, WaveSize, progress};
 
 #[derive(Clone, Copy)]
-pub(super) struct Retirement {
+pub(in crate::lower::tx) struct Retirement {
     pub head: usize,
     pub exit: usize,
     pub latch: usize,
@@ -154,7 +154,12 @@ impl Retirement {
         for i in &body[self.exit + 1..self.latch] {
             t.inst(i)?;
         }
-        t.m.emit_void(op::BRANCH, &[cont]);
+        if body[self.latch].name() == "S_BRANCH" {
+            t.m.emit_void(op::BRANCH, &[cont]);
+        } else {
+            let again = t.branch_cond(&body[self.latch])?;
+            t.m.emit_void(op::BRANCH_CONDITIONAL, &[again, cont, merge]);
+        }
         t.m.emit_void(op::LABEL, &[cont]);
         t.m.emit_void(op::BRANCH, &[header]);
         t.m.emit_void(op::LABEL, &[merge]);

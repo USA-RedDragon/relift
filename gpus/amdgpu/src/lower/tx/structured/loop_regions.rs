@@ -2,7 +2,103 @@ use super::{
     Body, Flow, Graph, Plan, Res, Step, image_forms, image_regions::Control, scalar, stop,
 };
 
+use super::super::discard::retirement::Retirement;
+use super::{MaskWidth, WaveSize};
 use crate::cfg::progress::Bound;
+
+/// The exact lanes have already been restored. Each lane leaves at its first
+/// false comparison. Other lanes can still change wave scalars, so the suffix
+/// can only pack and export vector data after restoring the saved mask.
+pub(super) fn retirement(graph: &Graph, wave: WaveSize) -> Res<Option<Retirement>> {
+    let nodes = &graph.nodes;
+    let Some(exit) = nodes
+        .iter()
+        .position(|n| n.inst.name() == "S_CBRANCH_EXECZ")
+    else {
+        return Ok(None);
+    };
+    let fail = || stop("image loop quad retirement unproved");
+    let Flow::Branch { taken, .. } = nodes[exit].flow else {
+        return Err(fail());
+    };
+    let latch = taken
+        .checked_sub(1)
+        .filter(|&k| k > exit)
+        .ok_or_else(fail)?;
+    let head = match nodes[latch].flow {
+        Flow::Jump(to) if nodes[latch].inst.name() == "S_BRANCH" => to,
+        Flow::Branch { taken: to, .. }
+            if matches!(
+                nodes[latch].inst.name(),
+                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
+            ) =>
+        {
+            to
+        }
+        _ => return Err(fail()),
+    };
+    if head == 0 || head >= exit || !nodes[exit - 1].inst.name().starts_with("V_CMPX_") {
+        return Err(fail());
+    }
+    let width = MaskWidth::new(wave);
+    let save = &nodes[head - 1].inst;
+    let saved = save
+        .field("SDST")
+        .filter(|&r| r < 106 && width.valid(r))
+        .ok_or_else(fail)?;
+    let restore = &nodes[taken].inst;
+    if save.name() != width.mov
+        || save.field("SSRC0") != Some(126)
+        || restore.name() != width.mov
+        || restore.field("SDST") != Some(126)
+        || restore.field("SSRC0") != Some(saved)
+        || nodes[..head]
+            .iter()
+            .any(|n| !matches!(n.flow, Flow::Next(_)))
+        || nodes[taken + 1..].iter().any(|n| {
+            let i = &n.inst;
+            !(matches!(i.name(), "EXP" | "S_ENDPGM")
+                || i.name() == "V_CVT_PKRTZ_F16_F32"
+                    && i.encoding().name == "ENC_VOP2"
+                    && i.raw[0] & 256 != 0)
+        })
+    {
+        return Err(fail());
+    }
+    for (k, node) in nodes.iter().enumerate().take(latch).skip(head) {
+        if k == exit || k + 1 == exit {
+            continue;
+        }
+        let i = &node.inst;
+        let n = i.name();
+        if let Some(data) = scalar::decode(i) {
+            if data.writes & (width.bits << saved) != 0 {
+                return Err(fail());
+            }
+        } else if !(n == "S_NOP"
+            || n.starts_with("V_")
+                && !n.starts_with("V_CMP")
+                && !n.contains("LANE")
+                && !n.starts_with("V_INTERP_")
+                && !i.encoding().name.contains("DPP")
+                && crate::cfg::scalar_writes(i, wave) == 0)
+        {
+            return Err(stop(
+                "image retirement body needs lane-local register effects",
+            ));
+        }
+    }
+    Ok(Some(Retirement {
+        head,
+        exit,
+        latch,
+        saved,
+    }))
+}
+
+pub(super) fn includes(r: Option<Retirement>, site: usize) -> bool {
+    r.is_some_and(|r| (r.head - 1..=r.latch + 1).contains(&site))
+}
 
 /// A loaded unit-step bound is monotone in the compared signed or unsigned
 /// value. Charge the most expensive endpoint, without reading guest memory.
@@ -35,13 +131,16 @@ pub(super) fn target(graph: &Graph, site: usize) -> bool {
 /// at a fixed point, including pending loads and both sides of every join.
 /// With no mask transitions or lane transfers, all helpers take the same
 /// edge on each visit, even when the sampled coordinates are loop-carried.
-pub(super) fn uniform(graph: &Graph) -> Res<Control> {
+pub(super) fn uniform(graph: &Graph, retire: Option<Retirement>) -> Res<Control> {
     let nodes = &graph.nodes;
     let mut start = nodes.len();
     let mut end = 0;
     let mut bypass = 0;
     let mut resources = 0u128;
     for (site, node) in nodes.iter().enumerate() {
+        if includes(retire, site) {
+            continue;
+        }
         let name = node.inst.name();
         if image_forms::sampled(name) {
             if site < bypass {
@@ -67,6 +166,9 @@ pub(super) fn uniform(graph: &Graph) -> Res<Control> {
         bypass = bypass.max(target);
     }
     for (site, node) in nodes.iter().enumerate() {
+        if includes(retire, site) {
+            continue;
+        }
         let i = &node.inst;
         let name = i.name();
         if name.starts_with("V_CMPX_")

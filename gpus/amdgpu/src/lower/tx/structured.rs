@@ -425,6 +425,13 @@ impl Schedule<'_> {
                         }
                     }
                 }
+                Body::Loop(h) if let Some(r) = self.coverage.as_ref()
+                    .and_then(|c| c.retirement).filter(|r| r.head == *h) => {
+                    let body: Vec<_> = self.graph.nodes.iter().map(|n| n.inst).collect();
+                    r.emit(t, &body, &mut None, None)?;
+                    let tag = t.cu((r.latch + 1) as u32);
+                    t.st(self.exit, tag);
+                }
                 Body::Loop(h) => {
                     let [head, body, again, done] = [(); 4].map(|_| t.m.id());
                     t.m.emit_void(op::BRANCH, &[head]);

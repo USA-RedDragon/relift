@@ -798,7 +798,7 @@ fn sample_clz(t: &mut Tx, i: &Inst) -> Res<()> {
 }
 
 mod execz;
-mod retirement;
+pub(super) mod retirement;
 
 #[derive(Clone, Copy)]
 enum Packed {

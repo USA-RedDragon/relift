@@ -22,6 +22,7 @@ pub(super) struct Coverage<'g> {
     reductions: Vec<bool>,
     restore_exec: Option<usize>,
     pub(super) control: super::image_regions::Control,
+    pub(super) retirement: Option<discard::retirement::Retirement>,
     pub(super) width: MaskWidth,
     pub(super) data: Vec<Option<super::PixelMaskStep>>,
     save: usize,
@@ -40,8 +41,9 @@ impl<'g> Coverage<'g> {
         if !cyclic && wave == WaveSize::Wave32 && graph.nodes.iter().any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_))) {
             return Err(stop("Wave32 forward branch"));
         }
+        let retirement = if cyclic { super::loop_regions::retirement(graph, wave)? } else { None };
         let control = if cyclic {
-            super::loop_regions::uniform(graph)?
+            super::loop_regions::uniform(graph, retirement)?
         } else {
             super::image_regions::Control::prove(graph, null)?
         };
@@ -74,6 +76,12 @@ impl<'g> Coverage<'g> {
             let src = i.field("SSRC0");
             let dst = i.field("SDST");
             let whole = expanded.is_some() && restored.is_none();
+            if super::loop_regions::includes(retirement, k) {
+                if restored.is_none() || reduction.is_some() || terminal {
+                    return Err(stop("image loop retirement needs exact coverage"));
+                }
+                continue;
+            }
             if control.masked[k] {
                 if !whole || terminal || reduction.is_some()
                     || name == "S_MOV_B64" && dst == saved
@@ -174,6 +182,7 @@ impl<'g> Coverage<'g> {
             reductions,
             restore_exec,
             control,
+            retirement,
             width,
             data,
             save: save.ok_or_else(|| stop("coverage missing EXEC save"))?,
