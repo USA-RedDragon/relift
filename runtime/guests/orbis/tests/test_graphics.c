@@ -1394,6 +1394,53 @@ TEST(orbis_graphics_exact_variants)
         }
         CHECK(!rl_orbis_graphics_select(&program, p, &pair));
     }
+    {
+        rl_orbis_graphics before_ps = catalog[0], before_ngg = catalog[1];
+        catalog[0].requirements |= RL_ORBIS_PS_PARAM0_ZW;
+        catalog[0].param_channels[0] = 12;
+        catalog[1].requirements |= RL_ORBIS_GS_PARAM0_ZW;
+        catalog[1].param_channels[0] = 15;
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair) && !pair.use_param_spv);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_RECTANGLES, &pair);
+        CHECK(reason && strstr(reason, "dense NGG perspective parameters"));
+        catalog[1].param_channels[0] = 7;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "PARAM0 shader reads unexported components 0x8"));
+        catalog[0].requirements |= RL_ORBIS_PS_PARAM1 | (3u << 19) | (2u << 24);
+        catalog[1].requirements |= 2u << 8;
+        catalog[0].param_channels[0] = 0x81C;
+        catalog[1].param_channels[0] = 0x81F;
+        set(p, 0xA1B1, 4);
+        set(p, 0xA1B6, 3);
+        set(p, 0xA192, 1);
+        set(p, 0xA193, 2);
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "missing NGG parameter module"));
+        catalog[1].param_spv = module;
+        catalog[1].param_spv_bytes = sizeof module;
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.use_param_spv);
+        for (unsigned i = 0; i < 3; i++) {
+            set(p, 0xA191 + i, i | 1024);
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "SPI_PS_INPUT_CNTL_"));
+            set(p, 0xA191 + i, 32);
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "SPI_PS_INPUT_CNTL_"));
+            set(p, 0xA191 + i, i);
+        }
+        catalog[1].param_channels[0] = 0x11F;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "PARAM2 shader reads unexported components 0x8"));
+        catalog[0].param_channels[0] = 0x80C;
+        reason = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(reason && strstr(reason, "sparse or missing parameter channels"));
+        catalog[0] = before_ps;
+        catalog[1] = before_ngg;
+        set(p, 0xA1B1, 0);
+        set(p, 0xA1B6, 1);
+        set(p, 0xA192, 0);
+        set(p, 0xA193, 0);
+    }
     catalog[0].requirements = 256 | 2 | 16 | 1024 | 16384 | 4096 | 8192;
     catalog[0].ps_input_addr = 0x2002;
     set(p, 0xA1B3, 0x2002);

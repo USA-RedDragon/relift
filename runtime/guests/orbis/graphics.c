@@ -844,10 +844,31 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "mixed center requirements");
             single_sample_state(p, pair, false);
         }
-        bool linked = arithmetic || flat;
-        if ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
-                                           RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW))) {
-            ps &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
+        uint32_t quad_signature = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_GUARDED_JOIN;
+        uint32_t quad_inputs = ps & (RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_LAST_EXTRA_PARAM);
+        bool wide_quad = (ps & quad_signature) == quad_signature && !(ps & RL_ORBIS_PS_DISCARD) && quad_inputs;
+        if (wide_quad) {
+            const rl_orbis_graphics *v = pair->pixel;
+            unsigned end = last ? last : !!(ps & RL_ORBIS_PS_PARAM1);
+            if (stage != 2 || flat || primitive == RL_ORBIS_PRIM_RECTANGLES ||
+                !!(v->param_channels[0] & 12) != !!(ps & RL_ORBIS_PS_PARAM0_ZW) ||
+                (!!end != !!(ps & RL_ORBIS_PS_PARAM1)))
+                issue(pair, "quad requirements: dense NGG perspective parameters");
+            for (unsigned i = 0; i < 32; i++) {
+                unsigned mask = (v->param_channels[i / 8] >> (4 * (i % 8))) & 15u;
+                if (!!mask != (i <= end)) {
+                    issue(pair, "quad requirements: sparse or missing parameter channels");
+                    break;
+                }
+            }
+            if (!declared)
+                declared = 1;
+        }
+        bool linked = arithmetic || flat || wide_quad;
+        if (wide_quad || ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
+                                                        RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW)))) {
+            if (!wide_quad)
+                ps &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
             if (!declared || !(ps & RL_ORBIS_PS_PERSP_PARAM0) ||
                 (last && last < 2) || last >= declared || ((ps & RL_ORBIS_PS_PARAM1) && declared < 2) ||
                 (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
@@ -942,8 +963,11 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 required |= RL_ORBIS_PS_MRT;
             if (joined && !discard && declared > 1)
                 required |= declared << 19;
+            if (wide_quad)
+                required |= quad_inputs;
+            uint32_t vertex_flags = wide_quad ? gs & ~RL_ORBIS_GS_PARAM0_ZW : gs;
             if ((joined ? ps : ps & ~RL_ORBIS_PS_DX10_CLAMP) != required || !param ||
-                gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0))
+                vertex_flags != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0))
                 issue(pair, ps & RL_ORBIS_PS_GUARDED_JOIN ? "quad requirements; guarded perspective requirements" : "quad requirements");
             /** @brief Mesa gfx103.json: FRONT_FACE_ALL_BITS has no consumer with
              * only PERSP_CENTER_ENA. Keep all interpolation controls at zero. */
@@ -961,7 +985,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             if (mrt ? colors < 2 || v->color_format != (0x44444444u >> (4 * (8 - colors))) :
                       v->color_format != (joined ? 4u : 9u))
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
-            ps = RL_ORBIS_PS_PERSP_PARAM0;
+            ps = RL_ORBIS_PS_PERSP_PARAM0 | (wide_quad ? quad_inputs & ~RL_ORBIS_PS_LAST_EXTRA_PARAM : 0);
         }
         bool inline_multi = false, inline_indexed = false, indexed_pair = false, layered = false;
         bool dense_sampler = false, inline_center = false;

@@ -2762,6 +2762,48 @@ fn guarded_quad_reconciles_both_edges_before_packing() {
 }
 
 #[test]
+fn guarded_quad_parameter_channels() {
+    let run = |p: &[u32], count| catalog_inputs(p, 4, [2, 2, 6, 0xc0000, 0, count]);
+    let mut words = packed_indices();
+    for k in [5, 6, 8, 9] {
+        words[k] |= 2 << 8;
+    }
+    let rows = run(&words, 1).unwrap();
+    let key = rows.entries.keys().next().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [12, 0, 0, 0]);
+    assert_eq!(key.requirements, 15634 | 128);
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    assert!(text.contains(".param_channels = { 12u, 0u, 0u, 0u }"));
+    words[8] ^= 1 << 8;
+    assert_eq!(
+        run(&words, 1).err().unwrap(),
+        "guarded quad center provenance"
+    );
+    let mut words = packed_indices();
+    words.splice(7..8, [0xc8100700, 0xc8110701]);
+    let rows = run(&words, 2).unwrap();
+    let key = rows.entries.keys().next().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [0x83, 0, 0, 0]);
+    assert_eq!(key.requirements, 15634 | (2 << 19) | (1 << 17));
+    assert_eq!(
+        run(&words, 1).err().unwrap(),
+        "guarded quad parameter count"
+    );
+    words[7] += 4 << 8;
+    words[8] += 4 << 8;
+    assert_eq!(
+        run(&words, 3).err().unwrap(),
+        "guarded quad sparse parameters"
+    );
+    words.splice(7..7, [0xc8140400, 0xc8150401]);
+    let rows = run(&words, 4).unwrap();
+    let key = rows.entries.keys().next().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [0x813, 0, 0, 0]);
+    assert_eq!(key.requirements >> 24, 2);
+}
+
+#[test]
 fn guarded_quad_live_snapshot() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;
@@ -2807,6 +2849,19 @@ fn guarded_quad_live_snapshot() {
     direct[7] = 0xf4000114;
     run(&direct).unwrap();
     assert!(text.contains(".guard = 12,"));
+    for k in [11, 12, 14, 15] {
+        guarded[k] |= 2 << 8;
+    }
+    guarded[9] = 0xbf8cc07f;
+    let wide = run(&guarded).unwrap();
+    let mut wide_text = String::new();
+    wide.emit(&mut wide_text).unwrap();
+    wide.emit_indirect(&mut wide_text).unwrap();
+    assert!(wide_text.contains(".param_channels = { 12u, 0u, 0u, 0u }"));
+    assert!(wide_text.contains(".version = 9,"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_PARAM_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), wide_text.as_bytes()).unwrap();
+    }
     if let Some(path) = std::env::var_os("RELIFT_QUAD_LIVE_FIXTURE") {
         relift_cache::write_if_changed(std::path::Path::new(&path), guard_text.as_bytes()).unwrap();
     }

@@ -2623,6 +2623,11 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - The pixel retirement loop accepts one unconditional `S_BUFFER_LOAD_DWORD` with an invariant descriptor, a zero-based byte counter and a four-byte increment. The 128-word snapshot includes the terminating header visit. Other steps, multiple indexed reads, conditional reads and unproved bounds still stop. Prove their addresses and read guards before widening the snapshot.
 
+### PS5 guarded quad parameters and scalar loads
+
+- A prefix with `S_LOAD_DWORD` or `S_BUFFER_LOAD_DWORD` freezes the proven direct and buffer loads before the first SCC branch in issue order. Record version 9 compares two frozen or user values with `S_CMP_EQ_U32` (at least one frozen). Pending values and new snapshot loads inside the branch stop; the image and sampler descriptor loads retain their separate proof.
+- Before the guard, matched `V_INTERP_P1_F32` / `V_INTERP_P2_F32` pairs use perspective center. Beyond `ATTR0.xy`, only dense NGG parameters with identity routing and all read components exported link. The sample takes an XY or ZW pair. Sparse inputs, flat or default routing, wider rectangles and `V_INTERP_MOV_F32` outside `ATTR0.xy` still stop.
+
 ### PS5 discard snapshots: nonzero quad sampler masks
 
 - `guests/orbis/stage/src/shaders/graphics/quad_sampler.rs` only folds a word-three OR when the comparison against one uses the single-sample ANCILLARY bit 8. The original descriptor then stays intact. RDNA 2 §8.2 lists border fields at 107:96 and 127:126 but does not define 123:108. Do not treat other masks as inert. Measure their effect with a changed-LOD control and partial quads before extending the translation.

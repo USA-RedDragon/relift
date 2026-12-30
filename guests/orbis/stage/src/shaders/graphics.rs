@@ -142,6 +142,20 @@ fn record_channels(channels: &mut [u32; 4], attr: u32, mask: u32) {
     channels[(attr / 8) as usize] |= mask << (4 * (attr % 8));
 }
 
+fn dense_parameters(channels: &[u32; 4], count: u32) -> Option<u32> {
+    if (0..count).any(|n| (channels[(n / 8) as usize] >> (4 * (n % 8))) & 15 == 0) {
+        return None;
+    }
+    let mut flags = if channels[0] & 12 != 0 { 128 } else { 0 };
+    if count >= 2 {
+        flags |= 1 << 17;
+    }
+    if count >= 3 {
+        flags |= (count - 1) << 24;
+    }
+    Some(flags)
+}
+
 fn pixel_key(mode: u32, requirements: u32) -> (u32, Option<bool>) {
     let clamp = (requirements & 8192 != 0).then_some(mode & (1 << 21) != 0);
     (
@@ -1185,19 +1199,9 @@ impl Catalog {
             }
             let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
             if shifted || level_zero {
-                if (0..declared).any(|n| (channels[0] >> (4 * n)) & 15 == 0) {
-                    return Err("shifted sampler sparse parameters".into());
-                }
                 requirements |= (1 << 30) | (declared << 19);
-                if channels[0] & 12 != 0 {
-                    requirements |= 128;
-                }
-                if declared >= 2 {
-                    requirements |= 1 << 17;
-                }
-                if declared >= 3 {
-                    requirements |= (declared - 1) << 24;
-                }
+                requirements |= dense_parameters(&channels, declared)
+                    .ok_or("shifted sampler sparse parameters")?;
             } else if channels != [3, 0, 0, 0] {
                 return Err("buffered pixel parameter channels".into());
             }
@@ -1384,7 +1388,24 @@ impl Catalog {
             let (record, spv) = if discard {
                 indirect::discard(&program, users, clamp)?
             } else {
-                indirect::quad(&program, users, clamp, &mut plan)?
+                let result = indirect::quad(&program, users, clamp, &mut plan)?;
+                let mut channels = [0; 4];
+                let mut count = 0;
+                for i in program.iter().filter(|i| i.name().starts_with("V_INTERP_")) {
+                    let attr = i.raw[0] >> 10 & 63;
+                    if attr >= declared {
+                        return Err("guarded quad parameter count".into());
+                    }
+                    count = count.max(attr + 1);
+                    record_channels(&mut channels, attr, 1 << (i.raw[0] >> 8 & 3));
+                }
+                let flags =
+                    dense_parameters(&channels, count).ok_or("guarded quad sparse parameters")?;
+                if flags != 0 {
+                    requirements |= flags;
+                    self.arithmetic_channels.insert(code.clone(), channels);
+                }
+                result
             };
             if let Some(mask) = mask {
                 self.shader_masks.insert(code.clone(), mask);
@@ -2116,7 +2137,13 @@ impl Catalog {
             return Ok(("NULL", 0));
         }
         let mut rows = String::new();
+        let quad_parameters = |key: &Variant| {
+            key.stage == 1
+                && key.requirements & 2048 != 0
+                && key.requirements & (128 | 0x20000) != 0
+        };
         let arithmetic = !self.flat_params.is_empty()
+            || self.entries.keys().any(quad_parameters)
             || self.entries.keys().any(|key| {
                 key.stage == 1
                     && (key.requirements & (1 << 30) != 0
@@ -2134,7 +2161,7 @@ impl Catalog {
             || !self.flat_params.is_empty()
             || self.entries.keys().any(|key| {
                 key.stage == 1
-                    && key.requirements & ((1 << 30) | 16384) != 0
+                    && key.requirements & ((1 << 30) | 16384 | 2048) != 0
                     && key.requirements & (0x20000 | (31 << 24)) != 0
             });
         for (i, (key, (source, spv))) in self.entries.iter().enumerate() {
@@ -2253,7 +2280,7 @@ impl Catalog {
                 mask
             };
             let channels = match key.stage {
-                1 if self.flat_params.contains_key(&key.code) => {
+                1 if quad_parameters(key) || self.flat_params.contains_key(&key.code) => {
                     self.arithmetic_channels.get(&key.code)
                 }
                 1 if self.pixel_snapshots.contains_key(key) => {

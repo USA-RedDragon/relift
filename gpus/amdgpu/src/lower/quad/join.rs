@@ -380,7 +380,7 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if !inside && !joined => {
                 let dest = (w >> 18 & 255) as usize;
                 let channel = w >> 8 & 255;
-                if channel > 1 {
+                if channel >= 31 * 4 {
                     return Err("guarded quad parameter".into());
                 }
                 state.v[dest] = match (i.name(), a, state.v[dest]) {
@@ -530,7 +530,7 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                     && w == 0xf0800109
                     && z >> 26 == 0
                     && x < 255
-                    && state.v[x..x + 2] == [Lane::Center(0), Lane::Center(1)]
+                    && matches!(state.v[x..x + 2], [Lane::Center(u), Lane::Center(v)] if u.is_multiple_of(2) && v == u + 1)
                     && state.v[y] != Lane::Size =>
             {
                 let s = (z >> 21 & 31) as usize * 4;
