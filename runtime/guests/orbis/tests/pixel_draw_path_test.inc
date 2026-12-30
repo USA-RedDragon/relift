@@ -1,4 +1,12 @@
 static unsigned draw_path_reads;
+static unsigned skipped_evaluations;
+
+static bool skipped_sampler(uint32_t id, const void *data,
+                            bool (*read_word)(const void *, uint32_t, uint32_t *), uint32_t *out)
+{
+    skipped_evaluations++;
+    return read_word(data, id, out);
+}
 
 static bool draw_path_poison(uint64_t address, void *dst, size_t bytes)
 {
@@ -33,6 +41,18 @@ TEST(pm4_pixel_draw_path)
     CHECK_EQ(count, 1);
     CHECK(slot.internal_zero);
     CHECK_EQ(draw_path_reads, 0);
+    rl_orbis_graphics computed = ps;
+    computed.pixel_eval = skipped_sampler;
+    const rl_orbis_graphics_pair inactive = { .pixel = &computed, .pixel_snapshot_images = &record };
+    record.samples[0].computed_sampler = true;
+    record.samples[0].inline_sampler[0] = 0x80000001u;
+    skipped_evaluations = 0;
+    CHECK(rl_orbis_pixel_snapshot(p, &packet, &draw, &inactive, user, &slot, flat, &count));
+    CHECK(slot.internal_zero);
+    CHECK_EQ(skipped_evaluations, 0);
+    CHECK_EQ(draw_path_reads, 0);
+    record.samples[0].computed_sampler = false;
+    record.samples[0].inline_sampler[0] = 8;
     record.samples[0].path_id = 2;
     CHECK(!rl_orbis_pixel_snapshot(p, &packet, &draw, &pair, user, &slot, flat, &count));
     CHECK(strstr(p->error, "PS snapshot image draw path"));

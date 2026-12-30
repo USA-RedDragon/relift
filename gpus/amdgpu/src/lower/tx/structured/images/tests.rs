@@ -44,6 +44,21 @@ fn check(words: &[u32], images: &[[u32; 2]]) -> Res<Vec<u32>> {
 }
 
 #[test]
+fn computed_sampler_key_is_site_local() {
+    let mut words = [&PREFIX[..], &SAMPLE, &TAIL].concat();
+    words.insert(5, 0x88108110);
+    let key = (1 << 31) | 8;
+    check(&words, &[[0, key]]).expect("waited sampler definition at sample site");
+    for wrong in [8, key - 1, key + 1, u32::MAX] {
+        assert!(check(&words, &[[0, wrong]]).is_err());
+    }
+    words[5] = 0xbf800000;
+    assert!(check(&words, &[[0, key]]).is_err());
+    words[5] = 0x88088108;
+    assert!(check(&words, &[[0, key]]).is_err());
+}
+
+#[test]
 fn frozen_whole_quad_addresses() {
     let words = [&PREFIX[..], &SAMPLE, &TAIL].concat();
     check(&words, &[[0, 8]]).unwrap();

@@ -98,6 +98,40 @@ fn capture(op: u32, module: &[u32], catalog: &str) {
 }
 
 #[test]
+fn sampled_computed_sampler_words() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut code = CENTER.to_vec();
+    code.insert(5, 0x88108110);
+    let c = launch(&code).expect("computed sampler from waited words");
+    let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+    let plan = &c.pixel_snapshots[key];
+    assert_eq!(plan.samples, [[0, (1 << 31) | 11]]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".computed_sampler = true"));
+    assert!(text.contains("u, 42u, 43u, 44u }"));
+    assert!(text.contains("read_word(data, 41u"));
+    assert!(text.contains(".pixel_eval = pixel_eval"));
+    capture(201, spv, &text);
+    for word in 0..4 {
+        code[5] = 0x88108110 + word * 0x10001;
+        let c = launch(&code).expect("each computed sampler component");
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(&format!("read_word(data, {}u", 41 + word)));
+    }
+    for bad in [0x88108128, 0x8810816a, 0x88088108] {
+        code[5] = bad;
+        assert!(launch(&code).is_err());
+    }
+    code[5] = 0x88108110;
+    code.swap(4, 5);
+    assert!(launch(&code).is_err());
+}
+
+#[test]
 fn sampled_center_sdwa_after_wait() {
     let mut code = CENTER.to_vec();
     code.splice(15..15, [0x0608_08f9, 0x0686_06f2]);

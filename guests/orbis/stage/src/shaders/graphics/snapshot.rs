@@ -38,6 +38,7 @@ struct Comparison {
 #[derive(Default, Eq, PartialEq)]
 pub(super) struct Plan {
     scalar: scalar::Graph,
+    computed: std::collections::BTreeMap<u32, [u32; 4]>,
     predicates: Vec<Vec<Comparison>>,
     paths: Vec<Vec<Guard>>,
     sample_paths: Vec<usize>,
@@ -54,6 +55,7 @@ pub(super) struct Plan {
 }
 
 mod draw_path;
+mod sampler;
 
 impl Plan {
     pub(super) fn check_sampled_launch(&self, inputs: u32, declared: u32, wide: bool) -> Result<(), &'static str> {
@@ -163,6 +165,13 @@ impl Plan {
             } else {
                 ""
             };
+            if let Some([a, b, d, e]) = self.computed.get(sampler) {
+                writeln!(
+                    c,
+                    "        {{ .image_sgpr = {image}, .dimension = {dim}, .computed_sampler = true, .inline_sampler = {{ {a}u, {b}u, {d}u, {e}u }}{usage}{clamp}{path} }},"
+                )?;
+                continue;
+            }
             if let Some(word) = self.word3[slot] {
                 writeln!(
                     c,
@@ -343,9 +352,20 @@ pub(super) fn prove_frozen(program: &[Inst], users: u32) -> Result<Plan, String>
     Ok(plan)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum ImagePass {
+    Original,
+    Scalar,
+    Sampler,
+}
+
+pub(super) fn prove_samplers(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
+    prove_impl(program, users, None, None, false, None, Some((wide, ImagePass::Sampler)))
+}
+
 pub(super) fn prove_images(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None, Some((wide, false))).or_else(|old| {
-        prove_impl(program, users, None, None, false, None, Some((wide, true)))
+    prove_impl(program, users, None, None, false, None, Some((wide, ImagePass::Original))).or_else(|old| {
+        prove_impl(program, users, None, None, false, None, Some((wide, ImagePass::Scalar)))
             .map_err(|new| if old == new { old } else { format!("{old}; scalar: {new}") })
     })
 }
@@ -357,9 +377,10 @@ fn prove_impl(
     region: Option<&DiscardSnapshotGuard>,
     level_zero: bool,
     mut join_pair: Option<&mut [u32; 2]>,
-    image: Option<(bool, bool)>,
+    image: Option<(bool, ImagePass)>,
 ) -> Result<Plan, String> {
-    let extended = image.is_some_and(|(_, retry)| retry);
+    let extended = image.is_some_and(|(_, pass)| pass != ImagePass::Original);
+    let computed = image.is_some_and(|(_, pass)| pass == ImagePass::Sampler);
     let image_wave64 = image.map(|(wide, _)| wide);
     let images = image_wave64.is_some();
     let mask_flow = image_wave64.map(|wide| relift_gpu_amdgpu::lower::pixel_mask_flow(program, wide));
@@ -894,6 +915,8 @@ fn prove_impl(
                         state
                             .span(base, 3)
                             .map_err(|e| format!("{e} sampler prefix"))?
+                    } else if computed && regs.iter().any(|s| s.id >= scalar::BASE) {
+                        plan.sampler(k, regs)?
                     } else {
                         state
                             .span(base, 4)

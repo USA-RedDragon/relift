@@ -15,6 +15,7 @@ struct MaterialLaunch {
     inputs: u32,
     declared: u32,
     colour: u32,
+    computed: bool,
 }
 
 impl Catalog {
@@ -87,7 +88,24 @@ impl Catalog {
         } else {
             refuse(if wide { "no wide WQM" } else { "no narrow WQM" })
         };
-        let launch = MaterialLaunch { pc, mode, users, wide, inputs, declared, colour };
+        let launch = MaterialLaunch { pc, mode, users, wide, inputs, declared, colour, computed: false };
+        let Err(old) = self.sampled_original(launch, code.clone(), program.clone(), reason) else {
+            return Ok(());
+        };
+        if !old.contains(" sampler") {
+            return Err(old);
+        }
+        self.sampled_material(MaterialLaunch { computed: true, ..launch }, code, program, old, false)
+    }
+
+    fn sampled_original(
+        &mut self,
+        launch: MaterialLaunch,
+        code: Vec<u32>,
+        program: Vec<super::Inst>,
+        reason: String,
+    ) -> Result<(), String> {
+        let MaterialLaunch { inputs, wide, .. } = launch;
         if !program.iter().any(|i| i.name().starts_with("S_QUADMASK_")) {
             return self.sampled_material(launch, code, program, reason, false);
         }
@@ -107,7 +125,7 @@ impl Catalog {
         mut reason: String,
         folded: bool,
     ) -> Result<(), String> {
-        let MaterialLaunch { pc, mode, users, wide, inputs, declared, colour } = launch;
+        let MaterialLaunch { pc, mode, users, wide, inputs, declared, colour, computed } = launch;
         let spills = relift_gpu_amdgpu::lower::project_pixel_lanes(&program, users, wide)
             .ok()
             .flatten();
@@ -148,9 +166,17 @@ impl Catalog {
         let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
         let SampledInputs { channels, flat, packed } = SampledInputs::prove(&program, declared, inputs).map_err(refuse)?;
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
-        let mut plan = match snapshot::prove_images(recipes.as_deref().unwrap_or(&program), users, wide) {
+        let snapshot = if computed {
+            if recipes.is_some() || terminal {
+                return Err(refuse("computed sampler needs acyclic nonterminal path"));
+            }
+            snapshot::prove_samplers(&program, users, wide)
+        } else {
+            snapshot::prove_images(recipes.as_deref().unwrap_or(&program), users, wide)
+        };
+        let mut plan = match snapshot {
             Ok(plan) => plan,
-            Err(e) if recipes.is_none() && wide && projected.is_some() && (e.ends_with(" image") || e.ends_with(" sampler")) => {
+            Err(e) if !computed && recipes.is_none() && wide && projected.is_some() && (e.ends_with(" image") || e.ends_with(" sampler")) => {
                 let split = joins::split(&program).map_err(|stop| format!("{reason}; image: {e}; {stop}"))?;
                 let plan = snapshot::prove_images(&split, users, wide)
                     .map_err(|stop| format!("{reason}; image: {e}; image descriptor arm: {stop}"))?;

@@ -208,12 +208,18 @@ pub(super) fn prove(
             n if super::image_forms::sampled(n) => {
                 let image = (z >> 16 & 31) * 4;
                 let sampler = if super::image_forms::samplerless(n) { 0 } else { 15u128 << ((z >> 21 & 31) * 4) };
-                if modified & ((255 << image) | sampler) != 0 {
+                let key = (1 << 31) | site as u32;
+                let computed = sampler != 0 && images.get(bindings.len()).is_some_and(|s| s[1] == key);
+                if computed && (!plan.loops.is_empty() || retiring || modified & sampler == 0) {
+                    return Err(stop("computed sampler requires acyclic scalar definition"));
+                }
+                if modified & (255 << image) != 0 || !computed && modified & sampler != 0 {
                     return Err(stop("image scalar write to frozen resource"));
                 }
                 let source = [
                     descriptors.slot(image, 8)?,
                     if super::image_forms::samplerless(n) { u32::MAX }
+                    else if computed { key }
                     else { descriptors.slot((z >> 21 & 31) * 4, 4)? },
                 ];
                 bindings.sample(site, source, images, coverage.control.guarded[site])?;

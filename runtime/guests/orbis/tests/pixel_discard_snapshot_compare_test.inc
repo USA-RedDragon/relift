@@ -1,5 +1,14 @@
 #include "pixel_discard_snapshot_compare_spv.inc"
 
+static bool compare_sampler_eval(uint32_t id, const void *data,
+                                 bool (*read_word)(const void *, uint32_t, uint32_t *), uint32_t *out)
+{
+    if (id != 0x80000001u || !read_word(data, 49, out))
+        return false;
+    *out ^= 5u << 12;
+    return true;
+}
+
 TEST(pm4_gfx10_discard_snapshot_compare)
 {
     CHECK(rl_orbis_draw_require());
@@ -15,7 +24,7 @@ TEST(pm4_gfx10_discard_snapshot_compare)
     rl_orbis_indirect indirect = { .row = 0, .version = 7, .load_count = 2,
         .samples = { { .image_sgpr = 0, .dimension = 1, .inline_sampler = { UINT32_MAX } },
                      { .image_sgpr = 8, .dimension = 1, .inline_sampler = { 16 }, .depth_compare = true } } };
-    const rl_orbis_graphics rows[] = {
+    rl_orbis_graphics rows[] = {
         { DiscardSnapshotCompareCode, DiscardSnapshotCompare, sizeof DiscardSnapshotCompareCode, sizeof DiscardSnapshotCompare,
           1, 2, 0xc0000, 0, 9, 64, .requirements = RL_ORBIS_PS_DISCARD_LOAD | RL_ORBIS_PS_INLINE_SAMPLER |
               RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP, .dx10_clamp_key = 1, .pixel_loads = loads, .pixel_load_count = 3 },
@@ -78,6 +87,34 @@ TEST(pm4_gfx10_discard_snapshot_compare)
                 CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[i].expected : 0xffff0000u);
             }
     }
+    rl_orbis_sample original = indirect.samples[1];
+    rows[0].pixel_eval = compare_sampler_eval;
+    indirect.samples[1] = (rl_orbis_sample){ .image_sgpr = 8, .dimension = 1, .depth_compare = true,
+        .computed_sampler = true, .inline_sampler = { 0x80000001u, 50, 51, 52 } };
+    g_mem[source / 4 + 64] = cases[0].texel;
+    CHECK(rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    for (unsigned y = 0; y < 32; y++)
+        for (unsigned x = 0; x < 32; x++) {
+            bool covered = x >= 8 && x < 24 && y >= 8 && y < 24;
+            CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[1].expected : 0xffff0000u);
+            g_mem[target / 4 + y * 32 + x] = 0xffff0000u;
+        }
+    indirect.samples[1].inline_sampler[3] = 53;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot computed sampler source"));
+    p->error[0] = p->detail[0] = 0;
+    indirect.samples[1].inline_sampler[3] = 52;
+    g_mem[descriptor / 4 + 19] = 1u << 12;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "WORD3 reserved bits"));
+    p->error[0] = p->detail[0] = 0;
+    rows[0].pixel_eval = NULL;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot computed sampler metadata"));
+    p->error[0] = p->detail[0] = 0;
+    for (unsigned n = 0; n < 1024; n++)
+        CHECK_EQ(g_mem[target / 4 + n], 0xffff0000u);
+    indirect.samples[1] = original;
     indirect.samples[1].literal_word3 = true;
     indirect.samples[1].inline_sampler[0] = 49;
     g_mem[descriptor / 4 + 19] = 1u << 12;

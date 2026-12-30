@@ -63,6 +63,31 @@ fn sampled_uniform_region_reuses_binding_and_guards_reads() {
 }
 
 #[test]
+fn sampled_computed_sampler_path() {
+    let mut code = GUARDED.to_vec();
+    code[16] = 0xbf840008;
+    code.insert(20, 0x88101410);
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 3, 0xc0000, 0, 1]);
+    let c = launch(&code).expect("guarded sampler from arm-local load");
+    let (key, _) = c.entries.first_key_value().unwrap();
+    let slots = &c.pixel_snapshots[key].samples;
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[0], [0, 8]);
+    assert_eq!(slots[1], [0, (1 << 31) | 17]);
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains("read_word(data, 45u"));
+    assert_eq!(text.matches(".computed_sampler = true").count(), 1);
+    assert_eq!(text.matches(".path_id = 1").count(), 1);
+    code.swap(19, 20);
+    assert!(launch(&code).is_err());
+    code.swap(19, 20);
+    code[16] = 0xbf840003;
+    assert!(launch(&code).is_err());
+}
+
+#[test]
 fn guarded_samplers_skip_frozen_binding() {
     let mut words = GUARDED[..12].to_vec();
     for _ in 0..5 {

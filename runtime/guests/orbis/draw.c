@@ -3597,6 +3597,7 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     const rl_orbis_sample *samples = extended ? record->extended_samples : record->samples;
     for (unsigned i = 0; i < record->load_count; i++) {
         bool literal = samples[i].literal_word3;
+        bool computed = samples[i].computed_sampler;
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool discard = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) != 0;
         bool center = !discard && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
@@ -3611,7 +3612,8 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         if ((!array && !fetch && !volume && samples[i].dimension != 1) || (samples[i].lod_clamp && !center) ||
             (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
                           samples[i].query_lod || samples[i].depth_compare)) ||
-            (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] ||
+            (computed && (!pair->pixel->pixel_eval || constant || literal || samples[i].allow_skipped || sampler == UINT32_MAX)) ||
+            (!constant && !computed && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] ||
                            (literal ? !(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || sampler == UINT32_MAX ||
                                       (samples[i].inline_sampler[3] & 0x3FFFF000u) : samples[i].inline_sampler[3] != 0))))
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
@@ -3653,7 +3655,11 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
                 return false;
             continue;
         }
-        if (constant) {
+        if (computed) {
+            for (unsigned j = 0; j < 4; j++)
+                if (!pixel_value(pair->pixel, user, flat, valid, words, samples[i].inline_sampler[j], &t[8 + j]))
+                    return rl_orbis_pm4_fail(p, k, "PS snapshot computed sampler source");
+        } else if (constant) {
             memcpy(t + 8, samples[i].inline_sampler, sizeof samples[i].inline_sampler);
         } else if (sampler == UINT32_MAX) {
             if (center && (((t[1] >> 20) & 511u) != 56u || (t[3] & 0x000FFFFFu) != 0xFACu))
