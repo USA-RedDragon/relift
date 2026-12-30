@@ -55,6 +55,10 @@ fn exact_cohort_loop_keeps_explicit_lod() {
     let counted = [0xbe860385, ZERO[0], ZERO[1], 0xbf8c0000, 0x80868106, 0xbf078206, 0xbf85fffa];
     let mut exact = [&PREFIX[..5], &PREFIX[7..], &counted, &TAIL[2..]].concat();
     check(&exact, &[[0, 8]]).expect("uniform explicit loop without helper expansion");
+    let mut late = exact.clone();
+    late.splice(11..11, [0xf4000500, 0xfa000030, 0xbf8cc07f]);
+    *late.iter_mut().find(|w| **w == 0xbf85fffa).unwrap() = 0xbf85fff7;
+    assert!(check(&late, &[[0, 8]]).is_err_and(|e| e.to_string().contains("cohorts: ") && e.to_string().matches("image loop scalar read").count() == 2));
     exact[8] = SAMPLE[0];
     assert!(check(&exact, &[[0, 8]]).is_err_and(|e| e.to_string().contains("undefined helpers")));
 }
