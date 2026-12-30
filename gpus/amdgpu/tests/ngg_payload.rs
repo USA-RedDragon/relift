@@ -178,3 +178,24 @@ fn ngg_payload_bitcmp() {
     words.insert(6, 0xbf0d0c08);
     assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
 }
+
+#[test]
+fn ngg_payload_pending_loads() {
+    let mut words = guarded_broadcast();
+    words.splice(17..17, [0xf4080602, 0xfa000010]);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    for (at, value) in [
+        (17, 0xf4080402),
+        (17, 0xf4080608),
+        (18, 0x20000010),
+        (19, 0x87158110),
+        (19, 0x87158118),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        assert_eq!(analyze_ngg_paths(&graph(&bad), 0), PAYLOAD);
+    }
+    words.insert(17, WAIT);
+    words[20] = 0x87158110;
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+}

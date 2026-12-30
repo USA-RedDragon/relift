@@ -144,12 +144,18 @@ pub(super) fn trace(
                 }
                 merged &= !(dst..dst + width).contains(&3);
             }
-            "S_LOAD_DWORDX4" if load == 0 => {
+            "S_LOAD_DWORDX4" => {
                 let base = i.field("SDATA")?;
                 if base > 102 || !base.is_multiple_of(4) {
                     return None;
                 }
-                load = 15 << base;
+                let dsts = 15u128 << base;
+                let pointer = 3u128 << (2 * i.field("SBASE")?);
+                let offset = 1u128 << i.field("SOFFSET")?;
+                if load & (dsts | pointer | offset) != 0 {
+                    return None;
+                }
+                load |= dsts;
                 merged &= load & (1 << 3) == 0;
             }
             "S_BITCMP1_B32" => {
