@@ -16,6 +16,9 @@
 #include <relift/finish.h>
 
 #include <inttypes.h>
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+#include <immintrin.h>
+#endif
 #if defined(__linux__)
 #include <errno.h>
 #include <sys/mman.h>
@@ -2088,11 +2091,49 @@ bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n
     return gpu_span_locked(addr, n, RL_VM_W, NULL, NULL) && gpu_span_locked(addr, n, RL_VM_W, NULL, src);
 }
 
-/** @brief Add within each byte's low seven bits to mark nonzero lanes without carrying into neighbors. */
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+__attribute__((target("avx512bw")))
+static void delta_masked(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t bytes)
+{
+    for (size_t i = 0; i < bytes; i += 64) {
+        __m512i old = _mm512_loadu_si512(before + i);
+        __m512i next = _mm512_loadu_si512(after + i);
+        _mm512_mask_storeu_epi8(dst + i, _mm512_cmpneq_epi8_mask(old, next), next);
+    }
+}
+#endif
+
+/** @brief Store only changed lanes, leaving independently written guest bytes untouched. */
 static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t bytes)
 {
-    const uint64_t low = UINT64_C(0x7f7f7f7f7f7f7f7f);
     size_t i = 0;
+#if defined(__x86_64__) && defined(__linux__) && !defined(__ANDROID__)
+    if (bytes >= 64 && __builtin_cpu_supports("avx512bw")) {
+        i = bytes & ~(size_t)63;
+        delta_masked(dst, before, after, i);
+    }
+    for (; bytes - i >= 16; i += 16) {
+        __m128i old = _mm_loadu_si128((const __m128i *)(before + i));
+        __m128i next = _mm_loadu_si128((const __m128i *)(after + i));
+        unsigned changed = 0xffffu ^ (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(old, next));
+        if (changed == 0xffffu) {
+            _mm_storeu_si128((__m128i *)(dst + i), next);
+        } else if (changed == 0x7777u) {
+            for (unsigned j = 0; j < 16; j += 4)
+                memcpy(dst + i + j, after + i + j, 3);
+        } else if (changed == 0x8888u) {
+            for (unsigned j = 3; j < 16; j += 4)
+                dst[i + j] = after[i + j];
+        } else {
+            while (changed) {
+                size_t pos = i + (unsigned)__builtin_ctz(changed);
+                dst[pos] = after[pos];
+                changed &= changed - 1;
+            }
+        }
+    }
+#endif
+    const uint64_t low = UINT64_C(0x7f7f7f7f7f7f7f7f);
     for (; bytes - i >= 8; i += 8) {
         uint64_t old, next;
         memcpy(&old, before + i, 8);

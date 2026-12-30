@@ -151,13 +151,22 @@ TEST(orbis_compute_publish_disjoint_writers)
     const uint64_t alias = gpu + tile;
     CHECK(rl_orbis_write(io, &alias, sizeof alias));
     CHECK_EQ(rl_orbis_direct_map(io, tile, rw, RL_ORBIS_MAP_FIXED, tile, tile), 0);
-    for (unsigned pass = 0; pass < 4; ++pass) {
-        uint64_t dst = pass & 1 ? gpu : cpu, visible = pass & 1 ? alias : cpu;
-        uint8_t before[25] = { 0 }, after[25], got[25];
+    for (unsigned pass = 0; pass < 8; ++pass) {
+        const unsigned offset = pass < 4 ? 0 : 3;
+        const size_t bytes = pass < 4 ? 25 : 279;
+        const uint64_t dst = (pass & 1 ? gpu : cpu) + offset, visible = (pass & 1 ? alias : cpu) + offset;
+        uint8_t before[279] = { 0 }, after[279], got[279];
         memset(after, 0xad, sizeof after);
         after[1] = after[7] = after[19] = 0;
-        CHECK(rl_orbis_write(visible, before, sizeof before));
-        CHECK(rl_orbis_write(visible + 7, (uint8_t[]){ 0xba }, 1));
+        for (unsigned i = 64; i < 128; ++i) {
+            if (i % 4 == 3)
+                after[i] = 0;
+            else
+                after[i + 64] = 0;
+        }
+        after[256] = after[278] = 0;
+        memset(got, 0xba, sizeof got);
+        CHECK(rl_orbis_write(visible, got, sizeof got));
         byte_writer w = { .neighbor = rl_orbis_mem() + visible + 1 };
         pthread_t writer;
         CHECK_EQ(pthread_create(&writer, NULL, write_adjacent_byte, &w), 0);
@@ -165,17 +174,21 @@ TEST(orbis_compute_publish_disjoint_writers)
             sched_yield();
         const char *reason = NULL;
         for (unsigned i = 0; i < 512 && !reason; ++i)
-            reason = pass < 2 ? rl_orbis_compute_publish(dst, before, after, sizeof after, false)
-                              : rl_orbis_draw_publish(dst, before, after, sizeof after, false);
+            reason = pass & 2 ? rl_orbis_draw_publish(dst, before, after, bytes, false)
+                              : rl_orbis_compute_publish(dst, before, after, bytes, false);
         atomic_store(&w.done, true);
         CHECK_EQ(pthread_join(writer, NULL), 0);
         if (reason)
             fprintf(stderr, "disjoint byte publication: %s\n", reason);
         CHECK(!reason);
         CHECK(rl_orbis_read(visible, got, sizeof got));
+        for (unsigned i = 0; i < sizeof after; ++i)
+            if (!after[i])
+                after[i] = 0xba;
         after[1] = w.last;
-        after[7] = 0xba;
-        CHECK(!memcmp(got, after, sizeof got));
+        CHECK(!memcmp(got, after, bytes));
+        for (size_t i = bytes; i < sizeof got; ++i)
+            CHECK_EQ(got[i], 0xba);
     }
 }
 
