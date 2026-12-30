@@ -2395,24 +2395,8 @@ fn discard_snapshot_mask_chain() {
     );
     let run = discard_snapshot_catalog;
     let rows = run(&chain).expect("snapshot comparison mask chain across unrelated loads");
-    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    let key = rows.entries.first_key_value().unwrap().0;
     assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
-    if let Some(path) = std::env::var_os("RELIFT_MASK_CHAIN_FIXTURE") {
-        use std::fmt::Write;
-        let mut text = String::new();
-        for (suffix, data) in [("Code", chain.as_slice()), ("", spv.as_slice())] {
-            write!(
-                text,
-                "static const uint32_t DiscardSnapshotCompare{suffix}[] = {{"
-            )
-            .unwrap();
-            for value in data {
-                write!(text, "0x{value:08x},").unwrap();
-            }
-            text.push_str("};\n");
-        }
-        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
-    }
     for (at, inst) in [
         (10, 0x87ea6a00),
         (10, 0x87ea6a03),
@@ -2447,6 +2431,36 @@ fn discard_snapshot_mask_chain() {
     descriptor.insert(15, 0x87880202);
     let error = run(&descriptor).err().unwrap();
     assert!(error.contains("unavailable scalar image"), "{error}");
+}
+
+#[test]
+fn discard_snapshot_mask_pixels() {
+    let mut chain = discard_compare_words().to_vec();
+    chain.splice(
+        21..21,
+        [
+            0x7c0610f9, 0x06068204, 0x7c060708, 0x8782026a, 0x7c020cf0, 0x87ea6a02, 0x02101100,
+        ],
+    );
+    let rows = discard_snapshot_catalog(&chain).expect("red interval and depth comparison");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
+    if let Some(path) = std::env::var_os("RELIFT_MASK_CHAIN_FIXTURE") {
+        use std::fmt::Write;
+        let mut text = String::new();
+        for (suffix, data) in [("Code", chain.as_slice()), ("", spv.as_slice())] {
+            write!(
+                text,
+                "static const uint32_t DiscardSnapshotCompare{suffix}[] = {{"
+            )
+            .unwrap();
+            for value in data {
+                write!(text, "0x{value:08x},").unwrap();
+            }
+            text.push_str("};\n");
+        }
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
 }
 
 #[test]
@@ -2865,16 +2879,16 @@ const DISCARD_NESTED: &[u32] = &[
 ];
 
 const DISCARD_SURVIVORS: &[u32] = &[
-    0xbe90047e, 0xbefe0a7e, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080202, 0x7c0808f0, 0x8a926a10,
-    0xbf840005, 0xbefe0412, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+    0xbe90047e, 0xbefe0a7e, 0x7e080202, 0x7c0808f0, 0x8a906a10, 0xbf840008, 0xbefe0410, 0xf4000100,
+    0xfa000000, 0xbf8cc07f, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
     0xbf810000,
 ];
 
 #[test]
 fn discard_refuses_load_after_distinct_mask_exit() {
     let mut late = DISCARD_SURVIVORS.to_vec();
-    late[2..10].rotate_left(3);
-    late[5] = 0xbf840008;
+    late[4] = 0x8a926a10;
+    late[6] = 0xbefe0412;
     let Some(err) = discard_guarded_catalog(&late).err() else {
         panic!("accepted scalar load after distinct mask exit");
     };
@@ -2922,7 +2936,7 @@ fn discard_nested_rejects_unproved_control() {
         words[k] = word;
         assert!(discard_guarded_catalog(&words).is_err(), "{k}");
     }
-    for (k, word) in [(7, 0x8a926a08), (9, 0xbefe0410), (2, 0xf4000400)] {
+    for (k, word) in [(4, 0x8a906a08), (6, 0xbefe0412), (7, 0xf4000400)] {
         let mut words = DISCARD_SURVIVORS.to_vec();
         words[k] = word;
         assert!(discard_guarded_catalog(&words).is_err(), "{k}");
