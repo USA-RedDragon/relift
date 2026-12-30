@@ -15,9 +15,13 @@ enum Scalar {
     Table(u32),
     Image,
     Sampler,
-    Shift,
-    Mask,
-    Offset(u32),
+    Shift(usize),
+    Mask(usize),
+    Offset {
+        image: bool,
+        source: usize,
+        scale: usize,
+    },
     Literal,
     Extract,
     Select(u32),
@@ -99,6 +103,9 @@ impl State {
         if wide && (w & 0xff00 != 0 || z >> 27 != 0) {
             return Err("guarded quad arithmetic controls".into());
         }
+        if matches!(self.v[d], Lane::Size | Lane::Sample) {
+            return Err("guarded quad outstanding image result".into());
+        }
         let read = |x: usize| self.vector(x.checked_sub(256).ok_or("guarded quad vector operand")?);
         let inline = matches!(a, 128..=208 | 240..=248);
         match (i.name(), i.encoding().name) {
@@ -145,6 +152,10 @@ impl State {
 
 pub struct QuadTexture {
     pub spv: Vec<u32>,
+    pub guard: usize,
+    pub table: usize,
+    pub image: [usize; 3],
+    pub sampler: [usize; 3],
     pub image_word: u32,
     pub sampler_word: u32,
 }
@@ -157,10 +168,10 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
         ));
     }
     validate_target(Isa::Ps5, p, Stage::Pixel).map_err(|e| e.to_string())?;
-    if !(91..=98).contains(&p.len()) {
-        return Err("guarded quad schedule".into());
+    let targets = p.iter().filter(|i| i.name() == "EXP").count() as u32;
+    if !(1..=8).contains(&targets) || !p.iter().any(|i| i.encoding().name.ends_with("DPP16")) {
+        return Err("guarded quad exports or DPP".into());
     }
-    let targets = p.len() - 90;
     let mut state = State {
         s: [Scalar::Unknown; 108],
         v: [Lane::Missing; 256],
@@ -169,9 +180,23 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
     };
     state.s[..users as usize].fill(Scalar::User);
     state.v[..2].copy_from_slice(&[Lane::I, Lane::J]);
-    let mut bypass = None;
+    let mut bypass: Option<(usize, usize, State)> = None;
+    let mut guard = None;
+    let mut joined = false;
+    let mut primitive = false;
+    let mut table = None;
+    let mut image = None;
+    let mut sampler = None;
+    let mut pending = false;
+    let mut query = false;
+    let mut sampled = false;
+    let mut compared = false;
+    let mut alpha = false;
+    let mut packed_alpha = false;
+    let mut exports = 0;
+    let mut pc = 0;
     let mut body: Vec<Inst> = Vec::new();
-    let mut saved = 0;
+    let mut saved = None;
     let mut image_word = 0;
     let mut sampler_word = 0;
     let mut clamp = false;
@@ -184,88 +209,143 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
         let x = (z & 255) as usize;
         let y = (z >> 8 & 255) as usize;
         let r = (z >> 16 & 31) as usize * 4;
-        if k == 55 {
-            let span = body[12..].iter().map(Inst::words).sum::<usize>();
-            body[11].raw[0] = body[11].raw[0] & !65535 | span as u32;
-            state.join(bypass.as_ref().ok_or("guarded quad missing bypass")?)?;
+        if let Some((target, branch, ref entry)) = bypass
+            && pc >= target
+        {
+            if pc != target || !sampled || pending || !alpha {
+                return Err("guarded quad incomplete join".into());
+            }
+            let span = body[branch + 1..].iter().map(Inst::words).sum::<usize>();
+            body[branch].raw[0] = body[branch].raw[0] & !65535 | span as u32;
+            state.join(entry)?;
+            joined = true;
+            bypass = None;
         }
-        if (4..88).contains(&k) && state.exec != Exec::Whole {
-            return Err("guarded quad inactive helper".into());
-        }
-        match (k, i.name()) {
-            (0, "S_INST_PREFETCH") => (),
-            (1, "S_MOV_B32") if pixel_primitive_mask_move(i, users) => (),
-            (1, _) => return Err("guarded quad primitive mask USER_SGPR".into()),
-            (2, "S_MOV_B64")
-                if w & 0xff80ffff == 0xbe80047e
+        pc += i.words();
+        let inside = bypass.is_some();
+        match i.name() {
+            "S_INST_PREFETCH" if state.exec == Exec::Entry => (),
+            "S_MOV_B32" if state.exec == Exec::Entry => {
+                if !pixel_primitive_mask_move(i, users) || saved.is_some() {
+                    return Err("guarded quad primitive mask USER_SGPR".into());
+                }
+                primitive = true;
+            }
+            "S_MOV_B64"
+                if state.exec == Exec::Entry
+                    && primitive
+                    && saved.is_none()
+                    && w & 0xff80ffff == 0xbe80047e
                     && (6..=104).contains(&d)
                     && d.is_multiple_of(2) =>
             {
-                saved = d;
-                state.s[d..d + 2].fill(Scalar::Saved)
+                saved = Some(d);
+                state.s[d..d + 2].fill(Scalar::Saved);
             }
-            (3, "S_WQM_B64") if w == 0xbefe0a7e => state.exec = Exec::Whole,
-            (4, "S_CMP_LG_U32") if (128..=208).contains(&a) => {
+            "S_WQM_B64" if state.exec == Exec::Entry && saved.is_some() && w == 0xbefe0a7e => {
+                state.exec = Exec::Whole
+            }
+            "EXP" if state.exec == Exec::Restored && k + 1 < p.len() => {
+                let target = exports;
+                exports += 1;
+                let flags = 0xf8000400
+                    | (target << 4)
+                    | (u32::from(target == 0) << 12)
+                    | (u32::from(k + 2 == p.len()) << 11);
+                let mask = w & 15;
+                if w & !15 != flags
+                    || !(mask == 15 || targets > 1 && mask == 3)
+                    || state.v[x] != Lane::Packed
+                    || mask == 15 && state.v[y] != Lane::Packed
+                {
+                    return Err("guarded quad packed export".into());
+                }
+            }
+            "S_ENDPGM" if k + 1 == p.len() && exports == targets && clamp => (),
+            _ if state.exec != Exec::Whole => return Err("guarded quad inactive helper".into()),
+            "S_CMP_LG_U32" if guard.is_none() && (128..=208).contains(&a) => {
                 if state.s.get(b) != Some(&Scalar::User) {
                     return Err("guarded quad uniform guard source".into());
                 }
+                guard = Some(k);
             }
-            (5 | 6, "V_INTERP_P1_F32") | (8 | 9, "V_INTERP_P2_F32") => {
+            "S_CBRANCH_SCC0" if guard.is_some() && !inside && !joined && w & 0x8000 == 0 => {
+                bypass = Some((pc + (w & 65535) as usize, body.len(), state.clone()));
+            }
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if !inside && !joined => {
                 let dest = (w >> 18 & 255) as usize;
                 let channel = w >> 8 & 255;
                 if channel > 1 {
                     return Err("guarded quad parameter".into());
                 }
-                state.v[dest] = match (k, a, state.v[dest]) {
-                    (5 | 6, 0, _) if state.v[0] == Lane::I => Lane::Partial(channel),
-                    (8 | 9, 1, Lane::Partial(c)) if c == channel && state.v[1] == Lane::J => {
+                state.v[dest] = match (i.name(), a, state.v[dest]) {
+                    ("V_INTERP_P1_F32", 0, _) if state.v[0] == Lane::I => Lane::Partial(channel),
+                    ("V_INTERP_P2_F32", 1, Lane::Partial(c))
+                        if c == channel && state.v[1] == Lane::J =>
+                    {
                         Lane::Center(c)
                     }
                     _ => return Err("guarded quad center provenance".into()),
                 };
             }
-            (10, "V_MUL_F32") if i.encoding().name == "VOP2_INST_LITERAL" && w & 511 == 255 => {
-                state.arithmetic(i)?;
-                state.v[v] = Lane::Alpha;
-            }
-            (54, "V_MAC_F32") if state.v[v] == Lane::Alpha => {
-                state.arithmetic(i)?;
-                state.v[v] = Lane::Alpha;
-            }
-            (11, "S_CBRANCH_SCC0")
-                if (w & 65535) as usize == p[12..55].iter().map(Inst::words).sum::<usize>() =>
+            "V_MUL_F32"
+                if !inside
+                    && !joined
+                    && i.encoding().name == "VOP2_INST_LITERAL"
+                    && w & 511 == 255 =>
             {
-                bypass = Some(state.clone())
+                state.arithmetic(i)?;
+                state.v[v] = Lane::Alpha;
             }
-            (12, "V_MOV_B32") if w & !(255 << 17) == 0x7e000280 => state.v[v] = Lane::Zero,
-            (13, "S_LSHR_B32") | (16, "S_AND_B32") if matches!(d, 106 | 107) => {
+            "V_MAC_F32" if inside => {
+                if state.v[v] != Lane::Alpha {
+                    return Err("guarded quad missing incoming alpha".into());
+                }
+                state.arithmetic(i)?;
+                state.v[v] = Lane::Alpha;
+                alpha = true;
+            }
+            "V_MOV_B32" if inside && !query && !sampled && w & !(255 << 17) == 0x7e000280 => {
+                state.v[v] = Lane::Zero
+            }
+            "S_LSHR_B32" | "S_AND_B32" if inside && matches!(d, 106 | 107) => {
                 if state.s.get(a) != Some(&Scalar::User) {
                     return Err("guarded quad descriptor offset source".into());
                 }
-                state.s[d] = match (k, b) {
-                    (13, 128..=159) => Scalar::Shift,
-                    (16, 255) if i.words() == 2 => Scalar::Mask,
+                state.s[d] = match (i.name(), b) {
+                    ("S_LSHR_B32", 128..=159) => Scalar::Shift(k),
+                    ("S_AND_B32", 255) if i.words() == 2 => Scalar::Mask(k),
                     _ => return Err("guarded quad descriptor offset".into()),
                 };
                 continue;
             }
-            (15 | 21, "S_LSHL_B32") if matches!(d, 106 | 107) && (128..=159).contains(&b) => {
-                if !matches!(
-                    (k, state.s.get(a)),
-                    (15, Some(Scalar::Shift)) | (21, Some(Scalar::Mask))
-                ) {
-                    return Err("guarded quad descriptor shift".into());
-                }
-                state.s[d] = Scalar::Offset(k as u32);
+            "S_LSHL_B32" if inside && matches!(d, 106 | 107) && (128..=159).contains(&b) => {
+                let (image, source) = match state.s.get(a) {
+                    Some(&Scalar::Shift(source)) => (true, source),
+                    Some(&Scalar::Mask(source)) => (false, source),
+                    _ => return Err("guarded quad descriptor shift".into()),
+                };
+                state.s[d] = Scalar::Offset {
+                    image,
+                    source,
+                    scale: k,
+                };
                 continue;
             }
-            (14, "S_LOAD_DWORDX8")
-            | (18, "S_BUFFER_LOAD_DWORDX8")
-            | (22, "S_BUFFER_LOAD_DWORDX4") => {
+            "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX4" if inside => {
+                if pending {
+                    return Err("guarded quad descriptor wait".into());
+                }
+                pending = true;
+                let is_image = i.name() == "S_BUFFER_LOAD_DWORDX8";
                 let dst = (w >> 6 & 127) as usize;
                 let src = (w & 63) as usize * 2;
                 let offset = (z >> 25) as usize;
-                let len = if k == 22 { 4 } else { 8 };
+                let len = if i.name() == "S_BUFFER_LOAD_DWORDX4" {
+                    4
+                } else {
+                    8
+                };
                 if dst + len > 106
                     || !dst.is_multiple_of(4)
                     || z & 0x01f00003 != 0
@@ -273,7 +353,10 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                 {
                     return Err("guarded quad descriptor destination or controls".into());
                 }
-                if k == 14 {
+                if i.name() == "S_LOAD_DWORDX8" {
+                    if table.replace(k).is_some() {
+                        return Err("guarded quad repeated table".into());
+                    }
                     if w & !0x1fff != 0xf40c0000
                         || offset != 125
                         || state.s.get(src..src + 2) != Some(&[Scalar::User; 2])
@@ -288,13 +371,23 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                         return Err("guarded quad table overwrite".into());
                     };
                     if !(0..4).all(|j| state.s[src + j] == Scalar::Table(word + j as u32))
-                        || state.s.get(offset)
-                            != Some(&Scalar::Offset(if k == 18 { 15 } else { 21 }))
-                        || w & !0x1fff != if k == 18 { 0xf42c0000 } else { 0xf4280000 }
+                        || w & !0x1fff != if is_image { 0xf42c0000 } else { 0xf4280000 }
                     {
                         return Err("guarded quad descriptor dependency".into());
                     }
-                    let kind = if k == 18 {
+                    let Some(&Scalar::Offset {
+                        image: is_offset_image,
+                        source,
+                        scale,
+                    }) = state.s.get(offset)
+                    else {
+                        return Err("guarded quad descriptor dependency".into());
+                    };
+                    let path = if is_image { &mut image } else { &mut sampler };
+                    if is_offset_image != is_image || path.replace([source, scale, k]).is_some() {
+                        return Err("guarded quad descriptor dependency".into());
+                    }
+                    let kind = if is_image {
                         image_word = word;
                         Scalar::Image
                     } else {
@@ -305,19 +398,31 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                 }
                 continue;
             }
-            (17 | 19 | 23, "S_WAITCNT") if w == 0xbf8cc07f => continue,
-            (20, "IMAGE_GET_RESINFO")
-                if w == 0xf0380308
+            "S_WAITCNT" if inside && w == 0xbf8cc07f => {
+                pending = false;
+                continue;
+            }
+            "S_NOP" if pending => return Err("guarded quad descriptor wait".into()),
+            "IMAGE_GET_RESINFO"
+                if inside
+                    && !query
+                    && !sampled
+                    && !pending
+                    && w == 0xf0380308
                     && z >> 21 == 0
                     && y < 255
                     && state.v[x] == Lane::Zero
                     && state.s.get(r..r + 8) == Some(&[Scalar::Image; 8]) =>
             {
                 state.v[y..y + 2].fill(Lane::Size);
+                query = true;
                 state.outstanding = 1
             }
-            (24, "IMAGE_SAMPLE")
-                if w == 0xf0800109
+            "IMAGE_SAMPLE"
+                if inside
+                    && !pending
+                    && !sampled
+                    && w == 0xf0800109
                     && z >> 26 == 0
                     && x < 255
                     && state.v[x..x + 2] == [Lane::Center(0), Lane::Center(1)]
@@ -330,9 +435,10 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                     return Err("guarded quad image or sampler overwrite".into());
                 }
                 state.v[y] = Lane::Sample;
-                state.outstanding = 2
+                sampled = true;
+                state.outstanding += 1
             }
-            (25, "S_WAITCNT") if w == 0xbf8c3f71 && state.outstanding == 2 => {
+            "S_WAITCNT" if w == 0xbf8c3f71 && state.outstanding == 2 => {
                 for l in &mut state.v {
                     if *l == Lane::Size {
                         *l = Lane::Integer
@@ -340,23 +446,27 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                 }
                 state.outstanding = 1
             }
-            (26 | 27, "V_CVT_F32_I32")
+            "V_CVT_F32_I32"
                 if i.encoding().name == "ENC_VOP1"
                     && w & 256 != 0
                     && state.v[a] == Lane::Integer
-                    && state.v[v] != Lane::Sample =>
+                    && !matches!(state.v[v], Lane::Size | Lane::Sample) =>
             {
                 state.v[v] = Lane::Whole
             }
-            (28, "S_WAITCNT") if w == 0xbf8c3f70 && state.outstanding == 1 => {
+            "S_WAITCNT" if w == 0xbf8c3f70 && state.outstanding != 0 => {
                 for l in &mut state.v {
-                    if *l == Lane::Sample {
-                        *l = Lane::Whole
-                    }
+                    *l = match *l {
+                        Lane::Sample => Lane::Whole,
+                        Lane::Size => Lane::Integer,
+                        value => value,
+                    };
                 }
                 state.outstanding = 0
             }
-            (32..=42, "V_MOV_B32" | "V_SUB_F32") if i.encoding().name.ends_with("DPP16") => {
+            "V_MOV_B32" | "V_SUB_F32"
+                if state.outstanding == 0 && i.encoding().name.ends_with("DPP16") =>
+            {
                 state.vector(x)?;
                 match (i.name(), z & !255) {
                     ("V_MOV_B32", 0xff080000) => (),
@@ -367,95 +477,67 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
                 }
                 state.v[v] = Lane::Whole
             }
-            (39..=51, "V_ADD_F32" | "V_MUL_F32") if i.encoding().name == "VOP2_VOP_SDWA" => {
+            "V_ADD_F32" | "V_MUL_F32"
+                if state.outstanding == 0 && i.encoding().name == "VOP2_VOP_SDWA" =>
+            {
                 clamp |= matches!(Sdwa::decode(i)?, Sdwa::MulClamp);
                 state.vector(x)?;
                 state.vector((w >> 9 & 255) as usize)?;
                 state.v[v] = Lane::Whole
             }
-            (58, "S_MOV_B32") if d < 6 && a == 255 && i.words() == 2 => {
+            "S_WAITCNT" => return Err("guarded quad image wait".into()),
+            "S_MOV_B32" if joined && d < 6 && a == 255 && i.words() == 2 => {
                 state.s[d] = Scalar::Literal
             }
-            (59, "S_AND_B32") | (63 | 64, "S_BFE_U32")
-                if matches!(d, 0..=5 | 106 | 107)
+            "S_AND_B32" | "S_BFE_U32"
+                if joined
+                    && matches!(d, 0..=5 | 106 | 107)
                     && b == 255
                     && i.words() == 2
                     && state.s.get(a) == Some(&Scalar::User) =>
             {
-                state.s[d] = Scalar::Extract
+                compared = false;
+                state.s[d] = Scalar::Extract;
             }
-            (68 | 79 | 82, "S_CMP_LE_U32") if state.integer(a) && (128..=192).contains(&b) => (),
-            (78 | 81 | 84, "S_CSELECT_B64")
-                if w & 65535 == 0x807e && matches!(d, 0 | 2 | 4 | 106) =>
-            {
-                state.s[d..d + 2].fill(Scalar::Select(d as u32))
+            "S_CMP_LE_U32" if joined => {
+                if !state.integer(a) || !(128..=192).contains(&b) {
+                    return Err("guarded quad scalar comparison source".into());
+                }
+                compared = true;
             }
-            (86 | 87, "V_CVT_PKRTZ_F16_F32") if i.encoding().name == "ENC_VOP2" && w & 256 != 0 => {
+            "S_CSELECT_B64" if compared && w & 65535 == 0x807e && matches!(d, 0 | 2 | 4 | 106) => {
+                state.s[d..d + 2].fill(Scalar::Select(d as u32));
+            }
+            "V_CVT_PKRTZ_F16_F32" if joined && i.encoding().name == "ENC_VOP2" && w & 256 != 0 => {
                 state.vector(a)?;
                 let second = (w >> 9 & 255) as usize;
-                if k == 87 {
-                    if state.v[second] != Lane::Alpha {
-                        return Err("guarded quad bypass alpha".into());
-                    }
+                if state.v[second] == Lane::Alpha {
+                    packed_alpha = true;
                 } else {
                     state.vector(second)?;
                 }
-                state.v[v] = Lane::Packed
+                state.v[v] = Lane::Packed;
             }
-            (88, "S_MOV_B64")
-                if w & !255 == 0xbefe0400
-                    && a == saved
-                    && state.s[a..a + 2] == [Scalar::Saved; 2] =>
-            {
-                state.exec = Exec::Restored
-            }
-            (89.., "EXP") if k + 1 < p.len() => {
-                let target = (k - 89) as u32;
-                let flags = 0xf8000400
-                    | (target << 4)
-                    | (u32::from(target == 0) << 12)
-                    | (u32::from(k + 2 == p.len()) << 11);
-                let mask = w & 15;
-                if w & !15 != flags
-                    || !(mask == 15 || targets > 1 && mask == 3)
-                    || state.exec != Exec::Restored
-                    || state.v[x] != Lane::Packed
-                    || mask == 15 && state.v[y] != Lane::Packed
+            "S_MOV_B64" if joined => {
+                if w & !255 != 0xbefe0400
+                    || Some(a) != saved
+                    || state.s[a..a + 2] != [Scalar::Saved; 2]
                 {
-                    return Err("guarded quad packed export".into());
+                    return Err("guarded quad EXEC restore".into());
                 }
+                if !packed_alpha {
+                    return Err("guarded quad bypass alpha".into());
+                }
+                state.exec = Exec::Restored;
             }
-            (90.., "S_ENDPGM") if k + 1 == p.len() && clamp => (),
-            (7 | 29..=53 | 55..=57 | 60..=62 | 65..=67 | 69..=77 | 80 | 83 | 85, name)
-                if name.starts_with("V_") =>
-            {
-                state.arithmetic(i)?
-            }
-            (2..=3, _) => return Err("guarded quad EXEC save or expansion".into()),
-            (4 | 11, _) => return Err("guarded quad uniform branch".into()),
-            (12, _) => return Err("guarded quad size LOD".into()),
-            (17 | 19 | 23, _) => return Err("guarded quad descriptor wait".into()),
-            (20, _) => return Err("guarded quad size resource or controls".into()),
-            (24, _) => return Err("guarded quad sample coordinates or controls".into()),
-            (25 | 28, _) => return Err("guarded quad image wait".into()),
-            (26 | 27, _) => {
-                return Err("guarded quad size conversion before completion or alias".into());
-            }
-            (54, _) => return Err("guarded quad missing incoming alpha".into()),
-            (68 | 79 | 82, _) => return Err("guarded quad scalar comparison source".into()),
-            (88, _) => return Err("guarded quad EXEC restore".into()),
-            (89, _) => return Err("guarded quad packed export".into()),
-            (90.., _) => return Err("guarded quad clamp or end".into()),
-            _ => {
-                return Err(format!(
-                    "guarded quad {} schedule, dependency or controls",
-                    i.name()
-                ));
-            }
+            name if name.starts_with("V_") => state.arithmetic(i)?,
+            _ => return Err(format!("guarded quad {} dependency or controls", i.name())),
         }
         body.push(*i);
     }
-
+    if exports != targets || p.last().is_none_or(|i| i.name() != "S_ENDPGM") {
+        return Err("guarded quad clamp or end".into());
+    }
     let mut options = Options::graphics(Stage::Pixel, users, 2);
     options.float_mode = 0xc0;
     options.ieee = false;
@@ -465,6 +547,10 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
     let spv = tx::lower_join(&body, &options).map_err(|e| e.to_string())?;
     Ok(QuadTexture {
         spv,
+        guard: guard.ok_or("guarded quad uniform branch")?,
+        table: table.ok_or("guarded quad missing table")?,
+        image: image.ok_or("guarded quad missing image")?,
+        sampler: sampler.ok_or("guarded quad missing sampler")?,
         image_word,
         sampler_word,
     })

@@ -475,6 +475,10 @@ pub fn lower_guarded_discard(p: &[Inst], users: u32, dx10: bool) -> Result<QuadT
     let spv = tx::lower_discard(p, users, dx10).map_err(|e| e.to_string())?;
     Ok(QuadTexture {
         spv,
+        guard: 4,
+        table: 18,
+        image: [16, 22, 23],
+        sampler: [15, 17, 21],
         image_word,
         sampler_word,
     })

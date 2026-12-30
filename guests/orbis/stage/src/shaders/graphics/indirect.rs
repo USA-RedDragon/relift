@@ -118,7 +118,7 @@ impl Record {
 
 pub(super) fn quad(program: &[Inst], users: u32, dx10: bool) -> Result<(Record, Vec<u32>), String> {
     let proof = relift_gpu_amdgpu::lower::lower_quad_texture(program, users, dx10)?;
-    paths(program, proof, 14, [13, 15, 18], [16, 21, 22])
+    paths(program, proof)
 }
 
 pub(super) fn discard(
@@ -127,17 +127,17 @@ pub(super) fn discard(
     dx10: bool,
 ) -> Result<(Record, Vec<u32>), String> {
     let proof = relift_gpu_amdgpu::lower::lower_guarded_discard(program, users, dx10)?;
-    paths(program, proof, 18, [16, 22, 23], [15, 17, 21])
+    paths(program, proof)
 }
 
 fn paths(
     program: &[Inst],
     proof: relift_gpu_amdgpu::lower::QuadTexture,
-    table: usize,
-    [right, image_scale, image_load]: [usize; 3],
-    [mask, sampler_scale, sampler_load]: [usize; 3],
 ) -> Result<(Record, Vec<u32>), String> {
-    let cmp = &program[4];
+    let [right, image_scale, image_load] = proof.image;
+    let [mask, sampler_scale, sampler_load] = proof.sampler;
+    let table = proof.table;
+    let cmp = &program[proof.guard];
     let pair = (program[table].raw[0] & 63) * 2;
     let scalar = program[table].raw[1] & 0xfffff;
     let image = Path {

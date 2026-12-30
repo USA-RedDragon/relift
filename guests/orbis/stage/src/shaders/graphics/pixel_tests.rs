@@ -2131,6 +2131,59 @@ fn guarded_quad_refuses_unproven_launch_sgprs() {
 }
 
 #[test]
+fn guarded_quad_follows_waited_definitions_across_rescheduling() {
+    let mut words = packed_indices();
+    words[14..17].rotate_left(1);
+    words[17..20].rotate_left(1);
+    words[12] += 2;
+    words.splice(40..40, [0x7e1402fa, 0xff080007]);
+    let rows = catalog(&words, 4, 2, 2, 6).unwrap();
+    let reference = catalog(&packed_indices(), 4, 2, 2, 6).unwrap();
+    let mut actual = String::new();
+    let mut expected = String::new();
+    rows.emit_indirect(&mut actual).unwrap();
+    reference.emit_indirect(&mut expected).unwrap();
+    assert_eq!(actual, expected);
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_SCHEDULE_FIXTURE") {
+        let mut text = String::new();
+        let mut wide = words.clone();
+        wide[1] = 0xbefc030c;
+        wide[4] = (wide[4] & !0xff00) | (11 << 8);
+        let wide = catalog(&wide, 4, 2, 2, 12).unwrap();
+        wide.emit(&mut text).unwrap();
+        wide.emit_indirect(&mut text).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    for (at, raw) in [
+        (12, 0xbf840046),
+        (16, 0x906a8810),
+        (20, 0xbf800000),
+        (35, 0xbf8c3f71),
+        (41, 0xff0800ff),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = raw;
+        assert!(catalog(&bad, 4, 2, 2, 6).is_err(), "{at}");
+    }
+}
+
+#[test]
+fn guarded_quad_retires_only_issued_image_results() {
+    let mut words = packed_indices();
+    words.splice(32..35, [0x7e0a2204, 0x7e0c2404]);
+    words.drain(24..26);
+    words.remove(13);
+    words[12] -= 4;
+    let run = |code: &[u32]| catalog(code, 4, 2, 2, 6);
+    run(&words).unwrap();
+    words[31] = 0xbf8c3f71;
+    assert_eq!(
+        run(&words).err().as_deref(),
+        Some("guarded quad image wait")
+    );
+}
+
+#[test]
 fn guarded_quad_refuses_stale_definitions() {
     for (index, word, rule) in [
         (82, 0x7e0a2200, "guarded quad overwritten user"),
