@@ -21,10 +21,16 @@ def capture(*cmd):
 def main():
     sdk, out = [Path(s).resolve() for s in sys.argv[1:3]]
     name = sys.argv[3] if len(sys.argv) == 4 else 'zero-smoke'
-    assert name in {'zero-smoke', 'zero-control', 'zero-groups', 'scale', 'vectors', 'lighting', 'unordered'}
+    assert name in {'zero-smoke', 'zero-control', 'zero-groups', 'scale', 'vectors', 'lighting', 'unordered', 'audio-state'}
     kernel = set(KERNEL)
     gnm = set()
-    if name != 'zero-smoke':
+    audio = {}
+    if name == 'audio-state':
+        audio['libSceAudioOut'] = {'sceAudioOut' + x for x in ('Init', 'Open', 'Output', 'GetPortState',
+                                                               'GetSystemState', 'GetLastOutputTime', 'Close')}
+    if audio:
+        kernel.update({'pthread_create', 'pthread_join', 'sceKernelUsleep', '_exit'})
+    elif name != 'zero-smoke':
         kernel.update({'clock_gettime', 'sceKernelAllocateDirectMemory', 'sceKernelGetDirectMemorySize',
                        'sceKernelMapDirectMemory', 'sceKernelMunmap', 'sceKernelReleaseDirectMemory', 'sceKernelUsleep'})
         gnm.update({'sceGnmDrawInitDefaultHardwareState350', 'sceGnmSubmitCommandBuffers', 'sceGnmSubmitDone'})
@@ -40,6 +46,9 @@ def main():
     manifest = out / 'imports.txt'
     manifest.write_text(''.join(f'libkernel {name}\n' for name in sorted(kernel)) + graphics)
     allowed = kernel | gnm
+    for lib, symbols in audio.items():
+        allowed.update(symbols)
+        manifest.write_text(manifest.read_text() + ''.join(f'{lib} {sym}\n' for sym in sorted(symbols)))
     run(sys.executable, '-IB', sdk / 'gen_stubs.py', manifest, out / 'stubs')
     headers = Path(capture('clang', '-print-resource-dir').strip()) / 'include'
     run('clang', TARGET, '-ffreestanding', '-fno-builtin', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
@@ -63,7 +72,7 @@ def main():
         if 'PROGBITS' in line and any(s in line for s in ['.eh_frame', '.gcc_except_table']):
             assert int(line.split('PROGBITS', 1)[1].split()[2], 16) == 0, line
     needed = {line.split('[')[1].split(']')[0] for line in metadata.splitlines() if '(NEEDED)' in line}
-    assert needed == {'libkernel.so'} | ({'libSceGnmDriver.so'} if gnm else set()), needed
+    assert needed == {'libkernel.so'} | {lib + '.so' for lib in audio} | ({'libSceGnmDriver.so'} if gnm else set()), needed
     print('ELF audit: unsigned ET_DYN; exact named imports; no TLS, unwinder or interpreter')
     run('sha256sum', SOURCE / (name + '.c'), module)
 
