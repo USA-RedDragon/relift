@@ -11,7 +11,7 @@ use constants::Constants;
 pub(crate) use constants::matrix_alu;
 pub use constants::{Constant, ConstantSource};
 mod global;
-pub use global::{GlobalRows, trace_global_rows};
+pub use global::{GlobalRows, RowSource, trace_global_rows};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Field {
     pub read: usize,

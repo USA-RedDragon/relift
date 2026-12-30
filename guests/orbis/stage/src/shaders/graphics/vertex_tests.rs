@@ -2548,6 +2548,37 @@ fn ngg_table_accepts_each_proved_global_row_without_count_cap() {
 }
 
 #[test]
+fn ngg_global_launch_rows() {
+    let mut words = indexed_global_program();
+    words[133] = 0x1312_1110;
+    words.splice(120..124, [0x3430_0a81, 0x7e30_0d18, 0x0630_30f0]);
+    let mut catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).expect("vertex-indexed GLOBAL rows");
+    assert_eq!(catalog.entries.len(), 2);
+    assert!(catalog.entries.keys().all(|k| {
+        let t = k.tables.unwrap();
+        t.global == Some((0, 0, 1))
+            && t.to_string()
+                .contains(".global_stride = 2, .global_index = 1")
+    }));
+    words[120] = 0x3430_1081;
+    let (table, _) = super::tables::normalize(&words, 8).unwrap();
+    assert!(table.to_string().contains(".global_index = 2"));
+    words[120] = 0x3430_0c81;
+    let err = super::tables::normalize(&words, 8).err().unwrap();
+    assert!(err.contains("unknown row stride"), "{err}");
+    words[120] = 0x3430_0a81;
+    words.insert(120, 0x7e0a_0280);
+    let err = super::tables::normalize(&words, 8).err().unwrap();
+    assert!(err.contains("unproved row stride"), "{err}");
+    if let Some(path) = std::env::var_os("RELIFT_NGG_LAUNCH_FIXTURE") {
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn ngg_global_bounded_shift_address() {
     use relift_gpu_amdgpu::Decode;
 

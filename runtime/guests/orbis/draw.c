@@ -2985,13 +2985,24 @@ bool rl_orbis_draw_global_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
     if (!p->ordered_memory || !t || t->version != 3 || t->indexed != 1 ||
         !t->count || t->count > 4 || t->global_slot >= t->count || t->global_channel > 3 ||
         !t->global_rows || t->global_rows > 1024 || t->global_stride > 64 ||
+        (t->global_index && (!t->global_stride || t->global_index > 2 || t->global_slot || d->instances != 1)) ||
         (t->global_stride && (t->global_channel || !indices || !d->count || d->count > NGG_TABLE_INDEX_LIMIT)))
         return rl_orbis_pm4_fail(p, k, "NGG GLOBAL snapshot metadata or ordering");
     const uint32_t *descriptor = packed + 4 * t->global_slot;
     unsigned select = (descriptor[3] >> (3 * t->global_channel)) & 7;
     unsigned format = (descriptor[3] >> 12) & 127;
     uint32_t rows = t->global_rows;
-    if (t->global_stride) {
+    if (t->global_index) {
+        unsigned last = 0;
+        if (t->global_index == 1) {
+            for (unsigned i = 0; i < d->count; i++)
+                if (indices[i] > last)
+                    last = indices[i];
+        }
+        rows += last * t->global_stride;
+        if (rows > 1024)
+            return rl_orbis_pm4_fail(p, k, "NGG GLOBAL row outside snapshot");
+    } else if (t->global_stride) {
         unsigned channels = format == 5 ? 1 : format == 18 ? 2 : format == 60 ? 4 : 0;
         if (select < 4 || select >= 4 + channels)
             return rl_orbis_pm4_fail(p, k, "NGG GLOBAL index attribute must be unsigned byte");

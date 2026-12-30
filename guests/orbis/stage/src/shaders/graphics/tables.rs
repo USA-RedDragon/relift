@@ -3,7 +3,8 @@ use relift_gpu_amdgpu::Decode;
 use relift_gpu_amdgpu::cfg::{
     Definition, Definitions, Graph, Slot,
     vertex_tables::{
-        ConstantSource, FetchError, FetchPlan, Field, trace_fetches, trace_global_fetches,
+        ConstantSource, FetchError, FetchPlan, Field, RowSource, trace_fetches,
+        trace_global_fetches,
     },
 };
 use std::{fmt, ops::Range};
@@ -15,6 +16,7 @@ pub(super) struct Tables {
     desc: u8,
     pub(super) global: Option<(u32, u8, u32)>,
     global_stride: u32,
+    global_index: u32,
     pub(super) indexed_matrix: bool,
     indexed_constant_words: u32,
     indexed_narrow_mask: u32,
@@ -89,6 +91,9 @@ impl fmt::Display for Tables {
             if self.global_stride != 0 {
                 write!(f, ", .global_stride = {}", self.global_stride)?;
             }
+            if self.global_index != 0 {
+                write!(f, ", .global_index = {}", self.global_index)?;
+            }
         } else if self.indexed_matrix {
             f.write_str(", .indexed = 1")?;
         }
@@ -120,6 +125,7 @@ fn check(
         desc: root - 8,
         global,
         global_stride: 0,
+        global_index: 0,
         indexed_matrix,
         indexed_constant_words: 0,
         indexed_narrow_mask: 0,
@@ -391,13 +397,21 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         .iter()
         .any(|n| n.inst.name().starts_with("GLOBAL_"));
     let mut global_stride = 0;
+    let mut global_index = 0;
     let (global, plan) = if users >= 8 && has_global {
         let (rows, plan) = trace_global_fetches(&graph)?;
-        let slot = plan
-            .fetches
-            .iter()
-            .position(|f| f.at == rows.attr)
-            .ok_or("NGG GLOBAL unproved table attribute")?;
+        let (slot, index) = match rows.source {
+            RowSource::Attribute(attr) => (
+                plan.fetches
+                    .iter()
+                    .position(|f| f.at == attr)
+                    .ok_or("NGG GLOBAL unproved table attribute")?,
+                0,
+            ),
+            RowSource::Vertex => (0, 1),
+            RowSource::Instance => (0, 2),
+        };
+        global_index = index;
         global_stride = rows.stride;
         (Some((slot as u32, rows.channel, rows.rows)), plan)
     } else {
@@ -426,6 +440,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             .any(|r| r.dynamic.is_some() && r.root == 12);
     let mut table = check(&plan, global, indexed_matrix)?;
     table.global_stride = global_stride;
+    table.global_index = global_index;
     let mut constant_blocks = Vec::new();
     if table.constant_words.contains(&4)
         && (indexed_matrix

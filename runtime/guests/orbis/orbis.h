@@ -374,6 +374,7 @@ typedef struct rl_orbis_vertex_tables {
     uint32_t constant_words[4];
     uint32_t loop_nodes, loop_count;
     struct { uint32_t slot, start, body_nodes; } loops[8];
+    uint32_t global_index;
 } rl_orbis_vertex_tables;
 
 /** @brief One-based sources: 1..32 user SGPRs, 33 onward earlier snapshot words.

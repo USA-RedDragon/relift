@@ -1,9 +1,16 @@
 use super::super::{Definition, Definitions, Flow, Graph, Node, Slot, vmem_wait_count};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RowSource {
+    Attribute(usize),
+    Vertex,
+    Instance,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GlobalRows {
     pub root: usize,
-    pub attr: usize,
+    pub source: RowSource,
     pub channel: u8,
     pub rows: u32,
     pub stride: u32,
@@ -33,7 +40,11 @@ fn waited(after_load: &[Node]) -> bool {
     false
 }
 
-fn unsigned_row(nodes: &[Node], d: &Definitions, at: usize) -> Result<(usize, u32, u32), String> {
+fn unsigned_row(
+    nodes: &[Node],
+    d: &Definitions,
+    at: usize,
+) -> Result<(RowSource, u32, u32), String> {
     let add = nodes[at].inst;
     let bias = match add.raw[0] & 511 {
         128 => 0.0,
@@ -59,6 +70,21 @@ fn unsigned_row(nodes: &[Node], d: &Definitions, at: usize) -> Result<(usize, u3
     let mut factor = 1;
     let mut offset = 0;
     loop {
+        if d.before(from, Slot::Vector(reg)) == Definition::Entry && matches!(reg, 5 | 8) {
+            let source = if reg == 5 {
+                RowSource::Vertex
+            } else {
+                RowSource::Instance
+            };
+            let first = (offset as f32 + bias) as u32;
+            if first >= 1024
+                || (1..=(1023 - first) / factor)
+                    .any(|x| ((x * factor + offset) as f32 + bias) as u32 != x * factor + first)
+            {
+                return Err(no("non-affine or out-of-range row bias"));
+            }
+            return Ok((source, first + 1, factor));
+        }
         let (at, channel) = preceding(d, from, Slot::Vector(reg), "unknown row stride")?;
         let inst = nodes[at].inst;
         let w = inst.raw[0];
@@ -74,7 +100,7 @@ fn unsigned_row(nodes: &[Node], d: &Definitions, at: usize) -> Result<(usize, u3
                 {
                     return Err(no("non-affine or out-of-range row bias"));
                 }
-                return Ok((at, first + 1, factor));
+                return Ok((RowSource::Attribute(at), first + 1, factor));
             }
             "V_LSHLREV_B32" if inst.words() == 1 && (129..=132).contains(&(w & 511)) => {
                 ((w >> 9) as u8, 1 << (w & 31), 0)
@@ -219,15 +245,15 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
             Slot::Vector(cv_src as u8),
             "unknown row calculation",
         )?;
-        let (attr, channel, rows, stride) = if nodes[m].inst.name() == "V_ADD_F32" {
+        let (source, channel, rows, stride) = if nodes[m].inst.name() == "V_ADD_F32" {
             let (attr, rows, stride) = unsigned_row(nodes, &d, m)?;
             (attr, 0, rows, stride)
         } else {
             let (attr, channel, rows) = normalized_row(nodes, &d, m)?;
-            (attr, channel, rows, 0)
+            (RowSource::Attribute(attr), channel, rows, 0)
         };
         if let Some(old) = &mut result {
-            if (old.root, old.attr, old.channel) != (root, attr, channel) {
+            if (old.root, old.source, old.channel) != (root, source, channel) {
                 return Err(no("multiple roots or attributes"));
             }
             if old.stride != stride {
@@ -237,7 +263,7 @@ pub fn trace_global_rows(g: &Graph) -> Result<GlobalRows, String> {
         } else {
             result = Some(GlobalRows {
                 root,
-                attr,
+                source,
                 channel,
                 rows,
                 stride,
