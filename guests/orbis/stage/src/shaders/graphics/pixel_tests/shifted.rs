@@ -129,6 +129,97 @@ fn shifted_buffer_position_targets() {
     }
 }
 
+pub(super) fn sdwa_program(xy: bool) -> Vec<u32> {
+    let mut words = shifted_buffer_mrt(if xy { 5 } else { 2 });
+    let cmp = if xy { 0x7c0c4af9 } else { 0x7c0c48f9 };
+    words.splice(
+        22..22,
+        [
+            0xbea403f2, 0xbea503f0, 0x08144af9, 0x86860624, cmp, 0x86860025, 0x021614ff, 0x3e800000,
+        ],
+    );
+    words
+}
+
+#[test]
+fn shifted_sdwa_snapshot() {
+    let build =
+        |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
+    let words = sdwa_program(true);
+    use relift_gpu_amdgpu::{Decode, Isa};
+    let select = Isa::Ps5.decode(&words[28..]).unwrap();
+    assert_eq!(select.words(), 2);
+    assert_eq!(select.field("LITERAL"), Some(0x3e800000));
+    assert!(Isa::Ps5.decode(&words[28..29]).is_err());
+    let next = Isa::Ps5.decode(&words[28 + select.words()..]).unwrap();
+    assert_eq!(next.name(), "V_CVT_PKRTZ_F16_F32");
+    let rows = build(&words).expect("shifted SDWA subtraction and comparison");
+    let mut raw = words.clone();
+    raw[29] = 0xff812345;
+    let literal = build(&raw).expect("raw CNDMASK literal");
+    let (_, (_, module)) = literal.entries.first_key_value().unwrap();
+    assert!(module.contains(&raw[29]));
+    raw[28] = 0x0216feff;
+    assert!(build(&raw).is_err());
+    let (_, (_, spv)) = rows.entries.first_key_value().unwrap();
+    let mut ops = Vec::new();
+    let mut k = 5;
+    while k < spv.len() {
+        ops.push(spv[k] as u16);
+        k += (spv[k] >> 16) as usize;
+    }
+    assert!(ops.contains(&131) && ops.contains(&190));
+    let mut inline = words.clone();
+    inline[25] = 0x868606f2;
+    build(&inline).expect("inline minus SGPR");
+    let mut vector = words.clone();
+    vector[24] = 0x081412f9;
+    vector[25] = 0x068606f0;
+    vector[26] = 0x7c0de0f9;
+    vector[27] = 0x8606000a;
+    build(&vector).expect("independent SDWA source banks");
+    for (k, src) in [
+        (25, 0x868606ff),
+        (27, 0x8686006a),
+        (27, 0x8686006b),
+        (27, 0x8606000c),
+        (27, 0x8686000e),
+        (27, 0x86869025),
+    ] {
+        let mut bad = words.clone();
+        bad[k] = src;
+        assert!(build(&bad).is_err(), "operand {k} {src:x}");
+    }
+    let mut pending = words.clone();
+    let wait = pending.remove(20);
+    pending.insert(25, wait);
+    assert!(build(&pending).is_err());
+    let mut missing = words.clone();
+    missing.drain(26..28);
+    assert!(build(&missing).is_err());
+    let mut alias = words.clone();
+    alias[5] = 0xbeea047e;
+    alias[21] = 0xbefe046a;
+    let restore = alias.remove(21);
+    alias.insert(27, restore);
+    let check = |w: &[u32]| {
+        let program = Isa::Ps5.decode_all(w).unwrap();
+        super::super::pixel::buffered::prove(&program, 6, 1, 0x302, 0x44444, false, &mut Vec::new())
+    };
+    let conflict = "buffered compare aliases saved EXEC or pending VCC";
+    assert_eq!(check(&alias).unwrap_err(), conflict);
+    let mut scalar = words.clone();
+    scalar.splice(26..26, [0xf4001a80, 0xfa000000]);
+    assert_eq!(check(&scalar).unwrap_err(), conflict);
+    for k in [25, 27] {
+        for bit in 8..32 {
+            let mut bad = words.clone();
+            bad[k] ^= 1 << bit;
+            assert!(build(&bad).is_err(), "control {k} bit {bit}");
+        }
+    }
+}
+
 #[test]
 fn shifted_buffer_move() {
     let build =

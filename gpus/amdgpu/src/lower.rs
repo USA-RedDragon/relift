@@ -257,6 +257,27 @@ pub fn ps5_compute_sdwa_clamp(i: &Inst) -> bool {
             || i.name() == "V_MUL_F32" && i.raw[1] & 0xffff_ff00 == 0x2686_2600)
 }
 
+/// Unmodified DWORD SDWAB sources and a VCC result, RDNA 2 table 89.
+pub fn ps5_pixel_sdwa_vcc(cmp: &Inst) -> bool {
+    cmp.isa == Isa::Ps5
+        && cmp.encoding().name == "VOPC_VOP_SDWA_SDST_ENC"
+        && projection::compare_destination(cmp) == Some(tx::VCC_LO)
+        && cmp.field("SRC0_SEL") == Some(6)
+        && cmp.field("SRC1_SEL") == Some(6)
+        && [
+            "SRC0_SEXT",
+            "SRC1_SEXT",
+            "SRC0_ABS",
+            "SRC1_ABS",
+            "SRC0_NEG",
+            "SRC1_NEG",
+        ]
+        .iter()
+        .all(|f| cmp.field(f) == Some(0))
+        && cmp.field("CLAMP").unwrap_or(0) == 0
+        && cmp.raw[1] & 0x4040_0000 == 0
+}
+
 /// Pixel DWORD SDWA arithmetic with checked source modifiers and output clamp.
 pub fn ps5_pixel_sdwa_clamp(i: &Inst) -> bool {
     i.isa == Isa::Ps5

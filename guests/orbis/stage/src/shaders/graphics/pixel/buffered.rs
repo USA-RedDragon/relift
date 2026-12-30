@@ -233,7 +233,9 @@ pub(crate) fn prove(
                 }
                 state.exported = i.field("DONE") == Some(1);
             }
-            "V_CMP_LT_F32" | "V_CMP_LE_F32" if saved == Some(106) || pending & (3 << 106) != 0 => {
+            "V_CMP_LT_F32" | "V_CMP_LE_F32" | "V_CMP_GE_F32"
+                if saved == Some(106) || pending & (3 << 106) != 0 =>
+            {
                 return Err("buffered compare aliases saved EXEC or pending VCC".into());
             }
             "V_EXP_F32" | "V_LOG_F32" | "V_SUBREV_F32" | "V_CVT_PKRTZ_F16_F32" if level_zero => {
