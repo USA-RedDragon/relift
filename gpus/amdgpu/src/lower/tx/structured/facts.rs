@@ -111,7 +111,7 @@ impl Facts {
     }
 
     fn write_vector(&mut self, dst: usize, options: &Options) -> Res<()> {
-        if options.ps_input_addr == 2 && dst < 2 {
+        if !options.combined_sampler && options.ps_input_addr == 2 && dst < 2 {
             return Err(stop("center I/J overwritten"));
         }
         self.first[dst] = None;
@@ -157,6 +157,22 @@ impl Facts {
             return self.sdwa(i, options);
         }
         match name {
+            "S_WQM_B64" if options.combined_sampler => (),
+            "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" if options.combined_sampler => {
+                let z = i.raw[1];
+                for (base, words) in [((z >> 16 & 31) * 4, 8), ((z >> 21 & 31) * 4, 4)] {
+                    for r in base..base + words {
+                        self.source(r)?;
+                    }
+                }
+                for r in super::images::coordinates(i)? {
+                    self.source(256 + r)?;
+                }
+                let dst = z >> 8 & 255;
+                for r in dst..dst + (w & 0xf00).count_ones() {
+                    self.write_vector(r as usize, options)?;
+                }
+            }
             "S_ENDPGM" if self.pending != 0 => return Err(stop("pending scalar at exit")),
             "S_ENDPGM" if self.exported => (),
             _ if frozen && i.encoding().name == "ENC_SMEM" => self.issue(i, options)?,

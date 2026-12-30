@@ -228,11 +228,11 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None)
+    prove_impl(program, users, None, None, false, None, false)
 }
 
 pub(super) fn prove_constant_sampler(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, true, None)
+    prove_impl(program, users, None, None, true, None, false)
 }
 
 pub(super) fn prove_join(
@@ -240,12 +240,12 @@ pub(super) fn prove_join(
     users: u32,
     pair: &mut [u32; 2],
 ) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, Some(pair))
+    prove_impl(program, users, None, None, false, Some(pair), false)
 }
 
 pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
     if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
-        return prove_impl(&program[..g.exit], users, Some(wide), Some(&g), false, None);
+        return prove_impl(&program[..g.exit], users, Some(wide), Some(&g), false, None, false);
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
@@ -257,7 +257,11 @@ pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<
     {
         return Err("pixel discard branch-dependent snapshot read".into());
     }
-    prove_impl(&program[..end], users, Some(wide), None, false, None)
+    prove_impl(&program[..end], users, Some(wide), None, false, None, false)
+}
+
+pub(super) fn prove_images(program: &[Inst], users: u32) -> Result<Plan, String> {
+    prove_impl(program, users, None, None, false, None, true)
 }
 
 fn prove_impl(
@@ -267,6 +271,7 @@ fn prove_impl(
     region: Option<&DiscardSnapshotGuard>,
     level_zero: bool,
     mut join_pair: Option<&mut [u32; 2]>,
+    images: bool,
 ) -> Result<Plan, String> {
     let discard = discard_wave64.is_some();
     if users > 32 {
@@ -674,7 +679,8 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || level_zero && n == "IMAGE_SAMPLE_LZ"
+            ) || images && n == "IMAGE_SAMPLE_B"
+                || level_zero && n == "IMAGE_SAMPLE_LZ"
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
             {

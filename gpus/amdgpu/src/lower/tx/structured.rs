@@ -3,10 +3,10 @@ use crate::Isa;
 use crate::cfg::{Flow, Graph, WaveSize, first_key, progress};
 use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 
-#[cfg(test)]
 mod coverage;
 mod facts;
 mod frozen;
+mod images;
 pub use frozen::FrozenLoad;
 
 fn stop(reason: &str) -> LowerError {
@@ -84,7 +84,19 @@ pub fn lower_pixel_frozen(
     lower(words, options, Route::Frozen(loads))
 }
 
+/// The caller proves the ordered scalar recipes and binds each pair of
+/// frozen word offsets to consecutive combined samplers in sample order.
+pub fn lower_pixel_images(
+    words: &[u32],
+    options: &Options,
+    loads: &[FrozenLoad],
+    samples: &[[u32; 2]],
+) -> Res<Vec<u32>> {
+    lower(words, options, Route::Images(loads, samples))
+}
+
 enum Route<'a> {
+    Images(&'a [FrozenLoad], &'a [[u32; 2]]),
     Loop,
     Frozen(&'a [FrozenLoad]),
     Sdwa,
@@ -109,7 +121,16 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     if options.ieee || options.native_f32_flush {
         return Err(stop("requires IEEE off and emulated FP32 flush"));
     }
-    if options.combined_sampler || options.flat_param0 {
+    let sampled = matches!(route, Route::Images(..));
+    if sampled && (!options.combined_sampler
+        || options.color_format != 4
+        || options.ps_input_addr != 2
+        || options.ps_live_inputs.is_some()
+        || options.flat_param0)
+    {
+        return Err(stop("image requires FP16 target and full center launch"));
+    }
+    if !sampled && (options.combined_sampler || options.flat_param0) {
         return Err(stop("requires unsampled non-flat inputs"));
     }
     if !matches!(options.ps_input_addr, 0 | 2 | 0x100 | 0x302) {
@@ -126,12 +147,15 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     };
     let projected = match route {
         Route::Loop => project_keys(&graph, words, wave)?,
-        Route::Frozen(_) | Route::Sdwa => None,
+        Route::Frozen(_) | Route::Sdwa | Route::Images(..) => None,
     };
     let collapsed = projected.is_some();
     let graph = projected.unwrap_or(graph);
     let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
-    facts::screen(&graph)?;
+    let mut coverage = None;
+    if !sampled {
+        facts::screen(&graph)?;
+    }
     let slots = match route {
         Route::Loop if plan.loops.is_empty() && !collapsed => {
             return Err(stop("missing natural loop"));
@@ -151,6 +175,13 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         }
         Route::Loop => None,
         Route::Frozen(loads) => Some(frozen::bind(&graph, loads)?),
+        Route::Images(loads, samples) => {
+            let slots = frozen::bind(&graph, loads)?;
+            let proof = coverage::Coverage::prove(&graph, wave)?;
+            images::prove(&graph, &plan, loads, samples, &proof)?;
+            coverage = Some(proof);
+            Some(slots)
+        }
     };
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
     let mut visits = vec![1u64; graph.nodes.len()];
@@ -173,6 +204,8 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     facts::prove(&graph, &plan, options, slots.is_some())?;
     let mut t = Tx::new(options);
     t.projected_masks = true;
+    t.combined_sampler = sampled;
+    t.planes = sampled;
     t.flush = true;
     let void = t.m.t_void();
     let ty = t.m.t_fn(void);
@@ -200,6 +233,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         enabled,
         exit: t.var(0),
         snapshot: slots.map(|slots| (t.pixel_snapshot_data(), slots)),
+        coverage,
     };
     schedule.scope(&mut t, &plan.root, None)?;
     t.m.emit_void(op::FUNCTION_END, &[]);
@@ -212,6 +246,7 @@ struct Schedule<'a> {
     enabled: Vec<u32>,
     exit: u32,
     snapshot: Option<(u32, Vec<Option<u32>>)>,
+    coverage: Option<coverage::Coverage<'a>>,
 }
 
 #[derive(Clone, Copy)]
@@ -241,6 +276,17 @@ impl Schedule<'_> {
                     for &n in nodes {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
+                            if let Some(proof) = &self.coverage {
+                                match node.inst.name() {
+                                    "S_MOV_B64" | "S_WQM_B64" | "S_MOV_B32" => continue,
+                                    "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" => {
+                                        t.sample_single_level(&node.inst)?;
+                                        continue;
+                                    }
+                                    "EXP" => proof.guard_export(t, n)?,
+                                    _ => (),
+                                }
+                            }
                             if let Some((data, slots)) = &self.snapshot
                                 && let Some(mut offset) = slots[n]
                             {
