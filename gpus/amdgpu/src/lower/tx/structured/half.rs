@@ -87,7 +87,7 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
     let (count, acc) = match op {
         259..=261 | 264 | 271 | 272 => (2, false),
         287 | 299 => (2, true),
-        _ if valu::sampled_float_ternary(i) => (3, false),
+        _ if valu::sampled_float_ternary(i) || valu::Cube::decode(i).is_some() => (3, false),
         288 | 289 | 300 | 301 if enc == "VOP2_INST_LITERAL" => (2, false),
         _ => return Ok(None),
     };

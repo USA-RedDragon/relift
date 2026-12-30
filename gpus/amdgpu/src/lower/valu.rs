@@ -4,6 +4,8 @@
 
 pub(super) mod compare;
 mod cos;
+mod cube;
+pub(super) use cube::Cube;
 pub(super) mod double;
 mod fract;
 pub(super) mod half;
@@ -637,6 +639,12 @@ impl Tx {
         let a = x[0];
         let b = x.get(1).copied().unwrap_or(a);
         let c = x.get(2).copied().unwrap_or(a);
+        if self.combined_sampler && self.projected_masks && self.flush && !self.ieee
+            && let Some(cube) = Cube::decode(i)
+        {
+            need(3)?;
+            return Ok(cube.emit(self, [a, b, c]));
+        }
         Ok(match name {
             "V_LERP_U8" | "V_SAD_U8" | "V_SAD_HI_U8" | "V_SAD_U16" | "V_SAD_U32" | "V_MSAD_U8" => {
                 need(3)?;
