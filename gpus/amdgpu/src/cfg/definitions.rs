@@ -368,6 +368,13 @@ pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
             _ => unknown,
         };
     }
+    if i.isa == Isa::Ps5 && i.name() == "S_PACK_LL_B32_B16" {
+        return match i.field("SDST") {
+            Some(125) => (0, false),
+            Some(d @ (0..=107 | 126..=127)) => (1 << d, false),
+            _ => unknown,
+        };
+    }
     if i.isa == Isa::Ps5 && i.name() == "S_BFM_B64" {
         return match i.field("SDST") {
             Some(125) => (0, false),

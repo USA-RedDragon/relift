@@ -134,6 +134,26 @@ fn ngg_loaded_loops_reject_bypasses_and_clobbers() {
 }
 
 #[test]
+fn ngg_loaded_loops_pack_only_clobbers_its_destination() {
+    use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
+    let mut code = CODE.to_vec();
+    code.splice(
+        0..0,
+        [0x996b0c08, 0xf4080105, 0xfa000020, 0xbf8c0000, 0x996a0c08],
+    );
+    let (_, sources) = snapshot_sources(&graph(&code), 10).unwrap();
+    assert_eq!(sources.len(), 1);
+    for (at, dst) in [(0, 10), (0, 11), (4, 4), (4, 5), (4, 6), (4, 7)] {
+        let mut bad = code.clone();
+        bad[at] = 0x99000c08 | dst << 16;
+        assert_eq!(
+            snapshot_sources(&graph(&bad), 10).unwrap_err(),
+            "descriptor not loaded from user root"
+        );
+    }
+}
+
+#[test]
 fn ngg_loaded_loops_second_root_requires_both_entry_words() {
     use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
     let mut code = CODE.to_vec();
