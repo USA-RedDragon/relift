@@ -439,3 +439,114 @@ fn discard_zero_quad_sampler_moved_frozen() {
     let why = prove(&words).err().unwrap();
     assert!(why.contains("unavailable scalar"), "{why}");
 }
+
+#[test]
+fn discard_scheduled_sample() {
+    use relift_gpu_amdgpu::lower::{Options, Stage, lower_pixel_discard_snapshot};
+    use std::fmt::Write;
+    let mut options = Options::graphics(Stage::Pixel, 2, 0x2b02);
+    options.wave64 = true;
+    options.color_format = 9;
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.combined_sampler = true;
+    options.dx10_clamp = Some(false);
+    let mut text = String::new();
+    for (index, scale) in [0.0625_f32, 0.125, 0.25].into_iter().enumerate() {
+        let lower = |body: &[u32]| {
+            let mut code = super::pixel_tests::ZERO_QUAD.to_vec();
+            code[8..10].fill(0xbf800000);
+            code[19] = scale.to_bits();
+            code[24] += body.len() as u32 - 1;
+            code.splice(27..28, body.iter().copied());
+            let p = Isa::Ps5.decode_all(&code).unwrap();
+            let p = fold(&p, 0x2b02, true).unwrap();
+            let plan = super::snapshot::prove_discard(&p, 2, true).unwrap();
+            assert_eq!(plan.samples, [[0, 8]]);
+            lower_pixel_discard_snapshot(&p, &options)
+        };
+        let mut body = [
+            0x7e180d02, 0x401a090c, 0x3f800000, 0x7d1008f9, 0x0606000c, 0xbf8c3f70,
+        ];
+        let spv = lower(&body).expect("scheduled sample");
+        body[5] = 0xbf8c0000;
+        assert_eq!(lower(&body).unwrap(), spv);
+        body[5] = 0xbf8c3f70;
+        body.rotate_right(1);
+        assert_eq!(lower(&body).unwrap(), spv);
+        for bad in [0x7e180d08, 0x7e160d02, 0x10181702, 0x7e180d0a] {
+            let why = lower(&[bad, 0xbf8c3f70]).unwrap_err().to_string();
+            assert!(why.contains("pending sample result"), "{why}");
+        }
+        for [op, arg] in [
+            [0x7d1008f9, 0x06060008],
+            [0x7d1016f9, 0x06060002],
+            [0x401a1502, 0x3f800000],
+            [0x021a08f9, 0x0606060a],
+            [0x021a12f9, 0x06060604],
+            [0xd564000c, 0x00000907],
+            [0xd5640007, 0x00000902],
+        ] {
+            let why = lower(&[op, arg, 0xbf8c3f70]).unwrap_err().to_string();
+            assert!(why.contains("pending sample result"), "{why}");
+        }
+        for bad in [0xbf800000, 0xbf8c3f71, 0xbf8c7f70] {
+            let why = lower(&[bad]).unwrap_err().to_string();
+            assert!(why.contains("missing sample vmcnt(0)"), "{why}");
+        }
+        body.rotate_left(1);
+        let survivors = |change: Option<(usize, u32)>| {
+            let mut code = super::pixel_tests::ZERO_QUAD.to_vec();
+            code[0] = 0xbefc0308;
+            code[6] = 0xbe86047e;
+            code[8..10].fill(0xbf800000);
+            code[19] = scale.to_bits();
+            code.insert(28, 0xbefe0406);
+            code.splice(27..28, body.iter().copied());
+            code.splice(
+                21..25,
+                [
+                    0x7c0804ff,
+                    0x41880000,
+                    0x8a866a06,
+                    0xbf840007 + body.len() as u32,
+                    0xbefe0a06,
+                ],
+            );
+            if let Some((at, word)) = change {
+                code[at] = word;
+            }
+            let p = Isa::Ps5.decode_all(&code).unwrap();
+            let p = fold(&p, 0x2b02, true).unwrap();
+            if change.is_none() {
+                let plan = super::snapshot::prove_discard(&p, 8, true).unwrap();
+                assert_eq!(plan.samples, [[0, 8]]);
+            }
+            let mut launch = options.clone();
+            launch.user_sgprs = 8;
+            lower_pixel_discard_snapshot(&p, &launch)
+        };
+        let spv = survivors(None).expect("in-place saved coverage");
+        for change in [
+            (7, 0xbf800000),
+            (23, 0x8a866a04),
+            (23, 0x8a867e06),
+            (24, 0xbf840004 + body.len() as u32),
+            (28 + body.len(), 0xbefe0404),
+        ] {
+            assert!(survivors(Some(change)).is_err(), "{change:?}");
+        }
+        writeln!(text, "static const uint32_t QuadSampler{index}[] = {{").unwrap();
+        for row in spv.chunks(8) {
+            for word in row {
+                write!(text, "0x{word:08x}, ").unwrap();
+            }
+            text.pop();
+            text.push('\n');
+        }
+        text.push_str("};\n");
+    }
+    if let Some(path) = std::env::var_os("RELIFT_SCHEDULED_SAMPLE_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+}

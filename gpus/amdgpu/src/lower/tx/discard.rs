@@ -557,6 +557,31 @@ fn check_vector(i: &Inst, defined: &mut [bool; 256], ancillary: Option<usize>) -
     Ok(())
 }
 
+fn sample_wait(tail: &[Inst], dst: usize, count: usize) -> Res<()> {
+    let mut ready = [true; 256];
+    let result = dst..dst + count;
+    ready[result.clone()].fill(false);
+    for i in tail {
+        match i.name() {
+            "S_WAITCNT" if i.raw[0] & 0xc00f == 0 => return Ok(()),
+            "S_WAITCNT" | "S_NOP" | "S_BUFFER_LOAD_DWORD" => continue,
+            name if i.encoding().name.contains("VOP")
+                && !super::projected_proof::cross_lane(i)
+                && !name.starts_with("V_CMPX_")
+                && name != "V_SWAP_B32" =>
+            {
+                if check_vector(i, &mut ready, None).is_err()
+                    || ready[result.clone()].iter().any(|&written| written)
+                {
+                    return unsupported(i, "pixel discard pending sample result");
+                }
+            }
+            _ => return unsupported(i, "pixel discard sample needs vmcnt(0)"),
+        }
+    }
+    stop("missing sample vmcnt(0)")
+}
+
 fn load_2d_coordinates(i: &Inst) -> Option<[u32; 2]> {
     if i.name() != "IMAGE_LOAD"
         || i.raw[0] & !0xf02 != 0xf000_0008
@@ -1135,11 +1160,19 @@ impl<'a> Plan<'a> {
             let source = i.field("SSRC0").unwrap_or(255);
             let dest = i.field("SDST").unwrap_or(255);
             let live_source = source < 128 && coverage & (1 << source) != 0;
+            let saved_exit = i.name() == andn
+                && options.wave64
+                && whole
+                && dest == source
+                && k + 1 < regions.last().expect("body region").0
+                && self.body[k + 1].name() == "S_CBRANCH_SCC0"
+                && self.layout.target(k + 1) == Some(self.null);
             let save_dest = position_mask == Some(k)
                 || dest < super::VCC_LO
                     && dest.is_multiple_of(pair)
                     && (dest >= options.user_sgprs
-                        || snapshot && i.name() == mov && source == EXEC_LO);
+                        || snapshot && i.name() == mov && source == EXEC_LO
+                        || snapshot && saved_exit && i.field("SSRC1") == Some(super::VCC_LO));
             if center {
                 if primitive == Some(k) || dest == 124 {
                     if primitive != Some(k) || i.raw[0] != 0xbefc0300 | options.user_sgprs {
@@ -1274,13 +1307,7 @@ impl<'a> Plan<'a> {
                     whole = true;
                 }
                 name if name == andn && live_source && (dest == EXEC_LO || save_dest) => {
-                    let guarded = options.wave64
-                        && whole
-                        && dest == source
-                        && self.guard.is_some()
-                        && k + 1 < regions.last().expect("body region").0
-                        && self.body[k + 1].name() == "S_CBRANCH_SCC0"
-                        && self.layout.target(k + 1) == Some(self.null);
+                    let guarded = saved_exit && self.guard.is_some();
                     if regions.len() != 1 && !guarded || dest == EXEC_LO && whole {
                         return unsupported(i, "pixel discard ambiguous coverage reduction");
                     }
@@ -1498,9 +1525,13 @@ impl<'a> Plan<'a> {
                         || count == 0
                         || dst + count > 256
                         || coords.iter().any(|&reg| reg >= defined.len())
-                        || self.body.get(k + 1).is_none_or(|i| i.raw[0] != 0xbf8c3f70)
+                        || (!snapshot || explicit_zero)
+                            && self.body.get(k + 1).is_none_or(|i| i.raw[0] != 0xbf8c3f70)
                     {
                         return unsupported(i, "pixel discard direct sampler, coordinates or wait");
+                    }
+                    if snapshot && !explicit_zero {
+                        sample_wait(&self.body[k + 1..], dst, count)?;
                     }
                     let stale = coords.iter().any(|&reg| helper_stale[reg]);
                     if !explicit_zero && stale {

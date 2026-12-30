@@ -16,7 +16,7 @@ fn is_vector(i: &Inst) -> bool {
     i.encoding().name.contains("VOP")
 }
 
-fn cross_lane(i: &Inst) -> bool {
+pub(super) fn cross_lane(i: &Inst) -> bool {
     i.encoding().name.contains("DPP")
         || ["LANE", "MBCNT", "PERM", "WAVE", "MOVREL", "SWAPREL"]
             .iter()
