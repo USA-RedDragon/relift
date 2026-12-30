@@ -784,7 +784,18 @@ impl Catalog {
         let persp = program
             .iter()
             .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
-        if discard && (inputs != 0x2002 || !persp || quad_join) {
+        let declared = ctx[&0x1b6] & !0x8000;
+        let center_snapshot = inputs & !0x1c00 == 0x2302
+            && ena == inputs
+            && persp
+            && !flat
+            && (1..=31).contains(&declared)
+            && (colour == 9 || colour >> 4 != 0)
+            && mode == 0xc0000
+            && ctx[&0x1b8] & !(1 << 24) == 0
+            && program.iter().any(|i| i.encoding().name == "ENC_SMEM")
+            && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program);
+        if !center_snapshot && discard && (inputs != 0x2002 || !persp || quad_join) {
             if relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
                 && relift_gpu_amdgpu::lower::lower_guarded_discard(&program, users, false).is_err()
             {
@@ -802,7 +813,6 @@ impl Catalog {
         {
             return Err("PS input enable or depth export".into());
         }
-        let declared = ctx[&0x1b6] & !0x8000;
         let extended = persp
             && !flat
             && !discard
@@ -875,7 +885,7 @@ impl Catalog {
             return Ok(());
         }
 
-        if quad_join || discard {
+        if (quad_join || discard) && !center_snapshot {
             if (!discard && users != 6)
                 || colour != 4
                 || mode != 0xc0000
@@ -927,6 +937,7 @@ impl Catalog {
             && ctx[&0x1b8] & !(1 << 24) == 0;
         if !discard
             && !quad_join
+            && !center_snapshot
             && lod
             && !snapshot_lod
             && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
@@ -971,19 +982,20 @@ impl Catalog {
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
         }
-        if !discard
-            && !quad_join
-            && (inputs == 0
-                || inputs == 0x100
-                    && (snapshot_lod || (gradient.is_some() || compare) && !scalar_reads))
-            && declared == 0
-            && !flat
-            && !persp
-            && (sample.is_none() || snapshot_lod)
-            && (colour == 9 || colour >> 4 != 0)
-            && mode == 0xc0000
-            && ctx[&0x1b8] & !(1 << 24) == 0
-            && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
+        if center_snapshot
+            || !discard
+                && !quad_join
+                && (inputs == 0
+                    || inputs == 0x100
+                        && (snapshot_lod || (gradient.is_some() || compare) && !scalar_reads))
+                && declared == 0
+                && !flat
+                && !persp
+                && (sample.is_none() || snapshot_lod)
+                && (colour == 9 || colour >> 4 != 0)
+                && mode == 0xc0000
+                && ctx[&0x1b8] & !(1 << 24) == 0
+                && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
         {
             let mut options = Options::graphics(Stage::Pixel, users, inputs);
             options.float_mode = 0xc0;
@@ -1017,8 +1029,30 @@ impl Catalog {
                 None
             };
             let (mode, requirements, spv, plan) = if snapshot {
-                let requirements = 4 | 16384 | 8192;
                 let plan = snapshot::prove_discard(&program, users, options.wave64)?;
+                let mut channels = [0; 4];
+                let input = if center_snapshot {
+                    let mut flags = 256 | (declared << 19);
+                    let mut last = 0;
+                    for i in program.iter().filter(|i| i.name() == "V_INTERP_P2_F32") {
+                        let attr = i.raw[0] >> 10 & 63;
+                        let chan = i.raw[0] >> 8 & 3;
+                        if attr >= declared {
+                            return Err("pixel discard snapshot interpolation count".into());
+                        }
+                        record_channels(&mut channels, attr, 1 << chan);
+                        match attr {
+                            0 if chan >= 2 => flags |= 128,
+                            1 => flags |= 1 << 17,
+                            2.. => last = last.max(attr),
+                            _ => (),
+                        }
+                    }
+                    flags | last << 24
+                } else {
+                    4
+                };
+                let requirements = input | 16384 | 8192;
                 let requirements = requirements
                     | if plan.samples.is_empty() {
                         0
@@ -1031,6 +1065,9 @@ impl Catalog {
                 let spv =
                     relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&program, &options)
                         .map_err(|e| e.to_string())?;
+                if center_snapshot {
+                    self.arithmetic_channels.insert(code.clone(), channels);
+                }
                 (mode, requirements, spv, Some(plan))
             } else if let Some(grad) = gradient {
                 let array = grad.field("DIM") == Some(5);
@@ -1506,10 +1543,11 @@ impl Catalog {
             return Ok(("NULL", 0));
         }
         let mut rows = String::new();
-        let arithmetic = self
-            .entries
-            .keys()
-            .any(|key| key.stage == 1 && key.requirements & (1 << 30) != 0);
+        let arithmetic = self.entries.keys().any(|key| {
+            key.stage == 1
+                && (key.requirements & (1 << 30) != 0
+                    || key.requirements & 16384 != 0 && key.requirements & (31 << 19) != 0)
+        });
         let rectangle = self
             .entries
             .keys()
@@ -1521,7 +1559,7 @@ impl Catalog {
             || rectangle
             || self.entries.keys().any(|key| {
                 key.stage == 1
-                    && key.requirements & (1 << 30) != 0
+                    && key.requirements & ((1 << 30) | 16384) != 0
                     && key.requirements & (0x20000 | (31 << 24)) != 0
             });
         for (i, (key, (source, spv))) in self.entries.iter().enumerate() {

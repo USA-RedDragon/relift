@@ -2921,6 +2921,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (mrt) {
         req &= ~RL_ORBIS_PS_MRT;
         if (!position && req != RL_ORBIS_PS_NO_LIVE_INPUTS && req != RL_ORBIS_PS_FLAT_PARAM0 &&
+            !(discard_snapshot && (req & RL_ORBIS_PS_PERSP_PARAM0)) &&
             req != (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
             rl_orbis_pm4_fail(p, k, "unsupported MRT input requirements");
     }

@@ -375,6 +375,18 @@ fn prove_impl(
             "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D"
             | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD" | "S_INST_PREFETCH"
                 if discard.is_some() => {}
+            "S_MOV_B32"
+                if discard.is_some_and(|(_, users, snapshot)| {
+                    snapshot && i.raw[0] == 0xbefc0300 | users
+                }) =>
+            {
+                ()
+            }
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32"
+                if discard.is_some_and(|(_, _, snapshot)| snapshot) =>
+            {
+                ()
+            }
             _ if i.encoding().name == "ENC_SMEM"
                 && discard.is_some_and(|(_, _, snapshot)| snapshot) =>
             {

@@ -218,6 +218,28 @@ fn emit(name: &str, spv: &[u32]) {
 
 fn main() {
     let arg = std::env::args().nth(1);
+    if arg.as_deref() == Some("snapshot-center") {
+        let mut words = vec![
+            0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xd5480006,
+            0x02051105, 0x7e0e0204, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf800180f, 0x07060708,
+            0xbf810000, 0xf8001890, 0, 0xbf810000,
+        ];
+        let mut o = Options::graphics(Stage::Pixel, 2, 0x2b02);
+        o.wave64 = true;
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        o.color_format = 9;
+        o.dx10_clamp = Some(false);
+        let lower = |code: &[u32]| {
+            let p = Isa::Ps5.decode_all(code).unwrap();
+            relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o).unwrap()
+        };
+        emit("DiscardCenterCode", &words);
+        emit("DiscardCenter", &lower(&words));
+        words.splice(4..6, [0x7e1002f2]);
+        emit("DiscardCenterDeadIJ", &lower(&words));
+        return;
+    }
     if matches!(arg.as_deref(), Some("snapshot" | "survivor-image")) {
         let mut words = DISCARD_SNAPSHOT.to_vec();
         if arg.as_deref() == Some("survivor-image") {

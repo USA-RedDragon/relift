@@ -358,7 +358,7 @@ fn vector_source(i: &Inst, field: &str) -> Option<usize> {
     code.checked_sub(256).map(|reg| reg as usize)
 }
 
-fn check_vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
+fn check_vector(i: &Inst, defined: &mut [bool; 256], ancillary: Option<usize>) -> Res<()> {
     for operand in i
         .op()
         .operands
@@ -371,6 +371,15 @@ fn check_vector(i: &Inst, defined: &mut [bool; 256]) -> Res<()> {
                 .get(n..n + words)
                 .is_none_or(|v| !v.iter().all(|&v| v))
             {
+                if ancillary.is_some_and(|r| (n..n + words).contains(&r) && !defined[r]) {
+                    if i.name() == "V_BFE_U32"
+                        && i.raw[0] & 0xff00 == 0
+                        && i.raw[1] == 0x02051100 | n as u32
+                    {
+                        continue;
+                    }
+                    return unsupported(i, "pixel discard ANCILLARY needs SampleID bit 8");
+                }
                 return unsupported(i, "pixel discard uninitialized VGPR source");
             }
         }
@@ -697,12 +706,30 @@ impl<'a> Plan<'a> {
         };
         let mut helper_stale = [false; 256];
         let mut defined = [false; 256];
-        let incoming = if options.ps_input_addr == 1 << 8 {
+        let center = snapshot && options.ps_input_addr & 0x2000 != 0;
+        let ancillary =
+            super::super::PixelLaunch::new(options.ps_input_addr, options.ps_input_addr)
+                .ok()
+                .and_then(|layout| layout.vgpr(13))
+                .map(|r| r as usize);
+        let mut first = [None; 256];
+
+        let primitive = self
+            .body
+            .iter()
+            .position(|i| !matches!(i.name(), "S_INST_PREFETCH" | "S_NOP"));
+        let mut bary = [true; 2];
+        let incoming = if center {
+            4
+        } else if options.ps_input_addr == 1 << 8 {
             1
         } else {
             2 * options.ps_input_addr.count_ones()
         };
         defined[..incoming as usize].fill(true);
+        if center {
+            defined[..2].fill(false);
+        }
         let mut regions = vec![(self.body.len(), [true; 256])];
         if !snapshot && self.body.iter().any(sample_lz_format) && self.body.iter().any(load_2d_form)
         {
@@ -809,6 +836,65 @@ impl<'a> Plan<'a> {
             let dest = i.field("SDST").unwrap_or(255);
             let live_source = source < 128 && coverage & (1 << source) != 0;
             let save_dest = (options.user_sgprs..=105).contains(&dest) && dest % pair == 0;
+            if center {
+                if primitive == Some(k) || dest == 124 {
+                    if primitive != Some(k) || i.raw[0] != 0xbefc0300 | options.user_sgprs {
+                        return stop("snapshot primitive mask");
+                    }
+                    continue;
+                }
+                if scatter == "ENC_VINTRP" {
+                    let second = i.name() == "V_INTERP_P2_F32";
+                    let dst = (i.raw[0] >> 18 & 255) as usize;
+                    let channel = i.raw[0] >> 8 & 255;
+                    if narrowed
+                        || regions.len() != 1
+                        || channel >= 31 * 4
+                        || !matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
+                        || i.raw[0] & 255 != u32::from(second)
+                        || !bary[usize::from(second)]
+                        || first[dst] != second.then_some(channel)
+                        || dst < 2
+                    {
+                        return unsupported(i, "pixel discard perspective center pair");
+                    }
+                    first[dst] = (!second).then_some(channel);
+                    defined[dst] = second;
+
+                    continue;
+                }
+                if is_branch(i.name()) && first.iter().any(Option::is_some) {
+                    return stop("snapshot branch splits interpolation");
+                }
+                let writes = if scatter.contains("MIMG") {
+                    Some((i.raw[1] >> 8 & 255, (i.raw[0] & 0xf00).count_ones()))
+                } else if !i.name().starts_with("V_CMP") {
+                    i.field("VDST").map(|dst| {
+                        (
+                            dst,
+                            i.op()
+                                .operands
+                                .iter()
+                                .filter(|o| o.output && o.field == Some("VDST"))
+                                .map(|o| u32::from(o.bits).div_ceil(32))
+                                .max()
+                                .unwrap_or(1),
+                        )
+                    })
+                } else {
+                    None
+                };
+                if let Some((dst, n)) = writes {
+                    for r in dst..(dst + n).min(256) {
+                        if first[r as usize].is_some() {
+                            return stop("snapshot overwritten P1");
+                        }
+                        if r < 2 {
+                            bary[r as usize] = false;
+                        }
+                    }
+                }
+            }
             match i.name() {
                 "S_CBRANCH_EXECZ"
                     if narrowed
@@ -834,6 +920,7 @@ impl<'a> Plan<'a> {
                     }
                     exits += 1;
                 }
+                "S_MOV_B32" if snapshot && dest == 124 => return stop("snapshot unexpected M0"),
                 name if name == mov && live_source && (dest == EXEC_LO || save_dest) => {
                     if regions.len() != 1 {
                         return unsupported(
@@ -1073,7 +1160,7 @@ impl<'a> Plan<'a> {
                         .for_each(|x| *x |= stale || narrowed && !whole);
                 }
                 _ if scatter.contains("VOP") && !scatter.contains("DPP") => {
-                    check_vector(i, &mut defined)?;
+                    check_vector(i, &mut defined, ancillary)?;
                     if i.name().starts_with("V_CMPX_") {
                         if whole || coverage & (1 << EXEC_LO) == 0 {
                             return unsupported(i, "pixel discard CMPX outside exact coverage");
@@ -1114,6 +1201,9 @@ impl<'a> Plan<'a> {
                 _ => return unsupported(i, "pixel discard body"),
             }
         }
+        if center && first.iter().any(Option::is_some) {
+            return stop("snapshot incomplete interpolation");
+        }
         if snapshot
             && (snapshot_words == 0
                 || pending_scalar != 0
@@ -1142,6 +1232,9 @@ impl<'a> Plan<'a> {
                 };
                 let reg = (i.raw[1] >> (8 * word)) as u8;
                 if !defined[reg as usize] {
+                    if ancillary == Some(reg as usize) {
+                        return stop("snapshot raw ANCILLARY export");
+                    }
                     return unsupported(i, "pixel discard uninitialized VGPR export");
                 }
             }
@@ -1167,6 +1260,7 @@ impl<'a> Plan<'a> {
                 continue;
             }
             match i.name() {
+                "S_MOV_B32" if shadow.is_some() && i.field("SDST") == Some(124) => (),
                 "S_CBRANCH_EXECZ" => (),
                 "S_CBRANCH_SCC0" if self.layout.target(k) == Some(self.null) => (),
                 "S_WQM_B32" | "S_WQM_B64" => {
@@ -1265,7 +1359,22 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
-    t.graphics_inputs(options)?;
+    if snapshot && options.ps_input_addr & 0x2000 != 0 {
+        let mut launch = options.clone();
+        launch.ps_input_addr = 0x302;
+        t.point = !plan.body.iter().any(|i| i.encoding().name == "ENC_VINTRP");
+        t.graphics_inputs(&launch)?;
+        t.point = false;
+        let zero = t.cu(0);
+        let ancillary =
+            super::super::PixelLaunch::new(options.ps_input_addr, options.ps_input_addr)
+                .ok()
+                .and_then(|layout| layout.vgpr(13))
+                .expect("proved ANCILLARY slot");
+        t.set_vreg(ancillary, zero, zero);
+    } else {
+        t.graphics_inputs(options)?;
+    }
     t.planes = snapshot;
     let mut shadow = snapshot.then(|| (t.pixel_snapshot_data(), 0));
     plan.emit_body(&mut t, 0, plan.body.len(), &mut shadow)?;

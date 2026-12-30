@@ -2527,6 +2527,11 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ## 2. CPU and GPU translators
 
+### PS5 discard snapshots: remaining launch inputs
+
+- `gpus/amdgpu/src/lower/tx/discard.rs` reserves Z, W and front-face slots but refuses live reads. Only the single-sample ANCILLARY bit-8 unsigned extract is proven; do not assume zero for other bits. Check layer, viewport and multisample routing against hardware before widening this proof.
+- Pair P1/P2 under the same execution mask before permitting interpolation across guards or after coverage changes. Verify channel linkage, changed input masks and exact survivor and discard pixels on a barycentric-capable Vulkan device.
+
 ### x86 and x86-64: encodings without a template (medium per family)
 
 - Missing: both template tables still lack AES rounds and key assist, carry-less multiply, GFNI, AVX2 gathers, SSE4.2 string compares, reciprocal estimates and some FMA encodings (other FMA encodings have templates). The lifter handles ordinary string operations and some system forms separately. The generator's `cpus/x86/gen/missing*.txt` lists are not a list of everything that stops at run time.

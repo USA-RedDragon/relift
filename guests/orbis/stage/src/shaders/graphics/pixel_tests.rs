@@ -278,6 +278,28 @@ fn exact_discard_links_mixed_mrt_exports() {
 }
 
 #[test]
+fn exact_discard_snapshot_center_inputs() {
+    let mut words = [
+        0xbefc0302, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0xc8200000, 0xc8210001, 0xd5480006,
+        0x02051105, 0x7e0e0204, 0x7c2204ff, 0x41880000, 0xbf880003, 0xf800180f, 0x07060708,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 1];
+    let rows = catalog_inputs(&words, 9, fields).expect("snapshot perspective catalog");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 256 | 8192 | 16384 | (1 << 19));
+    assert_eq!(rows.arithmetic_channels[&key.code], [1, 0, 0, 0]);
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 1);
+    words[7] ^= 1 << 9;
+    assert!(
+        catalog_inputs(&words, 9, fields)
+            .err()
+            .unwrap()
+            .contains("ANCILLARY")
+    );
+}
+
+#[test]
 fn exact_discard_combines_mrt_with_scalar_snapshot() {
     let words = [
         0xf4000100, 0xfa000000, 0xbf8cc07f, 0x7e080204, 0x7e0002ff, 0x38003c00, 0x7e0202ff,

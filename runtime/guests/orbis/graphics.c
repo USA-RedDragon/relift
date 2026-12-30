@@ -476,6 +476,9 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
     const bool discard = (ps->requirements & RL_ORBIS_PS_DISCARD) != 0;
     const bool mrt = discard && (ps->requirements & RL_ORBIS_PS_MRT);
+    const bool center = param && discard;
+    const uint32_t params = center ? ps->requirements & (RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
+                                                        RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1) : 0;
     const rl_orbis_indirect *record = NULL;
     if (program->indirect_count && !program->indirect)
         issue(pair, "missing indirect descriptor table");
@@ -504,20 +507,24 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (discard && !param && images && ps->wave_size == 64 && record && record->load_count <= 4)
         for (unsigned i = 0; i < record->load_count; i++)
             position_query |= record->samples[i].query_lod;
-    const uint32_t requirements = input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
+    const uint32_t requirements = input | params | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
     if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
         (!mrt && ps->color_format != (discard ? 9u : 4u)) ||
-        (ps->ps_input_addr != (param ? 2u : 0u) && !(position_query && ps->ps_input_addr == 0x100)) ||
-        (discard ? param : ps->wave_size != 64) || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
-        ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
+        (center ? (ps->ps_input_addr & ~0x1c00u) != 0x2302u || !(params & RL_ORBIS_PS_DECLARED_PARAMS) ||
+                  rl_orbis_pm4_reg(p, 0xA1B3) != ps->ps_input_addr :
+                  ps->ps_input_addr != (param ? 2u : 0u) && !(position_query && ps->ps_input_addr == 0x100)) ||
+        (!discard && ps->wave_size != 64) || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+        (!center && (ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3])) ||
         (rl_orbis_pm4_reg(p, 0xA1B8) & ~(discard ? 1u << 24 : 0)) ||
         (!param && (rl_orbis_pm4_reg(p, 0xA1B6) & ~(discard ? 0x8000u : 0))))
         issue(pair, "PS snapshot launch requirements");
     if (param)
         parameter_channels(pair);
     single_sample_state(p, pair, discard);
-    return (param ? input : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
+    if (center && mrt && rl_orbis_color_count(ps->color_format) == 1)
+        issue(pair, "unsupported multiple render targets");
+    return (param ? input : 0) | params | (mrt && !center ? RL_ORBIS_PS_MRT : 0);
 }
 
 const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
@@ -562,6 +569,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 ps &= ~(RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP);
             }
         }
+        arithmetic |= snapshot && (ps & RL_ORBIS_PS_DECLARED_PARAMS);
         unsigned declared = (ps & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         unsigned last = (ps & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
         if ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
