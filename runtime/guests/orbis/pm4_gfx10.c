@@ -21,6 +21,7 @@
 #include "pm4_shadow.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
+#include "color_format.h"
 
 #include <inttypes.h>
 #include <math.h>
@@ -916,7 +917,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     unsigned storage = (info >> 2) & 31;
     bool tiled_keys = i == 0 && (info & (1u << 28)) && attr == 0x4DC6C000 && !(size >> 28) &&
                       !rl_orbis_pm4_reg(p, base + 3) && !rl_orbis_pm4_reg(p, base + 5) &&
-                      (storage == 1 || storage == 3 || storage == 4 || storage == 11 || storage == 12 || storage == 14);
+                      ((storage >= 1 && storage <= 5) || storage == 11 || storage == 12 || storage == 14);
     if (tiled_keys)
         info &= ~(1u << 28);
     bool alpha = i == 0 && info == 0x9804 && rl_orbis_pm4_reg(p, 0xA1C5) == 4;
@@ -951,8 +952,17 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     case 0x9804: c->format = RL_ORBIS_A8; break;
     case 0x28000 | (1 << 2): c->format = RL_ORBIS_R8; break;
     case 0x28000 | (3 << 2): c->format = RL_ORBIS_RG8; break;
+    /** @brief Mesa d31140da gfx103.json:150-174 and ac_shader_util.c:910-942, SWAP_STD. */
+    case (7 << 8) | (2 << 2): c->format = RL_ORBIS_R16F; break;
+    case (2 << 2): c->format = RL_ORBIS_R16_UNORM; break;
+    case (1 << 8) | (2 << 2): c->format = RL_ORBIS_R16_SNORM; break;
+    case (7 << 16) | (4 << 8) | (2 << 2): c->format = RL_ORBIS_R16_UINT; break;
+    case (7 << 16) | (5 << 8) | (2 << 2): c->format = RL_ORBIS_R16_SINT; break;
     case (7 << 8) | (5 << 2): c->format = RL_ORBIS_RG16F; break;
+    case (5 << 2): c->format = RL_ORBIS_RG16_UNORM; break;
+    case (1 << 8) | (5 << 2): c->format = RL_ORBIS_RG16_SNORM; break;
     case (7 << 16) | (4 << 8) | (5 << 2): c->format = RL_ORBIS_RG16_UINT; break;
+    case (7 << 16) | (5 << 8) | (5 << 2): c->format = RL_ORBIS_RG16_SINT; break;
     case (7 << 8) | (4 << 2): c->format = RL_ORBIS_R32F; break;
     case (7 << 8) | (11 << 2): c->format = RL_ORBIS_RG32F; break;
     case (1 << 11) | (7 << 8) | (11 << 2): c->format = RL_ORBIS_RA32F; break;
@@ -967,14 +977,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
             rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_INFO format or control %#x", i, info);
         c->format = RL_ORBIS_RGBA8;
     }
-    bool rg = c->format == RL_ORBIS_RG16F || c->format == RL_ORBIS_RG16_UINT;
-    unsigned bytes = rg || c->format == RL_ORBIS_RGBA8 || c->format == RL_ORBIS_R32F ? 4 : 8;
-    if (alpha)
-        bytes = 1;
-    else if (narrow)
-        bytes = c->format == RL_ORBIS_R8 ? 1 : 2;
-    else if (c->format == RL_ORBIS_RGBA32F)
-        bytes = 16;
+    const rl_orbis_color_info *desc = rl_orbis_color_desc(c);
+    unsigned bytes = desc->bytes;
     uint32_t view = rl_orbis_pm4_reg(p, base + 3);
     uint32_t slice = view & 0x1FFF, last = attr & 0x1FFF;
     unsigned end = view >> 13;
@@ -1013,7 +1017,8 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (blend & 0x8000E000u)
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL %#x", i, blend);
     c->blend = (blend & (1u << 30)) != 0;
-    unsigned channels = narrow ? bytes : c->format == RL_ORBIS_R32F ? 1 : rg || c->format == RL_ORBIS_RG32F ? 2 : 4;
+    unsigned channels = desc->export16 ? bytes / 2 : narrow ? bytes : c->format == RL_ORBIS_R32F ? 1 :
+                        c->format == RL_ORBIS_RG32F ? 2 : 4;
     /** @brief Mesa d31140da ac_shader_util.c:910-942 selects FP16_ABGR with or without
      * blending for FLOAT. Normalized 16-bit blending needs full-width exports. */
     uint32_t export_type = (rl_orbis_pm4_reg(p, 0xA1C5) >> (4 * i)) & 15;

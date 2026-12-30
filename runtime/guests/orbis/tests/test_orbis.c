@@ -1839,7 +1839,7 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
-enum { TILED_BASE = 0x410000, TILED_BYTES = 4 * 65536, TILED_TAG = 0x52580000, SUBMIT_RGBA32F = 0x70 };
+enum { TILED_BASE = 0x410000, TILED_BYTES = 4 * 65536, TILED_TAG = 0x52580000, SUBMIT_RGBA32F = 0x70, SUBMIT_16 = 0x80 };
 
 /** @brief AMD PAL c5e800072a32 gfx10SwizzlePattern.h:586 and Mesa d31140da:570,
  * 64K_R_X_1xaa PATINFO[20..24], slice zero. Each entry lists the output bits
@@ -1881,12 +1881,18 @@ static bool tiled_keys(uint8_t *mem, unsigned kind, bool setup)
         { 0xf00, 0xe02, 0xd00, 0xc02 }, { 0xf00, 0xf01, 0xe04, 0xe05 },
         { 0xf00, 0xe01, 0xd00, 0xc01 },
     };
-    unsigned bytes = kind == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : kind == SUBMIT_RGBA32F ? 16 : kind == 2 ? 4 : 8;
+    unsigned bytes = kind == 31 || kind >= SUBMIT_16 ? rl_ld32(mem, DATA + 0x6C) / 4 :
+                     kind == SUBMIT_RGBA32F ? 16 : kind == 2 ? 4 : 8;
     unsigned index = bytes == 4 ? 4 : bytes == 16 ? 3 : bytes == 8 ? 2 : bytes - 1;
     unsigned width = bytes <= 2 ? 16 : bytes <= 8 ? 8 : 4;
     unsigned channels = bytes <= 2 ? bytes : kind == 2 ? 1 : kind == 3 ? 2 : 4;
     unsigned one = kind == 31 ? 255 : kind == 4 ? 0x3c00 : kind == 5 || kind == 7 ? 0xffff :
                    kind == 6 || kind == 8 ? 0x7fff : 0x3f800000;
+    if (kind >= SUBMIT_16) {
+        unsigned fmt = kind - SUBMIT_16;
+        channels = bytes / 2;
+        one = fmt == 4 ? 0x3c00 : fmt == 5 || fmt == 7 ? 0xffff : 0x7fff;
+    }
     uint8_t *page = mem + TILED_META;
     if (bytes == 1) {
         if (setup) {
@@ -1958,7 +1964,8 @@ static unsigned small_color_offset(unsigned bytes, unsigned pitch, unsigned x, u
 static bool check_tiled_color(uint8_t *mem, bool mixed)
 {
     unsigned kind = rl_ld32(mem, DATA + 0x4C);
-    unsigned bytes = kind == 31 ? rl_ld32(mem, DATA + 0x6C) / 4 : kind == SUBMIT_RGBA32F ? 16 : kind == 2 ? 4 : 8;
+    unsigned bytes = kind == 31 || kind >= SUBMIT_16 ? rl_ld32(mem, DATA + 0x6C) / 4 :
+                     kind == SUBMIT_RGBA32F ? 16 : kind == 2 ? 4 : 8;
     unsigned index = bytes == 4 ? 4 : bytes == 16 ? 3 : bytes == 8 ? 2 : bytes - 1;
     unsigned left = mixed ? 0 : bytes == 16 ? 56 : bytes >= 4 ? 120 : 248;
     unsigned top = mixed ? 0 : bytes >= 8 ? 56 : bytes >= 2 ? 120 : 248;
@@ -2402,6 +2409,16 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         fprintf(stderr, "depth-only %u,%u: depth %08x != %08x or color %08x changed\n", x, y, depth, want, value);
                         done = false;
                     }
+                    continue;
+                }
+                if (kind >= SUBMIT_16 + 4 && kind <= SUBMIT_16 + 8) {
+                    static const uint32_t values[] = { 0x38003C00, 0x1234FFFF, 0x80017FFF, 0xFFFF0000, 0xFFFF8000 };
+                    unsigned bytes = rl_ld32(mem, DATA + 0x6C) / 4;
+                    uint32_t want = values[kind - SUBMIT_16 - 4];
+                    if (bytes == 2)
+                        want = (want & 65535) * 65537;
+                    if (value != (x < bytes * 4 ? want : 0))
+                        done = false;
                     continue;
                 }
                 if (kind == SUBMIT_RGBA32F) {
@@ -6186,8 +6203,9 @@ static void submit_tiled_color(run_args *args, rl_orbis_segment *data)
     uint32_t length, tag = TILED_TAG;
     memcpy(&length, g_data + (DCB - DATA) + 8, 4);
     memcpy(g_data + 0x74, &tag, 4);
-    bool narrow = g_data[0x4C] == 31 && g_data[0x6C] < 16;
-    bool word = g_data[0x4C] == 2 || (g_data[0x4C] == 31 && !narrow);
+    bool packed = g_data[0x4C] == 31 || g_data[0x4C] >= SUBMIT_16;
+    bool narrow = packed && g_data[0x6C] < 16;
+    bool word = g_data[0x4C] == 2 || (packed && !narrow);
     unsigned x = narrow ? 256 : g_data[0x4C] == SUBMIT_RGBA32F ? 64 : 128;
     unsigned y = word ? 128 : !narrow ? 64 : g_data[0x6C] == 4 ? 256 : 128;
     unsigned br = ((y + 8) << 16) | (x + 8);
@@ -8922,6 +8940,24 @@ static void submit_graphics(enum graphics_feature feature)
             stages[1].color_format = fmt;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
             submit_tiled_color(&a, &segs[1]);
+            for (unsigned channels = 1; channels <= 2; channels++) {
+                uint32_t view = (target[6] & ~0x7cu) | ((channels == 1 ? 2u : 5u) << 2);
+                tail[sizeof unused + 8] = (1u << channels) - 1;
+                memcpy(tail + sizeof unused + 24, &view, 4);
+                g_data[0x4C] = SUBMIT_16 + fmt;
+                g_data[0x6C] = channels * 8;
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "16-bit color %#x: %s\n", view, out);
+                CHECK_EQ(rc, 33);
+                submit_tiled_color(&a, &segs[1]);
+                tail[sizeof unused + 8] = 15;
+                CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
+                fprintf(stderr, "16-bit color %#x exact linear and tiled bytes\n", view);
+            }
+            memcpy(tail + sizeof unused, target, sizeof target);
+            g_data[0x4C] = fmt;
+            g_data[0x6C] = 0;
             if (fmt == 4) {
                 /** @brief Subtract zero from source times (2,-1,0.5); take max for alpha. */
                 uint32_t blend[] = {

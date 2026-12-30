@@ -3035,9 +3035,13 @@ static bool dcc_constant(const rl_orbis_color *view, unsigned key, uint8_t *pixe
 {
     unsigned channels = 4, size = 1, one = 255;
     if (view) {
-        switch (view->format) {
+        const rl_orbis_color_info *info = rl_orbis_color_desc(view);
+        if (info->export16) {
+            channels = info->bytes / 2;
+            size = 2;
+            one = info->endpoint16;
+        } else switch (view->format) {
         case RL_ORBIS_RGBA8: break;
-
         case RL_ORBIS_R32F: channels = 1; size = 4; one = 0x3f800000; break;
         case RL_ORBIS_RG8: channels = 2; break;
         case RL_ORBIS_RG32F:
@@ -4650,8 +4654,18 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                 rl_orbis_pm4_fail(p, k, "MRT export incompatible with CB_COLOR%u_INFO", i);
         }
     } else switch (d->color[0].format) {
-    case RL_ORBIS_RG16F: match = discard_snapshot && format == 4 && mask == 3 && !d->color[0].blend; break;
-    case RL_ORBIS_RG16_UINT: break;
+    case RL_ORBIS_RG16F:
+        if (discard_snapshot && format == 4 && mask == 3 && !d->color[0].blend) {
+            match = true;
+            break;
+        }
+        match = format == 4 && mask == 15 && !d->color[0].blend;
+        break;
+    default: {
+        const rl_orbis_color_info *info = rl_orbis_color_desc(&d->color[0]);
+        match = info->export16 && format == info->export16 && mask == 15 && !d->color[0].blend;
+        break;
+    }
     /** @brief Mesa d31140da ac_shader_util.c:896 selects FP16_ABGR for 8-bit
      * UNORM and permits 32_R for R8. Every stored component must be exported. */
     case RL_ORBIS_A8: match = format == 4 && (mask & 8) && mask <= 15; break;
@@ -5165,6 +5179,9 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         const rl_orbis_attachment *b = &d->color[i].image;
         VkFormatProperties props_i;
         query((VkPhysicalDevice)(uintptr_t)v->phys, color_format(&d->color[i]), &props_i);
+        uint32_t transfers = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        if (rl_orbis_color_desc(&d->color[i])->export16 && (props_i.optimalTilingFeatures & transfers) != transfers)
+            return rl_orbis_pm4_fail(p, k, "CB_COLOR%u lacks Vulkan color transfer support", i);
         if (!(props_i.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
             return rl_orbis_pm4_fail(p, k, "CB_COLOR%u lacks Vulkan color attachment support", i);
         if (d->color[i].blend && !(props_i.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT))
