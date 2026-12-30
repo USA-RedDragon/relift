@@ -80,6 +80,7 @@ impl Catalog {
         let params = dense_parameters(&channels, declared).ok_or_else(|| refuse("sparse parameters"))?;
         let mut plan = snapshot::prove_images(&program, users).map_err(|e| format!("{reason}; image: {e}"))?;
         plan.flat_params = flat;
+        plan.check_sampled_launch(inputs, declared).map_err(refuse)?;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
         let requirements = (1 << 31) | (1 << 30) | (declared << 19) | params | 8192 | 1024 | 256 | 16 | 2;
         let requirements = requirements | if colour > 15 { 512 } else { 0 };

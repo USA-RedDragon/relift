@@ -49,6 +49,17 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    pub(super) fn check_sampled_launch(&self, inputs: u32, declared: u32) -> Result<(), &'static str> {
+        let extended = self.dimensions.iter().any(|&d| d != 1) || self.depth_slots.contains(&true);
+        if inputs != 2 && (extended || self.clamp_slots.contains(&true)) {
+            return Err("extended image requires center inputs");
+        }
+        if extended && (self.flat_params != 0 || declared > 8) {
+            return Err("extended image requires up to eight interpolated parameters");
+        }
+        Ok(())
+    }
+
     pub(super) fn word_count(&self) -> u32 {
         self.loads.iter().map(|l| l.words).sum()
     }
