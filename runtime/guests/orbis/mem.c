@@ -2950,6 +2950,8 @@ const char *rl_pixel_publish(rl_pixel_vm *vm)
     for (unsigned i = 0; !reason && i < count; ++i)
         if (!pixel_snapshot_locked(vm->out + i, true))
             reason = "pixel atomic contents changed";
+    if (!reason && rl_vkdev_lost())
+        reason = "pixel atomic device lost";
     if (!reason)
         for (unsigned i = 0; i < count; ++i)
             pixel_commit_locked(vm->out + i);
