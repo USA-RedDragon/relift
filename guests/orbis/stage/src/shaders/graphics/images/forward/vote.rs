@@ -63,7 +63,7 @@ pub(super) fn strip(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
         if entry[k..end].contains(&true) {
             return Err("vote bypass entry");
         }
-        if let Some(i) = p[k + 1..end].iter().find(|i| !local(i)) {
+        if let Some(i) = p[k + 1..end].iter().find(|i| !local(i) && !relift_gpu_amdgpu::lower::pixel_empty_exec_alu(i)) {
             return Err(effect(i));
         }
         if n.ends_with("NZ") || n.ends_with("SCC1") {

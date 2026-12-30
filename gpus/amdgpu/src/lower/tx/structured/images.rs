@@ -13,6 +13,24 @@ pub(super) fn coordinates(i: &Inst) -> Res<Vec<u32>> {
     Ok(super::image_forms::decode(i)?.regs)
 }
 
+pub fn pixel_empty_exec_alu(i: &Inst) -> bool {
+    use super::predicates::{Output, decode};
+    use crate::table::Kind;
+    let mut outputs = i.op().operands.iter().filter(|o| o.output);
+    if i.isa != crate::Isa::Ps5 || !i.name().starts_with("V_")
+        || i.name().contains("LANE") || i.encoding().name.contains("DPP")
+        || !outputs.next().is_some_and(|o| o.kind == Kind::Vgpr && o.field == Some("VDST"))
+        || outputs.next().is_some()
+    {
+        return false;
+    }
+    match decode(i, super::MaskWidth::from_wide(true)) {
+        Ok(Some(e)) => e.mask.is_none() && matches!(e.output, Output::Vector(_)),
+        Ok(None) => arithmetic(i).is_some(),
+        Err(_) => false,
+    }
+}
+
 pub(super) fn arithmetic(i: &Inst) -> Option<(u32, Vec<u32>)> {
     let [w, z, ..] = i.raw;
     let d = w >> 17 & 255;
@@ -130,7 +148,7 @@ pub(super) fn prove(
                 masks[106].ok_or_else(|| stop("image vote missing helper VCC"))?;
                 modified |= coverage.width.bits << (w >> 16 & 127);
             }
-            "V_CMPX_GT_F32" | "V_CMPX_LT_F32" if coverage.control.masked[site] => {
+            n if n.starts_with("V_CMPX_") && coverage.control.masked[site] => {
                 if w & 256 != 0 {
                     get(w & 255)?;
                 }

@@ -236,3 +236,16 @@ fn sampled_vote_complement_and_empty_work() {
         assert!(launch(&bad).is_err());
     }
 }
+
+#[test]
+fn sampled_vote_vector_effects() {
+    for branch in [0xbf880002, 0xbf890002] {
+        region(&[0xbe9c047e, 0x7c3c0702, branch, 0xd7460004, 0x04190102, 0xbefe041c])
+            .expect("ordered or unordered compare with a decoded vector destination");
+    }
+    for effect in [0x7e008200, 0x7e003600, 0x7e140502, 0x50140f02, 0x7c080702] {
+        for branch in [0xbf880001, 0xbf890001] {
+            assert!(region(&[0xbe9c047e, 0x7c3c0702, branch, effect, 0xbefe041c]).is_err());
+        }
+    }
+}

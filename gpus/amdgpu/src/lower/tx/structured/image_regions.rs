@@ -78,7 +78,9 @@ impl Control {
                 test = false;
                 continue;
             }
-            if matches!(name, "V_CMPX_LT_F32" | "V_CMPX_GT_F32") {
+            if matches!(name, "V_CMPX_LT_F32" | "V_CMPX_GT_F32")
+                || name.starts_with("V_CMPX_") && nodes.get(k + 1).is_some_and(|n| n.inst.name() == "S_NOP")
+            {
                 if k > 0 && nodes[k - 1].inst.name() != "S_MOV_B64"
                     && nodes.iter().all(|n| matches!(n.flow, Flow::Next(_) | Flow::End))
                 {

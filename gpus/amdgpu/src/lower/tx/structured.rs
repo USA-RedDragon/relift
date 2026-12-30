@@ -17,6 +17,7 @@ mod image_forms;
 mod image_regions;
 mod loop_regions;
 mod images;
+pub use images::pixel_empty_exec_alu;
 mod lanes;
 mod launch;
 mod mask_data;
