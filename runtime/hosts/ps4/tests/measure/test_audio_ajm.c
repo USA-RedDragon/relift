@@ -66,7 +66,7 @@ int main(void)
         char log[8193] = {0};
         assert(f && fread(log, 1, 8192, f) > 0 && !fclose(f));
         assert(strstr(log, mode ? "failed\n" : "recorded\n"));
-        if (!mode) assert(strstr(log, "job-le 040000806079feff\n"));
+        if (!mode) assert(strlen(log) == 1052 && strstr(log, "job-le 040000806079feff\n"));
         assert(!rename("audio-ajm.txt", mode == 0 ? "control-ajm" : mode == 1 ? "cursor-ajm" : "guard-ajm"));
     }
     puts("host control: four independent AJM trials, cursor rejection and error guards");

@@ -40,6 +40,8 @@ def check(path):
             job = block(8, 'job-le ')
             if job == b'\x67' * 8 or (label == 'fe7007f0/8' and any(job)):
                 raise ValueError('missing result or failed baseline')
+            if label == 'fe700590/8' and job != bytes.fromhex('040000806079feff'):
+                raise ValueError('unexpected eight-byte ATRAC9 error control')
             results.append(f'{label} status={int.from_bytes(job[:4], "little"):08x} detail={int.from_bytes(job[4:], "little"):08x}')
             call('destroy')
             call('finalize')
