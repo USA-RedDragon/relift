@@ -95,8 +95,8 @@ TEST(orbis_ps5_pad_controls_page_rebinds_cross)
     rl_settings_test_all_layer(1);
     rl_settings_set_app("orbis-pad-test");
     static const rl_control_decl face[] = {
-        { "cross", RL_CONTROL_BUTTON, "gamepad:south,key:k" },
-        { "circle", RL_CONTROL_BUTTON, "gamepad:east,key:l" },
+        { "cross", RL_CONTROL_BUTTON, "gamepad:south,key:k", NULL },
+        { "circle", RL_CONTROL_BUTTON, "gamepad:east,key:l", NULL },
     };
     static const rl_port_decl pad = { "p1", "DualSense", 2, face };
     CHECK(rl_ports_declare(&pad, 1));
@@ -334,7 +334,7 @@ TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
     CHECK_EQ(pad_call(open, 1, 0), 0x80920004u);
     CHECK_EQ(pad_call(read, handle, 0), 0x80920001u);
 
-    const rl_control_decl cross = { "cross", RL_CONTROL_BUTTON, "gamepad:south" };
+    const rl_control_decl cross = { "cross", RL_CONTROL_BUTTON, "gamepad:south", NULL };
     const rl_port_decl port = { "p1", "Test pad", 1, &cross };
     CHECK(rl_ports_declare(&port, 1));
     rl_input_snapshot keyboard = {0};

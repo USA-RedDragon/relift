@@ -255,7 +255,11 @@ fn cartridge_joypads_match_the_runtime_bindings() {
                 .join(",");
             assert_eq!(
                 row,
-                format!("{{\"{}\", RL_CONTROL_BUTTON, \"{defaults}\"}},", control.id)
+                format!(
+                    "{{\"{}\", RL_CONTROL_BUTTON, \"{defaults}\", \"{}\"}},",
+                    control.id,
+                    control.label.as_deref().unwrap()
+                )
             );
         }
     }

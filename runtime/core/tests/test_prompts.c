@@ -67,7 +67,7 @@ static void variant(buf *o, uint8_t family, int kind, int half, uint16_t value, 
 }
 
 static const rl_control_decl controls[] = {
-    { "a", RL_CONTROL_BUTTON, "gamepad:east,key:e" },
+    { "a", RL_CONTROL_BUTTON, "gamepad:east,key:e", NULL },
 };
 static const rl_port_decl ports[] = { { "p1", "Test pad", 1, controls } };
 

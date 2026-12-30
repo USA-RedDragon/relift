@@ -7,30 +7,30 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_3ds_ports_0[] = {
-    { "a", 0, "gamepad:east,key:x" },
-    { "b", 0, "gamepad:south,key:z" },
-    { "x", 0, "gamepad:north,key:s" },
-    { "y", 0, "gamepad:west,key:a" },
-    { "l", 0, "gamepad:left_shoulder,key:q" },
-    { "r", 0, "gamepad:right_shoulder,key:w" },
-    { "zl", 0, "gamepad:left_trigger,key:1" },
-    { "zr", 0, "gamepad:right_trigger,key:2" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "select", 0, "gamepad:back,key:backspace" },
-    { "up", 0, "gamepad:dpad_up,key:up" },
-    { "down", 0, "gamepad:dpad_down,key:down" },
-    { "left", 0, "gamepad:dpad_left,key:left" },
-    { "right", 0, "gamepad:dpad_right,key:right" },
-    { "circle_x", 2, "gamepad:left_x,key:l+,key:j-" },
-    { "circle_y", 2, "gamepad:left_y,key:i+,key:k-" },
-    { "cstick_x", 2, "gamepad:right_x" },
-    { "cstick_y", 2, "gamepad:right_y" },
+    { "a", 0, "gamepad:east,key:x", "A" },
+    { "b", 0, "gamepad:south,key:z", "B" },
+    { "x", 0, "gamepad:north,key:s", "X" },
+    { "y", 0, "gamepad:west,key:a", "Y" },
+    { "l", 0, "gamepad:left_shoulder,key:q", "L" },
+    { "r", 0, "gamepad:right_shoulder,key:w", "R" },
+    { "zl", 0, "gamepad:left_trigger,key:1", "ZL" },
+    { "zr", 0, "gamepad:right_trigger,key:2", "ZR" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "select", 0, "gamepad:back,key:backspace", "Select" },
+    { "up", 0, "gamepad:dpad_up,key:up", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,key:down", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,key:left", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,key:right", "D-pad right" },
+    { "circle_x", 2, "gamepad:left_x,key:l+,key:j-", "Circle Pad horizontal" },
+    { "circle_y", 2, "gamepad:left_y,key:i+,key:k-", "Circle Pad vertical" },
+    { "cstick_x", 2, "gamepad:right_x", "C-stick horizontal" },
+    { "cstick_y", 2, "gamepad:right_y", "C-stick vertical" },
 };
 
 static const rl_control_decl rl_3ds_ports_1[] = {
-    { "press", 0, "mouse:left" },
-    { "x", 1, NULL },
-    { "y", 1, NULL },
+    { "press", 0, "mouse:left", "Touch" },
+    { "x", 1, NULL, "Touch horizontal" },
+    { "y", 1, NULL, "Touch vertical" },
 };
 
 const rl_port_decl rl_3ds_ports[] = {

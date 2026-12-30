@@ -7,14 +7,14 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_gb_ports_0[] = {
-    { "a", 0, "gamepad:east,key:x" },
-    { "b", 0, "gamepad:south,key:z" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "select", 0, "gamepad:back,key:backspace" },
-    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up" },
-    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down" },
-    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left" },
-    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right" },
+    { "a", 0, "gamepad:east,key:x", "A" },
+    { "b", 0, "gamepad:south,key:z", "B" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "select", 0, "gamepad:back,key:backspace", "Select" },
+    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right", "D-pad right" },
 };
 
 const rl_port_decl rl_gb_ports[] = {
@@ -23,14 +23,14 @@ const rl_port_decl rl_gb_ports[] = {
 const uint32_t rl_gb_ports_count = 1;
 
 static const rl_control_decl rl_gb_ports_touchpad_0[] = {
-    { "a", 0, "touch:a" },
-    { "b", 0, "touch:b" },
-    { "start", 0, "touch:start" },
-    { "select", 0, "touch:select" },
-    { "up", 0, "touch:up" },
-    { "down", 0, "touch:down" },
-    { "left", 0, "touch:left" },
-    { "right", 0, "touch:right" },
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
 };
 
 const rl_port_decl rl_gb_ports_touchpad[] = {
@@ -39,14 +39,14 @@ const rl_port_decl rl_gb_ports_touchpad[] = {
 const uint32_t rl_gb_ports_touchpad_count = 1;
 
 static const rl_control_decl rl_gbc_ports_0[] = {
-    { "a", 0, "gamepad:east,key:x" },
-    { "b", 0, "gamepad:south,key:z" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "select", 0, "gamepad:back,key:backspace" },
-    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up" },
-    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down" },
-    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left" },
-    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right" },
+    { "a", 0, "gamepad:east,key:x", "A" },
+    { "b", 0, "gamepad:south,key:z", "B" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "select", 0, "gamepad:back,key:backspace", "Select" },
+    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right", "D-pad right" },
 };
 
 const rl_port_decl rl_gbc_ports[] = {
@@ -55,14 +55,14 @@ const rl_port_decl rl_gbc_ports[] = {
 const uint32_t rl_gbc_ports_count = 1;
 
 static const rl_control_decl rl_gbc_ports_touchpad_0[] = {
-    { "a", 0, "touch:a" },
-    { "b", 0, "touch:b" },
-    { "start", 0, "touch:start" },
-    { "select", 0, "touch:select" },
-    { "up", 0, "touch:up" },
-    { "down", 0, "touch:down" },
-    { "left", 0, "touch:left" },
-    { "right", 0, "touch:right" },
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
 };
 
 const rl_port_decl rl_gbc_ports_touchpad[] = {

@@ -10,14 +10,14 @@
 /* Button order follows the two wire bytes, least significant bit first.
  * Position 7 is the origin flag; positions 5/6 are trigger clicks. */
 static const rl_control_decl controls[] = {
-    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left"}, {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right"},
-    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down"}, {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up"},
-    {"z", RL_CONTROL_BUTTON, "gamepad:right_shoulder"}, {"r", RL_CONTROL_TRIGGER, "gamepad:right_trigger"},
-    {"l", RL_CONTROL_TRIGGER, "gamepad:left_trigger"}, {"stick_x", RL_CONTROL_AXIS, "gamepad:left_x"},
-    {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x"}, {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z"},
-    {"x", RL_CONTROL_BUTTON, "gamepad:east"}, {"y", RL_CONTROL_BUTTON, "gamepad:north"},
-    {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter"}, {"stick_y", RL_CONTROL_AXIS, "gamepad:left_y"},
-    {"c_x", RL_CONTROL_AXIS, "gamepad:right_x"}, {"c_y", RL_CONTROL_AXIS, "gamepad:right_y"},
+    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left", "D-pad left"}, {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right", "D-pad right"},
+    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down", "D-pad down"}, {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up", "D-pad up"},
+    {"z", RL_CONTROL_BUTTON, "gamepad:right_shoulder", "Z"}, {"r", RL_CONTROL_TRIGGER, "gamepad:right_trigger", "R"},
+    {"l", RL_CONTROL_TRIGGER, "gamepad:left_trigger", "L"}, {"stick_x", RL_CONTROL_AXIS, "gamepad:left_x", "Control Stick horizontal"},
+    {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x", "A"}, {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z", "B"},
+    {"x", RL_CONTROL_BUTTON, "gamepad:east", "X"}, {"y", RL_CONTROL_BUTTON, "gamepad:north", "Y"},
+    {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter", "Start"}, {"stick_y", RL_CONTROL_AXIS, "gamepad:left_y", "Control Stick vertical"},
+    {"c_x", RL_CONTROL_AXIS, "gamepad:right_x", "C-stick horizontal"}, {"c_y", RL_CONTROL_AXIS, "gamepad:right_y", "C-stick vertical"},
 };
 
 static const char *const ports[] = {"p1", "p2", "p3", "p4"};

@@ -43,74 +43,74 @@ typedef struct key_def {
 } key_def;
 
 #define KEYS(X)                                                                                                        \
-    X("del", "key:backspace", 0, 0, 0)                                                                                 \
-    X("return", "key:enter", 0, 1, 0)                                                                                  \
-    X("crsr_right", "key:right", 0, 2, 0)                                                                              \
-    X("f7", "key:f7", 0, 3, 0)                                                                                         \
-    X("f1", "key:f1", 0, 4, 0)                                                                                         \
-    X("f3", "key:f3", 0, 5, 0)                                                                                         \
-    X("f5", "key:f5", 0, 6, 0)                                                                                         \
-    X("crsr_down", "key:down", 0, 7, 0)                                                                                \
-    X("3", "key:3", 1, 0, 0)                                                                                           \
-    X("w", "key:w", 1, 1, 0)                                                                                           \
-    X("a", "key:a", 1, 2, 0)                                                                                           \
-    X("4", "key:4", 1, 3, 0)                                                                                           \
-    X("z", "key:z", 1, 4, 0)                                                                                           \
-    X("s", "key:s", 1, 5, 0)                                                                                           \
-    X("e", "key:e", 1, 6, 0)                                                                                           \
-    X("left_shift", "key:left_shift", 1, 7, 0)                                                                         \
-    X("5", "key:5", 2, 0, 0)                                                                                           \
-    X("r", "key:r", 2, 1, 0)                                                                                           \
-    X("d", "key:d", 2, 2, 0)                                                                                           \
-    X("6", "key:6", 2, 3, 0)                                                                                           \
-    X("c", "key:c", 2, 4, 0)                                                                                           \
-    X("f", "key:f", 2, 5, 0)                                                                                           \
-    X("t", "key:t", 2, 6, 0)                                                                                           \
-    X("x", "key:x", 2, 7, 0)                                                                                           \
-    X("7", "key:7", 3, 0, 0)                                                                                           \
-    X("y", "key:y", 3, 1, 0)                                                                                           \
-    X("g", "key:g", 3, 2, 0)                                                                                           \
-    X("8", "key:8", 3, 3, 0)                                                                                           \
-    X("b", "key:b", 3, 4, 0)                                                                                           \
-    X("h", "key:h", 3, 5, 0)                                                                                           \
-    X("u", "key:u", 3, 6, 0)                                                                                           \
-    X("v", "key:v", 3, 7, 0)                                                                                           \
-    X("9", "key:9", 4, 0, 0)                                                                                           \
-    X("i", "key:i", 4, 1, 0)                                                                                           \
-    X("j", "key:j", 4, 2, 0)                                                                                           \
-    X("0", "key:0", 4, 3, 0)                                                                                           \
-    X("m", "key:m", 4, 4, 0)                                                                                           \
-    X("k", "key:k", 4, 5, 0)                                                                                           \
-    X("o", "key:o", 4, 6, 0)                                                                                           \
-    X("n", "key:n", 4, 7, 0)                                                                                           \
-    X("plus", "key:kp_plus", 5, 0, 0)                                                                                  \
-    X("p", "key:p", 5, 1, 0)                                                                                           \
-    X("l", "key:l", 5, 2, 0)                                                                                           \
-    X("minus", "key:minus", 5, 3, 0)                                                                                   \
-    X("period", "key:period", 5, 4, 0)                                                                                 \
-    X("colon", "key:apostrophe", 5, 5, 0)                                                                              \
-    X("at", "key:left_bracket", 5, 6, 0)                                                                               \
-    X("comma", "key:comma", 5, 7, 0)                                                                                   \
-    X("pound", "key:backslash", 6, 0, 0)                                                                               \
-    X("asterisk", "key:right_bracket", 6, 1, 0)                                                                        \
-    X("semicolon", "key:semicolon", 6, 2, 0)                                                                           \
-    X("home", "key:home", 6, 3, 0)                                                                                     \
-    X("right_shift", "key:right_shift", 6, 4, 0)                                                                       \
-    X("equals", "key:equals", 6, 5, 0)                                                                                 \
-    X("up_arrow", "key:insert", 6, 6, 0)                                                                               \
-    X("slash", "key:slash", 6, 7, 0)                                                                                   \
-    X("1", "key:1", 7, 0, 0)                                                                                           \
-    X("left_arrow", "key:grave", 7, 1, 0)                                                                              \
-    X("ctrl", "key:left_ctrl", 7, 2, 0)                                                                                \
-    X("2", "key:2", 7, 3, 0)                                                                                           \
-    X("space", "key:space", 7, 4, 0)                                                                                   \
-    X("commodore", "key:left_alt", 7, 5, 0)                                                                            \
-    X("q", "key:q", 7, 6, 0)                                                                                           \
-    X("run_stop", "key:escape", 7, 7, 0)                                                                               \
-    X("crsr_up", "key:up", 0, 7, 1)                                                                                    \
-    X("crsr_left", "key:left", 0, 2, 1)
+    X("del", "key:backspace", 0, 0, 0, "Delete")                                                                       \
+    X("return", "key:enter", 0, 1, 0, "Return")                                                                        \
+    X("crsr_right", "key:right", 0, 2, 0, "Cursor right")                                                              \
+    X("f7", "key:f7", 0, 3, 0, "F7")                                                                                   \
+    X("f1", "key:f1", 0, 4, 0, "F1")                                                                                   \
+    X("f3", "key:f3", 0, 5, 0, "F3")                                                                                   \
+    X("f5", "key:f5", 0, 6, 0, "F5")                                                                                   \
+    X("crsr_down", "key:down", 0, 7, 0, "Cursor down")                                                                 \
+    X("3", "key:3", 1, 0, 0, "3")                                                                                      \
+    X("w", "key:w", 1, 1, 0, "W")                                                                                      \
+    X("a", "key:a", 1, 2, 0, "A")                                                                                      \
+    X("4", "key:4", 1, 3, 0, "4")                                                                                      \
+    X("z", "key:z", 1, 4, 0, "Z")                                                                                      \
+    X("s", "key:s", 1, 5, 0, "S")                                                                                      \
+    X("e", "key:e", 1, 6, 0, "E")                                                                                      \
+    X("left_shift", "key:left_shift", 1, 7, 0, "Left shift")                                                           \
+    X("5", "key:5", 2, 0, 0, "5")                                                                                      \
+    X("r", "key:r", 2, 1, 0, "R")                                                                                      \
+    X("d", "key:d", 2, 2, 0, "D")                                                                                      \
+    X("6", "key:6", 2, 3, 0, "6")                                                                                      \
+    X("c", "key:c", 2, 4, 0, "C")                                                                                      \
+    X("f", "key:f", 2, 5, 0, "F")                                                                                      \
+    X("t", "key:t", 2, 6, 0, "T")                                                                                      \
+    X("x", "key:x", 2, 7, 0, "X")                                                                                      \
+    X("7", "key:7", 3, 0, 0, "7")                                                                                      \
+    X("y", "key:y", 3, 1, 0, "Y")                                                                                      \
+    X("g", "key:g", 3, 2, 0, "G")                                                                                      \
+    X("8", "key:8", 3, 3, 0, "8")                                                                                      \
+    X("b", "key:b", 3, 4, 0, "B")                                                                                      \
+    X("h", "key:h", 3, 5, 0, "H")                                                                                      \
+    X("u", "key:u", 3, 6, 0, "U")                                                                                      \
+    X("v", "key:v", 3, 7, 0, "V")                                                                                      \
+    X("9", "key:9", 4, 0, 0, "9")                                                                                      \
+    X("i", "key:i", 4, 1, 0, "I")                                                                                      \
+    X("j", "key:j", 4, 2, 0, "J")                                                                                      \
+    X("0", "key:0", 4, 3, 0, "0")                                                                                      \
+    X("m", "key:m", 4, 4, 0, "M")                                                                                      \
+    X("k", "key:k", 4, 5, 0, "K")                                                                                      \
+    X("o", "key:o", 4, 6, 0, "O")                                                                                      \
+    X("n", "key:n", 4, 7, 0, "N")                                                                                      \
+    X("plus", "key:kp_plus", 5, 0, 0, "Plus")                                                                          \
+    X("p", "key:p", 5, 1, 0, "P")                                                                                      \
+    X("l", "key:l", 5, 2, 0, "L")                                                                                      \
+    X("minus", "key:minus", 5, 3, 0, "Minus")                                                                          \
+    X("period", "key:period", 5, 4, 0, "Period")                                                                       \
+    X("colon", "key:apostrophe", 5, 5, 0, "Colon")                                                                     \
+    X("at", "key:left_bracket", 5, 6, 0, "At")                                                                         \
+    X("comma", "key:comma", 5, 7, 0, "Comma")                                                                          \
+    X("pound", "key:backslash", 6, 0, 0, "Pound")                                                                      \
+    X("asterisk", "key:right_bracket", 6, 1, 0, "Asterisk")                                                            \
+    X("semicolon", "key:semicolon", 6, 2, 0, "Semicolon")                                                              \
+    X("home", "key:home", 6, 3, 0, "Home")                                                                             \
+    X("right_shift", "key:right_shift", 6, 4, 0, "Right shift")                                                        \
+    X("equals", "key:equals", 6, 5, 0, "Equals")                                                                       \
+    X("up_arrow", "key:insert", 6, 6, 0, "Up arrow")                                                                   \
+    X("slash", "key:slash", 6, 7, 0, "Slash")                                                                          \
+    X("1", "key:1", 7, 0, 0, "1")                                                                                      \
+    X("left_arrow", "key:grave", 7, 1, 0, "Left arrow")                                                                \
+    X("ctrl", "key:left_ctrl", 7, 2, 0, "Ctrl")                                                                        \
+    X("2", "key:2", 7, 3, 0, "2")                                                                                      \
+    X("space", "key:space", 7, 4, 0, "Space")                                                                          \
+    X("commodore", "key:left_alt", 7, 5, 0, "Commodore")                                                               \
+    X("q", "key:q", 7, 6, 0, "Q")                                                                                      \
+    X("run_stop", "key:escape", 7, 7, 0, "Run/Stop")                                                                   \
+    X("crsr_up", "key:up", 0, 7, 1, "Cursor up")                                                                       \
+    X("crsr_left", "key:left", 0, 2, 1, "Cursor left")
 
-#define KEY_ENTRY(id, binding, c, r, s) {{id, RL_CONTROL_BUTTON, binding}, c, r, s},
+#define KEY_ENTRY(id, binding, c, r, s, label) {{id, RL_CONTROL_BUTTON, binding, label}, c, r, s},
 
 static const key_def g_keys[] = {KEYS(KEY_ENTRY)};
 #define KEY_COUNT (sizeof g_keys / sizeof g_keys[0])
@@ -120,18 +120,18 @@ static rl_control_decl g_key_decls[KEY_COUNT + 1];
 
 static const rl_control_decl g_joy_decls[2][5] = {
     {
-        {"up", RL_CONTROL_BUTTON, NULL},
-        {"down", RL_CONTROL_BUTTON, NULL},
-        {"left", RL_CONTROL_BUTTON, NULL},
-        {"right", RL_CONTROL_BUTTON, NULL},
-        {"fire", RL_CONTROL_BUTTON, NULL},
+        {"up", RL_CONTROL_BUTTON, NULL, "Stick up"},
+        {"down", RL_CONTROL_BUTTON, NULL, "Stick down"},
+        {"left", RL_CONTROL_BUTTON, NULL, "Stick left"},
+        {"right", RL_CONTROL_BUTTON, NULL, "Stick right"},
+        {"fire", RL_CONTROL_BUTTON, NULL, "Fire"},
     },
     {
-        {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:kp_8"},
-        {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:kp_2"},
-        {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:kp_4"},
-        {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:kp_6"},
-        {"fire", RL_CONTROL_BUTTON, "gamepad:south,key:right_ctrl"},
+        {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:kp_8", "Stick up"},
+        {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:kp_2", "Stick down"},
+        {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:kp_4", "Stick left"},
+        {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:kp_6", "Stick right"},
+        {"fire", RL_CONTROL_BUTTON, "gamepad:south,key:right_ctrl", "Fire"},
     },
 };
 
@@ -167,7 +167,7 @@ static void ports_setup(void)
 {
     for (size_t i = 0; i < KEY_COUNT; i++)
         g_key_decls[i] = g_keys[i].decl;
-    g_key_decls[KEY_RESTORE] = (rl_control_decl){"restore", RL_CONTROL_BUTTON, "key:end"};
+    g_key_decls[KEY_RESTORE] = (rl_control_decl){"restore", RL_CONTROL_BUTTON, "key:end", "Restore"};
     g_ports[0] = (rl_port_decl){"keyboard", "Commodore 64 keyboard", (uint32_t)(KEY_COUNT + 1), g_key_decls};
     g_ports[1] = (rl_port_decl){"joy1", "Commodore 64 joystick", 5, g_joy_decls[0]};
     g_ports[2] = (rl_port_decl){"joy2", "Commodore 64 joystick", 5, g_joy_decls[1]};

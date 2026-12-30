@@ -7,20 +7,20 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_psp_ports_0[] = {
-    { "cross", 0, "gamepad:south,key:z" },
-    { "circle", 0, "gamepad:east,key:x" },
-    { "square", 0, "gamepad:west,key:a" },
-    { "triangle", 0, "gamepad:north,key:s" },
-    { "l", 0, "gamepad:left_shoulder,key:q" },
-    { "r", 0, "gamepad:right_shoulder,key:w" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "select", 0, "gamepad:back,key:backspace" },
-    { "up", 0, "gamepad:dpad_up,key:up" },
-    { "down", 0, "gamepad:dpad_down,key:down" },
-    { "left", 0, "gamepad:dpad_left,key:left" },
-    { "right", 0, "gamepad:dpad_right,key:right" },
-    { "stick_x", 2, "gamepad:left_x,key:l+,key:j-" },
-    { "stick_y", 2, "gamepad:left_y,key:i+,key:k-" },
+    { "cross", 0, "gamepad:south,key:z", "Cross" },
+    { "circle", 0, "gamepad:east,key:x", "Circle" },
+    { "square", 0, "gamepad:west,key:a", "Square" },
+    { "triangle", 0, "gamepad:north,key:s", "Triangle" },
+    { "l", 0, "gamepad:left_shoulder,key:q", "L" },
+    { "r", 0, "gamepad:right_shoulder,key:w", "R" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "select", 0, "gamepad:back,key:backspace", "Select" },
+    { "up", 0, "gamepad:dpad_up,key:up", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,key:down", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,key:left", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,key:right", "D-pad right" },
+    { "stick_x", 2, "gamepad:left_x,key:l+,key:j-", "Analog stick horizontal" },
+    { "stick_y", 2, "gamepad:left_y,key:i+,key:k-", "Analog stick vertical" },
 };
 
 const rl_port_decl rl_psp_ports[] = {

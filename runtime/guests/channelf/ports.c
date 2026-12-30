@@ -7,21 +7,21 @@
 #include "channelf.h"
 
 static const rl_control_decl g_console[] = {
-    {"time", RL_CONTROL_BUTTON, "key:1"},
-    {"mode", RL_CONTROL_BUTTON, "key:2"},
-    {"hold", RL_CONTROL_BUTTON, "key:3"},
-    {"start", RL_CONTROL_BUTTON, "gamepad:start,key:4"},
+    {"time", RL_CONTROL_BUTTON, "key:1", "Time"},
+    {"mode", RL_CONTROL_BUTTON, "key:2", "Mode"},
+    {"hold", RL_CONTROL_BUTTON, "key:3", "Hold"},
+    {"start", RL_CONTROL_BUTTON, "gamepad:start,key:4", "Start"},
 };
 
 static const rl_control_decl g_stick[] = {
-    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right"},
-    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left"},
-    {"back", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down"},
-    {"forward", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up"},
-    {"twist_ccw", RL_CONTROL_BUTTON, "gamepad:left_shoulder,key:q"},
-    {"twist_cw", RL_CONTROL_BUTTON, "gamepad:right_shoulder,key:w"},
-    {"pull", RL_CONTROL_BUTTON, "gamepad:east,key:x"},
-    {"push", RL_CONTROL_BUTTON, "gamepad:south,key:z"},
+    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right", "Right"},
+    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left", "Left"},
+    {"back", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down", "Back"},
+    {"forward", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up", "Forward"},
+    {"twist_ccw", RL_CONTROL_BUTTON, "gamepad:left_shoulder,key:q", "Twist counterclockwise"},
+    {"twist_cw", RL_CONTROL_BUTTON, "gamepad:right_shoulder,key:w", "Twist clockwise"},
+    {"pull", RL_CONTROL_BUTTON, "gamepad:east,key:x", "Pull"},
+    {"push", RL_CONTROL_BUTTON, "gamepad:south,key:z", "Push"},
 };
 
 const rl_port_decl channelf_ports[] = {

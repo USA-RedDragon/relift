@@ -111,21 +111,21 @@ static host H;
 static const rl_guest_desc guest = {.name = "vectrex", .page_size = 0x1000, .address_bits = 19, .tick_hz = VECTREX_CPU_HZ};
 
 static const rl_control_decl g_stick[] = {
-    {"x", RL_CONTROL_AXIS, "gamepad:left_x,key:left-,key:right"},
-    {"y", RL_CONTROL_AXIS, "gamepad:left_y,key:down-,key:up"},
-    {"button1", RL_CONTROL_BUTTON, "gamepad:west,key:z"},
-    {"button2", RL_CONTROL_BUTTON, "gamepad:south,key:x"},
-    {"button3", RL_CONTROL_BUTTON, "gamepad:east,key:c"},
-    {"button4", RL_CONTROL_BUTTON, "gamepad:north,key:v"},
+    {"x", RL_CONTROL_AXIS, "gamepad:left_x,key:left-,key:right", "Stick horizontal"},
+    {"y", RL_CONTROL_AXIS, "gamepad:left_y,key:down-,key:up", "Stick vertical"},
+    {"button1", RL_CONTROL_BUTTON, "gamepad:west,key:z", "Button 1"},
+    {"button2", RL_CONTROL_BUTTON, "gamepad:south,key:x", "Button 2"},
+    {"button3", RL_CONTROL_BUTTON, "gamepad:east,key:c", "Button 3"},
+    {"button4", RL_CONTROL_BUTTON, "gamepad:north,key:v", "Button 4"},
 };
 
 static const rl_control_decl g_stick2[] = {
-    {"x", RL_CONTROL_AXIS, "gamepad2:left_x"},
-    {"y", RL_CONTROL_AXIS, "gamepad2:left_y"},
-    {"button1", RL_CONTROL_BUTTON, "gamepad2:west"},
-    {"button2", RL_CONTROL_BUTTON, "gamepad2:south"},
-    {"button3", RL_CONTROL_BUTTON, "gamepad2:east"},
-    {"button4", RL_CONTROL_BUTTON, "gamepad2:north"},
+    {"x", RL_CONTROL_AXIS, "gamepad2:left_x", "Stick horizontal"},
+    {"y", RL_CONTROL_AXIS, "gamepad2:left_y", "Stick vertical"},
+    {"button1", RL_CONTROL_BUTTON, "gamepad2:west", "Button 1"},
+    {"button2", RL_CONTROL_BUTTON, "gamepad2:south", "Button 2"},
+    {"button3", RL_CONTROL_BUTTON, "gamepad2:east", "Button 3"},
+    {"button4", RL_CONTROL_BUTTON, "gamepad2:north", "Button 4"},
 };
 
 static const rl_port_decl vectrex_ports[] = {

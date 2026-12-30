@@ -1296,8 +1296,9 @@ static int controls_rows(row *rows, int max)
     }
     unsigned wm = words_model();
     size_t count = rl_settings_count();
-    char prefix[32];
-    snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
+    char port_id[16], prefix[32];
+    snprintf(port_id, sizeof port_id, "p%d", g.player);
+    snprintf(prefix, sizeof prefix, "bind.%s.", port_id);
     for (uint32_t i = 0; i < g.nextras && k < max; i++)
         if (g.extras[i].page && !strcmp(g.extras[i].page, "Controls") && g.extras[i].order < 0) {
             row *r = &rows[k++];
@@ -1336,7 +1337,8 @@ static int controls_rows(row *rows, int max)
         r->kind = K_BIND;
         r->d = d;
         r->col = 0;
-        control_word(id, r->title, sizeof r->title);
+        if (!rl_ports_control_label(port_id, id, r->title, sizeof r->title))
+            control_word(id, r->title, sizeof r->title);
         binding_words(wm, rl_setting_binding(d->key), r->sub, sizeof r->sub, r->sub2, sizeof r->sub2);
     }
     if (k < max) {

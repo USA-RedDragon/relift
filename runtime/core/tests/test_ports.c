@@ -19,10 +19,10 @@
 #include <unistd.h>
 
 static const rl_control_decl pad_controls[] = {
-    { "a", RL_CONTROL_BUTTON, "gamepad:east,key:x" },
-    { "b", RL_CONTROL_BUTTON, NULL },
-    { "stick_x", RL_CONTROL_AXIS, "gamepad:left_x" },
-    { "zr", RL_CONTROL_TRIGGER, "gamepad:right_trigger" },
+    { "a", RL_CONTROL_BUTTON, "gamepad:east,key:x", NULL },
+    { "b", RL_CONTROL_BUTTON, NULL, NULL },
+    { "stick_x", RL_CONTROL_AXIS, "gamepad:left_x", NULL },
+    { "zr", RL_CONTROL_TRIGGER, "gamepad:right_trigger", NULL },
 };
 
 static const rl_port_decl native[] = {
@@ -30,7 +30,7 @@ static const rl_port_decl native[] = {
     { "p2", "Test pad", 4, pad_controls },
 };
 
-static const rl_control_decl dial_controls[] = { { "turn", RL_CONTROL_AXIS, "mouse:left" } };
+static const rl_control_decl dial_controls[] = { { "turn", RL_CONTROL_AXIS, "mouse:left", NULL } };
 static const rl_port_decl extra[] = { { "dial", "Rotary dial", 1, dial_controls } };
 
 static rl_input_snapshot blank(void)
@@ -60,7 +60,7 @@ TEST(ports_refuse_bad_declarations)
     rl_ports_reset();
     CHECK(rl_ports_declare(native, 1));
     CHECK(!rl_ports_declare(native, 1));
-    rl_control_decl bad_default[] = { { "x", RL_CONTROL_BUTTON, "key:nope" } };
+    rl_control_decl bad_default[] = { { "x", RL_CONTROL_BUTTON, "key:nope", NULL } };
     rl_port_decl bd = { "q", "k", 1, bad_default };
     CHECK(!rl_ports_declare(&bd, 1));
     rl_port_decl wrong_kind = { "p1", "Other", 1, dial_controls };
@@ -73,7 +73,7 @@ TEST(ports_a_port_gains_extra_controls)
 {
     rl_ports_reset();
     CHECK(rl_ports_declare(native, 1));
-    rl_control_decl more[] = { { "turbo", RL_CONTROL_BUTTON, "key:t" } };
+    rl_control_decl more[] = { { "turbo", RL_CONTROL_BUTTON, "key:t", NULL } };
     rl_port_decl p = { "p1", "Test pad", 1, more };
     CHECK(rl_ports_declare(&p, 1));
     CHECK_EQ(rl_ports_control_count("p1"), 5);
@@ -373,7 +373,7 @@ TEST(ports_a_value_set_before_the_declaration_applies)
 TEST(ports_extras_may_be_declared_before_the_native_ports)
 {
     rl_ports_reset();
-    rl_control_decl more[] = { { "turbo", RL_CONTROL_BUTTON, "key:t" } };
+    rl_control_decl more[] = { { "turbo", RL_CONTROL_BUTTON, "key:t", NULL } };
     rl_port_decl p = { "p1", "Test pad", 1, more };
     CHECK(rl_ports_declare(&p, 1));
     CHECK(rl_ports_declare(native, 2));
@@ -1043,7 +1043,7 @@ TEST(ports_clear_override_restores_the_full_binding_default)
     char defaults[301];
     memset(defaults, ' ', sizeof defaults - 1);
     memcpy(defaults + sizeof defaults - sizeof "gamepad:east", "gamepad:east", sizeof "gamepad:east");
-    const rl_control_decl controls[] = { { "action", RL_CONTROL_BUTTON, defaults } };
+    const rl_control_decl controls[] = { { "action", RL_CONTROL_BUTTON, defaults, NULL } };
     const rl_port_decl port = { "p1", "Test pad", 1, controls };
     const char *key = "bind.p1.action";
     rl_input_snapshot s = blank();
@@ -1080,7 +1080,7 @@ TEST(ports_refresh_defaults_without_replacing_empty_overrides)
     char text[320];
     memset(text, ' ', sizeof text);
     strcpy(text + 300, "gamepad:east");
-    rl_control_decl ctrl = { "fire", RL_CONTROL_BUTTON, text };
+    rl_control_decl ctrl = { "fire", RL_CONTROL_BUTTON, text, NULL };
     rl_port_decl port = { "p1", "Pad", 1, &ctrl };
     const char *key = "bind.p1.fire";
     rl_settings_reset();

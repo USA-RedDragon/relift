@@ -28,32 +28,32 @@
 
 /* Bit numbers are the digital pad's active-low SIO reply, inverted by SIO itself. */
 #define PAD_CONTROLS(X) \
-    X(0,  "select",   RL_CONTROL_BUTTON, "back",           ",key:backspace") \
-    X(1,  "l3",       RL_CONTROL_BUTTON, "left_stick",     "") \
-    X(2,  "r3",       RL_CONTROL_BUTTON, "right_stick",    "") \
-    X(3,  "start",    RL_CONTROL_BUTTON, "start",          ",key:enter") \
-    X(4,  "up",       RL_CONTROL_BUTTON, "dpad_up",        ",key:up") \
-    X(5,  "right",    RL_CONTROL_BUTTON, "dpad_right",     ",key:right") \
-    X(6,  "down",     RL_CONTROL_BUTTON, "dpad_down",      ",key:down") \
-    X(7,  "left",     RL_CONTROL_BUTTON, "dpad_left",      ",key:left") \
-    X(8,  "l2",       RL_CONTROL_TRIGGER, "left_trigger",  ",key:1") \
-    X(9,  "r2",       RL_CONTROL_TRIGGER, "right_trigger", ",key:2") \
-    X(10, "l1",       RL_CONTROL_BUTTON, "left_shoulder",  ",key:q") \
-    X(11, "r1",       RL_CONTROL_BUTTON, "right_shoulder", ",key:w") \
-    X(12, "triangle", RL_CONTROL_BUTTON, "north",          ",key:s") \
-    X(13, "circle",   RL_CONTROL_BUTTON, "east",           ",key:c") \
-    X(14, "cross",    RL_CONTROL_BUTTON, "south",          ",key:x") \
-    X(15, "square",   RL_CONTROL_BUTTON, "west",           ",key:z")
+    X(0,  "select",   RL_CONTROL_BUTTON, "back",           ",key:backspace", "Select") \
+    X(1,  "l3",       RL_CONTROL_BUTTON, "left_stick",     "", "L3") \
+    X(2,  "r3",       RL_CONTROL_BUTTON, "right_stick",    "", "R3") \
+    X(3,  "start",    RL_CONTROL_BUTTON, "start",          ",key:enter", "Start") \
+    X(4,  "up",       RL_CONTROL_BUTTON, "dpad_up",        ",key:up", "D-pad up") \
+    X(5,  "right",    RL_CONTROL_BUTTON, "dpad_right",     ",key:right", "D-pad right") \
+    X(6,  "down",     RL_CONTROL_BUTTON, "dpad_down",      ",key:down", "D-pad down") \
+    X(7,  "left",     RL_CONTROL_BUTTON, "dpad_left",      ",key:left", "D-pad left") \
+    X(8,  "l2",       RL_CONTROL_TRIGGER, "left_trigger",  ",key:1", "L2") \
+    X(9,  "r2",       RL_CONTROL_TRIGGER, "right_trigger", ",key:2", "R2") \
+    X(10, "l1",       RL_CONTROL_BUTTON, "left_shoulder",  ",key:q", "L1") \
+    X(11, "r1",       RL_CONTROL_BUTTON, "right_shoulder", ",key:w", "R1") \
+    X(12, "triangle", RL_CONTROL_BUTTON, "north",          ",key:s", "Triangle") \
+    X(13, "circle",   RL_CONTROL_BUTTON, "east",           ",key:c", "Circle") \
+    X(14, "cross",    RL_CONTROL_BUTTON, "south",          ",key:x", "Cross") \
+    X(15, "square",   RL_CONTROL_BUTTON, "west",           ",key:z", "Square")
 
-#define P1(bit, id, kind, pad, key) {id, kind, "gamepad:" pad key},
-#define P2(bit, id, kind, pad, key) {id, kind, "gamepad:" pad},
-#define BIT(bit, id, kind, pad, key) bit,
+#define P1(bit, id, kind, pad, key, label) {id, kind, "gamepad:" pad key, label},
+#define P2(bit, id, kind, pad, key, label) {id, kind, "gamepad:" pad, label},
+#define BIT(bit, id, kind, pad, key, label) bit,
 #define ANALOG_CONTROLS(X) \
-    X(0, "rx", RL_CONTROL_AXIS, "right_x", "") \
-    X(0, "ry", RL_CONTROL_AXIS, "right_y", "") \
-    X(0, "lx", RL_CONTROL_AXIS, "left_x", "") \
-    X(0, "ly", RL_CONTROL_AXIS, "left_y", "") \
-    X(0, "analog", RL_CONTROL_BUTTON, "guide", ",key:f6")
+    X(0, "rx", RL_CONTROL_AXIS, "right_x", "", "Right stick horizontal") \
+    X(0, "ry", RL_CONTROL_AXIS, "right_y", "", "Right stick vertical") \
+    X(0, "lx", RL_CONTROL_AXIS, "left_x", "", "Left stick horizontal") \
+    X(0, "ly", RL_CONTROL_AXIS, "left_y", "", "Left stick vertical") \
+    X(0, "analog", RL_CONTROL_BUTTON, "guide", ",key:f6", "Analog mode")
 static const rl_control_decl p1[] = {PAD_CONTROLS(P1) ANALOG_CONTROLS(P1)};
 static const rl_control_decl p2[] = {PAD_CONTROLS(P2) ANALOG_CONTROLS(P2)};
 #undef ANALOG_CONTROLS

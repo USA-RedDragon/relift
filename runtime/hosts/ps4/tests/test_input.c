@@ -30,9 +30,9 @@ int32_t scePadClose(int32_t h) { assert(h == 1); ++closed; return 0; }
 
 int main(void)
 {
-    const rl_control_decl controls[] = {{"a", RL_CONTROL_BUTTON, "gamepad:south"},
-                                        {"stick_y", RL_CONTROL_AXIS, "gamepad:left_y"},
-                                        {"l", RL_CONTROL_TRIGGER, "gamepad:left_trigger"}};
+    const rl_control_decl controls[] = {{"a", RL_CONTROL_BUTTON, "gamepad:south", NULL},
+                                        {"stick_y", RL_CONTROL_AXIS, "gamepad:left_y", NULL},
+                                        {"l", RL_CONTROL_TRIGGER, "gamepad:left_trigger", NULL}};
     const rl_port_decl port = {"p1", "GameCube", 3, controls};
     assert(rl_ports_declare(&port, 1));
     assert(rl_ports_find("p1", "missing") == RL_PORT_NONE);

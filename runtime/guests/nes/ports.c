@@ -6,25 +6,25 @@
 #include "ports.h"
 
 static const rl_control_decl g_pad1[] = {
-    {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x"},
-    {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z"},
-    {"select", RL_CONTROL_BUTTON, "gamepad:back,key:right_shift"},
-    {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter"},
-    {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up"},
-    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down"},
-    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left"},
-    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right"},
+    {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x", "A"},
+    {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z", "B"},
+    {"select", RL_CONTROL_BUTTON, "gamepad:back,key:right_shift", "Select"},
+    {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter", "Start"},
+    {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up", "D-pad up"},
+    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down", "D-pad down"},
+    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left", "D-pad left"},
+    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right", "D-pad right"},
 };
 
 static const rl_control_decl g_pad2[] = {
-    {"a", RL_CONTROL_BUTTON, "gamepad2:south"},
-    {"b", RL_CONTROL_BUTTON, "gamepad2:west"},
-    {"select", RL_CONTROL_BUTTON, "gamepad2:back"},
-    {"start", RL_CONTROL_BUTTON, "gamepad2:start"},
-    {"up", RL_CONTROL_BUTTON, "gamepad2:dpad_up,gamepad2:left_y+"},
-    {"down", RL_CONTROL_BUTTON, "gamepad2:dpad_down,gamepad2:left_y-"},
-    {"left", RL_CONTROL_BUTTON, "gamepad2:dpad_left,gamepad2:left_x-"},
-    {"right", RL_CONTROL_BUTTON, "gamepad2:dpad_right,gamepad2:left_x+"},
+    {"a", RL_CONTROL_BUTTON, "gamepad2:south", "A"},
+    {"b", RL_CONTROL_BUTTON, "gamepad2:west", "B"},
+    {"select", RL_CONTROL_BUTTON, "gamepad2:back", "Select"},
+    {"start", RL_CONTROL_BUTTON, "gamepad2:start", "Start"},
+    {"up", RL_CONTROL_BUTTON, "gamepad2:dpad_up,gamepad2:left_y+", "D-pad up"},
+    {"down", RL_CONTROL_BUTTON, "gamepad2:dpad_down,gamepad2:left_y-", "D-pad down"},
+    {"left", RL_CONTROL_BUTTON, "gamepad2:dpad_left,gamepad2:left_x-", "D-pad left"},
+    {"right", RL_CONTROL_BUTTON, "gamepad2:dpad_right,gamepad2:left_x+", "D-pad right"},
 };
 
 const rl_port_decl rl_nes_ports[] = {

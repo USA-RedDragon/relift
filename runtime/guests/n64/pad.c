@@ -216,14 +216,14 @@ void rl_n64_pad_declare(void)
     rl_n64_p1_declare();
     rl_settings_declare(aux_devices, sizeof aux_devices / sizeof aux_devices[0]);
     bool added = !rl_ports_control_count(port_ids[0]) && rl_ports_declare(rl_n64_ports, rl_n64_ports_count);
-    static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL};
+    static const rl_control_decl reset = {"reset", RL_CONTROL_BUTTON, NULL, "Reset"};
     static const rl_port_decl system = {"n64_system", "Nintendo 64 console", 1, &reset};
     bool system_added = !rl_ports_control_count(system.id) && rl_ports_declare(&system, 1);
     static const rl_control_decl train_controls[] = {
-        {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x"}, {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z"},
-        {"c", RL_CONTROL_BUTTON, "gamepad:east,key:c"}, {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter"},
-        {"select", RL_CONTROL_BUTTON, "gamepad:back"}, {"power", RL_CONTROL_TRIGGER, "gamepad:left_trigger"},
-        {"brake", RL_CONTROL_TRIGGER, "gamepad:right_trigger"},
+        {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x", "A"}, {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z", "B"},
+        {"c", RL_CONTROL_BUTTON, "gamepad:east,key:c", "C"}, {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter", "Start"},
+        {"select", RL_CONTROL_BUTTON, "gamepad:back", "Select"}, {"power", RL_CONTROL_TRIGGER, "gamepad:left_trigger", "Power"},
+        {"brake", RL_CONTROL_TRIGGER, "gamepad:right_trigger", "Brake"},
     };
     static const rl_port_decl train = {"n64_train", "Nintendo 64 train controller",
                                        sizeof train_controls / sizeof train_controls[0], train_controls};

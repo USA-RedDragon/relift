@@ -7,28 +7,28 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_vita_ports_0[] = {
-    { "cross", 0, "gamepad:south,key:z" },
-    { "circle", 0, "gamepad:east,key:x" },
-    { "square", 0, "gamepad:west,key:a" },
-    { "triangle", 0, "gamepad:north,key:s" },
-    { "l", 0, "gamepad:left_shoulder,key:q" },
-    { "r", 0, "gamepad:right_shoulder,key:w" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "select", 0, "gamepad:back,key:backspace" },
-    { "up", 0, "gamepad:dpad_up,key:up" },
-    { "down", 0, "gamepad:dpad_down,key:down" },
-    { "left", 0, "gamepad:dpad_left,key:left" },
-    { "right", 0, "gamepad:dpad_right,key:right" },
-    { "lstick_x", 2, "gamepad:left_x,key:l+,key:j-" },
-    { "lstick_y", 2, "gamepad:left_y,key:i+,key:k-" },
-    { "rstick_x", 2, "gamepad:right_x" },
-    { "rstick_y", 2, "gamepad:right_y" },
+    { "cross", 0, "gamepad:south,key:z", "Cross" },
+    { "circle", 0, "gamepad:east,key:x", "Circle" },
+    { "square", 0, "gamepad:west,key:a", "Square" },
+    { "triangle", 0, "gamepad:north,key:s", "Triangle" },
+    { "l", 0, "gamepad:left_shoulder,key:q", "L" },
+    { "r", 0, "gamepad:right_shoulder,key:w", "R" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "select", 0, "gamepad:back,key:backspace", "Select" },
+    { "up", 0, "gamepad:dpad_up,key:up", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,key:down", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,key:left", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,key:right", "D-pad right" },
+    { "lstick_x", 2, "gamepad:left_x,key:l+,key:j-", "Left stick horizontal" },
+    { "lstick_y", 2, "gamepad:left_y,key:i+,key:k-", "Left stick vertical" },
+    { "rstick_x", 2, "gamepad:right_x", "Right stick horizontal" },
+    { "rstick_y", 2, "gamepad:right_y", "Right stick vertical" },
 };
 
 static const rl_control_decl rl_vita_ports_1[] = {
-    { "press", 0, "mouse:left" },
-    { "x", 1, NULL },
-    { "y", 1, NULL },
+    { "press", 0, "mouse:left", "Touch" },
+    { "x", 1, NULL, "Touch horizontal" },
+    { "y", 1, NULL, "Touch vertical" },
 };
 
 const rl_port_decl rl_vita_ports[] = {

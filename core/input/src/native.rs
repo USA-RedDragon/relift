@@ -166,12 +166,20 @@ fn handheld_pad(
     rows.extend_from_slice(&[
         ("start", "Start", "gamepad:start,key:enter"),
         ("select", "Select", "gamepad:back,key:backspace"),
-        ("up", "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
-        ("down", "Down", "gamepad:dpad_down,gamepad:left_y-,key:down"),
-        ("left", "Left", "gamepad:dpad_left,gamepad:left_x-,key:left"),
+        ("up", "D-pad up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        (
+            "down",
+            "D-pad down",
+            "gamepad:dpad_down,gamepad:left_y-,key:down",
+        ),
+        (
+            "left",
+            "D-pad left",
+            "gamepad:dpad_left,gamepad:left_x-,key:left",
+        ),
         (
             "right",
-            "Right",
+            "D-pad right",
             "gamepad:dpad_right,gamepad:left_x+,key:right",
         ),
     ]);
@@ -190,12 +198,20 @@ fn handheld_pad(
 /// Game Gear's Start).
 fn ngp_pad() -> Port {
     let rows: &[(&str, &str, &str)] = &[
-        ("up", "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
-        ("down", "Down", "gamepad:dpad_down,gamepad:left_y-,key:down"),
-        ("left", "Left", "gamepad:dpad_left,gamepad:left_x-,key:left"),
+        ("up", "Stick up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        (
+            "down",
+            "Stick down",
+            "gamepad:dpad_down,gamepad:left_y-,key:down",
+        ),
+        (
+            "left",
+            "Stick left",
+            "gamepad:dpad_left,gamepad:left_x-,key:left",
+        ),
         (
             "right",
-            "Right",
+            "Stick right",
             "gamepad:dpad_right,gamepad:left_x+,key:right",
         ),
         ("a", "A", "gamepad:south,key:z"),
@@ -217,12 +233,20 @@ fn sega_pad(kind: &str, console: &[(&str, &str, &str)]) -> Port {
     ];
     rows.extend_from_slice(console);
     rows.extend_from_slice(&[
-        ("up", "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
-        ("down", "Down", "gamepad:dpad_down,gamepad:left_y-,key:down"),
-        ("left", "Left", "gamepad:dpad_left,gamepad:left_x-,key:left"),
+        ("up", "D-pad up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        (
+            "down",
+            "D-pad down",
+            "gamepad:dpad_down,gamepad:left_y-,key:down",
+        ),
+        (
+            "left",
+            "D-pad left",
+            "gamepad:dpad_left,gamepad:left_x-,key:left",
+        ),
         (
             "right",
-            "Right",
+            "D-pad right",
             "gamepad:dpad_right,gamepad:left_x+,key:right",
         ),
     ]);
@@ -239,23 +263,28 @@ fn sega_pad(kind: &str, console: &[(&str, &str, &str)]) -> Port {
 /// Six-button pad in the bit order of MD_PAD_*.
 fn genesis_pad(player: u8) -> Port {
     let rows: &[Row] = &[
-        ("up", B, "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        (
+            "up",
+            B,
+            "D-pad up",
+            "gamepad:dpad_up,gamepad:left_y+,key:up",
+        ),
         (
             "down",
             B,
-            "Down",
+            "D-pad down",
             "gamepad:dpad_down,gamepad:left_y-,key:down",
         ),
         (
             "left",
             B,
-            "Left",
+            "D-pad left",
             "gamepad:dpad_left,gamepad:left_x-,key:left",
         ),
         (
             "right",
             B,
-            "Right",
+            "D-pad right",
             "gamepad:dpad_right,gamepad:left_x+,key:right",
         ),
         ("a", B, "A", "gamepad:west,key:z"),
@@ -293,12 +322,20 @@ fn cv_pad() -> Port {
     let rows: [(&str, &str, &str); 18] = [
         ("fire", "Left fire button", "gamepad:south,key:z"),
         ("fire2", "Right fire button", "gamepad:east,key:x"),
-        ("up", "Up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
-        ("down", "Down", "gamepad:dpad_down,gamepad:left_y-,key:down"),
-        ("left", "Left", "gamepad:dpad_left,gamepad:left_x-,key:left"),
+        ("up", "Stick up", "gamepad:dpad_up,gamepad:left_y+,key:up"),
+        (
+            "down",
+            "Stick down",
+            "gamepad:dpad_down,gamepad:left_y-,key:down",
+        ),
+        (
+            "left",
+            "Stick left",
+            "gamepad:dpad_left,gamepad:left_x-,key:left",
+        ),
         (
             "right",
-            "Right",
+            "Stick right",
             "gamepad:dpad_right,gamepad:left_x+,key:right",
         ),
         ("k1", "Keypad 1", "gamepad:start,key:1"),
@@ -422,10 +459,10 @@ const MSX_KEYS: [(&str, &str, &str); 88] = [
 
 fn msx_joystick(id: &str, kind: &str, label: &str, bindings: [&str; 6]) -> Port {
     let rows: [(&str, &str); 6] = [
-        ("up", "Up"),
-        ("down", "Down"),
-        ("left", "Left"),
-        ("right", "Right"),
+        ("up", "Stick up"),
+        ("down", "Stick down"),
+        ("left", "Stick left"),
+        ("right", "Stick right"),
         ("a", "Trigger A"),
         ("b", "Trigger B"),
     ];
@@ -692,22 +729,27 @@ const VITA_PAD: &[Row] = &[
 const PAD_RIGHT: Row = (
     "right",
     B,
-    "Right",
+    "D-pad right",
     "gamepad:dpad_right,gamepad:left_x+,key:right",
 );
 const PAD_LEFT: Row = (
     "left",
     B,
-    "Left",
+    "D-pad left",
     "gamepad:dpad_left,gamepad:left_x-,key:left",
 );
 const PAD_DOWN: Row = (
     "down",
     B,
-    "Down",
+    "D-pad down",
     "gamepad:dpad_down,gamepad:left_y-,key:down",
 );
-const PAD_UP: Row = ("up", B, "Up", "gamepad:dpad_up,gamepad:left_y+,key:up");
+const PAD_UP: Row = (
+    "up",
+    B,
+    "D-pad up",
+    "gamepad:dpad_up,gamepad:left_y+,key:up",
+);
 const PAD_SELECT: Row = ("select", B, "Select", "gamepad:back,key:right_shift");
 
 const SUPERVISION_PAD: &[Row] = &[
@@ -783,10 +825,10 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
                 [
                     ("1", "Button 1", "gamepad:south"),
                     ("2", "Button 2", "gamepad:east"),
-                    ("up", "Up", "gamepad:dpad_up,gamepad:left_y+"),
-                    ("down", "Down", "gamepad:dpad_down,gamepad:left_y-"),
-                    ("left", "Left", "gamepad:dpad_left,gamepad:left_x-"),
-                    ("right", "Right", "gamepad:dpad_right,gamepad:left_x+"),
+                    ("up", "D-pad up", "gamepad:dpad_up,gamepad:left_y+"),
+                    ("down", "D-pad down", "gamepad:dpad_down,gamepad:left_y-"),
+                    ("left", "D-pad left", "gamepad:dpad_left,gamepad:left_x-"),
+                    ("right", "D-pad right", "gamepad:dpad_right,gamepad:left_x+"),
                 ]
                 .iter()
                 .map(|(id, label, binding)| Control::new(id, B).labeled(label).bound(binding))

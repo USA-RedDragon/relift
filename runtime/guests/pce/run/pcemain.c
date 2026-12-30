@@ -34,14 +34,14 @@
 #define VIEW_H 240u
 
 static const rl_control_decl g_pad[] = {
-    {"i", RL_CONTROL_BUTTON, "gamepad:east,key:x"},
-    {"ii", RL_CONTROL_BUTTON, "gamepad:south,key:z"},
-    {"select", RL_CONTROL_BUTTON, "gamepad:back,key:right_shift"},
-    {"run", RL_CONTROL_BUTTON, "gamepad:start,key:enter"},
-    {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up"},
-    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right"},
-    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down"},
-    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left"},
+    {"i", RL_CONTROL_BUTTON, "gamepad:east,key:x", "I"},
+    {"ii", RL_CONTROL_BUTTON, "gamepad:south,key:z", "II"},
+    {"select", RL_CONTROL_BUTTON, "gamepad:back,key:right_shift", "Select"},
+    {"run", RL_CONTROL_BUTTON, "gamepad:start,key:enter", "Run"},
+    {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up", "D-pad up"},
+    {"right", RL_CONTROL_BUTTON, "gamepad:dpad_right,gamepad:left_x+,key:right", "D-pad right"},
+    {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down", "D-pad down"},
+    {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left", "D-pad left"},
 };
 
 static const rl_port_decl g_ports[] = {

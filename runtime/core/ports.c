@@ -54,6 +54,7 @@ typedef struct control {
     char *id;
     uint8_t kind;
     char *defaults;
+    char *label;
     binding b[MAX_BINDINGS];
     uint8_t nb;
     int32_t twin;
@@ -368,6 +369,7 @@ static void free_port(port *p)
     for (uint32_t i = 0; i < p->n; i++) {
         free(p->c[i].id);
         free(p->c[i].defaults);
+        free(p->c[i].label);
     }
     free(p->c);
     free(p->id);
@@ -493,8 +495,11 @@ bool rl_ports_declare(const rl_port_decl *ports, uint32_t count)
             c->id = dup_str(d->controls[j].id);
             c->kind = d->controls[j].kind;
             c->defaults = d->controls[j].defaults ? dup_str(d->controls[j].defaults) : NULL;
+            const char *label = d->controls[j].label;
+            c->label = label ? dup_str(label) : NULL;
             c->twin = -1;
-            if (!c->id || (d->controls[j].defaults && !c->defaults) || !declare_setting(p, c)) {
+            if (!c->id || (d->controls[j].defaults && !c->defaults) || (label && !c->label) || !declare_setting(p, c)) {
+                free(c->label);
                 free(c->id);
                 free(c->defaults);
                 p->n--;
@@ -546,6 +551,19 @@ uint32_t rl_ports_control_count(const char *port_id)
     uint32_t n = p ? p->n : 0;
     pthread_mutex_unlock(&g_lock);
     return n;
+}
+
+bool rl_ports_control_label(const char *port_id, const char *control_id, char *out, size_t size)
+{
+    pthread_mutex_lock(&g_lock);
+    const port *p = find_port(port_id);
+    uint32_t at;
+    const char *label = p && find_in(p, control_id, &at) ? p->c[at].label : NULL;
+    bool found = label && *label;
+    if (found)
+        snprintf(out, size, "%s", label);
+    pthread_mutex_unlock(&g_lock);
+    return found;
 }
 
 const char *rl_ports_control_id(const char *port_id, uint32_t index)

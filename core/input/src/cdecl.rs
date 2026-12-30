@@ -23,8 +23,7 @@ fn quote(s: &str) -> String {
 }
 
 /// C source declaring `ports` for the runtime: the array `<name>` of
-/// `rl_port_decl` and the count `<name>_count`. Labels are not included; the
-/// runtime reads ids, kinds and default bindings only.
+/// `rl_port_decl` and the count `<name>_count`.
 pub fn declarations_c(name: &str, ports: &[Port]) -> String {
     let mut s = String::new();
     for (i, p) in ports.iter().enumerate() {
@@ -35,10 +34,16 @@ pub fn declarations_c(name: &str, ports: &[Port]) -> String {
             } else {
                 quote(&HostInput::list_string(&c.defaults))
             };
-            let _ = writeln!(s, "    {{ {}, {}, {} }},", quote(&c.id), c.kind.code(), d);
+            let label = c.label.as_deref().map_or_else(|| "NULL".to_string(), quote);
+            let _ = writeln!(
+                s,
+                "    {{ {}, {}, {d}, {label} }},",
+                quote(&c.id),
+                c.kind.code()
+            );
         }
         if p.controls.is_empty() {
-            let _ = writeln!(s, "    {{ NULL, 0, NULL }},");
+            let _ = writeln!(s, "    {{ NULL, 0, NULL, NULL }},");
         }
         let _ = writeln!(s, "}};\n");
     }

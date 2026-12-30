@@ -7,16 +7,16 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_gba_ports_0[] = {
-    { "a", 0, "gamepad:east,key:x" },
-    { "b", 0, "gamepad:south,key:z" },
-    { "l", 0, "gamepad:left_shoulder,key:q" },
-    { "r", 0, "gamepad:right_shoulder,key:w" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "select", 0, "gamepad:back,key:backspace" },
-    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up" },
-    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down" },
-    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left" },
-    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right" },
+    { "a", 0, "gamepad:east,key:x", "A" },
+    { "b", 0, "gamepad:south,key:z", "B" },
+    { "l", 0, "gamepad:left_shoulder,key:q", "L" },
+    { "r", 0, "gamepad:right_shoulder,key:w", "R" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "select", 0, "gamepad:back,key:backspace", "Select" },
+    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right", "D-pad right" },
 };
 
 const rl_port_decl rl_gba_ports[] = {
@@ -25,16 +25,16 @@ const rl_port_decl rl_gba_ports[] = {
 const uint32_t rl_gba_ports_count = 1;
 
 static const rl_control_decl rl_gba_ports_touchpad_0[] = {
-    { "a", 0, "touch:a" },
-    { "b", 0, "touch:b" },
-    { "l", 0, "touch:l" },
-    { "r", 0, "touch:r" },
-    { "start", 0, "touch:start" },
-    { "select", 0, "touch:select" },
-    { "up", 0, "touch:up" },
-    { "down", 0, "touch:down" },
-    { "left", 0, "touch:left" },
-    { "right", 0, "touch:right" },
+    { "a", 0, "touch:a", "A" },
+    { "b", 0, "touch:b", "B" },
+    { "l", 0, "touch:l", "L" },
+    { "r", 0, "touch:r", "R" },
+    { "start", 0, "touch:start", "Start" },
+    { "select", 0, "touch:select", "Select" },
+    { "up", 0, "touch:up", "D-pad up" },
+    { "down", 0, "touch:down", "D-pad down" },
+    { "left", 0, "touch:left", "D-pad left" },
+    { "right", 0, "touch:right", "D-pad right" },
 };
 
 const rl_port_decl rl_gba_ports_touchpad[] = {

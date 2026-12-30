@@ -7,14 +7,14 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_ngp_ports_0[] = {
-    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up" },
-    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down" },
-    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left" },
-    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right" },
-    { "a", 0, "gamepad:south,key:z" },
-    { "b", 0, "gamepad:east,key:x" },
-    { "option", 0, "gamepad:start,key:enter" },
-    { "power", 0, NULL },
+    { "up", 0, "gamepad:dpad_up,gamepad:left_y+,key:up", "Stick up" },
+    { "down", 0, "gamepad:dpad_down,gamepad:left_y-,key:down", "Stick down" },
+    { "left", 0, "gamepad:dpad_left,gamepad:left_x-,key:left", "Stick left" },
+    { "right", 0, "gamepad:dpad_right,gamepad:left_x+,key:right", "Stick right" },
+    { "a", 0, "gamepad:south,key:z", "A" },
+    { "b", 0, "gamepad:east,key:x", "B" },
+    { "option", 0, "gamepad:start,key:enter", "Option" },
+    { "power", 0, NULL, "Power" },
 };
 
 const rl_port_decl rl_ngp_ports[] = {

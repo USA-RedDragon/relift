@@ -309,7 +309,7 @@ static void configured_binding_toggles_without_leaking_held_inputs(void)
 
 static void vertical_stick_capture_matches_gameplay(void)
 {
-    static const rl_control_decl controls[] = { { "a", RL_CONTROL_BUTTON, "gamepad:south" } };
+    static const rl_control_decl controls[] = { { "a", RL_CONTROL_BUTTON, "gamepad:south", NULL } };
     static const rl_port_decl port = { "p1", "pad", 1, controls };
     rl_ports_reset();
     rl_ports_declare(&port, 1);

@@ -75,8 +75,8 @@ static void fresh(bool switch_guest, const char *home_tag)
     rl_report_info("guest", switch_guest ? "switch" : "gba");
     if (switch_guest)
         CHECK_EQ(rl_settings_declare(&k_console, 1), 1);
-    static const rl_control_decl ctl[] = { { "a", RL_CONTROL_BUTTON, "key:l,key:space,gamepad:east" },
-                                           { "b", RL_CONTROL_BUTTON, "key:k,gamepad:south" } };
+    static const rl_control_decl ctl[] = { { "a", RL_CONTROL_BUTTON, "key:l,key:space,gamepad:east", NULL },
+                                           { "b", RL_CONTROL_BUTTON, "key:k,gamepad:south", NULL } };
     static const rl_port_decl port = { "p1", "pad", 2, ctl };
     rl_ports_reset();
     rl_ports_declare(g_fresh_port ? g_fresh_port : &port, 1);
@@ -2553,18 +2553,18 @@ TEST(frame_watched_programs_say_the_frame_they_last_ran_in)
 static void mock_controls(void)
 {
     static const rl_control_decl ctl[] = {
-        { "a", RL_CONTROL_BUTTON, "key:space,key:l,gamepad:south" },
-        { "b", RL_CONTROL_BUTTON, "key:k,key:escape,gamepad:east" },
-        { "x", RL_CONTROL_BUTTON, "key:i,gamepad:west" },
-        { "y", RL_CONTROL_BUTTON, "key:j,gamepad:north" },
-        { "lstick", RL_CONTROL_BUTTON, "key:w,key:a,key:s,key:d,gamepad:left_stick" },
-        { "rstick", RL_CONTROL_BUTTON, "mouse:look_x,mouse:look_y,gamepad:right_stick" },
-        { "l", RL_CONTROL_BUTTON, "key:q,gamepad:left_shoulder" },
-        { "r", RL_CONTROL_BUTTON, "key:e,gamepad:right_shoulder" },
-        { "zl", RL_CONTROL_BUTTON, "key:z,gamepad:left_trigger" },
-        { "zr", RL_CONTROL_BUTTON, "key:c,gamepad:right_trigger" },
-        { "minus", RL_CONTROL_BUTTON, "key:backspace,gamepad:back" },
-        { "plus", RL_CONTROL_BUTTON, "key:enter,gamepad:start" },
+        { "a", RL_CONTROL_BUTTON, "key:space,key:l,gamepad:south", NULL },
+        { "b", RL_CONTROL_BUTTON, "key:k,key:escape,gamepad:east", NULL },
+        { "x", RL_CONTROL_BUTTON, "key:i,gamepad:west", NULL },
+        { "y", RL_CONTROL_BUTTON, "key:j,gamepad:north", NULL },
+        { "lstick", RL_CONTROL_BUTTON, "key:w,key:a,key:s,key:d,gamepad:left_stick", NULL },
+        { "rstick", RL_CONTROL_BUTTON, "mouse:look_x,mouse:look_y,gamepad:right_stick", NULL },
+        { "l", RL_CONTROL_BUTTON, "key:q,gamepad:left_shoulder", NULL },
+        { "r", RL_CONTROL_BUTTON, "key:e,gamepad:right_shoulder", NULL },
+        { "zl", RL_CONTROL_BUTTON, "key:z,gamepad:left_trigger", NULL },
+        { "zr", RL_CONTROL_BUTTON, "key:c,gamepad:right_trigger", NULL },
+        { "minus", RL_CONTROL_BUTTON, "key:backspace,gamepad:back", NULL },
+        { "plus", RL_CONTROL_BUTTON, "key:enter,gamepad:start", NULL },
     };
     static const rl_port_decl port = { "p1", "pad", 12, ctl };
     g_fresh_port = &port;
@@ -2593,11 +2593,37 @@ static float mid(const float *b, int axis) { return axis ? (b[1] + b[3]) / 2 : (
 
 static bool inside_box(const float *b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; }
 
+TEST(menu_controls_use_declared_labels_and_load_bindings_by_id)
+{
+    char label[] = "Left stick horizontal";
+    rl_control_decl controls[] = {
+        { "left_x", RL_CONTROL_AXIS, "gamepad:left_x", NULL },
+        { "extra_button", RL_CONTROL_BUTTON, NULL, NULL },
+        { "other_button", RL_CONTROL_BUTTON, NULL, "" },
+    };
+    const rl_port_decl port = { "p1", "pad", 3, controls };
+    g_fresh_port = &port;
+    fresh(false, "control_labels");
+    CHECK(rl_settings_save("bind.p1.left_x", "gamepad:right_x"));
+    controls[0].label = label;
+    fresh(false, "control_labels");
+    label[0] = 0;
+    char *args[] = { "test", NULL };
+    CHECK(rl_settings_args(1, args) > 0);
+    CHECK(!strcmp(rl_setting_binding("bind.p1.left_x"), "gamepad:right_x"));
+    controls_page(390, 844, 0.36f, true, NULL);
+    CHECK(find("Left stick horizontal") >= 0);
+    CHECK(find("Left x") < 0);
+    CHECK(find("Extra button") >= 0);
+    CHECK(find("Other button") >= 0);
+    cleanup();
+}
+
 TEST(menu_controls_keeps_long_controller_bindings_inside_phone_rows)
 {
     static const rl_control_decl controls[] = {
-        { "up", RL_CONTROL_BUTTON, "key:up,gamepad:dpad_up,gamepad:left_y+" },
-        { "down", RL_CONTROL_BUTTON, "key:down,gamepad:south" },
+        { "up", RL_CONTROL_BUTTON, "key:up,gamepad:dpad_up,gamepad:left_y+", NULL },
+        { "down", RL_CONTROL_BUTTON, "key:down,gamepad:south", NULL },
     };
     static const rl_port_decl port = { "p1", "pad", 2, controls };
     g_fresh_port = &port;

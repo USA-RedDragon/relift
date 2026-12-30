@@ -244,8 +244,9 @@ fn the_self_description_lists_ports_and_marks_extras() {
 fn c_declarations_carry_ids_kinds_and_defaults() {
     let set = pad();
     let c = declarations_c("rl_test_ports", set.ports());
-    assert!(c.contains("{ \"a\", 0, \"gamepad:east,key:x\" },"));
-    assert!(c.contains("{ \"stick\", 2, NULL },"));
+    assert!(c.contains("{ \"l\", 0, NULL, \"L shoulder\" },"));
+    assert!(c.contains("{ \"a\", 0, \"gamepad:east,key:x\", NULL },"));
+    assert!(c.contains("{ \"stick\", 2, NULL, NULL },"));
     assert!(c.contains("{ \"p1\", \"GBA pad\", 3, rl_test_ports_0 },"));
     assert!(c.contains("rl_test_ports_count = 1;"));
 }

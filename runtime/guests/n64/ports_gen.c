@@ -7,22 +7,22 @@
 #include <relift/ports.h>
 
 static const rl_control_decl rl_n64_ports_0[] = {
-    { "a", 0, "gamepad:south,key:x" },
-    { "b", 0, "gamepad:west,key:z" },
-    { "z", 0, "gamepad:left_trigger,key:c" },
-    { "start", 0, "gamepad:start,key:enter" },
-    { "l", 0, "gamepad:left_shoulder,key:q" },
-    { "r", 0, "gamepad:right_shoulder,key:e" },
-    { "up", 0, "gamepad:dpad_up,key:w" },
-    { "down", 0, "gamepad:dpad_down,key:s" },
-    { "left", 0, "gamepad:dpad_left,key:a" },
-    { "right", 0, "gamepad:dpad_right,key:d" },
-    { "c_up", 0, "gamepad:right_y+,key:i" },
-    { "c_down", 0, "gamepad:right_y-,key:k" },
-    { "c_left", 0, "gamepad:right_x-,key:j" },
-    { "c_right", 0, "gamepad:right_x+,key:l" },
-    { "stick_x", 2, "gamepad:left_x,key:right+,key:left-" },
-    { "stick_y", 2, "gamepad:left_y,key:up+,key:down-" },
+    { "a", 0, "gamepad:south,key:x", "A" },
+    { "b", 0, "gamepad:west,key:z", "B" },
+    { "z", 0, "gamepad:left_trigger,key:c", "Z" },
+    { "start", 0, "gamepad:start,key:enter", "Start" },
+    { "l", 0, "gamepad:left_shoulder,key:q", "L" },
+    { "r", 0, "gamepad:right_shoulder,key:e", "R" },
+    { "up", 0, "gamepad:dpad_up,key:w", "D-pad up" },
+    { "down", 0, "gamepad:dpad_down,key:s", "D-pad down" },
+    { "left", 0, "gamepad:dpad_left,key:a", "D-pad left" },
+    { "right", 0, "gamepad:dpad_right,key:d", "D-pad right" },
+    { "c_up", 0, "gamepad:right_y+,key:i", "C up" },
+    { "c_down", 0, "gamepad:right_y-,key:k", "C down" },
+    { "c_left", 0, "gamepad:right_x-,key:j", "C left" },
+    { "c_right", 0, "gamepad:right_x+,key:l", "C right" },
+    { "stick_x", 2, "gamepad:left_x,key:right+,key:left-", "Stick horizontal" },
+    { "stick_y", 2, "gamepad:left_y,key:up+,key:down-", "Stick vertical" },
 };
 
 const rl_port_decl rl_n64_ports[] = {

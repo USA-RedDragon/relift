@@ -41,6 +41,8 @@ typedef struct rl_control_decl {
     uint8_t kind;
     /** @brief Default binding text, or NULL for none. */
     const char *defaults;
+    /** @brief Display name, or NULL to derive one from the id. */
+    const char *label;
 } rl_control_decl;
 
 /** @brief One declared port. */

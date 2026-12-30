@@ -47,14 +47,14 @@ static const rl_touchpad_guest g_guest = {
 };
 
 static const rl_control_decl g_p1_controls[] = {
-    { "a", 0, "key:x" },  { "b", 0, "key:z" },  { "start", 0, NULL }, { "up", 0, NULL },
-    { "down", 0, NULL },  { "left", 0, NULL },  { "right", 0, NULL }, { "lstick_x", 2, NULL },
-    { "lstick_y", 2, NULL },
+    { "a", 0, "key:x", NULL },  { "b", 0, "key:z", NULL },  { "start", 0, NULL, NULL }, { "up", 0, NULL, NULL },
+    { "down", 0, NULL, NULL },  { "left", 0, NULL, NULL },  { "right", 0, NULL, NULL }, { "lstick_x", 2, NULL, NULL },
+    { "lstick_y", 2, NULL, NULL },
 };
 static const rl_control_decl g_tp_controls[] = {
-    { "a", 0, "touch:a" },          { "b", 0, "touch:b" },          { "start", 0, "touch:start" },
-    { "up", 0, "touch:up" },        { "down", 0, "touch:down" },    { "left", 0, "touch:left" },
-    { "right", 0, "touch:right" },  { "lstick_x", 2, "touch:lstick_x" }, { "lstick_y", 2, "touch:lstick_y" },
+    { "a", 0, "touch:a", NULL },          { "b", 0, "touch:b", NULL },          { "start", 0, "touch:start", NULL },
+    { "up", 0, "touch:up", NULL },        { "down", 0, "touch:down", NULL },    { "left", 0, "touch:left", NULL },
+    { "right", 0, "touch:right", NULL },  { "lstick_x", 2, "touch:lstick_x", NULL }, { "lstick_y", 2, "touch:lstick_y", NULL },
 };
 static const rl_port_decl g_ports[] = {
     { "p1", "pad", 9, g_p1_controls },

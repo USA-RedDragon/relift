@@ -1465,6 +1465,7 @@ bool rl_settings_save_layer_text(const char *key, char *out, size_t size);
 
 /** @brief True when an input script drives this run (relift/ports.h): it holds steps or follows a file. */
 bool rl_ports_script_in_use(void);
+bool rl_ports_control_label(const char *port_id, const char *control_id, char *out, size_t size);
 
 /** @brief Guest memory base used by runtime entries that get only a context. */
 RL_RUNTIME_API uint8_t *rl_mem_base(void);

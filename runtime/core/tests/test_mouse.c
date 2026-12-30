@@ -18,8 +18,8 @@
 #define MS INT64_C(1000000)
 
 static const rl_control_decl look_controls[] = {
-    { "rx", RL_CONTROL_AXIS, "gamepad:right_x,mouse:look_x" },
-    { "ry", RL_CONTROL_AXIS, "gamepad:right_y,mouse:look_y" },
+    { "rx", RL_CONTROL_AXIS, "gamepad:right_x,mouse:look_x", NULL },
+    { "ry", RL_CONTROL_AXIS, "gamepad:right_y,mouse:look_y", NULL },
 };
 static const rl_port_decl look_ports[] = { { "p1", "Test pad", 2, look_controls } };
 
@@ -395,11 +395,11 @@ TEST(input_family_setting_overrides_the_pad_and_the_serial_counts_changes)
 }
 
 static const rl_control_decl prompt_controls[] = {
-    { "a", RL_CONTROL_BUTTON, "key:l,gamepad:east,key:space" },
-    { "b", RL_CONTROL_BUTTON, "mouse:right,gamepad2:south,gamepad:west" },
-    { "stick_x", RL_CONTROL_AXIS, "gamepad:left_x,key:d+,key:a-" },
-    { "left", RL_CONTROL_BUTTON, "gamepad:left_x-" },
-    { "none", RL_CONTROL_BUTTON, NULL },
+    { "a", RL_CONTROL_BUTTON, "key:l,gamepad:east,key:space", NULL },
+    { "b", RL_CONTROL_BUTTON, "mouse:right,gamepad2:south,gamepad:west", NULL },
+    { "stick_x", RL_CONTROL_AXIS, "gamepad:left_x,key:d+,key:a-", NULL },
+    { "left", RL_CONTROL_BUTTON, "gamepad:left_x-", NULL },
+    { "none", RL_CONTROL_BUTTON, NULL, NULL },
 };
 static const rl_port_decl prompt_ports[] = { { "p1", "Test pad", 5, prompt_controls } };
 

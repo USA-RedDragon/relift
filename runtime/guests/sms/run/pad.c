@@ -35,8 +35,8 @@ extern const uint32_t md_ports_count;
 void sms_genesis_slot_declare_controls(void)
 {
     static const rl_control_decl controls[] = {
-        {"pause", RL_CONTROL_BUTTON, "key:p"},
-        {"reset", RL_CONTROL_BUTTON, "key:backspace"},
+        {"pause", RL_CONTROL_BUTTON, "key:p", "Pause"},
+        {"reset", RL_CONTROL_BUTTON, "key:backspace", "Reset"},
     };
     const rl_port_decl panel = {md_ports[0].id, md_ports[0].kind, 2, controls};
     rl_ports_declare(md_ports, md_ports_count);
