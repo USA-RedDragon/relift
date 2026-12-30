@@ -6,6 +6,7 @@ mod compare_alias;
 mod cube;
 mod loop_forms;
 mod mac_clamp;
+mod mask_or;
 mod primitive;
 mod scalar_vectors;
 

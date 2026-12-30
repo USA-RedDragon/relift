@@ -5,6 +5,7 @@ mod depth;
 mod exits;
 mod launch;
 mod loop_forms;
+mod mask_or;
 mod primitive;
 mod unary_sdwa;
 

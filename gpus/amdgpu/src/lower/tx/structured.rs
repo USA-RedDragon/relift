@@ -278,11 +278,12 @@ fn lower_with_slots(
                 return Err(stop("frozen scalar recipe count"));
             }
             let prove = |cohorts, reload| {
-                let proof = if cohorts {
+                let mut proof = if cohorts {
                     coverage::Coverage::cohorts(&graph, wave)?
                 } else {
                     coverage::Coverage::prove(&graph, wave)?
                 };
+                proof.local_mask_or();
                 exports::prove(&graph, options.color_format)?;
                 let slots = frozen::bind(&graph, loads, Some(&proof.control.guarded))?;
                 let binds = images::prove(

@@ -279,6 +279,51 @@ impl<'g> Coverage<'g> {
         })
     }
 
+    /// A branch disables the global mask walk, and exact cohorts have no
+    /// global walk. Restart at each uninterrupted, unguarded vector run.
+    /// With OR as the sole scalar instruction, the only possible origins
+    /// are comparisons and previously proved ORs. Facts still kills SCC
+    /// and both scalar words; images checks both helper histories.
+    pub(super) fn local_mask_or(&mut self) {
+        if self.width.bits != 3
+            || self.graph.shape != crate::cfg::Shape::Acyclic
+            || self.control.masked.contains(&true)
+            || !self.graph.nodes.iter().any(|n| n.inst.name() == "S_OR_B64")
+        {
+            return;
+        }
+        let changing = self
+            .cohorts
+            .as_ref()
+            .is_some_and(|c| c.projected.contains(&true));
+        let mut run = Vec::new();
+        for site in self.helpers.clone().chain([self.helpers.end]) {
+            let i = self.graph.nodes[site].inst;
+            let stable = self
+                .cohorts
+                .as_ref()
+                .is_none_or(|c| !c.projected[site] && (c.whole[site] || !changing));
+            if site != self.helpers.end
+                && stable
+                && !self.control.guarded[site]
+                && self.data[site].is_none()
+                && (i.name().starts_with("V_") && !i.name().starts_with("V_CMPX_")
+                    || matches!(i.name(), "S_OR_B64" | "S_NOP" | "S_WAITCNT"))
+            {
+                run.push(i);
+                continue;
+            }
+            if run.iter().any(|inst| inst.name() == "S_OR_B64") {
+                let steps = super::pixel_mask_flow(&run, true);
+                self.data[site - run.len()..site].copy_from_slice(&steps);
+            }
+            run.clear();
+            if self.reductions[site] {
+                break;
+            }
+        }
+    }
+
     pub(super) fn discards(&self) -> bool {
         self.reduced
     }
