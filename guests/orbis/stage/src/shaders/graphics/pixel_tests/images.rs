@@ -10,6 +10,56 @@ pub(super) const CENTER: [u32; 21] = [
 ];
 
 #[test]
+fn sampled_partial_reload_keeps_split_versions() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut words = [
+        &CENTER[..4],
+        &[
+            0xf408_0500,
+            0xfa00_0030,
+            CENTER[4],
+            0xbe88_0380,
+            0xf408_0200,
+            0xfa00_0040,
+            CENTER[4],
+        ],
+        &[0xbe8c_0314, 0xbe8d_0315, 0xbe8e_0316, 0xbe8f_0317],
+        &CENTER[5..],
+    ]
+    .concat();
+    let catalog = launch(&words).expect("partial reload and moved image words");
+    let mut text = String::new();
+    catalog.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".image_sgpr = UINT32_MAX, .image_ids = &(const uint32_t[8]){ 49u, 50u, 51u, 52u, 45u, 46u, 47u, 48u }"));
+    words[14] = 0xbe8f_036a;
+    assert!(launch(&words).is_err());
+}
+
+#[test]
+fn sampled_replacement_image_snapshot() {
+    let mut words = [
+        &CENTER[..5],
+        &CENTER[6..8],
+        &[0x7e04_0280, 0x7e06_0280],
+        &[0x8f0f_8100, CENTER[0], 0xfa00_0030, CENTER[4]],
+        &CENTER[12..],
+    ]
+    .concat();
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [0x320, 0x320, 2, 0xc0000, 0, 0]);
+    let catalog = launch(&words).expect("sampled replacement image descriptor");
+    let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
+    let snapshot = &catalog.pixel_snapshots[key];
+    assert_eq!(snapshot.samples, [[12, 8]]);
+    assert_eq!(snapshot.word_count(), 20);
+    let mut text = String::new();
+    catalog.emit(&mut text).unwrap();
+    catalog.emit_indirect(&mut text).unwrap();
+    capture(620, spv, &text);
+    words[12] = 0xbf8c_c17f;
+    assert!(launch(&words).is_err());
+}
+
+#[test]
 fn sampled_ternary_clamp_amd() {
     let mut code = [
         &CENTER[..5],

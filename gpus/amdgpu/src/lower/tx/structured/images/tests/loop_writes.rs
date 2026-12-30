@@ -22,6 +22,123 @@ fn linear(users: u32, parts: &[&[u32]]) -> Result<Vec<u32>, String> {
 }
 
 #[test]
+fn sampled_reload_requires_completion_before_overwrite() {
+    let run = |wait| {
+        let loads = [
+            super::FrozenLoad {
+                site: 1,
+                ..LOADS[0]
+            },
+            super::FrozenLoad {
+                site: 2,
+                ..LOADS[1]
+            },
+            super::FrozenLoad {
+                site: 4,
+                offset: 12,
+                ..LOADS[0]
+            },
+        ];
+        let words = [
+            &[0xbe88_0380][..],
+            &PREFIX[..4],
+            &[wait, PREFIX[0], 0xfa00_0030],
+            &PREFIX[4..],
+            &SAMPLE,
+            &TAIL,
+        ]
+        .concat();
+        lower_pixel_images(&words, &options(2), &loads, &[[12, 8]]).map_err(|e| e.to_string())
+    };
+    run(PREFIX[4]).expect("ordered image reload");
+    let error = run(0xbf80_0000).unwrap_err();
+    assert!(error.contains("pending scalar overwrite"), "{error}");
+}
+
+#[test]
+fn sampled_reloaded_image_uses_the_new_slot() {
+    let run = |before: &[u32], reload: &[u32], wait: u32, image: u32, guarded: bool| {
+        let loads = [
+            LOADS[0],
+            LOADS[1],
+            super::FrozenLoad {
+                site: 8 + before.len(),
+                offset: 12,
+                guarded,
+                words: if reload[0] == PREFIX[0] { 8 } else { 4 },
+                ..LOADS[0]
+            },
+        ];
+        let words = [
+            &PREFIX[..],
+            &[0x8f0f_8100],
+            before,
+            reload,
+            &[wait],
+            &SAMPLE,
+            &TAIL,
+        ]
+        .concat();
+        lower_pixel_images(&words, &options(2), &loads, &[[image, 8]]).map_err(|e| e.to_string())
+    };
+    let reload = [PREFIX[0], 0xfa00_0030];
+    run(&[], &reload, PREFIX[4], 12, false).expect("sample uses replacement image");
+    for (result, reason) in [
+        (
+            run(&[], &reload, PREFIX[4], 0, false),
+            "binding order or version",
+        ),
+        (
+            run(&[], &[0xf408_0200, reload[1]], PREFIX[4], 12, false),
+            "scalar write to frozen resource",
+        ),
+        (run(&[], &reload, 0xbf8c_c17f, 12, false), "LGKM completion"),
+    ] {
+        let error = result.unwrap_err();
+        assert!(error.contains(reason), "{error}");
+    }
+    linear(2, &[&[0xbe88_0380], &PREFIX, &SAMPLE, &TAIL]).expect("active scalar before WQM");
+    assert!(run(&[0xbf06_8000, 0xbf85_0002], &reload, PREFIX[4], 12, true).is_err());
+    let loads = [
+        LOADS[0],
+        LOADS[1],
+        super::FrozenLoad {
+            site: 10,
+            offset: 12,
+            ..LOADS[0]
+        },
+    ];
+    let early = [
+        &PREFIX[..],
+        &[0xbe8f_0380],
+        &SAMPLE,
+        &[0xbf8c_0000],
+        &reload,
+        &[PREFIX[4]],
+        &SAMPLE,
+        &TAIL,
+    ]
+    .concat();
+    let error = lower_pixel_images(&early, &options(2), &loads, &[[0, 8], [12, 8]]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("scalar write to frozen resource")
+    );
+    let cycle = [
+        0xbe86_0385,
+        SAMPLE[0],
+        SAMPLE[1],
+        0xbf8c_0000,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffa,
+    ];
+    let error = linear(2, &[&[0xbe88_0380], &PREFIX, &cycle, &TAIL[1..]]).unwrap_err();
+    assert!(error.contains("scalar write to frozen resource"), "{error}");
+}
+
+#[test]
 fn sampled_launch_word_expires_independently_of_m0() {
     let copy = [0xbefc_0308];
     let reference =
