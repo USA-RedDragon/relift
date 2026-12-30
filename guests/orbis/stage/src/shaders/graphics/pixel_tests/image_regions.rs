@@ -80,6 +80,9 @@ fn image_region_mask_skips_are_not_wave_votes() {
     for op in [0xbe940380, 0x7e180280, 0xbefe041e, 0x7c080702] {
         assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880001, op, 0xbefe041c]).is_err());
     }
+    for effect in [0x7e008200, 0x7e003600] {
+        assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf890001, effect, 0xbefe041c]).is_err());
+    }
     for effect in [[0xf4000500, 0xfa000030], [0xf0800f09, 0x00820402]] {
         assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880002, effect[0], effect[1], 0xbefe041c]).is_err());
     }

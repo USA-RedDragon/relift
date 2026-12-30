@@ -43,13 +43,22 @@ fn classify(prefix: &[Inst], branch: &str) -> Condition {
 }
 
 fn local(i: &Inst) -> bool {
-    let name = i.name();
-    name == "S_NOP" || matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL" | "ENC_VOP2" | "ENC_VOP3")
-        && name.starts_with("V_") && !name.starts_with("V_CMP")
-        && !name.starts_with("V_INTERP") && !name.contains("LANE") && !name.contains("REL")
-        && !name.contains("CNDMASK") && !i.encoding().name.contains("DPP")
-        && i.op().operands.iter().filter(|o| o.output)
-            .all(|o| matches!(o.kind, relift_gpu_amdgpu::table::Kind::Vgpr))
+    if i.name() == "S_NOP" {
+        return true;
+    }
+    matches!(
+        i.encoding().name,
+        "ENC_VOP1" | "VOP1_INST_LITERAL" | "ENC_VOP2" | "ENC_VOP3"
+    ) && matches!(
+        i.name(),
+        "V_MOV_B32" | "V_ADD_F32" | "V_SUB_F32" | "V_SUBREV_F32" | "V_MUL_F32"
+            | "V_MIN_F32" | "V_MAX_F32" | "V_MAD_F32" | "V_FMA_F32" | "V_MAC_F32"
+            | "V_FMAC_F32" | "V_RCP_F32" | "V_RSQ_F32" | "V_SQRT_F32" | "V_LOG_F32"
+            | "V_EXP_F32" | "V_FRACT_F32" | "V_CVT_I32_F32" | "V_CVT_U32_F32"
+            | "V_CVT_F32_I32" | "V_CVT_F32_U32" | "V_LSHLREV_B32" | "V_LSHRREV_B32"
+            | "V_ASHRREV_I32" | "V_AND_B32" | "V_OR_B32" | "V_XOR_B32" | "V_ADD_NC_U32"
+            | "V_SUB_NC_U32" | "V_SUBREV_NC_U32" | "V_AND_OR_B32" | "V_LSHL_OR_B32"
+    )
 }
 
 pub(super) fn project(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
