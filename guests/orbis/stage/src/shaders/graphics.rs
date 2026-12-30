@@ -1128,6 +1128,12 @@ impl Catalog {
                     && i.op().opcode == 165
                     && i.name() == "IMAGE_SAMPLE_B")
         });
+        let level_zero = (1..=8).contains(&declared)
+            && (2..=32).contains(&users)
+            && sample.is_none()
+            && program.iter().any(|i| i.name() == "IMAGE_SAMPLE_LZ")
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16")
+            && !program.iter().any(|i| i.name() == "S_WQM_B64");
         let shifted = (1..=8).contains(&declared)
             && users <= 32
             && program.iter().any(|i| i.name() == "S_LSHL_B32")
@@ -1155,20 +1161,27 @@ impl Catalog {
             && !flat
             && !quad_join
             && !discard
-            && sample.is_some()
+            && (sample.is_some() || level_zero)
             && colour == 4
             && mode == 0xc0000
             && wave == 64
             && inputs == 2
             && ctx[&0x1b8] & !(1 << 24) == 0
-            && (shifted
-                || declared == 1 && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8"))
-            && program.iter().any(|i| i.name() == "S_WQM_B64")
+            && (level_zero
+                || (shifted
+                    || declared == 1
+                        && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8"))
+                    && program.iter().any(|i| i.name() == "S_WQM_B64"))
         {
-            let plan = snapshot::prove(&program, users)?;
-            let channels = pixel::buffered::prove(&program, users, declared)?;
+            let mut plan = if level_zero {
+                snapshot::prove_level_zero(&program, users)?
+            } else {
+                snapshot::prove(&program, users)?
+            };
+            let channels =
+                pixel::buffered::prove(&program, users, declared, level_zero, &mut plan.inline)?;
             let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
-            if shifted {
+            if shifted || level_zero {
                 if (0..declared).any(|n| (channels[0] >> (4 * n)) & 15 == 0) {
                     return Err("shifted sampler sparse parameters".into());
                 }
@@ -1192,7 +1205,18 @@ impl Catalog {
             o.dx10_clamp = clamp;
             o.color_format = colour;
             o.combined_sampler = true;
-            let spv = relift_gpu_amdgpu::lower::lower_pixel_snapshot(&program, &o)
+            let body;
+            let instructions = if level_zero {
+                body = program
+                    .iter()
+                    .copied()
+                    .filter(|i| !matches!(i.name(), "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32"))
+                    .collect::<Vec<_>>();
+                &body[..]
+            } else {
+                &program[..]
+            };
+            let spv = relift_gpu_amdgpu::lower::lower_pixel_snapshot(instructions, &o)
                 .map_err(|e| e.to_string())?;
             self.arithmetic_channels.insert(code.clone(), channels);
             let key = Variant {

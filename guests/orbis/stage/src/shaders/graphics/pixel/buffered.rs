@@ -1,6 +1,13 @@
 use super::{Inst, State, Value};
 
-pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], String> {
+pub(crate) fn prove(
+    p: &[Inst],
+    users: u32,
+    declared: u32,
+    level_zero: bool,
+    inline: &mut Vec<[u32; 4]>,
+) -> Result<[u32; 4], String> {
+    let mut constants = [None; 108];
     let mut state = State {
         values: [Value::Undefined; 256],
         primitive: false,
@@ -10,7 +17,7 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
     };
     let mut saved = None;
     let mut whole = false;
-    let mut restored = false;
+    let mut restored = level_zero;
     let mut channels = [0; 4];
     let mut vcc = false;
     let mut pending = 0u128;
@@ -47,6 +54,33 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
             _ if state.exported => return Err("buffered operation after DONE".into()),
             "S_NOP" | "S_INST_PREFETCH" => (),
             "S_MOV_B32" if w == 0xbefc0300 | users && primitive_live => state.primitive = true,
+            "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if level_zero => {
+                let constant = |s| {
+                    super::super::indirect::constant(i, s).ok_or("level-zero sampler immediate")
+                };
+                let (n, value) = match i.name() {
+                    "S_MOVK_I32" => (1, w as i16 as i32 as u32),
+                    "S_BFM_B32" => {
+                        let width = constant(source)? & 31;
+                        (1, ((1u32 << width) - 1) << (constant(w >> 8 & 255)? & 31))
+                    }
+                    _ if source == 255 && z >> 31 != 0 => {
+                        return Err("level-zero sampler literal high bit".into());
+                    }
+                    _ if source == 255 && i.words() == 2 && dst.is_multiple_of(2) => (2, z),
+                    _ => return Err("level-zero sampler pair".into()),
+                };
+                let mask = scalar_range(dst, n)?;
+                if dst + n > 106 {
+                    return Err("level-zero sampler register".into());
+                }
+                state.scalars &= !mask;
+                primitive_live &= mask & (1 << users) == 0;
+                constants[dst as usize] = Some(value);
+                if n == 2 {
+                    constants[dst as usize + 1] = Some(0);
+                }
+            }
             "S_MOV_B64"
                 if w & 0xff80ffff == 0xbe80047e
                     && saved.is_none()
@@ -70,11 +104,13 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
             }
             n if n.starts_with("S_LOAD_DWORD") || n.starts_with("S_BUFFER_LOAD_DWORD") => {
                 let mask = scalar_range(w >> 6 & 127, 1 << ((w >> 18) & 7))?;
+                let first = (w >> 6 & 127) as usize;
+                constants[first..first + mask.count_ones() as usize].fill(None);
                 pending |= mask;
                 state.scalars &= !mask;
                 primitive_live &= mask & (1 << users) == 0;
             }
-            "S_LSHL_B32" if source < 108 && state.scalars & (1 << source) != 0 => {
+            "S_LSHL_B32" if !level_zero && source < 108 && state.scalars & (1 << source) != 0 => {
                 let mask = scalar_range(dst, 1)?;
                 state.scalars |= mask;
                 primitive_live &= mask & (1 << users) == 0;
@@ -90,14 +126,26 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                     state.values[span].fill(Value::Ready);
                 }
             }
-            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if whole => {
+            "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if whole || level_zero => {
                 state.interpolate_params(i, true, (4 * declared) as u8)?;
                 let attr = (w >> 10) & 63;
                 super::super::record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
             }
-            "IMAGE_SAMPLE"
-                if whole && i.words() == 2 && w & !0xf01 == 0xf0800008 && z >> 26 == 0 =>
+            "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ"
+                if i.words() == 2
+                    && z >> 26 == 0
+                    && (whole && w & !0xf01 == 0xf0800008
+                        || level_zero && w & !0xf00 == 0xf09c0008) =>
             {
+                if level_zero {
+                    let start = ((z >> 21 & 31) * 4) as usize;
+                    let Some([Some(a), Some(b), Some(c), Some(d)]) =
+                        constants.get(start..start + 4)
+                    else {
+                        return Err("level-zero sampler provenance".into());
+                    };
+                    inline.push([*a, *b, *c, *d]);
+                }
                 let xy = z & 255;
                 let first = (z >> 8 & 255) as usize;
                 let n = (w >> 8 & 15).count_ones() as usize;
@@ -120,7 +168,9 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
                 let dest = (w >> 17) & 255;
                 if w & 256 != 0 {
                     state.require(source)?;
-                } else if !state.scalar(source, false) && !matches!(source, 240..=248) {
+                } else if level_zero && source == 255
+                    || !state.scalar(source, false) && !matches!(source, 240..=248)
+                {
                     return Err("buffered scalar not ready".into());
                 }
                 state.require((w >> 9) & 255)?;
@@ -146,6 +196,40 @@ pub(crate) fn prove(p: &[Inst], users: u32, declared: u32) -> Result<[u32; 4], S
             }
             "V_CMP_LT_F32" | "V_CMP_LE_F32" if saved == Some(106) || pending & (3 << 106) != 0 => {
                 return Err("buffered compare aliases saved EXEC or pending VCC".into());
+            }
+            "V_EXP_F32" | "V_LOG_F32" | "V_SUBREV_F32" | "V_CVT_PKRTZ_F16_F32" if level_zero => {
+                let (dest, a, b) = match (i.name(), i.encoding().name) {
+                    ("V_EXP_F32" | "V_LOG_F32", "ENC_VOP1") => ((w >> 17) & 255, w & 511, None),
+                    ("V_LOG_F32", "VOP1_VOP_SDWA") if matches!(z >> 8, 0x606 | 0x1606 | 0x2606) => {
+                        ((w >> 17) & 255, 256 + (z & 255), None)
+                    }
+                    ("V_SUBREV_F32", "ENC_VOP2") => {
+                        ((w >> 17) & 255, w & 511, Some(256 + (w >> 9 & 255)))
+                    }
+                    ("V_CVT_PKRTZ_F16_F32", "ENC_VOP3") => (w & 255, z & 511, Some(z >> 9 & 511)),
+                    _ => return Err(format!("level-zero vector {} controls", i.name())),
+                };
+                for src in [Some(a), b].into_iter().flatten() {
+                    if src >= 256 {
+                        state.require(src - 256)?;
+                    } else if src == 255 || !state.scalar(src, false) && !matches!(src, 240..=248) {
+                        return Err("level-zero scalar not ready".into());
+                    }
+                }
+                if state.values[dest as usize] == Value::Pending {
+                    return Err("level-zero pending vector overwrite".into());
+                }
+                state.values[dest as usize] = if i.name() == "V_CVT_PKRTZ_F16_F32" {
+                    Value::Packed
+                } else {
+                    Value::Ready
+                };
+            }
+            "V_RCP_F32" if level_zero && i.encoding().name != "ENC_VOP1" => {
+                return Err("level-zero reciprocal encoding".into());
+            }
+            n if level_zero && (n.starts_with("V_CMP") || n == "V_CNDMASK_B32") => {
+                return Err("level-zero mask dataflow".into());
             }
             n if n.starts_with("V_") => state.vector(i, &mut vcc)?,
             n => return Err(format!("buffered pixel {n}")),

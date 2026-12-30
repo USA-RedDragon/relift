@@ -675,6 +675,7 @@ impl Tx {
             "V_LOG_F32"
                 if i.isa == crate::Isa::Ps5
                     && (self.kat
+                        || self.snapshot_rcp
                         || self.waves.is_some()
                         || self.quad
                         || self.discard
@@ -682,7 +683,7 @@ impl Tx {
                     && self.flush
                     && !self.ieee
                     && (Self::dword_input(i)
-                        || (self.wave64
+                        || ((self.wave64 || self.snapshot_rcp)
                             && i.encoding().name == "VOP1_VOP_SDWA"
                             && matches!(i.raw[1] & 0xffffff00, 0x00260600 | 0x00160600))) =>
             {
@@ -691,6 +692,7 @@ impl Tx {
             "V_EXP_F32"
                 if i.isa == crate::Isa::Ps5
                     && (self.kat
+                        || self.snapshot_rcp
                         || self.waves.is_some()
                         || self.quad
                         || self.discard

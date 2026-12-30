@@ -673,6 +673,15 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     } else if (record) {
         samples = record->samples;
     }
+    if (record && samples) {
+        for (unsigned i = 0; i < record->load_count; i++) {
+            if (samples[i].constant_sampler &&
+                (record->version != 7 || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
+                 ps->user_sgprs < 2 || ps->user_sgprs > 32 || ps->color_format != 4 ||
+                 samples[i].dimension != 1 || samples[i].query_lod || samples[i].depth_compare))
+                issue(pair, "PS constant snapshot sampler launch");
+        }
+    }
     pair->pixel_snapshot_images = record;
     if (!images && (ps->requirements & RL_ORBIS_PS_POSITION_XY)) {
         uint32_t extra = ps->requirements & ~RL_ORBIS_PS_POSITION_XY;

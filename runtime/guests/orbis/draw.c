@@ -2837,8 +2837,11 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     for (unsigned i = 0; i < record->load_count; i++) {
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && samples[i].dimension == 5 && sampler != UINT32_MAX;
+        bool constant = samples[i].constant_sampler;
         if ((!array && samples[i].dimension != 1) || samples[i].allow_skipped ||
-            samples[i].inline_sampler[1] || samples[i].inline_sampler[2] || samples[i].inline_sampler[3])
+            (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
+                          samples[i].query_lod || samples[i].depth_compare)) ||
+            (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] || samples[i].inline_sampler[3])))
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
         const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
         if (!image_words)
@@ -2854,7 +2857,9 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
         if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS snapshot requires a single image level");
-        if (sampler == UINT32_MAX) {
+        if (constant) {
+            memcpy(t + 8, samples[i].inline_sampler, sizeof samples[i].inline_sampler);
+        } else if (sampler == UINT32_MAX) {
             if ((pair->pixel->requirements & RL_ORBIS_PS_DISCARD) &&
                 (((t[1] >> 20) & 511u) != 56u || (t[3] & 0x000FFFFFu) != 0xFACu))
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");

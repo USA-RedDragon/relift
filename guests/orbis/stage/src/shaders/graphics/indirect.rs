@@ -414,7 +414,7 @@ pub(super) fn plane_snapshot(p: &[Inst]) -> Result<Record, String> {
     })
 }
 
-fn constant(i: &Inst, code: u32) -> Option<u32> {
+pub(super) fn constant(i: &Inst, code: u32) -> Option<u32> {
     match code {
         128..=192 => Some(code - 128),
         193..=208 => Some(192u32.wrapping_sub(code)),

@@ -28,6 +28,7 @@ pub(super) struct Load {
 pub(super) struct Plan {
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,
+    pub(super) inline: Vec<[u32; 4]>,
     dimensions: Vec<u32>,
     lod_slots: Vec<bool>,
     depth_slots: Vec<bool>,
@@ -61,6 +62,13 @@ impl Plan {
         }
         for (slot, ([image, sampler], dim)) in self.samples.iter().zip(&self.dimensions).enumerate()
         {
+            if let Some([a, b, d, e]) = self.inline.get(slot) {
+                writeln!(
+                    c,
+                    "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {a}u, {b}u, {d}u, {e}u }}, .constant_sampler = true }},"
+                )?;
+                continue;
+            }
             let usage = if self.depth_slots[slot] {
                 ", .depth_compare = true"
             } else if self.lod_slots[slot] {
@@ -160,12 +168,16 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, false, None)
+    prove_impl(program, users, false, None, false)
+}
+
+pub(super) fn prove_level_zero(program: &[Inst], users: u32) -> Result<Plan, String> {
+    prove_impl(program, users, false, None, true)
 }
 
 pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
     if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
-        return prove_impl(&program[..g.exit], users, true, Some(&g));
+        return prove_impl(&program[..g.exit], users, true, Some(&g), false);
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
@@ -177,7 +189,7 @@ pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<
     {
         return Err("pixel discard branch-dependent snapshot read".into());
     }
-    prove_impl(&program[..end], users, true, None)
+    prove_impl(&program[..end], users, true, None, false)
 }
 
 fn prove_impl(
@@ -185,6 +197,7 @@ fn prove_impl(
     users: u32,
     discard: bool,
     region: Option<&DiscardSnapshotGuard>,
+    level_zero: bool,
 ) -> Result<Plan, String> {
     if users > 32 {
         return Err("pixel snapshot user count".into());
@@ -410,13 +423,16 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || discard
-                && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
+            ) || level_zero && n == "IMAGE_SAMPLE_LZ"
+                || discard
+                    && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
             {
                 let image = state
                     .span((z >> 16 & 31) * 4, 8)
                     .map_err(|e| format!("{e} image"))?;
-                let sampler = if name == "IMAGE_LOAD" {
+                let sampler = if level_zero {
+                    0
+                } else if name == "IMAGE_LOAD" {
                     u32::MAX
                 } else {
                     state
