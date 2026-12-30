@@ -20,10 +20,17 @@ static inline bool rl_orbis_sampled_inputs(uint32_t addr)
     return (addr & 0x77u) && !(addr & ~0x7F77u) && (!(addr & 0x800u) || (addr & 7u));
 }
 
+static inline bool rl_orbis_scalar_material(const rl_orbis_graphics *ps)
+{
+    return ps && ps->pixel_load_count && ps->pixel_loads && !ps->depth_format &&
+           (ps->requirements & (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DISCARD)) == RL_ORBIS_PS_ARITHMETIC &&
+           rl_orbis_sampled_inputs(ps->ps_input_addr);
+}
+
 static inline bool rl_orbis_center_export(const rl_orbis_graphics_pair *pair)
 {
     const rl_orbis_graphics *ps = pair->pixel;
-    if (!ps || !pair->pixel_snapshot_images || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
+    if (!ps || (!pair->pixel_snapshot_images && !rl_orbis_scalar_material(ps)) || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
         !rl_orbis_sampled_inputs(ps->ps_input_addr) || ps->depth_format)
         return false;
     uint32_t mask = ps->shader_mask, format = ps->color_format;

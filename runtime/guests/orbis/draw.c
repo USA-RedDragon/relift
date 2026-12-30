@@ -4797,7 +4797,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool shifted_mrt = mrt && inline_sampler && indirect && pair->pixel_snapshot_images &&
                        (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
                        rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
-    bool center_export = inline_sampler && indirect && rl_orbis_center_export(pair);
+    bool scalar_material = rl_orbis_scalar_material(pair->pixel);
+    bool center_export = (scalar_material || (inline_sampler && indirect)) && rl_orbis_center_export(pair);
+    if (scalar_material && !(req & ~RL_ORBIS_PS_MRT))
+        req |= RL_ORBIS_PS_NO_LIVE_INPUTS;
     bool unlinked_sample = inline_sampler && indirect && pair->pixel_snapshot_images && !(req & ~RL_ORBIS_PS_MRT) &&
                            (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC);
     if (mrt) {

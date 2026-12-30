@@ -2448,6 +2448,20 @@ TEST(orbis_graphics_exact_variants)
         program.indirect = &mixed_image;
         reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
         CHECK(!reason && pair.pixel == catalog && pair.pixel->wave_size == 32);
+        rl_orbis_graphics textured = catalog[0];
+        catalog[0].requirements &= ~(RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE |
+                                     RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT);
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        program.indirect_count = 0;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(!reason && pair.pixel == catalog && !pair.pixel_snapshot_images);
+        catalog[0].pixel_loads = NULL;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        catalog[0].pixel_loads = &load;
+        catalog[0].param_channels[0] = 8;
+        CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        program.indirect_count = 1;
+        catalog[0] = textured;
         catalog[0].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
         reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
         CHECK(!reason && pair.pixel == catalog && (pair.pixel->requirements & RL_ORBIS_PS_QUAD_CONTROL));

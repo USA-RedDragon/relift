@@ -18,6 +18,7 @@ mod sampled_inputs;
 mod sampled_mutations;
 pub(super) mod shifted;
 mod slots;
+mod smallforms;
 mod snapshot_limits;
 mod unlinked;
 

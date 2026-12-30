@@ -87,14 +87,17 @@ impl Catalog {
         if !program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
             return Err(refuse("no SMEM"));
         }
-        if !program.iter().any(|i| {
-            i.name().starts_with("IMAGE_SAMPLE")
-                || i.name().starts_with("IMAGE_GATHER4")
-                || matches!(
-                    i.name(),
-                    "IMAGE_LOAD" | "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO" | "IMAGE_GET_LOD"
-                )
-        }) {
+        let image = program.iter().any(|i| i.encoding().name.contains("MIMG"));
+        if image
+            && !program.iter().any(|i| {
+                i.name().starts_with("IMAGE_SAMPLE")
+                    || i.name().starts_with("IMAGE_GATHER4")
+                    || matches!(
+                        i.name(),
+                        "IMAGE_LOAD" | "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO" | "IMAGE_GET_LOD"
+                    )
+            })
+        {
             return Err(refuse("no ordinary sample"));
         }
         let wqm = if wide { "S_WQM_B64" } else { "S_WQM_B32" };
@@ -291,7 +294,9 @@ impl Catalog {
         } else {
             256 | (declared << 19) | params
         };
-        let requirements = (1 << 31) | (1 << 30) | link | 8192 | 1024 | 16 | 2;
+        let scalar = plan.samples.is_empty();
+        let resources = if scalar { 0 } else { (1 << 31) | 1024 | 16 | 2 };
+        let requirements = resources | (1 << 30) | link | 8192;
         let requirements = requirements | if colour > 15 { 512 } else { 0 };
         let quad = program.iter().any(|i| i.encoding().name.contains("DPP"))
             || relift_gpu_amdgpu::lower::pixel_mask_flow(&program, wide)
@@ -316,6 +321,9 @@ impl Catalog {
         )
         .map_err(|e| format!("{reason}; image: {e}"))?;
         plan.retain_slots(&slots);
+        if scalar && discard {
+            return Err(refuse("scalar material discard"));
+        }
         if terminal && !discard {
             return Err(refuse("coverage exit without live reduction"));
         }

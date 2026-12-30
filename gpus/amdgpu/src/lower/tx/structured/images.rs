@@ -89,7 +89,9 @@ pub(super) fn prove(
     if images.len() > crate::lower::MAX_STRUCTURED_SITES {
         return Err(stop("structured snapshot site limit"));
     }
-    if images.is_empty() {
+    if images.is_empty()
+        && (loads.is_empty() || graph.nodes.iter().any(|n| n.inst.encoding().name.contains("MIMG")))
+    {
         return Err(stop("image schedule or binding count"));
     }
     if graph
