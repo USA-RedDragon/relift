@@ -80,7 +80,7 @@ fn sampled_dpp_reuses_position_and_refuses_narrow_exec() {
     let mut code = CENTER.to_vec();
     let op = [0x7e08_02fa, 0xff00_b104];
     code.splice(15..15, op);
-    let c = catalog_inputs(&code, 4, [2, 0x302, 0x302, 0xc0000, 0, 1]).unwrap();
+    let c = catalog_inputs(&code, 4, [0x302, 0x302, 2, 0xc0000, 0, 1]).unwrap();
     let (key, (_, spv)) = c.entries.first_key_value().unwrap();
     assert_ne!(key.requirements & 2048, 0);
     assert_eq!(spv.windows(4).filter(|w| w[0] == 0x40047 && w[2..] == [11, 15]).count(), 1);
