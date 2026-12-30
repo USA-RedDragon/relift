@@ -132,6 +132,18 @@ impl Region<'_> {
                 {
                     latch = Some(n)
                 }
+                Flow::Branch { taken, fallthrough }
+                    if exit.is_some()
+                        && matches!(node.inst.name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
+                        && taken > n
+                        && self.inside(taken)
+                        && fallthrough == n + 1
+                        && self.inside(fallthrough) => {}
+                Flow::Jump(to)
+                    if exit.is_some()
+                        && node.inst.name() == "S_BRANCH"
+                        && to > n
+                        && self.inside(to) => {}
                 _ => return Err(shape),
             }
         }
@@ -163,6 +175,12 @@ impl Region<'_> {
                     || induction::step(i) != Some((counter, 1))
                 {
                     return Err("unit step unproved");
+                }
+                if self.nodes[exit + 1..n]
+                    .iter()
+                    .any(|node| node.flow.successors().any(|to| to > n))
+                {
+                    return Err("forward branch bypasses unit step");
                 }
                 stepped = true;
             }

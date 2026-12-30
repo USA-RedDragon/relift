@@ -90,3 +90,45 @@ fn ngg_loaded_loops_reject_unproved_progress() {
         assert!(analyze(&graph(&code)).is_err(), "{index} {replacement:x}");
     }
 }
+
+fn diamond() -> Vec<u32> {
+    let mut code = CODE[..13].to_vec();
+    code.extend([
+        0xbf84000a, 0xbf0a0108, 0xbf840003, 0xbf0a0208, 0xbf850003, 0xbf820003, 0xbe890380,
+        0xbf800000, 0xbf800000, 0x81088108, 0xbf82fff4, 0xbf810000,
+    ]);
+    code
+}
+
+#[test]
+fn ngg_loaded_loops_charge_both_arms_of_forward_branches() {
+    let mut code = diamond();
+    for _ in 0..2 {
+        let plan = analyze(&graph(&code)).unwrap();
+        assert_eq!(plan.loops().len(), 2);
+        assert_eq!(plan.loops()[&10].body_nodes, 12);
+        let slots = [(0, [5; 16])].into();
+        assert_eq!(plan.work(1, 77, &slots), Ok(77));
+        assert!(plan.work(1, 76, &slots).is_err());
+        code[14..=22].rotate_right(1);
+    }
+}
+
+#[test]
+fn ngg_loaded_loops_reject_bypasses_and_clobbers() {
+    for (index, replacement) in [
+        (15, 0xbf840007),
+        (17, 0xbf850005),
+        (18, 0xbf820004),
+        (15, 0xbf840008),
+        (15, 0xbf84fffc),
+        (19, 0xbe900380),
+        (19, 0xbe880380),
+        (19, 0x81088108),
+        (12, 0xbf850001),
+    ] {
+        let mut code = diamond();
+        code[index] = replacement;
+        assert!(analyze(&graph(&code)).is_err(), "{index} {replacement:x}");
+    }
+}
