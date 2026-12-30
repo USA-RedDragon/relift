@@ -780,7 +780,17 @@ TEST(pm4_gfx10_anisotropy_sampler_request)
     rl_orbis_pm4_free(p);
 }
 
-static unsigned dcc_writes, dcc_pages;
+static unsigned dcc_writes, dcc_pages, dcc_events;
+
+static bool dcc_interrupt(void *user, const rl_orbis_pm4 *p, uint64_t addr, uint64_t value)
+{
+    (void)user;
+    (void)p;
+    const uint8_t *keys = (const uint8_t *)(g_mem + 32768);
+    return addr == BASE + 2048 && value == 0x11223344 && g_mem[512] == value &&
+           keys[0] == 255 && keys[1] == 255 && keys[256] == 255 && keys[257] == 255 &&
+           ++dcc_events == dcc_writes;
+}
 
 static bool dcc_read(uint64_t addr, void *dst, size_t n)
 {
@@ -842,6 +852,8 @@ static void rectangle_blend(bool dcc)
     uint32_t *meta = g_mem + 32768;
     if (dcc) {
         p->write = dcc_write;
+        p->cb.interrupt = dcc_interrupt;
+        dcc_events = 0;
         CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA325, (uint32_t[]){ (BASE + 131072) >> 8 }, 1));
         CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA3A8, (uint32_t[]){ 0 }, 1));
         CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA31E, (uint32_t[]){ 0x180028 }, 1));
@@ -852,11 +864,22 @@ static void rectangle_blend(bool dcc)
     const uint32_t blends[] = { 0x65010501, 0x65010504, 0x20010001 };
     const uint32_t results[] = { 0x806020FF, 0x8040209F, 0x804000FF };
     const uint32_t cleared[] = { 0x804000FF, 0x80200080, 0x804000FF };
-    for (unsigned pass = 0; pass < (dcc ? 6u : 3u); pass++) {
-        unsigned i = pass % 3;
-        bool clear = pass >= 3;
-        if (clear)
-            memset(meta, 0, 4096);
+    const uint32_t completion[] = {
+        hdr(0x46, 1), 0x2e,
+        hdr(0x49, 7), 0x514, 0x22000000, BASE + 2048, 0, 0x11223344, 0, 0,
+    };
+    const size_t length = sizeof words / 4 + (dcc ? sizeof completion / 4 : 0);
+    for (unsigned pass = 0; pass < (dcc ? 8u : 3u); pass++) {
+        bool mixed = dcc && pass < 2;
+        unsigned i = mixed ? 2 : (dcc ? pass - 2 : pass) % 3;
+        bool clear = pass >= 5;
+        uint8_t *keys = (uint8_t *)meta;
+        uint8_t padding = mixed ? 0x37 : clear ? 0 : 255;
+        if (dcc) {
+            memset(meta, padding, 4096);
+            memcpy(g_mem + sizeof words / 4, completion, sizeof completion);
+            g_mem[512] = 0;
+        }
         memcpy(g_mem, words, sizeof words);
         g_mem[sizeof words / 4 - 4] = blends[i];
         if (dcc)
@@ -864,7 +887,16 @@ static void rectangle_blend(bool dcc)
         uint32_t *tile = g_mem + 16384;
         for (unsigned j = 0; j < 16384; j++)
             tile[j] = 0x0040403F;
-        if (!rl_orbis_pm4_run(p, BASE, sizeof words / 4)) {
+        if (mixed) {
+            keys[0] = pass ? 0x40 : 0;
+            keys[257] = pass ? 0x80 : 0xc0;
+            keys[256] = 0xff;
+            keys[1] = 0x10;
+            uint64_t origin;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, 8, 8, 0, &origin));
+            tile[origin / 4] = 0x12345678;
+        }
+        if (!rl_orbis_pm4_run(p, BASE, length)) {
             if (strstr(p->error, "rectangle requires geometryShader and stage stores")) {
                 t_skip("rectangle requires geometryShader and stage stores");
                 rl_orbis_pm4_free(p);
@@ -881,19 +913,28 @@ static void rectangle_blend(bool dcc)
                 uint32_t expected = hit ? results[i] : 0x0040403Fu;
                 if (clear && x < 16 && y < 16)
                     expected = hit ? cleared[i] : 0;
+                if (mixed && !hit && x < 16 && y < 16) {
+                    const uint32_t colors[] = { pass ? 0xff000000 : 0, pass ? 0x00ffffff : UINT32_MAX, 0x0040403F, 0x12345678 };
+                    expected = colors[(y / 8) * 2 + x / 8];
+                }
                 CHECK_EQ(tile[offset / 4], expected);
             }
         if (dcc) {
             CHECK_EQ(dcc_writes, pass + 1);
-            for (unsigned j = 0; j < 1024; j++)
-                CHECK_EQ(meta[j], UINT32_MAX);
+            CHECK_EQ(dcc_events, pass + 1);
+            for (unsigned j = 0; j < 4096; j++)
+                CHECK_EQ(keys[j], (j & ~257u) ? padding : 255);
             CHECK_EQ(meta[1024], 0x13572468);
-            meta[1023] = i ? 0xFFFFFFC0 : 0;
-            CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
-            CHECK(strstr(p->error, "DCC metadata not expanded"));
+            g_mem[512] = 0;
+            keys[257] = i ? 0x37 : 0x20;
+            uint32_t saved = tile[0];
+            CHECK(!rl_orbis_pm4_run(p, BASE, length));
+            CHECK(strstr(p->error, i ? "unsupported target DCC compressed" : "unsupported target DCC register clear"));
             CHECK_EQ(dcc_writes, pass + 1);
-            CHECK_EQ(meta[1023], i ? 0xFFFFFFC0 : 0);
-            meta[1023] = UINT32_MAX;
+            CHECK_EQ(dcc_events, pass + 1);
+            CHECK_EQ(keys[257], i ? 0x37 : 0x20);
+            CHECK_EQ(tile[0], saved);
+            CHECK_EQ(g_mem[512], 0);
         }
         fprintf(stderr, "rectangle clamp: %s %#x dcc=%u 64 hits, tile padding preserved\n", rl_vkdev()->name, blends[i], dcc);
     }
@@ -908,7 +949,7 @@ static void rectangle_blend(bool dcc)
         CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
         CHECK(strstr(p->error, "DCC metadata unreadable"));
         CHECK_EQ(dcc_pages, 40);
-        CHECK_EQ(dcc_writes, 6);
+        CHECK_EQ(dcc_writes, 8);
     }
     rl_orbis_pm4_free(p);
 }

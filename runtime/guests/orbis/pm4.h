@@ -303,7 +303,6 @@ extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
 void rl_orbis_agc_initial_context(rl_orbis_pm4 *p);
 
 /** @brief Project a statically proven VS route onto a single Vulkan draw. */
-bool rl_orbis_gfx10_dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t base, uint32_t bytes, bool *clear);
 bool rl_orbis_gfx10_route(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d, unsigned layer, unsigned vp);
 
 /** @brief A command processor for profile, with its register file zeroed; NULL when out of memory. */

@@ -730,27 +730,6 @@ static void equation(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned slo
         rl_orbis_pm4_fail(p, k, "unsupported CB_BLEND%u_CONTROL.%s_COMB_FCN %u", slot, channel, out->operation);
 }
 
-/** @brief Mesa 8e87a503e ac_descriptors.h:22–34 and radv_meta_clear.c:1207–1217:
- * a uniform zero key is transparent black, FF is expanded. No per-block decoding. */
-bool rl_orbis_gfx10_dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t base, uint32_t bytes, bool *clear)
-{
-    if (!base || !bytes || ((base | bytes) & 4095) || base > (UINT64_C(1) << 48) - bytes)
-        return rl_orbis_pm4_fail(p, k, "invalid DCC metadata span");
-    uint8_t block[4096], key = 0;
-    for (uint32_t off = 0; off < bytes; off += sizeof block) {
-        if (!p->read(base + off, block, sizeof block))
-            return rl_orbis_pm4_fail(p, k, "DCC metadata unreadable");
-        if (!off)
-            key = block[0];
-        for (unsigned i = 0; i < sizeof block; i++)
-            if ((key && key != 255) || block[i] != key)
-                return rl_orbis_pm4_fail(p, k, "DCC metadata not expanded or uniform zero clear");
-    }
-    *clear = key == 0;
-    return true;
-}
-
-
 static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_orbis_color *c)
 {
     uint32_t base = 0xA318 + 15 * i, info = rl_orbis_pm4_reg(p, base + 4);

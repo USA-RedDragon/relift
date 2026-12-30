@@ -76,7 +76,6 @@ typedef struct draw_job {
     struct { VkExtent3D extent; uint32_t layers, levels; size_t offset; VkImageAspectFlags aspect; } sampled[RL_ORBIS_SNAPSHOT_IMAGES];
     uint32_t sampler_count;
     size_t depth_offset, stencil_offset;
-    bool clear_dcc;
     VkImageAspectFlags depth_aspects;
     uint8_t *texels;
     size_t texture_bytes;
@@ -96,6 +95,7 @@ typedef struct draw_job {
     const rlvk_buf *rsq;
     rlvk_handle sets[2], descriptors, bindings[2];
     uint8_t *before, *after;
+    uint8_t dcc[];
 } draw_job;
 
 static bool writable_stages, block_compression, perspective, independent_blend, depth_bounds, depth_clamp;
@@ -1291,6 +1291,9 @@ static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
     return true;
 }
 
+static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_attachment *a,
+                        uint64_t address, uint8_t *target, uint8_t *pixels);
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -1358,8 +1361,8 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         for (size_t i = 0; i < (size_t)a->width * a->height; i++)
             rgba[4 * i + 3] = j->before[i];
     }
-    if (j->clear_dcc)
-        memset(j->staging.map, 0, j->depth_offset);
+    if (d->color[0].dcc_bytes && !resolve_dcc(p, k, &d->color[0].image, 0, j->dcc, j->staging.map))
+        return false;
     if (!j->staging.coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = j->staging.memory, .size = UINT64_MAX };
         if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range)))
@@ -2070,8 +2073,6 @@ static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32
     return *offset % 4 == 0;
 }
 
-/** @brief Mesa d31140da ac_descriptors.c:687–689,758–774 packs the metadata
- * base with its pipe XOR. The rounded R_X key span must be entirely expanded. */
 /** @brief Mesa d31140da gfx10SwizzlePattern.h pattern 25, 16 pipes,
  * 32 bpp pipe-aligned R_X. Slice zero, byte offset in a 512x512 tile. */
 static unsigned sampled_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
@@ -2084,22 +2085,26 @@ static unsigned sampled_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
 
 /** @brief Mesa ac_descriptors.h and radv_meta_clear.c: GFX10 fast clears
  * with alpha on MSB. radv_meta_nir.c stores SINGLE at the block origin. */
-static bool resolve_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_texture *texture,
-                                uint8_t *pixels)
+static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_attachment *a,
+                        uint64_t address, uint8_t *target, uint8_t *pixels)
 {
-    const rl_orbis_attachment *a = &texture->image;
-    uint64_t address = texture->dcc_base;
     uint32_t counts[256] = {0};
-    uint8_t keys[4096];
+    uint8_t sampled[4096];
     bool unsupported = false;
     for (unsigned top = 0; top < a->height; top += 512) {
         for (unsigned left = 0; left < a->width; left += 512) {
-            if (!p->read(address, keys, sizeof keys))
+            uint8_t *keys = target ? target : sampled;
+            if (target)
+                target += sizeof sampled;
+            else if (!p->read(address, sampled, sizeof sampled))
                 return rl_orbis_pm4_fail(p, k, "sampled DCC metadata unreadable");
-            address += sizeof keys;
+            address += sizeof sampled;
             for (unsigned y = top; y < top + 512 && y < a->height; y += 8) {
                 for (unsigned x = left; x < left + 512 && x < a->width; x += 8) {
-                    unsigned key = keys[sampled_key_offset(x, y, a->pipe_bank_xor)];
+                    unsigned offset = sampled_key_offset(x, y, a->pipe_bank_xor);
+                    unsigned key = keys[offset];
+                    if (target)
+                        keys[offset] = 0xff;
                     counts[key]++;
                     if (key == 0xff)
                         continue;
@@ -2124,8 +2129,8 @@ static bool resolve_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
     if (unsupported) {
         for (unsigned key = 0; key < 256; key++)
             if (counts[key] && key != 0xff && key != 0x10 && (key & 63))
-                rl_orbis_pm4_fail(p, k, "unsupported sampled DCC %s key=0x%02x blocks=%u",
-                                  key == 0x20 ? "register clear" : "compressed", key, counts[key]);
+                rl_orbis_pm4_fail(p, k, "unsupported %s DCC %s key=0x%02x blocks=%u",
+                                  target ? "target" : "sampled", key == 0x20 ? "register clear" : "compressed", key, counts[key]);
         for (unsigned key = 0; key < 256; key++)
             if (counts[key] && (key == 0xff || key == 0x10 || !(key & 63)))
                 rl_orbis_pm4_fail(p, k, "key=0x%02x blocks=%u", key, counts[key]);
@@ -3575,21 +3580,34 @@ bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p
 }
 
 static bool dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                      const rl_orbis_draw_programs *programs, bool *clear)
+                      const rl_orbis_draw_programs *programs, unsigned textures, uint8_t *keys)
 {
     const rl_orbis_color *c = &d->color[0];
     rl_orbis_attachment meta = { .address = c->dcc_base, .pitch = c->dcc_bytes, .storage_rows = 1 };
-    if (overlaps(&meta, &c->image) || overlaps_depth(&meta, &d->depth) ||
-        (programs->texture && overlaps(&meta, &programs->texture->image)))
+    if (!c->dcc_base || (c->dcc_base & 4095) || c->dcc_base > (UINT64_C(1) << 48) - c->dcc_bytes)
+        return rl_orbis_pm4_fail(p, k, "invalid DCC metadata span");
+    if (overlaps(&meta, &c->image) || overlaps_depth(&meta, &d->depth))
         return rl_orbis_pm4_fail(p, k, "DCC metadata overlaps attachment or texture");
-    return rl_orbis_gfx10_dcc_state(p, k, c->dcc_base, c->dcc_bytes, clear);
+    for (unsigned i = 0; i < textures; i++) {
+        const rl_orbis_texture *sample = &programs->texture[i];
+        if (sample->mip_levels > RL_ORBIS_MAX_MIPS)
+            return rl_orbis_pm4_fail(p, k, "invalid DCC texture mip count");
+        if (overlaps(&meta, &sample->image))
+            return rl_orbis_pm4_fail(p, k, "DCC metadata overlaps attachment or texture");
+        for (unsigned level = 1; level < sample->mip_levels; level++)
+            if (overlaps(&meta, &sample->extra_mips[level - 1]))
+                return rl_orbis_pm4_fail(p, k, "DCC metadata overlaps texture mip");
+    }
+    for (uint32_t off = 0; off < c->dcc_bytes; off += 4096)
+        if (!p->read(c->dcc_base + off, keys + off, 4096))
+            return rl_orbis_pm4_fail(p, k, "DCC metadata unreadable");
+    return true;
 }
-static bool dcc_publish(rl_orbis_pm4 *p, const rl_orbis_color *c)
+
+static bool dcc_publish(rl_orbis_pm4 *p, const rl_orbis_color *c, const uint8_t *keys)
 {
-    uint8_t block[4096];
-    memset(block, 255, sizeof block);
-    for (uint32_t off = 0; off < c->dcc_bytes; off += sizeof block)
-        if (!p->write(c->dcc_base + off, block, sizeof block))
+    for (uint32_t off = 0; off < c->dcc_bytes; off += 4096)
+        if (!p->write(c->dcc_base + off, keys + off, 4096))
             return false;
     return true;
 }
@@ -3825,16 +3843,20 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     }
     if (total > SIZE_MAX)
         return rl_orbis_pm4_fail(p, k, "attachment staging exceeds host address space");
-    bool clear = false;
-    if (d->color[0].dcc_bytes && !dcc_state(p, k, d, pair, &clear))
-        return false;
-    draw_job *j = calloc(1, sizeof *j);
+    uint32_t metadata = d->color[0].dcc_bytes;
+    if (metadata && (colors != 1 || a->bytes_per_pixel != 4 || a->mode != RL_ORBIS_64KB_R_X ||
+                     metadata != rl_orbis_gfx10_dcc_bytes(a->width, a->height)))
+        return rl_orbis_pm4_fail(p, k, "invalid target DCC layout");
+    draw_job *j = calloc(1, sizeof *j + metadata);
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
+    if (metadata && !dcc_state(p, k, d, pair, textures, j->dcc)) {
+        free(j);
+        return false;
+    }
     j->v = v;
     j->waves = waves;
     j->rsq = rsq;
-    j->clear_dcc = clear;
     j->sampler_count = textures && pair->texture[0].combined ? textures : 0;
     for (unsigned slot = 0; slot < textures; slot++) {
         const rl_orbis_texture *sample = &pair->texture[slot];
@@ -3880,7 +3902,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                         sample_stop = "guest 4KB_S texture read failed";
                 } else if (!transfer(p, &source, bytes + offset, NULL, sample->tail_x, sample->tail_y)) {
                     sample_stop = "guest texture read failed";
-                } else if (sample->dcc_base && !resolve_sampled_dcc(p, k, sample, bytes + offset)) {
+                } else if (sample->dcc_base && !resolve_dcc(p, k, tex, sample->dcc_base, NULL, bytes + offset)) {
                     free(j->texels);
                     free(j);
                     return false;
@@ -3961,7 +3983,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     ok = transfer(p, &d->color[i].image, j->before + j->offsets[i], j->after + j->offsets[i], 0, 0);
                 if (ok && d->color[0].dcc_bytes) {
                     reason = "DCC metadata write failed";
-                    ok = dcc_publish(p, &d->color[0]);
+                    ok = dcc_publish(p, &d->color[0], j->dcc);
                 }
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
