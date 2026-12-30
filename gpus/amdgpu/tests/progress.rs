@@ -836,3 +836,24 @@ fn wave64_nonempty_exec_does_not_prove_a_nonempty_removed_group() {
         Err("loop progress unproved")
     );
 }
+
+#[test]
+fn cmpk_lg_reads_the_rank_but_replaces_scc() {
+    let code = [
+        0xbe880380, 0x80088208, 0xb5081234, 0xbf0a8508, 0xbf800000, 0xbf85fffb, 0xbf810000,
+    ];
+    let g = graph(&code);
+    assert_eq!(g.nodes[2].inst.name(), "S_CMPK_LG_U32");
+    assert_eq!(g.nodes[2].inst.field("SDST"), Some(8));
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        assert_eq!(
+            prove(&g, wave).expect("read-only rank")[&1],
+            Bound::Constant(3)
+        );
+        for (at, replacement) in [(2, 0xbe880380), (4, 0xb5101234)] {
+            let mut bad = code;
+            bad[at] = replacement;
+            assert_eq!(prove(&graph(&bad), wave), Err("loop progress unproved"));
+        }
+    }
+}

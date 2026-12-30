@@ -451,7 +451,9 @@ pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
             _ => unknown,
         };
     }
-    if i.name().starts_with("S_CMP_") {
+    if i.name().starts_with("S_CMP_")
+        || (i.isa == Isa::Ps5 && i.name() == "S_CMPK_LG_U32" && i.encoding().name == "ENC_SOPK")
+    {
         return (0, true);
     }
     if i.encoding().name == "ENC_VINTRP" || i.name() == "S_CLAUSE" {
