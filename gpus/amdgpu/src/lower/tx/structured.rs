@@ -10,6 +10,7 @@ mod exports;
 mod predicates;
 mod facts;
 mod frozen;
+mod image_forms;
 mod images;
 #[cfg(test)]
 mod predicate_tests;
@@ -320,8 +321,9 @@ impl Schedule<'_> {
                                         continue;
                                     }
                                     "S_MOV_B64" | "S_WQM_B64" | "S_MOV_B32" => continue,
-                                    "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" => {
-                                        t.sample_single_level(&node.inst)?;
+                                    name if image_forms::sampled(name) => {
+                                        let previous = n.checked_sub(1).map(|k| &self.graph.nodes[k].inst);
+                                        image_forms::emit(t, &node.inst, previous)?;
                                         continue;
                                     }
                                     "EXP" => proof.guard_export(t, n)?,

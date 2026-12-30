@@ -43,6 +43,7 @@ pub(super) struct Plan {
     word3: Vec<Option<u32>>,
     lod_slots: Vec<bool>,
     depth_slots: Vec<bool>,
+    clamp_slots: Vec<bool>,
     guarded_slots: Vec<bool>,
     pub(super) flat_params: u32,
 }
@@ -88,6 +89,7 @@ impl Plan {
             } else {
                 ""
             };
+            let clamp = if self.clamp_slots[slot] { ", .lod_clamp = true" } else { "" };
             let skipped = if self.guarded_slots[slot] {
                 ", .allow_skipped = 1"
             } else {
@@ -102,7 +104,7 @@ impl Plan {
             }
             writeln!(
                 c,
-                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage}{skipped} }},"
+                "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage}{clamp}{skipped} }},"
             )?;
         }
         writeln!(c, "    }} }},")
@@ -690,7 +692,7 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || images && n == "IMAGE_SAMPLE_B"
+            ) || images && n.starts_with("IMAGE_SAMPLE")
                 || level_zero && n == "IMAGE_SAMPLE_LZ"
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
@@ -763,7 +765,12 @@ fn prove_impl(
                     return Err("pixel snapshot sample control".into());
                 }
                 plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");
-                let depth = discard && name == "IMAGE_SAMPLE_C_LZ";
+                if images && word3.is_some() {
+                    return Err("pixel snapshot image requires frozen sampler".into());
+                }
+                plan.clamp_slots.push(images && name.split('_').any(|part| part == "CL"));
+                let depth = discard && name == "IMAGE_SAMPLE_C_LZ"
+                    || images && name.split('_').any(|part| part == "C");
                 plan.depth_slots.push(depth);
                 plan.word3.push(word3);
                 plan.samples.push([image - 33, sampler]);

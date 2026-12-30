@@ -1,6 +1,6 @@
 use super::coverage::{Coverage, Ready};
 use super::{Body, FrozenLoad, Graph, Plan, Res, Step, Tail, stop};
-use crate::{Inst, ps5};
+use crate::Inst;
 
 #[cfg(test)]
 mod tests;
@@ -19,19 +19,7 @@ fn slot(loads: &[FrozenLoad], site: usize, base: u32, width: u32) -> Res<u32> {
 }
 
 pub(super) fn coordinates(i: &Inst) -> Res<Vec<u32>> {
-    let [w, z, ..] = i.raw;
-    let count = match (i.name(), i.op().opcode) {
-        ("IMAGE_SAMPLE", 32) if w & !0xf00 == 0xf080_0008 => 2,
-        ("IMAGE_SAMPLE", 160) if ps5::sample_160(&i.raw) => 2,
-        ("IMAGE_SAMPLE_B", 165) if ps5::sample_165(&i.raw) => 3,
-        _ => return Err(stop("implicit image encoding or modifiers")),
-    };
-    if i.field("DIM") != Some(1) || z >> 26 != 0 || w & 0xf00 == 0 {
-        return Err(stop("implicit image requires normalized 2D FP32"));
-    }
-    let base = z & 255;
-    let xy = [base, i.field("VADDRA").unwrap_or(base + 1), i.field("VADDRB").unwrap_or(base + 2)];
-    Ok(xy[..count].to_vec())
+    Ok(super::image_forms::decode(i)?.regs)
 }
 
 pub(super) fn arithmetic(i: &Inst) -> Option<(u32, Vec<u32>)> {
@@ -114,7 +102,7 @@ pub(super) fn prove(
             "S_WQM_B64" | "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => (),
             "EXP" => coverage.commit(site)?,
-            "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" => {
+            n if super::image_forms::sampled(n) => {
                 let source = [
                     slot(loads, site, (z >> 16 & 31) * 4, 8)?,
                     slot(loads, site, (z >> 21 & 31) * 4, 4)?,
@@ -126,7 +114,7 @@ pub(super) fn prove(
                 let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;
                 let result = coverage.sample(site, &coords)?;
                 let dst = (z >> 8 & 255) as usize;
-                let count = (w & 0xf00).count_ones() as usize;
+                let count = super::image_forms::result_words(i) as usize;
                 if graph.nodes.get(site + 1).is_none_or(|n| {
                     n.inst.name() != "S_WAITCNT" || n.inst.raw[0] & 0xc00f != 0
                 }) {

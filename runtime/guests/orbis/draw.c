@@ -3542,12 +3542,17 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     for (unsigned i = 0; i < record->load_count; i++) {
         bool literal = samples[i].literal_word3;
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
-        bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && samples[i].dimension == 5 && sampler != UINT32_MAX;
+        bool discard = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) != 0;
+        bool center = !discard && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
+                      pair->pixel->ps_input_addr == 2 && !samples[i].constant_sampler && !literal &&
+                      !samples[i].allow_skipped && sampler != UINT32_MAX;
+        bool array = (discard || center) && samples[i].dimension == 5 && sampler != UINT32_MAX;
+        bool volume = center && samples[i].dimension == 2;
         bool constant = samples[i].constant_sampler;
         bool layered = (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) && pair->pixel->ps_input_addr == 0x302 &&
                        pair->pixel->color_format == 4;
         bool fetch = layered && i == 0 && samples[i].dimension == 5 && sampler == UINT32_MAX;
-        if ((!array && !fetch && samples[i].dimension != 1) ||
+        if ((!array && !fetch && !volume && samples[i].dimension != 1) || (samples[i].lod_clamp && !center) ||
             (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
                           samples[i].query_lod || samples[i].depth_compare)) ||
             (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] ||
@@ -3556,7 +3561,7 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
         bool query = samples[i].query_lod;
         bool compare = samples[i].depth_compare;
-        if (compare && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || query || array || sampler == UINT32_MAX))
+        if (compare && ((!discard && !center) || query || array || volume || sampler == UINT32_MAX))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_SAMPLE_C_LZ metadata");
         texture[i].depth_compare = compare;
         if (query && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || array || sampler == UINT32_MAX))
@@ -3606,10 +3611,13 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
                 return rl_orbis_pm4_fail(p, k, "PS snapshot sampler source");
             memcpy(t + 8, sampler_words, 4 * sizeof(*t));
         }
+        if (center && (t[8] & (1u << 15)))
+            return rl_orbis_pm4_fail(p, k, "PS center snapshot requires normalized sampler coordinates");
         if (query && ((t[3] & 0xF000u) || (t[8] & (1u << 15)) || ((t[10] >> 26) & 3u) != 2u))
             return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
         texture[i].combined = true;
         texture[i].array = array;
+        texture[i].volume = volume;
         if (layered && ((t[1] >> 20) & 511u) == 77) {
             if (!layered_color(p, k, d, t, &texture[i]))
                 return false;
@@ -3632,6 +3640,8 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
             return false;
         if (texture[i].anisotropy > 1)
             return rl_orbis_pm4_fail(p, k, "PS snapshot anisotropic sampler is unsupported");
+        if (samples[i].lod_clamp && texture[i].min_linear != texture[i].mag_linear)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot LOD clamp requires equal single-level filters");
     }
     *texture_count = record->load_count;
     return true;

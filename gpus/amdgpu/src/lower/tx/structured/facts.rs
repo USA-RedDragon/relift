@@ -202,7 +202,7 @@ impl Facts {
         }
         match name {
             "S_WQM_B64" if options.combined_sampler => (),
-            "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" if options.combined_sampler => {
+            n if options.combined_sampler && super::image_forms::sampled(n) => {
                 let z = i.raw[1];
                 for (base, words) in [((z >> 16 & 31) * 4, 8), ((z >> 21 & 31) * 4, 4)] {
                     for r in base..base + words {
@@ -213,7 +213,7 @@ impl Facts {
                     self.source(256 + r)?;
                 }
                 let dst = z >> 8 & 255;
-                for r in dst..dst + (w & 0xf00).count_ones() {
+                for r in dst..dst + super::image_forms::result_words(i) {
                     self.write_vector(r as usize, options)?;
                 }
             }

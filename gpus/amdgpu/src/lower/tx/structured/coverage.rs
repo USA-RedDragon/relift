@@ -85,7 +85,7 @@ impl<'g> Coverage<'g> {
                     }
                     restore_exec = Some(k + 2);
                 }
-                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_B" if whole && !terminal => (),
+                n if whole && !terminal && super::image_forms::sampled(n) => (),
                 "S_NOP" | "S_INST_PREFETCH" | "S_WAITCNT" => (),
                 _ if name.starts_with("V_") && !name.starts_with("V_CMPX")
                     && !name.contains("LANE") && !i.encoding().name.contains("DPP")
@@ -144,12 +144,8 @@ impl<'g> Coverage<'g> {
     /// Do not publish the result as an input until its VM wait completes.
     pub(super) fn sample(&self, site: usize, coords: &[Ready<'g>]) -> Res<Ready<'g>> {
         let token = self.ready(site, coords)?;
-        let count = match self.graph.nodes[site].inst.name() {
-            "IMAGE_SAMPLE" => 2,
-            "IMAGE_SAMPLE_B" => 3,
-            _ => return Err(stop("coverage expected implicit sample")),
-        };
-        if coords.len() < count {
+        let count = super::image_forms::decode(&self.graph.nodes[site].inst)?.regs.len();
+        if coords.len() != count {
             return Err(stop("coverage missing helper coordinates"));
         }
         Ok(token)

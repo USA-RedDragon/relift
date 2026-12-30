@@ -4,6 +4,7 @@ mod arithmetic_tests;
 mod array_fetch;
 mod center_exports;
 mod frozen;
+mod image_forms;
 mod images;
 mod level_zero;
 mod multiplier_tests;

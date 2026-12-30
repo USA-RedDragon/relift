@@ -1,0 +1,68 @@
+use super::catalog_inputs;
+
+const CENTER: [u32; 21] = [
+    0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbefc0302, 0xbe9e047e, 0xbefe0a7e,
+    0xc8080000, 0xc80c0100, 0xc8090001, 0xc80d0101, 0xf09c0f08, 0x00820402, 0xbf8c0000, 0xbefe041e,
+    0x5e100b04, 0x5e120f06, 0xf8001c0f, 0x00000908, 0xbf810000,
+];
+
+#[test]
+fn structured_image_level_zero() {
+    let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
+    let mut nsa = CENTER.to_vec();
+    nsa[12] |= 2;
+    nsa[9] = 0xc8280100;
+    nsa[11] = 0xc8290101;
+    nsa.insert(14, 10);
+    for words in [&CENTER[..], &nsa] {
+        let catalog = launch(words).expect("structured frozen LZ sample");
+        let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
+        let plan = &catalog.pixel_snapshots[key];
+        assert_eq!(plan.samples, [[0, 8]]);
+        assert_eq!(key.requirements, (3 << 30) | (1 << 19) | 8192 | 1024 | 256 | 16 | 2);
+        let mut body = &spv[5..];
+        let mut levels = Vec::new();
+        let mut zeros = Vec::new();
+        while !body.is_empty() {
+            let (inst, rest) = body.split_at((body[0] >> 16) as usize);
+            match inst[0] as u16 {
+                43 if inst.len() == 4 && inst[3] == 0 => zeros.push(inst[2]),
+                87 => panic!("implicit LOD instead of zero"),
+                88 => {
+                    assert_eq!(inst[5], 2);
+                    levels.push(inst[6]);
+                }
+                _ => (),
+            }
+            body = rest;
+        }
+        assert_eq!(levels.len(), 1);
+        assert!(zeros.contains(&levels[0]));
+        let mut text = String::new();
+        catalog.emit(&mut text).unwrap();
+        catalog.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(".image_sgpr = 0, .dimension = 1, .inline_sampler = { 8u }"));
+        if let Some(dir) = std::env::var_os("RELIFT_GENIMAGE_DIR") {
+            let path = std::path::Path::new(&dir).join(format!("lz{}", words.len()));
+            let bytes: Vec<_> = spv.iter().flat_map(|word| word.to_le_bytes()).collect();
+            relift_cache::write_if_changed(&path.with_extension("spv"), &bytes).unwrap();
+            relift_cache::write_if_changed(&path.with_extension("inc"), text.as_bytes()).unwrap();
+        }
+    }
+    for (k, bits) in [
+        (12, 0x1000),
+        (12, 0x20000),
+        (12, 0x20),
+        (13, 1 << 29),
+        (13, 1 << 21),
+        (14, 1),
+    ] {
+        let mut bad = CENTER;
+        bad[k] |= bits;
+        assert!(launch(&bad).is_err(), "word {k} bits {bits:x}");
+    }
+    for register in [3, 266] {
+        nsa[14] = register;
+        assert!(launch(&nsa).is_err());
+    }
+}
