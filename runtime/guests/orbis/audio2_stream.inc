@@ -88,6 +88,13 @@ static void audio2_reset_locked(void)
     rl_audio_close(out);
 }
 
+typedef struct {
+    uint32_t id, padding;
+    uint64_t value, size;
+} audio2_attribute;
+
+_Static_assert(sizeof(audio2_attribute) == 24, "AudioOut2 attribute stride");
+
 uint64_t h_sceAudioOut2ContextSetAttributes(rl_orbis_call *k)
 {
     AUDIO2_CONTROL();
@@ -95,12 +102,13 @@ uint64_t h_sceAudioOut2ContextSetAttributes(rl_orbis_call *k)
     pthread_mutex_lock(&audio2_lock);
     if (k->a[0] || !audio2_frames || count > 64)
         audio2_refuse_locked(k, api, "unsupported context or count");
-    uint64_t rows[64][3];
+    audio2_attribute rows[64];
     if (!audio2_load(k->a[1], rows, count ? count * sizeof *rows : 1))
         return audio2_unlock(AUDIO2_INVALID);
     bool invalid = false;
     for (unsigned i = 0; i < count; ++i) {
-        const uint64_t id = rows[i][0], ptr = rows[i][1], size = rows[i][2];
+        const uint32_t id = rows[i].id;
+        const uint64_t ptr = rows[i].value, size = rows[i].size;
         if (!id || id == 3 || id == 4 || id == 0x100 || id == UINT32_MAX || (id == 2 && (!ptr || !size))) {
             invalid = true;
             continue;
@@ -319,7 +327,8 @@ static bool audio2_read_pcm(audio2_port *port, uint64_t addr)
 uint64_t h_sceAudioOut2PortSetAttributes(rl_orbis_call *k)
 {
     AUDIO2_CONTROL();
-    uint64_t attr[16][3], pcm = 0;
+    audio2_attribute attr[16];
+    uint64_t pcm = 0;
     uint32_t count = (uint32_t)k->a[2];
     if (!count || count > 16 || !audio2_load(k->a[1], attr, count * sizeof *attr))
         audio2_refuse(k, api, "empty, oversized or unreadable attribute list");
@@ -333,7 +342,8 @@ uint64_t h_sceAudioOut2PortSetAttributes(rl_orbis_call *k)
     double projection[2] = {port->projection[0], port->projection[1]};
     bool selected = false, spread_set = false;
     for (unsigned i = 0; i < count; ++i) {
-        const uint64_t id = attr[i][0], ptr = attr[i][1], size = attr[i][2];
+        const uint32_t id = attr[i].id;
+        const uint64_t ptr = attr[i].value, size = attr[i].size;
         if (id == 0 && size == 8 && !pcm && audio2_load(ptr, &pcm, 8)) {
             if (!pcm)
                 return audio2_unlock(AUDIO2_INVALID);

@@ -90,6 +90,8 @@ NID | Export | Status | Evidence or next measurement
 
 This and the job tables cover PS5/both entries from `hle_libraries.tsv`, not a complete firmware export census. See `orbis_ps5_audio2_*`, `orbis_ps5_speaker_array_sizes_match_only_six_probed_tuples` and the [local model](../../../GAPS.md#ps5-audioout2-local-main-output). A successful local mix does not identify the console's speaker layout or queue.
 
+The opt-in attribute parser uses a 32-bit id, four bytes of padding, then a 64-bit value pointer and 64-bit size. [The port probe](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/base.c#L4442-L4459) uses that record with zero padding. Nonzero upper halves on otherwise valid context rows were reported by the runtime lane. Sharing the stride and ignoring padding are local ABI inferences, not console results. Vary the upper word independently for context and port before promoting either.
+
 Export | Status | Evidence or next measurement
 --- | --- | ---
 `sceAudioOut2Initialize` | partial | First and repeat; verify reset lifetime.
