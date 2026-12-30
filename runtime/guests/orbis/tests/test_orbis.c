@@ -10641,6 +10641,8 @@ TEST(orbis_gfx10_submit_graphics_indexed_live)
     submit_graphics(GFX_INDEXED_LIVE);
 }
 
+#include "pixel_atomic.inc"
+
 #if defined(RL_ORBIS_TEST_PIXEL_STORE)
 #include "pixstore_coverage.inc"
 #endif

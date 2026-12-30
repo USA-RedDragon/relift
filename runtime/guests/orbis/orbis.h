@@ -415,6 +415,11 @@ typedef struct rl_orbis_pixel_predicate {
     rl_orbis_pixel_comparison terms[2];
 } rl_orbis_pixel_predicate;
 
+/** @brief Direct eight-word S# image resource. Operations 1..4: OR, UMIN, UMAX, ADD. */
+typedef struct rl_orbis_pixel_write {
+    uint32_t sgpr, binding, op, width, dim;
+} rl_orbis_pixel_write;
+
 /** @brief Immutable PS5 shader and its exact draw-state key. Source is diagnostic only. */
 typedef struct rl_orbis_graphics {
     const uint32_t *code, *spv;
@@ -470,6 +475,8 @@ typedef struct rl_orbis_graphics {
     bool (*pixel_eval)(uint32_t, const void *, bool (*)(const void *, uint32_t, uint32_t *), uint32_t *);
     const rl_orbis_draw_path *pixel_paths;
     uint32_t pixel_path_count;
+    uint32_t write_count;
+    rl_orbis_pixel_write writes[2];
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

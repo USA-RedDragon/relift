@@ -1096,6 +1096,37 @@ static void position_raster(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair,
         issue(pair, "PS position needs explicit fine GE_VRS_RATE or zero VGT_DRAW_PAYLOAD_CNTL");
 }
 
+static void pixel_write_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, rl_orbis_primitive primitive)
+{
+    const rl_orbis_graphics *v = pair->pixel, *vs = pair->vertex;
+    if (v->pixel_store || v->pixel_load_count || v->pixel_loads || v->pixel_predicates || v->pixel_predicate_count ||
+        v->color_format || v->depth_format || v->shader_mask || v->requirements != RL_ORBIS_PS_POSITION_XY ||
+        v->ps_input_addr != 0x302 || v->wave_size != 64 || v->rsrc1_mode != 0xC0000 || v->user_sgprs > 32 ||
+        rl_orbis_pm4_reg(p, 0xA1B3) != 0x302 || rl_orbis_pm4_reg(p, 0xA1B6) || rl_orbis_pm4_reg(p, 0xA08E) ||
+        rl_orbis_pm4_reg(p, 0xA08F) || rl_orbis_pm4_reg(p, 0xA203) || (rl_orbis_pm4_reg(p, 0xA200) & 15))
+        issue(pair, "pixel atomic requires colorless wave64 XY without reads or tests");
+    if (vs->stage != 3 || vs->requirements || vs->raw_quads || vs->raw_pair || vs->ngg_wide[0] || vs->tables ||
+        vs->formatted_fetch || vs->write_count || primitive != RL_ORBIS_PRIM_TRIANGLES)
+        issue(pair, "pixel atomic requires triangles without vertex memory");
+    if (rl_orbis_pm4_reg(p, 0xA30E) != UINT32_MAX || rl_orbis_pm4_reg(p, 0xA30F) != UINT32_MAX)
+        issue(pair, "pixel atomic PA_SC_AA_MASK");
+    position_raster(p, pair, primitive);
+    single_sample_state(p, pair, false);
+    if (v->write_count > sizeof v->writes / sizeof *v->writes) {
+        issue(pair, "pixel atomic storage view limit");
+        return;
+    }
+    for (unsigned i = 0; i < v->write_count; i++) {
+        const rl_orbis_pixel_write *w = &v->writes[i];
+        if (w->op < 1 || w->op > 4 || w->dim != 1 || w->width != 32 || w->binding != 4 + RL_ORBIS_SNAPSHOT_IMAGES + i ||
+            w->sgpr % 4 || w->sgpr > 24 || w->sgpr + 8 > v->user_sgprs)
+            issue(pair, "pixel atomic descriptor contract");
+        for (unsigned j = 0; j < i; j++)
+            if (w->sgpr < v->writes[j].sgpr + 8 && v->writes[j].sgpr < w->sgpr + 8)
+                issue(pair, "pixel atomic descriptor alias");
+    }
+}
+
 const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
                                           rl_orbis_primitive primitive, rl_orbis_graphics_pair *pair)
 {
@@ -1146,6 +1177,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             single_sample_state(p, pair, depth_kill || retire);
         }
         bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
+        if (pair->pixel->write_count)
+            pixel_write_state(p, pair, primitive);
         if (pair->pixel->pixel_store) {
             const rl_orbis_graphics *v = pair->pixel;
             if (snapshot || param || pair->vertex->raw_quads || pair->vertex->raw_pair || pair->vertex->ngg_wide[0] || pair->vertex->tables ||

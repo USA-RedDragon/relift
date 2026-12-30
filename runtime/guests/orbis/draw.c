@@ -4,6 +4,7 @@
  * memory pointer survives a completed submission.
  */
 #include "draw.h"
+#include "pixel_vm.h"
 #include "color_format.h"
 #include "pm4_shadow.h"
 #include "pm4_pair.h"
@@ -40,7 +41,14 @@
     X(CmdBeginRenderPass) X(CmdBindPipeline) X(CmdDraw) X(CmdEndRenderPass) X(CmdCopyImageToBuffer) X(EndCommandBuffer) \
     X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(DestroyRenderPass) X(DestroyFramebuffer) X(DestroyImageView)
 
-enum { MAX_COLORS = 8, STORE = MAX_COLORS, SAMPLED = MAX_COLORS + 1, MAX_SAMPLED = 4, SHADOW_WORDS = 128 };
+enum { MAX_COLORS = 8, STORE = MAX_COLORS + 1, MAX_STORES = 2, SAMPLED = STORE + MAX_STORES,
+       MAX_SAMPLED = 4, SHADOW_WORDS = 128 };
+
+typedef struct pixel_targets {
+    unsigned count, binding[MAX_STORES];
+    rl_orbis_attachment image[MAX_STORES];
+    VkFormat format;
+} pixel_targets;
 
 enum { PIPELINES = 16, MAX_PROGRAM_BYTES = 1024 * 1024 };
 
@@ -147,7 +155,9 @@ typedef struct draw_job {
     uint8_t *dcc;
     struct { rlvk_buf *buf; uint32_t usage; } allocations[8];
     unsigned nallocations;
-    rl_orbis_attachment fragment_store;
+    pixel_targets stores;
+    VkBufferImageCopy store_region[MAX_STORES];
+    rl_pixel_vm pixel_vm;
     bool depth_only, resolved;
     size_t offsets[MAX_COLORS];
     VkImage image[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
@@ -641,10 +651,25 @@ void rl_orbis_draw_reset(void)
         free_spare(s);
 }
 
+typedef struct draw_commands {
+    const rl_orbis_pm4 *owner;
+    uint64_t begin, end;
+} draw_commands;
+
+static _Thread_local draw_commands active_commands;
+
+static void submit_draw_commands(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+{
+    draw_commands previous = active_commands;
+    active_commands = (draw_commands){ p, addr, dwords <= (UINT64_MAX - addr) / 4 ? addr + dwords * 4 : 0 };
+    rl_orbis_pm4_submit(p, addr, dwords);
+    active_commands = previous;
+}
+
 void rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
     if (p->acb || p->draw_spare || p->profile != &rl_orbis_pm4_gfx10) {
-        rl_orbis_pm4_submit(p, addr, dwords);
+        submit_draw_commands(p, addr, dwords);
         return;
     }
     pthread_mutex_lock(&spare_lock);
@@ -662,7 +687,7 @@ void rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             p->draw_spare = NULL;
         }
     }
-    rl_orbis_pm4_submit(p, addr, dwords);
+    submit_draw_commands(p, addr, dwords);
 
     draw_spare *s = p->draw_spare;
     if (!s || p->error[0] || rl_vkdev_lost())
@@ -907,7 +932,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         image.imageType = VK_IMAGE_TYPE_3D;
         image.extent.depth = volume_depth;
     }
-    if (!j->colors && !j->depth_only && i == STORE)
+    if (i >= STORE && i < STORE + j->stores.count)
         image.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (i >= SAMPLED) {
         unsigned slot = i - SAMPLED;
@@ -999,9 +1024,10 @@ static VkFormat depth_format(const rl_orbis_depth *z)
 
 static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
 {
-    const rl_orbis_attachment *a = j->colors ? &d->color[0].image : j->depth_only ? &d->depth.image : &j->fragment_store;
-    if (!j->colors && !j->depth_only && !create_image(j, a, STORE, VK_FORMAT_R8G8B8A8_UNORM, NULL))
-        return false;
+    const rl_orbis_attachment *a = j->colors ? &d->color[0].image : j->depth_only ? &d->depth.image : &j->stores.image[0];
+    for (unsigned i = 0; i < j->stores.count; i++)
+        if (!create_image(j, &j->stores.image[i], STORE + i, j->stores.format, NULL))
+            return false;
     unsigned count = j->colors + d->depth.test;
     VkAttachmentDescription attachments[MAX_COLORS + 1];
     VkAttachmentReference ref[MAX_COLORS + 1];
@@ -1069,7 +1095,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         rl_vkdev_buf_flush(v, buf);
     }
     for (unsigned i = 0; i < 2; i++) {
-        rlvk_descriptor_set_layout_binding binds[5 + RL_ORBIS_SNAPSHOT_IMAGES];
+        rlvk_descriptor_set_layout_binding binds[4 + RL_ORBIS_SNAPSHOT_IMAGES + MAX_STORES];
         bool packed = !i && j->waves;
         for (unsigned b = 0; b < (packed ? 3u : 2u); b++)
             binds[b] = (rlvk_descriptor_set_layout_binding){ .binding = b, .descriptorCount = 1,
@@ -1092,8 +1118,8 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
             if (shadow)
                 binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = 7, .descriptorCount = 1,
                     .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
-            if (!j->colors && !j->depth_only)
-                binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = 8, .descriptorCount = 1,
+            for (unsigned slot = 0; slot < j->stores.count; slot++)
+                binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = j->stores.binding[slot], .descriptorCount = 1,
                     .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
         }
         rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -1105,8 +1131,8 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
     unsigned sizes = 1;
     if (j->sampler_count)
         ps[sizes++] = (rlvk_descriptor_pool_size){ RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, j->sampler_count };
-    if (!j->colors && !j->depth_only)
-        ps[sizes++] = (rlvk_descriptor_pool_size){ RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1 };
+    if (j->stores.count)
+        ps[sizes++] = (rlvk_descriptor_pool_size){ RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, j->stores.count };
     rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
         .maxSets = 2, .poolSizeCount = sizes, .pPoolSizes = ps };
     if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
@@ -1144,9 +1170,9 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
-    if (!j->colors && !j->depth_only) {
-        rlvk_descriptor_image_info info = { .imageView = (rlvk_handle)j->view[STORE], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = 8,
+    for (unsigned slot = 0; slot < j->stores.count; slot++) {
+        rlvk_descriptor_image_info info = { .imageView = (rlvk_handle)j->view[STORE + slot], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL };
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = j->stores.binding[slot],
             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1, .pImageInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
@@ -1481,15 +1507,16 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         transition(j, image, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
-    const rl_orbis_attachment *a = j->colors ? &d->color[0].image : j->depth_only ? &d->depth.image : &j->fragment_store;
+    const rl_orbis_attachment *a = j->colors ? &d->color[0].image : j->depth_only ? &d->depth.image : &j->stores.image[0];
     VkBufferImageCopy region = { .bufferRowLength = a->width, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { a->width, a->height, 1 } };
-    if (!j->colors && !j->depth_only) {
-        transition(j, STORE, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+    for (unsigned i = 0; i < j->stores.count; i++) {
+        unsigned image = STORE + i;
+        transition(j, image, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[STORE], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        transition(j, STORE, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT,
-                   VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[image], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &j->store_region[i]);
+        transition(j, image, cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_TRANSFER_WRITE_BIT,
+                   VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
     }
     for (unsigned i = 0; i < j->colors; i++) {
         region.bufferOffset = j->offsets[i];
@@ -1549,11 +1576,12 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         j->CmdDraw(cmd, d->count, d->instances, 0, 0);
     }
     j->CmdEndRenderPass(cmd);
-    if (!j->colors && !j->depth_only) {
-        transition(j, STORE, cmd, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+    for (unsigned i = 0; i < j->stores.count; i++) {
+        unsigned image = STORE + i;
+        transition(j, image, cmd, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                    VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
                    VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-        j->CmdCopyImageToBuffer(cmd, j->image[STORE], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
+        j->CmdCopyImageToBuffer(cmd, j->image[image], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &j->store_region[i]);
     }
     for (unsigned i = 0; i < j->colors; i++) {
         region.bufferOffset = j->offsets[i];
@@ -1991,6 +2019,26 @@ static void plan_dcc_clear(draw_job *j, const rl_orbis_color *c)
     j->clear_value = (VkClearColorValue){ .float32 = { rgb, rgb, rgb, key & 64 ? 1.0f : 0.0f } };
 }
 
+static bool preload_stores(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, draw_target *aux)
+{
+    rl_pixel_output outputs[MAX_STORES];
+    size_t offset = 0;
+    for (unsigned i = 0; i < j->stores.count; i++) {
+        const rl_orbis_attachment *a = &j->stores.image[i];
+        uint32_t pitch = j->stores.format == VK_FORMAT_R32_UINT ? a->pitch : a->width * 4;
+        j->store_region[i] = (VkBufferImageCopy){ .bufferOffset = offset, .bufferRowLength = pitch / 4,
+            .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { a->width, a->height, 1 } };
+        if (j->stores.format != VK_FORMAT_R32_UINT)
+            return transfer(p, a, aux->before, NULL, 0, 0, SH_STORE) ||
+                   rl_orbis_pm4_fail(p, k, "guest fragment storage image read failed");
+        outputs[i] = (rl_pixel_output){ .addr = a->address, .pitch = pitch, .width = a->width, .height = a->height,
+            .before = aux->before + offset, .after = aux->after + offset };
+        offset += (size_t)pitch * a->height;
+    }
+    const char *stop = rl_pixel_preload(&j->pixel_vm, outputs, j->stores.count);
+    return !stop || rl_orbis_pm4_fail(p, k, "%s", stop);
+}
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -2051,13 +2099,13 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     }
     if (bytes > start && !take_target(j, s, j->colors, bytes - start))
         return rl_orbis_pm4_fail(p, k, "out of memory staging auxiliary target");
-    if (rl_shadow_on()) {
+    if (j->stores.format != VK_FORMAT_R32_UINT && rl_shadow_on()) {
         rl_shadow_load(p, d, j->colors);
         if (rl_pair_on())
             j->pair_job = rl_pair_load(p, d, j->colors, j->dcc);
     }
-    if (!j->colors && !j->depth_only && !transfer(p, &j->fragment_store, aux->before, NULL, 0, 0, SH_STORE))
-        return rl_orbis_pm4_fail(p, k, "guest fragment storage image read failed");
+    if (j->stores.count && !preload_stores(j, p, k, aux))
+        return false;
     for (unsigned i = 0; i < j->colors; i++)
         if (!read_target(p, &j->outputs[i], &d->color[i].image, 0, SH_TARGET))
             return rl_orbis_pm4_fail(p, k, "guest color target read failed");
@@ -4521,6 +4569,78 @@ static bool pixel_store_target(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
     return true;
 }
 
+static bool atomic_targets(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                           const rl_orbis_graphics_pair *pair, const uint32_t *user, pixel_targets *out)
+{
+    const rl_orbis_graphics *ps = pair->pixel;
+    const rl_orbis_raster *r = &d->raster;
+    if (!p->ordered_memory || p->acb || p->mec_end || p->read != rl_orbis_agc_read ||
+        p->write != rl_orbis_agc_write || p->publish != rl_orbis_compute_publish)
+        return rl_orbis_pm4_fail(p, k, "pixel atomic requires ordered AGC memory");
+    if (active_commands.owner != p || p->depth || p->hops || !k || k->addr < active_commands.begin ||
+        k->addr >= active_commands.end || (uint64_t)k->count + 1 > (active_commands.end - k->addr) / 4)
+        return rl_orbis_pm4_fail(p, k, "pixel atomic requires top-level command span");
+    if (k->opcode != RL_PM4_DRAW_INDEX_AUTO || d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride ||
+        d->restart || !d->count || d->count % 3 || !d->instances || d->primitive != RL_ORBIS_PRIM_TRIANGLES ||
+        r->wireframe || pair->vrs_start)
+        return rl_orbis_pm4_fail(p, k, "pixel atomic requires unindexed single-rate triangles");
+    unsigned context = p->profile->ranges[RL_PM4_CONTEXT].first;
+    if (!p->written[RL_PM4_CONTEXT][0xA2F9 - context] || rl_orbis_pm4_reg(p, 0xA2F9) != 0x2D ||
+        !p->written[RL_PM4_CONTEXT][0xA313 - context] || rl_orbis_pm4_reg(p, 0xA313))
+        return rl_orbis_pm4_fail(p, k, "pixel atomic requires center-sampled nonconservative rasterization");
+    if (ps->write_count > MAX_STORES || ps->pixel_store || ps->requirements != RL_ORBIS_PS_POSITION_XY ||
+        ps->depth_format || ps->pixel_load_count || pair->pixel_snapshot_images || !pair->vertex ||
+        pair->vertex->requirements || pair->vertex->tables || pair->vertex->ngg_wide[0] || pair->vertex->raw_pair)
+        return rl_orbis_pm4_fail(p, k, "pixel atomic requires independent position-only stages");
+    for (unsigned i = 0; i < MAX_COLORS; i++)
+        if (d->color[i].dcc_bytes || d->color[i].write_mask)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic requires no color attachments");
+    unsigned reg = 0x2C0C - p->profile->ranges[RL_PM4_SH].first;
+    out->count = ps->write_count;
+    out->format = VK_FORMAT_R32_UINT;
+    for (unsigned i = 0; i < out->count; i++) {
+        const rl_orbis_pixel_write *w = &ps->writes[i];
+        if (w->sgpr > 24 || w->sgpr % 4 || w->sgpr + 8 > ps->user_sgprs || !w->op || w->op > 4 ||
+            w->binding != image_binding(RL_ORBIS_SNAPSHOT_IMAGES + i) || w->width != 32 || w->dim != 1)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic unsupported write metadata");
+        for (unsigned n = 0; n < 8; n++)
+            if (!p->written[RL_PM4_SH][reg + w->sgpr + n])
+                return rl_orbis_pm4_fail(p, k, "pixel atomic descriptor requires eight written user SGPRs");
+        const uint32_t *t = user + w->sgpr;
+        if ((t[1] & 0x3FFFFF00u) != (20u << 20) || (t[2] & 0xF0003000u) != 0x80000000u ||
+            t[3] != 0x90000204u || t[4] > 16383 || t[5] || t[6] || t[7])
+            return rl_orbis_pm4_fail(p, k, "pixel atomic descriptor requires linear single-level R32_UINT");
+        uint32_t width = 1 + ((t[1] >> 30) | ((t[2] & 4095) << 2));
+        uint32_t height = 1 + ((t[2] >> 14) & 16383);
+        uint32_t pitch = t[4] ? t[4] + 1 : (width + 63) & ~63u;
+        uint64_t addr = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+        uint64_t bytes = (uint64_t)pitch * height * 4;
+        if (!addr || pitch < width || pitch % 64 || addr > (UINT64_C(1) << 48) - bytes)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic descriptor address or pitch");
+        if (r->left > r->right || r->top > r->bottom || r->right > width || r->bottom > height)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic scissor exceeds output");
+        out->binding[i] = w->binding;
+        out->image[i] = (rl_orbis_attachment){ addr, width, height, pitch * 4, 4, 0, 0, height };
+        if (i && overlaps(&out->image[0], &out->image[i]))
+            return rl_orbis_pm4_fail(p, k, "pixel atomic output overlap");
+        if (i && (width != out->image[0].width || height != out->image[0].height))
+            return rl_orbis_pm4_fail(p, k, "pixel atomic output extent mismatch");
+        for (unsigned stage = 0; stage < 2; stage++) {
+            unsigned base = stage ? 0x2C08 : pair->vertex->stage == 2 ? 0x2CC8 : 0x2C48;
+            uint64_t pc = ((uint64_t)rl_orbis_pm4_reg(p, base + 1) << 40) | ((uint64_t)rl_orbis_pm4_reg(p, base) << 8);
+            size_t size = stage ? ps->code_bytes : pair->vertex->code_bytes;
+            if (pc < addr + bytes && addr < pc + size)
+                return rl_orbis_pm4_fail(p, k, "pixel atomic output overlaps shader code");
+        }
+        if (active_commands.begin < addr + bytes && addr < active_commands.end)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic output overlaps command buffer");
+    }
+    return true;
+}
+
+static bool execute_gfx10(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                          const rl_orbis_pm4_draw *d, const pixel_targets *atomics);
+
 static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
                          const rl_orbis_pm4_draw *d, rl_orbis_graphics_pair *pair, rl_orbis_texture **allocated)
 {
@@ -4619,6 +4739,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (ngg && rl_orbis_pm4_reg(p, 0xA2A5))
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     bool store_only = pair->pixel && pair->pixel->pixel_store;
+    bool atomic_only = pair->pixel && pair->pixel->write_count;
+    pixel_targets atomics = { 0 };
+    if (atomic_only && (error || pair->pixel->user_sgprs > 32))
+        return error ? false : rl_orbis_pm4_fail(p, k, "pixel atomic user register range");
     rl_orbis_attachment output_image = { 0 };
     uint32_t req = pair->pixel ? pair->pixel->requirements : 0;
     if (store_only) {
@@ -4721,8 +4845,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     unsigned mask = rl_orbis_pm4_reg(p, 0xA08F);
     bool depth_only = pair->pixel && pair->pixel->depth_format == 1;
     bool match = false;
-    unsigned colors = depth_only || store_only ? 0 : rl_orbis_color_count(format);
-    if (store_only)
+    unsigned colors = depth_only || store_only || atomic_only ? 0 : rl_orbis_color_count(format);
+    if (store_only || atomic_only)
         match = !mask && (!format || format == 4);
     else if (depth_only) {
         match = !format && !mask;
@@ -4819,6 +4943,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (pair->pixel) {
         for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
+        if (atomic_only && (p->error[0] || !atomic_targets(p, k, d, pair, abi[1], &atomics)))
+            return false;
         if (store_only && !p->error[0] && !pixel_store_target(p, k, d, pair->pixel, abi[1], &output_image))
             return false;
         if (!p->error[0] && (pair->pixel->requirements & RL_ORBIS_PS_MULTIPLIER))
@@ -4955,7 +5081,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         if (stop)
             return rl_orbis_pm4_fail(p, k, "%s", stop);
     }
-    if (modules.fragment_store && !fragment_store_features(p, k))
+    if ((modules.fragment_store || atomic_only) && !fragment_store_features(p, k))
         return false;
     if (!writable_stages)
         return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
@@ -4963,7 +5089,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         modules.global_address = global.addr;
         modules.raw_appendix_bytes = global.bytes;
     }
-    bool ok = rl_orbis_draw_execute(&modules, p, k, d);
+    bool ok = execute_gfx10(&modules, p, k, d, atomic_only ? &atomics : NULL);
     static atomic_flag reported_strip = ATOMIC_FLAG_INIT;
     if (ok && ordered_strip && !atomic_flag_test_and_set_explicit(&reported_strip, memory_order_relaxed))
         rl_log(RL_LOG_INFO, "orbis", "partial ordered center strip: KHR barycentric slot rotation can change rounding");
@@ -4982,9 +5108,11 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     return false;
 }
 
-static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
+static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                    const rl_orbis_pm4_draw *d, const pixel_targets *atomics);
 
-bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+static bool execute_gfx10(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                          const rl_orbis_pm4_draw *d, const pixel_targets *atomics)
 {
     if (!programs || p->profile != &rl_orbis_pm4_gfx10)
         return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
@@ -4993,7 +5121,12 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     for (unsigned i = 0; i < 8; i++)
         if (d->color[i].extra_layers)
             return rl_orbis_pm4_fail(p, k, "unresolved CB_COLOR%u_VIEW layer route", i);
-    return execute(programs, p, k, d);
+    return execute(programs, p, k, d, atomics);
+}
+
+bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    return execute_gfx10(programs, p, k, d, NULL);
 }
 
 bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
@@ -5002,7 +5135,7 @@ bool rl_orbis_draw_linear_ci(const rl_orbis_draw_programs *pair, rl_orbis_pm4 *p
         !(d->opcode == RL_PM4_DRAW_INDEX_AUTO || (d->opcode == RL_PM4_DRAW_INDEX_2 && d->index_stride == 2)) ||
         !pair->device || pair->device->instance_api < RLVK_API_VERSION_1_2)
         return rl_orbis_pm4_fail(p, k, "expected linear CI automatic or 16-bit indexed draw and Vulkan 1.2");
-    return execute(pair, p, k, d);
+    return execute(pair, p, k, d, NULL);
 }
 
 static bool dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -5070,10 +5203,11 @@ const char *rl_orbis_ngg_clip_stop(unsigned count, bool feature, uint32_t limit)
     return NULL;
 }
 
-static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                    const rl_orbis_pm4_draw *d, const pixel_targets *atomics)
 {
     const rl_orbis_raster *r = &d->raster;
-    const rl_orbis_attachment *store = programs->fragment_store;
+    const rl_orbis_attachment *store = atomics ? &atomics->image[0] : programs->fragment_store;
     const rl_orbis_attachment *a = store ? store : programs->depth_only ? &d->depth.image : &d->color[0].image;
     if (!((d->opcode == RL_PM4_DRAW_INDEX_AUTO && !d->index_stride) ||
           ((d->opcode == RL_PM4_DRAW_INDEX_2 || d->opcode == RL_PM4_DRAW_INDEX_OFFSET_2) &&
@@ -5101,6 +5235,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             return false;
         if (!pair->abi || p->profile != &rl_orbis_pm4_gfx10 || !p->read || !p->write)
             return rl_orbis_pm4_fail(p, k, "storage draw requires GFX10 graphics ABI and readable writable memory");
+        if (atomics && (textures || pair->fragment_shadow || pair->raw_bytes || pair->raw_appendix_bytes ||
+                        pair->global_address || pair->index_snapshot || pair->logexp_abi || pair->packed_wave ||
+                        pair->ngg_vertices || pair->depth_only || pair->fragment_store || d->depth.htile.pitch))
+            return rl_orbis_pm4_fail(p, k, "pixel atomic has additional draw resources");
         uint32_t format = rl_orbis_pm4_reg(p, 0xA1C5);
         if (d->depth.test || d->depth.write || d->depth.bounds || d->depth.stencil_test || d->depth.stencil_write ||
             d->color[0].dcc_bytes || (format && format != 4) || rl_orbis_pm4_reg(p, 0xA08E) || rl_orbis_pm4_reg(p, 0xA08F))
@@ -5282,7 +5420,36 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             return rl_orbis_pm4_fail(p, k, "missing Vulkan sampled texture format features for %u", (unsigned)fmt);
     }
     uint64_t total = 0;
-    if (store) {
+    if (atomics) {
+        unsigned n = atomics->count;
+        if (l->subPixelPrecisionBits != 8)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic requires eight subpixel precision bits");
+        if (l->maxBoundDescriptorSets < 2 || l->maxPerStageDescriptorStorageImages < n || l->maxDescriptorSetStorageImages < n ||
+            l->maxStorageBufferRange < sizeof pair->abi[0] || l->maxPerStageDescriptorStorageBuffers < 2u + !!rsq ||
+            l->maxDescriptorSetStorageBuffers < 4u + !!rsq || l->maxPerStageResources < 2 + n ||
+            l->maxFragmentCombinedOutputResources < 2 + n)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic storage descriptor limits");
+        VkFormatProperties fmt;
+        query((VkPhysicalDevice)(uintptr_t)v->phys, atomics->format, &fmt);
+        uint32_t flags = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT |
+                         VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        if ((fmt.optimalTilingFeatures & flags) != flags)
+            return rl_orbis_pm4_fail(p, k, "Vulkan lacks R32_UINT fragment storage atomics or transfers");
+        PFN_vkGetPhysicalDeviceImageFormatProperties image = (PFN_vkGetPhysicalDeviceImageFormatProperties)(uintptr_t)
+            v->gipa(v->instance, "vkGetPhysicalDeviceImageFormatProperties");
+        VkImageFormatProperties support;
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (!image || image((VkPhysicalDevice)(uintptr_t)v->phys, atomics->format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                             usage, 0, &support) != VK_SUCCESS || !(support.sampleCounts & VK_SAMPLE_COUNT_1_BIT) ||
+            !(l->framebufferNoAttachmentsSampleCounts & VK_SAMPLE_COUNT_1_BIT) ||
+            a->width > support.maxExtent.width || a->height > support.maxExtent.height ||
+            (uint64_t)a->width * a->height * 4 > support.maxResourceSize)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic R32_UINT image limits");
+        for (unsigned i = 0; i < n; i++)
+            total += (uint64_t)atomics->image[i].pitch * atomics->image[i].height;
+        if (total > RESIDENT_LIMIT)
+            return rl_orbis_pm4_fail(p, k, "pixel atomic staging exceeds 64 MiB");
+    } else if (store) {
         VkFormatProperties rgba;
         query((VkPhysicalDevice)(uintptr_t)v->phys, VK_FORMAT_R8G8B8A8_UNORM, &rgba);
         uint32_t flags = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
@@ -5372,10 +5539,14 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         free(j);
         return false;
     }
-    if (p->draw_spare && p->draw_spare->v != v) {
+    if (p->draw_spare && (atomics || p->draw_spare->v != v)) {
         free_spare(p->draw_spare);
         p->draw_spare = NULL;
         p->published_color = false;
+    }
+    if (atomics) {
+        p->published_color = false;
+        rl_shadow_stop(SH_STORE);
     }
     j->spare = p->draw_spare;
     if (j->spare) {
@@ -5497,8 +5668,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     }
     j->colors = colors;
     j->depth_only = pair->depth_only;
-    if (pair->fragment_store)
-        j->fragment_store = *pair->fragment_store;
+    if (atomics)
+        j->stores = *atomics;
+    else if (pair->fragment_store)
+        j->stores = (pixel_targets){ .count = 1, .binding = { 8 }, .image = { *pair->fragment_store }, .format = VK_FORMAT_R8G8B8A8_UNORM };
     memcpy(j->offsets, offsets, colors * sizeof *offsets);
     j->depth_offset = depth_offset;
     j->stencil_offset = stencil_offset;
@@ -5547,9 +5720,15 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             if (!rl_vkdev_read_begin(v, &j->staging)) {
                 snapshot(j, &d->depth);
                 rl_vkdev_read_end();
+                if (atomics) {
+                    const char *stop = rl_vkdev_lost() ? "pixel atomic device lost" :
+                        p->worker && rl_orbis_queue_cancelled() ? "pixel atomic queue cancelled" : rl_pixel_publish(&j->pixel_vm);
+                    destroy(&j->retired);
+                    return !stop || rl_orbis_pm4_fail(p, k, "%s", stop);
+                }
                 draw_target *aux = &j->outputs[j->colors];
                 reason = j->colors ? "guest color target write failed" : "guest fragment storage image write failed";
-                ok = j->colors || j->depth_only || transfer(p, &j->fragment_store, aux->before, aux->after, 0, 0, SH_STORE);
+                ok = !j->stores.count || transfer(p, &j->stores.image[0], aux->before, aux->after, 0, 0, SH_STORE);
                 for (unsigned i = 0; ok && i < j->colors; i++) {
                     draw_target *t = &j->outputs[i];
                     if (d->color[i].format == RL_ORBIS_A8)

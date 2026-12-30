@@ -20,6 +20,7 @@
 #include "vkdev.h"
 #include "vkg_types.h"
 #include "runner.h"
+#include "test_pixel_vm.h"
 
 #include <stdlib.h>
 #include <string.h>

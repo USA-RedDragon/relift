@@ -16,6 +16,7 @@
 #include "pm4_pair.h"
 #include "fragment_cache.h"
 #include "unchanged.h"
+#include "pixel_vm.h"
 #include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
@@ -183,6 +184,7 @@ static rl_fragment_vm_cache *g_fragment;
 static uint64_t g_fragment_serial, g_fragment_generation;
 static bool g_versions;
 static uint64_t g_versions_map;
+static uint64_t g_pixel_topology;
 
 static void fragment_drop_locked(void)
 {
@@ -195,6 +197,8 @@ static void topology_locked(rl_shadow_kind kind)
 {
     if (g_versions)
         rl_versions_reset_locked();
+    if (g_pixel_topology != UINT64_MAX)
+        ++g_pixel_topology;
     if (g_fragment)
         fragment_drop_locked();
     rl_shadow_stop(kind);
@@ -2827,6 +2831,131 @@ bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n)
     bool ok = rl_orbis_compute_view_read_locked(addr, dst, n);
     pthread_mutex_unlock(&g_lock);
     return ok;
+}
+
+static const char *pixel_preflight_locked(const rl_pixel_output *out, unsigned count)
+{
+    if (!out || !count || count > 2)
+        return "pixel atomic output count";
+    if (!g_ps5_space || g_pixel_topology == UINT64_MAX || g_pin.token || g_pin_waiters ||
+        __atomic_load_n(&g_vm.release_hook, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&g_vm.host_import_hook, __ATOMIC_ACQUIRE) ||
+        __atomic_load_n(&g_vm.change_hook, __ATOMIC_ACQUIRE))
+        return "pixel atomic unstable VM";
+    const uint32_t gpu = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    for (unsigned i = 0; i < count; ++i) {
+        const rl_pixel_output *o = out + i;
+        if (!o->width || !o->height || o->width > o->pitch / 4 || ((o->pitch | o->addr) & 3) ||
+            o->pitch > SIZE_MAX / o->height || !o->before || !o->after || o->before == o->after)
+            return "pixel atomic invalid span";
+        size_t bytes = o->pitch * o->height;
+        if (!o->addr || o->addr >= g_vm.size || bytes > g_vm.size - o->addr)
+            return "pixel atomic outside VM";
+        if (i && o->addr < out[0].addr + out[0].pitch * out[0].height && out[0].addr < o->addr + bytes)
+            return "pixel atomic physical alias";
+        const direct_view *v = direct_view_at(o->addr);
+        rl_vm_block b;
+        if (!v || v->gpu_only || v->alloc->amm_owned || !v->alloc->lifetime || bytes > v->span.end - o->addr ||
+            !rl_vm_uniform(&g_vm, o->addr, bytes, &b) || (b.tag & FLEX_TAG_MASK) != DIRECT_TAG ||
+            (b.tag & GPU_ONLY_VIEW) || b.perm != RL_VM_RW || ((b.tag >> FLEX_PROT_SHIFT) & gpu) != gpu ||
+            !image_gpu_access_locked(o->addr, bytes, gpu))
+            return "pixel atomic needs direct CPU and GPU read/write";
+        uint64_t mask = g_vm.host_page - 1, start = o->addr & ~mask;
+        uint64_t span = ((o->addr + bytes + mask) & ~mask) - start;
+        if (b.linked_exec || rl_cw_host_masked(&g_vm, start, span) ||
+            rl_cw_host_code_guarded(&g_vm, start, span) || rl_orbis_video_observed_locked(o->addr, bytes))
+            return "pixel atomic observed output";
+        if (v->alloc->live_views > 1) {
+            uint64_t first = v->offset + (o->addr - v->addr);
+            for (const direct_view *x = g_direct_views; x; x = x->next)
+                if (x != v && x->alloc == v->alloc && x->offset < first + bytes && first < x->offset + x->size)
+                    return "pixel atomic physical alias";
+        }
+    }
+    return NULL;
+}
+
+static bool pixel_snapshot_locked(const rl_pixel_output *o, bool compare)
+{
+    const uint8_t *guest = rl_vm_host(&g_vm, o->addr);
+    if (!compare)
+        rl_shadow_access(SH_STORE, o->addr, o->pitch * o->height, false);
+    for (size_t y = 0; y < o->height; ++y) {
+        size_t row = y * o->pitch;
+        for (size_t x = 0; x < o->width; ++x) {
+            size_t off = row + x * 4;
+            const uint32_t *src = (const uint32_t *)(guest + off);
+            uint32_t value = __atomic_load_n(src, __ATOMIC_ACQUIRE);
+            if (!compare)
+                memcpy(o->before + off, &value, sizeof value);
+            else if (memcmp(o->before + off, &value, sizeof value))
+                return false;
+        }
+        if (!compare)
+            memset(o->before + row + o->width * 4, 0, o->pitch - o->width * 4);
+    }
+    return true;
+}
+
+const char *rl_pixel_preload(rl_pixel_vm *vm, const rl_pixel_output *out, unsigned count)
+{
+    vm->count = 0;
+    pthread_mutex_lock(&g_lock);
+    rl_cw_guard();
+    const char *reason = pixel_preflight_locked(out, count);
+    if (!reason) {
+        for (unsigned i = 0; i < count; ++i) {
+            vm->out[i] = out[i];
+            pixel_snapshot_locked(out + i, false);
+        }
+        vm->generation = g_pixel_topology;
+        vm->count = count;
+    }
+    rl_cw_unguard();
+    pthread_mutex_unlock(&g_lock);
+    return reason;
+}
+
+static void pixel_commit_locked(const rl_pixel_output *o)
+{
+    uint8_t *guest = rl_vm_host(&g_vm, o->addr);
+    write_backstop_locked(o->addr, o->pitch * o->height);
+    for (size_t y = 0; y < o->height; ++y) {
+        size_t row = y * o->pitch;
+        bool changed = false;
+        for (size_t x = 0; x < o->width; ++x) {
+            size_t off = row + x * 4;
+            if (!memcmp(o->before + off, o->after + off, 4))
+                continue;
+            uint32_t value;
+            memcpy(&value, o->after + off, sizeof value);
+            __atomic_store_n((uint32_t *)(guest + off), value, __ATOMIC_RELEASE);
+            changed = true;
+        }
+        if (changed)
+            rl_dirty_mark_vm(&g_vm, o->addr + row, o->width * 4);
+    }
+}
+
+const char *rl_pixel_publish(rl_pixel_vm *vm)
+{
+    unsigned count = vm->count;
+    if (!count)
+        return "pixel atomic inactive snapshot";
+    vm->count = 0;
+    pthread_mutex_lock(&g_lock);
+    rl_cw_guard();
+    const char *reason = vm->generation != g_pixel_topology ? "pixel atomic mapping changed" :
+                         pixel_preflight_locked(vm->out, count);
+    for (unsigned i = 0; !reason && i < count; ++i)
+        if (!pixel_snapshot_locked(vm->out + i, true))
+            reason = "pixel atomic contents changed";
+    if (!reason)
+        for (unsigned i = 0; i < count; ++i)
+            pixel_commit_locked(vm->out + i);
+    rl_cw_unguard();
+    pthread_mutex_unlock(&g_lock);
+    return reason;
 }
 
 static int compare_tile_offset(const void *a, const void *b)
