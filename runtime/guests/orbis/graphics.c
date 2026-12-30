@@ -180,6 +180,85 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         issue(pair, "SPI_SHADER_PGM_RSRC2_GS shared VGPR, off-chip LDS, trap or exception");
 }
 
+static bool pixel_enable(const rl_orbis_pm4 *p, uint32_t inputs, uint32_t flags)
+{
+    uint32_t ena = rl_orbis_pm4_reg(p, 0xA1B3);
+    bool center = (flags & RL_ORBIS_PS_DECLARED_PARAMS) ||
+                  ((flags & RL_ORBIS_PS_QUAD_CONTROL) && (flags & RL_ORBIS_PS_GUARDED_JOIN));
+    return center ? (inputs & ~0xFFFCu) == 2 && (ena & 2) && !(ena & ~inputs) : ena == inputs;
+}
+
+static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v)
+{
+    uint32_t flags = v->requirements;
+    if (v->stage == 2) {
+        rl_orbis_graphics_pair check = { 0 };
+        ngg_outputs(p, rl_orbis_pm4_reg(p, 0x2C8B), &check, flags);
+        return !check.error[0];
+    }
+    if (v->stage != 1)
+        return true;
+    if (!pixel_enable(p, v->ps_input_addr, flags))
+        return false;
+    if (!(flags & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0)))
+        return true;
+    unsigned declared = (flags & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
+    unsigned count = declared ? declared : flags & RL_ORBIS_PS_PARAM1 ? 2u : 1u;
+    if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != count)
+        return false;
+    unsigned last = (flags & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
+    for (unsigned i = 0; i <= last || (i == 1 && (flags & RL_ORBIS_PS_PARAM1)); i++) {
+        if (i == 1 && !(flags & RL_ORBIS_PS_PARAM1))
+            continue;
+        bool flat = (flags & RL_ORBIS_PS_FLAT_PARAM0) || (v->flat_params & (1u << i));
+        if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (flat ? 1024u : 0u)))
+            return false;
+    }
+    return true;
+}
+
+static bool module_differs(const uint32_t *a, const uint32_t *b, size_t bytes)
+{
+    return a != b && (!a || !b || memcmp(a, b, bytes));
+}
+
+static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, const rl_orbis_graphics *b)
+{
+    issue(pair, a->stage == 1 ? "ambiguous AOT shader: pixel" : a->stage == 2 ?
+                "ambiguous AOT shader: NGG" : "ambiguous AOT shader: vertex");
+    if (a->code_bytes != b->code_bytes)
+        issue(pair, "code_bytes");
+    if (a->spv_bytes != b->spv_bytes || module_differs(a->spv, b->spv, a->spv_bytes))
+        issue(pair, "spv");
+    if (a->param_spv_bytes != b->param_spv_bytes || module_differs(a->param_spv, b->param_spv, a->param_spv_bytes))
+        issue(pair, "param_spv");
+    if (a->rect_param_spv_bytes != b->rect_param_spv_bytes ||
+        module_differs(a->rect_param_spv, b->rect_param_spv, a->rect_param_spv_bytes))
+        issue(pair, "rect_param_spv");
+    if (memcmp(a->param_channels, b->param_channels, sizeof a->param_channels))
+        issue(pair, "param_channels");
+    if (a->requirements != b->requirements)
+        issue(pair, "requirements");
+    if (a->dx10_clamp_key != b->dx10_clamp_key || a->rsrc1_mode != b->rsrc1_mode)
+        issue(pair, "DX10_CLAMP");
+    if (a->raw_quads != b->raw_quads || a->raw_pair != b->raw_pair || a->raw_base_lshift != b->raw_base_lshift ||
+        a->raw_size_word != b->raw_size_word || a->raw_size_rshift != b->raw_size_rshift || a->raw_size_lshift != b->raw_size_lshift)
+        issue(pair, "raw window");
+    if (a->formatted_fetch != b->formatted_fetch || a->tables != b->tables)
+        issue(pair, "formatted_fetch/tables");
+    if (a->pixel_load_count != b->pixel_load_count || a->pixel_loads != b->pixel_loads)
+        issue(pair, "pixel_loads");
+    if (a->multiplier.user_pair != b->multiplier.user_pair || a->multiplier.pointer_offset != b->multiplier.pointer_offset ||
+        a->multiplier.value_offset != b->multiplier.value_offset)
+        issue(pair, "multiplier");
+    if (a->shader_mask != b->shader_mask)
+        issue(pair, "shader_mask");
+    if (a->flat_params != b->flat_params)
+        issue(pair, "flat_params");
+    if (a->depth_compare_sample != b->depth_compare_sample || a->texture_explicit_lod != b->texture_explicit_lod)
+        issue(pair, "sample mode");
+}
+
 static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, unsigned stage)
 {
     bool ps = stage == 1, ngg = stage == 2;
@@ -212,6 +291,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         issue(pair, "VGT_STRMOUT_CONFIG");
     const rl_orbis_graphics *found = NULL;
     unsigned different = 0, candidates = 0;
+    bool colliding = false;
     for (size_t i = 0; program->graphics && i < program->graphics_count; i++) {
         const rl_orbis_graphics *v = &program->graphics[i];
         if (v->stage != stage || hi > 255)
@@ -232,10 +312,26 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         }
         if (!valid_module(v))
             issue(pair, "invalid AOT module");
-        if (found)
-            issue(pair, "ambiguous AOT shader");
+        if (found && !colliding) {
+            colliding = true;
+            if (!launch_matches(p, found)) {
+                found = NULL;
+                candidates = 0;
+            }
+        }
+        if (colliding && !launch_matches(p, v))
+            continue;
+        if (found) {
+            ambiguous(pair, found, v);
+            return false;
+        }
         candidates++;
         found = v;
+    }
+    if (colliding && !found) {
+        issue(pair, ps ? "pixel: no SPI_PS_IN_CONTROL / SPI_PS_INPUT_ENA / SPI_PS_INPUT_CNTL launch match" :
+                         "NGG: no SPI_VS_OUT_CONFIG / SPI_SHADER_POS_FORMAT / PA_CL_VS_OUT_CNTL launch match");
+        return false;
     }
     /** @brief PS5 AGC shader specials also select ES_STAGE_OFF for a merged
      * vertex passthrough. This is a compatibility inference, not a general
@@ -248,14 +344,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         snprintf(field, sizeof field, "VGT_SHADER_STAGES_EN=0x%08x ES_EN=%u", stages, (stages >> 3) & 3);
         issue(pair, field);
     }
-    if (ps) {
-        uint32_t ena = rl_orbis_pm4_reg(p, 0xA1B3);
-        bool center = found && ((found->requirements & RL_ORBIS_PS_DECLARED_PARAMS) ||
-                                ((found->requirements & RL_ORBIS_PS_QUAD_CONTROL) &&
-                                 (found->requirements & RL_ORBIS_PS_GUARDED_JOIN)));
-        if (center ? (inputs & ~0xFFFCu) != 2 || !(ena & 2) || (ena & ~inputs) : ena != inputs)
-            issue(pair, "SPI_PS_INPUT_ENA != ADDR or missing center");
-    }
+    if (ps && !pixel_enable(p, inputs, found ? found->requirements : 0))
+        issue(pair, "SPI_PS_INPUT_ENA != ADDR or missing center");
     if (candidates == 1 && users <= 32) {
         if (ps)
             pair->diagnostic_pixel = found;

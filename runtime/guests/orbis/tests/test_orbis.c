@@ -6866,6 +6866,15 @@ static void submit_graphics(enum graphics_feature feature)
     }
     if (feature == GFX_FLAT_RAW) {
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        rl_orbis_graphics choices[] = { flat[0], flat[1], flat[0], flat[1] };
+        choices[0].requirements |= 1u << 8;
+        choices[1].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM0_ZW;
+        p.graphics = choices;
+        p.graphics_count = 4;
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        fprintf(stderr, "GFX10 exact PS/NGG launch: magenta\n");
+        p.graphics = flat;
+        p.graphics_count = 2;
         uint16_t ids[66];
         for (unsigned i = 0; i < 66; i++)
             ids[i] = (i + 2) % 3;

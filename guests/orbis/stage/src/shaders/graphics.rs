@@ -41,6 +41,7 @@ type NggParameters = Result<Vec<u32>, String>;
 pub(super) struct Catalog {
     entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
+    conflict: Option<&'static str>,
     pixel_snapshots: BTreeMap<Variant, snapshot::Plan>,
     ngg_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
@@ -568,6 +569,26 @@ fn backward(i: &Inst) -> bool {
 }
 
 impl Catalog {
+    fn record(&mut self, key: Variant, pc: u64, spv: Vec<u32>, plan: Option<snapshot::Plan>) {
+        use std::collections::btree_map::Entry;
+
+        match self.entries.entry(key) {
+            Entry::Occupied(row) => {
+                if row.get().1 != spv {
+                    self.conflict = Some("conflicting AOT shader spv");
+                } else if self.pixel_snapshots.get(row.key()) != plan.as_ref() {
+                    self.conflict = Some("conflicting AOT shader pixel_loads");
+                }
+            }
+            Entry::Vacant(row) => {
+                if let Some(plan) = plan {
+                    self.pixel_snapshots.insert(row.key().clone(), plan);
+                }
+                row.insert((pc, spv));
+            }
+        }
+    }
+
     fn add(&mut self, loads: Loads<'_>, addr: u64, pc: u64, h: &[u8]) -> Result<(), String> {
         let len = word(&h[68..]) as usize;
         if !pc.is_multiple_of(256) || len == 0 || !len.is_multiple_of(4) {
@@ -828,7 +849,7 @@ impl Catalog {
                     multiplier: None,
                     tables,
                 };
-                self.entries.entry(key).or_insert_with(|| (pc, spv.clone()));
+                self.record(key, pc, spv.clone(), None);
             }
             return Ok(());
         }
@@ -1096,8 +1117,7 @@ impl Catalog {
                 multiplier: None,
                 tables: None,
             };
-            self.pixel_snapshots.insert(key.clone(), plan);
-            self.entries.entry(key).or_insert((pc, spv));
+            self.record(key, pc, spv, Some(plan));
             return Ok(());
         }
 
@@ -1153,7 +1173,7 @@ impl Catalog {
                 multiplier: None,
                 tables: None,
             };
-            self.entries.entry(key).or_insert((pc, spv));
+            self.record(key, pc, spv, None);
             return Ok(());
         }
         let compare = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ");
@@ -1215,7 +1235,7 @@ impl Catalog {
                 multiplier: None,
                 tables: None,
             };
-            self.entries.entry(key).or_insert((pc, spv));
+            self.record(key, pc, spv, None);
             return Ok(());
         }
         if center_snapshot
@@ -1355,10 +1375,7 @@ impl Catalog {
                 multiplier: None,
                 tables: None,
             };
-            if let Some(plan) = plan {
-                self.pixel_snapshots.insert(key.clone(), plan);
-            }
-            self.entries.entry(key).or_insert((pc, spv));
+            self.record(key, pc, spv, plan);
             return Ok(());
         }
         let multiplier =
@@ -1460,7 +1477,7 @@ impl Catalog {
             options.dx10_clamp = clamp;
             options.color_format = colour;
             options.combined_sampler = true;
-            if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
+            {
                 let spv = if layered {
                     options.wave64 = true;
                     relift_gpu_amdgpu::lower::lower_layered_sample(&body, &options)
@@ -1474,7 +1491,7 @@ impl Catalog {
                     )
                 }
                 .map_err(|e| e.to_string())?;
-                slot.insert((pc, spv));
+                self.record(key, pc, spv, None);
             }
             return Ok(());
         }
@@ -1653,7 +1670,7 @@ impl Catalog {
             multiplier: multiplier.as_ref().map(|(path, _)| *path),
             tables: None,
         };
-        if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
+        {
             let mut options = Options::graphics(
                 Stage::Pixel,
                 users,
@@ -1704,10 +1721,7 @@ impl Catalog {
                 Isa::Ps5.lower(&program, &options)
             }
             .map_err(|e| e.to_string())?;
-            if let Some(plan) = branch_plan.or(mixed_plan) {
-                self.pixel_snapshots.insert(slot.key().clone(), plan);
-            }
-            slot.insert((pc, spv));
+            self.record(key, pc, spv, branch_plan.or(mixed_plan));
         }
         Ok(())
     }
@@ -1819,6 +1833,9 @@ impl Catalog {
     }
 
     pub(super) fn emit(&self, c: &mut String) -> Result<(&'static str, usize), BoxError> {
+        if let Some(reason) = self.conflict {
+            return Err(reason.into());
+        }
         for (reason, count) in &self.omitted {
             eprintln!("warning: PS5 graphics omitted ({count} calls): {reason}");
         }

@@ -489,6 +489,68 @@ fn ngg_position_words() -> Vec<u32> {
 }
 
 #[test]
+fn graphics_duplicate_payloads() {
+    let mut vertex = ngg_position_words();
+    vertex.push(0xbf810000);
+    let pixel = vec![
+        0xbe90_047e,
+        0xbefe_0a7e,
+        0x7e0a_020e,
+        0x100c_040c,
+        0x100e_060d,
+        0x1016_040e,
+        0xf094_0709,
+        0x0040_0805,
+        0xbf8c_3f70,
+        0xbefe_0410,
+        0x5e00_1308,
+        0x5e02_170a,
+        0xf800_1c0f,
+        0xffff_0100,
+        0xbf81_0000,
+    ];
+    for (stage, code, regs) in [
+        (
+            1,
+            pixel,
+            [
+                0x1c4, 0, 0x1c5, 4, 0x1b3, 0x302, 0x1b4, 0x302, 0x1b6, 1, 0x1b8, 0, 8, 0, 9, 0, 10,
+                0xc0000, 11, 30,
+            ],
+        ),
+        (
+            2,
+            vertex,
+            [
+                0x1b1u32, 0x80, 0x1c3, 4, 0x207, 0, 0x1c2, 1, 0x2d3, 1, 0x2e4, 0, 0xc8, 0, 0xc9, 0,
+                0x8a, 0, 0x8b, 0,
+            ],
+        ),
+    ] {
+        let mut h = vec![0u8; 96];
+        h[24..32].copy_from_slice(&72i64.to_le_bytes());
+        h[32..40].copy_from_slice(&112i64.to_le_bytes());
+        h[90] = stage;
+        h[92] = 4;
+        h.extend(regs.into_iter().flat_map(u32::to_le_bytes));
+        let data: Vec<_> = code.into_iter().flat_map(u32::to_le_bytes).collect();
+        let mut c = Catalog::default();
+        let lower = |c: &mut Catalog, pc| c.lower(&[(0, &h)], 0, pc, &h[..96], &data);
+        lower(&mut c, 256).unwrap();
+        let mut before = String::new();
+        assert_eq!(c.emit(&mut before).unwrap().1, usize::from(stage));
+        lower(&mut c, 512).unwrap();
+        let mut after = String::new();
+        c.emit(&mut after).unwrap();
+        assert_eq!(before, after);
+        c.entries.first_entry().unwrap().get_mut().1[3] ^= 1;
+        lower(&mut c, 768).unwrap();
+        let error = c.emit(&mut String::new()).unwrap_err();
+        assert!(error.to_string().contains("conflicting AOT shader spv"));
+    }
+}
+
+#[test]
 fn ngg_pos0_without_parameters_matches_registers() {
     let mut words = ngg_position_words();
     words.push(0xbf810000);

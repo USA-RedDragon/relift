@@ -10,6 +10,7 @@ struct Guard {
     equal: bool,
 }
 
+#[derive(Eq, PartialEq)]
 pub(super) struct Load {
     root: u32,
     words: u32,
@@ -21,7 +22,7 @@ pub(super) struct Load {
     buffer: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Eq, PartialEq)]
 pub(super) struct Plan {
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,

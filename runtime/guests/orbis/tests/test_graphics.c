@@ -918,6 +918,38 @@ TEST(orbis_graphics_exact_variants)
     catalog[0].ps_input_addr = 2;
     catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
     CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+    program.graphics_count = 3;
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | (1u << 19);
+    catalog[2] = catalog[0];
+    catalog[2].requirements = RL_ORBIS_PS_PERSP_PARAM0 | (2u << 19);
+    for (unsigned count = 1; count <= 2; count++) {
+        set(p, 0xA1B6, count);
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.pixel == &catalog[count == 1 ? 0 : 2]);
+    }
+    set(p, 0xA1B6, 3);
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "SPI_PS_IN_CONTROL") && !pair.pixel);
+    set(p, 0xA1B6, 1);
+    catalog[2] = catalog[0];
+    catalog[2].source = 0xabcde;
+    catalog[2].spv = (const uint32_t[]){ 0x07230203, 0x10000, 0, 2, 0 };
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "ambiguous AOT shader: pixel") && strstr(reason, "spv") && !strstr(reason, "abcde"));
+    catalog[2] = catalog[1];
+    catalog[2].requirements |= 1u << 8;
+    for (unsigned extra = 0; extra < 2; extra++) {
+        set(p, 0xA1B1, 2 * extra);
+        CHECK(!rl_orbis_graphics_select(&program, p, &pair) && pair.vertex == &catalog[1 + extra]);
+    }
+    set(p, 0xA1B1, 0);
+    catalog[2] = catalog[1];
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "ambiguous AOT shader: NGG"));
+    catalog[2].param_channels[0] = 3;
+    reason = rl_orbis_graphics_select(&program, p, &pair);
+    CHECK(reason && strstr(reason, "ambiguous AOT shader: NGG") && strstr(reason, "param_channels") && !pair.vertex);
+    program.graphics_count = 2;
+    catalog[0].requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_QUAD_CONTROL;
     const rl_orbis_pm4_packet rect_packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
     const rl_orbis_pm4_draw rect = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3,
                                     .primitive = RL_ORBIS_PRIM_RECTANGLES, .color[0].format = RL_ORBIS_RGBA8 };
