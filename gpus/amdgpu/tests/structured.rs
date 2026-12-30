@@ -19,9 +19,15 @@ fn check(name: &str, spv: Vec<u32>) {
     }
     assert_eq!(
         ops.iter().filter(|&&o| o == op::LOOP_MERGE).count(),
-        if name == "pair" { 2 } else { 1 }
+        match name {
+            "pair" => 2,
+            "partition" => 0,
+            _ => 1,
+        }
     );
-    assert!(ops.contains(&op::SELECTION_MERGE));
+    if name != "partition" {
+        assert!(ops.contains(&op::SELECTION_MERGE));
+    }
     assert!(!ops.contains(&op::SWITCH));
     if let Some(dir) = std::env::var_os("LOOP_DRAW_DIR") {
         let path = std::path::PathBuf::from(dir).join(format!("{name}.spv"));
@@ -169,4 +175,29 @@ fn refuses_wrong_rank_budget_and_incomplete_joins() {
     assert!(compile(&words, 0).unwrap_err().contains("first lane"));
     words[2] = 0x7e00_0207;
     assert!(compile(&words, 0).is_err());
+}
+
+#[test]
+fn saved_first_key_runs_once_per_pixel() {
+    let words = [
+        0xbe8e047e, 0x7e140502, 0x7d84040a, 0xbe8c246a, 0x0608060a, 0x8afe7e0c, 0xbf89fffa,
+        0xbefe040e, 0xf800180f, 0x04040404, 0xbf810000,
+    ];
+    check(
+        "partition",
+        compile(&words, 0x302).expect("first-key projection"),
+    );
+    for (at, replacement) in [
+        (0, 0xbe8e0408),
+        (2, 0x7d84060a),
+        (3, 0xbe8c2408),
+        (4, 0x0604060a),
+        (5, 0x8afe7e0a),
+        (7, 0xbefe040c),
+        (9, 0x05050505),
+    ] {
+        let mut bad = words;
+        bad[at] = replacement;
+        assert!(compile(&bad, 0x302).is_err(), "{at}");
+    }
 }

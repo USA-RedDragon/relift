@@ -730,3 +730,31 @@ fn scalar_pretest_must_dominate_each_update() {
         rejected(&changed);
     }
 }
+
+#[test]
+fn saved_group_retires_even_with_a_descriptor_read() {
+    for (wave, save, remove, limit) in [
+        (WaveSize::Wave64, 0xbe8c246a, 0x8afe7e0c, 64),
+        (WaveSize::Wave32, 0xbe8c3c6a, 0x8a7e7e0c, 32),
+    ] {
+        let code = [
+            0x7e140502, 0x7d84040a, save, 0xf42c0402, 0xfa000010, 0xbf8c0000, remove, 0xbf89fff8,
+            0xbf810000,
+        ];
+        assert_eq!(
+            prove(&graph(&code), wave).expect("saved first-key rank")[&0],
+            Bound::Constant(limit)
+        );
+        for (at, replacement) in [
+            (1, 0x7d84060a),
+            (2, save - 2),
+            (3, 0xf42c0202),
+            (6, remove + 2),
+            (7, 0xbf88fff8),
+        ] {
+            let mut bad = code;
+            bad[at] = replacement;
+            assert!(prove(&graph(&bad), wave).is_err(), "{wave:?} {at}");
+        }
+    }
+}

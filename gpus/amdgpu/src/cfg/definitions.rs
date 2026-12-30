@@ -362,6 +362,12 @@ fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
 
 pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
     let unknown = (u128::MAX, true);
+    if i.isa == Isa::Ps5 && i.name() == "S_BUFFER_LOAD_DWORDX8" {
+        return match i.field("SDATA") {
+            Some(d) if d + 8 <= 106 && d.is_multiple_of(4) => (255 << d, false),
+            _ => unknown,
+        };
+    }
     if i.isa == Isa::Ps5
         && matches!(i.encoding().name, "ENC_SOP2" | "SOP2_INST_LITERAL")
         && matches!(i.op().opcode, 22..=29)

@@ -1616,6 +1616,29 @@ fn pixel_fallback_checks_all_forward_edges_and_termination() {
 }
 
 #[test]
+fn pixel_loop_partition_by_position() {
+    let mut words = [
+        0xbe8e047e, 0x7e140502, 0x7d84040a, 0xbe8c246a, 0x0608060a, 0x8afe7e0c, 0xbf89fffa,
+        0xbefe040e, 0xf800180f, 0x04040404, 0xbf810000,
+    ];
+    let flags = |w: &[u32]| catalog(w, 9, 0x302, 0x302, 4).map(|c| c.entries.len());
+    assert_eq!(flags(&words), Ok(1));
+    let mut sampled = words.to_vec();
+    sampled.splice(8..8, [0xf0800108, 0x00400402, 0xbf8c3f70]);
+    assert_eq!(
+        flags(&sampled).unwrap_err(),
+        "pixel first lane loop derivative control unproved"
+    );
+    sampled[3] = 0xbe8c2408;
+    assert_eq!(
+        flags(&sampled).unwrap_err(),
+        "pixel first lane loop progress unproved"
+    );
+    words[4] = 0x0604060a;
+    assert!(flags(&words).unwrap_err().contains("first lane"));
+}
+
+#[test]
 fn pixel_loop_structured_nonzero_limit() {
     let mut words = [
         0xbe86_0385,

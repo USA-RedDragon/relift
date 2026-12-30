@@ -301,3 +301,37 @@ fn generated_splits_match_direct_wave_execution() {
         }
     }
 }
+
+#[test]
+fn direct_remainder_needs_matching_save_and_dead_vcc() {
+    for (wave, save, remove, width) in [
+        (Wave64, 0xbe8c246a, 0x8afe7e0c, 0x400),
+        (Wave32, 0xbe8c3c6a, 0x8a7e7e0c, 0x300),
+    ] {
+        let mut words = [
+            0xbe8e007e | width,
+            0x7e140502,
+            0x7d84040a,
+            save,
+            0x0608060a,
+            remove,
+            0xbf89fffa,
+            0xbefe000e | width,
+            0xbf800000,
+            0xbf810000,
+        ];
+        let result = |code: &[u32]| {
+            prove(&Graph::decode(Isa::Ps5, code).unwrap(), wave)
+                .remove(&1)
+                .unwrap()
+        };
+        assert_eq!(result(&words).unwrap().body, [4]);
+        for op in [0xbe93036a, 0xbe9303fb, 0xbe93030c] {
+            words[8] = op;
+            assert_eq!(result(&words), Err(Stop::ScalarEscape));
+        }
+        words[8] = 0xbf800000;
+        words[3] = save - 2;
+        assert_eq!(result(&words), Err(Stop::Equality));
+    }
+}

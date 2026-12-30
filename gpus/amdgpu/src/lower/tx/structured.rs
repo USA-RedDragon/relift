@@ -1,12 +1,58 @@
 use super::{LowerError, Options, Res, Stage, Tx, op};
 use crate::Isa;
-use crate::cfg::{Flow, Graph, WaveSize, progress};
+use crate::cfg::{Flow, Graph, WaveSize, first_key, progress};
 use crate::regions::{self, Body, Edge, Plan, Step, Tail};
 
 mod facts;
 
 fn stop(reason: &str) -> LowerError {
     LowerError::Unsupported(format!("pixel loop {reason}"))
+}
+
+fn project_keys(graph: &Graph, words: &[u32], wave: WaveSize) -> Res<Option<Graph>> {
+    if !graph
+        .nodes
+        .iter()
+        .any(|n| n.inst.name() == "V_READFIRSTLANE_B32")
+    {
+        return Ok(None);
+    }
+    let mut projected = words.to_vec();
+    let splits = first_key::prove(graph, wave);
+    if splits.is_empty() {
+        return Err(stop("first lane partition unproved"));
+    }
+    for split in splits.into_values() {
+        let split = split.map_err(|reason| match reason {
+            first_key::Stop::DescriptorSource | first_key::Stop::NonUniformDescriptor(_) => {
+                stop("first lane descriptor binding unproved")
+            }
+            _ => stop("first lane partition unproved"),
+        })?;
+        let key = u32::from(split.key_vgpr);
+        let start = graph.nodes[split.header].word;
+        let end = graph.nodes[split.latch].word;
+        projected[start..=end].fill(0xbf80_0000);
+        projected[start] = 0x7e00_0300 | key << 17 | key;
+        for n in split.body {
+            let node = &graph.nodes[n];
+            let i = &node.inst;
+            if i.name() == "S_NOP" {
+                continue;
+            }
+            if !matches!(i.encoding().name, "ENC_VOP1" | "ENC_VOP2") {
+                return Err(stop("first lane scalar body unproved"));
+            }
+            projected[node.word] = if i.field("SRC0") == Some(u32::from(split.key_sgpr)) {
+                (i.raw[0] & !511) | 256 | key
+            } else {
+                i.raw[0]
+            };
+        }
+    }
+    Graph::decode(Isa::Ps5, &projected)
+        .map(Some)
+        .map_err(|_| stop("first lane control"))
 }
 
 pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
@@ -25,16 +71,19 @@ pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
         return Err(stop("requires MRT0 ABGR32, mode c0 and ordinary inputs"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("unresolved control"))?;
-    let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
-    facts::screen(&graph)?;
-    if plan.loops.is_empty() {
-        return Err(stop("missing natural loop"));
-    }
     let wave = if options.wave64 {
         WaveSize::Wave64
     } else {
         WaveSize::Wave32
     };
+    let projected = project_keys(&graph, words, wave)?;
+    let collapsed = projected.is_some();
+    let graph = projected.unwrap_or(graph);
+    let plan = regions::build(&graph).map_err(|e| stop(&format!("structure {e:?}")))?;
+    facts::screen(&graph)?;
+    if plan.loops.is_empty() && !collapsed {
+        return Err(stop("missing natural loop"));
+    }
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
     let mut visits = vec![1u64; graph.nodes.len()];
     for (header, region) in &plan.loops {

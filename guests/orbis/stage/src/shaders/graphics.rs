@@ -1162,6 +1162,19 @@ impl Catalog {
                 Ok(flags) => flags,
                 Err(_) => {
                     if sample.is_some() || program.iter().any(|i| i.name() == "IMAGE_GET_LOD") {
+                        if program.iter().any(|i| i.name() == "V_READFIRSTLANE_B32") {
+                            use relift_gpu_amdgpu::cfg::{Graph, WaveSize, progress};
+                            let graph = Graph::decode_fragment(super::OrdinaryLaunch, &code)
+                                .map_err(|_| "pixel first lane loop graph")?;
+                            let width = if wave == 32 {
+                                WaveSize::Wave32
+                            } else {
+                                WaveSize::Wave64
+                            };
+                            progress::prove(&graph, width)
+                                .map_err(|_| "pixel first lane loop progress unproved")?;
+                            return Err("pixel first lane loop derivative control unproved".into());
+                        }
                         return Err("pixel loop derivative control unproved".into());
                     }
                     let (addr, flags) = if persp && center {

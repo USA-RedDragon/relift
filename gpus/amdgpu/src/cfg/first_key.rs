@@ -252,20 +252,26 @@ impl Region<'_> {
         }
         let key_vgpr = i.raw[0] as u8;
         let key_sgpr = (i.raw[0] >> 17) as u8;
-        let i = &self.nodes[remove].inst;
+        let direct = self.nodes[remainder].inst.field("SDST") == Some(126)
+            && self.nodes[remainder].inst.name().starts_with("S_ANDN2_");
+        let (i, middle) = if direct {
+            (&self.nodes[remainder].inst, &region[1..region.len() - 2])
+        } else {
+            (&self.nodes[remove].inst, middle)
+        };
         let remove_name = if self.wave == WaveSize::Wave32 {
             "S_ANDN2_B32"
         } else {
             "S_ANDN2_B64"
         };
-        let rank = i.field("SDST").ok_or(Stop::Retirement)?;
+        let rank = i.field("SSRC0").ok_or(Stop::Retirement)?;
         if i.name() != remove_name
-            || i.field("SSRC0") != Some(rank)
+            || i.field("SDST") != Some(if direct { 126 } else { rank })
             || i.field("SSRC1") != Some(126)
         {
             return Err(Stop::Retirement);
         }
-        if self.mov(&self.nodes[remainder].inst) != Some((126, rank)) {
+        if !direct && self.mov(&self.nodes[remainder].inst) != Some((126, rank)) {
             return Err(Stop::Remainder);
         }
         let Some((126, saved)) = self.mov(&self.nodes[restore].inst) else {
@@ -283,16 +289,30 @@ impl Region<'_> {
         let &compare = instructions
             .find(|&&n| self.nodes[n].inst.name() != "S_NOP")
             .ok_or(Stop::Equality)?;
-        let body = instructions.as_slice();
         let i = &self.nodes[compare].inst;
-        if !matches!(i.name(), "V_CMPX_EQ_U32" | "V_CMPX_EQ_I32")
+        let equal = if direct {
+            let save = &self.nodes[*instructions.next().ok_or(Stop::Equality)?].inst;
+            let expected = if self.wave == WaveSize::Wave32 {
+                "S_AND_SAVEEXEC_B32"
+            } else {
+                "S_AND_SAVEEXEC_B64"
+            };
+            save.name() == expected
+                && save.field("SDST") == Some(rank)
+                && save.field("SSRC0") == Some(106)
+                && matches!(i.name(), "V_CMP_EQ_U32" | "V_CMP_EQ_I32")
+        } else {
+            matches!(i.name(), "V_CMPX_EQ_U32" | "V_CMPX_EQ_I32")
+        };
+        let body = instructions.as_slice();
+        if !equal
             || i.encoding().name != "ENC_VOPC"
             || i.field("SRC0") != Some(key_sgpr.into())
             || i.field("VSRC1") != Some(key_vgpr.into())
         {
             return Err(Stop::Equality);
         }
-        self.entry(header, latch, rank, saved)?;
+        self.entry(header, latch, if direct { 126 } else { rank }, saved)?;
         let mut round = Round {
             key_vgpr,
             key_sgpr,
@@ -304,7 +324,8 @@ impl Region<'_> {
         for &n in body {
             round.check(&self.nodes[n].inst)?;
         }
-        self.continuation(restore, rank_mask | round.defined)?;
+        let vcc = if direct { 3 << 106 } else { 0 };
+        self.continuation(restore, rank_mask | round.defined | vcc)?;
         Ok(Split {
             header,
             latch,
@@ -335,7 +356,10 @@ impl Region<'_> {
                 "S_MOV_B32" | "S_MOV_B64" => {
                     let src = i.field("SSRC0").ok_or(Stop::UnknownContinuation)?;
                     let mask = if i.name() == "S_MOV_B64" { 3u128 } else { 1 };
-                    if src == 253 || src < 128 && changed & (mask << src) != 0 {
+                    if src == 253
+                        || src == 251 && changed & (1 << 106) != 0
+                        || src < 128 && changed & (mask << src) != 0
+                    {
                         return Err(Stop::ScalarEscape);
                     }
                 }

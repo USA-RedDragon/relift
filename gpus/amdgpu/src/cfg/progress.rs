@@ -244,6 +244,7 @@ impl Region<'_> {
             seen[n].push(facts);
             let i = &self.nodes[n].inst;
             let (mut writes, scc) = self.effects[n];
+            let mut saved = None;
             let mut out = None;
             if counter.is_some() {
                 self.retirement(&mut facts, i, writes);
@@ -278,6 +279,16 @@ impl Region<'_> {
                 } else if i.name().starts_with("S_CMP_") {
                     facts.scc = self.compare(i, &facts, counter);
                 }
+            } else if self.width(i, "S_AND_SAVEEXEC_B32", "S_AND_SAVEEXEC_B64")
+                && let Some((d, s)) = i.field("SDST").zip(i.field("SSRC0"))
+                && d < VCC as u32
+                && self.valid(d as usize)
+                && self.valid(s as usize)
+                && facts.regs[EXEC] == Input
+                && facts.regs[s as usize] == Group
+            {
+                saved = Some(d as usize);
+                out = Some((EXEC, Group));
             } else {
                 out = self.mask(i, &mut facts)?;
             }
@@ -293,6 +304,9 @@ impl Region<'_> {
             while writes != 0 {
                 facts.regs[writes.trailing_zeros() as usize] = Unknown;
                 writes &= writes - 1;
+            }
+            if let Some(dst) = saved {
+                facts.regs[dst] = Input;
             }
             if let Some((dst, value)) = out {
                 facts.regs[dst] = value;
