@@ -3,6 +3,7 @@ use super::*;
 use crate::lower::{Options, Stage};
 
 mod oracle;
+mod parameters;
 mod whole_quad;
 mod loops;
 
