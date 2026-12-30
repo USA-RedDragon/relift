@@ -572,3 +572,37 @@ fn sampled_terminal_kill_forms() {
         assert!(launch(bad).is_err());
     }
 }
+
+#[test]
+fn sampled_exact_gather_lz() {
+    let launch = |p: &[u32], params| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, params]);
+    for params in [0, 1] {
+        let mut code = CENTER[..5].to_vec();
+        if params == 0 {
+            code.extend([0x7e04_02f0, 0x7e06_02f0]);
+        } else {
+            code.push(CENTER[5]);
+            code.extend(&CENTER[8..12]);
+        }
+        let site = code.len();
+        code.extend([0xf11c_0108, CENTER[13], CENTER[14]]);
+        code.extend(&CENTER[16..]);
+        let c = launch(&code, params).expect("exact GATHER4_LZ without helper coordinates");
+        let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+        assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+        assert!(super::sampled_opcode(&c, 96));
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(".lod_clamp = true"));
+        capture(71 + params, spv, &text);
+        code[site] = 0xf100_0108;
+        let Err(reason) = launch(&code, params) else {
+            panic!("implicit gather without whole coordinates");
+        };
+        assert!(
+            reason.contains("implicit derivatives with undefined helpers"),
+            "{reason}"
+        );
+    }
+}

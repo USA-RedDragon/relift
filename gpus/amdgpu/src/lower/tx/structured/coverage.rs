@@ -378,7 +378,15 @@ impl<'g> Coverage<'g> {
         let token = self.ready(site, coords)?;
         let i = &self.graph.nodes[site].inst;
         let count = super::image_forms::decode(i)?.regs.len();
-        if !token.helpers && super::image_forms::explicit(i).is_err() {
+        let gather_lz = i.field("DIM") == Some(1)
+            && matches!(
+                i.name(),
+                "IMAGE_GATHER4_LZ"
+                    | "IMAGE_GATHER4_LZ_O"
+                    | "IMAGE_GATHER4_C_LZ"
+                    | "IMAGE_GATHER4_C_LZ_O"
+            );
+        if !token.helpers && !gather_lz && super::image_forms::explicit(i).is_err() {
             return Err(stop("implicit derivatives with undefined helpers"));
         }
         if coords.len() != count {

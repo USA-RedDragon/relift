@@ -121,3 +121,53 @@ fn exact_cohort_and_saveexec_preserves_whole_alias() {
         check(&reference, &[[0, 8]]).unwrap()
     );
 }
+
+#[test]
+fn exact_gather_lz_requires_no_neighbor_coordinates() {
+    for opcode in [71u32, 79, 87, 95] {
+        let mut body: Vec<_> = (3..8).map(|r| 0x7e00_0280 | r << 17).collect();
+        if opcode & 16 != 0 {
+            body.extend([0x7e04_02ff, 0x0000_0101]);
+        } else {
+            body.push(0x7e04_0280);
+        }
+        body.extend([0xf000_0108 | opcode << 18, SAMPLE[1]]);
+        let whole = [&PREFIX[..7], &body, &TAIL].concat();
+        let exact = [&PREFIX[..5], &body, &TAIL[..1], &TAIL[2..]].concat();
+        let reference = check(&whole, &[[0, 8]]).unwrap();
+        let module = check(&exact, &[[0, 8]]).expect("exact level-zero gather");
+        assert_eq!(module, reference);
+        for mode in [0, 1, 4, 5, 6] {
+            let mut bad = exact.clone();
+            let index = 5 + body.len() - 2;
+            bad[index] = (bad[index] & !(7 << 18)) | mode << 18;
+            let error = check(&bad, &[[0, 8]]).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("implicit derivatives with undefined helpers"),
+                "{opcode} mode {mode}: {error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn exact_gather_lz_does_not_define_neighbors() {
+    let gather = [0xf11c_0108, SAMPLE[1], TAIL[0]];
+    let permute = [0x7e08_02fa, 0xff08_b104];
+    let whole = [&PREFIX[..], &gather, &permute, &TAIL].concat();
+    check(&whole, &[[0, 8]]).unwrap();
+    let exact = [
+        &PREFIX[..],
+        &TAIL[1..2],
+        &gather,
+        &PREFIX[6..7],
+        &permute,
+        &TAIL,
+    ]
+    .concat();
+    assert!(
+        check(&exact, &[[0, 8]]).is_err_and(|e| e.to_string().contains("DPP undefined helpers"))
+    );
+}
