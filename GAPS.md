@@ -2631,6 +2631,7 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 ### PS5 guarded quad parameters and scalar loads
 
 - A prefix with `S_LOAD_DWORD` or `S_BUFFER_LOAD_DWORD` freezes the proven direct and buffer loads before the first SCC branch in issue order. Record version 9 compares two frozen or user values with `S_CMP_EQ_U32` (at least one frozen). Pending values and new snapshot loads inside the branch stop; the image and sampler descriptor loads retain their separate proof.
+- Version 10 compares one waited snapshot word with an inline integer, in either order, using the SCC branch polarity. A pending word, an unproved entry register or an EXEC mask is not a frozen source.
 - Before the guard, matched `V_INTERP_P1_F32` / `V_INTERP_P2_F32` pairs use perspective center. Beyond `ATTR0.xy`, only dense NGG parameters with identity routing and all read components exported link. The sample takes an XY or ZW pair. Sparse inputs, flat or default routing, wider rectangles and `V_INTERP_MOV_F32` outside `ATTR0.xy` still stop.
 
 ### PS5 discard snapshots: nonzero quad sampler masks

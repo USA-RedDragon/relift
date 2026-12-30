@@ -48,7 +48,7 @@ pub(super) struct Record {
     sampler: Path,
     guard: u32,
     value: u32,
-    snapshot_equal: Option<bool>,
+    snapshot_equal: Option<(bool, bool)>,
     inline_sampler: Option<[u32; 4]>,
     pub(super) planes: Option<PlaneSnapshot>,
     indexed: Option<Indexed>,
@@ -102,10 +102,11 @@ impl Record {
         if let Some(p) = self.planes {
             return p.emit(c, row);
         }
-        if let Some(equal) = self.snapshot_equal {
+        if let Some((equal, immediate)) = self.snapshot_equal {
+            let version = if immediate { 10 } else { 9 };
             return writeln!(
                 c,
-                "    {{ .row = {row}, .version = 9, .image = {}, .sampler = {}, .guard = {}, .guard_value = {}, .snapshot_equal = {equal} }},",
+                "    {{ .row = {row}, .version = {version}, .image = {}, .sampler = {}, .guard = {}, .guard_value = {}, .snapshot_equal = {equal} }},",
                 self.image, self.sampler, self.guard, self.value
             );
         }
@@ -205,7 +206,15 @@ fn paths(
         },
     };
     let (guard, value, snapshot_equal) = if let Some(([left, right], equal)) = frozen {
-        (left, right, Some(equal))
+        if right == 0 {
+            let bits = cmp.raw[0];
+            let value = constant(cmp, bits & 255)
+                .or_else(|| constant(cmp, bits >> 8 & 255))
+                .ok_or("guarded quad comparison")?;
+            (left, value, Some((equal, true)))
+        } else {
+            (left, right, Some((equal, false)))
+        }
     } else {
         let guard = 1 + (cmp.raw[0] >> 8 & 255);
         let value = constant(cmp, cmp.raw[0] & 255).ok_or("guarded quad comparison")?;

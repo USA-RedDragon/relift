@@ -340,9 +340,11 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
             "S_ENDPGM" if k + 1 == p.len() && exports == targets && clamp => (),
             _ if state.exec != Exec::Whole => return Err("guarded quad inactive helper".into()),
             "S_CMP_EQ_U32" if frozen && guard.is_none() => {
-                if !state.integer(a)
-                    || !state.integer(b)
-                    || state.s[a] != Scalar::Frozen && state.s[b] != Scalar::Frozen
+                let operand = |s| state.integer(s) || (128..=208).contains(&s);
+                if !operand(a)
+                    || !operand(b)
+                    || state.s.get(a) != Some(&Scalar::Frozen)
+                        && state.s.get(b) != Some(&Scalar::Frozen)
                 {
                     return Err("guarded quad snapshot guard source".into());
                 }

@@ -285,7 +285,10 @@ fn prove_impl(
             }
             _ if transparent && i.encoding().name.contains("SOPC") => (),
             "S_CMP_EQ_U32" if let Some(pair) = join_pair.take() => {
-                *pair = [state.span(a, 1)?, state.span(b, 1)?];
+                *pair = match (a, b) {
+                    (128..=208, reg) | (reg, 128..=208) => [state.span(reg, 1)?, 0],
+                    _ => [state.span(a, 1)?, state.span(b, 1)?],
+                };
             }
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => {
                 let (reg, code) = if a < 108 { (a, b) } else { (b, a) };

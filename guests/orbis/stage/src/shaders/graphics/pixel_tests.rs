@@ -2923,6 +2923,36 @@ fn guarded_quad_parameter_channels() {
 }
 
 #[test]
+fn guarded_quad_word_guard() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = 0xbf06806a;
+    words[12] = 0xbf850045;
+    words.splice(1..1, [0xf4040a03, 0xfa000000, 0xbf8cc07f]);
+    words.splice(7..7, [0xf4001a94, 0xfa000000, 0xbf8cc07f]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".version = 10,"));
+    assert!(text.contains(".guard = 35, .guard_value = 0, .snapshot_equal = true"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_GUARD_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    words[10] = 0xbf066a81;
+    words[18] = 0xbf840045;
+    let mut reverse = String::new();
+    run(&words).unwrap().emit_indirect(&mut reverse).unwrap();
+    assert!(reverse.contains(".guard = 35, .guard_value = 1, .snapshot_equal = false"));
+    for (at, value) in [(9, 0xbf8c017f), (10, 0xbf068020), (10, 0xbf06807e)] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        assert!(run(&bad).is_err(), "accepted {at}");
+    }
+}
+
+#[test]
 fn guarded_quad_live_snapshot() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;
