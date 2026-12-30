@@ -107,7 +107,8 @@ impl Facts {
 
     fn copy_mask(&mut self, d: u32, s: u32, options: &Options) -> Res<()> {
         let width = MaskWidth::from_wide(options.wave64);
-        if d <= options.user_sgprs
+        if d < options.user_sgprs
+            || d == options.user_sgprs && !options.combined_sampler
             || self.pending & (width.bits << d) != 0
             || d != 126 && !width.valid(d)
             || s != 126 && !width.valid(s)
@@ -126,6 +127,7 @@ impl Facts {
             }
             self.full = true;
         } else {
+            self.launch_primitive &= d != options.user_sgprs;
             self.scalar &= !(width.bits << d);
             self.masks |= 1 << d;
             self.coverage = (self.coverage & !(1 << d)) | (u128::from(full) << d);
@@ -648,9 +650,10 @@ pub(super) fn prove(
         } else if let Some(c) = coverage.filter(|c| c.transition(n)) {
             let dst = node.inst.raw[0] >> 16 & 127;
             let written = c.width.bits << dst;
-            if dst <= options.user_sgprs || written & state.pending != 0 {
-                return Err(stop("cohort overlaps launch or pending load"));
+            if dst < options.user_sgprs || written & state.pending != 0 {
+                return Err(stop("cohort overlaps user input or pending load"));
             }
+            state.launch_primitive &= dst != options.user_sgprs;
             state.scalar &= !written;
             state.masks &= !c.width.clobbered(written);
             state.scc &= node.inst.name() == c.width.mov;

@@ -47,6 +47,24 @@ fn sampled_launch_word_expires_independently_of_m0() {
 }
 
 #[test]
+fn sampled_saved_mask_replaces_dead_launch_not_m0() {
+    let run = |save: u32, after: &[u32]| {
+        let mut prefix = PREFIX;
+        prefix[5] = 0xbe80_047e | save << 16;
+        let mut tail = TAIL;
+        tail[1] = 0xbefe_0400 | save;
+        linear(2, &[&[0xbefc_0302], &prefix, after, &SAMPLE, &tail])
+    };
+    let pair = [0xc808_0000, 0xc809_0001];
+    let reference = run(30, &pair).unwrap();
+    assert_eq!(run(2, &pair).expect("saved mask reuses launch pair"), reference);
+    assert!(run(2, &[0xbefc_0302]).is_err());
+    assert!(run(2, &[0x7e04_0202]).is_err());
+    assert!(run(2, &[0xbe83_0380]).is_err());
+    assert!(run(3, &[]).is_err());
+}
+
+#[test]
 fn sampled_back_edge_reuses_launch_after_copy() {
     let run = |after: &[u32]| {
         let loads = [
