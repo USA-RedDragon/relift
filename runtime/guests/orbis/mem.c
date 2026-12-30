@@ -1658,6 +1658,56 @@ bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n)
     return ok;
 }
 
+static int compare_tile_offset(const void *a, const void *b)
+{
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return (x > y) - (x < y);
+}
+
+static bool distinct_gpu_tiles(uint64_t addr, size_t n)
+{
+    size_t count = n / 65536;
+    uint64_t *offsets = malloc(count * sizeof *offsets);
+    if (!offsets)
+        return false;
+    bool ok = true;
+    for (size_t i = 0; i < count; i++) {
+        const direct_view *v = direct_view_at(addr + i * 65536);
+        if (!v || !v->gpu_only || v->addr != addr + i * 65536 || v->size != 65536) {
+            ok = false;
+            break;
+        }
+        offsets[i] = v->alloc->offset + v->offset;
+    }
+    if (ok) {
+        qsort(offsets, count, sizeof *offsets, compare_tile_offset);
+        for (size_t i = 1; i < count; i++)
+            if (offsets[i] - offsets[i - 1] < 65536)
+                ok = false;
+    }
+    free(offsets);
+    return ok;
+}
+
+bool rl_orbis_draw_write_lock(uint64_t addr, size_t n)
+{
+    if (!n || ((addr | n) & 65535) || addr >= g_vm.size || n > g_vm.size - addr)
+        return false;
+    pthread_mutex_lock(&g_lock);
+    rl_vm_block b = rl_vm_query(&g_vm, addr);
+    if (b.perm == RL_VM_RW && n <= b.size - (addr - b.addr) &&
+        rl_orbis_compute_view_writable_locked(addr, n) && !rl_cw_host_code_guarded(&g_vm, addr, n)) {
+        const direct_view *v = direct_view_at(addr);
+        if (!v || n <= v->size - (addr - v->addr))
+            return true;
+    }
+    if (b.perm == RL_VM_NONE && direct_view_at(addr) &&
+        gpu_span_locked(addr, n, RL_VM_W, NULL, NULL) && distinct_gpu_tiles(addr, n))
+        return true;
+    pthread_mutex_unlock(&g_lock);
+    return false;
+}
+
 bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n)
 {
     pthread_mutex_lock(&g_lock);

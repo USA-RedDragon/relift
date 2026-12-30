@@ -72,6 +72,7 @@ TEST(pm4_gfx10_transfer_offsets)
 TEST(pm4_gfx10_64kb_detile_all_formats)
 {
     static uint8_t tile[65536], expected[65536 + 256], actual[65536 + 256];
+    static uint8_t stored[65536], scalar[65536];
     const uint32_t modes[] = { 27, 27, 27, 27, 24, 24, 24 };
     const uint32_t sizes[] = { 1, 4, 8, 16, 1, 2, 4 };
     for (unsigned i = 0; i < sizeof tile; i++)
@@ -99,15 +100,20 @@ TEST(pm4_gfx10_64kb_detile_all_formats)
                 CHECK(rl_orbis_gfx10_address(&layout, left, top, &start));
                 memset(expected, 0xb1, sizeof expected);
                 memset(actual, 0xb1, sizeof actual);
+                memset(stored, 0x73, sizeof stored);
+                memset(scalar, 0x73, sizeof scalar);
                 for (unsigned y = 0; y < h; y++) {
                     for (unsigned x = 0; x < w; x++) {
                         uint64_t off;
                         CHECK(rl_orbis_gfx10_offset(mode, bytes, 3 * tw, x + left, y + top, mask, &off));
                         memcpy(expected + y * stride + x * bytes, tile + (off & 65535), bytes);
+                        memcpy(scalar + (off & 65535), tile + (y * tw + x) * bytes, bytes);
                     }
                 }
                 rl_orbis_gfx10_detile_64kb(&layout, actual, stride, tile, w, h, mode, bytes, (uint16_t)start);
                 CHECK(!memcmp(actual, expected, sizeof expected));
+                rl_orbis_gfx10_tile_64kb(&layout, stored, tile, tw * bytes, w, h, mode, bytes, (uint16_t)start);
+                CHECK(!memcmp(stored, scalar, sizeof stored));
             }
         }
     }

@@ -289,6 +289,7 @@ bool rl_orbis_compute_view_writable_locked(uint64_t addr, size_t n);
 bool rl_orbis_agc_accessible(uint64_t addr, size_t n, uint32_t perm);
 bool rl_orbis_agc_read(uint64_t addr, void *dst, size_t n);
 bool rl_orbis_agc_write(uint64_t addr, const void *src, size_t n);
+bool rl_orbis_draw_write_lock(uint64_t addr, size_t n);
 bool rl_orbis_compute_view_readable_locked(uint64_t addr, size_t n);
 bool rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n);
 bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n);

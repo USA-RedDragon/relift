@@ -134,38 +134,55 @@ void rl_orbis_gfx10_detile_rgba8(const rl_orbis_gfx10_layout *layout, uint8_t *l
     rgba8_block(layout, linear, tile, stride, width, height, false);
 }
 
-static inline void detile_runs(const rl_orbis_gfx10_layout *layout, uint8_t *restrict linear, size_t stride,
-                               const uint8_t *restrict tile, uint32_t width, uint32_t height, uint32_t bytes, uint32_t run,
-                               uint16_t tile_bias)
+static inline void copy_runs(const rl_orbis_gfx10_layout *layout, uint8_t *restrict dst, const uint8_t *restrict src,
+                             size_t stride, uint32_t width, uint32_t height, uint32_t bytes, uint32_t run,
+                             uint16_t tile_bias, bool store)
 {
     uint32_t full = width & ~(run - 1);
     for (uint32_t y = 0; y < height; y++) {
-        uint8_t *dst = linear + y * stride;
         uint32_t row = layout->y[y] ^ tile_bias;
-        for (uint32_t x = 0; x < full; x += run)
-            memcpy(dst + x * bytes, tile + (row ^ layout->x[x]), run * bytes);
-        if (full < width)
-            memcpy(dst + full * bytes, tile + (row ^ layout->x[full]), (width - full) * bytes);
+        for (uint32_t x = 0; x < full; x += run) {
+            size_t linear = y * stride + x * bytes, tiled = row ^ layout->x[x];
+            memcpy(dst + (store ? tiled : linear), src + (store ? linear : tiled), run * bytes);
+        }
+        if (full < width) {
+            size_t linear = y * stride + full * bytes, tiled = row ^ layout->x[full];
+            memcpy(dst + (store ? tiled : linear), src + (store ? linear : tiled), (width - full) * bytes);
+        }
     }
+}
+
+static inline void copy_tile(const rl_orbis_gfx10_layout *layout, uint8_t *dst, const uint8_t *src, size_t stride,
+                             uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes, uint16_t tile_origin,
+                             bool store)
+{
+    uint16_t tile_bias = tile_origin ^ layout->y[0];
+    if (mode == RL_ORBIS_64KB_R_X && bytes == 4)
+        copy_runs(layout, dst, src, stride, width, height, 4, 4, tile_bias, store);
+    else if (bytes == 16)
+        copy_runs(layout, dst, src, stride, width, height, 16, 1, tile_bias, store);
+    else if (bytes == 8)
+        copy_runs(layout, dst, src, stride, width, height, 8, 2, tile_bias, store);
+    else if (bytes == 4)
+        copy_runs(layout, dst, src, stride, width, height, 4, 2, tile_bias, store);
+    else if (bytes == 2)
+        copy_runs(layout, dst, src, stride, width, height, 2, 2, tile_bias, store);
+    else if (mode == RL_ORBIS_64KB_R_X)
+        copy_runs(layout, dst, src, stride, width, height, 1, 8, tile_bias, store);
+    else
+        copy_runs(layout, dst, src, stride, width, height, 1, 2, tile_bias, store);
 }
 
 void rl_orbis_gfx10_detile_64kb(const rl_orbis_gfx10_layout *layout, uint8_t *linear, size_t stride,
                                 const uint8_t *tile, uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes,
                                 uint16_t tile_origin)
 {
-    uint16_t tile_bias = tile_origin ^ layout->y[0];
-    if (mode == RL_ORBIS_64KB_R_X && bytes == 4)
-        detile_runs(layout, linear, stride, tile, width, height, 4, 4, tile_bias);
-    else if (bytes == 16)
-        detile_runs(layout, linear, stride, tile, width, height, 16, 1, tile_bias);
-    else if (bytes == 8)
-        detile_runs(layout, linear, stride, tile, width, height, 8, 2, tile_bias);
-    else if (bytes == 4)
-        detile_runs(layout, linear, stride, tile, width, height, 4, 2, tile_bias);
-    else if (bytes == 2)
-        detile_runs(layout, linear, stride, tile, width, height, 2, 2, tile_bias);
-    else if (mode == RL_ORBIS_64KB_R_X)
-        detile_runs(layout, linear, stride, tile, width, height, 1, 8, tile_bias);
-    else
-        detile_runs(layout, linear, stride, tile, width, height, 1, 2, tile_bias);
+    copy_tile(layout, linear, tile, stride, width, height, mode, bytes, tile_origin, false);
+}
+
+void rl_orbis_gfx10_tile_64kb(const rl_orbis_gfx10_layout *layout, uint8_t *tile, const uint8_t *linear,
+                              size_t stride, uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes,
+                              uint16_t tile_origin)
+{
+    copy_tile(layout, tile, linear, stride, width, height, mode, bytes, tile_origin, true);
 }

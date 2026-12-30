@@ -1418,6 +1418,90 @@ static bool read_depth_with_gap(uint64_t addr, void *dst, size_t n)
     return read_tile(addr, dst, n);
 }
 
+static unsigned depth_publications;
+
+static const char *count_depth_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    if (addr == 0x420000 && n == 65536 && locked)
+        depth_publications++;
+    return rl_orbis_compute_publish(addr, before, after, n, locked);
+}
+
+TEST(pm4_gfx10_tiled_depth_writeback)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    enum { WIDTH = 7, HEIGHT = 5, PITCH = 128, MASK = 0, TILE = 65536 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    p->publish = count_depth_publish;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = WIDTH, .height = HEIGHT,
+                    .max_depth = 1, .right = WIDTH, .bottom = HEIGHT }, .depth = { .test = true, .write = true, .compare = 1 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    d.color[0].image = (rl_orbis_attachment){ 0x400000, WIDTH, HEIGHT, 4 * PITCH, 4, RL_ORBIS_64KB_R_X, MASK, PITCH };
+    d.depth.image = (rl_orbis_attachment){ 0x420000, WIDTH, HEIGHT, 4 * PITCH, 4, RL_ORBIS_64KB_Z_X, MASK, PITCH };
+    d.color[0].write_mask = 8;
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(0x400000, TILE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(0x420000, RL_ORBIS_PAGE, rw), 0);
+    static float initial[TILE / 4], expected[TILE / 4], actual[TILE / 4];
+    for (unsigned i = 0; i < TILE / 4; i++)
+        initial[i] = expected[i] = .75f;
+    for (unsigned y = 0; y < HEIGHT; y++) {
+        for (unsigned x = 0; x < WIDTH; x++) {
+            uint64_t off;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 4, PITCH, x, y, MASK, &off));
+            CHECK(off < RL_ORBIS_PAGE);
+            expected[off / 4] = .5f;
+        }
+    }
+    depth_publications = 0;
+    CHECK(rl_orbis_write(0x420000, initial, RL_ORBIS_PAGE));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(rl_orbis_read(0x420000, actual, RL_ORBIS_PAGE));
+    CHECK(!memcmp(actual, expected, RL_ORBIS_PAGE));
+    CHECK_EQ(depth_publications, 0);
+    CHECK(rl_orbis_write(0x420000, initial, RL_ORBIS_PAGE));
+    CHECK_EQ(rl_orbis_protect(0x420000, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(strstr(p->error, "guest depth target write failed"));
+    char refusal[sizeof p->error];
+    memcpy(refusal, p->error, sizeof refusal);
+    p->error[0] = '\0';
+    p->publish = NULL;
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(!strcmp(p->error, refusal));
+    CHECK(rl_orbis_read(0x420000, actual, RL_ORBIS_PAGE));
+    CHECK(!memcmp(actual, initial, RL_ORBIS_PAGE));
+    p->error[0] = '\0';
+    p->publish = count_depth_publish;
+    CHECK_EQ(rl_orbis_protect(0x420000, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(0x420000 + RL_ORBIS_PAGE, TILE - RL_ORBIS_PAGE, rw), 0);
+    CHECK(rl_orbis_write(0x420000, initial, TILE));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(rl_orbis_read(0x420000, actual, TILE));
+    CHECK(!memcmp(actual, expected, TILE));
+    CHECK_EQ(depth_publications, 1);
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(depth_publications, 1);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_odd_tiled_depth_load)
 {
     CHECK(rl_orbis_draw_require());
