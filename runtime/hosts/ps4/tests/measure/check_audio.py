@@ -49,7 +49,10 @@ def check(path):
             raise ValueError('open failed')
         for phase in ('initial', 'output', 'drain', 'close'):
             if phase != 'initial':
-                call(phase)
+                if phase == 'close':
+                    call(phase)
+                elif call(phase, False) != 512:
+                    raise ValueError(f'{phase}: expected one 512-frame grain')
             for name in (('closed-stamp',) if phase == 'close' else ('port', 'system', 'stamp')):
                 width = 8 if 'stamp' in name else 32
                 for fill in (0x5a, 0xa5):

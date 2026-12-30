@@ -35,7 +35,7 @@ static int collect(void)
     for (unsigned phase = 0; phase < 3 && !failed; ++phase) {
         if (phase) {
             text(phase == 1 ? "begin output\n" : "begin drain\n");
-            failed = result(sceAudioOutOutput(id, phase == 1 ? silent : NULL));
+            failed = result(sceAudioOutOutput(id, phase == 1 ? silent : NULL)) != 512;
         }
         for (int kind = 0; kind < 3 && !failed; ++kind)
             failed = query(id, kind, 0x5a) || query(id, kind, 0xa5);

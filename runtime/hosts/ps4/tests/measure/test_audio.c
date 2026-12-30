@@ -29,7 +29,7 @@ int sceAudioOutOutput(int id, const void *p)
     assert(id == 7);
     if (mode == 2) for (;;) pause();
     if (p) assert(!memcmp(p, (uint8_t[2048]){0}, 2048));
-    return 0;
+    return 512;
 }
 int sceAudioOutGetPortState(int id, void *out)
 {
@@ -57,7 +57,10 @@ int main(void)
         char data[8193] = {0};
         assert(f && fread(data, 1, 8192, f) > 0 && !fclose(f));
         assert(strstr(data, mode == 2 ? "begin output\ntimeout\n" : mode ? "guard-failed\nbegin close\nrc-le 00000000\nfailed\n" : "recorded\n"));
-        if (!mode) assert(strstr(data, "42424242") && strstr(data, "begin closed-stamp\n"));
+        if (!mode) {
+            assert(strlen(data) == 1638 && strstr(data, "42424242") && strstr(data, "begin closed-stamp\n"));
+            assert(strstr(data, "begin output\nrc-le 00020000\n") && strstr(data, "begin drain\nrc-le 00020000\n"));
+        }
         assert(!rename("audio-state.txt", mode == 0 ? "control-state" : mode == 1 ? "guard-state" : "timeout-state"));
     }
     puts("host control: paths, exclusive creation, guard rejection and worker deadline");
