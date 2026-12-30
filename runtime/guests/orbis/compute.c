@@ -627,6 +627,16 @@ static bool finish_program(dispatch_program *program, const rl_orbis_compute *k,
     return ok;
 }
 
+/** @brief Only the sparse attempt discards every fault and retries serially.
+ * The AOT image_store proof gives one terminal write per affine XYZ tuple;
+ * sparse rights allow no target reads or other stores. */
+static bool independent_image_grid(const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d, const uint8_t *pages)
+{
+    return pages && k->view_abi == 2 && k->image_store.load_words && !k->image_store_1d && k->wave64 &&
+           k->threads[2] == 1 && (uint64_t)k->threads[0] * k->threads[1] == 64 &&
+           (uint64_t)d->x * k->threads[0] <= UINT32_MAX && (uint64_t)d->y * k->threads[1] <= UINT32_MAX;
+}
+
 static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispatch *d,
                     const uint32_t *abi, const void *memory, const uint8_t *pages, rlvk_handle *cmd)
 {
@@ -685,7 +695,7 @@ static bool prepare(job *j, const rl_orbis_compute *k, const rl_orbis_pm4_dispat
         return false;
     v->vkCmdBindPipeline(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.pipeline);
     v->vkCmdBindDescriptorSets(*cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, j->program.layout, 0, 1, &set, 0, NULL);
-    if (k->view_abi) {
+    if (k->view_abi && !independent_image_grid(k, d, pages)) {
         if (!record_grid(j, *cmd, d))
             return false;
     } else {

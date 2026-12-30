@@ -721,6 +721,37 @@ fn guarded_image_store_enters_catalog() {
     }
 }
 
+#[test]
+fn guarded_image_store_rejects_interfering_groups() {
+    let launch = [([8, 8, 1], 0xb88, Some(true))];
+    let mut overlap = GUARDED_IMAGE_STORE.to_vec();
+    overlap[1] = 0x04010404;
+    assert!(referenced_catalog(&overlap, &launch).is_empty());
+    for (name, words) in [
+        ("BUFFER_ATOMIC_ADD", [0xe0c80010, 0x80020a14]),
+        ("DS_WRITE_B32", [0xd8340000, 0x00000401]),
+    ] {
+        let mut code = GUARDED_IMAGE_STORE.to_vec();
+        code.splice(16..16, words);
+        let p = Isa::Ps5.decode_all(&code).unwrap();
+        assert!(p.iter().any(|i| i.name() == name));
+        let options = Options {
+            wave64: true,
+            float_mode: 0xc0,
+            ieee: false,
+            ..Options::compute_wave(4, [8, 8, 1], 7, 1)
+        };
+        assert_eq!(
+            relift_gpu_amdgpu::cfg::compute::image_store::prove(&p, &options),
+            Err("image store must be the sole terminal memory write")
+        );
+        assert!(referenced_catalog(&code, &launch).is_empty());
+    }
+    let mut barrier = GUARDED_IMAGE_STORE.to_vec();
+    barrier.insert(16, 0xbf8a0000);
+    assert!(referenced_catalog(&barrier, &launch).is_empty());
+}
+
 fn image_store_with_own_base() -> Vec<u32> {
     let mut code = GUARDED_IMAGE_STORE.to_vec();
     code[5] = 0xf40c0001;

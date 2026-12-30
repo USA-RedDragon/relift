@@ -1885,6 +1885,20 @@ static bool fail_rsq_allocation;
 static _Thread_local size_t image_read_bytes, image_runs;
 static _Thread_local bool count_image, force_gap;
 static _Thread_local rlvk_buf *image_abi;
+static _Thread_local unsigned image_grids, image_groups, deny_target_page, image_publications;
+
+static const char *publish_grid(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    ++image_publications;
+    return rl_orbis_compute_publish(addr, before, after, n, locked);
+}
+
+static void RLVK_CALL count_image_grid(rlvk_handle cmd, uint32_t x, uint32_t y, uint32_t z)
+{
+    ++image_grids;
+    image_groups += x * y * z;
+    __real_rl_vkdev()->vkCmdDispatch(cmd, x, y, z);
+}
 
 bool __real_rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n);
 bool __wrap_rl_orbis_compute_view_read_locked(uint64_t addr, void *dst, size_t n);
@@ -1910,7 +1924,10 @@ bool __wrap_rl_vkdev_buf_make(const rlvk_dev *v, rlvk_buf *b, rlvk_size size, ui
             uint32_t *rights = (uint32_t *)image_abi->map + 42;
             if (rights[1] != 2 || rights[128] != 0 || rights[256] != 2)
                 return false;
-            rights[128] = 2;
+            if (deny_target_page)
+                rights[deny_target_page] = 0;
+            else
+                rights[128] = 2;
             if (!image_abi->coherent) {
                 rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE,
                                                    .memory = image_abi->memory, .size = UINT64_MAX };
@@ -1934,7 +1951,14 @@ TEST(orbis_compute_guarded_image_rsq_store)
     CHECK(rl_orbis_compute_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
-    enum { PAGE = RL_ORBIS_PAGE, W = 8, SLICE = 4096 };
+#if defined(__linux__)
+    static rlvk_dev device;
+    device = *rl_vkdev();
+    device.vkCmdDispatch = count_image_grid;
+    device.checked_QueueSubmit = count_submit;
+    compute_device = &device;
+#endif
+    enum { PAGE = RL_ORBIS_PAGE, W = 16, SLICE = 4096 };
     const uint64_t table = UINT64_C(0x400000000), surface = table + 128 * PAGE;
     uint64_t volume = table + 248 * PAGE;
     const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
@@ -1953,13 +1977,13 @@ TEST(orbis_compute_guarded_image_rsq_store)
     };
     uint32_t output_desc[] = {
         (uint32_t)(volume >> 8), (uint32_t)(volume >> 40) | (71u << 20) | (3u << 30),
-        1u | (7u << 14), 0xa0500facu, 1023, 0x00700000u, 0, 0,
+        3u | (15u << 14), 0xa0500facu, 255, 0x00700000u, 0, 0,
     };
     CHECK(rl_orbis_write(table + 64, input_desc, sizeof input_desc));
     static uint8_t before[32 * PAGE], after[32 * PAGE], expected[32 * PAGE];
     memset(before, 0x57, sizeof before);
     const rl_orbis_pm4_packet packet = { .opcode = 0x15 };
-    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 1, .y = 1, .z = 2, .initiator = 0x41 };
+    const rl_orbis_pm4_dispatch d = { .header = 0xc0031500, .x = 2, .y = 2, .z = 9, .initiator = 0x41 };
     rl_orbis_pm4 *queues[2];
     for (unsigned i = 0; i < 2; ++i) {
         queues[i] = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
@@ -1994,7 +2018,8 @@ TEST(orbis_compute_guarded_image_rsq_store)
                         at |= ((y >> bit) & 1) << (5 + 3 * bit);
                     }
                     CHECK(at < SLICE);
-                    memcpy(expected + at, texel, sizeof texel);
+                    unsigned tile = ((z / 8) * (W / 8) + y / 8) * (W / 8) + x / 8;
+                    memcpy(expected + tile * SLICE + at, texel, sizeof texel);
                 }
         rl_orbis_pm4 *p = queues[pass % 2];
         const rl_orbis_compute *selected = rl_orbis_compute_select(kernels, 1, p, &d, NULL);
@@ -2023,6 +2048,7 @@ TEST(orbis_compute_guarded_image_rsq_store)
             CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
         }
         image_read_bytes = image_runs = 0;
+        image_grids = image_groups = compute_submits = 0;
         count_image = true;
         force_gap = pass == 3;
 #endif
@@ -2031,6 +2057,9 @@ TEST(orbis_compute_guarded_image_rsq_store)
 #if defined(__linux__)
         count_image = false;
         CHECK(!force_gap);
+        CHECK_EQ(image_grids, 1);
+        CHECK_EQ(image_groups, d.x * d.y * d.z);
+        CHECK_EQ(compute_submits, pass == 3 ? 2 : 1);
         CHECK_EQ(image_runs, pass == 3 ? 2 : pass ? 0 : 1);
         CHECK_EQ(image_read_bytes, (pass == 3 ? 288 : pass == 2 ? 36 : 35) * PAGE);
 #endif
@@ -2052,6 +2081,44 @@ TEST(orbis_compute_guarded_image_rsq_store)
     rl_orbis_compute k = kernels[0];
     CHECK(!rl_orbis_compute_bind(&k, p, &d));
     CHECK(rl_orbis_write(volume, before, sizeof before));
+#if defined(__linux__)
+    const rl_orbis_pm4_dispatch rows = { .header = 0xc0031500, .x = 1, .y = 3, .z = 1, .initiator = 0x41 };
+    output_desc[2] = 7u | (31u << 14);
+    output_desc[4] = 63;
+    CHECK(rl_orbis_write(table + 32, output_desc, sizeof output_desc));
+    p->publish = publish_grid;
+    for (unsigned pass = 0; pass < 5; ++pass) {
+        rl_orbis_compute_reset();
+        CHECK(rl_orbis_write(volume, before, sizeof before));
+        rl_orbis_compute row = kernels[0];
+        CHECK(!rl_orbis_compute_bind(&row, p, &rows));
+        CHECK(!rl_orbis_compute_view_lock(row.base, &row.base, &row.bytes));
+        p->read = pass ? rl_orbis_compute_view_read_locked : read_formatted_store;
+        image_grids = image_groups = image_publications = compute_submits = 0;
+        count_image = true;
+        force_gap = pass >= 2;
+        deny_target_page = force_gap ? 256 + pass - 2 : 0;
+        bool ok = rl_orbis_compute_dispatch(&row, p, &packet, &rows);
+        rl_orbis_compute_view_unlock();
+        count_image = false;
+        p->read = rl_orbis_agc_read;
+        CHECK(ok && !force_gap);
+        CHECK_EQ(image_grids, pass != 0);
+        CHECK_EQ(compute_submits, pass >= 2 ? 2 : 1);
+        CHECK_EQ(image_publications, 1);
+        CHECK(rl_orbis_read(volume, after, sizeof after));
+        if (!pass) {
+            for (unsigned y = 0; y < rows.y; ++y)
+                CHECK(memcmp(after + y * PAGE, before + y * PAGE, PAGE));
+            memcpy(expected, after, sizeof after);
+        } else {
+            CHECK_EQ(memcmp(after, expected, sizeof after), 0);
+        }
+    }
+    deny_target_page = 0;
+    p->publish = rl_orbis_compute_publish;
+    CHECK(rl_orbis_write(volume, before, sizeof before));
+#endif
     const uint64_t gap = table + 12 * PAGE;
     CHECK_EQ(rl_orbis_protect(gap, PAGE, RL_ORBIS_PROT_READ), 0);
     CHECK(!rl_orbis_compute_view_lock(k.base, &k.base, &k.bytes));
@@ -2076,6 +2143,9 @@ TEST(orbis_compute_guarded_image_rsq_store)
     CHECK_EQ(memcmp(after, before, sizeof after), 0);
     for (unsigned i = 0; i < 2; ++i)
         rl_orbis_pm4_free(queues[i]);
+#if defined(__linux__)
+    compute_device = NULL;
+#endif
 }
 
 static bool read_xyz_grid(uint64_t addr, void *dst, size_t n)
