@@ -2794,7 +2794,7 @@ const CHARTERS: &[Charter] = &[
             "relift-ir",
             "relift-ws-analyze",
         ],
-        dev: &["relift-ws-formats"],
+        dev: &["relift-cache", "relift-ws-formats"],
         build: NONE,
     },
     Charter {

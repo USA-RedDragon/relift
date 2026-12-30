@@ -5726,6 +5726,7 @@ dependencies = [
 name = "relift-ws"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-cpu-x86-v30mz",
  "relift-emit",
  "relift-guest",

@@ -24,6 +24,7 @@ reviewed = {
     'guests/gb/exact/exact.c': [report + pend],
     'guests/sms/run/run.c': [report + pend],
     'guests/ngp/run/ngpmain.c': [report + pend],
+    'guests/ws/run/wsrun.c': [report + pend],
     'guests/odyssey2/run/odyssey2main.c': [report + pend],
     'guests/channelf/run/channelfmain.c': [report + pend],
     'cpus/w65c816/w65c816.c': [report + pend],

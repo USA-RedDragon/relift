@@ -18,6 +18,7 @@ relift-ir = { workspace = true }
 relift-ws-analyze = { workspace = true }
 
 [dev-dependencies]
+relift-cache = { workspace = true }
 relift-ws-formats = { workspace = true }
 
 [lints]

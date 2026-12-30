@@ -203,6 +203,8 @@ SAMCOUPE_INC := $(CORE_INC) -Iguests/samcoupe -Ichips/saa1099 -Ichips/floppy -Ic
 ENTERPRISE_INC := $(CORE_INC) -Iguests/enterprise -Ichips/floppy -Ichips/wd
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
 POKEMINI_INC := $(S1C88_INC) -Iguests/pokemini
+V30MZ_INC := $(CORE_INC) -Icpus/v30mz/include -Icpus/v30mz
+WS_INC := $(V30MZ_INC) -Iguests/ws -Iguests/ws/run -Iguests/ws/run/include
 VECTREX_INC := $(CORE_INC) -Iguests/vectrex -Ichips/via6522 -Ithird_party/emu2149
 VECTREXR_INC := $(M6809_INC) $(VECTREX_INC) -Iguests/vectrex/run
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
@@ -289,6 +291,8 @@ SAMCOUPE_SRCS := $(wildcard guests/samcoupe/*.c chips/saa1099/*.c)
 ENTERPRISE_SRCS := $(wildcard guests/enterprise/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 POKEMINI_SRCS := $(wildcard guests/pokemini/*.c)
+V30MZ_SRCS := $(wildcard cpus/v30mz/*.c)
+WS_SRCS := $(wildcard guests/ws/*.c guests/ws/run/*.c)
 VECTREX_SRCS := $(wildcard guests/vectrex/*.c) third_party/emu2149/emu2149.c
 VECTREXR_SRCS := $(wildcard guests/vectrex/run/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
@@ -345,6 +349,8 @@ SAMCOUPE_HDRS := $(CORE_HDRS) $(wildcard guests/samcoupe/*.h chips/saa1099/*.h) 
 ENTERPRISE_HDRS := $(CORE_HDRS) $(wildcard guests/enterprise/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 POKEMINI_HDRS := $(S1C88_HDRS) $(wildcard guests/pokemini/*.h)
+V30MZ_HDRS := $(CORE_HDRS) $(wildcard cpus/v30mz/include/relift/v30mz/*.h cpus/v30mz/*.h)
+WS_HDRS := $(V30MZ_HDRS) $(wildcard guests/ws/*.h guests/ws/run/*.h guests/ws/run/include/relift/ws/*.h)
 VECTREX_HDRS := $(CORE_HDRS) $(wildcard guests/vectrex/*.h chips/via6522/*.h third_party/emu2149/*.h)
 VECTREXR_HDRS := $(M6809_HDRS) $(VECTREX_HDRS) $(wildcard guests/vectrex/run/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
@@ -513,6 +519,8 @@ SAMCOUPE_TEST_SRCS := $(wildcard guests/samcoupe/tests/*.c)
 ENTERPRISE_TEST_SRCS := $(wildcard guests/enterprise/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 POKEMINI_TEST_SRCS := $(wildcard guests/pokemini/tests/*.c)
+V30MZ_TEST_SRCS := $(wildcard cpus/v30mz/tests/*.c)
+WS_TEST_SRCS := $(wildcard guests/ws/tests/*.c)
 VECTREX_TEST_SRCS := $(wildcard guests/vectrex/tests/*.c guests/vectrex/run/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
@@ -622,6 +630,8 @@ SAMCOUPE_OBJS := $(call obj,$(SAMCOUPE_SRCS))
 ENTERPRISE_OBJS := $(call obj,$(ENTERPRISE_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 POKEMINI_OBJS := $(call obj,$(POKEMINI_SRCS))
+V30MZ_OBJS := $(call obj,$(V30MZ_SRCS))
+WS_OBJS := $(call obj,$(WS_SRCS))
 VECTREX_OBJS := $(call obj,$(VECTREX_SRCS))
 VECTREXR_OBJS := $(call obj,$(VECTREXR_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
@@ -765,6 +775,8 @@ SAMCOUPE_TEST_OBJS := $(call obj,$(SAMCOUPE_TEST_SRCS))
 ENTERPRISE_TEST_OBJS := $(call obj,$(ENTERPRISE_TEST_SRCS))
 CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
 POKEMINI_TEST_OBJS := $(call obj,$(POKEMINI_TEST_SRCS))
+V30MZ_TEST_OBJS := $(call obj,$(V30MZ_TEST_SRCS))
+WS_TEST_OBJS := $(call obj,$(WS_TEST_SRCS))
 VECTREX_TEST_OBJS := $(call obj,$(VECTREX_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 A8_TEST_OBJS := $(call obj,$(A8_TEST_SRCS))
@@ -835,6 +847,8 @@ SAMCOUPE_LIB := $(BUILD)/librelift_samcoupe.a
 ENTERPRISE_LIB := $(BUILD)/librelift_enterprise.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 POKEMINI_LIB := $(BUILD)/librelift_pokemini.a
+V30MZ_LIB := $(BUILD)/librelift_v30mz.a
+WS_LIB := $(BUILD)/librelift_ws.a
 VECTREX_LIB := $(BUILD)/librelift_vectrex.a
 VECTREXR_LIB := $(BUILD)/librelift_vectrex_run.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
@@ -932,6 +946,10 @@ SAMCOUPE_TESTS := $(BUILD)/samcoupe_tests
 ENTERPRISE_TESTS := $(BUILD)/enterprise_tests
 CHANNELF_TESTS := $(BUILD)/channelf_tests
 POKEMINI_TESTS := $(BUILD)/pokemini_tests
+V30MZ_TESTS := $(BUILD)/v30mz_tests
+WS_TESTS := $(BUILD)/ws_tests
+WS_SYNTH_DIR := $(BUILD)/ws-synth-c
+WS_SYNTH := $(BUILD)/ws_synth
 VECTREX_TESTS := $(BUILD)/vectrex_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 A8_TESTS := $(BUILD)/a8_tests
@@ -1035,6 +1053,8 @@ TESTS += $(SAMCOUPE_TESTS)
 TESTS += $(ENTERPRISE_TESTS)
 TESTS += $(CHANNELF_TESTS)
 TESTS += $(POKEMINI_TESTS)
+TESTS += $(V30MZ_TESTS)
+TESTS += $(WS_TESTS)
 TESTS += $(VECTREX_TESTS)
 TESTS += $(VITA_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
@@ -1111,6 +1131,8 @@ all: $(SAMCOUPE_LIB)
 all: $(ENTERPRISE_LIB)
 all: $(CHANNELF_LIB)
 all: $(POKEMINI_LIB)
+all: $(V30MZ_LIB)
+all: $(WS_LIB)
 all: $(VECTREX_LIB) $(VECTREXR_LIB)
 all: $(VITA_LIB)
 all: $(ATARI_CHIPS_LIB)
@@ -1163,6 +1185,8 @@ libs: $(SAMCOUPE_LIB)
 libs: $(ENTERPRISE_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(POKEMINI_LIB)
+libs: $(V30MZ_LIB)
+libs: $(WS_LIB)
 libs: $(VECTREX_LIB) $(VECTREXR_LIB)
 libs: $(VITA_LIB)
 libs: $(ATARI_CHIPS_LIB)
@@ -1327,6 +1351,12 @@ $(CHANNELF_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS)
 $(POKEMINI_OBJS): $(BUILD)/obj/%.o: %.c $(POKEMINI_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(POKEMINI_INC) $(CFLAGS) -c $< -o $@
+$(V30MZ_OBJS): $(BUILD)/obj/%.o: %.c $(V30MZ_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(V30MZ_INC) $(CFLAGS) -c $< -o $@
+$(WS_OBJS): $(BUILD)/obj/%.o: %.c $(WS_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(WS_INC) $(CFLAGS) -c $< -o $@
 $(filter-out $(BUILD)/obj/third_party/%,$(VECTREX_OBJS)): $(BUILD)/obj/%.o: %.c $(VECTREX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VECTREX_INC) $(CFLAGS) -c $< -o $@
@@ -1489,6 +1519,12 @@ $(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
 $(POKEMINI_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(POKEMINI_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(POKEMINI_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(V30MZ_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(V30MZ_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(V30MZ_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(WS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(WS_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(WS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(VECTREX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VECTREXR_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VECTREXR_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -2011,6 +2047,12 @@ $(POKEMINI_LIB): $(POKEMINI_OBJS)
 $(FLOPPY_CHIPS_LIB): $(FLOPPY_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(V30MZ_LIB): $(V30MZ_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
+$(WS_LIB): $(WS_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(ACIA_CHIPS_LIB): $(ACIA_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -2195,6 +2237,8 @@ $(SAMCOUPE_TESTS): $(SAMCOUPE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SAMCOUPE_
 $(ENTERPRISE_TESTS): $(ENTERPRISE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ENTERPRISE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(POKEMINI_TESTS): $(POKEMINI_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(S1C88_OBJS) $(POKEMINI_OBJS)
+$(V30MZ_TESTS): $(V30MZ_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(V30MZ_OBJS)
+$(WS_TESTS): $(WS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(V30MZ_OBJS) $(WS_OBJS)
 $(VECTREX_TESTS): $(VECTREX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M6809_OBJS) $(VECTREXR_OBJS) $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
 $(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(ACIA_CHIPS_TESTS): $(ACIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ACIA_CHIPS_OBJS)
@@ -2529,6 +2573,8 @@ TEST_RUN += $(SAMCOUPE_TESTS)
 TEST_RUN += $(ENTERPRISE_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(POKEMINI_TESTS)
+TEST_RUN += $(V30MZ_TESTS)
+TEST_RUN += $(WS_TESTS)
 TEST_RUN += $(VECTREX_TESTS)
 TEST_RUN += $(VITA_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
@@ -2635,6 +2681,27 @@ test-channelf: $(CHANNELF_TESTS)
 .PHONY: test-pokemini
 test-pokemini: $(POKEMINI_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(POKEMINI_TESTS))"
+
+.PHONY: ws-synth-c
+ws-synth-c:
+	cd .. && cargo run -q --locked -p relift-ws --example synth_c -- "$(abspath $(WS_SYNTH_DIR))"
+
+$(WS_SYNTH): ws-synth-c guests/ws/run/tests/e2e/synth_main.c $(CORE_OBJS) $(V30MZ_OBJS) $(WS_OBJS) $(WS_HDRS)
+	@rm -f $(WS_SYNTH_DIR)/*.o $(WS_SYNTH_DIR)/*/*.o
+	for f in $(WS_SYNTH_DIR)/*.c $(WS_SYNTH_DIR)/*/*.c; do \
+		$(CC) -std=gnu11 $(OPT) -g $(TARGET_FLAGS) $(CPU_FLAGS) $(ARCH_FLAGS) -fPIC -D_GNU_SOURCE $(WS_INC) -c "$$f" -o "$$f.o" || exit 1; \
+	done
+	$(CC) $(CFLAGS_BASE) $(WS_INC) $(CFLAGS) -c guests/ws/run/tests/e2e/synth_main.c -o $(WS_SYNTH_DIR)/synth_main.o
+	$(CC) $(TARGET_FLAGS) $(CPU_FLAGS) $(WS_SYNTH_DIR)/*.o $(WS_SYNTH_DIR)/*/*.o $(CORE_OBJS) $(V30MZ_OBJS) $(WS_OBJS) -o $@ $(TEST_LDFLAGS) $(LDLIBS)
+
+.PHONY: test-ws
+test-ws: $(V30MZ_TESTS) $(WS_TESTS) $(WS_SYNTH)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(V30MZ_TESTS))"
+	$(TEST_READ_ONLY_CWD) "$(abspath $(WS_TESTS))"
+	"$(abspath $(WS_SYNTH))"
+	@rc=0; RELIFT_REPORT_DIR="$(abspath $(WS_SYNTH_DIR))" "$(abspath $(WS_SYNTH))" --mismatch >"$(WS_SYNTH_DIR)/miss.log" 2>&1 || rc=$$?; \
+		test "$$rc" = 70 && grep -F 'no lifted code at 0000:2000 (linear 0x02000, internal RAM, bytes that no lifted group holds)' "$(WS_SYNTH_DIR)/miss.log"
+
 .PHONY: test-vectrex
 test-vectrex: $(VECTREX_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(VECTREX_TESTS))"
