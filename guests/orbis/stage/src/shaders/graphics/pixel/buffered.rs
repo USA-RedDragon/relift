@@ -223,9 +223,7 @@ pub(crate) fn prove(
                 let dest = (w >> 17) & 255;
                 if w & 256 != 0 {
                     state.require(source)?;
-                } else if level_zero && source == 255
-                    || !state.scalar(source, false) && !matches!(source, 240..=248)
-                {
+                } else if level_zero && source == 255 || !state.vector_scalar(source, false) {
                     return Err("buffered scalar not ready".into());
                 }
                 state.require((w >> 9) & 255)?;

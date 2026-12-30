@@ -13,6 +13,9 @@ fn shifted_perspective_fp16() {
         vcc[1] = 0x8f6a8104;
         vcc[4] = 0x7e06026a;
         catalog(&vcc, 4, 2, 2, users).unwrap();
+        let mut pair = vcc.to_vec();
+        pair.insert(2, 0xbe88046a);
+        assert!(catalog(&pair, 4, 2, 2, users).is_err());
         vcc[4] = 0x7e06026b;
         assert!(catalog(&vcc, 4, 2, 2, users).is_err());
         assert_eq!(c.entries.first_key_value().unwrap().0.requirements, 256);
@@ -263,6 +266,39 @@ fn shifted_sdwa_class() {
     assert!(build(&bad).is_err());
     bad[30] = 0x7d104ef9;
     assert!(build(&bad).is_err());
+}
+
+#[test]
+fn shifted_mac_vcc_high() {
+    let build =
+        |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
+    let mut words = shifted_buffer_mrt(5);
+    words.splice(22..22, [0xf4041a81, 0xfa000000, 0xbf8cc07f, 0x3e14106b]);
+    build(&words).expect("waited MAC high word");
+    let refuse = |w: &[u32], reason: &str| {
+        assert_eq!(build(w).err().as_deref(), Some(reason));
+    };
+    let unavailable = "buffered scalar not ready";
+    let mut low = words.clone();
+    low[22] = 0xf4001a81;
+    refuse(&low, unavailable);
+    let mut stale = words.clone();
+    stale.splice(25..25, [0x7c0c12f9, 0x06060008]);
+    refuse(&stale, unavailable);
+    stale[26] = 0x0686006b;
+    refuse(&stale, "pixel SDWA compare aliases VCC");
+    let mut pending = words.clone();
+    pending.splice(25..25, [0xf4001ac1, 0xfa000004, 0xbf8cc17f]);
+    pending.insert(29, 0xbf8cc07f);
+    refuse(&pending, unavailable);
+    pending[27] = 0xbf8cc07f;
+    build(&pending).expect("waited replacement before MAC");
+    words[25] = 0x7c02126b;
+    refuse(&words, "pixel vector unavailable scalar");
+    for src in [108, 109] {
+        words[25] = 0x3e141000 | src;
+        refuse(&words, unavailable);
+    }
 }
 
 #[test]

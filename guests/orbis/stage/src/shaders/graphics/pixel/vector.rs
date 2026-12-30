@@ -1,6 +1,12 @@
 use super::{Inst, State, Value};
 
 impl State {
+    pub(super) fn vector_scalar(&self, src: u32, compare: bool) -> bool {
+        matches!(src, 240..=248)
+            || self.scalar(src, false)
+            || src == 107 && !compare && self.scalars & (1 << 107) != 0
+    }
+
     pub(super) fn vector(&mut self, i: &Inst, vcc: &mut bool) -> Result<(), String> {
         let [w, z, ..] = i.raw;
         let compare = matches!(i.name(), "V_CMP_LT_F32" | "V_CMP_LE_F32");
@@ -93,11 +99,7 @@ impl State {
         for &src in &args[..n] {
             if src >= 256 {
                 self.require(src - 256)?;
-            } else if src == 107 && !compare && self.scalars & (1 << 107) != 0 {
-                continue;
-            } else if !matches!(src, 240..=248)
-                && (!self.scalar(src, false) || src == 255 && !literal)
-            {
+            } else if !self.vector_scalar(src, compare) || src == 255 && !literal {
                 return Err("pixel vector unavailable scalar".into());
             }
         }
