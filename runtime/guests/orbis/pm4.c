@@ -342,6 +342,9 @@ static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     if (k->header == 0xc0027900u && k->body[0] == 0x342 && (k->body[1] >> 16 == 0xc801 || k->body[1] >> 16 == 0xc802))
         return true;
     switch (k->opcode) {
+    case 0x40:
+    case 0x50:
+        return true;
     case RL_PM4_SET_SH_REG:
         if ((k->header & 255) == 2 && k->count >= 2 && b[0] >= 0x200 && b[0] < 0x260 && k->count - 1 <= 0x260 - b[0])
             return true;

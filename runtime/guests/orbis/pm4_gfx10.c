@@ -54,21 +54,59 @@ unsigned rl_orbis_gfx10_release_index(unsigned event, unsigned gcr, unsigned sel
     }
 }
 
+static bool copy_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    rl_shadow_stop(SH_DMA);
+    const char *name = p->acb || p->mec_end ? "sceAgcAcbCopyData" : "sceAgcDcbCopyData";
+    if (k->header != 0xc0044000 || k->count != 5 || !p->ordered_memory || !rl_orbis_local_control(name))
+        return rl_orbis_pm4_fail(p, k, "opcode 0x40: COPY_DATA requires ordered memory and %s opt-in", name);
+    const uint32_t *w = k->body;
+    const unsigned sel = w[0] & 15;
+    const size_t n = w[0] & 0x10000 ? 8 : 4;
+    const uint64_t src = (uint64_t)w[2] << 32 | w[1], dst = (uint64_t)w[4] << 32 | w[3];
+    if ((w[0] & ~0x0601600fu) != 0x100200 || (sel != 2 && sel != 5) || (dst & (n - 1)) ||
+        (sel == 2 && (src & (n - 1))) || (sel == 5 && n == 4 && w[2]))
+        return rl_orbis_pm4_fail(p, k, "unsupported COPY_DATA selector, control or alignment");
+    const char *why = rl_orbis_dma_ranges(src, dst, n, sel == 5);
+    if (why)
+        return rl_orbis_pm4_fail(p, k, "COPY_DATA: %s", why);
+    uint64_t value = src;
+    if ((sel != 5 && !rl_shadow_read(p, SH_DMA, src, &value, n)) || !rl_shadow_write(p, SH_DMA, dst, &value, n))
+        return rl_orbis_pm4_fail(p, k, "COPY_DATA transfer failed");
+    return true;
+}
+
 static bool dma_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     rl_shadow_stop(SH_DMA);
-    if (k->header != 0xc0055000 || k->count != 6 || k->body[0] != 0xe0302000 || k->body[5] != 0x40000044 ||
-        !p->ordered_memory || p->mec_begin || !rl_orbis_local_control("sceAgcDcbDmaData"))
-        return rl_orbis_pm4_fail(p, k, "opcode 0x50: unverified DMA_DATA form or ordering");
-    uint64_t src = ((uint64_t)k->body[2] << 32) | k->body[1];
-    uint64_t dst = ((uint64_t)k->body[4] << 32) | k->body[3];
-    const char *why = rl_orbis_dma_ranges(src, dst);
+    const bool mec = p->acb || p->mec_end;
+    const char *name = mec ? "sceAgcAcbDmaData" : "sceAgcDcbDmaData";
+    const uint32_t *w = k->body;
+    if (k->header != 0xc0055000 || k->count != 6 || !p->ordered_memory || !rl_orbis_local_control(name) ||
+        (w[0] & ~0x66306000u) != (mec ? 0 : 0x80000000u) || (w[5] & 0x3c000000))
+        return rl_orbis_pm4_fail(p, k, "opcode 0x50: unverified DMA_DATA form or ordering for %s", name);
+    const unsigned from = (w[0] >> 29) & 3, to = (w[0] >> 20) & 3;
+    const size_t n = w[5] & 0x3ffffff;
+    const uint64_t src = (uint64_t)w[2] << 32 | w[1], dst = (uint64_t)w[4] << 32 | w[3];
+    if (!mec && w[0] == 0x80000000 && !src && !dst && !w[5])
+        return true;
+    if (from == 1 || (to != 0 && to != 3) || (from == 2 && (w[2] || ((dst | n) & 3))))
+        return rl_orbis_pm4_fail(p, k, "unsupported DMA_DATA selector or fill alignment");
+    const char *why = rl_orbis_dma_ranges(src, dst, n, from == 2);
     if (why)
         return rl_orbis_pm4_fail(p, k, "%s", why);
-    uint8_t data[68];
-    if (!rl_shadow_read(p, SH_DMA, src, data, sizeof data) || !rl_shadow_write(p, SH_DMA, dst, data, sizeof data))
-        return rl_orbis_pm4_fail(p, k, "DMA_DATA transfer failed");
-    return true;
+    uint8_t local[256];
+    uint8_t *data = n <= sizeof local ? local : malloc(n);
+    if (!data)
+        return rl_orbis_pm4_fail(p, k, "DMA_DATA staging allocation failed");
+    if (from == 2) {
+        for (size_t i = 0; i < n; i += 4)
+            memcpy(data + i, w + 1, 4);
+    }
+    bool ok = (from == 2 || rl_shadow_read(p, SH_DMA, src, data, n)) && rl_shadow_write(p, SH_DMA, dst, data, n);
+    if (data != local)
+        free(data);
+    return ok || rl_orbis_pm4_fail(p, k, "DMA_DATA transfer failed");
 }
 
 static bool local_release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -1289,6 +1327,7 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [0x2F] = num_instances,
         [RL_PM4_DRAW_INDEX_OFFSET_2] = direct_draw,
         [RL_PM4_WRITE_DATA] = write_data,
+        [0x40] = copy_data,
         [0x50] = dma_data,
         [RL_PM4_INDIRECT_BUFFER] = rl_orbis_pm4_indirect_buffer,
         [0x42] = pfp_sync_me,

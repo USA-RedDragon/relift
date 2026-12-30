@@ -166,6 +166,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcAcbCopyData", "sceAgcDcbCopyData",
     "sceAgcAcbWaitRegMem",
     "sceAmprAmmCommandBufferAllocatePaForPrt",
     "sceAmprAmmCommandBufferConstructor",
@@ -3706,7 +3707,7 @@ typedef struct {
     uint32_t packet[16];
     size_t words;
     const char *decode_error;
-    bool tagged_wait;
+    bool tagged_wait, raw_acb;
     uint64_t write_dst;
 } stack_packet_case;
 
@@ -3740,7 +3741,8 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
     rl_fn f = rl_orbis_miss(c, target);
     const uint64_t next = f(c, mem);
     bool ok = next == ret && c->r[RL_X64_RSP] == args_sp && rl_ld64(mem, args_sp - 8) == ret &&
-        c->r[RL_X64_RAX] == INSTANCE_WORDS && rl_ld64(mem, INSTANCE_DCB + 16) == end;
+        c->r[RL_X64_RAX] == (t->raw_acb ? t->words : INSTANCE_WORDS) &&
+        rl_ld64(mem, INSTANCE_DCB + 16) == (t->raw_acb ? INSTANCE_WORDS : end);
     for (size_t i = 0; i < 7; ++i)
         ok &= rl_ld64(mem, args_sp + 8 * i) == t->stack[i];
     for (size_t i = 0; i < t->words; ++i)
@@ -3752,8 +3754,9 @@ static uint64_t stack_packet_entry(rl_ctx *c, uint8_t *mem)
             p->ordered_memory = true;
             ok &= rl_ld32(mem, t->packet[4]) == 0;
         }
-        if (t->tagged_wait)
+        if (t->tagged_wait || t->packet[0] == 0xc0044000)
             p->ordered_memory = true;
+        p->acb = t->raw_acb;
         if (t->write_dst) {
             const uint64_t desc = INSTANCE_WORDS + 96;
             rl_st64(mem, desc, INSTANCE_WORDS);
@@ -17204,6 +17207,32 @@ TEST(orbis_dma_local_control)
 #endif
 
 #ifndef _WIN32
+TEST(orbis_agc_copy_data_builders)
+{
+    enum { src = INSTANCE_WORDS + 64, dst = INSTANCE_WORDS + 160 };
+    stack_packet_case cases[] = {
+        { .a = { INSTANCE_DCB, 2, 2, src, dst, 8 },
+          .packet = { 0xc0044000, 0x110202, src, 0, dst, 0 }, .words = 6 },
+        { .a = { INSTANCE_WORDS, 6, 2, 2, src, dst }, .stack = { 8 }, .raw_acb = true,
+          .packet = { 0xc0044000, 0x110202, src, 0, dst, 0 }, .words = 6 },
+    };
+    for (unsigned i = 0; i < 2; ++i) {
+        const char *name = i ? "sceAgcAcbCopyData" : "sceAgcDcbCopyData";
+        CHECK(table_nid(name));
+        stack_packet_run run = { name, &cases[i] };
+        char out[2048];
+        CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, name));
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbCopyData,sceAgcAcbCopyData,sceAgcDriverSubmitAcb", 1), 0);
+        check_stack_packet(name, &cases[i]);
+        cases[i].a[i ? 1 : 5] = 5;
+        CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
+        CHECK(strstr(out, name));
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(orbis_dma_copy_stack)
 {
     const char *name = "sceAgcDcbDmaData";
@@ -17216,11 +17245,15 @@ TEST(orbis_dma_copy_stack)
     char out[2048];
     for (unsigned i = 1; i <= 11; ++i) {
         uint64_t *slot = i < 6 ? &t.a[i] : &t.stack[i - 6];
-        *slot ^= 1;
+        uint64_t saved = *slot;
+        *slot = i == 4 || i == 7 ? 0 : UINT64_MAX;
         CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
         CHECK(strstr(out, "sceAgcDcbDmaData:") != NULL);
-        *slot ^= 1;
+        *slot = saved;
     }
+    t.stack[2] = 65;
+    t.packet[6] = 0x40000041;
+    check_stack_packet(name, &t);
     t.a[4] = src + 4;
     CHECK_EQ(in_child(stack_packet_child, &run, out, sizeof out), 70);
     CHECK(strstr(out, "unverified DMA_DATA overlap") != NULL);
@@ -17271,6 +17304,69 @@ TEST(orbis_dma_direct_alias)
     CHECK_EQ(rl_orbis_direct_release(0, page * 2), 0);
 }
 
+TEST(orbis_dma_variable_and_copy_order)
+{
+    enum { src = DATA + 257, dst = DATA + 1025, out = DATA + 2048, marker = out + 32 };
+    uint8_t bytes[513], guard[517], got[517];
+    for (unsigned i = 0; i < sizeof bytes; ++i)
+        bytes[i] = (uint8_t)(i * 23 + 11);
+    memset(guard, 0xa7, sizeof guard);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK(rl_orbis_write(src, bytes, sizeof bytes));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->ordered_memory = true;
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbDmaData,sceAgcAcbDmaData,sceAgcDcbCopyData,sceAgcAcbCopyData,sceAgcDriverSubmitAcb", 1), 0);
+    for (unsigned queue = 0; queue < 2; ++queue) {
+        p->acb = queue != 0;
+        uint32_t stream[] = {
+            0xc0055000, queue ? 0x60302000 : 0xe0302000, src, 0, dst, 0, 0x40000000,
+            0xc0044000, 0x110202, dst + 7, 0, out, 0,
+            0xc0044000, 0x100205, 0x11223344, 0, out + 8, 0,
+            0xc0055000, queue ? 0x40000000 : 0xc0000000, 0xa1b2c3d4, 0, out + 12, 0, 12,
+            0xc0064900, 0x514, 0x20000000, marker, 0, 0xfeed, 0, 0,
+        };
+        const unsigned sizes[] = { 1, 15, 64, 67, 69, 96, 513 };
+        for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; ++i) {
+            unsigned n = sizes[i];
+            stream[6] = 0x40000000 | n;
+            CHECK(rl_orbis_write(dst - 1, guard, sizeof guard));
+            CHECK(rl_orbis_write(out, guard, sizeof guard));
+            CHECK(rl_orbis_write(DATA, stream, sizeof stream));
+            CHECK(rl_orbis_pm4_run(p, DATA, sizeof stream / 4));
+            CHECK(rl_orbis_read(dst - 1, got, sizeof got));
+            CHECK_EQ(got[0], guard[0]);
+            CHECK_EQ(memcmp(got + 1, bytes, n), 0);
+            CHECK_EQ(memcmp(got + 1 + n, guard, sizeof got - 1 - n), 0);
+            CHECK_EQ(rl_orbis_ld64(out), rl_ld64(got, 8));
+            CHECK_EQ(rl_orbis_ld64(out + 8), UINT64_C(0xa1b2c3d411223344));
+            CHECK_EQ(rl_orbis_ld64(out + 16), UINT64_C(0xa1b2c3d4a1b2c3d4));
+            CHECK_EQ(rl_orbis_ld64(out + 24), UINT64_C(0xa7a7a7a7a7a7a7a7));
+            CHECK_EQ(rl_orbis_ld64(marker), UINT64_C(0xa7a7a7a70000feed));
+        }
+        if (!queue) {
+            const uint32_t drain[] = { 0xc0055000, 0x80000000, 0, 0, 0, 0, 0 };
+            CHECK(rl_orbis_write(DATA, drain, sizeof drain));
+            CHECK(rl_orbis_pm4_run(p, DATA, 7));
+        }
+        const struct { unsigned at, toggle; } bad[] = {
+            { 1, 0x80000000 }, { 1, 0x40000000 }, { 6, 0x04000000 }, { 8, 0x10 },
+            { 9, 4 }, { 11, 1 }, { 14, 2 }, { 22, 1 }, { 25, 1 },
+        };
+        for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+            stream[bad[i].at] ^= bad[i].toggle;
+            CHECK(rl_orbis_write(out, guard, sizeof guard));
+            CHECK(rl_orbis_write(DATA, stream, sizeof stream));
+            CHECK(!rl_orbis_pm4_run(p, DATA, sizeof stream / 4));
+            CHECK_EQ(rl_orbis_ld64(marker), UINT64_C(0xa7a7a7a7a7a7a7a7));
+            stream[bad[i].at] ^= bad[i].toggle;
+        }
+    }
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(orbis_dma_ordered_transfer)
 {
     enum { src = DATA + 256, dst = DATA + 512, out = DATA + 768, end = DATA + RL_ORBIS_PAGE };
@@ -17309,8 +17405,8 @@ TEST(orbis_dma_ordered_transfer)
     CHECK(rl_orbis_write(end - 64, guard, 64));
     const struct { unsigned index; uint32_t value; const char *reason; } bad[] = {
         { 5, 0xc0055001, "opcode 0x50" }, { 6, 0x60302000, "opcode 0x50" },
-        { 11, 68, "opcode 0x50" }, { 11, 0xc0000044, "opcode 0x50" }, { 11, 0x40000040, "opcode 0x50" },
-        { 7, dst - 4, "overlap" }, { 7, dst + 4, "overlap" }, { 7, 0, "address" }, { 9, dst + 1, "address" },
+        { 11, 0x04000044, "opcode 0x50" }, { 11, 0x50000044, "opcode 0x50" }, { 11, 0x44000040, "opcode 0x50" },
+        { 7, dst - 4, "overlap" }, { 7, dst + 4, "overlap" }, { 7, 0, "address" }, { 9, 0, "address" },
         { 8, 0x10000, "address" }, { 10, 0x10000, "address" }, { 7, end - 64, "source" },
         { 9, end - 64, "destination" }, { 9, end + RL_ORBIS_PAGE, "destination" },
     };

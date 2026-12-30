@@ -1401,6 +1401,41 @@ uint64_t h_sceAgcDcbDrawIndexIndirectGetSize(rl_orbis_call *k)
  * isolate fields; the combined L2 copy is predicted, not captured. AMD PAL c5e80007
  * gfx9_plus_merged_f32_me_pm4_packets.h:1153-1292 and gfx9CmdUtil.h:157-176 define
  * ME, L2 destination LRU, L2 source stream, RAW_WAIT, write confirm and CP_SYNC. */
+static uint64_t copy_data_builder(rl_orbis_call *k, bool acb)
+{
+    const char *name = acb ? "sceAgcAcbCopyData" : "sceAgcDcbCopyData";
+    agc_local_require(k, name, "COPY_DATA arguments");
+    const uint64_t src = k->a[3 + acb], dst = k->a[4 + acb];
+    const uint32_t sel = k->a[1 + acb];
+    uint64_t length = k->a[5];
+    if (acb && ((uint32_t)k->a[1] < 6 || !rl_orbis_import_stack_read(k, &length, sizeof length)))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid COPY_DATA capacity or count slot");
+    const uint32_t n = (uint32_t)length;
+    if ((sel != 2 && (acb || sel != 5)) || (uint32_t)k->a[2 + acb] != 2 || (n != 4 && n != 8) ||
+        (dst & (n - 1)) || (sel == 2 && (src & (n - 1))) || (sel == 5 && n == 4 && src >> 32))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported COPY_DATA selector, width or alignment");
+    const char *why = rl_orbis_dma_ranges(src, dst, n, sel == 5);
+    if (why)
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, why);
+    const uint32_t words[] = { 0xc0044000, 0x100200 | sel | (n == 8 ? 0x10000 : 0), src, src >> 32, dst, dst >> 32 };
+    if (!acb)
+        return append_dcb(k, words, sizeof words, name);
+    if (!k->a[0] || (k->a[0] & 3) || !rl_orbis_guest_accessible(k->a[0], sizeof words, RL_VM_W) ||
+        !rl_orbis_write(k->a[0], words, sizeof words))
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unwritable COPY_DATA command");
+    return 6;
+}
+
+uint64_t h_sceAgcDcbCopyData(rl_orbis_call *k)
+{
+    return copy_data_builder(k, false);
+}
+
+uint64_t h_sceAgcAcbCopyData(rl_orbis_call *k)
+{
+    return copy_data_builder(k, true);
+}
+
 uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
 {
     const char *name = "sceAgcDcbDmaData";
@@ -1413,13 +1448,13 @@ uint64_t h_sceAgcDcbDmaData(rl_orbis_call *k)
         uint64_t s[6];
         if (!rl_orbis_import_stack_read(k, s, sizeof s))
             rl_orbis_stop("orbis-agc", "%s: unreadable DMA stack operands", name);
-        if (s[0] != 1 || s[2] != 68 || s[3] != 1 || s[4] || s[5] != 1)
+        if (s[0] != 1 || !s[2] || s[2] > 0x3ffffff || s[3] != 1 || s[4] || s[5] != 1)
             rl_orbis_stop("orbis-agc", "%s: unverified DMA transfer operands", name);
         uint64_t src = s[1], dst = k->a[4];
-        const char *why = rl_orbis_dma_ranges(src, dst);
+        const char *why = rl_orbis_dma_ranges(src, dst, s[2], false);
         if (why)
             rl_orbis_stop("orbis-agc", "%s: %s", name, why);
-        const uint32_t copy[] = { 0xc0055000, 0xe0302000, src, src >> 32, dst, dst >> 32, 0x40000044 };
+        const uint32_t copy[] = { 0xc0055000, 0xe0302000, src, src >> 32, dst, dst >> 32, 0x40000000u | (uint32_t)s[2] };
         return append_dcb(k, copy, sizeof copy, name);
     }
     if (nonzero && !(nonzero == 1 && k->a[1] == 0x1000)) {

@@ -1,5 +1,7 @@
+sceAgcAcbCopyData
 sceAgcCreateShader
 sceAgcCreatePrimState
+sceAgcDcbCopyData
 sceAgcDcbSetIndexSize_0600
 sceAgcCbSetShRegistersDirect
 sceAgcFuseShaderHalves_0200

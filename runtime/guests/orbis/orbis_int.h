@@ -415,7 +415,7 @@ rl_orbis_direct_result rl_orbis_direct_pin(uint64_t addr, uint64_t size, rl_orbi
 bool rl_orbis_direct_closing(uint64_t token);
 bool rl_orbis_direct_unpin(uint64_t token);
 
-const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst);
+const char *rl_orbis_dma_ranges(uint64_t src, uint64_t dst, size_t bytes, bool immediate);
 enum { RL_ORBIS_DIRECT_HOST_PAGE = -1, RL_ORBIS_FIXED_RANGE = -3 };
 int rl_orbis_direct_map(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
 int rl_orbis_direct_map2_inferred(uint64_t out, uint64_t size, uint32_t prot, uint32_t flags, uint64_t offset, uint64_t align);
