@@ -18,7 +18,6 @@ syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
 syscalls	partial	97	Unbound blocking IPv4 UDP sockets with protocol zero or explicit UDP; ordinary close releases them. Other families, types, flags and protocols stop; socket I/O and readiness are not wired. See ../ps5/socket-syscall-notes.md.
 syscalls	partial	32 104	BSD IPv4 address output and exact localhost bind work for the modeled UDP descriptors; other families and non-loopback bind stop. See ../ps5/socket-syscall-notes.md.
-syscalls	partial	60	process mask is stored but not applied to guest file creation
 syscalls	partial	117	no guest children; self and thread accounting stop by name
 syscalls	partial	194 195	descriptor ceiling query and unchanged limit only; unenforced reductions and other resources stop by name
 syscalls	partial	328 330 332 333	queries report virtual thread policy and existing priority metadata, not exact console scheduling

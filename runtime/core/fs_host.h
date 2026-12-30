@@ -185,8 +185,9 @@ static inline int fs_host_stat(fs_handle parent, const char *name, fs_entry *out
     return rc;
 }
 
-static inline int fs_host_mkdir(fs_handle parent, const char *name)
+static inline int fs_host_mkdir_mode(fs_handle parent, const char *name, unsigned mode)
 {
+    (void)mode;
     fs_handle h;
     if (fs_win_open(parent, name, FILE_READ_ATTRIBUTES, FILE_CREATE, FILE_DIRECTORY_FILE, &h))
         return -1;
@@ -359,7 +360,10 @@ static inline int fs_host_stat(fs_handle parent, const char *name, fs_entry *out
     return 0;
 }
 
-static inline int fs_host_mkdir(fs_handle parent, const char *name) { return mkdirat(parent, name, 0777); }
+static inline int fs_host_mkdir_mode(fs_handle parent, const char *name, unsigned mode)
+{
+    return mkdirat(parent, name, (mode_t)mode);
+}
 
 static inline int fs_host_unlink(fs_handle parent, const char *name, bool directory)
 {
@@ -417,6 +421,11 @@ static inline int fs_host_space(fs_handle h, bool total, uint64_t *bytes)
 }
 
 #endif
+
+static inline int fs_host_mkdir(fs_handle parent, const char *name)
+{
+    return fs_host_mkdir_mode(parent, name, 0777);
+}
 
 static inline int fs_host_file(fs_handle parent, const char *name, int flags)
 {

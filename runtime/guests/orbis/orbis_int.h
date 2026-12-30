@@ -66,6 +66,7 @@ typedef struct rl_orbis_ksem_stat {
     int64_t access[2], change[2], birth[2];
 } rl_orbis_ksem_stat;
 bool rl_orbis_ksem_stat_snapshot(int fd, rl_orbis_ksem_stat *out);
+unsigned rl_orbis_creation_mode(unsigned mode);
 void rl_orbis_proc_file_identity(uint32_t *uid, uint32_t *gid, uint16_t *mode);
 int64_t rl_orbis_sys_fcntl(rl_orbis_call *k);
 /** Visits a descriptor under its table lock. The callback must not reenter the table. */

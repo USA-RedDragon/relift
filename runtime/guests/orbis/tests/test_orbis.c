@@ -1307,6 +1307,14 @@ static uint64_t signal_mask_probe_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t umask_probe_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RAX] = 60;
+    if (rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL) != RL_OK || c->cf)
+        c->r[RL_X64_RAX] = UINT64_MAX;
+    return pop64(c, mem);
+}
+
 static uint64_t policy_probe_fn(rl_ctx *c, uint8_t *mem)
 {
     const rl_orbis_hle *self = rl_orbis_hle_find(table_nid("scePthreadSelf"));
@@ -3542,6 +3550,7 @@ static const rl_fn_entry g_fns[] = {
 #endif
     { CODE + 0x340, 8, 0, once_fn }, { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x388, 8, 0, ignore_alarm_fn },
+    { CODE + 0x390, 8, 0, umask_probe_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
     { CODE + 0x3c8, 8, 0, cond_producer_fn },
     { CODE + 0x3d0, 8, 0, signal_mask_probe_fn },
@@ -23266,6 +23275,62 @@ TEST(orbis_download_space_counts_regular_files_without_changing_the_mount)
 static int temp_repeat(void *arg)
 {
     return (int)H2("sceAppContentTemporaryDataMount2", 1, *(uint64_t *)arg);
+}
+
+static int inherited_process_mask(void *arg)
+{
+    (void)arg;
+    return raw_io_result(60, 0, 0, 0, 0, 0277) ? 0 : 1;
+}
+
+TEST(orbis_ps5_umask_filters_only_new_guest_entries)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-umask-XXXXXX"));
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("save.dir", dir.path), RL_SETTING_OK);
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    rl_orbis_download_mount_configure("TEST00001", 1);
+    const uint64_t p = scratch(), st = p + 128, worker = p + 256;
+    raw_process_call(60, 0077, 0, false, 022);
+    CHECK_EQ(H6("scePthreadCreate", worker, 0, CODE + 0x390, 0277, 0, 0), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(worker), worker + 8), 0);
+    CHECK_EQ(rl_orbis_ld64(worker + 8), 0077);
+    char log[1024];
+    CHECK_EQ(in_child(inherited_process_mask, NULL, log, sizeof log), 0);
+    CHECK(rl_orbis_write(p, "/download0/raw", sizeof "/download0/raw"));
+    CHECK(raw_io_result(5, p, 0xa02, 0666, 0, 3));
+    CHECK(raw_io_result(189, 3, st, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(st + 8) & 0777, 0400);
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK(rl_orbis_write(p, "/download0/sce", sizeof "/download0/sce"));
+    const uint64_t fd = H3("sceKernelOpen", p, 0xa02, 0666);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H2("sceKernelStat", p, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 8) & 0777, 0400);
+    CHECK(rl_orbis_write(p, "/download0/dir", sizeof "/download0/dir"));
+    CHECK_EQ(H2("sceKernelMkdir", p, 0777), 0);
+    CHECK_EQ(H2("sceKernelStat", p, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 8) & 0777, 0500);
+    CHECK(raw_io_result(404, worker, 1, 0, 0, 0));
+    const uint64_t sem = rl_orbis_ld64(worker);
+    CHECK(raw_io_result(189, sem, st, 0, 0, 0));
+    CHECK_EQ(rl_orbis_ld64(st + 8) & 0777, 0500);
+    CHECK(raw_io_result(408, sem, 0, 0, 0, 0));
+    raw_process_call(60, 0, 0, false, 0277);
+    CHECK_EQ(H2("sceKernelMkdir", p, 0777), UINT32_C(0x80020011));
+    CHECK_EQ(H2("sceKernelStat", p, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 8) & 0777, 0500);
+    CHECK(rl_orbis_write(p, "/download0/raw", sizeof "/download0/raw"));
+    CHECK(raw_io_result(5, p, 0x200, 0777, 0, 3));
+    CHECK(raw_io_result(6, 3, 0, 0, 0, 0));
+    CHECK_EQ(H2("sceKernelStat", p, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 8) & 0777, 0400);
+    rl_orbis_proc_reset();
+    raw_process_call(60, 022, 0, false, 022);
+    rl_orbis_download_mount_configure(NULL, 0);
 }
 
 TEST(orbis_temporary_storage_persists_but_format_starts_a_clean_private_directory)

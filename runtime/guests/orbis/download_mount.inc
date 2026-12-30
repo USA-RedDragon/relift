@@ -488,7 +488,7 @@ static int download_mkdir(rl_orbis_call *k, char *path)
         error = download_entry_errno(dir, p);
         if (!*rest) {
             if (error == ENOENT)
-                error = fs_host_mkdir(dir, p) ? errno : 0;
+                error = fs_host_mkdir_mode(dir, p, rl_orbis_creation_mode(0777)) ? errno : 0;
             else if (!error || error == ENOTDIR)
                 error = EEXIST;
             break;

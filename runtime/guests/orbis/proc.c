@@ -18,11 +18,16 @@ enum {
 static atomic_uint g_umask = UMASK_DEFAULT;
 static atomic_int g_nice;
 
+unsigned rl_orbis_creation_mode(unsigned mode)
+{
+    return mode & ~atomic_load_explicit(&g_umask, memory_order_relaxed);
+}
+
 void rl_orbis_proc_file_identity(uint32_t *uid, uint32_t *gid, uint16_t *mode)
 {
     *uid = PROC_UID;
     *gid = PROC_GID;
-    *mode &= (uint16_t)~atomic_load_explicit(&g_umask, memory_order_relaxed);
+    *mode = (uint16_t)rl_orbis_creation_mode(*mode);
 }
 static atomic_bool g_identity_logged;
 

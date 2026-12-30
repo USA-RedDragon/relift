@@ -957,7 +957,7 @@ static int open_path(rl_orbis_call *k, const char *api)
                 host_flags &= ~O_CREAT;
         }
         e = 0;
-        h = fs_host_file_mode(parent, leaf, host_flags, (unsigned)k->a[2] & 0777);
+        h = fs_host_file_mode(parent, leaf, host_flags, rl_orbis_creation_mode((unsigned)k->a[2] & 0777));
         if (h < 0 && guarded_create && !(flags & FB_O_EXCL) && errno == EEXIST)
             e = RL_ORBIS_EAGAIN;
     }

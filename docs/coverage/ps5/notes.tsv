@@ -15,7 +15,6 @@ syscalls	partial	202	Only hw.pagesize uses the guest page size. Other MIBs stop.
 syscalls	partial	253	Returns the virtual process's unchanged credential status. The console value is unverified.
 syscalls	partial	97	Unbound blocking IPv4 UDP sockets with protocol zero or explicit UDP; ordinary close releases them. Other families, types, flags and protocols stop; socket I/O and readiness are not wired. See socket-syscall-notes.md.
 syscalls	partial	32 104	BSD IPv4 address output and exact localhost bind work for the modeled UDP descriptors; other families and non-loopback bind stop. See socket-syscall-notes.md.
-syscalls	partial	60	process mask is stored but not applied to guest file creation
 syscalls	partial	117	no guest children; self and thread accounting stop by name
 syscalls	partial	194 195	descriptor ceiling query and unchanged limit only; unenforced reductions and other resources stop by name
 syscalls	partial	328 330 332 333	queries report virtual thread policy and existing priority metadata, not exact console scheduling
@@ -42,7 +41,7 @@ syscalls	partial	404	Anonymous descriptor allocation and LP64 ID output follow F
 syscalls	partial	83 86	Real interval timers support asynchronous expiration observed at raw syscall boundaries and guest signal waits. CPU-accounted timers and exact platform clock-tick rounding are not modeled.
 syscalls	partial	234	Reports resolution for modeled clocks; other console clock IDs and exact hardware resolutions remain unverified.
 syscalls	partial	235 236 237 238 239	Default SIGALRM one-shot timers support relative realtime and monotonic arming and absolute monotonic arming. Explicit notification, absolute realtime or periodic arming, pending rearm, timer siginfo, general async delivery and console timer limits remain open; no nonzero overrun path is modeled.
-syscalls	partial	5	Raw and SCE open share confined mounts: read-only /app0 and only an explicitly registered /download0. Raw nonblocking status is honored on POSIX and refused on Windows. Raw POSIX follows same-mount symlinks. General BSD flags, guest umask, Windows links, additional mounts, and console case sensitivity are not modeled.
+syscalls	partial	5	Raw and SCE open share confined mounts: read-only /app0 and only an explicitly registered /download0. Raw nonblocking status is honored on POSIX and refused on Windows. Raw POSIX follows same-mount symlinks. Guest mode is masked before creation. General BSD flags, Windows permission bits and links, additional mounts, and console case sensitivity are not modeled.
 syscalls	partial	54	every request on an open descriptor returns ENOTTY
 syscalls	partial	478	Raw regular-file seek supports ordinary and sparse origins on supported backings. Windows uses allocated ranges where available; dense-file and EOF cases verified under Wine, not native Windows. Console device seek is not modeled.
 syscalls	partial	75	the range and advice are checked, the advice itself has no effect
