@@ -4616,7 +4616,12 @@ sceAvPlayerPostInit	relift
 sceAvPlayerStop	relift
 sceAvPlayerStreamCount	relift
 sceCommonDialogInitialize	orbdata,relift
+sceContentDeleteInitialize	relift
+sceContentDeleteTerminate	relift
+sceContentExportInit2	relift
+sceContentExportTerm	relift
 sceContentSearchInit	relift
+sceContentSearchTerm	relift
 sceCoredumpRegisterCoredumpHandler	relift
 sceErrorDialogClose	relift
 sceErrorDialogGetStatus	relift
@@ -4624,6 +4629,8 @@ sceErrorDialogInitialize	relift
 sceErrorDialogOpen	relift
 sceErrorDialogTerminate	relift
 sceErrorDialogUpdateStatus	relift
+sceGameLiveStreamingInitialize	relift
+sceGameLiveStreamingTerminate	relift
 sceGnmSubmitCommandBuffers	relift
 sceHttp2Init	relift
 sceHttp2Term	relift
@@ -4720,6 +4727,7 @@ sceNetSend	relift
 sceNetSocketClose	relift
 sceNpCheckCallback	relift
 sceNpEntitlementAccessGetAddcontEntitlementInfoList	relift
+sceNpEntitlementAccessInitialize	relift
 sceNpGameIntentInitialize	relift
 sceNpGetAccountCountryA	relift
 sceNpGetAccountIdA	relift
@@ -4854,6 +4862,8 @@ sceSaveDataSetupSaveDataMemory2	relift
 sceSaveDataSyncSaveDataMemory	relift
 sceSaveDataTerminate	relift
 sceShareInitialize	relift
+sceSharePlayInitialize	relift
+sceSharePlayTerminate	relift
 sceShareRegisterContentEventCallback	relift
 sceShareTerminate	relift
 sceShareUnregisterContentEventCallback	relift

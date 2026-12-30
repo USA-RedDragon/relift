@@ -12,7 +12,8 @@
  * See docs/reference/orbis-sysmodule-census.md for the 13.60 standalone payload status
  * and the 12.40 obSCEne test-app load sweep. Neither excludes a preload in a game.
  * For PlayGo (0x0083), Relift assumes the initial status and first-load result and
- * infers counting from the 0x008c sequence. A status-only row does not permit loading.
+ * infers counting from the 0x008c sequence. The SysmoduleFirstLoad control permits an
+ * inferred counted registration for status-only rows, not an actual module load.
  */
 #include "orbis_int.h"
 #include "orbis_companion.h"
@@ -122,9 +123,12 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
     if (bundled != RL_COMPANION_ABSENT)
         rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api,
                                          load ? "bundled module start is not verified" : "bundled module unload is not verified", name);
-    if (m && id != 0x0115 && m->initial != UNLOADED_ASSUME_STATUS_ONLY) {
+    const bool status_only = m && m->initial == UNLOADED_ASSUME_STATUS_ONLY;
+    if (m && id != 0x0115 && (!status_only || rl_orbis_local_control("SysmoduleFirstLoad"))) {
         unsigned state = atomic_load(&m->state);
         for (;;) {
+            if (status_only && !load && !(state & EVER_LOADED))
+                break;
             const unsigned refs = state & COUNT_MASK;
             if (load && refs == COUNT_MASK)
                 rl_orbis_stop_import_args_detail(k->a, "orbis-sysmodule", api, "system module load count is exhausted", m->name);
@@ -135,7 +139,7 @@ static uint64_t transition(rl_orbis_call *k, const char *api, bool load)
             }
             const unsigned next = (state & STATUS_WARNED) | EVER_LOADED | (load ? refs + 1 : refs - 1);
             if (atomic_compare_exchange_weak(&m->state, &state, next)) {
-                if (load && !(state & EVER_LOADED) && m->initial == UNLOADED_ASSUME_FIRST_LOAD)
+                if (load && !(state & EVER_LOADED) && (status_only || m->initial == UNLOADED_ASSUME_FIRST_LOAD))
                     rl_log(RL_LOG_WARN, "orbis-sysmodule", "accepting unmeasured first load for %s (0x%04" PRIx32 ")", m->name, id);
                 return 0;
             }

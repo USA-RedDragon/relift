@@ -16,6 +16,7 @@
 #include "draw.h"
 #include "pm4.h"
 #include "surface_gfx10.h"
+#include "user_service.h"
 #include "videoout.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -408,6 +409,11 @@ static const char *const g_imports[] = {
     "sceVoiceDisconnectIPortFromOPort", "sceVoiceEnd", "sceVoiceGetBitRate", "sceVoiceGetPortInfo",
     "sceVoiceInit", "sceVoiceInitHQ", "sceVoiceReadFromOPort", "sceVoiceSetThreadsParams",
     "sceVoiceStart", "sceVoiceStop", "sceVoiceWriteToIPort",
+    "sceNpEntitlementAccessInitialize", "sceContentDeleteInitialize",
+    "sceContentDeleteTerminate", "sceContentExportInit2",
+    "sceContentExportTerm", "sceContentSearchTerm",
+    "sceGameLiveStreamingInitialize", "sceGameLiveStreamingTerminate",
+    "sceSharePlayInitialize", "sceSharePlayTerminate",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -13781,6 +13787,163 @@ TEST(orbis_content_delete_measured_init_sequence)
     CHECK_EQ(in_child(content_delete_child, NULL, out, sizeof out), 47);
 }
 
+static const char startup_controls[] =
+    "sceNpEntitlementAccessInitialize,sceContentDeleteInitialize,sceContentDeleteTerminate,"
+    "sceContentExportInit2,sceContentExportTerm,sceContentSearchInit,sceContentSearchTerm,"
+    "sceGameLiveStreamingInitialize,sceGameLiveStreamingTerminate,sceSharePlayInitialize,sceSharePlayTerminate";
+
+TEST(orbis_startup_entitlement_init_preserves_both_records)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    uint8_t before[96] = {0}, after[96];
+    memset(before + 32, 0xaa, 16);
+    memset(before + 80, 0xbb, 16);
+    CHECK(rl_orbis_write(DATA, before, sizeof before));
+    CHECK(!setenv("RELIFT_ORBIS_ASSUME", startup_controls, 1));
+    const uint64_t result = H2("sceNpEntitlementAccessInitialize", DATA, DATA + 48);
+    CHECK(!unsetenv("RELIFT_ORBIS_ASSUME"));
+    CHECK_EQ(result, 0);
+    CHECK(rl_orbis_read(DATA, after, sizeof after));
+    CHECK(!memcmp(before, after, sizeof after));
+}
+
+static const struct startup_service_case {
+    const char *init, *term;
+    uint64_t arg0, arg1;
+} startup_services[] = {
+    { "sceContentDeleteInitialize", "sceContentDeleteTerminate", DATA, 0 },
+    { "sceContentExportInit2", "sceContentExportTerm", DATA + 64, 0 },
+    { "sceContentSearchInit", "sceContentSearchTerm", DATA + 128, 0 },
+    { "sceGameLiveStreamingInitialize", "sceGameLiveStreamingTerminate", 0x4000, 0 },
+    { "sceSharePlayInitialize", "sceSharePlayTerminate", DATA, 0x1800 },
+};
+
+static int startup_services_child(void *arg)
+{
+    const unsigned mode = *(unsigned *)arg, count = sizeof startup_services / sizeof *startup_services;
+    const unsigned service = mode % count, check = mode / count;
+    const struct startup_service_case *s = &startup_services[service];
+    g_c = boot_profile(NULL, true);
+    if (!g_c || rl_orbis_map_fixed(CODE + 0x8000, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC) ||
+        setenv("RELIFT_ORBIS_ASSUME", check == 1 ? s->init : check == 2 ? "unrelated" : startup_controls, 1))
+        return 81;
+    uint64_t words[24] = { [1] = 0x4000, [8] = CODE + 0x8000, [9] = CODE + 0x8010, [16] = 0x8000 };
+    uint64_t after[24];
+    if (!rl_orbis_write(DATA, words, sizeof words))
+        return 82;
+    if (check == 3) {
+        (void)H0(s->term);
+        return 83;
+    }
+    if (check == 4) {
+        (void)H2(s->init, service == 4 ? DATA : 1, 1);
+        return 84;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        if (H2(s->init, s->arg0, s->arg1) != 0)
+            return 85;
+        if (check == 5) {
+            (void)H2(s->init, s->arg0, s->arg1);
+            return 86;
+        }
+        if (H0(s->term) != 0)
+            return 87;
+    }
+    if (!rl_orbis_read(DATA, after, sizeof after) || memcmp(words, after, sizeof words))
+        return 88;
+    return 0;
+}
+
+TEST(orbis_startup_services_require_exact_controls_and_checked_lifecycle)
+{
+    const unsigned count = sizeof startup_services / sizeof *startup_services;
+    for (unsigned i = 0; i < 6 * count; ++i) {
+        const unsigned check = i / count;
+        if (check == 2 && i % count == 2)
+            continue;
+        const struct startup_service_case *s = &startup_services[i % count];
+        char out[8192];
+        const int rc = in_child(startup_services_child, &i, out, sizeof out);
+        if (rc != (check ? 70 : 0))
+            fprintf(stderr, "%s control %u: %s", s->init, check, out);
+        CHECK_EQ(rc, check ? 70 : 0);
+        if (check) {
+            CHECK(strstr(out, check == 1 || check == 3 ? s->term : s->init));
+        } else {
+            char warning[128];
+            snprintf(warning, sizeof warning, "%s: assuming", s->init);
+            const char *at = strstr(out, warning);
+            CHECK(at && !strstr(at + 1, warning));
+            snprintf(warning, sizeof warning, "%s: assuming", s->term);
+            at = strstr(out, warning);
+            CHECK(at && !strstr(at + 1, warning));
+        }
+    }
+}
+
+static int startup_entitlement_refusal(void *arg)
+{
+    const unsigned mode = *(unsigned *)arg;
+    g_c = boot_profile(NULL, true);
+    if (!g_c || setenv("RELIFT_ORBIS_ASSUME", mode == 0 ? "sceNpEntitlementAccessInitializeExtra" : startup_controls, 1))
+        return 81;
+    if (mode == 4)
+        rl_st8(rl_orbis_mem(), DATA + 63, 1);
+    (void)H2("sceNpEntitlementAccessInitialize", mode == 1 ? 0 : DATA,
+             mode == 2 ? DATA : mode == 3 ? CODE : mode == 5 ? DATA + 0x3ff0 : DATA + 32);
+    return 82;
+}
+
+TEST(orbis_startup_entitlement_rejects_unproved_records_and_opt_in)
+{
+    for (unsigned i = 0; i < 6; ++i) {
+        char out[8192];
+        CHECK_EQ(in_child(startup_entitlement_refusal, &i, out, sizeof out), 70);
+        CHECK(strstr(out, "sceNpEntitlementAccessInitialize"));
+    }
+}
+
+static int startup_country_child(void *arg)
+{
+    const unsigned mode = *(unsigned *)arg;
+    g_c = boot_profile(NULL, true);
+    if (!g_c || setenv("RELIFT_ORBIS_ASSUME", mode == 0 || mode == 1 ? "sceNpGetAccountCountryASuffix" :
+                                           "other,sceNpGetAccountCountryA", 1))
+        return 81;
+    if (mode == 0)
+        return H0("sceNpGetAccountCountryA") == UINT32_C(0x80550003) ? 0 : 82;
+    const uint8_t before[] = { 0x51, 0x52, 0x53, 0x54 };
+    uint8_t after[sizeof before];
+    if (!rl_orbis_write(DATA, before, sizeof before))
+        return 83;
+    const uint64_t rc = H2("sceNpGetAccountCountryA", mode == 3 ? RL_ORBIS_LOCAL_USER_ID + 1 : RL_ORBIS_LOCAL_USER_ID,
+                           mode == 4 ? 0 : mode == 5 ? CODE : DATA + 1);
+    if (rc != UINT32_C(0x80550006))
+        return 84;
+    if (!rl_orbis_read(DATA, after, sizeof after) || memcmp(before, after, sizeof before))
+        return 85;
+    return 0;
+}
+
+TEST(orbis_startup_country_reports_signed_out_without_guest_writes)
+{
+    for (unsigned i = 0; i < 6; ++i) {
+        char out[8192];
+        const int rc = in_child(startup_country_child, &i, out, sizeof out);
+        const bool allowed = i == 0 || i == 2;
+        if (rc != (allowed ? 0 : 70))
+            fputs(out, stderr);
+        CHECK_EQ(rc, allowed ? 0 : 70);
+        if (!allowed)
+            CHECK(strstr(out, "sceNpGetAccountCountryA"));
+        if (i == 1)
+            CHECK(strstr(out, "country lookup ABI is not modeled"));
+        if (i == 2)
+            CHECK(strstr(out, "sceNpGetAccountCountryA: assuming"));
+    }
+}
+
 static unsigned content_search_mode;
 
 static uint64_t content_search_entry(rl_ctx *c, uint8_t *mem)
@@ -16925,6 +17088,42 @@ static int sysmodule_compatibility_child(void *arg)
         H1("sceSysmoduleIsLoaded", id) != UINT64_C(0x805a1001) || H1("sceSysmoduleLoadModule", id) != 0)
         return 82;
     return 43;
+}
+
+static int sysmodule_first_load_child(void *arg)
+{
+    const unsigned mode = *(unsigned *)arg;
+    const uint32_t id = mode & 1 ? 0x00c7 : 0x00a6;
+    if (setenv("RELIFT_ORBIS_ASSUME", mode >= 4 ? "SysmoduleFirstLoadSuffix" : "other,SysmoduleFirstLoad", 1))
+        return 83;
+    if (mode == 2) {
+        g_c = boot_profile(NULL, true);
+        if (!g_c)
+            return 84;
+        (void)H1("sceSysmoduleUnloadModule", id);
+        return 85;
+    }
+    return sysmodule_compatibility_child((void *)&id);
+}
+
+TEST(orbis_startup_sysmodule_first_load_is_counted_only_with_exact_control)
+{
+    for (unsigned i = 0; i < 5; ++i) {
+        char out[8192];
+        const int rc = in_child(sysmodule_first_load_child, &i, out, sizeof out);
+        const bool allowed = i < 2 || i == 3;
+        if (rc != (allowed ? 43 : 70))
+            fputs(out, stderr);
+        CHECK_EQ(rc, allowed ? 43 : 70);
+        if (allowed) {
+            const char *text = i & 1 ? "accepting unmeasured first load for libSceContentSearch" :
+                                       "accepting unmeasured first load for libSceContentExport";
+            const char *warned = strstr(out, text);
+            CHECK(warned && !strstr(warned + 1, text));
+        } else {
+            CHECK(strstr(out, "module transition is not verified"));
+        }
+    }
 }
 
 TEST(orbis_sysmodule_public_boot_loads)

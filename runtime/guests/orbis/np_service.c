@@ -5,7 +5,32 @@
 
 #define NP_SIGNED_OUT UINT32_C(0x80550006)
 
-static atomic_bool entitlement_count_warned;
+static atomic_bool entitlement_count_warned, entitlement_init_warned;
+
+static bool entitlement_zero_record(uint64_t address)
+{
+    uint8_t record[32];
+    if (!address || !rl_orbis_guest_accessible(address, sizeof record, RL_VM_RW) ||
+        !rl_orbis_read(address, record, sizeof record))
+        return false;
+    for (size_t i = 0; i < sizeof record; ++i)
+        if (record[i])
+            return false;
+    return true;
+}
+
+uint64_t h_sceNpEntitlementAccessInitialize(rl_orbis_call *k)
+{
+    const char *api = "sceNpEntitlementAccessInitialize";
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-entitlement", api, "local initialization requires an exact RELIFT_ORBIS_ASSUME entry");
+    const uint64_t a = k->a[0], b = k->a[1];
+    if ((a > b ? a - b : b - a) < 32 || !entitlement_zero_record(a) || !entitlement_zero_record(b))
+        rl_orbis_stop_import_args(k->a, "orbis-entitlement", api, "requires two distinct readable and writable zeroed 32-byte buffers");
+    if (!atomic_exchange(&entitlement_init_warned, true))
+        rl_log(RL_LOG_WARN, "orbis-entitlement", "%s: assuming offline initialization without entitlement changes", api);
+    return 0;
+}
 
 uint64_t h_sceNpEntitlementAccessGetAddcontEntitlementInfoList(rl_orbis_call *k)
 {
@@ -41,10 +66,22 @@ uint64_t h_sceNpGetState(rl_orbis_call *k)
 
 uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k)
 {
-    for (size_t i = 0; i < 6; ++i)
-        if (k->a[i])
-            rl_orbis_stop_import_args(k->a, "orbis-np", "sceNpGetAccountCountryA", "country lookup ABI is not modeled");
-    return UINT32_C(0x80550003);
+    const char *api = "sceNpGetAccountCountryA";
+    size_t i = 0;
+    while (i < 6 && !k->a[i])
+        ++i;
+    if (i == 6)
+        return UINT32_C(0x80550003);
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-np", api, "country lookup ABI is not modeled");
+    if (k->a[0] != RL_ORBIS_LOCAL_USER_ID)
+        rl_orbis_stop_import_args(k->a, "orbis-np", api, "unknown local user");
+    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], 1, RL_VM_W))
+        rl_orbis_stop_import_args(k->a, "orbis-np", api, "country output is not writable");
+    static atomic_bool warned;
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-np", "%s: assuming a signed-out local user without writing a country", api);
+    return NP_SIGNED_OUT;
 }
 
 enum { NP_STATE_SLOTS = 8, NP_REACH = NP_STATE_SLOTS, NP_PREMIUM, NP_SLOTS };

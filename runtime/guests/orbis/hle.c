@@ -744,9 +744,6 @@ static const struct {
     { UINT64_C(0x113e06aff52ed3bb), 9, "sceAvPlayerStart" },
     { UINT64_C(0x642d7bc37bc1e4ba), 9, "sceAvPlayerStop" },
     { UINT64_C(0x85d4f247309741e4), 9, "sceAvPlayerStreamCount" },
-    { UINT64_C(0xce8c5bd301028443), 10, "sceContentDeleteInitialize" },
-    { UINT64_C(0xd069cde100a021fb), 11, "sceContentExportInit2" },
-    { UINT64_C(0xf8a0d69f2f58ffa9), 11, "sceContentExportTerm" },
     { UINT64_C(0xe83154902c102daf), 12, "sceFontCharacterGetBidiLevel" },
     { UINT64_C(0xbf31ecdc2f255899), 12, "sceFontCloseFont" },
     { UINT64_C(0x03d715314b44a786), 13, "sceHttpInit" },
@@ -927,25 +924,6 @@ static void stop_module_query(const char *name, const uint64_t args[6])
     rl_orbis_stop_import_args_detail(args, "orbis-import-abi", name, reason, detail);
 }
 
-static atomic_bool content_delete_ready;
-
-static bool content_delete_init(uint64_t addr, uint64_t *result)
-{
-    uint64_t param[4] = { 0 };
-    if (addr && (!rl_orbis_guest_accessible(addr, sizeof param, RL_VM_R) ||
-                 !rl_orbis_read(addr, param, sizeof param)))
-        return false;
-    if (!param[0] && !param[1] && !param[2] && !param[3] && !atomic_load(&content_delete_ready)) {
-        *result = UINT32_C(0x809d5001);
-        return true;
-    }
-    if (param[0] != 4 || param[1] != 0x4000 || param[2] != 0x1c || !param[3] ||
-        !rl_orbis_guest_accessible(param[3], 0x4000, RL_VM_R | RL_VM_W))
-        return false;
-    *result = atomic_exchange(&content_delete_ready, true) ? UINT32_C(0x809d5003) : 0;
-    return true;
-}
-
 static _Noreturn void stop_named_import(const char *name, const uint64_t args[6])
 {
     char slots[7] = {0}, extra[64] = {0};
@@ -987,12 +965,6 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
         __atomic_store_n(&self->last_import, name ? name : "unknown", __ATOMIC_RELAXED);
     if (!b->hle) {
         if (name) {
-            uint64_t result;
-            if (!strcmp(name, "sceContentDeleteInitialize") && content_delete_init(k.a[0], &result)) {
-                uint64_t back = pop_return(c, mem);
-                c->r[RL_X64_RAX] = result;
-                return back;
-            }
             stop_module_query(name, k.a);
             stop_named_import(name, k.a);
         }
@@ -1911,7 +1883,7 @@ static int start(companion_run *run)
     rl_orbis_set_proc_param(p->proc_param);
     g_gnm = p->gfx10 ? NULL : p;
     g_agc = p->gfx10 ? p : NULL;
-    atomic_store(&content_delete_ready, false);
+    rl_orbis_startup_services_reset();
     if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
         return 64 + 3;
     for (size_t i = 0; i < p->segment_count; i++)
