@@ -753,6 +753,7 @@ runtime/guests/orbis/dialogs.c	coverage	ps5/exports	libSceCommonDialog:uoUpLGNky
 runtime/guests/orbis/download_mount.inc	coverage	ps5/exports	libSceAppContent:Gl6w5i0JokY
 runtime/guests/orbis/equeue.c	coverage	ps5/exports	libkernel:D0OdFMjp46I libkernel:fzyMKs9kim0 libkernel:jpFjmgAC5AE
 runtime/guests/orbis/fs.c	coverage	ps5/exports	libkernel:9WK-vhNXimw libkernel:nu4a0-arQis
+runtime/guests/orbis/fs.c	coverage	ps5/exports	libkernel:QqxBetgJH+g libkernel:kAt6VDbHmro libkernel:mBd4AfLP+u8 libkernel:yTj62I7kw4s
 runtime/guests/orbis/fs.c	coverage	ps5/exports	libkernel:4wSze92BhLI libkernel:FxVZqBAA7ks libkernel:Oy6IpwgtYOk libkernel:YSHRBRLn2pI libkernel:bY-PO6JhzhQ libkernel:ku7D4q1Y9PI libkernel:mqQMh1zPPT8 libkernel:nKWi-N2HBV4 libkernel:wW+k21cmbwQ libkernel:wuCroIGjt2g
 runtime/guests/orbis/hle.c	coverage	ps5/exports	libSceAgc:h9z6+0hEydk libSceAgcDriver:UglJIZjGssM libSceAgcDriver:gSRnr79F8tQ libSceRandom:PI7jIZj4pcE libSceVideoOut:pA8xxaySl7A libkernel:Tz4RNUCBbGI libkernel:WhCc1w3EhSI libkernel:bnZxYgAFeA0 libkernel:f7KBOafysXo libkernel:p5EcQeEeJAE libkernel:pB-yGZ2nQ9o libkernel:py6L8jiVAN8 libkernel:rNhWz+lvOMU
 runtime/guests/orbis/http2_offline.c	coverage	ps5/exports	libSceHttp:YuOW3dDAKYc libSceSsl:0K1yQ6Lv-Yc libSceSsl:hdpVEUDFW3s

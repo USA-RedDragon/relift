@@ -1253,7 +1253,7 @@ static int64_t transfer_guest(rl_orbis_call *k, bool output, bool vector, bool p
         return -RL_ORBIS_EINVAL;
     int64_t offset = (int64_t)k->a[3];
     const int32_t fd = (int32_t)k->a[0];
-    const char *api = sce_output ? "sceKernelPwrite" : vector ? (output ? "writev" : "readv") : (output ? "write" : "read");
+    const char *api = vector ? (output ? "writev" : "readv") : sce_output ? "sceKernelPwrite" : output ? "write" : "read";
     int h = fd_dup(fd, sce_output, api);
     if (h < 0)
         return -rl_orbis_errno_from_host(errno);
@@ -1261,7 +1261,7 @@ static int64_t transfer_guest(rl_orbis_call *k, bool output, bool vector, bool p
     size_t total = 0;
     int64_t result = 0;
     uint8_t *buf = NULL;
-    if (sce_output && (fd == 1 || fd == 2)) {
+    if (sce_output && positional && (fd == 1 || fd == 2)) {
         result = -RL_ORBIS_ESPIPE;
         goto out;
     }
@@ -1340,6 +1340,22 @@ int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool p
 {
     return transfer_guest(k, output, vector, positional, false);
 }
+
+static uint64_t sce_vector(rl_orbis_call *k, const char *name, bool output, bool positional)
+{
+    static atomic_bool warned[2][2];
+    if (!rl_orbis_local_control(name))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified vector result width");
+    if (!atomic_exchange(&warned[output][positional], true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred signed 64-bit SCE vector results", name);
+    int64_t result = transfer_guest(k, output, true, positional, output);
+    return result < 0 ? (uint64_t)(int64_t)(int32_t)rl_orbis_sce_error((int)-result) : (uint64_t)result;
+}
+
+uint64_t h_sceKernelReadv(rl_orbis_call *k) { return sce_vector(k, "sceKernelReadv", false, false); }
+uint64_t h_sceKernelPreadv(rl_orbis_call *k) { return sce_vector(k, "sceKernelPreadv", false, true); }
+uint64_t h_sceKernelWritev(rl_orbis_call *k) { return sce_vector(k, "sceKernelWritev", true, false); }
+uint64_t h_sceKernelPwritev(rl_orbis_call *k) { return sce_vector(k, "sceKernelPwritev", true, true); }
 
 uint64_t h_sceKernelPwrite(rl_orbis_call *k)
 {

@@ -471,6 +471,10 @@ sceKernelPread	libkernel	ps5
 sceKernelRead	libkernel	ps5
 sceKernelLseek	libkernel	ps5
 sceKernelWrite	libkernel	ps5
+sceKernelReadv	libkernel	ps5
+sceKernelWritev	libkernel	ps5
+sceKernelPreadv	libkernel	ps5
+sceKernelPwritev	libkernel	ps5
 sceKernelPwrite	libkernel	ps5
 sceKernelChmod	libkernel	ps5
 sceKernelTruncate	libkernel	ps5

@@ -588,6 +588,10 @@ sceKernelFstat
 sceKernelRead
 sceKernelLseek
 sceKernelWrite
+sceKernelReadv
+sceKernelWritev
+sceKernelPreadv
+sceKernelPwritev
 sceKernelPwrite
 sceKernelChmod
 sceKernelTruncate

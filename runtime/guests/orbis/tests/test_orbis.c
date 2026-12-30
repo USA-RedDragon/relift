@@ -509,6 +509,7 @@ static const char *const g_imports[] = {
     "sceKernelClockGettime", "sceKernelGetProcessTime", "sceKernelGetProcessTimeCounter",
     "sceKernelGetProcessTimeCounterFrequency", "sceKernelGetTscFrequency", "sceKernelGettimeofday",
     "sceKernelNanosleep", "sceKernelReadTsc",
+    "sceKernelReadv", "sceKernelWritev", "sceKernelPreadv", "sceKernelPwritev",
     "sceKernelLseek", "sceKernelWrite", "sceKernelPwrite", "sceKernelChmod", "sceKernelTruncate",
     "sceVoiceConnectIPortToOPort", "sceVoiceCreatePort", "sceVoiceDeletePort",
     "sceVoiceDisconnectIPortFromOPort", "sceVoiceEnd", "sceVoiceGetBitRate", "sceVoiceGetPortInfo",
@@ -13910,6 +13911,139 @@ static int positioned_fixture_open(const char *path, int mode)
     return open(path, mode | O_CLOEXEC);
 #endif
 }
+
+static uint64_t sce_vec_call(unsigned slot, int fd, uint64_t vec, uint64_t count, uint64_t off)
+{
+    uint8_t *mem = rl_orbis_mem();
+    g_c->r[RL_X64_RSP] = DATA + 0x400;
+    rl_st64(mem, DATA + 0x400, CODE + 4);
+    g_c->r[RL_X64_RDI] = (uint32_t)fd;
+    g_c->r[RL_X64_RSI] = vec;
+    g_c->r[RL_X64_RDX] = count;
+    g_c->r[RL_X64_RCX] = off;
+    g_c->pc = rl_ld64(mem, SLOTS + 8 * slot);
+    rl_fn fn = rl_orbis_miss(g_c, g_c->pc);
+    return fn && fn(g_c, mem) == CODE + 4 && g_c->r[RL_X64_RSP] == DATA + 0x408 ? g_c->r[RL_X64_RAX] : UINT64_MAX;
+}
+
+static const char *sce_vec_path;
+
+static void sce_vec_file(const char *path)
+{
+    CHECK(rl_orbis_is_ps5());
+    int host = positioned_fixture_open(path, O_RDWR);
+    CHECK(host >= 0);
+    int fd = rl_orbis_fd_install(host, true, NULL, NULL);
+    CHECK(fd >= 3);
+    const uint64_t first = DATA + 0x100, second = DATA + 0x200, vec = DATA + 0x300;
+    const uint64_t iov[] = { first, 2, second, 4 };
+    CHECK(rl_orbis_write(vec, iov, sizeof iov));
+    CHECK(rl_orbis_write(first, "!!!!!", 5));
+    CHECK(rl_orbis_write(second, "!!!!!", 5));
+    CHECK_EQ(sce_vec_call(2, fd, vec, UINT64_C(0xfeed00000002), 1), 4);
+    CHECK_EQ(H3("sceKernelLseek", fd, 0, 1), 0);
+    char got[6];
+    CHECK(rl_orbis_read(first, got, 5) && !memcmp(got, "BC!!!", 5));
+    CHECK(rl_orbis_read(second, got, 5) && !memcmp(got, "DE!!!", 5));
+    CHECK_EQ(sce_vec_call(2, fd, vec, 2, UINT64_C(0x100000001)), 0);
+    CHECK_EQ(sce_vec_call(0, fd, vec, 2, 0), 5);
+    CHECK_EQ(sce_vec_call(0, fd, vec, 2, 0), 0);
+    CHECK(rl_orbis_read(first, got, 5) && !memcmp(got, "AB!!!", 5));
+    CHECK(rl_orbis_read(second, got, 5) && !memcmp(got, "CDE!!", 5));
+    CHECK_EQ(sce_vec_call(3, fd, vec, 2, 0), 6);
+    CHECK_EQ(H3("sceKernelLseek", fd, 0, 1), 5);
+    CHECK(rl_orbis_write(first, "xy", 2));
+    CHECK_EQ(sce_vec_call(1, fd, vec, 2, 0), 6);
+    CHECK_EQ(H3("sceKernelLseek", fd, 0, 1), 11);
+    CHECK_EQ(sce_vec_call(0, fd, vec, UINT32_MAX, 0), UINT64_C(0xffffffff80020016));
+    CHECK_EQ(sce_vec_call(3, fd, vec, 2, UINT64_MAX), UINT64_C(0xffffffff80020016));
+    CHECK_EQ(sce_vec_call(2, fd, UINT64_MAX, 0, 0), 0);
+    CHECK_EQ(sce_vec_call(1, fd, UINT64_MAX, 2, 0), UINT64_C(0xffffffff8002000e));
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+    for (unsigned i = 0; i < 4; i++)
+        CHECK_EQ(sce_vec_call(i, fd, vec, 2, 0), UINT64_C(0xffffffff80020009));
+    host = positioned_fixture_open(path, O_RDWR);
+    CHECK(host >= 0);
+    fd = rl_orbis_fd_install(host, false, NULL, NULL);
+    CHECK(fd >= 3);
+    CHECK_EQ(sce_vec_call(1, fd, vec, 2, 0), UINT64_C(0xffffffff80020009));
+    CHECK_EQ(sce_vec_call(3, fd, vec, 2, 0), UINT64_C(0xffffffff80020009));
+    CHECK_EQ(rl_orbis_fd_close(fd), 0);
+}
+
+static uint64_t sce_vec_entry(rl_ctx *c, uint8_t *mem)
+{
+    g_c = c;
+    const uint64_t sp = c->r[RL_X64_RSP];
+    sce_vec_file(sce_vec_path);
+    c->r[RL_X64_RSP] = sp;
+    c->r[RL_X64_RDI] = 46;
+    CALL_SLOT(SLOTS + 32, CODE + 4, CODE);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+TEST(orbis_ps5_sce_vectors_import_io)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-vector-XXXXXX"));
+    char path[PATH_MAX];
+    CHECK(snprintf(path, sizeof path, "%s/data", dir.path) < (int)sizeof path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("ABCDE", 1, 5, f), 5);
+    CHECK_EQ(fclose(f), 0);
+    const char *names[] = { "sceKernelReadv", "sceKernelWritev", "sceKernelPreadv", "sceKernelPwritev" };
+    const char *nids[] = { "QqxBetgJH+g", "kAt6VDbHmro", "yTj62I7kw4s", "mBd4AfLP+u8" };
+    rl_orbis_import imports[5];
+    for (unsigned i = 0; i < 4; i++) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(nids[i], &nid));
+        CHECK_EQ(table_nid(names[i]), nid);
+        imports[i] = (rl_orbis_import){ SLOTS + 8 * i, nid, "libkernel", "libkernel" };
+    }
+    imports[4] = (rl_orbis_import){ SLOTS + 32, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_program p = make_program(segs, imports, 5, NULL, 0);
+    const rl_fn_entry entry = { CODE, 0x10, 0, sce_vec_entry };
+    g_unit.fns = &entry;
+    g_unit.fn_count = 1;
+    p.gfx10 = true;
+    p.app0 = dir.path;
+    sce_vec_path = path;
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceKernelReadv,sceKernelWritev,sceKernelPreadv,sceKernelPwritev", 1), 0);
+    CHECK_EQ(rl_orbis_run(&p), 46);
+    sce_vec_path = NULL;
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    char bytes[11];
+    CHECK_EQ(fread(bytes, 1, sizeof bytes, f), sizeof bytes);
+    CHECK(!memcmp(bytes, "ABCDExyCDE!", sizeof bytes));
+    CHECK_EQ(fgetc(f), EOF);
+    CHECK_EQ(fclose(f), 0);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+#ifndef _WIN32
+static int sce_vec_off(void *arg)
+{
+    g_c = boot_profile(NULL, true);
+    if (!g_c || setenv("RELIFT_ORBIS_ASSUME", "sceKernelReadvExtra,sceKernelPwrite", 1))
+        return 91;
+    H3((const char *)arg, 3, UINT64_MAX, 1);
+    return 92;
+}
+
+TEST(orbis_ps5_sce_vectors_require_exact_opt_in)
+{
+    char log[4096];
+    const char *names[] = { "sceKernelReadv", "sceKernelWritev", "sceKernelPreadv", "sceKernelPwritev" };
+    for (unsigned i = 0; i < 4; i++) {
+        CHECK_EQ(in_child(sce_vec_off, (void *)names[i], log, sizeof log), RL_EXIT_SOFTWARE);
+        CHECK(strstr(log, names[i]) && strstr(log, "unverified vector result width"));
+    }
+}
+#endif
 
 static void raw_positioned_contract(bool ps5, uint32_t nr)
 {
