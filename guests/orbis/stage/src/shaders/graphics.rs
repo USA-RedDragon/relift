@@ -786,7 +786,7 @@ impl Catalog {
             .any(|i| matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32"));
         if discard && (inputs != 0x2002 || !persp || quad_join) {
             if relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
-                && relift_gpu_amdgpu::lower::lower_guarded_discard(&program, false).is_err()
+                && relift_gpu_amdgpu::lower::lower_guarded_discard(&program, users, false).is_err()
             {
                 return Err(discard_stop(&program, inputs, colour));
             }
@@ -876,7 +876,12 @@ impl Catalog {
         }
 
         if quad_join || discard {
-            if users != 6 || colour != 4 || mode != 0xc0000 || ctx[&0x1b6] != 1 || flat {
+            if (!discard && users != 6)
+                || colour != 4
+                || mode != 0xc0000
+                || ctx[&0x1b6] != 1
+                || flat
+            {
                 return Err("guarded quad launch".into());
             }
             let requirements =
@@ -884,7 +889,7 @@ impl Catalog {
             let (mode, clamp) = pixel_key(sh[&10], requirements);
             let clamp = clamp.ok_or("guarded quad clamp key")?;
             let (record, spv) = if discard {
-                indirect::discard(&program, clamp)?
+                indirect::discard(&program, users, clamp)?
             } else {
                 indirect::quad(&program, clamp)?
             };

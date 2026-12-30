@@ -1160,6 +1160,23 @@ TEST(orbis_graphics_exact_variants)
         CHECK(reason && strstr(reason, "DX10_CLAMP key"));
         catalog[0].dx10_clamp_key = 1 + clamp;
         CHECK(!rl_orbis_graphics_select(&program, p, &pair));
+        const struct { unsigned count, encoded; const char *stop; } discard_counts[] = {
+            { 1, 2, "quad USER_SGPR" }, { 2, 4, NULL }, { 12, 24, NULL },
+            { 32, 1u << 27, NULL }, { 33, (1u << 27) | 2, "USER_SGPR overflow" },
+        };
+        for (unsigned i = 0; i < sizeof discard_counts / sizeof *discard_counts; i++) {
+            set(p, 0x2C0B, discard_counts[i].encoded);
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            CHECK(reason && strstr(reason, "USER_SGPR"));
+            catalog[0].user_sgprs = discard_counts[i].count;
+            reason = rl_orbis_graphics_select(&program, p, &pair);
+            if (discard_counts[i].stop)
+                CHECK(reason && strstr(reason, discard_counts[i].stop));
+            else
+                CHECK(!reason);
+            catalog[0].user_sgprs = 6;
+        }
+        set(p, 0x2C0B, 12);
         for (uint32_t bit = 1; bit; bit <<= 1) {
             catalog[0].requirements ^= bit;
             reason = rl_orbis_graphics_select(&program, p, &pair);

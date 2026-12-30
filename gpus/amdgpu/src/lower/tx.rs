@@ -2041,8 +2041,8 @@ fn validate_snorm(p: &[Inst], o: &Options) -> Res<()> {
     Ok(())
 }
 
-pub(super) fn lower_discard(p: &[Inst], dx10: bool) -> Res<Vec<u32>> {
-    let mut o = Options::graphics(Stage::Pixel, 6, 2);
+pub(super) fn lower_discard(p: &[Inst], users: u32, dx10: bool) -> Res<Vec<u32>> {
+    let mut o = Options::graphics(Stage::Pixel, users, 2);
     o.float_mode = 0xc0;
     o.ieee = false;
     o.color_format = 4;

@@ -183,7 +183,7 @@ fn catalog_inputs_with_bary(
         10,
         mode,
         11,
-        users * 2,
+        ((users & 31) << 1) | ((users & 32) << 22),
     ]) {
         *bytes = value.to_le_bytes();
     }
@@ -1564,6 +1564,112 @@ fn guarded_discard_keeps_the_sampler_and_image_paths() {
     }
 }
 
+fn discard_users(users: u32, table: u32, offset: u32, palette: u32) -> Vec<u32> {
+    let mut words = DISCARD.to_vec();
+    words[1] = 0xbefc0300 | users;
+    words[4] = (words[4] & !0xff00) | ((users - 1) << 8);
+    for index in [16, 18] {
+        words[index] = (words[index] & !255) | offset;
+    }
+    for index in [36, 45, 47, 48, 49, 50, 52] {
+        let mask = if matches!(index, 36 | 47..=49) {
+            511
+        } else {
+            255
+        };
+        words[index] = (words[index] & !mask) | palette;
+    }
+    words[20] = (words[20] & !63) | (table / 2);
+    words[25] |= 36 << 6;
+    words[28] = (words[28] & !(127 << 6)) | (40 << 6);
+    words[33] = 0x88276a27;
+    words[35] = (words[35] & 0xffff) | (10 << 16) | (9 << 21);
+    words
+}
+
+#[test]
+fn guarded_discard_uses_only_proved_entry_sgprs() {
+    for users in [2, 12, 32] {
+        let words = discard_users(users, users - 2, users - 1, users - 1);
+        let rows = catalog(&words, 4, 0x2002, 0x2002, users)
+            .unwrap_or_else(|e| panic!("discard USER_SGPR={users}: {e}"));
+        let (key, _) = rows.entries.first_key_value().unwrap();
+        assert_eq!(key.users, users);
+        let mut text = String::new();
+        rows.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(&format!(".guard = {}, .guard_value = 0", users)));
+        assert!(text.contains(&format!(
+            ".image = {{ {}, 0, 4, 0, 8, 2, {}, 0, 8, 5 }}",
+            users - 2,
+            users - 1
+        )));
+        assert!(text.contains(&format!(
+            ".sampler = {{ {}, 0, 0, 0, 4, 1, {}, 255, 0, 4 }}",
+            users - 2,
+            users - 1
+        )));
+    }
+}
+
+#[test]
+fn guarded_discard_rejects_nonentry_scalar_sources() {
+    let users = 12;
+    let run = |words: &[u32], count| catalog(words, 4, 0x2002, 0x2002, count).err();
+    let words = discard_users(users, users - 2, users - 1, users - 1);
+    for (index, mask, shift, value, reason) in [
+        (1, 255, 0, 11, "primitive mask"),
+        (4, 255, 8, 12, "guard source"),
+        (16, 255, 0, 12, "sampler offset source"),
+        (18, 255, 0, 12, "image offset source"),
+        (20, 63, 0, 6, "descriptor table root"),
+        (36, 511, 0, 12, "join overwrite"),
+        (45, 255, 0, 12, "scalar source"),
+        (47, 511, 0, 12, "scalar source"),
+        (48, 511, 0, 12, "scalar source"),
+        (49, 511, 0, 12, "scalar source"),
+        (50, 255, 0, 12, "scalar source"),
+        (52, 255, 0, 12, "scalar source"),
+    ] {
+        let mut bad = words.clone();
+        bad[index] = (bad[index] & !(mask << shift)) | (value << shift);
+        assert_eq!(
+            run(&bad, users),
+            Some(format!("discard {reason}")),
+            "{index}"
+        );
+    }
+    let mut clobbered = words.clone();
+    clobbered[2] = 0xbe8a047e;
+    for (index, reason) in [
+        (4, "guard source"),
+        (16, "sampler offset source"),
+        (18, "image offset source"),
+        (20, "descriptor table root"),
+    ] {
+        assert_eq!(run(&clobbered, users), Some(format!("discard {reason}")));
+        clobbered[index] = DISCARD[index];
+    }
+    for users in [1, 33] {
+        assert_eq!(run(&words, users).as_deref(), Some("discard USER_SGPR"));
+    }
+}
+
+#[test]
+fn guarded_discard_pixel_witness() {
+    let mut rows = Catalog::default();
+    for users in [8, 12] {
+        let words = discard_users(users, users - 6, users - 2, users - 3);
+        rows.entries
+            .extend(catalog(&words, 4, 0x2002, 0x2002, users).unwrap().entries);
+    }
+    if let Some(path) = std::env::var_os("RELIFT_DISCARD_USERS_FIXTURE") {
+        let mut text = String::new();
+        rows.emit(&mut text).unwrap();
+        rows.emit_indirect(&mut text).unwrap();
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+}
+
 #[test]
 fn guarded_discard_tracks_independent_descriptor_displacements() {
     let mut words = DISCARD.to_vec();
@@ -1591,7 +1697,7 @@ fn guarded_discard_requires_exact_launch_state() {
             Some(reason)
         );
     }
-    for (users, colour, mode) in [(5, 4, 0xc0000), (6, 9, 0xc0000), (6, 4, 0xc1000)] {
+    for (users, colour, mode) in [(6, 9, 0xc0000), (6, 4, 0xc1000)] {
         assert_eq!(
             catalog_mode(DISCARD, colour, 0x2002, 0x2002, users, mode)
                 .err()

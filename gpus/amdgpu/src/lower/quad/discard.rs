@@ -36,13 +36,13 @@ fn span(p: &[Inst]) -> usize {
 }
 
 impl Edge {
-    fn incoming() -> Self {
+    fn incoming(users: usize) -> Self {
         let mut s = Self {
             scalar: [UNDEFINED; 108],
             vector: [UNDEFINED; 256],
             pending: false,
         };
-        s.scalar[..6].fill(USER);
+        s.scalar[..users].fill(USER);
         s.vector[..3].fill(USER);
         s
     }
@@ -241,10 +241,11 @@ impl Edge {
 
 /// RDNA 2 §§3.9, 7.2.1. Single-sample helper SampleID measured zero on gfx1036,
 /// Mesa 26.2.6, SPI_PS_INPUT_ENA = ADDR = 0x2002; not measured on gfx1013.
-pub fn lower_guarded_discard(p: &[Inst], dx10: bool) -> Result<QuadTexture, String> {
+pub fn lower_guarded_discard(p: &[Inst], users: u32, dx10: bool) -> Result<QuadTexture, String> {
+    require((2..=32).contains(&users), "USER_SGPR")?;
     validate_target(Isa::Ps5, p, Stage::Pixel).map_err(|e| e.to_string())?;
     require(p.len() == 80, "schedule")?;
-    let mut state = Edge::incoming();
+    let mut state = Edge::incoming(users as usize);
     let mut bypass = None;
     let mut table = 0;
     let mut image_word = 0;
@@ -261,19 +262,16 @@ pub fn lower_guarded_discard(p: &[Inst], dx10: bool) -> Result<QuadTexture, Stri
         let op = i.name();
         match k {
             0 => require(op == "S_INST_PREFETCH", "entry")?,
-            1 => require(w == 0xbefc0306, "entry")?,
+            1 => require(w == (0xbefc0300 | users), "primitive mask")?,
             2 => {
-                require(
-                    w & 0xff80ffff == 0xbe80047e && pair(d) && d >= 6,
-                    "saved mask",
-                )?;
+                require(w & 0xff80ffff == 0xbe80047e && pair(d), "saved mask")?;
                 state.scalar[d..d + 2].fill(2);
             }
             3 => require(w == 0xbefe0a7e, "entry")?,
-            4 => require(
-                op == "S_CMP_LG_U32" && (128..=208).contains(&a) && b < 6,
-                "guard",
-            )?,
+            4 => {
+                require(op == "S_CMP_LG_U32" && (128..=208).contains(&a), "guard")?;
+                require(state.has(b, 1, USER), "guard source")?;
+            }
             5 | 6 | 10 | 11 => {
                 let dest = (w >> 18 & 255) as usize;
                 let first = k < 10;
@@ -317,9 +315,14 @@ pub fn lower_guarded_discard(p: &[Inst], dx10: bool) -> Result<QuadTexture, Stri
                 state.vector[a] = 14;
             }
             15..=17 | 22 => {
+                if k == 15 {
+                    require(state.has(a, 1, USER), "sampler offset source")?;
+                } else if k == 16 {
+                    require(state.has(a, 1, USER), "image offset source")?;
+                }
                 let valid = match k {
-                    15 => op == "S_AND_B32" && b == 255 && i.words() == 2 && a < 6,
-                    16 => op == "S_LSHR_B32" && a < 6 && b == 136,
+                    15 => op == "S_AND_B32" && b == 255 && i.words() == 2,
+                    16 => op == "S_LSHR_B32" && b == 136,
                     17 => op == "S_LSHL_B32" && state.has(a, 1, 15) && b == 132,
                     _ => op == "S_LSHL_B32" && state.has(a, 1, 16) && b == 133,
                 };
@@ -346,7 +349,8 @@ pub fn lower_guarded_discard(p: &[Inst], dx10: bool) -> Result<QuadTexture, Stri
                     "descriptor",
                 )?;
                 if k == 18 {
-                    require(offset == 125 && src <= 4, "descriptor")?;
+                    require(offset == 125, "descriptor")?;
+                    require(state.has(src, 2, USER), "descriptor table root")?;
                     table = dst;
                 } else {
                     require(
@@ -468,7 +472,7 @@ pub fn lower_guarded_discard(p: &[Inst], dx10: bool) -> Result<QuadTexture, Stri
             _ => return Err("discard schedule".into()),
         }
     }
-    let spv = tx::lower_discard(p, dx10).map_err(|e| e.to_string())?;
+    let spv = tx::lower_discard(p, users, dx10).map_err(|e| e.to_string())?;
     Ok(QuadTexture {
         spv,
         image_word,

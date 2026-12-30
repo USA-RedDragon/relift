@@ -121,8 +121,12 @@ pub(super) fn quad(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), S
     paths(program, proof, 14, [13, 15, 18], [16, 21, 22])
 }
 
-pub(super) fn discard(program: &[Inst], dx10: bool) -> Result<(Record, Vec<u32>), String> {
-    let proof = relift_gpu_amdgpu::lower::lower_guarded_discard(program, dx10)?;
+pub(super) fn discard(
+    program: &[Inst],
+    users: u32,
+    dx10: bool,
+) -> Result<(Record, Vec<u32>), String> {
+    let proof = relift_gpu_amdgpu::lower::lower_guarded_discard(program, users, dx10)?;
     paths(program, proof, 18, [16, 22, 23], [15, 17, 21])
 }
 
