@@ -100,7 +100,15 @@ fn prefetched_shifted_image_table() {
         [2, 2, 6, 0xc0000, 1, 2],
         [0x302, 0x302, 6, 0xc0000, 0, 2],
     ] {
-        assert!(super::catalog_inputs(&words, 4, fields).is_err());
+        let result = super::catalog_inputs(&words, 4, fields);
+        if fields == [0x302,0x302,6,0xc0000,0,2] {
+            let c=result.expect("XY keeps both center parameters");
+            let key=c.entries.keys().next().unwrap();
+            assert_eq!(c.arithmetic_channels[&key.code],[19,0,0,0]);
+            assert_eq!(c.pixel_snapshots[key].samples,[[0,12]]);
+        } else {
+            assert!(result.is_err(),"{fields:x?}");
+        }
     }
 }
 
