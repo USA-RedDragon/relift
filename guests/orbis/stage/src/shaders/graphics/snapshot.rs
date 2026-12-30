@@ -387,6 +387,13 @@ fn prove_impl(
                 }
                 state.write(dst, n)?.copy_from_slice(&moved[..n as usize]);
             }
+            "S_AND_B32" if discard && a == 128 && b == 128 && dst % 4 == 3 => {
+                state.write(dst, 1)?[0] = Source {
+                    literal: Some(0),
+                    ..Source::default()
+                };
+                condition = None;
+            }
             "S_AND_B64" if discard && a == 128 && b == 128 => {
                 state.write(dst, 2)?.fill(Source::default());
                 condition = None;

@@ -103,6 +103,12 @@ pub(super) fn fold(p: &[Inst], inputs: u32, wide: bool) -> Result<Cow<'_, [Inst]
         if n == "V_SWAP_B32" || n.contains("MOVREL") {
             return Err("quad sampler indirect vector write".into());
         }
+        if n.starts_with("IMAGE_SAMPLE") || n == "IMAGE_GET_LOD" {
+            let word = ((z >> 21 & 31) * 4 + 3) as usize;
+            if let Zero::Shifted(index) = s[word] {
+                used[index] = true;
+            }
+        }
         if e.contains("MIMG") || n.starts_with("V_") && !n.starts_with("V_CMPX_") {
             let sample_id =
                 incoming && n == "V_BFE_U32" && w & 0xff00 == 0 && z == 0x02051100 | anc;
@@ -290,7 +296,11 @@ fn discard_zero_quad_sampler_pixels() {
         words[19] = scale.to_bits();
         let literal = std::env::var_os("RELIFT_QUAD_LITERAL").is_some();
         let mut code = words.to_vec();
-        if literal {
+        let direct = std::env::var_os("RELIFT_QUAD_DIRECT").is_some();
+        if direct {
+            code[16] = 0x8f1b8c6a;
+            code[17] = 0xbf800000;
+        } else if literal {
             code[24] += 4;
             code[15..25].rotate_left(3);
             code.splice(24..25, [0x881b6aff, 0x80000000]);
@@ -298,7 +308,7 @@ fn discard_zero_quad_sampler_pixels() {
         let p = Isa::Ps5.decode_all(&code).unwrap();
         let p = fold(&p, 0x2b02, true).unwrap();
         let plan = super::snapshot::prove_discard(&p, 2, true).unwrap();
-        assert_eq!(plan.samples, [[0, if literal { 41 } else { 8 }]]);
+        assert_eq!(plan.samples, [[0, if literal || direct { 41 } else { 8 }]]);
         let mut options = Options::graphics(Stage::Pixel, 2, 0x2b02);
         options.wave64 = true;
         options.color_format = 9;
@@ -320,4 +330,35 @@ fn discard_zero_quad_sampler_pixels() {
     if let Some(path) = std::env::var_os("RELIFT_QUAD_SAMPLER_FIXTURE") {
         relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
     }
+}
+
+#[test]
+fn discard_zero_quad_sampler_direct() {
+    let mut words = super::pixel_tests::ZERO_QUAD;
+    words[16] = 0x8f1b8c6a;
+    words[17] = 0xbf800000;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let p = fold(&p, 0x2b02, true).expect("direct quad word");
+    let plan = super::snapshot::prove_discard(&p, 2, true).unwrap();
+    assert_eq!(plan.samples, [[0, 41]]);
+    let mut text = String::new();
+    plan.emit_samples(&mut text, 0).unwrap();
+    assert!(text.contains("{ 41u, 0, 0, 0u }, .literal_word3 = true"));
+    for (at, word, reason) in [
+        (15, 0xbeea2d0c, "mask not proved zero"),
+        (16, 0x8f1a8c6a, "no word-three OR"),
+        (17, 0xbe9b0380, "no word-three OR"),
+        (26, 0x00240804, "no word-three OR"),
+    ] {
+        let mut bad = words;
+        bad[at] = word;
+        let p = Isa::Ps5.decode_all(&bad).unwrap();
+        let why = fold(&p, 0x2b02, true).err().unwrap();
+        assert!(why.contains(reason), "{at}: {why}");
+    }
+    words[5] = 0xbf800000;
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let p = fold(&p, 0x2b02, true).unwrap();
+    let why = super::snapshot::prove_discard(&p, 2, true).err().unwrap();
+    assert!(why.contains("pending overwrite"), "{why}");
 }

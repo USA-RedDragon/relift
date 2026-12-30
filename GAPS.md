@@ -2643,6 +2643,7 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 discard snapshots: nonzero quad sampler masks
 
+- A proved zero quad mask shifted directly into sampler word three uses the frozen three-word prefix and an explicit zero, not the old fourth word. A different shift, a missing or overwritten source, or a nonzero mask still stops. This does not prove that arbitrary sampler AND/OR operations preserve the descriptor.
 - `guests/orbis/stage/src/shaders/graphics/quad_sampler.rs` only folds a word-three OR when the comparison against one uses the single-sample ANCILLARY bit 8. The original descriptor then stays intact. RDNA 2 §8.2 lists border fields at 107:96 and 127:126 but does not define 123:108. Do not treat other masks as inert. Measure their effect with a changed-LOD control and partial quads before extending the translation.
 
 ### PS5 discard snapshots: remaining launch inputs
