@@ -3188,9 +3188,12 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     if (entry->version == 5)
         return layered_images(p, k, d, image, resolved, texture, flat);
     if (!pair) {
-        /** @brief Infer the PS5 bit-95 convention for the single indexed BC1 view only.
-         * AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533 packs only dimensions in WORD2. */
-        if (level_zero_bc(resolved, 169) && resolved[8] == 0x92u && resolved[9] == (4095u << 12) &&
+        /** @brief Infer the PS5 bit-95 convention for single indexed RGBA BC views.
+         * AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:533 packs only dimensions in WORD2.
+         * TextureFormat.cpp:100–113 maps the BC1/2/3/7 UNORM and sRGB encodings. */
+        uint32_t format = (resolved[1] >> 20) & 511u;
+        bool rgba_bc = (format >= 169 && format <= 174) || format == 181 || format == 182;
+        if (rgba_bc && level_zero_bc(resolved, format) && resolved[8] == 0x92u && resolved[9] == (4095u << 12) &&
             resolved[10] == ((5u << 20) | (2u << 24) | (2u << 26)) && !resolved[11])
             resolved[2] |= 1u << 31;
         return indexed_image(p, k, d, resolved, texture);
