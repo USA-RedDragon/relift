@@ -15,6 +15,7 @@ mod graphics;
 mod image;
 mod lds;
 mod live;
+mod logexp;
 mod packed_half;
 mod projection;
 mod ps5;

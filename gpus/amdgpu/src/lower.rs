@@ -910,6 +910,9 @@ pub const ABI_BINDING: u32 = 0;
 /// Graphics form: the binding of the memory window, a storage buffer of
 /// words (a runtime array) holding guest memory from [`ABI_MEMORY_BASE`].
 pub const MEMORY_BINDING: u32 = 1;
+pub const LOGEXP_SET: u32 = 1;
+pub const LOGEXP_BINDING: u32 = 2;
+pub const LOGEXP_WORDS: u32 = (log::TABLE.len() + exp::TABLE.len()) as u32;
 /// Word of user SGPR `k` (`k` below 32).
 pub const ABI_USER_SGPR: u32 = 0;
 /// The instance the draw starts at, which `InstanceIndex` counts from.

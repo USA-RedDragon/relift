@@ -5,17 +5,17 @@
 use super::tx::Tx;
 use relift_gpu_nv::spirv::op;
 
-const TABLE: &[u32] = &include!("exp.in");
+pub(super) const TABLE: &[u32] = &include!("exp.in");
 
 impl Tx {
     /// Evaluate 2^fraction in 1/32 ULP. Only the linear term uses all 24 local bits.
     fn exp_significand(&mut self, fraction: u32) -> u32 {
-        let table = self.table("ps5-exp", || TABLE.to_vec());
+        let table = self.logexp_table("ps5-exp", TABLE, super::log::TABLE.len() as u32);
         let segment = self.opk(op::SHIFT_RIGHT_LOGICAL, fraction, 24);
         let base = self.opk(op::I_MUL, segment, 4);
         let [a, b, c, d] = [0, 1, 2, 3].map(|offset| {
-            let index = self.opk(op::I_ADD, base, offset);
-            self.m.table_load(table, index)
+            let index = self.opk(op::I_ADD, base, table.offset(offset));
+            table.load(self, index)
         });
         let x = self.opk(op::BITWISE_AND, fraction, 0xffffff);
         let z = self.opk(op::SHIFT_RIGHT_LOGICAL, x, 6);

@@ -449,6 +449,7 @@ typedef struct rl_orbis_graphics {
     uint32_t pixel_predicate_count;
     /** @brief NGG X8 and X2 one-based root pairs and offsets, then scalar, indirect and indexed offsets. */
     uint32_t ngg_wide[7];
+    uint8_t logexp_abi;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

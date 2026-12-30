@@ -5,7 +5,7 @@ use relift_gpu_amdgpu::lower::{
 use relift_gpu_amdgpu::{Decode, Isa};
 use relift_gpu_spvi::{Memory, Module, Run};
 
-fn shader(words: Vec<u32>) -> Result<Vec<u32>, String> {
+pub(super) fn shader(words: Vec<u32>) -> Result<Vec<u32>, String> {
     let code = prog(&[
         vec![0xf42c_0402, 0xfa00_0010],
         vop1(1, 2, 16),
@@ -22,6 +22,10 @@ fn shader(words: Vec<u32>) -> Result<Vec<u32>, String> {
 }
 
 fn run(shader: &[u32], words: [u32; 3]) -> u32 {
+    run_snapshot(shader, words, &[])
+}
+
+pub(super) fn run_snapshot(shader: &[u32], words: [u32; 3], table: &[u32]) -> u32 {
     let module = Module::parse(shader);
     let mut env = env();
     env.uniforms.insert((1, ABI_BINDING), 0x10000);
@@ -32,12 +36,19 @@ fn run(shader: &[u32], words: [u32; 3]) -> u32 {
     for (chunk, word) in snapshot.as_chunks_mut::<4>().0.iter_mut().zip(words) {
         *chunk = word.to_le_bytes();
     }
-    let regions = vec![
+    let mut regions = vec![
         (0x10000, vec![0; ABI_WORDS as usize * 4]),
         (0x18000, vec![0; 16]),
         (0x20000, snapshot),
         (0x30000, vec![0xaa; 16]),
     ];
+    if !table.is_empty() {
+        env.uniforms.insert((1, 2), 0x40000);
+        regions.push((
+            0x40000,
+            table.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        ));
+    }
     let mut run = Run::new(&module, &env, Memory { regions });
     run.main();
     run.mem.read(0x30000, 4) as u32
@@ -48,6 +59,23 @@ fn mix(sel: u32, hi: u32, abs: u32, neg: u32, c: u32) -> Vec<u32> {
         0xcc20_0002 | sel << 11 | abs << 8 | (hi & 4) << 12,
         v(2) | v(3) << 9 | c << 18 | (hi & 3) << 27 | neg << 29,
     ]
+}
+
+#[test]
+fn ps5_pixel_log_exp_shared_table() {
+    use relift_gpu_nv::spirv::op;
+    let spv = shader([vop1(39, 2, v(2)), vop1(37, 2, v(2))].concat()).unwrap();
+    spirv_val(&spv);
+    let mut words = &spv[5..];
+    let mut tables = Vec::new();
+    while !words.is_empty() {
+        let (ins, rest) = words.split_at((words[0] >> 16) as usize);
+        if ins[0] as u16 == op::DECORATE && ins[2..] == [33, 2] {
+            tables.push(ins[1]);
+        }
+        words = rest;
+    }
+    assert_eq!(tables.len(), 1, "missing shared pixel LOG/EXP binding");
 }
 
 #[test]

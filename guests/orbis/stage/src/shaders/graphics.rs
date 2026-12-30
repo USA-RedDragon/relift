@@ -623,6 +623,47 @@ fn backward(i: &Inst) -> bool {
     (i.name() == "S_BRANCH" || i.name().starts_with("S_CBRANCH_")) && i.raw[0] & 0x8000 != 0
 }
 
+fn pixel_logexp_table(spv: &[u32]) -> Result<bool, &'static str> {
+    use relift_gpu_amdgpu::lower::{LOGEXP_BINDING, LOGEXP_SET};
+
+    #[derive(Default)]
+    struct Descriptor {
+        set: Option<u32>,
+        binding: Option<u32>,
+        non_writable: bool,
+        storage_buffer: bool,
+    }
+
+    let mut descriptors = BTreeMap::<u32, Descriptor>::new();
+    let mut words = spv.get(5..).unwrap_or_default();
+    while let Some(&header) = words.first() {
+        let len = (header >> 16) as usize;
+        if len == 0 || len > words.len() {
+            return Err("invalid pixel SPIR-V declaration length");
+        }
+        let (inst, rest) = words.split_at(len);
+        words = rest;
+        match *inst {
+            [0x40047, id, 34, set] => descriptors.entry(id).or_default().set = Some(set),
+            [0x40047, id, 33, slot] => descriptors.entry(id).or_default().binding = Some(slot),
+            [0x30047, id, 24] => descriptors.entry(id).or_default().non_writable = true,
+            [0x4003b, _, id, 12] => descriptors.entry(id).or_default().storage_buffer = true,
+            [0x50036, ..] => break,
+            _ => {}
+        }
+    }
+    let mut found = false;
+    for d in descriptors.values() {
+        if d.set == Some(LOGEXP_SET) && d.binding == Some(LOGEXP_BINDING) {
+            if found || !d.non_writable || !d.storage_buffer {
+                return Err("invalid pixel LOG/EXP table descriptor");
+            }
+            found = true;
+        }
+    }
+    Ok(found)
+}
+
 impl Catalog {
     fn record(&mut self, key: Variant, pc: u64, spv: Vec<u32>, plan: Option<snapshot::Plan>) {
         use std::collections::btree_map::Entry;
@@ -2305,6 +2346,9 @@ impl Catalog {
                 write!(raw, ", .ngg_wide = {{ {values} }}")?;
             }
             let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
+            if key.stage == 1 && pixel_logexp_table(spv)? {
+                multiplier.push_str(", .logexp_abi = 1");
+            }
             if key.stage == 1
                 && let Some(plan) = self.pixel_snapshots.get(key)
             {

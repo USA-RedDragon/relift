@@ -5226,6 +5226,27 @@ fn inline_curve() -> Vec<u32> {
 }
 
 #[test]
+fn logexp_abi_tracks_the_emitted_pixel_module() {
+    let mut curve = inline_catalog(&inline_curve()).unwrap();
+    let mut plain = inline_catalog(&INLINE_SAMPLER).unwrap();
+    let check = |catalog: &Catalog, uses_table: bool| {
+        let mut c = String::new();
+        assert_eq!(catalog.emit(&mut c).unwrap(), ("graphics", 1));
+        let row = c.lines().find(|s| s.contains(".spv = ps_spv0,")).unwrap();
+        assert_eq!(row.contains(".logexp_abi = 1"), uses_table, "{row}");
+        assert_eq!(row.matches(".logexp_abi").count(), usize::from(uses_table));
+    };
+    check(&plain, false);
+    check(&curve, true);
+    std::mem::swap(
+        &mut curve.entries.values_mut().next().unwrap().1,
+        &mut plain.entries.values_mut().next().unwrap().1,
+    );
+    check(&curve, false);
+    check(&plain, true);
+}
+
+#[test]
 fn inline_curve_projects_three_execz_regions() {
     let words = inline_curve();
     let catalog = inline_catalog(&words).unwrap();

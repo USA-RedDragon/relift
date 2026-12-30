@@ -61,6 +61,7 @@ typedef struct rl_orbis_draw_programs {
     const rl_orbis_attachment *fragment_store;
     uint32_t shadow_words;
     uint32_t ngg_vertices;
+    uint8_t logexp_abi;
 } rl_orbis_draw_programs;
 
 bool rl_orbis_indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,

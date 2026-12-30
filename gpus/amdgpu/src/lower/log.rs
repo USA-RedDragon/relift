@@ -2,23 +2,24 @@
 //! the PS5's gfx1013. Only gfx1036 has SDWA; its plain dword form agrees
 //! with VOP1 for every input. RDNA3 lacks SDWA. See `gen/log.py`.
 
+use super::cubic::LogExpTable;
 use super::tx::Tx;
 use relift_gpu_nv::spirv::{glsl, op};
 
-const TABLE: &[u32] = &include!("log.in");
+pub(super) const TABLE: &[u32] = &include!("log.in");
 
 impl Tx {
-    fn log_coefficients(&mut self, table: u32, segment: u32) -> [u32; 4] {
+    fn log_coefficients(&mut self, table: LogExpTable, segment: u32) -> [u32; 4] {
         let base = self.opk(op::I_MUL, segment, 4);
         [0, 1, 2, 3].map(|offset| {
             let index = self.opk(op::I_ADD, base, offset);
-            let word = self.m.table_load(table, index);
+            let word = table.load(self, index);
             self.sext(word)
         })
     }
 
     /// Main cubic in Q30, with an extra split in the second interval.
-    fn log_main(&mut self, table: u32, m: u32, exponent: u32, delta: u32) -> u32 {
+    fn log_main(&mut self, table: LogExpTable, m: u32, exponent: u32, delta: u32) -> u32 {
         let segment = self.opk(op::SHIFT_RIGHT_LOGICAL, m, 18);
         let half = self.opk(op::SHIFT_RIGHT_LOGICAL, m, 17);
         let split = self.testk(op::I_EQUAL, half, 3);
@@ -47,7 +48,7 @@ impl Tx {
     }
 
     /// Near one, distance bands change the fixed-point scale of each term.
-    fn log_inner(&mut self, table: u32, distance: u32, below: u32) -> (u32, u32) {
+    fn log_inner(&mut self, table: LogExpTable, distance: u32, below: u32) -> (u32, u32) {
         let high = self.opk(op::BITWISE_OR, distance, 256);
         let g = self.ext(self.u32t, glsl::FIND_U_MSB, &[high]);
         let base = self.selk(below, 35, 25);
@@ -111,7 +112,7 @@ impl Tx {
         if let Some(call) = self.outline(crate::lower::tx::projected::Exact::Log, bits) {
             return call;
         }
-        let table = self.table("ps5-log", || TABLE.to_vec());
+        let table = self.logexp_table("ps5-log", TABLE, 0);
         let mag = self.opk(op::BITWISE_AND, bits, 0x7fffffff);
         let exponent = self.opk(op::SHIFT_RIGHT_LOGICAL, mag, 23);
         let m = self.opk(op::BITWISE_AND, mag, 0x7fffff);
@@ -141,7 +142,7 @@ impl Tx {
         let base = self.selk(below, 276, 212);
         let index = self.opk(op::BITWISE_AND, distance, 63);
         let index = self.op(op::I_ADD, base, index);
-        let tiny = self.m.table_load(table, index);
+        let tiny = table.load(self, index);
         let close = self.testk(op::U_LESS_THAN, distance, 64);
         let tiny_case = self.and_b(near, close);
         let value = self.sel(tiny_case, tiny, packed);

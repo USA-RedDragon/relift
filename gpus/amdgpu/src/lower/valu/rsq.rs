@@ -64,7 +64,7 @@ impl Tx {
         table
     }
 
-    pub(super) fn ps5_table_word(&mut self, table: u32, index: u32) -> u32 {
+    pub(in crate::lower) fn ps5_table_word(&mut self, table: u32, index: u32) -> u32 {
         let zero = self.cu(0);
         let ty = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
         let p = self.m.emit(op::ACCESS_CHAIN, ty, &[table, zero, index]);

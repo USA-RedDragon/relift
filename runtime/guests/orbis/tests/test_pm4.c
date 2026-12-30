@@ -1042,6 +1042,12 @@ TEST(pm4_gfx10_inline_sampler_clamp_key)
         CHECK(pair.diagnostic_pixel == &row);
         CHECK(strstr(error, "DX10_CLAMP key") == NULL);
         CHECK(rl_shadow_get().reads[SH_SHADER]);
+        CHECK_EQ(row.logexp_abi, 0);
+        CHECK(strstr(error, "LOG/EXP") == NULL);
+        row.logexp_abi = 2;
+        error = rl_orbis_graphics_select(&program, p, &pair);
+        CHECK(error && strstr(error, "invalid AOT LOG/EXP catalog ABI"));
+        row.logexp_abi = 0;
         row.dx10_clamp_key = 2 - i;
         error = rl_orbis_graphics_select(&program, p, &pair);
         CHECK(error && strstr(error, "DX10_CLAMP key"));
@@ -1145,6 +1151,163 @@ static void *RLVK_CALL ngg_instance_proc(rlvk_handle instance, const char *name)
     if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
         return (void *)(uintptr_t)ngg_limit;
     return rl_vkdev()->gipa(instance, name);
+}
+
+/** @brief A fragment reads the first LOG word and both ends of EXP. Each
+ * channel is one iff the corresponding table word matches the fixed ABI. */
+static const uint32_t logexp_frag[] = {
+    0x07230203, 0x00010300, 0, 38, 0,
+    0x20011, 1, 0x3000e, 0, 1, 0x6000f, 4, 20, 0x6e69616d, 0, 12, 0x30010, 20, 7,
+    0x40047, 6, 6, 4, 0x30047, 7, 2, 0x50048, 7, 0, 35, 0,
+    0x40047, 9, 34, 1, 0x40047, 9, 33, 2, 0x30047, 9, 24, 0x40047, 12, 30, 0,
+    0x20013, 1, 0x30021, 2, 1, 0x40015, 3, 32, 0, 0x30016, 4, 32,
+    0x4002b, 3, 5, 8020, 0x4001c, 6, 3, 5, 0x3001e, 7, 6, 0x40020, 8, 12, 7,
+    0x4003b, 8, 9, 12, 0x40017, 10, 4, 4, 0x40020, 11, 3, 10, 0x4003b, 11, 12, 3,
+    0x40020, 13, 12, 3, 0x4002b, 3, 14, 0, 0x4002b, 3, 15, 3796, 0x4002b, 3, 16, 8019,
+    0x4002b, 4, 17, 0, 0x4002b, 4, 18, 0x3f800000, 0x20014, 19,
+    0x4002b, 3, 34, 15, 0x4002b, 3, 35, 268435456, 0x4002b, 3, 36, 602541984,
+    0x50036, 1, 20, 0, 2, 0x200f8, 21,
+    0x60041, 13, 22, 9, 14, 14, 0x4003d, 3, 23, 22, 0x500aa, 19, 24, 23, 34, 0x600a9, 4, 25, 24, 18, 17,
+    0x60041, 13, 26, 9, 14, 15, 0x4003d, 3, 27, 26, 0x500aa, 19, 28, 27, 35, 0x600a9, 4, 29, 28, 18, 17,
+    0x60041, 13, 30, 9, 14, 16, 0x4003d, 3, 31, 30, 0x500aa, 19, 32, 31, 36, 0x600a9, 4, 33, 32, 18, 17,
+    0x70050, 10, 37, 25, 29, 33, 18, 0x3003e, 12, 37, 0x100fd, 0x10038,
+};
+
+static rlvk_handle logexp_buffer;
+static unsigned logexp_creates, logexp_destroys, logexp_failures;
+static bool logexp_fail, logexp_reset, logexp_lost, logexp_freed_early;
+
+static rlvk_result RLVK_CALL logexp_create(rlvk_handle device, const rlvk_buffer_create_info *info,
+                                           const void *alloc, rlvk_handle *out)
+{
+    if (info->size != 8020 * 4)
+        return rl_vkdev()->vkCreateBuffer(device, info, alloc, out);
+    if (logexp_fail) {
+        logexp_failures++;
+        return RLVK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    rlvk_result result = rl_vkdev()->vkCreateBuffer(device, info, alloc, out);
+    if (!result) {
+        logexp_buffer = *out;
+        logexp_creates++;
+    }
+    return result;
+}
+
+static void RLVK_CALL logexp_destroy(rlvk_handle device, rlvk_handle buffer, const void *alloc)
+{
+    if (buffer && buffer == logexp_buffer) {
+        logexp_destroys++;
+        logexp_buffer = 0;
+    }
+    rl_vkdev()->vkDestroyBuffer(device, buffer, alloc);
+}
+
+static rlvk_result RLVK_CALL logexp_wait(rlvk_handle device, uint32_t count, const rlvk_handle *fences,
+                                         uint32_t all, uint64_t timeout)
+{
+    if (logexp_reset) {
+        rl_orbis_draw_reset();
+        logexp_freed_early = !logexp_buffer;
+    }
+    rlvk_result result = rl_vkdev()->checked_WaitForFences(device, count, fences, all, timeout);
+    return !result && logexp_lost ? RLVK_ERROR_DEVICE_LOST : result;
+}
+
+TEST(pm4_gfx10_pixel_logexp_table)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    static rlvk_dev device;
+    device = *rl_vkdev();
+    device.vkCreateBuffer = logexp_create;
+    device.vkDestroyBuffer = logexp_destroy;
+    device.checked_WaitForFences = logexp_wait;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    const float corners[][8] = { { -1, -1, 0, 1 }, { 3, -1, 0, 1 }, { -1, 3, 0, 1 } };
+    uint32_t abi[2][36] = { { 0 } }, shadow[128] = { 0x3f800000 };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs pair = { rect_vert, logexp_frag, sizeof rect_vert, sizeof logexp_frag, &device,
+                                    .abi = abi, .fragment_shadow = shadow };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    d.color[0].image = (rl_orbis_attachment){ BASE + 0x8000, 32, 32, 128, 4, 0, 0, 32 };
+    d.color[0].format = RL_ORBIS_RGBA8;
+    d.color[0].write_mask = 15;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    uint32_t *target = g_mem + 0x8000 / 4;
+    memset(target, 0x67, 4096);
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "LOG/EXP table ABI"));
+    p->error[0] = 0;
+    pair.logexp_abi = 1;
+    pair.pixel = blend_frag;
+    pair.pixel_bytes = sizeof blend_frag;
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "LOG/EXP table ABI"));
+    p->error[0] = 0;
+    uint32_t altered[sizeof logexp_frag / 4];
+    pair.pixel = altered;
+    pair.pixel_bytes = sizeof altered;
+    for (unsigned i = 5; i < sizeof altered / 4; i += logexp_frag[i] >> 16) {
+        uint32_t op = logexp_frag[i];
+        if ((op != 0x4002b || logexp_frag[i + 3] != 8020) && op != 0x30047 && op != 0x40047 && op != 0x50048)
+            continue;
+        if (op == 0x40047 && logexp_frag[i + 2] == 30)
+            continue;
+        memcpy(altered, logexp_frag, sizeof altered);
+        altered[i + (op >> 16) - 1] ^= 1;
+        CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+        CHECK(strstr(p->error, "LOG/EXP table ABI"));
+        p->error[0] = 0;
+    }
+    pair.pixel = logexp_frag;
+    logexp_fail = true;
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    fprintf(stderr, "LOG/EXP injection: %u hits, %s\n", logexp_failures, p->error);
+    CHECK_EQ(logexp_failures, 1);
+    CHECK(strstr(p->error, "LOG/EXP table allocation or upload failed"));
+    p->error[0] = 0;
+    logexp_fail = false;
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(target[i], 0x67676767);
+    for (unsigned round = 0; round < 3; round++) {
+        memset(target, 0, 4096);
+        logexp_reset = round == 1;
+        bool drawn = rl_orbis_draw_execute(&pair, p, &k, &d);
+        if (!drawn)
+            fprintf(stderr, "LOG/EXP round %u failed: %s\n", round, p->error);
+        CHECK(drawn);
+        for (unsigned i = 0; i < 1024; i++)
+            CHECK_EQ(target[i], 0xffffffffu);
+        CHECK(!logexp_freed_early);
+        CHECK_EQ(logexp_creates, 1 + (round == 2));
+        CHECK_EQ(logexp_destroys, round != 0);
+    }
+    memset(target, 0x67, 4096);
+    logexp_lost = true;
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "vkWaitForFences failed"));
+    CHECK(rl_vkdev_lost());
+    rl_orbis_draw_reset();
+    CHECK_EQ(logexp_destroys, 1);
+    rl_vkdev_reap();
+    CHECK_EQ(logexp_destroys, 2);
+    p->error[0] = 0;
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "device unavailable or lost"));
+    CHECK_EQ(logexp_creates, 2);
+    for (unsigned i = 0; i < 1024; i++)
+        CHECK_EQ(target[i], 0x67676767);
+    rl_orbis_pm4_free(p);
 }
 
 TEST(pm4_gfx10_ngg_compute_repack)

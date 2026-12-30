@@ -385,6 +385,8 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
         issue(pair, "rect_param_spv");
     if (memcmp(a->param_channels, b->param_channels, sizeof a->param_channels))
         issue(pair, "param_channels");
+    if (a->logexp_abi != b->logexp_abi)
+        issue(pair, "logexp_abi");
     if (a->requirements != b->requirements)
         issue(pair, "requirements");
     if (a->dx10_clamp_key != b->dx10_clamp_key || a->rsrc1_mode != b->rsrc1_mode)
@@ -491,6 +493,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             different |= mismatch;
             continue;
         }
+        if (v->logexp_abi && (!ps || v->logexp_abi != 1))
+            issue(pair, "invalid AOT LOG/EXP catalog ABI");
         if (!valid_module(v))
             issue(pair, "invalid AOT module");
         if (found && !colliding) {

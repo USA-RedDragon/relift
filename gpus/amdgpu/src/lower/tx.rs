@@ -1435,16 +1435,23 @@ impl Tx {
     }
 
     pub(super) fn pixel_snapshot_data(&mut self) -> u32 {
-        let len = self.m.c_u32(self.shadow_words);
+        let data = self.readonly_words(1, 7, self.shadow_words);
+        self.interface.push(data);
+        data
+    }
+
+    pub(super) fn readonly_words(&mut self, set: u32, binding: u32, words: u32) -> u32 {
+        let len = self.m.c_u32(words);
         let arr = self.m.id();
         inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, self.u32t, len]);
         self.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
         let block = self.m.t_struct_unique(&[arr]);
         self.m.deco(block, DECO_BLOCK, &[]);
         self.m.member_deco(block, 0, DECO_OFFSET, &[0]);
-        let data = self.io_var(STORAGE_BUFFER, block, None, None);
-        self.m.deco(data, DECO_DESCRIPTOR_SET, &[1]);
-        self.m.deco(data, DECO_BINDING, &[7]);
+        let ptr = self.m.t_ptr(STORAGE_BUFFER, block);
+        let data = self.m.global(ptr, STORAGE_BUFFER);
+        self.m.deco(data, DECO_DESCRIPTOR_SET, &[set]);
+        self.m.deco(data, DECO_BINDING, &[binding]);
         self.m.deco(data, 24, &[]);
         data
     }
