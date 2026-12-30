@@ -159,7 +159,7 @@ pub(in crate::lower) fn load_2d_form(i: &Inst) -> bool {
     load_2d_coordinates(i).is_some()
 }
 
-fn load_2d(t: &mut Tx, i: &Inst) -> Res<()> {
+fn load_2d(t: &mut Tx, i: &Inst, binding: u32) -> Res<()> {
     const IMAGE: u16 = 100;
     const IMAGE_FETCH: u16 = 95;
     const LOD: u32 = 2;
@@ -170,7 +170,6 @@ fn load_2d(t: &mut Tx, i: &Inst) -> Res<()> {
     let float = t.m.t_f32();
     let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
     let sampled = t.m.t_sampled_image(image);
-    let binding = t.sampler_var.expect("proved discard IMAGE_LOAD binding");
     let live = t.sreg(EXEC_LO);
     let live = t.nz(live);
     t.when(live, |t| {
@@ -214,7 +213,7 @@ struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    fn new(p: &'a [Inst], options: &Options) -> Res<Self> {
+    fn new(p: &'a [Inst], options: &Options, snapshot: bool) -> Res<Self> {
         let null = null_tail(p)
             .ok_or_else(|| LowerError::Unsupported("pixel discard: null tail".into()))?;
         if p[null].name() != "EXP"
@@ -241,6 +240,12 @@ impl<'a> Plan<'a> {
             .rposition(|i| i.name() != "EXP")
             .map_or(0, |n| n + 1);
         let exports = &p[first_export..end];
+        if snapshot
+            && !matches!(exports, [i] if i.field("TGT") == Some(0)
+                && i.field("EN") == Some(15) && i.field("COMPR") == Some(0))
+        {
+            return stop("snapshot requires one uncompressed RGBA export");
+        }
         if exports.last().is_none_or(|i| i.field("DONE") != Some(1))
             || exports.iter().filter(|i| i.field("VM") == Some(1)).count() != 1
         {
@@ -270,13 +275,19 @@ impl<'a> Plan<'a> {
             layout,
             null,
         };
-        plan.check(options)?;
-        super::super::projection::prove_discard(p, options.wave64, null, options.user_sgprs)
-            .ok_or_else(|| {
-                LowerError::Unsupported(
-                    "pixel discard: observable wave mask or nonuniform branch".into(),
-                )
-            })?;
+        plan.check(options, snapshot)?;
+        super::super::projection::prove_discard(
+            p,
+            options.wave64,
+            null,
+            options.user_sgprs,
+            snapshot,
+        )
+        .ok_or_else(|| {
+            LowerError::Unsupported(
+                "pixel discard: observable wave mask or nonuniform branch".into(),
+            )
+        })?;
         Ok(plan)
     }
 
@@ -295,12 +306,14 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
-    fn check(&self, options: &Options) -> Res<()> {
+    fn check(&self, options: &Options, snapshot: bool) -> Res<()> {
         let mut narrowed = false;
         let mut whole = false;
         let mut coverage = 1u128 << EXEC_LO;
         let pair = if options.wave64 { 2 } else { 1 };
-        self.check_descriptors(pair)?;
+        if !snapshot {
+            self.check_descriptors(pair)?;
+        }
         let mov = if options.wave64 {
             "S_MOV_B64"
         } else {
@@ -325,11 +338,40 @@ impl<'a> Plan<'a> {
         };
         defined[..incoming as usize].fill(true);
         let mut regions = vec![(self.body.len(), [true; 256])];
-        if self.body.iter().any(sample_lz_format) && self.body.iter().any(load_2d_form) {
+        if !snapshot && self.body.iter().any(sample_lz_format) && self.body.iter().any(load_2d_form)
+        {
             return stop("needs mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage");
         }
         let mut exits = 0;
+        let mut snapshot_words = 0;
+        let mut images = 0;
+        let mut branched = false;
+        let mut pending_scalar = false;
         for (k, i) in self.body.iter().enumerate() {
+            if snapshot {
+                let encoding = i.encoding().name;
+                if is_branch(i.name()) {
+                    branched = true;
+                }
+                if pending_scalar && matches!(i.name(), "S_WAITCNT") && i.raw[0] & 0x3f00 == 0 {
+                    pending_scalar = false;
+                }
+                if pending_scalar
+                    && encoding != "ENC_SMEM"
+                    && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
+                {
+                    return unsupported(i, "pixel discard snapshot scalar wait");
+                }
+                if encoding.contains("MIMG") {
+                    images += 1;
+                    if images > 4 {
+                        return stop("pixel snapshot exceeds four images");
+                    }
+                }
+                if branched && (encoding == "ENC_SMEM" || encoding.contains("MIMG")) {
+                    return unsupported(i, "pixel discard branch-dependent snapshot read");
+                }
+            }
             while regions.last().is_some_and(|&(end, _)| end == k) {
                 let (_, prior) = regions.pop().expect("bounded region");
                 for (reg, prior) in defined.iter_mut().zip(prior) {
@@ -403,6 +445,17 @@ impl<'a> Plan<'a> {
                     };
                     regions.push((join, defined));
                 }
+                _ if snapshot && scatter == "ENC_SMEM" => {
+                    let (d, n) = Tx::pixel_snapshot_span(i)?;
+                    if d + n > 106
+                        || clobbers_live(coverage, d, pair, n)
+                        || snapshot_words + n > 128
+                    {
+                        return unsupported(i, "pixel discard snapshot scalar destination");
+                    }
+                    snapshot_words += n;
+                    pending_scalar = true;
+                }
                 "IMAGE_LOAD" => {
                     let Some([x, y]) = load_2d_coordinates(i) else {
                         return unsupported(i, "pixel discard IMAGE_LOAD controls");
@@ -410,9 +463,10 @@ impl<'a> Plan<'a> {
                     let [x, y] = [x as usize, y as usize];
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
-                    if options.combined_sampler
-                        || options.user_sgprs < 8
-                        || i.field("SRSRC") != Some(0)
+                    if !snapshot
+                        && (options.combined_sampler
+                            || options.user_sgprs < 8
+                            || i.field("SRSRC") != Some(0))
                     {
                         return unsupported(i, "pixel discard IMAGE_LOAD descriptor linkage");
                     }
@@ -443,9 +497,9 @@ impl<'a> Plan<'a> {
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
                     if !options.combined_sampler
-                        || options.user_sgprs < 12
+                        || !snapshot && (options.user_sgprs < 12 || i.raw[1] >> 16 != 0x40)
+                        || snapshot && i.raw[1] >> 26 != 0
                         || !explicit_zero && i.raw[0] & !0xf01 != 0xf0800008
-                        || i.raw[1] >> 16 != 0x40
                         || count == 0
                         || dst + count > 256
                         || addr == 255
@@ -510,6 +564,11 @@ impl<'a> Plan<'a> {
                 _ => return unsupported(i, "pixel discard body"),
             }
         }
+        if snapshot
+            && (snapshot_words == 0 || pending_scalar || options.combined_sampler != (images != 0))
+        {
+            return stop("incomplete pixel snapshot");
+        }
         if !narrowed || exits == 0 || whole || coverage & (1 << EXEC_LO) == 0 {
             return stop("missing exact coverage or empty-wave tail");
         }
@@ -538,10 +597,23 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
-    fn emit_body(&self, t: &mut Tx, start: usize, end: usize) -> Res<()> {
+    fn emit_body(
+        &self,
+        t: &mut Tx,
+        start: usize,
+        end: usize,
+        shadow: &mut Option<(u32, u32)>,
+    ) -> Res<()> {
         let mut k = start;
         while k < end {
             let i = &self.body[k];
+            if i.encoding().name == "ENC_SMEM"
+                && let Some((binding, offset)) = shadow.as_mut()
+            {
+                t.pixel_snapshot_load(i, *binding, offset)?;
+                k += 1;
+                continue;
+            }
             match i.name() {
                 "S_CBRANCH_EXECZ" => (),
                 "S_CBRANCH_SCC0" if self.layout.target(k) == Some(self.null) => (),
@@ -553,11 +625,20 @@ impl<'a> Plan<'a> {
                     let join = self.layout.target(k).expect("proved forward region");
                     let skip = t.branch_cond(i)?;
                     let take = t.not_b(skip);
-                    t.when(take, |t| self.emit_body(t, k + 1, join))?;
+                    t.when(take, |t| self.emit_body(t, k + 1, join, shadow))?;
                     k = join;
                     continue;
                 }
-                "IMAGE_LOAD" => load_2d(t, i)?,
+                "IMAGE_LOAD" => {
+                    let binding = if shadow.is_some() {
+                        let binding = bind_fetch(t, 3 + t.plane_image);
+                        t.plane_image += 1;
+                        binding
+                    } else {
+                        t.sampler_var.expect("proved discard IMAGE_LOAD binding")
+                    };
+                    load_2d(t, i, binding)?;
+                }
                 _ => t.inst(i)?,
             }
             k += 1;
@@ -566,8 +647,26 @@ impl<'a> Plan<'a> {
     }
 }
 
+fn bind_fetch(t: &mut Tx, slot: u32) -> u32 {
+    let float = t.m.t_f32();
+    let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
+    let sampled = t.m.t_sampled_image(image);
+    let binding = t.io_var(0, sampled, None, None);
+    t.m.deco(binding, DECO_DESCRIPTOR_SET, &[1]);
+    t.m.deco(binding, DECO_BINDING, &[slot]);
+    binding
+}
+
 pub(in crate::lower) fn lower(p: &[Inst], options: &Options) -> Res<Vec<u32>> {
-    let plan = Plan::new(p, options)?;
+    emit(p, options, false)
+}
+
+pub(in crate::lower) fn lower_snapshot(p: &[Inst], options: &Options) -> Res<Vec<u32>> {
+    emit(p, options, true)
+}
+
+fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
+    let plan = Plan::new(p, options, snapshot)?;
     let mut t = Tx::new(options);
     t.projected_masks = true;
     t.position_discard = options.ps_input_addr == 1 << 8;
@@ -577,13 +676,9 @@ pub(in crate::lower) fn lower(p: &[Inst], options: &Options) -> Res<Vec<u32>> {
     if plan.body.iter().any(|i| i.name() == "IMAGE_LOAD") {
         const CAP_IMAGE_QUERY: u32 = 50;
         inst(&mut t.m.caps, op::CAPABILITY, &[CAP_IMAGE_QUERY]);
-        let float = t.m.t_f32();
-        let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
-        let sampled = t.m.t_sampled_image(image);
-        let binding = t.io_var(0, sampled, None, None);
-        t.m.deco(binding, DECO_DESCRIPTOR_SET, &[1]);
-        t.m.deco(binding, DECO_BINDING, &[3]);
-        t.sampler_var = Some(binding);
+        if !snapshot {
+            t.sampler_var = Some(bind_fetch(&mut t, 3));
+        }
     }
     let void = t.m.t_void();
     let ty = t.m.t_fn(void);
@@ -593,7 +688,9 @@ pub(in crate::lower) fn lower(p: &[Inst], options: &Options) -> Res<Vec<u32>> {
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
     t.graphics_inputs(options)?;
-    plan.emit_body(&mut t, 0, plan.body.len())?;
+    t.planes = snapshot;
+    let mut shadow = snapshot.then(|| (t.pixel_snapshot_data(), 0));
+    plan.emit_body(&mut t, 0, plan.body.len(), &mut shadow)?;
     let live = t.sreg(EXEC_LO);
     let reject = t.testk(op::I_EQUAL, live, 0);
     let [kill, commit] = [(); 2].map(|_| t.m.id());

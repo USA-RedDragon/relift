@@ -17,7 +17,7 @@ mod vertex_tests;
 
 type Loads<'a> = &'a [(u64, &'a [u8])];
 
-#[derive(Ord, PartialOrd, Eq, PartialEq)]
+#[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
 struct Variant {
     stage: u8,
     code: Vec<u32>,
@@ -40,7 +40,7 @@ type NggParameters = Result<Vec<u32>, String>;
 pub(super) struct Catalog {
     entries: BTreeMap<Variant, (u64, Vec<u32>)>,
     omitted: BTreeMap<String, usize>,
-    pixel_snapshots: BTreeMap<(Vec<u32>, u32), snapshot::Plan>,
+    pixel_snapshots: BTreeMap<Variant, snapshot::Plan>,
     ngg_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_rectangle_parameters: BTreeMap<(Vec<u32>, u32, u32), NggParameters>,
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
@@ -807,7 +807,6 @@ impl Catalog {
             o.combined_sampler = true;
             let spv = relift_gpu_amdgpu::lower::lower_pixel_snapshot(&program, &o)
                 .map_err(|e| e.to_string())?;
-            self.pixel_snapshots.insert((code.clone(), users), plan);
             self.arithmetic_channels.insert(code.clone(), channels);
             let key = Variant {
                 stage: 1,
@@ -824,6 +823,7 @@ impl Catalog {
                 multiplier: None,
                 tables: None,
             };
+            self.pixel_snapshots.insert(key.clone(), plan);
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
         }
@@ -877,11 +877,28 @@ impl Catalog {
             options.color_format = colour;
             options.wave64 = wave == 64;
             let fetch = program.iter().any(|i| i.name() == "IMAGE_LOAD");
-            if fetch && program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
-                return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
-            }
-            let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
-                .map_err(|e| e.to_string())?;
+            let snapshot = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
+            let (mode, requirements, spv, plan) = if snapshot {
+                let requirements = 4 | 16384 | 8192;
+                let plan = snapshot::prove_discard(&program, users)?;
+                let requirements = requirements
+                    | if plan.samples.is_empty() {
+                        0
+                    } else {
+                        (1 << 31) | 1024 | 2 | 16
+                    };
+                let (mode, clamp) = pixel_key(sh[&10], requirements);
+                options.dx10_clamp = clamp;
+                options.combined_sampler = !plan.samples.is_empty();
+                let spv =
+                    relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&program, &options)
+                        .map_err(|e| e.to_string())?;
+                (mode, requirements, spv, Some(plan))
+            } else {
+                let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
+                    .map_err(|e| e.to_string())?;
+                (mode, 4 | 16384 | if fetch { 2 | 16 } else { 0 }, spv, None)
+            };
             let key = Variant {
                 stage: 1,
                 code,
@@ -890,13 +907,16 @@ impl Catalog {
                 inputs,
                 colour,
                 wave,
-                requirements: 4 | 16384 | if fetch { 2 | 16 } else { 0 },
+                requirements,
                 raw: None,
                 raw_quads: 0,
                 indirect: None,
                 multiplier: None,
                 tables: None,
             };
+            if let Some(plan) = plan {
+                self.pixel_snapshots.insert(key.clone(), plan);
+            }
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
         }
@@ -1269,7 +1289,7 @@ impl Catalog {
         let mut count = 0;
         for (row, key) in self.entries.keys().enumerate() {
             if key.stage == 1
-                && let Some(plan) = self.pixel_snapshots.get(&(key.code.clone(), key.users))
+                && let Some(plan) = self.pixel_snapshots.get(key)
                 && !plan.samples.is_empty()
             {
                 if count == 0 {
@@ -1357,7 +1377,7 @@ impl Catalog {
             let raw=key.raw.map(|r|format!(", .raw_pair = {}, .raw_base_lshift = {}, .raw_size_word = {}, .raw_size_rshift = {}, .raw_size_lshift = {}",r.pair,r.base_lshift,r.size_word,r.size_rshift,r.size_lshift)).unwrap_or_default();
             let mut multiplier = key.multiplier.map(|p| p.to_string()).unwrap_or_default();
             if key.stage == 1
-                && let Some(plan) = self.pixel_snapshots.get(&(key.code.clone(), key.users))
+                && let Some(plan) = self.pixel_snapshots.get(key)
             {
                 multiplier.push_str(&plan.emit(c, i)?);
             }
@@ -1407,10 +1427,7 @@ impl Catalog {
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
             let channels = match key.stage {
-                1 if self
-                    .pixel_snapshots
-                    .contains_key(&(key.code.clone(), key.users)) =>
-                {
+                1 if self.pixel_snapshots.contains_key(key) => {
                     self.arithmetic_channels.get(&key.code)
                 }
                 1 if key

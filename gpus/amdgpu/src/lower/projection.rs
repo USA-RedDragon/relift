@@ -261,11 +261,22 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
     prove_impl(p, wide, pixel, None)
 }
 
-pub(super) fn prove_discard(p: &[Inst], wide: bool, null: usize, users: u32) -> Option<()> {
-    prove_impl(p, wide, true, Some((null, users)))
+pub(super) fn prove_discard(
+    p: &[Inst],
+    wide: bool,
+    null: usize,
+    users: u32,
+    snapshot: bool,
+) -> Option<()> {
+    prove_impl(p, wide, true, Some((null, users, snapshot)))
 }
 
-fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>) -> Option<()> {
+fn prove_impl(
+    p: &[Inst],
+    wide: bool,
+    pixel: bool,
+    discard: Option<(usize, u32, bool)>,
+) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
     let mut starts = Vec::with_capacity(p.len());
@@ -276,7 +287,7 @@ fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>
     }
     let mut incoming = vec![None; p.len()];
     incoming[0] = Some(State {
-        uniform: (1 << discard.map_or(VCC_LO, |(_, users)| users.min(VCC_LO))) - 1,
+        uniform: (1 << discard.map_or(VCC_LO, |(_, users, _)| users.min(VCC_LO))) - 1,
         masks: 1 << EXEC_LO,
         scc: false,
         wide,
@@ -303,7 +314,7 @@ fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>
         match i.name() {
             "S_ENDPGM" => continue,
             "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0"
-                if discard.is_some_and(|(null, _)| {
+                if discard.is_some_and(|(null, _, _)| {
                     i.field("SIMM16")
                         .and_then(|n| (starts[k] + i.words()).checked_add_signed(n as i16 as isize))
                         == Some(starts[null])
@@ -345,6 +356,16 @@ fn prove_impl(p: &[Inst], wide: bool, pixel: bool, discard: Option<(usize, u32)>
             "EXP" if pixel && i.field("TGT")? <= 7 => (),
             "EXP" | "IMAGE_SAMPLE" | "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "S_INST_PREFETCH"
                 if discard.is_some() => {}
+            _ if i.encoding().name == "ENC_SMEM"
+                && discard.is_some_and(|(_, _, snapshot)| snapshot) =>
+            {
+                let (d, n) = super::tx::Tx::pixel_snapshot_span(i).ok()?;
+                (d + n <= VCC_LO).then_some(())?;
+                for r in d..d + n {
+                    state.uniform |= 1 << r;
+                    state.write(r, false, SCALAR)?;
+                }
+            }
             _ => state.step(i)?,
         }
         edge(k + 1, state)?;

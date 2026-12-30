@@ -1,26 +1,51 @@
 #include "pixel_discard_spv.inc"
 #include "pixel_discard_load_spv.inc"
+#include "pixel_discard_snapshot_spv.inc"
 
-TEST(pm4_gfx10_catalog_discard_load)
+static unsigned discard_snapshot_reads[2];
+
+static bool discard_snapshot_read(uint64_t addr, void *dst, size_t bytes)
+{
+    if (addr == BASE + 0x3000 && bytes == 32)
+        discard_snapshot_reads[0]++;
+    if (addr == BASE + 0x3020 && bytes == 8)
+        discard_snapshot_reads[1]++;
+    return read_mem(addr, dst, bytes);
+}
+
+static void catalog_discard_load(bool snapshot)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
-    enum { source = 0x4000, target = 0x8000 };
+    enum { descriptor = 0x3000, source = 0x4000, target = 0x8000 };
+    if (snapshot) {
+        CHECK_EQ(rl_orbis_init(NULL), 0);
+        CHECK_EQ(rl_orbis_map_fixed(BASE, 3 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    }
     const uint32_t vs[] = { 0xbf810000u };
-    const rl_orbis_graphics rows[] = {
+    const rl_orbis_pixel_load loads[] = { { .root = 1, .words = 8 }, { .root = 1, .words = 2, .byte_offset = 32 } };
+    const rl_orbis_indirect indirect = { .row = 0, .version = 7, .load_count = 1,
+        .samples = { { .image_sgpr = 0, .dimension = 1, .inline_sampler = { UINT32_MAX } } } };
+    rl_orbis_graphics rows[] = {
         { DiscardLoadCode, DiscardLoad, sizeof DiscardLoadCode, sizeof DiscardLoad, 1, 10, 0xc0000, 0, 9, 64,
           .requirements = RL_ORBIS_PS_DISCARD_LOAD },
         { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 256 },
     };
-    const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
+    if (snapshot)
+        rows[0] = (rl_orbis_graphics){ DiscardSnapshotCode, DiscardSnapshot, sizeof DiscardSnapshotCode, sizeof DiscardSnapshot,
+            1, 2, 0xc0000, 0, 9, 64, .requirements = RL_ORBIS_PS_DISCARD_LOAD | RL_ORBIS_PS_INLINE_SAMPLER |
+                RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP, .dx10_clamp_key = 1, .pixel_loads = loads, .pixel_load_count = 2 };
+    const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2,
+        .indirect = snapshot ? &indirect : NULL, .indirect_count = snapshot };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p != NULL);
-    p->read = read_mem;
+    p->read = snapshot ? discard_snapshot_read : read_mem;
     p->write = rectangle_write;
-    memcpy(g_mem, DiscardLoadCode, sizeof DiscardLoadCode);
+    p->ordered_memory = snapshot;
+    memcpy(g_mem, rows[0].code, rows[0].code_bytes);
     memcpy(g_mem + 64, vs, sizeof vs);
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 20 }, 4));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 2u * rows[0].user_sgprs }, 4));
     CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 256) >> 8, 0, 0, 2, 0x3f800000 }, 5));
     const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
                                0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C4, 0xA000, 0xA010, 0xC263 };
@@ -34,7 +59,12 @@ TEST(pm4_gfx10_catalog_discard_load)
     CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA08F, (uint32_t[]){ 15 }, 1));
     const uint32_t image[] = { (BASE + source) >> 8, (3u << 30) | (56u << 20), 0x8003c003u,
                                0x90000facu, 63, 0, 0, 0 };
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, image, 8));
+    if (snapshot) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ BASE + descriptor, 0 }, 2));
+        memcpy(g_mem + descriptor / 4, image, sizeof image);
+    } else {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, image, 8));
+    }
     for (unsigned i = 0; i < 1024; i++)
         g_mem[source / 4 + i] = 0x815aaaa5u;
     g_mem[source / 4 + 64] = 0xc07f4000u;
@@ -55,12 +85,22 @@ TEST(pm4_gfx10_catalog_discard_load)
         { 0, 0, 0xffff0000u },
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
-        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C14, (uint32_t[]){ cases[i].x, cases[i].live }, 2));
+        if (snapshot) {
+            discard_snapshot_reads[0] = discard_snapshot_reads[1] = 0;
+            g_mem[descriptor / 4 + 8] = cases[i].x;
+            g_mem[descriptor / 4 + 9] = cases[i].live;
+        } else {
+            CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C14, (uint32_t[]){ cases[i].x, cases[i].live }, 2));
+        }
         for (unsigned n = 0; n < 1024; n++)
             g_mem[target / 4 + n] = 0xffff0000u;
         if (!rl_orbis_draw_catalog(&catalog, p, &packet, &draw)) {
-            fprintf(stderr, "discard IMAGE_LOAD case %u: %s\n", i, p->error);
+            fprintf(stderr, "discard IMAGE_LOAD (%s) case %u: %s\n", snapshot ? "v7" : "inline", i, p->error);
             CHECK(false);
+        }
+        if (snapshot) {
+            CHECK_EQ(discard_snapshot_reads[0], 1u);
+            CHECK_EQ(discard_snapshot_reads[1], 1u);
         }
         for (unsigned y = 0; y < 32; y++)
             for (unsigned x = 0; x < 32; x++) {
@@ -68,12 +108,35 @@ TEST(pm4_gfx10_catalog_discard_load)
                 CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[i].color : 0xffff0000u);
             }
     }
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0F, (uint32_t[]){ image[3] | (1u << 16) }, 1));
+    if (snapshot) {
+        g_mem[descriptor / 4 + 3] ^= 1;
+    } else {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0F, (uint32_t[]){ image[3] | (1u << 16) }, 1));
+    }
     CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
     CHECK(strstr(p->error, "IMAGE_LOAD requires identity single-level RGBA8"));
     CHECK_EQ(g_mem[target / 4 + 16 * 32 + 16], 0xffff0000u);
-    fprintf(stderr, "discard IMAGE_LOAD: exact 32x32 RGBA8 pixels in five cases on %s\n", rl_vkdev()->name);
+    if (snapshot) {
+        p->error[0] = 0;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ BASE + target, 0 }, 2));
+        CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+        CHECK(strstr(p->error, "PS scalar values overlaps color"));
+        for (unsigned i = 0; i < 1024; i++)
+            CHECK_EQ(g_mem[target / 4 + i], 0xffff0000u);
+    }
+    fprintf(stderr, "discard IMAGE_LOAD (%s): exact 32x32 RGBA8 pixels in five cases on %s\n",
+            snapshot ? "v7" : "inline", rl_vkdev()->name);
     rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_catalog_discard_load)
+{
+    catalog_discard_load(false);
+}
+
+TEST(pm4_gfx10_catalog_discard_snapshot)
+{
+    catalog_discard_load(true);
 }
 
 TEST(pm4_gfx10_exact_discard)

@@ -113,6 +113,24 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
+    prove_impl(program, users, false)
+}
+
+pub(super) fn prove_discard(program: &[Inst], users: u32) -> Result<Plan, String> {
+    let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
+    let end = (0..program.len())
+        .find(|&k| layout.target(k).is_some())
+        .unwrap_or(program.len());
+    if program[end..]
+        .iter()
+        .any(|i| i.encoding().name == "ENC_SMEM" || i.encoding().name.contains("MIMG"))
+    {
+        return Err("pixel discard branch-dependent snapshot read".into());
+    }
+    prove_impl(&program[..end], users, true)
+}
+
+fn prove_impl(program: &[Inst], users: u32, discard: bool) -> Result<Plan, String> {
     if users > 32 {
         return Err("pixel snapshot user count".into());
     }
@@ -193,6 +211,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
             "S_MOV_B32" if dst == 124 => (),
             "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
             "S_MOV_B64" | "S_WQM_B64" if dst == 126 => condition = None,
+            "S_MOV_B32" | "S_WQM_B32" if discard && dst == 126 => condition = None,
             "S_MOV_B64" | "S_MOV_B32" => {
                 let n = if name == "S_MOV_B64" { 2 } else { 1 };
                 let mut moved = [Source::default(); 2];
@@ -264,8 +283,15 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
                     cursor += 1;
                 }
             }
-            "IMAGE_LOAD" | "IMAGE_SAMPLE" | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ"
-            | "IMAGE_GET_LOD" => {
+            n if matches!(
+                n,
+                "IMAGE_LOAD"
+                    | "IMAGE_SAMPLE"
+                    | "IMAGE_SAMPLE_D"
+                    | "IMAGE_SAMPLE_C_LZ"
+                    | "IMAGE_GET_LOD"
+            ) || discard && n == "IMAGE_SAMPLE_LZ" =>
+            {
                 let image = state
                     .span((z >> 16 & 31) * 4, 8)
                     .map_err(|e| format!("{e} image"))?;
@@ -278,6 +304,9 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
                         .checked_sub(33)
                         .ok_or("pixel snapshot sampler source")?
                 };
+                if discard && plan.samples.len() == 4 {
+                    return Err("pixel discard snapshot exceeds four images".into());
+                }
                 if image <= 32 || plan.samples.len() >= 4 || guard.source != 0 {
                     return Err("pixel snapshot sample control".into());
                 }
@@ -285,6 +314,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
                 plan.dimensions
                     .push(i.field("DIM").ok_or("pixel snapshot dimension")?);
             }
+            n if discard && n.starts_with("V_CMPX_") => (),
             n if n.starts_with("V_CMP") => {
                 let dst = match i.encoding().name {
                     "ENC_VOPC" | "VOPC_INST_LITERAL" => 106,

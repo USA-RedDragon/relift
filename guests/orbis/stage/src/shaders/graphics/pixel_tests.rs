@@ -273,6 +273,69 @@ fn exact_discard_with_inline_image_is_cataloged_as_fetch() {
     assert!(spv[5..].contains(&0x0001_00fc));
 }
 
+const DISCARD_SNAPSHOT: [u32; 16] = [
+    0xf40c0400, 0xfa000020, 0xbf8cc07f, 0x7e000280, 0x7e020281, 0xf0000908, 0x00040800, 0xbf8c3f70,
+    0x7c2212f0, 0xbf880003, 0xf800180f, 0x09080908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+fn discard_snapshot_catalog(words: &[u32]) -> Result<Catalog, String> {
+    catalog_inputs(words, 9, [0, 0, 2, 0xc0000, 0, 0])
+}
+
+#[test]
+fn exact_discard_snapshots_loaded_image() {
+    let rows = discard_snapshot_catalog(&DISCARD_SNAPSHOT).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_ne!(key.requirements & 16384, 0);
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 8);
+    assert_eq!(plan.samples, [[0, u32::MAX]]);
+    assert!(spv[5..].contains(&0x0007_005f));
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
+fn discard_snapshot_refuses_branch_dependent_read() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(0..0, [0xbf060080, 0xbf840003]);
+    assert_eq!(
+        discard_snapshot_catalog(&words).err().as_deref(),
+        Some("pixel discard branch-dependent snapshot read")
+    );
+}
+
+#[test]
+fn discard_snapshot_distinguishes_partial_and_complete_scalar_waits() {
+    let mut words = DISCARD_SNAPSHOT;
+    words[2] = 0xbf8cc17f;
+    assert!(
+        discard_snapshot_catalog(&words)
+            .err()
+            .unwrap()
+            .contains("unavailable scalar")
+    );
+}
+
+#[test]
+fn discard_snapshot_bounds_image_slots() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(8..8, DISCARD_SNAPSHOT[5..8].repeat(3));
+    let rows = discard_snapshot_catalog(&words).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX]; 4]);
+    for binding in 3..=7 {
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [33, binding])
+        );
+    }
+    words.splice(8..8, DISCARD_SNAPSHOT[5..8].iter().copied());
+    assert_eq!(
+        discard_snapshot_catalog(&words).err().as_deref(),
+        Some("pixel discard snapshot exceeds four images")
+    );
+}
+
 #[test]
 fn two_live_parameters_require_two_inputs() {
     let flat = [

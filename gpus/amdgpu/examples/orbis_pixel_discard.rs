@@ -77,6 +77,26 @@ fn load_pixel() -> Vec<u32> {
     Isa::Ps5.lower(&p, &o).expect("lower discard IMAGE_LOAD")
 }
 
+const DISCARD_SNAPSHOT: &[u32] = &[
+    0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f, 0x7e040208, 0x7e0a0281, 0x7e000209,
+    0xf0000d0a, 0x00040802, 5, 0xbf8c3f70, 0x7c2200f0, 0xbf880003, 0xf800180f, 0x0a090908,
+    0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
+fn snapshot_pixel() -> Vec<u32> {
+    let p = Isa::Ps5
+        .decode_all(DISCARD_SNAPSHOT)
+        .expect("decode discard snapshot");
+    let mut o = Options::graphics(Stage::Pixel, 2, 0);
+    o.wave64 = true;
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.combined_sampler = true;
+    o.dx10_clamp = Some(false);
+    relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o).expect("lower discard snapshot")
+}
+
 fn emit(name: &str, spv: &[u32]) {
     println!("static const uint32_t {name}[] = {{");
     for row in spv.chunks(8) {
@@ -87,7 +107,13 @@ fn emit(name: &str, spv: &[u32]) {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("load") {
+    let arg = std::env::args().nth(1);
+    if arg.as_deref() == Some("snapshot") {
+        emit("DiscardSnapshotCode", DISCARD_SNAPSHOT);
+        emit("DiscardSnapshot", &snapshot_pixel());
+        return;
+    }
+    if arg.as_deref() == Some("load") {
         emit("DiscardLoadCode", DISCARD_LOAD);
         emit("DiscardLoad", &load_pixel());
         return;

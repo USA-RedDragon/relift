@@ -2129,6 +2129,9 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         if ((t[3] & 0xFF000u) || (t[5] & 0xF0u))
             return rl_orbis_pm4_fail(p, k, "PS snapshot requires a single image level");
         if (sampler == UINT32_MAX) {
+            if ((pair->pixel->requirements & RL_ORBIS_PS_DISCARD) &&
+                (((t[1] >> 20) & 511u) != 56u || (t[3] & 0x000FFFFFu) != 0xFACu))
+                return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");
             t[8] = 18 | (1u << 27);
         } else {
             const uint32_t *sampler_words = sampler < SHADOW_WORDS ? pixel_source(user, flat, valid, 33 + sampler, 4) : NULL;
@@ -2814,8 +2817,11 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         req &= ~(RL_ORBIS_PS_PROJECTED | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool discard = (req & RL_ORBIS_PS_DISCARD) != 0;
     bool discard_load = req == RL_ORBIS_PS_DISCARD_LOAD;
+    bool discard_snapshot = discard && pair->pixel->pixel_load_count;
     if (req == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load)
         req = RL_ORBIS_PS_NO_LIVE_INPUTS;
+    if (discard_snapshot)
+        req &= ~RL_ORBIS_PS_DISCARD;
     if (req == (RL_ORBIS_PS_QUAD_PERMUTE | RL_ORBIS_PS_PERSP_PARAM0))
         req = RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_PERSP_PARAM0;
     bool quad = (req & RL_ORBIS_PS_QUAD_CONTROL) != 0;
@@ -2857,12 +2863,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool combined = discard_load || joined || inline_sampler || projected_sample || volume || array ||
                     req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
     bool sampled = !discard_load && (req == point || combined);
-    unsigned inputs = discard ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
+    unsigned inputs = discard && !discard_snapshot ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
                       (joined || projected_sample) ? 2u : 0x302u;
     if (joined && quad)
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
-                    pair->pixel->color_format != 4))
+                    pair->pixel->color_format != (discard_snapshot ? 9u : 4u)))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))

@@ -649,6 +649,25 @@ pub fn lower_pixel_discard(p: &[Inst], options: &Options) -> Result<Vec<u32>, Lo
     tx::lower_pixel_discard(p, options)
 }
 
+pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
+    if options.stage != Stage::Pixel
+        || options.known_answer
+        || options.workgroup.is_some()
+        || options.native_f32_flush
+        || options.float_mode != 0xc0
+        || options.ieee
+        || options.ps_input_addr != 0
+        || options.color_format != 9
+        || options.user_sgprs > 32
+    {
+        return Err(LowerError::Unsupported(
+            "pixel discard snapshot launch".into(),
+        ));
+    }
+    validate_target(Isa::Ps5, p, Stage::Pixel)?;
+    tx::discard::lower_snapshot(p, options)
+}
+
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
         if *self == Isa::Ps5 && options.stage == Stage::Geometry {

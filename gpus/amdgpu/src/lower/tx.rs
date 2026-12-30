@@ -1406,7 +1406,7 @@ impl Tx {
         data
     }
 
-    pub(super) fn pixel_snapshot_load(&mut self, i: &Inst, data: u32, offset: &mut u32) -> Res<()> {
+    pub(super) fn pixel_snapshot_span(i: &Inst) -> Res<(u32, u32)> {
         let n = match i.name() {
             "S_LOAD_DWORD" | "S_BUFFER_LOAD_DWORD" => 1,
             "S_LOAD_DWORDX2" | "S_BUFFER_LOAD_DWORDX2" => 2,
@@ -1416,7 +1416,15 @@ impl Tx {
             _ => return unsupported(i, "pixel snapshot load"),
         };
         let dst = (i.raw[0] >> 6) & 127;
-        if *offset > 128 - n || dst + n > 108 || !dst.is_multiple_of(n.min(4)) {
+        if dst + n > 108 || !dst.is_multiple_of(n.min(4)) {
+            return unsupported(i, "pixel snapshot span");
+        }
+        Ok((dst, n))
+    }
+
+    pub(super) fn pixel_snapshot_load(&mut self, i: &Inst, data: u32, offset: &mut u32) -> Res<()> {
+        let (dst, n) = Self::pixel_snapshot_span(i)?;
+        if *offset > 128 - n {
             return unsupported(i, "pixel snapshot span");
         }
         let zero = self.cu(0);

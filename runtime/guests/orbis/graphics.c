@@ -469,6 +469,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     const uint32_t image_bits = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
     const uint32_t input = param ? RL_ORBIS_PS_PERSP_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS;
     const bool images = (ps->requirements & RL_ORBIS_PS_TEXTURE) != 0;
+    const bool discard = (ps->requirements & RL_ORBIS_PS_DISCARD) != 0;
     const rl_orbis_indirect *record = NULL;
     if (program->indirect_count && !program->indirect)
         issue(pair, "missing indirect descriptor table");
@@ -485,15 +486,18 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (images ? (!record || record->version != 7 || !record->load_count || record->load_count > 4) : record != NULL)
         issue(pair, "PS snapshot image record");
     pair->pixel_snapshot_images = record;
-    if (ps->requirements != (input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0)) ||
-        !ps->pixel_load_count || !ps->pixel_loads || ps->color_format != 4 || ps->ps_input_addr != (param ? 2u : 0u) ||
-        ps->wave_size != 64 || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+    const uint32_t requirements = input | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
+                                  (discard ? RL_ORBIS_PS_DISCARD : 0);
+    if (ps->requirements != requirements || !ps->pixel_load_count || !ps->pixel_loads ||
+        ps->color_format != (discard ? 9u : 4u) || ps->ps_input_addr != (param ? 2u : 0u) ||
+        (discard ? param : ps->wave_size != 64) || (ps->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
         ps->param_channels[0] != (param ? 3u : 0u) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
-        rl_orbis_pm4_reg(p, 0xA1B8) || (!param && rl_orbis_pm4_reg(p, 0xA1B6)))
+        (rl_orbis_pm4_reg(p, 0xA1B8) & ~(discard ? 1u << 24 : 0)) ||
+        (!param && (rl_orbis_pm4_reg(p, 0xA1B6) & ~(discard ? 0x8000u : 0))))
         issue(pair, "PS snapshot launch requirements");
     if (param)
         parameter_channels(pair);
-    single_sample_state(p, pair, false);
+    single_sample_state(p, pair, discard);
     return param ? input : 0;
 }
 
