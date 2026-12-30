@@ -21,6 +21,7 @@ typedef struct { uint64_t addr, size; } ajm_span;
 typedef struct {
     enum { CONFIGURE, CLEAR, DECODE } kind;
     uint32_t instance, config[3], ni, no;
+    bool single;
     uint64_t result;
     ajm_span in[MAX_SPANS], out[MAX_SPANS];
 } ajm_job;
@@ -63,7 +64,7 @@ static bool access_ok(uint64_t addr, uint64_t n, unsigned perm)
 
 static void assumed(const char *name, unsigned index)
 {
-    static atomic_bool logged[10];
+    static atomic_bool logged[11];
     if (!atomic_exchange(&logged[index], true))
         rl_log(RL_LOG_WARN, "orbis-assume", "%s: assuming synchronous Opus jobs as in compatibility projects, not measured on a console", name);
 }
@@ -312,9 +313,14 @@ static bool batch_matches(ajm_batch *b)
            !memcmp(d, b->descriptor, 40);
 }
 
+static size_t result_bytes(const ajm_job *j)
+{
+    return j->kind != DECODE ? 8 : j->single ? 24 : 32;
+}
+
 static bool append_job(uint64_t info, ajm_job *j, uint64_t size)
 {
-    if (!info || !j->instance || !access_ok(j->result, j->kind == DECODE ? 32 : 8, RL_VM_W))
+    if (!info || !j->instance || !access_ok(j->result, result_bytes(j), RL_VM_W))
         return false;
     pthread_mutex_lock(&lock);
     ajm_batch *b = batch_by_info(info);
@@ -385,26 +391,33 @@ uint64_t h_sceAjmBatchJobInitialize(rl_orbis_call *k)
                   ajm_extent(k->a[3]), ajm_pointer(k->a[4], RL_VM_W));
 }
 
-static uint64_t ajm_decode_job(rl_orbis_call *k, bool split)
+static uint64_t ajm_decode_job(rl_orbis_call *k, bool split, bool single)
 {
     uint64_t result;
     bool available = rl_orbis_import_stack_read(k, &result, sizeof result);
-    const char *api = split ? "sceAjmBatchJobDecodeSplit" : "sceAjmBatchJobDecode";
-    ajm_job j = { .kind = DECODE, .instance = k->a[1], .result = available ? result : 0 };
+    const char *api = single ? "sceAjmBatchJobDecodeSingle" : split ? "sceAjmBatchJobDecodeSplit" : "sceAjmBatchJobDecode";
+    ajm_job j = { .kind = DECODE, .single = single, .instance = k->a[1], .result = available ? result : 0 };
     if (!RL_HOST_BE && rl_orbis_local_control(api) && available && spans(j.in, &j.ni, k->a[2], k->a[3], split, RL_VM_R) &&
         spans(j.out, &j.no, k->a[4], k->a[5], split, RL_VM_W) && append_job(k->a[0], &j, 32 + 16 * (j.ni + j.no))) {
-        assumed(api, split ? 4 : 5);
+        assumed(api, single ? 10 : split ? 4 : 5);
         return 0;
     }
     rl_orbis_stop("orbis-ajm", "%s: info=%s instance=%s input=%s output=%s units=%s in=%s out=%s result=%s; no decode",
-                  split ? "sceAjmBatchJobDecodeSplit" : "sceAjmBatchJobDecode", ajm_pointer(k->a[0], RL_VM_RW),
+                  api, ajm_pointer(k->a[0], RL_VM_RW),
                   (uint32_t)k->a[1] ? "present" : "zero", ajm_pointer(k->a[2], RL_VM_R), ajm_pointer(k->a[4], split ? RL_VM_R : RL_VM_W),
                   split ? "buffers" : "bytes", ajm_extent(k->a[3]), ajm_extent(k->a[5]),
                   available ? ajm_pointer(RL_HOST_BE ? __builtin_bswap64(result) : result, RL_VM_W) : "unreadable-stack");
 }
 
-uint64_t h_sceAjmBatchJobDecode(rl_orbis_call *k) { return ajm_decode_job(k, false); }
-uint64_t h_sceAjmBatchJobDecodeSplit(rl_orbis_call *k) { return ajm_decode_job(k, true); }
+uint64_t h_sceAjmBatchJobDecode(rl_orbis_call *k) { return ajm_decode_job(k, false, false); }
+uint64_t h_sceAjmBatchJobDecodeSplit(rl_orbis_call *k) { return ajm_decode_job(k, true, false); }
+
+uint64_t h_sceAjmBatchJobDecodeSingle(rl_orbis_call *k)
+{
+    if (!rl_orbis_local_control("sceAjmBatchJobDecodeSingle"))
+        rl_orbis_stop("orbis-ajm", "sceAjmBatchJobDecodeSingle: PS5 AJM behavior unverified");
+    return ajm_decode_job(k, false, true);
+}
 
 typedef struct {
     uint32_t status, internal, consumed, produced;
@@ -441,6 +454,8 @@ static bool decode_stream(ajm_instance *inst, const ajm_job *j, ajm_result *r)
             r->status = 8;
             break;
         }
+        if (j->single && bytes != left - 2)
+            goto done;
         int32_t samples = rl_opus_packet_frames(p + 2, bytes, 48000);
         int32_t frames = rl_opus_packet_count(p + 2, bytes);
         if (samples <= 0 || frames <= 0 || frames > 6 || samples > frames * 960) {
@@ -481,7 +496,7 @@ static bool execute_job(const ajm_job *j)
 {
     ajm_instance *inst = instance_by_id(j->instance);
     ajm_result r = {0};
-    size_t size = j->kind == DECODE ? 32 : 8;
+    size_t size = result_bytes(j);
     if (!inst || !access_ok(j->result, size, RL_VM_W))
         return false;
     if (j->kind == CONFIGURE) {
@@ -554,7 +569,6 @@ uint64_t h_sceAjmBatchCancel(rl_orbis_call *k)
 }
 
 AJM_NAMED_STOP(sceAjmBatchJobControl)
-AJM_NAMED_STOP(sceAjmBatchJobDecodeSingle)
 AJM_NAMED_STOP(sceAjmBatchJobGetResampleInfo)
 AJM_NAMED_STOP(sceAjmBatchJobGetStatistics)
 AJM_NAMED_STOP(sceAjmBatchJobRun)

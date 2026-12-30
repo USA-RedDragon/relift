@@ -21,3 +21,15 @@ static int opus_reference_packet(unsigned channels, uint8_t packet[1502], int16_
     opus_decoder_destroy(dec);
     return samples == 960 ? n : -1;
 }
+
+static inline int opus_reference_repeat(unsigned channels, const uint8_t *packet, int n, int16_t *reference)
+{
+    int error;
+    OpusDecoder *dec = opus_decoder_create(48000, (int)channels, &error);
+    if (!dec)
+        return 0;
+    int valid = opus_decode(dec, packet + 2, n, reference, 960, 0) == 960 &&
+                opus_decode(dec, packet + 2, n, reference, 960, 0) == 960;
+    opus_decoder_destroy(dec);
+    return valid;
+}
