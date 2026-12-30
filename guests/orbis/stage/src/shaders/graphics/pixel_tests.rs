@@ -2992,6 +2992,34 @@ fn guarded_quad_word_multiply() {
 }
 
 #[test]
+fn guarded_quad_word_select() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = 0xbf066af2;
+    words[12] = 0xbf850045;
+    words.insert(10, 0x02080904);
+    words.insert(5, 0x85ea807e);
+    words.splice(1..1, [0xf4040a03, 0xfa000000, 0xbf8cc07f]);
+    words.splice(7..7, [0xf4001a94, 0xfa000000, 0xbf8cc07f]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".guard = 35, .guard_value = 1065353216, .snapshot_equal = true"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_SELECT_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    for value in [0x85a0807e, 0x85ea807f, 0x85ea817e, 0x85eb807e, 0x85fe807e] {
+        let mut bad = words.clone();
+        bad[11] = value;
+        assert!(run(&bad).is_err(), "accepted {value:#x}");
+    }
+    words.swap(10, 11);
+    assert!(run(&words).is_err());
+}
+
+#[test]
 fn guarded_quad_live_snapshot() {
     let mut words = packed_indices();
     words[1] = 0xbefc030c;

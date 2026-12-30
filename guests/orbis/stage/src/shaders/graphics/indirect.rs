@@ -208,8 +208,9 @@ fn paths(
     let (guard, value, snapshot_equal) = if let Some(([left, right], equal)) = frozen {
         if right == 0 {
             let bits = cmp.raw[0];
-            let value = constant(cmp, bits & 255)
-                .or_else(|| constant(cmp, bits >> 8 & 255))
+            let inline = relift_gpu_amdgpu::lower::QuadTexture::inline_guard;
+            let value = inline(bits & 255)
+                .or_else(|| inline(bits >> 8 & 255))
                 .ok_or("guarded quad comparison")?;
             (left, value, Some((equal, true)))
         } else {

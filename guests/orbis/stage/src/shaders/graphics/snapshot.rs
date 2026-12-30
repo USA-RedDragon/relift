@@ -240,6 +240,7 @@ fn prove_impl(
     let mut parents = Vec::new();
     let mut guard = Guard::default();
     let mut guarded_start = 0;
+    let joined = join_pair.is_some();
     let transparent = region.is_some_and(|g| !g.bypasses.values().any(|&(loads, _)| loads));
     for (k, i) in program.iter().enumerate() {
         while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
@@ -284,9 +285,14 @@ fn prove_impl(
                 }
             }
             _ if transparent && i.encoding().name.contains("SOPC") => (),
+            "S_CSELECT_B64" if joined => {
+                state.write(dst, 2)?.fill(Source::default());
+            }
             "S_CMP_EQ_U32" if let Some(pair) = join_pair.take() => {
                 *pair = match (a, b) {
-                    (128..=208, reg) | (reg, 128..=208) => [state.span(reg, 1)?, 0],
+                    (128..=208 | 240..=248, reg) | (reg, 128..=208 | 240..=248) => {
+                        [state.span(reg, 1)?, 0]
+                    }
                     _ => [state.span(a, 1)?, state.span(b, 1)?],
                 };
             }

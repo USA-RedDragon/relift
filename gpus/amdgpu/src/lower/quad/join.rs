@@ -196,6 +196,18 @@ pub struct QuadTexture {
     pub sampler_word: u32,
 }
 
+impl QuadTexture {
+    /// Raw SOPC operand bits shared with scalar shader emission (RDNA 2 §6.2).
+    pub fn inline_guard(code: u32) -> Option<u32> {
+        match code {
+            128..=192 => Some(code - 128),
+            193..=208 => Some(192u32.wrapping_sub(code)),
+            240..=248 => Some(crate::lower::salu::F32_INLINE[(code - 240) as usize]),
+            _ => None,
+        }
+    }
+}
+
 /// RDNA 2 ISA pp. 29, 217: VM_CNT retires image operations in issue order.
 pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadTexture, String> {
     lower(p, users, dx10, false)
@@ -343,7 +355,7 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
             "S_ENDPGM" if k + 1 == p.len() && exports == targets && clamp => (),
             _ if state.exec != Exec::Whole => return Err("guarded quad inactive helper".into()),
             "S_CMP_EQ_U32" if frozen && guard.is_none() => {
-                let operand = |s| state.integer(s) || (128..=208).contains(&s);
+                let operand = |s| state.integer(s) || QuadTexture::inline_guard(s as u32).is_some();
                 if !operand(a)
                     || !operand(b)
                     || state.s.get(a) != Some(&Scalar::Frozen)
@@ -358,6 +370,20 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                     return Err("guarded quad uniform guard source".into());
                 }
                 guard = Some(k);
+            }
+            "S_CSELECT_B64"
+                if !inside
+                    && !joined
+                    && guard.is_some_and(|site| p[site].name() == "S_CMP_EQ_U32")
+                    && w & 65535 == 0x807e
+                    && d <= 106
+                    && d.is_multiple_of(2) =>
+            {
+                let pair = &mut state.s[d..d + 2];
+                if pair.contains(&Scalar::Saved) || pair.contains(&Scalar::Pending) {
+                    return Err("guarded quad select overwrite".into());
+                }
+                pair.fill(Scalar::Select(d as u32));
             }
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
                 if !inside
