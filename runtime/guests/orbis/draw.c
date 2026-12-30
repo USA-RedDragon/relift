@@ -3116,15 +3116,23 @@ static bool layered_images(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     return layered_array(p, k, d, info + 2, texture) && layered_color(p, k, d, resolved, texture + 1);
 }
 
+static bool indexed_linear_sampler(const uint32_t *t)
+{
+    return t[8] == 0x92u && t[9] == (4095u << 12) && t[10] == ((5u << 20) | (2u << 24) | (2u << 26)) && !t[11];
+}
+
 static bool indexed_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                           uint32_t *resolved, rl_orbis_texture *texture)
 {
     if ((resolved[3] >> 28) != 9)
         return rl_orbis_pm4_fail(p, k, "indexed sampler requires a 2D texture");
-    uint32_t format = (resolved[1] >> 20) & 511u;
-    if (level_zero_bc(resolved, 173) ||
-        (!(resolved[1] & 0x200FFF00u) && !(resolved[2] & 0x70003000u) && !resolved[4] &&
-         resolved[5] == 0x700000u && !resolved[6] && !resolved[7] && format == 1 && resolved[3] == 0x90000800u))
+    /** @brief AnyPS5 ae8714c0a2f0 GuestTextureResource.cpp:527–535 packs
+     * dimensions without bit 95 for R64KBX too. Infer it per indexed R8 view. */
+    bool r8 = (resolved[1] & 0x3FFFFF00u) == (1u << 20) && !(resolved[2] & 0x70003000u) &&
+              !resolved[4] && resolved[5] == 0x700000u && !resolved[6] && !resolved[7];
+    bool tiled = resolved[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0x800u) &&
+                 !(resolved[0] & 255u) && indexed_linear_sampler(resolved);
+    if (level_zero_bc(resolved, 173) || (r8 && (resolved[3] == 0x90000800u || tiled)))
         resolved[2] |= 1u << 31;
     normalize_inline_image(resolved);
     if (ordered_sampled_image(p, k, resolved, d, texture))
@@ -3190,8 +3198,7 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
          * TextureFormat.cpp:100–113 maps the BC1/2/3/7 UNORM and sRGB encodings. */
         uint32_t format = (resolved[1] >> 20) & 511u;
         bool rgba_bc = (format >= 169 && format <= 174) || format == 181 || format == 182;
-        if (rgba_bc && level_zero_bc(resolved, format) && resolved[8] == 0x92u && resolved[9] == (4095u << 12) &&
-            resolved[10] == ((5u << 20) | (2u << 24) | (2u << 26)) && !resolved[11])
+        if (rgba_bc && level_zero_bc(resolved, format) && indexed_linear_sampler(resolved))
             resolved[2] |= 1u << 31;
         return indexed_image(p, k, d, resolved, texture);
     }
