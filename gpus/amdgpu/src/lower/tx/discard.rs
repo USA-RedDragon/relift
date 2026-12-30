@@ -279,6 +279,63 @@ pub(in crate::lower) fn load_2d_form(i: &Inst) -> bool {
     load_2d_coordinates(i).is_some()
 }
 
+fn lod_coordinates(i: &Inst) -> Option<[u32; 2]> {
+    if i.isa != crate::Isa::Ps5
+        || i.name() != "IMAGE_GET_LOD"
+        || i.raw[0] & !0xf02 != 0xf180_0008
+        || i.raw[1] >> 30 != 0
+        || !matches!(i.field("DMASK"), Some(1..=3))
+    {
+        return None;
+    }
+    let x = i.field("VADDR")?;
+    let y = if i.field("NSA") == Some(1) && i.raw[2] <= 255 {
+        i.field("VADDRA")?
+    } else if i.field("NSA") == Some(0) && x != 255 {
+        x + 1
+    } else {
+        return None;
+    };
+    let dst = i.field("VDATA")?;
+    (dst + i.field("DMASK")?.count_ones() <= 256).then_some([x, y])
+}
+
+pub(in crate::lower) fn lod_2d_form(i: &Inst) -> bool {
+    lod_coordinates(i).is_some()
+}
+
+fn query_lod(t: &mut Tx, i: &Inst) {
+    let [x, y] = lod_coordinates(i).expect("proved IMAGE_GET_LOD coordinates");
+    let lane = t.cu(0);
+    let float = t.m.t_f32();
+    let image = t.m.t_image([float, 1, 0, 0, 0, 1, 0]);
+    let sampled = t.m.t_sampled_image(image);
+    let binding = t.sampler_var.expect("proved IMAGE_GET_LOD binding");
+    let resource = t.m.emit(op::LOAD, sampled, &[binding]);
+    let uv = [x, y].map(|reg| {
+        let bits = t.vreg(reg, lane);
+        t.f(bits)
+    });
+    let pair = t.m.t_vec(float, 2);
+    let coord = t.m.emit(op::COMPOSITE_CONSTRUCT, pair, &uv);
+    let lod = t.m.emit(op::IMAGE_QUERY_LOD, pair, &[resource, coord]);
+    let live = t.sreg(EXEC_LO);
+    let live = t.nz(live);
+    let first = i.field("VDATA").expect("proved LOD destination");
+    let mask = i.field("DMASK").expect("proved LOD result mask");
+    let mut dst = first;
+    for channel in 0..2 {
+        if mask & (1 << channel) != 0 {
+            let value = t.m.emit(op::COMPOSITE_EXTRACT, float, &[lod, channel]);
+            let value = t.u(value);
+            let old = t.vreg(dst, lane);
+            let value = t.sel(live, value, old);
+            t.set_vreg(dst, lane, value);
+            dst += 1;
+        }
+    }
+}
+
 fn load_2d(t: &mut Tx, i: &Inst, binding: u32) -> Res<()> {
     const IMAGE: u16 = 100;
     const IMAGE_FETCH: u16 = 95;
@@ -428,7 +485,7 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
             words = words.max(match i.name() {
-                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D" => 12,
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D" | "IMAGE_GET_LOD" => 12,
                 "IMAGE_LOAD" => 8,
                 _ => 0,
             });
@@ -500,6 +557,24 @@ impl<'a> Plan<'a> {
             })
         {
             return stop("needs separate IMAGE_SAMPLE_D descriptor linkage");
+        }
+        if self.body.iter().any(|i| i.name() == "IMAGE_GET_LOD") {
+            if self.body.iter().any(|i| {
+                sample_lz_array(i)
+                    || sample_lz_volume(i)
+                    || i.name() == "IMAGE_SAMPLE_D" && i.field("DIM") != Some(1)
+            }) {
+                return stop("needs separate IMAGE_GET_LOD descriptor linkage");
+            }
+            if snapshot {
+                return stop("needs mixed pixel snapshot and IMAGE_GET_LOD linkage");
+            }
+            if !matches!(options.ps_input_addr, 0 | 0x100) {
+                return stop("IMAGE_GET_LOD needs proven quad input launch");
+            }
+            if self.body.iter().any(|i| i.name() == "IMAGE_LOAD") {
+                return stop("needs mixed IMAGE_LOAD and IMAGE_GET_LOD linkage");
+            }
         }
         let mut exits = 0;
         let mut snapshot_words = 0;
@@ -680,6 +755,43 @@ impl<'a> Plan<'a> {
                         .iter_mut()
                         .for_each(|x| *x |= narrowed && !whole);
                 }
+                "IMAGE_GET_LOD" => {
+                    let Some([x, y]) = lod_coordinates(i) else {
+                        return unsupported(i, "pixel discard IMAGE_GET_LOD controls");
+                    };
+                    if !options.combined_sampler
+                        || options.user_sgprs < 12
+                        || i.raw[1] >> 16 != 0x40
+                    {
+                        return unsupported(i, "pixel discard IMAGE_GET_LOD direct descriptor");
+                    }
+                    if self
+                        .body
+                        .get(k + 1)
+                        .is_none_or(|wait| wait.raw[0] != 0xbf8c3f70)
+                    {
+                        return unsupported(i, "pixel discard IMAGE_GET_LOD wait");
+                    }
+                    let [x, y] = [x as usize, y as usize];
+                    if !defined[x] || !defined[y] {
+                        return unsupported(
+                            i,
+                            "pixel discard IMAGE_GET_LOD uninitialized coordinates",
+                        );
+                    }
+                    if helper_stale[x] || helper_stale[y] {
+                        return unsupported(
+                            i,
+                            "pixel discard IMAGE_GET_LOD masked coordinate write",
+                        );
+                    }
+                    let dst = (i.raw[1] >> 8 & 255) as usize;
+                    let count = (i.raw[0] & 0xf00).count_ones() as usize;
+                    defined[dst..dst + count].fill(true);
+                    if narrowed && !whole {
+                        helper_stale[dst..dst + count].fill(true);
+                    }
+                }
                 "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" => {
                     let explicit_zero = i.name() == "IMAGE_SAMPLE_LZ";
                     if explicit_zero && !sample_lz_format(i) {
@@ -851,6 +963,7 @@ impl<'a> Plan<'a> {
                 "IMAGE_SAMPLE_LZ" if sample_lz_array(i) => {
                     t.sample_single_level_with_array(i, true)?
                 }
+                "IMAGE_GET_LOD" => query_lod(t, i),
                 _ => t.inst(i)?,
             }
             k += 1;
@@ -885,7 +998,11 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
     t.flush = options.float_mode == 0xc0;
     t.native_flush = t.flush && options.native_f32_flush;
     t.combined_sampler = options.combined_sampler;
-    if plan.body.iter().any(|i| i.name() == "IMAGE_LOAD") {
+    if plan
+        .body
+        .iter()
+        .any(|i| matches!(i.name(), "IMAGE_LOAD" | "IMAGE_GET_LOD"))
+    {
         const CAP_IMAGE_QUERY: u32 = 50;
         inst(&mut t.m.caps, op::CAPABILITY, &[CAP_IMAGE_QUERY]);
         if !snapshot {

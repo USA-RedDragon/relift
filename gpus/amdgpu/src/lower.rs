@@ -716,6 +716,10 @@ pub fn pixel_discard_candidate(p: &[Inst]) -> bool {
     tx::pixel_discard_candidate(p)
 }
 
+pub fn discard_lod_2d_form(i: &Inst) -> bool {
+    tx::discard::lod_2d_form(i)
+}
+
 pub fn discard_load_2d_form(i: &Inst) -> bool {
     tx::discard_load_2d_form(i)
 }

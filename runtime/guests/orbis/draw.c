@@ -2850,7 +2850,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     uint32_t discard_base = req & ~RL_ORBIS_PS_MRT;
     bool discard_load = req == RL_ORBIS_PS_DISCARD_LOAD;
     bool discard_snapshot = discard && pair->pixel->pixel_load_count;
-    if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load || discard_grad)
+    bool discard_lod = req == RL_ORBIS_PS_DISCARD_LOD;
+    if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load || discard_grad || discard_lod)
         req = RL_ORBIS_PS_NO_LIVE_INPUTS | (req & RL_ORBIS_PS_MRT);
     if (discard_snapshot)
         req &= ~RL_ORBIS_PS_DISCARD;
@@ -2897,9 +2898,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool array = grad_array || req == (point | RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_2D_ARRAY);
     if ((req & RL_ORBIS_PS_2D_ARRAY) && (!array || indirect))
         rl_orbis_pm4_fail(p, k, "unsupported RL_ORBIS_PS_2D_ARRAY combination");
-    bool combined = discard_load || discard_grad || joined || inline_sampler || projected_sample || volume || array ||
+    bool combined = discard_load || discard_grad || discard_lod || joined || inline_sampler || projected_sample || volume || array ||
                     req == (point | RL_ORBIS_PS_COMBINED_SAMPLER);
-    bool sampled = !discard_load && (req == point || combined);
+    bool sampled = !discard_load && !discard_lod && (req == point || combined);
     unsigned inputs = discard && !discard_snapshot ? 0x2002u : inline_sampler ? pair->pixel->ps_input_addr :
                       (joined || projected_sample) ? 2u : 0x302u;
     if (discard_grad)
@@ -2972,7 +2973,13 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             return rl_orbis_pm4_fail(p, k, "PS projected sample requires one level");
         if (pair->pixel->pixel_load_count && !p->error[0])
             pixel_snapshot(p, k, d, pair, abi[1], texture, shadow, &texture_count);
-        else if (discard_load && !p->error[0]) {
+        else if (discard_lod && !p->error[0]) {
+            uint32_t image[36];
+            memcpy(image, abi[1], sizeof image);
+            if ((image[3] & 0xF000u) || (image[8] & (1u << 15)) || ((image[10] >> 26) & 3u) != 2u)
+                return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
+            sampled_image(p, k, image, d, texture, false);
+        } else if (discard_load && !p->error[0]) {
             uint32_t image[36] = { [8] = 18 | (1u << 27) };
             memcpy(image, abi[1], 8 * sizeof(*image));
             if (((image[1] >> 20) & 511u) != 56u || (image[3] & 0x000FFFFFu) != 0xFACu ||
@@ -2985,7 +2992,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             sampled_image(p, k, abi[1], d, texture, false);
         if (!p->error[0] && texture[0].anisotropy > 1 && !texture_lod_implicit(pair->pixel, false))
             return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
-        if (!p->error[0] && !discard_grad && !inline_sampler && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(texture) &&
+        if (!p->error[0] && !discard_grad && !discard_lod && !inline_sampler && !pair->pixel->texture_explicit_lod && !texture_lod_fixed(texture) &&
             (indirect || projected_sample || !texture[0].combined || !texture_lod_implicit(pair->pixel, true)))
             return rl_orbis_pm4_fail(p, k, "unsupported mip-chain shader LOD: implicit derivatives not preserved");
     }
@@ -3028,7 +3035,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (packed)
         abi[0][32] = d->count;
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
-                                       rl_vkdev(), abi, sampled || discard_load ? texture : NULL, raw_bytes, packed ? pair->vertex->wave_size : 0,
+                                       rl_vkdev(), abi, sampled || discard_load || discard_lod ? texture : NULL, raw_bytes,
+                                       packed ? pair->vertex->wave_size : 0,
                                        .texture_count = texture_count, .texture_version = pair->pixel_snapshot_images ? 7 : 0,
                                        .fragment_shadow = texture_count || pair->pixel->pixel_load_count ? shadow : NULL,
                                        .index_snapshot = indexed_tables ? indices.values : NULL,

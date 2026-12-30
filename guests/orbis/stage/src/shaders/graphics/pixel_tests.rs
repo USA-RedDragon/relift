@@ -619,6 +619,23 @@ fn discard_snapshot_bounds_image_slots() {
 }
 
 #[test]
+fn exact_discard_catalogs_direct_lod_query_with_position() {
+    let mut words = [
+        0xbe8c047e, 0xbefe0a7e, 0x100400ff, 0x3e000000, 0x7e0602f0, 0xbefe040c, 0x7e0802f2,
+        0x7c2200ff, 0x41840000, 0xbf880006, 0xf1800308, 0x00400802, 0xbf8c3f70, 0xf800180f,
+        0x04030908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let launch = [0x100, 0x100, 12, 0xc0000, 0, 0];
+    let rows = catalog_inputs(&words, 9, launch).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 16384 | 2 | 16);
+    assert!(spv[5..].contains(&0x0005_0069));
+    words[11] |= 1 << 21;
+    let err = catalog_inputs(&words, 9, launch).err().unwrap();
+    assert!(err.contains("IMAGE_GET_LOD direct descriptor"), "{err}");
+}
+
+#[test]
 fn two_live_parameters_require_two_inputs() {
     let flat = [
         0xbefc0304, 0xc80a0002, 0xc80e0702, 0xf8001803, 0x0302, 0xbf810000,

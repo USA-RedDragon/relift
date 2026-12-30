@@ -239,6 +239,92 @@ fn ps5_pixel_discards_with_alpha_from_a_texture() {
 }
 
 #[test]
+fn ps5_pixel_queries_lod_after_discard_with_quad_coordinates() {
+    use relift_gpu_nv::spirv::op;
+
+    let spv = ps5_discard_query_lod([0xf180_0308, 0x0040_0800], &[], &[], 0x3f70)
+        .expect("translate IMAGE_GET_LOD on quad-defined coordinates after discard");
+    spirv_val(&spv);
+    let mut merges = Vec::new();
+    let mut queried = false;
+    let mut killed = false;
+    let mut words = &spv[5..];
+    while let Some(&inst) = words.first() {
+        match inst as u16 {
+            op::SELECTION_MERGE => merges.push(words[1]),
+            op::LABEL if merges.last() == Some(&words[1]) => {
+                merges.pop();
+            }
+            op::IMAGE_QUERY_LOD => {
+                assert!(
+                    !killed && merges.is_empty(),
+                    "query must include neighboring lanes"
+                );
+                queried = true;
+            }
+            op::KILL => killed = true,
+            _ => {}
+        }
+        words = &words[(inst >> 16) as usize..];
+    }
+    assert!(queried && killed, "missing LOD query or final discard");
+}
+
+fn ps5_discard_query_lod(
+    query: [u32; 2],
+    prefix: &[Vec<u32>],
+    masked: &[Vec<u32>],
+    wait: i16,
+) -> Result<Vec<u32>, LowerError> {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
+
+    let mut code = vec![vop1(1, 0, 240), vop1(1, 1, 240), vop1(1, 4, 242)];
+    code.extend_from_slice(prefix);
+    code.extend([
+        vopc(0x11, 240, 4),
+        sopp(
+            8,
+            6 + i16::try_from(masked.iter().map(Vec::len).sum::<usize>()).unwrap(),
+        ),
+    ]);
+    code.extend_from_slice(masked);
+    code.extend([
+        query.to_vec(),
+        sopp(12, wait),
+        exp(0, 15, true, true, [8, 9, 8, 9]),
+        sopp(1, 0),
+        exp(9, 0, true, true, [0; 4]),
+    ]);
+    let program = Isa::Ps5.decode_all(&prog(&code)).unwrap();
+    assert!(program.iter().any(|i| i.name() == "IMAGE_GET_LOD"));
+    let mut options = Options::graphics(Stage::Pixel, 12, 0);
+    options.wave64 = true;
+    options.combined_sampler = true;
+    Isa::Ps5.lower(&program, &options)
+}
+
+#[test]
+fn ps5_pixel_query_lod_refuses_unproved_operands() {
+    let query = [0xf180_0308, 0x0040_0800];
+    for (words, reason) in [
+        ([query[0] | 16, query[1]], "controls"),
+        ([query[0], query[1] | 1 << 30], "controls"),
+        ([query[0] | 1 << 10, query[1]], "controls"),
+        ([query[0], query[1] | 1], "uninitialized coordinates"),
+        ([query[0], query[1] | 1 << 16], "direct descriptor"),
+    ] {
+        let err = ps5_discard_query_lod(words, &[], &[], 0x3f70).unwrap_err();
+        assert!(err.to_string().contains(reason), "{err}");
+    }
+    let err = ps5_discard_query_lod(query, &[], &[], 0x3f71).unwrap_err();
+    assert!(err.to_string().contains("IMAGE_GET_LOD wait"), "{err}");
+    let err = ps5_discard_query_lod(query, &[sop1(3, 8, 128)], &[], 0x3f70).unwrap_err();
+    assert!(err.to_string().contains("descriptor overwritten"), "{err}");
+    let err = ps5_discard_query_lod(query, &[], &[vop1(1, 0, 242)], 0x3f70).unwrap_err();
+    assert!(err.to_string().contains("masked coordinate write"), "{err}");
+}
+
+#[test]
 fn ps5_pixel_discards_before_sampling() {
     ps5_alpha_test("sample after");
 }

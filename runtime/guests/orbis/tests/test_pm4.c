@@ -1029,6 +1029,7 @@ static void triangle_mip_pixels(bool lifted)
 #include "layered_sampler_test.inc"
 #include "indexed_pair_test.inc"
 #include "pixel_discard_test.inc"
+#include "pixel_discard_lod_test.inc"
 
 TEST(pm4_gfx10_triangle_mips_smooth)
 {

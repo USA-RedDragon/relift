@@ -67,9 +67,13 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
             && !relift_gpu_amdgpu::lower::discard_load_2d_form(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_d_format(i)
+            && !relift_gpu_amdgpu::lower::discard_lod_2d_form(i)
     }) {
         if i.name() == "IMAGE_SAMPLE_LZ" {
             return "pixel discard needs IMAGE_SAMPLE_LZ operand support".into();
+        }
+        if i.name() == "IMAGE_GET_LOD" {
+            return "pixel discard IMAGE_GET_LOD needs normalized FP32 2D controls".into();
         }
         return format!("pixel discard needs {} lowering", i.name());
     }
@@ -92,6 +96,9 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
             .any(relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format)
     {
         return "pixel discard needs mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage".into();
+    }
+    if program.iter().any(|i| i.name() == "IMAGE_GET_LOD") {
+        return "pixel discard IMAGE_GET_LOD needs guarded quad and descriptor linkage".into();
     }
     "pixel discard needs generalized texture linkage".into()
 }
@@ -889,6 +896,51 @@ impl Catalog {
             return Ok(());
         }
         let gradient = program.iter().find(|i| i.name() == "IMAGE_SAMPLE_D");
+        if !discard
+            && !quad_join
+            && program.iter().any(|i| i.name() == "IMAGE_GET_LOD")
+            && relift_gpu_amdgpu::lower::pixel_discard_candidate(&program)
+        {
+            if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+                return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
+            }
+            if !matches!(inputs, 0 | 0x100)
+                || declared != 0
+                || flat
+                || persp
+                || colour != 9
+                || mode != 0xc0000
+                || wave != 64
+                || ctx[&0x1b8] & !(1 << 24) != 0
+            {
+                return Err("pixel discard IMAGE_GET_LOD needs proven quad input launch".into());
+            }
+            let mut options = Options::graphics(Stage::Pixel, users, inputs);
+            options.float_mode = 0xc0;
+            options.ieee = false;
+            options.color_format = colour;
+            options.wave64 = true;
+            options.combined_sampler = true;
+            let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
+                .map_err(|e| e.to_string())?;
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                wave,
+                requirements: 16384 | 2 | 16,
+                raw: None,
+                raw_quads: 0,
+                indirect: None,
+                multiplier: None,
+                tables: None,
+            };
+            self.entries.entry(key).or_insert((pc, spv));
+            return Ok(());
+        }
         if !discard
             && !quad_join
             && (inputs == 0
