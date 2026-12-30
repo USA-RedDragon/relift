@@ -10,7 +10,8 @@ impl CheckedSite {
     /// faults override all slots. Validate against the preceding view before
     /// refilling once per batch. Keep the 32-entry and 32-repeat limits.
     pub fn lower_batch_v2(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<Self>)> {
-        build(words, options, true)
+        let (module, sites, _) = build(words, options, false, true)?;
+        Ok((module, sites))
     }
 }
 

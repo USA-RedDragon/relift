@@ -19,7 +19,7 @@ mod images;
 mod loop_regions;
 mod predicates;
 mod readcheck;
-pub use readcheck::{CheckedSite, lower_pixel_checked};
+pub use readcheck::{CheckedBuffer, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers};
 mod scalar;
 mod words;
 pub use images::pixel_empty_exec_alu;
@@ -371,7 +371,10 @@ fn lower_with_slots(
     if unit_samples && selected.is_none() {
         return Err(stop("sampled MRTZ needs a draw-time UNORM guard"));
     }
-    let mut t = Tx::new(options);
+    let mut t = match route {
+        Route::Checked(proof) if !proof.buffers.is_empty() => Tx::with_window(options, 134),
+        _ => Tx::new(options),
+    };
     t.projected_masks = true;
     t.combined_sampler = sampled;
     t.planes = sampled;
@@ -586,7 +589,8 @@ impl Schedule<'_> {
                                 continue;
                             }
                             if let Some(view) = &self.checked
-                                && view.issue(t, n, &node.inst)
+                                && (view.load_buffer(t, &node.inst, n)?
+                                    || view.issue(t, n, &node.inst))
                             {
                                 continue;
                             }

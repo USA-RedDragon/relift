@@ -19,6 +19,37 @@ struct Kind {
     signed: bool,
 }
 
+/// (Directory kind, maximum fixed field end). Zero end denotes a descriptor-defined span.
+pub fn pixel_buffer_layout(i: &Inst) -> (u32, u32) {
+    if i.encoding().name == "ENC_MTBUF" {
+        return (3, crate::cfg::ngg::typed_end(i).map_or(0, u32::from));
+    }
+    if i.name().starts_with("BUFFER_LOAD_FORMAT_") {
+        return (2, 0);
+    }
+    (0, pixel_record_end(i).unwrap_or(0))
+}
+
+/// Fixed indexed access whose entire byte extent can be proved inside one record.
+fn pixel_record_end(i: &Inst) -> Option<u32> {
+    let (size, words) = raw_load(i).ok()?;
+    let offset = i.field("OFFSET")?;
+    (size == 4
+        && offset.is_multiple_of(4)
+        && i.field("IDXEN")? == 1
+        && i.field("OFFEN")? == 0
+        && i.field("SOFFSET")? == 128)
+        .then_some(offset + words * size)
+}
+
+pub(super) fn raw_load(i: &Inst) -> Res<(u32, u32)> {
+    let k = kind(i, "BUFFER_")?;
+    if !k.load {
+        return unsupported(i, "pixel buffer store effect");
+    }
+    Ok((k.size, k.count))
+}
+
 fn kind(i: &Inst, prefix: &str) -> Res<Kind> {
     let name = i.name();
     let Some(rest) = name.strip_prefix(prefix) else {
@@ -522,6 +553,10 @@ impl Tx {
 
     /// The `u64` index and offset of `lane`'s access (§8.1.5).
     fn buffer_lane(&mut self, b: &Buf, lane: u32) -> (u32, u32) {
+        self.buffer_address(b, lane, self.live_view)
+    }
+
+    fn buffer_address(&mut self, b: &Buf, lane: u32, wide: bool) -> (u32, u32) {
         let mut next = b.vaddr;
         let index = if b.idxen {
             let v = self.vreg(next, lane);
@@ -535,7 +570,7 @@ impl Tx {
         } else {
             self.cu(0)
         };
-        if self.live_view {
+        if wide {
             let v = self.zext(voff);
             let off = self.opk64(op::I_ADD, v, u64::from(b.inst_off));
             return (self.zext(index), off);
@@ -594,12 +629,30 @@ impl Tx {
         })
     }
 
+    fn window_buffer(&mut self, i: &Inst, directory: Option<[u32; 4]>) -> Res<Buf> {
+        let mut b = self.buffer(i)?;
+        if let Some([base, _, stride, records]) = directory {
+            b.base = self.zext(base);
+            b.base = self.opk64(op::SHIFT_LEFT_LOGICAL, b.base, 2);
+            b.num = records;
+            b.stride = stride;
+        }
+        Ok(b)
+    }
+
     fn mubuf(&mut self, i: &Inst) -> Res<()> {
+        self.buffer_access(i, None)
+    }
+
+    pub(super) fn buffer_access(&mut self, i: &Inst, directory: Option<[u32; 4]>) -> Res<()> {
         if i.name() == "BUFFER_STORE_FORMAT_XYZW" && self.live_view {
             return self.mubuf_format_store(i);
         }
+        if directory.is_some() && i.encoding().name == "ENC_MTBUF" {
+            return self.formatted_access(i, u32::from(i.op().opcode) + 1, directory);
+        }
         if let Some(n) = i.name().strip_prefix("BUFFER_LOAD_FORMAT_") {
-            return self.mubuf_format(i, n.len() as u32);
+            return self.formatted_access(i, n.len() as u32, directory);
         }
         let wide = matches!(
             i.name(),
@@ -634,8 +687,8 @@ impl Tx {
         } else {
             kind(i, "BUFFER_")?
         };
-        let b = self.buffer(i)?;
-        let bad = if self.live_view || self.wide_snapshot.is_some() {
+        let b = self.window_buffer(i, directory)?;
+        let bad = if self.live_view || self.wide_snapshot.is_some() || directory.is_some() {
             b.bad
         } else {
             let not_raw = self.testk(op::I_NOT_EQUAL, b.oob, 3);
@@ -648,7 +701,7 @@ impl Tx {
             return unsupported(i, "atomic pair crosses VGPR range");
         }
         self.lanes(b.exec, |t, lane| {
-            let (idx, off) = t.buffer_lane(&b, lane);
+            let (idx, off) = t.buffer_address(&b, lane, t.live_view || directory.is_some());
             let st = t.zext(b.stride);
             let rec = t.op64(op::I_MUL, idx, st);
             let rel = t.op64(op::I_ADD, rec, off);
@@ -661,7 +714,7 @@ impl Tx {
             let valid = move |t: &mut Tx, c: u32| {
                 let end = t.opk64(op::I_ADD, checked, u64::from(4 * c) + size);
                 let inside = t.test(op::U_LESS_THAN_EQUAL, end, limit);
-                if t.wide_snapshot.is_some() {
+                if t.wide_snapshot.is_some() || directory.is_some() {
                     let in_index = t.test(op::U_LESS_THAN, idx, limit);
                     let raw = t.testk(op::I_EQUAL, b.oob, 3);
                     let valid = t.sel_b(raw, inside, in_index);
@@ -774,10 +827,14 @@ impl Tx {
     /// element is in range or out as a whole, and out of range reads zero
     /// but 1 where DST_SEL is 1.
     pub(super) fn mubuf_format(&mut self, i: &Inst, n: u32) -> Res<()> {
+        self.formatted_access(i, n, None)
+    }
+
+    fn formatted_access(&mut self, i: &Inst, n: u32, directory: Option<[u32; 4]>) -> Res<()> {
         if !(1..=4).contains(&n) {
             return unsupported(i, "D16");
         }
-        let b = self.buffer(i)?;
+        let b = self.window_buffer(i, directory)?;
         let fmt = if let Some(format) = i.field("FORMAT") {
             self.cu(format)
         } else {

@@ -5,6 +5,8 @@ use super::super::{
 use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 
 mod batch;
+pub(super) mod buffers;
+pub use buffers::CheckedBuffer;
 pub(super) mod coverage;
 pub(super) mod export;
 pub(super) mod scalar;
@@ -24,6 +26,7 @@ impl CheckedSite {
 }
 
 pub(super) struct Proof {
+    pub(super) buffers: Vec<CheckedBuffer>,
     pub(super) sites: Vec<CheckedSite>,
     pub(super) reads: Vec<Option<(u32, u32)>>,
     pub(super) cutoff: Option<u32>,
@@ -51,10 +54,19 @@ pub(super) struct Proof {
 /// A terminal null writes nothing. A later miss kills this invocation,
 /// including any earlier stores to its fragment outputs.
 pub fn lower_pixel_checked(words: &[u32], options: &Options) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
-    build(words, options, false)
+    let (module, sites, _) = build(words, options, false, false)?;
+    Ok((module, sites))
 }
 
-fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<CheckedSite>)> {
+type Buffered = (Vec<u32>, Vec<CheckedSite>, Vec<CheckedBuffer>);
+
+/// Same private-attempt contract as lower_pixel_checked, plus a validated,
+/// immutable binding 134 for the entire draw. See CheckedBuffer.
+pub fn lower_pixel_checked_buffers(words: &[u32], options: &Options) -> Res<Buffered> {
+    build(words, options, true, false)
+}
+
+fn build(words: &[u32], options: &Options, directory: bool, batch: bool) -> Res<Buffered> {
     let (body, cutoff) = export::split(words, options).map_or((words, None), |(p, k)| (p, Some(k)));
     let decode = |code: &[u32]| Graph::decode(Isa::Ps5, code).map_err(|_| stop("checked control"));
     let mut graph = decode(body)?;
@@ -70,6 +82,7 @@ fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<Ch
     coverage::screen(&graph)?;
     export::prove(&graph, options.color_format)?;
     let mut proof = Proof {
+        buffers: Vec::new(),
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],
         cutoff,
@@ -122,6 +135,12 @@ fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<Ch
                 name if name.starts_with("S_") => written |= scalar::writes(i)?,
                 "EXP" => (),
                 name if name.starts_with("V_") && !name.starts_with("V_CMPX") => (),
+                _ if buffers::vector(i) => {
+                    if !directory {
+                        return Err(stop("checked buffer directory required"));
+                    }
+                    proof.record_buffer(&graph, n, options)?;
+                }
                 name if name.starts_with("IMAGE_") => {
                     unsupported.get_or_insert("checked image dependency");
                 }
@@ -155,7 +174,7 @@ fn build(words: &[u32], options: &Options, batch: bool) -> Res<(Vec<u32>, Vec<Ch
         proof.runs = Some(batch::runs(&graph, &proof));
     }
     let module = lower(&body, options, Route::Checked(&proof))?;
-    Ok((module, proof.sites))
+    Ok((module, proof.sites, proof.buffers))
 }
 
 pub(super) fn pointer(i: &crate::Inst) -> Res<(u32, CheckedSite)> {

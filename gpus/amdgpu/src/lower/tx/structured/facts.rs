@@ -425,6 +425,20 @@ impl Facts {
                     self.full = false;
                 }
             }
+            _ if checked && super::readcheck::buffers::vector(i) => {
+                let load = super::readcheck::buffers::decode(i)?;
+                for r in load.root..load.root + 4 {
+                    self.source(r)?;
+                }
+                self.source(load.scalar)?;
+                for r in load.address {
+                    self.source(256 + r)?;
+                }
+                for r in load.dst..load.dst + load.words {
+                    self.write_vector(r as usize, options)?;
+                }
+                self.vm.issue(load.dst..load.dst + load.words);
+            }
             n if options.combined_sampler && super::image_forms::sampled(n) => {
                 let z = i.raw[1];
                 let sampler = if super::image_forms::samplerless(n) {

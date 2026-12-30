@@ -7,7 +7,10 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
-pub use structured::{CheckedSite, lower_pixel_checked, lower_pixel_checked_images};
+pub use structured::{
+    CheckedBuffer, CheckedSite, lower_pixel_checked, lower_pixel_checked_buffers,
+    lower_pixel_checked_images,
+};
 pub use structured::{
     FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard,
     lower_pixel_loop, lower_pixel_material, lower_pixel_sdwa,
@@ -174,6 +177,10 @@ enum End {
 
 impl Tx {
     fn new(o: &Options) -> Tx {
+        Self::with_window(o, MEMORY_BINDING)
+    }
+
+    fn with_window(o: &Options, binding: u32) -> Tx {
         let mut m = Module::new();
         let glsl = m.id();
         let u32t = m.t_u32();
@@ -214,7 +221,10 @@ impl Tx {
             let pt = m.t_ptr(STORAGE_BUFFER, st);
             let v = m.global(pt, STORAGE_BUFFER);
             m.deco(v, DECO_DESCRIPTOR_SET, &[set]);
-            m.deco(v, DECO_BINDING, &[MEMORY_BINDING]);
+            m.deco(v, DECO_BINDING, &[binding]);
+            if binding != MEMORY_BINDING {
+                m.deco(v, 24, &[]);
+            }
             interface.push(v);
             v
         };

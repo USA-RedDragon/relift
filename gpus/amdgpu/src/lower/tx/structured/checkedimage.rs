@@ -140,6 +140,7 @@ fn prove(graph: &Graph, options: &Options, loads: &[FrozenLoad]) -> Res<Proof> {
         reads: vec![None; graph.nodes.len()],
         cutoff: None,
         runs: None,
+        buffers: Vec::new(),
     };
     if graph.nodes.iter().any(|node| {
         readcheck::spill::addtid(&node.inst) || readcheck::spill::width(&node.inst).is_some()
