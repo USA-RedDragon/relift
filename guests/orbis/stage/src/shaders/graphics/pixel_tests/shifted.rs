@@ -71,7 +71,20 @@ fn prefetched_shifted_image_table() {
     let mut conditional = words.clone();
     conditional.insert(1, 0xbf840001);
     assert!(build(&conditional).is_err());
-    for (k, value) in [(0, 0xbf800000), (2, 0x8f6a8506), (3, 0xf40c0603)] {
+    let mut nop = words.clone();
+    nop[0] = 0xbf800000;
+    let without_hint = build(&nop).expect("NOP does not issue a descriptor read");
+    let (key, (_, module)) = without_hint.entries.first_key_value().unwrap();
+    let plan = &without_hint.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 16);
+    assert_eq!(plan.samples, [[0, 12]]);
+    let mut reference = nop.clone();
+    reference[0] = 0xbf800001;
+    let delayed = build(&reference).expect("NOP delay changes no value");
+    let (other, (_, expected)) = delayed.entries.first_key_value().unwrap();
+    assert_eq!(module, expected);
+    assert!(plan == &delayed.pixel_snapshots[other]);
+    for (k, value) in [(2, 0x8f6a8506), (3, 0xf40c0603)] {
         let mut bad = words.clone();
         bad[k] = value;
         assert!(build(&bad).is_err(), "{k}");
@@ -91,7 +104,7 @@ fn prefetched_shifted_image_table() {
     }
 }
 
-pub(super) fn shifted_buffer_mrt(targets: u32) -> Vec<u32> {
+pub(in super::super) fn shifted_buffer_mrt(targets: u32) -> Vec<u32> {
     let xy = targets > 2;
     let mut words = image_table(1);
     words.drain(13..15);
@@ -344,7 +357,14 @@ fn shifted_buffer_move() {
     words[2] = 0xbea40306;
     assert!(build(&words).is_err());
     words[2] = 0xbea40381;
-    assert!(build(&words).is_err());
+    let fixed = build(&words).expect("inline one shifted by five supplies a constant byte offset");
+    let key = fixed.entries.first_key_value().unwrap().0;
+    let plan = &fixed.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 20);
+    assert_eq!(plan.samples, [[12, 8]]);
+    let mut text = String::new();
+    fixed.emit(&mut text).unwrap();
+    assert!(text.contains(".pixel_eval = pixel_eval0"));
     words[3] = 0x8f6a8504;
     build(&words).expect("shifted x8 constant move");
     words[2] = 0xbea40304;

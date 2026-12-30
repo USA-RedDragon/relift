@@ -16,7 +16,7 @@ mod sampled_inputs;
 mod parameters;
 mod unlinked;
 mod position_quad;
-mod shifted;
+pub(super) mod shifted;
 mod slots;
 mod snapshot_limits;
 
