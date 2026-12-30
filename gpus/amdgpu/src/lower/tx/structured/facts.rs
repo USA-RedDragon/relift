@@ -29,6 +29,7 @@ struct Facts {
     masks: u128,
     coverage: u128,
     vector: [bool; 256],
+    packed: [bool; 256],
     first: [Option<u8>; 256],
     primitive: bool,
     full: bool,
@@ -53,6 +54,9 @@ impl Facts {
             }
         }
         for (a, b) in self.vector.iter_mut().zip(other.vector) {
+            *a &= b;
+        }
+        for (a, b) in self.packed.iter_mut().zip(other.packed) {
             *a &= b;
         }
         Ok(self)
@@ -104,6 +108,7 @@ impl Facts {
             return Err(stop("center I/J overwritten"));
         }
         self.first[dst] = None;
+        self.packed[dst] = false;
         self.vector[dst] |= self.full;
         Ok(())
     }
@@ -139,6 +144,7 @@ impl Facts {
                 if first {
                     self.first[dst] = Some(attr);
                     self.vector[dst] = false;
+                    self.packed[dst] = false;
                 } else if self.first[dst] == Some(attr) {
                     self.write_vector(dst, options)?;
                 } else {
@@ -191,7 +197,26 @@ impl Facts {
                 }
                 self.write_vector((w >> 17 & 255) as usize, options)?;
             }
-            "EXP" if w == 0xf800_180f && self.full => {
+            "V_CVT_PKRTZ_F16_F32"
+                if options.color_format == 4
+                    && self.full
+                    && i.encoding().name == "ENC_VOP2"
+                    && w & 256 != 0 =>
+            {
+                self.source(w & 511)?;
+                self.source(256 + (w >> 9 & 255))?;
+                let dst = (w >> 17 & 255) as usize;
+                self.write_vector(dst, options)?;
+                self.packed[dst] = true;
+            }
+            "EXP" if options.color_format == 4 && w == 0xf800_1c0f && self.full => {
+                let [rg, ba, ..] = i.raw[1].to_le_bytes();
+                if !self.packed[usize::from(rg)] || !self.packed[usize::from(ba)] {
+                    return Err(stop("requires two defined PKRTZ pairs"));
+                }
+                self.exported = true;
+            }
+            "EXP" if options.color_format == 9 && w == 0xf800_180f && self.full => {
                 for v in i.raw[1].to_le_bytes() {
                     self.source(256 + u32::from(v))?;
                 }
@@ -251,6 +276,7 @@ pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
         masks: 0,
         coverage: 0,
         vector,
+        packed: [false; 256],
         first: [None; 256],
         primitive: false,
         full: true,

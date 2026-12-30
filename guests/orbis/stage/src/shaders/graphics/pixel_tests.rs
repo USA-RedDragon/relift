@@ -1740,6 +1740,28 @@ fn pixel_loop_partition_by_position() {
 }
 
 #[test]
+fn pixel_loop_structured_packed_position() {
+    let mut words = [
+        0xbe86_0385,
+        0x0604_04f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffc,
+        0x5e08_0702,
+        0x5e0a_0503,
+        0xf800_1c0f,
+        0xffff_0504,
+        0xbf81_0000,
+    ];
+    let flags = |p: &[u32]| {
+        catalog(p, 4, 0x302, 0x302, 4).map(|c| c.entries.first_key_value().unwrap().0.requirements)
+    };
+    assert_eq!(flags(&words), Ok(1));
+    words[8] = 0xffff_0304;
+    assert!(flags(&words).is_err());
+}
+
+#[test]
 fn pixel_loop_structured_nonzero_limit() {
     let mut words = [
         0xbe86_0385,

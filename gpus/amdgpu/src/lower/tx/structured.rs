@@ -62,19 +62,32 @@ fn project_keys(graph: &Graph, words: &[u32], wave: WaveSize) -> Res<Option<Grap
 }
 
 pub fn lower_pixel_loop(words: &[u32], options: &Options) -> Res<Vec<u32>> {
-    if options.stage != Stage::Pixel
-        || options.known_answer
-        || options.workgroup.is_some()
-        || options.user_sgprs > 32
-        || options.color_format != 9
-        || options.float_mode != 0xc0
-        || options.ieee
-        || options.native_f32_flush
-        || options.combined_sampler
-        || options.flat_param0
-        || !matches!(options.ps_input_addr, 0 | 2 | 0x100 | 0x302)
-    {
-        return Err(stop("requires MRT0 ABGR32, mode c0 and ordinary inputs"));
+    if options.stage != Stage::Pixel || options.known_answer || options.workgroup.is_some() {
+        return Err(stop("requires a pixel graphics launch"));
+    }
+    if options.user_sgprs > 32 {
+        return Err(stop(&format!("USER_SGPR={}", options.user_sgprs)));
+    }
+    if !matches!(options.color_format, 4 | 9) {
+        return Err(stop(&format!(
+            "SPI_SHADER_COL_FORMAT={:#x}",
+            options.color_format
+        )));
+    }
+    if options.float_mode != 0xc0 {
+        return Err(stop(&format!("FLOAT_MODE={:#x}", options.float_mode)));
+    }
+    if options.ieee || options.native_f32_flush {
+        return Err(stop("requires IEEE off and emulated FP32 flush"));
+    }
+    if options.combined_sampler || options.flat_param0 {
+        return Err(stop("requires unsampled non-flat inputs"));
+    }
+    if !matches!(options.ps_input_addr, 0 | 2 | 0x100 | 0x302) {
+        return Err(stop(&format!(
+            "SPI_PS_INPUT_ADDR={:#x}",
+            options.ps_input_addr
+        )));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("unresolved control"))?;
     let wave = if options.wave64 {

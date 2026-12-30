@@ -40,6 +40,71 @@ fn check(name: &str, spv: Vec<u32>) {
 }
 
 #[test]
+fn structured_loop_launch_names_the_failed_field() {
+    let mut options = Options::graphics(Stage::Pixel, 0, 0);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.color_format = 4;
+    let check = |o: &Options, expected: &str| {
+        let err = lower_pixel_loop(&[], o).unwrap_err().to_string();
+        assert!(err.contains(expected), "{err}");
+    };
+    options.user_sgprs = 33;
+    check(&options, "USER_SGPR=33");
+    options.user_sgprs = 0;
+    options.color_format = 1;
+    check(&options, "SPI_SHADER_COL_FORMAT=0x1");
+    options.color_format = 4;
+    options.float_mode = 0;
+    check(&options, "FLOAT_MODE=0x0");
+    options.float_mode = 0xc0;
+    options.ps_input_addr = 0x702;
+    check(&options, "SPI_PS_INPUT_ADDR=0x702");
+}
+
+#[test]
+fn packed_loop_export_requires_both_pairs_on_every_path() {
+    let mut words = [
+        0xbe86_0385,
+        0x0604_04f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fffc,
+        0x5e08_0702,
+        0x5e0a_0503,
+        0xf800_1c0f,
+        0xffff_0504,
+        0xbf81_0000,
+    ];
+    let mut options = Options::graphics(Stage::Pixel, 0, 0x302);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.color_format = 4;
+    options.wave64 = true;
+    let lower = |w: &[u32]| lower_pixel_loop(w, &options);
+    check("packed", lower(&words).expect("packed loop MRT0"));
+    assert!(compile(&words, 0x302).is_err());
+    for (index, bad) in [
+        (5, 0x5e08_070b),
+        (6, 0x7e0a_0302),
+        (7, 0xf800_180f),
+        (7, 0xf800_1c03),
+        (7, 0xf800_1c1f),
+        (8, 0xffff_0304),
+    ] {
+        let old = std::mem::replace(&mut words[index], bad);
+        assert!(lower(&words).is_err());
+        words[index] = old;
+    }
+    let mut branch = words.to_vec();
+    branch.splice(6..6, [0x7e0a_0302, 0xbf85_0001]);
+    assert!(lower(&branch).is_err());
+    let mut masked = words.to_vec();
+    masked.insert(7, 0x7c28_0503);
+    assert!(lower(&masked).is_err());
+}
+
+#[test]
 fn uniform_pretest_and_nonzero_limit() {
     for (name, count) in [("zero", 0), ("one", 1), ("many", 17)] {
         let words = [
