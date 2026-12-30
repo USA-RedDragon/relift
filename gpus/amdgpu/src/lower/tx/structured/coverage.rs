@@ -3,6 +3,9 @@ use super::{Flow, Graph, MaskWidth, Res, Tx, WaveSize, stop};
 use crate::cfg::scalar_writes;
 use std::ops::Range;
 
+mod cohorts;
+use cohorts::Cohorts;
+
 #[cfg(test)]
 mod tests;
 
@@ -10,9 +13,16 @@ mod tests;
 pub(super) struct Ready<'g> {
     graph: &'g Graph,
     writer: Option<usize>,
+    helpers: bool,
 }
 
-/// One uninterrupted helper cohort. Slot ownership, VM readiness, scalar
+impl Ready<'_> {
+    pub(super) fn meet(&mut self, other: Self) {
+        self.helpers &= other.helpers;
+    }
+}
+
+/// Slot ownership, VM readiness, scalar
 /// projection, resource authority and target formats are independent proofs.
 pub(super) struct Coverage<'g> {
     graph: &'g Graph,
@@ -27,6 +37,7 @@ pub(super) struct Coverage<'g> {
     pub(super) data: Vec<Option<super::PixelMaskStep>>,
     save: usize,
     restrict: Option<usize>,
+    cohorts: Option<Cohorts>,
 }
 
 impl<'g> Coverage<'g> {
@@ -191,6 +202,7 @@ impl<'g> Coverage<'g> {
             data,
             save: save.ok_or_else(|| stop("coverage missing EXEC save"))?,
             restrict,
+            cohorts: None,
         })
     }
 
@@ -231,7 +243,14 @@ impl<'g> Coverage<'g> {
     }
 
     pub(super) fn projected(&self, site: usize) -> bool {
+        if let Some(c) = &self.cohorts {
+            return c.projected[site];
+        }
         site == self.save || site + 1 == self.helpers.start || site == self.helpers.end
+    }
+
+    pub(super) fn transition(&self, site: usize) -> bool {
+        self.cohorts.is_some() && self.projected(site)
     }
 
     pub(super) fn restricts(&self, site: usize) -> bool {
@@ -248,11 +267,12 @@ impl<'g> Coverage<'g> {
         {
             return Err(stop("coverage helper cohort or writer order"));
         }
-        Ok(Ready { graph: self.graph, writer: Some(site) })
+        let helpers = self.cohorts.as_ref().is_none_or(|c| c.whole[site]) && inputs.iter().all(|r| r.helpers);
+        Ok(Ready { graph: self.graph, writer: Some(site), helpers })
     }
 
     pub(super) fn position(&self) -> Ready<'g> {
-        Ready { graph: self.graph, writer: None }
+        Ready { graph: self.graph, writer: None, helpers: true }
     }
 
     /// The caller supplies every current vector input, after wait and component checks.
@@ -268,7 +288,11 @@ impl<'g> Coverage<'g> {
     /// Do not publish the result as an input until its VM wait completes.
     pub(super) fn sample(&self, site: usize, coords: &[Ready<'g>]) -> Res<Ready<'g>> {
         let token = self.ready(site, coords)?;
-        let count = super::image_forms::decode(&self.graph.nodes[site].inst)?.regs.len();
+        let i = &self.graph.nodes[site].inst;
+        let count = super::image_forms::decode(i)?.regs.len();
+        if !token.helpers && super::image_forms::explicit(i).is_err() {
+            return Err(stop("implicit derivatives with undefined helpers"));
+        }
         if coords.len() != count {
             return Err(stop("coverage missing helper coordinates"));
         }

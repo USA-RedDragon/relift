@@ -82,9 +82,11 @@ impl Catalog {
             return Err(refuse("no ordinary sample"));
         }
         let wqm = if wide { "S_WQM_B64" } else { "S_WQM_B32" };
-        if !program.iter().any(|i| i.name() == wqm) {
-            return Err(refuse(if wide { "no wide WQM" } else { "no narrow WQM" }));
-        }
+        let reason = if program.iter().any(|i| i.name() == wqm) {
+            reason
+        } else {
+            refuse(if wide { "no wide WQM" } else { "no narrow WQM" })
+        };
         let launch = MaterialLaunch { pc, mode, users, wide, inputs, declared, colour };
         if !program.iter().any(|i| i.name().starts_with("S_QUADMASK_")) {
             return self.sampled_material(launch, code, program, reason, false);

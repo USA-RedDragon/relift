@@ -526,6 +526,15 @@ pub(super) fn prove(
         let mut state = incoming[n].unwrap();
         if node.inst.name() == "S_XOR_B64" && coverage.is_some_and(|c| c.control.masked[n]) {
             state.scc = false;
+        } else if let Some(c) = coverage.filter(|c| c.transition(n)) {
+            let dst = node.inst.raw[0] >> 16 & 127;
+            let written = c.width.bits << dst;
+            if dst <= options.user_sgprs || written & state.pending != 0 {
+                return Err(stop("cohort overlaps launch or pending load"));
+            }
+            state.scalar &= !written;
+            state.masks &= !c.width.clobbered(written);
+            state.scc &= node.inst.name() == c.width.mov;
         } else if let Some(step) = coverage.and_then(|c| c.data[n]) {
             let written = step.writes();
             let invalid = MaskWidth::from_wide(options.wave64).clobbered(written);

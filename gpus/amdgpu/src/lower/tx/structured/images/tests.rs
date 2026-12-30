@@ -3,6 +3,7 @@ use super::*;
 use crate::lower::{Options, Stage};
 
 mod oracle;
+mod whole_quad;
 mod loops;
 
 const LOADS: [FrozenLoad; 2] = [

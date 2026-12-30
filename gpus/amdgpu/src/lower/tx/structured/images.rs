@@ -106,7 +106,9 @@ pub(super) fn prove(
             let (_, before) = bypasses.pop().ok_or_else(|| stop("image missing incoming state"))?;
             descriptors.meet(arms.pop().ok_or_else(|| stop("image descriptor join"))?);
             for (value, old) in ready.iter_mut().zip(before) {
-                if old.is_none() {
+                if let (Some(current), Some(prior)) = (value.as_mut(), old) {
+                    current.meet(prior);
+                } else {
                     *value = None;
                 }
             }
@@ -143,7 +145,7 @@ pub(super) fn prove(
                 modified |= coverage.width.bits << d;
             }
             _ if coverage.projected(site) => {
-                restored |= i.name() == coverage.width.mov && i.field("SDST") == Some(126);
+                restored |= !coverage.transition(site) && i.name() == coverage.width.mov && i.field("SDST") == Some(126);
             }
             _ if coverage.restricts(site) => {
                 restricted = Some(masks[106].ok_or_else(|| stop("image SAVEEXEC missing helper VCC"))?);
