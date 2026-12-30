@@ -5,6 +5,7 @@
 #include "draw.h"
 #include "orbis_int.h"
 #include "runner.h"
+#include <stdlib.h>
 #include <string.h>
 
 static uint32_t image[130];
@@ -541,6 +542,71 @@ TEST(orbis_graphics_matrix_constants)
     d.color[0].image = (rl_orbis_attachment){ .address = BUF + 72, .pitch = 4, .storage_rows = 1, .bytes_per_pixel = 4 };
     CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
     CHECK(strstr(p->error, "NGG constant values overlaps color"));
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_graphics_strip_constant_width)
+{
+    enum { ROOT = 0x600000, BUF = 0x800000, END = BUF + RL_ORBIS_PAGE };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(BUF, RL_ORBIS_PAGE, rw), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->ordered_memory = true;
+    p->read = rl_orbis_read;
+    set(p, 0xA2D5, 1u << 13);
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 4, .instances = 1,
+                            .primitive = RL_ORBIS_PRIM_TRIANGLE_STRIP };
+    rl_orbis_vertex_tables t = { .version = 5, .constant_count = 3, .count = 3, .attr_pair = 4, .desc_pair = 2,
+        .constant = { { 0, 0, 128 }, { 0, 0, 192 }, { 3, 20, 12 } }, .constant_words = { 16, 16, 4 } };
+    uint32_t output[64], expected[48] = { 0 };
+    for (unsigned i = 0; i < 36; ++i)
+        expected[i] = i + 1;
+    CHECK(rl_orbis_write(ROOT + 128, expected, 128));
+    CHECK(rl_orbis_write(END - 16, expected + 32, 16));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+    CHECK(strstr(p->error, "AgcFilledNgg"));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcFilledNgg", 1), 0);
+    const unsigned offsets[][2] = { { 20, 12 }, { 72, 124 } };
+    for (unsigned i = 0; i < 2; ++i) {
+        p->error[0] = 0;
+        t.constant[2].root_offset = offsets[i][0];
+        t.constant[2].offset = offsets[i][1];
+        CHECK(rl_orbis_write(ROOT + offsets[i][0], (uint32_t[]){ END - 16 - offsets[i][1], 0 }, 8));
+        memset(output, 0xff, sizeof output);
+        CHECK(rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+        CHECK_EQ(memcmp(expected, output, sizeof expected), 0);
+        CHECK_EQ(output[48], UINT32_MAX);
+    }
+    const struct { uint32_t *field, value; const char *stop; } bad[] = {
+        { &t.constant_words[2], 16, "NGG strip constant width" },
+        { &t.constant_words[0], 4, "NGG strip constant width" },
+        { &t.constant[2].kind, 1, "NGG strip constant width" },
+        { &t.constant[2].root_offset, 74, "NGG strip constant offset" },
+        { &t.constant[2].offset, 126, "NGG strip constant offset" },
+        { &t.constant[2].root_offset, 1u << 20, "NGG strip constant offset" },
+        { &t.constant[2].offset, 1u << 20, "NGG strip constant offset" },
+        { &t.constant[2].offset, 128, "NGG constant values requires one readable block" },
+        { &t.version, 2, "NGG constant path metadata" },
+        { &t.version, 6, "NGG constant metadata or memory order" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        p->error[0] = 0;
+        uint32_t saved = *bad[i].field;
+        *bad[i].field = bad[i].value;
+        CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, ROOT, output));
+        CHECK(strstr(p->error, bad[i].stop));
+        *bad[i].field = saved;
+    }
+    rl_orbis_graphics s = { .stage = 2, .formatted_fetch = 2, .tables = &t, .user_sgprs = 5 };
+    table_case(p, &d, &s, ATTR, DESC, "NGG strip user");
+    s.user_sgprs = 33;
+    table_case(p, &d, &s, ATTR, DESC, "NGG strip user");
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
     rl_orbis_pm4_free(p);
 }
 

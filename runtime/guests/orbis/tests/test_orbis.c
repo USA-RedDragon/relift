@@ -2225,6 +2225,10 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                         }
                         if (rl_ld32(mem, DATA + 0x78))
                             expected = rl_ld32(mem, DATA + 0x78);
+                        if (rl_ld32(mem, DATA + 0x74) == 0xDCC0)
+                            expected = rl_ld32(mem, DATA + 0x78);
+                        if (rl_ld32(mem, DATA + 0x74) == 0xDCC1)
+                            expected = x < 8 ? 0xC6909090u : rl_ld32(mem, DATA + 0x78);
                         unsigned bc = rl_ld32(mem, DATA + 0x6C);
                         if (bc) {
                             unsigned split = rl_ld32(mem, DATA + 0x74) == 2 ? 8 : 9;
@@ -7016,6 +7020,24 @@ static void submit_graphics(enum graphics_feature feature)
                         fprintf(stderr, "rectangle VRS near miss %s: %s\n", bad_vrs[i].field, out);
                     CHECK(rc == 70 && strstr(out, bad_vrs[i].field));
                 }
+                memcpy(rate, (uint32_t[]){ 0xC0016900, 0x010, 1u << 29 }, 12);
+                memcpy(rate + 12, (uint32_t[]){ 0xC0016900, 0x2AF, 0 }, 12);
+                rc = in_child(run_it, &a, out, sizeof out);
+                CHECK(rc == 70 && strstr(out, "DB_Z_INFO.TILE_SURFACE_ENABLE"));
+                CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcInactiveHtile", 1), 0);
+                const uint32_t near[][3] = {
+                    { 0xC0011000, 0, 0 }, { 0xC0016900, 0x2AF, 1 }, { 0xC0016900, 0x2AF, 1u << 19 },
+                };
+                for (unsigned i = 0; i < sizeof near / sizeof *near; ++i) {
+                    memcpy(rate + 12, near[i], 12);
+                    rc = in_child(run_it, &a, out, sizeof out);
+                    CHECK(rc == 70 && strstr(out, i == 2 ? "DB_HTILE_SURFACE.VRS_HTILE_ENCODING" : "DB_Z_INFO.TILE_SURFACE_ENABLE"));
+                }
+                memcpy(rate + 12, (uint32_t[]){ 0xC0016900, 0x2AF, 0 }, 12);
+                rc = in_child(run_it, &a, out, sizeof out);
+                CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+                check_perspective_result(rc, out, "inactive HTILE opt-in");
+
                 const uint32_t context_packets[][3] = { { 0xC0001200, 0, 0x80000000 }, { 0xC0012800, 0, 0 } };
                 const char *const unsupported[] = { "CLEAR_STATE", "CONTEXT_CONTROL" };
                 for (unsigned i = 0; i < sizeof unsupported / sizeof *unsupported; ++i) {
@@ -7039,6 +7061,17 @@ static void submit_graphics(enum graphics_feature feature)
             uint32_t one_more = length + 3;
             memcpy(g_data + (DCB - DATA) + 8, &one_more, 4);
             memcpy(next + 12, commands + prefix, 44);
+            memcpy(next, (uint32_t[]){ 0xC0016900, 0x210, 0x04000000 }, 12);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "PA_STEREO_CNTL"));
+            CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AgcFilledNgg", 1), 0);
+            memcpy(next, (uint32_t[]){ 0xC0016900, 0x210, 0x04000001 }, 12);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "PA_STEREO_CNTL"));
+            memcpy(next, (uint32_t[]){ 0xC0016900, 0x210, 0x04000000 }, 12);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+            check_perspective_result(rc, out, "rectangle stereo opt-in");
             for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
                 memcpy(next, (uint32_t[]){ 0xC0016900, bad[i].reg, bad[i].value }, 12);
                 rc = in_child(run_it, &a, out, sizeof out);
@@ -7976,8 +8009,6 @@ static void submit_graphics(enum graphics_feature feature)
                 { keys, 0x6B0000, 0xFF, 0xFF, "invalid sampled DCC base or pipe XOR" },
                 { tiled | pipe_xor << 8, 0x6B0000, 0xFF, 0xFF, "sampled DCC metadata overlaps texture" },
                 { 0x600000 | pipe_xor << 8, 0x6B0000, 0xFF, 0xFF, "sampled DCC metadata outside readable mapped memory" },
-                { keys | pipe_xor << 8, 0x6B0000, 0xFF, 0x80, "DCC metadata not expanded" },
-                { keys | pipe_xor << 8, 0x6B0000, 0x00, 0x00, "unsupported sampled DCC clear" },
             };
             for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
                 descriptor[6] = cases[i].control | (((cases[i].metadata >> 8) & 255) << 24);
@@ -7995,6 +8026,48 @@ static void submit_graphics(enum graphics_feature feature)
                     CHECK(strstr(out, cases[i].stop));
                 }
             }
+            descriptor[6] = 0x6B0000 | (((keys >> 8) | pipe_xor) << 24);
+            descriptor[7] = keys >> 16;
+            descriptor[1] = (3u << 30) | (130u << 20);
+            descriptor[2] = 0x80000003u | (7u << 14);
+            descriptor[5] = 0x700000;
+            memset(image + (tiled - DATA), 198, 65536);
+            uint64_t origin;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 128, 8, 0, pipe_xor, &origin));
+            const struct { uint8_t key; uint32_t rgba; } clears[] = {
+                { 0xFF, 0xC6909090 }, { 0x00, 0 }, { 0x40, 0xFF000000 }, { 0x80, 0x00FFFFFF },
+                { 0xC0, 0xFFFFFFFF }, { 0x10, 0xFF909090 },
+            };
+            for (unsigned i = 0; i < sizeof clears / sizeof *clears; i++) {
+                uint32_t marker = i < 2 ? 0xDCC0 : 0xDCC1;
+                memcpy(image + 0x74, &marker, 4);
+                memcpy(image + 0x78, &clears[i].rgba, 4);
+                memset(image + (keys - DATA), i < 2 ? clears[i].key : 0x01, 4096);
+                if (i >= 2) {
+                    image[keys - DATA + 768] = 0xFF;
+                    image[keys - DATA + 513] = clears[i].key;
+                }
+                if (clears[i].key == 0x10) {
+                    const uint32_t encoded = 0xFFC6C6C6;
+                    memcpy(image + (tiled - DATA) + origin, &encoded, 4);
+                }
+                memcpy(image + 0x6430, descriptor, sizeof descriptor);
+                rc = in_child(run_it, &a, out, sizeof out);
+                if (rc != 33)
+                    fprintf(stderr, "sRGB sampled DCC key=%02x: %s\n", clears[i].key, out);
+                CHECK_EQ(rc, 33);
+            }
+            image[keys - DATA + 513] = 0x37;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+            CHECK(strstr(out, "unsupported sampled DCC compressed key=0x37 blocks=1"));
+            CHECK(strstr(out, "key=0xff blocks=1"));
+            image[keys - DATA + 513] = 0x20;
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+            CHECK(strstr(out, "sampled DCC register clear key=0x20 blocks=1"));
+            descriptor[7] = 0x60;
+            memcpy(image + 0x6430, descriptor, sizeof descriptor);
+            CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+            CHECK(strstr(out, "sampled DCC metadata outside readable mapped memory"));
             return;
         }
         if (feature == GFX_ANISOTROPY) {
@@ -16239,6 +16312,59 @@ TEST(orbis_agc_local_reservations_keep_measured_sizes)
         CHECK(strstr(out, "independence of reservation inputs") != NULL);
     }
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+#endif
+
+#ifndef _WIN32
+static int agc_nop_four(void *unused)
+{
+    (void)unused;
+    g_c = boot(NULL);
+    if (!g_c || H1("sceAgcCbNopGetSize", 4) != 16)
+        return 81;
+    uint64_t first = INSTANCE_WORDS + 4, end = first + 16;
+    uint64_t record[] = { INSTANCE_WORDS, end + 4, first, end };
+    uint32_t words[] = { 11, 22, 0xc0016900, 0x210, 0x04000000, 0xffff1000 };
+    if (!rl_orbis_write(INSTANCE_DCB, record, sizeof record) || !rl_orbis_write(INSTANCE_WORDS, words, sizeof words))
+        return 82;
+    if (H2("sceAgcCbNop", INSTANCE_DCB, 4) != first)
+        return 83;
+    record[2] = end;
+    words[1] = 0xc0021000;
+    uint64_t after[4];
+    uint32_t got[6];
+    if (!rl_orbis_read(INSTANCE_DCB, after, sizeof after) || memcmp(record, after, sizeof after) ||
+        !rl_orbis_read(INSTANCE_WORDS, got, sizeof got) || memcmp(words, got, sizeof got))
+        return 84;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    if (!p)
+        return 85;
+    bool ok = rl_orbis_pm4_run(p, first, 5) && p->packets == 2 && !rl_orbis_pm4_reg(p, 0xA210);
+    rl_orbis_pm4_free(p);
+    return ok ? 0 : 86;
+}
+
+TEST(orbis_ps5_agc_nop_four_requires_exact_permission)
+{
+    char out[4096];
+    agc_builder_refusal t = { "sceAgcCbNop", "unmeasured NOP count", 4, 0, 24, false };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcCbNopGetSize", 1), 0);
+    CHECK_EQ(in_child(agc_builder_refusal_child, &t, out, sizeof out), 70);
+    CHECK(strstr(out, t.reason) && strstr(out, "AGC builder record and packet buffer unchanged"));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", t.api, 1), 0);
+    t.offset = 5;
+    CHECK_EQ(in_child(agc_builder_refusal_child, &t, out, sizeof out), 70);
+    CHECK(strstr(out, t.reason) && strstr(out, "AGC builder record and packet buffer unchanged"));
+    int rc = in_child(agc_nop_four, NULL, out, sizeof out);
+    if (rc)
+        fprintf(stderr, "four-word NOP: %s\n", out);
+    t.offset = 4;
+    t.room = 12;
+    int short_rc = in_child(agc_builder_refusal_child, &t, out, sizeof out);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(short_rc, 70);
+    CHECK(strstr(out, "overflow callback required") && strstr(out, "AGC builder record and packet buffer unchanged"));
 }
 #endif
 

@@ -23,6 +23,7 @@ pub(super) struct Tables {
     selectors: [u16; 4],
     pub(super) constants: u32,
     ranges: [(u32, u32, u32); 4],
+    constant_words: [u32; 4],
 }
 
 impl fmt::Display for Tables {
@@ -33,6 +34,8 @@ impl fmt::Display for Tables {
             3
         } else if self.indexed_matrix {
             4
+        } else if self.constant_words.contains(&4) {
+            5
         } else if self.constants != 0 {
             2
         } else {
@@ -56,6 +59,10 @@ impl fmt::Display for Tables {
                 write!(f, " {{ {kind}, {root}, {offset} }},")?;
             }
             f.write_str(" }")?;
+        }
+        if version == 5 {
+            let [a, b, c, d] = self.constant_words;
+            write!(f, ", .constant_words = {{ {a}, {b}, {c}, {d} }}")?;
         }
         if self.indexed_constant_words != 0 {
             write!(
@@ -121,14 +128,17 @@ fn check(
         selectors: [0; 4],
         constants: plan.constants.len() as u32,
         ranges: [(0, 0, 0); 4],
+        constant_words: [0; 4],
     };
-    for (range, constant) in table.ranges.iter_mut().zip(&plan.constants) {
+    for (slot, constant) in plan.constants.iter().enumerate() {
+        table.constant_words[slot] = constant.words;
         let (kind, root) = match constant.source {
             ConstantSource::Direct => (0, 0),
+            ConstantSource::Pointer(offset) if constant.words == 4 => (3, offset),
             ConstantSource::Pointer(offset) => (1, offset),
             ConstantSource::Buffer(offset) => (2, offset),
         };
-        *range = (kind, root, constant.offset);
+        table.ranges[slot] = (kind, root, constant.offset);
     }
     let mut seen = 0;
     for (i, fetch) in plan.fetches.iter().enumerate() {
@@ -417,6 +427,14 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
     let mut table = check(&plan, global, indexed_matrix)?;
     table.global_stride = global_stride;
     let mut constant_blocks = Vec::new();
+    if table.constant_words.contains(&4)
+        && (indexed_matrix
+            || global.is_some()
+            || table.constants != 3
+            || table.constant_words.iter().filter(|&&n| n == 16).count() != 2)
+    {
+        return Err("NGG strip constant width or layout".into());
+    }
     if indexed_matrix {
         match plan.constants.as_slice() {
             [constant] if constant.source == ConstantSource::Pointer(0) && constant.offset == 0 => {
@@ -553,10 +571,11 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
             );
             slot += 1;
         } else if let Some(n) = plan.constants.iter().position(|c| c.at == at) {
-            let opcode = if indexed_matrix && i.name() == "S_LOAD_DWORDX8" {
-                0xf40c_0034
-            } else {
-                0xf410_0034
+            let opcode = match table.constant_words[n] {
+                4 => 0xf408_0034,
+                8 => 0xf40c_0034,
+                16 => 0xf410_0034,
+                _ => return Err("NGG normalized constant width".into()),
             };
             let first = opcode
                 | constant_blocks

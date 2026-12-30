@@ -15,6 +15,7 @@ pub struct Constant {
     pub at: usize,
     pub source: ConstantSource,
     pub offset: u32,
+    pub words: u32,
 }
 
 #[derive(Default)]
@@ -110,14 +111,14 @@ impl Trace<'_> {
             ConstantSource::Direct
         } else {
             require(
-                i.name()
-                    == if buffer {
-                        "S_BUFFER_LOAD_DWORDX16"
-                    } else if i.name() == "S_LOAD_DWORDX8" {
-                        "S_LOAD_DWORDX8"
-                    } else {
-                        "S_LOAD_DWORDX16"
-                    },
+                matches!(
+                    (buffer, i.name()),
+                    (true, "S_BUFFER_LOAD_DWORDX16")
+                        | (
+                            false,
+                            "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"
+                        )
+                ),
                 ConstantRoot,
             )?;
             let Write { node, word: 0 } = self.d.before(at, Scalar(base)) else {
@@ -148,12 +149,21 @@ impl Trace<'_> {
                 ConstantSource::Pointer(link.1)
             }
         };
-        let words = if i.name() == "S_LOAD_DWORDX8" { 8 } else { 16 };
+        let words = match i.name() {
+            "S_LOAD_DWORDX4" => 4,
+            "S_LOAD_DWORDX8" => 8,
+            _ => 16,
+        };
         require(
             i.field("SDATA").is_some_and(|dst| dst + words <= 104),
             ConstantRange,
         )?;
-        self.constants.values.push(Constant { at, source, offset });
+        self.constants.values.push(Constant {
+            at,
+            source,
+            offset,
+            words,
+        });
         Ok(())
     }
 

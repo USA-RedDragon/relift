@@ -367,7 +367,7 @@ pub fn lower_ngg_rectangle_parameters(
 
 pub use ngg::Parameters as NggParameters;
 
-/// Lower an NGG table with one to four proven 64-byte constant reads.
+/// Lower an NGG table with one to four proven constant reads in 64-byte slots.
 /// Read i uses the checked raw appendix address in ABI words 28 and 29,
 /// normalized via s[104:105] with a displacement of 64*i.
 pub fn lower_ngg_constants(

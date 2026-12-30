@@ -39,13 +39,16 @@ impl Matrix {
         reads: &Reads,
         defined: &mut [bool; 256],
     ) -> Res<bool> {
-        if matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16") {
+        if matches!(
+            i.name(),
+            "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"
+        ) {
             let offset = 64 * self.count;
             let dst = (i.raw[0] >> 6) & 127;
-            let (words, opcode) = if i.name() == "S_LOAD_DWORDX8" {
-                (8, 0xf40c_0034)
-            } else {
-                (16, 0xf410_0034)
+            let (words, opcode) = match i.name() {
+                "S_LOAD_DWORDX4" => (4, 0xf408_0034),
+                "S_LOAD_DWORDX8" => (8, 0xf40c_0034),
+                _ => (16, 0xf410_0034),
             };
             if self.count >= constants
                 || i.raw[0] & !0x1fc0 != opcode

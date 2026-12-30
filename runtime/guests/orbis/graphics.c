@@ -4,6 +4,7 @@
  * Program addresses identify the bytes to compare, not variant identity.
  */
 #include "graphics.h"
+#include "orbis_int.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
@@ -37,9 +38,19 @@ static void issue(rl_orbis_graphics_pair *pair, const char *field)
     snprintf(pair->error + used, sizeof pair->error - used, "%s%s", used ? "; " : "", field);
 }
 
+static bool filled_ngg(const rl_orbis_pm4 *p, rl_orbis_primitive primitive, uint32_t flags)
+{
+    if (!(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH) || (flags & RL_ORBIS_VS_USER_ROUTE) ||
+        (primitive != RL_ORBIS_PRIM_TRIANGLES && primitive != RL_ORBIS_PRIM_TRIANGLE_STRIP))
+        return false;
+    uint32_t mode = rl_orbis_pm4_reg(p, 0xA205);
+    return !(mode & 0x18u) || (mode & 0x10007F8u) == 0x1000248u;
+}
+
 /** @brief GFX10 passthrough with POS0 and either POS1.z or a PARAM0.
  * Mesa d31140da radv_shader_graphics.c and ac_nir_prerast_utils.c. */
-static void vertex_inputs(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
+static void vertex_inputs(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, uint32_t ngg_flags,
+                          rl_orbis_primitive primitive)
 {
     if (rl_orbis_pm4_reg(p, 0xC25A))
         issue(pair, "VGT_INSTANCE_BASE_ID");
@@ -47,7 +58,10 @@ static void vertex_inputs(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
         issue(pair, "GE_INDX_OFFSET");
     if (rl_orbis_pm4_reg(p, 0xA102))
         issue(pair, "VGT_INDX_OFFSET");
-    if (rl_orbis_pm4_reg(p, 0xA210))
+    uint32_t stereo = rl_orbis_pm4_reg(p, 0xA210);
+    rl_orbis_primitive fill = primitive == RL_ORBIS_PRIM_RECTANGLES ? RL_ORBIS_PRIM_TRIANGLES : primitive;
+    if (stereo && !(stereo == 0x04000000u && filled_ngg(p, fill, ngg_flags) &&
+                    rl_orbis_local_control("AgcFilledNgg")))
         issue(pair, "PA_STEREO_CNTL");
     if (rl_orbis_pm4_reg(p, 0xC25F))
         issue(pair, "GE_STEREO_CNTL");
@@ -57,7 +71,7 @@ static void vertex_inputs(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair)
 
 static void vs_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, uint32_t flags)
 {
-    vertex_inputs(p, pair);
+    vertex_inputs(p, pair, 0, RL_ORBIS_PRIM_NONE);
     uint32_t param = RL_ORBIS_GS_PARAM0 | RL_ORBIS_GS_PARAM0_ZW;
     /** @brief Mesa gfx103.json, radv_shader_graphics.c and ac_nir_prerast_utils.c:
      * POS1.x is point size with MISC_VEC and MISC_SIDE_BUS enabled. Only
@@ -111,7 +125,8 @@ static bool valid_module(const rl_orbis_graphics *v)
     return words >= 11 && compute >= 5 && compute <= words - 6 && v->spv[1] == 0x07230203 && v->spv[compute + 1] == 0x07230203;
 }
 
-static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, uint32_t flags)
+static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pair *pair, uint32_t flags,
+                        rl_orbis_primitive primitive)
 {
     bool param = (flags & RL_ORBIS_GS_PARAM0) != 0;
     unsigned extra = (flags & RL_ORBIS_GS_EXTRA_PARAMS) >> 8;
@@ -120,7 +135,7 @@ static void ngg_outputs(const rl_orbis_pm4 *p, uint32_t r2, rl_orbis_graphics_pa
         issue(pair, "NGG position-only requirements");
     if (extra && (!param || !(flags & RL_ORBIS_GS_VERTEX_PASSTHROUGH)))
         issue(pair, "NGG additional parameter requirements");
-    vertex_inputs(p, pair);
+    vertex_inputs(p, pair, flags, primitive);
     uint32_t capacity = rl_orbis_pm4_reg(p, 0xA1FF);
     if (capacity < 3 || capacity > 256)
         issue(pair, "GE_MAX_OUTPUT_PER_SUBGROUP");
@@ -188,12 +203,12 @@ static bool pixel_enable(const rl_orbis_pm4 *p, uint32_t inputs, uint32_t flags)
     return center ? (inputs & ~0xFFFCu) == 2 && (ena & 2) && !(ena & ~inputs) : ena == inputs;
 }
 
-static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v)
+static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl_orbis_primitive primitive)
 {
     uint32_t flags = v->requirements;
     if (v->stage == 2) {
         rl_orbis_graphics_pair check = { 0 };
-        ngg_outputs(p, rl_orbis_pm4_reg(p, 0x2C8B), &check, flags);
+        ngg_outputs(p, rl_orbis_pm4_reg(p, 0x2C8B), &check, flags, primitive);
         return !check.error[0];
     }
     if (v->stage != 1)
@@ -259,7 +274,8 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
         issue(pair, "sample mode");
 }
 
-static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair, unsigned stage)
+static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair,
+                         unsigned stage, rl_orbis_primitive primitive)
 {
     bool ps = stage == 1, ngg = stage == 2;
     uint32_t base = ps ? 0x2C08 : ngg ? 0x2CC8 : 0x2C48;
@@ -319,12 +335,12 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             issue(pair, "invalid AOT module");
         if (found && !colliding) {
             colliding = true;
-            if (!launch_matches(p, found)) {
+            if (!launch_matches(p, found, primitive)) {
                 found = NULL;
                 candidates = 0;
             }
         }
-        if (colliding && !launch_matches(p, v))
+        if (colliding && !launch_matches(p, v, primitive))
             continue;
         if (found) {
             ambiguous(pair, found, v);
@@ -358,7 +374,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             pair->diagnostic_vertex = found;
     }
     if (ngg)
-        ngg_outputs(p, r2, pair, found ? found->requirements : 0);
+        ngg_outputs(p, r2, pair, found ? found->requirements : 0, primitive);
     if (stage == 3 && found && found->requirements)
         vs_outputs(p, r2, pair, found->requirements);
     if (found && !pair->error[start]) {
@@ -408,7 +424,10 @@ static const char *vrs_start_stop(const rl_orbis_pm4 *p, const rl_orbis_graphics
         return "VGT_DRAW_PAYLOAD_CNTL.EN_PRIM_PAYLOAD";
     if (rl_orbis_pm4_reg(p, 0xA2AF) & (3u << 19))
         return "DB_HTILE_SURFACE.VRS_HTILE_ENCODING";
-    if (rl_orbis_pm4_reg(p, 0xA010) & (1u << 29))
+    if ((rl_orbis_pm4_reg(p, 0xA010) & (1u << 29)) &&
+        (rl_orbis_pm4_reg(p, 0xA200) || rl_orbis_pm4_reg(p, 0xA2AF) ||
+         !p->written[RL_PM4_CONTEXT][0xA2AF - p->profile->ranges[RL_PM4_CONTEXT].first] ||
+         !rl_orbis_local_control("AgcInactiveHtile")))
         return "DB_Z_INFO.TILE_SURFACE_ENABLE";
     uint32_t vertex = pair->vertex->requirements;
     uint32_t required = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
@@ -702,8 +721,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
     if (!program->gfx10 || p->profile != &rl_orbis_pm4_gfx10)
         return "not a GFX10 draw";
     unsigned stage = rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13) ? 2 : 3;
-    bool pixel = select_stage(program, p, pair, 1);
-    bool vertex = select_stage(program, p, pair, stage);
+    bool pixel = select_stage(program, p, pair, 1, primitive);
+    bool vertex = select_stage(program, p, pair, stage, primitive);
     if (pixel && vertex) {
         /** @brief Mesa gfx103.json and radv_shader_graphics.c: PARAM0 offset
          * zero, PARAM1 offset one, perspective center enabled only. */
@@ -886,10 +905,14 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         bool dense_sampler = false, inline_center = false;
         if (ps & RL_ORBIS_PS_INLINE_SAMPLER) {
             const rl_orbis_graphics *v = pair->pixel;
+            size_t records = 0;
+            unsigned version = 0;
             for (size_t i = 0; program->indirect && i < program->indirect_count; i++) {
                 const rl_orbis_indirect *entry = &program->indirect[i];
                 if (entry->row < program->graphics_count && &program->graphics[entry->row] == v) {
                     inline_center |= entry->version == 2 && !(ps & RL_ORBIS_PS_PARAM1);
+                    ++records;
+                    version = entry->version;
                     inline_multi |= entry->version == 3;
                     inline_indexed |= entry->version == 4 || entry->version == 5 || entry->version == 6;
                     layered |= entry->version == 5;
@@ -909,6 +932,10 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             }
             const uint32_t source = RL_ORBIS_PS_INLINE_SAMPLER | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_DX10_CLAMP |
                                     RL_ORBIS_PS_COMBINED_SAMPLER | RL_ORBIS_PS_INDIRECT;
+            bool native_center = !inline_center && !dense_sampler && v->param_channels[0] == 0xFFu && v->local_native_center &&
+                                 records == 1 && (version == 2 || version == 4 || version == 5) &&
+                                 stage == 2 && ngg_params == 2 && filled_ngg(p, primitive, gs) &&
+                                 rl_orbis_local_control("AgcFilledNgg");
             uint32_t params = inline_center ? 0 : RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PARAM1;
             uint32_t channels = inline_center ? 3u : inline_multi || indexed_pair ? 0xFFu : 0x3Fu;
             if (ps != (source | RL_ORBIS_PS_PERSP_PARAM0 | params) ||
@@ -916,7 +943,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 v->wave_size != 64 ||
                 (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 || v->ps_input_addr != (layered ? 0x302u : 2u) ||
                 (layered && v->rsrc1_mode != 0x2C0000) || v->color_format != 4 ||
-                (!dense_sampler && v->param_channels[0] != channels) ||
+                (!dense_sampler && !native_center && v->param_channels[0] != channels) ||
                 v->param_channels[1] || v->param_channels[2] || v->param_channels[3] ||
                 (inline_center ? (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)) : rl_orbis_pm4_reg(p, 0xA1B8) != (1u << 24)) ||
                 rl_orbis_pm4_reg(p, 0xA203) != 0x10)

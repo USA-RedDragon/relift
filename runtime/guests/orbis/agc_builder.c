@@ -1351,7 +1351,7 @@ uint64_t h_sceAgcCbNop(rl_orbis_call *k)
 {
     const char *name = "sceAgcCbNop";
     const uint64_t n = k->a[1];
-    if (n > 2 && (n != 17 || !rl_orbis_local_control(name)))
+    if (n > 2 && ((n != 4 && n != 17) || !rl_orbis_local_control(name)))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unmeasured NOP count");
     if (!n)
         return 0;

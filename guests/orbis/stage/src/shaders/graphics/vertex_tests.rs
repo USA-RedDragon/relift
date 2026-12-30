@@ -2247,6 +2247,71 @@ fn ngg_matrix_uses_checked_scalar_roots() {
     assert!(error.contains("NGG normalized constant range"), "{error}");
 }
 
+#[test]
+fn ngg_strip_pointer_width_follows_scalar_load() {
+    for (root, offset) in [(20, 12), (72, 124)] {
+        let mut code = table_program().to_vec();
+        for word in &mut code {
+            match *word {
+                0xf4040405 | 0xf4000485 | 0xf4080104 | 0xf4080504 | 0xf4080004 => *word += 1,
+                0xbe8a03ff | 0xbe8b03ff => *word -= 2 << 16,
+                0x949c190a => *word -= 2,
+                _ => (),
+            }
+        }
+        code.splice(
+            19..19,
+            [
+                0xf4100804,
+                0xfa000080,
+                0xf4100c04,
+                0xfa0000c0,
+                0xf4041004,
+                0xfa000000 | root,
+            ],
+        );
+        let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+        code.splice(
+            pos..pos,
+            [
+                0xf4081420,
+                0xfa000000 | offset,
+                0xbf8cc07f,
+                0xd541000a,
+                (83 << 18) | (266 << 9) | 80,
+            ],
+        );
+        let (table, body) = super::tables::normalize(&code, 6).expect("waited strip vector");
+        let metadata = table.to_string();
+        assert!(metadata.contains(".version = 5,"));
+        assert!(metadata.contains(&format!("{{ 3, {root}, {offset} }}")));
+        assert!(metadata.contains(".constant_words = { 16, 16, 4, 0 }"));
+        assert!(body.iter().any(|i| i.name() == "S_LOAD_DWORDX4"
+            && i.raw[0] == 0xf4081434
+            && i.raw[1] == 0xfa000080));
+        let mut catalog = ngg_catalog(&code, 6, 2).unwrap();
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut emitted = String::new();
+        catalog.emit(&mut emitted).unwrap();
+        assert!(emitted.contains(&metadata));
+        for (at, raw) in [
+            (24, 0xfa000002),
+            (pos + 1, 0xfa100000),
+            (pos, 0xf4081a20),
+            (pos + 2, 0xbf800000),
+        ] {
+            let mut bad = code.clone();
+            bad[at] = raw;
+            let error = super::tables::normalize(&bad, 6).err().unwrap();
+            assert!(error.contains("NGG constant"), "{error}");
+        }
+        code[pos] = 0xf4101420;
+        let wide = super::tables::normalize(&code, 6).unwrap().0.to_string();
+        assert!(wide.contains(".version = 2,"));
+        assert!(!wide.contains(".constant_words"));
+    }
+}
+
 fn matrix_rectangle_program() -> Vec<u32> {
     let mut code = table_with_partial_wait();
     for word in &mut code {

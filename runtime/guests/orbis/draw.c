@@ -1502,6 +1502,13 @@ static bool texture_lod_fixed(const rl_orbis_texture *texture)
     return (uint32_t)low == (uint32_t)high && (float)(uint32_t)low != low;
 }
 
+static bool sampled_anisotropy(const uint32_t *t)
+{
+    return ((t[1] >> 20) & 511u) == 56 && t[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) &&
+           !t[4] && !(t[5] & 0xF0u) && !t[11] && (t[8] & ~63u) == (2u << 9) &&
+           t[10] == ((15u << 20) | (2u << 24) | (2u << 26));
+}
+
 /** @brief GFX10.3 direct T# and S# in PS user data. See Mesa gfx10-rsrc.json,
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
@@ -1662,9 +1669,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
                  (filters == (1u << 20) || filters == (4u << 20));
     /** @brief RDNA 2 ISA table 46: XY filter 3 is anisotropic bilinear,
      * MAX_ANISO_RATIO 2 selects 4x, and a 2D view has no Z filter axis. */
-    bool aniso = ordered && texture->combined && !texture->array && !texture->volume && format == 56 &&
-                 t[3] == ((9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu) && !t[4] && !max_mip && !t[11] &&
-                 (t[8] & ~63u) == (2u << 9) && filters == ((15u << 20) | (2u << 24)) && mip_filter == 2;
+    bool aniso = ordered && texture->combined && !texture->array && !texture->volume && sampled_anisotropy(t);
     bool linear = aniso || mixed || (texture->combined && filters == (5u << 20));
     texture->mag_linear = linear && (filters & (1u << 20));
     texture->min_linear = linear && (filters & (4u << 20));
@@ -1866,6 +1871,35 @@ static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
     return true;
 }
 
+static bool ngg_auto_quad_strip(const rl_orbis_pm4_draw *d);
+
+static bool local_filled_ngg(const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d)
+{
+    return p->profile == &rl_orbis_pm4_gfx10 && (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)) &&
+           !d->raster.wireframe && (d->primitive == RL_ORBIS_PRIM_TRIANGLES || ngg_auto_quad_strip(d)) &&
+           rl_orbis_local_control("AgcFilledNgg");
+}
+
+static bool strip_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                            const rl_orbis_vertex_tables *t)
+{
+    if (!ngg_auto_quad_strip(d) || !local_filled_ngg(p, d))
+        return rl_orbis_pm4_fail(p, k, "NGG strip constants require AgcFilledNgg and filled AUTO quad strip");
+    if (t->constant_count != 3 || t->indexed || t->indexed_constant_words || t->indexed_narrow_mask ||
+        t->indexed_constant_dst || t->constant_words[3])
+        return rl_orbis_pm4_fail(p, k, "NGG strip constant layout");
+    unsigned vectors = 0;
+    for (unsigned i = 0; i < t->constant_count; ++i) {
+        uint32_t kind = t->constant[i].kind, root = t->constant[i].root_offset, offset = t->constant[i].offset;
+        if (kind > 3 || t->constant_words[i] != (kind == 3 ? 4u : 16u))
+            return rl_orbis_pm4_fail(p, k, "NGG strip constant width");
+        if ((!kind && root) || ((root | offset) & 3) || root >= (1u << 20) || offset >= (1u << 20))
+            return rl_orbis_pm4_fail(p, k, "NGG strip constant offset");
+        vectors += kind == 3;
+    }
+    return vectors == 1 || rl_orbis_pm4_fail(p, k, "NGG strip constant vector count");
+}
+
 /** @brief Snapshot checked scalar-load inputs before submitting a draw.
  * RDNA 2 ISA section 7.2.1 uses only base, stride and Num_records for S_BUFFER_LOAD;
  * the entire fourth descriptor word is ignored. In word 1, bits 30 and 31 are
@@ -1875,8 +1909,12 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
                              const rl_orbis_vertex_tables *table, uint64_t root, uint32_t values[64])
 {
     bool indexed_matrix = table->version == 4;
-    if (!p->ordered_memory || (table->version != 2 && !indexed_matrix) || !table->constant_count || table->constant_count > 4)
+    bool strip = table->version == 5;
+    if (!p->ordered_memory || (table->version != 2 && !indexed_matrix && !strip) ||
+        !table->constant_count || table->constant_count > 4)
         return rl_orbis_pm4_fail(p, k, "NGG constant metadata or memory order");
+    if (strip && !strip_constants(p, k, d, table))
+        return false;
     if (indexed_matrix && !indexed_constants_valid(table))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix constant metadata");
     for (unsigned i = 0; i < table->constant_count; i++) {
@@ -1884,21 +1922,22 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         uint32_t kind = table->constant[i].kind, offset = table->constant[i].offset;
         uint32_t root_offset = table->constant[i].root_offset;
         uint64_t base = root;
-        if (kind == 1 || kind == 2) {
+        unsigned length = strip ? 4 * table->constant_words[i] : narrow_matrix ? 32 : 64;
+        if (kind == 1 || kind == 2 || (strip && kind == 3)) {
             uint32_t words[4];
-            const char *name = kind == 1 ? "NGG constant pointer" : "NGG constant descriptor";
-            if (!constant_read(p, k, d, name, root, root_offset, kind == 1 ? 8 : 16, words))
+            const char *name = kind == 2 ? "NGG constant descriptor" : "NGG constant pointer";
+            if (!constant_read(p, k, d, name, root, root_offset, kind == 2 ? 16 : 8, words))
                 return false;
-            if (kind == 2 && (words[1] >> 16 > 1 || (words[0] & 3) || offset > words[2] || words[2] - offset < 64))
+            if (kind == 2 && (words[1] >> 16 > 1 || (words[0] & 3) || offset > words[2] || words[2] - offset < length))
                 return rl_orbis_pm4_fail(p, k, "NGG constant buffer bounds, stride or alignment");
             base = (uint64_t)(kind == 2 ? words[1] & 65535 : words[1]) << 32 | words[0];
         } else if (kind || root_offset) {
             return rl_orbis_pm4_fail(p, k, "NGG constant path metadata");
         }
-        if (!constant_read(p, k, d, "NGG constant values", base, offset, narrow_matrix ? 32 : 64, values + 16 * i))
+        if (!constant_read(p, k, d, "NGG constant values", base, offset, length, values + 16 * i))
             return false;
-        if (narrow_matrix)
-            memset(values + 16 * i + 8, 0, 32);
+        if (length < 64)
+            memset(values + 16 * i + length / 4, 0, 64 - length);
     }
     return true;
 }
@@ -2033,6 +2072,67 @@ static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32
 
 /** @brief Mesa d31140da ac_descriptors.c:687–689,758–774 packs the metadata
  * base with its pipe XOR. The rounded R_X key span must be entirely expanded. */
+/** @brief Mesa d31140da gfx10SwizzlePattern.h pattern 25, 16 pipes,
+ * 32 bpp pipe-aligned R_X. Slice zero, byte offset in a 512x512 tile. */
+static unsigned sampled_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
+{
+    unsigned low = ((x >> 3) & 1) | ((y >> 3) & 2) | ((x >> 4) & 4) | ((y >> 3) & 8) |
+                   ((x >> 3) & 16) | ((y >> 2) & 32) | ((x >> 2) & 64) | ((y >> 1) & 128);
+    unsigned pipe = (((x ^ y) >> 3) & 3) | (((y >> 3) ^ (x >> 4)) & 4) | (((x >> 2) ^ (y >> 3)) & 8);
+    return low | (((pipe ^ pipe_xor) & 15) << 8);
+}
+
+/** @brief Mesa ac_descriptors.h and radv_meta_clear.c: GFX10 fast clears
+ * with alpha on MSB. radv_meta_nir.c stores SINGLE at the block origin. */
+static bool resolve_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_texture *texture,
+                                uint8_t *pixels)
+{
+    const rl_orbis_attachment *a = &texture->image;
+    uint64_t address = texture->dcc_base;
+    uint32_t counts[256] = {0};
+    uint8_t keys[4096];
+    bool unsupported = false;
+    for (unsigned top = 0; top < a->height; top += 512) {
+        for (unsigned left = 0; left < a->width; left += 512) {
+            if (!p->read(address, keys, sizeof keys))
+                return rl_orbis_pm4_fail(p, k, "sampled DCC metadata unreadable");
+            address += sizeof keys;
+            for (unsigned y = top; y < top + 512 && y < a->height; y += 8) {
+                for (unsigned x = left; x < left + 512 && x < a->width; x += 8) {
+                    unsigned key = keys[sampled_key_offset(x, y, a->pipe_bank_xor)];
+                    counts[key]++;
+                    if (key == 0xff)
+                        continue;
+                    uint8_t *origin = pixels + 4 * ((size_t)y * a->width + x);
+                    uint8_t color[4];
+                    if (key == 0x10) {
+                        memcpy(color, origin, sizeof color);
+                    } else if (!(key & 63)) {
+                        memset(color, key & 128 ? 255 : 0, 3);
+                        color[3] = key & 64 ? 255 : 0;
+                    } else {
+                        unsupported = true;
+                        continue;
+                    }
+                    for (unsigned j = 0; j < 8 && y + j < a->height; j++)
+                        for (unsigned i = 0; i < 8 && x + i < a->width; i++)
+                            memcpy(origin + 4 * (j * a->width + i), color, sizeof color);
+                }
+            }
+        }
+    }
+    if (unsupported) {
+        for (unsigned key = 0; key < 256; key++)
+            if (counts[key] && key != 0xff && key != 0x10 && (key & 63))
+                rl_orbis_pm4_fail(p, k, "unsupported sampled DCC %s key=0x%02x blocks=%u",
+                                  key == 0x20 ? "register clear" : "compressed", key, counts[key]);
+        for (unsigned key = 0; key < 256; key++)
+            if (counts[key] && (key == 0xff || key == 0x10 || !(key & 63)))
+                rl_orbis_pm4_fail(p, k, "key=0x%02x blocks=%u", key, counts[key]);
+    }
+    return !unsupported;
+}
+
 static bool validate_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                                  const rl_orbis_attachment *image, uint64_t packed)
 {
@@ -2056,17 +2156,15 @@ static bool validate_sampled_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         return rl_orbis_pm4_fail(p, k, "sampled DCC metadata outside readable mapped memory");
     if (!rl_orbis_agc_accessible(image->address, (size_t)image->pitch * image->storage_rows, RL_VM_R))
         return rl_orbis_pm4_fail(p, k, "sampled DCC texture outside readable mapped memory");
-    bool clear;
-    if (!rl_orbis_gfx10_dcc_state(p, k, address, bytes, &clear))
-        return false;
-    return !clear || rl_orbis_pm4_fail(p, k, "unsupported sampled DCC clear");
+    return true;
 }
 
 static bool ordered_sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
                                   const rl_orbis_pm4_draw *d, rl_orbis_texture *texture)
 {
     const uint32_t rgba8_r_x = (9u << 28) | (RL_ORBIS_64KB_R_X << 20) | 0xFACu;
-    bool dcc = texture->combined && !texture->array && !texture->volume && ((t[1] >> 20) & 511u) == 56 &&
+    uint32_t format = (t[1] >> 20) & 511u;
+    bool dcc = texture->combined && !texture->array && !texture->volume && (format == 56 || format == 130) &&
                t[3] == rgba8_r_x && !t[4] && !(t[5] & ~0x700000u) && (t[6] & 0xFFFFFFu) == 0x6B0000u;
     uint64_t keys = 0;
     if (dcc) {
@@ -2074,7 +2172,10 @@ static bool ordered_sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
         t[6] = t[7] = 0;
     }
     sampled_image(p, k, t, d, texture, true);
-    return !p->error[0] && (!dcc || validate_sampled_dcc(p, k, d, &texture->image, keys));
+    if (p->error[0] || (dcc && !validate_sampled_dcc(p, k, d, &texture->image, keys)))
+        return false;
+    texture->dcc_base = keys & ~UINT64_C(4095);
+    return true;
 }
 
 /** @brief Version three keeps loaded words in instruction order. Raw SGPR
@@ -2414,6 +2515,17 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
             return false;
         memcpy(resolved + 8, record->inline_sampler, sizeof record->inline_sampler);
         normalize_inline_image(resolved);
+        if (local_filled_ngg(p, d) && texture->combined && !texture->array && !texture->volume &&
+            (resolved[3] >> 28) == 9 && !(resolved[3] & 0xFF000u) && !(resolved[5] & 0xF0u)) {
+            resolved[2] |= 1u << 31;
+            if (((resolved[10] >> 20) & 15u) == 15u && !resolved[11] &&
+                (!sampled_anisotropy(resolved) || !texture_lod_implicit(ps, false))) {
+                resolved[8] &= ~(7u << 9);
+                resolved[10] = (resolved[10] & ~(63u << 20)) | (5u << 20);
+                if (((resolved[9] >> 12) & 4095u) > 3840u)
+                    resolved[9] = (resolved[9] & ~(4095u << 12)) | (3840u << 12);
+            }
+        }
         return ordered_sampled_image(p, k, resolved, d, texture);
     }
     if (record->version != 1)
@@ -2780,12 +2892,20 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         return false;
     if (!p->ordered_memory)
         return rl_orbis_pm4_fail(p, k, "NGG table requires ordered memory");
-    if (!indices && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 || d->count != 3 || d->restart))
+    bool vector_strip = t && t->version == 5;
+    if (vector_strip && !strip_constants(p, k, d, t))
+        return false;
+    if (vector_strip && (s->user_sgprs < 6 || s->user_sgprs > 32))
+        return rl_orbis_pm4_fail(p, k, "NGG strip user register range");
+    bool strip = vector_strip || (!indices && t && t->version == 2 && t->constant_count == 2 &&
+                                  ngg_auto_quad_strip(d) && local_filled_ngg(p, d));
+    if (!indices && (d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->instances != 1 ||
+                     (d->count != 3 && !strip) || d->restart))
         return rl_orbis_pm4_fail(p, k, "NGG table draw shape requires three auto vertices and one instance");
-    if (!t || t->version < 1 || t->version > 4 || (t->version == 2 && s->user_sgprs < 6))
+    if (!t || t->version < 1 || t->version > 5 || (t->version == 2 && s->user_sgprs < 6))
         return rl_orbis_pm4_fail(p, k, "NGG table version");
     bool indexed_matrix = t->version == 4;
-    bool constants = t->version == 2 || indexed_matrix, global_table = t->version == 3;
+    bool constants = t->version == 2 || indexed_matrix || vector_strip, global_table = t->version == 3;
     if (constants ? !t->constant_count || t->constant_count > 4 : t->constant_count != 0)
         return rl_orbis_pm4_fail(p, k, "NGG constant count");
     if (t->indexed > 1 || (indices && !t->indexed))
@@ -2793,7 +2913,7 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     unsigned n = t->count;
     if (!n || n > 4)
         return rl_orbis_pm4_fail(p, k, "NGG table metadata requires one to four attributes");
-    uint32_t roots = indexed_matrix ? 3 : t->version;
+    uint32_t roots = indexed_matrix ? 3 : vector_strip ? 2 : t->version;
     if (indexed_matrix && (!indices || !indexed_constants_valid(t) ||
         (t->constant_count == 1 && !t->indexed_constant_words && n != 3) || t->global_slot || t->global_channel))
         return rl_orbis_pm4_fail(p, k, "NGG indexed matrix table metadata");
@@ -2852,7 +2972,7 @@ static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         packed[4 * n + i] = (a >> 26) & 1;
         packed[5 * n + i] = (a >> 14) & 4095;
     }
-    if (!raw_window(p, k, d, s, packed, bytes, indices ? indices->max : 2))
+    if (!raw_window(p, k, d, s, packed, bytes, indices ? indices->max : strip ? 3 : 2))
         return false;
     uint64_t base = packed[34] | ((uint64_t)packed[35] << 32);
     if (indices && !rl_orbis_agc_accessible(base, *bytes, RL_VM_R)) {
@@ -3311,6 +3431,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     table_global global = { 0 };
     bool indexed_tables = false;
     if (pair->vertex) {
+        if (pair->vertex->user_sgprs > 32)
+            return rl_orbis_pm4_fail(p, k, "vertex user register range");
         for (unsigned i = 0; i < pair->vertex->user_sgprs; i++)
             abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);
         const rl_orbis_vertex_tables *table = pair->vertex->tables;
@@ -3758,6 +3880,10 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                         sample_stop = "guest 4KB_S texture read failed";
                 } else if (!transfer(p, &source, bytes + offset, NULL, sample->tail_x, sample->tail_y)) {
                     sample_stop = "guest texture read failed";
+                } else if (sample->dcc_base && !resolve_sampled_dcc(p, k, sample, bytes + offset)) {
+                    free(j->texels);
+                    free(j);
+                    return false;
                 }
                 size_t next = offset + (size_t)source.width * source.height * source.bytes_per_pixel;
                 for (uint32_t i = 1; !sample_stop && i < sample->mip_levels; i++) {

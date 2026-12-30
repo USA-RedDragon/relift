@@ -109,13 +109,13 @@ TEST(pm4_gfx10_inline_surface_pixels)
         memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
         p->error[0] = p->detail[0] = 0;
         bool ok = rl_orbis_draw_catalog(&program, p, &packet, &draw);
-        bool render = barycentric && i != 4;
+        bool render = barycentric;
         if (render != ok)
             fprintf(stderr, "inline surface %u on %s: %s\n", i, device->name, p->error);
         CHECK(ok == render);
         if (i == 4)
-            CHECK(strstr(p->error, "DCC metadata not expanded"));
-        else if (!barycentric)
+            CHECK_EQ(((uint8_t *)g_mem)[META - BASE + 4095], 0x80);
+        if (!barycentric)
             CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
         for (unsigned y = 0; y < 32; y++)
             for (unsigned x = 0; x < 32; x++) {
@@ -124,7 +124,7 @@ TEST(pm4_gfx10_inline_surface_pixels)
             }
     }
     fprintf(stderr, "inline texture alignment: %s on %s\n",
-            barycentric ? "five exact 256-pixel cases including DCC and strip" : "named barycentric refusal and unchanged target", device->name);
+            barycentric ? "six exact 256-pixel cases including DCC padding and strip" : "named barycentric refusal and unchanged target", device->name);
     rows[1].param_spv = mip_diagonal_vert;
     rows[1].param_spv_bytes = sizeof mip_diagonal_vert;
     draw.count = 6;
