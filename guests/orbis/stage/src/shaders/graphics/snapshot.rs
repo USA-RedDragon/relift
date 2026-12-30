@@ -578,11 +578,7 @@ fn prove_impl(
                 if src.shift != 0 {
                     return Err("pixel snapshot composed shift".into());
                 }
-                if integer_chain && matches!(dst, 106 | 107) && matches!(a, 106 | 107) {
-                    src = Source::default();
-                } else {
-                    src.shift = b - 128;
-                }
+                src.shift = b - 128;
                 state.write(dst, 1)?[0] = src;
                 condition = None;
             }

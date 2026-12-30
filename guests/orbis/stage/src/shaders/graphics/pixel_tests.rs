@@ -2036,10 +2036,19 @@ fn discard_snapshot_vcc_integer_chain() {
     );
     let run = discard_snapshot_catalog;
     run(&words).expect("independent low shift and high conversion");
-    let mut indexed = words.clone();
-    indexed.splice(14..14, [0xf4000180, 0xd4000000, 0xbf8cc07f]);
-    let err = run(&indexed).err().unwrap();
-    assert!(err.contains("unavailable scalar S_LOAD_DWORD index"), "{err}");
+    for (at, offset) in [(9, 0xd4000000), (14, 0xd6000000)] {
+        let mut indexed = words.clone();
+        indexed.splice(at..at, [0xf4000180, offset, 0xbf8cc07f]);
+        let err = run(&indexed).err().unwrap();
+        assert!(
+            err.contains("unavailable scalar S_LOAD_DWORD index"),
+            "{err}"
+        );
+    }
+    let mut twice = words.clone();
+    twice.insert(14, 0x8f6a816a);
+    let err = run(&twice).err().unwrap();
+    assert!(err.contains("pixel snapshot composed shift"), "{err}");
     let mut low = words.clone();
     low[9] = 0x876a816a;
     low[14] = 0x7e040c6a;
@@ -2065,12 +2074,96 @@ fn discard_snapshot_vcc_integer_chain() {
     }
 }
 
+const VCC_INDEX: &[u32] = &[
+    0xf4201a80, 0xfa000000, 0xbf8cc07f, 0x816a816a, 0x876b816a, 0xf4201a80, 0xfa000004, 0xbf8cc07f,
+    0x8f6a816a, 0xf42c0600, 0xd4000020, 0xbf8cc07f,
+];
+
+#[test]
+fn discard_snapshot_integer_rejects_arithmetic_descriptors() {
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    for masked in [false, true] {
+        for (read, role) in [
+            ([0xf4000180 | 53, 0xfa000000], "S_LOAD_DWORD root"),
+            ([0xf0000908, 0x00190800], "image"),
+            ([0xf0800f08, 0x03440800], "sampler"),
+        ] {
+            let mut words = DISCARD_SNAPSHOT[..5].to_vec();
+            words.extend([0xf40c1900, 0xfa000040, 0xbf8cc07f]);
+            words.extend_from_slice(&VCC_INDEX[..4]);
+            if masked {
+                words.push(0x876a816a);
+            }
+            words.extend(read);
+            words.extend_from_slice(&DISCARD_SNAPSHOT[7..]);
+            let program = Isa::Ps5.decode_all(&words).unwrap();
+            let err = super::snapshot::prove_discard(&program, 4, true)
+                .err()
+                .unwrap();
+            assert_eq!(err, format!("pixel snapshot unavailable scalar {role}"));
+        }
+    }
+}
+
+#[test]
+fn discard_snapshot_integer_shifted_index() {
+    let mut words = VCC_INDEX.to_vec();
+    words.extend_from_slice(&DISCARD_SNAPSHOT[3..]);
+    words[VCC_INDEX.len() + 3] = 0x00060800;
+    let rows = catalog_inputs(&words, 9, [0, 0, 4, 0xc0000, 0, 0])
+        .expect("shifted VCC buffer index before exit");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 8, 32, 34, 1, 0, 0, 0, true }"), "{c}");
+}
+
+fn integer_after_exit(prefix: &[u32], body: &[u32]) -> String {
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut words = DISCARD_SAVED_ARM.to_vec();
+    words.splice(9..16, body.iter().copied());
+    words[7] = 0xbf840004 + body.len() as u32;
+    words.splice(0..0, prefix.iter().copied());
+    let program = Isa::Ps5.decode_all(&words).unwrap();
+    super::snapshot::prove_discard(&program, 4, true)
+        .err()
+        .unwrap()
+}
+
+#[test]
+fn discard_snapshot_integer_rejects_post_exit_offset() {
+    let err = integer_after_exit(&[], VCC_INDEX);
+    assert!(err.contains("integer chain post-exit offset"), "{err}");
+}
+
+#[test]
+fn discard_snapshot_integer_rejects_post_exit_image() {
+    let mut body = VCC_INDEX[..5].to_vec();
+    body.extend([0xf40c0600, 0xfa000020, 0xbf8cc07f]);
+    body.extend([0x7e000280, 0x7e020281, 0xf0000908, 0x00060800, 0xbf8c3f70]);
+    let err = integer_after_exit(&[], &body);
+    assert!(err.contains("integer chain post-exit image"), "{err}");
+}
+
+#[test]
+fn discard_snapshot_integer_rejects_post_exit_sampler() {
+    let mut body = VCC_INDEX[..5].to_vec();
+    body.extend([0xf4080300, 0xfa000040, 0xbf8cc07f]);
+    body.extend([0x7e000280, 0x7e020281, 0xf0800f08, 0x00660800, 0xbf8c3f70]);
+    let err = integer_after_exit(&[0xf40c0600, 0xfa000020, 0xbf8cc07f], &body);
+    assert!(err.contains("integer chain post-exit sampler"), "{err}");
+}
+
 #[test]
 fn discard_snapshot_integer_rejects_post_exit_pointer() {
     let mut words = DISCARD_SAVED_ARM.to_vec();
     words.splice(15..15, [0xf4201a80, 0xfa000000, 0xbf8cc07f, 0x816a816a]);
     words[7] = 0xbf84000f;
-    let err = catalog_inputs(&words, 9, [0, 0, 4, 0xc0000, 0, 0]).err().unwrap();
+    let err = catalog_inputs(&words, 9, [0, 0, 4, 0xc0000, 0, 0])
+        .err()
+        .unwrap();
     assert!(err.contains("integer chain post-exit pointer"), "{err}");
 }
 
@@ -2785,7 +2878,10 @@ fn discard_refuses_load_after_distinct_mask_exit() {
     let Some(err) = discard_guarded_catalog(&late).err() else {
         panic!("accepted scalar load after distinct mask exit");
     };
-    assert!(err.contains("scalar load after distinct mask exit"), "{err}");
+    assert!(
+        err.contains("scalar load after distinct mask exit"),
+        "{err}"
+    );
 }
 
 #[test]
