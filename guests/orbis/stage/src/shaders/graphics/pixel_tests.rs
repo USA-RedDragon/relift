@@ -2,6 +2,7 @@ use super::Catalog;
 
 mod arithmetic_tests;
 mod multiplier_tests;
+mod ordinary_mixed;
 mod shifted;
 
 #[test]

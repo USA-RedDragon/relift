@@ -572,6 +572,18 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         arithmetic |= snapshot && (ps & RL_ORBIS_PS_DECLARED_PARAMS);
         unsigned declared = (ps & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         unsigned last = (ps & RL_ORBIS_PS_LAST_EXTRA_PARAM) >> 24;
+        uint32_t flat = pair->pixel->flat_params;
+        if (flat) {
+            uint32_t mixed = RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
+                             RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW;
+            if (declared < 3 || last + 1 != declared || flat >= (1u << declared) - 1 ||
+                (pair->pixel->requirements & ~mixed) || !(ps & RL_ORBIS_PS_PARAM1) ||
+                pair->pixel->color_format != 9 || pair->pixel->rsrc1_mode != 0xC0000 ||
+                pair->pixel->ps_input_addr != 2 || pair->pixel->wave_size != 64)
+                issue(pair, "mixed center requirements");
+            single_sample_state(p, pair, false);
+        }
+        bool linked = arithmetic || flat;
         if ((declared || last) && !(ps & ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM |
                                            RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW))) {
             ps &= ~(RL_ORBIS_PS_DECLARED_PARAMS | RL_ORBIS_PS_LAST_EXTRA_PARAM);
@@ -579,18 +591,18 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 (last && last < 2) || last >= declared || ((ps & RL_ORBIS_PS_PARAM1) && declared < 2) ||
                 (rl_orbis_pm4_reg(p, 0xA1B8) & ~(1u << 24)))
                 issue(pair, "extended center launch");
-            if (last && (stage == 2 ? !arithmetic || ngg_params <= last :
+            if (last && (stage == 2 ? !linked || ngg_params <= last :
                                       !(gs & RL_ORBIS_VS_DENSE_PARAMS) || ((gs >> 8) & 63) <= last + 1))
                 issue(pair, "missing dense VS parameters");
             for (unsigned i = 2; i <= last; i++) {
-                if (rl_orbis_pm4_reg(p, 0xA191 + i) != i) {
+                if (rl_orbis_pm4_reg(p, 0xA191 + i) != (i | (((flat >> i) & 1u) << 10))) {
                     char field[32];
                     snprintf(field, sizeof field, "SPI_PS_INPUT_CNTL_%u", i);
                     issue(pair, field);
                 }
             }
-            bool channels = !arithmetic || stage != 2 || parameter_channels(pair);
-            if (channels && arithmetic && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1))) {
+            bool channels = !linked || stage != 2 || parameter_channels(pair);
+            if (channels && linked && stage == 2 && (last || (ps & RL_ORBIS_PS_PARAM1))) {
                 const rl_orbis_graphics *v = pair->vertex;
                 if (!v->param_spv || v->param_spv_bytes < 20 || v->param_spv_bytes % 4 || v->param_spv[0] != 0x07230203) {
                     issue(pair, "missing NGG parameter module");
@@ -752,7 +764,7 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                     pair->use_param_spv = true;
             }
         }
-        bool missing_ngg = inline_ngg ? !dense_sampler && ngg_params != 2 : !arithmetic || ngg_params < 2;
+        bool missing_ngg = inline_ngg ? !dense_sampler && ngg_params != 2 : !linked || ngg_params < 2;
         if (second && (!param || (stage == 2 ? missing_ngg : !(gs & RL_ORBIS_VS_PARAM1))))
             issue(pair, "PARAM1 missing");
         if (param) {
@@ -761,9 +773,9 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "PARAM0 requirements");
             if ((ps & RL_ORBIS_PS_PARAM0_ZW) && !(gs & RL_ORBIS_GS_PARAM0_ZW))
                 issue(pair, "PARAM0_ZW missing");
-            if (rl_orbis_pm4_reg(p, 0xA191) != (mode == RL_ORBIS_PS_FLAT_PARAM0 ? 1u << 10 : 0))
+            if (rl_orbis_pm4_reg(p, 0xA191) != (mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 1) ? 1u << 10 : 0))
                 issue(pair, "SPI_PS_INPUT_CNTL_0");
-            if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 ? 1025u : 1u))
+            if (second && rl_orbis_pm4_reg(p, 0xA192) != (mode == RL_ORBIS_PS_FLAT_PARAM0 || (flat & 2) ? 1025u : 1u))
                 issue(pair, "SPI_PS_INPUT_CNTL_1");
             if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != (declared ? declared : second ? 2u : 1u))
                 issue(pair, "SPI_PS_IN_CONTROL");

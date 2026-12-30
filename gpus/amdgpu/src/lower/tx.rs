@@ -129,6 +129,7 @@ pub(super) struct Tx {
     pub(super) quad: bool,
     pub(super) discard: bool,
     pub flat_param0: bool,
+    pub flat_params: u32,
     pub distance: Option<(u8, bool)>,
     /// Graphics form: an input is read per sample.
     pub sample_rate: bool,
@@ -251,6 +252,7 @@ impl Tx {
             quad: false,
             discard: false,
             flat_param0: o.flat_param0,
+            flat_params: 0,
             distance: None,
             sample_rate: false,
             pixel_sqrt: false,
@@ -2372,7 +2374,42 @@ pub fn lower_ps5_distance(p: &[Inst], o: &Options, reg: u8, cull: bool) -> Res<V
     translate(p, o, Variant::Distance(reg, cull))
 }
 
+pub fn lower_mixed_center(p: &[Inst], o: &Options, flat: u32) -> Res<Vec<u32>> {
+    if o.stage != Stage::Pixel
+        || o.known_answer
+        || o.flat_param0
+        || o.ps_input_addr != 2
+        || o.color_format != 9
+        || o.combined_sampler
+        || p.iter().any(|i| i.isa != crate::Isa::Ps5)
+    {
+        return Err(LowerError::Unsupported("mixed center launch".into()));
+    }
+    let mut seen = 0u32;
+    let mut smooth = false;
+    for i in p.iter().filter(|i| i.encoding().name == "ENC_VINTRP") {
+        let attr = i.field("ATTR").unwrap_or(63);
+        if attr >= 31 {
+            return unsupported(i, "mixed center attribute");
+        }
+        if i.name() == "V_INTERP_MOV_F32" && i.field("VSRC") == Some(2) {
+            seen |= 1 << attr;
+        } else if flat & (1 << attr) == 0
+            && matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
+        {
+            smooth = true;
+        } else {
+            return unsupported(i, "mixed center input mode");
+        }
+    }
+    if !smooth || flat == 0 || seen != flat {
+        return Err(LowerError::Unsupported("mixed center flat mask".into()));
+    }
+    translate(p, o, Variant::MixedCenter(flat))
+}
+
 enum Variant {
+    MixedCenter(u32),
     GlobalRows,
     Distance(u8, bool),
     Default,
@@ -2634,6 +2671,9 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
         }
     };
     let mut t = Tx::new(o);
+    if let Variant::MixedCenter(mask) = variant {
+        t.flat_params = mask;
+    }
     t.projected_masks = projected;
     t.position_discard = position_discard;
     if let Variant::Distance(reg, cull) = variant {
@@ -2739,6 +2779,7 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     t.flush = o.float_mode == 0xc0
         && (inline_texture
             || quad
+            || matches!(variant, Variant::MixedCenter(_))
             || center
             || matches!(variant, Variant::Matrix(_) | Variant::PackedArithmetic(_))
             || matches!(variant, Variant::GlobalRows)

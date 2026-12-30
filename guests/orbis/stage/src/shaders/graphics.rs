@@ -47,6 +47,7 @@ pub(super) struct Catalog {
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     shader_masks: BTreeMap<Vec<u32>, u32>,
+    flat_params: BTreeMap<Vec<u32>, u32>,
     depth_compare_samples: BTreeSet<Vec<u32>>,
 }
 
@@ -877,6 +878,16 @@ impl Catalog {
         {
             return Err("PS input enable or depth export".into());
         }
+        let mixed = flat
+            && persp
+            && !discard
+            && !quad_join
+            && inputs == 2
+            && colour == 9
+            && mode == 0xc0000
+            && wave == 64
+            && (3..=31).contains(&declared)
+            && ctx[&0x1b8] & !(1 << 24) == 0;
         let extended = persp
             && !flat
             && !discard
@@ -885,6 +896,7 @@ impl Catalog {
             && (1..=31).contains(&declared)
             && (inputs != 2 || declared > 2);
         if !extended
+            && !mixed
             && !discard
             && !guarded
             && (flat || persp)
@@ -1335,8 +1347,15 @@ impl Catalog {
             && program
                 .iter()
                 .any(|i| matches!(i.name(), "V_MUL_F32" | "V_MAC_F32"));
+        let mut flat_params = 0;
         let mut branch_plan = None;
         let requirements = if let Some(flags) = loop_flags {
+            flags
+        } else if mixed {
+            let (flags, mask, channels) = pixel::mixed::prove(&program, users, declared)?;
+            flat_params = mask;
+            self.flat_params.insert(code.clone(), mask);
+            self.arithmetic_channels.insert(code.clone(), channels);
             flags
         } else if arithmetic {
             if !center
@@ -1443,6 +1462,7 @@ impl Catalog {
         }
         let second = requirements & 0x20000 != 0;
         if !arithmetic
+            && !mixed
             && !extended
             && (flat || persp)
             && (requirements >> 24 != 0
@@ -1493,12 +1513,14 @@ impl Catalog {
             options.dx10_clamp = clamp;
             options.color_format = colour;
             options.combined_sampler = sample.is_some();
-            options.flat_param0 = flat;
+            options.flat_param0 = flat && !mixed;
             options.wave64 = wave == 64
                 && program
                     .iter()
                     .any(|i| relift_gpu_amdgpu::lower::ps5_zero_ballot(i).is_some());
-            let spv = if requirements & 3 == 1 {
+            let spv = if mixed {
+                relift_gpu_amdgpu::lower::lower_mixed_center(&program, &options, flat_params)
+            } else if requirements & 3 == 1 {
                 if ena != inputs || ctx[&0x1b8] & !(1 << 24) != 0 {
                     return Err("pixel position branch raster inputs".into());
                 }
@@ -1647,11 +1669,12 @@ impl Catalog {
             return Ok(("NULL", 0));
         }
         let mut rows = String::new();
-        let arithmetic = self.entries.keys().any(|key| {
-            key.stage == 1
-                && (key.requirements & (1 << 30) != 0
-                    || key.requirements & 16384 != 0 && key.requirements & (31 << 19) != 0)
-        });
+        let arithmetic = !self.flat_params.is_empty()
+            || self.entries.keys().any(|key| {
+                key.stage == 1
+                    && (key.requirements & (1 << 30) != 0
+                        || key.requirements & 16384 != 0 && key.requirements & (31 << 19) != 0)
+            });
         let rectangle = self
             .entries
             .keys()
@@ -1661,6 +1684,7 @@ impl Catalog {
             .keys()
             .any(|key| key.indirect.is_some_and(|r| r.planes.is_some()))
             || rectangle
+            || !self.flat_params.is_empty()
             || self.entries.keys().any(|key| {
                 key.stage == 1
                     && key.requirements & ((1 << 30) | 16384) != 0
@@ -1754,7 +1778,15 @@ impl Catalog {
                 .filter(|_| key.stage == 1 && key.requirements & 512 != 0)
                 .map(|mask| format!(", .shader_mask = {mask}u"))
                 .unwrap_or_default();
+            if key.stage == 1
+                && let Some(mask) = self.flat_params.get(&key.code)
+            {
+                write!(multiplier, ", .flat_params = {mask}u")?;
+            }
             let channels = match key.stage {
+                1 if self.flat_params.contains_key(&key.code) => {
+                    self.arithmetic_channels.get(&key.code)
+                }
                 1 if self.pixel_snapshots.contains_key(key) => {
                     self.arithmetic_channels.get(&key.code)
                 }

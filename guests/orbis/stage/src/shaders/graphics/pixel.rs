@@ -5,6 +5,7 @@ pub(super) use relift_gpu_amdgpu::lower::PixelLaunch as Launch;
 
 pub(super) mod buffered;
 pub(super) mod loops;
+pub(super) mod mixed;
 pub(super) mod multiplier;
 pub(super) mod planes;
 

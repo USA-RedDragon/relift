@@ -401,6 +401,7 @@ typedef struct rl_orbis_graphics {
     const rl_orbis_pixel_load *pixel_loads;
     uint32_t pixel_load_count;
     bool depth_compare_sample;
+    uint32_t flat_params;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

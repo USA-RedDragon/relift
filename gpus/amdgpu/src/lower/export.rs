@@ -387,7 +387,7 @@ impl Tx {
             4
         };
         let value = self.m.t_vec(f32t, channels);
-        if self.flat_param0 {
+        if self.flat_param0 || (a < 32 && self.flat_params & (1 << a) != 0) {
             const FLAT: u32 = 14;
             let v = self.io_var(STORAGE_INPUT, value, Some(a), None);
             self.m.deco(v, FLAT, &[]);
@@ -423,7 +423,7 @@ impl Tx {
         let var = self.attr_var(a);
         let pt = self.m.t_ptr(STORAGE_INPUT, f32t);
         let ck = self.cu(c);
-        if self.flat_param0 {
+        if self.flat_param0 || (a < 32 && self.flat_params & (1 << a) != 0) {
             let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, ck]);
             let val = self.m.emit(op::LOAD, f32t, &[p]);
             return self.u(val);
