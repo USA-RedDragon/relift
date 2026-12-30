@@ -94,6 +94,15 @@ pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
     if enc.contains("VINTRP") {
         return true;
     }
+    if i.name() == "IMAGE_SAMPLE" {
+        let z = i.raw[1] as usize;
+        let image = (z >> 16 & 31) * 4;
+        let sampler = (z >> 21 & 31) * 4;
+        return image + 8 <= VCC + 2
+            && sampler + 4 <= VCC + 2
+            && !overlaps(image, 8)
+            && !overlaps(sampler, 4);
+    }
     if i.name() == "S_OR_B32" {
         let w = i.raw[0];
         let src = (w & 255) as usize;

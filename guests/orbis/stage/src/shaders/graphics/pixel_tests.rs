@@ -1353,6 +1353,20 @@ fn discard_half_after_kill() {
     };
     let projection = "conditional scalar or coverage dependencies";
     buffered(&clamped).expect("waited VCC_LO as clamped subtraction data");
+    let mut early = clamped.clone();
+    early[28..33].rotate_right(2);
+    buffered(&early).expect("sample while unrelated buffer word is pending");
+    let mut late = early.clone();
+    late[33..36].rotate_left(1);
+    refuses(&late, "snapshot scalar wait");
+    for dst in [16, 23, 24, 27] {
+        let mut bad = early.clone();
+        bad[28] = 0xf4200000 | dst << 6;
+        refuses(&bad, "unavailable scalar");
+    }
+    let mut wide = early.clone();
+    wide[28] = 0xf4240400;
+    refuses(&wide, "unavailable scalar image");
     let mut conflict = clamped.clone();
     conflict[31] = 0xf4201a82;
     refuses(&conflict, "unavailable scalar S_BUFFER_LOAD_DWORD root");
