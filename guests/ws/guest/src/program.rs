@@ -11,6 +11,7 @@
 //! those of the group. Every instruction of a unit is a dispatch entry.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use relift_cpu_x86_v30mz::{ENTRY, HALF};
 use relift_emit::{Function, Insn, Options, Output};
@@ -214,6 +215,62 @@ fn collect_failures(blocks: &Blocks, loc: impl Fn(u32) -> Loc, out: &mut Vec<Unl
             });
         }
     }
+}
+
+/// `code.c`: the code tables of the runtime (`rl_ws_code` of
+/// `runtime/guests/ws/run/wsprog.h`), named `symbol`: the interrupt entry
+/// unit, the bank units by the image bank they hold, and the internal RAM
+/// groups with the bytes each instruction was lifted from.
+#[must_use]
+pub fn code_c(l: &Lifted, symbol: &str) -> String {
+    let mut s = String::from("#include <stddef.h>\n#include <stdint.h>\n#include \"wsprog.h\"\n");
+    for u in std::iter::once(&l.entries).chain(&l.units) {
+        let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
+    }
+    s.push_str("static const rl_ws_bank_unit banks[] = {\n");
+    let mut banks = 0usize;
+    for u in &l.units {
+        if let Source::Bank(b) = u.tag {
+            let _ = writeln!(s, "    {{ {b}u, &{} }},", u.symbol);
+            banks += 1;
+        }
+    }
+    if banks == 0 {
+        s.push_str("    { 0u, NULL },\n");
+    }
+    s.push_str("};\n");
+    for (g, insns) in l.iram_groups.iter().enumerate() {
+        let _ = writeln!(s, "static const rl_ws_iram_insn iram{g}[] = {{");
+        for (a, b) in insns {
+            let bytes: Vec<String> = b.iter().map(|x| format!("{x:#04x}")).collect();
+            let _ = writeln!(
+                s,
+                "    {{ {a:#010x}u, {}u, {{ {} }} }},",
+                b.len(),
+                bytes.join(", ")
+            );
+        }
+        s.push_str("};\n");
+    }
+    s.push_str("static const rl_ws_iram_group irams[] = {\n");
+    for (g, insns) in l.iram_groups.iter().enumerate() {
+        let _ = writeln!(
+            s,
+            "    {{ iram{g}, {}u, &{} }},",
+            insns.len(),
+            unit_symbol(Source::Iram(g as u32))
+        );
+    }
+    if l.iram_groups.is_empty() {
+        s.push_str("    { NULL, 0u, NULL },\n");
+    }
+    let _ = writeln!(
+        s,
+        "}};\nconst rl_ws_code {symbol} = {{ &{}, banks, {banks}u, irams, {}u }};",
+        l.entries.symbol,
+        l.iram_groups.len()
+    );
+    s
 }
 
 /// Lifts the instructions of `code` in the cartridge image `rom` into

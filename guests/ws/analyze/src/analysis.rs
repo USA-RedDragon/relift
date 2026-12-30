@@ -37,7 +37,8 @@ impl Default for Config {
 
 /// The address map of the console: internal RAM and SRAM are memory, the
 /// ROM windows read as memory and ignore writes, and the ports above the 1
-/// MiB of memory are devices.
+/// MiB of memory (all 65536 port numbers, as `IN` and `OUT` through DX
+/// reach them) are devices.
 #[must_use]
 pub fn io_map() -> IoMap {
     use relift_ir::{AddrClass, IoRange};
@@ -51,7 +52,7 @@ pub fn io_map() -> IoMap {
             },
             IoRange {
                 first: u64::from(relift_cpu_x86_v30mz::PORTS),
-                last: u64::from(relift_cpu_x86_v30mz::PORTS) + 0xFF,
+                last: u64::from(relift_cpu_x86_v30mz::PORTS) + 0xFFFF,
                 read: AddrClass::Device,
                 write: AddrClass::Device,
             },

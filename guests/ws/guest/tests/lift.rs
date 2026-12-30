@@ -79,6 +79,29 @@ fn discovered_code_lifts_to_one_unit_per_bank_and_the_entries() {
 }
 
 #[test]
+fn code_c_lists_the_bank_units_and_the_ram_groups_for_the_runtime() {
+    let rom = image();
+    let mut code = Code::new();
+    code.insert(Loc::rom(0x4000_0020, 0x20), 1);
+    code.insert(
+        Loc {
+            pc: 0x0000_2000,
+            src: CodeSrc::Iram { bytes: vec![0xC3] },
+        },
+        1,
+    );
+    let l = program::lift(&rom, &code, [0; 32]);
+    let c = program::code_c(&l, "rl_ws_x");
+    assert!(c.contains("{ 0u, &rl_unit_ws_bank00 },"), "{c}");
+    assert!(c.contains("{ 0x00002000u, 1u, { 0xc3 } },"), "{c}");
+    assert!(c.contains("{ iram0, 1u, &rl_unit_ws_r0 },"), "{c}");
+    assert!(
+        c.contains("const rl_ws_code rl_ws_x = { &rl_unit_ws_entries, banks, 1u, irams, 1u };"),
+        "{c}"
+    );
+}
+
+#[test]
 fn internal_ram_forms_lift_to_their_own_groups() {
     let rom = image();
     let mut code = Code::new();
