@@ -492,7 +492,6 @@ static bool agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
  * two arguments and descriptor fields follow Submit/src/Acb.cpp:13 and
  * core/libs/SceTypes.hpp:2439. The single WRITE_DATA form is from authored
  * libSceAgcDriver/tests/Submit.cpp:370,386,439, not a firmware packet dump.
- * Retire it synchronously; no waits or cross-queue ordering are modeled.
  */
 static uint64_t release_100mhz(void *user)
 {
@@ -649,8 +648,10 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
         !rl_orbis_read(k->a[1], descriptor, sizeof descriptor))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable ACB descriptor");
     uint32_t words[5];
-    const bool release = rl_ld32(descriptor, 8) == 8 && rl_orbis_local_control("AgcReleaseClock");
-    if (!release && rl_ld32(descriptor, 8) != sizeof words / sizeof *words)
+    uint32_t count = rl_ld32(descriptor, 8);
+    const bool release = count == 8 && rl_orbis_local_control("AgcReleaseClock");
+    const bool stream = rl_orbis_local_control(name);
+    if (!count || count > 0xfffff || (!stream && !release && count != sizeof words / sizeof *words))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB dword count");
     if (rl_ld32(descriptor, 12))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB flags or reserved bytes");
@@ -658,25 +659,28 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
     pthread_mutex_lock(&g_submit);
     if (!g_agc || !addr || (addr & 3))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
-    if (release) {
+    if (stream) {
+        if (addr > (UINT64_C(1) << 48) - count * 4 || !rl_orbis_agc_accessible(addr, count * 4, RL_VM_R))
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command span");
+    } else if (release) {
         uint32_t packet[8];
         if (!rl_orbis_agc_read(addr, packet, sizeof packet) || packet[0] != 0xc0064900u)
             rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB release packet");
     } else if (!rl_orbis_agc_read(addr, words, sizeof words)) {
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
     }
-    if (!release && (words[0] != 0xc0033700 || words[1] != 0x00100200))
+    if (!stream && !release && (words[0] != 0xc0033700 || words[1] != 0x00100200))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB packet or control");
     if (atomic_load(&worker_mode)) {
         static const unsigned ids[] = { 0x20, 0x30, 0x40, 0x50, 0x57, 0x58 };
         unsigned i = 0;
         while (ids[i] != (uint32_t)k->a[0])
             ++i;
-        queue_push(i + 1, addr, release ? 8 : 5, false);
+        queue_push(i + 1, addr, count, false);
         return 0;
     }
-    if (release) {
-        submit_commands(addr, 8, true, false);
+    if (stream || release) {
+        submit_commands(addr, count, true, false);
         pthread_mutex_unlock(&g_submit);
         return 0;
     }

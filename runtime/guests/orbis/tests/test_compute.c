@@ -7,6 +7,7 @@
 #include "orbis_int.h"
 #include "runner.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include "vkdev.h"
 #include "vkg_types.h"
 #include <string.h>
@@ -781,6 +782,34 @@ TEST(orbis_compute_mec_acquire_orders_direct_to_indirect_and_release_event)
             CHECK_EQ(mem[8], ok ? 0x12345678 : 0);
             CHECK_EQ(mec_events, ok ? 1 : 0);
         }
+        rl_orbis_pm4_free(p);
+        if (i != 0)
+            continue;
+        memset(mem, 0, sizeof mem);
+        mem[5] = mem[6] = 1;
+        memcpy(mem + 64, setup, sizeof setup);
+        memcpy(mem + 64 + sizeof setup / 4, commands, sizeof commands);
+        memcpy(mem + 512, shader, sizeof shader);
+        mec_events = 0;
+        p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+        CHECK(p);
+        p->ordered_memory = p->acb = true;
+        p->read = rd;
+        p->write = wr;
+        size_t count = (sizeof setup + sizeof commands) / 4;
+        CHECK(!rl_orbis_pm4_run(p, 256, count));
+        CHECK(strstr(p->error, "unsupported ACB"));
+        CHECK_EQ(mem[4], 0);
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverSubmitAcb", 1), 0);
+        bool submitted = rl_orbis_pm4_run(p, 256, count);
+        CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+        if (!submitted)
+            fprintf(stderr, "ACB compute sequence: %s\n", p->error);
+        CHECK(submitted);
+        CHECK_EQ(mem[4], 20);
+        CHECK_EQ(mem[7], 16);
+        CHECK_EQ(mem[8], 0x12345678);
+        CHECK_EQ(mec_events, 1);
         rl_orbis_pm4_free(p);
     }
 }

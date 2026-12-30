@@ -1883,8 +1883,39 @@ static void calls_snapshot(const char *kind, const char *text)
 
 static uint64_t release_test_ns(void) { return UINT64_C(42949672969); }
 
+static bool acb_label_is(uint64_t addr, uint32_t expected, bool wait)
+{
+    uint64_t start = rl_clock_ns();
+    do {
+        uint32_t value;
+        if (!rl_orbis_queue_label(addr, &value, NULL, sizeof value))
+            return false;
+        if (value == expected)
+            return true;
+        if (!wait || value)
+            return false;
+        rl_sleep_ns(100000);
+    } while (rl_clock_ns() - start < UINT64_C(2000000000));
+    return false;
+}
+
 static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
 {
+    if (rl_ld32(mem, DATA + 0x4C) == 0xACD) {
+        bool ok = true;
+        for (unsigned i = 0; i < 3; i++) {
+            if (i == 2)
+                ok = ok && acb_label_is(FENCE, 1, true) && acb_label_is(FENCE + 8, 0, false) && acb_label_is(FENCE + 12, 0, false);
+            c->r[RL_X64_RDI] = i == 2 ? 0x58 : 0x20;
+            c->r[RL_X64_RSI] = DCB + 16 * i;
+            CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+            ok = ok && !c->r[RL_X64_RAX];
+        }
+        ok = ok && acb_label_is(FENCE + 12, 4, true) && acb_label_is(FENCE + 8, 3, false) && acb_label_is(FENCE + 4, 2, false);
+        c->r[RL_X64_RDI] = ok ? 33 : 34;
+        CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
+        return rl_guest_fatal(c, "test", "_exit returned");
+    }
     if (rl_ld32(mem, DATA + 0x4C) == 0xDCB1) {
         if (rl_ld32(mem, DATA + 0x50)) {
             rl_orbis_queue_shutdown();
@@ -5086,6 +5117,70 @@ TEST(orbis_ps5_mixed_dcb_retirement_and_cancellation)
     if (retired != 33)
         fprintf(stderr, "mixed DCB: %s\n", out);
     CHECK_EQ(retired, 33);
+}
+
+TEST(orbis_ps5_acb_workers_order_wait_event_and_following_submit)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_MISSING, UINT64_C(0x812467afbf45f2d4), "libSceAgcDriver", "libSceAgcDriver" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "acborder-XXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    const uint32_t consumer[] = {
+        0xc0033700, 0x100200, FENCE, 0, 1,
+        0xc0027900, 0x342, 0xc8010000, FENCE + 4,
+        0xc0053c00, 0x13, FENCE + 4, 0, 2, UINT32_MAX, 16,
+        0xc0017900, 0x342, 0xc8000000,
+        0xc0065800, 0, 0, 0, 0, 0, 0, 0x1000,
+        0xc0004600, 0x407,
+        0xc0033700, 0x100200, FENCE + 8, 0, 3,
+    };
+    const uint32_t tail[] = { 0xc0033700, 0x100200, FENCE + 12, 0, 4 };
+    const uint32_t producer[] = { 0xc0033700, 0x100200, FENCE + 4, 0, 2 };
+    const uint32_t *packets[] = { consumer, tail, producer };
+    const uint32_t bytes[] = { sizeof consumer, sizeof tail, sizeof producer };
+    rl_st32(g_data, 0x4c, 0xACD);
+    for (unsigned i = 0; i < 3; i++) {
+        rl_st64(g_data, DCB - DATA + 16 * i, WORDS + 256 * i);
+        rl_st32(g_data, DCB - DATA + 16 * i + 8, bytes[i] / 4);
+        memcpy(g_data + (WORDS - DATA) + 256 * i, packets[i], bytes[i]);
+    }
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverSubmitAcbExtra,sceAgcAcbWaitRegMem", 1), 0);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "unsupported ACB dword count"));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverSubmitAcb,sceAgcAcbWaitRegMem,AgcQueueWorkers", 1), 0);
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 33)
+        fprintf(stderr, "ACB ordered workers: %s\n", out);
+    CHECK_EQ(status, 33);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverSubmitAcb", 1), 0);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAgcAcbWaitRegMem opt-in"));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDriverSubmitAcb,sceAgcAcbWaitRegMem", 1), 0);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "unsatisfied tagged comparison"));
+    rl_st32(g_data, FENCE - DATA + 4, 2);
+    const struct { unsigned index; uint32_t value; const char *why; } bad[] = {
+        { 0, 0x80000000, "ACB" }, { 1, 0x100201, "ACB" }, { 5, 0xc0027904, "MEC" },
+        { 17, 0x343, "invalid tagged comparison" }, { 26, 0x2000, "MEC ACQUIRE_MEM" },
+        { 28, 0x40f, "MEC EVENT_WRITE" }, { 29, 0xc0036900, "MEC" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        unsigned off = WORDS - DATA + 4 * bad[i].index;
+        rl_st32(g_data, off, bad[i].value);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+        CHECK(strstr(out, bad[i].why));
+        rl_st32(g_data, off, consumer[bad[i].index]);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
 TEST(orbis_ps5_submit_acb_single_label)

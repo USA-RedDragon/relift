@@ -348,6 +348,22 @@ static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return rl_orbis_pm4_fail(p, k, "unsupported MEC packet %#x", k->header);
 }
 
+static bool acb_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, bool single, bool stream)
+{
+    if (k->header == 0xc0033700u && (single || stream)) {
+        if (k->body[0] == 0x00100200u && !(k->body[1] & 3) && (k->body[1] || k->body[2]) && k->body[2] <= UINT16_MAX)
+            return true;
+        return rl_orbis_pm4_fail(p, k, "unsupported ACB label control or destination");
+    }
+    if (single && k->header == 0xc0064900u && rl_orbis_local_control("AgcReleaseClock"))
+        return true;
+    if (!stream)
+        return rl_orbis_pm4_fail(p, k, "unsupported ACB release or write packet");
+    if (k->header == 0xc0027900u && k->body[0] == 0x342 && (k->body[1] >> 16 == 0xc801 || k->body[1] >> 16 == 0xc802))
+        return true;
+    return mec_packet(p, k);
+}
+
 static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end, size_t *bytes)
 {
     const bool compute = !(k->header & 4);
@@ -401,7 +417,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
     if (p->worker && p->profile == &rl_orbis_pm4_gfx10 && !ib_enter(p, addr))
         return rl_orbis_pm4_fail(p, NULL, "INDIRECT_BUFFER cannot allocate active path");
-    uint64_t end = addr + dwords * 4;
+    bool stream = p->acb && p->ordered_memory && p->profile == &rl_orbis_pm4_gfx10 && rl_orbis_local_control("sceAgcDriverSubmitAcb");
+    uint64_t start_addr = addr, end = addr + dwords * 4;
     while (addr < end) {
         if (p->worker && rl_orbis_queue_cancelled())
             return false;
@@ -410,6 +427,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             return rl_orbis_pm4_fail(p, &k, "the command buffer is not mapped");
         unsigned type = k.header >> TYPE_SHIFT;
         if (type == 2) {
+            if (p->acb)
+                return rl_orbis_pm4_fail(p, &k, "unsupported ACB type 2 packet");
             addr += 4;
             continue;
         }
@@ -434,10 +453,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         k.body = p->body;
         if (p->observe)
             p->observe(p, &k);
-        if (p->acb && (addr + 4 + (uint64_t)k.count * 4 != end ||
-                       (k.header != 0xc0064900u && k.header != 0xc0033700u) ||
-                       (k.header == 0xc0033700u && k.body[0] != 0x00100200u)))
-            return rl_orbis_pm4_fail(p, &k, "unsupported ACB release or write packet");
+        if (p->acb && !acb_packet(p, &k, addr == start_addr && k.count + 1 == dwords, stream))
+            return false;
         const char *rewind = k.compute ? "sceAgcAcbRewind" : "sceAgcDcbRewind";
         if (!p->mec_end && p->profile == &rl_orbis_pm4_gfx10 && k.opcode == 0x59 && rl_orbis_local_control(rewind)) {
             if ((k.header & ~2u) != 0xc0005900u)
