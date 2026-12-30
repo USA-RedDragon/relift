@@ -357,6 +357,7 @@ static const char *const g_imports[] = {
     "sceUserServiceGetAccessibilityTriggerEffect", "sceUserServiceGetAccessibilityVibration",
     "sceUserServiceGetAccessibilityZoomEnabled", "sceUserServiceGetAccessibilityZoomFollowFocus",
     "sceUserServiceGetAgeLevel", "sceUserServiceGetGamePresets", "sceUserServiceGetUserName",
+    "sceRtcCheckValid", "sceRtcGetDaysInMonth",
     "sceRtcFormatRFC3339", "sceRtcGetCurrentClock", "sceRtcGetCurrentClockLocalTime",
     "sceRtcGetCurrentTick", "sceRtcGetTick", "sceRtcGetTime_t",
     "sceRtcSetTick", "sceRtcSetTime_t", "sceRtcGetTickResolution",
@@ -12840,6 +12841,74 @@ TEST(orbis_ps4_r2_bad_second_port)
     CHECK_EQ(H2("sceAudioOutGetLastOutputTime", h, DATA + 64), 0);
     CHECK_EQ(rl_orbis_ld64(DATA + 64), 0);
     CHECK_EQ(H1("sceAudioOutClose", h), 0);
+}
+
+static int rtc_calendar_child(void *arg)
+{
+    const unsigned mode = *(unsigned *)arg;
+    const char *check = "sceRtcCheckValid", *month = "sceRtcGetDaysInMonth";
+    g_c = boot(NULL);
+    if (!g_c || unsetenv("RELIFT_ORBIS_ASSUME"))
+        return 90;
+    if (mode == 0)
+        return (int)H1(check, DATA);
+    if (mode == 1 && setenv("RELIFT_ORBIS_ASSUME", "sceRtcGetDaysInMonthX", 1))
+        return 91;
+    if (mode == 1)
+        return (int)H2(month, 2000, 2);
+    if (setenv("RELIFT_ORBIS_ASSUME", check, 1))
+        return 92;
+    if (mode == 2)
+        return (int)H2(month, 2000, 2);
+    if (mode == 3)
+        return (int)H1(check, DATA + 1);
+    if (mode == 4)
+        return (int)H1(check, DATA + 0x3ffc);
+    if (H1(check, 0) != 0x80b50002u)
+        return 93;
+    static const uint16_t valid[8] = { 2000, 2, 29, 23, 59, 59, 0x423f, 15 };
+    static const uint16_t invalid[7] = { 10000, 13, 30, 24, 60, 60, 0x4240 };
+    for (unsigned i = 0; i <= 7; ++i) {
+        uint16_t input[8], after[8];
+        memcpy(input, valid, sizeof input);
+        if (i < 7)
+            input[i] = invalid[i];
+        if (!rl_orbis_write(DATA, input, sizeof input) || H1(check, DATA) != (i == 7 ? 0 : 0x80b50008u + i) ||
+            !rl_orbis_read(DATA, after, sizeof after) || memcmp(input, after, sizeof input))
+            return 94;
+    }
+    if (setenv("RELIFT_ORBIS_ASSUME", month, 1))
+        return 95;
+    if (mode == 5)
+        return (int)H2(month, 10000, 2);
+    if (mode == 6)
+        return (int)H1(check, DATA);
+    if (H2(month, UINT64_C(0xdeadbeef0000076c), 2) != 28 || H2(month, 2000, 2) != 29 ||
+        H2(month, 2024, UINT64_C(0x100000004)) != 30 || H2(month, 9999, 12) != 31 ||
+        H2(month, UINT32_MAX, 13) != 0x80b50008u || H2(month, 0, 1) != 0x80b50008u ||
+        H2(month, 2024, 13) != 0x80b50009u || H2(month, 2024, 0) != 0x80b50009u)
+        return 96;
+    return 0;
+}
+
+TEST(orbis_ps4_rtc_calendar_validation)
+{
+    static const char *const nids[] = { "lPEBYdVX0XQ", "3O7Ln8AqJ1o" };
+    static const char *const names[] = { "sceRtcCheckValid", "sceRtcGetDaysInMonth" };
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t nid;
+        CHECK(rl_orbis_nid_parse(nids[i], &nid));
+        const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+        CHECK(h && h->profiles == RL_ORBIS_HLE_PS4 && h->library && !strcmp(h->library, "libSceRtc"));
+        CHECK(!strcmp(h->name, names[i]));
+    }
+    for (unsigned mode = 0; mode <= 7; ++mode) {
+        char out[8192];
+        const int rc = in_child(rtc_calendar_child, &mode, out, sizeof out);
+        CHECK_EQ(rc, mode == 7 ? 0 : 70);
+        if (mode != 7)
+            CHECK(strstr(out, names[mode == 1 || mode == 2 || mode == 5]) != NULL);
+    }
 }
 
 typedef struct rtc_unit_case {

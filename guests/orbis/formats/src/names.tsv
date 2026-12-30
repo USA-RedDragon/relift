@@ -4964,11 +4964,13 @@ scePthreadSetprio	relift
 scePthreadSetspecific	relift
 scePthreadYield	relift
 sceRandomGetRandomNumber	orbdata,relift
+sceRtcCheckValid	relift
 sceRtcFormatRFC3339	relift
 sceRtcGetCurrentClock	relift
 sceRtcGetCurrentClockLocalTime	relift
 sceRtcGetCurrentNetworkTick	relift
 sceRtcGetCurrentTick	relift
+sceRtcGetDaysInMonth	relift
 sceRtcGetTick	relift
 sceRtcGetTickResolution	relift
 sceRtcGetTime_t	relift

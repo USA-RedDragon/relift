@@ -127,6 +127,37 @@ static uint32_t date_to_tick(rtc_date d, uint64_t *tick)
     return 0;
 }
 
+uint64_t h_sceRtcCheckValid(rl_orbis_call *k)
+{
+    const char *api = "sceRtcCheckValid";
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "calendar validation needs an exact RELIFT_ORBIS_ASSUME entry");
+    const uint64_t address = k->a[0];
+    if (!address)
+        return RTC_POINTER;
+    rtc_date input;
+    if (address % _Alignof(rtc_date) || !rl_orbis_guest_accessible(address, sizeof input, RL_VM_R) ||
+        !rl_orbis_read(address, &input, sizeof input))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified calendar address or alignment");
+    uint64_t tick;
+    return date_to_tick(input, &tick);
+}
+
+uint64_t h_sceRtcGetDaysInMonth(rl_orbis_call *k)
+{
+    const char *api = "sceRtcGetDaysInMonth";
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "month length needs an exact RELIFT_ORBIS_ASSUME entry");
+    const int32_t year = (int32_t)k->a[0], month = (int32_t)k->a[1];
+    if (year < 1)
+        return RTC_YEAR;
+    if (year > 9999)
+        rl_orbis_stop_import_args(k->a, "orbis-rtc", api, "unverified year beyond calendar range");
+    if (month < 1 || month > 12)
+        return RTC_MONTH;
+    return days_in_month((unsigned)year, (unsigned)month);
+}
+
 static rtc_date tick_to_date(uint64_t tick)
 {
     const unsigned days = (unsigned)(tick / RTC_DAY);

@@ -391,11 +391,13 @@ sceNpUniversalDataSystemDestroyContext	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemDestroyEvent	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemDestroyHandle	libSceNpUniversalDataSystem	ps5
 sceNpUniversalDataSystemTerminate	libSceNpUniversalDataSystem	ps5
+sceRtcCheckValid	libSceRtc	ps4
 sceRtcFormatRFC3339	libSceRtc	ps5
 sceRtcGetCurrentClock	libSceRtc	ps5
 sceRtcGetCurrentClockLocalTime	libSceRtc	ps5
 sceRtcGetCurrentNetworkTick	libSceRtc	ps5
 sceRtcGetCurrentTick	libSceRtc	ps5
+sceRtcGetDaysInMonth	libSceRtc	ps4
 sceRtcGetTick	libSceRtc	ps5
 sceRtcGetTickResolution	libSceRtc	both
 sceRtcGetTime_t	libSceRtc	ps5
