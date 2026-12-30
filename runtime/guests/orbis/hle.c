@@ -495,7 +495,7 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
     }
     if (!acb)
         rl_orbis_wave_submit(p);
-    rl_orbis_pm4_submit(p, addr, count);
+    rl_orbis_draw_submit(p, addr, count);
     rl_orbis_pm4_free(p);
 }
 
@@ -2359,6 +2359,7 @@ static int run_program(void *arg)
     rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     rl_orbis_wave_end();
+    rl_orbis_draw_reset();
     rl_orbis_compute_reset();
     g_gnm = NULL;
     g_agc = NULL;

@@ -481,6 +481,65 @@ static void free_spare(draw_spare *s)
     free(s);
 }
 
+/** @brief Queue zero is the only graphics queue. Move, never share, its completed
+ * objects. Neither synchronous nor worker submits hold this lock during PM4,
+ * Vulkan calls or worker joins. Reset also invalidates outstanding checkouts. */
+static pthread_mutex_t spare_lock = PTHREAD_MUTEX_INITIALIZER;
+static draw_spare *idle_draw;
+static uint64_t draw_epoch;
+static bool draw_cleanup;
+
+void rl_orbis_draw_reset(void)
+{
+    pthread_mutex_lock(&spare_lock);
+    draw_spare *s = idle_draw;
+    idle_draw = NULL;
+    draw_epoch++;
+    pthread_mutex_unlock(&spare_lock);
+    if (s)
+        free_spare(s);
+}
+
+void rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+{
+    if (p->acb || p->draw_spare || p->profile != &rl_orbis_pm4_gfx10) {
+        rl_orbis_pm4_submit(p, addr, dwords);
+        return;
+    }
+    pthread_mutex_lock(&spare_lock);
+    uint64_t epoch = draw_epoch;
+    p->draw_spare = idle_draw;
+    p->free_spare = free_spare;
+    idle_draw = NULL;
+    pthread_mutex_unlock(&spare_lock);
+
+    if (p->draw_spare) {
+        const rlvk_dev *v = rl_vkdev();
+        const rlvk_dev *owner = p->draw_spare->v;
+        if (!v || rl_vkdev_lost() || v->device != owner->device || v->guest_queue != owner->guest_queue) {
+            free_spare(p->draw_spare);
+            p->draw_spare = NULL;
+        }
+    }
+    rl_orbis_pm4_submit(p, addr, dwords);
+
+    draw_spare *s = p->draw_spare;
+    if (!s || p->error[0] || rl_vkdev_lost() || !s->staging.buffer || s->staging.size > RESIDENT_LIMIT)
+        return;
+    rlvk_memory_requirements req;
+    s->v->vkGetBufferMemoryRequirements(s->v->device, s->staging.buffer, &req);
+    if (req.size > RESIDENT_LIMIT)
+        return;
+    pthread_mutex_lock(&spare_lock);
+    if (!draw_cleanup)
+        draw_cleanup = atexit(rl_orbis_draw_reset) == 0;
+    if (draw_cleanup && epoch == draw_epoch && !idle_draw && !rl_vkdev_lost()) {
+        idle_draw = s;
+        p->draw_spare = NULL;
+    }
+    pthread_mutex_unlock(&spare_lock);
+}
+
 /** @brief Transfer sole ownership back to the processor only after successful publication.
  * A failed fence leaves the entire job with the device retirement list. */
 static void save_spare(rl_orbis_pm4 *p, draw_job *j)
