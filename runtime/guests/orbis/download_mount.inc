@@ -489,7 +489,8 @@ static int download_entry_errno(fs_handle parent, const char *leaf)
  */
 static int download_mkdir(rl_orbis_call *k, char *path)
 {
-    const char *api = "sceKernelMkdir";
+    const char *api = k->raw ? "sys_mkdir" : "sceKernelMkdir";
+    const bool mode_supported = k->raw || (uint32_t)k->a[1] == 0777;
     int error = 0;
     for (const char *p = path + (is_temp0(path) ? 6 : 10); *p;) {
         const char *s = ++p;
@@ -502,9 +503,9 @@ static int download_mkdir(rl_orbis_call *k, char *path)
     }
     pthread_mutex_lock(&g_mount_lock);
     bool enabled = is_temp0(path) ? temp_root != FS_HANDLE_INVALID : download_enabled && download_id[0] && rl_orbis_ps5_space();
-    fs_handle dir = enabled && (uint32_t)k->a[1] == 0777 ? download_directory(path, &error) : FS_HANDLE_INVALID;
+    fs_handle dir = enabled && mode_supported ? download_directory(path, &error) : FS_HANDLE_INVALID;
     pthread_mutex_unlock(&g_mount_lock);
-    if (!enabled || (uint32_t)k->a[1] != 0777)
+    if (!enabled || !mode_supported)
         rl_orbis_stop_import_args_detail(k->a, "orbis-fs", api,
             enabled ? "unsupported directory mode" : "no writable guest mount registered", mutation_mount(path, 0));
     if (dir == FS_HANDLE_INVALID) {
@@ -529,7 +530,7 @@ static int download_mkdir(rl_orbis_call *k, char *path)
         error = download_entry_errno(dir, p);
         if (!*rest) {
             if (error == ENOENT)
-                error = fs_host_mkdir_mode(dir, p, rl_orbis_creation_mode(0777)) ? errno : 0;
+                error = fs_host_mkdir_mode(dir, p, rl_orbis_creation_mode((unsigned)k->a[1] & 0777)) ? errno : 0;
             else if (!error || error == ENOTDIR)
                 error = EEXIST;
             break;

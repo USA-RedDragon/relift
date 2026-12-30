@@ -776,6 +776,38 @@ int64_t rl_orbis_sys_mutate_file(rl_orbis_call *k, bool rename)
 uint64_t h_sceKernelUnlink(rl_orbis_call *k) { return rl_orbis_sce_error(mutate_file(k, "sceKernelUnlink", false)); }
 uint64_t h_sceKernelRename(rl_orbis_call *k) { return rl_orbis_sce_error(mutate_file(k, "sceKernelRename", true)); }
 uint64_t h_sceKernelUtimes(rl_orbis_call *k) { return rl_orbis_sce_error(refuse_app0_write(k, "sceKernelUtimes", false, true)); }
+int64_t rl_orbis_sys_mutate_directory(rl_orbis_call *k, bool remove_dir)
+{
+    const char *api = remove_dir ? "sys_rmdir" : "sys_mkdir";
+    char path[PATH_BYTES];
+    int e = sce_file_path(k->a[0], path, api);
+    if (e)
+        return -e;
+    if (!is_writable_mount(path))
+        return -RL_ORBIS_EROFS;
+    if (!remove_dir)
+        return -download_mkdir(k, path);
+
+    const char *suffix = path + (is_temp0(path) ? 6 : 10);
+    const bool root = !suffix[strspn(suffix, "/")];
+    fs_handle parent;
+    const char *leaf;
+    bool directory;
+    pthread_mutex_lock(&g_mount_lock);
+    e = resolve_locked(path, api, &parent, &leaf, &directory);
+    if (!e) {
+        if (root)
+            e = RL_ORBIS_EBUSY;
+        else if (!strcmp(leaf, "."))
+            e = RL_ORBIS_EINVAL;
+        else if (fs_host_unlink(parent, leaf, true))
+            e = errno == ENOTEMPTY || errno == EEXIST ? RL_ORBIS_ENOTEMPTY : guest_errno(errno);
+        fs_host_close(parent);
+    }
+    pthread_mutex_unlock(&g_mount_lock);
+    return -e;
+}
+
 uint64_t h_sceKernelMkdir(rl_orbis_call *k)
 {
     const char *api = "sceKernelMkdir";

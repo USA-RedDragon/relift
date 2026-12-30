@@ -1700,6 +1700,11 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
             return rl_guest_fatal(c, "orbis-net", "%s", stop);
         break;
     }
+    case 136: case 137:
+        if (!rl_orbis_ps5_space())
+            goto unsupported;
+        result = rl_orbis_sys_mutate_directory(&k, target == 137);
+        break;
     case 138: {
         const char *stop = rl_orbis_sys_utimes(&k, &result);
         if (stop)

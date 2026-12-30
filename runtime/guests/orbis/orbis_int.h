@@ -78,6 +78,7 @@ int64_t rl_orbis_sys_pread(rl_orbis_call *k);
 int64_t rl_orbis_sys_transfer(rl_orbis_call *k, bool output, bool vector, bool positional);
 int64_t rl_orbis_sys_lseek(rl_orbis_call *k);
 int64_t rl_orbis_sys_ftruncate(rl_orbis_call *k);
+int64_t rl_orbis_sys_mutate_directory(rl_orbis_call *k, bool remove_dir);
 int64_t rl_orbis_sys_mutate_file(rl_orbis_call *k, bool rename);
 int64_t rl_orbis_sys_open(rl_orbis_call *k);
 int64_t rl_orbis_sys_stat(rl_orbis_call *k);
