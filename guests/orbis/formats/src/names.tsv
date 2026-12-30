@@ -4751,6 +4751,8 @@ sceImeKeyboardClose	relift
 sceImeKeyboardOpen	relift
 sceImeOpen	orbdata
 sceImeUpdate	relift
+sceKernelAioInitializeParam	relift
+sceKernelAioSetParam	relift
 sceKernelAllocateDirectMemory	relift
 sceKernelAllocateMainDirectMemory	relift
 sceKernelAprGetFileStat	relift
@@ -4797,10 +4799,13 @@ sceKernelOpen	relift
 sceKernelPollEventFlag	relift
 sceKernelPollSema	relift
 sceKernelPread	relift
+sceKernelPreadv	relift
 sceKernelPwrite	relift
+sceKernelPwritev	relift
 sceKernelQueryMemoryProtection	relift
 sceKernelRead	relift
 sceKernelReadTsc	relift
+sceKernelReadv	relift
 sceKernelReleaseDirectMemory	relift
 sceKernelRename	orbdata,relift
 sceKernelReserveVirtualRange	relift
@@ -4817,6 +4822,7 @@ sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
 sceKernelWrite	relift
+sceKernelWritev	relift
 sceLibcHeapGetTraceInfo	relift
 sceLibcMspaceCreate	relift
 sceLibcMspaceDestroy	relift
