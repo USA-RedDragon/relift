@@ -955,6 +955,7 @@ void rl_orbis_exit_reset(void)
 void rl_orbis_exit(int status)
 {
     rl_orbis_thread_dtor_not_run();
+    rl_orbis_queue_shutdown();
     rl_present_finish_capture();
     rl_orbis_wave_exit();
     atomic_store_explicit(&g_exit_status, status, memory_order_relaxed);

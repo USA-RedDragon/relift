@@ -11,8 +11,8 @@
  * chain bit: a chained buffer replaces the rest of the current one, so the
  * walk jumps to it in place (no recursion, no depth) and counts the hops.
  */
-#include "agc_flip.h"
 #include "pm4.h"
+#include "agc_flip.h"
 
 #include "orbis_int.h"
 
@@ -108,6 +108,7 @@ void rl_orbis_pm4_free(rl_orbis_pm4 *p)
         p->free_spare(p->draw_spare);
     if (p->compute_cache)
         p->free_compute_cache(p->compute_cache);
+    free(p->ib_path);
     free(p);
 }
 
@@ -151,6 +152,11 @@ bool rl_orbis_pm4_set_base(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
  * put DST_SEL in 11:8, WR_ONE_ADDR in 16 and WR_CONFIRM in 20. All
  * writes here complete before the next packet, including unconfirmed
  * writes. A fixed destination receives each data word in order. */
+bool rl_orbis_pm4_release_label(rl_orbis_pm4 *p, uint64_t addr, const void *src, size_t bytes)
+{
+    return p->worker ? rl_orbis_queue_label(addr, NULL, src, bytes) : p->write(addr, src, bytes);
+}
+
 bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t allowed)
 {
     if (k->count < 4)
@@ -169,7 +175,7 @@ bool rl_orbis_pm4_write_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint
     if (addr > UINT64_MAX - (bytes - 1))
         return rl_orbis_pm4_fail(p, k, "WRITE_DATA address overflow at %#" PRIx64, addr);
     for (uint32_t i = 3; i < k->count; i += bytes / 4) {
-        if (!p->write(addr, k->body + i, bytes))
+        if (!(p->worker && bytes == 4 ? rl_orbis_pm4_release_label(p, addr, k->body + i, bytes) : p->write(addr, k->body + i, bytes)))
             return rl_orbis_pm4_fail(p, k, "WRITE_DATA writes %zu bytes at %#" PRIx64 ", which is not mapped", bytes, addr);
     }
     return true;
@@ -208,9 +214,11 @@ bool rl_orbis_pm4_indirect_buffer(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     uint64_t at = ((uint64_t)(k->body[1] & 0xFFFF) << 32) | (k->body[0] & ~3u);
     if (p->depth >= RL_ORBIS_PM4_IB_DEPTH)
         return rl_orbis_pm4_fail(p, k, "INDIRECT_BUFFER to %#" PRIx64 " nests deeper than %u levels", at, RL_ORBIS_PM4_IB_DEPTH);
+    unsigned saved = p->ib_used;
     p->depth++;
     bool ok = walk(p, at, k->body[2] & IB_SIZE_MASK);
     p->depth--;
+    p->ib_used = saved;
     return ok;
 }
 
@@ -342,8 +350,10 @@ static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 
 static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t end, size_t *bytes)
 {
-    if (!p->ordered_memory || !rl_orbis_local_control("sceAgcDcbWaitRegMem"))
-        return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM tagged wait requires ordered memory and sceAgcDcbWaitRegMem opt-in");
+    const bool compute = !(k->header & 4);
+    const char *name = compute ? "sceAgcAcbWaitRegMem" : "sceAgcDcbWaitRegMem";
+    if (!p->ordered_memory || !rl_orbis_local_control(name))
+        return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM tagged wait requires ordered memory and %s opt-in", name);
     bool wide = k->body[1] >> 16 == 0xc802;
     unsigned tail = wide ? 9 : 7;
     *bytes = (tail + 7) * 4;
@@ -352,22 +362,49 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
     if (end - k->addr < *bytes || !p->read(k->addr + 16, w, *bytes - 16) ||
         w[0] != (wide ? 0xc0079300u : 0xc0053c00u) || (w[1] & ~0x06000007u) != 0x10 || (w[1] & 7) == 7 ||
         w[2] != (uint32_t)addr || w[3] != addr >> 32 || !addr || (addr & (wide ? 7 : 3)) ||
-        w[tail - 1] > UINT16_MAX || w[tail] != 0xc0017904 || w[tail + 1] != 0x342 || w[tail + 2] != 0xc8000000)
+        w[tail - 1] > UINT16_MAX || w[tail] != (0xc0017900u | (k->header & 4)) || w[tail + 1] != 0x342 || w[tail + 2] != 0xc8000000)
         return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM invalid tagged comparison");
     uint64_t ref = wide ? (uint64_t)w[5] << 32 | w[4] : w[4];
     uint64_t mask = wide ? (uint64_t)w[7] << 32 | w[6] : w[5];
-    uint8_t label[8];
-    if (!p->read(addr, label, wide ? 8 : 4))
-        return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unreadable label");
-    uint64_t value = (wide ? rl_ld64(label, 0) : rl_ld32(label, 0)) & mask;
-    bool passed[] = { true, value < ref, value <= ref, value == ref, value != ref, value >= ref, value > ref };
-    return passed[w[1] & 7] || rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unsatisfied tagged comparison");
+    const size_t width = wide ? 8 : 4;
+    const uint64_t start = p->worker ? rl_clock_ns() : 0;
+    do {
+        uint8_t label[8];
+        if (!(p->worker ? rl_orbis_queue_label(addr, label, NULL, width) : p->read(addr, label, width)))
+            return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unreadable label");
+        uint64_t value = (wide ? rl_ld64(label, 0) : rl_ld32(label, 0)) & mask;
+        bool passed[] = { true, value < ref, value <= ref, value == ref, value != ref, value >= ref, value > ref };
+        if (passed[w[1] & 7])
+            return true;
+        if (!p->worker || rl_clock_ns() - start >= UINT64_C(1000000000))
+            return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unsatisfied tagged comparison");
+        rl_sleep_ns(100000);
+    } while (!rl_orbis_queue_cancelled());
+    return false;
+}
+
+static bool ib_enter(rl_orbis_pm4 *p, uint64_t addr)
+{
+    if (p->ib_used == p->ib_capacity) {
+        unsigned size = p->ib_capacity ? p->ib_capacity * 2 : 16;
+        uint64_t *path = realloc(p->ib_path, sizeof *path * size);
+        if (!path)
+            return false;
+        p->ib_path = path;
+        p->ib_capacity = size;
+    }
+    p->ib_path[p->ib_used++] = addr;
+    return true;
 }
 
 static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
+    if (p->worker && p->profile == &rl_orbis_pm4_gfx10 && !ib_enter(p, addr))
+        return rl_orbis_pm4_fail(p, NULL, "INDIRECT_BUFFER cannot allocate active path");
     uint64_t end = addr + dwords * 4;
     while (addr < end) {
+        if (p->worker && rl_orbis_queue_cancelled())
+            return false;
         rl_orbis_pm4_packet k = { .addr = addr };
         if (!p->read(addr, &k.header, 4))
             return rl_orbis_pm4_fail(p, &k, "the command buffer is not mapped");
@@ -397,6 +434,28 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         k.body = p->body;
         if (p->observe)
             p->observe(p, &k);
+        if (p->acb && (addr + 4 + (uint64_t)k.count * 4 != end ||
+                       (k.header != 0xc0064900u && k.header != 0xc0033700u) ||
+                       (k.header == 0xc0033700u && k.body[0] != 0x00100200u)))
+            return rl_orbis_pm4_fail(p, &k, "unsupported ACB release or write packet");
+        const char *rewind = k.compute ? "sceAgcAcbRewind" : "sceAgcDcbRewind";
+        if (!p->mec_end && p->profile == &rl_orbis_pm4_gfx10 && k.opcode == 0x59 && rl_orbis_local_control(rewind)) {
+            if ((k.header & ~2u) != 0xc0005900u)
+                return rl_orbis_pm4_fail(p, &k, "REWIND unsupported header");
+            const uint64_t start = p->worker ? rl_clock_ns() : 0;
+            uint32_t control = k.body[0];
+            while (!control && p->worker && !rl_orbis_queue_cancelled() && rl_clock_ns() - start < UINT64_C(1000000000)) {
+                if (!rl_orbis_queue_label(addr + 4, &control, NULL, sizeof control))
+                    return rl_orbis_pm4_fail(p, &k, "REWIND unreadable control");
+                if (!control)
+                    rl_sleep_ns(100000);
+            }
+            if (control != 0x80000000u)
+                return rl_orbis_pm4_fail(p, &k, "REWIND invalid or unsatisfied control");
+            ++p->packets;
+            addr += 8;
+            continue;
+        }
         if (p->mec_end && !mec_packet(p, &k))
             return false;
         if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0017904 && k.body[0] == 0x342 &&
@@ -407,7 +466,7 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             p->packets += 4;
             continue;
         }
-        if (p->profile == &rl_orbis_pm4_gfx10 && k.header == 0xc0027904 && k.body[0] == 0x342 &&
+        if (p->profile == &rl_orbis_pm4_gfx10 && (k.header & ~4u) == 0xc0027900u && k.body[0] == 0x342 &&
             (k.body[1] >> 16 == 0xc801 || k.body[1] >> 16 == 0xc802)) {
             size_t bytes;
             if (!agc_tagged_wait(p, &k, end, &bytes))
@@ -436,6 +495,12 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             uint32_t size = k.body[2] & IB_SIZE_MASK;
             if (!target || !size || target > (UINT64_C(1) << 48) - (uint64_t)size * 4)
                 return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER empty or out of range at submission");
+            for (unsigned i = 0; i < p->ib_used; ++i) {
+                if (p->ib_path[i] == target)
+                    return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER cycle");
+            }
+            if (p->worker && (k.body[2] & IB_CHAIN) && !ib_enter(p, target))
+                return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER cannot allocate chain path");
         }
         if (k.opcode == RL_PM4_INDIRECT_BUFFER && h == rl_orbis_pm4_indirect_buffer && k.count >= 3 && (k.body[2] & IB_CHAIN)) {
             if (++p->hops > RL_ORBIS_PM4_CHAIN_HOPS)
@@ -457,6 +522,7 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     p->detail[0] = 0;
     p->depth = 0;
     p->hops = 0;
+    p->ib_used = 0;
     if (p->mec_end && (!dwords || (addr & 3) || addr < p->mec_begin || addr >= p->mec_end || dwords > (p->mec_end - addr) / 4))
         return rl_orbis_pm4_fail(p, NULL, "submission outside the mapped MEC command span");
     return walk(p, addr, dwords);
@@ -467,7 +533,7 @@ void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     bool complete = rl_orbis_pm4_run(p, addr, dwords);
     if (p->observe_done)
         p->observe_done(complete);
-    if (!complete) {
+    if (!complete && !(p->worker && rl_orbis_queue_cancelled())) {
         const char *part = p->error;
         while (strlen(part) > 800) {
             size_t length = 800;

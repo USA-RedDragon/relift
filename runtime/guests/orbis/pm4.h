@@ -202,15 +202,44 @@ typedef struct rl_orbis_pm4_profile {
     bool (*prepare_draw)(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_draw *d);
 } rl_orbis_pm4_profile;
 
+/** @brief PAL c5e80007 gfx9CmdUtil.cpp:233-268 and Mesa d31140da pkt3.json:63-90,254-293.
+ * GFX10 release omits I$, K$ and GL1 range. Normalize its compact layout for validation. */
+static inline const char *rl_orbis_gcr_error(uint32_t gcr, bool release, bool full)
+{
+    if (release) {
+        if (gcr >> 12)
+            return "reserved release bits";
+        gcr = ((gcr & 3u) << 4) | ((gcr & 0xffcu) << 6);
+    }
+    unsigned gli = gcr & 3, gl1 = (gcr >> 2) & 3, gl2 = (gcr >> 11) & 3;
+    if (gcr >> 19)
+        return "reserved bits";
+    if (gcr & (1u << 18))
+        return "physical range";
+    if (gcr & (1u << 13))
+        return "discard";
+    if (gcr & (1u << 10))
+        return "GL2 US";
+    if ((gcr >> 16) == 3)
+        return "reserved sequence";
+    if (gli == 3 || (gl1 && gl1 != 2) || (gl2 && gl2 != 2))
+        return "unsupported range selector";
+    if (full && (gli == 2 || (gl1 && (gcr & 0x200)) || (gl2 && (gcr & 0xc000))))
+        return "missing finite range";
+    return NULL;
+}
+
 /** @brief Where draws and dispatches go; the state passed is the register file at the packet. */
 typedef struct rl_orbis_pm4_callbacks {
     void *user;
     uint32_t (*flip)(uint32_t index, uint64_t marker);
     const char *(*wait_buffer)(uint32_t index);
+    bool (*acquire_range)(uint64_t addr, uint64_t bytes);
     bool (*draw)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
     bool (*dispatch)(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_dispatch *d);
     /** @brief The GPU clock counter an end-of-pipe timestamp writes; NULL when the runtime has none. */
     uint64_t (*timestamp)(void *user);
+    uint64_t (*realtime)(void *user);
     /** @brief An end-of-pipe interrupt with the address and value the packet wrote; NULL when the runtime takes none. */
     bool (*interrupt)(void *user, const rl_orbis_pm4 *p, uint64_t addr, uint64_t value);
 } rl_orbis_pm4_callbacks;
@@ -237,6 +266,9 @@ struct rl_orbis_pm4 {
     bool have_index_base, have_index_size;
     /** @brief The indirect buffer depth of the walk and the chain hops of the submit. */
     unsigned depth, hops;
+    uint64_t *ib_path;
+    unsigned ib_used, ib_capacity;
+    bool acb, worker;
     /** @brief Packets the walk handled. */
     uint64_t packets;
     /** @brief The first failed packet, including independent GFX10 draw issues. */
@@ -262,7 +294,13 @@ struct rl_orbis_pm4 {
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */
+unsigned rl_orbis_gfx10_release_index(unsigned event, unsigned gcr, unsigned sel);
+bool rl_orbis_pm4_release_label(rl_orbis_pm4 *p, uint64_t addr, const void *src, size_t bytes);
+bool rl_orbis_gfx10_simple_event(uint64_t type);
+unsigned rl_orbis_gfx10_event_index(uint64_t type);
 extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
+
+void rl_orbis_agc_initial_context(rl_orbis_pm4 *p);
 
 /** @brief Project a statically proven VS route onto a single Vulkan draw. */
 bool rl_orbis_gfx10_dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint64_t base, uint32_t bytes, bool *clear);

@@ -64,6 +64,26 @@ static const rl_orbis_program *g_data_faults;
 static unsigned g_data_fault_readers;
 static pthread_mutex_t g_submit = PTHREAD_MUTEX_INITIALIZER;
 
+static pthread_mutex_t g_agc_commands = PTHREAD_MUTEX_INITIALIZER;
+static atomic_bool queue_cancel, worker_mode;
+static atomic_uint worker_outstanding;
+
+typedef struct agc_work { uint64_t addr; uint32_t count; } agc_work;
+typedef struct agc_queue {
+    pthread_t thread;
+    bool started, done;
+    unsigned head, used;
+    agc_work fifo[64];
+} agc_queue;
+static agc_queue queues[7];
+static pthread_cond_t queue_ready = PTHREAD_COND_INITIALIZER;
+
+bool rl_orbis_queue_cancelled(void)
+{
+    return atomic_load(&queue_cancel);
+}
+
+
 uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
 {
     pthread_mutex_lock(&g_submit);
@@ -150,6 +170,35 @@ bool rl_orbis_local_control(const char *name)
             ++entry;
     }
     return false;
+}
+
+bool rl_orbis_agc_acquire_range(uint64_t addr, uint64_t bytes)
+{
+    if (!addr && !bytes) {
+        atomic_thread_fence(memory_order_seq_cst);
+        return true;
+    }
+    if (!bytes || addr > UINT64_MAX - bytes || !rl_orbis_mapped(addr, bytes))
+        return false;
+    for (uint64_t at = addr; at < addr + bytes;) {
+        const rl_vm_block b = rl_vm_query(rl_orbis_vm(), at);
+        if (!b.size || b.addr > at || at - b.addr >= b.size || b.addr > UINT64_MAX - b.size || !b.tag || b.tag == RL_ORBIS_TAG_GUARD || b.tag == RL_ORBIS_TAG_KERNEL)
+            return false;
+        at = b.addr + b.size;
+    }
+    return true;
+}
+
+bool rl_orbis_local_prim_topology(uint32_t topology, uint32_t *output)
+{
+    if (!rl_orbis_local_control("sceAgcCreatePrimState"))
+        return false;
+    switch (topology) {
+    case 3: case 10: case 11: case 18: *output = 1; break;
+    case 12: case 13: case 19: case 20: case 21: *output = 2; break;
+    default: return false;
+    }
+    return true;
 }
 
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm)
@@ -444,6 +493,141 @@ static bool agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
  * libSceAgcDriver/tests/Submit.cpp:370,386,439, not a firmware packet dump.
  * Retire it synchronously; no waits or cross-queue ordering are modeled.
  */
+static uint64_t release_ticks(bool realtime)
+{
+    uint64_t ns = h_sceKernelReadTsc(NULL);
+    return realtime ? ns / 10 : ns + ns / 10;
+}
+
+static uint64_t release_memtime(void *user)
+{
+    (void)user;
+    return release_ticks(false);
+}
+
+static uint64_t release_realtime(void *user)
+{
+    (void)user;
+    return release_ticks(true);
+}
+
+static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker)
+{
+    rl_orbis_pm4_callbacks cb = { .flip = rl_orbis_videoout_command_flip, .wait_buffer = rl_orbis_videoout_wait_buffer,
+                                  .dispatch = agc_dispatch, .draw = agc_draw };
+    cb.acquire_range = rl_orbis_agc_acquire_range;
+    if (rl_orbis_local_control("AgcReleaseClock")) {
+        cb.timestamp = release_memtime;
+        cb.realtime = release_realtime;
+    }
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    if (!p)
+        rl_orbis_stop("orbis-agc", "cannot allocate command processor");
+    p->ordered_memory = true;
+    p->diagnose_draw = agc_diagnose;
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    p->publish = rl_orbis_compute_publish;
+    p->acb = acb;
+    p->worker = worker;
+    if (!acb && rl_orbis_local_control("AgcInitialContext"))
+        rl_orbis_agc_initial_context(p);
+    uint64_t writers[32] = {0};
+    const char *folder = getenv("RELIFT_ORBIS_CALLS");
+    if (!acb && folder && *folder) {
+        p->launch_writers = writers;
+        p->cb.user = (void *)folder;
+    }
+    if (!acb)
+        rl_orbis_wave_submit(p);
+    rl_orbis_pm4_submit(p, addr, count);
+    rl_orbis_pm4_free(p);
+}
+
+static void *queue_loop(void *arg)
+{
+    agc_queue *q = arg;
+    const bool acb = q != &queues[0];
+    pthread_mutex_lock(&g_submit);
+    for (;;) {
+        while (!q->used && !atomic_load(&queue_cancel))
+            pthread_cond_wait(&queue_ready, &g_submit);
+        if (atomic_load(&queue_cancel))
+            break;
+        agc_work item = q->fifo[q->head];
+        q->head = (q->head + 1) % 64;
+        --q->used;
+        pthread_mutex_unlock(&g_submit);
+        if (!acb)
+            pthread_mutex_lock(&g_agc_commands);
+        if (!rl_orbis_queue_cancelled())
+            submit_commands(item.addr, item.count, acb, true);
+        if (!acb)
+            pthread_mutex_unlock(&g_agc_commands);
+        atomic_fetch_sub(&worker_outstanding, 1);
+        pthread_mutex_lock(&g_submit);
+    }
+    q->done = true;
+    pthread_mutex_unlock(&g_submit);
+    return NULL;
+}
+
+static void queue_push(unsigned id, uint64_t addr, uint32_t count)
+{
+    agc_queue *q = &queues[id];
+    const char *error = NULL;
+    if (!g_agc || atomic_load(&queue_cancel))
+        error = "queue closing";
+    else if (q->used == 64)
+        error = "queue full";
+    else if (!q->started && pthread_create(&q->thread, NULL, queue_loop, q))
+        error = "worker creation failed";
+    if (error) {
+        pthread_mutex_unlock(&g_submit);
+        rl_orbis_stop("orbis-agc", "AgcQueueWorkers: %s", error);
+    }
+    q->started = true;
+    q->fifo[(q->head + q->used) % 64] = (agc_work){ addr, count };
+    ++q->used;
+    atomic_fetch_add(&worker_outstanding, 1);
+    pthread_cond_broadcast(&queue_ready);
+    pthread_mutex_unlock(&g_submit);
+}
+
+void rl_orbis_queue_shutdown(void)
+{
+    static pthread_mutex_t closing = PTHREAD_MUTEX_INITIALIZER;
+    if (!atomic_load(&worker_mode))
+        return;
+    pthread_mutex_lock(&closing);
+    atomic_store(&queue_cancel, true);
+    uint64_t start = rl_clock_ns();
+    for (;;) {
+        pthread_mutex_lock(&g_submit);
+        pthread_cond_broadcast(&queue_ready);
+        bool finished = true;
+        for (unsigned i = 0; i < 7; ++i)
+            finished &= !queues[i].started || queues[i].done;
+        pthread_mutex_unlock(&g_submit);
+        if (finished)
+            break;
+        if (rl_clock_ns() - start >= UINT64_C(4000000000))
+            rl_orbis_stop("orbis-agc", "AgcQueueWorkers: teardown timeout");
+        rl_sleep_ns(100000);
+    }
+    for (unsigned i = 0; i < 7; ++i) {
+        if (!queues[i].started)
+            continue;
+        if (pthread_join(queues[i].thread, NULL))
+            rl_orbis_stop("orbis-agc", "AgcQueueWorkers: join failed");
+    }
+    pthread_mutex_lock(&g_submit);
+    memset(queues, 0, sizeof queues);
+    atomic_store(&worker_outstanding, 0);
+    pthread_mutex_unlock(&g_submit);
+    pthread_mutex_unlock(&closing);
+}
+
 uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
 {
     const char *name = "sceAgcDriverSubmitAcb";
@@ -458,16 +642,37 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
         !rl_orbis_read(k->a[1], descriptor, sizeof descriptor))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unreadable ACB descriptor");
     uint32_t words[5];
-    if (rl_ld32(descriptor, 8) != sizeof words / sizeof *words)
+    const bool release = rl_ld32(descriptor, 8) == 8 && rl_orbis_local_control("AgcReleaseClock");
+    if (!release && rl_ld32(descriptor, 8) != sizeof words / sizeof *words)
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB dword count");
     if (rl_ld32(descriptor, 12))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB flags or reserved bytes");
     uint64_t addr = rl_ld64(descriptor, 0);
     pthread_mutex_lock(&g_submit);
-    if (!g_agc || !addr || (addr & 3) || !rl_orbis_agc_read(addr, words, sizeof words))
+    if (!g_agc || !addr || (addr & 3))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
-    if (words[0] != 0xc0033700 || words[1] != 0x00100200)
+    if (release) {
+        uint32_t packet[8];
+        if (!rl_orbis_agc_read(addr, packet, sizeof packet) || packet[0] != 0xc0064900u)
+            rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB release packet");
+    } else if (!rl_orbis_agc_read(addr, words, sizeof words)) {
+        rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB command buffer");
+    }
+    if (!release && (words[0] != 0xc0033700 || words[1] != 0x00100200))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "unsupported ACB packet or control");
+    if (atomic_load(&worker_mode)) {
+        static const unsigned ids[] = { 0x20, 0x30, 0x40, 0x50, 0x57, 0x58 };
+        unsigned i = 0;
+        while (ids[i] != (uint32_t)k->a[0])
+            ++i;
+        queue_push(i + 1, addr, release ? 8 : 5);
+        return 0;
+    }
+    if (release) {
+        submit_commands(addr, 8, true, false);
+        pthread_mutex_unlock(&g_submit);
+        return 0;
+    }
     uint64_t dst = (uint64_t)words[3] << 32 | words[2];
     if (!dst || (dst & 3) || !rl_orbis_agc_write(dst, &words[4], sizeof words[4]))
         rl_orbis_stop_import_args(k->a, "orbis-agc", name, "invalid ACB label destination");
@@ -498,25 +703,19 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     pthread_mutex_lock(&g_submit);
     if (!g_agc)
         rl_orbis_stop("orbis-agc", "submission outside a gfx10 program");
-    rl_orbis_pm4_callbacks cb = { .flip = rl_orbis_videoout_command_flip, .wait_buffer = rl_orbis_videoout_wait_buffer,
-                                  .dispatch = agc_dispatch, .draw = agc_draw };
-    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
-    if (!p)
-        rl_orbis_stop("orbis-agc", "cannot allocate command processor");
-    p->ordered_memory = true;
-    p->diagnose_draw = agc_diagnose;
-    p->read = rl_orbis_agc_read;
-    p->write = rl_orbis_agc_write;
-    p->publish = rl_orbis_compute_publish;
-    uint64_t writers[32] = {0};
-    const char *folder = getenv("RELIFT_ORBIS_CALLS");
-    if (folder && *folder) {
-        p->launch_writers = writers;
-        p->cb.user = (void *)folder;
+    if (atomic_load(&worker_mode)) {
+        if (!record[12]) {
+            queue_push(0, addr, count);
+            return 0;
+        }
+        pthread_mutex_unlock(&g_submit);
+        pthread_mutex_lock(&g_agc_commands);
+        if (!rl_orbis_queue_cancelled())
+            submit_commands(addr, count, false, false);
+        pthread_mutex_unlock(&g_agc_commands);
+        return 0;
     }
-    rl_orbis_wave_submit(p);
-    rl_orbis_pm4_submit(p, addr, count);
-    rl_orbis_pm4_free(p);
+    submit_commands(addr, count, false, false);
     pthread_mutex_unlock(&g_submit);
     return 0;
 }
@@ -525,12 +724,13 @@ uint64_t h_sceAgcSuspendPoint(rl_orbis_call *k)
 {
     const char *name = "sceAgcSuspendPoint";
     static atomic_bool logged;
-    if (!rl_orbis_local_control(name) || !rl_orbis_videoout_flip_active()) {
+    if (!rl_orbis_local_control(name) ||
+        (!rl_orbis_videoout_flip_active() && !(atomic_load(&worker_mode) && !rl_orbis_queue_cancelled() && atomic_load(&worker_outstanding)))) {
         rl_orbis_stop_graphics_query(name, k->a);
         rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified suspension contract");
     }
     if (!atomic_exchange(&logged, true))
-        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; no suspension requested after flip enqueue, no GPU or display wait", name);
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; no suspension requested while a submission or flip is pending", name);
     return 0;
 }
 
@@ -2157,22 +2357,28 @@ static int run_program(void *arg)
     pthread_mutex_lock(&companion_lock);
     companion_inventory = run;
     pthread_mutex_unlock(&companion_lock);
+    atomic_store(&queue_cancel, false);
+    atomic_store(&worker_mode, p->gfx10 && rl_orbis_local_control("AgcQueueWorkers"));
     if (p->gfx10)
         rl_orbis_wave_start(p);
     rl_orbis_videoout_title(p->name);
     int r = start(run);
+    rl_orbis_queue_shutdown();
     rl_report_set_local_writer(NULL);
     if (p->missing_data_count) {
         __atomic_store_n(&g_data_faults, NULL, __ATOMIC_SEQ_CST);
         while (__atomic_load_n(&g_data_fault_readers, __ATOMIC_SEQ_CST))
             rl_host_yield();
     }
+    pthread_mutex_lock(&g_agc_commands);
     rl_orbis_videoout_reset();
     pthread_mutex_lock(&g_submit);
     rl_orbis_wave_end();
     g_gnm = NULL;
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
+    pthread_mutex_unlock(&g_agc_commands);
+    atomic_store(&worker_mode, false);
     rl_orbis_pad_reset();
     if (p->gfx10) {
         rl_orbis_defaults_reset();

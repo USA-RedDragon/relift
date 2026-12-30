@@ -27,8 +27,40 @@ enum { DEFAULTS_COUNT = sizeof default_tables / sizeof *default_tables };
 static uint64_t defaults_base[DEFAULTS_COUNT];
 static pthread_mutex_t defaults_lock = PTHREAD_MUTEX_INITIALIZER;
 
+static pthread_mutex_t sh_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct fetch_record { uint64_t header, sh, code; } fetch_records[4096];
+static unsigned fetch_count;
+static struct geometry_entry {
+    uint64_t front, back, result, source;
+    unsigned char original[96], fused[96], scratch[80];
+} geometry_entries[4096];
+static unsigned geometry_count;
+
+bool rl_orbis_local_fetch(uint64_t addr)
+{
+    if (!rl_orbis_local_control("AgcFetchShader"))
+        return false;
+    pthread_mutex_lock(&sh_lock);
+    bool found = !addr && fetch_count;
+    for (unsigned i = 0; i < fetch_count && !found; ++i) {
+        const struct fetch_record *f = &fetch_records[i];
+        found = addr == f->header || addr == f->code || addr - f->sh < 80;
+    }
+    pthread_mutex_unlock(&sh_lock);
+    return found;
+}
+
+static void reject_fetch(uint64_t addr, const char *name)
+{
+    if (addr && rl_orbis_local_fetch(addr))
+        rl_orbis_stop("orbis-agc", "%s: unsupported type 8 fetch shader", name);
+}
+
 void rl_orbis_defaults_reset(void)
 {
+    pthread_mutex_lock(&sh_lock);
+    fetch_count = geometry_count = 0;
+    pthread_mutex_unlock(&sh_lock);
     pthread_mutex_lock(&defaults_lock);
     for (unsigned i = 0; i < DEFAULTS_COUNT; ++i) {
         uint64_t base = __atomic_exchange_n(&defaults_base[i], 0, __ATOMIC_ACQ_REL);
@@ -115,6 +147,28 @@ static uint64_t build_defaults(unsigned index)
     return base;
 }
 
+void rl_orbis_agc_initial_context(rl_orbis_pm4 *p)
+{
+    if (!rl_orbis_local_control("AgcInitialContext"))
+        return;
+    const defaults_table *table = &default_tables[0];
+    const uint32_t *src = table->words;
+    size_t left = table->length;
+    while (left >= 3 && !(src[1] & 3)) {
+        const unsigned count = src[0] == 0x7690af6fu ? 128 : (src[1] >> 18) * ((src[1] >> 10) & 255);
+        if (count > (left - 3) / 2)
+            rl_orbis_stop("orbis-agc", "AgcInitialContext: truncated public context defaults");
+        src += 3;
+        left -= 3 + 2 * count;
+        for (unsigned i = 0; i < count; ++i, src += 2) {
+            if (src[0] >= p->profile->ranges[RL_PM4_CONTEXT].count)
+                rl_orbis_stop("orbis-agc", "AgcInitialContext: invalid public context offset");
+            p->regs[RL_PM4_CONTEXT][src[0]] = src[1];
+        }
+    }
+}
+
+
 static uint64_t get_defaults(rl_orbis_call *k, unsigned internal, const char *name)
 {
     unsigned index;
@@ -164,6 +218,45 @@ static bool interpolant_header(uint64_t base, unsigned stage, agc_shader_header 
     return base && !(base & 7) && rl_orbis_guest_accessible(base, sizeof *h, RL_VM_R) &&
            rl_orbis_read(base, h, sizeof *h) && h->magic == 0x34333231 && h->version == 24 && h->stage == stage &&
            h->size >= sizeof *h && h->size <= UINT64_MAX - base && rl_orbis_guest_accessible(base, h->size, RL_VM_R);
+}
+
+static bool prim_overlap(uint64_t a, uint64_t an, uint64_t b, uint64_t bn);
+
+static const char *shader_owner(uint64_t base, const agc_shader_header *h, uint64_t *owner, agc_shader_header *original)
+{
+    struct geometry_entry record = { 0 };
+    *owner = base;
+    *original = *h;
+    if (!rl_orbis_local_control("AgcGeometryFusion"))
+        return NULL;
+    pthread_mutex_lock(&sh_lock);
+    for (unsigned i = 0; i < geometry_count; ++i)
+        if (geometry_entries[i].result == base) {
+            record = geometry_entries[i];
+            break;
+        }
+    pthread_mutex_unlock(&sh_lock);
+    if (!record.source)
+        return NULL;
+    agc_shader_header expected;
+    memcpy(&expected, record.fused, sizeof expected);
+    if (h->sh != expected.sh)
+        return "fused SH pointer changed";
+    if (memcmp(h, record.fused, sizeof *h))
+        return "fused header changed";
+    if (!interpolant_header(record.source, 6, original))
+        return "back header unreadable or invalid";
+    if (original->specials != h->specials)
+        return "back specials pointer changed";
+    if (memcmp(original, record.original, sizeof *original))
+        return "back header changed";
+    unsigned char scratch[80];
+    if (!rl_orbis_guest_accessible(h->sh, sizeof scratch, RL_VM_R) || !rl_orbis_read(h->sh, scratch, sizeof scratch))
+        return "SH scratch unreadable";
+    if (memcmp(scratch, record.scratch, sizeof scratch))
+        return "SH scratch contents changed";
+    *owner = record.source;
+    return NULL;
 }
 
 static bool interpolant_table(uint64_t base, uint32_t size, uint64_t addr, size_t bytes, uint32_t *dst)
@@ -223,15 +316,26 @@ uint64_t h_sceAgcCreateInterpolantMapping_10000(rl_orbis_call *k)
     const uint64_t *a = k->a;
     if (RL_HOST_BE || !rl_orbis_local_control(name))
         rl_orbis_stop_interpolants(a, name);
+    reject_fetch(a[1], name);
+    reject_fetch(a[2], name);
     agc_shader_header vs, ps = { 0 };
     uint32_t outputs[32], inputs[32], cx[2 * UINT8_MAX];
-    if (!interpolant_header(a[1], 2, &vs))
+    if (!a[1] || (a[1] & 7) || !rl_orbis_guest_accessible(a[1], sizeof vs, RL_VM_R) ||
+        !rl_orbis_read(a[1], &vs, sizeof vs) || vs.magic != 0x34333231 || vs.version != 24 || vs.stage != 2 ||
+        vs.size < sizeof vs || vs.size > UINT64_MAX - a[1])
         rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex header");
     if (a[2] && !interpolant_header(a[2], 1, &ps))
         rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel header");
-    if (vs.output_count > 32 || ps.input_count > 32)
+    uint64_t owner;
+    agc_shader_header original;
+    const char *failure = shader_owner(a[1], &vs, &owner, &original);
+    if (failure)
+        rl_orbis_stop_import_args(a, "orbis-agc", name, failure);
+    if (owner == a[1] && !rl_orbis_guest_accessible(owner, original.size, RL_VM_R))
+        rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex header");
+    if (original.output_count > 32 || ps.input_count > 32)
         rl_orbis_stop_import_args(a, "orbis-import-abi", name, "semantic count exceeds 32");
-    if (!interpolant_table(a[1], vs.size, vs.outputs, 4 * vs.output_count, outputs))
+    if (!interpolant_table(owner, original.size, original.outputs, 4 * original.output_count, outputs))
         rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified vertex output table");
     if (!interpolant_table(a[2], ps.size, ps.inputs, 4 * ps.input_count, inputs))
         rl_orbis_stop_import_args(a, "orbis-import-abi", name, "unverified pixel input table");
@@ -251,21 +355,23 @@ uint64_t h_sceAgcCreateInterpolantMapping_10000(rl_orbis_call *k)
     const size_t span = sizeof pairs;
     if (!a[0] || (a[0] & 3) || a[0] > UINT64_MAX - span || !rl_orbis_guest_accessible(a[0], span, RL_VM_W))
         rl_orbis_stop_import_args(a, "orbis-agc", name, "invalid record");
-    const size_t lengths[] = { span, vs.size, ps.size };
+    if (owner != a[1] && (prim_overlap(a[0], span, owner, original.size) || prim_overlap(a[0], span, vs.sh, 80)))
+        rl_orbis_stop_import_args(a, "orbis-agc", name, "record overlaps a fused input");
+    const size_t lengths[] = { span, owner == a[1] ? vs.size : sizeof vs, ps.size };
     for (unsigned i = 1; i < 3; ++i)
         if (a[i] < a[0] + lengths[0] && a[0] < a[i] + lengths[i])
             rl_orbis_stop_import_args(a, "orbis-agc", name, "record overlaps an interpolant input");
     for (unsigned i = 0; i < ps.input_count; ++i) {
         const uint32_t p = inputs[i];
-        unsigned index = vs.output_count;
-        for (unsigned j = 0; j < vs.output_count; ++j) {
+        unsigned index = original.output_count;
+        for (unsigned j = 0; j < original.output_count; ++j) {
             if ((uint8_t)p != (uint8_t)outputs[j])
                 continue;
-            if (index != vs.output_count)
+            if (index != original.output_count)
                 rl_orbis_stop_import_args(a, "orbis-agc", name, "ambiguous vertex output");
             index = j;
         }
-        if (index == vs.output_count)
+        if (index == original.output_count)
             rl_orbis_stop_import_args(a, "orbis-agc", name, "unmatched pixel semantic");
         const uint32_t v = outputs[index];
         const unsigned halves = (p >> 20) & 3;
@@ -348,7 +454,13 @@ uint64_t h_sceAgcCreateShader(rl_orbis_call *k)
         (out < base + h.size && base < out + 8) || (code < base + h.size && base < code + h.length) ||
         (out < code + h.length && code < out + 8))
         rl_orbis_stop("orbis-agc", "sceAgcCreateShader: invalid header or output span");
-    if (h.stage > 2 || h.sh_count < 2 || h.special_size < 20)
+    bool half = (h.stage == 4 || h.stage == 6) && h.special_size == 48 && rl_orbis_local_control("AgcExportHalf");
+    bool es = half && h.stage == 4 && h.sh_count == 5 && !h.cx_count && !h.cx && h.inputs && !h.outputs && !h.output_count;
+    bool gs = half && h.stage == 6 && h.sh_count == 10 && h.cx_count == 10;
+    bool fetch = h.stage == 8 && h.sh_count == 10 && h.special_size == 48 && h.user && h.sh && h.specials &&
+                 !h.cx && !h.cx_count && !h.inputs && !h.input_count && !h.outputs && !h.output_count &&
+                 rl_orbis_local_control("AgcFetchShader");
+    if ((h.stage > 2 && !es && !gs && !fetch) || h.sh_count < 2 || h.special_size < 20)
         rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unsupported stage or incomplete register tables");
     shader_ranges ranges = { .base = base, .size = h.size };
     agc_shader_user user;
@@ -359,17 +471,44 @@ uint64_t h_sceAgcCreateShader(rl_orbis_call *k)
     shader_pointer(&ranges, 48, &h.inputs, 4ull * h.input_count, 4);
     shader_pointer(&ranges, 56, &h.outputs, 4 * h.output_count, 4);
     uint32_t pair[4];
-    if (!rl_orbis_read(h.user, &user, sizeof user) || !rl_orbis_read(h.sh, pair, sizeof pair))
+    uint64_t program_pair = h.sh + (gs ? 6 * 8 : 0);
+    if (!rl_orbis_read(h.user, &user, sizeof user) || !rl_orbis_read(program_pair, pair, sizeof pair))
         rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unreadable shader tables");
     for (unsigned i = 0; i < 5; ++i)
         shader_pointer(&ranges, h.user - base + i * 8, &user.tables[i], 2 * user.counts[i], 2);
     const uint32_t pgm[] = { 0x20c, 8, 0xc8 };
-    if (pair[0] != pgm[h.stage] || pair[2] != pair[0] + 1 || pair[1] || pair[3])
+    if (fetch || es || gs) {
+        static const uint32_t offsets[3][10] = {
+            { 0, 1, 2, 5, 3, 4, 6, 7, 8, 9 },
+            { 0x8a, 0x8b, 0xca, 0x80, 0x80 },
+            { 0xc8, 0xc9, 0x80, 0x80, 0x8a, 0x8b, 0x88, 0x89, 0x80, 0x80 },
+        };
+        uint32_t sh[20];
+        unsigned layout = gs ? 2 : es ? 1 : 0;
+        if (!rl_orbis_read(h.sh, sh, 8 * h.sh_count))
+            rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unreadable local SH table");
+        for (unsigned i = 0; i < h.sh_count; ++i)
+            if (sh[2 * i] != offsets[layout][i])
+                rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unsupported local SH layout");
+        if (gs && (sh[1] || sh[3] || sh[13] || sh[15]))
+            rl_orbis_stop("orbis-agc", "sceAgcCreateShader: nonzero local GS program register");
+        if (es && (!user.tables[0] || !user.tables[1] || !user.tables[2] || !user.tables[3] || !user.tables[4]))
+            rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unsupported local ES user layout");
+    } else if (pair[0] != pgm[h.stage] || pair[2] != pair[0] + 1 || pair[1] || pair[3])
         rl_orbis_stop("orbis-agc", "sceAgcCreateShader: unsupported program register pair");
     h.code = code;
     pair[1] = (uint32_t)(code >> 8);
     pair[3] = (uint32_t)(code >> 40);
-    if (!rl_orbis_write(h.sh, pair, sizeof pair) || !rl_orbis_write(h.user, user.tables, sizeof user.tables) ||
+    if (fetch) {
+        pthread_mutex_lock(&sh_lock);
+        if (fetch_count == sizeof fetch_records / sizeof fetch_records[0]) {
+            pthread_mutex_unlock(&sh_lock);
+            rl_orbis_stop("orbis-agc", "sceAgcCreateShader: type 8 record limit");
+        }
+        fetch_records[fetch_count++] = (struct fetch_record){ base, h.sh, code };
+        pthread_mutex_unlock(&sh_lock);
+    }
+    if ((!es && !fetch && !rl_orbis_write(program_pair, pair, sizeof pair)) || !rl_orbis_write(h.user, user.tables, sizeof user.tables) ||
         !rl_orbis_write(base + 8, (const uint8_t *)&h + 8, 56) || !rl_orbis_write(out, &base, 8))
         rl_orbis_stop("orbis-agc", "sceAgcCreateShader: publication failed");
     return 0;
@@ -413,17 +552,134 @@ static bool fusion_code(uint64_t code, size_t bytes)
            rl_orbis_read(code, data, bytes) && !memcmp(data, zero, bytes);
 }
 
+static bool prim_tables(uint64_t shader, const agc_shader_header *h);
+
+static unsigned larger(unsigned x, unsigned y)
+{
+    return x > y ? x : y;
+}
+
+static void geometry_resources(uint32_t *front, uint32_t *back)
+{
+    uint32_t f1 = front[1], f2 = front[3], b1 = back[9], b2 = back[11];
+    unsigned vgprs = larger(f1 & 63, b1 & 63);
+    unsigned a = 4 * ((f1 & 63) + 1) + 8 * (f2 >> 28);
+    unsigned b = 4 * ((b1 & 63) + 1) + 8 * (b2 >> 28);
+    unsigned delta = a > b ? a - b : b - a;
+    unsigned shared = larger(a, b) > 4 * (vgprs + 1) ? (delta + 7) / 64 : 0;
+    back[9] = (b1 & ~0x6000003fu) | vgprs | larger(f1 & 0x60000000u, b1 & 0x60000000u);
+    back[11] = (b2 & ~0xf807003eu) | (f2 & 0x0804003eu) | (shared << 28) | larger(f2 & 0x30000, b2 & 0x30000);
+}
+
+static bool publish_geometry(const uint64_t *p, const agc_shader_header h[2], uint32_t sh[2][20])
+{
+    const uint64_t spans[] = { p[0], p[3], p[1], p[2], h[0].code, h[1].code };
+    const size_t lengths[] = { sizeof *h, 8u * h[1].sh_count, h[0].size, h[1].size, h[0].length, h[1].length };
+    if (!rl_orbis_local_control("AgcGeometryFusion") || !p[3] || (p[3] & 3) ||
+        !rl_orbis_guest_accessible(p[0], lengths[0], RL_VM_W) || !rl_orbis_guest_accessible(p[3], lengths[1], RL_VM_W))
+        return false;
+    for (unsigned i = 1; i < 6; ++i)
+        for (unsigned j = 0; j < i; ++j)
+            if (prim_overlap(spans[i], lengths[i], spans[j], lengths[j]))
+                return false;
+    agc_shader_header result = h[1];
+    result.stage = 2;
+    result.user = 0;
+    result.sh = p[3];
+    sh[1][1] = (uint32_t)(h[0].code >> 8);
+    sh[1][3] = (uint32_t)(h[0].code >> 40);
+    sh[1][5] = sh[0][7];
+    sh[1][7] = sh[0][9];
+    geometry_resources(sh[0], sh[1]);
+    pthread_mutex_lock(&sh_lock);
+    unsigned slot = 0;
+    while (slot < geometry_count && (geometry_entries[slot].result != p[0] || geometry_entries[slot].front != h[0].code ||
+                                     geometry_entries[slot].back != h[1].code))
+        ++slot;
+    bool room = slot < sizeof geometry_entries / sizeof geometry_entries[0];
+    if (room) {
+        room = rl_orbis_write(p[3], sh[1], 80) && rl_orbis_write(p[0], &result, sizeof result);
+        if (room) {
+            if (slot == geometry_count)
+                ++geometry_count;
+            for (unsigned i = 0; i < geometry_count; ++i)
+                if (geometry_entries[i].result == p[0])
+                    geometry_entries[i].result = 0;
+            struct geometry_entry *entry = &geometry_entries[slot];
+            entry->front = h[0].code;
+            entry->back = h[1].code;
+            entry->result = p[0];
+            entry->source = p[2];
+            memcpy(entry->original, &h[1], sizeof h[1]);
+            memcpy(entry->fused, &result, sizeof result);
+            memcpy(entry->scratch, sh[1], sizeof entry->scratch);
+        }
+    }
+    pthread_mutex_unlock(&sh_lock);
+    return room;
+}
+
+static uint64_t geometry_call(const uint64_t *p, const agc_shader_header h[2], const char *name, bool size)
+{
+    static const uint32_t layout[2][10] = {
+        { 0x8a, 0x8b, 0xca, 0x80, 0x80 },
+        { 0xc8, 0xc9, 0x80, 0x80, 0x8a, 0x8b, 0x88, 0x89, 0x80, 0x80 },
+    };
+    uint32_t sh[2][20], special[2][4];
+    bool exact = true;
+    for (unsigned i = 0; i < 2; ++i) {
+        const agc_shader_header *v = h + i;
+        uint64_t base = p[i + 1];
+        if (v->magic != 0x34333231 || v->version != 24 || v->size < sizeof *v || v->size > UINT64_MAX - base ||
+            !v->code || (v->code & UINT64_C(0xffff0000000000ff)) || !v->length || (v->length & 3) ||
+            v->special_size != 48 || !v->sh_count || v->sh_count > 10 || !rl_orbis_guest_accessible(base, v->size, RL_VM_R) ||
+            !rl_orbis_guest_accessible(v->code, v->length, RL_VM_R) || !prim_tables(base, v) ||
+            !rl_orbis_read(v->specials, special[i], sizeof special[i]) || !rl_orbis_read(v->sh, sh[i], 8 * v->sh_count))
+            goto unsupported;
+        exact = exact && v->sh_count == (i ? 10 : 5) && v->cx_count == (i ? 10 : 0);
+        for (unsigned j = 0; j < v->sh_count; ++j) {
+            uint32_t reg = sh[i][2 * j];
+            if (reg >= 0x400)
+                goto unsupported;
+            exact = exact && reg == layout[i][j];
+        }
+    }
+    bool wave_equal = !((special[0][3] ^ special[1][3]) & (1u << 22));
+    if (!exact || sh[1][1] || sh[1][3] || sh[1][13] != (uint32_t)(h[1].code >> 8) ||
+        sh[1][15] != h[1].code >> 40 || !p[0] || (p[0] & 7) || !rl_orbis_guest_accessible(p[0], 16, RL_VM_W))
+        goto unsupported;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (prim_overlap(p[0], 16, p[i + 1], h[i].size) || prim_overlap(p[0], 16, h[i].code, h[i].length) ||
+            prim_overlap(p[i + 1], h[i].size, h[0].code, h[0].length) || prim_overlap(p[i + 1], h[i].size, h[1].code, h[1].length))
+            goto unsupported;
+    }
+    if (!size) {
+        if (wave_equal && publish_geometry(p, h, sh))
+            return 0;
+        goto unsupported;
+    }
+    const uint64_t result[] = { 8u * h[1].sh_count, 4 };
+    if (!prim_overlap(p[1], h[0].size, p[2], h[1].size) && rl_orbis_write(p[0], result, sizeof result))
+        return 0;
+unsupported:
+    rl_orbis_stop("orbis-agc", "%s: unsupported local geometry fusion layout", name);
+}
+
 /** @brief report-20261014-004800:17690-17764 and report-20261013-184500:26137-26252.
  * Size has two captured modes; actual fused bytes were only captured for 4.
  * The low program register tracks the first code address in units of 256. */
 static uint64_t fusion_call(rl_orbis_call *k, const char *name, bool size)
 {
     const uint64_t *p = k->a;
+    reject_fetch(p[1], name);
+    reject_fetch(p[2], name);
     agc_shader_header h[2] = { 0 };
     unsigned headers = 0;
     for (unsigned i = 0; i < 2; ++i)
         if (p[i + 1] && !(p[i + 1] & 7) && rl_orbis_read(p[i + 1], &h[i], sizeof h[i]))
             ++headers;
+    if (headers == 2 && h[0].stage == 4 && h[1].stage == 6 && rl_orbis_local_control("AgcExportHalf"))
+        return geometry_call(p, h, name, size);
     bool reverse = h[0].stage == 7;
     uint64_t a = p[1 + reverse], b = p[2 - reverse];
     agc_shader_header x = { .magic = 0x34333231, .version = 24, .user = a + 0xd0, .code = h[reverse].code,
@@ -520,6 +776,8 @@ static bool prim_tables(uint64_t shader, const agc_shader_header *h)
 uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
 {
     const uint64_t cx = k->a[0], uc = k->a[1], shader = k->a[3];
+    reject_fetch(shader, "sceAgcCreatePrimState");
+    reject_fetch(k->a[2], "sceAgcCreatePrimState");
     const uint32_t topology = (uint32_t)k->a[4];
     uint32_t output;
     switch (k->a[2] ? UINT32_MAX : topology) {
@@ -529,6 +787,8 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
     case 7: output = 3; break;
     case 17: output = 4; break;
     default: {
+        if (!k->a[2] && rl_orbis_local_prim_topology(topology, &output))
+            break;
         agc_shader_header info;
         unsigned stage = 256;
         if (shader && !(shader & 7) && rl_orbis_guest_accessible(shader, sizeof info, RL_VM_R) &&
@@ -546,10 +806,16 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
         !rl_orbis_read(shader, &h, sizeof h) || h.magic != 0x34333231 || h.version != 24 || h.stage != 2 ||
         h.size < sizeof h || h.size > UINT64_MAX - shader || !h.code || !h.length || (h.length & 3) ||
         (h.code & UINT64_C(0xffff0000000000ff)) || h.sh_count < 2 || h.special_size < sizeof specials ||
-        prim_overlap(shader, h.size, h.code, h.length) || !rl_orbis_guest_accessible(shader, h.size, RL_VM_R) ||
-        !rl_orbis_guest_accessible(h.code, h.length, RL_VM_R) || !prim_tables(shader, &h) ||
-        !rl_orbis_read(h.specials, specials, sizeof specials))
+        !rl_orbis_guest_accessible(h.code, h.length, RL_VM_R))
         rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: invalid shader tables");
+
+    uint64_t owner;
+    agc_shader_header original;
+    const char *failure = shader_owner(shader, &h, &owner, &original);
+    const uint64_t extent = owner == shader ? h.size : sizeof h;
+    if (failure || !rl_orbis_guest_accessible(shader, extent, RL_VM_R) || prim_overlap(shader, extent, h.code, h.length) ||
+        !prim_tables(owner, &original) || !rl_orbis_read(h.specials, specials, sizeof specials))
+        rl_orbis_stop("orbis-agc", "sceAgcCreatePrimState: invalid shader tables: %s", failure ? failure : "table or span");
 
     const bool measured = h.size == 304 && !h.cx_count && !h.input_count && !h.output_count && h.sh_count == 10 &&
                           h.sh == shader + 144 && h.user == shader + 224 && h.special_size == sizeof specials &&
@@ -562,7 +828,9 @@ uint64_t h_sceAgcCreatePrimState(rl_orbis_call *k)
     const uint32_t uc_pairs[] = { specials[0], specials[1], specials[10], specials[11], 0x242, topology };
     if (!cx || !uc || ((cx | uc) & 3) || !rl_orbis_guest_accessible(cx, sizeof cx_pairs, RL_VM_W) ||
         !rl_orbis_guest_accessible(uc, sizeof uc_pairs, RL_VM_W) || prim_overlap(cx, sizeof cx_pairs, uc, sizeof uc_pairs) ||
-        prim_overlap(cx, sizeof cx_pairs, shader, h.size) || prim_overlap(uc, sizeof uc_pairs, shader, h.size) ||
+        prim_overlap(cx, sizeof cx_pairs, shader, extent) || prim_overlap(uc, sizeof uc_pairs, shader, extent) ||
+        (owner != shader && (prim_overlap(cx, sizeof cx_pairs, owner, original.size) || prim_overlap(uc, sizeof uc_pairs, owner, original.size) ||
+                             prim_overlap(cx, sizeof cx_pairs, h.sh, 80) || prim_overlap(uc, sizeof uc_pairs, h.sh, 80))) ||
         prim_overlap(cx, sizeof cx_pairs, h.code, h.length) || prim_overlap(uc, sizeof uc_pairs, h.code, h.length))
         rl_orbis_stop_import_args(k->a, "orbis-agc", "sceAgcCreatePrimState", "invalid or overlapping output spans");
     if (!rl_orbis_write(cx, cx_pairs, sizeof cx_pairs) || !rl_orbis_write(uc, uc_pairs, sizeof uc_pairs))

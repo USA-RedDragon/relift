@@ -15728,6 +15728,63 @@ static void agc_header(uint32_t h[76], unsigned stage)
     h[72] = 0x56478539;
 }
 
+#ifndef _WIN32
+static int geometry_tables(void *arg)
+{
+    unsigned bad = *(unsigned *)arg;
+    g_c = boot(NULL);
+    if (!g_c || setenv("RELIFT_ORBIS_ASSUME", "AgcExportHalf,AgcGeometryFusion", 1))
+        return 81;
+    const uint64_t front = DATA + 0x1000, back = DATA + 0x1200, scratch = DATA + 0x1400;
+    const uint32_t es[] = { 0x8a, 3, 0x8b, 0, 0xca, 0, 0x80, 17, 0x80, 23 };
+    const uint32_t gs[] = { 0xc8, 0, 0xc9, 0, 0x80, 0, 0x80, 0, 0x8a, 1, 0x8b, 0, 0x88, 0, 0x89, 0, 0x80, 0, 0x80, 0 };
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t base = i ? back : front;
+        uint64_t h[48] = {
+            0x1834333231, 304 - 8, 0, i ? 224 - 24 : 0, 144 - 32, 96 - 40, i ? 0 : 360 - 48, 0,
+            (UINT64_C(4) << 32) | sizeof h, 0, !i, i ? 0x0a0a060030 : 0x0500040030,
+            [38] = 364 - 304, 366 - 312, 368 - 320, 370 - 328, 372 - 336,
+            [43] = 0x0001000100000000, 0x0000000100010001,
+        };
+        memcpy(h + 18, i ? gs : es, i ? sizeof gs : sizeof es);
+        if (!rl_orbis_write(base, h, sizeof h) || H3("sceAgcCreateShader", OUTPUT, base, SHADER + i * 0x200))
+            return 82;
+        if ((bad & (1u << i)) && !rl_orbis_write(base + 304, &(uint64_t){ base + 144 }, 8))
+            return 83;
+    }
+    if (H6("sceAgcGetFusedShaderSize_0080", OUTPUT, front, back, scratch, 4, 0) ||
+        rl_orbis_ld64(OUTPUT) != 80 || rl_orbis_ld64(OUTPUT + 8) != 4)
+        return 84;
+    uint64_t expected[12], actual[12];
+    if (!rl_orbis_read(back, expected, sizeof expected))
+        return 85;
+    expected[1] = 0;
+    expected[4] = scratch;
+    expected[11] = 0x0a0a020030;
+    uint32_t words[20];
+    const uint32_t want[] = { 0xc8, SHADER >> 8, 0xc9, 0, 0x80, 17, 0x80, 23, 0x8a, 3, 0x8b, 0,
+                              0x88, (SHADER + 0x200) >> 8, 0x89, 0, 0x80, 0, 0x80, 0 };
+    if (H6("sceAgcFuseShaderHalves_0200", OUTPUT, front, back, scratch, 4, 0) ||
+        !rl_orbis_read(OUTPUT, actual, sizeof actual) || memcmp(actual, expected, sizeof actual) ||
+        !rl_orbis_read(scratch, words, sizeof words) || memcmp(words, want, sizeof words))
+        return 86;
+    return 0;
+}
+
+TEST(orbis_ps5_geometry_fusion_checks_both_relocated_tables)
+{
+    for (unsigned bad = 0; bad < 4; ++bad) {
+        char out[4096];
+        int rc = in_child(geometry_tables, &bad, out, sizeof out);
+        if (rc != (bad ? 70 : 0))
+            fprintf(stderr, "geometry tables %u: %s\n", bad, out);
+        CHECK_EQ(rc, bad ? 70 : 0);
+        if (bad)
+            CHECK(strstr(out, "sceAgcGetFusedShaderSize_0080: unsupported local geometry fusion layout"));
+    }
+}
+#endif
+
 static void agc_graphics_prim_shader(void)
 {
     uint32_t h[96] = { 0 };

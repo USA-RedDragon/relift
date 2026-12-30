@@ -36,9 +36,22 @@ enum {
     DATA_32 = 1,
     DATA_64 = 2,
     DATA_TIMESTAMP = 3,
+    DATA_REALTIME = 4,
     DST_MEM = 0,
     DST_TC_L2 = 1,
 };
+
+unsigned rl_orbis_gfx10_release_index(unsigned event, unsigned gcr, unsigned sel)
+{
+    switch (event) {
+    case 4: case 0x14: case 0x28: case 0x29: case 0x2b: case 0x2d:
+        return 5;
+    case 0x2f: case 0x30:
+        return !gcr && (sel == DATA_32 || sel == DATA_64) ? 6 : 0;
+    default:
+        return 0;
+    }
+}
 
 static bool dma_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
@@ -56,11 +69,59 @@ static bool dma_data(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
     return true;
 }
 
+static bool local_release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const uint32_t *w = k->body;
+    unsigned dst = (w[1] >> 16) & 3, intr = (w[1] >> 24) & 7, sel = w[1] >> 29;
+    unsigned event = w[0] & 63, gcr = (w[0] >> 12) & 0xfff, index = (w[0] >> 8) & 15;
+    unsigned expected = rl_orbis_gfx10_release_index(event, gcr, sel);
+    uint64_t addr = ((uint64_t)w[3] << 32) | w[2];
+    uint64_t value = ((uint64_t)w[5] << 32) | w[4];
+    const char *why = rl_orbis_gcr_error(gcr, true, true);
+    if (why)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM GCR=0x%x range=full %s", gcr, why);
+    if ((k->header & 255) || (w[0] & ~0x06fff73fu) || !expected || index != expected ||
+        (w[1] & ~0xe7030000u) || w[6] || dst > DST_TC_L2 || addr >> 48)
+        return rl_orbis_pm4_fail(p, k, "unsupported RELEASE_MEM event=%#x index=%u gcr=%#x dst=%u sel=%u intr=%u",
+                                 event, index, gcr, dst, sel, intr);
+    if (intr > 3 || (intr == 1 && sel) || (intr >= 2 && !sel))
+        return rl_orbis_pm4_fail(p, k, "unsupported RELEASE_MEM interrupt select %u", intr);
+    bool interrupt = intr == 1 || intr == 2;
+    if (interrupt && !p->cb.interrupt)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM interrupt select %u with no interrupt callback", intr);
+    bool timed = sel == DATA_TIMESTAMP || sel == DATA_REALTIME;
+    uint64_t (*clock_fn)(void *) = sel == DATA_REALTIME ? p->cb.realtime : p->cb.timestamp;
+    if (timed && !clock_fn)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM timestamp with no clock (data select %u)", sel);
+    size_t n = sel == DATA_32 ? 4 : sel == DATA_64 || timed ? 8 : 0;
+    if (sel != DATA_DISCARD && !n)
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with data select %u", sel);
+    if (n && (!addr || addr % n))
+        return rl_orbis_pm4_fail(p, k, "invalid RELEASE_MEM label address or alignment for %zu-byte write", n);
+    if (gcr && (!p->cb.acquire_range || !p->cb.acquire_range(0, 0)))
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM GCR=0x%x range=full synchronization failed", gcr);
+    if (timed)
+        value = clock_fn(p->cb.user);
+    if (n && !rl_orbis_pm4_release_label(p, addr, &value, n))
+        return rl_orbis_pm4_fail(p, k, "RELEASE_MEM label not mapped for %zu-byte write", n);
+    if (interrupt && !p->cb.interrupt(p->cb.user, p, addr, value))
+        return rl_orbis_pm4_fail(p, k, "the RELEASE_MEM interrupt failed");
+    return true;
+}
+
 static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (k->count != RELEASE_MEM_BODY)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with %" PRIu32 " dwords, want %u", k->count, RELEASE_MEM_BODY);
     uint32_t cntl = k->body[1];
+    if (!p->mec_end) {
+        const uint32_t *w = k->body;
+        bool measured = k->header == 0xc0064900u && (w[0] == 0x500 || w[0] == 0x501 || w[0] == 0x52b) &&
+                        !(cntl | w[2] | w[3] | w[4] | w[5] | w[6]);
+        bool clock = (cntl >> 29) == DATA_REALTIME;
+        if (!measured && (clock ? rl_orbis_local_control("AgcReleaseClock") : rl_orbis_local_control("sceAgcCbReleaseMem")))
+            return local_release_mem(p, k);
+    }
     unsigned dst = (cntl >> 16) & 3, intr = (cntl >> 24) & 7, sel = cntl >> 29;
     uint64_t addr = ((uint64_t)k->body[3] << 32) | k->body[2];
     uint64_t value = ((uint64_t)k->body[5] << 32) | k->body[4];
@@ -76,7 +137,7 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM with data select %u", sel);
     if (n && addr % n)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not %zu-byte aligned", n, addr, n);
-    if (n && !p->write(addr, &value, n))
+    if (n && !(p->worker ? rl_orbis_pm4_release_label(p, addr, &value, n) : p->write(addr, &value, n)))
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not mapped", n, addr);
     if (intr) {
         if (!p->cb.interrupt)
@@ -91,6 +152,38 @@ static bool acquire_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     if (k->count != ACQUIRE_MEM_BODY)
         return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM with %" PRIu32 " dwords, want %u", k->count, ACQUIRE_MEM_BODY);
+    if (p->mec_end)
+        return true;
+    const uint32_t *w = k->body;
+    const uint64_t limit = UINT64_C(1) << 48;
+    const uint64_t len = ((uint64_t)w[2] << 40) | ((uint64_t)w[1] << 8);
+    const uint64_t addr = ((uint64_t)w[4] << 40) | ((uint64_t)w[3] << 8);
+    const bool zero = !(w[0] | w[1] | w[2] | w[3] | w[4] | w[5]) && !(w[6] & ~0x1000u);
+    const bool measured_full = !(w[1] | w[2] | w[3] | w[4]) &&
+        ((w[0] == 0x80000000u && (w[6] == 0x203a0 || w[6] == 0x20380 || w[6] == 0x2c280)) ||
+         (!w[0] && w[6] == 0x2c380));
+    const bool measured_range = w[2] <= UINT8_MAX && w[4] <= UINT8_MAX && addr && len && len <= limit - addr &&
+        ((!w[6] && (w[0] == 0x82000000u || (w[0] == 0x84000000u && addr == 256 && len == limit - 512))) ||
+         (w[0] == 0x80000000u && w[6] == 0x9000) || (!w[0] && w[6] == 0x2d388));
+    if (k->header == 0xc0065800u && (zero || (w[5] == 25 && (measured_full || measured_range))))
+        return true;
+    if (!rl_orbis_local_control("sceAgcDcbAcquireMem") &&
+        (w[0] || !rl_orbis_local_control("sceAgcAcbAcquireMem")))
+        return true;
+    const uint64_t all = limit - 256;
+    const bool full = (!addr && (!len || len == all)) || ((w[0] & 0x04004000u) && addr == 256 && len == all - 256);
+    const char *why = rl_orbis_gcr_error(w[6], false, full);
+    if ((k->header & 255) || (w[0] & ~0x86007fc0u))
+        why = "unsupported engine or CB/DB control";
+    else if (w[5] > UINT16_MAX)
+        why = "reserved poll interval bits";
+    else if (w[2] > UINT8_MAX || w[4] > UINT8_MAX || len > limit - addr || (!full && !len))
+        why = "invalid range";
+    if (why)
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM GCR=0x%x range=%s %s", w[6], full ? "full" : "finite", why);
+    if ((w[6] || (w[0] & 0x06007fc0u)) &&
+        (!p->cb.acquire_range || !p->cb.acquire_range(full ? 0 : addr, full ? 0 : len)))
+        return rl_orbis_pm4_fail(p, k, "ACQUIRE_MEM GCR=0x%x range=%s synchronization failed", w[6], full ? "full" : "finite");
     return true;
 }
 
@@ -188,6 +281,34 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     return true;
 }
 
+unsigned rl_orbis_gfx10_event_index(uint64_t type)
+{
+    switch (type) {
+    case 0x15: case 0x38: case 0x39: return 1;
+    case 0x1e: return 2;
+    case 1: case 2: case 3: case 0x20: return 3;
+    case 0x7: case 0xf: case 0x10: return 4;
+    default: return 0;
+    }
+}
+
+/** @brief Synchronous draws have already committed CB/DB data. There
+ * are no metadata caches, pending batches, trace streams or counters.
+ * Never satisfy a sample, timestamp or release with this ordering point. */
+bool rl_orbis_gfx10_simple_event(uint64_t type)
+{
+    switch (type) {
+    case 0x06: case 0x07: case 0x08: case 0x0a: case 0x0d: case 0x0e: case 0x0f:
+    case 0x10: case 0x11: case 0x12: case 0x13: case 0x16: case 0x17: case 0x18:
+    case 0x19: case 0x1a: case 0x1b: case 0x1c: case 0x1d: case 0x1f: case 0x21:
+    case 0x24: case 0x2a: case 0x2c: case 0x2e: case 0x31: case 0x32: case 0x33:
+    case 0x34: case 0x35: case 0x36: case 0x37: case 0x3a: case 0x3c: case 0x3d: case 0x3e:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /** @brief Mesa gfx103.json, ac_cmdbuf.h and ac_barrier.c: VGT_FLUSH
  * and DB/CB metadata flushes use index 0, CS/VS/PS_PARTIAL_FLUSH use 4.
  * BREAK_BATCH (Mesa radv_cmd_buffer.c) also uses index 0. Neither batches
@@ -200,8 +321,41 @@ static bool event_write(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         (word == 0xE || word == 0x24 || word == 0x2C || word == 0x2E ||
          word == 0x407 || word == 0x40F || word == 0x410))
         return true;
+    const uint32_t type = word & 63;
+    if (k->count == 1 && !(k->header & 255) && rl_orbis_gfx10_simple_event(type) &&
+        word == (type | (rl_orbis_gfx10_event_index(type) << 8)) &&
+        (rl_orbis_local_control("sceAgcDcbEventWrite") || rl_orbis_local_control("sceAgcAcbEventWrite")))
+        return true;
     return rl_orbis_pm4_fail(p, k, "unsupported EVENT_WRITE type=%u index=%u length=%u control=%#x payload=%#x",
                              word & 63, (word >> 8) & 15, k->count, k->header & 0xFF, word & ~0xF3Fu);
+}
+
+static bool indirect_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    const bool indexed = k->opcode == 0x25;
+    const char *name = indexed ? "sceAgcDcbDrawIndexIndirect" : "sceAgcDcbDrawIndirect";
+    if (!rl_orbis_local_control(name))
+        return rl_orbis_pm4_fail(p, k, "opcode %#" PRIx32 " in profile %s", k->opcode, p->profile->name);
+    uint32_t args[5];
+    size_t bytes = indexed ? sizeof args : 4 * sizeof *args;
+    uint64_t base = p->base[1];
+    if (k->count != 4 || (k->header & 255) || (k->body[0] & 3) || k->body[1] != 0x280 ||
+        k->body[2] != 0x280 || k->body[3] != (indexed ? 0u : 2u))
+        return rl_orbis_pm4_fail(p, k, "unsupported indirect draw control or register patch");
+    if (!base || (base & 3) || base > (UINT64_C(1) << 48) - k->body[0] - bytes || !p->read(base + k->body[0], args, bytes))
+        return rl_orbis_pm4_fail(p, k, "indirect draw missing SET_BASE or unreadable arguments");
+    if (args[indexed ? 3 : 2] || args[indexed ? 4 : 3])
+        return rl_orbis_pm4_fail(p, k, "indirect draw requires zero base vertex and first instance");
+    if (!args[0] || !args[1])
+        return true;
+    rl_orbis_pm4_draw d = { .addr = k->addr, .opcode = indexed ? RL_PM4_DRAW_INDEX_OFFSET_2 : RL_PM4_DRAW_INDEX_AUTO,
+        .index_max = indexed ? p->index_size : 0, .index_addr = indexed ? p->index_base : 0, .count = args[0],
+        .instances = args[1], .initiator = k->body[3] };
+    uint32_t index_body[] = { d.index_max, args[2], args[0], d.initiator };
+    rl_orbis_pm4_packet resolved = *k;
+    if (indexed)
+        resolved.body = index_body;
+    return rl_orbis_pm4_emit_draw(p, &resolved, &d);
 }
 
 static bool decode_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
@@ -925,7 +1079,8 @@ static bool input_assembly(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orb
     if ((rl_orbis_pm4_reg(p, 0xA205) & 0x3800u) && (!d->depth.test || d->depth.image.bytes_per_pixel != 4))
         rl_orbis_pm4_fail(p, k, "PA_SU_POLY_OFFSET requires D32");
     d->primitive = (rl_orbis_primitive)primitive;
-    d->instances = rl_orbis_pm4_reg(p, 0xC24D);
+    if (k->opcode != 0x24 && k->opcode != 0x25)
+        d->instances = rl_orbis_pm4_reg(p, 0xC24D);
     /** @brief Mesa d31140da radv_cmd_buffer.c writes the GFX9+ UCONFIG
      * restart control and the GFX10.3 per-draw VRS rate. GE_PC_ALLOC only
      * sizes parameter cache oversubscription (radv_shader_graphics.c). */
@@ -1019,6 +1174,8 @@ const rl_orbis_pm4_profile rl_orbis_pm4_gfx10 = {
         [0x13] = index_state,
         [RL_PM4_DISPATCH_DIRECT] = rl_orbis_pm4_dispatch_direct,
         [RL_PM4_DISPATCH_INDIRECT] = rl_orbis_pm4_dispatch_indirect,
+        [0x24] = indirect_draw,
+        [0x25] = indirect_draw,
         [0x26] = index_state,
         [RL_PM4_DRAW_INDEX_2] = direct_draw,
         [0x28] = unsupported_context_state,
