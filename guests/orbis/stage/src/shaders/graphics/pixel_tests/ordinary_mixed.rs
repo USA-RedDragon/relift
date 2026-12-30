@@ -33,3 +33,23 @@ fn ordinary_mixed_three_locations() {
         assert!(build(&bad, 3).is_err());
     }
 }
+
+#[test]
+fn ordinary_mixed_waited_buffer() {
+    let words = [
+        0xbefc030b, 0xf4080400, 0xfa000000, 0xc8080000, 0xc8090001, 0xc80c0400, 0xc80d0401,
+        0xc8120802, 0xbf8cc07f, 0xf4200508, 0xfa000000, 0xbf8cc07f, 0x7e0a0214, 0xf800180f,
+        0x05040302, 0xbf810000,
+    ];
+    let build = |w: &[u32]| catalog_inputs(w, 9, [2, 2, 11, 0xc0000, 0, 3]);
+    let catalog = build(&words).unwrap();
+    let mut rows = String::new();
+    catalog.emit(&mut rows).unwrap();
+    assert!(rows.contains(".flat_params = 4u"));
+    assert!(rows.contains(".pixel_load_count = 2"));
+    for k in [8, 11, 12] {
+        let mut bad = words;
+        bad[k] = 0xbf800000;
+        assert!(build(&bad).is_err());
+    }
+}

@@ -23,6 +23,8 @@ pub(in super::super) fn prove(
         scalars: (1u128 << users) - 1,
         exported: false,
     };
+    let mut pending = 0u128;
+    let mut primitive_live = true;
     let mut flat = 0u32;
     let mut smooth = 0u32;
     let mut channels = [0; 4];
@@ -30,7 +32,51 @@ pub(in super::super) fn prove(
         let w = i.raw[0];
         match i.name() {
             "S_INST_PREFETCH" | "S_NOP" => (),
-            "S_MOV_B32" if w == 0xbefc0300 | users => state.primitive = true,
+            "S_MOV_B32" if w == 0xbefc0300 | users && primitive_live => state.primitive = true,
+            "S_LOAD_DWORDX4" | "S_BUFFER_LOAD_DWORD" => {
+                let dst = (w >> 6) & 127;
+                let n = if i.name() == "S_LOAD_DWORDX4" { 4 } else { 1 };
+                if dst + n > 106 {
+                    return Err("mixed center scalar destination".into());
+                }
+                let mask = ((1u128 << n) - 1) << dst;
+                state.scalars &= !mask;
+                primitive_live &= mask & (1 << users) == 0;
+                pending |= mask;
+            }
+            "S_WAITCNT" if w & 0x3f00 == 0 => {
+                state.scalars |= pending;
+                pending = 0;
+            }
+            "S_ADD_I32" | "S_PACK_LL_B32_B16" => {
+                let dst = (w >> 16) & 127;
+                if dst > 105
+                    || pending & (1 << dst) != 0
+                    || !state.scalar(w & 255, false)
+                    || !state.scalar((w >> 8) & 255, false)
+                {
+                    return Err("mixed center scalar arithmetic".into());
+                }
+                state.scalars |= 1 << dst;
+                primitive_live &= dst != users;
+            }
+            "V_MOV_B32" | "V_MUL_F32" | "V_MAC_F32" | "V_MAX_F32" | "V_LSHLREV_B32"
+                if matches!(i.encoding().name, "ENC_VOP1" | "ENC_VOP2") =>
+            {
+                let dst = (w >> 17) & 255;
+                if w & 256 != 0 {
+                    state.require(w & 255)?;
+                } else if !state.scalar(w & 255, false) && !matches!(w & 255, 240..=248) {
+                    return Err("mixed center unavailable scalar".into());
+                }
+                if i.name() != "V_MOV_B32" {
+                    state.require((w >> 9) & 255)?;
+                }
+                if i.name() == "V_MAC_F32" {
+                    state.require(dst)?;
+                }
+                state.values[dst as usize] = Value::Ready;
+            }
             "V_INTERP_MOV_F32" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => {
                 let attr = (w >> 10) & 63;
                 let dst = (w >> 18 & 255) as usize;
@@ -45,7 +91,7 @@ pub(in super::super) fn prove(
                     state.values[dst] = Value::Ready;
                 } else {
                     smooth |= 1 << attr;
-                    state.interpolate_params(i, false, (4 * declared) as u8)?;
+                    state.interpolate_params(i, true, (4 * declared) as u8)?;
                 }
                 record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
             }

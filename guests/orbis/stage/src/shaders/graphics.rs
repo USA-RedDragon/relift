@@ -1373,11 +1373,15 @@ impl Catalog {
             && program
                 .iter()
                 .any(|i| matches!(i.name(), "V_MUL_F32" | "V_MAC_F32"));
+        let mut mixed_plan = None;
         let mut flat_params = 0;
         let mut branch_plan = None;
         let requirements = if let Some(flags) = loop_flags {
             flags
         } else if mixed {
+            if program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
+                mixed_plan = Some(snapshot::prove(&program, users)?);
+            }
             let (flags, mask, channels) = pixel::mixed::prove(&program, users, declared)?;
             flat_params = mask;
             self.flat_params.insert(code.clone(), mask);
@@ -1578,7 +1582,7 @@ impl Catalog {
                 Isa::Ps5.lower(&program, &options)
             }
             .map_err(|e| e.to_string())?;
-            if let Some(plan) = branch_plan {
+            if let Some(plan) = branch_plan.or(mixed_plan) {
                 self.pixel_snapshots.insert(slot.key().clone(), plan);
             }
             slot.insert((pc, spv));

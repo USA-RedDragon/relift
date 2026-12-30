@@ -393,6 +393,8 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
     const char *vrs_stop = NULL;
     for (unsigned i = 0; i < sizeof fields / sizeof *fields; i++) {
         unsigned reg = fields[i].reg;
+        if (reg == 0xA191 && (pair->pixel->flat_params & 1))
+            continue;
         if (exact_discard && reg == 0xA200 && (fields[i].mask == 2 || fields[i].mask == 4))
             continue;
         if (reg == 0xC263 && !p->written[RL_PM4_UCONFIG][reg - p->profile->ranges[RL_PM4_UCONFIG].first] &&
@@ -509,6 +511,11 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             position_query |= record->samples[i].query_lod;
     const uint32_t requirements = input | params | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
+    if (ps->flat_params) {
+        if (images || discard || !param || !ps->pixel_load_count || !ps->pixel_loads)
+            issue(pair, "mixed center snapshot");
+        return ps->requirements;
+    }
     if (ps->requirements & RL_ORBIS_PS_ARITHMETIC) {
         unsigned count = (ps->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         uint32_t channels = ps->param_channels[0];

@@ -2481,7 +2481,9 @@ fn translate_with_table(p: &[Inst], o: &Options, variant: Variant) -> Res<(Vec<u
     let recorded = matches!(variant, Variant::VertexBatch { recorded: true });
     let point = matches!(variant, Variant::Point | Variant::PositionSnapshot);
     let joined = matches!(variant, Variant::Joined);
-    let snapshot = matches!(variant, Variant::PixelSnapshot | Variant::PositionSnapshot);
+    let snapshot = matches!(variant, Variant::PixelSnapshot | Variant::PositionSnapshot)
+        || matches!(variant, Variant::MixedCenter(_))
+            && p.iter().any(|i| i.encoding().name == "ENC_SMEM");
     let planes = matches!(variant, Variant::PlaneSnapshot);
     let layered = matches!(variant, Variant::LayeredSample);
     let indexed_pair = matches!(variant, Variant::IndexedPair);
