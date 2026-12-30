@@ -6,6 +6,15 @@ use relift_gpu_amdgpu::{Decode, Isa};
 use relift_gpu_spvi::{Memory, Module, Run};
 
 pub(super) fn shader(words: Vec<u32>) -> Result<Vec<u32>, String> {
+    snapshot_mode(words, None, 0xc0, false)
+}
+
+fn snapshot_mode(
+    words: Vec<u32>,
+    dx10: Option<bool>,
+    mode: u8,
+    ieee: bool,
+) -> Result<Vec<u32>, String> {
     let code = prog(&[
         vec![0xf42c_0402, 0xfa00_0010],
         vop1(1, 2, 16),
@@ -16,8 +25,9 @@ pub(super) fn shader(words: Vec<u32>) -> Result<Vec<u32>, String> {
     ]);
     let program = Isa::Ps5.decode_all(&code).unwrap();
     let mut o = Options::graphics(Stage::Pixel, 0, 0);
-    o.float_mode = 0xc0;
-    o.ieee = false;
+    o.float_mode = mode;
+    o.ieee = ieee;
+    o.dx10_clamp = dx10;
     lower_pixel_snapshot(&program, &o).map_err(|e| e.to_string())
 }
 
@@ -59,6 +69,81 @@ fn mix(sel: u32, hi: u32, abs: u32, neg: u32, c: u32) -> Vec<u32> {
         0xcc20_0002 | sel << 11 | abs << 8 | (hi & 4) << 12,
         v(2) | v(3) << 9 | c << 18 | (hi & 3) << 27 | neg << 29,
     ]
+}
+
+#[test]
+fn snapshot_mad_literal_clamp() {
+    let mad = |mask: u32, bits| {
+        let mut src = [v(2), v(3), v(4)];
+        for (k, reg) in src.iter_mut().enumerate() {
+            if mask & (1 << k) != 0 {
+                *reg = 255;
+            }
+        }
+        let mut words = vec![0xd541_8002, src[0] | src[1] << 9 | src[2] << 18];
+        if mask != 0 {
+            words.push(bits);
+        }
+        words
+    };
+    for dx10 in [false, true] {
+        let compile = |code| snapshot_mode(code, Some(dx10), 0xc0, false).unwrap();
+        let plain = compile(mad(0, 0));
+        for (a, c) in [
+            (f32::from_bits(0x7fc0_4321), 0.0),
+            (-2.0, 0.0),
+            (2.0, 0.0),
+            (0.0, 0.0),
+            (-0.0, -0.0),
+            (f32::from_bits(0x3f00_4321), 0.0),
+        ] {
+            let inputs = [a, 1.0, c].map(f32::to_bits);
+            let literal = compile(mad(1, inputs[0]));
+            spirv_val(&literal);
+            let actual = run(&literal, [0, inputs[1], inputs[2]]);
+            assert_eq!(actual, run(&plain, inputs));
+            if a.is_nan() && !dx10 {
+                assert!(f32::from_bits(actual).is_nan());
+            } else {
+                let expected = if a > 0.0 { a.min(1.0) } else { 0.0 };
+                assert_eq!(actual, expected.to_bits());
+            }
+        }
+        for mask in 1..=7 {
+            let bits = 0x3e80_1234;
+            let mut inputs = [0.5f32.to_bits(); 3];
+            let literal = compile(mad(mask, bits));
+            let actual = run(&literal, inputs);
+            for (k, reg) in inputs.iter_mut().enumerate() {
+                if mask & (1 << k) != 0 {
+                    *reg = bits;
+                }
+            }
+            assert_eq!(actual, run(&plain, inputs), "literal mask {mask}");
+        }
+    }
+    let words = mad(1, 0x3f00_1234);
+    assert!(shader(words.clone()).unwrap_err().contains("CLAMP"));
+    for (mode, ieee) in [(0xf0, false), (0xc0, true)] {
+        assert!(snapshot_mode(words.clone(), Some(true), mode, ieee).is_err());
+    }
+    for (index, extra) in [(0, 1 << 8), (1, 1 << 29), (1, 1 << 27)] {
+        let mut literal = words.clone();
+        let mut plain = mad(0, 0);
+        literal[index] |= extra;
+        plain[index] |= extra;
+        let a = Isa::Ps5.decode(&literal).unwrap();
+        let b = Isa::Ps5.decode(&plain).unwrap();
+        for field in ["ABS", "NEG", "OMOD", "CLAMP"] {
+            assert_eq!(a.field(field), b.field(field));
+        }
+        assert!(snapshot_mode(literal, Some(true), 0xc0, false).is_err());
+    }
+    let mut trailing = mad(0, 0);
+    trailing.push(0x3f00_1234);
+    let decoded = Isa::Ps5.decode(&trailing).unwrap();
+    assert_eq!(decoded.encoding().name, "ENC_VOP3");
+    assert_eq!(decoded.words(), 2);
 }
 
 #[test]

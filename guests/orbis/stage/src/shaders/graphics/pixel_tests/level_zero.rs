@@ -177,6 +177,32 @@ fn z_snapshot_rsq_table() {
 }
 
 #[test]
+fn z_snapshot_literal_mad() {
+    let mut words = super::shifted::shifted_buffer_mrt(2);
+    words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);
+    let build = |at, src: u32, mode| {
+        let mut code = words.clone();
+        let mad = [0xd5418008, src | 255 << 9 | 255 << 18, 0x3e801234];
+        code.splice(at..at, mad);
+        catalog_inputs(&code, 0x14, [0x402, 0x402, 6, mode, 1 << 24, 1])
+    };
+    for bit in [0, 1] {
+        let rows = build(22, 264, 0xc0000 | bit << 21).expect("snapshot literal MAD");
+        let mut data = String::new();
+        rows.emit(&mut data).unwrap();
+        assert!(data.contains(&format!(".dx10_clamp_key = {}", bit + 1)));
+    }
+    assert_eq!(
+        build(21, 264, 0x2c0000).err().as_deref(),
+        Some("pixel sample not ready")
+    );
+    assert_eq!(
+        build(22, 300, 0x2c0000).err().as_deref(),
+        Some("pixel undefined VGPR on incoming edge")
+    );
+}
+
+#[test]
 fn z_constant_sampler() {
     let mut words = super::shifted::shifted_buffer_mrt(2);
     words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);

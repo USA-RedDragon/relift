@@ -1753,7 +1753,10 @@ impl Tx {
             return unsupported(i, "OMOD on packed integers");
         }
         let unit_clamp = vop3
-            && (name == "V_MAC_F32" || pixel_clamp && name == "V_MAD_F32" && enc == "ENC_VOP3")
+            && (name == "V_MAC_F32"
+                || pixel_clamp
+                    && name == "V_MAD_F32"
+                    && matches!(enc, "ENC_VOP3" | "VOP3_INST_LITERAL"))
             && get("CLAMP") != 0
             && neg | get("OMOD") == 0
             && (abs == 0
