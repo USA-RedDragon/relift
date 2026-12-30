@@ -35,6 +35,7 @@ struct Facts {
     addr: u32,
     packed: [bool; 256],
     first: [Option<u8>; 256],
+    center: Option<[bool; 2]>,
     primitive: bool,
     full: bool,
     scc: bool,
@@ -55,6 +56,10 @@ impl Facts {
         self.scc &= other.scc;
         self.full &= other.full;
         self.primitive &= other.primitive;
+        if let (Some(left), Some(right)) = (&mut self.center, other.center) {
+            left[0] &= right[0];
+            left[1] &= right[1];
+        }
         for (a, b) in self.first.iter_mut().zip(other.first) {
             if *a != b {
                 *a = None;
@@ -117,7 +122,10 @@ impl Facts {
 
     fn write_vector(&mut self, dst: usize, options: &Options) -> Res<()> {
         if !options.combined_sampler && options.ps_input_addr == 2 && dst < 2 {
-            return Err(stop("center I/J overwritten"));
+            let Some(center) = &mut self.center else {
+                return Err(stop("center I/J overwritten"));
+            };
+            center[dst] = false;
         }
         self.first[dst] = None;
         self.packed[dst] = false;
@@ -217,7 +225,9 @@ impl Facts {
                 if !(options.ps_input_addr == 2 || options.combined_sampler && super::SampledInputs::center_xy(options.ps_input_addr))
                     || !self.primitive
                     || !self.full
-                    || dst < 2
+                    || dst == 1
+                    || dst == 0 && self.center.is_none()
+                    || self.center.is_some_and(|live| !live[usize::from(!first)])
                     || !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
                     || i.field("VSRC") != Some(u32::from(!first))
@@ -225,6 +235,11 @@ impl Facts {
                     return Err(stop("requires full center interpolation"));
                 }
                 if first {
+                    if dst == 0
+                        && let Some(center) = &mut self.center
+                    {
+                        center[0] = false;
+                    }
                     self.first[dst] = Some(attr);
                     self.vector[dst] = false;
                     self.packed[dst] = false;
@@ -238,7 +253,7 @@ impl Facts {
             "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
                 if d > 105
                     || d == options.user_sgprs
-                    || !frozen && d < options.user_sgprs
+                    || !frozen && self.center.is_none() && d < options.user_sgprs
                     || self.pending & (1 << d) != 0
                 {
                     return Err(stop("scalar destination"));
@@ -374,7 +389,13 @@ fn retirement(graph: &Graph, plan: &Plan) -> Res<()> {
     Ok(())
 }
 
-pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options, frozen: bool) -> Res<()> {
+pub(super) fn prove(
+    graph: &Graph,
+    plan: &Plan,
+    options: &Options,
+    frozen: bool,
+    reuse_center: bool,
+) -> Res<()> {
     if options.color_format > 15 && !options.combined_sampler {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
@@ -406,6 +427,7 @@ pub(super) fn prove(graph: &Graph, plan: &Plan, options: &Options, frozen: bool)
         addr: options.ps_input_addr,
         packed: [false; 256],
         first: [None; 256],
+        center: reuse_center.then_some([true; 2]),
         primitive: false,
         full: true,
         scc: false,

@@ -107,6 +107,34 @@ fn structured_sdwa_keys_clamp_and_checks_masks() {
 }
 
 #[test]
+fn structured_sdwa_reuses_only_dead_center_inputs() {
+    let words = [
+        0xbefc_0304,
+        interp(P1, 0, 0, 0),
+        interp(P2, 0, 0, 0),
+        0xbe80_03f2,
+        0x1002_00f9,
+        0x0686_2600,
+        vop2(PACK, 0, 0, 1),
+        0xf800_1c0f,
+        0,
+        0xbf81_0000,
+    ];
+    let build = |w: &[u32]| catalog_inputs(w, 4, [2, 2, 4, 0xc0000, 0, 1]);
+    build(&words).expect("reused center inputs");
+    for (at, extra) in [
+        (2, vec![interp(P1, 3, 0, 1)]),
+        (2, vec![0x7e02_02f2]),
+        (3, vec![0xbe84_03f2]),
+        (1, vec![0xbf06_8080, 0xbf85_0001, 0x7e00_02f2]),
+    ] {
+        let mut changed = words.to_vec();
+        changed.splice(at..at, extra);
+        assert!(build(&changed).is_err());
+    }
+}
+
+#[test]
 fn launch_unused_slots_keep_the_same_arithmetic() {
     let base = catalog_inputs(&PROGRAM, 4, [2, 2, 4, 0xc0000, 0, 4]).unwrap();
     for addr in [0x302, 0x1002, 0x2b02, 0x2702, 0x2302, 0x22] {

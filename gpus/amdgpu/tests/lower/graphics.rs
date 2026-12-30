@@ -3003,6 +3003,62 @@ fn pixel_center_position_pair() {
     }
 }
 
+#[test]
+fn sdwa_center_and_user_reuse_preserve_the_selected_path() {
+    use relift_gpu_amdgpu::lower::lower_pixel_sdwa;
+
+    let words = [
+        0xbefc_0302,
+        0xc800_0000,
+        0xc801_0001,
+        0xbf06_8001,
+        0xbf85_0001,
+        0xbe80_03f2,
+        0x1002_00f9,
+        0x0686_2600,
+        0x5e00_0300,
+        0xf800_1c0f,
+        0,
+        0xbf81_0000,
+    ];
+    let mut o = Options::graphics(Stage::Pixel, 2, 2);
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.color_format = 4;
+    o.wave64 = true;
+    o.dx10_clamp = Some(true);
+    let spv = lower_pixel_sdwa(&words, &o).expect("SDWA input reuse");
+    spirv_val(&spv);
+    for (guard, product) in [(0, 0.21875), (1, 0.4375)] {
+        let inv = Invocation {
+            abi: abi(&[f(0.5), guard], 0),
+            mem: vec![0; 4],
+            inputs: vec![
+                (builtin(1, 5286), vec![f(0.25), f(0.25), f(0.5)]),
+                (
+                    in_loc(0),
+                    [0.125, 0.875, 0.375]
+                        .into_iter()
+                        .flat_map(|x| [f(x), 0, 0, 0])
+                        .collect(),
+                ),
+            ],
+            outputs: vec![(out_loc(0), 4)],
+        };
+        let out = execute_module(&spv, &o, &inv, [0; 3], 0);
+        assert_eq!(out.outputs[0], [f(0.4375), f(product), f(0.4375), f(product)]);
+    }
+    for (at, extra) in [
+        (3, vec![0xc808_0100, 0xc809_0101]),
+        (1, vec![0xbf06_8001, 0xbf85_0001, 0x7e00_02f2]),
+    ] {
+        let mut changed = words.to_vec();
+        changed.splice(at..at, extra);
+        let err = lower_pixel_sdwa(&changed, &o).unwrap_err().to_string();
+        assert!(err.contains("requires full center PARAM0"), "{err}");
+    }
+}
+
 /// Graphics form: PERSP_CENTER's I and J are `BaryCoordKHR`'s y and z
 /// in v0 and v1; attribute `a` is the `PerVertexKHR` input at location
 /// `a`, with P10 = P1 - P0 and P20 = P2 - P0; MRT0 is output location 0.

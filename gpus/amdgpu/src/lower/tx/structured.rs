@@ -206,7 +206,13 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
     if visits.into_iter().fold(0u64, u64::saturating_add) > 65536 {
         return Err(stop("budget exceeded"));
     }
-    facts::prove(&graph, &plan, options, slots.is_some())?;
+    facts::prove(
+        &graph,
+        &plan,
+        options,
+        slots.is_some(),
+        matches!(route, Route::Sdwa),
+    )?;
     let mut t = Tx::new(options);
     t.projected_masks = true;
     t.combined_sampler = sampled;
