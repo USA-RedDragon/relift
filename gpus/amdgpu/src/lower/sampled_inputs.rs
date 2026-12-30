@@ -34,7 +34,7 @@ impl SampledInputs {
         program: impl IntoIterator<Item = &'a Inst>,
         declared: u32,
     ) -> Result<Self, &'static str> {
-        if !(1..=31).contains(&declared) {
+        if declared > 31 {
             return Err("parameter count");
         }
         let mut flat = 0;

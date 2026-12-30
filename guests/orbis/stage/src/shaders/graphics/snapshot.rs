@@ -60,6 +60,9 @@ impl Plan {
         if inputs != 2 && (extended || self.clamp_slots.contains(&true)) {
             return Err("extended image requires center inputs");
         }
+        if extended && declared == 0 {
+            return Err("zero parameters require ordinary image");
+        }
         if extended && !wide {
             return Err("Wave32 extended image");
         }

@@ -2106,6 +2106,36 @@ TEST(orbis_graphics_exact_variants)
     catalog[0] = shifted;
     const rl_orbis_indirect mixed_image = { .version = 7, .load_count = 1, .samples = { { .dimension = 1 } } };
     program.indirect = &mixed_image;
+    {
+        rl_orbis_graphics vertex = catalog[1];
+        catalog[1].requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_POS0_ONLY;
+        set(p, 0xA1B1, 0x80);
+        catalog[0].requirements &= ~(RL_ORBIS_PS_PARAM1 | RL_ORBIS_PS_PARAM0_ZW | RL_ORBIS_PS_PERSP_PARAM0 |
+                                     RL_ORBIS_PS_DECLARED_PARAMS);
+        catalog[0].param_channels[0] = 0;
+        set(p, 0xA1B6, 0);
+        for (unsigned addr = 2; addr <= 0x302; addr += 0x300) {
+            catalog[0].ps_input_addr = addr;
+            set(p, 0xA1B3, addr);
+            set(p, 0xA1B4, addr);
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            if (reason)
+                fprintf(stderr, "sampled zero parameters: %s\n", reason);
+            CHECK(!reason && !pair.use_param_spv && pair.pixel_snapshot_images == &mixed_image);
+            set(p, 0xA1B6, 1);
+            CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+            set(p, 0xA1B6, 0);
+            catalog[0].param_channels[0] = 1;
+            CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+            catalog[0].param_channels[0] = 0;
+        }
+        catalog[0] = shifted;
+        catalog[1] = vertex;
+        set(p, 0xA1B6, 2);
+        set(p, 0xA1B1, 2);
+        set(p, 0xA1B3, 2);
+        set(p, 0xA1B4, 2);
+    }
     catalog[0].flat_params = 2;
     set(p, 0xA192, 1025);
     reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);

@@ -164,9 +164,10 @@ fn lower_with_slots(
         return Err(stop("requires IEEE off and emulated FP32 flush"));
     }
     let sampled = matches!(route, Route::Images(..));
+    let unlinked = sampled && options.ps_live_inputs == Some(options.ps_input_addr & 0x300);
     if sampled && (!options.combined_sampler
         || options.ps_input_addr != 2 && !SampledInputs::center_xy(options.ps_input_addr)
-        || options.ps_live_inputs.is_some()
+        || options.ps_live_inputs.is_some() && !unlinked
         || options.flat_param0)
     {
         return Err(stop("image requires combined sampler and full center launch"));
@@ -288,12 +289,13 @@ fn lower_with_slots(
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
     if sampled {
-        t.flat_params = SampledInputs::prove(graph.nodes.iter().map(|n| &n.inst), 31)
+        let limit = if unlinked { 0 } else { 31 };
+        t.flat_params = SampledInputs::prove(graph.nodes.iter().map(|n| &n.inst), limit)
             .map_err(stop)?
             .flat;
     }
     t.point = !sampled && options.ps_input_addr == 0x302;
-    if sampled && SampledInputs::center_xy(options.ps_input_addr) {
+    if sampled && !unlinked && SampledInputs::center_xy(options.ps_input_addr) {
         let mut launch = options.clone();
         launch.ps_live_inputs = Some(0x302);
         t.graphics_inputs(&launch)?;

@@ -361,7 +361,7 @@ static bool launch_matches(const rl_orbis_pm4 *p, const rl_orbis_graphics *v, rl
     if (!pixel_enable(p, v->ps_input_addr, flags))
         return false;
     if (!(flags & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0)))
-        return true;
+        return !(flags & RL_ORBIS_PS_ARITHMETIC) || !(rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u);
     unsigned declared = (flags & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
     unsigned count = declared ? declared : flags & RL_ORBIS_PS_PARAM1 ? 2u : 1u;
     if ((rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) != count)
@@ -850,7 +850,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     }
     const rl_orbis_sample *samples = NULL;
     if (record && record->version == 8) {
-        bool structured = param && images && (ps->requirements & RL_ORBIS_PS_ARITHMETIC);
+        bool structured = images && (ps->requirements & RL_ORBIS_PS_ARITHMETIC);
         bool frozen = !param && ps->requirements == (RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_DX10_CLAMP);
         if (!discard && ((!structured && !frozen) || record->load_count > RL_ORBIS_STRUCTURED_IMAGES)) {
             issue(pair, "PS structured snapshot image record");
@@ -962,7 +962,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             issue(pair, "sampled mixed parameter mask");
         bool scalar_only = !images && count == 2 && ps->ps_input_addr == 2 && ps->color_format == 4 &&
                            rl_orbis_pm4_reg(p, 0xA1B3) == 2 && !ps->packed_inputs && !ps->flat_params;
-        if (!count || (count > 8 && !sampled) || (!images && !scalar_only) || discard || !param ||
+        bool unlinked = !count && !param && sampled && !(rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u);
+        if ((!unlinked && (!count || !param)) || (count > 8 && !sampled) || (!images && !scalar_only) || discard ||
             !ps->pixel_load_count || !ps->pixel_loads || (ps->wave_size != 64 && !(sampled && ps->wave_size == 32)) ||
             (!layered && !shifted_mrt && !sampled && ps->ps_input_addr != 2)) {
             issue(pair, "shifted sampler launch");
@@ -987,7 +988,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
         if (images && record && ps->ps_input_addr == 2)
             flags |= ps->requirements & RL_ORBIS_PS_QUAD_CONTROL;
-        if (ps->requirements != (requirements | flags))
+        uint32_t expected = unlinked ? requirements & ~RL_ORBIS_PS_NO_LIVE_INPUTS : requirements;
+        if (ps->requirements != (expected | flags))
             issue(pair, "shifted sampler requirements");
         return ps->requirements & ~(image_bits | RL_ORBIS_PS_MRT | RL_ORBIS_PS_QUAD_CONTROL);
     }
@@ -1138,8 +1140,10 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                                rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
             if (shifted_mrt || (snapshot && (pair->pixel->ps_input_addr & ~0x3C00u) == 0x302))
                 position_raster(p, pair, primitive);
-            if ((ps & ~allowed) || !(ps & RL_ORBIS_PS_DECLARED_PARAMS) ||
-                !(ps & RL_ORBIS_PS_PERSP_PARAM0) || (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+            bool unlinked = snapshot && !param && pair->pixel_snapshot_images &&
+                            ps == (RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP);
+            if ((ps & ~allowed) || (!unlinked && (!(ps & RL_ORBIS_PS_DECLARED_PARAMS) || !(ps & RL_ORBIS_PS_PERSP_PARAM0))) ||
+                (pair->pixel->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
                 (!shifted_mrt && !rl_orbis_center_export(pair) && pair->pixel->color_format != 4)) {
                 issue(pair, "PS arithmetic requirements");
             } else {

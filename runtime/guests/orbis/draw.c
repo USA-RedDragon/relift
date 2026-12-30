@@ -4629,9 +4629,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
                        (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
                        rl_orbis_shifted_mrt(pair->pixel->ps_input_addr, pair->pixel->color_format);
     bool center_export = inline_sampler && indirect && rl_orbis_center_export(pair);
+    bool unlinked_sample = inline_sampler && indirect && pair->pixel_snapshot_images && !(req & ~RL_ORBIS_PS_MRT) &&
+                           (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC);
     if (mrt) {
         req &= ~RL_ORBIS_PS_MRT;
         if (!(joined && req == RL_ORBIS_PS_PERSP_PARAM0) && !position && req != RL_ORBIS_PS_NO_LIVE_INPUTS && req != RL_ORBIS_PS_FLAT_PARAM0 &&
+            !(unlinked_sample && center_export) &&
             !((discard_snapshot || shifted_mrt || center_export) && (req & RL_ORBIS_PS_PERSP_PARAM0)) &&
             req != (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
             rl_orbis_pm4_fail(p, k, "unsupported MRT input requirements");
@@ -4894,6 +4897,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         if (stop)
             return rl_orbis_pm4_fail(p, k, "%s", stop);
     }
+    const uint32_t sampled_fp = RL_DRAW_VK12 | RL_DRAW_RTE | RL_DRAW_PRESERVE;
+    if (unlinked_sample && (!shader_int64 || (draw_features & sampled_fp) != sampled_fp))
+        return rl_orbis_pm4_fail(p, k, "sampled position requires Vulkan 1.2, shaderInt64, FP32 RTE and signed zero/Inf/NaN preservation");
     if (((req & RL_ORBIS_PS_PERSP_PARAM0) || position_quad) && !perspective)
         return rl_orbis_pm4_fail(p, k, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric, Vulkan 1.2 and FP32 RTE and signed zero/Inf/NaN preservation");
     if (quad) {

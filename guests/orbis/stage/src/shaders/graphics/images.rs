@@ -34,7 +34,7 @@ impl Catalog {
         if declared & !63 != 0 {
             return Err(refuse("SPI_PS_IN_CONTROL flags"));
         }
-        if !(1..=31).contains(&declared) {
+        if declared > 31 {
             return Err(refuse("parameter count"));
         }
         let (&ena, &inputs) = ctx.get(&0x1b3).zip(ctx.get(&0x1b4)).ok_or_else(|| refuse("input fields"))?;
@@ -98,7 +98,8 @@ impl Catalog {
         plan.flat_params = flat;
         plan.check_sampled_launch(inputs, declared, wide).map_err(refuse)?;
         let loads: Vec<_> = plan.loads.iter().map(|l| l.frozen).collect();
-        let requirements = (1 << 31) | (1 << 30) | (declared << 19) | params | 8192 | 1024 | 256 | 16 | 2;
+        let link = if declared == 0 { 0 } else { 256 | (declared << 19) | params };
+        let requirements = (1 << 31) | (1 << 30) | link | 8192 | 1024 | 16 | 2;
         let requirements = requirements | if colour > 15 { 512 } else { 0 };
         let quad = relift_gpu_amdgpu::lower::pixel_mask_flow(&program, wide)
             .iter().flatten().any(|step| step.quad());
@@ -111,6 +112,7 @@ impl Catalog {
         options.dx10_clamp = clamp;
         options.color_format = colour;
         options.combined_sampler = true;
+        options.ps_live_inputs = (declared == 0).then_some(inputs & 0x300);
         let (spv, slots) = lower_pixel_material(projected.as_deref().unwrap_or(&code), &options, &loads, &plan.samples)
             .map_err(|e| format!("{reason}; image: {e}"))?;
         plan.retain_slots(&slots);
