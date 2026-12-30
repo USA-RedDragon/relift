@@ -436,6 +436,12 @@ fn perspective(program: &[Inst], users: u32, colour: u32, mode: u32) -> Result<u
     {
         return pixel::prove(entry, users, colour, false);
     }
+    if colour == 4
+        && body.iter().any(|i| i.name() == "S_LSHL_B32")
+        && !body.iter().any(|i| i.name().starts_with("S_CBRANCH_"))
+    {
+        return pixel::prove(entry, users, colour, false);
+    }
     let mask = match colour {
         1 => 1,
         2 => 3,

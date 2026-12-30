@@ -2,6 +2,7 @@ use super::Catalog;
 
 mod arithmetic_tests;
 mod multiplier_tests;
+mod shifted;
 
 #[test]
 fn biased_position_sample_uses_the_combined_2d_view() {
