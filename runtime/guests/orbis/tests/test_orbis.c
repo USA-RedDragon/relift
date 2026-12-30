@@ -22207,6 +22207,59 @@ TEST(orbis_ps5_virtual_query_reports_current_main_stack)
 
 static const char mtypeprotect_name[] = "sceKernelMtypeprotect";
 
+#ifndef _WIN32
+static int mtype_inferred_child(void *arg)
+{
+    const uint64_t *a = arg;
+    return (int)H6(mtypeprotect_name, a[0], a[1], 11, 0x12, 0, 0);
+}
+
+static void mtype_inferred_case(bool whole)
+{
+    rl_orbis_set_bits(40);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 1600), 0);
+    const uint64_t base = UINT64_C(0x204000000), alias = base + 0x4000000;
+    const uint64_t offset = 0x4000000, len = 0x1000000, span = len + 0x20000;
+    const uint64_t io = scratch(), query = io + 128;
+    CHECK(io);
+    CHECK_EQ(rl_orbis_direct_allocate(offset, offset + span, span, 0x10000, whole ? 11 : 12, io), 0);
+    CHECK(rl_orbis_write(io, &base, sizeof base));
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, whole ? len : span, 3, 0x10, offset, 0x10000), 0);
+    CHECK(rl_orbis_write(io, &alias, sizeof alias));
+    CHECK_EQ(H6("sceKernelMapDirectMemory", io, span, 3, 0x10, offset, 0x10000), 0);
+    const uint64_t start = base + (whole ? 0 : 0x10000);
+    char out[4096];
+    uint64_t good[] = { start, len };
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceKernelMtypeprotectOther", 1), 0);
+    CHECK_EQ(in_child(mtype_inferred_child, good, out, sizeof out), 70);
+    CHECK(strstr(out, mtypeprotect_name));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", mtypeprotect_name, 1), 0);
+    CHECK_EQ(in_child(mtype_inferred_child, good, out, sizeof out), 0);
+    uint64_t bad[][2] = { { start, len - 0x10000 }, { start + 0x4000, len }, { base + 0x30000, len }, { start, len * 2 } };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        CHECK_EQ(in_child(mtype_inferred_child, bad[i], out, sizeof out), 70);
+        CHECK(strstr(out, "type=11 prot=0x12"));
+    }
+    CHECK_EQ(mtype_inferred_child(good), 0);
+    CHECK_EQ(H6("sceKernelVirtualQuery", start, 0, query, 72, 0, 0), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 24), 0x13);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 11);
+    CHECK_EQ(H6("sceKernelVirtualQuery", alias + (start - base), 0, query, 72, 0, 0), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 24), 3);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 11);
+    if (!whole) {
+        CHECK_EQ(H6("sceKernelVirtualQuery", alias, 0, query, 72, 0, 0), 0);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 12);
+        CHECK_EQ(H6("sceKernelVirtualQuery", alias + len + 0x10000, 0, query, 72, 0, 0), 0);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), query + 28), 12);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_callgap_mtype_whole) { mtype_inferred_case(true); }
+TEST(orbis_callgap_mtype_alias) { mtype_inferred_case(false); }
+#endif
+
 TEST(orbis_ps5_mtypeprotect_updates_only_the_selected_physical_pages)
 {
     rl_orbis_set_bits(40);

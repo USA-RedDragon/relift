@@ -2471,11 +2471,25 @@ int rl_orbis_ps5_mprotect(uint64_t addr, uint64_t len, uint32_t prot, const char
     return rc;
 }
 
+static int direct_page_types(direct_alloc *alloc, const char **reason)
+{
+    if (alloc->page_types)
+        return 0;
+    const size_t count = (size_t)(alloc->size / RL_ORBIS_PAGE);
+    alloc->page_types = malloc(count);
+    if (!alloc->page_types) {
+        *reason = "could not retain the physical memory type";
+        return RL_ORBIS_ENOMEM;
+    }
+    memset(alloc->page_types, (uint8_t)alloc->type, count);
+    return 0;
+}
+
 static int mtypeprotect_inferred(uint64_t addr, uint64_t len, uint32_t prot, const char **reason)
 {
     const uint64_t end = addr + len;
     const direct_view *v = direct_view_at(addr);
-    if (!v || v->gpu_only || end > v->span.end || len == v->size ||
+    if (!v || v->gpu_only || v->alloc->amm_owned || end > v->span.end ||
         ((addr | len) & ((UINT64_C(1) << 16) - 1)) ||
         len < (UINT64_C(1) << 24) || len >= (UINT64_C(1) << 25) ||
         ((addr | len) & (g_vm.host_page - 1))) {
@@ -2492,16 +2506,17 @@ static int mtypeprotect_inferred(uint64_t addr, uint64_t len, uint32_t prot, con
         }
         at = next;
     }
-    for (uint64_t at = addr; at < end; at += RL_ORBIS_PAGE) {
-        if (direct_type_at(v, at) != RL_ORBIS_DIRECT_CACHED) {
-            *reason = "unmeasured memory type or protection";
-            return RL_ORBIS_EOPNOTSUPP;
-        }
-    }
+    direct_alloc *alloc = v->alloc;
+    if (alloc->type != RL_ORBIS_DIRECT_CACHED && direct_page_types(alloc, reason))
+        return RL_ORBIS_ENOMEM;
     const uint32_t effective = direct_protection(prot);
     if (rl_vm_set(&g_vm, addr, len, perm_of(effective), flex_tag(tag, effective), RL_VM_KEEP)) {
         *reason = "could not update host protection";
         return RL_ORBIS_EIO;
+    }
+    if (alloc->page_types) {
+        const uint64_t first = (v->offset + addr - v->addr) / RL_ORBIS_PAGE;
+        memset(alloc->page_types + first, RL_ORBIS_DIRECT_CACHED, (size_t)(len / RL_ORBIS_PAGE));
     }
     return 0;
 }
@@ -2560,15 +2575,8 @@ int rl_orbis_ps5_mtypeprotect(uint64_t addr, uint64_t len, uint8_t type, uint32_
         *reason = "unverified direct memory type transition";
         rc = RL_ORBIS_EOPNOTSUPP;
     }
-    if (!rc && alloc && !alloc->page_types) {
-        const size_t count = (size_t)(alloc->size / RL_ORBIS_PAGE);
-        alloc->page_types = malloc(count);
-        if (alloc->page_types)
-            memset(alloc->page_types, (uint8_t)alloc->type, count);
-        else
-            *reason = "could not retain the physical memory type";
-        rc = *reason ? RL_ORBIS_ENOMEM : 0;
-    }
+    if (!rc && alloc)
+        rc = direct_page_types(alloc, reason);
     const uint32_t effective = direct_protection(prot);
     for (uint64_t at = addr; !rc && alloc && at < end;) {
         rl_vm_block b = rl_vm_query(&g_vm, at);
