@@ -276,7 +276,6 @@ struct Source {
     moved: Option<u32>,
 }
 
-// The sampled analysis distinguishes wave masks from other unavailable scalar words.
 struct State([Source; 108], bool);
 impl State {
     fn freeze(&self, cmp: &BallotCompare) -> Result<Comparison, String> {
