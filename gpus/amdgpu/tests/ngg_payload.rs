@@ -203,3 +203,74 @@ fn ngg_payload_pending_loads() {
     words[20] = 0x87158110;
     assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
 }
+
+fn scheduled(after: &[u32]) -> Vec<u32> {
+    let mut words = guarded_broadcast();
+    words.splice(20..20, after.iter().copied());
+    words.splice(18..18, [0x90168103, 0xbf088016]);
+    words
+}
+
+#[test]
+fn ngg_payload_scheduled() {
+    let mut words = scheduled(&[
+        0xd765000a, 0x000100c1, 0xd766000a, 0x000214c1, 0xd746000b, 0x0429050a,
+    ]);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    let loads = relift_gpu_amdgpu::lower::ngg_lds_payload(&graph(&words), 3).unwrap();
+    assert_eq!(loads.len(), 33);
+    assert!(loads.iter().all(|e| e.writer_lane == 0 && e.value == 0));
+    let mut vector_only = words.clone();
+    vector_only.drain(18..20);
+    assert_eq!(analyze_ngg_paths(&graph(&vector_only), 0), LAUNCH);
+    words[18..26].rotate_left(2);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    assert_eq!(analyze_ngg_paths(&graph(&scheduled(&[])), 0), LAUNCH);
+}
+
+#[test]
+fn ngg_payload_scheduled_scalar_dependencies() {
+    for (at, op) in [
+        (18, 0x90168110),
+        (18, 0x90161003),
+        (18, 0x90108103),
+        (18, 0x907e8103),
+        (19, 0xbf088010),
+        (19, 0xbf081016),
+    ] {
+        let mut words = scheduled(&[]);
+        words[at] = op;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+    }
+    for op in [0x90168103, 0xbf088016] {
+        let mut words = guarded_broadcast();
+        words.insert(6, op);
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+    }
+    let mut words = scheduled(&[]);
+    words[18] = 0x906b8103;
+    words[19] = 0xbf08806b;
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
+}
+
+#[test]
+fn ngg_payload_scheduled_vector_dependencies() {
+    for pair in [
+        [0xd7660002, 0x000214c1],
+        [0xd766000a, 0x00021502],
+        [0xd766000a, 0x000204c1],
+        [0xd746000b, 0x0409050a],
+        [0xd766000a, 0x00021410],
+        [0xd766010a, 0x000214c1],
+        [0xd766000a, 0x000614c1],
+        [0xd746000b, 0x8429050a],
+    ] {
+        assert_eq!(analyze_ngg_paths(&graph(&scheduled(&pair)), 0), PAYLOAD);
+    }
+    let mut words = scheduled(&[0xd7660003, 0x000214c1]);
+    words.splice(25..25, [READ, 0x02000003, WAIT]);
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+    let mut words = scheduled(&[0xd766000a, 0x0002146b]);
+    words[17] = 0x876b8103;
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
+}

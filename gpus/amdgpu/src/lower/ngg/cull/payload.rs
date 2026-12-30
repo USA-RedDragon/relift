@@ -36,6 +36,24 @@ pub struct NggLdsAccess {
     pub value: u32,
 }
 
+fn independent_vector(i: &Inst, pending: u8, load: u128) -> bool {
+    let count = match i.name() {
+        "V_MBCNT_LO_U32_B32" | "V_MBCNT_HI_U32_B32" => 2,
+        "V_LSHL_ADD_U32" => 3,
+        _ => return false,
+    };
+    i.encoding().name == "ENC_VOP3"
+        && i.raw[0] & 0xff00 == 0
+        && i.raw[0] as u8 != pending
+        && i.raw[1] >> (9 * count) == 0
+        && (0..count).all(|n| match i.raw[1] >> (9 * n) & 511 {
+            r @ 0..=107 => load & (1 << r) == 0,
+            128..=208 | 240..=248 => true,
+            r @ 256..=511 => r != 256 + u32::from(pending),
+            _ => false,
+        })
+}
+
 fn integer(i: &Inst, src: u32) -> Option<u32> {
     match src {
         128..=192 => Some(src - 128),
@@ -112,17 +130,20 @@ pub(super) fn trace(
     let mut slots: [Option<NggLdsAccess>; 128] = [None; 128];
     let mut written = [false; 128];
     let mut events = Vec::new();
-    let mut pending = false;
+    let mut pending = None;
     let mut merged = true;
     let mut load = 0u128;
     let mut scc = None;
     let mut at = 0;
-    while at <= last || pending {
+    while at <= last || pending.is_some() {
         let node = graph.nodes.get(at)?;
         let i = &node.inst;
         let word = i.raw[0];
         let name = i.name();
-        if pending && name != "S_WAITCNT" {
+        if let Some(reg) = pending
+            && !matches!(name, "S_WAITCNT" | "S_LSHR_B32" | "S_CMP_GT_U32")
+            && (at <= last || !independent_vector(i, reg, load))
+        {
             return None;
         }
         if reads_vcc(i, vcc) {
@@ -132,7 +153,7 @@ pub(super) fn trace(
         let dst = word >> 16 & 127;
         match name {
             "S_WAITCNT" if vmem_wait_count(i).is_some() && word & 0x3f00 == 0 => {
-                pending = false;
+                pending = None;
                 load = 0;
             }
             "S_BARRIER" => written.fill(false),
@@ -158,7 +179,7 @@ pub(super) fn trace(
                 load |= dsts;
                 merged &= load & (1 << 3) == 0;
             }
-            "S_BITCMP1_B32" => {
+            "S_BITCMP1_B32" | "S_CMP_GT_U32" => {
                 if [word & 255, word >> 8 & 255]
                     .into_iter()
                     .any(|r| r < 128 && load & (1 << r) != 0)
@@ -167,7 +188,7 @@ pub(super) fn trace(
                 }
                 scc = None;
             }
-            "S_AND_B32" if dst <= VCC_LO + 1 => {
+            "S_AND_B32" | "S_LSHR_B32" if dst <= VCC_LO + 1 => {
                 if [dst, word & 255, word >> 8 & 255]
                     .into_iter()
                     .any(|r| r < 128 && load & (1 << r) != 0)
@@ -238,8 +259,9 @@ pub(super) fn trace(
                         ..source
                     });
                 }
-                pending = !write;
+                pending = (!write).then_some(dst);
             }
+            _ if pending.is_some() && name.starts_with("V_") => {}
             _ if exec != 0 && name.starts_with("V_") => {
                 for lane in 0..32 {
                     if exec & (1 << lane) != 0 {
