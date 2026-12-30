@@ -110,6 +110,7 @@ struct Facts {
     scc: Option<(bool, Bound)>,
     guard: Option<Bound>,
     remaining: Option<(usize, Bound)>,
+    active: Option<retirement::ActiveGate>,
 }
 
 impl Region<'_> {
@@ -227,6 +228,7 @@ impl Region<'_> {
             updated: false,
             scc: None,
             remaining: None,
+            active: None,
             guard: None,
         };
         initial.regs[reg] = Input;

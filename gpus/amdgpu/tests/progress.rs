@@ -963,3 +963,72 @@ fn cmpk_lg_reads_the_rank_but_replaces_scc() {
         }
     }
 }
+
+#[test]
+fn wave64_counter_gates_active_lanes_not_the_complement() {
+    let code = [
+        0xbe88_03c4,
+        0xbf88_000e,
+        0xbf0a_0608,
+        0x85ea_807e,
+        0x8b8c_7e6a,
+        0xbeea_040c,
+        0x878e_0c0e,
+        0x87fe_0c7e,
+        0xbf86_0007,
+        0xbe90_047e,
+        0x7c22_0f02,
+        0xbefe_0410,
+        0x8108_8108,
+        0x7da4_0e82,
+        0xbf88_0001,
+        0xbf82_fff1,
+        0xbf81_0000,
+    ];
+    let check = |words: &[u32]| prove(&graph(words), WaveSize::Wave64);
+    assert_eq!(check(&code).expect("active gate")[&1], Bound::Constant(4));
+    for (at, replacement) in [
+        (2, 0xbf0a_0609),
+        (3, 0x85ea_7e80),
+        (4, 0x8b8c_7e0a),
+        (4, 0x8b8c_0a6a),
+        (6, 0xbe8d_0381),
+        (6, 0xbeff_0381),
+        (6, 0xbf85_0001),
+        (7, 0x87fe_0c0e),
+        (10, 0xbe91_0381),
+        (11, 0xbefe_0412),
+        (12, 0x8108_8208),
+        (14, 0xbf89_0001),
+        (14, 0xbf80_0000),
+    ] {
+        let mut bad = code;
+        bad[at] = replacement;
+        assert_eq!(check(&bad), Err("loop progress unproved"), "{at}");
+    }
+}
+
+#[test]
+fn wave64_saved_subset_needs_the_counter_even_if_float_hits_nothing() {
+    let mut words = [
+        0xbe88_0380,
+        0xbf0a_8308,
+        0x85ea_807e,
+        0x8b8c_7e6a,
+        0x87fe_0c7e,
+        0xbe90_047e,
+        0x7c06_0f02,
+        0x8afe_6a10,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fff6,
+        0xbf81_0000,
+    ];
+    let check = |words: &[u32]| prove(&graph(words), WaveSize::Wave64);
+    assert_eq!(check(&words).unwrap()[&1], Bound::Constant(4));
+    words[7] = 0x8afe_106a;
+    assert_eq!(check(&words), Err("loop progress unproved"));
+    words[7] = 0x8afe_6a10;
+    words[1] = 0xb508_1234;
+    assert_eq!(check(&words), Err("loop progress unproved"));
+}

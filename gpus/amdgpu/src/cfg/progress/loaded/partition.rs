@@ -42,6 +42,7 @@ impl Region<'_> {
             updated: false,
             scc: None,
             remaining: None,
+            active: None,
             guard: None,
         };
         facts.regs[key] = Value::First(first.raw[0] as u8);
