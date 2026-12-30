@@ -27978,6 +27978,31 @@ TEST(orbis_playgo_open_reports_metadata_after_cold_error)
     CHECK(strstr(metadata + sizeof text - 1, text) == NULL);
 }
 
+TEST(orbis_ps5_voice_start_requires_entire_writable_arena)
+{
+    enum { RECORD = 0x404000, WORK = 0x800000, SIZE = 0x40000, LAST = WORK + SIZE - RL_ORBIS_PAGE };
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    const uint64_t init[5] = { 0x10000000 };
+    const uint64_t start[4] = { WORK, SIZE };
+    const char *tokens[] = { "sceVoiceStart", "voice-offline", "voice-offline,sceVoiceStart" };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(RECORD, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(WORK, SIZE, rw), 0);
+    CHECK(rl_orbis_write(RECORD, init, sizeof init));
+    CHECK(rl_orbis_write(RECORD + 64, start, sizeof start));
+    for (size_t i = 0; i < sizeof tokens / sizeof tokens[0]; ++i) {
+        CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", tokens[i], 1), 0);
+        CHECK_EQ(H2("sceVoiceInit", RECORD, 100), 0);
+        CHECK_EQ(rl_orbis_protect(LAST, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+        CHECK_EQ(H1("sceVoiceStart", RECORD + 64), UINT32_C(0x804e0805));
+        CHECK_EQ(rl_orbis_protect(LAST, RL_ORBIS_PAGE, rw), 0);
+        CHECK_EQ(H1("sceVoiceStart", RECORD + 64), 0);
+        CHECK_EQ(H0("sceVoiceStop"), 0);
+        CHECK_EQ(H0("sceVoiceEnd"), 0);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static int voice_child(void *arg)
 {
     voice_mode = *(unsigned *)arg;

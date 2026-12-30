@@ -71,8 +71,6 @@ static uint32_t voice_init(const rl_orbis_call *k, const char *name)
 static uint32_t voice_start(const rl_orbis_call *k)
 {
     struct { uint64_t arena; uint32_t size, reserved[5]; } arg;
-    const bool exact = rl_orbis_local_control("sceVoiceStart");
-    const bool local = exact || rl_orbis_local_control("voice-offline");
     if (!voice_read(k->a[0], &arg, sizeof arg) || !arg.arena)
         return VOICE_BAD_ARG;
     if (voice.started)
@@ -80,9 +78,9 @@ static uint32_t voice_start(const rl_orbis_call *k)
     uint32_t expected = voice.application >= 0x10000000 ? 0x40000 : 0xc0000;
     if (arg.size != expected)
         return VOICE_BAD_ARENA;
-    if (!rl_orbis_guest_accessible(arg.arena, arg.size, exact ? RL_VM_R : RL_VM_RW))
+    if (!rl_orbis_guest_accessible(arg.arena, arg.size, RL_VM_RW))
         return VOICE_BAD_ARG;
-    if (!local)
+    if (!rl_orbis_local_control("sceVoiceStart") && !rl_orbis_local_control("voice-offline"))
         rl_orbis_stop("orbis-voice", "sceVoiceStart: valid-arena startup is not verified (RELIFT_ORBIS_ASSUME=voice-offline)");
     voice.started = voice.ever_started = true;
     return 0;
