@@ -17,6 +17,7 @@
 #include "fragment_cache.h"
 #include "unchanged.h"
 #include "pixel_vm.h"
+#include "ps_refill.h"
 #include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
@@ -2797,6 +2798,123 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
         memcpy(dst, a->backing.host + offset, n);
 #endif
     return true;
+}
+
+static uint64_t ps_serial;
+static _Thread_local uint64_t ps_epoch;
+
+const char *rl_ps_refill_lock(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+                              unsigned count, uint64_t target, uint64_t bytes)
+{
+    if (ownership != RL_PS_ISOLATED_FIXTURE)
+        return "PS retry writers";
+    if (!r || !sites || !count || count > RL_PS_SITE_LIMIT)
+        return "PS retry sites";
+    if (ps_epoch)
+        return "PS retry nested";
+    pthread_mutex_lock(&g_lock);
+    const direct_view *v = direct_view_at(target);
+    if (!bytes || !v || !v->gpu_only || v->alloc->amm_owned || !v->alloc->lifetime ||
+        bytes > v->span.end - target || v->offset > v->alloc->size || v->size > v->alloc->size - v->offset) {
+        pthread_mutex_unlock(&g_lock);
+        return "PS retry target";
+    }
+    if (ps_serial == UINT64_MAX) {
+        pthread_mutex_unlock(&g_lock);
+        return "PS retry epoch exhausted";
+    }
+    ps_epoch = ++ps_serial;
+    *r = (rl_ps_refill){ .epoch = ps_epoch, .target_lifetime = v->alloc->lifetime,
+                         .target_offset = v->offset + (target - v->addr), .target_bytes = bytes,
+                         .site_count = count };
+    memcpy(r->sites, sites, count * sizeof *sites);
+    return NULL;
+}
+
+void rl_ps_refill_unlock(void)
+{
+    if (ps_epoch) {
+        ps_epoch = 0;
+        pthread_mutex_unlock(&g_lock);
+    }
+}
+
+static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
+{
+    if (q->site >= r->site_count)
+        return "PS retry site";
+    const rl_ps_site *s = &r->sites[q->site];
+    if (q->root != s->root || q->version != s->version || q->offset != s->offset)
+        return "PS retry source mismatch";
+    if (q->words != s->words || !s->words || s->words > RL_PS_WORD_LIMIT || (s->words & (s->words - 1)))
+        return "PS retry count";
+    unsigned bytes = s->words * 4;
+    const uint64_t limit = UINT64_C(1) << 48;
+    if (!s->base || s->base >= limit || s->offset >= limit - s->base || bytes > limit - s->base - s->offset)
+        return "PS read wrap";
+    if (s->offset > s->extent || bytes > s->extent - s->offset)
+        return "PS read bounds";
+    uint64_t va = s->base + s->offset;
+    if (va != (((uint64_t)q->hi << 32) | q->lo) || (va & 3))
+        return "PS retry address";
+    if (r->count >= RL_PS_REPEATS || bytes > RL_PS_REPEATS * RL_PS_WORD_LIMIT * 4 - r->bytes)
+        return "PS retry limit 32";
+    for (unsigned i = 0; i < r->count; ++i)
+        if (r->entries[i].site == q->site)
+            return "PS retry no progress";
+
+    rl_ps_entry entry = { .site = q->site };
+    rl_orbis_ps_read_span *span = &entry.span;
+    rl_orbis_direct_result status = rl_orbis_ps_read_span_locked(va, bytes, span);
+    if (status == RL_DIRECT_UNMAPPED)
+        return "PS read unmapped";
+    if (status == RL_DIRECT_RIGHTS)
+        return "PS read denied";
+    if (status != RL_DIRECT_OK)
+        return "PS read unsupported view";
+    if (span->lifetime == r->target_lifetime && span->offset < r->target_offset + r->target_bytes &&
+        r->target_offset < span->offset + bytes)
+        return "PS read target alias";
+    for (uint64_t at = va; at < va + bytes;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        if ((b.tag >> FLEX_PROT_SHIFT) != RL_ORBIS_PROT_GPU_READ)
+            return "PS retry writers";
+        at = b.addr + b.size;
+    }
+    if (!direct_gpu_copy(direct_view_at(va)->alloc, span->offset, (uint8_t *)entry.data, NULL, bytes))
+        return "PS read copy failed";
+    r->entries[r->count++] = entry;
+    r->bytes += bytes;
+    return NULL;
+}
+
+rl_ps_action rl_ps_refill_step_locked(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal)
+{
+    static const rl_ps_request empty;
+    if (r->stop)
+        return RL_PS_STOP;
+    if (!ps_epoch || ps_epoch != r->epoch)
+        r->stop = "PS retry epoch lost";
+    else if (r->complete)
+        r->stop = "PS retry finished";
+    else if (!terminal)
+        r->stop = "PS retry missing terminal";
+    else if (*terminal)
+        r->stop = "PS read shader fault";
+    else if (!q)
+        r->stop = "PS retry missing request";
+    else if (!memcmp(q, &empty, sizeof empty)) {
+        r->complete = true;
+        return RL_PS_COMPLETE;
+    } else if (q->claimed != 1)
+        r->stop = "PS retry malformed";
+    else if ((((uint64_t)q->epoch_hi << 32) | q->epoch_lo) != r->epoch || q->attempt != r->count)
+        r->stop = "PS retry stale";
+    else if (q->kind != RL_PS_NEED_BYTES)
+        r->stop = q->kind == RL_PS_NEED_DESCRIPTOR ? "PS retry descriptor unsupported" : "PS retry kind";
+    else
+        r->stop = ps_copy_locked(r, q);
+    return r->stop ? RL_PS_STOP : RL_PS_REPEAT;
 }
 
 static bool gpu_span_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src)

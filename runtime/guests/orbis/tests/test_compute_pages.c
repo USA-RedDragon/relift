@@ -1,5 +1,6 @@
 #include "orbis_int.h"
 #include "runner.h"
+#include "ps_refill.h"
 
 #include <pthread.h>
 #include <sched.h>
@@ -198,6 +199,255 @@ TEST(orbis_ps_read_span_amm)
     CHECK(!rl_orbis_compute_view_lock(ps_gpu, &base, &bytes));
     CHECK(ps_refused(RL_AMM_START, 4, RL_DIRECT_AMM));
     rl_orbis_compute_view_unlock();
+}
+
+static const uint32_t ps_clean;
+static const rl_ps_request ps_empty;
+
+static rl_ps_site ps_site(uint32_t offset, uint32_t words)
+{
+    return (rl_ps_site){ .base = ps_gpu, .extent = 3 * RL_ORBIS_PAGE, .root = 7, .version = 5,
+                         .offset = offset, .words = words };
+}
+
+static rl_ps_request ps_request(const rl_ps_refill *r, unsigned site)
+{
+    const rl_ps_site *s = &r->sites[site];
+    uint64_t va = s->base + s->offset;
+    return (rl_ps_request){ .claimed = 1, .kind = RL_PS_NEED_BYTES, .epoch_lo = (uint32_t)r->epoch,
+                            .epoch_hi = (uint32_t)(r->epoch >> 32), .attempt = r->count, .site = site,
+                            .root = s->root, .version = s->version, .offset = s->offset,
+                            .lo = (uint32_t)va, .hi = (uint32_t)(va >> 32), .words = s->words };
+}
+
+static const char *ps_begin(rl_ps_refill *r, const rl_ps_site *sites, unsigned count)
+{
+    return rl_ps_refill_lock(r, RL_PS_ISOLATED_FIXTURE, sites, count, ps_gpu + 128, 32);
+}
+
+static bool ps_stop(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *fault, const char *why)
+{
+    rl_ps_refill before = *r;
+    bool ok = rl_ps_refill_step_locked(r, q, fault) == RL_PS_STOP && same_reason(r->stop, why) &&
+              r->count == before.count && r->bytes == before.bytes &&
+              !memcmp(r->entries, before.entries, sizeof r->entries) &&
+              rl_ps_refill_step_locked(r, &ps_empty, &ps_clean) == RL_PS_STOP && same_reason(r->stop, why);
+    rl_ps_refill_unlock();
+    return ok;
+}
+
+TEST(orbis_ps_refill_fields)
+{
+    CHECK(ps_setup());
+    rl_ps_refill r;
+    rl_ps_site s = ps_site(4, 2);
+    CHECK(same_reason(rl_ps_refill_lock(&r, RL_PS_UNPROVEN, &s, 1, ps_gpu, 4), "PS retry writers"));
+    CHECK(same_reason(rl_ps_refill_lock(&r, RL_PS_ISOLATED_FIXTURE, &s, 1, ps_gpu, UINT64_MAX),
+                      "PS retry target"));
+    CHECK(!ps_begin(&r, &s, 1));
+    rl_ps_request q = ps_request(&r, 0);
+    q.words = UINT32_MAX;
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry count"));
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    ++q.epoch_lo;
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry stale"));
+    for (size_t i = 0; i < sizeof q / sizeof(uint32_t); ++i) {
+        CHECK(!ps_begin(&r, &s, 1));
+        q = ps_request(&r, 0);
+        uint32_t wire[12];
+        memcpy(wire, &q, sizeof q);
+        wire[i] ^= 0x80000000u;
+        memcpy(&q, wire, sizeof q);
+        bool refused = rl_ps_refill_step_locked(&r, &q, &ps_clean) == RL_PS_STOP && r.stop && !r.count && !r.bytes;
+        rl_ps_refill_unlock();
+        CHECK(refused);
+    }
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    q.kind = RL_PS_NEED_DESCRIPTOR;
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry descriptor unsupported"));
+}
+
+TEST(orbis_ps_refill_spans)
+{
+    uint64_t io = ps_setup();
+    CHECK(io);
+    rl_ps_refill r;
+    rl_ps_site s = ps_site(2 * RL_ORBIS_PAGE - 4, 2);
+    CHECK(!ps_begin(&r, &s, 1));
+    rl_ps_request q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS read unmapped"));
+    CHECK(!ps_begin(&r, &s, 1));
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &ps_empty, &ps_clean), RL_PS_COMPLETE);
+    CHECK_EQ(r.bytes, 0);
+    rl_ps_refill_unlock();
+    s.words = 1;
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+    CHECK_EQ(r.bytes, 4);
+    rl_ps_refill_unlock();
+    s = ps_site(4, 2);
+    s.base = UINT64_MAX - 3;
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS read wrap"));
+    s.base = (UINT64_C(1) << 48) - 8;
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS read wrap"));
+    s = ps_site(4, 2);
+    s.extent = 11;
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS read bounds"));
+    s = ps_site(124, 2);
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS read target alias"));
+    s = ps_site(124, 1);
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+    rl_ps_refill_unlock();
+    CHECK_EQ(ps_map(io, ps_gpu + 4 * page_bytes, 4 * page_bytes, 1,
+                    RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE), 0);
+    s = ps_site(0, 1);
+    s.base = ps_gpu + 4 * page_bytes;
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry writers"));
+}
+
+TEST(orbis_ps_refill_terminal)
+{
+    CHECK(ps_setup());
+    rl_ps_refill r;
+    rl_ps_site s = ps_site(0, 1);
+    CHECK(!ps_begin(&r, &s, 1));
+    rl_ps_request q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, NULL, "PS retry missing terminal"));
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    uint32_t fault = 1;
+    CHECK(ps_stop(&r, &q, &fault, "PS read shader fault"));
+    CHECK(!ps_begin(&r, &s, 1));
+    CHECK(ps_stop(&r, NULL, &ps_clean, "PS retry missing request"));
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    q.claimed = 0;
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry malformed"));
+    CHECK(!ps_begin(&r, &s, 1));
+    q = ps_request(&r, 0);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+    CHECK_EQ(r.entries[0].data[0], 0);
+    q = ps_request(&r, 0);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry no progress"));
+}
+
+TEST(orbis_ps_refill_limits)
+{
+    CHECK(ps_setup());
+    rl_ps_refill r;
+    rl_ps_site sites[33];
+    for (unsigned i = 0; i < 33; ++i)
+        sites[i] = ps_site(256 + 64 * i, 16);
+    for (unsigned over = 0; over < 2; ++over) {
+        CHECK(!ps_begin(&r, sites, 33));
+        for (unsigned i = 0; i < 32; ++i) {
+            rl_ps_request q = ps_request(&r, i);
+            CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+            CHECK_EQ(r.count, i + 1);
+            CHECK_EQ(r.bytes, (i + 1) * 64);
+        }
+        CHECK_EQ(r.bytes, 2048);
+        if (over) {
+            rl_ps_request q = ps_request(&r, 32);
+            CHECK(ps_stop(&r, &q, &ps_clean, "PS retry limit 32"));
+        } else {
+            CHECK_EQ(rl_ps_refill_step_locked(&r, &ps_empty, &ps_clean), RL_PS_COMPLETE);
+            CHECK(ps_stop(&r, &ps_empty, &ps_clean, "PS retry finished"));
+        }
+    }
+}
+
+typedef struct ps_writer {
+    uint64_t io;
+    uint32_t value[3];
+} ps_writer;
+
+static void *ps_write_alias(void *arg)
+{
+    ps_writer *w = arg;
+    uint64_t alias = ps_gpu + 4 * page_bytes;
+    if (ps_map(w->io, alias, 2 * page_bytes, 2, rw) ||
+        !rl_orbis_write(alias + page_bytes - 4, w->value, sizeof w->value) ||
+        rl_orbis_munmap(alias, 2 * page_bytes))
+        return arg;
+    return NULL;
+}
+
+TEST(orbis_ps_refill_epoch)
+{
+    ps_writer w = { ps_setup(), { 11, 22, 33 } };
+    CHECK(w.io && !ps_write_alias(&w));
+    rl_ps_site sites[] = { ps_site(RL_ORBIS_PAGE - 4, 2), ps_site(RL_ORBIS_PAGE + 4, 1) };
+    rl_ps_refill r, fresh;
+    CHECK(!ps_begin(&r, sites, 2));
+    pthread_t writer;
+    w.value[0] = 77;
+    CHECK_EQ(pthread_create(&writer, NULL, ps_write_alias, &w), 0);
+    rl_ps_request q = ps_request(&r, 0);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+    CHECK_EQ(r.bytes, 8);
+    CHECK_EQ(r.entries[0].data[0], 11);
+    CHECK_EQ(r.entries[0].data[1], 22);
+    CHECK_EQ(r.entries[0].data[2], 0);
+    CHECK_EQ(r.entries[0].span.bytes, 8);
+    q = ps_request(&r, 1);
+    rl_ps_refill_unlock();
+    void *result;
+    CHECK_EQ(pthread_join(writer, &result), 0);
+    CHECK(!result);
+    CHECK(!ps_begin(&fresh, sites, 2));
+    CHECK(fresh.epoch != r.epoch);
+    CHECK(ps_stop(&r, &q, &ps_clean, "PS retry epoch lost"));
+    CHECK(!ps_begin(&r, sites, 2));
+    q = ps_request(&r, 0);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+    CHECK_EQ(r.entries[0].data[0], 77);
+    q = ps_request(&r, 1);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+    CHECK_EQ(r.entries[1].data[0], 33);
+    CHECK_EQ(r.bytes, 12);
+    CHECK_EQ(rl_ps_refill_step_locked(&r, &ps_empty, &ps_clean), RL_PS_COMPLETE);
+    rl_ps_refill_unlock();
+}
+
+TEST(orbis_ps_refill_remap)
+{
+    uint64_t io = ps_setup();
+    CHECK(io);
+    CHECK_EQ(rl_orbis_munmap(ps_gpu, 2 * page_bytes), 0);
+    CHECK_EQ(ps_map(io, ps_gpu, 2 * page_bytes, 1, RL_ORBIS_PROT_GPU_READ), 0);
+    CHECK_EQ(ps_map(io, ps_gpu + page_bytes, 3 * page_bytes, 1, RL_ORBIS_PROT_GPU_READ), 0);
+    rl_ps_site sites[] = { ps_site(RL_ORBIS_PAGE, 1), ps_site(0, 1) };
+    for (unsigned remap = 0; remap < 2; ++remap) {
+        rl_ps_refill r, fresh;
+        CHECK(!ps_begin(&r, sites, 2));
+        rl_ps_request q = ps_request(&r, 0);
+        CHECK_EQ(rl_ps_refill_step_locked(&r, &q, &ps_clean), RL_PS_REPEAT);
+        q = ps_request(&r, 1);
+        rl_ps_refill_unlock();
+        CHECK_EQ(rl_orbis_munmap(ps_gpu + page_bytes, page_bytes), 0);
+        if (remap)
+            CHECK_EQ(ps_map(io, ps_gpu + page_bytes, 3 * page_bytes, 1, RL_ORBIS_PROT_GPU_READ), 0);
+        CHECK(!ps_begin(&fresh, sites, 2));
+        CHECK(ps_stop(&r, &q, &ps_clean, "PS retry epoch lost"));
+        if (!remap)
+            CHECK_EQ(ps_map(io, ps_gpu + page_bytes, 3 * page_bytes, 1, RL_ORBIS_PROT_GPU_READ), 0);
+    }
 }
 
 TEST(orbis_compute_gpu_only_live_view)
