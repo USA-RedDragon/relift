@@ -72,6 +72,7 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32, snapshot_stop: &str) 
             && !relift_gpu_amdgpu::lower::discard_load_2d_form(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_d_format(i)
+            && !relift_gpu_amdgpu::lower::ps5_discard_sample_l_format(i)
             && !relift_gpu_amdgpu::lower::discard_lod_2d_form(i)
             && !relift_gpu_amdgpu::lower::discard_sample_clz_form(i)
     }) {
@@ -1250,7 +1251,9 @@ impl Catalog {
             return Ok(());
         }
         let compare = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ");
-        let gradient = program.iter().find(|i| i.name() == "IMAGE_SAMPLE_D");
+        let sampled = program
+            .iter()
+            .find(|i| matches!(i.name(), "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_L"));
         let lod = program.iter().any(|i| i.name() == "IMAGE_GET_LOD");
         let scalar_reads = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
         let snapshot_lod = lod
@@ -1316,7 +1319,7 @@ impl Catalog {
                 && !quad_join
                 && (inputs == 0
                     || inputs == 0x100
-                        && (snapshot_lod || (gradient.is_some() || compare) && !scalar_reads))
+                        && (snapshot_lod || (sampled.is_some() || compare) && !scalar_reads))
                 && declared == 0
                 && !flat
                 && !persp
@@ -1407,8 +1410,8 @@ impl Catalog {
                     self.arithmetic_channels.insert(code.clone(), channels);
                 }
                 (mode, requirements, spv, Some(plan))
-            } else if let Some(grad) = gradient {
-                let array = grad.field("DIM") == Some(5);
+            } else if let Some(sample) = sampled {
+                let array = sample.field("DIM") == Some(5);
                 let requirements = 4 | 16384 | 8192 | 2 | 16 | (u32::from(array) << 29);
                 let (mode, clamp) = pixel_key(sh[&10], requirements);
                 options.dx10_clamp = clamp;

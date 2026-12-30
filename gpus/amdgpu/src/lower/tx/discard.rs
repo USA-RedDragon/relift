@@ -264,6 +264,23 @@ pub(in crate::lower) fn sample_lz_format(i: &Inst) -> bool {
         && i.raw[1] >> 30 == 0
 }
 
+pub(in crate::lower) fn level_regs(i: &Inst) -> Option<[u32; 3]> {
+    if i.isa != crate::Isa::Ps5
+        || i.name() != "IMAGE_SAMPLE_L"
+        || i.raw[0] & !0xf02 != 0xf0900008
+        || i.raw[0] & 0xf00 == 0
+        || i.raw[1] >> 26 != 0
+    {
+        return None;
+    }
+    let x = i.raw[1] & 255;
+    match i.field("NSA")? {
+        0 if x <= 253 => Some([x, x + 1, x + 2]),
+        1 if i.raw[2] <= 0xffff => Some([x, i.field("VADDRA")?, i.field("VADDRB")?]),
+        _ => None,
+    }
+}
+
 pub(in crate::lower) fn gradient_regs(i: &Inst) -> Option<Vec<u32>> {
     if i.isa != crate::Isa::Ps5
         || i.name() != "IMAGE_SAMPLE_D"
@@ -651,8 +668,8 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
             words = words.max(match i.name() {
-                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ"
-                | "IMAGE_GET_LOD" => 12,
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_D"
+                | "IMAGE_SAMPLE_C_LZ" | "IMAGE_GET_LOD" => 12,
                 "IMAGE_LOAD" => 8,
                 _ => 0,
             });
@@ -712,6 +729,13 @@ impl<'a> Plan<'a> {
             defined[..2].fill(false);
         }
         let mut regions = vec![(self.body.len(), [true; 256])];
+        if self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_L")
+            && self.body.iter().any(|i| {
+                sample_lz_volume(i) || sample_lz_array(i) || !snapshot && i.name() == "IMAGE_LOAD"
+            })
+        {
+            return stop("needs separate IMAGE_SAMPLE_L descriptor linkage");
+        }
         if !snapshot && self.body.iter().any(sample_lz_format) && self.body.iter().any(load_2d_form)
         {
             return stop("needs mixed IMAGE_LOAD and IMAGE_SAMPLE_LZ linkage");
@@ -1072,9 +1096,14 @@ impl<'a> Plan<'a> {
                     defined[dst] = true;
                     helper_stale[dst] |= stale || narrowed && !whole;
                 }
-                "IMAGE_SAMPLE_D" => {
-                    let Some(regs) = gradient_regs(i) else {
-                        return unsupported(i, "pixel discard IMAGE_SAMPLE_D operands");
+                "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_D" => {
+                    let regs = if i.name() == "IMAGE_SAMPLE_L" {
+                        level_regs(i).map(Vec::from)
+                    } else {
+                        gradient_regs(i)
+                    };
+                    let Some(regs) = regs else {
+                        return unsupported(i, "pixel discard gradient or level operands");
                     };
                     let dst = (i.raw[1] >> 8 & 255) as usize;
                     let count = (i.raw[0] & 0xf00).count_ones() as usize;
@@ -1085,7 +1114,7 @@ impl<'a> Plan<'a> {
                     {
                         return unsupported(
                             i,
-                            "pixel discard IMAGE_SAMPLE_D sampler, destination or wait",
+                            "pixel discard gradient or level sampler, destination or wait",
                         );
                     }
                     if regs.iter().any(|&r| !defined[r as usize]) {
@@ -1322,6 +1351,11 @@ impl<'a> Plan<'a> {
                     } else {
                         load_2d(t, i, binding)?;
                     }
+                }
+                "IMAGE_SAMPLE_L" => {
+                    let exec = t.sreg(EXEC_LO);
+                    let live = t.nz(exec);
+                    t.when(live, |t| t.sample_single_level(i))?;
                 }
                 "IMAGE_SAMPLE_D" => {
                     let live = t.sreg(EXEC_LO);

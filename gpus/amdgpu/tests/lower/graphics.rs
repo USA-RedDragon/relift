@@ -414,6 +414,41 @@ fn ps5_discard_gradient(sample: &[u32], skip_reg: Option<u8>) -> Result<Vec<u32>
 }
 
 #[test]
+fn ps5_discard_sample_l_preserves_explicit_level() {
+    for sample in [
+        vec![0xf0900f08, 0x00400800],
+        vec![0xf0900f0a, 0x00400801, 0x0403],
+    ] {
+        let module = ps5_discard_gradient(&sample, None).expect("lower discard IMAGE_SAMPLE_L");
+        spirv_val(&module);
+        let mut words = &module[5..];
+        let mut hits = 0;
+        while let Some(&header) = words.first() {
+            let (i, tail) = words.split_at((header >> 16) as usize);
+            if header as u16 == 88 {
+                assert_eq!(i.len(), 7);
+                assert_eq!(i[5], 2);
+                hits += 1;
+            }
+            words = tail;
+        }
+        assert_eq!(hits, 1);
+    }
+    for reg in 0..3 {
+        assert!(ps5_discard_gradient(&[0xf0900f08, 0x00400800], Some(reg)).is_err());
+    }
+    for sample in [
+        vec![0xf0900f08, 0x004008fe],
+        vec![0xf0900f08, 0x40400800],
+        vec![0xf0900f0a, 0x00400800, 0x010403],
+        vec![0xf0900f08, 0x0040fe00],
+        vec![0xf0900f08, 0x00600800],
+    ] {
+        assert!(ps5_discard_gradient(&sample, None).is_err());
+    }
+}
+
+#[test]
 fn ps5_discard_sample_d_uses_explicit_gradients_on_surviving_lanes() {
     use relift_gpu_nv::spirv::op;
 

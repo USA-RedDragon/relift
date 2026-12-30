@@ -1596,7 +1596,13 @@ impl Tx {
             let vec = self.m.t_vec(float, dim + array + 1);
             self.m.emit(op::COMPOSITE_CONSTRUCT, vec, &components)
         };
-        let zero = self.m.c_f32(0);
+        let level = if i.name() == "IMAGE_SAMPLE_L" {
+            let reg = i.field("VADDRB").unwrap_or(addr + 2);
+            let bits = self.vreg(reg, lane);
+            self.f(bits)
+        } else {
+            self.m.c_f32(0)
+        };
         let rgba = self.m.t_vec(float, 4);
         let color = if let Some(bias) = bias {
             const BIAS: u32 = 1;
@@ -1612,7 +1618,7 @@ impl Tx {
             self.m.emit(
                 op::IMAGE_SAMPLE_EXPLICIT_LOD,
                 rgba,
-                &[resource, coord, LOD, zero],
+                &[resource, coord, LOD, level],
             )
         };
         self.write_sample(i, dst, lane, float, color);

@@ -749,6 +749,28 @@ fn nonconsecutive_level_zero_2d_keeps_unproved_discard_linkage_stopped() {
 }
 
 #[test]
+fn exact_discard_explicit_level_uses_sampler_and_snapshot() {
+    let words = [
+        0x7e040280, 0x7e0602f0, 0x7e0802f2, 0xf0900f0a, 0x00400802, 0x0403, 0xbf8c3f70, 0x7c2200ff,
+        0x41880000, 0xbf880003, 0xf800180f, 0x0b0a0908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = catalog_inputs(&words, 9, [0x100, 0x100, 12, 0xc0000, 0, 0])
+        .expect("direct IMAGE_SAMPLE_L");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384 | 8192 | 2 | 16);
+    assert!(spv[5..].contains(&0x0007_0058));
+    let mut snap = vec![0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f];
+    snap.extend(words);
+    snap[9] = 0x00c40802;
+    snap[12] = 0x7c2204ff;
+    let rows = discard_snapshot_catalog(&snap).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
+    snap[9] ^= 1 << 21;
+    assert!(discard_snapshot_catalog(&snap).is_err());
+}
+
+#[test]
 fn exact_discard_sample_d_binds_image_and_sampler() {
     for (op, array) in [(0xf0880f08, 0), (0xf0880f28, 1 << 29)] {
         let words = [
