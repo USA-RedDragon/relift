@@ -418,6 +418,19 @@ fn prove_impl(
                 state.write(d, false, SCALAR)?;
                 state.scc |= i.name() == "S_ADDK_I32";
             }
+            "S_CSELECT_B64" if discard.is_some_and(|(_, _, snapshot)| snapshot) => {
+                state.scc.then_some(())?;
+                let a = state.read(i, i.field("SSRC0")?, true)?;
+                let b = state.read(i, i.field("SSRC1")?, true)?;
+                state.write(
+                    i.field("SDST")?,
+                    true,
+                    Value {
+                        uniform: a.uniform && b.uniform,
+                        mask: a.mask && b.mask,
+                    },
+                )?;
+            }
             "S_WQM_B32" | "S_WQM_B64" if discard.is_some() => {
                 state.write(EXEC_LO, wide, MASK)?;
                 state.scc = false;

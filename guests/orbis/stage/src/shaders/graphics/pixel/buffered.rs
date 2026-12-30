@@ -129,6 +129,15 @@ pub(crate) fn prove(
                 state.scalars &= !mask;
                 primitive_live &= mask & (1 << users) == 0;
             }
+            "S_ADD_I32" if !level_zero => {
+                let mask = scalar_range(dst, 1)?;
+                if dst >= 106 || !state.scalar(source, false) || !state.scalar(w >> 8 & 255, false)
+                {
+                    return Err("buffered ADD pending or nonuniform scalar".into());
+                }
+                state.scalars |= mask;
+                primitive_live &= mask & (1 << users) == 0;
+            }
             "S_LSHL_B32" if !level_zero && source < 108 && state.scalars & (1 << source) != 0 => {
                 let mask = scalar_range(dst, 1)?;
                 state.scalars |= mask;

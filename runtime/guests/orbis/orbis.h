@@ -337,6 +337,8 @@ typedef struct rl_orbis_indirect {
     const rl_orbis_sample *extended_samples;
     /** @brief Version 9 compares pixel source IDs; 10 compares a loaded source with an immediate. Bypass on equality iff set. */
     bool snapshot_equal;
+    /** @brief Version 11 compares (loaded source & guard_mask) with guard_value. */
+    uint32_t guard_mask;
 } rl_orbis_indirect;
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0

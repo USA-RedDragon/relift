@@ -3237,26 +3237,27 @@ static bool indirect_sample(const rl_orbis_program *program, rl_orbis_pm4 *p, co
         }
         return ordered_sampled_image(p, k, resolved, d, texture);
     }
-    if (record->version != 1 && record->version != 9 && record->version != 10)
+    if (record->version != 1 && (record->version < 9 || record->version > 11))
         return rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor version");
     bool joined = (ps->requirements & RL_ORBIS_PS_GUARDED_JOIN) != 0;
     if (joined && !record->guard)
         return rl_orbis_pm4_fail(p, k, "missing perspective guard");
     const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
     bool bypass;
-    if (record->version == 9 || record->version == 10) {
+    if (record->version >= 9) {
         if (!joined || !(ps->requirements & RL_ORBIS_PS_QUAD_CONTROL) || !ps->pixel_load_count ||
-            (record->guard <= 32 && (record->version == 10 || record->guard_value <= 32)))
+            (record->guard <= 32 && (record->version >= 10 || record->guard_value <= 32)))
             return rl_orbis_pm4_fail(p, k, "guarded quad snapshot launch");
         bool valid[32 + SHADOW_WORDS];
         if (!pixel_loads(p, k, d, ps, user, flat, valid, SHADOW_WORDS))
             return false;
         const uint32_t *left = pixel_source(user, flat, valid, SHADOW_WORDS, record->guard, 1);
-        const uint32_t *right = record->version == 10 ? &record->guard_value :
+        const uint32_t *right = record->version >= 10 ? &record->guard_value :
             pixel_source(user, flat, valid, SHADOW_WORDS, record->guard_value, 1);
         if (!left || !right)
             return rl_orbis_pm4_fail(p, k, "guarded quad snapshot comparison");
-        bypass = (*left == *right) == record->snapshot_equal;
+        uint32_t mask = record->version == 11 ? record->guard_mask : UINT32_MAX;
+        bypass = ((*left & mask) == *right) == record->snapshot_equal;
     } else {
         if (record->guard > ps->user_sgprs || (!record->guard && record->guard_value))
             return rl_orbis_pm4_fail(p, k, "unsupported indirect guard");

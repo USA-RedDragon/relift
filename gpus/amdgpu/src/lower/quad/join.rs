@@ -27,6 +27,7 @@ enum Scalar {
     },
     Literal,
     Extract,
+    Masked,
     Select(u32),
 }
 
@@ -240,6 +241,8 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
     state.v[..2].copy_from_slice(&[Lane::I, Lane::J]);
     let mut bypass: Option<(usize, usize, State)> = None;
     let mut guard = None;
+    let mut masked = false;
+    let immediate = |s: usize| s == 255 || QuadTexture::inline_guard(s as u32).is_some();
     let mut joined = false;
     let mut primitive = false;
     let mut table = None;
@@ -354,6 +357,30 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
             }
             "S_ENDPGM" if k + 1 == p.len() && exports == targets && clamp => (),
             _ if state.exec != Exec::Whole => return Err("guarded quad inactive helper".into()),
+            "S_BITCMP1_B32" | "S_AND_B32" if frozen && guard.is_none() && !inside && !joined => {
+                if state.s.get(a) != Some(&Scalar::Frozen) || !immediate(b) {
+                    return Err("guarded quad masked guard pending or nonuniform source".into());
+                }
+                if i.name() == "S_BITCMP1_B32" {
+                    guard = Some(k);
+                } else {
+                    if d >= state.s.len()
+                        || matches!(state.s[d], Scalar::Saved | Scalar::Pending)
+                        || masked
+                    {
+                        return Err("guarded quad masked guard destination".into());
+                    }
+                    masked = true;
+                    state.s[d] = Scalar::Masked;
+                }
+            }
+            "S_CMP_LG_U32"
+                if guard.is_none()
+                    && (state.s.get(a) == Some(&Scalar::Masked) && immediate(b)
+                        || state.s.get(b) == Some(&Scalar::Masked) && immediate(a)) =>
+            {
+                guard = Some(k);
+            }
             "S_CMP_EQ_U32" if frozen && guard.is_none() => {
                 let operand = |s| state.integer(s) || QuadTexture::inline_guard(s as u32).is_some();
                 if !operand(a)
@@ -366,7 +393,7 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                 guard = Some(k);
             }
             "S_CMP_LG_U32" if guard.is_none() && (128..=208).contains(&a) => {
-                if state.s.get(b) != Some(&Scalar::User) {
+                if state.s.get(b) != Some(&Scalar::User) || masked {
                     return Err("guarded quad uniform guard source".into());
                 }
                 guard = Some(k);
@@ -390,7 +417,9 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
                     && !joined
                     && w & 0x8000 == 0
                     && guard.is_some_and(|site| {
-                        i.name() == "S_CBRANCH_SCC0" || p[site].name() == "S_CMP_EQ_U32"
+                        i.name() == "S_CBRANCH_SCC0"
+                            || masked
+                            || matches!(p[site].name(), "S_CMP_EQ_U32" | "S_BITCMP1_B32")
                     }) =>
             {
                 if state.s.contains(&Scalar::Pending) {

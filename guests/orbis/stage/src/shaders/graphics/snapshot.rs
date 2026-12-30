@@ -289,6 +289,18 @@ fn prove_impl(
             "S_CSELECT_B64" if joined => {
                 state.write(dst, 2)?.fill(Source::default());
             }
+            "S_BITCMP1_B32" if let Some(pair) = join_pair.take() => {
+                let bit =
+                    super::indirect::guard_constant(i, b).ok_or("pixel snapshot bit index")?;
+                *pair = [state.span(a, 1)?, 1 << (bit & 31)];
+            }
+            "S_AND_B32" if let Some(pair) = join_pair.as_deref_mut() => {
+                let mask =
+                    super::indirect::guard_constant(i, b).ok_or("pixel snapshot AND mask")?;
+                *pair = [state.span(a, 1)?, mask];
+                state.write(dst, 1)?[0] = Source::default();
+            }
+            "S_CMP_LG_U32" if join_pair.take().is_some() => (),
             "S_CMP_EQ_U32" if let Some(pair) = join_pair.take() => {
                 *pair = match (a, b) {
                     (128..=208 | 240..=248, reg) | (reg, 128..=208 | 240..=248) => {
@@ -397,6 +409,23 @@ fn prove_impl(
                     ..Source::default()
                 };
                 condition = None;
+            }
+            "S_CSELECT_B64" if discard => {
+                let pair = |r: u32| -> Result<_, String> {
+                    match r {
+                        0..=104 if r.is_multiple_of(2) => Ok([state.read(r)?, state.read(r + 1)?]),
+                        126 | 128..=208 | 255 => Ok([Source::default(); 2]),
+                        _ => Err("pixel snapshot select mask or pair source".into()),
+                    }
+                };
+                let left = pair(a)?;
+                let right = pair(b)?;
+                let selected = if left == right {
+                    left
+                } else {
+                    [Source::default(); 2]
+                };
+                state.write(dst, 2)?.copy_from_slice(&selected);
             }
             "S_AND_B64" if discard && a == 128 && b == 128 => {
                 state.write(dst, 2)?.fill(Source::default());

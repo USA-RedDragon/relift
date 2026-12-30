@@ -1273,6 +1273,30 @@ fn discard_snapshot_compare_after_color_load() {
 }
 
 #[test]
+fn snapscalar_select() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(3..3, [0xbf068010, 0x858c0010, 0x85ea807e]);
+    let run = discard_snapshot_catalog;
+    words.insert(8, 0x02000300);
+    run(&words).unwrap();
+    let mut same = words.clone();
+    same[4] = 0x85901010;
+    run(&same).unwrap();
+    for (at, inst) in [
+        (2, 0xbf8c017f),
+        (3, 0xbf800000),
+        (4, 0x858c0011),
+        (4, 0x858c006a),
+        (4, 0x85900010),
+        (5, 0x85ea8010),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = inst;
+        assert!(run(&bad).is_err(), "{at}");
+    }
+}
+
+#[test]
 fn exact_discard_snapshots_loaded_image() {
     let rows = discard_snapshot_catalog(&DISCARD_SNAPSHOT).unwrap();
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
@@ -3165,6 +3189,64 @@ fn guarded_quad_word_select() {
     }
     words.swap(10, 11);
     assert!(run(&words).is_err());
+}
+
+#[test]
+fn snapscalar_quad() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = 0xbf0da06a;
+    words[12] = 0xbf850045;
+    words.splice(1..1, [0xf4040a03, 0xfa000000, 0xbf8cc07f]);
+    words.splice(7..7, [0xf4001a94, 0xfa000000, 0xbf8cc07f]);
+    let run = |p: &[u32]| catalog(p, 4, 2, 2, 12);
+    let rows = run(&words).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".version = 11,"));
+    assert!(
+        text.contains(".guard = 35, .guard_value = 0, .snapshot_equal = false, .guard_mask = 1u")
+    );
+    if let Some(path) = std::env::var_os("RELIFT_SNAPSCALAR_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    let mut float_bit = words.clone();
+    float_bit[10] = 0xbf0df26a;
+    let mut raw = String::new();
+    run(&float_bit).unwrap().emit_indirect(&mut raw).unwrap();
+    assert!(raw.contains(".guard_mask = 1u"));
+    for inst in [0xbf0da07e, 0xbf0d206a, 0xbf0da020] {
+        let mut bad = words.clone();
+        bad[10] = inst;
+        assert!(run(&bad).is_err());
+    }
+    words[18] = 0xbf840045;
+    words.splice(10..11, [0x8706856a, 0xbf078106]);
+    let mut masked = String::new();
+    run(&words).unwrap().emit_indirect(&mut masked).unwrap();
+    assert!(
+        masked.contains(".guard = 35, .guard_value = 1, .snapshot_equal = true, .guard_mask = 5u")
+    );
+    let mut floats = words.clone();
+    floats[10] = 0x8706f26a;
+    floats[11] = 0xbf07f206;
+    let mut raw = String::new();
+    run(&floats).unwrap().emit_indirect(&mut raw).unwrap();
+    let one = 1.0f32.to_bits();
+    assert!(raw.contains(&format!(
+        ".guard_value = {one}, .snapshot_equal = true, .guard_mask = {one}u"
+    )));
+    for (at, value) in [
+        (9, 0xbf8c017f),
+        (10, 0x8720856a),
+        (10, 0x8706857e),
+        (11, 0xbf078120),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        assert!(run(&bad).is_err());
+    }
 }
 
 #[test]
@@ -5061,6 +5143,17 @@ fn buffered_sample_uses_the_live_image_and_sampler_loads() {
     let mut recipe = String::new();
     c.emit_indirect(&mut recipe).unwrap();
     assert!(recipe.contains(".version = 7, .load_count = 1"));
+    let mut add = words.to_vec();
+    add[23] = 0x5e00120c;
+    add.insert(22, 0x810c8108);
+    translate(&add).unwrap();
+    for inst in [0x810c810e, 0x810e8108, 0x810c817e, 0x810c8150] {
+        add[22] = inst;
+        assert!(translate(&add).is_err());
+    }
+    add.remove(22);
+    add.insert(5, 0x810c8108);
+    assert!(translate(&add).is_err());
     assert!(recipe.contains(".image_sgpr = 9, .dimension = 1, .inline_sampler = { 17u }"));
     for index in [2, 5, 11, 12, 13, 15, 18, 21, 22] {
         let mut bad = words;

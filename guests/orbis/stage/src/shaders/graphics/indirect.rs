@@ -48,10 +48,17 @@ pub(super) struct Record {
     sampler: Path,
     guard: u32,
     value: u32,
-    snapshot_equal: Option<(bool, bool)>,
+    snapshot_equal: Option<(bool, Comparison)>,
     inline_sampler: Option<[u32; 4]>,
     pub(super) planes: Option<PlaneSnapshot>,
     indexed: Option<Indexed>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Comparison {
+    Source,
+    Immediate,
+    Masked(u32),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -102,11 +109,15 @@ impl Record {
         if let Some(p) = self.planes {
             return p.emit(c, row);
         }
-        if let Some((equal, immediate)) = self.snapshot_equal {
-            let version = if immediate { 10 } else { 9 };
+        if let Some((equal, comparison)) = self.snapshot_equal {
+            let (version, suffix) = match comparison {
+                Comparison::Source => (9, String::new()),
+                Comparison::Immediate => (10, String::new()),
+                Comparison::Masked(mask) => (11, format!(", .guard_mask = {mask}u")),
+            };
             return writeln!(
                 c,
-                "    {{ .row = {row}, .version = {version}, .image = {}, .sampler = {}, .guard = {}, .guard_value = {}, .snapshot_equal = {equal} }},",
+                "    {{ .row = {row}, .version = {version}, .image = {}, .sampler = {}, .guard = {}, .guard_value = {}, .snapshot_equal = {equal}{suffix} }},",
                 self.image, self.sampler, self.guard, self.value
             );
         }
@@ -138,12 +149,18 @@ pub(super) fn quad(
         .position(|i| i.name().starts_with("S_CBRANCH_"))
         .unwrap_or(program.len());
     let prefix = &program[..end];
-    let proof = if prefix
-        .iter()
-        .any(|i| matches!(i.name(), "S_LOAD_DWORD" | "S_BUFFER_LOAD_DWORD"))
-    {
+    let proof = if prefix.iter().any(|i| {
+        matches!(
+            i.name(),
+            "S_LOAD_DWORD" | "S_BUFFER_LOAD_DWORD" | "S_BITCMP1_B32" | "S_AND_B32"
+        )
+    }) {
         let proof = lower_quad_snapshot(program, users, dx10)?;
-        if program[proof.guard].name() == "S_CMP_EQ_U32" {
+        if matches!(
+            program[proof.guard].name(),
+            "S_CMP_EQ_U32" | "S_BITCMP1_B32"
+        ) || prefix.iter().any(|i| i.name() == "S_AND_B32")
+        {
             let mut pair = [0; 2];
             *plan = Some(super::snapshot::prove_join(prefix, users, &mut pair)?);
             let equal = program[end].name() == "S_CBRANCH_SCC1";
@@ -206,15 +223,21 @@ fn paths(
         },
     };
     let (guard, value, snapshot_equal) = if let Some(([left, right], equal)) = frozen {
-        if right == 0 {
+        if cmp.name() == "S_BITCMP1_B32" {
+            (left, 0, Some((!equal, Comparison::Masked(right))))
+        } else if cmp.name() == "S_CMP_LG_U32" || right == 0 {
             let bits = cmp.raw[0];
-            let inline = relift_gpu_amdgpu::lower::QuadTexture::inline_guard;
+            let inline = |code| guard_constant(cmp, code);
             let value = inline(bits & 255)
                 .or_else(|| inline(bits >> 8 & 255))
                 .ok_or("guarded quad comparison")?;
-            (left, value, Some((equal, true)))
+            if cmp.name() == "S_CMP_LG_U32" {
+                (left, value, Some((!equal, Comparison::Masked(right))))
+            } else {
+                (left, value, Some((equal, Comparison::Immediate)))
+            }
         } else {
-            (left, right, Some((equal, false)))
+            (left, right, Some((equal, Comparison::Source)))
         }
     } else {
         let guard = 1 + (cmp.raw[0] >> 8 & 255);
@@ -465,6 +488,10 @@ pub(super) fn plane_snapshot(p: &[Inst]) -> Result<Record, String> {
         planes: Some(record),
         indexed: None,
     })
+}
+
+pub(super) fn guard_constant(i: &Inst, code: u32) -> Option<u32> {
+    relift_gpu_amdgpu::lower::QuadTexture::inline_guard(code).or_else(|| constant(i, code))
 }
 
 pub(super) fn constant(i: &Inst, code: u32) -> Option<u32> {
