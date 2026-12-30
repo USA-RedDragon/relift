@@ -645,6 +645,11 @@ RL_RUNTIME_API void rl_vm_kernel_copy(rl_vm *vm, uint64_t dst, uint64_t src, uin
 /** @brief Copies host bytes into guest memory ignoring guest permissions. */
 RL_RUNTIME_API void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
 RL_RUNTIME_API int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_t size);
+typedef void (*rl_vm_delta_store)(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t size);
+/** @brief Apply only changed bytes under the VM and code guards after checking all changed pages.
+ * The store must not fail, reenter the VM, or write unchanged bytes. NULL selects word CAS. */
+RL_RUNTIME_API const char *rl_vm_kernel_delta_apply_checked(rl_vm *vm, uint64_t dst, const void *before, const void *after,
+                                                            size_t size, rl_vm_delta_store store);
 RL_RUNTIME_API const char *rl_vm_kernel_delta_checked(rl_vm *vm, uint64_t dst, const void *before, const void *after,
                                                       size_t size);
 /**

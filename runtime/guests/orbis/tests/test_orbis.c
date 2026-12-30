@@ -16554,6 +16554,40 @@ static void *direct_write_neighbor(void *arg)
     return NULL;
 }
 
+TEST(orbis_draw_delta_neighbors)
+{
+    enum { TILE = 65536 };
+    const uint64_t addr = 0x400000;
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(addr, TILE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    static uint8_t before[TILE], after[TILE], expected[TILE], got[TILE];
+    memset(expected, 0x57, TILE);
+    CHECK(rl_orbis_write(addr, expected, TILE));
+    for (unsigned i = 0; i < TILE; i++)
+        if ((i / 8) & (1u << (i % 8)))
+            expected[i] = after[i] = (uint8_t)(1 + i % 255);
+    CHECK_EQ(rl_orbis_protect(addr + TILE - RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ), 0);
+    CHECK(rl_orbis_draw_publish(addr, before, after, TILE, false));
+    CHECK(rl_orbis_read(addr, got, TILE));
+    for (unsigned i = 0; i < TILE; i++)
+        CHECK_EQ(got[i], 0x57);
+    CHECK_EQ(rl_orbis_protect(addr + TILE - RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    direct_writer w = { .cpu = rl_orbis_mem() + addr + 9 };
+    expected[9] = 0x7b;
+    pthread_t id;
+    CHECK_EQ(pthread_create(&id, NULL, direct_write_neighbor, &w), 0);
+    while (!atomic_load(&w.ready))
+        sched_yield();
+    const char *reason = NULL;
+    for (unsigned i = 0; i < 256 && !reason; ++i)
+        reason = rl_orbis_draw_publish(addr, before, after, TILE, false);
+    atomic_store(&w.done, true);
+    CHECK_EQ(pthread_join(id, NULL), 0);
+    CHECK(!reason);
+    CHECK(rl_orbis_read(addr, got, TILE));
+    CHECK(!memcmp(got, expected, TILE));
+}
+
 TEST(orbis_map2_delta_words)
 {
     const uint64_t base = UINT64_C(0x200010000), page = 65536;

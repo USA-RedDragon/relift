@@ -1168,7 +1168,8 @@ static const char *delta_check(const rl_vm *vm, uint64_t addr)
     return NULL;
 }
 
-static const char *vm_kernel_delta_c(rl_vm *vm, uint64_t dst, const uint8_t *before, const uint8_t *after, size_t size)
+static const char *vm_kernel_delta_c(rl_vm *vm, uint64_t dst, const uint8_t *before, const uint8_t *after, size_t size,
+                                     rl_vm_delta_store store)
 {
     vm_delta_page local[16], *pages = local;
     const char *error = NULL;
@@ -1205,6 +1206,11 @@ static const char *vm_kernel_delta_c(rl_vm *vm, uint64_t dst, const uint8_t *bef
     }
     for (size_t i = 0; i < count; ++i) {
         const size_t begin = pages[i].offset, end = begin + pages[i].size;
+        if (store) {
+            store(vm->base + dst + begin, before + begin, after + begin, pages[i].size);
+            rl_dirty_mark_vm(vm, dst + begin, pages[i].size);
+            continue;
+        }
         bool stored = false;
         for (size_t off = begin; off < end;) {
             size_t n = 8;
@@ -1631,10 +1637,16 @@ int rl_vm_kernel_write_checked(rl_vm *vm, uint64_t dst, const void *src, uint64_
 
 const char *rl_vm_kernel_delta_checked(rl_vm *vm, uint64_t dst, const void *before, const void *after, size_t size)
 {
+    return rl_vm_kernel_delta_apply_checked(vm, dst, before, after, size, NULL);
+}
+
+const char *rl_vm_kernel_delta_apply_checked(rl_vm *vm, uint64_t dst, const void *before, const void *after, size_t size,
+                                             rl_vm_delta_store store)
+{
     if (!size)
         return NULL;
     SLOT_IN(dst, size, d, "vm-delta-outside-space");
-    return vm_kernel_delta_c(vm, d, before, after, size);
+    return vm_kernel_delta_c(vm, d, before, after, size, store);
 }
 
 void rl_vm_kernel_read(rl_vm *vm, void *dst, uint64_t src, uint64_t size)

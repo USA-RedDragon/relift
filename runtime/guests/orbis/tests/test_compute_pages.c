@@ -105,6 +105,17 @@ TEST(orbis_compute_gpu_only_live_view)
     CHECK(!memcmp(got, (uint8_t[]){ 9, 2, 3, 4 }, sizeof got));
     CHECK(!rl_orbis_read(gpu, got, sizeof got));
     CHECK(!rl_orbis_write(gpu, seed, sizeof seed));
+    uint8_t old[30] = { 0 }, updated[30] = { 0 }, merged[30], actual[30];
+    memset(merged, 0x7a, sizeof merged);
+    CHECK(rl_orbis_agc_write(gpu - 13, merged, sizeof merged));
+    for (unsigned i = 0; i < sizeof updated; i += 2)
+        merged[i] = updated[i] = (uint8_t)(0x80 + i);
+    CHECK(!rl_orbis_draw_publish(gpu - 13, old, updated, sizeof updated, false));
+    CHECK(rl_orbis_agc_read(gpu - 13, actual, sizeof actual));
+    CHECK(!memcmp(actual, merged, sizeof actual));
+    CHECK(rl_orbis_draw_publish(input - 2, seed, next, sizeof seed, false));
+    CHECK(rl_orbis_read(alias + tile - 2, got, sizeof got));
+    CHECK(!memcmp(got, (uint8_t[]){ 9, 2, 3, 4 }, sizeof got));
 }
 
 TEST(orbis_compute_publish_requires_snapshot_access)

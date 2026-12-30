@@ -1428,6 +1428,17 @@ static const char *count_depth_publish(uint64_t addr, const uint8_t *before, con
     return rl_orbis_compute_publish(addr, before, after, n, locked);
 }
 
+static bool read_then_change_tile(uint64_t addr, void *out, size_t n)
+{
+    if (!rl_orbis_agc_read(addr, out, n))
+        return false;
+    if (n == 65536 && (addr == 0x400000 || addr == 0x420000)) {
+        uint8_t value = 0x79;
+        return rl_orbis_write(addr, &value, 1) && rl_orbis_write(addr + n - 1, &value, 1);
+    }
+    return true;
+}
+
 TEST(pm4_gfx10_tiled_depth_writeback)
 {
     CHECK(rl_orbis_draw_require());
@@ -1500,6 +1511,27 @@ TEST(pm4_gfx10_tiled_depth_writeback)
     CHECK_EQ(depth_publications, 1);
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     CHECK_EQ(depth_publications, 1);
+    p->read = read_then_change_tile;
+    p->publish = rl_orbis_compute_publish;
+    CHECK(rl_orbis_write(0x420000, initial, TILE));
+    static uint8_t color[TILE];
+    CHECK(rl_orbis_write(0x400000, color, TILE));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    ((uint8_t *)expected)[0] = ((uint8_t *)expected)[TILE - 1] = 0x79;
+    color[0] = color[TILE - 1] = 0x79;
+    for (unsigned y = 0; y < HEIGHT; y++) {
+        for (unsigned x = 0; x < WIDTH; x++) {
+            uint64_t off;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, PITCH, x, y, MASK, &off));
+            CHECK(off <= TILE - 4);
+            color[off + 3] = 0xff;
+        }
+    }
+    CHECK(rl_orbis_read(0x400000, actual, TILE));
+    CHECK_EQ(((uint8_t *)actual)[0], 0x79);
+    CHECK(!memcmp(actual, color, TILE));
+    CHECK(rl_orbis_read(0x420000, actual, TILE));
+    CHECK(!memcmp(actual, expected, TILE));
     rl_orbis_pm4_free(p);
 }
 

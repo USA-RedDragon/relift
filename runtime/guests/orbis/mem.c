@@ -1736,7 +1736,6 @@ bool rl_orbis_compute_view_write_locked(uint64_t addr, const void *src, size_t n
     return gpu_span_locked(addr, n, RL_VM_W, NULL, NULL) && gpu_span_locked(addr, n, RL_VM_W, NULL, src);
 }
 
-#if defined(__linux__)
 /** @brief Add within each byte's low seven bits to mark nonzero lanes without carrying into neighbors. */
 static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t bytes)
 {
@@ -1770,7 +1769,6 @@ static void direct_delta_words(uint8_t *dst, const uint8_t *before, const uint8_
         if (before[i] != after[i])
             dst[i] = after[i];
 }
-#endif
 
 static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n)
 {
@@ -1827,7 +1825,8 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
     return NULL;
 }
 
-const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+static const char *publish_delta(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked,
+                                 rl_vm_delta_store store)
 {
     if (!locked)
         pthread_mutex_lock(&g_lock);
@@ -1852,7 +1851,7 @@ const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const
             bytes = b.size - (at - b.addr);
         if (gpu_direct_block(&b)) {
             if (start < offset)
-                reason = rl_vm_kernel_delta_checked(&g_vm, addr + start, before + start, after + start, offset - start);
+                reason = rl_vm_kernel_delta_apply_checked(&g_vm, addr + start, before + start, after + start, offset - start, store);
             if (!reason && memcmp(before + offset, after + offset, bytes))
                 reason = direct_gpu_delta(at, before + offset, after + offset, bytes);
             start = offset + bytes;
@@ -1860,10 +1859,20 @@ const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const
         offset += bytes;
     }
     if (!reason && start < n)
-        reason = rl_vm_kernel_delta_checked(&g_vm, addr + start, before + start, after + start, n - start);
+        reason = rl_vm_kernel_delta_apply_checked(&g_vm, addr + start, before + start, after + start, n - start, store);
     if (!locked)
         pthread_mutex_unlock(&g_lock);
     return reason;
+}
+
+const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    return publish_delta(addr, before, after, n, locked, NULL);
+}
+
+const char *rl_orbis_draw_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    return publish_delta(addr, before, after, n, locked, direct_delta_words);
 }
 
 static void image_gpu_insert(image_gpu_range **p, image_gpu_range *r)

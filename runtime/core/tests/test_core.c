@@ -1944,6 +1944,16 @@ TEST(vm_delta_preserves_current_neighbors_and_skips_clean_pages)
     rl_vm_destroy(&vm);
 }
 
+static unsigned delta_stores;
+
+static void store_delta_bytes(uint8_t *dst, const uint8_t *before, const uint8_t *after, size_t n)
+{
+    delta_stores++;
+    for (size_t i = 0; i < n; i++)
+        if (before[i] != after[i])
+            dst[i] = after[i];
+}
+
 TEST(vm_delta_preflights_a_late_watch_and_read_only_page)
 {
     rl_vm vm;
@@ -1960,6 +1970,10 @@ TEST(vm_delta_preflights_a_late_watch_and_read_only_page)
     CHECK(rl_cw_query(pg).watched);
     CHECK_EQ(t_mem()[pg - 8], 0);
     CHECK_EQ(t_mem()[pg], 0);
+    delta_stores = 0;
+    reason = rl_vm_kernel_delta_apply_checked(&vm, pg - 8, before, after, sizeof before, store_delta_bytes);
+    CHECK(reason && strcmp(reason, "vm-delta-code-watch") == 0);
+    CHECK_EQ(delta_stores, 0);
     vm.change_hook = NULL;
     CHECK_EQ(rl_cw_set(pg, vm.host_page, RL_CW_NONE), 0);
     CHECK_EQ(rl_vm_set(&vm, pg, vm.host_page, RL_VM_R, 1, RL_VM_KEEP), 0);
@@ -1967,6 +1981,14 @@ TEST(vm_delta_preflights_a_late_watch_and_read_only_page)
     CHECK(reason && strcmp(reason, "vm-delta-not-writable") == 0);
     CHECK_EQ(t_mem()[pg - 8], 0);
     CHECK_EQ(t_mem()[pg], 0);
+    delta_stores = 0;
+    reason = rl_vm_kernel_delta_apply_checked(&vm, pg - 8, before, after, sizeof before, store_delta_bytes);
+    CHECK(reason && strcmp(reason, "vm-delta-not-writable") == 0);
+    CHECK_EQ(delta_stores, 0);
+    after[1] = 0;
+    CHECK(!rl_vm_kernel_delta_apply_checked(&vm, pg - 8, before, after, sizeof before, store_delta_bytes));
+    CHECK_EQ(delta_stores, 1);
+    CHECK(!memcmp(t_mem() + pg - 8, after, sizeof after));
     rl_vm_destroy(&vm);
 }
 

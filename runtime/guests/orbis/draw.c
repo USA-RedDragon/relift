@@ -1094,8 +1094,13 @@ static bool transfer_tiles(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, 
                 rl_orbis_gfx10_tile_64kb(layout, tile, before + i, stride, w, h, a->mode, bpp, (uint16_t)offset);
                 rl_orbis_gfx10_tile_64kb(layout, next, after + i, stride, w, h, a->mode, bpp, (uint16_t)offset);
             }
-            if (after && p->publish(addr, tile, next, size, locked))
-                return false;
+            if (after) {
+                const char *reason = p->publish == rl_orbis_compute_publish
+                    ? rl_orbis_draw_publish(addr, tile, next, size, locked)
+                    : p->publish(addr, tile, next, size, locked);
+                if (reason)
+                    return false;
+            }
         }
     }
     return true;
