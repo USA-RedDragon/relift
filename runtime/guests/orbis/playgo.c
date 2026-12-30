@@ -64,7 +64,15 @@ uint64_t h_scePlayGoOpen(rl_orbis_call *k)
         return UINT32_C(0x80b20004);
     if (!rl_orbis_guest_accessible(k->a[0], sizeof(uint32_t), RL_VM_W))
         rl_orbis_stop_named_import(api, k->a);
-    return assumed_error(k, api, atomic_load(&initialized) ? UINT32_C(0x80b2000e) : UINT32_C(0x80b20005), &warned);
+    if (!atomic_load(&initialized))
+        return assumed_error(k, api, UINT32_C(0x80b20005), &warned);
+    const char *reason = "chunk metadata unsupported (mount not inspected)";
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", api, reason);
+    static atomic_bool warned_metadata;
+    if (!atomic_exchange(&warned_metadata, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: %s; assuming 0x80b2000e", api, reason);
+    return UINT32_C(0x80b2000e);
 }
 
 static uint64_t no_handle(rl_orbis_call *k, const char *api, atomic_bool *warned)

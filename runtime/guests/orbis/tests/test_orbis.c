@@ -12425,7 +12425,7 @@ TEST(orbis_playgo_open_still_stops_after_init)
 {
     char out[8192];
     CHECK_EQ(in_child(playgo_child, NULL, out, sizeof out), 70);
-    CHECK(strstr(out, "scePlayGoOpen: import is not implemented"));
+    CHECK(strstr(out, "scePlayGoOpen: chunk metadata unsupported (mount not inspected)"));
 }
 
 TEST(orbis_named_service_shape_keeps_private_argument_records)
@@ -27948,6 +27948,36 @@ static uint64_t voice_probe(rl_ctx *c, uint8_t *mem)
     CALL_SLOT(SLOTS + 8 * VO_EXIT, CODE + 4, CODE);
 #undef VO_CALL
     return rl_guest_fatal(c, "voice-test", "_exit returned");
+}
+
+static int playgo_warning_child(void *unused)
+{
+    (void)unused;
+    enum { RECORD = 0x404000, WORK = 0x800000, SIZE = 0x200000, OUT = RECORD + 32 };
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    const uint64_t input[] = { WORK, SIZE };
+    if (setenv("RELIFT_ORBIS_ASSUME", "scePlayGoOpen", 1) || rl_orbis_init(NULL) ||
+        rl_orbis_map_fixed(RECORD, RL_ORBIS_PAGE, rw) || rl_orbis_map_fixed(WORK, SIZE, rw) ||
+        !rl_orbis_write(RECORD, input, sizeof input))
+        return 1;
+    if (H1("scePlayGoOpen", OUT) != UINT32_C(0x80b20005) || H1("scePlayGoInitialize", RECORD))
+        return 2;
+    for (int i = 0; i < 2; ++i)
+        if (H1("scePlayGoOpen", OUT) != UINT32_C(0x80b2000e))
+            return 3;
+    return 0;
+}
+
+TEST(orbis_playgo_open_reports_metadata_after_cold_error)
+{
+    char out[4096];
+    CHECK_EQ(in_child(playgo_warning_child, NULL, out, sizeof out), 0);
+    const char *cold = strstr(out, "scePlayGoOpen: inferred PlayGo errors only");
+    CHECK(cold != NULL);
+    const char text[] = "scePlayGoOpen: chunk metadata unsupported (mount not inspected); assuming 0x80b2000e";
+    const char *metadata = strstr(cold, text);
+    CHECK(metadata != NULL);
+    CHECK(strstr(metadata + sizeof text - 1, text) == NULL);
 }
 
 static int voice_child(void *arg)

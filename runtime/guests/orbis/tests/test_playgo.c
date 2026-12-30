@@ -137,6 +137,10 @@ TEST(orbis_playgo_local_initializes_before_open_refuses_unavailable_metadata)
     rl_orbis_call setup = { .a = { RECORD } };
     CHECK_EQ(init->fn(&setup), 0);
     refusal(init, RECORD, "repeat");
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+    expect_named_stop(open_api, &k);
+    CHECK(strstr(stop_text, "chunk metadata unsupported (mount not inspected)"));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoOpen", 1), 0);
     CHECK_EQ(open_api->fn(&k), UINT32_C(0x80b2000e));
     k.a[0] = RECORD + RL_ORBIS_PAGE - 2;
     expect_named_stop(open_api, &k);
