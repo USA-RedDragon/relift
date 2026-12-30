@@ -161,6 +161,11 @@ static bool release_mem(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         return rl_orbis_pm4_fail(p, k, "RELEASE_MEM writes %zu bytes at %#" PRIx64 ", which is not mapped", n, addr);
     if (interrupt && !p->cb.interrupt(p->cb.user, p, addr, value))
         return rl_orbis_pm4_fail(p, k, "the RELEASE_MEM interrupt failed");
+    if (p->wait_check.enabled && n && !done) {
+        p->wait_check.label = addr;
+        p->wait_check.value = value;
+        p->wait_check.mask = n == 4 ? UINT32_MAX : UINT64_MAX;
+    }
     return true;
 }
 

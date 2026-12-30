@@ -4102,6 +4102,18 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             free(j);
             return rl_orbis_pm4_fail(p, k, "%s", sample_stop);
         }
+        if (p->wait_check.enabled && !p->wait_check.warned && !sample->internal_zero) {
+            for (unsigned i = 0; i < p->wait_check.count && !p->wait_check.warned; i++) {
+                for (unsigned level = 0; !level || level < sample->mip_levels; level++) {
+                    const rl_orbis_attachment *input = level ? &sample->extra_mips[level - 1] : tex;
+                    if (overlaps(input, &p->wait_check.colors[i])) {
+                        rl_log(RL_LOG_WARN, "orbis-pm4", "color-to-texture read without a matched completion wait");
+                        p->wait_check.warned = true;
+                        break;
+                    }
+                }
+            }
+        }
     }
     j->colors = colors;
     if (pair->fragment_store)

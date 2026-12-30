@@ -9302,6 +9302,37 @@ static void submit_graphics(enum graphics_feature feature)
     memcpy(second + sizeof redraw, commands + prefix, 44);
     image[0x60] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint32_t sync[] = {
+        0xc0064900, 0x52d, 0, 0, 0, 0, 0, 0,
+        0xc0027904, 0x342, 0xc8020000, FENCE,
+        0xc0079300, 0x13, FENCE, 0, 37, 0, 0xffffffff, 0, 16,
+        0xc0017904, 0x342, 0xc8000000,
+    };
+    uint8_t *between = second + 6 * sizeof(uint32_t);
+    for (unsigned mode = 0; mode < 5; mode++) {
+        if (mode == 1)
+            CHECK_EQ(setenv("RELIFT_ORBIS_CHECK_WAITS", "1", 1), 0);
+        if (mode == 2) {
+            sync[1] = 0x514;
+            sync[2] = 0x20000000;
+            sync[3] = FENCE;
+            sync[5] = 37;
+        }
+        if (mode == 3)
+            CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbWaitRegMem", 1), 0);
+        if (mode == 4)
+            sync[13] = 0x10;
+        uint32_t words = mode >= 3 ? 24 : 8, length = twice + words;
+        memcpy(image + (DCB - DATA) + 8, &length, 4);
+        memcpy(between, sync, words * 4);
+        memcpy(between + words * 4, redraw + 6, sizeof redraw - 24);
+        memcpy(second + sizeof redraw + words * 4, commands + prefix, 44);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        bool warned = strstr(out, "color-to-texture read without a matched completion wait") != NULL;
+        CHECK_EQ(warned, mode != 0 && mode != 3);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_CHECK_WAITS"), 0);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
     image[0x60] = 0;
     memcpy(image + (DCB - DATA) + 8, &nwords, 4);
     memcpy(second, commands + prefix, 44);

@@ -233,6 +233,18 @@ bool rl_orbis_pm4_emit_draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_or
         return rl_orbis_pm4_fail(p, k, "draw opcode %#" PRIx32 " with no draw callback", k->opcode);
     if (!p->cb.draw(p->cb.user, p, k, d))
         return p->error[0] ? false : rl_orbis_pm4_fail(p, k, "the draw of opcode %#" PRIx32 " failed", k->opcode);
+    if (p->wait_check.enabled && !p->wait_check.warned) {
+        unsigned capacity = sizeof p->wait_check.colors / sizeof *p->wait_check.colors;
+        for (unsigned i = 0; i < 8; i++) {
+            if (!d->color[i].write_mask)
+                continue;
+            p->wait_check.mask = 0;
+            p->wait_check.colors[p->wait_check.next] = d->color[i].image;
+            p->wait_check.next = (p->wait_check.next + 1) % capacity;
+            if (p->wait_check.count < capacity)
+                p->wait_check.count++;
+        }
+    }
     return true;
 }
 
@@ -390,8 +402,14 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
             return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unreadable label");
         uint64_t value = (wide ? rl_ld64(label, 0) : rl_ld32(label, 0)) & mask;
         bool passed[] = { true, value < ref, value <= ref, value == ref, value != ref, value >= ref, value > ref };
-        if (passed[w[1] & 7])
+        if (passed[w[1] & 7]) {
+            if (p->wait_check.enabled && (w[1] & 7) == 3 && p->wait_check.mask && mask == p->wait_check.mask &&
+                addr == p->wait_check.label && ref == (p->wait_check.value & mask)) {
+                p->wait_check.count = p->wait_check.next = 0;
+                p->wait_check.mask = 0;
+            }
             return true;
+        }
         if (!p->worker || rl_clock_ns() - start >= UINT64_C(1000000000))
             return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unsatisfied tagged comparison");
         rl_sleep_ns(100000);
@@ -540,6 +558,15 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     p->depth = 0;
     p->hops = 0;
     p->ib_used = 0;
+    if (p->profile == &rl_orbis_pm4_gfx10) {
+        const char *check = getenv("RELIFT_ORBIS_CHECK_WAITS");
+        p->wait_check.enabled = check && !strcmp(check, "1");
+        if (p->wait_check.enabled) {
+            p->wait_check.warned = false;
+            p->wait_check.count = p->wait_check.next = 0;
+            p->wait_check.mask = 0;
+        }
+    }
     if (p->mec_end && (!dwords || (addr & 3) || addr < p->mec_begin || addr >= p->mec_end || dwords > (p->mec_end - addr) / 4))
         return rl_orbis_pm4_fail(p, NULL, "submission outside the mapped MEC command span");
     return walk(p, addr, dwords);

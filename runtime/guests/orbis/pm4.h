@@ -250,6 +250,12 @@ typedef struct rl_orbis_pm4_callbacks {
 struct rl_orbis_pm4 {
     const rl_orbis_pm4_profile *profile;
     rl_orbis_pm4_callbacks cb;
+    struct {
+        bool enabled, warned;
+        unsigned count, next;
+        rl_orbis_attachment colors[32];
+        uint64_t label, value, mask;
+    } wait_check;
     /** @brief Reads guest memory, false when any byte is not mapped (rl_orbis_read by default). */
     bool (*read)(uint64_t addr, void *dst, size_t n);
     /** @brief Writes guest memory, false when any byte is not mapped (rl_orbis_write by default). */
