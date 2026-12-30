@@ -9,6 +9,7 @@ mod cmpx;
 mod common;
 mod cos;
 mod coverage;
+mod fma_mix;
 mod gfx7;
 mod graphics;
 mod image;

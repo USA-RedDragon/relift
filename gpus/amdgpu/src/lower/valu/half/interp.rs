@@ -46,7 +46,7 @@ impl Tx {
             } else {
                 t.half_channel(a, 0)
             };
-            let result = t.interp_fma(delta, coord, addend, second);
+            let result = t.interp_fma(delta, coord, addend, second, false);
             let result = if second {
                 let shift = (w >> 14 & 1) * 16;
                 let old = t.vreg(dst, lane);
@@ -91,7 +91,15 @@ impl Tx {
 
     /// Binary32 inputs use mode c0 (signed flush). Place both leading
     /// bits at 60 with exponent bias 254 before alignment and addition.
-    fn interp_fma(&mut self, a: u32, b: u32, c: u32, half: bool) -> u32 {
+    pub(in crate::lower::valu) fn interp_fma(
+        &mut self,
+        a: u32,
+        b: u32,
+        c: u32,
+        half: bool,
+        mix: bool,
+    ) -> u32 {
+        let a = if mix { self.flush_bits(a) } else { a };
         let b = self.flush_bits(b);
         let c = self.flush_bits(c);
         let zero = self.cu(0);
@@ -130,7 +138,10 @@ impl Tx {
         let pos = self.op64(op::I_SUB, p, q);
         let diff = self.sel64(lt, neg, pos);
         let mag = self.sel64(same, sum, diff);
-        let result = self.interp_round(mag, top, sign, half);
+        let result = self.interp_round(mag, top, sign, half, mix);
+        if mix {
+            return self.mix_special(a, b, c, result);
+        }
         let mut special = self.testk(op::I_EQUAL, ea, 255);
         for e in [eb, ec] {
             let test = self.testk(op::I_EQUAL, e, 255);
@@ -142,7 +153,7 @@ impl Tx {
     }
 
     /// Normalize to bit 62, then round from the full remainder exactly once.
-    fn interp_round(&mut self, mag: u32, top: u32, sign: u32, half: bool) -> u32 {
+    fn interp_round(&mut self, mag: u32, top: u32, sign: u32, half: bool, mix: bool) -> u32 {
         let (frac, min, limit) = if half {
             (10, 240, 0x7c00)
         } else {
@@ -182,7 +193,8 @@ impl Tx {
         let sum = self.op(op::I_ADD, high, rounded);
         let limit = self.cu(limit);
         let bits = self.ext(self.u32t, glsl::U_MIN, &[sum, limit]);
-        let tiny = self.testk(op::S_LESS_THAN, exp, min - frac - 1);
+        let threshold = if mix { min } else { min - frac - 1 };
+        let tiny = self.testk(op::S_LESS_THAN, exp, threshold);
         let zero = self.cu(0);
         let bits = self.sel(tiny, zero, bits);
         let nonzero = self.nz64(mag);

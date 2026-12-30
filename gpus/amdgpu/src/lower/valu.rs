@@ -6,6 +6,7 @@ pub(super) mod compare;
 mod cos;
 pub(super) mod double;
 pub(super) mod half;
+pub(super) mod mix;
 mod rsq;
 mod sqrt;
 
@@ -1580,6 +1581,9 @@ impl Tx {
                 return self.lower_double_extreme(i);
             }
             return self.unary_double(i);
+        }
+        if self.snapshot_rcp && i.name() == "V_FMA_MIX_F32" {
+            return self.pixel_mix(i);
         }
         if half::convert::accepts(i) {
             return self.convert_half(i);

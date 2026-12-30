@@ -89,6 +89,7 @@ pub use tx::{
     vertex_reader,
 };
 mod valu;
+pub use valu::mix::ps5_pixel_mix_sources;
 mod vmem;
 pub use vmem::ps5_global_integer_qword;
 

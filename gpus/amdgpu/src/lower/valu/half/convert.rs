@@ -11,7 +11,7 @@ pub(in crate::lower) fn accepts(i: &Inst) -> bool {
 }
 
 impl Tx {
-    fn expand_half(&mut self, word: u32) -> u32 {
+    pub(in crate::lower::valu) fn expand_half(&mut self, word: u32) -> u32 {
         let a = self.half_parts(word);
         let sign = self.opk(op::SHIFT_LEFT_LOGICAL, a.sign, 16);
         let fraction = self.opk(op::BITWISE_AND, a.mag, 1023);

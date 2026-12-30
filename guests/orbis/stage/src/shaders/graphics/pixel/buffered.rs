@@ -271,6 +271,7 @@ pub(crate) fn prove(
                     Value::Ready
                 };
             }
+            "V_FMA_MIX_F32" if whole || restored => state.mix(i)?,
             "V_RCP_F32" if level_zero && i.encoding().name != "ENC_VOP1" => {
                 return Err("level-zero reciprocal encoding".into());
             }

@@ -5,10 +5,14 @@ pub(super) use relift_gpu_amdgpu::lower::PixelLaunch as Launch;
 
 pub(super) mod buffered;
 pub(super) mod loops;
+mod mix;
 pub(super) mod mixed;
 pub(super) mod multiplier;
 pub(super) mod planes;
 mod vector;
+
+#[cfg(test)]
+mod mix_tests;
 
 pub(super) use relift_gpu_amdgpu::lower::mrt_exports;
 
