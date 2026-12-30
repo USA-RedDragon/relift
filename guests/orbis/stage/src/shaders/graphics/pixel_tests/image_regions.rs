@@ -46,7 +46,6 @@ fn sampled_uniform_region_reuses_binding_and_guards_reads() {
         (16, 0xbf860007),
         (16, 0xbf840008),
         (17, 0xf4000200),
-        (19, 0xbf8cc17f),
         (22, 0xbf8c0001),
         (23, 0xbefe041e),
     ] {
@@ -54,6 +53,11 @@ fn sampled_uniform_region_reuses_binding_and_guards_reads() {
         bad[site] = word;
         assert!(launch(&bad).is_err(), "site {site}");
     }
+    let mut delayed = GUARDED;
+    delayed[19] = 0xbf8cc17f;
+    launch(&delayed).expect("the full wait after the second sample also drains s20");
+    delayed[22] = 0xbf8c3f00;
+    assert!(launch(&delayed).is_err(), "VM-only wait leaves s20 pending");
     let mut absent = GUARDED.to_vec();
     absent.drain(12..15);
     assert!(launch(&absent).is_err());
