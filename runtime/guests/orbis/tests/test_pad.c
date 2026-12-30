@@ -207,6 +207,88 @@ TEST(orbis_ps5_pad_motion_uses_valid_host_vectors)
     rl_input_publish(&(rl_input_snapshot){0});
 }
 
+static uint64_t read_reports(uint64_t handle, uint64_t address, int count)
+{
+    uint64_t nid;
+    if (!rl_orbis_nid_parse("q1cHNfGycLI", &nid))
+        return UINT64_MAX;
+    const rl_orbis_hle *h = rl_orbis_hle_find(nid);
+    if (!h)
+        return UINT64_MAX;
+    rl_orbis_call k = { .mem = rl_orbis_mem(), .a = { handle, address, (uint32_t)count } };
+    return h->fn(&k);
+}
+
+static uint64_t frozen_pad_clock(void) { return 12345000; }
+
+TEST(orbis_ps5_pad_buffer_consumes_only_successful_reports)
+{
+    CHECK_EQ(read_reports(1, 0x400000, 1), 0x80920005u);
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    CHECK_EQ(read_reports(handle, OUT, 64), 0);
+    rl_set_guest_clock(frozen_pad_clock);
+    rl_input_snapshot s = { .pads = {{ .connected = true }} };
+    for (unsigned i = 1; i <= 3; ++i) {
+        s.pads[0].lt = (uint8_t)i;
+        rl_input_publish(&s);
+    }
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    uint8_t records[64 * 120 + 1];
+    CHECK(rl_orbis_read(OUT, records, 120));
+    CHECK_EQ(records[8], 3);
+    memset(records, 0xa5, sizeof records);
+    CHECK(rl_orbis_write(OUT, records, sizeof records));
+    CHECK_EQ(read_reports(handle, OUT, -1), 0x80920001u);
+    CHECK_EQ(read_reports(handle, OUT, 0), 0x80920001u);
+    CHECK_EQ(read_reports(handle, OUT, 65), 0x80920001u);
+    CHECK_EQ(read_reports(handle, 0, 1), 0x80920001u);
+    CHECK_EQ(read_reports(handle + 1, OUT, 1), 0x80920003u);
+    CHECK_EQ(read_reports(handle, OUT + 0x4000 - 120, 2), 0x80920001u);
+    CHECK_EQ(read_reports(handle, OUT, 1), 1);
+    CHECK(rl_orbis_read(OUT, records, 121));
+    CHECK_EQ(records[8], 1);
+    CHECK_EQ(records[120], 0xa5);
+    uint64_t first, second, third;
+    memcpy(&first, records + 80, 8);
+    CHECK_EQ(read_reports(handle, OUT, 64), 2);
+    CHECK(rl_orbis_read(OUT, records, 241));
+    CHECK_EQ(records[8], 2);
+    CHECK_EQ(records[128], 3);
+    CHECK_EQ(records[240], 0xa5);
+    memcpy(&second, records + 80, 8);
+    memcpy(&third, records + 200, 8);
+    CHECK_EQ(first, 12345);
+    CHECK(first < second && second < third);
+    CHECK_EQ(read_reports(handle, OUT, 1), 0);
+    for (unsigned i = 1; i <= 65; ++i) {
+        s.pads[0].lt = (uint8_t)i;
+        rl_input_publish_mouse(&s, 0);
+    }
+    CHECK_EQ(read_reports(handle, OUT, 64), 64);
+    CHECK(rl_orbis_read(OUT, records, sizeof records));
+    for (unsigned i = 0; i < 64; ++i) {
+        CHECK_EQ(records[i * 120 + 8], i + 2);
+        uint64_t stamp;
+        memcpy(&stamp, records + i * 120 + 80, 8);
+        CHECK(stamp > third);
+        third = stamp;
+    }
+    rl_set_guest_clock(NULL);
+    CHECK_EQ(records[64 * 120], 0xa5);
+    rl_input_publish(&s);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    const uint64_t next = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK_EQ(read_reports(handle, OUT, 1), 0x80920003u);
+    CHECK_EQ(read_reports(next, OUT, 1), 0);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", next, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
 {
     enum { OUT = 0x400000, BYTES = 120 };

@@ -430,6 +430,7 @@ uint64_t h_scePadGetTriggerEffectState(rl_orbis_call *k);
 uint64_t h_scePadInit(rl_orbis_call *k);
 uint64_t h_scePadIsRemoteController(rl_orbis_call *k);
 uint64_t h_scePadOpen(rl_orbis_call *k);
+uint64_t h_scePadRead(rl_orbis_call *k);
 uint64_t h_scePadReadState(rl_orbis_call *k);
 uint64_t h_scePadResetLightBar(rl_orbis_call *k);
 uint64_t h_scePadSetLightBar(rl_orbis_call *k);

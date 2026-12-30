@@ -30,14 +30,34 @@ void rl_input_set_source(rl_input_source_fn *fn, void *user)
     pthread_mutex_unlock(&g_lock);
 }
 
+static pthread_mutex_t g_publish_lock = PTHREAD_MUTEX_INITIALIZER;
+static rl_input_observer_fn *g_observer;
+
+void rl_input_set_observer(rl_input_observer_fn *fn)
+{
+    pthread_mutex_lock(&g_publish_lock);
+    g_observer = fn;
+    pthread_mutex_unlock(&g_publish_lock);
+}
+
+static void finish_sample(rl_input_snapshot *out);
+
 static void publish(const rl_input_snapshot *s, const uint64_t *generation)
 {
+    pthread_mutex_lock(&g_publish_lock);
     pthread_mutex_lock(&g_lock);
-    if (!g_fn)
+    const bool active = !g_fn;
+    if (active)
         rl_mouse_hid_publish(&s->pointer, generation);
     g_last = *s;
     g_have_last = true;
     pthread_mutex_unlock(&g_lock);
+    if (active && g_observer) {
+        rl_input_snapshot sample = *s;
+        finish_sample(&sample);
+        g_observer(&sample);
+    }
+    pthread_mutex_unlock(&g_publish_lock);
 }
 
 void rl_input_publish(const rl_input_snapshot *s) { publish(s, NULL); }

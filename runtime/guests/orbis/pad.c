@@ -19,6 +19,13 @@ static pthread_mutex_t g_pad_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_initialized, g_motion;
 static uint32_t g_handle, g_next_handle;
 
+enum { PAD_HISTORY = 64, PAD_BYTES = 120 };
+static uint8_t g_history[PAD_HISTORY][PAD_BYTES];
+static unsigned g_head, g_count;
+static uint64_t g_report_stamp;
+
+static void record_sample(const rl_input_snapshot *sample);
+
 /** @brief Wire bits for the ordinary (not particular-mode) ScePad button mask. */
 static const struct {
     const char *id;
@@ -36,12 +43,14 @@ static const struct {
 
 void rl_orbis_pad_reset(void)
 {
+    rl_input_set_observer(NULL);
     pthread_mutex_lock(&g_pad_lock);
     if (g_handle) {
         const uint8_t unused = 0;
         (void)rl_pad_output(0, RL_PAD_OUTPUT_CLEAR, &unused, 0);
     }
     g_initialized = false;
+    g_report_stamp = 0;
     g_handle = g_next_handle = 0;
     pthread_mutex_unlock(&g_pad_lock);
 }
@@ -53,6 +62,7 @@ uint64_t h_scePadInit(rl_orbis_call *k)
     g_initialized = true;
     pthread_mutex_unlock(&g_pad_lock);
     (void)rl_ports_script_wanted();
+    rl_input_set_observer(record_sample);
     return 0;
 }
 
@@ -70,6 +80,7 @@ uint64_t h_scePadOpen(rl_orbis_call *k)
         g_next_handle = g_next_handle == INT32_MAX ? 1 : g_next_handle + 1;
         result = g_handle = g_next_handle;
         g_motion = true;
+        g_head = g_count = 0;
     }
     pthread_mutex_unlock(&g_pad_lock);
     return result;
@@ -158,7 +169,7 @@ static uint16_t touch_axis(float unit, unsigned extent)
     return scaled >= extent ? (uint16_t)(extent - 1) : (uint16_t)scaled;
 }
 
-static void encode_state(uint8_t out[120], const rl_input_snapshot *s)
+static void encode_state(uint8_t out[PAD_BYTES], const rl_input_snapshot *s, uint64_t stamp)
 {
     const rl_input_pad neutral = {0};
     const rl_input_pad *p = s->pads[0].connected ? &s->pads[0] : &neutral;
@@ -203,7 +214,6 @@ static void encode_state(uint8_t out[120], const rl_input_snapshot *s)
         point[4] = c->id;
     }
     out[76] = out[104] = 1;
-    const uint64_t stamp = rl_guest_clock_ns() / 1000;
     memcpy(out + 80, &stamp, sizeof stamp);
 }
 
@@ -418,6 +428,50 @@ uint64_t h_scePadGetTriggerEffectState(rl_orbis_call *k)
     return result;
 }
 
+static void record_sample(const rl_input_snapshot *sample)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    if (g_handle) {
+        const uint64_t now = rl_guest_clock_ns() / 1000;
+        g_report_stamp = now > g_report_stamp ? now : g_report_stamp + 1;
+        if (g_count == PAD_HISTORY) {
+            g_head = (g_head + 1) % PAD_HISTORY;
+            --g_count;
+        }
+        uint8_t *report = g_history[(g_head + g_count) % PAD_HISTORY];
+        memset(report, 0, PAD_BYTES);
+        encode_state(report, sample, g_report_stamp);
+        ++g_count;
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+}
+
+uint64_t h_scePadRead(rl_orbis_call *k)
+{
+    const uint32_t requested = (uint32_t)k->a[2];
+    const uint64_t addr = k->a[1];
+    pthread_mutex_lock(&g_pad_lock);
+    uint32_t result = check_handle(k->a[0]);
+    if (g_initialized && (!addr || !requested || requested > PAD_HISTORY))
+        result = PAD_INVALID_ARGUMENT;
+    if (!result && g_count) {
+        const unsigned count = requested < g_count ? requested : g_count;
+        const size_t bytes = count * PAD_BYTES;
+        uint8_t reports[PAD_HISTORY][PAD_BYTES];
+        for (unsigned i = 0; i < count; ++i)
+            memcpy(reports[i], g_history[(g_head + i) % PAD_HISTORY], PAD_BYTES);
+        if (!rl_orbis_guest_accessible(addr, bytes, RL_VM_W) || !rl_orbis_write(addr, reports, bytes)) {
+            result = PAD_INVALID_ARGUMENT;
+        } else {
+            g_head = (g_head + count) % PAD_HISTORY;
+            g_count -= count;
+            result = count;
+        }
+    }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
 uint64_t h_scePadReadState(rl_orbis_call *k)
 {
     rl_input_snapshot sample;
@@ -429,7 +483,7 @@ uint64_t h_scePadReadState(rl_orbis_call *k)
         if (!rl_orbis_guest_accessible(k->a[1], sizeof state, RL_VM_W))
             result = PAD_INVALID_ARGUMENT;
         else {
-            encode_state(state, &sample);
+            encode_state(state, &sample, rl_guest_clock_ns() / 1000);
             if (!rl_orbis_write(k->a[1], state, sizeof state))
                 result = PAD_INVALID_ARGUMENT;
         }

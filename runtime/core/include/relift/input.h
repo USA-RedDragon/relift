@@ -168,6 +168,10 @@ typedef void rl_input_source_fn(void *user, rl_input_snapshot *out);
 
 /** @brief Sets the function that provides snapshots (NULL to use published snapshots). */
 RL_RUNTIME_API void rl_input_set_source(rl_input_source_fn *fn, void *user);
+/** @brief Observe each published game sample in order. The observer must not publish or replace itself. */
+typedef void rl_input_observer_fn(const rl_input_snapshot *sample);
+/** @brief Install the active guest's observer, or NULL to detach and wait for pending callbacks. */
+RL_RUNTIME_API void rl_input_set_observer(rl_input_observer_fn *fn);
 /** @brief Publishes the latest snapshot, used when no source function is set. Thread safe. */
 RL_RUNTIME_API void rl_input_publish(const rl_input_snapshot *s);
 /** @brief Publish a host snapshot; only feed its pointer to native HID if the generation still matches. */

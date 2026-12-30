@@ -450,6 +450,7 @@ scePadInit
 scePadIsRemoteController
 scePadOpen
 scePadClose
+scePadRead
 scePadReadState
 sceContentSearchInit
 sceContentDeleteInitialize

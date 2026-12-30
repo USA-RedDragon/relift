@@ -4822,6 +4822,7 @@ scePadGetTriggerEffectState	relift
 scePadInit	relift
 scePadIsRemoteController	relift
 scePadOpen	relift
+scePadRead	relift
 scePadReadState	relift
 scePadResetLightBar	relift
 scePadSetLightBar	relift

@@ -395,6 +395,7 @@ scePadInit	libScePad	ps5
 scePadIsRemoteController	libScePad	ps5
 scePadOpen	libScePad	ps5
 scePadClose	libScePad	ps5
+scePadRead	libScePad	ps5
 scePadReadState	libScePad	ps5
 sceVideoOutRegisterBuffers	libSceVideoOut	ps4
 sceVideoOutRegisterBuffers2	libSceVideoOut	ps5
