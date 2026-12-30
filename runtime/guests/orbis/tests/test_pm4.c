@@ -1946,6 +1946,7 @@ static void RLVK_CALL drop_target_image(rlvk_handle device, rlvk_handle image, c
 #include "submit_spare_test.inc"
 #include "sample_kept_test.inc"
 #include "dcc_clear_test.inc"
+#include "dcc_expanded.inc"
 
 static void target_sequence(bool lose)
 {

@@ -3238,6 +3238,12 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                         return rl_orbis_pm4_fail(p, k, "unsupported 8bpp DCC key=0x%02x", keys[i]);
                 continue;
             }
+            if (keys[0] == 0xff && !memcmp(keys, keys + 1, sizeof sampled - 1)) {
+                unsigned w = a->width - left < width ? a->width - left : width;
+                unsigned h = a->height - top < height ? a->height - top : height;
+                counts[0xff] += ((w + bw - 1) / bw) * ((h + bh - 1) / bh);
+                continue;
+            }
             for (unsigned y = top; y < top + height && y < a->height; y += bh) {
                 for (unsigned x = left; x < left + width && x < a->width; x += bw) {
                     unsigned offset = rl_orbis_gfx10_color_key(x, y, a->pipe_bank_xor, bytes);
