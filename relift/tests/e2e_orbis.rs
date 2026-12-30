@@ -3,14 +3,49 @@
 mod orbis_profile;
 mod tiny;
 
-fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
-    let base = (synth::BASE * 2) as u32;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ComputeLayout {
+    Packed,
+    Split,
+}
+
+impl ComputeLayout {
+    fn offset(self) -> u32 {
+        match self {
+            Self::Packed => 0,
+            Self::Split => 0x4000,
+        }
+    }
+
+    fn base(self) -> u32 {
+        (synth::BASE * 2) as u32 + self.offset()
+    }
+
+    fn build(self, mut spec: Spec, code_len: usize, pointers: &[(u64, u64)]) -> Vec<u8> {
+        if self == Self::Packed {
+            return synth::build_with_pointers(&spec, pointers);
+        }
+        assert!((1..=self.offset() as usize).contains(&code_len));
+        let mut data = vec![0; code_len];
+        data.extend_from_slice(&spec.code[code_len..]);
+        spec.code.truncate(code_len);
+        let offset = u64::from(self.offset());
+        let pointers: Vec<_> = pointers
+            .iter()
+            .map(|&(slot, target)| (slot + offset, target + offset))
+            .collect();
+        synth::build_split_with_pointers(&spec, &data, &pointers)
+    }
+}
+
+fn compute_image(first: u32, change: bool, name: &str, layout: ComputeLayout) -> Vec<u8> {
+    let base = layout.base();
     let buffer = name.starts_with("buffer");
     let mixed = name == "mixed";
     let companion = name == "companion";
     let paired = name.starts_with("paired") || companion;
     let shader_base = if companion {
-        base + 0x4000 + synth::BASE as u32
+        base + 0x4000 + layout.offset() + synth::BASE as u32
     } else {
         base
     };
@@ -34,17 +69,17 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     code.push(0xbf);
     code.extend((base + 0x80).to_le_bytes());
     code.extend([0xff, 0x15]);
-    code.extend((0x600 - code.len() as u32 - 4).to_le_bytes());
+    code.extend((layout.offset() + 0x600 - code.len() as u32 - 4).to_le_bytes());
     code.extend([0xbf, 1, 0, 0, 0]);
     for (addr, value) in [(0x240, 0x76543210_u32), (0x244, 0x12345678)] {
         code.extend([0x81, 0x3c, 0x25]);
         code.extend((base + addr).to_le_bytes());
         code.extend(value.to_le_bytes());
         code.extend([0x74, 6, 0xff, 0x15]);
-        code.extend((0x608 - code.len() as u32 - 4).to_le_bytes());
+        code.extend((layout.offset() + 0x608 - code.len() as u32 - 4).to_le_bytes());
     }
     code.extend([0xbf, 33, 0, 0, 0, 0xff, 0x15]);
-    code.extend((0x608 - code.len() as u32 - 4).to_le_bytes());
+    code.extend((layout.offset() + 0x608 - code.len() as u32 - 4).to_le_bytes());
     code.push(0xc3);
     let mut words = vec![
         0xc0067602,
@@ -104,6 +139,8 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
         words[16] = 0xc0047602;
         words.splice(18..21, descriptor);
     }
+    let code_len = code.len();
+    assert!(code_len <= 0x80);
     code.resize(0x80, 0);
     code.extend(
         if paired {
@@ -184,8 +221,8 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
         }
     }
     code.resize(0x600, 0);
-    synth::build_with_pointers(
-        &Spec {
+    layout.build(
+        Spec {
             code,
             imports: [
                 (1, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
@@ -203,6 +240,7 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
             ps5_tags: true,
             ..Spec::default()
         },
+        code_len,
         if name == "paired_unlinked" {
             &[(0x300, 0x340)]
         } else if paired && !companion {
@@ -213,6 +251,27 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     )
 }
 
+#[derive(Clone, Copy)]
+enum NativeComputeLayout {
+    Packed,
+    PackedRecipe,
+    Split,
+    SplitRecipe,
+}
+
+impl NativeComputeLayout {
+    fn placement(self) -> ComputeLayout {
+        match self {
+            Self::Packed | Self::PackedRecipe => ComputeLayout::Packed,
+            Self::Split | Self::SplitRecipe => ComputeLayout::Split,
+        }
+    }
+
+    fn recipe(self) -> bool {
+        matches!(self, Self::PackedRecipe | Self::SplitRecipe)
+    }
+}
+
 fn native_compute_image(
     indirect: bool,
     raw: bool,
@@ -220,8 +279,10 @@ fn native_compute_image(
     short: bool,
     wave64: bool,
     groups: u32,
-    recipe: bool,
+    fixture: NativeComputeLayout,
 ) -> Vec<u8> {
+    let layout = fixture.placement();
+    let recipe = fixture.recipe();
     let multi_lane = lanes > 1;
     let grid = multi_lane && groups > 1;
     let wave_words = 66 + lanes + (groups - 1) * 128;
@@ -239,12 +300,12 @@ fn native_compute_image(
         }
     }
     let rsrc2: u32 = if raw { 0x88 } else { 0x84 };
-    let base = (synth::BASE * 2) as u32;
+    let base = layout.base();
     let slots = if multi_lane { 0x2800 } else { 0x600 };
     let mut code = Vec::new();
     let call = |out: &mut Vec<u8>, offset: u32| {
         out.extend([0xff, 0x15]);
-        out.extend((slots + offset - out.len() as u32 - 4).to_le_bytes());
+        out.extend((layout.offset() + slots + offset - out.len() as u32 - 4).to_le_bytes());
     };
     code.push(0xbf);
     code.extend((base + 0x140).to_le_bytes());
@@ -356,7 +417,8 @@ fn native_compute_image(
     for at in initiator_fixups {
         code[at..at + 4].copy_from_slice(&(end - 4).to_le_bytes());
     }
-    assert!(code.len() <= 0x100);
+    let code_len = code.len();
+    assert!(code_len <= 0x100);
     code.resize(0x100, 0);
     code.extend(u64::from(base + 0x180).to_le_bytes());
     code.extend((pm4.len() as u32 + tail).to_le_bytes());
@@ -449,8 +511,8 @@ fn native_compute_image(
     } else {
         "sceAgcCbDispatch"
     };
-    synth::build_with_pointers(
-        &Spec {
+    layout.build(
+        Spec {
             code,
             imports: [
                 (1, "libSceAgc", builder),
@@ -469,6 +531,7 @@ fn native_compute_image(
             ps5_tags: true,
             ..Spec::default()
         },
+        code_len,
         &[(0x380, 0x400), (0x388, 0x300)],
     )
 }
@@ -490,7 +553,7 @@ fn gfx10_native_agc_copies_wave32_raw_lanes() {
         true,
         false,
         1,
-        false,
+        NativeComputeLayout::Packed,
         &[
             ("direct", false, 2, false),
             ("indirect", true, 33, false),
@@ -506,7 +569,7 @@ fn gfx10_native_agc_copies_wave64_raw_lanes() {
         true,
         true,
         1,
-        false,
+        NativeComputeLayout::Packed,
         &[
             ("direct", false, 3, false),
             ("indirect", true, 32, false),
@@ -522,7 +585,7 @@ fn gfx10_native_agc_copies_raw_x_workgroups() {
         true,
         true,
         3,
-        false,
+        NativeComputeLayout::Packed,
         &[("direct", false, 3, false), ("short", false, 3, true)],
     );
     check_native_cases(
@@ -530,7 +593,7 @@ fn gfx10_native_agc_copies_raw_x_workgroups() {
         true,
         false,
         3,
-        false,
+        NativeComputeLayout::Packed,
         &[("indirect", true, 33, false)],
     );
 }
@@ -542,7 +605,7 @@ fn gfx10_native_agc_assembles_raw_descriptor_before_dispatch() {
         true,
         true,
         1,
-        true,
+        NativeComputeLayout::PackedRecipe,
         &[("direct", false, 1, false), ("short", false, 1, true)],
     );
 }
@@ -554,8 +617,8 @@ enum LiveViewCase {
     Wrap,
 }
 
-fn native_view_image(case: LiveViewCase) -> Vec<u8> {
-    let base = (synth::BASE * 2) as u32;
+fn native_view_image(case: LiveViewCase, layout: ComputeLayout) -> Vec<u8> {
+    let base = layout.base();
     let slots = 0x600;
     let root = base + 0x500;
     let decoy = base + 0x520;
@@ -573,7 +636,7 @@ fn native_view_image(case: LiveViewCase) -> Vec<u8> {
     code.extend((base + 0x100).to_le_bytes());
     let call = |out: &mut Vec<u8>, offset: u32| {
         out.extend([0xff, 0x15]);
-        out.extend((slots + offset - out.len() as u32 - 4).to_le_bytes());
+        out.extend((layout.offset() + slots + offset - out.len() as u32 - 4).to_le_bytes());
     };
     call(&mut code, 0);
     code.extend([0xbf, 1, 0, 0, 0]);
@@ -598,7 +661,8 @@ fn native_view_image(case: LiveViewCase) -> Vec<u8> {
     code.extend([0xbf, 33, 0, 0, 0]);
     call(&mut code, 8);
     code.push(0xc3);
-    assert!(code.len() <= 0x100);
+    let code_len = code.len();
+    assert!(code_len <= 0x100);
     let pm4 = [
         0xc0043700,
         0x00100500,
@@ -732,8 +796,8 @@ fn native_view_image(case: LiveViewCase) -> Vec<u8> {
         );
     }
     code.resize(slots as usize, 0);
-    synth::build_with_pointers(
-        &Spec {
+    layout.build(
+        Spec {
             code,
             imports: [
                 (1, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
@@ -751,19 +815,25 @@ fn native_view_image(case: LiveViewCase) -> Vec<u8> {
             ps5_tags: true,
             ..Spec::default()
         },
+        code_len,
         &[(0x380, 0x400), (0x388, 0x300)],
     )
 }
 
-fn run_native_view(case: LiveViewCase) -> (Option<i32>, String) {
-    let root = tiny::scratch(match case {
-        LiveViewCase::Ordered => "orbis-live-view-ordered",
-        LiveViewCase::Missing => "orbis-live-view-missing",
-        LiveViewCase::Wrap => "orbis-live-view-wrap",
-    });
+fn run_native_view(case: LiveViewCase, layout: ComputeLayout) -> (Option<i32>, String) {
+    let label = match case {
+        LiveViewCase::Ordered => "ordered",
+        LiveViewCase::Missing => "missing",
+        LiveViewCase::Wrap => "wrap",
+    };
+    let prefix = match layout {
+        ComputeLayout::Packed => "orbis-live-view",
+        ComputeLayout::Split => "orbis-split-live-view",
+    };
+    let root = tiny::scratch(&format!("{prefix}-{label}"));
     let cache = root.join("cache");
     let input = root.join("fixture.elf");
-    relift_cache::write_if_changed(&input, &native_view_image(case)).unwrap();
+    relift_cache::write_if_changed(&input, &native_view_image(case, layout)).unwrap();
     let run = |args: &[&str]| {
         let mut cmd = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
         cmd.extend_from_slice(args);
@@ -786,13 +856,13 @@ fn run_native_view(case: LiveViewCase) -> (Option<i32>, String) {
 
 #[test]
 fn gfx10_native_agc_view_uses_same_submit_write_data() {
-    let (status, text) = run_native_view(LiveViewCase::Ordered);
+    let (status, text) = run_native_view(LiveViewCase::Ordered, ComputeLayout::Packed);
     assert_eq!(status, Some(33), "ordered dispatches and V# OOB: {text}");
 }
 
 #[test]
 fn gfx10_native_agc_view_reports_a_missing_scalar_range() {
-    let (status, text) = run_native_view(LiveViewCase::Missing);
+    let (status, text) = run_native_view(LiveViewCase::Missing, ComputeLayout::Packed);
     assert_eq!(status, Some(70), "{text}");
     assert!(
         text.contains("compute live view miss (4 bytes") && !text.contains("0x123456010"),
@@ -802,7 +872,58 @@ fn gfx10_native_agc_view_reports_a_missing_scalar_range() {
 
 #[test]
 fn gfx10_native_agc_view_rejects_wrapping_scalar_address() {
-    let (status, text) = run_native_view(LiveViewCase::Wrap);
+    let (status, text) = run_native_view(LiveViewCase::Wrap, ComputeLayout::Packed);
+    assert_eq!(status, Some(70), "{text}");
+    assert!(
+        text.contains("compute live view guest address wraps"),
+        "{text}"
+    );
+}
+
+#[test]
+fn gfx10_native_agc_unwatched_rwx_compute_buffer() {
+    check_native_cases(
+        "orbis-native-unwatched-rwx",
+        true,
+        true,
+        3,
+        NativeComputeLayout::Packed,
+        &[("unwatched-rwx", false, 3, false)],
+    );
+}
+
+#[test]
+fn gfx10_native_agc_split_compute_buffers() {
+    check_native_cases(
+        "orbis-split-native",
+        true,
+        true,
+        3,
+        NativeComputeLayout::Split,
+        &[("direct", false, 3, false), ("short", false, 3, true)],
+    );
+    check_native_cases(
+        "orbis-split-native-recipe",
+        true,
+        true,
+        1,
+        NativeComputeLayout::SplitRecipe,
+        &[("direct", false, 1, false), ("short", false, 1, true)],
+    );
+}
+
+#[test]
+fn gfx10_native_agc_split_live_view() {
+    let layout = ComputeLayout::Split;
+    let (status, text) = run_native_view(LiveViewCase::Ordered, layout);
+    assert_eq!(status, Some(33), "ordered dispatches and V# OOB: {text}");
+    let (status, text) = run_native_view(LiveViewCase::Missing, layout);
+    assert_eq!(status, Some(70), "{text}");
+    assert!(
+        text.contains("compute live view miss (4 bytes") && !text.contains("0x123456010"),
+        "{text}"
+    );
+    let (status, text) = run_native_view(LiveViewCase::Wrap, layout);
     assert_eq!(status, Some(70), "{text}");
     assert!(
         text.contains("compute live view guest address wraps"),
@@ -820,7 +941,7 @@ fn check_native_compute(raw: bool) {
         raw,
         true,
         if raw { 1 } else { 3 },
-        false,
+        NativeComputeLayout::Packed,
         &[("direct", false, 1, false), ("indirect", true, 1, false)],
     );
 }
@@ -830,7 +951,7 @@ fn check_native_cases(
     raw: bool,
     wave64: bool,
     groups: u32,
-    recipe: bool,
+    fixture: NativeComputeLayout,
     cases: &[(&str, bool, u32, bool)],
 ) {
     let root = tiny::scratch(scratch);
@@ -841,7 +962,7 @@ fn check_native_cases(
         let input = project.join("fixture.elf");
         relift_cache::write_if_changed(
             &input,
-            &native_compute_image(indirect, raw, lanes, short, wave64, groups, recipe),
+            &native_compute_image(indirect, raw, lanes, short, wave64, groups, fixture),
         )
         .unwrap();
         for args in [
@@ -872,8 +993,7 @@ fn check_native_cases(
     }
 }
 
-fn check_compute_stop(text: &str, reason: &str, report_dir: &std::path::Path) {
-    const COMPUTE: &str = "compute at 0x800200";
+fn check_compute_stop(text: &str, reason: &str, report_dir: &std::path::Path, shader: &str) {
     const HASH: &str = "code hash fnv1a64=";
     assert!(!text.contains(HASH), "{text}");
     let path = text
@@ -881,20 +1001,37 @@ fn check_compute_stop(text: &str, reason: &str, report_dir: &std::path::Path) {
         .find_map(|line| {
             let (_, stop) = line.split_once("[relift error stop] orbis-agc: ")?;
             let (summary, path) = stop.split_once("; report written to ")?;
-            assert!(!summary.contains("0x800200"), "{line}");
+            assert!(!summary.contains(shader), "{line}");
             (!summary.is_empty() && summary.starts_with(reason))
                 .then_some(std::path::Path::new(path))
         })
         .unwrap_or_else(|| panic!("missing public compute stop for {reason:?}: {text}"));
     assert_eq!(path.parent(), Some(report_dir));
     let report = std::fs::read_to_string(path).expect("read the private compute stop report");
-    assert!(report.contains(&format!("{COMPUTE}, {HASH}")), "{report}");
+    assert!(
+        report.contains(&format!("compute at {shader}, {HASH}")),
+        "{report}"
+    );
 }
 
 #[test]
 fn gfx10_compute() {
-    let root = tiny::scratch("orbis-compute");
+    check_gfx10_compute(ComputeLayout::Packed);
+}
+
+#[test]
+fn gfx10_compute_split() {
+    check_gfx10_compute(ComputeLayout::Split);
+}
+
+fn check_gfx10_compute(layout: ComputeLayout) {
+    let root = tiny::scratch(match layout {
+        ComputeLayout::Packed => "orbis-compute",
+        ComputeLayout::Split => "orbis-split-compute",
+    });
     let cache = root.join("cache");
+    let shader_warning = format!("{:#x}", layout.base() + 0x200);
+    let mixed_warning = format!("{:#x}", layout.base() + 0x500);
     for (name, first, change, warning) in [
         ("companion", 0x7e080202, false, ""),
         ("buffer", 0, false, ""),
@@ -911,9 +1048,9 @@ fn gfx10_compute() {
         ("paired_unlinked", 0x7e080202, false, ""),
         ("paired_graphics", 0x7e080202, false, ""),
         ("paired_wrong_mode", 0x7e080202, false, ""),
-        ("unsupported", 0xbf921234, false, "0x800200"),
+        ("unsupported", 0xbf921234, false, shader_warning.as_str()),
         ("changed", 0x7e080202, true, ""),
-        ("mixed", 0x7e080202, false, "0x800500"),
+        ("mixed", 0x7e080202, false, mixed_warning.as_str()),
         ("store", 0x7e080202, false, ""),
     ] {
         let project = root.join(name);
@@ -922,34 +1059,41 @@ fn gfx10_compute() {
             let app = root.join("app");
             let modules = app.join("sce_module");
             std::fs::create_dir_all(&modules).unwrap();
-            let fixture = compute_image(first, false, "paired");
+            let fixture = compute_image(first, false, "paired", layout);
             let offset = relift_orbis_formats::SonyElf::parse(&fixture)
                 .unwrap()
-                .segment(relift_orbis_formats::elf::PT_LOAD)
+                .segments
+                .iter()
+                .find(|seg| {
+                    seg.kind == relift_orbis_formats::elf::PT_LOAD
+                        && seg.vaddr == synth::BASE + u64::from(layout.offset())
+                })
                 .unwrap()
                 .offset as usize;
             let mut code = vec![0xc3; 0x200];
             code.extend_from_slice(&fixture[offset + 0x200..offset + 0x400]);
-            let module = synth::build_with_pointers(
-                &Spec {
+            let module = layout.build(
+                Spec {
                     code,
                     e_type: relift_orbis_formats::elf::ET_SCE_DYNAMIC,
                     module: ("compute_lib".into(), 4),
                     sdk_version: None,
                     ..Spec::default()
                 },
+                0x200,
                 &[(0x300, 0x340), (0x308, 0x200)],
             );
             relift_cache::write_if_changed(&modules.join("compute.sprx"), &module).unwrap();
             relift_cache::write_if_changed(
                 &app.join("eboot.bin"),
-                &compute_image(first, change, name),
+                &compute_image(first, change, name, layout),
             )
             .unwrap();
             app
         } else {
             let input = root.join("eboot.bin");
-            relift_cache::write_if_changed(&input, &compute_image(first, change, name)).unwrap();
+            relift_cache::write_if_changed(&input, &compute_image(first, change, name, layout))
+                .unwrap();
             input
         };
         let report_dir = project.join("reports");
@@ -985,8 +1129,8 @@ fn gfx10_compute() {
             {
                 eprintln!("{name}: {text}");
                 assert_eq!(out.status.code(), Some(70), "{text}");
-                assert!(!text.contains("0x800200"), "{text}");
-                check_compute_stop(&text, &format!("V# {field}"), &report_dir);
+                assert!(!text.contains(&shader_warning), "{text}");
+                check_compute_stop(&text, &format!("V# {field}"), &report_dir, &shader_warning);
                 break;
             }
             if args[0] == "run" && (name == "unsupported" || name.starts_with("paired_") || change)
@@ -994,9 +1138,9 @@ fn gfx10_compute() {
                 eprintln!("{name}: {text}");
                 assert_eq!(out.status.code(), Some(70), "{text}");
                 if change {
-                    assert!(!text.contains("0x800200"), "{text}");
+                    assert!(!text.contains(&shader_warning), "{text}");
                 }
-                check_compute_stop(&text, "", &report_dir);
+                check_compute_stop(&text, "", &report_dir, &shader_warning);
                 break;
             }
             if args[0] == "run" {

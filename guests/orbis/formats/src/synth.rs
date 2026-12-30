@@ -132,7 +132,11 @@ pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
 /// Put the code in an RX load and `data` at the next 16 KiB boundary in
 /// an RW load. The GOT follows `data`, aligned to 16 bytes.
 pub fn build_split(spec: &Spec, data: &[u8]) -> Vec<u8> {
-    build_image(spec, &[], Some(data), None, BASE)
+    build_split_with_pointers(spec, data, &[])
+}
+
+pub fn build_split_with_pointers(spec: &Spec, data: &[u8], pointers: &[(u64, u64)]) -> Vec<u8> {
+    build_image(spec, pointers, Some(data), None, BASE)
 }
 
 /// Like [`build_split`], with one named import bound as an ELF data object.
@@ -207,8 +211,16 @@ fn build_image(
     image.extend_from_slice(&0u64.to_le_bytes());
     rela(&mut relas, data_ptr, r::RELATIVE, 0, spec.entry as i64);
 
+    let in_load = |addr: u64, len: u64| {
+        addr.checked_add(len).is_some_and(|end| {
+            end <= spec.code.len() as u64
+                || split.zip(data).is_some_and(|(start, bytes)| {
+                    addr >= start && end <= start + bytes.len() as u64
+                })
+        })
+    };
     for &(slot, target) in pointers {
-        assert!(slot + 8 <= spec.code.len() as u64 && target < spec.code.len() as u64);
+        assert!(in_load(slot, 8) && in_load(target, 1));
         rela(
             &mut relas,
             base + slot,

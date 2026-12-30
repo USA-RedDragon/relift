@@ -1,3 +1,4 @@
+gfx10_compute_split
 gfx10_native_agc_copies_wave32_raw_lanes
 gfx10_native_agc_dispatch_writes_each_group_result
 gfx10_native_agc_view_uses_same_submit_write_data
