@@ -5,6 +5,22 @@ static rlvk_dev submit_device;
 static bool submit_ok;
 static const uint64_t submit_target = UINT64_C(0x100000000);
 
+static uint64_t frame_address;
+static unsigned frame_buffers, frame_frees;
+
+static rlvk_result RLVK_CALL frame_buffer(rlvk_handle device, const rlvk_buffer_create_info *info,
+                                          const void *alloc, rlvk_handle *out)
+{
+    frame_buffers++;
+    return count_stage(device, info, alloc, out);
+}
+
+static void RLVK_CALL frame_free(rlvk_handle device, rlvk_handle buffer, const void *alloc)
+{
+    frame_frees++;
+    pipeline_device->vkDestroyBuffer(device, buffer, alloc);
+}
+
 static bool map_submit_target(void)
 {
     uint64_t addr = 0;
@@ -37,7 +53,7 @@ static bool submit_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     rl_orbis_pm4_draw d = { .opcode = decoded->opcode, .count = decoded->count, .instances = 1, .primitive = 7,
         .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 128, .height = 128,
                     .max_depth = 1, .right = 128, .bottom = 128 },
-        .color[0] = { .image = { submit_target, 128, 128, 512, 4, RL_ORBIS_64KB_R_X, 0, 128 },
+        .color[0] = { .image = { frame_address, 128, 128, 512, 4, RL_ORBIS_64KB_R_X, 0, 128 },
                       .format = RL_ORBIS_RGBA8, .write_mask = 8 } };
     submit_ok = rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1) &&
                 rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1) &&
@@ -53,7 +69,10 @@ static bool submit_setup(void)
     submit_device = *pipeline_device;
     submit_device.vkGetDeviceProcAddr = submit_proc;
     submit_device.vkDestroyImage = drop_target_image;
-    submit_device.vkCreateBuffer = count_stage;
+    frame_address = submit_target;
+    frame_buffers = frame_frees = 0;
+    submit_device.vkCreateBuffer = frame_buffer;
+    submit_device.vkDestroyBuffer = frame_free;
     submit_device.vkDestroyPipeline = count_destroy_pipeline;
     target_uploads = target_drops = pipeline_creates = pipeline_destroys = tile_stages = 0;
     memset(g_mem, 0, sizeof g_mem);
@@ -217,10 +236,12 @@ TEST(pm4_gfx10_submit_spare_idle_loss)
     CHECK(submit_setup());
     CHECK(submit_frame(NULL));
     CHECK_EQ(target_drops, 0);
+    CHECK_EQ(frame_frees, 0);
     rl_vkdev_result(RLVK_ERROR_DEVICE_LOST);
     CHECK(submit_frame("device unavailable or lost"));
     CHECK_EQ(target_drops, 1);
     CHECK_EQ(pipeline_destroys, 1);
+    CHECK_EQ(frame_frees, frame_buffers);
     rl_orbis_draw_reset();
 }
 
@@ -249,7 +270,9 @@ static void submit_retirement(bool loss)
     rl_orbis_draw_reset();
     CHECK_EQ(pipeline_destroys, 0);
     CHECK_EQ(target_drops, 0);
+    CHECK_EQ(frame_frees, 0);
     rl_vkdev_reap();
+    CHECK_EQ(frame_frees, frame_buffers);
     CHECK_EQ(pipeline_destroys, 1);
     CHECK_EQ(target_drops, 1);
 }
@@ -262,4 +285,41 @@ TEST(pm4_gfx10_submit_spare_loss)
 TEST(pm4_gfx10_submit_spare_pending)
 {
     submit_retirement(false);
+}
+TEST(pm4_gfx10_submit_spare_pool)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK(submit_setup());
+    CHECK_EQ(rl_orbis_map_fixed(submit_target + 65536, 3 * 65536, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const unsigned sequence[] = { 0, 1, 1, 1, 2, 1, 0 };
+    unsigned initial = 0;
+    for (unsigned i = 0; i < 7; i++) {
+        frame_address = submit_target + sequence[i] * 65536;
+        if (!i || i == 1 || i == 4)
+            CHECK(rl_orbis_write(frame_address, &(uint32_t){ 11 + sequence[i] }, 4));
+        CHECK(submit_frame(NULL));
+        if (!i)
+            initial = frame_buffers;
+        CHECK(initial >= 4);
+        CHECK_EQ(frame_buffers, initial);
+        CHECK_EQ(frame_frees, 0);
+        uint32_t value;
+        CHECK(rl_orbis_read(frame_address, &value, 4));
+        CHECK_EQ(value, 0xff00000bu + sequence[i]);
+    }
+    CHECK_EQ(target_uploads, 3);
+    CHECK_EQ(target_drops, 0);
+    frame_address = submit_target + 3 * 65536;
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(target_drops, 1);
+    frame_address = submit_target + 2 * 65536;
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(target_uploads, 5);
+    CHECK_EQ(target_drops, 2);
+    rl_orbis_draw_reset();
+    CHECK_EQ(target_drops, 5);
+    CHECK_EQ(frame_frees, frame_buffers);
 }

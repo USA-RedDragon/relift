@@ -1689,7 +1689,7 @@ static void target_sequence(bool lose)
     d.color[0].swap_rb = true;
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
     CHECK_EQ(target_uploads, 4);
-    CHECK_EQ(target_drops, 1);
+    CHECK_EQ(target_drops, 0);
     uint8_t *keys = (uint8_t *)(g_mem + 32768);
     d.color[0].dcc_base = BASE + 131072;
     d.color[0].dcc_bytes = 4096;
@@ -1775,7 +1775,7 @@ TEST(pm4_gfx10_tile_alpha)
             CHECK_EQ(tile[i], 0xff000000u | (i == 0 ? 13 : i == 1 ? 37 : i));
     }
     rl_orbis_pm4_free(p);
-    CHECK_EQ(tile_stages, 1);
+    CHECK_EQ(tile_stages, 3);
 }
 
 static uint64_t unreadable_depth_page;
