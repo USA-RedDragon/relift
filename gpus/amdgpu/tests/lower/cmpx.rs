@@ -151,7 +151,8 @@ fn cmpx_true_graphics_exports() {
                             .into_iter()
                             .flat_map(u32::to_le_bytes)
                             .collect::<Vec<_>>();
-                        std::fs::write(std::path::PathBuf::from(dir).join(name), bytes).unwrap();
+                        let file = std::path::PathBuf::from(dir).join(name);
+                        relift_cache::write_if_changed(&file, &bytes).unwrap();
                     }
                 }
             }
