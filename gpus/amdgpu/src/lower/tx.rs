@@ -561,6 +561,7 @@ impl Tx {
         let fc = self.f(c);
         let f32t = self.m.t_f32();
         let r = self.ext(f32t, relift_gpu_nv::spirv::glsl::FMA, &[fa, fb, fc]);
+        self.m.deco(r, DECO_NO_CONTRACTION, &[]);
         self.u(r)
     }
 

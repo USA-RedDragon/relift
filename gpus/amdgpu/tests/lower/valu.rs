@@ -2484,6 +2484,40 @@ fn modifiers_and_literals() {
     }
 }
 
+#[test]
+fn ps5_fma_result_is_precise_even_with_a_shared_product() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+    use relift_gpu_nv::spirv::{glsl, op};
+
+    let code = prog(&[vop2(8, 5, v(2), 3), vop3(331, 6, [v(2), v(3), v(4)])]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    for native in [false, true] {
+        let mut o = options();
+        o.float_mode = 0xc0;
+        o.ieee = false;
+        o.native_f32_flush = native;
+        let shader = Isa::Ps5.lower(&p, &o).unwrap();
+        spirv_val(&shader);
+        let mut words = &shader[5..];
+        let mut precise = Vec::new();
+        let mut fused = Vec::new();
+        while let Some(&head) = words.first() {
+            let (i, rest) = words.split_at((head >> 16) as usize);
+            words = rest;
+            match head as u16 {
+                op::DECORATE if i[2] == 42 => precise.push(i[1]),
+                op::EXT_INST if i[4] == glsl::FMA => fused.push(i[2]),
+                _ => (),
+            }
+        }
+        assert!(!fused.is_empty());
+        for id in fused {
+            assert!(precise.contains(&id), "Fma %{id} lacks NoContraction");
+        }
+    }
+}
+
 /// The fused operations round once: (1 + 2^-12)^2 - 1 keeps the 2^-24
 /// term a separate multiply rounds away, and denormal results stay.
 #[test]
