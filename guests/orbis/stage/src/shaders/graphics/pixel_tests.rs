@@ -2036,6 +2036,10 @@ fn discard_snapshot_vcc_integer_chain() {
     );
     let run = discard_snapshot_catalog;
     run(&words).expect("independent low shift and high conversion");
+    let mut indexed = words.clone();
+    indexed.splice(14..14, [0xf4000180, 0xd4000000, 0xbf8cc07f]);
+    let err = run(&indexed).err().unwrap();
+    assert!(err.contains("unavailable scalar S_LOAD_DWORD index"), "{err}");
     let mut low = words.clone();
     low[9] = 0x876a816a;
     low[14] = 0x7e040c6a;
@@ -2059,6 +2063,15 @@ fn discard_snapshot_vcc_integer_chain() {
         bad.splice(10..10, [0xf4000180, z, 0xbf8cc07f]);
         assert!(run(&bad).is_err());
     }
+}
+
+#[test]
+fn discard_snapshot_integer_rejects_post_exit_pointer() {
+    let mut words = DISCARD_SAVED_ARM.to_vec();
+    words.splice(15..15, [0xf4201a80, 0xfa000000, 0xbf8cc07f, 0x816a816a]);
+    words[7] = 0xbf84000f;
+    let err = catalog_inputs(&words, 9, [0, 0, 4, 0xc0000, 0, 0]).err().unwrap();
+    assert!(err.contains("integer chain post-exit pointer"), "{err}");
 }
 
 #[test]

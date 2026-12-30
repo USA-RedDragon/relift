@@ -285,6 +285,13 @@ fn prove_impl(
         .flat_map(|g| g.ballots.values().flatten())
         .map(|cmp| (cmp.site, cmp))
         .collect();
+    let integer_chain = discard_wave64 == Some(true)
+        && program.iter().any(|i| {
+            matches!(i.name(), "S_ADD_I32" | "S_AND_B32" | "S_LSHL_B32")
+                && matches!(i.field("SDST"), Some(106 | 107))
+                && matches!(i.field("SSRC0"), Some(106 | 107))
+        });
+    let mut post_exit = u32::MAX;
     let mut frozen = std::collections::BTreeMap::new();
     let mut lod_joins = std::collections::BTreeSet::new();
     let mut inner = Guard::default();
@@ -408,6 +415,9 @@ fn prove_impl(
             "S_CBRANCH_SCC0" | "S_CBRANCH_EXECZ"
                 if region.is_some_and(|g| !g.bypasses.contains_key(&k)) =>
             {
+                if integer_chain && name == "S_CBRANCH_SCC0" {
+                    post_exit = post_exit.min(33 + cursor);
+                }
                 condition = None;
             }
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
@@ -568,7 +578,11 @@ fn prove_impl(
                 if src.shift != 0 {
                     return Err("pixel snapshot composed shift".into());
                 }
-                src.shift = b - 128;
+                if integer_chain && matches!(dst, 106 | 107) && matches!(a, 106 | 107) {
+                    src = Source::default();
+                } else {
+                    src.shift = b - 128;
+                }
                 state.write(dst, 1)?[0] = src;
                 condition = None;
             }
@@ -618,6 +632,12 @@ fn prove_impl(
                         .read(z >> 25)
                         .map_err(|e| format!("{e} {name} index"))?
                 };
+                if !buffer && root >= post_exit {
+                    return Err("pixel snapshot integer chain post-exit pointer".into());
+                }
+                if offset.id >= post_exit {
+                    return Err("pixel snapshot integer chain post-exit offset".into());
+                }
                 for turn in 0..turns {
                     plan.loads.push(Load {
                         root,
@@ -681,6 +701,17 @@ fn prove_impl(
                             .ok_or("pixel snapshot sampler source")?
                     }
                 };
+                if image >= post_exit {
+                    return Err("pixel snapshot integer chain post-exit image".into());
+                }
+                let first = if word3.is_some() {
+                    post_exit
+                } else {
+                    post_exit - 33
+                };
+                if sampler != u32::MAX && sampler >= first {
+                    return Err("pixel snapshot integer chain post-exit sampler".into());
+                }
                 if discard && plan.samples.len() == MAX_SNAPSHOT_IMAGES {
                     return Err("pixel discard snapshot image limit".into());
                 }
