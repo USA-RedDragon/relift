@@ -363,6 +363,38 @@ fn packed_parameter_center() {
     build(&words, 0x2c0000).unwrap();
 }
 
+pub(super) fn shifted_vcc_program(xy: bool) -> Vec<u32> {
+    let mut words = sdwa_program(xy);
+    let shift = words.remove(2);
+    words.splice(14..14, [0x7c020702, 0x02180702, shift]);
+    words
+}
+
+#[test]
+fn shifted_vcc_reuse() {
+    let build =
+        |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
+    let words = shifted_vcc_program(true);
+    let rows = build(&words).expect("buffered scalar reuse of VCC_LO");
+    let mut c = String::new();
+    rows.emit(&mut c).unwrap();
+    assert!(c.contains("{ 37, 8, 0, 5, 5, 0, 0, 0, true }"));
+    let mut stale = words.clone();
+    stale.insert(17, words[15]);
+    assert_eq!(
+        build(&stale).err().as_deref(),
+        Some("pixel V_CNDMASK_B32 requires VOP2 or DWORD SDWA and defined VCC")
+    );
+    let mut fresh = words.clone();
+    fresh.splice(19..19, [words[14], words[15]]);
+    build(&fresh).unwrap();
+    for bad in [0x8f6b8504, 0x8f6a856b, 0x8f6a850e, 0x8f6aa004, 0x8f0e8504] {
+        let mut w = words.clone();
+        w[16] = bad;
+        assert!(build(&w).is_err(), "{bad:x}");
+    }
+}
+
 #[test]
 fn shifted_dense_buffered_sampler() {
     let words = [

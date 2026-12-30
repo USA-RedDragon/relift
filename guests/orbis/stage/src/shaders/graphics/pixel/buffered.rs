@@ -36,6 +36,14 @@ pub(crate) fn prove(
         let [w, z, ..] = i.raw;
         let dst = (w >> 16) & 127;
         let source = w & 255;
+        if vcc
+            && whole
+            && i.name() == "S_LSHL_B32"
+            && dst == 106
+            && (128..160).contains(&(w >> 8 & 255))
+        {
+            vcc = false;
+        }
         let scalar_range = |dst: u32, n: u32| -> Result<u128, String> {
             if dst + n > 108 {
                 return Err("buffered scalar destination".into());
