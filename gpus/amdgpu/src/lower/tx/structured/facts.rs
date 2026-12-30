@@ -362,7 +362,7 @@ impl Facts {
             "V_CVT_PKRTZ_F16_F32"
                 if frozen
                     && (options.color_format == 4
-                        || options.combined_sampler && options.color_format & 15 == 4)
+                        || options.combined_sampler && super::exports::packed(options.color_format))
                     && self.full
                     && i.encoding().name == "ENC_VOP3"
                     && w & 0xff00 == 0
@@ -375,7 +375,7 @@ impl Facts {
                 self.packed[dst] = true;
             }
             "V_CVT_PKRTZ_F16_F32"
-                if options.color_format & 15 == 4
+                if super::exports::packed(options.color_format)
                     && self.full
                     && i.encoding().name == "ENC_VOP2"
                     && w & 256 != 0 =>
@@ -394,7 +394,11 @@ impl Facts {
             {
                 let [rg, ba, ..] = i.raw[1].to_le_bytes();
                 if i.field("COMPR") == Some(0) {
-                    self.source(256 + u32::from(rg))?;
+                    for (channel, src) in i.raw[1].to_le_bytes().into_iter().enumerate() {
+                        if w & (1 << channel) != 0 {
+                            self.source(256 + u32::from(src))?;
+                        }
+                    }
                 } else if !self.packed[usize::from(rg)]
                     || w & 12 != 0 && !self.packed[usize::from(ba)]
                 {

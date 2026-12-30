@@ -4662,9 +4662,12 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             const rl_orbis_color *c = &d->color[i];
             unsigned nibble = (format >> (4 * i)) & 15;
             bool valid = format == 0x74 ? (nibble == 7 ? c->format == RL_ORBIS_RG16_UINT : c->format == RL_ORBIS_RG16F)
-                       : nibble == 1 ? c->format == RL_ORBIS_R32F && !c->blend
+                       : nibble == 1 ? (c->format == RL_ORBIS_R32F || (center_export && c->format == RL_ORBIS_R8)) && !c->blend
+                       : nibble == 9 ? center_export && c->format == RL_ORBIS_RGBA8
                        : ((channels >> (4*i)) & 15) == 3 ? (c->format == RL_ORBIS_RG16F || c->format == RL_ORBIS_RG8) && !c->blend
                        : c->format == RL_ORBIS_RGBA16F || c->format == RL_ORBIS_RGBA8;
+            if (center_export && (c->write_mask & ~((channels >> (4 * i)) & 15)))
+                rl_orbis_pm4_fail(p, k, "MRT write mask exceeds CB_SHADER_MASK for target %u", i);
             if (!valid)
                 rl_orbis_pm4_fail(p, k, "MRT export incompatible with CB_COLOR%u_INFO", i);
         }
@@ -5126,6 +5129,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "MRT requires a verified shader catalog");
     if (colors > l->maxColorAttachments)
         return rl_orbis_pm4_fail(p, k, "MRT exceeds maxColorAttachments");
+    if (colors > l->maxFragmentOutputAttachments)
+        return rl_orbis_pm4_fail(p, k, "MRT exceeds maxFragmentOutputAttachments");
     if (colors > 1 && !independent_blend)
         return rl_orbis_pm4_fail(p, k, "MRT requires independentBlend");
     PFN_vkGetPhysicalDeviceFormatProperties query = (PFN_vkGetPhysicalDeviceFormatProperties)(uintptr_t)

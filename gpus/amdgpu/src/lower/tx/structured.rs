@@ -128,7 +128,7 @@ fn lower(words: &[u32], options: &Options, route: Route<'_>) -> Res<Vec<u32>> {
         return Err(stop(&format!("USER_SGPR={}", options.user_sgprs)));
     }
     if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44)
-        && !(options.combined_sampler && options.color_format == 1)
+        && !options.combined_sampler
     {
         return Err(stop(&format!(
             "SPI_SHADER_COL_FORMAT={:#x}",

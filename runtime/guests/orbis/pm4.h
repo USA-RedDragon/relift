@@ -122,7 +122,7 @@ static inline unsigned rl_orbis_color_count(uint32_t format)
     if (format == 0x74)
         return 2;
     unsigned count = 0;
-    while ((format & 15) == 4 || (format & 15) == 1) {
+    while ((format & 15) == 4 || (format & 15) == 1 || (format & 15) == 9) {
         count++;
         format >>= 4;
     }

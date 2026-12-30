@@ -53,7 +53,7 @@ impl Catalog {
         if ctx.get(&0x1c4) != Some(&0) {
             return Err(refuse("depth"));
         }
-        let Some(colour @ (1 | 4 | 9 | 0x14 | 0x44)) = ctx.get(&0x1c5).copied() else {
+        let Some(colour) = ctx.get(&0x1c5).copied().filter(|&v| v != 0) else {
             return Err(refuse("color format"));
         };
         if ctx.get(&0x1b8).is_none_or(|b| b & !(1 << 24) != 0) {
@@ -90,7 +90,7 @@ impl Catalog {
         };
         let refuse = |name: &str| format!("{reason}; image: {name}");
         let exports: Vec<_> = program.iter().copied().filter(|i| i.name() == "EXP").collect();
-        let mask = super::pixel::mrt_exports(&exports, colour).map_err(|e| refuse(&e))?;
+        let mask = relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
         if inputs != 2 && (colour != 4 || mask != 15) {
             return Err(refuse("extended exports require center inputs"));
         }

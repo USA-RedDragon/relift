@@ -81,25 +81,37 @@ pub(super) fn null_tail(p: &[Inst]) -> Option<usize> {
 }
 
 pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
+    color_exports(exports, colour, false)
+}
+
+pub fn sampled_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
+    color_exports(exports, colour, true)
+}
+
+fn color_exports(exports: &[Inst], colour: u32, sampled: bool) -> Result<u32, String> {
     let count = (u32::BITS - colour.leading_zeros()).div_ceil(4) as usize;
     if count == 0 || exports.len() != count {
         return Err("MRT export count".into());
     }
     let mut channels = 0;
     for (index, export) in exports.iter().enumerate() {
+        let target = export.field("TGT").ok_or("missing MRT target")? as usize;
         if export.name() != "EXP"
-            || export.field("TGT") != Some(index as u32)
+            || !sampled && target != index
             || export.field("VM") != Some(u32::from(index == 0))
             || export.field("DONE") != Some(u32::from(index + 1 == count))
         {
             return Err("expected consecutive MRT exports with VM first and DONE last".into());
         }
-        let format = colour >> (4 * index) & 15;
+        if target >= count || channels >> (4 * target) & 15 != 0 {
+            return Err("MRT target outside format or repeated".into());
+        }
+        let format = colour >> (4 * target) & 15;
         let mask = export.raw[0] & 15;
         if !match format {
-            4 | 7 if colour == 0x74 => mask == 3,
+            4 | 7 if !sampled && colour == 0x74 => mask == 3,
             4 => matches!(mask, 3 | 15),
-            9 if count == 1 => mask == 15,
+            9 if sampled || count == 1 => mask == 15,
             1 => mask == 1,
             _ => return Err("SPI_SHADER_COL_FORMAT".into()),
         } {
@@ -110,7 +122,7 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
                 "EXP COMPR and SPI_SHADER_COL_FORMAT mismatch or unsupported format".into(),
             );
         }
-        channels |= mask << (4 * index);
+        channels |= mask << (4 * target);
     }
     Ok(channels)
 }

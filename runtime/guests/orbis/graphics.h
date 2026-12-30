@@ -21,15 +21,21 @@ static inline bool rl_orbis_center_export(const rl_orbis_graphics_pair *pair)
     if (!ps || !pair->pixel_snapshot_images || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
         ps->ps_input_addr != 2 || ps->depth_format)
         return false;
-    unsigned mask = ps->shader_mask;
-    switch (ps->color_format) {
-    case 1: return mask == 1;
-    case 4: return mask == 3;
-    case 9: return mask == 15;
-    case 0x14: return mask == 0x13 || mask == 0x1F;
-    case 0x44: return mask == 0x33 || mask == 0x3F || mask == 0xF3 || mask == 0xFF;
-    default: return false;
+    uint32_t mask = ps->shader_mask, format = ps->color_format;
+    if (!format || (format == 4 && mask == 15))
+        return false;
+    while (format) {
+        unsigned channels = mask & 15;
+        switch (format & 15) {
+        case 1: if (channels != 1) return false; break;
+        case 4: if (channels != 3 && channels != 15) return false; break;
+        case 9: if (channels != 15) return false; break;
+        default: return false;
+        }
+        mask >>= 4;
+        format >>= 4;
     }
+    return !mask;
 }
 
 /** @brief Optional lookup for an immutable catalog. Free after its last walker exits. */
