@@ -2153,6 +2153,7 @@ TEST(orbis_graphics_exact_variants)
     program.indirect_count = 1;
     const rl_orbis_indirect snapshot_image = { .version = 7, .load_count = 1 };
     catalog[0] = shifted;
+    set(p, 0xA010, 0);
     const rl_orbis_indirect mixed_image = { .version = 7, .load_count = 1, .samples = { { .dimension = 1 } } };
     program.indirect = &mixed_image;
     {
@@ -2395,7 +2396,6 @@ TEST(orbis_graphics_exact_variants)
         set(p, 0xA1B1, 2);
         set(p, 0xA193, 0);
     }
-    set(p, 0xA010, 0);
     rl_orbis_indirect constant = { .version = 7, .load_count = 2,
         .samples = { { .constant_sampler = true, .dimension = 1 }, { .constant_sampler = true, .dimension = 1 } } };
     program.indirect = &constant;
