@@ -718,7 +718,7 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || images && n.starts_with("IMAGE_SAMPLE")
+            ) || images && (n.starts_with("IMAGE_SAMPLE") || n.starts_with("IMAGE_GATHER4"))
                 || level_zero && n == "IMAGE_SAMPLE_LZ"
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>

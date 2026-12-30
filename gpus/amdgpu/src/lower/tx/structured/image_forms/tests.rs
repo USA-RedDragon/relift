@@ -90,3 +90,32 @@ fn structured_sample_packed() {
         run(code, 1, 1 << 30, n > 1, 1, n);
     }
 }
+
+#[test]
+fn structured_gather_family() {
+    for code in 64..96 {
+        if matches!(code & 7, 2 | 3) {
+            continue;
+        }
+        let shadow = code & 8 != 0;
+        let count = 2 + u32::from(code & 16 != 0) + u32::from(shadow)
+            + u32::from(matches!(code & 7, 5 | 6)) + u32::from(matches!(code & 7, 1 | 4 | 6));
+        for nsa in [false, true] {
+            let spv = run(code, 1, 0, nsa, if shadow { 1 } else { 8 }, count);
+            let mut body = &spv[5..];
+            let mut gathers = 0;
+            while !body.is_empty() {
+                let (inst, rest) = body.split_at((body[0] >> 16) as usize);
+                if inst[0] as u16 == 96 + u16::from(shadow) {
+                    gathers += 1;
+                    assert_eq!(inst.len(), if code & 16 != 0 { 8 } else { 6 });
+                }
+                body = rest;
+            }
+            assert_eq!(gathers, 1);
+        }
+    }
+    for mask in [1, 2, 4, 8] {
+        run(71, 5, 3 << 30, true, mask, 2);
+    }
+}

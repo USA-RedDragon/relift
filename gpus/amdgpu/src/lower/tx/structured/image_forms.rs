@@ -28,7 +28,7 @@ const MODES: [(Lod, bool); 8] = [
 ];
 
 pub(super) fn sampled(name: &str) -> bool {
-    name.starts_with("IMAGE_SAMPLE")
+    name.starts_with("IMAGE_SAMPLE") || name.starts_with("IMAGE_GATHER4")
 }
 
 pub(super) struct Form {
@@ -37,13 +37,14 @@ pub(super) struct Form {
     lod: Lod,
     offset: bool,
     shadow: bool,
+    gather: bool,
     half: bool,
     axes: usize,
     coords: usize,
 }
 
 pub(super) fn result_words(i: &Inst) -> u32 {
-    let n = (i.raw[0] & 0xf00).count_ones();
+    let n = if i.name().starts_with("IMAGE_GATHER4") { 4 } else { (i.raw[0] & 0xf00).count_ones() };
     if i.raw[1] >> 31 != 0 { n.div_ceil(2) } else { n }
 }
 
@@ -80,6 +81,7 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
         160 if ps5::sample_160(&i.raw) => 32,
         165 if ps5::sample_165(&i.raw) => 37,
         op @ 32..=63 => op,
+        op @ 64..=95 if i.name().starts_with("IMAGE_GATHER4") => op,
         _ => return Err(refuse("unproved opcode")),
     };
     if w & 0x0203_f0c0 != 0 || z & 0x3c00_0000 != 0 || w & 0xf00 == 0 {
@@ -95,6 +97,10 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     let (lod, clamp) = MODES[opcode as usize & 7];
     let offset = opcode & 16 != 0;
     let shadow = opcode & 8 != 0;
+    let gather = opcode >= 64;
+    if gather && (dim == 2 || (w & 0xf00).count_ones() != 1) {
+        return Err(refuse("gather requires a single component and a 2D or array view"));
+    }
     if shadow && (dim != 1 || w & 0xf00 != 0x100) {
         return Err(refuse("comparison requires D32 2D red"));
     }
@@ -102,7 +108,7 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     if half && matches!(lod, Lod::Grad | Lod::Bias) {
         return Err(refuse("packed slope or bias layout"));
     }
-    if z >> 31 != 0 && !(w & 0xf00).count_ones().is_multiple_of(2) {
+    if !gather && z >> 31 != 0 && !(w & 0xf00).count_ones().is_multiple_of(2) {
         return Err(refuse("D16 partial result word"));
     }
     let prefix = usize::from(offset) + usize::from(lod == Lod::Bias) + usize::from(shadow);
@@ -110,7 +116,7 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     let body = coords + usize::from(clamp || lod == Lod::Level);
     let words = prefix + slopes + if half { body.div_ceil(2) } else { body };
     let regs = tuple(i, words)?;
-    Ok(Form { regs, dim, lod, offset, shadow, half, axes, coords })
+    Ok(Form { regs, dim, lod, offset, shadow, gather, half, axes, coords })
 }
 
 fn constant_offset(t: &mut Tx, previous: Option<&Inst>, reg: u32, axes: usize) -> Res<u32> {
@@ -149,7 +155,12 @@ impl Form {
 
     fn write(&self, t: &mut Tx, i: &Inst, float: u32, result: u32, lane: u32) {
         let dst = i.raw[1] >> 8 & 255;
-        if self.shadow {
+        let mut output = *i;
+        if self.gather {
+            output.raw[0] |= 0xf00;
+        }
+        let i = &output;
+        if self.shadow && !self.gather {
             let bits = t.u(result);
             t.set_vreg(dst, lane, bits);
         } else if i.raw[1] >> 31 == 0 {
@@ -213,6 +224,21 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
         }
     }
     let coord = vector(t, float, &body[..form.coords]);
+    if form.gather {
+        let component = (i.raw[0] >> 8 & 15).trailing_zeros();
+        let (opcode, last) = match reference {
+            Some(reference) => (op::IMAGE_DREF_GATHER, reference),
+            None => (op::IMAGE_GATHER, t.cu(component)),
+        };
+        let mut args = vec![resource, coord, last];
+        if let Some(offset) = offset {
+            args.extend([8, offset]);
+        }
+        let rgba = t.m.t_vec(float, 4);
+        let result = t.m.emit(opcode, rgba, &args);
+        form.write(t, i, float, result, lane);
+        return Ok(());
+    }
     if form.lod == Lod::Level {
         operands.push(body[form.coords]);
     } else if form.lod == Lod::Zero {

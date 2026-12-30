@@ -64,7 +64,7 @@ impl Catalog {
         if !program.iter().any(|i| i.encoding().name == "ENC_SMEM") {
             return Err(refuse("no SMEM"));
         }
-        if !program.iter().any(|i| i.name().starts_with("IMAGE_SAMPLE")) {
+        if !program.iter().any(|i| i.name().starts_with("IMAGE_SAMPLE") || i.name().starts_with("IMAGE_GATHER4")) {
             return Err(refuse("no ordinary sample"));
         }
         if !program.iter().any(|i| i.name() == "S_WQM_B64") {
