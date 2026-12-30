@@ -841,9 +841,19 @@ impl<'a> Plan<'a> {
         }
         for i in prefix {
             match i.name() {
-                "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_BUFFER_LOAD_DWORDX4" | "S_WAITCNT"
-                | "S_INST_PREFETCH" | "S_NOP" | "V_MOV_B32" | "V_CVT_U32_F32" | "V_AND_B32"
-                | "V_ASHRREV_I32" | "V_LSHL_ADD_U32" | "V_CMP_EQ_U32" | "V_CMP_GT_F32"
+                "S_LOAD_DWORDX4"
+                | "S_LOAD_DWORDX8"
+                | "S_BUFFER_LOAD_DWORDX4"
+                | "S_WAITCNT"
+                | "S_INST_PREFETCH"
+                | "S_NOP"
+                | "V_MOV_B32"
+                | "V_CVT_U32_F32"
+                | "V_AND_B32"
+                | "V_ASHRREV_I32"
+                | "V_LSHL_ADD_U32"
+                | "V_CMP_EQ_U32"
+                | "V_CMP_GT_F32"
                 | "V_CNDMASK_B32" => (),
                 _ => return unsupported(i, "position MRT mask prefix"),
             }
