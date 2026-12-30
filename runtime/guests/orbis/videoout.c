@@ -43,7 +43,7 @@ typedef struct video_buffer {
 } video_buffer;
 
 typedef struct video_flip {
-    uint64_t marker;
+    uint64_t marker, submit_tsc;
     uint32_t index, rate;
 } video_flip;
 
@@ -57,6 +57,7 @@ static struct {
     pthread_t worker;
     bool started, shutdown, open, registered;
     uint64_t generation, opened_ns, vblank, count, marker, last_flip_vblank;
+    uint64_t shown_us, shown_tsc, submit_tsc;
     uint32_t current_index, flip_head, flip_count, encoded_flips, bgra_sets, flip_rate;
     video_flip flips[MAX_FLIPS];
     const char *title;
@@ -326,6 +327,9 @@ static void *video_clock(void *unused)
                 --port.flip_count;
                 port.last_flip_vblank = next;
                 port.marker = flip.marker;
+                port.shown_us = rl_orbis_elapsed_us();
+                port.shown_tsc = h_sceKernelReadTsc(NULL);
+                port.submit_tsc = flip.submit_tsc;
                 port.current_index = flip.index;
                 ++port.count;
                 notify = true;
@@ -398,6 +402,7 @@ uint64_t h_sceVideoOutOpen(rl_orbis_call *k)
     port.count = port.vblank = port.last_flip_vblank = 0;
     port.flip_rate = 0;
     port.marker = UINT64_MAX;
+    port.shown_us = port.shown_tsc = port.submit_tsc = 0;
     port.current_index = UINT32_MAX;
     ++port.generation;
     memset(port.buffers, 0, sizeof port.buffers);
@@ -685,7 +690,7 @@ static uint32_t queue_flip(uint64_t handle, uint32_t index, uint64_t marker, boo
     }
     uint32_t tail = (port.flip_head + port.flip_count) % MAX_FLIPS;
     require_mirror(rl_orbis_video_enqueue(generation, tail, index));
-    port.flips[tail] = (video_flip){ marker, index, port.flip_rate };
+    port.flips[tail] = (video_flip){ marker, h_sceKernelReadTsc(NULL), index, port.flip_rate };
     ++port.flip_count;
     pthread_mutex_unlock(&port_lock);
     return 0;
@@ -815,7 +820,10 @@ uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)
         return 0x8029000bu;
     }
     set64(status, port.count);
+    set64(status + 8, port.shown_us);
+    set64(status + 16, port.shown_tsc);
     set64(status + 24, port.marker);
+    set64(status + 32, port.submit_tsc);
     set32(status + 52, port.flip_count);
     set32(status + 56, port.current_index);
     pthread_mutex_unlock(&port_lock);

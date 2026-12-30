@@ -2257,6 +2257,11 @@ K = KytyPS5, `569ec04d1a77127c601eed522ad5bba187173f9d`, GPL-2.0, `src/libs/libS
 
 #### AGC draw and scanout semantics (large; synthetic coverage, console parity unverified)
 
+- `sceVideoOutGetFlipStatus`: [PS5 hardware](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L6386-L6394) advances offsets 8 and 16 by 250250 microseconds and 399474064 ticks (250249.96 microseconds at line 7704's TSC frequency). The shared [PS4 layout](runtime/hosts/ps4/sdk/include/orbis/VideoOut.h) names offset 32 submitTsc; it precedes the completion TSC in both samples. Relift samples the guest elapsed clock, not PS5 CPU usage, and associates enqueue time with the completed flip. Verify exact latch points, pending-only status, and offset 40.
+- `sceVideoOutGetOutputStatus`: lines 8377–8386 show unregistered output only. Capture a guarded RGBA set before and after presentation before allowing a registered query.
+- `sceVideoOutAddVblankEvent`: line 6500 reports 0x80290001, not a delivered event. Verify a working registration, identifier and payload without a flip.
+- `sceVideoOutUnregisterBuffers`: lines 7877–7880 cover invalid handle, unused, negative and active set errors, not idle success. Measure unregister and re-registration of idle set zero before releasing VM ownership.
+
 - Two-center arithmetic with scalar loads requires Wave64, matching enabled and addressed center inputs, both parameters linked to vertex outputs, waited scalar values and one packed FP16 target. It does not accept images or branches. Mixed flat and center arithmetic needs distinct, densely linked attributes. Declaring more inputs does not supply missing channels or prove helper coordinates for a texture sample.
 
 - Ordinary pixel branches need defined inputs on every incoming path. The position XY check without interpolation does not supply Z, W or sample inputs. Multiple targets need matching formats, masks and a complete export sequence. Direct discard with multiple targets still refuses image operations without a snapshot.

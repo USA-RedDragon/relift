@@ -1,5 +1,6 @@
 #include "fragment_cache.h"
 #include "hle_handlers.h"
+#include "orbis_int.h"
 #include "runner.h"
 #include "surface_gfx10.h"
 #include "videoout.h"
@@ -121,6 +122,10 @@ static void exercise(bool held)
     for (unsigned i = 1; i < 16; ++i)
         CHECK_EQ(submit(1), 0);
     CHECK_EQ(submit(1), 0x80290012u);
+    uint64_t status[8];
+    CHECK_EQ(h_sceVideoOutGetFlipStatus(&(rl_orbis_call){ .a = { 1, data } }), 0);
+    CHECK(rl_orbis_read(data, status, sizeof status));
+    CHECK_EQ(status[0] | status[1] | status[2] | status[4], 0);
     CHECK_EQ(h_sceVideoOutClose(&(rl_orbis_call){ .a = { 1 } }), 0);
     CHECK(observed(VA));
     CHECK(!observed(VA + STRIDE));
@@ -180,6 +185,53 @@ TEST(orbis_fragvideo_held)
     rl_window_set_backend(&backend);
     CHECK_EQ(rl_window_main_with_code(run_held, NULL, 0), 0);
     rl_window_set_backend(NULL);
+}
+
+TEST(orbis_video_completion_times)
+{
+    CHECK(!rl_window_backend_current());
+    rl_orbis_set_bits(34);
+    CHECK_EQ(rl_orbis_init_ps5_space(NULL, false, 0), 0);
+    uint64_t data = rl_orbis_kernel_alloc(RL_ORBIS_PAGE), addr;
+    CHECK(data);
+    int flags = RL_ORBIS_MAP_FIXED | RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON;
+    CHECK_EQ(rl_orbis_mmap(VA, 2 * STRIDE, 3, flags, -1, 0, &addr), 0);
+    register_pair(data, VA);
+    rl_orbis_call query = { .a = { 1, data } };
+    uint64_t record[9] = { [8] = UINT64_MAX };
+    CHECK(rl_orbis_write(data, record, sizeof record));
+    uint64_t last = 0, us = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        uint64_t before = h_sceKernelReadTsc(NULL);
+        CHECK_EQ(submit(i), 0);
+        uint64_t after = h_sceKernelReadTsc(NULL);
+        uint64_t end = rl_clock_ns() + UINT64_C(5000000000);
+        do {
+            CHECK_EQ(h_sceVideoOutGetFlipStatus(&query), 0);
+            CHECK(rl_orbis_read(data, record, sizeof record));
+            if (record[0] == i + 1)
+                break;
+            rl_sleep_ns(1000000);
+        } while (rl_clock_ns() < end);
+        CHECK_EQ(record[0], i + 1);
+        CHECK(record[2] > last);
+        CHECK(record[1] > us && record[1] <= rl_orbis_elapsed_us());
+        CHECK(record[4] >= before && record[4] <= after);
+        CHECK(record[2] >= record[4] && record[2] <= h_sceKernelReadTsc(NULL));
+        CHECK_EQ(record[8], UINT64_MAX);
+        last = record[2];
+        us = record[1];
+    }
+    query.a[0] = 2;
+    CHECK_EQ(h_sceVideoOutGetFlipStatus(&query), 0x8029000bu);
+    query.a[0] = 1;
+    CHECK_EQ(h_sceVideoOutClose(&query), 0);
+    CHECK_EQ(h_sceVideoOutGetFlipStatus(&query), 0x8029000bu);
+    CHECK_EQ(h_sceVideoOutOpen(&(rl_orbis_call){ .a = { 0xff } }), 1);
+    CHECK_EQ(h_sceVideoOutGetFlipStatus(&query), 0);
+    CHECK(rl_orbis_read(data, record, sizeof record));
+    CHECK_EQ(record[1] | record[2] | record[4], 0);
+    rl_orbis_videoout_reset();
 }
 
 TEST(orbis_fragvideo_headless)
