@@ -278,15 +278,17 @@ static int mutex_lock(object *o, uint64_t addr, bool wait, const struct timespec
     return rc;
 }
 
-static int mutex_unlock(object *o)
+static int mutex_unlock(object *o, uint32_t *depth)
 {
     pthread_mutex_lock(&o->m);
     int rc = 0;
     if (o->owner != self_handle() || !o->owner) {
         rc = RL_ORBIS_EPERM;
-    } else if (o->type == TYPE_RECURSIVE && o->count > 1) {
+    } else if (!depth && o->type == TYPE_RECURSIVE && o->count > 1) {
         o->count--;
     } else {
+        if (depth)
+            *depth = o->count;
         o->owner = 0;
         o->count = 0;
         pthread_cond_signal(&o->cv);
@@ -323,7 +325,7 @@ uint64_t h_pthread_mutex_unlock(rl_orbis_call *k)
 {
     int err = 0;
     object *o = resolve(k->a[0], KIND_MUTEX, TYPE_ERRORCHECK, &err);
-    return o ? (uint64_t)mutex_unlock(o) : (uint64_t)err;
+    return o ? (uint64_t)mutex_unlock(o, NULL) : (uint64_t)err;
 }
 
 uint64_t h_pthread_cond_destroy(rl_orbis_call *k)
@@ -408,7 +410,8 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
     pthread_mutex_lock(&c->m);
     uint64_t seq = c->seq;
     c->waiters++;
-    (void)mutex_unlock(m);
+    uint32_t depth = 1;
+    (void)mutex_unlock(m, &depth);
     int rc = 0;
     rl_orbis_wait_begin("condition", k->a[0]);
     while (c->seq == seq && rc == 0) {
@@ -424,6 +427,11 @@ static uint64_t cond_wait(rl_orbis_call *k, bool timed, bool relative)
     c->waiters--;
     pthread_mutex_unlock(&c->m);
     (void)mutex_lock(m, k->a[1], true, NULL);
+    if (depth > 1) {
+        pthread_mutex_lock(&m->m);
+        m->count = depth;
+        pthread_mutex_unlock(&m->m);
+    }
     return (uint64_t)rc;
 }
 

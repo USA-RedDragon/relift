@@ -3219,6 +3219,7 @@ static uint64_t av_free_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static uint64_t cond_producer_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_worker_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t key_destructor_fn(rl_ctx *c, uint8_t *mem);
 static uint64_t apr_poll_data(rl_ctx *c, uint8_t *mem);
@@ -3428,6 +3429,7 @@ static const rl_fn_entry g_fns[] = {
 #endif
     { CODE + 0x340, 8, 0, once_fn }, { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
+    { CODE + 0x3c8, 8, 0, cond_producer_fn },
     { CODE + 0x3d0, 8, 0, signal_mask_probe_fn },
     { CODE + 0x3e0, 8, 0, net_errno_probe_fn },
     { CODE + 0x3f0, 8, 0, timed_reader_fn },
@@ -23478,6 +23480,45 @@ static void *waker_main(void *arg)
     return NULL;
 }
 
+#endif
+
+static uint64_t cond_producer_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t m = c->r[RL_X64_RDI];
+    uint64_t rc = H2("scePthreadMutexTimedlock", m, 500000);
+    if (!rc) {
+        rc = H1("scePthreadCondSignal", m + 8);
+        rc |= H1("scePthreadMutexUnlock", m);
+    }
+    c->r[RL_X64_RAX] = rc;
+    return pop64(c, mem);
+}
+
+TEST(orbis_wait_recursive_condition_releases_and_restores_depth)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    uint64_t m = scratch(), cv = m + 8, attr = m + 16, worker = m + 24, result = m + 32;
+    CHECK_EQ(H1("scePthreadMutexattrInit", attr), 0);
+    CHECK_EQ(H2("scePthreadMutexattrSettype", attr, 2), 0);
+    CHECK_EQ(H3("scePthreadMutexInit", m, attr, 0), 0);
+    CHECK_EQ(H1("scePthreadMutexattrDestroy", attr), 0);
+    CHECK_EQ(H1("scePthreadMutexLock", m), 0);
+    CHECK_EQ(H1("scePthreadMutexLock", m), 0);
+    CHECK_EQ(H6("scePthreadCreate", worker, 0, CODE + 0x3c8, m, 0, 0), 0);
+    uint64_t waited = H3("scePthreadCondTimedwait", cv, m, 500000);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    CHECK_EQ((uint32_t)H1("scePthreadMutexDestroy", m), 0x80020010u);
+    CHECK_EQ(H1("scePthreadMutexUnlock", m), 0);
+    CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(worker), result), 0);
+    CHECK_EQ(waited, 0);
+    CHECK_EQ(rl_orbis_ld64(result), 0);
+    CHECK_EQ((uint32_t)H1("scePthreadMutexUnlock", m), 0x80020001u);
+    CHECK_EQ(H1("scePthreadMutexDestroy", m), 0);
+    CHECK_EQ(H1("scePthreadCondDestroy", cv), 0);
+}
+
+#ifndef _WIN32
 TEST(orbis_condition_variables_wait_signal_and_time_out)
 {
     g_c = boot(NULL);
