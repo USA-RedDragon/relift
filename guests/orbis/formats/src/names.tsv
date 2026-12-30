@@ -4739,6 +4739,7 @@ sceNpTrophy2CreateContext	relift
 sceNpTrophy2CreateHandle	relift
 sceNpTrophy2DestroyContext	relift
 sceNpTrophy2DestroyHandle	relift
+sceNpTrophy2RegisterContext	relift
 sceNpUniversalDataSystemCreateContext	relift
 sceNpUniversalDataSystemCreateEvent	relift
 sceNpUniversalDataSystemCreateHandle	relift
@@ -4759,10 +4760,12 @@ sceNpWebApi2DeleteUserContext	relift
 sceNpWebApi2Initialize	relift
 sceNpWebApi2PushEventCreateFilter	relift
 sceNpWebApi2PushEventCreateHandle	relift
+sceNpWebApi2PushEventCreatePushContext	relift
 sceNpWebApi2PushEventDeleteFilter	relift
 sceNpWebApi2PushEventDeleteHandle	relift
 sceNpWebApi2PushEventRegisterCallback	relift
 sceNpWebApi2PushEventUnregisterCallback	relift
+sceNpWebApi2SendRequest	relift
 sceNpWebApi2Terminate	relift
 scePadClose	relift
 scePadGetControllerInformation	relift
@@ -4861,6 +4864,9 @@ sceSaveDataSetSaveDataMemory2	relift
 sceSaveDataSetupSaveDataMemory2	relift
 sceSaveDataSyncSaveDataMemory	relift
 sceSaveDataTerminate	relift
+sceShareCaptureScreenshot	relift
+sceShareFeaturePermit	relift
+sceShareFeatureProhibit	relift
 sceShareInitialize	relift
 sceSharePlayInitialize	relift
 sceSharePlayTerminate	relift

@@ -9,12 +9,16 @@ static enum share_phase share_phase;
 static unsigned share_init_repeats;
 static uint64_t share_record_addr;
 static uint64_t share_callbacks[2];
+static uint32_t share_prohibited;
+static unsigned share_warnings;
 
 void rl_orbis_share_reset(void)
 {
     pthread_mutex_lock(&share_lock);
     share_phase = SHARE_COLD;
     share_init_repeats = 0;
+    share_prohibited = 0;
+    share_warnings = 0;
     share_record_addr = 0;
     memset(share_callbacks, 0, sizeof share_callbacks);
     pthread_mutex_unlock(&share_lock);
@@ -96,6 +100,7 @@ uint64_t h_sceShareTerminate(rl_orbis_call *k)
     pthread_mutex_lock(&share_lock);
     if (share_phase == SHARE_UNREGISTER_REFUSED) {
         share_phase = SHARE_DONE;
+        share_prohibited = 0;
         share_record_addr = 0;
         memset(share_callbacks, 0, sizeof share_callbacks);
         pthread_mutex_unlock(&share_lock);
@@ -103,4 +108,66 @@ uint64_t h_sceShareTerminate(rl_orbis_call *k)
     }
     pthread_mutex_unlock(&share_lock);
     rl_orbis_stop_import_args(k->a, "orbis-share", api, "unverified Share termination sequence");
+}
+
+enum { SHARE_WARN_PERMIT = 1, SHARE_WARN_PROHIBIT = 2, SHARE_WARN_CAPTURE = 4 };
+
+static void share_lock_active(const char *api)
+{
+    if (!rl_orbis_local_control("share-offline"))
+        rl_orbis_stop("orbis-share", "%s: requires RELIFT_ORBIS_ASSUME=share-offline", api);
+    pthread_mutex_lock(&share_lock);
+    if (share_phase == SHARE_COLD || share_phase == SHARE_DONE) {
+        pthread_mutex_unlock(&share_lock);
+        rl_orbis_stop("orbis-share", "%s: offline Share is not initialized", api);
+    }
+}
+
+static uint64_t share_assumed_result(const char *api, unsigned bit, uint32_t result, const char *assumption)
+{
+    bool warn = !(share_warnings & bit);
+    share_warnings |= bit;
+    pthread_mutex_unlock(&share_lock);
+    if (warn)
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: %s", api, assumption);
+    return result;
+}
+
+static uint64_t share_feature(rl_orbis_call *k, bool permit, const char *api)
+{
+    uint32_t flags = (uint32_t)k->a[0];
+    share_lock_active(api);
+    if (!flags) {
+        pthread_mutex_unlock(&share_lock);
+        rl_orbis_stop("orbis-share", "%s: unsupported zero feature mask", api);
+    }
+    const uint32_t updated = permit ? share_prohibited & ~flags : share_prohibited | flags;
+    if (updated != share_prohibited)
+        share_prohibited = updated;
+    return share_assumed_result(api, permit ? SHARE_WARN_PERMIT : SHARE_WARN_PROHIBIT, 0,
+                                "assuming local feature policy without host sharing");
+}
+
+uint64_t h_sceShareFeaturePermit(rl_orbis_call *k)
+{
+    return share_feature(k, true, "sceShareFeaturePermit");
+}
+
+uint64_t h_sceShareFeatureProhibit(rl_orbis_call *k)
+{
+    return share_feature(k, false, "sceShareFeatureProhibit");
+}
+
+uint64_t h_sceShareCaptureScreenshot(rl_orbis_call *k)
+{
+    const char *api = "sceShareCaptureScreenshot";
+    const uint32_t invalid = UINT32_MAX;
+    uint64_t out = k->a[1];
+    share_lock_active(api);
+    if (out && (!rl_orbis_guest_accessible(out, sizeof invalid, RL_VM_W) || !rl_orbis_write(out, &invalid, sizeof invalid))) {
+        pthread_mutex_unlock(&share_lock);
+        rl_orbis_stop("orbis-share", "%s: unwritable offline screenshot request ID", api);
+    }
+    return share_assumed_result(api, SHARE_WARN_CAPTURE, UINT32_C(0x81960007),
+                                "assuming capture refusal without creating a screenshot");
 }

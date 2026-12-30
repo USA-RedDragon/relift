@@ -6,11 +6,13 @@ static struct webapi_context {
     bool aborted;
 } webapi[HTTP2_SLOTS];
 static uint32_t web_next, web_object;
+static bool web_push_refusal_warned, web_send_refusal_warned;
 
 static void webapi_reset_locked(void)
 {
     memset(webapi, 0, sizeof webapi);
     web_next = web_object = 0;
+    web_push_refusal_warned = web_send_refusal_warned = false;
 }
 
 static _Noreturn void webapi_stop(const char *name)
@@ -187,4 +189,32 @@ uint64_t h_sceNpWebApi2DeleteRequest(rl_orbis_call *k)
 {
     webapi_request(k->a[0], "sceNpWebApi2DeleteRequest")->request = 0;
     return webapi_result(0);
+}
+
+uint64_t h_sceNpWebApi2PushEventCreatePushContext(rl_orbis_call *k)
+{
+    const char *api = "sceNpWebApi2PushEventCreatePushContext";
+    struct webapi_context *slot = webapi_find((uint32_t)k->a[0], true);
+    if (!slot || !k->a[1] || !rl_orbis_local_control(api))
+        webapi_stop(api);
+    bool warn = !web_push_refusal_warned;
+    web_push_refusal_warned = true;
+    pthread_mutex_unlock(&g_offline_lock);
+    if (warn)
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: assuming offline refusal without a push context", api);
+    return UINT32_C(0x80553406);
+}
+
+uint64_t h_sceNpWebApi2SendRequest(rl_orbis_call *k)
+{
+    const char *api = "sceNpWebApi2SendRequest";
+    struct webapi_context *slot = webapi_request(k->a[0], api);
+    if (slot->aborted || !rl_orbis_local_control(api))
+        webapi_stop(api);
+    bool warn = !web_send_refusal_warned;
+    web_send_refusal_warned = true;
+    pthread_mutex_unlock(&g_offline_lock);
+    if (warn)
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: assuming signed-out refusal without reading or sending data", api);
+    return UINT32_C(0x80553407);
 }

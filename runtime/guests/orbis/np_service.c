@@ -94,6 +94,7 @@ static uint64_t next_ticket;
 static bool dispatching;
 static pthread_mutex_t trophy_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t trophy_context, trophy_handle, trophy_next;
+static atomic_bool trophy_registration_warned;
 
 static uint64_t trophy_local(rl_orbis_call *k, const char *name, bool context, bool create)
 {
@@ -143,9 +144,25 @@ uint64_t h_sceNpTrophy2DestroyHandle(rl_orbis_call *k)
     return trophy_local(k, "sceNpTrophy2DestroyHandle", false, false);
 }
 
+uint64_t h_sceNpTrophy2RegisterContext(rl_orbis_call *k)
+{
+    const char *api = "sceNpTrophy2RegisterContext";
+    if (!rl_orbis_local_control(api))
+        rl_orbis_stop("orbis-trophy", "%s: requires an exact RELIFT_ORBIS_ASSUME entry", api);
+    pthread_mutex_lock(&trophy_lock);
+    bool live = trophy_context && trophy_handle && trophy_context == (uint32_t)k->a[0] && trophy_handle == (uint32_t)k->a[1];
+    pthread_mutex_unlock(&trophy_lock);
+    if (!live || k->a[2])
+        rl_orbis_stop("orbis-trophy", "%s: unsupported local trophy registration arguments", api);
+    if (!atomic_exchange(&trophy_registration_warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: assuming local refusal without trophy registration", api);
+    return UINT32_C(0x8055060a);
+}
+
 void rl_orbis_np_callbacks_reset(void)
 {
     atomic_store(&entitlement_count_warned, false);
+    atomic_store(&trophy_registration_warned, false);
     pthread_mutex_lock(&trophy_lock);
     trophy_context = trophy_handle = trophy_next = 0;
     pthread_mutex_unlock(&trophy_lock);

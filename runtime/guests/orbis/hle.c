@@ -768,7 +768,6 @@ static const struct {
     { UINT64_C(0x30f7b411e04633f1), 17, "scePlayGoTerminate" },
     { UINT64_C(0xd7c076352d72f545), 19, "sceRtcGetCurrentTick" },
     { UINT64_C(0x6c311554fe1b4e34), 19, "sceRtcSetTime_t" },
-    { UINT64_C(0x60188875c0cfaf1b), 20, "sceShareFeaturePermit" },
     { UINT64_C(0x9a56067e6a84ddf4), 21, "sceSigninDialogInitialize" },
     { UINT64_C(0x2d79664ba3ef25d5), 21, "sceSigninDialogTerminate" },
     { UINT64_C(0x070df59624c54f70), 21, "sceSigninDialogUpdateStatus" },

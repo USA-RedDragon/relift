@@ -160,10 +160,12 @@ sceHttp2Init
 sceHttp2Term
 sceHttpUriEscape
 sceNpWebApi2Initialize
+sceNpWebApi2SendRequest
 sceNpWebApi2Terminate
 sceNpWebApi2CreateUserContext
 sceNpWebApi2DeleteUserContext
 sceNpWebApi2PushEventCreateHandle
+sceNpWebApi2PushEventCreatePushContext
 sceNpWebApi2PushEventDeleteHandle
 sceNpWebApi2PushEventCreateFilter
 sceNpWebApi2PushEventDeleteFilter
@@ -359,6 +361,7 @@ sceNpTrophy2CreateContext
 sceNpTrophy2CreateHandle
 sceNpTrophy2DestroyContext
 sceNpTrophy2DestroyHandle
+sceNpTrophy2RegisterContext
 sceNpUniversalDataSystemRegisterContext
 sceNpUniversalDataSystemCreateEvent
 sceNpUniversalDataSystemPostEvent
@@ -427,6 +430,9 @@ sceErrorDialogInitialize
 sceErrorDialogOpen
 sceErrorDialogTerminate
 sceErrorDialogUpdateStatus
+sceShareCaptureScreenshot
+sceShareFeaturePermit
+sceShareFeatureProhibit
 sceShareInitialize
 sceShareRegisterContentEventCallback
 sceShareTerminate

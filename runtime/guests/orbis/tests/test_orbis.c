@@ -414,6 +414,9 @@ static const char *const g_imports[] = {
     "sceContentExportTerm", "sceContentSearchTerm",
     "sceGameLiveStreamingInitialize", "sceGameLiveStreamingTerminate",
     "sceSharePlayInitialize", "sceSharePlayTerminate",
+    "sceNpWebApi2SendRequest", "sceNpWebApi2PushEventCreatePushContext",
+    "sceNpTrophy2RegisterContext", "sceShareCaptureScreenshot",
+    "sceShareFeaturePermit", "sceShareFeatureProhibit",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -16757,6 +16760,112 @@ TEST(orbis_webapi2_owns_offline_contexts_without_a_network)
     CHECK_EQ(H1("sceNpWebApi2Terminate", 2), 0);
     CHECK_EQ(H1("sceHttp2Term", http), 0);
 }
+
+#ifndef _WIN32
+struct offline_refusal_case {
+    const char *api;
+    const char *setting;
+    uint64_t args[6];
+};
+
+static int offline_refusal_child(void *opaque)
+{
+    const struct offline_refusal_case *test = opaque;
+    if (setenv("RELIFT_ORBIS_ASSUME", test->setting, 1))
+        return 91;
+    const uint64_t *a = test->args;
+    (void)H6(test->api, a[0], a[1], a[2], a[3], a[4], a[5]);
+    return 92;
+}
+
+static bool offline_named_stop(struct offline_refusal_case test)
+{
+    char log[4096];
+    return in_child(offline_refusal_child, &test, log, sizeof log) == 70 && strstr(log, test.api);
+}
+
+TEST(orbis_ps5_offline_trophy_registration_refuses_live_local_ids)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(H1("sceUserServiceInitialize", 0), 0);
+    CHECK_EQ(H2("sceNpTrophy2CreateContext", DATA, 1), 0);
+    CHECK_EQ(H1("sceNpTrophy2CreateHandle", DATA + 8), 0);
+    uint32_t ctx = rl_ld32(rl_orbis_mem(), DATA);
+    uint32_t handle = rl_ld32(rl_orbis_mem(), DATA + 8);
+    const char *api = "sceNpTrophy2RegisterContext";
+    const uint64_t args[] = { ctx, handle, 0 };
+    CHECK(!setenv("RELIFT_ORBIS_ASSUME", api, 1));
+    uint64_t result = H3(api, args[0], args[1], args[2]);
+    CHECK(!unsetenv("RELIFT_ORBIS_ASSUME"));
+    CHECK_EQ(result, UINT32_C(0x8055060a));
+    CHECK(offline_named_stop((struct offline_refusal_case){ api, "sceNpTrophy2RegisterContext-suffix", { ctx, handle, 0 } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ api, api, { ctx, handle, 1 } }));
+    CHECK_EQ(H1("sceNpTrophy2DestroyHandle", handle), 0);
+    CHECK(offline_named_stop((struct offline_refusal_case){ api, api, { ctx, handle, 0 } }));
+    CHECK_EQ(H1("sceNpTrophy2DestroyContext", ctx), 0);
+}
+
+TEST(orbis_ps5_offline_webapi_refuses_without_reading_payload_or_writing_output)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(H1("sceUserServiceInitialize", 0), 0);
+    uint64_t ssl = H1("sceSslInit", 0x40000);
+    uint64_t http = H6("sceHttp2Init", 0, ssl, 0x40000, 1, 0, 0);
+    uint64_t lib = H2("sceNpWebApi2Initialize", http, 0x40000);
+    uint64_t user = H2("sceNpWebApi2CreateUserContext", lib, 1);
+    CHECK_EQ(H6("sceNpWebApi2CreateRequest", user, DATA, DATA, DATA, 0, DATA + 64), 0);
+    uint64_t request = rl_orbis_ld64(DATA + 64);
+    const char *send = "sceNpWebApi2SendRequest";
+    const char *push = "sceNpWebApi2PushEventCreatePushContext";
+    CHECK(!setenv("RELIFT_ORBIS_ASSUME", "sceNpWebApi2SendRequest,sceNpWebApi2PushEventCreatePushContext", 1));
+    uint64_t sent = H6(send, request, UINT64_MAX, 8, UINT64_MAX, 0, 0);
+    uint64_t pushed = H2(push, user, DATA + 64);
+    CHECK(!unsetenv("RELIFT_ORBIS_ASSUME"));
+    CHECK_EQ(sent, UINT32_C(0x80553407));
+    CHECK_EQ(pushed, UINT32_C(0x80553406));
+    CHECK_EQ(rl_orbis_ld64(DATA + 64), request);
+    CHECK(offline_named_stop((struct offline_refusal_case){ send, push, { request, UINT64_MAX, 8, UINT64_MAX } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ push, send, { user, DATA + 64 } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ push, push, { user, 0 } }));
+    CHECK_EQ(H1("sceNpWebApi2AbortRequest", request), 0);
+    CHECK(offline_named_stop((struct offline_refusal_case){ send, send, { request, UINT64_MAX, 8, UINT64_MAX } }));
+    CHECK_EQ(H1("sceNpWebApi2DeleteRequest", request), 0);
+    CHECK_EQ(H1("sceNpWebApi2DeleteUserContext", user), 0);
+    CHECK_EQ(H1("sceNpWebApi2Terminate", lib), 0);
+    CHECK_EQ(H1("sceHttp2Term", http), 0);
+}
+
+TEST(orbis_ps5_offline_share_policy_never_claims_a_screenshot)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const char *permit = "sceShareFeaturePermit";
+    const char *prohibit = "sceShareFeatureProhibit";
+    const char *capture = "sceShareCaptureScreenshot";
+    const uint64_t guard = UINT64_C(0x8675309867530986);
+    rl_st64(rl_orbis_mem(), DATA, guard);
+    CHECK(!setenv("RELIFT_ORBIS_ASSUME", "share-offline", 1));
+    uint64_t started = H3("sceShareInitialize", 0x20000, 700, 0x1fff);
+    uint64_t prohibited = H1(prohibit, 3);
+    uint64_t permitted = H1(permit, 1);
+    uint64_t captured = H2(capture, UINT64_MAX, DATA);
+    uint64_t without_id = H2(capture, 0, 0);
+    CHECK(!unsetenv("RELIFT_ORBIS_ASSUME"));
+    CHECK_EQ(started, 0);
+    CHECK_EQ(prohibited, 0);
+    CHECK_EQ(permitted, 0);
+    CHECK_EQ(captured, UINT32_C(0x81960007));
+    CHECK_EQ(without_id, UINT32_C(0x81960007));
+    CHECK_EQ(rl_orbis_ld64(DATA), (guard & ~UINT64_C(0xffffffff)) | UINT32_MAX);
+    CHECK(offline_named_stop((struct offline_refusal_case){ capture, "share-offline-suffix", { UINT64_MAX, DATA } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ permit, "", { 1 } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ prohibit, "", { 3 } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ permit, "share-offline", { 0 } }));
+    CHECK(offline_named_stop((struct offline_refusal_case){ capture, "share-offline", { UINT64_MAX, DATA + 0x3ffe } }));
+}
+#endif
 
 TEST(orbis_np_check_delivers_initial_signed_out_state_once_and_only_while_registered)
 {
