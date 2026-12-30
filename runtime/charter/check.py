@@ -50,7 +50,7 @@ ALLOW = os.path.join(HERE, "allow.txt")
 
 # (rule, pattern, sample the pattern must match, what it guards against)
 DENYLIST = [
-    ("horizon", r"(?i)horizon", "the Horizon kernel", "the Switch OS"),
+    ("horizon", r"(?i)horizon(?!tal)", "the Horizon kernel", "the Switch OS"),
     ("svc", r"(?i)\bsvc|_svc\b|svc_", "trace_svc", "Horizon supervisor calls"),
     ("npdm", r"(?i)npdm", "the NPDM's width", "Switch program metadata"),
     ("nn-sdk", r"\bnn::|\bnnSdk\b", "nn::os::Mutex", "the Switch SDK"),
