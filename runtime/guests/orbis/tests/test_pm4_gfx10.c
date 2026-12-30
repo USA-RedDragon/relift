@@ -96,6 +96,62 @@ static void release(uint32_t *w, unsigned data_sel, unsigned int_sel, uint64_t a
 static bool fence64(uint64_t *out) { return read_mem(FENCE, out, 8); }
 
 #ifndef _WIN32
+static unsigned wait_samples;
+static uint64_t wait_before, wait_after;
+
+static bool sample_pending(uint64_t addr, void *dst, size_t n)
+{
+    if (addr != FENCE)
+        return read_mem(addr, dst, n);
+    if (g_mem[(FENCE + 16 - BASE) / 4] != 0xabad1dea)
+        return false;
+    uint64_t sample = ++wait_samples < 3 ? wait_before : wait_after;
+    memcpy(dst, &sample, n);
+    return true;
+}
+
+TEST(pm4_gfx10_pending_wait_orders_completion)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAgcDcbWaitRegMem,sceAgcAcbWaitRegMem,sceAgcDriverSubmitAcb", 1), 0);
+    sink s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s, false, false);
+    CHECK(p);
+    p->ordered_memory = true;
+    p->read = sample_pending;
+    const unsigned before[] = { 2, 2, 3, 1, 2, 1, 2 };
+    const unsigned after[] = { 2, 1, 2, 2, 1, 2, 3 };
+    for (unsigned queue = 0; queue < 3; ++queue) {
+        p->acb = queue == 1;
+        p->mec_begin = queue == 2 ? BASE : 0;
+        p->mec_end = queue == 2 ? BASE + sizeof g_mem : 0;
+        unsigned tag = queue ? 0 : 4;
+        for (unsigned wide = 0; wide <= 1; ++wide) {
+            for (unsigned cmp = 0; cmp <= 6; ++cmp) {
+                uint32_t packet[] = {
+                    0xc0027900 | tag, 0x342, wide ? 0xc8020000 : 0xc8010000, FENCE,
+                    wide ? 0xc0079300 : 0xc0053c00, 0x10 | cmp, FENCE, 0,
+                    wide ? 0 : 2, wide ? 2 : 3, wide ? 0 : 16, 3, 16,
+                };
+                unsigned n = wide ? 13 : 11;
+                memcpy(g_mem, packet, n * 4);
+                g_mem[n++] = 0xc0017900 | tag;
+                g_mem[n++] = 0x342;
+                g_mem[n++] = 0xc8000000;
+                release(g_mem + n, 1, 0, FENCE + 16, 0xface);
+                wait_samples = 0;
+                wait_before = ((uint64_t)before[cmp] << (wide ? 32 : 0)) | 0x80;
+                wait_after = ((uint64_t)after[cmp] << (wide ? 32 : 0)) | 0x80;
+                g_mem[(FENCE + 16 - BASE) / 4] = 0xabad1dea;
+                CHECK(rl_orbis_pm4_run(p, BASE, n + 8));
+                CHECK_EQ(wait_samples, cmp ? 3 : 1);
+                CHECK_EQ(g_mem[(FENCE + 16 - BASE) / 4], 0xface);
+            }
+        }
+    }
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 TEST(pm4_gfx10_tagged_wait_needs_exact_control_and_an_ordered_satisfied_label)
 {
     enum { MARKER = FENCE + 16 };
@@ -126,7 +182,7 @@ TEST(pm4_gfx10_tagged_wait_needs_exact_control_and_an_ordered_satisfied_label)
     g_mem[(MARKER - BASE) / 4] = 0;
     g_mem[5] ^= 0x10;
     CHECK(!rl_orbis_pm4_run(p, BASE, total));
-    CHECK(strstr(p->error, "WAIT_REG_MEM unsatisfied"));
+    CHECK(strstr(p->error, "WAIT_REG_MEM unsatisfied tagged comparison: timeout"));
     CHECK_EQ(g_mem[(MARKER - BASE) / 4], 0);
     g_mem[5] = stream[5];
     g_mem[21] ^= 1;

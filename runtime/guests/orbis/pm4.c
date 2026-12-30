@@ -335,10 +335,12 @@ rl_orbis_pm4 *rl_orbis_pm4_map_mec(rl_orbis_pm4_callbacks cb, uint64_t addr, uin
 }
 
 /** @brief Restrict the authored stream to compute registers and synchronous packets.
- * No waits, nested streams, graphics labels or host-side cache approximations. */
+ * No nested streams, graphics labels or host-side cache approximations. */
 static bool mec_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
 {
     const uint32_t *b = k->body;
+    if (k->header == 0xc0027900u && k->body[0] == 0x342 && (k->body[1] >> 16 == 0xc801 || k->body[1] >> 16 == 0xc802))
+        return true;
     switch (k->opcode) {
     case RL_PM4_SET_SH_REG:
         if ((k->header & 255) == 2 && k->count >= 2 && b[0] >= 0x200 && b[0] < 0x260 && k->count - 1 <= 0x260 - b[0])
@@ -376,8 +378,6 @@ static bool acb_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, bool singl
         return true;
     if (!stream)
         return rl_orbis_pm4_fail(p, k, "unsupported ACB release or write packet");
-    if (k->header == 0xc0027900u && k->body[0] == 0x342 && (k->body[1] >> 16 == 0xc801 || k->body[1] >> 16 == 0xc802))
-        return true;
     return mec_packet(p, k);
 }
 
@@ -401,7 +401,7 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
     uint64_t ref = wide ? (uint64_t)w[5] << 32 | w[4] : w[4];
     uint64_t mask = wide ? (uint64_t)w[7] << 32 | w[6] : w[5];
     const size_t width = wide ? 8 : 4;
-    const uint64_t start = p->worker ? rl_clock_ns() : 0;
+    const uint64_t start = rl_clock_ns();
     do {
         uint8_t label[8];
         if (!(p->worker ? rl_orbis_queue_label(addr, label, NULL, width) : rl_shadow_read(p, SH_LABEL, addr, label, width)))
@@ -416,10 +416,10 @@ static bool agc_tagged_wait(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint6
             }
             return true;
         }
-        if (!p->worker || rl_clock_ns() - start >= UINT64_C(1000000000))
-            return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unsatisfied tagged comparison");
+        if (rl_clock_ns() - start >= UINT64_C(1000000000))
+            return rl_orbis_pm4_fail(p, k, "WAIT_REG_MEM unsatisfied tagged comparison: timeout after 1 s");
         rl_sleep_ns(100000);
-    } while (!rl_orbis_queue_cancelled());
+    } while (!p->worker || !rl_orbis_queue_cancelled());
     return false;
 }
 

@@ -1905,7 +1905,7 @@ uint64_t h_sceAgcDcbWaitRegMem(rl_orbis_call *k)
     packet[tail++] = 0x342;
     packet[tail++] = 0xc8000000;
     uint64_t result = append_dcb(k, packet, tail * sizeof *packet, name);
-    agc_local_warn(&logged, name, "assumed tagged wait; only already-satisfied ordered comparisons run");
+    agc_local_warn(&logged, name, "assumed tagged wait; ordered comparisons time out after one second");
     return result;
 }
 

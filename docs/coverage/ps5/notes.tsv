@@ -113,7 +113,7 @@ formats	partial	dt.init dt.fini dt.init_array dt.fini_array dt.init_arraysz dt.f
 formats	partial	dt.rpath dt.runpath	Parses guest search strings only. No host path lookup or library search policy.
 formats	partial	rela.1 rela.6	Works for supported defined symbols and typed companion data providers; arbitrary providers are not emulated.
 formats	partial	param.json	Reads identifiers, versions and titles only; not a complete metadata schema validator.
-exports	partial	libSceAgc:VmW0Tdpy420	Opt-in draw wait packets for aligned memory only. Only already-satisfied ordered comparisons run.
+exports	partial	libSceAgc:VmW0Tdpy420	Opt-in draw wait packets for aligned memory only. Ordered comparisons poll for up to one second locally.
 exports	partial	libSceAgc:eZ4+17OQz4Q	Opt-in compute write for a single label dword with fixed flags; other payloads stop.
 exports	partial	libSceAgc:Ikfdt-rIqCE	Opt-in direct jump patch for three known packet forms with inferred target and length masks.
 exports	partial	libkernel:ASoW5WE-UPo libkernel:qvMUCyyaCSI	Opt-in priority-one local queue with inferred 32-bit tickets and a zero status for the result variant.
