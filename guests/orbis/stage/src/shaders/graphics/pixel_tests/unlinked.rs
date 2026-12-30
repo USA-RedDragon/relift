@@ -1,4 +1,4 @@
-use super::{sampled_catalog as catalog_inputs, images::CENTER};
+use super::{images::CENTER, sampled_catalog as catalog_inputs};
 
 #[test]
 fn sampled_inputs_zero_parameters() {

@@ -47,18 +47,25 @@ impl State {
         };
         let logic = name == and || name == or;
         if (name == width.mov || logic) && (dst == EXEC_LO || self.mask(src).is_some())
-            || name == width.wqm || name == width.saveexec
+            || name == width.wqm
+            || name == width.saveexec
         {
             if dst != EXEC_LO && !width.valid(dst) || name == width.saveexec && dst == EXEC_LO {
                 return Err(stop("invalid saved cohort"));
             }
-            let a = self.mask(src).ok_or_else(|| stop("unproved saved cohort"))?;
+            let a = self
+                .mask(src)
+                .ok_or_else(|| stop("unproved saved cohort"))?;
             if name == width.saveexec {
-                let exec = self.mask(EXEC_LO).ok_or_else(|| stop("ambiguous saved EXEC"))?;
+                let exec = self
+                    .mask(EXEC_LO)
+                    .ok_or_else(|| stop("ambiguous saved EXEC"))?;
                 self.assign(dst, exec);
                 self.assign(EXEC_LO, exec && a);
             } else if logic {
-                let b = self.mask(second).ok_or_else(|| stop("unproved cohort operand"))?;
+                let b = self
+                    .mask(second)
+                    .ok_or_else(|| stop("unproved cohort operand"))?;
                 self.assign(dst, if name == and { a && b } else { a || b });
             } else {
                 self.assign(dst, name == width.wqm || a);
@@ -72,12 +79,16 @@ impl State {
             super::super::dpp::effect(i, width)?;
             return Ok(false);
         }
-        if name.starts_with("V_CMPX") || name.contains("LANE")
-            || name.starts_with("S_QUADMASK") || name.contains("SAVEEXEC")
+        if name.starts_with("V_CMPX")
+            || name.contains("LANE")
+            || name.starts_with("S_QUADMASK")
+            || name.contains("SAVEEXEC")
         {
             return Err(stop("cohort lane effect"));
         }
-        let writes = if image_forms::sampled(name) || name == "EXP" || name == "S_ENDPGM"
+        let writes = if image_forms::sampled(name)
+            || name == "EXP"
+            || name == "S_ENDPGM"
             || name == "S_MOV_B32" && i.field("SDST") == Some(124)
         {
             0
@@ -112,14 +123,22 @@ impl<'g> Coverage<'g> {
         if control.masked.contains(&true) {
             return Err(stop("temporary EXEC inside changing cohorts"));
         }
-        let first = nodes.iter().position(|n| n.inst.name() == "EXP").ok_or_else(|| stop("cohort export"))?;
+        let first = nodes
+            .iter()
+            .position(|n| n.inst.name() == "EXP")
+            .ok_or_else(|| stop("cohort export"))?;
         if nodes[count - 1].inst.name() != "S_ENDPGM"
-            || nodes[first..count - 1].iter().any(|n| n.inst.name() != "EXP")
+            || nodes[first..count - 1]
+                .iter()
+                .any(|n| n.inst.name() != "EXP")
         {
             return Err(stop("cohort export tail"));
         }
         let mut incoming = vec![None; count];
-        incoming[0] = Some(State { exact: 1 << EXEC_LO, whole: 0 });
+        incoming[0] = Some(State {
+            exact: 1 << EXEC_LO,
+            whole: 0,
+        });
         let mut whole = vec![false; count];
         let mut projected = vec![false; count];
         for (site, node) in nodes.iter().enumerate() {

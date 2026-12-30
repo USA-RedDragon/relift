@@ -6,13 +6,22 @@ use crate::lower::{ps5_pixel_mix_sources, valu};
 pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     let [w, z, ..] = i.raw;
     let dst = w & 255;
-    let reject = || stop(&format!("image half form {} {}", i.name(), i.encoding().name));
+    let reject = || {
+        stop(&format!(
+            "image half form {} {}",
+            i.name(),
+            i.encoding().name
+        ))
+    };
     let op = i.op().opcode;
     let mut preserve = false;
     let mut words = if let Some(effect) = single(i)? {
         return Ok(Some(effect));
     } else if i.name().starts_with("V_FMA_MIX") {
-        ps5_pixel_mix_sources(i).ok_or_else(reject)?.map(|(r, _)| r).to_vec()
+        ps5_pixel_mix_sources(i)
+            .ok_or_else(reject)?
+            .map(|(r, _)| r)
+            .to_vec()
     } else if valu::half::packed_half(i) {
         let count = if op == 14 { 3 } else { 2 };
         if count == 2 && z >> 18 & 511 != 0 {
@@ -22,7 +31,8 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     } else if valu::half::convert::accepts(i) || i.name() == "V_PACK_B32_F16" {
         let count = if op >= 785 { 2 } else { 1 };
         if (z & 0x07ff_ffff) >> (9 * count) != 0
-            || matches!(op, 466 | 467 | 483 | 484 | 786 | 787) && (w & 0x8000 != 0 || z >> 27 & 3 != 0)
+            || matches!(op, 466 | 467 | 483 | 484 | 786 | 787)
+                && (w & 0x8000 != 0 || z >> 27 & 3 != 0)
         {
             return Err(reject());
         }
@@ -59,16 +69,21 @@ pub(super) fn decode(i: &Inst) -> Res<Option<Effect>> {
     if preserve {
         words.push(256 + dst);
     }
-    Ok(Some(Effect { words, mask: None, output: Output::Vector(dst) }))
+    Ok(Some(Effect {
+        words,
+        mask: None,
+        output: Output::Vector(dst),
+    }))
 }
 
 fn single(i: &Inst) -> Res<Option<Effect>> {
     let enc = i.encoding().name;
-    let op = i.op().opcode + match enc {
-        "ENC_VOP2" | "VOP2_INST_LITERAL" | "VOP2_VOP_SDWA" => 256,
-        "ENC_VOP3" | "VOP3_INST_LITERAL" => 0,
-        _ => return Ok(None),
-    };
+    let op = i.op().opcode
+        + match enc {
+            "ENC_VOP2" | "VOP2_INST_LITERAL" | "VOP2_VOP_SDWA" => 256,
+            "ENC_VOP3" | "VOP3_INST_LITERAL" => 0,
+            _ => return Ok(None),
+        };
     let (count, acc) = match op {
         259..=261 | 264 | 271 | 272 => (2, false),
         287 | 299 => (2, true),
@@ -85,7 +100,8 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
             let neg = z >> 29;
             let clamp = w & 0x8000 != 0;
             let scale = z >> 27 & 3;
-            if w & 0x7800 != 0 || (abs | neg) >> count != 0
+            if w & 0x7800 != 0
+                || (abs | neg) >> count != 0
                 || count == 2 && z >> 18 & 511 != 0
                 || clamp && (!matches!(op, 287 | 321) || abs | neg | scale != 0)
                 || scale != 0 && !(scale == 1 && matches!(op, 287 | 321) && abs | neg == 0)
@@ -115,5 +131,9 @@ fn single(i: &Inst) -> Res<Option<Effect>> {
     if acc {
         words.push(256 + dst);
     }
-    Ok(Some(Effect { words, mask: None, output: Output::Vector(dst) }))
+    Ok(Some(Effect {
+        words,
+        mask: None,
+        output: Output::Vector(dst),
+    }))
 }

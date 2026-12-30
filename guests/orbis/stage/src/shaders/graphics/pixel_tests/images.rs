@@ -13,7 +13,10 @@ fn structured_frozen_image_center() {
     let launch = |p: &[u32]| catalog_inputs(p, 4, [2, 2, 2, 0xc0000, 0, 1]);
     let c = launch(&CENTER).expect("whole-quad frozen center sample");
     let (key, (_, spv)) = c.entries.first_key_value().unwrap();
-    assert_eq!(key.requirements, (3 << 30) | (1 << 19) | 8192 | 1024 | 256 | 16 | 2);
+    assert_eq!(
+        key.requirements,
+        (3 << 30) | (1 << 19) | 8192 | 1024 | 256 | 16 | 2
+    );
     assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
     assert_eq!(c.arithmetic_channels[&key.code], [3, 0, 0, 0]);
     let mut text = String::new();
@@ -22,7 +25,10 @@ fn structured_frozen_image_center() {
     assert!(text.contains(".version = 7, .load_count = 1"));
     assert!(text.contains(".image_sgpr = 0, .dimension = 1, .inline_sampler = { 8u }"));
     for binding in [3, 7] {
-        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == binding));
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == binding)
+        );
     }
     capture(0, spv, &text);
     for (k, word) in [
@@ -62,7 +68,9 @@ fn sampled_wait_after_restore() {
         assert_eq!(waited.pixel_snapshots[other].samples, [[0, 8]]);
         assert_eq!(actual, expected);
     }
-    for wrong in [0xbf8c3f71, 0xbf8c7f70, 0xbc7d0001, 0xbcfd0000, 0xbbfd0000, 0xbd7d0000] {
+    for wrong in [
+        0xbf8c3f71, 0xbf8c7f70, 0xbc7d0001, 0xbcfd0000, 0xbbfd0000, 0xbd7d0000,
+    ] {
         code[15] = wrong;
         assert!(launch(&code).is_err_and(|why| why.contains("VM completion")));
     }
@@ -84,16 +92,23 @@ fn sampled_center_math_table_abi() {
         if abi != 0 {
             assert!(text.contains(&format!(".logexp_abi = {abi}")));
         }
-        assert_eq!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [33, 2]), abi != 0);
+        assert_eq!(
+            spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [33, 2]),
+            abi != 0
+        );
     }
 }
 
 fn capture(op: u32, module: &[u32], catalog: &str) {
     if let Some(dir) = std::env::var_os("RELIFT_IMAGE_SPV") {
         let dir = std::path::Path::new(&dir);
-        let bytes = module.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        let bytes = module
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
         relift_cache::write_if_changed(&dir.join(format!("stage{op}.spv")), &bytes).unwrap();
-        relift_cache::write_if_changed(&dir.join(format!("stage{op}.inc")), catalog.as_bytes()).unwrap();
+        relift_cache::write_if_changed(&dir.join(format!("stage{op}.inc")), catalog.as_bytes())
+            .unwrap();
     }
 }
 
@@ -248,10 +263,14 @@ fn sampled_mask_snapshot_uses_only_independent_versions() {
         assert_eq!(plan.loads[1].frozen.site, 6);
         let mut address = words.clone();
         address[4] = quad & !0x7f0000;
-        assert!(trace(&address).is_err_and(|e| e.contains("packed quad mask") && e.contains("root")));
+        assert!(
+            trace(&address).is_err_and(|e| e.contains("packed quad mask") && e.contains("root"))
+        );
         let mut sampler = words.clone();
         sampler.insert(10, (quad & !0x7f0000) | 16 << 16);
-        assert!(trace(&sampler).is_err_and(|e| e.contains("packed quad mask") && e.contains("sampler")));
+        assert!(
+            trace(&sampler).is_err_and(|e| e.contains("packed quad mask") && e.contains("sampler"))
+        );
         let mut pending = words.clone();
         pending[4] = (quad & !0x7f0000) | 8 << 16;
         assert!(trace(&pending).is_err_and(|e| e.contains("pending overwrite")));
@@ -264,7 +283,13 @@ fn sampled_mask_snapshot_uses_only_independent_versions() {
 #[test]
 fn sampled_terminal_kill_forms() {
     let launch = |suffix: &[u32]| {
-        let code = [&CENTER[..15], suffix, &CENTER[16..], &[0xf8001890, 0, 0xbf810000]].concat();
+        let code = [
+            &CENTER[..15],
+            suffix,
+            &CENTER[16..],
+            &[0xf8001890, 0, 0xbf810000],
+        ]
+        .concat();
         catalog_inputs(&code, 4, [2, 2, 2, 0xc0000, 0, 1])
     };
     for body in [

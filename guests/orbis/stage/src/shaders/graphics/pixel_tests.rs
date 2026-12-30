@@ -8,17 +8,17 @@ mod image_forms;
 mod image_regions;
 mod images;
 mod lanes;
-mod mask_data;
 mod level_zero;
+mod mask_data;
 mod multiplier_tests;
 mod ordinary_mixed;
-mod sampled_inputs;
 mod parameters;
-mod unlinked;
 mod position_quad;
+mod sampled_inputs;
 pub(super) mod shifted;
 mod slots;
 mod snapshot_limits;
+mod unlinked;
 
 #[test]
 fn independent_rg_pair() {

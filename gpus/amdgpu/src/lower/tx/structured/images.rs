@@ -17,9 +17,13 @@ pub fn pixel_empty_exec_alu(i: &Inst) -> bool {
     use super::predicates::{Output, decode};
     use crate::table::Kind;
     let mut outputs = i.op().operands.iter().filter(|o| o.output);
-    if i.isa != crate::Isa::Ps5 || !i.name().starts_with("V_")
-        || i.name().contains("LANE") || i.encoding().name.contains("DPP")
-        || !outputs.next().is_some_and(|o| o.kind == Kind::Vgpr && o.field == Some("VDST"))
+    if i.isa != crate::Isa::Ps5
+        || !i.name().starts_with("V_")
+        || i.name().contains("LANE")
+        || i.encoding().name.contains("DPP")
+        || !outputs
+            .next()
+            .is_some_and(|o| o.kind == Kind::Vgpr && o.field == Some("VDST"))
         || outputs.next().is_some()
     {
         return false;
@@ -41,18 +45,20 @@ pub(super) fn arithmetic(i: &Inst) -> Option<(u32, Vec<u32>)> {
     match (i.encoding().name, n) {
         (
             "ENC_VOP1",
-            "V_RCP_F32" | "V_RSQ_F32" | "V_SQRT_F32" | "V_LOG_F32" | "V_EXP_F32"
-            | "V_FRACT_F32" | "V_CVT_I32_F32" | "V_CVT_U32_F32" | "V_CVT_F32_I32"
-            | "V_CVT_F32_U32",
+            "V_RCP_F32" | "V_RSQ_F32" | "V_SQRT_F32" | "V_LOG_F32" | "V_EXP_F32" | "V_FRACT_F32"
+            | "V_CVT_I32_F32" | "V_CVT_U32_F32" | "V_CVT_F32_I32" | "V_CVT_F32_U32",
         ) if a >= 256 => Some((d, vec![a])),
         ("ENC_VOP2", _) if acc && a != 255 => Some((d, vec![a, b, 256 + d])),
         (
             "ENC_VOP2",
-            "V_LSHLREV_B32" | "V_LSHRREV_B32" | "V_ASHRREV_I32" | "V_AND_B32"
-            | "V_OR_B32" | "V_XOR_B32" | "V_ADD_NC_U32" | "V_SUB_NC_U32" | "V_SUBREV_NC_U32",
+            "V_LSHLREV_B32" | "V_LSHRREV_B32" | "V_ASHRREV_I32" | "V_AND_B32" | "V_OR_B32"
+            | "V_XOR_B32" | "V_ADD_NC_U32" | "V_SUB_NC_U32" | "V_SUBREV_NC_U32",
         ) if a != 255 => Some((d, vec![a, b])),
         ("VOP2_INST_LITERAL", "V_MADMK_F32" | "V_MADAK_F32" | "V_FMAMK_F32" | "V_FMAAK_F32")
-            if a != 255 => Some((d, vec![a, b])),
+            if a != 255 =>
+        {
+            Some((d, vec![a, b]))
+        }
         ("ENC_VOP3", _) if w & 0xff00 == 0 && z >> 27 == 0 => {
             let dst = w & 255;
             let [x, y, q] = [z & 511, z >> 9 & 511, z >> 18 & 511];
@@ -86,9 +92,12 @@ pub(super) fn prove(
     if images.is_empty() {
         return Err(stop("image schedule or binding count"));
     }
-    if graph.nodes.iter().zip(&coverage.control.guarded).any(|(n, &guarded)| {
-        guarded && super::image_forms::sampled(n.inst.name())
-    }) {
+    if graph
+        .nodes
+        .iter()
+        .zip(&coverage.control.guarded)
+        .any(|(n, &guarded)| guarded && super::image_forms::sampled(n.inst.name()))
+    {
         for node in &graph.nodes {
             let i = &node.inst;
             if !super::image_forms::sampled(i.name()) {
@@ -102,7 +111,9 @@ pub(super) fn prove(
                 _ => false,
             };
             if !ordinary || i.field("DIM") != Some(1) || z >> 26 != 0 || w & 0xf00 == 0 {
-                return Err(stop("guarded bindings require ordinary normalized 2D FP32 samples"));
+                return Err(stop(
+                    "guarded bindings require ordinary normalized 2D FP32 samples",
+                ));
             }
         }
     }
@@ -121,7 +132,9 @@ pub(super) fn prove(
     let mut overwritten = [false; 12];
     for (site, node) in graph.nodes.iter().enumerate() {
         while bypasses.last().is_some_and(|(join, _)| site == *join) {
-            let (_, before) = bypasses.pop().ok_or_else(|| stop("image missing incoming state"))?;
+            let (_, before) = bypasses
+                .pop()
+                .ok_or_else(|| stop("image missing incoming state"))?;
             descriptors.meet(arms.pop().ok_or_else(|| stop("image descriptor join"))?);
             for (value, old) in ready.iter_mut().zip(before) {
                 if let (Some(current), Some(prior)) = (value.as_mut(), old) {
@@ -132,14 +145,21 @@ pub(super) fn prove(
             }
         }
         let retiring = super::loop_regions::includes(coverage.retirement, site);
-        if retiring && node.inst.encoding().name != "ENC_SMEM" && !super::image_forms::sampled(node.inst.name()) {
+        if retiring
+            && node.inst.encoding().name != "ENC_SMEM"
+            && !super::image_forms::sampled(node.inst.name())
+        {
             continue;
         }
         let i = &node.inst;
         let [w, z, ..] = i.raw;
         let get = |r: u32| {
             ready.get(r as usize).copied().flatten().ok_or_else(|| {
-                stop(super::SampledInputs::unknown(addr, r, "image undefined helper input"))
+                stop(super::SampledInputs::unknown(
+                    addr,
+                    r,
+                    "image undefined helper input",
+                ))
             })
         };
         match i.name() {
@@ -155,7 +175,8 @@ pub(super) fn prove(
                 get(w >> 9 & 255)?;
             }
             _ if let Some(mask) = coverage.predicate(site) => {
-                masks[mask as usize].ok_or_else(|| stop("image discard missing helper predicate"))?;
+                masks[mask as usize]
+                    .ok_or_else(|| stop("image discard missing helper predicate"))?;
             }
             "S_QUADMASK_B32" | "S_QUADMASK_B64" if coverage.data[site].is_none() => {
                 let d = w >> 16 & 127;
@@ -163,10 +184,13 @@ pub(super) fn prove(
                 modified |= coverage.width.bits << d;
             }
             _ if coverage.projected(site) => {
-                restored |= !coverage.transition(site) && i.name() == coverage.width.mov && i.field("SDST") == Some(126);
+                restored |= !coverage.transition(site)
+                    && i.name() == coverage.width.mov
+                    && i.field("SDST") == Some(126);
             }
             _ if coverage.restricts(site) => {
-                restricted = Some(masks[106].ok_or_else(|| stop("image SAVEEXEC missing helper VCC"))?);
+                restricted =
+                    Some(masks[106].ok_or_else(|| stop("image SAVEEXEC missing helper VCC"))?);
             }
             _ if let Some(step) = coverage.data[site] => {
                 modified |= step.writes();
@@ -182,11 +206,15 @@ pub(super) fn prove(
             "S_MOV_B32" if i.field("SDST") == Some(124) => (),
             "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH" | "S_ENDPGM" => (),
             _ if i.encoding().name == "ENC_SMEM" => {
-                let load = reads.next().filter(|l| l.site == site).ok_or_else(|| stop("image descriptor site"))?;
+                let load = reads
+                    .next()
+                    .filter(|l| l.site == site)
+                    .ok_or_else(|| stop("image descriptor site"))?;
                 descriptors.load(*load);
             }
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => (),
-            _ if !plan.loops.is_empty() && matches!(node.flow, Flow::Branch { .. } | Flow::Jump(_)) => {}
+            _ if !plan.loops.is_empty()
+                && matches!(node.flow, Flow::Branch { .. } | Flow::Jump(_)) => {}
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let Flow::Branch { taken, .. } = node.flow else {
                     return Err(stop("image branch encoding"));
@@ -198,18 +226,27 @@ pub(super) fn prove(
                 let Flow::Jump(join) = node.flow else {
                     return Err(stop("image alternative encoding"));
                 };
-                let (end, other) = bypasses.last_mut().ok_or_else(|| stop("image alternative state"))?;
+                let (end, other) = bypasses
+                    .last_mut()
+                    .ok_or_else(|| stop("image alternative state"))?;
                 *end = join;
                 std::mem::swap(other, &mut ready);
-                let prior = arms.last_mut().ok_or_else(|| stop("image descriptor alternative"))?;
+                let prior = arms
+                    .last_mut()
+                    .ok_or_else(|| stop("image descriptor alternative"))?;
                 std::mem::swap(prior, &mut descriptors);
             }
             "EXP" => coverage.commit(site)?,
             n if super::image_forms::sampled(n) => {
                 let image = (z >> 16 & 31) * 4;
-                let sampler = if super::image_forms::samplerless(n) { 0 } else { 15u128 << ((z >> 21 & 31) * 4) };
+                let sampler = if super::image_forms::samplerless(n) {
+                    0
+                } else {
+                    15u128 << ((z >> 21 & 31) * 4)
+                };
                 let key = (1 << 31) | site as u32;
-                let computed = sampler != 0 && images.get(bindings.len()).is_some_and(|s| s[1] == key);
+                let computed =
+                    sampler != 0 && images.get(bindings.len()).is_some_and(|s| s[1] == key);
                 if computed && (!plan.loops.is_empty() || retiring || modified & sampler == 0) {
                     return Err(stop("computed sampler requires acyclic scalar definition"));
                 }
@@ -218,24 +255,38 @@ pub(super) fn prove(
                 }
                 let source = [
                     descriptors.slot(image, 8)?,
-                    if super::image_forms::samplerless(n) { u32::MAX }
-                    else if computed { key }
-                    else { descriptors.slot((z >> 21 & 31) * 4, 4)? },
+                    if super::image_forms::samplerless(n) {
+                        u32::MAX
+                    } else if computed {
+                        key
+                    } else {
+                        descriptors.slot((z >> 21 & 31) * 4, 4)?
+                    },
                 ];
                 bindings.sample(site, source, images, coverage.control.guarded[site])?;
                 if retiring {
                     continue;
                 }
-                let coords = coordinates(i)?.into_iter().map(get).collect::<Res<Vec<_>>>()?;
+                let coords = coordinates(i)?
+                    .into_iter()
+                    .map(get)
+                    .collect::<Res<Vec<_>>>()?;
                 let result = coverage.sample(site, &coords)?;
                 let dst = (z >> 8 & 255) as usize;
                 let count = super::image_forms::result_words(i) as usize;
-                ready.get_mut(dst..dst + count).ok_or_else(|| stop("image result span"))?.fill(Some(result));
+                ready
+                    .get_mut(dst..dst + count)
+                    .ok_or_else(|| stop("image result span"))?
+                    .fill(Some(result));
                 for v in overwritten.iter_mut().skip(dst).take(count) {
                     *v = true;
                 }
             }
-            n if restored && (n.starts_with("V_INTERP_") || n.starts_with("V_CMP") || n == "V_CNDMASK_B32") => {
+            n if restored
+                && (n.starts_with("V_INTERP_")
+                    || n.starts_with("V_CMP")
+                    || n == "V_CNDMASK_B32") =>
+            {
                 return Err(stop("image interpolation or mask after restore"));
             }
             n if n.starts_with("V_") && restored => (),
@@ -249,15 +300,19 @@ pub(super) fn prove(
                         }
                     }
                     if let Some(r) = effect.mask {
-                        inputs.push(masks[r as usize].ok_or_else(|| stop("image undefined helper mask"))?);
+                        inputs.push(
+                            masks[r as usize].ok_or_else(|| stop("image undefined helper mask"))?,
+                        );
                     }
-                    if coverage.control.guarded[site] && !matches!(effect.output, Output::Vector(_)) {
+                    if coverage.control.guarded[site] && !matches!(effect.output, Output::Vector(_))
+                    {
                         return Err(stop("guarded image predicate write"));
                     }
                     match effect.output {
                         Output::Mask(r) => {
                             let words = coverage.width.bits.count_ones();
-                            masks[r as usize..(r + words) as usize].fill(Some(coverage.ready(site, &inputs)?));
+                            masks[r as usize..(r + words) as usize]
+                                .fill(Some(coverage.ready(site, &inputs)?));
                             continue;
                         }
                         Output::Exec => {
@@ -275,53 +330,59 @@ pub(super) fn prove(
                     dst
                 } else {
                     match i.encoding().name {
-                    "ENC_VOP3" if n.starts_with("V_INTERP_") => {
-                        let d = w & 255;
-                        if overwritten.get((z >> 9 & 255) as usize) != Some(&false) {
-                            return Err(stop("FP16 interpolation input clobbered"));
+                        "ENC_VOP3" if n.starts_with("V_INTERP_") => {
+                            let d = w & 255;
+                            if overwritten.get((z >> 9 & 255) as usize) != Some(&false) {
+                                return Err(stop("FP16 interpolation input clobbered"));
+                            }
+                            if n != "V_INTERP_P1LL_F16" {
+                                inputs.push(get(z >> 18 & 255)?);
+                            }
+                            if n == "V_INTERP_P2_F16"
+                                && let Some(old) = ready[d as usize]
+                            {
+                                inputs.push(old);
+                            }
+                            d
                         }
-                        if n != "V_INTERP_P1LL_F16" {
-                            inputs.push(get(z >> 18 & 255)?);
+                        "ENC_VINTRP" => {
+                            let d = w >> 18 & 255;
+                            let second = n == "V_INTERP_P2_F32";
+                            if n != "V_INTERP_MOV_F32"
+                                && overwritten.get((w & 255) as usize) != Some(&false)
+                            {
+                                return Err(stop("image center input clobbered"));
+                            }
+                            if second {
+                                inputs.push(get(d)?);
+                            }
+                            d
                         }
-                        if n == "V_INTERP_P2_F16" && let Some(old) = ready[d as usize] {
-                            inputs.push(old);
+                        fmt @ ("VOP1_VOP_SDWA" | "VOP2_VOP_SDWA") if n != "V_CNDMASK_B32" => {
+                            let d = w >> 17 & 255;
+                            if z & (1 << 23) == 0 {
+                                inputs.push(get(z & 255)?);
+                            }
+                            if fmt == "VOP2_VOP_SDWA" && z & (1 << 31) == 0 {
+                                inputs.push(get(w >> 9 & 255)?);
+                            }
+                            if z >> 8 & 7 != 6 && z >> 11 & 3 == 2 {
+                                inputs.push(get(d)?);
+                            }
+                            d
                         }
-                        d
-                    }
-                    "ENC_VINTRP" => {
-                        let d = w >> 18 & 255;
-                        let second = n == "V_INTERP_P2_F32";
-                        if n != "V_INTERP_MOV_F32" && overwritten.get((w & 255) as usize) != Some(&false) {
-                            return Err(stop("image center input clobbered"));
+                        "ENC_VOP1" | "VOP1_INST_LITERAL" | "ENC_VOP2" if n != "V_CNDMASK_B32" => {
+                            if w & 256 != 0 {
+                                inputs.push(get(w & 255)?);
+                            }
+                            if i.encoding().name == "ENC_VOP2" {
+                                inputs.push(get(w >> 9 & 255)?);
+                            }
+                            w >> 17 & 255
                         }
-                        if second {
-                            inputs.push(get(d)?);
+                        encoding => {
+                            return Err(stop(&format!("image helper writer {encoding} {n}")));
                         }
-                        d
-                    }
-                    fmt @ ("VOP1_VOP_SDWA" | "VOP2_VOP_SDWA") if n != "V_CNDMASK_B32" => {
-                        let d = w >> 17 & 255;
-                        if z & (1 << 23) == 0 {
-                            inputs.push(get(z & 255)?);
-                        }
-                        if fmt == "VOP2_VOP_SDWA" && z & (1 << 31) == 0 {
-                            inputs.push(get(w >> 9 & 255)?);
-                        }
-                        if z >> 8 & 7 != 6 && z >> 11 & 3 == 2 {
-                            inputs.push(get(d)?);
-                        }
-                        d
-                    }
-                    "ENC_VOP1" | "VOP1_INST_LITERAL" | "ENC_VOP2" if n != "V_CNDMASK_B32" => {
-                        if w & 256 != 0 {
-                            inputs.push(get(w & 255)?);
-                        }
-                        if i.encoding().name == "ENC_VOP2" {
-                            inputs.push(get(w >> 9 & 255)?);
-                        }
-                        w >> 17 & 255
-                    }
-                                        encoding => return Err(stop(&format!("image helper writer {encoding} {n}"))),
                     }
                 };
                 if let Some(active) = restricted.take() {

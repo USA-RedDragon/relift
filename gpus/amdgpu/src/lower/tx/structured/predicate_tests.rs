@@ -59,14 +59,18 @@ fn sampled_mask_controls_coordinate() {
         assert!(sample(&[&PREFIX, bad, &TAIL]).is_err());
     }
     let early = [&PREFIX[..6], &[0x7e040280], &PREFIX[6..7], &PREFIX[8..]];
-    assert!(sample(&[&early.concat(), &[LT, SELECT], &TAIL])
-        .is_err_and(|e| e.contains("coverage helper cohort")));
+    assert!(
+        sample(&[&early.concat(), &[LT, SELECT], &TAIL])
+            .is_err_and(|e| e.contains("coverage helper cohort"))
+    );
     let mut saved = PREFIX;
     saved[5] = 0xbeea047e;
     let mut restore = TAIL;
     restore[3] = 0xbefe046a;
-    assert!(sample(&[&saved, &[LT, SELECT], &restore])
-        .is_err_and(|e| e.contains("saved pair clobbered")));
+    assert!(
+        sample(&[&saved, &[LT, SELECT], &restore])
+            .is_err_and(|e| e.contains("saved pair clobbered"))
+    );
 }
 
 fn eval(code: &[u32], a: u32, b: u32) -> u32 {
@@ -404,7 +408,11 @@ fn sampled_pack_words() {
         (875, 0x12345678, 3, 0x00037fff),
         (303, 0x3f800000, 0x40000000, 0x40003c00),
     ] {
-        let src = if op == 303 || op >= 785 { 0x20702 } else { 0x102 };
+        let src = if op == 303 || op >= 785 {
+            0x20702
+        } else {
+            0x102
+        };
         let code = [0xd4000002 | op << 16, src];
         sample(&[&PREFIX, &code, &TAIL]).unwrap_or_else(|e| panic!("pack {op}: {e}"));
         assert_eq!(eval(&code, a, b), expected, "{op}");
@@ -504,7 +512,11 @@ fn sampled_float_modifiers() {
         sample(&[&PREFIX, code, &TAIL]).unwrap();
         assert_eq!(eval(code, 0x40000000, 0x40800000), result, "{code:x?}");
     }
-    for code in [[0xd51f0104, 0x20702], [0xd5410002, 0x140a0702], [0xd5038002, 0x20702]] {
+    for code in [
+        [0xd51f0104, 0x20702],
+        [0xd5410002, 0x140a0702],
+        [0xd5038002, 0x20702],
+    ] {
         assert!(sample(&[&PREFIX, &code, &TAIL]).is_err());
     }
 }
@@ -533,9 +545,18 @@ fn sampled_scalar_data_not_ballots() {
         assert_eq!(eval(&code, 0, 0), result, "{words:x?}");
     }
     for code in [
-        &[0x8f148217][..], &[0xb8140007], &[0x85148483], &[0xbe880382], &[0xbe900382],
-        &[0xbe9f0382], &[LT, 0x9314826a], &[LT, 0xbeeb0382, SELECT], &[0xbeea0481, SELECT],
-        &[0xbeea0382, LT, 0x7e04026a], &[0xbf0d816a], &[0xb0140001, 0x931482fb],
+        &[0x8f148217][..],
+        &[0xb8140007],
+        &[0x85148483],
+        &[0xbe880382],
+        &[0xbe900382],
+        &[0xbe9f0382],
+        &[LT, 0x9314826a],
+        &[LT, 0xbeeb0382, SELECT],
+        &[0xbeea0481, SELECT],
+        &[0xbeea0382, LT, 0x7e04026a],
+        &[0xbf0d816a],
+        &[0xb0140001, 0x931482fb],
     ] {
         assert!(sample(&[&PREFIX, code, &TAIL]).is_err(), "{code:x?}");
     }
@@ -545,12 +566,38 @@ fn sampled_scalar_data_not_ballots() {
 #[test]
 fn sampled_frozen_vcc_requires_distinct_live_ranges() {
     let loads = [
-        FrozenLoad { site: 0, dst: 8, words: 8, offset: 0, guarded: false },
-        FrozenLoad { site: 1, dst: 16, words: 4, offset: 8, guarded: false },
-        FrozenLoad { site: 2, dst: 106, words: 2, offset: 12, guarded: false },
+        FrozenLoad {
+            site: 0,
+            dst: 8,
+            words: 8,
+            offset: 0,
+            guarded: false,
+        },
+        FrozenLoad {
+            site: 1,
+            dst: 16,
+            words: 4,
+            offset: 8,
+            guarded: false,
+        },
+        FrozenLoad {
+            site: 2,
+            dst: 106,
+            words: 2,
+            offset: 12,
+            guarded: false,
+        },
     ];
     let check = |early: &[u32], body: &[u32]| {
-        let words = [&PREFIX[..4], &[0xf4041a80, 0xfa000030], early, &PREFIX[4..], body, &TAIL].concat();
+        let words = [
+            &PREFIX[..4],
+            &[0xf4041a80, 0xfa000030],
+            early,
+            &PREFIX[4..],
+            body,
+            &TAIL,
+        ]
+        .concat();
         lower_pixel_images(&words, &options(), &loads, &[[0, 8]])
     };
     check(&[], &[0x7e04026a, 0x7e06026b, LT, SELECT]).expect("waited VCC data then predicate");

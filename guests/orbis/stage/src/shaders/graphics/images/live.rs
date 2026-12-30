@@ -40,7 +40,9 @@ pub(super) fn project(p: &[Inst], wide: bool) -> Result<Option<Vec<Inst>>, &'sta
             }
             continue;
         }
-        let target = layout.target(k).ok_or("coverage mixed exit targets: unresolved edge")?;
+        let target = layout
+            .target(k)
+            .ok_or("coverage mixed exit targets: unresolved edge")?;
         if target < end {
             if retired {
                 return Err("coverage mixed exit targets: control after retirement");
@@ -68,21 +70,30 @@ pub(super) fn project(p: &[Inst], wide: bool) -> Result<Option<Vec<Inst>>, &'sta
         let last = defs.next();
         let exact = last.is_some_and(restore);
         match (&p[join..k], i.name()) {
-            (_, "S_CBRANCH_SCC0") if last.is_some_and(reduces) || exact && defs.next().is_some_and(reduces) => {
+            (_, "S_CBRANCH_SCC0")
+                if last.is_some_and(reduces) || exact && defs.next().is_some_and(reduces) =>
+            {
                 out[k] = decode(0xbf800000)?;
             }
             (_, "S_CBRANCH_EXECZ") if exact => out[k] = decode(0xbf800000)?,
             ([.., last], "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
-                if last.name() == andn && last.field("SDST") == Some(126)
-                    && last.field("SSRC0") == Some(saved) && pack_only() =>
+                if last.name() == andn
+                    && last.field("SDST") == Some(126)
+                    && last.field("SSRC0") == Some(saved)
+                    && pack_only() =>
             {
                 out[k - 1] = decode((last.raw[0] & !0x7f0000) | saved << 16)?;
                 out[k] = decode(commit | saved)?;
             }
             ([.., exact, cmp], "S_CBRANCH_EXECZ")
-                if restore(exact) && saved != 106 && cmp.encoding().name == "ENC_VOPC"
-                    && cmp.name().starts_with("V_CMPX_") && cmp.name().ends_with("_F32")
-                    && (16..32).contains(&cmp.op().opcode) && cmp.raw[0] & 256 != 0 && pack_only() =>
+                if restore(exact)
+                    && saved != 106
+                    && cmp.encoding().name == "ENC_VOPC"
+                    && cmp.name().starts_with("V_CMPX_")
+                    && cmp.name().ends_with("_F32")
+                    && (16..32).contains(&cmp.op().opcode)
+                    && cmp.raw[0] & 256 != 0
+                    && pack_only() =>
             {
                 let andn2 = if wide { 0x8a806a00 } else { 0x8a006a00 };
                 out[k - 2] = decode(cmp.raw[0] ^ (31 << 17))?;

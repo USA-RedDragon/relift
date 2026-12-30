@@ -120,7 +120,9 @@ fn image_region_mask_skips_are_not_wave_votes() {
         region(&[0xbe9c047e, 0x7c280702, branch, 0x7e080280, 0xbefe041c])
             .expect("pure masked compare region");
     }
-    for branch in [0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001] {
+    for branch in [
+        0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001,
+    ] {
         region(&[0x7c080702, 0xbe9c246a, branch, 0x7e080280, 0xbefe041c])
             .expect("equivalent empty-work skip");
     }
@@ -131,7 +133,12 @@ fn image_region_mask_skips_are_not_wave_votes() {
         assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf890001, effect, 0xbefe041c]).is_err());
     }
     for effect in [[0xf4000500, 0xfa000030], [0xf0800f09, 0x00820402]] {
-        assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880002, effect[0], effect[1], 0xbefe041c]).is_err());
+        assert!(
+            region(&[
+                0xbe9c047e, 0x7c280702, 0xbf880002, effect[0], effect[1], 0xbefe041c
+            ])
+            .is_err()
+        );
     }
     assert!(region(&[0x7c080702, 0xbf860001, 0x7e080280]).is_err());
     assert!(region(&[0xbe9c047e, 0x7c280702, 0xbf880001, 0x7e080280, 0xbefe041a]).is_err());
@@ -140,8 +147,8 @@ fn image_region_mask_skips_are_not_wave_votes() {
 #[test]
 fn image_region_nested_diamond_and_uniform_ballot() {
     let nested = [
-        0xbf068002, 0xbf840008, 0xbf068001, 0xbf850004, 0xf4000500, 0xfa000030, 0xbf8cc07f, 0xbf820001,
-        0x7e080280, 0xbf820003, 0xf0800f09, 0x00820402, 0xbf8c0000,
+        0xbf068002, 0xbf840008, 0xbf068001, 0xbf850004, 0xf4000500, 0xfa000030, 0xbf8cc07f,
+        0xbf820001, 0x7e080280, 0xbf820003, 0xf0800f09, 0x00820402, 0xbf8c0000,
     ];
     let c = region(&nested).expect("two-level frozen guard and image alternative");
     let mut text = String::new();
@@ -151,9 +158,16 @@ fn image_region_nested_diamond_and_uniform_ballot() {
     crossed[3] = 0xbf850007;
     assert!(region(&crossed).is_err());
     for branch in [0xbf860003, 0xbf870003] {
-        region(&[0x7e040280, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000])
-            .expect("uniform ballot becomes scalar draw comparison");
-        assert!(region(&[0x7e040302, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000]).is_err());
+        region(&[
+            0x7e040280, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000,
+        ])
+        .expect("uniform ballot becomes scalar draw comparison");
+        assert!(
+            region(&[
+                0x7e040302, 0x7d840402, branch, 0xf0800f09, 0x00820402, 0xbf8c0000
+            ])
+            .is_err()
+        );
     }
 }
 
@@ -174,10 +188,16 @@ fn sampled_descriptor_join_preserves_both_versions() {
 }
 
 fn guarded_diamond() -> Vec<u32> {
-    let arm = |offset| [0xf40c0200, offset, 0xbf8cc07f, 0xf0800f09, 0x00820402, 0xbf8c0000];
+    let arm = |offset| {
+        [
+            0xf40c0200, offset, 0xbf8cc07f, 0xf0800f09, 0x00820402, 0xbf8c0000,
+        ]
+    };
     [
         &GUARDED[..15],
-        &[0xbf068002, 0xbf84000b, 0xbf068102, 0xbf850008, 0xbf068002, 0xbf840006],
+        &[
+            0xbf068002, 0xbf84000b, 0xbf068102, 0xbf850008, 0xbf068002, 0xbf840006,
+        ],
         &arm(0xfa000040),
         &[0xbf820006],
         &arm(0xfa000060),
@@ -200,15 +220,26 @@ fn sampled_draw_paths_choose_guarded_descriptors() {
     assert_eq!(text.matches(".path_count = 3").count(), 2);
     assert_eq!(text.matches(".path_count = 1").count(), 1);
     for binding in 3..=5 {
-        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == binding));
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2] == 33 && w[3] == binding)
+        );
     }
     if let Some(dir) = std::env::var_os("RELIFT_GUARD_SPV") {
         let dir = std::path::Path::new(&dir);
-        let bytes = spv.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        let bytes = spv
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
         relift_cache::write_if_changed(&dir.join("guard.spv"), &bytes).unwrap();
         relift_cache::write_if_changed(&dir.join("guard.inc"), text.as_bytes()).unwrap();
     }
-    for (site, word) in [(16, 0xbf86000b), (23, 0xbf8cc17f), (30, 0xbf8cc17f), (27, 0xbf820004)] {
+    for (site, word) in [
+        (16, 0xbf86000b),
+        (23, 0xbf8cc17f),
+        (30, 0xbf8cc17f),
+        (27, 0xbf820004),
+    ] {
         let mut bad = code.clone();
         bad[site] = word;
         assert!(launch(&bad).is_err(), "site {site}");
@@ -239,21 +270,32 @@ fn sampled_vote_complement_and_empty_work() {
     assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
     if let Some(dir) = std::env::var_os("RELIFT_VOTE_SPV") {
         let dir = std::path::Path::new(&dir);
-        let bytes = spv.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        let bytes = spv
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
         let mut text = String::new();
         c.emit(&mut text).unwrap();
         c.emit_indirect(&mut text).unwrap();
         relift_cache::write_if_changed(&dir.join("vote.spv"), &bytes).unwrap();
         relift_cache::write_if_changed(&dir.join("vote.inc"), text.as_bytes()).unwrap();
     }
-    for branch in [0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001] {
+    for branch in [
+        0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001,
+    ] {
         let mut arm = pair;
         arm[2] = branch;
         launch(&arm).expect("predicate implies vote");
     }
     for (site, word) in [
-        (2, 0xbf880002), (3, 0xbe940380), (3, 0xbf8cc07f), (3, 0x7e008200), (4, 0x89fe7e1a),
-        (5, 0xbf860001), (6, 0x7c080702), (7, 0xbefe041a),
+        (2, 0xbf880002),
+        (3, 0xbe940380),
+        (3, 0xbf8cc07f),
+        (3, 0x7e008200),
+        (4, 0x89fe7e1a),
+        (5, 0xbf860001),
+        (6, 0x7c080702),
+        (7, 0xbefe041a),
     ] {
         let mut bad = pair;
         bad[site] = word;
@@ -269,8 +311,10 @@ fn sampled_vote_complement_and_empty_work() {
 #[test]
 fn sampled_vote_vector_effects() {
     for branch in [0xbf880002, 0xbf890002] {
-        region(&[0xbe9c047e, 0x7c3c0702, branch, 0xd7460004, 0x04190102, 0xbefe041c])
-            .expect("ordered or unordered compare with a decoded vector destination");
+        region(&[
+            0xbe9c047e, 0x7c3c0702, branch, 0xd7460004, 0x04190102, 0xbefe041c,
+        ])
+        .expect("ordered or unordered compare with a decoded vector destination");
     }
     for effect in [0x7e008200, 0x7e003600, 0x7e140502, 0x50140f02, 0x7c080702] {
         for branch in [0xbf880001, 0xbf890001] {

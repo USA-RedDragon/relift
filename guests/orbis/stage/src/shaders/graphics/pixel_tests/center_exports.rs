@@ -1,4 +1,4 @@
-use super::{sampled_catalog as catalog_inputs, images::CENTER};
+use super::{images::CENTER, sampled_catalog as catalog_inputs};
 
 fn sample(format: u32, tail: &[u32]) -> Result<super::Catalog, String> {
     let code = [&CENTER[..16], tail, &[0xbf810000]].concat();
@@ -85,7 +85,8 @@ fn sampled_center_export_eight_targets() {
         let dir = std::path::Path::new(&dir);
         let bytes: Vec<_> = spv.iter().flat_map(|word| word.to_le_bytes()).collect();
         relift_cache::write_if_changed(&dir.join(format!("{format}.spv")), &bytes).unwrap();
-        relift_cache::write_if_changed(&dir.join(format!("{format}.inc")), text.as_bytes()).unwrap();
+        relift_cache::write_if_changed(&dir.join(format!("{format}.inc")), text.as_bytes())
+            .unwrap();
     }
     for (index, word) in [
         (2, 0xf800047f),

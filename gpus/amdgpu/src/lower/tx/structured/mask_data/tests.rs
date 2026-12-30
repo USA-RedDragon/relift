@@ -94,16 +94,27 @@ fn sampled_mask_data_exact_quad_colors() {
             for mask in 0..16 {
                 let mut bytes = vec![0; 256];
                 let colors = [0, 1, 2, 3].map(|lane| {
-                    let base = if mask & (1 << lane) != 0 { 0x3e80_0000u32 } else { 0x3f80_0000 };
+                    let base = if mask & (1 << lane) != 0 {
+                        0x3e80_0000u32
+                    } else {
+                        0x3f80_0000
+                    };
                     let color = base + lane as u32;
                     bytes[4 * lane..4 * lane + 4].copy_from_slice(&color.to_le_bytes());
                     color
                 });
-                let mem = Memory { regions: vec![(0x10000, bytes)] };
+                let mem = Memory {
+                    regions: vec![(0x10000, bytes)],
+                };
                 let uniform = Memory { regions: vec![] };
-                let mut done = run_workgroup(&module, &env, &uniform, mem, [4, 1, 1], 4, 100000).unwrap();
+                let mut done =
+                    run_workgroup(&module, &env, &uniform, mem, [4, 1, 1], 4, 100000).unwrap();
                 for (lane, color) in colors.into_iter().enumerate() {
-                    let any = if quad { mask != 0 } else { mask & (1 << lane) != 0 };
+                    let any = if quad {
+                        mask != 0
+                    } else {
+                        mask & (1 << lane) != 0
+                    };
                     let expected = if any { color } else { 0x3f00_0000 };
                     assert_eq!(done.mem.read(0x10000 + 4 * lane as u64, 4) as u32, expected);
                 }

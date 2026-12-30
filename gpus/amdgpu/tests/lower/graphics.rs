@@ -3046,7 +3046,10 @@ fn sdwa_center_and_user_reuse_preserve_the_selected_path() {
             outputs: vec![(out_loc(0), 4)],
         };
         let out = execute_module(&spv, &o, &inv, [0; 3], 0);
-        assert_eq!(out.outputs[0], [f(0.4375), f(product), f(0.4375), f(product)]);
+        assert_eq!(
+            out.outputs[0],
+            [f(0.4375), f(product), f(0.4375), f(product)]
+        );
     }
     for (at, extra) in [
         (3, vec![0xc808_0100, 0xc809_0101]),

@@ -112,6 +112,10 @@ impl SampledInputs {
         if flat != 0 && smooth | half == 0 {
             return Err("flat without center");
         }
-        Ok(Self { channels, flat, packed })
+        Ok(Self {
+            channels,
+            flat,
+            packed,
+        })
     }
 }

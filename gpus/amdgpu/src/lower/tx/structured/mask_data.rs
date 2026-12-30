@@ -50,9 +50,17 @@ impl PixelMaskStep {
             Action::Logic(opcode, inverse_b, inverse_result) => {
                 let b = t.sreg(self.sources[1]);
                 let b = t.opk(op::BITWISE_AND, b, 1);
-                let b = if inverse_b { t.opk(op::BITWISE_XOR, b, 1) } else { b };
+                let b = if inverse_b {
+                    t.opk(op::BITWISE_XOR, b, 1)
+                } else {
+                    b
+                };
                 let v = t.op(opcode, a, b);
-                if inverse_result { t.opk(op::BITWISE_XOR, v, 1) } else { v }
+                if inverse_result {
+                    t.opk(op::BITWISE_XOR, v, 1)
+                } else {
+                    v
+                }
             }
             Action::Quad => {
                 let mut any = t.quad_broadcast(a, 0);
@@ -94,14 +102,25 @@ impl Origins {
             return None;
         }
         let step = |action, b, words, changes_scc| PixelMaskStep {
-            action, dst, words, sources: [a, b], changes_scc,
+            action,
+            dst,
+            words,
+            sources: [a, b],
+            changes_scc,
         };
         let full = words == width.bits.count_ones();
         let local = full && self.predicates & (1 << a) != 0;
         let tracked = |r: u32| {
             let span = ((1 << words) - 1) << r;
-            (self.packed | self.predicates | if width.bits == 3 { self.predicates << 1 } else { 0 })
-                & span == span
+            (self.packed
+                | self.predicates
+                | if width.bits == 3 {
+                    self.predicates << 1
+                } else {
+                    0
+                })
+                & span
+                == span
         };
         if !tracked(a) {
             return None;
@@ -135,11 +154,20 @@ impl Origins {
                 if self.predicates & (1 << b) == 0 {
                     Action::Packed
                 } else {
-                    Action::Logic(opcode, stem.ends_with("N2"), matches!(stem, "S_NAND" | "S_NOR" | "S_XNOR"))
+                    Action::Logic(
+                        opcode,
+                        stem.ends_with("N2"),
+                        matches!(stem, "S_NAND" | "S_NOR" | "S_XNOR"),
+                    )
                 }
             }
         };
-        Some(step(if local { action } else { Action::Packed }, b, words, stem != "S_MOV"))
+        Some(step(
+            if local { action } else { Action::Packed },
+            b,
+            words,
+            stem != "S_MOV",
+        ))
     }
 }
 
@@ -147,7 +175,11 @@ impl Origins {
 /// cohort is required after every join; branch projection precedes this pass.
 pub fn pixel_mask_flow(program: &[Inst], wide: bool) -> Vec<Option<PixelMaskStep>> {
     let width = MaskWidth::from_wide(wide);
-    let wave = if wide { WaveSize::Wave64 } else { WaveSize::Wave32 };
+    let wave = if wide {
+        WaveSize::Wave64
+    } else {
+        WaveSize::Wave32
+    };
     let mut origins = Origins::default();
     let mut flow = vec![None; program.len()];
     if program.iter().any(|i| is_branch(i.name())) {
@@ -155,10 +187,13 @@ pub fn pixel_mask_flow(program: &[Inst], wide: bool) -> Vec<Option<PixelMaskStep
     }
     for (k, i) in program.iter().enumerate() {
         let cmp = if i.name().starts_with("V_CMP_") {
-            predicates::decode(i, width).ok().flatten().and_then(|e| match e.output {
-                predicates::Output::Mask(d) => Some(d),
-                _ => None,
-            })
+            predicates::decode(i, width)
+                .ok()
+                .flatten()
+                .and_then(|e| match e.output {
+                    predicates::Output::Mask(d) => Some(d),
+                    _ => None,
+                })
         } else {
             None
         };

@@ -31,7 +31,10 @@ pub(super) fn split(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
     let mut targets = vec![None; p.len()];
     for (k, i) in p.iter().enumerate() {
         if matches!(i.name(), "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1") {
-            let end = layout.target(k).filter(|&j| j > k && j < p.len()).ok_or("image join edge")?;
+            let end = layout
+                .target(k)
+                .filter(|&j| j > k && j < p.len())
+                .ok_or("image join edge")?;
             targets[k] = Some(end);
             incoming[end] += 1;
         }
@@ -72,7 +75,11 @@ pub(super) fn split(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
                 cursor += 1;
             }
         }
-        starts.push(if i.name() == "S_BRANCH" { before } else { cursor });
+        starts.push(if i.name() == "S_BRANCH" {
+            before
+        } else {
+            cursor
+        });
         cursor += i.words();
         if let Some(end) = targets[k] {
             edges.push((out.len(), cursor, end));

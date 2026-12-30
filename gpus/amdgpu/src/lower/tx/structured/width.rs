@@ -39,6 +39,10 @@ impl MaskWidth {
     }
 
     pub fn clobbered(self, writes: u128) -> u128 {
-        if self.bits == 1 { writes } else { writes | (writes >> 1) }
+        if self.bits == 1 {
+            writes
+        } else {
+            writes | (writes >> 1)
+        }
     }
 }

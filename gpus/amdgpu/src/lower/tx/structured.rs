@@ -8,22 +8,22 @@ use crate::lower::SampledInputs;
 mod coverage;
 mod dpp;
 mod exports;
-mod predicates;
-mod words;
-mod half;
-mod scalar;
 mod facts;
 mod frozen;
+mod half;
 mod image_forms;
 mod image_regions;
-mod loop_regions;
 mod images;
+mod loop_regions;
+mod predicates;
+mod scalar;
+mod words;
 pub use images::pixel_empty_exec_alu;
 mod lanes;
 mod launch;
 mod mask_data;
-pub use mask_data::{PixelMaskStep, pixel_mask_flow};
 pub use lanes::project_pixel_lanes;
+pub use mask_data::{PixelMaskStep, pixel_mask_flow};
 mod waits;
 pub use waits::normalize_pixel_wait;
 mod width;
@@ -99,11 +99,7 @@ pub fn lower_pixel_sdwa(words: &[u32], options: &Options) -> Res<Vec<u32>> {
 
 /// The caller proves the ordered read recipes, including their SCC guards,
 /// against this same program and binds the resulting immutable draw snapshot.
-pub fn lower_pixel_frozen(
-    words: &[u32],
-    options: &Options,
-    loads: &[FrozenLoad],
-) -> Res<Vec<u32>> {
+pub fn lower_pixel_frozen(words: &[u32], options: &Options, loads: &[FrozenLoad]) -> Res<Vec<u32>> {
     lower(words, options, Route::Frozen(loads))
 }
 
@@ -161,7 +157,12 @@ pub fn lower_pixel_material(
         }
     }
     let mut slots = Vec::new();
-    let (spv, discard) = lower_with_slots(words, options, Route::Images(loads, samples), Some(&mut slots))?;
+    let (spv, discard) = lower_with_slots(
+        words,
+        options,
+        Route::Images(loads, samples),
+        Some(&mut slots),
+    )?;
     Ok((spv, slots, discard))
 }
 
@@ -188,9 +189,7 @@ fn lower_with_slots(
     if options.user_sgprs > 32 {
         return Err(stop(&format!("USER_SGPR={}", options.user_sgprs)));
     }
-    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44)
-        && !options.combined_sampler
-    {
+    if !matches!(options.color_format, 4 | 9 | 0x14 | 0x44) && !options.combined_sampler {
         return Err(stop(&format!(
             "SPI_SHADER_COL_FORMAT={:#x}",
             options.color_format
@@ -204,12 +203,15 @@ fn lower_with_slots(
     }
     let sampled = matches!(route, Route::Images(..));
     let unlinked = sampled && options.ps_live_inputs == Some(options.ps_input_addr & 0x4700);
-    if sampled && (!options.combined_sampler
-        || !SampledInputs::valid(options.ps_input_addr)
-        || options.ps_live_inputs.is_some() && !unlinked
-        || options.flat_param0)
+    if sampled
+        && (!options.combined_sampler
+            || !SampledInputs::valid(options.ps_input_addr)
+            || options.ps_live_inputs.is_some() && !unlinked
+            || options.flat_param0)
     {
-        return Err(stop("image requires combined sampler and full center launch"));
+        return Err(stop(
+            "image requires combined sampler and full center launch",
+        ));
     }
     if !sampled && (options.combined_sampler || options.flat_param0) {
         return Err(stop("requires unsampled non-flat inputs"));
@@ -275,12 +277,12 @@ fn lower_with_slots(
                 };
                 exports::prove(&graph, options.color_format)?;
                 let slots = frozen::bind(&graph, loads, Some(&proof.control.guarded))?;
-                let binds = images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
+                let binds =
+                    images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
                 Ok::<_, LowerError>((proof, slots, binds))
             };
-            let (proof, slots, binds) = prove(false).or_else(|old| {
-                prove(true).map_err(|e| stop(&format!("{old}; cohorts: {e}")))
-            })?;
+            let (proof, slots, binds) = prove(false)
+                .or_else(|old| prove(true).map_err(|e| stop(&format!("{old}; cohorts: {e}"))))?;
             bindings = binds;
             coverage = Some(proof);
             Some(slots)
@@ -289,7 +291,9 @@ fn lower_with_slots(
     let bounds = progress::prove(&graph, wave).map_err(|_| stop("progress unproved"))?;
     let mut visits = vec![1u64; graph.nodes.len()];
     for (header, region) in &plan.loops {
-        let bound = *bounds.get(header).ok_or_else(|| stop("progress missing header"))?;
+        let bound = *bounds
+            .get(header)
+            .ok_or_else(|| stop("progress missing header"))?;
         let count = if sampled {
             loop_regions::maximum(bound)
         } else {
@@ -351,9 +355,13 @@ fn lower_with_slots(
     let splice = t.m.body.len();
     if sampled {
         let limit = if unlinked { 0 } else { 31 };
-        t.flat_params = SampledInputs::prove(graph.nodes.iter().map(|n| &n.inst), limit, options.ps_input_addr)
-            .map_err(stop)?
-            .flat;
+        t.flat_params = SampledInputs::prove(
+            graph.nodes.iter().map(|n| &n.inst),
+            limit,
+            options.ps_input_addr,
+        )
+        .map_err(stop)?
+        .flat;
     }
     t.point = !sampled && options.ps_input_addr == 0x302;
     if sampled {
@@ -368,7 +376,11 @@ fn lower_with_slots(
     } else {
         None
     };
-    if quad_lane.is_none() && coverage.as_ref().is_some_and(|c| c.data.iter().flatten().any(|step| step.quad())) {
+    if quad_lane.is_none()
+        && coverage
+            .as_ref()
+            .is_some_and(|c| c.data.iter().flatten().any(|step| step.quad()))
+    {
         if options.ps_input_addr != 2 {
             return Err(stop("quad mask requires center inputs"));
         }
@@ -442,7 +454,9 @@ impl Schedule<'_> {
                             if let Some(proof) = &self.coverage {
                                 match node.inst.name() {
                                     _ if dpp::present(&node.inst) => {
-                                        let lane = self.quad_lane.ok_or_else(|| stop("DPP missing layout"))?;
+                                        let lane = self
+                                            .quad_lane
+                                            .ok_or_else(|| stop("DPP missing layout"))?;
                                         dpp::emit(t, &node.inst, proof.width, lane)?;
                                         continue;
                                     }
@@ -464,13 +478,18 @@ impl Schedule<'_> {
                                     "S_MOV_B32" if node.inst.field("SDST") == Some(124) => continue,
                                     name if image_forms::sampled(name) => {
                                         t.sampler_var = self.samplers.get(n).copied().flatten();
-                                        let previous = n.checked_sub(1)
-                                            .filter(|_| self.plan.loops.is_empty() || !loop_regions::target(self.graph, n))
+                                        let previous = n
+                                            .checked_sub(1)
+                                            .filter(|_| {
+                                                self.plan.loops.is_empty()
+                                                    || !loop_regions::target(self.graph, n)
+                                            })
                                             .map(|k| &self.graph.nodes[k].inst);
                                         image_forms::emit(t, &node.inst, previous)?;
                                         continue;
                                     }
-                                    "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16" | "V_INTERP_P2_F16" => {
+                                    "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16"
+                                    | "V_INTERP_P2_F16" => {
                                         t.interpolate_half(&node.inst)?;
                                         continue;
                                     }
@@ -488,9 +507,19 @@ impl Schedule<'_> {
                         }
                     }
                 }
-                Body::Loop(h) if let Some(r) = self.coverage.as_ref()
-                    .and_then(|c| c.retirement).filter(|r| r.head == *h
-                        && !self.graph.nodes[r.head..r.exit].iter().any(|n| n.inst.encoding().name == "ENC_SMEM" || image_forms::sampled(n.inst.name()))) => {
+                Body::Loop(h)
+                    if let Some(r) =
+                        self.coverage
+                            .as_ref()
+                            .and_then(|c| c.retirement)
+                            .filter(|r| {
+                                r.head == *h
+                                    && !self.graph.nodes[r.head..r.exit].iter().any(|n| {
+                                        n.inst.encoding().name == "ENC_SMEM"
+                                            || image_forms::sampled(n.inst.name())
+                                    })
+                            }) =>
+                {
                     let body: Vec<_> = self.graph.nodes.iter().map(|n| n.inst).collect();
                     r.emit(t, &body, &mut None, None)?;
                     let tag = t.cu((r.latch + 1) as u32);

@@ -1,5 +1,5 @@
-use super::*;
 use super::super::op;
+use super::*;
 use crate::Isa;
 use crate::lower::{Options, Stage};
 
@@ -104,6 +104,9 @@ fn sampled_wave32_coverage() {
             assert!(Coverage::prove(&graph, wave).is_err());
         }
         let graph = program(&[&prefix, &[0xbe9f0380], &SAMPLE, &tail]);
-        assert_eq!(Coverage::prove(&graph, wave).is_ok(), wave == WaveSize::Wave32);
+        assert_eq!(
+            Coverage::prove(&graph, wave).is_ok(),
+            wave == WaveSize::Wave32
+        );
     }
 }

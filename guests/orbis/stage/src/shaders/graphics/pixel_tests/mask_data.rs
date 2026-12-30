@@ -1,4 +1,4 @@
-use super::{sampled_catalog as catalog_inputs, images::CENTER};
+use super::{images::CENTER, sampled_catalog as catalog_inputs};
 
 mod dpp;
 
@@ -26,27 +26,49 @@ fn sampled_center_retries_proved_zero_quad() {
         let mut c = Catalog::default();
         let sh = [(8, 0), (9, 0), (10, 0xc0000), (11, 4)].into();
         let ctx = [
-            (0x1b3, inputs), (0x1b4, inputs), (0x1b6, 1), (0x1b8, 0), (0x1c4, 0), (0x1c5, 4),
-        ].into();
+            (0x1b3, inputs),
+            (0x1b4, inputs),
+            (0x1b6, 1),
+            (0x1b8, 0),
+            (0x1c4, 0),
+            (0x1c5, 4),
+        ]
+        .into();
         let data: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        c.sampled_center(&sh, &ctx, 256, &data, "original".into()).unwrap_err()
+        c.sampled_center(&sh, &ctx, 256, &data, "original".into())
+            .unwrap_err()
     };
     let mut words = CENTER.to_vec();
     words.splice(8..8, super::ZERO_QUAD[10..18].iter().copied());
     words[15] = 0x880b_6a0b;
     let p = Isa::Ps5.decode_all(&words).unwrap();
     let folded = quad_sampler::fold(&p, 0x2b02, true).unwrap();
-    let reference: Vec<_> = folded.iter().flat_map(|i| i.raw[..i.words()].iter().copied()).collect();
+    let reference: Vec<_> = folded
+        .iter()
+        .flat_map(|i| i.raw[..i.words()].iter().copied())
+        .collect();
     assert_ne!(reference, words);
     let expected = run(&reference, 0x2b02);
     let reason = run(&words, 0x2b02);
-    assert!(reason.contains("; image: proved zero quad; image:"), "missing folded retry: {reason}");
-    assert!(reason.ends_with(expected.strip_prefix("original").unwrap()), "{reason} vs {expected}");
-    assert_eq!(quad_sampler::fold(&p, 2, true).err().as_deref(), Some("quad sampler requires single-sample wave64 launch"));
+    assert!(
+        reason.contains("; image: proved zero quad; image:"),
+        "missing folded retry: {reason}"
+    );
+    assert!(
+        reason.ends_with(expected.strip_prefix("original").unwrap()),
+        "{reason} vs {expected}"
+    );
+    assert_eq!(
+        quad_sampler::fold(&p, 2, true).err().as_deref(),
+        Some("quad sampler requires single-sample wave64 launch")
+    );
     assert!(!run(&words, 2).contains("quad sampler requires"));
     words[9] ^= 1;
     let bad = Isa::Ps5.decode_all(&words).unwrap();
-    assert_eq!(quad_sampler::fold(&bad, 0x2b02, true).err().as_deref(), Some("quad sampler mask not proved zero"));
+    assert_eq!(
+        quad_sampler::fold(&bad, 0x2b02, true).err().as_deref(),
+        Some("quad sampler mask not proved zero")
+    );
     assert!(!run(&words, 0x2b02).contains("quad sampler mask not proved zero"));
 }
 
@@ -57,7 +79,8 @@ fn sampled_quad_predicate_reaches_color() {
         let wqm = if wide { 0xbeea_0a6a } else { 0xbeea_096a };
         let invert = if wide { 0xbeea_086a } else { 0xbeea_076a };
         let select = 0x0208_0b04;
-        let (flags, spv) = sample(&[cmp, wqm, invert, select], wide).expect("quad predicate to color");
+        let (flags, spv) =
+            sample(&[cmp, wqm, invert, select], wide).expect("quad predicate to color");
         assert_ne!(flags & 2048, 0);
         assert_eq!(spv.iter().filter(|&&w| w == 0x60000 | 365).count(), 12);
         for mode in [5088, 5089, 6023] {
@@ -76,7 +99,10 @@ fn sampled_packed_quad_copy_preserves_token() {
     let quad = 0xbe98_2d6a;
     let copy = 0xbe9a_0418;
     let (_, dead) = sample(&[cmp, quad, copy], true).expect("packed quad copy token");
-    assert_eq!(dead, sample(&[cmp, 0xbf80_0000, 0xbf80_0000], true).unwrap().1);
+    assert_eq!(
+        dead,
+        sample(&[cmp, 0xbf80_0000, 0xbf80_0000], true).unwrap().1
+    );
     assert!(sample(&[cmp, quad, copy, 0x7e08_021a], true).is_err());
 }
 

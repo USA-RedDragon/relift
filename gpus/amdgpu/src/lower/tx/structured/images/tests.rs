@@ -2,10 +2,10 @@ use super::super::lower_pixel_images;
 use super::*;
 use crate::lower::{Options, Stage};
 
+mod loops;
 mod oracle;
 mod parameters;
 mod whole_quad;
-mod loops;
 
 const LOADS: [FrozenLoad; 2] = [
     FrozenLoad {
@@ -114,7 +114,10 @@ fn helper_bias_uses_actual_nsa_registers() {
     words[PREFIX.len() + 1] = 0xf0800f2a;
     check(&words, &[[0, 8]]).unwrap();
     words[PREFIX.len() + 1] = 0xf0800f1a;
-    assert!(check(&words, &[[0, 8]]).is_err_and(|e| e.to_string().contains("unsupported image view dimension")));
+    assert!(
+        check(&words, &[[0, 8]])
+            .is_err_and(|e| e.to_string().contains("unsupported image view dimension"))
+    );
 }
 
 #[test]
@@ -125,7 +128,10 @@ fn helper_sdwa_reads_and_preserves() {
         let after = [&PREFIX[..], &SAMPLE, &TAIL[..1], &op, &TAIL[1..]].concat();
         check(&after, &[[0, 8]]).unwrap();
         let before = [&PREFIX[..], &op, &SAMPLE, &TAIL].concat();
-        assert!(check(&before, &[[0, 8]]).is_err_and(|e| e.to_string().contains("image undefined helper input")));
+        assert!(
+            check(&before, &[[0, 8]])
+                .is_err_and(|e| e.to_string().contains("image undefined helper input"))
+        );
     }
     let clamp = [0x1006_04f9, 0x0686_2600];
     let scaled = [&PREFIX[..8], &clamp, &SAMPLE, &TAIL].concat();
@@ -143,26 +149,65 @@ fn helper_sdwa_reads_and_preserves() {
 
 #[test]
 fn restore_ends_helper_and_center_lifetimes() {
-    let after = [&PREFIX[..], &[0xbefe041e, 0x7e040281], &SAMPLE, &TAIL[..1], &TAIL[2..]].concat();
-    assert!(check(&after, &[[0, 8]]).is_err_and(|e| e.to_string().contains("coverage unsupported mask, derivative or effect")));
+    let after = [
+        &PREFIX[..],
+        &[0xbefe041e, 0x7e040281],
+        &SAMPLE,
+        &TAIL[..1],
+        &TAIL[2..],
+    ]
+    .concat();
+    assert!(check(&after, &[[0, 8]]).is_err_and(|e| {
+        e.to_string()
+            .contains("coverage unsupported mask, derivative or effect")
+    }));
     let pair = [0xc8080000, 0xc8090001];
     for write in [0x7e000280, 0x7e020280] {
         let mut before = [&PREFIX[..], &[write], &pair, &SAMPLE, &TAIL].concat();
         before.insert(5, 0xbefc0302);
-        assert!(check(&before, &[[0, 8]]).is_err_and(|e| e.to_string().contains("image center input clobbered")));
-        let mut late = [&PREFIX[..], &SAMPLE, &TAIL[..2], &[write], &pair, &TAIL[2..]].concat();
+        assert!(
+            check(&before, &[[0, 8]])
+                .is_err_and(|e| e.to_string().contains("image center input clobbered"))
+        );
+        let mut late = [
+            &PREFIX[..],
+            &SAMPLE,
+            &TAIL[..2],
+            &[write],
+            &pair,
+            &TAIL[2..],
+        ]
+        .concat();
         late.insert(5, 0xbefc0302);
-        assert!(check(&late, &[[0, 8]]).is_err_and(|e| e.to_string().contains("image interpolation or mask after restore")));
+        assert!(check(&late, &[[0, 8]]).is_err_and(|e| {
+            e.to_string()
+                .contains("image interpolation or mask after restore")
+        }));
     }
 }
 
 #[test]
 fn implicit_destination_is_not_a_helper_input() {
     for mac in [0x3e04_0703, 0x5604_0703] {
-        let before = [&PREFIX[..6], &PREFIX[7..8], &PREFIX[6..7], &PREFIX[8..], &[mac], &SAMPLE, &TAIL].concat();
-        assert!(check(&before, &[[0, 8]]).is_err_and(|e| e.to_string().contains("coverage helper cohort or writer order")));
+        let before = [
+            &PREFIX[..6],
+            &PREFIX[7..8],
+            &PREFIX[6..7],
+            &PREFIX[8..],
+            &[mac],
+            &SAMPLE,
+            &TAIL,
+        ]
+        .concat();
+        assert!(check(&before, &[[0, 8]]).is_err_and(|e| {
+            e.to_string()
+                .contains("coverage helper cohort or writer order")
+        }));
         let absent = [&PREFIX[..7], &PREFIX[8..], &[mac], &SAMPLE, &TAIL].concat();
-        assert!(check(&absent, &[[0, 8]]).is_err_and(|e| e.to_string().contains("image undefined helper input")));
+        assert!(
+            check(&absent, &[[0, 8]])
+                .is_err_and(|e| e.to_string().contains("image undefined helper input"))
+        );
     }
 }
 
@@ -172,7 +217,10 @@ fn capture(module: &[u32]) {
     if let Some(dir) = std::env::var_os("RELIFT_IMAGE_SPV") {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = std::path::Path::new(&dir).join(format!("gpu{n}.spv"));
-        let bytes = module.iter().flat_map(|word| word.to_le_bytes()).collect::<Vec<_>>();
+        let bytes = module
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>();
         relift_cache::write_if_changed(&path, &bytes).unwrap();
     }
 }

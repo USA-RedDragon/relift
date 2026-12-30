@@ -25,7 +25,13 @@ fn compile(body: &[u32]) -> Result<usize, String> {
 
 #[test]
 fn image_wait_paths_and_back_edges() {
-    let arms = [0xbf06_8000, 0xbf85_0002, 0xbf8c_3f70, 0xbf82_0001, 0xbf8c_0070];
+    let arms = [
+        0xbf06_8000,
+        0xbf85_0002,
+        0xbf8c_3f70,
+        0xbf82_0001,
+        0xbf8c_0070,
+    ];
     let mut words = [&SAMPLE[..], &arms].concat();
     assert_eq!(compile(&words), Ok(0));
     for index in [4, 6] {
@@ -61,7 +67,11 @@ fn image_wait_youngest_component() {
     run(&body).expect("post-wait overwrite");
     body[1] = 0x8082_0a06;
     assert!(run(&body).unwrap_err().contains("VM completion"));
-    for op in [&[0x7e08_02f9, 0x0004_1503][..], &[0x3e08_0703], &[0x7e14_0307]] {
+    for op in [
+        &[0x7e08_02f9, 0x0004_1503][..],
+        &[0x3e08_0703],
+        &[0x7e14_0307],
+    ] {
         let early = [&SAMPLE[..], op, &TAIL[..1]].concat();
         assert!(compile(&early).unwrap_err().contains("VM completion"));
     }
@@ -131,8 +141,18 @@ fn sampled_lane_retirement_after_exact_restore() {
 #[test]
 fn retirement_loop_explicit_image_versions() {
     let mut body = [
-        0xbe86_0385, 0xbe94_047e, 0xf09c_0f08, 0x0082_0402, 0xbf8c_0000, 0x7c28_0902,
-        0xbf88_0004, 0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff7, 0xbefe_0414,
+        0xbe86_0385,
+        0xbe94_047e,
+        0xf09c_0f08,
+        0x0082_0402,
+        0xbf8c_0000,
+        0x7c28_0902,
+        0xbf88_0004,
+        0x0604_04f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fff7,
+        0xbefe_0414,
     ];
     let run = |part: &[u32]| {
         let words = [&PREFIX[..], &TAIL[1..2], part, &TAIL[2..]].concat();

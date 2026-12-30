@@ -41,7 +41,13 @@ pub(super) fn decode(i: &Inst, width: MaskWidth) -> Res<Option<Effect>> {
         return Err(reject());
     }
     let float = select || matches!(ty, "F16" | "F32");
-    let mods = if !float { 0 } else if name.contains("_CLASS_") { 1 } else { 3 };
+    let mods = if !float {
+        0
+    } else if name.contains("_CLASS_") {
+        1
+    } else {
+        3
+    };
     let [w, z, ..] = i.raw;
     let mut preserve = false;
     let mut predicate = 106;
@@ -64,8 +70,11 @@ pub(super) fn decode(i: &Inst, width: MaskWidth) -> Res<Option<Effect>> {
         "VOPC_VOP_SDWA_SDST_ENC" | "VOP2_VOP_SDWA" => {
             let source = |r: u32, shift: u32, bit: u32| {
                 let c = z >> shift & 255;
-                if c & 64 != 0 || c & 7 == 7 || c & 48 != 0 && mods & bit == 0
-                    || float && c & 8 != 0 || ty == "F16" && c & 7 < 4
+                if c & 64 != 0
+                    || c & 7 == 7
+                    || c & 48 != 0 && mods & bit == 0
+                    || float && c & 8 != 0
+                    || ty == "F16" && c & 7 < 4
                 {
                     return Err(reject());
                 }
@@ -100,5 +109,9 @@ pub(super) fn decode(i: &Inst, width: MaskWidth) -> Res<Option<Effect>> {
     if preserve {
         words.push(256 + dst);
     }
-    Ok(Some(Effect { words, mask: select.then_some(predicate), output }))
+    Ok(Some(Effect {
+        words,
+        mask: select.then_some(predicate),
+        output,
+    }))
 }

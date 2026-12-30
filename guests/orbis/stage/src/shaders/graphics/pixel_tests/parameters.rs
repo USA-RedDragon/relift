@@ -20,7 +20,14 @@ fn sampled_parameter_vop3_matches_vintrp() {
     let plain = lower(&[0xc8080000, 0xc80e0402, 0xc8090001]).unwrap();
     let wide = [0xd6000002, 0x20000, 0xd6020003, 0x401, 0xd6010002, 0x20200];
     assert_eq!(lower(&wide).expect("VOP3 parameter linkage"), plain);
-    for (k, bit) in [(0, 256), (1, 256), (3, 512), (4, 32768), (5, 64), (5, 1 << 18)] {
+    for (k, bit) in [
+        (0, 256),
+        (1, 256),
+        (3, 512),
+        (4, 32768),
+        (5, 64),
+        (5, 1 << 18),
+    ] {
         let mut bad = wide;
         bad[k] ^= bit;
         assert!(lower(&bad).is_err(), "{k} {bit}");
@@ -41,7 +48,14 @@ fn sampled_parameter_half_pair_reuses_first() {
     assert_eq!(c.arithmetic_channels[&key.code], [0x111, 0, 0, 0]);
     assert!(spv.windows(2).any(|w| w == [0x20011, 5284]));
     assert!(build(&p, 0xc0000).is_err());
-    for (k, bit) in [(5, 1), (12, 256), (13, 512), (15, 64), (19, 256), (19, 1 << 18)] {
+    for (k, bit) in [
+        (5, 1),
+        (12, 256),
+        (13, 512),
+        (15, 64),
+        (19, 256),
+        (19, 1 << 18),
+    ] {
         let mut bad = p.clone();
         bad[k] ^= bit;
         assert!(build(&bad, 0x2c0000).is_err(), "{k} {bit}");
@@ -70,20 +84,33 @@ fn sampled_parameter_boundaries() {
         let start = p.len();
         for h in [0, 1] {
             let param = attr | 0xc0 | h << 8;
-            p.extend([0xd742000d, 0x20000 | param, 0xd75a000c | h << 14, 0x04360200 | param]);
+            p.extend([
+                0xd742000d,
+                0x20000 | param,
+                0xd75a000c | h << 14,
+                0x04360200 | param,
+            ]);
         }
         p.extend_from_slice(&TAIL);
         let build = |words: &[u32], n| catalog_inputs(words, 4, [2, 2, 2, 0x2c0000, 0, n]);
         if attr == 16 {
-            let reason = build(&p, 17).err().expect("unrepresentable packed attribute");
-            assert!(reason.contains("packed parameter outside linkage"), "{reason}");
+            let reason = build(&p, 17)
+                .err()
+                .expect("unrepresentable packed attribute");
+            assert!(
+                reason.contains("packed parameter outside linkage"),
+                "{reason}"
+            );
             continue;
         }
         let c = build(&p, attr + 1).expect("packed parameter boundary");
         let (key, (_, spv)) = c.entries.first_key_value().unwrap();
         assert_eq!(c.packed_inputs[&key.code], packed);
         assert_eq!(c.arithmetic_channels[&key.code], channels);
-        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [30, attr]));
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [30, attr])
+        );
         assert!(build(&p, attr).is_err());
         for bit in [1 << 6, 1 << 8, 1 << 9, 1 << 18] {
             let mut bad = p.clone();

@@ -65,10 +65,12 @@ mod log;
 mod point;
 pub use point::prove_size;
 mod projection;
-pub use tx::{PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes};
 pub use projection::{
     pixel_curve_lane_local, pixel_retirement, prove_pixel_derivatives, ps5_zero_ballot,
     vertex_lane_local,
+};
+pub use tx::{
+    PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes,
 };
 mod quad;
 pub use quad::{
@@ -84,7 +86,10 @@ mod smem;
 mod tx;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::lower_mixed_center_wave;
-pub use tx::{FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard, lower_pixel_material, lower_pixel_sdwa, lower_pixel_store};
+pub use tx::{
+    FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard,
+    lower_pixel_material, lower_pixel_sdwa, lower_pixel_store,
+};
 pub use tx::{
     WAVE_LAUNCH_BINDING, WAVE_LAUNCH_HEADER_WORDS, check_vertex_exports, lower_depth_center,
     lower_inline_prefetched_texture, lower_layered_sample, lower_mixed_center, lower_pixel_loop,

@@ -28,6 +28,8 @@ impl Descriptors {
         {
             return Ok(load.offset + base - load.dst);
         }
-        Err(stop("image needs one frozen descriptor or sampler span on every path"))
+        Err(stop(
+            "image needs one frozen descriptor or sampler span on every path",
+        ))
     }
 }

@@ -30,7 +30,8 @@ fn sampled_dpp_reentered_cohort_requires_all_helper_inputs() {
     let mov = 0x7e08_02fa;
     let map = 0xff08_b104;
     let expected = sample(&[mov, map], true).unwrap();
-    let reentered = sample(&[restore, expand, mov, map], true).expect("DPP after full re-expansion");
+    let reentered =
+        sample(&[restore, expand, mov, map], true).expect("DPP after full re-expansion");
     assert_eq!(reentered, expected);
     for (clobber, alu, control) in [
         (0x7e08_0280, mov, map),
@@ -84,7 +85,12 @@ fn sampled_dpp_reuses_position_and_refuses_narrow_exec() {
     let c = catalog_inputs(&code, 4, [0x302, 0x302, 2, 0xc0000, 0, 1]).unwrap();
     let (key, (_, spv)) = c.entries.first_key_value().unwrap();
     assert_ne!(key.requirements & 2048, 0);
-    assert_eq!(spv.windows(4).filter(|w| w[0] == 0x40047 && w[2..] == [11, 15]).count(), 1);
+    assert_eq!(
+        spv.windows(4)
+            .filter(|w| w[0] == 0x40047 && w[2..] == [11, 15])
+            .count(),
+        1
+    );
     for site in [7, 14, 16] {
         let mut code = CENTER.to_vec();
         code.splice(site..site, op);

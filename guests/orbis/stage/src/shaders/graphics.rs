@@ -785,14 +785,15 @@ impl Catalog {
         h: &[u8],
         data: &[u8],
     ) -> Result<(), String> {
-        self.lower_existing(loads, addr, pc, h, data).or_else(|reason| {
-            if h[90] != 1 {
-                return Err(reason);
-            }
-            let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
-            let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
-            self.sampled_center(&sh, &ctx, pc, data, reason)
-        })
+        self.lower_existing(loads, addr, pc, h, data)
+            .or_else(|reason| {
+                if h[90] != 1 {
+                    return Err(reason);
+                }
+                let sh = table(loads, addr, h, 32, usize::from(h[92])).ok_or("invalid SH table")?;
+                let ctx = table(loads, addr, h, 24, 6).ok_or("invalid context prefix")?;
+                self.sampled_center(&sh, &ctx, pc, data, reason)
+            })
     }
 
     fn lower_existing(

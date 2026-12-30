@@ -10,8 +10,10 @@ pub(super) fn witness(prev: &Inst, branch: &str) -> bool {
         }
         "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
             prev.name() == "S_AND_SAVEEXEC_B64"
-                || matches!(prev.name(), "S_XOR_B64" | "S_AND_B64" | "S_ANDN2_B64" | "S_OR_B64")
-                    && prev.field("SDST") == Some(126)
+                || matches!(
+                    prev.name(),
+                    "S_XOR_B64" | "S_AND_B64" | "S_ANDN2_B64" | "S_OR_B64"
+                ) && prev.field("SDST") == Some(126)
         }
         _ => false,
     }
@@ -35,7 +37,10 @@ pub(super) fn strip(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
     let mut entry = vec![false; p.len()];
     for (k, i) in p.iter().enumerate() {
         if i.name().contains("BRANCH") {
-            let end = layout.target(k).filter(|&e| e > k && e < p.len()).ok_or("vote edge")?;
+            let end = layout
+                .target(k)
+                .filter(|&e| e > k && e < p.len())
+                .ok_or("vote edge")?;
             entry[end] = true;
         }
     }
@@ -63,7 +68,10 @@ pub(super) fn strip(p: &[Inst]) -> Result<Vec<Inst>, &'static str> {
         if entry[k..end].contains(&true) {
             return Err("vote bypass entry");
         }
-        if let Some(i) = p[k + 1..end].iter().find(|i| !local(i) && !relift_gpu_amdgpu::lower::pixel_empty_exec_alu(i)) {
+        if let Some(i) = p[k + 1..end]
+            .iter()
+            .find(|i| !local(i) && !relift_gpu_amdgpu::lower::pixel_empty_exec_alu(i))
+        {
             return Err(effect(i));
         }
         if n.ends_with("NZ") || n.ends_with("SCC1") {

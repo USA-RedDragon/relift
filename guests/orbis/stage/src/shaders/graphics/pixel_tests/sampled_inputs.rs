@@ -110,7 +110,10 @@ fn sampled_inputs_center_and_position() {
     let (key, (_, spv)) = c.entries.first_key_value().unwrap();
     assert_eq!(key.inputs, 0x302);
     for builtin in [15, 5286] {
-        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, builtin]));
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [11, builtin])
+        );
     }
     for addr in [0xb02, 0x2f02, 0x2b02, 0x2302, 0x3f02] {
         let c = launch(addr, addr).expect("unread launch suffix");
@@ -135,14 +138,20 @@ fn sampled_inputs_packed_launch() {
     p[9] = 0x7e060304;
     let c = launch(&p, 0x702).expect("sampled live window Z");
     let (_, spv) = c.entries.values().next().unwrap();
-    assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, 15]));
+    assert!(
+        spv.windows(4)
+            .any(|w| w[0] == 0x40047 && w[2..] == [11, 15])
+    );
     for (addr, reg) in [(0x102, 2), (0x202, 2), (0x402, 2), (0x502, 3), (0x7f02, 8)] {
         p[8] = 0x7e060300 | reg;
         p[9] = 0xc8080000;
         let c = launch(&p, addr).expect("compact launch slot");
         let (_, spv) = c.entries.values().next().unwrap();
         let builtin = if addr == 0x7f02 { 20 } else { 15 };
-        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, builtin]));
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [11, builtin])
+        );
     }
     for bit in [0, 1, 2, 4, 5, 6] {
         let mut p = MIXED;
@@ -150,8 +159,14 @@ fn sampled_inputs_packed_launch() {
         let c = launch(&p, 1 << bit).expect("single sample interpolation");
         let (_, spv) = c.entries.values().next().unwrap();
         let builtin = if bit < 4 { 5286 } else { 5287 };
-        assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, builtin]));
-        assert!(!spv.windows(3).any(|w| w[0] == 0x30047 && matches!(w[2], 16 | 17)));
+        assert!(
+            spv.windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [11, builtin])
+        );
+        assert!(
+            !spv.windows(3)
+                .any(|w| w[0] == 0x30047 && matches!(w[2], 16 | 17))
+        );
     }
     for src in (0..12).step_by(2) {
         let mut p = MIXED;
@@ -163,7 +178,12 @@ fn sampled_inputs_packed_launch() {
         }
         let all = |p: &[u32]| catalog_inputs(p, 4, [0x477, 0x477, 2, 0xc0000, 0, 0x4001]);
         all(&p).expect("six packed barycentric pairs plus Z");
-        assert!(launch(&p, 0x477).err().unwrap().contains("BC_OPTIMIZE_DISABLE"));
+        assert!(
+            launch(&p, 0x477)
+                .err()
+                .unwrap()
+                .contains("BC_OPTIMIZE_DISABLE")
+        );
         p[10] = 0xc8090001 | ((src + 2) % 12);
         assert!(all(&p).is_err());
     }
@@ -201,7 +221,8 @@ fn sampled_inputs_coverage_draw() {
     p.extend_from_slice(&MIXED[11..15]);
     p.extend([0x5e10170a, 0x5e12090c]);
     p.extend_from_slice(&MIXED[17..]);
-    let c = catalog_inputs(&p, 4, [0x6702, 0x6702, 2, 0xc0000, 0, 0]).expect("unlinked Z, SampleID and coverage");
+    let c = catalog_inputs(&p, 4, [0x6702, 0x6702, 2, 0xc0000, 0, 0])
+        .expect("unlinked Z, SampleID and coverage");
     let (_, spv) = c.entries.values().next().unwrap();
     let builtin = |b| spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, b]);
     assert!(builtin(15) && builtin(20) && builtin(23) && !builtin(5286));

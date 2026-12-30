@@ -11,7 +11,11 @@ pub struct FrozenLoad {
     pub guarded: bool,
 }
 
-pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad], guards: Option<&[bool]>) -> Res<Vec<Option<u32>>> {
+pub(super) fn bind(
+    graph: &Graph,
+    loads: &[FrozenLoad],
+    guards: Option<&[bool]>,
+) -> Res<Vec<Option<u32>>> {
     let mut slots = vec![None; graph.nodes.len()];
     let mut ordinal = 0;
     let mut offset = 0;
@@ -44,7 +48,9 @@ pub(super) fn bind(graph: &Graph, loads: &[FrozenLoad], guards: Option<&[bool]>)
         if offset + words > crate::lower::MAX_STRUCTURED_WORDS {
             return Err(stop("structured snapshot word limit"));
         }
-        if loads.get(ordinal) != Some(&expected) || dst + words > if guards.is_some() { 108 } else { 106 } {
+        if loads.get(ordinal) != Some(&expected)
+            || dst + words > if guards.is_some() { 108 } else { 106 }
+        {
             return Err(stop("frozen scalar site or span"));
         }
         slots[site] = Some(offset);

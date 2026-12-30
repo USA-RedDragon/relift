@@ -28,7 +28,10 @@ const MODES: [(Lod, bool); 8] = [
 ];
 
 pub(super) fn sampled(name: &str) -> bool {
-    name.starts_with("IMAGE_SAMPLE") || name.starts_with("IMAGE_GATHER4") || samplerless(name) || name == "IMAGE_GET_LOD"
+    name.starts_with("IMAGE_SAMPLE")
+        || name.starts_with("IMAGE_GATHER4")
+        || samplerless(name)
+        || name == "IMAGE_GET_LOD"
 }
 
 pub(super) fn samplerless(name: &str) -> bool {
@@ -48,8 +51,16 @@ pub(super) struct Form {
 }
 
 pub(super) fn result_words(i: &Inst) -> u32 {
-    let n = if i.name().starts_with("IMAGE_GATHER4") { 4 } else { (i.raw[0] & 0xf00).count_ones() };
-    if i.raw[1] >> 31 != 0 { n.div_ceil(2) } else { n }
+    let n = if i.name().starts_with("IMAGE_GATHER4") {
+        4
+    } else {
+        (i.raw[0] & 0xf00).count_ones()
+    };
+    if i.raw[1] >> 31 != 0 {
+        n.div_ceil(2)
+    } else {
+        n
+    }
 }
 
 fn tuple(i: &Inst, count: usize) -> Res<Vec<u32>> {
@@ -96,8 +107,11 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     if fetch && z & 0x03e0_0000 != 0 {
         return Err(refuse("unexpected sampler field"));
     }
-    if w & 0x0203_e0c0 != 0 || (!fetch && w & 0x1000 != 0) || z & 0x3c00_0000 != 0 || w & 0xf00 == 0 {
-        return Err(refuse("normalized coordinates and clear modifiers required"));
+    if w & 0x0203_e0c0 != 0 || (!fetch && w & 0x1000 != 0) || z & 0x3c00_0000 != 0 || w & 0xf00 == 0
+    {
+        return Err(refuse(
+            "normalized coordinates and clear modifiers required",
+        ));
     }
     let dim = w >> 3 & 7;
     let (axes, coords): (usize, usize) = match dim {
@@ -111,7 +125,9 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
     let shadow = opcode & 8 != 0;
     let gather = opcode >= 64;
     if gather && (dim == 2 || (w & 0xf00).count_ones() != 1) {
-        return Err(refuse("gather requires a single component and a 2D or array view"));
+        return Err(refuse(
+            "gather requires a single component and a 2D or array view",
+        ));
     }
     if shadow && (dim != 1 || w & 0xf00 != 0x100) {
         return Err(refuse("comparison requires D32 2D red"));
@@ -138,7 +154,17 @@ pub(super) fn decode(i: &Inst) -> Res<Form> {
         _ => words,
     };
     let regs = tuple(i, words)?;
-    Ok(Form { regs, dim, lod, offset, shadow, gather, half, axes, coords })
+    Ok(Form {
+        regs,
+        dim,
+        lod,
+        offset,
+        shadow,
+        gather,
+        half,
+        axes,
+        coords,
+    })
 }
 
 pub(super) fn explicit(i: &Inst) -> Res<()> {
@@ -186,7 +212,12 @@ pub(super) fn view(i: &Inst) -> Res<View> {
         _ => "sample",
     };
     let clamp = form.gather || i.name().split('_').any(|part| part == "CL");
-    Ok(View { dim: form.dim, depth: form.shadow, clamp, access })
+    Ok(View {
+        dim: form.dim,
+        depth: form.shadow,
+        clamp,
+        access,
+    })
 }
 
 pub(super) fn bind(t: &mut Tx, sampled: u32) -> u32 {
@@ -200,7 +231,15 @@ pub(super) fn bind(t: &mut Tx, sampled: u32) -> u32 {
 impl Form {
     pub(super) fn types(&self, t: &mut Tx, float: u32) -> (u32, u32) {
         let view = if self.dim == 2 { 2 } else { 1 };
-        let image = t.m.t_image([float, view, u32::from(self.shadow), u32::from(self.dim == 5), 0, 1, 0]);
+        let image = t.m.t_image([
+            float,
+            view,
+            u32::from(self.shadow),
+            u32::from(self.dim == 5),
+            0,
+            1,
+            0,
+        ]);
         (image, t.m.t_sampled_image(image))
     }
 
@@ -210,11 +249,20 @@ impl Form {
         (image, t.m.emit(op::LOAD, sampled, &[var]))
     }
 
-    fn fetch(&self, t: &mut Tx, i: &Inst, previous: Option<&Inst>, image: u32, resource: u32) -> Res<()> {
+    fn fetch(
+        &self,
+        t: &mut Tx,
+        i: &Inst,
+        previous: Option<&Inst>,
+        image: u32,
+        resource: u32,
+    ) -> Res<()> {
         if self.lod == Lod::Level {
             let dst = self.regs.last().unwrap() << 17;
-            if !previous.is_some_and(|mov| mov.raw[0] == (0x7e00_0280 | dst)
-                || (mov.raw[0] == (0x7e00_02ff | dst) && mov.raw[1] == 0)) {
+            if !previous.is_some_and(|mov| {
+                mov.raw[0] == (0x7e00_0280 | dst)
+                    || (mov.raw[0] == (0x7e00_02ff | dst) && mov.raw[1] == 0)
+            }) {
                 return Err(stop(&format!("{} needs proved level zero", i.name())));
             }
         }
@@ -245,8 +293,11 @@ impl Form {
             let reg = self.regs[if self.half { k / 2 } else { k }];
             let mut coord = t.vreg(reg, lane);
             if self.half {
-                coord = if k % 2 == 0 { t.opk(op::BITWISE_AND, coord, 65535) }
-                    else { t.opk(op::SHIFT_RIGHT_LOGICAL, coord, 16) };
+                coord = if k % 2 == 0 {
+                    t.opk(op::BITWISE_AND, coord, 65535)
+                } else {
+                    t.opk(op::SHIFT_RIGHT_LOGICAL, coord, 16)
+                };
             }
             values.push(coord);
             let limit = t.m.emit(op::COMPOSITE_EXTRACT, t.u32t, &[size, k as u32]);
@@ -280,8 +331,10 @@ impl Form {
         } else if i.raw[1] >> 31 == 0 {
             t.write_sample(i, dst, lane, float, result);
         } else {
-            let values: Vec<_> = (0..4).filter(|c| i.raw[0] & (0x100 << c) != 0)
-                .map(|c| t.m.emit(op::COMPOSITE_EXTRACT, float, &[result, c])).collect();
+            let values: Vec<_> = (0..4)
+                .filter(|c| i.raw[0] & (0x100 << c) != 0)
+                .map(|c| t.m.emit(op::COMPOSITE_EXTRACT, float, &[result, c]))
+                .collect();
             for (k, pair) in values.as_chunks::<2>().0.iter().enumerate() {
                 let v = vector(t, float, pair);
                 let bits = t.ext(t.u32t, glsl::PACK_HALF_2X16, &[v]);
@@ -304,7 +357,12 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
     }
     let mut regs = form.regs.iter().copied();
     let offset = if form.offset {
-        Some(constant_offset(t, previous, regs.next().unwrap(), form.axes)?)
+        Some(constant_offset(
+            t,
+            previous,
+            regs.next().unwrap(),
+            form.axes,
+        )?)
     } else {
         None
     };
@@ -317,7 +375,10 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
     let mut operands = Vec::new();
     let mut flags = match form.lod {
         Lod::Implicit => 0,
-        Lod::Bias => { operands.push(bias.unwrap()); 1 },
+        Lod::Bias => {
+            operands.push(bias.unwrap());
+            1
+        }
         Lod::Grad => {
             let gradients: Vec<_> = (0..2 * form.axes).map(|_| scalar()).collect();
             for slope in gradients.chunks_exact(form.axes) {
@@ -384,7 +445,11 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
         (true, false) => op::IMAGE_SAMPLE_DREF_IMPLICIT_LOD,
         (true, true) => op::IMAGE_SAMPLE_DREF_EXPLICIT_LOD,
     };
-    let ty = if form.shadow { float } else { t.m.t_vec(float, 4) };
+    let ty = if form.shadow {
+        float
+    } else {
+        t.m.t_vec(float, 4)
+    };
     let result = t.m.emit(opcode, ty, &args);
     form.write(t, i, float, result, lane);
     Ok(())

@@ -31,11 +31,20 @@ fn evaluate(attr: u32, lv: bool) -> (u32, u32) {
     let lane = t.cu(0);
     t.set_sreg(126, one);
     t.set_sreg(127, lane);
-    for (reg, bits) in [(0, 0x3e800000), (1, 0x3f000000), (10, 0x46004000), (12, 0xdeadbeef)] {
+    for (reg, bits) in [
+        (0, 0x3e800000),
+        (1, 0x3f000000),
+        (10, 0x46004000),
+        (12, 0xdeadbeef),
+    ] {
         let value = t.cu(bits);
         t.set_vreg(reg, lane, value);
     }
-    let (p1, extra) = if lv { (0xd743000d, 266 << 18) } else { (0xd742000d, 0) };
+    let (p1, extra) = if lv {
+        (0xd743000d, 266 << 18)
+    } else {
+        (0xd742000d, 0)
+    };
     for half in [0, 1] {
         let parameter = attr | 0xc0 | half << 8;
         let first = [p1, extra | 0x20000 | parameter];
@@ -65,7 +74,8 @@ fn evaluate(attr: u32, lv: bool) -> (u32, u32) {
             (io_key(1, 1, false), 0x50000),
             (io_key(3, 0, false), 0x80000),
             (io_key(3, 1, false), 0x80004),
-        ].into(),
+        ]
+        .into(),
         images: Default::default(),
         log_stores: false,
         local_id: [0; 3],
@@ -75,18 +85,30 @@ fn evaluate(attr: u32, lv: bool) -> (u32, u32) {
         fold_identity: false,
     };
     let mut vertices = vec![0u8; 48];
-    for (v, bits) in [0x44003c00u32, 0x48004200, 0x4a004500].into_iter().enumerate() {
+    for (v, bits) in [0x44003c00u32, 0x48004200, 0x4a004500]
+        .into_iter()
+        .enumerate()
+    {
         vertices[16 * v + 12..16 * v + 16].copy_from_slice(&bits.to_le_bytes());
     }
     let mut flat = vec![0; 16];
     flat[..4].copy_from_slice(&0x7fa12345u32.to_le_bytes());
-    let mem = Memory { regions: vec![
-        (0x10000, vec![0; 256]), (0x20000, vec![0; 4]), (0x30000, vec![0; 4]),
-        (0x40000, vertices), (0x50000, flat), (0x80000, vec![0x55; 8]),
-    ] };
+    let mem = Memory {
+        regions: vec![
+            (0x10000, vec![0; 256]),
+            (0x20000, vec![0; 4]),
+            (0x30000, vec![0; 4]),
+            (0x40000, vertices),
+            (0x50000, flat),
+            (0x80000, vec![0x55; 8]),
+        ],
+    };
     let mut runner = Run::new(&module, &env, mem);
     runner.main();
-    (runner.mem.read(0x80000, 4) as u32, runner.mem.read(0x80004, 4) as u32)
+    (
+        runner.mem.read(0x80000, 4) as u32,
+        runner.mem.read(0x80004, 4) as u32,
+    )
 }
 
 #[test]

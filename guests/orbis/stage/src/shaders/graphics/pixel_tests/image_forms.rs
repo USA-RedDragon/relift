@@ -15,7 +15,8 @@ fn sampled_loop_keeps_one_frozen_binding() {
         &CENTER[12..15],
         &[0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff9],
         &CENTER[15..],
-    ].concat();
+    ]
+    .concat();
     let catalog = launch(&words).expect("sampled loop with proved progress");
     let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
     assert_eq!(catalog.pixel_snapshots[key].samples, [[0, 8]]);
@@ -43,7 +44,8 @@ fn sampled_loop_reuses_only_unconditional_invariant_loads() {
         &CENTER[12..15],
         &[0x0604_04f2, 0x8086_8106, 0xbf07_8206, 0xbf85_fff4],
         &CENTER[15..],
-    ].concat();
+    ]
+    .concat();
     let catalog = launch(&words).expect("unconditional invariant loop descriptors");
     let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
     let snapshot = &catalog.pixel_snapshots[key];
@@ -73,7 +75,10 @@ fn structured_image_level_zero() {
         let (key, (_, spv)) = catalog.entries.first_key_value().unwrap();
         let plan = &catalog.pixel_snapshots[key];
         assert_eq!(plan.samples, [[0, 8]]);
-        assert_eq!(key.requirements, (3 << 30) | (1 << 19) | 8192 | 1024 | 256 | 16 | 2);
+        assert_eq!(
+            key.requirements,
+            (3 << 30) | (1 << 19) | 8192 | 1024 | 256 | 16 | 2
+        );
         let mut body = &spv[5..];
         let mut levels = Vec::new();
         let mut zeros = Vec::new();

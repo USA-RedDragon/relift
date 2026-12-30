@@ -77,18 +77,30 @@ fn decode(i: &Inst, width: MaskWidth) -> Res<Shuffle> {
         }
         _ => return Err(stop("DPP encoding")),
     };
-    if i.name().contains("MOVREL") || i.op().operands.iter().any(|o| o.output && o.field != Some("VDST")) {
+    if i.name().contains("MOVREL")
+        || i.op()
+            .operands
+            .iter()
+            .any(|o| o.output && o.field != Some("VDST"))
+    {
         return Err(stop("DPP relative or additional destination"));
     }
     for (field, modifier) in ["VSRC0", "VSRC1"].into_iter().zip(modifiers) {
-        if modifier != 0 && !i.op().operands.iter().any(|o| {
-            o.field == Some(field) && (o.format == "NUM_F32" || i.name() == "V_CNDMASK_B32")
-        }) {
+        if modifier != 0
+            && !i.op().operands.iter().any(|o| {
+                o.field == Some(field) && (o.format == "NUM_F32" || i.name() == "V_CNDMASK_B32")
+            })
+        {
             return Err(stop("DPP16 modifier requires FP32 source"));
         }
     }
     let plain = ordinary(i, bits & 255, i.field("VSRC1"))?;
-    Ok(Shuffle { plain, control, modifiers, disabled })
+    Ok(Shuffle {
+        plain,
+        control,
+        modifiers,
+        disabled,
+    })
 }
 
 /// Check the same ordinary instruction and its implicit reads (including
@@ -97,7 +109,11 @@ pub(super) fn effect(i: &Inst, width: MaskWidth) -> Res<Effect> {
     let shuffle = decode(i, width)?;
     let p = &shuffle.plain;
     let dst = p.raw[0] >> 17 & 255;
-    let vector = |words| Effect { words, mask: None, output: Output::Vector(dst) };
+    let vector = |words| Effect {
+        words,
+        mask: None,
+        output: Output::Vector(dst),
+    };
     if shuffle.disabled {
         if p.name() == "V_CVT_PKRTZ_F16_F32" {
             return Err(stop("DPP masked pack provenance"));

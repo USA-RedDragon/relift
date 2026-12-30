@@ -26,10 +26,9 @@ pub(super) fn decode(i: &Inst) -> Option<Data> {
             writes = 3 << dst;
             vec![a]
         }
-        "S_BITCMP0_B32" | "S_BITCMP1_B32" | "S_CMP_EQ_I32" | "S_CMP_LG_I32"
-        | "S_CMP_GT_I32" | "S_CMP_GE_I32" | "S_CMP_LT_I32" | "S_CMP_LE_I32"
-        | "S_CMP_EQ_U32" | "S_CMP_LG_U32" | "S_CMP_GT_U32" | "S_CMP_GE_U32"
-        | "S_CMP_LT_U32" | "S_CMP_LE_U32" => {
+        "S_BITCMP0_B32" | "S_BITCMP1_B32" | "S_CMP_EQ_I32" | "S_CMP_LG_I32" | "S_CMP_GT_I32"
+        | "S_CMP_GE_I32" | "S_CMP_LT_I32" | "S_CMP_LE_I32" | "S_CMP_EQ_U32" | "S_CMP_LG_U32"
+        | "S_CMP_GT_U32" | "S_CMP_GE_U32" | "S_CMP_LT_U32" | "S_CMP_LE_U32" => {
             writes = 0;
             sets_scc = true;
             vec![a, b]
@@ -50,5 +49,10 @@ pub(super) fn decode(i: &Inst) -> Option<Data> {
         }
         _ => return uniform::decode(i),
     };
-    Some(Data { reads, writes, needs_scc, sets_scc })
+    Some(Data {
+        reads,
+        writes,
+        needs_scc,
+        sets_scc,
+    })
 }

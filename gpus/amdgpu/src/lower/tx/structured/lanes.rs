@@ -66,15 +66,40 @@ impl Registers {
                 "VSRC" | "VSRC0" | "VSRC1" | "VSRC2" | "VSRC3" => 256 + r,
                 _ => match operand.kind {
                     Kind::Vgpr => 256 + r,
-                    Kind::VgprOrLds | Kind::SrcVgpr | Kind::Src | Kind::SrcNolds
-                    | Kind::SrcSimple | Kind::Sdst | Kind::SdstExec | Kind::SdstM0
-                    | Kind::Sreg | Kind::SregM0Inl | Kind::SregNonull | Kind::Ssrc
-                    | Kind::SsrcLanesel | Kind::SsrcNolds | Kind::SsrcSpecialScc
-                    | Kind::SmemOffset | Kind::Vcc => r,
-                    Kind::Attr | Kind::Clause | Kind::Dsmem | Kind::Exec | Kind::FlatScratch
-                    | Kind::Gpumem | Kind::Hwreg | Kind::Label | Kind::Param | Kind::Pc
-                    | Kind::Sendmsg | Kind::Simm16 | Kind::Simm32 | Kind::Tgt | Kind::Version
-                    | Kind::Waitcnt | Kind::WaitcntDepctr => continue,
+                    Kind::VgprOrLds
+                    | Kind::SrcVgpr
+                    | Kind::Src
+                    | Kind::SrcNolds
+                    | Kind::SrcSimple
+                    | Kind::Sdst
+                    | Kind::SdstExec
+                    | Kind::SdstM0
+                    | Kind::Sreg
+                    | Kind::SregM0Inl
+                    | Kind::SregNonull
+                    | Kind::Ssrc
+                    | Kind::SsrcLanesel
+                    | Kind::SsrcNolds
+                    | Kind::SsrcSpecialScc
+                    | Kind::SmemOffset
+                    | Kind::Vcc => r,
+                    Kind::Attr
+                    | Kind::Clause
+                    | Kind::Dsmem
+                    | Kind::Exec
+                    | Kind::FlatScratch
+                    | Kind::Gpumem
+                    | Kind::Hwreg
+                    | Kind::Label
+                    | Kind::Param
+                    | Kind::Pc
+                    | Kind::Sendmsg
+                    | Kind::Simm16
+                    | Kind::Simm32
+                    | Kind::Tgt
+                    | Kind::Version
+                    | Kind::Waitcnt
+                    | Kind::WaitcntDepctr => continue,
                 },
             };
             if code < 106 && words > 1 {
@@ -88,7 +113,9 @@ impl Registers {
     }
 
     fn allocate(&mut self) -> Check<u32> {
-        let r = (0..=105).rev().find(|&r| self.scalar & (1 << r) == 0)
+        let r = (0..=105)
+            .rev()
+            .find(|&r| self.scalar & (1 << r) == 0)
             .ok_or("lane spill no free scalar")?;
         self.mark(r);
         Ok(r)
@@ -111,7 +138,8 @@ fn access(i: &Inst, width: MaskWidth) -> Check<Option<Access>> {
     };
     let [w, z, ..] = i.raw;
     if !matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
-        || w & 0xff00 != 0 || z >> 18 != 0
+        || w & 0xff00 != 0
+        || z >> 18 != 0
     {
         return Err("lane spill encoding");
     }
@@ -134,20 +162,31 @@ fn access(i: &Inst, width: MaskWidth) -> Check<Option<Access>> {
         }
         (src - 256, dst)
     };
-    Ok(Some(Access { vector, lane, write, scalar }))
+    Ok(Some(Access {
+        vector,
+        lane,
+        write,
+        scalar,
+    }))
 }
 
 /// Project private lane slots into fresh scalar registers, retaining word offsets.
 /// Run snapshot, coverage and operand proofs on the result, not the original.
 pub fn project_pixel_lanes(program: &[Inst], users: u32, wide: bool) -> Check<Option<Vec<Inst>>> {
-    if !program.iter().any(|i| matches!(i.name(), "V_WRITELANE_B32" | "V_READLANE_B32")) {
+    if !program
+        .iter()
+        .any(|i| matches!(i.name(), "V_WRITELANE_B32" | "V_READLANE_B32"))
+    {
         return Ok(None);
     }
     if users > 32 {
         return Err("lane spill user count");
     }
     let width = MaskWidth::from_wide(wide);
-    let mut registers = Registers { scalar: (2 << users) - 1, vector: [false; 256] };
+    let mut registers = Registers {
+        scalar: (2 << users) - 1,
+        vector: [false; 256],
+    };
     registers.vector[..4].fill(true);
     let mut accesses = Vec::with_capacity(program.len());
     let mut keys = BTreeMap::new();
@@ -182,7 +221,9 @@ pub fn project_pixel_lanes(program: &[Inst], users: u32, wide: bool) -> Check<Op
             slot.0 = registers.allocate()?;
         }
     }
-    let nop = Isa::Ps5.decode(&[0xbf80_0000]).map_err(|_| "lane spill NOP")?;
+    let nop = Isa::Ps5
+        .decode(&[0xbf80_0000])
+        .map_err(|_| "lane spill NOP")?;
     let mut out = Vec::with_capacity(program.len());
     for (i, access) in program.iter().zip(accesses) {
         let Some((index, a)) = access else {
@@ -202,7 +243,8 @@ pub fn project_pixel_lanes(program: &[Inst], users: u32, wide: bool) -> Check<Op
         } else {
             (a.scalar, slot, bits)
         };
-        let mov = Isa::Ps5.decode(&[0xbe80_0300 | dst << 16 | src, literal])
+        let mov = Isa::Ps5
+            .decode(&[0xbe80_0300 | dst << 16 | src, literal])
             .map_err(|_| "lane spill move")?;
         out.push(mov);
         out.extend(std::iter::repeat_n(nop, i.words() - mov.words()));
@@ -212,7 +254,11 @@ pub fn project_pixel_lanes(program: &[Inst], users: u32, wide: bool) -> Check<Op
 
 /// Propagate the slots that can reach a site without a write. EXEC never
 /// gates a lane access. An iteration cannot initialize its own first entry.
-fn prove_definitions(program: &[Inst], accesses: &[Option<(usize, Access)>], count: usize) -> Check<()> {
+fn prove_definitions(
+    program: &[Inst],
+    accesses: &[Option<(usize, Access)>],
+    count: usize,
+) -> Check<()> {
     let layout = Layout::new(program).ok_or("lane spill layout")?;
     let mut edges = Vec::with_capacity(program.len());
     for (k, i) in program.iter().enumerate() {
@@ -222,7 +268,12 @@ fn prove_definitions(program: &[Inst], accesses: &[Option<(usize, Access)>], cou
         }
         let branch = flags & flag::BRANCH != 0;
         let taken = if branch {
-            Some(layout.target(k).filter(|&j| j < program.len()).ok_or("lane spill unresolved edge")?)
+            Some(
+                layout
+                    .target(k)
+                    .filter(|&j| j < program.len())
+                    .ok_or("lane spill unresolved edge")?,
+            )
         } else {
             None
         };
@@ -235,7 +286,9 @@ fn prove_definitions(program: &[Inst], accesses: &[Option<(usize, Access)>], cou
         let mut queue = VecDeque::from([0]);
         while let Some(k) = queue.pop_front() {
             let mut out = missing[k];
-            if let Some((slot, a)) = accesses[k] && (base..base + 128).contains(&slot) {
+            if let Some((slot, a)) = accesses[k]
+                && (base..base + 128).contains(&slot)
+            {
                 let bit = 1 << (slot - base);
                 if a.write {
                     out &= !bit;

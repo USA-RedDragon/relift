@@ -49,10 +49,20 @@ impl<'g> Coverage<'g> {
         let data = super::pixel_mask_flow(&p, wave == WaveSize::Wave64);
         let null = discard::null_tail(&p);
         let cyclic = graph.shape == crate::cfg::Shape::ReducibleLoop;
-        if !cyclic && wave == WaveSize::Wave32 && graph.nodes.iter().any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_))) {
+        if !cyclic
+            && wave == WaveSize::Wave32
+            && graph
+                .nodes
+                .iter()
+                .any(|n| matches!(n.flow, Flow::Branch { .. } | Flow::Jump(_)))
+        {
             return Err(stop("Wave32 forward branch"));
         }
-        let retirement = if cyclic { super::loop_regions::retirement(graph, wave)? } else { None };
+        let retirement = if cyclic {
+            super::loop_regions::retirement(graph, wave)?
+        } else {
+            None
+        };
         let control = if cyclic {
             super::loop_regions::invariant_reads(graph, &p, wave)?;
             super::loop_regions::uniform(graph, retirement)?
@@ -62,13 +72,20 @@ impl<'g> Coverage<'g> {
         if wave == WaveSize::Wave32 && control.masked.contains(&true) {
             return Err(stop("Wave32 temporary B64 mask"));
         }
-        let end = null.unwrap_or(p.len()).checked_sub(1).ok_or_else(|| stop("missing survivor end"))?;
-        let first = p[..end].iter().position(|i| i.name() == "EXP").ok_or_else(|| stop("missing survivor export"))?;
+        let end = null
+            .unwrap_or(p.len())
+            .checked_sub(1)
+            .ok_or_else(|| stop("missing survivor end"))?;
+        let first = p[..end]
+            .iter()
+            .position(|i| i.name() == "EXP")
+            .ok_or_else(|| stop("missing survivor export"))?;
         if p[end].name() != "S_ENDPGM" || graph.nodes[end].flow != Flow::End {
             return Err(stop("survivor end"));
         }
         for (k, i) in p[first..end].iter().enumerate() {
-            if i.name() != "EXP" || !matches!(i.field("TGT"), Some(0..=8))
+            if i.name() != "EXP"
+                || !matches!(i.field("TGT"), Some(0..=8))
                 || i.field("EN").is_none_or(|en| en == 0)
                 || i.field("DONE") != Some(u32::from(first + k + 1 == end))
                 || i.field("VM") != Some(u32::from(k == 0))
@@ -89,7 +106,11 @@ impl<'g> Coverage<'g> {
             let dst = i.field("SDST");
             let whole = expanded.is_some() && restored.is_none();
             if super::dpp::present(i) {
-                if !whole || terminal || control.masked[k] || super::loop_regions::includes(retirement, k) {
+                if !whole
+                    || terminal
+                    || control.masked[k]
+                    || super::loop_regions::includes(retirement, k)
+                {
                     return Err(stop("DPP requires full WQM"));
                 }
                 super::dpp::effect(i, width)?;
@@ -102,7 +123,9 @@ impl<'g> Coverage<'g> {
                 continue;
             }
             if control.masked[k] {
-                if !whole || terminal || reduction.is_some()
+                if !whole
+                    || terminal
+                    || reduction.is_some()
                     || matches!(name, "S_MOV_B64" | "S_AND_SAVEEXEC_B64") && dst == saved
                 {
                     return Err(stop("image temporary mask outside WQM or saved alias"));
@@ -112,27 +135,51 @@ impl<'g> Coverage<'g> {
             match graph.nodes[k].flow {
                 Flow::Next(n) if n == k + 1 => (),
                 Flow::Branch { taken, fallthrough }
-                    if name == "S_CBRANCH_SCC0" && Some(taken) == null
-                        && fallthrough == k + 1 && reduction == k.checked_sub(1) && k != 0 =>
+                    if name == "S_CBRANCH_SCC0"
+                        && Some(taken) == null
+                        && fallthrough == k + 1
+                        && reduction == k.checked_sub(1)
+                        && k != 0 =>
                 {
                     terminal = true;
                     continue;
                 }
-                Flow::Branch { .. } | Flow::Jump(_) if whole && !terminal && reduction.is_none()
-                    && matches!(name, "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1") => continue,
+                Flow::Branch { .. } | Flow::Jump(_)
+                    if whole
+                        && !terminal
+                        && reduction.is_none()
+                        && matches!(name, "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1") =>
+                {
+                    continue;
+                }
                 _ => return Err(stop("coverage needs uniform straight-line control")),
             }
             match name {
-                n if (n == width.mov || n == width.saveexec) && src == Some(EXEC_LO)
-                    && saved.is_none() && dst.is_some_and(|r| width.valid(r)) => {
+                n if (n == width.mov || n == width.saveexec)
+                    && src == Some(EXEC_LO)
+                    && saved.is_none()
+                    && dst.is_some_and(|r| width.valid(r)) =>
+                {
                     saved = dst;
                     save = Some(k);
                 }
-                n if n == width.wqm && dst == Some(EXEC_LO) && saved.is_some()
-                    && expanded.is_none() && (src == Some(EXEC_LO) || src == saved) => expanded = Some(k + 1),
-                n if n == width.mov && dst == Some(EXEC_LO) && src == saved && whole => restored = Some(k),
+                n if n == width.wqm
+                    && dst == Some(EXEC_LO)
+                    && saved.is_some()
+                    && expanded.is_none()
+                    && (src == Some(EXEC_LO) || src == saved) =>
+                {
+                    expanded = Some(k + 1)
+                }
+                n if n == width.mov && dst == Some(EXEC_LO) && src == saved && whole => {
+                    restored = Some(k)
+                }
                 n if n == width.andn2 && whole && dst == saved && src == saved => {
-                    if control.guarded[k] || !i.field("SSRC1").is_some_and(|r| width.valid(r) && Some(r) != saved) {
+                    if control.guarded[k]
+                        || !i
+                            .field("SSRC1")
+                            .is_some_and(|r| width.valid(r) && Some(r) != saved)
+                    {
                         return Err(stop("coverage conditional or aliased reduction"));
                     }
                     reductions[k] = true;
@@ -140,15 +187,20 @@ impl<'g> Coverage<'g> {
                 }
                 "S_CMP_EQ_U32" | "S_CMP_LG_U32" if whole && !terminal => (),
                 _ if let Some(step) = data[k] => {
-                    if !whole || terminal || reduction.is_some()
+                    if !whole
+                        || terminal
+                        || reduction.is_some()
                         || saved.is_some_and(|r| step.writes() & (width.bits << r) != 0)
                     {
                         return Err(stop("mask data outside full WQM or saved alias"));
                     }
                 }
                 "S_QUADMASK_B32" | "S_QUADMASK_B64" => {
-                    if !whole || control.guarded[k] || (name == "S_QUADMASK_B64") != (width.bits == 3)
-                        || !dst.is_some_and(|r| width.valid(r)) || dst == saved
+                    if !whole
+                        || control.guarded[k]
+                        || (name == "S_QUADMASK_B64") != (width.bits == 3)
+                        || !dst.is_some_and(|r| width.valid(r))
+                        || dst == saved
                         || !(src == saved || src == Some(EXEC_LO))
                     {
                         return Err(stop("packed quad mask requires wave observation"));
@@ -156,7 +208,8 @@ impl<'g> Coverage<'g> {
                 }
                 n if n.starts_with("V_CMPX_") || n == width.saveexec => {
                     if n == width.saveexec {
-                        if src != Some(VCC_LO) || !dst.is_some_and(|r| width.valid(r) && r < VCC_LO)
+                        if src != Some(VCC_LO)
+                            || !dst.is_some_and(|r| width.valid(r) && r < VCC_LO)
                             || dst == saved
                         {
                             return Err(stop("image SAVEEXEC source or temporary"));
@@ -164,24 +217,33 @@ impl<'g> Coverage<'g> {
                         restrict = Some(k);
                     }
                     let tail = p.get(k + 1..k + 3);
-                    if !whole || reduction.is_some() || !matches!(tail, Some([mov, restore])
+                    if !whole
+                        || reduction.is_some()
+                        || !matches!(tail, Some([mov, restore])
                         if mov.name() == "V_MOV_B32" && mov.encoding().name == "ENC_VOP1"
                             && restore.name() == width.mov && restore.field("SDST") == Some(EXEC_LO)
                             && restore.field("SSRC0") == saved)
                     {
-                        return Err(stop(&format!("image {n} needs masked move then exact restore")));
+                        return Err(stop(&format!(
+                            "image {n} needs masked move then exact restore"
+                        )));
                     }
                     restore_exec = Some(k + 2);
                 }
                 n if whole && !terminal && super::image_forms::sampled(n) => (),
                 "S_NOP" | "S_INST_PREFETCH" | "S_WAITCNT" => (),
-                _ if name.starts_with("V_") && !name.starts_with("V_CMPX")
+                _ if name.starts_with("V_")
+                    && !name.starts_with("V_CMPX")
                     && !name.contains("LANE")
                     || !terminal && i.encoding().name == "ENC_SMEM" && name.contains("LOAD")
-                    || name == "S_MOV_B32" || super::scalar::decode(i).is_some() =>
+                    || name == "S_MOV_B32"
+                    || super::scalar::decode(i).is_some() =>
                 {
-                    let written = super::scalar::decode(i).map_or_else(|| scalar_writes(i, wave), |alu| alu.writes);
-                    if written & (width.bits << EXEC_LO) != 0 || saved.is_some_and(|r| written & (width.bits << r) != 0) {
+                    let written = super::scalar::decode(i)
+                        .map_or_else(|| scalar_writes(i, wave), |alu| alu.writes);
+                    if written & (width.bits << EXEC_LO) != 0
+                        || saved.is_some_and(|r| written & (width.bits << r) != 0)
+                    {
                         return Err(stop("coverage EXEC or saved pair clobbered"));
                     }
                 }
@@ -270,16 +332,27 @@ impl<'g> Coverage<'g> {
 
     pub(super) fn ready(&self, site: usize, inputs: &[Ready<'g>]) -> Res<Ready<'g>> {
         if !self.helpers.contains(&site)
-            || inputs.iter().any(|r| !std::ptr::eq(self.graph, r.graph) || r.writer.is_some_and(|w| w >= site))
+            || inputs
+                .iter()
+                .any(|r| !std::ptr::eq(self.graph, r.graph) || r.writer.is_some_and(|w| w >= site))
         {
             return Err(stop("coverage helper cohort or writer order"));
         }
-        let helpers = self.cohorts.as_ref().is_none_or(|c| c.whole[site]) && inputs.iter().all(|r| r.helpers);
-        Ok(Ready { graph: self.graph, writer: Some(site), helpers })
+        let helpers =
+            self.cohorts.as_ref().is_none_or(|c| c.whole[site]) && inputs.iter().all(|r| r.helpers);
+        Ok(Ready {
+            graph: self.graph,
+            writer: Some(site),
+            helpers,
+        })
     }
 
     pub(super) fn position(&self) -> Ready<'g> {
-        Ready { graph: self.graph, writer: None, helpers: true }
+        Ready {
+            graph: self.graph,
+            writer: None,
+            helpers: true,
+        }
     }
 
     /// The caller supplies every current vector input, after wait and component checks.

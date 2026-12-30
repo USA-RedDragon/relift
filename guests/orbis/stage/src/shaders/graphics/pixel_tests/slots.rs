@@ -98,7 +98,9 @@ fn structured_material_words() {
         let c = result.expect("structured scalar-only capacity");
         let mut text = String::new();
         c.emit_indirect(&mut text).unwrap();
-        assert!(text.contains(&format!(".version = 8, .shadow_words = {size}, .load_count = 0")));
+        assert!(text.contains(&format!(
+            ".version = 8, .shadow_words = {size}, .load_count = 0"
+        )));
         assert!(!text.contains(".extended_samples"));
     }
 }
@@ -119,7 +121,10 @@ fn structured_repeated_definitions() {
         let (key, (_, spv)) = c.entries.first_key_value().unwrap();
         let plan = &c.pixel_snapshots[key];
         assert_eq!(plan.samples.len(), slots);
-        assert_eq!(plan.samples[slots - 1], [16 * (loads - 1), 16 * (loads - 1) + 8]);
+        assert_eq!(
+            plan.samples[slots - 1],
+            [16 * (loads - 1), 16 * (loads - 1) + 8]
+        );
         let mut bindings: Vec<_> = spv
             .windows(4)
             .filter(|w| w[0] == 0x40047 && w[2] == 33 && w[3] >= 3)

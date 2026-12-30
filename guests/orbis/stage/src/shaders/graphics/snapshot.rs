@@ -58,7 +58,12 @@ mod draw_path;
 mod sampler;
 
 impl Plan {
-    pub(super) fn check_sampled_launch(&self, inputs: u32, declared: u32, wide: bool) -> Result<(), &'static str> {
+    pub(super) fn check_sampled_launch(
+        &self,
+        inputs: u32,
+        declared: u32,
+        wide: bool,
+    ) -> Result<(), &'static str> {
         let extended = self.dimensions.iter().any(|&d| d != 1)
             || self.depth_slots.contains(&true)
             || self.lod_slots.contains(&true)
@@ -98,9 +103,11 @@ impl Plan {
     }
 
     pub(super) fn check_loop_bindings(&self) -> Result<(), &'static str> {
-        if self.extended() && (self.dimensions.iter().any(|&dim| dim != 1)
-            || self.samples.iter().any(|pair| pair[1] == u32::MAX)
-            || self.lod_slots.contains(&true) || self.depth_slots.contains(&true))
+        if self.extended()
+            && (self.dimensions.iter().any(|&dim| dim != 1)
+                || self.samples.iter().any(|pair| pair[1] == u32::MAX)
+                || self.lod_slots.contains(&true)
+                || self.depth_slots.contains(&true))
         {
             return Err("image loop extended binding requires normalized 2D samples");
         }
@@ -155,7 +162,11 @@ impl Plan {
             } else {
                 ""
             };
-            let clamp = if self.clamp_slots[slot] { ", .lod_clamp = true" } else { "" };
+            let clamp = if self.clamp_slots[slot] {
+                ", .lod_clamp = true"
+            } else {
+                ""
+            };
             let path = match self.sample_paths.get(slot) {
                 Some(&id) if id != 0 => format!(", .path_id = {id}"),
                 _ => String::new(),
@@ -282,7 +293,9 @@ impl State {
 
     fn read(&self, reg: u32) -> Result<Source, String> {
         match self.0.get(reg as usize) {
-            Some(v) if self.1 && v.lane_mask => Err("pixel snapshot wave or packed quad mask used as data".into()),
+            Some(v) if self.1 && v.lane_mask => {
+                Err("pixel snapshot wave or packed quad mask used as data".into())
+            }
             Some(v) if !v.lane_mask && v.id != 0 && !v.pending => Ok(*v),
             _ => Err("pixel snapshot unavailable scalar".into()),
         }
@@ -330,7 +343,15 @@ pub(super) fn prove_join(
 
 pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
     if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
-        return prove_impl(&program[..g.exit], users, Some(wide), Some(&g), false, None, None);
+        return prove_impl(
+            &program[..g.exit],
+            users,
+            Some(wide),
+            Some(&g),
+            false,
+            None,
+            None,
+        );
     }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
@@ -361,13 +382,44 @@ enum ImagePass {
 }
 
 pub(super) fn prove_samplers(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None, Some((wide, ImagePass::Sampler)))
+    prove_impl(
+        program,
+        users,
+        None,
+        None,
+        false,
+        None,
+        Some((wide, ImagePass::Sampler)),
+    )
 }
 
 pub(super) fn prove_images(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
-    prove_impl(program, users, None, None, false, None, Some((wide, ImagePass::Original))).or_else(|old| {
-        prove_impl(program, users, None, None, false, None, Some((wide, ImagePass::Scalar)))
-            .map_err(|new| if old == new { old } else { format!("{old}; scalar: {new}") })
+    prove_impl(
+        program,
+        users,
+        None,
+        None,
+        false,
+        None,
+        Some((wide, ImagePass::Original)),
+    )
+    .or_else(|old| {
+        prove_impl(
+            program,
+            users,
+            None,
+            None,
+            false,
+            None,
+            Some((wide, ImagePass::Scalar)),
+        )
+        .map_err(|new| {
+            if old == new {
+                old
+            } else {
+                format!("{old}; scalar: {new}")
+            }
+        })
     })
 }
 
@@ -384,7 +436,8 @@ fn prove_impl(
     let computed = image.is_some_and(|(_, pass)| pass == ImagePass::Sampler);
     let image_wave64 = image.map(|(wide, _)| wide);
     let images = image_wave64.is_some();
-    let mask_flow = image_wave64.map(|wide| relift_gpu_amdgpu::lower::pixel_mask_flow(program, wide));
+    let mask_flow =
+        image_wave64.map(|wide| relift_gpu_amdgpu::lower::pixel_mask_flow(program, wide));
     let narrow = image_wave64 == Some(false);
     let mask_words = if narrow { 1 } else { 2 };
     let discard = discard_wave64.is_some();
@@ -532,15 +585,23 @@ fn prove_impl(
                 condition = None;
             }
             "S_BRANCH" if images => {
-                let (end, other, _) = bypasses.last_mut().ok_or("image alternative without guard")?;
+                let (end, other, _) = bypasses
+                    .last_mut()
+                    .ok_or("image alternative without guard")?;
                 if *end != k + 1 || state.0.iter().any(|s| s.pending) {
                     return Err("image alternative entry or pending read".into());
                 }
-                *end = layout.target(k).filter(|&j| j > k + 1 && j < program.len())
+                *end = layout
+                    .target(k)
+                    .filter(|&j| j > k + 1 && j < program.len())
                     .ok_or("image alternative join")?;
                 std::mem::swap(other, &mut state.0);
                 plan.scalar.forget_exec();
-                let active = if bypasses.len() == 1 { &mut guard } else { &mut inner };
+                let active = if bypasses.len() == 1 {
+                    &mut guard
+                } else {
+                    &mut inner
+                };
                 active.equal = !active.equal;
                 let current = path.last_mut().ok_or("image alternative path")?;
                 current.equal = !current.equal;
@@ -572,7 +633,8 @@ fn prove_impl(
             }
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" | "S_CBRANCH_VCCNZ"
             | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ"
-                if extended || region.is_some() && !name.contains("EXEC")
+                if extended
+                    || region.is_some() && !name.contains("EXEC")
                     || matches!(name, "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
                         && (images || guard.source == 0 && bypasses.is_empty()) =>
             {
@@ -639,7 +701,9 @@ fn prove_impl(
             }
             "S_MOV_B32" if dst == 124 => (),
             "S_MOVK_I32" => state.write(dst, 1)?[0] = Source::default(),
-            "S_XOR_B64" if images && !narrow && dst == 126 && (a == 126 || b == 126) => condition = None,
+            "S_XOR_B64" if images && !narrow && dst == 126 && (a == 126 || b == 126) => {
+                condition = None
+            }
             "S_MOV_B64" | "S_WQM_B64" if !narrow && dst == 126 => condition = None,
             "S_MOV_B32" | "S_WQM_B32" if (discard || narrow) && dst == 126 => condition = None,
             "S_AND_SAVEEXEC_B32" | "S_AND_SAVEEXEC_B64" if images => {
@@ -663,8 +727,11 @@ fn prove_impl(
                 condition = None;
             }
             "S_ANDN2_B32" | "S_ANDN2_B64" | "S_AND_B32" | "S_AND_B64" | "S_OR_B32" | "S_OR_B64"
-                if images && ([a, b, dst].contains(&126)
-                    || [a, b].iter().any(|&r| state.0.get(r as usize).is_some_and(|s| s.lane_mask))) =>
+                if images
+                    && ([a, b, dst].contains(&126)
+                        || [a, b]
+                            .iter()
+                            .any(|&r| state.0.get(r as usize).is_some_and(|s| s.lane_mask))) =>
             {
                 if narrow != name.ends_with("_B32") || !narrow && !dst.is_multiple_of(2) {
                     return Err("pixel snapshot live mask width".into());
@@ -892,7 +959,10 @@ fn prove_impl(
                     | "IMAGE_SAMPLE_D"
                     | "IMAGE_SAMPLE_C_LZ"
                     | "IMAGE_GET_LOD"
-            ) || images && (n.starts_with("IMAGE_SAMPLE") || n.starts_with("IMAGE_GATHER4") || matches!(n, "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO"))
+            ) || images
+                && (n.starts_with("IMAGE_SAMPLE")
+                    || n.starts_with("IMAGE_GATHER4")
+                    || matches!(n, "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO"))
                 || level_zero && n == "IMAGE_SAMPLE_LZ"
                 || discard
                     && matches!(n, "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_L" | "IMAGE_SAMPLE_B") =>
@@ -941,12 +1011,19 @@ fn prove_impl(
                     return Err("pixel discard snapshot image limit".into());
                 }
                 if images && guard.source != 0 {
-                    if image <= 32 || word3.is_some() || i.field("DIM") != Some(1) || path.is_empty() {
+                    if image <= 32
+                        || word3.is_some()
+                        || i.field("DIM") != Some(1)
+                        || path.is_empty()
+                    {
                         return Err("pixel snapshot unproved image arm".into());
                     }
-                    if plan.samples.iter().zip(&plan.sample_paths).any(|(&pair, &id)| {
-                        id == 0 && pair == [image - 33, sampler]
-                    }) {
+                    if plan
+                        .samples
+                        .iter()
+                        .zip(&plan.sample_paths)
+                        .any(|(&pair, &id)| id == 0 && pair == [image - 33, sampler])
+                    {
                         continue;
                     }
                 }
@@ -980,11 +1057,16 @@ fn prove_impl(
                 {
                     return Err("pixel snapshot sample control".into());
                 }
-                plan.lod_slots.push((discard || images) && name == "IMAGE_GET_LOD");
+                plan.lod_slots
+                    .push((discard || images) && name == "IMAGE_GET_LOD");
                 if images && word3.is_some() {
                     return Err("pixel snapshot image requires frozen sampler".into());
                 }
-                plan.clamp_slots.push(images && (name.starts_with("IMAGE_GATHER4") || name.split('_').any(|part| part == "CL")));
+                plan.clamp_slots.push(
+                    images
+                        && (name.starts_with("IMAGE_GATHER4")
+                            || name.split('_').any(|part| part == "CL")),
+                );
                 let depth = discard && name == "IMAGE_SAMPLE_C_LZ"
                     || images && name.split('_').any(|part| part == "C");
                 plan.depth_slots.push(depth);
@@ -1019,7 +1101,10 @@ fn prove_impl(
                     .filter(|o| o.output)
                     .all(|o| matches!(o.kind, relift_gpu_amdgpu::table::Kind::Vgpr)) => {}
             "S_BITCMP0_B32" | "S_BITCMP1_B32" if images => condition = None,
-            n if images && n.starts_with("S_CMP_") && (n.ends_with("_U32") || n.ends_with("_I32")) => {
+            n if images
+                && n.starts_with("S_CMP_")
+                && (n.ends_with("_U32") || n.ends_with("_I32")) =>
+            {
                 condition = None;
             }
             "S_CSELECT_B32" | "S_ADDC_U32" | "S_SUBB_U32" | "S_ADD_U32" | "S_SUB_U32"
@@ -1027,7 +1112,9 @@ fn prove_impl(
             | "S_XOR_B32" | "S_ANDN2_B32" | "S_ORN2_B32" | "S_NAND_B32" | "S_NOR_B32"
             | "S_XNOR_B32" | "S_LSHL_B32" | "S_LSHR_B32" | "S_ASHR_I32" | "S_BFE_U32"
             | "S_BFE_I32" | "S_ABSDIFF_I32" | "S_LSHL1_ADD_U32" | "S_LSHL2_ADD_U32"
-            | "S_LSHL3_ADD_U32" | "S_LSHL4_ADD_U32" if images => {
+            | "S_LSHL3_ADD_U32" | "S_LSHL4_ADD_U32"
+                if images =>
+            {
                 state.write(dst, 1)?[0] = Source::default();
                 condition = None;
             }
@@ -1053,13 +1140,16 @@ mod tests {
     #[test]
     fn computed_scalar_guard_and_offset() {
         let mut words = [
-            0xbf060504, 0xbf840004, 0x80060405, 0xf4200200, 0x0c000004, 0xbf8cc07f,
-            0xbf810000,
+            0xbf060504, 0xbf840004, 0x80060405, 0xf4200200, 0x0c000004, 0xbf8cc07f, 0xbf810000,
         ];
         let trace = |w: &[u32]| prove_images(&Isa::Ps5.decode_all(w).unwrap(), 6, true);
         let plan = trace(&words).expect("uniform register compare then computed buffer index");
         let mut c = String::new();
-        assert!(plan.emit(&mut c, 5).unwrap().contains(".pixel_eval = pixel_eval5"));
+        assert!(
+            plan.emit(&mut c, 5)
+                .unwrap()
+                .contains(".pixel_eval = pixel_eval5")
+        );
         assert!(plan.loads[0].guard.equal);
         assert!(plan.loads[0].guard.source >= 0x8000_0000);
         assert!(plan.loads[0].index >= 0x8000_0000);

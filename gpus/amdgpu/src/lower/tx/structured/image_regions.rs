@@ -39,14 +39,20 @@ impl Control {
                 masked[k] = true;
                 if i.raw[0] == 0xbefe_0400 | d {
                     mask = None;
-                } else if name == "S_XOR_B64" && i.field("SDST") == Some(126)
+                } else if name == "S_XOR_B64"
+                    && i.field("SDST") == Some(126)
                     && matches!((i.field("SSRC0"), i.field("SSRC1")),
                         (Some(126), Some(r)) | (Some(r), Some(126)) if r == d)
                 {
                     test = false;
-                } else if !(name == "S_NOP" || name.starts_with("V_") && !name.starts_with("V_CMP")
-                    && !name.starts_with("V_INTERP_") && !name.contains("LANE") && !name.contains("CNDMASK")
-                    && !i.encoding().name.contains("DPP")) {
+                } else if !(name == "S_NOP"
+                    || name.starts_with("V_")
+                        && !name.starts_with("V_CMP")
+                        && !name.starts_with("V_INTERP_")
+                        && !name.contains("LANE")
+                        && !name.contains("CNDMASK")
+                        && !i.encoding().name.contains("DPP"))
+                {
                     return Err(stop("image masked arm effect"));
                 }
                 continue;
@@ -64,7 +70,8 @@ impl Control {
                     continue;
                 }
                 Flow::Jump(join) if name == "S_BRANCH" => {
-                    if stack.pop() != Some(k + 1) || join <= k + 1
+                    if stack.pop() != Some(k + 1)
+                        || join <= k + 1
                         || join > stack.last().copied().unwrap_or(nodes.len())
                     {
                         return Err(stop("image alternative edge"));
@@ -77,7 +84,8 @@ impl Control {
                 Flow::End if !guarded[k] => (),
                 _ => return Err(stop("image unresolved edge or early end")),
             }
-            if name == "S_AND_SAVEEXEC_B64" && i.field("SSRC0") == Some(106)
+            if name == "S_AND_SAVEEXEC_B64"
+                && i.field("SSRC0") == Some(106)
                 && matches!(i.field("SDST"), Some(0..=104))
                 && nodes.get(k + 1).is_some_and(|n| n.inst.name() == "S_NOP")
             {
@@ -87,18 +95,24 @@ impl Control {
                 continue;
             }
             if matches!(name, "V_CMPX_LT_F32" | "V_CMPX_GT_F32")
-                || name.starts_with("V_CMPX_") && nodes.get(k + 1).is_some_and(|n| n.inst.name() == "S_NOP")
+                || name.starts_with("V_CMPX_")
+                    && nodes.get(k + 1).is_some_and(|n| n.inst.name() == "S_NOP")
             {
-                if k > 0 && nodes[k - 1].inst.name() != "S_MOV_B64"
-                    && nodes.iter().all(|n| matches!(n.flow, Flow::Next(_) | Flow::End))
+                if k > 0
+                    && nodes[k - 1].inst.name() != "S_MOV_B64"
+                    && nodes
+                        .iter()
+                        .all(|n| matches!(n.flow, Flow::Next(_) | Flow::End))
                 {
                     continue;
                 }
                 let Some(prev) = k.checked_sub(1).map(|j| &nodes[j].inst) else {
                     return Err(stop("image missing temporary EXEC"));
                 };
-                if prev.name() != "S_MOV_B64" || prev.field("SSRC0") != Some(126)
-                    || !matches!(prev.field("SDST"), Some(0..=104)) || i.encoding().name != "ENC_VOPC"
+                if prev.name() != "S_MOV_B64"
+                    || prev.field("SSRC0") != Some(126)
+                    || !matches!(prev.field("SDST"), Some(0..=104))
+                    || i.encoding().name != "ENC_VOPC"
                     || guarded[k - 1] != guarded[k]
                 {
                     return Err(stop("image unproved temporary EXEC"));
@@ -110,8 +124,10 @@ impl Control {
             }
             if let Some(data) = super::scalar::decode(i) {
                 test |= data.sets_scc;
-            } else if !(name.starts_with("V_") || matches!(name, "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH")
-                || i.encoding().name == "ENC_SMEM") {
+            } else if !(name.starts_with("V_")
+                || matches!(name, "S_NOP" | "S_WAITCNT" | "S_INST_PREFETCH")
+                || i.encoding().name == "ENC_SMEM")
+            {
                 test = false;
             }
         }
@@ -120,11 +136,19 @@ impl Control {
         }
         for (k, node) in nodes.iter().enumerate() {
             let i = &node.inst;
-            let data_move = i.name() == "S_MOV_B32" && matches!(i.field("SDST"), Some(0..=105))
-                && matches!(i.field("SSRC0"), Some(0..=105 | 128..=208 | 240..=248 | 255));
-            let transition = cohorts && matches!(i.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32")
+            let data_move = i.name() == "S_MOV_B32"
+                && matches!(i.field("SDST"), Some(0..=105))
+                && matches!(
+                    i.field("SSRC0"),
+                    Some(0..=105 | 128..=208 | 240..=248 | 255)
+                );
+            let transition = cohorts
+                && matches!(i.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32")
                 && i.field("SDST") != Some(124);
-            if guarded[k] && !masked[k] && !data_move && !transition
+            if guarded[k]
+                && !masked[k]
+                && !data_move
+                && !transition
                 && matches!(i.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32" | "EXP")
             {
                 return Err(stop("image arm coverage or primitive change"));
@@ -197,7 +221,11 @@ impl Bindings {
         let mut by_value = std::collections::BTreeMap::new();
         for (site, slot) in &mut self.sites {
             let inst = &graph.nodes[*site].inst;
-            let key = (images[*slot], image_forms::view(inst)?, self.conditional.contains(slot).then_some(*slot));
+            let key = (
+                images[*slot],
+                image_forms::view(inst)?,
+                self.conditional.contains(slot).then_some(*slot),
+            );
             *slot = *by_value.entry(key).or_insert_with(|| {
                 let next = selected.len();
                 selected.push(*slot);

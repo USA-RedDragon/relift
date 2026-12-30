@@ -20,14 +20,19 @@ pub(super) fn quiet(p: &[Inst], target: usize, mov: &str, execz: bool) -> bool {
         match i.name() {
             "S_ENDPGM" => return null || execz || clear,
             "S_NOP" | "S_WAITCNT" => (),
-            n if !null && n == mov && i.field("SDST") == Some(126) && i.field("SSRC0") == Some(128) => {
+            n if !null
+                && n == mov
+                && i.field("SDST") == Some(126)
+                && i.field("SSRC0") == Some(128) =>
+            {
                 clear = true;
             }
-            "EXP" if !null
-                && i.field("EN") == Some(0)
-                && i.field("DONE") == Some(1)
-                && i.field("VM") == Some(1)
-                && (i.field("TGT") == Some(9) || clear && i.field("TGT") == Some(0)) =>
+            "EXP"
+                if !null
+                    && i.field("EN") == Some(0)
+                    && i.field("DONE") == Some(1)
+                    && i.field("VM") == Some(1)
+                    && (i.field("TGT") == Some(9) || clear && i.field("TGT") == Some(0)) =>
             {
                 null = true;
             }
@@ -39,9 +44,11 @@ pub(super) fn quiet(p: &[Inst], target: usize, mov: &str, execz: bool) -> bool {
 
 pub(super) fn access(i: &Inst) -> bool {
     i.encoding().name == "ENC_SMEM"
-        || ["IMAGE_", "BUFFER_", "TBUFFER_", "FLAT_", "GLOBAL_", "DS_", "SCRATCH_"]
-            .iter()
-            .any(|prefix| i.name().starts_with(*prefix))
+        || [
+            "IMAGE_", "BUFFER_", "TBUFFER_", "FLAT_", "GLOBAL_", "DS_", "SCRATCH_",
+        ]
+        .iter()
+        .any(|prefix| i.name().starts_with(*prefix))
 }
 
 /// Vector arithmetic leaves SCC and EXEC alone; the independent coverage

@@ -54,10 +54,19 @@ fn compiled_scalar_vectors() {
     let decoded = Isa::Ps5.decode_all(&shifted).unwrap();
     let plan = super::super::prove_images(&decoded, 6, true).unwrap();
     let load = &plan.loads[2];
-    assert_eq!((load.root, load.byte_offset, load.words, load.shift), (37, 0, 8, 0));
+    assert_eq!(
+        (load.root, load.byte_offset, load.words, load.shift),
+        (37, 0, 8, 0)
+    );
     assert!(load.buffer && load.index >= BASE);
     plan.scalar.emit(&mut code, usize::MAX).unwrap();
-    writeln!(calls, "if (!pixel_eval{}({}u, NULL, NULL, &out) || out != 32u) return 2;", usize::MAX, load.index).unwrap();
+    writeln!(
+        calls,
+        "if (!pixel_eval{}({}u, NULL, NULL, &out) || out != 32u) return 2;",
+        usize::MAX,
+        load.index
+    )
+    .unwrap();
     let hex = |s: &str| u64::from_str_radix(s, 16).unwrap();
     for (row, line) in include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -1,18 +1,32 @@
-use super::{PREFIX, SAMPLE, TAIL, check};
-use super::super::arithmetic;
 use super::super::super::{Tx, op};
+use super::super::arithmetic;
+use super::{PREFIX, SAMPLE, TAIL, check};
+use crate::lower::{LOGEXP_WORDS, Options, PS5_RSQ_TABLE_WORDS, Stage};
 use crate::{Decode, Isa};
-use crate::lower::{Options, Stage, LOGEXP_WORDS, PS5_RSQ_TABLE_WORDS};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
 
 fn coefficients() -> Vec<u8> {
-    let logexp = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime/guests/orbis/logexp_table.inc"));
-    let rsq = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime/guests/orbis/rsq_table.inc"));
-    let mut words: Vec<u32> = logexp.split_whitespace().map(|w| w.trim_end_matches(',').parse().unwrap()).collect();
+    let logexp = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtime/guests/orbis/logexp_table.inc"
+    ));
+    let rsq = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../runtime/guests/orbis/rsq_table.inc"
+    ));
+    let mut words: Vec<u32> = logexp
+        .split_whitespace()
+        .map(|w| w.trim_end_matches(',').parse().unwrap())
+        .collect();
     assert_eq!(words.len(), LOGEXP_WORDS as usize);
-    words.extend(rsq.lines().skip(1).flat_map(str::split_whitespace).map(|w| {
-        u32::from_str_radix(w.trim_start_matches("0x").trim_end_matches("u,"), 16).unwrap()
-    }));
+    words.extend(
+        rsq.lines()
+            .skip(1)
+            .flat_map(str::split_whitespace)
+            .map(|w| {
+                u32::from_str_radix(w.trim_start_matches("0x").trim_end_matches("u,"), 16).unwrap()
+            }),
+    );
     assert_eq!(words.len(), (LOGEXP_WORDS + PS5_RSQ_TABLE_WORDS) as usize);
     words.into_iter().flat_map(u32::to_le_bytes).collect()
 }
@@ -63,9 +77,9 @@ fn evaluate(code: &[u32], a: u32, b: u32, table: &[u8]) -> u32 {
         denorm: Denorm::Preserve,
         canonical_nan: false,
         mul_zero_positive: false,
-        uniforms: [((1,0), 0x10000), ((1,1), 0x20000), ((1,2), 0x30000)].into(),
+        uniforms: [((1, 0), 0x10000), ((1, 1), 0x20000), ((1, 2), 0x30000)].into(),
         arrays: Default::default(),
-        io: [(io_key(3,0,false), 0x80000)].into(),
+        io: [(io_key(3, 0, false), 0x80000)].into(),
         images: Default::default(),
         log_stores: false,
         local_id: [0; 3],
@@ -74,7 +88,14 @@ fn evaluate(code: &[u32], a: u32, b: u32, table: &[u8]) -> u32 {
         subgroup_size: 1,
         fold_identity: false,
     };
-    let mem = Memory { regions: vec![(0x10000, vec![0; 256]), (0x20000, vec![0; 4]), (0x30000, table.to_vec()), (0x80000, vec![0x55; 4])] };
+    let mem = Memory {
+        regions: vec![
+            (0x10000, vec![0; 256]),
+            (0x20000, vec![0; 4]),
+            (0x30000, table.to_vec()),
+            (0x80000, vec![0x55; 4]),
+        ],
+    };
     let mut runner = Run::new(&module, &env, mem);
     runner.main();
     runner.mem.read(0x80000, 4) as u32
@@ -110,16 +131,66 @@ fn sampled_arithmetic_exact_words() {
         (&[0x4e040702], 0x00000000, 0x00000001, 0x00000001),
         (&[0x3e040703], 0xbf800000, 0x3f800800, 0x3a000000),
         (&[0x56040703], 0xbf800000, 0x3f800800, 0x3a000400),
-        (&[0xd51f0002, 0x00020703], 0xbf800000, 0x3f800800, 0x3a000000),
-        (&[0xd52b0002, 0x00020703], 0xbf800000, 0x3f800800, 0x3a000400),
-        (&[0xd5410002, 0x040a0703], 0xbf800000, 0x3f800800, 0x3a000000),
-        (&[0xd54b0002, 0x040a0703], 0xbf800000, 0x3f800800, 0x3a000400),
-        (&[0x40040702, 0x40400000], 0x40000000, 0x40800000, 0x41200000),
-        (&[0x42040702, 0x40400000], 0x40000000, 0x40800000, 0x41300000),
-        (&[0x58040702, 0x40400000], 0x40000000, 0x40800000, 0x41200000),
-        (&[0x5a040702, 0x40400000], 0x40000000, 0x40800000, 0x41300000),
-        (&[0xd76f0002, 0x040a0703], 0x00000001, 0x00000002, 0x00000009),
-        (&[0xd7710002, 0x040a0703], 0x00000001, 0x00000002, 0x00000003),
+        (
+            &[0xd51f0002, 0x00020703],
+            0xbf800000,
+            0x3f800800,
+            0x3a000000,
+        ),
+        (
+            &[0xd52b0002, 0x00020703],
+            0xbf800000,
+            0x3f800800,
+            0x3a000400,
+        ),
+        (
+            &[0xd5410002, 0x040a0703],
+            0xbf800000,
+            0x3f800800,
+            0x3a000000,
+        ),
+        (
+            &[0xd54b0002, 0x040a0703],
+            0xbf800000,
+            0x3f800800,
+            0x3a000400,
+        ),
+        (
+            &[0x40040702, 0x40400000],
+            0x40000000,
+            0x40800000,
+            0x41200000,
+        ),
+        (
+            &[0x42040702, 0x40400000],
+            0x40000000,
+            0x40800000,
+            0x41300000,
+        ),
+        (
+            &[0x58040702, 0x40400000],
+            0x40000000,
+            0x40800000,
+            0x41200000,
+        ),
+        (
+            &[0x5a040702, 0x40400000],
+            0x40000000,
+            0x40800000,
+            0x41300000,
+        ),
+        (
+            &[0xd76f0002, 0x040a0703],
+            0x00000001,
+            0x00000002,
+            0x00000009,
+        ),
+        (
+            &[0xd7710002, 0x040a0703],
+            0x00000001,
+            0x00000002,
+            0x00000003,
+        ),
     ];
     for &(op, a, b, expected) in cases {
         let body = [&PREFIX[..], op, &SAMPLE, &TAIL].concat();
@@ -128,5 +199,8 @@ fn sampled_arithmetic_exact_words() {
     }
     let bad = [0xd5410002, 0x140a0703];
     let body = [&PREFIX[..], &bad, &SAMPLE, &TAIL].concat();
-    assert!(check(&body, &[[0, 8]]).is_err_and(|e| e.to_string().contains("image helper writer ENC_VOP3 V_MAD_F32")));
+    assert!(check(&body, &[[0, 8]]).is_err_and(|e| {
+        e.to_string()
+            .contains("image helper writer ENC_VOP3 V_MAD_F32")
+    }));
 }

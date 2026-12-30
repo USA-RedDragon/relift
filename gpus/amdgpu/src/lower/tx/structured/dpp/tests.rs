@@ -105,7 +105,8 @@ fn run(code: [u32; 2], values: [u32; 4]) -> [u32; 4] {
     let mem = Memory {
         regions: vec![(0x10000, vec![0x55; 48]), (0x20000, vec![0; 4])],
     };
-    let mut done = run_workgroup(&words, &env, &Memory::default(), mem, [4, 1, 1], 4, 100_000).unwrap();
+    let mut done =
+        run_workgroup(&words, &env, &Memory::default(), mem, [4, 1, 1], 4, 100_000).unwrap();
     assert!(done.notes.is_empty());
     for n in 0..4 {
         assert_eq!(done.mem.read(0x10010 + n * 4, 4), n);

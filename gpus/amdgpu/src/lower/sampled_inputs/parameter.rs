@@ -38,8 +38,14 @@ impl super::SampledInputs {
         if z & 256 != 0 || extra != 0 || if op == 514 { src > 2 } else { src < 256 } {
             return Err("FP32 parameter operands");
         }
-        let canonical = 0xc8000000 | (w & 255) << 18 | (op - 512) << 16
-            | (z & 63) << 10 | (z >> 6 & 3) << 8 | (src & 255);
-        Isa::Ps5.decode(&[canonical]).map_err(|_| "parameter projection")
+        let canonical = 0xc8000000
+            | (w & 255) << 18
+            | (op - 512) << 16
+            | (z & 63) << 10
+            | (z >> 6 & 3) << 8
+            | (src & 255);
+        Isa::Ps5
+            .decode(&[canonical])
+            .map_err(|_| "parameter projection")
     }
 }

@@ -18,7 +18,9 @@ pub(super) fn screen(graph: &Graph) -> Res<()> {
         if i.encoding().name.contains("DPP") || name.starts_with("IMAGE_") {
             return Err(stop("image or derivative control unproved"));
         }
-        if matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64") || name == "EXP" && i.field("TGT") == Some(9) {
+        if matches!(name, "S_QUADMASK_B32" | "S_QUADMASK_B64")
+            || name == "EXP" && i.field("TGT") == Some(9)
+        {
             return Err(stop("discard coverage unproved"));
         }
     }
@@ -147,14 +149,20 @@ impl Facts {
     fn issue(&mut self, i: &Inst, options: &Options) -> Res<()> {
         let (dst, words) = super::Tx::pixel_snapshot_span(i)?;
         if i.field("SDATA") != Some(dst)
-            || !i.op().operands.iter().any(|o| {
-                o.output && o.field == Some("SDATA") && u32::from(o.bits) == words * 32
-            })
+            || !i
+                .op()
+                .operands
+                .iter()
+                .any(|o| o.output && o.field == Some("SDATA") && u32::from(o.bits) == words * 32)
         {
             return Err(stop("scalar result effect"));
         }
         let base = (i.raw[0] & 63) * 2;
-        let root = if i.name().starts_with("S_BUFFER_") { 4 } else { 2 };
+        let root = if i.name().starts_with("S_BUFFER_") {
+            4
+        } else {
+            2
+        };
         for r in base..base + root {
             self.source(r)?;
         }
@@ -204,7 +212,9 @@ impl Facts {
             self.scc = false;
             return Ok(());
         }
-        if options.combined_sampler && let Some(data) = super::scalar::decode(i) {
+        if options.combined_sampler
+            && let Some(data) = super::scalar::decode(i)
+        {
             if data.needs_scc && !self.scc {
                 return Err(stop("image undefined SCC"));
             }
@@ -221,7 +231,9 @@ impl Facts {
             self.coverage &= !(width.clobbered(written));
             return Ok(());
         }
-        if options.combined_sampler && let Some(effect) = super::predicates::decode(i, width)? {
+        if options.combined_sampler
+            && let Some(effect) = super::predicates::decode(i, width)?
+        {
             use super::predicates::Output;
             for word in effect.words {
                 self.source(word)?;
@@ -250,7 +262,9 @@ impl Facts {
                 }
             };
         }
-        if options.combined_sampler && let Some((dst, sources)) = super::images::arithmetic(i) {
+        if options.combined_sampler
+            && let Some((dst, sources)) = super::images::arithmetic(i)
+        {
             for source in sources {
                 self.source(source)?;
             }
@@ -273,7 +287,11 @@ impl Facts {
             }
             n if options.combined_sampler && super::image_forms::sampled(n) => {
                 let z = i.raw[1];
-                let sampler = if super::image_forms::samplerless(n) { 0 } else { 4 };
+                let sampler = if super::image_forms::samplerless(n) {
+                    0
+                } else {
+                    4
+                };
                 for (base, words) in [((z >> 16 & 31) * 4, 8), ((z >> 21 & 31) * 4, sampler)] {
                     for r in base..base + words {
                         self.source(r)?;
@@ -307,12 +325,17 @@ impl Facts {
                 }
                 self.primitive = true;
             }
-            "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16" | "V_INTERP_P2_F16" if options.combined_sampler => {
+            "V_INTERP_P1LL_F16" | "V_INTERP_P1LV_F16" | "V_INTERP_P2_F16"
+                if options.combined_sampler =>
+            {
                 let z = i.raw[1];
                 let dst = (w & 255) as usize;
                 self.vm.check((z >> 9 & 255) as usize)?;
-                let key = (512 | (z & 511) as u16, super::SampledInputs::pair(self.addr, i)
-                    .ok_or_else(|| stop("FP16 interpolation I/J"))?);
+                let key = (
+                    512 | (z & 511) as u16,
+                    super::SampledInputs::pair(self.addr, i)
+                        .ok_or_else(|| stop("FP16 interpolation I/J"))?,
+                );
                 if !self.primitive || !self.full {
                     return Err(stop("FP16 interpolation M0 or execution mask"));
                 }
@@ -320,9 +343,12 @@ impl Facts {
                 if name == "V_INTERP_P2_F16" {
                     self.vm.check((src - 256) as usize)?;
                     if self.first[(src - 256) as usize] != Some(key) {
-                        return Err(stop("FP16 P2 needs matching P1 attribute, channel, half and I/J"));
+                        return Err(stop(
+                            "FP16 P2 needs matching P1 attribute, channel, half and I/J",
+                        ));
                     }
-                    let old = if self.vector[dst] || self.first[dst].is_some_and(|(a, _)| a >= 512) {
+                    let old = if self.vector[dst] || self.first[dst].is_some_and(|(a, _)| a >= 512)
+                    {
                         3
                     } else {
                         self.halves[dst]
@@ -354,7 +380,8 @@ impl Facts {
                 let first = name == "V_INTERP_P1_F32";
                 let pair = super::SampledInputs::pair(self.addr, i)
                     .ok_or_else(|| stop("packed interpolation I/J"))?;
-                if !(self.addr == 2 || options.combined_sampler && super::SampledInputs::valid(self.addr))
+                if !(self.addr == 2
+                    || options.combined_sampler && super::SampledInputs::valid(self.addr))
                     || !self.primitive
                     || !self.full
                     || !options.combined_sampler && (dst == 1 || dst == 0 && self.center.is_none())
@@ -385,7 +412,9 @@ impl Facts {
                     return Err(stop("unmatched interpolation"));
                 }
             }
-            n if n == width.mov && (options.wave64 || options.combined_sampler && (d == 126 || w & 255 == 126)) => {
+            n if n == width.mov
+                && (options.wave64 || options.combined_sampler && (d == 126 || w & 255 == 126)) =>
+            {
                 self.copy_mask(d, w & 255, options)?;
             }
             "S_MOV_B32" | "S_ADD_U32" | "S_SUB_U32" | "S_ADD_I32" | "S_SUB_I32" => {
@@ -441,7 +470,8 @@ impl Facts {
             "V_CVT_PKRTZ_F16_F32"
                 if frozen
                     && (options.color_format == 4
-                        || options.combined_sampler && super::exports::packed(options.color_format))
+                        || options.combined_sampler
+                            && super::exports::packed(options.color_format))
                     && self.full
                     && i.encoding().name == "ENC_VOP3"
                     && w & 0xff00 == 0
@@ -483,8 +513,7 @@ impl Facts {
                     if w & 12 != 0 {
                         self.vm.check(usize::from(ba))?;
                     }
-                    if !self.packed[usize::from(rg)]
-                        || w & 12 != 0 && !self.packed[usize::from(ba)]
+                    if !self.packed[usize::from(rg)] || w & 12 != 0 && !self.packed[usize::from(ba)]
                     {
                         return Err(stop("requires defined PKRTZ pairs"));
                     }
@@ -561,7 +590,11 @@ pub(super) fn prove(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    retirement(graph, plan, coverage.and_then(|c| c.retirement).map(|r| r.exit))?;
+    retirement(
+        graph,
+        plan,
+        coverage.and_then(|c| c.retirement).map(|r| r.exit),
+    )?;
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;
@@ -605,7 +638,10 @@ pub(super) fn prove(
         } else if let Some(step) = coverage.and_then(|c| c.data[n]) {
             let written = step.writes();
             let invalid = MaskWidth::from_wide(options.wave64).clobbered(written);
-            if state.exported || !state.full || written & (state.pending | (1 << options.user_sgprs)) != 0 {
+            if state.exported
+                || !state.full
+                || written & (state.pending | (1 << options.user_sgprs)) != 0
+            {
                 return Err(stop("mask data coverage, pending or primitive"));
             }
             if step.projected() && step.sources.iter().any(|&r| state.masks & (1 << r) == 0) {
@@ -623,7 +659,10 @@ pub(super) fn prove(
         }
         for to in node.flow.successors() {
             let mut state = state;
-            if coverage.and_then(|c| c.retirement).is_some_and(|r| n == r.exit && to == r.exit + 1) {
+            if coverage
+                .and_then(|c| c.retirement)
+                .is_some_and(|r| n == r.exit && to == r.exit + 1)
+            {
                 state.full = true;
             }
             let next = match incoming[to] {
