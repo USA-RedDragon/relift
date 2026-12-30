@@ -2184,6 +2184,23 @@ fn guarded_quad_retires_only_issued_image_results() {
 }
 
 #[test]
+fn guarded_quad_reads_p0_from_the_linked_center_attribute() {
+    let mut words = packed_indices();
+    words[7] = 0xc8120002;
+    let run = |code: &[u32]| catalog(code, 4, 2, 2, 6);
+    let rows = run(&words).unwrap();
+    let reference = run(&packed_indices()).unwrap();
+    let (key, emitted) = rows.entries.first_key_value().unwrap();
+    let (old, previous) = reference.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, old.requirements);
+    assert_ne!(emitted.1, previous.1);
+    for raw in [0xc8120000, 0xc8120202, 0xc8120402, 0xc80a0002] {
+        words[7] = raw;
+        assert!(run(&words).is_err());
+    }
+}
+
+#[test]
 fn guarded_quad_refuses_stale_definitions() {
     for (index, word, rule) in [
         (82, 0x7e0a2200, "guarded quad overwritten user"),

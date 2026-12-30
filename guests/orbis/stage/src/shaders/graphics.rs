@@ -1194,7 +1194,6 @@ impl Catalog {
                         control & !0x803f,
                         control & !0x803f == 0,
                     ),
-                    ("flat interpolation", u32::from(flat), !flat),
                 ] {
                     if !valid {
                         failures.push(format!("{field}={value:#x}"));

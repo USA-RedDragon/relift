@@ -272,6 +272,16 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
             "S_CBRANCH_SCC0" if guard.is_some() && !inside && !joined && w & 0x8000 == 0 => {
                 bypass = Some((pc + (w & 65535) as usize, body.len(), state.clone()));
             }
+            "V_INTERP_MOV_F32" => {
+                let dest = (w >> 18 & 255) as usize;
+                if a != 2 || w >> 8 & 255 > 1 {
+                    return Err("guarded quad requires P0 of linked ATTR0.xy".into());
+                }
+                if matches!(state.v[dest], Lane::Size | Lane::Sample) {
+                    return Err("guarded quad outstanding image result".into());
+                }
+                state.v[dest] = Lane::Whole;
+            }
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" if !inside && !joined => {
                 let dest = (w >> 18 & 255) as usize;
                 let channel = w >> 8 & 255;
