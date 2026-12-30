@@ -148,3 +148,19 @@ fn ngg_payload_vcc_dependencies() {
         assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
     }
 }
+
+#[test]
+fn ngg_payload_bfe_destination() {
+    let mut words = guarded_broadcast();
+    for op in [0x93eaff03, 0x93ebff03] {
+        words[4] = op;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), LAUNCH);
+    }
+    for op in [0x93ecff03, 0x93fcff03, 0x93fdff03] {
+        words[4] = op;
+        assert_eq!(analyze_ngg_paths(&graph(&words), 0), PAYLOAD);
+    }
+    words[4] = 0x93eaff03;
+    words[17] = 0x8715816a;
+    assert_eq!(analyze_ngg_paths(&graph(&words), 0), "NGG LDS VCC unproved");
+}

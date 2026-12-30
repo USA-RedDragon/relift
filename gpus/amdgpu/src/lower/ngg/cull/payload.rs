@@ -166,8 +166,11 @@ pub(super) fn trace(
                 scc = None;
             }
             "S_BFE_U32" if load == 0 && merged && word & 65535 == 0xff03 && i.raw[1] == 0x40018 => {
-                if dst > 105 {
+                if dst > VCC_LO + 1 {
                     return None;
+                }
+                if dst >= VCC_LO {
+                    vcc |= 1 << dst;
                 }
                 merged = dst != 3;
                 scc = Some(false);
