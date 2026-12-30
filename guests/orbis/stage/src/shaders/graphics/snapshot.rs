@@ -30,6 +30,7 @@ pub(super) struct Plan {
     pub(super) samples: Vec<[u32; 2]>,
     pub(super) inline: Vec<[u32; 4]>,
     dimensions: Vec<u32>,
+    word3: Vec<Option<u32>>,
     lod_slots: Vec<bool>,
     depth_slots: Vec<bool>,
     pub(super) flat_params: u32,
@@ -76,6 +77,13 @@ impl Plan {
             } else {
                 ""
             };
+            if let Some(word) = self.word3[slot] {
+                writeln!(
+                    c,
+                    "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u, 0, 0, {word}u }}, .literal_word3 = true{usage} }},"
+                )?;
+                continue;
+            }
             writeln!(
                 c,
                 "        {{ .image_sgpr = {image}, .dimension = {dim}, .inline_sampler = {{ {sampler}u }}{usage} }},"
@@ -134,6 +142,7 @@ struct Source {
     site: usize,
     shift: u32,
     pending: bool,
+    literal: Option<u32>,
 }
 
 struct State([Source; 108]);
@@ -332,10 +341,18 @@ fn prove_impl(
                 condition = None;
             }
             "S_OR_B32" if discard && b == 128 && dst % 4 == 3 && a % 4 == 3 => {
-                let source = state.read(a)?;
-                if source.site == 0 || source.shift != 0 {
-                    return Err("quad sampler descriptor source".into());
-                }
+                let source = if a == 255 && i.words() == 2 && z & 0x3fff_f000 == 0 {
+                    Source {
+                        literal: Some(z),
+                        ..Source::default()
+                    }
+                } else {
+                    let src = state.read(a)?;
+                    if src.site == 0 || src.shift != 0 {
+                        return Err("quad sampler descriptor source".into());
+                    }
+                    src
+                };
                 state.write(dst, 1)?[0] = source;
                 condition = None;
             }
@@ -412,6 +429,7 @@ fn prove_impl(
                         site: k + 1,
                         shift: 0,
                         pending: true,
+                        literal: None,
                     };
                     cursor += turns;
                 }
@@ -430,16 +448,29 @@ fn prove_impl(
                 let image = state
                     .span((z >> 16 & 31) * 4, 8)
                     .map_err(|e| format!("{e} image"))?;
+                let base = (z >> 21 & 31) * 4;
+                let mut word3 = None;
                 let sampler = if level_zero {
                     0
                 } else if name == "IMAGE_LOAD" {
                     u32::MAX
                 } else {
-                    state
-                        .span((z >> 21 & 31) * 4, 4)
-                        .map_err(|e| format!("{e} sampler"))?
-                        .checked_sub(33)
-                        .ok_or("pixel snapshot sampler source")?
+                    let regs = state
+                        .0
+                        .get(base as usize..base as usize + 4)
+                        .ok_or("pixel snapshot sampler source")?;
+                    word3 = regs[3].literal;
+                    if word3.is_some() {
+                        state
+                            .span(base, 3)
+                            .map_err(|e| format!("{e} sampler prefix"))?
+                    } else {
+                        state
+                            .span(base, 4)
+                            .map_err(|e| format!("{e} sampler"))?
+                            .checked_sub(33)
+                            .ok_or("pixel snapshot sampler source")?
+                    }
                 };
                 if discard && plan.samples.len() == MAX_SNAPSHOT_IMAGES {
                     return Err("pixel discard snapshot image limit".into());
@@ -450,6 +481,7 @@ fn prove_impl(
                 plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");
                 let depth = discard && name == "IMAGE_SAMPLE_C_LZ";
                 plan.depth_slots.push(depth);
+                plan.word3.push(word3);
                 plan.samples.push([image - 33, sampler]);
                 plan.dimensions
                     .push(i.field("DIM").ok_or("pixel snapshot dimension")?);

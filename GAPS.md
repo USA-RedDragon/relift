@@ -2616,6 +2616,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ## 2. CPU and GPU translators
 
+- PS5 level-zero pixel snapshots accept 2D `IMAGE_SAMPLE_LZ` with `S_LOAD_DWORDX16` image tables, no WQM and a proven four-word inline constant sampler per sample. `S_MOV_B64` literals with bit 31 set are refused. Exact pixels on AMD hardware remain unproven.
+
 ### PS5 discard snapshots: indexed loop reads
 
 - The pixel retirement loop accepts one unconditional `S_BUFFER_LOAD_DWORD` with an invariant descriptor, a zero-based byte counter and a four-byte increment. The 128-word snapshot includes the terminating header visit. Other steps, multiple indexed reads, conditional reads and unproved bounds still stop. Prove their addresses and read guards before widening the snapshot.

@@ -310,7 +310,7 @@ enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024 };
 
 typedef struct rl_orbis_sample {
     uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped;
-    bool query_lod, depth_compare, constant_sampler;
+    bool query_lod, depth_compare, constant_sampler, literal_word3;
 } rl_orbis_sample;
 
 /** @brief Version 1 proves unmodified descriptors. A nonzero guard is the

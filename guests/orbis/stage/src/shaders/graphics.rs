@@ -1180,6 +1180,9 @@ impl Catalog {
             };
             let channels =
                 pixel::buffered::prove(&program, users, declared, level_zero, &mut plan.inline)?;
+            if level_zero && plan.inline.len() != plan.samples.len() {
+                return Err("level-zero sampler count".into());
+            }
             let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
             if shifted || level_zero {
                 if (0..declared).any(|n| (channels[0] >> (4 * n)) & 15 == 0) {

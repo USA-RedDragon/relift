@@ -2835,13 +2835,16 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         return true;
     const rl_orbis_sample *samples = extended ? record->extended_samples : record->samples;
     for (unsigned i = 0; i < record->load_count; i++) {
+        bool literal = samples[i].literal_word3;
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && samples[i].dimension == 5 && sampler != UINT32_MAX;
         bool constant = samples[i].constant_sampler;
         if ((!array && samples[i].dimension != 1) || samples[i].allow_skipped ||
             (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
                           samples[i].query_lod || samples[i].depth_compare)) ||
-            (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] || samples[i].inline_sampler[3])))
+            (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] ||
+                           (literal ? !(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || sampler == UINT32_MAX ||
+                                      (samples[i].inline_sampler[3] & 0x3FFFF000u) : samples[i].inline_sampler[3] != 0))))
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
         const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
         if (!image_words)
@@ -2864,6 +2867,12 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
                 (((t[1] >> 20) & 511u) != 56u || (t[3] & 0x000FFFFFu) != 0xFACu))
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");
             t[8] = 18 | (1u << 27);
+        } else if (literal) {
+            const uint32_t *prefix = pixel_source(user, flat, valid, words, sampler, 3);
+            if (!prefix)
+                return rl_orbis_pm4_fail(p, k, "PS snapshot sampler prefix");
+            memcpy(t + 8, prefix, 3 * sizeof(*t));
+            t[11] = samples[i].inline_sampler[3];
         } else {
             const uint32_t *sampler_words = sampler < words ? pixel_source(user, flat, valid, words, 33 + sampler, 4) : NULL;
             if (!sampler_words)

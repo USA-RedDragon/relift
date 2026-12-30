@@ -78,6 +78,34 @@ TEST(pm4_gfx10_discard_snapshot_compare)
                 CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[i].expected : 0xffff0000u);
             }
     }
+    indirect.samples[1].literal_word3 = true;
+    indirect.samples[1].inline_sampler[0] = 49;
+    g_mem[descriptor / 4 + 19] = 1u << 12;
+    g_mem[source / 4 + 64] = cases[0].texel;
+    CHECK(rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    for (unsigned y = 0; y < 32; y++)
+        for (unsigned x = 0; x < 32; x++) {
+            bool covered = x >= 8 && x < 24 && y >= 8 && y < 24;
+            CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[0].expected : 0xffff0000u);
+            g_mem[target / 4 + y * 32 + x] = 0xffff0000u;
+        }
+    indirect.samples[1].constant_sampler = true;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot constant_sampler and literal_word3"));
+    p->error[0] = 0;
+    indirect.samples[1].constant_sampler = false;
+    indirect.samples[1].inline_sampler[3] = 1u << 12;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot image slot metadata"));
+    p->error[0] = 0;
+    indirect.samples[1].inline_sampler[3] = 0;
+    indirect.samples[1].inline_sampler[0] = 1;
+    CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+    CHECK(strstr(p->error, "PS snapshot sampler prefix"));
+    p->error[0] = 0;
+    indirect.samples[1].literal_word3 = false;
+    indirect.samples[1].inline_sampler[0] = 16;
+    g_mem[descriptor / 4 + 19] = 0;
     indirect.samples[1].query_lod = true;
     CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
     CHECK(strstr(p->error, "PS snapshot IMAGE_SAMPLE_C_LZ metadata"));

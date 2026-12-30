@@ -675,6 +675,10 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     }
     if (record && samples) {
         for (unsigned i = 0; i < record->load_count; i++) {
+            if (samples[i].constant_sampler && samples[i].literal_word3) {
+                issue(pair, "PS snapshot constant_sampler and literal_word3");
+                return 0;
+            }
             if (samples[i].constant_sampler &&
                 (record->version != 7 || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
                  ps->user_sgprs < 2 || ps->user_sgprs > 32 || ps->color_format != 4 ||
