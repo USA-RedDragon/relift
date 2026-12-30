@@ -15,31 +15,55 @@ struct State {
 }
 
 impl State {
+    fn mask(self, r: u32) -> Option<bool> {
+        if r >= 128 || (self.exact | self.whole) & (1 << r) == 0 {
+            return None;
+        }
+        Some(self.whole & (1 << r) != 0)
+    }
+
+    fn assign(&mut self, dst: u32, whole: bool) {
+        self.exact &= !(1 << dst);
+        self.whole &= !(1 << dst);
+        if whole {
+            self.whole |= 1 << dst;
+        } else {
+            self.exact |= 1 << dst;
+        }
+    }
+
     fn transfer(&mut self, i: &crate::Inst, width: MaskWidth, wave: WaveSize) -> Res<bool> {
         let name = i.name();
         if matches!(name, "S_WQM_B32" | "S_WQM_B64") && name != width.wqm {
             return Err(stop("wrong WQM width"));
         }
-        if name == width.mov || name == width.wqm || name == width.saveexec {
-            let dst = i.raw[0] >> 16 & 127;
-            let src = i.raw[0] & 255;
-            let saved = src < 108 && (self.exact | self.whole) & (1 << src) != 0;
-            if src == EXEC_LO || dst == EXEC_LO || name != width.mov || saved {
-                if !(src == EXEC_LO || saved) || !(dst == EXEC_LO || width.valid(dst))
-                    || name == width.saveexec && (src != EXEC_LO || dst == EXEC_LO)
-                {
-                    return Err(stop("unproved saved cohort"));
-                }
-                let whole = name == width.wqm || self.whole & (1 << src) != 0;
-                self.exact &= !(1 << dst);
-                self.whole &= !(1 << dst);
-                if whole {
-                    self.whole |= 1 << dst;
-                } else {
-                    self.exact |= 1 << dst;
-                }
-                return Ok(true);
+        let dst = i.raw[0] >> 16 & 127;
+        let src = i.raw[0] & 255;
+        let second = i.raw[0] >> 8 & 255;
+        let [and, or] = if width.bits == 3 {
+            ["S_AND_B64", "S_OR_B64"]
+        } else {
+            ["S_AND_B32", "S_OR_B32"]
+        };
+        let logic = name == and || name == or;
+        if (name == width.mov || logic) && (dst == EXEC_LO || self.mask(src).is_some())
+            || name == width.wqm || name == width.saveexec
+        {
+            if dst != EXEC_LO && !width.valid(dst) || name == width.saveexec && dst == EXEC_LO {
+                return Err(stop("invalid saved cohort"));
             }
+            let a = self.mask(src).ok_or_else(|| stop("unproved saved cohort"))?;
+            if name == width.saveexec {
+                let exec = self.mask(EXEC_LO).ok_or_else(|| stop("ambiguous saved EXEC"))?;
+                self.assign(dst, exec);
+                self.assign(EXEC_LO, exec && a);
+            } else if logic {
+                let b = self.mask(second).ok_or_else(|| stop("unproved cohort operand"))?;
+                self.assign(dst, if name == and { a && b } else { a || b });
+            } else {
+                self.assign(dst, name == width.wqm || a);
+            }
+            return Ok(true);
         }
         if super::super::dpp::present(i) {
             if self.whole & (1 << EXEC_LO) == 0 {
@@ -77,7 +101,12 @@ impl<'g> Coverage<'g> {
         let width = MaskWidth::new(wave);
         let nodes = &graph.nodes;
         let count = nodes.len();
-        let control = Control::prove(graph, None)?;
+        let cyclic = graph.shape == crate::cfg::Shape::ReducibleLoop;
+        let control = if cyclic {
+            super::super::loop_regions::uniform(graph, None)?
+        } else {
+            Control::cohorts(graph)?
+        };
         if control.masked.contains(&true) {
             return Err(stop("temporary EXEC inside changing cohorts"));
         }
@@ -98,7 +127,13 @@ impl<'g> Coverage<'g> {
                 return Err(stop("ambiguous cohort or nonexact export"));
             }
             projected[site] = state.transfer(&node.inst, width, wave)?;
+            if cyclic && projected[site] {
+                return Err(stop("cyclic cohort transition"));
+            }
             for to in node.flow.successors() {
+                if cyclic && to <= site {
+                    continue;
+                }
                 if to <= site {
                     return Err(stop("cyclic cohort transition"));
                 }

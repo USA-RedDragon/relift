@@ -9,6 +9,14 @@ pub(super) struct Control {
 
 impl Control {
     pub(super) fn prove(graph: &Graph, null: Option<usize>) -> Res<Self> {
+        Self::regions(graph, null, false)
+    }
+
+    pub(super) fn cohorts(graph: &Graph) -> Res<Self> {
+        Self::regions(graph, None, true)
+    }
+
+    fn regions(graph: &Graph, null: Option<usize>, cohorts: bool) -> Res<Self> {
         let nodes = &graph.nodes;
         let mut guarded = vec![false; nodes.len()];
         let mut masked = vec![false; nodes.len()];
@@ -114,7 +122,9 @@ impl Control {
             let i = &node.inst;
             let data_move = i.name() == "S_MOV_B32" && matches!(i.field("SDST"), Some(0..=105))
                 && matches!(i.field("SSRC0"), Some(0..=105 | 128..=208 | 240..=248 | 255));
-            if guarded[k] && !masked[k] && !data_move
+            let transition = cohorts && matches!(i.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32")
+                && i.field("SDST") != Some(124);
+            if guarded[k] && !masked[k] && !data_move && !transition
                 && matches!(i.name(), "S_WQM_B64" | "S_MOV_B64" | "S_MOV_B32" | "EXP")
             {
                 return Err(stop("image arm coverage or primitive change"));
