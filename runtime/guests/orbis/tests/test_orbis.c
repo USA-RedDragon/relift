@@ -13973,13 +13973,13 @@ static void sce_vec_file(const char *path)
 
 static uint64_t sce_vec_entry(rl_ctx *c, uint8_t *mem)
 {
+    (void)mem;
     g_c = c;
     const uint64_t sp = c->r[RL_X64_RSP];
     sce_vec_file(sce_vec_path);
     c->r[RL_X64_RSP] = sp;
-    c->r[RL_X64_RDI] = 46;
-    CALL_SLOT(SLOTS + 32, CODE + 4, CODE);
-    return rl_guest_fatal(c, "test", "_exit returned");
+    c->pend.kind = RL_PEND_RETURN;
+    return RL_PENDING;
 }
 
 TEST(orbis_ps5_sce_vectors_import_io)
@@ -13994,17 +13994,16 @@ TEST(orbis_ps5_sce_vectors_import_io)
     CHECK_EQ(fclose(f), 0);
     const char *names[] = { "sceKernelReadv", "sceKernelWritev", "sceKernelPreadv", "sceKernelPwritev" };
     const char *nids[] = { "QqxBetgJH+g", "kAt6VDbHmro", "yTj62I7kw4s", "mBd4AfLP+u8" };
-    rl_orbis_import imports[5];
+    rl_orbis_import imports[4];
     for (unsigned i = 0; i < 4; i++) {
         uint64_t nid;
         CHECK(rl_orbis_nid_parse(nids[i], &nid));
         CHECK_EQ(table_nid(names[i]), nid);
         imports[i] = (rl_orbis_import){ SLOTS + 8 * i, nid, "libkernel", "libkernel" };
     }
-    imports[4] = (rl_orbis_import){ SLOTS + 32, table_nid("_exit"), "libkernel", "libkernel" };
     rl_orbis_segment segs[2];
     fill_segments(segs);
-    rl_orbis_program p = make_program(segs, imports, 5, NULL, 0);
+    rl_orbis_program p = make_program(segs, imports, 4, NULL, 0);
     const rl_fn_entry entry = { CODE, 0x10, 0, sce_vec_entry };
     g_unit.fns = &entry;
     g_unit.fn_count = 1;
@@ -14012,7 +14011,7 @@ TEST(orbis_ps5_sce_vectors_import_io)
     p.app0 = dir.path;
     sce_vec_path = path;
     CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceKernelReadv,sceKernelWritev,sceKernelPreadv,sceKernelPwritev", 1), 0);
-    CHECK_EQ(rl_orbis_run(&p), 46);
+    CHECK_EQ(rl_orbis_run(&p), 1);
     sce_vec_path = NULL;
     f = fopen(path, "rb");
     CHECK(f != NULL);
