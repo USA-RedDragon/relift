@@ -93,6 +93,8 @@ impl State {
         for &src in &args[..n] {
             if src >= 256 {
                 self.require(src - 256)?;
+            } else if src == 107 && !compare && self.scalars & (1 << 107) != 0 {
+                continue;
             } else if !matches!(src, 240..=248)
                 && (!self.scalar(src, false) || src == 255 && !literal)
             {

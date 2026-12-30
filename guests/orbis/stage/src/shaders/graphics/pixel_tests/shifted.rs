@@ -266,6 +266,38 @@ fn shifted_sdwa_class() {
 }
 
 #[test]
+fn shifted_waited_vcc_high() {
+    let build =
+        |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
+    let mut words = shifted_buffer_mrt(5);
+    words.splice(
+        22..22,
+        [0xf4041a81, 0xfa000000, 0xbf8cc07f, 0xd541000a, 0x0426106b],
+    );
+    build(&words).expect("waited VCC high word");
+    let refuse = |w: &[u32]| {
+        assert_eq!(
+            build(w).err().as_deref(),
+            Some("pixel vector unavailable scalar")
+        );
+    };
+    let mut low = words.clone();
+    low[22] = 0xf4001a81;
+    refuse(&low);
+    let mut clobber = words.clone();
+    clobber.splice(25..25, [0x7c0c12f9, 0x06060008]);
+    refuse(&clobber);
+    let mut pending = words.clone();
+    pending.splice(25..25, [0xf4001ac1, 0xfa000004, 0xbf8cc17f]);
+    pending.insert(30, 0xbf8cc07f);
+    refuse(&pending);
+    pending[27] = 0xbf8cc07f;
+    build(&pending).expect("waited one-word replacement");
+    words[26] = 0x0426106c;
+    refuse(&words);
+}
+
+#[test]
 fn shifted_buffer_move() {
     let build =
         |w: &[u32]| super::catalog_inputs(w, 0x44444, [0x302, 0x302, 6, 0x2c0000, 1 << 24, 1]);
