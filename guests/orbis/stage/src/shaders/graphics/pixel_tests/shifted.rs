@@ -279,7 +279,22 @@ fn shifted_sdwa_class() {
     for bit in 8..32 {
         let mut bad = words.clone();
         bad[35] ^= 1 << bit;
-        assert!(build(&bad).is_err(), "CNDMASK control bit {bit}");
+        let result = build(&bad);
+        match bit {
+            9 | 10 | 17 | 18 | 20 | 21 | 25 | 26 | 28 | 29 => {
+                let c = result.unwrap_or_else(|e| panic!("CNDMASK control bit {bit}: {e}"));
+                assert!(super::sampled_opcode(&c,169));
+                assert_ne!(super::sampled_words(&c),super::sampled_words(&build(&words).unwrap()));
+            }
+            11 | 12 => {
+                let c = result.expect("DWORD result leaves no unused bits");
+                let mut canonical = words.clone();
+                canonical[35] ^= 1 << 11;
+                let reference=build(&canonical).unwrap();
+                assert_eq!(super::sampled_words(&c),super::sampled_words(&reference));
+            }
+            _ => assert!(result.is_err(), "CNDMASK control bit {bit}"),
+        }
     }
     let mut neq = words.clone();
     neq[30] = 0x7c1a4af9;
