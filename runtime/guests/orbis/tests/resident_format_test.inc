@@ -189,3 +189,94 @@ TEST(pm4_gfx10_resident_mrt)
     CHECK(!memcmp(cold[3], live, 65536));
     rl_orbis_pm4_free(p);
 }
+
+TEST(pm4_gfx10_resident_depth)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    CHECK(submit_setup());
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    p->publish = rl_orbis_compute_publish;
+    p->ordered_memory = true;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, resident_float, sizeof rect_vert, sizeof resident_float, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 32, .height = 32,
+                    .max_depth = 1, .right = 32, .bottom = 32 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    pipeline_device = rl_vkdev();
+    rlvk_dev device = *pipeline_device;
+    device.vkGetDeviceProcAddr = target_proc;
+    programs.device = &device;
+    enum { START = 0x1000000, TILE = 65536, N = TILE * 4 };
+    CHECK_EQ(rl_orbis_map_fixed(START, N, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA00A, (uint32_t[]){ 0, 0 }, 2));
+    static uint8_t cold[6][N], live[N];
+    d.color[0] = (rl_orbis_color){ .image = { START, 32, 32, 512, 4, RL_ORBIS_64KB_R_X, 0, 128 }, .write_mask = 15 };
+    for (unsigned mode = 0; mode < 3; mode++) {
+        bool zs = mode == 2;
+        d.depth = (rl_orbis_depth){ .test = true, .compare = 7,
+            .image = { START + TILE, 32, 32, zs ? 512 : 256, mode ? 4 : 2, zs ? RL_ORBIS_64KB_Z_X : 0, 0, zs ? 128 : 32 } };
+        if (zs) {
+            d.depth.stencil_test = d.depth.htile_zs = true;
+            d.depth.stencil = (rl_orbis_attachment){ START + 2 * TILE, 32, 32, 256, 1, RL_ORBIS_64KB_Z_X, 0, 256 };
+            d.depth.htile = (rl_orbis_attachment){ START + 3 * TILE, 0, 0, 32768, 0, 0, 0, 1 };
+        }
+        for (unsigned warm = 0; warm < 2; warm++) {
+            target_uploads = 0;
+            memset(live, 0x35, N);
+            for (unsigned i = 3 * TILE; i < N; i += 4)
+                memcpy(live + i, &(uint32_t){ 0xfffff3ff }, 4);
+            CHECK(rl_orbis_write(START, live, N));
+            for (unsigned step = 0; step < 6; step++) {
+                d.depth.write = step != 3;
+                d.depth.stencil_write = zs && d.depth.write;
+                d.depth.front = d.depth.back = (rl_orbis_stencil_face){ .compare = 7, .mask = 255,
+                    .write_mask = d.depth.stencil_write ? 255 : 0, .pass = 3, .reference = 17 };
+                d.raster.bottom = step + 1;
+                if (step == 2)
+                    CHECK(rl_orbis_write(START + (zs ? 3 * TILE - 1 : TILE + 31 * 256), &(uint8_t){ 9 }, 1));
+                if (zs && step == 4)
+                    CHECK(rl_orbis_write(START + 3 * TILE, &(uint32_t){ 0xf0 }, 4));
+                if ((!warm || !step) && p->draw_spare) {
+                    p->free_spare(p->draw_spare);
+                    p->draw_spare = NULL;
+                    p->published_color = false;
+                }
+                CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+                CHECK(rl_orbis_read(START, live, N));
+                CHECK(live[TILE] != 0x35);
+                if (zs)
+                    CHECK_EQ(live[2 * TILE], 17);
+                if (!warm)
+                    memcpy(cold[step], live, N);
+                else
+                    CHECK(!memcmp(cold[step], live, N));
+            }
+            if (warm)
+                CHECK_EQ(target_uploads, zs ? 5 : 3);
+            else
+                CHECK_EQ(target_uploads, 12);
+        }
+    }
+    CHECK(rl_orbis_write(START + 3 * TILE, &(uint32_t){ 1 }, 4));
+    CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK(strstr(p->error, "unsupported HTILE ZMASK"));
+    CHECK(rl_orbis_read(START, live, N));
+    CHECK(!memcmp(cold[5], live, 3 * TILE));
+    rl_orbis_pm4_free(p);
+}

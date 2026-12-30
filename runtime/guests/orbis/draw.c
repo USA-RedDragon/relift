@@ -68,16 +68,16 @@ enum { NGG_INDEX = 384 * 4, NGG_ARGS = 416 * 4, NGG_BYTES = NGG_ARGS + sizeof(Vk
 enum { RESIDENT_LIMIT = 64 * 1024 * 1024 };
 
 typedef struct resident_color {
-    rl_orbis_attachment surface;
+    rl_orbis_attachment surface, stencil;
     VkFormat format;
     VkImage image;
     VkDeviceMemory memory;
     VkImageView view;
     PFN_vkDestroyImageView destroy_view;
-    uint8_t *tiles;
+    uint8_t *tiles, *stencil_tiles;
     const rl_orbis_color_info *info;
     bool sampleable;
-    size_t allocation, tile_bytes;
+    size_t allocation, tile_bytes, stencil_bytes;
     VkRect2D damage;
 } resident_color;
 
@@ -520,7 +520,7 @@ static void drop_pipeline(draw_spare *s, saved_pipeline *entry)
 
 static size_t target_cost(const draw_target *t)
 {
-    return t->bytes * 2 + t->color.allocation + t->color.tile_bytes;
+    return t->bytes * 2 + t->color.allocation + t->color.tile_bytes + t->color.stencil_bytes;
 }
 
 static void drop_target(const rlvk_dev *v, draw_target *t)
@@ -532,6 +532,7 @@ static void drop_target(const rlvk_dev *v, draw_target *t)
         v->vkFreeMemory(v->device, (rlvk_handle)c->memory, NULL);
     }
     free(c->tiles);
+    free(c->stencil_tiles);
     free(t->before);
     free(t->after);
 }
@@ -733,7 +734,7 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
         if (t->bytes > RESIDENT_LIMIT)
             continue;
         resident_color *c = &t->color;
-        if (c->allocation && c->info && (c->tiles || !c->surface.mode)) {
+        if (c->allocation && c->format && (c->tiles || !c->surface.mode) && (!c->stencil.mode || c->stencil_tiles)) {
             c->image = j->image[i];
             c->memory = j->memory[i];
             c->view = j->view[i];
@@ -741,10 +742,11 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
             j->image[i] = 0;
             j->memory[i] = 0;
             j->view[i] = 0;
-            if (!i)
+            if (!i && j->colors)
                 p->published_color = true;
         } else {
             free(c->tiles);
+            free(c->stencil_tiles);
             *c = (resident_color){ 0 };
         }
         keep_target(s, *t);
@@ -820,6 +822,7 @@ static void destroy(rlvk_retired *entry)
     rl_vkdev_buf_free(v, &j->staging);
     for (unsigned i = 0; i < TARGETS; i++) {
         free(j->outputs[i].color.tiles);
+        free(j->outputs[i].color.stencil_tiles);
         free(j->outputs[i].before);
         free(j->outputs[i].after);
     }
@@ -897,7 +900,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     j->GetImageMemoryRequirements(j->device, j->image[i], &req);
     if (i >= SAMPLED && i < SAMPLED + TEXTURES && req.size <= RESIDENT_LIMIT)
         j->uploads[i - SAMPLED].allocation = (size_t)req.size;
-    if (i < j->colors && req.size <= RESIDENT_LIMIT)
+    if (i <= j->colors && req.size <= RESIDENT_LIMIT)
         j->outputs[i].color.allocation = (size_t)req.size;
     int type = rl_vkdev_memory_type(j->v, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
     if (type < 0)
@@ -934,6 +937,13 @@ static VkFormat color_format(const rl_orbis_color *c)
     return info->view[info->view[1] ? c->swap_rb * 2 + c->srgb : 0];
 }
 
+static VkFormat depth_format(const rl_orbis_depth *z)
+{
+    if (z->stencil_test)
+        return VK_FORMAT_D32_SFLOAT_S8_UINT;
+    return z->image.bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT;
+}
+
 static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_attachment *a = j->colors ? &d->color[0].image : j->depth_only ? &d->depth.image : &j->fragment_store;
@@ -945,10 +955,7 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     for (unsigned i = 0; i < count; i++) {
         bool depth = i == j->colors;
         const rl_orbis_attachment *image = depth ? &d->depth.image : &d->color[i].image;
-        VkFormat fmt = depth ? (image->bytes_per_pixel == 2 ? VK_FORMAT_D16_UNORM : VK_FORMAT_D32_SFLOAT)
-                             : color_format(&d->color[i]);
-        if (depth && d->depth.stencil_test)
-            fmt = VK_FORMAT_D32_SFLOAT_S8_UINT;
+        VkFormat fmt = depth ? depth_format(&d->depth) : color_format(&d->color[i]);
         j->formats[i] = fmt;
         if (!j->image[i] && !create_image(j, image, i, fmt, NULL))
             return false;
@@ -1340,7 +1347,7 @@ static void copy_area(uint8_t *dst, const uint8_t *src, const rl_orbis_attachmen
 /** @brief take_target swapped the old output and input. If every guest tile
  * still matched, repair their previous difference before overlaying the new
  * one. Otherwise staging already contains the full uploaded input. */
-static void snapshot(draw_job *j)
+static void snapshot(draw_job *j, const rl_orbis_depth *z)
 {
     for (unsigned i = 0; i <= j->colors; i++) {
         draw_target *t = &j->outputs[i];
@@ -1349,7 +1356,11 @@ static void snapshot(draw_job *j)
         const uint8_t *src = (uint8_t *)j->staging.map + (i < j->colors ? j->offsets[i] : j->colors ? j->depth_offset : 0);
         const rl_orbis_attachment *a = &t->color.surface;
         VkRect2D area = t->damage;
-        if (!t->loaded || (area.extent.width == a->width && area.extent.height == a->height)) {
+        if (i == j->colors && t->loaded && !z->write && !z->stencil_write) {
+            uint8_t *swap = t->after;
+            t->after = t->before;
+            t->before = swap;
+        } else if (i == j->colors || !t->loaded || (area.extent.width == a->width && area.extent.height == a->height)) {
             rl_bulk_copy(t->after, src, t->bytes);
         } else {
             VkRect2D prev = t->color.damage;
@@ -1455,7 +1466,12 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     depth[1].bufferOffset = j->stencil_offset;
     depth[1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
     VkPipelineStageFlags tests = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-    if (d->depth.test) {
+    if (d->depth.test && j->outputs[j->colors].loaded) {
+        transition(j, j->colors, cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                   VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                   VK_PIPELINE_STAGE_TRANSFER_BIT | tests, tests);
+    } else if (d->depth.test) {
         transition(j, j->colors, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         j->CmdCopyBufferToImage(cmd, (VkBuffer)j->staging.buffer, j->image[j->colors], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1 + d->depth.stencil_test, depth);
@@ -1501,9 +1517,10 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
                                rl_orbis_color_desc(&d->color[i])->host_bytes;
         j->CmdCopyImageToBuffer(cmd, j->image[i], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
     }
-    if (d->depth.write || d->depth.stencil_write) {
+    if (d->depth.write || d->depth.stencil_write || j->outputs[j->colors].color.format)
         transition(j, j->colors, cmd, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, tests, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    if (d->depth.write || d->depth.stencil_write) {
         j->CmdCopyImageToBuffer(cmd, j->image[j->colors], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1 + d->depth.stencil_test, depth);
     }
     if (j->kept_sample)
@@ -1570,6 +1587,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                              uint32_t origin_x, uint32_t origin_y, draw_target *job, rl_shadow_kind kind)
 {
     uint32_t bpp = a->bytes_per_pixel;
+    uint8_t **saved = job ? (kind == SH_STENCIL ? &job->color.stencil_tiles : &job->color.tiles) : NULL;
     rl_orbis_gfx10_layout layout;
     if (a->mode && a->mode != RL_ORBIS_CI_DEPTH_1D &&
         (!bpp || !rl_orbis_gfx10_layout_init(&layout, a->mode, bpp, a->pitch / bpp, a->pipe_bank_xor)))
@@ -1584,18 +1602,20 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
             uint64_t span = (uint64_t)a->pitch * a->storage_rows;
             bool ready = !guarded || (p->write == rl_orbis_agc_write && span <= SIZE_MAX &&
                                       rl_orbis_draw_write_lock(a->address, (size_t)span));
-            if (job && !after && !job->color.tiles) {
+            if (saved && !after && !*saved) {
                 uint64_t count = ((uint64_t)a->width + layout.width - 1) / layout.width *
                                  (((uint64_t)a->height + layout.height - 1) / layout.height);
                 if (count && count <= RESIDENT_LIMIT / 65536)
-                    job->color.tiles = malloc((size_t)count * 65536);
-                if (job->color.tiles)
-                    job->color.tile_bytes = (size_t)count * 65536;
+                    *saved = malloc((size_t)count * 65536);
+                if (*saved) {
+                    size_t *size = kind == SH_STENCIL ? &job->color.stencil_bytes : &job->color.tile_bytes;
+                    *size = (size_t)count * 65536;
+                }
             }
             rl_orbis_tile_io io = {
                 .kind = kind, .read = p->read, .publish = p->publish == rl_orbis_compute_publish ? rl_orbis_draw_publish : p->publish,
                 .workers = p->draw_spare ? &p->draw_spare->workers : NULL, .locked = guarded,
-                .saved = job ? job->color.tiles : NULL, .reuse = job && job->loaded
+                .saved = saved ? *saved : NULL, .reuse = job && job->loaded
             };
             bool ok = ready && rl_orbis_transfer_tiles(&io, a, &layout, before, after, tile);
             if (job && !after && !io.reuse)
@@ -1608,8 +1628,8 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
         }
     }
     if (job) {
-        free(job->color.tiles);
-        job->color.tiles = NULL;
+        free(*saved);
+        *saved = NULL;
         job->loaded = false;
     }
     for (uint32_t y = 0; y < a->height; y++) {
@@ -1743,7 +1763,7 @@ static uint32_t htile_offset(unsigned width, unsigned x, unsigned y)
 /** @brief Mesa ac_descriptors.h HTILE_Z(S)_CLEAR_REG and PAL c5e80007
  * Gfx9Htile::GetInitialValue. Only endpoint clears with matching registers. */
 static bool htile_load(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_depth *z,
-                       const uint8_t *keys, uint8_t *depth, uint8_t *stencil)
+                       const uint8_t *keys, uint8_t *depth, uint8_t *stencil, draw_target *target)
 {
     uint32_t clear = rl_orbis_pm4_reg(p, 0xA00B), s = rl_orbis_pm4_reg(p, 0xA00A);
     uint32_t width = z->image.width, mask = z->htile_zs ? 0xFFFFF00Fu : UINT32_MAX;
@@ -1769,6 +1789,11 @@ static bool htile_load(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
                 return rl_orbis_pm4_fail(p, k, "unsupported HTILE DB_STENCIL_CLEAR");
             if (zm && sm)
                 continue;
+            if (target->loaded) {
+                rl_bulk_copy(depth, target->before, target->bytes);
+                target->loaded = false;
+            }
+            target->color.format = VK_FORMAT_UNDEFINED;
             for (unsigned row = 0; row < 8; row++) {
                 size_t pixel = (size_t)(y + row) * width + x;
                 if (!zm)
@@ -1850,7 +1875,7 @@ static bool take_target(draw_job *j, draw_spare *s, unsigned slot, size_t bytes)
         draw_target *entry = &s->targets[i];
         resident_color *c = &entry->color;
         if (entry->bytes != bytes || c->format != t->color.format ||
-            (c->image && !same_surface(&c->surface, &t->color.surface)))
+            (c->image && (!same_surface(&c->surface, &t->color.surface) || !same_surface(&c->stencil, &t->color.stencil))))
             continue;
         draw_target old = remove_target(s, i);
         t->before = old.after;
@@ -1871,16 +1896,17 @@ static bool take_target(draw_job *j, draw_spare *s, unsigned slot, size_t bytes)
     return t->before && t->after;
 }
 
-static bool read_target(rl_orbis_pm4 *p, draw_target *t, const rl_orbis_attachment *image, rl_shadow_kind kind)
+static bool read_target(rl_orbis_pm4 *p, draw_target *t, const rl_orbis_attachment *image, size_t offset, rl_shadow_kind kind)
 {
-    uint8_t *input = !image->mode && t->loaded ? t->after : t->before;
+    uint8_t *before = t->before + offset;
+    uint8_t *input = !image->mode && t->loaded ? t->after + offset : before;
     if (!transfer_surface(p, image, input, NULL, 0, 0, image->mode && t->color.format ? t : NULL, kind))
         return false;
-    if (input != t->before) {
+    if (input != before) {
         size_t n = (size_t)image->width * image->height * image->bytes_per_pixel;
-        t->loaded = !memcmp(input, t->before, n);
+        t->loaded = !memcmp(input, before, n);
         if (!t->loaded)
-            rl_bulk_copy(t->before, input, n);
+            rl_bulk_copy(before, input, n);
     }
     return true;
 }
@@ -1956,6 +1982,15 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     }
     draw_target *aux = &j->outputs[j->colors];
     size_t start = j->colors ? j->depth_offset : 0;
+    const rl_orbis_depth *z = &d->depth;
+    if (p->publish && z->test && bytes - start <= RESIDENT_LIMIT &&
+        (!z->image.mode || (z->image.mode == RL_ORBIS_64KB_Z_X && p->write == rl_orbis_agc_write)) &&
+        (!z->stencil_test || z->stencil.mode == z->image.mode)) {
+        aux->color.surface = z->image;
+        aux->color.format = depth_format(z);
+        if (z->stencil_test)
+            aux->color.stencil = z->stencil;
+    }
     if (bytes > start && !take_target(j, s, j->colors, bytes - start))
         return rl_orbis_pm4_fail(p, k, "out of memory staging auxiliary target");
     if (rl_shadow_on()) {
@@ -1966,11 +2001,11 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
     if (!j->colors && !j->depth_only && !transfer(p, &j->fragment_store, aux->before, NULL, 0, 0, SH_STORE))
         return rl_orbis_pm4_fail(p, k, "guest fragment storage image read failed");
     for (unsigned i = 0; i < j->colors; i++)
-        if (!read_target(p, &j->outputs[i], &d->color[i].image, SH_TARGET))
+        if (!read_target(p, &j->outputs[i], &d->color[i].image, 0, SH_TARGET))
             return rl_orbis_pm4_fail(p, k, "guest color target read failed");
-    if (d->depth.test && !transfer(p, &d->depth.image, aux->before, NULL, 0, 0, SH_DEPTH))
+    if (d->depth.test && !read_target(p, aux, &d->depth.image, 0, SH_DEPTH))
         return rl_orbis_pm4_fail(p, k, "guest depth target read failed");
-    if (d->depth.stencil_test && !transfer(p, &d->depth.stencil, aux->before + (j->stencil_offset - start), NULL, 0, 0, SH_STENCIL))
+    if (d->depth.stencil_test && !read_target(p, aux, &d->depth.stencil, j->stencil_offset - start, SH_STENCIL))
         return rl_orbis_pm4_fail(p, k, "guest stencil target read failed");
     if (c->dcc_bytes)
         plan_dcc_clear(j, c);
@@ -1984,11 +2019,11 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             for (size_t n = 0; n < t->bytes / 4; n++)
                 dst[4 * n + 3] = t->before[n];
     }
-    if (aux->bytes)
+    if (aux->bytes && !aux->loaded)
         rl_bulk_copy((uint8_t *)j->staging.map + start, aux->before, aux->bytes);
     if (d->depth.htile.pitch && !htile_load(p, k, &d->depth, j->dcc + d->color[0].dcc_bytes,
                                            (uint8_t *)j->staging.map + j->depth_offset,
-                                           (uint8_t *)j->staging.map + j->stencil_offset))
+                                           (uint8_t *)j->staging.map + j->stencil_offset, aux))
         return false;
     if (d->color[0].dcc_bytes && !resolve_dcc(p, k, &d->color[0].image, 0, j->dcc, j->staging.map, j))
         return false;
@@ -5257,7 +5292,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 }
             }
             if (!rl_vkdev_read_begin(v, &j->staging)) {
-                snapshot(j);
+                snapshot(j, &d->depth);
                 rl_vkdev_read_end();
                 draw_target *aux = &j->outputs[j->colors];
                 reason = j->colors ? "guest color target write failed" : "guest fragment storage image write failed";
@@ -5277,12 +5312,13 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     htile_update(j, p, &d->depth, keys);
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
-                    ok = transfer(p, z, aux->before, aux->after, 0, 0, SH_DEPTH);
+                    ok = transfer_surface(p, z, aux->before, aux->after, 0, 0, aux->color.tiles ? aux : NULL, SH_DEPTH);
                 }
                 if (ok && d->depth.stencil_write) {
                     reason = "guest stencil target write failed";
                     size_t offset = j->stencil_offset - j->depth_offset;
-                    ok = transfer(p, &d->depth.stencil, aux->before + offset, aux->after + offset, 0, 0, SH_STENCIL);
+                    ok = transfer_surface(p, &d->depth.stencil, aux->before + offset, aux->after + offset,
+                                          0, 0, aux->color.stencil_tiles ? aux : NULL, SH_STENCIL);
                 }
                 if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write)) {
                     reason = "HTILE metadata write failed";
