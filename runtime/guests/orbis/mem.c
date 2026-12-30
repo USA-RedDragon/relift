@@ -2723,7 +2723,7 @@ void rl_ps_versions_unlock(void)
     }
 }
 
-static bool ps_inverse_locked(uint64_t addr, size_t bytes, rl_orbis_direct_run *run)
+static bool ps_interval_locked(uint64_t addr, size_t bytes, uint32_t rights, rl_orbis_direct_run *run)
 {
     rl_orbis_ps_read_span span;
     if (!ps_versions_held || !versions_available_locked() ||
@@ -2735,16 +2735,21 @@ static bool ps_inverse_locked(uint64_t addr, size_t bytes, rl_orbis_direct_run *
     size_t count = 0;
     if (direct_identity_locked(start, size, &range, run, 1, &count) != RL_DIRECT_OK || count != 1 ||
         run->addr != start || run->size != size || (run->offset & mask) || !run->gpu_only ||
-        run->perm != RL_VM_NONE || run->protection != RL_ORBIS_PROT_GPU_READ ||
+        run->perm != RL_VM_NONE || run->protection != rights ||
         run->view != span.view || run->lifetime != span.lifetime || run->offset + (addr - start) != span.offset ||
         rl_orbis_video_observed_locked(start, size) || rl_cw_host_masked(&g_vm, start, size) ||
-        rl_cw_host_code_guarded(&g_vm, start, size) || !image_gpu_access_locked(start, size, RL_ORBIS_PROT_GPU_READ) ||
+        rl_cw_host_code_guarded(&g_vm, start, size) || !image_gpu_access_locked(start, size, rights) ||
         g_versions_map != __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
         return false;
     run->addr = addr;
     run->offset = span.offset;
     run->size = bytes;
     return true;
+}
+
+static bool ps_inverse_locked(uint64_t addr, size_t bytes, rl_orbis_direct_run *run)
+{
+    return ps_interval_locked(addr, bytes, RL_ORBIS_PROT_GPU_READ, run);
 }
 
 uint64_t rl_ps_read_record_locked(uint64_t addr, size_t bytes)
@@ -2891,6 +2896,23 @@ static bool direct_gpu_copy(direct_alloc *a, uint64_t offset, uint8_t *dst, cons
 static uint64_t ps_serial;
 static _Thread_local uint64_t ps_epoch;
 
+static const char *ps_color_locked(const rl_ps_refill *r, rl_orbis_direct_run *run, uint8_t **guest)
+{
+    uint32_t rights = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
+    if (r->target_bytes != sizeof r->pixels || !ps_interval_locked(r->target, sizeof r->pixels, rights, run))
+        return "PS retry color target";
+#if defined(__linux__)
+    uint8_t *view = direct_delta_view(direct_view_at(r->target)->alloc);
+    if (!view)
+        return "PS retry color mapping";
+    *guest = view + run->offset;
+    return NULL;
+#else
+    (void)guest;
+    return "PS retry color mapping";
+#endif
+}
+
 static const char *ps_open_locked(rl_ps_refill *r)
 {
     uint64_t target = r->target, bytes = r->target_bytes;
@@ -2902,6 +2924,18 @@ static const char *ps_open_locked(rl_ps_refill *r)
         return "PS retry writers";
     if (ps_serial == UINT64_MAX)
         return "PS retry epoch exhausted";
+    if (r->color) {
+        rl_orbis_direct_run run;
+        uint8_t *guest;
+        const char *reason = ps_color_locked(r, &run, &guest);
+        if (reason)
+            return reason;
+        r->target_token = rl_versions_record_locked(target, sizeof r->original, &run, 1);
+        if (!r->target_token)
+            return "PS retry writers";
+        memcpy(r->original, guest, sizeof r->original);
+        memcpy(r->pixels, r->original, sizeof r->pixels);
+    }
     r->epoch = ps_epoch = ++ps_serial;
     r->target_lifetime = v->alloc->lifetime;
     r->target_offset = v->offset + (target - v->addr);
@@ -2910,8 +2944,8 @@ static const char *ps_open_locked(rl_ps_refill *r)
     return NULL;
 }
 
-const char *rl_ps_refill_begin(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
-                              unsigned count, uint64_t target, uint64_t bytes)
+static const char *ps_start(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+                            unsigned count, uint64_t target, uint64_t bytes, bool color)
 {
     if (ownership != RL_PS_ISOLATED_FIXTURE)
         return "PS retry writers";
@@ -2921,11 +2955,23 @@ const char *rl_ps_refill_begin(rl_ps_refill *r, rl_ps_ownership ownership, const
         return "PS retry nested";
     if (!rl_ps_versions_lock())
         return "PS retry writers";
-    *r = (rl_ps_refill){ .target = target, .target_bytes = bytes, .site_count = count };
+    *r = (rl_ps_refill){ .target = target, .target_bytes = bytes, .site_count = count, .color = color };
     memcpy(r->sites, sites, count * sizeof *sites);
     const char *reason = ps_open_locked(r);
     rl_ps_versions_unlock();
     return reason;
+}
+
+const char *rl_ps_refill_begin(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+                              unsigned count, uint64_t target, uint64_t bytes)
+{
+    return ps_start(r, ownership, sites, count, target, bytes, false);
+}
+
+const char *rl_ps_refill_color(rl_ps_refill *r, rl_ps_ownership ownership, const rl_ps_site *sites,
+                              unsigned count, uint64_t target, uint64_t bytes)
+{
+    return ps_start(r, ownership, sites, count, target, bytes, true);
 }
 
 void rl_ps_refill_end(void)
@@ -2933,7 +2979,7 @@ void rl_ps_refill_end(void)
     ps_epoch = 0;
 }
 
-static bool ps_current_locked(const rl_ps_refill *r)
+static bool ps_current_locked(const rl_ps_refill *r, uint8_t **output)
 {
     if (r->topology != g_pixel_topology || r->map != __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE))
         return false;
@@ -2942,6 +2988,15 @@ static bool ps_current_locked(const rl_ps_refill *r)
         const rl_ps_site *s = &r->sites[entry->site];
         if (!rl_ps_read_match_locked(s->base + s->offset, entry->span.bytes, entry->token))
             return false;
+    }
+    if (r->color) {
+        rl_orbis_direct_run run;
+        uint8_t *guest;
+        if (ps_color_locked(r, &run, &guest) || run.lifetime != r->target_lifetime ||
+            run.offset != r->target_offset || !rl_versions_match_locked(r->target, sizeof r->pixels, r->target_token))
+            return false;
+        if (output)
+            *output = guest;
     }
     return true;
 }
@@ -3002,6 +3057,10 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
 static const char *ps_restart_locked(rl_ps_refill *r)
 {
     memset(r->entries, 0, sizeof r->entries);
+    memset(r->original, 0, sizeof r->original);
+    memset(r->pixels, 0, sizeof r->pixels);
+    r->target_token = 0;
+    r->complete = false;
     r->count = r->bytes = 0;
     if (r->restarted)
         return "PS retry version changed";
@@ -3013,6 +3072,45 @@ static const char *ps_restart_locked(rl_ps_refill *r)
     if (!reason)
         r->restarted = true;
     return reason;
+}
+
+static bool ps_lock(rl_ps_refill *r)
+{
+    bool valid = !r->color || r->target_token;
+    for (unsigned i = 0; i < r->count; ++i)
+        if (!r->entries[i].token)
+            valid = false;
+    if (valid && rl_ps_versions_lock())
+        return true;
+    r->stop = "PS retry writers";
+    return false;
+}
+
+rl_ps_action rl_ps_refill_commit(rl_ps_refill *r)
+{
+    if (r->stop)
+        return RL_PS_STOP;
+    if (!ps_epoch || ps_epoch != r->epoch)
+        r->stop = "PS retry epoch lost";
+    else if (!r->color)
+        r->stop = "PS retry color missing";
+    else if (!r->complete)
+        r->stop = "PS retry incomplete";
+    if (r->stop || !ps_lock(r))
+        return RL_PS_STOP;
+    uint8_t *guest = NULL;
+    bool current = ps_current_locked(r, &guest);
+    if (current) {
+        write_backstop_locked(r->target, sizeof r->pixels);
+        memcpy(guest, r->pixels, sizeof r->pixels);
+        ps_epoch = 0;
+    } else {
+        r->stop = ps_restart_locked(r);
+        if (!r->stop)
+            ++r->repeats;
+    }
+    rl_ps_versions_unlock();
+    return r->stop ? RL_PS_STOP : current ? RL_PS_COMMITTED : RL_PS_RESTART;
 }
 
 rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const uint32_t *terminal)
@@ -3038,19 +3136,14 @@ rl_ps_action rl_ps_refill_step(rl_ps_refill *r, const rl_ps_request *q, const ui
         r->stop = q->kind == RL_PS_NEED_DESCRIPTOR ? "PS retry descriptor unsupported" : "PS retry kind";
     if (r->stop)
         return RL_PS_STOP;
-    for (unsigned i = 0; i < r->count; ++i)
-        if (!r->entries[i].token) {
-            r->stop = "PS retry writers";
-            return RL_PS_STOP;
-        }
-    if (!rl_ps_versions_lock()) {
-        r->stop = "PS retry writers";
+    if (!ps_lock(r))
         return RL_PS_STOP;
-    }
-    bool changed = !ps_current_locked(r);
+    bool changed = !ps_current_locked(r, NULL);
     if (!changed && q->claimed) {
         r->stop = ps_copy_locked(r, q);
-        changed = !r->stop && !ps_current_locked(r);
+        changed = !r->stop && !ps_current_locked(r, NULL);
+        if (!changed && !r->stop && r->color)
+            memcpy(r->pixels, r->original, sizeof r->pixels);
     }
     if (changed)
         r->stop = ps_restart_locked(r);

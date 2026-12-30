@@ -15,6 +15,7 @@ static bool tracing, reject_full, discarded_after_unmap;
 static unsigned attempts, temporary, removed;
 static void *kept;
 static unsigned backing_reads;
+_Thread_local size_t test_orbis_reject_delta;
 _Thread_local void (*test_orbis_before_pread)(void *);
 _Thread_local void *test_orbis_before_pread_arg;
 _Thread_local ssize_t (*test_orbis_pread_size)(size_t, off_t);
@@ -47,6 +48,12 @@ int __wrap_rl_shm_sparse_discard(rl_shm *, uint64_t, uint64_t);
 
 void *__wrap_mmap(void *hint, size_t len, int prot, int flags, int fd, off_t offset)
 {
+    if (test_orbis_reject_delta && len == test_orbis_reject_delta && !hint && fd >= 0 &&
+        (flags & MAP_SHARED) && (prot & PROT_WRITE)) {
+        test_orbis_reject_delta = 0;
+        errno = ENOMEM;
+        return MAP_FAILED;
+    }
     if (!tracing || hint || fd < 0 || !(flags & MAP_SHARED) || !(prot & PROT_WRITE))
         return __real_mmap(hint, len, prot, flags, fd, offset);
     if (len != 2 * tile) {
