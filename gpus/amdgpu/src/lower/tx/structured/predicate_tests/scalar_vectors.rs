@@ -31,7 +31,7 @@ fn shader_scalar_vectors() {
         }
         code.push(moved);
         code.push(0x851a8081);
-        let check = |src, expected| {
+        let check = |src: u32, expected: u32| {
             let mut body = code.clone();
             body.push(0x7e040200 | src);
             sample(&[&PREFIX, &body, &TAIL]).unwrap_or_else(|e| panic!("{line}: {e}"));
