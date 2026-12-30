@@ -8710,23 +8710,35 @@ static void submit_graphics(enum graphics_feature feature)
                 memcpy(tiled, bc, sizeof bc);
                 tiled[10] = ((DATA + 0xC000) >> 8) | 0xCF;
                 tiled[13] |= RL_ORBIS_64KB_R_X << 20;
-                for (unsigned level = 0; level < 2; level++) {
+                /** @brief AMD Gfx10Lib::ComputeSurfaceInfoMacroTiled, R_X with XOR 0xCF.
+                 * Single level, then 8x8 views in the tail of 16, 32 and 64 square images. */
+                static const uint16_t offsets[2][4][4] = {
+                    { { 0xcf00, 0xcf08, 0xcf10, 0xcf18 }, { 0xcb00, 0xcb08, 0xcb10, 0xcb18 },
+                      { 0xc700, 0xc708, 0xc710, 0xc718 }, { 0x8d00, 0x8d08, 0x8d10, 0x8d18 } },
+                    { { 0xcf00, 0xcf10, 0xcf20, 0xcf30 }, { 0xcb00, 0xcb10, 0xcb20, 0xcb30 },
+                      { 0x4d00, 0x4d10, 0x4d20, 0x4d30 }, { 0xcd00, 0xcd10, 0xcd20, 0xcd30 } },
+                };
+                for (unsigned level = 0; level < 4; level++) {
                     if (level) {
+                        uint32_t dim = (8u << level) - 1;
                         tiled[11] |= 3u << 30;
-                        tiled[12] = 0x80000003 | (15 << 14);
-                        tiled[13] |= 0x11000;
+                        tiled[12] = 0x80000000u | (dim >> 2) | (dim << 14);
+                        tiled[13] = (tiled[13] & ~0xff000u) | (level * 0x11000);
                         tiled[15] = 3 << 4;
                     }
+                    memset(image + 0xC000, 0, 65536);
                     for (unsigned j = 0; j < 4; j++) {
-                        unsigned offset = ((j & 1) * bytes + (j >> 1) * 2 * bytes) ^ 0xCF00 ^ (level ? 0x400 : 0);
+                        unsigned offset = offsets[bytes == 16][level][j];
                         memcpy(image + 0xC000 + offset, image + 0x4000 + j / 2 * 256 + j % 2 * bytes, bytes);
                     }
-                    image[0x74] = level + 1;
+                    image[0x74] = level ? 2 : 1;
                     memcpy(image + (tail - g_data), tiled, sizeof tiled);
                     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
                 }
+
                 tiled[10] = (DATA + 0x5000) >> 8;
-                tiled[13] &= ~(31u << 20);
+                tiled[12] = 0x80000003 | (15 << 14);
+                tiled[13] = bc[13] | 0x11000;
                 memcpy(image + 0x5200, image + 0x4000, 512);
                 memcpy(image + (tail - g_data), tiled, sizeof tiled);
                 CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
@@ -9084,6 +9096,11 @@ static void submit_graphics(enum graphics_feature feature)
         filtered[13] |= 27 << 20;
         memcpy(image + (tail - g_data), filtered, sizeof filtered);
         CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "array slice stride"));
+        filtered[14] = (1 << 16) | 1;
+        filtered[11] = (sample[11] & ~(511u << 20)) | (169u << 20);
+        memcpy(image + (tail - g_data), filtered, sizeof filtered);
+        CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "array slice stride"));
+        filtered[11] = sample[11];
         stages[1].spv = Volume;
         stages[1].requirements ^= RL_ORBIS_PS_3D | (1u << 29);
         filtered[13] = 0xA0000FAC;

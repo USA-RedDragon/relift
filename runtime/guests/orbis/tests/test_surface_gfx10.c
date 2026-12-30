@@ -35,6 +35,42 @@ TEST(pm4_gfx10_addrlib_tiles)
     CHECK(!rl_orbis_gfx10_offset(26, 4, 128, 0, 0, 0, &offset));
 }
 
+/** @brief AMD PAL c5e800072a32 and Mesa d31140da86c6 gfx10SwizzlePattern.h,
+ * Navi1x 16 pipes, slice zero. Fold each PATINFO-expanded address in tile
+ * (1,1) of a three-tile pitch, row major, with external XOR 0x89 for X modes. */
+TEST(pm4_gfx10_addrlib_nonzero_tile)
+{
+    static const struct { uint32_t mode, bytes, width, height; uint64_t expected; } cases[] = {
+        { 27, 1, 256, 256, UINT64_C(0x00b1d5e1df134325) },
+        { 24, 1, 256, 256, UINT64_C(0xc686995931f2e325) },
+        { 24, 2, 256, 128, UINT64_C(0x75dbfd8057212325) },
+        { 27, 8, 128, 64, UINT64_C(0x868e48f66ceb8325) },
+        { 27, 16, 64, 64, UINT64_C(0x05e5e18a9d1f4325) },
+        { 5, 2, 64, 32, UINT64_C(0xdb8c04e07961ab25) },
+        { 5, 8, 32, 16, UINT64_C(0x911ce985f79ddb25) },
+        { 5, 16, 16, 16, UINT64_C(0xdb343bd900726f25) },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uint32_t mode = cases[i].mode, bytes = cases[i].bytes, w = cases[i].width, h = cases[i].height;
+        rl_orbis_gfx10_layout layout;
+        if (mode != RL_ORBIS_4KB_S)
+            CHECK(rl_orbis_gfx10_layout_init(&layout, mode, bytes, 3 * w, 0x89));
+        uint64_t hash = UINT64_C(14695981039346656037);
+        for (uint32_t y = h; y < 2 * h; y++) {
+            for (uint32_t x = w; x < 2 * w; x++) {
+                uint64_t offset;
+                if (mode == RL_ORBIS_4KB_S) {
+                    CHECK(rl_orbis_gfx10_4kb_s_2d_offset(bytes, 3 * w, x, y, &offset));
+                } else {
+                    CHECK(rl_orbis_gfx10_address(&layout, x, y, &offset));
+                }
+                hash = (hash ^ offset) * UINT64_C(1099511628211);
+            }
+        }
+        CHECK_EQ(hash, cases[i].expected);
+    }
+}
+
 TEST(pm4_gfx10_transfer_offsets)
 {
     const unsigned modes[] = { 27, 24, 24, 27, 27, 24 };
