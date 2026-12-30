@@ -1,3 +1,3 @@
 # WonderSwan
 
-Cartridge images of the WonderSwan and WonderSwan Color are read (footer, save type, mapper, bank map), the V30MZ lifter is generated from our Sail model and checked against ares, and discovery and lifting to C units per ROM bank pass on synthetic cartridges only; there is no runtime yet, so nothing runs.
+Cartridge readers and banked V30MZ lifting feed a headless runtime. `make -C runtime test-ws` runs an authored Color cartridge for six timing frames through lifted ROM and RAM code, with three VBlank interrupts serviced. No display, audio, keypad, DMA, persistent saves or game runs are verified.

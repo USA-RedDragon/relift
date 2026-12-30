@@ -422,6 +422,7 @@ runtime/cpus/teak	-		standalone TeakLite II sequencer, not yet run by a guest; D
 runtime/cpus/spc700	-		the SPC700 per-CPU runtime layer (context, RESET entry, SLEEP and STOP halts, miss reports), not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
 runtime/cpus/spu	ps3	Cell SPU instructions	
 runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	
+runtime/cpus/v30mz	ws	V30MZ instructions	bus timing and interrupt entry for lifted V30MZ instructions
 runtime/cpus/v810	vb	V810 instructions	
 runtime/cpus/v810	vb	CPU: V810 timing	
 runtime/cpus/w65c816	-		the 65C816 per-CPU runtime layer (context, interrupt entries per mode, WAI and STP, miss reports), not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
@@ -599,6 +600,7 @@ runtime/guests/wiiu	wiiu	Cafe OS exports
 runtime/guests/wiiu	wiiu	Graphics: Latte registers	
 runtime/guests/windows	windows	Runtime	
 runtime/guests/windows	windows	ntdll syscalls	
+runtime/guests/ws	ws	Hardware: I/O ports, DMA and timers	bank windows, line timing and interrupts; no DMA
 runtime/guests/ps2	ps2	Hardware: DMAC, SIF	
 runtime/guests/ps2	ps2	Registers: DMAC, timers, CDVD, IOP	
 runtime/guests/xbox	xbox	Hardware: devices and registers	PCI configuration and SMBus controller ports

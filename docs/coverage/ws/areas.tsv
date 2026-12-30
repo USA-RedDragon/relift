@@ -9,5 +9,5 @@ V30MZ instructions	cpu	census:cpus/x86/v30mz/census.tsv	v30mz
 Graphics: display controller	gpu	-	-
 Audio: sound channels	audio	-	-
 Input: keypad	input	-	-
-Hardware: I/O ports, DMA and timers	registers	-	-
+Hardware: I/O ports, DMA and timers	registers	io	*
 System software	os	n/a	the WonderSwan boot ROM only shows the logo and starts the cartridge; games make no BIOS calls

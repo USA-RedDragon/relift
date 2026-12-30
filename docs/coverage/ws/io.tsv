@@ -1,0 +1,29 @@
+# title: WonderSwan SoC system ports: hardware flags and the boot ROM lockout, the interrupt controller, the display timers and line counter, the cartridge bank ports, DMA, keypad and serial, and the start state
+# source: WSdev Wiki, Interrupts, Timers and Memory map pages, https://ws.nesdev.org/wiki/ (retrieved 2026-12-26; facts only), with ares ws/cpu/io.cpp, ws/ppu/io.cpp and ws/cartridge/io.cpp (ISC, commit 0b928930af4cc59ed99e942996f0d3c815379388) for the ports the wiki pages fetched did not list
+# scope: The ports the CPU-side runtime decodes itself (system, interrupts, timers, line counter, banks) and the other SoC system ports a later stage owns (DMA, keypad, serial, internal EEPROM, NMI), plus the start state without a boot ROM. Display palette and screen ports, sound channels and the cartridge EEPROM and RTC are tabled by their own stages.
+# evidence: tests
+id	name	group
+boot.state	Registers and ports at FFFF:0000 without a boot ROM (the boot ROM's end state)	System
+port.hw_flags	$A0 HW_FLAGS: boot ROM lockout (set only), Color SoC, ROM bus width, ROM wait	System
+port.int_base	$B0 interrupt vector offset (write) and requested vector (read)	Interrupts
+port.int_enable	$B2 interrupt enable; also gates setting status	Interrupts
+port.int_status	$B4 interrupt status (read)	Interrupts
+port.int_ack	$B6 interrupt acknowledge (write 1 to clear)	Interrupts
+port.nmi	$B7 NMI on low battery enable	Interrupts
+port.line_cur	$02 LINE_CUR current display line	Display timing
+port.line_cmp	$03 LINE_CMP line-match interrupt line	Display timing
+port.vtotal	$16 LCD_VTOTAL lines per frame minus 1	Display timing
+port.vsync	$17 LCD_VSYNC vertical sync line	Display timing
+port.timer_ctrl	$A2 timer control: HBlank and VBlank timer enable and repeat	Timers
+port.htimer_freq	$A4-$A5 HBlank timer reload	Timers
+port.vtimer_freq	$A6-$A7 VBlank timer reload	Timers
+port.htimer_ctr	$A8-$A9 HBlank timer counter (read)	Timers
+port.vtimer_ctr	$AA-$AB VBlank timer counter (read)	Timers
+port.bank_rom2	$C0 (and $CF) linear ROM window bank, 0x40000-0xFFFFF	Cartridge banks
+port.bank_sram	$C1 (and $D0, $D1) SRAM window bank, 0x10000-0x1FFFF	Cartridge banks
+port.bank_rom0	$C2 (and $D2, $D3) ROM bank 0 window, 0x20000-0x2FFFF	Cartridge banks
+port.bank_rom1	$C3 (and $D4, $D5) ROM bank 1 window, 0x30000-0x3FFFF	Cartridge banks
+port.dma	$40-$48 general DMA source, destination, length and control (Color)	DMA
+port.keypad	$B5 keypad matrix select and read	Keypad and serial
+port.serial	$B1 and $B3 serial data and control	Keypad and serial
+port.ieeprom	$BA-$BE internal EEPROM data, address, command and status	Internal EEPROM

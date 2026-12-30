@@ -2,4 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
-formats	partial	map.linear map.bank0 map.bank1	the reader maps a bank number to its image offset; the windows themselves are the runtime's, which does not exist yet
+formats	partial	map.linear map.bank0 map.bank1	the reader computes offsets and the runtime maps synthetic banks; switching executable banks at the same CS:IP has not been tested end to end
+io	partial	boot.state	without a boot ROM the run starts at FFFF:0000 in the post-boot state, so the time the boot ROM runs before it (its splash and checks) is skipped; the state is ares' power-on state and has not yet been checked against a lifted boot ROM's end state, mono or Color
+io	partial	port.vsync	readback only; no display signal is generated
+io	partial	port.bank_sram	bank changes retain data in memory, but sub-bank mirrors are not coherent on direct writes and there is no save persistence

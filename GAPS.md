@@ -2673,13 +2673,18 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### WonderSwan (`ws`)
 
-#### Banked V30MZ execution and devices (large; synthetic lift and ares CPU checks only)
+#### Banked V30MZ execution and devices (large; synthetic only)
 
-- Missing: WonderSwan and Color cartridge readers, the V30MZ lifter and bank-wise C emission are present. No runtime implements cartridge bank windows, machine I/O or save behavior, and no guest runs yet.
-- Why: The bank-number-to-image-offset reader cannot dispatch code under a changed runtime mapping.
-- Where: `guests/ws/formats/`, `guests/ws/analyze/`, `guests/ws/guest/`.
+- Present: `make -C runtime test-ws` checks the bank bus, timers and interrupt controller and runs lifted Color code through RAM and three VBlank handlers over six timing frames, not rendered frames.
+- Missing: same-PC execution across bank switches and monochrome execution have no end-to-end proof. Only statically discovered RAM forms with matching instruction bytes run; unknown RAM, SRAM and boot ROM code stop by name.
+- Missing: boot ROM execution and hardware timing validation. Reset uses ares power-on values, not verified post-boot state. The instruction census does not measure hardware accuracy.
+- Missing: display output, sound and keypad input. Bind them to the shared host window, audio and input paths.
+- Missing: DMA, serial, low-battery NMI, EEPROM commands and RTC. SRAM bank changes are in memory only; small mirrors do not track direct writes. Use shared saves for persistence.
+- Missing: CLI integration, external conformance suites and real cartridge runs.
+- Why: Synthetic code checks dispatch and line timing without proving the remaining devices.
+- Where: `guests/ws/`, `runtime/cpus/v30mz/`, `runtime/guests/ws/`.
 - Read first: `docs/coverage/ws/notes.tsv` and `guests/ws/STATE.md`.
-- Verify: Run a synthetic cartridge that changes banks and calls the same offset in each, verifies distinct answers, and saves and reloads a known value. Test monochrome and color devices separately.
+- Verify: Execute two banks at the same offset, compare the answers and reload a saved value on mono and Color. Compare timing with authorized hardware data.
 
 ### Sharp X68000 (`x68k`)
 
