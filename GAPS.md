@@ -2678,6 +2678,7 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 - Present: `make -C runtime test-ws` checks the bank bus, timers and interrupt controller and runs lifted Color code through RAM and three VBlank handlers over six timing frames, not rendered frames.
 - Missing: same-PC execution across bank switches and monochrome execution have no end-to-end proof. Only statically discovered RAM forms with matching instruction bytes run; unknown RAM, SRAM and boot ROM code stop by name.
 - Missing: boot ROM execution and hardware timing validation. Reset uses ares power-on values, not verified post-boot state. The instruction census does not measure hardware accuracy.
+- Unverified on hardware: a disabled timer at counter 1 still requests an enabled interrupt on each corresponding blank. This follows ares and [WSdev Timers](https://ws.nesdev.org/w/index.php?title=Timers&oldid=117), not a device measurement.
 - Missing: display output, sound and keypad input. Bind them to the shared host window, audio and input paths.
 - Missing: DMA, serial, low-battery NMI, EEPROM commands and RTC. SRAM bank changes are in memory only; small mirrors do not track direct writes. Use shared saves for persistence.
 - Missing: CLI integration, external conformance suites and real cartridge runs.

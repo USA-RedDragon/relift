@@ -254,6 +254,7 @@ void ws_raise(ws *m, unsigned irq)
 }
 
 /**
+ * At counter 1 each blank requests an interrupt even with countdown disabled (WSdev Timers, oldid 117; ares PPU::Timer::step).
  * coverage: ws/io port.timer_ctrl port.htimer_freq port.vtimer_freq port.htimer_ctr port.vtimer_ctr
  */
 static bool timer_step(ws_timer *t)
