@@ -103,6 +103,46 @@ pub struct DiscardSnapshotGuard {
     pub scalar_writes: u128,
 }
 
+fn uniform_lod_bypass(prefix: &[Inst], body: &[Inst]) -> Res<()> {
+    let mut producers = prefix
+        .iter()
+        .rev()
+        .filter(|i| !matches!(i.name(), "S_NOP" | "S_WAITCNT"));
+    let Some(cmp) = producers.next() else {
+        return stop("missing VCC producer");
+    };
+    if cmp.name() != "V_CMP_GT_F32"
+        || cmp.encoding().name != "ENC_VOPC"
+        || cmp.raw[0] & 511 >= 256
+        || !producers.next().is_some_and(|i| {
+            i.name() == "V_MOV_B32"
+                && i.encoding().name == "ENC_VOP1"
+                && i.raw[0] & 511 < 256
+                && i.field("VDST") == cmp.field("VSRC1")
+        })
+    {
+        return stop("snapshot LOD needs uniform VCC compare");
+    }
+    let mut query = false;
+    let mut pending = false;
+    for i in body {
+        match i.name() {
+            "S_WAITCNT" if i.raw[0] == 0xbf8c3f70 => pending = false,
+            "S_WAITCNT" | "S_NOP" => (),
+            "IMAGE_GET_LOD" if !query => {
+                query = true;
+                pending = true;
+            }
+            "V_SUB_F32" if !pending && i.encoding().name == "ENC_VOP2" => (),
+            _ => return unsupported(i, "snapshot VCCZ bypass body"),
+        }
+    }
+    if !query || pending {
+        return stop("snapshot VCCZ LOD wait");
+    }
+    Ok(())
+}
+
 pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<DiscardSnapshotGuard>> {
     let Some(branch) = p.iter().position(|i| is_branch(i.name())) else {
         return Ok(None);
@@ -121,17 +161,24 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
         return stop("snapshot guard needs forward join");
     };
     let body = &p[branch + 1..join];
-    if null_tail(p) == Some(join) {
+    let query = p[branch].name() == "S_CBRANCH_VCCZ";
+    if query {
+        uniform_lod_bypass(&p[..branch], body)?;
+    }
+    if query || null_tail(p) == Some(join) {
+        let null = null_tail(p)
+            .filter(|&n| n >= join)
+            .ok_or_else(|| LowerError::Unsupported("snapshot coverage tail".into()))?;
         let andn = if wide { "S_ANDN2_B64" } else { "S_ANDN2_B32" };
-        if (branch..join).any(|k| {
+        if (if query { join } else { branch }..null).any(|k| {
             is_branch(p[k].name())
-                && (layout.target(k) != Some(join)
+                && (layout.target(k) != Some(null)
                     || !matches!(p[k].name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
                     || p[k].name() == "S_CBRANCH_SCC0" && (k == 0 || p[k - 1].name() != andn))
         }) {
             return stop("snapshot unproved coverage exit");
         }
-        let exit = (branch + 1..join)
+        let exit = (branch + 1..null)
             .find(|&k| p[k].name() == "EXP")
             .ok_or_else(|| {
                 LowerError::Unsupported("pixel discard: missing survivor export".into())
@@ -816,6 +863,20 @@ impl<'a> Plan<'a> {
                     coverage = 1 << dest;
                     narrowed = true;
                 }
+                "S_CBRANCH_VCCZ"
+                    if !narrowed
+                        && self
+                            .guard
+                            .as_ref()
+                            .is_some_and(|g| g.branch == k && g.coverage_exit) =>
+                {
+                    let join = self
+                        .layout
+                        .target(k)
+                        .filter(|&j| j <= self.body.len())
+                        .ok_or_else(|| LowerError::Unsupported("snapshot LOD join".into()))?;
+                    regions.push((join, defined));
+                }
                 "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                     let Some(join) = self.layout.target(k).filter(|&j| {
                         j > k && j <= regions.last().expect("body region").0 && regions.len() < 64
@@ -1112,7 +1173,7 @@ impl<'a> Plan<'a> {
                     let one = t.cu(1);
                     t.set_sreg(EXEC_LO, one);
                 }
-                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+                "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ" => {
                     let join = self.layout.target(k).expect("proved forward region");
                     let skip = t.branch_cond(i)?;
                     let take = t.not_b(skip);

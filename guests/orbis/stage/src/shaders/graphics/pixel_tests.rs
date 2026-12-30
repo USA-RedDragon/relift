@@ -688,6 +688,31 @@ fn discard_snapshot_bounds_image_slots() {
 }
 
 #[test]
+fn discard_snapshot_vccz_uses_the_prior_value_when_lod_is_bypassed() {
+    let words = [
+        0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,
+        0x100400ff, 0x3e000000, 0x7e0602f0, 0x7e100280, 0x7e120280, 0x7e080202, 0x7c0808f0,
+        0xbf860003, 0xf1800308, 0x00c40802, 0xbf8c3f70, 0xbefe040c, 0x7e0802f2, 0x7c2200ff,
+        0x41840000, 0xbf880003, 0xf800180f, 0x04030908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let lower = |w: &[u32]| catalog_inputs(w, 9, [0x100, 0x100, 3, 0xc0000, 0, 0]);
+    let rows = lower(&words).expect("uniform VCCZ LOD with a defined fallback");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
+    assert!(spv[5..].contains(&0x0005_0069));
+    for (k, bad, why) in [
+        (10, 0x7e140280, "uninitialized VGPR export"),
+        (12, 0x7e080300, "uniform VCC"),
+        (14, 0xbf860002, "wait"),
+    ] {
+        let mut changed = words;
+        changed[k] = bad;
+        let error = lower(&changed).err().unwrap();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
+#[test]
 fn discard_lod_snapshot_uses_waited_image_and_sampler() {
     let mut words = [
         0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,

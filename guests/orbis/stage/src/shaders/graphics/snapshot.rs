@@ -241,6 +241,7 @@ fn prove_impl(
                 }
                 condition = None;
             }
+            "S_CBRANCH_VCCZ" if coverage && region.is_some_and(|g| g.branch == k) => (),
             "S_CBRANCH_SCC0" | "S_CBRANCH_EXECZ" if coverage => (),
             "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
                 if guard.source == 0 && bypasses.is_empty()

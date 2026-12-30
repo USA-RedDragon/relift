@@ -321,6 +321,9 @@ fn prove_impl(
                         .and_then(|n| (starts[k] + i.words()).checked_add_signed(n as i16 as isize))
                         == Some(starts[null])
                 }) => {}
+            "S_CBRANCH_VCCZ" if conditional.is_some_and(|g| g.coverage_exit && g.branch == k) => {
+                (state.masks & (1 << VCC_LO) != 0).then_some(())?;
+            }
             "S_WQM_B32" | "S_WQM_B64" if discard.is_some() => {
                 state.write(EXEC_LO, wide, MASK)?;
                 state.scc = false;
