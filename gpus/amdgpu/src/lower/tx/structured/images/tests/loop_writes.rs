@@ -24,9 +24,12 @@ fn linear(users: u32, parts: &[&[u32]]) -> Result<Vec<u32>, String> {
 #[test]
 fn sampled_launch_word_expires_independently_of_m0() {
     let copy = [0xbefc_0308];
-    let reference = linear(8, &[&[], &PREFIX, &SAMPLE, &TAIL])
-        .expect("frozen read reuses dead primitive word");
-    assert_eq!(linear(8, &[&copy, &PREFIX, &SAMPLE, &TAIL]).unwrap(), reference);
+    let reference =
+        linear(8, &[&[], &PREFIX, &SAMPLE, &TAIL]).expect("frozen read reuses dead primitive word");
+    assert_eq!(
+        linear(8, &[&copy, &PREFIX, &SAMPLE, &TAIL]).unwrap(),
+        reference
+    );
     let pair = [0xc808_0000, 0xc809_0001];
     linear(8, &[&copy, &PREFIX, &pair, &SAMPLE, &TAIL]).expect("M0 survives load");
     for before in [&[][..], &copy] {
@@ -35,8 +38,11 @@ fn sampled_launch_word_expires_independently_of_m0() {
     }
     assert!(linear(8, &[&[], &PREFIX, &pair, &SAMPLE, &TAIL]).is_err());
     let arm = [0xbf06_8000, 0xbf85_0001, 0xbe82_0380];
-    let error = linear(2, &[&[], &PREFIX, &arm, &[0xbefc_0302], &pair, &SAMPLE, &TAIL])
-        .unwrap_err();
+    let error = linear(
+        2,
+        &[&[], &PREFIX, &arm, &[0xbefc_0302], &pair, &SAMPLE, &TAIL],
+    )
+    .unwrap_err();
     assert!(error.contains("primitive scalar overwrite"), "{error}");
 }
 
@@ -46,11 +52,27 @@ fn sampled_back_edge_reuses_launch_after_copy() {
         let loads = [
             LOADS[0],
             LOADS[1],
-            super::FrozenLoad { site: 9, dst: 2, words: 1, offset: 12, guarded: false },
+            super::FrozenLoad {
+                site: 9,
+                dst: 2,
+                words: 1,
+                offset: 12,
+                guarded: false,
+            },
         ];
         let body = [
-            0xbefc_0302, 0xbe86_0385, 0xf400_0080, 0xfa00_0030, 0xbf8c_0000, 0x7e04_0202,
-            SAMPLE[0], SAMPLE[1], 0xbf8c_0000, 0x8086_8106, 0xbf07_8206, 0xbf85_fff6,
+            0xbefc_0302,
+            0xbe86_0385,
+            0xf400_0080,
+            0xfa00_0030,
+            0xbf8c_0000,
+            0x7e04_0202,
+            SAMPLE[0],
+            SAMPLE[1],
+            0xbf8c_0000,
+            0x8086_8106,
+            0xbf07_8206,
+            0xbf85_fff6,
         ];
         let words = [&PREFIX[..], &body, after, &TAIL[1..]].concat();
         lower_pixel_images(&words, &options(2), &loads, &[[0, 8]]).map_err(|e| e.to_string())
@@ -64,9 +86,20 @@ fn sampled_back_edge_reuses_launch_after_copy() {
 #[test]
 fn sampled_retirement_scalar_is_local_to_survivors() {
     let mut body = [
-        0xbe86_0385, 0xbe94_047e, 0x8f02_8206, 0x7e04_0202, 0xf09c_0f08, 0x0082_0402,
-        0xbf8c_0000, 0x7c28_0902, 0xbf88_0004, 0x0604_04f2, 0x8086_8106, 0xbf07_8206,
-        0xbf85_fff5, 0xbefe_0414,
+        0xbe86_0385,
+        0xbe94_047e,
+        0x8f02_8206,
+        0x7e04_0202,
+        0xf09c_0f08,
+        0x0082_0402,
+        0xbf8c_0000,
+        0x7c28_0902,
+        0xbf88_0004,
+        0x0604_04f2,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fff5,
+        0xbefe_0414,
     ];
     let run = |part: &[u32], suffix: &[u32]| {
         linear(2, &[&[], &PREFIX, &TAIL[1..2], part, suffix, &TAIL[2..]])

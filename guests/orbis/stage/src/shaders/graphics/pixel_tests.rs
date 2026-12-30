@@ -45,7 +45,9 @@ fn computed_words(c: &Catalog, ids: [u32; 4]) -> String {
     c.emit_indirect(&mut text).unwrap();
     let [a, b, d, e] = ids;
     assert!(text.contains(".pixel_eval = pixel_eval"));
-    assert!(text.contains(&format!(".computed_sampler = true, .inline_sampler = {{ {a}u, {b}u, {d}u, {e}u }}")));
+    assert!(text.contains(&format!(
+        ".computed_sampler = true, .inline_sampler = {{ {a}u, {b}u, {d}u, {e}u }}"
+    )));
     text
 }
 

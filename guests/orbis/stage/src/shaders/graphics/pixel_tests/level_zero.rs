@@ -224,7 +224,8 @@ fn z_constant_sampler_logexp() {
         if at == 22 && ops == [0x7e104ae9, 0xfac68808] {
             let quad = build(at, ops, 0x2c0000).expect("identity DPP8 EXP after wait");
             assert!(super::sampled_opcode(&quad, 365));
-            let out = super::computed_words(&quad,[2147483658,2147483659,2147483655,2147483656]);
+            let out =
+                super::computed_words(&quad, [2147483658, 2147483659, 2147483655, 2147483656]);
             assert!(out.contains(".logexp_abi = 1"));
             continue;
         }
@@ -323,10 +324,10 @@ fn z_constant_sampler() {
         bad.splice(at..at, [op, args]);
         if at == 22 && op == 0xd5570008 && matches!(args, 0x00a21308 | 0x242a1308) {
             let c = build(&bad).expect("waited MED3 with s40 or negated first operand");
-            super::computed_words(&c,[2147483658,2147483659,2147483655,2147483656]);
-            assert_ne!(super::sampled_words(&c),super::sampled_words(&rows));
+            super::computed_words(&c, [2147483658, 2147483659, 2147483655, 2147483656]);
+            assert_ne!(super::sampled_words(&c), super::sampled_words(&rows));
         } else {
-            assert!(build(&bad).is_err(),"{at} {op:x} {args:x}");
+            assert!(build(&bad).is_err(), "{at} {op:x} {args:x}");
         }
     }
     for k in [6, 12, 13, 18, 21] {
@@ -340,25 +341,25 @@ fn z_constant_sampler() {
     reverse[22] = 0x0a10112c;
     assert!(build(&reverse).is_err());
     for (op, id, body) in [
-        (0x8f288504,2147483662,"v5 << (v2147483660 & 31)"),
-        (0xbea80380,2147483660,"v2147483660 = 0ULL"),
-        (0x81288080,2147483664,"v2147483660 + v2147483661"),
+        (0x8f288504, 2147483662, "v5 << (v2147483660 & 31)"),
+        (0xbea80380, 2147483660, "v2147483660 = 0ULL"),
+        (0x81288080, 2147483664, "v2147483660 + v2147483661"),
     ] {
         let mut changed = words.clone();
         changed.insert(19, op);
         let c = build(&changed).expect("sampler uses replacement s40");
-        let out=super::computed_words(&c,[id,2147483659,2147483655,2147483656]);
+        let out = super::computed_words(&c, [id, 2147483659, 2147483655, 2147483656]);
         assert!(out.contains(body));
     }
     for op in [0x92aaac04, 0x92abac8c, 0x928eac8c] {
         let mut bad = words.clone();
         bad[13] = op;
         if op == 0x92aaac04 {
-            let c=build(&bad).expect("64-bit mask width from user s4");
-            let out=super::computed_words(&c,[2147483657,2147483658,2147483654,2147483655]);
+            let c = build(&bad).expect("64-bit mask width from user s4");
+            let out = super::computed_words(&c, [2147483657, 2147483658, 2147483654, 2147483655]);
             assert!(out.contains("((1ULL << (v5 & 63)) - 1) << (v2147483652 & 63)"));
         } else {
-            assert!(build(&bad).is_err(),"{op:x}");
+            assert!(build(&bad).is_err(), "{op:x}");
         }
     }
 }

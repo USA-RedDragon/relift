@@ -84,7 +84,10 @@ fn array_fetch_bounds_and_waits() {
     let sqrt = launch(&plain).expect("plain SQRT reads waited image v8");
     assert!(super::sampled_opcode(&sqrt, 57));
     plain.swap(21, 22);
-    assert!(super::sampled_catalog(&plain,4,[2,2,6,0xc0000,0,2]).is_err_and(|e| e.contains("VM completion")));
+    assert!(
+        super::sampled_catalog(&plain, 4, [2, 2, 6, 0xc0000, 0, 2])
+            .is_err_and(|e| e.contains("VM completion"))
+    );
     let mut pending = p.clone();
     pending[13] = 0xbf80_0000;
     assert!(catalog_inputs(&pending, 4, LAUNCH).is_err());

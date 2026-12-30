@@ -101,13 +101,13 @@ fn prefetched_shifted_image_table() {
         [0x302, 0x302, 6, 0xc0000, 0, 2],
     ] {
         let result = super::catalog_inputs(&words, 4, fields);
-        if fields == [0x302,0x302,6,0xc0000,0,2] {
-            let c=result.expect("XY keeps both center parameters");
-            let key=c.entries.keys().next().unwrap();
-            assert_eq!(c.arithmetic_channels[&key.code],[19,0,0,0]);
-            assert_eq!(c.pixel_snapshots[key].samples,[[0,12]]);
+        if fields == [0x302, 0x302, 6, 0xc0000, 0, 2] {
+            let c = result.expect("XY keeps both center parameters");
+            let key = c.entries.keys().next().unwrap();
+            assert_eq!(c.arithmetic_channels[&key.code], [19, 0, 0, 0]);
+            assert_eq!(c.pixel_snapshots[key].samples, [[0, 12]]);
         } else {
-            assert!(result.is_err(),"{fields:x?}");
+            assert!(result.is_err(), "{fields:x?}");
         }
     }
 }
@@ -243,15 +243,22 @@ fn shifted_sdwa_snapshot() {
             match (k, bit) {
                 (25 | 27, 20 | 21 | 28 | 29) | (27, 17 | 18 | 25 | 26) => {
                     let c = result.unwrap_or_else(|e| panic!("control {k} bit {bit}: {e}"));
-                    assert!(super::sampled_opcode(&c,131) && super::sampled_opcode(&c,190));
-                    assert_ne!(super::sampled_words(&c),spv.as_slice(),"control {k} bit {bit}");
+                    assert!(super::sampled_opcode(&c, 131) && super::sampled_opcode(&c, 190));
+                    assert_ne!(
+                        super::sampled_words(&c),
+                        spv.as_slice(),
+                        "control {k} bit {bit}"
+                    );
                 }
                 (27, 8..=14) => {
-                    let c=result.expect("SD=0 still writes VCC irrespective of SDST");
-                    assert!(super::sampled_opcode(&c,190));
-                    let mut fixed=words.clone();
+                    let c = result.expect("SD=0 still writes VCC irrespective of SDST");
+                    assert!(super::sampled_opcode(&c, 190));
+                    let mut fixed = words.clone();
                     fixed[27] ^= 1 << 8;
-                    assert_eq!(super::sampled_words(&c),super::sampled_words(&build(&fixed).unwrap()));
+                    assert_eq!(
+                        super::sampled_words(&c),
+                        super::sampled_words(&build(&fixed).unwrap())
+                    );
                 }
                 _ => assert!(result.is_err(), "control {k} bit {bit}"),
             }
@@ -285,15 +292,18 @@ fn shifted_sdwa_class() {
         match bit {
             9 | 10 | 17 | 18 | 20 | 21 | 25 | 26 | 28 | 29 => {
                 let c = result.unwrap_or_else(|e| panic!("CNDMASK control bit {bit}: {e}"));
-                assert!(super::sampled_opcode(&c,169));
-                assert_ne!(super::sampled_words(&c),super::sampled_words(&build(&words).unwrap()));
+                assert!(super::sampled_opcode(&c, 169));
+                assert_ne!(
+                    super::sampled_words(&c),
+                    super::sampled_words(&build(&words).unwrap())
+                );
             }
             11 | 12 => {
                 let c = result.expect("DWORD result leaves no unused bits");
                 let mut canonical = words.clone();
                 canonical[35] ^= 1 << 11;
-                let reference=build(&canonical).unwrap();
-                assert_eq!(super::sampled_words(&c),super::sampled_words(&reference));
+                let reference = build(&canonical).unwrap();
+                assert_eq!(super::sampled_words(&c), super::sampled_words(&reference));
             }
             _ => assert!(result.is_err(), "CNDMASK control bit {bit}"),
         }
@@ -518,8 +528,8 @@ fn shifted_vcc_reuse() {
         let mut w = words.clone();
         w[16] = bad;
         if bad == 0x8f6aa004 {
-            let shifted=build(&w).expect("inline shift 32 wraps to zero");
-            let mut text=String::new();
+            let shifted = build(&w).expect("inline shift 32 wraps to zero");
+            let mut text = String::new();
             shifted.emit(&mut text).unwrap();
             assert!(text.contains("read_word(data, 5u"));
             assert!(text.contains("v2147483648 = 32ULL"));
@@ -600,33 +610,38 @@ fn center_constant_sampler() {
     reject(&no_wqm, "center constant sampler requires WQM");
     let mut inline = words.to_vec();
     inline.splice(2..4, [0xbe8a0481]);
-    let pair=[2147483651,2147483655,2147483649,2147483650];
-    let out=super::computed_words(&build(&inline).unwrap(), pair);
+    let pair = [2147483651, 2147483655, 2147483649, 2147483650];
+    let out = super::computed_words(&build(&inline).unwrap(), pair);
     assert!(out.contains("v2147483648 = 1ULL"));
     assert!(out.contains("v2147483650 = v2147483648 >> 32"));
     let mut high = words;
     high[3] |= 1 << 31;
-    let out=super::computed_words(&build(&high).unwrap(), pair);
+    let out = super::computed_words(&build(&high).unwrap(), pair);
     assert!(out.contains("v2147483648 = 2219835392ULL"));
     assert!(out.contains("v2147483650 = v2147483648 >> 32"));
     for (op, slot, id, expr) in [
-        (0xbe880300,0,1,".pixel_eval = pixel_eval"),
-        (0xb0080013,0,2147483656,"v2147483656 = 19ULL"),
-        (0x92098c80,1,2147483659,"((1ULL << (v2147483656 & 31)) - 1) << (v2147483657 & 31)"),
-        (0x8f0a8100,2,2147483658,"v1 << (v2147483656 & 31)"),
+        (0xbe880300, 0, 1, ".pixel_eval = pixel_eval"),
+        (0xb0080013, 0, 2147483656, "v2147483656 = 19ULL"),
+        (
+            0x92098c80,
+            1,
+            2147483659,
+            "((1ULL << (v2147483656 & 31)) - 1) << (v2147483657 & 31)",
+        ),
+        (0x8f0a8100, 2, 2147483658, "v1 << (v2147483656 & 31)"),
     ] {
         let mut overwrite = words.to_vec();
         overwrite.insert(6, op);
-        let mut ids=pair;
-        ids[slot]=id;
-        let out=super::computed_words(&build(&overwrite).unwrap(),ids);
-        assert!(out.contains(expr),"{op:x}");
+        let mut ids = pair;
+        ids[slot] = id;
+        let out = super::computed_words(&build(&overwrite).unwrap(), ids);
+        assert!(out.contains(expr), "{op:x}");
     }
     let mut load = words.to_vec();
     load.splice(6..6, [0xf40002c0, 0xfa000000]);
-    let mut ids=pair;
-    ids[3]=33;
-    let c=build(&load).expect("word three comes from first waited load");
-    super::computed_words(&c,ids);
-    assert_eq!(c.pixel_snapshots.values().next().unwrap().loads.len(),2);
+    let mut ids = pair;
+    ids[3] = 33;
+    let c = build(&load).expect("word three comes from first waited load");
+    super::computed_words(&c, ids);
+    assert_eq!(c.pixel_snapshots.values().next().unwrap().loads.len(), 2);
 }
