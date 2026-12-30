@@ -399,6 +399,7 @@ typedef struct rl_orbis_graphics {
     uint32_t shader_mask;
     const rl_orbis_pixel_load *pixel_loads;
     uint32_t pixel_load_count;
+    bool depth_compare_sample;
 } rl_orbis_graphics;
 
 typedef struct rl_orbis_missing_data {

@@ -77,6 +77,27 @@ fn load_pixel() -> Vec<u32> {
     Isa::Ps5.lower(&p, &o).expect("lower discard IMAGE_LOAD")
 }
 
+const DISCARD_COMPARE: &[u32] = &[
+    0x7e0602ff, 0x3f000000, 0x7e0a02ff, 0x3e800000, 0x7c2200ff, 0x41880000, 0xbf880008, 0x100800ff,
+    0x3d000000, 0xf0bc0108, 0x00400803, 0xbf8c3f70, 0xf800180f, 0x03080808, 0xbf810000, 0xf8001890,
+    0, 0xbf810000,
+];
+
+fn compare_pixel() -> Vec<u32> {
+    let p = Isa::Ps5
+        .decode_all(DISCARD_COMPARE)
+        .expect("decode discard IMAGE_SAMPLE_C_LZ");
+    let mut o = Options::graphics(Stage::Pixel, 12, 1 << 8);
+    o.wave64 = true;
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.combined_sampler = true;
+    Isa::Ps5
+        .lower(&p, &o)
+        .expect("lower discard IMAGE_SAMPLE_C_LZ")
+}
+
 const DISCARD_SNAPSHOT: &[u32] = &[
     0xf40c0400, 0xfa000000, 0xf4040200, 0xfa000020, 0xbf8cc07f, 0x7e040208, 0x7e0a0281, 0x7e000209,
     0xf0000d0a, 0x00040802, 5, 0xbf8c3f70, 0x7c2200f0, 0xbf880003, 0xf800180f, 0x0a090908,
@@ -235,6 +256,11 @@ fn main() {
     if arg.as_deref() == Some("guarded") {
         emit("DiscardGuardedCode", DISCARD_GUARDED);
         emit("DiscardGuarded", &guarded_pixel());
+        return;
+    }
+    if arg.as_deref() == Some("compare") {
+        emit("DiscardCompareCode", DISCARD_COMPARE);
+        emit("DiscardCompare", &compare_pixel());
         return;
     }
     if arg.as_deref() == Some("load") {

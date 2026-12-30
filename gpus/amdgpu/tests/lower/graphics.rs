@@ -672,6 +672,39 @@ fn ps5_discard_sample_lz_refuses_mixed_volume_and_2d_binding() {
 }
 
 #[test]
+fn ps5_discard_compare_sample_uses_explicit_depth_reference() {
+    let spv = ps5_discard_sample_lz(
+        &[0xf0bc0108, 0x00400800],
+        vop1(1, 0, 240),
+        sopp(12, 0x3f70),
+        &[
+            vop1(1, 1, 240),
+            vop1(1, 2, 242),
+            vop1(1, 9, 128),
+            vop1(1, 10, 128),
+            vop1(1, 11, 242),
+        ],
+    )
+    .expect("level-zero depth comparison in surviving lanes");
+    spirv_val(&spv);
+    let mut ops = spv[5..].iter();
+    let mut cmp = 0;
+    let mut kill = 0;
+    while let Some(&op) = ops.next() {
+        let width = (op >> 16) as usize;
+        if op & 0xffff == 90 {
+            assert_eq!(width, 8);
+            cmp += 1;
+        }
+        if op & 0xffff == 252 {
+            kill += 1;
+        }
+        ops.by_ref().take(width - 1).for_each(drop);
+    }
+    assert_eq!((cmp, kill), (1, 1));
+}
+
+#[test]
 fn ps5_discard_refuses_mixed_load_and_level_zero_sample_linkage() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 

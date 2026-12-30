@@ -624,9 +624,12 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         } else if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || ps == RL_ORBIS_PS_DISCARD_LOAD) {
             const rl_orbis_graphics *v = pair->pixel;
             bool mrt = (ps & RL_ORBIS_PS_MRT) != 0;
-            if (ps == RL_ORBIS_PS_DISCARD_LOAD && v->user_sgprs < 8)
+            if (v->depth_compare_sample && (ps != RL_ORBIS_PS_DISCARD_LOAD || v->user_sgprs < 12))
+                issue(pair, "pixel discard IMAGE_SAMPLE_C_LZ requires twelve inline descriptor words");
+            if (!v->depth_compare_sample && ps == RL_ORBIS_PS_DISCARD_LOAD && v->user_sgprs < 8)
                 issue(pair, "pixel discard IMAGE_LOAD requires eight inline image words");
-            if (v->ps_input_addr || (!mrt && v->color_format != 9) || v->rsrc1_mode != 0xC0000 ||
+            unsigned inputs = v->depth_compare_sample ? v->ps_input_addr & ~(1u << 8) : v->ps_input_addr;
+            if (inputs || (!mrt && v->color_format != 9) || v->rsrc1_mode != 0xC0000 ||
                 rl_orbis_pm4_reg(p, 0xA1B6) || (rl_orbis_pm4_reg(p, 0xA200) & 6) == 4)
                 issue(pair, "pixel discard exact launch");
             single_sample_state(p, pair, true);

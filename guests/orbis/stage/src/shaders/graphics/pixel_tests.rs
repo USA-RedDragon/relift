@@ -1524,6 +1524,30 @@ const DISCARD: &[u32] = &[
 ];
 
 #[test]
+fn exact_discard_compare_catalog_proves_depth_binding() {
+    let code = [
+        0x7e0602ff, 0x3f000000, 0x7e0a02ff, 0x3e800000, 0x7c2200ff, 0x41880000, 0xbf880008,
+        0x100800ff, 0x3d000000, 0xf0bc0108, 0x00400803, 0xbf8c3f70, 0xf800180f, 0x03080808,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let rows = catalog_inputs(&code, 9, [256, 256, 12, 0xc0000, 0, 0]).unwrap();
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    assert!(text.contains(".requirements = 16406, .depth_compare_sample = true"));
+    for (index, bits, reason) in [
+        (9, 1 << 7, "IMAGE_SAMPLE_C_LZ operand support"),
+        (10, 1 << 21, "IMAGE_SAMPLE_C_LZ descriptor linkage"),
+    ] {
+        let mut altered = code;
+        altered[index] ^= bits;
+        let error = catalog_inputs(&altered, 9, [256, 256, 12, 0xc0000, 0, 0])
+            .err()
+            .unwrap();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
 fn guarded_discard_keeps_the_sampler_and_image_paths() {
     for mode in [0xc0000, 0x2c0000] {
         let rows = catalog_mode(DISCARD, 4, 0x2002, 0x2002, 6, mode).unwrap();

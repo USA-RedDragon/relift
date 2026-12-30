@@ -197,6 +197,26 @@ fn sample_lz_volume(i: &Inst) -> bool {
     sample_lz_format(i) && i.field("DIM") == Some(2)
 }
 
+fn sample_clz_addresses(i: &Inst) -> Option<[u32; 3]> {
+    if i.isa != crate::Isa::Ps5
+        || i.name() != "IMAGE_SAMPLE_C_LZ"
+        || i.raw[0] & !2 != 0xf0bc0108
+        || i.raw[1] >> 30 != 0
+    {
+        return None;
+    }
+    let reference = i.field("VADDR")?;
+    match i.field("NSA")? {
+        0 if reference <= 253 => Some([reference, reference + 1, reference + 2]),
+        1 => Some([reference, i.field("VADDRA")?, i.field("VADDRB")?]),
+        _ => None,
+    }
+}
+
+pub(in crate::lower) fn sample_clz_format(i: &Inst) -> bool {
+    sample_clz_addresses(i).is_some()
+}
+
 fn vector_source(i: &Inst, field: &str) -> Option<usize> {
     let code = i.field(field)?;
     if field == "LITERAL" {
@@ -382,6 +402,37 @@ fn load_2d(t: &mut Tx, i: &Inst, binding: u32) -> Res<()> {
     })
 }
 
+fn sample_clz(t: &mut Tx, i: &Inst) -> Res<()> {
+    const LOD: u32 = 2;
+    let lane = t.cu(0);
+    let [reference, x, y] = sample_clz_addresses(i).expect("proved discard IMAGE_SAMPLE_C_LZ");
+    let dst = i.raw[1] >> 8 & 255;
+    let float = t.m.t_f32();
+    let image = t.m.t_image([float, 1, 1, 0, 0, 1, 0]);
+    let sampled = t.m.t_sampled_image(image);
+    let binding = t.sampler_var.expect("proved discard comparison sampler");
+    let live = t.sreg(EXEC_LO);
+    let live = t.nz(live);
+    t.when(live, |t| {
+        let [reference, x, y] = [reference, x, y].map(|reg| {
+            let bits = t.vreg(reg, lane);
+            t.f(bits)
+        });
+        let pair = t.m.t_vec(float, 2);
+        let xy = t.m.emit(op::COMPOSITE_CONSTRUCT, pair, &[x, y]);
+        let resource = t.m.emit(op::LOAD, sampled, &[binding]);
+        let zero = t.m.c_f32(0);
+        let result = t.m.emit(
+            op::IMAGE_SAMPLE_DREF_EXPLICIT_LOD,
+            float,
+            &[resource, xy, reference, LOD, zero],
+        );
+        let bits = t.u(result);
+        t.set_vreg(dst, lane, bits);
+        Ok(())
+    })
+}
+
 struct Plan<'a> {
     body: &'a [Inst],
     exports: &'a [Inst],
@@ -485,7 +536,8 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard image descriptor overwritten before use");
             }
             words = words.max(match i.name() {
-                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D" | "IMAGE_GET_LOD" => 12,
+                "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" | "IMAGE_SAMPLE_D" | "IMAGE_SAMPLE_C_LZ"
+                | "IMAGE_GET_LOD" => 12,
                 "IMAGE_LOAD" => 8,
                 _ => 0,
             });
@@ -575,6 +627,17 @@ impl<'a> Plan<'a> {
             if self.body.iter().any(|i| i.name() == "IMAGE_LOAD") {
                 return stop("needs mixed IMAGE_LOAD and IMAGE_GET_LOD linkage");
             }
+        }
+        if snapshot && self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ") {
+            return stop("needs IMAGE_SAMPLE_C_LZ snapshot linkage");
+        }
+        if self.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ")
+            && self
+                .body
+                .iter()
+                .any(|i| i.name().starts_with("IMAGE_") && i.name() != "IMAGE_SAMPLE_C_LZ")
+        {
+            return stop("needs mixed IMAGE_SAMPLE_C_LZ linkage");
         }
         let mut exits = 0;
         let mut snapshot_words = 0;
@@ -724,6 +787,38 @@ impl<'a> Plan<'a> {
                     helper_stale[dst..dst + count]
                         .iter_mut()
                         .for_each(|x| *x |= narrowed && !whole);
+                }
+                "IMAGE_SAMPLE_C_LZ" => {
+                    let Some(addresses) = sample_clz_addresses(i) else {
+                        return unsupported(i, "pixel discard IMAGE_SAMPLE_C_LZ operand support");
+                    };
+                    if !options.combined_sampler
+                        || options.user_sgprs < 12
+                        || i.raw[1] >> 16 != 0x40
+                    {
+                        return unsupported(
+                            i,
+                            "pixel discard IMAGE_SAMPLE_C_LZ descriptor linkage",
+                        );
+                    }
+                    if self
+                        .body
+                        .get(k + 1)
+                        .is_none_or(|wait| wait.raw[0] != 0xbf8c3f70)
+                    {
+                        return unsupported(i, "pixel discard IMAGE_SAMPLE_C_LZ wait");
+                    }
+                    let regs = addresses.map(|r| r as usize);
+                    if !regs.iter().all(|&r| defined[r]) {
+                        return unsupported(
+                            i,
+                            "pixel discard IMAGE_SAMPLE_C_LZ uninitialized VGPR source",
+                        );
+                    }
+                    let stale = regs.iter().any(|&r| helper_stale[r]);
+                    let dst = (i.raw[1] >> 8 & 255) as usize;
+                    defined[dst] = true;
+                    helper_stale[dst] |= stale || narrowed && !whole;
                 }
                 "IMAGE_SAMPLE_D" => {
                     let Some(regs) = gradient_regs(i) else {
@@ -964,6 +1059,7 @@ impl<'a> Plan<'a> {
                     t.sample_single_level_with_array(i, true)?
                 }
                 "IMAGE_GET_LOD" => query_lod(t, i),
+                "IMAGE_SAMPLE_C_LZ" => sample_clz(t, i)?,
                 _ => t.inst(i)?,
             }
             k += 1;
@@ -1008,6 +1104,14 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         if !snapshot {
             t.sampler_var = Some(bind_fetch(&mut t, 3));
         }
+    } else if plan.body.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ") {
+        let float = t.m.t_f32();
+        let image = t.m.t_image([float, 1, 1, 0, 0, 1, 0]);
+        let sampled = t.m.t_sampled_image(image);
+        let binding = t.io_var(0, sampled, None, None);
+        t.m.deco(binding, DECO_DESCRIPTOR_SET, &[1]);
+        t.m.deco(binding, DECO_BINDING, &[3]);
+        t.sampler_var = Some(binding);
     }
     let void = t.m.t_void();
     let ty = t.m.t_fn(void);

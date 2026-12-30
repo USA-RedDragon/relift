@@ -2,7 +2,7 @@
 
 use super::{BoxError, Inst, Isa, Lower, Options, at, reachable, word};
 use relift_gpu_amdgpu::lower::Stage;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod indirect;
@@ -46,6 +46,7 @@ pub(super) struct Catalog {
     ngg_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     arithmetic_channels: BTreeMap<Vec<u32>, [u32; 4]>,
     shader_masks: BTreeMap<Vec<u32>, u32>,
+    depth_compare_samples: BTreeSet<Vec<u32>>,
 }
 
 fn discard_mrt_exports(program: &[Inst], color: u32) -> Result<u32, String> {
@@ -68,12 +69,16 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_lz_format(i)
             && !relift_gpu_amdgpu::lower::ps5_discard_sample_d_format(i)
             && !relift_gpu_amdgpu::lower::discard_lod_2d_form(i)
+            && !relift_gpu_amdgpu::lower::discard_sample_clz_form(i)
     }) {
         if i.name() == "IMAGE_SAMPLE_LZ" {
             return "pixel discard needs IMAGE_SAMPLE_LZ operand support".into();
         }
         if i.name() == "IMAGE_GET_LOD" {
             return "pixel discard IMAGE_GET_LOD needs normalized FP32 2D controls".into();
+        }
+        if i.name() == "IMAGE_SAMPLE_C_LZ" {
+            return "pixel discard needs IMAGE_SAMPLE_C_LZ operand support".into();
         }
         return format!("pixel discard needs {} lowering", i.name());
     }
@@ -99,6 +104,12 @@ fn discard_stop(program: &[Inst], inputs: u32, color: u32) -> String {
     }
     if program.iter().any(|i| i.name() == "IMAGE_GET_LOD") {
         return "pixel discard IMAGE_GET_LOD needs guarded quad and descriptor linkage".into();
+    }
+    if program
+        .iter()
+        .any(relift_gpu_amdgpu::lower::discard_sample_clz_form)
+    {
+        return "pixel discard needs IMAGE_SAMPLE_C_LZ descriptor linkage".into();
     }
     "pixel discard needs generalized texture linkage".into()
 }
@@ -895,6 +906,7 @@ impl Catalog {
             self.entries.entry(key).or_insert((pc, spv));
             return Ok(());
         }
+        let compare = program.iter().any(|i| i.name() == "IMAGE_SAMPLE_C_LZ");
         let gradient = program.iter().find(|i| i.name() == "IMAGE_SAMPLE_D");
         if !discard
             && !quad_join
@@ -945,7 +957,7 @@ impl Catalog {
             && !quad_join
             && (inputs == 0
                 || inputs == 0x100
-                    && gradient.is_some()
+                    && (gradient.is_some() || compare)
                     && !program.iter().any(|i| i.encoding().name == "ENC_SMEM"))
             && declared == 0
             && !flat
@@ -963,6 +975,16 @@ impl Catalog {
             options.wave64 = wave == 64;
             let fetch = program.iter().any(|i| i.name() == "IMAGE_LOAD");
             let snapshot = program.iter().any(|i| i.encoding().name == "ENC_SMEM");
+            if compare && snapshot {
+                if !program
+                    .iter()
+                    .filter(|i| i.name() == "IMAGE_SAMPLE_C_LZ")
+                    .all(relift_gpu_amdgpu::lower::discard_sample_clz_form)
+                {
+                    return Err("pixel discard needs IMAGE_SAMPLE_C_LZ operand support".into());
+                }
+                return Err("pixel discard needs a descriptor and scalar memory snapshot".into());
+            }
             let mrt = colour >> 4 != 0;
             let mask = if mrt {
                 if !snapshot
@@ -1003,9 +1025,18 @@ impl Catalog {
                     .map_err(|e| e.to_string())?;
                 (mode, requirements, spv, None)
             } else {
+                options.combined_sampler = compare;
                 let spv = relift_gpu_amdgpu::lower::lower_pixel_discard(&program, &options)
                     .map_err(|e| e.to_string())?;
-                (mode, 4 | 16384 | if fetch { 2 | 16 } else { 0 }, spv, None)
+                if compare {
+                    self.depth_compare_samples.insert(code.clone());
+                }
+                (
+                    mode,
+                    4 | 16384 | if fetch || compare { 2 | 16 } else { 0 },
+                    spv,
+                    None,
+                )
             };
             if let Some(mask) = mask {
                 self.shader_masks.insert(code.clone(), mask);
@@ -1593,9 +1624,14 @@ impl Catalog {
             } else {
                 quads.trim_end_matches(',')
             };
+            let comparison = if key.stage == 1 && self.depth_compare_samples.contains(&key.code) {
+                ", .depth_compare_sample = true"
+            } else {
+                ""
+            };
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels}{mask} }},",
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = {}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {}{raw}{clamp}{quads}{multiplier}{param_spv}{rect_spv}{channels}{mask}{comparison} }},",
                 key.stage, key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }

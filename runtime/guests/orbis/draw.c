@@ -45,7 +45,7 @@ typedef struct draw_job {
     VkDeviceMemory memory[SAMPLED + MAX_SAMPLED];
     VkImageView view[SAMPLED + MAX_SAMPLED];
     VkSampler sampler[MAX_SAMPLED];
-    struct { VkExtent3D extent; uint32_t layers, levels; size_t offset; } sampled[MAX_SAMPLED];
+    struct { VkExtent3D extent; uint32_t layers, levels; size_t offset; VkImageAspectFlags aspect; } sampled[MAX_SAMPLED];
     uint32_t sampler_count;
     size_t depth_offset, stencil_offset;
     bool clear_dcc;
@@ -488,6 +488,7 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         j->sampled[slot].layers = image.arrayLayers;
         j->sampled[slot].levels = image.mipLevels;
         j->sampled[slot].extent = image.extent;
+        j->sampled[slot].aspect = texture && texture->depth_compare ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     }
     if (rl_vkdev_result(j->CreateImage(j->device, &image, NULL, &j->image[i])))
         return false;
@@ -500,6 +501,8 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
     VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = j->image[i],
         .viewType = volume_depth ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D, .format = fmt, .subresourceRange = { i == j->colors ? j->depth_aspects : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
     view.subresourceRange.levelCount = image.mipLevels;
+    if (i >= SAMPLED)
+        view.subresourceRange.aspectMask = j->sampled[i - SAMPLED].aspect;
     if (texture && texture->array) {
         view.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
         view.subresourceRange.layerCount = image.arrayLayers;
@@ -817,6 +820,7 @@ static void transition(draw_job *j, unsigned i, VkCommandBuffer cmd, VkImageLayo
         .oldLayout = from, .newLayout = to, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = j->image[i], .subresourceRange = { i == j->colors ? j->depth_aspects : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
     if (i >= SAMPLED) {
+        barrier.subresourceRange.aspectMask = j->sampled[i - SAMPLED].aspect;
         barrier.subresourceRange.layerCount = j->sampled[i - SAMPLED].layers;
         barrier.subresourceRange.levelCount = j->sampled[i - SAMPLED].levels;
     }
@@ -850,7 +854,7 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         VkDeviceSize offset = j->sampled[slot].offset;
         for (uint32_t i = 0; i < j->sampled[slot].levels; i++) {
             copies[i] = (VkBufferImageCopy){ .bufferOffset = offset,
-                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, i, 0, j->sampled[slot].layers }, .imageExtent = extent };
+                .imageSubresource = { j->sampled[slot].aspect, i, 0, j->sampled[slot].layers }, .imageExtent = extent };
             offset += (VkDeviceSize)extent.width * extent.height * 4;
             extent.width = extent.width > 1 ? extent.width >> 1 : 1;
             extent.height = extent.height > 1 ? extent.height >> 1 : 1;
@@ -1152,6 +1156,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
             .minFilter = sample->min_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
             .mipmapMode = sample->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
             .minLod = sample->min_lod, .maxLod = sample->max_lod,
+            .compareEnable = sample->depth_compare, .compareOp = (VkCompareOp)sample->depth_compare_op,
             .anisotropyEnable = sample->anisotropy > 1, .maxAnisotropy = sample->anisotropy,
             .borderColor = sample->transparent_border ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK :
                            sample->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
@@ -1365,9 +1370,20 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (level > last || last > max_mip)
         rl_orbis_pm4_fail(p, k, "unsupported texture BASE_LEVEL, LAST_LEVEL or MAX_MIP");
     uint32_t format = (t[1] >> 20) & 511;
+    if (texture->depth_compare && (format != 22 || t[3] != 0x90000804u || max_mip ||
+                                  texture->array || texture->volume || !texture->combined)) {
+        rl_orbis_pm4_fail(p, k, "IMAGE_SAMPLE_C_LZ requires a linear single-level D32 view");
+        return;
+    }
     switch (format) {
     case 1: texture->sampled_format = VK_FORMAT_R8_UNORM; break;
     case 14: texture->sampled_format = VK_FORMAT_R8G8_UNORM; break;
+    case 22:
+        if (texture->depth_compare)
+            texture->sampled_format = VK_FORMAT_D32_SFLOAT;
+        else
+            rl_orbis_pm4_fail(p, k, "unsupported texture FORMAT %u", format);
+        break;
     case 36: texture->sampled_format = VK_FORMAT_B10G11R11_UFLOAT_PACK32; break;
     case 71: texture->sampled_format = VK_FORMAT_R16G16B16A16_SFLOAT; break;
     case 77:
@@ -1396,7 +1412,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD or control");
     if ((t[2] & 0xF0003000) != 0x80000000 || (t[5] & ~0x7000F0u))
         rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL or WORD5");
-    uint32_t channels = format == 175 || format == 1 ? 1 :
+    uint32_t channels = format == 175 || format == 1 || texture->depth_compare ? 1 :
                         format == 177 || format == 14 ? 2 : format == 36 ? 3 : 4;
     texture->selectors = t[3] & 4095;
     for (unsigned i = 0; i < 4; i++) {
@@ -1496,7 +1512,16 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     texture->mag_linear = linear && (filters & (1u << 20));
     texture->min_linear = linear && (filters & (4u << 20));
     texture->anisotropy = aniso ? 4.0f : 1.0f;
-    if (!aniso && (t[8] & ~0x81FFu) != (linear ? 0 : 1u << 27))
+    uint32_t sampler_control = t[8];
+    if (texture->depth_compare) {
+        if (sampler_control & (1u << 15)) {
+            rl_orbis_pm4_fail(p, k, "IMAGE_SAMPLE_C_LZ requires normalized sampler coordinates");
+            return;
+        }
+        texture->depth_compare_op = (sampler_control >> 12) & 7;
+        sampler_control &= ~(7u << 12);
+    }
+    if (!aniso && (sampler_control & ~0x81FFu) != (linear ? 0 : 1u << 27))
         rl_orbis_pm4_fail(p, k, "unsupported sampler TRUNC_COORD, anisotropy or control");
     if ((t[9] >> 24) || min_lod > max_lod || (!aniso && !one_level_linear && max_lod > 15 * 256) || mip_filter == 3 ||
         (!texture->combined && (mip_filter || t[9])) || (!linear && filters) || (t[11] && !opaque))
@@ -2849,6 +2874,9 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     bool grad_array = discard_grad && (req & RL_ORBIS_PS_2D_ARRAY);
     uint32_t discard_base = req & ~RL_ORBIS_PS_MRT;
     bool discard_load = req == RL_ORBIS_PS_DISCARD_LOAD;
+    bool compare = pair->pixel && pair->pixel->depth_compare_sample;
+    if (compare && (!discard_load || pair->pixel->pixel_load_count || pair->pixel->user_sgprs < 12))
+        return rl_orbis_pm4_fail(p, k, "unsupported IMAGE_SAMPLE_C_LZ descriptor linkage");
     bool discard_snapshot = discard && pair->pixel->pixel_load_count;
     bool discard_lod = req == RL_ORBIS_PS_DISCARD_LOD;
     if (discard_base == (RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS) || discard_load || discard_grad || discard_lod)
@@ -2979,6 +3007,14 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             if ((image[3] & 0xF000u) || (image[8] & (1u << 15)) || ((image[10] >> 26) & 3u) != 2u)
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
             sampled_image(p, k, image, d, texture, false);
+        }
+        else if (compare && !p->error[0]) {
+            const uint8_t *written = p->written[RL_PM4_SH] + (0x2C0C - p->profile->ranges[RL_PM4_SH].first);
+            for (unsigned i = 0; i < 12; i++)
+                if (!written[i])
+                    return rl_orbis_pm4_fail(p, k, "unwritten IMAGE_SAMPLE_C_LZ descriptor word");
+            texture->depth_compare = true;
+            sampled_image(p, k, abi[1], d, texture, false);
         } else if (discard_load && !p->error[0]) {
             uint32_t image[36] = { [8] = 18 | (1u << 27) };
             memcpy(image, abi[1], 8 * sizeof(*image));
@@ -3152,6 +3188,28 @@ static bool dcc_publish(rl_orbis_pm4 *p, const rl_orbis_color *c)
     return true;
 }
 
+static bool depth_compare_format(const rlvk_dev *v, VkFormat fmt)
+{
+    PFN_vkGetPhysicalDeviceFormatProperties2 query = (PFN_vkGetPhysicalDeviceFormatProperties2)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties2");
+    PFN_vkGetPhysicalDeviceProperties2 props = (PFN_vkGetPhysicalDeviceProperties2)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceProperties2");
+    if (!query || !props)
+        return false;
+    VkPhysicalDevice phys = (VkPhysicalDevice)(uintptr_t)v->phys;
+    VkPhysicalDeviceProperties2 info = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+    props(phys, &info);
+    const uint32_t api13 = (1u << 22) | (3u << 12);
+    if ((v->instance_api < api13 || info.properties.apiVersion < api13) &&
+        !has_extension(&(rl_vkdev_build){ .gipa = v->gipa, .instance = v->instance, .phys = v->phys },
+                       "VK_KHR_format_feature_flags2"))
+        return false;
+    VkFormatProperties3 flags = { .sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3 };
+    VkFormatProperties2 base = { .sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, .pNext = &flags };
+    query(phys, fmt, &base);
+    return (flags.optimalTilingFeatures & VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT) != 0;
+}
+
 static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
@@ -3247,6 +3305,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 if (!strcmp(v->device_exts[i], "VK_KHR_portability_subset"))
                     return rl_orbis_pm4_fail(p, k, "texture DST_SEL requires imageViewFormatSwizzle");
         VkFormat fmt = (VkFormat)(sample->block_format ? sample->block_format : sample->sampled_format);
+        if (sample->depth_compare && (fmt != VK_FORMAT_D32_SFLOAT || !depth_compare_format(v, fmt)))
+            return rl_orbis_pm4_fail(p, k, "IMAGE_SAMPLE_C_LZ lacks Vulkan sampled depth comparison format support");
         VkFormatProperties sample_props;
         query((VkPhysicalDevice)(uintptr_t)v->phys, fmt, &sample_props);
         uint32_t required = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
