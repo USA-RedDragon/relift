@@ -874,6 +874,42 @@ uint64_t h_sceAgcDcbRewindGetSize(rl_orbis_call *k)
     return 8;
 }
 
+#define AGC_FIXED_BYTES(handler, bytes) \
+    uint64_t handler(rl_orbis_call *k) { (void)k; return (bytes); }
+
+AGC_FIXED_BYTES(h_sceAgcAcbAtomicGdsGetSize, 44)
+AGC_FIXED_BYTES(h_sceAgcAcbCopyDataGetSize, 24)
+AGC_FIXED_BYTES(h_sceAgcAcbDmaDataGetSize, 28)
+AGC_FIXED_BYTES(h_sceAgcAcbPrimeUtcl2GetSize, 20)
+AGC_FIXED_BYTES(h_sceAgcAcbQueueEndOfShaderActionGetSize, 32)
+AGC_FIXED_BYTES(h_sceAgcCbBranchGetSize, 56)
+AGC_FIXED_BYTES(h_sceAgcCbCondWriteGetSize, 36)
+AGC_FIXED_BYTES(h_sceAgcCbDispatchGetSize, 20)
+AGC_FIXED_BYTES(h_sceAgcDcbAtomicGdsGetSize, 44)
+AGC_FIXED_BYTES(h_sceAgcDcbCopyDataGetSize, 24)
+AGC_FIXED_BYTES(h_sceAgcDcbDrawIndexAutoGetSize, 12)
+AGC_FIXED_BYTES(h_sceAgcDcbDrawIndexGetSize, 24)
+AGC_FIXED_BYTES(h_sceAgcDcbDrawIndexIndirectMultiGetSize, 64)
+AGC_FIXED_BYTES(h_sceAgcDcbDrawIndexMultiInstancedGetSize, 60)
+AGC_FIXED_BYTES(h_sceAgcDcbDrawIndexOffsetGetSize, 20)
+AGC_FIXED_BYTES(h_sceAgcDcbDrawIndirectMultiGetSize, 64)
+AGC_FIXED_BYTES(h_sceAgcDcbEndOcclusionQueryGetSize, 16)
+AGC_FIXED_BYTES(h_sceAgcDcbPrimeUtcl2GetSize, 20)
+AGC_FIXED_BYTES(h_sceAgcDcbQueueEndOfShaderActionGetSize, 32)
+AGC_FIXED_BYTES(h_sceAgcDcbSetBaseDispatchIndirectArgsGetSize, 16)
+AGC_FIXED_BYTES(h_sceAgcDcbSetBaseDrawIndirectArgsGetSize, 16)
+AGC_FIXED_BYTES(h_sceAgcDcbSetBoolPredicationEnableGetSize, 16)
+AGC_FIXED_BYTES(h_sceAgcDcbSetCxRegisterDirectGetSize, 12)
+AGC_FIXED_BYTES(h_sceAgcDcbSetIndexBufferGetSize, 12)
+AGC_FIXED_BYTES(h_sceAgcDcbSetIndexIndirectArgsGetSize, 16)
+AGC_FIXED_BYTES(h_sceAgcDcbSetIndexSizeGetSize, 12)
+AGC_FIXED_BYTES(h_sceAgcDcbSetNumInstancesGetSize, 8)
+AGC_FIXED_BYTES(h_sceAgcDcbSetPredicationDisableGetSize, 16)
+AGC_FIXED_BYTES(h_sceAgcDcbSetShRegisterDirectGetSize, 12)
+AGC_FIXED_BYTES(h_sceAgcDcbSetZPassPredicationEnableGetSize, 16)
+
+#undef AGC_FIXED_BYTES
+
 uint64_t h_sceAgcDcbSetIndexCountGetSize(rl_orbis_call *k)
 {
     (void)k;

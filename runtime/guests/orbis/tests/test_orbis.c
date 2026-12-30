@@ -247,6 +247,36 @@ static const char *const g_imports[] = {
     "sceAgcCondExecPatchSetEnd", "sceAgcCreateInterpolantMapping_10000", "sceAgcDcbAtomicMemGetSize",
     "sceAgcDcbEventWriteGetSize", "sceAgcInit_0090", "sceAgcQueueEndOfPipeActionPatchAddress",
     "sceAgcQueueEndOfPipeActionPatchData", "sceAgcRewindPatchSetRewindState", "sceAgcSuspendPoint",
+    "sceAgcAcbAtomicGdsGetSize",
+    "sceAgcAcbCopyDataGetSize",
+    "sceAgcAcbDmaDataGetSize",
+    "sceAgcAcbPrimeUtcl2GetSize",
+    "sceAgcAcbQueueEndOfShaderActionGetSize",
+    "sceAgcCbBranchGetSize",
+    "sceAgcCbCondWriteGetSize",
+    "sceAgcCbDispatchGetSize",
+    "sceAgcDcbAtomicGdsGetSize",
+    "sceAgcDcbCopyDataGetSize",
+    "sceAgcDcbDrawIndexAutoGetSize",
+    "sceAgcDcbDrawIndexGetSize",
+    "sceAgcDcbDrawIndexIndirectMultiGetSize",
+    "sceAgcDcbDrawIndexMultiInstancedGetSize",
+    "sceAgcDcbDrawIndexOffsetGetSize",
+    "sceAgcDcbDrawIndirectMultiGetSize",
+    "sceAgcDcbEndOcclusionQueryGetSize",
+    "sceAgcDcbPrimeUtcl2GetSize",
+    "sceAgcDcbQueueEndOfShaderActionGetSize",
+    "sceAgcDcbSetBaseDispatchIndirectArgsGetSize",
+    "sceAgcDcbSetBaseDrawIndirectArgsGetSize",
+    "sceAgcDcbSetBoolPredicationEnableGetSize",
+    "sceAgcDcbSetCxRegisterDirectGetSize",
+    "sceAgcDcbSetIndexBufferGetSize",
+    "sceAgcDcbSetIndexIndirectArgsGetSize",
+    "sceAgcDcbSetIndexSizeGetSize",
+    "sceAgcDcbSetNumInstancesGetSize",
+    "sceAgcDcbSetPredicationDisableGetSize",
+    "sceAgcDcbSetShRegisterDirectGetSize",
+    "sceAgcDcbSetZPassPredicationEnableGetSize",
     "sceAgcCbNopGetSize",
     "sceAgcAcbJump",
     "sceAgcDcbJump",
@@ -16495,6 +16525,12 @@ TEST(orbis_agc_local_sizes)
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", cases[i].name, 1), 0);
         CHECK_EQ(H1(cases[i].name, cases[i].arg), cases[i].size);
+        if (cases[i].arg == 0) {
+            const rl_orbis_hle *entry = rl_orbis_hle_find(table_nid(cases[i].name));
+            CHECK(entry && entry->profiles == RL_ORBIS_HLE_PS5 && entry->library && !strcmp(entry->library, "libSceAgc"));
+            CHECK_EQ(H0(cases[i].name), cases[i].size);
+            CHECK_EQ(H6(cases[i].name, UINT64_MAX, 2, 3, 4, 5, 6), cases[i].size);
+        }
     }
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
@@ -17315,6 +17351,36 @@ TEST(orbis_ps5_agc_fixed_reservation_abi)
     g_c = boot_profile(NULL, true);
     CHECK(g_c != NULL);
     const struct { const char *name; unsigned bytes; } sizes[] = {
+        { "sceAgcAcbAtomicGdsGetSize", 44 },
+        { "sceAgcAcbCopyDataGetSize", 24 },
+        { "sceAgcAcbDmaDataGetSize", 28 },
+        { "sceAgcAcbPrimeUtcl2GetSize", 20 },
+        { "sceAgcAcbQueueEndOfShaderActionGetSize", 32 },
+        { "sceAgcCbBranchGetSize", 56 },
+        { "sceAgcCbCondWriteGetSize", 36 },
+        { "sceAgcCbDispatchGetSize", 20 },
+        { "sceAgcDcbAtomicGdsGetSize", 44 },
+        { "sceAgcDcbCopyDataGetSize", 24 },
+        { "sceAgcDcbDrawIndexAutoGetSize", 12 },
+        { "sceAgcDcbDrawIndexGetSize", 24 },
+        { "sceAgcDcbDrawIndexIndirectMultiGetSize", 64 },
+        { "sceAgcDcbDrawIndexMultiInstancedGetSize", 60 },
+        { "sceAgcDcbDrawIndexOffsetGetSize", 20 },
+        { "sceAgcDcbDrawIndirectMultiGetSize", 64 },
+        { "sceAgcDcbEndOcclusionQueryGetSize", 16 },
+        { "sceAgcDcbPrimeUtcl2GetSize", 20 },
+        { "sceAgcDcbQueueEndOfShaderActionGetSize", 32 },
+        { "sceAgcDcbSetBaseDispatchIndirectArgsGetSize", 16 },
+        { "sceAgcDcbSetBaseDrawIndirectArgsGetSize", 16 },
+        { "sceAgcDcbSetBoolPredicationEnableGetSize", 16 },
+        { "sceAgcDcbSetCxRegisterDirectGetSize", 12 },
+        { "sceAgcDcbSetIndexBufferGetSize", 12 },
+        { "sceAgcDcbSetIndexIndirectArgsGetSize", 16 },
+        { "sceAgcDcbSetIndexSizeGetSize", 12 },
+        { "sceAgcDcbSetNumInstancesGetSize", 8 },
+        { "sceAgcDcbSetPredicationDisableGetSize", 16 },
+        { "sceAgcDcbSetShRegisterDirectGetSize", 12 },
+        { "sceAgcDcbSetZPassPredicationEnableGetSize", 16 },
         { "sceAgcDcbSetIndexCountGetSize", 8 },
         { "sceAgcDcbSetUcRegisterDirectGetSize", 12 },
         { "sceAgcAcbDispatchIndirectGetSize", 16 },
@@ -17339,6 +17405,41 @@ TEST(orbis_ps5_agc_fixed_reservation_abi)
         CHECK(entry && entry->profiles == RL_ORBIS_HLE_PS5 && entry->library && !strcmp(entry->library, "libSceAgc"));
         CHECK_EQ(H0(name), sizes[i].bytes);
         CHECK_EQ(H6(name, UINT64_MAX, 2, 3, 4, 5, 6), sizes[i].bytes);
+    }
+}
+
+TEST(orbis_ps5_agc_fixed_reservations_match_measured_packets)
+{
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c != NULL);
+    const struct {
+        const char *query, *builder;
+        uint64_t arg;
+        unsigned extra, count;
+        uint32_t words[3];
+    } cases[] = {
+        { "sceAgcDcbSetNumInstancesGetSize", "sceAgcDcbSetNumInstances", 1, 0, 2, { 0xc0002f00, 1 } },
+        { "sceAgcDcbDrawIndexAutoGetSize", "sceAgcDcbDrawIndexAuto", 3, 2, 3, { 0xc0012d00, 3, 2 } },
+        { "sceAgcDcbSetIndexBufferGetSize", "sceAgcDcbSetIndexBuffer", 0x12345678, 0, 3, { 0xc0012600, 0x12345678, 0 } },
+        { "sceAgcDcbSetCxRegisterDirectGetSize", "sceAgcDcbSetCxRegisterDirect", UINT64_C(0x1234567800000200),
+          0, 3, { 0xc0016900, 0x200, 0x12345678 } },
+    };
+    const uint64_t first = INSTANCE_WORDS + 4;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        CHECK(table_nid(cases[i].query) != 0);
+        uint64_t bytes = H0(cases[i].query);
+        CHECK_EQ(bytes, cases[i].count * 4);
+        const uint64_t row[] = { INSTANCE_WORDS, first + bytes, first, first + bytes };
+        uint32_t got[5];
+        memset(got, 0xa5, sizeof got);
+        CHECK(rl_orbis_write(INSTANCE_WORDS, got, sizeof got));
+        CHECK(rl_orbis_write(INSTANCE_DCB, row, sizeof row));
+        CHECK_EQ(H3(cases[i].builder, INSTANCE_DCB, cases[i].arg, cases[i].extra), first);
+        CHECK_EQ(rl_orbis_ld64(INSTANCE_DCB + 16), first + bytes);
+        CHECK(rl_orbis_read(INSTANCE_WORDS, got, sizeof got));
+        CHECK(!memcmp(got + 1, cases[i].words, bytes));
+        CHECK_EQ(got[0], 0xa5a5a5a5);
+        CHECK_EQ(got[1 + cases[i].count], 0xa5a5a5a5);
     }
 }
 

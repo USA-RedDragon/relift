@@ -16,3 +16,9 @@ The size exports return **bytes**, not dwords. A probe that filled six integer r
 `orbis_ps5_agc_counted_reservation_abi` checks `CbNop` (four bytes per word) and `DcbWriteData` (four more header words), including zero, high register bits and wrapping at 32 bits. These arithmetic results are not permission to emit a packet of that size. The corresponding builders retain their own limits.
 
 The [obSCEne hardware log](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261013-172400.log) independently records size and packet measurements, including index count (23521–23537), write data (24878–24880) and parser stall (25014–25030). These observations alone do not prove arity or wraparound. No claim is made for either `AcquireMemGetSize` query: the public implementation distinguishes 32 and 64 bytes by packet mode.
+
+## Additional fixed queries (partial)
+
+Of these 34 queries, AcbAtomicMem, DcbAtomicMem, AcbCondExec and AcbRewind still require their exact `GetSize` opt-ins. The 34 parameterless queries follow the same public declarations and `game_compat.c` (2868–2871, 2965–3033). Multi-draw reservations include two three-word user-data packets in addition to the nine or ten draw words. The firmware census confirms identities, not that these older sizes still apply to firmware 13.60.
+
+`orbis_ps5_agc_fixed_reservations_match_measured_packets` compares complete packets, cursor advances and both surrounding guards against the obSCEne report above: context register (23225–23229), automatic draw (23247–23251), index buffer (23332–23336) and instance count (23423–23426). These samples corroborate packet lengths, not all query implementations. Other entries only have ABI and return-value tests.
