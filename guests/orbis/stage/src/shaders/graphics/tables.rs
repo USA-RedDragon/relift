@@ -468,7 +468,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
     }
     if indexed_matrix {
         match plan.constants.as_slice() {
-            [constant] if constant.source == ConstantSource::Pointer(0) && constant.offset == 0 => {
+            [constant] if matches!(constant.source, ConstantSource::Pointer(_)) => {
                 let load = graph.nodes[constant.at].inst;
                 let dst = load
                     .field("SDATA")
@@ -531,9 +531,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                 }
             }
             _ => {
-                return Err(
-                    "NGG indexed matrix requires one indirect scalar block at offset zero".into(),
-                );
+                return Err("NGG indexed matrix requires indirect scalar blocks".into());
             }
         }
     } else if plan

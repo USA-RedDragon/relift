@@ -2313,6 +2313,40 @@ fn ngg_indexed_matrix_two_attribute_x16() {
 }
 
 #[test]
+fn ngg_indexed_matrix_single_offsets() {
+    let mut code = indexed_matrix_two_attributes();
+    let pointer = code.iter().position(|&w| w == 0xf4040205).unwrap() + 1;
+    let block = code.iter().position(|&w| w == 0xf4100804).unwrap() + 1;
+    let original = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+    code[pointer] = 0xfa000008;
+    code[block] = 0xfa000010;
+    let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).expect("single displaced matrix");
+    assert_eq!(catalog.entries.len(), 2);
+    for (key, (_, spv)) in &catalog.entries {
+        assert_eq!(key.code, code);
+        assert_eq!(spv, &original.entries.values().next().unwrap().1);
+        let table = key.tables.unwrap().to_string();
+        assert!(table.contains(".version = 4,"));
+        assert!(table.contains(".constant = { { 1, 8, 16 },"));
+    }
+    for at in [pointer, block] {
+        for value in [0xfa000002, 0xfa100000, 0x02000004] {
+            let mut bad = code.clone();
+            bad[at] = value;
+            assert!(ngg_catalog_mode(&bad, 8, 2, 0xc0).is_err());
+        }
+    }
+    catalog.entries.retain(|key, _| key.wave == 32);
+    let mut output = String::new();
+    catalog.emit(&mut output).unwrap();
+    let fixture = include_str!("../../../../../../runtime/guests/orbis/tests/ngg_indexed_two.inc")
+        .replace("0xf4040205,0xfa000000", "0xf4040205,0xfa000008")
+        .replace("0xf4100804,0xfa000000", "0xf4100804,0xfa000010")
+        .replace("{ 1, 0, 0 },", "{ 1, 8, 16 },");
+    assert_eq!(output, fixture);
+}
+
+#[test]
 fn ngg_indexed_matrix_two_attribute_x8() {
     let mut code = indexed_matrix_two_attributes();
     let load = code.iter().position(|&w| w == 0xf4100804).unwrap();
@@ -2333,7 +2367,7 @@ fn ngg_indexed_matrix_two_attribute_x8() {
         relift_cache::write_if_changed(std::path::Path::new(&path), output.as_bytes()).unwrap();
     }
     let mut bad = code.clone();
-    bad[load + 1] = 0xfa000004;
+    bad[load + 1] = 0xfa000002;
     assert!(ngg_catalog_mode(&bad, 8, 2, 0xc0).is_err());
     bad = code.clone();
     bad[load + 2] = 0xbf800000;
@@ -2580,7 +2614,7 @@ fn ngg_indexed_matrix_uses_eight_word_constant_block() {
             .unwrap()
             .contains("pending fetch")
     );
-    code[partial + 1] = 0xfa000004;
+    code[partial + 1] = 0xfa000002;
     assert!(ngg_catalog_mode(&code, 8, 2, 0xc0).is_err());
 }
 

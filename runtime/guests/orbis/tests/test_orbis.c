@@ -7049,6 +7049,57 @@ static void submit_graphics(enum graphics_feature feature)
             CHECK(rc == 70 && strstr(out, "NGG indexed matrix table metadata"));
             flat[0].tables = original;
         }
+        if (feature == GFX_INDEXED_TWO) {
+            rl_orbis_graphics original = flat[0];
+            rl_orbis_vertex_tables displaced = *original.tables;
+            uint32_t displaced_code[103];
+            CHECK_EQ(original.code_bytes, sizeof displaced_code);
+            memcpy(displaced_code, original.code, sizeof displaced_code);
+            CHECK_EQ(displaced_code[86], 0xF4040205u);
+            CHECK_EQ(displaced_code[89], 0xF4100804u);
+            displaced_code[87] = 0xFA000008;
+            displaced_code[90] = 0xFA000010;
+            displaced.constant[0].root_offset = 8;
+            displaced.constant[0].offset = 16;
+            flat[0].code = displaced_code;
+            flat[0].tables = &displaced;
+            memcpy(g_data + (SHADER - DATA), displaced_code, sizeof displaced_code);
+            memset(g_data + 0xF20, 0, 8);
+            memset(g_data + 0xF30, 0, 16);
+            uint64_t base = DATA + 0xF40 - 16;
+            memcpy(g_data + 0xF28, &base, sizeof base);
+            constants[0] = constants[4] = 0.5f;
+            memcpy(g_data + 0xF40, constants, sizeof constants);
+            g_data[0x64] = 6;
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 33 && strstr(out, "NGG indexed matrix exact RGBA8 (cyan)"));
+            base = DATA + 0x4000 - 64 - 16;
+            memcpy(g_data + 0xF28, &base, sizeof base);
+            g_data[0x64] = 5;
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 33 && strstr(out, "NGG indexed matrix exact RGBA8 (collapsed)"));
+            base += 4;
+            memcpy(g_data + 0xF28, &base, sizeof base);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG constant values requires one readable block"));
+            base = (UINT64_C(1) << 48) - 16;
+            memcpy(g_data + 0xF28, &base, sizeof base);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG constant values address or alignment"));
+            base = DATA + 0x1000 - 16;
+            memcpy(g_data + 0xF28, &base, sizeof base);
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG constant values overlaps color"));
+            displaced.constant[0].offset = 2;
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG indexed matrix table metadata"));
+            displaced.constant[0].offset = 16;
+            displaced.constant[0].root_offset = 2;
+            rc = in_child(run_it, &a, out, sizeof out);
+            CHECK(rc == 70 && strstr(out, "NGG indexed matrix table metadata"));
+            flat[0] = original;
+            memcpy(g_data + (SHADER - DATA), original.code, original.code_bytes);
+        }
         if (mixed) {
             const uint64_t edge = DATA + 0x4000 - 64 - 32 + 4;
             memcpy(g_data + 0xF20, &edge, sizeof edge);

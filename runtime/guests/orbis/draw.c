@@ -2500,7 +2500,8 @@ static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
     if (count == 1)
         return !table->indexed_constant_dst && !table->indexed_narrow_mask &&
                (!table->indexed_constant_words || table->indexed_constant_words == 8 || table->indexed_constant_words == 16) &&
-               table->constant[0].kind == 1 && !table->constant[0].root_offset && !table->constant[0].offset;
+               table->constant[0].kind == 1 && table->constant[0].root_offset < (1u << 20) &&
+               table->constant[0].offset < (1u << 20) && !((table->constant[0].root_offset | table->constant[0].offset) & 3);
     if (table->indexed_constant_words || (table->indexed_narrow_mask >> count))
         return false;
     uint32_t destinations = table->indexed_constant_dst;
