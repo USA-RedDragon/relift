@@ -3115,6 +3115,107 @@ TEST(nvn_worker_clear_before_conditional_matches_serial_pixels)
 }
 
 #ifdef RL_CHECKS
+static PFN_vkEndCommandBuffer counter_end;
+static unsigned counter_ends;
+
+static VkResult reject_counter_end(VkCommandBuffer cmd)
+{
+    VkResult result = counter_end(cmd);
+    if (result != VK_SUCCESS)
+        return result;
+    counter_ends++;
+    return VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+TEST(nvn_failed_batch_end_abandons_reports)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_TIMELINE_SIGNAL", "gpu", 1), 0);
+    RECORDING(c, heap, cb);
+    (void)cb;
+    if (!T_NEED_NVN_READY())
+        return;
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    uint64_t at = heap + 0x100000;
+    rl_st32(t_mem(), at, 17);
+    CHECK(nvn_vk_settle() && nvn_vk_begin(&r));
+    CHECK_EQ(nvn_counters_report_value(&r, 41, at), RL_OK);
+    CHECK(nvn_counters_report_due(at, 16) && nvn_counters_have_reports());
+    CHECK_EQ(nvn_counters_reports_pending(), 1u);
+    uint64_t before = nvn_vk_submitted();
+    counter_ends = 0;
+    counter_end = (PFN_vkEndCommandBuffer)g.fns.f[VKG_vkEndCommandBuffer];
+    g.fns.f[VKG_vkEndCommandBuffer] = (PFN_vkVoidFunction)reject_counter_end;
+    bool accepted = nvn_vk_submit(&r);
+    g.fns.f[VKG_vkEndCommandBuffer] = (PFN_vkVoidFunction)counter_end;
+    CHECK(!accepted && !nvn_vk_recording());
+    CHECK_EQ(counter_ends, 1u);
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK_EQ(nvn_counters_reports_pending(), 0u);
+    CHECK(!nvn_counters_need_submit() && !nvn_counters_have_reports() && !nvn_counters_report_due(at, 16));
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK(nvn_vk_begin(&r));
+    CHECK_EQ(nvn_counters_report_value(&r, 73, at + 64), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(nvn_vk_submitted(), before + 1);
+    CHECK_EQ(rl_ld32(t_mem(), at), 17u);
+    CHECK_EQ(rl_ld32(t_mem(), at + 64), 73u);
+}
+
+static PFN_vkWaitForFences counter_wait;
+static unsigned counter_waits;
+
+static VkResult timeout_completed_fence(VkDevice dev, uint32_t n, const VkFence *fences, VkBool32 all,
+                                        uint64_t timeout)
+{
+    VkResult result = counter_wait(dev, n, fences, all, timeout);
+    if (result != VK_SUCCESS)
+        return result;
+    counter_waits++;
+    return VK_TIMEOUT;
+}
+
+TEST(nvn_checked_wait_failure_retains_open_reports)
+{
+    CHECK_EQ(setenv("RELIFT_NVN_TIMELINE_SIGNAL", "gpu", 1), 0);
+    RECORDING(c, heap, cb);
+    (void)cb;
+    if (!T_NEED_NVN_READY())
+        return;
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    uint64_t at = heap + 0x100000, code = at + 4096, len;
+    static const uint8_t end[16] = { 0x47, 0x79, 0, 0, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0x83, 0x03 };
+    memcpy(t_mem() + code + 128, end, sizeof end);
+    char key[65];
+    CHECK(nvn_shader_key(t_mem(), code, key, &len));
+    rl_st32(t_mem(), at, 17);
+    uint64_t seq = nvn_vk_test_submit_batch();
+    CHECK(seq && nvn_vk_begin(&r));
+    CHECK_EQ(nvn_counters_report_value(&r, 41, at), RL_OK);
+    CHECK(nvn_counters_report_due(at, 16));
+    nvn_vk_spec_code(seq, t_mem(), code, key);
+    VkCommandBuffer open = g.cb;
+    counter_waits = 0;
+    counter_wait = (PFN_vkWaitForFences)g.fns.f[VKG_vkWaitForFences];
+    g.fns.f[VKG_vkWaitForFences] = (PFN_vkVoidFunction)timeout_completed_fence;
+    bool accepted = nvn_vk_submit(&r);
+    g.fns.f[VKG_vkWaitForFences] = (PFN_vkVoidFunction)counter_wait;
+    CHECK(!accepted && nvn_vk_recording() && g.cb == open);
+    CHECK_EQ(counter_waits, 1u);
+    CHECK_EQ(nvn_vk_submitted(), seq);
+    CHECK_EQ(nvn_counters_reports_pending(), 1u);
+    CHECK(nvn_counters_have_reports() && nvn_counters_report_due(at, 16));
+    CHECK_EQ(rl_ld32(t_mem(), at), 17u);
+    CHECK(nvn_vk_submit(&r) && nvn_vk_flush(&r));
+    CHECK_EQ(nvn_vk_submitted(), seq + 1);
+    CHECK(!nvn_counters_have_reports() && !nvn_vk_recording());
+    CHECK_EQ(rl_ld32(t_mem(), at), 41u);
+}
+
 static struct {
     unsigned calls;
     uint32_t instances, first;

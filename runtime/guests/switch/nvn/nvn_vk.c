@@ -6267,6 +6267,7 @@ static bool submit_recorded(replay *r)
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "vkEndCommandBuffer failed (%d)", (int)vr);
         nvn_gpuprof_abandon(g.slot);
+        nvn_counters_abandon();
         if (readback)
             nvn_mirror_readback_sent(NULL);
         return false;
