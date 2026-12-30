@@ -792,7 +792,11 @@ pub(super) fn prove(
                 }
                 state.uniform_scc = true;
             }
-            "V_MOV_B32" if i.raw[0] & 0xfe01_fe00 == 0x7e00_0200 => {
+            "V_MOV_B32" | "V_CVT_U32_F32" | "V_CVT_I32_F32" | "V_CVT_F32_I32"
+                if (i.name() == "V_MOV_B32" && i.raw[0] & 0xfe01_fe00 == 0x7e00_0200)
+                    || (!guarded
+                        && matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL")) =>
+            {
                 let src = i.raw[0] & 511;
                 if src == 124 {
                     return Err("pixel raw M0 read".into());

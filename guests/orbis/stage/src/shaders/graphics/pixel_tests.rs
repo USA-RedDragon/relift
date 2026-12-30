@@ -629,6 +629,45 @@ fn branch_exports_reject_interpolated_mrt_and_ar_remaps() {
     }
 }
 
+fn branch_conversion_words(taken: bool) -> [u32; 19] {
+    let cmp = if taken { 0xbf078080 } else { 0xbf078180 };
+    [
+        cmp, 0xbf840003, 0x7e040eff, 0x7f800000, 0xbf820002, 0x7e0410ff, 0xc0700000, 0x7e040b02,
+        0x7e0002ff, 0x38003c00, 0x7e0202ff, 0x3c003400, 0xf800140f, 0x0100, 0xf8000413, 1,
+        0xf8000821, 2, 0xbf810000,
+    ]
+}
+
+fn branch_conversion_catalog(words: &[u32]) -> Result<Catalog, String> {
+    catalog_inputs(words, 0x144, [2, 2, 10, 0x2c0000, 1 << 24, 0])
+}
+
+#[test]
+fn branch_conversions_join_signed_and_unsigned_paths() {
+    for taken in [true, false] {
+        let words = branch_conversion_words(taken);
+        let rows = branch_conversion_catalog(&words).unwrap();
+        assert_eq!(rows.entries.first_key_value().unwrap().0.requirements, 516);
+    }
+}
+
+#[test]
+fn branch_conversions_require_defined_operands_on_every_edge() {
+    for (index, word, reason) in [
+        (2, 0x7e060eff, "pixel undefined VGPR on incoming edge"),
+        (5, 0x7e0610ff, "pixel undefined VGPR on incoming edge"),
+        (7, 0x7e040a7c, "pixel raw M0 read"),
+        (7, 0x7e040a20, "pixel move reads unknown scalar"),
+    ] {
+        let mut words = branch_conversion_words(false);
+        words[index] = word;
+        assert_eq!(
+            branch_conversion_catalog(&words).err().as_deref(),
+            Some(reason)
+        );
+    }
+}
+
 fn branch_mixed_pixels(taken: bool) -> Catalog {
     let (cmp, left, right) = if taken {
         (0xbf078080, 0x3f000000, 0x3e800000)
