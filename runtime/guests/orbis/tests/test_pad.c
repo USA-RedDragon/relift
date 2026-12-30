@@ -172,6 +172,41 @@ TEST(orbis_ps5_pad_contacts_are_not_screen_touches)
     rl_input_publish(&(rl_input_snapshot){0});
 }
 
+TEST(orbis_ps5_pad_motion_uses_valid_host_vectors)
+{
+    enum { OUT = 0x400000 };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(OUT, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    CHECK_EQ(pad_call("hv1luiJrqQM", 0, 0), 0);
+    const uint64_t handle = pad_call("xk0AcarP3V4", 1, 0);
+    CHECK(handle && handle <= INT32_MAX);
+    const char *motion = "clVvL4ZDntw";
+    rl_input_snapshot s = { .pads = {{ .connected = true, .accel_valid = true, .gyro_valid = true,
+        .accel = { -10, 5, 2 }, .gyro = { -1, 2, 3 } }} };
+    rl_input_publish(&s);
+    float vectors[6];
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 28, vectors, sizeof vectors));
+    CHECK(vectors[0] < -0.979f && vectors[0] > -0.981f);
+    CHECK(vectors[1] > 0.489f && vectors[1] < 0.491f);
+    CHECK(vectors[2] > 0.195f && vectors[2] < 0.197f);
+    CHECK(memcmp(vectors + 3, s.pads[0].gyro, sizeof s.pads[0].gyro) == 0);
+    CHECK_EQ(pad_call(motion, handle + 1, 0), 0x80920003u);
+    CHECK_EQ(pad_call(motion, handle, 0), 0);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 28, vectors, sizeof vectors));
+    const float idle[6] = { 0, 1 };
+    CHECK(memcmp(vectors, idle, sizeof vectors) == 0);
+    CHECK_EQ(pad_call(motion, handle, 1), 0);
+    s.pads[0].gyro_valid = false;
+    rl_input_publish(&s);
+    CHECK_EQ(pad_call("YndgXqQVV7c", handle, OUT), 0);
+    CHECK(rl_orbis_read(OUT + 28, vectors, sizeof vectors));
+    CHECK(vectors[0] < -0.979f && vectors[3] == 0 && vectors[4] == 0 && vectors[5] == 0);
+    CHECK_EQ(pad_call("6ncge5+l5Qs", handle, 0), 0);
+    rl_input_publish(&(rl_input_snapshot){0});
+}
+
 TEST(orbis_ps5_pad_lifecycle_and_scripted_state_wire)
 {
     enum { OUT = 0x400000, BYTES = 120 };

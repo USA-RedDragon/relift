@@ -4825,6 +4825,7 @@ scePadOpen	relift
 scePadReadState	relift
 scePadResetLightBar	relift
 scePadSetLightBar	relift
+scePadSetMotionSensorState	relift
 scePadSetTriggerEffect	relift
 scePadSetVibration	relift
 scePlayGoInitialize	relift

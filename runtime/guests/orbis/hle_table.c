@@ -259,6 +259,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0x71120b004be7fbd3ull, "sceNpUnregisterNpReachabilityStateCallback", h_sceNpUnregisterNpReachabilityStateCallback, "libSceNpManager", RL_ORBIS_HLE_PS5 },
     { 0x71dbb2f6fe18993eull, "sceSaveDataSetSaveDataMemory2", h_sceSaveDataSetSaveDataMemory2, "libSceSaveData_native", RL_ORBIS_HLE_PS5 },
     { 0x71df91b70f83d71full, "sceAudioOut2PortDestroy", h_sceAudioOut2PortDestroy, "libSceAudioOut2", RL_ORBIS_HLE_PS5 },
+    { 0x72556f2f86439edcull, "scePadSetMotionSensorState", h_scePadSetMotionSensorState, "libScePad", RL_ORBIS_HLE_PS5 },
     { 0x725c8a5328b74585ull, "sceVoiceSetThreadsParams", h_sceVoiceSetThreadsParams, "libSceVoice", RL_ORBIS_HLE_PS5 },
     { 0x726a3544862f6bdaull, "scePthreadMutexInit", h_scePthreadMutexInit, NULL, RL_ORBIS_HLE_BOTH },
     { 0x7313d9e1682f763full, "sceAgcDcbDrawIndirectGetSize", h_sceAgcDcbDrawIndirectGetSize, "libSceAgc", RL_ORBIS_HLE_PS5 },

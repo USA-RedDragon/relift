@@ -470,6 +470,7 @@ sceKernelReleaseDirectMemory	libkernel	ps5
 scePadSetVibration	libScePad	ps5
 scePadSetLightBar	libScePad	ps5
 scePadResetLightBar	libScePad	ps5
+scePadSetMotionSensorState	libScePad	ps5
 scePadSetTriggerEffect	libScePad	ps5
 scePadGetTriggerEffectState	libScePad	ps5
 sceAvPlayerClose	libSceAvPlayer	ps5

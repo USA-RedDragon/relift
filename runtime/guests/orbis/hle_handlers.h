@@ -433,6 +433,7 @@ uint64_t h_scePadOpen(rl_orbis_call *k);
 uint64_t h_scePadReadState(rl_orbis_call *k);
 uint64_t h_scePadResetLightBar(rl_orbis_call *k);
 uint64_t h_scePadSetLightBar(rl_orbis_call *k);
+uint64_t h_scePadSetMotionSensorState(rl_orbis_call *k);
 uint64_t h_scePadSetTriggerEffect(rl_orbis_call *k);
 uint64_t h_scePadSetVibration(rl_orbis_call *k);
 uint64_t h_scePlayGoInitialize(rl_orbis_call *k);

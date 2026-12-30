@@ -343,7 +343,7 @@ static const char *const g_imports[] = {
     "sceNpWebApi2AbortRequest",
     "sceNpWebApi2DeleteRequest",
     "sceSysmoduleIsLoaded", "sceSysmoduleLoadModule", "sceSysmoduleUnloadModule",
-    "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
+    "scePadSetVibration", "scePadSetLightBar", "scePadResetLightBar", "scePadSetMotionSensorState", "scePadSetTriggerEffect", "scePadGetTriggerEffectState",
     "getargc", "getargv", "clock_gettime", "clock_getres", "sceKernelClockGetres", "gettimeofday", "sceKernelGetProcParam",
     "sceKernelHasTrinityMode", "sceKernelIsTrinityMode", "sceAgcGetIsTrinityMode",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",

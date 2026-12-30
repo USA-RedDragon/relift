@@ -16,7 +16,7 @@ enum {
 };
 
 static pthread_mutex_t g_pad_lock = PTHREAD_MUTEX_INITIALIZER;
-static bool g_initialized;
+static bool g_initialized, g_motion;
 static uint32_t g_handle, g_next_handle;
 
 /** @brief Wire bits for the ordinary (not particular-mode) ScePad button mask. */
@@ -69,6 +69,7 @@ uint64_t h_scePadOpen(rl_orbis_call *k)
     else {
         g_next_handle = g_next_handle == INT32_MAX ? 1 : g_next_handle + 1;
         result = g_handle = g_next_handle;
+        g_motion = true;
     }
     pthread_mutex_unlock(&g_pad_lock);
     return result;
@@ -110,6 +111,16 @@ uint64_t h_scePadClose(rl_orbis_call *k)
         (void)rl_pad_output(0, RL_PAD_OUTPUT_CLEAR, &unused, 0);
         g_handle = 0;
     }
+    pthread_mutex_unlock(&g_pad_lock);
+    return result;
+}
+
+uint64_t h_scePadSetMotionSensorState(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&g_pad_lock);
+    const uint32_t result = check_handle(k->a[0]);
+    if (!result)
+        g_motion = (uint8_t)k->a[1] != 0;
     pthread_mutex_unlock(&g_pad_lock);
     return result;
 }
@@ -172,7 +183,16 @@ static void encode_state(uint8_t out[120], const rl_input_snapshot *s)
     out[9] = (uint8_t)(r2 * 255.0f + 0.5f);
     const float one = 1.0f;
     memcpy(out + 24, &one, sizeof one);
-    memcpy(out + 32, &one, sizeof one);
+    if (g_motion && p->accel_valid) {
+        float accel[3];
+        for (unsigned i = 0; i < 3; ++i)
+            accel[i] = p->accel[i] * 0.098f;
+        memcpy(out + 28, accel, sizeof accel);
+    } else {
+        memcpy(out + 32, &one, sizeof one);
+    }
+    if (g_motion && p->gyro_valid)
+        memcpy(out + 40, p->gyro, sizeof p->gyro);
     for (unsigned i = 0; i < 2; i++) {
         const rl_input_contact *c = &p->contacts[i];
         if (!c->down)

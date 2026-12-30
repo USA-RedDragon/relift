@@ -573,6 +573,7 @@ sceKernelReadTsc
 scePadSetVibration
 scePadSetLightBar
 scePadResetLightBar
+scePadSetMotionSensorState
 scePadSetTriggerEffect
 scePadGetTriggerEffectState
 sceVoiceConnectIPortToOPort
