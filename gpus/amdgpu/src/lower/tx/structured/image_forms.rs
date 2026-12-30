@@ -247,7 +247,7 @@ impl Form {
         } else {
             let values: Vec<_> = (0..4).filter(|c| i.raw[0] & (0x100 << c) != 0)
                 .map(|c| t.m.emit(op::COMPOSITE_EXTRACT, float, &[result, c])).collect();
-            for (k, pair) in values.chunks_exact(2).enumerate() {
+            for (k, pair) in values.as_chunks::<2>().0.iter().enumerate() {
                 let v = vector(t, float, pair);
                 let bits = t.ext(t.u32t, glsl::PACK_HALF_2X16, &[v]);
                 t.set_vreg(dst + k as u32, lane, bits);
