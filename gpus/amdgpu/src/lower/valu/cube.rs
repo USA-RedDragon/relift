@@ -40,7 +40,8 @@ impl Cube {
         let negative = t.ftest(op::F_ORD_LESS_THAN, major, zero);
         match self {
             Self::Face => {
-                let [xp, xn, yp, yn, zp, zn] = [0.0_f32, 1., 2., 3., 4., 5.].map(|v| t.cu(v.to_bits()));
+                let [xp, xn, yp, yn, zp, zn] =
+                    [0.0_f32, 1., 2., 3., 4., 5.].map(|v| t.cu(v.to_bits()));
                 let fx = t.sel(negative, xn, xp);
                 let fy = t.sel(negative, yn, yp);
                 let fz = t.sel(negative, zn, zp);

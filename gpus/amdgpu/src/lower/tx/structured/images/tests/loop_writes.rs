@@ -57,7 +57,10 @@ fn sampled_saved_mask_replaces_dead_launch_not_m0() {
     };
     let pair = [0xc808_0000, 0xc809_0001];
     let reference = run(30, &pair).unwrap();
-    assert_eq!(run(2, &pair).expect("saved mask reuses launch pair"), reference);
+    assert_eq!(
+        run(2, &pair).expect("saved mask reuses launch pair"),
+        reference
+    );
     assert!(run(2, &[0xbefc_0302]).is_err());
     assert!(run(2, &[0x7e04_0202]).is_err());
     assert!(run(2, &[0xbe83_0380]).is_err());
@@ -104,24 +107,54 @@ fn sampled_back_edge_reuses_launch_after_copy() {
 #[test]
 fn sampled_last_i_read_can_write_p1() {
     let run = |pair: &[u32]| {
-        linear(2, &[&[], &PREFIX, &[0xbefc_0302], pair, &[0x7e04_0300], &SAMPLE, &TAIL])
+        linear(
+            2,
+            &[
+                &[],
+                &PREFIX,
+                &[0xbefc_0302],
+                pair,
+                &[0x7e04_0300],
+                &SAMPLE,
+                &TAIL,
+            ],
+        )
     };
     let alias = [0xc800_0000, 0xc801_0001];
     let module = run(&alias).expect("P1 consumes I before replacing it");
-    assert_eq!(run(&[0xd600_0000, 0x20000, 0xd601_0000, 0x20200]).unwrap(), module);
+    assert_eq!(
+        run(&[0xd600_0000, 0x20000, 0xd601_0000, 0x20200]).unwrap(),
+        module
+    );
     for stale in [[0xc808_0000, 0xc809_0001], [0xc804_0000, 0xc805_0001]] {
-        assert!(run(&[alias, stale].concat()).unwrap_err().contains("input clobbered"));
+        assert!(
+            run(&[alias, stale].concat())
+                .unwrap_err()
+                .contains("input clobbered")
+        );
     }
-    assert!(run(&[0xc804_0000, 0xc805_0001]).unwrap_err().contains("input clobbered"));
+    assert!(
+        run(&[0xc804_0000, 0xc805_0001])
+            .unwrap_err()
+            .contains("input clobbered")
+    );
 }
 
 #[test]
 fn sampled_last_i_clobber_reaches_the_join() {
     let run = |arm: [u32; 2]| {
-        linear(2, &[
-            &[], &PREFIX, &[0xbefc_0302, 0xbf06_8000, 0xbf85_0002], &arm,
-            &[0xc808_0000, 0xc809_0001], &SAMPLE, &TAIL,
-        ])
+        linear(
+            2,
+            &[
+                &[],
+                &PREFIX,
+                &[0xbefc_0302, 0xbf06_8000, 0xbf85_0002],
+                &arm,
+                &[0xc808_0000, 0xc809_0001],
+                &SAMPLE,
+                &TAIL,
+            ],
+        )
     };
     run([0xc838_0000, 0xc839_0001]).expect("a disjoint arm preserves I at the join");
     let error = run([0xc800_0000, 0xc801_0001]).unwrap_err();
