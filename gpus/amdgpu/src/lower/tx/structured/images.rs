@@ -104,6 +104,19 @@ pub(super) fn prove(
                         }
                         d
                     }
+                    fmt @ ("VOP1_VOP_SDWA" | "VOP2_VOP_SDWA") if n != "V_CNDMASK_B32" => {
+                        let d = w >> 17 & 255;
+                        if z & (1 << 23) == 0 {
+                            inputs.push(get(z & 255)?);
+                        }
+                        if fmt == "VOP2_VOP_SDWA" && z & (1 << 31) == 0 {
+                            inputs.push(get(w >> 9 & 255)?);
+                        }
+                        if z >> 8 & 7 != 6 && z >> 11 & 3 == 2 {
+                            inputs.push(get(d)?);
+                        }
+                        d
+                    }
                     "ENC_VOP1" | "VOP1_INST_LITERAL" | "ENC_VOP2" if n != "V_CNDMASK_B32" => {
                         if w & 256 != 0 {
                             inputs.push(get(w & 255)?);
