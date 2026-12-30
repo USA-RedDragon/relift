@@ -679,6 +679,50 @@ fn pixel_discard_scalar_exit() {
     );
 }
 
+fn addk_limit_words(delta: u16) -> Vec<u32> {
+    let mut words = scalar_exit_words();
+    words[10] = 0xbf84_0006;
+    words.insert(14, 0xb789_0000 | u32::from(delta));
+    words[16] = 0xbf82_fff6;
+    words
+}
+
+#[test]
+fn pixel_discard_addk_limit() {
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 0, 0xc0000, 0, 0x8000]);
+    for delta in [0xfffd, 0] {
+        let mut words = addk_limit_words(delta);
+        let rows = build(&words).unwrap();
+        let (_, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert!(spv.contains(&0x0004_00f6));
+        words[14] = 0xb788_ffff;
+        assert_eq!(
+            build(&words).err().as_deref(),
+            Some("pixel discard loop progress unproved")
+        );
+        words[14] = 0xb78a_0001;
+        assert!(build(&words).is_err());
+    }
+}
+
+#[test]
+fn pixel_discard_addk_snapshot() {
+    let build = |words: &[u32]| catalog_inputs(words, 9, [0, 0, 3, 0xc0000, 0, 0x8000]);
+    let mut words = invariant_loop_words();
+    words[12] = 0xbf88_0006;
+    words[17] = 0xbf82_fff3;
+    words.insert(13, 0xb78c_fffd);
+    let rows = build(&words).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 1);
+    assert!(spv.contains(&0x0004_00f6));
+    for (at, bad) in [(8, 0xbf8c_c17f), (13, 0xb780_0001), (13, 0xb78a_0001)] {
+        let old = std::mem::replace(&mut words[at], bad);
+        assert!(build(&words).is_err(), "word {at}");
+        words[at] = old;
+    }
+}
+
 #[test]
 fn pixel_discard_loop_end() {
     let words = discard_loop_words();

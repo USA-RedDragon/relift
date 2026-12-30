@@ -409,6 +409,12 @@ fn prove_impl(
                 let target = starts[k] + i.words() + i.field("SIMM16")? as usize;
                 edge(starts.binary_search(&target).ok()?, state)?;
             }
+            "S_ADDK_I32" if retirement_exit.is_some() => {
+                let d = i.field("SDST")?;
+                (d < VCC_LO && state.read(i, d, false)?.uniform).then_some(())?;
+                state.write(d, false, SCALAR)?;
+                state.scc = true;
+            }
             "S_WQM_B32" | "S_WQM_B64" if discard.is_some() => {
                 state.write(EXEC_LO, wide, MASK)?;
                 state.scc = false;

@@ -375,6 +375,12 @@ pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
             _ => unknown,
         };
     }
+    if i.isa == Isa::Ps5 && i.name() == "S_ADDK_I32" {
+        return match i.field("SDST") {
+            Some(d @ 0..=105) => (1 << d, true),
+            _ => unknown,
+        };
+    }
     if i.isa == Isa::Ps5
         && matches!(i.encoding().name, "ENC_SOP2" | "SOP2_INST_LITERAL")
         && matches!(i.op().opcode, 22..=29)

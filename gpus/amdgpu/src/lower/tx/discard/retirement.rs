@@ -77,6 +77,12 @@ impl Retirement {
                 "S_WAITCNT" if snapshot && k < exit => i.raw[0] & 0x3f00 == 0,
                 "V_CMPX_LT_U32" | "V_CMPX_LT_F32" => k < exit,
                 "S_CMP_LT_U32" => k < exit && i.encoding().name == "ENC_SOPC",
+                "S_ADDK_I32" => {
+                    k > exit
+                        && i.field("SDST").is_some_and(|d| {
+                            d < 106 && d != saved && (!options.wave64 || d != saved + 1)
+                        })
+                }
                 "V_AND_B32" => k < exit && i.encoding().name == "ENC_VOP2",
                 "V_CMPX_NE_U32" => k < exit && i.encoding().name == "ENC_VOPC",
                 "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0" => k == exit,

@@ -709,6 +709,37 @@ fn changing_unsigned_limit_cannot_survive_the_last_pretest() {
 }
 
 #[test]
+fn addk_preserves_disjoint_unsigned_progress() {
+    let mut words = [
+        0xbe88_03c4,
+        0xbf0a_0908,
+        0xbf84_0003,
+        0xb789_fffd,
+        0x8108_8108,
+        0xbf82_fffb,
+        0xbf81_0000,
+    ];
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        for (reset, visits) in [(0xc1, 1), (0xc4, 4), (0x80, 1u64 << 32)] {
+            words[0] = 0xbe88_0300 | reset;
+            assert_eq!(
+                prove(&graph(&words), wave).unwrap()[&1],
+                Bound::Constant(visits)
+            );
+        }
+        for (at, bad) in [(3, 0xb788_ffff), (3, 0xb788_0001), (4, 0x8108_8208)] {
+            let mut changed = words;
+            changed[at] = bad;
+            assert!(prove(&graph(&changed), wave).is_err());
+        }
+        let mut clobber = words;
+        clobber.swap(2, 3);
+        clobber[3] = 0xbf84_0002;
+        assert!(prove(&graph(&clobber), wave).is_err());
+    }
+}
+
+#[test]
 fn scalar_pretest_must_dominate_each_update() {
     let words = [
         0xbe88_03c4,
