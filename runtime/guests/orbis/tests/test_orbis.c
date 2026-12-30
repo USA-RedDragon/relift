@@ -1833,6 +1833,34 @@ static uint64_t gpu_entry(rl_ctx *c, uint8_t *mem)
 }
 
 enum { DCB = DATA + 0x100, WORDS = DATA + 0x200, SHADER = DATA + 0x800, OUTPUT = DATA + 0x900, FENCE = OUTPUT + 16 };
+enum { TILED_BASE = 0x410000, TILED_BYTES = 4 * 65536, TILED_TAG = 0x52580000 };
+
+/** @brief AMD PAL c5e800072a32 gfx10SwizzlePattern.h:586 and Mesa d31140da:570,
+ * 64K_R_X_1xaa PATINFO[23], slice zero. Each entry lists the output bits
+ * toggled by one coordinate bit, including pipe selection across blocks. */
+static bool check_tiled_color(uint8_t *mem, bool mixed)
+{
+    static const unsigned column[] = { 8, 32, 64, 0x2100, 0x200, 0x800, 0x8400, 0x10000 };
+    static const unsigned row[] = { 16, 128, 0x1000, 0x100, 0x4200, 0x400, 0x20800 };
+    for (unsigned y = 0; y < 16; y++) {
+        for (unsigned x = 0; x < 16; x++) {
+            unsigned offset = 0xcf00;
+            for (unsigned i = 0; i < sizeof column / sizeof *column; i++)
+                if ((x + (mixed ? 0 : 120)) & (1u << i))
+                    offset ^= column[i];
+            for (unsigned i = 0; i < sizeof row / sizeof *row; i++)
+                if ((y + (mixed ? 0 : 56)) & (1u << i))
+                    offset ^= row[i];
+            memcpy(mem + DATA + 0x1000 + 256 * y + 8 * x, mem + TILED_BASE + offset, 8);
+            memset(mem + TILED_BASE + offset, 0x55, 8);
+        }
+    }
+    for (unsigned i = 0; i < TILED_BYTES; i++)
+        if (mem[TILED_BASE + i] != 0x55)
+            return false;
+    return true;
+}
+
 enum { SUBMIT_PIXEL_ARITHMETIC = 36, SUBMIT_RECTANGLE_START_STATE, SUBMIT_INDEXED_MATRIX, SUBMIT_TRIPLE_HALF, SUBMIT_MIXED_MRT, SUBMIT_NGG_POSITION, SUBMIT_GUARDED_CENTER_FORMAT, SUBMIT_DEPTH_ONLY, SUBMIT_DEPTH_CENTER, SUBMIT_DEPTH_POS_Z, SUBMIT_DEPTH_DISCARD, SUBMIT_DEPTH_RETIRE };
 
 static const unsigned center_format_targets[] = { 0x1000, 0x3000, 0x4000, 0x5000, 0x7000 };
@@ -2144,6 +2172,9 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     if (rl_ld32(mem, DATA + 0x7C))
         rl_orbis_set_stop_hook(anisotropy_fixture_stop);
     unsigned submit_kind = rl_ld32(mem, DATA + 0x4C);
+    bool tiled_color = rl_ld32(mem, DATA + 0x74) == TILED_TAG;
+    if (tiled_color)
+        memset(mem + TILED_BASE, 0x55, TILED_BYTES);
     if (submit_kind == SUBMIT_NGG_POSITION && rl_ld32(mem, DATA + 0x6C)) {
         memset(mem + DATA + 0x1000, 0x5a, 4096);
         memset(mem + DATA + 0x7000, 0x6b, 4096);
@@ -2196,6 +2227,8 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 rl_ld32(mem, OUTPUT + 4) == 0x76543210;
     if (rl_ld32(mem, DATA + 0x4C)) {
         done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
+        if (tiled_color && !check_tiled_color(mem, submit_kind == SUBMIT_MIXED_MRT))
+            done = false;
         for (unsigned y = 0; y < 16; y++) {
             for (unsigned x = 0; x < 64; x++) {
                 uint32_t off = y * 256 + x * 4;
@@ -6016,6 +6049,47 @@ static void walk_row(unsigned clamp, bool packed, rl_orbis_graphics *row, rl_orb
         .sampler = { 0, 32, 4, 16, 4, 1, 2, 291, 0, 4 }, .guard = 3, .guard_value = 0 };
 }
 
+static void submit_tiled_color(run_args *args, rl_orbis_segment *data)
+{
+    uint8_t saved[sizeof g_data];
+    memcpy(saved, g_data, sizeof saved);
+    uint64_t size = data->size;
+    data->size = TILED_BASE + TILED_BYTES - DATA;
+    uint32_t length, tag = TILED_TAG;
+    memcpy(&length, g_data + (DCB - DATA) + 8, 4);
+    memcpy(g_data + 0x74, &tag, 4);
+    uint32_t layout[] = {
+        0xC0016900, 0x318, (TILED_BASE >> 8) | 0xCF,
+        0xC0016900, 0x3B8, (1 << 24) | (27 << 14),
+        0xC0016900, 0x3B0, (135 << 14) | 71,
+        0xC0036900, 0x110, 0x43000000, 0x41000000, 0x42800000,
+        0xC0026900, 0x0C, (56 << 16) | 120, (72 << 16) | 136,
+        0xC0016900, 0x82, (72 << 16) | 136, 0xC0016900, 0x91, (72 << 16) | 136,
+    };
+    unsigned words = g_data[0x4C] == SUBMIT_MIXED_MRT ? 6 : sizeof layout / 4;
+    uint8_t *draw = g_data + (WORDS - DATA) + 4 * (length - 11);
+    CHECK(draw + 4 * words + 44 <= g_data + (SHADER - DATA));
+    memmove(draw + 4 * words, draw, 44);
+    memcpy(draw, layout, 4 * words);
+    length += words;
+    memcpy(g_data + (DCB - DATA) + 8, &length, 4);
+    char out[4096];
+    int rc = in_child(run_it, args, out, sizeof out);
+    if (rc != 33)
+        fprintf(stderr, "R_X color %u: %s\n", g_data[0x4C], out);
+    CHECK_EQ(rc, 33);
+    if (g_data[0x4C] == 4) {
+        draw[8] |= 0x10;
+        CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "pipe/bank XOR"));
+        draw[8] ^= 0x10;
+        draw[21] ^= 0x40;
+        CHECK(in_child(run_it, args, out, sizeof out) > 0 && strstr(out, "COLOR_SW_MODE"));
+    }
+    fprintf(stderr, "R_X color %u exact bytes and padding\n", g_data[0x4C]);
+    memcpy(g_data, saved, sizeof saved);
+    data->size = size;
+}
+
 static void submit_graphics(enum graphics_feature feature)
 {
 #include "graphics_spv.inc"
@@ -6606,6 +6680,7 @@ static void submit_graphics(enum graphics_feature feature)
                     fprintf(stderr, "%s", out);
                 CHECK_EQ(rc, 33);
                 fprintf(stderr, "GFX10 MRT RGBA16F RG16F R32F: 256 pixels and padding matched per target\n");
+                submit_tiled_color(&a, &segs[1]);
                 targets[6] ^= 0x10;
                 memcpy(tail, targets, at * 4);
                 CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
@@ -8587,6 +8662,8 @@ static void submit_graphics(enum graphics_feature feature)
             tail[4 * 6] = n;
             stages[1].color_format = n;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            if (n == 2)
+                submit_tiled_color(&a, &segs[1]);
             tail[4 * 6] = 3;
             stages[1].color_format = 3;
             tail[sizeof unused + 12] = 9;
@@ -8601,6 +8678,7 @@ static void submit_graphics(enum graphics_feature feature)
                 CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "32_AR"));
                 stages[1].requirements |= RL_ORBIS_PS_AR_TO_RG;
                 CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+                submit_tiled_color(&a, &segs[1]);
                 target[2] = 3;
                 memcpy(tail + sizeof unused, target, sizeof target);
                 CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_TARGET_MASK"));
@@ -8635,6 +8713,7 @@ static void submit_graphics(enum graphics_feature feature)
             tail[4 * 6] = fmt;
             stages[1].color_format = fmt;
             CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+            submit_tiled_color(&a, &segs[1]);
             if (fmt == 4) {
                 /** @brief Subtract zero from source times (2,-1,0.5); take max for alpha. */
                 uint32_t blend[] = {

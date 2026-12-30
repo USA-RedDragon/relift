@@ -46,7 +46,7 @@ bool rl_orbis_gfx10_offset(uint32_t mode, uint32_t bytes, uint32_t pitch, uint32
         !((mode == RL_ORBIS_64KB_R_X && (bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8 || bytes == 16)) ||
           (mode == RL_ORBIS_64KB_Z_X && (bytes == 1 || bytes == 2 || bytes == 4))))
         return false;
-    uint32_t height = bytes == 1 ? 256 : bytes >= 8 ? 64 : 128, width = 65536 / height / bytes;
+    uint32_t height = rl_orbis_gfx10_tile_rows(bytes), width = 65536 / height / bytes;
     if (pitch % width)
         return false;
     uint64_t tile = (uint64_t)(y / height) * (pitch / width) + x / width;
@@ -90,7 +90,7 @@ bool rl_orbis_gfx10_layout_init(rl_orbis_gfx10_layout *layout, uint32_t mode, ui
     if (!rl_orbis_gfx10_offset(mode, bytes, pitch, 0, 0, pipe_bank_xor, &offset))
         return false;
     layout->pitch = pitch;
-    layout->height = bytes == 1 ? 256 : bytes >= 8 ? 64 : 128;
+    layout->height = rl_orbis_gfx10_tile_rows(bytes);
     layout->width = 65536 / layout->height / bytes;
     for (uint32_t i = 0; i < 256; i++) {
         rl_orbis_gfx10_offset(mode, bytes, 256, i, 0, 0, &offset);

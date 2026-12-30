@@ -11,6 +11,11 @@
 
 enum { RL_ORBIS_4KB_S = 5, RL_ORBIS_64KB_Z_X = 24, RL_ORBIS_64KB_R_X = 27 };
 
+static inline uint32_t rl_orbis_gfx10_tile_rows(uint32_t bytes)
+{
+    return bytes == 1 ? 256 : bytes >= 8 ? 64 : 128;
+}
+
 bool rl_orbis_gfx10_4kb_s_2d_offset(uint32_t bytes, uint32_t pitch_elements, uint32_t x, uint32_t y, uint64_t *offset);
 
 /** @brief Mesa 8e87a503e gfx10addrlib.cpp HwlComputeDccInfo and GetMetaBlkSize:

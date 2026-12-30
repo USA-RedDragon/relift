@@ -773,9 +773,8 @@ static bool surface(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_atta
         if (pipe_bank & ~0xCFu)
             return rl_orbis_pm4_fail(p, k, "unsupported attachment pipe/bank XOR");
         address &= ~UINT64_C(65535);
-        unsigned tile_bytes = bpp == 1 ? 256 : 512;
+        unsigned tile_rows = rl_orbis_gfx10_tile_rows(bpp), tile_bytes = 65536 / tile_rows;
         pitch = (w * bpp + tile_bytes - 1) & ~(tile_bytes - 1);
-        unsigned tile_rows = 65536 / tile_bytes;
         rows = (h + tile_rows - 1) & ~(tile_rows - 1);
     }
     if ((uint64_t)rows * pitch > (UINT64_C(1) << 48) - address)
@@ -885,7 +884,7 @@ static void color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, unsigned i, rl_
     if (attrib & ~(31u << 12))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB samples or control", i);
     uint32_t mode = (attr >> 14) & 31;
-    if (mode && (mode != RL_ORBIS_64KB_R_X || (bytes != 4 && !alpha)))
+    if (mode && (mode != RL_ORBIS_64KB_R_X || (bytes != 4 && bytes != 8 && !alpha)))
         rl_orbis_pm4_fail(p, k, "unsupported CB_COLOR%u_ATTRIB3.COLOR_SW_MODE %u", i, (attr >> 14) & 31);
     if (mode && last)
         rl_orbis_pm4_fail(p, k, "unsupported tiled CB_COLOR%u_VIEW slice", i);
