@@ -3656,8 +3656,10 @@ bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
         bool computed = samples[i].computed_sampler;
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool discard = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) != 0;
+        bool extended_2d = samples[i].dimension == 1 && rl_orbis_sampled_inputs(pair->pixel->ps_input_addr) &&
+                           (sampler == UINT32_MAX || samples[i].query_lod || samples[i].depth_compare || samples[i].lod_clamp);
         bool center = !discard && (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) &&
-                      pair->pixel->ps_input_addr == 2 && !samples[i].constant_sampler && !literal &&
+                      (pair->pixel->ps_input_addr == 2 || extended_2d) && !samples[i].constant_sampler && !literal &&
                       !samples[i].allow_skipped;
         bool array = (center || (discard && sampler != UINT32_MAX)) && samples[i].dimension == 5;
         bool volume = center && samples[i].dimension == 2;

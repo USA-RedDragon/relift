@@ -912,8 +912,7 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         for (unsigned i = 0; i < record->load_count; i++) {
             if (!discard && record->version == 8 &&
                 (samples[i].allow_skipped || samples[i].constant_sampler || samples[i].literal_word3 ||
-                 (ps->ps_input_addr != 2 && (samples[i].dimension != 1 || samples[i].inline_sampler[0] == UINT32_MAX ||
-                                             samples[i].query_lod || samples[i].depth_compare)))) {
+                 (ps->ps_input_addr != 2 && samples[i].dimension != 1))) {
                 issue(pair, "PS structured snapshot sample");
                 return 0;
             }
@@ -992,9 +991,13 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             ((rl_orbis_pm4_reg(p, 0xA2F8) & 0x1F000000u) ||
              (rl_orbis_pm4_reg(p, 0xA30E) & rl_orbis_pm4_reg(p, 0xA30F) & 0x10001u) != 0x10001u))
             issue(pair, "sample coverage requires normal encoding and enabled sample zero");
-        for (unsigned i = 0; sampled && images && i < record->load_count; i++)
-            sampled = samples[i].dimension == 1 && !samples[i].constant_sampler && !samples[i].query_lod &&
-                      !samples[i].depth_compare && samples[i].inline_sampler[0] != UINT32_MAX;
+        for (unsigned i = 0; sampled && images && i < record->load_count; i++) {
+            bool ordinary = !samples[i].query_lod && !samples[i].depth_compare &&
+                            samples[i].inline_sampler[0] != UINT32_MAX && (!samples[i].lod_clamp || ps->ps_input_addr == 2);
+            sampled = samples[i].dimension == 1 && !samples[i].constant_sampler &&
+                      (ordinary || (!retire && ps->wave_size == 64 && !ps->flat_params && count <= 8 &&
+                                    !samples[i].allow_skipped && !samples[i].literal_word3 && !samples[i].path_id));
+        }
         if (ps->flat_params && (!sampled || ps->flat_params >= (1u << count) - 1))
             issue(pair, "sampled mixed parameter mask");
         if (scalar_only && !sampled)

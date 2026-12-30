@@ -10,6 +10,7 @@ mod images;
 mod lanes;
 mod level_zero;
 mod mask_data;
+mod material_fetch;
 mod multiplier_tests;
 mod ordinary_mixed;
 mod parameters;

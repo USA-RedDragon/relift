@@ -2187,6 +2187,14 @@ TEST(orbis_graphics_exact_variants)
             if (reason)
                 fprintf(stderr, "sampled zero parameters: %s\n", reason);
             CHECK(!reason && !pair.use_param_spv && pair.pixel_snapshot_images == &mixed_image);
+            rl_orbis_indirect fetch = mixed_image;
+            fetch.samples[0].inline_sampler[0] = UINT32_MAX;
+            program.indirect = &fetch;
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            CHECK(!reason && !pair.use_param_spv && pair.pixel_snapshot_images == &fetch);
+            fetch.samples[0].dimension = 5;
+            CHECK(rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+            program.indirect = &mixed_image;
             catalog[0].requirements |= RL_ORBIS_PS_QUAD_CONTROL;
             reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
             CHECK(!reason && pair.pixel == catalog && pair.pixel_snapshot_images == &mixed_image);

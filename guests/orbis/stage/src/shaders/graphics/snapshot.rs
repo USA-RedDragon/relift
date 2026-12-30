@@ -64,16 +64,15 @@ impl Plan {
         declared: u32,
         wide: bool,
     ) -> Result<(), &'static str> {
-        let extended = self.dimensions.iter().any(|&d| d != 1)
+        let layered = self.dimensions.iter().any(|&d| d != 1);
+        if layered && (inputs != 2 || declared == 0) {
+            return Err("layered image requires linked center inputs");
+        }
+        let extended = layered
             || self.depth_slots.contains(&true)
             || self.lod_slots.contains(&true)
-            || self.samples.iter().any(|s| s[1] == u32::MAX);
-        if inputs != 2 && (extended || self.clamp_slots.contains(&true)) {
-            return Err("extended image requires center inputs");
-        }
-        if extended && declared == 0 {
-            return Err("zero parameters require ordinary image");
-        }
+            || self.samples.iter().any(|s| s[1] == u32::MAX)
+            || (inputs != 2 && self.clamp_slots.contains(&true));
         if extended && !wide {
             return Err("Wave32 extended image");
         }
