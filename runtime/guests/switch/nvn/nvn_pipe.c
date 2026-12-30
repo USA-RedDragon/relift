@@ -186,11 +186,6 @@ static bool add_locked(table *t, entry *e)
     return true;
 }
 
-/**
- * @brief The entry for key in t. When no thread has started making it, this
- * one claims it (*mine) and must call finish; when another is making it,
- * waits until that one has finished. NULL when memory runs out.
- */
 /** @brief The pipeline made for key in t, or NULL when nobody has, or somebody is making it now; never waits. */
 static VkPipeline peek(table *t, const void *key, size_t len, bool *record_draw)
 {
@@ -212,6 +207,12 @@ static _Thread_local bool t_release;
 /** @brief The library the calling thread made for the cache and destroyed, or found already so. */
 static _Thread_local bool t_released;
 
+/**
+ * @brief Claims a missing entry (*mine) or waits for its maker. Returns NULL on
+ * allocation failure, a range miss or a cache-only hit without a live handle.
+ * Demand can reclaim a cache-only entry and write e->p immediately after unlock.
+ * A range worker only looks up ready entries and never waits for a make.
+ */
 static entry *claim(table *t, const void *key, size_t len, bool *mine)
 {
     uint32_t h = hash_bytes(key, len);
@@ -254,6 +255,7 @@ static entry *claim(table *t, const void *key, size_t len, bool *mine)
             /* the warm-up destroyed it: a warm-up has it in the cache already; a draw makes it again from the cache */
             if (t_release) {
                 t_released = true;
+                e = NULL;
             } else {
                 e->state = 0;
                 *mine = true;
@@ -314,6 +316,8 @@ static void *cc_maker(void *arg)
     return NULL;
 }
 
+/** @brief Tests gate progress, then a duplicate cache hit followed by demand
+ * rebuilding the library before the duplicate can read its result. */
 int nvn_pipe_claim_check(uint32_t limit_ms)
 {
     memset(&cc, 0, sizeof cc);
@@ -332,7 +336,28 @@ int nvn_pipe_claim_check(uint32_t limit_ms)
         return 10 + step;
     pthread_join(a, NULL);
     pthread_join(b, NULL);
-    return step == 4 ? 0 : 3;
+    if (step != 4)
+        return 3;
+
+    uint32_t key = 0;
+    entry *cached = claim(&cc.t, &key, sizeof key, &mine);
+    if (!cached || !mine)
+        return 4;
+    pthread_mutex_lock(&P.lock);
+    cached->state = 3;
+    pthread_mutex_unlock(&P.lock);
+    t_release = true;
+    t_released = false;
+    entry *duplicate = claim(&cc.t, &key, sizeof key, &mine);
+    bool hit = t_released && !mine;
+    t_release = t_released = false;
+    entry *demanded = claim(&cc.t, &key, sizeof key, &mine);
+    if (!hit || demanded != cached || !mine)
+        return 5;
+    finish(demanded, (VkPipeline)(uintptr_t)2);
+    if (duplicate)
+        return 6;
+    return claim(&cc.t, &key, sizeof key, &mine) == demanded && !mine ? 0 : 7;
 }
 
 /** @brief nvn_pipe_range_claim_check's range worker: claims key "w" (never made) and key "k" (being made). */
@@ -1412,7 +1437,7 @@ bool nvn_pipe_warm_vertex(const nvn_pipe_key *k)
     t_release = true;
     t_released = false;
     bool ok = vertex_library(k) != NULL || t_released;
-    t_release = false;
+    t_release = t_released = false;
     return ok;
 }
 
@@ -1453,7 +1478,7 @@ bool nvn_pipe_cache_fragment(const nvn_pipe_key *k)
     t_release = true;
     t_released = false;
     bool ok = fragment_library(k) != NULL || t_released;
-    t_release = false;
+    t_release = t_released = false;
     return ok;
 }
 
