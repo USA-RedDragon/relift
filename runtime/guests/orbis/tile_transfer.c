@@ -4,10 +4,85 @@
 #include "tile_transfer.h"
 #include "orbis_int.h"
 #include "unchanged.h"
+#include "bulk_copy.h"
 #include <stdlib.h>
 #include <string.h>
 
 enum { TILE_BYTES = 65536, BATCH = 32 };
+
+typedef struct snapshot_batch {
+    const uint8_t *before, *mapped;
+    uint8_t *after;
+    rl_orbis_tile_changes *changes;
+    uint32_t width, height;
+    uint64_t first;
+} snapshot_batch;
+
+/** @brief Each worker owns whole tile rows. Unchanged prefixes need no store
+ * when the prior snapshot also found this tile equal. Compare only private
+ * bytes so that even the first differing row reads staging just once. */
+static void snapshot_band(void *context, unsigned band)
+{
+    snapshot_batch *b = context;
+    uint64_t stale = b->changes->valid ? b->changes->rows[band] : UINT64_MAX;
+    uint64_t changed = band ? 0 : b->first;
+    size_t stride = b->width * 4;
+    unsigned end = (band + 1) * 128 < b->height ? (band + 1) * 128 : b->height;
+    for (unsigned y = band ? band * 128 : 1; y < end; y++) {
+        size_t row = y * stride;
+        if (changed == UINT64_MAX >> (63 - (b->width - 1) / 128)) {
+            rl_bulk_copy(b->after + row, b->mapped + row, (end - y) * stride);
+            break;
+        }
+        for (unsigned x = 0; x < b->width; x += 128) {
+            uint64_t bit = UINT64_C(1) << (x / 128);
+            size_t offset = row + 4 * x;
+            size_t n = b->width - x < 128 ? (b->width - x) * 4 : 512;
+            if (changed & bit) {
+                memcpy(b->after + offset, b->mapped + offset, n);
+                continue;
+            }
+            uint8_t bytes[512];
+            memcpy(bytes, b->mapped + offset, n);
+            if (memcmp(bytes, b->before + offset, n))
+                changed |= bit;
+            if ((stale | changed) & bit)
+                memcpy(b->after + offset, bytes, n);
+        }
+    }
+    b->changes->rows[band] = changed;
+}
+
+bool rl_orbis_snapshot_tiles(rl_work_pool *pool, const rl_orbis_attachment *a, const uint8_t *before,
+                             uint8_t *after, const uint8_t *mapped, rl_orbis_tile_changes *changes)
+{
+    if (a->mode != RL_ORBIS_64KB_R_X || a->bytes_per_pixel != 4 ||
+        !a->width || !a->height || a->width > 8192 || a->height > 8192)
+        return false;
+    /** @brief A changed segment in every column predicts a dense draw. This
+     * selects a copy strategy only: ordinary output comparison still checks
+     * every tile. Neither path reads the first staging row again. */
+    size_t stride = a->width * 4;
+    memcpy(after, mapped, stride);
+    uint64_t first = 0;
+    for (size_t x = 0; x < stride; x += 512)
+        if (memcmp(after + x, before + x, stride - x < 512 ? stride - x : 512))
+            first |= UINT64_C(1) << (x / 512);
+    /** @brief A dense copy leaves the other buffer stale. Require two sparse
+     * first rows in succession before paying to refresh it on the workers. */
+    bool previous_dense = changes->dense;
+    changes->dense = first == UINT64_MAX >> (63 - (a->width - 1) / 128);
+    changes->record = previous_dense && !changes->dense;
+    if (previous_dense || changes->dense) {
+        changes->valid = false;
+        rl_bulk_copy(after + stride, mapped + stride, (a->height - 1) * stride);
+        return true;
+    }
+    snapshot_batch b = { before, mapped, after, changes, a->width, a->height, first };
+    rl_work_pool_run(pool, (a->height + 127) / 128, snapshot_band, &b);
+    changes->valid = true;
+    return true;
+}
 
 typedef struct tile_task {
     uint64_t address;
@@ -24,7 +99,7 @@ typedef struct tile_batch {
     const uint8_t *after;
     size_t stride;
     uint32_t mode, bytes;
-    bool compare;
+    bool compare, classified;
     tile_task tasks[BATCH];
 } tile_batch;
 
@@ -50,7 +125,7 @@ static void convert(void *context, unsigned index)
         return;
     }
     const uint8_t *after = b->after + t->index;
-    for (uint32_t row = 0; row < h; row++) {
+    for (uint32_t row = 0; !b->classified && row < h; row++) {
         size_t offset = row * b->stride;
         if (memcmp(before + offset, after + offset, w * b->bytes)) {
             t->changed = true;
@@ -124,9 +199,17 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
         scratch = io->workers->scratch;
     tile_batch b = { .layout = layout, .before = before, .after = after, .compare = io->reuse,
                      .mode = a->mode, .bytes = a->bytes_per_pixel, .stride = (size_t)a->width * a->bytes_per_pixel };
+    bool eligible = after && io->changes && layout->width == 128 && layout->height == 128 &&
+                    columns <= 64 && a->height <= 8192;
+    b.classified = eligible && io->changes->valid;
+    /** @brief The first sparse draw after a dense one uses ordinary comparison.
+     * Save its exact results for the next swap, never a failed prefix. */
+    bool record = eligible && !b.classified && io->changes->record;
+    if (record)
+        memset(io->changes->rows, 0, sizeof io->changes->rows);
     for (uint64_t first = 0; first < count;) {
         unsigned n = 0;
-        bool failed = false;
+        bool failed = false, convert_batch = !b.classified;
         for (; n < capacity && first + n < count; n++) {
             uint64_t id = first + n, offset;
             uint32_t left = (id % columns) * layout->width, top = (id / columns) * layout->height;
@@ -141,6 +224,10 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
                 .index = top * b.stride + left * b.bytes,
                 .width = a->width - left < layout->width ? a->width - left : layout->width,
                 .height = a->height - top < layout->height ? a->height - top : layout->height };
+            if (b.classified) {
+                t->changed = (io->changes->rows[id / columns] >> (id % columns)) & 1;
+                convert_batch |= t->changed;
+            }
             if (!after)
                 rl_shadow_access(io->kind, t->address, TILE_BYTES, false);
             if (!after && !io->read(t->address, t->tile, TILE_BYTES)) {
@@ -148,7 +235,8 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
                 break;
             }
         }
-        rl_work_pool_run(pool, n, convert, &b);
+        if (convert_batch)
+            rl_work_pool_run(pool, n, convert, &b);
         for (unsigned i = 0; i < n; i++) {
             tile_task *t = &b.tasks[i];
             if (!t->changed)
@@ -167,12 +255,20 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
                 io->publish(t->address, old, next, TILE_BYTES, io->locked);
             if (reason)
                 return false;
+            if (record) {
+                uint64_t id = first + i;
+                io->changes->rows[id / columns] |= UINT64_C(1) << (id % columns);
+            }
             if (t->saved)
                 memcpy(t->saved, next, TILE_BYTES);
         }
         if (failed)
             return false;
         first += n;
+    }
+    if (record) {
+        io->changes->record = false;
+        io->changes->valid = true;
     }
     return true;
 }

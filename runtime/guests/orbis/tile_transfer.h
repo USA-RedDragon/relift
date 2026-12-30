@@ -15,6 +15,18 @@ typedef struct rl_orbis_tile_workers {
     bool initialized;
 } rl_orbis_tile_workers;
 
+/** @brief Differences between the two private linear images, one bit per 128x128 tile. */
+typedef struct rl_orbis_tile_changes {
+    uint64_t rows[64];
+    bool valid, dense, record;
+} rl_orbis_tile_changes;
+
+/** @brief Refresh a complete 32-bit R_X image. A valid incoming mask describes
+ * the same two buffers in reverse order, without intervening edits. A dense
+ * copy returns true with an invalid mask for normal output comparison. */
+bool rl_orbis_snapshot_tiles(rl_work_pool *pool, const rl_orbis_attachment *a, const uint8_t *before,
+                             uint8_t *after, const uint8_t *mapped, rl_orbis_tile_changes *changes);
+
 typedef struct rl_orbis_tile_io {
     /** @brief Optional private witness paired with these exact saved tiles.
      * Only for isolated, ordered AGC transfers. Discard on any failure. */
@@ -26,6 +38,7 @@ typedef struct rl_orbis_tile_io {
     uint8_t *saved;
     bool locked, reuse;
     rl_shadow_kind kind;
+    rl_orbis_tile_changes *changes;
 } rl_orbis_tile_io;
 
 void rl_orbis_tile_workers_free(rl_orbis_tile_workers *workers);

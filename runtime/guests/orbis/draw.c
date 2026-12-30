@@ -91,6 +91,7 @@ typedef struct resident_color {
     bool sampleable;
     size_t allocation, tile_bytes, stencil_bytes;
     VkRect2D damage;
+    rl_orbis_tile_changes changes;
 } resident_color;
 
 enum { TARGETS = MAX_COLORS + 1, BUFFERS = 24, TEXTURES = RL_ORBIS_SNAPSHOT_IMAGES };
@@ -1442,6 +1443,15 @@ static void snapshot(draw_job *j, const rl_orbis_depth *z)
         const uint8_t *src = (uint8_t *)j->staging.map + (i < j->colors ? j->offsets[i] : j->colors ? j->depth_offset : 0);
         const rl_orbis_attachment *a = &t->color.surface;
         VkRect2D area = t->damage;
+        if (i < j->colors && t->loaded && !j->resolved && t->color.tiles && t->color.info->host_bytes == 4 &&
+            area.extent.width == a->width && area.extent.height == a->height &&
+            j->spare && j->spare->workers.pool &&
+            rl_orbis_snapshot_tiles(j->spare->workers.pool, a, t->before, t->after, src, &t->color.changes)) {
+            t->color.damage = area;
+            continue;
+        }
+        t->color.changes.record = false;
+        t->color.changes.valid = false;
         if (i == j->colors && t->loaded && !z->write && !z->stencil_write) {
             uint8_t *swap = t->after;
             t->after = t->before;
@@ -1704,6 +1714,7 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                 }
             }
             rl_orbis_tile_io io = {
+                .changes = after && job ? &job->color.changes : NULL,
                 .kind = kind, .read = p->read, .publish = p->publish == rl_orbis_compute_publish ? rl_orbis_draw_publish : p->publish,
                 .workers = p->draw_spare ? &p->draw_spare->workers : NULL, .locked = guarded,
                 .saved = saved ? *saved : NULL, .reuse = job && job->loaded

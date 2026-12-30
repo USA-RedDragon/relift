@@ -103,3 +103,119 @@ TEST(pm4_gfx10_ordered_tile_batches)
     rl_orbis_tile_workers_free(&workers);
     free(data);
 }
+
+static unsigned changes_seen, change_fail;
+static uint8_t *published;
+
+static const char *snapshot_publish(uint64_t address, const uint8_t *prior, const uint8_t *next, size_t n, bool locked)
+{
+    if (locked || !pthread_equal(caller, pthread_self()) || n != TILE || address >= STORAGE || address % TILE ||
+        memcmp(published + address, prior, TILE))
+        return "unexpected snapshot publication";
+    if (++changes_seen == change_fail)
+        return "snapshot publication stopped";
+    memcpy(published + address, next, TILE);
+    return NULL;
+}
+
+TEST(pm4_gfx10_snapshot_changes)
+{
+    enum { WIDTH = 9 * 128 - 3, HEIGHT = 5 * 128 - 9, VISIBLE = WIDTH * HEIGHT * 4 };
+    rl_orbis_attachment a = { .width = WIDTH, .height = HEIGHT, .mode = RL_ORBIS_64KB_R_X,
+        .bytes_per_pixel = 4, .pitch = 9 * 512, .storage_rows = 5 * 128, .pipe_bank_xor = 0xcf };
+    rl_orbis_gfx10_layout layout;
+    CHECK(rl_orbis_gfx10_layout_init(&layout, a.mode, 4, a.pitch / 4, a.pipe_bank_xor));
+    uint8_t *data = malloc(7 * STORAGE);
+    CHECK(data);
+    memset(data, 0x59, 7 * STORAGE);
+    uint8_t *before = data, *after = data + STORAGE, *mapped = after + STORAGE;
+    uint8_t *expected = mapped + STORAGE, *saved = expected + STORAGE;
+    published = saved + STORAGE;
+    memset(after, 0xea, VISIBLE);
+    caller = pthread_self();
+    rl_orbis_tile_workers workers = { 0 };
+    rl_orbis_tile_changes changes = { 0 };
+    rl_orbis_tile_io io = { .workers = &workers, .saved = saved, .publish = snapshot_publish, .changes = &changes };
+    const unsigned pixels[][2] = { { 0, 1 }, { WIDTH - 1, HEIGHT - 1 }, { 128, 128 } };
+    for (unsigned pass = 0; pass < 5; pass++) {
+        memcpy(mapped, before, VISIBLE);
+        for (unsigned i = 0; i < 3; i++) {
+            if (!((pass == 0 && i < 2) || (pass == 1 && i > 0) || pass == 4))
+                continue;
+            unsigned x = pixels[i][0], y = pixels[i][1];
+            uint64_t offset;
+            CHECK(rl_orbis_gfx10_offset(a.mode, 4, a.pitch / 4, x, y, a.pipe_bank_xor, &offset));
+            mapped[4 * (y * WIDTH + x) + 3] ^= 1;
+            if (pass != 4 || !i)
+                expected[offset + 3] ^= 1;
+        }
+        CHECK(rl_orbis_snapshot_tiles(workers.pool, &a, before, after, mapped, &changes));
+        CHECK_EQ(changes.rows[4], pass < 2 || pass == 4 ? 256 : 0);
+        CHECK(!memcmp(after, mapped, STORAGE));
+        memset(mapped, 0x87, VISIBLE);
+        changes_seen = 0;
+        change_fail = pass == 4 ? 2 : 0;
+        bool ok = rl_orbis_transfer_tiles(&io, &a, &layout, before, after, data + 6 * STORAGE);
+        CHECK_EQ(ok, pass != 4);
+        CHECK_EQ(changes_seen, pass == 2 || pass == 3 ? 0 : 2);
+        CHECK(!memcmp(published, expected, STORAGE));
+        CHECK(!memcmp(saved, expected, STORAGE));
+        uint8_t *swap = before;
+        before = after;
+        after = swap;
+    }
+    memset(before, 0x59, STORAGE);
+    memset(published, 0x59, STORAGE);
+    memset(expected, 0x59, STORAGE);
+    memcpy(mapped, before, VISIBLE);
+    memset(mapped, 0x76, WIDTH * 4);
+    for (unsigned x = 0; x < WIDTH; x++) {
+        uint64_t offset;
+        CHECK(rl_orbis_gfx10_offset(a.mode, 4, a.pitch / 4, x, 0, a.pipe_bank_xor, &offset));
+        memset(expected + offset, 0x76, 4);
+    }
+    changes = (rl_orbis_tile_changes){ 0 };
+    CHECK(rl_orbis_snapshot_tiles(workers.pool, &a, before, after, mapped, &changes));
+    CHECK(!memcmp(after, mapped, STORAGE));
+    memset(mapped, 0x87, VISIBLE);
+    memcpy(saved, published, STORAGE);
+    changes_seen = change_fail = 0;
+    CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, before, after, data + 6 * STORAGE));
+    CHECK_EQ(changes_seen, 9);
+    CHECK(!changes.valid);
+    CHECK(!memcmp(published, expected, STORAGE));
+    for (unsigned i = 0; i < 2; i++) {
+        uint8_t *swap = before;
+        before = after;
+        after = swap;
+        memcpy(mapped, before, VISIBLE);
+        mapped[WIDTH * 4] ^= 1;
+        mapped[VISIBLE - 1] ^= 1;
+        CHECK(rl_orbis_snapshot_tiles(workers.pool, &a, before, after, mapped, &changes));
+        CHECK_EQ(changes.valid, i == 1);
+        CHECK(!memcmp(after, mapped, STORAGE));
+        if (!i) {
+            rl_orbis_tile_changes retry = changes;
+            changes_seen = 0;
+            change_fail = 2;
+            CHECK(!rl_orbis_transfer_tiles(&io, &a, &layout, before, after, data + 6 * STORAGE));
+            CHECK_EQ(changes_seen, 2);
+            CHECK_EQ(changes.valid, false);
+            memcpy(saved, expected, STORAGE);
+            memcpy(published, expected, STORAGE);
+            changes = retry;
+            changes_seen = change_fail = 0;
+            CHECK(rl_orbis_transfer_tiles(&io, &a, &layout, before, after, data + 6 * STORAGE));
+            CHECK_EQ(changes_seen, 2);
+            CHECK(changes.valid);
+            CHECK_EQ(changes.rows[0], 1);
+            CHECK_EQ(changes.rows[4], 256);
+            for (unsigned row = 1; row < 4; row++)
+                CHECK_EQ(changes.rows[row], 0);
+        }
+    }
+    a.width = 8193;
+    CHECK(!rl_orbis_snapshot_tiles(workers.pool, &a, before, after, mapped, &changes));
+    rl_orbis_tile_workers_free(&workers);
+    free(data);
+}
