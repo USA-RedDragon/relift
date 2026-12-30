@@ -40,6 +40,7 @@ struct Facts {
     first: [Option<(u16, u8)>; 256],
     halves: [u8; 256],
     center: Option<[bool; 2]>,
+    launch_primitive: bool,
     primitive: bool,
     full: bool,
     scc: bool,
@@ -58,6 +59,7 @@ impl Facts {
         self.coverage &= other.coverage;
         self.scc &= other.scc;
         self.full &= other.full;
+        self.launch_primitive &= other.launch_primitive;
         self.primitive &= other.primitive;
         if let (Some(left), Some(right)) = (&mut self.center, other.center) {
             left[0] &= right[0];
@@ -174,10 +176,21 @@ impl Facts {
         if written & self.pending != 0 {
             return Err(stop("pending scalar overwrite"));
         }
-        if options.ps_input_addr != 0 && written & (1 << options.user_sgprs) != 0 {
-            return Err(stop("primitive scalar overwrite"));
-        }
         self.pending |= written;
+        self.define_scalar(written, options)
+    }
+
+    /// Only user words, frozen loads and scalar expressions of proved inputs
+    /// carry scalar provenance. At a join (including the latch) each survivor
+    /// must have it. Retirement permits only vector packing after rejoining.
+    /// The launch word and the copy in M0 have independent lifetimes.
+    fn define_scalar(&mut self, written: u128, options: &Options) -> Res<()> {
+        if options.ps_input_addr != 0 && written & (1 << options.user_sgprs) != 0 {
+            if !options.combined_sampler {
+                return Err(stop("primitive scalar overwrite"));
+            }
+            self.launch_primitive = false;
+        }
         self.scalar |= written;
         let pairs = MaskWidth::from_wide(options.wave64).clobbered(written);
         self.masks &= !pairs;
@@ -222,14 +235,11 @@ impl Facts {
                 self.source(r)?;
             }
             let written = data.writes;
-            if written >> 108 != 0 || written & (self.pending | (1 << options.user_sgprs)) != 0 {
-                return Err(stop("image scalar destination, primitive or pending"));
+            if written >> 108 != 0 || written & self.pending != 0 {
+                return Err(stop("image scalar destination or pending"));
             }
             self.scc |= data.sets_scc;
-            self.scalar |= written;
-            self.masks &= !(width.clobbered(written));
-            self.coverage &= !(width.clobbered(written));
-            return Ok(());
+            return self.define_scalar(written, options);
         }
         if options.combined_sampler
             && let Some(effect) = super::predicates::decode(i, width)?
@@ -328,6 +338,9 @@ impl Facts {
             "S_MOV_B32" if w == 0xbefc0300 | options.user_sgprs => {
                 if frozen && options.ps_input_addr == 0 {
                     return Err(stop("missing primitive input"));
+                }
+                if !self.launch_primitive {
+                    return Err(stop("primitive scalar overwrite before M0 copy"));
                 }
                 self.primitive = true;
             }
@@ -621,6 +634,7 @@ pub(super) fn prove(
         first: [None; 256],
         halves: [0; 256],
         center: reuse_center.then_some([true; 2]),
+        launch_primitive: true,
         primitive: false,
         full: true,
         scc: false,
