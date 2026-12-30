@@ -239,7 +239,20 @@ fn shifted_sdwa_snapshot() {
         for bit in 8..32 {
             let mut bad = words.clone();
             bad[k] ^= 1 << bit;
-            assert!(build(&bad).is_err(), "control {k} bit {bit}");
+            let result = build(&bad);
+            match (k, bit) {
+                (25 | 27, 20 | 21 | 28 | 29) | (27, 17 | 18 | 25 | 26) => {
+                    let c = result.unwrap_or_else(|e| panic!("control {k} bit {bit}: {e}"));
+                    assert!(super::sampled_opcode(&c,131) && super::sampled_opcode(&c,190));
+                    assert_ne!(super::sampled_words(&c),spv.as_slice(),"control {k} bit {bit}");
+                }
+                (27, 8..=14) => {
+                    let c=result.expect("SD=0 still writes VCC irrespective of SDST");
+                    assert!(super::sampled_opcode(&c,190));
+                    assert_eq!(c.pixel_snapshots.values().next().unwrap().samples.len(),1);
+                }
+                _ => assert!(result.is_err(), "control {k} bit {bit}"),
+            }
         }
     }
 }
