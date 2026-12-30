@@ -306,6 +306,13 @@ typedef struct rl_orbis_descriptor_path {
     uint32_t offset_kind, offset_user, offset_mask, offset_right, offset_left;
 } rl_orbis_descriptor_path;
 
+enum { RL_ORBIS_SNAPSHOT_IMAGES = 128, RL_ORBIS_SNAPSHOT_WORDS = 1024 };
+
+typedef struct rl_orbis_sample {
+    uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped;
+    bool query_lod;
+} rl_orbis_sample;
+
 /** @brief Version 1 proves unmodified descriptors. A nonzero guard is the
  * one-based user index that must differ from guard_value before any read. */
 typedef struct rl_orbis_indirect {
@@ -319,11 +326,14 @@ typedef struct rl_orbis_indirect {
         uint32_t root_sgpr, byte_offset, words, dst_sgpr;
         uint32_t guard_sgpr_plus1, guard_value, guard_when_equal;
     } loads[8];
-    struct { uint32_t image_sgpr, dimension, inline_sampler[4], allow_skipped; bool query_lod; } samples[4];
+    rl_orbis_sample samples[4];
     struct {
         uint8_t buffer_root_sgpr, index_sgpr, image_root_sgpr, image_byte_offset;
         uint8_t image_halves[2];
     } sampler_vsharp;
+    /** @brief Version 8 only: exact scalar extent and load_count static image sites, including zero. */
+    uint32_t shadow_words;
+    const rl_orbis_sample *extended_samples;
 } rl_orbis_indirect;
 #define RL_ORBIS_GS_PARAM0 2u
 #define RL_ORBIS_GS_FLAT_PARAM0 RL_ORBIS_GS_PARAM0
@@ -361,7 +371,7 @@ typedef struct rl_orbis_vertex_tables {
     uint32_t global_stride;
 } rl_orbis_vertex_tables;
 
-/** @brief One-based sources: 1..32 user SGPRs, 33..160 earlier snapshot words.
+/** @brief One-based sources: 1..32 user SGPRs, 33 onward earlier snapshot words.
  * Zero index or guard means absent. Offset = byte_offset + (index value << shift). */
 typedef struct rl_orbis_pixel_load {
     uint32_t root, words, byte_offset, index, shift, guard, value, equal;

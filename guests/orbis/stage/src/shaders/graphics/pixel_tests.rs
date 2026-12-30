@@ -5,6 +5,7 @@ mod multiplier_tests;
 mod ordinary_mixed;
 mod position_quad;
 mod shifted;
+mod snapshot_limits;
 
 #[test]
 fn pixstore_coverage() {
@@ -1012,11 +1013,9 @@ fn discard_snapshot_bounds_image_slots() {
                 .any(|w| w[0] == 0x40047 && w[2..] == [33, binding])
         );
     }
-    words.splice(8..8, DISCARD_SNAPSHOT[5..8].iter().copied());
-    assert_eq!(
-        discard_snapshot_catalog(&words).err().as_deref(),
-        Some("pixel discard snapshot exceeds four images")
-    );
+    let mut text = String::new();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".version = 7, .load_count = 4, .samples ="));
 }
 
 #[test]

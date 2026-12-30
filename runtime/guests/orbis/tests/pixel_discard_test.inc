@@ -181,6 +181,71 @@ TEST(pm4_gfx10_catalog_discard_snapshot_mrt)
     catalog_discard_mrt(true);
 }
 
+static unsigned snapshot_limit;
+
+static void RLVK_CALL snapshot_properties(VkPhysicalDevice device, VkPhysicalDeviceProperties *properties)
+{
+    const rlvk_dev *v = rl_vkdev();
+    PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
+    get(device, properties);
+    VkPhysicalDeviceLimits *l = &properties->limits;
+    switch (snapshot_limit) {
+    case 0: l->maxPerStageDescriptorSamplers = 11; break;
+    case 1: l->maxPerStageDescriptorSampledImages = 11; break;
+    case 2: l->maxDescriptorSetSamplers = 11; break;
+    case 3: l->maxDescriptorSetSampledImages = 11; break;
+    case 4: l->maxPerStageResources = 15; break;
+    case 5: l->maxStorageBufferRange = 146 * 4 - 1; break;
+    case 6: l->maxDescriptorSetStorageBuffers = 4; break;
+    case 7: l->maxPerStageDescriptorStorageBuffers = 2; break;
+    }
+}
+
+static void *RLVK_CALL snapshot_proc(rlvk_handle instance, const char *name)
+{
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
+        return (void *)(uintptr_t)snapshot_properties;
+    return rl_vkdev()->gipa(instance, name);
+}
+
+TEST(pm4_gfx10_snapshot_device_limits)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rlvk_dev small = *rl_vkdev();
+    small.gipa = snapshot_proc;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 9 }, 1));
+    uint32_t abi[2][36] = { { 0 } }, shadow[146] = { 0 };
+    rl_orbis_texture textures[12] = { 0 };
+    rl_orbis_draw_programs programs = { mip_diagonal_vert, DiscardSnapshot, sizeof mip_diagonal_vert, sizeof DiscardSnapshot,
+        &small, .abi = abi, .texture = textures, .texture_count = 12, .texture_version = 8,
+        .fragment_shadow = shadow, .shadow_words = 146 };
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 },
+        .color[0] = { .image = { BASE + 0x8000, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    const char *stops[] = { "sampler descriptor", "sampled image descriptor", "sampler descriptor", "sampled image descriptor",
+                            "maxPerStageResources", "maxStorageBufferRange", "storage buffer descriptor", "storage buffer descriptor" };
+    for (unsigned i = 0; i < 1024; ++i)
+        g_mem[0x8000 / 4 + i] = 0xfeedcafe;
+    for (snapshot_limit = 0; snapshot_limit < sizeof stops / sizeof *stops; ++snapshot_limit) {
+        p->error[0] = 0;
+        CHECK(!rl_orbis_draw_execute(&programs, p, &packet, &draw));
+        CHECK(strstr(p->error, stops[snapshot_limit]));
+    }
+    for (unsigned i = 0; i < 1024; ++i)
+        CHECK_EQ(g_mem[0x8000 / 4 + i], 0xfeedcafeu);
+    rl_orbis_pm4_free(p);
+}
+
 static unsigned discard_snapshot_reads[2];
 
 static bool discard_snapshot_read(uint64_t addr, void *dst, size_t bytes)
@@ -192,7 +257,7 @@ static bool discard_snapshot_read(uint64_t addr, void *dst, size_t bytes)
     return read_mem(addr, dst, bytes);
 }
 
-static void catalog_discard_load(bool snapshot)
+static void catalog_discard_load(bool snapshot, const rl_orbis_graphics *extended, const rl_orbis_indirect *record)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
@@ -209,23 +274,27 @@ static void catalog_discard_load(bool snapshot)
     rl_orbis_graphics rows[] = {
         { DiscardLoadCode, DiscardLoad, sizeof DiscardLoadCode, sizeof DiscardLoad, 1, 10, 0xc0000, 0, 9, 64,
           .requirements = RL_ORBIS_PS_DISCARD_LOAD },
-        { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 256 },
+        { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 512 },
     };
     if (snapshot)
         rows[0] = (rl_orbis_graphics){ DiscardSnapshotCode, DiscardSnapshot, sizeof DiscardSnapshotCode, sizeof DiscardSnapshot,
             1, 2, 0xc0000, 0, 9, 64, .requirements = RL_ORBIS_PS_DISCARD_LOAD | RL_ORBIS_PS_INLINE_SAMPLER |
                 RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP, .dx10_clamp_key = 1, .pixel_loads = loads, .pixel_load_count = 2 };
+    if (extended) {
+        CHECK(extended->code_bytes <= 512);
+        rows[0] = *extended;
+    }
     const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2,
-        .indirect = snapshot ? &indirect : NULL, .indirect_count = snapshot };
+        .indirect = extended ? record : snapshot ? &indirect : NULL, .indirect_count = snapshot };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
     CHECK(p != NULL);
     p->read = snapshot ? discard_snapshot_read : read_mem;
     p->write = rectangle_write;
     p->ordered_memory = snapshot;
     memcpy(g_mem, rows[0].code, rows[0].code_bytes);
-    memcpy(g_mem + 64, vs, sizeof vs);
+    memcpy(g_mem + 128, vs, sizeof vs);
     CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 2u * rows[0].user_sgprs }, 4));
-    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 256) >> 8, 0, 0, 2, 0x3f800000 }, 5));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 512) >> 8, 0, 0, 2, 0x3f800000 }, 5));
     const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
                                0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C4, 0xA000, 0xA010, 0xC263 };
     for (unsigned i = 0; i < sizeof state / sizeof *state; ++i) {
@@ -241,6 +310,12 @@ static void catalog_discard_load(bool snapshot)
     if (snapshot) {
         CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ BASE + descriptor, 0 }, 2));
         memcpy(g_mem + descriptor / 4, image, sizeof image);
+        if (extended) {
+            memcpy(g_mem + descriptor / 4 + 16, image, sizeof image);
+            g_mem[descriptor / 4 + 16] = (BASE + 0x6000) >> 8;
+            for (unsigned i = 0; i < 1024; ++i)
+                g_mem[0x6000 / 4 + i] = 0xfeedcafe;
+        }
     } else {
         CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, image, 8));
     }
@@ -274,7 +349,7 @@ static void catalog_discard_load(bool snapshot)
         for (unsigned n = 0; n < 1024; n++)
             g_mem[target / 4 + n] = 0xffff0000u;
         if (!rl_orbis_draw_catalog(&catalog, p, &packet, &draw)) {
-            fprintf(stderr, "discard IMAGE_LOAD (%s) case %u: %s\n", snapshot ? "v7" : "inline", i, p->error);
+            fprintf(stderr, "discard IMAGE_LOAD (%s) case %u: %s\n", extended ? "v8" : snapshot ? "v7" : "inline", i, p->error);
             CHECK(false);
         }
         if (snapshot) {
@@ -304,19 +379,27 @@ static void catalog_discard_load(bool snapshot)
             CHECK_EQ(g_mem[target / 4 + i], 0xffff0000u);
     }
     fprintf(stderr, "discard IMAGE_LOAD (%s): exact 32x32 RGBA8 pixels in five cases on %s\n",
-            snapshot ? "v7" : "inline", rl_vkdev()->name);
+            extended ? "v8" : snapshot ? "v7" : "inline", rl_vkdev()->name);
     rl_orbis_pm4_free(p);
 }
 
 TEST(pm4_gfx10_catalog_discard_load)
 {
-    catalog_discard_load(false);
+    catalog_discard_load(false, NULL, NULL);
 }
 
 TEST(pm4_gfx10_catalog_discard_snapshot)
 {
-    catalog_discard_load(true);
+    catalog_discard_load(true, NULL, NULL);
 }
+
+#ifdef RELIFT_DISCARD_EXTENDED_FIXTURE
+#include "pixel_discard_extended.inc"
+TEST(pm4_gfx10_catalog_discard_extended)
+{
+    catalog_discard_load(true, extended_graphics, extended_indirect);
+}
+#endif
 
 #include "pixel_discard_guarded_spv.inc"
 #include "pixel_discard_nested_spv.inc"

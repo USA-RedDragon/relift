@@ -6,6 +6,9 @@ use super::{
 use crate::cfg::{Layout, is_branch};
 use crate::table::Kind;
 
+pub const MAX_SNAPSHOT_IMAGES: usize = 128;
+pub const MAX_SNAPSHOT_WORDS: u32 = 1024;
+
 fn stop<T>(reason: &str) -> Res<T> {
     Err(LowerError::Unsupported(format!("pixel discard: {reason}")))
 }
@@ -545,6 +548,7 @@ struct Plan<'a> {
     null: usize,
     guard: Option<DiscardSnapshotGuard>,
     retirement: Option<retirement::Retirement>,
+    shadow_words: u32,
 }
 
 impl<'a> Plan<'a> {
@@ -606,7 +610,8 @@ impl<'a> Plan<'a> {
         let body = &p[..first_export];
         let layout = Layout::new(p)
             .ok_or_else(|| LowerError::Unsupported("pixel discard: layout".into()))?;
-        let plan = Self {
+        let mut plan = Self {
+            shadow_words: 0,
             retirement: retirement::Retirement::prove(p, body, &layout, options)?,
             body,
             exports,
@@ -618,7 +623,7 @@ impl<'a> Plan<'a> {
                 None
             },
         };
-        plan.check(options, snapshot)?;
+        plan.shadow_words = plan.check(options, snapshot)?;
         super::super::projection::prove_discard(
             p,
             options.wave64,
@@ -655,7 +660,7 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
-    fn check(&self, options: &Options, snapshot: bool) -> Res<()> {
+    fn check(&self, options: &Options, snapshot: bool) -> Res<u32> {
         let mut narrowed = false;
         let mut whole = false;
         let mut coverage = 1u128 << EXEC_LO;
@@ -790,8 +795,8 @@ impl<'a> Plan<'a> {
                 }
                 if encoding.contains("MIMG") {
                     images += 1;
-                    if images > 4 {
-                        return stop("pixel snapshot exceeds four images");
+                    if images > MAX_SNAPSHOT_IMAGES {
+                        return stop("snapshot image limit");
                     }
                 }
                 if branched
@@ -996,7 +1001,7 @@ impl<'a> Plan<'a> {
                     let (d, n) = Tx::pixel_snapshot_span(i)?;
                     if d + n > 106
                         || clobbers_live(coverage, d, pair, n)
-                        || snapshot_words + n > 128
+                        || snapshot_words + n > MAX_SNAPSHOT_WORDS
                     {
                         return unsupported(i, "pixel discard snapshot scalar destination");
                     }
@@ -1259,7 +1264,11 @@ impl<'a> Plan<'a> {
                 }
             }
         }
-        Ok(())
+        Ok(if images > 4 {
+            snapshot_words
+        } else {
+            snapshot_words.max(128)
+        })
     }
 
     fn emit_body(
@@ -1302,7 +1311,7 @@ impl<'a> Plan<'a> {
                 }
                 "IMAGE_LOAD" | "IMAGE_GET_LOD" => {
                     let binding = if shadow.is_some() {
-                        let binding = bind_fetch(t, 3 + t.plane_image);
+                        let binding = bind_fetch(t, t.image_binding());
                         t.plane_image += 1;
                         binding
                     } else {
@@ -1404,6 +1413,7 @@ fn emit(p: &[Inst], options: &Options, snapshot: bool) -> Res<Vec<u32>> {
         t.graphics_inputs(options)?;
     }
     t.planes = snapshot;
+    t.shadow_words = plan.shadow_words;
     let mut shadow = snapshot.then(|| (t.pixel_snapshot_data(), 0));
     plan.emit_body(&mut t, 0, plan.body.len(), &mut shadow)?;
     let live = t.sreg(EXEC_LO);

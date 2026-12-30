@@ -68,11 +68,11 @@ typedef struct draw_job {
     unsigned colors;
     rl_orbis_attachment fragment_store;
     size_t offsets[MAX_COLORS];
-    VkImage image[SAMPLED + MAX_SAMPLED];
-    VkDeviceMemory memory[SAMPLED + MAX_SAMPLED];
-    VkImageView view[SAMPLED + MAX_SAMPLED];
-    VkSampler sampler[MAX_SAMPLED];
-    struct { VkExtent3D extent; uint32_t layers, levels; size_t offset; VkImageAspectFlags aspect; } sampled[MAX_SAMPLED];
+    VkImage image[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
+    VkDeviceMemory memory[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
+    VkImageView view[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
+    VkSampler sampler[RL_ORBIS_SNAPSHOT_IMAGES];
+    struct { VkExtent3D extent; uint32_t layers, levels; size_t offset; VkImageAspectFlags aspect; } sampled[RL_ORBIS_SNAPSHOT_IMAGES];
     uint32_t sampler_count;
     size_t depth_offset, stencil_offset;
     bool clear_dcc;
@@ -503,10 +503,10 @@ static void destroy(rlvk_retired *entry)
         j->DestroyFramebuffer(j->device, j->frame, NULL);
     if (j->pass)
         j->DestroyRenderPass(j->device, j->pass, NULL);
-    for (unsigned i = 0; i < MAX_SAMPLED; i++)
+    for (unsigned i = 0; i < RL_ORBIS_SNAPSHOT_IMAGES; i++)
         if (j->sampler[i])
             j->DestroySampler(j->device, j->sampler[i], NULL);
-    for (unsigned i = 0; i < SAMPLED + MAX_SAMPLED; i++) {
+    for (unsigned i = 0; i < SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES; i++) {
         if (j->view[i])
             j->DestroyImageView(j->device, j->view[i], NULL);
         if (j->image[i])
@@ -641,8 +641,13 @@ static bool target(draw_job *j, const rl_orbis_pm4_draw *d)
     return !rl_vkdev_result(j->CreateFramebuffer(j->device, &frame, NULL, &j->frame));
 }
 
+static unsigned image_binding(unsigned slot)
+{
+    return 3 + slot + (slot >= 4);
+}
+
 /** @brief Binding one is either the private texture snapshot or an unused placeholder. */
-static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, const uint32_t *shadow)
+static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, const uint32_t *shadow, uint32_t words)
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
@@ -666,7 +671,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         }
     }
     if (shadow) {
-        size_t bytes = SHADOW_WORDS * sizeof(*shadow);
+        size_t bytes = (words ? words : SHADOW_WORDS) * sizeof(*shadow);
         rlvk_buf *buf = &j->storage[4];
         if (!rl_vkdev_buf_make(v, buf, bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
             return false;
@@ -674,7 +679,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         rl_vkdev_buf_flush(v, buf);
     }
     for (unsigned i = 0; i < 2; i++) {
-        rlvk_descriptor_set_layout_binding binds[4 + MAX_SAMPLED];
+        rlvk_descriptor_set_layout_binding binds[4 + RL_ORBIS_SNAPSHOT_IMAGES];
         bool packed = !i && j->waves;
         for (unsigned b = 0; b < (packed ? 3u : 2u); b++)
             binds[b] = (rlvk_descriptor_set_layout_binding){ .binding = b, .descriptorCount = 1,
@@ -686,7 +691,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         unsigned n = packed ? 3 : 2;
         if (i) {
             for (unsigned slot = 0; slot < j->sampler_count; slot++)
-                binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = 3 + slot, .descriptorCount = 1,
+                binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = image_binding(slot), .descriptorCount = 1,
                     .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT };
             if (shadow)
                 binds[n++] = (rlvk_descriptor_set_layout_binding){ .binding = 7, .descriptorCount = 1,
@@ -727,7 +732,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
         rlvk_descriptor_image_info info = { .sampler = (rlvk_handle)j->sampler[slot],
             .imageView = (rlvk_handle)j->view[SAMPLED + slot], .imageLayout = RLVK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = 3 + slot,
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = image_binding(slot),
             .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .pImageInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
@@ -829,7 +834,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = VK_SHADER_STAGE_GEOMETRY_BIT, .module = j->shader[2], .pName = "main" };
     }
-    if (programs->abi && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow))
+    if (programs->abi && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow, programs->shadow_words))
         return false;
     const rl_orbis_raster *r = &d->raster;
     VkViewport vp = { r->x, r->y, r->width, r->height, r->min_depth, r->max_depth };
@@ -1894,9 +1899,9 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
 }
 
 static const uint32_t *pixel_source(const uint32_t *user, const uint32_t *flat, const bool *valid,
-                                    uint32_t id, uint32_t count)
+                                    uint32_t words, uint32_t id, uint32_t count)
 {
-    if (!id || id > 32 + SHADOW_WORDS || (id <= 32 ? 32 : 32 + SHADOW_WORDS) - id + 1 < count)
+    if (!id || id > 32 + words || (id <= 32 ? 32 : 32 + words) - id + 1 < count)
         return NULL;
     for (uint32_t i = 0; i < count; i++)
         if (!valid[id - 1 + i])
@@ -1905,26 +1910,25 @@ static const uint32_t *pixel_source(const uint32_t *user, const uint32_t *flat, 
 }
 
 static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
-                        const rl_orbis_graphics *ps, const uint32_t *user, uint32_t flat[SHADOW_WORDS],
-                        bool valid[32 + SHADOW_WORDS])
+                        const rl_orbis_graphics *ps, const uint32_t *user, uint32_t *flat, bool *valid, uint32_t words)
 {
     if (p->profile != &rl_orbis_pm4_gfx10 || !p->ordered_memory || !p->read || ps->stage != 1 || ps->user_sgprs > 32 ||
-        !ps->pixel_load_count || ps->pixel_load_count > SHADOW_WORDS || !ps->pixel_loads)
+        !ps->pixel_load_count || ps->pixel_load_count > words || !ps->pixel_loads)
         return rl_orbis_pm4_fail(p, k, "PS scalar memory order or metadata");
-    memset(valid, 0, (32 + SHADOW_WORDS) * sizeof(*valid));
+    memset(valid, 0, (32 + words) * sizeof(*valid));
     unsigned reg = 0x2C0C - p->profile->ranges[RL_PM4_SH].first;
     for (unsigned i = 0; i < ps->user_sgprs; i++)
         valid[i] = p->written[RL_PM4_SH][reg + i];
-    memset(flat, 0, sizeof(*flat) * SHADOW_WORDS);
+    memset(flat, 0, sizeof(*flat) * words);
     uint32_t cursor = 0;
     for (unsigned i = 0; i < ps->pixel_load_count; i++) {
         const rl_orbis_pixel_load *l = ps->pixel_loads + i;
-        if (!l->words || l->words > 16 || (l->words & (l->words - 1)) || l->words > SHADOW_WORDS - cursor ||
+        if (!l->words || l->words > 16 || (l->words & (l->words - 1)) || l->words > words - cursor ||
             l->shift > 31 || (!l->index && l->shift) || l->equal > 1 || l->inner_equal > 1 ||
             (l->inner_guard && !l->guard))
             return rl_orbis_pm4_fail(p, k, "PS scalar load shape");
         if (l->guard) {
-            const uint32_t *guard = pixel_source(user, flat, valid, l->guard, 1);
+            const uint32_t *guard = pixel_source(user, flat, valid, cursor, l->guard, 1);
             if (!guard)
                 return rl_orbis_pm4_fail(p, k, "PS scalar guard");
             if ((*guard == l->value) != (l->equal != 0)) {
@@ -1933,7 +1937,7 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             }
         }
         if (l->inner_guard) {
-            const uint32_t *guard = pixel_source(user, flat, valid, l->inner_guard, 1);
+            const uint32_t *guard = pixel_source(user, flat, valid, cursor, l->inner_guard, 1);
             if (!guard)
                 return rl_orbis_pm4_fail(p, k, "PS scalar inner guard");
             if ((*guard == l->inner_value) != (l->inner_equal != 0)) {
@@ -1941,8 +1945,8 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                 continue;
             }
         }
-        const uint32_t *root = pixel_source(user, flat, valid, l->root, l->buffer ? 4 : 2);
-        const uint32_t *index = pixel_source(user, flat, valid, l->index, 1);
+        const uint32_t *root = pixel_source(user, flat, valid, cursor, l->root, l->buffer ? 4 : 2);
+        const uint32_t *index = pixel_source(user, flat, valid, cursor, l->index, 1);
         if (!root || (l->index && !index))
             return rl_orbis_pm4_fail(p, k, "PS scalar missing root or index");
         uint64_t offset = l->byte_offset + (index ? (uint64_t)*index << l->shift : 0);
@@ -1979,7 +1983,7 @@ bool rl_orbis_pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
                           const rl_orbis_graphics *ps, const uint32_t *user, uint32_t flat[128])
 {
     bool valid[32 + SHADOW_WORDS];
-    return pixel_loads(p, k, d, ps, user, flat, valid);
+    return pixel_loads(p, k, d, ps, user, flat, valid, SHADOW_WORDS);
 }
 
 static bool multiplier_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -2290,26 +2294,29 @@ static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
 
 static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                            const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,
-                           uint32_t flat[SHADOW_WORDS], uint32_t *texture_count)
+                           uint32_t *flat, uint32_t *texture_count)
 {
-    bool valid[32 + SHADOW_WORDS];
-    if (!pixel_loads(p, k, d, pair->pixel, user, flat, valid))
-        return false;
+    bool valid[32 + RL_ORBIS_SNAPSHOT_WORDS];
     const rl_orbis_indirect *record = pair->pixel_snapshot_images;
+    bool extended = record && record->version == 8;
+    uint32_t words = extended ? record->shadow_words : SHADOW_WORDS;
+    if (!pixel_loads(p, k, d, pair->pixel, user, flat, valid, words))
+        return false;
     if (!record)
         return true;
+    const rl_orbis_sample *samples = extended ? record->extended_samples : record->samples;
     for (unsigned i = 0; i < record->load_count; i++) {
-        uint32_t image = record->samples[i].image_sgpr, sampler = record->samples[i].inline_sampler[0];
-        bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && record->samples[i].dimension == 5 && sampler != UINT32_MAX;
-        if ((!array && record->samples[i].dimension != 1) || record->samples[i].allow_skipped ||
-            record->samples[i].inline_sampler[1] || record->samples[i].inline_sampler[2] || record->samples[i].inline_sampler[3])
+        uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
+        bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && samples[i].dimension == 5 && sampler != UINT32_MAX;
+        if ((!array && samples[i].dimension != 1) || samples[i].allow_skipped ||
+            samples[i].inline_sampler[1] || samples[i].inline_sampler[2] || samples[i].inline_sampler[3])
             return rl_orbis_pm4_fail(p, k, "PS snapshot image slot metadata");
-        const uint32_t *image_words = image < SHADOW_WORDS ? pixel_source(user, flat, valid, 33 + image, 8) : NULL;
+        const uint32_t *image_words = image < words ? pixel_source(user, flat, valid, words, 33 + image, 8) : NULL;
         if (!image_words)
             return rl_orbis_pm4_fail(p, k, "PS snapshot image source");
         uint32_t t[36] = { 0 };
         memcpy(t, image_words, 8 * sizeof(*t));
-        bool query = record->samples[i].query_lod;
+        bool query = samples[i].query_lod;
         if (query && (!(pair->pixel->requirements & RL_ORBIS_PS_DISCARD) || array || sampler == UINT32_MAX))
             return rl_orbis_pm4_fail(p, k, "PS snapshot IMAGE_GET_LOD metadata");
         if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))
@@ -2320,7 +2327,7 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
                 return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_LOAD requires identity single-level RGBA8");
             t[8] = 18 | (1u << 27);
         } else {
-            const uint32_t *sampler_words = sampler < SHADOW_WORDS ? pixel_source(user, flat, valid, 33 + sampler, 4) : NULL;
+            const uint32_t *sampler_words = sampler < words ? pixel_source(user, flat, valid, words, 33 + sampler, 4) : NULL;
             if (!sampler_words)
                 return rl_orbis_pm4_fail(p, k, "PS snapshot sampler source");
             memcpy(t + 8, sampler_words, 4 * sizeof(*t));
@@ -2974,7 +2981,7 @@ static bool pixel_store_target(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, co
 }
 
 static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
-                         const rl_orbis_pm4_draw *d, rl_orbis_graphics_pair *pair)
+                         const rl_orbis_pm4_draw *d, rl_orbis_graphics_pair *pair, rl_orbis_texture **allocated)
 {
     const char *error = rl_orbis_graphics_select_draw(program, p, d->primitive, pair);
     if (error) {
@@ -3208,8 +3215,16 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (!match)
         rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT %#x or CB_SHADER_MASK %#x for target", format, mask);
     uint32_t abi[2][36] = { 0 };
-    rl_orbis_texture texture[MAX_SAMPLED] = { { .combined = combined, .volume = volume, .array = array } };
-    uint32_t shadow[SHADOW_WORDS] = { 0 }, texture_count = 0;
+    const rl_orbis_indirect *snapshot = pair->pixel_snapshot_images;
+    rl_orbis_texture local[MAX_SAMPLED] = { { .combined = combined, .volume = volume, .array = array } };
+    rl_orbis_texture *texture = local;
+    if (snapshot && snapshot->load_count > MAX_SAMPLED && !p->error[0]) {
+        *allocated = calloc(snapshot->load_count, sizeof **allocated);
+        if (!*allocated)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot texture allocation");
+        texture = *allocated;
+    }
+    uint32_t shadow[RL_ORBIS_SNAPSHOT_WORDS] = { 0 }, texture_count = 0;
     if (pair->pixel) {
         for (unsigned i = 0; i < pair->pixel->user_sgprs; i++)
             abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
@@ -3293,7 +3308,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     rl_orbis_draw_programs modules = { pair->vertex->spv, pair->pixel->spv, pair->vertex->spv_bytes, pair->pixel->spv_bytes,
                                        rl_vkdev(), abi, sampled || discard_load || discard_lod ? texture : NULL, raw_bytes,
                                        packed ? pair->vertex->wave_size : 0,
-                                       .texture_count = texture_count, .texture_version = pair->pixel_snapshot_images ? 7 : 0,
+                                       .texture_count = texture_count, .texture_version = snapshot ? snapshot->version : 0,
+                                       .shadow_words = snapshot ? snapshot->shadow_words : 0,
                                        .fragment_shadow = texture_count || pair->pixel->pixel_load_count ? shadow : NULL,
                                        .index_snapshot = indexed_tables ? indices.values : NULL,
                                        .raw_appendix = constant_values, .raw_appendix_bytes = constant_bytes,
@@ -3362,7 +3378,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     rl_orbis_graphics_pair diagnostic;
-    if (catalog_draw(program, p, k, d, &diagnostic))
+    rl_orbis_texture *allocated = NULL;
+    bool ok = catalog_draw(program, p, k, d, &diagnostic, &allocated);
+    free(allocated);
+    if (ok)
         return true;
     resources(p, &diagnostic);
     return false;
@@ -3459,9 +3478,13 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     const rl_orbis_draw_programs *pair = programs;
     const rlvk_dev *v = pair->device;
     unsigned textures = pair->texture_count ? pair->texture_count : !!pair->texture;
-    if (textures > MAX_SAMPLED || (textures && !pair->texture) ||
+    bool extended = pair->texture_version == 8;
+    if (textures > (extended ? RL_ORBIS_SNAPSHOT_IMAGES : MAX_SAMPLED) || (textures && !pair->texture) ||
+        (extended && (!pair->fragment_shadow || !pair->shadow_words || pair->shadow_words > RL_ORBIS_SNAPSHOT_WORDS ||
+                      textures != pair->texture_count || (textures <= MAX_SAMPLED && pair->shadow_words <= SHADOW_WORDS))) ||
+        (!extended && pair->shadow_words) ||
         (pair->texture_count && ((!pair->texture_version && textures != MAX_SAMPLED && textures != 2) ||
-                                (pair->texture_version && pair->texture_version != 7) || !pair->abi || !pair->fragment_shadow)) ||
+                                (pair->texture_version && pair->texture_version != 7 && !extended) || !pair->abi || !pair->fragment_shadow)) ||
         (pair->fragment_shadow && !pair->abi))
         return rl_orbis_pm4_fail(p, k, "unsupported Vulkan multi-image draw metadata");
     if (store) {
@@ -3550,9 +3573,19 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         v->gipa(v->instance, "vkGetPhysicalDeviceFormatProperties");
     if (!query)
         return rl_orbis_pm4_fail(p, k, "Vulkan missing vkGetPhysicalDeviceFormatProperties");
-    if ((pair->texture_count && (l->maxPerStageDescriptorSamplers < textures || l->maxPerStageDescriptorSampledImages < textures)) ||
-        (pair->fragment_shadow && l->maxPerStageDescriptorStorageBuffers < 3))
-        return rl_orbis_pm4_fail(p, k, "Vulkan pixel snapshot or multi-image descriptor limits");
+    if (pair->fragment_shadow) {
+        uint32_t words = extended ? pair->shadow_words : SHADOW_WORDS;
+        if (words > l->maxStorageBufferRange / sizeof(uint32_t))
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxStorageBufferRange");
+        if (textures > l->maxPerStageDescriptorSamplers || textures > l->maxDescriptorSetSamplers)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds Vulkan sampler descriptor limits");
+        if (textures > l->maxPerStageDescriptorSampledImages || textures > l->maxDescriptorSetSampledImages)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds Vulkan sampled image descriptor limits");
+        if (l->maxPerStageDescriptorStorageBuffers < 3 || l->maxDescriptorSetStorageBuffers < 5u + !!waves)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds Vulkan storage buffer descriptor limits");
+        if (textures + 3 + colors > l->maxPerStageResources)
+            return rl_orbis_pm4_fail(p, k, "PS snapshot exceeds maxPerStageResources");
+    }
     for (unsigned slot = 0; slot < textures; slot++) {
         const rl_orbis_texture *sample = &pair->texture[slot];
         if (!sample->combined) {

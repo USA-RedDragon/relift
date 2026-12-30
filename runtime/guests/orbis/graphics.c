@@ -600,8 +600,38 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             record = entry;
         }
     }
-    if (images ? (!record || record->version != 7 || !record->load_count || record->load_count > 4) : record != NULL)
+    const rl_orbis_sample *samples = NULL;
+    if (record && record->version == 8) {
+        if (!discard || !record->shadow_words || record->shadow_words > RL_ORBIS_SNAPSHOT_WORDS ||
+            record->load_count > RL_ORBIS_SNAPSHOT_IMAGES || (record->load_count <= 4 && record->shadow_words <= 128) ||
+            images != !!record->load_count || images != !!record->extended_samples) {
+            issue(pair, "PS extended snapshot record");
+            return 0;
+        }
+        if (!ps->pixel_loads || ps->pixel_load_count > record->shadow_words) {
+            issue(pair, "PS extended snapshot load count");
+            return 0;
+        }
+        uint32_t remaining = record->shadow_words;
+        for (unsigned i = 0; i < ps->pixel_load_count; i++) {
+            if (ps->pixel_loads[i].words > remaining) {
+                issue(pair, "PS extended snapshot overflow");
+                return 0;
+            }
+            remaining -= ps->pixel_loads[i].words;
+        }
+        if (remaining) {
+            issue(pair, "PS extended snapshot size");
+            return 0;
+        }
+        samples = record->extended_samples;
+    } else if (images ? (!record || record->version != 7 || !record->load_count || record->load_count > 4 ||
+                         record->extended_samples || record->shadow_words) : record != NULL) {
         issue(pair, "PS snapshot image record");
+        return 0;
+    } else if (record) {
+        samples = record->samples;
+    }
     pair->pixel_snapshot_images = record;
     if (!images && (ps->requirements & RL_ORBIS_PS_POSITION_XY)) {
         uint32_t extra = ps->requirements & ~RL_ORBIS_PS_POSITION_XY;
@@ -612,9 +642,9 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         return ps->requirements;
     }
     bool position_query = false;
-    if (discard && !param && images && ps->wave_size == 64 && record && record->load_count <= 4)
+    if (discard && !param && images && ps->wave_size == 64 && record)
         for (unsigned i = 0; i < record->load_count; i++)
-            position_query |= record->samples[i].query_lod;
+            position_query |= samples[i].query_lod;
     const uint32_t requirements = input | params | RL_ORBIS_PS_DX10_CLAMP | (images ? image_bits : 0) |
                                   (discard ? RL_ORBIS_PS_DISCARD : 0) | (mrt ? RL_ORBIS_PS_MRT : 0);
     if (ps->flat_params && !discard) {

@@ -103,6 +103,7 @@ pub(super) struct Tx {
     indexed_pair: bool,
     pub(super) planes: bool,
     plane_image: u32,
+    shadow_words: u32,
     sampler_var: Option<u32>,
     pub waves: Option<u32>,
     pub lds: Option<(u32, u32)>,
@@ -232,6 +233,7 @@ impl Tx {
             indexed_pair: false,
             planes: false,
             plane_image: 0,
+            shadow_words: 128,
             sampler_var: None,
             waves: None,
             lds: None,
@@ -1400,8 +1402,12 @@ impl Tx {
         Ok(self.testk(o, v, 0))
     }
 
+    fn image_binding(&self) -> u32 {
+        3 + self.plane_image + u32::from(self.plane_image >= 4)
+    }
+
     pub(super) fn pixel_snapshot_data(&mut self) -> u32 {
-        let len = self.m.c_u32(128);
+        let len = self.m.c_u32(self.shadow_words);
         let arr = self.m.id();
         inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, self.u32t, len]);
         self.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
@@ -1433,7 +1439,7 @@ impl Tx {
 
     pub(super) fn pixel_snapshot_load(&mut self, i: &Inst, data: u32, offset: &mut u32) -> Res<()> {
         let (dst, n) = Self::pixel_snapshot_span(i)?;
-        if *offset > 128 - n {
+        if *offset + n > self.shadow_words {
             return unsupported(i, "pixel snapshot span");
         }
         let zero = self.cu(0);
@@ -1489,7 +1495,7 @@ impl Tx {
         } else {
             let var = self.io_var(UNIFORM_CONSTANT, sampled, None, None);
             self.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
-            self.m.deco(var, DECO_BINDING, &[3 + self.plane_image]);
+            self.m.deco(var, DECO_BINDING, &[self.image_binding()]);
             if self.planes || self.pixel_sqrt || self.indexed_pair {
                 self.plane_image += 1;
             }

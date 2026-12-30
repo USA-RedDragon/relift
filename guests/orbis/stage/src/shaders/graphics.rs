@@ -1810,7 +1810,7 @@ impl Catalog {
         for (row, key) in self.entries.keys().enumerate() {
             if key.stage == 1
                 && let Some(plan) = self.pixel_snapshots.get(key)
-                && !plan.samples.is_empty()
+                && (!plan.samples.is_empty() || plan.extended())
             {
                 if count == 0 {
                     writeln!(c, "static const rl_orbis_indirect indirect[] = {{")?;

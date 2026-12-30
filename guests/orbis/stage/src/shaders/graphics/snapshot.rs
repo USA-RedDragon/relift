@@ -1,6 +1,8 @@
 use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;
-use relift_gpu_amdgpu::lower::{DiscardSnapshotGuard, pixel_discard_snapshot_guard};
+use relift_gpu_amdgpu::lower::{
+    DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS, pixel_discard_snapshot_guard,
+};
 use std::fmt::{self, Write};
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -27,7 +29,7 @@ pub(super) struct Plan {
     pub(super) loads: Vec<Load>,
     pub(super) samples: Vec<[u32; 2]>,
     dimensions: Vec<u32>,
-    lod_slots: u8,
+    lod_slots: Vec<bool>,
     pub(super) flat_params: u32,
 }
 
@@ -35,15 +37,30 @@ impl Plan {
     pub(super) fn word_count(&self) -> u32 {
         self.loads.iter().map(|l| l.words).sum()
     }
+    pub(super) fn extended(&self) -> bool {
+        self.samples.len() > 4 || self.word_count() > 128
+    }
     pub(super) fn emit_samples(&self, c: &mut String, row: usize) -> fmt::Result {
-        writeln!(
-            c,
-            "    {{ .row = {row}, .version = 7, .load_count = {}, .samples = {{",
-            self.samples.len()
-        )?;
+        let count = self.samples.len();
+        if self.extended() {
+            let words = self.word_count();
+            write!(
+                c,
+                "    {{ .row = {row}, .version = 8, .shadow_words = {words}, .load_count = {count},"
+            )?;
+            if count == 0 {
+                return writeln!(c, " }},");
+            }
+            writeln!(c, " .extended_samples = (const rl_orbis_sample[]){{")?;
+        } else {
+            writeln!(
+                c,
+                "    {{ .row = {row}, .version = 7, .load_count = {count}, .samples = {{"
+            )?;
+        }
         for (slot, ([image, sampler], dim)) in self.samples.iter().zip(&self.dimensions).enumerate()
         {
-            let query = if self.lod_slots & (1 << slot) != 0 {
+            let query = if self.lod_slots[slot] {
                 ", .query_lod = true"
             } else {
                 ""
@@ -329,7 +346,10 @@ fn prove_impl(
                 let words = 1u32 << size;
                 let dest = w >> 6 & 127;
                 let base = (w & 63) * 2;
-                if cursor + words > 128
+                if discard && cursor + words > MAX_SNAPSHOT_WORDS {
+                    return Err("pixel discard snapshot word limit".into());
+                }
+                if (!discard && cursor + words > 128)
                     || size > 4
                     || w & !0x1fff != op | (size << 18)
                     || z & 0x01f00003 != 0
@@ -389,15 +409,13 @@ fn prove_impl(
                         .checked_sub(33)
                         .ok_or("pixel snapshot sampler source")?
                 };
-                if discard && plan.samples.len() == 4 {
-                    return Err("pixel discard snapshot exceeds four images".into());
+                if discard && plan.samples.len() == MAX_SNAPSHOT_IMAGES {
+                    return Err("pixel discard snapshot image limit".into());
                 }
-                if image <= 32 || plan.samples.len() >= 4 || guard.source != 0 {
+                if image <= 32 || (!discard && plan.samples.len() >= 4) || guard.source != 0 {
                     return Err("pixel snapshot sample control".into());
                 }
-                if discard && name == "IMAGE_GET_LOD" {
-                    plan.lod_slots |= 1 << plan.samples.len();
-                }
+                plan.lod_slots.push(discard && name == "IMAGE_GET_LOD");
                 plan.samples.push([image - 33, sampler]);
                 plan.dimensions
                     .push(i.field("DIM").ok_or("pixel snapshot dimension")?);
