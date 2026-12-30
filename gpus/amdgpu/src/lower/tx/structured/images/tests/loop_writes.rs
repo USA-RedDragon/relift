@@ -116,6 +116,19 @@ fn sampled_last_i_read_can_write_p1() {
 }
 
 #[test]
+fn sampled_last_i_clobber_reaches_the_join() {
+    let run = |arm: [u32; 2]| {
+        linear(2, &[
+            &[], &PREFIX, &[0xbefc_0302, 0xbf06_8000, 0xbf85_0002], &arm,
+            &[0xc808_0000, 0xc809_0001], &SAMPLE, &TAIL,
+        ])
+    };
+    run([0xc838_0000, 0xc839_0001]).expect("a disjoint arm preserves I at the join");
+    let error = run([0xc800_0000, 0xc801_0001]).unwrap_err();
+    assert!(error.contains("image center input clobbered"), "{error}");
+}
+
+#[test]
 fn sampled_retirement_scalar_is_local_to_survivors() {
     let mut body = [
         0xbe86_0385,

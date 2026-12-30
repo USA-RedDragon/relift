@@ -131,6 +131,59 @@ fn sampled_inputs_center_and_position() {
     assert!(launch(0x1002, 0x1002).is_err());
 }
 
+fn assert_interpolation_chain(spv: &[u32]) {
+    const LOAD: u16 = 61;
+    const STORE: u16 = 62;
+    let mut root: Vec<_> = (0..spv[3]).collect();
+    let mut accesses = Vec::new();
+    let mut fmas = Vec::new();
+    let mut words = &spv[5..];
+    while !words.is_empty() {
+        let (op, rest) = words.split_at((words[0] >> 16) as usize);
+        words = rest;
+        match op[0] as u16 {
+            LOAD => accesses.push((op[3], LOAD, op[2])),
+            STORE => accesses.push((op[1], STORE, root[op[2] as usize])),
+            124 => root[op[2] as usize] = root[op[3] as usize],
+            169 => root[op[2] as usize] = root[op[5] as usize],
+            57 if op.len() == 5 => root[op[2] as usize] = root[op[4] as usize],
+            12 if op.len() == 8 && op[4] == 50 => {
+                fmas.push((op[2], root[op[6] as usize], root[op[7] as usize]));
+            }
+            _ => (),
+        }
+    }
+    let [(p1, i, _), (p2, j, addend)] = fmas[..] else {
+        panic!("expected a single P1/P2 pair");
+    };
+    let slot = |id| {
+        accesses
+            .iter()
+            .find(|&&(_, op, v)| op == LOAD && v == id)
+            .unwrap()
+            .0
+    };
+    let dst = slot(i);
+    assert_ne!(slot(j), dst);
+    assert_eq!(slot(addend), dst);
+    let chain: Vec<_> = accesses
+        .iter()
+        .copied()
+        .filter(|a| a.0 == dst)
+        .skip_while(|a| a.2 != i)
+        .take(4)
+        .collect();
+    assert_eq!(
+        chain,
+        [
+            (dst, LOAD, i),
+            (dst, STORE, p1),
+            (dst, LOAD, addend),
+            (dst, STORE, p2)
+        ]
+    );
+}
+
 #[test]
 fn sampled_inputs_packed_launch() {
     let launch = |p: &[u32], addr| catalog_inputs(p, 4, [addr, addr, 2, 0xc0000, 0, 1]);
@@ -177,7 +230,14 @@ fn sampled_inputs_packed_launch() {
         if src == 2 {
             let mut alias = p;
             alias.swap(9, 10);
-            assert!(all(&alias).is_err_and(|e| e.contains("requires full center interpolation")));
+            let result = all(&alias).expect("last packed I read may write P1");
+            assert_interpolation_chain(&result.entries.values().next().unwrap().1);
+            let mut stale = alias.to_vec();
+            stale.splice(10..10, [0xc8380002, 0xc8390003]);
+            let clobbered = |words: &[u32]| {
+                assert!(all(words).is_err_and(|e| e.contains("image center input clobbered")));
+            };
+            clobbered(&stale);
             p[8] = 0xc8380000 | src;
             p[9] = 0x7e1e030c;
             p[10] = 0xc8390001 | src;
