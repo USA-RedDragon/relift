@@ -94,7 +94,6 @@ typedef struct draw_target {
 typedef struct draw_buffer {
     rlvk_buf buf;
     uint32_t usage;
-    size_t allocation;
 } draw_buffer;
 
 typedef struct texture_key {
@@ -572,7 +571,7 @@ static void drop_texture(draw_spare *s)
 static void drop_buffer(draw_spare *s)
 {
     draw_buffer *b = &s->buffers[--s->nbuffers];
-    s->buffer_bytes -= b->allocation;
+    s->buffer_bytes -= (size_t)b->buf.allocation;
     rl_vkdev_buf_free(s->v, &b->buf);
 }
 
@@ -648,40 +647,45 @@ void rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     pthread_mutex_unlock(&spare_lock);
 }
 
-/** @brief The same device, size, usage and mapping policy give the same memory
- * type: rl_vkdev_buf_make selects from immutable device properties and the
- * buffer's type mask. All mapped callers request cached memory and fully upload. */
+/** @brief The smallest compatible buffer keeps its original capacity and memory
+ * charge. Only the requested prefix is uploaded, bound and read back. */
 static bool draw_buf(draw_job *j, rlvk_buf *buf, size_t size, uint32_t usage)
 {
     bool host = buf != &j->vertices;
     j->allocations[j->nallocations].buf = buf;
     j->allocations[j->nallocations++].usage = usage;
     draw_spare *s = j->spare;
+    unsigned best = BUFFERS;
     for (unsigned i = 0; s && i < s->nbuffers; i++) {
         draw_buffer *b = &s->buffers[i];
-        if (b->buf.size != size || b->usage != usage || !!b->buf.map != host)
+        if (b->buf.capacity < size || b->usage != usage || !!b->buf.map != host)
             continue;
-        *buf = b->buf;
-        s->buffer_bytes -= b->allocation;
-        s->nbuffers--;
-        memmove(b, b + 1, (s->nbuffers - i) * sizeof *b);
-        return true;
+        if (best == BUFFERS || b->buf.capacity < s->buffers[best].buf.capacity)
+            best = i;
+        if (b->buf.capacity == size)
+            break;
     }
-    return rl_vkdev_buf_make(j->v, buf, size, usage, host, host);
+    if (best == BUFFERS)
+        return rl_vkdev_buf_make(j->v, buf, size, usage, host, host);
+    draw_buffer *b = &s->buffers[best];
+    *buf = b->buf;
+    buf->size = size;
+    s->buffer_bytes -= (size_t)buf->allocation;
+    s->nbuffers--;
+    memmove(b, b + 1, (s->nbuffers - best) * sizeof *b);
+    return true;
 }
 
 static void keep_buffer(draw_spare *s, rlvk_buf *buf, uint32_t usage)
 {
-    rlvk_memory_requirements req;
-    s->v->vkGetBufferMemoryRequirements(s->v->device, buf->buffer, &req);
-    if (req.size > RESIDENT_LIMIT)
+    if (buf->allocation > RESIDENT_LIMIT)
         return;
-    while (s->nbuffers == BUFFERS || s->buffer_bytes + req.size > 2 * RESIDENT_LIMIT)
+    while (s->nbuffers == BUFFERS || s->buffer_bytes + buf->allocation > 2 * RESIDENT_LIMIT)
         drop_buffer(s);
     memmove(s->buffers + 1, s->buffers, s->nbuffers * sizeof *s->buffers);
-    s->buffers[0] = (draw_buffer){ *buf, usage, (size_t)req.size };
+    s->buffers[0] = (draw_buffer){ *buf, usage };
     s->nbuffers++;
-    s->buffer_bytes += req.size;
+    s->buffer_bytes += (size_t)buf->allocation;
     *buf = (rlvk_buf){ 0 };
 }
 

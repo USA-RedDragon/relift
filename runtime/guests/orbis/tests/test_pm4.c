@@ -2009,7 +2009,7 @@ TEST(pm4_gfx10_tile_alpha)
             CHECK_EQ(tile[i], 0xff000000u | (i == 0 ? 13 : i == 1 ? 37 : i));
     }
     rl_orbis_pm4_free(p);
-    CHECK_EQ(tile_stages, 3);
+    CHECK_EQ(tile_stages, 1);
 }
 
 static uint64_t unreadable_depth_page;

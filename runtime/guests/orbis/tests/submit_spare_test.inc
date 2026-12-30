@@ -6,7 +6,24 @@ static bool submit_ok;
 static const uint64_t submit_target = UINT64_C(0x100000000);
 
 static uint64_t frame_address;
-static unsigned frame_buffers, frame_frees;
+static unsigned frame_buffers, frame_frees, frame_requirements;
+static uint32_t frame_raw;
+static rlvk_size frame_range;
+
+static void RLVK_CALL frame_req(rlvk_handle dev, rlvk_handle buffer, rlvk_memory_requirements *out)
+{
+    frame_requirements++;
+    pipeline_device->vkGetBufferMemoryRequirements(dev, buffer, out);
+}
+
+static void RLVK_CALL frame_update(rlvk_handle dev, uint32_t count, const rlvk_write_descriptor_set *writes,
+                                   uint32_t copies, const void *copy)
+{
+    if (count == 1 && writes->dstBinding == 1 && writes->pBufferInfo && !frame_range)
+        frame_range = writes->pBufferInfo->range;
+    pipeline_device->vkUpdateDescriptorSets(dev, count, writes, copies, copy);
+}
+
 static unsigned fence_creates, fence_resets, fence_drops;
 static rlvk_result reset_error;
 
@@ -72,7 +89,11 @@ static bool submit_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
         { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
     };
     memcpy(abi[0], corners, sizeof corners);
+    frame_range = 0;
+    if (frame_raw)
+        abi[0][34] = BASE + 65536;
     rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, &submit_device, .abi = abi };
+    programs.raw_bytes = frame_raw;
     rl_orbis_pm4_draw d = { .opcode = decoded->opcode, .count = decoded->count, .instances = 1, .primitive = 7,
         .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 128, .height = 128,
                     .max_depth = 1, .right = 128, .bottom = 128 },
@@ -93,7 +114,9 @@ static bool submit_setup(void)
     submit_device.vkGetDeviceProcAddr = submit_proc;
     submit_device.vkDestroyImage = drop_target_image;
     frame_address = submit_target;
-    frame_buffers = frame_frees = 0;
+    frame_buffers = frame_frees = frame_requirements = frame_raw = 0;
+    submit_device.vkGetBufferMemoryRequirements = frame_req;
+    submit_device.vkUpdateDescriptorSets = frame_update;
     fence_creates = fence_resets = fence_drops = 0;
     reset_error = RLVK_SUCCESS;
     submit_device.vkCreateFence = frame_fence;
@@ -369,6 +392,38 @@ TEST(pm4_gfx10_submit_spare_fence)
     CHECK_EQ(fence_creates, 4);
     CHECK_EQ(fence_drops, 4);
 }
+TEST(pm4_gfx10_submit_spare_capacity)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK(submit_setup());
+    unsigned cold = 0;
+    for (unsigned frame = 0; frame < 2; frame++) {
+        for (unsigned i = 0; i < 33; i++) {
+            frame_raw = 4096 - 64 * i;
+            CHECK(rl_orbis_write(submit_target, &frame_raw, 4));
+            CHECK(submit_frame(NULL));
+            CHECK_EQ(frame_range, frame_raw);
+            uint32_t pixel;
+            CHECK(rl_orbis_read(submit_target, &pixel, 4));
+            CHECK_EQ(pixel, 0xff000000u | frame_raw);
+        }
+        if (!frame)
+            cold = frame_buffers;
+        CHECK_EQ(frame_buffers, cold);
+    }
+    CHECK_EQ(frame_requirements, cold);
+    CHECK_EQ(frame_frees, 0);
+    frame_raw = 4100;
+    CHECK(submit_frame(NULL));
+    CHECK_EQ(frame_range, frame_raw);
+    CHECK_EQ(frame_buffers, cold + 1);
+    rl_orbis_draw_reset();
+    CHECK_EQ(frame_frees, frame_buffers);
+}
+
 TEST(pm4_gfx10_submit_spare_pool)
 {
     CHECK(rl_orbis_compute_require());

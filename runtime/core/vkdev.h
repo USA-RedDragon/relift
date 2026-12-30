@@ -74,7 +74,7 @@ typedef struct rlvk_dev {
 typedef struct rlvk_buf {
     rlvk_handle buffer, memory;
     void *map;
-    rlvk_size size;
+    rlvk_size size, capacity, allocation;
     bool coherent;
 } rlvk_buf;
 

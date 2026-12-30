@@ -1178,7 +1178,8 @@ bool rl_vkdev_buf_make(const rlvk_dev *d, rlvk_buf *b, rlvk_size size, uint32_t 
     r = d->vkBindBufferMemory(d->device, b->buffer, b->memory, 0);
     if (r != RLVK_SUCCESS)
         return fail("vkBindBufferMemory", r);
-    b->size = size;
+    b->size = b->capacity = size;
+    b->allocation = req.size;
     b->coherent = (d->mem.memoryTypes[type].propertyFlags & RLVK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
     if (host) {
         r = d->vkMapMemory(d->device, b->memory, 0, ~(rlvk_size)0, 0, &b->map);
