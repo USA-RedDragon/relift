@@ -79,7 +79,7 @@ pub(in super::super) fn prove(
                 }
                 record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
             }
-            name if name.starts_with("V_") => state.vector(i, &mut vcc)?,
+            name if name.starts_with("V_") => state.vector(i, &mut vcc, false)?,
             name => return Err(format!("mixed center unsupported {name}")),
         }
     }

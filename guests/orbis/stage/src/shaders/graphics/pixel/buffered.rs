@@ -7,7 +7,7 @@ pub(crate) fn prove(
     inputs: u32,
     colour: u32,
     level_zero: bool,
-    inline: &mut Vec<[u32; 4]>,
+    mut inline: Option<&mut Vec<[u32; 4]>>,
 ) -> Result<[u32; 4], String> {
     let array_fetch = inputs == 0x302 && colour == 4;
     let mut constants = [None; 108];
@@ -78,8 +78,33 @@ pub(crate) fn prove(
                     return Err("buffered scalar move source".into());
                 }
                 let mask = scalar_range(dst, 1)?;
+                constants[dst as usize] = None;
                 state.scalars |= mask;
                 primitive_live &= dst != users;
+            }
+            "S_BFM_B64" | "S_MOV_B64"
+                if !level_zero && inline.is_some() && dst < 106 && source != 126 =>
+            {
+                if !dst.is_multiple_of(2) {
+                    return Err("Z sampler pair alignment".into());
+                }
+                let immediate =
+                    |s| super::super::indirect::constant(i, s).ok_or("Z sampler immediate");
+                let value = if i.name() == "S_BFM_B64" {
+                    let width = immediate(source)? & 63;
+                    ((1u64 << width) - 1) << (immediate(w >> 8 & 255)? & 63)
+                } else {
+                    let value = immediate(source)?;
+                    if value >> 31 != 0 {
+                        return Err("Z sampler literal high bit".into());
+                    }
+                    u64::from(value)
+                };
+                let mask = scalar_range(dst, 2)?;
+                state.scalars &= !mask;
+                primitive_live &= mask & (1 << users) == 0;
+                constants[dst as usize] = Some(value as u32);
+                constants[dst as usize + 1] = Some((value >> 32) as u32);
             }
             "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" if level_zero => {
                 let constant = |s| {
@@ -118,6 +143,7 @@ pub(crate) fn prove(
                 let mask = scalar_range(dst, 2)?;
                 state.scalars &= !mask;
                 primitive_live &= mask & (1 << users) == 0;
+                constants[dst as usize..dst as usize + 2].fill(None);
                 saved = Some(dst);
             }
             "S_WQM_B64" if w == 0xbefe0a7e && saved.is_some() && !whole => {
@@ -143,11 +169,13 @@ pub(crate) fn prove(
                 {
                     return Err("buffered ADD pending or nonuniform scalar".into());
                 }
+                constants[dst as usize] = None;
                 state.scalars |= mask;
                 primitive_live &= mask & (1 << users) == 0;
             }
             "S_LSHL_B32" if !level_zero && source < 108 && state.scalars & (1 << source) != 0 => {
                 let mask = scalar_range(dst, 1)?;
+                constants[dst as usize] = None;
                 state.scalars |= mask;
                 primitive_live &= mask & (1 << users) == 0;
             }
@@ -192,7 +220,7 @@ pub(crate) fn prove(
                     && (whole && w & !0xf01 == 0xf0800008
                         || level_zero && w & !0xf00 == 0xf09c0008) =>
             {
-                if level_zero {
+                if let Some(inline) = inline.as_deref_mut() {
                     let start = ((z >> 21 & 31) * 4) as usize;
                     let Some([Some(a), Some(b), Some(c), Some(d)]) =
                         constants.get(start..start + 4)
@@ -301,7 +329,9 @@ pub(crate) fn prove(
             n if array_fetch && (n.starts_with("V_CMP") || n == "V_CNDMASK_B32") => {
                 return Err("array fetch mask dataflow".into());
             }
-            n if n.starts_with("V_") => state.vector(i, &mut vcc)?,
+            n if n.starts_with("V_") => {
+                state.vector(i, &mut vcc, !level_zero && inline.is_some())?
+            }
             n => return Err(format!("buffered pixel {n}")),
         }
     }

@@ -229,7 +229,7 @@ pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
     prove_impl(program, users, false, None, false, None)
 }
 
-pub(super) fn prove_level_zero(program: &[Inst], users: u32) -> Result<Plan, String> {
+pub(super) fn prove_constant_sampler(program: &[Inst], users: u32) -> Result<Plan, String> {
     prove_impl(program, users, false, None, true, None)
 }
 

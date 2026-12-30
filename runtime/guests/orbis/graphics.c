@@ -853,7 +853,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
             }
             if (samples[i].constant_sampler &&
                 (record->version != 7 || !(ps->requirements & RL_ORBIS_PS_ARITHMETIC) ||
-                 ps->user_sgprs < 2 || ps->user_sgprs > 32 || ps->color_format != 4 ||
+                 ps->user_sgprs < 2 || ps->user_sgprs > 32 ||
+                 (ps->color_format != 4 && !(ps->ps_input_addr == 0x402 && ps->color_format == 0x14)) ||
                  samples[i].dimension != 1 || samples[i].query_lod || samples[i].depth_compare))
                 issue(pair, "PS constant snapshot sampler launch");
         }

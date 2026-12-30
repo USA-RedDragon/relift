@@ -94,3 +94,53 @@ fn level_zero_controls_and_dependencies() {
     build(&changed).unwrap().emit_indirect(&mut data).unwrap();
     assert_eq!(data.matches(".inline_sampler = { 146u,").count(), 2);
 }
+
+#[test]
+fn z_constant_sampler() {
+    let mut words = super::shifted::shifted_buffer_mrt(2);
+    words.splice(13..15, [0x92aaac8c, 0xbea804ff, 18]);
+    let build = |w: &[u32]| super::catalog_inputs(w, 0x14, [0x402, 0x402, 6, 0x2c0000, 1 << 24, 1]);
+    let rows = build(&words).expect("Z constant sampler");
+    let mut out = String::new();
+    rows.emit_indirect(&mut out).unwrap();
+    assert!(out.contains(".inline_sampler = { 18u, 0u, 0u, 16773120u }, .constant_sampler = true"));
+    for literal in [0x7fc12345, 0x7f812345, 1, 0x80000001] {
+        let mut median = words.clone();
+        median.splice(22..22, [0xd5570008, 0x03fe1308, literal]);
+        build(&median).expect("Z sampler literal median");
+    }
+    let mut median = words.clone();
+    median.splice(22..22, [0xd5570008, 0x042a1308]);
+    build(&median).expect("Z sampler register median");
+    for (at, op, args) in [
+        (21, 0xd5570008, 0x042a1308),
+        (22, 0xd5570008, 0x04b21308),
+        (22, 0xd5570008, 0x00a21308),
+        (22, 0xd5578008, 0x042a1308),
+        (22, 0xd5570008, 0x242a1308),
+    ] {
+        let mut bad = words.clone();
+        bad.splice(at..at, [op, args]);
+        assert!(build(&bad).is_err());
+    }
+    for k in [6, 12, 13, 18, 21] {
+        let mut bad = words.clone();
+        bad[k] = 0xbf800000;
+        assert!(build(&bad).is_err(), "{k}");
+    }
+    let mut reverse = words.clone();
+    reverse.insert(22, 0x0a101109);
+    build(&reverse).expect("Z sampler reverse subtract");
+    reverse[22] = 0x0a10112c;
+    assert!(build(&reverse).is_err());
+    for op in [0x8f288504, 0xbea80380, 0x81288080] {
+        let mut stale = words.clone();
+        stale.insert(19, op);
+        assert!(build(&stale).is_err());
+    }
+    for op in [0x92aaac04, 0x92abac8c, 0x928eac8c] {
+        let mut bad = words.clone();
+        bad[13] = op;
+        assert!(build(&bad).is_err());
+    }
+}

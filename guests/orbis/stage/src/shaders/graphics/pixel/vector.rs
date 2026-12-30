@@ -7,7 +7,12 @@ impl State {
             || src == 107 && !compare && self.scalars & (1 << 107) != 0
     }
 
-    pub(super) fn vector(&mut self, i: &Inst, vcc: &mut bool) -> Result<(), String> {
+    pub(super) fn vector(
+        &mut self,
+        i: &Inst,
+        vcc: &mut bool,
+        constant_z: bool,
+    ) -> Result<(), String> {
         let [w, z, ..] = i.raw;
         let compare = matches!(i.name(), "V_CMP_LT_F32" | "V_CMP_LE_F32");
         let sdwa_compare = matches!(
@@ -55,7 +60,7 @@ impl State {
                     "V_CMP_GE_F32" | "V_CMP_NEQ_F32" => {
                         relift_gpu_amdgpu::lower::ps5_pixel_sdwa_vcc(i) && z & 0xff00 == 0
                     }
-                    "V_SUB_F32" => z & 0x7f7f_ff00 == 0x0606_0600,
+                    "V_SUB_F32" | "V_SUBREV_F32" => z & 0x7f7f_ff00 == 0x0606_0600,
                     "V_CNDMASK_B32" => {
                         matches!(z >> 8, 0x061606 | 0x868606) || z & 0x7f7f_ff00 == 0x2606_0600
                     }
@@ -91,6 +96,13 @@ impl State {
             | "V_LSHLREV_B32" | "V_CMP_LT_F32" | "V_CMP_LE_F32" | "V_CNDMASK_B32"
             | "V_CMP_GE_F32" | "V_CMP_CLASS_F32" | "V_CMP_NEQ_F32" | "V_MADAK_F32" => 2,
             "V_AND_OR_B32" | "V_LSHL_OR_B32" | "V_MAD_F32" | "V_FMA_F32" => 3,
+            "V_SUBREV_F32" if constant_z => 2,
+            "V_MED3_F32" if constant_z => {
+                if w & 0xff00 != 0 || z >> 27 != 0 {
+                    return Err("pixel median modifiers".into());
+                }
+                3
+            }
             name => return Err(format!("pixel vector unsupported {name}")),
         };
         if sdwa_compare && args[..2].iter().any(|&r| matches!(r, 106 | 107)) {

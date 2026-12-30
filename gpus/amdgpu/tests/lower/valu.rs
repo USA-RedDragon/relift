@@ -2256,6 +2256,45 @@ fn med3(a: u32, b: u32, c: u32, ieee: bool) -> u32 {
     }
 }
 
+#[test]
+fn ps5_median_flushes_signed_inputs_and_takes_the_numeric_minimum_for_nan() {
+    use relift_gpu_amdgpu::lower::Lower;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let mut o = options();
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.dx10_clamp = Some(true);
+    let code = prog(&[
+        vop3(343, 5, [v(2), v(3), v(4)]),
+        vop2(4, 6, v(2), 3),
+        vop2(5, 7, v(2), 3),
+    ]);
+    let p = Isa::Ps5.decode_all(&code).unwrap();
+    let shader = Isa::Ps5.lower(&p, &o).unwrap();
+    spirv_val(&shader);
+    let mut w = Wave::new();
+    let cases = [
+        [0x7fc12345, 0x40000000, 0x3f800000, 0x3f800000],
+        [0x40000000, 0x7f812345, 0xbf800000, 0xbf800000],
+        [0x40000000, 0x3f800000, 0x7fc12345, 0x3f800000],
+        [0xbf800000, 0x007fffff, 0x3f800000, 0],
+        [0x80000001, 0xbf800000, 0x3f800000, 0x80000000],
+        [0x00000001, 0xbf800000, 0xc0000000, 0xbf800000],
+    ];
+    for (lane, [a, b, c, _]) in cases.into_iter().enumerate() {
+        w.v[2][lane] = a;
+        w.v[3][lane] = b;
+        w.v[4][lane] = c;
+    }
+    let out = run_module(&relift_gpu_spvi::Module::parse(&shader), &w);
+    assert_eq!(out.v[6][2], 1f32.to_bits());
+    assert_eq!(out.v[7][2], (-1f32).to_bits());
+    for (lane, [_, _, _, expected]) in cases.into_iter().enumerate() {
+        assert_eq!(out.v[5][lane], expected, "median lane {lane}");
+    }
+}
+
 fn cvt_i32(x: f32) -> u32 {
     if x.is_nan() { 0 } else { (x as i32) as u32 }
 }

@@ -1996,6 +1996,20 @@ TEST(orbis_graphics_exact_variants)
             CHECK(reason && strstr(reason, inputs[j].field));
         }
         set(p, 0xA191, 0);
+        rl_orbis_indirect z_sampler_record = snapshot_image;
+        z_sampler_record.samples[0].constant_sampler = true;
+        z_sampler_record.samples[0].dimension = 1;
+        program.indirect = &z_sampler_record;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        if (formats[i] == 0x14) {
+            if (reason)
+                fprintf(stderr, "constant Z sampler: %s\n", reason);
+            CHECK(!reason && pair.pixel == catalog);
+            z_sampler_record.samples[0].dimension = 5;
+            reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        }
+        CHECK(reason && strstr(reason, "PS constant snapshot sampler launch"));
+        program.indirect = &snapshot_image;
         p->written[RL_PM4_CONTEXT][0x203] = 0;
         reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
         CHECK(reason && strstr(reason, "unwritten") && strstr(reason, "DB_SHADER_CONTROL.Z_ORDER"));

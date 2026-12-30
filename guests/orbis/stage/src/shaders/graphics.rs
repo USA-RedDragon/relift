@@ -1153,10 +1153,17 @@ impl Catalog {
             && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16")
             && !program.iter().any(|i| i.name() == "S_WQM_B64");
         let buffered = declared == 1 && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8");
+        let constant_z = inputs == 0x402
+            && colour == 0x14
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+            && program.iter().any(|i| i.name() == "S_BFM_B64")
+            && program
+                .iter()
+                .all(|i| !i.encoding().name.contains("MIMG") || i.name() == "IMAGE_SAMPLE");
         let shifted = (1..=8).contains(&declared)
             && users <= 32
             && program.iter().any(|i| i.name() == "S_LSHL_B32")
-            && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX4")
+            && (constant_z || program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX4"))
             && !(buffered && colour == 4)
             && (!program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
                 || users > 4
@@ -1213,8 +1220,9 @@ impl Catalog {
                 || (array_fetch || shifted || buffered)
                     && program.iter().any(|i| i.name() == "S_WQM_B64"))
         {
-            let mut plan = if level_zero {
-                snapshot::prove_level_zero(&program, users)?
+            let constant_sampler = level_zero || constant_z;
+            let mut plan = if constant_sampler {
+                snapshot::prove_constant_sampler(&program, users)?
             } else {
                 snapshot::prove(&program, users)?
             };
@@ -1242,9 +1250,9 @@ impl Catalog {
                 inputs,
                 colour,
                 level_zero,
-                &mut plan.inline,
+                constant_sampler.then_some(&mut plan.inline),
             )?;
-            if level_zero && plan.inline.len() != plan.samples.len() {
+            if constant_sampler && plan.inline.len() != plan.samples.len() {
                 return Err("level-zero sampler count".into());
             }
             let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
@@ -1266,11 +1274,16 @@ impl Catalog {
             o.color_format = colour;
             o.combined_sampler = true;
             let body;
-            let instructions = if level_zero {
+            let instructions = if constant_sampler {
                 body = program
                     .iter()
                     .copied()
-                    .filter(|i| !matches!(i.name(), "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32"))
+                    .filter(|i| {
+                        !matches!(
+                            i.name(),
+                            "S_MOV_B64" | "S_MOVK_I32" | "S_BFM_B32" | "S_BFM_B64"
+                        )
+                    })
                     .collect::<Vec<_>>();
                 &body[..]
             } else {

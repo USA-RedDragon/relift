@@ -207,7 +207,7 @@ fn shifted_sdwa_snapshot() {
     alias.insert(27, restore);
     let check = |w: &[u32]| {
         let program = Isa::Ps5.decode_all(w).unwrap();
-        super::super::pixel::buffered::prove(&program, 6, 1, 0x302, 0x44444, false, &mut Vec::new())
+        super::super::pixel::buffered::prove(&program, 6, 1, 0x302, 0x44444, false, None)
     };
     let conflict = "buffered compare aliases saved EXEC or pending VCC";
     assert_eq!(check(&alias).unwrap_err(), conflict);
