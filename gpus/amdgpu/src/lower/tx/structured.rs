@@ -269,7 +269,7 @@ fn lower_with_slots(
         Route::Loop => None,
         Route::Frozen(loads) => Some(frozen::bind(&graph, loads, None)?),
         Route::Images(loads, samples) => {
-            let prove = |cohorts| {
+            let prove = |cohorts, reload| {
                 let proof = if cohorts {
                     coverage::Coverage::cohorts(&graph, wave)?
                 } else {
@@ -277,12 +277,33 @@ fn lower_with_slots(
                 };
                 exports::prove(&graph, options.color_format)?;
                 let slots = frozen::bind(&graph, loads, Some(&proof.control.guarded))?;
-                let binds =
-                    images::prove(&graph, &plan, loads, samples, &proof, options.ps_input_addr)?;
+                let binds = images::prove(
+                    &graph,
+                    &plan,
+                    loads,
+                    samples,
+                    &proof,
+                    options.ps_input_addr,
+                    reload,
+                )?;
                 Ok::<_, LowerError>((proof, slots, binds))
             };
-            let (proof, slots, binds) = prove(false)
-                .or_else(|old| prove(true).map_err(|e| stop(&format!("{old}; cohorts: {e}"))))?;
+            let both = |reload| {
+                prove(false, reload).or_else(|old| {
+                    prove(true, reload).map_err(|e| stop(&format!("{old}; cohorts: {e}")))
+                })
+            };
+            let (proof, slots, binds) = both(false).or_else(|old| {
+                if !plan.loops.is_empty()
+                    || !samples.iter().all(|&[image, sampler]| {
+                        image < 1 << 31 && (sampler == u32::MAX || sampler < 1 << 31)
+                    })
+                    || !images::replaces_scalar(&graph)
+                {
+                    return Err(old);
+                }
+                both(true).map_err(|new| stop(&format!("{old}; reload: {new}")))
+            })?;
             bindings = binds;
             coverage = Some(proof);
             Some(slots)

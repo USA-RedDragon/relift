@@ -77,6 +77,26 @@ pub(super) fn arithmetic(i: &Inst) -> Option<(u32, Vec<u32>)> {
     }
 }
 
+/// Only an unconditional load in the straight-line prefix can retire a prior
+/// write. The binding walk still checks every intervening sample in order.
+pub(super) fn replaces_scalar(graph: &Graph) -> bool {
+    let mut written = 0u128;
+    for node in &graph.nodes {
+        if !matches!(node.flow, Flow::Next(_)) {
+            break;
+        }
+        if let Some(alu) = super::scalar::decode(&node.inst) {
+            written |= alu.writes;
+        } else if node.inst.encoding().name == "ENC_SMEM"
+            && let Ok((dst, words)) = super::Tx::pixel_snapshot_span(&node.inst)
+            && written & (((1u128 << words) - 1) << dst) != 0
+        {
+            return true;
+        }
+    }
+    false
+}
+
 pub(super) fn prove(
     graph: &Graph,
     plan: &Plan,
@@ -84,6 +104,7 @@ pub(super) fn prove(
     images: &[[u32; 2]],
     coverage: &Coverage<'_>,
     addr: u32,
+    mut reload: bool,
 ) -> Res<Bindings> {
     let mut bindings = Bindings::schedule(graph, plan)?;
     if images.len() > crate::lower::MAX_STRUCTURED_SITES {
@@ -155,6 +176,7 @@ pub(super) fn prove(
                 }
             }
         }
+        reload &= matches!(node.flow, Flow::Next(_));
         let retiring = super::loop_regions::includes(coverage.retirement, site);
         if retiring
             && node.inst.encoding().name != "ENC_SMEM"
@@ -221,6 +243,9 @@ pub(super) fn prove(
                     .next()
                     .filter(|l| l.site == site)
                     .ok_or_else(|| stop("image descriptor site"))?;
+                if reload && !load.guarded {
+                    modified &= !(((1u128 << load.words) - 1) << load.dst);
+                }
                 descriptors.load(*load);
             }
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => (),
