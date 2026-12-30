@@ -16,6 +16,40 @@ use relift_gpu_nv::spirv::norm_f32;
 const ONE: u32 = 0x3f80_0000;
 
 #[test]
+fn ps5_mixed_flat_move_preserves_subnormal_bits() {
+    use relift_gpu_amdgpu::lower::lower_mixed_center;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let words = [
+        0xbefc030b, 0xc8080000, 0xc80e0402, 0xc8090001, 0xc8100800, 0xc8110801, 0xf800180f,
+        0x02040302, 0xbf810000,
+    ];
+    let p = Isa::Ps5.decode_all(&words).unwrap();
+    let mut o = Options::graphics(Stage::Pixel, 11, 2);
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    let spv = lower_mixed_center(&p, &o, 2).unwrap();
+    spirv_val(&spv);
+    for x in [0x80000001, 1, 0x807fffff, 0x7fc01234] {
+        let inv = Invocation {
+            abi: [0; ABI_WORDS as usize],
+            mem: vec![0; 4],
+            inputs: vec![
+                (builtin(1, 5286), vec![ONE, 0, 0]),
+                (in_loc(0), vec![ONE; 12]),
+                (in_loc(1), vec![x; 4]),
+                (in_loc(2), vec![0x40000000; 12]),
+            ],
+            outputs: vec![(out_loc(0), 4)],
+        };
+        let result = execute_module(&spv, &o, &inv, [0; 3], 0);
+        assert_eq!(result.outputs[0][1], x);
+        assert_eq!(result.outputs[0], [ONE, x, 0x40000000, ONE]);
+    }
+}
+
+#[test]
 fn ps5_wave32_follows_scalar_mask_consumers() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::Lower};
 

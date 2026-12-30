@@ -433,7 +433,7 @@ impl Tx {
         if self.flat_param0 || (a < 32 && self.flat_params & (1 << a) != 0) {
             let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, ck]);
             let val = self.m.emit(op::LOAD, f32t, &[p]);
-            return self.u(val);
+            return self.m.bitcast(self.u32t, val);
         }
         let vert = |t: &mut Tx, k: u32| {
             let kk = t.cu(k);
