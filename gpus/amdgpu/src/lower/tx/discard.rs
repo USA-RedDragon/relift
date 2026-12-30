@@ -102,23 +102,51 @@ pub struct DiscardSnapshotGuard {
     pub bypasses: std::collections::BTreeMap<usize, (bool, u128)>,
 }
 
+fn lod_schedule(i: &Inst) -> bool {
+    match i.name() {
+        "S_WAITCNT" | "S_NOP" => true,
+        "S_LSHL_B32" | "S_LSHR_B32" | "S_MOV_B32" => {
+            i.field("SDST").is_some_and(|d| d < super::VCC_LO)
+        }
+        _ => {
+            i.encoding().name == "ENC_SMEM"
+                && Tx::pixel_snapshot_span(i).is_ok_and(|(d, n)| d + n <= super::VCC_LO)
+        }
+    }
+}
+
 fn uniform_lod_bypass(prefix: &[Inst], body: &[Inst]) -> Res<()> {
-    let mut producers = prefix
-        .iter()
-        .rev()
-        .filter(|i| !matches!(i.name(), "S_NOP" | "S_WAITCNT"));
-    let Some(cmp) = producers.next() else {
-        return stop("missing VCC producer");
+    let mut producers = prefix.iter().rev().filter(|i| !lod_schedule(i));
+    let plain_move = |i: &Inst| {
+        i.name() == "V_MOV_B32" && matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL")
     };
+    let interp = |i: &Inst| i.encoding().name == "ENC_VINTRP";
+    let Some(cmp) = producers.find(|i| !plain_move(i) && !interp(i)) else {
+        return stop("snapshot LOD needs uniform VCC producer");
+    };
+    let splat = |reg: u32| {
+        producers.clone().find_map(|i| {
+            if interp(i) {
+                return ((i.raw[0] >> 18 & 255) == reg).then_some(false);
+            }
+            if !plain_move(i) {
+                return Some(false);
+            }
+            (i.field("VDST") == Some(reg)).then_some(i.raw[0] & 511 < 256)
+        }) == Some(true)
+    };
+    let uniform = |src: u32| src < 256 || splat(src - 256);
     if cmp.name() != "V_CMP_GT_F32"
-        || cmp.encoding().name != "ENC_VOPC"
-        || cmp.raw[0] & 511 >= 256
-        || !producers.next().is_some_and(|i| {
-            i.name() == "V_MOV_B32"
-                && i.encoding().name == "ENC_VOP1"
-                && i.raw[0] & 511 < 256
-                && i.field("VDST") == cmp.field("VSRC1")
-        })
+        || compare_destination(cmp) != Some(super::VCC_LO)
+        || !match cmp.encoding().name {
+            "ENC_VOPC" | "VOPC_INST_LITERAL" => {
+                uniform(cmp.raw[0] & 511) && cmp.field("VSRC1").is_some_and(splat)
+            }
+            "ENC_VOP3" | "VOP3_INST_LITERAL" => {
+                cmp.field("SRC0").is_some_and(uniform) && cmp.field("SRC1").is_some_and(uniform)
+            }
+            _ => false,
+        }
     {
         return stop("snapshot LOD needs uniform VCC compare");
     }
@@ -831,8 +859,14 @@ impl<'a> Plan<'a> {
         let mut images = 0;
         let mut branched = false;
         let mut pending_scalar = 0u128;
+        let mut lod_pending = None;
         for (k, i) in self.body.iter().enumerate() {
             if snapshot {
+                if let Some((join, pending)) = lod_pending
+                    && join == k
+                {
+                    pending_scalar |= pending;
+                }
                 let encoding = i.encoding().name;
                 if is_branch(i.name()) {
                     branched = true;
@@ -843,6 +877,7 @@ impl<'a> Plan<'a> {
                 }
                 if pending_scalar != 0
                     && encoding != "ENC_SMEM"
+                    && i.name() != "S_CBRANCH_VCCZ"
                     && !matches!(i.name(), "S_WAITCNT" | "S_NOP" | "S_INST_PREFETCH")
                     && !super::projected_proof::independent_of_loads(i, pending_scalar)
                 {
@@ -1066,6 +1101,12 @@ impl<'a> Plan<'a> {
                         .target(k)
                         .filter(|&j| j <= self.body.len())
                         .ok_or_else(|| LowerError::Unsupported("snapshot LOD join".into()))?;
+                    if pending_scalar != 0 {
+                        if join == self.body.len() {
+                            return stop("snapshot LOD bypass needs scalar wait");
+                        }
+                        lod_pending = Some((join, pending_scalar));
+                    }
                     regions.push((join, defined));
                 }
                 "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {

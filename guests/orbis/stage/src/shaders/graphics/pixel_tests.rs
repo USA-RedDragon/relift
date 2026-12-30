@@ -1489,6 +1489,77 @@ fn discard_snapshot_vccz_uses_the_prior_value_when_lod_is_bypassed() {
 }
 
 #[test]
+fn discard_snapshot_scheduled_uniform_vcc() {
+    let words = [
+        0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,
+        0x100400ff, 0x3e000000, 0x7e060280, 0x7e080202, 0x7e100280, 0x7c0808f0, 0x7e120280,
+        0xbf860003, 0xf1800308, 0x00c40802, 0xbf8c3f70, 0xbefe040c, 0x7e0802f2, 0x7c2200ff,
+        0x41840000, 0xbf880003, 0xf800180f, 0x04030908, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let lower = |w: &[u32]| catalog_inputs(w, 9, [0x100, 0x100, 3, 0xc0000, 0, 0]);
+    let mut scheduled = words[5..14].to_vec();
+    scheduled.extend_from_slice(&words[..4]);
+    scheduled.extend([
+        0xbf860005, 0xbf8cc07f, 0xf1800308, 0x00c40802, 0xbf8c3f70, 0x08100708, 0xbf8cc07f,
+    ]);
+    scheduled.extend_from_slice(&words[18..]);
+    let rows = lower(&scheduled).expect("scheduled uniform VCCZ LOD");
+    let mut stale = scheduled.clone();
+    stale[19] = 0x7e080210;
+    let why = lower(&stale).err().unwrap();
+    assert!(
+        why.contains("snapshot incomplete") || why.contains("scalar wait"),
+        "{why}"
+    );
+    let mut buffer = scheduled.clone();
+    buffer[9] = 0xf42c0400;
+    buffer[11] = 0xf4280600;
+    catalog_inputs(&buffer, 9, [0x100, 0x100, 4, 0xc0000, 0, 0])
+        .expect("buffer descriptors scheduled across VCC");
+    let guard = |words: &[u32]| {
+        use relift_gpu_amdgpu::{Decode, Isa};
+        let program = Isa::Ps5.decode_all(words).unwrap();
+        relift_gpu_amdgpu::lower::pixel_discard_snapshot_guard(&program, true)
+    };
+    let mut interleaved = buffer.clone();
+    interleaved.splice(8..8, [0xc8210001, 0xc8250101]);
+    interleaved.insert(7, 0x8f038103);
+    assert!(guard(&interleaved).unwrap().is_some());
+    interleaved[7] = 0xc8110001;
+    assert!(guard(&interleaved).is_err());
+    let mut extended = scheduled.clone();
+    extended.splice(7..8, [0xd404006a, 0x000004f0]);
+    assert!(guard(&extended).unwrap().is_some());
+    extended[7] = 0xd404000a;
+    assert!(guard(&extended).is_err());
+    for bad in [0xf42c1900, 0xf4281a00] {
+        buffer[9] = bad;
+        let why = lower(&buffer).err().unwrap();
+        assert!(why.contains("uniform VCC"), "{why}");
+    }
+    let mut generated = String::new();
+    rows.emit(&mut generated).unwrap();
+    rows.emit_indirect(&mut generated).unwrap();
+    assert!(generated.contains(".inline_sampler = { 8u }, .query_lod = true"));
+    if let Some(path) = std::env::var_os("RELIFT_UNIFORM_VCC_FIXTURE") {
+        let generated = generated.replace(", false },", ", false, 0, 0, 0 },");
+        relift_cache::write_if_changed(std::path::Path::new(&path), generated.as_bytes()).unwrap();
+    }
+    for (k, bad) in [
+        (10, 0x7e080300),
+        (11, 0x7e080300),
+        (12, 0x7c080900),
+        (13, 0x7c0800f0),
+        (11, 0xbefe040c),
+    ] {
+        let mut changed = words;
+        changed[k] = bad;
+        let error = lower(&changed).err().unwrap();
+        assert!(error.contains("uniform VCC"), "{error}");
+    }
+}
+
+#[test]
 fn discard_lod_snapshot_uses_waited_image_and_sampler() {
     let mut words = [
         0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,

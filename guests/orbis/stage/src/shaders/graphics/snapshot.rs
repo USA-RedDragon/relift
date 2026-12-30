@@ -220,6 +220,7 @@ fn prove_impl(
     let mut cursor = 0;
     let mut condition = None;
     let mut bypasses: Vec<(usize, [Source; 108], u128)> = Vec::new();
+    let mut lod_join = None;
     let mut inner = Guard::default();
     let mut parents = Vec::new();
     let mut guard = Guard::default();
@@ -228,6 +229,9 @@ fn prove_impl(
         while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
             let (_, incoming, writes) = bypasses.pop().ok_or("pixel snapshot join")?;
             for (r, (v, old)) in state.0.iter_mut().zip(incoming).enumerate() {
+                if lod_join == Some(k) {
+                    v.pending |= old.pending;
+                }
                 if *v != old || writes & (1 << r) != 0 {
                     if v.pending || old.pending {
                         return Err("pixel snapshot pending join".into());
@@ -303,6 +307,9 @@ fn prove_impl(
                 let (loads, writes) = region
                     .and_then(|g| g.bypasses.get(&k).copied())
                     .unwrap_or((true, 0));
+                if name == "S_CBRANCH_VCCZ" {
+                    lod_join = Some(target);
+                }
                 parents.push((guard, inner));
                 if loads {
                     let mut test = condition.take().ok_or("pixel snapshot SCC")?;
