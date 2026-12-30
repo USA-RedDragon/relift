@@ -27,6 +27,8 @@
 
 enum { PORTS = 32, MAX_FRAMES = 4096, UNITY = 32768, AUDIO_RATE = 48000, PAD_SPEAKER = 4 };
 
+#include "audio_sink.inc"
+
 typedef struct audio_port {
     pthread_mutex_t lock;
     pthread_cond_t closed;
@@ -43,7 +45,8 @@ static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 static void setup_ports(void)
 {
     for (size_t i = 0; i < PORTS; i++)
-        if (pthread_mutex_init(&g_ports[i].lock, NULL) || pthread_cond_init(&g_ports[i].closed, NULL))
+        if (pthread_mutex_init(&g_ports[i].lock, NULL) || pthread_cond_init(&g_ports[i].closed, NULL) ||
+            pthread_mutex_init(&sinks[i].lock, NULL) || pthread_cond_init(&sinks[i].changed, NULL))
             rl_orbis_stop("orbis-audioout", "cannot initialize port synchronization");
 }
 
@@ -290,7 +293,10 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
         p->nonzero = false;
         p->closed_main = false;
         p->dropped = false;
-        p->out = pad ? NULL : rl_audio_open(rate, p->channels);
+        bool guard = rl_orbis_is_ps5() && (pad || rl_audio_backend_current() != rl_audio_null_backend());
+        p->out = guard ? sink_open(pad, p->channels, false) : pad ? NULL : rl_audio_open(rate, p->channels);
+        if (guard && !p->out)
+            p->pad_speaker = false;
         p->frames = frames;
         p->generation++;
         p->ready_ns = 0;
@@ -417,7 +423,9 @@ static uint64_t output(audio_port *p, uint64_t data, bool batch)
     if (p->pad_speaker) {
         for (uint32_t i = p->frames; i-- > 0;)
             pcm[2 * i + 1] = pcm[2 * i] = pcm[i];
-        if (!rl_pad_audio_write_direct(pcm, p->frames, AUDIO_RATE) && !p->dropped) {
+        if (p->out) {
+            rl_audio_write(p->out, pcm, p->frames);
+        } else if (!rl_pad_audio_write_direct(pcm, p->frames, AUDIO_RATE) && !p->dropped) {
             rl_log(RL_LOG_WARN, "orbis-audioout", "controller speaker unavailable; dropping its PCM");
             p->dropped = true;
         }

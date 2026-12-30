@@ -14366,7 +14366,7 @@ TEST(orbis_ps5_ajm_opus_two_guest_threads_match_reference)
     int rc = in_child(run_it, &a, out, sizeof out);
     unsetenv("RELIFT_ORBIS_ASSUME");
     if (rc != 43)
-        fprintf(stderr, "AJM probe: %.1200s\n", out);
+        fprintf(stderr, "AJM probe: %s\n", out);
     CHECK_EQ(rc, 43);
     CHECK(strstr(out, "sceAjmBatchStart: assuming synchronous Opus jobs as in compatibility projects, not measured on a console"));
     CHECK(!strstr(out, "LOCAL ONLY"));
@@ -18886,9 +18886,87 @@ static const rl_audio_backend g_ps5_close_backend = {
     .queued = ps5_close_queued, .pause = pcm_pause,
 };
 
+static unsigned ps5_stall;
+static atomic_bool ps5_entered, ps5_release, ps5_closed;
+
+static void ps5_stall_device(unsigned operation)
+{
+    if (ps5_stall != operation || atomic_exchange(&ps5_entered, true))
+        return;
+    uint64_t start = rl_clock_ns();
+    while (!atomic_load(&ps5_release) && rl_clock_ns() - start < UINT64_C(1500000000))
+        rl_sleep_ns(1000000);
+}
+
+static void ps5_block_write(rl_audio_out *out, const int16_t *pcm, uint32_t frames)
+{
+    ps5_stall_device(1);
+    pcm_write(out, pcm, frames);
+}
+
+static uint32_t ps5_block_queued(rl_audio_out *out)
+{
+    (void)out;
+    if (g_pcm_frames)
+        ps5_stall_device(2);
+    return 0;
+}
+
+static void ps5_block_close(rl_audio_out *out)
+{
+    ps5_stall_device(3);
+    pcm_close(out);
+    atomic_store(&ps5_closed, true);
+}
+
+static void ps5_block_pause(rl_audio_out *out, bool paused)
+{
+    ps5_stall_device(4);
+    pcm_pause(out, paused);
+}
+
+static const rl_audio_backend ps5_block_backend = {
+    .name = "orbis-blocked-output", .open = pcm_open, .close = ps5_block_close, .write = ps5_block_write,
+    .queued = ps5_block_queued, .pause = ps5_block_pause,
+};
+
 static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
 {
-    if (!g_audio_close_probe) {
+    if (ps5_stall) {
+        bool headless = ps5_stall == 5;
+        atomic_store(&ps5_entered, false);
+        atomic_store(&ps5_release, false);
+        atomic_store(&ps5_closed, false);
+        g_pcm_output.b = &ps5_block_backend;
+        g_pcm_frames = g_pcm_closes = 0;
+        rl_audio_set_backend(headless ? rl_audio_null_backend() : &ps5_block_backend);
+        uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 512, 48000, 1);
+        const int16_t pcm[1024] = { 1200, -200 };
+        if ((int32_t)port <= 0 || !rl_orbis_write(DATA + 0x1000, pcm, sizeof pcm))
+            return rl_guest_fatal(c, "test-audio", "missing PCM fixture");
+        uint64_t start = rl_clock_ns();
+        for (unsigned i = 0; i < 6; ++i)
+            if (H2("sceAudioOutOutput", port, DATA + 0x1000) != 512)
+                return rl_guest_fatal(c, "test-audio", "lost paced port");
+        if (H1("sceAudioOutClose", port))
+            return rl_guest_fatal(c, "test-audio", "lost close");
+        uint64_t elapsed = rl_clock_ns() - start;
+        atomic_store(&ps5_release, true);
+        if (elapsed >= UINT64_C(1000000000)) {
+            fprintf(stderr, "host callback held guest mode=%u\n", ps5_stall);
+            return rl_guest_fatal(c, "test-audio", "guest waited for blocked host audio");
+        }
+        if (elapsed < UINT64_C(64000000))
+            return rl_guest_fatal(c, "test-audio", "guest ran ahead of PCM time");
+        if (!headless) {
+            while (!atomic_load(&ps5_closed) && rl_clock_ns() - start < UINT64_C(1200000000))
+                rl_sleep_ns(1000000);
+            if (!atomic_load(&ps5_entered) || !atomic_load(&ps5_closed) || g_pcm_closes != 1 ||
+                !g_pcm_frames || memcmp(g_pcm, pcm, sizeof pcm))
+                return rl_guest_fatal(c, "test-audio", "lost blocked stream ownership");
+        }
+        rl_audio_set_backend(NULL);
+    } else if (!g_audio_close_probe) {
         const uint32_t grains[] = {256, 512, 1024, 2048};
         for (size_t i = 0; i < sizeof grains / sizeof grains[0]; i++)
             if (H6("sceAudioOutOpen", 255, 0, 0, grains[i], 44100, 0) != UINT32_C(0x80260008))
@@ -18925,6 +19003,26 @@ static uint64_t ps5_audio_probe_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = 43;
     CALL_SLOT(SLOT_EXIT, CODE + 0xfd0, CODE + 0xfc0);
     return rl_guest_fatal(c, "test-audio", "_exit returned");
+}
+
+TEST(orbis_ps5_audioout_host_stalls_and_headless_cadence)
+{
+    rl_orbis_segment segments[2];
+    fill_segments(segments);
+    rl_orbis_import imp = { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program p = make_program(segments, &imp, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0xfc0;
+    run_args a = { &p, NULL };
+    for (unsigned i = 1; i <= 5; i++) {
+        char log[4096];
+        ps5_stall = i;
+        int rc = in_child(run_it, &a, log, sizeof log);
+        ps5_stall = 0;
+        if (rc != 43)
+            fprintf(stderr, "audio mode %u: %s\n", i, log);
+        CHECK_EQ(rc, 43);
+    }
 }
 
 TEST(orbis_ps5_audioout_measured_rate_rejection_and_queued_close)
@@ -19201,7 +19299,7 @@ static bool audio2_setup_main_with(uint64_t *scratch_addr, uint64_t *user, uint6
         "sceAudioOut2ContextAdvance,sceAudioOut2ContextDestroy", 1))
         return false;
     uint64_t p = *scratch_addr;
-    g_pcm_output.b = &g_pcm_backend;
+    g_pcm_output.b = backend;
     g_pcm_frames = g_pcm_pauses = g_pcm_closes = g_pcm_backlog = 0;
     rl_audio_set_backend(backend);
     if (H2("sceAudioOut2UserCreate", 1, p + 0x700))
@@ -19225,6 +19323,45 @@ static bool audio2_attributes(uint64_t p, uint64_t port, uint64_t pcm, float gai
     return rl_orbis_write(p + 0x900, attrs, sizeof attrs) && rl_orbis_write(p + 0x940, &pcm, sizeof pcm) &&
         rl_orbis_write(p + 0x948, &gain, sizeof gain) && !H3("sceAudioOut2PortSetAttributes", port, p + 0x900, 2);
 }
+
+#ifndef _WIN32
+TEST(orbis_ps5_audio2_blocked_write_releases_the_guest_and_keeps_pcm)
+{
+    uint64_t p, user, id;
+    ps5_stall = 1;
+    atomic_store(&ps5_entered, false);
+    atomic_store(&ps5_release, false);
+    atomic_store(&ps5_closed, false);
+    CHECK(audio2_setup_main_with(&p, &user, &id, 0x201, &ps5_block_backend));
+    const int16_t wave[512] = {1200, -200};
+    CHECK(rl_orbis_write(p + 0x1000, wave, sizeof wave));
+    CHECK(audio2_attributes(p, id, p + 0x1000, 1.0f));
+    uint64_t start = rl_clock_ns();
+    CHECK_EQ(H2("sceAudioOut2ContextPush", 0, 1), 0);
+    uint64_t begin = rl_clock_ns();
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK_EQ(H2("sceAudioOut2ContextPush", 0, 1), 0);
+        CHECK_EQ(H1("sceAudioOut2ContextAdvance", 0), 0);
+    }
+    CHECK_EQ(H1("sceAudioOut2PortDestroy", id), 0);
+    uint64_t end = rl_clock_ns();
+    atomic_store(&ps5_release, true);
+    while (!atomic_load(&ps5_closed) && rl_clock_ns() - end < UINT64_C(1000000000))
+        rl_sleep_ns(1000000);
+    CHECK(atomic_load(&ps5_closed));
+    ps5_stall = 0;
+    CHECK_EQ(H1("sceAudioOut2UserDestroy", user), 0);
+    CHECK_EQ(H1("sceAudioOut2ContextDestroy", 0), 0);
+    rl_audio_set_backend(NULL);
+    unsetenv("RELIFT_ORBIS_ASSUME");
+    CHECK(atomic_load(&ps5_entered));
+    CHECK(end - start < UINT64_C(1000000000));
+    CHECK(end - begin >= UINT64_C(20000000));
+    CHECK_EQ(g_pcm_closes, 1);
+    CHECK_EQ(g_pcm_frames, 256);
+    CHECK(!memcmp(g_pcm, wave, sizeof wave));
+}
+#endif
 
 static void *audio2_advance_worker(void *opaque)
 {

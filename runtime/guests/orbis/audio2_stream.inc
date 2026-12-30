@@ -241,7 +241,9 @@ uint64_t h_sceAudioOut2PortCreate(rl_orbis_call *k)
         const uint64_t epoch = audio2_epoch;
         audio2.waiting = true;
         pthread_mutex_unlock(&audio2_lock);
-        out = strict ? rl_audio_open_strict(AUDIO_RATE, 2) : rl_audio_open(AUDIO_RATE, 2);
+        pthread_once(&g_once, setup_ports);
+        out = !strict && rl_audio_backend_current() == rl_audio_null_backend() ? rl_audio_open(AUDIO_RATE, 2) :
+              sink_open(false, 2, strict);
         pthread_mutex_lock(&audio2_lock);
         if (audio2_epoch != epoch) {
             pthread_mutex_unlock(&audio2_lock);
