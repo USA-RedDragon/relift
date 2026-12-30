@@ -8,7 +8,7 @@ pub(super) fn project(program: &[Inst]) -> Result<Option<Vec<Inst>>, &'static st
     let layout = Layout::new(program).ok_or("image loop layout")?;
     let mut start = program.len();
     let mut cyclic = false;
-    for (site, i) in program.iter().enumerate() {
+    for site in 0..program.len() {
         if let Some(to) = layout.target(site) {
             start = start.min(site).min(to);
             cyclic |= to <= site;
