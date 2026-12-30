@@ -1537,13 +1537,47 @@ fn discard_snapshot_scheduled_uniform_vcc() {
         let why = lower(&buffer).err().unwrap();
         assert!(why.contains("uniform VCC"), "{why}");
     }
+    let mut sdwa = scheduled.clone();
+    sdwa.splice(7..8, [0x7c0804f9, 0x868600f0]);
+    lower(&sdwa).expect("scheduled SDWA scalar VCCZ LOD");
+    let mut scalar_first = sdwa.clone();
+    scalar_first[7] = 0x7c09e0f9;
+    scalar_first[8] = 0x86860002;
+    let sdwa_rows = lower(&scalar_first).expect("SDWA SGPR greater than inline constant");
+    let mut splat = sdwa.clone();
+    splat[7] = 0x7c0808f9;
+    splat[8] = 0x068600f0;
+    lower(&splat).expect("SDWA splat VCCZ LOD");
+    for bad in [
+        0x068600f0,
+        0x86060002,
+        0x8686_8a02,
+        0x8686006a,
+        0x868500f0,
+        0x848600f0,
+        0x8e8600f0,
+        0x868e00f0,
+        0xa68600f0,
+        0x869600f0,
+    ] {
+        let mut near = sdwa.clone();
+        near[8] = bad;
+        assert!(guard(&near).is_err(), "{bad:x}");
+    }
     let mut generated = String::new();
     rows.emit(&mut generated).unwrap();
     rows.emit_indirect(&mut generated).unwrap();
     assert!(generated.contains(".inline_sampler = { 8u }, .query_lod = true"));
     if let Some(path) = std::env::var_os("RELIFT_UNIFORM_VCC_FIXTURE") {
         let generated = generated.replace(", false },", ", false, 0, 0, 0 },");
-        relift_cache::write_if_changed(std::path::Path::new(&path), generated.as_bytes()).unwrap();
+        let path = std::path::Path::new(&path);
+        relift_cache::write_if_changed(path, generated.as_bytes()).unwrap();
+        let mut sdwa_source = String::new();
+        sdwa_rows.emit(&mut sdwa_source).unwrap();
+        sdwa_rows.emit_indirect(&mut sdwa_source).unwrap();
+        let source = sdwa_source.replace(", false },", ", false, 0, 0, 0 },");
+        relift_cache::write_if_changed(&path.with_file_name("sdwa.inc"), source.as_bytes())
+            .unwrap();
     }
     for (k, bad) in [
         (10, 0x7e080300),

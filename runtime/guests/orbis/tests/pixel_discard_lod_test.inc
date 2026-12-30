@@ -1,6 +1,6 @@
 #include "pixel_discard_lod_spv.inc"
 
-static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_indirect *record)
+static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_indirect *record, bool scalar_first)
 {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
@@ -75,7 +75,8 @@ static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_in
         bool bypass = pass == 2;
         if (pixel) {
             CHECK(rl_orbis_write(table + 36, (uint32_t[]){ max_lod << 12 }, 4));
-            CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0E, (uint32_t[]){ bypass ? 0x3f800000u : 0 }, 1));
+            uint32_t scalar = bypass != scalar_first ? 0x3f800000u : 0;
+            CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0E, &scalar, 1));
         } else {
             CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C15, (uint32_t[]){ max_lod << 12 }, 1));
         }
@@ -109,13 +110,18 @@ static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_in
 }
 TEST(pm4_gfx10_catalog_discard_lod)
 {
-    discard_lod_pixels(NULL, NULL);
+    discard_lod_pixels(NULL, NULL, false);
 }
 
 #ifdef RELIFT_UNIFORM_VCC_FIXTURE
 TEST(pm4_gfx10_discard_uniform_vcc)
 {
 #include "pixel_discard_uniform_vcc.inc"
-    discard_lod_pixels(graphics, indirect);
+    discard_lod_pixels(graphics, indirect, false);
+}
+TEST(pm4_gfx10_discard_sdwa_vcc)
+{
+#include "sdwa.inc"
+    discard_lod_pixels(graphics, indirect, true);
 }
 #endif

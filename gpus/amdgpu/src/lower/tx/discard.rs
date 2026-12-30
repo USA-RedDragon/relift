@@ -145,6 +145,29 @@ fn uniform_lod_bypass(prefix: &[Inst], body: &[Inst]) -> Res<()> {
             "ENC_VOP3" | "VOP3_INST_LITERAL" => {
                 cmp.field("SRC0").is_some_and(uniform) && cmp.field("SRC1").is_some_and(uniform)
             }
+            "VOPC_VOP_SDWA_SDST_ENC" => {
+                let operand = |mode: &str, field: &str| match (cmp.field(mode), cmp.field(field)) {
+                    (Some(1), Some(r)) => r < super::VCC_LO || matches!(r, 128..=208 | 240..=248),
+                    (Some(0), Some(r)) => splat(r),
+                    _ => false,
+                };
+                cmp.field("SRC0_SEL") == Some(6)
+                    && cmp.field("SRC1_SEL") == Some(6)
+                    && [
+                        "SRC0_SEXT",
+                        "SRC1_SEXT",
+                        "SRC0_ABS",
+                        "SRC1_ABS",
+                        "SRC0_NEG",
+                        "SRC1_NEG",
+                    ]
+                    .iter()
+                    .all(|f| cmp.field(f) == Some(0))
+                    && cmp.field("CLAMP").unwrap_or(0) == 0
+                    && cmp.raw[1] & 0x4040_0000 == 0
+                    && operand("S0", "VSRC0")
+                    && operand("S1", "VSRC1")
+            }
             _ => false,
         }
     {
