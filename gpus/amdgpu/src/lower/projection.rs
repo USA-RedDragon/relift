@@ -487,10 +487,18 @@ fn prove_impl(
                 && discard.is_some_and(|(_, _, snapshot)| snapshot) =>
             {
                 let (d, n) = super::tx::Tx::pixel_snapshot_span(i).ok()?;
-                (d + n <= VCC_LO).then_some(())?;
-                for r in d..d + n {
-                    state.uniform |= 1 << r;
-                    state.write(r, false, SCALAR)?;
+                if d == VCC_LO && matches!(i.name(), "S_LOAD_DWORDX2" | "S_BUFFER_LOAD_DWORD") {
+                    state.uniform &= !(3 << VCC_LO);
+                    state.masks &= !(3 << VCC_LO);
+                    if n == 1 {
+                        state.uniform |= 1 << VCC_LO;
+                    }
+                } else {
+                    (d + n <= VCC_LO).then_some(())?;
+                    for r in d..d + n {
+                        state.uniform |= 1 << r;
+                        state.write(r, false, SCALAR)?;
+                    }
                 }
             }
             _ => state.step(i)?,

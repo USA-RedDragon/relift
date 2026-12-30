@@ -48,6 +48,11 @@ static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_in
     const uint32_t table = code + 512;
     if (pixel) {
         CHECK(rl_orbis_write(table, image, sizeof image));
+#ifdef RELIFT_LOD_ROOT_FIXTURE
+        CHECK(rl_orbis_write(table + 48, (uint32_t[]){ table + 96, 0 }, 8));
+        CHECK(rl_orbis_write(table + 64, (uint32_t[]){ table + 104, 0, 8, 0 }, 16));
+        CHECK(rl_orbis_write(table + 96, (uint32_t[]){ 0, 4, 0x3f800000u, 0 }, 16));
+#endif
         CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ table, 0, 0 }, 3));
     } else {
         CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, image, 12));
@@ -71,13 +76,28 @@ static void discard_lod_pixels(const rl_orbis_graphics *pixel, const rl_orbis_in
     CHECK(!memcmp(pixels, untouched, sizeof untouched));
     p->error[0] = 0;
     CHECK_EQ(rl_orbis_map_fixed(source, RL_ORBIS_PAGE, rw), 0);
+#ifdef RELIFT_LOD_ROOT_FIXTURE
+    if (pixel) {
+        CHECK(rl_orbis_write(table + 96, (uint32_t[]){ 8 }, 4));
+        CHECK(!rl_orbis_draw_catalog(&catalog, p, &packet, &draw));
+        CHECK(strstr(p->error, "PS scalar buffer bounds or stride"));
+        CHECK(rl_orbis_read(target, pixels, sizeof pixels));
+        CHECK(!memcmp(pixels, untouched, sizeof untouched));
+        p->error[0] = 0;
+        CHECK(rl_orbis_write(table + 96, (uint32_t[]){ 0 }, 4));
+    }
+#endif
     for (unsigned pass = 0; pass < (pixel ? 3u : 2u); pass++) {
         unsigned max_lod = pass ? 192u : 64u;
         bool bypass = pass == 2;
         if (pixel) {
             CHECK(rl_orbis_write(table + 36, (uint32_t[]){ max_lod << 12 }, 4));
+#ifdef RELIFT_LOD_ROOT_FIXTURE
+            CHECK(rl_orbis_write(table + 48, (uint32_t[]){ table + (bypass != scalar_first ? 96 : 100) }, 4));
+#else
             uint32_t scalar = bypass != scalar_first ? 0x3f800000u : 0;
             CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0E, &scalar, 1));
+#endif
         } else {
             CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C15, (uint32_t[]){ max_lod << 12 }, 1));
         }
@@ -126,6 +146,14 @@ TEST(pm4_gfx10_discard_sdwa_vcc)
 {
 #include "sdwa.inc"
     discard_lod_pixels(graphics, indirect, true, false);
+}
+#endif
+
+#ifdef RELIFT_LOD_ROOT_FIXTURE
+TEST(pm4_gfx10_discard_waited_root)
+{
+#include "root.inc"
+    discard_lod_pixels(graphics, indirect, true, true);
 }
 #endif
 

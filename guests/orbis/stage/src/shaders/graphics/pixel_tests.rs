@@ -1909,6 +1909,87 @@ fn discard_snapshot_scheduled_uniform_vcc() {
 }
 
 #[test]
+fn discard_snapshot_waited_vcc_root() {
+    let words = [
+        0xf4041a80, 0xfa000030, 0xbf8cc07f, 0xf4000135, 0xfa000000, 0xf4080200, 0xfa000040,
+        0xbf8cc07f, 0xf4201a84, 0x08000000, 0xbe86047e, 0xbefe0a7e, 0xbf8cc07f, 0x8f04806a,
+        0x100400ff, 0x3e000000, 0x7e060280, 0x7e1002f0, 0x7e1202f0, 0x7c09e0f9, 0x86860004,
+        0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf860006, 0xbf8cc07f, 0xf1800108,
+        0x00c40802, 0xbf8c3f70, 0x081010f9, 0x068626f0, 0xd5410008, 0x03c1e508, 0xbf8cc07f,
+        0xbefe0406, 0x7e0802f2, 0x7c2200ff, 0x41840000, 0xbf880003, 0xf800180f, 0x04030308,
+        0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let lower = |w: &[u32]| catalog_inputs(w, 9, [0x100, 0x100, 3, 0xc0000, 0, 0]);
+    let rows = lower(&words).expect("waited VCC address pair");
+    let reused = |w: &[u32]| catalog_inputs(w, 9, [0x100, 0x100, 8, 0xc0000, 0, 0]);
+    reused(&words).expect("saved coverage replaces an entry pair");
+    let mut bad_root = words;
+    bad_root[21] = 0xf40c0403;
+    let why = reused(&bad_root).err().unwrap();
+    assert!(why.contains("unavailable scalar"), "{why}");
+    let mut alias = words.to_vec();
+    alias.splice(13..13, [0xf40001c0, 0xfa000000, 0xbf8cc07f]);
+    let why = reused(&alias).err().unwrap();
+    assert!(why.contains("snapshot scalar destination"), "{why}");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].samples, [[8, 16]]);
+    let mut source = String::new();
+    rows.emit(&mut source).unwrap();
+    rows.emit_indirect(&mut source).unwrap();
+    assert!(source.contains("{ 33, 1, 0, 0, 0, 0, 0, 0, false }"));
+    assert!(source.contains("{ 36, 1, 0, 35, 0, 0, 0, 0, true }"));
+    if let Some(path) = std::env::var_os("RELIFT_LOD_ROOT_DIR") {
+        let source = source
+            .replace(", false },", ", false, 0, 0, 0 },")
+            .replace(", true },", ", true, 0, 0, 0 },");
+        relift_cache::write_if_changed(
+            &std::path::Path::new(&path).join("root.inc"),
+            source.as_bytes(),
+        )
+        .unwrap();
+    }
+    for bad in [0xbf8cc17f, 0xbf800000] {
+        let mut changed = words;
+        changed[2] = bad;
+        let why = lower(&changed).err().unwrap();
+        assert!(why.contains("unavailable scalar"), "{why}");
+    }
+    for bad in [0x7e08026a, 0x7e08026b, 0xbf800000] {
+        let mut changed = words.to_vec();
+        changed.insert(2, bad);
+        let why = lower(&changed).err().unwrap();
+        assert!(why.contains("snapshot scalar destination"), "{why}");
+    }
+    for bad in [0x7e08026a, 0x7c0800f0, 0xbeea047e] {
+        let mut changed = words.to_vec();
+        changed.insert(12, bad);
+        let why = lower(&changed).err().unwrap();
+        assert!(
+            why.contains("scalar wait") || why.contains("pending overwrite"),
+            "{why}"
+        );
+    }
+    let mut reload = words.to_vec();
+    reload.splice(13..13, [words[8], words[9], words[12]]);
+    lower(&reload).expect("waited VCC reload");
+    reload[12] = 0xbf8cc17f;
+    let why = lower(&reload).err().unwrap();
+    assert!(why.contains("pending overwrite"), "{why}");
+    let mut mask = words.to_vec();
+    mask.insert(17, 0x02080702);
+    mask.insert(8, 0x7c0800f0);
+    let why = lower(&mask).err().unwrap();
+    assert!(
+        why.contains("conditional scalar or coverage dependencies"),
+        "{why}"
+    );
+    let mut stale = words.to_vec();
+    stale.insert(3, 0x7c0800f0);
+    let why = lower(&stale).err().unwrap();
+    assert!(why.contains("unavailable scalar"), "{why}");
+}
+
+#[test]
 fn discard_lod_snapshot_uses_waited_image_and_sampler() {
     let mut words = [
         0xf40c0400, 0xfa000000, 0xf4080600, 0xfa000020, 0xbf8cc07f, 0xbe8c047e, 0xbefe0a7e,
@@ -2510,6 +2591,20 @@ fn position_kill_projects_waited_mask_to_both_targets() {
         let mut text = String::new();
         rows.emit(&mut text).unwrap();
         assert!(text.contains(".shader_mask = 31u"));
+    }
+}
+
+#[test]
+fn position_kill_keeps_vcc_data_out_of_the_mask_prefix() {
+    let fields = [0x302, 0x302, 2, 0x2c0000, 1 << 24, 0];
+    catalog_inputs(POSITION_KILL, 0x14, fields).unwrap();
+    for prefix in [
+        [0xf4041a80, 0xfa000030, 0xbf8cc07f],
+        [0xf4201a86, 0x08000000, 0xbf8cc07f],
+    ] {
+        let mut words = POSITION_KILL.to_vec();
+        words.splice(3..3, prefix);
+        assert!(catalog_inputs(&words, 0x14, fields).is_err(), "{prefix:x?}");
     }
 }
 

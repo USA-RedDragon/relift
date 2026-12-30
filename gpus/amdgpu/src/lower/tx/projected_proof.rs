@@ -82,8 +82,9 @@ fn read(s: &State, u: Use) -> u8 {
 }
 
 pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
-    let overlaps =
-        |reg: usize, words: usize| (reg..(reg + words).min(VCC)).any(|r| pending & (1 << r) != 0);
+    let overlaps = |reg: usize, words: usize| {
+        (reg..(reg + words).min(VCC + 2)).any(|r| pending & (1 << r) != 0)
+    };
     let enc = i.encoding().name;
     if enc.contains("VINTRP") {
         return true;

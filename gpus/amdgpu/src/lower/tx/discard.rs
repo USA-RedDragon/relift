@@ -1044,7 +1044,14 @@ impl<'a> Plan<'a> {
                 } else {
                     MAX_SNAPSHOT_WORDS
                 };
-                if d + n > 106
+                let vcc_root = d == super::VCC_LO
+                    && i.name() == "S_LOAD_DWORDX2"
+                    && !branched
+                    && self.body.get(k + 1).is_some_and(|wait| {
+                        wait.name() == "S_WAITCNT" && wait.raw[0] & 0x3f00 == 0
+                    });
+                let vcc_word = d == super::VCC_LO && i.name() == "S_BUFFER_LOAD_DWORD";
+                if d + n > super::VCC_LO && !(vcc_root || vcc_word)
                     || clobbers_live(coverage, d, pair, n)
                     || snapshot_words + count > limit
                 {
@@ -1078,7 +1085,10 @@ impl<'a> Plan<'a> {
             let dest = i.field("SDST").unwrap_or(255);
             let live_source = source < 128 && coverage & (1 << source) != 0;
             let save_dest = position_mask == Some(k)
-                || (options.user_sgprs..=105).contains(&dest) && dest % pair == 0;
+                || dest < super::VCC_LO
+                    && dest.is_multiple_of(pair)
+                    && (dest >= options.user_sgprs
+                        || snapshot && i.name() == mov && source == EXEC_LO);
             if center {
                 if primitive == Some(k) || dest == 124 {
                     if primitive != Some(k) || i.raw[0] != 0xbefc0300 | options.user_sgprs {
