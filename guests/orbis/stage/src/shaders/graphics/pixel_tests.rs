@@ -2024,6 +2024,93 @@ fn guarded_quad_uses_only_proven_launch_sgprs() {
 }
 
 #[test]
+fn guarded_quad_multiple_fp16_targets_with_unused_launch_parameter() {
+    let mut words = packed_indices();
+    let tail = words.len() - 3;
+    let sources = words[tail + 1];
+    words[tail] &= !(1 << 11);
+    let second = ((sources & 255) << 8) | ((sources >> 8) & 255);
+    words.splice(tail + 2..tail + 2, [0xf800_0c1f, second]);
+    let rows = catalog_inputs(&words, 0x44, [2, 2, 6, 0xc0000, 0, 2]).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.colour, 0x44);
+    assert!(key.indirect.is_some());
+    let mut generated = String::new();
+    rows.emit(&mut generated).unwrap();
+    rows.emit_indirect(&mut generated).unwrap();
+    assert!(generated.contains(".shader_mask = 255u"));
+    if let Some(path) = std::env::var_os("RELIFT_GUARDED_QUAD_FORMAT_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), generated.as_bytes()).unwrap();
+    }
+}
+
+#[test]
+fn guarded_quad_checks_each_target_and_declared_interpolants() {
+    let mut words = packed_indices();
+    let tail = words.len() - 3;
+    words[tail] &= !(1 << 11);
+    words.splice(tail + 2..tail + 2, [0xf800_0c13, 0xff07]);
+    let run = |code: &[u32], format, control| {
+        catalog_inputs(code, format, [2, 2, 6, 0xc0000, 0, control])
+    };
+    let rows = run(&words, 0x44, 31).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements & (31 << 19 | 512), 31 << 19 | 512);
+    assert_eq!(rows.shader_masks[&key.code], 0x3f);
+    for control in [0, 32, 0x42, 0x8002] {
+        assert!(run(&words, 0x44, control).is_err());
+    }
+    for format in [0, 4, 0x14, 0x404, 0x444] {
+        assert!(run(&words, format, 2).is_err());
+    }
+    for (word, flip) in [
+        (0, 1 << 12),
+        (0, 1 << 11),
+        (2, 1 << 12),
+        (2, 1 << 11),
+        (2, 1 << 10),
+        (2, 1 << 4),
+        (2, 1),
+        (3, 128),
+    ] {
+        let mut bad = words.clone();
+        bad[tail + word] ^= flip;
+        assert!(run(&bad, 0x44, 2).is_err());
+    }
+    words[5] |= 1 << 10;
+    assert!(run(&words, 0x44, 2).is_err());
+}
+
+#[test]
+fn guarded_quad_extra_slots_do_not_change_live_attributes() {
+    let mut words = packed_indices();
+    let tail = words.len() - 3;
+    let single = catalog(&words, 4, 2, 2, 6).unwrap();
+    let extra = catalog_inputs(&words, 4, [2, 2, 6, 0xc0000, 0, 4]).unwrap();
+    assert_eq!(
+        single.entries.values().next(),
+        extra.entries.values().next()
+    );
+    words[tail] &= !(1 << 11);
+    words.splice(
+        tail + 2..tail + 2,
+        [
+            0xf800_041f,
+            0x0507,
+            0xf800_042f,
+            0x0705,
+            0xf800_043f,
+            0x0707,
+            0xf800_0c4f,
+            0x0505,
+        ],
+    );
+    let rows = catalog_inputs(&words, 0x44444, [2, 2, 6, 0xc0000, 0, 4]).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.shader_masks[&key.code], 0xfffff);
+}
+
+#[test]
 fn guarded_quad_refuses_unproven_launch_sgprs() {
     let mut base = packed_indices();
     base[1] = 0xbefc030c;

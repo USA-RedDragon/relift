@@ -1159,6 +1159,8 @@ impl Catalog {
                 }
             } else {
                 let control = ctx[&0x1b6];
+                let targets = (u32::BITS - colour.leading_zeros()).div_ceil(4);
+                let fp16 = targets != 0 && colour == 0x4444_4444 >> (4 * (8 - targets));
                 let mut failures = Vec::new();
                 for (field, value, valid) in [
                     (
@@ -1166,7 +1168,7 @@ impl Catalog {
                         users,
                         relift_gpu_amdgpu::lower::guarded_pixel_user_sgprs(users),
                     ),
-                    ("SPI_SHADER_COL_FORMAT", colour, colour == 4),
+                    ("SPI_SHADER_COL_FORMAT", colour, fp16),
                     (
                         "SPI_SHADER_PGM_RSRC1_PS.FLOAT_MODE",
                         (mode >> 12) & 0xff,
@@ -1180,7 +1182,7 @@ impl Catalog {
                     (
                         "SPI_PS_IN_CONTROL.NUM_INTERP",
                         control & 0x3f,
-                        control & 0x3f == 1,
+                        (1..=31).contains(&(control & 0x3f)),
                     ),
                     (
                         "SPI_PS_IN_CONTROL.PS_W32_EN",
@@ -1202,8 +1204,24 @@ impl Catalog {
                     return Err(format!("guarded quad launch {}", failures.join(", ")));
                 }
             }
-            let requirements =
+            let mut requirements =
                 256 | 2 | 16 | 1024 | 4096 | 8192 | if discard { 16384 } else { 2048 };
+            if declared > 1 {
+                requirements |= declared << 19;
+            }
+            let mask = if colour != 4 {
+                requirements |= 512;
+                let end = program.len() - 1;
+                let start = program[..end]
+                    .iter()
+                    .position(|i| i.name() == "EXP")
+                    .unwrap_or(end);
+                Some(pixel::mrt_exports(&program[start..end], colour)?)
+            } else if !discard && program.iter().filter(|i| i.name() == "EXP").count() != 1 {
+                return Err("guarded quad packed export".into());
+            } else {
+                None
+            };
             let (mode, clamp) = pixel_key(sh[&10], requirements);
             let clamp = clamp.ok_or("guarded quad clamp key")?;
             let (record, spv) = if discard {
@@ -1211,6 +1229,9 @@ impl Catalog {
             } else {
                 indirect::quad(&program, users, clamp)?
             };
+            if let Some(mask) = mask {
+                self.shader_masks.insert(code.clone(), mask);
+            }
             let key = Variant {
                 stage: 1,
                 code,

@@ -157,9 +157,10 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
         ));
     }
     validate_target(Isa::Ps5, p, Stage::Pixel).map_err(|e| e.to_string())?;
-    if p.len() != 91 {
+    if !(91..=98).contains(&p.len()) {
         return Err("guarded quad schedule".into());
     }
+    let targets = p.len() - 90;
     let mut state = State {
         s: [Scalar::Unknown; 108],
         v: [Lane::Missing; 256],
@@ -408,12 +409,23 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
             {
                 state.exec = Exec::Restored
             }
-            (89, "EXP")
-                if w == 0xf8001c0f
-                    && state.exec == Exec::Restored
-                    && state.v[x] == Lane::Packed
-                    && state.v[y] == Lane::Packed => {}
-            (90, "S_ENDPGM") if clamp => (),
+            (89.., "EXP") if k + 1 < p.len() => {
+                let target = (k - 89) as u32;
+                let flags = 0xf8000400
+                    | (target << 4)
+                    | (u32::from(target == 0) << 12)
+                    | (u32::from(k + 2 == p.len()) << 11);
+                let mask = w & 15;
+                if w & !15 != flags
+                    || !(mask == 15 || targets > 1 && mask == 3)
+                    || state.exec != Exec::Restored
+                    || state.v[x] != Lane::Packed
+                    || mask == 15 && state.v[y] != Lane::Packed
+                {
+                    return Err("guarded quad packed export".into());
+                }
+            }
+            (90.., "S_ENDPGM") if k + 1 == p.len() && clamp => (),
             (7 | 29..=53 | 55..=57 | 60..=62 | 65..=67 | 69..=77 | 80 | 83 | 85, name)
                 if name.starts_with("V_") =>
             {
@@ -433,7 +445,7 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
             (68 | 79 | 82, _) => return Err("guarded quad scalar comparison source".into()),
             (88, _) => return Err("guarded quad EXEC restore".into()),
             (89, _) => return Err("guarded quad packed export".into()),
-            (90, _) => return Err("guarded quad clamp or end".into()),
+            (90.., _) => return Err("guarded quad clamp or end".into()),
             _ => {
                 return Err(format!(
                     "guarded quad {} schedule, dependency or controls",
@@ -447,7 +459,7 @@ pub fn lower_quad_texture(p: &[Inst], users: u32, dx10: bool) -> Result<QuadText
     let mut options = Options::graphics(Stage::Pixel, users, 2);
     options.float_mode = 0xc0;
     options.ieee = false;
-    options.color_format = 4;
+    options.color_format = 0x4444_4444 >> (4 * (8 - targets));
     options.combined_sampler = true;
     options.dx10_clamp = Some(dx10);
     let spv = tx::lower_join(&body, &options).map_err(|e| e.to_string())?;

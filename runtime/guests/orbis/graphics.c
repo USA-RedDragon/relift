@@ -306,6 +306,11 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
         uint32_t keyed_mode = mode | (clamp ? rl_orbis_pm4_reg(p, rsrc) & (1u << 21) : 0);
         unsigned mismatch = (v->user_sgprs != users) | ((v->rsrc1_mode != keyed_mode) << 1) | ((v->wave_size != wave) << 2) |
                             ((v->ps_input_addr != inputs) << 3) | ((v->color_format != color) << 4);
+        if (ps && (v->requirements & RL_ORBIS_PS_GUARDED_JOIN) && (v->requirements & RL_ORBIS_PS_QUAD_CONTROL)) {
+            unsigned declared = (v->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
+            if ((rl_orbis_pm4_reg(p, 0xA1B6) & 63) != (declared ? declared : 1u))
+                mismatch |= 32;
+        }
         if (mismatch) {
             different |= mismatch;
             continue;
@@ -363,6 +368,8 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             pair->vertex = found;
         return true;
     }
+    if (different & 32)
+        issue(pair, "SPI_PS_IN_CONTROL.NUM_INTERP");
     size_t used = strlen(pair->error);
     snprintf(pair->error + used, sizeof pair->error - used,
              "%s%s: %s; %sUSER_SGPR=%u %sRSRC1_MODE=%#x %swave %sSPI_PS_INPUT_ADDR=%#x "
@@ -849,6 +856,11 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             if (joined)
                 required |= RL_ORBIS_PS_GUARDED_JOIN | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER |
                             RL_ORBIS_PS_INDIRECT | RL_ORBIS_PS_DX10_CLAMP;
+            bool mrt = joined && !discard && (ps & RL_ORBIS_PS_MRT);
+            if (mrt)
+                required |= RL_ORBIS_PS_MRT;
+            if (joined && !discard && declared > 1)
+                required |= declared << 19;
             if ((joined ? ps : ps & ~RL_ORBIS_PS_DX10_CLAMP) != required || !param ||
                 gs != (RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0))
                 issue(pair, ps & RL_ORBIS_PS_GUARDED_JOIN ? "quad requirements; guarded perspective requirements" : "quad requirements");
@@ -864,7 +876,9 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
                 issue(pair, "quad wave");
             if ((v->rsrc1_mode & ~(1u << 21)) != 0xC0000)
                 issue(pair, "quad RSRC1_MODE");
-            if (v->color_format != (joined ? 4u : 9u))
+            unsigned colors = rl_orbis_color_count(v->color_format);
+            if (mrt ? colors < 2 || v->color_format != (0x44444444u >> (4 * (8 - colors))) :
+                      v->color_format != (joined ? 4u : 9u))
                 issue(pair, "quad SPI_SHADER_COL_FORMAT");
             ps = RL_ORBIS_PS_PERSP_PARAM0;
         }

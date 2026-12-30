@@ -3155,7 +3155,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     req &= ~RL_ORBIS_PS_INDIRECT;
     bool joined = (req & RL_ORBIS_PS_GUARDED_JOIN) != 0;
     if (joined)
-        req = RL_ORBIS_PS_PERSP_PARAM0;
+        req = RL_ORBIS_PS_PERSP_PARAM0 | (req & RL_ORBIS_PS_MRT);
     if (indirect && !joined && !inline_sampler && req != (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_TEXTURE | RL_ORBIS_PS_COMBINED_SAMPLER))
         rl_orbis_pm4_fail(p, k, "unsupported indirect descriptor requirements");
     bool position = req == RL_ORBIS_PS_POSITION_XY || req == (RL_ORBIS_PS_POSITION_XY | RL_ORBIS_PS_MRT) ||
@@ -3168,7 +3168,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         req &= ~RL_ORBIS_PS_MRT;
         if (!position && req != RL_ORBIS_PS_NO_LIVE_INPUTS && req != RL_ORBIS_PS_FLAT_PARAM0 &&
             !(discard_snapshot && (req & RL_ORBIS_PS_PERSP_PARAM0)) &&
-            req != (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW))
+            req != (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PARAM0_ZW) && !(joined && req == RL_ORBIS_PS_PERSP_PARAM0))
             rl_orbis_pm4_fail(p, k, "unsupported MRT input requirements");
     }
     bool param = (req & (RL_ORBIS_PS_FLAT_PARAM0 | RL_ORBIS_PS_PERSP_PARAM0)) != 0;
@@ -3198,7 +3198,7 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
     if (joined && quad)
         inputs = rl_orbis_pm4_reg(p, 0xA1B4);
     if (sampled && ((!indirect && pair->pixel->user_sgprs < 12) || pair->pixel->ps_input_addr != inputs ||
-                    (!(discard_snapshot && mrt) && pair->pixel->color_format != (discard_snapshot || discard_grad ? 9u : 4u))))
+                    (!((discard_snapshot || joined) && mrt) && pair->pixel->color_format != (discard_snapshot || discard_grad ? 9u : 4u))))
         rl_orbis_pm4_fail(p, k, "unsupported texture USER_SGPR, SPI_PS_INPUT_ADDR or SPI_SHADER_COL_FORMAT");
     if (pair->pixel && !sampled && !param && !position && !position_quad &&
         ((req & ~RL_ORBIS_PS_NO_LIVE_INPUTS) || (pair->pixel->ps_input_addr && req != RL_ORBIS_PS_NO_LIVE_INPUTS)))
