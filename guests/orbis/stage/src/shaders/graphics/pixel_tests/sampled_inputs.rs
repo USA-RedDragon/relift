@@ -173,10 +173,16 @@ fn sampled_inputs_packed_launch() {
         p[8] = 0xc8080000 | src;
         p[9] = 0x7e06030c;
         p[10] = 0xc8090001 | src;
-        if src == 2 {
-            p.swap(9, 10);
-        }
         let all = |p: &[u32]| catalog_inputs(p, 4, [0x477, 0x477, 2, 0xc0000, 0, 0x4001]);
+        if src == 2 {
+            let mut alias = p;
+            alias.swap(9, 10);
+            assert!(all(&alias).is_err_and(|e| e.contains("requires full center interpolation")));
+            p[8] = 0xc8380000 | src;
+            p[9] = 0x7e1e030c;
+            p[10] = 0xc8390001 | src;
+            p[12] = 0x0082040e;
+        }
         all(&p).expect("six packed barycentric pairs plus Z");
         assert!(
             launch(&p, 0x477)
@@ -184,7 +190,7 @@ fn sampled_inputs_packed_launch() {
                 .unwrap()
                 .contains("BC_OPTIMIZE_DISABLE")
         );
-        p[10] = 0xc8090001 | ((src + 2) % 12);
+        p[10] = (p[10] & !255) | 1 | ((src + 2) % 12);
         assert!(all(&p).is_err());
     }
     p[8] = 0xc8080000;
