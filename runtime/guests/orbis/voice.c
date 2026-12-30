@@ -56,7 +56,7 @@ static uint32_t voice_init(const rl_orbis_call *k, const char *name)
     if (arg.app != 4 && arg.app != 0x08000000 && arg.app != 0x10000000 && arg.app != 0x20000000)
         return VOICE_BAD_ARG;
     if (arg.callback) {
-        if (!rl_orbis_local_control("voice-offline"))
+        if (!rl_orbis_local_control("voice-offline") && !rl_orbis_local_control(name))
             rl_orbis_stop("orbis-voice", "%s: callbacks are not supported offline (RELIFT_ORBIS_ASSUME=voice-offline)", name);
         if (!voice.warned_callback) {
             rl_log(RL_LOG_WARN, "orbis-voice", "%s: assuming offline Init with callback delivery disabled", name);
@@ -71,7 +71,9 @@ static uint32_t voice_init(const rl_orbis_call *k, const char *name)
 static uint32_t voice_start(const rl_orbis_call *k)
 {
     struct { uint64_t arena; uint32_t size, reserved[5]; } arg;
-    if (!voice.initialized && !rl_orbis_local_control("voice-offline"))
+    const bool exact = rl_orbis_local_control("sceVoiceStart");
+    const bool local = exact || rl_orbis_local_control("voice-offline");
+    if (!voice.initialized && !local)
         return VOICE_NOT_INIT;
     if (!voice_read(k->a[0], &arg, sizeof arg) || !arg.arena)
         return VOICE_BAD_ARG;
@@ -80,9 +82,9 @@ static uint32_t voice_start(const rl_orbis_call *k)
     uint32_t expected = voice.application >= 0x10000000 ? 0x40000 : 0xc0000;
     if (voice.initialized ? arg.size != expected : arg.size != 0x40000 && arg.size != 0xc0000)
         return VOICE_BAD_ARENA;
-    if (!rl_orbis_guest_accessible(arg.arena, arg.size, RL_VM_R | RL_VM_W))
+    if (!rl_orbis_guest_accessible(arg.arena, arg.size, exact ? RL_VM_R : RL_VM_RW))
         return VOICE_BAD_ARG;
-    if (!rl_orbis_local_control("voice-offline"))
+    if (!local)
         rl_orbis_stop("orbis-voice", "sceVoiceStart: valid-arena startup is not verified (RELIFT_ORBIS_ASSUME=voice-offline)");
     if (!voice.initialized && !voice.warned_start) {
         rl_log(RL_LOG_WARN, "orbis-voice", "sceVoiceStart: assuming offline startup without observed Init");
@@ -263,9 +265,9 @@ static uint32_t voice_dispatch(voice_op op, const rl_orbis_call *k)
         return VOICE_BAD_ARG;
     if ((op == READ) == (port->type < 3))
         rl_orbis_stop("orbis-voice", "%s: wrong port direction", op == READ ? "sceVoiceReadFromOPort" : "sceVoiceWriteToIPort");
-    if (!rl_orbis_local_control("voice-offline"))
-        rl_orbis_stop("orbis-voice", "%s: audio transfer is not implemented (RELIFT_ORBIS_ASSUME=voice-offline)",
-                      op == READ ? "sceVoiceReadFromOPort" : "sceVoiceWriteToIPort");
+    const char *name = op == READ ? "sceVoiceReadFromOPort" : "sceVoiceWriteToIPort";
+    if (!rl_orbis_local_control("voice-offline") && !rl_orbis_local_control(name))
+        rl_orbis_stop("orbis-voice", "%s: audio transfer is not implemented (RELIFT_ORBIS_ASSUME=voice-offline)", name);
     const uint32_t zero = 0;
     return voice_write(k->a[2], &zero, sizeof zero) ? 0 : VOICE_BAD_ARG;
 }

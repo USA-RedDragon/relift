@@ -65,9 +65,9 @@ static bool memory_record_store(rl_save_mount *mount, const char *file, const vo
     return !fclose(f) && ok;
 }
 
-static bool memory_assumed(void)
+static bool memory_assumed(const char *name)
 {
-    if (!rl_orbis_local_control("save-memory"))
+    if (!rl_orbis_local_control(name) && !rl_orbis_local_control("save-memory"))
         return false;
     if (!atomic_exchange(&memory_warned, true))
         rl_log(RL_LOG_WARN, "orbis-assume", "save-memory: using PS5 compatibility-project layouts and results, not console measurements");

@@ -74,7 +74,10 @@ uint64_t h_sceNpGetAccountCountryA(rl_orbis_call *k)
         return UINT32_C(0x80550003);
     if (!rl_orbis_local_control(api))
         rl_orbis_stop_import_args(k->a, "orbis-np", api, "country lookup ABI is not modeled");
-    if (k->a[0] != RL_ORBIS_LOCAL_USER_ID)
+    const uint32_t user = (uint32_t)k->a[0];
+    if (!user && !k->a[1])
+        return UINT32_C(0x80550003);
+    if (user != RL_ORBIS_LOCAL_USER_ID)
         rl_orbis_stop_import_args(k->a, "orbis-np", api, "unknown local user");
     if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], 1, RL_VM_W))
         rl_orbis_stop_import_args(k->a, "orbis-np", api, "country output is not writable");

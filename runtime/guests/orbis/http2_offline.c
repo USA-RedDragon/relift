@@ -14,6 +14,8 @@ enum {
     HTTP2_LAST_CONTEXT = 0x3fffffff,
     OFFLINE_POOL_BYTES = 0x40000,
     HTTP2_SLOTS = 8,
+    LOCAL_POOL_LIMIT = 8 * 1024 * 1024,
+    LOCAL_REQUEST_LIMIT = 32,
 };
 
 typedef struct local_context {
@@ -94,15 +96,23 @@ uint64_t h_sceHttpUriEscape(rl_orbis_call *k)
     return 0;
 }
 
+static size_t local_web_size(rl_orbis_call *k, const char *api, uint64_t size)
+{
+    if (size == OFFLINE_POOL_BYTES)
+        return OFFLINE_POOL_BYTES;
+    if (!size || size > LOCAL_POOL_LIMIT || !rl_orbis_local_control(api))
+        web_stop(k, api, "pool size is outside the measured offline profile");
+    return (size_t)size;
+}
+
 uint64_t h_sceSslInit(rl_orbis_call *k)
 {
     const char *api = "sceSslInit";
-    if (k->a[0] != OFFLINE_POOL_BYTES)
-        web_stop(k, api, "pool size is outside the measured offline profile");
+    const size_t size = local_web_size(k, api, k->a[0]);
     pthread_mutex_lock(&g_offline_lock);
     bool repeated = g_ssl_pool != NULL;
     if (!repeated)
-        g_ssl_pool = malloc(OFFLINE_POOL_BYTES);
+        g_ssl_pool = malloc(size);
     bool initialized = g_ssl_pool != NULL;
     pthread_mutex_unlock(&g_offline_lock);
     if (repeated)
@@ -134,16 +144,18 @@ uint64_t h_sceSslTerm(rl_orbis_call *k)
 uint64_t h_sceHttp2Init(rl_orbis_call *k)
 {
     const char *api = "sceHttp2Init";
+    const uint32_t requests = (uint32_t)k->a[3];
     if (((uint32_t)k->a[0] && !rl_orbis_net_pool_live((uint32_t)k->a[0])) || (uint32_t)k->a[1] != SSL_CONTEXT_ID ||
-        k->a[2] != OFFLINE_POOL_BYTES || (uint32_t)k->a[3] != 1)
+        !requests || requests > LOCAL_REQUEST_LIMIT || (requests != 1 && !rl_orbis_local_control(api)))
         web_stop(k, api, "inputs are outside the measured offline profile");
+    const size_t size = local_web_size(k, api, k->a[2]);
     uint32_t id = 0;
     pthread_mutex_lock(&g_offline_lock);
     if (g_ssl_pool && g_http2_next <= HTTP2_LAST_CONTEXT) {
         for (unsigned i = 0; i < HTTP2_SLOTS; i++) {
             if (g_http2[i].pool)
                 continue;
-            void *pool = malloc(OFFLINE_POOL_BYTES);
+            void *pool = malloc(size);
             if (pool) {
                 id = g_http2_next++;
                 g_http2[i] = (local_context){ .id = id, .pool = pool };

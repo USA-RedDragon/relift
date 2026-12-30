@@ -1031,6 +1031,35 @@ uint64_t h_sceVideoOutSetGlobalBlendSpace(rl_orbis_call *k)
     return 0;
 }
 
+static bool local_unbound_service(const char *name, uint64_t *result)
+{
+    static const struct {
+        const char *name;
+        uint32_t error;
+    } calls[] = {
+        { "sceFontCharacterGetBidiLevel", UINT32_C(0x8002002d) },
+        { "sceSigninDialogOpen", UINT32_C(0x80550006) },
+        { "sceNpCommerceDialogInitialize", UINT32_C(0x80550006) },
+        { "sceNpCommerceDialogOpen", UINT32_C(0x80550006) },
+        { "sceNpCommerceShowPsStoreIcon", UINT32_C(0x80550006) },
+        { "sceNpEntitlementAccessGetAddcontEntitlementInfo", UINT32_C(0x80550006) },
+        { "sceSaveDataDialogInitialize", UINT32_C(0x8002002d) },
+        { "sceSaveDataDialogOpen", UINT32_C(0x8002002d) },
+        { "sceMsgDialogInitialize", UINT32_C(0x8002002d) },
+        { "sceMsgDialogOpen", UINT32_C(0x8002002d) },
+        { "sceImeDialogGetPanelSizeExtended", UINT32_C(0x8002002d) },
+    };
+    if (!rl_orbis_local_control(name))
+        return false;
+    for (size_t i = 0; i < sizeof calls / sizeof calls[0]; ++i) {
+        if (!strcmp(name, calls[i].name)) {
+            *result = calls[i].error;
+            return true;
+        }
+    }
+    return false;
+}
+
 static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 {
     size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
@@ -1043,6 +1072,11 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
         __atomic_store_n(&self->last_import, name ? name : "unknown", __ATOMIC_RELAXED);
     if (!b->hle) {
         if (name) {
+            uint64_t result;
+            if (local_unbound_service(name, &result)) {
+                c->r[RL_X64_RAX] = result;
+                return pop_return(c, mem);
+            }
             stop_module_query(name, k.a);
             stop_named_import(name, k.a);
         }

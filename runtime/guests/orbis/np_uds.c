@@ -32,7 +32,7 @@ uint64_t h_sceNpUniversalDataSystemInitialize(rl_orbis_call *k)
         rl_orbis_ld64(k->a[0]) != 16)
         uds_stop(name);
     uint64_t size = rl_orbis_ld64(k->a[0] + 8);
-    if (size != 0x40000)
+    if (size != 0x40000 && !rl_orbis_local_control(name))
         uds_stop(name);
     pthread_mutex_lock(&uds_lock);
     bool repeat = uds.initialized;
