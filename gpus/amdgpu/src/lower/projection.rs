@@ -258,7 +258,7 @@ pub fn pixel_curve_lane_local(p: &[Inst]) -> bool {
 }
 
 pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
-    prove_impl(p, wide, pixel, None)
+    prove_impl(p, wide, pixel, None, None)
 }
 
 pub(super) fn prove_discard(
@@ -267,8 +267,9 @@ pub(super) fn prove_discard(
     null: usize,
     users: u32,
     snapshot: bool,
+    conditional: Option<(usize, u128)>,
 ) -> Option<()> {
-    prove_impl(p, wide, true, Some((null, users, snapshot)))
+    prove_impl(p, wide, true, Some((null, users, snapshot)), conditional)
 }
 
 fn prove_impl(
@@ -276,6 +277,7 @@ fn prove_impl(
     wide: bool,
     pixel: bool,
     discard: Option<(usize, u32, bool)>,
+    conditional: Option<(usize, u128)>,
 ) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
@@ -326,7 +328,14 @@ fn prove_impl(
             "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
-                edge(starts.binary_search(&target).ok()?, state)?;
+                let mut bypass = state;
+                if let Some((branch, unavailable)) = conditional
+                    && branch == k
+                {
+                    bypass.uniform &= !unavailable;
+                    bypass.masks &= !(unavailable | if wide { unavailable >> 1 } else { 0 });
+                }
+                edge(starts.binary_search(&target).ok()?, bypass)?;
                 if i.name() == "S_BRANCH" {
                     continue;
                 }

@@ -397,13 +397,131 @@ fn exact_discard_snapshots_loaded_image() {
     assert!(spv[5..].contains(&0x0001_00fc));
 }
 
+const DISCARD_GUARDED_LOADS: [u32; 18] = [
+    0x7e0802f2, 0xbf068102, 0xbf840007, 0xf4000100, 0xfa000000, 0xf4000140, 0xfa000004, 0xbf8cc07f,
+    0x36080804, 0x36080805, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890,
+    0, 0xbf810000,
+];
+
+fn discard_guarded_catalog(words: &[u32]) -> Result<Catalog, String> {
+    catalog_inputs(words, 9, [0, 0, 3, 0xc0000, 0, 0])
+}
+
+#[test]
+fn exact_discard_snapshots_guarded_scalar_loads() {
+    let rows = discard_guarded_catalog(&DISCARD_GUARDED_LOADS).unwrap();
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(key.requirements, 4 | 16384 | 8192);
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 2);
+    assert!(plan.samples.is_empty());
+    let mut c = String::new();
+    plan.emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 3, 1, 1, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 3, 1, 1, false }"));
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
+fn discard_uniform_guard_empty_region_needs_no_cpu_compare() {
+    let mut words = DISCARD_GUARDED_LOADS.to_vec();
+    words[1] = 0xbf060202;
+    words[2] = 0xbf840001;
+    words.insert(3, 0x7e100280);
+    let rows = discard_guarded_catalog(&words).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 0, 0, 0, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 0, 0, 0, false }"));
+}
+
+#[test]
+fn discard_uniform_guard_empty_region_preserves_snapshot_inputs() {
+    let mut words = DISCARD_GUARDED_LOADS.to_vec();
+    words[2] = 0xbf840001;
+    words.insert(3, 0xbe800300);
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("scalar S_LOAD_DWORD root"), "{err}");
+
+    words[3] = 0xbe860306;
+    words.splice(1..1, [0xf4000180, 0xfa000008, 0xbf8cc07f]);
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("bypass overwrites a loaded scalar"), "{err}");
+}
+
+#[test]
+fn discard_uniform_guard_uses_prior_snapshot_word_and_literal_inequality() {
+    let mut words = DISCARD_GUARDED_LOADS.to_vec();
+    words.splice(
+        1..2,
+        [0xf4000180, 0xfa000008, 0xbf8cc07f, 0xbf07ff06, 0x345],
+    );
+    let rows = discard_guarded_catalog(&words).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 3);
+    let mut c = String::new();
+    plan.emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 8, 0, 0, 0, 0, 0, false }"));
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 33, 837, 0, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 33, 837, 0, false }"));
+}
+
+#[test]
+fn discard_uniform_guard_rejects_wrong_polarity() {
+    let mut words = DISCARD_GUARDED_LOADS;
+    words[2] = 0xbf850007;
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("SCC0"), "{err}");
+}
+
+#[test]
+fn discard_uniform_guard_rejects_clobbered_scc() {
+    let mut words = DISCARD_GUARDED_LOADS.to_vec();
+    words.insert(2, 0x87068002);
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("snapshot SCC"), "{err}");
+}
+
+#[test]
+fn discard_uniform_guard_rejects_use_of_skipped_scalar_at_join() {
+    let mut words = DISCARD_GUARDED_LOADS;
+    words[3] = 0xf4000080;
+    words[8] = 0x36080802;
+    words[9] = 0x360808f2;
+    words[2] = 0xbf840005;
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("conditional scalar"), "{err}");
+}
+
+#[test]
+fn discard_uniform_guard_requires_full_scalar_wait() {
+    let mut words = DISCARD_GUARDED_LOADS;
+    words[7] = 0xbf8cc17f;
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(
+        err.contains("scalar wait") || err.contains("pending join"),
+        "{err}"
+    );
+}
+
+#[test]
+fn discard_uniform_guard_rejects_nested_guard() {
+    let mut words = DISCARD_GUARDED_LOADS.to_vec();
+    words[2] = 0xbf840009;
+    words.splice(3..3, [0xbf068102, 0xbf840007]);
+    let err = discard_guarded_catalog(&words).err().unwrap();
+    assert!(err.contains("nested guard"), "{err}");
+}
+
 #[test]
 fn discard_snapshot_refuses_branch_dependent_read() {
     let mut words = DISCARD_SNAPSHOT.to_vec();
     words.splice(0..0, [0xbf060080, 0xbf840003]);
     assert_eq!(
         discard_snapshot_catalog(&words).err().as_deref(),
-        Some("pixel discard branch-dependent snapshot read")
+        Some("pixel snapshot unavailable scalar image")
     );
 }
 

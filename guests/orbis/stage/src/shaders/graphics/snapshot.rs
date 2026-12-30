@@ -1,5 +1,6 @@
 use super::Inst;
 use relift_gpu_amdgpu::cfg::Layout;
+use relift_gpu_amdgpu::lower::{DiscardSnapshotGuard, pixel_discard_snapshot_guard};
 use std::fmt::{self, Write};
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
@@ -113,10 +114,13 @@ impl State {
 }
 
 pub(super) fn prove(program: &[Inst], users: u32) -> Result<Plan, String> {
-    prove_impl(program, users, false)
+    prove_impl(program, users, false, None)
 }
 
-pub(super) fn prove_discard(program: &[Inst], users: u32) -> Result<Plan, String> {
+pub(super) fn prove_discard(program: &[Inst], users: u32, wide: bool) -> Result<Plan, String> {
+    if let Some(g) = pixel_discard_snapshot_guard(program, wide).map_err(|e| e.to_string())? {
+        return prove_impl(&program[..g.exit], users, true, Some(&g));
+    }
     let layout = Layout::new(program).ok_or("pixel snapshot layout")?;
     let end = (0..program.len())
         .find(|&k| layout.target(k).is_some())
@@ -127,10 +131,15 @@ pub(super) fn prove_discard(program: &[Inst], users: u32) -> Result<Plan, String
     {
         return Err("pixel discard branch-dependent snapshot read".into());
     }
-    prove_impl(&program[..end], users, true)
+    prove_impl(&program[..end], users, true, None)
 }
 
-fn prove_impl(program: &[Inst], users: u32, discard: bool) -> Result<Plan, String> {
+fn prove_impl(
+    program: &[Inst],
+    users: u32,
+    discard: bool,
+    region: Option<&DiscardSnapshotGuard>,
+) -> Result<Plan, String> {
     if users > 32 {
         return Err("pixel snapshot user count".into());
     }
@@ -144,12 +153,14 @@ fn prove_impl(program: &[Inst], users: u32, discard: bool) -> Result<Plan, Strin
     let mut condition = None;
     let mut bypass: Option<(usize, [Source; 108])> = None;
     let mut guard = Guard::default();
+    let transparent = region.is_some_and(|g| !g.has_scalar_loads);
+    let conditional_writes = region.map_or(0, |g| g.scalar_writes);
     for (k, i) in program.iter().enumerate() {
         if let Some((end, incoming)) = &bypass
             && *end == k
         {
-            for (v, old) in state.0.iter_mut().zip(*incoming) {
-                if *v != old {
+            for (r, (v, old)) in state.0.iter_mut().zip(*incoming).enumerate() {
+                if *v != old || conditional_writes & (1 << r) != 0 {
                     if v.pending || old.pending {
                         return Err("pixel snapshot pending join".into());
                     }
@@ -184,6 +195,7 @@ fn prove_impl(program: &[Inst], users: u32, discard: bool) -> Result<Plan, Strin
                     }
                 }
             }
+            _ if transparent && i.encoding().name.contains("SOPC") => (),
             "S_CMP_EQ_U32" | "S_CMP_LG_U32" => {
                 let (reg, code) = if a < 108 { (a, b) } else { (b, a) };
                 let source = state.span(reg, 1)?;
@@ -199,13 +211,24 @@ fn prove_impl(program: &[Inst], users: u32, discard: bool) -> Result<Plan, Strin
                     equal: name == "S_CMP_EQ_U32",
                 });
             }
-            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" if guard.source == 0 => {
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" if guard.source == 0 && bypass.is_none() => {
                 let target = layout
                     .target(k)
-                    .filter(|&end| end > k && end < program.len())
+                    .filter(|&end| end > k && (end < program.len() || discard))
                     .ok_or("pixel snapshot branch")?;
-                guard = condition.take().ok_or("pixel snapshot SCC")?;
-                guard.equal ^= name == "S_CBRANCH_SCC1";
+                if transparent {
+                    if state
+                        .0
+                        .iter()
+                        .enumerate()
+                        .any(|(r, v)| v.site != 0 && conditional_writes & (1 << r) != 0)
+                    {
+                        return Err("pixel snapshot bypass overwrites a loaded scalar".into());
+                    }
+                } else {
+                    guard = condition.take().ok_or("pixel snapshot SCC")?;
+                    guard.equal ^= name == "S_CBRANCH_SCC1";
+                }
                 bypass = Some((target, state.0));
             }
             "S_MOV_B32" if dst == 124 => (),
@@ -339,7 +362,11 @@ fn prove_impl(program: &[Inst], users: u32, discard: bool) -> Result<Plan, Strin
             _ => return Err(format!("pixel snapshot {name}")),
         }
     }
-    if bypass.is_some() || plan.loads.is_empty() || state.0.iter().any(|s| s.pending) {
+    if bypass.is_some_and(|(end, incoming)| {
+        !discard || end != program.len() || incoming.iter().any(|s| s.pending)
+    }) || plan.loads.is_empty()
+        || state.0.iter().any(|s| s.pending)
+    {
         return Err("pixel snapshot incomplete".into());
     }
     debug_assert_eq!(cursor, plan.word_count());

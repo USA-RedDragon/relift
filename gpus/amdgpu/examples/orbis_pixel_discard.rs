@@ -159,6 +159,25 @@ fn pixel_lz_operands(sample: &[u32], export: u32) -> Vec<u32> {
         .expect("lower authored level-zero sample operands")
 }
 
+const DISCARD_GUARDED: &[u32] = &[
+    0x7e0802f2, 0xbf068102, 0xbf840007, 0xf4000100, 0xfa000000, 0xf4000140, 0xfa000004, 0xbf8cc07f,
+    0x36080804, 0x36080805, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890,
+    0, 0xbf810000,
+];
+
+fn guarded_pixel() -> Vec<u32> {
+    let p = Isa::Ps5
+        .decode_all(DISCARD_GUARDED)
+        .expect("decode guarded pixel");
+    let mut o = Options::graphics(Stage::Pixel, 3, 0);
+    o.wave64 = true;
+    o.color_format = 9;
+    o.float_mode = 0xc0;
+    o.ieee = false;
+    o.dx10_clamp = Some(false);
+    relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot(&p, &o).expect("lower guarded pixel")
+}
+
 fn emit(name: &str, spv: &[u32]) {
     println!("static const uint32_t {name}[] = {{");
     for row in spv.chunks(8) {
@@ -190,6 +209,11 @@ fn main() {
             "DiscardLzOperands",
             &pixel_lz_operands(&[0xf09c0128, 0x00400802], 0x0b0a0908),
         );
+        return;
+    }
+    if arg.as_deref() == Some("guarded") {
+        emit("DiscardGuardedCode", DISCARD_GUARDED);
+        emit("DiscardGuarded", &guarded_pixel());
         return;
     }
     if arg.as_deref() == Some("load") {

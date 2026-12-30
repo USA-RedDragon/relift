@@ -243,6 +243,130 @@ TEST(pm4_gfx10_catalog_discard_snapshot)
     catalog_discard_load(true);
 }
 
+#include "pixel_discard_guarded_spv.inc"
+
+static unsigned discard_guard_reads[2], discard_guard_writes;
+
+static bool discard_guard_read(uint64_t addr, void *dst, size_t bytes)
+{
+    if (bytes == 4 && addr >= BASE + 3 * RL_ORBIS_PAGE && addr < BASE + 5 * RL_ORBIS_PAGE)
+        discard_guard_reads[(addr & 4) != 0]++;
+    return read_mem(addr, dst, bytes);
+}
+
+static bool discard_guard_write(uint64_t addr, const void *src, size_t bytes)
+{
+    discard_guard_writes++;
+    return rectangle_write(addr, src, bytes);
+}
+
+static void catalog_discard_guarded(unsigned first, unsigned count)
+{
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(BASE, 4 * RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint32_t vs[] = { 0xbf810000u };
+    const rl_orbis_pixel_load loads[] = {
+        { .root = 1, .words = 1, .guard = 3, .value = 1, .equal = 1 },
+        { .root = 1, .words = 1, .byte_offset = 4, .guard = 3, .value = 1, .equal = 1 },
+    };
+    const rl_orbis_graphics rows[] = {
+        { DiscardGuardedCode, DiscardGuarded, sizeof DiscardGuardedCode, sizeof DiscardGuarded, 1, 3, 0xc0000, 0, 9, 64,
+          .requirements = RL_ORBIS_PS_DISCARD | RL_ORBIS_PS_NO_LIVE_INPUTS | RL_ORBIS_PS_DX10_CLAMP,
+          .pixel_loads = loads, .pixel_load_count = 2, .dx10_clamp_key = 1 },
+        { vs, mip_diagonal_vert, sizeof vs, sizeof mip_diagonal_vert, 3, 1, 0, 0, 0, 32, .source = BASE + 256 },
+    };
+    const rl_orbis_program catalog = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = discard_guard_read;
+    p->write = discard_guard_write;
+    p->ordered_memory = true;
+    memcpy(g_mem, DiscardGuardedCode, sizeof DiscardGuardedCode);
+    memcpy(g_mem + 64, vs, sizeof vs);
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 6 }, 4));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE + 256) >> 8, 0, 0, 2, 0x3f800000 }, 5));
+    const unsigned state[] = { 0xA292, 0xA293, 0xA2F8, 0xA201, 0xA31D, 0xA200, 0xA2DC, 0xA019, 0xA212, 0xA191,
+                               0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C4, 0xA000, 0xA010, 0xC263 };
+    for (unsigned i = 0; i < sizeof state / sizeof *state; ++i) {
+        rl_orbis_pm4_space space = state[i] >= 0xC000 ? RL_PM4_UCONFIG : RL_PM4_CONTEXT;
+        CHECK(rl_orbis_pm4_set(p, space, state[i], (uint32_t[]){ 0 }, 1));
+    }
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA203, (uint32_t[]){ 0x40 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 9 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 1u << 23 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA08F, (uint32_t[]){ 15 }, 1));
+    const rl_orbis_pm4_packet packet = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    enum { target = 0x8000, source = 3 * RL_ORBIS_PAGE, unmapped = 4 * RL_ORBIS_PAGE };
+    rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 6, .instances = 1,
+        .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .y = 32, .width = 32, .height = -32,
+                    .max_depth = 1, .right = 32, .bottom = 32 },
+        .color[0] = { .image = { BASE + target, 32, 32, 128, 4, 0, 0, 32 }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    draw.color[0].rgb = (rl_orbis_equation){ VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ONE, VK_BLEND_OP_ADD };
+    draw.color[0].alpha = draw.color[0].rgb;
+    const uint32_t sentinel = 0xffff0000u;
+    const struct { uint32_t root, guard, a, b; bool keep; } cases[] = {
+        { source, 0, 0, 0, true },
+        { source, 1, 0x3f800000, 0x3f800000, true },
+        { source, 1, 0, 0x3f800000, false },
+        { source, 1, 0x3f800000, 0, false },
+        { unmapped, 0, 0, 0, true },
+        { unmapped, 1, 0, 0, false },
+    };
+    CHECK(first + count <= sizeof cases / sizeof *cases);
+    for (unsigned i = first; i < first + count; ++i) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0C, (uint32_t[]){ BASE + cases[i].root, 0, cases[i].guard }, 3));
+        discard_guard_reads[0] = discard_guard_reads[1] = discard_guard_writes = 0;
+        g_mem[source / 4] = cases[i].a;
+        g_mem[source / 4 + 1] = cases[i].b;
+        for (unsigned n = 0; n < 1024; n++)
+            g_mem[target / 4 + n] = sentinel;
+        bool refused = cases[i].root == unmapped && cases[i].guard;
+        bool submitted = rl_orbis_draw_catalog(&catalog, p, &packet, &draw);
+        if (refused) {
+            CHECK(!submitted);
+            CHECK(strstr(p->error, "PS scalar values outside VM"));
+            CHECK_EQ(discard_guard_writes, 0);
+        } else if (!submitted) {
+            fprintf(stderr, "guarded discard case %u: %s\n", i, p->error);
+            CHECK(false);
+        }
+        unsigned reads = cases[i].guard && !refused;
+        CHECK_EQ(discard_guard_reads[0], reads);
+        CHECK_EQ(discard_guard_reads[1], reads);
+        for (unsigned y = 0; y < 32; y++)
+            for (unsigned x = 0; x < 32; x++) {
+                bool white = cases[i].keep && x >= 8 && x < 24 && y >= 8 && y < 24;
+                CHECK_EQ(g_mem[target / 4 + y * 32 + x], white ? UINT32_MAX : sentinel);
+            }
+    }
+    fprintf(stderr, "guarded discard cases %u..%u passed on %s\n", first, first + count - 1, rl_vkdev()->name);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_gfx10_discard_guarded_bypass_pixels)
+{
+    catalog_discard_guarded(0, 1);
+}
+
+TEST(pm4_gfx10_discard_guarded_taken_pixels)
+{
+    catalog_discard_guarded(1, 3);
+}
+
+TEST(pm4_gfx10_discard_guarded_bypass_unmapped)
+{
+    catalog_discard_guarded(4, 1);
+}
+
+TEST(pm4_gfx10_discard_guarded_taken_unmapped)
+{
+    catalog_discard_guarded(5, 1);
+}
+
 TEST(pm4_gfx10_exact_discard)
 {
     CHECK(rl_orbis_draw_require());

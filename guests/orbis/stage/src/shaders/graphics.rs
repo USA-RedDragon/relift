@@ -922,7 +922,7 @@ impl Catalog {
             };
             let (mode, requirements, spv, plan) = if snapshot {
                 let requirements = 4 | 16384 | 8192;
-                let plan = snapshot::prove_discard(&program, users)?;
+                let plan = snapshot::prove_discard(&program, users, options.wave64)?;
                 let requirements = requirements
                     | if plan.samples.is_empty() {
                         0

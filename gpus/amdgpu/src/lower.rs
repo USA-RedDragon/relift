@@ -726,6 +726,8 @@ pub fn lower_pixel_discard(p: &[Inst], options: &Options) -> Result<Vec<u32>, Lo
     tx::lower_pixel_discard(p, options)
 }
 
+pub use tx::discard::{DiscardSnapshotGuard, pixel_discard_snapshot_guard};
+
 pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
     if options.stage != Stage::Pixel
         || options.known_answer

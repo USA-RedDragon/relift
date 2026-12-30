@@ -59,6 +59,92 @@ fn null_tail(p: &[Inst]) -> Option<usize> {
     }
 }
 
+pub struct DiscardSnapshotGuard {
+    pub branch: usize,
+    pub join: usize,
+    pub exit: usize,
+    pub has_scalar_loads: bool,
+    pub scalar_writes: u128,
+}
+
+pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<DiscardSnapshotGuard>> {
+    let Some(branch) = p.iter().position(|i| is_branch(i.name())) else {
+        return Ok(None);
+    };
+    let scalar = |i: &Inst| i.encoding().name == "ENC_SMEM";
+    let image = |i: &Inst| i.encoding().name.contains("MIMG");
+    if !p[branch + 1..].iter().any(|i| scalar(i) || image(i)) {
+        return Ok(None);
+    }
+    let layout = Layout::new(p)
+        .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot layout".into()))?;
+    if p[branch].name() != "S_CBRANCH_SCC0" {
+        return stop("snapshot guard needs SCC0 bypass");
+    }
+    let Some(join) = layout
+        .target(branch)
+        .filter(|&j| j > branch + 1 && j < p.len())
+    else {
+        return stop("snapshot guard needs forward join");
+    };
+    let body = &p[branch + 1..join];
+    if body.iter().any(|i| is_branch(i.name())) {
+        return stop("snapshot nested guard");
+    }
+    if body.iter().any(|i| i.name() == "S_ENDPGM") {
+        return stop("snapshot guard needs matching join");
+    }
+    if body.iter().any(image) {
+        return stop("snapshot conditional image slot");
+    }
+    let Some(exit) = (join..p.len()).find(|&k| is_branch(p[k].name())) else {
+        return stop("snapshot guard needs coverage exit");
+    };
+    if !matches!(p[exit].name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
+        || null_tail(p).is_none_or(|null| layout.target(exit) != Some(null))
+        || p[exit + 1..]
+            .iter()
+            .any(|i| scalar(i) || image(i) || is_branch(i.name()))
+    {
+        return stop("branch-dependent snapshot read outside one bypass");
+    }
+    let pair = if wide { 2 } else { 1 };
+    let mut scalar_writes = 0;
+    for i in body {
+        if i.name().starts_with("V_CMPX_") {
+            return unsupported(i, "pixel discard conditional coverage reduction");
+        }
+        let write = if scalar(i) {
+            Some(Tx::pixel_snapshot_span(i)?)
+        } else if let Some(d) = compare_destination(i) {
+            Some((d, pair))
+        } else {
+            i.field("SDST").map(|d| {
+                let n = if i.name().ends_with("64") {
+                    2
+                } else if i.encoding().name.contains("VOP3") {
+                    pair
+                } else {
+                    1
+                };
+                (d, n)
+            })
+        };
+        if let Some((d, n)) = write {
+            for r in d..(d + n).min(EXEC_LO) {
+                scalar_writes |= 1 << r;
+            }
+        }
+    }
+    Ok(Some(DiscardSnapshotGuard {
+        branch,
+        join,
+        exit,
+        has_scalar_loads: body.iter().any(scalar),
+        scalar_writes,
+    }))
+}
+
 pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
     null_tail(p).is_some()
         && (p.iter().any(|i| i.name().starts_with("V_CMPX_"))
@@ -214,6 +300,7 @@ struct Plan<'a> {
     exports: &'a [Inst],
     layout: Layout<'a>,
     null: usize,
+    guard: Option<DiscardSnapshotGuard>,
 }
 
 impl<'a> Plan<'a> {
@@ -278,6 +365,11 @@ impl<'a> Plan<'a> {
             exports,
             layout,
             null,
+            guard: if snapshot {
+                pixel_discard_snapshot_guard(p, options.wave64)?
+            } else {
+                None
+            },
         };
         plan.check(options, snapshot)?;
         super::super::projection::prove_discard(
@@ -286,11 +378,15 @@ impl<'a> Plan<'a> {
             null,
             options.user_sgprs,
             snapshot,
+            plan.guard.as_ref().map(|g| (g.branch, g.scalar_writes)),
         )
         .ok_or_else(|| {
-            LowerError::Unsupported(
-                "pixel discard: observable wave mask or nonuniform branch".into(),
-            )
+            let reason = if plan.guard.is_some() {
+                "pixel discard: conditional scalar or coverage dependencies"
+            } else {
+                "pixel discard: observable wave mask or nonuniform branch"
+            };
+            LowerError::Unsupported(reason.into())
         })?;
         Ok(plan)
     }
@@ -382,7 +478,10 @@ impl<'a> Plan<'a> {
                         return stop("pixel snapshot exceeds four images");
                     }
                 }
-                if branched && (encoding == "ENC_SMEM" || encoding.contains("MIMG")) {
+                if branched
+                    && self.guard.is_none()
+                    && (encoding == "ENC_SMEM" || encoding.contains("MIMG"))
+                {
                     return unsupported(i, "pixel discard branch-dependent snapshot read");
                 }
             }
