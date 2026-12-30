@@ -169,15 +169,44 @@ uint64_t h_sceAudioOut2GetSpeakerInfo(rl_orbis_call *k)
     return 0;
 }
 
+static _Noreturn void audio2_speaker_field(const char *field, const char *kind)
+{
+    rl_orbis_stop("orbis-audioout2", "sceAudioOut2SpeakerArrayCreate: field=%s class=%s", field, kind);
+}
+
+static const char *audio2_scalar_class(uint64_t value)
+{
+    return !value ? "zero" : value <= UINT16_MAX ? "small" : "large";
+}
+
 static uint64_t audio2_speaker_create(rl_orbis_call *k)
 {
     const char *api = "sceAudioOut2SpeakerArrayCreate";
     static atomic_bool warned;
     audio2_require(k, api, &warned);
     uint64_t p[8];
-    if (!audio2_load(k->a[1], p, sizeof p) || p[0] || p[1] != 2 || p[3] != 0xad40 ||
-        p[4] || p[5] || p[6] || p[7] || !audio2_access(p[2], p[3], RL_VM_RW))
-        audio2_refuse(k, api, "unsupported two-speaker descriptor");
+    if (!audio2_load(k->a[1], p, sizeof p))
+        audio2_speaker_field("descriptor", k->a[1] ? "unreadable" : "null");
+    uint32_t count = (uint32_t)p[1], padding = (uint32_t)(p[1] >> 40);
+    uint8_t spatial = (uint8_t)(p[1] >> 32);
+    if (count != 2)
+        audio2_speaker_field("count", audio2_scalar_class(count));
+    if (spatial)
+        audio2_speaker_field("spatial", audio2_scalar_class(spatial));
+    if (padding)
+        audio2_speaker_field("padding", audio2_scalar_class(padding));
+    if (p[3] != 0xad40)
+        audio2_speaker_field("size", audio2_scalar_class(p[3]));
+    if (!audio2_access(p[2], p[3], RL_VM_RW))
+        audio2_speaker_field("work", p[2] ? "not-writable" : "null");
+    if ((uint32_t)p[4])
+        audio2_speaker_field("correction", audio2_scalar_class((uint32_t)p[4]));
+    bool payload = (p[4] >> 32) || p[5] || p[6] || p[7];
+    if ((p[0] || payload) && !audio2_access(p[0], count * 3 * sizeof(float), RL_VM_R))
+        audio2_speaker_field("positions", p[0] ? "unreadable" : "null");
+    static atomic_bool payload_warned;
+    if (payload && !atomic_exchange(&payload_warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: nonzero type 0 correction payload ignored by local stereo model", api);
     pthread_mutex_lock(&audio2_lock);
     uint64_t handle = p[2];
     const uint64_t out = k->a[0];

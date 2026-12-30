@@ -106,7 +106,7 @@ Export | Status | Evidence or next measurement
 `sceAudioOut2UserDestroy` | partial | [Zero handle](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L17497-L17508) returns `0x80268010` after initialization. Local ownership requires opt-in; measure outstanding ports and reuse.
 `sceAudioOut2GetSpeakerArrayMemorySize` | partial | Six observed tuples; probe additional layouts.
 `sceAudioOut2GetSpeakerInfo` | partial, opt-in | [Flags 0 and 1](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261018-gt14-census.log#L54-L61) changed 80 bytes of a 256-byte `cc` fill. Only 16 bytes were logged (words 0,3,0,0). The remaining 64 bytes are still local stereo data. Measure all bytes, routes and exact write mask.
-`sceAudioOut2SpeakerArrayCreate` | partial | Zero-block refusals; opt-in stereo model needs guarded success and ownership proof.
+`sceAudioOut2SpeakerArrayCreate` | partial | Zero-block refusals; exact opt-in also admits a readable pair of positions with correction disabled. The stereo model needs guarded success and ownership proof.
 `sceAudioOut2SpeakerArrayDestroy` | partial, opt-in | Local handle only; probe invalid and attached arrays.
 `sceAudioOut2Set3DLatency` | partial, opt-in | Selector checks; no proof of latency units or effect.
 `sceAudioOut2PortCreate` | partial, opt-in | [36 mono object handles](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261018-gt14-census.log#L1803-L1926) from `0x80000000` with [selector 255 and 56-byte descriptors](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/base.c#L4385-L4424). The setup did not verify context creation. This is not a capacity, spatial rendering or timing measurement.
@@ -122,7 +122,7 @@ Export | Status | Evidence or next measurement
 
 Export | Status | Evidence or next measurement
 --- | --- | ---
-`sceAjmInitialize` | partial | Zero options, four-byte ID; [null destination with zero options](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L17804-L17816) returns `0x80930005` in the [all-zero census](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/census.c#L605-L621). Nonzero options and other failure writes remain open.
+`sceAjmInitialize` | partial | Zero options, four-byte ID; [null destination with zero options](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L17804-L17816) returns `0x80930005` in the [all-zero census](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/census.c#L605-L621). Option 4 alone under the exact opt-in reuses the zero-option allocator. Its meaning and failure writes remain open.
 `sceAjmFinalize` | partial, opt-in | Idle context; need live-job behavior and ID reuse.
 `sceAjmModuleRegister` | partial | First codec zero registration; Opus opt-in. Probe duplicate and unsupported codecs.
 `sceAjmModuleUnregister` | refused | Measure idle versus active module and missing registration.

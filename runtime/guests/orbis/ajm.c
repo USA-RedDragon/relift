@@ -128,12 +128,15 @@ uint64_t h_sceAjmInitialize(rl_orbis_call *k)
     if (!rl_orbis_is_ps5())
         return rl_orbis_ajm_ps4(k, "sceAjmInitialize");
     uint64_t options = k->a[0], out = k->a[1];
-    if (options)
+    if (options && (options != 4 || !rl_orbis_local_control("sceAjmInitialize")))
         ajm_init_stop(options, out, "options");
-    if (!out)
+    if (!out && !options)
         return UINT32_C(0x80930005);
-    if (!rl_orbis_guest_accessible(out, 4, RL_VM_W))
+    if (!out || !rl_orbis_guest_accessible(out, 4, RL_VM_W))
         ajm_init_stop(options, out, "output");
+    static atomic_bool warned;
+    if (options && !atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "sceAjmInitialize: option 4 meaning unknown; using the local zero-option context");
     pthread_mutex_lock(&lock);
     uint32_t id = contexts + 1;
     uint32_t value = RL_HOST_BE ? __builtin_bswap32(id) : id;

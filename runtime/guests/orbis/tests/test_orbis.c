@@ -14953,7 +14953,15 @@ static int ajm_options_case(int mode)
     if (mode == 5)
         return H3("sceAjmModuleRegister", 0, 1, 1);
     uint64_t opts = mode == 2 ? UINT64_C(0x8000000000000007) : mode == 3 ? 1 : UINT64_C(3) << 32;
-    if (mode >= 6) {
+    if (mode >= 12) {
+        static const uint64_t values[] = {4, 4, 4, 5, 6, 4 | (UINT64_C(1) << 32), 4, 4};
+        opts = values[mode - 12];
+        if ((mode == 13 && unsetenv("RELIFT_ORBIS_ASSUME")) ||
+            (mode == 14 && setenv("RELIFT_ORBIS_ASSUME", "sceAjmInitializeOther", 1)))
+            return 88;
+        if (mode == 18 || mode == 19)
+            return H2("sceAjmInitialize", opts, mode == 18 ? 0 : UINT64_MAX);
+    } else if (mode >= 6) {
         static const unsigned positions[] = { 32, 0, 31, 32, 63 };
         opts = UINT64_C(1) << positions[mode - 6];
     }
@@ -14966,6 +14974,24 @@ static int ajm_options_case(int mode)
     if (H2("sceAjmInitialize", opts, p) || rl_ld32(rl_orbis_mem(), p) == id)
         return 85;
     return 43;
+}
+
+TEST(orbis_ps5_ajm_option_four_requires_exact_permission_and_writable_output)
+{
+    for (int mode = 12; mode <= 19; ++mode) {
+        char out[4096];
+        int rc = in_child(ajm_options_child, &mode, out, sizeof out);
+        if (mode == 12 && rc != 43)
+            fputs(out, stderr);
+        CHECK_EQ(rc, mode == 12 ? 43 : 70);
+        CHECK(strstr(out, "sceAjmInitialize:"));
+        if (mode == 12) {
+            const char *warning = strstr(out, "option 4 meaning unknown");
+            CHECK(warning && !strstr(warning + 1, "option 4 meaning unknown"));
+        } else {
+            CHECK(strstr(out, mode >= 18 ? "reason=output" : "reason=options"));
+        }
+    }
 }
 
 TEST(orbis_ps5_ajm_null_output_does_not_allocate_a_context)
@@ -20200,6 +20226,63 @@ TEST(orbis_ps5_audio2_assumed_context_attributes_and_speaker_lifecycle)
 }
 
 #ifndef _WIN32
+static int audio2_positioned_array(void *opaque)
+{
+    unsigned mode = *(unsigned *)opaque;
+    uint64_t p;
+    if (!audio2_fixture(&p))
+        return 80;
+    uint64_t work = rl_orbis_kernel_alloc(0xad40);
+    const float positions[] = {-1, 0, 1, 1, 0, 1};
+    uint64_t desc[8] = {p + 128, 2, work, 0xad40};
+    memset(desc + 4, 0xa5, 32);
+    desc[4] &= UINT64_C(0xffffffff00000000);
+    switch (mode) {
+    case 3: desc[0] = UINT64_MAX; break;
+    case 4: desc[1] = 3; break;
+    case 5: desc[1] |= UINT64_C(1) << 32; break;
+    case 6: desc[1] |= UINT64_C(1) << 40; break;
+    case 7: desc[2] = UINT64_MAX; break;
+    case 8: desc[3]--; break;
+    case 9: desc[3] |= UINT64_C(1) << 32; break;
+    case 10: desc[4] |= 1; break;
+    case 11: desc[0] = 0; break;
+    }
+    if (!work || !rl_orbis_write(p, desc, sizeof desc) || !rl_orbis_write(p + 128, positions, sizeof positions) ||
+        (mode == 1 ? unsetenv("RELIFT_ORBIS_ASSUME") : setenv("RELIFT_ORBIS_ASSUME", mode == 2 ?
+            "sceAudioOut2SpeakerArrayCreateOther" : "sceAudioOut2SpeakerArrayCreate,sceAudioOut2SpeakerArrayDestroy", 1)))
+        return 81;
+    uint64_t out = mode == 12 ? work : p + 80;
+    for (unsigned i = 0; i < 2; ++i)
+        if (H2("sceAudioOut2SpeakerArrayCreate", out, mode == 13 ? UINT64_MAX : p) || rl_orbis_ld64(out) != work ||
+            rl_orbis_ld64(p + 72) || rl_orbis_ld64(p + 88) || H1("sceAudioOut2SpeakerArrayDestroy", work))
+            return 82;
+    return 43;
+}
+
+TEST(orbis_ps5_audio2_positioned_stereo_checks_active_fields)
+{
+    const char *expected[] = {
+        NULL, "unmeasured", "unmeasured", "positions class=unreadable", "count class=small",
+        "spatial class=small", "padding class=small", "work class=not-writable", "size class=small",
+        "size class=large", "correction class=small", "positions class=null", "overlaps", "descriptor class=unreadable",
+    };
+    for (unsigned i = 0; i < sizeof expected / sizeof expected[0]; ++i) {
+        char out[4096];
+        int rc = in_child(audio2_positioned_array, &i, out, sizeof out);
+        if ((!i && rc != 43) || (i && !strstr(out, expected[i])))
+            fputs(out, stderr);
+        CHECK_EQ(rc, i ? 70 : 43);
+        if (i) {
+            CHECK(strstr(out, "sceAudioOut2SpeakerArrayCreate"));
+            CHECK(strstr(out, expected[i]));
+        } else {
+            const char *warning = strstr(out, "nonzero type 0 correction payload");
+            CHECK(warning && !strstr(warning + 1, "nonzero type 0 correction payload"));
+        }
+    }
+}
+
 static int audio2_unmodeled_port(void *opaque)
 {
     uint32_t type = *(const uint32_t *)opaque;
