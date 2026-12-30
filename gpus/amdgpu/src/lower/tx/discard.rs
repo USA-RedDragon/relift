@@ -847,6 +847,13 @@ impl<'a> Plan<'a> {
                 return unsupported(i, "pixel discard export target");
             };
             let channels = i.field("EN").unwrap_or(0);
+            if !snapshot
+                && matches!(options.color_format, 4 | 9)
+                && target == 0
+                && (1..15).contains(&channels)
+            {
+                return unsupported(i, "partial single-target discard export");
+            }
             if channels == 0
                 || target == 8 && channels != 1
                 || targets & (1 << target) != 0

@@ -1294,6 +1294,23 @@ fn pixel_discard_loop_end() {
 }
 
 #[test]
+fn discard_requires_all_single_target_channels() {
+    let mut words = [
+        0x7e0802f2, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
+        0xbf810000,
+    ];
+    let launch = |p: &[u32]| catalog_inputs(p, 9, [0, 0, 0, 0xc0000, 0, 0]);
+    launch(&words).expect("full discard color");
+    for mask in 1..15 {
+        words[3] = 0xf8001800 | mask;
+        let Err(reason) = launch(&words) else {
+            panic!("accepted partial discard mask {mask}");
+        };
+        assert!(reason.contains("partial single-target discard export"));
+    }
+}
+
+#[test]
 fn exact_alpha_test_is_cataloged_as_discard() {
     let words = [
         0x7e0802f2, 0x7c2208f0, 0xbf880003, 0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0,
