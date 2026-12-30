@@ -79,6 +79,7 @@ enum { RESIDENT_LIMIT = 64 * 1024 * 1024 };
 
 typedef struct resident_color {
     rl_orbis_attachment surface, stencil;
+    uint64_t input_version;
     VkFormat format;
     VkImage image;
     VkDeviceMemory memory;
@@ -1701,7 +1702,17 @@ static bool transfer_surface(const rl_orbis_pm4 *p, const rl_orbis_attachment *a
                 .workers = p->draw_spare ? &p->draw_spare->workers : NULL, .locked = guarded,
                 .saved = saved ? *saved : NULL, .reuse = job && job->loaded
             };
+            if (job && kind == SH_TARGET) {
+                if (p->isolated_input_skips && p->profile == &rl_orbis_pm4_gfx10 && p->ordered_memory &&
+                    p->write == rl_orbis_agc_write && p->publish == rl_orbis_compute_publish &&
+                    !rl_shadow_on() && !rl_pair_on())
+                    io.version = &job->color.input_version;
+                else
+                    job->color.input_version = 0;
+            }
             bool ok = ready && rl_orbis_transfer_tiles(&io, a, &layout, before, after, tile);
+            if (io.skipped)
+                ++*p->isolated_input_skips;
             if (job && !after && !io.reuse)
                 job->loaded = false;
             if (guarded && ready)

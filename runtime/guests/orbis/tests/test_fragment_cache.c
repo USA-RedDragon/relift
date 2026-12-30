@@ -5,6 +5,7 @@
 #include "surface_gfx10.h"
 #include "vkdev.h"
 #include "unchanged.h"
+#include "tile_transfer.h"
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -393,6 +394,110 @@ TEST(orbis_fragcache_loss)
     CHECK_EQ(rl_vkdev_result(RLVK_ERROR_DEVICE_LOST), RLVK_ERROR_DEVICE_LOST);
     CHECK(!rl_orbis_fragment_current(&color, id));
     CHECK(!rl_orbis_fragment_arm(&color));
+}
+
+static void *foreign_pixel(void *arg)
+{
+    uint8_t bytes[] = { 71, 72, 73, 74 };
+    return rl_orbis_agc_write(*(uint64_t *)arg, bytes, sizeof bytes) ? NULL : arg;
+}
+
+enum input_interference { FOREIGN, VIA_ALIAS, REMAPPED, CHANNEL, CPU_ALIAS };
+
+static void check_input(enum input_interference kind)
+{
+    uint64_t out = setup(), spare = ALIAS + 2 * PAGE;
+    CHECK(out);
+    enum { TILE = 65536 };
+    static uint8_t saved[TILE], before[TILE], after[TILE], scratch[2 * TILE], guest[TILE];
+    rl_orbis_attachment image = { BASE, 128, 128, 512, 4, RL_ORBIS_64KB_R_X, 0, 128 };
+    rl_orbis_gfx10_layout layout;
+    CHECK(rl_orbis_gfx10_layout_init(&layout, image.mode, 4, 128, 0));
+    uint64_t at = BASE + 3 * PAGE;
+    unsigned pixel = 0;
+    for (; pixel < TILE / 4; pixel++) {
+        uint64_t off;
+        CHECK(rl_orbis_gfx10_address(&layout, pixel % 128, pixel / 128, &off));
+        if (off == at - BASE)
+            break;
+    }
+    CHECK(pixel < TILE / 4);
+    uint8_t value = 71;
+    if (kind == REMAPPED) {
+        CHECK_EQ(attach(out, spare, 1, 6, 0x30), 0);
+        CHECK(rl_orbis_agc_write(spare, &value, 1));
+        CHECK_EQ(rl_orbis_munmap(spare, PAGE), 0);
+    }
+    rl_orbis_versions_enable(true);
+    uint64_t version = 0;
+    rl_orbis_tile_io io = { .read = rl_orbis_agc_read, .publish = rl_orbis_draw_publish, .kind = SH_TARGET,
+                            .saved = saved, .version = &version };
+    CHECK(rl_orbis_transfer_tiles(&io, &image, &layout, before, NULL, scratch));
+    CHECK(version && !io.skipped);
+    memcpy(after, before, TILE);
+    after[3] = 51;
+    CHECK(rl_orbis_transfer_tiles(&io, &image, &layout, before, after, scratch));
+    memcpy(before, after, TILE);
+    io.reuse = true;
+    CHECK(rl_orbis_transfer_tiles(&io, &image, &layout, before, NULL, scratch));
+    CHECK(io.skipped && io.reuse);
+    if (kind == FOREIGN) {
+        pthread_t thread;
+        CHECK_EQ(pthread_create(&thread, NULL, foreign_pixel, &at), 0);
+        void *result;
+        CHECK_EQ(pthread_join(thread, &result), 0);
+        CHECK(!result);
+    } else if (kind == VIA_ALIAS) {
+        CHECK(rl_orbis_agc_write(ALIAS, &value, 1));
+    } else if (kind == REMAPPED) {
+        CHECK_EQ(rl_orbis_munmap(BASE + 2 * PAGE, 2 * PAGE), 0);
+        CHECK_EQ(attach(out, BASE + 2 * PAGE, 2, 5, 0x30), 0);
+    } else if (kind == CHANNEL) {
+        CHECK(rl_orbis_agc_write(at, &value, 1));
+        after[4 * pixel + 1] = 91;
+    } else {
+        CHECK_EQ(attach(out, spare, 1, 1, 3), 0);
+        *(volatile uint8_t *)(rl_orbis_vm()->base + spare) = value;
+    }
+    after[3] = 52;
+    CHECK(rl_orbis_transfer_tiles(&io, &image, &layout, before, after, scratch));
+    CHECK(rl_orbis_agc_read(BASE, guest, TILE));
+    CHECK_EQ(guest[3], 52);
+    CHECK_EQ(guest[at - BASE], value);
+    if (kind == CHANNEL)
+        CHECK_EQ(guest[at - BASE + 1], 91);
+    memcpy(before, after, TILE);
+    CHECK(rl_orbis_transfer_tiles(&io, &image, &layout, before, NULL, scratch));
+    CHECK_EQ(before[4 * pixel], value);
+    CHECK(!io.skipped && !io.reuse);
+    CHECK(!memcmp(saved, guest, TILE));
+    CHECK((version == 0) == (kind == CPU_ALIAS));
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_inputskip_foreign)
+{
+    check_input(FOREIGN);
+}
+
+TEST(orbis_inputskip_via_alias)
+{
+    check_input(VIA_ALIAS);
+}
+
+TEST(orbis_inputskip_remapped)
+{
+    check_input(REMAPPED);
+}
+
+TEST(orbis_inputskip_channel)
+{
+    check_input(CHANNEL);
+}
+
+TEST(orbis_inputskip_cpu_alias)
+{
+    check_input(CPU_ALIAS);
 }
 
 TEST(orbis_versions_publish)

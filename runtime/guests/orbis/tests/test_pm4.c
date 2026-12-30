@@ -11,6 +11,7 @@
 #include "pm4_shadow.h"
 #include "pm4_pair.h"
 #include "fragment_cache.h"
+#include "unchanged.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "draw.h"
@@ -2225,6 +2226,23 @@ TEST(orbis_shadow_pair)
     CHECK(rl_orbis_agc_read(base, expected, TILE));
     CHECK(memcmp(expected, zero, TILE));
     CHECK_EQ(rl_shadow_get().producers, 0);
+    unsigned skips = 0;
+    p->isolated_input_skips = &skips;
+    rl_orbis_versions_enable(true);
+    CHECK(rl_orbis_agc_write(base, zero, TILE));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(skips, 0);
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(skips, 1);
+    CHECK(rl_orbis_agc_read(base, actual, TILE));
+    CHECK(!memcmp(actual, expected, TILE));
+    CHECK(rl_orbis_agc_write(base, zero, TILE));
+    CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+    CHECK_EQ(skips, 1);
+    CHECK(rl_orbis_agc_read(base, actual, TILE));
+    CHECK(!memcmp(actual, expected, TILE));
+    p->isolated_input_skips = NULL;
+    rl_orbis_versions_enable(false);
     CHECK(rl_orbis_agc_write(base, zero, TILE));
     rl_shadow_enable(false);
     CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));

@@ -307,6 +307,9 @@ struct rl_orbis_pm4 {
     uint64_t *launch_writers;
     /** @brief Only completed draw resources, owned by this command stream. */
     bool published_color, trace_samples;
+    /** @brief Test-only counter and opt-in. Requires an isolated VM with no
+     * external borrowers, imports, instrumentation or untracked writers. */
+    unsigned *isolated_input_skips;
     unsigned sample_hits, sample_misses;
     struct rl_orbis_draw_spare *draw_spare;
     void (*free_spare)(struct rl_orbis_draw_spare *);

@@ -16,6 +16,10 @@ typedef struct rl_orbis_tile_workers {
 } rl_orbis_tile_workers;
 
 typedef struct rl_orbis_tile_io {
+    /** @brief Optional private witness paired with these exact saved tiles.
+     * Only for isolated, ordered AGC transfers. Discard on any failure. */
+    uint64_t *version;
+    bool skipped;
     bool (*read)(uint64_t, void *, size_t);
     const char *(*publish)(uint64_t, const uint8_t *, const uint8_t *, size_t, bool);
     rl_orbis_tile_workers *workers;

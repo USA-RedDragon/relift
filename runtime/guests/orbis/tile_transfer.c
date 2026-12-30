@@ -2,6 +2,8 @@
  * @brief Only independent rectangles of host storage cross the worker boundary.
  */
 #include "tile_transfer.h"
+#include "orbis_int.h"
+#include "unchanged.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -101,6 +103,21 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
         return false;
     uint64_t columns = ((uint64_t)a->width + layout->width - 1) / layout->width;
     uint64_t count = columns * (((uint64_t)a->height + layout->height - 1) / layout->height);
+    io->skipped = false;
+    if (io->version) {
+        if (!io->saved || !before || io->locked || io->kind != SH_TARGET || io->read != rl_orbis_agc_read ||
+            io->publish != rl_orbis_draw_publish || a->mode != RL_ORBIS_64KB_R_X || a->bytes_per_pixel != 4 ||
+            !count || count > SIZE_MAX / TILE_BYTES || columns * layout->width != layout->pitch) {
+            *io->version = 0;
+        } else if (!after) {
+            size_t bytes = (size_t)count * TILE_BYTES;
+            if (io->reuse && *io->version && rl_orbis_unchanged(a->address, bytes, *io->version)) {
+                io->skipped = true;
+                return true;
+            }
+            *io->version = rl_orbis_before_copy(a->address, bytes);
+        }
+    }
     rl_work_pool *pool = prepare_workers(io->workers, count);
     unsigned capacity = pool ? BATCH : 1;
     if (pool)
@@ -144,7 +161,11 @@ bool rl_orbis_transfer_tiles(rl_orbis_tile_io *io, const rl_orbis_attachment *a,
             }
             uint8_t *next = t->tile + TILE_BYTES;
             rl_shadow_access(io->kind, t->address, TILE_BYTES, true);
-            if (io->publish(t->address, t->saved ? t->saved : t->tile, next, TILE_BYTES, io->locked))
+            const uint8_t *old = t->saved ? t->saved : t->tile;
+            const char *reason = io->version && *io->version ?
+                rl_orbis_version_publish(io->version, t->address, old, next, TILE_BYTES) :
+                io->publish(t->address, old, next, TILE_BYTES, io->locked);
+            if (reason)
                 return false;
             if (t->saved)
                 memcpy(t->saved, next, TILE_BYTES);
