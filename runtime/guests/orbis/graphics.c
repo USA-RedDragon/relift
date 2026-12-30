@@ -586,6 +586,17 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
         bool snapshot = pair->pixel->pixel_load_count || pair->pixel->pixel_loads;
+        if (pair->pixel->pixel_store) {
+            const rl_orbis_graphics *v = pair->pixel;
+            if (snapshot || param || pair->vertex->raw_quads || pair->vertex->raw_pair || pair->vertex->tables ||
+                (stage == 3 && (pair->vertex->requirements & RL_ORBIS_VS_IMAGE)) ||
+                ps != RL_ORBIS_PS_POSITION_XY || v->ps_input_addr != 0x302 || v->wave_size != 64 ||
+                (v->color_format && v->color_format != 4) || v->rsrc1_mode != 0xC0000 ||
+                (rl_orbis_pm4_reg(p, 0xA1B6) & ~0x8000u) || rl_orbis_pm4_reg(p, 0xA08E) ||
+                rl_orbis_pm4_reg(p, 0xA08F) || rl_orbis_pm4_reg(p, 0xA203))
+                issue(pair, "pixel store requires unordered colorless coverage without depth");
+            single_sample_state(p, pair, false);
+        }
         if (snapshot)
             ps = snapshot_requirements(program, p, pair, param);
         if ((ps & RL_ORBIS_PS_MULTIPLIER) && !(ps & (RL_ORBIS_PS_QUAD_CONTROL | RL_ORBIS_PS_DISCARD))) {

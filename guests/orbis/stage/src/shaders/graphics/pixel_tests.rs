@@ -7,6 +7,45 @@ mod position_quad;
 mod shifted;
 
 #[test]
+fn pixstore_coverage() {
+    let words = [
+        0xf8001890, 0, 0xf40c0400, 0xfa000000, 0xbf8cc07f, 0x7e080f02, 0x7e0a0f03, 0x7e1002f2,
+        0x7e120280, 0x7e1402f2, 0x7e160280, 0x7da60881, 0xf0200f08, 0x00040804, 0xbf810000,
+    ];
+    let launch = |p: &[u32]| catalog_inputs(p, 0, [0x302, 0x302, 4, 0xc0000, 0, 0]);
+    let mut wqm = words.to_vec();
+    wqm.insert(11, 0xbefe046a);
+    wqm.splice(5..5, [0xbeea047e, 0xbefe0a7e]);
+    let c = launch(&wqm).expect("pixel store coverage");
+    assert!(launch(&words).is_ok());
+    wqm[13] = 0xbefe0468;
+    assert!(launch(&wqm).is_err());
+    let mut text = String::new();
+    c.emit(&mut text).unwrap();
+    c.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".pixel_store"));
+    println!("PIXSTORE_BEGIN\n{text}\nPIXSTORE_END");
+    for (index, replacement) in [
+        (4, 0xbf800000),
+        (5, 0x7e080f00),
+        (11, 0xbefe0a7e),
+        (12, 0xf0200708),
+        (13, 0x00040805),
+        (13, 0x00080804),
+    ] {
+        let mut bad = words;
+        bad[index] = replacement;
+        assert!(launch(&bad).is_err(), "changed word {index}");
+    }
+    let mut divergent = words;
+    divergent[11] = 0xbeea247e;
+    assert!(launch(&divergent).is_err_and(|reason| reason.contains("divergent EXEC")));
+    let mut unmasked = words.to_vec();
+    unmasked.remove(11);
+    assert!(launch(&unmasked).is_ok());
+}
+
+#[test]
 fn biased_position_sample_uses_the_combined_2d_view() {
     let words = [
         0xbe90_047e,

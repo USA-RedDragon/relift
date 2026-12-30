@@ -49,6 +49,7 @@ pub(super) struct Catalog {
     shader_masks: BTreeMap<Vec<u32>, u32>,
     flat_params: BTreeMap<Vec<u32>, u32>,
     depth_compare_samples: BTreeSet<Vec<u32>>,
+    pixel_stores: BTreeMap<Variant, (u32, u32)>,
 }
 
 fn discard_mrt_exports(program: &[Inst], color: u32) -> Result<u32, String> {
@@ -900,6 +901,49 @@ impl Catalog {
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
         if colour == 6 && wave != 64 {
             return Err("SNORM16 requires wave64".into());
+        }
+        if program.first().is_some_and(|i| i.raw[0] == 0xf8001890)
+            && program.iter().any(|i| i.name() == "IMAGE_STORE")
+        {
+            if program.iter().any(|i| i.name() == "S_AND_SAVEEXEC_B64") {
+                return Err(
+                    "pixel store divergent EXEC requires live-mask and image alias proof".into(),
+                );
+            }
+            if program.iter().any(|i| i.name() == "IMAGE_SAMPLE") {
+                return Err("pixel NULL DONE requires IMAGE_STORE linkage".into());
+            }
+            if inputs != 0x302
+                || ena != inputs
+                || !matches!(colour, 0 | 4)
+                || mode != 0xc0000
+                || users > 32
+                || wave != 64
+                || ctx[&0x1b6] & !0x8000 != 0
+                || ctx[&0x1b8] & !(1 << 24) != 0
+            {
+                return Err("pixel store launch".into());
+            }
+            let (spv, pair, offset) = relift_gpu_amdgpu::lower::lower_pixel_store(&program, users)
+                .map_err(|e| e.to_string())?;
+            let key = Variant {
+                stage: 1,
+                code,
+                users,
+                mode,
+                inputs,
+                colour,
+                wave,
+                requirements: 1,
+                raw_quads: 0,
+                raw: None,
+                indirect: None,
+                multiplier: None,
+                tables: None,
+            };
+            self.pixel_stores.insert(key.clone(), (pair, offset));
+            self.entries.entry(key).or_insert((pc, spv));
+            return Ok(());
         }
         let flat = program.iter().any(|i| i.name() == "V_INTERP_MOV_F32");
         let persp = program
@@ -1893,6 +1937,11 @@ impl Catalog {
             {
                 write!(multiplier, ", .flat_params = {mask}u")?;
             }
+            let mask = if let Some((pair, offset)) = self.pixel_stores.get(key) {
+                format!(", .pixel_store = true, .store_pair = {pair}, .store_offset = {offset}")
+            } else {
+                mask
+            };
             let channels = match key.stage {
                 1 if self.flat_params.contains_key(&key.code) => {
                     self.arithmetic_channels.get(&key.code)

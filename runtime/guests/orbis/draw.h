@@ -55,6 +55,7 @@ typedef struct rl_orbis_draw_programs {
     uint32_t texture_count;
     const uint32_t *fragment_shadow;
     uint32_t texture_version;
+    const rl_orbis_attachment *fragment_store;
 } rl_orbis_draw_programs;
 
 enum {

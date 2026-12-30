@@ -8766,6 +8766,10 @@ TEST(orbis_gfx10_submit_graphics_indexed_live)
     submit_graphics(GFX_INDEXED_LIVE);
 }
 
+#if defined(RL_ORBIS_TEST_PIXEL_STORE)
+#include "pixstore_coverage.inc"
+#endif
+
 static void submit_graphics_snapshot(bool with_discard)
 {
 #include "graphics_spv.inc"
