@@ -2641,7 +2641,9 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 - A prefix with `S_LOAD_DWORD` or `S_BUFFER_LOAD_DWORD` freezes the proven direct and buffer loads before the first SCC branch in issue order. Record version 9 compares two frozen or user values with `S_CMP_EQ_U32` (at least one frozen). Pending values and new snapshot loads inside the branch stop; the image and sampler descriptor loads retain their separate proof.
 - Version 10 compares a waited snapshot word with inline bits (integer or raw 32-bit float encoding), in either order, using the SCC branch polarity. A following `S_CSELECT_B64` can select whole-quad EXEC or zero, not a new guard source. Pending loads, saved EXEC overwrites and other mask inputs stop.
 - A VOP2 `V_MUL_F32` can read a waited frozen word with a whole-quad vector. Unwritten, unretired and path-only values still stop.
-- Before the guard, matched `V_INTERP_P1_F32` / `V_INTERP_P2_F32` pairs use perspective center. Beyond `ATTR0.xy`, only dense NGG parameters with identity routing and all read components exported link. The sample takes an XY or ZW pair. Sparse inputs, flat or default routing, wider rectangles and `V_INTERP_MOV_F32` outside `ATTR0.xy` still stop.
+- Before the guard, matched `V_INTERP_P1_F32` / `V_INTERP_P2_F32` pairs use perspective center. Beyond `ATTR0.xy`, only dense NGG parameters with identity routing and all read components exported link. The sample takes an XY or ZW pair. `V_INTERP_MOV_F32` reads P0 from the same linked parameters, not from a flat input. P10 and P20, sparse inputs, flat or default routing and wider rectangles still stop.
+
+- Guarded quads still require the entry primitive mask and packed half exports. The discard route checks a separate instruction schedule. SDWA `V_ADD_NC_U32` and `V_INTERP_P1LL_F16` still stop in guarded arithmetic.
 
 ### PS5 discard snapshots: nonzero quad sampler masks
 

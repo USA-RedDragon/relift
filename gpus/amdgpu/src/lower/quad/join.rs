@@ -400,8 +400,8 @@ fn lower(p: &[Inst], users: u32, dx10: bool, frozen: bool) -> Result<QuadTexture
             }
             "V_INTERP_MOV_F32" => {
                 let dest = (w >> 18 & 255) as usize;
-                if a != 2 || w >> 8 & 255 > 1 {
-                    return Err("guarded quad requires P0 of linked ATTR0.xy".into());
+                if a != 2 || w >> 8 & 255 >= 31 * 4 {
+                    return Err("guarded quad requires P0 of a linked parameter".into());
                 }
                 if matches!(state.v[dest], Lane::Size | Lane::Sample) {
                     return Err("guarded quad outstanding image result".into());

@@ -3451,9 +3451,47 @@ fn guarded_quad_reads_p0_from_the_linked_center_attribute() {
     let (old, previous) = reference.entries.first_key_value().unwrap();
     assert_eq!(key.requirements, old.requirements);
     assert_ne!(emitted.1, previous.1);
-    for raw in [0xc8120000, 0xc8120202, 0xc8120402, 0xc80a0002] {
+    for raw in [0xc8120000, 0xc8120001, 0xc8120402, 0xc80a0002] {
         words[7] = raw;
         assert!(run(&words).is_err());
+    }
+}
+
+#[test]
+fn guarded_quad_links_p0_channels() {
+    let mut words = packed_indices();
+    words[1] = 0xbefc030c;
+    words[4] = (words[4] & !0xff00) | (11 << 8);
+    let run = |w: &[u32], count| catalog_inputs(w, 4, [2, 2, 12, 0xc0000, 0, count]);
+    words[7] = 0xc8120202;
+    let rows = run(&words, 1).unwrap();
+    let key = rows.entries.keys().next().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [7, 0, 0, 0]);
+    assert_eq!(key.requirements, 15634 | 128);
+    let mut text = String::new();
+    rows.emit(&mut text).unwrap();
+    rows.emit_indirect(&mut text).unwrap();
+    assert!(text.contains(".param_channels = { 7u, 0u, 0u, 0u }"));
+    if let Some(path) = std::env::var_os("RELIFT_QUAD_P0_FIXTURE") {
+        relift_cache::write_if_changed(std::path::Path::new(&path), text.as_bytes()).unwrap();
+    }
+    words[7] = 0xc8120702;
+    let rows = run(&words, 2).unwrap();
+    let key = rows.entries.keys().next().unwrap();
+    assert_eq!(rows.arithmetic_channels[&key.code], [0x83, 0, 0, 0]);
+    assert_eq!(key.requirements, 15634 | (2 << 19) | (1 << 17));
+    assert_eq!(
+        run(&words, 1).err().unwrap(),
+        "guarded quad parameter count"
+    );
+    words[7] = 0xc8120802;
+    assert_eq!(
+        run(&words, 3).err().unwrap(),
+        "guarded quad sparse parameters"
+    );
+    for raw in [0xc8120200, 0xc8120201, 0xc8127c02] {
+        words[7] = raw;
+        assert!(run(&words, 31).is_err());
     }
 }
 
