@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of fmtowns feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: i386
+area	kind	table	groups
+CPU: i386 and i486	cpu	modes	CPU
+Graphics: CRTC, layers, sprites, palettes, FMR text	gpu	modes	Graphics
+Audio: YM3438, RF5C68, CD-DA, volume	audio	modes	Audio
+Input: pads, keyboard, mouse	input	modes	Input
+System software: boot ROM, Towns OS, TBIOS, RUN386	os	modes	System software
+Hardware: PIC, PIT, DMA, CD-ROM, FDC, CMOS, RTC, IC card	hardware	modes	Hardware
+Registers: I/O ports	registers	-	-
+Disc and executable formats	formats	formats	*

@@ -1250,3 +1250,12 @@ runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:1DeUNpRIDDA li
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:1DeUNpRIDDA libSceAgc:1tB0xkLNjcw libSceAgc:6DFuRKT4C9w libSceAgc:6ee9Hd3EWXQ libSceAgc:9S4noWrUI0s libSceAgc:AFIh8SQkYlQ libSceAgc:Abendgtz+3o libSceAgc:CbQh3DKMSno libSceAgc:F8NLhWvFemI libSceAgc:FuVbkyKlf+s libSceAgc:KjPeVduz6jU libSceAgc:M0ttm8h7SKA libSceAgc:MMlmJAL7N5w libSceAgc:P1CugZ99Uzc libSceAgc:QhPDD513V0w libSceAgc:WrdP9Zxx3lQ libSceAgc:XN+Iuu7XsM8 libSceAgc:b5u0Jzm8TF8 libSceAgc:ca4KPvp0qLQ libSceAgc:eCjKaqeeQ5s libSceAgc:hcIxS8pmXF4 libSceAgc:j4emHHndCPY libSceAgc:mR9j7+SfM34 libSceAgc:pYoKs3lPy88 libSceAgc:qMlfB1ZhMDc libSceAgc:r98I08t+LOg libSceAgc:uZW-mqsxkrM libSceAgc:vLrBL8DQiz8 libSceAgc:yheJGN-ay+A libSceAgc:zg6u-N6Otxs
 runtime/guests/orbis/agc_builder.c	coverage	ps5/exports	libSceAgc:43WJ08sSugE libSceAgc:H6vHS5cidSA libSceAgc:JOWmDrl+j20 libSceAgc:Lkf86B98qPc libSceAgc:TGEZzUWLbrc libSceAgc:bxGoVxpdSPQ libSceAgc:idlaArvdXEs libSceAgc:ms1xVoZ-Vwc libSceAgc:rUuVjyR+Rd4 libSceAgc:yUBESvCCJ4I libSceAgcDriver:VhLnEiTuuWo
 runtime/guests/orbis/tests/test_orbis.c	coverage-test	ps5/exports	libSceAgc:43WJ08sSugE libSceAgc:H6vHS5cidSA libSceAgc:JOWmDrl+j20 libSceAgc:Lkf86B98qPc libSceAgc:TGEZzUWLbrc libSceAgc:bxGoVxpdSPQ libSceAgc:idlaArvdXEs libSceAgc:ms1xVoZ-Vwc libSceAgc:rUuVjyR+Rd4 libSceAgc:yUBESvCCJ4I libSceAgcDriver:VhLnEiTuuWo
+core/cdimage/src/disc.rs	coverage	fmtowns/formats	disc.iso disc.bin sector.user sector.raw sector.audio track.table
+core/cdimage/src/cue.rs	coverage	fmtowns/formats	disc.cue disc.cue.pregap
+core/cdimage/src/ccd.rs	coverage	fmtowns/formats	disc.ccd
+core/cdimage/src/subq.rs	coverage	fmtowns/formats	disc.sub
+guests/fmtowns/formats/src/ipl.rs	coverage	fmtowns/formats	boot.ipl4
+core/cdimage/src/iso9660.rs	coverage	fmtowns/formats	iso.pvd iso.tree
+guests/fmtowns/formats/src/exe.rs	coverage	fmtowns/formats	exe.mz exe.mp exe.p3 exe.com
+guests/fmtowns/formats/src/inventory.rs	coverage	fmtowns/formats	exe.inventory
+guests/fmtowns/formats/tests/formats.rs	coverage-test	fmtowns/formats	disc.iso disc.bin disc.cue disc.cue.pregap disc.ccd disc.sub track.table sector.user sector.raw sector.audio boot.ipl4 iso.pvd iso.tree exe.mz exe.mp exe.p3 exe.com exe.inventory

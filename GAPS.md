@@ -1790,12 +1790,16 @@ A useful existing hardware capture would identify the model, preserve the comple
 
 ### FM Towns (`fmtowns`)
 
-#### First public input and boot milestone (large; hardware not needed for first fixture)
+#### Disc import and startup (large; synthetic fixtures)
 
-- Missing: The README lists FM Towns in progress. The pinned tree has no FM Towns format crate, CPU mode, guest or runtime. Start with one documented IPL, executable or disc input, an i386 machine contract and an authored startup fixture.
-- Why: Shared i386 translation does not supply the Towns startup map, BIOS interfaces or devices.
-- Where: `docs/coverage/planned.tsv`, `cpus/x86/`, `core/stage/`.
-- Verify: Prove a synthetic input parser separately from lifted startup, then check a known output and a named stop for an unmodeled device.
+- Current: `relift-fmtowns` inspects disc images and executable headers. IPL addresses describe a record, not a boot result.
+- Missing: Multi-session or scrambled CloneCD images. Each TOC track needs a TRACK section and a single A2 lead-out must exactly match the IMG length.
+- Missing: CHD, MDS, non-binary CUE files and Mode 2 Form 2 user reads. Add synthetic sector and track-boundary checks in `core/cdimage` for each new input.
+- Missing: FM Towns floppy import. Connect `core/diskimg` and test raw and D77/D88 geometry.
+- Missing: COM identification beyond the filename and size, executable loading, relocation and unpacking. Check an authored executable against a known memory layout.
+- Missing: The Towns i386 startup contract, BIOS, devices and runtime. An I/O port inventory needs an independent source review. Shared instruction translation does not provide a machine model.
+- Where: `guests/fmtowns/formats/`, `cpus/x86/`, `core/stage/`.
+- Verify: Run the formats and CLI suites separately from future lifted startup tests. For startup, require a known output and a named stop on an unimplemented device.
 
 ### Genesis / Mega Drive (`genesis`)
 

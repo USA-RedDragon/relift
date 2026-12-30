@@ -87,6 +87,7 @@ relift-dreamcast-formats = { path = "guests/dreamcast/formats" }
 relift-gba-analyze = { path = "guests/gba/analyze" }
 relift-gba-formats = { path = "guests/gba/formats" }
 relift-saturn-formats = { path = "guests/saturn/formats" }
+relift-fmtowns-formats = { path = "guests/fmtowns/formats" }
 relift-wasm = { path = "guests/wasm/guest" }
 relift-flash-formats = { path = "guests/flash/formats" }
 relift-java-formats = { path = "guests/java/formats" }

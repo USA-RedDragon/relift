@@ -1,0 +1,58 @@
+# title: FM Towns modes and devices: the display, sound, input, system software and hardware parts of the platform, each as one row
+# source: FM Towns Technical Databook as transcribed in Tsugaru (captainys/TOWNSEMU commit 778cfd68, BSD-3-Clause) src/towns/townsdef/townsdef.h and device sources, and MAME src/mame/fujitsu/fmtowns.cpp (BSD-3-Clause), read as facts, retrieved 2026-12-25
+# scope: machine capabilities only, all missing; individual I/O ports are not surveyed
+id	name	group
+gfx.crtc.regs	CRTC registers (HD6445-like: sync, display start, scroll, cursor)	Graphics
+gfx.crtc.modes	Display modes: 15 kHz, 24 kHz and 31 kHz, 320x240 to 1024x768, 1 or 2 layers	Graphics
+gfx.layer.16	Layer colour depth 16 colours (4 bit)	Graphics
+gfx.layer.256	Layer colour depth 256 colours (8 bit)	Graphics
+gfx.layer.32k	Layer colour depth 32768 colours (16 bit)	Graphics
+gfx.layer.pages	Two-layer mode with page select, scroll and zoom	Graphics
+gfx.layer.single	Single-layer 512 KB page at 0x80100000	Graphics
+gfx.sprite	Sprite controller: 1024 sprites of 16x16 into layer 1, sprite RAM at 0x81000000	Graphics
+gfx.palette	Palette (16 colours per layer, 256 colours, 32k direct)	Graphics
+gfx.fmr	FMR-compatible text and graphics VRAM at 0xC0000 to 0xCFFFF	Graphics
+gfx.text	Text layer with the font ROM and kanji ROM	Graphics
+gfx.priority	Layer priority and video output control	Graphics
+gfx.ec	Cursor, blink and reverse of the text layer	Graphics
+gfx.tv	Marty TV output modes	Graphics
+snd.fm	YM3438 FM synthesis, 6 channels	Audio
+snd.pcm	RF5C68 PCM, 8 channels with 64 KB wave RAM	Audio
+snd.cdda	CD-DA playback through the CD-ROM controller	Audio
+snd.volume	Electronic volume (CD, FM, PCM, line, mic)	Audio
+snd.mute	Speaker and mute controls	Audio
+in.keyboard	Keyboard on the serial port and its key codes	Input
+in.pad	Joystick and pad ports, 2 and 6 button	Input
+in.mouse	Mouse on the pad port	Input
+in.marty	Marty pad ports	Input
+sys.bootrom	Boot ROM: device search, IPL load and start	System software
+sys.towns_os	Towns OS: IO.SYS, MSDOS.SYS and the DOS services	System software
+sys.tbios	TBIOS: disk, CD, graphics, sound and timer BIOS calls	System software
+sys.run386	RUN386: Phar Lap 386 DOS extender and its API	System software
+sys.dictionary	Font ROM, kanji ROM and dictionary ROM	System software
+sys.cmos	CMOS settings and the boot request	System software
+sys.hle	High-level emulation of the boot ROM services	System software
+hw.pic	8259 programmable interrupt controllers, primary and secondary	Hardware
+hw.pit	8253 programmable interval timers and the free-run timer	Hardware
+hw.dma	71071 DMA controller	Hardware
+hw.cdrom	CD-ROM controller: command, status and data transfer	Hardware
+hw.fdc	MB8877 floppy disk controller	Hardware
+hw.cmos	Battery-backed CMOS RAM	Hardware
+hw.rtc	Real-time clock	Hardware
+hw.ic_card	IC memory card	Hardware
+hw.scsi	SCSI controller	Hardware
+hw.memory	Memory map: RAM, VRAM, ROM and CMOS windows, 24-bit bus on Marty	Hardware
+hw.machine	Machine ID, reset reason, power and NMI controls	Hardware
+hw.serial	Serial port and the keyboard serial link	Hardware
+hw.midi	MIDI interface	Hardware
+cpu.i386.flat	i386 32-bit flat protected-mode user instructions	CPU
+cpu.i386.real	Real mode: segment arithmetic and 16-bit operand and address forms	CPU
+cpu.i386.prot16	16-bit protected mode forms	CPU
+cpu.i386.system	Protected-mode system state: GDT, LDT, IDT, TSS, task switch, privilege levels	CPU
+cpu.i386.priv	CPL0 privileged instructions: LGDT, LIDT, MOV CRn, LMSW, CLTS	CPU
+cpu.i386.io	IN, OUT and string I/O with the I/O permission map	CPU
+cpu.i386.int	INT, IRET, exceptions and hardware interrupts in real and protected mode	CPU
+cpu.i386.paging	Paging and the TLB	CPU
+cpu.i486	i486 additions: BSWAP, CMPXCHG, XADD, INVD, WBINVD, INVLPG, cache control	CPU
+cpu.fpu	x87 floating point (387 and 486 on-chip)	CPU
+cpu.marty	386SX 24-bit address bus of the Marty	CPU

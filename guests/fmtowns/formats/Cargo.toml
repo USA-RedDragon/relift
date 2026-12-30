@@ -1,0 +1,24 @@
+[package]
+name = "relift-fmtowns-formats"
+description = "FM Towns disc import: CUE/BIN, ISO and CloneCD (CCD/IMG/SUB) readers with the track table, the IPL sector, the ISO 9660 tree, and DOS MZ, Phar Lap MP and P3 executable headers with a disc inventory; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cdimage = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

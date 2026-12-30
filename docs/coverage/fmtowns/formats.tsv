@@ -1,0 +1,27 @@
+# title: FM Towns disc and executable formats: images, tracks, sectors, the IPL, the ISO 9660 tree and the executable headers
+# source: ECMA-119, ECMA-130, the CloneCD control file layout, neetan crates/machine_towns/src/bus/bios/bootstrap.rs (BSD-3-Clause, commit 80bbb99d), Tsugaru symtables/2MX_FDBOOT.txt (BSD-3-Clause, commit 778cfd68), Open Watcom bld/watcom/h/exephar.h (commit 96b007f0), retrieved 2026-12-25
+# scope: what the formats crate reads from a disc; floppy images (raw and D77/D88) are planned: they import through relift-diskimg (core/diskimg), which needs no dependency from this crate yet; CHD, MDS and scrambled CloneCD data are not read
+# evidence: tests
+id	name	group
+disc.iso	Plain ISO image, 2048-byte sectors	Disc images
+disc.bin	Raw 2352-byte BIN, Mode 1 and Mode 2 detected from the sector header	Disc images
+disc.cue	CUE sheet: multiple files, MODE1/2048, MODE1/2352, MODE2/2352, AUDIO	Disc images
+disc.cue.pregap	PREGAP and INDEX 00 and 01	Disc images
+disc.ccd	Single-session CloneCD with TRACK sections and exact IMG lead-out	Disc images
+disc.sub	CloneCD SUB Q channel	Disc images
+disc.chd	CHD container	Disc images
+disc.mds	MDS descriptor	Disc images
+disc.floppy.raw	Raw floppy images by size (640K, 720K, 1.2M, 1.44M)	Floppy images
+disc.floppy.d88	D77 and D88 floppy images	Floppy images
+track.table	Track table with LBA and MSF	Tracks and sectors
+sector.user	2048-byte user data read	Tracks and sectors
+sector.raw	2352-byte raw read and sector header	Tracks and sectors
+sector.audio	CD-DA sample reader by track	Tracks and sectors
+boot.ipl4	IPL sector with the IPL4 signature at offset 0 or 3 and its entry	Boot
+iso.pvd	ISO 9660 primary volume descriptor	ISO 9660
+iso.tree	Directory tree, lookup, extract	ISO 9660
+exe.mz	DOS MZ header	Executables
+exe.mp	Phar Lap MP header	Executables
+exe.p3	Phar Lap P3 header and run-time parameter block	Executables
+exe.com	COM files by extension	Executables
+exe.inventory	Executable inventory of a disc	Executables

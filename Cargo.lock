@@ -3710,6 +3710,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-fmtowns-formats"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cdimage",
+]
+
+[[package]]
+name = "relift-fmtowns-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-fmtowns-formats",
+ "relift-proc",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "relift-gb"
 version = "0.0.0"
 dependencies = [

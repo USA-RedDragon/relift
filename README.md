@@ -58,6 +58,7 @@ Each bar shows [spec coverage](docs/reference/coverage.md), not game compatibili
 | Enterprise 64/128 (`enterprise`)<br><sub>Z80</sub> | [![Coverage by area](assets/coverage/enterprise.svg "Overall 54%: Z80 opcodes: 100.0%; Graphics: Nick: 54.5%; System software: EXOS: 0.0%; Audio: Dave: 33.3%; Input: 100.0%; Hardware: CPU timing and interrupts: 0.0%; Hardware: memory, disk and I/O: 60.0%; File and disk formats: 90.9%")](docs/coverage/enterprise/) |
 | ESP32 (`esp32`)<br><sub>Xtensa LX6</sub> | [![Coverage by area](assets/coverage/esp32.svg "Overall 15%: Xtensa LX6 instructions: 0.0%; ROM and ESP-IDF calls: 0.0%; Audio: I2S: 0.0%; Input: GPIO and touch: 0.0%; Hardware: peripherals and registers: 0.0%; Firmware images: 94.2%")](docs/coverage/esp32/) |
 | Flash (`flash`)<br><sub>AVM1, AVM2</sub> | [![Coverage by area](assets/coverage/flash.svg "Overall 2%: AVM1 actions: 0.0%; AVM2 instructions: 23.3%; Graphics and video: 0.0%; Player services: 0.0%; Player builtin classes: 0.0%; Audio: 0.0%; Input: 0.0%; SWF tags: 0.0%")](docs/coverage/flash/) |
+| FM Towns (`fmtowns`)<br><sub>i386</sub> | [![Coverage by area](assets/coverage/fmtowns.svg "Overall 10%: CPU: i386 and i486: 0.0%; Graphics: CRTC, layers, sprites, palettes, FMR text: 0.0%; System software: boot ROM, Towns OS, TBIOS, RUN386: 0.0%; Audio: YM3438, RF5C68, CD-DA, volume: 0.0%; Input: pads, keyboard, mouse: 0.0%; Hardware: PIC, PIT, DMA, CD-ROM, FDC, CMOS, RTC, IC card: 0.0%; Registers: I/O ports: 0.0%; Disc and executable formats: 81.8%")](docs/coverage/fmtowns/) |
 | Game Boy and Game Boy Color (`gb`)<br><sub>SM83</sub> | [![Coverage by area](assets/coverage/gb.svg "Overall 69%: SM83 opcodes: 100.0%; Graphics: PPU and CGB: 54.0%; Audio: APU: 71.1%; Input: 66.6%; Hardware: CPU, timers, DMA, serial, SGB: 36.8%; Registers and memory map: 82.1%; Cartridge: mappers and header: 74.3%")](docs/coverage/gb/) |
 | Game Boy Advance (`gba`)<br><sub>ARMv4T</sub> | [![Coverage by area](assets/coverage/gba.svg "Overall 82%: ARMv4T instructions: 100.0%; Graphics: LCD: 97.1%; BIOS calls: 68.1%; Audio: sound: 100.0%; Input: 100.0%; Hardware: DMA, timers, serial, system: 69.6%; Registers: 74.4%; Cartridge and backup: 54.0%")](docs/coverage/gba/) |
 | GameCube and Wii (`gc`)<br><sub>Gekko</sub> | [![Coverage by area](assets/coverage/gc.svg "Overall 64%: CPU: paired singles and extras: 87.7%; Gekko/Broadway instructions: 100.0%; Graphics: GX, BP, XF, TEV, texture: 77.2%; Wii IOS and IPC: 36.3%; Audio: DSP and AI: 81.5%; Input: SI controllers: 75.0%; Hardware: EXI, DI, VI: 53.8%; Registers: Hollywood, MI, PI, EXI, DI: 21.6%; Program formats: 50.0%")](docs/coverage/gc/) |
@@ -114,7 +115,6 @@ Each bar shows [spec coverage](docs/reference/coverage.md), not game compatibili
 | PlayStation 5 (`ps5`, in progress)<br><sub>Zen 2</sub> | [![Coverage by area](assets/coverage/ps5.svg "Overall 26%: x86-64 opcodes (Zen 2): 96.8%; PS5 shader instructions: 32.8%; Graphics API: AGC exports (PS5 13.60): 0.0%; Kernel calls: FreeBSD and Sony syscalls: 10.3%; OS libraries: modules and PS5 13.60 exports: 0.0%; Audio: legacy libSceAudioOut (PS5 13.60): 0.0%; Input: 40.7%; Binary formats: SELF and PKG: 32.1%")](docs/coverage/ps5/) |
 | Xbox One (`xboxone`, planned)<br><sub>Jaguar</sub> | [![Coverage by area](assets/coverage/xboxone.svg "Overall 12%: x86-64 opcodes (Jaguar): 96.8%; x86-64 extensions (Jaguar): 0.0%; GCN shader instructions: 0.0%; System software: 0.0%; Audio: 0.0%; Input: 0.0%; Hardware and registers: 0.0%; Program formats: 0.0%")](docs/coverage/xboxone/) |
 | Amstrad CPC (`cpc`, in progress)<br><sub>Z80</sub> | ![Coverage by area](assets/coverage/cpc.svg "Overall 0%") |
-| FM Towns (`fmtowns`, in progress)<br><sub>i386</sub> | ![Coverage by area](assets/coverage/fmtowns.svg "Overall 0%") |
 
 ![Colour of each kind of area](assets/coverage/legend.svg)
 
@@ -157,6 +157,8 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 **ESP32 (`esp32`)**<br>Suites: not wired<br>State: Firmware files are read (app and bootloader images with segment classes and flash offsets, the app description, partition tables, otadata and whole flash dumps, flash-encrypted data refused) by a reader with synthetic tests and an info tool; there is no Xtensa CPU model, runtime or guest yet, so nothing runs.
 
 **Flash (`flash`)**<br>Suites: not wired<br>State: The reader walks SWF movies, action blocks and ABC files. AVM2 code lifts ahead of time. A separate headless Ruffle harness collects movie traces; it does not establish that lifted movies run.
+
+**FM Towns (`fmtowns`)**<br>Suites: not wired<br>State: The inspection tool reads ISO, raw BIN, CUE/BIN and CloneCD images, checks the IPL4 marker, walks ISO 9660 files and identifies DOS MZ, COM by name and Phar Lap MP and P3 headers. No IPL execution, machine model or runtime.
 
 **Game Boy and Game Boy Color (`gb`)**<br>Suites: Blargg halt_bug; dmg-acid2; cgb-acid2; cgb-acid-hell; Bully; Strikethrough; mbc3-tester (and 14 run in part or by hand)<br>State: Test ROMs from public suites pass in CI. Retail games run in test runs: 92 of a 100-game sample match the reference frame for frame; code that discovery misses stops the program with a report.
 
@@ -269,8 +271,6 @@ What's still missing for each platform is listed in [GAPS.md](GAPS.md).
 **Xbox One (`xboxone`, planned)**<br>Suites: not wired<br>State: Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.
 
 **Amstrad CPC (`cpc`, in progress)**<br>Suites: not wired<br>State: In progress; not on main as its own guest. The CPC tape and disk formats are read by `guests/zx` (the Spectrum guest, one lane for both machines); the Z80 frontend is on main in `cpus/z80`, with no CPC machine yet.
-
-**FM Towns (`fmtowns`, in progress)**<br>Suites: not wired<br>State: In progress; not on main yet. The IPL, executable and disc formats are written and in review; no CPU mode, machine or runtime yet.
 
 </details>
 <!-- /docgen:output -->

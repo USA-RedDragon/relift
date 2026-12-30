@@ -1,0 +1,32 @@
+[package]
+name = "relift-fmtowns-tools"
+description = "`relift-fmtowns`: prints an FM Towns disc's format, tracks, IPL and volume as text or JSON, lists and extracts its ISO 9660 files, dumps executable headers and inventories the executables on the disc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-cache = { workspace = true }
+relift-fmtowns-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-fmtowns-formats = { workspace = true }
+relift-proc = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-fmtowns"
+path = "src/bin/relift-fmtowns.rs"
+test = false
