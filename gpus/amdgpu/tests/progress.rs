@@ -85,6 +85,33 @@ fn scalar_gate_cannot_be_bypassed_or_overwritten() {
 }
 
 #[test]
+fn explicit_carry_respects_wave_width_and_counter() {
+    let mut words = [
+        0xbe88_03c4,
+        0xd528_140a,
+        0x0018_0902,
+        0xbf0a_0608,
+        0x3606_0cfd,
+        0x7daa_0680,
+        0xbf88_0002,
+        0x8108_8108,
+        0xbf82_fff8,
+        0xbf81_0000,
+    ];
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        assert_eq!(prove(&graph(&words), wave).unwrap()[&1], Bound::Constant(4));
+    }
+    words[1] = 0xd528_150a;
+    let g = graph(&words);
+    assert_eq!(prove(&g, WaveSize::Wave32).unwrap()[&1], Bound::Constant(4));
+    assert!(prove(&g, WaveSize::Wave64).is_err());
+    words[1] = 0xd528_080a;
+    for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+        assert!(prove(&graph(&words), wave).is_err());
+    }
+}
+
+#[test]
 fn sdwa_select_preserves_scalar_gate() {
     let mut words = [
         0xbe88_03c4,

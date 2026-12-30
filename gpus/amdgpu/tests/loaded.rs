@@ -154,6 +154,59 @@ fn ngg_loaded_loops_pack_only_clobbers_its_destination() {
 }
 
 #[test]
+fn ngg_loaded_loops_alu_and_carry_preserve_unrelated_roots() {
+    use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
+    let mut code = CODE.to_vec();
+    code.splice(
+        0..0,
+        [
+            0x84940c08, 0x83ea0c08, 0x9aea0c08, 0xbe940b08, 0xd528140a, 0x00180902, 0xf4080105,
+            0xfa000020, 0xbf8c0000,
+        ],
+    );
+    assert_eq!(snapshot_sources(&graph(&code), 10).unwrap().1.len(), 1);
+    for (at, inst) in [
+        (0, 0x848a0c08),
+        (1, 0x838b0c08),
+        (2, 0x9a8a0c08),
+        (3, 0xbe8b0b08),
+        (4, 0xd5280a0a),
+    ] {
+        let mut bad = code.clone();
+        bad[at] = inst;
+        assert_eq!(
+            snapshot_sources(&graph(&bad), 10).unwrap_err(),
+            "descriptor not loaded from user root"
+        );
+    }
+    code[4] = 0xd528150a;
+    assert_eq!(
+        snapshot_sources(&graph(&code), 10).unwrap_err(),
+        "pending snapshot destination overlap"
+    );
+    code.insert(6, 0xbf8c0000);
+    assert_eq!(
+        snapshot_sources(&graph(&code), 10).unwrap_err(),
+        "descriptor not loaded from user root"
+    );
+}
+
+#[test]
+fn ngg_loaded_loops_preserve_only_live_compare_results() {
+    for op in [0x997d0c08, 0x9aea0c08, 0xbe940b08, 0x84940c08, 0x83ea0c08] {
+        let mut code = CODE.to_vec();
+        code[10] = 0xbf82fff8;
+        code.insert(5, op);
+        let plan = analyze(&graph(&code));
+        if matches!(op, 0x84940c08 | 0x83ea0c08) {
+            assert_eq!(plan.unwrap_err(), "unsigned strict compare unproved");
+        } else {
+            assert!(plan.is_ok(), "{op:x}: {plan:?}");
+        }
+    }
+}
+
+#[test]
 fn ngg_loaded_loops_second_root_requires_both_entry_words() {
     use relift_gpu_amdgpu::cfg::progress::loaded::snapshot_sources;
     let mut code = CODE.to_vec();
