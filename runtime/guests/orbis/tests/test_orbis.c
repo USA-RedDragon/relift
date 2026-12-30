@@ -14780,9 +14780,17 @@ static int ajm_options_case(int mode)
     uint64_t p = scratch(), guard = UINT64_MAX;
     if (!p || !rl_orbis_write(p, &guard, sizeof guard))
         return 82;
+    if (mode == 11) {
+        if (unsetenv("RELIFT_ORBIS_ASSUME") || H2("sceAjmInitialize", 0, 0) != UINT32_C(0x80930005))
+            return 86;
+        if (H2("sceAjmInitialize", 0, p) || rl_ld32(rl_orbis_mem(), p) != 1 ||
+            rl_ld32(rl_orbis_mem(), p + 4) != UINT32_MAX)
+            return 87;
+        return 43;
+    }
     if (mode == 5)
         return H3("sceAjmModuleRegister", 0, 1, 1);
-    uint64_t opts = mode == 2 ? UINT64_C(0x8000000000000007) : mode == 3 ? 0 : UINT64_C(3) << 32;
+    uint64_t opts = mode == 2 ? UINT64_C(0x8000000000000007) : mode == 3 ? 1 : UINT64_C(3) << 32;
     if (mode >= 6) {
         static const unsigned positions[] = { 32, 0, 31, 32, 63 };
         opts = UINT64_C(1) << positions[mode - 6];
@@ -14798,13 +14806,23 @@ static int ajm_options_case(int mode)
     return 43;
 }
 
+TEST(orbis_ps5_ajm_null_output_does_not_allocate_a_context)
+{
+    int mode = 11;
+    char out[4096];
+    int rc = in_child(ajm_options_child, &mode, out, sizeof out);
+    if (rc != 43)
+        fputs(out, stderr);
+    CHECK_EQ(rc, 43);
+}
+
 TEST(orbis_ps5_ajm_rejects_unverified_options_even_with_permission)
 {
     static const char *const expected[] = {
         "options=opaque-three bits=2 output=writable",
         "options=opaque-three bits=2 output=writable",
         "options=other bits=4 output=writable",
-        "options=zero bits=0 output=null",
+        "options=single bits=1 bit=0 half=low output=null",
         "options=opaque-three bits=2 output=not-writable",
         "context=zero codec=atrac9 reserved=nonzero registered=no",
         "options=single bits=1 bit=32 half=high output=writable",

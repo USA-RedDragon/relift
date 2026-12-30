@@ -122,7 +122,7 @@ Export | Status | Evidence or next measurement
 
 Export | Status | Evidence or next measurement
 --- | --- | ---
-`sceAjmInitialize` | partial | Zero options, four-byte ID; measure nonzero options and failure writes.
+`sceAjmInitialize` | partial | Zero options, four-byte ID; [null destination with zero options](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/reports/hardware/report-20261014-004800.log#L17804-L17816) returns `0x80930005` in the [all-zero census](https://github.com/project-oops/obSCEne/blob/de5efc406319ade18df00654025494804405a7fb/src/probe/sections/census.c#L605-L621). Nonzero options and other failure writes remain open.
 `sceAjmFinalize` | partial, opt-in | Idle context; need live-job behavior and ID reuse.
 `sceAjmModuleRegister` | partial | First codec zero registration; Opus opt-in. Probe duplicate and unsupported codecs.
 `sceAjmModuleUnregister` | refused | Measure idle versus active module and missing registration.

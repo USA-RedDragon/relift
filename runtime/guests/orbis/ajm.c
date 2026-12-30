@@ -130,7 +130,9 @@ uint64_t h_sceAjmInitialize(rl_orbis_call *k)
     uint64_t options = k->a[0], out = k->a[1];
     if (options)
         ajm_init_stop(options, out, "options");
-    if (!out || !rl_orbis_guest_accessible(out, 4, RL_VM_W))
+    if (!out)
+        return UINT32_C(0x80930005);
+    if (!rl_orbis_guest_accessible(out, 4, RL_VM_W))
         ajm_init_stop(options, out, "output");
     pthread_mutex_lock(&lock);
     uint32_t id = contexts + 1;
