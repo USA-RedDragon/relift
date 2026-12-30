@@ -703,12 +703,67 @@ fn discard_uniform_guard_uses_prior_snapshot_word_and_literal_inequality() {
     assert!(c.contains("{ 1, 1, 4, 0, 0, 33, 837, 0, false }"));
 }
 
+const DISCARD_FORWARD: &[u32] = &[
+    0x7e0802f2, 0xbf078102, 0xbe8203f2, 0xbf850009, 0xf4000080, 0xfa000000, 0xbf8cc07f, 0xbf070280,
+    0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x36080802, 0x7c2208f0, 0xbf880003,
+    0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
 #[test]
-fn discard_uniform_guard_rejects_wrong_polarity() {
+fn discard_forward_nested_preserves_the_scalar_on_the_bypass() {
+    let rows = discard_guarded_catalog(DISCARD_FORWARD).expect("nested SCC1 snapshot fallback");
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    let mut c = String::new();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 3, 1, 1, false }"));
+    assert!(c.contains("{ 1, 1, 4, 0, 0, 3, 1, 1, false, 33, 0, 0 }"));
     let mut words = DISCARD_GUARDED_LOADS;
     words[2] = 0xbf850007;
-    let err = discard_guarded_catalog(&words).err().unwrap();
-    assert!(err.contains("SCC0"), "{err}");
+    let rows = discard_guarded_catalog(&words).unwrap();
+    let (key, _) = rows.entries.first_key_value().unwrap();
+    c.clear();
+    rows.pixel_snapshots[key].emit(&mut c, 0).unwrap();
+    assert!(c.contains("{ 1, 1, 0, 0, 0, 3, 1, 0, false }"));
+}
+
+#[test]
+fn discard_forward_refuses_a_third_load_guard() {
+    let mut words = DISCARD_NESTED.to_vec();
+    words[2] = 0xbf84000c;
+    words[8] = 0xbf840006;
+    words.splice(9..9, [0xbf068102, 0xbf850004]);
+    let why = discard_guarded_catalog(&words).err().unwrap();
+    assert!(why.contains("representable guards"), "{why}");
+}
+
+#[test]
+fn discard_forward_interpolation_must_finish_before_the_join() {
+    let mut words = [
+        0xbefc0302, 0x7e1002f2, 0xbf068000, 0xbf850002, 0xc8200000, 0xc8210001, 0xf4000100,
+        0xfa000000, 0xbf8cc07f, 0xd5480006, 0x02051105, 0x7e0e0204, 0x7c2204ff, 0x41880000,
+        0xbf880003, 0xf800180f, 0x07060708, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+    ];
+    let fields = [0x2b02, 0x2b02, 2, 0xc0000, 0, 1];
+    catalog_inputs(&words, 9, fields).expect("complete guarded center pair");
+    words[3] = 0xbf850001;
+    let why = catalog_inputs(&words, 9, fields).err().unwrap();
+    assert!(why.contains("join splits interpolation"), "{why}");
+    words[3] = 0xbf850002;
+    words[1] = 0x7e1202f2;
+    let why = catalog_inputs(&words, 9, fields).err().unwrap();
+    assert!(why.contains("uninitialized VGPR export"), "{why}");
+}
+
+#[test]
+fn discard_forward_rejoins_sibling_and_nested_arithmetic() {
+    let mut words = DISCARD_NESTED.to_vec();
+    words[2] = 0xbf84000d;
+    words.splice(13..13, [0xbf068102, 0xbf850001, 0x7e0802f2]);
+    words.splice(16..16, [0xbf068102, 0xbf840001, 0x7e0802f2]);
+    discard_guarded_catalog(&words).expect("sibling snapshot regions");
+    words[0] = 0x7e0e02f2;
+    let reason = discard_guarded_catalog(&words).err().unwrap();
+    assert!(reason.contains("uninitialized VGPR"), "{reason}");
 }
 
 #[test]
@@ -722,8 +777,6 @@ fn discard_uniform_guard_rejects_clobbered_scc() {
 #[test]
 fn discard_uniform_guard_rejects_use_of_skipped_scalar_at_join() {
     let mut words = DISCARD_GUARDED_LOADS;
-    words[3] = 0xf4000080;
-    words[8] = 0x36080802;
     words[9] = 0x360808f2;
     words[2] = 0xbf840005;
     let err = discard_guarded_catalog(&words).err().unwrap();
@@ -874,6 +927,11 @@ fn discard_snapshot_vccz_uses_the_prior_value_when_lod_is_bypassed() {
     let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
     assert_eq!(rows.pixel_snapshots[key].samples, [[0, 8]]);
     assert!(spv[5..].contains(&0x0005_0069));
+    let mut varying = words;
+    varying[12] = 0x7e080300;
+    varying[14] = 0xbf870003;
+    let why = lower(&varying).err().unwrap();
+    assert!(why.contains("unproved wave branch"), "{why}");
     for (k, bad, why) in [
         (10, 0x7e140280, "uninitialized VGPR export"),
         (12, 0x7e080300, "uniform VCC"),

@@ -172,10 +172,9 @@ fn prove_impl(
     let mut condition = None;
     let mut bypasses: Vec<(usize, [Source; 108], u128)> = Vec::new();
     let mut inner = Guard::default();
-    let coverage = region.is_some_and(|g| g.coverage_exit);
+    let mut parents = Vec::new();
     let mut guard = Guard::default();
-    let transparent = region.is_some_and(|g| !g.has_scalar_loads);
-    let conditional_writes = region.map_or(0, |g| g.scalar_writes);
+    let transparent = region.is_some_and(|g| !g.bypasses.values().any(|&(loads, _)| loads));
     for (k, i) in program.iter().enumerate() {
         while bypasses.last().is_some_and(|&(end, _, _)| end == k) {
             let (_, incoming, writes) = bypasses.pop().ok_or("pixel snapshot join")?;
@@ -187,10 +186,7 @@ fn prove_impl(
                     *v = Source::default();
                 }
             }
-            inner = Guard::default();
-            if bypasses.is_empty() {
-                guard = Guard::default();
-            }
+            (guard, inner) = parents.pop().ok_or("pixel snapshot parent guard")?;
             condition = None;
         }
         let [w, z, ..] = i.raw;
@@ -206,6 +202,7 @@ fn prove_impl(
                     && !state.0.iter().any(|s| s.pending) =>
             {
                 let (_, incoming, _) = bypasses.pop().ok_or("pixel snapshot bypass")?;
+                parents.pop();
                 state.0 = incoming;
                 guard.equal = !guard.equal;
                 condition = None;
@@ -233,7 +230,7 @@ fn prove_impl(
                     equal: name == "S_CMP_EQ_U32",
                 });
             }
-            "S_ANDN2_B64" | "S_ANDN2_B32" if coverage => {
+            "S_ANDN2_B64" | "S_ANDN2_B32" if region.is_some() => {
                 if dst != 126 {
                     state
                         .write(dst, if name == "S_ANDN2_B64" { 2 } else { 1 })?
@@ -241,26 +238,24 @@ fn prove_impl(
                 }
                 condition = None;
             }
-            "S_CBRANCH_VCCZ" if coverage && region.is_some_and(|g| g.branch == k) => (),
-            "S_CBRANCH_SCC0" | "S_CBRANCH_EXECZ" if coverage => (),
-            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1"
-                if guard.source == 0 && bypasses.is_empty()
-                    || region.and_then(|g| g.nested).is_some_and(|(at, _)| at == k) =>
+            "S_CBRANCH_SCC0" | "S_CBRANCH_EXECZ"
+                if region.is_some_and(|g| !g.bypasses.contains_key(&k)) =>
+            {
+                condition = None;
+            }
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" | "S_CBRANCH_VCCZ"
+                if region.is_some()
+                    || name != "S_CBRANCH_VCCZ" && guard.source == 0 && bypasses.is_empty() =>
             {
                 let target = layout
                     .target(k)
                     .filter(|&end| end > k && (end < program.len() || discard))
                     .ok_or("pixel snapshot branch")?;
-                if transparent {
-                    if state
-                        .0
-                        .iter()
-                        .enumerate()
-                        .any(|(r, v)| v.site != 0 && conditional_writes & (1 << r) != 0)
-                    {
-                        return Err("pixel snapshot bypass overwrites a loaded scalar".into());
-                    }
-                } else {
+                let (loads, writes) = region
+                    .and_then(|g| g.bypasses.get(&k).copied())
+                    .unwrap_or((true, 0));
+                parents.push((guard, inner));
+                if loads {
                     let mut test = condition.take().ok_or("pixel snapshot SCC")?;
                     test.equal ^= name == "S_CBRANCH_SCC1";
                     if bypasses.is_empty() {
@@ -268,11 +263,14 @@ fn prove_impl(
                     } else {
                         inner = test;
                     }
+                } else if state
+                    .0
+                    .iter()
+                    .enumerate()
+                    .any(|(r, v)| v.site != 0 && writes & (1 << r) != 0)
+                {
+                    return Err("pixel snapshot bypass overwrites a loaded scalar".into());
                 }
-                let writes = region
-                    .and_then(|g| g.nested)
-                    .filter(|&(at, _)| at == k)
-                    .map_or(conditional_writes, |(_, writes)| writes);
                 bypasses.push((target, state.0, writes));
             }
             "S_MOV_B32" if dst == 124 => (),

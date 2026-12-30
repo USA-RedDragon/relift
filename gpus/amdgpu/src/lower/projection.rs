@@ -402,8 +402,10 @@ fn prove_impl(
                         .and_then(|n| (starts[k] + i.words()).checked_add_signed(n as i16 as isize))
                         == Some(starts[null])
                 }) => {}
-            "S_CBRANCH_VCCZ" if conditional.is_some_and(|g| g.coverage_exit && g.branch == k) => {
+            "S_CBRANCH_VCCZ" if conditional.is_some_and(|g| g.bypasses.contains_key(&k)) => {
                 (state.masks & (1 << VCC_LO) != 0).then_some(())?;
+                let target = starts[k] + i.words() + i.field("SIMM16")? as usize;
+                edge(starts.binary_search(&target).ok()?, state)?;
             }
             "S_WQM_B32" | "S_WQM_B64" if discard.is_some() => {
                 state.write(EXEC_LO, wide, MASK)?;
@@ -412,20 +414,7 @@ fn prove_impl(
             "S_BRANCH" | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
                 let offset = i.field("SIMM16")? as i16;
                 let target = (starts[k] + i.words()).checked_add_signed(offset.into())?;
-                let mut bypass = state;
-                if let Some(unavailable) = conditional.and_then(|g| {
-                    if k == g.branch {
-                        Some(g.scalar_writes)
-                    } else {
-                        g.nested
-                            .filter(|&(branch, _)| branch == k)
-                            .map(|(_, writes)| writes)
-                    }
-                }) {
-                    bypass.uniform &= !unavailable;
-                    bypass.masks &= !(unavailable | if wide { unavailable >> 1 } else { 0 });
-                }
-                edge(starts.binary_search(&target).ok()?, bypass)?;
+                edge(starts.binary_search(&target).ok()?, state)?;
                 if i.name() == "S_BRANCH" {
                     continue;
                 }

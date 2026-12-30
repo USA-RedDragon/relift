@@ -94,13 +94,8 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
 }
 
 pub struct DiscardSnapshotGuard {
-    pub branch: usize,
-    pub join: usize,
-    pub nested: Option<(usize, u128)>,
-    pub coverage_exit: bool,
     pub exit: usize,
-    pub has_scalar_loads: bool,
-    pub scalar_writes: u128,
+    pub bypasses: std::collections::BTreeMap<usize, (bool, u128)>,
 }
 
 fn uniform_lod_bypass(prefix: &[Inst], body: &[Inst]) -> Res<()> {
@@ -154,121 +149,95 @@ pub fn pixel_discard_snapshot_guard(p: &[Inst], wide: bool) -> Res<Option<Discar
     }
     let layout = Layout::new(p)
         .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot layout".into()))?;
-    let Some(join) = layout
-        .target(branch)
-        .filter(|&j| j > branch + 1 && j < p.len())
-    else {
-        return stop("snapshot guard needs forward join");
-    };
-    let body = &p[branch + 1..join];
-    let query = p[branch].name() == "S_CBRANCH_VCCZ";
-    if query {
-        uniform_lod_bypass(&p[..branch], body)?;
-    }
-    if query || null_tail(p) == Some(join) {
-        let null = null_tail(p)
-            .filter(|&n| n >= join)
-            .ok_or_else(|| LowerError::Unsupported("snapshot coverage tail".into()))?;
-        let andn = if wide { "S_ANDN2_B64" } else { "S_ANDN2_B32" };
-        if (if query { join } else { branch }..null).any(|k| {
-            is_branch(p[k].name())
-                && (layout.target(k) != Some(null)
-                    || !matches!(p[k].name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
-                    || p[k].name() == "S_CBRANCH_SCC0" && (k == 0 || p[k - 1].name() != andn))
-        }) {
-            return stop("snapshot unproved coverage exit");
-        }
-        let exit = (branch + 1..null)
-            .find(|&k| p[k].name() == "EXP")
-            .ok_or_else(|| {
-                LowerError::Unsupported("pixel discard: missing survivor export".into())
-            })?;
-        if p[exit..].iter().any(|i| scalar(i) || image(i)) {
-            return stop("snapshot load after survivor export");
-        }
-        return Ok(Some(DiscardSnapshotGuard {
-            branch,
-            join,
-            exit,
-            nested: None,
-            coverage_exit: true,
-            has_scalar_loads: true,
-            scalar_writes: 0,
-        }));
-    }
-    if p[branch].name() != "S_CBRANCH_SCC0" {
-        return stop("snapshot guard needs SCC0 bypass");
-    }
-    let mut nested = None;
-    for k in (branch + 1..join).filter(|&k| is_branch(p[k].name())) {
-        if nested.is_some()
-            || !matches!(p[k].name(), "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1")
-            || layout.target(k).is_none_or(|end| end <= k || end > join)
-        {
-            return stop("snapshot nested guard");
-        }
-        nested = Some((k, 0));
-    }
-    if body.iter().any(|i| i.name() == "S_ENDPGM") {
-        return stop("snapshot guard needs matching join");
-    }
-    if body.iter().any(image) {
-        return stop("snapshot conditional image slot");
-    }
-    let Some(exit) = (join..p.len()).find(|&k| is_branch(p[k].name())) else {
-        return stop("snapshot guard needs coverage exit");
-    };
-    if !matches!(p[exit].name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0")
-        || null_tail(p).is_none_or(|null| layout.target(exit) != Some(null))
-        || p[exit + 1..]
-            .iter()
-            .any(|i| scalar(i) || image(i) || is_branch(i.name()))
+    let null = null_tail(p)
+        .ok_or_else(|| LowerError::Unsupported("pixel discard: snapshot coverage tail".into()))?;
+    let exit = p[..null]
+        .iter()
+        .position(|i| i.name() == "EXP")
+        .ok_or_else(|| LowerError::Unsupported("pixel discard: missing survivor export".into()))?;
+    if p[exit..]
+        .iter()
+        .any(|i| scalar(i) || image(i) || is_branch(i.name()))
     {
-        return stop("branch-dependent snapshot read outside one bypass");
+        return stop("snapshot read or branch after survivor export");
     }
+    let mut bypasses = std::collections::BTreeMap::new();
+    let mut joins = Vec::new();
+    let mut coverage = false;
+    let mut scalar_region = false;
     let pair = if wide { 2 } else { 1 };
-    let mut scalar_writes = 0;
-    for (k, i) in p.iter().enumerate().take(join).skip(branch + 1) {
-        if i.name().starts_with("V_CMPX_") {
-            return unsupported(i, "pixel discard conditional coverage reduction");
+    for (k, i) in p[..exit].iter().enumerate().skip(branch) {
+        while joins.last() == Some(&k) {
+            joins.pop();
         }
-        let write = if scalar(i) {
-            Some(Tx::pixel_snapshot_span(i)?)
-        } else if let Some(d) = compare_destination(i) {
-            Some((d, pair))
-        } else {
-            i.field("SDST").map(|d| {
-                let n = if i.name().ends_with("64") {
-                    2
-                } else if i.encoding().name.contains("VOP3") {
-                    pair
-                } else {
-                    1
-                };
-                (d, n)
-            })
+        if !is_branch(i.name()) {
+            if coverage && scalar_region && (scalar(i) || image(i)) {
+                return stop("snapshot read after conditional coverage exit");
+            }
+            if !joins.is_empty() && (i.name().starts_with("V_CMPX_") || i.name() == "S_ENDPGM") {
+                return unsupported(i, "pixel discard conditional coverage reduction");
+            }
+            continue;
+        }
+        let Some(join) = layout.target(k).filter(|&j| j > k) else {
+            return stop("snapshot guard needs forward join");
         };
-        if let Some((d, n)) = write {
-            for r in d..(d + n).min(EXEC_LO) {
-                scalar_writes |= 1 << r;
-                if let Some((inner, writes)) = &mut nested
-                    && k > *inner
-                    && layout.target(*inner).is_some_and(|end| k < end)
-                {
-                    *writes |= 1 << r;
+        if join == null && matches!(i.name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_SCC0") {
+            if !joins.is_empty() {
+                return stop("snapshot conditional coverage exit");
+            }
+            coverage = true;
+            continue;
+        }
+        if joins.len() >= 63 || join > joins.last().copied().unwrap_or(exit) {
+            return stop("snapshot crossing or deep forward regions");
+        }
+        let body = &p[k + 1..join];
+        let loads = body.iter().any(scalar);
+        match i.name() {
+            "S_CBRANCH_VCCZ" if k == branch => uniform_lod_bypass(&p[..k], body)?,
+            "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => {
+                scalar_region = true;
+                if body.iter().any(image) {
+                    return stop("snapshot conditional image slot");
+                }
+                if loads && (joins.len() >= 2 || coverage) {
+                    return stop("snapshot read needs representable guards");
+                }
+            }
+            _ => return unsupported(i, "pixel discard snapshot unproved wave branch"),
+        }
+        let mut writes = 0u128;
+        for op in body {
+            let span = if scalar(op) {
+                Some(Tx::pixel_snapshot_span(op)?)
+            } else if let Some(d) = compare_destination(op) {
+                Some((d, pair))
+            } else {
+                op.field("SDST").map(|d| {
+                    let n = if op.name().ends_with("64") {
+                        2
+                    } else if op.encoding().name.contains("VOP3") {
+                        pair
+                    } else {
+                        1
+                    };
+                    (d, n)
+                })
+            };
+            if let Some((d, n)) = span {
+                for r in d..(d + n).min(EXEC_LO) {
+                    writes |= 1 << r;
                 }
             }
         }
+        bypasses.insert(k, (loads, writes));
+        joins.push(join);
     }
-    Ok(Some(DiscardSnapshotGuard {
-        branch,
-        join,
-        exit,
-        nested,
-        coverage_exit: false,
-        has_scalar_loads: body.iter().any(scalar),
-        scalar_writes,
-    }))
+    if !coverage {
+        return stop("snapshot guard needs coverage exit");
+    }
+    Ok(Some(DiscardSnapshotGuard { exit, bypasses }))
 }
 
 pub(in crate::lower) fn candidate(p: &[Inst]) -> bool {
@@ -831,6 +800,9 @@ impl<'a> Plan<'a> {
                 }
             }
             while regions.last().is_some_and(|&(end, _)| end == k) {
+                if center && first.iter().any(Option::is_some) {
+                    return stop("snapshot join splits interpolation");
+                }
                 let (_, prior) = regions.pop().expect("bounded region");
                 for (reg, prior) in defined.iter_mut().zip(prior) {
                     *reg &= prior;
@@ -869,7 +841,6 @@ impl<'a> Plan<'a> {
                     let dst = (i.raw[0] >> 18 & 255) as usize;
                     let channel = i.raw[0] >> 8 & 255;
                     if narrowed
-                        || regions.len() != 1
                         || channel >= 31 * 4
                         || !matches!(i.name(), "V_INTERP_P1_F32" | "V_INTERP_P2_F32")
                         || i.raw[0] & 255 != u32::from(second)
@@ -976,7 +947,7 @@ impl<'a> Plan<'a> {
                         && self
                             .guard
                             .as_ref()
-                            .is_some_and(|g| g.branch == k && g.coverage_exit) =>
+                            .is_some_and(|g| g.bypasses.contains_key(&k)) =>
                 {
                     let join = self
                         .layout

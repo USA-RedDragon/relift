@@ -184,6 +184,12 @@ const DISCARD_GUARDED: &[u32] = &[
     0, 0xbf810000,
 ];
 
+const DISCARD_FORWARD: &[u32] = &[
+    0x7e0802f2, 0xbf078102, 0xbe8203f2, 0xbf850009, 0xf4000080, 0xfa000000, 0xbf8cc07f, 0xbf070280,
+    0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x36080802, 0x7c2208f0, 0xbf880003,
+    0xf800180f, 0x04040404, 0xbf810000, 0xf8001890, 0, 0xbf810000,
+];
+
 const DISCARD_NESTED: &[u32] = &[
     0x7e0802f2, 0xbf068102, 0xbf84000a, 0xf4000100, 0xfa000000, 0xbf8cc07f, 0x36080804, 0xbf070480,
     0xbf840004, 0xf4000140, 0xfa000004, 0xbf8cc07f, 0x36080805, 0x7c2208f0, 0xbf880003, 0xf800180f,
@@ -291,6 +297,13 @@ fn main() {
     if arg.as_deref() == Some("guarded") {
         emit("DiscardGuardedCode", DISCARD_GUARDED);
         emit("DiscardGuarded", &guarded_pixel(DISCARD_GUARDED));
+        return;
+    }
+    if arg.as_deref() == Some("forward") {
+        emit("DiscardNestedCode", DISCARD_FORWARD);
+        emit("DiscardNested", &guarded_pixel(DISCARD_FORWARD));
+        emit("DiscardSurvivorsCode", DISCARD_SURVIVORS);
+        emit("DiscardSurvivors", &guarded_pixel(DISCARD_SURVIVORS));
         return;
     }
     if arg.as_deref() == Some("nested") {
