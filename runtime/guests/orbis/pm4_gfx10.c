@@ -1011,9 +1011,12 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
     uint32_t last = ((view >> 13) & 2047) | ((view >> 30) << 11);
     if ((view & (1u << 24)) && (ctrl & 4))
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW.Z_READ_ONLY with Z_WRITE_ENABLE");
-    if ((view & 0x3E000000u) || (size & 0xC000C000u) || first > last)
+    bool stencil_read_only = (view & (1u << 25)) != 0;
+    if (stencil_read_only && !(ctrl & 1))
+        rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW.STENCIL_READ_ONLY without stencil");
+    if ((view & 0x3C000000u) || (size & 0xC000C000u) || first > last)
         rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW or DB_DEPTH_SIZE_XY");
-    if (view && (mode || (ctrl & 1)))
+    if ((first || last) && (mode || (ctrl & 1)))
         rl_orbis_pm4_fail(p, k, "unsupported tiled or stencil DB_DEPTH_VIEW");
     d->depth.test = true;
     d->depth.write = (ctrl & 4) != 0;
@@ -1035,6 +1038,8 @@ static void attachments(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_
         d->depth.front = stencil_face(p, k, ctrl, false);
         d->depth.back = (ctrl & 128) ? stencil_face(p, k, ctrl, true) : d->depth.front;
         d->depth.stencil_write = stencil_writes(d->depth.front) || stencil_writes(d->depth.back);
+        if (stencil_read_only && d->depth.stencil_write)
+            rl_orbis_pm4_fail(p, k, "unsupported DB_DEPTH_VIEW.STENCIL_READ_ONLY with stencil writes");
         lo = rl_orbis_pm4_reg(p, 0xA013);
         hi = rl_orbis_pm4_reg(p, 0xA01B);
         if (d->depth.stencil_write && (lo != rl_orbis_pm4_reg(p, 0xA015) || hi != rl_orbis_pm4_reg(p, 0xA01D)))

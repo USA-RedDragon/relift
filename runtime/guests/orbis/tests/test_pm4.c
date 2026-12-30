@@ -2795,9 +2795,17 @@ static const uint32_t fullscreen[] = {
     };
     uint8_t *s8 = (uint8_t *)(g_mem + 32768);
     static uint8_t expected_s8[65536];
-    for (unsigned face = 0; face < 2; face++) {
+    for (unsigned trial = 0; trial < 8; trial++) {
+        unsigned face = trial & 1;
+        bool read_z = (trial & 2) != 0, read_s = (trial & 4) != 0;
+        uint32_t flags = (trial >> 1) << 24;
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA002, &flags, 1));
         memcpy(g_mem, stencil, sizeof stencil);
         g_mem[2] = face ? 0 : 4;
+        if (read_z)
+            g_mem[5] &= ~4u;
+        if (read_s)
+            g_mem[16] = 0;
         memset(s8, 0xEA, sizeof expected_s8);
         memset(g_mem + 1024, 0, sizeof reference);
         for (unsigned y = 0; y < 16; y++) {
@@ -2810,7 +2818,10 @@ static const uint32_t fullscreen[] = {
             }
         }
         memcpy(expected_s8, s8, sizeof expected_s8);
-        CHECK(rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+        bool tiled_ok = rl_orbis_pm4_run(p, BASE, sizeof stencil / 4);
+        if (!tiled_ok)
+            fprintf(stderr, "tiled read-only flags=%#x: %s\n", flags, p->error);
+        CHECK(tiled_ok);
         for (unsigned y = 0; y < 16; y++) {
             for (unsigned x = 0; x < 16; x++) {
                 uint64_t z, s;
@@ -2818,18 +2829,29 @@ static const uint32_t fullscreen[] = {
                 CHECK(rl_orbis_gfx10_offset(24, 1, 256, x, y, 0xCF, &s));
                 bool inside = x >= 2 && x < 14 && y >= 3 && y < 13;
                 bool pass = inside && (x & 1) == face && (y & 1);
-                if (inside) {
+                if (inside && !read_s) {
                     unsigned high = (x & 1) != face ? (face ? 0x30 : 0) : pass ? (face ? 0xB0 : 0xA0) : face ? 0 : 0xC0;
                     expected_s8[s] = high | (expected_s8[s] & 15);
                 }
                 CHECK_EQ(s8[s], expected_s8[s]);
                 CHECK_EQ(g_mem[1024 + y * 64 + x], pass ? reference[y * 64 + x] : 0);
-                CHECK_EQ(g_mem[16384 + z / 4], pass ? 0x3F000000 : y & 1 ? 0x3F800000 : 0x3E800000);
+                CHECK_EQ(g_mem[16384 + z / 4], pass && !read_z ? 0x3F000000 : y & 1 ? 0x3F800000 : 0x3E800000);
             }
         }
         CHECK(!memcmp(s8, expected_s8, sizeof expected_s8));
     }
-    fprintf(stderr, "GFX10 stencil: both faces, color, D32 and S8 tile matched\n");
+    memcpy(g_mem, stencil, sizeof stencil);
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+    CHECK(strstr(p->error, "DB_DEPTH_VIEW.Z_READ_ONLY"));
+    g_mem[5] &= ~4u;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+    CHECK(strstr(p->error, "DB_DEPTH_VIEW.STENCIL_READ_ONLY"));
+    g_mem[16] = 0;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA002, (uint32_t[]){ 0x03002001 }, 1));
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof stencil / 4));
+    CHECK(strstr(p->error, "tiled or stencil DB_DEPTH_VIEW"));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA002, (uint32_t[]){ 0 }, 1));
+    fprintf(stderr, "GFX10 stencil: both faces, independent read-only aspects, color, D32 and S8 tile matched\n");
     for (unsigned face = 0; face < 2; face++) {
         static const unsigned arithmetic[] = { 5, 6, 8, 9 };
         for (unsigned i = 0; i < 4; i++) {
