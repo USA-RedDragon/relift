@@ -2199,7 +2199,13 @@ pub fn lower_pixel_snapshot(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let mut images = 0;
     for i in p {
         if i.encoding().name.contains("MIMG") {
-            if !matches!(i.name(), "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ") || i.words() != 2 {
+            let fetch = o.ps_input_addr == 0x302
+                && o.color_format == 4
+                && i.name() == "IMAGE_LOAD"
+                && i.raw[0] == 0xf000_0128
+                && i.raw[1] >> 21 == 0;
+            if !(fetch || matches!(i.name(), "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ")) || i.words() != 2
+            {
                 return unsupported(i, "pixel snapshot image");
             }
             images += 1;
@@ -2900,7 +2906,8 @@ fn translate_with_distance(
     t.indexed_pair = indexed_pair;
     t.planes = planes || snapshot;
     t.ngg_arithmetic = matches!(variant, Variant::PackedArithmetic(_));
-    t.pixel_sqrt = layered;
+    t.pixel_sqrt = layered
+        || matches!(variant, Variant::PixelSnapshot) && p.iter().any(|i| i.name() == "IMAGE_LOAD");
     t.snapshot_rcp = matches!(variant, Variant::PixelSnapshot);
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);

@@ -1170,6 +1170,17 @@ impl Catalog {
                 && sh[&10] & (1 << 21) != 0
                 && ctx[&0x1b8] == 1 << 24
                 && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16"));
+        let array_fetch = inputs == 0x302
+            && ena == inputs
+            && (1..=8).contains(&declared)
+            && (2..=32).contains(&users)
+            && !program.iter().any(|i| i.name() == "S_LOAD_DWORDX8")
+            && program.iter().any(|i| i.name() == "S_LOAD_DWORDX16")
+            && program
+                .iter()
+                .filter(|i| i.name().starts_with("IMAGE_"))
+                .map(Inst::name)
+                .eq(["IMAGE_LOAD", "IMAGE_SAMPLE"]);
         if !back_edges
             && persp
             && !flat
@@ -1179,10 +1190,11 @@ impl Catalog {
             && colour == 4
             && mode == 0xc0000
             && wave == 64
-            && inputs == 2
+            && (inputs == 2 || array_fetch)
             && ctx[&0x1b8] & !(1 << 24) == 0
             && (level_zero
-                || (shifted
+                || (array_fetch
+                    || shifted
                     || declared == 1
                         && program.iter().any(|i| i.name() == "S_BUFFER_LOAD_DWORDX8"))
                     && program.iter().any(|i| i.name() == "S_WQM_B64"))
@@ -1192,13 +1204,19 @@ impl Catalog {
             } else {
                 snapshot::prove(&program, users)?
             };
-            let channels =
-                pixel::buffered::prove(&program, users, declared, level_zero, &mut plan.inline)?;
+            let channels = pixel::buffered::prove(
+                &program,
+                users,
+                declared,
+                level_zero,
+                array_fetch,
+                &mut plan.inline,
+            )?;
             if level_zero && plan.inline.len() != plan.samples.len() {
                 return Err("level-zero sampler count".into());
             }
             let mut requirements = (1 << 31) | 8192 | 1024 | 256 | 16 | 2;
-            if shifted || level_zero {
+            if shifted || level_zero || array_fetch {
                 requirements |= (1 << 30) | (declared << 19);
                 requirements |= dense_parameters(&channels, declared)
                     .ok_or("shifted sampler sparse parameters")?;

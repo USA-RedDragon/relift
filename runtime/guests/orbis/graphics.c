@@ -709,8 +709,13 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
     if (ps->requirements & RL_ORBIS_PS_ARITHMETIC) {
         unsigned count = (ps->requirements & RL_ORBIS_PS_DECLARED_PARAMS) >> 19;
         uint32_t channels = ps->param_channels[0];
+        bool layered = ps->ps_input_addr == 0x302 && ps->color_format == 4 && record && record->load_count == 2 &&
+                       samples && samples[0].dimension == 5 && samples[0].inline_sampler[0] == UINT32_MAX &&
+                       samples[1].dimension == 1 && samples[1].inline_sampler[0] != UINT32_MAX &&
+                       !samples[0].constant_sampler && !samples[1].constant_sampler &&
+                       rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
         if (!count || count > 8 || !images || discard || !param || !ps->pixel_load_count || !ps->pixel_loads ||
-            ps->wave_size != 64 || ps->ps_input_addr != 2 || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
+            ps->wave_size != 64 || (!layered && ps->ps_input_addr != 2) || ps->param_channels[1] || ps->param_channels[2] || ps->param_channels[3] ||
             (count < 8 && (channels >> (4 * count)))) {
             issue(pair, "shifted sampler launch");
             return 0;
@@ -817,6 +822,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         }
         bool arithmetic = (ps & RL_ORBIS_PS_ARITHMETIC) != 0;
         if (arithmetic) {
+            if (snapshot && pair->pixel->ps_input_addr == 0x302)
+                position_raster(p, pair, primitive);
             const uint32_t allowed = RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP | RL_ORBIS_PS_DECLARED_PARAMS |
                                      RL_ORBIS_PS_LAST_EXTRA_PARAM | RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_PARAM1 |
                                      RL_ORBIS_PS_PARAM0_ZW;

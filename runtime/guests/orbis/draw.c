@@ -2353,7 +2353,12 @@ static bool pixel_loads(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         if (offset >= (1u << 20) || (offset & 3))
             return rl_orbis_pm4_fail(p, k, "PS scalar offset");
         uint64_t base = (uint64_t)(l->buffer ? root[1] & 65535 : root[1]) << 32 | root[0];
-        if (l->buffer && (root[1] >> 16 > 1 || offset + bytes > root[2] || base > (UINT64_C(1) << 48) - root[2]))
+        bool structured = l->buffer && (ps->requirements & RL_ORBIS_PS_ARITHMETIC) && ps->ps_input_addr == 0x302 &&
+                          ps->color_format == 4 && root[1] >> 16 == 16 && !(root[3] >> 30) &&
+                          bytes == 16 && !((base | offset) & 15);
+        if (structured && offset + bytes > root[2])
+            return rl_orbis_pm4_fail(p, k, "structured scalar read beyond the unscaled record limit");
+        if (l->buffer && ((!structured && root[1] >> 16 > 1) || offset + bytes > root[2] || base > (UINT64_C(1) << 48) - root[2]))
             return rl_orbis_pm4_fail(p, k, "PS scalar buffer bounds or stride");
         const char *name = "PS scalar values";
         if (!snapshot_span(p, k, name, base, (uint32_t)offset, bytes, 4))
@@ -2696,6 +2701,41 @@ static void normalize_inline_image(uint32_t *t)
         t[2] |= 1u << 31;
 }
 
+static bool layered_array(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          const uint32_t *t, rl_orbis_texture *texture)
+{
+    if ((t[1] & ~255u) != ((3u << 30) | (7u << 20)) || t[2] != ((63u << 14) | 15) ||
+        t[3] != ((13u << 28) | (RL_ORBIS_4KB_S << 20) | 0x204) || t[4] != 31 ||
+        t[5] != 0x700000 || t[6] || t[7])
+        return rl_orbis_pm4_fail(p, k, "layered array needs one 64x64x32 4KB_S R16_UNORM level");
+    uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
+    if (!snapshot_span(p, k, "layered array", address, 0, 64 * 64 * 32 * 2, 4096))
+        return false;
+    texture[0] = (rl_orbis_texture){ .image = { address, 64, 64, 128, 2, RL_ORBIS_4KB_S, 0, 64 * 32 },
+        .depth = 32, .array = true, .combined = true, .sampled_format = VK_FORMAT_R16_UNORM,
+        .selectors = 0x204, .mip_levels = 1, .anisotropy = 1.0f };
+    return check_texture_overlap(p, k, d, &texture[0].image);
+}
+
+static bool layered_color(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          uint32_t *resolved, rl_orbis_texture *texture)
+{
+    if ((resolved[1] & ~255u) != ((3u << 30) | (77u << 20)) || resolved[2] != 63 ||
+        resolved[3] != ((9u << 28) | 0xFAC) || (resolved[4] && resolved[4] != 255) ||
+        resolved[5] != 0x700000 || resolved[6] || resolved[7])
+        return rl_orbis_pm4_fail(p, k, "layered sample needs one linear 256x1 RGBA32_FLOAT level");
+    uint64_t address = ((uint64_t)(resolved[1] & 255) << 40) | ((uint64_t)resolved[0] << 8);
+    if (!snapshot_span(p, k, "layered sample", address, 0, 256 * 16, 256))
+        return false;
+    if (resolved[8] != 0x92u || resolved[9] != (4095u << 12) ||
+        resolved[10] != ((5u << 20) | (2u << 24) | (2u << 26)) || resolved[11])
+        return rl_orbis_pm4_fail(p, k, "layered sampler requires clamp-to-edge, linear filters and full LOD range");
+    resolved[2] |= 1u << 31;
+    texture[0].combined = true;
+    texture[0].sampled_format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    return ordered_sampled_image(p, k, resolved, d, &texture[0]);
+}
+
 /** @brief Version 5 uses a split array descriptor at +16 and a scalar
  * pointer at +8. The shader masks XY to six bits and layer to five.
  * Mesa gfx10-rsrc.json: formats 7 and 77 are R16_UNORM and RGBA32F.
@@ -2713,33 +2753,7 @@ static bool layered_images(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     uint32_t f = flat[0];
     if (f < 0x3F800000u || f >= 0x4F000000u || ((f >> 23) < 150 && (f & ((1u << (150 - (f >> 23))) - 1))))
         return rl_orbis_pm4_fail(p, k, "layered scalar value requires a positive integral F32 in I32 range");
-    const uint32_t *t = info + 2;
-    if ((t[1] & ~255u) != ((3u << 30) | (7u << 20)) || t[2] != ((63u << 14) | 15) ||
-        t[3] != ((13u << 28) | (RL_ORBIS_4KB_S << 20) | 0x204) || t[4] != 31 ||
-        t[5] != 0x700000 || t[6] || t[7])
-        return rl_orbis_pm4_fail(p, k, "layered array needs one 64x64x32 4KB_S R16_UNORM level");
-    uint64_t address = ((uint64_t)(t[1] & 255) << 40) | ((uint64_t)t[0] << 8);
-    if (!snapshot_span(p, k, "layered array", address, 0, 64 * 64 * 32 * 2, 4096))
-        return false;
-    texture[0] = (rl_orbis_texture){ .image = { address, 64, 64, 128, 2, RL_ORBIS_4KB_S, 0, 64 * 32 },
-        .depth = 32, .array = true, .combined = true, .sampled_format = VK_FORMAT_R16_UNORM,
-        .selectors = 0x204, .mip_levels = 1, .anisotropy = 1.0f };
-    if (!check_texture_overlap(p, k, d, &texture[0].image))
-        return false;
-    if ((resolved[1] & ~255u) != ((3u << 30) | (77u << 20)) || resolved[2] != 63 ||
-        resolved[3] != ((9u << 28) | 0xFAC) || (resolved[4] && resolved[4] != 255) ||
-        resolved[5] != 0x700000 || resolved[6] || resolved[7])
-        return rl_orbis_pm4_fail(p, k, "layered sample needs one linear 256x1 RGBA32_FLOAT level");
-    address = ((uint64_t)(resolved[1] & 255) << 40) | ((uint64_t)resolved[0] << 8);
-    if (!snapshot_span(p, k, "layered sample", address, 0, 256 * 16, 256))
-        return false;
-    if (resolved[8] != 0x92u || resolved[9] != (4095u << 12) ||
-        resolved[10] != ((5u << 20) | (2u << 24) | (2u << 26)) || resolved[11])
-        return rl_orbis_pm4_fail(p, k, "layered sampler requires clamp-to-edge, linear filters and full LOD range");
-    resolved[2] |= 1u << 31;
-    texture[1].combined = true;
-    texture[1].sampled_format = VK_FORMAT_R32G32B32A32_SFLOAT;
-    return ordered_sampled_image(p, k, resolved, d, &texture[1]);
+    return layered_array(p, k, d, info + 2, texture) && layered_color(p, k, d, resolved, texture + 1);
 }
 
 static bool indexed_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -2877,7 +2891,10 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         uint32_t image = samples[i].image_sgpr, sampler = samples[i].inline_sampler[0];
         bool array = (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) && samples[i].dimension == 5 && sampler != UINT32_MAX;
         bool constant = samples[i].constant_sampler;
-        if ((!array && samples[i].dimension != 1) ||
+        bool layered = (pair->pixel->requirements & RL_ORBIS_PS_ARITHMETIC) && pair->pixel->ps_input_addr == 0x302 &&
+                       pair->pixel->color_format == 4;
+        bool fetch = layered && i == 0 && samples[i].dimension == 5 && sampler == UINT32_MAX;
+        if ((!array && !fetch && samples[i].dimension != 1) ||
             (constant && (extended || (pair->pixel->requirements & RL_ORBIS_PS_DISCARD) ||
                           samples[i].query_lod || samples[i].depth_compare)) ||
             (!constant && (samples[i].inline_sampler[1] || samples[i].inline_sampler[2] ||
@@ -2912,6 +2929,11 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
         memcpy(t, image_words, 8 * sizeof(*t));
         if (!query && ((t[3] & 0xFF000u) || (t[5] & 0xF0u)))
             return rl_orbis_pm4_fail(p, k, "PS snapshot requires a single image level");
+        if (fetch) {
+            if (!layered_array(p, k, d, t, &texture[i]))
+                return false;
+            continue;
+        }
         if (constant) {
             memcpy(t + 8, samples[i].inline_sampler, sizeof samples[i].inline_sampler);
         } else if (sampler == UINT32_MAX) {
@@ -2935,6 +2957,11 @@ static bool pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
             return rl_orbis_pm4_fail(p, k, "pixel discard IMAGE_GET_LOD requires base-level-zero and linear mip filtering with normalized coordinates");
         texture[i].combined = true;
         texture[i].array = array;
+        if (layered && ((t[1] >> 20) & 511u) == 77) {
+            if (!layered_color(p, k, d, t, &texture[i]))
+                return false;
+            continue;
+        }
         normalize_inline_image(t);
         if (!ordered_sampled_image(p, k, t, d, &texture[i]))
             return false;

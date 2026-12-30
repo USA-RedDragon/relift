@@ -5,6 +5,7 @@ pub(crate) fn prove(
     users: u32,
     declared: u32,
     level_zero: bool,
+    array_fetch: bool,
     inline: &mut Vec<[u32; 4]>,
 ) -> Result<[u32; 4], String> {
     let mut constants = [None; 108];
@@ -15,6 +16,9 @@ pub(crate) fn prove(
         scalars: (1u128 << users) - 1,
         exported: false,
     };
+    if array_fetch {
+        state.values[2..4].fill(Value::Ready);
+    }
     let mut saved = None;
     let mut whole = false;
     let mut restored = level_zero;
@@ -131,6 +135,21 @@ pub(crate) fn prove(
                 let attr = (w >> 10) & 63;
                 super::super::record_channels(&mut channels, attr, 1 << ((w >> 8) & 3));
             }
+            "IMAGE_LOAD" if array_fetch && whole && w == 0xf000_0128 && z >> 21 == 0 => {
+                let addr = (z & 255) as usize;
+                let dest = (z >> 8 & 255) as usize;
+                for (j, max) in [63, 63, 31].into_iter().enumerate() {
+                    if !matches!(state.values.get(addr + j), Some(Value::Bounded(bound)) if *bound <= max)
+                    {
+                        return Err("array fetch unbounded coordinate".into());
+                    }
+                }
+                if state.values[dest] == Value::Pending {
+                    return Err("array fetch pending overwrite".into());
+                }
+                state.values[dest] = Value::Pending;
+                vm.push(dest..dest + 1);
+            }
             "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ"
                 if i.words() == 2
                     && z >> 26 == 0
@@ -231,9 +250,54 @@ pub(crate) fn prove(
             n if level_zero && (n.starts_with("V_CMP") || n == "V_CNDMASK_B32") => {
                 return Err("level-zero mask dataflow".into());
             }
+            "V_CVT_I32_F32" | "V_AND_B32" | "V_MADMK_F32" | "V_SQRT_F32" | "V_BFI_B32"
+                if array_fetch && whole =>
+            {
+                array_vector(&mut state, i)?;
+            }
+            n if array_fetch && (n.starts_with("V_CMP") || n == "V_CNDMASK_B32") => {
+                return Err("array fetch mask dataflow".into());
+            }
             n if n.starts_with("V_") => state.vector(i, &mut vcc)?,
             n => return Err(format!("buffered pixel {n}")),
         }
     }
     Err("buffered missing end".into())
+}
+
+fn array_vector(state: &mut State, i: &Inst) -> Result<(), String> {
+    let [w, z, ..] = i.raw;
+    let dst = (w >> 17 & 255) as usize;
+    let src = w & 511;
+    let (dest, value) = match (i.name(), i.encoding().name) {
+        ("V_CVT_I32_F32" | "V_SQRT_F32", "ENC_VOP1") => {
+            if src >= 256 {
+                state.require(src - 256)?;
+            } else if i.name() != "V_CVT_I32_F32" || src > 107 || state.scalars & (1 << src) == 0 {
+                return Err("array fetch unavailable coordinate".into());
+            }
+            (dst, Value::Ready)
+        }
+        ("V_AND_B32", "ENC_VOP2") if (128..=192).contains(&src) => {
+            state.require(w >> 9 & 255)?;
+            (dst, Value::Bounded((src - 128) as u8))
+        }
+        ("V_MADMK_F32", "VOP2_INST_LITERAL") if src >= 256 => {
+            state.require(src - 256)?;
+            state.require(w >> 9 & 255)?;
+            (dst, Value::Ready)
+        }
+        ("V_BFI_B32", "VOP3_INST_LITERAL")
+            if z & 511 == 255 && (240..=248).contains(&(z >> 9 & 511)) && z & (1 << 26) != 0 =>
+        {
+            state.require(z >> 18 & 255)?;
+            ((w & 255) as usize, Value::Ready)
+        }
+        _ => return Err(format!("array fetch {} controls", i.name())),
+    };
+    if state.values[dest] == Value::Pending {
+        return Err("array fetch vector overwrites pending sample".into());
+    }
+    state.values[dest] = value;
+    Ok(())
 }

@@ -2622,6 +2622,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - PS5 level-zero pixel snapshots accept 2D `IMAGE_SAMPLE_LZ` with `S_LOAD_DWORDX16` image tables, no WQM and a proven four-word inline constant sampler per sample. `S_MOV_B64` literals with bit 31 set are refused. Exact pixels on AMD hardware remain unproven.
 
+- Ordered pixel snapshots can fetch one masked red channel from a single-level 64×64×32 R16_UNORM array before sampling a 2D image. Other array layouts, unbounded coordinates and nonzero fetch levels still need bounds and descriptor proofs. Stride-16 sampler reads use the unscaled byte limit, as in the indexed sampler: RDNA 2 Tables 33 and 37 disagree on the units of `NUM_RECORDS`. Probe the ambiguous range and check the array fetch and packed result against hardware.
+
 ### PS5 discard snapshots: indexed loop reads
 
 - The pixel retirement loop accepts one unconditional `S_BUFFER_LOAD_DWORD` with an invariant descriptor, a zero-based byte counter and a four-byte increment. The 128-word snapshot includes the terminating header visit. Other steps, multiple indexed reads, conditional reads and unproved bounds still stop. Prove their addresses and read guards before widening the snapshot.

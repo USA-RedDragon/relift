@@ -17,6 +17,7 @@ enum Value {
     Undefined,
     First(u8),
     Center(u8),
+    Bounded(u8),
     Pending,
     Ready,
     Packed,
