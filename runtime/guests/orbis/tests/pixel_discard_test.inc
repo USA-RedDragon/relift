@@ -409,6 +409,9 @@ static void catalog_discard_guarded(unsigned first, unsigned count, bool nested,
         { unmapped, 0, 0, 0, true },
         { unmapped, 1, 0, 0, false },
         { source, 0xbf800000, 0x3f800000, 0, false },
+        { source, 0x3f800000, 0x3f800000, 0, true },
+        { source, 0x3f000000, 0x3f800000, 0, true },
+        { unmapped, 0x3f800000, 0, 0, false },
     };
     CHECK(first + count <= sizeof cases / sizeof *cases);
     for (unsigned i = first; i < first + count; ++i) {
@@ -468,7 +471,7 @@ TEST(pm4_gfx10_discard_guarded_nested)
 
 TEST(pm4_gfx10_discard_guarded_survivors)
 {
-    catalog_discard_guarded(1, 1, false, true);
+    catalog_discard_guarded(7, 2, false, true);
 }
 
 TEST(pm4_gfx10_discard_guarded_empty_wave)
@@ -478,7 +481,7 @@ TEST(pm4_gfx10_discard_guarded_empty_wave)
 
 TEST(pm4_gfx10_discard_guarded_survivors_unmapped)
 {
-    catalog_discard_guarded(5, 1, false, true);
+    catalog_discard_guarded(9, 1, false, true);
 }
 
 TEST(pm4_gfx10_exact_discard)
