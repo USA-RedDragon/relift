@@ -5,6 +5,7 @@
  */
 #include "draw.h"
 #include "pm4_shadow.h"
+#include "pm4_pair.h"
 #include "draw_logexp.h"
 #include "bulk_copy.h"
 #include "compute.h"
@@ -165,6 +166,7 @@ typedef struct draw_job {
     logexp_bank *logexp;
     rlvk_handle sets[2], descriptors, bindings[2];
     uint8_t *before, *after;
+    rl_pair_job *pair_job;
     uint8_t dcc[];
 } draw_job;
 
@@ -804,6 +806,7 @@ static void destroy(rlvk_retired *entry)
     free(j->after);
     free(j->saved);
     logexp_release(j->logexp);
+    free(j->pair_job);
     free(j->texels);
     free(j);
 }
@@ -1833,8 +1836,11 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
         if (!j->before || !j->after)
             return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
     }
-    if (rl_shadow_on())
+    if (rl_shadow_on()) {
         rl_shadow_load(p, d, j->colors);
+        if (rl_pair_on())
+            j->pair_job = rl_pair_load(p, d, j->colors, j->dcc);
+    }
     if (!j->colors && !transfer(p, &j->fragment_store, j->before, NULL, 0, 0, SH_STORE))
         return rl_orbis_pm4_fail(p, k, "guest fragment storage image read failed");
     for (unsigned i = 0; i < j->colors; i++)
@@ -2795,16 +2801,6 @@ static bool descriptor_offset(const rl_orbis_descriptor_path *path, const uint32
     return *offset % 4 == 0;
 }
 
-/** @brief Mesa d31140da gfx10SwizzlePattern.h pattern 25, 16 pipes,
- * 32 bpp pipe-aligned R_X. Slice zero, byte offset in a 512x512 tile. */
-static unsigned sampled_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
-{
-    unsigned low = ((x >> 3) & 1) | ((y >> 3) & 2) | ((x >> 4) & 4) | ((y >> 3) & 8) |
-                   ((x >> 3) & 16) | ((y >> 2) & 32) | ((x >> 2) & 64) | ((y >> 1) & 128);
-    unsigned pipe = (((x ^ y) >> 3) & 3) | (((y >> 3) ^ (x >> 4)) & 4) | (((x >> 2) ^ (y >> 3)) & 8);
-    return low | (((pipe ^ pipe_xor) & 15) << 8);
-}
-
 /** @brief Mesa ac_descriptors.h and radv_meta_clear.c: GFX10 fast clears
  * with alpha on MSB. radv_meta_nir.c stores SINGLE at the block origin. */
 static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_attachment *a,
@@ -2823,7 +2819,7 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
             address += sizeof sampled;
             for (unsigned y = top; y < top + 512 && y < a->height; y += 8) {
                 for (unsigned x = left; x < left + 512 && x < a->width; x += 8) {
-                    unsigned offset = sampled_key_offset(x, y, a->pipe_bank_xor);
+                    unsigned offset = rl_orbis_gfx10_key_offset(x, y, a->pipe_bank_xor);
                     unsigned key = keys[offset];
                     if (target)
                         keys[offset] = 0xff;
@@ -4603,7 +4599,8 @@ static bool dcc_state(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_or
                 return rl_orbis_pm4_fail(p, k, "DCC metadata overlaps texture mip");
     }
     for (uint32_t off = 0; off < c->dcc_bytes; off += 4096)
-        if (!rl_shadow_read(p, SH_METADATA, c->dcc_base + off, keys + off, 4096))
+        if (!(rl_pair_on() ? rl_pair_read_keys(p, c->dcc_base + off, keys + off) :
+              rl_shadow_read(p, SH_METADATA, c->dcc_base + off, keys + off, 4096)))
             return rl_orbis_pm4_fail(p, k, "DCC metadata unreadable");
     return true;
 }
@@ -5119,8 +5116,11 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
             }
         }
     }
-    if (ok && rl_shadow_on())
+    if (ok && rl_shadow_on()) {
         rl_shadow_produce(p, d, j->colors);
+        if (j->pair_job)
+            rl_pair_finish(j->pair_job, p, d, j->colors, j->dcc);
+    }
     if (ok && !rl_vkdev_lost())
         save_spare(p, j);
     destroy(&j->retired);

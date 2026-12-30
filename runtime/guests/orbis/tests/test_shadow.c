@@ -1,6 +1,7 @@
 #include "orbis_int.h"
 #include "runner.h"
 #include "pm4_shadow.h"
+#include "pm4_pair.h"
 #include "surface_gfx10.h"
 
 #include <pthread.h>
@@ -303,5 +304,232 @@ TEST(orbis_shadow_classes)
     rl_shadow_produce(p, &d, 1);
     rl_shadow_access(SH_TEXTURE, UINT64_MAX, 2, false);
     CHECK_EQ(rl_shadow_get().first[SH_UNKNOWN], 2);
+    rl_orbis_pm4_free(p);
+}
+
+static rl_orbis_pm4_draw pair_target(void)
+{
+    rl_orbis_pm4_draw d = target();
+    d.color->dcc_base = base + 4 * page;
+    d.color->dcc_bytes = 4096;
+    d.raster.right = d.raster.bottom = 128;
+    rl_pair_enable(false);
+    return d;
+}
+
+static void pair_draw(rl_orbis_pm4 *p, rl_orbis_pm4_draw *d, const uint8_t *before, const uint8_t *after)
+{
+    rl_pair_job *job = rl_pair_load(p, d, 1, before);
+    CHECK(job);
+    rl_pair_finish(job, p, d, 1, after);
+    free(job);
+}
+
+TEST(orbis_pairs_expanded)
+{
+    uint64_t out = setup_span();
+    CHECK(out);
+    rl_orbis_pm4 *p = processor();
+    CHECK(p);
+    CHECK_EQ(attach(out, 4, 1, 4, 0x30), 0);
+    CHECK_EQ(attach(out, 8, 5, 0, 0x30), 0);
+    rl_orbis_pm4_draw d = pair_target();
+    uint8_t keys[4096];
+    memset(keys, 255, sizeof keys);
+    keys[4095] = 1;
+    pair_draw(p, &d, keys, keys);
+    const rl_shadow_kind reads[] = { SH_COMMAND, SH_REGISTER, SH_SHADER, SH_DESCRIPTOR, SH_INDIRECT,
+        SH_VERTEX, SH_INDEX, SH_TEXTURE, SH_CONSTANT, SH_METADATA };
+    for (unsigned i = 0; i < sizeof reads / sizeof *reads; i++)
+        rl_shadow_access(reads[i], base - 16, 16, false);
+    pair_draw(p, &d, keys, keys);
+    rl_pair_result a = rl_pair_last();
+    CHECK_EQ(a.fail, 0);
+    CHECK(a.joint);
+    CHECK_EQ(a.payload.runs, 2);
+    CHECK_EQ(a.meta.runs, 2);
+    CHECK_EQ(a.payload.duplicates, 1);
+    CHECK_EQ(a.meta.duplicates, 1);
+    CHECK_EQ(a.first.active, 256);
+    CHECK_EQ(a.first.unused, 3840);
+    CHECK_EQ(a.first.unused_other, 1);
+    CHECK_EQ(a.first.changed, 0);
+    CHECK(a.full && !a.blend && a.mask == 15);
+    for (unsigned i = 0; i < sizeof reads / sizeof *reads; i++)
+        CHECK_EQ(a.disjoint[reads[i]], 1);
+    d.raster.left = 12;
+    d.color->blend = true;
+    d.color->write_mask = 5;
+    keys[4095] = 2;
+    pair_draw(p, &d, keys, keys);
+    a = rl_pair_last();
+    CHECK_EQ(a.fail, PAIR_GAP_KEYS);
+    CHECK(!a.full && a.blend && a.mask == 5);
+    uint8_t clear[4096];
+    memcpy(clear, keys, sizeof keys);
+    clear[0] = 16;
+    clear[257] = 64;
+    clear[4095] = 3;
+    pair_draw(p, &d, clear, keys);
+    a = rl_pair_last();
+    CHECK(a.fail & PAIR_BEFORE);
+    CHECK(a.fail & PAIR_CHANGED);
+    CHECK_EQ(a.second.origin, 1);
+    CHECK_EQ(a.second.constant, 1);
+    CHECK_EQ(a.second.changed, 3);
+    CHECK_EQ(a.second.after_other, 0);
+    pair_draw(p, &d, keys, clear);
+    a = rl_pair_last();
+    CHECK(a.fail & PAIR_AFTER);
+    CHECK_EQ(a.second.after_other, 2);
+    pair_draw(p, &d, keys, keys);
+    CHECK(rl_pair_last().fail & PAIR_AFTER);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_pairs_views)
+{
+    uint64_t out = setup_span();
+    CHECK(out);
+    rl_orbis_pm4 *p = processor();
+    CHECK(p);
+    CHECK_EQ(attach(out, 4, 1, 4, 0x30), 0);
+    CHECK_EQ(attach(out, 8, 5, 0, 0x30), 0);
+    rl_orbis_pm4_draw d = pair_target();
+    uint8_t keys[4096];
+    memset(keys, 255, sizeof keys);
+    pair_draw(p, &d, keys, keys);
+    rl_orbis_pm4_draw b = d;
+    b.color->image.address += 8 * page;
+    b.color->image.width--;
+    b.color->image.height--;
+    b.color->image.pitch += 512;
+    b.color->image.storage_rows += 128;
+    b.color->image.mode = 0;
+    b.color->image.pipe_bank_xor = 1;
+    b.color->format = RL_ORBIS_R32F;
+    b.color->srgb = b.color->swap_rb = true;
+    b.color->extra_layers = 1;
+    b.color->dcc_base += 8 * page;
+    b.depth.test = true;
+    pair_draw(p, &b, keys, keys);
+    uint64_t required = PAIR_ADDRESS | PAIR_EXTENT | PAIR_PITCH | PAIR_ROWS | PAIR_MODE | PAIR_XOR |
+                        PAIR_FORMAT | PAIR_SRGB | PAIR_ORDER | PAIR_LAYER | PAIR_METADATA | PAIR_DEPTH;
+    CHECK_EQ(rl_pair_last().fail & required, required);
+    pair_draw(p, &d, keys, keys);
+    CHECK_EQ(attach(out, 16, 1, 2, 0x10), 0);
+    CHECK_EQ(attach(out, 17, 1, 4, 3), 0);
+    pair_draw(p, &d, keys, keys);
+    rl_pair_result a = rl_pair_last();
+    CHECK_EQ(a.block[SH_ATTACH], 2);
+    CHECK(a.fail & PAIR_PARTIAL);
+    CHECK(a.fail & PAIR_CPU);
+    CHECK(a.fail & PAIR_RIGHTS);
+    CHECK(a.fail & PAIR_TOPOLOGY);
+    CHECK(!a.joint);
+    pair_draw(p, &d, keys, keys);
+    a = rl_pair_last();
+    CHECK_EQ(a.payload.partial, 1);
+    CHECK_EQ(a.meta.cpu, 1);
+    d.color->dcc_base = base + 8 * page;
+    pair_draw(p, &d, keys, keys);
+    CHECK(rl_pair_last().fail & PAIR_PLANES);
+    rl_orbis_pm4_free(p);
+}
+
+static void *pair_attach(void *arg)
+{
+    return attach(*(uint64_t *)arg, 20, 1, 3, 3) ? arg : NULL;
+}
+
+TEST(orbis_pairs_gap)
+{
+    uint64_t out = setup_span();
+    CHECK(out);
+    rl_orbis_pm4 *p = processor();
+    CHECK(p);
+    CHECK_EQ(attach(out, 4, 1, 4, 0x30), 0);
+    CHECK_EQ(attach(out, 8, 5, 0, 0x30), 0);
+    rl_orbis_pm4_draw d = pair_target();
+    uint8_t keys[4096];
+    memset(keys, 255, sizeof keys);
+    pair_draw(p, &d, keys, keys);
+    const rl_shadow_kind stops[] = { SH_EVENT, SH_RELEASE, SH_ACQUIRE, SH_WAIT, SH_SYNC, SH_COMPUTE, SH_DMA };
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; i++)
+        rl_shadow_stop(stops[i]);
+    rl_shadow_access(SH_LABEL, out, 4, false);
+    rl_shadow_access(SH_COMMAND, base + 8 * page - 1, 2, false);
+    rl_shadow_access(SH_REGISTER, base + 12 * page + 4095, 1, false);
+    rl_shadow_access(SH_VERTEX, base + 12 * page + 4096, 4, false);
+    pthread_t other;
+    CHECK_EQ(pthread_create(&other, NULL, pair_attach, &out), 0);
+    for (unsigned i = 0; i < 100; i++)
+        rl_shadow_access(SH_TEXTURE, out, 64, false);
+    void *result;
+    CHECK_EQ(pthread_join(other, &result), 0);
+    rl_shadow_access(SH_CONSTANT, out, 4, false);
+    pair_draw(p, &d, keys, keys);
+    rl_pair_result a = rl_pair_last();
+    for (unsigned i = 0; i < sizeof stops / sizeof *stops; i++)
+        CHECK_EQ(a.block[stops[i]], 1);
+    CHECK_EQ(a.block[SH_LABEL], 1);
+    CHECK_EQ(a.hit[SH_COMMAND], 1);
+    CHECK_EQ(a.hit[SH_REGISTER], 1);
+    CHECK_EQ(a.disjoint[SH_VERTEX], 1);
+    CHECK_EQ(a.block[SH_ATTACH], 1);
+    CHECK_EQ(a.unknown[SH_CONSTANT], 1);
+    CHECK(a.fail & PAIR_OVERLAP);
+    CHECK(a.fail & PAIR_BOUNDARY);
+    CHECK(a.fail & PAIR_UNKNOWN);
+    rl_orbis_pm4_free(p);
+}
+
+static bool pair_watch(uint64_t addr, uint64_t size)
+{
+    return addr == base && size == page;
+}
+
+TEST(orbis_pairs_guards)
+{
+    uint64_t out = setup_span();
+    CHECK(out);
+    rl_orbis_pm4 *p = processor();
+    CHECK(p);
+    CHECK_EQ(attach(out, 4, 1, 4, 0x30), 0);
+    rl_orbis_pm4_draw d = pair_target();
+    uint8_t keys[4096];
+    memset(keys, 255, sizeof keys);
+    pair_draw(p, &d, keys, keys);
+    uint64_t token;
+    rl_orbis_direct_run run;
+    size_t n;
+    CHECK_EQ(rl_orbis_direct_pin(base, 65536, &run, 1, &n, &token), RL_DIRECT_OK);
+    pair_draw(p, &d, keys, keys);
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK_EQ(rl_pair_last().fail, PAIR_BUSY);
+    rl_vm *vm = rl_orbis_vm();
+    __atomic_store_n(&vm->host_import_hook, pair_watch, __ATOMIC_RELEASE);
+    pair_draw(p, &d, keys, keys);
+    __atomic_store_n(&vm->host_import_hook, NULL, __ATOMIC_RELEASE);
+    CHECK(rl_pair_last().fail & PAIR_WATCH);
+    CHECK_EQ(rl_pair_last().next_meta.watched, 1);
+    CHECK_EQ(attach(out, 8, 1, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    pair_draw(p, &d, keys, keys);
+    CHECK(rl_pair_last().fail & PAIR_EXEC);
+    CHECK_EQ(rl_pair_last().next_payload.executable, 1);
+    d.color->write_mask = 0;
+    d.raster.right = 0;
+    d.color->image.pitch--;
+    p->ordered_memory = false;
+    rl_pair_job *job = rl_pair_load(p, &d, 2, keys);
+    CHECK(job);
+    rl_pair_finish(job, p, &d, 2, keys);
+    free(job);
+    uint64_t bad = PAIR_OWNER | PAIR_LAYOUT | PAIR_MASK | PAIR_SCISSOR | PAIR_COLORS;
+    CHECK_EQ(rl_pair_last().fail & bad, bad);
+    CHECK_EQ(rl_orbis_munmap(base + 4 * page, page), 0);
+    pair_draw(p, &d, keys, keys);
+    CHECK(rl_pair_last().fail & PAIR_IDENTITY);
+    CHECK_EQ(rl_pair_last().next_meta.status, RL_DIRECT_NOT_DIRECT);
     rl_orbis_pm4_free(p);
 }

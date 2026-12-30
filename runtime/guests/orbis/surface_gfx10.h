@@ -49,4 +49,14 @@ void rl_orbis_gfx10_tile_64kb(const rl_orbis_gfx10_layout *layout, uint8_t *tile
                               size_t stride, uint32_t width, uint32_t height, uint32_t mode, uint32_t bytes,
                               uint16_t tile_origin);
 
+/** @brief Mesa d31140da gfx10SwizzlePattern.h pattern 25, 16 pipes,
+ * 32 bpp pipe-aligned R_X. Slice zero, byte offset in a 512x512 tile. */
+static inline unsigned rl_orbis_gfx10_key_offset(unsigned x, unsigned y, unsigned pipe_xor)
+{
+    unsigned low = ((x >> 3) & 1) | ((y >> 3) & 2) | ((x >> 4) & 4) | ((y >> 3) & 8) |
+                   ((x >> 3) & 16) | ((y >> 2) & 32) | ((x >> 2) & 64) | ((y >> 1) & 128);
+    unsigned pipe = (((x ^ y) >> 3) & 3) | (((y >> 3) ^ (x >> 4)) & 4) | (((x >> 2) ^ (y >> 3)) & 8);
+    return low | (((pipe ^ pipe_xor) & 15) << 8);
+}
+
 #endif

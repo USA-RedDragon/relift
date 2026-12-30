@@ -13,6 +13,7 @@
  */
 #include "orbis_int.h"
 #include "pm4_shadow.h"
+#include "pm4_pair.h"
 #include "fault_exit.h"
 #include <relift/finish.h>
 
@@ -1771,6 +1772,79 @@ static rl_orbis_direct_result pin_locked(uint64_t addr, uint64_t size, rl_orbis_
     g_pin = (direct_pin){ ++g_pin_serial, addr, size, a->offset + runs[0].offset };
     *token = g_pin.token;
     return RL_DIRECT_OK;
+}
+
+void rl_pair_vm(rl_pair_job *job, const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, bool finish)
+{
+    static backing_interval ranges[PAIR_LIMIT];
+    static rl_pair_maps maps;
+    const rl_orbis_color *c = d->color;
+    pthread_mutex_lock(&g_lock);
+    maps.fail = 0;
+    if (g_pin.token || g_pin_waiters)
+        maps.fail |= PAIR_BUSY;
+    if (g_pin_serial == UINT64_MAX)
+        maps.fail |= PAIR_SERIAL;
+    bool hooked = __atomic_load_n(&g_vm.host_import_hook, __ATOMIC_ACQUIRE) ||
+                  __atomic_load_n(&g_vm.change_hook, __ATOMIC_ACQUIRE);
+    for (unsigned i = 0; i < 2; i++) {
+        uint64_t addr = i ? c->dcc_base : c->image.address;
+        uint64_t size = i ? c->dcc_bytes : (uint64_t)c->image.pitch * c->image.storage_rows;
+        rl_pair_plane *s = &maps.plane[i];
+        *s = (rl_pair_plane){ 0 };
+        if (i && !size && !addr)
+            continue;
+        rl_orbis_direct_run *runs = maps.runs[i];
+        size_t n = 0;
+        s->status = direct_identity_locked(addr, size, ranges, runs, PAIR_LIMIT, &n);
+        if (s->status != RL_DIRECT_OK || !n) {
+            maps.fail |= PAIR_IDENTITY;
+            continue;
+        }
+        s->runs = (unsigned)n;
+        qsort(runs, n, sizeof *runs, by_run_address);
+        const direct_view *v = direct_view_at(addr);
+        uint64_t offset = v->offset + (addr - v->addr);
+        uint64_t next = addr;
+        for (size_t k = 0; k < n; k++) {
+            const rl_orbis_direct_run *r = runs + k;
+            rl_vm_block b = rl_vm_query(&g_vm, r->addr);
+            s->cpu += !r->gpu_only || r->perm != RL_VM_NONE;
+            s->rights += r->protection != (RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE);
+            s->executable += !!(r->perm & RL_VM_X) || b.linked_exec;
+            s->watched += hooked || !r->view || rl_cw_host_masked(&g_vm, r->addr, r->size) ||
+                          rl_cw_host_code_guarded(&g_vm, r->addr, r->size);
+            if (r->addr >= addr && r->addr - addr < size) {
+                if (r->addr != next || r->size > addr + size - r->addr || r->lifetime != v->alloc->lifetime ||
+                    r->offset != offset + (r->addr - addr))
+                    maps.fail |= PAIR_FRAGMENTED;
+                next = r->addr + r->size;
+            } else if (r->lifetime == v->alloc->lifetime && r->offset == offset && r->size == size) {
+                s->duplicates++;
+            } else {
+                s->partial++;
+            }
+        }
+        if (next != addr + size)
+            maps.fail |= PAIR_FRAGMENTED;
+        if (s->partial)
+            maps.fail |= PAIR_PARTIAL;
+        if (s->cpu)
+            maps.fail |= PAIR_CPU;
+        if (s->rights)
+            maps.fail |= PAIR_RIGHTS;
+        if (s->executable)
+            maps.fail |= PAIR_EXEC;
+        if (s->watched)
+            maps.fail |= PAIR_WATCH;
+    }
+    for (unsigned i = 0; i < maps.plane[0].runs; i++) {
+        const rl_orbis_direct_run *r = &maps.runs[0][i];
+        if (c->dcc_bytes && (r->addr < c->dcc_base ? c->dcc_base - r->addr < r->size : r->addr - c->dcc_base < c->dcc_bytes))
+            maps.fail |= PAIR_PLANES;
+    }
+    rl_pair_snapshot(job, p, d, finish, &maps);
+    pthread_mutex_unlock(&g_lock);
 }
 
 void rl_shadow_load(const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, unsigned colors)

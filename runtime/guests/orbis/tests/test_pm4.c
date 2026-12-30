@@ -9,6 +9,7 @@
  */
 #include "pm4.h"
 #include "pm4_shadow.h"
+#include "pm4_pair.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "draw.h"
@@ -1995,6 +1996,26 @@ static bool read_then_change_tile(uint64_t addr, void *out, size_t n)
     return true;
 }
 
+static unsigned pair_order;
+
+static bool pair_read(uint64_t addr, void *dst, size_t n)
+{
+    pair_order = pair_order * 10 + (n == 4096 ? 1 : 2);
+    return rl_orbis_agc_read(addr, dst, n);
+}
+
+static bool pair_write(uint64_t addr, const void *src, size_t n)
+{
+    pair_order = pair_order * 10 + 4;
+    return rl_orbis_agc_write(addr, src, n);
+}
+
+static const char *pair_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked)
+{
+    pair_order = pair_order * 10 + 3;
+    return rl_orbis_compute_publish(addr, before, after, n, locked);
+}
+
 TEST(orbis_shadow_pair)
 {
     CHECK(rl_orbis_draw_require());
@@ -2046,6 +2067,58 @@ TEST(orbis_shadow_pair)
     CHECK_EQ(rl_shadow_get().last, SH_UNKNOWN);
     CHECK_EQ(rl_shadow_get().reads[SH_TARGET], 2);
     CHECK(rl_shadow_get().writes[SH_TARGET]);
+    uint64_t meta = base + TILE;
+    CHECK(rl_orbis_write(out, &meta, sizeof meta));
+    CHECK_EQ(rl_orbis_direct_allocate(5 * RL_ORBIS_PAGE, 9 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PAGE, 12, out + 8), 0);
+    CHECK_EQ(rl_orbis_direct_map2_inferred(out, RL_ORBIS_PAGE, 0x30, RL_ORBIS_MAP_FIXED, 5 * RL_ORBIS_PAGE, RL_ORBIS_PAGE), 0);
+    d.color->dcc_base = meta;
+    d.color->dcc_bytes = 4096;
+    uint8_t keys[4096], saved[4096];
+    char error[sizeof p->error];
+    for (unsigned arm = 0; arm < 2; arm++) {
+        memset(keys, 0, sizeof keys);
+        keys[0] = 255;
+        CHECK(rl_orbis_agc_write(base, zero, TILE));
+        CHECK(rl_orbis_agc_write(meta, keys, sizeof keys));
+        if (arm)
+            rl_pair_enable(true);
+        rl_shadow_stats start = rl_shadow_get();
+        for (unsigned draw = 0; draw < 2; draw++) {
+            CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+            CHECK_EQ(rl_shadow_get().writes[SH_METADATA] - start.writes[SH_METADATA], draw + 1);
+        }
+        CHECK_EQ(rl_shadow_get().reads[SH_TARGET] - start.reads[SH_TARGET], 2);
+        CHECK(rl_orbis_agc_read(base, actual, TILE));
+        CHECK(!memcmp(actual, expected, TILE));
+        CHECK(rl_orbis_agc_read(meta, saved, sizeof saved));
+        CHECK(!memcmp(saved, keys, sizeof saved));
+        if (arm) {
+            CHECK_EQ(rl_pair_last().first.active, 1);
+            CHECK_EQ(rl_pair_last().fail, 0);
+            rl_pair_report();
+        }
+        keys[0] = 32;
+        CHECK(rl_orbis_agc_write(meta, keys, sizeof keys));
+        CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK(strstr(p->error, "register clear"));
+        if (!arm)
+            memcpy(error, p->error, sizeof error);
+        else
+            CHECK(!strcmp(error, p->error));
+        memset(p->error, 0, sizeof p->error);
+        CHECK_EQ(rl_shadow_get().writes[SH_METADATA] - start.writes[SH_METADATA], 2);
+        CHECK(rl_orbis_agc_write(base, zero, TILE));
+        CHECK(rl_orbis_agc_write(meta, saved, sizeof saved));
+        p->read = pair_read;
+        p->write = pair_write;
+        p->publish = pair_publish;
+        pair_order = 0;
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK_EQ(pair_order, 1234);
+        p->read = rl_orbis_agc_read;
+        p->write = rl_orbis_agc_write;
+        p->publish = rl_orbis_compute_publish;
+    }
     rl_orbis_pm4_free(p);
 }
 

@@ -1,4 +1,5 @@
 #include "pm4_shadow.h"
+#include "pm4_pair.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 
@@ -29,6 +30,11 @@ static const char *const names[SH_COUNT] = {
     "rights", "alias", "fragmented", "observer", "backstop", "open", "scanout",
 };
 
+const char *rl_shadow_name(rl_shadow_kind kind)
+{
+    return names[kind];
+}
+
 void rl_shadow_enable(bool report)
 {
     pthread_mutex_lock(&lock);
@@ -42,6 +48,9 @@ void rl_shadow_start(void)
     const char *s = getenv("RELIFT_ORBIS_SHADOW");
     if (s && !strcmp(s, "1"))
         rl_shadow_enable(true);
+    s = getenv("RELIFT_ORBIS_PAIRS");
+    if (s && !strcmp(s, "1"))
+        rl_pair_enable(true);
 }
 
 rl_shadow_stats rl_shadow_get(void)
@@ -54,6 +63,8 @@ rl_shadow_stats rl_shadow_get(void)
 
 void rl_shadow_report(void)
 {
+    if (rl_pair_on())
+        rl_pair_report();
     pthread_mutex_lock(&lock);
     if (!reporting) {
         pthread_mutex_unlock(&lock);
@@ -101,6 +112,8 @@ void rl_shadow_record(rl_shadow_kind kind, uint64_t addr, uint64_t bytes, bool w
         kind = SH_UNKNOWN;
         boundary = true;
     }
+    if (rl_pair_on())
+        rl_pair_event(kind, addr, bytes, write, boundary);
     uint64_t base = color.image.address;
     bool hit = owner && bytes && (addr < base ? base - addr < bytes : addr - base < length);
     if (kind == SH_BACKSTOP && !hit) {
