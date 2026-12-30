@@ -3,6 +3,7 @@
 
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static jmp_buf stopped;
@@ -69,6 +70,17 @@ TEST(orbis_playgo_first_initialization_only)
     uint64_t guard = UINT64_C(0xaabbccddeeff0099);
     CHECK(rl_orbis_write(WORK, &guard, 8));
     CHECK(rl_orbis_write(WORK + SIZE - 8, &guard, 8));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "scePlayGoInitialize", 1), 0);
+    CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000e));
+    CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000e));
+    const uint64_t unsupported[] = { 0, SIZE };
+    CHECK(rl_orbis_write(RECORD, unsupported, sizeof unsupported));
+    CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000a));
+    const uint64_t short_work[] = { WORK, SIZE - 1 };
+    CHECK(rl_orbis_write(RECORD, short_work, sizeof short_work));
+    CHECK_EQ(init->fn(&k), UINT32_C(0x80b2000b));
+    CHECK(rl_orbis_write(RECORD, input, sizeof input));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
     CHECK_EQ(init->fn(&k), 0);
     refusal(init, RECORD, "repeat");
     CHECK(rl_orbis_read(RECORD, after, sizeof after));

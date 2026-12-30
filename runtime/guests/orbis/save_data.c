@@ -13,6 +13,15 @@
 
 static atomic_bool initialized;
 
+#define SAVE_TX_CAPACITY 16
+
+static pthread_mutex_t tx_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+    uint32_t id;
+    void *workspace;
+} transactions[SAVE_TX_CAPACITY];
+static uint32_t next_tx_id;
+
 #define RL_ORBIS_SAVE_DATA_NOT_INITIALIZED UINT32_C(0x809f0001)
 
 static bool save_read(uint64_t addr, void *out, size_t size)
@@ -77,8 +86,73 @@ static bool save_memory_sample(uint64_t addr, bool set)
 
 void rl_orbis_save_data_reset(void)
 {
+    pthread_mutex_lock(&tx_lock);
     atomic_store(&initialized, false);
+    for (unsigned i = 0; i < SAVE_TX_CAPACITY; ++i) {
+        free(transactions[i].workspace);
+        transactions[i].workspace = NULL;
+        transactions[i].id = 0;
+    }
+    next_tx_id = 0;
+    pthread_mutex_unlock(&tx_lock);
     memory_event_reset();
+}
+
+uint64_t h_sceSaveDataCreateTransactionResource(rl_orbis_call *k)
+{
+    static atomic_bool warned;
+    const char *name = "sceSaveDataCreateTransactionResource";
+    const uint32_t size = (uint32_t)k->a[0];
+    if (!rl_orbis_local_control(name) || (size && size != 0xc0000))
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "unverified transaction resource size");
+    uint32_t id = 0;
+    pthread_mutex_lock(&tx_lock);
+    if (atomic_load(&initialized) && next_tx_id < INT32_MAX) {
+        for (unsigned i = 0; i < SAVE_TX_CAPACITY; ++i) {
+            if (transactions[i].id)
+                continue;
+            void *workspace = size ? calloc(1, size) : NULL;
+            if (!size || workspace) {
+                id = transactions[i].id = ++next_tx_id;
+                transactions[i].workspace = workspace;
+            }
+            break;
+        }
+    }
+    pthread_mutex_unlock(&tx_lock);
+    if (!id)
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "no transaction resource available");
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred local workspace and handle; no save mounted or committed", name);
+    return id;
+}
+
+uint64_t h_sceSaveDataDeleteTransactionResource(rl_orbis_call *k)
+{
+    static atomic_bool warned;
+    const char *name = "sceSaveDataDeleteTransactionResource";
+    const uint32_t id = (uint32_t)k->a[0];
+    if (!rl_orbis_local_control(name) || !id)
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "unverified transaction resource ID");
+    bool deleted = false;
+    pthread_mutex_lock(&tx_lock);
+    if (atomic_load(&initialized)) {
+        for (unsigned i = 0; i < SAVE_TX_CAPACITY; ++i) {
+            if (transactions[i].id != id)
+                continue;
+            free(transactions[i].workspace);
+            transactions[i].workspace = NULL;
+            transactions[i].id = 0;
+            deleted = true;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&tx_lock);
+    if (!deleted)
+        rl_orbis_stop_import_args(k->a, "orbis-save-data", name, "unknown transaction resource ID");
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred local handle deletion; no save mounted or committed", name);
+    return 0;
 }
 
 uint64_t h_sceSaveDataGetEventResult(rl_orbis_call *k)

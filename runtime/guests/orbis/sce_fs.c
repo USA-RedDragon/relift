@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -1121,6 +1122,25 @@ bool rl_orbis_apr_file_known(uint32_t id)
     bool known = id && id <= g_apr_count;
     pthread_mutex_unlock(&g_apr_lock);
     return known;
+}
+
+uint64_t h_sceKernelAprGetFileStat(rl_orbis_call *k)
+{
+    static atomic_bool warned;
+    const char *name = "sceKernelAprGetFileStat";
+    const uint32_t id = (uint32_t)k->a[0];
+    const uint64_t out = k->a[1];
+    uint8_t record[STAT_BYTES] = { 0 };
+    if (!rl_orbis_local_control(name) || !rl_orbis_guest_accessible(out, sizeof record, RL_VM_W))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified APR file stat");
+    pthread_mutex_lock(&g_apr_lock);
+    const bool good = id && id <= g_apr_count && !copy_stat(fd_handle(g_apr_files[id - 1].fd), record, true);
+    pthread_mutex_unlock(&g_apr_lock);
+    if (!good || !rl_orbis_write(out, record, sizeof record))
+        rl_orbis_stop_import_args(k->a, "orbis-import-abi", name, "unverified APR file stat");
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred 120-byte stat record for a resolved APR file", name);
+    return 0;
 }
 
 static const char *apr_check_read(int fd, uint64_t dst, uint64_t len, uint64_t offset)

@@ -3017,6 +3017,10 @@ _rtld_free_tls	freebsd
 _rtld_get_stack_prot	freebsd
 _rtld_is_dlopened	freebsd
 _rtld_thread_init	freebsd
+_sceKernelRtldSetApplicationHeapAPI	relift
+_sceKernelRtldThreadAtexitIncrement	relift
+_sceKernelSetThreadAtexitCount	relift
+_sceKernelSetThreadAtexitReport	relift
 _sceKernelSetThreadDtors	relift
 _seterr_reply	freebsd
 _setjmp	freebsd
@@ -4665,6 +4669,7 @@ sceImeOpen	orbdata
 sceImeUpdate	relift
 sceKernelAllocateDirectMemory	relift
 sceKernelAllocateMainDirectMemory	relift
+sceKernelAprGetFileStat	relift
 sceKernelAprResolveFilepathsWithPrefixToIdsAndFileSizes	relift
 sceKernelAprSubmitCommandBuffer	relift
 sceKernelAprSubmitCommandBufferAndGetId	relift
@@ -4687,6 +4692,8 @@ sceKernelGetProcParam	relift
 sceKernelGetProcessTime	orbdata,relift
 sceKernelGetProcessTimeCounter	orbdata,relift
 sceKernelGetProcessTimeCounterFrequency	orbdata,relift
+sceKernelGetSanitizerMallocReplaceExternal	relift
+sceKernelGetSanitizerNewReplaceExternal	relift
 sceKernelGetTscFrequency	relift
 sceKernelGetdents	relift
 sceKernelGettimeofday	relift
@@ -4877,6 +4884,8 @@ sceRtcTickAddMinutes	relift
 sceRtcTickAddSeconds	relift
 sceRtcTickAddTicks	relift
 sceRtcTickAddWeeks	relift
+sceSaveDataCreateTransactionResource	relift
+sceSaveDataDeleteTransactionResource	relift
 sceSaveDataDirNameSearch	relift
 sceSaveDataGetEventResult	relift
 sceSaveDataGetSaveDataMemory2	relift
@@ -4912,6 +4921,7 @@ sceSystemServiceParamGetInt	relift
 sceSystemServicePowerTick	relift
 sceSystemServiceReceiveEvent	relift
 sceSystemServiceSetNoticeScreenSkipFlag	relift
+sceTextToSpeech2Initialize	relift
 sceUserServiceGetAccessibilityChatTranscription	relift
 sceUserServiceGetAccessibilityPressAndHoldDelay	relift
 sceUserServiceGetAccessibilityTriggerEffect	relift
@@ -4940,6 +4950,7 @@ sceVideoOutRegisterBuffers2	relift
 sceVideoOutSetBufferAttribute2	relift
 sceVideoOutSetFlipMaster	relift
 sceVideoOutSetFlipRate	relift
+sceVideoOutSetGlobalBlendSpace	relift
 sceVideoOutSubmitChangeBufferAttribute2	relift
 sceVideoOutSubmitFlip	relift
 sceVideoOutWaitVblank	relift

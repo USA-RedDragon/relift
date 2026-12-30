@@ -940,6 +940,90 @@ static _Noreturn void stop_named_import(const char *name, const uint64_t args[6]
     rl_orbis_stop_import_args(args, "orbis-import-abi", name, reason);
 }
 
+uint64_t h__sceKernelRtldThreadAtexitIncrement(rl_orbis_call *k)
+{
+    static atomic_bool warned;
+    const char *name = "_sceKernelRtldThreadAtexitIncrement";
+    if (!rl_orbis_local_control(name) || !k->a[0] || !rl_orbis_guest_accessible(k->a[0], 8, RL_VM_R))
+        stop_named_import(name, k->a);
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: assumed success; no thread atexit count increment", name);
+    return 0;
+}
+
+static uint64_t startup_registration(rl_orbis_call *k, const char *name, bool valid, atomic_bool *used, const char *effect)
+{
+    if (!rl_orbis_local_control(name) || !valid || atomic_exchange(used, true))
+        stop_named_import(name, k->a);
+    rl_log(RL_LOG_WARN, "orbis-assume", "%s: %s (inferred, not measured)", name, effect);
+    return 0;
+}
+
+uint64_t h__sceKernelSetThreadAtexitCount(rl_orbis_call *k)
+{
+    static atomic_bool used;
+    return startup_registration(k, "_sceKernelSetThreadAtexitCount", rl_orbis_guest_accessible(k->a[0], 1, RL_VM_X), &used,
+                                "assumed success; no count callback registered");
+}
+
+uint64_t h__sceKernelSetThreadAtexitReport(rl_orbis_call *k)
+{
+    static atomic_bool used;
+    return startup_registration(k, "_sceKernelSetThreadAtexitReport", rl_orbis_guest_accessible(k->a[0], 1, RL_VM_X), &used,
+                                "assumed success; no report callback registered");
+}
+
+static _Atomic uint64_t application_heap_table;
+
+uint64_t h__sceKernelRtldSetApplicationHeapAPI(rl_orbis_call *k)
+{
+    static atomic_bool used;
+    const uint64_t addr = k->a[0];
+    const uint64_t result = startup_registration(k, "_sceKernelRtldSetApplicationHeapAPI",
+                                                 addr && rl_orbis_guest_accessible(addr, 1, RL_VM_R), &used,
+                                                 "assumed success; loader does not use the application heap table");
+    atomic_store(&application_heap_table, addr);
+    return result;
+}
+
+uint64_t h_sceKernelGetSanitizerNewReplaceExternal(rl_orbis_call *k)
+{
+    static atomic_bool used;
+    return startup_registration(k, "sceKernelGetSanitizerNewReplaceExternal", true, &used,
+                                "assumed null result; no replacement supplied");
+}
+
+uint64_t h_sceKernelGetSanitizerMallocReplaceExternal(rl_orbis_call *k)
+{
+    static atomic_bool used;
+    return startup_registration(k, "sceKernelGetSanitizerMallocReplaceExternal", true, &used,
+                                "assumed null result; no replacement supplied");
+}
+
+uint64_t h_sceTextToSpeech2Initialize(rl_orbis_call *k)
+{
+    static atomic_bool warned;
+    const char *name = "sceTextToSpeech2Initialize";
+    if (!rl_orbis_local_control(name))
+        stop_named_import(name, k->a);
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred EOPNOTSUPP; no speech engine started", name);
+    return UINT32_C(0x8002002d);
+}
+
+uint64_t h_sceVideoOutSetGlobalBlendSpace(rl_orbis_call *k)
+{
+    static atomic_bool warned;
+    const char *name = "sceVideoOutSetGlobalBlendSpace";
+    if (!rl_orbis_local_control(name) || k->a[0] != 1) {
+        stop_graphics_query(name, k->a);
+        stop_named_import(name, k->a);
+    }
+    if (!atomic_exchange(&warned, true))
+        rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred success for first argument 1; no blend-space change applied", name);
+    return 0;
+}
+
 static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 {
     size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
@@ -2007,6 +2091,7 @@ static int run_program(void *arg)
     rl_orbis_game_intent_reset();
     rl_orbis_sysmodule_reset();
     rl_orbis_dialogs_reset();
+    atomic_store(&application_heap_table, 0);
     rl_orbis_save_data_reset();
     rl_orbis_ime_reset();
     rl_orbis_process_set_args(-1, 0);

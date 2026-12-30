@@ -165,6 +165,17 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "_sceKernelRtldThreadAtexitIncrement",
+    "_sceKernelSetThreadAtexitCount",
+    "_sceKernelSetThreadAtexitReport",
+    "_sceKernelRtldSetApplicationHeapAPI",
+    "sceKernelGetSanitizerNewReplaceExternal",
+    "sceKernelGetSanitizerMallocReplaceExternal",
+    "sceKernelAprGetFileStat",
+    "sceSaveDataCreateTransactionResource",
+    "sceSaveDataDeleteTransactionResource",
+    "sceTextToSpeech2Initialize",
+    "sceVideoOutSetGlobalBlendSpace",
     "sceNpRegisterStateCallbackA",
     "sceNpUnregisterStateCallbackA",
     "sceNpRegisterNpReachabilityStateCallback",
@@ -10902,6 +10913,181 @@ TEST(orbis_report_nonnegative_set_time_stop_is_private)
 TEST(orbis_report_missing_kernel_and_apr_stops_are_private)
 {
     check_selected_import_reports("sceKernelAprGetFileStat");
+}
+
+typedef struct {
+    const char *name, *lib;
+    uint64_t nid;
+} startup_import;
+
+static const startup_import startup_imports[] = {
+    { "_sceKernelRtldThreadAtexitIncrement", "libkernel", UINT64_C(0x4f3e113540816c62) },
+    { "_sceKernelSetThreadAtexitCount", "libkernel", UINT64_C(0xa41ff2199da743da) },
+    { "_sceKernelSetThreadAtexitReport", "libkernel", UINT64_C(0x5a109cd70dc48522) },
+    { "_sceKernelRtldSetApplicationHeapAPI", "libkernel", UINT64_C(0xa7911c41e11e2401) },
+    { "sceKernelGetSanitizerNewReplaceExternal", "libkernel", UINT64_C(0x6e7671620005780d) },
+    { "sceKernelGetSanitizerMallocReplaceExternal", "libkernel", UINT64_C(0xa72e8bf2389500df) },
+    { "sceKernelAprGetFileStat", "libkernel", UINT64_C(0x0299186876fc49e9) },
+    { "sceSaveDataCreateTransactionResource", "libSceSaveData_native", UINT64_C(0x823459367c3424f1) },
+    { "sceSaveDataDeleteTransactionResource", "libSceSaveData_native", UINT64_C(0x949510b9a2aaa0a6) },
+    { "sceTextToSpeech2Initialize", "libSceTextToSpeech2", UINT64_C(0x50e8e2a6b63054dc) },
+    { "sceVideoOutSetGlobalBlendSpace", "libSceVideoOut", UINT64_C(0xa40f31c5ac9297b0) },
+};
+
+TEST(orbis_ps5_startup_assumptions_are_normal_imports)
+{
+    for (size_t i = 0; i < sizeof startup_imports / sizeof startup_imports[0]; ++i) {
+        const startup_import *api = &startup_imports[i];
+        const rl_orbis_hle *h = rl_orbis_hle_find(api->nid);
+        CHECK(h != NULL);
+        CHECK_EQ(strcmp(h->name, api->name), 0);
+        CHECK(h->library && !strcmp(h->library, api->lib));
+        CHECK_EQ(h->profiles, RL_ORBIS_HLE_PS5);
+    }
+}
+
+enum {
+    STARTUP_INCREMENT, STARTUP_COUNT, STARTUP_REPORT, STARTUP_HEAP, STARTUP_NEW, STARTUP_MALLOC, STARTUP_STAT,
+    STARTUP_CREATE, STARTUP_DELETE, STARTUP_SPEECH, STARTUP_BLEND, STARTUP_SAVE_INIT, STARTUP_APR_RESOLVE, STARTUP_EXIT
+};
+
+static unsigned startup_refusal;
+static bool startup_repeat;
+
+static uint64_t startup_call(rl_ctx *c, uint8_t *mem, unsigned call, uint64_t a0, uint64_t a1)
+{
+    const uint64_t stack = c->r[RL_X64_RSP];
+    c->r[RL_X64_RDI] = a0;
+    c->r[RL_X64_RSI] = a1;
+    CALL_SLOT(SLOTS + 8 * call, CODE + 4, CODE);
+    if (c->r[RL_X64_RSP] != stack)
+        return rl_guest_fatal(c, "startup-test", "HLE return did not restore stack pointer");
+    return c->r[RL_X64_RAX];
+}
+
+static uint64_t startup_assumptions_entry(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t sentinel = UINT64_C(0x1234567887654321);
+    rl_st64(mem, MSG, sentinel);
+    if (startup_refusal) {
+        if (startup_refusal == 3 && startup_call(c, mem, STARTUP_REPORT, CODE, 0))
+            return rl_guest_fatal(c, "startup-test", "valid report registration did not return zero");
+        startup_call(c, mem, startup_refusal == 3 ? STARTUP_REPORT : STARTUP_INCREMENT,
+                     startup_refusal == 2 ? UINT64_MAX : startup_refusal == 3 ? CODE : MSG, 0);
+        return rl_guest_fatal(c, "startup-test", "call unexpectedly returned");
+    }
+    if (startup_call(c, mem, STARTUP_INCREMENT, MSG, 0) || startup_call(c, mem, STARTUP_INCREMENT, MSG, 0) ||
+        startup_call(c, mem, STARTUP_COUNT, CODE, 0) || startup_call(c, mem, STARTUP_REPORT, CODE, 0) ||
+        startup_call(c, mem, STARTUP_HEAP, MSG, 0) || startup_call(c, mem, STARTUP_NEW, UINT64_MAX, 0) ||
+        startup_call(c, mem, STARTUP_MALLOC, UINT64_MAX, 0) || rl_ld64(mem, MSG) != sentinel)
+        return rl_guest_fatal(c, "startup-test", "kernel startup result or memory changed");
+    if (startup_call(c, mem, STARTUP_SAVE_INIT, 0, 0))
+        return rl_guest_fatal(c, "startup-test", "SaveData initialization failed");
+    const uint64_t resource = startup_call(c, mem, STARTUP_CREATE, 0xc0000, 0);
+    if (!resource || resource >= INT32_MAX || startup_call(c, mem, STARTUP_DELETE, resource, 0))
+        return rl_guest_fatal(c, "startup-test", "save resource create/delete failed");
+    const uint64_t next = startup_call(c, mem, STARTUP_CREATE, 0, 0);
+    if (next <= resource || next >= INT32_MAX || startup_call(c, mem, STARTUP_DELETE, next, 0))
+        return rl_guest_fatal(c, "startup-test", "save resource ID was reused");
+    if (startup_call(c, mem, STARTUP_SPEECH, UINT64_MAX, 0) != UINT32_C(0x8002002d) ||
+        startup_call(c, mem, STARTUP_BLEND, 1, 0))
+        return rl_guest_fatal(c, "startup-test", "service startup result differed");
+    const uint64_t arg = MSG + 0x40, file = arg + 0x10, paths = arg + 0x20, ids = arg + 0x28, out = arg + 0x100;
+    if (!rl_orbis_write(arg, "/app0/", sizeof "/app0/") || !rl_orbis_write(file, "file", sizeof "file"))
+        return rl_guest_fatal(c, "startup-test", "could not write APR path");
+    rl_st64(mem, paths, file);
+    c->r[RL_X64_RDX] = 1;
+    c->r[RL_X64_RCX] = ids;
+    c->r[RL_X64_R8] = arg + 0x30;
+    c->r[RL_X64_R9] = arg + 0x38;
+    if (startup_call(c, mem, STARTUP_APR_RESOLVE, arg, paths))
+        return rl_guest_fatal(c, "startup-test", "APR resolution failed");
+    rl_st64(mem, out + 120, sentinel);
+    const uint32_t id = rl_ld32(mem, ids);
+    if (!id || startup_call(c, mem, STARTUP_STAT, id, out) || rl_ld64(mem, out + 72) != 8 || rl_ld64(mem, out + 120) != sentinel)
+        return rl_guest_fatal(c, "startup-test", "APR stat size or guard differed");
+    if (startup_repeat)
+        startup_call(c, mem, STARTUP_DELETE, resource, 0);
+    c->r[RL_X64_RDI] = 43;
+    CALL_SLOT(SLOTS + 8 * STARTUP_EXIT, CODE + 4, CODE);
+    return rl_guest_fatal(c, "startup-test", "_exit returned");
+}
+
+typedef struct {
+    unsigned mode;
+    const char *root;
+} startup_run;
+
+static int startup_assumptions_child(void *arg)
+{
+    const startup_run *run = arg;
+    startup_refusal = run->mode < 4 ? run->mode : 0;
+    startup_repeat = run->mode == 4;
+    char names[1024] = "";
+    if (startup_refusal != 1)
+        for (size_t i = 0; i < sizeof startup_imports / sizeof startup_imports[0]; ++i) {
+            if (i)
+                strcat(names, ",");
+            strcat(names, startup_imports[i].name);
+        }
+    if (setenv("RELIFT_ORBIS_ASSUME", names, 1))
+        return 91;
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[STARTUP_EXIT + 1];
+    for (size_t i = 0; i < sizeof startup_imports / sizeof startup_imports[0]; ++i) {
+        const startup_import *api = &startup_imports[i];
+        imports[i] = (rl_orbis_import){ SLOTS + 8 * i, api->nid, api->lib, api->lib };
+    }
+    imports[STARTUP_SAVE_INIT] = (rl_orbis_import){ SLOTS + 8 * STARTUP_SAVE_INIT, UINT64_C(0x4f2c2b14a0a82c66), "libSceSaveData_native", "libSceSaveData_native" };
+    imports[STARTUP_APR_RESOLVE] = (rl_orbis_import){ SLOTS + 8 * STARTUP_APR_RESOLVE, UINT64_C(0xc397dc086faddf58), "libkernel", "libkernel" };
+    imports[STARTUP_EXIT] = (rl_orbis_import){ SLOTS + 8 * STARTUP_EXIT, table_nid("_exit"), "libkernel", "libkernel" };
+    rl_orbis_program program = make_program(segs, imports, STARTUP_EXIT + 1, NULL, 0);
+    program.gfx10 = true;
+    program.app0 = run->root;
+    const rl_fn_entry entry = { CODE, 8, 0, startup_assumptions_entry };
+    rl_unit unit = g_unit;
+    unit.fns = &entry;
+    unit.fn_count = 1;
+    const rl_unit *units[] = { &unit };
+    program.units = units;
+    return rl_orbis_run(&program);
+}
+
+TEST(orbis_ps5_startup_assumptions_require_opt_in_and_checked_arguments)
+{
+    char text[8192];
+    for (unsigned i = 1; i <= 3; ++i) {
+        startup_run run = { .mode = i };
+        CHECK_EQ(in_child(startup_assumptions_child, &run, text, sizeof text), 70);
+        CHECK(strstr(text, i == 3 ? "_sceKernelSetThreadAtexitReport" : "_sceKernelRtldThreadAtexitIncrement"));
+        CHECK(strstr(text, "call unexpectedly returned") == NULL);
+    }
+}
+
+TEST(orbis_ps5_startup_assumptions_return_local_results)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orb-start-XXXXXX"));
+    char path[PATH_MAX + 16];
+    snprintf(path, sizeof path, "%s/file", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abcdefgh", 1, 8, f), 8);
+    CHECK_EQ(fclose(f), 0);
+    char text[8192];
+    startup_run run = { .root = dir.path };
+    int status = in_child(startup_assumptions_child, &run, text, sizeof text);
+    if (status != 43)
+        fputs(text, stderr);
+    CHECK_EQ(status, 43);
+    const char warning[] = "_sceKernelRtldThreadAtexitIncrement: assumed success";
+    const char *first = strstr(text, warning);
+    CHECK(first != NULL);
+    CHECK(strstr(first + sizeof warning - 1, warning) == NULL);
+    run.mode = 4;
+    CHECK_EQ(in_child(startup_assumptions_child, &run, text, sizeof text), 70);
+    CHECK(strstr(text, "unknown transaction resource ID"));
 }
 
 TEST(orbis_report_remaining_kernel_calls_in_private)

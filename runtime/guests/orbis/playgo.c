@@ -23,6 +23,12 @@ uint64_t h_scePlayGoInitialize(rl_orbis_call *k)
         rl_orbis_stop_import_args(k->a, "orbis-playgo", api, "unreadable initialization record");
     const uint64_t work = fields[0];
     const uint32_t size = (uint32_t)fields[1];
+    if (work && fields[1] == UINT64_C(0x200000) && rl_orbis_local_control(api)) {
+        static atomic_bool warned;
+        if (!atomic_exchange(&warned, true))
+            rl_log(RL_LOG_WARN, "orbis-assume", "%s: inferred 0x80b2000e for local installation; no streaming or initialization", api);
+        return UINT32_C(0x80b2000e);
+    }
     if (!work)
         return UINT32_C(0x80B2000A);
     if (size < 0x200000)
