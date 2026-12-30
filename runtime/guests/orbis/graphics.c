@@ -948,7 +948,8 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
                        samples[1].dimension == 1 && samples[1].inline_sampler[0] != UINT32_MAX &&
                        !samples[0].constant_sampler && !samples[1].constant_sampler &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
-        bool sampled = images && record && samples && ps->color_format == 4 && !ps->packed_inputs &&
+        bool center_export = rl_orbis_center_export(pair);
+        bool sampled = images && record && samples && (ps->color_format == 4 || center_export) && !ps->packed_inputs &&
                        (ps->ps_input_addr == 2 || (ps->ps_input_addr & ~0x3C00u) == 0x302) &&
                        rl_orbis_pm4_reg(p, 0xA1B3) == ps->ps_input_addr;
         for (unsigned i = 0; sampled && i < record->load_count; i++)
@@ -973,7 +974,6 @@ static uint32_t snapshot_requirements(const rl_orbis_program *program, const rl_
         }
         uint32_t flags = RL_ORBIS_PS_ARITHMETIC | (count << 19) | (channels & 12 ? RL_ORBIS_PS_PARAM0_ZW : 0) |
                          (count > 1 ? RL_ORBIS_PS_PARAM1 : 0) | (count > 2 ? (count - 1) << 24 : 0);
-        bool center_export = rl_orbis_center_export(pair);
         if (images && ps->ps_input_addr == 2 && (ps->color_format != 4 || ps->shader_mask) && !center_export)
             issue(pair, "center sample export format or mask");
         if (shifted_mrt || (center_export && ps->color_format > 15)) {
