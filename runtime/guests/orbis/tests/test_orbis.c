@@ -3966,19 +3966,35 @@ static int run_companion_test(void *arg)
     return rl_orbis_run_with_companions(run->program, run->rows, run->count);
 }
 
+static uint64_t companion_cleanup(rl_ctx *c, uint8_t *mem)
+{
+    const uint64_t digit = c->pc == COMP_A + 0x10 ? 6 : c->pc == COMP_B + 0x80 ? 3 : c->pc == COMP_B + 0x90 ? 4 : 5;
+    const uint64_t log = rl_ld64(mem, COMP_LOG) * 10 + digit;
+    rl_st64(mem, COMP_LOG, log);
+    fprintf(stderr, "companion cleanup %llu\n", (unsigned long long)log);
+    return pop64(c, mem);
+}
+
 TEST(orbis_companions_initialize_dependency_first_before_main)
 {
-    rl_orbis_segment segs[4];
+    enum { COMP_C = COMP_B + 0x10000 };
+    rl_orbis_segment segs[5];
     fill_segments(segs);
     segs[2] = (rl_orbis_segment){ COMP_A, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
-    uint8_t b_image[0x110] = { [0x102] = 57 };
+    uint8_t b_image[0x120] = { [0x102] = 57 };
+    rl_st64(b_image, 0x110, COMP_B + 0x90);
+    rl_st64(b_image, 0x118, COMP_B + 0x80);
+    segs[4] = (rl_orbis_segment){ COMP_C, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
     rl_st64(b_image, 0x108, COMP_B);
     segs[3] = (rl_orbis_segment){ COMP_B, 0x4000, b_image, sizeof b_image, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
     const rl_fn_entry fns[] = {
-        { CODE, 0x10, 0, companion_main }, { COMP_A, 0x10, 0, companion_a_init }, { COMP_B, 0x10, 0, companion_b_init },
+        { CODE, 0x10, 0, companion_main }, { COMP_A, 0x10, 0, companion_a_init },
+        { COMP_A + 0x10, 0x10, 0, companion_cleanup }, { COMP_B, 0x10, 0, companion_b_init },
         { COMP_B + 0x20, 0x10, RL_FN_FRAGMENT, companion_b_init },
         { COMP_B + 0x40, 0x10, RL_FN_RANGE, companion_b_init },
         { COMP_B + 0x60, 0x10, 0, companion_b_tls_init },
+        { COMP_B + 0x80, 0x10, 0, companion_cleanup }, { COMP_B + 0x90, 0x10, 0, companion_cleanup },
+        { COMP_B + 0xa0, 0x10, 0, companion_cleanup }, { COMP_C, 0x10, 0, companion_b_init },
     };
     const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx),
         .fn_count = sizeof fns / sizeof fns[0], .fns = fns, .name = "companions" };
@@ -3988,19 +4004,21 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
     p.segment_count = 4;
     p.units = units;
     p.unit_count = 1;
-    p.code_hi = COMP_B + 0x4000;
+    p.code_hi = COMP_C + 0x4000;
     const rl_orbis_image_segment ranges[] = {
         { CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
         { COMP_A, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
         { COMP_B, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
+        { COMP_C, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC },
     };
     const rl_orbis_image images[] = {
         { .base = CODE, .segments = &ranges[0], .segment_count = 1 },
         { .base = COMP_A, .segments = &ranges[1], .segment_count = 1 },
         { .base = COMP_B, .segments = &ranges[2], .segment_count = 1 },
+        { .base = COMP_C, .segments = &ranges[3], .segment_count = 1 },
     };
     p.images = images;
-    p.image_count = sizeof images / sizeof images[0];
+    p.image_count = 3;
     const size_t a_dep = 0, b_dep = 1;
     const char *const expected[] = { NULL, "b: initializer returned 17", NULL, "companion dependency cycle",
         "b: initializer is not a mapped lifted entry", "sceSysmoduleLoadModule: bundled module start is not verified",
@@ -4074,6 +4092,59 @@ TEST(orbis_companions_initialize_dependency_first_before_main)
         CHECK_EQ(status, expected_status);
         CHECK(expected[i] ? strstr(out, expected[i]) != NULL : strstr(out, "warn orbis-companion") == NULL);
     }
+    p.gfx10 = true;
+    p.image_count = 4;
+    p.segment_count = 5;
+    p.tls_extent = 64;
+    p.tls_max_align = 32;
+    const rl_orbis_tls_template templates[] = {
+        { TDATA, 4, 16, 16 }, { COMP_A, 1, 16, 32 }, { COMP_B + 0x100, 3, 32, 64 }, { 0 },
+    };
+    p.tls_templates = templates;
+    p.tls_count = 4;
+    const size_t missing = SIZE_MAX;
+    rl_orbis_companion rows[] = {
+        { .name = "b", .image_base = COMP_B, .init = COMP_B + 0x60, .tls_module_id = 3,
+          .dependencies = &b_dep, .dependency_count = 1, .startup = true,
+          .fini_array = { COMP_B + 0x110, 16 }, .fini = COMP_B + 0xa0 },
+        { .name = "a", .image_base = COMP_A, .init = COMP_A, .startup = true, .tls_module_id = 2,
+          .fini = COMP_A + 0x10 },
+        { .name = "c", .image_base = COMP_C, .init = COMP_C, .startup = true,
+          .dependencies = &a_dep, .dependency_count = 1, .fini = COMP_C + 1 },
+    };
+    companion_test_run test = { &p, rows, 3 };
+    char out[8192];
+    rl_st64(g_data, COMP_MODE - DATA, 1);
+    int status = in_child(run_companion_test, &test, out, sizeof out);
+    if (status != 70 || !strstr(out, "companion cleanup 1223456"))
+        fprintf(stderr, "PS5 startup did not unwind ready companions\n%s", out);
+    CHECK_EQ(status, 70);
+    CHECK(strstr(out, "required companion c failed to start") != NULL);
+    CHECK(strstr(out, "companion cleanup 1223456") != NULL);
+    CHECK(strstr(out, "finalizer is not") == NULL);
+    rows[0].fini = COMP_A + 0x10;
+    CHECK_EQ(in_child(run_companion_test, &test, out, sizeof out), 70);
+    CHECK(strstr(out, "finalizer is not a mapped lifted entry") != NULL);
+    CHECK(strstr(out, "companion cleanup") == NULL);
+    rows[0].fini = COMP_B + 0xa0;
+    rl_st64(b_image, 0x110, COMP_B + 0x20);
+    CHECK_EQ(in_child(run_companion_test, &test, out, sizeof out), 70);
+    CHECK(strstr(out, "fini array entry is not a mapped lifted entry") != NULL);
+    CHECK(strstr(out, "companion cleanup") == NULL);
+    rl_st64(b_image, 0x110, COMP_B + 0x90);
+    rows[1].dependencies = &missing;
+    rows[1].dependency_count = 1;
+    CHECK_EQ(in_child(run_companion_test, &test, out, sizeof out), 70);
+    CHECK(strstr(out, "companion dependency was not initialized") != NULL);
+    CHECK(strstr(out, "companion cleanup") == NULL);
+    rows[1].dependencies = &a_dep;
+    CHECK_EQ(in_child(run_companion_test, &test, out, sizeof out), 70);
+    CHECK(strstr(out, "companion dependency cycle") != NULL);
+    CHECK(strstr(out, "companion cleanup") == NULL);
+    rows[1].dependency_count = 0;
+    test.count = 2;
+    CHECK_EQ(in_child(run_companion_test, &test, out, sizeof out), 43);
+    CHECK(strstr(out, "companion cleanup") == NULL);
 }
 
 TEST(orbis_ps5_stack_guard_is_initialized_before_both_modules_read_it)
