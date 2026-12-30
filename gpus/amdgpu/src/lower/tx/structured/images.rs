@@ -129,7 +129,7 @@ pub(super) fn prove(
             _ if let Some(mask) = coverage.predicate(site) => {
                 masks[mask as usize].ok_or_else(|| stop("image discard missing helper predicate"))?;
             }
-            "S_QUADMASK_B32" | "S_QUADMASK_B64" => {
+            "S_QUADMASK_B32" | "S_QUADMASK_B64" if coverage.data[site].is_none() => {
                 let d = w >> 16 & 127;
                 masks[d as usize] = None;
                 modified |= coverage.width.bits << d;
