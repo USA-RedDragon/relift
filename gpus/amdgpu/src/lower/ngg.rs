@@ -9,6 +9,7 @@
 //! radv_shader_args.c:226,245-249,871-881; radv_nir_lower_vs_inputs.c:65-82).
 
 mod arithmetic;
+mod cull;
 mod formatted;
 mod global;
 mod matrix;

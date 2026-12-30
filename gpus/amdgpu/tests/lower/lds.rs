@@ -171,6 +171,32 @@ fn ps5_waves_can_retire_between_static_rendezvous() {
 }
 
 #[test]
+fn ngg_publication_two_wave_payload_witness() {
+    use relift_gpu_amdgpu::{Decode, Isa, cfg::Graph, lower::Lower, lower::analyze_ngg_paths};
+    let exchange = [
+        0x34020082, 0xd8340000, 1, 0xbf8cc07f, 0xbf8a0000, 0x3a0402ff, 128, 0xd8d80000, 0x03000002,
+        0xbf8cc07f,
+    ];
+    let mut geometry = exchange.to_vec();
+    geometry.extend([
+        0xbf900009, 0xf8000941, 0, 0xf80008cf, 0x03030303, 0xbf810000,
+    ]);
+    let graph = Graph::decode(Isa::Ps5, &geometry).unwrap();
+    assert_eq!(analyze_ngg_paths(&graph, 2), "NGG LDS payload unproved");
+    let mut compute = exchange.to_vec();
+    compute.extend(global(28, 0, 1, 3, 0, 0));
+    compute.push(0xbf810000);
+    let mut options = Options::compute_wave(2, [64, 1, 1], 0, 0);
+    options.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let program = Isa::Ps5.decode_all(&compute).unwrap();
+    let mut done = run_spv(&Isa::Ps5.lower(&program, &options).unwrap(), &options);
+    assert_eq!(done.mem.read(0x10000 + 4 * u64::from(ABI_FAULT), 4), 0);
+    for lane in 0..64u64 {
+        assert_eq!(done.mem.read(0x100000 + 4 * lane, 4), lane ^ 32);
+    }
+}
+
+#[test]
 fn lds_shares_values_between_two_guest_waves() {
     let p = prog(&[
         vop2(26, 1, int(2), 0),

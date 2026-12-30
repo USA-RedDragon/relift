@@ -634,6 +634,18 @@ fn ngg_path_effects() {
 }
 
 #[test]
+fn ngg_publication_is_not_passthrough() {
+    let mut body = [
+        0xbf850003, 0xd8340000, 0x50a, 0xbf8cc07f, 0xbf8a0000, 0xd8d80000, 0x0c00000a, 0xbf8cc07f,
+        0xbf900009, 0xf8000941, 0, 0xf4080404, 0xfa000000, 0xbf8cc07f, 0xe0002000, 0x80040a0c,
+        0xbf8c3f70, 0xf80008cf, 0x0a0a0a0a,
+    ];
+    assert_eq!(path_stop(&body), "NGG LDS payload unproved");
+    body[0] = 0xbf850004;
+    assert_eq!(path_stop(&body), "NGG LDS/repack unproved");
+}
+
+#[test]
 fn ngg_path_load_or_pointer_bypass() {
     for (branch, next, reason) in [
         (0xbf850003, 0xbf800000, "NGG descriptor join unproved"),
