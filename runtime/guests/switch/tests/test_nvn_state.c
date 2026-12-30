@@ -1154,6 +1154,86 @@ TEST(nvn_dispatch_compute_indirect_takes_its_counts_from_the_pool_buffer_on_the_
     CHECK_EQ(nvn_draw_cmd(&r, &e), RL_PENDING);
 }
 
+static _Thread_local struct {
+    uint8_t *words[6];
+    unsigned seen[6];
+    unsigned unexpected;
+} indirect_change;
+
+static void *replace_indirect_word(void *word)
+{
+    rl_st32(word, 0, UINT32_MAX);
+    return NULL;
+}
+
+void nvn_test_indirect_read(const uint8_t *word)
+{
+    if (!indirect_change.words[0])
+        return;
+    for (unsigned i = 0; i < 6; ++i) {
+        if (word != indirect_change.words[i])
+            continue;
+        indirect_change.seen[i]++;
+        pthread_t writer;
+        CHECK_EQ(pthread_create(&writer, NULL, replace_indirect_word, indirect_change.words[i]), 0);
+        CHECK_EQ(pthread_join(writer, NULL), 0);
+        return;
+    }
+    indirect_change.unexpected++;
+}
+
+TEST(nvn_indirect_words_survive_a_concurrent_rewrite)
+{
+    RECORDING(c, heap, cb);
+    (void)cb;
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_indirect_words_survive_a_concurrent_rewrite);
+    static nvn_gfx st;
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    CHECK(nvn_vk_settle() && nvn_vk_begin(&r));
+    nvn_rctx *rc = nvn_vk_rctx_new();
+    CHECK(rc);
+    uint64_t addr = gpu + 0x101, param = gpu + 0x43;
+    const nvn_cmd commands[] = {
+        { .op = NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT, .x = { 0, 4, addr, param, 2, 32 } },
+        { .op = NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT, .x = { 0, 4, 2, gpu, addr, param, 2, 32 } },
+        { .op = NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT_COUNT, .x = { 0, addr, param, 2, 33 } },
+    };
+    for (unsigned worker = 0; worker < 2; ++worker) {
+        for (unsigned kind = 0; kind < 3; ++kind) {
+            unsigned fields = kind == 2 ? 2 : kind == 1 ? 5 : 4;
+            st.render_mode = kind == 2 ? NVN_RENDER_ALWAYS : NVN_RENDER_NEVER;
+            st.inst_count = st.inst_base = 0;
+            memset(&indirect_change, 0, sizeof indirect_change);
+            memset(t_mem() + mem + 0x101, 0, 64);
+            indirect_change.words[0] = t_mem() + mem + 0x43;
+            rl_st32(indirect_change.words[0], 0, 1);
+            for (unsigned i = 1; i <= fields; ++i) {
+                indirect_change.words[i] = t_mem() + mem + 0x101 + 4 * (i - 1);
+                rl_st32(indirect_change.words[i], 0, kind == 2 && i == 1 ? 0 : i);
+            }
+            if (worker) {
+                nvn_vk_rctx_copy(rc, NULL);
+                nvn_vk_rctx_use(rc);
+            }
+            int result = nvn_draw_range_cmd(&r, &commands[kind]);
+            nvn_vk_rctx_use(NULL);
+            indirect_change.words[0] = NULL;
+            CHECK_EQ(result, RL_OK);
+            CHECK(!worker || !nvn_vk_rctx_failed(rc, NULL));
+            CHECK_EQ(indirect_change.unexpected, 0u);
+            for (unsigned i = 0; i <= fields; ++i)
+                CHECK_EQ(indirect_change.seen[i], 1u);
+            if (kind != 2) {
+                CHECK_EQ(st.inst_count, 2u);
+                CHECK_EQ(st.inst_base, fields);
+            }
+        }
+    }
+    nvn_vk_rctx_free(rc);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_indirect_mesh_draws_stop_when_their_records_or_count_leave_the_pool)
 {
     rl_ctx *c = t_boot(NULL);

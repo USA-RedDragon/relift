@@ -6602,6 +6602,16 @@ static int mesh_ind_plan(uint64_t indirect, uint64_t count_addr, uint32_t max, u
     return MESH_IND_GPU;
 }
 
+static inline uint32_t indirect_word(const uint8_t *p)
+{
+    typedef uint32_t unaligned_word __attribute__((aligned(1), may_alias));
+    uint32_t value = *(const volatile unaligned_word *)p;
+#ifdef NVN_INDEX_TEST
+    nvn_test_indirect_read(p);
+#endif
+    return value;
+}
+
 /**
  * @brief The draws of an indirect mesh command: up to max records of stride bytes at the GPU address indirect, each
  * {task count, first task} (NV_mesh_shader's VkDrawMeshTasksIndirectCommandNV), as many as the u32 at count_addr says
@@ -6645,7 +6655,7 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
         const uint8_t *word = nvn_rd("mesh indirect count", r->mem, nvn_gpu_guest(count_addr), 4);
         if (!word)
             return RL_PENDING;
-        uint32_t c = rl_ld32(word, 0);
+        uint32_t c = indirect_word(word);
         n = c < max ? c : max;
     }
     if (n && !nvn_gpu_mapped(indirect, (uint64_t)(n - 1) * stride + 8)) {
@@ -6660,7 +6670,9 @@ static int draw_mesh_indirect(replay *r, uint64_t indirect, uint64_t count_addr,
         const uint8_t *rec = nvn_rd("mesh indirect record", r->mem, nvn_gpu_guest(indirect + (uint64_t)i * stride), 8);
         if (!rec)
             return RL_PENDING;
-        rc = draw_mesh(r, rl_ld32(rec, 4), rl_ld32(rec, 0), NULL);
+        uint32_t first = indirect_word(rec + 4);
+        uint32_t count = indirect_word(rec);
+        rc = draw_mesh(r, first, count, NULL);
         if (rc != RL_OK)
             return rc;
     }
@@ -8935,11 +8947,11 @@ uint32_t nvn_indirect_stride(bool indexed, int64_t stride)
 
 void nvn_indirect_record(const uint8_t *rec, bool indexed, nvn_indirect_draw *out)
 {
-    out->count = rl_ld32(rec, 0);
-    out->instances = rl_ld32(rec, 4);
-    out->first = rl_ld32(rec, 8);
-    out->base_vertex = indexed ? (int32_t)rl_ld32(rec, 12) : 0;
-    out->base_instance = rl_ld32(rec, indexed ? 16 : 12);
+    out->count = indirect_word(rec);
+    out->instances = indirect_word(rec + 4);
+    out->first = indirect_word(rec + 8);
+    out->base_vertex = indexed ? (int32_t)indirect_word(rec + 12) : 0;
+    out->base_instance = indirect_word(rec + (indexed ? 16 : 12));
 }
 
 /** @brief nvn_draw_indirect_settle's outcomes since the start (nvn_draw_indirect_counts). */
@@ -9105,7 +9117,7 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
         const uint8_t *word = nvn_rd("indirect draw count", r->mem, nvn_gpu_guest(count_addr), 4);
         if (!word)
             return RL_PENDING;
-        uint32_t c = rl_ld32(word, 0);
+        uint32_t c = indirect_word(word);
         n = c < max ? c : max;
     }
     if (n && !nvn_gpu_mapped(indirect, (uint64_t)(n - 1) * stride + size)) {
