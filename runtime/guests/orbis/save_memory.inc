@@ -150,7 +150,7 @@ static const char *memory_metadata(rl_save_mount *mount, save_memory_op op, uint
     if (flags & ~(uint32_t)(MEMORY_SETUP_SET_PARAM | MEMORY_SETUP_DOUBLE_BUFFER))
         return "host backing setup flags invalid";
     uint8_t previous[MEMORY_PARAM_SIZE];
-    uint8_t *stored = op == MEMORY_SET && has_param ? previous : param;
+    uint8_t *stored = (op == MEMORY_SET || op == MEMORY_SETUP) && has_param ? previous : param;
     int loaded = memory_record_load(mount, "param.bin", stored, MEMORY_PARAM_SIZE);
     if (flags & MEMORY_SETUP_SET_PARAM) {
         if (loaded || !memory_param_valid(stored) || memory_reserved(stored + 1284, 4) || memory_reserved(stored + 1296, 32))
@@ -167,8 +167,12 @@ static const char *memory_metadata(rl_save_mount *mount, save_memory_op op, uint
         if (!memory_record_store(mount, "options.bin", wire_flags, sizeof wire_flags))
             return "host backing setup flags write failed";
         if (requested & MEMORY_SETUP_SET_PARAM) {
-            memset(param, 0, MEMORY_PARAM_SIZE);
-            memcpy(param, "Saved Data", sizeof "Saved Data");
+            if (has_param) {
+                rl_st64(param, MEMORY_PARAM_TIME, 0);
+            } else {
+                memset(param, 0, MEMORY_PARAM_SIZE);
+                memcpy(param, "Saved Data", sizeof "Saved Data");
+            }
             if (!memory_record_store(mount, "param.bin", param, MEMORY_PARAM_SIZE))
                 return "host backing param write failed";
         }
@@ -204,9 +208,13 @@ static uint64_t memory_call(rl_orbis_call *k, const char *name, save_memory_op o
         size = rl_ld64(record, 8);
         slot = rl_ld32(record, 40);
         flags = rl_ld32(record, 0);
+        param_addr = rl_ld64(record, 24);
         if (flags & ~(uint32_t)(MEMORY_SETUP_SET_PARAM | MEMORY_SETUP_DOUBLE_BUFFER)) error = "unsupported setup flags";
         else if (rl_ld64(record, 16)) error = "nonzero setup icon size";
-        else if (rl_ld64(record, 24)) error = "setup param is not modeled";
+        else if (param_addr && !(flags & MEMORY_SETUP_SET_PARAM)) error = "setup param requires SET_PARAM";
+        else if (param_addr && (!save_read(param_addr, param, sizeof param) || !memory_param_valid(param) ||
+                              memory_reserved(param + 1284, 4) || memory_reserved(param + 1296, 32)))
+            error = "invalid setup param";
         else if (rl_ld64(record, 32)) error = "setup icon is not modeled";
         else if (memory_reserved(record + 44, 20)) error = "nonzero setup reserved bits";
         else if (!size || size > SAVE_MEMORY_MAX) error = "unsupported setup size";

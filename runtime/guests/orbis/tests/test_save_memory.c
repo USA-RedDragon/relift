@@ -233,6 +233,52 @@ TEST(orbis_save_memory_never_upgrades_payload_only_slots)
     free(root);
 }
 
+TEST(orbis_save_memory_initial_param_is_create_only)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-initialXXXXXX"));
+    char *root = realpath(dir.path, NULL);
+    CHECK(root);
+    start(root, "TEST00001");
+    setup_record(1, 0, 16);
+    uint8_t flags = 1, ptr[8], initial[PARAM_SIZE] = "First title", readback[PARAM_SIZE];
+    rl_st64(ptr, 0, PARAM);
+    rl_st64(initial, 1288, UINT64_MAX);
+    CHECK(rl_orbis_write(RECORD, &flags, 1));
+    CHECK(rl_orbis_write(RECORD + 24, ptr, sizeof ptr));
+    CHECK(rl_orbis_write(PARAM, initial, sizeof initial));
+    want_name = setup_name;
+    want_reason = "setup param";
+    rl_orbis_set_stop_hook(capture_stop);
+    volatile bool accepted = false;
+    if (!setjmp(stopped))
+        accepted = call(setup_name, RECORD, OUTPUT) == 0;
+    rl_orbis_set_stop_hook(NULL);
+    CHECK(accepted);
+    uint8_t size[8];
+    CHECK(rl_orbis_read(OUTPUT, size, sizeof size));
+    CHECK_EQ(rl_ld64(size, 0), 0);
+    select_title("TEST00001");
+    CHECK(rl_orbis_write(PARAM, "Later title", 12));
+    CHECK_EQ(call(setup_name, RECORD, OUTPUT), 0);
+    CHECK(rl_orbis_read(OUTPUT, size, sizeof size));
+    CHECK_EQ(rl_ld64(size, 0), 16);
+    data_record(false, 1, 0, BUFFER, 1, 0);
+    param_pointer(false);
+    CHECK_EQ(call(get_name, RECORD, 0), 0);
+    CHECK(rl_orbis_read(PARAM, readback, sizeof readback));
+    rl_st64(initial, 1288, 0);
+    CHECK(!memcmp(initial, readback, sizeof initial));
+    setup_record(1, 1, 16);
+    CHECK(rl_orbis_write(RECORD, &flags, 1));
+    CHECK(rl_orbis_write(RECORD + 24, ptr, sizeof ptr));
+    memset(initial, 'x', 128);
+    CHECK(rl_orbis_write(PARAM, initial, sizeof initial));
+    expect_stop(setup_name, RECORD, OUTPUT, "invalid setup param");
+    CHECK_EQ(setup(1, 1), 0);
+    free(root);
+}
+
 TEST(orbis_save_memory_refuses_damaged_generation)
 {
     T_SCOPED_DIR(dir);
