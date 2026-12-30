@@ -97,6 +97,7 @@ pub(super) fn descriptor(
     let mut builders = std::collections::BTreeMap::new();
     let quads = reads.constructed;
     let mut ready = 0u32;
+    let mut count = None;
     let user = |r| (8..8 + users).contains(&r);
     for (n, i) in p.iter().enumerate() {
         let w = i.raw[0];
@@ -124,6 +125,28 @@ pub(super) fn descriptor(
             }
             super::vector(i, defined, true)?;
             continue;
+        }
+        if i.name() == "S_LSHR_B32" && quads & (1 << (dst / 4)) == 0 {
+            if dst >= 104
+                || !dst.is_multiple_of(2)
+                || user(dst)
+                || !user(a)
+                || !(130..=159).contains(&b)
+                || count.is_some()
+            {
+                return unsupported(i, "NGG raw V# temporary count source or shift");
+            }
+            count = Some((dst, a - 7, shift, false));
+            continue;
+        }
+        if let Some((reg, _, _, zero)) = &mut count
+            && dst / 2 == *reg / 2
+        {
+            if w == (0xbe810380 | *reg << 16) && !*zero {
+                *zero = true;
+                continue;
+            }
+            return unsupported(i, "NGG raw V# temporary count clobber");
         }
         let target = if i.name() == "S_AND_B32" && matches!(dst, 106 | 107) {
             if builders
@@ -171,6 +194,23 @@ pub(super) fn descriptor(
                 window.size_rshift = shift;
             }
             "S_MOV_B32" if w == (0xbe830380 | base << 16) && !*policy => *zero = true,
+            "S_LSHL_B64" if dst == base + 2 && a != dst => {
+                let Some((reg, word, right, true)) = count.take() else {
+                    return unsupported(i, "NGG raw V# unproved temporary count pair");
+                };
+                if reg != a
+                    || !(130..=159).contains(&b)
+                    || shift > right
+                    || window.size_word != 0
+                    || *policy
+                {
+                    return unsupported(i, "NGG raw V# temporary count source or shift");
+                }
+                window.size_word = word;
+                window.size_rshift = right;
+                window.size_lshift = shift;
+                *bytes = true;
+            }
             "S_LSHL_B32" | "S_LSHL_B64"
                 if a == base + 2
                     && dst == base + 2
@@ -210,6 +250,9 @@ pub(super) fn descriptor(
         if *bytes && *policy && *stride {
             ready |= 1 << quad;
             if ready == quads {
+                if count.is_some() {
+                    return unsupported(i, "NGG raw V# unused temporary count");
+                }
                 let mut windows = builders.into_values().map(|v| v.window);
                 let mut first = windows.next().expect("completed descriptor");
                 for (slot, w) in first.extra.iter_mut().zip(windows) {

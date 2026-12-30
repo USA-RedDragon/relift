@@ -7102,6 +7102,14 @@ static void submit_graphics(enum graphics_feature feature)
         if (rc != 33)
             fprintf(stderr, "%s", out);
         CHECK_EQ(rc, 33);
+        direct[5] = sizeof vertices;
+        direct[9] = sizeof(float);
+        memcpy(regs, direct, sizeof direct);
+        memcpy(g_data + 0x64, (uint32_t[]){ 0x534E4150u }, 4);
+        memcpy(g_data + 0x78, (uint32_t[]){ 0x000000FFu }, 4);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        memset(g_data + 0x64, 0, 4);
+        memset(g_data + 0x78, 0, 4);
         const float strip_verts[][4] = {
             { -1, -1, 0.5f, 1 }, { 1, -1, 0.5f, 1 }, { -1, 1, 0.5f, 1 }, { 1, 1, 0.5f, 1 },
             { 1, 0, 1, 1 }, { 1, 0, 1, 1 }, { 0, 1, 0, 1 }, { 0, 1, 0, 1 },
