@@ -1,0 +1,146 @@
+/** @file runner_test.c
+ * @brief Run the native LCD path against a synthetic monotonic clock and display.
+ */
+#include "core.h"
+#include "runner.h"
+#include "pacing_test.h"
+#include <relift/audio.h>
+#include <relift/frame.h>
+
+static uint64_t wall_ns;
+
+static inline uint64_t read_clock(void) { return wall_ns; }
+static inline void wait_ns(uint64_t ns) { wall_ns += ns; }
+
+static uint64_t resumed_at;
+
+static void resume(rl_audio_out *out, bool paused)
+{
+    if (!paused)
+        resumed_at = rl_audio_queued(out);
+    rl_audio_pause(out, paused);
+}
+
+#define rl_audio_pause resume
+#define rl_clock_ns read_clock
+#define rl_sleep_ns wait_ns
+#include "../run/svmain.c"
+#undef rl_sleep_ns
+#undef rl_audio_pause
+#undef rl_clock_ns
+
+static uint8_t rom[SV_BANK_SIZE];
+static const rl_sv_program program = {.rom = rom, .rom_len = sizeof rom};
+static rl_window window;
+
+static void boot_runner(bool live, bool sound)
+{
+    memset(&H, 0, sizeof H);
+    H.p = &program;
+    H.want_audio = sound;
+    H.win = live ? &window : NULL;
+    wall_ns = 1000000000;
+    CHECK_EQ(start(&H), 0);
+}
+
+static void end_runner(void)
+{
+    sv_cpu_free(&H.cpu);
+    free(H.code);
+    free(H.mem);
+}
+
+TEST(sv_window_follows_elapsed_clocks_through_resize_and_pause)
+{
+    boot_runner(true, false);
+    uint64_t t = 2 * sv_field_clocks(&H.m);
+    catch_up(&H, t);
+    CHECK_EQ(H.frames, 1);
+    CHECK_EQ(read_clock(), 1019680000);
+    sv_write(&H.m, 0x2000, 128, t);
+    sv_write(&H.m, 0x2001, 100, t);
+    wait_ns(6000000);
+    t += 2 * sv_field_clocks(&H.m);
+    catch_up(&H, t);
+    CHECK_EQ(H.frames, 2);
+    CHECK_EQ(wall_ns, 1029580000);
+    wall_ns += 5000000000ull;
+    catch_up(&H, t + 2 * sv_field_clocks(&H.m));
+    CHECK_EQ(wall_ns, 6039480000ull);
+    end_runner();
+}
+
+TEST(sv_window_keeps_pcm_and_lcd_in_phase)
+{
+    boot_runner(true, false);
+    pacing_test_sink sink = pacing_test_start(44100, 0);
+    for (uint64_t i = 1; i <= PACING_TEST_FRAMES; i++) {
+        uint64_t before = wall_ns;
+        catch_up(&H, (2 * i - 1) * 39360);
+        catch_up(&H, 2 * i * 39360);
+        pacing_test_frame(&sink, wall_ns - before, i * 19680000);
+        CHECK_EQ(H.frames, i);
+        CHECK_EQ(H.m.snd.frames, (i * 78720 * 44100 + 3999999) / 4000000);
+    }
+    CHECK_EQ(H.m.snd.dropped, 0);
+    CHECK_EQ(sink.wrong_deadlines, 0);
+    CHECK_EQ(sink.drops, 0);
+    CHECK_EQ(sink.underruns, 0);
+    CHECK_EQ(wall_ns, 1000000000ull + PACING_TEST_FRAMES * 19680000ull);
+    end_runner();
+}
+
+TEST(sv_fields_track_the_guest_on_slow_and_fast_displays)
+{
+    static const unsigned refresh[] = {60, 120, 144};
+    for (unsigned i = 0; i < sizeof refresh / sizeof refresh[0]; i++) {
+        boot_runner(true, false);
+        uint64_t start_ns = wall_ns;
+        uint64_t period = 1000000000u / refresh[i];
+        uint64_t field = sv_field_clocks(&H.m);
+        for (unsigned j = 1; j <= 200; j++) {
+            catch_up(&H, j * field);
+            CHECK_EQ(H.frames, j / 2);
+            uint64_t due = start_ns + j * field * 250u;
+            CHECK(wall_ns >= due && wall_ns < due + period);
+            if (j % 2 == 0)
+                wait_ns(period - (wall_ns - start_ns) % period);
+        }
+        end_runner();
+    }
+}
+
+TEST(sv_headless_has_no_player_wait)
+{
+    boot_runner(false, false);
+    catch_up(&H, 2 * sv_field_clocks(&H.m));
+    CHECK_EQ(H.frames, 1);
+    CHECK_EQ(wall_ns, 1000000000);
+    end_runner();
+}
+
+TEST(sv_audio_starts_with_pcm_queued_after_window_startup)
+{
+    rl_audio_set_backend(rl_audio_null_backend());
+    resumed_at = UINT64_MAX;
+    boot_runner(true, true);
+    CHECK_EQ(resumed_at, UINT64_MAX);
+    for (unsigned i = 1; i <= 4; i++)
+        catch_up(&H, i * 2 * sv_field_clocks(&H.m));
+    CHECK(resumed_at > 0 && resumed_at < UINT64_MAX);
+    CHECK_EQ(wall_ns, 1078720000);
+    rl_audio_close(H.audio);
+    rl_audio_set_backend(NULL);
+    end_runner();
+}
+
+TEST(sv_one_frame_notification_per_pair)
+{
+    boot_runner(true, false);
+    uint64_t first = rl_frame_count();
+    catch_up(&H, sv_field_clocks(&H.m));
+    CHECK_EQ(rl_frame_count(), first);
+    catch_up(&H, 2 * sv_field_clocks(&H.m));
+    CHECK_EQ(rl_frame_count(), first + 1);
+    end_runner();
+}

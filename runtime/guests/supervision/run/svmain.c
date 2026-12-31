@@ -3,8 +3,8 @@
  * @brief The program of a lifted Watara Supervision cartridge: the machine
  * (machine.h) bound to the device scheduler and the 6502 layer by cpu.h at
  * the 4 MHz CPU clock, with its frame NMI, timer and audio DMA IRQ and the
- * bank-aware dispatch over the banked units; one event a field apart
- * presents each LCD frame, feeds the sound to the audio output and polls
+ * bank-aware dispatch over the banked units. Each pair of fields
+ * presents one LCD frame, feeds the sound to the audio output and polls
  * the joypad. Boots through the RESET entry block. A transfer to an address
  * with no lifted code in the source the address shows stops with the core's
  * missed-code report and ends the run; nothing is interpreted.
@@ -13,6 +13,9 @@
 
 #include <relift/audio.h>
 #include <relift/finish.h>
+#include <relift/frame.h>
+#include <relift/frame_stats.h>
+#include <relift/pacing.h>
 #include <relift/post.h>
 #include <relift/settings.h>
 #include <relift/window.h>
@@ -41,6 +44,12 @@ typedef struct host {
     rl_event ev;
     rl_audio_out *audio;
     rl_window *win;
+#ifndef __wasi__
+    rl_frame_stats stats;
+    rl_pacing_frame_clock clock;
+    uint64_t paced_at, fields;
+#endif
+    bool playing;
     uint64_t frames, seen, stop_frames, hash;
     bool headless, want_audio, stop, quit;
     uint32_t picture[PIXELS];
@@ -79,6 +88,10 @@ static void frame(host *h, uint64_t now)
     sv_cpu_changed(&h->cpu);
     rl_ports_script_frame(h->frames + 1u);
     h->frames++;
+#ifndef __wasi__
+    rl_frame_stats_tick(&h->stats, h->frames);
+    rl_frame_presented();
+#endif
     if (h->win) {
         for (size_t i = 0; i < PIXELS; i++) {
             h->rgb[3 * i] = (uint8_t)(h->picture[i] >> 16);
@@ -86,6 +99,10 @@ static void frame(host *h, uint64_t now)
             h->rgb[3 * i + 2] = (uint8_t)h->picture[i];
         }
         rl_window_present_rgb(h->win, h->rgb, SV_LCD_W, SV_LCD_H);
+        if (h->audio && !h->playing && h->m.snd.frames >= AUDIO_RATE / 20u) {
+            rl_audio_pause(h->audio, false);
+            h->playing = true;
+        }
     }
     if (h->stop_frames && h->frames >= h->stop_frames) {
         h->hash = picture_hash(h);
@@ -98,6 +115,17 @@ static void frame(host *h, uint64_t now)
 static void catch_up(host *h, uint64_t now)
 {
     sv_catch_up(&h->m, now);
+#ifndef __wasi__
+    uint64_t fields = 2 * h->m.lcd.frames + h->m.lcd.field;
+    if (h->win && h->fields != fields) {
+        uint64_t elapsed = now - h->paced_at;
+        h->paced_at = now;
+        h->fields = fields;
+        uint64_t wait = rl_pacing_frame_wait_ratio_ns(&h->clock, rl_clock_ns(), elapsed * 1000000000ull, SV_CLOCK_HZ);
+        if (wait)
+            rl_sleep_ns(wait);
+    }
+#endif
     while (!h->stop && h->seen < h->m.lcd.frames) {
         h->seen++;
         frame(h, now);
@@ -176,8 +204,6 @@ static int start(host *h)
     h->ev = (rl_event){.fire = fire, .dev = &h->dev, .opaque = h};
     if (h->want_audio && h->win)
         h->audio = rl_audio_open(AUDIO_RATE, 2);
-    if (h->audio)
-        rl_audio_pause(h->audio, false);
     rl_sched_post(h->cpu.sched, &h->ev, POLL_CLOCKS);
     return 0;
 }
