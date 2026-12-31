@@ -14,6 +14,8 @@ use crate::{Inst, Isa};
 use std::ops::Range;
 
 #[cfg(test)]
+pub(super) mod grad;
+#[cfg(test)]
 mod tests;
 
 const IMAGE: u32 = 1 << 10;
@@ -26,11 +28,16 @@ const WIDTH: u32 = 14;
 /// Scalar reads, vector reads and vector writes. The caller proves issue,
 /// definitions and waits, including each dynamic visit through a backedge.
 pub(in crate::lower::tx::structured) fn access(i: &Inst) -> Res<(Vec<u32>, Vec<u32>, Range<u32>)> {
+    operands(i, false)
+}
+
+pub(super) fn operands(i: &Inst, gradient: bool) -> Res<(Vec<u32>, Vec<u32>, Range<u32>)> {
     let [w, z, ..] = i.raw;
     if i.isa != Isa::Ps5 || !matches!(i.encoding().name, "ENC_MIMG" | "MIMG_NSA1") {
         return Err(stop("PIX1 image encoding"));
     }
     let sample = match (i.name(), i.op().opcode) {
+        ("IMAGE_SAMPLE", 32) if gradient => true,
         ("IMAGE_LOAD", 0) => false,
         ("IMAGE_SAMPLE_L", 36) | ("IMAGE_SAMPLE_LZ", 39) => true,
         _ => return Err(stop("PIX1 image opcode or derivative proof")),
@@ -88,6 +95,16 @@ impl<'a> Table<'a> {
         capacity: u32,
         sites: &'a [Inst],
     ) -> Res<Self> {
+        Self::build(t, fault, capacity, sites, false)
+    }
+
+    fn build(
+        t: &mut Tx,
+        fault: u32,
+        capacity: u32,
+        sites: &'a [Inst],
+        gradient: bool,
+    ) -> Res<Self> {
         if sites.is_empty() || sites.len() > u32::MAX as usize || !(1..=16).contains(&capacity) {
             return Err(stop("PIX1 image capacity"));
         }
@@ -98,8 +115,8 @@ impl<'a> Table<'a> {
         {
             return Err(stop("PIX1 image layout"));
         }
-        for i in sites {
-            access(i)?;
+        for (k, i) in sites.iter().enumerate() {
+            operands(i, gradient && k == 0)?;
         }
         let float = t.m.t_f32();
         let (_, sampled) = image_forms::decode(&sites[0])?.types(t, float);
@@ -223,30 +240,41 @@ impl<'a> Table<'a> {
                     reject(t, self.fault, bad, DOMAIN);
                 }
             }
-            guard(t, self.fault, |t| {
-                let float = t.m.t_f32();
-                let done = t.m.id();
-                let mut switch = vec![pair, done];
-                let labels: Vec<_> = (0..self.bindings.len())
-                    .map(|k| {
-                        let label = t.m.id();
-                        switch.extend([1 << k, label]);
-                        label
-                    })
-                    .collect();
-                t.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
-                t.m.emit_void(op::SWITCH, &switch);
-                for (label, &var) in labels.into_iter().zip(&self.bindings) {
-                    t.m.emit_void(op::LABEL, &[label]);
-                    t.sampler_var = Some(var);
-                    let result = image_forms::emit_lane(t, i, None, &form, float, lane);
-                    t.sampler_var = None;
-                    result?;
-                    t.m.emit_void(op::BRANCH, &[done]);
-                }
-                t.m.emit_void(op::LABEL, &[done]);
-                Ok(())
+            self.dispatch(t, pair, |t, float, _| {
+                image_forms::emit_lane(t, i, None, &form, float, lane)
             })
+        })
+    }
+
+    fn dispatch(
+        &self,
+        t: &mut Tx,
+        pair: u32,
+        mut sample: impl FnMut(&mut Tx, u32, u32) -> Res<()>,
+    ) -> Res<()> {
+        guard(t, self.fault, |t| {
+            let float = t.m.t_f32();
+            let done = t.m.id();
+            let mut switch = vec![pair, done];
+            let labels: Vec<_> = (0..self.bindings.len())
+                .map(|k| {
+                    let label = t.m.id();
+                    switch.extend([1 << k, label]);
+                    label
+                })
+                .collect();
+            t.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+            t.m.emit_void(op::SWITCH, &switch);
+            for (label, &var) in labels.into_iter().zip(&self.bindings) {
+                t.m.emit_void(op::LABEL, &[label]);
+                t.sampler_var = Some(var);
+                let result = sample(t, float, var);
+                t.sampler_var = None;
+                result?;
+                t.m.emit_void(op::BRANCH, &[done]);
+            }
+            t.m.emit_void(op::LABEL, &[done]);
+            Ok(())
         })
     }
 }
