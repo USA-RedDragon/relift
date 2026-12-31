@@ -9,6 +9,7 @@
 #define OK(x) REQUIRE((x) == VK_SUCCESS)
 static void *lib;
 static VkDevice dev;
+static unsigned layers = 1;
 static VkPhysicalDeviceMemoryProperties props;
 static void *symbol(const char *name)
 {
@@ -33,16 +34,24 @@ static void barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout before, Vk
 {
     VkImageMemoryBarrier im = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = src,
         .dstAccessMask = dst, .oldLayout = before, .newLayout = after, .srcQueueFamilyIndex = UINT32_MAX,
-        .dstQueueFamilyIndex = UINT32_MAX, .image = image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        .dstQueueFamilyIndex = UINT32_MAX, .image = image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, layers } };
     VK(CmdPipelineBarrier)(cmd, a, b, 0, 0, NULL, 0, NULL, 1, &im);
 }
 int main(int argc, char **argv)
 {
     REQUIRE(argc >= 5 && argc <= 11 && (argc & 1));
     const unsigned kind = (unsigned)strtoul(argv[2], NULL, 10);
-    REQUIRE(kind < 3);
-    const unsigned height = kind == 0 ? 1 : 2;
-    const unsigned texels = 2 * height;
+    const char *shape = getenv("RELIFT_DIM_SHAPE");
+    unsigned axes = kind == 0 ? 1 : 2, depth = 1;
+    if (shape) {
+        REQUIRE(sscanf(shape, "%u:%u:%u", &axes, &depth, &layers) == 3);
+        REQUIRE(axes >= 1 && axes <= 3 && depth && depth <= 16 && layers && layers <= 16);
+        REQUIRE(kind < 32 && (axes == 3 ? layers == 1 : depth == 1));
+    } else {
+        REQUIRE(kind < 3);
+    }
+    const unsigned height = axes == 1 ? 1 : 2;
+    const unsigned texels = 2 * height * depth * layers;
     uint32_t words[4];
     REQUIRE(fread(words, 4, 4, stdin) == 4);
     lib = dlopen("libvulkan.so.1", RTLD_NOW);
@@ -83,7 +92,7 @@ int main(int argc, char **argv)
     VkImage image[4];
     VkImageView view[4];
     VkSampler sampler[4];
-    VkExtent3D extent = {2, height, 1};
+    VkExtent3D extent = {2, height, depth};
     for (unsigned j = 0; j < 4; ++j) {
         REQUIRE(words[j] > 0 && words[j] < 1000000);
         VkBufferCreateInfo bc = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -100,16 +109,17 @@ int main(int argc, char **argv)
         REQUIRE(fread(ptr, 4, words[j], stdin) == words[j]);
         bi[j] = (VkDescriptorBufferInfo){buf[j], 0, words[j]*4};
         VkImageCreateInfo im = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-            .imageType = kind == 0 ? VK_IMAGE_TYPE_1D : VK_IMAGE_TYPE_2D,
-            .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = extent, .mipLevels = 1, .arrayLayers = 1,
+            .imageType = axes == 1 ? VK_IMAGE_TYPE_1D : axes == 3 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D,
+            .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = extent, .mipLevels = 1, .arrayLayers = layers,
             .samples = VK_SAMPLE_COUNT_1_BIT, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT };
         OK(VK(CreateImage)(dev, &im, NULL, &image[j]));
         VK(GetImageMemoryRequirements)(dev, image[j], &req);
         mem[j] = allocate(req, 0);
         OK(VK(BindImageMemory)(dev, image[j], mem[j], 0));
         VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = image[j],
-            .viewType = kind == 0 ? VK_IMAGE_VIEW_TYPE_1D : VK_IMAGE_VIEW_TYPE_2D,
-            .format = im.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1} };
+            .viewType = axes == 1 ? VK_IMAGE_VIEW_TYPE_1D : axes == 3 ? VK_IMAGE_VIEW_TYPE_3D :
+                layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
+            .format = im.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,layers} };
         OK(VK(CreateImageView)(dev, &vi, NULL, &view[j]));
         int pair = 3 + 2 * (int)j;
         if (pair >= argc) pair = argc - 2;
@@ -186,7 +196,7 @@ int main(int argc, char **argv)
         barrier(cmd, image[j], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
             VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
         VkBufferImageCopy copy = { .bufferOffset = (words[0] + j * texels) * 4,
-            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,1}, .imageExtent = extent };
+            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT,0,0,layers}, .imageExtent = extent };
         VK(CmdCopyBufferToImage)(cmd, buf[0], image[j], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
         barrier(cmd, image[j], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ii[j].imageLayout, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);

@@ -139,13 +139,12 @@ fn sample_reads_waited_samplers_and_snapshots_xy_before_writes() {
 fn sample_refusals_agree() {
     for (w, z, why) in [
         (0xf0800708, XY, "FAST image"),
-        (LZ ^ 8, XY, "DIM"),
-        (LZ ^ 0x200, XY, "DMASK"),
+        (LZ | 6 << 3, XY, "DIM"),
         (LZ & !0xf00, XY, "DMASK"),
         (LZ | 0x1000, XY, "UNORM"),
         (LZ, XY | 1 << 31, "D16"),
         (LZ, XY | 1 << 30, "A16"),
-        ((LZ & !0x600) | 2, XY, "NSA"),
+        ((LZ & !0x600) | 2, XY, "operands"),
         (LZ | 2, XY, "operands"),
         (LZ, XY | 31 << 21, "descriptor span"),
         (LZ, XY | 31 << 16, "descriptor span"),
@@ -616,7 +615,7 @@ fn packed_scope_keeps_independent_stops() {
             "FAST POS0"
         );
     }
-    for word in [0xf0900708, 0xf11c0108] {
+    for word in [0xf0800708, 0xf1000108] {
         let words = program(&[word, XY]);
         assert_eq!(
             Contract::check(graph(&words), controls()).unwrap_err(),
@@ -637,4 +636,49 @@ fn packed_scope_keeps_independent_stops() {
             "{reason}"
         );
     }
+}
+
+#[test]
+fn typed_view_host_contract() {
+    let words = program(&[0xf09c_012a, XY, 0x0201]);
+    let contract = Contract::check(graph(&words), controls()).unwrap();
+    prove(contract.graph()).unwrap();
+    let result = emit(&contract, 1, &USERS, false).unwrap();
+    assert_eq!(result.images, 1 << 7);
+    assert_eq!(
+        result.require_image_classes(7).unwrap_err(),
+        "FAST unsupported image view class 7"
+    );
+    result.require_image_classes(1 << 7).unwrap();
+}
+
+#[test]
+fn typed_result_width_and_level() {
+    for (word, tail, count, width) in [
+        (0xf09c_0e0a, 3, 2, 3),
+        (0xf09c_090a, 3, 2, 2),
+        (0xf09c_0c2a, 0x0703, 3, 2),
+        (0xf090_020a, 0x0703, 3, 1),
+        (0xf11c_010a, 3, 2, 4),
+    ] {
+        let words = [word, XY, tail, VM0, END];
+        let g = graph(&words);
+        let row = &access(&g, 9).unwrap()[0];
+        let mut expected: std::collections::BTreeSet<_> = (16..28).map(Scalar).collect();
+        expected.extend([Scalar(126), Scalar(127), Vector(0), Vector(3)]);
+        if count == 3 {
+            expected.insert(Vector(7));
+        }
+        assert_eq!(row.read, expected);
+        assert_eq!(row.write, (0..width).map(Vector).collect());
+        analyze(&g, 9).unwrap();
+        prove(&g).unwrap();
+        let hazard = [word, XY, tail, 0x7e14_0300 | (width - 1), VM0, END];
+        assert_eq!(prove(&graph(&hazard)), Err("vmRead"));
+    }
+    let comparison = program(&[0xf0bc_0108, XY]);
+    assert_eq!(
+        Contract::check(graph(&comparison), controls()).unwrap_err(),
+        "FAST comparison depth view"
+    );
 }

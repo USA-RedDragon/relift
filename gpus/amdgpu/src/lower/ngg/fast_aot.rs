@@ -422,6 +422,14 @@ impl<'a> Contract<'a> {
     pub fn barrier(&self) -> Option<usize> {
         self.barrier
     }
+    /// The legacy inventory cannot represent typed image tables.
+    pub fn requires_image_views(&self) -> bool {
+        self.graph
+            .graph()
+            .nodes
+            .iter()
+            .any(|node| crate::lower::tx::fast_images::candidate(&node.inst))
+    }
     pub fn access(&self) -> &[RegisterAccess] {
         &self.access
     }
@@ -455,6 +463,9 @@ fn effect(i: &Inst) -> Result<(), &'static str> {
     let enc = i.encoding().name;
     if crate::lower::tx::fast_images::candidate(i) {
         crate::lower::tx::fast_images::check(i)?;
+    }
+    if name == "IMAGE_SAMPLE_C_LZ" {
+        return Err("FAST comparison depth view");
     }
     if enc.contains("MIMG") && !image(i) {
         return Err("FAST image");

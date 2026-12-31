@@ -94,14 +94,17 @@ fn tuple(i: &Inst, count: usize) -> Res<Vec<u32>> {
 }
 
 /// RDNA 2 §§8.2.2, 8.2.4–5: NSA names registers, not components.
-/// LOAD and SAMPLE_LZ have no prefix or trailing LOD. RESINFO instead
+/// Of the FAST forms, SAMPLE_L appends a level. RESINFO instead
 /// takes one mip. Union repeated registers before discarding any bytes.
 /// This describes address use only; the wave checks still gate emission.
 pub(in crate::lower) fn address_bytes(i: &Inst, reg: u32) -> Option<u8> {
     let dim = (i.raw[0] >> 3 & 7) as usize;
     let count = match i.name() {
         "IMAGE_GET_RESINFO" => 1,
-        "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" if dim < 6 => views::SHAPES[dim].coords,
+        "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" | "IMAGE_GATHER4_LZ" if dim < 6 => {
+            views::SHAPES[dim].coords
+        }
+        "IMAGE_SAMPLE_L" if dim < 6 => views::SHAPES[dim].coords + 1,
         _ => return None,
     };
     let packed = i.raw[1] & (1 << 30) != 0;
@@ -119,6 +122,22 @@ pub(in crate::lower) fn address_bytes(i: &Inst, reg: u32) -> Option<u8> {
     Some(bytes)
 }
 
+/// RDNA 2 §12.16. Columns of the ordinary view table used by FAST.
+pub(in crate::lower::tx) fn fast_kind(i: &Inst) -> Option<usize> {
+    match (i.name(), i.op().opcode) {
+        ("IMAGE_LOAD", 0) => Some(0),
+        ("IMAGE_SAMPLE_LZ", 39) => Some(1),
+        ("IMAGE_SAMPLE_L", 36) => Some(2),
+        ("IMAGE_GATHER4_LZ", 71) => Some(3),
+        _ => None,
+    }
+}
+
+pub(in crate::lower::tx) fn fast_class(i: &Inst) -> Option<u32> {
+    let shape = views::SHAPES[(i.raw[0] >> 3 & 7) as usize];
+    shape.fast[fast_kind(i)?]
+}
+
 pub(super) fn decode(i: &Inst) -> Res<Form> {
     decode_form(i, false)
 }
@@ -129,6 +148,10 @@ pub(in crate::lower::tx) fn decode_form(i: &Inst, allow_line_fetch: bool) -> Res
 
 pub(super) fn decode_pixel_view(i: &Inst) -> Res<Form> {
     decode_shape(i, matches!(i.op().opcode, 0 | 36 | 39))
+}
+
+pub(in crate::lower::tx) fn decode_geometry(i: &Inst) -> Res<Form> {
+    decode_shape(i, samplerless(i.name()) || i.op().opcode == 39)
 }
 
 fn decode_shape(i: &Inst, allow_line: bool) -> Res<Form> {

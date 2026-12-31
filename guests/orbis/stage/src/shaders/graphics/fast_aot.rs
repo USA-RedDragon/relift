@@ -167,6 +167,7 @@ pub fn with_point_pair<T>(
     {
         return Err("FAST inconsistent point pair".into());
     }
+    a.require_image_classes(7)?;
     Ok(consume(&PointPair {
         sh: &key.sh,
         context: &key.context,
@@ -225,13 +226,7 @@ impl Key {
     fn check(&self) -> Result<Contract<'_>, String> {
         let contract = self.contract()?;
         let controls = contract.controls();
-        if contract
-            .graph()
-            .graph()
-            .nodes
-            .iter()
-            .any(|node| matches!(node.inst.name(), "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ"))
-        {
+        if contract.requires_image_views() {
             return Err("FAST v1 image table".into());
         }
         if contract.open().exports.len() != 2 {

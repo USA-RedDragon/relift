@@ -2,12 +2,14 @@
 use super::fast_entry::{Hooks, Wave, lower};
 pub(in crate::lower) use super::structured::image_forms::address_bytes;
 pub(super) use super::structured::image_forms::result_words;
-use super::structured::image_forms::{decode_form, emit_lane};
+use super::structured::image_forms::{decode_geometry, emit_lane, fast_class};
 use super::{
     DECO_BINDING, DECO_DESCRIPTOR_SET, EXEC_LO, Inst, LowerError, Options, Register, Res, Tx,
     fast_scalar, op,
 };
 use crate::{Decode, Isa};
+
+mod typed;
 
 pub(super) const MAX: u32 = 4;
 const FAULT: u32 = 1 << 10;
@@ -18,36 +20,33 @@ pub(super) struct Table {
     start: u32,
     classes: u32,
     capacity: u32,
-    bindings: [Option<u32>; 12],
+    bindings: [[Option<u32>; MAX as usize]; 9],
 }
 
 fn stop(reason: &str) -> LowerError {
     LowerError::Unsupported(reason.into())
 }
 
+fn sample(i: &Inst) -> bool {
+    candidate(i) && i.name() != "IMAGE_LOAD"
+}
+
 pub(in crate::lower) fn candidate(i: &Inst) -> bool {
-    matches!(i.name(), "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ")
+    super::structured::image_forms::fast_kind(i).is_some()
 }
 
-fn class(i: &Inst) -> u32 {
-    if i.name() == "IMAGE_SAMPLE_LZ" {
-        2
-    } else {
-        i.raw[0] >> 3 & 7
-    }
-}
-
-pub(super) fn key(code: &[Inst]) -> u32 {
-    code.iter()
-        .filter(|i| candidate(i))
-        .fold(0, |bits, i| bits | (1 << class(i)))
+pub(super) fn key(code: &[Inst]) -> Result<u32, &'static str> {
+    code.iter().filter(|i| candidate(i)).try_fold(0, |bits, i| {
+        let id = fast_class(i).ok_or("FAST image class")?;
+        Ok(bits | (1 << id))
+    })
 }
 
 pub(super) fn words(classes: u32, capacity: u32) -> Res<u32> {
     if classes == 0 {
         return Ok(0);
     }
-    if classes & !7 != 0 {
+    if classes & !0x1ff != 0 {
         return Err(stop("FAST image class"));
     }
     if !(1..=MAX).contains(&capacity) {
@@ -68,13 +67,13 @@ pub(super) fn init(t: &mut Tx, wave: Wave, start: u32, classes: u32, capacity: u
 }
 
 pub(super) fn addresses(i: &Inst) -> Result<Vec<u32>, &'static str> {
-    decode_form(i, true)
+    decode_geometry(i)
         .map(|f| f.regs)
         .map_err(|_| "FAST image operands")
 }
 
 pub(in crate::lower) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
-    if i.name() == "IMAGE_SAMPLE_LZ" {
+    if sample(i) {
         return super::fast_sample::check(i);
     }
     let [w, z, ..] = i.raw;
@@ -84,7 +83,7 @@ pub(in crate::lower) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
     {
         return Err("FAST image opcode");
     }
-    if class(i) > 1 {
+    if fast_class(i).is_none() {
         return Err("FAST LOAD dimension");
     }
     if w & !0xf3e != 0xf000_0000 || z >> 21 != 0 {
@@ -103,7 +102,7 @@ pub(in crate::lower) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
 fn registers(i: &Inst) -> impl Iterator<Item = u32> {
     let base = (i.raw[1] >> 16 & 31) * 4;
     let sampler = (i.raw[1] >> 21 & 31) * 4;
-    let width = if class(i) == 2 { 4 } else { 0 };
+    let width = if sample(i) { 4 } else { 0 };
     (base..base + 8).chain(sampler..sampler + width)
 }
 
@@ -124,20 +123,17 @@ pub(super) fn observe(t: &mut Tx, i: &Inst) -> Res<()> {
     Ok(())
 }
 
-pub(super) fn emit(t: &mut Tx, wave: Wave, i: &Inst) -> Res<()> {
-    issue(t, wave, i, class(i))
-}
-
 /// All active lanes share the same waited scalar tuple. Compare the whole
 /// table before entering any lane loop. TYPE zero is deliberately refused,
 /// independently of any key match. The host owns exact view correspondence.
-pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> {
+pub(super) fn emit(t: &mut Tx, wave: Wave, i: &Inst) -> Res<()> {
     check(i).map_err(stop)?;
+    let class_id = fast_class(i).ok_or_else(|| stop("FAST image class"))?;
     let bit = 1 << class_id;
-    if class(i) != class_id || t.image_table.classes & bit == 0 || t.sampler_var.is_some() {
+    if t.image_table.classes & bit == 0 || t.sampler_var.is_some() {
         return Err(stop("FAST image binding"));
     }
-    let form = decode_form(i, true)?;
+    let form = decode_geometry(i)?;
     let exec = t.sreg(EXEC_LO);
     let active = t.image_active(exec);
     t.when(active, |t| {
@@ -148,7 +144,10 @@ pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> 
         let ty = t.opk(op::SHIFT_RIGHT_LOGICAL, descriptor[3], 28);
         let wrong = t.testk(op::I_NOT_EQUAL, ty, 8 + (i.raw[0] >> 3 & 7));
         wave.fail(t, wrong, FAULT);
-        if class_id == 2 {
+        let dim = i.raw[0] >> 3 & 7;
+        if class_id > 2 {
+            typed::domain(t, wave, descriptor, !sample(i), dim);
+        } else if sample(i) {
             let [.., a, b, c, d] = descriptor;
             let valid = super::fast_sample::valid(t, [a, b, c, d]);
             let invalid = t.not_b(valid);
@@ -172,7 +171,7 @@ pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> 
         }
         let bad = t.testk(op::I_NOT_EQUAL, count, 1);
         wave.fail(t, bad, FAULT);
-        if class_id == 2 {
+        if sample(i) {
             let matched = wave.ok(t);
             t.when(matched, |t| {
                 t.lanes(exec, |t, lane| {
@@ -181,6 +180,10 @@ pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> 
                         let exponent = t.opk(op::BITWISE_AND, bits, 0x7f80_0000);
                         let undefined = t.testk(op::I_EQUAL, exponent, 0x7f80_0000);
                         wave.fail(t, undefined, FAULT);
+                    }
+                    if matches!(dim, 3 | 5) {
+                        let bits = t.vreg(form.regs[2], lane);
+                        typed::layer(t, wave, bits, descriptor[4], dim == 3);
                     }
                     Ok(())
                 })
@@ -191,13 +194,13 @@ pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> 
         let (_, sampled) = form.types(t, float);
         for (j, hit) in hits.into_iter().enumerate() {
             let slot = class_id as usize * MAX as usize + j;
-            let var = if let Some(var) = t.image_table.bindings[slot] {
+            let var = if let Some(var) = t.image_table.bindings[class_id as usize][j] {
                 var
             } else {
                 let var = t.io_var(0, sampled, None, None);
                 t.m.deco(var, DECO_DESCRIPTOR_SET, &[1]);
                 t.m.deco(var, DECO_BINDING, &[3 + slot as u32]);
-                t.image_table.bindings[slot] = Some(var);
+                t.image_table.bindings[class_id as usize][j] = Some(var);
                 var
             };
             let selected = t.and_b(ok, hit);
@@ -239,7 +242,7 @@ impl Options {
             let dst = i.raw[1] >> 8 & 255;
             if site.len() != i.words()
                 || (i.raw[1] >> 16 & 31) != 4
-                || (class(&i) == 2 && (i.raw[1] >> 21 & 31) != 6)
+                || (sample(&i) && (i.raw[1] >> 21 & 31) != 6)
                 || regs.iter().any(|&r| r >= 8)
                 || dst + result_words(&i) > 8
                 || prior && i.name() != "IMAGE_LOAD"
@@ -249,7 +252,7 @@ impl Options {
             if !prior {
                 let offset = k as u32 * WIDTH * 4;
                 words.extend([0xf40c_0400, 0xfa00_0000 + offset]);
-                if class(&i) == 2 {
+                if sample(&i) {
                     words.extend([0xf408_0600, 0xfa00_0020 + offset]);
                 }
                 words.push(0xbf8c_0000);
@@ -262,7 +265,7 @@ impl Options {
             .decode_all(&words)
             .map_err(|_| stop("FAST image audit body"))?;
         let hooks = Hooks {
-            images: key(&program),
+            images: key(&program).map_err(stop)?,
             image_capacity: MAX,
             emit: Some(|t, wave, _, i| match i.name() {
                 "S_LOAD_DWORDX8" | "S_LOAD_DWORDX4" => fast_scalar::emit(t, wave.fault, i),

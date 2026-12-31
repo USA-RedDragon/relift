@@ -6,28 +6,38 @@ pub(super) struct Shape {
     pub(super) coords: usize,
     pub(super) spv: u32,
     pub(super) array: bool,
+    pub(super) fast: [Option<u32>; 4],
 }
 
-const fn shape_of(axes: usize, coords: usize, spv: u32, array: bool) -> Shape {
+const fn shape_of(
+    axes: usize,
+    coords: usize,
+    spv: u32,
+    array: bool,
+    fast: [Option<u32>; 4],
+) -> Shape {
     Shape {
         axes,
         coords,
         spv,
         array,
+        fast,
     }
 }
 
 /// RDNA 2 §8.2.1 DIM, §8.2.4 table 43. Cube addresses already carry
 /// projected X,Y and a face, not an unprojected direction vector.
+/// FAST binding classes are [LOAD, SAMPLE_LZ, SAMPLE_L, GATHER4_LZ]. Do not
+/// coalesce views that happen to have the same SPIR-V representation.
 pub(super) const SHAPES: [Shape; 8] = [
-    shape_of(1, 1, 0, false),
-    shape_of(2, 2, 1, false),
-    shape_of(3, 3, 2, false),
-    shape_of(2, 3, 1, true),
-    shape_of(1, 2, 0, true),
-    shape_of(2, 3, 1, true),
-    shape_of(2, 3, 1, false),
-    shape_of(2, 4, 1, true),
+    shape_of(1, 1, 0, false, [Some(0), Some(6), None, None]),
+    shape_of(2, 2, 1, false, [Some(1), Some(2), Some(8), Some(8)]),
+    shape_of(3, 3, 2, false, [Some(3), Some(4), None, None]),
+    shape_of(2, 3, 1, true, [None, Some(5), Some(5), None]),
+    shape_of(1, 2, 0, true, [None, None, None, None]),
+    shape_of(2, 3, 1, true, [None, Some(7), None, None]),
+    shape_of(2, 3, 1, false, [None, None, None, None]),
+    shape_of(2, 4, 1, true, [None, None, None, None]),
 ];
 
 pub(super) fn shape(dim: u32, i: &Inst) -> Result<Shape, &'static str> {

@@ -76,7 +76,7 @@ fn image_access_and_retirement() {
 fn refuse_neighboring_forms() {
     for (site, reason) in [
         (&[0xf004_0f00, LINE[1]][..], "FAST image opcode"),
-        (&[LOAD | 16, LINE[1]], "FAST LOAD dimension"),
+        (&[LOAD | 24, LINE[1]], "FAST LOAD dimension"),
         (&[LOAD | 0x1000, LINE[1]], "FAST LOAD controls"),
         (&[LOAD, LINE[1] | 1 << 30], "FAST LOAD controls"),
         (&[LOAD, LINE[1] | 1 << 31], "FAST LOAD controls"),
@@ -141,7 +141,7 @@ fn keyed_body_with_ranges() {
     fixture("joined1", "spv", &one.compute);
     fixture("joined2", "spv", &two.compute);
     let mut invalid = words;
-    invalid[14] = LOAD | 16;
+    invalid[14] = LOAD | 24;
     assert_eq!(
         Contract::check(graph(&invalid), controls).unwrap_err(),
         "FAST LOAD dimension"

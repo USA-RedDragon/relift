@@ -52,6 +52,10 @@ pub struct Conditional<'a> {
     /// unused slots are all zero with legal inert views. Class 0/1: DIM 0/1
     /// LOAD. Class 2: normalized DIM 1 SAMPLE_LZ, finite XY, nearest or
     /// linear with identical min/mag, repeat/mirror/edge and no LOD bias.
+    /// Classes 3/4: DIM 2 LOAD/SAMPLE_LZ. Class 5: DIM 3 projected cube
+    /// L/LZ using a 2D array. Classes 6/7: DIM 0/5 SAMPLE_LZ. Class 8:
+    /// DIM 1 SAMPLE_L or GATHER4_LZ. Require finite levels and coordinates,
+    /// relative layers, with one view per descriptor and no substitutions.
     /// All use identity single-level RGBA8. Host retains immutable records,
     /// authorized backing, layout, residency and exact views through completion.
     pub images: u32,
@@ -62,6 +66,19 @@ pub struct Conditional<'a> {
 }
 
 impl Conditional<'_> {
+    /// Check the exact per-binding preparation capabilities before packing.
+    /// A matching bit is not proof of residency or of a live descriptor.
+    pub fn require_image_classes(&self, supported: u32) -> Result<(), String> {
+        let missing = self.images & !supported;
+        if missing != 0 {
+            return Err(format!(
+                "FAST unsupported image view class {}",
+                missing.trailing_zeros()
+            ));
+        }
+        Ok(())
+    }
+
     /// Vulkan, Shader Input and Output Locations: each declared PARAM uses
     /// one vec4 Location on both sides. Built-ins use no user Locations.
     /// ClipDistance feature and distance limits remain separate requirements.
@@ -301,7 +318,7 @@ pub fn emit_with_images<'a>(
             mask
         })
         .collect();
-    let images = super::fast_images::key(&code);
+    let images = super::fast_images::key(&code)?;
     let image_capacity = if images == 0 { 0 } else { capacity };
     let scratch_words = fast_slots::scratch_words(params);
     let single_phase = contract.controls().single_phase();

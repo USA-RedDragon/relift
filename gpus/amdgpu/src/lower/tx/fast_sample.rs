@@ -1,4 +1,4 @@
-//! The immutable table binds an exact S# and T# to a combined 2D sampler.
+//! The immutable table binds an exact S# and T# to a typed combined sampler.
 //! This only checks compatibility. The host must prove the actual bindings.
 
 use super::{Inst, Tx, fast_images, op};
@@ -6,15 +6,26 @@ use crate::Isa;
 
 pub(super) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
     let [w, z, ..] = i.raw;
-    if i.isa != Isa::Ps5 || i.name() != "IMAGE_SAMPLE_LZ" || i.op().opcode != 39 {
+    if i.isa != Isa::Ps5 {
         return Err("FAST sample opcode");
     }
-    if (w >> 3) & 7 != 1 {
-        return Err("FAST sample DIM");
-    }
+    let gather = i.name() == "IMAGE_GATHER4_LZ";
+    let Some(class) = super::structured::image_forms::fast_class(i) else {
+        return Err(if gather {
+            "FAST gather DIM"
+        } else {
+            "FAST sample DIM"
+        });
+    };
     let mask = (w >> 8) & 15;
     let packed = z >> 31 != 0;
-    if mask == 0 || !packed && !matches!(mask, 1 | 2 | 3 | 4 | 7 | 15) {
+    if gather && mask.count_ones() != 1 {
+        return Err("FAST gather component");
+    }
+    if packed && class != 2 {
+        return Err("FAST typed sample D16");
+    }
+    if mask == 0 {
         return Err("FAST sample DMASK");
     }
     if w & (1 << 12) != 0 {
@@ -26,7 +37,7 @@ pub(super) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
     if z & (1 << 30) != 0 {
         return Err("FAST sample A16");
     }
-    if w & 6 != 0 && (w & 6 != 2 || !packed && !matches!(mask, 3 | 7)) {
+    if w & 4 != 0 {
         return Err("FAST sample NSA");
     }
     let image = (z >> 16 & 31) * 4;
