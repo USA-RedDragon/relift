@@ -96,7 +96,7 @@ impl Facts {
             *a &= b;
         }
         for (a, b) in self.depth.iter_mut().zip(other.depth) {
-            *a = (*a).max(b);
+            *a = a.join(b);
         }
         for (a, b) in self.packed.iter_mut().zip(other.packed) {
             *a &= b;
@@ -178,7 +178,7 @@ impl Facts {
         self.first[dst] = None;
         self.halves[dst] = 0;
         self.packed[dst] = false;
-        self.depth[dst] = Depth::Unknown;
+        self.depth[dst] = Depth::UNKNOWN;
         self.vector[dst] |= self.full;
         Ok(())
     }
@@ -377,11 +377,9 @@ impl Facts {
             }
             return match effect.output {
                 Output::Vector(v) => {
-                    let depth = self.depth_select(i, &effect.words);
+                    let depth = self.depth_result(i, &effect.words, options);
                     self.write_vector(v as usize, options)?;
-                    if name == "V_CNDMASK_B32" {
-                        self.depth[v as usize] = depth;
-                    }
+                    self.depth[v as usize] = depth;
                     self.packed[v as usize] = name == "V_CVT_PKRTZ_F16_F32";
                     Ok(())
                 }
@@ -461,7 +459,7 @@ impl Facts {
                         && z >> 31 == 0
                         && !matches!(n, "IMAGE_GET_LOD" | "IMAGE_GET_RESINFO")
                     {
-                        self.depth[r as usize] = Depth::Sample;
+                        self.depth[r as usize] = Depth::SAMPLE;
                     }
                 }
                 self.vm.issue(result);
@@ -569,7 +567,7 @@ impl Facts {
                     self.first[dst] = Some((attr, pair));
                     self.vector[dst] = false;
                     self.packed[dst] = false;
-                    self.depth[dst] = Depth::Unknown;
+                    self.depth[dst] = Depth::UNKNOWN;
                 } else if self.first[dst] == Some((attr, pair)) {
                     self.write_vector(dst, options)?;
                 } else {
@@ -641,13 +639,11 @@ impl Facts {
                     && self.mask_input(106) == Some(true)
                     && self.equal_copy(w & 511)
                     && self.equal_copy(256 + (w >> 9 & 255));
-                let depth = self.depth_select(i, &[w & 511, 256 + (w >> 9 & 255)]);
+                let depth = self.depth_result(i, &[w & 511, 256 + (w >> 9 & 255)], options);
                 let dst = (w >> 17 & 255) as usize;
                 self.write_vector(dst, options)?;
                 self.equal.set(dst, equal);
-                if matches!(name, "V_MIN_F32" | "V_MAX_F32") {
-                    self.depth[dst] = depth;
-                }
+                self.depth[dst] = depth;
             }
             "V_CVT_PKRTZ_F16_F32"
                 if frozen
@@ -685,7 +681,7 @@ impl Facts {
                         || w == 0xf800_1c0f && options.color_format == 4) =>
             {
                 let [rg, ba, ..] = i.raw[1].to_le_bytes();
-                if i.field("TGT") == Some(8) && self.depth[usize::from(rg)] == Depth::Unknown {
+                if i.field("TGT") == Some(8) && !self.depth[usize::from(rg)].bounded() {
                     return Err(stop("unbounded MRTZ depth"));
                 }
                 if i.field("COMPR") == Some(0) {
@@ -813,9 +809,9 @@ fn prove_inner(
             vector[r] = true;
         }
     }
-    let mut depth = [Depth::Unknown; 256];
+    let mut depth = [Depth::UNKNOWN; 256];
     if let Some(z) = super::SampledInputs::register(options.ps_input_addr, 10) {
-        depth[z as usize] = Depth::Unit;
+        depth[z as usize] = Depth::UNIT;
     }
     incoming[0] = Some(Facts {
         depth,
@@ -892,7 +888,7 @@ fn prove_inner(
                 )?;
             }
             if node.inst.name() == "EXP" && node.inst.field("TGT") == Some(8) {
-                unit_samples |= state.depth[(node.inst.raw[1] & 255) as usize] == Depth::Sample;
+                unit_samples |= state.depth[(node.inst.raw[1] & 255) as usize].sample;
             }
         }
         for to in node.flow.successors() {

@@ -120,3 +120,117 @@ fn sampled_mrtz_retirement() {
     bad[20] = 0xbf840005;
     assert!(launch(&bad).is_err());
 }
+
+#[test]
+fn sampled_depth_range_reduction() {
+    for (id, pair, triple) in [
+        (1910, 0x1e14_0b04, 0xd551_000a),
+        (1911, 0x2014_0b04, 0xd554_000a),
+    ] {
+        let launch = |inner: &[u32], outer, last| {
+            let words = [
+                &CENTER[..5],
+                &[0xf11c_0108, CENTER[13], CENTER[14]],
+                inner,
+                &[
+                    outer,
+                    last,
+                    0x7e08_030a,
+                    0x7e0a_0280,
+                    0x7e0c_0280,
+                    0x7e0e_02f2,
+                    CENTER[16],
+                    CENTER[17],
+                    0xf800_0081,
+                    10,
+                ],
+                &CENTER[18..],
+            ]
+            .concat();
+            catalog_inputs_full(&words, 4, [0x302, 0x302, 2, 0xc0000, 0, 0], 0x1b8, 1)
+        };
+        let c = launch(&[pair], triple, 0x042a_0f06).expect("bounded gather reduction");
+        let (key, (_, spv)) = c.entries.first_key_value().unwrap();
+        assert_eq!((key.depth_format, key.colour), (1, 4));
+        assert_eq!(c.pixel_snapshots[key].samples, [[0, 8]]);
+        assert!(c.pixel_snapshots[key].unit_depth_samples);
+        let mut text = String::new();
+        c.emit(&mut text).unwrap();
+        c.emit_indirect(&mut text).unwrap();
+        assert!(text.contains(".unit_depth_samples = true"));
+        capture(id, spv, &text);
+        let sdwa = [pair & !511 | 249, 0x0606_0604];
+        for (inner, outer, last) in [
+            (&[pair][..], triple, 0x042a_0f02),
+            (&[pair], triple, 0x242a_0f06),
+            (&[pair], triple, 0x0c2a_0f06),
+            (&[pair], triple | 0x100, 0x042a_0f06),
+            (&sdwa, triple, 0x042a_0f06),
+        ] {
+            let error = launch(inner, outer, last)
+                .err()
+                .expect("unproved input or modifier");
+            assert!(error.contains("unbounded MRTZ depth"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn sampled_depth_range_arithmetic() {
+    let launch = |alu: &[u32], mode, position: bool| {
+        let inputs = if position { 0x702 } else { 0x302 };
+        let save = if position { &[0x7e14_0304][..] } else { &[] };
+        let words = [
+            &CENTER[..5],
+            &CENTER[6..8],
+            save,
+            &CENTER[12..15],
+            alu,
+            &CENTER[15..18],
+            &[0xf800_0081, 10],
+            &CENTER[18..],
+        ]
+        .concat();
+        catalog_inputs_full(&words, 4, [inputs, inputs, 2, mode, 0, 0], 0x1b8, 1)
+    };
+    for (alu, mode, position, sampled) in [
+        (&[0x1014_0b04][..], 0xc0000, false, true),
+        (&[0x1014_14f0], 0xc0000, true, false),
+        (
+            &[0x7e14_02ff, 0x7fc0_0001, 0xd541_800a, 0x0201_e50a],
+            0x2c0000,
+            false,
+            false,
+        ),
+        (
+            &[0x7e14_02ff, 0x8000_0000, 0x2014_1480, 0x1e14_14f2],
+            0xc0000,
+            false,
+            false,
+        ),
+        (
+            &[0x7e14_02ff, 0x7fc0_0001, 0x1e14_14f2, 0x2014_1480],
+            0xc0000,
+            false,
+            false,
+        ),
+    ] {
+        let c = launch(alu, mode, position).expect("proved depth expression");
+        let key = c.entries.first_key_value().unwrap().0;
+        assert_eq!(c.pixel_snapshots[key].unit_depth_samples, sampled);
+    }
+    for bits in [0x7fc0_0001, 0x8000_0000, 0x8000_0001, 0x3f80_0001] {
+        let error = launch(&[0x7e14_02ff, bits, 0x1014_1504], 0xc0000, false)
+            .err()
+            .expect("unproved product");
+        assert!(error.contains("unbounded MRTZ depth"), "{error}");
+    }
+    for alu in [
+        &[0x7e14_02ff, 0x7fc0_0001, 0xd541_800a, 0x0201_e50a][..],
+        &[0x7e14_02ff, 0x3f80_0001, 0x2014_1480],
+        &[0x7e14_02ff, 0x8000_0000, 0x1e14_14f2],
+    ] {
+        let error = launch(alu, 0xc0000, false).err().expect("incomplete clamp");
+        assert!(error.contains("unbounded MRTZ depth"), "{error}");
+    }
+}
