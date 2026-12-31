@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use relift_cpu_mos6502::{ENTRY, MAX_PATH};
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::{Frontend, LiftFailure};
-use relift_ir::{Block, Next};
+use relift_ir::{Block, Inst, Next, Op, Value};
 use relift_supervision_analyze::{ENTRIES, FIXED_SOURCE, Loc, RAM_SOURCE, Source, frontend};
 
 pub use relift_guest::Entry;
@@ -121,7 +121,7 @@ fn raw(bytes: &[u8]) -> u64 {
 }
 
 /// A source's exact instruction addresses and bytes.
-type Sig = Vec<(u16, Vec<u8>)>;
+type Sig = Vec<(u16, Vec<u8>, bool)>;
 
 type Blocks = BTreeMap<u64, (Result<Block, LiftFailure>, u64)>;
 
@@ -145,13 +145,24 @@ fn padded(bytes: &[u8]) -> Vec<u8> {
     b
 }
 
-fn lift_paths(fe: &dyn Frontend, bytes: &[u8], pc: u16, blocks: &mut Blocks) {
+fn lift_paths(fe: &dyn Frontend, bytes: &[u8], pc: u16, switch: bool, blocks: &mut Blocks) {
     let mut work = vec![u64::from(pc)];
     while let Some(a) = work.pop() {
         if blocks.contains_key(&a) {
             continue;
         }
-        let r = fe.lift(&padded(bytes), a);
+        let mut r = fe.lift(&padded(bytes), a);
+        if switch
+            && let Ok(b) = &mut r
+            && let Next::Const(t @ 0..=0xffff) = b.exit.next
+        {
+            let v = Value(b.insts.len() as u32);
+            b.insts.push(Inst {
+                op: Op::konst(u128::from(t)),
+                width: Some(b.addr_width),
+            });
+            b.exit.next = Next::Dynamic(v);
+        }
         if let Ok(b) = &r {
             let next: Vec<u64> = match b.exit.next {
                 Next::Const(t) => vec![t],
@@ -253,17 +264,18 @@ fn entries(image_id: [u8; 32]) -> Unit {
 /// Lifts `code`, sharing units across exact bank matches. `image_id`
 /// identifies the image to the runtime.
 #[must_use]
-pub fn lift(code: &Code, image_id: [u8; 32]) -> Lifted {
+pub fn lift(code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted {
     let fe = frontend();
     let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
     let mut sigs: BTreeMap<Source, Sig> = BTreeMap::new();
     let mut unlifted = Vec::new();
     for (loc, bytes) in code {
+        let switch = switches.contains(loc);
         sigs.entry(loc.src)
             .or_default()
-            .push((loc.addr, bytes.clone()));
+            .push((loc.addr, bytes.clone(), switch));
         let (blocks, list) = by_src.entry(loc.src).or_default();
-        lift_paths(&fe, bytes, loc.addr, blocks);
+        lift_paths(&fe, bytes, loc.addr, switch, blocks);
         if let Some((Err(e), _)) = blocks.get(&u64::from(loc.addr)) {
             unlifted.push(Unlifted {
                 at: *loc,

@@ -17,8 +17,8 @@
 //! it goes back to the instruction after one of the calls found (each a root
 //! of its own). The NMI and IRQ entries start from the join of every state
 //! found. Any other transfer with no known target, code below `0x8000`, an
-//! instruction that does not lift and an instruction in the window that
-//! changes the bank and goes on in the window are reported, never run.
+//! instruction that does not lift are reported, never run. A window store
+//! that may select another bank continues through live dispatch.
 
 mod image;
 mod mapped;
@@ -100,6 +100,8 @@ pub struct Loc {
 pub struct Report {
     /// Each instruction found, with its bytes.
     pub code: BTreeMap<Loc, Vec<u8>>,
+    /// Window stores whose successor must be fetched from the live bank.
+    pub switches: BTreeSet<Loc>,
     /// The banks window code was found in.
     pub banks: BTreeSet<Source>,
     /// Window targets found under every bank because the bank was not

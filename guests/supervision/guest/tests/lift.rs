@@ -12,7 +12,7 @@ fn every_instruction_found_is_lifted_into_the_unit_of_its_source() {
     let img = image();
     let r = analyze(&img, &[], Config::default());
     assert!(r.complete(), "{:?}", r.unresolved);
-    let l = program::lift(&r.code, [0; 32]);
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
     assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
     let n: usize = l.code.iter().map(|u| u.instructions).sum();
     assert_eq!(n, r.code.len());
@@ -37,7 +37,7 @@ fn every_instruction_found_is_lifted_into_the_unit_of_its_source() {
 fn the_program_file_names_the_units_and_their_sources() {
     let img = image();
     let r = analyze(&img, &[], Config::default());
-    let l = program::lift(&r.code, [0; 32]);
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
     let p = program::program_c(
         &Program {
             title: "synthetic",
@@ -63,7 +63,7 @@ fn banks_with_the_same_code_share_one_unit() {
     let img = units::shared();
     let r = analyze(&img, &[], Config::default());
     assert!(r.complete(), "{:?}", r.unresolved);
-    let l = program::lift(&r.code, [0; 32]);
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
     assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
     let shared: Vec<Vec<_>> = l.code.iter().map(|u| u.sources.clone()).collect();
     assert!(shared.contains(&vec![0, 1, 3]), "{shared:?}");

@@ -196,7 +196,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     ui.begin(row, "lift");
     let img = Image::new(&p.rom);
     let report = relift_supervision_analyze::analyze(&img, &[], Config::default());
-    let lifted = program::lift(&report.code, relift_stage::sha256(&p.rom));
+    let lifted = program::lift(&report.code, &report.switches, relift_stage::sha256(&p.rom));
     let mut files = Vec::new();
     for u in std::iter::once(&lifted.entries).chain(&lifted.code) {
         let udir = cdir.join(&u.dir);

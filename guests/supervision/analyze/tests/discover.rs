@@ -96,6 +96,25 @@ fn a_jump_table_in_rom_and_an_indexed_one_give_their_targets() {
 }
 
 #[test]
+fn a_possible_selector_store_keeps_the_window_continuation() {
+    let mut rom = cart(2);
+    fixed(&mut rom, 0xe000, &[0x4c, 0, 0x80]);
+    banked(&mut rom, 0, 0x8000, &[0x91, 0x10]);
+    for b in 0..2 {
+        banked(&mut rom, b, 0x8002, &[0x4c, 2, 0x80]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(r.switches.contains(&Loc {
+        src: 0,
+        addr: 0x8000
+    }));
+    for b in 0..2 {
+        assert!(has(&r, b, 0x8002), "bank {b}: {:?}", r.unresolved);
+    }
+    assert!(r.complete());
+}
+
+#[test]
 fn a_jump_into_work_ram_is_reported_not_run() {
     let mut rom = cart(1);
     fixed(&mut rom, 0xE000, &[0x4C, 0x00, 0x02]);

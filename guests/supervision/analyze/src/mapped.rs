@@ -99,6 +99,9 @@ impl Map for Cart<'_> {
             m.masked = if v.is_some_and(|x| x & 1 == 0) { 2 } else { 0 }
         }
     }
+    fn redispatch(&self) -> bool {
+        true
+    }
     fn bank_register(&self) -> Option<u32> {
         Some(SYS.into())
     }
@@ -109,7 +112,7 @@ impl Map for Cart<'_> {
 /// Discover from all vectors and optional roots under an unknown bank.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
-    let r = mapped::discover(
+    let mut r = mapped::discover(
         &Cart(img, options()),
         (
             Entry::Reset.addr(),
@@ -130,7 +133,11 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
         src: s.source,
         addr: s.addr as u16,
     };
+    for (site, misses) in r.guessed {
+        r.misses.entry(site).or_default().extend(misses);
+    }
     Report {
+        switches: r.switches.into_iter().map(loc).collect(),
         steps: r.steps as usize,
         truncated: r.truncated,
         code: r.code.into_iter().map(|(k, v)| (loc(k), v)).collect(),
