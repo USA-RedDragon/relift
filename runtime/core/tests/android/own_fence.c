@@ -193,7 +193,33 @@ static void rl_sleep_ns(uint64_t duration) {
     if (lose) ++*generation;
     sleeps++;
 }
+static void rl_present_window_wake(rl_window *win);
 #include "present_android.h"
+
+static unsigned window_wakes;
+static rl_window wake_window;
+static uint64_t wake_generation;
+static bool wake_background;
+
+static void rl_present_window_wake(rl_window *win) {
+    assert(!pthread_mutex_trylock(&window_lock));
+    window_wakes++;
+    assert(win == &wake_window);
+    wake_generation = win->generation;
+    wake_background = win->background;
+    assert(!pthread_mutex_unlock(&window_lock));
+}
+
+static void check_window_wakes(void) {
+    rl_present_window_changed(&wake_window, 1);
+    assert(window_wakes == 1 && wake_generation == 1 && wake_background);
+    rl_present_window_changed(&wake_window, -1);
+    assert(window_wakes == 2 && wake_generation == 2 && wake_background);
+    rl_present_window_changed(&wake_window, 0);
+    assert(window_wakes == 3 && wake_generation == 3 && !wake_background);
+    rl_present_window_changed(&wake_window, -1);
+    assert(window_wakes == 4 && wake_generation == 4 && !wake_background);
+}
 
 static int probes;
 static rlvk_proc probe(rlvk_handle dev, const char *name) {
@@ -202,6 +228,7 @@ static rlvk_proc probe(rlvk_handle dev, const char *name) {
 }
 
 int main(int argc, char **argv) {
+    check_window_wakes();
     shutdown_gpu = argc > 1 && argv[1][0] == 'q';
     lost_gpu = argc > 1 && argv[1][0] == 'f';
     stuck = argc > 1 && argv[1][0] == 't';
