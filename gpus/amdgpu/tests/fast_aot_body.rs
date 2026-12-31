@@ -1044,3 +1044,35 @@ fn user_read_guards() {
     let c = Contract::check(graph(&many), with_users(12)).unwrap();
     assert_eq!(requirements(&c).unwrap_err(), "FAST entry user capacity");
 }
+
+/// Both EXEC halves contribute to the exported depth. The upper half
+/// supplies lane 32 through READFIRSTLANE; the lower supplies lanes 0..3.
+#[test]
+fn compact_siblings_in_both_exec_halves() {
+    let mut words = program(false);
+    let read = words.iter().position(|&w| w == 0xd8d80000).unwrap();
+    words.splice(
+        read + 3..read + 3,
+        [
+            FULL,
+            0x7e20_14f1,
+            0x7e22_14ff,
+            0.0625_f32.to_bits(),
+            0xbefe_0380,
+            0x7e22_14ff,
+            0.1875_f32.to_bits(),
+            FULL,
+            0x7220_2111,
+            0x7e20_1710,
+            0xbefe_0380,
+            0x7e14_0510,
+            0xbefe_0400,
+            0x060c_200a,
+        ],
+    );
+    let c = contract(&words);
+    for (waves, name) in [(1, "narrow1"), (2, "narrow2")] {
+        let module = emit(&c, waves, &USERS, false).unwrap();
+        Case::default().check(name, &module);
+    }
+}

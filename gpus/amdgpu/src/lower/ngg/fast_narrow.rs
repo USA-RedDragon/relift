@@ -8,6 +8,9 @@ use crate::lower::valu::wave_half::{self, HalfUse, NarrowTracking};
 use crate::lower::{RegisterAccess, salu, valu::Subword};
 use std::collections::{BTreeMap, VecDeque};
 
+#[cfg(test)]
+mod tests;
+
 /// The same lane may carry the byte under both EXEC polarities after a join.
 #[derive(Clone, Copy, Default)]
 struct Lanes {
