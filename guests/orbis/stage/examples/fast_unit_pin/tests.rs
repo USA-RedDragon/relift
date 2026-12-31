@@ -2,6 +2,29 @@ use super::*;
 use relift_gpu_amdgpu::lower::fast_aot::Obligation;
 use relift_orbis_stage::fast_aot::geometry::{GeometryPin, unit::UnitRecord};
 
+#[test]
+fn one_store_has_its_own_contract() {
+    let (h, code) = store_input();
+    assert!(UnitPin::compile(&h, &code, &USERS, SLOTS).is_err());
+    let row = UnitPin::store_fixture(&h, &code, &USERS, SLOTS).unwrap();
+    let r = &row.geometry;
+    assert_eq!(r.publication_words, 901 + 12);
+    assert_eq!(r.scratch_words, 7696 + 64 * 9);
+    assert_eq!(
+        r.rows.iter().map(|p| p.0).collect::<Vec<_>>(),
+        [0, 1, 2, 3, 5, 7]
+    );
+    assert_eq!(
+        &r.required[18..],
+        &[
+            Obligation::StoreReadDisjointness,
+            Obligation::StoreOrderAndCommit
+        ]
+    );
+    let (h, code) = input();
+    assert!(UnitPin::store_fixture(&h, &code, &USERS, SLOTS).is_err());
+}
+
 const POINT: &[Obligation] = {
     use Obligation::*;
     &[

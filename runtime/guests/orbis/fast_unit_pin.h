@@ -11,6 +11,10 @@ typedef struct {
     uint32_t declared[2], reserved[2];
 } rl_fast_unit_slots;
 
+/** @brief Adapter 3 adds StoreReadDisjointness and StoreOrderAndCommit.
+ * Only variant zero can execute, with exactly one private XYZ log slot. */
+enum { RL_FAST_UNIT_STORE = 3, RL_FAST_STORE_TAIL = 12, RL_FAST_STORE_SCRATCH = 64 * 9 };
+
 /** @brief Adapter 1, contract RL_FAST_UNIT_GROUP_DRAW (2) names the exact
  * ordered UnitGroupDraw obligations checked by the compiler. The complete
  * pre-relocation header includes all register pairs. The two keys follow

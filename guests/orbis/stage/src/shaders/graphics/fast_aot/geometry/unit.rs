@@ -81,6 +81,29 @@ impl UnitPin {
         slots: SlotKey,
         pixel: Option<Pixel<'_>>,
     ) -> Result<Self, String> {
+        Self::build(header, code, users, slots, pixel, false).map(Self)
+    }
+
+    /// Adapter 3 is a detached fixture, not an ordinary UnitPin. Its candidate
+    /// sizes describe variant zero only. Check the second module but never
+    /// dispatch it: its scratch contains an extra 64 private issue slots.
+    pub fn store_fixture(
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        slots: SlotKey,
+    ) -> Result<UnitRecord, String> {
+        Self::build(header, code, users, slots, None, true)
+    }
+
+    fn build(
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        slots: SlotKey,
+        pixel: Option<Pixel<'_>>,
+        store: bool,
+    ) -> Result<UnitRecord, String> {
         let regs = check_header(header, code)?;
         let key = Key::from_tables(header, code, users, false, regs.sh, regs.context)?;
         let controls = Controls::unit_from_tables(2, Contract::WAVE, &key.sh, &key.context)?;
@@ -102,7 +125,11 @@ impl UnitPin {
         let graph = Graph::decode_fragment(OrdinaryLaunch, &key.original)
             .map_err(|error| format!("FAST ordinary graph {error:?}"))?;
         let graph = OrdinaryGraph::compare(&key.original, &graph)?;
-        let contract = Contract::check(graph, controls)?;
+        let contract = if store {
+            Contract::check_store_log(graph, controls, 1)?
+        } else {
+            Contract::check(graph, controls)?
+        };
         if contract.graph().cyclic()
             || contract.requires_image_views()
             || (pixel.is_none() && contract.open().exports.len() != 2)
@@ -116,10 +143,18 @@ impl UnitPin {
         let variants = [emit(1)?, emit(2)?];
         let [a, b] = &variants;
         for (m, waves) in variants.iter().zip([1, 2]) {
-            if m.open.required != UNIT {
+            let extra = [
+                Obligation::StoreReadDisjointness,
+                Obligation::StoreOrderAndCommit,
+            ];
+            let suffix = if store { extra.as_slice() } else { &[] };
+            if m.open.required.strip_prefix(UNIT) != Some(suffix) {
                 return Err("FAST unit obligations".into());
             }
             if m.waves != waves
+                || m.store_capacity != store.then_some(1)
+                || (store
+                    && (m.scratch_words != 7696 + 64 * waves * 9 || m.publication_words != 913))
                 || m.slot_key != slots
                 || m.controls != controls
                 || m.original != key.original
@@ -142,7 +177,7 @@ impl UnitPin {
             || a.rows != b.rows
             || a.open.runtime_nan_stop_required != b.open.runtime_nan_stop_required
             || a.publication_words != b.publication_words
-            || a.scratch_words != b.scratch_words
+            || (!store && a.scratch_words != b.scratch_words)
             || a.entry_layout.version != b.entry_layout.version
             || a.reader.is_empty()
             || a.reader != b.reader
@@ -190,11 +225,11 @@ impl UnitPin {
                 compute: m.compute.as_slice().into(),
             }),
         };
-        Ok(Self(UnitRecord {
+        Ok(UnitRecord {
             contract: UNIT_GROUP_DRAW,
             slots: variants.each_ref().map(|m| m.slot_key),
             geometry,
-        }))
+        })
     }
 
     pub fn record(&self) -> &UnitRecord {

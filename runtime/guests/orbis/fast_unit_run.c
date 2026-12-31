@@ -25,7 +25,8 @@ const char *rl_fast_unit_preflight(const rl_fast_unit_match *m, const rl_fast_un
         if (why)
             return why;
     }
-    if (pin->adapter != 1 || pin->contract != g->contract || pin->groups != g->groups || pin->start_valid != 127)
+    bool store = pin->adapter == RL_FAST_UNIT_STORE;
+    if ((!store && pin->adapter != 1) || pin->contract != g->contract || pin->groups != g->groups || pin->start_valid != 127)
         return "FAST unit pin";
     if (m->variant != &c->variants[0] || m->variant->waves != g->waves)
         return "FAST unit wave";
@@ -47,7 +48,8 @@ const char *rl_fast_unit_preflight(const rl_fast_unit_match *m, const rl_fast_un
         return "FAST unit profile";
     if (s->user_count != 9 || s->user_count != f->user_count || s->user_count != c->user_count ||
         memcmp(s->users, c->users, sizeof s->users) || memcmp(s->values, f->user, sizeof s->values) ||
-        s->valid != pin->start_valid || s->index || s->row_count != 5 || (!linked && s->row_count != c->row_count))
+        s->valid != pin->start_valid || s->index || s->row_count != (store ? 6u : 5u) ||
+        (!linked && s->row_count != c->row_count))
         return "FAST unit entry";
     *wave = (rl_fast_wave){ s->valid, s->index, s->s3, s->exec_lo, s->exec_hi, s->scc, s->vcc_lo,
                             s->vcc_hi, c->row_count, linked ? linked->vectors : s->vectors };

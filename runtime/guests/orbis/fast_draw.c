@@ -1,6 +1,7 @@
 /** @file fast_draw.c
  * @brief Single-use, private FAST raster transaction for authored geometry. */
 #include "fast_unit_draw_internal.h"
+#include "fast_unit_store.h"
 #include "compute.h"
 #include "draw.h"
 #include "vkg_types.h"
@@ -387,7 +388,8 @@ static const char *read_pixels(fast_raster *j, const rl_fast_inputs *in, const r
 
 static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fast_unit_linked_match *linked,
                                 const rl_fast_pair_input *draw,
-                                const rl_fast_inputs *in, const rl_fast_target *target, rl_fast_pixels *out)
+                                const rl_fast_inputs *in, const rl_fast_target *target, rl_fast_pixels *out,
+                                uint32_t *tail)
 {
     if (!out)
         return "FAST pixel result";
@@ -402,6 +404,9 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
     const char *why = unit ? rl_fast_unit_pair(unit, linked, &pair) : rl_fast_draw_pair(draw, &pair);
     if (why)
         return why;
+    bool store = unit && unit->match->pin->adapter == RL_FAST_UNIT_STORE;
+    if (store != (tail != NULL))
+        return "FAST store requires owner";
     if (!target->seed || target->bytes != (size_t)pair.width * pair.height * 4)
         return "FAST target seed";
     if (!rl_orbis_draw_require() || !rl_orbis_compute_require())
@@ -420,8 +425,15 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
     rl_fast_words record = { token.data, token.words };
     if (token.candidate != pair.candidate || token.variant != pair.variant || j->geometry.buffer.size != record.count * 4)
         why = "FAST geometry identity";
-    if (!why)
+    if (!why && store) {
+        if (pair.count || pair.candidate->publication_abi != 1 || !record.data ||
+            record.count != 901 + RL_FAST_STORE_TAIL || record.count != pair.candidate->publication_words)
+            why = "FAST store record extent";
+        else
+            record.count = 901;
+    } else if (!why) {
         why = rl_orbis_fast_pair_record(&pair, record);
+    }
     if (!why)
         why = rl_fast_check_command(record, j->geometry.vertices, j->geometry.triangles, 64 * pair.variant->waves);
     if (!why && unit)
@@ -443,6 +455,8 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
             return "FAST draw fence";
         }
         why = read_pixels(j, in, &token, out);
+        if (!why && store)
+            memcpy(tail, token.data + record.count, RL_FAST_STORE_TAIL * sizeof *tail);
     }
     free(token.data);
     release_raster(&j->retired);
@@ -452,7 +466,7 @@ static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fa
 const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *in,
                          const rl_fast_target *target, rl_fast_pixels *out)
 {
-    return draw_private(NULL, NULL, draw, in, target, out);
+    return draw_private(NULL, NULL, draw, in, target, out, NULL);
 }
 
 const char *rl_fast_unit_draw(const rl_fast_unit_draw_input *unit, const rl_fast_inputs *in,
@@ -463,7 +477,7 @@ const char *rl_fast_unit_draw(const rl_fast_unit_draw_input *unit, const rl_fast
             *out = (rl_fast_pixels){ 0 };
         return "FAST unit draw";
     }
-    return draw_private(unit, NULL, &unit->raster, in, target, out);
+    return draw_private(unit, NULL, &unit->raster, in, target, out, NULL);
 }
 
 const char *rl_fast_unit_linked_draw(const rl_fast_unit_linked_match *match, const rl_fast_pair_input *raster,
@@ -475,5 +489,7 @@ const char *rl_fast_unit_linked_draw(const rl_fast_unit_linked_match *match, con
         return "FAST unit linked draw";
     }
     const rl_fast_unit_draw_input unit = { &match->unit, match->link.pixel, *raster };
-    return draw_private(&unit, match, &unit.raster, in, target, out);
+    return draw_private(&unit, match, &unit.raster, in, target, out, NULL);
 }
+
+#include "fast_unit_store.inc"

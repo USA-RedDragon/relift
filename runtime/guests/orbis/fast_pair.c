@@ -151,7 +151,7 @@ static const char *catalog(const rl_fast_pair_input *d, uint32_t unit_mask)
     return NULL;
 }
 
-static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask)
+static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool store)
 {
     const rl_fast_candidate *c = d->candidate;
     const uint32_t *k = c->link_key, *e = c->link_extension;
@@ -162,8 +162,11 @@ static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask)
     uint32_t planes = n + !!k[1];
     uint32_t version = !planes ? 1 : n <= 9 ? 2 : 3;
     uint32_t words = !planes ? 901 : (version == 2 ? 910 : 914) + 512 * planes;
-    if (c->publication_abi != version || k[0] != (planes ? version : 0) || c->publication_words != words ||
-        c->scratch_words != 16 + 640 * (3 + (n < 9 ? 9 : n)))
+    if (store && planes)
+        return "FAST store link";
+    if (c->publication_abi != version || k[0] != (planes ? version : 0) ||
+        c->publication_words != words + (store ? RL_FAST_STORE_TAIL : 0) ||
+        c->scratch_words != 16 + 640 * (3 + (n < 9 ? 9 : n)) + (store ? RL_FAST_STORE_SCRATCH : 0))
         return "ABI";
     if (c->out_config != (n ? 2 * (n - 1) : 0x80))
         return "geometry";
@@ -397,7 +400,7 @@ static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_ma
         return "PS side effects";
     const char *stop = raster_state(d);
     if (!stop)
-        stop = links(d, unit_mask);
+        stop = links(d, unit_mask, unit && unit->pin->adapter == RL_FAST_UNIT_STORE);
     const rl_fast_ps_pin *pin = NULL;
     if (!stop && legacy)
         stop = binding(d, &pin);

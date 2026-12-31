@@ -47,14 +47,42 @@ fn input() -> (Vec<u8>, Vec<u8>) {
     (h, code)
 }
 
-pub(super) fn generate() -> Result<String, String> {
+/// Guarded XYZ followed by the same triangle. s4:s5 points at exactly the
+/// four loaded descriptor words; v5 is zero only on lane zero.
+fn store_input() -> (Vec<u8>, Vec<u8>) {
+    let (mut h, code) = input();
+    let mut body: Vec<_> = [
+        0xbefe04c1, 0xf4080402, 0xfa000000, 0xbf8cc07f, 0x7da40a80, 0xbf880006, 0x7e200206,
+        0x7e220207, 0x7e240208, 0x7e260209, 0xe07c2000, 0x80041110,
+    ]
+    .into_iter()
+    .flat_map(u32::to_le_bytes)
+    .collect();
+    body.extend(code);
+    h[68..72].copy_from_slice(&(body.len() as u32).to_le_bytes());
+    (h, body)
+}
+
+pub(super) fn generate(store: bool) -> Result<String, String> {
     let mut out = String::new();
     for name in ["build", "offer"] {
-        let (h, code) = input();
-        let pin = UnitPin::compile(&h, &code, &USERS, SLOTS)?;
-        let row = pin.record();
+        let (prefix, adapter, row) = if store {
+            let (h, code) = store_input();
+            (
+                "store",
+                3,
+                UnitPin::store_fixture(&h, &code, &USERS, SLOTS)?,
+            )
+        } else {
+            let (h, code) = input();
+            (
+                "unit",
+                1,
+                UnitPin::compile(&h, &code, &USERS, SLOTS)?.record().clone(),
+            )
+        };
         let r = &row.geometry;
-        writeln!(out, "static const rl_fast_unit_pin unit_{name} = {{ .adapter = 1, .contract = {}, .groups = {}, .start_valid = {},", row.contract, r.groups, r.start_valid).unwrap();
+        writeln!(out, "static const rl_fast_unit_pin {prefix}_{name} = {{ .adapter = {adapter}, .contract = {}, .groups = {}, .start_valid = {},", row.contract, r.groups, r.start_valid).unwrap();
         out.push_str(".slots = {\n");
         for key in row.slots {
             let [dv, dp] = key.declared;

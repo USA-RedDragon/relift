@@ -28,9 +28,10 @@ typedef struct {
     const rl_orbis_fast_launch *launch;
     const rl_fast_wave *const *wave;
     const rl_fast_unit_group *unit;
+    bool store;
 } fast_request;
 
-static const char *publication(const rl_fast_candidate *c)
+static const char *publication(const rl_fast_candidate *c, bool store)
 {
     uint32_t params = c->link_key[2], clip = c->link_key[1], abi = c->publication_abi;
     const uint32_t zero[9] = { 0 };
@@ -53,9 +54,11 @@ static const char *publication(const rl_fast_candidate *c)
     uint32_t words = layout[abi].header + 512 * (params + !!clip);
     if (abi != 3 && memcmp(c->link_extension, zero, sizeof c->link_extension))
         return "FAST publication extension";
-    if (words != c->publication_words)
+    if (store && abi != 1)
+        return "FAST store ABI";
+    if (words + (store ? RL_FAST_STORE_TAIL : 0) != c->publication_words)
         return "FAST publication size";
-    if (c->scratch_words != 16 + 640 * (3 + (params < 9 ? 9 : params)))
+    if (c->scratch_words != 16 + 640 * (3 + (params < 9 ? 9 : params)) + (store ? RL_FAST_STORE_SCRATCH : 0))
         return "FAST scratch size";
     return NULL;
 }
@@ -99,7 +102,7 @@ static const char *shape(fast_job *j, const fast_request *m, const rl_fast_input
         previous = s.addr + s.bytes;
         j->bytes[1] += s.bytes;
     }
-    const char *why = publication(c);
+    const char *why = publication(c, m->store);
     if (why)
         return why;
     j->count = c->math_abi ? 5 : 4;
@@ -508,15 +511,25 @@ const char *rl_fast_check_command(rl_fast_words record, uint32_t vertices, uint3
 }
 
 static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geometry *geometry,
-                           const rl_fast_unit_group *unit)
+                           const fast_request *request)
 {
-    uint32_t h[12];
+    const rl_fast_unit_group *unit = request->unit;
+    uint32_t h[12], issue[9] = { 0 };
     if (rl_vkdev_read_begin(j->v, &j->buf[3]))
         return "FAST scratch read";
     memcpy(h, j->buf[3].map, sizeof h);
     uint32_t position[12], param[12];
     uint32_t mask = unit ? token->candidate->link_key[3] : 0;
     const char *unit_stop = unit ? rl_fast_unit_scratch(unit, mask, param, j->buf[3].map, position) : NULL;
+    if (request->store && !unit_stop) {
+        const uint32_t *slots = (const uint32_t *)j->buf[3].map + 7696;
+        memcpy(issue, slots, sizeof issue);
+        if (issue[0] != 1)
+            unit_stop = "FAST store lane zero";
+        for (unsigned i = 9; i < RL_FAST_STORE_SCRATCH; ++i)
+            if (slots[i])
+                unit_stop = "FAST store stray lane";
+    }
     rl_vkdev_read_end();
     uint32_t waves = token->variant->waves, limit = 64 * waves;
     uint32_t sent = 0, vertices = 0, triangles = 0;
@@ -550,6 +563,8 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
         why = rl_fast_unit_record(unit, position, mask ? param : NULL, p);
     if (why)
         return why;
+    if (request->store && (p[901] != 1 || memcmp(p + 902, issue, sizeof issue) || p[911] || p[912]))
+        return "FAST store private record";
     const rl_fast_candidate *c = token->candidate;
     if ((c->publication_abi != 1 && memcmp(p + 901, c->link_key, sizeof c->link_key)) ||
         (c->publication_abi == 3 && memcmp(p + 910, c->link_extension, sizeof c->link_extension)))
@@ -594,7 +609,7 @@ static const char *compute(const fast_request *match, const rl_fast_inputs *in, 
             rl_vkdev_retire(&j->retired, release_job);
             return "FAST fence";
         }
-        why = collect(j, &pending, geometry, match->unit);
+        why = collect(j, &pending, geometry, match);
     }
     const rlvk_dev *device = j->v;
     rlvk_buf output = { 0 };
@@ -641,7 +656,10 @@ const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_
         return why;
     const rl_fast_wave *waves[] = { &wave };
     const fast_request request = { .candidate = &match->pin->candidate, .variant = match->variant,
-        .launch = &match->snapshot.launch, .wave = waves, .unit = &match->snapshot.group };
+        .launch = &match->snapshot.launch, .wave = waves, .unit = &match->snapshot.group,
+        .store = match->pin->adapter == RL_FAST_UNIT_STORE };
+    if (request.store && !geometry)
+        return "FAST store requires picture";
     rl_fast_geometry pending = { 0 };
     why = compute(&request, in, out, geometry ? &pending : NULL);
     if (!why && geometry)

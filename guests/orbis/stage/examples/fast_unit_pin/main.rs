@@ -13,6 +13,9 @@ fn main() {
 
 #[cfg(feature = "fast-aot-catalog")]
 fn main() -> Result<(), String> {
-    print!("{}", fixture::generate()?);
+    print!(
+        "{}",
+        fixture::generate(std::env::args().nth(1).as_deref() == Some("store"))?
+    );
     Ok(())
 }

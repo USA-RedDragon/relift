@@ -92,7 +92,8 @@ static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
     const rl_orbis_fast_launch *f = &u->launch;
 #define UNIT_FIELD(left, right, field, expected) \
     if (left->field != (expected) || left->field != right->field) return "unit pin " #field
-    UNIT_FIELD(a, b, adapter, 1);
+    bool store = a->adapter == RL_FAST_UNIT_STORE;
+    UNIT_FIELD(a, b, adapter, store ? RL_FAST_UNIT_STORE : 1u);
     UNIT_FIELD(a, b, contract, u->group.contract);
     UNIT_FIELD(a, b, groups, u->group.groups);
     UNIT_FIELD(a, b, start_valid, 127);
@@ -121,13 +122,13 @@ static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
     UNIT_FIELD(x, y, user_count, f->user_count);
     UNIT_FIELD(x, y, entry_count, f->user_count);
     UNIT_FIELD(x, y, omitted_count, 0);
-    UNIT_FIELD(x, y, row_count, link ? (link->key[3] == 1 ? 6u : 9u) : 5u);
+    UNIT_FIELD(x, y, row_count, link ? (link->key[3] == 1 ? 6u : 9u) : store ? 6u : 5u);
     UNIT_FIELD(x, y, ranges, 0);
     UNIT_FIELD(x, y, images, 0);
     UNIT_FIELD(x, y, image_capacity, 0);
     UNIT_FIELD(x, y, publication_abi, link ? 2u : 1u);
-    UNIT_FIELD(x, y, scratch_words, 7696);
-    UNIT_FIELD(x, y, publication_words, link ? RL_FAST_UNIT_LINKED_WORDS : 901);
+    UNIT_FIELD(x, y, scratch_words, 7696 + (store ? RL_FAST_STORE_SCRATCH : 0u));
+    UNIT_FIELD(x, y, publication_words, link ? RL_FAST_UNIT_LINKED_WORDS : 901 + (store ? RL_FAST_STORE_TAIL : 0u));
     UNIT_FIELD(x, y, math_abi, 0);
     UNIT_FIELD(x, y, math_set, 0);
     UNIT_FIELD(x, y, math_binding, 0);
@@ -147,6 +148,8 @@ static const char *identity(const rl_fast_unit_pin *a, const rl_fast_unit_pin *b
 #undef UNIT_LIST
     for (unsigned i = 0; i < x->row_count; ++i) {
         unsigned reg = i == x->row_count - 1 && x->row_count < 9 ? 7 : i;
+        if (store && i == 4)
+            reg = 5;
         if (x->rows[i].reg != reg || x->rows[i].reg != y->rows[i].reg)
             return "unit pin row register";
         if (!x->rows[i].mask || x->rows[i].mask != y->rows[i].mask)
@@ -171,27 +174,27 @@ static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch
     UNIT_SCALAR(scc, 0);
     UNIT_SCALAR(vcc_lo, 0);
     UNIT_SCALAR(vcc_hi, 0);
-    UNIT_SCALAR(row_count, 5);
+    UNIT_SCALAR(row_count, link ? 5u : c->row_count);
 #undef UNIT_SCALAR
+    bool store = in->pin->adapter == RL_FAST_UNIT_STORE;
     const uint32_t values[] = { 7, 0, 3, 0, 0, 0, 0, 1u << 12, 1 };
     for (unsigned i = 0; i < 9; ++i) {
         if (x->users[i] != c->users[i] || x->users[i] != y->users[i])
             return "unit start user register";
-        if (x->values[i] != y->values[i] || x->values[i] != u->launch.user[i] || x->values[i] != values[i])
+        if (x->values[i] != y->values[i] || x->values[i] != u->launch.user[i] ||
+            ((!store || i < 3 || i > 6) && x->values[i] != values[i]))
             return "unit start user value";
     }
     if (link && (link->sealed->count != c->row_count - 5 || link->start->count != link->sealed->count))
         return "FAST unit parameter rows";
     for (unsigned i = 0; i < c->row_count; ++i) {
         unsigned reg = c->rows[i].reg;
-        unsigned j = reg == 7 ? 4 : reg;
+        unsigned j = link && reg == 7 ? 4 : i;
         const rl_fast_vector *v, *w;
-        if (reg <= 3 || reg == 7) {
+        if (!link || reg <= 3 || reg == 7) {
             v = &x->vectors[j];
             w = &y->vectors[j];
         } else {
-            if (!link)
-                return "FAST unit parameter rows";
             unsigned channel = reg == 8 ? 3 : reg - 4;
             v = &link->sealed->row[channel];
             w = &link->start->row[channel];
@@ -208,7 +211,12 @@ static const char *entry(const rl_fast_unit_input *in, const rl_fast_unit_launch
     }
     const uint32_t *indices = u->group.indices;
     uint32_t packed = indices[0] | (indices[1] << 10) | (indices[2] << 20);
-    if (x->vectors[4].value[u->group.primitive_lane] != packed)
+    if (store) {
+        for (unsigned lane = 0; lane < 64; ++lane)
+            if ((x->vectors[4].value[lane] == 0) != (lane == 0))
+                return "unit store participants";
+    }
+    if (x->vectors[x->row_count - 1].value[u->group.primitive_lane] != packed)
         return "unit start index order";
     return NULL;
 }

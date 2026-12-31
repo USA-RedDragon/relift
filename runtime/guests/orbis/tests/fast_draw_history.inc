@@ -37,7 +37,7 @@ static bool dh_capture(void *arg, rl_orbis_pm4 *p)
     dh_fixture *t = arg;
     um_case *f = &t->f;
     if (++f->calls != 1 || !rl_orbis_read(WORDS, f->after[1], sizeof f->after[1]) ||
-        !rl_orbis_read(SHADER, f->code[1], sizeof f->code[1]) ||
+        !rl_orbis_read(SHADER, f->code[1], f->creation.bound.count * 4) ||
         !rl_orbis_read(UM_DCB, f->stream[1], sizeof f->stream[1]))
         return false;
     uint32_t same = rl_orbis_pm4_reg(p, 0xc262);

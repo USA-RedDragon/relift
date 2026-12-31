@@ -11,7 +11,7 @@
 typedef struct {
     uint32_t user_count, users[9], values[9];
     uint32_t valid, index, s3, exec_lo, exec_hi, scc, vcc_lo, vcc_hi, row_count;
-    rl_fast_vector vectors[5];
+    rl_fast_vector vectors[6];
 } rl_fast_unit_start;
 
 /** @brief Independent full stream copies including the final AUTO. The owner

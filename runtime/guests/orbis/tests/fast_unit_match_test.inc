@@ -24,7 +24,7 @@ typedef struct {
     rl_fast_creation creation;
     rl_fast_unit_pin offer;
     rl_fast_unit_start sealed, start;
-    uint32_t before[63], created[12], after[2][63], code[2][12], stream[2][UM_WORDS];
+    uint32_t before[63], created[24], after[2][63], code[2][24], stream[2][UM_WORDS];
     rl_orbis_pm4 *prefix, *draw;
     rl_orbis_pm4_packet packet;
     rl_orbis_pm4_draw prepared;
@@ -55,7 +55,7 @@ static bool um_capture(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     um_case *f = user;
     if (k->count != 2 || !k->body || ++f->calls != 1 ||
         !rl_orbis_read(WORDS, f->after[1], sizeof f->after[1]) ||
-        !rl_orbis_read(SHADER, f->code[1], sizeof f->code[1]) ||
+        !rl_orbis_read(SHADER, f->code[1], f->creation.bound.count * 4) ||
         !rl_orbis_read(UM_DCB, f->stream[1], sizeof f->stream[1]))
         return false;
     f->input.prepared.mapping = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
@@ -67,44 +67,50 @@ static bool um_capture(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     return true;
 }
 
-static bool um_setup(um_case *f, bool split)
+static bool um_prepare(um_case *f, const rl_fast_unit_pin *build, const rl_fast_unit_pin *offer,
+                       const uint32_t commands[UM_WORDS], size_t words, unsigned rows, bool split)
 {
     if (split) {
         f->prefix = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
         f->draw = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ .user = f, .draw = um_capture });
     }
-    if (!g_c || (split && (!f->prefix || !f->draw)) || unit_build.header.count != 63 || unit_build.candidate.original.count != 12 ||
-        unit_build.candidate.row_count != 5 || unit_offer.candidate.row_count != 5 ||
+    if (!g_c || (split && (!f->prefix || !f->draw)) || build->header.count != 63 || build->candidate.original.count != words ||
+        words > 24 || build->candidate.row_count != rows || offer->candidate.row_count != rows ||
         rl_orbis_map_fixed(UM_DCB, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) ||
         !rl_fast_writer_begin() || (split && !rl_fast_writer_attach(f->prefix)) ||
-        !rl_orbis_write(UM_DCB, um_commands, sizeof um_commands) ||
-        !rl_orbis_write(WORDS, unit_build.header.data, sizeof f->before) ||
-        !rl_orbis_write(SHADER, unit_build.candidate.original.data, sizeof f->created) ||
-        !rl_orbis_read(WORDS, f->before, sizeof f->before) || !rl_orbis_read(SHADER, f->created, sizeof f->created) ||
+        !rl_orbis_write(UM_DCB, commands, sizeof um_commands) ||
+        !rl_orbis_write(WORDS, build->header.data, sizeof f->before) ||
+        !rl_orbis_write(SHADER, build->candidate.original.data, words * 4) ||
+        !rl_orbis_read(WORDS, f->before, sizeof f->before) || !rl_orbis_read(SHADER, f->created, words * 4) ||
         H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER))
         return false;
     uint64_t map = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
     if (!rl_orbis_read(UM_DCB, f->stream[0], sizeof f->stream[0]) ||
         (split && (!rl_orbis_pm4_run(f->prefix, UM_DCB, UM_WORDS - 3) || rl_fast_writer_snapshot(f->prefix, &f->creation))) ||
         !rl_orbis_read(WORDS, f->after[0], sizeof f->after[0]) ||
-        !rl_orbis_read(SHADER, f->code[0], sizeof f->code[0]))
+        !rl_orbis_read(SHADER, f->code[0], words * 4))
         return false;
     f->creation.original = (rl_fast_words){ f->before, 63 };
-    f->creation.created = (rl_fast_words){ f->created, 12 };
+    f->creation.created = (rl_fast_words){ f->created, words };
     f->creation.relocated = (rl_fast_words){ f->after[0], 63 };
-    f->creation.bound = (rl_fast_words){ f->code[0], 12 };
-    f->offer = unit_offer;
-    um_entry(&f->sealed, &unit_build.candidate);
-    um_entry(&f->start, &unit_offer.candidate);
+    f->creation.bound = (rl_fast_words){ f->code[0], words };
+    f->offer = *offer;
+    um_entry(&f->sealed, &build->candidate);
+    um_entry(&f->start, &offer->candidate);
     f->input = (rl_fast_unit_input){
-        .no_system_debugger = true, .exports_enabled = true, .pin = &unit_build, .pins = 1,
+        .no_system_debugger = true, .exports_enabled = true, .pin = build, .pins = 1,
         .offer = &f->offer, .offers = 1, .history = f->prefix, .creation = &f->creation,
         .prefix = { map, UM_DCB, { f->stream[0], UM_WORDS } }, .prepared = { 0, UM_DCB, { f->stream[1], UM_WORDS } },
-        .relocated = { f->after[1], 63 }, .bound = { f->code[1], 12 }, .sealed = &f->sealed, .start = &f->start,
+        .relocated = { f->after[1], 63 }, .bound = { f->code[1], words }, .sealed = &f->sealed, .start = &f->start,
         .group = { .contract = 2, .groups = 1, .waves = 1, .wave_size = 64, .primitives = 1,
                    .vertex_lane = { 0, 1, 2 }, .indices = { 0, 1, 2 }, .declared = { 3, 1 }, .reserved = { 3, 1 } },
     };
     return true;
+}
+
+static bool um_setup(um_case *f, bool split)
+{
+    return um_prepare(f, &unit_build, &unit_offer, um_commands, 12, 5, split);
 }
 
 static bool um_prefix_booted(um_case *f)
@@ -328,7 +334,7 @@ TEST(orbis_fast_unit_observations)
     f.code[1][11] ^= 1u;
     CHECK(!um_retry(&f));
     memcpy(saved, &f.out, sizeof saved);
-    CHECK(rl_orbis_write(SHADER, f.created, sizeof f.created));
+    CHECK(rl_orbis_write(SHADER, f.created, f.creation.created.count * 4));
     UM_REFUSE("FAST overwritten creation");
     rl_fast_writer_reset();
     CHECK(rl_fast_writer_begin() && rl_fast_writer_attach(f.prefix));
