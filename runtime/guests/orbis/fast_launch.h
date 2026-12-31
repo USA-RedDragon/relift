@@ -100,4 +100,18 @@ static inline const char *rl_orbis_fast_snapshot(const rl_orbis_pm4 *p, const rl
     return NULL;
 }
 
+/** @brief One direct input point, not proof of a hardware group or wave count. */
+static inline const char *rl_orbis_fast_singleton(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                                                  const rl_orbis_pm4_draw *d, rl_orbis_fast_launch *out)
+{
+    rl_orbis_fast_launch launch;
+    const char *stop = rl_orbis_fast_snapshot(p, k, d, out ? &launch : NULL);
+    if (stop)
+        return stop;
+    if (launch.count != 1)
+        return "FAST direct singleton";
+    *out = launch;
+    return NULL;
+}
+
 #endif

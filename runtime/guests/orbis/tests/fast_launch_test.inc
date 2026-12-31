@@ -148,5 +148,27 @@ TEST(pm4_fast_launch_frozen_input)
     stop = rl_orbis_fast_snapshot(p, &k, &d, &capture.launch);
     CHECK(stop && !strcmp(stop, "VGT_DRAW_INITIATOR"));
     CHECK(!memcmp(saved, f, sizeof saved));
+    d.initiator = 2;
+    const uint32_t counts[] = { 0, 2, 7 };
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
+        d.count = g_mem[6] = counts[i];
+        stop = rl_orbis_fast_singleton(p, &k, &d, &capture.launch);
+        CHECK(stop && !strcmp(stop, counts[i] ? "FAST direct singleton" : "empty FAST draw"));
+        CHECK(!memcmp(saved, f, sizeof saved));
+    }
+    d.count = 1;
+    stop = rl_orbis_fast_singleton(p, &k, &d, &capture.launch);
+    CHECK(stop && !strcmp(stop, "DRAW_INDEX_AUTO count mismatch"));
+    g_mem[6] = 1;
+    p->written[RL_PM4_CONTEXT][0x2E4] = 0;
+    stop = rl_orbis_fast_singleton(p, &k, &d, &capture.launch);
+    CHECK(stop && !strcmp(stop, "VGT_GS_INSTANCE_CNT unwritten"));
+    CHECK(fast_fixture_reg(p, 0xA2E4, 1));
+    stop = rl_orbis_fast_singleton(p, &k, &d, &capture.launch);
+    CHECK(stop && !strcmp(stop, "VGT_GS_INSTANCE_CNT"));
+    CHECK(!memcmp(saved, f, sizeof saved));
+    CHECK(fast_fixture_reg(p, 0xA2E4, 0));
+    CHECK(!rl_orbis_fast_singleton(p, &k, &d, &capture.launch));
+    CHECK_EQ(f->count, 1);
     rl_orbis_pm4_free(p);
 }
