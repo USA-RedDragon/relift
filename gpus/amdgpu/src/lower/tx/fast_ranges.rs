@@ -209,7 +209,7 @@ impl Options {
     pub fn fast_ranges_audit(capacity: u32) -> Res<Vec<u32>> {
         let mut options = Self::compute_wave(0, [64, 1, 1], 0, 0);
         options.wave64 = true;
-        let mut t = Tx::new(&options);
+        let mut t = Tx::buffers(&options, super::MEMORY_BINDING, true);
         let void = t.m.t_void();
         let ty = t.m.t_fn(void);
         let main = t.m.id();

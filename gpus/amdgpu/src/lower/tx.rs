@@ -227,9 +227,6 @@ impl Tx {
         m.member_deco(st, 0, DECO_OFFSET, &[0]);
         let pt = m.t_ptr(STORAGE_BUFFER, st);
         let buf = m.global(pt, STORAGE_BUFFER);
-        if dynamic_abi {
-            m.deco(buf, 24, &[]);
-        }
         let set = u32::from(!o.known_answer && o.stage == Stage::Pixel);
         m.deco(buf, DECO_DESCRIPTOR_SET, &[set]);
         m.deco(
@@ -3201,6 +3198,9 @@ fn translate_observed(
         }
     };
     let mut t = Tx::buffers(o, MEMORY_BINDING, fast.is_some());
+    if fast.is_some() {
+        t.m.deco(t.buf, 24, &[]);
+    }
     if let Variant::MixedCenter(mask, _) = variant {
         t.flat_params = mask;
     }
