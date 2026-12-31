@@ -6,6 +6,9 @@ use std::fmt::Write;
 #[path = "tests.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "unit_chain.rs"]
+mod unit_chain;
+#[cfg(test)]
 #[path = "unit_many.rs"]
 mod unit_many;
 #[cfg(test)]

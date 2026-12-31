@@ -561,9 +561,8 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     if (rl_vkdev_read_begin(j->v, &j->buf[3]))
         return "FAST scratch read";
     memcpy(h, j->buf[3].map, sizeof h);
-    uint32_t position[12], param[12];
-    uint32_t mask = unit ? token->candidate->link_key[3] : 0;
-    const char *unit_stop = unit ? rl_fast_unit_scratch(unit, mask, param, j->buf[3].map, position) : NULL;
+    uint32_t position[12], param[12 * RL_FAST_UNIT_MAX_PARAMS];
+    const char *unit_stop = unit ? rl_fast_unit_scratch(unit, token->candidate, param, j->buf[3].map, position) : NULL;
     if (request->store && !unit_stop) {
         const uint32_t *slots = (const uint32_t *)j->buf[3].map + 7696;
         memcpy(issue, slots, sizeof issue);
@@ -605,7 +604,7 @@ static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geom
     const uint32_t *p = token->data;
     const char *why = rl_fast_check_command((rl_fast_words){ p, j->plan.bytes[2] / 4 }, vertices, triangles, limit);
     if (!why && unit)
-        why = rl_fast_unit_record(unit, position, mask ? param : NULL, p);
+        why = rl_fast_unit_record(unit, token->candidate, position, param, p);
     if (why)
         return why;
     if (request->store && (p[901] != 1 || memcmp(p + 902, issue, sizeof issue) || p[911] || p[912]))

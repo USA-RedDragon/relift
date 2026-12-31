@@ -63,9 +63,9 @@ const char *rl_fast_unit_preflight(const rl_fast_unit_match *m, const rl_fast_un
 }
 
 /** @brief Under the scratch read lock. The shared collector checks the
- * active worker, sender and group status. Both layouts use twelve zero-seeded
- * planes of 128 five-word slots. Only the linked profile enables plane 3. */
-const char *rl_fast_unit_scratch(const rl_fast_unit_group *g, uint32_t mask, uint32_t param[12],
+ * active worker, sender and group status. The caller has checked both
+ * extents. Each PARAM owns 128 five-word slots and three live vertices. */
+const char *rl_fast_unit_scratch(const rl_fast_unit_group *g, const rl_fast_candidate *c, uint32_t *param,
                                  const uint32_t *h, uint32_t position[12])
 {
     if (h[1] & (1u << 27))
@@ -78,24 +78,38 @@ const char *rl_fast_unit_scratch(const rl_fast_unit_group *g, uint32_t mask, uin
         return "FAST unit primitive limit";
     if (h[6] != 3 || h[8] != g->primitives)
         return "FAST unit count";
-    for (unsigned plane = 0; plane < 12; ++plane) {
+    uint32_t count = c->link_key[2];
+    if (count > RL_FAST_UNIT_MAX_PARAMS || c->link_key[1])
+        return "FAST unit plane count";
+    const uint32_t writes[] = { c->link_key[3], c->link_key[4], c->link_extension[0], c->link_extension[1] };
+    for (unsigned n = count; n < 32; ++n)
+        if ((writes[n / 8] >> (4 * (n % 8))) & 15)
+            return "FAST unit parameter mask";
+    unsigned planes = 3 + (count < 9 ? 9 : count);
+    for (unsigned plane = 0; plane < planes; ++plane) {
+        unsigned n = plane >= 3 ? plane - 3 : count;
+        uint32_t mask = n < count ? (writes[n / 8] >> (4 * (n % 8))) & 15 : 0;
+        if (n < count && !mask)
+            return "FAST unit parameter mask";
         for (unsigned slot = 0; slot < 128; ++slot) {
             const uint32_t *p = h + 16 + (128 * plane + slot) * 5;
             bool primitive = plane == 0 && slot == g->primitive_lane;
             bool vertex = plane == 1 && slot < h[6];
             if (slot >= 64 && p[0])
                 return "FAST unit nonleader export";
-            bool parameter = mask && plane == 3 && slot < h[6];
+            bool parameter = mask && slot < h[6];
             if (parameter) {
                 if (p[0] != mask)
                     return "FAST unit parameter mask";
                 for (unsigned i = 0; i < 4; ++i) {
                     if (!(mask & (1u << i)) && p[1 + i])
                         return "FAST unit inactive channel";
-                    param[4 * slot + i] = p[1 + i];
+                    param[12 * n + 4 * slot + i] = p[1 + i];
                 }
             } else if (p[0] != (primitive ? 1u : vertex ? 15u : 0u))
                 return "FAST unit slot mask";
+            if (count > 1 && plane >= 3 && !parameter && (p[1] || p[2] || p[3] || p[4]))
+                return "FAST unit stale plane";
             if (vertex)
                 memcpy(position + 4 * slot, p + 1, 4 * sizeof *p);
         }
@@ -105,7 +119,8 @@ const char *rl_fast_unit_scratch(const rl_fast_unit_group *g, uint32_t mask, uin
 }
 
 /** @brief After the physical command and index checks. */
-const char *rl_fast_unit_record(const rl_fast_unit_group *g, const uint32_t position[12],
+const char *rl_fast_unit_record(const rl_fast_unit_group *g, const rl_fast_candidate *c,
+                                const uint32_t position[12],
                                 const uint32_t *param, const uint32_t *record)
 {
     if (memcmp(record + 512, g->indices, sizeof g->indices))
@@ -115,11 +130,13 @@ const char *rl_fast_unit_record(const rl_fast_unit_group *g, const uint32_t posi
     for (unsigned i = 12; i < 896; ++i)
         if ((i < 512 || i >= 515) && record[i])
             return "FAST unit stray output";
-    if (param) {
-        if (memcmp(record + 910, param, 12 * sizeof *record))
+    unsigned base = c->publication_abi == 3 ? 914 : 910;
+    for (unsigned n = 0; n < c->link_key[2]; ++n) {
+        const uint32_t *plane = record + base + 512 * n;
+        if (memcmp(plane, param + 12 * n, 12 * sizeof *record))
             return "FAST unit parameter value";
-        for (unsigned i = 922; i < RL_FAST_UNIT_LINKED_WORDS; ++i)
-            if (record[i])
+        for (unsigned i = 12; i < 512; ++i)
+            if (plane[i])
                 return "FAST unit stray parameter";
     }
     return NULL;
