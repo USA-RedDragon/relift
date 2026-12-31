@@ -33,6 +33,8 @@ mod words;
 pub use images::pixel_empty_exec_alu;
 mod lanes;
 mod launch;
+mod live;
+pub use live::{PixelAot, PixelImageUse, PixelLimits, PixelSite, lower_pixel_aot};
 mod mask_data;
 pub use lanes::project_pixel_lanes;
 pub use mask_data::{PixelMaskStep, pixel_mask_flow};
@@ -490,6 +492,7 @@ fn lower_with_slots(
         _ => None,
     };
     let schedule = Schedule {
+        live: None,
         peer_free: matches!(route, Route::Checked(_)),
         checked,
         graph: &graph,
@@ -508,6 +511,7 @@ fn lower_with_slots(
 }
 
 struct Schedule<'a> {
+    live: Option<live::Invocation>,
     peer_free: bool,
     checked: Option<readcheck::View<'a>>,
     graph: &'a Graph,
@@ -548,6 +552,10 @@ impl Schedule<'_> {
                     for (index, &n) in nodes.iter().enumerate() {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
+                            if let Some(live) = &self.live {
+                                live.instruction(t, &node.inst)?;
+                                continue;
+                            }
                             if self.checked.is_some()
                                 && node.inst.name() == "EXP"
                                 && node.inst.field("TGT") == Some(9)
@@ -664,7 +672,12 @@ impl Schedule<'_> {
                 }
             }
             match &step.tail {
-                Tail::End => t.m.emit_void(op::RETURN, &[]),
+                Tail::End => {
+                    if let Some(live) = &self.live {
+                        live.report(t, live.fault);
+                    }
+                    t.m.emit_void(op::RETURN, &[]);
+                }
                 Tail::Go(edge) => self.edge(t, *edge, targets, join)?,
                 Tail::Select { taken, fallthrough } => {
                     let Body::Nodes(nodes) = &step.body else {

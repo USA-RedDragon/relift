@@ -18,6 +18,7 @@ pub use structured::{
     FrozenLoad, lower_pixel_frozen, lower_pixel_images, lower_pixel_images_with_discard,
     lower_pixel_loop, lower_pixel_material, lower_pixel_sdwa,
 };
+pub use structured::{PixelAot, PixelImageUse, PixelLimits, PixelSite, lower_pixel_aot};
 pub use structured::{
     PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes,
 };

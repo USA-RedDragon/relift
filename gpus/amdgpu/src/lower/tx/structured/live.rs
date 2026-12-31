@@ -1,0 +1,264 @@
+//! PIX1 v1: compilation is conditional on the matching private draw contract.
+use super::super::{
+    DECO_BINDING, DECO_BLOCK, DECO_DESCRIPTOR_SET, DECO_OFFSET, STORAGE_BUFFER, fast_scalar,
+};
+use super::{
+    Flow, Graph, Isa, Options, Res, SampledInputs, Schedule, Stage, Tx, facts, launch,
+    normalize_pixel_wait, op, regions, stop,
+};
+use crate::Inst;
+
+/// Exact table capacities and a shared iteration budget. Version one also
+/// caps each acyclic segment at 4096 reachable guest instructions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PixelLimits {
+    pub ranges: u32,
+    pub slots: u32,
+    pub fuel: u32,
+}
+
+/// One-based memory ordinal; kind 1 scalar, 2 buffer, 3 global, 4 image.
+/// The final graph node and original key determine the complete operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PixelSite {
+    pub id: u32,
+    pub kind: u32,
+    pub dwords: u32,
+    pub node: u32,
+}
+
+/// One-based use within the explicit, float-returning 2D class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PixelImageUse {
+    pub id: u32,
+    pub site: u32,
+    pub opcode: u32,
+    pub dmask: u32,
+    pub image_sgpr: u32,
+    pub sampler_sgpr: Option<u32>,
+}
+
+/// Requires fragment stores and atomics, Int64, RTE and signed-zero/Inf/NaN
+/// preservation at FP32, plus fragment barycentrics iff indicated. All linked
+/// channels are perspective center FP32. No texture or range is authorized here.
+#[derive(Debug)]
+pub struct PixelAot {
+    pub fragment: Vec<u32>,
+    pub user_mask: u32,
+    pub shader_mask: u32,
+    pub channels: [u32; 4],
+    pub barycentric: bool,
+    pub sites: Vec<PixelSite>,
+    pub uses: Vec<PixelImageUse>,
+    pub limits: PixelLimits,
+}
+
+pub(super) struct Invocation {
+    pub(super) fault: u32,
+    output: u32,
+    real: u32,
+}
+
+impl Invocation {
+    fn begin(t: &mut Tx, limits: PixelLimits) -> Self {
+        t.m.deco(t.buf, 24, &[]);
+        t.m.deco(t.mem, 24, &[]);
+        let block = t.m.t_struct_unique(&[t.u32t]);
+        t.m.deco(block, DECO_BLOCK, &[]);
+        t.m.member_deco(block, 0, DECO_OFFSET, &[0]);
+        let output = t.io_var(STORAGE_BUFFER, block, None, None);
+        t.m.deco(output, DECO_DESCRIPTOR_SET, &[1]);
+        t.m.deco(output, DECO_BINDING, &[137]);
+        let fault = t.var(0);
+        let _fuel = t.var(limits.fuel);
+        let helper = t.helper_invocation();
+        let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
+        let real = t.not_b(inactive);
+        let this = Self {
+            fault,
+            output,
+            real,
+        };
+        this.exit_if(t, inactive);
+        let length = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[t.buf, 0]);
+        let wrong = t.testk(op::I_NOT_EQUAL, length, 48 + limits.ranges * 5);
+        fast_scalar::reject(t, fault, wrong, 1 << 15);
+        this.check(t);
+        for (index, expected) in [
+            (32, 0),
+            (33, 0),
+            (42, 2),
+            (43, 48 + limits.ranges * 5),
+            (44, 1),
+            (45, limits.slots),
+            (46, 0),
+            (47, 0),
+        ]
+        .into_iter()
+        .chain((34..42).filter(|_| limits.ranges == 0).map(|k| (k, 0)))
+        {
+            let actual = t.load_word(index);
+            let bad = t.testk(op::I_NOT_EQUAL, actual, expected);
+            fast_scalar::reject(t, fault, bad, 1 << 15);
+        }
+        this.check(t);
+        this
+    }
+
+    pub(super) fn report(&self, t: &mut Tx, fault: u32) {
+        let bits = t.ld(fault);
+        let failed = t.nz(bits);
+        let publish = t.and_b(self.real, failed);
+        t.guarded(publish, |t| {
+            let zero = t.cu(0);
+            let ptr = t.m.emit(op::ACCESS_CHAIN, t.pword, &[self.output, zero]);
+            t.atomic(op::ATOMIC_OR, ptr, bits);
+        });
+    }
+
+    fn exit_if(&self, t: &mut Tx, condition: u32) {
+        let [abort, run] = [(); 2].map(|_| t.m.id());
+        t.m.emit_void(op::SELECTION_MERGE, &[run, 0]);
+        t.m.emit_void(op::BRANCH_CONDITIONAL, &[condition, abort, run]);
+        t.m.emit_void(op::LABEL, &[abort]);
+        self.report(t, self.fault);
+        t.m.emit_void(op::RETURN, &[]);
+        t.m.emit_void(op::LABEL, &[run]);
+    }
+
+    fn check(&self, t: &mut Tx) {
+        let bits = t.ld(self.fault);
+        let failed = t.nz(bits);
+        self.exit_if(t, failed);
+    }
+
+    pub(super) fn instruction(&self, t: &mut Tx, i: &Inst) -> Res<()> {
+        if matches!(i.name(), "S_WAITCNT" | "S_NOP")
+            || i.name() == "S_MOV_B32" && i.field("SDST") == Some(124)
+        {
+            return Ok(());
+        }
+        t.inst(i)
+    }
+}
+
+/// Emit only on an explicit request. The caller keys original code, these
+/// options, declared linkage, limits and layout v1 together. It must prove
+/// ENA=ADDR, no depth, single sample and private attachment publication.
+pub fn lower_pixel_aot(
+    words: &[u32],
+    options: &Options,
+    declared: u32,
+    limits: PixelLimits,
+) -> Res<PixelAot> {
+    if options.stage != Stage::Pixel
+        || options.known_answer
+        || options.workgroup.is_some()
+        || !(2..=32).contains(&options.user_sgprs)
+        || options.ps_input_addr & !0xf00 != 2
+        || options.ps_live_inputs.is_some()
+        || options.flat_param0
+        || !matches!(options.color_format, 1 | 4 | 9)
+    {
+        return Err(stop("PIX1 launch"));
+    }
+    if options.float_mode != 0xc0
+        || options.ieee
+        || options.native_f32_flush
+        || options.dx10_clamp.is_none()
+        || options.compute_sdwa_dx10_clamp.is_some()
+    {
+        return Err(stop("PIX1 numeric mode"));
+    }
+    if !(1..=65536).contains(&limits.fuel) || limits.ranges != 0 || limits.slots != 0 {
+        return Err(stop("PIX1 limits"));
+    }
+    let mut graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("PIX1 decode or control"))?;
+    if graph.nodes.len() > 4096 {
+        return Err(stop("PIX1 static work bound"));
+    }
+    for node in &mut graph.nodes {
+        if !matches!(node.flow, Flow::Next(_) | Flow::End) {
+            return Err(stop("PIX1 control"));
+        }
+        normalize_pixel_wait(&mut node.inst).map_err(stop)?;
+        if node.inst.name().starts_with("V_INTERP_") {
+            node.inst = SampledInputs::parameter(&node.inst).map_err(stop)?;
+        }
+    }
+    let inputs = SampledInputs::prove(
+        graph.nodes.iter().map(|n| &n.inst),
+        declared,
+        options.ps_input_addr,
+    )
+    .map_err(stop)?;
+    if inputs.flat != 0 || inputs.packed != 0 {
+        return Err(stop("PIX1 linkage"));
+    }
+    let plan = regions::build(&graph).map_err(|_| stop("PIX1 structure"))?;
+    let exports: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.inst.name() == "EXP")
+        .map(|n| n.inst)
+        .collect();
+    let shader_mask = crate::lower::sampled_exports(&exports, options.color_format)
+        .map_err(|_| stop("PIX1 terminal color"))?;
+    if exports.len() != 1 || exports[0].field("TGT") != Some(0) {
+        return Err(stop("PIX1 requires only MRT0"));
+    }
+    let mut launch_options = options.clone();
+    launch_options.combined_sampler = false;
+    facts::prove_live(&graph, &plan, &launch_options)?;
+    let mut t = Tx::buffers(&launch_options, 1, true);
+    t.projected_masks = true;
+    t.flush = true;
+    let void = t.m.t_void();
+    let ty = t.m.t_fn(void);
+    let main = t.m.id();
+    let entry = t.m.id();
+    t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
+    t.m.emit_void(op::LABEL, &[entry]);
+    let splice = t.m.body.len();
+    let live = Invocation::begin(&mut t, limits);
+    let barycentric = inputs.channels != [0; 4];
+    launch::emit(&mut t, &launch_options, !barycentric)?;
+    let mut enabled = vec![0; graph.nodes.len()];
+    for step in plan
+        .root
+        .iter()
+        .chain(plan.loops.values().flat_map(|l| &l.body))
+    {
+        if let Some(node) = step.guard {
+            enabled[node] = t.var(0);
+        }
+    }
+    let schedule = Schedule {
+        live: Some(live),
+        peer_free: true,
+        checked: None,
+        graph: &graph,
+        plan: &plan,
+        enabled,
+        exit: t.var(0),
+        snapshot: None,
+        samplers: Vec::new(),
+        coverage: None,
+        quad_lane: None,
+    };
+    schedule.scope(&mut t, &plan.root, None)?;
+    t.m.emit_void(op::FUNCTION_END, &[]);
+    if !t.tables.is_empty() || t.quad || t.sample_rate || t.barycentric != barycentric {
+        return Err(stop("PIX1 undeclared resource"));
+    }
+    Ok(PixelAot {
+        fragment: t.finish(main, splice, false),
+        user_mask: u32::MAX >> (32 - options.user_sgprs),
+        shader_mask,
+        channels: inputs.channels,
+        barycentric,
+        sites: Vec::new(),
+        uses: Vec::new(),
+        limits,
+    })
+}

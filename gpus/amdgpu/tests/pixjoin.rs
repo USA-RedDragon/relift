@@ -1,0 +1,62 @@
+use relift_gpu_amdgpu::lower::{Options, PixelAot, PixelLimits, Stage, lower_pixel_aot};
+
+const LIMITS: PixelLimits = PixelLimits {
+    ranges: 0,
+    slots: 0,
+    fuel: 8,
+};
+const END: u32 = 0xbf81_0000;
+const COLOR: u32 = 0xf800_180f;
+
+fn launch() -> Options {
+    Options {
+        color_format: 9,
+        float_mode: 0xc0,
+        ieee: false,
+        dx10_clamp: Some(true),
+        ..Options::graphics(Stage::Pixel, 2, 0x302)
+    }
+}
+
+fn dump(name: &str, p: &PixelAot) {
+    if let Some(dir) = std::env::var_os("PIXJOIN_DIR") {
+        let bytes: Vec<_> = p.fragment.iter().flat_map(|x| x.to_le_bytes()).collect();
+        std::fs::write(
+            std::path::PathBuf::from(dir).join(format!("{name}.spv")),
+            bytes,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn center_color() {
+    let words = [0x7e08_02f2, COLOR, 0x0404_0302, END];
+    let p = lower_pixel_aot(&words, &launch(), 0, LIMITS).unwrap();
+    assert_eq!(p.user_mask, 3);
+    assert_eq!(p.shader_mask, 15);
+    assert!(!p.barycentric);
+    assert_eq!(p.channels, [0; 4]);
+    let mut body = &p.fragment[5..];
+    let mut bindings = Vec::new();
+    let mut atomic = false;
+    while !body.is_empty() {
+        let (op, next) = body.split_at((body[0] >> 16) as usize);
+        match op[0] & 65535 {
+            71 if op[2] == 33 => bindings.push(op[3]),
+            241 => atomic = true,
+            _ => (),
+        }
+        body = next;
+    }
+    assert_eq!(bindings, [0, 1, 137], "PIX1 dedicated fault binding");
+    assert!(atomic);
+    dump("center", &p);
+    let mut o = launch();
+    o.ps_input_addr |= 0x800;
+    let error = lower_pixel_aot(&words[1..], &o, 0, LIMITS).unwrap_err();
+    assert!(error.to_string().contains("live position W"));
+    for bad in [COLOR ^ 0x800, COLOR ^ 0x1000, COLOR ^ 1, COLOR ^ 16] {
+        assert!(lower_pixel_aot(&[bad, 0x0302_0302, END], &o, 0, LIMITS).is_err());
+    }
+}

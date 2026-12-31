@@ -38,6 +38,7 @@ pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Facts {
+    live: bool,
     scalar: u128,
     pending: u128,
     vm: super::waits::Vm,
@@ -169,7 +170,7 @@ impl Facts {
 
     fn write_vector(&mut self, dst: usize, options: &Options) -> Res<()> {
         self.vm.check(dst)?;
-        if !options.combined_sampler && options.ps_input_addr == 2 && dst < 2 {
+        if (self.live || !options.combined_sampler && options.ps_input_addr == 2) && dst < 2 {
             let Some(center) = &mut self.center else {
                 return Err(stop("center I/J overwritten"));
             };
@@ -225,7 +226,7 @@ impl Facts {
     /// The launch word and the copy in M0 have independent lifetimes.
     fn define_scalar(&mut self, written: u128, options: &Options) -> Res<()> {
         if options.ps_input_addr != 0 && written & (1 << options.user_sgprs) != 0 {
-            if !options.combined_sampler {
+            if !options.combined_sampler && !self.live {
                 return Err(stop("primitive scalar overwrite"));
             }
             self.launch_primitive = false;
@@ -235,6 +236,55 @@ impl Facts {
         self.masks &= !pairs;
         self.coverage &= !pairs;
         Ok(())
+    }
+
+    fn live_step(&mut self, i: &Inst, options: &Options) -> Res<()> {
+        if self.exported && i.name() != "S_ENDPGM" {
+            return Err(stop("PIX1 instruction after DONE"));
+        }
+        match i.name() {
+            "S_WAITCNT" => {
+                if crate::cfg::vmem_wait_count(i) == Some(0) {
+                    self.vm.wait(i);
+                }
+                if i.raw[0] & 0x3f00 == 0 {
+                    self.pending = 0;
+                }
+                return Ok(());
+            }
+            "S_ENDPGM" if self.vm != super::waits::Vm::EMPTY => {
+                return Err(stop("PIX1 pending VM at exit"));
+            }
+            "S_ENDPGM" | "S_NOP" | "EXP" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => (),
+            "S_MOV_B32" if crate::lower::pixel_primitive_mask_move(i, options.user_sgprs) => (),
+            name if name.starts_with("S_") => {
+                let data =
+                    super::scalar::decode(i).ok_or_else(|| stop(&format!("PIX1 scalar {name}")))?;
+                if data.writes >> 106 != 0 {
+                    return Err(stop("PIX1 scalar special destination"));
+                }
+            }
+            name if name.starts_with("V_")
+                && !name.contains("LANE")
+                && !name.starts_with("V_CMPX_")
+                && !name.starts_with("V_INTERP_")
+                && !super::dpp::present(i)
+                && !matches!(
+                    name,
+                    "V_LOG_F32"
+                        | "V_EXP_F32"
+                        | "V_SIN_F32"
+                        | "V_COS_F32"
+                        | "V_RSQ_F32"
+                        | "V_SQRT_F32"
+                        | "V_RCP_F32"
+                ) =>
+            {
+                ()
+            }
+            name => return Err(stop(&format!("PIX1 unsupported {name}"))),
+        }
+        self.step(i, options, false, false, false)
     }
 
     fn step(
@@ -326,7 +376,7 @@ impl Facts {
                 None => (),
             }
         }
-        if (options.combined_sampler || checked)
+        if (options.combined_sampler || checked || self.live)
             && let Some(data) = super::scalar::decode(i)
         {
             if data.needs_scc && !self.scc {
@@ -350,7 +400,7 @@ impl Facts {
             self.scc |= data.sets_scc;
             return self.define_scalar(written, options);
         }
-        if options.combined_sampler
+        if (options.combined_sampler || self.live)
             && let Some(effect) = super::predicates::decode(i, width)?
         {
             use super::predicates::Output;
@@ -404,7 +454,7 @@ impl Facts {
                 }
             };
         }
-        if options.combined_sampler
+        if (options.combined_sampler || self.live)
             && let Some((dst, sources)) = super::images::arithmetic(i)
         {
             for source in sources {
@@ -546,12 +596,15 @@ impl Facts {
                 let pair = super::SampledInputs::pair(self.addr, i)
                     .ok_or_else(|| stop("packed interpolation I/J"))?;
                 if !(self.addr == 2
-                    || options.combined_sampler && super::SampledInputs::valid(self.addr))
+                    || (options.combined_sampler || self.live)
+                        && super::SampledInputs::valid(self.addr))
                     || !self.primitive
                     || !self.full
-                    || !options.combined_sampler && (dst == 1 || dst == 0 && self.center.is_none())
+                    || !self.live
+                        && !options.combined_sampler
+                        && (dst == 1 || dst == 0 && self.center.is_none())
                     || self.center.is_some_and(|live| !live[usize::from(!first)])
-                    || !options.combined_sampler && attr >= 4
+                    || !self.live && !options.combined_sampler && attr >= 4
                     || i.encoding().name != "ENC_VINTRP"
                 {
                     return Err(stop(if options.combined_sampler {
@@ -561,10 +614,10 @@ impl Facts {
                     }));
                 }
                 if first {
-                    if dst == 0
+                    if (dst == 0 || self.live && dst == 1)
                         && let Some(center) = &mut self.center
                     {
-                        center[0] = false;
+                        center[dst] = false;
                     }
                     self.halves[dst] = 0;
                     self.equal.set(dst, false);
@@ -650,7 +703,7 @@ impl Facts {
                 self.depth[dst] = depth;
             }
             "V_CVT_PKRTZ_F16_F32"
-                if frozen
+                if (frozen || self.live)
                     && (options.color_format == 4
                         || (options.combined_sampler || checked)
                             && super::exports::packed(options.color_format))
@@ -680,6 +733,7 @@ impl Facts {
             "EXP"
                 if self.full
                     && (checked
+                        || self.live
                         || options.combined_sampler
                         || options.color_format > 15
                         || w == 0xf800_1c0f && options.color_format == 4) =>
@@ -694,7 +748,7 @@ impl Facts {
                             self.source(256 + u32::from(src))?;
                         }
                     }
-                } else if options.combined_sampler || checked {
+                } else if options.combined_sampler || checked || self.live {
                     for (enable, reg) in [(1, rg), (4, ba)] {
                         if w & enable != 0 {
                             self.source(256 + u32::from(reg))?;
@@ -759,6 +813,10 @@ fn retirement(graph: &Graph, plan: &Plan, certified_exit: Option<usize>) -> Res<
     Ok(())
 }
 
+pub(super) fn prove_live(graph: &Graph, plan: &Plan, options: &Options) -> Res<()> {
+    prove_inner(graph, plan, options, false, true, None, Mode::Live).map(|_| ())
+}
+
 pub(super) fn prove(
     graph: &Graph,
     plan: &Plan,
@@ -803,6 +861,7 @@ pub(super) fn checked_images(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    Live,
     Ordinary,
     Checked { math: bool },
     Images { math: bool },
@@ -837,7 +896,7 @@ fn prove_inner(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    if !checked {
+    if !checked && mode != Mode::Live {
         retirement(
             graph,
             plan,
@@ -847,7 +906,10 @@ fn prove_inner(
     let mut incoming = vec![None; graph.nodes.len()];
     let mut vector = [false; 256];
     vector[0] = options.ps_input_addr == 0x100;
-    if options.combined_sampler || super::SampledInputs::center_xy(options.ps_input_addr) {
+    if mode == Mode::Live
+        || options.combined_sampler
+        || super::SampledInputs::center_xy(options.ps_input_addr)
+    {
         for r in super::SampledInputs::values(options.ps_input_addr) {
             vector[r] = true;
         }
@@ -857,6 +919,7 @@ fn prove_inner(
         depth[z as usize] = Depth::UNIT;
     }
     incoming[0] = Some(Facts {
+        live: mode == Mode::Live,
         depth,
         scalar: (1 << options.user_sgprs) - 1,
         pending: 0,
@@ -883,7 +946,9 @@ fn prove_inner(
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
         let mut state = incoming[n].unwrap();
-        if node.inst.name() == "S_XOR_B64" && coverage.is_some_and(|c| c.control.masked[n]) {
+        if state.live {
+            state.live_step(&node.inst, options)?;
+        } else if node.inst.name() == "S_XOR_B64" && coverage.is_some_and(|c| c.control.masked[n]) {
             state.scc = false;
         } else if let Some(c) = coverage.filter(|c| c.transition(n)) {
             let dst = node.inst.raw[0] >> 16 & 127;
