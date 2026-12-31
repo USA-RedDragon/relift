@@ -12,12 +12,14 @@ static uint64_t wall_ns;
 static inline uint64_t read_clock(void) { return wall_ns; }
 static inline void wait_ns(uint64_t ns) { wall_ns += ns; }
 
-static uint64_t resumed_at;
+static bool resumed, primed;
 
 static void resume(rl_audio_out *out, bool paused)
 {
-    if (!paused)
-        resumed_at = rl_audio_queued(out);
+    if (!paused) {
+        resumed = true;
+        primed = !rl_pacing_audio_drained(out, 44100u / 20u - 1u);
+    }
     rl_audio_pause(out, paused);
 }
 
@@ -122,12 +124,12 @@ TEST(sv_headless_has_no_player_wait)
 TEST(sv_audio_starts_with_pcm_queued_after_window_startup)
 {
     rl_audio_set_backend(rl_audio_null_backend());
-    resumed_at = UINT64_MAX;
+    resumed = primed = false;
     boot_runner(true, true);
-    CHECK_EQ(resumed_at, UINT64_MAX);
+    CHECK(!resumed);
     for (unsigned i = 1; i <= 4; i++)
         catch_up(&H, i * 2 * sv_field_clocks(&H.m));
-    CHECK(resumed_at > 0 && resumed_at < UINT64_MAX);
+    CHECK(resumed && primed);
     CHECK_EQ(wall_ns, 1078720000);
     rl_audio_close(H.audio);
     rl_audio_set_backend(NULL);
