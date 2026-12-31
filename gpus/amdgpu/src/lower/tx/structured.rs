@@ -14,7 +14,7 @@ mod facts;
 mod frozen;
 mod half;
 pub(super) mod image_forms;
-pub use image_forms::fast;
+pub use image_forms::{compute_image, fast};
 mod image_regions;
 mod images;
 mod loop_regions;

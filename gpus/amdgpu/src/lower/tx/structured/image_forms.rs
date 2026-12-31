@@ -7,6 +7,7 @@ use relift_gpu_nv::spirv::glsl;
 mod tests;
 mod views;
 
+pub mod compute_image;
 pub mod fast;
 
 #[derive(Clone, Copy, PartialEq)]

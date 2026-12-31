@@ -9,7 +9,6 @@ pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
 mod structured;
-pub use structured::fast;
 pub use structured::{
     CheckedBuffer, CheckedDescriptor, CheckedPixel, CheckedRead, CheckedSite, CheckedSlice,
     lower_pixel_checked, lower_pixel_checked_buffers, lower_pixel_checked_descriptors,
@@ -23,6 +22,7 @@ pub use structured::{
     PixelMaskStep, normalize_pixel_wait, pixel_empty_exec_alu, pixel_mask_flow, project_pixel_lanes,
 };
 pub use structured::{SamplerRecipe, SamplerValue};
+pub use structured::{compute_image, fast};
 
 use super::{
     ABI_BINDING, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, KAT_BINDING, KAT_FAULT, KAT_MEMORY,
