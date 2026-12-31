@@ -20,6 +20,9 @@ mod fourth;
 #[path = "fast_aot_body/global.rs"]
 mod global;
 
+#[path = "fast_aot_body/groupfree.rs"]
+mod groupfree;
+
 #[path = "fast_aot_body/last.rs"]
 mod last;
 

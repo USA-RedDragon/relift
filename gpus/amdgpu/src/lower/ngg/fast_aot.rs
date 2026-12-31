@@ -12,6 +12,8 @@ use crate::lower::{
 use crate::{Decode, Inst, Isa};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod groupfree;
+
 const MAX_WORDS: usize = 65536;
 /// RDNA 2 ISA §11: EXP targets 32 through 63 are PARAM0 through PARAM31.
 pub(in crate::lower) const MAX_PARAMS: usize = 32;
