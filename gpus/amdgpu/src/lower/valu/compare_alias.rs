@@ -1,11 +1,11 @@
 //! FAST Wave64 scalar mask overlap. RDNA 2 §6.2.4 gives no guarantee.
-//! On a PC gfx1036 these classes matched disjoint sources with full and
-//! split EXEC (capture 6e2d6185133065f4). PS5 behavior is inferred. Never
+//! Captures 6e2d6185133065f4 and 81d014383b6fd315 used a PC gfx1036, not a PS5.
+//! Both matched disjoint sources under full and split EXEC. Never
 //! combine independently measured predicates, selectors and register roles.
 
 use super::{Inst, Tx, VCC_LO};
 use Encoding::{Compact, Explicit, Implicit, Wide};
-use Source::{Abs, Both, Byte, Float, High, Low, Neg, Scalar, Vcc, Vector, Zero};
+use Source::{Abs, Both, Float, High, Low, Neg, Scalar, Selected, Vcc, Vector, Zero};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Encoding {
@@ -25,10 +25,22 @@ enum Source {
     Vector,
     Abs,
     Neg,
-    Byte,
+    Selected,
     Zero,
     Float,
 }
+
+/// Each added SDWA combination had a low-word reread discriminator.
+/// Selected is an unmodified VGPR byte or word; BYTE_2 EQ_U32 with
+/// implicit Low on the left was already in the first capture.
+const SELECTED_U32: &[&str] = &["LT_U32", "EQ_U32", "LE_U32", "GT_U32", "NE_U32", "GE_U32"];
+const RIGHT_ZERO: &[&str] = &[
+    "EQ_F32", "LG_F32", "O_F32", "U_F32", "NGE_F32", "NLG_F32", "NLT_F32",
+];
+const LEFT_ZERO: &[&str] = &[
+    "LT_F32", "LE_F32", "GT_F32", "LG_F32", "GE_F32", "O_F32", "U_F32", "NLG_F32", "NGT_F32",
+    "NLE_F32", "NLT_F32",
+];
 
 /// Encoding, ordered source roles and exact V_CMP predicates. Low and
 /// High are relative to the output; Scalar and Vcc are disjoint from it.
@@ -41,7 +53,7 @@ const FORMS: &[(Encoding, Source, Source, &[&str])] = &[
         &["GT_F32", "LE_F32", "LT_F32", "NLT_F32"],
     ),
     (Implicit, Float, High, &["EQ_F32", "NEQ_F32"]),
-    (Implicit, Float, Low, &["EQ_F32", "LT_F32"]),
+    (Implicit, Float, Low, &["EQ_F32", "LT_F32", "NLT_F32"]),
     (Implicit, High, Float, &["GT_F32", "LT_F32"]),
     (Implicit, High, Low, &["EQ_F32", "GE_F32"]),
     (Implicit, High, Scalar, &["EQ_F32"]),
@@ -51,10 +63,19 @@ const FORMS: &[(Encoding, Source, Source, &[&str])] = &[
         Zero,
         &["GE_F16", "GE_F32", "GT_F32", "NGT_F32"],
     ),
-    (Implicit, Low, Byte, &["EQ_U32"]),
-    (Implicit, Low, Float, &["GT_F32", "LT_F32"]),
+    (Implicit, Low, Selected, SELECTED_U32),
+    (Implicit, Selected, Low, SELECTED_U32),
+    (Implicit, Low, Zero, RIGHT_ZERO),
+    (Implicit, Zero, Low, LEFT_ZERO),
+    (Implicit, Low, Vector, &["NLT_F32"]),
+    (Implicit, Low, Float, &["GT_F32", "LT_F32", "NLT_F32"]),
     (Implicit, Low, High, &["GE_F32", "LT_F32", "NEQ_F32"]),
-    (Implicit, Low, Scalar, &["EQ_F32", "LT_F32", "NEQ_F32"]),
+    (
+        Implicit,
+        Low,
+        Scalar,
+        &["EQ_F32", "LT_F32", "NEQ_F32", "NLT_F32"],
+    ),
     (
         Implicit,
         Low,
@@ -63,25 +84,34 @@ const FORMS: &[(Encoding, Source, Source, &[&str])] = &[
     ),
     (Implicit, Neg, Low, &["LE_F32"]),
     (Implicit, Scalar, High, &["GT_U32"]),
-    (Implicit, Scalar, Low, &["GE_F32", "GT_F32", "LE_F32"]),
+    (
+        Implicit,
+        Scalar,
+        Low,
+        &["GE_F32", "GT_F32", "LE_F32", "NLT_F32"],
+    ),
     (Implicit, Vector, High, &["NGT_F32"]),
     (Implicit, Vector, Low, &["NGE_F32", "NGT_F32", "NLT_F32"]),
     (Implicit, Zero, High, &["EQ_F32", "NEQ_F32", "NE_U32"]),
     (Implicit, Zero, Low, &["EQ_F32", "NE_U32"]),
+    (Explicit, Low, Selected, SELECTED_U32),
+    (Explicit, Selected, Low, SELECTED_U32),
+    (Explicit, Low, Zero, RIGHT_ZERO),
+    (Explicit, Zero, Low, LEFT_ZERO),
     (Explicit, Abs, Low, &["GE_F32", "GT_F32", "LE_F32"]),
     (Explicit, Float, High, &["EQ_F32", "EQ_U32", "NEQ_F32"]),
-    (Explicit, Float, Low, &["EQ_F32", "NEQ_F32"]),
+    (Explicit, Float, Low, &["EQ_F32", "NEQ_F32", "NLT_F32"]),
     (Explicit, High, Float, &["GT_F32"]),
     (Explicit, High, Low, &["EQ_F32"]),
     (Explicit, High, Vector, &["GT_F32", "LT_F32"]),
     (Explicit, High, Zero, &["GT_F32"]),
-    (Explicit, Low, Float, &["GT_F32"]),
-    (Explicit, Low, Scalar, &["EQ_F32"]),
+    (Explicit, Low, Float, &["GT_F32", "NLT_F32"]),
+    (Explicit, Low, Scalar, &["EQ_F32", "NLT_F32"]),
     (
         Explicit,
         Low,
         Vector,
-        &["EQ_F32", "GE_F16", "GE_F32", "GT_F32", "LT_F32"],
+        &["EQ_F32", "GE_F16", "GE_F32", "GT_F32", "LT_F32", "NLT_F32"],
     ),
     (
         Explicit,
@@ -90,7 +120,7 @@ const FORMS: &[(Encoding, Source, Source, &[&str])] = &[
         &["GE_F32", "GT_F32", "LE_F32", "LT_F32", "NGT_F32"],
     ),
     (Explicit, Scalar, High, &["GT_F32"]),
-    (Explicit, Scalar, Low, &["GE_F32", "GT_F32"]),
+    (Explicit, Scalar, Low, &["GE_F32", "GT_F32", "NLT_F32"]),
     (Explicit, Vcc, Low, &["GE_F32", "NEQ_F32"]),
     (Explicit, Vector, Low, &["NGT_F32", "NLT_F32"]),
     (Explicit, Zero, High, &["EQ_F32", "NEQ_F32"]),
@@ -110,7 +140,7 @@ fn sdwa(d: u32, code: u32, controls: u32) -> Option<Source> {
         (6, _) => Vector,
         (38, _) => Abs,
         (22, _) => Neg,
-        (2, _) => Byte,
+        (0..=5, _) => Selected,
         (0x86, r) if r == d => Low,
         (0x86, r) if r == d + 1 => High,
         (0x86, 0..=105) => Scalar,

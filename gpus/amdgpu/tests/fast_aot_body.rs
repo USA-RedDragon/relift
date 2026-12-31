@@ -1021,6 +1021,7 @@ fn fresh_ballot_product() {
 fn unmeasured_ballot_product() {
     let mut words = program(false);
     ballot_product(&mut words, false, 14);
+    words[8] += 1 << 9;
     let err = Contract::check(graph(&words), controls()).unwrap_err();
     assert!(err.contains("V_CMP_NLT_F32"), "{err}");
     assert!(err.contains("wave64 overlap"), "{err}");
@@ -1050,6 +1051,28 @@ fn single_clip_ballot_product() {
             ..Case::default()
         }
         .check(&name, &module);
+    }
+}
+
+#[test]
+fn joined_sdwa_low_aliases() {
+    for (name, op, rhs, control) in [
+        ("nlt", 14_u32, 128_u32, 0x8686_006a),
+        ("byte3", 197, 12, 0x0386_006a),
+    ] {
+        let mut words = extended(false, Extra::Compare);
+        let k = words.iter().position(|&w| w == 0x8686_eaf2).unwrap();
+        words[k - 1] = 0x7c00_0000 | op << 17 | rhs << 9 | 249;
+        words[k] = control;
+        let c = contract(&words);
+        for waves in [1, 2] {
+            let module = emit(&c, waves, &USERS, false).unwrap();
+            Case {
+                extra: Extra::Compare,
+                ..Case::default()
+            }
+            .check(&format!("alias-{name}-{waves}"), &module);
+        }
     }
 }
 

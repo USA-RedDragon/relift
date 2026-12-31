@@ -107,12 +107,116 @@ fn scalar_pairs_and_subwords() {
 }
 
 #[test]
+fn nlt_zero_snapshots_both_passes() {
+    let words = [cmp(14, 249, 128), 0x8686_006a, 0xbe8a_036a, 0xbe8b_036b];
+    for waves in [1, 2] {
+        let code = options().fast_alu_audit(&words, waves).unwrap();
+        let (mut abi, mut want) = fixture(waves, 29);
+        for (n, w) in abi[48..].as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
+            w[6] = [0xbf80_0000, 0x7fc0_1234][n];
+            let dst = &mut want[16 + n * OUT..][..OUT];
+            let mask = if n == 0 { [0, 0] } else { [w[3], w[4]] };
+            dst[9..11].copy_from_slice(&mask);
+            dst[3..5].copy_from_slice(&mask);
+        }
+        check(&format!("nlt-zero-{waves}"), &code, &abi, &want);
+    }
+}
+
+#[test]
+fn selected_integer_masks() {
+    for (sel, shift) in [0_u32, 8, 16, 24, 0, 16].into_iter().enumerate() {
+        let sel = sel as u32;
+        let (value, mask): (u32, u32) = if sel < 4 {
+            (0xa5, 255)
+        } else {
+            (0x8195, 65535)
+        };
+        for (name, words, slot, out) in [
+            ("vcc", [cmp(197, 249, 5), 0x0086_006a | sel << 24], 6, 9),
+            ("pair", [cmp(197, 249, 8), 0x8600_8805 | sel << 16], 24, 1),
+        ] {
+            for waves in [1, 2] {
+                let code = options().fast_alu_audit(&words, waves).unwrap();
+                let (mut abi, mut want) = fixture(waves, 31);
+                for (n, w) in abi[48..].as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
+                    w[slot] = value + n as u32;
+                    let dst = &mut want[16 + n * OUT..][..OUT];
+                    for (lane, field) in
+                        ACTIVE.into_iter().zip([value, value + 1, value, value + 1])
+                    {
+                        let bits = !(mask << shift) | field << shift;
+                        w[34 + 5 * 66 + lane] = bits;
+                        dst[16 + 5 * 64 + lane] = bits;
+                    }
+                    let result = [[0x8000_0000; 2], [4, 8]][n];
+                    dst[out..out + 2].copy_from_slice(&result);
+                }
+                check(
+                    &format!("selected-{name}-{sel}-{waves}"),
+                    &code,
+                    &abi,
+                    &want,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ordered_sources_and_inline_floats() {
+    let active = [0x8000_0004, 0x8000_0008];
+    for (name, words, masks) in [
+        ("left", [cmp(14, 249, 106), 0x8686_0080], [active, [0; 2]]),
+        ("float", [cmp(14, 249, 242), 0x8686_006a], [[0; 2], active]),
+        ("scalar", [cmp(14, 249, 106), 0x8686_0008], [active, [0; 2]]),
+        ("vector", [cmp(14, 249, 5), 0x0686_006a], [[4, 0], active]),
+    ] {
+        let code = options().fast_alu_audit(&words, 2).unwrap();
+        let (mut abi, mut want) = fixture(2, 37);
+        for (n, w) in abi[48..].as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
+            w[6] = [0xbf80_0000, 0x3f80_0000][n];
+            w[24] = 0;
+            let dst = &mut want[16 + n * OUT..][..OUT];
+            dst[9..11].copy_from_slice(&masks[n]);
+        }
+        check(&format!("nlt-{name}"), &code, &abi, &want);
+    }
+}
+
+#[test]
+fn refuses_without_reread_evidence() {
+    for (lo, field) in [(106, 0), (8, 0x8800)] {
+        for words in [
+            [cmp(12, 249, 128), 0x8686_0000 | field | lo],
+            [cmp(13, 249, 128), 0x8686_0000 | field | lo],
+            [cmp(9, 249, lo), 0x8686_0080 | field],
+            [cmp(14, 249, 128), 0x8686_0000 | field | (lo + 1)],
+            [cmp(197, 249, 5), 0x0386_0000 | field | (lo + 1)],
+            [cmp(197, 249, lo + 1), 0x8605_0005 | field],
+        ] {
+            let err = options().fast_alu_audit(&words, 1).unwrap_err();
+            assert!(
+                err.to_string().contains("wave64 overlap"),
+                "{words:x?}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn refuses_unmeasured_neighbors() {
     for words in [
         vec![cmp(2, 107, 5)],
         vec![cmp(129, 106, 5)],
-        vec![cmp(197, 249, 5), 0x0386_006a],
-        vec![cmp(14, 249, 128), 0x8686_006a],
+        vec![cmp(197, 249, 5), 0x0386_ea6a],
+        vec![cmp(197, 249, 5), 0x0b86_006a],
+        vec![cmp(197, 249, 5), 0x0385_006a],
+        vec![cmp(133, 249, 5), 0x0386_006a],
+        vec![cmp(14, 249, 129), 0x8686_006a],
+        vec![cmp(14, 249, 128), 0x8686_ea6a],
+        vec![cmp(14, 249, 128), 0x8696_006a],
+        vec![cmp(14, 249, 106), 0x8686_8808],
         vec![cmp(6, 249, 5), 0x0686_8809],
         vec![cmp(4, 249, 5), 0x0686_ea6a],
         vec![cmp(4, 249, 5), 0x0696_8808],
