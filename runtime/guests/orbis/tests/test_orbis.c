@@ -1366,6 +1366,15 @@ static uint64_t counter_fn(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+static pthread_mutex_t detached_gate = PTHREAD_MUTEX_INITIALIZER;
+
+static uint64_t detached_counter_fn(rl_ctx *c, uint8_t *mem)
+{
+    pthread_mutex_lock(&detached_gate);
+    pthread_mutex_unlock(&detached_gate);
+    return counter_fn(c, mem);
+}
+
 static uint64_t net_errno_probe_fn(rl_ctx *c, uint8_t *mem)
 {
     const rl_orbis_hle *loc = rl_orbis_hle_find(table_nid("sceNetErrnoLoc"));
@@ -4020,7 +4029,8 @@ static const rl_fn_entry g_fns[] = {
 #ifndef _WIN32
     { KSEM_RESTART_HANDLER, 8, 0, ksem_restart_handler_fn },
 #endif
-    { CODE + 0x340, 8, 0, once_fn }, { CODE + 0x380, 8, 0, counter_fn },
+    { CODE + 0x340, 8, 0, once_fn },
+    { CODE + 0x378, 8, 0, detached_counter_fn }, { CODE + 0x380, 8, 0, counter_fn },
     { CODE + 0x388, 8, 0, ignore_alarm_fn },
     { CODE + 0x390, 8, 0, umask_probe_fn },
     { CODE + 0x3c0, 8, 0, policy_probe_fn },
@@ -22780,6 +22790,16 @@ TEST(orbis_sce_pthread_attributes_report_configured_stack_size)
     CHECK_EQ(H2("scePthreadAttrGetstacksize", attr, out), 0x80020016u);
 }
 
+static void check_detached_thread(uint64_t thread, uint64_t attr, uint64_t snapshot, uint64_t out)
+{
+    CHECK_EQ(H6("scePthreadCreate", thread, attr, CODE + 0x378, 42, 0, 0), 0);
+    uint64_t detached = rl_orbis_ld64(thread);
+    CHECK_EQ(H2("scePthreadAttrGet", detached, snapshot), 0);
+    CHECK_EQ(H2("scePthreadAttrGetdetachstate", snapshot, out), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 1);
+    CHECK_EQ(H2("scePthreadJoin", detached, out), 0x80020016u);
+}
+
 TEST(orbis_sce_pthread_attributes_start_detached_threads)
 {
     g_c = boot(NULL);
@@ -22791,12 +22811,17 @@ TEST(orbis_sce_pthread_attributes_start_detached_threads)
     CHECK_EQ(H2("scePthreadAttrSetdetachstate", attr, 2), 0x80020016u);
     CHECK_EQ(H2("scePthreadAttrGetdetachstate", attr, out), 0);
     CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 1);
-    CHECK_EQ(H6("scePthreadCreate", thread, attr, CODE + 0x380, 42, 0, 0), 0);
-    uint64_t detached = rl_orbis_ld64(thread);
-    CHECK_EQ(H2("scePthreadAttrGet", detached, snapshot), 0);
-    CHECK_EQ(H2("scePthreadAttrGetdetachstate", snapshot, out), 0);
-    CHECK_EQ(rl_ld32(rl_orbis_mem(), out), 1);
-    CHECK_EQ(H2("scePthreadJoin", detached, out), 0x80020016u);
+    CHECK_EQ(pthread_mutex_lock(&detached_gate), 0);
+    check_detached_thread(thread, attr, snapshot, out);
+    struct rl_thread *host = NULL;
+    uint64_t handle = rl_orbis_ld64(thread);
+    for (rl_orbis_thread *t = rl_orbis_threads_lock(); t; t = t->next)
+        if (t->tp == handle)
+            host = t->rt;
+    rl_orbis_threads_unlock();
+    CHECK_EQ(pthread_mutex_unlock(&detached_gate), 0);
+    CHECK(host != NULL);
+    rl_thread_join(host);
     CHECK_EQ(H2("scePthreadAttrSetdetachstate", attr, 0), 0);
     CHECK_EQ(H6("scePthreadCreate", thread, attr, CODE + 0x380, 42, 0, 0), 0);
     CHECK_EQ(H2("scePthreadJoin", rl_orbis_ld64(thread), out), 0);
