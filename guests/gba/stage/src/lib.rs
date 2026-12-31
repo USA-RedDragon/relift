@@ -41,6 +41,7 @@ pub const STAGE: Stage = Stage {
     wasi: Some(&WASI_RUNTIME),
     wasi_command: false,
     root_module: Some(RootModule {
+        banks: None,
         module: ROM_MODULE,
         outside: "is not in the cartridge ROM; code in RAM is lifted from its copy, so no hint is added",
     }),

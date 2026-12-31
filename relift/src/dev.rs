@@ -382,6 +382,7 @@ impl Server {
             self.known[i].insert(f.entry, f.kind);
         }
         let hint = Hint {
+            bank: None,
             module: p.name.clone(),
             offset: target - p.base,
         };

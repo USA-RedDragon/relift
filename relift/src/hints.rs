@@ -1,6 +1,5 @@
-//! The hint list in `relift.toml`: guest code addresses that a dev run
-//! (`relift run`) missed and hot-loaded. `relift build` lifts each as a root,
-//! so the next build has no miss there; `relift coverage` lists them.
+//! Guest code addresses recorded by `relift run` or `relift report`.
+//! `relift build` takes these as additional discovery roots.
 //!
 //! The list is the `[hints]` table, which relift owns and rewrites as a
 //! whole at the end of the file; the rest of the file is kept as written:
@@ -10,52 +9,14 @@
 //! code = ["main+0x170c0"]
 //! ```
 //!
-//! Each entry names a module and the offset from its load address, so a
-//! hint stays valid while the module does.
+//! A banked module also names the bank that held the instruction.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::import::BoxError;
 
-/// One code address a dev run missed.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Hint {
-    /// The module name, as `modules.toml` gives it.
-    pub module: String,
-    /// The offset from the module's load address.
-    pub offset: u64,
-}
-
-impl Hint {
-    /// The entry text, `<module>+0x<offset>`.
-    pub fn text(&self) -> String {
-        format!("{}+{:#x}", self.module, self.offset)
-    }
-
-    /// Parses `<module>+0x<offset>`.
-    ///
-    /// # Errors
-    ///
-    /// Text of another shape.
-    pub fn parse(s: &str) -> Result<Hint, BoxError> {
-        let (module, off) = s
-            .rsplit_once('+')
-            .ok_or_else(|| format!("hint {s:?} is not <module>+0x<offset>"))?;
-        let hex = off
-            .strip_prefix("0x")
-            .ok_or_else(|| format!("hint {s:?}: the offset needs a 0x prefix"))?;
-        let offset =
-            u64::from_str_radix(hex, 16).map_err(|e| format!("hint {s:?}: bad offset: {e}"))?;
-        if module.is_empty() {
-            return Err(format!("hint {s:?} names no module").into());
-        }
-        Ok(Hint {
-            module: module.to_string(),
-            offset,
-        })
-    }
-}
+pub use relift_stage::Hint;
 
 /// The hints of the relift.toml text `text`.
 ///
@@ -82,6 +43,15 @@ pub fn parse(text: &str) -> Result<BTreeSet<Hint>, BoxError> {
 pub fn read(path: &Path) -> Result<BTreeSet<Hint>, BoxError> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     parse(&text).map_err(|e| format!("{}: {e}", path.display()).into())
+}
+
+/// Read roots for a build that does not switch banks.
+pub(crate) fn read_flat(path: &Path) -> Result<BTreeSet<Hint>, BoxError> {
+    let hints = read(path)?;
+    if let Some(h) = hints.iter().find(|h| h.bank.is_some()) {
+        return Err(format!("Hint {} names a bank in a module without banks.", h.text()).into());
+    }
+    Ok(hints)
 }
 
 /// `text` with its `[hints]` table replaced by one holding `hints`.
@@ -142,9 +112,65 @@ mod tests {
 
     fn h(m: &str, o: u64) -> Hint {
         Hint {
+            bank: None,
             module: m.into(),
             offset: o,
         }
+    }
+
+    #[test]
+    fn a_bank_distinguishes_hints_at_the_same_offset() {
+        let hints = parse(
+            r#"[hints]
+code = ["rom+0x123@2", "rom+0x123@0", "rom+0x4123@fixed", "main+0x123"]"#,
+        )
+        .unwrap();
+        assert_eq!(hints.len(), 4);
+        assert_eq!(parse(&with_hints(GAME, &hints)).unwrap(), hints);
+        for bad in [
+            "rom+0x123@",
+            "rom+0x123@-1",
+            "rom+0x123@1@2",
+            "rom+0x123@4294967296",
+        ] {
+            assert!(Hint::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_bank_must_supply_the_requested_byte() {
+        use relift_stage::{Bank, BankLayout, RootModule};
+        let m = RootModule {
+            module: "rom",
+            outside: "outside ROM",
+            banks: Some(BankLayout {
+                file: "cart",
+                base: 0x2000,
+                fixed: 0x4000,
+                size: 0x1000,
+                limit: 4,
+                accepts: |_| true,
+            }),
+        };
+        let layout = m.banks.as_ref().unwrap();
+        let root = |s| m.banked_root(&Hint::parse(s).unwrap(), 0x3000);
+        assert_eq!(root("rom+0x23@2").unwrap(), (0x2023, Bank::Selected(2)));
+        assert_eq!(root("rom+0x2023@fixed").unwrap(), (0x4023, Bank::Fixed));
+        assert_eq!(layout.rom_offset(0x4023, Bank::Fixed, 0x3000), Some(0x2023));
+        assert_eq!(layout.rom_offset(0x4a23, Bank::Fixed, 0x800), Some(0x223));
+        assert_eq!(layout.rom_offset(0x2000, Bank::Selected(0), 0x5000), None);
+        for s in [
+            "rom+0x23@3",
+            "rom+0x23@fixed",
+            "rom+0x2023@2",
+            "other+0x23@2",
+            "rom+0x1000@0",
+            "rom+0xffffffffffffffff@0",
+        ] {
+            assert!(root(s).is_err(), "{s}");
+        }
+        let why = root("rom+0x23").unwrap_err().to_string();
+        assert!(why.contains("@<number>") && why.contains("@fixed"));
     }
 
     #[test]

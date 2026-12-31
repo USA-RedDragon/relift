@@ -90,6 +90,7 @@ fn a_call_through_a_loaded_pointer_is_a_pointer_site() {
 fn hints_are_listed_with_whether_they_are_lifted() {
     let (project, cache) = imported("coverage-hints", false);
     let hints = [0x30, 0x400].map(|offset| Hint {
+        bank: None,
         module: "main".into(),
         offset,
     });

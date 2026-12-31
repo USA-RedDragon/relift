@@ -249,10 +249,9 @@ impl Toolkit for Session<'_> {
         crate::icon::from_rgba(width, height, rgba)
     }
 
-    fn hints(&self) -> Result<Vec<(String, u64)>, BoxError> {
+    fn code_hints(&self) -> Result<Vec<relift_stage::Hint>, BoxError> {
         Ok(crate::hints::read(Path::new(crate::projectfile::FILE))?
             .into_iter()
-            .map(|h| (h.module, h.offset))
             .collect())
     }
 

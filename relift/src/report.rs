@@ -474,7 +474,7 @@ fn switch_site(settings: &Settings, out: &Path, site: &Place) -> Vec<String> {
             site.addr
         )];
     };
-    let hints = crate::hints::read(Path::new("relift.toml")).unwrap_or_default();
+    let hints = crate::hints::read_flat(Path::new("relift.toml")).unwrap_or_default();
     let p = &placed[i];
     let m = crate::build::module_with_hints(p, &hints);
     let linkages: Vec<_> = placed.iter().map(relift_switch::program::linkage).collect();
@@ -743,7 +743,7 @@ pub fn explain(r: &Report, out: Option<&Path>) -> String {
 }
 
 /// Adds the report's target as a root for the next build: a hint in
-/// `relift.toml` (Switch, and GBA for the cartridge ROM), a line of the
+/// `relift.toml` (for modules and cartridge ROM), a line of the
 /// learned file `learned` (Game Boy). Returns what it did, for the user.
 ///
 /// # Errors
@@ -782,9 +782,26 @@ pub fn add_hint(
             )
         });
     let other = r.guest();
+    let banked = game
+        .get("game")
+        .and_then(|g| g.get("guest"))
+        .and_then(toml::Value::as_str)
+        .and_then(crate::guests::by_key)
+        .and_then(|g| {
+            let m = g.root_module?;
+            Some((g.key, m, m.banks.as_ref()?))
+        });
     let rooted = match other.and_then(crate::guests::by_key) {
+        _ if let Some((key, m, layout)) = banked => {
+            bank_root(r, &target, project, m, layout, &game, key)?
+        }
         Some(g) if let Some(root) = g.report_root => root(r, &target, project, learned)?,
-        Some(g) if let Some(m) = g.root_module => module_root(m, &target, project)?,
+        Some(g)
+            if let Some(m) = g.root_module
+                && m.banks.is_none() =>
+        {
+            module_root(m, &target, project)?
+        }
         _ => {
             return Ok(format!(
                 "the {} build reads no root hints yet; lift 0x{:x} by hand",
@@ -831,7 +848,95 @@ pub(crate) fn dump_root(
             target.addr
         )));
     };
-    hint(project, Hint { module, offset }).map(Ok)
+    hint(
+        project,
+        Hint {
+            module,
+            offset,
+            bank: None,
+        },
+    )
+    .map(Ok)
+}
+
+/// Match the stopped bank to an independent byte offset in this project's ROM.
+fn bank_root(
+    r: &Report,
+    target: &Place,
+    project: &Path,
+    m: &relift_stage::RootModule,
+    layout: &relift_stage::BankLayout,
+    game: &toml::Table,
+    key: &str,
+) -> Result<Rooted, BoxError> {
+    let addr = target.addr;
+    let outside = || format!("0x{addr:x} {}", m.outside);
+    let Some(offset) = addr.checked_sub(layout.base) else {
+        return Ok(Err(outside()));
+    };
+    if offset >= layout.size
+        && addr
+            .checked_sub(layout.fixed)
+            .is_none_or(|n| n >= layout.size)
+    {
+        return Ok(Err(outside()));
+    }
+    let Some(place) = r.get("target where") else {
+        return Ok(Err(
+            "This report does not identify the ROM bank; run the game again with a new build."
+                .into(),
+        ));
+    };
+    let location = place
+        .strip_prefix("ROM bank ")
+        .and_then(|s| s.split_once(" offset "));
+    let Some((bank, physical)) = location.and_then(|(b, p)| Some((b.parse().ok()?, hex(p)?)))
+    else {
+        return Ok(Err(outside()));
+    };
+    let invalid =
+        || format!("The report does not match the cartridge at 0x{addr:x}; no hint added.");
+    let Some(g) = game.get("game") else {
+        return Ok(Err(invalid()));
+    };
+    if r.guest().or_else(|| r.get("guest layer")) != Some(key)
+        || r.get("guest layer").is_some_and(|layer| layer != key)
+        || ["target", "target where", "image", "guest", "guest layer"]
+            .iter()
+            .any(|name| r.fields.iter().filter(|(k, _)| k == name).count() > 1)
+    {
+        return Ok(Err(invalid()));
+    }
+    let merged = crate::projectfile::merged(&project.join("relift.toml"))?;
+    let dir = merged
+        .get("game")
+        .and_then(|v| v.get("import_dir"))
+        .and_then(toml::Value::as_str)
+        .map(|d| project.join(d));
+    let Ok(input) = crate::cartridge::Input::read(g, layout.file, dir.as_deref()) else {
+        return Ok(Err(
+            "The project's ROM could not be read; no hint added.".into()
+        ));
+    };
+    if !(layout.accepts)(&input.bytes)
+        || layout.rom_offset(addr, bank, input.bytes.len() as u64) != Some(physical)
+        || !input.pin().is_some_and(|id| {
+            r.get("image")
+                .is_some_and(|image| image.eq_ignore_ascii_case(id))
+        })
+        || crate::cartridge::verify(input.pin(), &input.bytes).is_err()
+    {
+        return Ok(Err(invalid()));
+    }
+    hint(
+        project,
+        Hint {
+            module: m.module.into(),
+            offset,
+            bank: Some(bank),
+        },
+    )
+    .map(Ok)
 }
 
 /// A report's target as a hint, when it is in the guest's root module `m`.
@@ -843,7 +948,15 @@ fn module_root(
     let Some((module, offset)) = target.module.clone().filter(|(name, _)| name == m.module) else {
         return Ok(Err(format!("0x{:x} {}", target.addr, m.outside)));
     };
-    hint(project, Hint { module, offset }).map(Ok)
+    hint(
+        project,
+        Hint {
+            module,
+            offset,
+            bank: None,
+        },
+    )
+    .map(Ok)
 }
 
 /// A Game Boy report's target as a line of the learned file.

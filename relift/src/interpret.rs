@@ -36,7 +36,13 @@ pub fn parse(text: &str) -> Result<BTreeSet<Hint>, BoxError> {
     code.as_array()
         .ok_or("interpret.code is not an array")?
         .iter()
-        .map(|v| Hint::parse(v.as_str().ok_or("interpret.code holds a non-string")?))
+        .map(|v| {
+            let hint = Hint::parse(v.as_str().ok_or("interpret.code holds a non-string")?)?;
+            if hint.bank.is_some() {
+                return Err("interpret.code does not take bank numbers".into());
+            }
+            Ok(hint)
+        })
         .collect()
 }
 
@@ -96,6 +102,7 @@ pub fn update(
             if let Some((name, base, _)) = modules.iter().find(|(_, b, n)| (*b..b + n).contains(&a))
             {
                 set.insert(Hint {
+                    bank: None,
                     module: name.clone(),
                     offset: a - base,
                 });
@@ -125,6 +132,7 @@ mod tests {
     fn the_table_round_trips_and_keeps_the_rest() {
         let t = "[game]\nguest = \"linux\"\n";
         let set: BTreeSet<Hint> = [Hint {
+            bank: None,
             module: "p.static".into(),
             offset: 0x13000,
         }]

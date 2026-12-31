@@ -567,7 +567,7 @@ pub fn run(
         let names: Vec<&str> = placed.iter().map(|p| p.name.as_str()).collect();
         return Err(format!("no module {m:?}; the import has {}", names.join(", ")).into());
     }
-    let hints = crate::hints::read(Path::new("relift.toml"))?;
+    let hints = crate::hints::read_flat(Path::new("relift.toml"))?;
     for h in &hints {
         if !placed.iter().any(|p| p.name == h.module) {
             ui.note(&Line::new().text(format!("hint {} names no module of the import", h.text())));

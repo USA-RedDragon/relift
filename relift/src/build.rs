@@ -2012,7 +2012,7 @@ fn lift_and_emit(
         std::env::consts::ARCH
     ));
     let cdir = out.join("c");
-    let hints = crate::hints::read(Path::new("relift.toml"))?;
+    let hints = crate::hints::read_flat(Path::new("relift.toml"))?;
     let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
     game_settings.extend(stage.settings());
     crate::game_settings::check_dir(Path::new("overrides"), &game_settings)?;

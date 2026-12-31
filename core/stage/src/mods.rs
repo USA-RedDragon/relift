@@ -114,4 +114,6 @@ pub struct RootModule {
     pub module: &'static str,
     /// Why a target outside it adds no hint, after its address.
     pub outside: &'static str,
+    /// How this module maps a banked ROM; absent for flat modules.
+    pub banks: Option<crate::BankLayout>,
 }

@@ -8,6 +8,7 @@
 //! target, the self-description and the compile of the runtime layers), so
 //! a stage sees no setting and no module of the command.
 
+mod hints;
 mod mods;
 mod runtime;
 mod wasi;
@@ -20,6 +21,7 @@ use relift_info::{Icon, Identity, Info, Save, Setting};
 use relift_input::PortSet;
 use relift_progress::Reporter;
 
+pub use hints::{Bank, BankLayout, Hint};
 pub use mods::{HookCpu, HookMods, RomIdentity, RomPatches, RootModule};
 pub use runtime::{Fetch, Libraries, LibraryCtx, RuntimeCtx, RuntimeExtra};
 
@@ -765,12 +767,33 @@ pub trait Toolkit {
     /// The icon of a `width` by `height` RGBA image.
     fn icon_from_rgba(&self, width: u32, height: u32, rgba: &[u8]) -> Option<Icon>;
 
-    /// The hint list of `relift.toml`: module name and offset, in order.
+    /// The hint list of `relift.toml`: module, offset and optional bank, in order.
     ///
     /// # Errors
     ///
     /// The file cannot be read or the list does not parse.
-    fn hints(&self) -> Result<Vec<(String, u64)>, BoxError>;
+    fn code_hints(&self) -> Result<Vec<Hint>, BoxError>;
+
+    /// Flat module names and offsets for stages without banks.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or a bank was supplied for a flat module.
+    fn hints(&self) -> Result<Vec<(String, u64)>, BoxError> {
+        self.code_hints()?
+            .into_iter()
+            .map(|hint| {
+                if hint.bank.is_some() {
+                    return Err(format!(
+                        "Hint {} names a bank in a module without banks.",
+                        hint.text()
+                    )
+                    .into());
+                }
+                Ok((hint.module, hint.offset))
+            })
+            .collect()
+    }
 
     /// The project's bundled hook mods for `cpu`, over the code `modules`.
     ///
