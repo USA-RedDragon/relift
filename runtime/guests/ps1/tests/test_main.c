@@ -589,9 +589,17 @@ TEST(ps1_main_samples_dualshock_before_audio_and_toggles_only_on_press)
 
 TEST(ps1_main_paces_pal_at_50_hz)
 {
+#ifdef RL_PS1_TEST_WRAP_CLOCK
+    CHECK_EQ(run_fixture_with_options(false, false, NULL, true, 0, 4, 0), 0);
+    const uint64_t period = 6810ull * 314u * PACING_TEST_SECOND;
+    for (unsigned i = 0; i < 3; i++)
+        CHECK_EQ(f.time[i] - 1, (i + 1) * period / (2u * 53203425u));
+    CHECK_EQ(f.elapsed_ns, 4 * period / (2u * 53203425u));
+#else
     CHECK_EQ(run_fixture_with_options(false, false, NULL, true, 0, 0, 0), 0);
-    CHECK_EQ(f.presents, 4u);
     CHECK(f.time[2] - f.time[0] >= 36000000u);
+#endif
+    CHECK_EQ(f.presents, 4u);
 }
 
 TEST(ps1_progressive_ntsc_pal_switches_preserve_fractional_phase)
