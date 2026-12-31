@@ -154,6 +154,59 @@ fn unrelated_returns_do_not_exchange_window_banks() {
 }
 
 #[test]
+fn a_caller_selects_one_word_for_a_copied_callback() {
+    for selector in [0, 1] {
+        let mut rom = cart(2);
+        fixed(
+            &mut rom,
+            0xe000,
+            &[
+                0xad, 0x20, 0x20, 0xf0, 5, 0xa9, selector, 0x20, 0x40, 0xe0, 0xad, 0x20, 0x20,
+                0x4c, 0x40, 0xe0,
+            ],
+        );
+        fixed(
+            &mut rom,
+            0xe040,
+            &[
+                0x8e, 0x14, 2, 0x8c, 0x15, 2, 0x48, 0xa2, 0xd1, 0xa0, 0x40, 0x20, 0, 0xe2, 0x8e,
+                0x11, 2, 0x8c, 0x10, 2, 0x68, 0x6c, 0x10, 2,
+            ],
+        );
+        fixed(
+            &mut rom,
+            0xe200,
+            &[
+                0x0a, 0x85, 0x64, 0x90, 1, 0xe8, 0x98, 0x18, 0x65, 0x64, 0x85, 0x64, 0x8a, 0x69, 0,
+                0x85, 0x65, 0xa0, 1, 0xb1, 0x64, 0xaa, 0xb2, 0x64, 0xa8, 0x85, 0x64, 0x86, 0x65,
+                0x60,
+            ],
+        );
+        fixed(
+            &mut rom,
+            0xd140,
+            &[0x80, 0xe4, 0x50, 0xe6, 0x80, 0xe7, 0, 0],
+        );
+        for addr in [0xe480, 0xe650, 0xe780] {
+            let [lo, hi] = u16::to_le_bytes(addr);
+            fixed(&mut rom, addr, &[0x4c, lo, hi]);
+        }
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe480), selector == 0);
+        assert_eq!(has(&r, FIXED_SOURCE, 0xe650), selector == 1);
+        assert!(
+            r.unresolved
+                .get(&Loc {
+                    src: FIXED_SOURCE,
+                    addr: 0xe055
+                })
+                .is_some_and(|misses| misses.contains(&Miss::Computed))
+        );
+        assert!(!has(&r, FIXED_SOURCE, 0xe780));
+    }
+}
+
+#[test]
 fn a_word_fetch_helper_dispatches_through_ram_or_a_copied_callback() {
     for copied in [false, true] {
         let mut rom = cart(2);

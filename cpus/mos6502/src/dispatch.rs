@@ -115,7 +115,27 @@ impl Table {
         pc: u16,
         at: impl Fn(u16) -> Option<&'a [u8]>,
         read: impl Fn(u16) -> Option<u8>,
+        ram: impl Fn(u16) -> bool,
     ) -> Option<Self> {
+        let (pc, selector) = match *at(pc)? {
+            [0xa9, value] => {
+                let [0x20 | 0x4c, lo, hi] = *at(pc.checked_add(2)?)? else {
+                    return None;
+                };
+                let mut entry = u16::from_le_bytes([lo, hi]);
+                for _ in 0..3 {
+                    match *at(entry)? {
+                        [0x48] => entry = entry.checked_add(1)?,
+                        [0x8c | 0x8e, l, h] if ram(u16::from_le_bytes([l, h])) => {
+                            entry = entry.checked_add(3)?
+                        }
+                        _ => break,
+                    }
+                }
+                (entry, Some(value))
+            }
+            _ => (pc, None),
+        };
         let [0xa2, high] = *at(pc)? else { return None };
         let [0xa0, low] = *at(pc.wrapping_add(2))? else {
             return None;
@@ -181,6 +201,14 @@ impl Table {
             slot
         };
         let low = u16::from_le_bytes([low, high]);
+        if let Some(index) = selector {
+            return Some(Self {
+                slot,
+                low: low.checked_add(u16::from(index) * 2)?,
+                mask: 0,
+                last: 0,
+            });
+        }
         let mask = match at(pc.wrapping_sub(2)) {
             Some([0x29, m]) => *m,
             _ => u8::MAX,

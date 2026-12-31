@@ -86,12 +86,17 @@ pub fn roots(
         }
         let indexed = Table::indexed(start.addr as u16, at, |p| p < 0x2000);
         let Some(table) = indexed.map(|(table, _)| table).or_else(|| {
-            Table::helper(start.addr as u16, at, |p| {
-                img.byte(
-                    p,
-                    (start.source != FIXED_SOURCE).then_some(start.source as u8),
-                )
-            })
+            Table::helper(
+                start.addr as u16,
+                at,
+                |p| {
+                    img.byte(
+                        p,
+                        (start.source != FIXED_SOURCE).then_some(start.source as u8),
+                    )
+                },
+                |p| p < 0x2000,
+            )
         }) else {
             continue;
         };
