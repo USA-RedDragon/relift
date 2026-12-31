@@ -1,5 +1,6 @@
 //! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
 mod cap;
+pub use super::fast_store::STORE_CAPACITY;
 
 use super::fast_entry::{self, Hooks, Wave};
 pub use super::fast_entry::{COMPACT_SLOTS, EntryLayout};
@@ -57,6 +58,11 @@ pub struct Conditional<'a> {
     pub link_extension: Option<[u32; 4]>,
     pub scratch_words: u32,
     pub publication_words: u32,
+    /// If present, binding 2 ends with a count and this many eleven-word
+    /// slots. Only the counted prefix is defined: valid=1, four descriptor
+    /// words, index, three raw dwords, wave and lane. Physical slot order
+    /// does not establish guest write order. Scratch must be freshly zeroed.
+    pub store_capacity: Option<u32>,
     /// None selects v1/v3. Some(capacity) selects v2/v4 with that exact trailer.
     pub ranges: Option<u32>,
     /// Bit per checked view class. Zero leaves the old entry unchanged.
@@ -347,9 +353,19 @@ pub fn emit_with_images<'a>(
     let images = super::fast_images::key(&code)?;
     let image_capacity = if images == 0 { 0 } else { capacity };
     let scratch_words = fast_slots::scratch_words(params);
+    let store_capacity = contract.graph().store_capacity;
+    let log = store_capacity.map(|capacity| super::fast_store::Log {
+        start: scratch_words,
+        capacity,
+    });
+    if log.is_some() && !matches!(waves, 1 | 2) {
+        return Err("FAST store waves".into());
+    }
+    let scratch_words = log.map_or(scratch_words, |log| log.scratch(waves));
     let single_phase = contract.controls().single_phase();
     let hooks = Hooks {
         single_phase,
+        log,
         scratch_words,
         scalar_reads: Some(scalar_reads),
         guarded: key.guarded,
@@ -387,7 +403,9 @@ pub fn emit_with_images<'a>(
         link_key: links.as_ref().map(Links::key),
         link_extension: links.as_ref().and_then(Links::extension),
         scratch_words,
-        publication_words: links.as_ref().map_or(901, Links::words),
+        publication_words: links.as_ref().map_or(901, Links::words)
+            + log.map_or(0, super::fast_store::Log::words),
+        store_capacity,
         ranges,
         images,
         image_capacity,
@@ -489,6 +507,9 @@ fn issue(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
         (_, "ENC_DS") => fast_lds::emit(t, wave, k, i),
         (_, "ENC_SMEM") => fast_scalar::emit(t, wave.fault, i),
         (_, "ENC_FLAT_GLBL") => super::fast_global::emit(t, wave, i),
+        ("BUFFER_STORE_DWORDX3", "ENC_MUBUF") if wave.log.is_some() => {
+            super::fast_store::emit(t, wave, i)
+        }
         (_, "ENC_MUBUF") => fast_buffer::emit(t, wave, k, i),
         (_, "ENC_MTBUF") => typed(t, wave, i),
         _ => {

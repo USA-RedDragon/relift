@@ -62,7 +62,7 @@ pub(super) fn reject(t: &mut Tx, faults: u32, bad: u32, reason: u32) {
     t.st(faults, next);
 }
 
-fn each(t: &mut Tx, count: u32, body: impl FnOnce(&mut Tx, u32)) {
+pub(super) fn each(t: &mut Tx, count: u32, body: impl FnOnce(&mut Tx, u32)) {
     let cursor = t.var(0);
     let header = t.m.id();
     let run = t.m.id();
@@ -237,21 +237,29 @@ pub(super) fn transaction(t: &mut Tx, wave: Wave, links: Option<&Links>) -> Res<
     let faults = t.var(0);
     let scratch = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[wave.scratch, 0]);
     let words = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[output, 0]);
-    let required = links.map_or(DRAW + 5, Links::words);
+    let base = links.map_or(DRAW + 5, Links::words);
+    let required = base + wave.log.map_or(0, super::fast_store::Log::words);
     let short = t.testk(op::U_LESS_THAN, words, required);
     reject(t, faults, short, SHORT);
     let minimum = links.map_or(plane(*V1.params.end() + 1), Links::scratch_words);
+    let minimum = wave.log.map_or(minimum, |log| log.scratch(wave.waves));
     let missing = t.testk(op::U_LESS_THAN, scratch, minimum);
     reject(t, faults, missing, SHORT);
     let ready = t.not_b(missing);
     t.guarded(ready, |t| {
         let counts = workers(t, wave, faults);
         check_slots(t, wave, faults, counts, links);
+        if let Some(log) = wave.log {
+            log.validate(t, wave, faults);
+        }
         let reason = t.ld(faults);
         let valid = t.testk(op::I_EQUAL, reason, 0);
         t.guarded(valid, |t| {
             if let Some(layout) = links {
                 layout.header(t, output);
+            }
+            if let Some(log) = wave.log {
+                log.publish(t, wave, output, base);
             }
             publish(t, wave, output, counts, links);
         });

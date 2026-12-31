@@ -355,6 +355,7 @@ struct Case {
     peer_denied: bool,
     turns: Option<u32>,
     split_root: bool,
+    stores: Option<unit::stores::Issues>,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -483,6 +484,9 @@ impl Case {
             .zip(Y)
             .flat_map(|(x, y)| [x.to_bits(), y.to_bits()])
             .collect();
+        if self.stores.is_some() {
+            data.extend(unit::stores::DESCRIPTOR);
+        }
         if let Some(turns) = self.turns {
             data.extend([0x1030, 0, 8, 0x3001_4fac, turns, 0.5_f32.to_bits()]);
         }
@@ -618,6 +622,10 @@ impl Case {
                         0 => u32::from(self.late && worker == 1) * 4,
                         1 if self.modes => lane as u32,
                         1 => 8 * lane as u32,
+                        5 if self.stores.is_some() => u32::from(
+                            self.stores
+                                .is_some_and(|s| s.active[worker] & (1_u64 << lane) == 0),
+                        ),
                         5 if worker == 0 && lane == 0 => payload,
                         7 if lane < 2 => packed[lane],
                         8 if self.mul_nan && worker == 1 && lane == 2 => 0x7f800001,
@@ -633,6 +641,11 @@ impl Case {
             }
         }
         let scratch = if self.wide { 16 + 35 * 640 } else { SCRATCH };
+        let scratch = if self.stores.is_some() {
+            scratch + 9 * 64 * waves as usize
+        } else {
+            scratch
+        };
         assert_eq!(module.scratch_words as usize, scratch);
         let mut want = vec![0; scratch];
         let capacity = module.publication_words as usize;
@@ -725,6 +738,9 @@ impl Case {
             want[3] = 0;
             reason = 2 | 4;
         }
+        if let Some(stores) = self.stores {
+            reason |= stores.expected(waves, &mut want, &mut publication);
+        }
         if self.bad_index {
             reason = 128;
         }
@@ -771,6 +787,7 @@ impl Case {
             .filter(|s| (BASE[1]..BASE[2]).contains(&s.addr))
             .count();
         let expected_reads = match self.extra {
+            _ if self.stores.is_some() => 9 + 4 * waves as usize,
             _ if self.split_root => 0,
             _ if self.turns.is_some() => 14 + self.turns.filter(|&n| n <= 64).unwrap_or(0) as usize,
             Extra::DenyTable => 0,

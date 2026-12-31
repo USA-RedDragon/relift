@@ -191,7 +191,8 @@ impl Links {
             let actual = load(t, wave, base, plane(id));
             let expected = t.selk(vertex, en, 0);
             let bad = t.test(op::I_NOT_EQUAL, actual, expected);
-            reject(t, faults, bad, 1 << (id + 6).min(31));
+            let last_plane_bit = if wave.log.is_some() { 30 } else { 31 };
+            reject(t, faults, bad, 1 << (id + 6).min(last_plane_bit));
         }
     }
 

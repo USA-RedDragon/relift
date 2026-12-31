@@ -4,7 +4,7 @@ use super::fast_narrow::{self, ProofSet};
 use crate::cfg::{Flow, Layout, WaveSize};
 use crate::lower::Register::{Scalar, Vector};
 use crate::lower::fast_graph::OrdinaryGraph;
-use crate::lower::tx::fast_global;
+use crate::lower::tx::{fast_global, fast_store::Site};
 use crate::lower::{
     Options, Register, RegisterAccess, Stage, tx::access::conditional,
     valu::wave_math::table_requirement,
@@ -48,7 +48,10 @@ fn checked_access(
         probe.resize(probe.len() + (node.word - end), nop);
         index.push(probe.len());
         let i = node.inst;
-        if matches!(i.name(), "EXP" | "S_SENDMSG") || i.encoding().name == "ENC_FLAT_GLBL" {
+        if matches!(i.name(), "EXP" | "S_SENDMSG")
+            || i.encoding().name == "ENC_FLAT_GLBL"
+            || graph.store_capacity.is_some() && Site::parse(&i).is_ok()
+        {
             probe.resize(probe.len() + i.words(), nop);
         } else {
             probe.push(i);
@@ -82,7 +85,15 @@ fn checked_access(
                 return Err("FAST wave-dependent access".into());
             }
             let mut row = one[k].take().ok_or("FAST unknown register access")?;
-            supplement(&node.inst, &mut row)?;
+            if graph.store_capacity.is_some()
+                && let Ok(site) = Site::parse(&node.inst)
+            {
+                for r in site.reads() {
+                    row.record(r, false);
+                }
+            } else {
+                supplement(&node.inst, &mut row)?;
+            }
             Ok(row)
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -305,6 +316,12 @@ pub enum Obligation {
     LinkedOutputs,
     CapacityAndDisjointBindings,
     FaultFreeCommit,
+    /// Authorize every actual descriptor, index and byte; prove disjoint
+    /// physical backing from all draw reads, targets and other live uses.
+    StoreReadDisjointness,
+    /// Prove whole-draw multiplicity and ordering across waves and groups.
+    /// Commit once with raster results after all faults, or discard both.
+    StoreOrderAndCommit,
 }
 
 /// Entry is a conservative set of required words. Every vector row
@@ -343,6 +360,31 @@ impl<'a> Contract<'a> {
     pub const DX10_CLAMP: bool = true;
 
     pub fn check(graph: OrdinaryGraph<'a>, controls: Controls) -> Result<Self, String> {
+        Self::check_inner(graph, controls, None)
+    }
+
+    /// Opt in to a private record stream, never guest memory. Requires one
+    /// acyclic indexed store site and the unit domain. No host permission.
+    pub fn check_store_log(
+        graph: OrdinaryGraph<'a>,
+        controls: Controls,
+        capacity: u32,
+    ) -> Result<Self, String> {
+        if !controls.single_phase() || graph.cyclic() {
+            return Err("FAST store domain".into());
+        }
+        if !(1..=128).contains(&capacity) {
+            return Err("FAST store capacity".into());
+        }
+        Self::check_inner(graph, controls, Some(capacity))
+    }
+
+    fn check_inner(
+        mut graph: OrdinaryGraph<'a>,
+        controls: Controls,
+        capacity: Option<u32>,
+    ) -> Result<Self, String> {
+        graph.store_capacity = capacity;
         const fn required(draw: Obligation) -> [Obligation; 18] {
             use Obligation::*;
             [
@@ -368,6 +410,16 @@ impl<'a> Contract<'a> {
         }
         const POINT: [Obligation; 18] = required(Obligation::DirectPointDraw);
         const UNIT: [Obligation; 18] = required(Obligation::UnitGroupDraw);
+        const STORES: [Obligation; 20] = {
+            let mut list = [Obligation::StoreReadDisjointness; 20];
+            let mut k = 0;
+            while k < UNIT.len() {
+                list[k] = UNIT[k];
+                k += 1;
+            }
+            list[19] = Obligation::StoreOrderAndCommit;
+            list
+        };
         let barrier = if controls.single_phase() {
             unit_phase(&graph)?;
             None
@@ -378,6 +430,9 @@ impl<'a> Contract<'a> {
             super::fast_lane::check(&node.inst)?;
         }
         let (rows, narrow) = checked_access(&graph, controls.users())?;
+        if capacity.is_some() {
+            Site::prove(graph.graph(), &rows)?;
+        }
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;
         let runtime_nan_stop_required = graph.graph().nodes.iter().any(|node| {
@@ -403,7 +458,9 @@ impl<'a> Contract<'a> {
                 entry,
                 request,
                 exports,
-                required: if controls.single_phase() {
+                required: if capacity.is_some() {
+                    &STORES
+                } else if controls.single_phase() {
                     &UNIT
                 } else {
                     &POINT
@@ -520,7 +577,11 @@ fn unit_phase(graph: &OrdinaryGraph<'_>) -> Result<(), &'static str> {
         {
             return Err("FAST unit LDS");
         }
-        effect(i)?;
+        if graph.store_capacity.is_some() && i.name().contains("STORE") {
+            Site::parse(i)?;
+        } else {
+            effect(i)?;
+        }
         if node.flow == Flow::End && i.raw[0] != 0xbf810000 {
             return Err("FAST END controls");
         }

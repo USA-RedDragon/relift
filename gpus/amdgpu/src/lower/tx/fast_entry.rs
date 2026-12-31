@@ -31,6 +31,7 @@ type Inspect = fn(&mut Tx, Wave, &Plan) -> Res<()>;
 #[derive(Default)]
 pub(super) struct Hooks {
     pub(super) single_phase: bool,
+    pub(super) log: Option<super::fast_store::Log>,
     pub(super) guards: Vec<Guard>,
     pub(super) init: Option<Step>,
     pub(super) publish: Option<Step>,
@@ -116,6 +117,7 @@ pub(super) struct Wave {
     pub(super) waves: u32,
     pub(super) fault: u32,
     pub(super) scratch: u32,
+    pub(super) log: Option<super::fast_store::Log>,
 }
 
 fn stop(why: &str) -> LowerError {
@@ -271,6 +273,7 @@ impl Plan {
             waves: self.waves,
             fault: t.var(0),
             scratch: storage(t, 3),
+            log: self.hooks.log,
         };
         let stride = self.entry.stride;
         let version = self.entry.version;

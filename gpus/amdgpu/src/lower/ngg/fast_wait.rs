@@ -175,7 +175,8 @@ fn inspect(graph: &OrdinaryGraph<'_>) -> Result<(), Failure> {
             let mut state = incoming[index]
                 .take()
                 .ok_or("FAST missing wait predecessor")?;
-            let effect = match Effect::decode(node.inst, &mut cache) {
+            let effect = match Effect::decode(node.inst, &mut cache, graph.store_capacity.is_some())
+            {
                 Ok(effect) => effect,
                 Err(reason) => {
                     memory?;
@@ -223,11 +224,20 @@ struct Effect {
 const UNKNOWN: &str = "unknownEffect";
 
 impl Effect {
-    fn decode(mut i: Inst, cache: &mut Cache) -> Result<Self, Failure> {
+    fn decode(mut i: Inst, cache: &mut Cache, log: bool) -> Result<Self, Failure> {
         let mut e = Self::default();
         normalize_pixel_wait(&mut i).map_err(|_| "waitEncoding")?;
         if i.name() == "S_WAITCNT" {
             e.issue = Issue::Wait(i);
+            return Ok(e);
+        }
+        if log && let Ok(site) = crate::lower::tx::fast_store::Site::parse(&i) {
+            use crate::lower::Register;
+            e.read.extend(site.reads().filter_map(|r| match r {
+                Register::Scalar(n) => Some(S(n)),
+                Register::Vector(n) => Some(V(n)),
+                Register::Scc => None,
+            }));
             return Ok(e);
         }
         let global = i.encoding().name == "ENC_FLAT_GLBL";

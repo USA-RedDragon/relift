@@ -32,6 +32,7 @@ pub struct OrdinaryGraph<'a> {
     normalized: Vec<u32>,
     graph: Graph,
     map: Vec<usize>,
+    pub(in crate::lower) store_capacity: Option<u32>,
     pub(in crate::lower) guards: Vec<Guard>,
 }
 
@@ -74,6 +75,7 @@ impl<'a> OrdinaryGraph<'a> {
         let guards = loops::check(&graph)?;
         Ok(Self {
             guards,
+            store_capacity: None,
             original,
             normalized,
             graph,

@@ -314,6 +314,10 @@ fn inspect(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, Failure
         let i = &node.inst;
         widths.push(if arithmetic(i) {
             cache.admit(i)?.bytes
+        } else if graph.store_capacity.is_some()
+            && crate::lower::tx::fast_store::Site::parse(i).is_ok()
+        {
+            15
         } else {
             special(i)?
         });

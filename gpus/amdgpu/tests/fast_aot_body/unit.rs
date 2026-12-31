@@ -5,6 +5,8 @@ use relift_gpu_amdgpu::lower::fast_aot::Obligation;
 mod mubuf;
 #[path = "offset.rs"]
 mod offset;
+#[path = "stores.rs"]
+pub(crate) mod stores;
 
 fn tables(lds: u32, subgroup: u32) -> Result<Controls, &'static str> {
     let sh = [

@@ -2206,6 +2206,7 @@ mod fast_ranges;
 mod fast_sample;
 mod fast_scalar;
 mod fast_slots;
+pub(super) mod fast_store;
 mod layered;
 pub(super) mod projected;
 mod projected_proof;
