@@ -163,6 +163,14 @@ pub struct DiscardSnapshotGuard {
     pub bypasses: std::collections::BTreeMap<usize, (bool, u128)>,
 }
 
+pub(in crate::lower) fn vcc_data_load(i: &Inst, dst: u32) -> bool {
+    i.isa == crate::Isa::Ps5
+        && dst == super::VCC_LO
+        && matches!(i.name(), "S_LOAD_DWORD" | "S_BUFFER_LOAD_DWORDX2")
+        && (i.raw[0] & 63) <= if i.name() == "S_LOAD_DWORD" { 52 } else { 51 }
+        && i.raw[1] >> 25 == 125
+}
+
 pub(in crate::lower) fn vcc_word_load(
     i: &Inst,
     dst: u32,
@@ -1230,7 +1238,11 @@ impl<'a> Plan<'a> {
                         wait.name() == "S_WAITCNT" && wait.raw[0] & 0x3f00 == 0
                     });
                 let vcc_word = vcc_word_load(i, d, self.guard.as_ref());
-                if d + n > super::VCC_LO && !(vcc_root || vcc_word)
+                let data = options.wave64
+                    && vcc_data_load(i, d)
+                    && (i.name() != "S_LOAD_DWORD" || !branched)
+                    && super::projected_proof::loaded_vcc_data(self.body, &self.layout, k, n);
+                if d + n > super::VCC_LO && !(vcc_root || vcc_word || data)
                     || clobbers_live(coverage, d, pair, n)
                     || snapshot_words + count > limit
                 {

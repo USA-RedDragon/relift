@@ -3052,6 +3052,89 @@ const DISCARD_SAVED_ARM: &[u32] = &[
 ];
 
 #[test]
+fn discard_snapshot_vcc_bits() {
+    for (mode, tail, count) in [
+        (
+            0xc0000,
+            &[0xf4001a80, 0xfa000068, 0xbf8cc07f, 0x7e14466a][..],
+            26,
+        ),
+        (
+            0x2c0000,
+            &[
+                0xf4241a8e, 0xfa000000, 0xbf8cc07f, 0x7e1402f2, 0x7e1602f2, 0xd541000a, 0x042a146b,
+                0xd541000a, 0x042e146a,
+            ][..],
+            27,
+        ),
+    ] {
+        let mut words = discard_compare_words().to_vec();
+        words.splice(21..21, tail.iter().copied().chain([0x7d841420, 0x02101080]));
+        words.splice(6..6, [0xf4080700, 0xfa000050, 0xf4000800, 0xfa000060]);
+        let rows =
+            catalog_inputs(&words, 9, [0, 0, 2, mode, 0, 0]).expect("compare loaded VCC bits");
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        let plan = &rows.pixel_snapshots[key];
+        assert_eq!(plan.word_count(), count);
+        assert_eq!(plan.samples, [[0, u32::MAX], [8, 16]]);
+        assert!(spv[5..].contains(&0x0001_00fc));
+    }
+}
+
+#[test]
+fn discard_snapshot_loaded_vcc_data() {
+    let build = |load: u32, consume: &[u32]| {
+        let mut w = DISCARD_SNAPSHOT.to_vec();
+        let mut body = vec![load, 0xfa000000, 0xbf8cc07f];
+        body.extend_from_slice(consume);
+        body.push(0x7c081002);
+        w.splice(8..8, body);
+        w
+    };
+    let run = |w: &[u32]| catalog_inputs(w, 9, [0, 0, 8, 0x2c0000, 0, 0]);
+    let low = build(0xf4001a80, &[0x7e10466a]);
+    let pair = build(
+        0xf4241a82,
+        &[0xd5410008, 0x0422106b, 0xd5410008, 0x0422106a],
+    );
+    for (words, size) in [(&low, 9), (&pair, 10)] {
+        let rows = run(words).expect("waited VCC data");
+        let (key, _) = rows.entries.first_key_value().unwrap();
+        assert_eq!(rows.pixel_snapshots[key].word_count(), size);
+        let mut bad = words.clone();
+        bad[10] = 0xbf8cc17f;
+        assert!(run(&bad).is_err());
+    }
+    let mut repeated = pair.clone();
+    repeated.splice(13..13, [0xd5410008, 0x0422106b]);
+    assert!(run(&repeated).is_err());
+    for insert in [0x7e10026a, 0x7e10026b, 0x02101080, 0xbeea0480] {
+        let mut bad = pair.clone();
+        bad.insert(13, insert);
+        let why = run(&bad).err().expect("extra VCC reader or writer");
+        assert!(why.contains("snapshot scalar destination"), "{why}");
+    }
+    let mut no_wait = pair.clone();
+    no_wait.remove(10);
+    assert!(run(&no_wait).is_err());
+    let mut no_kill = pair.clone();
+    no_kill.remove(15);
+    let why = run(&no_kill).err().expect("no disjoint compare");
+    assert!(why.contains("snapshot scalar destination"), "{why}");
+    for bad in [
+        build(0xf4001a80, &[0x7e10466b]),
+        build(0xf4241a82, &[0x02101080]),
+        build(0xf4241a82, &[0x7c0c106a]),
+        build(
+            0xf4241a82,
+            &[0xd5410008, 0x0422106b, 0xf4000135, 0xfa000000, 0xbf8cc07f],
+        ),
+    ] {
+        assert!(run(&bad).is_err());
+    }
+}
+
+#[test]
 fn discard_coverage_arm_reads_checked_pointer_after_saved_exit() {
     let lower = |w: &[u32]| catalog_inputs(w, 9, [0, 0, 4, 0xc0000, 0, 0]);
     let rows = lower(DISCARD_SAVED_ARM).expect("conditional saved mask");

@@ -749,6 +749,9 @@ fn prove_impl(
                     } else {
                         state.uniform &= !(3 << VCC_LO);
                     }
+                } else if wide && super::tx::discard::vcc_data_load(i, d) {
+                    state.masks &= !(3 << VCC_LO);
+                    state.uniform = (state.uniform & !(3 << VCC_LO)) | (((1 << n) - 1) << d);
                 } else {
                     (d + n <= VCC_LO).then_some(())?;
                     for r in d..d + n {

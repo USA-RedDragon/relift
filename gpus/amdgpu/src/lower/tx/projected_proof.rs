@@ -81,6 +81,75 @@ fn read(s: &State, u: Use) -> u8 {
     }
 }
 
+/// The pair may be data, never a mask or an address, until a disjoint
+/// compare replaces both words. No branch can skip a wait or the overwrite.
+pub(super) fn loaded_vcc_data(p: &[Inst], layout: &Layout<'_>, load: usize, words: u32) -> bool {
+    let mut ready = false;
+    let mut remaining = words as usize;
+    for (site, i) in p.iter().enumerate().skip(load + 1) {
+        if is_branch(i.name()) {
+            return false;
+        }
+        match i.name() {
+            "S_WAITCNT" => {
+                ready |= i.raw[0] & 0x3f00 == 0;
+                continue;
+            }
+            "S_NOP" | "S_INST_PREFETCH" => continue,
+            _ => (),
+        }
+        if i.encoding().name == "ENC_SMEM" {
+            let width = if i.name().starts_with("S_BUFFER_") {
+                4
+            } else {
+                2
+            };
+            if (i.raw[0] & 63) * 2 + width > super::VCC_LO
+                || matches!(i.raw[1] >> 25, 106 | 107)
+                || !super::Tx::pixel_snapshot_span(i).is_ok_and(|(d, n)| d + n <= super::VCC_LO)
+            {
+                return false;
+            }
+            continue;
+        }
+        let kill = mask_destination(i) == Some(VCC);
+        let inputs = uses(i);
+        if inputs.iter().any(|u| u.reg == 251) {
+            return false;
+        }
+        if !kill && independent_of_loads(i, 3 << VCC) {
+            continue;
+        }
+        if !(kill || ready && matches!((words, i.name()), (1, "V_RNDNE_F32") | (2, "V_MAD_F32"))) {
+            return false;
+        }
+        for u in inputs {
+            if u.reg < VCC + 2 && u.reg + u.words > VCC {
+                if kill
+                    || u.mask_arg
+                    || u.words != 1
+                    || remaining == 0
+                    || u.reg != VCC + remaining - 1
+                {
+                    return false;
+                }
+                remaining -= 1;
+            }
+        }
+        if kill {
+            return remaining == 0
+                && i.name().starts_with("V_CMP_")
+                && p.iter().enumerate().all(|(j, op)| {
+                    !is_branch(op.name())
+                        || layout.target(j).is_some_and(|target| {
+                            target > j && !(load + 1..=site).contains(&target)
+                        })
+                });
+        }
+    }
+    false
+}
+
 pub(super) fn independent_of_loads(i: &Inst, pending: u128) -> bool {
     let overlaps = |reg: usize, words: usize| {
         (reg..(reg + words).min(VCC + 2)).any(|r| pending & (1 << r) != 0)
@@ -567,4 +636,36 @@ pub(super) fn proves(program: &[Inst], options: &Options) -> bool {
         }
     }
     true
+}
+#[test]
+fn vcc_scalar_window_requires_straight_line() {
+    use crate::{Decode, Isa};
+
+    let check = |words: &[u32]| {
+        let p = Isa::Ps5.decode_all(words).unwrap();
+        let layout = Layout::new(&p).unwrap();
+        loaded_vcc_data(&p, &layout, 1, 2)
+    };
+    let words = [
+        0xbf800000, 0xf4241a82, 0xfa000000, 0xbf8cc07f, 0xd5410008, 0x0422106b, 0xd5410008,
+        0x0422106a, 0x7c081002, 0xbf810000,
+    ];
+    assert!(check(&words));
+    for branch in [
+        0xbf820001, 0xbf840001, 0xbf850001, 0xbf860001, 0xbf870001, 0xbf880001, 0xbf890001,
+    ] {
+        for at in [3, 8] {
+            let mut bad = words.to_vec();
+            bad.insert(at, branch);
+            assert!(!check(&bad));
+        }
+    }
+    for edge in [0xbf840002, 0xbf840003, 0xbf840005, 0xbf840007] {
+        let mut bad = words;
+        bad[0] = edge;
+        assert!(!check(&bad));
+    }
+    let mut back = words;
+    back[9] = 0xbf82fffa;
+    assert!(!check(&back));
 }
