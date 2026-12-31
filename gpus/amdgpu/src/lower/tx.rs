@@ -1471,6 +1471,15 @@ impl Tx {
             "ENC_MTBUF" if self.ngg_arithmetic && crate::cfg::ngg::typed_end(i).is_some() => {
                 self.mubuf_format(i, u32::from(i.op().opcode) + 1)
             }
+            "ENC_MTBUF"
+                if i.isa == crate::Isa::Ps5
+                    && self.stage == Stage::Compute
+                    && self.wave64
+                    && self.waves.is_some()
+                    && !self.live_view =>
+            {
+                self.wave_mtbuf(i)
+            }
             "ENC_MUBUF" | "ENC_FLAT_GLBL" => self.vmem(i),
             "ENC_SMEM" if self.wide_snapshot.is_some() => {
                 let (offset, width) = match i.name() {

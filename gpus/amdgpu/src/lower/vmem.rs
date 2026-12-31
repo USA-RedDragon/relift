@@ -4,6 +4,7 @@
 //! Addresses are byte addresses of the known-answer memory window.
 
 use super::fault;
+use super::format::BufferElement;
 use super::tx::{EXEC_LO, NULL, Res, Tx, unsupported};
 use crate::Inst;
 use relift_gpu_nv::spirv::op;
@@ -440,7 +441,7 @@ impl Tx {
     }
 
     /// A MUBUF instruction's buffer resource and address fields.
-    fn buffer(&mut self, i: &Inst) -> Res<Buf> {
+    pub(super) fn buffer(&mut self, i: &Inst) -> Res<Buf> {
         for f in ["LDS", "TFE"] {
             if f == "LDS" && i.encoding().name == "ENC_MTBUF" {
                 continue;
@@ -822,6 +823,103 @@ impl Tx {
         })
     }
 
+    /// RDNA 2 Table 31: a bound resource supplies the address and bounds,
+    /// not the instruction's channel layout or selection.
+    pub(super) fn wave_mtbuf(&mut self, i: &Inst) -> Res<()> {
+        let opcode = u32::from(i.op().opcode);
+        if opcode > 3 {
+            return unsupported(i, "MTBUF store or D16");
+        }
+        let n = opcode + 1;
+        let Some(element) = BufferElement::typed(self.mfield(i, "FORMAT")?) else {
+            return unsupported(i, "MTBUF instruction format");
+        };
+        if ["GLC", "DLC", "SLC"]
+            .iter()
+            .any(|key| i.field(key) != Some(0))
+        {
+            return unsupported(i, "MTBUF cache controls");
+        }
+        if self.mfield(i, "SOFFSET")? != 128 {
+            return unsupported(i, "MTBUF scalar offset");
+        }
+        let q = self.mfield(i, "SRSRC")? * 4;
+        if q > 104 {
+            return unsupported(i, "MTBUF descriptor range");
+        }
+        if self.mfield(i, "VDATA")? + n > 256 {
+            return unsupported(i, "MTBUF destination range");
+        }
+        if self.mfield(i, "VADDR")? == 255
+            && self.mfield(i, "IDXEN")? != 0
+            && self.mfield(i, "OFFEN")? != 0
+        {
+            return unsupported(i, "MTBUF address range");
+        }
+        let b = self.buffer(i)?;
+        let hi = self.sreg(q + 1);
+        let flags = self.opk(op::BITWISE_AND, hi, 1 << 30);
+        let flags = self.nz(flags);
+        let control = self.opk(op::BITWISE_AND, b.w3, !0x3107_ffff);
+        let control = self.nz(control);
+        let bad = self.or_b(flags, control);
+        let bad = self.or_b(b.bad, bad);
+        self.resource_fault(&b, bad, fault::RESOURCE);
+        let good = self.not_b(bad);
+        let good = self.bound_format(&b, good);
+        let bytes = self.cu(element.bytes() as u32);
+        self.lanes(b.exec, |t, lane| {
+            let (addr, ok) = t.formatted_address(&b, lane, bytes, good, true);
+            let values = t.load_typed(addr, element, ok);
+            for (c, value) in values.into_iter().take(n as usize).enumerate() {
+                t.set_vreg(b.data + c as u32, lane, value);
+            }
+            Ok(())
+        })
+    }
+
+    fn bound_format(&mut self, b: &Buf, good: u32) -> u32 {
+        let resource = self.opk(op::BITWISE_AND, b.w3, 0x0007_f000);
+        let unbound = self.testk(op::I_EQUAL, resource, 0);
+        self.resource_fault(b, unbound, fault::BUFFER_FORMAT);
+        let bound = self.nz(resource);
+        self.and_b(good, bound)
+    }
+
+    pub(super) fn formatted_address(
+        &mut self,
+        b: &Buf,
+        lane: u32,
+        bytes: u32,
+        good: u32,
+        wide: bool,
+    ) -> (u32, u32) {
+        let (idx, off) = self.buffer_address(b, lane, wide);
+        let st = self.zext(b.stride);
+        let rec = self.op64(op::I_MUL, idx, st);
+        let rel = self.op64(op::I_ADD, rec, off);
+        let so = self.zext(b.soff);
+        let a = self.op64(op::I_ADD, b.base, so);
+        let a = self.op64(op::I_ADD, a, rel);
+        let num = self.zext(b.num);
+        let past = self.test(op::U_GREATER_THAN_EQUAL, idx, num);
+        let off_out = self.test(op::U_GREATER_THAN_EQUAL, off, st);
+        let oob0 = self.or_b(past, off_out);
+        let empty = self.testk(op::I_EQUAL, b.num, 0);
+        let sz = self.zext(bytes);
+        let end = self.op64(op::I_ADD, rel, so);
+        let end = self.op64(op::I_ADD, end, sz);
+        let oob3 = self.test(op::U_GREATER_THAN, end, num);
+        let mut out = oob3;
+        for (k, c) in [(0, oob0), (1, past), (2, empty)] {
+            let is = self.testk(op::I_EQUAL, b.oob, k);
+            out = self.sel_b(is, c, out);
+        }
+        let inside = self.not_b(out);
+        let ok = self.and_b(inside, good);
+        (a, ok)
+    }
+
     /// RDNA 2 Tables 31 and 35: MUBUF uses V# format and DST_SEL;
     /// MTBUF overrides both on a bound resource. Out-of-range elements
     /// return zero except where MUBUF explicitly selects one.
@@ -848,38 +946,12 @@ impl Tx {
         let good = self.not_b(b.bad);
         let mut good = self.and_b(good, f.valid);
         if typed.is_some() {
-            let resource = self.opk(op::BITWISE_AND, b.w3, 0x0007_f000);
-            let unbound = self.testk(op::I_EQUAL, resource, 0);
-            self.resource_fault(&b, unbound, fault::BUFFER_FORMAT);
-            let bound = self.nz(resource);
-            good = self.and_b(good, bound);
+            good = self.bound_format(&b, good);
         }
         let bytes = self.format_bytes(f);
         let data = b.data;
         self.lanes(b.exec, |t, lane| {
-            let (idx, off) = t.buffer_lane(&b, lane);
-            let st = t.zext(b.stride);
-            let rec = t.op64(op::I_MUL, idx, st);
-            let rel = t.op64(op::I_ADD, rec, off);
-            let so = t.zext(b.soff);
-            let a = t.op64(op::I_ADD, b.base, so);
-            let a = t.op64(op::I_ADD, a, rel);
-            let num = t.zext(b.num);
-            let past = t.test(op::U_GREATER_THAN_EQUAL, idx, num);
-            let off_out = t.test(op::U_GREATER_THAN_EQUAL, off, st);
-            let oob0 = t.or_b(past, off_out);
-            let empty = t.testk(op::I_EQUAL, b.num, 0);
-            let sz = t.zext(bytes);
-            let end = t.op64(op::I_ADD, rel, so);
-            let end = t.op64(op::I_ADD, end, sz);
-            let oob3 = t.test(op::U_GREATER_THAN, end, num);
-            let mut out = oob3;
-            for (k, c) in [(0, oob0), (1, past), (2, empty)] {
-                let is = t.testk(op::I_EQUAL, b.oob, k);
-                out = t.sel_b(is, c, out);
-            }
-            let inside = t.not_b(out);
-            let ok = t.and_b(inside, good);
+            let (a, ok) = t.formatted_address(&b, lane, bytes, good, t.live_view);
             if t.live_view {
                 for c in 0..n {
                     let addr = t.opk64(op::I_ADD, a, u64::from(4 * c));
@@ -907,7 +979,8 @@ impl Tx {
 }
 
 /// A MUBUF access's resource (V#) and address fields.
-struct Buf {
+#[derive(Clone, Copy)]
+pub(super) struct Buf {
     base: u32,
     stride: u32,
     num: u32,
@@ -916,7 +989,7 @@ struct Buf {
     /// Swizzling or ADD_TID, which no access lowers.
     bad: u32,
     soff: u32,
-    inst_off: u32,
+    pub(super) inst_off: u32,
     offen: bool,
     idxen: bool,
     vaddr: u32,

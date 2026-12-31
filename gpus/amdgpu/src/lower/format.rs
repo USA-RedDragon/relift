@@ -8,12 +8,12 @@
 //! destination select (DST_SEL_X..W, 0 zero, 1 one, 4..7 R, G, B, A)
 //! then picks the four results. Stores take only integer and 32-bit float
 //! formats: a value its channel cannot hold is a fault, not a clamp.
-//! Frozen reads additionally support normalized 16-bit channels and
+//! Frozen and Wave64 compute MTBUF reads also support 16-bit NORM and
 //! both packed 10/10/10/2 orders (integer and normalized).
 
 use super::fault;
 use super::tx::Tx;
-use relift_gpu_nv::spirv::{norm_f32, op};
+use relift_gpu_nv::spirv::{glsl, norm_f32, op};
 
 const UNORM: u32 = 1;
 const SNORM: u32 = 2;
@@ -78,7 +78,7 @@ fn legacy_format(widths: [u32; 4], kind: u32) -> bool {
         && (bits == 8 || !matches!(kind, UNORM | SNORM))
 }
 
-/// Concrete counterpart of load_element and dst_sel for a frozen buffer read.
+/// Shared frozen and instruction-formatted element layout, including selection.
 #[derive(Clone, Copy)]
 pub(super) struct BufferElement {
     widths: [u32; 4],
@@ -87,34 +87,65 @@ pub(super) struct BufferElement {
 }
 
 impl BufferElement {
-    pub(super) fn new(typed: Option<u32>, policy: u32) -> Result<Self, &'static str> {
-        let resource = policy >> 12 & 127;
-        let number = typed.unwrap_or(resource);
-        let &(_, widths, kind) = FORMATS
-            .iter()
-            .find(|row| row.0 == number)
-            .ok_or("NGG buffer unsupported format")?;
-        let select = if typed.is_some() {
-            if resource == 0 {
-                return Err("NGG MTBUF unbound descriptor");
-            }
-            std::array::from_fn(|c| if widths[c] == 0 { 0 } else { 4 + c as u32 })
-        } else {
-            let select = std::array::from_fn(|c| policy >> (3 * c) & 7);
-            if select.iter().any(|&s| matches!(s, 2 | 3)) {
-                return Err("NGG buffer reserved selector");
-            }
-            select
-        };
-        Ok(Self {
+    pub(super) fn typed(number: u32) -> Option<Self> {
+        let &(_, widths, kind) = FORMATS.iter().find(|row| row.0 == number)?;
+        let select = std::array::from_fn(|c| if widths[c] == 0 { 0 } else { 4 + c as u32 });
+        Some(Self {
             widths,
             kind,
             select,
         })
     }
 
+    pub(super) fn new(typed: Option<u32>, policy: u32) -> Result<Self, &'static str> {
+        let resource = policy >> 12 & 127;
+        let mut element =
+            Self::typed(typed.unwrap_or(resource)).ok_or("NGG buffer unsupported format")?;
+        if typed.is_some() {
+            if resource == 0 {
+                return Err("NGG MTBUF unbound descriptor");
+            }
+        } else {
+            element.select = std::array::from_fn(|c| policy >> (3 * c) & 7);
+            if element.select.iter().any(|&s| matches!(s, 2 | 3)) {
+                return Err("NGG buffer reserved selector");
+            }
+        }
+        Ok(element)
+    }
+
     pub(super) fn bytes(self) -> u64 {
         u64::from(self.widths.iter().sum::<u32>() / 8)
+    }
+
+    /// Apply one layout to concrete words or SPIR-V ids. A missing element
+    /// zeros RGBA before selection, not the explicit MUBUF constant one.
+    fn decode(
+        self,
+        zero: u32,
+        one: u32,
+        present: bool,
+        mut read: impl FnMut(u32, u32, bool, bool) -> u32,
+    ) -> [u32; 4] {
+        let signed = matches!(self.kind, SINT | SNORM);
+        let normalized = matches!(self.kind, UNORM | SNORM);
+        let mut rgba = [zero; 4];
+        if present {
+            rgba[3] = one;
+            let mut offset = 0;
+            for (value, bits) in rgba.iter_mut().zip(self.widths) {
+                if bits == 0 {
+                    break;
+                }
+                *value = read(offset, bits, signed, normalized);
+                offset += bits;
+            }
+        }
+        self.select.map(|s| match s {
+            0 => zero,
+            1 => one,
+            _ => rgba[(s - 4) as usize],
+        })
     }
 
     pub(super) fn unpack(self, data: Option<u128>) -> [u32; 4] {
@@ -123,29 +154,97 @@ impl BufferElement {
         } else {
             ONE_F32
         };
-        let mut rgba = [0; 4];
-        if let Some(data) = data {
-            rgba[3] = one;
-            let mut offset = 0;
-            for (value, bits) in rgba.iter_mut().zip(self.widths) {
-                if bits == 0 {
-                    break;
-                }
+        self.decode(
+            0,
+            one,
+            data.is_some(),
+            |offset, bits, signed, normalized| {
                 let shift = 32 - bits;
-                let raw = (data >> offset) as u32 & (u32::MAX >> shift);
-                offset += bits;
-                *value = match self.kind {
-                    UNORM | SNORM => norm_f32(raw, bits, self.kind == SNORM),
-                    SINT => (((raw << shift) as i32) >> shift) as u32,
-                    _ => raw,
-                };
+                let raw = (data.expect("present element") >> offset) as u32 & (u32::MAX >> shift);
+                if normalized {
+                    norm_f32(raw, bits, signed)
+                } else if signed {
+                    (((raw << shift) as i32) >> shift) as u32
+                } else {
+                    raw
+                }
+            },
+        )
+    }
+}
+
+impl Tx {
+    /// Validate the entire element before touching its first word. Every
+    /// field in FORMATS fits in one dword, including either packed order.
+    pub(super) fn load_typed(&mut self, addr: u32, element: BufferElement, valid: u32) -> [u32; 4] {
+        let bytes = element.bytes();
+        let zero = self.cu(0);
+        let mut words = [zero; 4];
+        if bytes < 4 {
+            words[0] = self.mem_load(addr, bytes as u32, valid);
+        } else {
+            let align = self.cu(4);
+            let size = self.cu64(bytes);
+            let (ok, first) = self.checked_range(addr, align, size, valid);
+            for (k, word) in words.iter_mut().take(bytes as usize / 4).enumerate() {
+                let index = self.opk(op::I_ADD, first, k as u32);
+                *word = self.window_load(index, ok);
             }
         }
-        self.select.map(|s| match s {
-            0 => 0,
-            1 => one,
-            _ => rgba[(s - 4) as usize],
+        let one = self.cu(1);
+        element.decode(zero, one, true, |offset, bits, signed, normalized| {
+            let word = words[(offset / 32) as usize];
+            let shift = 32 - bits;
+            let left = self.opk(op::SHIFT_LEFT_LOGICAL, word, shift - offset % 32);
+            let right = if signed {
+                op::SHIFT_RIGHT_ARITHMETIC
+            } else {
+                op::SHIFT_RIGHT_LOGICAL
+            };
+            let raw = self.opk(right, left, shift);
+            if normalized {
+                self.normalized_field(raw, bits, signed)
+            } else {
+                raw
+            }
         })
+    }
+
+    /// Exact binary32 magnitude m/(2^n-1). For nonzero m with top bit k,
+    /// scale by 2^(23+n-k) and round the integer quotient. The denominator
+    /// is odd, so there is no tie. Adding the implicit bit to the biased
+    /// exponent also handles a carry at m = 2^n-1 (exactly one).
+    fn normalized_field(&mut self, raw: u32, bits: u32, signed: bool) -> u32 {
+        let n = bits - u32::from(signed);
+        let max = (1u32 << n) - 1;
+        let zero = self.cu(0);
+        let (mag, sign) = if signed {
+            let sign = self.opk(op::BITWISE_AND, raw, 0x8000_0000);
+            let negative = self.nz(sign);
+            let negated = self.op(op::I_SUB, zero, raw);
+            let abs = self.sel(negative, negated, raw);
+            let limit = self.cu(max);
+            (self.ext(self.u32t, glsl::U_MIN, &[abs, limit]), sign)
+        } else {
+            (raw, zero)
+        };
+        let nonzero = self.nz(mag);
+        let one = self.cu(1);
+        let safe = self.sel(nonzero, mag, one);
+        let k = self.ext(self.u32t, glsl::FIND_U_MSB, &[safe]);
+        let bias = self.cu(23 + n);
+        let shift = self.op(op::I_SUB, bias, k);
+        let shift = self.zext(shift);
+        let wide = self.zext(mag);
+        let numerator = self.op64(op::SHIFT_LEFT_LOGICAL, wide, shift);
+        let rounded = self.opk64(op::I_ADD, numerator, u64::from(max / 2));
+        let quotient = self.opk64(op::U_DIV, rounded, u64::from(max));
+        let mantissa = self.lo(quotient);
+        let exp = self.opk(op::I_ADD, k, 126 - n);
+        let exp = self.opk(op::SHIFT_LEFT_LOGICAL, exp, 23);
+        let value = self.op(op::I_ADD, exp, mantissa);
+        let value = self.op(op::BITWISE_OR, value, sign);
+        self.sel(nonzero, value, zero)
     }
 }
 
@@ -204,7 +303,7 @@ impl Tx {
     }
 
     /// The value 1 in `f`'s kind.
-    fn format_one(&mut self, f: Fmt) -> u32 {
+    pub(super) fn format_one(&mut self, f: Fmt) -> u32 {
         let int = self.testk(op::U_GREATER_THAN_EQUAL, f.kind, UINT);
         let not_float = self.testk(op::I_NOT_EQUAL, f.kind, FLOAT);
         let int = self.and_b(int, not_float);
@@ -252,7 +351,7 @@ impl Tx {
     }
 
     /// The raw channel `raw` of `f` as the shader reads it.
-    fn decode(&mut self, raw: u32, f: Fmt) -> u32 {
+    pub(super) fn decode(&mut self, raw: u32, f: Fmt) -> u32 {
         let un = self.table("unorm8", || {
             (0..256).map(|r| norm_f32(r, 8, false)).collect()
         });
