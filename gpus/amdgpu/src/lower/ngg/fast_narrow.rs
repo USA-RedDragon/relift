@@ -4,6 +4,7 @@
 use crate::Inst;
 use crate::cfg::Graph;
 use crate::lower::Register::{Scalar, Vector};
+use crate::lower::tx::fast_images;
 use crate::lower::valu::wave_half::{self, HalfUse, NarrowTracking};
 use crate::lower::{RegisterAccess, salu, valu::Subword};
 use std::collections::{BTreeMap, VecDeque};
@@ -115,6 +116,9 @@ fn written(i: &Inst) -> Option<u8> {
         let (dst, unused) = Subword::sdwa_destination(i, true).ok()?;
         return Some(dst.written_bytes(unused));
     }
+    if enc == "MIMG_NSA1" && fast_images::candidate(i) && i.raw[1] >> 31 == 0 {
+        return Some(15);
+    }
     if matches!(enc, "ENC_MUBUF" | "ENC_MTBUF" | "ENC_MIMG" | "ENC_DS") {
         return Some(15);
     }
@@ -164,6 +168,9 @@ fn selected(i: &Inst, slot: u32, bits: u16) -> u8 {
 /// every explicit alias before deciding whether a sibling is merely carried.
 fn reads(i: &Inst, v: u32) -> u8 {
     let enc = i.encoding().name;
+    if enc.contains("MIMG") {
+        return fast_images::address_bytes(i, v).unwrap_or(15);
+    }
     if !wave_half::handles(i)
         && !enc.contains("SDWA")
         && !enc.contains("VOP3P")
@@ -293,6 +300,7 @@ fn later(graph: &Graph, rows: &[RegisterAccess], k: usize, reg: u32, on: u64) ->
             || name == "V_WRITELANE_B32"
             || !(enc.contains("SOP")
                 || enc.contains("VOP")
+                || enc == "MIMG_NSA1" && fast_images::candidate(i)
                 || matches!(
                     enc,
                     "ENC_DS" | "ENC_EXP" | "ENC_SMEM" | "ENC_MIMG" | "ENC_MUBUF" | "ENC_MTBUF"

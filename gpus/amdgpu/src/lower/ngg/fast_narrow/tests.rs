@@ -140,3 +140,40 @@ fn compressed_export_reads_only_enabled_pairs_and_stays_unadmitted() {
         );
     }
 }
+
+#[test]
+fn image_address_slices() {
+    use crate::Decode;
+
+    let mask = |op: u32, dim: u32, packed: bool, base: u32, extra: Option<u32>, v: u32| {
+        let w = 0xf000_0100 | op << 18 | dim << 3 | u32::from(extra.is_some()) << 1;
+        let z = base | u32::from(packed) << 30;
+        let i = Isa::Ps5.decode(&[w, z, extra.unwrap_or_default()]).unwrap();
+        reads(&i, v)
+    };
+    for op in [0, 39] {
+        for (dim, n) in [(0, 1_u32), (1, 2), (4, 2), (5, 3)] {
+            for at in 0..=n {
+                let full = if at < n { 15 } else { 0 };
+                let packed = match n.saturating_sub(2 * at) {
+                    0 => 0,
+                    1 => 3,
+                    _ => 15,
+                };
+                assert_eq!(mask(op, dim, false, 2, None, 2 + at), full);
+                assert_eq!(mask(op, dim, true, 2, None, 2 + at), packed);
+            }
+        }
+        assert_eq!(mask(op, 5, true, 2, Some(9), 9), 3);
+        assert_eq!(mask(op, 5, true, 2, Some(2), 2), 15);
+        assert_eq!(mask(op, 5, false, 2, Some(0x0904), 3), 0);
+        assert_eq!(mask(op, 5, false, 2, Some(0x0904), 9), 15);
+        assert_eq!(mask(op, 1, false, 2, Some(0x0109), 3), 15);
+        assert_eq!(mask(op, 1, true, 2, Some(9), 3), 15);
+        assert_eq!(mask(op, 1, false, 255, None, 3), 15);
+    }
+    assert_eq!(mask(14, 5, false, 2, None, 3), 0);
+    assert_eq!(mask(14, 5, false, 2, None, 2), 15);
+    assert_eq!(mask(14, 5, true, 2, None, 2), 3);
+    assert_eq!(mask(1, 1, true, 2, None, 3), 15);
+}

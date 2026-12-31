@@ -1,5 +1,6 @@
 //! A checked binding is selected once per active Wave64 image issue.
 use super::fast_entry::{Hooks, Wave, lower};
+pub(in crate::lower) use super::structured::image_forms::address_bytes;
 use super::structured::image_forms::{decode_form, emit_lane};
 use super::{
     DECO_BINDING, DECO_DESCRIPTOR_SET, EXEC_LO, Inst, LowerError, Options, Register, Res, Tx,

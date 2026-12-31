@@ -93,6 +93,32 @@ fn tuple(i: &Inst, count: usize) -> Res<Vec<u32>> {
     Ok(regs)
 }
 
+/// RDNA 2 §§8.2.2, 8.2.4–5: NSA names registers, not components.
+/// LOAD and SAMPLE_LZ have no prefix or trailing LOD. RESINFO instead
+/// takes one mip. Union repeated registers before discarding any bytes.
+/// This describes address use only; the wave checks still gate emission.
+pub(in crate::lower) fn address_bytes(i: &Inst, reg: u32) -> Option<u8> {
+    let dim = (i.raw[0] >> 3 & 7) as usize;
+    let count = match i.name() {
+        "IMAGE_GET_RESINFO" => 1,
+        "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ" if dim < 6 => views::SHAPES[dim].coords,
+        _ => return None,
+    };
+    let packed = i.raw[1] & (1 << 30) != 0;
+    let words = if packed { count.div_ceil(2) } else { count };
+    let mut bytes = 0;
+    for (slot, addr) in tuple(i, words).ok()?.into_iter().enumerate() {
+        if addr == reg {
+            bytes |= if packed && 2 * slot + 1 == count {
+                3
+            } else {
+                15
+            };
+        }
+    }
+    Some(bytes)
+}
+
 pub(super) fn decode(i: &Inst) -> Res<Form> {
     decode_form(i, false)
 }

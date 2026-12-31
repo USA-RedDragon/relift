@@ -316,3 +316,70 @@ fn table_offsets_for_every_declaration() {
         }
     }
 }
+
+#[test]
+fn compact_sibling_between_nsa_coordinates() {
+    let sample = |x: u32, y: u32| {
+        let mut words = body(true, false);
+        let at = words.iter().position(|&w| w == 0x7e220280).unwrap();
+        let replacement = [
+            0x7e1e_1710,
+            0x7e22_0280,
+            0xf09c_030a,
+            0x0106_0e00 | x,
+            y,
+            VM0,
+            0x7e0c_030e,
+        ];
+        for branch in &mut words[10..12] {
+            *branch += replacement.len() as u32 - 4;
+        }
+        words.splice(at..at + 4, replacement);
+        words
+    };
+    let words = sample(15, 17);
+    let c = Contract::check(graph(&words), with_users(12)).unwrap();
+    for waves in [1, 2] {
+        let m = emit_with_images(&c, waves, &PLACEMENT, false, None, Some(2), 4).unwrap();
+        compact(&format!("halfuse{waves}"), &m, false);
+    }
+    for (x, y) in [(16, 17), (15, 16), (16, 16)] {
+        let bad = sample(x, y);
+        let err = Contract::check(graph(&bad), with_users(12)).unwrap_err();
+        assert!(err.ends_with("live high half at IMAGE_SAMPLE_LZ"), "{err}");
+    }
+}
+
+#[test]
+fn nsa_replacement_and_mix_aliases() {
+    let use_word = 0x7e24_1510;
+    let check_site = |site: &[u32], expected: Option<&str>| {
+        let mut words = body(true, false);
+        let at = words.iter().position(|&w| w == 0x7e220280).unwrap();
+        let len = site.len() as u32 + 2;
+        for branch in &mut words[10..12] {
+            *branch += len;
+        }
+        words.splice(at..at, site.iter().copied().chain([use_word, 0x7e20_0280]));
+        let result = Contract::check(graph(&words), with_users(12));
+        if let Some(name) = expected {
+            let err = result.unwrap_err();
+            assert!(err.ends_with(&format!("live high half at {name}")), "{err}");
+        } else {
+            result.unwrap();
+        }
+    };
+    let zero = 0x7e22_0280;
+    let load = 0xf000_010a;
+    check_site(&[zero, load, 0x0006_1011, 17, VM0], None);
+    check_site(&[zero, load, 0x0006_1011, 16, VM0], Some("IMAGE_LOAD"));
+    check_site(&[zero, load, 0x0006_0e11, 17, VM0], Some("V_CVT_F16_F32"));
+    let mix = 272 | 273 << 9 | 273 << 18;
+    for (word, source, name) in [
+        (0xcc21_0010, mix, "V_FMA_MIXLO_F16"),
+        (0xcc21_0810, mix | 1 << 27, "V_FMA_MIXLO_F16"),
+        (0xcc21_0010, mix | 1 << 27, "V_CVT_F16_F32"),
+    ] {
+        check_site(&[zero, word, source], Some(name));
+    }
+}
