@@ -20,7 +20,8 @@ typedef struct {
 } rl_fast_creation;
 
 /** @brief Compare against the full, pre-relocation header paired with a
- * trusted compiler candidate. NULL sets only stage, original, es_lo/hi and
+ * trusted compiler candidate. NULL sets only stage, original, es_lo/hi,
+ * optional opaque control from the pre-relocation context table and
  * relocation_proved. On error do not consume the unchanged output. Pass a
  * success to rl_orbis_fast_match for actual PM4 values and all other checks.
  * This checks correspondence, not the authority or lifetime of observations. */

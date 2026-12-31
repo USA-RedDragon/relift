@@ -316,6 +316,8 @@ pub enum Obligation {
     LinkedOutputs,
     CapacityAndDisjointBindings,
     FaultFreeCommit,
+    /// The original contains an opaque context control. Equality alone cannot authorize execution.
+    UnknownContextEffect,
     /// Authorize every actual descriptor, index and byte; prove disjoint
     /// physical backing from all draw reads, targets and other live uses.
     StoreReadDisjointness,

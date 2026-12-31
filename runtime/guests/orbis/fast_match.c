@@ -148,6 +148,13 @@ const char *rl_orbis_fast_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet
     if (!e->relocation_proved || e->es_hi > 255 || !rl_fast_written(p, 0x2CC8) || !rl_fast_written(p, 0x2CC9) ||
         rl_orbis_pm4_reg(p, 0x2CC8) != e->es_lo || rl_orbis_pm4_reg(p, 0x2CC9) != e->es_hi)
         return "FAST program relocation";
+    if (e->has_opaque_context) {
+        if (!rl_fast_written(p, 0xA2AB))
+            return "FAST opaque context unwritten";
+        if (rl_orbis_pm4_reg(p, 0xA2AB) != e->opaque_context)
+            return "FAST opaque context";
+        return "FAST unknown context effect";
+    }
     if (!rl_fast_written(p, 0xA207) || rl_orbis_pm4_reg(p, 0xA207) != trusted->vs_out_cntl)
         return "FAST PA_CL_VS_OUT_CNTL";
     if ((f.rsrc1 & 0x00AFF000u) != 0x002C0000u || f.rsrc1 != trusted->rsrc1 || f.rsrc2 != trusted->rsrc2 ||

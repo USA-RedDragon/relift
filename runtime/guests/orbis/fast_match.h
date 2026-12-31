@@ -55,6 +55,9 @@ typedef struct {
 
 typedef struct {
     bool ordinary_hit, no_system_debugger, exports_enabled, relocation_proved;
+    /** @brief Optional original context entry, never a default or PM4-derived value. */
+    bool has_opaque_context;
+    uint32_t opaque_context;
     uint32_t stage, es_lo, es_hi;
     rl_fast_words original;
     uint32_t user_count, users[32], values[32];

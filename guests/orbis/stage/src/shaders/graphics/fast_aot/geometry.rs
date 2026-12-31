@@ -51,7 +51,7 @@ pub struct GeometryRecord {
     pub math: Option<[u32; 3]>,
     pub math_required: bool,
     pub nan_stop: bool,
-    pub required: &'static [Obligation],
+    pub required: Vec<Obligation>,
     pub reader: Box<[u32]>,
     pub variants: [GeometryVariant; 2],
 }
@@ -132,11 +132,16 @@ fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
         sh: BTreeMap::new(),
         context: BTreeMap::new(),
     };
+    const CHECKSUM: u32 = 0x80;
     let required = [0x1b1, 0x1c2, 0x1c3, 0x207, 0x2d3, 0x2e4];
+    let mut extended = false;
     for pair in h[cx..cx + cx_bytes].as_chunks::<8>().0 {
         let reg = word(pair);
         if !required.contains(&reg) && reg != 0x1ff {
-            return Err("context_unknown");
+            if !matches!(reg, 0x291 | 0x2ce | 0x2ab) {
+                return Err("context_unknown");
+            }
+            extended = true;
         }
         if result.context.insert(reg, word(&pair[4..])).is_some() {
             return Err("context_duplicate");
@@ -145,14 +150,36 @@ fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
     if !required.iter().all(|r| result.context.contains_key(r)) {
         return Err("context_missing");
     }
-    for pair in h[sh..sh + sh_bytes].as_chunks::<8>().0 {
+    if extended {
+        if !result.context.contains_key(&0x2ab) || result.context.len() != 10 {
+            return Err("context_missing");
+        }
+        for (reg, expected) in [(0x291, 0x400801), (0x1ff, 128), (0x2ce, 128)] {
+            if result.context.get(&reg) != Some(&expected) {
+                return Err("context_launch");
+            }
+        }
+    }
+    let entries = h[sh..sh + sh_bytes].as_chunks::<8>().0;
+    for pair in entries {
         let reg = word(pair);
-        if !matches!(reg, 0xc8 | 0xc9 | 0x8a | 0x8b | 0x80) {
+        if extended && reg == CHECKSUM {
+            continue;
+        }
+        if !matches!(reg, 0xc8 | 0xc9 | 0x8a | 0x8b | CHECKSUM) {
             return Err("sh_unknown");
         }
         if result.sh.insert(reg, word(&pair[4..])).is_some() {
             return Err("sh_duplicate");
         }
+    }
+    if extended
+        && !entries
+            .iter()
+            .map(|pair| word(pair))
+            .eq([0xc8, 0xc9, CHECKSUM, CHECKSUM, 0x8a, 0x8b])
+    {
+        return Err("checksum_order");
     }
     if !result.sh.contains_key(&0x8a) || !result.sh.contains_key(&0x8b) {
         return Err("sh_missing");
@@ -218,7 +245,13 @@ impl GeometryPin {
                 math: a.math_bank.then_some([3, 1, 2]),
                 math_required: a.open.math_table_required,
                 nan_stop: a.open.runtime_nan_stop_required,
-                required: a.open.required,
+                required: {
+                    let mut required = a.open.required.to_vec();
+                    if pair.context.contains_key(&0x2ab) {
+                        required.push(Obligation::UnknownContextEffect);
+                    }
+                    required
+                },
                 reader: a.reader.as_slice().into(),
                 variants: pair.variants.each_ref().map(|m| GeometryVariant {
                     waves: m.waves,

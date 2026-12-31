@@ -31,11 +31,14 @@ static bool relocate(fast_tables *t, uint64_t field, uint64_t *value, uint64_t b
 }
 
 static const char *registers(const uint32_t *pairs, unsigned count, const uint32_t expected[][2],
-                             unsigned required, bool sh)
+                             unsigned required, bool sh, bool extended)
 {
+    enum { CHECKSUM = 0x80 };
     unsigned matched = 0;
     for (unsigned i = 0; i < count; ++i) {
         uint32_t reg = pairs[2 * i];
+        if (extended && sh && reg == CHECKSUM)
+            continue;
         for (unsigned j = 0; j < i; ++j)
             if (pairs[2 * j] == reg)
                 return "FAST geometry duplicate register";
@@ -43,16 +46,30 @@ static const char *registers(const uint32_t *pairs, unsigned count, const uint32
         while (j < required && expected[j][0] != reg)
             ++j;
         if (j == required) {
-            if (sh && reg != 0x80)
-                return "FAST geometry unknown SH register";
-            if (!sh && reg != 0x1ff)
+            if (sh) {
+                if (reg != CHECKSUM)
+                    return "FAST geometry unknown SH register";
+                continue;
+            }
+            if (!extended && reg == 0x1ff)
+                continue;
+            if (extended && reg == 0x2ab)
+                continue;
+            if (reg != 0x291 && reg != 0x2ab && reg != 0x1ff && reg != 0x2ce)
                 return "FAST geometry unknown CX register";
+            if (!extended)
+                return "FAST geometry missing register";
+            if (pairs[2 * i + 1] != (reg == 0x291 ? 0x400801u : 128u))
+                return "FAST geometry context launch";
             continue;
         }
         if (pairs[2 * i + 1] != expected[j][1])
             return "FAST geometry register pin";
         ++matched;
     }
+    if (extended && sh && (count != 6 || pairs[4] != CHECKSUM || pairs[6] != CHECKSUM ||
+                           pairs[8] != 0x8a || pairs[10] != 0x8b))
+        return "FAST geometry checksum order";
     return matched == required ? NULL : "FAST geometry missing register";
 }
 
@@ -130,9 +147,11 @@ const char *rl_fast_relocation(const rl_fast_candidate *pin, rl_fast_words heade
         return "FAST geometry register pin";
     if (!h.cx_count)
         return "FAST geometry missing register";
-    const char *stop = registers(header.data + (h.cx - base) / 4, h.cx_count, context, 6, false);
+    const uint32_t *cx = header.data + (h.cx - base) / 4;
+    bool extended = h.cx_count == 10;
+    const char *stop = registers(cx, h.cx_count, context, 6, false, extended);
     if (!stop)
-        stop = registers(pairs, h.sh_count, resources, 4, true);
+        stop = registers(pairs, h.sh_count, resources, 4, true, extended);
     if (stop)
         return stop;
     for (unsigned i = 0; i < 2; ++i)
@@ -142,6 +161,14 @@ const char *rl_fast_relocation(const rl_fast_candidate *pin, rl_fast_words heade
     const uint32_t program[] = { 0xc8, (uint32_t)(code >> 8), 0xc9, (uint32_t)(code >> 40) };
     if (!matches(before, (const uint8_t *)record->relocated.data, &h, &user, u, sh, program))
         return "FAST geometry relocation";
+    out->has_opaque_context = false;
+    out->opaque_context = 0;
+    for (unsigned i = 0; i < h.cx_count; ++i) {
+        if (cx[2 * i] == 0x2ab) {
+            out->has_opaque_context = true;
+            out->opaque_context = cx[2 * i + 1];
+        }
+    }
     out->stage = h.stage;
     out->original = record->bound;
     out->es_lo = program[1];

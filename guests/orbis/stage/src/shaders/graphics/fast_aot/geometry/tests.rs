@@ -220,7 +220,7 @@ fn reject_every_changed_field() {
     }
     reject(&|x| x.math_required = !x.math_required);
     reject(&|x| x.nan_stop = !x.nan_stop);
-    reject(&|x| x.required = &[]);
+    reject(&|x| x.required.clear());
     reject(&|x| *x.reader.last_mut().unwrap() ^= 1);
     reject(&|x| x.variants.swap(0, 1));
     for i in 0..2 {
@@ -317,6 +317,7 @@ fn declared_register_extents() {
     let pin = compile(&h, &code).expect("counted register tables must pin");
     assert_eq!(pin.record().context.get(&0x1ff), Some(&128));
     assert_eq!(pin.record().sh.get(&0x80), Some(&7));
+    assert_eq!(pin.record().header.last(), Some(&7));
     let mut changed = h.clone();
     *changed.last_mut().unwrap() ^= 1;
     let other = compile(&changed, &code).unwrap();
@@ -339,4 +340,107 @@ fn declared_register_extents() {
         bad[at] = value;
         assert_eq!(compile(&bad, &code).err().as_deref(), Some(stop), "{at}");
     }
+}
+
+/// Synthetic controls from fast_launch.h; checksum payloads are distinct metadata.
+#[test]
+fn ordered_checksum_metadata() {
+    let controls = [(0x291, 0x400801), (0x1ff, 128), (0x2ab, 17), (0x2ce, 128)];
+    let checksums = [(0x80, 17), (0x80, 23)];
+    let (mut h, code) = expanded(&controls, &checksums);
+    let tail = h.len() - 32;
+    h[tail..].rotate_left(16);
+    let pin = compile(&h, &code).expect("ordered checksum metadata must pin");
+    assert_eq!(pin.record().sh.len(), 4);
+    assert!(!pin.record().sh.contains_key(&0x80));
+    for (reg, expected) in controls {
+        assert_eq!(pin.record().context.get(&reg), Some(&expected));
+    }
+    assert_eq!(
+        pin.record().required.last(),
+        Some(&Obligation::UnknownContextEffect)
+    );
+    let mut dropped = pin.record().clone();
+    assert_eq!(
+        dropped.required.pop(),
+        Some(Obligation::UnknownContextEffect)
+    );
+    assert!(pin.verify(&[dropped]).is_err());
+    let (plain, _) = input(1);
+    let old = compile(&plain, &code).unwrap();
+    assert_eq!(
+        old.record().required,
+        &pin.record().required[..pin.record().required.len() - 1]
+    );
+    assert!(pin.record().variants == old.record().variants);
+    assert_eq!(pin.record().reader, old.record().reader);
+    for extra in [&checksums[..1], &checksums[..0]] {
+        let (missing, _) = expanded(&controls, extra);
+        assert_eq!(
+            compile(&missing, &code).err().as_deref(),
+            Some("checksum_order")
+        );
+    }
+    for (at, replacement, reason) in [
+        (92, 5, "checksum_order"),
+        (tail + 8, 0x81, "sh_unknown"),
+        (tail + 16, 0x80, "checksum_order"),
+        (328, 0xab, "context_duplicate"),
+        (320, 0xaa, "context_unknown"),
+        (tail + 24, 0x8a, "sh_duplicate"),
+    ] {
+        let mut bad = h.clone();
+        bad[at] = replacement;
+        assert_eq!(compile(&bad, &code).err().as_deref(), Some(reason), "{at}");
+    }
+    let mut dropped = h.clone();
+    dropped.copy_within(tail + 16.., tail + 8);
+    dropped[92] -= 1;
+    assert_eq!(
+        compile(&dropped, &code).err().as_deref(),
+        Some("checksum_order")
+    );
+    let mut reversed = h.clone();
+    reversed[tail + 16..].rotate_left(8);
+    assert_eq!(
+        compile(&reversed, &code).err().as_deref(),
+        Some("checksum_order")
+    );
+    let mut swapped = h.clone();
+    swapped[tail..tail + 16].rotate_left(8);
+    let other = compile(&swapped, &code).unwrap();
+    assert_eq!(pin.record().sh, other.record().sh);
+    assert!(pin.verify(std::slice::from_ref(other.record())).is_err());
+    let mut size = h.clone();
+    size[324] = 0;
+    let zero = compile(&size, &code).unwrap();
+    assert_eq!(zero.record().context.get(&0x2ab), Some(&0));
+    assert!(pin.verify(std::slice::from_ref(zero.record())).is_err());
+    for i in [0, 1, 3] {
+        let mut changed = h.clone();
+        changed[308 + 8 * i] ^= 1;
+        assert_eq!(
+            compile(&changed, &code).err().as_deref(),
+            Some("context_launch")
+        );
+    }
+    let mut split = h.clone();
+    split[tail + 8..tail + 24].rotate_left(8);
+    assert_eq!(
+        compile(&split, &code).err().as_deref(),
+        Some("checksum_order")
+    );
+    let (extra, _) = expanded(&controls, &[(0x80, 1), (0x80, 2), (0x80, 3)]);
+    assert_eq!(
+        compile(&extra, &code).err().as_deref(),
+        Some("checksum_order")
+    );
+    let (unknown, _) = expanded(
+        &[(0x291, 0x400801), (0x1ff, 128), (0xffff, 0), (0x2ce, 128)],
+        &checksums,
+    );
+    assert_eq!(
+        compile(&unknown, &code).err().as_deref(),
+        Some("context_unknown")
+    );
 }

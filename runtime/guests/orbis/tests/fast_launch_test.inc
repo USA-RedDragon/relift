@@ -437,3 +437,26 @@ TEST(pm4_fast_point_evidence)
     CHECK(f.out.variant == &fast_pin.variants[0] && !f.out.wave[1]);
     rl_orbis_pm4_free(f.p);
 }
+
+TEST(pm4_fast_geometry_itemsize)
+{
+    fast_case f = { 0 };
+    CHECK(fast_start(&f, &fast_pin));
+    CHECK(!fast_try(&f, 1));
+    f.e.has_opaque_context = true;
+    const char *stop = fast_try(&f, 1);
+    CHECK(stop && !strcmp(stop, "FAST opaque context unwritten"));
+    CHECK(fast_fixture_reg(f.p, 0xA2AB, 0));
+    stop = fast_try(&f, 1);
+    CHECK(stop && !strcmp(stop, "FAST unknown context effect"));
+    f.e.opaque_context = 17;
+    stop = fast_try(&f, 1);
+    CHECK(stop && !strcmp(stop, "FAST opaque context"));
+    CHECK(fast_fixture_reg(f.p, 0xA2AB, 17));
+    stop = fast_try(&f, 1);
+    CHECK(stop && !strcmp(stop, "FAST unknown context effect"));
+    CHECK(fast_fixture_reg(f.p, 0xA2AB, 17 | (1u << 31)));
+    stop = fast_try(&f, 1);
+    CHECK(stop && !strcmp(stop, "FAST opaque context"));
+    rl_orbis_pm4_free(f.p);
+}

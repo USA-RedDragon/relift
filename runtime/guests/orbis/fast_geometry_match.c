@@ -165,6 +165,11 @@ const char *rl_fast_geometry_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_pac
         return stop;
     agc_shader_header h;
     memcpy(&h, c->relocated.data, sizeof h);
+    if (e.has_opaque_context) {
+        if (!effective_table(p, RL_PM4_CONTEXT, c->relocated.data + (h.cx - c->base) / 4, h.cx_count))
+            return "FAST geometry effective context";
+        return "FAST unknown context effect";
+    }
     if (!effective_table(p, RL_PM4_SH, c->relocated.data + (h.sh - c->base) / 4, h.sh_count))
         return "FAST geometry effective SH";
     if (!effective_table(p, RL_PM4_CONTEXT, c->relocated.data + (h.cx - c->base) / 4, h.cx_count))
