@@ -3,6 +3,7 @@ use super::Catalog;
 mod arithmetic_tests;
 mod array_fetch;
 mod center_exports;
+mod depth_overlap;
 mod frozen;
 mod image_forms;
 mod image_regions;

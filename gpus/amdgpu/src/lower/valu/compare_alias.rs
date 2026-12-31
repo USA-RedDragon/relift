@@ -177,6 +177,17 @@ fn roles(i: &Inst, d: u32) -> Option<(Encoding, Source, Source)> {
     }
 }
 
+/// RDNA 2 §6.2.4 leaves the low-word reread unpredictable. Only this
+/// explicit gfx1036 observation is used for depth-mask projection.
+pub(in crate::lower) fn depth_gt_zero(i: &Inst) -> Option<u32> {
+    let d = i.field("SDST")?;
+    (i.isa == crate::Isa::Ps5
+        && i.name() == "V_CMP_GT_F32"
+        && d.is_multiple_of(2)
+        && measured(i, d) == Some((Explicit, Low, Zero)))
+    .then_some(d)
+}
+
 /// Called only after the existing Wave64 destination and overlap checks.
 /// Uniform sources are captured before the lane loop publishes either word.
 pub(super) fn accepts(t: &Tx, i: &Inst, d: u32) -> bool {
@@ -189,10 +200,14 @@ pub(super) fn accepts(t: &Tx, i: &Inst, d: u32) -> bool {
     {
         return false;
     }
-    let (Some(predicate), Some(shape)) = (i.name().strip_prefix("V_CMP_"), roles(i, d)) else {
-        return false;
-    };
+    measured(i, d).is_some()
+}
+
+fn measured(i: &Inst, d: u32) -> Option<(Encoding, Source, Source)> {
+    let predicate = i.name().strip_prefix("V_CMP_")?;
+    let shape = roles(i, d)?;
     FORMS
         .iter()
         .any(|&(enc, a, b, ops)| (enc, a, b) == shape && ops.contains(&predicate))
+        .then_some(shape)
 }

@@ -64,7 +64,12 @@ struct State {
     wide: bool,
 }
 
-pub(super) fn depth_snapshot(body: &[Inst], wide: bool, retire: bool) -> Option<()> {
+pub(super) fn depth_snapshot(
+    body: &[Inst],
+    wide: bool,
+    retire: bool,
+    measured_depth: bool,
+) -> Option<()> {
     let mut state = State {
         uniform: (1 << VCC_LO) - 1,
         masks: 1 << EXEC_LO,
@@ -73,6 +78,13 @@ pub(super) fn depth_snapshot(body: &[Inst], wide: bool, retire: bool) -> Option<
     };
     for (index, i) in body.iter().enumerate() {
         match i.encoding().name {
+            _ if wide
+                && measured_depth
+                && let Some(d) = super::valu::depth_gt_zero(i) =>
+            {
+                state.read(i, d, false)?.uniform.then_some(())?;
+                state.write(d, true, MASK)?;
+            }
             _ if retire && index + 1 == body.len() && super::valu::depth_lt_alias(i) => {
                 state
                     .read(i, i.field("SRC0")?, false)?

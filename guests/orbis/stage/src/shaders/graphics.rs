@@ -1379,6 +1379,7 @@ impl Catalog {
                 options.wave64 = true;
                 relift_gpu_amdgpu::lower::lower_pixel_discard(&normalized, &options)
             } else if projected {
+                options.wave64 = wave == 64;
                 relift_gpu_amdgpu::lower::lower_depth_center(&normalized, &options)
             } else {
                 Isa::Ps5.lower(&normalized, &options)

@@ -2869,7 +2869,6 @@ pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
         || o.float_mode != 0xc0
         || o.native_f32_flush
         || o.combined_sampler
-        || o.wave64
         || export.raw[0] != 0xf8001881
         || export.name() != "EXP"
         || end.name() != "S_ENDPGM"
@@ -2890,14 +2889,17 @@ pub fn lower_depth_center(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     {
         return Err(form());
     }
-    if super::projection::depth_snapshot(body, false, retire).is_none()
-        || super::projection::depth_snapshot(body, true, retire).is_none()
+    let measured_depth = o.wave64 && o.dx10_clamp == Some(true) && !retire;
+    if super::projection::depth_snapshot(body, false, retire, false).is_none()
+        || super::projection::depth_snapshot(body, true, retire, measured_depth).is_none()
     {
         return Err(LowerError::Unsupported(
             "depth-only observable guest mask".into(),
         ));
     }
-    translate(p, o, Variant::DepthCenter)
+    let mut projected = o.clone();
+    projected.wave64 = false;
+    translate(p, &projected, Variant::DepthCenter)
 }
 
 enum Variant {
