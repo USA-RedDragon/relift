@@ -5,6 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#ifndef RL_NATIVE_EXEC
+#define RL_NATIVE_EXEC 1
+#endif
+#endif
+
+#if defined(RL_NATIVE_EXEC) && defined(_WIN32) && defined(__x86_64__) && defined(RL_X64_CLOSED_DEV) && defined(RL_X64_SCALAR_DEV) && !defined(RL_NO_NATIVE_EXEC)
 
 extern uint32_t rl_x64_closed_enter(uint64_t entry, rl_x64_scalar *scalar, void *host, void *guest);
 extern void rl_x64_closed_scalar(void);

@@ -10,6 +10,22 @@ import gbcross
 
 
 class CrossBuildTest(unittest.TestCase):
+    def test_windows_closed_mapper_is_dev_only(self):
+        cpu = Path(gbcross.ROOT, "runtime/cpus/x64")
+        tool = gbcross.tool_for("windows-x64")
+        cc = tool.cc + ["-std=c11", "-O2", "-I", str(cpu / "include"), "-c", str(cpu / "windows/closed_windows.c")]
+        dev = ["-DRL_X64_CLOSED_DEV", "-DRL_X64_SCALAR_DEV"]
+        player = ["-DRL_NO_NATIVE_EXEC", "-DRL_NO_DEBUG_STUB"]
+        with tempfile.TemporaryDirectory() as work:
+            obj = Path(work, "closed_windows.o")
+            for flags, enabled in ((player, False), (dev + ["-DRL_NO_NATIVE_EXEC"], False), (dev, True)):
+                with self.subTest(flags=flags):
+                    result = gbcross.run(cc + flags + ["-o", str(obj)])
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    data = obj.read_bytes()
+                    for symbol in (b"rl_x64_closed_enter", b"__imp_VirtualProtect"):
+                        self.assertEqual(symbol in data, enabled, symbol)
+
     @unittest.skipUnless(shutil.which("zig"), "requires zig")
     def test_concurrent_windows_headers_use_private_sources(self):
         with tempfile.TemporaryDirectory() as root:
