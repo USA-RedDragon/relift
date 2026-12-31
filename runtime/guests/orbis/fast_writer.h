@@ -27,7 +27,13 @@ void rl_fast_writer_created(uint64_t base, uint32_t size, uint64_t code, uint32_
                             uint64_t sh, unsigned stage);
 void rl_fast_writer_overwrite(uint64_t addr, size_t bytes);
 void rl_fast_writer_stop(void);
-void rl_fast_writer_packet(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
+bool rl_fast_writer_packet(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
+
+/** @brief Private one-shot linear walk. Begin on a fresh attached queue;
+ * finish even on failure. No other session user until reset. */
+const char *rl_fast_writer_guard(rl_orbis_pm4 *p, uint64_t addr, rl_fast_words stream, uint64_t mapping);
+const char *rl_fast_writer_finish(rl_orbis_pm4 *p, rl_fast_words stream);
+void rl_fast_writer_reject(const char *reason);
 /** @brief Watch a whole command or pair span before reading. Return the
  * creation cutoff. Any watched mutation invalidates the shared session. */
 uint64_t rl_fast_writer_watch(uint64_t session, uint64_t addr, uint64_t dwords);

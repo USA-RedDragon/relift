@@ -308,6 +308,8 @@ struct rl_orbis_pm4 {
     /** @brief Queue-local authored provenance. Never restored with register values. */
     struct {
         uint64_t epoch;
+        unsigned setters;
+        bool guarded, sealed;
         struct { uint64_t command, source, generation; bool direct; } word[2];
     } fast_writer;
     /** @brief Only completed draw resources, owned by this command stream. */

@@ -132,8 +132,16 @@ bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const
     memcpy(p->regs[s] + (reg - r.first), v, (size_t)n * 4);
     if (p->written[s])
         memset(p->written[s] + (reg - r.first), 1, n);
-    if (p->fast_writer.epoch && s == RL_PM4_SH)
-        rl_fast_writer_set(p, reg, n, NULL);
+    if (p->fast_writer.epoch) {
+        if (p->fast_writer.guarded && n) {
+            if (!p->fast_writer.setters)
+                rl_fast_writer_reject("history register write");
+            else
+                --p->fast_writer.setters;
+        }
+        if (s == RL_PM4_SH)
+            rl_fast_writer_set(p, reg, n, NULL);
+    }
     return true;
 }
 
@@ -509,6 +517,10 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
         if (!rl_shadow_read(p, SH_COMMAND, addr, &k.header, 4))
             return rl_orbis_pm4_fail(p, &k, "the command buffer is not mapped");
         unsigned type = k.header >> TYPE_SHIFT;
+        if (p->fast_writer.guarded && (type != 3 || (k.header & 3))) {
+            rl_fast_writer_reject("history unknown packet");
+            return false;
+        }
         if (type == 2) {
             if (p->acb)
                 return rl_orbis_pm4_fail(p, &k, "unsupported ACB type 2 packet");
@@ -549,8 +561,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);
         }
         k.body = p->body;
-        if (p->fast_writer.epoch)
-            rl_fast_writer_packet(p, &k);
+        if (p->fast_writer.epoch && !rl_fast_writer_packet(p, &k))
+            return false;
         if (p->observe) {
             rl_shadow_stop(SH_HOOK);
             p->observe(p, &k);

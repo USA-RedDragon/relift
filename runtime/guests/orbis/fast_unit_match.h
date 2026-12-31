@@ -41,7 +41,7 @@ typedef struct {
     const rl_fast_unit_start *sealed, *start;
 } rl_fast_unit_input;
 
-enum { RL_FAST_UNIT_SEPARATE_OBSERVATIONS = 1 };
+enum { RL_FAST_UNIT_SEPARATE_OBSERVATIONS = 1, RL_FAST_UNIT_UNOBSERVED_WRITES = 2 };
 
 /** @brief Borrow only the trusted pin. The open obligation cannot be discharged
  * by comparing two observations. Never consume this for a live draw. */
@@ -58,5 +58,18 @@ typedef struct {
 const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
                                      const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *input,
                                      rl_fast_unit_match *out);
+
+/** @brief Isolated authored session only. Prepare the initial full copies and
+ * mapping before the walk. Supply the four creation spans, not metadata;
+ * history must be NULL. Capture fills the disjoint prepared command, header
+ * and program buffers at AUTO. It must not change the queue, session, prior
+ * copies or other inputs. It cannot retain the queue. The matcher obtains
+ * both the writer receipt and prepared mapping itself. Reset after use.
+ * On success UNOBSERVED_WRITES remains open: direct CPU and alias stores,
+ * uninstrumented writers, backing exclusion and lifetime through retirement
+ * are not established. No live consumer, execution or memory authority. */
+typedef bool rl_fast_unit_capture(void *user, rl_orbis_pm4 *queue);
+const char *rl_orbis_fast_unit_observe(const rl_fast_unit_input *input, rl_fast_unit_capture *capture,
+                                       void *user, rl_fast_unit_match *out);
 
 #endif

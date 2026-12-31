@@ -67,14 +67,16 @@ static bool um_capture(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k
     return true;
 }
 
-static bool um_prefix_booted(um_case *f)
+static bool um_setup(um_case *f, bool split)
 {
-    f->prefix = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
-    f->draw = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ .user = f, .draw = um_capture });
-    if (!g_c || !f->prefix || !f->draw || unit_build.header.count != 63 || unit_build.candidate.original.count != 12 ||
+    if (split) {
+        f->prefix = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+        f->draw = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ .user = f, .draw = um_capture });
+    }
+    if (!g_c || (split && (!f->prefix || !f->draw)) || unit_build.header.count != 63 || unit_build.candidate.original.count != 12 ||
         unit_build.candidate.row_count != 5 || unit_offer.candidate.row_count != 5 ||
         rl_orbis_map_fixed(UM_DCB, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) ||
-        !rl_fast_writer_begin() || !rl_fast_writer_attach(f->prefix) ||
+        !rl_fast_writer_begin() || (split && !rl_fast_writer_attach(f->prefix)) ||
         !rl_orbis_write(UM_DCB, um_commands, sizeof um_commands) ||
         !rl_orbis_write(WORDS, unit_build.header.data, sizeof f->before) ||
         !rl_orbis_write(SHADER, unit_build.candidate.original.data, sizeof f->created) ||
@@ -82,8 +84,9 @@ static bool um_prefix_booted(um_case *f)
         H3("sceAgcCreateShader", OUTPUT, WORDS, SHADER))
         return false;
     uint64_t map = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
-    if (!rl_orbis_read(UM_DCB, f->stream[0], sizeof f->stream[0]) || !rl_orbis_pm4_run(f->prefix, UM_DCB, UM_WORDS - 3) ||
-        rl_fast_writer_snapshot(f->prefix, &f->creation) || !rl_orbis_read(WORDS, f->after[0], sizeof f->after[0]) ||
+    if (!rl_orbis_read(UM_DCB, f->stream[0], sizeof f->stream[0]) ||
+        (split && (!rl_orbis_pm4_run(f->prefix, UM_DCB, UM_WORDS - 3) || rl_fast_writer_snapshot(f->prefix, &f->creation))) ||
+        !rl_orbis_read(WORDS, f->after[0], sizeof f->after[0]) ||
         !rl_orbis_read(SHADER, f->code[0], sizeof f->code[0]))
         return false;
     f->creation.original = (rl_fast_words){ f->before, 63 };
@@ -102,6 +105,11 @@ static bool um_prefix_booted(um_case *f)
                    .vertex_lane = { 0, 1, 2 }, .indices = { 0, 1, 2 }, .declared = { 3, 1 }, .reserved = { 3, 1 } },
     };
     return true;
+}
+
+static bool um_prefix_booted(um_case *f)
+{
+    return um_setup(f, true);
 }
 
 static bool um_prefix(um_case *f)

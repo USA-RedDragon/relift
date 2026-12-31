@@ -2,6 +2,9 @@
  * @brief A private POS0 fixture. No live consumer or execution fallback. */
 #include "fast_unit_match.h"
 #include "agc_shader_layout.h"
+#include "orbis.h"
+#include "pm4_shadow.h"
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -204,6 +207,12 @@ static const char *history(const rl_orbis_pm4 *p, const rl_fast_unit_input *in)
         if (memcmp(q->regs[s], p->regs[s], n * sizeof(uint32_t)))
             return "unit register values";
     }
+    return NULL;
+}
+
+static const char *receipt(const rl_fast_unit_input *in)
+{
+    const rl_orbis_pm4 *q = in->history;
     const rl_fast_creation *c = in->creation;
     rl_fast_creation now;
     const char *stop = rl_fast_writer_snapshot(q, &now);
@@ -288,7 +297,7 @@ static const char *commands(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
                 return "unit command value";
         at += count;
     }
-    if (in->history->packets != packets)
+    if (in->history != p && in->history->packets != packets)
         return "unit prefix packets";
     if (p->packets != packets + 1)
         return "unit prepared packets";
@@ -320,12 +329,8 @@ static const char *relocation(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *
     return commands(p, k, in, &h);
 }
 
-const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
-                                     const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
-                                     rl_fast_unit_match *out)
+static const char *validate(const rl_fast_unit_input *in)
 {
-    if (!in || !out)
-        return "unit missing evidence";
     if (in->ordinary_hit)
         return "FAST ordinary row wins";
     if (!in->pin || in->pins != 1)
@@ -338,10 +343,24 @@ const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_p
         return "unit debugger";
     if (!in->exports_enabled)
         return "unit exports";
+    return NULL;
+}
+
+static const char *compare_unit(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                                const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
+                                rl_fast_unit_match *out, bool continuous)
+{
+    if (!in || !out)
+        return "unit missing evidence";
+    const char *invalid = validate(in);
+    if (invalid)
+        return invalid;
     rl_fast_unit_launch u;
     const char *stop = rl_orbis_fast_unit_snapshot(p, packet, draw, &in->group, &u);
-    if (!stop)
+    if (!stop && !continuous)
         stop = history(p, in);
+    if (!stop)
+        stop = receipt(in);
     if (!stop)
         stop = storage(in);
     if (!stop)
@@ -352,7 +371,118 @@ const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_p
         stop = entry(in, &u);
     if (stop)
         return stop;
-    *out = (rl_fast_unit_match){ .open = RL_FAST_UNIT_SEPARATE_OBSERVATIONS, .pin = in->pin,
+    *out = (rl_fast_unit_match){ .open = continuous ? RL_FAST_UNIT_UNOBSERVED_WRITES : RL_FAST_UNIT_SEPARATE_OBSERVATIONS,
+        .pin = in->pin,
         .variant = &in->pin->candidate.variants[0], .snapshot = u, .start = *in->start };
     return NULL;
+}
+
+const char *rl_orbis_fast_unit_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
+                                     const rl_orbis_pm4_draw *draw, const rl_fast_unit_input *in,
+                                     rl_fast_unit_match *out)
+{
+    return compare_unit(p, packet, draw, in, out, false);
+}
+
+typedef struct {
+    rl_fast_unit_input input;
+    rl_fast_creation creation;
+    rl_fast_unit_capture *capture;
+    void *user;
+    rl_fast_unit_match result;
+    const char *stop;
+    bool called;
+} observation;
+
+/** @brief Save the queue itself and every allocated register and written bit.
+ * The private collection hook may fill separate evidence buffers only. */
+static const char *collect(observation *o, rl_orbis_pm4 *p)
+{
+    size_t bytes = 0;
+    for (unsigned i = RL_PM4_SH; i <= RL_PM4_UCONFIG; ++i)
+        bytes += 5 * p->profile->ranges[i].count;
+    rl_orbis_pm4 *saved = malloc(sizeof *saved + bytes);
+    if (!saved)
+        return "history storage";
+    memcpy(saved, p, sizeof *saved);
+    unsigned char *cursor = (unsigned char *)(saved + 1);
+    for (unsigned i = RL_PM4_SH; i <= RL_PM4_UCONFIG; ++i) {
+        size_t n = p->profile->ranges[i].count;
+        memcpy(cursor, p->regs[i], 4 * n);
+        memcpy(cursor + 4 * n, p->written[i], n);
+        cursor += 5 * n;
+    }
+    bool ok = o->capture(o->user, p);
+    const char *why = NULL;
+    if (p->observe || p->observe_done || p->diagnose_draw || rl_shadow_on())
+        why = "history observer";
+    else if (memcmp(saved, p, sizeof *saved))
+        why = "history callback mutation";
+    else if (!ok)
+        why = "history capture failed";
+    cursor = (unsigned char *)(saved + 1);
+    for (unsigned i = RL_PM4_SH; !why && i <= RL_PM4_UCONFIG; ++i) {
+        size_t n = saved->profile->ranges[i].count;
+        if (memcmp(cursor, saved->regs[i], 4 * n) || memcmp(cursor + 4 * n, saved->written[i], n))
+            why = "history register mutation";
+        cursor += 5 * n;
+    }
+    if (why)
+        memcpy(p, saved, sizeof *saved);
+    free(saved);
+    return why;
+}
+
+static bool prepared(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    observation *o = user;
+    if (o->called || !p->fast_writer.sealed) {
+        rl_fast_writer_reject("history second draw");
+        return false;
+    }
+    o->called = true;
+    rl_fast_creation *c = &o->creation;
+    o->stop = rl_fast_writer_snapshot(p, c);
+    if (o->stop)
+        return true;
+    const rl_fast_creation *spans = o->input.creation;
+    c->original = spans->original;
+    c->created = spans->created;
+    c->relocated = spans->relocated;
+    c->bound = spans->bound;
+    o->input.creation = c;
+    o->input.history = p;
+    o->stop = collect(o, p);
+    o->input.prepared.mapping = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
+    if (!o->stop)
+        o->stop = compare_unit(p, k, d, &o->input, &o->result, true);
+    return true;
+}
+
+const char *rl_orbis_fast_unit_observe(const rl_fast_unit_input *input, rl_fast_unit_capture *capture,
+                                       void *user, rl_fast_unit_match *out)
+{
+    if (!input || !capture || !out || input->history)
+        return "history evidence";
+    const char *invalid = validate(input);
+    if (invalid)
+        return invalid;
+    observation o = { .input = *input, .capture = capture, .user = user };
+    rl_orbis_pm4_callbacks cb = { .user = &o, .draw = prepared };
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
+    if (!p)
+        return "history storage";
+    rl_fast_unit_stream s = input->prefix;
+    const char *why = rl_fast_writer_attach(p) ? rl_fast_writer_guard(p, s.address, s.commands, s.mapping) :
+                                               "history inactive";
+    if (!why) {
+        bool ok = rl_orbis_pm4_run(p, s.address, s.commands.count);
+        why = rl_fast_writer_finish(p, s.commands);
+        if (!why)
+            why = ok && o.called ? o.stop : "history incomplete draw";
+    }
+    rl_orbis_pm4_free(p);
+    if (!why)
+        *out = o.result;
+    return why;
 }
