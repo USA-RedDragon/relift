@@ -378,6 +378,37 @@ impl<'a> Contract<'a> {
         Self::check_inner(graph, controls, None)
     }
 
+    /// Check the ordinary single-phase graph with a private issue before any
+    /// guarded loop. As for `check_unit`, debugger and trap paths are excluded.
+    pub fn check_unit_store_log(
+        original: &'a [u32],
+        ordinary: &crate::cfg::Graph,
+        controls: Controls,
+        capacity: u32,
+    ) -> Result<Self, String> {
+        if !controls.single_phase() {
+            return Err("FAST store domain".into());
+        }
+        let nodes = &ordinary.nodes;
+        if let Some(site) = nodes.iter().rposition(|n| n.inst.name().contains("STORE")) {
+            for (k, node) in nodes.iter().enumerate() {
+                for header in node.flow.successors().filter(|&to| to <= k) {
+                    if (header..=k).contains(&site) {
+                        return Err("FAST store inside loop".into());
+                    }
+                    if site > k {
+                        return Err("FAST store after loop".into());
+                    }
+                }
+            }
+        }
+        Self::check_store_log(
+            OrdinaryGraph::compare_unit(original, ordinary)?,
+            controls,
+            capacity,
+        )
+    }
+
     /// Opt in to a private record stream, never guest memory. Requires one
     /// acyclic indexed store site and the unit domain. No host permission.
     pub fn check_store_log(
@@ -385,7 +416,7 @@ impl<'a> Contract<'a> {
         controls: Controls,
         capacity: u32,
     ) -> Result<Self, String> {
-        if !controls.single_phase() || graph.cyclic() {
+        if !controls.single_phase() {
             return Err("FAST store domain".into());
         }
         if !(1..=128).contains(&capacity) {

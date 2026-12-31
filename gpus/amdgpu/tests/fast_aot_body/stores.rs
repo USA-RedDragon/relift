@@ -1,6 +1,9 @@
 use super::*;
 use relift_gpu_amdgpu::lower::fast_body::STORE_CAPACITY;
 
+#[path = "storeloops.rs"]
+pub(crate) mod storeloops;
+
 const STORE: [u32; 2] = [0xe07c_2000, 0x8004_1110];
 pub(crate) const DESCRIPTOR: [u32; 4] = [0x4000, 16 << 16, 64, 0x0001_4fac];
 

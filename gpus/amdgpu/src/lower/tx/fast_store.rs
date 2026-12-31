@@ -66,7 +66,7 @@ impl Site {
         let mut pred = vec![Vec::new(); rows.len()];
         for (k, n) in g.nodes.iter().enumerate() {
             for to in n.flow.successors() {
-                if to <= k {
+                if to <= k && to <= at {
                     return Err("FAST store cycle");
                 }
                 pred[to].push(k);

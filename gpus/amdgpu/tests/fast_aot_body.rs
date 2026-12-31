@@ -484,11 +484,11 @@ impl Case {
             .zip(Y)
             .flat_map(|(x, y)| [x.to_bits(), y.to_bits()])
             .collect();
-        if self.stores.is_some() {
-            data.extend(unit::stores::DESCRIPTOR);
-        }
         if let Some(turns) = self.turns {
             data.extend([0x1030, 0, 8, 0x3001_4fac, turns, 0.5_f32.to_bits()]);
+        }
+        if self.stores.is_some() {
+            data.extend(unit::stores::DESCRIPTOR);
         }
         if self.offset.is_some() && module.ranges.is_none() {
             data.push(12);
@@ -787,6 +787,10 @@ impl Case {
             .filter(|s| (BASE[1]..BASE[2]).contains(&s.addr))
             .count();
         let expected_reads = match self.extra {
+            _ if self.stores.is_some() && self.turns.is_some() => {
+                unit::stores::storeloops::check_trace(&traced, waves, &want);
+                14 + 4 * waves as usize + self.turns.filter(|&n| n <= 64).unwrap_or(0) as usize
+            }
             _ if self.stores.is_some() => 9 + 4 * waves as usize,
             _ if self.split_root => 0,
             _ if self.turns.is_some() => 14 + self.turns.filter(|&n| n <= 64).unwrap_or(0) as usize,
