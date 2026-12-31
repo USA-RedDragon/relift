@@ -88,6 +88,39 @@ fn issue_before_guarded_loop() {
 }
 
 #[test]
+fn keyed_loop_fault_cancels_store() {
+    use relift_gpu_amdgpu::lower::fast_body::{SlotKey, emit_unit_keyed};
+
+    let words = combined(&[]);
+    let c = check(&words, 1).unwrap();
+    let key = SlotKey {
+        declared: [4, 3],
+        reserved: [5, 2],
+    };
+    for waves in [1, 2] {
+        let m = emit_unit_keyed(&c, waves, &USERS11, false, None, None, key).unwrap();
+        assert_eq!(m.slot_key, key);
+        assert_eq!(m.store_capacity, Some(1));
+        assert_ne!(m.compute, emit(&c, waves, &USERS11, false).unwrap().compute);
+        fixture(&format!("keyloop{waves}"), "reader", &m.reader);
+        let mut active = [0_u64; 2];
+        active[waves as usize - 1] = 1 << 35;
+        for turns in [64, 65] {
+            Case {
+                turns: Some(turns),
+                stores: Some(Issues {
+                    active,
+                    capacity: 1,
+                    skip: false,
+                }),
+                ..Case::default()
+            }
+            .check(&format!("keyloop{waves}_{turns}"), &m);
+        }
+    }
+}
+
+#[test]
 fn wrong_position_or_domain() {
     let words = combined(&[]);
     let ordinary = Graph::decode(Isa::Ps5, &words).unwrap();
