@@ -39,8 +39,30 @@ fn local(i: &Inst) -> bool {
         || pixel_empty_exec_alu(i)
 }
 
+/// Follow DONE successors in the reachable graph, not physical export order.
+fn disabled_after_done(nodes: &[Node]) -> bool {
+    let mut pending: Vec<_> = nodes
+        .iter()
+        .filter(|n| n.inst.name() == "EXP" && n.inst.field("DONE") == Some(1))
+        .flat_map(|n| n.flow.successors())
+        .collect();
+    let mut visited = vec![false; nodes.len()];
+    while let Some(k) = pending.pop() {
+        if std::mem::replace(&mut visited[k], true) {
+            continue;
+        }
+        let n = &nodes[k];
+        if n.inst.name() == "EXP" && n.inst.field("EN") == Some(0) {
+            return true;
+        }
+        pending.extend(n.flow.successors());
+    }
+    false
+}
+
 /// The target, not its lexical predecessor, must perform any required clear.
 fn quiet(nodes: &[Node], width: MaskWidth, execz: bool) -> bool {
+    const DISABLED_MRTZ: u32 = 0xf800_1880;
     let mut clear = false;
     let mut null = false;
     for node in nodes {
@@ -60,7 +82,8 @@ fn quiet(nodes: &[Node], width: MaskWidth, execz: bool) -> bool {
                     && i.field("EN") == Some(0)
                     && i.field("DONE") == Some(1)
                     && i.field("VM") == Some(1)
-                    && (i.field("TGT") == Some(9) || clear && i.field("TGT") == Some(0)) =>
+                    && (i.field("TGT") == Some(9)
+                        || clear && (i.field("TGT") == Some(0) || i.raw[0] == DISABLED_MRTZ)) =>
             {
                 null = true
             }
@@ -192,6 +215,11 @@ impl<'a> Exits<'a> {
             .position(|n| n.inst.name() == "EXP")
             .ok_or_else(|| stop("PIX1 missing color"))?;
         if !super::mrt::terminal(&nodes[first..end]) {
+            if disabled_after_done(nodes) {
+                return Err(stop(
+                    "PIX1 final color sequence: disabled export after DONE",
+                ));
+            }
             return Err(stop("PIX1 final color sequence"));
         }
         let mut entries = vec![false; nodes.len()];

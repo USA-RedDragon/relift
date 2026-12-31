@@ -177,3 +177,71 @@ fn every_slot_on_every_path() {
         reject(&[&SETUP[..], &output].concat(), MIX, why);
     }
 }
+
+fn disabled_exit(compare: u32, export: u32) -> Vec<u32> {
+    let mut words = SETUP.to_vec();
+    words.extend([
+        0xbe9e_047e,
+        0xbefe_0a7e,
+        compare,
+        0x8a9e_6a1e,
+        0xbf84_000a,
+        0xbefe_041e,
+    ]);
+    words.extend(OUTPUTS);
+    words.extend([0xbefe_0480, export, 0, END]);
+    words
+}
+
+#[test]
+fn disabled_outputs_only_on_empty_exit() {
+    for (name, compare) in [
+        ("all", 0x7c02_0480),
+        ("some", 0x7c02_04f2),
+        ("none", 0x7c02_08f2),
+    ] {
+        let p =
+            compile(&disabled_exit(compare, 0xf800_1880), MIX).expect("PIX1 cleared depth exit");
+        assert_eq!(
+            (p.shader_mask, p.depth_format, p.color_format),
+            (0x1ff, 1, MIX)
+        );
+        dump(name, &p);
+        for target in [0xf800_1800, 0xf800_1c00, 0xf800_1890] {
+            let equivalent = compile(&disabled_exit(compare, target), MIX).unwrap();
+            assert_eq!(p.fragment, equivalent.fragment);
+        }
+    }
+}
+
+#[test]
+fn disabled_is_not_a_second_export_run() {
+    let mut after = [&SETUP[..], &OUTPUTS].concat();
+    after.pop();
+    after.extend([0xf800_1c00, 0, END]);
+    reject(&after, MIX, "disabled export after DONE");
+    reject(&[0xf800_1890, 0, END], 0, "final color sequence");
+    for export in [
+        0xf800_0880,
+        0xf800_1080,
+        0xf800_1881,
+        0xf800_1c80,
+        0xf800_1810,
+    ] {
+        reject(&disabled_exit(0x7c02_04f2, export), MIX, "quiet target");
+    }
+    let good = disabled_exit(0x7c02_04f2, 0xf800_1880);
+    for (index, word, why) in [
+        (9, 0xbf84_000b, "quiet target"),
+        (9, 0xbf85_000a, "exit condition"),
+        (20, 0xbefe_0380, "quiet target"),
+        (20, 0xbefe_0481, "quiet target"),
+    ] {
+        let mut altered = good.clone();
+        altered[index] = word;
+        reject(&altered, MIX, why);
+    }
+    let mut repeated = good;
+    repeated.splice(23..23, [0xf800_1880, 0]);
+    reject(&repeated, MIX, "quiet target");
+}
