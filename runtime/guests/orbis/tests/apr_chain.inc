@@ -812,6 +812,106 @@ TEST(orbis_local_apr_prt_order)
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
+static void amm_mixed_stop(const char *kind, const char *text)
+{
+    if (strcmp(kind, "orbis-ampr") || !strstr(text, "ordered AMM mapping failed") ||
+        !rl_orbis_guest_accessible(RL_AMM_START, 8, RL_VM_W) || rl_orbis_ld64(APR_DST) != 7 ||
+        rl_orbis_ld64(APR_DST + 8) != 0 || rl_orbis_ld64(APR_DST + 16) != 0 ||
+        rl_orbis_ld64(APR_DONE) != 99 || rl_orbis_ld64(APR_ID))
+        _exit(98);
+}
+
+#ifdef __linux__
+static void *amm_mixed_wait(void *arg)
+{
+    apr_counter_waiter *w = arg;
+    apr_wait_entered = &w->entered;
+    w->rc = H1("sceAmprAmmWaitCommandBufferCompletion", w->ticket);
+    atomic_store(&w->done, true);
+    return NULL;
+}
+#endif
+
+static int amm_mixed_child(void *arg)
+{
+    alarm(15);
+    const int mode = *(const int *)arg;
+    const uint64_t obj = APR_OBJ + 64, buf = DATA + 0x1200, dst = RL_AMM_START;
+    if (rl_orbis_amm_give(32 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PAGE, APR_DONE) ||
+        H3("sceAmprCommandBufferSetBuffer", obj, buf, 512) ||
+        H3("sceAmprAmmCommandBufferMapAsPrt", obj, dst, RL_ORBIS_PAGE) ||
+        H6("sceAmprCommandBufferWriteCounter_04_00", obj, 2, 1, 7, 0, 0) ||
+        H6("sceAmprAmmCommandBufferAllocatePaForPrt", obj, dst, RL_ORBIS_PAGE, RL_ORBIS_DIRECT_CACHED_SHARED, 3, 0) ||
+        H6("sceAmprCommandBufferWriteAddressFromCounter_04_00", obj, APR_DST, 2, 0, 0, 0) ||
+        H3("sceAmprCommandBufferWriteAddressOnCompletion", obj, APR_DST + 8, 17))
+        return 91;
+    if (mode == 1) {
+        if (H6("sceAmprAmmCommandBufferAllocatePaForPrt", obj, dst, RL_ORBIS_PAGE, RL_ORBIS_DIRECT_CACHED_SHARED, 3, 0))
+            return 92;
+        rl_orbis_set_stop_hook(amm_mixed_stop);
+    } else if (H6("sceAmprCommandBufferWaitOnCounter_04_00", obj, 3, 1, 1, 0, 0)) {
+        return 93;
+    }
+    if (H6("sceAmprCommandBufferWriteAddressFromCounter_04_00", obj, mode == 2 ? APR_DST : APR_DST + 16, 2, 0, 0, 0) ||
+        H3("sceAmprAmmCommandBufferUnmapToPrt", obj, dst, RL_ORBIS_PAGE))
+        return 94;
+    rl_st64(rl_orbis_mem(), APR_DONE, 99);
+    const uint32_t used = rl_ld32(rl_orbis_mem(), obj + 4);
+    if (H6("sceAmprAmmSubmitCommandBuffer2", buf, used, 0, APR_DONE, APR_ID, 0) || mode ||
+        !rl_orbis_guest_accessible(dst, 8, RL_VM_W) || rl_orbis_ld64(APR_DST) != 7 ||
+        rl_orbis_ld64(APR_DST + 8) || rl_orbis_ld64(APR_DST + 16) || rl_orbis_ld64(APR_DONE) != 99)
+        return 95;
+    const uint32_t ticket = rl_ld32(rl_orbis_mem(), APR_ID);
+    if (!ticket || H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256) ||
+        H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 2, 1, 7, 0, 0) ||
+        H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 2, 1, 11, 0, 0) ||
+        H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 3, 1, 1, 0, 0))
+        return 96;
+#ifdef __linux__
+    apr_counter_waiter w = { .ticket = ticket, .rc = UINT64_MAX };
+    pthread_t worker;
+    if (pthread_create(&worker, NULL, amm_mixed_wait, &w) || !apr_wait_flag(&w.entered) || atomic_load(&w.done))
+        return 97;
+#endif
+    if (H3("sceAmprAmmSubmitCommandBuffer", APR_BUF, 88, 0))
+        return 99;
+#ifdef __linux__
+    if (pthread_join(worker, NULL) || w.rc || !atomic_load(&w.done))
+        return 100;
+#endif
+    return H1("sceAmprAmmWaitCommandBufferCompletion", ticket) || !rl_orbis_apr_uncommitted_prt(dst, 8) ||
+           rl_orbis_ld64(APR_DST) != 7 || rl_orbis_ld64(APR_DST + 8) != 17 ||
+           rl_orbis_ld64(APR_DST + 16) != 11 || rl_orbis_ld64(APR_DONE) != 0 ? 101 : 0;
+}
+
+TEST(orbis_local_amm_mixed_order)
+{
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAmprAmmGetVirtualAddressRanges,sceAmprAmmCommandBufferMapAsPrt,"
+                    "sceAmprAmmCommandBufferAllocatePaForPrt,sceAmprAmmCommandBufferUnmapToPrt,"
+                    "sceAmprCommandBufferWriteAddressFromCounter_04_00,sceAmprCommandBufferWriteAddressOnCompletion,"
+                    "sceAmprCommandBufferWaitOnCounter_04_00,sceAmprCommandBufferWriteCounter_04_00,"
+                    "sceAmprAmmSubmitCommandBuffer,sceAmprAmmSubmitCommandBuffer2,sceAmprAmmWaitCommandBufferCompletion", 1), 0);
+    g_c = boot_profile(NULL, true);
+    CHECK(g_c);
+    CHECK_EQ(rl_orbis_vm()->size, RL_AMM_END);
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, 0);
+    rl_st64(rl_orbis_mem(), APR_ARG + 8, 0);
+    for (unsigned i = 0; i < 3; ++i)
+        rl_st64(rl_orbis_mem(), APR_DST + 8 * i, 0);
+    rl_st64(rl_orbis_mem(), APR_ID, 0);
+    char out[4096];
+    for (int mode = 0; mode < 3; ++mode) {
+        const int rc = in_child(amm_mixed_child, &mode, out, sizeof out);
+        if (!mode && rc == 70 && strstr(out, "AMM mappings must precede nonmapping commands"))
+            fprintf(stderr, "red: interleaved AMM command rejected\n");
+        CHECK_EQ(rc, mode ? 70 : 0);
+        if (mode)
+            CHECK(strstr(out, mode == 1 ? "ordered AMM mapping failed" : "invalid command completion output") != NULL);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static int apr_first_copy(void *arg)
 {
     const unsigned mode = *(const unsigned *)arg;

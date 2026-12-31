@@ -17,7 +17,7 @@ typedef struct apr_local_step {
 typedef struct apr_local_list {
     uint64_t object, buffer;
     uint32_t capacity, used, count, cursor, ticket;
-    bool pending, running, submitted, amm, id_published;
+    bool pending, running, failed, submitted, amm, id_published;
     uint64_t order, result, id;
     apr_local_step steps[APR_LOCAL_STEPS];
     uint8_t saved[APR_LOCAL_CAP];
@@ -228,7 +228,7 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
             p->buffer = ampr_u64(state.buffer);
             p->capacity = ampr_u32(state.capacity);
             p->used = p->count = p->cursor = p->ticket = 0;
-            p->pending = p->running = p->submitted = p->amm = p->id_published = false;
+            p->pending = p->running = p->failed = p->submitted = p->amm = p->id_published = false;
             p->result = p->id = p->order = 0;
         }
         for (unsigned i = 0; i < APR_LOCAL_SLOTS && !error; ++i)
@@ -433,7 +433,7 @@ static const char *apr_local_pump(void)
         apr_local_list *next = NULL;
         for (unsigned i = 0; i < APR_LOCAL_SLOTS; ++i) {
             apr_local_list *p = apr_local_lists + i;
-            if (p->pending && !p->running && p->order > after[p->amm] &&
+            if (p->pending && !p->running && !p->failed && p->order > after[p->amm] &&
                 (!next || (p->amm != next->amm ? p->amm : p->order < next->order)))
                 next = p;
         }
@@ -443,8 +443,11 @@ static const char *apr_local_pump(void)
         const char *error = next->amm ? amm_advance(next) : apr_local_preflight(next, 0, 0);
         if (!error && !next->amm)
             error = apr_local_advance(next);
-        if (error)
+        if (error) {
+            if (next->amm && next->cursor)
+                next->failed = true;
             return error;
+        }
         if (next->pending && next->cursor == before)
             after[next->amm] = next->order;
         else
@@ -544,13 +547,51 @@ static bool amm_stage(const apr_local_list *p, rl_prt_output *out, unsigned *cou
     return true;
 }
 
+static const char *amm_ordered(apr_local_list *p, rl_prt_output *out)
+{
+    for (; p->cursor < p->count; ++p->cursor) {
+        const apr_local_step *s = p->steps + p->cursor;
+        if (s->kind >= AMM_MAP) {
+            const rl_prt_op op = {s->addr, s->value, s->index, s->mask};
+            if (!rl_orbis_prt_apply(&op, 1))
+                return "ordered AMM mapping failed";
+        } else if (s->kind == APR_STORE) {
+            apr_local_values[s->index] = (uint32_t)s->value;
+        } else if (s->kind == APR_WAIT && !apr_local_ready(s, apr_local_values)) {
+            if (p->id && !p->id_published && !rl_orbis_prt_transaction(NULL, 0, out, 1))
+                return "submission ID became inaccessible";
+            p->id_published = p->id != 0;
+            return NULL;
+        } else if (s->kind == APR_SIGNAL || s->kind == APR_COPY_COUNTER || s->kind == APR_TIME) {
+            const uint64_t value = s->kind == APR_COPY_COUNTER ? apr_local_values[s->index] :
+                s->kind == APR_TIME ? h_sceKernelGetProcessTimeCounter(NULL) : s->value;
+            const rl_prt_output write = {s->addr, ampr_u64(value), 8};
+            if (!rl_orbis_prt_transaction(NULL, 0, &write, 1))
+                return "ordered AMM output failed";
+        }
+    }
+    unsigned n = (p->id != 0) + (p->result != 0);
+    for (unsigned i = 0; i < p->count; ++i) {
+        const apr_local_step *s = p->steps + i;
+        if (s->kind == APR_COMPLETE || s->kind == APR_TIME_COMPLETE) {
+            const uint64_t value = s->kind == APR_TIME_COMPLETE ? h_sceKernelGetProcessTimeCounter(NULL) : s->value;
+            out[n++] = (rl_prt_output){s->addr, ampr_u64(value), 8};
+        }
+    }
+    if (!rl_orbis_prt_transaction(NULL, 0, out + p->id_published, n - p->id_published))
+        return "ordered AMM completion failed";
+    p->pending = false;
+    pthread_cond_broadcast(&apr_local_changed);
+    return NULL;
+}
+
 static const char *amm_advance(apr_local_list *p)
 {
     uint32_t counters[256];
     rl_prt_op ops[RL_PRT_MAX];
     rl_prt_output out[RL_PRT_MAX + 2];
     unsigned memory = 0, n = 0;
-    bool blocked = false;
+    bool blocked = false, ordered = false;
     memcpy(counters, apr_local_values, sizeof counters);
     if (!apr_local_matches(p) || (p->id && !amm_stage(p, out, &n, p->id, p->ticket, 4)) ||
         (p->result && !amm_stage(p, out, &n, p->result, 0, 8)))
@@ -560,8 +601,7 @@ static const char *amm_advance(apr_local_list *p)
         if (!amm_enabled(apr_local_commands[s->kind]))
             return "command opt-in was removed";
         if (s->kind >= AMM_MAP) {
-            if (i != memory)
-                return "AMM mappings must precede nonmapping commands";
+            ordered |= i != memory;
             ops[memory++] = (rl_prt_op){s->addr, s->value, s->index, s->mask};
         } else if (s->kind == APR_STORE) {
             counters[s->index] = (uint32_t)s->value;
@@ -576,6 +616,8 @@ static const char *amm_advance(apr_local_list *p)
                 return "invalid command completion output";
         }
     }
+    if (ordered)
+        return amm_ordered(p, out);
     const unsigned first = p->id_published;
     if (blocked) {
         if (p->id && !p->id_published && !rl_orbis_prt_transaction(NULL, 0, out, 1))
@@ -614,13 +656,15 @@ static uint64_t amm_submit(rl_orbis_call *k, const char *api, uint64_t result, u
         p->id = id;
         p->order = ++apr_local_order;
         error = amm_advance(p);
-        if (error) {
+        if (error && p->cursor) {
+            p->failed = true;
+        } else if (error) {
             p->amm = p->pending = p->submitted = false;
             p->order = p->id = p->result = p->ticket = 0;
         } else {
             if (id)
                 amm_issued = p->ticket;
-            if (!p->pending)
+            if (!p->pending || p->cursor)
                 error = apr_local_pump();
         }
     }
