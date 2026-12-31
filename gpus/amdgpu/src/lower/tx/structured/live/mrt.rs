@@ -2,15 +2,32 @@ use super::exits::{Action, Exits};
 use super::{Graph, Res, stop};
 use crate::cfg::Node;
 
-/// Only the uninterrupted final run may export. Entry into the middle is
-/// rejected by Exits; VM, DONE, compression and channels belong to the same
-/// export validator as ordinary sampled pixels, including Z before color.
+/// A normalized wait may separate exports. After EXPCNT reaches zero a
+/// plain move may reuse an earlier export source. Keep both instructions
+/// in place: Facts checks VM and scalar readiness at the actual use, and
+/// the emitter captures each output before any later register overwrite.
+/// Exits rejects interior entries; sampled_exports checks the EXP subsequence.
 pub(super) fn terminal(nodes: &[Node]) -> bool {
-    nodes.iter().all(|n| {
-        n.inst.name() == "EXP"
-            && matches!(n.inst.field("TGT"), Some(0..=8))
-            && n.inst.field("EN").is_some_and(|v| v != 0)
-    })
+    let mut drained = false;
+    for node in nodes {
+        let i = &node.inst;
+        match i.name() {
+            "EXP" => {
+                if !matches!(i.field("TGT"), Some(0..=8)) || i.field("EN").unwrap_or(0) == 0 {
+                    return false;
+                }
+                drained = false;
+            }
+            "S_WAITCNT" => drained |= i.raw[0] & 0x70 == 0,
+            "V_MOV_B32" if drained => {
+                if !matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL") {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    nodes.last().is_some_and(|n| n.inst.name() == "EXP")
 }
 
 pub(super) fn requirements(graph: &Graph, exits: &Exits<'_>, color_format: u32) -> Res<(u32, u32)> {

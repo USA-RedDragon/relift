@@ -135,6 +135,9 @@ fn column_fault_before_export() {
     };
     let p = lower_pixel_aot(&words, &launch, 0, limits).unwrap();
     dump("column", &p);
+    words.splice(14..14, WAIT_MOVE);
+    let p = lower_pixel_aot(&words, &launch, 0, limits).unwrap();
+    dump("gap-column", &p);
 }
 
 fn reject(words: &[u32], format: u32, reason: &str) {
@@ -244,4 +247,52 @@ fn disabled_is_not_a_second_export_run() {
     let mut repeated = good;
     repeated.splice(23..23, [0xf800_1880, 0]);
     reject(&repeated, MIX, "quiet target");
+}
+
+const WAIT_MOVE: [u32; 2] = [0xbf8c_0000, 0x7e06_0302];
+
+#[test]
+fn interleaved_exports() {
+    let mut words = disabled_exit(0x7c02_04f2, 0xf800_1880);
+    words[9] = 0xbf84_000c;
+    words.splice(15..15, WAIT_MOVE);
+    let p = compile(&words, MIX).expect("PIX1 wait and move between exports");
+    assert_eq!((p.shader_mask, p.depth_format), (0x1ff, 1));
+    dump("gap-retire", &p);
+    let mut words = [&SETUP[..], &OUTPUTS].concat();
+    words.insert(7, WAIT_MOVE[0]);
+    let p = compile(&words, MIX).unwrap();
+    dump("gap-wait", &p);
+    let mut words = [&SETUP[..], &OUTPUTS].concat();
+    words.splice(9..9, [WAIT_MOVE[0], 0x7e06_02ff, 0x3f00_0000]);
+    dump("gap-literal", &compile(&words, MIX).unwrap());
+}
+
+#[test]
+fn export_gap_does_not_authorize_effects() {
+    let pair = [0xf800_1001, 3, 0xf800_0811, 3, END];
+    let with = |middle: &[u32]| [&pair[..2], middle, &pair[2..]].concat();
+    for gap in [
+        &[WAIT_MOVE[1]][..],
+        &[0xbf8c_0010, WAIT_MOVE[1]],
+        &[WAIT_MOVE[0], 0xbefe_0480],
+        &[WAIT_MOVE[0], 0xdc30_8000, 0x0700_0002],
+        &[WAIT_MOVE[0], 0xbf82_0000],
+    ] {
+        reject(&with(gap), 0x11, "final color sequence");
+    }
+    reject(&with(&[WAIT_MOVE[0], 0x7e06_03fe]), 0x11, "undefined");
+    let mut branch = vec![0xbf07_8000, 0xbf85_0002];
+    branch.extend(with(&WAIT_MOVE));
+    reject(&branch, 0x11, "control enters export");
+    let mut after = pair.to_vec();
+    after.insert(4, WAIT_MOVE[0]);
+    reject(&after, 0x11, "final color sequence");
+    let mut reset = [&SETUP[..], &OUTPUTS].concat();
+    reset.insert(9, WAIT_MOVE[1]);
+    reset.insert(7, WAIT_MOVE[0]);
+    reject(&reset, MIX, "final color sequence");
+    let mut before = with(&WAIT_MOVE);
+    before[0] |= 1 << 11;
+    reject(&before, 0x11, "DONE last");
 }
