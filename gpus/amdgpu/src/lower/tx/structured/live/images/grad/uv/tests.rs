@@ -91,6 +91,10 @@ fn linked_center() {
     let mut later = words.clone();
     later.splice(10..10, [0xf080_0f08, 0x0082_0c04, WAIT]);
     reject(&later, 2, 3, "later");
+    for code in [0xf09c_0f18, 0xf09c_0f28, 0xf0bc_0108] {
+        later[10] = code;
+        reject(&later, 2, 3, "later view class");
+    }
     let mut missing = words.clone();
     missing.splice(7..9, [0x7e10_0304, 0x7e12_0305, 0x7e14_0304, 0x7e16_0305]);
     reject(&missing, 2, 3, "missing sample");

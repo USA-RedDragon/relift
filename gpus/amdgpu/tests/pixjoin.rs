@@ -286,3 +286,60 @@ fn reject_unproved_paths() {
     let e = lower_pixel_aot(&late, &launch(), 0, limits).unwrap_err();
     assert!(e.to_string().contains("final color sequence"), "{e}");
 }
+
+#[test]
+fn cube_array_depth() {
+    let mut o = launch();
+    o.user_sgprs = 32;
+    let limits = PixelLimits { slots: 4, ..LIMITS };
+    let mut words = [
+        0x7e00_02f0,
+        0x7e02_02f0,
+        0x7e04_0280,
+        0xf09c_0118,
+        0x0040_0400,
+        WAIT,
+        0xf09c_0228,
+        0x00a3_0500,
+        WAIT,
+        0xbe94_03ff,
+        0x0800_2092,
+        0xf0bc_0108,
+        0x00a6_0600,
+        WAIT,
+        0xf09c_0818,
+        0x0040_0700,
+        WAIT,
+        COLOR,
+        0x0706_0504,
+        END,
+    ];
+    let dynamic = lower_pixel_aot(&words, &o, 0, limits).expect("PIX1 mixed dynamic");
+    assert!(dynamic.exact_slots.is_empty());
+    assert_eq!(dynamic.slot_views, [3, 5, 257, 3]);
+    dump("three_dynamic", &dynamic);
+    let direct = limits
+        .lower_exact(&words, &o, 0)
+        .expect("PIX1 mixed direct");
+    assert_eq!(direct.limits.slots, 3);
+    assert_eq!(direct.exact_slots, [0, 1, 2, 0]);
+    assert_eq!(direct.slot_views, [3, 5, 257]);
+    for p in [&dynamic, &direct] {
+        p.require_views(&[3, 5, 257]).unwrap();
+        assert!(p.require_views(&[3, 5, 1]).is_err());
+        p.require_comparison(true, true).unwrap();
+        assert!(p.require_comparison(true, false).is_err());
+    }
+    dump("three_exact", &direct);
+    let short = PixelLimits { slots: 2, ..limits };
+    let err = lower_pixel_aot(&words, &o, 0, short).unwrap_err();
+    assert!(err.to_string().contains("view capacity"));
+    let err = short.lower_exact(&words, &o, 0).unwrap_err();
+    assert!(err.to_string().contains("exact slot capacity"));
+    words[7] = 0x0040_0500;
+    let crossed = limits.lower_exact(&words, &o, 0).unwrap();
+    assert_eq!(crossed.exact_slots, [0, 1, 2, 0]);
+    words[11] |= 5 << 3;
+    let err = limits.lower_exact(&words, &o, 0).unwrap_err();
+    assert!(err.to_string().contains("image view"));
+}

@@ -69,6 +69,10 @@ fn require_defined_whole_quad() {
     let mut later = words.clone();
     later.splice(9..9, [0xf080_0f08, 0x0082_0c04, WAIT]);
     reject(&later, 0x302, "later unproved");
+    for code in [0xf09c_0f18, 0xf09c_0f28, 0xf0bc_0108] {
+        later[9] = code;
+        reject(&later, 0x302, "later view class");
+    }
     let mut dynamic = words.clone();
     dynamic.splice(2..4, [0x1008_0400]);
     reject(&dynamic, 0x302, "dynamic scale");
