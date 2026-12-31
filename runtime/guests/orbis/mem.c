@@ -191,6 +191,9 @@ static uint64_t g_fragment_serial, g_fragment_generation;
 static uint64_t g_fragment_read;
 #endif
 static bool g_versions, g_cpu_rollback_failed;
+#if defined(__linux__)
+static bool g_delta_unmap_failed;
+#endif
 static uint64_t g_versions_map;
 static uint64_t g_pixel_topology;
 
@@ -2017,7 +2020,13 @@ static rl_orbis_direct_result pin_locked(uint64_t addr, uint64_t size, rl_orbis_
         return RL_DIRECT_INCONSISTENT;
     if (!token)
         return RL_DIRECT_OK;
+    if (g_cpu_rollback_failed)
+        return RL_DIRECT_CPU;
     const direct_alloc *a = direct_view_at(addr)->alloc;
+#if defined(__linux__)
+    if (a->delta_view || g_delta_unmap_failed)
+        return RL_DIRECT_ALIAS;
+#endif
     g_pin = (direct_pin){ ++g_pin_serial, addr, size, a->offset + runs[0].offset };
     *token = g_pin.token;
     return RL_DIRECT_OK;
@@ -3021,7 +3030,7 @@ const char *rl_orbis_version_publish(uint64_t *version, uint64_t addr, const uin
                                      const uint8_t *after, size_t bytes)
 {
     pthread_mutex_lock(&g_lock);
-    if (!versions_available_locked())
+    if (g_pin.token || !versions_available_locked())
         *version = 0;
     const char *reason = rl_versions_publish_locked(version, addr, before, after, bytes);
     pthread_mutex_unlock(&g_lock);
@@ -4201,8 +4210,10 @@ static const char *direct_gpu_delta(uint64_t addr, const uint8_t *before, const 
             return "GPU copyback cannot map backing";
         a->mapped = true;
         store((uint8_t *)view + skip, before + done, after + done, bytes);
-        if (munmap(view, skip + bytes))
+        if (munmap(view, skip + bytes)) {
+            g_delta_unmap_failed = true;
             return "GPU copyback cannot unmap backing";
+        }
 #else
         store(a->backing.host + offset, before + done, after + done, bytes);
 #endif
@@ -4216,7 +4227,8 @@ static const char *publish_delta(uint64_t addr, const uint8_t *before, const uin
 {
     if (!locked)
         pthread_mutex_lock(&g_lock);
-    write_backstop_locked(addr, n);
+    if (!g_pin.token)
+        write_backstop_locked(addr, n);
     const char *reason = NULL;
     if (addr > g_vm.size || n > g_vm.size - addr)
         reason = "vm-delta-outside-space";
@@ -4225,10 +4237,27 @@ static const char *publish_delta(uint64_t addr, const uint8_t *before, const uin
         size_t bytes = RL_ORBIS_PAGE - at % RL_ORBIS_PAGE;
         if (bytes > n - offset)
             bytes = n - offset;
+#if defined(__linux__)
+        if (g_pin.token) {
+            rl_vm_block b = rl_vm_query(&g_vm, at);
+            if (b.size && bytes > b.size - (at - b.addr))
+                bytes = b.size - (at - b.addr);
+            if (gpu_direct_block(&b)) {
+                const direct_view *v = direct_view_at(at);
+                if (v && pin_overlaps(g_pin.physical, v->alloc->offset, v->alloc->size) &&
+                    memcmp(before + offset, after + offset, bytes)) {
+                    reason = "GPU copyback pinned allocation";
+                    break;
+                }
+            }
+        }
+#endif
         if (memcmp(before + offset, after + offset, bytes) && !rl_orbis_compute_view_writable_locked(at, bytes))
             reason = "compute copyback needs a writable mapping";
         offset += bytes;
     }
+    if (!reason && g_pin.token)
+        write_backstop_locked(addr, n);
     size_t start = 0;
     for (size_t offset = 0; !reason && offset < n;) {
         uint64_t at = addr + offset;

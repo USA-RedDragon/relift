@@ -5,6 +5,7 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 static const uint64_t base = UINT64_C(0x200010000), page = RL_ORBIS_PAGE;
@@ -113,6 +114,84 @@ TEST(orbis_direct_lease_hidden_cpu)
     CHECK(rl_orbis_mapped(base + 12 * page, page));
     CHECK(rl_orbis_direct_unpin(token));
 }
+
+#ifdef __linux__
+extern _Thread_local size_t test_orbis_reject_delta;
+
+static void *publish_while_pinned(void *arg)
+{
+    const uint8_t before = 0, after = 9;
+    const char **reason = arg;
+    *reason = rl_orbis_compute_publish(base + 3 * page, &before, &after, 1, false);
+    return NULL;
+}
+
+TEST(orbis_direct_lease_copyback)
+{
+    uint64_t out = setup_span();
+    CHECK(out);
+    CHECK_EQ(rl_orbis_direct_allocate(9 * page, 10 * page, page, page, 12, out), 0);
+    CHECK_EQ(attach(out, 4, 1, 8, 0x30), 0);
+    rl_orbis_direct_run run;
+    uint64_t token, next;
+    size_t n;
+    CHECK_EQ(rl_orbis_direct_pin(base, page, &run, 1, &n, &token), RL_DIRECT_OK);
+    pthread_t worker;
+    const char *reason = NULL;
+    CHECK_EQ(pthread_create(&worker, NULL, publish_while_pinned, &reason), 0);
+    CHECK_EQ(pthread_join(worker, NULL), 0);
+    CHECK(reason && !strcmp(reason, "GPU copyback pinned allocation"));
+    uint8_t before = 0, after = 17, got = 0;
+    CHECK(rl_orbis_agc_read(base + 3 * page, &got, 1));
+    CHECK_EQ(got, 0);
+    CHECK(!rl_orbis_draw_publish(base, &before, &before, 1, false));
+    CHECK(!rl_orbis_draw_publish(base + 4 * page, &before, &after, 1, false));
+    CHECK(rl_orbis_agc_read(base + 4 * page, &got, 1));
+    CHECK_EQ(got, after);
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK_EQ(rl_orbis_direct_pin(base, page, &run, 1, &n, &next), RL_DIRECT_OK);
+    CHECK(!rl_orbis_direct_unpin(token));
+    uint64_t start;
+    size_t bytes;
+    CHECK(!rl_orbis_compute_view_lock(base, &start, &bytes));
+    test_orbis_reject_delta = 8 * page;
+    reason = rl_orbis_draw_publish(base, &before, &after, 1, true);
+    rl_orbis_compute_view_unlock();
+    CHECK(reason && !strcmp(reason, "GPU copyback pinned allocation"));
+    CHECK_EQ(test_orbis_reject_delta, 8 * page);
+    CHECK(rl_orbis_agc_read(base, &got, 1));
+    CHECK_EQ(got, 0);
+    CHECK(rl_orbis_direct_unpin(next));
+    CHECK(!rl_orbis_draw_publish(base, &before, &after, 1, false));
+    CHECK_EQ(test_orbis_reject_delta, 0);
+    CHECK(rl_orbis_agc_read(base, &got, 1));
+    CHECK_EQ(got, after);
+    CHECK_EQ(rl_orbis_direct_pin(base, page, &run, 1, &n, &token), RL_DIRECT_OK);
+    CHECK(rl_orbis_direct_unpin(token));
+}
+
+TEST(orbis_direct_lease_resident)
+{
+    uint64_t out = setup_span();
+    CHECK(out);
+    uint8_t before = 0, after = 1, got = 0;
+    CHECK(!rl_orbis_draw_publish(base + 3 * page, &before, &after, 1, false));
+    CHECK(rl_orbis_agc_read(base + 3 * page, &got, 1));
+    CHECK_EQ(got, after);
+    rl_orbis_direct_run run;
+    uint64_t token;
+    size_t n;
+    CHECK(rl_orbis_direct_pin(base, page, &run, 1, &n, &token) == RL_DIRECT_ALIAS);
+    CHECK_EQ(token, 0);
+    CHECK_EQ(n, 0);
+    CHECK_EQ(rl_orbis_munmap(base, 4 * page), 0);
+    CHECK_EQ(rl_orbis_direct_release(page, 8 * page), 0);
+    CHECK_EQ(rl_orbis_direct_allocate(page, 9 * page, 8 * page, page, 12, out), 0);
+    CHECK_EQ(attach(out, 0, 4, 0, 0x30), 0);
+    CHECK_EQ(rl_orbis_direct_pin(base, page, &run, 1, &n, &token), RL_DIRECT_OK);
+    CHECK(rl_orbis_direct_unpin(token));
+}
+#endif
 
 typedef enum mutation {
     ATTACH, FIXED, REPLACE, SPLIT, REBIND, PROTECT, TYPE_PROTECT, FLEX_PROTECT, CPU_PROTECT,

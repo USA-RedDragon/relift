@@ -61,6 +61,89 @@ int __wrap_rl_vm_set(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uin
     return __real_rl_vm_set(vm, addr, size, perm, tag, content);
 }
 
+TEST(orbis_direct_lease_prefix)
+{
+    uint64_t out = setup(), gpu = META + PAGE;
+    CHECK(out);
+    CHECK_EQ(rl_orbis_direct_allocate(9 * PAGE, 10 * PAGE, PAGE, PAGE, 12, out), 0);
+    CHECK_EQ(attach(out, gpu, 1, 8, 0x30), 0);
+    rl_orbis_versions_enable(true);
+    uint64_t version = rl_orbis_before_copy(META, PAGE);
+    uint64_t control = rl_orbis_before_copy(BASE, PAGE);
+    rl_orbis_color watched = color;
+    watched.dcc_base = gpu - watched.dcc_bytes;
+    uint64_t generation = rl_orbis_fragment_arm(&watched);
+    CHECK(version && control && generation);
+    rl_orbis_direct_run run;
+    size_t n;
+    uint64_t token;
+    CHECK_EQ(rl_orbis_direct_pin(gpu, PAGE, &run, 1, &n, &token), RL_DIRECT_OK);
+    uint8_t before[2] = { 0 }, after[2] = { 3, 7 }, got[2];
+    const char *why = rl_orbis_draw_publish(gpu - 1, before, after, 2, false);
+    CHECK(why && !strcmp(why, "GPU copyback pinned allocation"));
+    uint64_t owner = version;
+    why = rl_orbis_version_publish(&owner, gpu - 1, before, after, 2);
+    CHECK(why && !strcmp(why, "GPU copyback pinned allocation"));
+    CHECK_EQ(owner, 0);
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK(rl_orbis_unchanged(META, PAGE, version));
+    CHECK(rl_orbis_fragment_current(&watched, generation));
+    CHECK(rl_orbis_agc_read(gpu - 1, got, 2));
+    CHECK(!memcmp(got, before, 2));
+    CHECK_EQ(rl_orbis_direct_pin(gpu, PAGE, &run, 1, &n, &token), RL_DIRECT_OK);
+    owner = version;
+    CHECK(!rl_orbis_version_publish(&owner, gpu - 1, before, after, 1));
+    CHECK_EQ(owner, 0);
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK(!rl_orbis_unchanged(META, PAGE, version));
+    CHECK(rl_orbis_unchanged(BASE, PAGE, control));
+    CHECK(!rl_orbis_fragment_current(&watched, generation));
+    CHECK(rl_orbis_agc_read(gpu - 1, got, 2));
+    CHECK_EQ(got[0], after[0]);
+    CHECK_EQ(got[1], before[1]);
+    after[0] = 5;
+    CHECK(!rl_orbis_compute_publish(gpu - 1, got, after, 2, false));
+    CHECK(rl_orbis_agc_read(gpu - 1, got, 2));
+    CHECK(!memcmp(got, after, 2));
+    why = rl_orbis_draw_publish(gpu + PAGE, before, after, 2, false);
+    CHECK(why && !strcmp(why, "compute copyback needs a writable mapping"));
+    why = rl_orbis_compute_publish(UINT64_MAX, before, after, 2, false);
+    CHECK(why && !strcmp(why, "vm-delta-outside-space"));
+    rl_orbis_versions_enable(false);
+}
+
+TEST(orbis_direct_lease_rollback)
+{
+    uint64_t out = setup(), hidden = ALIAS + 2 * PAGE, gpu = hidden + PAGE;
+    CHECK(out);
+    CHECK_EQ(rl_orbis_direct_allocate(9 * PAGE, 10 * PAGE, PAGE, PAGE, 12, out), 0);
+    CHECK_EQ(attach(out, gpu, 1, 8, 0x30), 0);
+    fail_set = 1;
+    CHECK_EQ(attach(out, hidden, 1, 8, 3), RL_ORBIS_ENOMEM);
+    CHECK_EQ(failed_sets, 1);
+    rl_orbis_direct_run run;
+    size_t n;
+    uint64_t token;
+    CHECK_EQ(rl_orbis_direct_pin(gpu, PAGE, &run, 1, &n, &token), RL_DIRECT_OK);
+    CHECK(rl_orbis_direct_unpin(token));
+    failed_sets = 0;
+    fail_set = 2;
+    CHECK_EQ(attach(out, hidden, 1, 8, 3), RL_ORBIS_EIO);
+    CHECK_EQ(failed_sets, 2);
+    CHECK_EQ(rl_vm_set(rl_orbis_vm(), hidden, PAGE, RL_VM_RW, 0, RL_VM_KEEP), 0);
+    *(volatile uint8_t *)(rl_orbis_vm()->base + hidden) = 73;
+    uint8_t byte = 0;
+    CHECK(rl_orbis_agc_read(gpu, &byte, 1));
+    CHECK_EQ(byte, 73);
+    CHECK_EQ(rl_orbis_direct_identity(gpu, PAGE, &run, 1, &n), RL_DIRECT_OK);
+    CHECK_EQ(n, 1);
+    CHECK(rl_orbis_direct_pin(gpu, PAGE, &run, 1, &n, &token) == RL_DIRECT_CPU);
+    CHECK_EQ(token, 0);
+    CHECK_EQ(n, 0);
+    CHECK_EQ(rl_vm_set(rl_orbis_vm(), hidden, PAGE, RL_VM_NONE, 0, RL_VM_DISCARD), 0);
+    CHECK_EQ(rl_orbis_direct_pin(gpu, PAGE, &run, 1, &n, &token), RL_DIRECT_CPU);
+}
+
 static void failed_rollback(bool enabled)
 {
     uint64_t out = setup(), hidden = ALIAS + 2 * PAGE;
