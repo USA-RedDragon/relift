@@ -194,6 +194,57 @@ TEST(orbis_sparse_map_rejects_partial_error)
     CHECK_EQ(rl_orbis_fd_close(fd), 0);
 }
 
+TEST(orbis_sparse_apr_packed_direct)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-wideXXXXXX"));
+    const int h = sparse_open(dir.path);
+    CHECK(h >= 0);
+    CHECK_EQ(close(h), 0);
+    const uint32_t id = apr_fixture(dir.path);
+    CHECK(id != 0);
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "AprReadList,sceKernelAprGetFileStat", 1), 0);
+    const uint64_t p = scratch(), size = (uint64_t)sparse_boundary + 4;
+    const uint64_t entries[] = { p + 16, p + 16 };
+    CHECK(rl_orbis_write(p, "/app0/", sizeof "/app0/"));
+    CHECK(rl_orbis_write(p + 16, "file", sizeof "file"));
+    CHECK(rl_orbis_write(p + 32, entries, sizeof entries));
+    CHECK_EQ(H6(apr_resolve_name, p, p + 32, 2, p + 48, p + 56, p + 72), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), p + 48), id);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), p + 52), id);
+    CHECK_EQ(rl_orbis_ld64(p + 56), size);
+    CHECK_EQ(rl_orbis_ld64(p + 64), size);
+    CHECK_EQ(H2("sceKernelAprGetFileStat", id, APR_DST), 0);
+    CHECK_EQ(rl_orbis_ld64(APR_DST + 72), size);
+    const uint32_t page = RL_ORBIS_PAGE, rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    const uint64_t span = 128 * 1024, bytes = span + page;
+    CHECK_EQ(rl_orbis_direct_allocate(0, bytes, bytes, page, RL_ORBIS_DIRECT_CACHED_SHARED, APR_ID + 8), 0);
+    CHECK_EQ(rl_orbis_direct_map(APR_ID + 16, bytes, rw, 0, 0, page), 0);
+    CHECK_EQ(rl_orbis_direct_map(APR_ID + 24, page, rw, 0, span, page), 0);
+    const uint64_t dst = rl_orbis_ld64(APR_ID + 16), alias = rl_orbis_ld64(APR_ID + 24);
+    rl_st64(rl_orbis_mem(), alias, UINT64_MAX);
+    H1("sceAmprCommandBufferConstructor", APR_OBJ);
+    H3("sceAmprAprCommandBufferConstructor", APR_OBJ, APR_OBJ + 24, APR_OBJ + 32);
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    const uint64_t old = g_c->r[RL_X64_RSP];
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, (uint64_t)sparse_boundary - span);
+    CHECK_EQ(H6("sceAmprAprCommandBufferReadFile", APR_OBJ, APR_OBJ + 24, APR_OBJ + 32, id, dst + 1, span + 1), 0);
+    g_c->r[RL_X64_RSP] = old;
+    CHECK_EQ(apr_enqueue(id, dst + span + 2, sparse_boundary + 1), 0);
+    CHECK_EQ(H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 4, 0, 0, 0), 0);
+    CHECK_EQ(rl_orbis_ld64(alias), UINT64_MAX);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1), 0);
+    CHECK_EQ(rl_ldar(rl_orbis_mem(), APR_DONE, 8), 4);
+    char tail[6];
+    CHECK(rl_orbis_read(alias, tail, sizeof tail));
+    CHECK(!memcmp(tail, "\0high\xff", sizeof tail));
+    CHECK_EQ(rl_orbis_munmap(alias, page), 0);
+    CHECK_EQ(rl_orbis_munmap(dst, bytes), 0);
+    CHECK_EQ(rl_orbis_direct_release(0, bytes), 0);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static ssize_t apr_stream_observe(size_t n, off_t offset)
 {
     if (rl_ldar(rl_orbis_mem(), APR_DONE, 8))
