@@ -39,9 +39,31 @@ impl NggExports {
     }
 }
 
-fn layout(graph: &Graph, link: &[(u8, u8)]) -> Check<()> {
+/// The caller proves the live SPI_SHADER_POS_FORMAT and PA_CL_VS_OUT_CNTL
+/// and identifies POS1 as clip distances starting at distance zero.
+#[derive(Clone, Copy, Debug)]
+pub struct NggClipWitness {
+    pub position_format: u32,
+    pub output_control: u32,
+    pub clip_mask: u8,
+}
+
+/// Raw clip distances in the same physical order as `exports.positions`.
+/// None is a disabled component, never a missing source.
+#[derive(Debug)]
+pub struct NggClipExports {
+    pub exports: NggExports,
+    pub distances: Vec<[Option<u32>; 4]>,
+}
+
+fn layout(graph: &Graph, link: &[(u8, u8)], clip: Option<u8>) -> Check<()> {
     let bad = "NGG export layout";
-    let mut expected = vec![0xf8000941, 0xf80008cf];
+    let mut expected = vec![0xf8000941];
+    if let Some(mask) = clip {
+        expected.extend([0xf80000cf, 0xf80008d0 | u32::from(mask)]);
+    } else {
+        expected.push(0xf80008cf);
+    }
     let mut used = 0u64;
     for &(target, en) in link {
         if !(32..64).contains(&target) || !(1..16).contains(&en) || used & (1 << target) != 0 {
@@ -136,11 +158,55 @@ pub fn ngg_wave64_exports(
     link: &[(u8, u8)],
     facts: impl Fn(usize, usize, Read) -> Option<u64>,
 ) -> Check<NggExports> {
+    Ok(records(words, waves, paths, link, None, facts)?.exports)
+}
+
+/// As in [`ngg_wave64_exports`], but require a second position export.
+/// Mesa d31140da ac_nir_prerast_utils.c:349-417 puts the first distances
+/// here only without misc. Require the clip-only control convention of
+/// Orbis graphics.c; even overlapping cull enables are outside this proof.
+pub fn ngg_wave64_clip_exports(
+    words: &[u32],
+    waves: usize,
+    paths: &[&[usize]],
+    link: &[(u8, u8)],
+    witness: NggClipWitness,
+    facts: impl Fn(usize, usize, Read) -> Option<u64>,
+) -> Check<NggClipExports> {
+    let mask = witness.clip_mask;
+    let out = witness.output_control;
+    if witness.position_format != 0x44 {
+        return Err("NGG POS1 format");
+    }
+    if out & 0x00200000 != 0 {
+        return Err("NGG POS1 misc");
+    }
+    if out & 0xff00 != 0 {
+        return Err("NGG POS1 cull");
+    }
+    if !matches!(mask, 1 | 15) {
+        return Err("NGG POS1 clip mask");
+    }
+    if out != 0x00400000 | u32::from(mask) {
+        return Err("NGG POS1 clip control");
+    }
+    records(words, waves, paths, link, Some(mask), facts)
+}
+
+fn records(
+    words: &[u32],
+    waves: usize,
+    paths: &[&[usize]],
+    link: &[(u8, u8)],
+    clip: Option<u8>,
+    facts: impl Fn(usize, usize, Read) -> Option<u64>,
+) -> Check<NggClipExports> {
     if !(1..=2).contains(&waves) || waves != paths.len() {
         return Err("NGG export waves");
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| "NGG export graph")?;
-    layout(&graph, link)?;
+    layout(&graph, link, clip)?;
+    let mut distances = Vec::new();
     let mut request = None;
     let mut out = NggExports {
         positions: Vec::new(),
@@ -217,6 +283,7 @@ pub fn ngg_wave64_exports(
                                 };
                                 out.positions.push([x, y, z, w]);
                             }
+                            13 => distances.push(values),
                             _ => {
                                 let slot = link
                                     .iter()
@@ -241,5 +308,11 @@ pub fn ngg_wave64_exports(
     {
         return Err("NGG export incomplete");
     }
-    Ok(out)
+    if clip.is_some() && distances.len() != v as usize {
+        return Err("NGG POS1 incomplete");
+    }
+    Ok(NggClipExports {
+        exports: out,
+        distances,
+    })
 }
