@@ -10,6 +10,68 @@ impl Drop for BuildDir {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn nasm_tracks_backdated_includes() {
+    let (Some(cc), Some(asm), Some(ninja)) = (
+        relift_build::find_tool("clang"),
+        relift_build::find_tool("nasm"),
+        relift_build::find_tool("ninja"),
+    ) else {
+        relift_build::skip_test("need clang, nasm and ninja");
+        return;
+    };
+    for driver in [None, Some(ninja.as_path())] {
+        let dir = BuildDir(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "nasm-{}-{}",
+            std::process::id(),
+            driver.is_some()
+        )));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let src = dir.0.join("main.asm");
+        let inc = dir.0.join("value.inc");
+        relift_cache::write_if_changed(&src, b"%include \"value.inc\"\nsection .text\nglobal main\nmain: mov eax, value\nret\nsection .note.GNU-stack noalloc noexec nowrite progbits\n").unwrap();
+        let plan = Plan {
+            cc: vec![cc.display().to_string()],
+            asm: Some(vec![asm.display().to_string()]),
+            compiles: vec![Compile {
+                src,
+                obj: dir.0.join("main.o"),
+                flags: vec!["-felf64".into(), format!("-I{}/", dir.0.display())],
+                stage: 0,
+                pool: None,
+            }],
+            output: dir.0.join("program"),
+            link_flags: vec![],
+            link_inputs: vec![],
+            pools: vec![],
+            root: None,
+        };
+        for n in [3, 7] {
+            relift_cache::write_if_changed(&inc, format!("%define value {n}\n").as_bytes())
+                .unwrap();
+            relift_cache::lock_file(&inc)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1234567890))
+                .unwrap();
+            for expected in [2, 0] {
+                let mut count = 0;
+                build_with(&plan, &dir.0, driver, 1, &mut |event| {
+                    if matches!(event, Event::Step { .. }) {
+                        count += 1;
+                    }
+                })
+                .unwrap();
+                assert_eq!(count, expected, "NASM step count");
+                assert_eq!(
+                    relift_proc::command(&plan.output).status().unwrap().code(),
+                    Some(n)
+                );
+            }
+        }
+    }
+}
+
 fn check_direct_reuse(use_graph: bool, switch_builder: bool) {
     let Some(cc) = relift_build::find_tool("clang") else {
         relift_build::skip_test("no clang on PATH");
@@ -152,15 +214,21 @@ fn check_direct_reuse(use_graph: bool, switch_builder: bool) {
     );
 }
 
-fn check_headers(use_graph: bool) {
+fn check_headers(use_graph: bool, use_ninja: bool) {
     let Some(cc) = relift_build::find_tool("clang") else {
         relift_build::skip_test("no clang on PATH");
         return;
     };
-    let dir = BuildDir(
-        Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("direct headers {}-{use_graph}", std::process::id())),
-    );
+    let ninja = relift_build::find_tool("ninja");
+    if use_ninja && ninja.is_none() {
+        relift_build::skip_test("no ninja on PATH");
+        return;
+    }
+    let ninja = ninja.as_deref().filter(|_| use_ninja);
+    let dir = BuildDir(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "headers {}-{use_graph}-{use_ninja}",
+        std::process::id()
+    )));
     std::fs::create_dir_all(&dir.0).unwrap();
     let header = dir.0.join("abi #1$.h");
     relift_cache::write_if_changed(&header, b"#define ABI 20\n").unwrap();
@@ -212,14 +280,29 @@ fn check_headers(use_graph: bool) {
             }
         };
         if use_graph {
-            let dry = graph_steps(&graph, &dir.0, None).unwrap();
-            build_graph(&graph, &dir.0, None, 1, &mut on).unwrap();
-            assert_eq!(dry, actual, "{case}");
+            let dry = graph_steps(&graph, &dir.0, ninja).unwrap();
+            build_graph(&graph, &dir.0, ninja, 1, &mut on).unwrap();
+            let mut dry = dry;
+            dry.sort();
+            let mut ran = actual.clone();
+            ran.sort();
+            assert_eq!(dry, ran, "{case}");
         } else {
-            build_with(&plan, &dir.0, None, 1, &mut on).unwrap();
+            build_with(&plan, &dir.0, ninja, 1, &mut on).unwrap();
         }
         let result = relift_proc::command(&plan.output).status().unwrap().code();
-        assert_eq!((actual.as_slice(), result), (expected, Some(abi)), "{case}");
+        assert_eq!(result, Some(abi), "{case}");
+        if use_ninja {
+            for step in &mut actual {
+                step.retain(|c| !matches!(c, '\'' | '"'));
+            }
+            actual.sort();
+            let mut sorted = expected.to_owned();
+            sorted.sort();
+            assert_eq!(actual, sorted, "{case}");
+        } else {
+            assert_eq!(actual, expected, "{case}");
+        }
     };
     let main = format!("cc {}", plan.compiles[0].src.display());
     let other = format!("cc {}", plan.compiles[1].src.display());
@@ -227,11 +310,36 @@ fn check_headers(use_graph: bool) {
     check("cold", &[main.clone(), other, link.clone()], 20);
     check("warm", &[], 20);
     relift_cache::write_if_changed(&header, b"#define ABI 21\n").unwrap();
-    let rebuild = |case| {
-        check(case, &[main.clone(), link.clone()], 21);
-        check(case, &[], 21);
+    let changed = |case: &str, abi| {
+        check(case, &[main.clone(), link.clone()], abi);
+        check(case, &[], abi);
     };
+    let rebuild = |case| changed(case, 21);
     rebuild("edited transitive header");
+    let restore = |path: &Path, bytes: &[u8], seconds| {
+        relift_cache::write_if_changed(path, bytes).unwrap();
+        relift_cache::lock_file(path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
+            .unwrap();
+    };
+    let src = &plan.compiles[0].src;
+    restore(
+        src,
+        b"#include \"public.h\"\nint main(void) { return ABI+1; }\n",
+        1234567890,
+    );
+    changed("backdated source", 22);
+    restore(
+        src,
+        b"#include \"public.h\"\nint main(void) { return ABI+2; }\n",
+        1234567890,
+    );
+    changed("same size and date source", 23);
+    restore(&header, b"#define ABI 22\n", 1234567890);
+    changed("backdated transitive header", 24);
+    restore(&header, b"#define ABI 19\n", 1234567890);
+    changed("same size and date transitive header", 21);
     let dep = dir.0.join("main.o.d");
     std::fs::remove_file(&dep).unwrap();
     rebuild("missing depfile");
@@ -245,13 +353,23 @@ fn check_headers(use_graph: bool) {
 }
 
 #[test]
+fn ninja_plan_tracks_headers() {
+    check_headers(false, true);
+}
+
+#[test]
+fn ninja_graph_tracks_headers() {
+    check_headers(true, true);
+}
+
+#[test]
 fn direct_plan_tracks_headers() {
-    check_headers(false);
+    check_headers(false, false);
 }
 
 #[test]
 fn direct_graph_tracks_headers() {
-    check_headers(true);
+    check_headers(true, false);
 }
 
 #[test]
@@ -350,6 +468,10 @@ fn replacing_a_linked_archive_relinks_without_recompiling() {
             .modified()
             .unwrap();
         replace_archive(9);
+        relift_cache::lock_file(&archive)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1234567890))
+            .unwrap();
         assert_eq!(run(), Some(9), "stale link with ninja={}", ninja.is_some());
         assert_eq!(
             std::fs::metadata(&plan.compiles[0].obj)

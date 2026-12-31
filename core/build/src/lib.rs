@@ -3,14 +3,17 @@
 //! A [`Plan`] is a set of C files to compile, each with its own flags, and
 //! one link. [`build`] writes it as `build.ninja` (through relift-cache, so
 //! an unchanged plan leaves the file alone) and runs Ninja, which rebuilds
-//! only what changed. Without Ninja it checks input times and the command
-//! recorded beside each output.
+//! only what changed. Both builders track input contents. Without Ninja
+//! the command is recorded beside each output.
 
 use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
 mod elf;
+mod inputs;
+
+use inputs::Inputs;
 
 /// Clang flags for lifted code outside the x86-64 ELF small code model.
 /// Even unwind records may have 32-bit displacements to the code.
@@ -432,7 +435,7 @@ fn nasm_dir(flag: &str) -> String {
 /// response file: ninja runs each command as one `sh -c` string, which
 /// Linux caps at 128 KiB, and a game's thousands of shard objects pass it.
 pub fn ninja_file(plan: &Plan, dir: &Path) -> String {
-    ninja_file_with_env_stamp(plan, dir, None, None)
+    ninja_file_with_env_stamp(plan, dir, None, None, None)
 }
 
 struct RuntimeArchive<'a> {
@@ -536,10 +539,14 @@ fn ninja_file_with_env_stamp(
     dir: &Path,
     env_stamp: Option<&Path>,
     archive: Option<&RuntimeArchive<'_>>,
+    inputs: Option<&Inputs<'_>>,
 ) -> String {
     let at = Paths::new(plan.root.as_deref(), dir);
     let p = |x: &Path| at.path(x);
-    let implicit = |paths: Vec<String>| {
+    let implicit = |output: &Path, mut paths: Vec<String>| {
+        if inputs.is_some_and(|i| i.dirty(output)) {
+            paths.push(".relift-dirty".into());
+        }
         if paths.is_empty() {
             String::new()
         } else {
@@ -558,7 +565,7 @@ fn ninja_file_with_env_stamp(
     let asm_rule = plan.asm.as_ref().map_or(String::new(), |a| {
         let a: Vec<String> = a.iter().map(|s| sh(s)).collect();
         format!(
-            "asm = {}\n\nrule asm\n  command = $asm $flags -MQ $out -MF $out.d -o $out $in\n  depfile = $out.d\n  deps = gcc\n  description = asm $in\n\n",
+            "asm = {}\n\nrule asm\n  command = $asm $flags -MQ $out -MD $out.d -o $out $in\n  depfile = $out.d\n  deps = gcc\n  description = asm $in\n\n",
             a.join(" ")
         )
     });
@@ -568,6 +575,9 @@ fn ninja_file_with_env_stamp(
     );
     // Stage `k` waits (order-only) on the phony `stage<k-1>`, which stands
     // for every object of stages up to `k - 1`.
+    if inputs.is_some() {
+        t.push_str("build .relift-dirty: phony\n");
+    }
     let last = plan.compiles.iter().map(|c| c.stage).max().unwrap_or(0);
     for k in 0..last {
         let mut objs: Vec<String> = plan
@@ -600,11 +610,7 @@ fn ninja_file_with_env_stamp(
             String::new()
         };
         let rule = if asm { "asm" } else { "cc" };
-        let env_dep = if asm {
-            String::new()
-        } else {
-            implicit(env_input.clone())
-        };
+        let env_dep = implicit(&c.obj, if asm { Vec::new() } else { env_input.clone() });
         let _ = writeln!(
             t,
             "build {}: {rule} {}{env_dep}{after}\n  flags = {}",
@@ -651,6 +657,7 @@ fn ninja_file_with_env_stamp(
         .chain(plan.link_flags.iter().map(|s| nv(&sh(&f(s)))))
         .collect();
     let implicit = implicit(
+        &plan.output,
         plan.link_inputs
             .iter()
             .map(|input| nj(&p(input)))
@@ -700,11 +707,26 @@ pub struct Graph {
 
 /// The text of `build.ninja` for `graph`.
 pub fn graph_file(graph: &Graph) -> String {
+    graph_ninja(graph, None, false)
+}
+
+fn graph_ninja(graph: &Graph, inputs: Option<&Inputs<'_>>, dry: bool) -> String {
+    let suffix = if dry { ".dry" } else { "" };
     let cc = ninja_driver(&graph.cc);
     let mut t = format!(
-        "ninja_required_version = 1.3\ncc = {}\n\nrule cc\n  command = $cc $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d\n  deps = gcc\n  description = cc $in\n\nrule link\n  command = $cc @$out.rsp -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n  description = link $out\n\n",
+        "ninja_required_version = 1.3\ncc = {}\n\nrule cc\n  command = $cc $flags -MD -MF $out.d -c $in -o $out\n  depfile = $out.d{suffix}\n  deps = gcc\n  description = cc $in\n\nrule link\n  command = $cc @$out.rsp -o $out $libs\n  rspfile = $out.rsp\n  rspfile_content = $in\n  description = link $out\n\n",
         cc
     );
+    if inputs.is_some() {
+        t.push_str("build .relift-dirty: phony\n");
+    }
+    let changed = |output: &Path| {
+        if inputs.is_some_and(|i| i.dirty(output)) {
+            " | .relift-dirty"
+        } else {
+            ""
+        }
+    };
     let last = graph.compiles.iter().map(|c| c.stage).max().unwrap_or(0);
     for k in 0..last {
         let mut objs: Vec<String> = graph
@@ -730,9 +752,10 @@ pub fn graph_file(graph: &Graph) -> String {
         };
         let _ = writeln!(
             t,
-            "build {}: cc {}{after}\n  flags = {}",
+            "build {}: cc {}{}{after}\n  flags = {}",
             nj(&c.obj),
             nj(&c.src),
+            changed(&c.obj),
             flags.join(" ")
         );
         if let Some(p) = &c.pool {
@@ -745,9 +768,10 @@ pub fn graph_file(graph: &Graph) -> String {
         let libs: Vec<String> = l.flags.iter().map(|s| nv(&sh(s))).collect();
         let _ = writeln!(
             t,
-            "\nbuild {}: link {}\n  libs = {}",
+            "\nbuild {}: link {}{}\n  libs = {}",
             nj(&l.output),
             ins.join(" "),
+            changed(&l.output),
             libs.join(" ")
         );
         outs.push(nj(&l.output));
@@ -770,12 +794,16 @@ pub fn graph_file(graph: &Graph) -> String {
 /// A write error, invalid link dependencies, or a dry run that fails.
 pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Vec<String>, Error> {
     std::fs::create_dir_all(dir)?;
+    let inputs = Inputs::graph(graph, dir, ninja.is_some());
     if let Some(n) = ninja {
-        relift_cache::write_if_changed(&dir.join("build.ninja"), graph_file(graph).as_bytes())?;
+        relift_cache::write_if_changed(
+            &dir.join("build.dry.ninja"),
+            graph_ninja(graph, Some(&inputs), true).as_bytes(),
+        )?;
         let mut cmd = relift_proc::command(n);
         cmd.current_dir(dir)
             .env("NINJA_STATUS", "@%f/%t/%r ")
-            .args(["-n", "-j", "1"]);
+            .args(["-n", "-f", "build.dry.ninja", "-j", "1"]);
         let mut steps = Vec::new();
         run(&mut cmd, "ninja -n", &mut |_| {}, |l, _| match status(l) {
             Some((_, _, what)) => {
@@ -787,7 +815,7 @@ pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Ve
         return Ok(steps);
     }
     let driver = Direct::new(&graph.cc, None)?;
-    let (stale, links) = graph_dirty(graph, &driver)?;
+    let (stale, links) = graph_dirty(graph, &driver, &inputs)?;
     Ok(stale
         .iter()
         .map(|c| format!("cc {}", c.src.display()))
@@ -798,11 +826,12 @@ pub fn graph_steps(graph: &Graph, dir: &Path, ninja: Option<&Path>) -> Result<Ve
 fn graph_dirty<'a>(
     graph: &'a Graph,
     driver: &Direct<'_>,
+    inputs: &Inputs<'_>,
 ) -> Result<(Vec<&'a Compile>, Vec<&'a Link>), Error> {
     let stale: Vec<_> = graph
         .compiles
         .iter()
-        .filter(|c| driver.compile_dirty(c))
+        .filter(|c| inputs.dirty(&c.obj) || driver.compile_dirty(c))
         .collect();
     let mut built: std::collections::HashSet<_> = stale.iter().map(|c| c.obj.as_path()).collect();
     let mut producers = std::collections::HashMap::with_capacity(graph.links.len());
@@ -834,10 +863,11 @@ fn graph_dirty<'a>(
     while let Some(&i) = ready.get(next) {
         next += 1;
         let link = &graph.links[i];
-        if link
-            .inputs
-            .iter()
-            .any(|input| built.contains(input.as_path()) || newer(input, &link.output))
+        if inputs.dirty(&link.output)
+            || link
+                .inputs
+                .iter()
+                .any(|input| built.contains(input.as_path()) || newer(input, &link.output))
             || !driver.made_by(&link.output, &driver.graph_link(link), &[])
         {
             built.insert(link.output.as_path());
@@ -884,23 +914,41 @@ pub fn build_graph(
             std::fs::create_dir_all(d)?;
         }
     }
+    let inputs = Inputs::graph(graph, dir, ninja.is_some());
+    inputs.invalidate()?;
+    let save = || {
+        inputs.save(
+            &graph.compiles,
+            graph.links.iter().map(|l| (&l.output, l.inputs.as_slice())),
+        )
+    };
     if let Some(n) = ninja {
-        relift_cache::write_if_changed(&dir.join("build.ninja"), graph_file(graph).as_bytes())?;
+        relift_cache::write_if_changed(
+            &dir.join("build.ninja"),
+            graph_ninja(graph, Some(&inputs), false).as_bytes(),
+        )?;
         let mut cmd = relift_proc::command(n);
         cmd.current_dir(dir)
             .env("NINJA_STATUS", "@%f/%t/%r ")
+            .args(["-d", "keepdepfile"])
             .arg("-j")
             .arg(job_count(jobs).to_string());
-        return run(&mut cmd, "ninja", on, |l, on| match status(l) {
+        let mut built = false;
+        run(&mut cmd, "ninja", on, |l, on| match status(l) {
             Some((done, total, what)) => {
+                built = true;
                 on(Event::Step { done, total, what });
                 true
             }
             None => false,
-        });
+        })?;
+        if built {
+            save()?;
+        }
+        return Ok(());
     }
     let driver = Direct::new(&graph.cc, None)?;
-    let (stale, links) = graph_dirty(graph, &driver)?;
+    let (stale, links) = graph_dirty(graph, &driver, &inputs)?;
     for l in &links {
         forget_command(&l.output)?;
     }
@@ -915,6 +963,9 @@ pub fn build_graph(
             total,
             what: &format!("link {}", l.output.display()),
         });
+    }
+    if total != 0 {
+        save()?;
     }
     Ok(())
 }
@@ -1054,17 +1105,14 @@ fn compile_parallel(
             }
             let (mut cmd, dep) = driver.compile(c);
             let r = forget_command(&c.obj)
-                .and_then(|()| dep.as_deref().map_or(Ok(()), remove_if_present))
+                .and_then(|()| remove_if_present(&dep))
                 .and_then(|()| cmd.stdin(std::process::Stdio::null()).output());
             let r = match r {
                 Ok(o) if o.status.success() => {
                     // A tool that emitted no depfile may still have produced a
                     // usable object. Leave it unstamped so we retry next time.
-                    match dep.map(std::fs::read).transpose() {
-                        Ok(Some(bytes)) => {
-                            driver.record(&c.obj, &cmd, &dep_key(&bytes)).map(|()| i)
-                        }
-                        Ok(None) => driver.record(&c.obj, &cmd, &[]).map(|()| i),
+                    match std::fs::read(dep) {
+                        Ok(bytes) => driver.record(&c.obj, &cmd, &dep_key(&bytes)).map(|()| i),
                         Err(_) => Ok(i),
                     }
                 }
@@ -1165,22 +1213,25 @@ impl<'a> Direct<'a> {
         cmd
     }
 
-    fn compile(&self, c: &Compile) -> (std::process::Command, Option<PathBuf>) {
-        let (mut cmd, dep) = match (self.asm, is_asm(&c.src)) {
+    fn compile(&self, c: &Compile) -> (std::process::Command, PathBuf) {
+        let dep = depfile(&c.obj);
+        let mut cmd = match (self.asm, is_asm(&c.src)) {
             (Some([prog, pre @ ..]), true) => {
                 let mut cmd = relift_proc::command(prog);
-                cmd.args(pre).args(&c.flags);
-                (cmd, None)
+                cmd.args(pre)
+                    .args(c.flags.iter().map(|f| nasm_dir(f)))
+                    .args(["-MQ", "relift", "-MD"])
+                    .arg(&dep);
+                cmd
             }
             _ => {
-                let dep = depfile(&c.obj);
                 let mut cmd = self.cc();
                 cmd.args(&c.flags)
                     .args(["-MD", "-MF"])
                     .arg(&dep)
                     // Keep escaped paths and drive letters out of the target.
                     .args(["-MT", "relift", "-c"]);
-                (cmd, Some(dep))
+                cmd
             }
         };
         cmd.arg(&c.src).arg("-o").arg(&c.obj);
@@ -1201,14 +1252,10 @@ impl<'a> Direct<'a> {
             return true;
         }
         let (cmd, dep) = self.compile(c);
-        let Some(dep) = dep else {
-            return !self.made_by(&c.obj, &cmd, &[]);
-        };
-        let Ok(deps) = std::fs::read_to_string(dep) else {
+        let Ok(deps) = std::fs::read(dep) else {
             return true;
         };
-        !self.made_by(&c.obj, &cmd, &dep_key(deps.as_bytes()))
-            || !dependencies_current(&deps, &c.obj)
+        !self.made_by(&c.obj, &cmd, &dep_key(&deps))
     }
 
     fn made_by(&self, out: &Path, cmd: &std::process::Command, aux: &[u8]) -> bool {
@@ -1273,50 +1320,6 @@ fn depfile(obj: &Path) -> PathBuf {
     let mut path = obj.as_os_str().to_owned();
     path.push(".d");
     path.into()
-}
-
-// The compiler writes one Make rule, with wrapped lines and escaped path names.
-// Resolve relative paths from our cwd, just like the direct compiler invocation.
-fn dependencies_current(deps: &str, obj: &Path) -> bool {
-    let Some(rule) = deps.strip_prefix("relift:") else {
-        return false;
-    };
-    let Ok(built) = obj.metadata().and_then(|m| m.modified()) else {
-        return false;
-    };
-    let mut path = String::new();
-    let mut seen = false;
-    let mut chars = rule.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' if chars.next_if_eq(&'\n').is_some() => {}
-            '\\' if chars.next_if_eq(&'\r').is_some() => {
-                if chars.next_if_eq(&'\n').is_none() {
-                    return false;
-                }
-            }
-            '\\' => path.push(
-                chars
-                    .next_if(|c| matches!(c, ' ' | '\t' | '#'))
-                    .unwrap_or('\\'),
-            ),
-            '$' if chars.next_if_eq(&'$').is_some() => path.push('$'),
-            ' ' | '\t' | '\r' | '\n' => {
-                if !path.is_empty() {
-                    if !std::fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .is_ok_and(|t| t <= built)
-                    {
-                        return false;
-                    }
-                    path.clear();
-                    seen = true;
-                }
-            }
-            _ => path.push(ch),
-        }
-    }
-    seen && path.is_empty() && deps.ends_with('\n')
 }
 
 fn command_path(out: &Path) -> PathBuf {
@@ -1479,6 +1482,14 @@ pub fn build_with_env(
             output: dir.join("librelift_rt.a"),
             mach_o: links_mach_o(&plan.cc),
         });
+    let inputs = Inputs::plan(plan, dir, ninja.is_some());
+    inputs.invalidate()?;
+    let save = || {
+        inputs.save(
+            &plan.compiles,
+            std::iter::once((&plan.output, plan.link_inputs.as_slice())),
+        )
+    };
     if let Some(n) = ninja {
         let stamp = dir.join(".compiler-env");
         let env_stamp = if env.is_empty() && !stamp.exists() {
@@ -1489,13 +1500,15 @@ pub fn build_with_env(
         };
         relift_cache::write_if_changed(
             &dir.join("build.ninja"),
-            ninja_file_with_env_stamp(plan, dir, env_stamp, archive.as_ref()).as_bytes(),
+            ninja_file_with_env_stamp(plan, dir, env_stamp, archive.as_ref(), Some(&inputs))
+                .as_bytes(),
         )?;
         let ninja_cmd = || {
             let mut cmd = relift_proc::command(n);
             cmd.current_dir(dir)
                 .envs(env.iter().map(|(k, v)| (k, v)))
                 .env("NINJA_STATUS", "@%f/%t/%r ")
+                .args(["-d", "keepdepfile"])
                 .arg("-j")
                 .arg(job_count(jobs).to_string());
             cmd
@@ -1524,7 +1537,7 @@ pub fn build_with_env(
                 cwd: PathBuf::new(),
                 ..Direct::new(&plan.cc, plan.asm.as_deref())?
             };
-            if step.dirty(&a.output, &driver) {
+            if base != 0 || step.dirty(&a.output, &driver) {
                 step.run(&a.output, &driver, on)?;
                 base += 1;
                 on(Event::Step {
@@ -1534,8 +1547,10 @@ pub fn build_with_env(
                 });
             }
         }
-        return run(&mut ninja_cmd(), "ninja", on, |l, on| match status(l) {
+        let mut built = base != 0;
+        run(&mut ninja_cmd(), "ninja", on, |l, on| match status(l) {
             Some((done, total, what)) => {
+                built = true;
                 on(Event::Step {
                     done: base + done,
                     total: base + total,
@@ -1544,7 +1559,11 @@ pub fn build_with_env(
                 true
             }
             None => false,
-        });
+        })?;
+        if built {
+            save()?;
+        }
+        return Ok(());
     }
     let driver = Direct {
         env,
@@ -1553,7 +1572,7 @@ pub fn build_with_env(
     let stale: Vec<&Compile> = plan
         .compiles
         .iter()
-        .filter(|c| driver.compile_dirty(c))
+        .filter(|c| inputs.dirty(&c.obj) || driver.compile_dirty(c))
         .collect();
     // The object list is in a response file to stay within host argv limits.
     let rsp = dir.join("link.rsp");
@@ -1583,7 +1602,8 @@ pub fn build_with_env(
         .args(archive_flags)
         .args(&plan.link_flags)
         .args(debug_map_flag(plan, &dir.display().to_string()));
-    let relink = archive_dirty
+    let relink = inputs.dirty(&plan.output)
+        || archive_dirty
         || archive
             .as_ref()
             .is_some_and(|a| newer(&a.output, &plan.output))
@@ -1616,6 +1636,9 @@ pub fn build_with_env(
             total,
             what: &format!("link {}", plan.output.display()),
         });
+    }
+    if total != 0 {
+        save()?;
     }
     Ok(())
 }
@@ -1745,7 +1768,7 @@ mod tests {
         let t = ninja_file(&p, Path::new("."));
         assert!(t.contains("asm = nasm -w-all\n"), "{t}");
         assert!(
-            t.contains("rule asm\n  command = $asm $flags -MQ $out -MF $out.d -o $out $in\n"),
+            t.contains("rule asm\n  command = $asm $flags -MQ $out -MD $out.d -o $out $in\n"),
             "{t}"
         );
         assert!(
