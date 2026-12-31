@@ -19,6 +19,8 @@ mod modules;
 mod shaders;
 #[cfg(feature = "fast-aot-catalog")]
 pub use shaders::fast_aot;
+#[cfg(feature = "pix1-catalog")]
+pub use shaders::pix1;
 #[cfg(any(test, feature = "checked-pixel-rows"))]
 pub use shaders::{CheckedSampler, emit_checked_sampler};
 #[cfg(test)]

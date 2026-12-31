@@ -13,6 +13,8 @@ mod fast_graph;
 mod images;
 mod indirect;
 mod loop_work;
+#[cfg(feature = "pix1-catalog")]
+pub mod pix1;
 mod pixel;
 #[cfg(test)]
 mod pixel_tests;
