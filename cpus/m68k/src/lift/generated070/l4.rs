@@ -9343,14 +9343,24 @@ pub(super) fn F44FC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F44FD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_95(word, b, st, Encoding(0x0877), 0x44fd, 0x44fd)
+}
+
+fn shared_95(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u128,
+    k1: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x0877);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
     v[2] = b.konst(Width::new(32), pc);
     v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x44fd);
+    v[4] = b.konst(Width::new(16), k0);
     v[5] = b.konst(Width::new(32), s1);
     tab::run(b, &mut v, &T522);
     st.exc(
@@ -9366,7 +9376,7 @@ pub(super) fn F44FD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T523);
     v[31] = b.konst(Width::new(32), pc);
     v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x44fd);
+    v[33] = b.konst(Width::new(16), k1);
     v[34] = b.konst(Width::new(32), s1);
     tab::run(b, &mut v, &T524);
     v[37] = b.konst(Width::new(32), s1);
@@ -13219,51 +13229,7 @@ pub(super) fn F46FC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F46FD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x089b);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x46fd);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x46fd);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x089b), 0x46fd, 0x46fd)
 }
 
 /// `F4100_F980`.
@@ -26715,8 +26681,17 @@ pub(super) fn F48F9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4980_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_188(word, b, st, Encoding(0x08d4), 4u32)
+}
+
+fn shared_188(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 103];
-    const ENC: Encoding = Encoding(0x08d4);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -26724,7 +26699,7 @@ pub(super) fn F4980_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s5: u128 = (w >> 0) & 0x7;
     v[6] = st.d(b, ((s5) as u32));
     tab::run(b, &mut v, &T1718);
-    v[12] = st.d(b, 4u32);
+    v[12] = st.d(b, k0);
     tab::run(b, &mut v, &T1719);
     st.set(b, regs::Z, v[19], None);
     v[20] = b.konst(Width::new(1), 0x0);
@@ -26860,8 +26835,17 @@ pub(super) fn F4988_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4990_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_190(word, b, st, Encoding(0x08d6), 4u32)
+}
+
+fn shared_190(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 155];
-    const ENC: Encoding = Encoding(0x08d6);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -26905,7 +26889,7 @@ pub(super) fn F4990_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     v[62] = st.read(b, v[15], 2, v[32], None);
     tab::run(b, &mut v, &T1732);
-    v[67] = st.d(b, 4u32);
+    v[67] = st.d(b, k0);
     tab::run(b, &mut v, &T1733);
     st.set(b, regs::Z, v[74], None);
     v[75] = b.konst(Width::new(1), 0x0);
@@ -26989,8 +26973,17 @@ pub(super) fn F4990_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4998_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_191(word, b, st, Encoding(0x08d7), 4u32)
+}
+
+fn shared_191(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x08d7);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -27049,7 +27042,7 @@ pub(super) fn F4998_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     v[70] = st.read(b, v[15], 2, v[40], None);
     tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 4u32);
+    v[75] = st.d(b, k0);
     tab::run(b, &mut v, &T766);
     st.set(b, regs::Z, v[82], None);
     v[83] = b.konst(Width::new(1), 0x0);
@@ -27133,8 +27126,17 @@ pub(super) fn F4998_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49A0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_192(word, b, st, Encoding(0x08d8), 4u32)
+}
+
+fn shared_192(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x08d8);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -27194,7 +27196,7 @@ pub(super) fn F49A0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     v[70] = st.read(b, v[18], 2, v[40], None);
     tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 4u32);
+    v[75] = st.d(b, k0);
     tab::run(b, &mut v, &T766);
     st.set(b, regs::Z, v[82], None);
     v[83] = b.konst(Width::new(1), 0x0);
@@ -27278,8 +27280,17 @@ pub(super) fn F49A0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49A8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_193(word, b, st, Encoding(0x08d9), 4u32)
+}
+
+fn shared_193(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 160];
-    const ENC: Encoding = Encoding(0x08d9);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -27330,7 +27341,7 @@ pub(super) fn F49A8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     v[67] = st.read(b, v[20], 2, v[37], None);
     tab::run(b, &mut v, &T1746);
-    v[72] = st.d(b, 4u32);
+    v[72] = st.d(b, k0);
     tab::run(b, &mut v, &T1747);
     st.set(b, regs::Z, v[79], None);
     v[80] = b.konst(Width::new(1), 0x0);
@@ -27417,8 +27428,17 @@ pub(super) fn F49A8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49B0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_194(word, b, st, Encoding(0x08da), 4u32)
+}
+
+fn shared_194(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 196];
-    const ENC: Encoding = Encoding(0x08da);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -27488,7 +27508,7 @@ pub(super) fn F49B0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     v[103] = st.read(b, v[56], 2, v[73], None);
     tab::run(b, &mut v, &T1756);
-    v[108] = st.d(b, 4u32);
+    v[108] = st.d(b, k0);
     tab::run(b, &mut v, &T1757);
     st.set(b, regs::Z, v[115], None);
     v[116] = b.konst(Width::new(1), 0x0);
@@ -27575,8 +27595,31 @@ pub(super) fn F49B0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_195(
+        word,
+        b,
+        st,
+        Encoding(0x08db),
+        0x49b8,
+        4u32,
+        0x49b8,
+        0x49b8,
+        0x49b8,
+    )
+}
+
+fn shared_195(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u128,
+    k1: u32,
+    k2: u128,
+    k3: u128,
+    k4: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 140];
-    const ENC: Encoding = Encoding(0x08db);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -27599,7 +27642,7 @@ pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s30: bool = s29 == 0x1u128;
     v[31] = b.konst(Width::new(32), pc);
     v[32] = b.konst(Width::new(32), s3);
-    v[33] = b.konst(Width::new(16), 0x49b8);
+    v[33] = b.konst(Width::new(16), k0);
     v[34] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T250);
     v[37] = b.konst(Width::new(32), s4);
@@ -27623,7 +27666,7 @@ pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     v[44] = b.konst(Width::new(32), s4);
     v[45] = st.read(b, v[44], 2, v[21], None);
     tab::run(b, &mut v, &T1765);
-    v[50] = st.d(b, 4u32);
+    v[50] = st.d(b, k1);
     tab::run(b, &mut v, &T1766);
     st.set(b, regs::Z, v[57], None);
     v[58] = b.konst(Width::new(1), 0x0);
@@ -27637,7 +27680,7 @@ pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s75: bool = true && st.site(b, 0, Some(v[73]));
     v[76] = b.konst(Width::new(32), pc);
     v[77] = b.konst(Width::new(32), s3);
-    v[78] = b.konst(Width::new(16), 0x49b8);
+    v[78] = b.konst(Width::new(16), k2);
     v[79] = b.konst(Width::new(32), s3);
     let s80: u128 = u128::from(s42);
     v[81] = b.konst(Width::new(1), s80);
@@ -27659,7 +27702,7 @@ pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s90: bool = true && st.site(b, 1, Some(v[88]));
     v[91] = b.konst(Width::new(32), pc);
     v[92] = b.konst(Width::new(32), s3);
-    v[93] = b.konst(Width::new(16), 0x49b8);
+    v[93] = b.konst(Width::new(16), k3);
     v[94] = b.konst(Width::new(32), s3);
     let s95: u128 = u128::from(s42);
     v[96] = b.konst(Width::new(1), s95);
@@ -27686,7 +27729,7 @@ pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T607);
     v[123] = b.konst(Width::new(32), pc);
     v[124] = b.konst(Width::new(32), s105);
-    v[125] = b.konst(Width::new(16), 0x49b8);
+    v[125] = b.konst(Width::new(16), k4);
     v[126] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T608);
     v[129] = b.konst(Width::new(32), s3);
@@ -27714,8 +27757,31 @@ pub(super) fn F49B8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_196(
+        word,
+        b,
+        st,
+        Encoding(0x08dc),
+        0x49b9,
+        4u32,
+        0x49b9,
+        0x49b9,
+        0x49b9,
+    )
+}
+
+fn shared_196(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u128,
+    k1: u32,
+    k2: u128,
+    k3: u128,
+    k4: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 142];
-    const ENC: Encoding = Encoding(0x08dc);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -27741,7 +27807,7 @@ pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s32: bool = s31 == 0x1u128;
     v[33] = b.konst(Width::new(32), pc);
     v[34] = b.konst(Width::new(32), s5);
-    v[35] = b.konst(Width::new(16), 0x49b9);
+    v[35] = b.konst(Width::new(16), k0);
     v[36] = b.konst(Width::new(32), s5);
     tab::run(b, &mut v, &T262);
     v[39] = b.konst(Width::new(32), s6);
@@ -27765,7 +27831,7 @@ pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     v[46] = b.konst(Width::new(32), s6);
     v[47] = st.read(b, v[46], 2, v[23], None);
     tab::run(b, &mut v, &T1771);
-    v[52] = st.d(b, 4u32);
+    v[52] = st.d(b, k1);
     tab::run(b, &mut v, &T1772);
     st.set(b, regs::Z, v[59], None);
     v[60] = b.konst(Width::new(1), 0x0);
@@ -27779,7 +27845,7 @@ pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s77: bool = true && st.site(b, 0, Some(v[75]));
     v[78] = b.konst(Width::new(32), pc);
     v[79] = b.konst(Width::new(32), s5);
-    v[80] = b.konst(Width::new(16), 0x49b9);
+    v[80] = b.konst(Width::new(16), k2);
     v[81] = b.konst(Width::new(32), s5);
     let s82: u128 = u128::from(s44);
     v[83] = b.konst(Width::new(1), s82);
@@ -27801,7 +27867,7 @@ pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s92: bool = true && st.site(b, 1, Some(v[90]));
     v[93] = b.konst(Width::new(32), pc);
     v[94] = b.konst(Width::new(32), s5);
-    v[95] = b.konst(Width::new(16), 0x49b9);
+    v[95] = b.konst(Width::new(16), k3);
     v[96] = b.konst(Width::new(32), s5);
     let s97: u128 = u128::from(s44);
     v[98] = b.konst(Width::new(1), s97);
@@ -27828,7 +27894,7 @@ pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T452);
     v[125] = b.konst(Width::new(32), pc);
     v[126] = b.konst(Width::new(32), s107);
-    v[127] = b.konst(Width::new(16), 0x49b9);
+    v[127] = b.konst(Width::new(16), k4);
     v[128] = b.konst(Width::new(32), s5);
     tab::run(b, &mut v, &T453);
     v[131] = b.konst(Width::new(32), s5);
@@ -27856,8 +27922,31 @@ pub(super) fn F49B9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_197(
+        word,
+        b,
+        st,
+        Encoding(0x08dd),
+        0x49ba,
+        4u32,
+        0x49ba,
+        0x49ba,
+        0x49ba,
+    )
+}
+
+fn shared_197(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u128,
+    k1: u32,
+    k2: u128,
+    k3: u128,
+    k4: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 141];
-    const ENC: Encoding = Encoding(0x08dd);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -27882,7 +27971,7 @@ pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s31: bool = s30 == 0x1u128;
     v[32] = b.konst(Width::new(32), pc);
     v[33] = b.konst(Width::new(32), s3);
-    v[34] = b.konst(Width::new(16), 0x49ba);
+    v[34] = b.konst(Width::new(16), k0);
     v[35] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T502);
     v[38] = b.konst(Width::new(32), s5);
@@ -27906,7 +27995,7 @@ pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     v[45] = b.konst(Width::new(32), s5);
     v[46] = st.read(b, v[45], 2, v[22], None);
     tab::run(b, &mut v, &T1778);
-    v[51] = st.d(b, 4u32);
+    v[51] = st.d(b, k1);
     tab::run(b, &mut v, &T1779);
     st.set(b, regs::Z, v[58], None);
     v[59] = b.konst(Width::new(1), 0x0);
@@ -27920,7 +28009,7 @@ pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s76: bool = true && st.site(b, 0, Some(v[74]));
     v[77] = b.konst(Width::new(32), pc);
     v[78] = b.konst(Width::new(32), s3);
-    v[79] = b.konst(Width::new(16), 0x49ba);
+    v[79] = b.konst(Width::new(16), k2);
     v[80] = b.konst(Width::new(32), s3);
     let s81: u128 = u128::from(s43);
     v[82] = b.konst(Width::new(1), s81);
@@ -27942,7 +28031,7 @@ pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s91: bool = true && st.site(b, 1, Some(v[89]));
     v[92] = b.konst(Width::new(32), pc);
     v[93] = b.konst(Width::new(32), s3);
-    v[94] = b.konst(Width::new(16), 0x49ba);
+    v[94] = b.konst(Width::new(16), k3);
     v[95] = b.konst(Width::new(32), s3);
     let s96: u128 = u128::from(s43);
     v[97] = b.konst(Width::new(1), s96);
@@ -27969,7 +28058,7 @@ pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T1785);
     v[124] = b.konst(Width::new(32), pc);
     v[125] = b.konst(Width::new(32), s106);
-    v[126] = b.konst(Width::new(16), 0x49ba);
+    v[126] = b.konst(Width::new(16), k4);
     v[127] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1786);
     v[130] = b.konst(Width::new(32), s3);
@@ -27997,8 +28086,31 @@ pub(super) fn F49BA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_198(
+        word,
+        b,
+        st,
+        Encoding(0x08de),
+        0x49bb,
+        4u32,
+        0x49bb,
+        0x49bb,
+        0x49bb,
+    )
+}
+
+fn shared_198(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u128,
+    k1: u32,
+    k2: u128,
+    k3: u128,
+    k4: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 182];
-    const ENC: Encoding = Encoding(0x08de);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -28040,7 +28152,7 @@ pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s71: bool = true && st.site(b, 0, Some(v[70]));
     v[72] = b.konst(Width::new(32), pc);
     v[73] = b.konst(Width::new(32), s3);
-    v[74] = b.konst(Width::new(16), 0x49bb);
+    v[74] = b.konst(Width::new(16), k0);
     v[75] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T514);
     if s71 {
@@ -28059,7 +28171,7 @@ pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     v[89] = st.read(b, v[42], 2, v[59], None);
     tab::run(b, &mut v, &T1788);
-    v[94] = st.d(b, 4u32);
+    v[94] = st.d(b, k1);
     tab::run(b, &mut v, &T1789);
     st.set(b, regs::Z, v[101], None);
     v[102] = b.konst(Width::new(1), 0x0);
@@ -28073,7 +28185,7 @@ pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s119: bool = true && st.site(b, 1, Some(v[117]));
     v[120] = b.konst(Width::new(32), pc);
     v[121] = b.konst(Width::new(32), s3);
-    v[122] = b.konst(Width::new(16), 0x49bb);
+    v[122] = b.konst(Width::new(16), k2);
     v[123] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1792);
     if s119 {
@@ -28093,7 +28205,7 @@ pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s132: bool = true && st.site(b, 2, Some(v[130]));
     v[133] = b.konst(Width::new(32), pc);
     v[134] = b.konst(Width::new(32), s3);
-    v[135] = b.konst(Width::new(16), 0x49bb);
+    v[135] = b.konst(Width::new(16), k3);
     v[136] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1794);
     if s132 {
@@ -28118,7 +28230,7 @@ pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T259);
     v[163] = b.konst(Width::new(32), pc);
     v[164] = b.konst(Width::new(32), s145);
-    v[165] = b.konst(Width::new(16), 0x49bb);
+    v[165] = b.konst(Width::new(16), k4);
     v[166] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T260);
     v[169] = b.konst(Width::new(32), s3);
@@ -28146,8 +28258,20 @@ pub(super) fn F49BB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49BC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_199(word, b, st, Encoding(0x08df), 4u32, 0x49bc, 0x49bc, 0x49bc)
+}
+
+fn shared_199(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+    k1: u128,
+    k2: u128,
+    k3: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 100];
-    const ENC: Encoding = Encoding(0x08df);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -28157,7 +28281,7 @@ pub(super) fn F49BC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s4: u128 = (s2 >> 0) & 0xffff;
     let s5: u128 = rt::sext(s4, 16, 32);
     let s6: i128 = rt::sint(s5, 32);
-    v[7] = st.d(b, 4u32);
+    v[7] = st.d(b, k0);
     tab::run(b, &mut v, &T1795);
     st.set(b, regs::Z, v[14], None);
     v[15] = b.konst(Width::new(1), 0x0);
@@ -28172,7 +28296,7 @@ pub(super) fn F49BC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s33: bool = true && st.site(b, 0, Some(v[31]));
     v[34] = b.konst(Width::new(32), pc);
     v[35] = b.konst(Width::new(32), s3);
-    v[36] = b.konst(Width::new(16), 0x49bc);
+    v[36] = b.konst(Width::new(16), k1);
     v[37] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1798);
     if s33 {
@@ -28194,7 +28318,7 @@ pub(super) fn F49BC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s49: bool = true && st.site(b, 1, Some(v[47]));
     v[50] = b.konst(Width::new(32), pc);
     v[51] = b.konst(Width::new(32), s3);
-    v[52] = b.konst(Width::new(16), 0x49bc);
+    v[52] = b.konst(Width::new(16), k2);
     v[53] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1800);
     if s49 {
@@ -28219,7 +28343,7 @@ pub(super) fn F49BC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T1801);
     v[82] = b.konst(Width::new(32), pc);
     v[83] = b.konst(Width::new(32), s64);
-    v[84] = b.konst(Width::new(16), 0x49bc);
+    v[84] = b.konst(Width::new(16), k3);
     v[85] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1802);
     v[88] = b.konst(Width::new(32), s3);
@@ -28247,59 +28371,24 @@ pub(super) fn F49BC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F49BD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x08e0);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x49bd);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x49bd);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x08e0), 0x49bd, 0x49bd)
 }
 
 /// `F49D0_FFF8`.
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49D0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_201(word, b, st, Encoding(0x08e1), 4u32)
+}
+
+fn shared_201(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 54];
-    const ENC: Encoding = Encoding(0x08e1);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -28313,7 +28402,7 @@ pub(super) fn F49D0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     v[12] = b.select(v[8], v[9], v[11]);
     v[14] = st.a(b, ((s5) as u32));
     v[15] = if s6 { v[12] } else { v[14] };
-    st.set_a(b, 4u32, v[15], None);
+    st.set_a(b, k0, v[15], None);
     let s16: u128 = (s3 >> 0) & 0x1;
     let s17: bool = s16 == 0x1u128;
     let s18: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
@@ -28349,8 +28438,17 @@ pub(super) fn F49D0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49E8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_202(word, b, st, Encoding(0x08e2), 4u32)
+}
+
+fn shared_202(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 59];
-    const ENC: Encoding = Encoding(0x08e2);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -28371,7 +28469,7 @@ pub(super) fn F49E8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s18: u128 = rt::sext(s6, 16, 32);
     v[19] = b.konst(Width::new(32), s18);
     v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    st.set_a(b, 4u32, v[20], None);
+    st.set_a(b, k0, v[20], None);
     let s21: u128 = (s7 >> 0) & 0x1;
     let s22: bool = s21 == 0x1u128;
     if s22 {
@@ -28410,8 +28508,17 @@ pub(super) fn F49E8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49F0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_203(word, b, st, Encoding(0x08e3), 4u32)
+}
+
+fn shared_203(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 95];
-    const ENC: Encoding = Encoding(0x08e3);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s2: u128 = (w >> 0) & 0xffff;
@@ -28451,7 +28558,7 @@ pub(super) fn F49F0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T1753);
     v[52] = if s20 { v[48] } else { v[51] };
     tab::run(b, &mut v, &T1754);
-    st.set_a(b, 4u32, v[56], None);
+    st.set_a(b, k0, v[56], None);
     let s57: u128 = (s7 >> 0) & 0x1;
     let s58: bool = s57 == 0x1u128;
     if s58 {
@@ -28490,8 +28597,18 @@ pub(super) fn F49F0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49F8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_204(word, b, st, Encoding(0x08e4), 4u32, 0x49f8)
+}
+
+fn shared_204(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+    k1: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 44];
-    const ENC: Encoding = Encoding(0x08e4);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -28500,7 +28617,7 @@ pub(super) fn F49F8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     let s4: u128 = rt::sext(s2, 16, 32);
     v[5] = b.konst(Width::new(32), s4);
-    st.set_a(b, 4u32, v[5], None);
+    st.set_a(b, k0, v[5], None);
     let s6: u128 = (s3 >> 0) & 0x1;
     let s7: bool = s6 == 0x1u128;
     if s7 {
@@ -28511,7 +28628,7 @@ pub(super) fn F49F8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T1805);
     v[26] = b.konst(Width::new(32), pc);
     v[27] = b.konst(Width::new(32), s8);
-    v[28] = b.konst(Width::new(16), 0x49f8);
+    v[28] = b.konst(Width::new(16), k1);
     v[29] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1806);
     v[32] = b.konst(Width::new(32), s3);
@@ -28539,8 +28656,18 @@ pub(super) fn F49F8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49F9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_205(word, b, st, Encoding(0x08e5), 4u32, 0x49f9)
+}
+
+fn shared_205(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+    k1: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 46];
-    const ENC: Encoding = Encoding(0x08e5);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -28552,7 +28679,7 @@ pub(super) fn F49F9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     st.cycles(4);
     let s6: u128 = (s2 << 16) | s4;
     v[7] = b.konst(Width::new(32), s6);
-    st.set_a(b, 4u32, v[7], None);
+    st.set_a(b, k0, v[7], None);
     let s8: u128 = (s5 >> 0) & 0x1;
     let s9: bool = s8 == 0x1u128;
     if s9 {
@@ -28563,7 +28690,7 @@ pub(super) fn F49F9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T1807);
     v[28] = b.konst(Width::new(32), pc);
     v[29] = b.konst(Width::new(32), s10);
-    v[30] = b.konst(Width::new(16), 0x49f9);
+    v[30] = b.konst(Width::new(16), k1);
     v[31] = b.konst(Width::new(32), s5);
     tab::run(b, &mut v, &T1808);
     v[34] = b.konst(Width::new(32), s5);
@@ -28591,8 +28718,18 @@ pub(super) fn F49F9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49FA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_206(word, b, st, Encoding(0x08e6), 4u32, 0x49fa)
+}
+
+fn shared_206(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+    k1: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 45];
-    const ENC: Encoding = Encoding(0x08e6);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -28603,7 +28740,7 @@ pub(super) fn F49FA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     let s4: u128 = rt::sext(s2, 16, 32);
     let s5: u128 = s1.wrapping_add(s4) & 0xffffffff;
     v[6] = b.konst(Width::new(32), s5);
-    st.set_a(b, 4u32, v[6], None);
+    st.set_a(b, k0, v[6], None);
     let s7: u128 = (s3 >> 0) & 0x1;
     let s8: bool = s7 == 0x1u128;
     if s8 {
@@ -28614,7 +28751,7 @@ pub(super) fn F49FA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T1809);
     v[27] = b.konst(Width::new(32), pc);
     v[28] = b.konst(Width::new(32), s9);
-    v[29] = b.konst(Width::new(16), 0x49fa);
+    v[29] = b.konst(Width::new(16), k1);
     v[30] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T1810);
     v[33] = b.konst(Width::new(32), s3);
@@ -28642,8 +28779,18 @@ pub(super) fn F49FA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F49FB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    shared_207(word, b, st, Encoding(0x08e7), 4u32, 0x49fb)
+}
+
+fn shared_207(
+    word: u32,
+    b: &mut Builder,
+    st: &mut St,
+    ENC: Encoding,
+    k0: u32,
+    k1: u128,
+) -> Result<(), LiftError> {
     let mut v = [relift_ir::Value(0); 81];
-    const ENC: Encoding = Encoding(0x08e7);
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
@@ -28674,7 +28821,7 @@ pub(super) fn F49FB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T511);
     v[41] = b.konst(Width::new(32), s18);
     v[42] = b.bin(BinOp::Add, v[41], v[40]);
-    st.set_a(b, 4u32, v[42], None);
+    st.set_a(b, k0, v[42], None);
     let s43: u128 = (s3 >> 0) & 0x1;
     let s44: bool = s43 == 0x1u128;
     if s44 {
@@ -28685,7 +28832,7 @@ pub(super) fn F49FB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
     tab::run(b, &mut v, &T4);
     v[63] = b.konst(Width::new(32), pc);
     v[64] = b.konst(Width::new(32), s45);
-    v[65] = b.konst(Width::new(16), 0x49fb);
+    v[65] = b.konst(Width::new(16), k1);
     v[66] = b.konst(Width::new(32), s3);
     tab::run(b, &mut v, &T5);
     v[69] = b.konst(Width::new(32), s3);
@@ -31350,2048 +31497,187 @@ pub(super) fn F4AF9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F4AFC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x0909);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x4afc);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x4afc);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x0909), 0x4afc, 0x4afc)
 }
 
 /// `F4AFD_FFFF`.
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F4AFD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x090a);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x4afd);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x4afd);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x090a), 0x4afd, 0x4afd)
 }
 
 /// `F4B80_FFF8`.
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4B80_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 103];
-    const ENC: Encoding = Encoding(0x090b);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    v[6] = st.d(b, ((s5) as u32));
-    tab::run(b, &mut v, &T1718);
-    v[12] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1719);
-    st.set(b, regs::Z, v[19], None);
-    v[20] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[20], None);
-    v[21] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[21], None);
-    tab::run(b, &mut v, &T1720);
-    st.cycles_dyn(b, v[33], None);
-    tab::run(b, &mut v, &T1721);
-    st.set(b, regs::N, v[36], Some(v[35]));
-    let s37: bool = true && st.site(b, 0, Some(v[35]));
-    v[38] = b.konst(Width::new(32), pc);
-    v[39] = b.konst(Width::new(32), s3);
-    v[40] = b.konst(Width::new(16), s2);
-    v[41] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1722);
-    if s37 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
-            ],
-        )?;
-    }
-    if s37 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1723);
-    st.set(b, regs::N, v[51], Some(v[50]));
-    let s52: bool = true && st.site(b, 1, Some(v[50]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1724);
-    if s52 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    let s65: u128 = (s3 >> 0) & 0x1;
-    let s66: bool = s65 == 0x1u128;
-    let s67: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[68] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T294);
-    v[85] = b.konst(Width::new(32), pc);
-    v[86] = b.konst(Width::new(32), s67);
-    v[87] = b.konst(Width::new(16), s2);
-    v[88] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T295);
-    v[91] = b.konst(Width::new(32), s3);
-    v[92] = b.konst(Width::new(1), 0x1);
-    if s66 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[85], v[86], v[87], v[88], v[84], v[89], v[90], v[91], v[92],
-            ],
-        )?;
-    }
-    if s66 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[102] = b.konst(Width::new(32), s3);
-    st.end(b, v[102], None);
-    Ok(())
+    shared_188(word, b, st, Encoding(0x090b), 5u32)
 }
 
 /// `F4B90_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4B90_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 155];
-    const ENC: Encoding = Encoding(0x090c);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    v[16] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1728);
-    let s36: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s37: u128 = s36.wrapping_add(s36) & 0xffffffff;
-    let s38: u128 = 0x0u128.wrapping_sub(s37) & 0xffffffff;
-    v[39] = b.konst(Width::new(32), s38);
-    st.cycles_dyn(b, v[39], Some(v[35]));
-    tab::run(b, &mut v, &T1729);
-    let s44: bool = true && st.site(b, 0, Some(v[43]));
-    v[45] = b.konst(Width::new(32), pc);
-    v[46] = b.konst(Width::new(32), s3);
-    v[47] = b.konst(Width::new(16), s2);
-    v[48] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1730);
-    if s44 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[45], v[46], v[47], v[48], v[32], v[49], v[50], v[15], v[51],
-            ],
-        )?;
-    }
-    if s44 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1731);
-    st.cycles(4);
-    v[62] = st.read(b, v[15], 2, v[32], None);
-    tab::run(b, &mut v, &T1732);
-    v[67] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1733);
-    st.set(b, regs::Z, v[74], None);
-    v[75] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[75], None);
-    v[76] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[76], None);
-    tab::run(b, &mut v, &T1734);
-    st.cycles_dyn(b, v[88], None);
-    tab::run(b, &mut v, &T1735);
-    st.set(b, regs::N, v[91], Some(v[90]));
-    let s92: bool = true && st.site(b, 1, Some(v[90]));
-    v[93] = b.konst(Width::new(32), pc);
-    v[94] = b.konst(Width::new(32), s3);
-    v[95] = b.konst(Width::new(16), s2);
-    v[96] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1736);
-    if s92 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[93], v[94], v[95], v[96], v[55], v[58], v[97], v[98], v[99],
-            ],
-        )?;
-    }
-    if s92 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1737);
-    st.set(b, regs::N, v[104], Some(v[103]));
-    let s105: bool = true && st.site(b, 2, Some(v[103]));
-    v[106] = b.konst(Width::new(32), pc);
-    v[107] = b.konst(Width::new(32), s3);
-    v[108] = b.konst(Width::new(16), s2);
-    v[109] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T797);
-    if s105 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[106], v[107], v[108], v[109], v[55], v[58], v[110], v[111], v[112],
-            ],
-        )?;
-    }
-    if s105 {
-        st.exc_done();
-    }
-    let s116: u128 = (s3 >> 0) & 0x1;
-    let s117: bool = s116 == 0x1u128;
-    let s118: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[119] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T176);
-    v[136] = b.konst(Width::new(32), pc);
-    v[137] = b.konst(Width::new(32), s118);
-    v[138] = b.konst(Width::new(16), s2);
-    v[139] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T177);
-    v[142] = b.konst(Width::new(32), s3);
-    v[143] = b.konst(Width::new(1), 0x1);
-    if s117 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[136], v[137], v[138], v[139], v[135], v[140], v[141], v[142], v[143],
-            ],
-        )?;
-    }
-    if s117 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[154] = b.konst(Width::new(32), s3);
-    st.end(b, v[154], None);
-    Ok(())
+    shared_190(word, b, st, Encoding(0x090c), 5u32)
 }
 
 /// `F4B98_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4B98_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x090d);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    tab::run(b, &mut v, &T1738);
-    let s19: bool = s5 == 0x7u128;
-    v[20] = st.get(b, regs::S);
-    v[21] = b.not(v[20]);
-    if s19 {
-        st.set(b, regs::USP, v[18], Some(v[21]));
-    }
-    v[22] = b.not(v[21]);
-    if s19 {
-        st.set(b, regs::ISP, v[18], Some(v[22]));
-    }
-    let s23: bool = !s19;
-    if s23 {
-        st.set_a(b, ((s5) as u32), v[18], None);
-    }
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1739);
-    let s44: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s45: u128 = s44.wrapping_add(s44) & 0xffffffff;
-    let s46: u128 = 0x0u128.wrapping_sub(s45) & 0xffffffff;
-    v[47] = b.konst(Width::new(32), s46);
-    st.cycles_dyn(b, v[47], Some(v[43]));
-    tab::run(b, &mut v, &T1740);
-    let s52: bool = true && st.site(b, 0, Some(v[51]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T763);
-    if s52 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[53], v[54], v[55], v[56], v[40], v[57], v[58], v[15], v[59],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T764);
-    st.cycles(4);
-    v[70] = st.read(b, v[15], 2, v[40], None);
-    tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T766);
-    st.set(b, regs::Z, v[82], None);
-    v[83] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[83], None);
-    v[84] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[84], None);
-    tab::run(b, &mut v, &T767);
-    st.cycles_dyn(b, v[96], None);
-    tab::run(b, &mut v, &T768);
-    st.set(b, regs::N, v[99], Some(v[98]));
-    let s100: bool = true && st.site(b, 1, Some(v[98]));
-    v[101] = b.konst(Width::new(32), pc);
-    v[102] = b.konst(Width::new(32), s3);
-    v[103] = b.konst(Width::new(16), s2);
-    v[104] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T769);
-    if s100 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[101], v[102], v[103], v[104], v[63], v[66], v[105], v[106], v[107],
-            ],
-        )?;
-    }
-    if s100 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T770);
-    st.set(b, regs::N, v[112], Some(v[111]));
-    let s113: bool = true && st.site(b, 2, Some(v[111]));
-    v[114] = b.konst(Width::new(32), pc);
-    v[115] = b.konst(Width::new(32), s3);
-    v[116] = b.konst(Width::new(16), s2);
-    v[117] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T771);
-    if s113 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[114], v[115], v[116], v[117], v[63], v[66], v[118], v[119], v[120],
-            ],
-        )?;
-    }
-    if s113 {
-        st.exc_done();
-    }
-    let s124: u128 = (s3 >> 0) & 0x1;
-    let s125: bool = s124 == 0x1u128;
-    let s126: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[127] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T772);
-    v[144] = b.konst(Width::new(32), pc);
-    v[145] = b.konst(Width::new(32), s126);
-    v[146] = b.konst(Width::new(16), s2);
-    v[147] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T773);
-    v[150] = b.konst(Width::new(32), s3);
-    v[151] = b.konst(Width::new(1), 0x1);
-    if s125 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[144], v[145], v[146], v[147], v[143], v[148], v[149], v[150], v[151],
-            ],
-        )?;
-    }
-    if s125 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[162] = b.konst(Width::new(32), s3);
-    st.end(b, v[162], None);
-    Ok(())
+    shared_191(word, b, st, Encoding(0x090d), 5u32)
 }
 
 /// `F4BA0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BA0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x090e);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    st.cycles(3);
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    tab::run(b, &mut v, &T1741);
-    let s19: bool = s5 == 0x7u128;
-    v[20] = st.get(b, regs::S);
-    v[21] = b.not(v[20]);
-    if s19 {
-        st.set(b, regs::USP, v[18], Some(v[21]));
-    }
-    v[22] = b.not(v[21]);
-    if s19 {
-        st.set(b, regs::ISP, v[18], Some(v[22]));
-    }
-    let s23: bool = !s19;
-    if s23 {
-        st.set_a(b, ((s5) as u32), v[18], None);
-    }
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1742);
-    let s44: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s45: u128 = s44.wrapping_add(s44) & 0xffffffff;
-    let s46: u128 = 0x0u128.wrapping_sub(s45) & 0xffffffff;
-    v[47] = b.konst(Width::new(32), s46);
-    st.cycles_dyn(b, v[47], Some(v[43]));
-    tab::run(b, &mut v, &T1743);
-    let s52: bool = true && st.site(b, 0, Some(v[51]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T763);
-    if s52 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[53], v[54], v[55], v[56], v[40], v[57], v[58], v[18], v[59],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T764);
-    st.cycles(4);
-    v[70] = st.read(b, v[18], 2, v[40], None);
-    tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T766);
-    st.set(b, regs::Z, v[82], None);
-    v[83] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[83], None);
-    v[84] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[84], None);
-    tab::run(b, &mut v, &T767);
-    st.cycles_dyn(b, v[96], None);
-    tab::run(b, &mut v, &T768);
-    st.set(b, regs::N, v[99], Some(v[98]));
-    let s100: bool = true && st.site(b, 1, Some(v[98]));
-    v[101] = b.konst(Width::new(32), pc);
-    v[102] = b.konst(Width::new(32), s3);
-    v[103] = b.konst(Width::new(16), s2);
-    v[104] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T769);
-    if s100 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[101], v[102], v[103], v[104], v[63], v[66], v[105], v[106], v[107],
-            ],
-        )?;
-    }
-    if s100 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T770);
-    st.set(b, regs::N, v[112], Some(v[111]));
-    let s113: bool = true && st.site(b, 2, Some(v[111]));
-    v[114] = b.konst(Width::new(32), pc);
-    v[115] = b.konst(Width::new(32), s3);
-    v[116] = b.konst(Width::new(16), s2);
-    v[117] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T771);
-    if s113 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[114], v[115], v[116], v[117], v[63], v[66], v[118], v[119], v[120],
-            ],
-        )?;
-    }
-    if s113 {
-        st.exc_done();
-    }
-    let s124: u128 = (s3 >> 0) & 0x1;
-    let s125: bool = s124 == 0x1u128;
-    let s126: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[127] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T772);
-    v[144] = b.konst(Width::new(32), pc);
-    v[145] = b.konst(Width::new(32), s126);
-    v[146] = b.konst(Width::new(16), s2);
-    v[147] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T773);
-    v[150] = b.konst(Width::new(32), s3);
-    v[151] = b.konst(Width::new(1), 0x1);
-    if s125 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[144], v[145], v[146], v[147], v[143], v[148], v[149], v[150], v[151],
-            ],
-        )?;
-    }
-    if s125 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[162] = b.konst(Width::new(32), s3);
-    st.end(b, v[162], None);
-    Ok(())
+    shared_192(word, b, st, Encoding(0x090e), 5u32)
 }
 
 /// `F4BA8_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BA8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 160];
-    const ENC: Encoding = Encoding(0x090f);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s8: bool = s5 == 0x7u128;
-    v[9] = st.get(b, regs::S);
-    v[10] = b.not(v[9]);
-    v[11] = st.get(b, regs::USP);
-    v[13] = st.get(b, regs::ISP);
-    v[14] = b.select(v[10], v[11], v[13]);
-    v[16] = st.a(b, ((s5) as u32));
-    v[17] = if s8 { v[14] } else { v[16] };
-    let s18: u128 = rt::sext(s6, 16, 32);
-    v[19] = b.konst(Width::new(32), s18);
-    v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    v[21] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T291);
-    let s41: u128 = s7.wrapping_sub(s7) & 0xffffffff;
-    let s42: u128 = s41.wrapping_add(s41) & 0xffffffff;
-    let s43: u128 = 0x0u128.wrapping_sub(s42) & 0xffffffff;
-    v[44] = b.konst(Width::new(32), s43);
-    st.cycles_dyn(b, v[44], Some(v[40]));
-    tab::run(b, &mut v, &T292);
-    let s49: bool = true && st.site(b, 0, Some(v[48]));
-    v[50] = b.konst(Width::new(32), pc);
-    v[51] = b.konst(Width::new(32), s7);
-    v[52] = b.konst(Width::new(16), s2);
-    v[53] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1744);
-    if s49 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[50], v[51], v[52], v[53], v[37], v[54], v[55], v[20], v[56],
-            ],
-        )?;
-    }
-    if s49 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1745);
-    st.cycles(4);
-    v[67] = st.read(b, v[20], 2, v[37], None);
-    tab::run(b, &mut v, &T1746);
-    v[72] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1747);
-    st.set(b, regs::Z, v[79], None);
-    v[80] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[80], None);
-    v[81] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[81], None);
-    tab::run(b, &mut v, &T1748);
-    st.cycles_dyn(b, v[93], None);
-    tab::run(b, &mut v, &T1749);
-    st.set(b, regs::N, v[96], Some(v[95]));
-    let s97: bool = true && st.site(b, 1, Some(v[95]));
-    v[98] = b.konst(Width::new(32), pc);
-    v[99] = b.konst(Width::new(32), s7);
-    v[100] = b.konst(Width::new(16), s2);
-    v[101] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1750);
-    if s97 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[98], v[99], v[100], v[101], v[60], v[63], v[102], v[103], v[104],
-            ],
-        )?;
-    }
-    if s97 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1751);
-    st.set(b, regs::N, v[109], Some(v[108]));
-    let s110: bool = true && st.site(b, 2, Some(v[108]));
-    v[111] = b.konst(Width::new(32), pc);
-    v[112] = b.konst(Width::new(32), s7);
-    v[113] = b.konst(Width::new(16), s2);
-    v[114] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1752);
-    if s110 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[111], v[112], v[113], v[114], v[60], v[63], v[115], v[116], v[117],
-            ],
-        )?;
-    }
-    if s110 {
-        st.exc_done();
-    }
-    let s121: u128 = (s7 >> 0) & 0x1;
-    let s122: bool = s121 == 0x1u128;
-    if s122 {
-        st.cycles(-4);
-    }
-    let s123: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[124] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T890);
-    v[141] = b.konst(Width::new(32), pc);
-    v[142] = b.konst(Width::new(32), s123);
-    v[143] = b.konst(Width::new(16), s2);
-    v[144] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T891);
-    v[147] = b.konst(Width::new(32), s7);
-    v[148] = b.konst(Width::new(1), 0x1);
-    if s122 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[141], v[142], v[143], v[144], v[140], v[145], v[146], v[147], v[148],
-            ],
-        )?;
-    }
-    if s122 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[159] = b.konst(Width::new(32), s7);
-    st.end(b, v[159], None);
-    Ok(())
+    shared_193(word, b, st, Encoding(0x090f), 5u32)
 }
 
 /// `F4BB0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BB0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 196];
-    const ENC: Encoding = Encoding(0x0910);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s8: u128 = (s6 >> 0) & 0xff;
-    let s16: u128 = (s6 >> 15) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = (s6 >> 12) & 0x7;
-    let s19: u128 = (s6 >> 11) & 0x1;
-    let s20: bool = s19 == 0x1u128;
-    st.cycles(6);
-    let s21: bool = s5 == 0x7u128;
-    v[22] = st.get(b, regs::S);
-    v[23] = b.not(v[22]);
-    v[24] = st.get(b, regs::USP);
-    v[26] = st.get(b, regs::ISP);
-    v[27] = b.select(v[23], v[24], v[26]);
-    v[29] = st.a(b, ((s5) as u32));
-    v[30] = if s21 { v[27] } else { v[29] };
-    let s31: u128 = rt::sext(s8, 8, 32);
-    v[32] = b.konst(Width::new(32), s31);
-    v[33] = b.bin(BinOp::Add, v[30], v[32]);
-    let s34: bool = s18 == 0x7u128;
-    v[36] = st.get(b, regs::S);
-    v[37] = b.not(v[36]);
-    v[38] = st.get(b, regs::USP);
-    v[40] = st.get(b, regs::ISP);
-    v[41] = b.select(v[37], v[38], v[40]);
-    v[44] = st.a(b, ((s18) as u32));
-    v[45] = if s34 { v[41] } else { v[44] };
-    v[47] = st.d(b, ((s18) as u32));
-    v[48] = if s17 { v[45] } else { v[47] };
-    tab::run(b, &mut v, &T1753);
-    v[52] = if s20 { v[48] } else { v[51] };
-    tab::run(b, &mut v, &T1754);
-    v[57] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T735);
-    let s77: u128 = s7.wrapping_sub(s7) & 0xffffffff;
-    let s78: u128 = s77.wrapping_add(s77) & 0xffffffff;
-    let s79: u128 = 0x0u128.wrapping_sub(s78) & 0xffffffff;
-    v[80] = b.konst(Width::new(32), s79);
-    st.cycles_dyn(b, v[80], Some(v[76]));
-    tab::run(b, &mut v, &T736);
-    let s85: bool = true && st.site(b, 0, Some(v[84]));
-    v[86] = b.konst(Width::new(32), pc);
-    v[87] = b.konst(Width::new(32), s7);
-    v[88] = b.konst(Width::new(16), s2);
-    v[89] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T737);
-    if s85 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[86], v[87], v[88], v[89], v[73], v[90], v[91], v[56], v[92],
-            ],
-        )?;
-    }
-    if s85 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1755);
-    st.cycles(4);
-    v[103] = st.read(b, v[56], 2, v[73], None);
-    tab::run(b, &mut v, &T1756);
-    v[108] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1757);
-    st.set(b, regs::Z, v[115], None);
-    v[116] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[116], None);
-    v[117] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[117], None);
-    tab::run(b, &mut v, &T1758);
-    st.cycles_dyn(b, v[129], None);
-    tab::run(b, &mut v, &T1759);
-    st.set(b, regs::N, v[132], Some(v[131]));
-    let s133: bool = true && st.site(b, 1, Some(v[131]));
-    v[134] = b.konst(Width::new(32), pc);
-    v[135] = b.konst(Width::new(32), s7);
-    v[136] = b.konst(Width::new(16), s2);
-    v[137] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1760);
-    if s133 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[134], v[135], v[136], v[137], v[96], v[99], v[138], v[139], v[140],
-            ],
-        )?;
-    }
-    if s133 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1761);
-    st.set(b, regs::N, v[145], Some(v[144]));
-    let s146: bool = true && st.site(b, 2, Some(v[144]));
-    v[147] = b.konst(Width::new(32), pc);
-    v[148] = b.konst(Width::new(32), s7);
-    v[149] = b.konst(Width::new(16), s2);
-    v[150] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1762);
-    if s146 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[147], v[148], v[149], v[150], v[96], v[99], v[151], v[152], v[153],
-            ],
-        )?;
-    }
-    if s146 {
-        st.exc_done();
-    }
-    let s157: u128 = (s7 >> 0) & 0x1;
-    let s158: bool = s157 == 0x1u128;
-    if s158 {
-        st.cycles(-4);
-    }
-    let s159: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[160] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1763);
-    v[177] = b.konst(Width::new(32), pc);
-    v[178] = b.konst(Width::new(32), s159);
-    v[179] = b.konst(Width::new(16), s2);
-    v[180] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1764);
-    v[183] = b.konst(Width::new(32), s7);
-    v[184] = b.konst(Width::new(1), 0x1);
-    if s158 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[177], v[178], v[179], v[180], v[176], v[181], v[182], v[183], v[184],
-            ],
-        )?;
-    }
-    if s158 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[195] = b.konst(Width::new(32), s7);
-    st.end(b, v[195], None);
-    Ok(())
+    shared_194(word, b, st, Encoding(0x0910), 5u32)
 }
 
 /// `F4BB8_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BB8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 140];
-    const ENC: Encoding = Encoding(0x0911);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    v[5] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T249);
-    let s22: u128 = (s4 >> 0) & 0x1;
-    let s23: bool = s22 == 0x1u128;
-    let s24: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s25: u128 = s24.wrapping_add(s24) & 0xffffffff;
-    let s26: u128 = 0x0u128.wrapping_sub(s25) & 0xffffffff;
-    v[27] = b.konst(Width::new(32), s26);
-    if s23 {
-        st.cycles_dyn(b, v[27], None);
-    }
-    let s29: u128 = (s4 >> 0) & 0x1;
-    let s30: bool = s29 == 0x1u128;
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s3);
-    v[33] = b.konst(Width::new(16), 0x4bb8);
-    v[34] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T250);
-    v[37] = b.konst(Width::new(32), s4);
-    v[38] = b.konst(Width::new(1), 0x0);
-    if s30 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[21], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s30 {
-        st.exc_done();
-    }
-    v[40] = b.konst(Width::new(3), 0x0);
-    v[41] = if s30 { v[21] } else { v[40] };
-    let s42: bool = if s30 { true } else { false };
-    st.cycles(4);
-    v[44] = b.konst(Width::new(32), s4);
-    v[45] = st.read(b, v[44], 2, v[21], None);
-    tab::run(b, &mut v, &T1765);
-    v[50] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1766);
-    st.set(b, regs::Z, v[57], None);
-    v[58] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[58], None);
-    v[59] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[59], None);
-    tab::run(b, &mut v, &T1767);
-    st.cycles_dyn(b, v[71], None);
-    tab::run(b, &mut v, &T1768);
-    st.set(b, regs::N, v[74], Some(v[73]));
-    let s75: bool = true && st.site(b, 0, Some(v[73]));
-    v[76] = b.konst(Width::new(32), pc);
-    v[77] = b.konst(Width::new(32), s3);
-    v[78] = b.konst(Width::new(16), 0x4bb8);
-    v[79] = b.konst(Width::new(32), s3);
-    let s80: u128 = u128::from(s42);
-    v[81] = b.konst(Width::new(1), s80);
-    tab::run(b, &mut v, &T1769);
-    if s75 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[76], v[77], v[78], v[79], v[41], v[81], v[82], v[83], v[84],
-            ],
-        )?;
-    }
-    if s75 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1770);
-    st.set(b, regs::N, v[89], Some(v[88]));
-    let s90: bool = true && st.site(b, 1, Some(v[88]));
-    v[91] = b.konst(Width::new(32), pc);
-    v[92] = b.konst(Width::new(32), s3);
-    v[93] = b.konst(Width::new(16), 0x4bb8);
-    v[94] = b.konst(Width::new(32), s3);
-    let s95: u128 = u128::from(s42);
-    v[96] = b.konst(Width::new(1), s95);
-    tab::run(b, &mut v, &T1736);
-    if s90 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[91], v[92], v[93], v[94], v[41], v[96], v[97], v[98], v[99],
-            ],
-        )?;
-    }
-    if s90 {
-        st.exc_done();
-    }
-    let s103: u128 = (s3 >> 0) & 0x1;
-    let s104: bool = s103 == 0x1u128;
-    if s104 {
-        st.cycles(-4);
-    }
-    let s105: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[106] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T607);
-    v[123] = b.konst(Width::new(32), pc);
-    v[124] = b.konst(Width::new(32), s105);
-    v[125] = b.konst(Width::new(16), 0x4bb8);
-    v[126] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T608);
-    v[129] = b.konst(Width::new(32), s3);
-    v[130] = b.konst(Width::new(1), 0x1);
-    if s104 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[123], v[124], v[125], v[126], v[122], v[127], v[128], v[129], v[130],
-            ],
-        )?;
-    }
-    if s104 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[139] = b.konst(Width::new(32), s3);
-    st.end(b, v[139], None);
-    Ok(())
+    shared_195(
+        word,
+        b,
+        st,
+        Encoding(0x0911),
+        0x4bb8,
+        5u32,
+        0x4bb8,
+        0x4bb8,
+        0x4bb8,
+    )
 }
 
 /// `F4BB9_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BB9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 142];
-    const ENC: Encoding = Encoding(0x0912);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = st.iword(s3);
-    let s5: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s6: u128 = (s2 << 16) | s4;
-    v[7] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T261);
-    let s24: u128 = (s6 >> 0) & 0x1;
-    let s25: bool = s24 == 0x1u128;
-    let s26: u128 = s5.wrapping_sub(s5) & 0xffffffff;
-    let s27: u128 = s26.wrapping_add(s26) & 0xffffffff;
-    let s28: u128 = 0x0u128.wrapping_sub(s27) & 0xffffffff;
-    v[29] = b.konst(Width::new(32), s28);
-    if s25 {
-        st.cycles_dyn(b, v[29], None);
-    }
-    let s31: u128 = (s6 >> 0) & 0x1;
-    let s32: bool = s31 == 0x1u128;
-    v[33] = b.konst(Width::new(32), pc);
-    v[34] = b.konst(Width::new(32), s5);
-    v[35] = b.konst(Width::new(16), 0x4bb9);
-    v[36] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T262);
-    v[39] = b.konst(Width::new(32), s6);
-    v[40] = b.konst(Width::new(1), 0x0);
-    if s32 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[33], v[34], v[35], v[36], v[23], v[37], v[38], v[39], v[40],
-            ],
-        )?;
-    }
-    if s32 {
-        st.exc_done();
-    }
-    v[42] = b.konst(Width::new(3), 0x0);
-    v[43] = if s32 { v[23] } else { v[42] };
-    let s44: bool = if s32 { true } else { false };
-    st.cycles(4);
-    v[46] = b.konst(Width::new(32), s6);
-    v[47] = st.read(b, v[46], 2, v[23], None);
-    tab::run(b, &mut v, &T1771);
-    v[52] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1772);
-    st.set(b, regs::Z, v[59], None);
-    v[60] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[60], None);
-    v[61] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[61], None);
-    tab::run(b, &mut v, &T1773);
-    st.cycles_dyn(b, v[73], None);
-    tab::run(b, &mut v, &T1774);
-    st.set(b, regs::N, v[76], Some(v[75]));
-    let s77: bool = true && st.site(b, 0, Some(v[75]));
-    v[78] = b.konst(Width::new(32), pc);
-    v[79] = b.konst(Width::new(32), s5);
-    v[80] = b.konst(Width::new(16), 0x4bb9);
-    v[81] = b.konst(Width::new(32), s5);
-    let s82: u128 = u128::from(s44);
-    v[83] = b.konst(Width::new(1), s82);
-    tab::run(b, &mut v, &T1775);
-    if s77 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[78], v[79], v[80], v[81], v[43], v[83], v[84], v[85], v[86],
-            ],
-        )?;
-    }
-    if s77 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1776);
-    st.set(b, regs::N, v[91], Some(v[90]));
-    let s92: bool = true && st.site(b, 1, Some(v[90]));
-    v[93] = b.konst(Width::new(32), pc);
-    v[94] = b.konst(Width::new(32), s5);
-    v[95] = b.konst(Width::new(16), 0x4bb9);
-    v[96] = b.konst(Width::new(32), s5);
-    let s97: u128 = u128::from(s44);
-    v[98] = b.konst(Width::new(1), s97);
-    tab::run(b, &mut v, &T1777);
-    if s92 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[93], v[94], v[95], v[96], v[43], v[98], v[99], v[100], v[101],
-            ],
-        )?;
-    }
-    if s92 {
-        st.exc_done();
-    }
-    let s105: u128 = (s5 >> 0) & 0x1;
-    let s106: bool = s105 == 0x1u128;
-    if s106 {
-        st.cycles(-4);
-    }
-    let s107: u128 = s5.wrapping_sub(0x2u128) & 0xffffffff;
-    v[108] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T452);
-    v[125] = b.konst(Width::new(32), pc);
-    v[126] = b.konst(Width::new(32), s107);
-    v[127] = b.konst(Width::new(16), 0x4bb9);
-    v[128] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T453);
-    v[131] = b.konst(Width::new(32), s5);
-    v[132] = b.konst(Width::new(1), 0x1);
-    if s106 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[125], v[126], v[127], v[128], v[124], v[129], v[130], v[131], v[132],
-            ],
-        )?;
-    }
-    if s106 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[141] = b.konst(Width::new(32), s5);
-    st.end(b, v[141], None);
-    Ok(())
+    shared_196(
+        word,
+        b,
+        st,
+        Encoding(0x0912),
+        0x4bb9,
+        5u32,
+        0x4bb9,
+        0x4bb9,
+        0x4bb9,
+    )
 }
 
 /// `F4BBA_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BBA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 141];
-    const ENC: Encoding = Encoding(0x0913);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    let s5: u128 = s1.wrapping_add(s4) & 0xffffffff;
-    v[6] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T501);
-    let s23: u128 = (s5 >> 0) & 0x1;
-    let s24: bool = s23 == 0x1u128;
-    let s25: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s26: u128 = s25.wrapping_add(s25) & 0xffffffff;
-    let s27: u128 = 0x0u128.wrapping_sub(s26) & 0xffffffff;
-    v[28] = b.konst(Width::new(32), s27);
-    if s24 {
-        st.cycles_dyn(b, v[28], None);
-    }
-    let s30: u128 = (s5 >> 0) & 0x1;
-    let s31: bool = s30 == 0x1u128;
-    v[32] = b.konst(Width::new(32), pc);
-    v[33] = b.konst(Width::new(32), s3);
-    v[34] = b.konst(Width::new(16), 0x4bba);
-    v[35] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T502);
-    v[38] = b.konst(Width::new(32), s5);
-    v[39] = b.konst(Width::new(1), 0x0);
-    if s31 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[32], v[33], v[34], v[35], v[22], v[36], v[37], v[38], v[39],
-            ],
-        )?;
-    }
-    if s31 {
-        st.exc_done();
-    }
-    v[41] = b.konst(Width::new(3), 0x0);
-    v[42] = if s31 { v[22] } else { v[41] };
-    let s43: bool = if s31 { true } else { false };
-    st.cycles(4);
-    v[45] = b.konst(Width::new(32), s5);
-    v[46] = st.read(b, v[45], 2, v[22], None);
-    tab::run(b, &mut v, &T1778);
-    v[51] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1779);
-    st.set(b, regs::Z, v[58], None);
-    v[59] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[59], None);
-    v[60] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[60], None);
-    tab::run(b, &mut v, &T1780);
-    st.cycles_dyn(b, v[72], None);
-    tab::run(b, &mut v, &T1781);
-    st.set(b, regs::N, v[75], Some(v[74]));
-    let s76: bool = true && st.site(b, 0, Some(v[74]));
-    v[77] = b.konst(Width::new(32), pc);
-    v[78] = b.konst(Width::new(32), s3);
-    v[79] = b.konst(Width::new(16), 0x4bba);
-    v[80] = b.konst(Width::new(32), s3);
-    let s81: u128 = u128::from(s43);
-    v[82] = b.konst(Width::new(1), s81);
-    tab::run(b, &mut v, &T1782);
-    if s76 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[77], v[78], v[79], v[80], v[42], v[82], v[83], v[84], v[85],
-            ],
-        )?;
-    }
-    if s76 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1783);
-    st.set(b, regs::N, v[90], Some(v[89]));
-    let s91: bool = true && st.site(b, 1, Some(v[89]));
-    v[92] = b.konst(Width::new(32), pc);
-    v[93] = b.konst(Width::new(32), s3);
-    v[94] = b.konst(Width::new(16), 0x4bba);
-    v[95] = b.konst(Width::new(32), s3);
-    let s96: u128 = u128::from(s43);
-    v[97] = b.konst(Width::new(1), s96);
-    tab::run(b, &mut v, &T1784);
-    if s91 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[92], v[93], v[94], v[95], v[42], v[97], v[98], v[99], v[100],
-            ],
-        )?;
-    }
-    if s91 {
-        st.exc_done();
-    }
-    let s104: u128 = (s3 >> 0) & 0x1;
-    let s105: bool = s104 == 0x1u128;
-    if s105 {
-        st.cycles(-4);
-    }
-    let s106: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[107] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1785);
-    v[124] = b.konst(Width::new(32), pc);
-    v[125] = b.konst(Width::new(32), s106);
-    v[126] = b.konst(Width::new(16), 0x4bba);
-    v[127] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1786);
-    v[130] = b.konst(Width::new(32), s3);
-    v[131] = b.konst(Width::new(1), 0x1);
-    if s105 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[124], v[125], v[126], v[127], v[123], v[128], v[129], v[130], v[131],
-            ],
-        )?;
-    }
-    if s105 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[140] = b.konst(Width::new(32), s3);
-    st.end(b, v[140], None);
-    Ok(())
+    shared_197(
+        word,
+        b,
+        st,
+        Encoding(0x0913),
+        0x4bba,
+        5u32,
+        0x4bba,
+        0x4bba,
+        0x4bba,
+    )
 }
 
 /// `F4BBB_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BBB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 182];
-    const ENC: Encoding = Encoding(0x0914);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xff;
-    let s12: u128 = (s2 >> 15) & 0x1;
-    let s13: bool = s12 == 0x1u128;
-    let s14: u128 = (s2 >> 12) & 0x7;
-    let s15: u128 = (s2 >> 11) & 0x1;
-    let s16: bool = s15 == 0x1u128;
-    st.cycles(6);
-    let s17: u128 = rt::sext(s4, 8, 32);
-    let s18: u128 = s1.wrapping_add(s17) & 0xffffffff;
-    let s19: bool = s14 == 0x7u128;
-    v[21] = st.get(b, regs::S);
-    v[22] = b.not(v[21]);
-    v[23] = st.get(b, regs::USP);
-    v[25] = st.get(b, regs::ISP);
-    v[26] = b.select(v[22], v[23], v[25]);
-    v[29] = st.a(b, ((s14) as u32));
-    v[30] = if s19 { v[26] } else { v[29] };
-    v[32] = st.d(b, ((s14) as u32));
-    v[33] = if s13 { v[30] } else { v[32] };
-    tab::run(b, &mut v, &T510);
-    v[37] = if s16 { v[33] } else { v[36] };
-    tab::run(b, &mut v, &T511);
-    v[41] = b.konst(Width::new(32), s18);
-    v[42] = b.bin(BinOp::Add, v[41], v[40]);
-    v[43] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T512);
-    let s63: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s64: u128 = s63.wrapping_add(s63) & 0xffffffff;
-    let s65: u128 = 0x0u128.wrapping_sub(s64) & 0xffffffff;
-    v[66] = b.konst(Width::new(32), s65);
-    st.cycles_dyn(b, v[66], Some(v[62]));
-    tab::run(b, &mut v, &T513);
-    let s71: bool = true && st.site(b, 0, Some(v[70]));
-    v[72] = b.konst(Width::new(32), pc);
-    v[73] = b.konst(Width::new(32), s3);
-    v[74] = b.konst(Width::new(16), 0x4bbb);
-    v[75] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T514);
-    if s71 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[72], v[73], v[74], v[75], v[59], v[76], v[77], v[42], v[78],
-            ],
-        )?;
-    }
-    if s71 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1787);
-    st.cycles(4);
-    v[89] = st.read(b, v[42], 2, v[59], None);
-    tab::run(b, &mut v, &T1788);
-    v[94] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1789);
-    st.set(b, regs::Z, v[101], None);
-    v[102] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[102], None);
-    v[103] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[103], None);
-    tab::run(b, &mut v, &T1790);
-    st.cycles_dyn(b, v[115], None);
-    tab::run(b, &mut v, &T1791);
-    st.set(b, regs::N, v[118], Some(v[117]));
-    let s119: bool = true && st.site(b, 1, Some(v[117]));
-    v[120] = b.konst(Width::new(32), pc);
-    v[121] = b.konst(Width::new(32), s3);
-    v[122] = b.konst(Width::new(16), 0x4bbb);
-    v[123] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1792);
-    if s119 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[120], v[121], v[122], v[123], v[82], v[85], v[124], v[125], v[126],
-            ],
-        )?;
-    }
-    if s119 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1793);
-    st.set(b, regs::N, v[131], Some(v[130]));
-    let s132: bool = true && st.site(b, 2, Some(v[130]));
-    v[133] = b.konst(Width::new(32), pc);
-    v[134] = b.konst(Width::new(32), s3);
-    v[135] = b.konst(Width::new(16), 0x4bbb);
-    v[136] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1794);
-    if s132 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[133], v[134], v[135], v[136], v[82], v[85], v[137], v[138], v[139],
-            ],
-        )?;
-    }
-    if s132 {
-        st.exc_done();
-    }
-    let s143: u128 = (s3 >> 0) & 0x1;
-    let s144: bool = s143 == 0x1u128;
-    if s144 {
-        st.cycles(-4);
-    }
-    let s145: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[146] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T259);
-    v[163] = b.konst(Width::new(32), pc);
-    v[164] = b.konst(Width::new(32), s145);
-    v[165] = b.konst(Width::new(16), 0x4bbb);
-    v[166] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T260);
-    v[169] = b.konst(Width::new(32), s3);
-    v[170] = b.konst(Width::new(1), 0x1);
-    if s144 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[163], v[164], v[165], v[166], v[162], v[167], v[168], v[169], v[170],
-            ],
-        )?;
-    }
-    if s144 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[181] = b.konst(Width::new(32), s3);
-    st.end(b, v[181], None);
-    Ok(())
+    shared_198(
+        word,
+        b,
+        st,
+        Encoding(0x0914),
+        0x4bbb,
+        5u32,
+        0x4bbb,
+        0x4bbb,
+        0x4bbb,
+    )
 }
 
 /// `F4BBC_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BBC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 100];
-    const ENC: Encoding = Encoding(0x0915);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xffff;
-    let s5: u128 = rt::sext(s4, 16, 32);
-    let s6: i128 = rt::sint(s5, 32);
-    v[7] = st.d(b, 5u32);
-    tab::run(b, &mut v, &T1795);
-    st.set(b, regs::Z, v[14], None);
-    v[15] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[15], None);
-    v[16] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[16], None);
-    v[17] = b.konst(Width::new(128), (s6) as u128);
-    tab::run(b, &mut v, &T1796);
-    st.cycles_dyn(b, v[29], None);
-    tab::run(b, &mut v, &T1797);
-    st.set(b, regs::N, v[32], Some(v[31]));
-    let s33: bool = true && st.site(b, 0, Some(v[31]));
-    v[34] = b.konst(Width::new(32), pc);
-    v[35] = b.konst(Width::new(32), s3);
-    v[36] = b.konst(Width::new(16), 0x4bbc);
-    v[37] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1798);
-    if s33 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
-            ],
-        )?;
-    }
-    if s33 {
-        st.exc_done();
-    }
-    v[44] = b.not(v[31]);
-    v[45] = b.konst(Width::new(128), (s6) as u128);
-    tab::run(b, &mut v, &T1799);
-    st.set(b, regs::N, v[48], Some(v[47]));
-    let s49: bool = true && st.site(b, 1, Some(v[47]));
-    v[50] = b.konst(Width::new(32), pc);
-    v[51] = b.konst(Width::new(32), s3);
-    v[52] = b.konst(Width::new(16), 0x4bbc);
-    v[53] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1800);
-    if s49 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
-            ],
-        )?;
-    }
-    if s49 {
-        st.exc_done();
-    }
-    let s62: u128 = (s3 >> 0) & 0x1;
-    let s63: bool = s62 == 0x1u128;
-    if s63 {
-        st.cycles(-4);
-    }
-    let s64: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[65] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1801);
-    v[82] = b.konst(Width::new(32), pc);
-    v[83] = b.konst(Width::new(32), s64);
-    v[84] = b.konst(Width::new(16), 0x4bbc);
-    v[85] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1802);
-    v[88] = b.konst(Width::new(32), s3);
-    v[89] = b.konst(Width::new(1), 0x1);
-    if s63 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[82], v[83], v[84], v[85], v[81], v[86], v[87], v[88], v[89],
-            ],
-        )?;
-    }
-    if s63 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[99] = b.konst(Width::new(32), s3);
-    st.end(b, v[99], None);
-    Ok(())
+    shared_199(word, b, st, Encoding(0x0915), 5u32, 0x4bbc, 0x4bbc, 0x4bbc)
 }
 
 /// `F4BBD_FFFF`.
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F4BBD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x0916);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x4bbd);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x4bbd);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x0916), 0x4bbd, 0x4bbd)
 }
 
 /// `F4BD0_FFF8`.
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BD0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 54];
-    const ENC: Encoding = Encoding(0x0917);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    st.set_a(b, 5u32, v[15], None);
-    let s16: u128 = (s3 >> 0) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[19] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T872);
-    v[36] = b.konst(Width::new(32), pc);
-    v[37] = b.konst(Width::new(32), s18);
-    v[38] = b.konst(Width::new(16), s2);
-    v[39] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T873);
-    v[42] = b.konst(Width::new(32), s3);
-    v[43] = b.konst(Width::new(1), 0x1);
-    if s17 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[36], v[37], v[38], v[39], v[35], v[40], v[41], v[42], v[43],
-            ],
-        )?;
-    }
-    if s17 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[53] = b.konst(Width::new(32), s3);
-    st.end(b, v[53], None);
-    Ok(())
+    shared_201(word, b, st, Encoding(0x0917), 5u32)
 }
 
 /// `F4BE8_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BE8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 59];
-    const ENC: Encoding = Encoding(0x0918);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s8: bool = s5 == 0x7u128;
-    v[9] = st.get(b, regs::S);
-    v[10] = b.not(v[9]);
-    v[11] = st.get(b, regs::USP);
-    v[13] = st.get(b, regs::ISP);
-    v[14] = b.select(v[10], v[11], v[13]);
-    v[16] = st.a(b, ((s5) as u32));
-    v[17] = if s8 { v[14] } else { v[16] };
-    let s18: u128 = rt::sext(s6, 16, 32);
-    v[19] = b.konst(Width::new(32), s18);
-    v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    st.set_a(b, 5u32, v[20], None);
-    let s21: u128 = (s7 >> 0) & 0x1;
-    let s22: bool = s21 == 0x1u128;
-    if s22 {
-        st.cycles(-4);
-    }
-    let s23: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T759);
-    v[41] = b.konst(Width::new(32), pc);
-    v[42] = b.konst(Width::new(32), s23);
-    v[43] = b.konst(Width::new(16), s2);
-    v[44] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T760);
-    v[47] = b.konst(Width::new(32), s7);
-    v[48] = b.konst(Width::new(1), 0x1);
-    if s22 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[41], v[42], v[43], v[44], v[40], v[45], v[46], v[47], v[48],
-            ],
-        )?;
-    }
-    if s22 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[58] = b.konst(Width::new(32), s7);
-    st.end(b, v[58], None);
-    Ok(())
+    shared_202(word, b, st, Encoding(0x0918), 5u32)
 }
 
 /// `F4BF0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BF0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 95];
-    const ENC: Encoding = Encoding(0x0919);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s8: u128 = (s6 >> 0) & 0xff;
-    let s16: u128 = (s6 >> 15) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = (s6 >> 12) & 0x7;
-    let s19: u128 = (s6 >> 11) & 0x1;
-    let s20: bool = s19 == 0x1u128;
-    st.cycles(6);
-    let s21: bool = s5 == 0x7u128;
-    v[22] = st.get(b, regs::S);
-    v[23] = b.not(v[22]);
-    v[24] = st.get(b, regs::USP);
-    v[26] = st.get(b, regs::ISP);
-    v[27] = b.select(v[23], v[24], v[26]);
-    v[29] = st.a(b, ((s5) as u32));
-    v[30] = if s21 { v[27] } else { v[29] };
-    let s31: u128 = rt::sext(s8, 8, 32);
-    v[32] = b.konst(Width::new(32), s31);
-    v[33] = b.bin(BinOp::Add, v[30], v[32]);
-    let s34: bool = s18 == 0x7u128;
-    v[36] = st.get(b, regs::S);
-    v[37] = b.not(v[36]);
-    v[38] = st.get(b, regs::USP);
-    v[40] = st.get(b, regs::ISP);
-    v[41] = b.select(v[37], v[38], v[40]);
-    v[44] = st.a(b, ((s18) as u32));
-    v[45] = if s34 { v[41] } else { v[44] };
-    v[47] = st.d(b, ((s18) as u32));
-    v[48] = if s17 { v[45] } else { v[47] };
-    tab::run(b, &mut v, &T1753);
-    v[52] = if s20 { v[48] } else { v[51] };
-    tab::run(b, &mut v, &T1754);
-    st.set_a(b, 5u32, v[56], None);
-    let s57: u128 = (s7 >> 0) & 0x1;
-    let s58: bool = s57 == 0x1u128;
-    if s58 {
-        st.cycles(-4);
-    }
-    let s59: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[60] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1803);
-    v[77] = b.konst(Width::new(32), pc);
-    v[78] = b.konst(Width::new(32), s59);
-    v[79] = b.konst(Width::new(16), s2);
-    v[80] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1804);
-    v[83] = b.konst(Width::new(32), s7);
-    v[84] = b.konst(Width::new(1), 0x1);
-    if s58 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[77], v[78], v[79], v[80], v[76], v[81], v[82], v[83], v[84],
-            ],
-        )?;
-    }
-    if s58 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[94] = b.konst(Width::new(32), s7);
-    st.end(b, v[94], None);
-    Ok(())
+    shared_203(word, b, st, Encoding(0x0919), 5u32)
 }
 
 /// `F4BF8_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BF8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 44];
-    const ENC: Encoding = Encoding(0x091a);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    v[5] = b.konst(Width::new(32), s4);
-    st.set_a(b, 5u32, v[5], None);
-    let s6: u128 = (s3 >> 0) & 0x1;
-    let s7: bool = s6 == 0x1u128;
-    if s7 {
-        st.cycles(-4);
-    }
-    let s8: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[9] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1805);
-    v[26] = b.konst(Width::new(32), pc);
-    v[27] = b.konst(Width::new(32), s8);
-    v[28] = b.konst(Width::new(16), 0x4bf8);
-    v[29] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1806);
-    v[32] = b.konst(Width::new(32), s3);
-    v[33] = b.konst(Width::new(1), 0x1);
-    if s7 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[26], v[27], v[28], v[29], v[25], v[30], v[31], v[32], v[33],
-            ],
-        )?;
-    }
-    if s7 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(6);
-    v[43] = b.konst(Width::new(32), s3);
-    st.end(b, v[43], None);
-    Ok(())
+    shared_204(word, b, st, Encoding(0x091a), 5u32, 0x4bf8)
 }
 
 /// `F4BF9_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BF9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 46];
-    const ENC: Encoding = Encoding(0x091b);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = st.iword(s3);
-    let s5: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s6: u128 = (s2 << 16) | s4;
-    v[7] = b.konst(Width::new(32), s6);
-    st.set_a(b, 5u32, v[7], None);
-    let s8: u128 = (s5 >> 0) & 0x1;
-    let s9: bool = s8 == 0x1u128;
-    if s9 {
-        st.cycles(-4);
-    }
-    let s10: u128 = s5.wrapping_sub(0x2u128) & 0xffffffff;
-    v[11] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1807);
-    v[28] = b.konst(Width::new(32), pc);
-    v[29] = b.konst(Width::new(32), s10);
-    v[30] = b.konst(Width::new(16), 0x4bf9);
-    v[31] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T1808);
-    v[34] = b.konst(Width::new(32), s5);
-    v[35] = b.konst(Width::new(1), 0x1);
-    if s9 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[28], v[29], v[30], v[31], v[27], v[32], v[33], v[34], v[35],
-            ],
-        )?;
-    }
-    if s9 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(6);
-    v[45] = b.konst(Width::new(32), s5);
-    st.end(b, v[45], None);
-    Ok(())
+    shared_205(word, b, st, Encoding(0x091b), 5u32, 0x4bf9)
 }
 
 /// `F4BFA_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BFA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 45];
-    const ENC: Encoding = Encoding(0x091c);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    let s5: u128 = s1.wrapping_add(s4) & 0xffffffff;
-    v[6] = b.konst(Width::new(32), s5);
-    st.set_a(b, 5u32, v[6], None);
-    let s7: u128 = (s3 >> 0) & 0x1;
-    let s8: bool = s7 == 0x1u128;
-    if s8 {
-        st.cycles(-4);
-    }
-    let s9: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[10] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1809);
-    v[27] = b.konst(Width::new(32), pc);
-    v[28] = b.konst(Width::new(32), s9);
-    v[29] = b.konst(Width::new(16), 0x4bfa);
-    v[30] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1810);
-    v[33] = b.konst(Width::new(32), s3);
-    v[34] = b.konst(Width::new(1), 0x1);
-    if s8 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[27], v[28], v[29], v[30], v[26], v[31], v[32], v[33], v[34],
-            ],
-        )?;
-    }
-    if s8 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[44] = b.konst(Width::new(32), s3);
-    st.end(b, v[44], None);
-    Ok(())
+    shared_206(word, b, st, Encoding(0x091c), 5u32, 0x4bfa)
 }
 
 /// `F4BFB_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4BFB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 81];
-    const ENC: Encoding = Encoding(0x091d);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xff;
-    let s12: u128 = (s2 >> 15) & 0x1;
-    let s13: bool = s12 == 0x1u128;
-    let s14: u128 = (s2 >> 12) & 0x7;
-    let s15: u128 = (s2 >> 11) & 0x1;
-    let s16: bool = s15 == 0x1u128;
-    st.cycles(6);
-    let s17: u128 = rt::sext(s4, 8, 32);
-    let s18: u128 = s1.wrapping_add(s17) & 0xffffffff;
-    let s19: bool = s14 == 0x7u128;
-    v[21] = st.get(b, regs::S);
-    v[22] = b.not(v[21]);
-    v[23] = st.get(b, regs::USP);
-    v[25] = st.get(b, regs::ISP);
-    v[26] = b.select(v[22], v[23], v[25]);
-    v[29] = st.a(b, ((s14) as u32));
-    v[30] = if s19 { v[26] } else { v[29] };
-    v[32] = st.d(b, ((s14) as u32));
-    v[33] = if s13 { v[30] } else { v[32] };
-    tab::run(b, &mut v, &T510);
-    v[37] = if s16 { v[33] } else { v[36] };
-    tab::run(b, &mut v, &T511);
-    v[41] = b.konst(Width::new(32), s18);
-    v[42] = b.bin(BinOp::Add, v[41], v[40]);
-    st.set_a(b, 5u32, v[42], None);
-    let s43: u128 = (s3 >> 0) & 0x1;
-    let s44: bool = s43 == 0x1u128;
-    if s44 {
-        st.cycles(-4);
-    }
-    let s45: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[46] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T4);
-    v[63] = b.konst(Width::new(32), pc);
-    v[64] = b.konst(Width::new(32), s45);
-    v[65] = b.konst(Width::new(16), 0x4bfb);
-    v[66] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T5);
-    v[69] = b.konst(Width::new(32), s3);
-    v[70] = b.konst(Width::new(1), 0x1);
-    if s44 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[63], v[64], v[65], v[66], v[62], v[67], v[68], v[69], v[70],
-            ],
-        )?;
-    }
-    if s44 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[80] = b.konst(Width::new(32), s3);
-    st.end(b, v[80], None);
-    Ok(())
+    shared_207(word, b, st, Encoding(0x091d), 5u32, 0x4bfb)
 }
 
 /// `F4C90_FFF8`.
@@ -47044,1946 +45330,173 @@ pub(super) fn F4CFB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4D80_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 103];
-    const ENC: Encoding = Encoding(0x092e);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    v[6] = st.d(b, ((s5) as u32));
-    tab::run(b, &mut v, &T1718);
-    v[12] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1719);
-    st.set(b, regs::Z, v[19], None);
-    v[20] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[20], None);
-    v[21] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[21], None);
-    tab::run(b, &mut v, &T1720);
-    st.cycles_dyn(b, v[33], None);
-    tab::run(b, &mut v, &T1721);
-    st.set(b, regs::N, v[36], Some(v[35]));
-    let s37: bool = true && st.site(b, 0, Some(v[35]));
-    v[38] = b.konst(Width::new(32), pc);
-    v[39] = b.konst(Width::new(32), s3);
-    v[40] = b.konst(Width::new(16), s2);
-    v[41] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1722);
-    if s37 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
-            ],
-        )?;
-    }
-    if s37 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1723);
-    st.set(b, regs::N, v[51], Some(v[50]));
-    let s52: bool = true && st.site(b, 1, Some(v[50]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1724);
-    if s52 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    let s65: u128 = (s3 >> 0) & 0x1;
-    let s66: bool = s65 == 0x1u128;
-    let s67: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[68] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T294);
-    v[85] = b.konst(Width::new(32), pc);
-    v[86] = b.konst(Width::new(32), s67);
-    v[87] = b.konst(Width::new(16), s2);
-    v[88] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T295);
-    v[91] = b.konst(Width::new(32), s3);
-    v[92] = b.konst(Width::new(1), 0x1);
-    if s66 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[85], v[86], v[87], v[88], v[84], v[89], v[90], v[91], v[92],
-            ],
-        )?;
-    }
-    if s66 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[102] = b.konst(Width::new(32), s3);
-    st.end(b, v[102], None);
-    Ok(())
+    shared_188(word, b, st, Encoding(0x092e), 6u32)
 }
 
 /// `F4D90_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4D90_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 155];
-    const ENC: Encoding = Encoding(0x092f);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    v[16] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1728);
-    let s36: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s37: u128 = s36.wrapping_add(s36) & 0xffffffff;
-    let s38: u128 = 0x0u128.wrapping_sub(s37) & 0xffffffff;
-    v[39] = b.konst(Width::new(32), s38);
-    st.cycles_dyn(b, v[39], Some(v[35]));
-    tab::run(b, &mut v, &T1729);
-    let s44: bool = true && st.site(b, 0, Some(v[43]));
-    v[45] = b.konst(Width::new(32), pc);
-    v[46] = b.konst(Width::new(32), s3);
-    v[47] = b.konst(Width::new(16), s2);
-    v[48] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1730);
-    if s44 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[45], v[46], v[47], v[48], v[32], v[49], v[50], v[15], v[51],
-            ],
-        )?;
-    }
-    if s44 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1731);
-    st.cycles(4);
-    v[62] = st.read(b, v[15], 2, v[32], None);
-    tab::run(b, &mut v, &T1732);
-    v[67] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1733);
-    st.set(b, regs::Z, v[74], None);
-    v[75] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[75], None);
-    v[76] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[76], None);
-    tab::run(b, &mut v, &T1734);
-    st.cycles_dyn(b, v[88], None);
-    tab::run(b, &mut v, &T1735);
-    st.set(b, regs::N, v[91], Some(v[90]));
-    let s92: bool = true && st.site(b, 1, Some(v[90]));
-    v[93] = b.konst(Width::new(32), pc);
-    v[94] = b.konst(Width::new(32), s3);
-    v[95] = b.konst(Width::new(16), s2);
-    v[96] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1736);
-    if s92 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[93], v[94], v[95], v[96], v[55], v[58], v[97], v[98], v[99],
-            ],
-        )?;
-    }
-    if s92 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1737);
-    st.set(b, regs::N, v[104], Some(v[103]));
-    let s105: bool = true && st.site(b, 2, Some(v[103]));
-    v[106] = b.konst(Width::new(32), pc);
-    v[107] = b.konst(Width::new(32), s3);
-    v[108] = b.konst(Width::new(16), s2);
-    v[109] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T797);
-    if s105 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[106], v[107], v[108], v[109], v[55], v[58], v[110], v[111], v[112],
-            ],
-        )?;
-    }
-    if s105 {
-        st.exc_done();
-    }
-    let s116: u128 = (s3 >> 0) & 0x1;
-    let s117: bool = s116 == 0x1u128;
-    let s118: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[119] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T176);
-    v[136] = b.konst(Width::new(32), pc);
-    v[137] = b.konst(Width::new(32), s118);
-    v[138] = b.konst(Width::new(16), s2);
-    v[139] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T177);
-    v[142] = b.konst(Width::new(32), s3);
-    v[143] = b.konst(Width::new(1), 0x1);
-    if s117 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[136], v[137], v[138], v[139], v[135], v[140], v[141], v[142], v[143],
-            ],
-        )?;
-    }
-    if s117 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[154] = b.konst(Width::new(32), s3);
-    st.end(b, v[154], None);
-    Ok(())
+    shared_190(word, b, st, Encoding(0x092f), 6u32)
 }
 
 /// `F4D98_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4D98_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x0930);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    tab::run(b, &mut v, &T1738);
-    let s19: bool = s5 == 0x7u128;
-    v[20] = st.get(b, regs::S);
-    v[21] = b.not(v[20]);
-    if s19 {
-        st.set(b, regs::USP, v[18], Some(v[21]));
-    }
-    v[22] = b.not(v[21]);
-    if s19 {
-        st.set(b, regs::ISP, v[18], Some(v[22]));
-    }
-    let s23: bool = !s19;
-    if s23 {
-        st.set_a(b, ((s5) as u32), v[18], None);
-    }
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1739);
-    let s44: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s45: u128 = s44.wrapping_add(s44) & 0xffffffff;
-    let s46: u128 = 0x0u128.wrapping_sub(s45) & 0xffffffff;
-    v[47] = b.konst(Width::new(32), s46);
-    st.cycles_dyn(b, v[47], Some(v[43]));
-    tab::run(b, &mut v, &T1740);
-    let s52: bool = true && st.site(b, 0, Some(v[51]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T763);
-    if s52 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[53], v[54], v[55], v[56], v[40], v[57], v[58], v[15], v[59],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T764);
-    st.cycles(4);
-    v[70] = st.read(b, v[15], 2, v[40], None);
-    tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T766);
-    st.set(b, regs::Z, v[82], None);
-    v[83] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[83], None);
-    v[84] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[84], None);
-    tab::run(b, &mut v, &T767);
-    st.cycles_dyn(b, v[96], None);
-    tab::run(b, &mut v, &T768);
-    st.set(b, regs::N, v[99], Some(v[98]));
-    let s100: bool = true && st.site(b, 1, Some(v[98]));
-    v[101] = b.konst(Width::new(32), pc);
-    v[102] = b.konst(Width::new(32), s3);
-    v[103] = b.konst(Width::new(16), s2);
-    v[104] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T769);
-    if s100 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[101], v[102], v[103], v[104], v[63], v[66], v[105], v[106], v[107],
-            ],
-        )?;
-    }
-    if s100 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T770);
-    st.set(b, regs::N, v[112], Some(v[111]));
-    let s113: bool = true && st.site(b, 2, Some(v[111]));
-    v[114] = b.konst(Width::new(32), pc);
-    v[115] = b.konst(Width::new(32), s3);
-    v[116] = b.konst(Width::new(16), s2);
-    v[117] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T771);
-    if s113 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[114], v[115], v[116], v[117], v[63], v[66], v[118], v[119], v[120],
-            ],
-        )?;
-    }
-    if s113 {
-        st.exc_done();
-    }
-    let s124: u128 = (s3 >> 0) & 0x1;
-    let s125: bool = s124 == 0x1u128;
-    let s126: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[127] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T772);
-    v[144] = b.konst(Width::new(32), pc);
-    v[145] = b.konst(Width::new(32), s126);
-    v[146] = b.konst(Width::new(16), s2);
-    v[147] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T773);
-    v[150] = b.konst(Width::new(32), s3);
-    v[151] = b.konst(Width::new(1), 0x1);
-    if s125 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[144], v[145], v[146], v[147], v[143], v[148], v[149], v[150], v[151],
-            ],
-        )?;
-    }
-    if s125 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[162] = b.konst(Width::new(32), s3);
-    st.end(b, v[162], None);
-    Ok(())
+    shared_191(word, b, st, Encoding(0x0930), 6u32)
 }
 
 /// `F4DA0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DA0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x0931);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    st.cycles(3);
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    tab::run(b, &mut v, &T1741);
-    let s19: bool = s5 == 0x7u128;
-    v[20] = st.get(b, regs::S);
-    v[21] = b.not(v[20]);
-    if s19 {
-        st.set(b, regs::USP, v[18], Some(v[21]));
-    }
-    v[22] = b.not(v[21]);
-    if s19 {
-        st.set(b, regs::ISP, v[18], Some(v[22]));
-    }
-    let s23: bool = !s19;
-    if s23 {
-        st.set_a(b, ((s5) as u32), v[18], None);
-    }
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1742);
-    let s44: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s45: u128 = s44.wrapping_add(s44) & 0xffffffff;
-    let s46: u128 = 0x0u128.wrapping_sub(s45) & 0xffffffff;
-    v[47] = b.konst(Width::new(32), s46);
-    st.cycles_dyn(b, v[47], Some(v[43]));
-    tab::run(b, &mut v, &T1743);
-    let s52: bool = true && st.site(b, 0, Some(v[51]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T763);
-    if s52 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[53], v[54], v[55], v[56], v[40], v[57], v[58], v[18], v[59],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T764);
-    st.cycles(4);
-    v[70] = st.read(b, v[18], 2, v[40], None);
-    tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T766);
-    st.set(b, regs::Z, v[82], None);
-    v[83] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[83], None);
-    v[84] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[84], None);
-    tab::run(b, &mut v, &T767);
-    st.cycles_dyn(b, v[96], None);
-    tab::run(b, &mut v, &T768);
-    st.set(b, regs::N, v[99], Some(v[98]));
-    let s100: bool = true && st.site(b, 1, Some(v[98]));
-    v[101] = b.konst(Width::new(32), pc);
-    v[102] = b.konst(Width::new(32), s3);
-    v[103] = b.konst(Width::new(16), s2);
-    v[104] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T769);
-    if s100 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[101], v[102], v[103], v[104], v[63], v[66], v[105], v[106], v[107],
-            ],
-        )?;
-    }
-    if s100 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T770);
-    st.set(b, regs::N, v[112], Some(v[111]));
-    let s113: bool = true && st.site(b, 2, Some(v[111]));
-    v[114] = b.konst(Width::new(32), pc);
-    v[115] = b.konst(Width::new(32), s3);
-    v[116] = b.konst(Width::new(16), s2);
-    v[117] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T771);
-    if s113 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[114], v[115], v[116], v[117], v[63], v[66], v[118], v[119], v[120],
-            ],
-        )?;
-    }
-    if s113 {
-        st.exc_done();
-    }
-    let s124: u128 = (s3 >> 0) & 0x1;
-    let s125: bool = s124 == 0x1u128;
-    let s126: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[127] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T772);
-    v[144] = b.konst(Width::new(32), pc);
-    v[145] = b.konst(Width::new(32), s126);
-    v[146] = b.konst(Width::new(16), s2);
-    v[147] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T773);
-    v[150] = b.konst(Width::new(32), s3);
-    v[151] = b.konst(Width::new(1), 0x1);
-    if s125 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[144], v[145], v[146], v[147], v[143], v[148], v[149], v[150], v[151],
-            ],
-        )?;
-    }
-    if s125 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[162] = b.konst(Width::new(32), s3);
-    st.end(b, v[162], None);
-    Ok(())
+    shared_192(word, b, st, Encoding(0x0931), 6u32)
 }
 
 /// `F4DA8_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DA8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 160];
-    const ENC: Encoding = Encoding(0x0932);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s8: bool = s5 == 0x7u128;
-    v[9] = st.get(b, regs::S);
-    v[10] = b.not(v[9]);
-    v[11] = st.get(b, regs::USP);
-    v[13] = st.get(b, regs::ISP);
-    v[14] = b.select(v[10], v[11], v[13]);
-    v[16] = st.a(b, ((s5) as u32));
-    v[17] = if s8 { v[14] } else { v[16] };
-    let s18: u128 = rt::sext(s6, 16, 32);
-    v[19] = b.konst(Width::new(32), s18);
-    v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    v[21] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T291);
-    let s41: u128 = s7.wrapping_sub(s7) & 0xffffffff;
-    let s42: u128 = s41.wrapping_add(s41) & 0xffffffff;
-    let s43: u128 = 0x0u128.wrapping_sub(s42) & 0xffffffff;
-    v[44] = b.konst(Width::new(32), s43);
-    st.cycles_dyn(b, v[44], Some(v[40]));
-    tab::run(b, &mut v, &T292);
-    let s49: bool = true && st.site(b, 0, Some(v[48]));
-    v[50] = b.konst(Width::new(32), pc);
-    v[51] = b.konst(Width::new(32), s7);
-    v[52] = b.konst(Width::new(16), s2);
-    v[53] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1744);
-    if s49 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[50], v[51], v[52], v[53], v[37], v[54], v[55], v[20], v[56],
-            ],
-        )?;
-    }
-    if s49 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1745);
-    st.cycles(4);
-    v[67] = st.read(b, v[20], 2, v[37], None);
-    tab::run(b, &mut v, &T1746);
-    v[72] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1747);
-    st.set(b, regs::Z, v[79], None);
-    v[80] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[80], None);
-    v[81] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[81], None);
-    tab::run(b, &mut v, &T1748);
-    st.cycles_dyn(b, v[93], None);
-    tab::run(b, &mut v, &T1749);
-    st.set(b, regs::N, v[96], Some(v[95]));
-    let s97: bool = true && st.site(b, 1, Some(v[95]));
-    v[98] = b.konst(Width::new(32), pc);
-    v[99] = b.konst(Width::new(32), s7);
-    v[100] = b.konst(Width::new(16), s2);
-    v[101] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1750);
-    if s97 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[98], v[99], v[100], v[101], v[60], v[63], v[102], v[103], v[104],
-            ],
-        )?;
-    }
-    if s97 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1751);
-    st.set(b, regs::N, v[109], Some(v[108]));
-    let s110: bool = true && st.site(b, 2, Some(v[108]));
-    v[111] = b.konst(Width::new(32), pc);
-    v[112] = b.konst(Width::new(32), s7);
-    v[113] = b.konst(Width::new(16), s2);
-    v[114] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1752);
-    if s110 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[111], v[112], v[113], v[114], v[60], v[63], v[115], v[116], v[117],
-            ],
-        )?;
-    }
-    if s110 {
-        st.exc_done();
-    }
-    let s121: u128 = (s7 >> 0) & 0x1;
-    let s122: bool = s121 == 0x1u128;
-    if s122 {
-        st.cycles(-4);
-    }
-    let s123: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[124] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T890);
-    v[141] = b.konst(Width::new(32), pc);
-    v[142] = b.konst(Width::new(32), s123);
-    v[143] = b.konst(Width::new(16), s2);
-    v[144] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T891);
-    v[147] = b.konst(Width::new(32), s7);
-    v[148] = b.konst(Width::new(1), 0x1);
-    if s122 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[141], v[142], v[143], v[144], v[140], v[145], v[146], v[147], v[148],
-            ],
-        )?;
-    }
-    if s122 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[159] = b.konst(Width::new(32), s7);
-    st.end(b, v[159], None);
-    Ok(())
+    shared_193(word, b, st, Encoding(0x0932), 6u32)
 }
 
 /// `F4DB0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DB0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 196];
-    const ENC: Encoding = Encoding(0x0933);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s8: u128 = (s6 >> 0) & 0xff;
-    let s16: u128 = (s6 >> 15) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = (s6 >> 12) & 0x7;
-    let s19: u128 = (s6 >> 11) & 0x1;
-    let s20: bool = s19 == 0x1u128;
-    st.cycles(6);
-    let s21: bool = s5 == 0x7u128;
-    v[22] = st.get(b, regs::S);
-    v[23] = b.not(v[22]);
-    v[24] = st.get(b, regs::USP);
-    v[26] = st.get(b, regs::ISP);
-    v[27] = b.select(v[23], v[24], v[26]);
-    v[29] = st.a(b, ((s5) as u32));
-    v[30] = if s21 { v[27] } else { v[29] };
-    let s31: u128 = rt::sext(s8, 8, 32);
-    v[32] = b.konst(Width::new(32), s31);
-    v[33] = b.bin(BinOp::Add, v[30], v[32]);
-    let s34: bool = s18 == 0x7u128;
-    v[36] = st.get(b, regs::S);
-    v[37] = b.not(v[36]);
-    v[38] = st.get(b, regs::USP);
-    v[40] = st.get(b, regs::ISP);
-    v[41] = b.select(v[37], v[38], v[40]);
-    v[44] = st.a(b, ((s18) as u32));
-    v[45] = if s34 { v[41] } else { v[44] };
-    v[47] = st.d(b, ((s18) as u32));
-    v[48] = if s17 { v[45] } else { v[47] };
-    tab::run(b, &mut v, &T1753);
-    v[52] = if s20 { v[48] } else { v[51] };
-    tab::run(b, &mut v, &T1754);
-    v[57] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T735);
-    let s77: u128 = s7.wrapping_sub(s7) & 0xffffffff;
-    let s78: u128 = s77.wrapping_add(s77) & 0xffffffff;
-    let s79: u128 = 0x0u128.wrapping_sub(s78) & 0xffffffff;
-    v[80] = b.konst(Width::new(32), s79);
-    st.cycles_dyn(b, v[80], Some(v[76]));
-    tab::run(b, &mut v, &T736);
-    let s85: bool = true && st.site(b, 0, Some(v[84]));
-    v[86] = b.konst(Width::new(32), pc);
-    v[87] = b.konst(Width::new(32), s7);
-    v[88] = b.konst(Width::new(16), s2);
-    v[89] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T737);
-    if s85 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[86], v[87], v[88], v[89], v[73], v[90], v[91], v[56], v[92],
-            ],
-        )?;
-    }
-    if s85 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1755);
-    st.cycles(4);
-    v[103] = st.read(b, v[56], 2, v[73], None);
-    tab::run(b, &mut v, &T1756);
-    v[108] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1757);
-    st.set(b, regs::Z, v[115], None);
-    v[116] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[116], None);
-    v[117] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[117], None);
-    tab::run(b, &mut v, &T1758);
-    st.cycles_dyn(b, v[129], None);
-    tab::run(b, &mut v, &T1759);
-    st.set(b, regs::N, v[132], Some(v[131]));
-    let s133: bool = true && st.site(b, 1, Some(v[131]));
-    v[134] = b.konst(Width::new(32), pc);
-    v[135] = b.konst(Width::new(32), s7);
-    v[136] = b.konst(Width::new(16), s2);
-    v[137] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1760);
-    if s133 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[134], v[135], v[136], v[137], v[96], v[99], v[138], v[139], v[140],
-            ],
-        )?;
-    }
-    if s133 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1761);
-    st.set(b, regs::N, v[145], Some(v[144]));
-    let s146: bool = true && st.site(b, 2, Some(v[144]));
-    v[147] = b.konst(Width::new(32), pc);
-    v[148] = b.konst(Width::new(32), s7);
-    v[149] = b.konst(Width::new(16), s2);
-    v[150] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1762);
-    if s146 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[147], v[148], v[149], v[150], v[96], v[99], v[151], v[152], v[153],
-            ],
-        )?;
-    }
-    if s146 {
-        st.exc_done();
-    }
-    let s157: u128 = (s7 >> 0) & 0x1;
-    let s158: bool = s157 == 0x1u128;
-    if s158 {
-        st.cycles(-4);
-    }
-    let s159: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[160] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1763);
-    v[177] = b.konst(Width::new(32), pc);
-    v[178] = b.konst(Width::new(32), s159);
-    v[179] = b.konst(Width::new(16), s2);
-    v[180] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1764);
-    v[183] = b.konst(Width::new(32), s7);
-    v[184] = b.konst(Width::new(1), 0x1);
-    if s158 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[177], v[178], v[179], v[180], v[176], v[181], v[182], v[183], v[184],
-            ],
-        )?;
-    }
-    if s158 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[195] = b.konst(Width::new(32), s7);
-    st.end(b, v[195], None);
-    Ok(())
+    shared_194(word, b, st, Encoding(0x0933), 6u32)
 }
 
 /// `F4DB8_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DB8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 140];
-    const ENC: Encoding = Encoding(0x0934);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    v[5] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T249);
-    let s22: u128 = (s4 >> 0) & 0x1;
-    let s23: bool = s22 == 0x1u128;
-    let s24: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s25: u128 = s24.wrapping_add(s24) & 0xffffffff;
-    let s26: u128 = 0x0u128.wrapping_sub(s25) & 0xffffffff;
-    v[27] = b.konst(Width::new(32), s26);
-    if s23 {
-        st.cycles_dyn(b, v[27], None);
-    }
-    let s29: u128 = (s4 >> 0) & 0x1;
-    let s30: bool = s29 == 0x1u128;
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s3);
-    v[33] = b.konst(Width::new(16), 0x4db8);
-    v[34] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T250);
-    v[37] = b.konst(Width::new(32), s4);
-    v[38] = b.konst(Width::new(1), 0x0);
-    if s30 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[21], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s30 {
-        st.exc_done();
-    }
-    v[40] = b.konst(Width::new(3), 0x0);
-    v[41] = if s30 { v[21] } else { v[40] };
-    let s42: bool = if s30 { true } else { false };
-    st.cycles(4);
-    v[44] = b.konst(Width::new(32), s4);
-    v[45] = st.read(b, v[44], 2, v[21], None);
-    tab::run(b, &mut v, &T1765);
-    v[50] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1766);
-    st.set(b, regs::Z, v[57], None);
-    v[58] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[58], None);
-    v[59] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[59], None);
-    tab::run(b, &mut v, &T1767);
-    st.cycles_dyn(b, v[71], None);
-    tab::run(b, &mut v, &T1768);
-    st.set(b, regs::N, v[74], Some(v[73]));
-    let s75: bool = true && st.site(b, 0, Some(v[73]));
-    v[76] = b.konst(Width::new(32), pc);
-    v[77] = b.konst(Width::new(32), s3);
-    v[78] = b.konst(Width::new(16), 0x4db8);
-    v[79] = b.konst(Width::new(32), s3);
-    let s80: u128 = u128::from(s42);
-    v[81] = b.konst(Width::new(1), s80);
-    tab::run(b, &mut v, &T1769);
-    if s75 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[76], v[77], v[78], v[79], v[41], v[81], v[82], v[83], v[84],
-            ],
-        )?;
-    }
-    if s75 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1770);
-    st.set(b, regs::N, v[89], Some(v[88]));
-    let s90: bool = true && st.site(b, 1, Some(v[88]));
-    v[91] = b.konst(Width::new(32), pc);
-    v[92] = b.konst(Width::new(32), s3);
-    v[93] = b.konst(Width::new(16), 0x4db8);
-    v[94] = b.konst(Width::new(32), s3);
-    let s95: u128 = u128::from(s42);
-    v[96] = b.konst(Width::new(1), s95);
-    tab::run(b, &mut v, &T1736);
-    if s90 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[91], v[92], v[93], v[94], v[41], v[96], v[97], v[98], v[99],
-            ],
-        )?;
-    }
-    if s90 {
-        st.exc_done();
-    }
-    let s103: u128 = (s3 >> 0) & 0x1;
-    let s104: bool = s103 == 0x1u128;
-    if s104 {
-        st.cycles(-4);
-    }
-    let s105: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[106] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T607);
-    v[123] = b.konst(Width::new(32), pc);
-    v[124] = b.konst(Width::new(32), s105);
-    v[125] = b.konst(Width::new(16), 0x4db8);
-    v[126] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T608);
-    v[129] = b.konst(Width::new(32), s3);
-    v[130] = b.konst(Width::new(1), 0x1);
-    if s104 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[123], v[124], v[125], v[126], v[122], v[127], v[128], v[129], v[130],
-            ],
-        )?;
-    }
-    if s104 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[139] = b.konst(Width::new(32), s3);
-    st.end(b, v[139], None);
-    Ok(())
+    shared_195(
+        word,
+        b,
+        st,
+        Encoding(0x0934),
+        0x4db8,
+        6u32,
+        0x4db8,
+        0x4db8,
+        0x4db8,
+    )
 }
 
 /// `F4DB9_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DB9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 142];
-    const ENC: Encoding = Encoding(0x0935);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = st.iword(s3);
-    let s5: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s6: u128 = (s2 << 16) | s4;
-    v[7] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T261);
-    let s24: u128 = (s6 >> 0) & 0x1;
-    let s25: bool = s24 == 0x1u128;
-    let s26: u128 = s5.wrapping_sub(s5) & 0xffffffff;
-    let s27: u128 = s26.wrapping_add(s26) & 0xffffffff;
-    let s28: u128 = 0x0u128.wrapping_sub(s27) & 0xffffffff;
-    v[29] = b.konst(Width::new(32), s28);
-    if s25 {
-        st.cycles_dyn(b, v[29], None);
-    }
-    let s31: u128 = (s6 >> 0) & 0x1;
-    let s32: bool = s31 == 0x1u128;
-    v[33] = b.konst(Width::new(32), pc);
-    v[34] = b.konst(Width::new(32), s5);
-    v[35] = b.konst(Width::new(16), 0x4db9);
-    v[36] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T262);
-    v[39] = b.konst(Width::new(32), s6);
-    v[40] = b.konst(Width::new(1), 0x0);
-    if s32 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[33], v[34], v[35], v[36], v[23], v[37], v[38], v[39], v[40],
-            ],
-        )?;
-    }
-    if s32 {
-        st.exc_done();
-    }
-    v[42] = b.konst(Width::new(3), 0x0);
-    v[43] = if s32 { v[23] } else { v[42] };
-    let s44: bool = if s32 { true } else { false };
-    st.cycles(4);
-    v[46] = b.konst(Width::new(32), s6);
-    v[47] = st.read(b, v[46], 2, v[23], None);
-    tab::run(b, &mut v, &T1771);
-    v[52] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1772);
-    st.set(b, regs::Z, v[59], None);
-    v[60] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[60], None);
-    v[61] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[61], None);
-    tab::run(b, &mut v, &T1773);
-    st.cycles_dyn(b, v[73], None);
-    tab::run(b, &mut v, &T1774);
-    st.set(b, regs::N, v[76], Some(v[75]));
-    let s77: bool = true && st.site(b, 0, Some(v[75]));
-    v[78] = b.konst(Width::new(32), pc);
-    v[79] = b.konst(Width::new(32), s5);
-    v[80] = b.konst(Width::new(16), 0x4db9);
-    v[81] = b.konst(Width::new(32), s5);
-    let s82: u128 = u128::from(s44);
-    v[83] = b.konst(Width::new(1), s82);
-    tab::run(b, &mut v, &T1775);
-    if s77 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[78], v[79], v[80], v[81], v[43], v[83], v[84], v[85], v[86],
-            ],
-        )?;
-    }
-    if s77 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1776);
-    st.set(b, regs::N, v[91], Some(v[90]));
-    let s92: bool = true && st.site(b, 1, Some(v[90]));
-    v[93] = b.konst(Width::new(32), pc);
-    v[94] = b.konst(Width::new(32), s5);
-    v[95] = b.konst(Width::new(16), 0x4db9);
-    v[96] = b.konst(Width::new(32), s5);
-    let s97: u128 = u128::from(s44);
-    v[98] = b.konst(Width::new(1), s97);
-    tab::run(b, &mut v, &T1777);
-    if s92 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[93], v[94], v[95], v[96], v[43], v[98], v[99], v[100], v[101],
-            ],
-        )?;
-    }
-    if s92 {
-        st.exc_done();
-    }
-    let s105: u128 = (s5 >> 0) & 0x1;
-    let s106: bool = s105 == 0x1u128;
-    if s106 {
-        st.cycles(-4);
-    }
-    let s107: u128 = s5.wrapping_sub(0x2u128) & 0xffffffff;
-    v[108] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T452);
-    v[125] = b.konst(Width::new(32), pc);
-    v[126] = b.konst(Width::new(32), s107);
-    v[127] = b.konst(Width::new(16), 0x4db9);
-    v[128] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T453);
-    v[131] = b.konst(Width::new(32), s5);
-    v[132] = b.konst(Width::new(1), 0x1);
-    if s106 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[125], v[126], v[127], v[128], v[124], v[129], v[130], v[131], v[132],
-            ],
-        )?;
-    }
-    if s106 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[141] = b.konst(Width::new(32), s5);
-    st.end(b, v[141], None);
-    Ok(())
+    shared_196(
+        word,
+        b,
+        st,
+        Encoding(0x0935),
+        0x4db9,
+        6u32,
+        0x4db9,
+        0x4db9,
+        0x4db9,
+    )
 }
 
 /// `F4DBA_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DBA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 141];
-    const ENC: Encoding = Encoding(0x0936);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    let s5: u128 = s1.wrapping_add(s4) & 0xffffffff;
-    v[6] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T501);
-    let s23: u128 = (s5 >> 0) & 0x1;
-    let s24: bool = s23 == 0x1u128;
-    let s25: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s26: u128 = s25.wrapping_add(s25) & 0xffffffff;
-    let s27: u128 = 0x0u128.wrapping_sub(s26) & 0xffffffff;
-    v[28] = b.konst(Width::new(32), s27);
-    if s24 {
-        st.cycles_dyn(b, v[28], None);
-    }
-    let s30: u128 = (s5 >> 0) & 0x1;
-    let s31: bool = s30 == 0x1u128;
-    v[32] = b.konst(Width::new(32), pc);
-    v[33] = b.konst(Width::new(32), s3);
-    v[34] = b.konst(Width::new(16), 0x4dba);
-    v[35] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T502);
-    v[38] = b.konst(Width::new(32), s5);
-    v[39] = b.konst(Width::new(1), 0x0);
-    if s31 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[32], v[33], v[34], v[35], v[22], v[36], v[37], v[38], v[39],
-            ],
-        )?;
-    }
-    if s31 {
-        st.exc_done();
-    }
-    v[41] = b.konst(Width::new(3), 0x0);
-    v[42] = if s31 { v[22] } else { v[41] };
-    let s43: bool = if s31 { true } else { false };
-    st.cycles(4);
-    v[45] = b.konst(Width::new(32), s5);
-    v[46] = st.read(b, v[45], 2, v[22], None);
-    tab::run(b, &mut v, &T1778);
-    v[51] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1779);
-    st.set(b, regs::Z, v[58], None);
-    v[59] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[59], None);
-    v[60] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[60], None);
-    tab::run(b, &mut v, &T1780);
-    st.cycles_dyn(b, v[72], None);
-    tab::run(b, &mut v, &T1781);
-    st.set(b, regs::N, v[75], Some(v[74]));
-    let s76: bool = true && st.site(b, 0, Some(v[74]));
-    v[77] = b.konst(Width::new(32), pc);
-    v[78] = b.konst(Width::new(32), s3);
-    v[79] = b.konst(Width::new(16), 0x4dba);
-    v[80] = b.konst(Width::new(32), s3);
-    let s81: u128 = u128::from(s43);
-    v[82] = b.konst(Width::new(1), s81);
-    tab::run(b, &mut v, &T1782);
-    if s76 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[77], v[78], v[79], v[80], v[42], v[82], v[83], v[84], v[85],
-            ],
-        )?;
-    }
-    if s76 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1783);
-    st.set(b, regs::N, v[90], Some(v[89]));
-    let s91: bool = true && st.site(b, 1, Some(v[89]));
-    v[92] = b.konst(Width::new(32), pc);
-    v[93] = b.konst(Width::new(32), s3);
-    v[94] = b.konst(Width::new(16), 0x4dba);
-    v[95] = b.konst(Width::new(32), s3);
-    let s96: u128 = u128::from(s43);
-    v[97] = b.konst(Width::new(1), s96);
-    tab::run(b, &mut v, &T1784);
-    if s91 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[92], v[93], v[94], v[95], v[42], v[97], v[98], v[99], v[100],
-            ],
-        )?;
-    }
-    if s91 {
-        st.exc_done();
-    }
-    let s104: u128 = (s3 >> 0) & 0x1;
-    let s105: bool = s104 == 0x1u128;
-    if s105 {
-        st.cycles(-4);
-    }
-    let s106: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[107] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1785);
-    v[124] = b.konst(Width::new(32), pc);
-    v[125] = b.konst(Width::new(32), s106);
-    v[126] = b.konst(Width::new(16), 0x4dba);
-    v[127] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1786);
-    v[130] = b.konst(Width::new(32), s3);
-    v[131] = b.konst(Width::new(1), 0x1);
-    if s105 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[124], v[125], v[126], v[127], v[123], v[128], v[129], v[130], v[131],
-            ],
-        )?;
-    }
-    if s105 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[140] = b.konst(Width::new(32), s3);
-    st.end(b, v[140], None);
-    Ok(())
+    shared_197(
+        word,
+        b,
+        st,
+        Encoding(0x0936),
+        0x4dba,
+        6u32,
+        0x4dba,
+        0x4dba,
+        0x4dba,
+    )
 }
 
 /// `F4DBB_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DBB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 182];
-    const ENC: Encoding = Encoding(0x0937);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xff;
-    let s12: u128 = (s2 >> 15) & 0x1;
-    let s13: bool = s12 == 0x1u128;
-    let s14: u128 = (s2 >> 12) & 0x7;
-    let s15: u128 = (s2 >> 11) & 0x1;
-    let s16: bool = s15 == 0x1u128;
-    st.cycles(6);
-    let s17: u128 = rt::sext(s4, 8, 32);
-    let s18: u128 = s1.wrapping_add(s17) & 0xffffffff;
-    let s19: bool = s14 == 0x7u128;
-    v[21] = st.get(b, regs::S);
-    v[22] = b.not(v[21]);
-    v[23] = st.get(b, regs::USP);
-    v[25] = st.get(b, regs::ISP);
-    v[26] = b.select(v[22], v[23], v[25]);
-    v[29] = st.a(b, ((s14) as u32));
-    v[30] = if s19 { v[26] } else { v[29] };
-    v[32] = st.d(b, ((s14) as u32));
-    v[33] = if s13 { v[30] } else { v[32] };
-    tab::run(b, &mut v, &T510);
-    v[37] = if s16 { v[33] } else { v[36] };
-    tab::run(b, &mut v, &T511);
-    v[41] = b.konst(Width::new(32), s18);
-    v[42] = b.bin(BinOp::Add, v[41], v[40]);
-    v[43] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T512);
-    let s63: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s64: u128 = s63.wrapping_add(s63) & 0xffffffff;
-    let s65: u128 = 0x0u128.wrapping_sub(s64) & 0xffffffff;
-    v[66] = b.konst(Width::new(32), s65);
-    st.cycles_dyn(b, v[66], Some(v[62]));
-    tab::run(b, &mut v, &T513);
-    let s71: bool = true && st.site(b, 0, Some(v[70]));
-    v[72] = b.konst(Width::new(32), pc);
-    v[73] = b.konst(Width::new(32), s3);
-    v[74] = b.konst(Width::new(16), 0x4dbb);
-    v[75] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T514);
-    if s71 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[72], v[73], v[74], v[75], v[59], v[76], v[77], v[42], v[78],
-            ],
-        )?;
-    }
-    if s71 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1787);
-    st.cycles(4);
-    v[89] = st.read(b, v[42], 2, v[59], None);
-    tab::run(b, &mut v, &T1788);
-    v[94] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1789);
-    st.set(b, regs::Z, v[101], None);
-    v[102] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[102], None);
-    v[103] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[103], None);
-    tab::run(b, &mut v, &T1790);
-    st.cycles_dyn(b, v[115], None);
-    tab::run(b, &mut v, &T1791);
-    st.set(b, regs::N, v[118], Some(v[117]));
-    let s119: bool = true && st.site(b, 1, Some(v[117]));
-    v[120] = b.konst(Width::new(32), pc);
-    v[121] = b.konst(Width::new(32), s3);
-    v[122] = b.konst(Width::new(16), 0x4dbb);
-    v[123] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1792);
-    if s119 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[120], v[121], v[122], v[123], v[82], v[85], v[124], v[125], v[126],
-            ],
-        )?;
-    }
-    if s119 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1793);
-    st.set(b, regs::N, v[131], Some(v[130]));
-    let s132: bool = true && st.site(b, 2, Some(v[130]));
-    v[133] = b.konst(Width::new(32), pc);
-    v[134] = b.konst(Width::new(32), s3);
-    v[135] = b.konst(Width::new(16), 0x4dbb);
-    v[136] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1794);
-    if s132 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[133], v[134], v[135], v[136], v[82], v[85], v[137], v[138], v[139],
-            ],
-        )?;
-    }
-    if s132 {
-        st.exc_done();
-    }
-    let s143: u128 = (s3 >> 0) & 0x1;
-    let s144: bool = s143 == 0x1u128;
-    if s144 {
-        st.cycles(-4);
-    }
-    let s145: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[146] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T259);
-    v[163] = b.konst(Width::new(32), pc);
-    v[164] = b.konst(Width::new(32), s145);
-    v[165] = b.konst(Width::new(16), 0x4dbb);
-    v[166] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T260);
-    v[169] = b.konst(Width::new(32), s3);
-    v[170] = b.konst(Width::new(1), 0x1);
-    if s144 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[163], v[164], v[165], v[166], v[162], v[167], v[168], v[169], v[170],
-            ],
-        )?;
-    }
-    if s144 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[181] = b.konst(Width::new(32), s3);
-    st.end(b, v[181], None);
-    Ok(())
+    shared_198(
+        word,
+        b,
+        st,
+        Encoding(0x0937),
+        0x4dbb,
+        6u32,
+        0x4dbb,
+        0x4dbb,
+        0x4dbb,
+    )
 }
 
 /// `F4DBC_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DBC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 100];
-    const ENC: Encoding = Encoding(0x0938);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xffff;
-    let s5: u128 = rt::sext(s4, 16, 32);
-    let s6: i128 = rt::sint(s5, 32);
-    v[7] = st.d(b, 6u32);
-    tab::run(b, &mut v, &T1795);
-    st.set(b, regs::Z, v[14], None);
-    v[15] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[15], None);
-    v[16] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[16], None);
-    v[17] = b.konst(Width::new(128), (s6) as u128);
-    tab::run(b, &mut v, &T1796);
-    st.cycles_dyn(b, v[29], None);
-    tab::run(b, &mut v, &T1797);
-    st.set(b, regs::N, v[32], Some(v[31]));
-    let s33: bool = true && st.site(b, 0, Some(v[31]));
-    v[34] = b.konst(Width::new(32), pc);
-    v[35] = b.konst(Width::new(32), s3);
-    v[36] = b.konst(Width::new(16), 0x4dbc);
-    v[37] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1798);
-    if s33 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
-            ],
-        )?;
-    }
-    if s33 {
-        st.exc_done();
-    }
-    v[44] = b.not(v[31]);
-    v[45] = b.konst(Width::new(128), (s6) as u128);
-    tab::run(b, &mut v, &T1799);
-    st.set(b, regs::N, v[48], Some(v[47]));
-    let s49: bool = true && st.site(b, 1, Some(v[47]));
-    v[50] = b.konst(Width::new(32), pc);
-    v[51] = b.konst(Width::new(32), s3);
-    v[52] = b.konst(Width::new(16), 0x4dbc);
-    v[53] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1800);
-    if s49 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
-            ],
-        )?;
-    }
-    if s49 {
-        st.exc_done();
-    }
-    let s62: u128 = (s3 >> 0) & 0x1;
-    let s63: bool = s62 == 0x1u128;
-    if s63 {
-        st.cycles(-4);
-    }
-    let s64: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[65] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1801);
-    v[82] = b.konst(Width::new(32), pc);
-    v[83] = b.konst(Width::new(32), s64);
-    v[84] = b.konst(Width::new(16), 0x4dbc);
-    v[85] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1802);
-    v[88] = b.konst(Width::new(32), s3);
-    v[89] = b.konst(Width::new(1), 0x1);
-    if s63 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[82], v[83], v[84], v[85], v[81], v[86], v[87], v[88], v[89],
-            ],
-        )?;
-    }
-    if s63 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[99] = b.konst(Width::new(32), s3);
-    st.end(b, v[99], None);
-    Ok(())
+    shared_199(word, b, st, Encoding(0x0938), 6u32, 0x4dbc, 0x4dbc, 0x4dbc)
 }
 
 /// `F4DBD_FFFF`.
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F4DBD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x0939);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x4dbd);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x4dbd);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x0939), 0x4dbd, 0x4dbd)
 }
 
 /// `F4DD0_FFF8`.
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DD0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 54];
-    const ENC: Encoding = Encoding(0x093a);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    st.set_a(b, 6u32, v[15], None);
-    let s16: u128 = (s3 >> 0) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[19] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T872);
-    v[36] = b.konst(Width::new(32), pc);
-    v[37] = b.konst(Width::new(32), s18);
-    v[38] = b.konst(Width::new(16), s2);
-    v[39] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T873);
-    v[42] = b.konst(Width::new(32), s3);
-    v[43] = b.konst(Width::new(1), 0x1);
-    if s17 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[36], v[37], v[38], v[39], v[35], v[40], v[41], v[42], v[43],
-            ],
-        )?;
-    }
-    if s17 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[53] = b.konst(Width::new(32), s3);
-    st.end(b, v[53], None);
-    Ok(())
+    shared_201(word, b, st, Encoding(0x093a), 6u32)
 }
 
 /// `F4DE8_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DE8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 59];
-    const ENC: Encoding = Encoding(0x093b);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s8: bool = s5 == 0x7u128;
-    v[9] = st.get(b, regs::S);
-    v[10] = b.not(v[9]);
-    v[11] = st.get(b, regs::USP);
-    v[13] = st.get(b, regs::ISP);
-    v[14] = b.select(v[10], v[11], v[13]);
-    v[16] = st.a(b, ((s5) as u32));
-    v[17] = if s8 { v[14] } else { v[16] };
-    let s18: u128 = rt::sext(s6, 16, 32);
-    v[19] = b.konst(Width::new(32), s18);
-    v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    st.set_a(b, 6u32, v[20], None);
-    let s21: u128 = (s7 >> 0) & 0x1;
-    let s22: bool = s21 == 0x1u128;
-    if s22 {
-        st.cycles(-4);
-    }
-    let s23: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T759);
-    v[41] = b.konst(Width::new(32), pc);
-    v[42] = b.konst(Width::new(32), s23);
-    v[43] = b.konst(Width::new(16), s2);
-    v[44] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T760);
-    v[47] = b.konst(Width::new(32), s7);
-    v[48] = b.konst(Width::new(1), 0x1);
-    if s22 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[41], v[42], v[43], v[44], v[40], v[45], v[46], v[47], v[48],
-            ],
-        )?;
-    }
-    if s22 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[58] = b.konst(Width::new(32), s7);
-    st.end(b, v[58], None);
-    Ok(())
+    shared_202(word, b, st, Encoding(0x093b), 6u32)
 }
 
 /// `F4DF0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DF0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 95];
-    const ENC: Encoding = Encoding(0x093c);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s8: u128 = (s6 >> 0) & 0xff;
-    let s16: u128 = (s6 >> 15) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = (s6 >> 12) & 0x7;
-    let s19: u128 = (s6 >> 11) & 0x1;
-    let s20: bool = s19 == 0x1u128;
-    st.cycles(6);
-    let s21: bool = s5 == 0x7u128;
-    v[22] = st.get(b, regs::S);
-    v[23] = b.not(v[22]);
-    v[24] = st.get(b, regs::USP);
-    v[26] = st.get(b, regs::ISP);
-    v[27] = b.select(v[23], v[24], v[26]);
-    v[29] = st.a(b, ((s5) as u32));
-    v[30] = if s21 { v[27] } else { v[29] };
-    let s31: u128 = rt::sext(s8, 8, 32);
-    v[32] = b.konst(Width::new(32), s31);
-    v[33] = b.bin(BinOp::Add, v[30], v[32]);
-    let s34: bool = s18 == 0x7u128;
-    v[36] = st.get(b, regs::S);
-    v[37] = b.not(v[36]);
-    v[38] = st.get(b, regs::USP);
-    v[40] = st.get(b, regs::ISP);
-    v[41] = b.select(v[37], v[38], v[40]);
-    v[44] = st.a(b, ((s18) as u32));
-    v[45] = if s34 { v[41] } else { v[44] };
-    v[47] = st.d(b, ((s18) as u32));
-    v[48] = if s17 { v[45] } else { v[47] };
-    tab::run(b, &mut v, &T1753);
-    v[52] = if s20 { v[48] } else { v[51] };
-    tab::run(b, &mut v, &T1754);
-    st.set_a(b, 6u32, v[56], None);
-    let s57: u128 = (s7 >> 0) & 0x1;
-    let s58: bool = s57 == 0x1u128;
-    if s58 {
-        st.cycles(-4);
-    }
-    let s59: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[60] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1803);
-    v[77] = b.konst(Width::new(32), pc);
-    v[78] = b.konst(Width::new(32), s59);
-    v[79] = b.konst(Width::new(16), s2);
-    v[80] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1804);
-    v[83] = b.konst(Width::new(32), s7);
-    v[84] = b.konst(Width::new(1), 0x1);
-    if s58 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[77], v[78], v[79], v[80], v[76], v[81], v[82], v[83], v[84],
-            ],
-        )?;
-    }
-    if s58 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[94] = b.konst(Width::new(32), s7);
-    st.end(b, v[94], None);
-    Ok(())
+    shared_203(word, b, st, Encoding(0x093c), 6u32)
 }
 
 /// `F4DF8_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DF8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 44];
-    const ENC: Encoding = Encoding(0x093d);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    v[5] = b.konst(Width::new(32), s4);
-    st.set_a(b, 6u32, v[5], None);
-    let s6: u128 = (s3 >> 0) & 0x1;
-    let s7: bool = s6 == 0x1u128;
-    if s7 {
-        st.cycles(-4);
-    }
-    let s8: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[9] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1805);
-    v[26] = b.konst(Width::new(32), pc);
-    v[27] = b.konst(Width::new(32), s8);
-    v[28] = b.konst(Width::new(16), 0x4df8);
-    v[29] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1806);
-    v[32] = b.konst(Width::new(32), s3);
-    v[33] = b.konst(Width::new(1), 0x1);
-    if s7 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[26], v[27], v[28], v[29], v[25], v[30], v[31], v[32], v[33],
-            ],
-        )?;
-    }
-    if s7 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(6);
-    v[43] = b.konst(Width::new(32), s3);
-    st.end(b, v[43], None);
-    Ok(())
+    shared_204(word, b, st, Encoding(0x093d), 6u32, 0x4df8)
 }
 
 /// `F4DF9_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DF9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 46];
-    const ENC: Encoding = Encoding(0x093e);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = st.iword(s3);
-    let s5: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s6: u128 = (s2 << 16) | s4;
-    v[7] = b.konst(Width::new(32), s6);
-    st.set_a(b, 6u32, v[7], None);
-    let s8: u128 = (s5 >> 0) & 0x1;
-    let s9: bool = s8 == 0x1u128;
-    if s9 {
-        st.cycles(-4);
-    }
-    let s10: u128 = s5.wrapping_sub(0x2u128) & 0xffffffff;
-    v[11] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1807);
-    v[28] = b.konst(Width::new(32), pc);
-    v[29] = b.konst(Width::new(32), s10);
-    v[30] = b.konst(Width::new(16), 0x4df9);
-    v[31] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T1808);
-    v[34] = b.konst(Width::new(32), s5);
-    v[35] = b.konst(Width::new(1), 0x1);
-    if s9 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[28], v[29], v[30], v[31], v[27], v[32], v[33], v[34], v[35],
-            ],
-        )?;
-    }
-    if s9 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(6);
-    v[45] = b.konst(Width::new(32), s5);
-    st.end(b, v[45], None);
-    Ok(())
+    shared_205(word, b, st, Encoding(0x093e), 6u32, 0x4df9)
 }
 
 /// `F4DFA_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DFA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 45];
-    const ENC: Encoding = Encoding(0x093f);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    let s5: u128 = s1.wrapping_add(s4) & 0xffffffff;
-    v[6] = b.konst(Width::new(32), s5);
-    st.set_a(b, 6u32, v[6], None);
-    let s7: u128 = (s3 >> 0) & 0x1;
-    let s8: bool = s7 == 0x1u128;
-    if s8 {
-        st.cycles(-4);
-    }
-    let s9: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[10] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1809);
-    v[27] = b.konst(Width::new(32), pc);
-    v[28] = b.konst(Width::new(32), s9);
-    v[29] = b.konst(Width::new(16), 0x4dfa);
-    v[30] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1810);
-    v[33] = b.konst(Width::new(32), s3);
-    v[34] = b.konst(Width::new(1), 0x1);
-    if s8 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[27], v[28], v[29], v[30], v[26], v[31], v[32], v[33], v[34],
-            ],
-        )?;
-    }
-    if s8 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[44] = b.konst(Width::new(32), s3);
-    st.end(b, v[44], None);
-    Ok(())
+    shared_206(word, b, st, Encoding(0x093f), 6u32, 0x4dfa)
 }
 
 /// `F4DFB_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4DFB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 81];
-    const ENC: Encoding = Encoding(0x0940);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xff;
-    let s12: u128 = (s2 >> 15) & 0x1;
-    let s13: bool = s12 == 0x1u128;
-    let s14: u128 = (s2 >> 12) & 0x7;
-    let s15: u128 = (s2 >> 11) & 0x1;
-    let s16: bool = s15 == 0x1u128;
-    st.cycles(6);
-    let s17: u128 = rt::sext(s4, 8, 32);
-    let s18: u128 = s1.wrapping_add(s17) & 0xffffffff;
-    let s19: bool = s14 == 0x7u128;
-    v[21] = st.get(b, regs::S);
-    v[22] = b.not(v[21]);
-    v[23] = st.get(b, regs::USP);
-    v[25] = st.get(b, regs::ISP);
-    v[26] = b.select(v[22], v[23], v[25]);
-    v[29] = st.a(b, ((s14) as u32));
-    v[30] = if s19 { v[26] } else { v[29] };
-    v[32] = st.d(b, ((s14) as u32));
-    v[33] = if s13 { v[30] } else { v[32] };
-    tab::run(b, &mut v, &T510);
-    v[37] = if s16 { v[33] } else { v[36] };
-    tab::run(b, &mut v, &T511);
-    v[41] = b.konst(Width::new(32), s18);
-    v[42] = b.bin(BinOp::Add, v[41], v[40]);
-    st.set_a(b, 6u32, v[42], None);
-    let s43: u128 = (s3 >> 0) & 0x1;
-    let s44: bool = s43 == 0x1u128;
-    if s44 {
-        st.cycles(-4);
-    }
-    let s45: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[46] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T4);
-    v[63] = b.konst(Width::new(32), pc);
-    v[64] = b.konst(Width::new(32), s45);
-    v[65] = b.konst(Width::new(16), 0x4dfb);
-    v[66] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T5);
-    v[69] = b.konst(Width::new(32), s3);
-    v[70] = b.konst(Width::new(1), 0x1);
-    if s44 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[63], v[64], v[65], v[66], v[62], v[67], v[68], v[69], v[70],
-            ],
-        )?;
-    }
-    if s44 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[80] = b.konst(Width::new(32), s3);
-    st.end(b, v[80], None);
-    Ok(())
+    shared_207(word, b, st, Encoding(0x0940), 6u32, 0x4dfb)
 }
 
 /// `F4E40_FFFF`.
@@ -50606,51 +47119,7 @@ pub(super) fn F4E73_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F4E74_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x0959);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x4e74);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x4e74);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x0959), 0x4e74, 0x4e74)
 }
 
 /// `F4E75_FFFF`.
@@ -52157,1531 +48626,124 @@ pub(super) fn F4EFB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 ///
 /// Cut: CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4F80_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 103];
-    const ENC: Encoding = Encoding(0x096c);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    v[6] = st.d(b, ((s5) as u32));
-    tab::run(b, &mut v, &T1718);
-    v[12] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1719);
-    st.set(b, regs::Z, v[19], None);
-    v[20] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[20], None);
-    v[21] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[21], None);
-    tab::run(b, &mut v, &T1720);
-    st.cycles_dyn(b, v[33], None);
-    tab::run(b, &mut v, &T1721);
-    st.set(b, regs::N, v[36], Some(v[35]));
-    let s37: bool = true && st.site(b, 0, Some(v[35]));
-    v[38] = b.konst(Width::new(32), pc);
-    v[39] = b.konst(Width::new(32), s3);
-    v[40] = b.konst(Width::new(16), s2);
-    v[41] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1722);
-    if s37 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[38], v[39], v[40], v[41], v[42], v[43], v[44], v[45], v[46],
-            ],
-        )?;
-    }
-    if s37 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1723);
-    st.set(b, regs::N, v[51], Some(v[50]));
-    let s52: bool = true && st.site(b, 1, Some(v[50]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1724);
-    if s52 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[53], v[54], v[55], v[56], v[57], v[58], v[59], v[60], v[61],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    let s65: u128 = (s3 >> 0) & 0x1;
-    let s66: bool = s65 == 0x1u128;
-    let s67: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[68] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T294);
-    v[85] = b.konst(Width::new(32), pc);
-    v[86] = b.konst(Width::new(32), s67);
-    v[87] = b.konst(Width::new(16), s2);
-    v[88] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T295);
-    v[91] = b.konst(Width::new(32), s3);
-    v[92] = b.konst(Width::new(1), 0x1);
-    if s66 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[85], v[86], v[87], v[88], v[84], v[89], v[90], v[91], v[92],
-            ],
-        )?;
-    }
-    if s66 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[102] = b.konst(Width::new(32), s3);
-    st.end(b, v[102], None);
-    Ok(())
+    shared_188(word, b, st, Encoding(0x096c), 7u32)
 }
 
 /// `F4F90_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4F90_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 155];
-    const ENC: Encoding = Encoding(0x096d);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    v[16] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1728);
-    let s36: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s37: u128 = s36.wrapping_add(s36) & 0xffffffff;
-    let s38: u128 = 0x0u128.wrapping_sub(s37) & 0xffffffff;
-    v[39] = b.konst(Width::new(32), s38);
-    st.cycles_dyn(b, v[39], Some(v[35]));
-    tab::run(b, &mut v, &T1729);
-    let s44: bool = true && st.site(b, 0, Some(v[43]));
-    v[45] = b.konst(Width::new(32), pc);
-    v[46] = b.konst(Width::new(32), s3);
-    v[47] = b.konst(Width::new(16), s2);
-    v[48] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1730);
-    if s44 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[45], v[46], v[47], v[48], v[32], v[49], v[50], v[15], v[51],
-            ],
-        )?;
-    }
-    if s44 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1731);
-    st.cycles(4);
-    v[62] = st.read(b, v[15], 2, v[32], None);
-    tab::run(b, &mut v, &T1732);
-    v[67] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1733);
-    st.set(b, regs::Z, v[74], None);
-    v[75] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[75], None);
-    v[76] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[76], None);
-    tab::run(b, &mut v, &T1734);
-    st.cycles_dyn(b, v[88], None);
-    tab::run(b, &mut v, &T1735);
-    st.set(b, regs::N, v[91], Some(v[90]));
-    let s92: bool = true && st.site(b, 1, Some(v[90]));
-    v[93] = b.konst(Width::new(32), pc);
-    v[94] = b.konst(Width::new(32), s3);
-    v[95] = b.konst(Width::new(16), s2);
-    v[96] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1736);
-    if s92 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[93], v[94], v[95], v[96], v[55], v[58], v[97], v[98], v[99],
-            ],
-        )?;
-    }
-    if s92 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1737);
-    st.set(b, regs::N, v[104], Some(v[103]));
-    let s105: bool = true && st.site(b, 2, Some(v[103]));
-    v[106] = b.konst(Width::new(32), pc);
-    v[107] = b.konst(Width::new(32), s3);
-    v[108] = b.konst(Width::new(16), s2);
-    v[109] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T797);
-    if s105 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[106], v[107], v[108], v[109], v[55], v[58], v[110], v[111], v[112],
-            ],
-        )?;
-    }
-    if s105 {
-        st.exc_done();
-    }
-    let s116: u128 = (s3 >> 0) & 0x1;
-    let s117: bool = s116 == 0x1u128;
-    let s118: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[119] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T176);
-    v[136] = b.konst(Width::new(32), pc);
-    v[137] = b.konst(Width::new(32), s118);
-    v[138] = b.konst(Width::new(16), s2);
-    v[139] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T177);
-    v[142] = b.konst(Width::new(32), s3);
-    v[143] = b.konst(Width::new(1), 0x1);
-    if s117 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[136], v[137], v[138], v[139], v[135], v[140], v[141], v[142], v[143],
-            ],
-        )?;
-    }
-    if s117 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[154] = b.konst(Width::new(32), s3);
-    st.end(b, v[154], None);
-    Ok(())
+    shared_190(word, b, st, Encoding(0x096d), 7u32)
 }
 
 /// `F4F98_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4F98_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x096e);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    tab::run(b, &mut v, &T1738);
-    let s19: bool = s5 == 0x7u128;
-    v[20] = st.get(b, regs::S);
-    v[21] = b.not(v[20]);
-    if s19 {
-        st.set(b, regs::USP, v[18], Some(v[21]));
-    }
-    v[22] = b.not(v[21]);
-    if s19 {
-        st.set(b, regs::ISP, v[18], Some(v[22]));
-    }
-    let s23: bool = !s19;
-    if s23 {
-        st.set_a(b, ((s5) as u32), v[18], None);
-    }
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1739);
-    let s44: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s45: u128 = s44.wrapping_add(s44) & 0xffffffff;
-    let s46: u128 = 0x0u128.wrapping_sub(s45) & 0xffffffff;
-    v[47] = b.konst(Width::new(32), s46);
-    st.cycles_dyn(b, v[47], Some(v[43]));
-    tab::run(b, &mut v, &T1740);
-    let s52: bool = true && st.site(b, 0, Some(v[51]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T763);
-    if s52 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[53], v[54], v[55], v[56], v[40], v[57], v[58], v[15], v[59],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T764);
-    st.cycles(4);
-    v[70] = st.read(b, v[15], 2, v[40], None);
-    tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T766);
-    st.set(b, regs::Z, v[82], None);
-    v[83] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[83], None);
-    v[84] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[84], None);
-    tab::run(b, &mut v, &T767);
-    st.cycles_dyn(b, v[96], None);
-    tab::run(b, &mut v, &T768);
-    st.set(b, regs::N, v[99], Some(v[98]));
-    let s100: bool = true && st.site(b, 1, Some(v[98]));
-    v[101] = b.konst(Width::new(32), pc);
-    v[102] = b.konst(Width::new(32), s3);
-    v[103] = b.konst(Width::new(16), s2);
-    v[104] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T769);
-    if s100 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[101], v[102], v[103], v[104], v[63], v[66], v[105], v[106], v[107],
-            ],
-        )?;
-    }
-    if s100 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T770);
-    st.set(b, regs::N, v[112], Some(v[111]));
-    let s113: bool = true && st.site(b, 2, Some(v[111]));
-    v[114] = b.konst(Width::new(32), pc);
-    v[115] = b.konst(Width::new(32), s3);
-    v[116] = b.konst(Width::new(16), s2);
-    v[117] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T771);
-    if s113 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[114], v[115], v[116], v[117], v[63], v[66], v[118], v[119], v[120],
-            ],
-        )?;
-    }
-    if s113 {
-        st.exc_done();
-    }
-    let s124: u128 = (s3 >> 0) & 0x1;
-    let s125: bool = s124 == 0x1u128;
-    let s126: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[127] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T772);
-    v[144] = b.konst(Width::new(32), pc);
-    v[145] = b.konst(Width::new(32), s126);
-    v[146] = b.konst(Width::new(16), s2);
-    v[147] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T773);
-    v[150] = b.konst(Width::new(32), s3);
-    v[151] = b.konst(Width::new(1), 0x1);
-    if s125 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[144], v[145], v[146], v[147], v[143], v[148], v[149], v[150], v[151],
-            ],
-        )?;
-    }
-    if s125 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[162] = b.konst(Width::new(32), s3);
-    st.end(b, v[162], None);
-    Ok(())
+    shared_191(word, b, st, Encoding(0x096e), 7u32)
 }
 
 /// `F4FA0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FA0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 163];
-    const ENC: Encoding = Encoding(0x096f);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    st.cycles(3);
-    let s6: bool = s5 == 0x7u128;
-    v[7] = st.get(b, regs::S);
-    v[8] = b.not(v[7]);
-    v[9] = st.get(b, regs::USP);
-    v[11] = st.get(b, regs::ISP);
-    v[12] = b.select(v[8], v[9], v[11]);
-    v[14] = st.a(b, ((s5) as u32));
-    v[15] = if s6 { v[12] } else { v[14] };
-    tab::run(b, &mut v, &T1741);
-    let s19: bool = s5 == 0x7u128;
-    v[20] = st.get(b, regs::S);
-    v[21] = b.not(v[20]);
-    if s19 {
-        st.set(b, regs::USP, v[18], Some(v[21]));
-    }
-    v[22] = b.not(v[21]);
-    if s19 {
-        st.set(b, regs::ISP, v[18], Some(v[22]));
-    }
-    let s23: bool = !s19;
-    if s23 {
-        st.set_a(b, ((s5) as u32), v[18], None);
-    }
-    v[24] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1742);
-    let s44: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s45: u128 = s44.wrapping_add(s44) & 0xffffffff;
-    let s46: u128 = 0x0u128.wrapping_sub(s45) & 0xffffffff;
-    v[47] = b.konst(Width::new(32), s46);
-    st.cycles_dyn(b, v[47], Some(v[43]));
-    tab::run(b, &mut v, &T1743);
-    let s52: bool = true && st.site(b, 0, Some(v[51]));
-    v[53] = b.konst(Width::new(32), pc);
-    v[54] = b.konst(Width::new(32), s3);
-    v[55] = b.konst(Width::new(16), s2);
-    v[56] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T763);
-    if s52 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[53], v[54], v[55], v[56], v[40], v[57], v[58], v[18], v[59],
-            ],
-        )?;
-    }
-    if s52 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T764);
-    st.cycles(4);
-    v[70] = st.read(b, v[18], 2, v[40], None);
-    tab::run(b, &mut v, &T765);
-    v[75] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T766);
-    st.set(b, regs::Z, v[82], None);
-    v[83] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[83], None);
-    v[84] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[84], None);
-    tab::run(b, &mut v, &T767);
-    st.cycles_dyn(b, v[96], None);
-    tab::run(b, &mut v, &T768);
-    st.set(b, regs::N, v[99], Some(v[98]));
-    let s100: bool = true && st.site(b, 1, Some(v[98]));
-    v[101] = b.konst(Width::new(32), pc);
-    v[102] = b.konst(Width::new(32), s3);
-    v[103] = b.konst(Width::new(16), s2);
-    v[104] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T769);
-    if s100 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[101], v[102], v[103], v[104], v[63], v[66], v[105], v[106], v[107],
-            ],
-        )?;
-    }
-    if s100 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T770);
-    st.set(b, regs::N, v[112], Some(v[111]));
-    let s113: bool = true && st.site(b, 2, Some(v[111]));
-    v[114] = b.konst(Width::new(32), pc);
-    v[115] = b.konst(Width::new(32), s3);
-    v[116] = b.konst(Width::new(16), s2);
-    v[117] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T771);
-    if s113 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[114], v[115], v[116], v[117], v[63], v[66], v[118], v[119], v[120],
-            ],
-        )?;
-    }
-    if s113 {
-        st.exc_done();
-    }
-    let s124: u128 = (s3 >> 0) & 0x1;
-    let s125: bool = s124 == 0x1u128;
-    let s126: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[127] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T772);
-    v[144] = b.konst(Width::new(32), pc);
-    v[145] = b.konst(Width::new(32), s126);
-    v[146] = b.konst(Width::new(16), s2);
-    v[147] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T773);
-    v[150] = b.konst(Width::new(32), s3);
-    v[151] = b.konst(Width::new(1), 0x1);
-    if s125 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[144], v[145], v[146], v[147], v[143], v[148], v[149], v[150], v[151],
-            ],
-        )?;
-    }
-    if s125 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[162] = b.konst(Width::new(32), s3);
-    st.end(b, v[162], None);
-    Ok(())
+    shared_192(word, b, st, Encoding(0x096f), 7u32)
 }
 
 /// `F4FA8_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FA8_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 160];
-    const ENC: Encoding = Encoding(0x0970);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s8: bool = s5 == 0x7u128;
-    v[9] = st.get(b, regs::S);
-    v[10] = b.not(v[9]);
-    v[11] = st.get(b, regs::USP);
-    v[13] = st.get(b, regs::ISP);
-    v[14] = b.select(v[10], v[11], v[13]);
-    v[16] = st.a(b, ((s5) as u32));
-    v[17] = if s8 { v[14] } else { v[16] };
-    let s18: u128 = rt::sext(s6, 16, 32);
-    v[19] = b.konst(Width::new(32), s18);
-    v[20] = b.bin(BinOp::Add, v[17], v[19]);
-    v[21] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T291);
-    let s41: u128 = s7.wrapping_sub(s7) & 0xffffffff;
-    let s42: u128 = s41.wrapping_add(s41) & 0xffffffff;
-    let s43: u128 = 0x0u128.wrapping_sub(s42) & 0xffffffff;
-    v[44] = b.konst(Width::new(32), s43);
-    st.cycles_dyn(b, v[44], Some(v[40]));
-    tab::run(b, &mut v, &T292);
-    let s49: bool = true && st.site(b, 0, Some(v[48]));
-    v[50] = b.konst(Width::new(32), pc);
-    v[51] = b.konst(Width::new(32), s7);
-    v[52] = b.konst(Width::new(16), s2);
-    v[53] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1744);
-    if s49 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[50], v[51], v[52], v[53], v[37], v[54], v[55], v[20], v[56],
-            ],
-        )?;
-    }
-    if s49 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1745);
-    st.cycles(4);
-    v[67] = st.read(b, v[20], 2, v[37], None);
-    tab::run(b, &mut v, &T1746);
-    v[72] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1747);
-    st.set(b, regs::Z, v[79], None);
-    v[80] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[80], None);
-    v[81] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[81], None);
-    tab::run(b, &mut v, &T1748);
-    st.cycles_dyn(b, v[93], None);
-    tab::run(b, &mut v, &T1749);
-    st.set(b, regs::N, v[96], Some(v[95]));
-    let s97: bool = true && st.site(b, 1, Some(v[95]));
-    v[98] = b.konst(Width::new(32), pc);
-    v[99] = b.konst(Width::new(32), s7);
-    v[100] = b.konst(Width::new(16), s2);
-    v[101] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1750);
-    if s97 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[98], v[99], v[100], v[101], v[60], v[63], v[102], v[103], v[104],
-            ],
-        )?;
-    }
-    if s97 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1751);
-    st.set(b, regs::N, v[109], Some(v[108]));
-    let s110: bool = true && st.site(b, 2, Some(v[108]));
-    v[111] = b.konst(Width::new(32), pc);
-    v[112] = b.konst(Width::new(32), s7);
-    v[113] = b.konst(Width::new(16), s2);
-    v[114] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1752);
-    if s110 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[111], v[112], v[113], v[114], v[60], v[63], v[115], v[116], v[117],
-            ],
-        )?;
-    }
-    if s110 {
-        st.exc_done();
-    }
-    let s121: u128 = (s7 >> 0) & 0x1;
-    let s122: bool = s121 == 0x1u128;
-    if s122 {
-        st.cycles(-4);
-    }
-    let s123: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[124] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T890);
-    v[141] = b.konst(Width::new(32), pc);
-    v[142] = b.konst(Width::new(32), s123);
-    v[143] = b.konst(Width::new(16), s2);
-    v[144] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T891);
-    v[147] = b.konst(Width::new(32), s7);
-    v[148] = b.konst(Width::new(1), 0x1);
-    if s122 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[141], v[142], v[143], v[144], v[140], v[145], v[146], v[147], v[148],
-            ],
-        )?;
-    }
-    if s122 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[159] = b.konst(Width::new(32), s7);
-    st.end(b, v[159], None);
-    Ok(())
+    shared_193(word, b, st, Encoding(0x0970), 7u32)
 }
 
 /// `F4FB0_FFF8`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FB0_FFF8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 196];
-    const ENC: Encoding = Encoding(0x0971);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s2: u128 = (w >> 0) & 0xffff;
-    let s3: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s5: u128 = (w >> 0) & 0x7;
-    let s6: u128 = st.iword(s3);
-    let s7: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s8: u128 = (s6 >> 0) & 0xff;
-    let s16: u128 = (s6 >> 15) & 0x1;
-    let s17: bool = s16 == 0x1u128;
-    let s18: u128 = (s6 >> 12) & 0x7;
-    let s19: u128 = (s6 >> 11) & 0x1;
-    let s20: bool = s19 == 0x1u128;
-    st.cycles(6);
-    let s21: bool = s5 == 0x7u128;
-    v[22] = st.get(b, regs::S);
-    v[23] = b.not(v[22]);
-    v[24] = st.get(b, regs::USP);
-    v[26] = st.get(b, regs::ISP);
-    v[27] = b.select(v[23], v[24], v[26]);
-    v[29] = st.a(b, ((s5) as u32));
-    v[30] = if s21 { v[27] } else { v[29] };
-    let s31: u128 = rt::sext(s8, 8, 32);
-    v[32] = b.konst(Width::new(32), s31);
-    v[33] = b.bin(BinOp::Add, v[30], v[32]);
-    let s34: bool = s18 == 0x7u128;
-    v[36] = st.get(b, regs::S);
-    v[37] = b.not(v[36]);
-    v[38] = st.get(b, regs::USP);
-    v[40] = st.get(b, regs::ISP);
-    v[41] = b.select(v[37], v[38], v[40]);
-    v[44] = st.a(b, ((s18) as u32));
-    v[45] = if s34 { v[41] } else { v[44] };
-    v[47] = st.d(b, ((s18) as u32));
-    v[48] = if s17 { v[45] } else { v[47] };
-    tab::run(b, &mut v, &T1753);
-    v[52] = if s20 { v[48] } else { v[51] };
-    tab::run(b, &mut v, &T1754);
-    v[57] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T735);
-    let s77: u128 = s7.wrapping_sub(s7) & 0xffffffff;
-    let s78: u128 = s77.wrapping_add(s77) & 0xffffffff;
-    let s79: u128 = 0x0u128.wrapping_sub(s78) & 0xffffffff;
-    v[80] = b.konst(Width::new(32), s79);
-    st.cycles_dyn(b, v[80], Some(v[76]));
-    tab::run(b, &mut v, &T736);
-    let s85: bool = true && st.site(b, 0, Some(v[84]));
-    v[86] = b.konst(Width::new(32), pc);
-    v[87] = b.konst(Width::new(32), s7);
-    v[88] = b.konst(Width::new(16), s2);
-    v[89] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T737);
-    if s85 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[86], v[87], v[88], v[89], v[73], v[90], v[91], v[56], v[92],
-            ],
-        )?;
-    }
-    if s85 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1755);
-    st.cycles(4);
-    v[103] = st.read(b, v[56], 2, v[73], None);
-    tab::run(b, &mut v, &T1756);
-    v[108] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1757);
-    st.set(b, regs::Z, v[115], None);
-    v[116] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[116], None);
-    v[117] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[117], None);
-    tab::run(b, &mut v, &T1758);
-    st.cycles_dyn(b, v[129], None);
-    tab::run(b, &mut v, &T1759);
-    st.set(b, regs::N, v[132], Some(v[131]));
-    let s133: bool = true && st.site(b, 1, Some(v[131]));
-    v[134] = b.konst(Width::new(32), pc);
-    v[135] = b.konst(Width::new(32), s7);
-    v[136] = b.konst(Width::new(16), s2);
-    v[137] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1760);
-    if s133 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[134], v[135], v[136], v[137], v[96], v[99], v[138], v[139], v[140],
-            ],
-        )?;
-    }
-    if s133 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1761);
-    st.set(b, regs::N, v[145], Some(v[144]));
-    let s146: bool = true && st.site(b, 2, Some(v[144]));
-    v[147] = b.konst(Width::new(32), pc);
-    v[148] = b.konst(Width::new(32), s7);
-    v[149] = b.konst(Width::new(16), s2);
-    v[150] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1762);
-    if s146 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[147], v[148], v[149], v[150], v[96], v[99], v[151], v[152], v[153],
-            ],
-        )?;
-    }
-    if s146 {
-        st.exc_done();
-    }
-    let s157: u128 = (s7 >> 0) & 0x1;
-    let s158: bool = s157 == 0x1u128;
-    if s158 {
-        st.cycles(-4);
-    }
-    let s159: u128 = s7.wrapping_sub(0x2u128) & 0xffffffff;
-    v[160] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1763);
-    v[177] = b.konst(Width::new(32), pc);
-    v[178] = b.konst(Width::new(32), s159);
-    v[179] = b.konst(Width::new(16), s2);
-    v[180] = b.konst(Width::new(32), s7);
-    tab::run(b, &mut v, &T1764);
-    v[183] = b.konst(Width::new(32), s7);
-    v[184] = b.konst(Width::new(1), 0x1);
-    if s158 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[177], v[178], v[179], v[180], v[176], v[181], v[182], v[183], v[184],
-            ],
-        )?;
-    }
-    if s158 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[195] = b.konst(Width::new(32), s7);
-    st.end(b, v[195], None);
-    Ok(())
+    shared_194(word, b, st, Encoding(0x0971), 7u32)
 }
 
 /// `F4FB8_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FB8_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 140];
-    const ENC: Encoding = Encoding(0x0972);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    v[5] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T249);
-    let s22: u128 = (s4 >> 0) & 0x1;
-    let s23: bool = s22 == 0x1u128;
-    let s24: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s25: u128 = s24.wrapping_add(s24) & 0xffffffff;
-    let s26: u128 = 0x0u128.wrapping_sub(s25) & 0xffffffff;
-    v[27] = b.konst(Width::new(32), s26);
-    if s23 {
-        st.cycles_dyn(b, v[27], None);
-    }
-    let s29: u128 = (s4 >> 0) & 0x1;
-    let s30: bool = s29 == 0x1u128;
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s3);
-    v[33] = b.konst(Width::new(16), 0x4fb8);
-    v[34] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T250);
-    v[37] = b.konst(Width::new(32), s4);
-    v[38] = b.konst(Width::new(1), 0x0);
-    if s30 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[21], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s30 {
-        st.exc_done();
-    }
-    v[40] = b.konst(Width::new(3), 0x0);
-    v[41] = if s30 { v[21] } else { v[40] };
-    let s42: bool = if s30 { true } else { false };
-    st.cycles(4);
-    v[44] = b.konst(Width::new(32), s4);
-    v[45] = st.read(b, v[44], 2, v[21], None);
-    tab::run(b, &mut v, &T1765);
-    v[50] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1766);
-    st.set(b, regs::Z, v[57], None);
-    v[58] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[58], None);
-    v[59] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[59], None);
-    tab::run(b, &mut v, &T1767);
-    st.cycles_dyn(b, v[71], None);
-    tab::run(b, &mut v, &T1768);
-    st.set(b, regs::N, v[74], Some(v[73]));
-    let s75: bool = true && st.site(b, 0, Some(v[73]));
-    v[76] = b.konst(Width::new(32), pc);
-    v[77] = b.konst(Width::new(32), s3);
-    v[78] = b.konst(Width::new(16), 0x4fb8);
-    v[79] = b.konst(Width::new(32), s3);
-    let s80: u128 = u128::from(s42);
-    v[81] = b.konst(Width::new(1), s80);
-    tab::run(b, &mut v, &T1769);
-    if s75 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[76], v[77], v[78], v[79], v[41], v[81], v[82], v[83], v[84],
-            ],
-        )?;
-    }
-    if s75 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1770);
-    st.set(b, regs::N, v[89], Some(v[88]));
-    let s90: bool = true && st.site(b, 1, Some(v[88]));
-    v[91] = b.konst(Width::new(32), pc);
-    v[92] = b.konst(Width::new(32), s3);
-    v[93] = b.konst(Width::new(16), 0x4fb8);
-    v[94] = b.konst(Width::new(32), s3);
-    let s95: u128 = u128::from(s42);
-    v[96] = b.konst(Width::new(1), s95);
-    tab::run(b, &mut v, &T1736);
-    if s90 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[91], v[92], v[93], v[94], v[41], v[96], v[97], v[98], v[99],
-            ],
-        )?;
-    }
-    if s90 {
-        st.exc_done();
-    }
-    let s103: u128 = (s3 >> 0) & 0x1;
-    let s104: bool = s103 == 0x1u128;
-    if s104 {
-        st.cycles(-4);
-    }
-    let s105: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[106] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T607);
-    v[123] = b.konst(Width::new(32), pc);
-    v[124] = b.konst(Width::new(32), s105);
-    v[125] = b.konst(Width::new(16), 0x4fb8);
-    v[126] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T608);
-    v[129] = b.konst(Width::new(32), s3);
-    v[130] = b.konst(Width::new(1), 0x1);
-    if s104 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[123], v[124], v[125], v[126], v[122], v[127], v[128], v[129], v[130],
-            ],
-        )?;
-    }
-    if s104 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[139] = b.konst(Width::new(32), s3);
-    st.end(b, v[139], None);
-    Ok(())
+    shared_195(
+        word,
+        b,
+        st,
+        Encoding(0x0972),
+        0x4fb8,
+        7u32,
+        0x4fb8,
+        0x4fb8,
+        0x4fb8,
+    )
 }
 
 /// `F4FB9_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FB9_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 142];
-    const ENC: Encoding = Encoding(0x0973);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = st.iword(s3);
-    let s5: u128 = s3.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s6: u128 = (s2 << 16) | s4;
-    v[7] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T261);
-    let s24: u128 = (s6 >> 0) & 0x1;
-    let s25: bool = s24 == 0x1u128;
-    let s26: u128 = s5.wrapping_sub(s5) & 0xffffffff;
-    let s27: u128 = s26.wrapping_add(s26) & 0xffffffff;
-    let s28: u128 = 0x0u128.wrapping_sub(s27) & 0xffffffff;
-    v[29] = b.konst(Width::new(32), s28);
-    if s25 {
-        st.cycles_dyn(b, v[29], None);
-    }
-    let s31: u128 = (s6 >> 0) & 0x1;
-    let s32: bool = s31 == 0x1u128;
-    v[33] = b.konst(Width::new(32), pc);
-    v[34] = b.konst(Width::new(32), s5);
-    v[35] = b.konst(Width::new(16), 0x4fb9);
-    v[36] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T262);
-    v[39] = b.konst(Width::new(32), s6);
-    v[40] = b.konst(Width::new(1), 0x0);
-    if s32 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[33], v[34], v[35], v[36], v[23], v[37], v[38], v[39], v[40],
-            ],
-        )?;
-    }
-    if s32 {
-        st.exc_done();
-    }
-    v[42] = b.konst(Width::new(3), 0x0);
-    v[43] = if s32 { v[23] } else { v[42] };
-    let s44: bool = if s32 { true } else { false };
-    st.cycles(4);
-    v[46] = b.konst(Width::new(32), s6);
-    v[47] = st.read(b, v[46], 2, v[23], None);
-    tab::run(b, &mut v, &T1771);
-    v[52] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1772);
-    st.set(b, regs::Z, v[59], None);
-    v[60] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[60], None);
-    v[61] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[61], None);
-    tab::run(b, &mut v, &T1773);
-    st.cycles_dyn(b, v[73], None);
-    tab::run(b, &mut v, &T1774);
-    st.set(b, regs::N, v[76], Some(v[75]));
-    let s77: bool = true && st.site(b, 0, Some(v[75]));
-    v[78] = b.konst(Width::new(32), pc);
-    v[79] = b.konst(Width::new(32), s5);
-    v[80] = b.konst(Width::new(16), 0x4fb9);
-    v[81] = b.konst(Width::new(32), s5);
-    let s82: u128 = u128::from(s44);
-    v[83] = b.konst(Width::new(1), s82);
-    tab::run(b, &mut v, &T1775);
-    if s77 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[78], v[79], v[80], v[81], v[43], v[83], v[84], v[85], v[86],
-            ],
-        )?;
-    }
-    if s77 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1776);
-    st.set(b, regs::N, v[91], Some(v[90]));
-    let s92: bool = true && st.site(b, 1, Some(v[90]));
-    v[93] = b.konst(Width::new(32), pc);
-    v[94] = b.konst(Width::new(32), s5);
-    v[95] = b.konst(Width::new(16), 0x4fb9);
-    v[96] = b.konst(Width::new(32), s5);
-    let s97: u128 = u128::from(s44);
-    v[98] = b.konst(Width::new(1), s97);
-    tab::run(b, &mut v, &T1777);
-    if s92 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[93], v[94], v[95], v[96], v[43], v[98], v[99], v[100], v[101],
-            ],
-        )?;
-    }
-    if s92 {
-        st.exc_done();
-    }
-    let s105: u128 = (s5 >> 0) & 0x1;
-    let s106: bool = s105 == 0x1u128;
-    if s106 {
-        st.cycles(-4);
-    }
-    let s107: u128 = s5.wrapping_sub(0x2u128) & 0xffffffff;
-    v[108] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T452);
-    v[125] = b.konst(Width::new(32), pc);
-    v[126] = b.konst(Width::new(32), s107);
-    v[127] = b.konst(Width::new(16), 0x4fb9);
-    v[128] = b.konst(Width::new(32), s5);
-    tab::run(b, &mut v, &T453);
-    v[131] = b.konst(Width::new(32), s5);
-    v[132] = b.konst(Width::new(1), 0x1);
-    if s106 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[125], v[126], v[127], v[128], v[124], v[129], v[130], v[131], v[132],
-            ],
-        )?;
-    }
-    if s106 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[141] = b.konst(Width::new(32), s5);
-    st.end(b, v[141], None);
-    Ok(())
+    shared_196(
+        word,
+        b,
+        st,
+        Encoding(0x0973),
+        0x4fb9,
+        7u32,
+        0x4fb9,
+        0x4fb9,
+        0x4fb9,
+    )
 }
 
 /// `F4FBA_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FBA_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 141];
-    const ENC: Encoding = Encoding(0x0974);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    st.cycles(3);
-    let s4: u128 = rt::sext(s2, 16, 32);
-    let s5: u128 = s1.wrapping_add(s4) & 0xffffffff;
-    v[6] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T501);
-    let s23: u128 = (s5 >> 0) & 0x1;
-    let s24: bool = s23 == 0x1u128;
-    let s25: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s26: u128 = s25.wrapping_add(s25) & 0xffffffff;
-    let s27: u128 = 0x0u128.wrapping_sub(s26) & 0xffffffff;
-    v[28] = b.konst(Width::new(32), s27);
-    if s24 {
-        st.cycles_dyn(b, v[28], None);
-    }
-    let s30: u128 = (s5 >> 0) & 0x1;
-    let s31: bool = s30 == 0x1u128;
-    v[32] = b.konst(Width::new(32), pc);
-    v[33] = b.konst(Width::new(32), s3);
-    v[34] = b.konst(Width::new(16), 0x4fba);
-    v[35] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T502);
-    v[38] = b.konst(Width::new(32), s5);
-    v[39] = b.konst(Width::new(1), 0x0);
-    if s31 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[32], v[33], v[34], v[35], v[22], v[36], v[37], v[38], v[39],
-            ],
-        )?;
-    }
-    if s31 {
-        st.exc_done();
-    }
-    v[41] = b.konst(Width::new(3), 0x0);
-    v[42] = if s31 { v[22] } else { v[41] };
-    let s43: bool = if s31 { true } else { false };
-    st.cycles(4);
-    v[45] = b.konst(Width::new(32), s5);
-    v[46] = st.read(b, v[45], 2, v[22], None);
-    tab::run(b, &mut v, &T1778);
-    v[51] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1779);
-    st.set(b, regs::Z, v[58], None);
-    v[59] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[59], None);
-    v[60] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[60], None);
-    tab::run(b, &mut v, &T1780);
-    st.cycles_dyn(b, v[72], None);
-    tab::run(b, &mut v, &T1781);
-    st.set(b, regs::N, v[75], Some(v[74]));
-    let s76: bool = true && st.site(b, 0, Some(v[74]));
-    v[77] = b.konst(Width::new(32), pc);
-    v[78] = b.konst(Width::new(32), s3);
-    v[79] = b.konst(Width::new(16), 0x4fba);
-    v[80] = b.konst(Width::new(32), s3);
-    let s81: u128 = u128::from(s43);
-    v[82] = b.konst(Width::new(1), s81);
-    tab::run(b, &mut v, &T1782);
-    if s76 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[77], v[78], v[79], v[80], v[42], v[82], v[83], v[84], v[85],
-            ],
-        )?;
-    }
-    if s76 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1783);
-    st.set(b, regs::N, v[90], Some(v[89]));
-    let s91: bool = true && st.site(b, 1, Some(v[89]));
-    v[92] = b.konst(Width::new(32), pc);
-    v[93] = b.konst(Width::new(32), s3);
-    v[94] = b.konst(Width::new(16), 0x4fba);
-    v[95] = b.konst(Width::new(32), s3);
-    let s96: u128 = u128::from(s43);
-    v[97] = b.konst(Width::new(1), s96);
-    tab::run(b, &mut v, &T1784);
-    if s91 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[92], v[93], v[94], v[95], v[42], v[97], v[98], v[99], v[100],
-            ],
-        )?;
-    }
-    if s91 {
-        st.exc_done();
-    }
-    let s104: u128 = (s3 >> 0) & 0x1;
-    let s105: bool = s104 == 0x1u128;
-    if s105 {
-        st.cycles(-4);
-    }
-    let s106: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[107] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1785);
-    v[124] = b.konst(Width::new(32), pc);
-    v[125] = b.konst(Width::new(32), s106);
-    v[126] = b.konst(Width::new(16), 0x4fba);
-    v[127] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1786);
-    v[130] = b.konst(Width::new(32), s3);
-    v[131] = b.konst(Width::new(1), 0x1);
-    if s105 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[124], v[125], v[126], v[127], v[123], v[128], v[129], v[130], v[131],
-            ],
-        )?;
-    }
-    if s105 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[140] = b.konst(Width::new(32), s3);
-    st.end(b, v[140], None);
-    Ok(())
+    shared_197(
+        word,
+        b,
+        st,
+        Encoding(0x0974),
+        0x4fba,
+        7u32,
+        0x4fba,
+        0x4fba,
+        0x4fba,
+    )
 }
 
 /// `F4FBB_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FBB_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 182];
-    const ENC: Encoding = Encoding(0x0975);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xff;
-    let s12: u128 = (s2 >> 15) & 0x1;
-    let s13: bool = s12 == 0x1u128;
-    let s14: u128 = (s2 >> 12) & 0x7;
-    let s15: u128 = (s2 >> 11) & 0x1;
-    let s16: bool = s15 == 0x1u128;
-    st.cycles(6);
-    let s17: u128 = rt::sext(s4, 8, 32);
-    let s18: u128 = s1.wrapping_add(s17) & 0xffffffff;
-    let s19: bool = s14 == 0x7u128;
-    v[21] = st.get(b, regs::S);
-    v[22] = b.not(v[21]);
-    v[23] = st.get(b, regs::USP);
-    v[25] = st.get(b, regs::ISP);
-    v[26] = b.select(v[22], v[23], v[25]);
-    v[29] = st.a(b, ((s14) as u32));
-    v[30] = if s19 { v[26] } else { v[29] };
-    v[32] = st.d(b, ((s14) as u32));
-    v[33] = if s13 { v[30] } else { v[32] };
-    tab::run(b, &mut v, &T510);
-    v[37] = if s16 { v[33] } else { v[36] };
-    tab::run(b, &mut v, &T511);
-    v[41] = b.konst(Width::new(32), s18);
-    v[42] = b.bin(BinOp::Add, v[41], v[40]);
-    v[43] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T512);
-    let s63: u128 = s3.wrapping_sub(s3) & 0xffffffff;
-    let s64: u128 = s63.wrapping_add(s63) & 0xffffffff;
-    let s65: u128 = 0x0u128.wrapping_sub(s64) & 0xffffffff;
-    v[66] = b.konst(Width::new(32), s65);
-    st.cycles_dyn(b, v[66], Some(v[62]));
-    tab::run(b, &mut v, &T513);
-    let s71: bool = true && st.site(b, 0, Some(v[70]));
-    v[72] = b.konst(Width::new(32), pc);
-    v[73] = b.konst(Width::new(32), s3);
-    v[74] = b.konst(Width::new(16), 0x4fbb);
-    v[75] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T514);
-    if s71 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[72], v[73], v[74], v[75], v[59], v[76], v[77], v[42], v[78],
-            ],
-        )?;
-    }
-    if s71 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1787);
-    st.cycles(4);
-    v[89] = st.read(b, v[42], 2, v[59], None);
-    tab::run(b, &mut v, &T1788);
-    v[94] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1789);
-    st.set(b, regs::Z, v[101], None);
-    v[102] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[102], None);
-    v[103] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[103], None);
-    tab::run(b, &mut v, &T1790);
-    st.cycles_dyn(b, v[115], None);
-    tab::run(b, &mut v, &T1791);
-    st.set(b, regs::N, v[118], Some(v[117]));
-    let s119: bool = true && st.site(b, 1, Some(v[117]));
-    v[120] = b.konst(Width::new(32), pc);
-    v[121] = b.konst(Width::new(32), s3);
-    v[122] = b.konst(Width::new(16), 0x4fbb);
-    v[123] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1792);
-    if s119 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[120], v[121], v[122], v[123], v[82], v[85], v[124], v[125], v[126],
-            ],
-        )?;
-    }
-    if s119 {
-        st.exc_done();
-    }
-    tab::run(b, &mut v, &T1793);
-    st.set(b, regs::N, v[131], Some(v[130]));
-    let s132: bool = true && st.site(b, 2, Some(v[130]));
-    v[133] = b.konst(Width::new(32), pc);
-    v[134] = b.konst(Width::new(32), s3);
-    v[135] = b.konst(Width::new(16), 0x4fbb);
-    v[136] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1794);
-    if s132 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[133], v[134], v[135], v[136], v[82], v[85], v[137], v[138], v[139],
-            ],
-        )?;
-    }
-    if s132 {
-        st.exc_done();
-    }
-    let s143: u128 = (s3 >> 0) & 0x1;
-    let s144: bool = s143 == 0x1u128;
-    if s144 {
-        st.cycles(-4);
-    }
-    let s145: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[146] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T259);
-    v[163] = b.konst(Width::new(32), pc);
-    v[164] = b.konst(Width::new(32), s145);
-    v[165] = b.konst(Width::new(16), 0x4fbb);
-    v[166] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T260);
-    v[169] = b.konst(Width::new(32), s3);
-    v[170] = b.konst(Width::new(1), 0x1);
-    if s144 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[163], v[164], v[165], v[166], v[162], v[167], v[168], v[169], v[170],
-            ],
-        )?;
-    }
-    if s144 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[181] = b.konst(Width::new(32), s3);
-    st.end(b, v[181], None);
-    Ok(())
+    shared_198(
+        word,
+        b,
+        st,
+        Encoding(0x0975),
+        0x4fbb,
+        7u32,
+        0x4fbb,
+        0x4fbb,
+        0x4fbb,
+    )
 }
 
 /// `F4FBC_FFFF`.
 ///
 /// Cut: BUS, CTRL, EXC, REG, STATE, TIME.
 pub(super) fn F4FBC_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 100];
-    const ENC: Encoding = Encoding(0x0976);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    let s2: u128 = st.iword(s1);
-    let s3: u128 = s1.wrapping_add(0x2u128) & 0xffffffff;
-    st.cycles(4);
-    let s4: u128 = (s2 >> 0) & 0xffff;
-    let s5: u128 = rt::sext(s4, 16, 32);
-    let s6: i128 = rt::sint(s5, 32);
-    v[7] = st.d(b, 7u32);
-    tab::run(b, &mut v, &T1795);
-    st.set(b, regs::Z, v[14], None);
-    v[15] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::V, v[15], None);
-    v[16] = b.konst(Width::new(1), 0x0);
-    st.set(b, regs::C, v[16], None);
-    v[17] = b.konst(Width::new(128), (s6) as u128);
-    tab::run(b, &mut v, &T1796);
-    st.cycles_dyn(b, v[29], None);
-    tab::run(b, &mut v, &T1797);
-    st.set(b, regs::N, v[32], Some(v[31]));
-    let s33: bool = true && st.site(b, 0, Some(v[31]));
-    v[34] = b.konst(Width::new(32), pc);
-    v[35] = b.konst(Width::new(32), s3);
-    v[36] = b.konst(Width::new(16), 0x4fbc);
-    v[37] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1798);
-    if s33 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[34], v[35], v[36], v[37], v[38], v[39], v[40], v[41], v[42],
-            ],
-        )?;
-    }
-    if s33 {
-        st.exc_done();
-    }
-    v[44] = b.not(v[31]);
-    v[45] = b.konst(Width::new(128), (s6) as u128);
-    tab::run(b, &mut v, &T1799);
-    st.set(b, regs::N, v[48], Some(v[47]));
-    let s49: bool = true && st.site(b, 1, Some(v[47]));
-    v[50] = b.konst(Width::new(32), pc);
-    v[51] = b.konst(Width::new(32), s3);
-    v[52] = b.konst(Width::new(16), 0x4fbc);
-    v[53] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1800);
-    if s49 {
-        st.exc(
-            b,
-            6,
-            &[
-                v[50], v[51], v[52], v[53], v[54], v[55], v[56], v[57], v[58],
-            ],
-        )?;
-    }
-    if s49 {
-        st.exc_done();
-    }
-    let s62: u128 = (s3 >> 0) & 0x1;
-    let s63: bool = s62 == 0x1u128;
-    if s63 {
-        st.cycles(-4);
-    }
-    let s64: u128 = s3.wrapping_sub(0x2u128) & 0xffffffff;
-    v[65] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T1801);
-    v[82] = b.konst(Width::new(32), pc);
-    v[83] = b.konst(Width::new(32), s64);
-    v[84] = b.konst(Width::new(16), 0x4fbc);
-    v[85] = b.konst(Width::new(32), s3);
-    tab::run(b, &mut v, &T1802);
-    v[88] = b.konst(Width::new(32), s3);
-    v[89] = b.konst(Width::new(1), 0x1);
-    if s63 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[82], v[83], v[84], v[85], v[81], v[86], v[87], v[88], v[89],
-            ],
-        )?;
-    }
-    if s63 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[99] = b.konst(Width::new(32), s3);
-    st.end(b, v[99], None);
-    Ok(())
+    shared_199(word, b, st, Encoding(0x0976), 7u32, 0x4fbc, 0x4fbc, 0x4fbc)
 }
 
 /// `F4FBD_FFFF`.
 ///
 /// Cut: CTRL, EXC, STATE, TIME.
 pub(super) fn F4FBD_FFFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = [relift_ir::Value(0); 49];
-    const ENC: Encoding = Encoding(0x0977);
-    let w = u128::from(word);
-    let pc = u128::from(b.pc());
-    let s1: u128 = pc.wrapping_add(0x2u128) & 0xffffffff;
-    v[2] = b.konst(Width::new(32), pc);
-    v[3] = b.konst(Width::new(32), s1);
-    v[4] = b.konst(Width::new(16), 0x4fbd);
-    v[5] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T522);
-    st.exc(
-        b,
-        4,
-        &[v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]],
-    )?;
-    st.exc_done();
-    let s11: u128 = (s1 >> 0) & 0x1;
-    let s12: bool = s11 == 0x1u128;
-    let s13: u128 = s1.wrapping_sub(0x2u128) & 0xffffffff;
-    v[14] = st.get(b, regs::S);
-    tab::run(b, &mut v, &T523);
-    v[31] = b.konst(Width::new(32), pc);
-    v[32] = b.konst(Width::new(32), s13);
-    v[33] = b.konst(Width::new(16), 0x4fbd);
-    v[34] = b.konst(Width::new(32), s1);
-    tab::run(b, &mut v, &T524);
-    v[37] = b.konst(Width::new(32), s1);
-    v[38] = b.konst(Width::new(1), 0x1);
-    if s12 {
-        st.exc(
-            b,
-            3,
-            &[
-                v[31], v[32], v[33], v[34], v[30], v[35], v[36], v[37], v[38],
-            ],
-        )?;
-    }
-    if s12 {
-        st.exc_done();
-    }
-    st.cycles(4);
-    st.cycles(3);
-    v[48] = b.konst(Width::new(32), s1);
-    st.end(b, v[48], None);
-    Ok(())
+    shared_95(word, b, st, Encoding(0x0977), 0x4fbd, 0x4fbd)
 }
 
 /// `F4FD0_FFF8`.

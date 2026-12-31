@@ -33,6 +33,7 @@
 //! (`x03`).
 
 mod cut;
+mod share;
 mod tables;
 
 use std::collections::HashMap;
@@ -310,6 +311,7 @@ fn write(done: &[Done], dir: &Path, tables: bool, overlays: &str) -> Result<(), 
         let mut pass = relift_sail::tables::Pass::new(&tables::SPEC, &shown);
         let mut body = file_doc(what, overlays);
         body.push_str(HEADER);
+        let mut templates = Vec::new();
         let mut seen: HashMap<String, String> = HashMap::new();
         for d in ds {
             let t = d
@@ -333,9 +335,8 @@ fn write(done: &[Done], dir: &Path, tables: bool, overlays: &str) -> Result<(), 
                     } else {
                         t.code.clone()
                     };
-                    body.push('\n');
-                    body.push_str(
-                        &code.replace(&format!("Encoding::{own}"), &format!("Encoding({id:#06x})")),
+                    templates.push(
+                        code.replace(&format!("Encoding::{own}"), &format!("Encoding({id:#06x})")),
                     );
                     own
                 }
@@ -354,7 +355,14 @@ fn write(done: &[Done], dir: &Path, tables: bool, overlays: &str) -> Result<(), 
                 );
             }
         }
-        let text = if tables { pass.finish(&body) } else { body };
+        body.push('\n');
+        let text = if tables {
+            body.push_str(&share::render(&templates));
+            pass.finish(&body)
+        } else {
+            body.push_str(&templates.join("\n"));
+            body
+        };
         relift_cache::write_if_changed(&path, text.as_bytes()).map_err(|e| e.to_string())?;
         let _ = writeln!(mods, "mod {file};");
     }
