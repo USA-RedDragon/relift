@@ -33,6 +33,20 @@ class Harness(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'did not report'):
             verify('e2e', ['missing'], '')
 
+    def test_link_inputs(self):
+        plan = runpy.run_path(Path(__file__).with_name('linux_harness.py'))['plan']
+        cases = {'e2e_gc': ['prebuilt::gamecube_links_a_pinned_flipper_archive_without_cargo', 'other'],
+                 'e2e_rtcode': ['arm64', 'x86'], 'e2e_sms_wasi': ['wasi'],
+                 'e2e_gba': ['desktop_run_and_build_stage_runtime_notices'],
+                 'e2e_pgo': ['default_zig_generates_and_uses_a_profile_with_the_managed_pair']}
+        jobs = plan(cases, dict.fromkeys(cases, 'rest'), 'sdk')
+        self.assertEqual(jobs['rest-6']['e2e_gc'], cases['e2e_gc'][:1])
+        self.assertEqual(jobs['rest-6']['e2e_rtcode'], cases['e2e_rtcode'])
+        self.assertEqual(jobs['rest-4']['e2e_sms_wasi'], ['wasi'])
+        self.assertIn('e2e_gba', jobs['rest-3'])
+        self.assertIn('e2e_pgo', jobs['rest-5'])
+        self.assertEqual(sum(len(t) for job in jobs.values() for t in job.values()), 7)
+
     def test_devkit_shard(self):
         plan = runpy.run_path(Path(__file__).with_name('linux_harness.py'))['plan']
         names = ['a_libctru_program_reads_relifts_own_shared_font',
@@ -40,7 +54,7 @@ class Harness(unittest.TestCase):
         vita = 'the_discovery_fixtures_import_as_vita_modules'
         cases = {'e2e_3ds_font': names, 'e2e_vita': [vita, 'other']}
         jobs = plan(cases, dict.fromkeys(cases, 'rest'), 'sdk')
-        self.assertEqual(jobs['rest-2'], {'e2e_3ds_font': names, 'e2e_vita': [vita]})
+        self.assertEqual(jobs['rest-2'], {'e2e_3ds_font': names, 'e2e_vita': ['other', vita]})
         self.assertEqual(sum(len(t) for job in jobs.values() for t in job.values()), 4)
 
     def test_partition(self):
@@ -54,7 +68,7 @@ class Harness(unittest.TestCase):
         self.assertEqual(jobs['gb-1']['e2e_gb'], ['a', 'c'])
         self.assertEqual(jobs['gb-2']['e2e_gb'], ['b'])
         self.assertEqual(jobs['vita']['e2e_vita'], ['a_sample_b'])
-        self.assertEqual(jobs['rest-1']['e2e_vita'], ['hardware'])
+        self.assertEqual(jobs['rest-2']['e2e_vita'], ['hardware'])
         self.assertEqual(jobs['emit']['emit_x86_locked'], ['emit'])
         self.assertEqual(jobs['tools']['e2e_nds_timing'], ['normal'])
         self.assertEqual(collections.Counter((target, name) for job in jobs.values() for target, names in job.items() for name in names),

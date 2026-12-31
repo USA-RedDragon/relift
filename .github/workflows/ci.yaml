@@ -723,7 +723,9 @@ jobs:
 
   tests-relift-e2e:
     name: end-to-end tests of relift (${{ matrix.part }})
-    needs: [appimage-runtime-local, linux-harness-build]
+    needs: [appimage-runtime-local, linux-harness-build, tests-relift-linux-rtcode]
+    env:
+      RELIFT_CI: '1'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -765,20 +767,17 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || startsWith(matrix.part, 'rest-') || matrix.part == 'slow' || matrix.part == 'wasm'
         run: |
-          packages=(clang lld llvm python3)
+          packages=(clang lld llvm python3 ninja-build)
           if [[ '${{ matrix.part }}' == rest-* ]]; then packages+=(libclang-rt-dev); fi
           scripts/ci/apt-install.sh "${packages[@]}"
 
       - name: Extract devkitARM, libctru and 3dsxtool for the 3DS and Vita fixtures
         if: matrix.part == 'rest-2'
         run: |
-          scripts/ci/apt-install.sh clang lld llvm
           bash scripts/ci/devkitarm-tests.sh "$RUNNER_TEMP/devkitpro"
           echo "DEVKITPRO=$RUNNER_TEMP/devkitpro" >> "$GITHUB_ENV"
           echo "DEVKITARM=$RUNNER_TEMP/devkitpro/devkitARM" >> "$GITHUB_ENV"
-          echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
       - name: Build the pinned PICA shader assembler
         if: startsWith(matrix.part, 'rest-')
@@ -801,14 +800,42 @@ jobs:
         run: scripts/ci/apt-install.sh gdb
 
       - name: Build pinned NASM for the dav1d assembly in e2e_diff
-        if: matrix.part == 'tools'
+        if: matrix.part == 'tools' || matrix.part == 'rest-3'
         run: |
           bash scripts/toolchain/nasm/build.sh linux-x64 "$RUNNER_TEMP/nasm" "$RUNNER_TEMP/nasm-bin"
           echo "RELIFT_NASM=$RUNNER_TEMP/nasm-bin/nasm-linux-x64" >> "$GITHUB_ENV"
 
-      - name: Fail every test that cannot run instead of skipping it
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'wasm' || startsWith(matrix.part, 'rest-')
-        run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
+      - if: matrix.part == 'rest-3'
+        run: scripts/ci/apt-install.sh libsdl3-dev pkg-config
+      - if: matrix.part == 'wasm'
+        run: |
+          test -s "$ANDROID_NDK_HOME/source.properties"
+          test -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          echo "RELIFT_TEST_ANDROID_NDK=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: matrix.part == 'n64' || startsWith(matrix.part, 'rest-')
+        with:
+          node-version: '26.15.1'
+      - if: matrix.part == 'rest-4'
+        working-directory: ${{ runner.temp }}
+        run: |
+          name=wasmtime-v49.0.2-x86_64-linux
+          curl --retry 3 -fsSLo runtime.tar.xz "https://github.com/bytecodealliance/wasmtime/releases/download/v49.0.2/$name.tar.xz"
+          echo 'a4d6e9e3a5a60f527cf7793d674c48930c80c2e8977995b8a275cad3254b9322  runtime.tar.xz' | sha256sum -c -
+          tar xf runtime.tar.xz
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+      - if: matrix.part == 'rest-5'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/profiler
+          key: llvm-profile-${{ runner.arch }}-${{ hashFiles('scripts/ci/native-tool-pins.json', 'scripts/ci/release_manifest.py', 'scripts/ci/harness-profiler.sh') }}
+      - if: matrix.part == 'rest-5'
+        run: |
+          pair="$RUNNER_TEMP/profiler"
+          if [[ ! -x "$pair/llvm-profdata" || ! -s "$pair/libclang_rt.profile.a" ]]; then
+            bash scripts/ci/harness-profiler.sh "$pair"
+          fi
+          echo "RELIFT_TEST_ZIG_PGO_DIR=$pair" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
         if: steps.apt-restore-4.outputs.cache-hit != 'true'
@@ -818,7 +845,7 @@ jobs:
           key: apt-lavapipe-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Install the pinned zig
-        if: matrix.part == 'wasm' || startsWith(matrix.part, 'rest-')
+        if: matrix.part == 'wasm' || matrix.part == 'n64' || startsWith(matrix.part, 'rest-')
         uses: ./.github/actions/install-zig
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -826,8 +853,17 @@ jobs:
           name: appimage-runtime-local
           path: ${{ runner.temp }}/appimage-runtime
 
+      - if: matrix.part == 'rest-6'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: rustlib-*-linux-x64
+          path: ${{ runner.temp }}/archives
       - name: end-to-end tests of relift
-        run: scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
+        run: |
+          if [[ '${{ matrix.part }}' == rest-6 ]]; then
+            source scripts/ci/harness-archives.sh "$RUNNER_TEMP/archives"
+          fi
+          scripts/ci/tests-relift-e2e.sh ${{ matrix.part }}
         env:
           RELIFT_HARNESS_DIR: ${{ runner.temp }}/linux-harness
           RELIFT_APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime

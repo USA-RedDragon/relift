@@ -23,8 +23,16 @@ def plan(cases, groups, sdk):
                 job = 'emit'
             elif target == 'e2e_vita' and '_sample_' in name:
                 job = 'vita'
-            elif target == 'e2e_3ds_font' or (target == 'e2e_vita' and name == 'the_discovery_fixtures_import_as_vita_modules'):
+            elif target in ('e2e_3ds_font', 'e2e_vita'):
                 job = 'rest-2'
+            elif target == 'e2e_rtcode' or (target == 'e2e_gc' and name == 'prebuilt::gamecube_links_a_pinned_flipper_archive_without_cargo'):
+                job = 'rest-6'
+            elif target == 'e2e_sms_wasi':
+                job = 'rest-4'
+            elif target == 'e2e_gba' and name in ('desktop_run_and_build_stage_runtime_notices', 'the_runtime_builds_with_dav1d'):
+                job = 'rest-3'
+            elif target == 'e2e_pgo' and name == 'default_zig_generates_and_uses_a_profile_with_the_managed_pair':
+                job = 'rest-5'
             elif target == 'e2e_gb':
                 job = f'gb-{index % 2 + 1}'
             else:
