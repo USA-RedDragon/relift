@@ -481,6 +481,7 @@ static void *ps_write_alias(void *arg)
     return NULL;
 }
 
+#include "fast_run_test.h"
 #include "ps_read_versions_test.h"
 #include "ps_draw_owner_test.h"
 #include "compute_image_check_test.h"

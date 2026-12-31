@@ -11,6 +11,8 @@ use relift_gpu_spvi::{Denorm, Env, Memory, group::run_workgroup};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+#[path = "fast_aot_body/dispatch.rs"]
+mod dispatch;
 #[path = "fast_aot_body/fourth.rs"]
 mod fourth;
 #[path = "fast_aot_body/global.rs"]
