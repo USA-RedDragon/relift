@@ -35,7 +35,7 @@ const F64_INLINE: [u64; 9] = [
 type Bin = fn(&mut Tx, u16, u32, u32) -> u32;
 
 /// The integer an inline constant code stands for.
-fn inline_int(c: u32) -> Option<i64> {
+pub(super) fn inline_int(c: u32) -> Option<i64> {
     match c {
         128..=192 => Some(i64::from(c) - 128),
         193..=208 => Some(192 - i64::from(c)),

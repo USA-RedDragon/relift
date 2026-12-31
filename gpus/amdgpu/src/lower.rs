@@ -59,6 +59,7 @@ pub use ngg::{
     NggLdsAccess, NggLdsBroadcast, RawWindow, analyze_ngg_paths, analyze_ngg_triangle,
     lower_ngg_inline, ngg_lds_broadcast, ngg_lds_payload,
 };
+pub use ngg::{NggMaskInput, NggMaskProof, ngg_wave64_masks};
 mod cubic;
 mod exp;
 mod log;
