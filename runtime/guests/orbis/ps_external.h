@@ -17,6 +17,14 @@ rl_ps_external rl_ps_external_snapshot_locked(void);
 /** @brief Always returns a refusal. Compare under a fresh versions lock.
  * Events are global, including the walk's own transfers. */
 const char *rl_ps_external_refusal_locked(rl_ps_external before);
+
+/** @brief Arm once before isolated submission, with no locks held. The first
+ * successful arm is permanent, including across restarts and teardown. This
+ * adds two vetoes to fixture checks, never authority for a live submit. */
+const char *rl_ps_seal_reads(void);
+
+/** @brief Compare managed read and pin history only. NULL is not a lease. */
+const char *rl_ps_seal_changed(rl_ps_external before, rl_ps_external now);
 #endif
 
 #endif

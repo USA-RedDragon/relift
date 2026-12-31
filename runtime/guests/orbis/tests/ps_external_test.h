@@ -174,3 +174,202 @@ TEST(orbis_ps_external_loss)
     CHECK(!rl_ps_versions_lock());
     CHECK(same_reason(rl_ps_external_refusal_locked(before), "PS external lost"));
 }
+
+static bool seal_expected(const char *got, const char *expected)
+{
+    if (same_reason(got, expected))
+        return true;
+    fprintf(stderr, "seal expected %s, got %s\n", expected, got ? got : "grant");
+    return false;
+}
+
+static rl_orbis_direct_result seal_pin(uint64_t *token)
+{
+    rl_orbis_direct_run run;
+    size_t count;
+    return rl_orbis_direct_pin(owner_ranges[2].addr, 4, &run, 1, &count, token);
+}
+
+TEST(orbis_ps_seal_early)
+{
+    CHECK(owner_setup());
+    CHECK(submit_value(0));
+    CHECK(!rl_ps_seal_reads());
+    CHECK(submit_value(0));
+    CHECK(seal_expected(rl_ps_seal_reads(), "PS seal armed"));
+    rl_ps_submit s = {0};
+    CHECK(seal_expected(submit_begin(&s), "PS seal read"));
+    rl_ps_submit next = {0};
+    CHECK(seal_expected(submit_begin(&next), "PS seal read"));
+}
+
+TEST(orbis_ps_seal_short)
+{
+    CHECK(owner_setup());
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    uint64_t token;
+    CHECK_EQ(seal_pin(&token), RL_DIRECT_OK);
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK(seal_expected(rl_ps_submit_recheck(&s, RL_PS_REPEAT), "PS seal pin"));
+    CHECK_EQ(s.action, RL_PS_STOP);
+    CHECK(submit_value(0));
+}
+
+TEST(orbis_ps_seal_between)
+{
+    CHECK(owner_setup());
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    CHECK(!rl_ps_submit_recheck(&s, RL_PS_REPEAT));
+    CHECK(submit_value(0));
+    CHECK(seal_expected(rl_ps_submit_recheck(&s, RL_PS_COMPLETE), "PS seal read"));
+    CHECK_EQ(s.action, RL_PS_STOP);
+    rl_ps_submit next = {0};
+    CHECK(seal_expected(submit_begin(&next), "PS seal read"));
+}
+
+TEST(orbis_ps_seal_nested)
+{
+    CHECK(owner_setup());
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    rl_ps_external before = external_before();
+    uint64_t token, nested;
+    CHECK_EQ(seal_pin(&token), RL_DIRECT_OK);
+    CHECK_EQ(seal_pin(&nested), RL_DIRECT_BUSY);
+    CHECK(!nested);
+    CHECK(submit_value(0));
+    CHECK(submit_value(0));
+    CHECK(rl_orbis_direct_unpin(token));
+    rl_ps_external after = external_before();
+    CHECK_EQ(after.reads, before.reads + 2);
+    CHECK_EQ(after.pins, before.pins + 1);
+    CHECK(seal_expected(rl_ps_submit_recheck(&s, RL_PS_COMPLETE), "PS seal pin"));
+}
+
+static void *seal_worker(void *arg)
+{
+    uint64_t *token = arg;
+    if (seal_pin(token) != RL_DIRECT_OK)
+        return arg;
+    return NULL;
+}
+
+static void *seal_short_worker(void *arg)
+{
+    uint64_t token;
+    return seal_pin(&token) == RL_DIRECT_OK && rl_orbis_direct_unpin(token) ? NULL : arg;
+}
+
+TEST(orbis_ps_seal_remote)
+{
+    CHECK(owner_setup());
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    CHECK(!rl_ps_submit_recheck(&s, RL_PS_REPEAT));
+    pthread_t worker;
+    void *failed;
+    CHECK_EQ(pthread_create(&worker, NULL, seal_short_worker, &s), 0);
+    CHECK_EQ(pthread_join(worker, &failed), 0);
+    CHECK(!failed);
+    CHECK(seal_expected(rl_ps_submit_recheck(&s, RL_PS_COMPLETE), "PS seal pin"));
+    CHECK_EQ(s.action, RL_PS_STOP);
+}
+
+TEST(orbis_ps_seal_abandoned)
+{
+    CHECK(owner_setup());
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    pthread_t worker;
+    uint64_t token = 0;
+    void *failed;
+    CHECK_EQ(pthread_create(&worker, NULL, seal_worker, &token), 0);
+    CHECK_EQ(pthread_join(worker, &failed), 0);
+    CHECK(!failed && token);
+    CHECK(seal_expected(rl_ps_submit_recheck(&s, RL_PS_COMPLETE), "PS retry writers"));
+    rl_ps_submit next = {0};
+    CHECK(seal_expected(submit_begin(&next), "PS retry writers"));
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK(seal_expected(submit_begin(&next), "PS seal pin"));
+}
+
+TEST(orbis_ps_seal_publish)
+{
+    uint32_t seed = 17;
+    CHECK(owner_setup());
+    CHECK(rl_orbis_agc_write(owner_ranges[2].addr, &seed, sizeof seed));
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    rl_ps_spans *out = submit_output(53, owner_ranges[2].addr);
+    CHECK(out);
+    CHECK(!rl_ps_submit_recheck(&s, RL_PS_COMPLETE));
+    pthread_t worker;
+    void *failed;
+    CHECK_EQ(pthread_create(&worker, NULL, external_borrow, &seed), 0);
+    for (unsigned i = 0; i < 64; ++i)
+        CHECK(external_before().map);
+    CHECK_EQ(pthread_join(worker, &failed), 0);
+    CHECK(!failed);
+    CHECK(seal_expected(rl_ps_submit_publish(&s, rl_ps_spans_publish_locked, out), "PS seal read"));
+    CHECK_EQ(s.action, RL_PS_STOP);
+    CHECK(submit_value(seed));
+    rl_ps_spans_free(out);
+}
+
+TEST(orbis_ps_seal_restart)
+{
+    CHECK(owner_setup());
+    CHECK(!rl_ps_seal_reads());
+    rl_ps_submit s = {0};
+    CHECK(!submit_begin(&s));
+    uint32_t change = 7;
+    CHECK(rl_orbis_agc_write(owner_ranges[1].addr, &change, sizeof change));
+    CHECK(!rl_ps_submit_recheck(&s, RL_PS_COMPLETE));
+    CHECK_EQ(s.action, RL_PS_RESTART);
+    uint64_t token;
+    CHECK_EQ(seal_pin(&token), RL_DIRECT_OK);
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK(seal_expected(submit_begin(&s), "PS seal pin"));
+    CHECK_EQ(s.action, RL_PS_STOP);
+}
+
+TEST(orbis_ps_seal_limits)
+{
+    rl_ps_external sample = { .reads = UINT64_MAX };
+    CHECK(seal_expected(rl_ps_seal_changed(sample, sample), "PS seal exhausted"));
+    sample = (rl_ps_external){ .pins = UINT64_MAX };
+    CHECK(seal_expected(rl_ps_seal_changed(sample, sample), "PS seal exhausted"));
+}
+
+TEST(orbis_ps_seal_quiet)
+{
+    CHECK(owner_setup());
+    rl_ps_submit old = {0}, s = {0};
+    CHECK(!submit_begin(&old));
+    CHECK(seal_expected(rl_ps_seal_reads(), "PS seal busy"));
+    CHECK(same_reason(rl_ps_submit_recheck(&old, RL_PS_STOP), "PS submit aborted"));
+    uint64_t token;
+    CHECK_EQ(seal_pin(&token), RL_DIRECT_OK);
+    CHECK(seal_expected(rl_ps_seal_reads(), "PS retry writers"));
+    CHECK(rl_orbis_direct_unpin(token));
+    CHECK(!rl_ps_seal_reads());
+    CHECK(external_stop(external_before(), "PS external unsealed"));
+    CHECK(seal_expected(rl_ps_submit_begin(&s, RL_PS_UNPROVEN, owner_ranges, 3, &submit_pending, &submit_cancel),
+                        "PS submit isolation"));
+    CHECK(!submit_begin(&s));
+    rl_ps_spans *out = submit_output(53, owner_ranges[2].addr);
+    CHECK(out);
+    CHECK(!rl_ps_submit_recheck(&s, RL_PS_COMPLETE));
+    CHECK(!rl_ps_submit_publish(&s, rl_ps_spans_publish_locked, out));
+    CHECK_EQ(s.action, RL_PS_COMMITTED);
+    CHECK(submit_value(53));
+    rl_ps_spans_free(out);
+}

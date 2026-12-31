@@ -8,6 +8,13 @@
 
 static rl_ps_submit *ps_active;
 
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+#include "ps_external.h"
+
+static bool ps_reads_armed;
+static rl_ps_external ps_origin;
+#endif
+
 static const char *ps_queue_veto(void)
 {
     if (rl_orbis_queue_cancelled())
@@ -46,6 +53,10 @@ static const char *ps_submit_lock(const rl_ps_submit *s, bool *changed)
         why = "PS submit cancelled";
     else if (atomic_load(s->pending))
         why = "PS submit outstanding";
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    else if (ps_reads_armed)
+        why = rl_ps_seal_changed(ps_origin, rl_ps_external_snapshot_locked());
+#endif
     if (why)
         ps_submit_unlock();
     return why;
@@ -166,3 +177,41 @@ const char *rl_ps_submit_publish(rl_ps_submit *s, rl_ps_publish_locked sink, voi
     pthread_mutex_unlock(&g_submit);
     return why;
 }
+
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+const char *rl_ps_seal_changed(rl_ps_external before, rl_ps_external now)
+{
+    if (now.reads == UINT64_MAX || now.pins == UINT64_MAX)
+        return "PS seal exhausted";
+    if (before.pins != now.pins)
+        return "PS seal pin";
+    if (before.reads != now.reads)
+        return "PS seal read";
+    return NULL;
+}
+
+const char *rl_ps_seal_reads(void)
+{
+    const char *why = ps_queue_veto();
+    if (why)
+        return why;
+    pthread_mutex_lock(&g_submit);
+    why = ps_queue_veto();
+    if (!why) {
+        if (ps_reads_armed)
+            why = "PS seal armed";
+        else if (ps_active)
+            why = "PS seal busy";
+        else if (!rl_ps_versions_lock())
+            why = "PS retry writers";
+        else {
+            ps_origin = rl_ps_external_snapshot_locked();
+            why = rl_ps_seal_changed(ps_origin, ps_origin);
+            ps_reads_armed = !why;
+            rl_ps_versions_unlock();
+        }
+    }
+    pthread_mutex_unlock(&g_submit);
+    return why;
+}
+#endif
