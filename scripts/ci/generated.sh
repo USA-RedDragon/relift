@@ -12,7 +12,7 @@ cd "$src"
 export CARGO_TARGET_DIR="$CI_WORK/generated-target"
 
 cpus/arm64/gen/fetch-sail.sh "$CI_WORK/sail" >/dev/null
-cpus/arm64/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail/model"
+CARGO_PROFILE_DEV_OPT_LEVEL=1 cpus/arm64/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail/model"
 cpus/sm83/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/z80/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/dalvik/gen/regen.sh "$CI_WORK/sail/lib"
