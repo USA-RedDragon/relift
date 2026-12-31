@@ -170,6 +170,43 @@ fn access(i: &Inst, width: MaskWidth) -> Check<Option<Access>> {
     }))
 }
 
+/// Collect scalar inputs for one private slot without allocating a scratch SGPR.
+/// Unlike projection, checked addresses cannot rely on selector wraparound.
+pub(super) fn private_writes(
+    graph: &super::Graph,
+    read: usize,
+    wide: bool,
+) -> Check<Vec<Option<u32>>> {
+    let width = MaskWidth::from_wide(wide);
+    let slot = access(&graph.nodes[read].inst, width)?.ok_or("lane read encoding")?;
+    let mut registers = Registers {
+        scalar: 0,
+        vector: [false; 256],
+    };
+    registers.vector[..4].fill(true);
+    let mut writes = vec![None; graph.nodes.len()];
+    for (n, node) in graph.nodes.iter().enumerate() {
+        let i = &node.inst;
+        let Some(a) = access(i, width)? else {
+            registers.reserve(i, width)?;
+            continue;
+        };
+        if a.vector != slot.vector {
+            continue;
+        }
+        if (i.raw[1] >> 9) & 511 != 128 + a.lane {
+            return Err("lane range");
+        }
+        if a.write && a.lane == slot.lane {
+            writes[n] = Some(a.scalar);
+        }
+    }
+    if registers.vector[slot.vector as usize] {
+        return Err("lane vector alias");
+    }
+    Ok(writes)
+}
+
 /// Project private lane slots into fresh scalar registers, retaining word offsets.
 /// Run snapshot, coverage and operand proofs on the result, not the original.
 pub fn project_pixel_lanes(program: &[Inst], users: u32, wide: bool) -> Check<Option<Vec<Inst>>> {

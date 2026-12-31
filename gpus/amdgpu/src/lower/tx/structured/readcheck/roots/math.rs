@@ -2,6 +2,10 @@ use super::{CheckedRead, CheckedSite, Graph, Options, Origins, Res, build, scala
 use crate::lower::QuadTexture;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod parked;
+#[cfg(test)]
+mod parked_tests;
+
 const SCC: u32 = 128;
 const MAX_ROWS: usize = 512;
 const MAX_DEPTH: usize = 32;
@@ -168,6 +172,9 @@ impl Trace<'_> {
                 .intern([ANSWER, site | ((reg - dst) << 16)], site + 1, 0)?;
             return Ok(Definition::copy(Input::Known(word)));
         }
+        if name == "V_READLANE_B32" {
+            return self.parked_read(p, reg);
+        }
         if name.starts_with("V_")
             || name.contains("EXEC")
             || name.contains("WQM")
@@ -245,6 +252,9 @@ impl Trace<'_> {
     }
 
     fn definitions(&mut self, (n, reg): Key) -> Res<Vec<Definition>> {
+        if reg == parked::SLOT {
+            return self.parked_writes(n);
+        }
         if reg != SCC && reg >= 108 {
             return Err(stop("checked math special source"));
         }
@@ -284,7 +294,7 @@ impl Trace<'_> {
         Ok(defs)
     }
 
-    fn combine(&mut self, defs: Vec<Definition>) -> Res<Word> {
+    fn combine(&mut self, reg: u32, defs: Vec<Definition>) -> Res<Word> {
         let mut unique = None;
         for def in defs {
             let mut args = [Word::default(); 3];
@@ -305,7 +315,11 @@ impl Trace<'_> {
                 a
             };
             if unique.replace(word).is_some_and(|old| old.id != word.id) {
-                return Err(stop("checked math join"));
+                return Err(stop(if reg == parked::SLOT {
+                    "checked math lane join"
+                } else {
+                    "checked math join"
+                }));
             }
         }
         unique.ok_or_else(|| stop("checked math unreachable"))
@@ -318,7 +332,7 @@ impl Trace<'_> {
                 continue;
             }
             if let Some(defs) = ready {
-                let word = self.combine(defs)?;
+                let word = self.combine(key.1, defs)?;
                 self.memo.insert(key, word);
                 continue;
             }

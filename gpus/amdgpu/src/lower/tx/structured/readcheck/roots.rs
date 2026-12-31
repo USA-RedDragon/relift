@@ -57,6 +57,7 @@ pub(in super::super) fn decode(i: &Inst) -> Res<(u32, CheckedSite)> {
 }
 
 struct Origins<'a> {
+    wide: bool,
     users: u32,
     incoming: Vec<Vec<usize>>,
     writes: Vec<u128>,
@@ -151,6 +152,7 @@ pub(in super::super) fn prove(
         });
     }
     let origins = Origins {
+        wide: options.wave64,
         users: options.user_sgprs,
         incoming,
         writes,
