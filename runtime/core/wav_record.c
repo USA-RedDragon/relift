@@ -378,7 +378,8 @@ static rl_wav_result record_snapshot(rl_wav_record *record, bool allow_copy, boo
         do { rc = ioctl(fileno(f), FICLONE, fileno(record->stage.file)); } while (rc != 0 && errno == EINTR);
         if (rc == 0)
             return record_publish(record, &snapshot, tagged);
-        if (errno != EOPNOTSUPP && errno != ENOTTY && errno != EINVAL && errno != EXDEV && errno != ENOSYS)
+        if (errno != EOPNOTSUPP && errno != ENOTTY && errno != EINVAL && errno != EXDEV && errno != ENOSYS &&
+            errno != EACCES && errno != EPERM)
             goto failed;
         record->clone_unavailable = true;
         if (!allow_copy) {

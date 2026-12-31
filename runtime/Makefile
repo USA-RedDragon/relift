@@ -2953,9 +2953,13 @@ $(BUILD)/wav_tap_test: tests/wav_tap.c $(CORE_LIB) $(CORE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) $(CFLAGS) $< $(CORE_LIB) \
 		-Wl,--wrap=fwrite,--wrap=fclose,--wrap=rl_wav_max_frames,--wrap=rl_wav_write_pcm,--wrap=rl_log,--wrap=rename,--wrap=sem_wait,--wrap=fsync -o $@ $(LDLIBS)
-wav-tap-test: $(BUILD)/wav_tap_test
+$(BUILD)/wav_clone_test: core/tests/wav/clone.c $(CORE_LIB) $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out -MMD -MP,$(CFLAGS_BASE)) $(CORE_INC) $(CFLAGS) $< $(CORE_LIB) -Wl,--wrap=ioctl -o $@ $(LDLIBS)
+wav-tap-test: $(BUILD)/wav_tap_test $(BUILD)/wav_clone_test
 	@set -eu; ulimit -c 0; work=$$(mktemp -d "$(abspath $(BUILD))/wav-tap.XXXXXX"); \
 		trap 'rm -rf -- "$$work"' EXIT; cd "$$work"; \
+		"$(abspath $(BUILD))/wav_clone_test"; \
 		for t in header_failure short_45 short_47 short_48 short_51 short_63 sigxfsz riff_limit playback_limit \
 			checkpoint_crash checkpoint_cost checkpoint_recovery warning_io slow_recorder one_shot_crash \
 			one_shot_before_replace one_shot_after_replace replaced_recording worker_recovery_budget \
