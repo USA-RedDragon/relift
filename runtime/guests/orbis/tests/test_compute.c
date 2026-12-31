@@ -334,6 +334,13 @@ TEST(orbis_compute_binds_live_descriptor_recipe_before_readback)
 #include <time.h>
 
 static _Thread_local const rlvk_dev *compute_device;
+
+void orbis_ci_test_device(const rlvk_dev *v);
+void orbis_ci_test_device(const rlvk_dev *v)
+{
+    compute_device = v;
+}
+
 static unsigned compute_creates, compute_destroys, compute_submits;
 static const uint64_t grid_base = UINT64_C(0x400000000), grid_pc = UINT64_C(0x500000000);
 static pthread_mutex_t compile_mutex = PTHREAD_MUTEX_INITIALIZER;
