@@ -485,6 +485,9 @@ static void *ps_write_alias(void *arg)
 #include "ps_draw_owner_test.h"
 #include "ps_draw_submit_test.h"
 #include "ps_holders_test.h"
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+#include "ps_external_test.h"
+#endif
 #include "ps_refill_test.h"
 #include "ps_answer_test.h"
 #include "ps_colors_test.h"

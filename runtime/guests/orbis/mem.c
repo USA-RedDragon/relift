@@ -19,6 +19,7 @@
 #include "pixel_vm.h"
 #include "ps_refill_colors.h"
 #include "ps_draw_owner.h"
+#include "ps_external.h"
 #include "videoout_ranges.h"
 #include "fragment_projection.h"
 #include "vkdev.h"
@@ -189,6 +190,16 @@ static bool g_versions, g_cpu_rollback_failed;
 static uint64_t g_versions_map;
 static uint64_t g_pixel_topology;
 
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+static uint64_t external_reads, external_writes, external_registrations, external_modes;
+
+static void external_event(uint64_t *serial)
+{
+    if (*serial != UINT64_MAX)
+        ++*serial;
+}
+#endif
+
 static void fragment_drop_locked(void)
 {
     g_fragment_generation = 0;
@@ -209,6 +220,9 @@ static void topology_locked(rl_shadow_kind kind)
 
 static void fragment_write_locked(uint64_t addr, size_t bytes)
 {
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    external_event(&external_writes);
+#endif
     if (g_versions)
         rl_versions_write_locked(addr, bytes);
     if (!g_fragment_generation || !bytes)
@@ -257,6 +271,9 @@ bool rl_orbis_video_register(uint64_t generation, unsigned first, unsigned count
              addr < g_vm.size && ranges[i].bytes <= g_vm.size - addr;
     }
     if (ok) {
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+        external_event(&external_registrations);
+#endif
         video.generation = generation;
         for (unsigned i = 0; i < count; ++i) {
             fragment_write_locked(ranges[i].addr, ranges[i].bytes);
@@ -2672,6 +2689,9 @@ void rl_orbis_versions_enable(bool enable)
 {
     pthread_mutex_lock(&g_lock);
     rl_versions_reset_locked();
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    external_event(&external_modes);
+#endif
     g_versions = enable;
     pthread_mutex_unlock(&g_lock);
 }
@@ -2718,6 +2738,52 @@ static bool versions_available_locked(void)
 }
 
 static _Thread_local bool ps_versions_held;
+
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+rl_ps_external rl_ps_external_snapshot_locked(void)
+{
+    if (!ps_versions_held)
+        return (rl_ps_external){0};
+    return (rl_ps_external){
+        .topology = g_pixel_topology, .map = __atomic_load_n(&g_vm.map_gen, __ATOMIC_ACQUIRE),
+        .pins = g_pin_serial, .reads = external_reads, .writes = external_writes,
+        .registrations = external_registrations, .modes = external_modes,
+        .video = video.generation || scanout.generation
+    };
+}
+
+static bool external_exhausted(rl_ps_external e)
+{
+    return e.topology == UINT64_MAX || !e.map || e.map == UINT64_MAX || e.pins == UINT64_MAX ||
+           e.reads == UINT64_MAX || e.writes == UINT64_MAX || e.registrations == UINT64_MAX || e.modes == UINT64_MAX;
+}
+
+const char *rl_ps_external_refusal_locked(rl_ps_external before)
+{
+    if (rl_vkdev_lost())
+        return "PS external lost";
+    if (!ps_versions_held)
+        return "PS external unlocked";
+    rl_ps_external now = rl_ps_external_snapshot_locked();
+    if (external_exhausted(before) || external_exhausted(now))
+        return "PS external exhausted";
+    if (before.modes != now.modes)
+        return "PS external mode";
+    if (before.topology != now.topology)
+        return "PS external topology";
+    if (before.map != now.map)
+        return "PS external map";
+    if (before.pins != now.pins)
+        return "PS external pin";
+    if (before.video || now.video || before.registrations != now.registrations)
+        return "PS external video";
+    if (before.writes != now.writes)
+        return "PS external write";
+    if (before.reads != now.reads)
+        return "PS external read";
+    return "PS external unsealed";
+}
+#endif
 
 bool rl_ps_versions_lock(void)
 {
@@ -3576,6 +3642,10 @@ static bool equal_mapped_tile(const uint8_t *mapped, const uint8_t *saved, uint8
 static bool gpu_transfer_locked(uint64_t addr, size_t n, uint32_t perm, uint8_t *dst, const uint8_t *src,
                                 const uint8_t *saved, bool *equal)
 {
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    if (dst)
+        external_event(&external_reads);
+#endif
     if (!perm || (perm & ~RL_VM_RW))
         return false;
     uint32_t need = 0;
