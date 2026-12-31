@@ -215,6 +215,28 @@ fn genesis_pads_follow_the_controller_bit_order() {
 }
 
 #[test]
+fn supervision_face_buttons_follow_the_pad_without_replacing_saved_bindings() {
+    let ports = native_ports("supervision").unwrap();
+    let mut bindings = Bindings::defaults(&ports);
+    for (id, button, key, saved) in [
+        ("a", "gamepad:east", "key:x", "gamepad:south"),
+        ("b", "gamepad:south", "key:z", "gamepad:west"),
+    ] {
+        let defaults = bindings.get("pad", id).unwrap();
+        assert_eq!(defaults[0].to_string(), button);
+        assert_eq!(defaults[1].to_string(), key);
+        assert!(
+            bindings
+                .apply_setting(&ports, &format!("bind.pad.{id}"), saved)
+                .unwrap()
+        );
+        let inputs = bindings.get("pad", id).unwrap();
+        assert_eq!(inputs.len(), 1);
+        assert_eq!(inputs[0].to_string(), saved);
+    }
+}
+
+#[test]
 fn cartridge_joypads_match_the_runtime_bindings() {
     for (guest, kind, source) in [
         (

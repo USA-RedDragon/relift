@@ -757,8 +757,8 @@ const SUPERVISION_PAD: &[Row] = &[
     PAD_LEFT,
     PAD_DOWN,
     PAD_UP,
-    ("b", B, "B", "gamepad:west,key:z"),
-    ("a", B, "A", "gamepad:south,key:x"),
+    ("b", B, "B", "gamepad:south,key:z"),
+    ("a", B, "A", "gamepad:east,key:x"),
     PAD_SELECT,
     ("start", B, "Start", "gamepad:start,key:enter"),
 ];

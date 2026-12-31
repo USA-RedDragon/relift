@@ -10,8 +10,8 @@ static const rl_control_decl g_pad[] = {
     {"left", RL_CONTROL_BUTTON, "gamepad:dpad_left,gamepad:left_x-,key:left", "D-pad left"},
     {"down", RL_CONTROL_BUTTON, "gamepad:dpad_down,gamepad:left_y-,key:down", "D-pad down"},
     {"up", RL_CONTROL_BUTTON, "gamepad:dpad_up,gamepad:left_y+,key:up", "D-pad up"},
-    {"b", RL_CONTROL_BUTTON, "gamepad:west,key:z", "B"},
-    {"a", RL_CONTROL_BUTTON, "gamepad:south,key:x", "A"},
+    {"b", RL_CONTROL_BUTTON, "gamepad:south,key:z", "B"},
+    {"a", RL_CONTROL_BUTTON, "gamepad:east,key:x", "A"},
     {"select", RL_CONTROL_BUTTON, "gamepad:back,key:right_shift", "Select"},
     {"start", RL_CONTROL_BUTTON, "gamepad:start,key:enter", "Start"},
 };
