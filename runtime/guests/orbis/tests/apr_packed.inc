@@ -196,7 +196,7 @@ static int packed_child(void *arg)
         !rl_ld32(mem, ticket) || rl_ld8(mem, APR_DST + 40) != 0xa5 || packed_calls != n)
         return 106;
     for (uint32_t i = 0; i < n; ++i) {
-        if (packed_offsets[i] != (off_t)i || memcmp(mem + APR_DST + i * 8, "abcdefgh" + i, 3) ||
+        if (packed_offsets[i] != (off_t)i || memcmp(mem + APR_DST + i * 8, &"abcdefgh"[i], 3) ||
             rl_ld8(mem, APR_DST + i * 8 + 3) != 0xa5)
             return 107;
         memset(mem + APR_DST + i * 8, 0x5a, 3);
