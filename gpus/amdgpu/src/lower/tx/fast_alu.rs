@@ -69,9 +69,8 @@ fn payload_dst(i: &Inst) -> Res<Option<Payload>> {
             .operands
             .iter()
             .any(|o| o.input && o.format == "NUM_F32")
-        || name.starts_with("V_MIN")
-        || name.starts_with("V_MAX")
-        || name.starts_with("V_MED")
+        || (name.starts_with("V_MIN") || name.starts_with("V_MAX") || name.starts_with("V_MED"))
+            && !crate::lower::valu::wave_output::scaled_payload(i)
         || matches!(
             name,
             "V_RCP_IFLAG_F32"

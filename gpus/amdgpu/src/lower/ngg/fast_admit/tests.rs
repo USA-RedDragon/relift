@@ -17,6 +17,31 @@ fn graph(code: &[u32]) -> OrdinaryGraph<'_> {
 }
 
 #[test]
+fn accumulator_dependency() {
+    let [load, data] = LOAD;
+    for op in [0xd51f8002, 0xd51f8102] {
+        let src = 259 | (260 << 9);
+        let i = decode(&[op, src]);
+        let mut row = fast_aot::observe_form(&i).unwrap();
+        validate(&i, &row).unwrap();
+        assert!(row.read.remove(&Vector(2)));
+        assert_eq!(validate(&i, &row), Err("operandMismatch"));
+        let code = [FULL, op, src, END];
+        let rows = fast_ready::analyze(&graph(&code), 16).unwrap();
+        assert!(
+            rows.iter()
+                .any(|r| r.register == Vector(2)
+                    && r.verdict == fast_ready::Verdict::Entry(u64::MAX))
+        );
+        assert_eq!(
+            fast_wait::prove(&graph(&[load, data, op, src, END])),
+            Err("vmRead")
+        );
+        fast_wait::prove(&graph(&[load, data, WAIT, op, src, END])).unwrap();
+    }
+}
+
+#[test]
 fn pending_conversion() {
     let [load, data] = LOAD;
     assert_eq!(

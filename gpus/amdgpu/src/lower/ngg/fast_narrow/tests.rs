@@ -30,6 +30,15 @@ fn check(words: &[u32], expected: Option<&str>) {
 }
 
 #[test]
+fn accumulator_reads_both_halves() {
+    for op in [0xd51f8002, 0xd51f8102] {
+        let src = 259 | (260 << 9);
+        check(&[CVT, op, src, END], Some("V_MAC_F32"));
+        check(&[CVT, ZERO, op, src, END], None);
+    }
+}
+
+#[test]
 fn fresh_proof_for_each_compact_write() {
     for op in [CVT, MAX] {
         check(&[op, END], None);

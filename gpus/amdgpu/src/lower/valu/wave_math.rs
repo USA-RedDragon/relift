@@ -122,6 +122,9 @@ impl Tx {
             }
             return Some(self.modified_product(i, false));
         }
+        if let Some(result) = self.wave_output(i) {
+            return Some(result);
+        }
         let (_, kind) = UNARY.iter().copied().find(|(name, _)| *name == i.name())?;
         let src = i.field("SRC0").unwrap_or(0);
         if table_requirement(i).is_none() {

@@ -2,6 +2,8 @@ use relift_gpu_amdgpu::lower::Options;
 use relift_gpu_spvi::{Denorm, Env, Memory, group::run_workgroup};
 use std::{collections::HashMap, path::PathBuf};
 
+#[path = "fast_aot_alu/accum.rs"]
+mod accum;
 #[path = "fast_aot_alu/clamp.rs"]
 mod clamp;
 #[path = "fast_aot_alu/compare_alias.rs"]
@@ -42,7 +44,7 @@ fn refuses_other_owners_and_unproved_forms() {
         (&[0xf0000000, 0], "IMAGE_LOAD"),
         (&[0x0e000501], "V_MUL_LEGACY_F32"),
         (&[0x7e005d01], "V_RSQ_F32"),
-        (&[0xd5410000, 0x14160903], "OMOD"),
+        (&[0xd5410800, 0x14160903], "OP_SEL"),
         (&[0x7e0c0cf9, 0x00070602], "SDWA"),
     ] {
         let error = options().fast_alu_audit(words, 1).unwrap_err().to_string();

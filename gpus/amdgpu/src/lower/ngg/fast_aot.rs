@@ -317,7 +317,7 @@ impl<'a> Contract<'a> {
         let runtime_nan_stop_required = graph.graph().nodes.iter().any(|node| {
             let i = &node.inst;
             crate::lower::valu::wave_half::nan_select(i).is_some()
-                || crate::lower::valu::wave_math::modified_mul(i) && i.field("CLAMP") == Some(0)
+                || crate::lower::valu::wave_output::scaled_payload(i)
         });
         let math_table_required = graph
             .graph()

@@ -138,11 +138,9 @@ fn fract_guards() {
     o.compute_sdwa_dx10_clamp = Some(true);
     lower_ps5_wave_math(&p, &o, false).unwrap();
     for (bits, control, reason) in [
-        (1 << 8, 0, "ABS"),
+        (1 << 9, 0, "ABS"),
         (1 << 11, 0, "OP_SEL"),
-        (1 << 15, 0, "CLAMP"),
-        (0, 1 << 29, "NEG"),
-        (0, 1 << 27, "OMOD"),
+        (0, 2 << 29, "NEG"),
         (0, 1 << 9, "SRC1"),
         (0, 1 << 18, "SRC2"),
     ] {
@@ -151,7 +149,7 @@ fn fract_guards() {
             .unwrap_err();
         assert!(error.to_string().contains(reason), "{error}");
     }
-    let error = o.fast_alu_audit(&[0x7e0040f9, 0x00060603], 1).unwrap_err();
+    let error = o.fast_alu_audit(&[0x7e0040f9, 0x00050603], 1).unwrap_err();
     assert!(error.to_string().contains("SDWA"), "{error}");
     let error = o.fast_alu_audit(&[0x7e0040fa, 0xff000103], 1).unwrap_err();
     assert!(error.to_string().contains("cross-lane"), "{error}");
@@ -183,7 +181,7 @@ fn clamp_guards() {
         assert!(err.to_string().contains("OP_SEL"), "{err}");
     }
     let err = o
-        .fast_alu_audit(&[0xd5038000, 259 | (260 << 9)], 1)
+        .fast_alu_audit(&[0xd5098000, 259 | (260 << 9)], 1)
         .unwrap_err();
     assert!(err.to_string().contains("CLAMP"), "{err}");
 }

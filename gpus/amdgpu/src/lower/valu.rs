@@ -16,7 +16,9 @@ pub(super) mod sampled_sdwa;
 mod sqrt;
 mod trig;
 pub(super) mod wave_half;
+mod wave_integer;
 pub(super) mod wave_math;
+pub(super) mod wave_output;
 
 use super::salu::cmp_op;
 use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
@@ -777,6 +779,15 @@ impl Tx {
         let a = x[0];
         let b = x.get(1).copied().unwrap_or(a);
         let c = x.get(2).copied().unwrap_or(a);
+        if self.wave_result_mode(i) {
+            if let Some(cube) = Cube::decode(i) {
+                need(3)?;
+                return Ok(cube.emit(self, [a, b, c]));
+            }
+            if let Some(result) = self.wave_decompose(i, a) {
+                return Ok(result);
+            }
+        }
         if self.combined_sampler
             && self.projected_masks
             && self.flush
@@ -803,7 +814,11 @@ impl Tx {
             | "V_CVT_PKNORM_U16_F32" => {
                 let integer = i.isa == crate::Isa::Ps5
                     && matches!(name, "V_CVT_PK_U16_U32" | "V_CVT_PK_I16_I32");
+                let wave_pack = self.wave_result_mode(i)
+                    && matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL")
+                    && matches!(i.field("SRC2"), Some(0 | 128));
                 if !integer
+                    && !wave_pack
                     && (self.stage != super::Stage::Pixel
                         || self.kat
                         || i.words() != 2
@@ -1867,14 +1882,18 @@ impl Tx {
         }
         let float_compare = narrow_compare && name.contains("_F");
         let half_cmp = narrow_compare && !float_compare;
+        let checked = self.wave_result_mode(i);
+        let saturated = checked && wave_integer::saturation(i);
+        let selected = checked && vop3 && wave_integer::selected(i, get("OP_SEL"));
         if (half_result || half_mad)
             && (!vop3
-                || !matches!(get("OP_SEL"), 0 | 8)
-                || abs | neg | get("OMOD") | get("CLAMP") != 0)
+                || !selected && !matches!(get("OP_SEL"), 0 | 8)
+                || abs | neg | get("OMOD") != 0
+                || !saturated && get("CLAMP") != 0)
         {
             return unsupported(i, "16-bit integer modifiers");
         }
-        if vop3 && !half_result && get("OP_SEL") != 0 {
+        if vop3 && !half_result && !selected && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
         if self.wave_forms
@@ -2016,7 +2035,14 @@ impl Tx {
             pixel_clamp && self.combined_sampler && self.projected_masks && sampled_negated_mac(i);
         let wave_clamp = ternary_clamp || wave_extrema || wave_mad && get("CLAMP") != 0;
         let unit_clamp = mad_clamp || sampled_clamp || mac_neg || wave_clamp;
-        if vop3 && get("CLAMP") != 0 && !is_cmp && !saturating_add && !integer_pack && !unit_clamp {
+        if vop3
+            && get("CLAMP") != 0
+            && !is_cmp
+            && !saturating_add
+            && !saturated
+            && !integer_pack
+            && !unit_clamp
+        {
             return unsupported(i, "CLAMP");
         }
         match name {
@@ -2253,10 +2279,10 @@ impl Tx {
             let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
             let bit = match out {
                 Out::Value if half_result || half_mad => {
-                    let low = Subword::new(i, 4)?;
+                    let sel = get("OP_SEL");
                     let signed = name.ends_with("_I16");
-                    let a = low.extract(t, x[0], signed);
-                    let b = low.extract(t, x[1], signed);
+                    let a = t.short_arg(x[0], sel, signed);
+                    let b = t.short_arg(x[1], sel >> 1, signed);
                     let value = match name {
                         "V_SUB_NC_U16" | "V_SUB_NC_I16" => t.op(op::I_SUB, a, b),
                         "V_MUL_LO_U16" => t.op(op::I_MUL, a, b),
@@ -2275,7 +2301,7 @@ impl Tx {
                         "V_MIN_I16" => t.ext(t.u32t, glsl::S_MIN, &[a, b]),
                         "V_MIN3_I16" | "V_MIN3_U16" | "V_MAX3_I16" | "V_MAX3_U16"
                         | "V_MED3_I16" | "V_MED3_U16" => {
-                            let c = low.extract(t, x[2], signed);
+                            let c = t.short_arg(x[2], sel >> 2, signed);
                             let (min, max) = if signed {
                                 (glsl::S_MIN, glsl::S_MAX)
                             } else {
@@ -2294,12 +2320,22 @@ impl Tx {
                         }
                         "V_MAD_I16" | "V_MAD_U16" | "V_MAD_U32_U16" | "V_MAD_I32_I16" => {
                             let product = t.op(op::I_MUL, a, b);
-                            t.op(op::I_ADD, product, x[2])
+                            let addend = if half_result && (saturated || sel & 4 != 0) {
+                                t.short_arg(x[2], sel >> 2, signed)
+                            } else {
+                                x[2]
+                            };
+                            t.op(op::I_ADD, product, addend)
                         }
                         _ => t.op(op::I_ADD, a, b),
                     };
                     if half_result {
-                        Subword::new(i, 4 + (get("OP_SEL") >> 3))?.store(t, vdst, lane, value, 2);
+                        let value = if saturated {
+                            t.saturate_short(name, value)
+                        } else {
+                            value
+                        };
+                        Subword::new(i, 4 + (sel >> 3))?.store(t, vdst, lane, value, 2);
                     } else {
                         t.set_vreg(vdst, lane, value);
                     }
@@ -2359,6 +2395,9 @@ impl Tx {
                     } else {
                         t.vvalue(i, &x, lane, d, mask)?
                     };
+                    if saturated {
+                        r = t.saturate_signed(name == "V_SUB_NC_I32", x[0], x[1], r);
+                    }
                     if saturating_add {
                         let overflow = t.test(op::U_LESS_THAN, r, x[0]);
                         let max = t.cu(u32::MAX);
