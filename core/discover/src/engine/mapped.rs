@@ -755,6 +755,20 @@ pub fn discover<M: Map>(
     limits: Limits,
     lifts: Lifts,
 ) -> Report {
+    let roots: Vec<_> = extra.iter().map(|&pc| (pc, None)).collect();
+    discover_banked(map, reset, vectors, &roots, limits, lifts)
+}
+
+/// Like [`discover`], with an optional bank for each extra start. Only that
+/// entry sees the selection. Its registers and memory remain unknown.
+pub fn discover_banked<M: Map>(
+    map: &M,
+    reset: (u64, Mapping),
+    vectors: &[u64],
+    extra: &[(u64, Option<u32>)],
+    limits: Limits,
+    lifts: Lifts,
+) -> Report {
     let mut cache = HashMap::new();
     let mut recent: Option<(u64, Fetch)> = None;
     let mut sampled = BTreeSet::new();
@@ -807,8 +821,10 @@ pub fn discover<M: Map>(
                 },
             );
         }
-        for &pc in extra {
-            w.edge(root(pc), pc, Path::default(), w.empty())
+        for &(pc, bank) in extra {
+            let mut path = Path::default();
+            path.m.bank = bank;
+            w.edge(root(pc), pc, path, w.empty())
         }
         for &(i, target) in &sampled {
             w.handler(i, target, None);

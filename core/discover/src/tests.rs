@@ -988,6 +988,29 @@ impl Map for Toy {
 }
 
 #[test]
+fn a_banked_root_does_not_limit_an_independent_unknown_jump() {
+    let mut t = Toy::new();
+    t.put(0x100, |b| (b, Next::Const(0x100), Flow::Jump));
+    t.put(0x110, |b| (b, Next::Const(OUT), Flow::Jump));
+    t.put(OUT, |b| (b, Next::Const(OUT), Flow::Jump));
+    let walk = |extra: &[(u64, Option<u32>)]| {
+        mapped::discover_banked(
+            &t,
+            (0x100, Mapping::default()),
+            &[],
+            extra,
+            Limits { steps: u64::MAX },
+            mapped::Lifts::Stream,
+        )
+    };
+    let root = (OUT, Some(1));
+    assert_eq!(walk(&[root]).banks, BTreeSet::from([1]));
+    let both = walk(&[root, (0x110, None)]);
+    assert_eq!(both.banks, BTreeSet::from([0, 1]));
+    assert!(both.fanout.contains(&(OUT as u32)));
+}
+
+#[test]
 fn mapped_irq_replays_fanout_only_when_unmasked() {
     let mut t = Toy::new();
     t.put(0x100, |mut b| {
