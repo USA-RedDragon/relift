@@ -2353,7 +2353,7 @@ impl Tx {
                     {
                         let dx10 = if measured_mul {
                             Some(true)
-                        } else if sdwa_clamp {
+                        } else if sdwa_clamp || wave_clamp {
                             t.compute_sdwa_dx10_clamp
                         } else {
                             t.dx10_clamp
