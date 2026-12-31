@@ -754,50 +754,66 @@ fn half_observer_has_no_publication_authority() {
     }
 }
 
-#[test]
-fn joined_forms_and_publication() {
+fn joined(extra: Extra, name: &str) {
     use relift_gpu_amdgpu::lower::fast_body::{Pixel, emit_keyed};
-    for (extra, name) in [
-        (Extra::Half, "narrow_mix"),
-        (Extra::Nan, "mix_nan"),
-        (Extra::Compare, "alias"),
-        (Extra::Image, "resinfo"),
-        (Extra::Invalid, "image_fault"),
-        (Extra::Linked, "linked"),
-        (Extra::Ranges, "ranges"),
-        (Extra::DenyTable, "deny_table"),
-        (Extra::Hole, "range_hole"),
-    ] {
-        let linked = extra == Extra::Linked;
-        let words = extended(false, extra);
-        let c = Contract::check(graph(&words), controls_for(linked)).unwrap();
-        let pixel = linked.then_some(Pixel {
-            channels: [0xfff, 0, 0, 0],
-            flat: 4,
-            controls: &[0, 1, 0x402],
-            provoking_last: false,
-        });
-        let ranges = matches!(extra, Extra::Ranges | Extra::DenyTable | Extra::Hole).then_some(2);
-        let module = emit_keyed(&c, 1, &USERS, false, pixel, ranges).unwrap();
-        assert_eq!(
-            module.open.runtime_nan_stop_required,
-            matches!(extra, Extra::Half | Extra::Nan)
-        );
-        assert_eq!(module.ranges, ranges);
-        if let Some(link) = pixel {
-            fixture("linked_reader", "spv", &module.reader);
-            let err = emit(&c, 1, &USERS, false).unwrap_err();
-            assert!(err.contains("POS1 reader"), "{err}");
-            let mismatch = Pixel { flat: 0, ..link };
-            let err = emit_keyed(&c, 1, &USERS, false, Some(mismatch), None).unwrap_err();
-            assert!(err.contains("PARAM2 FLAT_SHADE"), "{err}");
-        }
-        Case {
-            extra,
-            ..Case::default()
-        }
-        .check(name, &module);
+    let linked = extra == Extra::Linked;
+    let words = extended(false, extra);
+    let c = Contract::check(graph(&words), controls_for(linked)).unwrap();
+    let pixel = linked.then_some(Pixel {
+        channels: [0xfff, 0, 0, 0],
+        flat: 4,
+        controls: &[0, 1, 0x402],
+        provoking_last: false,
+    });
+    let ranges = matches!(extra, Extra::Ranges | Extra::DenyTable | Extra::Hole).then_some(2);
+    let module = emit_keyed(&c, 1, &USERS, false, pixel, ranges).unwrap();
+    assert_eq!(
+        module.open.runtime_nan_stop_required,
+        matches!(extra, Extra::Half | Extra::Nan)
+    );
+    assert_eq!(module.ranges, ranges);
+    if let Some(link) = pixel {
+        fixture("linked_reader", "spv", &module.reader);
+        let err = emit(&c, 1, &USERS, false).unwrap_err();
+        assert!(err.contains("POS1 reader"), "{err}");
+        let mismatch = Pixel { flat: 0, ..link };
+        let err = emit_keyed(&c, 1, &USERS, false, Some(mismatch), None).unwrap_err();
+        assert!(err.contains("PARAM2 FLAT_SHADE"), "{err}");
     }
+    Case {
+        extra,
+        ..Case::default()
+    }
+    .check(name, &module);
+}
+
+#[test]
+fn joined_half_and_publication() {
+    joined(Extra::Half, "narrow_mix");
+    joined(Extra::Nan, "mix_nan");
+}
+
+#[test]
+fn joined_overlapping_mask() {
+    joined(Extra::Compare, "alias");
+}
+
+#[test]
+fn joined_image_and_rejection() {
+    joined(Extra::Image, "resinfo");
+    joined(Extra::Invalid, "image_fault");
+}
+
+#[test]
+fn joined_parameters_and_clip() {
+    joined(Extra::Linked, "linked");
+}
+
+#[test]
+fn joined_range_transactions() {
+    joined(Extra::Ranges, "ranges");
+    joined(Extra::DenyTable, "deny_table");
+    joined(Extra::Hole, "range_hole");
 }
 
 #[test]
@@ -810,8 +826,7 @@ fn observer_effects_require_retirement() {
         prove(&g).unwrap();
         analyze(&g, 9).unwrap();
     }
-    let query = [0xf038_0108, 0x0006_0600];
-    let [op, args] = query;
+    let [op, args] = [0xf038_0108, 0x0006_0600];
     assert_eq!(
         prove(&graph(&[0xf40c_0602, 0xfa00_0020, op, args, LG0, VM0, END])),
         Err("scalarRead")
