@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
+pub mod unit;
 
 /// The complete per-worker-count executable, not a digest or a lookup index.
 #[derive(Clone, PartialEq, Eq)]
