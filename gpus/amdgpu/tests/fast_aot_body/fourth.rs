@@ -204,8 +204,8 @@ fn table_offsets_for_every_declaration() {
     let placement: Vec<u8> = (0..33).filter(|&r| r != 3).collect();
     for images in [false, true] {
         let mut words = vec![
-            0xbe820384, 0xbe840380, 0xbe850380, ONE, 0xd8340000, 0x00000504, LG0, BARRIER,
-            0xd8d80000, 0x06000004, LG0,
+            0xbe820384, 0xbe840380, 0xbe850380, 0xbe880380, ONE, 0xd8340000, 0x00000504, LG0,
+            BARRIER, 0xd8d80000, 0x06000004, LG0,
         ];
         if images {
             words.extend([0xf40c0402, 0xfa000000, LG0, 0xf0000f00, 0x00040000, VM0]);

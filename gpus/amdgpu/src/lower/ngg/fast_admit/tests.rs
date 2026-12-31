@@ -107,7 +107,7 @@ fn lane_scope_and_explicit_guards() {
         &[0xbe8a2e02],
         &[0xd761000a, 0x802],
         &[0xd760000a, 0x1502],
-        &[0x7e140582],
+        &[0x7e140482],
         &[0xbefe2408],
         &[0x7e1402f9, 0x61c02],
         &[0xd58a080a, 258],
@@ -168,7 +168,7 @@ fn missing_implicit_words_are_fatal() {
 
 #[test]
 fn vector_pairs_do_not_wrap() {
-    let pair = |dst, src| decode(&[0xd6ff0000 | dst, 258 | (src << 9)]);
+    let pair = |dst: u32, src: u32| decode(&[0xd6ff0000 | dst, 258 | (src << 9)]);
     let i = pair(10u32, 260u32);
     assert_eq!(i.name(), "V_LSHLREV_B64");
     let mut cache = Cache::default();
