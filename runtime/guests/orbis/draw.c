@@ -5,6 +5,7 @@
  */
 #include "draw.h"
 #include "ps_desc_image.h"
+#include "ps_spans_dcc.h"
 #include "pixel_vm.h"
 #include "color_format.h"
 #include "pm4_shadow.h"
@@ -3316,6 +3317,22 @@ static bool resolve_dcc(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
                 rl_orbis_pm4_fail(p, k, "key=0x%02x blocks=%u", key, counts[key]);
     }
     return !unsupported;
+}
+
+const char *rl_ps_resolve_dcc(const rl_orbis_attachment *image, uint8_t *pixels, uint8_t *keys)
+{
+    draw_job *job = calloc(1, sizeof *job);
+    rl_orbis_pm4 *p = calloc(1, sizeof *p);
+    const char *reason = "PS spans storage";
+    if (job && p) {
+        job->dcc = keys;
+        p->profile = &rl_orbis_pm4_gfx10;
+        rl_orbis_color view = { .image = *image, .format = RL_ORBIS_RGBA8 };
+        reason = resolve_dcc(p, NULL, image, 0, &view, pixels, job) ? NULL : "PS spans unsupported DCC key";
+    }
+    free(p);
+    free(job);
+    return reason;
 }
 
 /** @brief Publication leaves the full fenced image in TRANSFER_SRC, including pixels

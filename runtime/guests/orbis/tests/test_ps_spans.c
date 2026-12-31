@@ -4,6 +4,10 @@
 #include "unchanged.h"
 
 #if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+#include "draw.h"
+#include "vkdev.h"
+#include "rectangle.vert.inc"
+#include "blend.frag.inc"
 #include <pthread.h>
 #include <string.h>
 
@@ -217,5 +221,209 @@ TEST(orbis_ps_spans_abort)
     CHECK(rl_ps_spans_commit(s, &cancel));
     CHECK(intact());
     rl_ps_spans_free(s);
+}
+
+enum { DW = 513, DH = 9, DX = 0xc5, DB = DW * DH * 4, SECOND = 5 * 65536, KB = 8192 };
+static uint8_t keys[RL_ORBIS_PAGE], observed[RL_ORBIS_PAGE];
+
+static bool dcc_initial(void)
+{
+    return rl_orbis_agc_write(tiled, expected, PAD) && rl_orbis_agc_write(linear, keys, sizeof keys);
+}
+
+static bool dcc_intact(void)
+{
+    return rl_orbis_agc_read(tiled, actual, PAD) && !memcmp(actual, expected, PAD) &&
+           rl_orbis_agc_read(linear, observed, sizeof observed) && !memcmp(observed, keys, sizeof keys);
+}
+
+static bool dcc_targets(rl_ps_colors *set, uint8_t key)
+{
+    set->colors[0] = (rl_orbis_color){ .image = { tiled, DW, DH, 640 * 4, 4, RL_ORBIS_64KB_R_X, DX, 128 },
+                                       .write_mask = 8, .dcc_base = linear, .dcc_bytes = KB };
+    set->colors[1] = (rl_orbis_color){ .image = { tiled + SECOND, 13, 9, 512, 4, RL_ORBIS_64KB_R_X, DX, 128 },
+                                       .write_mask = 15, .dcc_base = linear + KB, .dcc_bytes = 4096 };
+    for (unsigned i = 0; i < PAD; ++i)
+        expected[i] = (uint8_t)(i * 13 + i / 251);
+    memset(keys, 0x37, sizeof keys);
+    for (unsigned y = 0; y < DH; y += 8) {
+        for (unsigned x = 0; x < DW; x += 8)
+            keys[(x / 512) * 4096 + rl_orbis_gfx10_key_offset(x, y, DX)] = key;
+        for (unsigned x = 0; x < 13; x += 8)
+            keys[KB + rl_orbis_gfx10_key_offset(x, y, DX)] = 0x40;
+    }
+    return dcc_initial();
+}
+
+TEST(orbis_ps_spans_dcc_draw)
+{
+    rl_ps_colors set;
+    CHECK(setup(&set));
+    set.count = 1;
+    set.format = 4;
+    set.shader_mask = 15;
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = rl_orbis_agc_read;
+    p->write = rl_orbis_agc_write;
+    uint32_t abi[2][36] = { { 0 } };
+    const float corners[][8] = {
+        { -1, -1, .5f, 1, 1, 0, 0, 1 }, { 1, -1, .5f, 1, 1, 0, 0, 1 }, { -1, 1, .5f, 1, 1, 0, 0, 1 },
+    };
+    memcpy(abi[0], corners, sizeof corners);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = 7,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = DW, .height = DH,
+                    .max_depth = 1, .right = 64, .bottom = 6 } };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA29B, (uint32_t[]){ 3 }, 1));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1B3, (uint32_t[]){ 2, 2 }, 2));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0x02002000 }, 1));
+    static uint8_t reference[PAD], metadata[RL_ORBIS_PAGE];
+    const uint8_t states[] = { 0xff, 0, 0x40, 0x80, 0xc0, 0x10 };
+    for (unsigned i = 0; i < sizeof states; ++i) {
+        CHECK(dcc_targets(&set, states[i]));
+        d.color[0] = set.colors[0];
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK(rl_orbis_agc_read(tiled, reference, PAD));
+        CHECK(rl_orbis_agc_read(linear, metadata, sizeof metadata));
+        CHECK(metadata[4096 + rl_orbis_gfx10_key_offset(512, 8, DX)] == 0xff);
+        CHECK(metadata[4096 + rl_orbis_gfx10_key_offset(520, 8, DX)] == 0x37);
+        CHECK(dcc_initial());
+        rl_ps_spans *s = NULL;
+        CHECK(!rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+        CHECK(rl_ps_spans_seed(s, 0, pixels, DB));
+        memset(pixels, 0x42, DB);
+        CHECK(rl_ps_spans_seed(s, 0, pixels, DB));
+        for (unsigned y = 0; y < 6; ++y)
+            for (unsigned x = 0; x < 64; ++x)
+                pixels[4 * (y * DW + x) + 3] = 255;
+        CHECK(!rl_ps_spans_collect(s, 0, pixels, DB));
+        CHECK(dcc_intact());
+        atomic_bool cancel = false;
+        CHECK(!rl_ps_spans_commit(s, &cancel));
+        rl_ps_spans_free(s);
+        CHECK(rl_orbis_agc_read(tiled, actual, PAD) && !memcmp(actual, reference, PAD));
+        CHECK(rl_orbis_agc_read(linear, observed, sizeof observed) && !memcmp(observed, metadata, sizeof metadata));
+    }
+    rl_orbis_pm4_free(p);
+}
+
+static bool dcc_collect(rl_ps_spans *s)
+{
+    uint8_t other[13 * 9 * 4];
+    if (!rl_ps_spans_seed(s, 1, other, sizeof other) || !rl_ps_spans_seed(s, 0, pixels, DB))
+        return false;
+    other[0] ^= 1;
+    pixels[0] ^= 1;
+    return !rl_ps_spans_collect(s, 1, other, sizeof other) && !rl_ps_spans_collect(s, 0, pixels, DB);
+}
+
+TEST(orbis_ps_spans_dcc_stale)
+{
+    rl_ps_colors set;
+    CHECK(setup(&set));
+    CHECK(dcc_targets(&set, 0x10));
+    rl_ps_spans *s = NULL;
+    CHECK(!rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(dcc_collect(s) && dcc_intact());
+    unsigned last = KB + rl_orbis_gfx10_key_offset(8, 8, DX);
+    keys[last] = 0x80;
+    CHECK(rl_orbis_agc_write(linear + last, keys + last, 1));
+    atomic_bool cancel = false;
+    const char *reason = rl_ps_spans_commit(s, &cancel);
+    CHECK(reason && !strcmp(reason, "PS spans version"));
+    CHECK(dcc_intact());
+    rl_ps_spans_free(s);
+    s = NULL;
+    CHECK(!rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(dcc_collect(s));
+    atomic_store(&cancel, true);
+    CHECK(rl_ps_spans_commit(s, &cancel));
+    CHECK(dcc_intact());
+    rl_ps_spans_free(s);
+    s = NULL;
+    CHECK(!rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(dcc_collect(s));
+    atomic_store(&cancel, false);
+    CHECK(!rl_ps_spans_commit(s, &cancel));
+    CHECK(rl_orbis_agc_read(linear, observed, sizeof observed));
+    CHECK(observed[last] == 255 && observed[rl_orbis_gfx10_key_offset(0, 0, DX)] == 255);
+    uint64_t off;
+    CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_R_X, 4, 640, 0, 0, DX, &off));
+    CHECK(rl_orbis_agc_read(tiled, actual, PAD));
+    CHECK(actual[off] == (uint8_t)(expected[off] ^ 1));
+    CHECK(actual[SECOND + off] == 1);
+    rl_ps_spans_free(s);
+}
+
+TEST(orbis_ps_spans_dcc_keys_only)
+{
+    rl_ps_colors set;
+    CHECK(setup(&set));
+    CHECK(dcc_targets(&set, 0));
+    set.count = 1;
+    memset(expected, 0, SECOND);
+    CHECK(dcc_initial());
+    rl_ps_spans *s = NULL;
+    CHECK(!rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(!rl_ps_spans_seed(s, 1, pixels, DB));
+    CHECK(!rl_ps_spans_seed(s, 0, pixels, DB - 1));
+    CHECK(rl_ps_spans_seed(s, 0, pixels, DB));
+    CHECK(!rl_ps_spans_collect(s, 0, pixels, DB));
+    CHECK(!rl_ps_spans_seed(s, 0, pixels, DB));
+    CHECK(dcc_intact());
+    atomic_bool cancel = false;
+    CHECK(!rl_ps_spans_commit(s, &cancel));
+    rl_ps_spans_free(s);
+    for (unsigned i = 0; i < KB; ++i)
+        if (!keys[i])
+            keys[i] = 255;
+    CHECK(dcc_intact());
+    s = NULL;
+    CHECK(!rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    pixels[0] ^= 1;
+    CHECK(!rl_ps_spans_collect(s, 0, pixels, DB));
+    CHECK(rl_orbis_agc_write(linear, keys, 1));
+    const char *reason = rl_ps_spans_commit(s, &cancel);
+    CHECK(reason && !strcmp(reason, "PS spans version"));
+    CHECK(dcc_intact());
+    rl_ps_spans_free(s);
+}
+
+TEST(orbis_ps_spans_dcc_stop)
+{
+    rl_ps_colors set;
+    CHECK(setup(&set));
+    CHECK(dcc_targets(&set, 0));
+    rl_ps_spans *s = NULL;
+    uint64_t base = set.colors[1].dcc_base;
+    set.colors[1].dcc_base = linear + 4096;
+    CHECK(rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(!s && dcc_intact());
+    set.colors[1].dcc_base = tiled;
+    CHECK(rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(!s && dcc_intact());
+    set.colors[1].dcc_base = base;
+    set.colors[0].dcc_bytes = 4096;
+    CHECK(rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(!s && dcc_intact());
+    set.colors[0].dcc_bytes = KB;
+    set.colors[1].format = RL_ORBIS_R32F;
+    CHECK(rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set));
+    CHECK(!s && dcc_intact());
+    set.colors[1].format = RL_ORBIS_RGBA8;
+    const uint8_t bad[] = { 0x20, 0x37 };
+    for (unsigned i = 0; i < sizeof bad; ++i) {
+        keys[KB + rl_orbis_gfx10_key_offset(8, 8, DX)] = bad[i];
+        CHECK(dcc_initial());
+        const char *reason = rl_ps_spans_begin(&s, RL_PS_ISOLATED_FIXTURE, &set);
+        CHECK(reason && !strcmp(reason, "PS spans unsupported DCC key"));
+        CHECK(!s && dcc_intact());
+    }
 }
 #endif
