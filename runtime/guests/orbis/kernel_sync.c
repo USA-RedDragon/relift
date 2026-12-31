@@ -227,7 +227,7 @@ static void park(sync_object *o, sync_waiter *w, bool timed, uint32_t *us)
     rl_cond_destroy(&w->ready);
 }
 
-static uint64_t wait(enum sync_type type, uint64_t id, sync_waiter w, uint64_t out, uint64_t timeout, bool poll)
+static uint64_t sync_wait(enum sync_type type, uint64_t id, sync_waiter w, uint64_t out, uint64_t timeout, bool poll)
 {
     rl_mutex_lock(&g_lock);
     sync_object *o = *find(type, id);
@@ -288,13 +288,13 @@ uint64_t h_sceKernelSetEventFlag(rl_orbis_call *k)
 uint64_t h_sceKernelWaitEventFlag(rl_orbis_call *k)
 {
     sync_waiter w = { .need = k->a[1], .mode = (uint32_t)k->a[2] };
-    return wait(EVENT_FLAG, k->a[0], w, k->a[3], k->a[4], false);
+    return sync_wait(EVENT_FLAG, k->a[0], w, k->a[3], k->a[4], false);
 }
 
 uint64_t h_sceKernelPollEventFlag(rl_orbis_call *k)
 {
     sync_waiter w = { .need = k->a[1], .mode = (uint32_t)k->a[2] };
-    return wait(EVENT_FLAG, k->a[0], w, k->a[3], 0, true);
+    return sync_wait(EVENT_FLAG, k->a[0], w, k->a[3], 0, true);
 }
 
 uint64_t h_sceKernelCreateSema(rl_orbis_call *k)
@@ -327,11 +327,11 @@ uint64_t h_sceKernelSignalSema(rl_orbis_call *k)
 uint64_t h_sceKernelWaitSema(rl_orbis_call *k)
 {
     sync_waiter w = { .need = (uint64_t)(int32_t)k->a[1] };
-    return wait(SEMAPHORE, k->a[0], w, 0, k->a[2], false);
+    return sync_wait(SEMAPHORE, k->a[0], w, 0, k->a[2], false);
 }
 
 uint64_t h_sceKernelPollSema(rl_orbis_call *k)
 {
     sync_waiter w = { .need = (uint64_t)(int32_t)k->a[1] };
-    return wait(SEMAPHORE, k->a[0], w, 0, 0, true);
+    return sync_wait(SEMAPHORE, k->a[0], w, 0, 0, true);
 }
