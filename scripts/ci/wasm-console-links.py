@@ -9,6 +9,7 @@ import sys
 relift, nds_rom, work = (Path(arg).resolve() for arg in sys.argv[1:4])
 repo = Path(__file__).resolve().parents[2]
 work.mkdir(parents=True, exist_ok=True)
+subprocess.run(['sh', repo / 'runtime/host/wasm/tests/test_console_frames.sh'], check=True)
 
 gb = runpy.run_path(str(repo / 'runtime/guests/gb/devtests/gen_roms.py'))
 (work / 'fixture.gb').write_bytes(gb['cartridge']([(0x150, gb['PASS'])]))
