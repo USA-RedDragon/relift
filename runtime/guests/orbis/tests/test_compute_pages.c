@@ -485,6 +485,7 @@ static void *ps_write_alias(void *arg)
 #include "ps_draw_owner_test.h"
 #include "compute_image_check_test.h"
 #include "compute_image_run_test.h"
+#include "compute_image_publish_test.h"
 #include "ps_draw_submit_test.h"
 #include "ps_holders_test.h"
 #ifdef RL_ORBIS_TEST_LIVE_OWNER

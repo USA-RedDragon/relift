@@ -181,16 +181,16 @@ static bool ps_plane_tiles(ps_plane *p, const uint8_t *pixels)
                               stride, p->packed, pixels ? pixels : p->original, pixels != NULL);
 }
 
-static size_t ps_plane_changes(const ps_plane *p, ps_change *out)
+static size_t ps_plane_changes(const ps_plane *p, const uint8_t *original, ps_change *out)
 {
     size_t n = 0;
     for (size_t at = 0; at < p->bytes;) {
-        if (p->original[at] == p->packed[at]) {
+        if (original[at] == p->packed[at]) {
             ++at;
             continue;
         }
         size_t start = at++;
-        while (at < p->bytes && p->original[at] != p->packed[at])
+        while (at < p->bytes && original[at] != p->packed[at])
             ++at;
         if (out)
             out[n] = (ps_change){ start, at - start };
@@ -199,19 +199,24 @@ static size_t ps_plane_changes(const ps_plane *p, ps_change *out)
     return n;
 }
 
-static const char *ps_plane_stage(ps_plane *p)
+static const char *ps_plane_stage_from(ps_plane *p, const uint8_t *original)
 {
-    p->count = ps_plane_changes(p, NULL);
+    p->count = ps_plane_changes(p, original, NULL);
     if (p->count) {
         if (p->count > SIZE_MAX / sizeof *p->changes)
             return "PS spans storage";
         p->changes = malloc(p->count * sizeof *p->changes);
         if (!p->changes)
             return "PS spans storage";
-        ps_plane_changes(p, p->changes);
+        ps_plane_changes(p, original, p->changes);
     }
     p->ready = true;
     return NULL;
+}
+
+static const char *ps_plane_stage(ps_plane *p)
+{
+    return ps_plane_stage_from(p, p->original);
 }
 
 const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set)

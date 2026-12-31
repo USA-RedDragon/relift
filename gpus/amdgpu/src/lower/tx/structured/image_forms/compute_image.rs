@@ -67,6 +67,82 @@ pub fn lower(words: &[u32], options: &Options) -> Result<Program, LowerError> {
     Ok(compile(words, options)?.finish())
 }
 
+/// Constraint on the zero-origin dispatch. Keep this result paired with
+/// the exact module and launch metadata, never infer it from local size.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum StorePosition {
+    /// One workgroup. Its local X and Y identify the invocation.
+    LocalXy = 1,
+    /// One invocation per group. Dispatch exactly one layer of groups.
+    GroupXy = 2,
+}
+
+/// Prove every store uses its own XY. A mask or bounds check can only
+/// remove writers. For one group with local Z = 1, the flattened local
+/// index is y * width + x. For unit groups with grid Z = 1, group XY is
+/// already unique. No two invocations can therefore write the same pixel,
+/// even across different store sites. Other grids must be refused at run time.
+///
+/// `compile` permits scalar AND only at instruction zero. `initial_mask`
+/// checks its exact EXEC destination and source, so no group SGPR changes.
+/// The remaining allowlist excludes EXEC writes, including scalar moves:
+/// every lane reaching a store also executed every preceding vector move.
+pub fn lower_for_publication(
+    words: &[u32],
+    options: &Options,
+) -> Result<(Program, StorePosition), LowerError> {
+    let kernel = compile(words, options)?;
+    let group = options.workgroup.ok_or_else(|| stop("image_launch"))?;
+    let position = if group.threads == [1, 1, 1] && group.group_ids & 3 == 3 {
+        StorePosition::GroupXy
+    } else if group.threads[2] == 1 && group.thread_components >= 1 {
+        StorePosition::LocalXy
+    } else {
+        return Err(stop("image_store_position"));
+    };
+    let mut origins = [None; 256];
+    if position == StorePosition::LocalXy {
+        origins[0] = Some(0);
+        origins[1] = Some(1);
+    }
+    let code = Isa::Ps5
+        .decode_all(words)
+        .map_err(|_| stop("image_decode"))?;
+    let mut stored = false;
+    for i in &code {
+        match i.name() {
+            "S_ENDPGM" | "S_NOP" | "S_AND_B32" | "S_AND_B64" | "S_WAITCNT" | "S_WAITCNT_VSCNT" => {}
+            "V_MOV_B32" => {
+                let src = i.raw[0] & 511;
+                let dst = (i.raw[0] >> 17 & 255) as usize;
+                origins[dst] = if src >= 256 {
+                    origins[(src - 256) as usize]
+                } else if position == StorePosition::GroupXy
+                    && (options.user_sgprs..options.user_sgprs + 2).contains(&src)
+                {
+                    Some(src - options.user_sgprs)
+                } else {
+                    None
+                };
+            }
+            "IMAGE_LOAD" => origins[(i.raw[1] >> 8 & 255) as usize] = None,
+            "IMAGE_STORE" => {
+                let xy = tuple(i, 2)?;
+                if origins[xy[0] as usize] != Some(0) || origins[xy[1] as usize] != Some(1) {
+                    return Err(stop("image_store_position"));
+                }
+                stored = true;
+            }
+            _ => return Err(stop("image_store_position")),
+        }
+    }
+    if !stored {
+        return Err(stop("image_store_position"));
+    }
+    Ok((kernel.finish(), position))
+}
+
 struct Kernel {
     tx: Tx,
     main: u32,

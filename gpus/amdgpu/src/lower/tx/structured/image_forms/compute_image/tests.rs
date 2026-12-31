@@ -29,6 +29,63 @@ fn operands(words: &[u32], opcode: u16) -> Vec<&[u32]> {
 }
 
 #[test]
+fn publication_needs_injective_xy() {
+    for wide in [false, true] {
+        let o = options(wide);
+        let (program, proof) = lower_for_publication(&COPY, &o).unwrap();
+        assert_eq!(proof, StorePosition::LocalXy);
+        assert_eq!(program.module, lower(&COPY, &o).unwrap().module);
+        let group = Options {
+            wave64: wide,
+            ..Options::compute_wave(16, [1, 1, 1], 3, 0)
+        };
+        let mut words = vec![0x7e00_0210, 0x7e02_0211];
+        words.extend(COPY);
+        let (_, proof) = lower_for_publication(&words, &group).unwrap();
+        assert_eq!(proof, StorePosition::GroupXy);
+        let reject = |code: &[u32], launch: &Options| {
+            lower(code, launch).unwrap();
+            assert_eq!(
+                lower_for_publication(code, launch).unwrap_err(),
+                stop("image_store_position")
+            );
+        };
+        let clobber = if wide { 0x8790_817e } else { 0x8710_817e };
+        let mut overwritten = words.clone();
+        overwritten.insert(0, clobber);
+        assert_eq!(
+            lower_for_publication(&overwritten, &group).unwrap_err(),
+            stop("image_wave_coupled")
+        );
+        let (mask, restore) = if wide {
+            (0x87fe_807e, 0xbefe_04c1)
+        } else {
+            (0x877e_807e, 0xbefe_03c1)
+        };
+        let mut widened = words.clone();
+        widened.insert(0, mask);
+        widened.insert(3, restore);
+        assert_eq!(
+            lower_for_publication(&widened, &group).unwrap_err(),
+            stop("image_wave_coupled")
+        );
+        words[1] = 0x7e02_0210;
+        reject(&words, &group);
+        reject(&COPY, &Options::compute_wave(16, [17, 4, 2], 0, 1));
+        reject(&[LOAD, 0, VM, STORE, 0x0002_0000, VS, END], &o);
+        for change in [0x7e00_0280, 0x7e02_0300] {
+            let mut changed = COPY.to_vec();
+            changed.insert(3, change);
+            reject(&changed, &o);
+        }
+        let mut second = COPY[..6].to_vec();
+        second.push(0x7e00_0280);
+        second.extend(&COPY[3..]);
+        reject(&second, &o);
+    }
+}
+
+#[test]
 fn typed_copy() {
     for wide in [false, true] {
         let program = lower(&COPY, &options(wide)).unwrap();

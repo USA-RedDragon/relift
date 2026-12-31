@@ -28,6 +28,7 @@ static struct {
     const rlvk_dev *real;
     rlvk_dev proxy;
     enum ci_case action;
+    void (*intervene)(void);
     unsigned dispatches, waits, sampled, stored, destroyed, invalidations, queries;
     bool cancelled, mismatch;
 } ci_probe;
@@ -67,6 +68,8 @@ static rlvk_result RLVK_CALL ci_wait(rlvk_handle dev, uint32_t n, const rlvk_han
 {
     ++ci_probe.waits;
     rlvk_result r = ci_probe.real->checked_WaitForFences(dev, n, fences, all, timeout);
+    if (r == RLVK_SUCCESS && ci_probe.intervene)
+        ci_probe.intervene();
     if (ci_probe.action == CI_CANCEL)
         ci_probe.cancelled = true;
     return r == RLVK_SUCCESS && ci_probe.action == CI_WAIT ? RLVK_TIMEOUT : r;
