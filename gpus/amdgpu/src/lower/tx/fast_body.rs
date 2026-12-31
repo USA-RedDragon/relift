@@ -144,7 +144,7 @@ pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
 
 /// Restore unreachable word gaps as inert padding, never decoding them.
 /// Recheck original branch destinations against the exact emitter layout.
-fn program(contract: &Contract<'_>) -> Result<Vec<Inst>, String> {
+fn program(contract: &Contract<'_>, hooks: &mut Hooks) -> Result<Vec<Inst>, String> {
     let nodes = &contract.graph().graph().nodes;
     let nop = Isa::Ps5.decode(&[0xbf800000]).map_err(|_| "FAST padding")?;
     let mut code = Vec::new();
@@ -155,6 +155,9 @@ fn program(contract: &Contract<'_>) -> Result<Vec<Inst>, String> {
             return Err("FAST unsupported M0 writer".into());
         }
         code.resize(code.len() + (node.word - end), nop);
+        if let Some(&proof) = contract.narrow.get(&node.word) {
+            hooks.narrow.insert(code.len(), proof);
+        }
         index.push(code.len());
         code.push(node.inst);
         end = node.word + node.inst.words();
@@ -264,7 +267,8 @@ pub fn emit_with_images<'a>(
         .copied()
         .filter(|r| !entry_users.contains(r))
         .collect();
-    let code = program(contract)?;
+    let mut hooks = Hooks::default();
+    let code = program(contract, &mut hooks)?;
     let mut word = 0;
     let scalar_reads = code
         .iter()
@@ -291,7 +295,7 @@ pub fn emit_with_images<'a>(
         ranges,
         images,
         image_capacity,
-        ..Hooks::default()
+        ..hooks
     };
     let compute = fast_entry::lower(&code, waves, &entry_users, &key.rows, hooks)
         .map_err(|e| e.to_string())?;

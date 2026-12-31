@@ -62,10 +62,18 @@ pub(in crate::lower) fn nan_select(i: &Inst) -> Option<u32> {
     }
 }
 
+pub(in crate::lower) fn tracked(i: &Inst) -> bool {
+    matches!(
+        (form(i), i.encoding().name),
+        (Some(Form::Narrow), "ENC_VOP1" | "VOP1_INST_LITERAL")
+    )
+}
+
 /// Full or partial writes for the accepted forms. The observer separately
 /// checks emission; an unknown sibling cannot be made defined by this mask.
 pub(in crate::lower) fn written_bytes(i: &Inst) -> Option<u8> {
     match form(i)? {
+        _ if tracked(i) => Some(15),
         Form::Expand | Form::Pack | Form::Mix(6) => Some(15),
         Form::Mix(4) => Some(3),
         Form::Mix(5) => Some(12),
@@ -122,25 +130,18 @@ impl Tx {
         })
     }
 
-    fn tracked_narrow(&mut self, i: &Inst, sdwa: bool) -> Res<()> {
-        let Some(tracking) = self.narrow_tracking.take() else {
-            return unsupported(
-                i,
-                if sdwa {
-                    "DWORD narrow sibling unproved"
-                } else {
-                    "compact narrow sibling unproved"
-                },
-            );
-        };
-        let dst = self.vfield(i, "VDST")?;
-        let src = if sdwa {
-            if i.raw[1] >> 8 != 0x0606 {
-                return unsupported(i, "DWORD narrow controls");
+    fn check_sibling(
+        &self,
+        i: &Inst,
+        dst: u32,
+        reason: &str,
+        tracking: Option<NarrowTracking>,
+    ) -> Res<()> {
+        let Some(tracking) = tracking else {
+            if tracked(i) && self.observing_wave() {
+                return Ok(());
             }
-            super::Src::Vgpr(i.raw[1] & 255)
-        } else {
-            self.vsrc(i, self.vfield(i, "SRC0")?)?
+            return unsupported(i, reason);
         };
         let unknown = HalfUse {
             word: tracking.word,
@@ -154,6 +155,26 @@ impl Tx {
         if reads & tracking.may_exec != 0 {
             return unsupported(i, "live high half after narrow");
         }
+        Ok(())
+    }
+
+    fn tracked_narrow(&mut self, i: &Inst, sdwa: bool) -> Res<()> {
+        let tracking = self.narrow_tracking.take();
+        let dst = self.vfield(i, "VDST")?;
+        let src = if sdwa {
+            if i.raw[1] >> 8 != 0x0606 {
+                return unsupported(i, "DWORD narrow controls");
+            }
+            super::Src::Vgpr(i.raw[1] & 255)
+        } else {
+            self.vsrc(i, self.vfield(i, "SRC0")?)?
+        };
+        let reason = if sdwa {
+            "DWORD narrow sibling unproved"
+        } else {
+            "compact narrow sibling unproved"
+        };
+        self.check_sibling(i, dst, reason, tracking)?;
         let arg = Arg {
             src,
             select: Subword::new(i, 6)?,

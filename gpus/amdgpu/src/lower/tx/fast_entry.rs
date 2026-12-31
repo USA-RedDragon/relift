@@ -33,6 +33,7 @@ pub(super) struct Hooks {
     pub(super) exchange: Option<Step>,
     pub(super) emit: Option<Emit>,
     pub(super) scalar_reads: Option<Vec<u128>>,
+    pub(super) narrow: crate::lower::ngg::fast_narrow::Proofs,
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
     pub(super) linked: Option<Leader>,
@@ -320,7 +321,13 @@ impl Plan {
         };
         let mask = *masks.get(k).ok_or_else(|| stop("scalar proof"))?;
         t.access = Some(super::RegisterAccess::default());
+        if let Some(proof) = self.hooks.narrow.get(&k) {
+            t.narrow_tracking = Some(proof.tracking(i).ok_or_else(|| stop("sibling site"))?);
+        }
         t.when(ok, |t| emit(t, wave, k, i))?;
+        if t.narrow_tracking.is_some() {
+            return Err(stop("sibling proof not consumed"));
+        }
         let actual = t.access.take().ok_or_else(|| stop("scalar observation"))?;
         if actual
             .read

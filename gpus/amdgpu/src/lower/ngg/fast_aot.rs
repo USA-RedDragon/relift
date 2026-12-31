@@ -1,5 +1,6 @@
 //! Conditional FAST Wave64 obligations. No executable or dispatch authority.
 
+use super::fast_narrow::{self, Proofs};
 use crate::cfg::{Flow, Layout, WaveSize};
 use crate::lower::Register::{Scalar, Vector};
 use crate::lower::fast_graph::OrdinaryGraph;
@@ -19,6 +20,13 @@ const MAX_USERS: u32 = 32;
 /// The discarded probe has no compute ABI users. Its unobserved prologue
 /// is unrelated to the GS placement; only guest instructions supply rows.
 pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAccess>, String> {
+    checked_access(graph, users).map(|(rows, _)| rows)
+}
+
+fn checked_access(
+    graph: &OrdinaryGraph<'_>,
+    users: u32,
+) -> Result<(Vec<RegisterAccess>, Proofs), String> {
     if users > MAX_USERS {
         return Err("FAST user count".into());
     }
@@ -63,7 +71,7 @@ pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAcces
     };
     let mut one = run(1)?;
     let two = run(2)?;
-    nodes
+    let rows = nodes
         .iter()
         .zip(index)
         .map(|(node, k)| {
@@ -74,7 +82,9 @@ pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAcces
             supplement(&node.inst, &mut row)?;
             Ok(row)
         })
-        .collect()
+        .collect::<Result<Vec<_>, String>>()?;
+    let proofs = fast_narrow::prove(graph.graph(), &rows)?;
+    Ok((rows, proofs))
 }
 
 /// The scalar emitter need not use the policy dword. A checked read
@@ -279,6 +289,7 @@ pub struct Contract<'a> {
     graph: OrdinaryGraph<'a>,
     controls: Controls,
     access: Vec<RegisterAccess>,
+    pub(in crate::lower) narrow: Proofs,
     limits: Limits,
     barrier: usize,
     open: Open,
@@ -294,7 +305,7 @@ impl<'a> Contract<'a> {
     pub fn check(graph: OrdinaryGraph<'a>, controls: Controls) -> Result<Self, String> {
         use Obligation::*;
         let barrier = phase(&graph)?;
-        let rows = access(&graph, controls.users())?;
+        let (rows, narrow) = checked_access(&graph, controls.users())?;
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;
         let runtime_nan_stop_required = graph.graph().nodes.iter().any(|node| {
@@ -311,6 +322,7 @@ impl<'a> Contract<'a> {
             graph,
             controls,
             access: rows,
+            narrow,
             limits,
             barrier,
             open: Open {

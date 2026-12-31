@@ -46,6 +46,12 @@ impl Tx {
         }
     }
 
+    /// Only the discarded WaveMath observer can collect operands before
+    /// the graph has discharged the upper-half obligations.
+    pub(in crate::lower) fn observing_wave(&self) -> bool {
+        self.access.is_some() && self.wave_math.is_some()
+    }
+
     pub(super) fn observe(&mut self, reg: Register, write: bool) {
         if let Some(row) = &mut self.access {
             row.record(reg, write);
