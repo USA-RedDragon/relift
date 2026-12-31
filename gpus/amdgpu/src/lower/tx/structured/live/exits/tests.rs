@@ -149,7 +149,7 @@ fn crossing_forward_edges_use_the_shared_selection_plan() {
 #[test]
 fn reject_non_color_incomplete_temporary_and_early_kill() {
     let mut p = sample("reduce");
-    p[8] = 0xf800_1881;
+    p[8] = 0xf800_1891;
     reject(&p, "final color");
     p[8] = 0xf800_180f;
     p[5] = 0xbf88_0005;

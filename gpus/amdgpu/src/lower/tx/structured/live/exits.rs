@@ -191,14 +191,7 @@ impl<'a> Exits<'a> {
             .iter()
             .position(|n| n.inst.name() == "EXP")
             .ok_or_else(|| stop("PIX1 missing color"))?;
-        if !nodes[first..end].iter().enumerate().all(|(j, n)| {
-            let i = &n.inst;
-            i.name() == "EXP"
-                && matches!(i.field("TGT"), Some(0..=7))
-                && i.field("EN").is_some_and(|v| v != 0)
-                && i.field("VM") == Some(u32::from(j == 0))
-                && i.field("DONE") == Some(u32::from(first + j + 1 == end))
-        }) {
+        if !super::mrt::terminal(&nodes[first..end]) {
             return Err(stop("PIX1 final color sequence"));
         }
         let mut entries = vec![false; nodes.len()];

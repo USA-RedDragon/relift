@@ -1025,7 +1025,8 @@ fn prove_inner(
         mode,
         Mode::Checked { math: false } | Mode::Images { math: false }
     );
-    if options.color_format > 15 && !options.combined_sampler && !checked {
+    let live = matches!(mode, Mode::Live(..));
+    if options.color_format > 15 && !options.combined_sampler && !checked && !live {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
         };
@@ -1040,7 +1041,6 @@ fn prove_inner(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    let live = matches!(mode, Mode::Live(..));
     if !checked && !live {
         retirement(
             graph,

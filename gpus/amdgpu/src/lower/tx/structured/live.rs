@@ -11,9 +11,10 @@ use crate::cfg::WaveSize;
 pub(super) mod exits;
 mod images;
 mod loops;
+mod mrt;
 mod reads;
 use crate::lower::{Register, RegisterAccess};
-use exits::{Action, Exits};
+use exits::Exits;
 
 /// Exact table capacities and a shared iteration budget. Version one also
 /// caps each acyclic segment at 4096 reachable guest instructions.
@@ -52,12 +53,15 @@ pub struct PixelImageUse {
 pub struct PixelAot {
     pub fragment: Vec<u32>,
     pub user_mask: u32,
+    /// Required CB_SHADER_MASK and SPI formats, indexed by location, not EXP order.
     pub shader_mask: u32,
     pub channels: [u32; 4],
     pub barycentric: bool,
     pub sites: Vec<PixelSite>,
     pub uses: Vec<PixelImageUse>,
     pub limits: PixelLimits,
+    pub color_format: u32,
+    pub depth_format: u32,
 }
 
 pub(super) struct Memory {
@@ -313,7 +317,9 @@ impl<'a> Invocation<'a> {
 
 /// Emit only on an explicit request. The caller keys original code, these
 /// options, declared linkage, limits and layout v1 together. It must prove
-/// ENA=ADDR, no depth, single sample and private attachment publication.
+/// ENA=ADDR, single sample, late tests, exact output formats and masks, unit
+/// window depth and private publication of all attachments only after a
+/// successful fence and zero fault word.
 pub fn lower_pixel_aot(
     words: &[u32],
     options: &Options,
@@ -327,7 +333,6 @@ pub fn lower_pixel_aot(
         || options.ps_input_addr & !0xf00 != 2
         || options.ps_live_inputs.is_some()
         || options.flat_param0
-        || !matches!(options.color_format, 1 | 4 | 9)
     {
         return Err(stop("PIX1 launch"));
     }
@@ -372,18 +377,7 @@ pub fn lower_pixel_aot(
     if plan.loops.len() > 64 {
         return Err(stop("PIX1 loop count"));
     }
-    let exports: Vec<_> = graph
-        .nodes
-        .iter()
-        .enumerate()
-        .filter(|(k, n)| n.inst.name() == "EXP" && exits.action(*k) != Action::Quiet)
-        .map(|(_, n)| n.inst)
-        .collect();
-    let shader_mask = crate::lower::sampled_exports(&exports, options.color_format)
-        .map_err(|_| stop("PIX1 terminal color"))?;
-    if exports.len() != 1 || exports[0].field("TGT") != Some(0) {
-        return Err(stop("PIX1 requires only MRT0"));
-    }
+    let (shader_mask, depth_format) = mrt::requirements(&graph, &exits, options.color_format)?;
     let mut launch_options = options.clone();
     launch_options.combined_sampler = false;
     let memory = Memory::collect(&graph, options.wave64, limits)?;
@@ -442,5 +436,7 @@ pub fn lower_pixel_aot(
         sites: memory.sites,
         uses: memory.uses,
         limits,
+        color_format: options.color_format,
+        depth_format,
     })
 }

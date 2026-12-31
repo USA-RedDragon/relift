@@ -2941,7 +2941,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 ### PS5 conditional PIX1 fragment compilation
 
 - `lower_pixel_aot` is opt-in compiler output, not draw admission. Require exact center linkage, current resource authority, validated ranges and typed views, private attachments and successful fence, fault and publication checks before enabling any host route. No retry or fallback after an issued draw.
-- Only proved local P behavior with one terminal MRT0 is in scope. Missing helper or wave proofs, implicit derivatives, unsupported memory forms, effects after export, uncertain wait completion, and unsupported control remain stops. Loop fuel exhaustion and missing grants or descriptor pairs invalidate the whole private result, not only the reporting pixel.
+- PIX1 requires one final export sequence with up to eight dense color targets (32_R, packed FP16 RG/RGBA or 32_ABGR) and optional bounded 32_R depth. Sparse slots, repeated or alternate exports, other formats, stencil and sample masks need separate proofs. Require the exact shader mask and both SPI formats, late tests and compatible private attachments before admission.
+- Only proved local P behavior is in scope. Missing helper or wave proofs, implicit derivatives, unsupported memory forms, effects after export, uncertain wait completion, and unsupported control remain stops. Loop fuel exhaustion and missing grants or descriptor pairs invalidate the whole private result, not only the reporting pixel.
 
 ### PS5 structured pixel sample inputs
 
