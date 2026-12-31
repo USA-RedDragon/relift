@@ -9,6 +9,7 @@
 #include "ctr.h"
 #include "runner.h"
 
+#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 #if defined(__linux__)
@@ -2685,52 +2686,72 @@ TEST(heap_rebind_failure_never_publishes_a_stale_ipc_backing)
 }
 #endif
 
+static void check_ipc_pages(uint32_t entry, const char *expected)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "ctr-ipc-XXXXXX"));
+    rl_report_set_dir(dir.path);
+    uint32_t code = UINT32_MAX;
+    int rc = ctr_run_main(entry, 0x30, &code);
+    rl_report_set_dir("");
+    CHECK_EQ(rc, 0);
+    char got[8];
+    log_text(got, sizeof got);
+    if (ctr_p.vm.host_page == CTR_PAGE) {
+        CHECK_EQ(code, 0);
+        CHECK(!strcmp(got, expected));
+        return;
+    }
+    CHECK_EQ(code, RL_EXIT_SOFTWARE);
+    CHECK_EQ(got[0], 0);
+    DIR *files = opendir(dir.path);
+    CHECK(files != NULL);
+    struct dirent *file;
+    unsigned reports = 0;
+    while ((file = readdir(files))) {
+        if (strncmp(file->d_name, "relift-stop-", 12))
+            continue;
+        char path[PATH_MAX + 256], header[256];
+        snprintf(path, sizeof path, "%s/%s", dir.path, file->d_name);
+        FILE *f = fopen(path, "rb");
+        CHECK(f != NULL);
+        header[fread(header, 1, sizeof header - 1, f)] = 0;
+        fclose(f);
+        const char reason[] = "relift stop report 1\nkind: 3ds\nsummary: svcReplyAndReceive: "
+                              "mapped IPC buffers require 4 KiB host pages\n";
+        CHECK(!strncmp(header, reason, sizeof reason - 1));
+        reports++;
+    }
+    closedir(files);
+    CHECK_EQ(reports, 1);
+}
+
 TEST(guest_ipc_complete_shared_pages_alias_storage_before_reply)
 {
     if (!T_FIXTURE(boot()))
         return;
-    uint32_t code = UINT32_MAX;
-    CHECK_EQ(ctr_run_main(TEXT + 0xFC0u, 0x30, &code), 0);
-    CHECK_EQ(code, 0);
-    char got[8];
-    log_text(got, sizeof got);
-    CHECK(!strcmp(got, "S"));
+    check_ipc_pages(TEXT + 0xFC0u, "S");
 }
 
 TEST(guest_ipc_complete_private_data_pages_keep_live_source_storage)
 {
     if (!T_FIXTURE(boot_segments(3)))
         return;
-    uint32_t code = UINT32_MAX;
-    CHECK_EQ(ctr_run_main(TEXT + 0xFE0u, 0x30, &code), 0);
-    CHECK_EQ(code, 0);
-    char got[8];
-    log_text(got, sizeof got);
-    CHECK(!strcmp(got, "S"));
+    check_ipc_pages(TEXT + 0xFE0u, "S");
 }
 
 TEST(guest_ipc_complete_stack_pages_keep_live_source_storage)
 {
     if (!T_FIXTURE(boot()))
         return;
-    uint32_t code = UINT32_MAX;
-    CHECK_EQ(ctr_run_main(TEXT + 0xFE4u, 0x30, &code), 0);
-    CHECK_EQ(code, 0);
-    char got[8];
-    log_text(got, sizeof got);
-    CHECK(!strcmp(got, "S"));
+    check_ipc_pages(TEXT + 0xFE4u, "S");
 }
 
 TEST(guest_ipc_complete_heap_pages_keep_live_source_storage)
 {
     if (!T_FIXTURE(boot()))
         return;
-    uint32_t code = UINT32_MAX;
-    CHECK_EQ(ctr_run_main(TEXT + 0xFE8u, 0x30, &code), 0);
-    CHECK_EQ(code, 0);
-    char got[8];
-    log_text(got, sizeof got);
-    CHECK(!strcmp(got, "S"));
+    check_ipc_pages(TEXT + 0xFE8u, "S");
 }
 
 TEST(guest_ipc_mixed_range_aliases_the_middle_and_copies_only_edge_bytes)
@@ -2950,12 +2971,7 @@ TEST(guest_ipc_mapped_buffers_preserve_queued_and_interleaved_requests)
 {
     if (!T_FIXTURE(boot()))
         return;
-    uint32_t code = UINT32_MAX;
-    CHECK_EQ(ctr_run_main(TEXT + 0xF80u, 0x30, &code), 0);
-    CHECK_EQ(code, 0);
-    char got[8];
-    log_text(got, sizeof got);
-    CHECK(!strcmp(got, "M"));
+    check_ipc_pages(TEXT + 0xF80u, "M");
 }
 
 TEST(guest_ipc_static_buffers_copy_request_and_reply_into_the_selected_slots)

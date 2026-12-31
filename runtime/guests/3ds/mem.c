@@ -370,7 +370,11 @@ bool ctr_ipc_map(ctr_ipc_mapping *m, uint32_t source, uint32_t descriptor)
     *m = (ctr_ipc_mapping){0};
     const uint32_t base = IPC_MAP_BASE, end = CTR_HEAP_BASE;
     const uint32_t offset = source & (CTR_PAGE - 1u), size = descriptor >> 4;
-    if (ctr_p.vm.host_page != CTR_PAGE || !size || size > end - base - 2u * CTR_PAGE ||
+    if (ctr_p.vm.host_page != CTR_PAGE) {
+        m->failure = "mapped IPC buffers require 4 KiB host pages";
+        return false;
+    }
+    if (!size || size > end - base - 2u * CTR_PAGE ||
         (uint64_t)source + size > UINT32_MAX || !ctr_mem_ok(source, size, (descriptor & 0xFu) == 0xCu))
         return false;
     uint32_t head = offset ? CTR_PAGE - offset : 0;

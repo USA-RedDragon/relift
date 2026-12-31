@@ -1379,6 +1379,8 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 ### Nintendo 3DS (`3ds`)
 
+On hosts with 16 KiB pages (Apple silicon and some Android devices), a guest server receiving a mapped IPC buffer stops with `svcReplyAndReceive: mapped IPC buffers require 4 KiB host pages` (exit 70).
+
 Guest loopback shares the host computer’s loopback and does not isolate guest processes or host services.
 
 #### Program format behavior that needs console evidence
