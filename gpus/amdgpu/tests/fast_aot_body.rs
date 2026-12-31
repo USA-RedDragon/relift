@@ -29,6 +29,10 @@ fn graph(words: &[u32]) -> OrdinaryGraph<'_> {
 }
 
 fn controls() -> Controls {
+    controls_for(false)
+}
+
+fn controls_for(linked: bool) -> Controls {
     let sh = [
         (0xc8, 0),
         (0xc9, 0),
@@ -37,9 +41,9 @@ fn controls() -> Controls {
     ]
     .into();
     let ctx = [
-        (0x1b1, 128),
-        (0x1c3, 4),
-        (0x207, 0),
+        (0x1b1, if linked { 4 } else { 128 }),
+        (0x1c3, if linked { 0x44 } else { 4 }),
+        (0x207, if linked { 0x40000f } else { 0 }),
         (0x1c2, 1),
         (0x2d3, 128),
         (0x2e4, 0),
@@ -150,6 +154,25 @@ const Y: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
 /// two outstanding loads feeds a MOV under VM_CNT(1). Capture both OR
 /// inputs before clobbering the vertex count register prior to SENDMSG.
 fn program(clobber: bool) -> Vec<u32> {
+    extended(clobber, Extra::Plain)
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Extra {
+    #[default]
+    Plain,
+    Half,
+    Nan,
+    Compare,
+    Image,
+    Invalid,
+    Linked,
+    Ranges,
+    DenyTable,
+    Hole,
+}
+
+fn extended(clobber: bool, extra: Extra) -> Vec<u32> {
     let mut loads = vec![0xbe8c0304, 0xbe8d0305, 0xbe8e0306, 0xbe8f0307];
     if clobber {
         loads.push(0xbe8f0380);
@@ -168,11 +191,51 @@ fn program(clobber: bool) -> Vec<u32> {
         LG0,
         0x7e180214,
     ]);
+    match extra {
+        Extra::Half | Extra::Nan => loads.extend([
+            0x7e20_0280,
+            0x7e20_14f9,
+            0x0006_1406,
+            0xcc21_0010,
+            272 | 268 << 9 | 262 << 18 | 1 << 27,
+            0x7e0c_16f9,
+            0x0004_0610,
+        ]),
+        Extra::Compare => loads.extend([
+            0xbeea_0480,
+            0x7c00_0000 | 13 << 17 | 106 << 9 | 249,
+            0x8686_eaf2,
+            0x8a98_806a,
+            0x7e0c_0218,
+        ]),
+        Extra::Image | Extra::Invalid => {
+            loads.extend([0xf40c_0602, 0xfa00_0020, LG0, 0xf038_0108, 0x0006_0600, VM0])
+        }
+        Extra::Ranges | Extra::DenyTable | Extra::Hole => {
+            let offset = loads.iter_mut().find(|w| **w == 0xfa00_0014).unwrap();
+            *offset = 0xfa00_1014;
+        }
+        Extra::Plain | Extra::Linked => {}
+    }
     let mut leader = vec![0xbf860000 | loads.len() as u32];
     leader.extend(loads);
     leader.extend([
         0x887c0802, 0xbe820380, ALLOC, 0xbefe0309, PRIM, 7, 0xbf8cff0f, 0xbefe0400, POS, 0x0c060b0a,
     ]);
+    if extra == Extra::Linked {
+        let pos = leader.iter_mut().find(|w| **w == POS).unwrap();
+        *pos = 0xf800_00cf;
+        leader.extend([
+            0xf800_08df,
+            0x0c0c_0c0c,
+            0xf800_020f,
+            0x0c06_0b0a,
+            0xf800_021f,
+            0x0c06_0b0a,
+            0xf800_022f,
+            0x0c06_0b0a,
+        ]);
+    }
     let mut words = vec![
         ONE,
         0xbf850003,
@@ -193,6 +256,7 @@ fn program(clobber: bool) -> Vec<u32> {
 
 #[derive(Clone, Copy, Default)]
 struct Case {
+    extra: Extra,
     skip: bool,
     empty: bool,
     late: bool,
@@ -333,6 +397,22 @@ impl Case {
         if self.skip {
             data.fill(CANARY);
         }
+        if matches!(self.extra, Extra::Image | Extra::Invalid) {
+            data.extend([
+                u32::MAX,
+                0x84d0_00ff,
+                0x8001_000a,
+                if self.extra == Extra::Image {
+                    0x9004_1fac
+                } else {
+                    0x8004_1fac
+                },
+                0,
+                64,
+                0,
+                0,
+            ]);
+        }
         abi[34..38].copy_from_slice(&[
             0x1000,
             0,
@@ -340,13 +420,38 @@ impl Case {
             if self.skip { 0 } else { 7 },
         ]);
         abi[42..48].copy_from_slice(&[1, len as u32, waves, 9, 0xc0, module.rows.len() as u32]);
+        if let Some(capacity) = module.ranges {
+            assert_eq!(capacity, 2);
+            data.push(1_f32.to_bits());
+            abi[34..38].copy_from_slice(&[2, capacity, len as u32, 0]);
+            abi[42] = 2;
+            abi[43] += 10;
+            abi.extend([
+                0x1000,
+                0,
+                32,
+                7,
+                0,
+                if self.extra == Extra::Hole {
+                    0x2018
+                } else {
+                    0x2014
+                },
+                0,
+                4,
+                if self.extra == Extra::DenyTable { 3 } else { 7 },
+                32,
+            ]);
+        }
         let (vertices, triangles, mask, prim_mask) = if self.empty {
             (0, 0, 0, 0)
         } else {
             (4, 2, 15, 3)
         };
         let table = module.math_bank.then(bank);
-        let payload = if module.math_bank {
+        let payload = if self.extra == Extra::Nan {
+            f32::from_bits(0x7fc0_1234)
+        } else if module.math_bank {
             2.0_f32
         } else if self.skip {
             0.5_f32
@@ -354,10 +459,12 @@ impl Case {
             0.25_f32
         }
         .to_bits();
-        let z = if module.math_bank {
-            0x3f3504f3
-        } else {
-            payload
+        let z = match self.extra {
+            Extra::Half => 0.5_f32.to_bits(),
+            Extra::Compare => 15,
+            Extra::Image => 21,
+            _ if module.math_bank => 0x3f3504f3,
+            _ => payload,
         };
         let packed = [
             1 << 10 | 2 << 20,
@@ -411,10 +518,19 @@ impl Case {
             }
         }
         let mut want = vec![0; SCRATCH];
-        let mut publication = vec![CANARY; 901];
+        let capacity = module.publication_words as usize;
+        let mut publication = vec![CANARY; capacity];
         let mut reason = 0;
-        if self.denied || self.clobber {
-            want[0] = if self.denied { 1 << 23 } else { 1 << 20 };
+        let stop = match self.extra {
+            Extra::Nan => 1 << 11,
+            Extra::Invalid => 1 << 10,
+            Extra::DenyTable | Extra::Hole => 1 << 19,
+            _ if self.denied => 1 << 23,
+            _ if self.clobber => 1 << 20,
+            _ => 0,
+        };
+        if stop != 0 {
+            want[0] = stop;
             reason = 2 | 4 | 8;
         } else {
             want[2] = 1;
@@ -436,7 +552,27 @@ impl Case {
             if !self.empty {
                 publication[512..518].copy_from_slice(&[0, 1, 2, 2, 1, 3]);
             }
-            publication[896..].copy_from_slice(&[triangles * 3, 1, 0, 0, 0]);
+            if self.extra == Extra::Linked {
+                let key = [2, 15, 3, 0xfff, 0, 3, 4, 0xfff, 0];
+                assert_eq!(module.link_key, Some(key));
+                assert_eq!(capacity, 910 + 512 * 4);
+                publication[901..910].copy_from_slice(&key);
+                for plane in 0..4 {
+                    for k in 0..4 {
+                        let value = if plane == 0 {
+                            [1_f32.to_bits(); 4]
+                        } else {
+                            [X[k].to_bits(), Y[k].to_bits(), z, 1_f32.to_bits()]
+                        };
+                        let at = 16 + (plane + 2) * 640 + k * 5;
+                        want[at] = 15;
+                        want[at + 1..at + 5].copy_from_slice(&value);
+                        let dest = 910 + plane * 512 + k * 4;
+                        publication[dest..dest + 4].copy_from_slice(&value);
+                    }
+                }
+            }
+            publication[896..901].copy_from_slice(&[triangles * 3, 1, 0, 0, 0]);
         }
         if waves == 2 {
             want[3] = 1;
@@ -454,7 +590,7 @@ impl Case {
         }
         want[10] = reason;
         want[11] = if reason == 0 { 1 } else { 2 };
-        let inputs = [abi, data, vec![CANARY; 901], vec![0; SCRATCH]];
+        let inputs = [abi, data, vec![CANARY; capacity], vec![0; SCRATCH]];
         let done = run(&module.compute, &inputs, waves, table.as_deref());
         if reason != 0 {
             assert!(
@@ -488,10 +624,12 @@ impl Case {
             .iter()
             .filter(|s| (BASE[1]..BASE[2]).contains(&s.addr))
             .count();
-        let expected_reads = if self.denied || self.clobber || self.skip {
-            0
-        } else {
-            9
+        let expected_reads = match self.extra {
+            Extra::DenyTable => 0,
+            Extra::Hole => 8,
+            Extra::Image | Extra::Invalid => 17,
+            _ if self.denied || self.clobber || self.skip => 0,
+            _ => 9,
         };
         assert_eq!(reads, expected_reads, "{name}: window reads");
         for (ext, words) in [
@@ -614,4 +752,72 @@ fn half_observer_has_no_publication_authority() {
             Err("vmRead")
         );
     }
+}
+
+#[test]
+fn joined_forms_and_publication() {
+    use relift_gpu_amdgpu::lower::fast_body::{Pixel, emit_keyed};
+    for (extra, name) in [
+        (Extra::Half, "narrow_mix"),
+        (Extra::Nan, "mix_nan"),
+        (Extra::Compare, "alias"),
+        (Extra::Image, "resinfo"),
+        (Extra::Invalid, "image_fault"),
+        (Extra::Linked, "linked"),
+        (Extra::Ranges, "ranges"),
+        (Extra::DenyTable, "deny_table"),
+        (Extra::Hole, "range_hole"),
+    ] {
+        let linked = extra == Extra::Linked;
+        let words = extended(false, extra);
+        let c = Contract::check(graph(&words), controls_for(linked)).unwrap();
+        let pixel = linked.then_some(Pixel {
+            channels: [0xfff, 0, 0, 0],
+            flat: 4,
+            controls: &[0, 1, 0x402],
+            provoking_last: false,
+        });
+        let ranges = matches!(extra, Extra::Ranges | Extra::DenyTable | Extra::Hole).then_some(2);
+        let module = emit_keyed(&c, 1, &USERS, false, pixel, ranges).unwrap();
+        assert_eq!(
+            module.open.runtime_nan_stop_required,
+            matches!(extra, Extra::Half | Extra::Nan)
+        );
+        assert_eq!(module.ranges, ranges);
+        if let Some(link) = pixel {
+            fixture("linked_reader", "spv", &module.reader);
+            let err = emit(&c, 1, &USERS, false).unwrap_err();
+            assert!(err.contains("POS1 reader"), "{err}");
+            let mismatch = Pixel { flat: 0, ..link };
+            let err = emit_keyed(&c, 1, &USERS, false, Some(mismatch), None).unwrap_err();
+            assert!(err.contains("PARAM2 FLAT_SHADE"), "{err}");
+        }
+        Case {
+            extra,
+            ..Case::default()
+        }
+        .check(name, &module);
+    }
+}
+
+#[test]
+fn observer_effects_require_retirement() {
+    for opcode in [17, 18, 19, 20, 42] {
+        let read = 0x7e00_0000 | 6 << 17 | opcode << 9 | 0x104;
+        assert_eq!(prove(&graph(&[TYPED, DATA, read, VM0, END])), Err("vmRead"));
+        let words = [ONE, TYPED, DATA, VM0, read, END];
+        let g = graph(&words);
+        prove(&g).unwrap();
+        analyze(&g, 9).unwrap();
+    }
+    let query = [0xf038_0108, 0x0006_0600];
+    let [op, args] = query;
+    assert_eq!(
+        prove(&graph(&[0xf40c_0602, 0xfa00_0020, op, args, LG0, VM0, END])),
+        Err("scalarRead")
+    );
+    assert_eq!(
+        prove(&graph(&[op, args, 0x7e0e_0306, VM0, END])),
+        Err("vmRead")
+    );
 }
