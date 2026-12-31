@@ -51,7 +51,7 @@ impl Tx {
         self.op(op::BITWISE_OR, value, sign)
     }
 
-    fn narrow_half(&mut self, bits: u32) -> u32 {
+    pub(in crate::lower::valu) fn narrow_half(&mut self, bits: u32) -> u32 {
         let sign = self.opk(op::SHIFT_RIGHT_LOGICAL, bits, 16);
         let sign = self.opk(op::BITWISE_AND, sign, SIGN);
         let mut mag = self.opk(op::BITWISE_AND, bits, 0x7fff_ffff);
@@ -164,7 +164,10 @@ impl Tx {
         } else {
             i.op().opcode
         };
-        if self.waves.is_some() && self.wave64 && matches!(opcode, 0x18b | 0x1d2 | 0x1d3) {
+        if self.waves.is_some()
+            && self.wave64
+            && (matches!(opcode, 0x1d2 | 0x1d3) || opcode == 0x18b && self.wave_math.is_none())
+        {
             return unsupported(i, "unverified wave64 half conversion");
         }
         let packed = opcode >= 0x312;

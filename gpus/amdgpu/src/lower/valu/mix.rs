@@ -21,14 +21,18 @@ pub fn ps5_pixel_mix_sources(i: &Inst) -> Option<[(u32, u8); 3]> {
         (256.., 3, 0, 0) if matches!(sel, 0 | 3) => (),
         _ => return None,
     }
-    Some(std::array::from_fn(|n| {
+    Some(mix_sources(src, sel, half))
+}
+
+pub(super) fn mix_sources(src: [u32; 3], sel: u32, half: u32) -> [(u32, u8); 3] {
+    std::array::from_fn(|n| {
         let mask = if half & (1 << n) == 0 {
             3
         } else {
             1 << (sel >> n & 1)
         };
         (src[n], mask)
-    }))
+    })
 }
 
 impl Tx {
@@ -69,6 +73,17 @@ impl Tx {
         let Some(sources) = ps5_pixel_mix_sources(i) else {
             return unsupported(i, "pixel MIX sources or modifiers");
         };
+        self.emit_mix(i, sources, 6, false)
+    }
+
+    pub(super) fn emit_mix(
+        &mut self,
+        i: &Inst,
+        sources: [(u32, u8); 3],
+        select: u32,
+        clamp: bool,
+    ) -> Res<()> {
+        let target = Subword::new(i, select)?;
         let dst = self.vfield(i, "VDST")?;
         let abs = self.vfield(i, "NEG_HI")?;
         let neg = self.vfield(i, "NEG")?;
@@ -97,8 +112,18 @@ impl Tx {
                 }
                 x
             });
-            let result = t.interp_fma(a, b, c, false, true);
-            t.set_vreg(dst, lane, result);
+            let half = select != 6;
+            let result = t.interp_fma(a, b, c, half, true);
+            let result = if clamp && half {
+                let bits = t.expand_half(result);
+                let saturated = t.unit_clamp(bits, true);
+                t.half_rtz(saturated)
+            } else if clamp {
+                t.unit_clamp(result, true)
+            } else {
+                result
+            };
+            target.store(t, dst, lane, result, 2);
             Ok(())
         })
     }

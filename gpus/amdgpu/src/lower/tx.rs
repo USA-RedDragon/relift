@@ -1451,7 +1451,7 @@ impl Tx {
         if let Some(bank) = self
             .wave_math
             .or(self.fast_slots.is_some().then_some(false))
-            && let Some(result) = self.wave_float(i, bank)
+            && let Some(result) = self.wave_half(i).or_else(|| self.wave_float(i, bank))
         {
             return result;
         }
@@ -2203,7 +2203,7 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     translate(p, o, Variant::Default)
 }
 
-/// Ordinary PS5 compute wave ABI with opt-in measured FP32 instructions.
+/// Ordinary PS5 compute wave ABI with opt-in FP32, half and mixed instructions.
 /// `bank` promises the immutable graphics math ABI 3 buffer (GFX_TRIG_WORDS
 /// words at set 1 binding 2). Returns the required ABI, zero if unused.
 /// This is not a geometry launch or a proof of operand readiness.
@@ -2950,6 +2950,9 @@ fn translate_observed(
             }
             if !matches!(i.name(), "S_BRANCH" | "S_ENDPGM" | "S_TRAP") {
                 todo.push(k + 1);
+            }
+            if matches!(variant, Variant::WaveMath(_)) && super::valu::wave_half::handles(i) {
+                continue;
             }
             if i.name() == "S_CODE_END"
                 || ((i.name().contains("_F64") || i.name().contains("_F16"))

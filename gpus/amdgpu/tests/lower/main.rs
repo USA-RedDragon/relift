@@ -29,6 +29,7 @@ mod typed;
 mod valu;
 mod vertex_batch;
 mod vmem;
+mod wave_half;
 mod wave_math;
 
 #[test]

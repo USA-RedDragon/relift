@@ -14,6 +14,7 @@ mod rsq;
 pub(super) mod sampled_sdwa;
 mod sqrt;
 mod trig;
+pub(super) mod wave_half;
 pub(super) mod wave_math;
 
 use super::salu::cmp_op;

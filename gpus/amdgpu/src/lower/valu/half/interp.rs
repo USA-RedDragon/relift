@@ -141,7 +141,12 @@ impl Tx {
         let pos = self.op64(op::I_SUB, p, q);
         let diff = self.sel64(lt, neg, pos);
         let mag = self.sel64(same, sum, diff);
-        let result = self.interp_round(mag, top, sign, half, mix);
+        let result = self.interp_round(mag, top, sign, half, mix && !half);
+        if mix && half {
+            let finite = self.expand_half(result);
+            let bits = self.mix_special(a, b, c, finite);
+            return self.half_rtz(bits);
+        }
         if mix {
             return self.mix_special(a, b, c, result);
         }

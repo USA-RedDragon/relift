@@ -1,0 +1,130 @@
+use super::{Arg, EXEC_LO, Inst, Res, Subword, Tx, half, mix, unsupported};
+
+#[derive(Clone, Copy)]
+enum Form {
+    Expand,
+    Narrow,
+    Pack,
+    Max,
+    Mix(u32),
+}
+
+const FORMS: [(&str, Form); 7] = [
+    ("V_CVT_F32_F16", Form::Expand),
+    ("V_CVT_F16_F32", Form::Narrow),
+    ("V_CVT_PKRTZ_F16_F32", Form::Pack),
+    ("V_MAX_F16", Form::Max),
+    ("V_FMA_MIX_F32", Form::Mix(6)),
+    ("V_FMA_MIXLO_F16", Form::Mix(4)),
+    ("V_FMA_MIXHI_F16", Form::Mix(5)),
+];
+
+fn form(i: &Inst) -> Option<Form> {
+    FORMS
+        .iter()
+        .find(|entry| entry.0 == i.name())
+        .map(|entry| entry.1)
+}
+
+pub(in crate::lower) fn handles(i: &Inst) -> bool {
+    form(i).is_some()
+}
+
+impl Tx {
+    pub(in crate::lower) fn wave_half(&mut self, i: &Inst) -> Option<Res<()>> {
+        let kind = form(i)?;
+        let enc = i.encoding().name;
+        Some(match kind {
+            Form::Pack => match enc {
+                "ENC_VOP2" | "VOP2_INST_LITERAL" => self.valu(i),
+                "ENC_VOP3" | "VOP3_INST_LITERAL"
+                    if i.raw[0] & 0xff00 == 0 && matches!(i.raw[1] >> 18, 0 | 128) =>
+                {
+                    self.valu(i)
+                }
+                _ => unsupported(i, "PKRTZ controls"),
+            },
+            Form::Mix(select) => self.wave_mix(i, select),
+            Form::Max if half::accepts(i) => self.valu(i),
+            Form::Max if enc == "VOP2_VOP_SDWA" && i.field("DST_SEL") == Some(6) => {
+                unsupported(i, "DWORD MAX sibling unproved")
+            }
+            Form::Max if matches!(enc, "ENC_VOP2" | "VOP2_INST_LITERAL") => {
+                unsupported(i, "compact MAX sibling unproved")
+            }
+            Form::Max => unsupported(i, "wave MAX controls"),
+            Form::Expand | Form::Narrow
+                if half::convert::accepts(i) || half::convert::compact_expand(i) =>
+            {
+                self.convert_half(i)
+            }
+            Form::Narrow if matches!(enc, "ENC_VOP1" | "VOP1_INST_LITERAL") => {
+                unsupported(i, "compact narrow sibling unproved")
+            }
+            Form::Narrow if enc == "VOP1_VOP_SDWA" && i.field("DST_SEL") == Some(6) => {
+                unsupported(i, "DWORD narrow sibling unproved")
+            }
+            Form::Narrow | Form::Expand => self.wave_sdwa_half(i, matches!(kind, Form::Expand)),
+        })
+    }
+
+    fn wave_sdwa_half(&mut self, i: &Inst, expand: bool) -> Res<()> {
+        let bits = i.raw[1];
+        let controls = bits >> 8;
+        if i.encoding().name != "VOP1_VOP_SDWA"
+            || !matches!(
+                (expand, controls),
+                (true, 0x0406 | 0x0506) | (false, 0x0614 | 0x0615)
+            )
+        {
+            return unsupported(i, "half SDWA controls");
+        }
+        let src = Arg {
+            src: super::Src::Vgpr(bits & 255),
+            select: Subword::new(i, controls >> 8)?,
+            sext: false,
+            abs: false,
+            neg: false,
+        };
+        let target = Subword::new(i, controls & 7)?;
+        let dst = self.vfield(i, "VDST")?;
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let input = t.arg(src, lane);
+            let result = if expand {
+                t.expand_half(input)
+            } else {
+                t.narrow_half(input)
+            };
+            target.store(t, dst, lane, result, 2);
+            Ok(())
+        })
+    }
+
+    fn wave_mix(&mut self, i: &Inst, select: u32) -> Res<()> {
+        let [w, z, ..] = i.raw;
+        if !matches!(i.encoding().name, "ENC_VOP3P" | "VOP3P_INST_LITERAL") || w & 0x0380_0000 != 0
+        {
+            return unsupported(i, "MIX reserved fields");
+        }
+        let clamp = w & 0x8000 != 0;
+        if select != 6 && !clamp {
+            return unsupported(i, "MIX half NaN payload unproved");
+        }
+        if clamp
+            && (self.compute_sdwa_dx10_clamp.or(self.dx10_clamp) != Some(true)
+                || self.dx10_clamp == Some(false))
+        {
+            return unsupported(i, "MIX requires DX10 clamp");
+        }
+        let src = [z & 511, z >> 9 & 511, z >> 18 & 511];
+        let sources = mix::mix_sources(src, w >> 11 & 7, (z >> 27 & 3) | (w >> 12 & 4));
+        if sources
+            .iter()
+            .any(|&(code, mask)| mask != 3 && (240..=248).contains(&code))
+        {
+            return unsupported(i, "MIX half inline float");
+        }
+        self.emit_mix(i, sources, select, clamp)
+    }
+}
