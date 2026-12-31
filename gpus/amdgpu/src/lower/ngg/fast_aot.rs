@@ -297,11 +297,11 @@ impl<'a> Contract<'a> {
         let rows = access(&graph, controls.users())?;
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;
-        let runtime_nan_stop_required = graph
-            .graph()
-            .nodes
-            .iter()
-            .any(|node| crate::lower::valu::wave_half::nan_select(&node.inst).is_some());
+        let runtime_nan_stop_required = graph.graph().nodes.iter().any(|node| {
+            let i = &node.inst;
+            crate::lower::valu::wave_half::nan_select(i).is_some()
+                || crate::lower::valu::wave_math::modified_mul(i) && i.field("CLAMP") == Some(0)
+        });
         let math_table_required = graph
             .graph()
             .nodes

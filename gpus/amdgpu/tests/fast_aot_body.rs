@@ -693,11 +693,18 @@ fn compact_users_and_saved_product() {
         assert_eq!(module.users, users);
         assert_eq!(module.entry_users, [10, 0, 1, 2, 4, 5, 6, 7, 11, 8, 9]);
         assert_eq!(module.unsupplied_users, [12]);
+        assert!(module.open.runtime_nan_stop_required);
         Case {
             extra: Extra::Product,
             ..Case::default()
         }
         .check(&format!("saved{waves}"), &module);
+    }
+    words[12] |= 1 << 13;
+    let clamped = Contract::check(graph(&words), with_users(12)).unwrap();
+    for waves in [1, 2] {
+        let module = emit(&clamped, waves, &users, false).unwrap();
+        assert!(!module.open.runtime_nan_stop_required);
     }
     words.insert(14, 0xbe9003c1);
     let widened = Contract::check(graph(&words), with_users(12)).unwrap();
