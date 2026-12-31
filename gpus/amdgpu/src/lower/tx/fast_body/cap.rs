@@ -100,11 +100,11 @@ impl Path {
 
 /// A path ends at the first write, but a read at the same site precedes
 /// that write. A reachable use without a write defeats the whole candidate.
-fn covered(c: &Contract<'_>, reg: Register) -> Result<bool, &'static str> {
+fn covered(c: &Contract<'_>, reg: Register, end: usize) -> Result<bool, &'static str> {
     let nodes = &c.graph().graph().nodes;
     let mut pending = vec![None; nodes.len()];
     pending[0] = Some(Path::default());
-    for (k, (node, row)) in nodes.iter().zip(c.access()).enumerate() {
+    for (k, (node, row)) in nodes.iter().zip(c.access()).take(end).enumerate() {
         let Some(mut path) = pending[k].take() else {
             continue;
         };
@@ -125,6 +125,10 @@ fn covered(c: &Contract<'_>, reg: Register) -> Result<bool, &'static str> {
     Ok(true)
 }
 
+/// Every back edge in an OrdinaryGraph has a guard. Before the least
+/// header all predecessors are earlier, so no path can revisit a test.
+/// Beyond that cut rely only on independently converged readiness. Root
+/// and bound reads in the loop machinery do not pass through issue.
 pub(super) fn refine(
     c: &Contract<'_>,
     scalars: &mut BTreeSet<u8>,
@@ -134,13 +138,26 @@ pub(super) fn refine(
     if scalars.len() <= count {
         return Ok(None);
     }
-    if scalars.len() != count + 1 || c.graph().cyclic() {
+    if scalars.len() != count + 1 {
         return Err("FAST user capacity");
     }
+    let nodes = &c.graph().graph().nodes;
+    let guards = &c.graph().guards;
+    let end = guards.iter().map(|g| g.header).min().unwrap_or(nodes.len());
     for r in scalars.clone() {
         let reg = Scalar(u32::from(r));
-        if covered(c, reg)? {
-            for (node, row) in c.graph().graph().nodes.iter().zip(c.access()) {
+        if guards
+            .iter()
+            .any(|g| g.bound == u32::from(r) || g.root == r || g.root + 1 == r)
+            || nodes.iter().zip(c.access()).skip(end).any(|(node, row)| {
+                row.read.contains(&reg)
+                    && proven.get(&node.word).copied().unwrap_or_default() & (1_u128 << r) == 0
+            })
+        {
+            continue;
+        }
+        if covered(c, reg, end)? {
+            for (node, row) in nodes.iter().zip(c.access()).take(end) {
                 if row.read.contains(&reg) {
                     *proven.entry(node.word).or_default() |= 1_u128 << r;
                 }

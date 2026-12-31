@@ -59,7 +59,17 @@ fn repeated_compare() {
 fn violated_guard_faults() {
     let words = leader(&guarded(HIGH));
     let c = contract(&words);
-    let mut module = emit(&c, 1, &USERS, false).unwrap();
+    force_fault(emit(&c, 1, &USERS, false).unwrap(), "cap_fault");
+}
+
+#[test]
+fn violated_prefix_faults_before_loop() {
+    let words = counted_prefix(&guarded(HIGH), &[]);
+    let c = Contract::check(graph(&words), with_users(11)).unwrap();
+    force_fault(emit(&c, 1, &loops::USERS11, false).unwrap(), "prefix_fault");
+}
+
+fn force_fault(mut module: Conditional<'_>, name: &str) {
     let mut stream = &mut module.compute[5..];
     let mut literal = None;
     let mut comparisons = 0;
@@ -82,7 +92,7 @@ fn violated_guard_faults() {
         offset: Some((1 << 6, 0)),
         ..Case::default()
     }
-    .check("cap_fault", &module);
+    .check(name, &module);
 }
 
 fn refuses(extra: &[u32]) {
@@ -133,15 +143,126 @@ fn existing_roster_is_preserved() {
     assert_eq!(module.unsupplied_users, [21, 22]);
 }
 
-#[test]
-fn no_cross_turn_proof() {
-    let mut words = loops::counted(&[]);
-    let prefix = guarded(HIGH);
+fn counted_prefix(prefix: &[u32], body: &[u32]) -> Vec<u32> {
+    let mut words = loops::counted(body);
     words[10] += prefix.len() as u32;
-    words.splice(11..11, prefix);
-    let c = Contract::check(graph(&words), with_users(11)).unwrap();
+    words.splice(11..11, prefix.iter().copied());
+    words
+}
+
+#[test]
+fn repeated_compare_before_loop() {
+    for (arm, limit) in [("skip", HIGH), ("save", 14)] {
+        let words = counted_prefix(&guarded(limit), &[]);
+        let c = Contract::check(graph(&words), with_users(11)).unwrap();
+        assert!(c.graph().cyclic());
+        let key = requirements(&c).expect("pre-loop repeated compare");
+        assert_eq!(key.scalars, loops::USERS11);
+        for waves in [1, 2] {
+            let module = emit(&c, waves, &loops::USERS11, false).unwrap();
+            assert_eq!(module.entry_users, loops::USERS11);
+            fixture("reader", "spv", &module.reader);
+            for turns in [0, 1, 17] {
+                Case {
+                    turns: Some(turns),
+                    ..Case::default()
+                }
+                .check(&format!("prefix_{arm}_{waves}_{turns}"), &module);
+            }
+        }
+    }
+}
+
+fn loop_refuses(words: &[u32]) {
+    let c = Contract::check(graph(words), with_users(11)).unwrap();
     assert!(c.graph().cyclic());
     assert_eq!(requirements(&c).unwrap_err(), "FAST user capacity");
+    assert_eq!(
+        emit(&c, 1, &loops::USERS11, false).unwrap_err(),
+        "FAST user capacity"
+    );
+}
+
+/// s20 already receives a waited load before the header. Use s21 to make
+/// the read in the loop a genuine entry demand even on the first turn.
+fn guard21() -> Vec<u32> {
+    let mut guard = guarded(14);
+    guard[3] += 1 << 16;
+    guard[9] += 1;
+    guard[10] += 1;
+    guard
+}
+
+#[test]
+fn later_use_requires_a_definition_on_both_arms() {
+    let save = SAVE + (1 << 16);
+    let read = ADD + 1;
+    let prefix = guard21();
+    let both = counted_prefix(&prefix, &[save, 0xbf86_0001, save, read]);
+    let c = Contract::check(graph(&both), with_users(11)).unwrap();
+    let uses = analyze(c.graph(), 11).unwrap();
+    let later = uses
+        .iter()
+        .rfind(|site| site.register == Scalar(21))
+        .unwrap();
+    assert_eq!(later.verdict, Verdict::Proven);
+    assert_eq!(requirements(&c).unwrap().scalars, loops::USERS11);
+    assert_eq!(
+        emit(&c, 1, &loops::USERS11, false).unwrap().entry_users,
+        loops::USERS11
+    );
+    let partial = counted_prefix(&prefix, &[0xbf86_0001, save, read]);
+    let uses = analyze(&graph(&partial), 11).unwrap();
+    let later = uses
+        .iter()
+        .rfind(|site| site.register == Scalar(21))
+        .unwrap();
+    assert_eq!(later.verdict, Verdict::Entry(1));
+    loop_refuses(&partial);
+}
+
+#[test]
+fn later_use_still_requires_retirement() {
+    let body = [0xf420_054c, 0xfa00_0004, ADD + 1, LG0];
+    let words = counted_prefix(&guard21(), &body);
+    let c = Contract::check(graph(&words), with_users(11)).unwrap();
+    assert_eq!(requirements(&c).unwrap().scalars, loops::USERS11);
+    assert_eq!(prove(c.graph()), Err("scalarRead"));
+    assert_eq!(
+        emit(&c, 1, &loops::USERS11, false).unwrap_err(),
+        "FAST wait scalarRead"
+    );
+}
+
+#[test]
+fn no_cross_turn_proof() {
+    let mut bound = guarded(14);
+    bound[3] += 8 << 16;
+    bound[9] += 8;
+    bound[10] += 8;
+    loop_refuses(&counted_prefix(&bound, &[]));
+    let mut guard = guard21();
+    loop_refuses(&counted_prefix(&[], &guard));
+    guard[0] |= 1;
+    guard[6] |= 1;
+    let mut body = guard.split_off(6);
+    body.push(0xbe81_038f);
+    loop_refuses(&counted_prefix(&guard, &body));
+}
+
+#[test]
+fn prefix_reentry_and_bypass() {
+    let mut prefix = guarded(HIGH);
+    prefix.insert(0, 0xbf86_0009);
+    loop_refuses(&counted_prefix(&prefix, &[]));
+    let mut words = counted_prefix(&guarded(HIGH), &[]);
+    let latch = words.iter().position(|&w: &u32| w >> 16 == 0xbf82).unwrap();
+    words[latch] = 0xbf82_0000 | (11_i16 - latch as i16 - 1) as u16 as u32;
+    let decoded = Graph::decode(Isa::Ps5, &words).unwrap();
+    assert_eq!(
+        OrdinaryGraph::compare(&words, &decoded).unwrap_err(),
+        "FAST graph backward edge"
+    );
 }
 
 #[test]
