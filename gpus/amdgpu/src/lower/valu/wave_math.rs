@@ -73,7 +73,14 @@ impl Tx {
         self.mix_special(a, b, zero, finite)
     }
 
+    /// FAST observer and body only. RDNA 2 §6.2.3: either VCC dword is
+    /// uniform data, not a mask. The ordinary SDWA path reads it through
+    /// scode32 before the lane loop, recording the selected word for readiness.
     pub(in crate::lower) fn measured_mul(&mut self, i: &Inst) -> Res<()> {
+        self.modified_product(i, true)
+    }
+
+    fn modified_product(&mut self, i: &Inst, allow_vcc: bool) -> Res<()> {
         if !modified_mul(i) || !sampled_sdwa::modified(i) {
             return unsupported(i, "MUL DWORD selectors, padding or source controls");
         }
@@ -82,10 +89,13 @@ impl Tx {
             return unsupported(i, "MUL two scalar sources");
         }
         for (bit, field) in [(23, "VSRC0"), (31, "VSRC1")] {
-            if bits & (1 << bit) != 0
-                && !matches!(i.field(field), Some(0..=105 | 128..=208 | 240..=248))
-            {
-                return unsupported(i, "MUL scalar source");
+            if bits & (1 << bit) == 0 {
+                continue;
+            }
+            match i.field(field) {
+                Some(0..=105 | 128..=208 | 240..=248) => {}
+                Some(106 | 107) if allow_vcc => {}
+                _ => return unsupported(i, "MUL scalar source"),
             }
         }
         self.valu_inner(i, true)
@@ -96,7 +106,7 @@ impl Tx {
             if self.compute_sdwa_dx10_clamp != Some(true) || self.dx10_clamp == Some(false) {
                 return Some(unsupported(i, "MUL requires DX10_CLAMP on"));
             }
-            return Some(self.measured_mul(i));
+            return Some(self.modified_product(i, false));
         }
         let (_, kind) = UNARY.iter().copied().find(|(name, _)| *name == i.name())?;
         let src = i.field("SRC0").unwrap_or(0);

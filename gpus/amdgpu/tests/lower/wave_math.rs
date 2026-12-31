@@ -178,6 +178,12 @@ fn wave_math_guards() {
             refuse(valid.clone(), &bad, true, "Wave64 c0");
         }
     }
+    refuse(
+        vec![vop2(8, 3, 249, 2)[0], 0x0686_c66a],
+        &o,
+        false,
+        "MUL scalar source",
+    );
     for bits in [0x0606_c602, 0x0606_4602, 0x0606_2602, 0x0606_8602] {
         let valid = vec![vop2(8, 3, 249, 2)[0], bits];
         let p = Isa::Ps5

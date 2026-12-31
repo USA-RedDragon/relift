@@ -34,6 +34,22 @@ fn check(body: &[u32]) -> Result<(), &'static str> {
 }
 
 #[test]
+fn mulsrc_retirement() {
+    for (mul, controls, reg) in [(0x100008f9, 0x0686466a, 106), (0x1000d6f9, 0x8606c603, 107)] {
+        let load = 0xf4000000 | (reg << 6);
+        assert_eq!(check(&[load, OFFSET, LG0, mul, controls]), Ok(()));
+        assert_eq!(
+            check(&[load, OFFSET, LG1, mul, controls, LG0]),
+            Err("scalarRead")
+        );
+        assert_eq!(
+            check(&[load, OFFSET, 0x7d840080, LG0, mul, controls]),
+            Err("scalarOverwrite")
+        );
+    }
+}
+
+#[test]
 fn oldest_load_only() {
     assert_eq!(check(&[LOAD, V2, LOAD, V3, VM1, USE2, VM0]), Ok(()));
     assert_eq!(check(&[LOAD, V2, LOAD, V3, VM1, USE3, VM0]), Err("vmRead"));

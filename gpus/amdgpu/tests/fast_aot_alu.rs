@@ -442,6 +442,56 @@ fn mulmod_boundary() {
     product_case("neg1", HALF | 0x10000000, 2, p, tie, Some(0));
 }
 
+/// The ballot writes two different FP32 bit patterns. Each half is a
+/// uniform data operand for both Wave64 passes, not a per-lane predicate.
+#[test]
+fn mulsrc_exact() {
+    let words = [
+        0x7d840080,
+        MUL | (1 << 17),
+        0x0686466a,
+        (MUL & !(255 << 9)) | (2 << 17) | (107 << 9),
+        0x8606c603,
+        MUL | (5 << 17),
+        0x0686266b,
+        MUL | (6 << 17),
+        0x0696c66b,
+        MUL | (7 << 17),
+        0x2686266a,
+    ];
+    for waves in [1, 2] {
+        let code = options().fast_alu_audit(&words, waves).unwrap();
+        let (mut abi, mut want) = fixture(waves, 17);
+        for (n, w) in abi[48..].as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
+            let dst = &mut want[16 + n * OUT..][..OUT];
+            let (lo, hi, twice, half) = if n == 0 {
+                (0x3f000000, 0x40800000, 0x3f800000, 0x40000000)
+            } else {
+                (0xbf800000, 0x3e800000, 0xc0000000, 0x3e000000)
+            };
+            w[3..5].copy_from_slice(&[lo | 1, hi | 2]);
+            dst[9..13].copy_from_slice(&[lo, hi, w[3], w[4]]);
+            for lane in 0..64 {
+                let bit = 1u32 << (lane % 32);
+                let active = w[3 + lane / 32] & bit != 0;
+                let cmp = u32::from(dst[9 + lane / 32] & bit == 0);
+                for (reg, value) in [(0, cmp), (3, 0x3f800000), (4, 0x3f800000)] {
+                    w[34 + reg * 66 + lane] = value;
+                    dst[16 + reg * 64 + lane] = value;
+                }
+                if active {
+                    dst[16 + 64 + lane] = twice;
+                    dst[16 + 128 + lane] = half;
+                    dst[16 + 5 * 64 + lane] = if n == 0 { 0x3f800000 } else { hi };
+                    dst[16 + 6 * 64 + lane] = half | 0x80000000;
+                    dst[16 + 7 * 64 + lane] = if n == 0 { lo } else { 0 };
+                }
+            }
+        }
+        check(&format!("mulsrc-{waves}"), &code, &abi, &want);
+    }
+}
+
 #[test]
 fn mulmod_refusals() {
     for (bits, why) in [
@@ -450,7 +500,12 @@ fn mulmod_refusals() {
         (CLAMP | 0x08000000, "MUL DWORD"),
         (HALF | 0x40000000, "MUL DWORD"),
         (HALF | 0x80800000, "MUL two scalar"),
-        (0x0686c66a, "MUL scalar source"),
+        (0x0686c66c, "MUL scalar source"),
+        (0x0686c67c, "MUL scalar source"),
+        (0x0686c67e, "MUL scalar source"),
+        (0x0686c6fb, "MUL scalar source"),
+        (0x0686c6ff, "MUL scalar source"),
+        (0x8686c66a, "MUL two scalar"),
     ] {
         let error = options().fast_alu_audit(&[MUL, bits], 1).unwrap_err();
         assert!(error.to_string().contains(why), "{error}");

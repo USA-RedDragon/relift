@@ -38,6 +38,17 @@ fn at(code: &[u32], word: usize, reg: Register) -> Verdict {
 }
 
 #[test]
+fn mulsrc_readiness() {
+    let cmp = 0x7d840080;
+    for (mul, controls, reg) in [(0x100008f9, 0x0686466a, 106), (0x1000d6f9, 0x8606c603, 107)] {
+        assert_eq!(at(&[mul, controls, END], 0, Scalar(reg)), Entry(1));
+        assert_eq!(at(&[cmp, mul, controls, END], 1, Scalar(reg)), Proven);
+        let skipped = [0xbf840001, cmp, mul, controls, END];
+        assert_eq!(at(&skipped, 2, Scalar(reg)), Entry(1));
+    }
+}
+
+#[test]
 fn diamond_requires_both_arms() {
     let mut code = [FULL, 0xbf840002, WRITE, 0xbf820001, WRITE, READ, END];
     assert_eq!(at(&code, 5, Vector(2)), Proven);

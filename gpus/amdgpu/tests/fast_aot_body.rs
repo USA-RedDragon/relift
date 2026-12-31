@@ -715,6 +715,25 @@ fn compact_users_and_saved_product() {
     assert!(required.rows.iter().any(|&(r, _)| r == 16));
 }
 
+/// A VCC uniform of 1.0 halves the LDS value before exporting depth.
+#[test]
+fn mulsrc_publication() {
+    let mut words = program(false);
+    assert_eq!(words[9], LG0);
+    let mul = (8 << 25) | (6 << 17) | (6 << 9) | 249;
+    words.splice(10..10, [0xbeea03f2, mul, 0x0686c66a]);
+    let c = contract(&words);
+    for waves in [1, 2] {
+        let module = emit(&c, waves, &USERS, false).unwrap();
+        assert!(module.open.runtime_nan_stop_required);
+        Case {
+            extra: Extra::Product,
+            ..Case::default()
+        }
+        .check(&format!("mulsrc-depth{waves}"), &module);
+    }
+}
+
 #[test]
 fn mulmod_publication() {
     let mut words = program(false);
