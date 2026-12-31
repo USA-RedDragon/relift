@@ -151,9 +151,50 @@ static bool mat_run(mat_walk *w, unsigned slot)
     return rl_orbis_agc_write(w->dst, zero, sizeof zero) && rl_orbis_draw_execute(&programs, w->p, &k, &draw);
 }
 
+/** @brief A version miss may refill a spare, never create a view in either worker. */
+static VkResult RLVK_CALL mat_unexpected_view(VkDevice device, const VkImageViewCreateInfo *info,
+                                               const VkAllocationCallbacks *alloc, VkImageView *view)
+{
+    (void)device;
+    (void)info;
+    (void)alloc;
+    (void)view;
+    return VK_ERROR_INITIALIZATION_FAILED;
+}
+
+static rlvk_proc RLVK_CALL mat_warm_proc(rlvk_handle device, const char *name)
+{
+    if (!strcmp(name, "vkCreateImageView"))
+        return (rlvk_proc)mat_unexpected_view;
+    return mat_proc(device, name);
+}
+
+typedef struct mat_queue {
+    mat_walk *walk;
+    pthread_barrier_t *ready;
+    uint64_t invalidate;
+} mat_queue;
+
+static bool mat_sync(pthread_barrier_t *ready)
+{
+    int rc = pthread_barrier_wait(ready);
+    return !rc || rc == PTHREAD_BARRIER_SERIAL_THREAD;
+}
+
 static void *mat_worker(void *arg)
 {
-    mat_walk *w = arg;
+    mat_queue *q = arg;
+    mat_walk *w = q->walk;
+    bool ok = mat_sync(q->ready) && rl_ps_versions_lock();
+    if (ok) {
+        rl_versions_write_locked(q->invalidate, 1);
+        rl_ps_versions_unlock();
+    }
+    /** @brief Both shared witnesses are stale. Race fresh records before any
+     * target writes or Vulkan submissions can order the two workers. */
+    ok = mat_sync(q->ready) && ok && rl_orbis_texture_version(mat_src, MAT_PAGE, 0);
+    if (!mat_sync(q->ready) || !ok)
+        return arg;
     for (unsigned i = 0; i < 12; ++i)
         if (!mat_run(w, i % 2) || !mat_pixels(w->dst, i % 2 ? 0xff332244 : 0xff332211) || mat_copies != (i ? 0u : 2u))
             return arg;
@@ -272,11 +313,25 @@ static void mat_test(bool parallel)
     if (parallel) {
         mat_walk other = mat_make(&device, 1);
         CHECK(other.p);
+        pthread_barrier_t ready;
+        mat_queue queues[] = { { &w, &ready, mat_src }, { &other, &ready, mat_src + 3 * MAT_PAGE } };
+        for (unsigned i = 0; i < 2; ++i) {
+            mat_walk *walk = queues[i].walk;
+            CHECK(mat_run(walk, 0));
+            CHECK(mat_pixels(walk->dst, 0xff332211));
+            CHECK_EQ(mat_copies, 2);
+            CHECK(mat_run(walk, 1));
+            CHECK(mat_pixels(walk->dst, 0xff332244));
+            CHECK_EQ(mat_copies, 0);
+        }
+        device.vkGetDeviceProcAddr = mat_warm_proc;
+        CHECK_EQ(pthread_barrier_init(&ready, NULL, 2), 0);
         pthread_t thread;
         void *result;
-        CHECK_EQ(pthread_create(&thread, NULL, mat_worker, &other), 0);
-        void *first = mat_worker(&w);
+        CHECK_EQ(pthread_create(&thread, NULL, mat_worker, &queues[1]), 0);
+        void *first = mat_worker(&queues[0]);
         CHECK_EQ(pthread_join(thread, &result), 0);
+        CHECK_EQ(pthread_barrier_destroy(&ready), 0);
         CHECK(!first && !result);
         rl_orbis_pm4_free(other.p);
     } else {
