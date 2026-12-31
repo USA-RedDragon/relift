@@ -211,7 +211,8 @@ fn wasi_cartridge_streams_the_lcd_and_samples_the_browser_pad() {
             .arg("-e")
             .arg(
                 r"const { WASI } = require('node:wasi');
-const wasi = new WASI({version: 'preview1', args: ['program.wasm'], preopens: {'/relift': process.argv[1]}});
+const wasi = new WASI({version: 'preview1', preopens: {'/relift': process.argv[1]},
+    args: ['program.wasm', '--relift-set', 'picture.monochrome_palette=grayscale']});
 const moduleBytes = require('node:fs').readFileSync(process.argv[2]);
 const instance = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes),
     {wasi_snapshot_preview1: wasi.wasiImport});

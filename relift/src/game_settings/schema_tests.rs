@@ -103,6 +103,7 @@ fn declared(
         "core/input.c",
         "core/input_script.c",
         "core/touchpad.c",
+        "core/touchpad_layout.c",
         "core/touchpad_draw.c",
         "core/touchpad_font.c",
         "core/mouse.c",
@@ -218,6 +219,7 @@ fn the_runtime_schema_in_c_equals_the_list_in_rust() {
         ],
         &[
             "gpuapi/vk/vk_settings.c",
+            "guests/switch/ports_gen.c",
             "guests/switch/settings.c",
             "guests/switch/touchpad.c",
             "cpus/arm64/pac.c",
