@@ -9,6 +9,8 @@ use relift_gpu_amdgpu::{Decode, Isa};
 use relift_gpu_spvi::{Memory, Module, Run};
 use std::path::Path;
 
+mod query;
+
 const KEEP: u32 = 0xdead_beef;
 const MASK: u64 = 0x5555_5555_aaaa_aaaa;
 const HALF: u32 = 0x3f00_0000;

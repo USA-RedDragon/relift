@@ -22,6 +22,8 @@
 //! fixed-point coordinate precision near texel edges. Any other T# or S#
 //! makes the access read zero or be dropped and sets [`fault::IMAGE`].
 
+mod resinfo;
+
 use super::fault;
 use super::tx::{EXEC_LO, Res, Tx, unsupported};
 use crate::Inst;
@@ -261,6 +263,7 @@ impl Tx {
             return self.image_load_256b_s(i);
         }
         let kind = match i.name() {
+            "IMAGE_GET_RESINFO" if self.wave_forms => return self.wave_resinfo(i),
             "IMAGE_LOAD" => Kind::Load,
             "IMAGE_STORE" => Kind::Store,
             "IMAGE_SAMPLE" | "IMAGE_SAMPLE_LZ" => Kind::Sample,
