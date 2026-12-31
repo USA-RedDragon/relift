@@ -28,6 +28,14 @@ TEST(orbis_fast_unit_profile_join)
         CHECK(why && !strcmp(why, cases[i].reason));
         CHECK(!f->calls && !memcmp(saved, &f->out, sizeof saved));
     }
+    rl_fast_unit_input store = f->input;
+    store.pin = &store_build;
+    store.offer = &store_offer;
+    const rl_fast_unit_link_input linked = { .seal = &ul_link1 };
+    rl_fast_unit_linked_match rejected = { 0 };
+    const char *mixed = rl_fast_unit_linked_compare(NULL, NULL, NULL, &store, &linked, &rejected);
+    CHECK(mixed && !strcmp(mixed, "FAST unit linked plus store"));
+    CHECK(!rejected.seal && !rejected.unit.pin && !rejected.unit.open);
     CHECK(!rl_orbis_fast_unit_observe(&f->input, dh_capture, &t, &f->out));
     CHECK(f->calls == 1 && f->out.pin == &unit_build && f->out.open == RL_FAST_UNIT_UNOBSERVED_WRITES);
     CHECK(f->out.start.row_count == 5 && !memcmp(f->out.start.values, f->start.values, sizeof f->start.values));
