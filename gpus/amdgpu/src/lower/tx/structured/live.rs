@@ -245,7 +245,7 @@ impl<'a> Invocation<'a> {
         t.m.emit_void(op::BRANCH_CONDITIONAL, &[condition, abort, run]);
         t.m.emit_void(op::LABEL, &[abort]);
         self.report(t, self.fault);
-        t.m.emit_void(op::RETURN, &[]);
+        t.m.emit_void(op::KILL, &[]);
         t.m.emit_void(op::LABEL, &[run]);
     }
 

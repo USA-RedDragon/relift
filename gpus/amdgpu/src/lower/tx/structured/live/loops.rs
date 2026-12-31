@@ -104,7 +104,7 @@ pub(super) fn emit(
     let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
     let real = t.not_b(inactive);
     t.guarded(real, |t| report(t, fault));
-    t.m.emit_void(op::RETURN, &[]);
+    t.m.emit_void(op::KILL, &[]);
     t.m.emit_void(op::LABEL, &[run]);
     let remaining = t.opk(op::I_SUB, left, 1);
     t.st(fuel, remaining);
