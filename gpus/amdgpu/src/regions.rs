@@ -90,7 +90,15 @@ pub fn build(graph: &Graph) -> Result<Plan, Stop> {
     if reached.contains(&false) {
         return Err(Stop::Unreachable);
     }
-    let headers = natural_loops(&succ).ok_or(Stop::Irreducible)?;
+    let forward = succ
+        .iter()
+        .enumerate()
+        .all(|(u, edges)| edges.iter().all(|&v| u < v));
+    let headers = if forward {
+        Headers::new()
+    } else {
+        natural_loops(&succ).ok_or(Stop::Irreducible)?
+    };
     let mut loops = BTreeMap::new();
     for (&h, (mask, targets)) in &headers {
         let members = (0..n).filter(|&u| mask[u]).collect::<Vec<_>>();

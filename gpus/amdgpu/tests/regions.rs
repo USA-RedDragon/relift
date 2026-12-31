@@ -247,3 +247,25 @@ fn random_reducible_traces() {
     }
     assert!(cyclic > 50);
 }
+
+#[test]
+fn forward_edges_keep_guards_without_loop_analysis() {
+    let plan = checked(&[branch(2, 1), Flow::Next(2), Flow::End]);
+    assert!(plan.loops.is_empty());
+    assert_eq!(plan.root.len(), 3);
+    assert_eq!(plan.root[0].guard, None);
+    assert_eq!(plan.root[1].guard, Some(1));
+    assert_eq!(plan.root[2].guard, Some(2));
+    assert_eq!(plan.root[1].tail, Tail::Go(Edge::Enable(2)));
+    assert_eq!(plan.root[2].tail, Tail::End);
+}
+
+#[test]
+fn equal_target_needs_loop_analysis_despite_cached_shape() {
+    let g = graph(&[Flow::Next(1), branch(1, 2), Flow::End]);
+    assert_eq!(g.shape, Shape::Acyclic);
+    let plan = build(&g).unwrap();
+    assert_eq!(plan.loops[&1].members, [1]);
+    assert_eq!(plan.loops[&1].exits, [2]);
+    assert!(equivalent(&g, &plan));
+}
