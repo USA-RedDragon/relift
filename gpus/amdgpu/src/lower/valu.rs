@@ -1876,7 +1876,11 @@ impl Tx {
         if vop3 && !half_result && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
-        if self.wave_forms && name == "V_MUL_F32" && get("OMOD") | get("CLAMP") != 0 {
+        if self.wave_forms
+            && !measured_mul
+            && name == "V_MUL_F32"
+            && get("OMOD") | get("CLAMP") != 0
+        {
             return unsupported(i, "modified MUL needs pre-round underflow proof");
         }
         let wave_mad = self.wave_forms
