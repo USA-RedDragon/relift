@@ -323,6 +323,8 @@ impl Plan {
         t.access = Some(super::RegisterAccess::default());
         if let Some(proof) = self.hooks.narrow.get(&k) {
             t.narrow_tracking = Some(proof.tracking(i).ok_or_else(|| stop("sibling site"))?);
+        } else if crate::lower::valu::wave_half::tracked(i) {
+            return Err(stop("missing sibling proof"));
         }
         t.when(ok, |t| emit(t, wave, k, i))?;
         if t.narrow_tracking.is_some() {
