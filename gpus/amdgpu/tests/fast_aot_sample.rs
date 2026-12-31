@@ -627,7 +627,9 @@ fn packed_scope_keeps_independent_stops() {
         let words = program(&[0xd5410003, src]);
         let contract = Contract::check(graph(&words), controls()).unwrap();
         for waves in [1, 2] {
-            emit(&contract, waves, &USERS, false).unwrap();
+            let result = emit(&contract, waves, &USERS, false).unwrap();
+            assert_eq!(result.original, words.as_slice());
+            assert_eq!(result.waves, waves);
         }
         let bad = program(&[0xd5410803, src]);
         let reason = Contract::check(graph(&bad), controls()).unwrap_err();
