@@ -85,6 +85,7 @@ pub(super) fn unsupported<T>(i: &Inst, why: &str) -> Res<T> {
 pub(super) struct Tx {
     access: Option<RegisterAccess>,
     fast_slots: Option<fast_slots::Layout>,
+    range_table: bool,
     pub m: Module,
     pub glsl: u32,
     pub u32t: u32,
@@ -258,6 +259,7 @@ impl Tx {
         Tx {
             access: None,
             fast_slots: None,
+            range_table: false,
             m,
             glsl,
             u32t,
@@ -2177,6 +2179,7 @@ pub(super) mod fast_emit;
 mod fast_entry;
 mod fast_lds;
 mod fast_links;
+mod fast_ranges;
 mod fast_scalar;
 mod fast_slots;
 mod layered;

@@ -33,6 +33,7 @@ pub(super) struct Hooks {
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
     pub(super) linked: Option<Leader>,
+    pub(super) ranges: Option<u32>,
 }
 
 pub(super) struct Plan {
@@ -179,7 +180,14 @@ impl Plan {
             scratch: storage(t, 3),
         };
         let stride = 32 + 66 * self.rows.len() as u32;
-        let words = 48 + stride * self.waves;
+        let (version, trailer) = match self.hooks.ranges {
+            None => (1, 0),
+            Some(capacity @ 1..=super::fast_ranges::MAX_SLOTS) => {
+                (2, capacity * super::fast_ranges::WIDTH)
+            }
+            Some(_) => return Err(stop("range capacity")),
+        };
+        let words = 48 + stride * self.waves + trailer;
         let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[t.buf, 0]);
         let wrong = t.testk(op::I_NOT_EQUAL, len, words);
         wave.fail(t, wrong, HEADER);
@@ -189,7 +197,7 @@ impl Plan {
         let ok = wave.ok(t);
         t.when(ok, |t| {
             let header = [
-                1,
+                version,
                 words,
                 self.waves,
                 self.users.len() as u32,
@@ -246,6 +254,11 @@ impl Plan {
         })?;
         let ok = wave.ok(t);
         t.when(ok, |t| self.seed(t, base))?;
+        if let Some(capacity) = self.hooks.ranges {
+            t.range_table = true;
+            let ok = wave.ok(t);
+            t.when(ok, |t| super::fast_ranges::init(t, wave.fault, capacity))?;
+        }
         if let Some(init) = self.hooks.init {
             init(t, wave)?;
         }

@@ -5,8 +5,8 @@ pub(super) use super::fast_scalar::{
 };
 use super::{LowerError, Options, Res, Tx, op};
 
-const MAX_SLOTS: u32 = 64;
-const WIDTH: u32 = 5;
+pub(super) const MAX_SLOTS: u32 = 64;
+pub(super) const WIDTH: u32 = 5;
 const LIMIT: u64 = 1 << 48;
 const GRANT: u32 = 7;
 

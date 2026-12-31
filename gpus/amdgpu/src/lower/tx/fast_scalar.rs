@@ -81,6 +81,9 @@ pub(super) fn descriptor(
 /// Binding 1 must match exactly. A guest OOB zero has fetch=false and
 /// needs no host grant. Use indices only in a subsequent guarded fetch.
 pub(super) fn check(t: &mut Tx, fault: u32, address: u32, size: u32, fetch: u32) -> u32 {
+    if t.range_table {
+        return super::fast_ranges::check(t, fault, address, size, fetch);
+    }
     if t.kat || t.live_view || t.guarded || t.image_target {
         reject(t, fault, fetch, DENIED);
         return t.cu(0);

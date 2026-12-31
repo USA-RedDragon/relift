@@ -31,6 +31,8 @@ pub struct Conditional<'a> {
     pub math_bank: bool,
     pub link_key: Option<[u32; 9]>,
     pub publication_words: u32,
+    /// None selects entry v1. Some(capacity) selects v2 with that exact trailer.
+    pub ranges: Option<u32>,
     pub compute: Vec<u32>,
     pub reader: Vec<u32>,
 }
@@ -122,7 +124,7 @@ pub fn emit<'a>(
     users: &[u8],
     math_bank: bool,
 ) -> Result<Conditional<'a>, String> {
-    emit_keyed(contract, waves, users, math_bank, None)
+    emit_keyed(contract, waves, users, math_bank, None, None)
 }
 
 /// Link version 2 requires the complete link key and publication capacity.
@@ -133,6 +135,7 @@ pub fn emit_keyed<'a>(
     users: &[u8],
     math_bank: bool,
     pixel: Option<Pixel<'_>>,
+    ranges: Option<u32>,
 ) -> Result<Conditional<'a>, String> {
     let open = contract.open();
     let pos1 = open.exports.iter().any(|e| e.target == 13);
@@ -185,6 +188,7 @@ pub fn emit_keyed<'a>(
         emit: Some(issue),
         commit: links.is_none().then_some(fast_commit::commit),
         linked: links.as_ref().map(Links::leader),
+        ranges,
         ..Hooks::default()
     };
     let compute =
@@ -200,6 +204,7 @@ pub fn emit_keyed<'a>(
         math_bank,
         link_key: links.as_ref().map(Links::key),
         publication_words: links.as_ref().map_or(901, Links::words),
+        ranges,
         compute,
         reader,
     })
