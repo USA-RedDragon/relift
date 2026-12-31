@@ -3,7 +3,22 @@
 #include "aio-lifetime.c"
 #undef _start
 
-static long record[16];
+static long record[17];
+
+static long probe_partial_move(void)
+{
+    long id = 0;
+    if (call(206, 512, (long)&id, 0, 0, 0, 0))
+        finish(189);
+    const long bytes = (32L + 32L * ((const unsigned *)id)[1] + 4095) & -4096L;
+    long dst = call(9, 0, bytes, 3, 34, -1, 0);
+    if (dst < 0 || bytes <= 4096)
+        finish(190);
+    long moved = call(25, id, 4096, 4096, 3, dst, 0);
+    if (call(207, moved == dst ? dst : id, 0, 0, 0, 0, 0))
+        finish(191);
+    return moved == dst ? 1 : moved;
+}
 
 __attribute__((noreturn)) void _start(void)
 {
@@ -67,6 +82,7 @@ __attribute__((noreturn)) void _start(void)
     record[9] = call(27, ctx, page, (long)&state, 0, 0, 0);
     record[10] = call(27, ctx + page, page, (long)&state, 0, 0, 0);
     record[11] = call(27, dst + bytes, page, (long)&state, 0, 0, 0);
+    record[16] = probe_partial_move();
     if (call(1, 1, (long)record, sizeof record, 0, 0, 0) != sizeof record)
         finish(188);
     finish(0);

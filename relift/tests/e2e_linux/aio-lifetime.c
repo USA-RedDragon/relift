@@ -210,7 +210,9 @@ __attribute__((noreturn)) void _start(void)
         if (call(207, ctx, 0, 0, 0, 0, 0) != -22 || call(208, ctx, 0, 1, (long)event, 0, 0) != -22)
             finish(88);
         unsigned char resident = 0;
-        if (call(27, ctx, 4096, (long)&resident, 0, 0, 0) != -12)
+        long mapped = call(27, ctx, 4096, (long)&resident, 0, 0, 0);
+        if ((!mapped && ((volatile unsigned *)ctx)[4] != 0xa10a10a1u) ||
+            call(1, 1, (long)&mapped, sizeof mapped, 0, 0, 0) != sizeof mapped)
             finish(89);
         setup();
         finish(0);

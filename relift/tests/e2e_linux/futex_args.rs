@@ -364,6 +364,57 @@ fn sigaction_copyout_matches_linux() {
     );
 }
 
+fn check_ring_remap(name: &str, arg: &str, native: &[u8], lifted: &[u8]) {
+    let decode = |bytes: &[u8]| {
+        assert_eq!(bytes.len(), 17 * 8, "{name}: incomplete AIO remap record");
+        std::array::from_fn::<_, 17, _>(|i| i64::from_le_bytes(bytes.as_chunks::<8>().0[i]))
+    };
+    let host = decode(native);
+    let guest = decode(lifted);
+    assert_eq!(guest[16], -22, "{name}: lifted partial ring probe");
+    let partial = match host[16] {
+        -22 => false,
+        1 => true,
+        other => panic!("{name}: unknown kernel partial ring probe: {other}"),
+    };
+    let full = [1, -22, 0, 1, 71, 65, 1, 0, -22, -12, -12, 0, -12, -12, 0, 0];
+    let rejected = [-22, 1, 71, -22, 0, 65, 1, -22, 0, -12, -12, 0, 0, 0, -12, 0];
+    let mut expected = rejected;
+    let mut legacy = full;
+    match arg {
+        "-DREMAP_CASE=0" => expected = full,
+        "-DREMAP_CASE=1" | "-DREMAP_CASE=6" => {
+            legacy[10] = 0;
+            legacy[13] = 0;
+        }
+        "-DREMAP_CASE=2" => {
+            legacy[9] = 0;
+            legacy[12] = 0;
+        }
+        "-DREMAP_CASE=3" => {
+            legacy[3..8].copy_from_slice(&[-22, 0, 0, 1, -22]);
+        }
+        "-DREMAP_CASE=4" | "-DREMAP_CASE=5" => {
+            if arg == "-DREMAP_CASE=5" {
+                expected[0] = -14;
+            }
+            expected[14] = 0;
+            expected[15] = 0x2f6e6169;
+            legacy = expected;
+        }
+        "-DREMAP_CASE=7" => expected[13] = -12,
+        _ => panic!("{name}: unknown AIO remap case {arg}"),
+    }
+    let oracle = if partial { legacy } else { expected };
+    assert_eq!(
+        host[..16],
+        oracle,
+        "{name}: kernel remap (partial={partial})"
+    );
+    assert_eq!(guest[..16], expected, "{name}: lifted remap");
+    eprintln!("{name}: kernel accepts partial AIO ring moves: {partial}");
+}
+
 fn check_static(name: &str, source: &[u8], arg: &str) {
     let (Some(clang), Some(lld)) = (
         relift_build::find_tool("clang"),
@@ -392,7 +443,11 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     args.extend(no_sse.then_some("-mno-sse"));
     super::link_freestanding(&clang, &lld, &fixture, &image, &args, &[]);
     let oracle = relift_proc::command(&image).output().unwrap();
-    assert_eq!(oracle.status.code(), Some(0), "kernel oracle: {oracle:?}");
+    assert_eq!(
+        oracle.status.code(),
+        Some(0),
+        "{name}: kernel oracle: {oracle:?}"
+    );
     let (exe, _) = super::built(
         &root.join("project"),
         &image,
@@ -403,17 +458,19 @@ fn check_static(name: &str, source: &[u8], arg: &str) {
     let out = relift_proc::command(exe).output().unwrap();
     assert_eq!(out.status.code(), oracle.status.code(), "lifted: {out:?}");
     if arg.starts_with("-DREMAP_CASE=") {
-        let decode = |bytes: &[u8]| {
-            assert_eq!(bytes.len(), 16 * 8);
-            bytes
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .copied()
-                .map(i64::from_le_bytes)
-                .collect::<Vec<_>>()
+        check_ring_remap(name, arg, &oracle.stdout, &out.stdout);
+    } else if name == "aio-lifetime" {
+        let fork = match oracle.stdout.as_slice() {
+            bytes if bytes == (-12_i64).to_le_bytes() => "absent",
+            bytes if bytes == 0_i64.to_le_bytes() => "inherited",
+            bytes => panic!("{name}: unknown kernel fork mapping: {bytes:?}"),
         };
-        assert_eq!(decode(&out.stdout), decode(&oracle.stdout), "{name} remap");
+        eprintln!("{name}: kernel fork ring mapping: {fork}");
+        assert_eq!(
+            out.stdout,
+            (-12_i64).to_le_bytes(),
+            "{name}: lifted fork ring mapping"
+        );
     }
     std::fs::remove_dir_all(root).unwrap();
 }
