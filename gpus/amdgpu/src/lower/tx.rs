@@ -3047,7 +3047,18 @@ fn translate_observed(
     {
         return form("flat PARAM0 requires PS5 pixel stage without barycentric inputs");
     }
-    if o.color_format == 6 || p.iter().any(|i| i.name() == "V_CVT_PKNORM_I16_F32") {
+    let fast_alu = matches!(variant, Variant::FastEntry(_))
+        || rows.is_some() && matches!(variant, Variant::WaveMath(_));
+    if o.color_format == 6
+        || p.iter().any(|i| {
+            i.name() == "V_CVT_PKNORM_I16_F32"
+                && !(fast_alu
+                    && i.isa == crate::Isa::Ps5
+                    && i.encoding().name == "ENC_VOP3"
+                    && i.raw[0] & 0xff00 == 0
+                    && matches!(i.raw[1] >> 18, 0 | 128))
+        })
+    {
         validate_snorm(p, o)?;
     }
     let layout = layout(p)?;
@@ -3230,8 +3241,7 @@ fn translate_observed(
     t.position_discard = position_discard;
     t.wave_forms = matches!(variant, Variant::WaveForms)
         || rows.is_some() && matches!(variant, Variant::WaveMath(_));
-    t.fast_compare_alias =
-        fast.is_some() || rows.is_some() && matches!(variant, Variant::WaveMath(_));
+    t.fast_compare_alias = fast_alu;
     t.distance = distance;
     t.param1_xy = matches!(
         variant,

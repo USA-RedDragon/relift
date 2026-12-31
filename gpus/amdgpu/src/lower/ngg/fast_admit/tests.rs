@@ -61,6 +61,7 @@ fn named_forms_in_isolation_and_in_context() {
     let sop = |op: u32| 0x800a0402 | (op << 23);
     let cases: &[(&str, &[u32])] = &[
         ("V_CVT_I32_F32", &[0x7e141102]),
+        ("V_CVT_PKNORM_I16_F32", &[0xd768000a, 258 | (260 << 9)]),
         ("V_MED3_F32", &[0xd557000a, abc]),
         ("V_MED3_F32", &[0xd557800a, abc]),
         ("V_FMA_F32", &[0xd54b800a, abc]),

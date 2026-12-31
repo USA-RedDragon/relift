@@ -210,10 +210,29 @@ fn decomposition_and_vectors() {
     }
     for bad in [
         [0xd7680805, AB],
+        [0xd7688005, AB],
+        [0xd7680105, AB],
+        [0xd7680005, AB | (1 << 29)],
+        [0xd7680005, AB | (1 << 18)],
         [0xd7690005, AB | (1 << 27)],
         [0xd5448005, AB | (261 << 18)],
     ] {
         assert!(options().fast_alu_audit(&bad, 1).is_err());
+    }
+}
+
+#[test]
+fn snorm_does_not_enable_ordinary_compute() {
+    let p = Isa::Ps5
+        .decode_all(&[0x7e060280, 0x7e080280, 0xd7680005, AB, 0xbf810000])
+        .unwrap();
+    let mut o = options();
+    o.compute_sdwa_dx10_clamp = Some(true);
+    for err in [
+        Isa::Ps5.lower(&p, &o).unwrap_err(),
+        lower_ps5_wave_math(&p, &o, false).unwrap_err(),
+    ] {
+        assert!(err.to_string().contains("SNORM16 requires"), "{err}");
     }
 }
 
