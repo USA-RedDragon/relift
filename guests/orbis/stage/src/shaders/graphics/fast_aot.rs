@@ -1,0 +1,288 @@
+//! Detached, offline conditional GS inventory. No runtime or title build consumes it.
+//! Enable `fast-aot-catalog` only for an offline, in-memory audit.
+//! Private derived code: never save or print rows, digests or modules.
+
+use super::super::{OrdinaryLaunch, ordinary_launch};
+use super::{table, word};
+use relift_gpu_amdgpu::cfg::Graph;
+use relift_gpu_amdgpu::lower::fast_aot::{Contract, Controls};
+use relift_gpu_amdgpu::lower::fast_graph::OrdinaryGraph;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(test)]
+mod tests;
+
+/// Owned projection of a trusted joined emission for this exact contract.
+/// The emitter, not the serializer, verifies the body and linked reader.
+pub struct Module {
+    pub compute: Vec<u32>,
+    pub reader: Vec<u32>,
+    pub waves: u32,
+    pub users: Vec<u8>,
+    pub rows: Vec<(u8, u64)>,
+    pub math_bank: bool,
+}
+
+/// Exact physical input requirements after the joined lane-readiness proof.
+pub struct Requirements {
+    pub scalars: Vec<u8>,
+    pub rows: Vec<(u8, u64)>,
+    pub math_table_required: bool,
+}
+
+/// Adapter for the joined compiler. Requirements and both emissions must agree.
+pub trait Emitter {
+    fn requirements(&self, contract: &Contract<'_>) -> Result<Requirements, String>;
+    fn emit(
+        &self,
+        contract: &Contract<'_>,
+        waves: u32,
+        users: &[u8],
+        math_bank: bool,
+    ) -> Result<Module, String>;
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    original: Vec<u32>,
+    sh: BTreeMap<u32, u32>,
+    context: BTreeMap<u32, u32>,
+    users: Vec<u8>,
+    math_bank: bool,
+}
+
+/// One atomic pair per complete launch key. Never merged into graphics entries.
+#[derive(Default)]
+pub struct Catalog {
+    pairs: BTreeMap<Key, [Value; 2]>,
+}
+
+fn digest(words: &[u32]) -> String {
+    let mut hash = Sha256::new();
+    for word in words {
+        hash.update(word.to_le_bytes());
+    }
+    format!("{:x}", hash.finalize())
+}
+
+fn binary(words: &[u32], waves: Option<u32>) -> Result<Value, String> {
+    if words.len() <= 5 || words[0] != 0x07230203 || words[3] == 0 || words[4] != 0 {
+        return Err("FAST module header".into());
+    }
+    let mut rest = &words[5..];
+    let mut entry = None;
+    let mut local = None;
+    while let Some(&inst) = rest.first() {
+        let n = (inst >> 16) as usize;
+        if n == 0 || n > rest.len() {
+            return Err("FAST module extent".into());
+        }
+        let args = &rest[1..n];
+        match (inst as u16, args) {
+            (15, [model, id, 0x6e69616d, 0, ..]) if entry.is_none() => entry = Some((*model, *id)),
+            (15, _) => return Err("FAST module entry".into()),
+            (16, [id, 17, x, 1, 1]) if local.is_none() => local = Some((*id, *x)),
+            (16, [_, 17, ..]) => return Err("FAST module local size".into()),
+            _ => {}
+        }
+        rest = &rest[n..];
+    }
+    let (model, id) = entry.ok_or("FAST missing module entry")?;
+    let expected_model = if waves.is_some() { 5 } else { 0 };
+    if model != expected_model || local != waves.map(|x| (id, x)) {
+        return Err("FAST module domain".into());
+    }
+    Ok(json!({"sha256": digest(words), "words": words}))
+}
+
+impl Key {
+    fn check(&self) -> Result<Contract<'_>, String> {
+        let controls = Controls::from_tables(2, Contract::WAVE, &self.sh, &self.context)?;
+        let [r1, r2] = controls.gs_resources();
+        ordinary_launch(r1, r2)?;
+        let graph = Graph::decode_fragment(OrdinaryLaunch, &self.original)
+            .map_err(|error| format!("FAST ordinary graph {error:?}"))?;
+        let graph = OrdinaryGraph::compare(&self.original, &graph)?;
+        let contract = Contract::check(graph, controls)?;
+        if contract.open().exports.len() != 2 {
+            return Err("FAST v1 output links".into());
+        }
+        if self.users.len() != controls.users() as usize
+            || self
+                .users
+                .iter()
+                .enumerate()
+                .any(|(i, &r)| r == 3 || r > 105 || self.users[..i].contains(&r))
+        {
+            return Err("FAST user placement".into());
+        }
+        Ok(contract)
+    }
+
+    fn row(
+        &self,
+        c: &Contract<'_>,
+        required: &Requirements,
+        waves: u32,
+        module: Module,
+    ) -> Result<Value, String> {
+        if module.waves != waves || module.users != self.users || module.math_bank != self.math_bank
+        {
+            return Err("FAST variant key".into());
+        }
+        let open = c.open();
+        if module.rows != required.rows {
+            return Err("FAST entry lanes".into());
+        }
+        let links: Vec<_> = open
+            .exports
+            .iter()
+            .map(|e| (e.node, e.target, e.mask))
+            .collect();
+        let needs: Vec<_> = open
+            .required
+            .iter()
+            .map(|need| format!("{need:?}"))
+            .collect();
+        let limits = c.limits();
+        let bank = self
+            .math_bank
+            .then(|| json!({"set": 1, "binding": 2, "abi": 3}));
+        let compute = binary(&module.compute, Some(waves))?;
+        let reader = binary(&module.reader, None)?;
+        Ok(json!({
+            "original": self.original, "sha256": digest(&self.original),
+            "stage": 2, "wave_size": 64, "waves": waves, "groups": 1,
+            "sh": self.sh, "context": self.context, "users": self.users,
+            "entry_abi": 1, "entry_scalars": required.scalars,
+            "math_required": required.math_table_required,
+            "required": ["index","s3","exec_lo","exec_hi","scc","vcc_lo","vcc_hi",
+                "user_values","user_placement"], "vectors": module.rows,
+            "sgprs": limits.sgprs, "vgprs": limits.vgprs, "lds_words": limits.lds_words,
+            "slots": limits.slots, "barrier": c.barrier(), "allocation": open.request,
+            "direct": {"auto_points": 1, "instances": 1, "zero_offsets": true,
+                "restart": false, "predicate": false, "streamout": false, "stereo": false},
+            "links": links, "publication_abi": 1, "topology": "point-to-triangle-strip",
+            "set0": ["immutable_entry", "immutable_guest", "publication", "cleared_scratch"],
+            "grant": 7, "guest_address_bits": 48, "scratch_words": 7696, "publication_words": 901,
+            "float_mode": Contract::FLOAT_MODE, "ieee": Contract::IEEE,
+            "dx10_clamp": Contract::DX10_CLAMP, "math_table": bank,
+            "open": needs, "compute": compute, "reader": reader
+        }))
+    }
+}
+
+impl Catalog {
+    /// Input is a complete AGC v24 header with relative tables and its exact code extent.
+    /// Supply the joined compiler, never an audit emitter. A placement is a conditional
+    /// key only; it does not witness physical registers or wave membership at a draw.
+    pub fn record(
+        &mut self,
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        math_bank: bool,
+        emitter: &impl Emitter,
+    ) -> Result<(), String> {
+        if header.len() < 96 || &header[..8] != b"1234\x18\0\0\0" || header[90] != 2 {
+            return Err("FAST geometry header".into());
+        }
+        if code.is_empty()
+            || !code.len().is_multiple_of(4)
+            || code.len() != word(&header[68..]) as usize
+        {
+            return Err("FAST code extent".into());
+        }
+        let loads = &[(0, header)];
+        let sh = table(loads, 0, header, 32, usize::from(header[92])).ok_or("FAST SH table")?;
+        let context = table(loads, 0, header, 24, 6).ok_or("FAST context table")?;
+        if sh.contains_key(&0x48) {
+            return Err("FAST vertex program".into());
+        }
+        if super::Catalog::default()
+            .lower(loads, 0, 0, header, code)
+            .is_ok()
+        {
+            return Err("FAST ordinary row wins".into());
+        }
+        let key = Key {
+            original: code
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(u32::from_le_bytes)
+                .collect(),
+            sh,
+            context,
+            users: users.to_vec(),
+            math_bank,
+        };
+        let contract = key.check()?;
+        let required = emitter.requirements(&contract)?;
+        if required.math_table_required && !math_bank {
+            return Err("FAST math table".into());
+        }
+        if required.scalars.iter().any(|r| !users.contains(r)) {
+            return Err("FAST missing entry scalar".into());
+        }
+        if required.rows.is_empty()
+            || required.rows.iter().any(|row| row.1 == 0)
+            || !required.rows.windows(2).all(|w| w[0].0 < w[1].0)
+        {
+            return Err("FAST required lanes".into());
+        }
+        let variant = |waves| {
+            key.row(
+                &contract,
+                &required,
+                waves,
+                emitter.emit(&contract, waves, users, math_bank)?,
+            )
+        };
+        let pair = [variant(1)?, variant(2)?];
+        if pair[0]["reader"] != pair[1]["reader"] {
+            return Err("FAST inconsistent reader".into());
+        }
+        if let Some(old) = self.pairs.get(&key)
+            && old != &pair
+        {
+            return Err("FAST conflicting conditional pair".into());
+        }
+        self.pairs.insert(key, pair);
+        Ok(())
+    }
+
+    /// In-memory only. Do not log, persist or package the returned private data.
+    pub fn bytes(&self) -> Vec<u8> {
+        let rows: Vec<_> = self.pairs.values().flatten().collect();
+        serde_json::to_vec(&json!({"kind": "FAST-conditional", "version": 1, "entries": rows}))
+            .expect("JSON values")
+    }
+
+    /// Compare with the trusted emission, not a digest supplied by the input.
+    /// Return only aggregate statistics, never program data or identifiers.
+    pub fn verified_totals(&self, bytes: &[u8]) -> Result<String, &'static str> {
+        if self.bytes() != bytes {
+            return Err("FAST noncanonical or mismatched catalog");
+        }
+        let file: Value = serde_json::from_slice(bytes).map_err(|_| "FAST catalog encoding")?;
+        let rows = file["entries"].as_array().ok_or("FAST entries")?;
+        let mut counts = BTreeMap::<&str, usize>::new();
+        for row in rows {
+            for need in row["open"].as_array().ok_or("FAST open")? {
+                *counts
+                    .entry(need.as_str().ok_or("FAST condition")?)
+                    .or_default() += 1;
+            }
+        }
+        let programs: BTreeSet<_> = self.pairs.keys().map(|key| &key.original).collect();
+        Ok(format!(
+            "entries={} distinct_programs={} open={counts:?}",
+            rows.len(),
+            programs.len()
+        ))
+    }
+}

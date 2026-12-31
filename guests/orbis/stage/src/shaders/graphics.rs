@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod checked;
+#[cfg(feature = "fast-aot-catalog")]
+pub mod fast_aot;
 #[cfg(test)]
 mod fast_graph;
 mod images;

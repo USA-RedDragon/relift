@@ -12,6 +12,7 @@ band = "2"
 
 [features]
 checked-pixel-rows = []
+fast-aot-catalog = []
 
 [dependencies]
 relift-cache = { workspace = true }
