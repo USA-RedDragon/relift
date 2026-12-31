@@ -2950,6 +2950,7 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 - `lower_pixel_aot` is opt-in compiler output, not draw admission. Require exact center linkage, current resource authority, validated ranges and typed views, private attachments and successful fence, fault and publication checks before enabling any host route. No retry or fallback after an issued draw.
 - PIX1 requires one final export sequence with up to eight dense color targets (32_R, packed FP16 RG/RGBA or 32_ABGR) and optional bounded 32_R depth. Sparse slots, repeated or alternate exports, other formats, stencil and sample masks need separate proofs. Require the exact shader mask and both SPI formats, late tests and compatible private attachments before admission.
 - Only proved local P behavior is in scope. Missing helper or wave proofs, implicit derivatives, unsupported memory forms, effects after export, uncertain wait completion, and unsupported control remain stops. Loop fuel exhaustion and missing grants or descriptor pairs invalidate the whole private result, not only the reporting pixel.
+- The separate PIX1 center-UV experiment is not draw admission. It captures only a straight, whole-quad, linked FP32 P1/P2 slice before helper exit for a first plain 2D sample. Require the full raster, finite helper, resource and issue proofs. Generic Vulkan Grad does not establish PS5 mip selection. Later implicit samples, prior vector reads, changed I/J, bias and clamp remain stops.
 
 ### PS5 structured pixel sample inputs
 

@@ -93,6 +93,14 @@ fn require_defined_whole_quad() {
 
 fn fixture(x: u32, y: u32) -> Res<Vec<u32>> {
     let plan = prove(&program(x, y), 0x302)?;
+    draw(x, y, |t| Ok(plan.capture(t)))
+}
+
+pub(super) fn draw<'a>(
+    x: u32,
+    y: u32,
+    capture: impl FnOnce(&mut Tx) -> Res<Slopes<'a>>,
+) -> Res<Vec<u32>> {
     let mut o = Options::graphics(Stage::Pixel, 32, 0x302);
     o.float_mode = 0xc0;
     o.ieee = false;
@@ -106,7 +114,7 @@ fn fixture(x: u32, y: u32) -> Res<Vec<u32>> {
     t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
-    let slopes = plan.capture(&mut t);
+    let slopes = capture(&mut t)?;
     let lane = t.cu(0);
     let fault = t.var(0);
     let helper = t.helper_invocation();

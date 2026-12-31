@@ -9,6 +9,7 @@ use crate::cfg::{Flow, Graph};
 
 #[cfg(test)]
 mod tests;
+pub(in super::super) mod uv;
 
 #[derive(Clone, Copy)]
 struct Term {

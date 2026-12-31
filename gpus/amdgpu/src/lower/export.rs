@@ -423,7 +423,7 @@ impl Tx {
 
     /// P0, P10 or P20 (`sel` 0, 1, 2) of attribute `a`, channel `c` for
     /// `lane`.
-    fn param(&mut self, a: u32, c: u32, sel: u32, lane: u32) -> u32 {
+    pub(super) fn param(&mut self, a: u32, c: u32, sel: u32, lane: u32) -> u32 {
         if self.kat {
             let m0 = self.sreg(M0);
             let quad = self.opk(op::SHIFT_RIGHT_LOGICAL, lane, 2);
