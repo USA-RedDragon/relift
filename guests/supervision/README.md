@@ -11,11 +11,19 @@ The machine layer is relift's own code from two public reverse engineering sourc
 - [Celimli's Wataroo release history](http://tailchao.com/Wataroo/index.php?Extend#Archive), version 0.7.1.1, explicitly says the CPU stays halted on the sixth, LCD-owned clock as well. The DMA section of EQU_WATARA documents IRQ and NMI deferral but does not pin the six-cycle group to the trigger write or LCD fetch edge. `sv_cpu_lcd_dma_defers_irq_and_nmi_with_display_on` tests the stall and both deferred entries, not the physical phase.
 - The LCD Controller section of EQU_WATARA and the VRAM Timing section of Horton's notes describe the two bitplanes forming four tone codes. `sv_vram_to_pixels_four_greys` checks both planes, the reconstructed codes and the separate host palette. The Audio Overview section of EQU_WATARA describes the per-side digital sum clamped at 15. `sv_mix_adds_and_clips_at_15` checks side routing and exact values below and above clipping, before the host PCM scale. Neither the host RGB palette nor the host PCM gain is a measurement of the console's analog response.
 
+## Screen colors
+
+Picture → Screen colors switches live between Original (`picture.monochrome_palette=original`, the default) and Black and white (`grayscale`). Only the presentation changes. The original colors, light to dark, are estimates: `#93C29A`, `#83B08F`, `#5E8677`, `#456967`.
+
+We estimated the endpoints from the lightest and darkest tenths of a screen area in four photos of hinged units, using the gray casing as a rough neutral reference. The middle two colors are 20.2% and 67.5% of the way between the endpoints in encoded RGB, from the relative luma of the [published scan](tools/probes/README.md#lcdgreys). These are not calibrated measurements. The TV-Link palette is separate.
+
+Photos: [QuickShot](https://preview.redd.it/a-working-watara-quickshot-supervision-v0-nmesu5y8xpdd1.jpg?width=1080&crop=smart&auto=webp&s=7620d3e0efd95912f99524efea0c45152f85e817), [Obsolete Worlds](https://www.obsoleteworlds.com/uploads/1/4/9/0/14906210/published/screen-shot-2020-02-18-at-7-44-44-pm.png?1582048465), [QuickShot at an angle](https://preview.redd.it/watara-supervision-haul-arrived-this-week-v0-679u4l96u20h1.jpg?width=640&crop=smart&auto=webp&s=5350d47b2dfeba160c4e9a0139bda834f84b01fa), [Watara on a repair mat](https://i.redd.it/obscure-console-repair-v0-0curwos7fpea1.jpg?width=3072&format=pjpg&auto=webp&s=ec0f9f2cb1fe1eb7bd59e8a77ee8144eeb52147e).
+
 ## Oracle
 
 The machine layer was compared with an unmodified MAME 0.289 (official source tarball, sha256 0929cc749afabcef892900e10dd90bd8b05f94a7dde8f367ac6a5d2082589f84) built with only its Supervision driver and used as a black box: synthetic cartridges, its Lua API for the screen, write taps and CPU state, and `-wavwrite` for the sound. The register writes MAME logged, with their clocks, were replayed into the machine layer and the picture and sound compared.
 
-- Picture (`sv_video.sv` of `tests/oracle_test.c`): 0 of 25600 pixels differ once the four grey levels are mapped (relift FF/AA/55/00, MAME E0/B9/54/12).
+- Picture (`sv_video.sv` of `tests/oracle_test.c`): 0 of 25600 pixels differ once the four grey levels are mapped (relift Black and white FF/AA/55/00, MAME E0/B9/54/12).
 - Sound: MAME differs from Celimli's notes, which relift follows: square period (MAME 1297 Hz for divider 99, the notes 1250), duty polarity, length (2 frames give 18 cycles at 434 Hz in MAME, 21 in relift, 29 before the notes), noise rate (MAME 345 rising edges per second at frequency 10, relift 95, 40 before).
 - LCD DMA: MAME shows no CPU stall; relift stalls per the notes (1 clock per byte with the display off, 6 per 5 bytes on).
 - Frame NMI: relift 65536 clocks per the notes, MAME 65572 to 65575 (its 61 Hz frame).

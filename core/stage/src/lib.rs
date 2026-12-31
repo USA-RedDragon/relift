@@ -1068,3 +1068,20 @@ pub type LearnedFileFn = fn(&mut dyn Toolkit) -> Result<PathBuf, BoxError>;
 /// Lists a guest's runtime settings, with the settings screen's fields of
 /// each key.
 pub type RuntimeSettingsFn = fn(&dyn Fn(&str) -> relift_info::SettingUi) -> Vec<Setting>;
+
+/// Shared screen color choice for guests that call `rl_settings_declare_monochrome`.
+#[must_use]
+pub fn monochrome_settings(ui: &dyn Fn(&str) -> relift_info::SettingUi) -> Vec<Setting> {
+    let key = "picture.monochrome_palette";
+    vec![Setting {
+        key: key.into(),
+        label: "Screen colors".into(),
+        description: "Use the original screen tint or show the picture in black and white.".into(),
+        apply: relift_info::Apply::Live,
+        default: "original".into(),
+        kind: relift_info::SettingKind::Enum {
+            choices: ["original", "grayscale"].map(String::from).into(),
+        },
+        ui: ui(key),
+    }]
+}

@@ -3216,6 +3216,34 @@ void rl_settings_declare_runtime(void)
     pthread_mutex_unlock(&g_runtime_lock);
 }
 
+static const char g_monochrome_key[] = "picture.monochrome_palette";
+
+void rl_settings_declare_monochrome(void)
+{
+    static const char *const choices[] = { "original", "grayscale" };
+    static const char *const labels[] = { "Original", "Black and white" };
+    static const rl_setting_def palette = {
+        .key = g_monochrome_key,
+        .type = RL_SETTING_ENUM,
+        .label = "Screen colors",
+        .description = "Use the original screen tint or show the picture in black and white.",
+        .apply = RL_APPLY_LIVE,
+        .choices = choices,
+        .nchoices = 2,
+        .page = "Picture",
+        .order = 10,
+        .help = "Choose how the four shades look",
+        .choice_labels = labels,
+    };
+    rl_settings_declare(&palette, 1);
+}
+
+const uint32_t *rl_monochrome_palette(const uint32_t original[4])
+{
+    static const uint32_t gray[] = { 0xFFFFFFu, 0xAAAAAAu, 0x555555u, 0x000000u };
+    return rl_setting_enum(g_monochrome_key) == 1 ? gray : original;
+}
+
 void rl_settings_reset(void)
 {
     pthread_mutex_lock(&g_runtime_lock);

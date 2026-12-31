@@ -71,6 +71,7 @@ fn frame_command(root: &std::path::Path, host: &std::path::Path) -> std::process
 
 fn run(root: &std::path::Path, host: &std::path::Path) -> std::process::Output {
     frame_command(root, host)
+        .args(["--relift-set", "picture.monochrome_palette=grayscale"])
         .output()
         .expect("the program runs")
 }
@@ -109,10 +110,31 @@ fn assert_pad_bindings(root: &std::path::Path, host: &std::path::Path) {
 
     let settings = root.join("settings.json");
     relift_cache::write_if_changed(&settings, b"{}").expect("the settings file is writable");
+    let colors = info
+        .settings
+        .runtime
+        .iter()
+        .find(|s| s.key == "picture.monochrome_palette")
+        .expect("Screen colors in the launcher's settings");
+    assert_eq!(colors.default, "original");
+    assert_eq!(colors.apply, relift_info::Apply::Live);
+    assert_eq!(colors.ui.choice_labels, ["Original", "Black and white"]);
+    let original = frame_command(root, host)
+        .arg("--relift-settings")
+        .arg(&settings)
+        .env("RELIFT_INPUT_SCRIPT", "")
+        .output()
+        .expect("the program runs with the original screen colors");
+    assert!(original.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&original.stdout).trim(),
+        "frames 4 hash 800bb7b9a54199f7"
+    );
     let check_frame = |script: &str, setting: Option<&str>, held| {
         let out = frame_command(root, host)
             .arg("--relift-settings")
             .arg(&settings)
+            .args(["--relift-set", "picture.monochrome_palette=grayscale"])
             .args(
                 setting
                     .into_iter()

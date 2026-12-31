@@ -267,6 +267,21 @@ fn the_game_boy_schema_in_c_equals_the_lists_in_rust() {
 }
 
 #[test]
+fn monochrome_screen_colors_match_the_launcher_schema() {
+    let Some(c) = declared(
+        "settings-schema-monochrome",
+        "rl_settings_declare_monochrome",
+        false,
+        &[],
+        &[],
+    ) else {
+        return;
+    };
+    let rust = relift_stage::monochrome_settings(&super::runtime_ui);
+    assert_schema_parity(&c, &as_json(&rust));
+}
+
+#[test]
 fn the_vectrex_schema_in_c_equals_the_lists_in_rust() {
     let Some(c) = declared(
         "settings-schema-vectrex",

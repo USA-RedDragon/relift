@@ -17,6 +17,7 @@
  */
 #include "machine.h"
 #include "runner.h"
+#include <relift/settings.h>
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -143,9 +144,12 @@ TEST(sv_oracle_video_cart_and_prediction)
         mem[SV_VRAM_BASE + i] = (uint8_t)((i & 0xFFu) ^ (0x40u + (i >> 8)));
     sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
     sv_catch_up(&m, 2u * sv_field_clocks(&m));
+    rl_settings_declare_monochrome();
+    CHECK_EQ(rl_settings_set("picture.monochrome_palette", "grayscale"), RL_SETTING_OK);
     sv_render(&m, pic, SV_LCD_W);
     printf("    sv_video predicted frame fnv64 %016llx\n", (unsigned long long)fnv(pic, sizeof pic));
     CHECK_EQ(pic[0], sv_rgb(0x40 & 3u));
+    rl_settings_reset();
     const char *dir = getenv("RELIFT_SV_ORACLE_DIR");
     if (dir) {
         save(dir, "sv_video.sv", cart, sizeof cart);

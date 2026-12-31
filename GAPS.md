@@ -1002,7 +1002,7 @@ The [hardware probes](guests/supervision/tools/probes/README.md) are original MI
 
 #### Stock LCD tone levels (medium, needs hardware)
 
-- Missing: calibrated optical measurements of the four stock LCD tones (`lcd.greys`). Relift covers the digital field codes and displays them as `FF/AA/55/00`; the published scans and photos do not establish the panel's tone transfer.
+- Missing: calibrated optical measurements of the four stock LCD tones (`lcd.greys`). Relift covers the digital field codes. Original estimates the tint from photos of four hinged units and the spacing from an uncalibrated scan, not a hardware measurement. Black and white uses `FF/AA/55/00`.
 - Why: an uncalibrated photo or a TV-Link palette cannot establish the stock panel's response.
 - Where: `runtime/guests/supervision/machine.c`.
 - Verify: use `greys-0.sv` through `greys-3.sv` to rotate the tone codes across physical stripes. Keep calibrated reflectance or linear luminance, dark and light references, both field polarities, lighting, viewing angle and contrast settings.

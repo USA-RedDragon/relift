@@ -47,6 +47,23 @@ fn gb_and_nds_keys_appear_only_for_their_guests() {
 }
 
 #[test]
+fn only_monochrome_guests_opted_in_to_screen_colors_offer_the_choice() {
+    let key = "picture.monochrome_palette";
+    assert!(guest_names().contains(&"supervision"));
+    for guest in guest_names() {
+        let schema = schema(guest).unwrap();
+        let choice = &schema["properties"][key];
+        if guest == "supervision" {
+            assert_eq!(choice["title"], "Screen colors");
+            assert_eq!(choice["default"], "original");
+            assert_eq!(choice["enum"], json!(["original", "grayscale"]));
+        } else {
+            assert!(choice.is_null(), "{guest} declares {key}");
+        }
+    }
+}
+
+#[test]
 fn only_master_system_declares_the_video_chip_choice() {
     let key = "sms.video_chip";
     assert!(guest_names().contains(&"sms"));

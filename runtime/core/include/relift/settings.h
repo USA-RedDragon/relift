@@ -235,6 +235,12 @@ enum { RL_VIDEO_AUTO, RL_VIDEO_SDL3, RL_VIDEO_HEADLESS, RL_VIDEO_NONE, RL_VIDEO_
  */
 RL_RUNTIME_API void rl_settings_declare_runtime(void);
 
+/** @brief Opts a monochrome display into the shared Screen colors choice before rl_settings_args. */
+RL_RUNTIME_API void rl_settings_declare_monochrome(void);
+
+/** @brief The guest's four original colors or neutral grays, light to dark (0x00RRGGBB). Read once per frame. */
+RL_RUNTIME_API const uint32_t *rl_monochrome_palette(const uint32_t original[4]);
+
 /**
  * @brief Gives the game's defaults: pairs holds n key and value texts (2n pointers), each replacing the declared
  * default of a runtime setting for this game, as a game repo's `[defaults]` of relift.toml asks. A player's value (the

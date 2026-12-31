@@ -43,7 +43,7 @@ pub const STAGE: Stage = Stage {
     wasi_command: false,
     root_module: None,
     rom_patches: None,
-    runtime_settings: None,
+    runtime_settings: Some(relift_stage::monochrome_settings),
     learned_file: None,
     rom_len: None,
     system_data: None,
@@ -261,6 +261,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         game_settings.clone(),
         &relift_input::native_ports(STAGE.key)?,
     );
+    doc.settings = tk.settings_section(game_settings.clone());
     let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
     tk.stamp(&mut doc)?;
     prog.push(tk.write_info(&cdir, &doc)?);

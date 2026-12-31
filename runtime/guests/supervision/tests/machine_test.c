@@ -8,6 +8,7 @@
  */
 #include "machine.h"
 #include "runner.h"
+#include <relift/settings.h>
 
 #include <string.h>
 
@@ -102,11 +103,35 @@ TEST(sv_vram_to_pixels_four_greys)
     CHECK_EQ(sv_pixel(&m, 159, 159), 3);
     CHECK_EQ(sv_pixel(&m, 158, 159), 0);
     static uint32_t pic[SV_LCD_W * SV_LCD_H];
+    rl_settings_declare_monochrome();
+    sv_render(&m, pic, SV_LCD_W);
+    CHECK_EQ(pic[0], 0x93C29Au);
+    CHECK_EQ(pic[1], 0x83B08Fu);
+    CHECK_EQ(pic[2], 0x5E8677u);
+    CHECK_EQ(pic[3], 0x456967u);
+    rl_settings_reset();
+}
+
+TEST(sv_screen_colors_change_without_advancing_the_lcd)
+{
+    boot(2);
+    for (uint32_t x = 0; x < 4; x++)
+        plot(x, 0, (uint8_t)x, 0x30);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    run_frame();
+    static uint32_t pic[SV_LCD_W * SV_LCD_H];
+    rl_settings_declare_monochrome();
+    CHECK_EQ(rl_settings_set("picture.monochrome_palette", "grayscale"), RL_SETTING_OK);
     sv_render(&m, pic, SV_LCD_W);
     CHECK_EQ(pic[0], 0xFFFFFFu);
     CHECK_EQ(pic[1], 0xAAAAAAu);
     CHECK_EQ(pic[2], 0x555555u);
     CHECK_EQ(pic[3], 0x000000u);
+    CHECK_EQ(rl_settings_set("picture.monochrome_palette", "original"), RL_SETTING_OK);
+    sv_render(&m, pic, SV_LCD_W);
+    CHECK_EQ(pic[0], 0x93C29Au);
+    CHECK_EQ(pic[3], 0x456967u);
+    rl_settings_reset();
 }
 
 TEST(sv_scroll_moves_the_picture)

@@ -2,7 +2,7 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
-hardware	partial	lcd.greys	the digital tone codes are covered by lcd.fields; the host palette FF/AA/55/00 is a presentation choice, not a measurement of the stock LCD
+hardware	partial	lcd.greys	the digital tone codes are covered by lcd.fields; Original estimates the tint from photos of four hinged units and the spacing from an uncalibrated scan, not a hardware measurement; Black and white retains FF/AA/55/00
 hardware	partial	mem.openbus	unmapped reads return the last byte on the bus; neither Horton's nor Celimli's notes describe 0x2030-0x3FFF or 0x6000-0x7FFF reads, and no oracle compared
 hardware	partial	lcd.quirk	the 0x1FE0 jump of 0x40 and its effect on the next start follow Celimli's formula, which the notes say replicates the hardware without a hardware explanation; wide step mode (X size 0xC4 and up) beyond the 0x70 step is not investigated in the notes
 hardware	partial	snd.analog	Celimli specifies the digital mixer but not the voltage or transfer curve of either DAC; the host PCM scale is a presentation choice

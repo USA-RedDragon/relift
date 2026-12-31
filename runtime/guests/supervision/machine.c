@@ -4,6 +4,7 @@
  * public hardware notes.
  */
 #include "machine.h"
+#include <relift/settings.h>
 
 #include <string.h>
 
@@ -438,17 +439,16 @@ uint8_t sv_pixel(const sv_machine *m, uint32_t x, uint32_t y)
     return (uint8_t)(m->lcd.plane[0][y][x] | m->lcd.plane[1][y][x] << 1);
 }
 
-uint32_t sv_rgb(uint8_t level)
-{
-    static const uint32_t g[4] = {0xFFFFFFu, 0xAAAAAAu, 0x555555u, 0x000000u};
-    return g[level & 3u];
-}
+static const uint32_t original[4] = {0x93C29Au, 0x83B08Fu, 0x5E8677u, 0x456967u};
+
+uint32_t sv_rgb(uint8_t level) { return rl_monochrome_palette(original)[level & 3u]; }
 
 void sv_render(const sv_machine *m, uint32_t *out, uint32_t pitch)
 {
+    const uint32_t *palette = rl_monochrome_palette(original);
     for (uint32_t y = 0; y < SV_LCD_H; y++)
         for (uint32_t x = 0; x < SV_LCD_W; x++)
-            out[y * pitch + x] = sv_rgb(sv_pixel(m, x, y));
+            out[y * pitch + x] = palette[sv_pixel(m, x, y)];
 }
 
 void sv_set_pad(sv_machine *m, uint8_t held) { m->pad = (uint8_t)~held; }

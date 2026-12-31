@@ -942,6 +942,16 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
+        "picture.monochrome_palette" => ui(
+            Audience::Player,
+            "Picture",
+            10,
+            &[],
+            Scope::Game,
+            "Choose how the four shades look",
+            &["Original", "Black and white"],
+            &[],
+        ),
         "video.vectrex_style" => ui(
             Audience::Player,
             "Picture",

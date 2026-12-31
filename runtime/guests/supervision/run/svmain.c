@@ -239,6 +239,7 @@ int rl_sv_main(const rl_sv_program *p, int argc, char **argv)
 {
     memset(&H, 0, sizeof H);
     H.p = p;
+    rl_settings_declare_monochrome();
     H.want_audio = true;
     if (!rl_ports_declare(sv_ports, sv_ports_count))
         return 1;
