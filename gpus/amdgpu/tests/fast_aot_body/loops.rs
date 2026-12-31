@@ -91,6 +91,20 @@ fn loaded_limit() {
     let (plan, _) = relift_gpu_amdgpu::cfg::progress::loaded::snapshot_roots(&g, &[8, 10]).unwrap();
     assert_eq!(plan.loops().len(), 1);
     let checked = OrdinaryGraph::compare(&words, &g).expect("checked frozen FAST loop");
+    let guards: Vec<_> = checked.loop_guards().collect();
+    let [guard] = guards.as_slice() else {
+        panic!("expected one loaded guard");
+    };
+    assert_eq!(
+        (guard.root, guard.bound, guard.start, guard.turns),
+        (10, 28, 0, 64)
+    );
+    assert_eq!(g.nodes[guard.header].inst.raw[0], TEST);
+    assert_eq!(g.nodes[guard.exit].inst.name(), "S_CBRANCH_SCC0");
+    assert_eq!(
+        g.nodes[guard.latch].flow,
+        relift_gpu_amdgpu::cfg::Flow::Jump(guard.header)
+    );
     let c = Contract::check(checked, with_users(11)).unwrap();
     for waves in [1, 2] {
         let module = emit(&c, waves, &USERS11, false).unwrap();

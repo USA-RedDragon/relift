@@ -36,7 +36,33 @@ pub struct OrdinaryGraph<'a> {
     pub(in crate::lower) guards: Vec<Guard>,
 }
 
+/// A copy of a checked pretest, in dense graph indices before layout.
+/// The turn ceiling is an emitter resource policy, not a guest bound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoadedGuard {
+    pub header: usize,
+    pub exit: usize,
+    pub latch: usize,
+    pub root: u8,
+    pub bound: u32,
+    pub start: u32,
+    pub turns: u32,
+}
+
 impl<'a> OrdinaryGraph<'a> {
+    /// Same order and guard inputs as the conditional worker. Not a launch proof.
+    pub fn loop_guards(&self) -> impl ExactSizeIterator<Item = LoadedGuard> + '_ {
+        self.guards.iter().map(|guard| LoadedGuard {
+            header: guard.header,
+            exit: guard.exit,
+            latch: guard.latch,
+            root: guard.root,
+            bound: guard.bound,
+            start: guard.start,
+            turns: Guard::TURNS,
+        })
+    }
+
     /// Caller supplies the stage's ordinary graph after excluding PRIV,
     /// DEBUG_MODE and TRAP_PRESENT and assuming no system debugger. Raw
     /// PS5 decoding must agree at every reached start except CDBGSYS;
