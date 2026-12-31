@@ -2,10 +2,11 @@
 
 mod livein;
 
+use super::fast_admit::{Cache, Failure, arithmetic};
 use super::fast_graph::OrdinaryGraph;
 use crate::Inst;
 use crate::lower::Register::{Scalar, Scc, Vector};
-use crate::lower::{Register, RegisterAccess, fast_aot, salu, valu::Subword};
+use crate::lower::{Register, RegisterAccess, fast_aot, salu};
 use std::collections::BTreeMap;
 
 /// Scalar requirements use bit zero. Vector bits are physical wave lanes.
@@ -241,16 +242,10 @@ impl State {
     }
 }
 
-/// Masked vector writes are limited to the lane-local family. In particular
-/// an accessor trace cannot distinguish DPP, write-lane or a relative bank.
-fn destination(i: &Inst) -> Result<u8, &'static str> {
-    if crate::lower::valu::wave_half::handles(i) {
-        return crate::lower::valu::wave_half::written_bytes(i).ok_or("effect");
-    }
+fn special(i: &Inst) -> Result<u8, &'static str> {
     let name = i.name();
-    let enc = i.encoding().name;
-    let local = match enc {
-        _ if fast_aot::observed_form(i) => true,
+    let local = match i.encoding().name {
+        _ if fast_aot::image(i) => true,
         "ENC_DS" => matches!(name, "DS_READ_B32" | "DS_WRITE_B32"),
         "ENC_EXP" => true,
         "ENC_MTBUF" => crate::lower::tx::Tx::mtbuf_shape(i).is_ok(),
@@ -258,69 +253,10 @@ fn destination(i: &Inst) -> Result<u8, &'static str> {
             name.starts_with("BUFFER_LOAD_DWORD") || name.starts_with("BUFFER_LOAD_FORMAT_X")
         }
         "ENC_SMEM" => name.starts_with("S_LOAD_DWORD") || name.starts_with("S_BUFFER_LOAD_DWORD"),
-        "ENC_SOPP" | "ENC_SOPK" | "ENC_SOP1" | "ENC_SOP2" | "ENC_SOPC" | "SOP1_INST_LITERAL"
-        | "SOP2_INST_LITERAL" | "SOPC_INST_LITERAL" => true,
-        "ENC_VOP1"
-        | "ENC_VOP2"
-        | "ENC_VOP3"
-        | "ENC_VOPC"
-        | "VOP1_INST_LITERAL"
-        | "VOP2_INST_LITERAL"
-        | "VOP3_INST_LITERAL"
-        | "VOPC_INST_LITERAL"
-        | "VOP1_VOP_SDWA"
-        | "VOP2_VOP_SDWA"
-        | "VOP2_VOP_SDWA_SDST_ENC"
-        | "VOPC_VOP_SDWA_SDST_ENC"
-        | "VOP3_SDST_ENC" => {
-            crate::lower::valu::wave_math::table_requirement(i).is_some()
-                || crate::cfg::ngg::integer(name)
-                || matches!(
-                    name,
-                    "V_ADD3_U32"
-                        | "V_ADD_CO_CI_U32"
-                        | "V_BFE_U32"
-                        | "V_CNDMASK_B32"
-                        | "V_MOV_B32"
-                        | "V_LSHL_OR_B32"
-                        | "V_MUL_LO_U32"
-                        | "V_MBCNT_HI_U32_B32"
-                        | "V_MBCNT_LO_U32_B32"
-                        | "V_READFIRSTLANE_B32"
-                        | "V_READLANE_B32"
-                        | "V_CVT_F32_U32"
-                        | "V_CVT_F32_I32"
-                        | "V_CVT_U32_F32"
-                        | "V_MUL_F32"
-                        | "V_MAC_F32"
-                        | "V_MADMK_F32"
-                        | "V_MADAK_F32"
-                        | "V_ADD_F32"
-                        | "V_SUB_F32"
-                        | "V_SUBREV_F32"
-                        | "V_TRUNC_F32"
-                        | "V_RCP_IFLAG_F32"
-                )
-                || (name.starts_with("V_CMP")
-                    && ["_U32", "_I32", "_F32"]
-                        .iter()
-                        .any(|suffix| name.ends_with(suffix)))
-        }
+        "ENC_SOPP" => !name.starts_with("S_WAITCNT_"),
         _ => false,
     };
-    if !local || crate::lower::ps5_zero_ballot(i).is_some() || name.starts_with("S_WAITCNT_") {
-        return Err("effect");
-    }
-    if (name.contains("SAVEEXEC") || name.contains("WREXEC"))
-        && i.field("SDST").is_some_and(|d| d >= 126)
-    {
-        return Err("overlap");
-    }
-    if !enc.contains("SDWA") || name.starts_with("V_CMP") {
-        return Ok(15);
-    }
-    let (dst, unused) = Subword::sdwa_destination(i, true)?;
-    Ok(dst.written_bytes(unused))
+    local.then_some(15).ok_or("effect")
 }
 
 fn check(i: &Inst, access: &RegisterAccess) -> Result<(), &'static str> {
@@ -353,14 +289,32 @@ fn check(i: &Inst, access: &RegisterAccess) -> Result<(), &'static str> {
 /// one conservative requirement. A consumer must reject any Unknown.
 /// No field of the ordinary launch, including EXEC, is assumed initialized.
 pub fn analyze(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, &'static str> {
+    inspect(graph, users).map_err(|error| error.code)
+}
+
+/// Like `analyze`, retaining the conditional emitter's diagnostic on refusal.
+pub fn analyze_detailed(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, String> {
+    inspect(graph, users).map_err(|error| error.to_string())
+}
+
+fn inspect(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, Failure> {
     let nodes = &graph.graph().nodes;
-    let widths = nodes
-        .iter()
-        .map(|n| destination(&n.inst))
-        .collect::<Result<Vec<_>, _>>()?;
-    let observations = fast_aot::access(graph, users).map_err(|_| "observer")?;
+    let mut cache = Cache::default();
+    let mut widths = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let i = &node.inst;
+        widths.push(if arithmetic(i) {
+            cache.admit(i)?.bytes
+        } else {
+            special(i)?
+        });
+    }
+    let observations = fast_aot::access(graph, users).map_err(|reason| Failure {
+        code: "observer",
+        detail: Some(reason),
+    })?;
     if observations.len() != nodes.len() || nodes.is_empty() {
-        return Err("effect");
+        return Err("effect".into());
     }
     let mut pending = vec![None; nodes.len()];
     pending[0] = Some(State::default());
@@ -369,6 +323,12 @@ pub fn analyze(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, &'s
         let i = &node.inst;
         let mut state = pending[at].take().ok_or("effect")?;
         let access = &observations[at];
+        if arithmetic(i) {
+            let row = &cache.admit(i)?.row;
+            if row.read != access.read || row.write != access.write {
+                return Err("contextEffect".into());
+            }
+        }
         check(i, access)?;
         let mut refused = false;
         for &register in &access.read {

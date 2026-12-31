@@ -11,6 +11,7 @@
 mod arithmetic;
 mod cull;
 mod exports128;
+mod fast_admit;
 pub mod fast_aot;
 pub mod fast_graph;
 pub mod fast_ready;

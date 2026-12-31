@@ -364,29 +364,23 @@ impl<'a> Contract<'a> {
     }
 }
 
-/// Only dispatch candidates. The conditional observer runs the real emitter
-/// for admission, including modifiers, register spans and alias restrictions.
-pub(super) fn observed_form(i: &Inst) -> bool {
-    match i.name() {
-        "IMAGE_GET_RESINFO" => i.encoding().name == "ENC_MIMG",
-        _ if crate::lower::tx::fast_images::candidate(i) => true,
-        "S_ANDN2_B64" => true,
-        "V_RCP_F32" | "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2"
-        | "V_CVT_F32_UBYTE3" | "V_MAX_F32" | "V_MIN_F32" | "V_MAD_F32" | "V_CMP_NEQ_F32" => {
-            !i.encoding().name.contains("DPP")
-        }
-        _ => false,
-    }
+pub(super) fn image(i: &Inst) -> bool {
+    i.name() == "IMAGE_GET_RESINFO" && i.encoding().name == "ENC_MIMG"
 }
 
-pub(super) fn observe_form(i: &Inst) -> Option<RegisterAccess> {
-    let end = Isa::Ps5.decode(&[0xbf810000]).ok()?;
+pub(super) fn observe_form(i: &Inst) -> Result<RegisterAccess, String> {
+    let end = Isa::Ps5.decode(&[0xbf810000]).map_err(|e| e.to_string())?;
     let mut opt = Options::compute_wave(16, [64, 1, 1], 0, 0);
     opt.wave64 = true;
     opt.ieee = false;
     opt.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
     opt.float_mode = 0xc0;
-    conditional(&[*i, end], &opt).ok()?.first_mut()?.take()
+    conditional(&[*i, end], &opt)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .next()
+        .flatten()
+        .ok_or_else(|| format!("{}: unknown register access", i.name()))
 }
 
 fn effect(i: &Inst) -> Result<(), &'static str> {
@@ -395,7 +389,7 @@ fn effect(i: &Inst) -> Result<(), &'static str> {
     if crate::lower::tx::fast_images::candidate(i) {
         crate::lower::tx::fast_images::check(i)?;
     }
-    if enc.contains("MIMG") && !observed_form(i) {
+    if enc.contains("MIMG") && !image(i) {
         return Err("FAST image");
     }
     if enc.contains("FLAT") {

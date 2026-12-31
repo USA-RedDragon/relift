@@ -104,7 +104,7 @@ pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
     let mut scalars = BTreeSet::new();
     let mut proven = BTreeMap::new();
     let mut rows = BTreeMap::<u8, u64>::new();
-    let uses = fast_ready::analyze(contract.graph(), contract.controls().users())
+    let uses = fast_ready::analyze_detailed(contract.graph(), contract.controls().users())
         .map_err(|reason| format!("FAST readiness {reason}"))?;
     for site in uses {
         for verdict in std::iter::once(site.verdict).chain(site.empty_first) {
@@ -257,7 +257,7 @@ pub fn emit_with_images<'a>(
         return Err("FAST math table required: graphics math ABI 3".into());
     }
     let key = requirements(contract)?;
-    fast_wait::prove(contract.graph()).map_err(|reason| format!("FAST wait {reason}"))?;
+    fast_wait::prove_detailed(contract.graph()).map_err(|reason| format!("FAST wait {reason}"))?;
     let entry_users = key.entry_users(contract, users)?;
     let unsupplied_users = users
         .iter()

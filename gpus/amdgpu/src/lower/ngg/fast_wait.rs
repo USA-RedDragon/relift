@@ -2,9 +2,9 @@
 //! defined operands, immutable input ownership, LDS phases or allocation
 //! visibility. Check those independently before synchronous emission.
 
+use super::fast_admit::{Cache, Failure, arithmetic};
 use super::fast_graph::OrdinaryGraph;
 use crate::Inst;
-use crate::cfg::ngg;
 use crate::lower::normalize_pixel_wait;
 use crate::lower::tx::{EXEC_LO, VCC_LO};
 use std::collections::{BTreeMap, BTreeSet};
@@ -155,11 +155,16 @@ impl Pending {
 /// has no subsequent overwrite of export inputs or message result, but
 /// even an otherwise dead outstanding load is outside this contract.
 pub fn prove(graph: &OrdinaryGraph<'_>) -> Check {
-    let (memory, export) = inspect(graph);
-    memory.and(export)
+    inspect(graph).map_err(|error| error.code)
 }
 
-fn inspect(graph: &OrdinaryGraph<'_>) -> (Check, Check) {
+/// Like `prove`, retaining the conditional emitter's diagnostic on refusal.
+pub fn prove_detailed(graph: &OrdinaryGraph<'_>) -> Result<(), String> {
+    inspect(graph).map_err(|error| error.to_string())
+}
+
+fn inspect(graph: &OrdinaryGraph<'_>) -> Result<(), Failure> {
+    let mut cache = Cache::default();
     let nodes = &graph.graph().nodes;
     let mut incoming = vec![Pending::default(); nodes.len()];
     let mut memory = Ok(());
@@ -167,9 +172,12 @@ fn inspect(graph: &OrdinaryGraph<'_>) -> (Check, Check) {
     let mut terminal = Ok(());
     for (index, node) in nodes.iter().enumerate() {
         let mut state = std::mem::take(&mut incoming[index]);
-        let effect = match Effect::decode(node.inst) {
+        let effect = match Effect::decode(node.inst, &mut cache) {
             Ok(effect) => effect,
-            Err(reason) => return (memory.and(Err(reason)), export.and(Err(reason))),
+            Err(reason) => {
+                memory?;
+                return Err(reason);
+            }
         };
         memory = memory.and_then(|()| state.memory(&effect));
         export = export.and_then(|()| state.export(&effect));
@@ -189,7 +197,7 @@ fn inspect(graph: &OrdinaryGraph<'_>) -> (Check, Check) {
             incoming[next].merge(&state);
         }
     }
-    (memory.and(terminal), export)
+    memory.and(terminal).and(export).map_err(Failure::from)
 }
 
 #[derive(Default)]
@@ -217,26 +225,39 @@ struct Effect {
 const UNKNOWN: &str = "unknownEffect";
 
 impl Effect {
-    fn decode(mut i: Inst) -> Check<Self> {
+    fn decode(mut i: Inst, cache: &mut Cache) -> Result<Self, Failure> {
         let mut e = Self::default();
         normalize_pixel_wait(&mut i).map_err(|_| "waitEncoding")?;
         if i.name() == "S_WAITCNT" {
             e.issue = Issue::Wait(i);
             return Ok(e);
         }
-        if super::fast_aot::observed_form(&i) {
+        if arithmetic(&i) || super::fast_aot::image(&i) {
             use crate::lower::Register;
-            let row = super::fast_aot::observe_form(&i).ok_or(UNKNOWN)?;
+            let image;
+            let row = if super::fast_aot::image(&i) {
+                e.issue = Issue::Vm;
+                image = super::fast_aot::observe_form(&i).map_err(|reason| Failure {
+                    code: UNKNOWN,
+                    detail: Some(reason),
+                })?;
+                &image
+            } else {
+                &cache
+                    .admit(&i)
+                    .map_err(|error| Failure {
+                        code: UNKNOWN,
+                        detail: Some(error.to_string()),
+                    })?
+                    .row
+            };
             let word = |reg| match reg {
                 Register::Scalar(s) => Some(S(s)),
                 Register::Vector(v) => Some(V(v)),
                 Register::Scc => None,
             };
-            e.read.extend(row.read.into_iter().filter_map(word));
-            e.write.extend(row.write.into_iter().filter_map(word));
-            if i.encoding().name.contains("MIMG") {
-                e.issue = Issue::Vm;
-            }
+            e.read.extend(row.read.iter().copied().filter_map(word));
+            e.write.extend(row.write.iter().copied().filter_map(word));
             return Ok(e);
         }
         match i.name() {
@@ -262,9 +283,7 @@ impl Effect {
             }
             _ if i.encoding().name == "ENC_SMEM" => e.smem(&i)?,
             _ if matches!(i.encoding().name, "ENC_MUBUF" | "ENC_MTBUF") => e.buffer(&i)?,
-            name if name.starts_with("S_") => e.salu(&i)?,
-            name if name.starts_with("V_") => e.valu(&i)?,
-            _ => return Err(UNKNOWN),
+            _ => return Err(UNKNOWN.into()),
         }
         Ok(e)
     }
@@ -346,130 +365,6 @@ impl Effect {
             }
         }
         self.issue = Issue::Export(class);
-        Ok(())
-    }
-
-    fn salu(&mut self, i: &Inst) -> Check {
-        let name = i.name();
-        match name {
-            "S_ADD_I32" | "S_SUB_I32" | "S_SUB_U32" | "S_AND_B32" | "S_OR_B32" | "S_BFE_U32"
-            | "S_BITCMP1_B32" | "S_CSELECT_B32" | "S_LSHL_B32" | "S_LSHR_B32"
-            | "S_LSHL2_ADD_U32" | "S_LSHL4_ADD_U32" | "S_MOV_B32" | "S_MUL_HI_U32"
-            | "S_MIN_U32" | "S_MAX_U32" | "S_AND_B64" | "S_MOV_B64" | "S_CSELECT_B64"
-            | "S_LSHL_B64" | "S_AND_SAVEEXEC_B64" | "S_CMP_EQ_U32" | "S_CMP_LG_U32"
-            | "S_CMP_LT_U32" | "S_CMP_LT_I32" | "S_CMP_GE_I32" | "S_CMP_GE_U32"
-            | "S_CMP_GT_U32" => {}
-            "S_CMPK_LG_U32" => {
-                self.source(i.field("SDST").ok_or(UNKNOWN)?, 1);
-                return Ok(());
-            }
-            _ if ngg::scalar(name).is_some() => {}
-            _ => return Err(UNKNOWN),
-        }
-        let width = if name.ends_with("_B64") { 2 } else { 1 };
-        if let Some(a) = i.field("SSRC0") {
-            self.source(a, width);
-        }
-        if let Some(b) = i.field("SSRC1") {
-            self.source(b, if name == "S_LSHL_B64" { 1 } else { width });
-        }
-        if let Some(d) = i.field("SDST") {
-            if name == "S_MULK_I32" {
-                self.source(d, 1);
-            }
-            self.write.extend((d..d + width).map(S));
-        }
-        if name == "S_AND_SAVEEXEC_B64" {
-            self.write.extend([S(EXEC_LO), S(EXEC_LO + 1)]);
-        }
-        Ok(())
-    }
-
-    fn valu(&mut self, i: &Inst) -> Check {
-        let name = i.name();
-        let enc = i.encoding().name;
-        let sdwa = enc.contains("SDWA");
-        let compare = name.starts_with("V_CMP");
-        let carry = name == "V_ADD_CO_CI_U32";
-        let mask = carry || name == "V_CNDMASK_B32";
-        let half = crate::lower::valu::wave_half::handles(i);
-        let partial = half && crate::lower::valu::wave_half::written_bytes(i).ok_or(UNKNOWN)? != 15;
-        if enc.contains("DPP")
-            || enc.contains("VOP3P") && !half
-            || carry && sdwa && i.field("SD") != Some(0)
-        {
-            return Err(UNKNOWN);
-        }
-        match name {
-            "V_ADD3_U32"
-            | "V_BFE_U32"
-            | "V_MOV_B32"
-            | "V_MBCNT_HI_U32_B32"
-            | "V_MBCNT_LO_U32_B32"
-            | "V_READFIRSTLANE_B32"
-            | "V_MAC_F32"
-            | "V_MUL_LO_U32"
-            | "V_RCP_IFLAG_F32" => {}
-            _ if crate::lower::valu::wave_math::table_requirement(i).is_some() => {}
-            _ if half || mask || ngg::integer(name) || ngg::float(name) => {}
-            _ if compare && matches!(name.rsplit('_').next(), Some("U32" | "I32" | "F32")) => {}
-            _ => return Err(UNKNOWN),
-        }
-        for op in i.op().operands.iter().filter(|o| o.input) {
-            let Some(field) = op.field else { continue };
-            let code = i.field(field).ok_or(UNKNOWN)?;
-            match field {
-                "LITERAL" => {}
-                "VSRC0" | "VSRC1" if sdwa => {
-                    let bit = if field == "VSRC0" { 23 } else { 31 };
-                    self.source(
-                        if i.raw[1] & (1 << bit) == 0 {
-                            code + 256
-                        } else {
-                            code
-                        },
-                        1,
-                    );
-                }
-                "VSRC1" => self.read.push(V(code)),
-                "SRC2" if mask => self.source(code, 2),
-                "SRC0" | "SRC1" | "SRC2" => self.source(code, 1),
-                _ => return Err(UNKNOWN),
-            }
-        }
-        if mask && !enc.contains("VOP3") {
-            self.source(VCC_LO, 2);
-        }
-        if compare || carry {
-            let d = if name.starts_with("V_CMPX") {
-                EXEC_LO
-            } else if carry && enc.contains("VOP3") || sdwa && i.field("SD") == Some(1) {
-                i.field("SDST").ok_or(UNKNOWN)?
-            } else if compare && enc.contains("VOP3") {
-                i.field("VDST").ok_or(UNKNOWN)?
-            } else {
-                VCC_LO
-            };
-            self.write.extend([S(d), S(d + 1)]);
-        }
-        if !compare {
-            let d = i.field("VDST").ok_or(UNKNOWN)?;
-            if name == "V_READFIRSTLANE_B32" {
-                self.write.push(S(d));
-            } else {
-                let preserve = if sdwa && carry {
-                    let (dst, unused) = crate::lower::valu::Subword::sdwa_destination(i, true)
-                        .map_err(|_| UNKNOWN)?;
-                    dst.written_bytes(unused) != 15
-                } else {
-                    sdwa && i.field("DST_UNUSED") == Some(2)
-                };
-                if partial || name == "V_MAC_F32" || preserve {
-                    self.read.push(V(d));
-                }
-                self.write.push(V(d));
-            }
-        }
         Ok(())
     }
 }
