@@ -222,6 +222,16 @@ fn pixel_index_and_skipped_younger_issue() {
     assert!(error.to_string().contains("VM completion"), "{error}");
     words[8] = WAIT;
     lower_pixel_aot(&words, &launch(), 0, limits).unwrap();
+
+    words.drain(4..6);
+    words[6] = 0xbf8c_3f71;
+    lower_pixel_aot(&words, &launch(), 0, limits).expect("PIX1 ordered first load");
+    for (wait, use_word) in [(0xbf8c_3f72, 0x7e0c_0304), (0xbf8c_3f71, 0x7e0c_0305)] {
+        words[6] = wait;
+        words[7] = use_word;
+        let error = lower_pixel_aot(&words, &launch(), 0, limits).unwrap_err();
+        assert!(error.to_string().contains("VM completion"), "{error}");
+    }
 }
 
 #[test]

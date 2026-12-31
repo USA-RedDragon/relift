@@ -360,9 +360,7 @@ impl Facts {
         }
         match i.name() {
             "S_WAITCNT" => {
-                if crate::cfg::vmem_wait_count(i) == Some(0) {
-                    self.vm.wait(i);
-                }
+                self.vm.wait(i);
                 if i.raw[0] & 0x3f00 == 0 {
                     self.pending = 0;
                 }
