@@ -2,6 +2,8 @@
 //! Enable `fast-aot-catalog` only for an offline, in-memory audit.
 //! Private derived code: never save or print rows, digests or modules.
 
+pub mod geometry;
+
 use super::super::{OrdinaryLaunch, ordinary_launch};
 use super::{table, word};
 use relift_gpu_amdgpu::cfg::Graph;
