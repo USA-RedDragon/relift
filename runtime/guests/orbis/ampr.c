@@ -154,14 +154,15 @@ uint64_t h_sceAmprCommandBufferSetBuffer(rl_orbis_call *k)
         const uint64_t old = ampr_u64(state.buffer);
         apr_chain previous;
         ampr_object list;
-        if (old == buf && ampr_u32(state.capacity) == capacity &&
+        const bool tracked = apr_local_tracked(obj);
+        if (!tracked && old == buf && ampr_u32(state.capacity) == capacity &&
             (apr_pair(obj, state, &previous) || apr_list_state(obj, &list)))
             return 0;
         if (old && capacity == 0x10 && ampr_u32(state.capacity) == 0x1000 && !state.used && !state.count &&
             !(old & 3) && !overlap(obj, sizeof state, old, 0x1000) && rl_orbis_guest_accessible(old, 0x1000, RL_VM_W))
             return AMPR_EBUSY;
         const char *api = "sceAmprCommandBufferSetBuffer";
-        if (apr_local_tracked(obj)) {
+        if (tracked) {
             if (capacity == 0x401)
                 return AMPR_EINVAL;
             if (!apr_local_enabled(api) || !capacity || (capacity & 3) || capacity > (64u << 20) ||

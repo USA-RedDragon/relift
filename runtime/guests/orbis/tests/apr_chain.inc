@@ -912,6 +912,112 @@ TEST(orbis_local_amm_mixed_order)
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
+typedef enum apr_rebind_mode {
+    REBIND_COMPLETE, REBIND_IDLE, REBIND_PENDING, REBIND_CHANGED, REBIND_DISABLED, REBIND_WAIT_NOP,
+} apr_rebind_mode;
+
+typedef struct apr_rebind_case {
+    bool pair;
+    apr_rebind_mode mode;
+} apr_rebind_case;
+
+static int apr_rebind_child(void *arg)
+{
+    const apr_rebind_case *request = arg;
+    const apr_rebind_mode mode = request->mode;
+    const bool pair = request->pair;
+    const uint32_t cap = pair ? 128 : 256;
+    uint8_t *mem = rl_orbis_mem();
+    if (pair && setenv("RELIFT_ORBIS_ASSUME", "AprReadCapacity,sceAmprCommandBufferNop,sceAmprCommandBufferSetBuffer,sceAmprCommandBufferReset,"
+                       "sceAmprCommandBufferWriteCounter_04_00,sceAmprCommandBufferWaitOnCounter_04_00,"
+                       "sceKernelAprSubmitCommandBuffer", 1))
+        return 91;
+    if (H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, cap) ||
+        apr_enqueue(rl_ld32(mem, APR_ID), APR_DST, 0) ||
+        (pair && H6("sceAmprCommandBufferWriteAddress_04_00", APR_OBJ, APR_DONE, 4, 0, 0, 0)))
+        return 92;
+    if (H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, cap) ||
+        rl_ld32(mem, APR_OBJ + 4) != (pair ? 48u : 20u) || rl_ld32(mem, APR_OBJ + 8) != (pair ? 2u : 1u))
+        return 93;
+    uint8_t saved[64];
+    memcpy(saved, mem + APR_BUF, sizeof saved);
+    if (H1("sceAmprCommandBufferReset", APR_OBJ) || rl_ld32(mem, APR_OBJ + 4) || rl_ld32(mem, APR_OBJ + 8))
+        return 94;
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(mem, APR_ARG, 0);
+    rl_st64(mem, APR_ARG + 8, 0);
+    if (mode == REBIND_WAIT_NOP) {
+        if (H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, 8, 0, 0) ||
+            H2("sceAmprCommandBufferNop", APR_OBJ, 2))
+            return 95;
+    } else {
+        if (H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 1, 1, 7, 0, 0))
+            return 95;
+        if (mode == REBIND_PENDING) {
+            if (H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, 8, 0, 0))
+                return 95;
+        } else if (pair && H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 2, 1, 8, 0, 0)) {
+            return 95;
+        }
+    }
+    if ((mode != REBIND_IDLE && H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1)) ||
+        rl_ld32(mem, APR_OBJ + 4) != (mode == REBIND_PENDING ? 64u : pair ? 48u : 24u) ||
+        rl_ld32(mem, APR_OBJ + 8) != (pair || mode == REBIND_PENDING ? 2u : 1u) ||
+        memcmp(mem + APR_BUF, saved, sizeof saved))
+        return 96;
+    if (mode == REBIND_CHANGED)
+        rl_st32(mem, APR_BUF + 4, ~rl_ld32(mem, APR_BUF + 4));
+    if (mode == REBIND_DISABLED && setenv("RELIFT_ORBIS_ASSUME", "AprReadList,AprReadCapacity", 1))
+        return 97;
+    if (H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, cap))
+        return 98;
+    if (mode != REBIND_IDLE && mode != REBIND_COMPLETE)
+        return 99;
+    const uint32_t expected = mode == REBIND_IDLE ? 0 : 7;
+    if (H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, expected, 0, 0) ||
+        rl_ld32(mem, APR_OBJ + 4) != 40 || rl_ld32(mem, APR_OBJ + 8) != 1 ||
+        memcmp(mem + APR_BUF, saved, sizeof saved) || H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1))
+        return 100;
+    return H1("sceAmprCommandBufferReset", APR_OBJ) ? 101 : 0;
+}
+
+TEST(orbis_local_apr_rebind_stale_records)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-rebindXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAmprAmmGetVirtualAddressRanges,AprReadList,sceAmprCommandBufferSetBuffer,"
+                    "sceAmprCommandBufferReset,sceAmprCommandBufferWriteCounter_04_00,"
+                    "sceAmprCommandBufferWaitOnCounter_04_00,sceKernelAprSubmitCommandBuffer", 1), 0);
+    g_c = boot_profile(dir.path, true);
+    CHECK(g_c);
+    CHECK_EQ(rl_orbis_vm()->size, RL_AMM_END);
+    const uint64_t p = scratch(), path = p + 16;
+    CHECK(rl_orbis_write(p, "/app0/", 7));
+    CHECK(rl_orbis_write(path, "file", 5));
+    CHECK(rl_orbis_write(p + 32, &path, sizeof path));
+    CHECK_EQ(H6(apr_resolve_name, p, p + 32, 1, APR_ID, p + 48, p + 56), 0);
+    CHECK(rl_ld32(rl_orbis_mem(), APR_ID));
+    apr_rebind_case cases[] = {
+        {false, REBIND_COMPLETE}, {true, REBIND_COMPLETE}, {false, REBIND_IDLE}, {true, REBIND_IDLE},
+        {false, REBIND_PENDING}, {true, REBIND_PENDING}, {true, REBIND_WAIT_NOP},
+        {false, REBIND_CHANGED}, {true, REBIND_CHANGED}, {false, REBIND_DISABLED}, {true, REBIND_DISABLED},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        char out[4096];
+        const bool refuse = cases[i].mode != REBIND_IDLE && cases[i].mode != REBIND_COMPLETE;
+        const int rc = in_child(apr_rebind_child, cases + i, out, sizeof out);
+        if (!i && rc == 70 && strstr(out, "sceAmprCommandBufferWaitOnCounter_04_00: unsupported command buffer state"))
+            fprintf(stderr, "red: stale packed record kept submitted slot after SetBuffer\n");
+        if (rc != (refuse ? 70 : 0))
+            fprintf(stderr, "rebind case %zu: %s\n", i, out);
+        CHECK_EQ(rc, refuse ? 70 : 0);
+        if (refuse)
+            CHECK(strstr(out, "unsupported tracked buffer replacement") != NULL);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static int apr_first_copy(void *arg)
 {
     const unsigned mode = *(const unsigned *)arg;
