@@ -3673,6 +3673,11 @@ fn translate_observed(
                 "S_BRANCH" => End::Jump(block_of(target(p, &layout, k)?)),
                 _ if is_branch(name) => {
                     let c = t.branch_cond(i)?;
+                    if let Some((plan, wave)) = entry_wave
+                        && name == "S_CBRANCH_SCC0"
+                    {
+                        plan.check_turn(&mut t, wave, k, c)?;
+                    }
                     End::Cond(c, block_of(target(p, &layout, k)?))
                 }
                 _ => {

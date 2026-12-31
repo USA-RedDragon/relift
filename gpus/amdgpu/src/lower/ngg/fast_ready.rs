@@ -28,7 +28,7 @@ pub struct Access {
     pub empty_first: Option<Verdict>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 struct Exec {
     must: u64,
     may: u64,
@@ -62,7 +62,7 @@ impl Exec {
 /// For each byte, lanes known independently of EXEC, plus a relational
 /// fact: every lane of this path's current EXEC has that byte. This fact
 /// survives subset transitions even when no fixed lane is known.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Eq, PartialEq)]
 struct Coverage {
     fixed: [u64; 4],
     active: u8,
@@ -92,7 +92,7 @@ impl Coverage {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Eq, PartialEq)]
 struct State {
     exec: Exec,
     scalar: u128,
@@ -315,44 +315,47 @@ fn inspect(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<Access>, Failure
     if observations.len() != nodes.len() || nodes.is_empty() {
         return Err("effect".into());
     }
-    let mut pending = vec![None; nodes.len()];
-    pending[0] = Some(State::default());
-    let mut report = Vec::new();
-    for (at, node) in nodes.iter().enumerate() {
-        let i = &node.inst;
-        let mut state = pending[at].take().ok_or("effect")?;
-        let access = &observations[at];
-        if arithmetic(i) {
-            let row = &cache.admit(i)?.row;
-            if row.read != access.read || row.write != access.write {
-                return Err("contextEffect".into());
-            }
-        }
-        check(i, access)?;
-        let mut refused = false;
-        for &register in &access.read {
-            let use_site = state.read(i, register, node.word);
-            refused |= matches!(use_site.verdict, Verdict::Unknown(_));
-            report.push(use_site);
-        }
-        state.refused |= refused;
-        state.write(i, access, widths[at]);
-        for (edge, to) in node.flow.successors().enumerate() {
-            let mut out = state.clone();
-            if matches!(i.name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ") {
-                if (edge == 0) == (i.name() == "S_CBRANCH_EXECZ") {
-                    out.exec = Exec::exact(0);
-                } else {
-                    out.exec.nonempty = true;
+    let mut report = graph.converge(State::meet, |pending| {
+        let mut report = Vec::new();
+        for (at, node) in nodes.iter().enumerate() {
+            let i = &node.inst;
+            let mut state = pending[at].take().ok_or("effect")?;
+            let access = &observations[at];
+            if arithmetic(i) {
+                let row = &cache.admit(i)?.row;
+                if row.read != access.read || row.write != access.write {
+                    return Err("contextEffect".into());
                 }
             }
-            if let Some(previous) = &mut pending[to] {
-                previous.meet(&out)
-            } else {
-                pending[to] = Some(out)
+            check(i, access)?;
+            let mut refused = false;
+            for &register in &access.read {
+                let use_site = state.read(i, register, node.word);
+                refused |= matches!(use_site.verdict, Verdict::Unknown(_));
+                report.push(use_site);
+            }
+            state.refused |= refused;
+            state.write(i, access, widths[at]);
+            for (edge, to) in node.flow.successors().enumerate() {
+                let mut out = state.clone();
+                if matches!(i.name(), "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ") {
+                    if (edge == 0) == (i.name() == "S_CBRANCH_EXECZ") {
+                        out.exec = Exec::exact(0);
+                    } else {
+                        out.exec.nonempty = true;
+                    }
+                }
+                if let Some(previous) = &mut pending[to] {
+                    previous.meet(&out)
+                } else {
+                    pending[to] = Some(out)
+                }
             }
         }
+        Ok(report)
+    })?;
+    if !graph.cyclic() {
+        livein::refine(graph, &observations, &widths, &mut report);
     }
-    livein::refine(graph, &observations, &widths, &mut report);
     Ok(report)
 }

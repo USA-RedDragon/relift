@@ -25,7 +25,7 @@ use Word::{Message, S, Store, V};
 /// same-type issues for each dependency, not the total queue length.
 /// Absent on a predecessor means no obligation there. An issue contributes
 /// once even with multiple destinations, empty EXEC or two Wave64 passes.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Eq, PartialEq)]
 struct Ordered(BTreeMap<Word, u8>);
 
 impl Ordered {
@@ -50,7 +50,7 @@ impl Ordered {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Eq, PartialEq)]
 struct Pending {
     vm: Ordered,
     lds: Ordered,
@@ -168,29 +168,34 @@ pub fn prove_detailed(graph: &OrdinaryGraph<'_>) -> Result<(), String> {
 fn inspect(graph: &OrdinaryGraph<'_>) -> Result<(), Failure> {
     let mut cache = Cache::default();
     let nodes = &graph.graph().nodes;
-    let mut incoming = vec![Pending::default(); nodes.len()];
-    let mut memory = Ok(());
-    let mut export = Ok(());
-    for (index, node) in nodes.iter().enumerate() {
-        let mut state = std::mem::take(&mut incoming[index]);
-        let effect = match Effect::decode(node.inst, &mut cache) {
-            Ok(effect) => effect,
-            Err(reason) => {
-                memory?;
-                return Err(reason);
+    graph.converge(Pending::merge, |incoming| {
+        let mut memory = Ok(());
+        let mut export = Ok(());
+        for (index, node) in nodes.iter().enumerate() {
+            let mut state = incoming[index]
+                .take()
+                .ok_or("FAST missing wait predecessor")?;
+            let effect = match Effect::decode(node.inst, &mut cache) {
+                Ok(effect) => effect,
+                Err(reason) => {
+                    memory?;
+                    return Err(reason);
+                }
+            };
+            memory = memory.and_then(|()| state.memory(&effect));
+            export = export.and_then(|()| state.export(&effect));
+            state.step(&effect);
+            if matches!(effect.issue, Issue::End) && state.lds.0.contains_key(&Store) {
+                memory = memory.and(Err("ldsStoreEnd"));
             }
-        };
-        memory = memory.and_then(|()| state.memory(&effect));
-        export = export.and_then(|()| state.export(&effect));
-        state.step(&effect);
-        if matches!(effect.issue, Issue::End) && state.lds.0.contains_key(&Store) {
-            memory = memory.and(Err("ldsStoreEnd"));
+            for next in node.flow.successors() {
+                incoming[next]
+                    .get_or_insert_with(Pending::default)
+                    .merge(&state);
+            }
         }
-        for next in node.flow.successors() {
-            incoming[next].merge(&state);
-        }
-    }
-    memory.and(export).map_err(Failure::from)
+        memory.and(export).map_err(Failure::from)
+    })
 }
 
 #[derive(Default)]

@@ -136,6 +136,9 @@ pub fn with_point_pair<T>(
         return Err("FAST point register set".into());
     }
     let contract = key.contract()?;
+    if contract.graph().cyclic() {
+        return Err("FAST point loop guard".into());
+    }
     let emit = |waves| emit_keyed(&contract, waves, users, math_bank, pixel, ranges);
     let variants = [emit(1)?, emit(2)?];
     let [a, b] = &variants;
@@ -226,6 +229,9 @@ impl Key {
     fn check(&self) -> Result<Contract<'_>, String> {
         let contract = self.contract()?;
         let controls = contract.controls();
+        if contract.graph().cyclic() {
+            return Err("FAST v1 loop guard".into());
+        }
         if contract.requires_image_views() {
             return Err("FAST v1 image table".into());
         }

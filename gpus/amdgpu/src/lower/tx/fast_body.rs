@@ -13,6 +13,19 @@ use crate::lower::{Register, fast_wait};
 use crate::{Decode, Isa};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Worker scratch reasons in the first-failure nibble, disjoint from LDS 1..8.
+pub const LOOP_LIMIT: u32 = 9 << 12;
+pub const LOOP_ROOT: u32 = 10 << 12;
+
+/// Decode a failed worker, not the leader's aggregate status word.
+pub fn loop_stop(reason: u32) -> Option<&'static str> {
+    match reason {
+        LOOP_LIMIT => Some("FAST loop turn limit"),
+        LOOP_ROOT => Some("FAST loop root mismatch"),
+        _ => None,
+    }
+}
+
 /// Code plus unresolved requirements, not a pipeline. Match the original
 /// words, controls, all `open` predicates and the exact entry key. Reserve
 /// disjoint bindings: immutable records and authorised window, publication_words
@@ -209,6 +222,14 @@ fn program(contract: &Contract<'_>, hooks: &mut Hooks) -> Result<Vec<Inst>, Stri
         {
             return Err("FAST body branch".into());
         }
+    }
+    for guard in &contract.graph().guards {
+        hooks.guards.push(crate::lower::fast_graph::Guard {
+            header: index[guard.header],
+            exit: index[guard.exit],
+            latch: index[guard.latch],
+            ..*guard
+        });
     }
     Ok(code)
 }

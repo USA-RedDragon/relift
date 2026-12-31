@@ -6,6 +6,7 @@ use super::{
     layout, op, target, translate,
 };
 use crate::lower::fast_aot::MAX_USERS;
+use crate::lower::fast_graph::Guard;
 use crate::{Decode, Isa};
 
 const HEADER: u32 = 1;
@@ -30,6 +31,7 @@ type Inspect = fn(&mut Tx, Wave, &Plan) -> Res<()>;
 #[derive(Default)]
 pub(super) struct Hooks {
     pub(super) single_phase: bool,
+    pub(super) guards: Vec<Guard>,
     pub(super) init: Option<Step>,
     pub(super) publish: Option<Step>,
     pub(super) exchange: Option<Step>,
@@ -176,7 +178,11 @@ pub(super) fn lower_keyed(
     for (k, i) in program.iter().enumerate() {
         if i.isa != Isa::Ps5
             || matches!(i.name(), "S_TRAP" | "S_CODE_END")
-            || is_branch(i.name()) && target(program, &map, k)? <= k
+            || is_branch(i.name())
+                && target(program, &map, k)? <= k
+                && !hooks.guards.iter().any(|g| {
+                    g.latch == k && i.name() == "S_BRANCH" && map.target(k) == Some(g.header)
+                })
         {
             return Err(stop("forward PS5 body"));
         }
@@ -343,7 +349,10 @@ impl Plan {
             Ok(())
         })?;
         let ok = wave.ok(t);
-        t.when(ok, |t| self.seed(t, base))?;
+        t.when(ok, |t| {
+            self.check_roots(t, wave)?;
+            self.seed(t, base)
+        })?;
         if let Some(capacity) = self.hooks.ranges {
             t.range_table = true;
             let ok = wave.ok(t);
@@ -355,6 +364,63 @@ impl Plan {
             init(t, wave)?;
         }
         Ok(wave)
+    }
+
+    /// The source proof traces unchanged entry pairs through waited scalar
+    /// descriptors at fixed offsets. A single immutable binding plus identical
+    /// roots makes any reached limit equal, even for disjoint worker masks.
+    fn check_roots(&self, t: &mut Tx, wave: Wave) -> Res<()> {
+        for guard in &self.hooks.guards {
+            for reg in [guard.root, guard.root + 1] {
+                let slot = self
+                    .users
+                    .iter()
+                    .position(|&r| r == reg)
+                    .ok_or_else(|| stop("missing loop root"))?;
+                if self.waves == 2 {
+                    let at = EntryLayout::PREFIX + self.entry.values + slot as u32;
+                    let a = t.load_word(at);
+                    let b = t.load_word(at + self.entry.stride);
+                    let changed = t.test(op::I_NOT_EQUAL, a, b);
+                    super::fast_scalar::reject(t, wave.fault, changed, super::fast_body::LOOP_ROOT);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One pair of function variables per static SCC0 exit. Compare the real
+    /// branch against the first waited scalar value before dispatching either
+    /// successor. A failed test neither shortens the loop nor reaches commit.
+    pub(super) fn check_turn(&self, t: &mut Tx, wave: Wave, k: usize, exit: u32) -> Res<()> {
+        let Some(guard) = self.hooks.guards.iter().find(|g| g.exit == k) else {
+            return Ok(());
+        };
+        let ok = wave.ok(t);
+        t.when(ok, |t| {
+            let counter = t.var(0);
+            let frozen = t.var(0);
+            let used = t.ld(counter);
+            let first = t.testk(op::I_EQUAL, used, 0);
+            let value = t.sreg(guard.bound);
+            let old = t.ld(frozen);
+            let bound = t.sel(first, value, old);
+            t.st(frozen, bound);
+            let changed = t.test(op::I_NOT_EQUAL, bound, value);
+            let positive = t.testk(op::U_GREATER_THAN, bound, guard.start);
+            let delta = t.opk(op::I_SUB, bound, guard.start);
+            let zero = t.cu(0);
+            let turns = t.sel(positive, delta, zero);
+            let over = t.testk(op::U_GREATER_THAN, turns, Guard::TURNS);
+            let done = t.test(op::I_EQUAL, used, turns);
+            let mismatch = t.test(op::LOGICAL_NOT_EQUAL, done, exit);
+            let bad = t.or_b(changed, over);
+            let bad = t.or_b(bad, mismatch);
+            super::fast_scalar::reject(t, wave.fault, bad, super::fast_body::LOOP_LIMIT);
+            let next = t.opk(op::I_ADD, used, 1);
+            t.st(counter, next);
+            Ok(())
+        })
     }
 
     fn seed(&self, t: &mut Tx, base: u32) -> Res<()> {

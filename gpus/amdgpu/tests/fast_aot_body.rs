@@ -21,6 +21,8 @@ mod global;
 #[path = "fast_aot_body/last.rs"]
 mod last;
 
+#[path = "fast_aot_body/loops.rs"]
+mod loops;
 #[path = "fast_aot_body/modes.rs"]
 mod modes;
 
@@ -349,6 +351,8 @@ struct Case {
     wide: bool,
     offset: Option<(u32, usize)>,
     peer_denied: bool,
+    turns: Option<u32>,
+    split_root: bool,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -477,6 +481,9 @@ impl Case {
             .zip(Y)
             .flat_map(|(x, y)| [x.to_bits(), y.to_bits()])
             .collect();
+        if let Some(turns) = self.turns {
+            data.extend([0x1030, 0, 8, 0x3001_4fac, turns, 0.5_f32.to_bits()]);
+        }
         if self.offset.is_some() && module.ranges.is_none() {
             data.push(12);
         }
@@ -579,6 +586,9 @@ impl Case {
                 row[10 + slot] = u32::from(reg);
                 row[21 + slot] = match reg {
                     0 => mask,
+                    10 if self.split_root && worker == 1 => 0x1004,
+                    10 if self.turns.is_some() => 0x1000,
+                    11 if self.turns.is_some() => 0,
                     10 if self.extra == Extra::Product => mask,
                     11 if self.extra == Extra::Product => 0,
                     5 if self.modes => 8 << 16,
@@ -627,6 +637,8 @@ impl Case {
         let mut publication = vec![CANARY; capacity];
         let mut reason = 0;
         let stop = match self.extra {
+            _ if self.split_root => 10 << 12,
+            _ if self.turns.is_some_and(|n| n > 64) => 9 << 12,
             Extra::Nan => 1 << 11,
             Extra::Invalid => 1 << 10,
             Extra::DenyTable | Extra::Hole | Extra::UnreadDenied => 1 << 19,
@@ -649,7 +661,11 @@ impl Case {
             }
             for k in 0..vertices as usize {
                 let at = 656 + k * 5;
-                let pos = [X[k].to_bits(), Y[k].to_bits(), z, 1_f32.to_bits()];
+                let lane_z = match self.turns {
+                    Some(n) if n > 0 && k > 0 => 0.5_f32.to_bits() + (n.min(8 * k as u32) - 1),
+                    _ => z,
+                };
+                let pos = [X[k].to_bits(), Y[k].to_bits(), lane_z, 1_f32.to_bits()];
                 want[at] = 15;
                 want[at + 1..at + 5].copy_from_slice(&pos);
                 publication[k * 4..k * 4 + 4].copy_from_slice(&pos);
@@ -692,6 +708,10 @@ impl Case {
         }
         if waves == 2 {
             want[3] = 1;
+        }
+        if self.split_root {
+            want[1] = stop;
+            want[3] = 0;
         }
         if self.late || self.mul_nan {
             want[1] = if self.mul_nan { 1 << 11 } else { 1 << 12 };
@@ -749,6 +769,8 @@ impl Case {
             .filter(|s| (BASE[1]..BASE[2]).contains(&s.addr))
             .count();
         let expected_reads = match self.extra {
+            _ if self.split_root => 0,
+            _ if self.turns.is_some() => 14 + self.turns.filter(|&n| n <= 64).unwrap_or(0) as usize,
             Extra::DenyTable => 0,
             Extra::Hole => 8,
             Extra::Unread => 14,

@@ -1,5 +1,8 @@
 //! A common, word-preserving input for ordinary FAST wave consumers.
 
+mod loops;
+pub(in crate::lower) use loops::Guard;
+
 use crate::cfg::{Flow, Graph};
 use crate::{Decode, Inst, Isa};
 
@@ -29,6 +32,7 @@ pub struct OrdinaryGraph<'a> {
     normalized: Vec<u32>,
     graph: Graph,
     map: Vec<usize>,
+    pub(in crate::lower) guards: Vec<Guard>,
 }
 
 impl<'a> OrdinaryGraph<'a> {
@@ -62,20 +66,57 @@ impl<'a> OrdinaryGraph<'a> {
         if ordinary.shape != graph.shape || ordinary.nodes.len() != graph.nodes.len() {
             return Err("FAST graph shape");
         }
-        for (at, (a, b)) in ordinary.nodes.iter().zip(&graph.nodes).enumerate() {
+        for (a, b) in ordinary.nodes.iter().zip(&graph.nodes) {
             if a.word != b.word || a.inst.words() != b.inst.words() || a.flow != b.flow {
                 return Err("FAST graph endpoint");
             }
-            if b.flow.successors().any(|to| to <= at) {
-                return Err("FAST graph backward edge");
-            }
         }
+        let guards = loops::check(&graph)?;
         Ok(Self {
+            guards,
             original,
             normalized,
             graph,
             map,
         })
+    }
+
+    /// Requires a checked, bounded conditional worker, never a legacy v1 row.
+    pub fn cyclic(&self) -> bool {
+        !self.guards.is_empty()
+    }
+
+    /// Each sweep consumes forward predecessors in order. Only latch outputs
+    /// remain afterwards. Retain their meet until a sweep adds no obligations.
+    pub(super) fn converge<T: Clone + Default + Eq, R>(
+        &self,
+        merge: fn(&mut T, &T),
+        mut sweep: impl FnMut(&mut [Option<T>]) -> Result<R, super::fast_admit::Failure>,
+    ) -> Result<R, super::fast_admit::Failure> {
+        let mut pending = vec![None; self.graph.nodes.len()];
+        let mut saved = vec![None::<T>; self.guards.len()];
+        for _ in 0..32 {
+            pending[0] = Some(T::default());
+            let report = sweep(&mut pending)?;
+            let mut stable = true;
+            for (guard, old) in self.guards.iter().zip(&mut saved) {
+                let next = pending[guard.header]
+                    .as_mut()
+                    .ok_or("FAST missing latch state")?;
+                if let Some(prior) = old.as_ref() {
+                    merge(next, prior);
+                    if next == prior {
+                        continue;
+                    }
+                }
+                *old = Some(next.clone());
+                stable = false;
+            }
+            if stable {
+                return Ok(report);
+            }
+        }
+        Err("FAST loop dataflow budget".into())
     }
 
     pub fn original(&self) -> &[u32] {
