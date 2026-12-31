@@ -25,12 +25,16 @@ class DevStage(unittest.TestCase):
                 return proc.stdout.strip()
 
             run('git', 'init', '-q')
-            (project / 'Cargo.toml').write_text('[package]\nname="stage"\nversion="1.0.0"\nedition="2024"\n')
+            ci = project / 'scripts/ci'
+            ci.mkdir(parents=True)
+            for name in ['dev-stage.sh', 'ci-bundle.sh', 'cross-host.sh']:
+                shutil.copy2(SCRIPT.with_name(name), ci)
+            (project / 'Cargo.toml').write_text('[package]\nname="relift"\nversion="1.0.0"\nedition="2024"\n')
             (project / 'src').mkdir()
             source = project / 'src/main.rs'
             source.write_text('fn main() { println!("stage"); }\n')
             run('cargo', 'generate-lockfile', '--offline')
-            run('git', 'add', 'Cargo.toml', 'Cargo.lock', 'src')
+            run('git', 'add', 'Cargo.toml', 'Cargo.lock', 'src', 'scripts')
             env['GITHUB_SHA'] = run('git', 'write-tree')
             cmd = ['cargo', 'build', '--offline', '--locked', '--message-format=json']
             self.assertIn('"fresh":false', run(*cmd))
@@ -44,7 +48,7 @@ class DevStage(unittest.TestCase):
             source.touch()
             self.assertIn('Reusing', run('bash', SCRIPT, 'restore'))
             self.assertIn('"fresh":true', run(*cmd))
-            self.assertEqual(run('target/debug/stage'), 'stage')
+            self.assertEqual(run('target/debug/relift'), 'stage')
             self.assertIn('building normally', run('bash', SCRIPT, 'restore'))
             shutil.rmtree(project / 'target')
             source.write_text('fn main() {}\n')
@@ -77,7 +81,22 @@ class DevStage(unittest.TestCase):
             archive.unlink()
             fallback()
             self.assertIn('"fresh":false', run(*cmd))
-            self.assertEqual(run('target/debug/stage'), 'stage')
+            self.assertEqual(run('target/debug/relift'), 'stage')
+            cross = ['bash', 'scripts/ci/cross-host.sh']
+            run(*cross, 'pack')
+            shutil.rmtree(root / 'cross-host')
+            shutil.rmtree(project / 'target')
+            self.assertIn('Reusing', run(*cross, 'restore'))
+            self.assertEqual(run('target/debug/relift'), 'stage')
+            shutil.rmtree(root / 'cross-host')
+            shutil.rmtree(project / 'target')
+            env['CARGO_PROFILE_DEV_DEBUG'] = '1'
+            self.assertIn('building normally', run(*cross, 'restore'))
+            self.assertEqual(run('target/debug/relift'), 'stage')
+            (root / 'cross-host.tar').unlink()
+            shutil.rmtree(project / 'target')
+            self.assertIn('building normally', run(*cross, 'restore'))
+            self.assertEqual(run('target/debug/relift'), 'stage')
 
 
 if __name__ == '__main__':

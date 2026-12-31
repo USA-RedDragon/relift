@@ -23,7 +23,12 @@ class Cross(unittest.TestCase):
             self.assertIn('scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "$guest"', block)
             self.assertIn('exit "$rc"', block)
         self.assertCountEqual(actual, expected)
-        self.assertEqual(workflow.count('name: cross-host-${{ github.sha }}'), 4)
+        self.assertEqual(workflow.count('name: cross-host-${{ github.sha }}'), 1)
+        self.assertEqual(workflow.count('pattern: cross-host-${{ github.sha }}'), 3)
+        self.assertEqual(workflow.count('bash scripts/ci/cross-host.sh restore'), 3)
+        for job in ['wasm-host', 'wasm-console-links']:
+            block = re.split(r'^  [a-z]', workflow.split(f'\n  {job}:\n')[1], maxsplit=1, flags=re.M)[0]
+            self.assertLess(block.index('Swatinem/rust-cache'), block.index('cross-host.sh restore'))
         self.assertEqual(workflow.count('needs: release-guard'), 3)
         self.assertNotIn('cargo build --locked -p relift', workflow)
 

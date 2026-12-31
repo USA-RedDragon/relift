@@ -14,6 +14,7 @@ print(json.dumps({k: v for k, v in os.environ.items() if k.startswith(keys)}, so
 PY
 }
 case $1 in
+  identity) identity ;;
   pack)
     test -d target/debug/build
     identity > target/dev-stage-id
