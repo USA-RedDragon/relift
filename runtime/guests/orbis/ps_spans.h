@@ -22,6 +22,10 @@ const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, cons
  * as tight D16_UNORM or D32_SFLOAT and separate S8_UINT transfer bytes. */
 const char *rl_ps_spans_begin_depth(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set,
                                     const rl_orbis_depth *z);
+/** @brief For HTILE pass the decoded draw, including the GFX10 context with
+ * written clear registers. No pointer retained. Key errors borrow p->error. */
+const char *rl_ps_spans_begin_htile(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set,
+                                    const rl_orbis_depth *z, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
 /** @brief Copy a tight DCC (resolved RGBA8), depth or stencil seed before
  * final collection. No live guest access or retained caller pointer. */
 bool rl_ps_spans_seed(const rl_ps_spans *s, unsigned slot, uint8_t *pixels, size_t bytes);

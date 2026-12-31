@@ -2,6 +2,7 @@
  * @brief Included by mem.c to keep locked backing pointers private to the VM. */
 #include "ps_spans.h"
 #include "ps_spans_dcc.h"
+#include "ps_spans_htile.h"
 #include "surface_gfx10.h"
 
 typedef struct ps_change {
@@ -13,18 +14,21 @@ typedef struct ps_plane {
     rl_orbis_gfx10_layout layout;
     size_t bytes, count;
     uint64_t lifetime, view, offset, token;
-    uint8_t *original, *packed;
+    uint8_t *original, *packed, *resolved;
     ps_change *changes;
     struct ps_plane *keys;
     bool ready, read_only;
 } ps_plane;
 
-enum { PS_SPAN_PLANES = 8 + 8 + 2 };
+enum { PS_SPAN_PLANES = 8 + 8 + 3 };
 
 struct rl_ps_spans {
     ps_plane planes[PS_SPAN_PLANES];
     uint64_t topology, map;
     unsigned colors, depth, count;
+    ps_plane *htile;
+    rl_orbis_depth z;
+    uint32_t depth_clear, stencil_clear;
     bool closed;
 };
 
@@ -34,6 +38,7 @@ void rl_ps_spans_free(rl_ps_spans *s)
         return;
     for (unsigned i = 0; i < s->count; ++i) {
         free(s->planes[i].original);
+        free(s->planes[i].resolved);
         free(s->planes[i].changes);
     }
     free(s);
@@ -94,8 +99,6 @@ static const char *ps_plane_prepare(rl_ps_spans *s, ps_plane *p, const rl_orbis_
 static const char *ps_depth_prepare(rl_ps_spans *s, const rl_orbis_depth *z)
 {
     const rl_orbis_attachment *a = &z->image, *st = &z->stencil;
-    if (z->htile.pitch || z->htile.address || z->htile_zs || z->htile_tc)
-        return "PS spans HTILE";
     if (!z->test || z->extra_layers || (a->bytes_per_pixel != 2 && a->bytes_per_pixel != 4) ||
         a->pitch % a->bytes_per_pixel || (z->stencil_write && !z->stencil_test))
         return "PS spans depth layout";
@@ -113,6 +116,32 @@ static const char *ps_depth_prepare(rl_ps_spans *s, const rl_orbis_depth *z)
     p = &s->planes[s->count++];
     p->read_only = !z->stencil_write;
     return ps_plane_image(p, *st, RL_ORBIS_64KB_Z_X);
+}
+
+static const char *ps_htile_prepare(rl_ps_spans *s, const rl_ps_colors *set, const rl_orbis_depth *z,
+                                     const rl_orbis_pm4 *ctx, const rl_orbis_pm4_packet *k)
+{
+    const rl_orbis_attachment *ht = &z->htile;
+    if (!ctx || ctx->profile != &rl_orbis_pm4_gfx10 || !k || ctx->error[0] ||
+        !ctx->regs[RL_PM4_CONTEXT] || !ctx->written[RL_PM4_CONTEXT])
+        return "PS spans HTILE";
+    if (z->image.pipe_bank_xor || (z->stencil_test && z->stencil.pipe_bank_xor))
+        return "unsupported HTILE pipe/bank XOR";
+    if ((z->image.width | z->image.height) & 7)
+        return "unsupported HTILE partial edge block";
+    if (z->htile_zs && !z->zrange_precision)
+        return "unsupported HTILE DB_STENCIL_INFO or ZRANGE_PRECISION";
+    if (!ht->address || (ht->address & 32767) || ht->address > (UINT64_C(1) << 48) - ht->pitch)
+        return "invalid DB_HTILE_DATA_BASE or metadata span";
+    if (ht->storage_rows != 1 || ht->mode || ht->pipe_bank_xor || ht->width || ht->height || ht->bytes_per_pixel)
+        return "invalid HTILE layout";
+    const char *reason = rl_htile_layout(z, set->colors, set->count);
+    if (reason)
+        return reason;
+    s->z = *z;
+    s->depth_clear = rl_orbis_pm4_reg(ctx, 0xA00B);
+    s->stencil_clear = rl_orbis_pm4_reg(ctx, 0xA00A);
+    return NULL;
 }
 
 static const char *ps_spans_capture_locked(rl_ps_spans *s)
@@ -210,8 +239,14 @@ const char *rl_ps_spans_begin(rl_ps_spans **out, rl_ps_ownership ownership, cons
 const char *rl_ps_spans_begin_depth(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set,
                                     const rl_orbis_depth *z)
 {
+    return rl_ps_spans_begin_htile(out, ownership, set, z, NULL, NULL);
+}
+
+const char *rl_ps_spans_begin_htile(rl_ps_spans **out, rl_ps_ownership ownership, const rl_ps_colors *set,
+                                    const rl_orbis_depth *z, rl_orbis_pm4 *ctx, const rl_orbis_pm4_packet *k)
+{
     if (!out || *out || ownership != RL_PS_ISOLATED_FIXTURE || !set || !set->count || set->count > 8 ||
-        set->depth != (z != NULL))
+        set->depth != (z != NULL) || (!z && (ctx || k)))
         return "PS spans needs isolated colors";
     rl_ps_spans *s = calloc(1, sizeof *s);
     if (!s)
@@ -221,8 +256,17 @@ const char *rl_ps_spans_begin_depth(rl_ps_spans **out, rl_ps_ownership ownership
     for (unsigned i = 0; !reason && i < s->colors; ++i)
         reason = ps_plane_prepare(s, &s->planes[i], &set->colors[i]);
     s->depth = s->count;
+    if (!reason && z && (z->htile.pitch || z->htile.address || z->htile_zs || z->htile_tc || ctx || k))
+        reason = ps_htile_prepare(s, set, z, ctx, k);
     if (!reason && z)
         reason = ps_depth_prepare(s, z);
+    if (!reason && s->z.htile.pitch) {
+        s->htile = &s->planes[s->count++];
+        s->htile->image = s->z.htile;
+        s->htile->read_only = !z->write && !z->stencil_write;
+        if (!ps_plane_storage(s->htile, z->htile.pitch))
+            reason = "PS spans storage";
+    }
     if (!reason) {
         if (rl_ps_versions_lock()) {
             reason = ps_spans_capture_locked(s);
@@ -244,7 +288,7 @@ const char *rl_ps_spans_begin_depth(rl_ps_spans **out, rl_ps_ownership ownership
         if (!reason)
             reason = ps_plane_stage(keys);
     }
-    for (unsigned i = s->depth; !reason && i < s->count; ++i) {
+    for (unsigned i = s->depth; !reason && i < s->count && &s->planes[i] != s->htile; ++i) {
         ps_plane *p = &s->planes[i];
         const rl_orbis_attachment *a = &p->image;
         if (a->mode) {
@@ -255,6 +299,21 @@ const char *rl_ps_spans_begin_depth(rl_ps_spans **out, rl_ps_ownership ownership
             for (size_t y = 0; y < a->height; ++y)
                 memcpy(p->packed + y * stride, p->original + y * a->pitch, stride);
         }
+        if (!reason && s->htile) {
+            size_t bytes = (size_t)a->width * a->height * a->bytes_per_pixel;
+            p->resolved = malloc(bytes);
+            if (!p->resolved)
+                reason = "PS spans storage";
+            else
+                memcpy(p->resolved, p->packed, bytes);
+        }
+    }
+    if (!reason && s->htile) {
+        ps_plane *depth = &s->planes[s->depth];
+        memcpy(s->htile->packed, s->htile->original, s->htile->bytes);
+        if (!rl_ps_load_htile(ctx, k, &s->z, s->htile->packed, depth->resolved,
+                              z->stencil_test ? depth[1].resolved : NULL))
+            reason = ctx->error;
     }
     if (reason)
         rl_ps_spans_free(s);
@@ -275,13 +334,13 @@ bool rl_ps_spans_seed(const rl_ps_spans *s, unsigned slot, uint8_t *pixels, size
     if (!s || s->closed || !pixels)
         return false;
     unsigned i = ps_plane_index(s, slot);
-    if (i >= s->count)
+    if (i >= s->count || &s->planes[i] == s->htile)
         return false;
     const ps_plane *p = &s->planes[i];
     if ((i < s->colors && !p->keys) || p->ready ||
         bytes != (size_t)p->image.width * p->image.height * p->image.bytes_per_pixel)
         return false;
-    memcpy(pixels, p->packed, bytes);
+    memcpy(pixels, p->resolved ? p->resolved : p->packed, bytes);
     return true;
 }
 
@@ -300,18 +359,50 @@ static bool ps_plane_pack(ps_plane *p, const uint8_t *pixels, size_t bytes)
     return ps_plane_tiles(p, pixels);
 }
 
+static const char *ps_htile_collect(rl_ps_spans *s, ps_plane *p, const uint8_t *pixels, size_t bytes)
+{
+    if (!pixels || bytes != (size_t)p->image.width * p->image.height * p->image.bytes_per_pixel)
+        return "PS spans conversion";
+    memcpy(p->resolved, pixels, bytes);
+    p->ready = true;
+    ps_plane *depth = &s->planes[s->depth];
+    for (ps_plane *a = depth; a != s->htile; ++a)
+        if (!a->read_only && !a->ready)
+            return NULL;
+    rl_htile_aspect stencil = { 0 };
+    if (s->z.stencil_test)
+        stencil = (rl_htile_aspect){ depth[1].packed, depth[1].resolved, s->stencil_clear };
+    rl_htile_update(&s->z, s->htile->packed,
+                    (rl_htile_aspect){ depth->packed, depth->resolved, s->depth_clear }, stencil);
+    for (ps_plane *a = depth; a != s->htile; ++a) {
+        if (a->read_only)
+            continue;
+        size_t n = (size_t)a->image.width * a->image.height * a->image.bytes_per_pixel;
+        if (!ps_plane_pack(a, a->resolved, n))
+            return "PS spans conversion";
+        const char *reason = ps_plane_stage(a);
+        if (reason)
+            return reason;
+    }
+    return ps_plane_stage(s->htile);
+}
+
 const char *rl_ps_spans_collect(rl_ps_spans *s, unsigned slot, const uint8_t *pixels, size_t bytes)
 {
     if (!s || s->closed)
         return "PS spans closed";
     s->closed = true;
     unsigned i = ps_plane_index(s, slot);
-    if (i >= s->count || s->planes[i].ready || s->planes[i].read_only)
+    if (i >= s->count || &s->planes[i] == s->htile || s->planes[i].ready || s->planes[i].read_only)
         return "PS spans slot";
     ps_plane *p = &s->planes[i];
-    if (!ps_plane_pack(p, pixels, bytes))
+    const char *reason;
+    if (p->resolved)
+        reason = ps_htile_collect(s, p, pixels, bytes);
+    else if (!ps_plane_pack(p, pixels, bytes))
         return "PS spans conversion";
-    const char *reason = ps_plane_stage(p);
+    else
+        reason = ps_plane_stage(p);
     if (!reason)
         s->closed = false;
     return reason;

@@ -612,4 +612,206 @@ TEST(orbis_ps_spans_depth_stop)
     CHECK(dcc_intact());
     rl_ps_spans_free(s);
 }
+
+enum { HW = 136, HH = 16, HP = HW * HH, HT = 32768 };
+
+static bool htile_targets(rl_ps_colors *set, rl_orbis_depth *z, bool stencil, uint32_t key)
+{
+    if (!depth_targets(set, z, 4, true, stencil))
+        return false;
+    set->colors[0].image.width = z->image.width = HW;
+    set->colors[0].image.height = z->image.height = HH;
+    z->image.pipe_bank_xor = 0;
+    if (stencil) {
+        z->stencil.width = HW;
+        z->stencil.height = HH;
+        z->stencil.pipe_bank_xor = 0;
+    }
+    z->htile_zs = z->zrange_precision = stencil;
+    z->htile = (rl_orbis_attachment){ .address = tiled + SECOND, .pitch = HT, .storage_rows = 1 };
+    for (unsigned i = SECOND; i < SECOND + HT; i += 4)
+        memcpy(expected + i, &key, 4);
+    return dcc_initial();
+}
+
+static bool htile_collect(rl_ps_spans *s, const rl_orbis_depth *z, bool cleared)
+{
+    uint32_t depth[HP];
+    uint8_t stencil[HP];
+    if (!rl_ps_spans_seed(s, 0, pixels, 4 * HP) ||
+        !rl_ps_spans_seed(s, RL_PS_SPANS_DEPTH, (uint8_t *)depth, sizeof depth) ||
+        rl_ps_spans_seed(s, RL_PS_SPANS_STENCIL, stencil, sizeof stencil) != z->stencil_test)
+        return false;
+    for (unsigned y = 0; y < HH; ++y) {
+        for (unsigned x = 0; x < HW; ++x) {
+            unsigned i = y * HW + x;
+            if (cleared && (depth[i] || (z->stencil_test && stencil[i] != 0x42)))
+                return false;
+            if (y >= 1 && y < 6 && x >= 3 && x < HW - 1) {
+                pixels[4 * i + 3] = 255;
+                depth[i] = 0x3f800000;
+                stencil[i] = z->front.reference;
+            }
+        }
+    }
+    return (!z->stencil_write || !rl_ps_spans_collect(s, RL_PS_SPANS_STENCIL, stencil, sizeof stencil)) &&
+           !rl_ps_spans_collect(s, 0, pixels, 4 * HP) &&
+           (!z->write || !rl_ps_spans_collect(s, RL_PS_SPANS_DEPTH, (uint8_t *)depth, sizeof depth));
+}
+
+TEST(orbis_ps_spans_htile_draw)
+{
+    rl_ps_colors set;
+    CHECK(setup(&set));
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    uint32_t abi[2][36] = { { 0 } };
+    span_rectangle(p, abi, 1);
+    rl_orbis_draw_programs programs = { rect_vert, blend_frag, sizeof rect_vert, sizeof blend_frag, rl_vkdev(), .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = RL_ORBIS_PRIM_RECTANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = HW, .height = HH,
+                    .max_depth = 1, .left = 3, .top = 1, .right = HW - 1, .bottom = 6 } };
+    static uint8_t reference[PAD], metadata[RL_ORBIS_PAGE];
+    const uint32_t initial[] = { 0xfffc000f, 0, 0xfffff3ff, 0xf0, 0xf0, 0xf0, 0xfffffff0 };
+    const uint32_t first[] = { 0xfffc000f, 0xfffc000f, 0xfffff3ff, 0xfffff3ff, 0xfffff0ff, 0x3f0, 0xfffffff0 };
+    for (unsigned i = 0; i < sizeof initial / sizeof *initial; ++i) {
+        CHECK(htile_targets(&set, &d.depth, i >= 2 && i <= 5, initial[i]));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA00A, (uint32_t[]){ 0x42, i == 6 ? 0x3f800000 : 0 }, 2));
+        if (i == 4) {
+            d.depth.stencil_write = false;
+            d.depth.front.pass = d.depth.back.pass = 0;
+        }
+        if (i == 5)
+            d.depth.write = false;
+        d.color[0] = set.colors[0];
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        CHECK(rl_orbis_agc_read(tiled, reference, PAD));
+        CHECK(rl_orbis_agc_read(linear, metadata, sizeof metadata));
+        CHECK(memcmp(reference, expected, ZOFF));
+        CHECK(metadata[rl_orbis_gfx10_key_offset(128, 8, DX)] == 255);
+        CHECK(!memcmp(reference + SECOND, &first[i], 4));
+        if (i == 3) {
+            uint64_t off;
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 4, 256, 0, 0, 0, &off));
+            CHECK(!memcmp(reference + ZOFF + off, (uint32_t[]){ 0 }, 4));
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 1, 256, 0, 0, 0, &off));
+            CHECK(reference[SOFF + off] == 0x42);
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 4, 256, 128, 8, 0, &off));
+            CHECK(!memcmp(reference + ZOFF + off, expected + ZOFF + off, 4));
+            CHECK(rl_orbis_gfx10_offset(RL_ORBIS_64KB_Z_X, 1, 256, 128, 8, 0, &off));
+            CHECK(reference[SOFF + off] == 0x59);
+        }
+        CHECK((memcmp(reference + ZOFF, expected + ZOFF, SOFF - ZOFF) != 0) == (d.depth.write && i != 6));
+        CHECK((memcmp(reference + SOFF, expected + SOFF, SECOND - SOFF) != 0) == d.depth.stencil_write);
+        CHECK(dcc_initial());
+        rl_ps_spans *s = NULL;
+        CHECK(!rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &d.depth, p, &k));
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA00A, (uint32_t[]){ 0, 0x3f000000 }, 2));
+        CHECK(htile_collect(s, &d.depth, i == 1 || (i >= 3 && i <= 5)) && dcc_intact());
+        atomic_bool cancel = false;
+        CHECK(!rl_ps_spans_commit(s, &cancel));
+        rl_ps_spans_free(s);
+        CHECK(rl_orbis_agc_read(tiled, actual, PAD) && !memcmp(actual, reference, PAD));
+        CHECK(rl_orbis_agc_read(linear, observed, sizeof observed) && !memcmp(observed, metadata, sizeof metadata));
+    }
+    rl_orbis_pm4_free(p);
+}
+
+static bool htile_unchanged(void)
+{
+    return rl_orbis_agc_read(tiled + SECOND, actual, HT) && !memcmp(actual, expected + SECOND, HT);
+}
+
+TEST(orbis_ps_spans_htile_stale)
+{
+    rl_ps_colors set;
+    rl_orbis_depth z;
+    CHECK(setup(&set));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA00A, (uint32_t[]){ 0x42, 0 }, 2));
+    const size_t stale[] = { SECOND + HT - 1, SOFF, ZOFF, 0, SECOND };
+    for (unsigned i = 0; i <= sizeof stale / sizeof *stale; ++i) {
+        CHECK(htile_targets(&set, &z, true, 0xf0));
+        rl_ps_spans *s = NULL;
+        CHECK(!rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k));
+        CHECK(htile_collect(s, &z, true) && dcc_intact());
+        atomic_bool cancel = i == sizeof stale / sizeof *stale;
+        if (!cancel) {
+            size_t at = stale[i];
+            expected[at] ^= 7;
+            CHECK(rl_orbis_agc_write(tiled + at, expected + at, 1));
+        }
+        const char *reason = rl_ps_spans_commit(s, &cancel);
+        CHECK(reason && !strcmp(reason, cancel ? "PS spans cancelled" : "PS spans version"));
+        CHECK(htile_unchanged());
+        CHECK(dcc_intact());
+        rl_ps_spans_free(s);
+    }
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_ps_spans_htile_stop)
+{
+    rl_ps_colors set;
+    rl_orbis_depth z;
+    CHECK(setup(&set));
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA00A, (uint32_t[]){ 0x42, 0 }, 2));
+    rl_ps_spans *s = NULL;
+    static const struct { uint32_t key; const char *reason; } bad[] = {
+        { 0xf1, "unsupported HTILE ZMASK=1" }, { 0x1f0, "unsupported HTILE SMEM=1" },
+        { 0, "unsupported HTILE stencil pretest or reserved bits" },
+        { 0xfffc00f0, "unsupported HTILE depth clear or DB_DEPTH_CLEAR mismatch" },
+        { 0xff, "unsupported HTILE expanded depth range" }, { 0xf0, "unsupported HTILE DB_STENCIL_CLEAR" },
+    };
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        CHECK(htile_targets(&set, &z, true, bad[i].key));
+        z.htile_tc = true;
+        p->error[0] = 0;
+        const char *reason = rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k);
+        CHECK(reason && !strcmp(reason, bad[i].reason));
+        CHECK(!s && dcc_intact());
+    }
+    p->error[0] = 0;
+    CHECK(htile_targets(&set, &z, true, 0xf0));
+    z.htile.address = z.image.address;
+    const char *reason = rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k);
+    CHECK(reason && !strcmp(reason, "HTILE metadata overlaps depth or stencil"));
+    z.htile.address = tiled + SECOND;
+    z.htile.pitch -= 4;
+    reason = rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k);
+    CHECK(reason && !strcmp(reason, "invalid HTILE layout"));
+    z.htile.pitch = HT;
+    z.stencil.pipe_bank_xor = 1;
+    reason = rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k);
+    CHECK(reason && !strcmp(reason, "unsupported HTILE pipe/bank XOR"));
+    z.stencil.pipe_bank_xor = 0;
+    z.image.height--;
+    reason = rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k);
+    CHECK(reason && !strcmp(reason, "unsupported HTILE partial edge block"));
+    CHECK(!s && dcc_intact());
+    CHECK(htile_targets(&set, &z, false, 0));
+    CHECK(!rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k));
+    CHECK(!rl_ps_spans_seed(s, RL_PS_SPANS_STENCIL, pixels, 0));
+    CHECK(rl_ps_spans_collect(s, RL_PS_SPANS_STENCIL, pixels, 0));
+    atomic_bool cancel = false;
+    CHECK(rl_ps_spans_commit(s, &cancel) && dcc_intact());
+    rl_ps_spans_free(s);
+    s = NULL;
+    CHECK(htile_targets(&set, &z, true, 0xf0));
+    CHECK(!rl_ps_spans_begin_htile(&s, RL_PS_ISOLATED_FIXTURE, &set, &z, p, &k));
+    CHECK(!rl_ps_spans_collect(s, RL_PS_SPANS_DEPTH, pixels, 4 * HP));
+    CHECK(rl_ps_spans_collect(s, RL_PS_SPANS_STENCIL, pixels, HP - 1));
+    CHECK(rl_ps_spans_commit(s, &cancel) && dcc_intact());
+    rl_ps_spans_free(s);
+    rl_orbis_pm4_free(p);
+}
 #endif

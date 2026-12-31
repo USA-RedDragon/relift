@@ -6,6 +6,7 @@
 #include "draw.h"
 #include "ps_desc_image.h"
 #include "ps_spans_dcc.h"
+#include "ps_spans_htile.h"
 #include "pixel_vm.h"
 #include "color_format.h"
 #include "pm4_shadow.h"
@@ -1931,11 +1932,13 @@ static bool htile_load(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
                 return rl_orbis_pm4_fail(p, k, "unsupported HTILE DB_STENCIL_CLEAR");
             if (zm && sm)
                 continue;
-            if (target->loaded) {
-                rl_bulk_copy(depth, target->before, target->bytes);
-                target->loaded = false;
+            if (target) {
+                if (target->loaded) {
+                    rl_bulk_copy(depth, target->before, target->bytes);
+                    target->loaded = false;
+                }
+                target->color.format = VK_FORMAT_UNDEFINED;
             }
-            target->color.format = VK_FORMAT_UNDEFINED;
             for (unsigned row = 0; row < 8; row++) {
                 size_t pixel = (size_t)(y + row) * width + x;
                 if (!zm)
@@ -1949,25 +1952,30 @@ static bool htile_load(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_o
     return true;
 }
 
+bool rl_ps_load_htile(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_depth *z,
+                      const uint8_t *keys, uint8_t *depth, uint8_t *stencil)
+{
+    return htile_load(p, k, z, keys, depth, stencil, NULL);
+}
+
 /** @brief A changed clear tile needs all 64 samples, even outside the
  * scissor. An unchanged one keeps both its clear key and stale backing. */
-static bool htile_changed(draw_job *j, unsigned width, unsigned x, unsigned y, size_t offset,
-                          unsigned bytes, uint32_t clear)
+static bool htile_changed(rl_htile_aspect a, unsigned width, unsigned x, unsigned y, unsigned bytes)
 {
     for (unsigned row = 0; row < 8; row++) {
-        size_t at = offset - j->depth_offset + ((size_t)(y + row) * width + x) * bytes;
+        size_t at = ((size_t)(y + row) * width + x) * bytes;
         for (unsigned i = 0; i < 8; i++)
-            if (memcmp(j->outputs[j->colors].after + at + i * bytes, &clear, bytes))
+            if (memcmp(a.after + at + i * bytes, &a.clear, bytes))
                 return true;
     }
     for (unsigned row = 0; row < 8; row++) {
-        size_t at = offset - j->depth_offset + ((size_t)(y + row) * width + x) * bytes;
-        memcpy(j->outputs[j->colors].after + at, j->outputs[j->colors].before + at, 8 * bytes);
+        size_t at = ((size_t)(y + row) * width + x) * bytes;
+        memcpy(a.after + at, a.before + at, 8 * bytes);
     }
     return false;
 }
 
-static void htile_update(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_depth *z, uint8_t *keys)
+void rl_htile_update(const rl_orbis_depth *z, uint8_t *keys, rl_htile_aspect depth, rl_htile_aspect stencil)
 {
     uint32_t width = z->image.width;
     for (unsigned y = 0; y < z->image.height; y += 8) {
@@ -1975,9 +1983,9 @@ static void htile_update(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_dept
             uint8_t *entry = keys + htile_offset(width, x, y);
             uint32_t key;
             memcpy(&key, entry, 4);
-            if (z->write && !(key & 15) && htile_changed(j, width, x, y, j->depth_offset, 4, rl_orbis_pm4_reg(p, 0xA00B)))
+            if (z->write && !(key & 15) && htile_changed(depth, width, x, y, 4))
                 key = z->htile_zs ? (key & 0xFF0) | 0xFFFFF00Fu : 0xFFFC000Fu;
-            if (z->stencil_write && !(key & 0x300) && htile_changed(j, width, x, y, j->stencil_offset, 1, rl_orbis_pm4_reg(p, 0xA00A)))
+            if (z->stencil_write && !(key & 0x300) && htile_changed(stencil, width, x, y, 1))
                 key |= 0x300;
             memcpy(entry, &key, 4);
         }
@@ -2236,6 +2244,22 @@ static bool overlaps(const rl_orbis_attachment *a, const rl_orbis_attachment *b)
 {
     return a->address < b->address + (uint64_t)b->pitch * b->storage_rows &&
            b->address < a->address + (uint64_t)a->pitch * a->storage_rows;
+}
+
+const char *rl_htile_layout(const rl_orbis_depth *depth, const rl_orbis_color *colors, unsigned count)
+{
+    const rl_orbis_attachment *z = &depth->image, *ht = &depth->htile;
+    if (!depth->test || z->mode != RL_ORBIS_64KB_Z_X || z->bytes_per_pixel != 4 ||
+        !z->width || !z->height || z->width > 16384 || z->height > 16384 || ((z->width | z->height) & 7) ||
+        ht->pitch != ((z->width + 1023) / 1024) * ((z->height + 511) / 512) * 32768 ||
+        (depth->stencil_test && !depth->htile_zs))
+        return "invalid HTILE layout";
+    if (overlaps(ht, z) || (depth->stencil_test && overlaps(ht, &depth->stencil)))
+        return "HTILE metadata overlaps depth or stencil";
+    for (unsigned i = 0; i < count; i++)
+        if (overlaps(ht, &colors[i].image))
+            return "HTILE metadata overlaps color";
+    return NULL;
 }
 
 static bool overlaps_depth(const rl_orbis_attachment *a, const rl_orbis_depth *z)
@@ -5805,16 +5829,9 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         return rl_orbis_pm4_fail(p, k, "invalid target DCC layout");
     const rl_orbis_attachment *ht = &d->depth.htile;
     if (ht->pitch) {
-        if (!d->depth.test || z->mode != RL_ORBIS_64KB_Z_X || z->bytes_per_pixel != 4 ||
-            !z->width || !z->height || z->width > 16384 || z->height > 16384 || ((z->width | z->height) & 7) ||
-            ht->pitch != ((z->width + 1023) / 1024) * ((z->height + 511) / 512) * 32768 ||
-            (d->depth.stencil_test && !d->depth.htile_zs))
-            return rl_orbis_pm4_fail(p, k, "invalid HTILE layout");
-        if (overlaps(ht, z) || (d->depth.stencil_test && overlaps(ht, &d->depth.stencil)))
-            return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps depth or stencil");
-        for (unsigned i = 0; i < colors; i++)
-            if (overlaps(ht, &d->color[i].image))
-                return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps color");
+        const char *stop = rl_htile_layout(&d->depth, d->color, colors);
+        if (stop)
+            return rl_orbis_pm4_fail(p, k, "%s", stop);
         for (unsigned i = 0; i < textures; i++) {
             const rl_orbis_texture *sample = &pair->texture[i];
             if (sample->mip_levels > RL_ORBIS_MAX_MIPS || overlaps(ht, &sample->image))
@@ -6055,8 +6072,12 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     reason = "DCC metadata write failed";
                     ok = dcc_publish(p, &d->color[0], j->dcc);
                 }
-                if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write))
-                    htile_update(j, p, &d->depth, keys);
+                if (ok && ht->pitch && (d->depth.write || d->depth.stencil_write)) {
+                    size_t off = j->stencil_offset - j->depth_offset;
+                    rl_htile_update(&d->depth, keys,
+                                    (rl_htile_aspect){ aux->before, aux->after, rl_orbis_pm4_reg(p, 0xA00B) },
+                                    (rl_htile_aspect){ aux->before + off, aux->after + off, rl_orbis_pm4_reg(p, 0xA00A) });
+                }
                 if (ok && d->depth.write) {
                     reason = "guest depth target write failed";
                     ok = transfer_surface(p, z, aux->before, aux->after, 0, 0, aux->color.tiles ? aux : NULL, SH_DEPTH);
