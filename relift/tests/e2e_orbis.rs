@@ -1107,7 +1107,10 @@ fn check_gfx10_compute(layout: ComputeLayout) {
             let out = tiny::relift_env(
                 &project,
                 &cmd,
-                &[("RELIFT_REPORT_DIR", report_dir.to_str().unwrap())],
+                &[
+                    ("RELIFT_REPORT_DIR", report_dir.to_str().unwrap()),
+                    ("RELIFT_LOG", "info"),
+                ],
             );
             let text = format!(
                 "{}{}",
@@ -2264,6 +2267,7 @@ mod native_ps5 {
                     .current_dir(root.join(&name))
                     .env("RELIFT_CPU_EXEC", "native")
                     .env("RELIFT_HOST_PAGE", "32768")
+                    .env("RELIFT_LOG", "info")
                     .env("RELIFT_X64_NATIVE_TRACE", "1")
                     .output()
                     .unwrap();

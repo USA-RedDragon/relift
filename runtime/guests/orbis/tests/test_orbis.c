@@ -4606,6 +4606,12 @@ static int run_it(void *a)
     return rl_orbis_run(r->p);
 }
 
+static int run_with_info(void *arg)
+{
+    rl_cfg()->log_level = RL_LOG_INFO;
+    return run_it(arg);
+}
+
 enum { COMP_A = CODE + 0x10000, COMP_B = CODE + 0x20000, COMP_LOG = DATA + 0xbf0, COMP_MODE = COMP_LOG + 8 };
 
 static uint64_t companion_a_init(rl_ctx *c, uint8_t *mem)
@@ -7134,7 +7140,7 @@ static void submit_graphics(enum graphics_feature feature)
                                cap && !strcmp(cap, "limit") && i > 1 ? "maxClipDistances" : NULL;
             g_data[0x6C] = stop != NULL;
             memcpy(draw, state, sizeof state);
-            rc = in_child(run_it, &a, out, sizeof out);
+            rc = in_child(i ? run_it : run_with_info, &a, out, sizeof out);
             if (stop) {
                 CHECK(rc > 0 && strstr(out, stop) && strstr(out, "unchanged color, depth and fence"));
                 fprintf(stderr, "NGG position %#x: %s refused with unchanged color, depth and fence\n", controls[i], stop);
@@ -7911,7 +7917,7 @@ static void submit_graphics(enum graphics_feature feature)
             }
             uint32_t constant = orientation == 8 ? 0 : 0x49504a31;
             memcpy(g_data + 0x68, &constant, 4);
-            rc = in_child(run_it, &a, out, sizeof out);
+            rc = in_child(run_with_info, &a, out, sizeof out);
             check_perspective_result(rc, out, "ordered center strip");
             if (rc == 33)
                 CHECK(strstr(out, "partial ordered center strip") != NULL);
