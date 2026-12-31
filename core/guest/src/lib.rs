@@ -104,6 +104,20 @@ pub enum Home {
     },
 }
 
+/// Checked host frames for a CPU whose stack can be rewritten by guest code.
+/// All three functions take the stored context first and return RL_OK or
+/// RL_PENDING. No guest address doubles as a pending-result sentinel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StackCalls {
+    /// Open a frame for the call to `target`, or redirect to that target.
+    pub enter: &'static str,
+    /// Close a frame given the callee result and expected return address,
+    /// including on pending exits.
+    pub leave: &'static str,
+    /// Publish the guest return target, or redirect if no frame remains.
+    pub returned: &'static str,
+}
+
 /// The return check of a CPU with a link register ([`Frontend::return_link`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReturnLink {
@@ -479,6 +493,12 @@ pub trait Frontend {
     /// anything else continues at the target through the runtime. `None`
     /// returns `RL_OK` to the host caller whatever the target.
     fn return_link(&self) -> Option<ReturnLink> {
+        None
+    }
+
+    /// Optional bounded host calls with checked stack returns, in place of
+    /// a link register. The guest must be able to resume at each target.
+    fn stack_calls(&self) -> Option<StackCalls> {
         None
     }
 

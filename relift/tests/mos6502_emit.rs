@@ -59,6 +59,7 @@ static uint8_t mem[0x10000];
 static uint8_t level, nmi;
 static rl_sched *sched;
 static int acks;
+static int repeat;
 
 static uint8_t pending(void *o)
 {
@@ -81,14 +82,15 @@ static void ack(void *o, uint32_t bit)
 
 static void timer(rl_sched *s, rl_event *e, uint64_t when)
 {
-    (void)s; (void)e; (void)when;
+    if (repeat && acks < 99999)
+        rl_sched_post(s, e, when + 17);
     level = 1;
     nmi = 1;
     rl_sched_raise(sched, RL_MOS6502_LINE_IRQ);
     rl_sched_raise(sched, RL_MOS6502_LINE_NMI);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     if (rl_core_init(&guest, rl_mos6502_cpu()) != 0) return 10;
     rl_units_reset();
@@ -102,14 +104,23 @@ int main(void)
     rl_device dev = {.name = "timer", .line = RL_LINE_NONE};
     rl_sched_add_device(sched, &dev);
     rl_event ev = {.fire = timer, .dev = &dev};
-    rl_sched_post(sched, &ev, 600);
+    char mode = argc > 1 ? argv[1][0] : 0;
+    repeat = mode == 'E';
+    if (!mode || mode == '9' || mode == 'A' || repeat)
+        rl_sched_post(sched, &ev, mode ? 12 : 600);
     memcpy(mem, IMG, sizeof IMG);
     rl_sched_run(k);
     rl_ctx *c = t->ctx;
-    int rc = rl_mos6502_run(c, mem, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET);
-    printf("rc=%d pend=%u state=%u a=%02x s=%02x p=%02x mem=%02x,%02x,%02x,%02x,%02x,%02x acks=%d irqs=%u cycles=%llu\n",
+    uint64_t start = RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET;
+    if (mode) {
+        c->s = 0xff;
+        start = (mode == 'A' || repeat) ? 0x900 : (unsigned)(mode >= 'A' ? mode - 'A' + 10 : mode - '0') << 8;
+        mem[0xfffb] = (mode == 'A' || repeat) ? 0x0a : 0x0b;
+    }
+    int rc = rl_mos6502_run(c, mem, start);
+    printf("rc=%d pend=%u state=%u a=%02x s=%02x p=%02x mem=%02x,%02x,%02x,%02x,%02x,%02x acks=%d irqs=%llu cycles=%llu\n",
            rc, c->pend.kind, c->state, c->a, c->s, rl_mos6502_p(c), mem[0x10], mem[0x11], mem[0x12], mem[0x13],
-           mem[0x14], mem[0x15], acks, rl_sched_get_stats(sched)->irqs, (unsigned long long)rl_sched_cycles(k));
+           mem[0x14], mem[0x15], acks, (unsigned long long)rl_sched_get_stats(sched)->irqs, (unsigned long long)rl_sched_cycles(k));
     return 0;
 }
 "#;
@@ -280,7 +291,7 @@ fn run_cc(cc: &(PathBuf, Vec<String>), args: &[String]) {
 }
 
 /// Writes the emitted files and `machine` into `dir`, compiles them with the
-/// runtime's core and 6502 layer, at most four compiles at once, and links
+/// runtime's core and 6502 layer, at most three compiles at once, and links
 /// `dir/prog`.
 fn build(dir: &Path, out: &Output, machine: &str) -> Option<PathBuf> {
     let Some(cc) = compiler() else {
@@ -329,7 +340,7 @@ fn build(dir: &Path, out: &Output, machine: &str) -> Option<PathBuf> {
         .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
-        for _ in 0..4 {
+        for _ in 0..3 {
             s.spawn(|| {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -379,6 +390,7 @@ fn reset_brk_irq_nmi_decimal_and_jam_in_emitted_c() {
         &fns,
         &[],
         &EmitOptions {
+            enter_anywhere: Some(0xFFFF),
             io_map: IoMap::memory(),
             unit_symbol: "mos6502_unit".into(),
             ..EmitOptions::default()
@@ -554,5 +566,171 @@ fn huc6280_banking_set_tii_bsr_and_speed_in_emitted_c() {
         "rc=1 a=f0 x=05 s=00 spd=0 mpr1=f8 mpr2=10 mpr7=00 zp=10,01,ff copy=a0,a1,a2,a3 cycles=120 clocks=1440",
         "{text}\n{err}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A two-level escape with TSX/TXS, repeated discarded return words,
+/// balanced recursion, manufactured RTS and RTI targets, and NMIs on the
+/// last cycle of an RTS. Mode E repeats the NMI after every handler JSR
+/// (7 entry cycles, 2 LDX, 2 TXS, 6 JSR) before discarding 17 * 65536
+/// return words with PLA. Each path ends in a JAM; a stray host
+/// continuation stops at the wrong JAM or with the wrong registers.
+const STACK: &[(usize, &[u8])] = &[
+    (0x0400, &[0x20, 0x10, 0x04, 0xE6, 0x10, 0x02]),
+    (0x0410, &[0xBA, 0x86, 0x11, 0x20, 0x20, 0x04, 0x02]),
+    (0x0420, &[0xA6, 0x11, 0x9A, 0x60]),
+    (0x0500, &[0x20, 0x10, 0x05, 0x02]),
+    (
+        0x0510,
+        &[
+            0x68, 0x68, 0xE6, 0x10, 0xD0, 0x0C, 0xE6, 0x11, 0xD0, 0x08, 0xE6, 0x12, 0xA5, 0x12,
+            0xC9, 0x11, 0xF0, 0x03, 0x20, 0x10, 0x05, 0x02,
+        ],
+    ),
+    (0x0600, &[0xA2, 0x78, 0x20, 0x10, 0x06, 0x02]),
+    (
+        0x0610,
+        &[0xCA, 0xF0, 0x03, 0x20, 0x10, 0x06, 0xE6, 0x10, 0x60],
+    ),
+    (0x0700, &[0xA9, 0x07, 0x48, 0xA9, 0x1F, 0x48, 0x60]),
+    (0x0720, &[0xE6, 0x13, 0x02]),
+    (0x0800, &[0x20, 0x10, 0x08, 0x02]),
+    (0x0810, &[0xA9, 0x08, 0x48, 0xA9, 0x20, 0x48, 0x08, 0x40]),
+    (0x0820, &[0xE6, 0x14, 0x02]),
+    (0x0900, &[0x20, 0x10, 0x09, 0xE6, 0x15, 0x02]),
+    (0x0910, &[0x60]),
+    (0x0A00, &[0xA2, 0xFF, 0x9A, 0x20, 0x10, 0x05, 0x02]),
+    (0x0B00, &[0xE6, 0x14, 0x40]),
+    (
+        0x0C00,
+        &[
+            0x20, 0x10, 0x04, 0xE6, 0x10, 0xD0, 0xF9, 0xE6, 0x13, 0xD0, 0xF5, 0xE6, 0x12, 0xA5,
+            0x12, 0xC9, 0x11, 0xD0, 0xED, 0x02,
+        ],
+    ),
+    (
+        0x0D00,
+        &[
+            0x20, 0x10, 0x09, 0xE6, 0x10, 0xD0, 0xF9, 0xE6, 0x13, 0xD0, 0xF5, 0xE6, 0x12, 0xA5,
+            0x12, 0xC9, 0x11, 0xD0, 0xED, 0x02,
+        ],
+    ),
+];
+
+#[test]
+fn guest_stack_controls_calls_and_interrupts() {
+    let mut mem = vec![0; 65536];
+    for (pc, bytes) in STACK {
+        mem[*pc..*pc + bytes.len()].copy_from_slice(bytes);
+    }
+    let opts = Options {
+        map: IoMap::memory(),
+        sync: SyncPolicy::Every,
+        variant: Variant::Nmos,
+    };
+    let roots = [
+        0x0400,
+        0x0500,
+        0x0600,
+        0x0700,
+        0x0720,
+        0x0800,
+        0x0820,
+        0x0900,
+        0x0A00,
+        0x0B00,
+        0x0C00,
+        0x0D00,
+        Entry::Nmi.addr(),
+    ];
+    let found = discover(&mem, &roots, &opts);
+    let mut fe = Mos6502::new(IoMap::memory());
+    fe.sync = SyncPolicy::Every;
+    let out = emit(
+        &fe,
+        &functions(&found),
+        &[],
+        &EmitOptions {
+            io_map: IoMap::memory(),
+            enter_anywhere: Some(0xFFFF),
+            unit_symbol: "mos6502_unit".into(),
+            ..EmitOptions::default()
+        },
+    );
+    assert_eq!(out.undefined, 0);
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mos-stack-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch");
+    let machine = MACHINE.replacen(
+        "extern const rl_unit mos6502_unit;",
+        &format!("extern const rl_unit mos6502_unit;\n{}", c_array(&mem)),
+        1,
+    );
+    let Some(exe) = build(&dir, &out, &machine) else {
+        return;
+    };
+    for (case, at, state) in [
+        (
+            "4",
+            "0405",
+            "rc=1 pend=3 state=3 a=00 s=ff p=34 mem=01,fd,00,00,00,00 acks=0 irqs=1 cycles=34",
+        ),
+        (
+            "5",
+            "0525",
+            "rc=1 pend=3 state=3 a=11 s=ff p=37 mem=00,00,11,00,00,00 acks=0 irqs=1 cycles=24541117",
+        ),
+        (
+            "6",
+            "0605",
+            "rc=1 pend=3 state=3 a=00 s=ff p=34 mem=78,00,00,00,00,00 acks=0 irqs=1 cycles=2524",
+        ),
+        (
+            "7",
+            "0722",
+            "rc=1 pend=3 state=3 a=1f s=ff p=34 mem=00,00,00,01,00,00 acks=0 irqs=1 cycles=22",
+        ),
+        (
+            "8",
+            "0822",
+            "rc=1 pend=3 state=3 a=20 s=fd p=34 mem=00,00,00,00,01,00 acks=0 irqs=1 cycles=31",
+        ),
+        (
+            "9",
+            "0905",
+            "rc=1 pend=3 state=3 a=00 s=ff p=34 mem=00,00,00,00,01,01 acks=1 irqs=2 cycles=36",
+        ),
+        (
+            "A",
+            "0525",
+            "rc=1 pend=3 state=3 a=11 s=ff p=37 mem=00,00,11,00,00,00 acks=1 irqs=2 cycles=24541140",
+        ),
+        (
+            "C",
+            "0c13",
+            "rc=1 pend=3 state=3 a=11 s=ff p=37 mem=00,fd,11,00,00,00 acks=0 irqs=1 cycles=40138700",
+        ),
+        (
+            "E",
+            "0525",
+            "rc=1 pend=3 state=3 a=11 s=ff p=37 mem=00,00,11,00,00,00 acks=100000 irqs=100001 cycles=26241123",
+        ),
+        (
+            "D",
+            "0d13",
+            "rc=1 pend=3 state=3 a=11 s=ff p=37 mem=00,00,11,00,00,00 acks=0 irqs=1 cycles=22312908",
+        ),
+    ] {
+        let run = relift_proc::command(&exe).arg(case).output().expect("run");
+        let text = String::from_utf8_lossy(&run.stdout);
+        let err = String::from_utf8_lossy(&run.stderr);
+        eprintln!("{case}: {} {text}", run.status);
+        assert!(
+            run.status.success() && err.contains(&format!("JAM opcode 0x02 at guest pc 0x{at}")),
+            "{case}: {} {text} {err}",
+            run.status
+        );
+        assert_eq!(text.trim_end(), state);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

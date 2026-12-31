@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`32`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`33`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -784,6 +784,18 @@ whichever RET form it is (RET, RET Xn, RETAA, RETAB, AUTIBSP then RET).
   without any check the inlined callee returned the constant `RL_OK` and
   the pending checks folded away. [open: a whole game on AArch64; the M2 numbers are from a host whose disk was full, so only the
   two builds above were remade]
+
+The 6502 family has no link register. In units that permit entry at each
+instruction, `stack_calls` lets a host call stand in for a guest call only
+while their destinations agree. RTS and RTI publish the address they pulled
+in `c->pc`. A caller with a different continuation, or a return without a
+host caller, redirects there through `RL_PEND_REDIRECT`. The CPU owns
+`host_depth` and `lifted_sync`; neither belongs to guest state. A call at
+depth 64 redirects to the callee after the guest push, without repeating
+that instruction. Each host call decrements the depth even on a pending
+exit. An interrupt at a lifted sync redirects to the vector entry with the
+resume address in `c->ret`, so a handler that replaces the stack cannot
+strand scheduler frames. None of these checks uses a host stack address.
 
 ## 5.5 Trampoline mode
 

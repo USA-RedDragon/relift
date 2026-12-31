@@ -5,7 +5,7 @@
 //! write. The context layout is `runtime/cpus/mos6502`'s
 //! `relift/mos6502/abi.h`.
 
-use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
+use relift_guest::{Frontend, Home, LiftFailure, StackCalls, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
 use crate::{JAM, Options, POLL, STP, SyncPolicy, Variant, WAI, lift_bytes, regs};
@@ -97,6 +97,18 @@ impl Frontend for Mos6502 {
         [JAM, STP, WAI, POLL]
             .contains(&name)
             .then_some(WasmIntrinsic::Import)
+    }
+
+    fn stack_calls(&self) -> Option<StackCalls> {
+        Some(StackCalls {
+            enter: "rl_mos6502_enter",
+            leave: "rl_mos6502_leave",
+            returned: "rl_mos6502_return",
+        })
+    }
+
+    fn sync_call(&self, _: &Block, next: &str) -> Option<String> {
+        Some(format!("rl_mos6502_sync(c, mem, {next})"))
     }
 
     fn clock(&self) -> Option<&'static str> {

@@ -98,6 +98,17 @@ void rl_mos6502_poll(rl_ctx *c, uint8_t *mem, uint8_t i)
     end_budget(c);
 }
 
+/** @brief A lifted sync takes the vector with the old frames gone. Hand-written
+ * scheduler clients with a returning entry keep the nested-call contract. */
+static uint64_t vector(rl_ctx *c, uint64_t pc)
+{
+    if (!c->lifted_sync)
+        return pc;
+    end_budget(c);
+    rl_mos6502_redirect(c, pc);
+    return RL_IRQ_REDIRECT;
+}
+
 static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     uint8_t masked = c->ipoll ? (uint8_t)(c->ipoll & 1u) : c->fi;
@@ -125,7 +136,7 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     if (pend & RL_MOS6502_PEND_NMI) {
         ack(c, RL_MOS6502_PEND_NMI);
         c->ret = (uint16_t)next;
-        return RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_NMI;
+        return vector(c, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_NMI);
     }
     if (!(pend & RL_MOS6502_PEND_IRQ))
         return RL_NO_IRQ;
@@ -137,7 +148,7 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     }
     ack(c, RL_MOS6502_PEND_IRQ);
     c->ret = (uint16_t)next;
-    return RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_IRQ;
+    return vector(c, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_IRQ);
 }
 
 static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
@@ -171,7 +182,7 @@ uint64_t rl_huc6280_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     if (pend & RL_MOS6502_PEND_NMI) {
         ack(c, RL_MOS6502_PEND_NMI);
         c->ret = (uint16_t)next;
-        return RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_NMI;
+        return vector(c, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_NMI);
     }
     static const struct {
         uint8_t bit;
@@ -190,7 +201,7 @@ uint64_t rl_huc6280_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
         }
         ack(c, order[i].bit);
         c->ret = (uint16_t)next;
-        return RL_MOS6502_ENTRY + order[i].entry;
+        return vector(c, RL_MOS6502_ENTRY + order[i].entry);
     }
     return RL_NO_IRQ;
 }

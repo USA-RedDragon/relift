@@ -149,8 +149,12 @@ struct rl_ctx {
     uint8_t state;
     /** @brief The I flag the next interrupt poll sees, set by rl_mos6502_poll: 0 none (it sees fi), 2 or 3 for I 0 or 1. */
     uint8_t ipoll;
+    /** @brief Number of outstanding lifted host calls, owned by the CPU, not guest state. */
+    uint8_t host_depth;
+    /** @brief Dispatch interrupt vectors without nesting during lifted sync. */
+    uint8_t lifted_sync;
     /** @brief Reserved, zero. */
-    uint8_t reserved0[5];
+    uint8_t reserved0[3];
     /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. */
     uint64_t pc;
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
@@ -182,6 +186,9 @@ _Static_assert(offsetof(rl_ctx, mpr0) == 17, "mpr0");
 _Static_assert(offsetof(rl_ctx, mpr7) == 24, "mpr7");
 _Static_assert(offsetof(rl_ctx, state) == 25, "state");
 _Static_assert(offsetof(rl_ctx, ipoll) == 26, "ipoll");
+_Static_assert(offsetof(rl_ctx, host_depth) == 27, "host_depth");
+_Static_assert(offsetof(rl_ctx, lifted_sync) == 28, "lifted_sync");
+_Static_assert(offsetof(rl_ctx, reserved0) == 29, "reserved0");
 _Static_assert(offsetof(rl_ctx, pc) == 32, "pc");
 _Static_assert(offsetof(rl_ctx, pend) == 40, "pend");
 _Static_assert(offsetof(rl_ctx, time) == 96, "time");
@@ -206,6 +213,56 @@ _Static_assert(offsetof(rl_ctx, time) == RL_MOS6502_TIME_OFFSET, "time offset");
 
 /** @brief Guest memory accessors the lifted code uses: the guest's 64 KiB window is host memory at mem, little endian. */
 #include <relift/memory_le.h>
+
+/** @brief Continue at a guest address after unwinding every host frame. */
+static inline int rl_mos6502_redirect(rl_ctx *c, uint64_t pc)
+{
+    c->pc = pc;
+    c->pend.kind = RL_PEND_REDIRECT;
+    c->pend.pc = pc;
+    c->pend.sp = RL_SP_NONE;
+    c->pend.code = 0;
+    return RL_PENDING;
+}
+
+/** @brief Limit speculative host frames even if the guest repeatedly discards its return word. */
+static inline int rl_mos6502_enter(rl_ctx *c, uint64_t target)
+{
+    if (RL_UNLIKELY(c->host_depth >= 64))
+        return rl_mos6502_redirect(c, target);
+    c->host_depth++;
+    return RL_OK;
+}
+
+/** @brief A return at the outer dispatch level still has a real guest target. */
+static inline int rl_mos6502_return(rl_ctx *c, uint64_t target)
+{
+    if (RL_UNLIKELY(!c->host_depth))
+        return rl_mos6502_redirect(c, target);
+    c->pc = target;
+    return RL_OK;
+}
+
+/** @brief Pop exactly one host frame, preserving pending exits even when the PC matches. */
+static inline int rl_mos6502_leave(rl_ctx *c, uint64_t result, uint64_t expected)
+{
+    c->host_depth--;
+    if (RL_UNLIKELY(result != RL_OK))
+        return RL_PENDING;
+    if (RL_UNLIKELY(c->pc != expected))
+        return rl_mos6502_redirect(c, c->pc);
+    return RL_OK;
+}
+
+/** @brief Lifted interrupt handlers can abandon the interrupted stack. Request
+ * dispatch from the run loop rather than opening a nested scheduler frame. */
+static inline int rl_mos6502_sync(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    c->lifted_sync = 1;
+    int result = rl_sync(c, mem, next);
+    c->lifted_sync = 0;
+    return result;
+}
 
 /** @brief P of c as the CPU pushes it for PHP and BRK (bit 5 and B set). */
 static inline uint8_t rl_mos6502_p(const rl_ctx *c)

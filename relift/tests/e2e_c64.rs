@@ -296,8 +296,20 @@ fn spin(a: &mut Asm) {
     a.jump(JMP_ABS, "spin");
 }
 
+/// Each of 1,024 calls discards its return word. The two counters
+/// must expire and the PRG must draw without unbounded host recursion.
 fn drawing_code() -> Vec<u8> {
     let mut a = Asm::new(0x0810);
+    a.op(&[SEI, LDX_IMM, 0, LDY_IMM, 4]);
+    a.label("again");
+    a.jump(0x20, "discard");
+    a.jump(JMP_ABS, "spin");
+    a.label("discard");
+    a.op(&[PLA, PLA, INX]);
+    a.branch(BNE, "again");
+    a.op(&[0x88]);
+    a.branch(BNE, "again");
+    a.op(&[CLI]);
     a.op(&[LDX_IMM, 0]);
     a.label("cell");
     a.op(&[LDA_IMM, 1, STA_ABX, 0xD2, 0x04, STA_ABX, 0xFA, 0x04]);
@@ -418,7 +430,7 @@ fn build_with(
         let dir = root.join("cache/projects/sample/import");
         relift_cache::write_if_changed(&dir.join("kernal.bin"), &kernal()).unwrap();
     }
-    let mut args = vec!["--cache-dir", &cache, "-j", "4"];
+    let mut args = vec!["--cache-dir", &cache, "-j", "3"];
     args.extend(bindings.iter().map(String::as_str));
     args.push("build");
     let out = tiny::relift(&project, &args);
@@ -438,7 +450,7 @@ fn build_with(
 fn run(b: &Built, frames: &str, dump: Option<&Path>) -> std::process::Output {
     let cache = b.root.join("cache");
     let project = b.root.join("sample");
-    let mut args = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "4"];
+    let mut args = vec!["--cache-dir", cache.to_str().unwrap(), "-j", "3"];
     args.extend(b.bindings.iter().map(String::as_str));
     args.extend(["run", "--", "--headless", "--frames", frames, "--no-audio"]);
     if let Some(path) = dump {

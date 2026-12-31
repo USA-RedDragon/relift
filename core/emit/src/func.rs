@@ -2306,6 +2306,13 @@ fn block(
     let after = |cx: &mut Ctx<'_>, s: &mut String, call: String, to: u64, check: &str| {
         let rl = cx.reload(&cx.plan.live_at(to).without(cx.plan.kept(key)));
         let statement = match (tail_site, b.exit.flow, b.exit.next) {
+            (_, Flow::Call { .. }, _) if let Some(stack) = fe.stack_calls() => Some(format!(
+                "    if (RL_UNLIKELY({}(c, {})))\n        return RL_PENDING;\n    rc = {call};\n    rc = {}(c, rc, {});",
+                stack.enter,
+                next_expr(fe, b, &val),
+                stack.leave,
+                guest_pc(fe, crate::key_pc(to)),
+            )),
             (None, Flow::Call { .. }, Next::Const(target)) => cx.fe.call_statement(target),
             _ => None,
         }
@@ -2463,6 +2470,12 @@ fn block(
             s.push_str(&Ctx::line(&cx.store_return(&cx.dirty), "    "));
             let _ = match cx.link {
                 Some(_) => writeln!(s, "    return {};", next_expr(cx.fe, b, &val)),
+                None if let Some(stack) = fe.stack_calls() => writeln!(
+                    s,
+                    "    return {}(c, {});",
+                    stack.returned,
+                    next_expr(fe, b, &val)
+                ),
                 None => writeln!(s, "    return RL_OK;"),
             };
         }

@@ -55,7 +55,7 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
     );
     let toml = std::fs::read_to_string(project.join("relift.toml")).expect("relift.toml");
     assert!(toml.contains("guest = \"supervision\""), "{toml}");
-    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "3", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{stderr}");
     let host = root.join("cache/projects/sample/build/host");
@@ -185,6 +185,31 @@ fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
     assert!(read(&host, "unresolved.txt").is_empty());
     assert!(read(&host, "unlifted.txt").is_empty());
     assert_pad_bindings(&root, &host);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Both bank calls must return past a nested JSR rather than re-enter its loop.
+#[test]
+fn a_restored_stack_can_return_across_banks() {
+    if no_clang() {
+        return;
+    }
+    let mut rom = program();
+    for bank in [0, 2] {
+        let at = bank * 0x4000 + 5;
+        rom[at..at + 8].copy_from_slice(&[0xBA, 0x20, 0x0B, 0x80, 0x80, 0xFE, 0x9A, 0x60]);
+    }
+    let (root, host, _) = build("e2e-supervision-stack", &rom);
+    let out = run(&root, &host);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        expected_frame(0)
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 
