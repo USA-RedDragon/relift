@@ -175,11 +175,48 @@ pub(super) fn draw<'a>(
 }
 
 #[test]
+fn split_sample_controls() {
+    use crate::Decode;
+
+    for mask in 1u32..=15 {
+        for (word, tail, coords) in [(0xf080_0009, 0, [4, 5]), (0xf080_000b, 9, [4, 9])] {
+            let sample = Isa::Ps5
+                .decode(&[word | mask << 8, 0x0082_0804, tail])
+                .unwrap();
+            assert_eq!(sample.op().opcode, 160);
+            let (_, reads, writes) = operands(&sample, true).expect("split sample controls");
+            assert_eq!(reads, coords);
+            assert_eq!(writes, 8..8 + mask.count_ones());
+            assert!(super::super::access(&sample).is_err());
+            let mut mismatched = sample;
+            mismatched.raw[0] &= !1;
+            assert!(operands(&mismatched, true).is_err());
+            let mut slc = sample;
+            slc.raw[0] |= 1 << 25;
+            assert!(operands(&slc, true).is_err());
+        }
+    }
+    for (w, z) in [
+        (0xf094_0709, 0x0082_0804),
+        (0xf080_0f29, 0x0082_0804),
+        (0xf080_0f09, 0x4082_0804),
+        (0xf080_0f09, 0x0042_0804),
+    ] {
+        let other = Isa::Ps5.decode(&[w, z]).unwrap();
+        assert!(operands(&other, true).is_err());
+    }
+}
+
+#[test]
 fn before_any_branch() {
     let small = 0.125f32.to_bits();
     for (mip, step) in [0.125f32, 0.25, 0.5, 1.0].into_iter().enumerate() {
         for (name, x, y) in [("x", step.to_bits(), small), ("y", small, step.to_bits())] {
-            let module = fixture(x, y).unwrap();
+            let mut words = program(x, y);
+            words[6] = 0xf080_0f09;
+            let plan = prove(&words, 0x302).unwrap();
+            let module = draw(x, y, |t| Ok(plan.capture(t))).unwrap();
+            assert_eq!(module, fixture(x, y).unwrap());
             let mut body = &module[5..];
             let mut branched = false;
             let mut gradients = Vec::new();

@@ -40,7 +40,12 @@ pub(super) fn operands(i: &Inst, gradient: bool) -> Res<(Vec<u32>, Vec<u32>, Ran
     if gradient && class(i) != 1 {
         return Err(stop("PIX1 derivative view class"));
     }
-    if !gradient || (i.name(), i.op().opcode) != ("IMAGE_SAMPLE", 32) {
+    let sample_grad = match (i.name(), i.op().opcode) {
+        ("IMAGE_SAMPLE", 32) => true,
+        ("IMAGE_SAMPLE", 160) => crate::ps5::sample_160(&i.raw),
+        _ => false,
+    };
+    if !gradient || !sample_grad {
         compare::check(i)?;
     }
     let sample = !image_forms::samplerless(i.name());
@@ -48,7 +53,8 @@ pub(super) fn operands(i: &Inst, gradient: bool) -> Res<(Vec<u32>, Vec<u32>, Ran
     if !matches!(dim, 0..=3 | 5) || (dim != 1 && !matches!(i.op().opcode, 0 | 36 | 39)) {
         return Err(stop("PIX1 image view"));
     }
-    let opcode = 0xf000_0000 | (u32::from(i.op().opcode) << 18);
+    let op = u32::from(i.op().opcode);
+    let opcode = 0xf000_0000 | ((op & 127) << 18) | (op >> 7);
     if w & !0xf3e != opcode || z >> 26 != 0 {
         return Err(stop("PIX1 image controls"));
     }
