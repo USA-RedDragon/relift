@@ -71,7 +71,6 @@ const FORMATS: &[(u32, [u32; 4], u32)] = &[
 ];
 
 /// Legacy emitted formats use uniform byte-addressable fields and normalize only bytes.
-/// Only these formats retain the old MTBUF selector policy (RDNA 2 Table 31).
 fn legacy_format(widths: [u32; 4], kind: u32) -> bool {
     let bits = widths[0];
     matches!(bits, 8 | 16 | 32)
@@ -88,28 +87,25 @@ pub(super) struct BufferElement {
 }
 
 impl BufferElement {
-    pub(super) fn new(typed: Option<u32>, policy: u32, width: usize) -> Result<Self, &'static str> {
+    pub(super) fn new(typed: Option<u32>, policy: u32) -> Result<Self, &'static str> {
         let resource = policy >> 12 & 127;
         let number = typed.unwrap_or(resource);
         let &(_, widths, kind) = FORMATS
             .iter()
             .find(|row| row.0 == number)
             .ok_or("NGG buffer unsupported format")?;
-        let select = std::array::from_fn(|c| policy >> (3 * c) & 7);
-        if select.iter().any(|&s| matches!(s, 2 | 3)) {
-            return Err("NGG buffer reserved selector");
-        }
-        if typed.is_some() && !legacy_format(widths, kind) {
+        let select = if typed.is_some() {
             if resource == 0 {
                 return Err("NGG MTBUF unbound descriptor");
             }
-            for (c, &s) in select.iter().take(width).enumerate() {
-                let identity = if widths[c] == 0 { 0 } else { 4 + c as u32 };
-                if s != identity {
-                    return Err("NGG MTBUF nonidentity selector");
-                }
+            std::array::from_fn(|c| if widths[c] == 0 { 0 } else { 4 + c as u32 })
+        } else {
+            let select = std::array::from_fn(|c| policy >> (3 * c) & 7);
+            if select.iter().any(|&s| matches!(s, 2 | 3)) {
+                return Err("NGG buffer reserved selector");
             }
-        }
+            select
+        };
         Ok(Self {
             widths,
             kind,

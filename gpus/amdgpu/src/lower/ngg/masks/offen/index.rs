@@ -114,7 +114,7 @@ impl Window {
             return Err("NGG OFFEN address wrap");
         }
         let element = match access.kind {
-            Kind::Format(number) => Some(BufferElement::new(number, policy, access.width)?),
+            Kind::Format(number) => Some(BufferElement::new(number, policy)?),
             _ => None,
         };
         Ok(Self {

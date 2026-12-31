@@ -419,7 +419,7 @@ fn formatted_channel_supplies_lds_then_scalar_offset() {
             0xe8031000 | (60 << 19),
             0x10000,
             8,
-            0x30000fac,
+            0x30014041,
             4,
             None,
             0xdeadbe05,

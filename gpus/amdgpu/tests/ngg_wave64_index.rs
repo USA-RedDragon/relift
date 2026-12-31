@@ -217,7 +217,7 @@ fn loaded_format_waited_and_swizzled_channels() {
 
 #[test]
 fn typed_element_conversion_and_oob() {
-    let q = desc(1, 8, RAW | ID);
+    let q = desc(1, 8, RAW | (20 << 12) | ID);
     let load = |f: u32, w: u32| {
         one(T4 | (f << 19), &q, 4, |r| {
             assert_eq!((r.address, r.index, r.offset), (BASE + 4, None, 4));
@@ -231,12 +231,9 @@ fn typed_element_conversion_and_oob() {
         [0xbf800000, 0, 0x3f800000, 0xbf800000]
     );
     assert_eq!(load(60, 0xfedcba98), [0x98, 0xba, 0xdc, 0xfe]);
-    assert_eq!(load(22, 0x80000000), [0x80000000, 0, 0, 0x3f800000]);
-    let q = desc(1, 8, RAW | (1 << 9) | 4 | (5 << 3) | (6 << 6));
-    assert_eq!(
-        one(T4 | (64 << 19), &q, 4, |_| panic!()).unwrap(),
-        [0, 0, 0, 0x3f800000]
-    );
+    assert_eq!(load(22, 0x80000000), [0x80000000, 0, 0, 0]);
+    let q = desc(1, 8, RAW | (20 << 12) | (1 << 9) | 4 | (5 << 3) | (6 << 6));
+    assert_eq!(one(T4 | (64 << 19), &q, 4, |_| panic!()).unwrap(), [0; 4]);
     let q = desc(16, 2, (74 << 12) | ID);
     assert_eq!(one(B4, &q, 1, echoed).unwrap(), [116, 120, 124, 0x3f800000]);
     assert_eq!(one(B4, &q, 2, |_| panic!()).unwrap(), [0; 4]);
@@ -339,18 +336,18 @@ fn mixed_reads_share_one_snapshot() {
 
 #[test]
 fn packed_and_wide_elements() {
-    let q = desc(1, 8, RAW | ID);
+    let q = desc(1, 8, RAW | (20 << 12) | ID);
     assert_eq!(
         one(T4 | (14 << 19), &q, 2, |r| {
             assert_eq!(r.address, BASE);
             Reply::Exact(r.clone(), 0xff001122)
         })
         .unwrap(),
-        [0, 0x3f800000, 0, 0x3f800000]
+        [0, 0x3f800000, 0, 0]
     );
     let q = desc(16, 2, (77 << 12) | ID);
     assert_eq!(one(B4, &q, 1, echoed).unwrap(), [116, 120, 124, 128]);
-    let q = desc(1, 15, RAW | ID);
+    let q = desc(1, 15, RAW | (20 << 12) | ID);
     assert_eq!(one(T4 | (77 << 19), &q, 0, |_| panic!()).unwrap(), [0; 4]);
     let q = desc(4, 2, (20 << 12) | ID);
     assert_eq!(one(B4 | 4, &q, 0, |_| panic!()).unwrap(), [0; 4]);
@@ -443,12 +440,28 @@ fn normalized_issue_mask_and_swizzle() {
 }
 
 #[test]
+fn typed_fixed_order_and_zero_fill() {
+    for sel in [ID, 0x977, 0x041, 0x6da] {
+        let q = desc(1, 16, RAW | (75 << 12) | sel);
+        for (f, expected) in [
+            (20, [100, 0, 0, 0]),
+            (62, [100, 104, 0, 0]),
+            (72, [100, 104, 108, 0]),
+            (75, [100, 104, 108, 112]),
+        ] {
+            let op = T4 | (f << 19);
+            assert_eq!(one(op, &q, 0, echoed), Ok(expected));
+            assert_eq!(one(op, &q, 16, |_| panic!()), Ok([0; 4]));
+        }
+    }
+}
+
+#[test]
 fn typed_identity_and_format_refusals() {
     let bound = RAW | (20 << 12);
-    let xy = 4 | (5 << 3);
     let load = |f: u32, policy: u32| one(T4 | (f << 19), &desc(1, 4, policy), 0, |_| panic!());
     assert_eq!(
-        one(T4 | (24 << 19), &desc(1, 4, bound | xy), 0, |r| {
+        one(T4 | (24 << 19), &desc(1, 4, bound | ID), 0, |r| {
             Reply::Exact(r.clone(), 0x0001ffff)
         })
         .unwrap(),
@@ -463,15 +476,14 @@ fn typed_identity_and_format_refusals() {
         [F_NEG, 0, 0, 0]
     );
     assert_eq!(
-        one(T4 | (50 << 19), &desc(1, 4, bound | ID), 0, |r| {
+        one(T4 | (50 << 19), &desc(1, 4, bound | 5), 0, |r| {
             Reply::Exact(r.clone(), 0x400003ff)
         })
         .unwrap(),
         [F_ONE, 0, 0, 0x3eaaaaab]
     );
     assert_eq!(load(50, RAW | ID), Err("NGG MTBUF unbound descriptor"));
-    assert_eq!(load(24, bound | ID), Err("NGG MTBUF nonidentity selector"));
-    assert_eq!(load(50, bound | 5), Err("NGG MTBUF nonidentity selector"));
+    assert_eq!(load(20, RAW | ID), Err("NGG MTBUF unbound descriptor"));
     for number in [9, 25, 46, 52, 67, 127] {
         let q = desc(4, 1, ID | (number << 12));
         assert_eq!(

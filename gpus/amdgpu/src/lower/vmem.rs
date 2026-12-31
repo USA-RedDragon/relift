@@ -822,10 +822,9 @@ impl Tx {
         })
     }
 
-    /// BUFFER_LOAD_FORMAT_X..XYZW (not D16) with the V#'s format and
-    /// DST_SEL, unswizzled, with OOB_SELECT 0 to 3 (§8.1.5, Table 35): an
-    /// element is in range or out as a whole, and out of range reads zero
-    /// but 1 where DST_SEL is 1.
+    /// RDNA 2 Tables 31 and 35: MUBUF uses V# format and DST_SEL;
+    /// MTBUF overrides both on a bound resource. Out-of-range elements
+    /// return zero except where MUBUF explicitly selects one.
     pub(super) fn mubuf_format(&mut self, i: &Inst, n: u32) -> Res<()> {
         self.formatted_access(i, n, None)
     }
@@ -835,7 +834,8 @@ impl Tx {
             return unsupported(i, "D16");
         }
         let b = self.window_buffer(i, directory)?;
-        let fmt = if let Some(format) = i.field("FORMAT") {
+        let typed = i.field("FORMAT");
+        let fmt = if let Some(format) = typed {
             self.cu(format)
         } else {
             let fmt = self.opk(op::SHIFT_RIGHT_LOGICAL, b.w3, 12);
@@ -846,7 +846,14 @@ impl Tx {
         self.resource_fault(&b, b.bad, fault::RESOURCE);
         self.resource_fault(&b, unknown, fault::IMAGE);
         let good = self.not_b(b.bad);
-        let good = self.and_b(good, f.valid);
+        let mut good = self.and_b(good, f.valid);
+        if typed.is_some() {
+            let resource = self.opk(op::BITWISE_AND, b.w3, 0x0007_f000);
+            let unbound = self.testk(op::I_EQUAL, resource, 0);
+            self.resource_fault(&b, unbound, fault::BUFFER_FORMAT);
+            let bound = self.nz(resource);
+            good = self.and_b(good, bound);
+        }
         let bytes = self.format_bytes(f);
         let data = b.data;
         self.lanes(b.exec, |t, lane| {
@@ -881,9 +888,16 @@ impl Tx {
                 }
                 return Ok(());
             }
-            let canon = t.load_element(a, f, ok);
-            let (vals, reserved) = t.dst_sel(b.w3, canon, f);
-            t.fault_if(reserved, fault::RESOURCE);
+            let mut vals = t.load_element(a, f, ok);
+            if typed.is_some() {
+                let alpha = t.testk(op::I_EQUAL, f.comps, 4);
+                let zero = t.cu(0);
+                vals[3] = t.sel(alpha, vals[3], zero);
+            } else {
+                let (selected, reserved) = t.dst_sel(b.w3, vals, f);
+                t.fault_if(reserved, fault::RESOURCE);
+                vals = selected;
+            }
             for (c, &v) in vals.iter().take(n as usize).enumerate() {
                 t.set_vreg(data + c as u32, lane, v);
             }

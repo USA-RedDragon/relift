@@ -1973,6 +1973,8 @@ fn ngg_indexed_format_values() {
     assert_eq!(fixed.abi[ABI_FAULT as usize], 0);
 }
 
+/// RDNA 2 Table 31: the instruction overrides both format and DST_SEL.
+/// Swizzling the first pair or selecting constant one past the end is MUBUF only.
 #[test]
 fn ngg_typed_formats_override_descriptor() {
     use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_window};
@@ -2001,14 +2003,43 @@ fn ngg_typed_formats_override_descriptor() {
     put(&mut inv.mem, 36, &[f(4.0), f(5.0), f(6.0)]);
     inv.mem[13] = 0x40ff8000;
     let result = execute_module(&spv, &o, &inv, [0; 3], 0);
-    assert_eq!(result.outputs[0], [f(3.0), f(2.0), f(5.0), f(6.0)]);
-    assert_eq!(result.outputs[1], [0x3f008081, 0, 0x3e808081, ONE]);
+    let expected = [f(2.0), f(3.0), f(5.0), f(6.0)];
+    assert_eq!(result.outputs[0], expected, "MTBUF XY");
+    assert_eq!(result.outputs[1], [0, 0x3f008081, ONE, 0x3e808081]);
     assert_eq!(result.abi[ABI_FAULT as usize], 0);
     inv.inputs[0].1[0] = 2;
     let past = execute_module(&spv, &o, &inv, [0; 3], 0);
     assert_eq!(past.outputs[0], [0; 4]);
-    assert_eq!(past.outputs[1], [0, 0, 0, ONE]);
+    assert_eq!(past.outputs[1], [0; 4]);
     assert_eq!(past.abi[ABI_FAULT as usize], 0);
+    inv.inputs[0].1[0] = 1;
+    let policy = ABI_USER_SGPR as usize + 11;
+    inv.abi[policy] = 0x1104_d6da;
+    let ignored = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(ignored.outputs, result.outputs);
+    assert_eq!(ignored.abi[ABI_FAULT as usize], 0);
+    inv.abi[policy] = 0x1100_0fac;
+    let unbound = execute_module(&spv, &o, &inv, [0; 3], 0);
+    assert_eq!(unbound.abi[ABI_FAULT as usize], fault::BUFFER_FORMAT);
+    assert_eq!(unbound.outputs[1], [0; 4]);
+    inv.abi[policy] = 0x1104_b041;
+    inv.abi[policy - 2] = 16 << 16;
+    inv.mem.resize(20, 0xdeadbeef);
+    put(&mut inv.mem, 64, &[11, 22, 33, 44]);
+    for (format, values) in [
+        (20, [11, 0, 0, 0]),
+        (62, [11, 22, 0, 0]),
+        (72, [11, 22, 33, 0]),
+        (75, [11, 22, 33, 44]),
+    ] {
+        let mut words = code;
+        words[18] = 0xe803_2000 | (format << 19);
+        let (module, _) = lower(&words).unwrap();
+        spirv_val(&module);
+        let got = execute_module(&module, &o, &inv, [0; 3], 0);
+        assert_eq!(got.outputs[1], values);
+        assert_eq!(got.abi[ABI_FAULT as usize], 0);
+    }
     for (at, word) in [
         (14, 0xea012002),
         (14, 0xea013000),
