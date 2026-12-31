@@ -4,7 +4,7 @@
  */
 #include "menu_wire.h"
 
-#include "menu_input.h"
+#include "menu_devices.h"
 #include <relift/menu.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -16,12 +16,6 @@
 
 static rl_menu_repeat g_repeat;
 static bool g_was_open;
-
-static int32_t get(const uint8_t *p, int i)
-{
-    return (int32_t)((uint32_t)p[i * 4] | (uint32_t)p[i * 4 + 1] << 8 | (uint32_t)p[i * 4 + 2] << 16 |
-                     (uint32_t)p[i * 4 + 3] << 24);
-}
 
 static void put16(uint8_t *p, int i, uint32_t v)
 {
@@ -43,53 +37,6 @@ static void capture_key_usage(unsigned usage)
         rl_menu_capture(token);
     }
 }
-
-/* USB HID usages and tokens from input_names.h. Insert and Page Up/Down are navigation only. */
-static const struct {
-    unsigned usage;
-    int nav;
-    const char *token;
-} keys[RL_WIRE_KEY_COUNT] = {
-    [RL_WIRE_KEY_F1] = { 58, RL_NAVKEY_OTHER, "key:f1" },
-    [RL_WIRE_KEY_ESCAPE] = { 41, RL_NAVKEY_ESCAPE, "key:escape" },
-    [RL_WIRE_KEY_ENTER] = { 40, RL_NAVKEY_ENTER, "key:enter" },
-    [RL_WIRE_KEY_BACKSPACE] = { 42, RL_NAVKEY_BACKSPACE, "key:backspace" },
-    [RL_WIRE_KEY_UP] = { 82, RL_NAVKEY_UP, "key:up" },
-    [RL_WIRE_KEY_DOWN] = { 81, RL_NAVKEY_DOWN, "key:down" },
-    [RL_WIRE_KEY_LEFT] = { 80, RL_NAVKEY_LEFT, "key:left" },
-    [RL_WIRE_KEY_RIGHT] = { 79, RL_NAVKEY_RIGHT, "key:right" },
-    [RL_WIRE_KEY_Q] = { 20, RL_NAVKEY_Q, "key:q" },
-    [RL_WIRE_KEY_E] = { 8, RL_NAVKEY_E, "key:e" },
-    [RL_WIRE_KEY_SPACE] = { 44, RL_NAVKEY_SPACE, "key:space" },
-    [RL_WIRE_KEY_TAB] = { 43, RL_NAVKEY_TAB, "key:tab" },
-    [RL_WIRE_KEY_PAGEUP] = { 0, RL_NAVKEY_PAGEUP, NULL },
-    [RL_WIRE_KEY_PAGEDOWN] = { 0, RL_NAVKEY_PAGEDOWN, NULL },
-    [RL_WIRE_KEY_F12] = { 69, RL_NAVKEY_OTHER, "key:f12" },
-};
-
-/* The wire carries one standard-layout pad, in browser order rather than rl_input_button order. */
-static const struct {
-    int button, nav;
-    const char *token;
-} buttons[] = {
-    { RL_BTN_SOUTH, RL_NAVPAD_SOUTH, "gamepad:south" },
-    { RL_BTN_EAST, RL_NAVPAD_EAST, "gamepad:east" },
-    { RL_BTN_WEST, RL_NAVPAD_WEST, "gamepad:west" },
-    { RL_BTN_NORTH, RL_NAVPAD_OTHER, "gamepad:north" },
-    { RL_BTN_LEFT_SHOULDER, RL_NAVPAD_LEFT_SHOULDER, "gamepad:left_shoulder" },
-    { RL_BTN_RIGHT_SHOULDER, RL_NAVPAD_RIGHT_SHOULDER, "gamepad:right_shoulder" },
-    { RL_BTN_LEFT_TRIGGER, RL_NAVPAD_OTHER, "gamepad:left_trigger" },
-    { RL_BTN_RIGHT_TRIGGER, RL_NAVPAD_OTHER, "gamepad:right_trigger" },
-    { RL_BTN_BACK, RL_NAVPAD_OTHER, "gamepad:back" },
-    { RL_BTN_START, RL_NAVPAD_START, "gamepad:start" },
-    { RL_BTN_LEFT_STICK, RL_NAVPAD_OTHER, "gamepad:left_stick" },
-    { RL_BTN_RIGHT_STICK, RL_NAVPAD_OTHER, "gamepad:right_stick" },
-    { RL_BTN_DPAD_UP, RL_NAVPAD_DPAD_UP, "gamepad:dpad_up" },
-    { RL_BTN_DPAD_DOWN, RL_NAVPAD_DPAD_DOWN, "gamepad:dpad_down" },
-    { RL_BTN_DPAD_LEFT, RL_NAVPAD_DPAD_LEFT, "gamepad:dpad_left" },
-    { RL_BTN_DPAD_RIGHT, RL_NAVPAD_DPAD_RIGHT, "gamepad:dpad_right" },
-    { RL_BTN_GUIDE, RL_NAVPAD_OTHER, "gamepad:guide" },
-};
 
 static rl_input_snapshot g_raw;
 static rl_input_pad g_calibration_pad;
@@ -159,7 +106,7 @@ static void key(int k, bool down, bool shift, uint64_t now)
     }
     if (!open)
         return;
-    int nav = rl_menu_key_nav(keys[k].nav, shift);
+    int nav = rl_menu_key_nav(rl_wire_keys[k].nav, shift);
     if (nav >= 0)
         press(nav, source, now);
 }
@@ -172,13 +119,13 @@ static void pad(int b, bool down, uint64_t now)
         rl_menu_release(&g_repeat, source);
         return;
     }
-    if (buttons[b].button == RL_BTN_GUIDE && rl_menu_opens_with(RL_MENU_PAD_HOME, open)) {
+    if (rl_wire_buttons[b].button == RL_BTN_GUIDE && rl_menu_opens_with(RL_MENU_PAD_HOME, open)) {
         toggle();
         return;
     }
     if (!open)
         return;
-    int nav = rl_menu_pad_nav(buttons[b].nav);
+    int nav = rl_menu_pad_nav(rl_wire_buttons[b].nav);
     if (nav >= 0)
         press(nav, source, now);
 }
@@ -186,7 +133,8 @@ static void pad(int b, bool down, uint64_t now)
 void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
 {
     uint64_t now_ms = now_ns / 1000000u;
-    int32_t kind = get(event, 0), a = get(event, 1), b = get(event, 2), c = get(event, 3);
+    int32_t kind = rl_wire_word(event), a = rl_wire_word(event + 4), b = rl_wire_word(event + 8),
+            c = rl_wire_word(event + 12);
     if (kind == RL_WIRE_THEME) {
         if (a == 0 || a == 1)
             rl_menu_set_dark(a != 0);
@@ -197,7 +145,7 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
     if (measuring) {
         g_repeat = (rl_menu_repeat){ 0 };
         if (kind != RL_WIRE_RAW_PAD && kind != RL_WIRE_DEVICE && kind != RL_WIRE_VIEW &&
-            kind != RL_WIRE_KEY && kind != RL_WIRE_PAD && kind != RL_WIRE_AXES && kind != RL_WIRE_SECONDARY_PAD)
+            kind != RL_WIRE_KEY && kind != RL_WIRE_HID_KEY && kind != RL_WIRE_PAD && kind != RL_WIRE_AXES && kind != RL_WIRE_SECONDARY_PAD)
             return;
     }
     switch (kind) {
@@ -205,9 +153,9 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
         g_secondary_pad = (rl_input_pad){ 0 };
         if ((uint32_t)a & (1u << 17)) {
             g_secondary_pad.connected = true;
-            for (size_t i = 0; i < sizeof buttons / sizeof buttons[0]; i++)
+            for (size_t i = 0; i < sizeof rl_wire_buttons / sizeof rl_wire_buttons[0]; i++)
                 if ((uint32_t)a & (1u << i))
-                    g_secondary_pad.buttons |= 1u << buttons[i].button;
+                    g_secondary_pad.buttons |= 1u << rl_wire_buttons[i].button;
             g_secondary_pad.lx = wire_axis((uint32_t)b, 0, false);
             g_secondary_pad.ly = wire_axis((uint32_t)b, 16, true);
             g_secondary_pad.rx = wire_axis((uint32_t)c, 0, false);
@@ -268,39 +216,26 @@ void rl_menu_wire_event(const uint8_t event[16], uint64_t now_ns)
             rl_menu_wheel((float)a / 100.0f);
         break;
     case RL_WIRE_HID_KEY:
-        if (open && b && a > 0 && a < 256 && rl_menu_input_owner() == RL_OWNER_BIND)
+        if (rl_wire_keyboard(&g_raw, event, true) && open && b && rl_menu_input_owner() == RL_OWNER_BIND)
             capture_key_usage((unsigned)a);
         break;
     case RL_WIRE_KEY:
         if (a > RL_WIRE_KEY_NONE && a < RL_WIRE_KEY_COUNT) {
-            unsigned physical = (uint32_t)c >> RL_WIRE_KEY_PHYSICAL_SHIFT & 255u;
-            unsigned usage = physical ? physical : keys[a].usage;
-            if (usage) {
-                uint64_t bit = 1ull << (usage % 64);
-                if (b)
-                    g_raw.keys[usage / 64] |= bit;
-                else
-                    g_raw.keys[usage / 64] &= ~bit;
-            }
+            unsigned usage = rl_wire_keyboard(&g_raw, event, true);
             if (open && b && usage && a != RL_WIRE_KEY_ESCAPE && rl_menu_input_owner() == RL_OWNER_BIND) {
                 capture_key_usage(usage);
                 break;
             }
-            if (measuring || rl_ports_binding_uses(shortcuts(), keys[a].token, -1))
+            if (measuring || rl_ports_binding_uses(shortcuts(), rl_wire_keys[a].token, -1))
                 g_repeat.deadline = 0;
             else
                 key(a, b != 0, ((uint32_t)c & RL_WIRE_KEY_SHIFT) != 0, now_ms);
         }
         break;
     case RL_WIRE_PAD:
-        if (a >= 0 && (size_t)a < sizeof buttons / sizeof buttons[0]) {
-            uint32_t bit = 1u << buttons[a].button;
-            g_raw.pads[0].connected = true;
-            if (b)
-                g_raw.pads[0].buttons |= bit;
-            else
-                g_raw.pads[0].buttons &= ~bit;
-            if (measuring || rl_ports_binding_uses(shortcuts(), buttons[a].token, 0))
+        if (a >= 0 && (size_t)a < sizeof rl_wire_buttons / sizeof rl_wire_buttons[0]) {
+            rl_wire_button(&g_raw.pads[0], (unsigned)a, b != 0);
+            if (measuring || rl_ports_binding_uses(shortcuts(), rl_wire_buttons[a].token, 0))
                 g_repeat.deadline = 0;
             else
                 pad(a, b != 0, now_ms);

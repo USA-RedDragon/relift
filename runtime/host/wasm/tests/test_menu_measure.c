@@ -58,6 +58,16 @@ int main(void)
     EXPECT(rl_setting_int("input.right_stick_dead_zone") == 15);
     rl_menu_set_host_kind(RL_HOST_DESKTOP, true);
     deliver(RL_WIRE_VIEW, 640, 480, 1000);
+    const rl_control_decl action = {"jump", RL_CONTROL_BUTTON, "key:z", "Jump"};
+    const rl_port_decl port = {"pad", "Test pad", 1, &action};
+    rl_wasm_input_declare(&port, 1);
+    rl_control_ref jump = rl_ports_find("pad", "jump");
+    deliver(RL_WIRE_HID_KEY, 29, 1, 0);
+    rl_menu_wire_tick(frame_ns);
+    EXPECT(rl_ports_read(jump) == 1);
+    deliver(RL_WIRE_HID_KEY, 29, 0, 0);
+    rl_menu_wire_tick(frame_ns);
+    EXPECT(rl_ports_read(jump) == 0);
     deliver(RL_WIRE_KEY, RL_WIRE_KEY_F1, 1, 0);
     EXPECT(rl_menu_state() == RL_MENU_PAUSE);
     const int focus = rl_menu_test_focus();
