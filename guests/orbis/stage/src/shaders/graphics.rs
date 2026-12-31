@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod checked;
+#[cfg(test)]
+mod fast_graph;
 mod images;
 mod indirect;
 mod loop_work;

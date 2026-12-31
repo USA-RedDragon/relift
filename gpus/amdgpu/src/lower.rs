@@ -56,6 +56,10 @@ mod lds;
 mod mimg;
 mod ngg;
 pub mod ngg_vsharp;
+pub use ngg::fast_aot;
+pub use ngg::fast_graph;
+pub use ngg::fast_ready;
+pub use ngg::fast_wait;
 pub use ngg::ngg_offen;
 pub use ngg::ngg_smem;
 pub use ngg::{NggClipExports, NggClipWitness, ngg_wave64_clip_exports};
@@ -92,9 +96,12 @@ mod sampled_inputs;
 pub use sampled_inputs::SampledInputs;
 mod smem;
 mod tx;
+pub use tx::access::{Register, RegisterAccess, wave_access};
+pub use tx::fast_body;
 pub(crate) use tx::ci::compute_wave;
 pub use tx::fast_emit::lower_ps5_fast_wave64;
 pub use tx::lower_mixed_center_wave;
+pub use tx::lower_ps5_wave_math;
 pub use tx::{
     CheckedBuffer, CheckedDescriptor, CheckedPixel, CheckedRead, CheckedSite, CheckedSlice,
     lower_pixel_checked, lower_pixel_checked_buffers, lower_pixel_checked_descriptors,

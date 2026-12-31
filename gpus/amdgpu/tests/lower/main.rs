@@ -25,8 +25,10 @@ mod rsq;
 mod salu;
 mod sdwa;
 mod smem;
+mod typed;
 mod valu;
 mod vertex_batch;
+mod wave_math;
 mod vmem;
 
 #[test]

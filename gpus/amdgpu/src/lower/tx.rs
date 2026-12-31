@@ -3,6 +3,8 @@
 //! memory window, the helpers every instruction class uses, the lane loop
 //! and the program counter's dispatch loop over basic blocks.
 
+pub(super) mod access;
+use access::{Register, RegisterAccess};
 pub(crate) mod ci;
 mod pixel_store;
 pub use pixel_store::lower_pixel_store;
@@ -2157,7 +2159,15 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
 }
 
 pub(super) mod discard;
+mod fast_alu;
+pub mod fast_body;
+mod fast_buffer;
+mod fast_commit;
 pub(super) mod fast_emit;
+mod fast_entry;
+mod fast_lds;
+mod fast_scalar;
+mod fast_slots;
 mod layered;
 pub(super) mod projected;
 mod projected_proof;
