@@ -188,6 +188,13 @@ pub(in crate::lower) fn depth_gt_zero(i: &Inst) -> Option<u32> {
     .then_some(d)
 }
 
+/// Compact low-word overlap matched disjoint sources on gfx1036, not tested on PS5.
+pub(in crate::lower) fn discard_ge_low(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.name() == "V_CMP_GE_F32"
+        && measured(i, VCC_LO) == Some((Compact, Low, Vector))
+}
+
 /// Called only after the existing Wave64 destination and overlap checks.
 /// Uniform sources are captured before the lane loop publishes either word.
 pub(super) fn accepts(t: &Tx, i: &Inst, d: u32) -> bool {

@@ -948,9 +948,8 @@ impl<'a> Plan<'a> {
         plan.shadow_words = plan.check(options, snapshot)?;
         super::super::projection::prove_discard(
             p,
-            options.wave64,
+            options,
             null,
-            options.user_sgprs,
             snapshot,
             plan.guard.as_ref(),
             plan.retirement.map(|r| r.exit),

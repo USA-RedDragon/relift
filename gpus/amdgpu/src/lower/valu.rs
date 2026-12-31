@@ -4,7 +4,7 @@
 
 pub(super) mod compare;
 mod compare_alias;
-pub(super) use compare_alias::depth_gt_zero;
+pub(super) use compare_alias::{depth_gt_zero, discard_ge_low};
 mod cos;
 mod cube;
 pub(super) use cube::Cube;

@@ -3136,6 +3136,79 @@ fn discard_snapshot_loaded_vcc_data() {
 }
 
 #[test]
+fn discard_snapshot_ge_low_overlap() {
+    let mut words = DISCARD_SAVED_ARM.to_vec();
+    words[5] = 0x7c0c086a;
+    words.splice(3..3, [0xf4201a80, 0xfa000000, 0xbf8cc07f]);
+    let run = |w: &[u32], mode| catalog_inputs(w, 9, [0, 0, 4, mode, 0, 0]);
+    let rows = run(&words, 0x2c0000).expect("compact low GE");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    assert_eq!(rows.pixel_snapshots[key].word_count(), 4);
+    assert_ne!(key.mode & (1 << 21), 0);
+    assert!(spv.contains(&0x0001_00fc));
+    use super::{Options, Stage};
+    use relift_gpu_amdgpu::lower::lower_pixel_discard_snapshot;
+    use relift_gpu_amdgpu::{Decode, Isa};
+
+    let lower = |w: &[u32], float_mode, ieee, clamp| {
+        let mut options = Options::graphics(Stage::Pixel, 4, 0);
+        options.wave64 = true;
+        options.color_format = 9;
+        options.float_mode = float_mode;
+        options.ieee = ieee;
+        options.dx10_clamp = clamp;
+        lower_pixel_discard_snapshot(&Isa::Ps5.decode_all(w).unwrap(), &options)
+    };
+    lower(&words, 0xc0, false, Some(true)).unwrap();
+    for (mode, ieee, clamp) in [
+        (0xf0, false, Some(true)),
+        (0xc0, true, Some(true)),
+        (0xc0, false, Some(false)),
+        (0xc0, false, None),
+    ] {
+        assert!(lower(&words, mode, ieee, clamp).is_err());
+    }
+    let mut wide = words.clone();
+    wide[7] += 1;
+    wide.splice(8..9, [0xd406006a, 0x0002086a]);
+    assert!(lower(&wide, 0xc0, false, Some(true)).is_err());
+    let mut high = words.clone();
+    high[8] = 0x7c0c086b;
+    high.insert(6, 0x816b8100);
+    assert!(lower(&high, 0xc0, false, Some(true)).is_err());
+    assert!(run(&words, 0xc0000).is_err());
+    for (at, value) in [
+        (5, 0xbf8cc17f),
+        (8, 0x7c0c086b),
+        (8, 0x7c08086a),
+        (8, 0x7c0c106a),
+    ] {
+        let mut bad = words.clone();
+        bad[at] = value;
+        assert!(run(&bad, 0x2c0000).is_err(), "{at}");
+    }
+}
+
+#[test]
+fn discard_snapshot_ge_pixels() {
+    let mut words = discard_compare_words().to_vec();
+    words.splice(
+        21..21,
+        [
+            0xf4201a8e, 0xfa000000, 0xbf8cc07f, 0x7e140220, 0x7c0c146a, 0x02101080,
+        ],
+    );
+    words.splice(6..6, [0xf4080700, 0xfa000050, 0xf4000800, 0xfa000060]);
+    let mode = 0x2c0000;
+    let rows = catalog_inputs(&words, 9, [0, 0, 2, mode, 0, 0]).expect("compact low GE pixels");
+    let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+    let plan = &rows.pixel_snapshots[key];
+    assert_eq!(plan.word_count(), 26);
+    assert_eq!(plan.samples, [[0, u32::MAX], [8, 16]]);
+    assert!(spv[5..].contains(&0x0001_00fc));
+}
+
+#[test]
 fn discard_coverage_arm_reads_checked_pointer_after_saved_exit() {
     let lower = |w: &[u32]| catalog_inputs(w, 9, [0, 0, 4, 0xc0000, 0, 0]);
     let rows = lower(DISCARD_SAVED_ARM).expect("conditional saved mask");

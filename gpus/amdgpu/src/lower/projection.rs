@@ -428,25 +428,29 @@ pub(super) fn prove(p: &[Inst], wide: bool, pixel: bool) -> Option<()> {
     if pixel && pixel_retirement(p).is_some() {
         return Some(());
     }
-    prove_impl(p, wide, pixel, None, None, None)
+    prove_impl(p, wide, pixel, None, None, None, false)
 }
 
 pub(super) fn prove_discard(
     p: &[Inst],
-    wide: bool,
+    options: &super::Options,
     null: usize,
-    users: u32,
     snapshot: bool,
     conditional: Option<&super::DiscardSnapshotGuard>,
     retirement_exit: Option<usize>,
 ) -> Option<()> {
     prove_impl(
         p,
-        wide,
+        options.wave64,
         true,
-        Some((null, users, snapshot)),
+        Some((null, options.user_sgprs, snapshot)),
         conditional,
         retirement_exit,
+        snapshot
+            && options.wave64
+            && options.float_mode == 0xc0
+            && !options.ieee
+            && options.dx10_clamp == Some(true),
     )
 }
 
@@ -479,6 +483,7 @@ fn prove_impl(
     discard: Option<(usize, u32, bool)>,
     conditional: Option<&super::DiscardSnapshotGuard>,
     retirement_exit: Option<usize>,
+    measured_discard: bool,
 ) -> Option<()> {
     let isa = p.first()?.isa;
     let mut pc = 0;
@@ -714,6 +719,10 @@ fn prove_impl(
             "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_INTERP_MOV_F32" | "V_INTERP_P1LL_F16"
             | "V_INTERP_P2_F16"
                 if discard.is_some_and(|(_, _, snapshot)| snapshot) => {}
+            "V_CMP_GE_F32" if measured_discard && super::valu::discard_ge_low(i) => {
+                state.read(i, VCC_LO, false)?.uniform.then_some(())?;
+                state.write(VCC_LO, true, MASK)?;
+            }
             "V_CMP_EQ_F32"
                 if wide
                     && super::valu::pixel_eq_alias(i)
