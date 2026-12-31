@@ -8,6 +8,7 @@
 #include <relift/finish.h>
 
 #include "vkdev.h"
+#include "vkacct_native.h"
 #include "capture.h"
 #include "hostlib.h"
 #include "vi.h"
@@ -557,7 +558,7 @@ static vkf_lookup instance_lookup(void)
 static vkf_void_fn resolve_proc(vkf_lookup get, void *h, const char *name)
 {
     if (get.core)
-        return get.core((rlvk_handle)(uintptr_t)h, name);
+        return rl_vkacct_native(get.core((rlvk_handle)(uintptr_t)h, name));
     void *p = get.external(h, name);
     vkf_void_fn f;
     memcpy(&f, &p, sizeof f);

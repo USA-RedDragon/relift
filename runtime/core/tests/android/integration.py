@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     flags = ['-fsanitize=' + sys.argv[1], '-fno-sanitize-recover=all'] if len(sys.argv)>1 else []
     subprocess.run([os.getenv('CC', 'clang'), '-std=gnu11', '-g', '-O1', '-fno-omit-frame-pointer',
                     '-ffunction-sections', '-Wl,--gc-sections', '-Wl,--export-dynamic-symbol=ASurfaceTransaction_setBufferTransform', '-I.', '-Iinclude', '-I' + tmp, '-pthread', *flags,
-                    'framegen.c', 'post_caps.c', '-D_GNU_SOURCE', '-D__ANDROID__', '-x', 'c', '-', '-lm', '-o', exe],
+                    'framegen.c', 'post_caps.c', 'vkacct.c', '-D_GNU_SOURCE', '-D__ANDROID__', '-x', 'c', '-', '-lm', '-o', exe],
                    input=source, text=True, check=True, env=dict(os.environ, TMPDIR=tmp))
     for case in ('busy', 'ready', 'wsi', 'foreign', 'close', 'missing', 'fence', 'reuse', 'gpu', 'pause', 'generation', 'removed', 'surface'):
         if os.getenv('CASE') and os.environ['CASE'] != case:
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         subprocess.run([exe, case], check=True, timeout=5)
 
     subprocess.run([os.getenv('CC', 'clang'), '-std=gnu11', '-O1', '-ffunction-sections', '-Wl,--gc-sections',
-                    '-I.', '-Iinclude', '-pthread', *flags, 'tests/android/own_fence.c', 'framegen.c', 'post_caps.c', '-lm', '-o', exe],
+                    '-I.', '-Iinclude', '-pthread', *flags, '-D_GNU_SOURCE', 'tests/android/own_fence.c', 'framegen.c', 'post_caps.c', 'vkacct.c', '-lm', '-o', exe],
                    check=True, env=dict(os.environ, TMPDIR=tmp))
     for case in ('normal', 'early', 'late', 'pump', 'reverse', 'stall', 'unsignaled', 'bound', 'x-expire',
                  'k-skip', 'g-generation', 'a-background', 'destroy', 'quit', 'f-surface', 'timeout', 'w-recover', 'concurrent'):

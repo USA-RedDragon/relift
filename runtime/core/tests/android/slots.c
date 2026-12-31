@@ -14,6 +14,7 @@ static bool plain_slot(rl_present *p, image *im, uint32_t w, uint32_t h, int32_t
 #define rl_capture_present_begin() ((void)0)
 #define rl_capture_present_end() ((void)0)
 #define rl_gpu_floor_frame() ((void)0)
+#define rl_vkacct_present() ((void)0)
 #define rl_fg_latest() 0
 #define rl_setting_cached(...) 0
 #define rl_setting_enum(key) (enabled ? (!strcmp(key, "video.frame_generation") ? RL_FG_AUTO : RL_FG_METHOD_ADRENO) : 0)

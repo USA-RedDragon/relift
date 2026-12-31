@@ -59,7 +59,6 @@ uint64_t rl_clock_ns(void) {
 void rl_sleep_ns(uint64_t ns) { usleep(ns / 1000); }
 
 rlvk_result rl_vkdev_result(rlvk_result result) { return result; }
-void rl_vkacct_tick(int from) {}
 int rl_perf_enabled;
 void rl_perf_present_(int from) {}
 static int present_fd(void) {

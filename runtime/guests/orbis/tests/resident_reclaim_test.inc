@@ -72,8 +72,8 @@ static VkResult RLVK_CALL pressure_image(VkDevice device, const VkMemoryAllocate
         *out = 0;
         return (VkResult)result;
     }
-    PFN_vkAllocateMemory allocate = (PFN_vkAllocateMemory)(uintptr_t)
-        pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkAllocateMemory");
+    PFN_vkAllocateMemory allocate = (PFN_vkAllocateMemory)
+        rl_vkacct_native(pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkAllocateMemory"));
     return allocate(device, ai, cb, out);
 }
 

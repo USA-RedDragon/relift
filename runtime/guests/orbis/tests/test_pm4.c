@@ -20,6 +20,7 @@
 #include "compute.h"
 #include "vkdev.h"
 #include "vkg_types.h"
+#include "vkacct_native.h"
 #include "runner.h"
 #include "test_pixel_vm.h"
 
@@ -811,7 +812,8 @@ static VkResult RLVK_CALL aniso_sampler(VkDevice device, const VkSamplerCreateIn
 {
     aniso_info = *info;
     aniso_calls++;
-    PFN_vkCreateSampler create = (PFN_vkCreateSampler)(uintptr_t)aniso_device->vkGetDeviceProcAddr(aniso_device->device, "vkCreateSampler");
+    PFN_vkCreateSampler create = (PFN_vkCreateSampler)
+        rl_vkacct_native(aniso_device->vkGetDeviceProcAddr(aniso_device->device, "vkCreateSampler"));
     aniso_create_result = create(device, info, alloc, sampler);
     return aniso_create_result == VK_SUCCESS ? VK_ERROR_INITIALIZATION_FAILED : aniso_create_result;
 }
@@ -1670,8 +1672,8 @@ static VkResult RLVK_CALL count_pipeline(VkDevice device, VkPipelineCache cache,
                                          const VkGraphicsPipelineCreateInfo *info, const VkAllocationCallbacks *alloc,
                                          VkPipeline *out)
 {
-    PFN_vkCreateGraphicsPipelines create = (PFN_vkCreateGraphicsPipelines)(uintptr_t)
-        pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkCreateGraphicsPipelines");
+    PFN_vkCreateGraphicsPipelines create = (PFN_vkCreateGraphicsPipelines)
+        rl_vkacct_native(pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkCreateGraphicsPipelines"));
     pipeline_creates += count;
     return create(device, cache, count, info, alloc, out);
 }
@@ -1680,8 +1682,8 @@ static VkResult RLVK_CALL count_prepass(VkDevice device, VkPipelineCache cache, 
                                         const VkComputePipelineCreateInfo *info, const VkAllocationCallbacks *alloc,
                                         VkPipeline *out)
 {
-    PFN_vkCreateComputePipelines create = (PFN_vkCreateComputePipelines)(uintptr_t)
-        pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkCreateComputePipelines");
+    PFN_vkCreateComputePipelines create = (PFN_vkCreateComputePipelines)
+        rl_vkacct_native(pipeline_device->vkGetDeviceProcAddr(pipeline_device->device, "vkCreateComputePipelines"));
     prepass_creates += count;
     return create(device, cache, count, info, alloc, out);
 }

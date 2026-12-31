@@ -34,6 +34,7 @@
 #if __has_include(<vulkan/vulkan.h>)
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
+#include "vkacct_native.h"
 
 /** @brief A device for the tests and the functions they call. */
 static struct {
@@ -145,13 +146,13 @@ static bool start(void)
         return false;
     rlvk_handle dev = (uintptr_t)T.dev;
     T.gdpa = (rlvk_gipa_fn)gipa(instance, "vkGetDeviceProcAddr");
-#define T_LOAD(name) T.name = (PFN_##name)T.gdpa(dev, #name);
+#define T_LOAD(name) T.name = (PFN_##name)rl_vkacct_native(T.gdpa(dev, #name));
     T_FNS(T_LOAD)
 #undef T_LOAD
     ((PFN_vkGetDeviceQueue)T.gdpa(dev, "vkGetDeviceQueue"))(T.dev, 0, 0, &T.queue);
     VkCommandPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                     .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT };
-    if (((PFN_vkCreateCommandPool)T.gdpa(dev, "vkCreateCommandPool"))(T.dev, &pci, NULL, &T.pool) != VK_SUCCESS)
+    if (((PFN_vkCreateCommandPool)rl_vkacct_native(T.gdpa(dev, "vkCreateCommandPool")))(T.dev, &pci, NULL, &T.pool) != VK_SUCCESS)
         return false;
     VkCommandBufferAllocateInfo cai = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
                                         .commandPool = T.pool,
@@ -3610,7 +3611,7 @@ static struct {
 
 static VkResult VKAPI_PTR watch_allocate(VkDevice dev, const VkDescriptorSetAllocateInfo *ai, VkDescriptorSet *sets)
 {
-    PFN_vkAllocateDescriptorSets real = (PFN_vkAllocateDescriptorSets)T.gdpa((uintptr_t)dev, "vkAllocateDescriptorSets");
+    PFN_vkAllocateDescriptorSets real = (PFN_vkAllocateDescriptorSets)rl_vkacct_native(T.gdpa((uintptr_t)dev, "vkAllocateDescriptorSets"));
     if (seen.nallocated < 64)
         seen.allocated[seen.nallocated++] = ai->descriptorPool;
     VkResult result = real(dev, ai, sets);

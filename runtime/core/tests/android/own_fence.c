@@ -10,6 +10,7 @@
 #include <sys/eventfd.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
+#include "vkacct_native.h"
 
 typedef int ASurfaceControl, ASurfaceTransactionStats;
 typedef struct AHardwareBuffer { int seq; } AHardwareBuffer;
@@ -129,12 +130,8 @@ static int wait_copy(int dev, int count, int *fence, int all, uint64_t timeout) 
 #define AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY 4
 typedef struct { int width, height, layers, format, usage; } AHardwareBuffer_Desc;
 #define rl_log(...) ((void)0)
-#define RLVK_SUCCESS 0
-#define RLVK_TIMEOUT 2
 #define IDLE_WAIT_MS 1
 #define ALooper_pollOnce(timeout, ...) poll_timeline(timeout)
-typedef uintptr_t rlvk_handle;
-typedef void (*rlvk_proc)(void);
 typedef struct {
     uintptr_t device;
     int (*checked_WaitForFences)(int, int, int *, int, uint64_t);
@@ -170,7 +167,7 @@ static void recover_timeline(int64_t delta) {
 static int sleeps, pumps, polls, requests;
 static bool retry;
 
-static int64_t rl_clock_ns(void) { return now_ns; }
+uint64_t rl_clock_ns(void) { return now_ns; }
 static void poll_timeline(int timeout) {
     if (timeout) {
         assert(timeline.pending && retry);

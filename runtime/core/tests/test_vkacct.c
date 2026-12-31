@@ -136,6 +136,63 @@ static const rl_vkacct_site_stats *find(rl_vkacct_kind kind, rl_vkacct_site_stat
     return NULL;
 }
 
+#if __has_include(<vulkan/vulkan.h>)
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan.h>
+#include "vkacct_native.h"
+
+static VkResult VKAPI_PTR make_image(VkDevice dev, const VkImageCreateInfo *ci, const VkAllocationCallbacks *cb,
+                                     VkImage *out)
+{
+    if ((uintptr_t)dev != 7 || cb || !ci || !out)
+        return VK_ERROR_DEVICE_LOST;
+    *out = (VkImage)42;
+    return VK_SUCCESS;
+}
+
+static bool dropped_image;
+static void VKAPI_PTR drop_image(VkDevice dev, VkImage image, const VkAllocationCallbacks *cb)
+{
+    dropped_image = (uintptr_t)dev == 7 && image == (VkImage)42 && !cb;
+}
+
+static rlvk_proc RLVK_CALL native_lookup(rlvk_handle dev, const char *name)
+{
+    (void)dev;
+    if (!strcmp(name, "vkGetDeviceProcAddr"))
+        return (rlvk_proc)native_lookup;
+    if (!strcmp(name, "vkCreateImage"))
+        return (rlvk_proc)make_image;
+    if (!strcmp(name, "vkDestroyImage"))
+        return (rlvk_proc)drop_image;
+    return NULL;
+}
+
+TEST(vkacct_native_image_keeps_site_and_lifetime)
+{
+    rl_vkacct_test_reset(60);
+    rlvk_gipa_fn gipa = (rlvk_gipa_fn)rl_vkacct_wrap_gipa((void *)(uintptr_t)native_lookup);
+    rlvk_gipa_fn gdpa = (rlvk_gipa_fn)gipa(0, "vkGetDeviceProcAddr");
+    CHECK(gdpa && gdpa != native_lookup);
+    CHECK(!rl_vkacct_native(gdpa(7, "vkUnknown")));
+    CHECK(rl_vkacct_native((rlvk_proc)make_image) == (rlvk_proc)make_image);
+    PFN_vkCreateImage make = (PFN_vkCreateImage)rl_vkacct_native(gdpa(7, "vkCreateImage"));
+    PFN_vkDestroyImage drop = (PFN_vkDestroyImage)rl_vkacct_native(gdpa(7, "vkDestroyImage"));
+    CHECK(make && make != make_image && drop && drop != drop_image);
+    VkImageCreateInfo info = { .extent = { 4, 3, 2 }, .arrayLayers = 2 };
+    VkImage image = VK_NULL_HANDLE;
+    dropped_image = false;
+    rl_vkacct_from(0xabc);
+    CHECK_EQ(make((VkDevice)7, &info, NULL, &image), VK_SUCCESS);
+    rl_vkacct_site_stats st;
+    CHECK(rl_vkacct_site_get(0, &st) && st.kind == RL_VKACCT_IMAGE && st.at == 0xabc && st.device == 7);
+    CHECK(st.made == 1 && st.gone == 0 && st.bytes == 48);
+    drop((VkDevice)7, image, NULL);
+    CHECK(dropped_image && rl_vkacct_site_get(0, &st) && st.gone == 1);
+    rl_vkacct_test_reset(0);
+}
+#endif
+
 TEST(vkacct_device_lookup_through_shared_dispatch)
 {
     rl_vkacct_test_reset(60);

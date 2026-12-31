@@ -2,7 +2,7 @@
  * @file vkacct.c
  * @brief Vulkan object accounting by call site and the steady-state churn alarm (vkacct.h).
  */
-#include "vkacct.h"
+#include "vkacct_call.h"
 
 #if !defined(RL_NO_DEBUG_STUB)
 
@@ -72,17 +72,10 @@ typedef struct live {
     uint8_t kind;
 } live;
 
-/** @brief Wrapped commands. */
-enum {
-    C_ALLOC, C_FREE, C_CIMAGE, C_DIMAGE, C_CBUF, C_DBUF, C_CVIEW, C_DVIEW, C_CSAMP, C_DSAMP, C_CDPOOL, C_DDPOOL,
-    C_ADSET, C_FDSET, C_CGPIPE, C_CCPIPE, C_DPIPE, C_CCPOOL, C_DCPOOL, C_N
-};
-static const char *const cmd_name[C_N] = {
-    "vkAllocateMemory",   "vkFreeMemory",          "vkCreateImage",        "vkDestroyImage",
-    "vkCreateBuffer",     "vkDestroyBuffer",       "vkCreateImageView",    "vkDestroyImageView",
-    "vkCreateSampler",    "vkDestroySampler",      "vkCreateDescriptorPool", "vkDestroyDescriptorPool",
-    "vkAllocateDescriptorSets", "vkFreeDescriptorSets", "vkCreateGraphicsPipelines", "vkCreateComputePipelines",
-    "vkDestroyPipeline",  "vkCreateCommandPool",   "vkDestroyCommandPool"
+static const char *const cmd_name[RL_ACCT_N] = {
+#define CMD_NAME(id, name, wrapper) [RL_ACCT_##id] = "vk" #name,
+    RL_VKACCT_COMMANDS(CMD_NAME)
+#undef CMD_NAME
 };
 
 typedef rlvk_proc void_fn;
@@ -94,9 +87,9 @@ static struct {
     uint32_t window;
     rlvk_gipa_fn real_gipa;
     _Atomic(rlvk_gipa_fn) real_gdpa;
-    _Atomic(void_fn) fallback[C_N];
+    _Atomic(void_fn) fallback[RL_ACCT_N];
     _Atomic uint64_t dev[MAX_DEVICES];
-    _Atomic(void_fn) dev_fn[MAX_DEVICES][C_N];
+    _Atomic(void_fn) dev_fn[MAX_DEVICES][RL_ACCT_N];
     site sites[SITES];
     uint32_t nsites;
     live *live;
@@ -281,7 +274,7 @@ static uint32_t live_take(uint64_t device, int kind, uint64_t handle)
     return 0;
 }
 
-static void note_made(uint64_t device, int kind, uintptr_t at, const uint64_t *handles, uint32_t n, uint64_t bytes,
+static void note_made(uint64_t device, int kind, uintptr_t at, const void *handles, uint32_t n, uint64_t bytes,
                       uint64_t ns)
 {
     uint64_t p = atomic_load_explicit(&A.presents, memory_order_relaxed);
@@ -289,12 +282,15 @@ static void note_made(uint64_t device, int kind, uintptr_t at, const uint64_t *h
     uint32_t i = site_of(device, kind, at);
     site *s = &A.sites[i];
     uint32_t got = 0;
-    for (uint32_t k = 0; k < n; k++)
-        if (handles[k]) {
+    for (uint32_t k = 0; k < n; k++) {
+        uint64_t handle;
+        memcpy(&handle, (const uint8_t *)handles + k * sizeof handle, sizeof handle);
+        if (handle) {
             got++;
             if (kind != RL_VKACCT_DESCRIPTOR_SET)
-                live_add(device, kind, handles[k], i);
+                live_add(device, kind, handle, i);
         }
+    }
     s->made += got;
     s->bytes += bytes;
     s->w_made += got;
@@ -374,62 +370,62 @@ static void destroy_common(int c, int kind, rlvk_handle d, rlvk_handle h, const 
 
 static rlvk_result RLVK_CALL w_alloc(rlvk_handle d, const rlvk_memory_allocate_info *ai, const void *cb, rlvk_handle *m)
 {
-    return create_common(C_ALLOC, RL_VKACCT_MEMORY, RA(), d, ai, cb, m, ai ? ai->allocationSize : 0);
+    return create_common(RL_ACCT_ALLOC, RL_VKACCT_MEMORY, RA(), d, ai, cb, m, ai ? ai->allocationSize : 0);
 }
-static void RLVK_CALL w_free(rlvk_handle d, rlvk_handle m, const void *cb) { destroy_common(C_FREE, RL_VKACCT_MEMORY, d, m, cb); }
+static void RLVK_CALL w_free(rlvk_handle d, rlvk_handle m, const void *cb) { destroy_common(RL_ACCT_FREE, RL_VKACCT_MEMORY, d, m, cb); }
 
 static rlvk_result RLVK_CALL w_cimage(rlvk_handle d, const rlvk_image_create_info *ci, const void *cb, rlvk_handle *o)
 {
     uint64_t texels = ci ? (uint64_t)ci->extent.width * ci->extent.height * ci->extent.depth * ci->arrayLayers : 0;
-    return create_common(C_CIMAGE, RL_VKACCT_IMAGE, RA(), d, ci, cb, o, texels);
+    return create_common(RL_ACCT_CIMAGE, RL_VKACCT_IMAGE, RA(), d, ci, cb, o, texels);
 }
-static void RLVK_CALL w_dimage(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DIMAGE, RL_VKACCT_IMAGE, d, h, cb); }
+static void RLVK_CALL w_dimage(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(RL_ACCT_DIMAGE, RL_VKACCT_IMAGE, d, h, cb); }
 
 static rlvk_result RLVK_CALL w_cbuf(rlvk_handle d, const rlvk_buffer_create_info *ci, const void *cb, rlvk_handle *o)
 {
-    return create_common(C_CBUF, RL_VKACCT_BUFFER, RA(), d, ci, cb, o, ci ? ci->size : 0);
+    return create_common(RL_ACCT_CBUF, RL_VKACCT_BUFFER, RA(), d, ci, cb, o, ci ? ci->size : 0);
 }
-static void RLVK_CALL w_dbuf(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DBUF, RL_VKACCT_BUFFER, d, h, cb); }
+static void RLVK_CALL w_dbuf(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(RL_ACCT_DBUF, RL_VKACCT_BUFFER, d, h, cb); }
 
 static rlvk_result RLVK_CALL w_cview(rlvk_handle d, const rlvk_image_view_create_info *ci,
                                      const void *cb, rlvk_handle *o)
 {
-    return create_common(C_CVIEW, RL_VKACCT_IMAGE_VIEW, RA(), d, ci, cb, o, 0);
+    return create_common(RL_ACCT_CVIEW, RL_VKACCT_IMAGE_VIEW, RA(), d, ci, cb, o, 0);
 }
-static void RLVK_CALL w_dview(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DVIEW, RL_VKACCT_IMAGE_VIEW, d, h, cb); }
+static void RLVK_CALL w_dview(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(RL_ACCT_DVIEW, RL_VKACCT_IMAGE_VIEW, d, h, cb); }
 
 static rlvk_result RLVK_CALL w_csamp(rlvk_handle d, const rlvk_sampler_create_info *ci,
                                      const void *cb, rlvk_handle *o)
 {
-    return create_common(C_CSAMP, RL_VKACCT_SAMPLER, RA(), d, ci, cb, o, 0);
+    return create_common(RL_ACCT_CSAMP, RL_VKACCT_SAMPLER, RA(), d, ci, cb, o, 0);
 }
-static void RLVK_CALL w_dsamp(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DSAMP, RL_VKACCT_SAMPLER, d, h, cb); }
+static void RLVK_CALL w_dsamp(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(RL_ACCT_DSAMP, RL_VKACCT_SAMPLER, d, h, cb); }
 
 static rlvk_result RLVK_CALL w_cdpool(rlvk_handle d, const rlvk_descriptor_pool_create_info *ci,
                                       const void *cb, rlvk_handle *o)
 {
-    return create_common(C_CDPOOL, RL_VKACCT_DESCRIPTOR_POOL, RA(), d, ci, cb, o, 0);
+    return create_common(RL_ACCT_CDPOOL, RL_VKACCT_DESCRIPTOR_POOL, RA(), d, ci, cb, o, 0);
 }
 static void RLVK_CALL w_ddpool(rlvk_handle d, rlvk_handle h, const void *cb)
 {
-    destroy_common(C_DDPOOL, RL_VKACCT_DESCRIPTOR_POOL, d, h, cb);
+    destroy_common(RL_ACCT_DDPOOL, RL_VKACCT_DESCRIPTOR_POOL, d, h, cb);
 }
 
 static rlvk_result RLVK_CALL w_cdcpool(rlvk_handle d, const rlvk_command_pool_create_info *ci,
                                        const void *cb, rlvk_handle *o)
 {
-    return create_common(C_CCPOOL, RL_VKACCT_COMMAND_POOL, RA(), d, ci, cb, o, 0);
+    return create_common(RL_ACCT_CCPOOL, RL_VKACCT_COMMAND_POOL, RA(), d, ci, cb, o, 0);
 }
 static void RLVK_CALL w_ddcpool(rlvk_handle d, rlvk_handle h, const void *cb)
 {
-    destroy_common(C_DCPOOL, RL_VKACCT_COMMAND_POOL, d, h, cb);
+    destroy_common(RL_ACCT_DCPOOL, RL_VKACCT_COMMAND_POOL, d, h, cb);
 }
 
 typedef rlvk_result(RLVK_CALL *adset_fn)(rlvk_handle, const rlvk_descriptor_set_allocate_info *, rlvk_handle *);
 static rlvk_result RLVK_CALL w_adset(rlvk_handle d, const rlvk_descriptor_set_allocate_info *ai, rlvk_handle *sets)
 {
     uintptr_t at = RA();
-    adset_fn f = (adset_fn)real_of(d, C_ADSET);
+    adset_fn f = (adset_fn)real_of(d, RL_ACCT_ADSET);
     uint64_t t0 = acct_clock();
     rlvk_result r = f(d, ai, sets);
     uint64_t t1 = acct_clock();
@@ -443,7 +439,7 @@ typedef rlvk_result(RLVK_CALL *fdset_fn)(rlvk_handle, rlvk_handle, uint32_t, con
 /** @brief Descriptor sets are counted made per site and not kept live (pools free them in bulk); frees pass through. */
 static rlvk_result RLVK_CALL w_fdset(rlvk_handle d, rlvk_handle pool, uint32_t n, const rlvk_handle *sets)
 {
-    fdset_fn f = (fdset_fn)real_of(d, C_FDSET);
+    fdset_fn f = (fdset_fn)real_of(d, RL_ACCT_FDSET);
     return f(d, pool, n, sets);
 }
 
@@ -463,46 +459,61 @@ static rlvk_result pipes(int c, uintptr_t at, rlvk_handle d, rlvk_handle cache, 
 static rlvk_result RLVK_CALL w_cgpipe(rlvk_handle d, rlvk_handle cache, uint32_t n,
                                       const gxv_graphics_pipeline_create_info *ci, const void *cb, rlvk_handle *o)
 {
-    return pipes(C_CGPIPE, RA(), d, cache, n, ci, cb, o);
+    return pipes(RL_ACCT_CGPIPE, RA(), d, cache, n, ci, cb, o);
 }
 static rlvk_result RLVK_CALL w_ccpipe(rlvk_handle d, rlvk_handle cache, uint32_t n,
                                       const rlvk_compute_pipeline_create_info *ci, const void *cb, rlvk_handle *o)
 {
-    return pipes(C_CCPIPE, RA(), d, cache, n, ci, cb, o);
+    return pipes(RL_ACCT_CCPIPE, RA(), d, cache, n, ci, cb, o);
 }
-static void RLVK_CALL w_dpipe(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(C_DPIPE, RL_VKACCT_PIPELINE, d, h, cb); }
+static void RLVK_CALL w_dpipe(rlvk_handle d, rlvk_handle h, const void *cb) { destroy_common(RL_ACCT_DPIPE, RL_VKACCT_PIPELINE, d, h, cb); }
 
-static void_fn wrapper(int c)
+static const void_fn wrappers[RL_ACCT_N] = {
+#define CMD_WRAPPER(id, name, wrapper) [RL_ACCT_##id] = (void_fn)wrapper,
+    RL_VKACCT_COMMANDS(CMD_WRAPPER)
+#undef CMD_WRAPPER
+};
+
+int rl_vkacct_command(rlvk_proc proc)
 {
-    switch (c) {
-    case C_ALLOC: return (void_fn)w_alloc;
-    case C_FREE: return (void_fn)w_free;
-    case C_CIMAGE: return (void_fn)w_cimage;
-    case C_DIMAGE: return (void_fn)w_dimage;
-    case C_CBUF: return (void_fn)w_cbuf;
-    case C_DBUF: return (void_fn)w_dbuf;
-    case C_CVIEW: return (void_fn)w_cview;
-    case C_DVIEW: return (void_fn)w_dview;
-    case C_CSAMP: return (void_fn)w_csamp;
-    case C_DSAMP: return (void_fn)w_dsamp;
-    case C_CDPOOL: return (void_fn)w_cdpool;
-    case C_DDPOOL: return (void_fn)w_ddpool;
-    case C_ADSET: return (void_fn)w_adset;
-    case C_FDSET: return (void_fn)w_fdset;
-    case C_CGPIPE: return (void_fn)w_cgpipe;
-    case C_CCPIPE: return (void_fn)w_ccpipe;
-    case C_DPIPE: return (void_fn)w_dpipe;
-    case C_CCPOOL: return (void_fn)w_cdcpool;
-    case C_DCPOOL: return (void_fn)w_ddcpool;
-    default: return NULL;
+    if (proc)
+        for (int c = 0; c < RL_ACCT_N; c++)
+            if (proc == wrappers[c])
+                return c;
+    return -1;
+}
+
+rlvk_proc rl_vkacct_begin(rl_vkacct_call *call, uint64_t device, int cmd, uintptr_t caller)
+{
+    rlvk_proc proc = real_of(device, cmd);
+    if (call) {
+        call->device = device;
+        call->at = caller ? take_at(caller) : 0;
+        call->start = acct_clock();
     }
+    return proc;
+}
+
+void rl_vkacct_made(const rl_vkacct_call *call, int kind, const void *handles, uint32_t count, uint64_t bytes)
+{
+    uint64_t end = acct_clock();
+    if (handles)
+        note_made(call->device, kind, call->at, handles, count, bytes, end - call->start);
+    cost(end);
+}
+
+void rl_vkacct_gone(const rl_vkacct_call *call, int kind, uint64_t handle)
+{
+    uint64_t end = acct_clock();
+    note_gone(call->device, kind, handle, end - call->start);
+    cost(end);
 }
 
 static int cmd_of(const char *name)
 {
     if (!name || name[0] != 'v' || name[1] != 'k')
         return -1;
-    for (int c = 0; c < C_N; c++)
+    for (int c = 0; c < RL_ACCT_N; c++)
         if (!strcmp(name, cmd_name[c]))
             return c;
     return -1;
@@ -524,7 +535,7 @@ static void_fn RLVK_CALL acct_gdpa(rlvk_handle dev, const char *name)
     if (c < 0)
         return f;
     remember(dev, c, f);
-    return wrapper(c);
+    return wrappers[c];
 }
 
 static void_fn RLVK_CALL acct_gipa(rlvk_handle inst, const char *name)
@@ -542,7 +553,7 @@ static void_fn RLVK_CALL acct_gipa(rlvk_handle inst, const char *name)
     if (c < 0)
         return f;
     atomic_store_explicit(&A.fallback[c], f, memory_order_release);
-    return wrapper(c);
+    return wrappers[c];
 }
 
 void *rl_vkacct_wrap_gipa(void *gipa)
@@ -853,11 +864,11 @@ void rl_vkacct_test_reset(uint32_t window)
     A.nsites = 0;
     A.real_gipa = NULL;
     atomic_store(&A.real_gdpa, NULL);
-    for (int c = 0; c < C_N; c++)
+    for (int c = 0; c < RL_ACCT_N; c++)
         atomic_store(&A.fallback[c], NULL);
     for (uint32_t i = 0; i < MAX_DEVICES; i++) {
         atomic_store(&A.dev[i], 0);
-        for (int c = 0; c < C_N; c++)
+        for (int c = 0; c < RL_ACCT_N; c++)
             atomic_store(&A.dev_fn[i][c], NULL);
     }
     atomic_store(&A.presents, 0);

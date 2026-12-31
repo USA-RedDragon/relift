@@ -30,6 +30,7 @@
 #include "resident_budget.h"
 #include <relift/hwprofile.h>
 #include "vkg_types.h"
+#include "vkacct_native.h"
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -2091,7 +2092,9 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
 {
     const rlvk_dev *v = j->v;
     j->device = (VkDevice)(uintptr_t)v->device;
-#define LOAD(name) if (!(j->name = (PFN_vk##name)(uintptr_t)v->vkGetDeviceProcAddr(v->device, "vk" #name))) return false;
+#define LOAD(name)                                                                                                  \
+    if (!(j->name = (PFN_vk##name)rl_vkacct_native(v->vkGetDeviceProcAddr(v->device, "vk" #name))))                 \
+        return false;
     DRAW_PROCS(LOAD)
 #undef LOAD
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
@@ -3349,8 +3352,8 @@ static const char *take_sample(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_
         VkImageViewCreateInfo info = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .image = c->image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = fmt,
             .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
-        PFN_vkCreateImageView create = (PFN_vkCreateImageView)(uintptr_t)
-            s->v->vkGetDeviceProcAddr(s->v->device, "vkCreateImageView");
+        PFN_vkCreateImageView create = (PFN_vkCreateImageView)
+            rl_vkacct_native(s->v->vkGetDeviceProcAddr(s->v->device, "vkCreateImageView"));
         if (!create || rl_vkdev_result(create(device, &info, NULL, &view)))
             return "view";
     }

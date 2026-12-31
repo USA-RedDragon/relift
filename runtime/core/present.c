@@ -49,6 +49,7 @@
 #include <relift/android_surface.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_android.h>
+#include "vkacct_native.h"
 static void layer_drop(rl_present *p);
 #include <dlfcn.h>
 #endif

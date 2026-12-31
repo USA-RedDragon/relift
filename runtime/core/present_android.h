@@ -309,7 +309,7 @@ static layer_image *layer_acquire(rl_present *p) {
   }
   const rlvk_dev *d = p->d;
   VkDevice dev = (VkDevice)d->device;
-#define FN(name) ((PFN_vk##name)d->vkGetDeviceProcAddr(d->device, "vk" #name))
+#define FN(name) ((PFN_vk##name)rl_vkacct_native(d->vkGetDeviceProcAddr(d->device, "vk" #name)))
   PFN_vkGetAndroidHardwareBufferPropertiesANDROID properties =
       FN(GetAndroidHardwareBufferPropertiesANDROID);
   if (!properties)
