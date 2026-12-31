@@ -1,4 +1,4 @@
-//! Detached cyclic PARAM reader identity. Never insert these rows into the
+//! Detached cyclic reader identity. Never insert these rows into the
 //! point or v1 catalog. Do not persist, print or package private programs.
 
 use super::super::graphics_reachable;
@@ -11,6 +11,7 @@ use relift_gpu_amdgpu::lower::fast_graph::LoadedGuard;
 use relift_gpu_amdgpu::lower::{Options, fast_wait, normalize_pixel_wait};
 
 pub mod loop_pos1;
+pub mod plain;
 #[cfg(test)]
 mod tests;
 
@@ -236,7 +237,8 @@ impl LoopPin {
                 return Err("FAST loop requires PARAM first".into());
             }
             Profile::Param => {}
-            Profile::Plain => return Err("FAST loop plain profile unavailable".into()),
+            Profile::Plain if pixel.is_some() => return Err("FAST plain PARAM key".into()),
+            Profile::Plain => plain::check_exports(&c)?,
             Profile::Pos1 if actual != profile => return Err("FAST loop POS1 target".into()),
             Profile::Pos1 => {}
         }
@@ -277,6 +279,7 @@ impl LoopPin {
         }
         let publication_abi = match pixel {
             Some(pixel) => check_reader(&key, &c, pixel, &variants)?,
+            None if profile == Profile::Plain => plain::check_reader(&variants)?,
             None => return Err("FAST loop missing reader link".into()),
         };
         let geometry = GeometryRecord {
