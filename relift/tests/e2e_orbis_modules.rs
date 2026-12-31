@@ -38,10 +38,14 @@ fn a_bundled_module_supplies_the_startup_import() {
             ],
             ..Spec::default()
         });
+        let mut code = vec![0x48, 0x8b, 0x05, 9, 0, 0, 0, 0x8b, 0x00, 0xc3, 74, 0, 0, 0];
+        let entry = code.len() as u64;
+        code.extend([0x31, 0xc0, 0xc3]);
         let mut lib = synth::build(&Spec {
             ps5_tags: ps5,
             e_type: ET_SCE_DYNAMIC,
-            code: vec![0x48, 0x8b, 0x05, 9, 0, 0, 0, 0x8b, 0x00, 0xc3, 74, 0, 0, 0],
+            code,
+            entry,
             module: ("sample_module".into(), 4),
             exports: vec![ExportSpec {
                 library: "sample_lib".into(),

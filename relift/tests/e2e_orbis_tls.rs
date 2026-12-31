@@ -69,6 +69,8 @@ fn a_ps5_companion_looks_up_its_own_relocated_tls_module_id() {
         0x48, 0x8d, 0x3d, 25, 0, 0, 0, 0xff, 0x15, 67, 0, 0, 0, 0x48, 0x85, 0xc0, 0x74, 4, 0x0f,
         0xb6, 0x00, 0xc3, 0x31, 0xc0, 0xc3,
     ];
+    let entry = lib_code.len() as u64;
+    lib_code.extend([0x31, 0xc0, 0xc3]);
     lib_code.resize(80, 0);
     lib_code[40] = 2;
     lib_code[66] = 57;
@@ -77,6 +79,7 @@ fn a_ps5_companion_looks_up_its_own_relocated_tls_module_id() {
             ps5_tags: true,
             e_type: ET_SCE_DYNAMIC,
             code: lib_code,
+            entry,
             module: ("sample_module".into(), 4),
             imports: vec![ImportSpec {
                 library: "libkernel".into(),
