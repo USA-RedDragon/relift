@@ -7367,6 +7367,10 @@ static void submit_graphics(enum graphics_feature feature)
             memcpy(g_data + 0xD4C, (float[]){ 0, 1, 0, 1, 0, 0, 1, 1 }, 8 * sizeof(float));
         memcpy(g_data + 0xE00, indices, sizeof indices);
         memcpy(g_data + 0xF20, &constants_base, sizeof constants_base);
+        if (range && flat[0].tables->constant[0].kind == 2) {
+            CHECK_EQ(flat[0].tables->constant[0].root_offset, 16);
+            memcpy(g_data + 0xF30, (uint32_t[]){ DATA + 0xF40, 0, 64, 0 }, 16);
+        }
         memcpy(g_data + 0xF40, constants, constant_bytes);
         if (mixed)
             memcpy(g_data + 0xF80, (float[8]){ 1 }, 8 * sizeof(float));

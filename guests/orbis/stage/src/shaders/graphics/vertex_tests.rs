@@ -2971,6 +2971,7 @@ fn ngg_nonindexed_matrix_relocates_overlapping_packed_inputs() {
     };
     let low = matrix(16);
     let high = matrix(32);
+    let low_catalog = ngg_catalog_mode(&low, 6, 2, 0xc0).expect("relocated plain matrix");
     let mut overlap = low.clone();
     let second = overlap.iter().position(|&w| w == 0xf4101020).unwrap();
     overlap[second] = 0xf4100720;
@@ -2982,7 +2983,7 @@ fn ngg_nonindexed_matrix_relocates_overlapping_packed_inputs() {
     );
     let (_, actual) = super::tables::normalize(&low, 6).unwrap();
     let (_, expected) = super::tables::normalize(&high, 6).unwrap();
-    let low_catalog = ngg_catalog_mode(&low, 6, 2, 0xc0).expect("relocated plain matrix");
+
     assert_eq!(
         actual.iter().map(|i| i.raw).collect::<Vec<_>>(),
         expected.iter().map(|i| i.raw).collect::<Vec<_>>()
@@ -3249,6 +3250,12 @@ fn ngg_late_row_and_relocated_product_draw_inputs() {
     let pos = product.iter().position(|&w| w == 0xf800_08cf).unwrap();
     product.splice(pos - 6..pos - 4, [0x1014_1410]);
     emit(&product, "ngg_indexed_range.inc");
+    let mut descriptor = product.clone();
+    let pointer = descriptor.iter().position(|&w| w == 0xf4040205).unwrap();
+    descriptor.splice(pointer..pointer, [0xf4081405, 0xfa000010]);
+    let block = descriptor.iter().position(|&w| w == 0xf4100404).unwrap();
+    descriptor[block] = 0xf4300428;
+    emit(&descriptor, "ngg_descriptor_range.inc");
     product.insert(pos - 6, 0xbe90_0380);
     let err = ngg_catalog_mode(&product, 8, 2, 0xc0).err().unwrap();
     assert!(
