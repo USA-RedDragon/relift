@@ -2941,6 +2941,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 conditional PIX1 fragment compilation
 
+- PIX1 raw MUBUF byte and short loads require one immutable grant and descriptor extent for the entire containing word. Guest OOB returns zero; an in-bounds odd short or partial backing word faults. D16 merges, stores, atomics and unproved format conversions remain unsupported. This is compiler support, not host admission or a console result.
+
 - PIX1 accepts an uncompressed disabled MRTZ VM DONE only on a proved quiet exit through a full-width EXEC clear. Like disabled MRT0 it contributes no attachment or value. This is the ordinary pixel retirement model, not a PS5 hardware claim: RDNA 2 Table 106 reserves zero EN for NULL. A disabled export following DONE on the same path and programs with no enabled output remain unsupported.
 - PIX1 projected arithmetic at FLOAT_MODE 0xc0, IEEE off, reuses the graphics ALU. LOG/EXP/RSQ/SIN/COS require the immutable ABI 3 bank at set 1 binding 2, even for prefix-only reads. SQRT and RCP use private data. gfx1036 evidence is not a PS5 measurement. No guessed unary scaling, byte-selected floats, temporary-mask definitions, DPP peers or unchecked half siblings. The host must match `PixelAot.math_bank` exactly and supply the bank before admission.
 - PIX1 launch: match ENA and ADDR exactly, including reserved-but-unused slots. Only one perspective center pair is tracked. Sample and centroid, linear or additional pairs need independent I/J lifetimes. Raw position W, front face and ancillary stay unproved; only single-sample ID and fine-rate extracts with intact provenance can be projected. Require standard single-sample positions, full sample masks and fine shading for coverage.

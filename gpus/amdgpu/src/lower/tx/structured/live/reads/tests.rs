@@ -58,6 +58,30 @@ fn vector_retirement_tracks_the_youngest_path() {
 }
 
 #[test]
+fn subword_refusals() {
+    let load = 0xe028_3000;
+    let data = 0x8000_0406;
+    for (x, y, reason) in [
+        (0xe010_0000, data, "PIX1 MUBUF store"),
+        (0xe0c8_0000, data, "PIX1 MUBUF atomic"),
+        (0xe080_0000, data, "PIX1 MUBUF D16"),
+        (0xe1c4_0000, 0, "PIX1 MUBUF opcode"),
+        (0xe800_0000, data, "MTBUF instruction format"),
+        (load | 0x4000, data, "PIX1 MUBUF controls"),
+        (load, data | 0x0080_0000, "PIX1 MUBUF controls"),
+        (load, 0x7e00_0406, "PIX1 buffer offset"),
+        (load, data | 255, "PIX1 memory register span"),
+        (load, data | 0x001a_0000, "PIX1 memory register span"),
+    ] {
+        let i = Isa::Ps5.decode(&[x, y]).unwrap();
+        let Err(e) = access(&i) else {
+            panic!("accepted {reason}");
+        };
+        assert!(e.to_string().contains(reason), "{reason}: {e}");
+    }
+}
+
+#[test]
 fn refuse_unproved_registers_and_controls() {
     for pair in [
         [SCALAR[0] | 1, SCALAR[1]],

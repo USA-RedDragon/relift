@@ -8,6 +8,7 @@ use crate::lower::RegisterAccess;
 use crate::{Inst, Isa};
 use scalar::{guard, reject};
 
+mod buffer;
 #[cfg(test)]
 mod tests;
 
@@ -44,6 +45,7 @@ pub(super) fn handles(i: &Inst) -> bool {
 enum Kind {
     Scalar,
     Raw,
+    Subword(buffer::Element),
     Formatted,
     Typed(u32),
     Global,
@@ -140,7 +142,7 @@ impl Read {
                             words,
                         )
                     }
-                    _ => return Err(stop("PIX1 MUBUF opcode")),
+                    _ => buffer::shape(i.name())?,
                 };
                 if i.encoding().name == "ENC_MUBUF"
                     && (x & 0xfc03_c000 != 0xe000_0000 || y & 0x00e0_0000 != 0)
@@ -320,7 +322,9 @@ impl Read {
             let overflow = t.testk(op::U_GREATER_THAN, off, u32::MAX - buf.inst_off - last);
             reject(t, local, overflow, WRAP);
         }
-        if matches!(self.kind, Kind::Raw) {
+        if let Kind::Subword(element) = self.kind {
+            guard(t, local, |t| self.subword(t, local, lane, buf, d, element))?;
+        } else if matches!(self.kind, Kind::Raw) {
             guard(t, local, |t| self.raw(t, local, lane, buf, d))?;
         } else {
             let typed = matches!(self.kind, Kind::Typed(_));
