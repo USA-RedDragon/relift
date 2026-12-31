@@ -1,13 +1,15 @@
 #ifndef RELIFT_ORBIS_PS_INPUTS_H
 #define RELIFT_ORBIS_PS_INPUTS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 enum { RL_PS_INPUT_BYTES = 1024 * 1024, RL_PS_INPUT_RANGES = 1024 };
 
 typedef enum rl_ps_input_kind {
-    RL_PS_LAUNCH = 1, RL_PS_DESCRIPTOR, RL_PS_CONSTANT, RL_PS_INDEX, RL_PS_VERTEX, RL_PS_TEXTURE
+    RL_PS_LAUNCH = 1, RL_PS_DESCRIPTOR, RL_PS_CONSTANT, RL_PS_INDEX, RL_PS_VERTEX, RL_PS_TEXTURE,
+    RL_PS_SHADER, RL_PS_WRITTEN, RL_PS_COLOR, RL_PS_DEPTH, RL_PS_STENCIL, RL_PS_METADATA
 } rl_ps_input_kind;
 
 /** @brief Launch uses the absolute PM4 register number times four. Other addresses are guest VAs. */
@@ -31,5 +33,9 @@ const char *rl_ps_inputs_seal(rl_ps_inputs *set);
 
 /** @brief Only exact sealed observations. Borrowed, possibly unaligned bytes live until free. */
 const char *rl_ps_inputs_get(const rl_ps_inputs *set, rl_ps_input key, const uint8_t **copy);
+
+/** @brief A draw starts with an empty set or replays a sealed one. */
+const char *rl_ps_inputs_begin(const rl_ps_inputs *set, bool *replay);
+const char *rl_ps_inputs_restore(const rl_ps_inputs *set, rl_ps_input key, void *dst);
 
 #endif

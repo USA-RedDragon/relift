@@ -313,6 +313,7 @@ struct rl_orbis_pm4 {
     unsigned sample_hits, sample_misses;
     struct rl_orbis_draw_spare *draw_spare;
     void (*free_spare)(struct rl_orbis_draw_spare *);
+    struct rl_draw_capture *isolated_draw;
 };
 
 /** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */

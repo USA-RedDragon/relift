@@ -4300,3 +4300,4 @@ TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
 
 #include "pixel_discard_snapshot_compare_test.inc"
 #include "pixel_draw_path_test.inc"
+#include "draw_capture_test.inc"

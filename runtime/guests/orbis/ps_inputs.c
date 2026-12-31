@@ -30,7 +30,7 @@ void rl_ps_inputs_free(rl_ps_inputs *set)
 static bool valid(rl_ps_input k)
 {
     const uint64_t end = UINT64_C(1) << 48;
-    return k.kind >= RL_PS_LAUNCH && k.kind <= RL_PS_TEXTURE && k.bytes &&
+    return k.kind >= RL_PS_LAUNCH && k.kind <= RL_PS_METADATA && k.bytes &&
            k.address < end && k.bytes <= end - k.address;
 }
 
@@ -74,7 +74,17 @@ const char *rl_ps_inputs_seal(rl_ps_inputs *set)
     return NULL;
 }
 
-const char *rl_ps_inputs_get(const rl_ps_inputs *set, rl_ps_input key, const uint8_t **copy)
+const char *rl_ps_inputs_begin(const rl_ps_inputs *set, bool *replay)
+{
+    if (!set || !replay)
+        return "PS inputs allocation";
+    if (set->stop)
+        return set->stop;
+    *replay = set->sealed;
+    return set->count && !set->sealed ? "PS inputs partial" : NULL;
+}
+
+static const char *lookup(const rl_ps_inputs *set, rl_ps_input key, const uint8_t **copy, bool distinguish_length)
 {
     if (!copy)
         return "PS inputs destination";
@@ -90,10 +100,28 @@ const char *rl_ps_inputs_get(const rl_ps_inputs *set, rl_ps_input key, const uin
     for (size_t i = 0; i < set->count; ++i) {
         const input_copy *entry = &set->entries[i];
         rl_ps_input old = entry->key;
-        if (old.kind == key.kind && old.address == key.address && old.bytes == key.bytes) {
+        if (old.kind == key.kind && old.address == key.address) {
+            if (old.bytes != key.bytes)
+                return distinguish_length ? "PS inputs length" : "PS inputs missing";
             *copy = set->data + entry->offset;
             return NULL;
         }
     }
     return "PS inputs missing";
+}
+
+const char *rl_ps_inputs_get(const rl_ps_inputs *set, rl_ps_input key, const uint8_t **copy)
+{
+    return lookup(set, key, copy, false);
+}
+
+const char *rl_ps_inputs_restore(const rl_ps_inputs *set, rl_ps_input key, void *dst)
+{
+    if (!dst)
+        return "PS inputs destination";
+    const uint8_t *copy;
+    const char *stop = lookup(set, key, &copy, true);
+    if (!stop)
+        memcpy(dst, copy, key.bytes);
+    return stop;
 }

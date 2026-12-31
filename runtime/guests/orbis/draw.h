@@ -5,9 +5,16 @@
 #define RELIFT_ORBIS_DRAW_H
 
 #include "pm4.h"
+#include "ps_inputs.h"
 #include "orbis.h"
 
 bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
+
+/** @brief Isolated fixture only. Keep program, decoded draw, packet and mappings fixed for the epoch.
+ * Start empty, discard on capture failure. Returns private color zero in host format; never publishes.
+ */
+bool rl_orbis_draw_isolated(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
+                            const rl_orbis_pm4_draw *d, rl_ps_inputs *inputs, void *color, size_t bytes);
 
 bool rl_orbis_draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                           const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes);

@@ -86,6 +86,20 @@ TEST(pm4_gfx10_discard_snapshot_compare)
                 bool covered = x >= 8 && x < 24 && y >= 8 && y < 24;
                 CHECK_EQ(g_mem[target / 4 + y * 32 + x], covered ? cases[i].expected : 0xffff0000u);
             }
+        if (!i) {
+            rl_ps_inputs *inputs = rl_ps_inputs_new();
+            uint32_t first[1024], again[1024];
+            CHECK(inputs != NULL);
+            CHECK(rl_orbis_draw_isolated(&catalog, p, &packet, &draw, inputs, first, sizeof first));
+            CHECK(!memcmp(first, g_mem + target / 4, sizeof first));
+            g_mem[source / 4 + 64] = cases[2].texel;
+            g_mem[descriptor / 4 + 16] = (1u << 27) | (cases[1].op << 12) | 18;
+            g_mem[target / 4] = 0;
+            CHECK(rl_orbis_draw_isolated(&catalog, p, &packet, &draw, inputs, again, sizeof again));
+            CHECK(!memcmp(first, again, sizeof first));
+            CHECK_EQ(g_mem[target / 4], 0);
+            rl_ps_inputs_free(inputs);
+        }
     }
     rl_orbis_sample color = indirect.samples[0];
     const uint32_t split[8] = { 33, 34, 35, 36, 45, 46, 47, 48 };

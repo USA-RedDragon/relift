@@ -4,7 +4,7 @@
  * Program addresses identify the bytes to compare, not variant identity.
  */
 #include "graphics.h"
-#include "pm4_shadow.h"
+#include "draw_input.h"
 #include "orbis_int.h"
 #include "ps_refill.h"
 #include <relift/mutex.h>
@@ -102,7 +102,7 @@ static bool matches(const rl_orbis_pm4 *p, uint64_t pc, const rl_orbis_graphics 
             return false;
         if (i < v->code_bytes && i < CODE_CHUNK) {
             size_t n = v->code_bytes < CODE_CHUNK ? v->code_bytes : CODE_CHUNK;
-            if (!rl_shadow_read(p, SH_SHADER, pc, bytes, n) || memcmp(prefix->bytes, bytes, i))
+            if (!rl_draw_read(p, SH_SHADER, pc, bytes, n) || memcmp(prefix->bytes, bytes, i))
                 return false;
             memcpy(prefix->bytes, bytes, n);
             prefix->size = n;
@@ -115,7 +115,7 @@ static bool matches(const rl_orbis_pm4 *p, uint64_t pc, const rl_orbis_graphics 
         size_t n = v->code_bytes - i;
         if (n > sizeof bytes)
             n = sizeof bytes;
-        if (!rl_shadow_read(p, SH_SHADER, pc + i, bytes, n) || memcmp(bytes, (const uint8_t *)v->code + i, n))
+        if (!rl_draw_read(p, SH_SHADER, pc + i, bytes, n) || memcmp(bytes, (const uint8_t *)v->code + i, n))
             return false;
         i += n;
     }
@@ -561,7 +561,7 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
             first = index->first[stage];
             const rl_orbis_graphics *v = &program->graphics[first];
             size_t n = v->code_bytes < CODE_CHUNK ? v->code_bytes : CODE_CHUNK;
-            if (valid_code(v, pc) && rl_shadow_read(p, SH_SHADER, pc, prefix.bytes, n)) {
+            if (valid_code(v, pc) && rl_draw_read(p, SH_SHADER, pc, prefix.bytes, n)) {
                 prefix.size = n;
                 first = index->links[bucket(index, stage, prefix.bytes)].head - 1;
             } else {
