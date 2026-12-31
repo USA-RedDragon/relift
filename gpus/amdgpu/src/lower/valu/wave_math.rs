@@ -1,4 +1,4 @@
-use super::{EXEC_LO, Inst, Res, Tx, unsupported};
+use super::{EXEC_LO, Inst, Res, Tx, op, sampled_sdwa, unsupported};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Unary {
@@ -21,17 +21,82 @@ pub(in crate::lower) fn table_requirement(i: &Inst) -> Option<bool> {
         .then_some(*kind != Unary::Sqrt)
 }
 
+pub(in crate::lower) fn modified_mul(i: &Inst) -> bool {
+    i.name() == "V_MUL_F32" && i.encoding().name == "VOP2_VOP_SDWA" && i.raw[1] & 0xe000 != 0
+}
+
 impl Tx {
+    /// gfx1036, Wave64 c0, IEEE off, DX10 on. Normalize the exact 48-bit
+    /// product to bit 47, then round its high 24 bits to nearest even before
+    /// testing the exponent. A carry can save a tiny normal: for exponent
+    /// sum 127, 2^47 - 2^22 rounds up but 2^47 - 2^23 flushes. See the
+    /// authored decision vectors in tests/fast_aot_alu/mulmod.tsv.
+    pub(super) fn wave_product(&mut self, a: u32, b: u32) -> u32 {
+        let [a, b] = [a, b].map(|v| self.flush_bits(v));
+        let [x, y] = [a, b].map(|v| self.opk(op::BITWISE_AND, v, 0x7fff_ffff));
+        let [e, f] = [x, y].map(|v| self.opk(op::SHIFT_RIGHT_LOGICAL, v, 23));
+        let [u, v] = [x, y].map(|bits| {
+            let frac = self.opk(op::BITWISE_AND, bits, 0x007f_ffff);
+            let normal = self.opk(op::BITWISE_OR, frac, 0x0080_0000);
+            self.zext(normal)
+        });
+        let product = self.op64(op::I_MUL, u, v);
+        let high = self.testk64(op::U_GREATER_THAN_EQUAL, product, 1 << 47);
+        let shifted = self.opk64(op::SHIFT_LEFT_LOGICAL, product, 1);
+        let normalized = self.sel64(high, product, shifted);
+        let top = self.opk64(op::SHIFT_RIGHT_LOGICAL, normalized, 24);
+        let odd = self.opk64(op::BITWISE_AND, top, 1);
+        let bias = self.opk64(op::I_ADD, odd, 0x007f_ffff);
+        let biased = self.op64(op::I_ADD, normalized, bias);
+        let rounded = self.opk64(op::SHIFT_RIGHT_LOGICAL, biased, 24);
+        let mantissa = self.lo(rounded);
+        let carry = self.opk(op::SHIFT_RIGHT_LOGICAL, mantissa, 24);
+        let fraction = self.opk(op::BITWISE_AND, mantissa, 0x007f_ffff);
+        let sum = self.op(op::I_ADD, e, f);
+        let adjust = self.bit(high);
+        let biased = self.op(op::I_ADD, sum, adjust);
+        let biased = self.op(op::I_ADD, biased, carry);
+        let tiny = self.testk(op::U_LESS_THAN, biased, 128);
+        let huge = self.testk(op::U_GREATER_THAN_EQUAL, biased, 382);
+        let exp = self.opk(op::I_SUB, biased, 127);
+        let exp = self.opk(op::SHIFT_LEFT_LOGICAL, exp, 23);
+        let packed = self.op(op::BITWISE_OR, exp, fraction);
+        let packed = self.selk_keep(huge, 0x7f80_0000, packed);
+        let [az, bz] = [x, y].map(|v| self.testk(op::I_EQUAL, v, 0));
+        let zero = self.or_b(az, bz);
+        let flush = self.or_b(zero, tiny);
+        let magnitude = self.selk_keep(flush, 0, packed);
+        let sign = self.op(op::BITWISE_XOR, a, b);
+        let sign = self.opk(op::BITWISE_AND, sign, 0x8000_0000);
+        let finite = self.op(op::BITWISE_OR, sign, magnitude);
+        let zero = self.cu(0);
+        self.mix_special(a, b, zero, finite)
+    }
+
+    pub(in crate::lower) fn measured_mul(&mut self, i: &Inst) -> Res<()> {
+        if !modified_mul(i) || !sampled_sdwa::modified(i) {
+            return unsupported(i, "MUL DWORD selectors, padding or source controls");
+        }
+        let bits = i.raw[1];
+        if bits & 0x8080_0000 == 0x8080_0000 {
+            return unsupported(i, "MUL two scalar sources");
+        }
+        for (bit, field) in [(23, "VSRC0"), (31, "VSRC1")] {
+            if bits & (1 << bit) != 0
+                && !matches!(i.field(field), Some(0..=105 | 128..=208 | 240..=248))
+            {
+                return unsupported(i, "MUL scalar source");
+            }
+        }
+        self.valu_inner(i, true)
+    }
+
     pub(in crate::lower) fn wave_float(&mut self, i: &Inst, bank: bool) -> Option<Res<()>> {
-        if i.name() == "V_MUL_F32" && i.encoding().name == "VOP2_VOP_SDWA" {
-            let reason = match (i.field("CLAMP")?, i.field("OMOD")?) {
-                (0, 0) => return None,
-                (0, 3) => "MUL half needs pre-round underflow proof",
-                (0, 1) => "MUL double needs pre-round underflow proof",
-                (1, 0) => "MUL clamp needs pre-round underflow proof",
-                _ => "MUL modifier combination unproved",
-            };
-            return Some(unsupported(i, reason));
+        if modified_mul(i) {
+            if self.compute_sdwa_dx10_clamp != Some(true) || self.dx10_clamp == Some(false) {
+                return Some(unsupported(i, "MUL requires DX10_CLAMP on"));
+            }
+            return Some(self.measured_mul(i));
         }
         let (_, kind) = UNARY.iter().copied().find(|(name, _)| *name == i.name())?;
         let src = i.field("SRC0").unwrap_or(0);

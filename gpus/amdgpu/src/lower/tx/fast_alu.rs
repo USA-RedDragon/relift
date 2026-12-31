@@ -2,6 +2,7 @@
 
 use super::fast_entry::{Hooks, Wave, lower};
 use super::{EXEC_LO, Inst, LowerError, Options, Res, Stage, Tx, VCC_LO, op, unsupported};
+use crate::lower::valu::wave_math::modified_mul;
 use crate::table::flag;
 use crate::{Decode, Isa};
 
@@ -119,7 +120,11 @@ pub(super) fn emit(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
                 select,
             });
         }
-        t.inst(i)?;
+        if modified_mul(i) {
+            t.measured_mul(i)?;
+        } else {
+            t.inst(i)?;
+        }
         if t.mix_stop.is_some() {
             return unsupported(i, "FAST half guard not consumed");
         }

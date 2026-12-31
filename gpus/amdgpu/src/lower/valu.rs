@@ -1742,6 +1742,10 @@ impl Tx {
     }
 
     pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        self.valu_inner(i, false)
+    }
+
+    fn valu_inner(&mut self, i: &Inst, measured_mul: bool) -> Res<()> {
         if self.combined_sampler
             && self.stage == super::Stage::Pixel
             && self.projected_masks
@@ -1950,6 +1954,7 @@ impl Tx {
             && !pixel_sdwa
             && (get("CLAMP") == 0 || pixel_clamp)
             && sampled_sdwa::modified(i);
+        let modified_sdwa = modified_sdwa || measured_mul;
         let sdwa_double = !modified_sdwa
             && i.isa == crate::Isa::Ps5
             && (self.stage == super::Stage::Compute || self.wide_snapshot.is_some())
@@ -2304,7 +2309,9 @@ impl Tx {
                     } else {
                         zero
                     };
-                    let mut r = if sdwa_clamp
+                    let mut r = if measured_mul {
+                        t.wave_product(x[0], x[1])
+                    } else if sdwa_clamp
                         || sdwa_double
                         || pixel_sdwa && name != "V_MAX_F32"
                         || modified_sdwa && matches!(i.op().opcode, 3..=5 | 8)
@@ -2344,7 +2351,9 @@ impl Tx {
                     }
                     if unit_clamp || sdwa_clamp || pixel_sdwa || modified_sdwa && get("CLAMP") != 0
                     {
-                        let dx10 = if sdwa_clamp || wave_clamp {
+                        let dx10 = if measured_mul {
+                            Some(true)
+                        } else if sdwa_clamp {
                             t.compute_sdwa_dx10_clamp
                         } else {
                             t.dx10_clamp

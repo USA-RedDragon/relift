@@ -1459,6 +1459,12 @@ impl Tx {
 
     /// One instruction that does not end its block.
     fn inst(&mut self, i: &Inst) -> Res<()> {
+        if self.access.is_some()
+            && self.wave_math.is_some()
+            && super::valu::wave_math::modified_mul(i)
+        {
+            return self.measured_mul(i);
+        }
         if let Some(bank) = self
             .wave_math
             .or(self.fast_slots.is_some().then_some(false))

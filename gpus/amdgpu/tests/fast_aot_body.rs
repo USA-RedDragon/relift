@@ -119,8 +119,12 @@ fn measured_unary_keeps_the_bank_obligation() {
         0x03020100,
         END,
     ];
-    let error = Contract::check(graph(&modified), controls()).unwrap_err();
-    assert!(error.contains("MUL half"), "{error}");
+    let measured = contract(&modified);
+    assert!(!measured.open().math_table_required);
+    assert!(measured.access()[6].read.contains(&Vector(2)));
+    assert!(measured.access()[6].write.contains(&Vector(3)));
+    prove(measured.graph()).unwrap();
+    analyze(measured.graph(), 9).unwrap();
     for op in [46, 51, 53, 54] {
         let words = [
             ONE,
@@ -271,6 +275,7 @@ struct Case {
     denied: bool,
     clobber: bool,
     bad_index: bool,
+    mul_nan: bool,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -520,6 +525,10 @@ impl Case {
                         1 => 8 * lane as u32,
                         5 if worker == 0 && lane == 0 => payload,
                         7 if lane < 2 => packed[lane],
+                        8 if self.mul_nan && worker == 1 && lane == 2 => 0x7f800001,
+                        8 if worker == 1 && lane == 2 => 0x80800000,
+                        8 => 0x80800001,
+                        9 => 0x3f7fffff,
                         10 if self.skip && lane < 4 => X[lane].to_bits(),
                         11 if self.skip && lane < 4 => Y[lane].to_bits(),
                         12 if self.skip => 1_f32.to_bits(),
@@ -588,8 +597,8 @@ impl Case {
         if waves == 2 {
             want[3] = 1;
         }
-        if self.late {
-            want[1] = 1 << 12;
+        if self.late || self.mul_nan {
+            want[1] = if self.mul_nan { 1 << 11 } else { 1 << 12 };
             want[3] = 0;
             reason = 2 | 4;
         }
@@ -654,6 +663,21 @@ impl Case {
             fixture(name, ext, words);
         }
     }
+}
+
+#[test]
+fn mulmod_publication() {
+    let mut words = program(false);
+    assert_eq!(words[9], LG0);
+    words.splice(10..10, [(8 << 25) | (8 << 17) | (9 << 9) | 249, 0x0606c608]);
+    let c = contract(&words);
+    let module = emit(&c, 2, &USERS, false).unwrap();
+    Case::default().check("mulmod-commit", &module);
+    Case {
+        mul_nan: true,
+        ..Case::default()
+    }
+    .check("mulmod-abort", &module);
 }
 
 #[test]

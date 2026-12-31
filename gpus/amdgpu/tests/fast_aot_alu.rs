@@ -282,3 +282,249 @@ fn mix_nan_checks_only_the_active_written_half() {
         }
     }
 }
+
+const MUL: u32 = (8 << 25) | (4 << 9) | 249;
+const CLAMP: u32 = 0x06062603;
+const DOUBLE: u32 = 0x06064603;
+const HALF: u32 = 0x0606c603;
+
+/// Both multiplicands, half, double, quadruple, clamp. Exponent-one
+/// negatives halve to minus zero, unlike negative flushed products.
+const PRODUCTS: [[u32; 6]; 16] = [
+    [0x00800000, 0x3f7ffffe, 0, 0, 0, 0],
+    [0x80800000, 0x3f7ffffe, 0, 0, 0, 0],
+    [
+        0x00800000, 0x3f800000, 0, 0x01000000, 0x01800000, 0x00800000,
+    ],
+    [
+        0x80800000, 0x3f800000, 0x80000000, 0x81000000, 0x81800000, 0,
+    ],
+    [
+        0x00800000, 0x3f800001, 0, 0x01000001, 0x01800001, 0x00800001,
+    ],
+    [
+        0x80800000, 0x3f800001, 0x80000000, 0x81000001, 0x81800001, 0,
+    ],
+    [
+        0x00ffffff, 0x3f800000, 0, 0x017fffff, 0x01ffffff, 0x00ffffff,
+    ],
+    [
+        0x80ffffff, 0x3f800000, 0x80000000, 0x817fffff, 0x81ffffff, 0,
+    ],
+    [
+        0x01000000, 0x3f800000, 0x00800000, 0x01800000, 0x02000000, 0x01000000,
+    ],
+    [0x80000000, 0x3f800000, 0, 0, 0, 0],
+    [0, 0xbf800000, 0, 0, 0, 0],
+    [0x807fffff, 0x7f7fffff, 0, 0, 0, 0],
+    [
+        0x7f800000, 0x3f800000, 0x7f800000, 0x7f800000, 0x7f800000, 0x3f800000,
+    ],
+    [
+        0xff800000, 0x3f800000, 0xff800000, 0xff800000, 0xff800000, 0,
+    ],
+    [
+        0x7f7fffff, 0x40000000, 0x7f800000, 0x7f800000, 0x7f800000, 0x3f800000,
+    ],
+    [
+        0x3f000000, 0x3f000000, 0x3e000000, 0x3f000000, 0x3f800000, 0x3e800000,
+    ],
+];
+
+fn product_inputs(abi: &mut [u32], want: &mut [u32], lane: usize, a: u32, b: u32) {
+    for (reg, value) in [(3, a), (4, b)] {
+        abi[48 + 32 + reg * 66 + 2 + lane] = value;
+        want[32 + reg * 64 + lane] = value;
+    }
+}
+
+#[test]
+fn mulmod_results() {
+    let mut words = Vec::new();
+    for (dst, controls) in [
+        (0, HALF),
+        (1, DOUBLE),
+        (2, 0x06068603),
+        (5, CLAMP),
+        (6, HALF | 0x2000),
+        (7, DOUBLE | 0x2000),
+        (3, 0x0606a603),
+    ] {
+        words.extend([MUL | dst << 17, controls]);
+    }
+    let code = options().fast_alu_audit(&words, 1).unwrap();
+    let (mut abi, mut want) = fixture(1, 29);
+    abi[51..53].fill(0xaaaaaaaa);
+    want[27..29].fill(0xaaaaaaaa);
+    for lane in 0..64 {
+        if lane & 1 == 0 {
+            product_inputs(&mut abi, &mut want, lane, 0x80800000, 0x3f7fffff);
+            continue;
+        }
+        let [a, b, half, double, quad, clamp] = PRODUCTS[lane / 2 % PRODUCTS.len()];
+        product_inputs(&mut abi, &mut want, lane, a, b);
+        let unit = |v: u32| if v >> 31 == 1 { 0 } else { v.min(0x3f800000) };
+        for (reg, value) in [
+            (0, half),
+            (1, double),
+            (2, quad),
+            (5, clamp),
+            (6, unit(half)),
+            (7, unit(double)),
+            (3, unit(quad)),
+        ] {
+            want[32 + reg * 64 + lane] = value;
+        }
+    }
+    check("mulmod-results", &code, &abi, &want);
+}
+
+fn product_case(name: &str, controls: u32, lane: usize, a: u32, b: u32, result: Option<u32>) {
+    let code = options().fast_alu_audit(&[MUL, controls], 1).unwrap();
+    let (mut abi, mut want) = fixture(1, 29);
+    for active in ACTIVE {
+        product_inputs(&mut abi, &mut want, active, 0, 0);
+        want[32 + active] = 0;
+    }
+    product_inputs(&mut abi, &mut want, lane, a, b);
+    if let Some(value) = result {
+        want[32 + lane] = value;
+    } else {
+        want[0] = 1 << 11;
+        want[2] = 0;
+        want[16..].fill(0);
+    }
+    check(&format!("mulmod-{name}"), &code, &abi, &want);
+}
+
+#[test]
+fn mulmod_boundary() {
+    let p = 0x00800000;
+    let n = 0x80800000;
+    let tie = 0x3f7fffff;
+    product_case("half", HALF, 63, n, tie, Some(0));
+    product_case("halfpos", HALF, 2, p, tie, Some(0));
+    product_case("negative", DOUBLE, 31, n, tie, Some(0));
+    product_case("positive", DOUBLE, 35, p, tie, Some(0));
+    product_case("clamp", CLAMP, 2, p, tie, Some(0));
+    product_case("clampneg", CLAMP, 63, n, tie, Some(0));
+    product_case("both", HALF | 0x2000, 63, n, tie, Some(0));
+    product_case("scaled", DOUBLE | 0x2000, 31, p, tie, Some(0));
+    product_case("scaledneg", DOUBLE | 0x2000, 35, n, tie, Some(0));
+    product_case(
+        "nearest",
+        DOUBLE,
+        2,
+        0x00a1e58f,
+        0x3f4a6691,
+        Some(0x01000000),
+    );
+    product_case("mid", HALF, 63, 0x80842108, 0x3f780000, Some(0x80000000));
+    product_case("inner", HALF, 35, 0x8098573f, 0x3f5718bf, Some(0x80000000));
+    product_case("near", DOUBLE, 2, 0x008005a9, 0x3f7ff4ae, Some(0));
+    product_case("quad", 0x06068603, 63, n, tie, Some(0));
+    product_case("quadclamp", 0x0606a603, 35, p, tie, Some(0));
+    product_case("outer", CLAMP, 2, 0x00800801, 0x3f7feffe, Some(0));
+    product_case("roundup", HALF, 2, 0x3f800001, 0x3fc00000, Some(0x3f400002));
+    product_case(
+        "rounddown",
+        HALF,
+        63,
+        0x3f800003,
+        0x3fc00000,
+        Some(0x3f400004),
+    );
+    product_case("nan", HALF, 31, 0x7f800001, p, None);
+    product_case("invalid", DOUBLE, 35, 0, 0xff800000, None);
+    product_case("dx10", CLAMP, 63, 0xffc01234, p, Some(0));
+    product_case("neg", HALF | 0x00100000, 63, p, tie, Some(0));
+    product_case("abs", HALF | 0x00200000, 31, n, tie, Some(0));
+    product_case("neg1", HALF | 0x10000000, 2, p, tie, Some(0));
+}
+
+#[test]
+fn mulmod_refusals() {
+    for (bits, why) in [
+        (HALF ^ 0x100, "MUL DWORD"),
+        (DOUBLE ^ 0x10000, "MUL DWORD"),
+        (CLAMP | 0x08000000, "MUL DWORD"),
+        (HALF | 0x40000000, "MUL DWORD"),
+        (HALF | 0x80800000, "MUL two scalar"),
+        (0x0686c66a, "MUL scalar source"),
+    ] {
+        let error = options().fast_alu_audit(&[MUL, bits], 1).unwrap_err();
+        assert!(error.to_string().contains(why), "{error}");
+    }
+}
+
+#[test]
+fn mulmod_scalar_boundary() {
+    let words = [MUL, 0x06864600, (MUL & !(255 << 9)) | 1 << 17, 0x8606c603];
+    let code = options().fast_alu_audit(&words, 1).unwrap();
+    let (mut abi, mut want) = fixture(1, 0x3f780000);
+    for (lane, a, twice, half) in [
+        (2, 0x80842107, 0, 0),
+        (31, 0x80842108, 0x81000000, 0x80000000),
+        (35, 0x00842108, 0x01000000, 0),
+        (63, 0x00842107, 0, 0),
+    ] {
+        product_inputs(&mut abi, &mut want, lane, a, a);
+        want[32 + lane] = twice;
+        want[96 + lane] = half;
+    }
+    check("mulmod-scalar", &code, &abi, &want);
+}
+
+/// gfx1036 Wave64 c0 IEEE off DX10 on, raw authored decision wave.
+/// Columns: a, b, twice, quad, half, clamp, clamped twice/quad/half,
+/// half of NEG0 product, clamp of ABS0 product, twice (s0*b), half (a*s0).
+/// s0 = 1.0. This is an RDNA 2 reference, not a console capture.
+#[test]
+fn mulmod_native() {
+    let rows: Vec<[u32; 13]> = include_str!("fast_aot_alu/mulmod.tsv")
+        .lines()
+        .map(|line| {
+            let mut fields = line.split_whitespace();
+            let row =
+                std::array::from_fn(|_| u32::from_str_radix(fields.next().unwrap(), 16).unwrap());
+            assert!(fields.next().is_none());
+            row
+        })
+        .collect();
+    assert_eq!(rows.len(), 64);
+    let primary = [
+        (0, MUL, DOUBLE, 2),
+        (1, MUL, 0x06068603, 3),
+        (2, MUL, HALF, 4),
+        (5, MUL, CLAMP, 5),
+        (6, MUL, 0x06066603, 6),
+        (7, MUL, 0x0606a603, 7),
+        (3, MUL, 0x0606e603, 8),
+    ];
+    let extra = [
+        (0, MUL, 0x0616c603, 9),
+        (1, MUL, 0x06262603, 10),
+        (2, MUL, 0x06864600, 11),
+        (5, MUL & !(255 << 9), 0x8606c603, 12),
+    ];
+    for (name, ops) in [
+        ("mulmod-primary", &primary[..]),
+        ("mulmod-extra", &extra[..]),
+    ] {
+        let mut words = Vec::new();
+        for &(dst, opcode, controls, _) in ops {
+            words.extend([opcode | (dst as u32) << 17, controls]);
+        }
+        let code = options().fast_alu_audit(&words, 1).unwrap();
+        let (mut abi, mut want) = fixture(1, 0x3f800000);
+        abi[51..53].fill(u32::MAX);
+        want[27..29].fill(u32::MAX);
+        for (lane, row) in rows.iter().enumerate() {
+            product_inputs(&mut abi, &mut want, lane, row[0], row[1]);
+            for &(reg, _, _, col) in ops {
+                want[32 + reg * 64 + lane] = row[col];
+            }
+        }
+        check(name, &code, &abi, &want);
+    }
+}

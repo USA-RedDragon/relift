@@ -178,13 +178,21 @@ fn wave_math_guards() {
             refuse(valid.clone(), &bad, true, "Wave64 c0");
         }
     }
-    for (bits, why) in [
-        (0x0606_c602, "MUL half"),
-        (0x0606_4602, "MUL double"),
-        (0x0606_2602, "MUL clamp"),
-        (0x0606_8602, "MUL modifier"),
-    ] {
-        refuse(vec![vop2(8, 3, 249, 2)[0], bits], &o, true, why);
+    for bits in [0x0606_c602, 0x0606_4602, 0x0606_2602, 0x0606_8602] {
+        let valid = vec![vop2(8, 3, 249, 2)[0], bits];
+        let p = Isa::Ps5
+            .decode_all(&prog(std::slice::from_ref(&valid)))
+            .unwrap();
+        let (spv, abi) = lower_ps5_wave_math(&p, &o, false).unwrap();
+        assert_eq!(abi, 0);
+        spirv_val(&spv);
+        for key in [None, Some(false)] {
+            let bad = Options {
+                compute_sdwa_dx10_clamp: key,
+                ..o
+            };
+            refuse(valid.clone(), &bad, true, "MUL requires DX10");
+        }
     }
     let p = Isa::Ps5.decode_all(&prog(&[vop2(8, 3, v(0), 0)])).unwrap();
     let (words, abi) = lower_ps5_wave_math(&p, &o, true).unwrap();
