@@ -1,5 +1,7 @@
 """Check the actual integer overlay shader's pixel mapping without a GPU.
 
+HDR and screen effects stay off here; their helpers abort when reached.
+
 The landscape copy is the screenshot source. A portrait target occupies the
 second half of the same storage buffer; writing it must not race an input read.
 """
@@ -13,9 +15,24 @@ shader = (core / 'shaders/overlay.comp').read_text().split('void main()')[1]
 source = '''
 #include <algorithm>
 #include <cassert>
+#include <cstdlib>
 using uint = unsigned int;
 using std::min;
-struct { uint width,height,view_w,view_h,over_w,over_h,turn,swap_rb; } pc;
+struct { uint width,height,view_w,view_h,over_w,over_h,turn,swap_rb; float peak,paper;
+         uint fx_x,fx_y,fx_w,fx_h; float fx_strength; } pc;
+struct vec3 { float r,g,b; explicit vec3(float v) : r(v), g(v), b(v) {} };
+struct vec4 { vec3 rgb; float a; };
+[[noreturn]] void outside() { std::abort(); }
+vec3 operator/(vec3, float) { outside(); }
+vec3 operator*(float, vec3) { outside(); }
+vec3 min(vec3, vec3) { outside(); }
+vec3 mix(vec3, vec3, float) { outside(); }
+vec4 mix(vec4, vec4, float) { outside(); }
+vec4 unpackUnorm4x8(uint) { outside(); }
+uint packUnorm4x8(vec4) { outside(); }
+vec3 linear709(vec3) { outside(); }
+vec3 expand(vec3) { outside(); }
+uint hdr10(vec3) { outside(); }
 struct { uint x,y; } gl_GlobalInvocationID;
 uint frame[12], overlay[6];
 void invocation()''' + shader + '''
