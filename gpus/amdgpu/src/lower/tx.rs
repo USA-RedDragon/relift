@@ -81,6 +81,7 @@ pub(super) fn unsupported<T>(i: &Inst, why: &str) -> Res<T> {
 }
 
 pub(super) struct Tx {
+    access: Option<RegisterAccess>,
     pub m: Module,
     pub glsl: u32,
     pub u32t: u32,
@@ -234,6 +235,7 @@ impl Tx {
             v
         };
         Tx {
+            access: None,
             m,
             glsl,
             u32t,
@@ -600,6 +602,7 @@ impl Tx {
         if c == NULL {
             return self.cu(0);
         }
+        self.observe(Register::Scalar(c), false);
         if self.kat {
             self.load_word(KAT_SGPR + c)
         } else {
@@ -612,6 +615,7 @@ impl Tx {
         if c == NULL {
             return;
         }
+        self.observe(Register::Scalar(c), true);
         if self.kat {
             self.store_word(KAT_SGPR + c, v);
         } else {
@@ -621,6 +625,7 @@ impl Tx {
     }
 
     pub fn scc(&mut self) -> u32 {
+        self.observe(Register::Scc, false);
         if self.kat {
             self.load_word(KAT_SCC)
         } else {
@@ -630,6 +635,7 @@ impl Tx {
     }
 
     pub fn set_scc(&mut self, c: u32) {
+        self.observe(Register::Scc, true);
         let v = self.bit(c);
         if self.kat {
             self.store_word(KAT_SCC, v);
@@ -703,6 +709,7 @@ impl Tx {
     }
 
     pub(super) fn indexed_ptr(&mut self, reg: u32, lane: u32) -> u32 {
+        self.access = None;
         let base = self.opk(op::SHIFT_LEFT_LOGICAL, reg, if self.wave64 { 6 } else { 5 });
         let index = self.op(op::I_ADD, base, lane);
         if self.kat {
@@ -876,6 +883,7 @@ impl Tx {
 
     /// `v[n]` of `lane`; in the graphics form `lane` is the invocation's.
     pub fn vreg(&mut self, n: u32, lane: u32) -> u32 {
+        self.observe(Register::Vector(n), false);
         if self.kat {
             let i = self.vindex(n, lane);
             self.load_at(i)
@@ -889,6 +897,7 @@ impl Tx {
     }
 
     pub fn set_vreg(&mut self, n: u32, lane: u32, v: u32) {
+        self.observe(Register::Vector(n), true);
         if self.kat {
             let i = self.vindex(n, lane);
             self.store_at(i, v);
@@ -2767,6 +2776,16 @@ fn translate_with_distance(
     variant: Variant,
     distance: Option<Distance>,
 ) -> Res<(Vec<u32>, u32)> {
+    translate_observed(p, o, variant, distance, None)
+}
+
+fn translate_observed(
+    p: &[Inst],
+    o: &Options,
+    variant: Variant,
+    distance: Option<Distance>,
+    mut rows: Option<&mut [Option<RegisterAccess>]>,
+) -> Res<(Vec<u32>, u32)> {
     let ngg = if let Variant::NggCompute(n) = variant {
         Some(n)
     } else {
@@ -3283,6 +3302,9 @@ fn translate_with_distance(
             if let Some(projection) = &mut t.projection {
                 projection.ordinal = k as u32;
             }
+            if rows.is_some() {
+                t.access = Some(RegisterAccess::default());
+            }
             end = match name {
                 "S_ENDPGM" => End::Stop,
                 "S_ANDN2_B64" if t.depth_center && k + 3 == p.len() => {
@@ -3404,6 +3426,9 @@ fn translate_with_distance(
                     End::Next
                 }
             };
+            if let Some(rows) = &mut rows {
+                rows[k] = t.access.take();
+            }
         }
         match end {
             End::Next => {
