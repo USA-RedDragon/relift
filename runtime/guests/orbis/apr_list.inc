@@ -98,9 +98,11 @@ static uint64_t apr_pack(const char *api, uint64_t obj, ampr_object s, uint32_t 
     } else if (step.kind == APR_READ && (!rl_orbis_apr_file_known(step.index) ||
                (count && o->list->steps[count - 1].kind != APR_READ))) {
         error = "packed builder: invalid read sequence";
-    } else if (count == APR_LOCAL_STEPS || bytes > cap - used || bytes > APR_LOCAL_CAP - used) {
+    } else if (bytes > cap - used) {
         full = true;
     } else if (!o->list && !(o->list = calloc(1, sizeof *o->list))) {
+        error = "packed builder: list allocation failed";
+    } else if (!apr_list_reserve(o->list, bytes)) {
         error = "packed builder: list allocation failed";
     } else {
         apr_local_list *p = o->list;

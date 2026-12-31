@@ -16,10 +16,56 @@ static apr_packed_owner *apr_owner(uint64_t obj)
     return NULL;
 }
 
+static void apr_list_release(apr_local_list *p)
+{
+    free(p->steps);
+    free(p->saved);
+    *p = (apr_local_list){0};
+}
+
+static void apr_list_free(apr_local_list *p)
+{
+    if (p)
+        apr_list_release(p);
+    free(p);
+}
+
+static void apr_list_move(apr_local_list *to, apr_local_list *from)
+{
+    apr_list_release(to);
+    *to = *from;
+    from->steps = NULL;
+    from->saved = NULL;
+}
+
+/** @brief Room for one more command of the given size, which fits the guest capacity. */
+static bool apr_list_reserve(apr_local_list *p, uint32_t bytes)
+{
+    if (p->count == p->step_room) {
+        const uint32_t room = p->step_room ? 2 * p->step_room : 16;
+        apr_local_step *steps = realloc(p->steps, room * sizeof *steps);
+        if (!steps)
+            return false;
+        p->steps = steps;
+        p->step_room = room;
+    }
+    if (bytes > p->saved_room - p->used) {
+        uint32_t room = p->saved_room ? p->saved_room : 256;
+        while (bytes > room - p->used)
+            room *= 2;
+        uint8_t *saved = realloc(p->saved, room);
+        if (!saved)
+            return false;
+        p->saved = saved;
+        p->saved_room = room;
+    }
+    return true;
+}
+
 static void apr_drop(apr_packed_owner *owner)
 {
     if (owner) {
-        free(owner->list);
+        apr_list_free(owner->list);
         *owner = (apr_packed_owner){0};
     }
 }

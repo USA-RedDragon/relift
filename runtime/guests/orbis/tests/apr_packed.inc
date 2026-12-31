@@ -476,3 +476,108 @@ TEST(orbis_apr_packed_owner_pressure)
     }
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
+
+enum { LARGE_OBJ = 0x10000000, LARGE_BUF = LARGE_OBJ + 0x10000, LARGE_DST = LARGE_OBJ + 0x100000 };
+
+static bool packed_large_fill(uint64_t obj, uint64_t buf, uint64_t dst, uint32_t n, uint32_t cap)
+{
+    H1("sceAmprCommandBufferConstructor", obj);
+    if (H3("sceAmprCommandBufferSetBuffer", obj, buf, cap) || H1("sceAmprCommandBufferReset", obj))
+        return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint64_t rc = packed_read_at(obj, dst + 8 * i);
+        if (rc) {
+            fprintf(stderr, "red: read %u of %u refused with %#llx\n", i + 1, n, (unsigned long long)rc);
+            return false;
+        }
+    }
+    return rl_ld32(rl_orbis_mem(), obj + 4) == 20 * n && rl_ld32(rl_orbis_mem(), obj + 8) == n;
+}
+
+static bool packed_large_done(uint64_t dst, uint32_t n)
+{
+    uint8_t *mem = rl_orbis_mem();
+    for (uint32_t i = 0; i < n; ++i) {
+        if (memcmp(mem + dst + 8 * i, "def", 3) || rl_ld8(mem, dst + 8 * i + 3))
+            return false;
+        memset(mem + dst + 8 * i, 0, 3);
+    }
+    return true;
+}
+
+static bool packed_large_boot(const char *root, const char *controls)
+{
+    return packed_boot(root, controls) &&
+           !rl_orbis_map_fixed(LARGE_OBJ, 0x200000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE);
+}
+
+TEST(orbis_apr_packed_large_lists)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-packlargeXXXXXX"));
+    CHECK(packed_large_boot(dir.path, packed_controls));
+    const uint32_t sizes[] = { 1024, 1025, 4000 };
+    for (unsigned i = 0; i < 3; ++i) {
+        const uint32_t n = sizes[i];
+        CHECK(packed_large_fill(LARGE_OBJ, LARGE_BUF, LARGE_DST, n, 20 * n));
+        CHECK_EQ(packed_read_at(LARGE_OBJ, LARGE_DST + 8 * n), 0x80020010u);
+        CHECK_EQ(rl_ld32(rl_orbis_mem(), LARGE_OBJ + 8), n);
+        CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", LARGE_OBJ, 1), 0);
+        CHECK(packed_large_done(LARGE_DST, n));
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+TEST(orbis_apr_packed_large_wait)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-packlwaitXXXXXX"));
+    CHECK(packed_large_boot(dir.path, packed_controls));
+    const uint64_t second = LARGE_OBJ + 64, second_buf = LARGE_BUF + 0x40000, second_dst = LARGE_DST + 0x80000;
+    const uint64_t writer = LARGE_OBJ + 128, ticket = APR_ID + 8;
+    const uint32_t n = 4000;
+    for (uint32_t round = 1; round <= 2; ++round) {
+        CHECK(packed_large_fill(LARGE_OBJ, LARGE_BUF, LARGE_DST, n, 20 * n + 60));
+        CHECK(packed_large_fill(second, second_buf, second_dst, 1025, 20 * 1025));
+        CHECK_EQ(packed_wait(LARGE_OBJ, round), 0);
+        CHECK_EQ(packed_read_at(LARGE_OBJ, LARGE_DST + 8 * n), 0);
+        CHECK_EQ(packed_read_at(LARGE_OBJ, LARGE_DST + 8 * n + 8), 0x80020010u);
+        CHECK_EQ(H3("sceKernelAprSubmitCommandBufferAndGetId", LARGE_OBJ, 1, ticket), 0);
+        CHECK(packed_large_done(LARGE_DST, n));
+        CHECK_EQ(rl_ld8(rl_orbis_mem(), LARGE_DST + 8 * n), 0);
+        CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", second, 1), 0);
+        CHECK(packed_large_done(second_dst, 1025));
+        H1("sceAmprCommandBufferConstructor", writer);
+        CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", writer, LARGE_OBJ + 0x1000, 128), 0);
+        CHECK_EQ(H6("sceAmprCommandBufferWriteCounter_04_00", writer, 1, 1, round, 0, 0), 0);
+        CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", writer, 1), 0);
+        CHECK(packed_large_done(LARGE_DST + 8 * n, 1));
+        CHECK_EQ(H1("sceKernelAprWaitCommandBuffer", rl_ld32(rl_orbis_mem(), ticket)), 0);
+        CHECK_EQ(H1("sceAmprCommandBufferReset", LARGE_OBJ), 0);
+        CHECK_EQ(H1("sceAmprCommandBufferReset", second), 0);
+        CHECK_EQ(H1("sceAmprCommandBufferReset", writer), 0);
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+static int packed_large_overlap(void *arg)
+{
+    (void)arg;
+    if (!packed_large_fill(LARGE_OBJ, LARGE_BUF, LARGE_DST, 1500, 20 * 1500 + 40) ||
+        packed_read_at(LARGE_OBJ, LARGE_DST + 2))
+        return 91;
+    packed_guard();
+    return H2("sceKernelAprSubmitCommandBuffer", LARGE_OBJ, 1) ? 92 : 93;
+}
+
+TEST(orbis_apr_packed_large_overlap)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-packlapXXXXXX"));
+    CHECK(packed_large_boot(dir.path, packed_controls));
+    char out[4096];
+    CHECK_EQ(in_child(packed_large_overlap, NULL, out, sizeof out), 70);
+    CHECK(strstr(out, "packed read destinations overlap"));
+    CHECK(strstr(out, "packed list unchanged"));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}

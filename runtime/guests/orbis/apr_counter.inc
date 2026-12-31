@@ -19,8 +19,9 @@ typedef struct apr_local_list {
     uint32_t capacity, used, count, cursor, ticket;
     bool pending, running, failed, submitted, amm, id_published, stale;
     uint64_t order, result, id;
-    apr_local_step steps[APR_LOCAL_STEPS];
-    uint8_t saved[APR_LOCAL_CAP];
+    uint32_t step_room, saved_room;
+    apr_local_step *steps;
+    uint8_t *saved;
 } apr_local_list;
 
 static const char *const apr_local_commands[] = {
@@ -87,7 +88,8 @@ static void apr_local_reset_locked(void)
     while (apr_local_inflight)
         pthread_cond_wait(&apr_local_changed, &apr_local_lock);
     apr_packed_clear();
-    memset(apr_local_lists, 0, sizeof apr_local_lists);
+    for (unsigned i = 0; i < APR_LOCAL_SLOTS; ++i)
+        apr_list_release(apr_local_lists + i);
     memset(apr_local_values, 0, sizeof apr_local_values);
     apr_local_issued = amm_issued = 0;
     apr_local_order = 0;
@@ -123,11 +125,15 @@ static bool apr_local_state(uint64_t obj, size_t size, ampr_object *s)
 static bool apr_local_matches(apr_local_list *p)
 {
     ampr_object s;
-    uint8_t current[APR_LOCAL_CAP];
     const size_t prefix = rl_orbis_vm()->size == RL_AMM_END && !apr_leading_read(p) ? sizeof s : 40;
-    const bool matches = !p->stale && apr_local_state(p->object, prefix, &s) && ampr_u64(s.buffer) == p->buffer &&
-           ampr_u32(s.capacity) == p->capacity && ampr_u32(s.used) == p->used && ampr_u32(s.count) == p->count &&
-           rl_orbis_read(p->buffer, current, p->used) && !memcmp(p->saved, current, p->used);
+    bool matches = !p->stale && apr_local_state(p->object, prefix, &s) && ampr_u64(s.buffer) == p->buffer &&
+           ampr_u32(s.capacity) == p->capacity && ampr_u32(s.used) == p->used && ampr_u32(s.count) == p->count;
+    for (uint32_t at = 0; matches && at < p->used;) {
+        uint8_t current[4096];
+        const uint32_t n = p->used - at < sizeof current ? p->used - at : (uint32_t)sizeof current;
+        matches = rl_orbis_read(p->buffer + at, current, n) && !memcmp(p->saved + at, current, n);
+        at += n;
+    }
     if (!matches && apr_leading_read(p))
         p->stale = true;
     return matches;
@@ -310,8 +316,11 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
         } else if ((apr_local_read_kind(step.kind) && !apr_local_read_span(p, &step)) ||
                    (apr_local_output_kind(step.kind) && !apr_local_span(p, step.addr, 8, RL_VM_W))) {
             error = "invalid or overlapping command output";
-        } else if (p->count == APR_LOCAL_STEPS || bytes > p->capacity - p->used || bytes > APR_LOCAL_CAP - p->used) {
+        } else if (bytes > p->capacity - p->used || (!(apr_strict && apr_local_read_list(p)) &&
+                   (p->count == APR_LOCAL_STEPS || bytes > APR_LOCAL_CAP - p->used))) {
             full = true;
+        } else if (!apr_list_reserve(p, bytes)) {
+            error = "local command list allocation failed";
         } else {
             const uint32_t cursor[] = { ampr_u32(p->used + bytes), ampr_u32(p->count + 1) };
             if (!rl_orbis_read(p->buffer + p->used, p->saved + p->used, bytes) ||
@@ -324,12 +333,12 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
                 p->steps[p->count++] = step;
                 p->used += bytes;
                 if (slot && slot != p)
-                    *slot = *p;
+                    apr_list_move(slot, p);
                 apr_drop(o);
             }
         }
     }
-    free(fresh);
+    apr_list_free(fresh);
     pthread_mutex_unlock(&apr_local_lock);
     if (error)
         apr_stop(api, error);
@@ -395,6 +404,43 @@ static bool apr_local_ready(const apr_local_step *s, const uint32_t counters[256
     return false;
 }
 
+typedef struct apr_range_end {
+    uint64_t start, end;
+} apr_range_end;
+
+static int apr_range_order(const void *a, const void *b)
+{
+    const apr_range_end *x = a, *y = b;
+    return (x->start > y->start) - (x->start < y->start);
+}
+
+/** @brief False only when every read destination and output is disjoint.
+ * Invalid spans and a failed allocation return true, so the caller compares pairs. */
+static bool apr_outputs_may_touch(const apr_local_list *p)
+{
+    apr_range_end *ranges = malloc(p->count * sizeof *ranges);
+    if (!ranges)
+        return true;
+    size_t n = 0;
+    bool touch = false;
+    for (uint32_t i = 0; i < p->count && !touch; ++i) {
+        const apr_local_step *s = p->steps + i;
+        const bool read = apr_local_read_kind(s->kind);
+        if (!read && !apr_local_output_kind(s->kind))
+            continue;
+        const uint64_t len = read ? s->value : 8;
+        touch = !len || s->addr > UINT64_MAX - len;
+        ranges[n++] = (apr_range_end){ s->addr, s->addr + len };
+    }
+    if (!touch && n > 1) {
+        qsort(ranges, n, sizeof *ranges, apr_range_order);
+        for (size_t i = 1; i < n && !touch; ++i)
+            touch = ranges[i].start < ranges[i - 1].end;
+    }
+    free(ranges);
+    return touch;
+}
+
 static const char *apr_local_preflight(apr_local_list *p, uint64_t result, uint64_t id)
 {
     ampr_object state;
@@ -416,6 +462,7 @@ static const char *apr_local_preflight(apr_local_list *p, uint64_t result, uint6
         (id && ((id & 3) || id >= APR_LOCAL_CPU_END || !apr_local_span(p, id, 4, RL_VM_W))) ||
         (result && id && overlap(result, 4, id, 4)))
         return "invalid or overlapping submit outputs";
+    const bool pairs = !packed || apr_outputs_may_touch(p);
     for (unsigned i = 0; i < p->count; ++i) {
         const apr_local_step *s = p->steps + i;
         if (!apr_local_enabled(apr_local_commands[s->kind]))
@@ -433,7 +480,7 @@ static const char *apr_local_preflight(apr_local_list *p, uint64_t result, uint6
             (read ? !apr_local_read_span(p, s) : !apr_local_span(p, s->addr, len, RL_VM_RW)) ||
             (result && overlap(s->addr, len, result, 4)) || (id && overlap(s->addr, len, id, 4)))
             return "invalid or overlapping command output";
-        for (unsigned j = 0; j < i; ++j) {
+        for (unsigned j = 0; pairs && j < i; ++j) {
             const apr_local_step *other = p->steps + j;
             if (packed && read && apr_local_read_kind(other->kind) && overlap(s->addr, len, other->addr, other->value))
                 return "packed read destinations overlap";
