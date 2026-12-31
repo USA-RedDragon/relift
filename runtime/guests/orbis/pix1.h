@@ -58,6 +58,7 @@ enum {
     RL_PIX1_INT64 = 1, RL_PIX1_FRAGMENT_ATOMICS = 2, RL_PIX1_RTE = 4, RL_PIX1_PRESERVE = 8,
     RL_PIX1_NO_QUERY = 16, RL_PIX1_NO_EFFECTS = 32, RL_PIX1_PRIVATE = 64, RL_PIX1_NO_REUSE = 128,
     RL_PIX1_COMPLETE_SPANS = 256, RL_PIX1_CENTER = 512, RL_PIX1_REQUIRED = 1023,
+    RL_PIX1_NO_DISCARD = 1024,
 };
 
 /** @brief All pointers borrow sealed typed storage with trustworthy physical
@@ -75,6 +76,9 @@ typedef struct {
     size_t input_count;
     rl_pix1_span target;
     uint32_t proof;
+    /** @brief Only for an authored MRTZ export with independent evidence
+     * of no guest discard. Supply the whole padded depth storage. */
+    rl_pix1_span depth;
 } rl_pix1_request;
 
 typedef struct {
@@ -83,6 +87,7 @@ typedef struct {
     uint64_t ticket;
     uint32_t users[32], written;
     uint32_t color_info;
+    uint64_t depth_address, paired_color_address;
 } rl_pix1_link;
 
 /** @brief Only after ordinary miss and exact vertex selection on this packet.

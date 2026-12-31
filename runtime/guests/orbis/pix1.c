@@ -2,7 +2,7 @@
  * @brief Compare immutable PIX1 rows and an already decoded GFX10 draw.
  * Register conventions follow graphics.c and pm4_gfx10.c, not a console proof. */
 #include "pix1.h"
-#include "pix1_color.h"
+#include "pix1_depth.h"
 #include <string.h>
 
 static bool words(rl_pix1_words a, rl_pix1_words b)
@@ -175,9 +175,11 @@ static const char *launch(const rl_orbis_pm4 *p, const rl_pix1_request *q, rl_pi
     if ((c.inputs & ~0xF00u) != 2 || (c.wave != 32 && c.wave != 64) || c.colour != 4 ||
         c.shader_mask != 15 || req->shader_mask != 15)
         return "PIX1 center export";
+    if (q->depth.bytes && (c.inputs != 2 || c.declared || req->site_count))
+        return "PIX1 depth profile";
     const rl_pix1_reg expected[] = {
         { 0x1B3, c.inputs }, { 0x1B4, c.inputs }, { 0x1B6, c.declared | (c.wave == 32 ? 0x8000u : 0) },
-        { 0x1B8, 0 }, { 0x1C4, 0 }, { 0x1C5, c.colour },
+        { 0x1B8, 0 }, { 0x1C4, !!q->depth.bytes }, { 0x1C5, c.colour },
     };
     for (unsigned i = 0; i < 6; i++) {
         rl_pix1_reg ctx = key->context[i];
@@ -212,7 +214,33 @@ static const char *launch(const rl_orbis_pm4 *p, const rl_pix1_request *q, rl_pi
     return NULL;
 }
 
-static const char *direct(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+static const char *depth_state(const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, rl_pix1_span span)
+{
+    const char *why = pix1_depth_shape(&d->depth, &d->color[0].image);
+    if (why)
+        return why;
+    const rl_orbis_attachment *a = &d->depth.image;
+    if (span.address != a->address || span.bytes != (uint64_t)a->pitch * a->height)
+        return "PIX1 depth extent";
+    if (!exact(p, 0xA203, 1))
+        return "PIX1 depth early or discard";
+    if (!exact(p, 0xA200, 0x76))
+        return "PIX1 depth compare";
+    if (!exact(p, 0xA010, 3) || !exact(p, 0xA002, 0) || !exact(p, 0xA007, ((a->height - 1) << 16) | (a->width - 1)))
+        return "PIX1 linear D32";
+    if (!exact(p, 0xA003, 0) || !exact(p, 0xA004, 0) || !exact(p, 0xA005, 0) || !exact(p, 0xA01E, 0))
+        return "PIX1 depth metadata";
+    if (!exact(p, 0xA011, 0) || !exact(p, 0xA013, 0) || !exact(p, 0xA015, 0) ||
+        !exact(p, 0xA01B, 0) || !exact(p, 0xA01D, 0))
+        return "PIX1 depth stencil";
+    for (unsigned i = 0; i <= 2; i += 2)
+        if (!exact(p, 0xA012 + i, (uint32_t)(a->address >> 8)) || !exact(p, 0xA01A + i, (uint32_t)(a->address >> 40)))
+            return "PIX1 depth base";
+    return NULL;
+}
+
+static const char *direct(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                          rl_pix1_span depth)
 {
     if (!k || !d || !k->body || k->header != 0xC0012D00 || k->opcode != RL_PM4_DRAW_INDEX_AUTO || k->count != 2 ||
         k->predicate || k->compute || k->addr != d->addr || k->opcode != d->opcode || k->body[0] != d->count ||
@@ -222,14 +250,18 @@ static const char *direct(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
         !exact(p, 0xC242, RL_ORBIS_PRIM_TRIANGLES) || !exact(p, 0xC24D, 1))
         return "PIX1 primitive";
     const rl_orbis_depth *z = &d->depth;
-    if (z->test || z->write || z->bounds || z->stencil_test || z->stencil_write || z->image.address ||
-        z->stencil.address || z->htile.address || z->htile_zs || z->htile_tc || z->extra_layers)
+    if (depth.bytes) {
+        const char *why = depth_state(p, d, depth);
+        if (why)
+            return why;
+    } else if (z->test || z->write || z->bounds || z->stencil_test || z->stencil_write || z->image.address ||
+               z->stencil.address || z->htile.address || z->htile_zs || z->htile_tc || z->extra_layers) {
         return "PIX1 depth stencil";
+    } else if (!exact(p, 0xA010, 0) || !exact(p, 0xA200, 0) || !exact(p, 0xA203, 0)) {
+        return "PIX1 depth state";
+    }
     static const struct { uint32_t reg, value; const char *reason; } state[] = {
         { 0xA000, 0, "PIX1 depth state" },
-        { 0xA010, 0, "PIX1 depth state" },
-        { 0xA200, 0, "PIX1 depth state" },
-        { 0xA203, 0, "PIX1 depth state" },
         { 0xA2DC, 0, "PIX1 depth state" },
         { 0xA019, 0, "PIX1 sample state" },
         { 0xA201, 0, "PIX1 sample state" },
@@ -284,6 +316,12 @@ static bool valid_span(rl_pix1_span s)
     return s.backing && s.bytes && s.address < end && s.bytes <= end - s.address && s.bytes <= UINT64_MAX - s.offset;
 }
 
+static bool depth_alias(rl_pix1_span a, rl_pix1_span b)
+{
+    return (a.address < b.address + b.bytes && b.address < a.address + a.bytes) ||
+           (a.backing == b.backing && a.offset < b.offset + b.bytes && b.offset < a.offset + a.bytes);
+}
+
 static const char *isolation(const rl_pix1_request *q)
 {
     if (!q->ticket)
@@ -299,13 +337,20 @@ static const char *isolation(const rl_pix1_request *q)
     if (!(q->proof & RL_PIX1_CENTER))
         return "PIX1 center proof";
     rl_pix1_span t = q->target;
-    if (q->proof != RL_PIX1_REQUIRED || !q->inputs || q->input_count < 2 || q->input_count > SIZE_MAX / sizeof *q->inputs ||
-        !valid_span(t))
+    if (q->depth.bytes && !(q->proof & RL_PIX1_NO_DISCARD))
+        return "PIX1 depth discard";
+    uint32_t required = RL_PIX1_REQUIRED | (q->depth.bytes ? RL_PIX1_NO_DISCARD : 0);
+    if (q->proof != required || !q->inputs || q->input_count < 2 || q->input_count > SIZE_MAX / sizeof *q->inputs ||
+        !valid_span(t) || (q->depth.bytes && !valid_span(q->depth)))
         return "PIX1 span evidence";
+    if (q->depth.bytes && depth_alias(q->depth, t))
+        return "PIX1 depth alias";
     for (size_t i = 0; i < q->input_count; i++) {
         rl_pix1_span s = q->inputs[i];
         if (!valid_span(s))
             return "PIX1 input span";
+        if (q->depth.bytes && depth_alias(q->depth, s))
+            return "PIX1 depth alias";
         if (s.address < t.address + t.bytes && t.address < s.address + s.bytes)
             return "PIX1 address alias";
         if (s.backing == t.backing && s.offset < t.offset + t.bytes && t.offset < s.offset + s.bytes)
@@ -360,7 +405,7 @@ const char *rl_pix1_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *pack
     if (!p || p->profile != &rl_orbis_pm4_gfx10 || p->error[0] || !vertex || !request || !out)
         return "PIX1 draw evidence";
     rl_pix1_link result = { .row = request->pin, .vertex = vertex, .ticket = request->ticket };
-    const char *stop = direct(p, packet, draw);
+    const char *stop = direct(p, packet, draw, request->depth);
     if (!stop)
         stop = lookup(request);
     if (!stop)
@@ -371,6 +416,10 @@ const char *rl_pix1_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *pack
         stop = target(p, draw, request->target);
     if (!stop) {
         result.color_info = pix1_color_info(draw->color);
+        if (request->depth.bytes) {
+            result.depth_address = draw->depth.image.address;
+            result.paired_color_address = draw->color[0].image.address;
+        }
         *out = result;
     }
     return stop;

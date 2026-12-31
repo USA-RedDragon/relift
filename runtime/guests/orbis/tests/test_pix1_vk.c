@@ -4,6 +4,7 @@
 #ifdef RL_TEST_PIXVK
 #include "pix1_vk.h"
 #include "pix1_issue.h"
+#include "surface_gfx10.h"
 #include "compute.h"
 #include "draw.h"
 #include "vkdev.h"
@@ -27,7 +28,8 @@ static rl_orbis_graphics vs;
 static rl_orbis_program program;
 static rl_pix1_inputs inputs;
 static rl_ps_draw_owner owner;
-static bool material, half_target;
+static bool material, half_target, pair_depth;
+static uint32_t zseed[4096], zseen[4096];
 
 static size_t load(const char *file, uint32_t *dst, size_t bytes)
 {
@@ -55,12 +57,12 @@ static bool read_code(uint64_t addr, void *dst, size_t size)
 static bool prepare(bool texture)
 {
     material = texture;
-    uint32_t addr = half_target ? 0x402 : 0x302;
+    uint32_t addr = pair_depth ? 2 : half_target ? 0x402 : 0x302;
     uint32_t end = half_target ? 0x200030 : 0x400040;
     uint32_t sx = half_target ? 0x41c00000 : 0x42000000;
     uint32_t sy = half_target ? 0x41800000 : 0x42000000;
-    size_t n = load(half_target ? "position.meta" : texture ? "material.meta" : "column.meta", meta, sizeof meta);
-    size_t fs = load(half_target ? "position.spv" : texture ? "material.spv" : "column.spv", fragment, sizeof fragment);
+    size_t n = load(pair_depth ? "depth.meta" : half_target ? "position.meta" : texture ? "material.meta" : "column.meta", meta, sizeof meta);
+    size_t fs = load(pair_depth ? "depth.spv" : half_target ? "position.spv" : texture ? "material.spv" : "column.spv", fragment, sizeof fragment);
     size_t v = load("triangle.spv", vert, sizeof vert);
     if (!fs || !v || n < 7 || meta[0] != (texture ? 3u : 2u) || meta[1] != (texture ? 7u : 3u) ||
         meta[2] != (unsigned)!half_target || meta[3] != (texture ? 2u : 0u) || meta[4] != 8 ||
@@ -77,7 +79,7 @@ static bool prepare(bool texture)
     row = (rl_pix1_row){
         .key = { .stage = 1, .original = { meta + pos, n - pos }, .sh_count = 4, .context_count = 6,
             .sh = { { 8, 0 }, { 9, 0 }, { 10, 0xC0000 }, { 11, meta[0] * 2 } },
-            .context = { { 0x1B3, addr }, { 0x1B4, addr }, { 0x1B6, 0 }, { 0x1B8, 0 }, { 0x1C4, 0 }, { 0x1C5, 4 } },
+            .context = { { 0x1B3, addr }, { 0x1B4, addr }, { 0x1B6, 0 }, { 0x1B8, 0 }, { 0x1C4, pair_depth }, { 0x1C5, 4 } },
             .user_mask = meta[1], .controls = { meta[0], 0, addr, 4, 15, 64, 0xC0000 },
             .layout_version = 1, .limits = { meta[2], meta[3], meta[4] } },
         .requirements = { .shader_mask = 15, .sites = sites, .site_count = meta[5],
@@ -91,6 +93,10 @@ static bool prepare(bool texture)
     request = (rl_pix1_request){ .pin = &row, .rows = &candidate, .count = 1, .bytes = sizeof candidate,
         .code = row.key.original, .inputs = spans, .input_count = half_target ? 2 : texture ? 4 : 3,
         .target = { base, sizeof seed, 4, 0 }, .proof = RL_PIX1_REQUIRED };
+    if (pair_depth) {
+        request.depth = (rl_pix1_span){ base + sizeof seed, sizeof zseed / 2, 4, sizeof seed };
+        request.proof |= RL_PIX1_NO_DISCARD;
+    }
     vs = (rl_orbis_graphics){ .stage = 3, .code = vertex, .code_bytes = sizeof vertex, .spv = vert,
         .spv_bytes = v * 4, .wave_size = 64, .requirements = 0x100, .rsrc1_mode = 0xC0000 };
     program = (rl_orbis_program){ .gfx10 = true, .graphics = &vs, .graphics_count = 1 };
@@ -101,6 +107,9 @@ static bool prepare(bool texture)
     const rl_pix1_reg regs[] = {
         { 0x2C08, 0x100 }, { 0x2C0A, 0xC0000 }, { 0x2C0B, meta[0] * 2 }, { 0x2C0C, 0x30000 },
         { 0x2C48, 0x200 }, { 0x2C4A, 0xC0000 }, { 0xC242, 4 }, { 0xC24D, 1 },
+        { 0xA007, pair_depth ? (31 << 16) | 47 : 0 }, { 0xA010, pair_depth ? 3 : 0 },
+        { 0xA012, (uint32_t)(request.depth.address >> 8) }, { 0xA014, (uint32_t)(request.depth.address >> 8) },
+        { 0xA200, pair_depth ? 0x76 : 0 }, { 0xA203, pair_depth }, { 0xA1C4, pair_depth },
         { 0xA00D, end }, { 0xA082, end }, { 0xA091, end },
         { 0xA08E, 15 }, { 0xA08F, 15 }, { 0xA1B1, 0x80 }, { 0xA1B3, addr }, { 0xA1B4, addr },
         { 0xA1C3, 4 }, { 0xA1C5, 4 }, { 0xA202, 0xCC0010 }, { 0xA204, 0x80000 }, { 0xA206, 63 },
@@ -145,12 +154,18 @@ static bool memory(void)
     uint32_t rights = RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE;
     if (!io || rl_orbis_direct_allocate(65536, 131072, 65536, 65536, 12, io) ||
         !rl_orbis_write(io, &base, sizeof base) ||
-        rl_orbis_direct_map2_inferred(io, RL_ORBIS_PAGE, rights, RL_ORBIS_MAP_FIXED, 65536, RL_ORBIS_PAGE))
+        rl_orbis_direct_map2_inferred(io, pair_depth ? 2 * RL_ORBIS_PAGE : RL_ORBIS_PAGE, rights, RL_ORBIS_MAP_FIXED, 65536, RL_ORBIS_PAGE))
         return false;
     for (unsigned i = 0; i < 4096; i++)
         seed[i] = 0x65430000 | i;
     if (!rl_orbis_agc_write(base, seed, sizeof seed))
         return false;
+    if (pair_depth) {
+        for (unsigned i = 0; i < 4096; ++i)
+            zseed[i] = 0x3d000000 | i;
+        if (!rl_orbis_agc_write(base + sizeof seed, zseed, sizeof zseed))
+            return false;
+    }
     uint32_t before = seed[0];
     seed[0] ^= 8;
     if (rl_orbis_draw_publish(base, (const uint8_t *)&before, (const uint8_t *)seed, 4, false))
@@ -161,15 +176,16 @@ static bool memory(void)
 
 static bool unchanged(void)
 {
-    return rl_orbis_agc_read(base, seen, sizeof seen) && !memcmp(seed, seen, sizeof seed);
+    return rl_orbis_agc_read(base, seen, sizeof seen) && !memcmp(seed, seen, sizeof seed) &&
+           (!pair_depth || (rl_orbis_agc_read(base + sizeof seed, zseen, sizeof zseen) && !memcmp(zseed, zseen, sizeof zseed)));
 }
 
 static bool witness(void)
 {
     if (!rl_ps_versions_lock())
         return false;
-    rl_ps_draw_range range = { base, sizeof seed, true };
-    const char *why = rl_ps_draw_own_locked(&owner, &range, 1);
+    rl_ps_draw_range ranges[] = { { base, sizeof seed, true }, { base + sizeof seed, sizeof zseed / 2, true } };
+    const char *why = rl_ps_draw_own_locked(&owner, ranges, pair_depth ? 2 : 1);
     rl_ps_versions_unlock();
     return !why;
 }
@@ -202,7 +218,7 @@ static unsigned submits, waits, invalidations, flushes;
 static bool changed;
 static enum {
     CLEAN, MISSING, CANCEL, STALE, WAIT_FAIL, LOSS, FAULT_READ, COLOR_READ, FLUSH, SUBMIT,
-    TICKET, VIEW, LIMIT, NO_COLOR, EXTRA_COLOR, DEPTH, BACKING,
+    TICKET, VIEW, LIMIT, NO_COLOR, EXTRA_COLOR, DEPTH, BACKING, Z_STALE,
 } injection;
 
 static rlvk_result RLVK_CALL wait_for_draw(rlvk_handle d, uint32_t n, const rlvk_handle *fences,
@@ -214,6 +230,11 @@ static rlvk_result RLVK_CALL wait_for_draw(rlvk_handle d, uint32_t n, const rlvk
     if (injection == STALE) {
         changed = rl_orbis_agc_write(base + sizeof seed - 4, &seed[4095], 4) &&
                   !rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token);
+    }
+    if (injection == Z_STALE) {
+        uint64_t addr = base + sizeof seed;
+        changed = rl_orbis_agc_write(addr + sizeof zseed / 2 - 4, &zseed[2047], 4) &&
+                  !rl_orbis_unchanged(addr, sizeof zseed / 2, owner.ranges[1].token);
     }
     if (injection == CANCEL)
         atomic_store(&cancelled, true);
@@ -353,9 +374,11 @@ static void failure(bool texture, const char *expected, unsigned queues, unsigne
             why ? why : "published", submits, waits, invalidations, intact);
     bool fault_blocked = injection != MISSING || (why && !strcmp(why, expected) && intact);
     CHECK(fault_blocked);
+    bool both_untouched = injection != Z_STALE || intact;
+    CHECK(both_untouched);
     CHECK(why && !strcmp(why, expected) && intact);
     CHECK(submits == queues && waits == fences && invalidations == reads);
-    CHECK(changed == (injection == STALE));
+    CHECK(changed == (injection == STALE || injection == Z_STALE));
     CHECK(rl_vkdev_lost() == (injection == LOSS));
     if (injection != STALE)
         CHECK(rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token));
@@ -387,6 +410,133 @@ TEST(orbis_pixvk_limit) { injection = LIMIT; failure(false, "PIX1 maxStorageBuff
 TEST(orbis_pixvk_zero) { injection = NO_COLOR; failure(false, "PIX1 color_format", 0, 0, 0); }
 TEST(orbis_pixvk_mrt) { injection = EXTRA_COLOR; failure(false, "PIX1 color_format", 0, 0, 0); }
 TEST(orbis_pixvk_depth) { injection = DEPTH; failure(false, "PIX1 depth_format", 0, 0, 0); }
+
+TEST(orbis_pixvk_d32_pixels)
+{
+    pair_depth = half_target = true;
+    CHECK(fixture(false));
+    CHECK(draw.depth.image.pitch == 256 && draw.depth.compare == 7);
+    const char *why = run();
+    if (why)
+        fprintf(stderr, "PIXD32_STOP %s\n", why);
+    CHECK(!why && submits == 1 && waits == 1 && invalidations == 2);
+    CHECK(rl_orbis_agc_read(base, seen, sizeof seen));
+    CHECK(rl_orbis_agc_read(base + sizeof seed, zseen, sizeof zseen));
+    unsigned covered = 0;
+    for (unsigned i = 0; i < 4096; ++i) {
+        unsigned x = i % 64, y = i / 64;
+        bool hit = x < 48 && y < 32 && 2 * (2 * x + 1) + 3 * (2 * y + 1) <= 190;
+        CHECK(zseen[i] == (hit ? 0x3e800000 : zseed[i]));
+        if (y < 32) {
+            CHECK(seen[2 * i] == (hit ? 0x3c003800 : seed[2 * i]));
+            CHECK(seen[2 * i + 1] == (hit ? 0x34000000 : seed[2 * i + 1]));
+            covered += hit;
+        }
+    }
+    CHECK(covered == 752);
+    CHECK(!rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token));
+    CHECK(!rl_orbis_unchanged(base + sizeof seed, sizeof zseed / 2, owner.ranges[1].token));
+    fprintf(stderr, "PIXVK_EXACT d32 %u color=%zu depth=%zu\n", covered, sizeof seen, sizeof zseen);
+    orbis_ci_test_device(NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_pixvk_d32_stale)
+{
+    pair_depth = half_target = true;
+    injection = Z_STALE;
+    failure(false, "PIX1 stale version", 1, 1, 2);
+}
+
+TEST(orbis_pixvk_d32_color_stale)
+{
+    pair_depth = half_target = true;
+    injection = STALE;
+    failure(false, "PIX1 stale version", 1, 1, 2);
+    CHECK(rl_orbis_unchanged(base + sizeof seed, sizeof zseed / 2, owner.ranges[1].token));
+}
+
+TEST(orbis_pixvk_d32_read)
+{
+    pair_depth = half_target = true;
+    injection = COLOR_READ;
+    failure(false, "PIX1 color invalidate", 1, 1, 2);
+}
+
+TEST(orbis_pixvk_d32_cancel)
+{
+    pair_depth = half_target = true;
+    injection = CANCEL;
+    failure(false, "PIX1 cancelled", 1, 1, 2);
+}
+
+static bool pair_stop(const char *expected)
+{
+    const char *why = run();
+    if (!why || strcmp(why, expected)) {
+        fprintf(stderr, "PIXD32 expected=%s actual=%s\n", expected, why ? why : "published");
+        return false;
+    }
+    return !submits && unchanged() && rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token) &&
+           rl_orbis_unchanged(base + sizeof seed, sizeof zseed / 2, owner.ranges[1].token);
+}
+
+TEST(orbis_pixvk_d32_refusals)
+{
+    pair_depth = half_target = true;
+    CHECK(fixture(false));
+    size_t mode = 5;
+    while (mode < row.fragment.count) {
+        unsigned n = fragment[mode] >> 16;
+        CHECK(n && n <= row.fragment.count - mode);
+        if ((fragment[mode] & 65535) == 16 && n == 3 && fragment[mode + 2] == 12)
+            break;
+        mode += n;
+    }
+    CHECK(mode < row.fragment.count);
+    fragment[mode + 2] = 9;
+    CHECK(pair_stop("PIX1 depth early or discard"));
+    fragment[mode + 2] = 7;
+    CHECK(pair_stop("PIX1 depth module"));
+    fragment[mode + 2] = 12;
+    draw.depth.image.bytes_per_pixel = 2;
+    CHECK(pair_stop("PIX1 depth extent"));
+    draw.depth.image.bytes_per_pixel = 4;
+    draw.depth.stencil_test = true;
+    CHECK(pair_stop("PIX1 depth stencil"));
+    draw.depth.stencil_test = false;
+    draw.depth.image.mode = RL_ORBIS_64KB_Z_X;
+    CHECK(pair_stop("PIX1 tiled depth"));
+    draw.depth.image.mode = 0;
+    draw.depth.htile.pitch = 32768;
+    CHECK(pair_stop("PIX1 depth metadata"));
+    draw.depth.htile.pitch = 0;
+    draw.depth.compare = 2;
+    CHECK(pair_stop("PIX1 depth compare"));
+    draw.depth.compare = 7;
+    draw.depth.write = false;
+    CHECK(pair_stop("PIX1 depth write"));
+    draw.depth.write = true;
+    request.depth.offset--;
+    CHECK(pair_stop("PIX1 depth alias"));
+    request.depth.offset++;
+    request.depth.bytes--;
+    CHECK(pair_stop("PIX1 depth extent"));
+    request.depth.bytes++;
+    request.proof ^= RL_PIX1_NO_DISCARD;
+    CHECK(pair_stop("PIX1 depth discard"));
+    request.proof ^= RL_PIX1_NO_DISCARD;
+    owner.count = 1;
+    CHECK(pair_stop("PIX1 missing target"));
+    owner.count = 2;
+    const uint32_t state[] = { 0x11, 0x41, 0x1001 };
+    for (size_t i = 0; i < sizeof state / sizeof *state; ++i) {
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA203, &state[i], 1));
+        CHECK(pair_stop("PIX1 depth early or discard"));
+    }
+    orbis_ci_test_device(NULL);
+    rl_orbis_pm4_free(p);
+}
 
 TEST(orbis_pixvk_half_pixels)
 {

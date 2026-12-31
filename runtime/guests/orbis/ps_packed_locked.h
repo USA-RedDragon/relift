@@ -1,5 +1,5 @@
 /** @file ps_packed_locked.h
- * @brief VM-private preflight for a single already mapped target. Successful
+ * @brief VM-private preflight for already mapped targets. Successful
  * pix1_lock requires rl_ps_versions_unlock on the calling thread. Never wait
  * or retain the returned backing pointer across unlock. */
 #ifndef RELIFT_ORBIS_PS_PACKED_LOCKED_H
@@ -20,21 +20,23 @@ static const char *pix1_lock(void)
     return NULL;
 }
 
-static const char *pix1_target_locked(const rl_ps_draw_owner *owner, uint64_t addr, size_t bytes, uint8_t **guest)
+static const char *pix1_targets_locked(const rl_ps_draw_owner *owner, const ps_plane *planes, unsigned count,
+                                       uint8_t *guest[2])
 {
     if (!ps_versions_held || !owner || !owner->count || owner->count > RL_PS_DRAW_RANGES || !guest ||
-        owner->map != g_versions_map)
+        !planes || !count || count > 2 || owner->map != g_versions_map)
         return "PIX1 owner";
-    const rl_ps_draw_witness *target = NULL;
+    const rl_ps_draw_witness *target[2] = { NULL, NULL };
     uint64_t end = 0;
     for (unsigned i = 0; i < owner->count; ++i) {
         const rl_ps_draw_witness *w = &owner->ranges[i];
         if (w->range.addr < end)
             return "PIX1 overlap";
         if (w->range.target) {
-            if (target || w->range.addr != addr || w->range.bytes != bytes)
+            unsigned k = w->range.addr == planes[0].image.address ? 0 : 1;
+            if (k >= count || target[k] || w->range.addr != planes[k].image.address || w->range.bytes != planes[k].bytes)
                 return "PIX1 target";
-            target = w;
+            target[k] = w;
         }
         rl_orbis_direct_run run;
         const char *reason = ps_draw_run_locked(w->range, &run);
@@ -46,16 +48,26 @@ static const char *pix1_target_locked(const rl_ps_draw_owner *owner, uint64_t ad
             return "PIX1 stale version";
         end = run.addr + run.size;
     }
-    if (!target)
-        return "PIX1 missing target";
+    for (unsigned k = 0; k < count; ++k) {
+        const rl_ps_draw_witness *w = target[k];
+        if (!w)
+            return "PIX1 missing target";
+        for (unsigned i = 0; i < owner->count; ++i) {
+            const rl_ps_draw_witness *other = &owner->ranges[i];
+            if (w != other && w->lifetime == other->lifetime && w->offset < other->offset + other->range.bytes &&
+                other->offset < w->offset + w->range.bytes)
+                return "PIX1 backing alias";
+        }
 #if defined(__linux__)
-    uint8_t *view = direct_view_at(addr)->alloc->delta_view;
-    if (view) {
-        *guest = view + target->offset;
-        return NULL;
-    }
+        uint8_t *view = direct_view_at(w->range.addr)->alloc->delta_view;
+        if (!view)
+            return "PIX1 cold backing";
+        guest[k] = view + w->offset;
+#else
+        return "PIX1 cold backing";
 #endif
-    return "PIX1 cold backing";
+    }
+    return NULL;
 }
 
 #endif

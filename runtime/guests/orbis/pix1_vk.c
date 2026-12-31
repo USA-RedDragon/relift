@@ -3,7 +3,7 @@
 #include "pix1_vk.h"
 #ifdef RL_ORBIS_PIX1_DIAGNOSTIC
 #include "draw.h"
-#include "pix1_color.h"
+#include "pix1_depth.h"
 #include "resident_budget.h"
 #include "draw_procs.h"
 #include <relift/hwprofile.h>
@@ -31,11 +31,13 @@ typedef struct {
     VkSampler sampler;
     VkRenderPass pass;
     VkFramebuffer fb;
+    /** @brief Slot zero is color. Depth excludes sampled slots and uses index one. */
     plane images[1 + RL_PIX1_SLOTS];
     uint32_t slots, storage;
     VkExtent2D extent;
     VkFormat color_format;
-    size_t bytes;
+    size_t bytes, color_bytes;
+    bool depth;
     PFN_vkGetPhysicalDeviceImageFormatProperties formats;
 #define FIELD(name) PFN_vk##name name;
     DRAW_PROCS(FIELD)
@@ -69,7 +71,7 @@ static void release(rlvk_retired *retired)
     }
     if (j->sampler)
         j->DestroySampler(j->dev, j->sampler, NULL);
-    for (unsigned i = 0; i <= j->slots; i++) {
+    for (unsigned i = 0; i <= j->slots + j->depth; i++) {
         plane *p = &j->images[i];
         if (p->view)
             j->DestroyImageView(j->dev, p->view, NULL);
@@ -97,7 +99,7 @@ static const char *module(const pix_job *j, rl_pix1_words code, bool ps)
         return "PIX1 module";
     uint32_t ids[BUFFERS + RL_PIX1_SLOTS] = { 0 };
     unsigned count = ps ? j->storage + j->slots : 0;
-    bool entry = false;
+    bool entry = false, replacing = false, frag_depth = false;
     for (size_t i = 5; i < code.count;) {
         const uint32_t *p = code.data + i;
         unsigned n = p[0] >> 16, op = p[0] & 65535;
@@ -110,6 +112,14 @@ static const char *module(const pix_job *j, rl_pix1_words code, bool ps)
                 return "PIX1 entry point";
             entry = true;
         }
+        if (ps && op == 16 && n >= 3) {
+            if (p[2] == 9)
+                return "PIX1 depth early or discard";
+            if (p[2] == 12)
+                replacing = true;
+        }
+        if (ps && op == 71 && n == 4 && p[2] == 11 && p[3] == 22)
+            frag_depth = true;
         if (op == 17 && (n != 2 || (p[1] != 1 && p[1] != 11 && p[1] != 4466 && p[1] != 4467)))
             return "PIX1 shader capability";
         if (op == 71 && n >= 3 && p[2] == 34 && (!ps || n != 4 || p[3] != 1))
@@ -129,6 +139,8 @@ static const char *module(const pix_job *j, rl_pix1_words code, bool ps)
     for (unsigned i = 0; i < count; i++)
         if (!ids[i])
             return "PIX1 missing binding";
+    if (ps && (j->depth != replacing || j->depth != frag_depth))
+        return "PIX1 depth module";
     return entry ? NULL : "PIX1 entry point";
 }
 
@@ -141,8 +153,18 @@ static const char *shape(pix_job *j, const rl_pix1_fixture *f, rl_pix1_source *s
     if (why)
         return why;
     const rl_pix1_row *r = link->row;
-    if (r->key.context_count != 6 || r->key.context[4].index != 0x1c4 || r->key.context[4].value)
+    j->depth = link->depth_address != 0;
+    if (r->key.context_count != 6 || r->key.context[4].index != 0x1c4 || r->key.context[4].value != j->depth ||
+        f->draw->depth.test != j->depth || f->draw->depth.write != j->depth)
         return "PIX1 depth_format";
+    if (j->depth) {
+        if (r->key.controls.inputs != 2 || r->requirements.site_count || r->key.limits.slots || r->key.limits.ranges ||
+            f->draw->depth.image.address != link->depth_address || f->draw->color[0].image.address != link->paired_color_address)
+            return "PIX1 depth profile";
+        why = pix1_depth_shape(&f->draw->depth, &f->draw->color[0].image);
+        if (why)
+            return why;
+    }
     if (r->key.context[5].index != 0x1c5 || r->key.context[5].value != r->key.controls.colour ||
         r->key.controls.colour != 4)
         return "PIX1 color_format";
@@ -187,7 +209,9 @@ static const char *shape(pix_job *j, const rl_pix1_fixture *f, rl_pix1_source *s
         return "PIX1 private triangle";
     j->extent = (VkExtent2D){ a->width, a->height };
     j->color_format = rl_orbis_color_desc(color)->view[0];
-    j->bytes = (size_t)a->width * a->height * a->bytes_per_pixel;
+    size_t pixels = (size_t)a->width * a->height;
+    j->color_bytes = pixels * a->bytes_per_pixel;
+    j->bytes = j->color_bytes + (j->depth ? pixels * 4 : 0);
     j->slots = src->slot_capacity;
     j->storage = 3 + !!j->slots;
     const rl_orbis_graphics *vs = link->vertex;
@@ -234,6 +258,8 @@ static const char *support(pix_job *j, rl_pix1_source *src)
     LIMIT(maxViewportDimensions[1], j->extent.height);
     LIMIT(maxFragmentOutputAttachments, 1u);
     LIMIT(maxColorAttachments, 1u);
+    if (j->depth && !(l->framebufferDepthSampleCounts & VK_SAMPLE_COUNT_1_BIT))
+        return "PIX1 framebufferDepthSampleCounts";
 #undef LIMIT
     if (src->max_storage_bytes > l->maxStorageBufferRange)
         src->max_storage_bytes = l->maxStorageBufferRange;
@@ -267,16 +293,21 @@ static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, con
 {
     plane *p = &j->images[index];
     const rlvk_dev *v = j->v;
-    VkFormat format = index ? VK_FORMAT_R8G8B8A8_UNORM : j->color_format;
-    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-        (index ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    bool depth = index && j->depth;
+    VkFormat format = depth ? VK_FORMAT_D32_SFLOAT : index ? VK_FORMAT_R8G8B8A8_UNORM : j->color_format;
+    VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (depth)
+        usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    else
+        usage |= index ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     VkImageFormatProperties caps;
     if (rl_vkdev_result(j->formats((VkPhysicalDevice)(uintptr_t)v->phys, format, VK_IMAGE_TYPE_2D,
                                    VK_IMAGE_TILING_OPTIMAL, usage, 0, &caps)))
-        return format == VK_FORMAT_R8G8B8A8_UNORM ? "PIX1 RGBA8 usage" : "PIX1 RGBA16F usage";
+        return depth ? "PIX1 D32 usage" : format == VK_FORMAT_R8G8B8A8_UNORM ? "PIX1 RGBA8 usage" : "PIX1 RGBA16F usage";
     if (w > caps.maxExtent.width || h > caps.maxExtent.height || !(caps.sampleCounts & VK_SAMPLE_COUNT_1_BIT))
         return "PIX1 image extent or sample count";
-    uint64_t bytes = index ? (uint64_t)w * h * 4 : j->bytes;
+    uint64_t bytes = index ? (uint64_t)w * h * 4 : j->color_bytes;
     if (bytes > caps.maxResourceSize || bytes > j->budget.item)
         return "PIX1 image size";
     const char *why = buffer(j, &p->upload, (size_t)bytes, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT);
@@ -287,7 +318,7 @@ static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, con
     if (why)
         return why;
     p->region = (rlvk_buffer_image_copy){ .imageExtent = { w, h, 1 },
-        .imageSubresource = { .aspectMask = RLVK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1 } };
+        .imageSubresource = { .aspectMask = aspect, .layerCount = 1 } };
     rlvk_image_create_info info = { .sType = RLVK_ST_IMAGE_CREATE_INFO, .imageType = RLVK_IMAGE_TYPE_2D,
         .format = format, .extent = p->region.imageExtent, .mipLevels = 1, .arrayLayers = 1,
         .samples = RLVK_SAMPLE_COUNT_1_BIT, .tiling = RLVK_IMAGE_TILING_OPTIMAL, .usage = usage };
@@ -311,7 +342,7 @@ static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, con
     if (rl_vkdev_result(v->vkBindImageMemory(v->device, p->image, p->memory, 0)))
         return "PIX1 image bind";
     VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = (VkImage)p->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format, .subresourceRange = { aspect, 0, 1, 0, 1 } };
     VkImageView result;
     if (rl_vkdev_result(j->CreateImageView(j->dev, &view, NULL, &result)))
         return "PIX1 view";
@@ -356,6 +387,8 @@ static const char *upload(pix_job *j, const rl_pix1_fixture *f, const rl_pix1_so
     why = buffer(j, &j->result, j->bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT);
     if (!why)
         why = image(j, 0, j->extent.width, j->extent.height, seed);
+    if (!why && j->depth)
+        why = image(j, 1, j->extent.width, j->extent.height, seed + j->color_bytes);
     if (why || !j->slots)
         return why;
     VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -438,17 +471,22 @@ static const char *pipeline(pix_job *j, const rl_pix1_link *link)
         .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+    VkAttachmentDescription attachments[2] = { color, color };
+    attachments[1].format = VK_FORMAT_D32_SFLOAT;
+    attachments[1].initialLayout = attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference depth = { 1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL };
     VkAttachmentReference ref = { 0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     VkSubpassDescription sub = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
-        .colorAttachmentCount = 1, .pColorAttachments = &ref };
+        .colorAttachmentCount = 1, .pColorAttachments = &ref, .pDepthStencilAttachment = j->depth ? &depth : NULL };
     VkRenderPassCreateInfo pass = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount = 1, .pAttachments = &color, .subpassCount = 1, .pSubpasses = &sub };
+        .attachmentCount = 1u + j->depth, .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &sub };
     VkRenderPass render;
     if (rl_vkdev_result(j->CreateRenderPass(j->dev, &pass, NULL, &render)))
         return "PIX1 render pass";
     j->pass = render;
+    VkImageView views[2] = { j->images[0].view, j->images[1].view };
     VkFramebufferCreateInfo fb = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = j->pass,
-        .attachmentCount = 1, .pAttachments = &j->images[0].view, .width = j->extent.width, .height = j->extent.height, .layers = 1 };
+        .attachmentCount = pass.attachmentCount, .pAttachments = views, .width = j->extent.width, .height = j->extent.height, .layers = 1 };
     VkFramebuffer frame;
     if (rl_vkdev_result(j->CreateFramebuffer(j->dev, &fb, NULL, &frame)))
         return "PIX1 framebuffer";
@@ -479,9 +517,11 @@ static const char *pipeline(pix_job *j, const rl_pix1_link *link)
     VkPipelineColorBlendAttachmentState blend = { .colorWriteMask = 15 };
     VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .attachmentCount = 1, .pAttachments = &blend };
+    VkPipelineDepthStencilStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthTestEnable = VK_TRUE, .depthWriteEnable = VK_TRUE, .depthCompareOp = VK_COMPARE_OP_ALWAYS };
     VkGraphicsPipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .stageCount = 2, .pStages = stages, .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp,
-        .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cb,
+        .pRasterizationState = &rs, .pMultisampleState = &ms, .pColorBlendState = &cb, .pDepthStencilState = j->depth ? &ds : NULL,
         .layout = (VkPipelineLayout)j->layout, .renderPass = j->pass };
     if (rl_vkdev_result(j->CreateGraphicsPipelines(j->dev, 0, 1, &info, NULL, &j->pipeline)))
         return "PIX1 graphics pipeline";
@@ -494,7 +534,7 @@ static void transition(const pix_job *j, rlvk_handle cmd, const plane *p, int32_
     rlvk_image_memory_barrier barrier = { .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = src, .dstAccessMask = dst, .oldLayout = old, .newLayout = next,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = p->image, .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        .image = p->image, .subresourceRange = { p->region.imageSubresource.aspectMask, 0, 1, 0, 1 } };
     j->v->vkCmdPipelineBarrier(cmd, before, after, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
@@ -518,14 +558,21 @@ static const char *submit(pix_job *j, const atomic_bool *cancelled)
         return "PIX1 command begin";
     const uint32_t transfer = VK_PIPELINE_STAGE_TRANSFER_BIT, fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
     const uint32_t output = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    const uint32_t tests = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     rlvk_memory_barrier barrier = { .sType = RLVK_ST_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_HOST_WRITE_BIT,
         .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT };
     v->vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_HOST_BIT, transfer | fragment, 0, 1, &barrier, 0, NULL, 0, NULL);
-    for (unsigned i = 0; i <= j->slots; i++) {
+    for (unsigned i = 0; i <= j->slots + j->depth; i++) {
         const plane *p = &j->images[i];
         transition(j, cmd, p, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                    VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, transfer, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
         v->vkCmdCopyBufferToImage(cmd, p->upload.buffer, p->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &p->region);
+        if (i && j->depth) {
+            transition(j, cmd, p, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                       transfer, tests, VK_ACCESS_TRANSFER_WRITE_BIT,
+                       VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+            continue;
+        }
         transition(j, cmd, p, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                    i ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                    transfer, i ? fragment : output, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -543,6 +590,14 @@ static const char *submit(pix_job *j, const atomic_bool *cancelled)
     transition(j, cmd, color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                output, transfer, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     v->vkCmdCopyImageToBuffer(cmd, color->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, j->result.buffer, 1, &color->region);
+    if (j->depth) {
+        const plane *z = &j->images[1];
+        rlvk_buffer_image_copy region = z->region;
+        region.bufferOffset = j->color_bytes;
+        transition(j, cmd, z, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   tests, transfer, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        v->vkCmdCopyImageToBuffer(cmd, z->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, j->result.buffer, 1, &region);
+    }
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
     barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     v->vkCmdPipelineBarrier(cmd, transfer | fragment, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &barrier, 0, NULL, 0, NULL);
@@ -604,7 +659,13 @@ const char *rl_pix1_vk(rl_pix1_fixture *f)
     uint8_t *pixels = malloc(bytes);
     rl_pix1_sink *sink = NULL;
     rl_ps_colors target = { .count = 1, .format = 4, .shader_mask = 15, .colors = { f->draw->color[0] } };
-    why = pixels ? rl_pix1_sink_begin(&sink, RL_PS_ISOLATED_FIXTURE, f->owner, &target, 1, pixels, bytes) : "PIX1 seed";
+    target.depth = j->depth;
+    if (!pixels)
+        why = "PIX1 seed";
+    else if (j->depth)
+        why = rl_pix1_sink_pair(&sink, RL_PS_ISOLATED_FIXTURE, f->owner, &target, &f->draw->depth, pixels, bytes);
+    else
+        why = rl_pix1_sink_begin(&sink, RL_PS_ISOLATED_FIXTURE, f->owner, &target, 1, pixels, bytes);
     if (!why)
         why = upload(j, f, &src, pixels);
     if (!why)

@@ -1,20 +1,22 @@
 use relift_gpu_amdgpu::lower::{Options, PixelLimits, Stage, lower_pixel_aot};
 
-fn emit(name: &str, words: &[u32], users: u32, slots: u32, z: bool) {
+fn emit(name: &str, words: &[u32], users: u32, slots: u32, inputs: u32, depth: bool) {
     let options = Options {
         color_format: 4,
         wave64: true,
         float_mode: 0xc0,
         ieee: false,
         dx10_clamp: Some(false),
-        ..Options::graphics(Stage::Pixel, users, if z { 0x402 } else { 0x302 })
+        ..Options::graphics(Stage::Pixel, users, inputs)
     };
     let limits = PixelLimits {
-        ranges: u32::from(!z),
+        ranges: u32::from(inputs == 0x302),
         slots,
         fuel: 8,
     };
     let result = lower_pixel_aot(words, &options, 0, limits).unwrap();
+    assert_eq!(result.depth_format, u32::from(depth));
+    assert_eq!(result.ps_input_addr, inputs);
     assert_eq!(result.shader_mask, 15);
     assert_eq!(result.channels, [0; 4]);
     assert!(!result.barycentric);
@@ -63,7 +65,7 @@ fn private_triangle() {
         0x0000_0404,
         0xbf81_0000,
     ];
-    emit("column", &column, 2, 0, false);
+    emit("column", &column, 2, 0, 0x302, false);
     let material = [
         0xf40c_0200,
         0x0400_0000,
@@ -83,7 +85,7 @@ fn private_triangle() {
         0x0000_0908,
         0xbf81_0000,
     ];
-    emit("material", &material, 3, 2, false);
+    emit("material", &material, 3, 2, 0x302, false);
     let position = [
         0x7e06_02ff,
         0x8000_0000,
@@ -94,5 +96,19 @@ fn private_triangle() {
         0x0000_0504,
         0xbf81_0000,
     ];
-    emit("position", &position, 2, 0, true);
+    emit("position", &position, 2, 0, 0x402, false);
+    let depth = [
+        0x7e04_02ff,
+        0x3e80_0000,
+        0x7e06_02ff,
+        0x3c00_3800,
+        0x7e08_02ff,
+        0x3400_0000,
+        0xf800_0081,
+        2,
+        0xf800_1c0f,
+        0x0000_0403,
+        0xbf81_0000,
+    ];
+    emit("depth", &depth, 2, 0, 2, true);
 }
