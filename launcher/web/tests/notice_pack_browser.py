@@ -21,6 +21,7 @@ from threading import Thread
 WEB = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WEB))
 from serve import LauncherSite
+from stage import SHARED
 
 PAGE = '''<!doctype html><meta charset="utf-8"><script type="module">
 import init from './pkg/relift-launcher.js';
@@ -57,7 +58,7 @@ class TestSite(LauncherSite):
 
 def stage(site, pkg):
     for asset in WEB.glob('*.js'):
-        shutil.copyfile(asset, site / asset.name)
+        shutil.copyfile(SHARED.get(asset.name, asset), site / asset.name)
     shutil.copytree(pkg, site / 'pkg')
     fixture = WEB.parent / 'tests/fixtures/notice-packs.json'
     shutil.copyfile(fixture, site / fixture.name)

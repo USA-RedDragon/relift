@@ -1,3 +1,4 @@
+import { sharedAsset } from './shared-asset.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -11,11 +12,11 @@ const web = new URL('file://' + resolve(webDir) + '/');
 const html = `<!doctype html><meta charset="utf-8"><title>N64 SI test fixture</title>
 <style>html,body{margin:0}canvas{width:320px;height:240px;display:block}</style><canvas id="game"></canvas>
 <script type="module">
-import {relift_run,relift_run_frame,relift_run_keys,relift_run_overlay,relift_run_stop,relift_run_view} from '/bridge.js';
+import {relift_run,relift_run_frame,relift_run_overlay,relift_run_stop,relift_run_view} from '/bridge.js';
 const device = new URLSearchParams(location.search).get('device');
 const config = new TextEncoder().encode(JSON.stringify({'n64.p1.device':device,'n64.p1.pak':'none'}));
 const game = document.querySelector('#game');
-const state = window.proof = { samples: [], mask: 0, captures: 0, outsideMoves: 0, pointer: [], menu: false };
+const state = window.proof = { samples: [], captures: 0, outsideMoves: 0, pointer: [], menu: false };
 for (const type of ['pointerdown', 'pointermove', 'pointerup', 'gotpointercapture', 'lostpointercapture']) {
   addEventListener(type, e => {
     state.pointer.push([type,e.clientX,e.clientY,e.buttons,e.target.id,game.hasPointerCapture(e.pointerId)]);
@@ -29,7 +30,6 @@ state.stop = () => relift_run_stop(run);
 relift_run_view(run, 0, 0, 320, 240, 1);
 function step(){
   if(run.finished){ state.finished=true; return; }
-  relift_run_keys(run,state.mask);
   const frame = relift_run_frame(run);
   if(frame && frame.h >= 240){
     const bytes = Array.from({length:16}, (_,i) => {
@@ -53,7 +53,7 @@ const server = createServer(async (req, res) => {
     let type, body;
     if (path === '/') [type, body] = ['text/html', html];
     else if (path === '/probe.wasm') [type, body] = ['application/wasm', fixture];
-    else [type, body] = [path.endsWith('.ttf') ? 'font/ttf' : 'text/javascript', await readFile(new URL('.' + path, web))];
+    else [type, body] = [path.endsWith('.ttf') ? 'font/ttf' : 'text/javascript', await readFile(sharedAsset(path) ?? new URL('.' + path, web))];
     res.writeHead(200, { 'content-type': type, 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' });
     res.end(body);
   } catch {
@@ -123,9 +123,9 @@ try {
   await send('Emulation.setDeviceMetricsOverride', {width: 640, height: 480, deviceScaleFactor: 1, mobile: false});
   const pad = await load('controller');
   assert.deepEqual(pad.slice(2), [3,5,0,2,4,0,0,0,0,4,0,0,0,0]);
-  await evaluate('proof.mask=1');
+  await send('Input.dispatchKeyEvent', {type: 'keyDown', code: 'KeyX', key: 'x'});
   await until('proof.samples.at(-1)[7] === 0x80', 'controller A reaches SI');
-  await evaluate('proof.mask=0');
+  await send('Input.dispatchKeyEvent', {type: 'keyUp', code: 'KeyX', key: 'x'});
   await until('proof.samples.at(-1)[7] === 0', 'controller A release reaches SI');
   console.log('N64_MOUSE_BROWSER_CONTROLLER_OK');
   const mouse = await load('mouse');

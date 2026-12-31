@@ -35,6 +35,8 @@ class StageShell(unittest.TestCase):
                 stage.stage(args)
             run.assert_not_called()
         self.assertFalse((args.site / 'packs').exists())
+        self.assertEqual((args.site / 'input.js').read_bytes(),
+                         (stage.WEB.parents[1] / 'runtime/host/wasm/input.js').read_bytes())
 
     def test_missing_import_rejected_before_cli(self):
         with tempfile.TemporaryDirectory() as root:

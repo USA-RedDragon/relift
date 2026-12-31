@@ -1,15 +1,5 @@
-// The host-to-guest 'E' messages (core/menu_wire.h): four little-endian i32 (kind, a, b, c) framed as a
-// 24-byte channel message, and a single-producer single-consumer ring of them in shared memory, so the page
-// can queue input while the program's Worker is blocked inside the guest.
-export const KIND = { view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7, touch: 8, device: 9, rawPad: 10, hidKey: 11, mouse: 12, secondaryPad: 13, theme: 17 };
-
-/** One 'E' message: header (kind 'E', three zeros, length 16) and four i32. */
-export function encode(kind, a = 0, b = 0, c = 0) {
-  const m = new Uint8Array(24), v = new DataView(m.buffer);
-  m[0] = 69; v.setUint32(4, 16, true);
-  [kind, a, b, c].forEach((x, i) => v.setInt32(8 + i * 4, Math.round(x), true));
-  return m;
-}
+import { KIND, encode } from './input.js';
+export { KIND, encode, keyLockFlags, keyMessage } from './input.js';
 
 const MESSAGE = 24, HEAD = 4;
 
@@ -89,37 +79,4 @@ export class OverlayAssembler {
     const [width, height, x, y, w, h] = [0, 2, 4, 6, 8, 10].map((o) => v.getUint16(o, true));
     return { width, height, x, y, w, h, rgba: payload.slice(12, 12 + w * h * 4) };
   }
-}
-
-const KEYS = ['', 'F1', 'Escape', 'Insert', 'Enter', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'Space', 'Tab', 'PageUp', 'PageDown', 'F12'];
-
-const HID_CODES = new Map([
-  ...Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', (letter, i) => [`Key${letter}`, i + 4]),
-  ...Array.from('1234567890', (digit, i) => [`Digit${digit}`, i + 30]),
-  ...Array.from('1234567890', (digit, i) => [`Numpad${digit}`, i + 89]),
-  ...['Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash'].map((code, i) => [code, i + 45]),
-  ...['Semicolon', 'Quote', 'Backquote', 'Comma', 'Period', 'Slash', 'CapsLock'].map((code, i) => [code, i + 51]),
-  ...Array.from({ length: 10 }, (_, i) => [`F${i + 2}`, i + 59]),
-  ...['NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract', 'NumpadAdd'].map((code, i) => [code, i + 83]),
-  ...['ControlLeft', 'ShiftLeft', 'AltLeft', 'MetaLeft', 'ControlRight', 'ShiftRight', 'AltRight', 'MetaRight'].map((code, i) => [code, i + 224]),
-  ['PrintScreen', 70], ['ScrollLock', 71], ['Pause', 72], ['Home', 74], ['Delete', 76], ['End', 77],
-  ['NumpadDecimal', 99], ['ContextMenu', 101],
-  ['IntlRo', 135], ['KanaMode', 136], ['IntlYen', 137], ['Convert', 138], ['NonConvert', 139],
-]);
-
-export function keyLockFlags(e) {
-  return (e.getModifierState?.('CapsLock') ? 0x10 : 0) |
-    (e.getModifierState?.('NumLock') ? 0x20 : 0) |
-    (e.getModifierState?.('ScrollLock') ? 0x40 : 0);
-}
-
-/** The menu keeps its original key indexes; an alternate usage distinguishes keypad Enter. */
-export function keyMessage(e, down, locks = keyLockFlags(e)) {
-  const index = KEYS.indexOf(e.code === 'NumpadEnter' ? 'Enter' : e.code);
-  if (index > 0) {
-    const physical = e.code === 'NumpadEnter' ? 88 << 8 : 0;
-    return encode(KIND.key, index, down ? 1 : 0, locks | physical | (e.shiftKey ? 1 : 0));
-  }
-  const usage = HID_CODES.get(e.code);
-  return usage ? encode(KIND.hidKey, usage, down ? 1 : 0, locks) : null;
 }

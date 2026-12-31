@@ -1,3 +1,4 @@
+import { sharedAsset } from './shared-asset.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -68,7 +69,7 @@ const server = createServer(async (req, res) => {
     let type, body;
     if (path === '/') [type, body] = ['text/html', html];
     else if (path === '/probe.wasm') [type, body] = ['application/wasm', fixture];
-    else [type, body] = [path.endsWith('.ttf') ? 'font/ttf' : 'text/javascript', await readFile(new URL('.' + path, web))];
+    else [type, body] = [path.endsWith('.ttf') ? 'font/ttf' : 'text/javascript', await readFile(sharedAsset(path) ?? new URL('.' + path, web))];
     res.writeHead(200, { 'content-type': type, 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' });
     res.end(body);
   } catch {

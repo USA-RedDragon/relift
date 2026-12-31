@@ -1,3 +1,4 @@
+import { sharedAsset } from './shared-asset.mjs';
 import { createServer } from 'node:http';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -61,7 +62,7 @@ const server = createServer((req,res)=>{
   else if(req.url==='/fixture.wasm') { body=fixture; type='application/wasm'; }
   else if(req.url==='/test-run-worker.js') body=runWorker;
   else if(req.url==='/test-save-worker.js') body=saveWorker;
-  else { try { const p=resolve(web,'.'+req.url); if(!p.startsWith(web+'/'))throw Error(); body=readFileSync(p); } catch {res.writeHead(404);return res.end()} }
+  else { try { const p=resolve(web,'.'+req.url); if(!p.startsWith(web+'/'))throw Error(); body=readFileSync(sharedAsset(req.url) ?? p); } catch {res.writeHead(404);return res.end()} }
   res.writeHead(200,{'Content-Type':type,'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'});res.end(body);
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));

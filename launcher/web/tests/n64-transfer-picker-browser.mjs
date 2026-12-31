@@ -1,3 +1,4 @@
+import { sharedAsset } from './shared-asset.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -91,7 +92,7 @@ const server = createServer((req, res) => {
     const type = name === '/' ? 'text/html' : name.endsWith('.wasm') ? 'application/wasm' :
       name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'application/octet-stream';
     assert.ok(name === '/' || asset === stock || asset === optional || (!!rom && asset === rom) || asset.startsWith(web + '/'));
-    const content = name === '/' ? page : readFileSync(asset);
+    const content = name === '/' ? page : readFileSync(sharedAsset(name) ?? asset);
     res.writeHead(200, {...headers, 'Content-Type':type, 'Cache-Control':'no-store'}).end(content);
   } catch { res.writeHead(404).end(); }
 });
