@@ -1,6 +1,7 @@
 //! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
 mod budgets;
 mod cap;
+pub mod unit_clip;
 pub use super::fast_store::STORE_CAPACITY;
 
 pub use budgets::{SlotKey, emit_unit_keyed};

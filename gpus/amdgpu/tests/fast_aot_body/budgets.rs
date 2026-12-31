@@ -1,6 +1,9 @@
 use super::*;
 use relift_gpu_amdgpu::lower::fast_body::{SlotKey, emit_unit_keyed};
 
+#[path = "unit_clip.rs"]
+mod unit_clip;
+
 const UNIT: SlotKey = SlotKey {
     declared: [3, 1],
     reserved: [3, 1],
@@ -145,11 +148,16 @@ fn inputs(m: &Conditional<'_>, request: Request) -> [Vec<u32>; 4] {
         }
     }
     assert_eq!(m.scratch_words as usize, SCRATCH);
-    assert_eq!(m.publication_words, 901);
-    [abi, vec![CANARY], vec![CANARY; 901], vec![0; SCRATCH]]
+    [
+        abi,
+        vec![CANARY],
+        vec![CANARY; m.publication_words as usize],
+        vec![0; SCRATCH],
+    ]
 }
 
 fn check(m: &Conditional<'_>, request: Request, name: &str) {
+    assert_eq!(m.publication_words, 901);
     let input = inputs(m, request);
     let done = run(&m.compute, &input, m.waves, None);
     let mut scratch = input[3].clone();
