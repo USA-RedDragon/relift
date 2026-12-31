@@ -28,6 +28,9 @@ mod loops;
 #[path = "fast_aot_body/modes.rs"]
 mod modes;
 
+#[path = "fast_aot_body/turnguard.rs"]
+mod turnguard;
+
 #[path = "fast_aot_body/unit.rs"]
 mod unit;
 
@@ -358,6 +361,7 @@ struct Case {
     wide: bool,
     offset: Option<(u32, usize)>,
     peer_denied: bool,
+    signed: bool,
     turns: Option<u32>,
     split_root: bool,
     stores: Option<unit::stores::Issues>,
@@ -625,6 +629,10 @@ impl Case {
                 for (lane, value) in v[2..].iter_mut().enumerate() {
                     *value = match reg {
                         0 => u32::from(self.late && worker == 1) * 4,
+                        18 if self.signed => {
+                            let n = self.turns.unwrap();
+                            if lane == 3 { n } else { n.min(8 * lane as u32) }
+                        }
                         1 if self.modes => lane as u32,
                         1 => 8 * lane as u32,
                         5 if self.stores.is_some() => u32::from(
@@ -682,6 +690,7 @@ impl Case {
             for k in 0..vertices as usize {
                 let at = 656 + k * 5;
                 let lane_z = match self.turns {
+                    Some(n) if self.signed && k == 3 && n > 0 => 0.5_f32.to_bits() + (n - 1),
                     Some(n) if n > 0 && k > 0 => 0.5_f32.to_bits() + (n.min(8 * k as u32) - 1),
                     _ => z,
                 };
@@ -809,6 +818,7 @@ impl Case {
                 14 + 4 * waves as usize + self.turns.filter(|&n| n <= 64).unwrap_or(0) as usize
             }
             _ if self.stores.is_some() => 9 + 4 * waves as usize,
+            _ if self.signed => 14 + self.turns.unwrap().min(64) as usize,
             _ if self.split_root => 0,
             _ if self.turns.is_some() => 14 + self.turns.filter(|&n| n <= 64).unwrap_or(0) as usize,
             Extra::DenyTable => 0,

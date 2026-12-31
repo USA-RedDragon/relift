@@ -132,7 +132,14 @@ pub fn snapshot_sources(graph: &Graph, root: u8) -> Result<(Plan, Vec<Constant>)
 
 /// Each snapshot retains its own entry SGPR pair, even at identical byte offsets.
 pub fn snapshot_roots(graph: &Graph, roots: &[u8]) -> Result<(Plan, Vec<Snapshot>), &'static str> {
-    let plan = structure(graph)?;
+    sources(graph, roots, structure(graph)?)
+}
+
+pub(super) fn sources(
+    graph: &Graph,
+    roots: &[u8],
+    plan: Plan,
+) -> Result<(Plan, Vec<Snapshot>), &'static str> {
     if roots.is_empty()
         || roots
             .iter()

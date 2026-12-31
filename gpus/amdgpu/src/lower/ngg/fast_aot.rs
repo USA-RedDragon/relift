@@ -376,6 +376,37 @@ impl<'a> Contract<'a> {
         Self::check(graph, controls)
     }
 
+    /// Opt in to bounded signed Wave64 pretests after exchange. Same ordinary
+    /// launch requirements as `OrdinaryGraph::compare`. Only for conditional
+    /// workers with converged lane and wait checks and group fault reduction.
+    pub fn check_turn_guarded(
+        original: &'a [u32],
+        ordinary: &crate::cfg::Graph,
+        controls: Controls,
+    ) -> Result<Self, String> {
+        if controls.single_phase() {
+            return Err("FAST signed phase".into());
+        }
+        let graph = OrdinaryGraph::compare_turn_guarded(original, ordinary)?;
+        let contract = Self::check(graph, controls)?;
+        for guard in &contract.graph.guards {
+            if let super::fast_graph::Limit::Signed { vector } = guard.limit {
+                for k in guard.header..=guard.latch {
+                    let row = &contract.access[k];
+                    let i = contract.graph.graph().nodes[k].inst;
+                    if row.write.contains(&Vector(vector))
+                        || !i.name().starts_with("V_CMPX_")
+                            && (row.write.contains(&Scalar(126))
+                                || row.write.contains(&Scalar(127)))
+                    {
+                        return Err("FAST signed invariant".into());
+                    }
+                }
+            }
+        }
+        Ok(contract)
+    }
+
     pub fn check(graph: OrdinaryGraph<'a>, controls: Controls) -> Result<Self, String> {
         Self::check_inner(graph, controls, None)
     }

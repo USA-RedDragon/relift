@@ -3675,7 +3675,7 @@ fn translate_observed(
                 _ if is_branch(name) => {
                     let c = t.branch_cond(i)?;
                     if let Some((plan, wave)) = entry_wave
-                        && name == "S_CBRANCH_SCC0"
+                        && matches!(name, "S_CBRANCH_SCC0" | "S_CBRANCH_EXECZ")
                     {
                         plan.check_turn(&mut t, wave, k, c)?;
                     }

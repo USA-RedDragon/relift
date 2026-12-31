@@ -148,7 +148,7 @@ pub(super) fn refine(
         let reg = Scalar(u32::from(r));
         if guards
             .iter()
-            .any(|g| g.bound == u32::from(r) || g.root == r || g.root + 1 == r)
+            .any(|g| matches!(g.limit, crate::lower::fast_graph::Limit::Snapshot {root,bound,..} if bound == u32::from(r) || root == r || root + 1 == r))
             || nodes.iter().zip(c.access()).skip(end).any(|(node, row)| {
                 row.read.contains(&reg)
                     && proven.get(&node.word).copied().unwrap_or_default() & (1_u128 << r) == 0

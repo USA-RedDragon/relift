@@ -1,7 +1,7 @@
 //! A common, word-preserving input for ordinary FAST wave consumers.
 
 mod loops;
-pub(in crate::lower) use loops::Guard;
+pub(in crate::lower) use loops::{Guard, Limit};
 
 use crate::cfg::{Flow, Graph};
 use crate::{Decode, Inst, Isa};
@@ -43,6 +43,13 @@ impl<'a> OrdinaryGraph<'a> {
     /// following its impossible taken edge could enter an invalid suffix.
     pub fn compare(original: &'a [u32], ordinary: &Graph) -> Result<Self, &'static str> {
         Self::compare_in(original, ordinary, loops::Phase::AfterExchange)
+    }
+
+    pub(super) fn compare_turn_guarded(
+        original: &'a [u32],
+        ordinary: &Graph,
+    ) -> Result<Self, &'static str> {
+        Self::compare_in(original, ordinary, loops::Phase::Guarded)
     }
 
     pub(super) fn compare_unit(

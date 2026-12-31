@@ -6,7 +6,9 @@ use super::{
     layout, op, target, translate,
 };
 use crate::lower::fast_aot::MAX_USERS;
-use crate::lower::fast_graph::Guard;
+use crate::lower::fast_graph::{Guard, Limit};
+
+mod turnguard;
 use crate::{Decode, Isa};
 
 const HEADER: u32 = 1;
@@ -378,7 +380,10 @@ impl Plan {
     /// roots makes any reached limit equal, even for disjoint worker masks.
     fn check_roots(&self, t: &mut Tx, wave: Wave) -> Res<()> {
         for guard in &self.hooks.guards {
-            for reg in [guard.root, guard.root + 1] {
+            let Limit::Snapshot { root, .. } = guard.limit else {
+                continue;
+            };
+            for reg in [root, root + 1] {
                 let slot = self
                     .users
                     .iter()
@@ -403,19 +408,25 @@ impl Plan {
         let Some(guard) = self.hooks.guards.iter().find(|g| g.exit == k) else {
             return Ok(());
         };
+        let Limit::Snapshot {
+            bound: reg, start, ..
+        } = guard.limit
+        else {
+            return turnguard::check(t, wave, exit);
+        };
         let ok = wave.ok(t);
         t.when(ok, |t| {
             let counter = t.var(0);
             let frozen = t.var(0);
             let used = t.ld(counter);
             let first = t.testk(op::I_EQUAL, used, 0);
-            let value = t.sreg(guard.bound);
+            let value = t.sreg(reg);
             let old = t.ld(frozen);
             let bound = t.sel(first, value, old);
             t.st(frozen, bound);
             let changed = t.test(op::I_NOT_EQUAL, bound, value);
-            let positive = t.testk(op::U_GREATER_THAN, bound, guard.start);
-            let delta = t.opk(op::I_SUB, bound, guard.start);
+            let positive = t.testk(op::U_GREATER_THAN, bound, start);
+            let delta = t.opk(op::I_SUB, bound, start);
             let zero = t.cu(0);
             let turns = t.sel(positive, delta, zero);
             let over = t.testk(op::U_GREATER_THAN, turns, Guard::TURNS);

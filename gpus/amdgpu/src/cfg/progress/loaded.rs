@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 mod partition;
 mod snapshot;
+pub(crate) mod turnguard;
 pub use snapshot::{Snapshot, snapshot_roots, snapshot_sources};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -25,6 +26,10 @@ impl Plan {
     /// at least the first active lane, so Wave64 needs at most 63 extra visits.
     pub fn partitions(&self) -> &BTreeMap<usize, u64> {
         &self.partitions
+    }
+
+    pub(crate) fn into_loops(self) -> BTreeMap<usize, Loop> {
+        self.loops
     }
 
     pub fn loops(&self) -> &BTreeMap<usize, Loop> {
