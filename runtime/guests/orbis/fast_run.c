@@ -1,6 +1,6 @@
 /** @file fast_run.c
  * @brief Detached consumer of fast_entry, fast_ranges, fast_slots and fast_commit. */
-#include "fast_draw_internal.h"
+#include "fast_unit_draw_internal.h"
 #include "fast_unit_run_internal.h"
 #include "compute.h"
 #include "orbis_int.h"
@@ -625,8 +625,11 @@ const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in
     return compute(&request, in, out, geometry);
 }
 
-const char *rl_fast_unit_run(const rl_fast_unit_match *match, const rl_fast_inputs *in, rl_fast_token *out)
+const char *rl_fast_unit_compute(const rl_fast_unit_match *match, const rl_fast_inputs *in,
+                                 rl_fast_token *out, rl_fast_geometry *geometry)
 {
+    if (geometry)
+        *geometry = (rl_fast_geometry){ 0 };
     if (!out)
         return "FAST result";
     *out = (rl_fast_token){ 0 };
@@ -637,7 +640,16 @@ const char *rl_fast_unit_run(const rl_fast_unit_match *match, const rl_fast_inpu
     const rl_fast_wave *waves[] = { &wave };
     const fast_request request = { .candidate = &match->pin->candidate, .variant = match->variant,
         .launch = &match->snapshot.launch, .wave = waves, .unit = &match->snapshot.group };
-    return compute(&request, in, out, NULL);
+    rl_fast_geometry pending = { 0 };
+    why = compute(&request, in, out, geometry ? &pending : NULL);
+    if (!why && geometry)
+        *geometry = pending;
+    return why;
+}
+
+const char *rl_fast_unit_run(const rl_fast_unit_match *match, const rl_fast_inputs *in, rl_fast_token *out)
+{
+    return rl_fast_unit_compute(match, in, out, NULL);
 }
 
 const char *rl_fast_run(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out)

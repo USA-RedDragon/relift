@@ -1,6 +1,6 @@
 /** @file fast_pair.c
  * @brief Pair sealed FAST and pixel emissions before any resource access. */
-#include "fast_pair.h"
+#include "fast_unit_draw_internal.h"
 
 #include <string.h>
 
@@ -341,23 +341,26 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
     return NULL;
 }
 
-const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_input *d, rl_fast_pair *out)
+static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_match *unit,
+                               const rl_fast_pair_input *d, rl_fast_pair *out)
 {
     if (!d || !out || d->version != RL_FAST_PAIR_VERSION || d->complete != 1 || d->unknown)
         return "schema";
-    if (!match || match != d->match || !d->candidate || match->candidate != d->candidate ||
-        !d->variant || match->variant != d->variant || !d->pixel || d->pixel_count != 1)
+    if ((!unit && !match) || match != d->match || !d->candidate || !d->variant || !d->pixel || d->pixel_count != 1)
         return "identity";
-    const rl_fast_candidate *c = match->candidate;
-    const rl_fast_variant *v = match->variant;
-    const rl_orbis_fast_launch *l = &match->launch;
+    const rl_fast_candidate *c = unit ? &unit->pin->candidate : match->candidate;
+    const rl_fast_variant *v = unit ? unit->variant : match->variant;
+    const rl_orbis_fast_launch *l = unit ? &unit->snapshot.launch : &match->launch;
+    if (c != d->candidate || v != d->variant)
+        return "identity";
     const rl_orbis_graphics *p = d->pixel;
     if ((v != &c->variants[0] && v != &c->variants[1]) || d->reader.data != c->reader.data ||
         d->reader.count != c->reader.count || d->fragment.data != p->spv || p->spv_bytes % 4 ||
         d->fragment.count != p->spv_bytes / 4)
         return "identity";
     if (c->version != 1 || c->stage != 2 || c->wave_size != 64 || v->waves != (v == &c->variants[0] ? 1u : 2u) ||
-        l->wave_size != 64 || l->stages != 0x82030 || l->primitive != RL_ORBIS_PRIM_POINTS || l->count != 1 ||
+        l->wave_size != 64 || l->stages != 0x82030 ||
+        (!unit && (l->primitive != RL_ORBIS_PRIM_POINTS || l->count != 1)) ||
         l->instances != 1 || l->out_primitive != 2 || c->idx_format != 1 || l->idx_format != 1 ||
         (l->pos_format != 4 && l->pos_format != 0x44) || l->out_config != c->out_config)
         return "geometry";
@@ -398,6 +401,40 @@ const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_in
         return stop;
     *out = (rl_fast_pair){ c, v, p, d->reader, d->fragment, d->input_count, d->profile, d->width, d->height, pin };
     return NULL;
+}
+
+const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_input *d, rl_fast_pair *out)
+{
+    return pair_stages(match, NULL, d, out);
+}
+
+const char *rl_fast_unit_pair(const rl_fast_unit_draw_input *unit, rl_fast_pair *pair)
+{
+    const rl_fast_unit_match *m = unit->match;
+    const rl_fast_pair_input *d = &unit->raster;
+    if (!m || !m->pin || m->open != RL_FAST_UNIT_SEPARATE_OBSERVATIONS)
+        return "FAST unit observations";
+    const rl_orbis_fast_launch *l = &m->snapshot.launch;
+    const char *why = rl_fast_unit_shape(&m->snapshot.group);
+    if (!why)
+        why = rl_fast_unit_bounds(&m->snapshot);
+    if (why)
+        return why;
+    if (m->variant != &m->pin->candidate.variants[0] || l->subgroup != 1 || l->initiator != 2)
+        return "FAST unit pair launch";
+    if (l->count != 3)
+        return "FAST unit input count";
+    if (l->primitive != RL_ORBIS_PRIM_TRIANGLES)
+        return "FAST unit input topology";
+    if (l->out_primitive != 2 || d->topology != RL_ORBIS_PRIM_TRIANGLES)
+        return "FAST unit output topology";
+    if (d->layer)
+        return "FAST layer";
+    if (m->pin->candidate.publication_abi != 1 || d->clip || d->input_count || d->profile != RL_FAST_PS_CATALOG)
+        return "FAST unit POS0 catalog only";
+    if (!unit->pixel || d->pin_count != 1 || d->pins != unit->pixel || d->pixel != unit->pixel->pixel)
+        return "FAST unit pixel pin";
+    return pair_stages(NULL, m, d, pair);
 }
 
 const char *rl_orbis_fast_pair_record(const rl_fast_pair *pair, rl_fast_words record)

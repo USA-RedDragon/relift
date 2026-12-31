@@ -1,6 +1,6 @@
 /** @file fast_draw.c
  * @brief Single-use, private FAST raster transaction for authored geometry. */
-#include "fast_draw_internal.h"
+#include "fast_unit_draw_internal.h"
 #include "compute.h"
 #include "draw.h"
 #include "vkg_types.h"
@@ -385,8 +385,8 @@ static const char *read_pixels(fast_raster *j, const rl_fast_inputs *in, const r
     return why;
 }
 
-const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *in,
-                         const rl_fast_target *target, rl_fast_pixels *out)
+static const char *draw_private(const rl_fast_unit_draw_input *unit, const rl_fast_pair_input *draw,
+                                const rl_fast_inputs *in, const rl_fast_target *target, rl_fast_pixels *out)
 {
     if (!out)
         return "FAST pixel result";
@@ -398,7 +398,7 @@ const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *i
     if (draw && draw->blend)
         return "FAST blend";
     rl_fast_pair pair;
-    const char *why = rl_fast_draw_pair(draw, &pair);
+    const char *why = unit ? rl_fast_unit_pair(unit, &pair) : rl_fast_draw_pair(draw, &pair);
     if (why)
         return why;
     if (!target->seed || target->bytes != (size_t)pair.width * pair.height * 4)
@@ -409,7 +409,8 @@ const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *i
     if (!j)
         return "FAST raster job";
     rl_fast_token token;
-    why = rl_fast_compute(draw->match, in, &token, &j->geometry);
+    why = unit ? rl_fast_unit_compute(unit->match, in, &token, &j->geometry) :
+                 rl_fast_compute(draw->match, in, &token, &j->geometry);
     if (why) {
         free(j);
         return why;
@@ -422,6 +423,8 @@ const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *i
         why = rl_orbis_fast_pair_record(&pair, record);
     if (!why)
         why = rl_fast_check_command(record, j->geometry.vertices, j->geometry.triangles, 64 * pair.variant->waves);
+    if (!why && unit)
+        why = rl_fast_unit_draw_record(unit, in, &j->geometry, record);
     if (!why)
         why = support(j, &pair);
     if (!why)
@@ -443,4 +446,21 @@ const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *i
     free(token.data);
     release_raster(&j->retired);
     return why;
+}
+
+const char *rl_fast_draw(const rl_fast_pair_input *draw, const rl_fast_inputs *in,
+                         const rl_fast_target *target, rl_fast_pixels *out)
+{
+    return draw_private(NULL, draw, in, target, out);
+}
+
+const char *rl_fast_unit_draw(const rl_fast_unit_draw_input *unit, const rl_fast_inputs *in,
+                              const rl_fast_target *target, rl_fast_pixels *out)
+{
+    if (!unit) {
+        if (out)
+            *out = (rl_fast_pixels){ 0 };
+        return "FAST unit draw";
+    }
+    return draw_private(unit, &unit->raster, in, target, out);
 }
