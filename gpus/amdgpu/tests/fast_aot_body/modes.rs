@@ -44,3 +44,79 @@ fn combined_and_scalar() {
         }
     }
 }
+
+#[test]
+fn detached_draw() {
+    let words = program();
+    let c = contract(&words);
+    for waves in [1, 2] {
+        let module = emit(&c, waves, &USERS, false).unwrap();
+        Case {
+            modes: true,
+            copied: true,
+            ..Case::default()
+        }
+        .check(&format!("copied{waves}"), &module);
+    }
+}
+
+pub(super) fn copied<'a>(
+    name: &str,
+    pin: &'a Conditional<'_>,
+    mut abi: Vec<u32>,
+    mut data: Vec<u32>,
+) -> (&'a [u32], Vec<u32>, Vec<u32>) {
+    use relift_gpu_amdgpu::lower::fast_body::snapshot::Authored;
+
+    let mut original = program();
+    let mut state = controls();
+    let copy = Authored::copy(&original, state, &abi, &data).unwrap();
+    let check = |snapshot: Authored| snapshot.select(pin).err();
+    let mut sibling = original.clone();
+    sibling.push(END);
+    assert_eq!(
+        check(Authored::copy(&sibling, state, &abi, &data).unwrap()),
+        Some("FAST snapshot original")
+    );
+    let short = &data[..data.len() / 2];
+    assert_eq!(
+        check(Authored::copy(&original, state, &abi, short).unwrap()),
+        Some("FAST snapshot window")
+    );
+    state = with_users(8);
+    assert_eq!(
+        check(Authored::copy(&original, state, &abi, &data).unwrap()),
+        Some("FAST snapshot controls")
+    );
+    assert_eq!(
+        Authored::copy(&original, controls(), &abi[..47], &data).err(),
+        Some("FAST snapshot extent")
+    );
+    abi[80] ^= 1;
+    assert_eq!(
+        check(Authored::copy(&original, controls(), &abi, &data).unwrap()),
+        Some("FAST snapshot lanes")
+    );
+    abi[80] ^= 1;
+    abi[44] ^= 3;
+    assert_eq!(
+        check(Authored::copy(&original, controls(), &abi, &data).unwrap()),
+        Some("FAST snapshot entry")
+    );
+    abi[44] ^= 3;
+    abi[48] = 0;
+    assert_eq!(
+        check(Authored::copy(&original, controls(), &abi, &data).unwrap()),
+        Some("FAST snapshot start")
+    );
+    original.fill(0);
+    abi.fill(0);
+    data.fill(0);
+    assert_eq!(
+        check(Authored::copy(&original, state, &abi, &data).unwrap()),
+        Some("FAST snapshot original")
+    );
+    let draw = copy.select(pin).expect("detached shader after overwrite");
+    fixture(name, "vert", draw.reader);
+    (draw.compute, draw.entry, draw.window)
+}

@@ -350,6 +350,7 @@ struct Case {
     mul_nan: bool,
     clip_x: bool,
     modes: bool,
+    copied: bool,
     wide: bool,
     offset: Option<(u32, usize)>,
     peer_denied: bool,
@@ -749,11 +750,16 @@ impl Case {
         }
         want[10] = reason;
         want[11] = if reason == 0 { 1 } else { 2 };
+        let (compute, abi, data) = if self.copied {
+            modes::copied(name, module, abi, data)
+        } else {
+            (module.compute.as_slice(), abi, data)
+        };
         let inputs = [abi, data, vec![CANARY; capacity], vec![0; scratch]];
         if self.wide {
             wide::short_buffers(module, &inputs);
         }
-        let done = run(&module.compute, &inputs, waves, table.as_deref());
+        let done = run(compute, &inputs, waves, table.as_deref());
         if reason != 0 {
             assert!(
                 !done
@@ -775,12 +781,7 @@ impl Case {
                 );
             }
         }
-        let traced = run(
-            &trace_reads(&module.compute),
-            &inputs,
-            waves,
-            table.as_deref(),
-        );
+        let traced = run(&trace_reads(compute), &inputs, waves, table.as_deref());
         let reads = traced
             .stores
             .iter()
@@ -804,7 +805,7 @@ impl Case {
         };
         assert_eq!(reads, expected_reads, "{name}: window reads");
         for (ext, words) in [
-            ("spv", &module.compute),
+            ("spv", compute),
             ("abi", &inputs[0]),
             ("mem", &inputs[1]),
             ("in", &inputs[3]),

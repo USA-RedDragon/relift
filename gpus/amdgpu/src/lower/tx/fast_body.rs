@@ -32,6 +32,8 @@ pub fn loop_stop(reason: u32) -> Option<&'static str> {
     }
 }
 
+pub mod snapshot;
+
 /// Code plus unresolved requirements, not a pipeline. Match the original
 /// words, controls, all `open` predicates and the exact entry key. Reserve
 /// disjoint bindings: immutable records and authorised window, publication_words
