@@ -127,13 +127,99 @@ TEST(sv_audio_starts_with_pcm_queued_after_window_startup)
     resumed = primed = false;
     boot_runner(true, true);
     CHECK(!resumed);
-    for (unsigned i = 1; i <= 4; i++)
-        catch_up(&H, i * 2 * sv_field_clocks(&H.m));
+    for (uint64_t t = POLL_CLOCKS; t < 336000; t += POLL_CLOCKS) {
+        catch_up(&H, t);
+        CHECK(!resumed);
+    }
+    catch_up(&H, 83u * POLL_CLOCKS);
     CHECK(resumed && primed);
-    CHECK_EQ(wall_ns, 1078720000);
+    CHECK_EQ(wall_ns, 1084992000);
     rl_audio_close(H.audio);
     rl_audio_set_backend(NULL);
     end_runner();
+}
+
+/** @brief A pull device can be a full 1024-sample read ahead of the playback cursor. */
+static uint64_t started_ns, written, presented[64];
+static unsigned pictures, dry;
+
+static uint32_t remaining(rl_audio_out *out)
+{
+    (void)out;
+    uint64_t played = started_ns ? pacing_test_played(wall_ns - started_ns, 0, AUDIO_RATE) : 0;
+    return pacing_test_queued(written, played);
+}
+
+static void submit(rl_audio_out *out, const int16_t *pcm, uint32_t frames)
+{
+    (void)pcm;
+    if (started_ns) {
+        uint32_t available = remaining(out);
+        for (unsigned ahead = 1; ahead <= 1024; ahead++)
+            if (available <= ahead)
+                dry++;
+    }
+    written += frames;
+}
+
+static void start_device(rl_audio_out *out, bool paused)
+{
+    (void)out;
+    if (!paused)
+        started_ns = wall_ns;
+}
+
+static void stall(rl_window *w, const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t sw, uint32_t sh)
+{
+    (void)w;
+    (void)pixels;
+    (void)width;
+    (void)height;
+    (void)sw;
+    (void)sh;
+    if (pictures == 11 || pictures == 39)
+        wait_ns(60000000);
+    presented[pictures++] = wall_ns;
+}
+
+TEST(sv_stalled_present_recovers_without_dry_audio_or_a_picture_burst)
+{
+    static const rl_audio_backend sound = {.write = submit, .pause = start_device, .queued = remaining};
+    static const rl_window_backend screen = {.present_rgb = stall};
+    rl_audio_out out = {.b = &sound};
+    boot_runner(true, false);
+    H.audio = &out;
+    window.b = &screen;
+    written = started_ns = pictures = dry = 0;
+    uint64_t cycles = 0;
+    while (pictures < 64) {
+        cycles += POLL_CLOCKS;
+        catch_up(&H, cycles);
+    }
+    CHECK_EQ(dry, 0);
+    CHECK_EQ(pictures, 64);
+    CHECK_EQ(written, (cycles * AUDIO_RATE + SV_CLOCK_HZ - 1) / SV_CLOCK_HZ);
+    CHECK_EQ(H.m.snd.dropped, 0);
+    CHECK_EQ(wall_ns, 1000000000ull + cycles * 250u);
+    for (unsigned i = 2; i < pictures; i++)
+        CHECK(presented[i] - presented[i - 2] >= 20000000);
+    CHECK_EQ(started_ns, 1084992000);
+    window.b = NULL;
+    end_runner();
+}
+
+TEST(sv_recovery_budget_includes_100_ms_but_not_a_longer_pause)
+{
+    for (uint64_t extra = 0; extra <= 1; extra++) {
+        boot_runner(true, false);
+        uint64_t field = sv_field_clocks(&H.m);
+        catch_up(&H, 2 * field);
+        wait_ns(100000000 + extra);
+        uint64_t before = wall_ns;
+        catch_up(&H, 3 * field);
+        CHECK_EQ(wall_ns - before, extra ? field * 250u : 0);
+        end_runner();
+    }
 }
 
 TEST(sv_one_frame_notification_per_pair)

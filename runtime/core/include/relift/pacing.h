@@ -48,11 +48,12 @@ typedef struct rl_pacing_frame_clock {
 /** @brief Increase a zero-initialized deadline by numerator_ns/denominator.
  * Keep the exact sub-nanosecond phase as a rational, even on rate changes.
  * The denominator must be nonzero and the LCM of denominators with nonzero
- * fractional contributions must fit in rl_pacing_fraction (64 bits on PPC32; enough for two uint32_t rates). Re-anchor only when strictly
- * more than four intervals late. Zero return means no sleep.
+ * fractional contributions must fit in rl_pacing_fraction (64 bits on PPC32; enough for two uint32_t rates).
+ * Re-anchor only when strictly more than recovery_ns late, or four intervals
+ * when recovery_ns is zero. Zero return means no sleep.
  */
-static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *clock, uint64_t now_ns,
-                                                      uint64_t numerator_ns, uint32_t denominator)
+static inline uint64_t rl_pacing_frame_wait_bounded_ns(rl_pacing_frame_clock *clock, uint64_t now_ns,
+                                                       uint64_t numerator_ns, uint32_t denominator, uint64_t recovery_ns)
 {
     uint64_t interval = numerator_ns / denominator;
     uint32_t fraction = (uint32_t)(numerator_ns % denominator);
@@ -88,10 +89,32 @@ static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *cloc
     } else if (!clock->denominator) {
         clock->denominator = 1;
     }
-    if (!clock->deadline_ns || now_ns > clock->deadline_ns + 4 * interval)
+    if (!clock->deadline_ns || now_ns > clock->deadline_ns + (recovery_ns ? recovery_ns : 4 * interval))
         clock->deadline_ns = now_ns;
     clock->deadline_ns += interval;
     return clock->deadline_ns > now_ns ? clock->deadline_ns - now_ns : 0;
+}
+
+/** @brief Keep the default four-interval re-anchor for callers without a recovery budget. */
+static inline uint64_t rl_pacing_frame_wait_ratio_ns(rl_pacing_frame_clock *clock, uint64_t now_ns,
+                                                      uint64_t numerator_ns, uint32_t denominator)
+{
+    return rl_pacing_frame_wait_bounded_ns(clock, now_ns, numerator_ns, denominator, 0);
+}
+
+/** @brief While catching up, leave three quarters of a picture between handoffs.
+ * After a missed picture, leave the same gap from the end of the stall.
+ * Feed the audio before this wait so that recovery cannot starve the device.
+ */
+static inline uint64_t rl_pacing_recovery_wait_ns(const rl_pacing_frame_clock *clock, uint64_t now_ns,
+                                                 uint64_t last_ns, uint64_t picture_ns)
+{
+    if (!last_ns)
+        return 0;
+    if (now_ns > clock->deadline_ns + picture_ns && now_ns > last_ns + 2 * picture_ns)
+        last_ns = now_ns;
+    uint64_t earliest = last_ns + picture_ns * 3 / 4;
+    return earliest > now_ns ? earliest - now_ns : 0;
 }
 
 /** @brief Index of the latest boundary at or before elapsed_ns on a fixed rational grid.

@@ -28,6 +28,8 @@
 #include "cpu.h"
 
 #define AUDIO_RATE 44100u
+/** @brief One 60 ms stall and a 1024-frame device request at 44.1 kHz. */
+#define AUDIO_PRIME_CLOCKS (84u * (SV_CLOCK_HZ / 1000u))
 #define AUDIO_CHUNK 1024u
 #define SCALE 3u
 #define PIXELS (SV_LCD_W * SV_LCD_H)
@@ -47,7 +49,7 @@ typedef struct host {
 #ifndef __wasi__
     rl_frame_stats stats;
     rl_pacing_frame_clock clock;
-    uint64_t paced_at, fields;
+    uint64_t paced_at, fields, last_present;
 #endif
     bool playing;
     uint64_t frames, seen, stop_frames, hash;
@@ -98,11 +100,14 @@ static void frame(host *h, uint64_t now)
             h->rgb[3 * i + 1] = (uint8_t)(h->picture[i] >> 8);
             h->rgb[3 * i + 2] = (uint8_t)h->picture[i];
         }
+#ifndef __wasi__
+        uint64_t picture_ns = 2 * sv_field_clocks(&h->m) * 1000000000ull / SV_CLOCK_HZ;
+        uint64_t delay = rl_pacing_recovery_wait_ns(&h->clock, rl_clock_ns(), h->last_present, picture_ns);
+        if (delay)
+            rl_sleep_ns(delay);
+        h->last_present = rl_clock_ns();
+#endif
         rl_window_present_rgb(h->win, h->rgb, SV_LCD_W, SV_LCD_H);
-        if (h->audio && !h->playing && h->m.snd.frames >= AUDIO_RATE / 20u) {
-            rl_audio_pause(h->audio, false);
-            h->playing = true;
-        }
     }
     if (h->stop_frames && h->frames >= h->stop_frames) {
         h->hash = picture_hash(h);
@@ -117,13 +122,20 @@ static void catch_up(host *h, uint64_t now)
     sv_catch_up(&h->m, now);
 #ifndef __wasi__
     uint64_t fields = 2 * h->m.lcd.frames + h->m.lcd.field;
-    if (h->win && h->fields != fields) {
+    bool prime = h->audio && !h->playing && now >= AUDIO_PRIME_CLOCKS;
+    if (h->win && (h->fields != fields || prime)) {
         uint64_t elapsed = now - h->paced_at;
         h->paced_at = now;
         h->fields = fields;
-        uint64_t wait = rl_pacing_frame_wait_ratio_ns(&h->clock, rl_clock_ns(), elapsed * 1000000000ull, SV_CLOCK_HZ);
+        uint64_t wait = rl_pacing_frame_wait_bounded_ns(&h->clock, rl_clock_ns(), elapsed * 1000000000ull,
+                                                       SV_CLOCK_HZ, 100000000ull);
         if (wait)
             rl_sleep_ns(wait);
+        if (prime) {
+            drain_audio(h, now);
+            rl_audio_pause(h->audio, false);
+            h->playing = true;
+        }
     }
 #endif
     while (!h->stop && h->seen < h->m.lcd.frames) {
