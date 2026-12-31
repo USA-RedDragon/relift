@@ -6,6 +6,9 @@ use super::{Options, Stage, dense_parameters, graphics_reachable, pixel_key, tab
 use relift_gpu_amdgpu::lower::sampled_exports;
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
+mod pin;
+pub use pin::{verify_pin, with_pin};
+
 #[cfg(test)]
 mod tests;
 
