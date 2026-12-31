@@ -34,7 +34,12 @@ impl Case {
         let size = 48 + writers.len() * STRIDE;
         let mut input = vec![0; size];
         input[42..48].copy_from_slice(&[1, size as u32, writers.len() as u32, 7, 0xc0, 4]);
-        for (w, record) in input[48..].chunks_exact_mut(STRIDE).enumerate() {
+        for (w, record) in input[48..]
+            .as_chunks_mut::<STRIDE>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             let id = w as u32;
             record[..10].copy_from_slice(&[127, id, id << 24, writers[w], 0, 0, 0, 0, 127, 127]);
             record[10..17].copy_from_slice(&[8, 9, 10, 11, 12, 13, 14]);
@@ -81,7 +86,7 @@ impl Case {
         let mut want = vec![0; 7696];
         want[..2].copy_from_slice(&faults);
         want[12] = faults[0] | faults[1];
-        for (w, record) in self.input[48..].chunks_exact(STRIDE).enumerate() {
+        for (w, record) in self.input[48..].as_chunks::<STRIDE>().0.iter().enumerate() {
             if faults[w] != 0 {
                 continue;
             }
@@ -115,8 +120,8 @@ impl Case {
         .unwrap();
         assert!(done.notes.is_empty(), "{name}: {:?}", done.notes);
         assert!(done.stores.iter().all(|s| s.addr >= 0x30000));
-        for (k, data) in done.mem.regions[2].1.chunks_exact(4).enumerate() {
-            let got = u32::from_le_bytes(data.try_into().unwrap());
+        for (k, data) in done.mem.regions[2].1.as_chunks::<4>().0.iter().enumerate() {
+            let got = u32::from_le_bytes(*data);
             assert_eq!(got, want[k], "{name} scratch word {k}");
         }
         if let Some(dir) = std::env::var_os("RELIFT_LDS_FIXTURES") {

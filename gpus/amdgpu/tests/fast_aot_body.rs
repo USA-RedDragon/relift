@@ -389,7 +389,11 @@ impl Case {
                 triangles << 12,
                 prim_mask,
             ]);
-            for (&(reg, lanes), v) in module.rows.iter().zip(row[32..].chunks_exact_mut(66)) {
+            for (&(reg, lanes), v) in module
+                .rows
+                .iter()
+                .zip(row[32..].as_chunks_mut::<66>().0.iter_mut())
+            {
                 v[0] = lanes as u32;
                 v[1] = (lanes >> 32) as u32;
                 for (lane, value) in v[2..].iter_mut().enumerate() {
@@ -465,9 +469,9 @@ impl Case {
         for (binding, words) in expected.into_iter().enumerate() {
             let got = &done.mem.regions[binding].1;
             assert_eq!(got.len(), 4 * words.len());
-            for (k, word) in got.chunks_exact(4).enumerate() {
+            for (k, word) in got.as_chunks::<4>().0.iter().enumerate() {
                 assert_eq!(
-                    u32::from_le_bytes(word.try_into().unwrap()),
+                    u32::from_le_bytes(*word),
                     words[k],
                     "{name} binding {binding} word {k}"
                 );

@@ -101,8 +101,8 @@ fn check(name: &str, code: &[u32], abi: &[u32], want: &[u32]) {
     .unwrap();
     assert!(done.notes.is_empty(), "{name}: {:?}", done.notes);
     assert!(done.stores.iter().all(|s| s.addr >= 0x30000));
-    for (k, data) in done.mem.regions[2].1.chunks_exact(4).enumerate() {
-        let got = u32::from_le_bytes(data.try_into().unwrap());
+    for (k, data) in done.mem.regions[2].1.as_chunks::<4>().0.iter().enumerate() {
+        let got = u32::from_le_bytes(*data);
         assert_eq!(got, want[k], "{name}: ALU scratch word {k}");
     }
     if let Some(dir) = std::env::var_os("RELIFT_ALU_FIXTURES") {
@@ -119,7 +119,7 @@ fn fixture(waves: u32, seed: u32) -> (Vec<u32>, Vec<u32>) {
     abi[42..48].copy_from_slice(&[1, size as u32, waves, 11, 0xc0, 8]);
     let mut want = vec![0; 7696];
     want[12] = waves;
-    for (n, w) in abi[48..].chunks_exact_mut(STRIDE).enumerate() {
+    for (n, w) in abi[48..].as_chunks_mut::<STRIDE>().0.iter_mut().enumerate() {
         let id = n as u32;
         let key = seed + id;
         w[..10].copy_from_slice(&[
@@ -141,7 +141,7 @@ fn fixture(waves: u32, seed: u32) -> (Vec<u32>, Vec<u32>) {
         let dst = &mut want[16 + n * OUT..][..OUT];
         dst[0] = key;
         dst[9..13].copy_from_slice(&[5, 9, 0x80000004, 0x80000008]);
-        for (v, row) in w[32..].chunks_exact_mut(66).enumerate() {
+        for (v, row) in w[32..].as_chunks_mut::<66>().0.iter_mut().enumerate() {
             row[..2].fill(u32::MAX);
             for (l, x) in row[2..].iter_mut().enumerate() {
                 let lane = l as u32;
@@ -182,7 +182,12 @@ fn carry_votes_first_lane_and_empty_exec() {
         let code = options().fast_alu_audit(INT, waves).unwrap();
         for seed in [10, 123] {
             let (abi, mut want) = fixture(waves, seed);
-            for dst in want[16..].chunks_exact_mut(OUT).take(waves as usize) {
+            for dst in want[16..]
+                .as_chunks_mut::<OUT>()
+                .0
+                .iter_mut()
+                .take(waves as usize)
+            {
                 let packed = 16 + 2 * 64;
                 let first = [dst[packed + 2], dst[packed + 35], dst[packed]];
                 dst[0] += 7;
@@ -211,7 +216,12 @@ fn separate_rounding_signed_zero_flush_and_sdwa() {
     for waves in [1, 2] {
         let code = options().fast_alu_audit(FLOAT, waves).unwrap();
         let (abi, mut want) = fixture(waves, 23);
-        for dst in want[16..].chunks_exact_mut(OUT).take(waves as usize) {
+        for dst in want[16..]
+            .as_chunks_mut::<OUT>()
+            .0
+            .iter_mut()
+            .take(waves as usize)
+        {
             for (lane, result) in ACTIVE
                 .into_iter()
                 .zip([0, 0x80000000, 0x00800000, 0x40e00000])

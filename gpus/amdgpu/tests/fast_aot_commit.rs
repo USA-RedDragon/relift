@@ -71,7 +71,7 @@ impl Scene {
         let len = 48 + 98 * self.waves as usize;
         let mut abi = vec![0; len];
         abi[42..48].copy_from_slice(&[1, len as u32, self.waves, 7, 0xc0, 1]);
-        for (id, w) in abi[48..].chunks_exact_mut(98).enumerate() {
+        for (id, w) in abi[48..].as_chunks_mut::<98>().0.iter_mut().enumerate() {
             let n = id as u32;
             w[..10].copy_from_slice(&[127, n, n << 24, 1, 0, 0, 0, 0, 127, 127]);
             w[10..17].copy_from_slice(&[8, 9, 10, 11, 12, 13, 14]);
@@ -180,9 +180,9 @@ impl Scene {
         {
             let got = &done.mem.regions[binding].1;
             assert_eq!(got.len(), expected.len() * 4);
-            for (k, word) in got.chunks_exact(4).enumerate() {
+            for (k, word) in got.as_chunks::<4>().0.iter().enumerate() {
                 assert_eq!(
-                    u32::from_le_bytes(word.try_into().unwrap()),
+                    u32::from_le_bytes(*word),
                     expected[k],
                     "{name} binding {binding} word {k}"
                 );

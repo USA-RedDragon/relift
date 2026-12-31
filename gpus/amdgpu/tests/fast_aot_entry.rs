@@ -13,7 +13,12 @@ fn record(waves: u32) -> Vec<u32> {
     let size = 48 + waves as usize * STRIDE;
     let mut words = vec![0xdead_beef; size];
     words[42..48].copy_from_slice(&[1, size as u32, waves, 9, 0xc0, 2]);
-    for (n, w) in words[48..].chunks_exact_mut(STRIDE).enumerate() {
+    for (n, w) in words[48..]
+        .as_chunks_mut::<STRIDE>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
         let id = n as u32;
         w[..10].copy_from_slice(&[
             127,
@@ -113,8 +118,8 @@ fn check(name: &str, waves: u32, words: &[u32], faults: [u32; 2], len: usize) {
     assert!(done.notes.is_empty(), "{name}: {:?}", done.notes);
     assert!(done.stores.iter().all(|s| s.addr >= 0x30000));
     let want = expected(waves, faults, len);
-    for (k, data) in done.mem.regions[2].1.chunks_exact(4).enumerate() {
-        let got = u32::from_le_bytes(data.try_into().unwrap());
+    for (k, data) in done.mem.regions[2].1.as_chunks::<4>().0.iter().enumerate() {
+        let got = u32::from_le_bytes(*data);
         assert_eq!(got, want[k], "{name} scratch word {k}");
     }
     if let Some(dir) = std::env::var_os("RELIFT_ENTRY_FIXTURES") {

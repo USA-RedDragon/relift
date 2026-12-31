@@ -66,7 +66,7 @@ impl Case {
         let mut want = vec![0; 7696];
         want[0] = fault;
         want[2] = u32::from(fault == 0);
-        for (r, row) in wave[32..].chunks_exact_mut(66).enumerate() {
+        for (r, row) in wave[32..].as_chunks_mut::<66>().0.iter_mut().enumerate() {
             row[..2].fill(u32::MAX);
             if r == 0 {
                 row[2..].copy_from_slice(&self.addr);
@@ -118,8 +118,8 @@ impl Case {
         .unwrap();
         assert!(done.notes.is_empty(), "{name}: {:?}", done.notes);
         assert!(done.stores.iter().all(|s| s.addr >= 0x30000));
-        for (k, chunk) in done.mem.regions[2].1.chunks_exact(4).enumerate() {
-            let got = u32::from_le_bytes(chunk.try_into().unwrap());
+        for (k, chunk) in done.mem.regions[2].1.as_chunks::<4>().0.iter().enumerate() {
+            let got = u32::from_le_bytes(*chunk);
             assert_eq!(got, want[k], "{name} scratch word {k}");
         }
         if let Some(root) = std::env::var_os("RELIFT_BUFFER_FIXTURES") {

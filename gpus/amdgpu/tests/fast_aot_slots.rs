@@ -269,8 +269,10 @@ impl Case {
             relift_cache::write_if_changed(&path.with_extension("raw"), bytes).unwrap();
         }
         bytes
-            .chunks_exact(4)
-            .map(|word| u32::from_le_bytes(word.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
             .collect()
     }
 

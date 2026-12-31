@@ -50,7 +50,7 @@ fn input(lanes: usize, bytes: u32, data: [u32; 4]) -> Invocation {
     abi[..8].copy_from_slice(&[BASE + INPUT as u32 * 4, 0, extent, POLICY, BASE, 0, !2, !32]);
     abi[ABI_MEMORY_BASE as usize] = BASE;
     let mut mem = vec![0xdead_beef; INPUT + 1 + lanes * 4];
-    for slot in mem[INPUT + 1..].chunks_exact_mut(4) {
+    for slot in mem[INPUT + 1..].as_chunks_mut::<4>().0.iter_mut() {
         slot.copy_from_slice(&data);
     }
     Invocation {
@@ -83,7 +83,12 @@ fn check(format: u32, width: u32, bytes: u32, raw: [u32; 4], values: [u32; 4]) {
         let module = shader([load(format, width), ARGS], &o);
         let inv = input(lanes, bytes, raw);
         let mut expected = inv.mem.clone();
-        for (lane, slot) in expected[..4 * lanes].chunks_exact_mut(4).enumerate() {
+        for (lane, slot) in expected[..4 * lanes]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             slot.copy_from_slice(&OLD);
             if !matches!(lane % 64, 1 | 37) {
                 let want = if lane + 1 == lanes { [0; 4] } else { values };
@@ -241,7 +246,7 @@ fn typed_mask_and_faults() {
         inv.abi[3] = policy;
         let result = execute_module(&module, &o, &inv, [0; 3], 0);
         assert_eq!(result.abi[ABI_FAULT as usize], want);
-        for (lane, slot) in result.mem[..256].chunks_exact(4).enumerate() {
+        for (lane, slot) in result.mem[..256].as_chunks::<4>().0.iter().enumerate() {
             let expected = if lane != 32 {
                 OLD
             } else if want == 0 {
@@ -249,7 +254,7 @@ fn typed_mask_and_faults() {
             } else {
                 [0; 4]
             };
-            assert_eq!(slot, expected, "lane {lane}");
+            assert_eq!(*slot, expected, "lane {lane}");
         }
     }
     inv.abi[7] = 0;
