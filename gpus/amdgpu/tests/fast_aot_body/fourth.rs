@@ -186,16 +186,21 @@ fn save(name: &str, m: &Conditional<'_>, scaled: bool) {
             }
         }
     }
-    let mut input = vec![entry.len() as u32, data.len() as u32, 901, SCRATCH as u32];
+    let mut input = vec![
+        entry.len() as u32,
+        data.len() as u32,
+        m.publication_words,
+        m.scratch_words,
+    ];
     input.extend(entry);
     input.extend(data);
-    input.extend([CANARY; 901]);
-    input.resize(input.len() + SCRATCH, 0);
+    input.resize(input.len() + m.publication_words as usize, CANARY);
+    input.resize(input.len() + m.scratch_words as usize, 0);
     let mut pixels = [0xff000000; 16];
     pixels[usize::from(sample)] = 0xff0000ff;
     input.extend(pixels);
-    let mut publication = [CANARY; 901];
-    let mut scratch = vec![0; SCRATCH];
+    let mut publication = vec![CANARY; m.publication_words as usize];
+    let mut scratch = vec![0; m.scratch_words as usize];
     scratch[2] = 1;
     scratch[3] = m.waves - 1;
     scratch[4] = 1;
@@ -221,7 +226,31 @@ fn save(name: &str, m: &Conditional<'_>, scaled: bool) {
     }
     publication[512..518].copy_from_slice(&[0, 1, 2, 2, 1, 3]);
     publication[896..901].copy_from_slice(&[6, 1, 0, 0, 0]);
-    let mut expected = publication.to_vec();
+    if let Some(key) = m.link_key {
+        let header = [3, 0, 10, u32::MAX, 255, 1, 0, 1, 0];
+        assert_eq!(key, header);
+        assert_eq!(m.link_extension, Some([0; 4]));
+        publication[901..910].copy_from_slice(&header);
+        publication[910..914].fill(0);
+        for n in 0..10 {
+            let plane = 914 + n * 512;
+            publication.copy_within(..16, plane);
+            scratch.copy_within(656..676, 16 + (3 + n) * 640);
+        }
+        let mut short = input.clone();
+        short[3] -= 1;
+        short.remove(short.len() - 17);
+        let mut refused = vec![CANARY; publication.len()];
+        let mut status = vec![0; scratch.len() - 1];
+        status[..m.waves as usize].fill(512);
+        status[10..12].copy_from_slice(&[1, 2]);
+        refused.extend(status);
+        let fault = format!("{name}short");
+        fixture(&fault, "spv", &m.compute);
+        fixture(&fault, "in", &short);
+        fixture(&fault, "want", &refused);
+    }
+    let mut expected = publication;
     expected.extend(scratch);
     fixture(name, "spv", &m.compute);
     fixture(name, "in", &input);
@@ -382,4 +411,59 @@ fn nsa_replacement_and_mix_aliases() {
     ] {
         check_site(&[zero, word, source], Some(name));
     }
+}
+
+/// Binding zero changes version with the range trailer. Binding two stays
+/// on publication v3 and both workers need a thirteenth scratch plane.
+#[test]
+fn wide_entry_and_publication() {
+    use relift_gpu_amdgpu::lower::fast_body::Pixel;
+    let mut words = body(false, false);
+    assert_eq!(words.pop(), Some(END));
+    words[10] += 20;
+    for n in 0_u32..10 {
+        words.extend([0xf800020f | (n << 4), 0x0c060b0a]);
+    }
+    words.push(END);
+    words.splice(0..0, [0xbea8030a, 0xbea8030b, 0xbea8030c]);
+    let users: Vec<u8> = (0..=12).filter(|&r| r != 3).collect();
+    let c = Contract::check(graph(&words), output_controls(12, false, 18)).unwrap();
+    let pixel = Pixel {
+        channels: [1, 0, 0, 0],
+        flat: 0,
+        controls: &[0],
+        provoking_last: false,
+    };
+    for waves in [1, 2] {
+        for (entry_version, ranges) in [(3, None), (4, Some(2))] {
+            let m = emit_with_images(&c, waves, &users, false, Some(pixel), ranges, 4).unwrap();
+            assert_eq!(m.entry_users, users);
+            assert_eq!(m.entry_layout.version, entry_version);
+            assert_eq!((m.images, m.image_capacity), (2, 4));
+            assert_eq!(m.publication_words, 914 + 10 * 512);
+            assert_eq!(m.scratch_words, 16 + 13 * 640, "joined scratch planes");
+            check_offsets(&m);
+            save(&format!("entry{entry_version}pub3w{waves}"), &m, false);
+        }
+    }
+}
+
+/// Saturate the first image's red channel plus its square. The later
+/// outstanding load into v18 must neither supply nor stall the export.
+#[test]
+fn clamped_export_with_pending_load() {
+    let mut words = body(false, false);
+    let at = words.iter().position(|&w| w == 0x887c0802).unwrap();
+    let fma = 262 | (262 << 9) | (262 << 18);
+    for branch in &mut words[10..12] {
+        *branch += 4;
+    }
+    words.splice(at..at, [0xf0000108, 0x00061210, 0xd54b8006, fma]);
+    let c = Contract::check(graph(&words), with_users(12)).unwrap();
+    for waves in [1, 2] {
+        let m = emit_with_images(&c, waves, &PLACEMENT, false, None, Some(2), 4).unwrap();
+        compact(&format!("pendingclamp{waves}"), &m, false);
+    }
+    words[at + 3] = 274 | (262 << 9) | (262 << 18);
+    assert_eq!(prove(&graph(&words)), Err("vmRead"));
 }

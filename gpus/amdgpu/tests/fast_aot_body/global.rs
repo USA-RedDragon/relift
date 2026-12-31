@@ -345,3 +345,23 @@ fn publication_and_preflight() {
         }
     }
 }
+
+/// A full GLOBAL result kills the old half sibling before EXP. The loaded
+/// depth then round-trips in place while the load's EXEC mask is intact.
+#[test]
+fn global_reuses_half_destination() {
+    let mut words = shader(LOAD | 2 << 18 | 4, PAIR);
+    words.insert(11, 0x7e141480);
+    words.splice(15..15, [0x7e18150c, 0x7e18170c]);
+    let c = contract(&words);
+    for waves in [1, 2] {
+        let m = emit_keyed(&c, waves, &USERS, false, None, Some(4)).unwrap();
+        check(&format!("globalhalf{waves}"), &m, 4, true, Demand::Valid);
+    }
+    words[13] = 0x0a04000a;
+    let err = Contract::check(graph(&words), controls()).unwrap_err();
+    assert!(
+        err.ends_with("live high half at GLOBAL_LOAD_DWORDX4"),
+        "{err}"
+    );
+}
