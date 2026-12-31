@@ -18,6 +18,9 @@ mod fourth;
 #[path = "fast_aot_body/global.rs"]
 mod global;
 
+#[path = "fast_aot_body/last.rs"]
+mod last;
+
 #[path = "fast_aot_body/modes.rs"]
 mod modes;
 

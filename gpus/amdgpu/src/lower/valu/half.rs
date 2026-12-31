@@ -286,7 +286,7 @@ impl Tx {
 
     /// RDNA 2 §12.7 op 57, with the same two-NaN precedence as the
     /// measured VOP3 MAX. No architectural value is assigned to bits 31:16.
-    pub(super) fn compact_max(&mut self, i: &Inst, dst: u32) -> Res<()> {
+    pub(super) fn compact_max(&mut self, i: &Inst, dst: u32, sdwa: bool) -> Res<()> {
         let select = Subword::new(i, 4)?;
         let arg = |src| Arg {
             src,
@@ -295,7 +295,11 @@ impl Tx {
             abs: false,
             neg: false,
         };
-        let a = arg(self.half_source(i, self.vfield(i, "SRC0")?)?);
+        let a = arg(if sdwa {
+            super::Src::Vgpr(self.vfield(i, "VSRC0")?)
+        } else {
+            self.half_source(i, self.vfield(i, "SRC0")?)?
+        });
         let b = arg(super::Src::Vgpr(self.vfield(i, "VSRC1")?));
         let exec = self.sreg(EXEC_LO);
         self.lanes(exec, |t, lane| {
@@ -304,7 +308,7 @@ impl Tx {
                 t.half_parts(bits)
             });
             let result = t.half_order(x, y, true);
-            let low = t.half_output(result.bits, 0, false);
+            let low = t.half_output(result.bits, 0, sdwa);
             t.set_vreg(dst, lane, low);
             Ok(())
         })

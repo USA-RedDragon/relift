@@ -62,12 +62,23 @@ pub(in crate::lower) fn nan_select(i: &Inst) -> Option<u32> {
     }
 }
 
+/// RDNA 2 §§6.5, 6.8, 12.7–8, Table 88. DWORD destination selects the
+/// whole word but the operation specifies only D.f16. Demand the same
+/// dead-sibling proof as compact forms. No scalar or modified sources.
+fn dword_write(i: &Inst) -> bool {
+    matches!(
+        (form(i), i.encoding().name, i.raw[1] >> 8),
+        (Some(Form::Narrow), "VOP1_VOP_SDWA", 0x0606)
+            | (Some(Form::Max), "VOP2_VOP_SDWA", 0x0006_0626)
+    )
+}
+
 pub(in crate::lower) fn tracked(i: &Inst) -> bool {
     matches!(
         (form(i), i.encoding().name),
         (Some(Form::Narrow), "ENC_VOP1" | "VOP1_INST_LITERAL")
             | (Some(Form::Max), "ENC_VOP2" | "VOP2_INST_LITERAL")
-    )
+    ) || dword_write(i)
 }
 
 /// Full or partial writes for the accepted forms. The observer separately
@@ -109,14 +120,20 @@ impl Tx {
             },
             Form::Mix(select) => self.wave_mix(i, select),
             Form::Max if half::accepts(i) => self.valu(i),
-            Form::Max if enc == "VOP2_VOP_SDWA" && i.field("DST_SEL") == Some(6) => {
-                unsupported(i, "DWORD MAX sibling unproved")
-            }
-            Form::Max if matches!(enc, "ENC_VOP2" | "VOP2_INST_LITERAL") => {
+            Form::Max if tracked(i) => {
                 let tracking = self.narrow_tracking.take();
                 self.vfield(i, "VDST").and_then(|dst| {
-                    self.check_sibling(i, dst, "compact MAX sibling unproved", tracking)?;
-                    self.compact_max(i, dst)
+                    let sdwa = dword_write(i);
+                    let reason = if sdwa {
+                        "DWORD MAX sibling unproved"
+                    } else {
+                        "compact MAX sibling unproved"
+                    };
+                    self.check_sibling(i, dst, reason, tracking)?;
+                    if sdwa && !self.wave_result_mode(i) {
+                        return unsupported(i, "DWORD MAX clamp mode");
+                    }
+                    self.compact_max(i, dst, sdwa)
                 })
             }
             Form::Max => unsupported(i, "wave MAX controls"),
@@ -167,7 +184,7 @@ impl Tx {
         let tracking = self.narrow_tracking.take();
         let dst = self.vfield(i, "VDST")?;
         let src = if sdwa {
-            if i.raw[1] >> 8 != 0x0606 {
+            if !dword_write(i) {
                 return unsupported(i, "DWORD narrow controls");
             }
             super::Src::Vgpr(i.raw[1] & 255)
