@@ -85,4 +85,33 @@ static inline unsigned rl_orbis_gfx10_key_offset(unsigned x, unsigned y, unsigne
     return rl_orbis_gfx10_color_key(x, y, pipe_xor, 4);
 }
 
+/** @brief Decoded thin view, not an authorization to read a T#. The owner
+ * checks type, samples, selectors and controls. Separate R_X base from XOR.
+ * Set mip for any nonzero base/last/max level or a tail origin. */
+typedef struct rl_orbis_gfx10_view {
+    uint64_t address;
+    uint32_t format, width, height, mode, pipe_bank_xor;
+    bool mip, array, volume, dcc, htile;
+} rl_orbis_gfx10_view;
+
+typedef struct rl_orbis_gfx10_level {
+    rl_orbis_gfx10_view view;
+    uint32_t bytes, pitch, rows;
+    size_t slice_stride;
+} rl_orbis_gfx10_level;
+
+/** @brief Return NULL on success or a named stop. Available starts at the
+ * aligned base. Pitch and slice stride are bytes; rows include tile padding.
+ * The checked span is [view.address, view.address + slice_stride). */
+const char *rl_orbis_gfx10_describe(const rl_orbis_gfx10_view *view, size_t available, rl_orbis_gfx10_level *level);
+
+/** @brief Copy between disjoint buffers. Use an unchanged described level,
+ * a pinned snapshot and a private destination seeded from that snapshot.
+ * Stride and capacities are bytes. No padding is read from linear rows or
+ * written to either destination. The caller owns pinning and publication. */
+bool rl_orbis_gfx10_gather(const rl_orbis_gfx10_level *level, const uint8_t *snapshot, size_t available,
+                           uint8_t *linear, size_t capacity, size_t stride);
+bool rl_orbis_gfx10_scatter(const rl_orbis_gfx10_level *level, const uint8_t *linear, size_t capacity,
+                            size_t stride, uint8_t *private_bytes, size_t available);
+
 #endif

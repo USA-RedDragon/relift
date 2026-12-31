@@ -3,7 +3,7 @@
 #include "ps_spans.h"
 #include "ps_spans_dcc.h"
 #include "ps_spans_htile.h"
-#include "surface_gfx10.h"
+#include "surface_copy.h"
 
 typedef struct ps_change {
     size_t start, bytes;
@@ -177,25 +177,8 @@ static bool ps_plane_tiles(ps_plane *p, const uint8_t *pixels)
 {
     const rl_orbis_attachment *a = &p->image;
     size_t stride = (size_t)a->width * a->bytes_per_pixel;
-    const rl_orbis_gfx10_layout *l = &p->layout;
-    for (uint32_t y = 0; y < a->height; y += l->height) {
-        for (uint32_t x = 0; x < a->width; x += l->width) {
-            uint64_t off;
-            if (!rl_orbis_gfx10_address(l, x, y, &off) || off >= p->bytes)
-                return false;
-            uint32_t w = a->width - x < l->width ? a->width - x : l->width;
-            uint32_t h = a->height - y < l->height ? a->height - y : l->height;
-            size_t tile = (size_t)off & ~(size_t)65535;
-            size_t at = y * stride + x * a->bytes_per_pixel;
-            if (pixels)
-                rl_orbis_gfx10_tile_64kb(l, p->packed + tile, pixels + at, stride, w, h,
-                                         a->mode, a->bytes_per_pixel, (uint16_t)off);
-            else
-                rl_orbis_gfx10_detile_64kb(l, p->packed + at, stride, p->original + tile, w, h,
-                                           a->mode, a->bytes_per_pixel, (uint16_t)off);
-        }
-    }
-    return true;
+    return rl_gfx10_copy_64kb(&p->layout, a->mode, a->bytes_per_pixel, a->width, a->height, p->bytes,
+                              stride, p->packed, pixels ? pixels : p->original, pixels != NULL);
 }
 
 static size_t ps_plane_changes(const ps_plane *p, ps_change *out)

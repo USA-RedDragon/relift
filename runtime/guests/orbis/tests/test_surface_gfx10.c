@@ -186,3 +186,151 @@ TEST(pm4_gfx10_rgba8_block_transfers)
         }
     }
 }
+
+/** @brief Slice-zero basis vectors transposed from PAL c5e800072a32 and Mesa
+ * d31140da86c6 gfx10SwizzlePattern.h, PATINFO 20..24 and 4K_S. Include
+ * coordinate bits above the tile boundary, notably X6/Y6 on wide R_X. */
+TEST(pm4_gfx10_private_level)
+{
+    static const struct {
+        uint32_t mode, format, bytes, tw, th;
+        uint16_t x[8], y[8];
+    } cases[] = {
+        { 27, 1, 1, 256, 256,
+          { 0x0001, 0x0002, 0x0004, 0x0140, 0x0200, 0x0800, 0x2400, 0x8000 },
+          { 0x0010, 0x0008, 0x0020, 0x0100, 0x0280, 0x0400, 0x1800, 0x4000 } },
+        { 27, 7, 2, 256, 128,
+          { 0x0002, 0x0004, 0x0008, 0x0180, 0x0200, 0x0800, 0x2400, 0x8000 },
+          { 0x0010, 0x0020, 0x0040, 0x0100, 0x1200, 0x0400, 0x4800, 0x0000 } },
+        { 27, 20, 4, 128, 128,
+          { 0x0004, 0x0008, 0x0080, 0x0100, 0x2200, 0x0800, 0x8400, 0x0000 },
+          { 0x0010, 0x0020, 0x0040, 0x1100, 0x0200, 0x0400, 0x4800, 0x0000 } },
+        { 27, 71, 8, 128, 64,
+          { 0x0008, 0x0020, 0x0040, 0x2100, 0x0200, 0x0800, 0x8400, 0x0000 },
+          { 0x0010, 0x0080, 0x1000, 0x0100, 0x4200, 0x0400, 0x0800, 0x0000 } },
+        { 27, 77, 16, 64, 64,
+          { 0x0010, 0x0040, 0x2000, 0x0100, 0x8200, 0x0800, 0x0400, 0x0000 },
+          { 0x0020, 0x0080, 0x1000, 0x4100, 0x0200, 0x0400, 0x0800, 0x0000 } },
+        { 5, 1, 1, 64, 64,
+          { 0x0001, 0x0002, 0x0004, 0x0008, 0x0200, 0x0800, 0x0000, 0x0000 },
+          { 0x0010, 0x0020, 0x0040, 0x0080, 0x0100, 0x0400, 0x0000, 0x0000 } },
+        { 5, 7, 2, 64, 32,
+          { 0x0002, 0x0004, 0x0008, 0x0080, 0x0200, 0x0800, 0x0000, 0x0000 },
+          { 0x0010, 0x0020, 0x0040, 0x0100, 0x0400, 0x0000, 0x0000, 0x0000 } },
+        { 5, 20, 4, 32, 32,
+          { 0x0004, 0x0008, 0x0080, 0x0200, 0x0800, 0x0000, 0x0000, 0x0000 },
+          { 0x0010, 0x0020, 0x0040, 0x0100, 0x0400, 0x0000, 0x0000, 0x0000 } },
+        { 5, 71, 8, 32, 16,
+          { 0x0008, 0x0040, 0x0080, 0x0200, 0x0800, 0x0000, 0x0000, 0x0000 },
+          { 0x0010, 0x0020, 0x0100, 0x0400, 0x0000, 0x0000, 0x0000, 0x0000 } },
+        { 5, 77, 16, 16, 16,
+          { 0x0040, 0x0080, 0x0200, 0x0800, 0x0000, 0x0000, 0x0000, 0x0000 },
+          { 0x0010, 0x0020, 0x0100, 0x0400, 0x0000, 0x0000, 0x0000, 0x0000 } },
+    };
+    static uint8_t pinned[262145], packed[262145], expected[262145], linear[262145], back[262145];
+    for (size_t i = 0; i < sizeof pinned; i++)
+        pinned[i] = (uint8_t)(i ^ (i >> 8) ^ (i >> 16));
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uint32_t tw = cases[i].tw, th = cases[i].th, bytes = cases[i].bytes;
+        size_t tile = tw * th * bytes, size = 4 * tile;
+        rl_orbis_gfx10_view v = {
+            .address = (UINT64_C(1) << 48) - size, .format = cases[i].format,
+            .width = tw + 7, .height = th + 3, .mode = cases[i].mode,
+            .pipe_bank_xor = cases[i].mode == 27 ? 0x89 : 0
+        };
+        rl_orbis_gfx10_level level;
+        CHECK(!rl_orbis_gfx10_describe(&v, size, &level));
+        CHECK_EQ(level.pitch, 2 * tw * bytes);
+        CHECK_EQ(level.rows, 2 * th);
+        CHECK_EQ(level.slice_stride, size);
+        CHECK_EQ(level.bytes, bytes);
+        CHECK_EQ(level.view.format, v.format);
+        size_t stride = v.width * bytes + 3, end = stride * v.height - 3;
+        memset(linear, 0x93, sizeof linear);
+        memset(back, 0x93, sizeof back);
+        memcpy(expected, pinned, sizeof pinned);
+        memcpy(packed, pinned, sizeof pinned);
+        CHECK(!rl_orbis_gfx10_gather(&level, pinned, size - 1, linear, end, stride));
+        CHECK(!rl_orbis_gfx10_gather(&level, pinned, size, linear, end - 1, stride));
+        CHECK(!memcmp(linear, back, sizeof back));
+        CHECK(rl_orbis_gfx10_gather(&level, pinned, size, linear, end, stride));
+        for (unsigned y = 0; y < v.height; y++) {
+            for (unsigned x = 0; x < v.width; x++) {
+                unsigned low = v.pipe_bank_xor << 8;
+                for (unsigned bit = 0; bit < 8; bit++) {
+                    if (x & (1u << bit))
+                        low ^= cases[i].x[bit];
+                    if (y & (1u << bit))
+                        low ^= cases[i].y[bit];
+                }
+                size_t off = (2 * (y / th) + x / tw) * tile + low;
+                size_t at = y * stride + x * bytes;
+                memcpy(back + at, pinned + off, bytes);
+                if ((x + y) % 5)
+                    expected[off] ^= 0xbd;
+            }
+        }
+        CHECK(!memcmp(linear, back, sizeof back));
+        for (unsigned y = 0; y < v.height; y++) {
+            for (unsigned x = 0; x < v.width; x++) {
+                if ((x + y) % 5)
+                    linear[y * stride + x * bytes] ^= 0xbd;
+            }
+        }
+        CHECK(!rl_orbis_gfx10_scatter(&level, linear, end, stride, packed, size - 1));
+        CHECK(!rl_orbis_gfx10_scatter(&level, linear, end - 1, stride, packed, size));
+        CHECK(!memcmp(packed, pinned, sizeof packed));
+        CHECK(rl_orbis_gfx10_scatter(&level, linear, end, stride, packed, size));
+        CHECK(!memcmp(packed, expected, sizeof expected));
+        CHECK(rl_orbis_gfx10_gather(&level, packed, size, back, end, stride));
+        CHECK(!memcmp(back, linear, sizeof linear));
+        CHECK(rl_orbis_gfx10_describe(&v, size - 1, &level));
+        v.address += tile;
+        CHECK(rl_orbis_gfx10_describe(&v, size, &level));
+    }
+}
+
+TEST(pm4_gfx10_private_layout_limits)
+{
+    rl_orbis_gfx10_view v = { .address = 65536, .format = 20, .mode = 5, .width = 1, .height = 1 };
+    rl_orbis_gfx10_level level;
+    CHECK(!rl_orbis_gfx10_describe(&v, 4096, &level));
+    uint8_t data[4096] = { 0 }, pixel[4] = { 0 };
+    CHECK(!rl_orbis_gfx10_gather(&level, data, sizeof data, NULL, 4, 4));
+    CHECK(!rl_orbis_gfx10_scatter(&level, pixel, 4, 3, data, 4096));
+    v.height = 2;
+    CHECK(!rl_orbis_gfx10_describe(&v, 4096, &level));
+    CHECK(!rl_orbis_gfx10_scatter(&level, pixel, sizeof pixel, SIZE_MAX, data, 4096));
+    v.pipe_bank_xor = 1;
+    CHECK(rl_orbis_gfx10_describe(&v, 4096, &level));
+    v.mode = 27;
+    v.pipe_bank_xor = 16;
+    CHECK(rl_orbis_gfx10_describe(&v, 65536, &level));
+    v.pipe_bank_xor = 0;
+    v.mip = true;
+    CHECK(!strcmp(rl_orbis_gfx10_describe(&v, 65536, &level), "image_mip_tail"));
+    v.mip = false;
+    v.array = true;
+    CHECK(!strcmp(rl_orbis_gfx10_describe(&v, 65536, &level), "image_array"));
+    v.array = false;
+    v.volume = true;
+    CHECK(!strcmp(rl_orbis_gfx10_describe(&v, 65536, &level), "image_3d"));
+    v.volume = false;
+    v.dcc = true;
+    CHECK(!strcmp(rl_orbis_gfx10_describe(&v, 65536, &level), "image_dcc"));
+    v.dcc = false;
+    v.htile = true;
+    CHECK(!strcmp(rl_orbis_gfx10_describe(&v, 65536, &level), "image_htile"));
+    v.htile = false;
+    v.address++;
+    CHECK(rl_orbis_gfx10_describe(&v, 65536, &level));
+    v.address--;
+    v.width = 16385;
+    CHECK(rl_orbis_gfx10_describe(&v, SIZE_MAX, &level));
+    v.width = 1;
+    v.mode = 24;
+    CHECK(rl_orbis_gfx10_describe(&v, 65536, &level));
+    v.mode = 27;
+    v.format = 0;
+    CHECK(rl_orbis_gfx10_describe(&v, 65536, &level));
+}

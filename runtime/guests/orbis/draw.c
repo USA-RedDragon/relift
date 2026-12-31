@@ -27,7 +27,7 @@
 #include "dual.geom.inc"
 #include "graphics.h"
 #include "orbis_int.h"
-#include "surface_gfx10.h"
+#include "surface_copy.h"
 #include "tile_transfer.h"
 #include "vkdev.h"
 #include "resident_budget.h"
@@ -1765,15 +1765,9 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
     if ((origin_x || origin_y) && (origin_x >= width || origin_y >= height ||
                                    a->width > width - origin_x || rows > height - origin_y))
         return false;
-    uint16_t within[4096];
-    for (uint32_t y = 0; y < height; y++) {
-        for (uint32_t x = 0; x < width; x++) {
-            uint64_t off;
-            if (!rl_orbis_gfx10_4kb_s_2d_offset(bytes, width, x, y, &off))
-                return false;
-            within[y * width + x] = (uint16_t)off;
-        }
-    }
+    rl_gfx10_small s;
+    if (!rl_gfx10_small_init(&s, bytes, width, height))
+        return false;
     uint8_t tile[4096];
     for (uint32_t layer = 0; layer < layers; layer++) {
         for (uint32_t top = 0; top < rows; top += height) {
@@ -1784,11 +1778,9 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
                     return false;
                 uint32_t h = rows - top < height ? rows - top : height;
                 uint32_t w = a->width - left < width ? a->width - left : width;
-                for (uint32_t y = 0; y < h; y++) {
-                    uint8_t *dst = out + (((size_t)layer * rows + top + y) * a->width + left) * bytes;
-                    for (uint32_t x = 0; x < w; x++)
-                        memcpy(dst + x * bytes, tile + within[(y + origin_y) * width + x + origin_x], bytes);
-                }
+                size_t stride = (size_t)a->width * bytes;
+                uint8_t *dst = out + ((size_t)layer * rows + top) * stride + left * bytes;
+                rl_gfx10_small_copy(&s, dst, tile, stride, w, h, bytes, origin_x, origin_y, false);
             }
         }
     }
@@ -2421,7 +2413,7 @@ static uint64_t tiled_level(uint32_t unit, uint32_t tile, uint32_t w, uint32_t h
 {
     uint32_t limit = tile == 4096 ? 8 : 12;
     uint32_t scale = tile == 4096 ? 4 : 16;
-    uint32_t height_align = (bytes == 1 ? 16 : bytes <= 4 ? 8 : 4) * scale;
+    uint32_t height_align = tile == 4096 ? rl_orbis_gfx10_4kb_s_rows(bytes) : rl_orbis_gfx10_tile_rows(bytes);
     uint32_t width = tile / height_align / bytes, first = 0;
     *tail_x = *tail_y = 0;
     uint64_t offset = 0;
@@ -2431,8 +2423,8 @@ static uint64_t tiled_level(uint32_t unit, uint32_t tile, uint32_t w, uint32_t h
         uint32_t cols = (x + unit - 1) / unit, lines = (y + unit - 1) / unit;
         if (last && cols <= width / 2 && lines <= height_align && last - first < limit)
             break;
-        uint32_t stride = (cols + width - 1) & ~(width - 1);
-        uint32_t height = (lines + height_align - 1) & ~(height_align - 1);
+        uint32_t stride, height;
+        rl_gfx10_pad(cols, lines, width, height_align, &stride, &height);
         if (first == level) {
             *pitch = stride;
             *rows = height;
@@ -2828,7 +2820,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported sampler border control WORD3 reserved bits");
     if ((t[11] >> 30) && !opaque)
         rl_orbis_pm4_fail(p, k, "unsupported sampler border control BORDER_COLOR_TYPE");
-    uint32_t bytes = format == 1 ? 1 : (format == 7 || format == 14) ? 2 : format == 71 ? 8 : format == 77 ? 16 : 4;
+    uint32_t bytes = rl_gfx10_texel_bytes(format);
     if (texture->block_format)
         bytes = format == 169 || format == 170 || format == 175 ? 8 : 16;
     uint32_t align = 256 / bytes;
