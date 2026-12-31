@@ -672,7 +672,7 @@ void rl_orbis_queue_shutdown(void)
     for (;;) {
         pthread_mutex_lock(&g_submit);
         for (unsigned i = 0; i < 7; ++i)
-            while (queues[i].waiting)
+            while (!queues[i].active && queues[i].waiting)
                 queue_resolve(&queues[i], queues[i].waiting->number, AGC_CLOSED);
         pthread_cond_broadcast(&queue_ready);
         bool finished = !queues[0].active;
