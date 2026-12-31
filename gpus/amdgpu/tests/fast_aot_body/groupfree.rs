@@ -570,3 +570,118 @@ fn joined_predicates() {
         assert_eq!(groupfree::prove(&c).unwrap_err(), why);
     }
 }
+
+const COMPARE_PAIR: [u32; 2] = [0xd4c5_0006, 0x0002_0a80];
+const PICK_PAIR: [u32; 2] = [0xd501_000a, 0x001a_0a80];
+
+fn pair_program(compare: [u32; 2], between: &[u32], linked: bool) -> Vec<u32> {
+    let mut words = program(KEY, linked);
+    words.splice(
+        15..16,
+        compare
+            .into_iter()
+            .chain(between.iter().copied())
+            .chain(PICK_PAIR),
+    );
+    words
+}
+
+#[test]
+fn compare_pair_selects_only_its_lane() {
+    for compare in [
+        COMPARE_PAIR,
+        [0x7d84_0af9, 0x0606_8608],
+        [0xd488_0006, 0x0002_0b05],
+    ] {
+        let words = pair_program(compare, &[], false);
+        let c = checked(&words, false);
+        let proof = groupfree::prove(&c).expect("ordinary compare result");
+        assert!(proof.vertex_key());
+        assert!(proof.uniform_words().is_empty());
+    }
+    let words = pair_program(COMPARE_PAIR, &[], true);
+    let c = checked(&words, true);
+    let ps = Pixel {
+        channels: [3, 0, 0, 0],
+        flat: 1,
+        controls: &[0x400],
+        provoking_last: false,
+    };
+    let m = emit_keyed(&c, 1, &USERS, false, Some(ps), None).unwrap();
+    let keys: [u32; 33] = std::array::from_fn(|k| (k as f32).to_bits());
+    let triples: [[u32; 3]; 11] = std::array::from_fn(|i| {
+        let a = 3 * i as u32;
+        [a, a + 1, a + 2]
+    });
+    let wide = piece(&m, &keys, &triples);
+    assert_eq!(wide[10], piece(&m, &keys[30..], &[[0, 1, 2]])[0]);
+}
+
+#[test]
+fn compare_words_cannot_escape() {
+    for (op, reason) in [
+        (0xbe8c_0306, "vote"),
+        (0xbe8c_0307, "vote"),
+        (0x870c_8106, "vote"),
+        (0x858c_0680, "vote"),
+        (0xbe90_2406, "vote"),
+        (0xbe86_0380, "vote"),
+        (0xbe87_0380, "vote"),
+        (0x7e1a_0207, "splitScalar"),
+        (FULL, "vertexMask"),
+    ] {
+        let words = pair_program(COMPARE_PAIR, &[op], false);
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), reason);
+    }
+    let words = pair_program(COMPARE_PAIR, &[0xbf07_8006, SKIP_ONE, NOP], false);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+    let words = pair_program([0xd4c5_0002, 0x0002_0a80], &[], false);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "maskDestination");
+    let mut words = pair_program(COMPARE_PAIR, &[], false);
+    words[18] = 0x001a_0a07;
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+}
+
+#[test]
+fn compare_must_reach_both_halves() {
+    let mut words = pair_program(COMPARE_PAIR, &[], false);
+    words.splice(15..15, [DRAW_CMP, 0xbf84_0002]);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "maskJoin");
+    words.splice(15..15, COMPARE_PAIR);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "maskJoin");
+    for op in [0xbe86_0380, 0xbe87_0380] {
+        let words = pair_program(COMPARE_PAIR, &[DRAW_CMP, SKIP_ONE, op], false);
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "maskJoin");
+    }
+    let words = pair_program(COMPARE_PAIR, &[DRAW_CMP, SKIP_ONE, NOP], false);
+    let c = checked(&words, false);
+    assert!(groupfree::prove(&c).is_ok());
+}
+
+#[test]
+fn compare_destination_is_not_any_mask_output() {
+    for (op, why) in [
+        ([0xd4d2_007e, 0x0002_0a80], "crossLane"),
+        ([0x7da4_0af9, 0x0606_0008], "crossLane"),
+        ([0xd70f_060d, 0x0002_0a80], "carry"),
+        ([0xd710_060d, 0x0002_0a80], "carry"),
+        ([0xd4c5_0006, 0x0002_0a06], "maskOverlap"),
+    ] {
+        let words = arm(KEY, &op);
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), why);
+    }
+    let words = arm(SELECT_KEY, &[0x7d10_0b05]);
+    let c = checked(&words, false);
+    assert!(groupfree::prove(&c).is_ok());
+    let words = pair_program(COMPARE_PAIR, &[DRAW_CMP, SKIP_ONE, 0xbe86_0480], false);
+    let c = checked(&words, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "maskJoin");
+}

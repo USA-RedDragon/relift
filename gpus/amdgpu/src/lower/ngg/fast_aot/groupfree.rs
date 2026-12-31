@@ -87,6 +87,7 @@ enum Word {
     PrimitiveLow,
     PrimitiveHigh,
     Ballot,
+    Compare(u16),
     MaybeBallot,
     Other,
 }
@@ -129,8 +130,8 @@ impl State {
         }
         for (here, &there) in self.words.iter_mut().zip(&incoming.words) {
             if *here != there {
-                *here = if matches!(*here, Ballot | MaybeBallot)
-                    || matches!(there, Ballot | MaybeBallot)
+                *here = if matches!(*here, Ballot | Compare(_) | MaybeBallot)
+                    || matches!(there, Ballot | Compare(_) | MaybeBallot)
                 {
                     MaybeBallot
                 } else {
@@ -238,7 +239,7 @@ impl State {
         if row
             .read
             .iter()
-            .any(|r| matches!(r, Scalar(n) if self.word(*n)==Ballot))
+            .any(|r| matches!(r, Scalar(n) if matches!(self.word(*n), Ballot | Compare(_))))
         {
             return Err("vote");
         }
@@ -301,10 +302,36 @@ impl State {
         Ok(())
     }
 
+    fn predicate(&self, mask: u32) -> bool {
+        matches!(self.word(mask), Ballot | Compare(_)) && self.word(mask) == self.word(mask + 1)
+    }
+
+    /// Ordinary pairs carry the defining site. An arm-only overwrite must
+    /// not agree at a join with an earlier predicate in the same words.
+    fn comparison(&mut self, i: &Inst, row: &RegisterAccess, site: usize) -> Check {
+        let dst = crate::lower::projection::compare_destination(i).ok_or("vote")?;
+        if dst > 106 || dst == 2 || !dst.is_multiple_of(2) {
+            return Err("maskDestination");
+        }
+        if row.write != [Scalar(dst), Scalar(dst + 1)].into() {
+            return Err("maskEffect");
+        }
+        let tag = if dst == 106 {
+            Ballot
+        } else {
+            if !row.read.is_disjoint(&row.write) {
+                return Err("maskOverlap");
+            }
+            Compare(u16::try_from(site).map_err(|_| "maskSite")?)
+        };
+        self.words[dst as usize..=dst as usize + 1].fill(tag);
+        Ok(())
+    }
+
     /// Inactive lanes are never promoted into the vertex domain. Only the
     /// implicit per-lane EXEC read is harmless. A mask consumed as a word
     /// or selected by a lane number is not a uniform draw constant.
-    fn vertex(&mut self, i: &Inst, row: &RegisterAccess) -> Check {
+    fn vertex(&mut self, i: &Inst, row: &RegisterAccess, site: usize) -> Check {
         self.vertex_mask()?;
         let name = i.name();
         let enc = i.encoding().name;
@@ -360,8 +387,7 @@ impl State {
                     || (mask != 106 && !enc.contains("VOP3"))
                     || !row.read.contains(&Scalar(mask))
                     || !row.read.contains(&Scalar(mask + 1))
-                    || ((self.word(mask) != Ballot || self.word(mask + 1) != Ballot)
-                        && !self.vertex_bits(mask)))
+                    || (!self.predicate(mask) && !self.vertex_bits(mask)))
             {
                 return Err("vote");
             }
@@ -396,15 +422,12 @@ impl State {
             }
         }
         if row.write.iter().any(|r| !matches!(r, Vector(_))) {
-            if !name.starts_with("V_CMP_") || row.write != [Scalar(106), Scalar(107)].into() {
-                return Err("vote");
-            }
-            self.words[106..108].fill(Ballot);
+            self.comparison(i, row, site)?;
         }
         Ok(())
     }
 
-    fn step(&mut self, i: &Inst, row: &RegisterAccess) -> Check {
+    fn step(&mut self, i: &Inst, row: &RegisterAccess, site: usize) -> Check {
         match i.name() {
             "S_SENDMSG" => {
                 if self.allocated || self.word(124) != Request {
@@ -418,7 +441,7 @@ impl State {
             _ if i.encoding().name == "ENC_SMEM" || i.encoding().name.contains("SOP") => {
                 self.scalar(i, row)
             }
-            _ => self.vertex(i, row),
+            _ => self.vertex(i, row, site),
         }
     }
 }
@@ -462,7 +485,7 @@ fn paths(c: &Contract<'_>) -> Check<Option<ScalarReadObligation>> {
             Flow::Branch { .. } => state.branch(i.name(), row)?,
             Flow::Jump(_) if i.name() == "S_BRANCH" => (),
             Flow::End if k + 1 != nodes.len() => return Err("earlyEnd"),
-            Flow::Next(_) | Flow::End => state.step(i, row)?,
+            Flow::Next(_) | Flow::End => state.step(i, row, k)?,
             _ => return Err("control"),
         }
         if i.encoding().name == "ENC_SMEM" {
