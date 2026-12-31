@@ -6,8 +6,8 @@ use super::{
     Graph, Isa, Options, Res, SampledInputs, Schedule, Stage, Tx, facts, launch,
     normalize_pixel_wait, op, regions, stop,
 };
-use crate::Inst;
 use crate::cfg::WaveSize;
+use crate::{Decode, Inst};
 pub(super) mod exits;
 mod images;
 mod loops;
@@ -367,6 +367,8 @@ impl<'a> Invocation<'a> {
     }
 }
 
+/// Instruction prefetch on immutable code has no visible effect. Project
+/// that one-word hint to a NOP without granting memory readiness.
 /// Emit only on an explicit request. The caller keys original code, these
 /// options, declared linkage, limits and layout v1 together. It must prove
 /// ENA=ADDR, standard single-sample positions, a full sample mask, fine
@@ -432,6 +434,11 @@ fn lower(
         return Err(stop("PIX1 static work bound"));
     }
     for node in &mut graph.nodes {
+        if node.inst.name() == "S_INST_PREFETCH" {
+            node.inst = Isa::Ps5
+                .decode(&[0xbf80_0000])
+                .map_err(|_| stop("PIX1 prefetch projection"))?;
+        }
         normalize_pixel_wait(&mut node.inst).map_err(stop)?;
         if node.inst.name().starts_with("V_INTERP_") {
             node.inst = SampledInputs::parameter(&node.inst).map_err(stop)?;

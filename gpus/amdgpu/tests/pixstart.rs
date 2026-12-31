@@ -103,6 +103,35 @@ fn input_layout_near_misses() {
     refuse(&words, 0x2302, 32, "parameter count");
 }
 #[test]
+fn prefetch_matches_nop() {
+    for wave64 in [false, true] {
+        let mut options = launch(0x7f02);
+        options.wave64 = wave64;
+        let mut words = [
+            0xbf80_0000,
+            0xd548_0009,
+            0x0205_1107,
+            0xbf80_0000,
+            0x7e14_0d08,
+            COLOR,
+            0x0a09_0302,
+            END,
+        ];
+        let expected = lower_pixel_aot(&words, &options, 0, LIMITS).unwrap();
+        for count in [0, 1, 2, 3, 7, 15, 31, 65535] {
+            words[0] = 0xbfa0_0000 | count;
+            words[3] = words[0];
+            let actual = lower_pixel_aot(&words, &options, 0, LIMITS).expect("PIX1 prefetch");
+            assert_eq!(actual.fragment, expected.fragment);
+            assert!(actual.sites.is_empty() && actual.uses.is_empty());
+            if count == 1 {
+                dump(if wave64 { "hint64" } else { "hint32" }, &actual);
+            }
+        }
+    }
+}
+
+#[test]
 fn load_replaces_ancillary() {
     let mut words = [
         0x7e14_0280,
@@ -123,9 +152,11 @@ fn load_replaces_ancillary() {
     let o = launch(0x2302);
     let p = lower_pixel_aot(&words, &o, 0, limits).unwrap();
     dump("loaded", &p);
-    words[3] = 0xbf80_0000;
-    let err = lower_pixel_aot(&words, &o, 0, limits).unwrap_err();
-    assert!(err.to_string().contains("VM completion"), "{err}");
+    for hint in [0xbf80_0000, 0xbfa0_0001] {
+        words[3] = hint;
+        let err = lower_pixel_aot(&words, &o, 0, limits).unwrap_err();
+        assert!(err.to_string().contains("VM completion"), "{err}");
+    }
 }
 
 const MIXED: [u32; 14] = [
