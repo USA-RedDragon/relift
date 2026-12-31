@@ -1,6 +1,6 @@
 /** @file fast_run.c
  * @brief Detached consumer of fast_entry, fast_ranges, fast_slots and fast_commit. */
-#include "fast_run.h"
+#include "fast_draw_internal.h"
 #include "compute.h"
 #include "orbis_int.h"
 #include "unchanged.h"
@@ -195,10 +195,15 @@ static const char *accept_inputs(const rl_fast_inputs *in, const rl_fast_token *
         why = "FAST cancelled";
     if (rl_vkdev_lost())
         why = "FAST device lost";
-    if (!why)
+    if (!why && out)
         *out = *token;
     rl_ps_versions_unlock();
     return why;
+}
+
+const char *rl_fast_recheck(const rl_fast_inputs *in, const rl_fast_token *token)
+{
+    return accept_inputs(in, token, NULL);
 }
 
 /** @brief Sanity-check the exact emitter's declarations, not arbitrary SPIR-V. */
@@ -470,7 +475,20 @@ static const char *submit(fast_job *j, rl_fast_words spv, const atomic_bool *can
     return rc ? "FAST submit" : NULL;
 }
 
-static const char *collect(const fast_job *j, rl_fast_token *token)
+const char *rl_fast_check_command(rl_fast_words record, uint32_t vertices, uint32_t triangles, uint32_t limit)
+{
+    if ((limit != 64 && limit != 128) || vertices > limit || triangles > limit || !!vertices != !!triangles)
+        return "FAST allocation counts";
+    const uint32_t draw[] = { triangles * 3, 1, 0, 0, 0 };
+    if (!record.data || record.count < 901 || memcmp(record.data + 896, draw, sizeof draw))
+        return "FAST indirect record";
+    for (unsigned i = 0; i < triangles * 3; ++i)
+        if (record.data[512 + i] >= vertices)
+            return "FAST index";
+    return NULL;
+}
+
+static const char *collect(const fast_job *j, rl_fast_token *token, rl_fast_geometry *geometry)
 {
     uint32_t h[12];
     if (rl_vkdev_read_begin(j->v, &j->buf[3]))
@@ -502,21 +520,23 @@ static const char *collect(const fast_job *j, rl_fast_token *token)
     memcpy(token->data, j->buf[2].map, j->bytes[2]);
     rl_vkdev_read_end();
     const uint32_t *p = token->data;
-    const uint32_t draw[] = { triangles * 3, 1, 0, 0, 0 };
-    if (memcmp(p + 896, draw, sizeof draw))
-        return "FAST indirect record";
-    for (unsigned i = 0; i < triangles * 3; ++i)
-        if (p[512 + i] >= vertices)
-            return "FAST index";
+    const char *why = rl_fast_check_command((rl_fast_words){ p, j->bytes[2] / 4 }, vertices, triangles, limit);
+    if (why)
+        return why;
     const rl_fast_candidate *c = token->candidate;
     if ((c->publication_abi != 1 && memcmp(p + 901, c->link_key, sizeof c->link_key)) ||
         (c->publication_abi == 3 && memcmp(p + 910, c->link_extension, sizeof c->link_extension)))
         return "FAST publication key";
+    if (geometry) {
+        geometry->vertices = vertices;
+        geometry->triangles = triangles;
+    }
     token->words = c->publication_words;
     return NULL;
 }
 
-const char *rl_fast_run(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out)
+const char *rl_fast_compute(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out,
+                            rl_fast_geometry *geometry)
 {
     if (!out)
         return "FAST result";
@@ -547,12 +567,29 @@ const char *rl_fast_run(const rl_fast_match *match, const rl_fast_inputs *in, rl
             rl_vkdev_retire(&j->retired, release_job);
             return "FAST fence";
         }
-        why = collect(j, &pending);
+        why = collect(j, &pending, geometry);
+    }
+    const rlvk_dev *device = j->v;
+    rlvk_buf output = { 0 };
+    if (!why && geometry) {
+        output = j->buf[2];
+        j->buf[2] = (rlvk_buf){ 0 };
     }
     release_job(&j->retired);
     if (!why)
         why = accept_inputs(in, &pending, out);
-    if (why)
+    if (why) {
+        if (output.buffer)
+            rl_vkdev_buf_free(device, &output);
         free(pending.data);
+    } else if (geometry) {
+        geometry->device = device;
+        geometry->buffer = output;
+    }
     return why;
+}
+
+const char *rl_fast_run(const rl_fast_match *match, const rl_fast_inputs *in, rl_fast_token *out)
+{
+    return rl_fast_compute(match, in, out, NULL);
 }

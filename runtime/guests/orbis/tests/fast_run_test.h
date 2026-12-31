@@ -355,4 +355,6 @@ TEST(orbis_fast_run_rollback)
     free(f.program);
     fast_finish();
 }
+
+#include "fast_draw_test.h"
 #endif
