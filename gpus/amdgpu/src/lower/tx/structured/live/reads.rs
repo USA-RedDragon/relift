@@ -15,12 +15,14 @@ const POLICY: u32 = 1 << 20;
 const SELECTOR: u32 = 1 << 21;
 const WRAP: u32 = 1 << 22;
 const DENIED: u32 = 1 << 23;
+/// Header version of a PIX1 range table; it matches the compact FAST layout.
+const RANGE_TABLE: u32 = 2;
 
 /// Set 1 bindings 0 and 1 must both be runtime arrays. Call once, only
 /// for a range-using module. The caller owns the other PIX1 header fields.
 pub(super) fn init(t: &mut Tx, fault: u32, capacity: u32) -> Res<()> {
     t.range_table = true;
-    fast_ranges::init(t, fault, capacity)?;
+    fast_ranges::init(t, fault, capacity, RANGE_TABLE)?;
     guard(t, fault, |t| {
         for (word, expected) in [(36, 48), (38, 0), (39, 0), (40, 0), (41, 0)] {
             let value = t.load_word(word);
