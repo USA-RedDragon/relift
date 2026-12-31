@@ -4210,6 +4210,10 @@ void __wrap_rl_orbis_wave_end(void);
 /** @brief Release the paused submit only after a contender reaches its still-owned lock. */
 int __wrap_pthread_mutex_lock(pthread_mutex_t *lock)
 {
+#if defined(__x86_64__) && !defined(__ANDROID__)
+    extern void rl_rdna_test_mutex(pthread_mutex_t *lock);
+    rl_rdna_test_mutex(lock);
+#endif
     if (owner_stale) {
         owner_stale = false;
         owner_parked = true;

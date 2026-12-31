@@ -58,6 +58,9 @@ static bool g_ready;
 static uint64_t g_mmap_lo, g_mmap_hi, g_stub_base;
 static bool g_ps5_space;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+#ifdef RL_ORBIS_RDNA_DEBUG
+#include "rdna_memory_debug.h"
+#endif
 static void (*g_stop_hook)(const char *kind, const char *text);
 static uint64_t g_flex_id;
 
@@ -3169,6 +3172,7 @@ static const char *ps_output_locked(uint64_t addr, size_t bytes, rl_orbis_direct
 #include "pix1_sink_impl.h"
 #include "compute_image_publish.inc"
 #include "fast_store_owner_impl.h"
+#include "rdna_memory.inc"
 
 static const char *ps_color_locked(const rl_ps_refill *r, rl_orbis_direct_run *run, uint8_t **guest)
 {
