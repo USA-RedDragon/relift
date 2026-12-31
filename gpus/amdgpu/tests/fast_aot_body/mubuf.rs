@@ -55,6 +55,21 @@ fn unsigned_short() {
     let at = words.iter().position(|&w| w == 0xf400_0502).unwrap();
     words[at..at + 4].copy_from_slice(&[short | 22, data, VM0, shift]);
     check("ushort", &words, None, 0, 12);
+    let indexed = [
+        0xbe8d_03ff,
+        0x0004_0000,
+        0xbe8e_0388,
+        0xbe8f_03ff,
+        0x0001_4fac,
+        0x7e20_0285,
+    ];
+    let mut index = replace(&indexed, short | 0x2000, 130);
+    let at_wait = index.iter().rposition(|&w| w == VM0).unwrap();
+    for branch in &mut index[3..5] {
+        *branch += 1;
+    }
+    index.insert(at_wait + 1, shift);
+    check("ushort_index", &index, None, 0, 12);
     words[at] = short | 21;
     check("ushort_odd", &words, None, 1 << 20, 8);
 }

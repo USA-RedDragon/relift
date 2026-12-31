@@ -76,6 +76,27 @@ fn scalar_sdwa() {
     );
 }
 
+/// RDNA 2 §12.10 op 33: split selector two reads low, three reads
+/// high. A prior compact narrow provides no evidence for the latter.
+#[test]
+fn mix_half_selector() {
+    let encode = |select: u32| {
+        [
+            0x7e20_1506,
+            0x7e22_0280,
+            0x7e24_0280,
+            0xcc21_8012 | (select << 11),
+            242 | (272 << 9) | (273 << 18) | (2 << 27),
+            0x7e0c_1712,
+        ]
+    };
+    checked("mix", &encode(0));
+    let mut bad = program(false);
+    bad.splice(10..10, encode(2));
+    let error = Contract::check(graph(&bad), controls()).unwrap_err();
+    assert!(error.ends_with("live high half at V_FMA_MIXLO_F16"));
+}
+
 #[test]
 fn scalar_near_misses() {
     for (op, controls) in [
