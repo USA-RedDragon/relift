@@ -1,8 +1,9 @@
 //! Detached conditional links, not evidence of an actual pixel shader or draw.
 
+use super::super::check_unit_header;
 use super::{
     Conditional, Contract, Controls, GeometryRecord, Graph, Key, Obligation, OrdinaryLaunch, Pixel,
-    SlotKey, UNIT, UnitPin, check_header, emit_unit_keyed, graphics_reachable, ordinary_launch,
+    SlotKey, UNIT, UnitPin, emit_unit_keyed, graphics_reachable, ordinary_launch,
 };
 use relift_gpu_amdgpu::lower::{Options, fast_body};
 use std::collections::BTreeMap;
@@ -132,6 +133,141 @@ pub struct ManyRecord {
     pub clip_mask: u32,
 }
 
+/// Unlinked, POS0-only identity. Neither the absence of PARAMs nor the
+/// projection proves that a particular pixel shader can consume this draw.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PlainRecord {
+    pub geometry: GeometryRecord,
+    pub slots: SlotKey,
+}
+
+pub struct PlainPin(PlainRecord);
+
+impl PlainPin {
+    pub fn compile(
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        slots: SlotKey,
+        math_bank: bool,
+    ) -> Result<Self, String> {
+        let (geometry, link) = project(header, code, users, slots, math_bank, None)?;
+        if link.is_some() {
+            return Err("FAST plain link".into());
+        }
+        Ok(Self(PlainRecord { geometry, slots }))
+    }
+
+    pub fn record(&self) -> &PlainRecord {
+        &self.0
+    }
+
+    pub fn verify(&self, rows: &[PlainRecord]) -> Result<(), &'static str> {
+        match rows {
+            [] => Err("FAST missing plain record"),
+            [row] if row == &self.0 => Ok(()),
+            [_] => Err("FAST plain identity"),
+            _ => Err("FAST ambiguous plain records"),
+        }
+    }
+}
+
+fn project(
+    header: &[u8],
+    code: &[u8],
+    users: &[u8],
+    slots: SlotKey,
+    math_bank: bool,
+    layout: Option<(Pixel<'_>, bool)>,
+) -> Result<(GeometryRecord, Option<LinkRecord>), String> {
+    let regs = check_unit_header(header, code)?;
+    let key = Key::from_tables(header, code, users, math_bank, regs.sh, regs.context)?;
+    let controls = Controls::unit_from_tables(2, Contract::WAVE, &key.sh, &key.context)?;
+    let [r1, r2] = controls.gs_resources();
+    ordinary_launch(r1, r2)?;
+    let (reachable, _) = graphics_reachable(code)?;
+    if reachable.is_empty() || !key.original.starts_with(&reachable) {
+        return Err("FAST many reachable identity".into());
+    }
+    let graph = Graph::decode_fragment(OrdinaryLaunch, &key.original)
+        .map_err(|e| format!("FAST ordinary graph {e:?}"))?;
+    let c = Contract::check_unit(&key.original, &graph, controls)?;
+    if c.graph().cyclic() {
+        return Err("FAST many cyclic".into());
+    }
+    let required = fast_body::requirements(&c)?;
+    let entry = required.entry_users(&c, users)?;
+    if layout.is_none() && c.open().exports.len() != 2 {
+        return Err("FAST plain exports".into());
+    }
+    let emit = |waves| {
+        emit_unit_keyed(
+            &c,
+            waves,
+            users,
+            math_bank,
+            layout.map(|(pixel, _)| pixel),
+            None,
+            slots,
+        )
+    };
+    let variants = [emit(1)?, emit(2)?];
+    let link = if let Some((pixel, packed)) = layout {
+        Some(LinkRecord::check(
+            &c,
+            pixel,
+            packed,
+            &variants,
+            &key.context,
+        )?)
+    } else {
+        let reader = Options::fast_commit_reader(1, false, 0).map_err(|e| e.to_string())?;
+        for (m, waves) in variants.iter().zip([1, 2]) {
+            if m.waves != waves
+                || m.controls != controls
+                || m.reader.is_empty()
+                || m.reader != reader
+                || m.link_key.is_some()
+                || m.link_extension.is_some()
+                || m.publication_words != 901
+                || m.scratch_words != 7696
+            {
+                return Err("FAST plain publication".into());
+            }
+        }
+        None
+    };
+    for m in &variants {
+        if m.open.required != UNIT
+            || m.slot_key != slots
+            || m.original != key.original
+            || m.users != users
+            || m.entry_users != entry
+            || m.rows != required.rows
+            || m.math_bank != math_bank
+            || m.store_capacity.is_some()
+            || m.ranges.is_some()
+            || m.compute.is_empty()
+        {
+            return Err("FAST many variant key".into());
+        }
+    }
+    let [a, b] = &variants;
+    if a.compute == b.compute
+        || a.entry_layout.version != b.entry_layout.version
+        || a.unsupplied_users != b.unsupplied_users
+        || a.images != b.images
+        || a.image_capacity != b.image_capacity
+    {
+        return Err("FAST many inconsistent variants".into());
+    }
+    let mut geometry = UnitPin::project(header, &key, reachable, &variants);
+    if key.context.contains_key(&0x2ab) {
+        geometry.required.push(Obligation::UnknownContextEffect);
+    }
+    Ok((geometry, link))
+}
+
 pub struct ManyPin(ManyRecord);
 
 impl ManyPin {
@@ -146,55 +282,10 @@ impl ManyPin {
         pixel: Pixel<'_>,
         packed: bool,
     ) -> Result<Self, String> {
-        let regs = check_header(header, code)?;
-        let key = Key::from_tables(header, code, users, math_bank, regs.sh, regs.context)?;
-        let controls = Controls::unit_from_tables(2, Contract::WAVE, &key.sh, &key.context)?;
-        let [r1, r2] = controls.gs_resources();
-        ordinary_launch(r1, r2)?;
-        let (reachable, _) = graphics_reachable(code)?;
-        if reachable.is_empty() || !key.original.starts_with(&reachable) {
-            return Err("FAST many reachable identity".into());
-        }
-        let graph = Graph::decode_fragment(OrdinaryLaunch, &key.original)
-            .map_err(|e| format!("FAST ordinary graph {e:?}"))?;
-        let c = Contract::check_unit(&key.original, &graph, controls)?;
-        if c.graph().cyclic() {
-            return Err("FAST many cyclic".into());
-        }
-        let required = fast_body::requirements(&c)?;
-        let entry = required.entry_users(&c, users)?;
-        let emit = |waves| emit_unit_keyed(&c, waves, users, math_bank, Some(pixel), None, slots);
-        let variants = [emit(1)?, emit(2)?];
-        let link = LinkRecord::check(&c, pixel, packed, &variants, &key.context)?;
-        for m in &variants {
-            if m.open.required != UNIT
-                || m.slot_key != slots
-                || m.original != key.original
-                || m.users != users
-                || m.entry_users != entry
-                || m.rows != required.rows
-                || m.math_bank != math_bank
-                || m.store_capacity.is_some()
-                || m.ranges.is_some()
-                || m.compute.is_empty()
-            {
-                return Err("FAST many variant key".into());
-            }
-        }
-        let [a, b] = &variants;
-        if a.compute == b.compute
-            || a.entry_layout.version != b.entry_layout.version
-            || a.unsupplied_users != b.unsupplied_users
-            || a.images != b.images
-            || a.image_capacity != b.image_capacity
-        {
-            return Err("FAST many inconsistent variants".into());
-        }
-        let clip_mask = a.link_key.ok_or("FAST many missing link")?[1];
-        let mut geometry = UnitPin::project(header, &key, reachable, &variants);
-        if key.context.contains_key(&0x2ab) {
-            geometry.required.push(Obligation::UnknownContextEffect);
-        }
+        let (geometry, link) =
+            project(header, code, users, slots, math_bank, Some((pixel, packed)))?;
+        let link = link.ok_or("FAST many missing link")?;
+        let clip_mask = geometry.link_key.ok_or("FAST many missing link")?[1];
         Ok(Self(ManyRecord {
             geometry,
             slots,

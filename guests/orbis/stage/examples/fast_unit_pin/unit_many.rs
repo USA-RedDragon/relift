@@ -1,5 +1,7 @@
-use super::{SLOTS, USERS, input};
-use relift_orbis_stage::fast_aot::geometry::unit::unit_many::{LinkRecord, ManyPin, ManyRecord};
+use super::{SLOTS, SlotKey, USERS, input};
+use relift_orbis_stage::fast_aot::geometry::unit::unit_many::{
+    LinkRecord, ManyPin, ManyRecord, PlainPin,
+};
 
 fn bytes(words: &[u32]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
@@ -214,6 +216,25 @@ fn resource_identity() {
         0xbf8c3f70,
         0x7e000106 | (46 << 9),
     ];
+    let (mut plain, mut body) = input();
+    body.splice(32..32, bytes(&loads));
+    plain[68..72].copy_from_slice(&(body.len() as u32).to_le_bytes());
+    plain[240] = 15;
+    let plain = extended(plain);
+    let pin = |bank| PlainPin::compile(&plain, &body, &USERS, SlotKey::default(), bank);
+    assert!(
+        pin(false)
+            .err()
+            .unwrap()
+            .contains("FAST math table required")
+    );
+    let candidate = pin(true).unwrap();
+    let geometry = &candidate.record().geometry;
+    assert_eq!((geometry.images, geometry.image_capacity), (4, 4));
+    assert!(geometry.math_required);
+    assert_eq!(geometry.math, Some([3, 1, 2]));
+    assert_eq!(geometry.sh[&0x8a], 0x002c000f);
+    assert_eq!(geometry.publication_abi, 1);
     code.splice(32..32, bytes(&loads));
     h[68..72].copy_from_slice(&(code.len() as u32).to_le_bytes());
     let compile = |bank| ManyPin::compile(&h, &code, &USERS, SLOTS, bank, link.pixel(), false);
@@ -237,6 +258,203 @@ fn resource_identity() {
             Err("FAST many identity")
         );
     }
+}
+
+fn extended(mut h: Vec<u8>) -> Vec<u8> {
+    let cx = h[96..144].to_vec();
+    h[96..144].fill(0);
+    h.splice(236..236, bytes(&[0x80, 17, 0x80, 23]));
+    let delta = (h.len() - 24) as u64;
+    h[24..32].copy_from_slice(&delta.to_le_bytes());
+    h.extend(cx);
+    h.extend(bytes(&[
+        0x291,
+        64 | (64 << 11) | (64 << 22),
+        0x1ff,
+        64,
+        0x2ab,
+        17,
+        0x2ce,
+        0,
+    ]));
+    let len = h.len() as u32;
+    h[64..68].copy_from_slice(&len.to_le_bytes());
+    h[91..93].copy_from_slice(&[10, 6]);
+    h
+}
+
+#[test]
+fn extended_unit_identity() {
+    use relift_gpu_amdgpu::lower::fast_aot::Obligation;
+    use relift_orbis_stage::fast_aot::geometry::GeometryPin;
+    let (h, code) = input();
+    let h = extended(h);
+    let plain =
+        PlainPin::compile(&h, &code, &USERS, SLOTS, false).expect("extended unit projection");
+    let g = &plain.record().geometry;
+    assert_eq!(g.required.last(), Some(&Obligation::UnknownContextEffect));
+    assert_eq!(g.required[0], Obligation::UnitGroupDraw);
+    assert_eq!(g.context[&0x2ab], 17);
+    assert_eq!(bytes(&g.header), h);
+    assert_eq!(g.publication_abi, 1);
+    assert_eq!(g.variants.each_ref().map(|m| m.waves), [1, 2]);
+    assert_eq!(
+        super::UnitPin::compile(&h, &code, &USERS, SLOTS)
+            .err()
+            .as_deref(),
+        Some("context_launch")
+    );
+    assert_eq!(
+        GeometryPin::compile(&h, &code, &USERS, false, None, None)
+            .err()
+            .as_deref(),
+        Some("context_launch")
+    );
+    for at in [240, 248, h.len() - 12] {
+        let mut changed = h.clone();
+        changed[at] ^= 1;
+        let other = PlainPin::compile(&changed, &code, &USERS, SLOTS, false).unwrap();
+        assert_eq!(
+            plain.verify(std::slice::from_ref(other.record())),
+            Err("FAST plain identity")
+        );
+    }
+    let (h, code) = source(2, 0);
+    let link = layout(2, 0);
+    let p = ManyPin::compile(
+        &extended(h),
+        &code,
+        &USERS,
+        SLOTS,
+        false,
+        link.pixel(),
+        false,
+    )
+    .unwrap();
+    let r = p.record();
+    assert_eq!(
+        r.geometry.required.last(),
+        Some(&Obligation::UnknownContextEffect)
+    );
+    assert_eq!(r.geometry.publication_abi, 2);
+    assert_eq!(
+        p.verify(std::slice::from_ref(r), link.pixel(), false),
+        Ok(())
+    );
+}
+
+#[test]
+fn unit_header_misses() {
+    let (h, code) = input();
+    let h = extended(h);
+    let n = h.len();
+    let mut point = h.clone();
+    point[n - 28..n - 24].copy_from_slice(&0x400801u32.to_le_bytes());
+    point[n - 20..n - 16].copy_from_slice(&128u32.to_le_bytes());
+    point[n - 4..].copy_from_slice(&128u32.to_le_bytes());
+    assert_eq!(
+        PlainPin::compile(&point, &code, &USERS, SLOTS, false)
+            .err()
+            .as_deref(),
+        Some("unit_onchip")
+    );
+    for (at, mask, reason) in [
+        (n - 28, 1u32, "unit_onchip"),
+        (n - 28, 1 << 11, "unit_onchip"),
+        (n - 28, 1 << 22, "unit_onchip"),
+        (n - 20, 1, "unit_max_output"),
+        (n - 20, 1 << 31, "unit_max_output"),
+        (n - 4, 1, "unit_max_vertices"),
+        (n - 4, 1 << 31, "unit_max_vertices"),
+        (n - 44, 129, "unit_subgroup"),
+        (n - 44, 1 << 9, "unit_subgroup"),
+        (n - 16, 1, "context_unknown"),
+        (244, 1, "sh_unknown"),
+        (90, 1, "header"),
+    ] {
+        let mut bad = h.clone();
+        for (byte, part) in bad[at..].iter_mut().zip(mask.to_le_bytes()) {
+            *byte ^= part;
+        }
+        assert_eq!(
+            PlainPin::compile(&bad, &code, &USERS, SLOTS, false)
+                .err()
+                .as_deref(),
+            Some(reason),
+            "at {at}"
+        );
+    }
+}
+
+#[test]
+fn plain_identity() {
+    let (h, code) = input();
+    let p = PlainPin::compile(&h, &code, &USERS, SLOTS, false).unwrap();
+    let fixed = super::UnitPin::compile(&h, &code, &USERS, SLOTS).unwrap();
+    let row = p.record();
+    assert!(!row.geometry.context.contains_key(&0x291));
+    assert!(row.geometry == fixed.record().geometry);
+    let mut short = h.clone();
+    let delta = (short.len() - 24) as u64;
+    short[24..32].copy_from_slice(&delta.to_le_bytes());
+    short[91] = 7;
+    short.extend_from_slice(&h[96..144]);
+    short[96..144].fill(0);
+    short.extend(bytes(&[0x1ff, 64]));
+    let len = short.len();
+    short[64..68].copy_from_slice(&(len as u32).to_le_bytes());
+    let partial = PlainPin::compile(&short, &code, &USERS, SLOTS, false).unwrap();
+    assert_eq!(partial.record().geometry.context[&0x1ff], 64);
+    assert!(!partial.record().geometry.context.contains_key(&0x291));
+    short[len - 4] ^= 1;
+    assert_eq!(
+        PlainPin::compile(&short, &code, &USERS, SLOTS, false)
+            .err()
+            .as_deref(),
+        Some("unit_max_output")
+    );
+    assert_eq!(row.slots, SLOTS);
+    assert_eq!(p.verify(std::slice::from_ref(row)), Ok(()));
+    assert_eq!(p.verify(&[]), Err("FAST missing plain record"));
+    assert_eq!(
+        p.verify(&[row.clone(), row.clone()]),
+        Err("FAST ambiguous plain records")
+    );
+    for i in 0..10 {
+        let mut stale = row.clone();
+        let g = &mut stale.geometry;
+        match i {
+            0 => g.variants[0].compute[0] ^= 1,
+            1 => g.variants[1].compute[0] ^= 1,
+            2 => g.reader[0] ^= 1,
+            3 => g.publication_abi ^= 1,
+            4 => g.link_key = Some([0; 9]),
+            5 => g.math = Some([3, 1, 2]),
+            6 => g.images ^= 1,
+            7 => stale.slots.reserved[1] ^= 1,
+            8 => g.required.clear(),
+            _ => *g.payload.last_mut().unwrap() ^= 1,
+        }
+        assert_eq!(p.verify(&[stale]), Err("FAST plain identity"));
+    }
+    let (h, code) = source(1, 0);
+    assert_eq!(
+        PlainPin::compile(&h, &code, &USERS, SLOTS, false)
+            .err()
+            .as_deref(),
+        Some("FAST plain exports")
+    );
+    let (mut h, mut code) = input();
+    h[108..112].copy_from_slice(&0x44u32.to_le_bytes());
+    h[116..120].copy_from_slice(&0x400003u32.to_le_bytes());
+    code.splice(32..32, bytes(&[0xf80000d3, 0x03030303]));
+    h[68..72].copy_from_slice(&(code.len() as u32).to_le_bytes());
+    assert_eq!(
+        PlainPin::compile(&h, &code, &USERS, SLOTS, false)
+            .err()
+            .as_deref(),
+        Some("FAST plain exports")
+    );
 }
 
 const CANARY: u32 = 0xdec0_adde;

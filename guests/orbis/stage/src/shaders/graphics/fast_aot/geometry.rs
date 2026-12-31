@@ -67,6 +67,21 @@ pub(super) struct Registers {
 /// Mirror the relative spans accepted by the detached AGC relocation check.
 /// A non-null pointer with no entries still needs an aligned in-header target.
 pub(super) fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
+    header_for(h, code, Launch::Point)
+}
+
+/// Identity only. Neither these register fields nor the amplification factor
+/// establish the number of groups, waves, invocations or available slots.
+fn check_unit_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
+    header_for(h, code, Launch::Unit)
+}
+
+enum Launch {
+    Point,
+    Unit,
+}
+
+fn header_for(h: &[u8], code: &[u8], launch: Launch) -> Result<Registers, &'static str> {
     if !(96..=65536).contains(&h.len())
         || !h.len().is_multiple_of(4)
         || &h[..8] != b"1234\x18\0\0\0"
@@ -150,13 +165,33 @@ pub(super) fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static 
     if !required.iter().all(|r| result.context.contains_key(r)) {
         return Err("context_missing");
     }
+    if matches!(launch, Launch::Unit) {
+        if result.context[&0x2d3] != 1 {
+            return Err("unit_subgroup");
+        }
+        if !extended && result.context.get(&0x1ff).is_some_and(|&v| v != 64) {
+            return Err("unit_max_output");
+        }
+    }
     if extended {
         if !result.context.contains_key(&0x2ab) || result.context.len() != 10 {
             return Err("context_missing");
         }
-        for (reg, expected) in [(0x291, 0x400801), (0x1ff, 128), (0x2ce, 128)] {
+        let fields = match launch {
+            Launch::Point => [
+                (0x291, 0x400801, "context_launch"),
+                (0x1ff, 128, "context_launch"),
+                (0x2ce, 128, "context_launch"),
+            ],
+            Launch::Unit => [
+                (0x291, 64 | (64 << 11) | (64 << 22), "unit_onchip"),
+                (0x1ff, 64, "unit_max_output"),
+                (0x2ce, 0, "unit_max_vertices"),
+            ],
+        };
+        for (reg, expected, reason) in fields {
             if result.context.get(&reg) != Some(&expected) {
-                return Err("context_launch");
+                return Err(reason);
             }
         }
     }
