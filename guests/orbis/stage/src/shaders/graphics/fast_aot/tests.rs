@@ -44,6 +44,8 @@ fn code(prim: u32) -> Vec<u8> {
 /// These are not a joined geometry translation or evidence of runnable pixels.
 #[derive(Default)]
 struct Fixture {
+    link_key: Option<[u32; 9]>,
+    ranges: Option<u32>,
     missing_lane: bool,
     table: bool,
 }
@@ -75,6 +77,9 @@ impl Emitter for Fixture {
         Ok(Module {
             compute: Isa::Ps5.lower(&program, &options).unwrap(),
             reader: vertex_reader(),
+            link_key: self.link_key,
+            ranges: self.ranges,
+            publication_words: 901,
             waves,
             users: users.to_vec(),
             rows,
@@ -102,6 +107,12 @@ fn canonical_round_trip() {
     assert_eq!(parsed["entries"][0]["waves"], 1);
     assert_eq!(parsed["entries"][1]["waves"], 2);
     assert_eq!(parsed["entries"][0]["grant"], 7);
+    assert_eq!(parsed["entries"][0]["runtime_nan_stop_required"], false);
+    assert!(
+        file.verified_totals(&bytes)
+            .unwrap()
+            .contains("\"runtime_nan_stop_required\": 0")
+    );
     assert_eq!(parsed["entries"][0]["vectors"][0][1], u64::MAX);
     assert_eq!(
         file.verified_totals(&bytes).unwrap().matches(": 2").count(),
@@ -203,4 +214,29 @@ fn missing_requirements_are_atomic() {
         "FAST GS instances"
     );
     assert!(file.pairs.is_empty());
+}
+
+#[test]
+fn v1_never_drops_a_variant_key() {
+    for (link_key, ranges, reason) in [
+        (
+            Some([2, 15, 0, 0, 0, 0, 0, 0, 0]),
+            None,
+            "FAST v1 output links",
+        ),
+        (None, Some(2), "FAST v1 range table"),
+    ] {
+        let mut file = Catalog::default();
+        let fixture = Fixture {
+            link_key,
+            ranges,
+            ..Fixture::default()
+        };
+        assert_eq!(
+            file.record(&header(), &code(7), &USERS, false, &fixture)
+                .unwrap_err(),
+            reason
+        );
+        assert!(file.pairs.is_empty());
+    }
 }

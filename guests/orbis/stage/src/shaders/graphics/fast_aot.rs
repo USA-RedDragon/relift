@@ -23,6 +23,9 @@ pub struct Module {
     pub users: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
     pub math_bank: bool,
+    pub link_key: Option<[u32; 9]>,
+    pub ranges: Option<u32>,
+    pub publication_words: u32,
 }
 
 /// Exact physical input requirements after the joined lane-readiness proof.
@@ -128,6 +131,12 @@ impl Key {
         waves: u32,
         module: Module,
     ) -> Result<Value, String> {
+        if module.link_key.is_some() || module.publication_words != 901 {
+            return Err("FAST v1 output links".into());
+        }
+        if module.ranges.is_some() {
+            return Err("FAST v1 range table".into());
+        }
         if module.waves != waves || module.users != self.users || module.math_bank != self.math_bank
         {
             return Err("FAST variant key".into());
@@ -158,6 +167,7 @@ impl Key {
             "sh": self.sh, "context": self.context, "users": self.users,
             "entry_abi": 1, "entry_scalars": required.scalars,
             "math_required": required.math_table_required,
+            "runtime_nan_stop_required": open.runtime_nan_stop_required,
             "required": ["index","s3","exec_lo","exec_hi","scc","vcc_lo","vcc_hi",
                 "user_values","user_placement"], "vectors": module.rows,
             "sgprs": limits.sgprs, "vgprs": limits.vgprs, "lds_words": limits.lds_words,
@@ -272,6 +282,9 @@ impl Catalog {
         let rows = file["entries"].as_array().ok_or("FAST entries")?;
         let mut counts = BTreeMap::<&str, usize>::new();
         for row in rows {
+            let field = "runtime_nan_stop_required";
+            let needed = row[field].as_bool().ok_or("FAST arithmetic obligation")?;
+            *counts.entry(field).or_default() += usize::from(needed);
             for need in row["open"].as_array().ok_or("FAST open")? {
                 *counts
                     .entry(need.as_str().ok_or("FAST condition")?)
