@@ -303,7 +303,7 @@ fn later(graph: &Graph, rows: &[RegisterAccess], k: usize, reg: u32, on: u64) ->
         if enc.contains("DPP")
             || name.starts_with("V_MOVREL")
             || name.starts_with("V_PERMLANE")
-            || name == "V_WRITELANE_B32"
+            || name == "V_WRITELANE_B32" && super::fast_lane::physical(i).is_none()
             || !(enc.contains("SOP")
                 || enc.contains("VOP")
                 || enc == "MIMG_NSA1" && fast_images::candidate(i)
@@ -334,7 +334,9 @@ fn later(graph: &Graph, rows: &[RegisterAccess], k: usize, reg: u32, on: u64) ->
             report.observe(
                 i,
                 match name {
-                    "V_READLANE_B32" => lanes.any(),
+                    "V_READLANE_B32" => {
+                        lanes.any() & super::fast_lane::physical(i).unwrap_or(u64::MAX)
+                    }
                     "V_READFIRSTLANE_B32" => active | (lanes.off & 1),
                     _ => active,
                 },
@@ -342,7 +344,13 @@ fn later(graph: &Graph, rows: &[RegisterAccess], k: usize, reg: u32, on: u64) ->
         }
         if row.write.contains(&reg) && written(i).is_some_and(|mask| mask & (1 << byte.index) != 0)
         {
-            lanes.on = 0;
+            if name == "V_WRITELANE_B32" {
+                let keep = !super::fast_lane::physical(i).unwrap_or(0);
+                lanes.on &= keep;
+                lanes.off &= keep;
+            } else {
+                lanes.on = 0;
+            }
         }
         let out = lanes.after(i, row);
         for (edge, to) in node.flow.successors().enumerate() {

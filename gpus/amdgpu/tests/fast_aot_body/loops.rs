@@ -112,3 +112,135 @@ fn loaded_limit() {
         }
     }
 }
+
+const PUT: u32 = 0xd761_0012;
+const GET: u32 = 0xd760_0012;
+
+fn slot(lane: u32, source: u32) -> u32 {
+    ((128 + lane) << 9) | source
+}
+
+/// Slot 63 is inactive even on the first turn. Slot 31 aliases it if an
+/// implementation accidentally uses Wave32 addressing. Export the restored
+/// bits, never the original scalar, for exact position and pixel checks.
+#[test]
+fn physical_slots_in_loop() {
+    for lane in [0, 32, 63] {
+        let mut words = counted(&[
+            PUT + 1,
+            slot(3, 126),
+            PUT + 1,
+            slot(4, 127),
+            0xbefe_0480,
+            PUT,
+            slot(lane, 30),
+            PUT,
+            slot(lane ^ 32, 29),
+            GET,
+            slot(lane, 256 + 18),
+            GET - 2,
+            slot(3, 256 + 19),
+            GET - 1,
+            slot(4, 256 + 19),
+            0xbefe_0410,
+            0x7e0c_0212,
+        ]);
+        *words.iter_mut().find(|w| **w == 0x7e0c_021e).unwrap() = 0xbf80_0000;
+        let c = Contract::check(graph(&words), with_users(11)).unwrap();
+        let req = requirements(&c).expect("physical lane readiness");
+        assert!(!req.rows.iter().any(|&(reg, _)| matches!(reg, 18 | 19)));
+        prove(c.graph()).unwrap();
+        for waves in [1, 2] {
+            let module = emit(&c, waves, &USERS11, false).unwrap();
+            for turns in [1, 17] {
+                Case {
+                    turns: Some(turns),
+                    ..Case::default()
+                }
+                .check(&format!("slot{lane}_{waves}_{turns}"), &module);
+            }
+        }
+    }
+}
+
+#[test]
+fn physical_lane_coverage() {
+    let empty = 0xbefe_0480;
+    let read = |lane: u32| slot(lane, 256 + 18);
+    let words = [
+        empty,
+        PUT,
+        slot(63, 128),
+        GET,
+        read(63),
+        GET,
+        read(31),
+        FULL,
+        0x7e0c_0312,
+        END,
+    ];
+    let rows = analyze(&graph(&words), 11).unwrap();
+    let needs: Vec<_> = rows
+        .iter()
+        .filter(|site| site.register == Vector(18))
+        .map(|site| site.verdict)
+        .collect();
+    assert_eq!(
+        needs,
+        [
+            Verdict::Proven,
+            Verdict::Entry(1 << 31),
+            Verdict::Entry(u64::MAX >> 1),
+        ]
+    );
+    let bypass = [0xbf84_0002, PUT, slot(63, 128), GET, read(63), END];
+    assert!(
+        analyze(&graph(&bypass), 11)
+            .unwrap()
+            .iter()
+            .any(|site| site.register == Vector(18) && site.verdict == Verdict::Entry(1 << 63))
+    );
+}
+
+#[test]
+fn physical_lane_retirement() {
+    let exporting = [FULL, POS, 0x1212_1212, PUT, slot(63, 128), END];
+    assert_eq!(prove(&graph(&exporting)), Err("exportVector"));
+    let data = 0x8001_1201;
+    for (op, src, reason) in [(PUT, 128, "vmOverwrite"), (GET, 274, "vmRead")] {
+        let access = slot(63, src);
+        let pending = counted(&[TYPED, data, op, access, VM0]);
+        assert_eq!(prove(&graph(&pending)), Err(reason));
+        let waited = counted(&[TYPED, data, VM0, op, access]);
+        prove(&graph(&waited)).unwrap();
+    }
+    let pending = counted(&[READ, 0xfa00_0004, PUT, slot(63, 31), LG0]);
+    assert_eq!(prove(&graph(&pending)), Err("scalarRead"));
+    let late = counted(&[PUT, slot(63, 128), TYPED, data]);
+    assert_eq!(prove(&graph(&late)), Err("vmOverwrite"));
+}
+
+#[test]
+fn physical_lane_refusals() {
+    for (op, src) in [(PUT, 30), (GET, 274)] {
+        let dynamic = counted(&[op, (29 << 9) | src]);
+        let err = Contract::check(graph(&dynamic), with_users(11)).unwrap_err();
+        assert_eq!(err, "FAST dynamic lane selector");
+    }
+    for (op, src) in [
+        (PUT | 0x8000, slot(63, 128)),
+        (PUT, slot(63, 128) | 1 << 18),
+        (PUT, slot(64, 128)),
+    ] {
+        let words = [op, src, END];
+        assert_eq!(prove(&graph(&words)), Err("unknownEffect"));
+        assert!(analyze(&graph(&words), 11).is_err());
+    }
+    let narrow = 0x7e24_1501;
+    let writes = |lane: u32| counted(&[narrow, PUT, slot(lane, 30), GET, slot(1, 274)]);
+    let bad = writes(63);
+    let err = Contract::check(graph(&bad), with_users(11)).unwrap_err();
+    assert!(err.contains("live high half at V_READLANE_B32"), "{err}");
+    let good = writes(1);
+    Contract::check(graph(&good), with_users(11)).unwrap();
+}

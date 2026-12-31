@@ -17,7 +17,7 @@ impl Tx {
 
 const MODE: &str = "FAST ALU requires PS5 Wave64 FLOAT_MODE c0, IEEE off, DX10_CLAMP on";
 
-fn arithmetic(i: &Inst) -> Res<()> {
+fn arithmetic(i: &Inst, joined: bool) -> Res<()> {
     let enc = i.encoding().name;
     let class = enc.strip_prefix("ENC_").unwrap_or(enc);
     let name = i.name();
@@ -37,6 +37,7 @@ fn arithmetic(i: &Inst) -> Res<()> {
         || name.starts_with("V_MOVREL")
         || name.starts_with("V_PERMLANE")
         || matches!(name, "V_READLANE_B32" | "V_WRITELANE_B32")
+            && !(joined && crate::lower::ngg::fast_lane::physical(i).is_some())
     {
         return unsupported(i, "FAST cross-lane or indexed register access");
     }
@@ -97,7 +98,7 @@ fn payload_dst(i: &Inst) -> Res<Option<Payload>> {
 
 /// The join sets DX10_CLAMP from the verified header, never from user data.
 pub(super) fn emit(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
-    arithmetic(i)?;
+    arithmetic(i, true)?;
     if t.stage != Stage::Compute
         || t.kat
         || !t.wave64
@@ -167,7 +168,7 @@ impl Options {
             .decode_all(words)
             .map_err(|e| LowerError::Unsupported(e.to_string()))?;
         for i in &program {
-            arithmetic(i)?;
+            arithmetic(i, false)?;
         }
         let tail = Isa::Ps5
             .decode_all(&[0xbf8a0000, 0xbf810000])

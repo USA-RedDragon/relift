@@ -374,6 +374,9 @@ impl<'a> Contract<'a> {
         } else {
             Some(phase(&graph)?)
         };
+        for node in &graph.graph().nodes {
+            super::fast_lane::check(&node.inst)?;
+        }
         let (rows, narrow) = checked_access(&graph, controls.users())?;
         let (request, exports) = slots(&graph, controls)?;
         let (limits, entry) = requirements(&graph, &rows, controls)?;

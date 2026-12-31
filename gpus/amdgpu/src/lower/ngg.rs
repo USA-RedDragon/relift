@@ -14,6 +14,7 @@ mod exports128;
 mod fast_admit;
 pub mod fast_aot;
 pub mod fast_graph;
+pub(super) mod fast_lane;
 pub(super) mod fast_narrow;
 pub mod fast_ready;
 pub mod fast_wait;

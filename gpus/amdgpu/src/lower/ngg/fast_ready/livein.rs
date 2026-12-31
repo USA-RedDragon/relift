@@ -93,7 +93,7 @@ fn covered(graph: &OrdinaryGraph<'_>, rows: &[RegisterAccess], widths: &[u8], v:
         );
         for (scc, state) in incoming.into_iter().enumerate() {
             let Some(mut state) = state else { continue };
-            if widths[at] == 15 && row.write.contains(&Vector(v)) {
+            if widths[at] == 15 && name != "V_WRITELANE_B32" && row.write.contains(&Vector(v)) {
                 state.define();
             }
             state.update(&node.inst, row);

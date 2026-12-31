@@ -76,8 +76,8 @@ fn saves_exec(name: &str) -> bool {
     name.contains("SAVEEXEC") || name.contains("WREXEC")
 }
 
-/// Indexed reads have a separate all-lanes obligation in readiness;
-/// indexed writes and relative banks cannot establish lane-local coverage.
+/// Physical lane transfers have a full word operand for retirement, not
+/// an EXEC-wide definition. Readiness applies the selector separately.
 fn width(i: &Inst) -> Result<u8, &'static str> {
     let name = i.name();
     let enc = i.encoding().name;
@@ -85,7 +85,7 @@ fn width(i: &Inst) -> Result<u8, &'static str> {
         || enc.contains("DPP")
         || name.contains("MOVREL")
         || name.starts_with("V_PERMLANE")
-        || name == "V_WRITELANE_B32"
+        || name == "V_WRITELANE_B32" && super::fast_lane::physical(i).is_none()
         || crate::lower::ps5_zero_ballot(i).is_some()
     {
         return Err("effect");
@@ -212,7 +212,7 @@ fn flags(i: &Inst, row: &mut RegisterAccess) {
 fn operands(i: &Inst, bytes: u8) -> Result<RegisterAccess, &'static str> {
     let mut row = RegisterAccess::default();
     let name = i.name();
-    if name.starts_with("V_") && name != "V_READLANE_B32" && name != "V_NOP" {
+    if name.starts_with("V_") && !matches!(name, "V_READLANE_B32" | "V_WRITELANE_B32" | "V_NOP") {
         span(&mut row, EXEC_LO, 2, false)?;
     }
     if saves_exec(name) {

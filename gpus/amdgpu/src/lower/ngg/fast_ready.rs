@@ -165,7 +165,9 @@ impl State {
                             };
                             missing(self.exec.first(), true) | zero
                         }
-                        "V_READLANE_B32" => missing(u64::MAX, false),
+                        "V_READLANE_B32" => {
+                            missing(super::fast_lane::physical(i).unwrap_or(u64::MAX), false)
+                        }
                         _ => missing(self.exec.may, true),
                     };
                     requirement(bits)
@@ -185,6 +187,13 @@ impl State {
             match reg {
                 Scalar(n) => self.scalar |= 1 << n,
                 Scc => self.scc = true,
+                Vector(n) if i.name() == "V_WRITELANE_B32" => {
+                    if let Some(mask) = super::fast_lane::physical(i) {
+                        for lanes in &mut self.vector.entry(n).or_default().fixed {
+                            *lanes |= mask;
+                        }
+                    }
+                }
                 Vector(n) => self.vector.entry(n).or_default().write(self.exec, bytes),
             }
         }
@@ -270,6 +279,7 @@ fn check(i: &Inst, access: &RegisterAccess) -> Result<(), &'static str> {
         .any(|r| matches!(r, Vector(_)));
     if vector
         && i.name() != "V_READLANE_B32"
+        && super::fast_lane::physical(i).is_none()
         && !(access.read.contains(&Scalar(126)) && access.read.contains(&Scalar(127)))
     {
         return Err("effect");
