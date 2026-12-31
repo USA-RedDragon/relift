@@ -68,6 +68,33 @@ fn unit_pin_round_trip() {
 }
 
 #[test]
+fn unit_pin_rejects_extended_header() {
+    let (mut h, code) = input();
+    let pin = UnitPin::compile(&h, &code, &USERS, SLOTS).unwrap();
+    let required = &pin.record().geometry.required;
+    assert_eq!(required[0], Obligation::UnitGroupDraw);
+    assert!(!required.contains(&Obligation::UnknownContextEffect));
+
+    let cx = h[96..144].to_vec();
+    h[96..144].fill(0);
+    h.extend([0x80, 17, 0x80, 23].into_iter().flat_map(u32::to_le_bytes));
+    h[236..].rotate_left(16);
+    let delta = (h.len() - 24) as u64;
+    h[24..32].copy_from_slice(&delta.to_le_bytes());
+    h.extend(cx);
+    for word in [0x291u32, 0x400801, 0x1ff, 128, 0x2ab, 17, 0x2ce, 128] {
+        h.extend(word.to_le_bytes());
+    }
+    let len = h.len() as u32;
+    h[64..68].copy_from_slice(&len.to_le_bytes());
+    h[91..93].copy_from_slice(&[10, 6]);
+    assert_eq!(
+        UnitPin::compile(&h, &code, &USERS, SLOTS).err().as_deref(),
+        Some("FAST unit register profile")
+    );
+}
+
+#[test]
 fn unit_pin_limits() {
     let (h, code) = input();
     let pin = UnitPin::compile(&h, &code, &USERS, SLOTS).unwrap();
