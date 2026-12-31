@@ -390,6 +390,11 @@ impl Form {
                 return Err(stop(&format!("{} needs proved level zero", i.name())));
             }
         }
+        self.fetch_zero(t, i, image, resource, lane)
+    }
+
+    /// The caller has proved zero statically or guarded the actual lane level.
+    fn fetch_zero(&self, t: &mut Tx, i: &Inst, image: u32, resource: u32, lane: u32) -> Res<()> {
         relift_gpu_nv::spirv::inst(&mut t.m.caps, op::CAPABILITY, &[50]);
         let view = t.m.emit(100, image, &[resource]);
         let zero = t.cu(0);
@@ -458,6 +463,12 @@ pub(super) fn emit(t: &mut Tx, i: &Inst, previous: Option<&Inst>) -> Res<()> {
     let float = t.m.t_f32();
     let lane = t.cu(0);
     emit_lane(t, i, previous, &form, float, lane)
+}
+
+/// PIX1 only, after the dynamic integer-level check and before any write.
+pub(super) fn guarded_fetch(t: &mut Tx, i: &Inst, form: &Form, float: u32, lane: u32) -> Res<()> {
+    let (image, resource) = form.resource(t, float);
+    form.fetch_zero(t, i, image, resource, lane)
 }
 
 pub(in crate::lower::tx) fn emit_lane(

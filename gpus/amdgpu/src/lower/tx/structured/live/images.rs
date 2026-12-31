@@ -12,6 +12,7 @@ use super::super::{Res, Tx, image_forms, op, stop};
 use crate::{Inst, Isa};
 use std::ops::Range;
 
+mod compare;
 #[cfg(test)]
 pub(super) mod grad;
 #[cfg(test)]
@@ -39,13 +40,12 @@ pub(super) fn operands(i: &Inst, gradient: bool) -> Res<(Vec<u32>, Vec<u32>, Ran
     if gradient && class(i) != 1 {
         return Err(stop("PIX1 derivative view class"));
     }
-    let sample = match (i.name(), i.op().opcode) {
-        ("IMAGE_SAMPLE", 32) if gradient => true,
-        ("IMAGE_LOAD", 0) => false,
-        ("IMAGE_SAMPLE_L", 36) | ("IMAGE_SAMPLE_LZ", 39) => true,
-        _ => return Err(stop("PIX1 image opcode or derivative proof")),
-    };
-    if !matches!(class(i), 0..=3 | 5) {
+    if !gradient || (i.name(), i.op().opcode) != ("IMAGE_SAMPLE", 32) {
+        compare::check(i)?;
+    }
+    let sample = !image_forms::samplerless(i.name());
+    let dim = w >> 3 & 7;
+    if !matches!(dim, 0..=3 | 5) || (dim != 1 && !matches!(i.op().opcode, 0 | 36 | 39)) {
         return Err(stop("PIX1 image view"));
     }
     let opcode = 0xf000_0000 | (u32::from(i.op().opcode) << 18);
@@ -82,8 +82,8 @@ fn storage(t: &mut Tx, binding: u32) -> u32 {
     var
 }
 
-fn class(i: &Inst) -> u32 {
-    i.raw[0] >> 3 & 7
+pub(super) fn class(i: &Inst) -> u32 {
+    (i.raw[0] >> 3 & 7) | (u32::from(compare::depth(u32::from(i.op().opcode))) << 8)
 }
 
 pub(super) fn slot_views(sites: &[Inst], capacity: u32) -> Res<Vec<u32>> {
@@ -269,6 +269,13 @@ impl<'a> Table<'a> {
             let fetch = image_forms::samplerless(i.name());
             let pair = self.lookup(t, use_id, words, fetch);
             views::domain(t, self.fault, words, fetch, class(i));
+            let level = matches!(i.name(), "IMAGE_LOAD_MIP" | "IMAGE_GET_RESINFO");
+            if level {
+                let reg = coords.last().ok_or_else(|| stop("PIX1 missing mip"))?;
+                let mip = t.vreg(*reg, lane);
+                let bad = t.nz(mip);
+                reject(t, self.fault, bad, DOMAIN);
+            }
             if !fetch {
                 for &reg in &coords {
                     let bits = t.vreg(reg, lane);
@@ -282,7 +289,11 @@ impl<'a> Table<'a> {
                 views::face(t, self.fault, face, words[4]);
             }
             self.dispatch(t, pair, class(i), |t, float, _| {
-                image_forms::emit_lane(t, i, None, &form, float, lane)
+                if level {
+                    image_forms::guarded_fetch(t, i, &form, float, lane)
+                } else {
+                    image_forms::emit_lane(t, i, None, &form, float, lane)
+                }
             })
         })
     }

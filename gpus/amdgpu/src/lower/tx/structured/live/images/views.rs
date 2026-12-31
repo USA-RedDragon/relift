@@ -63,7 +63,9 @@ pub(super) fn face(t: &mut Tx, fault: u32, bits: u32, slices: u32) {
 }
 
 pub(super) fn domain(t: &mut Tx, fault: u32, words: [u32; 12], fetch: bool, dim: u32) {
+    let format = if dim == 257 { 22 } else { 56 };
     let (height_mask, layout, reserved) = match dim {
+        257 => (0xf000_3000, 0x9000_0804, u32::MAX),
         1 => (0xf000_3000, 0x9000_0fac, u32::MAX),
         5 => (0xf000_3000, 0xd000_0fac, 0xe000_e000),
         0 => (0xffff_f000, 0x8000_0fac, u32::MAX),
@@ -72,7 +74,7 @@ pub(super) fn domain(t: &mut Tx, fault: u32, words: [u32; 12], fetch: bool, dim:
         _ => unreachable!(),
     };
     for (index, mask, expected) in [
-        (1, 0x3fff_ff00, 56 << 20),
+        (1, 0x3fff_ff00, format << 20),
         (2, height_mask, 0x8000_0000),
         (3, u32::MAX, layout),
         (4, reserved, 0),
@@ -102,12 +104,17 @@ pub(super) fn domain(t: &mut Tx, fault: u32, words: [u32; 12], fetch: bool, dim:
             require(t, fault, word, u32::MAX, 0);
         }
     } else {
+        let control = if dim == 257 {
+            t.opk(op::BITWISE_AND, control, !(7 << 12))
+        } else {
+            control
+        };
         let valid = fast_sample::valid(t, [control, lod, filter, border]);
         let invalid = t.not_b(valid);
         let high = t.testk(op::U_GREATER_THAN, lod, (15 * 256) << 12);
         let bad = t.or_b(invalid, high);
         reject(t, fault, bad, DOMAIN);
-        if dim != 1 {
+        if !matches!(dim, 1 | 257) {
             let forbidden = if dim == 2 { 0x03f0_0000 } else { 3 << 24 };
             require(t, fault, filter, forbidden, 0);
         }

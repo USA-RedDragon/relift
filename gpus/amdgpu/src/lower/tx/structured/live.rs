@@ -62,7 +62,7 @@ pub struct PixelAot {
     pub barycentric: bool,
     pub sites: Vec<PixelSite>,
     pub uses: Vec<PixelImageUse>,
-    /// Required guest DIM per binding. Refuse unsupported views before packing.
+    /// Required guest DIM plus comparison bit 8 per binding. Refuse unsupported views before packing.
     pub slot_views: Vec<u32>,
     pub limits: PixelLimits,
     pub color_format: u32,
@@ -87,12 +87,13 @@ impl PixelAot {
             return Err(stop("PIX1 view capacity"));
         }
         for &dim in &self.slot_views {
-            if !matches!(dim, 0..=3 | 5) || !supported.contains(&dim) {
+            if !matches!(dim, 0..=3 | 5 | 257) || !supported.contains(&dim) {
                 return Err(stop(&format!("PIX1 unsupported view DIM {dim}")));
             }
         }
         for usage in &self.uses {
-            if !self.slot_views.contains(&usage.dim) {
+            let class = usage.dim | (u32::from(usage.depth_compare()) << 8);
+            if !self.slot_views.contains(&class) {
                 return Err(stop("PIX1 missing view class"));
             }
         }
@@ -147,7 +148,8 @@ impl Memory {
                     dmask: i.raw[0] >> 8 & 15,
                     dim: i.raw[0] >> 3 & 7,
                     image_sgpr: (desc >> 16 & 31) * 4,
-                    sampler_sgpr: (opcode != 0).then_some((desc >> 21 & 31) * 4),
+                    sampler_sgpr: (!super::image_forms::samplerless(i.name()))
+                        .then_some((desc >> 21 & 31) * 4),
                 });
                 ids[n] = Some(id);
                 images.push(*i);
