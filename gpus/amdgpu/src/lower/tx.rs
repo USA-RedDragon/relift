@@ -2199,6 +2199,7 @@ pub(super) mod fast_images;
 mod fast_lds;
 mod fast_links;
 mod fast_ranges;
+mod fast_sample;
 mod fast_scalar;
 mod fast_slots;
 mod layered;

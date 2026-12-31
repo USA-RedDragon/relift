@@ -44,7 +44,9 @@ pub struct Conditional<'a> {
     /// eight T# words and four sampler words (zero for LOAD). Set 1 binding
     /// 3+4*class+slot must be a corresponding compute-visible combined view;
     /// unused slots are all zero with legal inert views. Class 0/1: DIM 0/1
-    /// LOAD, identity single-level RGBA8. Host retains immutable records,
+    /// LOAD. Class 2: normalized DIM 1 SAMPLE_LZ, finite XY, nearest or
+    /// linear with identical min/mag, repeat/mirror/edge and no LOD bias.
+    /// All use identity single-level RGBA8. Host retains immutable records,
     /// authorized backing, layout, residency and exact views through completion.
     pub images: u32,
     /// K for each present class, or zero if there are none.
@@ -396,7 +398,7 @@ fn issue(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
     match (i.name(), i.encoding().name) {
         ("S_WAITCNT", _) => Ok(()),
         ("EXP" | "S_SENDMSG", _) => slots(t, wave, i),
-        ("IMAGE_LOAD", _) => super::fast_images::emit(t, wave, i),
+        _ if super::fast_images::candidate(i) => super::fast_images::emit(t, wave, i),
         ("IMAGE_GET_RESINFO", "ENC_MIMG") => {
             let ok = wave.ok(t);
             t.when(ok, |t| t.wave_resinfo(i, Some(wave.fault)))

@@ -24,11 +24,15 @@ fn stop(reason: &str) -> LowerError {
 }
 
 pub(in crate::lower) fn candidate(i: &Inst) -> bool {
-    i.name() == "IMAGE_LOAD"
+    matches!(i.name(), "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ")
 }
 
 fn class(i: &Inst) -> u32 {
-    i.raw[0] >> 3 & 7
+    if i.name() == "IMAGE_SAMPLE_LZ" {
+        2
+    } else {
+        i.raw[0] >> 3 & 7
+    }
 }
 
 pub(super) fn key(code: &[Inst]) -> u32 {
@@ -41,7 +45,7 @@ pub(super) fn words(classes: u32, capacity: u32) -> Res<u32> {
     if classes == 0 {
         return Ok(0);
     }
-    if classes & !3 != 0 {
+    if classes & !7 != 0 {
         return Err(stop("FAST image class"));
     }
     if !(1..=MAX).contains(&capacity) {
@@ -68,6 +72,9 @@ pub(super) fn addresses(i: &Inst) -> Result<Vec<u32>, &'static str> {
 }
 
 pub(in crate::lower) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
+    if i.name() == "IMAGE_SAMPLE_LZ" {
+        return super::fast_sample::check(i);
+    }
     let [w, z, ..] = i.raw;
     if i.isa != Isa::Ps5
         || i.name() != "IMAGE_LOAD"
@@ -139,6 +146,12 @@ pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> 
         let ty = t.opk(op::SHIFT_RIGHT_LOGICAL, descriptor[3], 28);
         let wrong = t.testk(op::I_NOT_EQUAL, ty, 8 + (i.raw[0] >> 3 & 7));
         wave.fail(t, wrong, FAULT);
+        if class_id == 2 {
+            let [.., a, b, c, d] = descriptor;
+            let valid = super::fast_sample::valid(t, [a, b, c, d]);
+            let invalid = t.not_b(valid);
+            wave.fail(t, invalid, FAULT);
+        }
         let capacity = t.image_table.capacity;
         let preceding = (t.image_table.classes & (bit - 1)).count_ones();
         let first = t.image_table.start + preceding * capacity * WIDTH;
@@ -157,6 +170,20 @@ pub(super) fn issue(t: &mut Tx, wave: Wave, i: &Inst, class_id: u32) -> Res<()> 
         }
         let bad = t.testk(op::I_NOT_EQUAL, count, 1);
         wave.fail(t, bad, FAULT);
+        if class_id == 2 {
+            let matched = wave.ok(t);
+            t.when(matched, |t| {
+                t.lanes(exec, |t, lane| {
+                    for &reg in &form.regs {
+                        let bits = t.vreg(reg, lane);
+                        let exponent = t.opk(op::BITWISE_AND, bits, 0x7f80_0000);
+                        let undefined = t.testk(op::I_EQUAL, exponent, 0x7f80_0000);
+                        wave.fail(t, undefined, FAULT);
+                    }
+                    Ok(())
+                })
+            })?;
+        }
         let ok = wave.ok(t);
         let float = t.m.t_f32();
         let (_, sampled) = form.types(t, float);
