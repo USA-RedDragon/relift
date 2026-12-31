@@ -321,7 +321,7 @@ const char *rl_orbis_compute_view_aliases_locked(uint64_t addr, size_t bytes);
 void rl_orbis_compute_view_unlock(void);
 const char *rl_orbis_compute_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked);
 const char *rl_orbis_draw_publish(uint64_t addr, const uint8_t *before, const uint8_t *after, size_t n, bool locked);
-void rl_orbis_apr_reset(void);
+void rl_orbis_apr_mount_files(const char *app0);
 #define RL_AMM_START UINT64_C(0x80000000000)
 #define RL_AMM_END UINT64_C(0x88000000000)
 enum { RL_PRT_MAX = 1024 };

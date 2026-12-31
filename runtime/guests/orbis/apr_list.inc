@@ -21,27 +21,103 @@ static bool apr_list_state(uint64_t obj, ampr_object *s)
            (ampr_u32(tag) & 0xffff0000u) == APR_LIST_TAG;
 }
 
-static uint64_t apr_pack(const char *api, uint64_t obj, ampr_object s, uint32_t *words, uint32_t bytes)
+static bool apr_read_state(uint64_t obj, ampr_object *s)
 {
-    uint32_t used = ampr_u32(s.used), cap = ampr_u32(s.capacity), count = ampr_u32(s.count);
-    if (used > cap || bytes > cap - used)
-        return AMPR_EBUSY;
-    if (count > used / 8 || (!count != !used))
-        apr_stop(api, "invalid APR list count");
+    if (!apr_strict)
+        return rl_orbis_read(obj, s, sizeof *s);
+    pthread_mutex_lock(&apr_local_lock);
+    apr_packed_owner *o = apr_owner(obj);
+    const bool ok = !apr_local_resetting && rl_orbis_read(obj, s, sizeof *s) && (!o || !apr_packed_match(o, *s));
+    pthread_mutex_unlock(&apr_local_lock);
+    return ok;
+}
+
+static bool apr_signal_state(uint64_t obj, ampr_object *s, bool compact)
+{
+    if (!apr_strict)
+        return apr_list_state(obj, s);
+    pthread_mutex_lock(&apr_local_lock);
+    apr_packed_owner *o = obj ? apr_owner(obj) : NULL;
+    const bool packed = o && o->list;
+    const bool valid = !apr_local_resetting && !apr_busy(o) &&
+                       (!packed || (apr_local_state(obj, 40, s) && !apr_packed_match(o, *s)));
+    if (valid && !packed && compact)
+        apr_drop(o);
+    pthread_mutex_unlock(&apr_local_lock);
+    if (!valid)
+        apr_stop("AprPackedWait", "busy or changed packed signal list");
+    return packed;
+}
+
+static const char *apr_write_packet(uint64_t obj, ampr_object s, uint32_t *words, uint32_t bytes)
+{
+    const uint32_t used = ampr_u32(s.used), count = ampr_u32(s.count);
     uint8_t original[24];
     const uint64_t target = ampr_u64(s.buffer) + used;
     if (bytes > sizeof original || !rl_orbis_read(target, original, bytes))
-        apr_stop(api, "list record storage inaccessible");
+        return "list record storage inaccessible";
     for (unsigned i = 0; i < bytes / 4; ++i)
         words[i] = ampr_u32(words[i]);
     uint32_t cursor[] = {ampr_u32(used + bytes), ampr_u32(count + 1)};
     if (!rl_orbis_write(target, words, bytes))
-        apr_stop(api, "cannot append list record");
+        return "cannot append list record";
     if (!rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor)) {
         const bool restored = rl_orbis_write(target, original, bytes);
-        apr_stop(api, restored ? "cannot publish list cursor" : "cannot restore list record");
+        return restored ? "cannot publish list cursor" : "cannot restore list record";
     }
-    return 0;
+    return NULL;
+}
+
+static uint64_t apr_pack(const char *api, uint64_t obj, ampr_object s, uint32_t *words, uint32_t bytes, apr_local_step step)
+{
+    const uint32_t used = ampr_u32(s.used), cap = ampr_u32(s.capacity), count = ampr_u32(s.count);
+    if (!apr_strict) {
+        if (used > cap || bytes > cap - used)
+            return AMPR_EBUSY;
+        if (count > used / 8 || (!count != !used))
+            apr_stop(api, "invalid APR list count");
+        const char *error = apr_write_packet(obj, s, words, bytes);
+        if (error)
+            apr_stop(api, error);
+        return 0;
+    }
+    const char *error = NULL;
+    bool full = false;
+    pthread_mutex_lock(&apr_local_lock);
+    apr_packed_owner *o = apr_owner(obj);
+    ampr_object current;
+    if (!apr_local_enabled("AprPackedWait") || !apr_lists() || !apr_local_enabled(api) || apr_local_resetting || !o ||
+        !apr_local_state(obj, 40, &current) || memcmp(&current, &s, sizeof s) || apr_storage_busy(obj, o->buffer, o->capacity)) {
+        error = "packed builder: missing or changed attachment";
+    } else if (o->list && o->list->submitted) {
+        error = "packed builder: already submitted";
+    } else if (apr_packed_match(o, current)) {
+        error = "packed builder: changed cursor or bytes";
+    } else if (!count && step.kind != APR_READ) {
+        error = "packed builder: signal without reads";
+    } else if (step.kind == APR_READ && (!rl_orbis_apr_file_known(step.index) ||
+               (count && o->list->steps[count - 1].kind != APR_READ))) {
+        error = "packed builder: invalid read sequence";
+    } else if (count == APR_LOCAL_STEPS || bytes > cap - used || bytes > APR_LOCAL_CAP - used) {
+        full = true;
+    } else if (!o->list && !(o->list = calloc(1, sizeof *o->list))) {
+        error = "packed builder: list allocation failed";
+    } else {
+        apr_local_list *p = o->list;
+        p->object = obj;
+        p->buffer = o->buffer;
+        p->capacity = cap;
+        error = apr_write_packet(obj, current, words, bytes);
+        if (!error) {
+            memcpy(p->saved + used, words, bytes);
+            p->steps[p->count++] = step;
+            p->used += bytes;
+        }
+    }
+    pthread_mutex_unlock(&apr_local_lock);
+    if (error)
+        apr_stop(api, error);
+    return full ? AMPR_EBUSY : 0;
 }
 
 static uint64_t apr_signal(const char *api, rl_orbis_call *k, ampr_object s, bool completion)
@@ -53,13 +129,47 @@ static uint64_t apr_signal(const char *api, rl_orbis_call *k, ampr_object s, boo
     uint32_t kind = value <= 3 ? (uint32_t)value : value <= UINT32_MAX ? 4 : 5;
     uint32_t words[] = {((0xd000u + kind) << 16) | (uint32_t)(dst >> 32), (uint32_t)dst,
                         (uint32_t)value, (uint32_t)(value >> 32)};
-    return apr_pack(api, obj, s, words, kind < 4 ? 8 : kind == 4 ? 12 : 16);
+    const apr_local_step step = { .kind = completion ? APR_COMPLETE : APR_SIGNAL, .addr = dst, .value = value };
+    return apr_pack(api, obj, s, words, kind < 4 ? 8 : kind == 4 ? 12 : 16, step);
 }
 
 typedef struct apr_step {
     uint64_t dst, len, offset;
     uint32_t id;
 } apr_step;
+
+static uint64_t apr_plain_locked(const char *api, apr_packed_owner *o)
+{
+    const char *error = NULL;
+    uint64_t result = 0;
+    apr_local_list *p = o ? o->list : NULL;
+    if (apr_local_resetting || !p || !p->count) {
+        error = "packed plain submit: no producer";
+    } else if (p->submitted) {
+        error = "packed plain submit: already submitted";
+    } else if (apr_local_order == UINT64_MAX) {
+        error = "packed plain submit: order exhausted";
+    } else if (!apr_local_enabled(api) || o->stale) {
+        error = "packed plain submit: disabled or stale";
+    } else {
+        error = apr_local_preflight(p, 0, 0);
+        if (error) {
+            o->stale = true;
+        } else {
+            p->order = ++apr_local_order;
+            p->submitted = true;
+            error = apr_local_advance(p);
+            if (error) {
+                rl_log(RL_LOG_WARN, "orbis-apr", "%s: %s; no completion", api, error);
+                result = !strcmp(error, "short read") ? UINT32_C(0x8191203a) : UINT32_C(0x80020005);
+            }
+        }
+    }
+    pthread_mutex_unlock(&apr_local_lock);
+    if (error && !result)
+        apr_stop(api, error);
+    return result;
+}
 
 static uint64_t apr_replay(const char *api, uint64_t obj, ampr_object s)
 {

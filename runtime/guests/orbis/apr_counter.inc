@@ -17,7 +17,7 @@ typedef struct apr_local_step {
 typedef struct apr_local_list {
     uint64_t object, buffer;
     uint32_t capacity, used, count, cursor, ticket;
-    bool pending, running, failed, submitted, amm, id_published;
+    bool pending, running, failed, submitted, amm, id_published, stale;
     uint64_t order, result, id;
     apr_local_step steps[APR_LOCAL_STEPS];
     uint8_t saved[APR_LOCAL_CAP];
@@ -51,6 +51,8 @@ static uint32_t amm_issued;
 static unsigned apr_local_inflight;
 static bool apr_local_resetting;
 
+#include "apr_owner.inc"
+
 static bool apr_local_enabled(const char *name)
 {
     return rl_orbis_ps5_space() && rl_orbis_local_control(name);
@@ -77,20 +79,19 @@ static void apr_local_warn(const char *name, atomic_bool *logged, const char *be
         rl_log(RL_LOG_WARN, "orbis-assume", "%s: LOCAL ONLY; %s", name, behavior);
 }
 
-static void apr_local_reset(void)
+static void apr_local_reset_locked(void)
 {
-    pthread_mutex_lock(&apr_local_lock);
     apr_local_resetting = true;
     ++apr_local_generation;
     pthread_cond_broadcast(&apr_local_changed);
     while (apr_local_inflight)
         pthread_cond_wait(&apr_local_changed, &apr_local_lock);
+    apr_packed_clear();
     memset(apr_local_lists, 0, sizeof apr_local_lists);
     memset(apr_local_values, 0, sizeof apr_local_values);
     apr_local_issued = amm_issued = 0;
     apr_local_order = 0;
     apr_local_resetting = false;
-    pthread_mutex_unlock(&apr_local_lock);
 }
 
 static apr_local_list *apr_local_find(uint64_t obj)
@@ -119,14 +120,17 @@ static bool apr_local_state(uint64_t obj, size_t size, ampr_object *s)
            !overlap(obj, size, buf, cap) && apr_range(buf, cap, RL_VM_RW);
 }
 
-static bool apr_local_matches(const apr_local_list *p)
+static bool apr_local_matches(apr_local_list *p)
 {
     ampr_object s;
     uint8_t current[APR_LOCAL_CAP];
-    const size_t prefix = rl_orbis_vm()->size == RL_AMM_END ? sizeof s : 40;
-    return apr_local_state(p->object, prefix, &s) && ampr_u64(s.buffer) == p->buffer &&
+    const size_t prefix = rl_orbis_vm()->size == RL_AMM_END && !apr_leading_read(p) ? sizeof s : 40;
+    const bool matches = !p->stale && apr_local_state(p->object, prefix, &s) && ampr_u64(s.buffer) == p->buffer &&
            ampr_u32(s.capacity) == p->capacity && ampr_u32(s.used) == p->used && ampr_u32(s.count) == p->count &&
            rl_orbis_read(p->buffer, current, p->used) && !memcmp(p->saved, current, p->used);
+    if (!matches && apr_leading_read(p))
+        p->stale = true;
+    return matches;
 }
 
 static bool apr_local_forget(uint64_t obj, bool clear)
@@ -147,15 +151,17 @@ static bool apr_local_forget(uint64_t obj, bool clear)
     return ok;
 }
 
-static bool apr_local_rebind(uint64_t obj, uint64_t buffer, uint32_t cap)
+static bool apr_local_rebind(uint64_t obj, uint64_t buffer, uint32_t cap, bool locked)
 {
     const ampr_object fresh = { .capacity = ampr_u32(cap), .buffer = ampr_u64(buffer) };
-    pthread_mutex_lock(&apr_local_lock);
+    if (!locked)
+        pthread_mutex_lock(&apr_local_lock);
     apr_local_list *p = apr_local_find(obj);
     const bool ok = p && !p->pending && apr_local_matches(p) && rl_orbis_write(obj, &fresh, sizeof fresh);
     if (ok)
         p->object = 0;
-    pthread_mutex_unlock(&apr_local_lock);
+    if (!locked)
+        pthread_mutex_unlock(&apr_local_lock);
     return ok;
 }
 
@@ -177,7 +183,7 @@ static bool apr_local_read_span(const apr_local_list *p, const apr_local_step *s
 
 static bool apr_local_read_list(const apr_local_list *p)
 {
-    return (p->count > 1 && apr_local_read_kind(p->steps[1].kind)) ||
+    return apr_leading_read(p) || (p->count > 1 && apr_local_read_kind(p->steps[1].kind)) ||
            (p->count > 2 && p->steps[0].kind == APR_STORE && p->steps[1].kind == APR_WAIT &&
             p->steps[2].kind == APR_WAIT_READ);
 }
@@ -208,6 +214,46 @@ static bool apr_local_follows(const apr_local_list *p, apr_local_kind kind)
     return true;
 }
 
+static const char *apr_packed_match(apr_packed_owner *o, ampr_object s)
+{
+    if (o->stale || ampr_u64(s.buffer) != o->buffer || ampr_u32(s.capacity) != o->capacity ||
+        ampr_u32(s.used) != (o->list ? o->list->used : 0) || ampr_u32(s.count) != (o->list ? o->list->count : 0)) {
+        o->stale = true;
+        return o->list ? "packed wait: changed cursor" : "packed wait: stale cursor";
+    }
+    if (o->list && !apr_local_matches(o->list)) {
+        o->stale = true;
+        return "packed wait: changed bytes";
+    }
+    return NULL;
+}
+
+static const char *apr_packed_wait(apr_packed_owner *o, uint64_t obj, ampr_object state)
+{
+    if (apr_storage_busy(obj, ampr_u64(state.buffer), ampr_u32(state.capacity)))
+        return "packed wait: aliased storage";
+    if (!o) {
+        if (apr_peers(obj, obj, 40, APR_ANY_OWNER) || apr_peers(obj, ampr_u64(state.buffer), ampr_u32(state.capacity), APR_ANY_OWNER))
+            return "packed wait: aliased storage";
+        return "packed wait: no producer";
+    }
+    if (!apr_local_enabled("AprPackedWait") || !apr_lists() || !apr_capacity(o->capacity, 0))
+        return "packed wait: opt-in removed";
+    const char *error = apr_packed_match(o, state);
+    if (error)
+        return error;
+    apr_local_list *p = o->list;
+    if (!p || !p->count)
+        return "packed wait: no reads";
+    if (p->submitted)
+        return "packed wait: already submitted";
+    if (o->shortcut)
+        return "packed wait: same-buffer shortcut";
+    if (p->steps[p->count - 1].kind != APR_READ)
+        return "packed wait: signal prefix";
+    return apr_local_preflight(p, 0, 0);
+}
+
 static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step step, uint32_t bytes)
 {
     if (!apr_local_enabled(api))
@@ -218,20 +264,44 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
     apr_local_list *p = apr_local_find(obj);
     ampr_object state;
     const size_t prefix = rl_orbis_vm()->size == RL_AMM_END && !apr_local_read_kind(step.kind) ? sizeof state : 40;
-    if (!obj || apr_local_resetting || !apr_local_state(obj, prefix, &state) ||
-        (p ? (p->submitted || !apr_local_matches(p)) : (state.used || state.count))) {
+    apr_packed_owner *o = apr_strict && obj ? apr_owner(obj) : NULL;
+    const bool valid = obj && !apr_local_resetting && apr_local_state(obj, prefix, &state);
+    const bool promote = valid && apr_strict && !p && step.kind == APR_WAIT &&
+                         (state.used || state.count || (o && o->list));
+    if (promote) {
+        error = apr_packed_wait(o, obj, state);
+    } else if (!valid || (p ? (p->submitted || !apr_local_matches(p)) : (state.used || state.count || (o && o->list)))) {
+        if (o && !apr_busy(o))
+            o->stale = true;
+        if (!valid && p && apr_leading_read(p) && !p->submitted)
+            p->stale = true;
         error = "unsupported command buffer state";
-    } else if (!p && !(p = apr_local_find(0))) {
-        error = "local command list slots exhausted";
-    } else {
+    } else if (apr_strict && apr_storage_busy(obj, ampr_u64(state.buffer), ampr_u32(state.capacity))) {
+        error = "command buffer overlaps another tracked list";
+    }
+    apr_local_list *slot = NULL, *fresh = NULL;
+    if (!error && !p) {
+        slot = apr_local_find(0);
+        if (!slot && apr_strict)
+            slot = apr_available_slot(obj, ampr_u64(state.buffer), ampr_u32(state.capacity));
+        if (!slot)
+            error = "local command list slots exhausted";
+        else if (promote)
+            p = o->list;
+        else if (!slot->object)
+            p = slot;
+        else if (!(p = fresh = calloc(1, sizeof *fresh)))
+            error = "local command list allocation failed";
+    }
+    if (!error) {
         if (!p->object) {
             p->buffer = ampr_u64(state.buffer);
             p->capacity = ampr_u32(state.capacity);
             p->used = p->count = p->cursor = p->ticket = 0;
-            p->pending = p->running = p->failed = p->submitted = p->amm = p->id_published = false;
+            p->pending = p->running = p->failed = p->submitted = p->amm = p->id_published = p->stale = false;
             p->result = p->id = p->order = 0;
         }
-        for (unsigned i = 0; i < APR_LOCAL_SLOTS && !error; ++i)
+        for (unsigned i = 0; !apr_strict && i < APR_LOCAL_SLOTS && !error; ++i)
             if (apr_local_lists + i != p && apr_local_lists[i].object &&
                 overlap(apr_local_lists[i].buffer, apr_local_lists[i].capacity, p->buffer, p->capacity))
                 error = "command buffer overlaps another tracked list";
@@ -248,12 +318,18 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
                 !rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor)) {
                 error = "command span or cursor became inaccessible";
             } else {
+                if (slot && apr_strict)
+                    apr_claim(obj, p->buffer, p->capacity);
                 p->object = obj;
                 p->steps[p->count++] = step;
                 p->used += bytes;
+                if (slot && slot != p)
+                    *slot = *p;
+                apr_drop(o);
             }
         }
     }
+    free(fresh);
     pthread_mutex_unlock(&apr_local_lock);
     if (error)
         apr_stop(api, error);
@@ -319,11 +395,20 @@ static bool apr_local_ready(const apr_local_step *s, const uint32_t counters[256
     return false;
 }
 
-static const char *apr_local_preflight(const apr_local_list *p, uint64_t result, uint64_t id)
+static const char *apr_local_preflight(apr_local_list *p, uint64_t result, uint64_t id)
 {
     ampr_object state;
-    if (!apr_local_state(p->object, 40, &state) || !apr_local_matches(p))
+    if (!apr_local_state(p->object, 40, &state) || !apr_local_matches(p)) {
+        if (apr_leading_read(p))
+            p->stale = true;
         return "command cursor or backing bytes changed";
+    }
+    const bool packed = apr_leading_read(p);
+    if (packed && (!apr_local_enabled("AprPackedWait") || !apr_lists() || !apr_capacity(p->capacity, p->used)))
+        return "packed list opt-in removed";
+    if (apr_strict && (apr_storage_busy(p->object, p->buffer, p->capacity) ||
+                       (result && apr_peer(p->object, result, 4)) || (id && apr_peer(p->object, id, 4))))
+        return "command storage overlaps a live list";
     if (p->count > 1 && p->steps[p->count - 1].kind == APR_WAIT &&
         (rl_orbis_vm()->size != RL_AMM_END || apr_local_read_list(p)))
         return "trailing counter wait";
@@ -341,11 +426,17 @@ static const char *apr_local_preflight(const apr_local_list *p, uint64_t result,
             continue;
         const bool read = apr_local_read_kind(s->kind);
         const uint64_t len = read ? s->value : 8;
-        if ((read ? !apr_local_read_span(p, s) : !apr_local_span(p, s->addr, len, RL_VM_RW)) ||
+        if (packed && read && (!s->index || s->index > 511 || !rl_orbis_apr_file_known(s->index) ||
+                               !len || len > UINT32_MAX || s->offset > INT64_MAX - len))
+            return "invalid packed file range";
+        if ((apr_strict && apr_peer(p->object, s->addr, len)) ||
+            (read ? !apr_local_read_span(p, s) : !apr_local_span(p, s->addr, len, RL_VM_RW)) ||
             (result && overlap(s->addr, len, result, 4)) || (id && overlap(s->addr, len, id, 4)))
             return "invalid or overlapping command output";
         for (unsigned j = 0; j < i; ++j) {
             const apr_local_step *other = p->steps + j;
+            if (packed && read && apr_local_read_kind(other->kind) && overlap(s->addr, len, other->addr, other->value))
+                return "packed read destinations overlap";
             if ((apr_local_output_kind(other->kind) && overlap(s->addr, len, other->addr, 8)) ||
                 (!read && apr_local_read_kind(other->kind) && overlap(s->addr, len, other->addr, other->value)))
                 return "command outputs overlap";
@@ -372,9 +463,13 @@ static const char *apr_local_advance(apr_local_list *p)
             break;
         case APR_READ:
         case APR_WAIT_READ: {
+            if (apr_strict && (!apr_local_enabled(apr_local_commands[s->kind]) || apr_peer(p->object, s->addr, s->value)))
+                return "invalid packed read at execution";
             if (!apr_local_span(p, s->addr, s->value, RL_VM_W))
                 return rl_orbis_apr_uncommitted_prt(s->addr, s->value) ?
                     "APR read destination still unbacked at execution" : "invalid or overlapping APR read destination at execution";
+            if (apr_strict)
+                apr_peers(p->object, s->addr, s->value, APR_RETIRE_IDLE);
             const apr_local_step read = *s;
             const uint64_t generation = apr_local_generation;
             p->running = true;
@@ -392,6 +487,8 @@ static const char *apr_local_advance(apr_local_list *p)
                 return error;
             if (!apr_local_matches(p))
                 return "command cursor or backing bytes changed during read";
+            if (apr_leading_read(p) && (!apr_local_enabled("AprPackedWait") || !apr_lists()))
+                return "packed list opt-in removed during read";
             break;
         }
         case APR_SIGNAL:
@@ -399,10 +496,12 @@ static const char *apr_local_advance(apr_local_list *p)
         case APR_COPY_COUNTER:
         case APR_TIME:
         case APR_TIME_COMPLETE: {
-            if (!apr_local_span(p, s->addr, 8, RL_VM_RW))
+            if ((apr_strict && apr_peer(p->object, s->addr, 8)) || !apr_local_span(p, s->addr, 8, RL_VM_RW))
                 return "signal became inaccessible";
             const uint64_t value = s->kind == APR_COPY_COUNTER ? apr_local_values[s->index] :
                 s->kind == APR_TIME || s->kind == APR_TIME_COMPLETE ? h_sceKernelGetProcessTimeCounter(NULL) : s->value;
+            if (apr_strict)
+                apr_peers(p->object, s->addr, 8, APR_RETIRE_IDLE);
             rl_cw_written(s->addr, 8);
             rl_stlr(rl_orbis_mem(), s->addr, 8, ampr_u64(value));
             rl_dirty_mark_vm(rl_orbis_vm(), s->addr, 8);
@@ -465,6 +564,10 @@ static uint64_t apr_local_submit(rl_orbis_call *k, const char *api, uint64_t res
                         apr_local_preflight(p, result, id);
     if (!error) {
         const uint32_t ticket = apr_local_issued + 1, encoded = ampr_u32(ticket), zero = 0;
+        if (apr_strict && result)
+            apr_peers(p->object, result, 4, APR_RETIRE_IDLE);
+        if (apr_strict && id)
+            apr_peers(p->object, id, 4, APR_RETIRE_IDLE);
         if ((result && !rl_orbis_write(result, &zero, sizeof zero)) || (id && !rl_orbis_write(id, &encoded, sizeof encoded))) {
             error = "submit output became inaccessible";
         } else {

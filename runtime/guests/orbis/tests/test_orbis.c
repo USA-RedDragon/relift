@@ -25692,6 +25692,9 @@ TEST(orbis_ps5_apr_resolver_is_confined_and_transactional)
 #include "queue_ticket.inc"
 #endif
 #include "apr_chain.inc"
+#ifdef __linux__
+#include "apr_packed.inc"
+#endif
 
 TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
 {

@@ -65,9 +65,8 @@ static void apr_close(int fd)
 #endif
 }
 
-void rl_orbis_sce_fs_mount(const char *app0)
+void rl_orbis_apr_mount_files(const char *app0)
 {
-    rl_orbis_apr_reset();
     pthread_mutex_lock(&g_apr_lock);
     while (g_apr_count)
         apr_close(g_apr_files[--g_apr_count].fd);

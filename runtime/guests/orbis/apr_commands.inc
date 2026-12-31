@@ -87,14 +87,22 @@ static void apr_forget(uint64_t obj)
     pthread_mutex_unlock(&apr_mutex);
 }
 
-void rl_orbis_apr_reset(void)
+void rl_orbis_sce_fs_mount(const char *app0)
 {
-    rl_orbis_prt_reset();
+    pthread_mutex_lock(&apr_local_lock);
+    apr_local_reset_locked();
     pthread_mutex_lock(&apr_mutex);
     free(apr_bindings);
     apr_bindings = NULL;
     apr_count = apr_binding_capacity = 0;
     pthread_mutex_unlock(&apr_mutex);
+    rl_orbis_apr_mount_files(app0);
+    apr_strict = apr_local_enabled("AprPackedWait");
+    if (apr_strict) {
+        static atomic_bool logged;
+        apr_local_warn("AprPackedWait", &logged, "one-shot recorded packed reads before a counter wait");
+    }
+    pthread_mutex_unlock(&apr_local_lock);
 }
 
 static _Noreturn void apr_field(const char *api, unsigned index, const char *field)
@@ -246,6 +254,28 @@ static bool apr_pair(uint64_t obj, ampr_object state, apr_chain *out)
            ampr_u32(out->read.tag) == APR_READ_TAG && ampr_u64(out->done_tag) == APR_DONE_TAG;
 }
 
+static bool apr_construct(uint64_t obj, size_t offset, size_t size, bool require_zero)
+{
+    const ampr_object zero = {0};
+    ampr_object prefix;
+    pthread_mutex_lock(&apr_local_lock);
+    apr_packed_owner *o = obj ? apr_owner(obj) : NULL;
+    apr_local_list *p = obj ? apr_local_find(obj) : NULL;
+    const bool ok = obj && !apr_local_resetting && !apr_busy(o) && (!p || !p->pending) &&
+                    !apr_peer(obj, obj + offset, size) && apr_range(obj + offset, size, RL_VM_W) &&
+                    (!require_zero || (rl_orbis_read(obj, &prefix, sizeof prefix) && !memcmp(&prefix, &zero, sizeof zero))) &&
+                    rl_orbis_write(obj + offset, &zero, size);
+    if (ok) {
+        apr_peers(obj, obj + offset, size, APR_RETIRE_IDLE);
+        if (p)
+            p->object = 0;
+        apr_drop(o);
+        apr_forget(obj);
+    }
+    pthread_mutex_unlock(&apr_local_lock);
+    return ok;
+}
+
 /** @brief Exact extension writes from obSCEne FW 12.40, report-20261013-172400.log:18770-18828.
  * The caller initializes the base separately and does not consume RAX.
  */
@@ -254,7 +284,8 @@ uint64_t h_sceAmprAprCommandBufferConstructor(rl_orbis_call *k)
     const char *api = "sceAmprAprCommandBufferConstructor";
     const uint64_t obj = k->a[0], zero[2] = {0};
     if (!obj || obj > UINT64_MAX - 40 || k->a[1] != obj + 24 || k->a[2] != obj + 32 ||
-        !apr_range(k->a[1], sizeof zero, RL_VM_W) || !rl_orbis_write(k->a[1], zero, sizeof zero))
+        !apr_range(k->a[1], sizeof zero, RL_VM_W) ||
+        !(apr_strict ? apr_construct(obj, 24, sizeof zero, false) : rl_orbis_write(k->a[1], zero, sizeof zero)))
         apr_stop(api, "unsupported extension storage");
     return k->c->r[RL_X64_RAX];
 }
@@ -272,12 +303,52 @@ static bool measured_reset_pair(ampr_object state, uint64_t buf)
     return ampr_u32(words[0]) == 0x4205 && addr && !(addr & 7) && ampr_u32(words[2]) == 0x048d159e;
 }
 
+static uint64_t apr_packed_reset(const char *api, uint64_t obj)
+{
+    pthread_mutex_lock(&apr_local_lock);
+    ampr_object s;
+    const uint32_t cursor[2] = {0};
+    apr_local_list *p = obj ? apr_local_find(obj) : NULL;
+    apr_packed_owner *o = obj ? apr_owner(obj) : NULL;
+    const char *error = NULL;
+    uint64_t rc = 0;
+    if (!apr_range(obj, sizeof s, RL_VM_RW) || !rl_orbis_read(obj, &s, sizeof s)) {
+        error = "invalid object storage";
+    } else if (!s.buffer && !s.capacity && !o && !p) {
+        rc = UINT32_C(0x80020001);
+    } else {
+        const uint64_t buf = ampr_u64(s.buffer);
+        const uint32_t cap = ampr_u32(s.capacity);
+        if (!apr_local_enabled(api) || apr_local_resetting || apr_busy(o) || (p && (p->pending || !apr_local_matches(p))) ||
+            !apr_local_state(obj, p && !apr_leading_read(p) ? sizeof s : 40, &s) ||
+            (!p && !apr_capacity(cap, 0) && !(cap == 0x1000 && measured_reset_pair(s, buf))) ||
+            apr_storage_busy(obj, buf, cap)) {
+            error = "unsupported attached buffer state";
+        } else if (!o && !(o = apr_available_owner(obj, buf, cap))) {
+            error = "packed owner table full";
+        } else if (!rl_orbis_write(obj + offsetof(ampr_object, used), cursor, sizeof cursor)) {
+            error = "cannot reset packed cursor";
+        } else {
+            if (p)
+                p->object = 0;
+            apr_forget(obj);
+            apr_attach(o, obj, buf, cap);
+        }
+    }
+    pthread_mutex_unlock(&apr_local_lock);
+    if (error)
+        apr_stop(api, error);
+    return rc;
+}
+
 /** @brief Preserve the binding on the measured wide pair and on the private
  * APR path. The detached error follows the FW 12.40 reset probe. */
 uint64_t h_sceAmprCommandBufferReset(rl_orbis_call *k)
 {
     const char *api = "sceAmprCommandBufferReset";
     const uint64_t obj = k->a[0];
+    if (apr_strict)
+        return apr_packed_reset(api, obj);
     ampr_object state;
     if (!apr_range(obj, sizeof state, RL_VM_R | RL_VM_W) || !rl_orbis_read(obj, &state, sizeof state))
         apr_stop(api, "invalid object storage");
@@ -314,7 +385,7 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
     ampr_object state;
     uint64_t offset;
     if (!obj || obj > UINT64_MAX - 40 || k->a[1] != obj + 24 || k->a[2] != obj + 32 ||
-        !apr_range(obj, 40, RL_VM_R | RL_VM_W) || !rl_orbis_read(obj, &state, sizeof state))
+        !apr_range(obj, 40, RL_VM_R | RL_VM_W) || !apr_read_state(obj, &state))
         apr_stop(api, "invalid APR object storage");
     if (!apr_range(sp, sizeof offset, RL_VM_R) || !rl_orbis_read(sp, &offset, sizeof offset))
         apr_stop(api, "unreadable stack offset");
@@ -333,16 +404,19 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
     }
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity);
+    if (apr_strict && !apr_lists())
+        apr_stop(api, "packed builder: AprReadList disabled");
     if (apr_lists()) {
         if (len > UINT32_MAX || id > 511 || state.unknown || !apr_capacity(cap, 0) || (buf & 3) ||
             overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_RW) ||
-            (state.used && !apr_list_state(obj, &state)) || !apr_range(dst, len, RL_VM_W) ||
+            (!apr_strict && state.used && !apr_list_state(obj, &state)) || !apr_range(dst, len, RL_VM_W) ||
             overlap(dst, len, obj, 40) || overlap(dst, len, buf, cap))
             apr_stop(api, "invalid packed list read");
         const bool wide = offset > UINT32_MAX;
         uint32_t words[] = {APR_LIST_TAG | id | (wide ? 0x8000u : 0), (uint32_t)dst, (uint32_t)(dst >> 32),
                             (uint32_t)len, (uint32_t)offset, (uint32_t)(offset >> 32)};
-        return apr_pack(api, obj, state, words, wide ? 24 : 20);
+        const apr_local_step step = { .kind = APR_READ, .addr = dst, .value = len, .offset = offset, .index = id };
+        return apr_pack(api, obj, state, words, wide ? 24 : 20, step);
     }
     if (state.used || state.count || !apr_capacity(cap, apr_read_bytes(cap)) || (buf & 3) || overlap(obj, 40, buf, cap) ||
         !apr_range(buf, cap, RL_VM_R | RL_VM_W))
@@ -482,8 +556,15 @@ uint64_t h_sceKernelAprSubmitCommandBuffer(rl_orbis_call *k)
     if (flags != 1)
         rl_orbis_stop("orbis-apr", "%s: unsupported submit flags %#x", api, flags);
     ampr_object list;
-    if (apr_list_state(obj, &list))
+    if (apr_strict) {
+        pthread_mutex_lock(&apr_local_lock);
+        apr_packed_owner *o = obj ? apr_owner(obj) : NULL;
+        if ((o && o->list) || apr_list_state(obj, &list))
+            return apr_plain_locked(api, o);
+        pthread_mutex_unlock(&apr_local_lock);
+    } else if (apr_list_state(obj, &list)) {
         return apr_replay(api, obj, list);
+    }
     ampr_object state;
     if (!apr_range(obj, 40, RL_VM_R) || !rl_orbis_read(obj, &state, sizeof state))
         apr_field(api, 0, "object storage");
