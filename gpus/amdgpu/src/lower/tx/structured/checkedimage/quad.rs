@@ -43,3 +43,8 @@ pub(in super::super) fn unsampled(
     let module = lower(words, &launch, Route::CheckedImages(&recipe))?;
     Ok((module, recipe.proof.sites))
 }
+
+#[test]
+fn checked_descriptor_dpp_is_vector_only() {
+    assert_eq!(OPERATIONS, ["V_MOV_B32", "V_ADD_F32", "V_SUB_F32"]);
+}

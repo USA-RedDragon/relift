@@ -314,7 +314,9 @@ pub(super) fn prove(
                 if split && loop_writes & (255 << image) != 0 {
                     return Err(stop("computed image depends on loop write"));
                 }
-                if !split && modified & (255 << image) != 0 || !computed && modified & sampler != 0
+                let demand = matches!(sources, Sources::Checked { demand: true, .. });
+                if !demand && !split && modified & (255 << image) != 0
+                    || !computed && modified & sampler != 0
                 {
                     return Err(stop("image scalar write to frozen resource"));
                 }
@@ -332,8 +334,7 @@ pub(super) fn prove(
                         descriptors.slot((z >> 21 & 31) * 4, 4)?
                     },
                 ];
-                let share = coverage.control.guarded[site]
-                    && !matches!(sources, Sources::Checked { demand: true, .. });
+                let share = coverage.control.guarded[site] && !demand;
                 bindings.sample(site, source, images, share)?;
                 if retiring {
                     continue;

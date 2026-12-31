@@ -59,11 +59,11 @@ pub(in super::super) fn spans(proof: &Proof) -> Vec<FrozenLoad> {
         .collect()
 }
 
-/// Scalar edits have already been excluded by checkedimage. Every reverse
-/// path, including a latch, must first intersect the same whole SMEM load.
+/// Every reverse path, including a latch, must first intersect the same whole
+/// SMEM load. Predecessor edges carry non-load writes, including partial kills.
 fn source(
     proof: &Proof,
-    incoming: &[Vec<usize>],
+    incoming: &[Vec<(usize, u128)>],
     node: usize,
     base: u32,
     width: u32,
@@ -96,7 +96,12 @@ fn source(
         if n == 0 || incoming[n].is_empty() {
             return Err(missing());
         }
-        pending.extend_from_slice(&incoming[n]);
+        for &(pred, writes) in &incoming[n] {
+            if writes & (((1u128 << width) - 1) << base) != 0 {
+                return Err(stop(&format!("checked computed {kind} descriptor clobber")));
+            }
+            pending.push(pred);
+        }
     }
     found.ok_or_else(missing)
 }
@@ -114,6 +119,11 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked descriptor control"))?;
     let (graph, words) = checkedimage::earlyend::project(words, graph, options)?;
     let proof = checkedimage::prove(&graph, options, &[], false, true, None)?;
+    let wave = if options.wave64 {
+        WaveSize::Wave64
+    } else {
+        WaveSize::Wave32
+    };
     let mut incoming = vec![Vec::new(); graph.nodes.len()];
     for (from, node) in graph.nodes.iter().enumerate() {
         if matches!(node.flow, super::super::Flow::Branch { .. })
@@ -122,7 +132,7 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
             return Err(stop("checked descriptor nonuniform branch"));
         }
         for to in node.flow.successors() {
-            incoming[to].push(from);
+            incoming[to].push((from, checkedimage::edits(&node.inst, wave)));
         }
     }
     let mut descriptors = Vec::new();

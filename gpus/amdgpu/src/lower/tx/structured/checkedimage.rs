@@ -27,6 +27,7 @@ impl Recipe<'_> {
         options: &Options,
         wave: WaveSize,
     ) -> Res<(coverage::Coverage<'g>, Bindings)> {
+        let demand = !self.descriptors.is_empty();
         let proof = if let Some(exit) = null_exit(graph)? {
             readcheck::export::prove(graph, options.color_format)?;
             let retired_scalar = self.retired_tail
@@ -37,10 +38,15 @@ impl Recipe<'_> {
             let mode = coverage::CheckedMode {
                 exit: Some(exit),
                 retired_scalar,
+                demand,
             };
             coverage::Coverage::checked(graph, wave, mode)?
         } else {
-            let proof = coverage::Coverage::prove(graph, wave)
+            let mode = coverage::CheckedMode {
+                demand,
+                ..Default::default()
+            };
+            let proof = coverage::Coverage::checked(graph, wave, mode)
                 .or_else(|_| coverage::Coverage::cohorts(graph, wave))?;
             exports::prove(graph, options.color_format)?;
             proof
@@ -68,7 +74,7 @@ impl Recipe<'_> {
             options.ps_input_addr,
             images::Sources::Checked {
                 users: options.user_sgprs,
-                demand: !self.descriptors.is_empty(),
+                demand,
             },
         )?;
         Ok((proof, bindings))
@@ -193,6 +199,17 @@ fn null_exit(graph: &Graph) -> Res<Option<usize>> {
     Ok(Some(k))
 }
 
+pub(super) fn edits(i: &crate::Inst, wave: WaveSize) -> u128 {
+    if image_forms::sampled(i.name())
+        || i.encoding().name == "ENC_SMEM"
+        || super::dpp::present(i)
+        || matches!(i.name(), "S_WQM_B32" | "S_WQM_B64") && i.field("SDST") == Some(126)
+    {
+        return 0;
+    }
+    super::scalar::decode(i).map_or_else(|| scalar_writes(i, wave), |alu| alu.writes)
+}
+
 pub(super) fn prove(
     graph: &Graph,
     options: &Options,
@@ -251,10 +268,7 @@ pub(super) fn prove(
             if name.contains("LANE") || name.starts_with("V_CMPX") {
                 return Err(stop("checked image peer or coverage effect"));
             }
-            if !matches!(name, "S_WQM_B32" | "S_WQM_B64") || i.field("SDST") != Some(126) {
-                written |= super::scalar::decode(i)
-                    .map_or_else(|| scalar_writes(i, wave), |alu| alu.writes);
-            }
+            written |= edits(i, wave);
             continue;
         }
         let (dst, read) = if rich && frozen.len() == 0 {
@@ -301,9 +315,6 @@ pub(super) fn prove(
     if frozen.len() != 0 || proof.sites.is_empty() {
         return Err(stop("checked image missing read"));
     }
-    if demand && descriptors & written != 0 {
-        return Err(stop("checked computed image descriptor clobber"));
-    }
     if demand && sampler_words & written != 0 {
         return Err(stop("checked computed sampler descriptor clobber"));
     }
@@ -311,7 +322,7 @@ pub(super) fn prove(
     if !demand && descriptors & checked != 0 {
         return Err(stop("image or sampler descriptor from checked read"));
     }
-    if descriptors & written != 0 {
+    if !demand && descriptors & written != 0 {
         return Err(stop("checked image descriptor clobber"));
     }
     if roots & (written | checked | prefetched) != 0 {

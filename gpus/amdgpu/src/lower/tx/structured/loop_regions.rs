@@ -200,7 +200,7 @@ pub(super) fn target(graph: &Graph, site: usize) -> bool {
 /// at a fixed point, including pending loads and both sides of every join.
 /// With no mask transitions or lane transfers, all helpers take the same
 /// edge on each visit, even when the sampled coordinates are loop-carried.
-pub(super) fn uniform(graph: &Graph, retire: Option<Retirement>) -> Res<Control> {
+pub(super) fn uniform(graph: &Graph, retire: Option<Retirement>, demand: bool) -> Res<Control> {
     let nodes = &graph.nodes;
     let mut start = nodes.len();
     let mut end = 0;
@@ -216,7 +216,9 @@ pub(super) fn uniform(graph: &Graph, retire: Option<Retirement>) -> Res<Control>
                 return Err(stop("conditional image loop binding"));
             }
             let z = node.inst.raw[1];
-            resources |= 255 << ((z >> 16 & 31) * 4);
+            if !demand {
+                resources |= 255 << ((z >> 16 & 31) * 4);
+            }
             if !image_forms::samplerless(name) {
                 resources |= 15 << ((z >> 21 & 31) * 4);
             }

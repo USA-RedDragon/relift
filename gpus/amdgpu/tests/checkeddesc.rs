@@ -180,6 +180,70 @@ fn descriptor_group_boundaries() {
 }
 
 #[test]
+fn image_versions_at_use() {
+    let edit = [0xbe8f_0380];
+    let branch = [0xbf06_8000, 0xbf84_0001, edit[0]];
+    let init = [0xbe9a_0385];
+    let latch = [edit[0], 0x809a_811a, 0xbf07_821a, 0xbf85_fff6];
+    for (name, before, middle, after) in [
+        ("reuse", &edit[..], &edit[..], &edit[..]),
+        ("arm", &[][..], &branch[..], &[][..]),
+        ("turn", &[][..], &init[..], &latch[..]),
+    ] {
+        let code = [
+            before, &LOAD, &START, &EXPLICIT, middle, &SECOND, &IMPLICIT, after, &END,
+        ]
+        .concat();
+        let pixel = lower_pixel_checked_descriptors(&code, &options()).expect("image defined anew");
+        assert_eq!(pixel.descriptors[0].image.site, 0);
+        assert_eq!(pixel.descriptors[1].image.site, 1);
+        assert_eq!(pixel.descriptors[0].node, 4 + before.len());
+        assert_eq!(pixel.descriptors[1].node, 8 + before.len() + middle.len());
+        capture(
+            name,
+            &pixel,
+            &[op::IMAGE_SAMPLE_EXPLICIT_LOD, op::IMAGE_SAMPLE_IMPLICIT_LOD],
+        );
+    }
+}
+
+#[test]
+fn reaching_image_word_refuses() {
+    let refuse = |code: &[u32]| {
+        let err = lower_pixel_checked_descriptors(code, &options()).unwrap_err();
+        assert!(
+            err.to_string().contains("image descriptor clobber"),
+            "{err}"
+        );
+    };
+    for word in 8..16 {
+        let edit = 0xbe80_0380 | (word << 16);
+        refuse(&program(&[0xbf06_8000, 0xbf84_0001, edit]));
+        let latch = [edit, 0x809a_811a, 0xbf07_821a, 0xbf85_fff9];
+        let code = [
+            &LOAD[..],
+            &START,
+            &EXPLICIT,
+            &[0xbe9a_0385],
+            &IMPLICIT,
+            &latch,
+            &END,
+        ]
+        .concat();
+        refuse(&code);
+    }
+    let mut late = SECOND;
+    late[1] = LOAD[1];
+    late[2] = 0xbf8c_c17f;
+    let code = program(&[&[0xbe88_0380][..], &late].concat());
+    let err = lower_pixel_checked_descriptors(&code, &options()).unwrap_err();
+    assert!(err.to_string().contains("LGKM"), "{err}");
+    let fork = [0xbf06_8000, 0xbf84_0003, LOAD[0], LOAD[1], LOAD[2]];
+    let err = lower_pixel_checked_descriptors(&program(&fork), &options()).unwrap_err();
+    assert!(err.to_string().contains("selected image"), "{err}");
+}
+
+#[test]
 fn descriptor_near_misses() {
     for (edit, reason) in [
         (

@@ -116,7 +116,7 @@ impl<'g> Coverage<'g> {
         let control = if cyclic {
             let program: Vec<_> = nodes.iter().map(|n| n.inst).collect();
             super::super::loop_regions::invariant_reads(graph, &program, wave)?;
-            super::super::loop_regions::uniform(graph, None)?
+            super::super::loop_regions::uniform(graph, None, false)?
         } else {
             Control::cohorts(graph)?
         };
