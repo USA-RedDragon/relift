@@ -102,6 +102,65 @@ static _Thread_local struct {
     bool early, failed, interrupted, resumed;
 } apr_probe;
 
+static const off_t sparse_boundary = INT64_C(1) << 32;
+
+static int sparse_open(const char *root)
+{
+    char path[PATH_MAX + 16];
+    snprintf(path, sizeof path, "%s/file", root);
+    int h = open(path, O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (h < 0)
+        return -1;
+    if (pwrite(h, "low", 3, 0) != 3 || pwrite(h, "high", 4, sparse_boundary) != 4) {
+        close(h);
+        return -1;
+    }
+    return h;
+}
+
+static _Thread_local struct {
+    int fd, peer;
+    bool preserved;
+} sparse_map;
+
+static ssize_t sparse_interleave(size_t n, off_t offset)
+{
+    test_orbis_pread_size = NULL;
+    char bytes[3];
+    sparse_map.preserved = offset == sparse_boundary &&
+        read(sparse_map.peer, bytes, sizeof bytes) == 3 && !memcmp(bytes, "low", 3) &&
+        rl_orbis_fd_close(sparse_map.fd) == 0;
+    return (ssize_t)n;
+}
+
+TEST(orbis_sparse_map_keeps_cursor)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-mapXXXXXX"));
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    const int h = sparse_open(dir.path);
+    CHECK(h >= 0);
+    sparse_map.peer = dup(h);
+    CHECK(sparse_map.peer >= 0);
+    sparse_map.fd = rl_orbis_fd_install(h, false, NULL, NULL);
+    CHECK(sparse_map.fd >= 0);
+    sparse_map.preserved = false;
+    uint64_t addr = 0;
+    test_orbis_pread_size = sparse_interleave;
+    const int rc = rl_orbis_mmap(0, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ, RL_ORBIS_MAP_PRIVATE,
+                                 sparse_map.fd, sparse_boundary, &addr);
+    test_orbis_pread_size = NULL;
+    CHECK(sparse_map.preserved);
+    CHECK_EQ(rc, 0);
+    CHECK_EQ(lseek(sparse_map.peer, 0, SEEK_CUR), 3);
+    CHECK_EQ(close(sparse_map.peer), 0);
+    char data[8];
+    CHECK(rl_orbis_read(addr, data, sizeof data));
+    CHECK(!memcmp(data, "high\0\0\0", sizeof data));
+    CHECK_EQ(rl_orbis_munmap(addr, RL_ORBIS_PAGE), 0);
+}
+
 static ssize_t apr_stream_observe(size_t n, off_t offset)
 {
     if (rl_ldar(rl_orbis_mem(), APR_DONE, 8))

@@ -1533,32 +1533,28 @@ uint64_t h_lseek(rl_orbis_call *k)
 
 int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off)
 {
-    int h = host_fd(fd, "mmap");
+    if (off > INT64_MAX || n > INT64_MAX - off)
+        return -RL_ORBIS_EINVAL;
+    int h = rl_orbis_fd_dup(fd, "mmap");
     if (h < 0)
-        return -RL_ORBIS_EBADF;
-    pthread_mutex_lock(&g_lock);
-    off_t cur = lseek(h, 0, SEEK_CUR);
-    int64_t done = 0;
+        return -rl_orbis_errno_from_host(errno);
+    size_t done = 0;
     int e = 0;
-    if (cur < 0 || lseek(h, (off_t)off, SEEK_SET) < 0) {
-        e = errno;
-    } else {
-        while ((size_t)done < n) {
-            rl_orbis_wait_begin("file-read", (uint32_t)fd);
-            int64_t r = read(h, (uint8_t *)buf + done, n - (size_t)done);
-            rl_orbis_wait_end();
-            if (r < 0) {
-                e = errno;
-                break;
-            }
-            if (r == 0)
-                break;
-            done += r;
+    while (done < n) {
+        const size_t part = n - done > INT_MAX ? INT_MAX : n - done;
+        rl_orbis_wait_begin("file-read", (uint32_t)fd);
+        int64_t r = transfer_bytes(h, (uint8_t *)buf + done, part, (int64_t)(off + done), false, true);
+        rl_orbis_wait_end();
+        if (r < 0) {
+            e = errno;
+            break;
         }
-        (void)lseek(h, cur, SEEK_SET);
+        if (!r)
+            break;
+        done += (size_t)r;
     }
-    pthread_mutex_unlock(&g_lock);
-    return e && done == 0 ? -(int64_t)rl_orbis_errno_from_host(e) : done;
+    close(h);
+    return e && !done ? -(int64_t)rl_orbis_errno_from_host(e) : (int64_t)done;
 }
 
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
