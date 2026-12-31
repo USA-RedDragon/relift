@@ -66,6 +66,7 @@ pub(in crate::lower) fn tracked(i: &Inst) -> bool {
     matches!(
         (form(i), i.encoding().name),
         (Some(Form::Narrow), "ENC_VOP1" | "VOP1_INST_LITERAL")
+            | (Some(Form::Max), "ENC_VOP2" | "VOP2_INST_LITERAL")
     )
 }
 
@@ -112,7 +113,11 @@ impl Tx {
                 unsupported(i, "DWORD MAX sibling unproved")
             }
             Form::Max if matches!(enc, "ENC_VOP2" | "VOP2_INST_LITERAL") => {
-                unsupported(i, "compact MAX sibling unproved")
+                let tracking = self.narrow_tracking.take();
+                self.vfield(i, "VDST").and_then(|dst| {
+                    self.check_sibling(i, dst, "compact MAX sibling unproved", tracking)?;
+                    self.compact_max(i, dst)
+                })
             }
             Form::Max => unsupported(i, "wave MAX controls"),
             Form::Expand | Form::Narrow

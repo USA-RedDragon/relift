@@ -284,6 +284,32 @@ impl Tx {
         self.modify_integral_half(v, 0, clamp)
     }
 
+    /// RDNA 2 §12.7 op 57, with the same two-NaN precedence as the
+    /// measured VOP3 MAX. No architectural value is assigned to bits 31:16.
+    pub(super) fn compact_max(&mut self, i: &Inst, dst: u32) -> Res<()> {
+        let select = Subword::new(i, 4)?;
+        let arg = |src| Arg {
+            src,
+            select,
+            sext: false,
+            abs: false,
+            neg: false,
+        };
+        let a = arg(self.half_source(i, self.vfield(i, "SRC0")?)?);
+        let b = arg(super::Src::Vgpr(self.vfield(i, "VSRC1")?));
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let [x, y] = [a, b].map(|input| {
+                let bits = t.arg(input, lane);
+                t.half_parts(bits)
+            });
+            let result = t.half_order(x, y, true);
+            let low = t.half_output(result.bits, 0, false);
+            t.set_vreg(dst, lane, low);
+            Ok(())
+        })
+    }
+
     pub(super) fn arithmetic_half(&mut self, i: &Inst) -> Res<()> {
         let get = |f| i.field(f).unwrap_or(0);
         let sel = if i.op().opcode >= 843 {
