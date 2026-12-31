@@ -366,6 +366,7 @@ impl<'a> Contract<'a> {
 
 pub(super) fn image(i: &Inst) -> bool {
     i.name() == "IMAGE_GET_RESINFO" && i.encoding().name == "ENC_MIMG"
+        || crate::lower::tx::fast_images::candidate(i)
 }
 
 pub(super) fn observe_form(i: &Inst) -> Result<RegisterAccess, String> {
