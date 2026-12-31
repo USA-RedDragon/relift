@@ -173,6 +173,7 @@ fn program(clobber: bool) -> Vec<u32> {
 enum Extra {
     #[default]
     Plain,
+    Product,
     Half,
     Nan,
     Compare,
@@ -227,7 +228,7 @@ fn extended(clobber: bool, extra: Extra) -> Vec<u32> {
             let offset = loads.iter_mut().find(|w| **w == 0xfa00_0014).unwrap();
             *offset = 0xfa00_1014;
         }
-        Extra::Plain | Extra::Linked => {}
+        Extra::Plain | Extra::Linked | Extra::Product => {}
     }
     let mut leader = vec![0xbf860000 | loads.len() as u32];
     leader.extend(loads);
@@ -475,6 +476,7 @@ impl Case {
         .to_bits();
         let z = match self.extra {
             Extra::Half => 0.5_f32.to_bits(),
+            Extra::Product => 0.125_f32.to_bits(),
             Extra::Compare => 15,
             Extra::Image => 21,
             _ if module.math_bank => 0x3f3504f3,
@@ -502,6 +504,8 @@ impl Case {
                 row[10 + slot] = u32::from(reg);
                 row[21 + slot] = match reg {
                     0 => mask,
+                    10 if self.extra == Extra::Product => mask,
+                    11 if self.extra == Extra::Product => 0,
                     1 | 5 => 0,
                     2 => vertices,
                     4 => 0x1000,
@@ -663,6 +667,42 @@ impl Case {
             fixture(name, ext, words);
         }
     }
+}
+
+/// The leader broadcasts 1/4. Save the supplied mask, double its squared
+/// depth into v16, widen EXEC, then restore before reading the product.
+#[test]
+fn compact_users_and_saved_product() {
+    let mut words = program(false);
+    assert_eq!(words[6], 0xbefe0400);
+    words[6] = 0xbefe040a;
+    let product = (8 << 25) | (16 << 17) | (6 << 9) | 249;
+    words.splice(
+        10..10,
+        [
+            0xbe90047e, product, 0x06064606, FULL, 0xbefe0410, 0x7e0c0310,
+        ],
+    );
+    let users = [10, 0, 1, 2, 4, 5, 6, 12, 7, 11, 8, 9];
+    let c = Contract::check(graph(&words), with_users(12)).unwrap();
+    let required = requirements(&c).unwrap();
+    assert_eq!(required.scalars, [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert!(required.rows.iter().all(|&(r, _)| r != 16));
+    for waves in [1, 2] {
+        let module = emit(&c, waves, &users, false).unwrap();
+        assert_eq!(module.users, users);
+        assert_eq!(module.entry_users, [10, 0, 1, 2, 4, 5, 6, 7, 11, 8, 9]);
+        assert_eq!(module.unsupplied_users, [12]);
+        Case {
+            extra: Extra::Product,
+            ..Case::default()
+        }
+        .check(&format!("saved{waves}"), &module);
+    }
+    words.insert(14, 0xbe9003c1);
+    let widened = Contract::check(graph(&words), with_users(12)).unwrap();
+    let required = requirements(&widened).unwrap();
+    assert!(required.rows.iter().any(|&(r, _)| r == 16));
 }
 
 #[test]
