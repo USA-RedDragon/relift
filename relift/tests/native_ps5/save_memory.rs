@@ -1,6 +1,13 @@
 use super::{ImportSpec, Spec, file_imports::compile, kernel, synth, tiny};
+use crate::orbis_profile::native_profile_refusal;
 use std::{
-    fs, io::Read, os::unix::process::ExitStatusExt, path::Path, process::Stdio, sync::mpsc, thread,
+    fs,
+    io::{Read, Write},
+    os::unix::process::ExitStatusExt,
+    path::Path,
+    process::Stdio,
+    sync::mpsc,
+    thread,
     time::Duration,
 };
 
@@ -53,7 +60,7 @@ fn authored_ps5_save_memory_across_process_exit() {
     .unwrap();
     relift_cache::write_if_changed(&input.join("eboot.bin"), &guest).unwrap();
     let cache = root.join("cache");
-    for mode in ["lifted", "whole"] {
+    'modes: for mode in ["lifted", "whole"] {
         let project = root.join(mode);
         let save = root.join(format!("save-{mode}"));
         fs::create_dir(&project).unwrap();
@@ -105,6 +112,21 @@ fn authored_ps5_save_memory_across_process_exit() {
             let out =
                 tiny::deadline::child_output(&mut command(&save, case), Duration::from_secs(10))
                     .unwrap();
+            if mode == "whole" && case == 0 && !std::is_x86_feature_detected!("sse4a") {
+                assert_eq!(out.status.code(), Some(70), "{out:?}");
+                assert_eq!(
+                    native_profile_refusal(&out).as_deref(),
+                    Some("missing SSE4a"),
+                    "{out:?}"
+                );
+                assert!(!save.join("ps5-TEST00007/save-memory").exists());
+                writeln!(
+                    std::io::stderr().lock(),
+                    "authored_ps5_save_memory_across_process_exit: whole unavailable: missing SSE4a; lifted passed"
+                )
+                .unwrap();
+                continue 'modes;
+            }
             assert_eq!(
                 out.status.code(),
                 Some(status),
