@@ -435,6 +435,47 @@ TEST(orbis_material_versions)
     mat_test(false);
 }
 
+/** @brief Keep one descriptor pair through a two-slot hit, a stream of
+ * replacement views that evicts the original, and a return to that shape. */
+TEST(orbis_material_stage_pair)
+{
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    static uint32_t data[MAT_SIZE / 4], zero[MAT_SIZE / 4];
+    for (unsigned i = 0; i < MAT_SIZE / 4; ++i)
+        data[i] = 0xff332211 + 0x11 * (i / (MAT_PAGE / 4));
+    rlvk_dev device = { 0 };
+    uint64_t io = 0;
+    mat_setup(&device, &io, MAT_SIZE, data, zero, true);
+    CHECK(device.device);
+    device.vkAllocateDescriptorSets = allocate_stages;
+    device.vkUpdateDescriptorSets = write_stages;
+    device.vkDestroyDescriptorPool = drop_stage_pool;
+    stage_allocations = stage_pool_drops = mat_views = 0;
+    mat_walk w = mat_make(&device, 0);
+    CHECK(w.p);
+    for (unsigned i = 0; i < 135; ++i) {
+        bool rotate = i >= 2 && i < 132;
+        w.views[0].image.address = mat_src + (rotate ? MAT_PAGE : 0);
+        w.views[0].image.width = rotate ? 64 + (i - 2) % 64 : 128;
+        w.views[0].image.height = rotate ? 126 + (i - 2) / 64 : 128;
+        stage_writes = 0;
+        CHECK(mat_run(&w, 0));
+        CHECK_EQ(stage_allocations, 1);
+        CHECK_EQ(stage_pool_drops, 0);
+        CHECK_EQ(stage_writes, 7);
+        CHECK(mat_pixels(w.dst, rotate ? 0xff332222u : 0xff332211u));
+        CHECK_EQ(mat_copies, !i ? 2 : i == 1 || i == 134 ? 0 : 1);
+        if (i == 131)
+            CHECK(mat_views > 0);
+    }
+    rl_orbis_pm4_free(w.p);
+    CHECK_EQ(stage_pool_drops, 1);
+    rl_orbis_versions_enable(false);
+}
+
 TEST(orbis_material_queues)
 {
     mat_test(true);
