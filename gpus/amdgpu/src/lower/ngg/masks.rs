@@ -1,6 +1,7 @@
 use crate::cfg::{Flow, Graph};
 use crate::{Inst, Isa};
 
+pub mod offen;
 pub mod smem;
 
 const EXEC: usize = 126;
@@ -29,6 +30,7 @@ pub struct NggMaskInput<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Word {
     Pending,
+    PendingVm,
     Unknown,
     Broadcast,
     Known(u32),
@@ -43,6 +45,9 @@ impl Word {
     }
 
     fn ready(self) -> Proof<Self> {
+        if self == Self::PendingVm {
+            return Err(offen::UNWAITED);
+        }
         if self == Self::Pending {
             return Err(smem::UNWAITED);
         }

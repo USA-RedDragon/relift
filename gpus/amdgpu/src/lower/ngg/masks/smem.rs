@@ -1,6 +1,6 @@
 //! Reached scalar reads in an explicitly supplied Wave64 group. No guest access.
 
-use super::{Inst, NggMaskInput, NggMaskProof, Proof, Word, walk};
+use super::{Inst, NggMaskInput, NggMaskProof, Proof, Word, offen, walk};
 use crate::lower::tx::NULL;
 use std::collections::BTreeMap;
 
@@ -167,7 +167,17 @@ pub fn prove(
     words: &[u32],
     waves: &[NggMaskInput<'_>],
     frozen: Frozen,
+    answer: impl FnMut(&Request) -> Reply,
+) -> Proof<Vec<NggMaskProof>> {
+    prove_with_vm(words, waves, frozen, answer, None)
+}
+
+pub(super) fn prove_with_vm(
+    words: &[u32],
+    waves: &[NggMaskInput<'_>],
+    frozen: Frozen,
     mut answer: impl FnMut(&Request) -> Reply,
+    mut vm: Option<&mut offen::OrderedRead<'_>>,
 ) -> Proof<Vec<NggMaskProof>> {
     if frozen.epoch == 0 || frozen.version == 0 {
         return Err("NGG SMEM missing snapshot");
@@ -186,6 +196,7 @@ pub fn prove(
     let mut proofs = Vec::new();
     for &input in waves {
         let mut pending = Vec::<(usize, u32)>::new();
+        let mut vector = offen::PendingVmem::default();
         let proof = walk(words, input, |state, i| {
             if i.encoding().name == "ENC_SMEM" {
                 let q = request(state, i, frozen)?;
@@ -194,8 +205,14 @@ pub fn prove(
                     state.scalar[q.dst + at] = Word::Pending;
                     pending.push((q.dst + at, word));
                 }
+            } else if i.encoding().name == "ENC_MUBUF"
+                && let Some(read) = vm.as_deref_mut()
+            {
+                vector.issue_raw_offen(state, i, frozen, &mut seen, read)?;
             } else if i.name() == "S_WAITCNT" {
-                crate::cfg::vmem_wait_count(i).ok_or("NGG SMEM invalid wait")?;
+                if crate::cfg::vmem_wait_count(i).ok_or("NGG SMEM invalid wait")? == 0 {
+                    vector.retire(state);
+                }
                 if i.raw[0] & 0x3f00 == 0 {
                     for (dst, word) in pending.drain(..) {
                         state.scalar[dst] = Word::Known(word);
@@ -203,6 +220,7 @@ pub fn prove(
                 }
             } else {
                 state.step(i)?;
+                vector.check(state)?;
                 if pending
                     .iter()
                     .any(|&(dst, _)| state.scalar[dst] != Word::Pending)
@@ -215,6 +233,7 @@ pub fn prove(
         if !pending.is_empty() {
             return Err(UNWAITED);
         }
+        vector.finish()?;
         proofs.push(proof);
     }
     Ok(proofs)
