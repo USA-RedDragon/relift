@@ -49,7 +49,8 @@ pub struct PixelImageUse {
 
 /// Requires fragment stores and atomics, Int64, RTE and signed-zero/Inf/NaN
 /// preservation at FP32, plus fragment barycentrics iff indicated. All linked
-/// channels are perspective center FP32. No texture or range is authorized here.
+/// channels require matching flat P0 or perspective center linkage, including
+/// the exact packed halves. No texture or range is authorized here.
 #[derive(Debug)]
 pub struct PixelAot {
     pub fragment: Vec<u32>,
@@ -322,6 +323,9 @@ impl<'a> Invocation<'a> {
         {
             return Ok(());
         }
+        if matches!(i.name(), "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16") {
+            return t.interpolate_half(i);
+        }
         facts::pixmath::emit(t, i)
     }
 }
@@ -382,9 +386,7 @@ pub fn lower_pixel_aot(
         options.ps_input_addr,
     )
     .map_err(stop)?;
-    if inputs.flat != 0 || inputs.packed != 0 {
-        return Err(stop("PIX1 linkage"));
-    }
+    start::linkage(&graph, options, &inputs)?;
     let exits = Exits::prove(&graph, wave)?;
     let plan = regions::build(&graph).map_err(|_| stop("PIX1 structure"))?;
     if plan.loops.len() > 64 {
@@ -406,6 +408,7 @@ pub fn lower_pixel_aot(
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
     let live = Invocation::begin(&mut t, limits, exits, &memory)?;
+    t.flat_params = inputs.flat;
     let barycentric = inputs.channels != [0; 4];
     launch::emit(&mut t, &launch_options, !barycentric)?;
     let initial = t.bit(live.real);

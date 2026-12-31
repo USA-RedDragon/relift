@@ -127,3 +127,95 @@ fn load_replaces_ancillary() {
     let err = lower_pixel_aot(&words, &o, 0, limits).unwrap_err();
     assert!(err.to_string().contains("VM completion"), "{err}");
 }
+
+const MIXED: [u32; 14] = [
+    0xbefc_0302,
+    0x7e18_0280,
+    0xd742_000d,
+    0x0002_00c0,
+    0xd75a_400c,
+    0x0436_02c0,
+    0xc80e_0402,
+    0xd742_000d,
+    0x0002_01c0,
+    0xd75a_000c,
+    0x0436_03c0,
+    COLOR,
+    0x030c_030c,
+    END,
+];
+
+#[test]
+fn packed_and_first_vertex() {
+    let mut o = launch(0x2302);
+    o.wave64 = true;
+    let p = lower_pixel_aot(&MIXED, &o, 2, LIMITS).unwrap();
+    assert_eq!((p.declared, p.flat, p.packed), (2, 2, 3));
+    assert_eq!(p.channels, [0x18, 0, 0, 0]);
+    assert!(p.barycentric);
+    dump("mixed", &p);
+    o.dx10_clamp = Some(false);
+    let err = lower_pixel_aot(&MIXED, &o, 2, LIMITS).unwrap_err();
+    assert!(err.to_string().contains("PIX1 packed clamp"), "{err}");
+}
+
+#[test]
+fn packed_near_misses() {
+    for (index, replacement, reason) in [
+        (0, 0xbf80_0000, "FP16 interpolation M0"),
+        (1, 0x7e00_0280, "PIX1 packed I/J overwritten"),
+        (1, 0x7e02_0280, "PIX1 packed I/J overwritten"),
+        (3, 0x0002_02c0, "packed FP16 interpolation I/J"),
+        (5, 0x0436_03c0, "FP16 P2 needs matching P1"),
+        (6, 0xc80e_0002, "mixed FP16/FP32 parameter linkage"),
+        (6, 0xc80e_0802, "parameter outside launch"),
+        (6, 0xc80e_0400, "parameter delta without smooth linkage"),
+    ] {
+        let mut bad = MIXED;
+        bad[index] = replacement;
+        refuse(&bad, 0x2302, 2, reason);
+    }
+    let mut stale = MIXED;
+    stale[2] = 0xd742_0001;
+    stale[5] = 0x0406_02c0;
+    refuse(&stale, 0x2302, 2, "PIX1 packed I/J overwritten");
+    let mut partial = MIXED.to_vec();
+    partial.drain(7..11);
+    partial.remove(1);
+    refuse(&partial, 0x2302, 2, "undefined or wave-dependent operand");
+    let mut high = MIXED;
+    for k in [3, 5, 8, 10] {
+        high[k] |= 8;
+    }
+    refuse(&high, 0x2302, 9, "PIX1 packed parameter range");
+    let mut extra = MIXED;
+    extra[2] = 0xd743_000d;
+    extra[3] |= 268 << 18;
+    refuse(&extra, 0x2302, 2, "PIX1 packed P1LV");
+}
+
+#[test]
+fn mixed_flat_and_smooth() {
+    let mut words = [
+        0xbefc_0302,
+        0xc824_0400,
+        0xc822_0002,
+        0xc825_0401,
+        COLOR,
+        0x0809_0809,
+        END,
+    ];
+    let p = lower_pixel_aot(&words, &launch(2), 2, LIMITS).unwrap();
+    assert_eq!(p.channels, [0x11, 0, 0, 0]);
+    assert_eq!((p.flat, p.packed), (1, 0));
+    dump("flat", &p);
+    let mut missing = words;
+    missing.swap(1, 2);
+    refuse(&missing[1..], 2, 2, "flat P0 primitive");
+    words[2] = 0xc822_0402;
+    refuse(&words, 2, 2, "mixed modes on one parameter");
+    words[2] = 0xc822_0400;
+    refuse(&words, 2, 2, "PIX1 requires flat P0");
+    let flat = [0xbefc_0302, 0xc822_0002, COLOR, 0x0808_0808, END];
+    refuse(&flat, 2, 2, "flat without center");
+}
