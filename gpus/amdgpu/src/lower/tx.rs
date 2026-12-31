@@ -84,6 +84,7 @@ pub(super) fn unsupported<T>(i: &Inst, why: &str) -> Res<T> {
 
 pub(super) struct Tx {
     access: Option<RegisterAccess>,
+    fast_slots: Option<fast_slots::Layout>,
     pub m: Module,
     pub glsl: u32,
     pub u32t: u32,
@@ -253,6 +254,7 @@ impl Tx {
         };
         Tx {
             access: None,
+            fast_slots: None,
             m,
             glsl,
             u32t,
@@ -1446,7 +1448,9 @@ impl Tx {
 
     /// One instruction that does not end its block.
     fn inst(&mut self, i: &Inst) -> Res<()> {
-        if let Some(bank) = self.wave_math
+        if let Some(bank) = self
+            .wave_math
+            .or(self.fast_slots.is_some().then_some(false))
             && let Some(result) = self.wave_float(i, bank)
         {
             return result;
@@ -3329,6 +3333,9 @@ fn translate_observed(
         }
     }
     let worker = fast.map(|plan| plan.begin(&mut t)).transpose()?;
+    if let Some(wave) = worker {
+        t.fast_slots = fast_body::layout(p, wave.waves)?;
+    }
     let entry_wave = fast.zip(worker);
     let pc = t.var(0);
     let running = t.var(1);

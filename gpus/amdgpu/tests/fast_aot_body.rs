@@ -2,9 +2,14 @@ use relift_gpu_amdgpu::Isa;
 use relift_gpu_amdgpu::cfg::{Graph, WaveSize};
 use relift_gpu_amdgpu::lower::Register::{Scalar, Vector};
 use relift_gpu_amdgpu::lower::fast_aot::{Contract, Controls};
+use relift_gpu_amdgpu::lower::fast_body::{Conditional, emit, requirements};
 use relift_gpu_amdgpu::lower::fast_graph::OrdinaryGraph;
 use relift_gpu_amdgpu::lower::fast_ready::{Verdict, analyze};
 use relift_gpu_amdgpu::lower::fast_wait::prove;
+use relift_gpu_nv::spirv::{inst, op};
+use relift_gpu_spvi::{Denorm, Env, Memory, group::run_workgroup};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 const END: u32 = 0xbf810000;
 const VM0: u32 = 0xbf8c3f70;
@@ -125,7 +130,370 @@ fn measured_unary_keeps_the_bank_obligation() {
         ];
         let c = contract(&words);
         assert_eq!(c.open().math_table_required, op != 51);
+        if op != 51 {
+            let err = emit(&c, 1, &USERS, false).unwrap_err();
+            assert!(err.contains("math table required"), "{err}");
+        }
         analyze(c.graph(), 9).unwrap();
         prove(c.graph()).unwrap();
     }
+}
+const USERS: [u8; 9] = [0, 1, 2, 4, 5, 6, 7, 8, 9];
+const BASE: [u64; 4] = [0x10000, 0x20000, 0x30000, 0x40000];
+const CANARY: u32 = 0xdec0_adde;
+const SCRATCH: usize = 7696;
+const X: [f32; 4] = [-1.0, 0.0, -1.0, 0.0];
+const Y: [f32; 4] = [-1.0, -1.0, 1.0, 1.0];
+
+/// Worker zero broadcasts Z. SCC skips the write and all exports on the
+/// other worker. VCCZ skips the whole load arm; otherwise the oldest of
+/// two outstanding loads feeds a MOV under VM_CNT(1). Capture both OR
+/// inputs before clobbering the vertex count register prior to SENDMSG.
+fn program(clobber: bool) -> Vec<u32> {
+    let mut loads = vec![0xbe8c0304, 0xbe8d0305, 0xbe8e0306, 0xbe8f0307];
+    if clobber {
+        loads.push(0xbe8f0380);
+    }
+    loads.extend([
+        TYPED,
+        0x80030e01,
+        0xe0301004,
+        0x80030f01,
+        VM0 | 1,
+        0x7e14030e,
+        VM0,
+        0x7e16030f,
+        0xf4000502,
+        0xfa000014,
+        LG0,
+        0x7e180214,
+    ]);
+    let mut leader = vec![0xbf860000 | loads.len() as u32];
+    leader.extend(loads);
+    leader.extend([
+        0x887c0802, 0xbe820380, ALLOC, 0xbefe0309, PRIM, 7, 0xbf8cff0f, 0xbefe0400, POS, 0x0c060b0a,
+    ]);
+    let mut words = vec![
+        ONE,
+        0xbf850003,
+        0xd8340000,
+        0x00000500,
+        LG0,
+        BARRIER,
+        0xbefe0400,
+        0xd8d80000,
+        0x06000000,
+        LG0,
+        0xbf850000 | leader.len() as u32,
+    ];
+    words.extend(leader);
+    words.push(END);
+    words
+}
+
+#[derive(Clone, Copy, Default)]
+struct Case {
+    skip: bool,
+    empty: bool,
+    late: bool,
+    denied: bool,
+    clobber: bool,
+    bad_index: bool,
+}
+
+fn bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+fn fixture(name: &str, ext: &str, words: &[u32]) {
+    if let Some(root) = std::env::var_os("RELIFT_BODY_FIXTURES") {
+        let path = PathBuf::from(root).join(name).with_extension(ext);
+        relift_cache::write_if_changed(&path, &bytes(words)).unwrap();
+    }
+}
+
+/// Instrument an SPVI-only copy. Mirror each binding-1 load back to its
+/// source so the store log counts actual reads. Never submit this copy.
+fn trace_reads(module: &[u32]) -> Vec<u32> {
+    let mut copy = module[..5].to_vec();
+    let mut binding = None;
+    let mut pointers = HashSet::new();
+    let mut words = &module[5..];
+    while let Some(&word) = words.first() {
+        let (i, rest) = words.split_at((word >> 16) as usize);
+        words = rest;
+        copy.extend_from_slice(i);
+        match word as u16 {
+            op::DECORATE if i[2] == 33 && i[3] == 1 => {
+                assert!(binding.replace(i[1]).is_none());
+            }
+            op::ACCESS_CHAIN if Some(i[3]) == binding => {
+                pointers.insert(i[2]);
+            }
+            op::LOAD if pointers.contains(&i[3]) => inst(&mut copy, op::STORE, &[i[3], i[2]]),
+            _ => {}
+        }
+    }
+    assert!(!pointers.is_empty());
+    copy
+}
+
+fn run(code: &[u32], inputs: &[Vec<u32>; 4], waves: u32) -> relift_gpu_spvi::group::Done {
+    let env = Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms: HashMap::from([
+            ((0, 0), BASE[0]),
+            ((0, 1), BASE[1]),
+            ((0, 2), BASE[2]),
+            ((0, 3), BASE[3]),
+        ]),
+        arrays: HashMap::new(),
+        io: HashMap::new(),
+        images: HashMap::new(),
+        log_stores: true,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 1,
+        fold_identity: false,
+    };
+    let memory = Memory {
+        regions: BASE
+            .into_iter()
+            .zip(inputs.iter().map(|v| bytes(v)))
+            .collect(),
+    };
+    let done = run_workgroup(
+        code,
+        &env,
+        &Memory { regions: vec![] },
+        memory,
+        [waves, 1, 1],
+        1,
+        2_000_000,
+    )
+    .unwrap();
+    assert!(done.notes.is_empty(), "{:?}", done.notes);
+    done
+}
+
+impl Case {
+    fn check(self, name: &str, module: &Conditional<'_>) {
+        let waves = module.waves;
+        let stride = 32 + 66 * module.rows.len();
+        let len = 48 + stride * waves as usize;
+        let mut abi = vec![0; len];
+        let mut data: Vec<u32> = X
+            .into_iter()
+            .zip(Y)
+            .flat_map(|(x, y)| [x.to_bits(), y.to_bits()])
+            .collect();
+        if self.denied {
+            data.truncate(6);
+        }
+        if self.skip {
+            data.fill(CANARY);
+        }
+        abi[34..38].copy_from_slice(&[
+            0x1000,
+            0,
+            data.len() as u32 * 4,
+            if self.skip { 0 } else { 7 },
+        ]);
+        abi[42..48].copy_from_slice(&[1, len as u32, waves, 9, 0xc0, module.rows.len() as u32]);
+        let (vertices, triangles, mask, prim_mask) = if self.empty {
+            (0, 0, 0, 0)
+        } else {
+            (4, 2, 15, 3)
+        };
+        let z = if self.skip { 0.5_f32 } else { 0.25_f32 }.to_bits();
+        let packed = [
+            1 << 10 | 2 << 20,
+            2 | 1 << 10 | if self.bad_index { 4 << 20 } else { 3 << 20 },
+        ];
+        for (worker, row) in abi[48..].chunks_exact_mut(stride).enumerate() {
+            let w = worker as u32;
+            row[..10].copy_from_slice(&[
+                127,
+                w,
+                w << 24,
+                0,
+                1,
+                w,
+                0,
+                u32::from(!self.skip),
+                511,
+                511,
+            ]);
+            row[10..19].copy_from_slice(&USERS.map(u32::from));
+            row[21..30].copy_from_slice(&[
+                mask,
+                0,
+                vertices,
+                0x1000,
+                0,
+                32,
+                0x3001_4fac,
+                triangles << 12,
+                prim_mask,
+            ]);
+            for (&(reg, lanes), v) in module.rows.iter().zip(row[32..].chunks_exact_mut(66)) {
+                v[0] = lanes as u32;
+                v[1] = (lanes >> 32) as u32;
+                for (lane, value) in v[2..].iter_mut().enumerate() {
+                    *value = match reg {
+                        0 => u32::from(self.late && worker == 1) * 4,
+                        1 => 8 * lane as u32,
+                        5 if worker == 0 && lane == 0 => z,
+                        7 if lane < 2 => packed[lane],
+                        10 if self.skip && lane < 4 => X[lane].to_bits(),
+                        11 if self.skip && lane < 4 => Y[lane].to_bits(),
+                        12 if self.skip => 1_f32.to_bits(),
+                        _ => CANARY,
+                    };
+                }
+            }
+        }
+        let mut want = vec![0; SCRATCH];
+        let mut publication = vec![CANARY; 901];
+        let mut reason = 0;
+        if self.denied || self.clobber {
+            want[0] = if self.denied { 1 << 23 } else { 1 << 20 };
+            reason = 2 | 4 | 8;
+        } else {
+            want[2] = 1;
+            want[4] = 1;
+            want[6] = vertices;
+            want[8] = triangles;
+            for (k, &raw) in packed.iter().take(triangles as usize).enumerate() {
+                let at = 16 + k * 5;
+                want[at] = 1;
+                want[at + 1] = raw;
+            }
+            for k in 0..vertices as usize {
+                let at = 656 + k * 5;
+                let pos = [X[k].to_bits(), Y[k].to_bits(), z, 1_f32.to_bits()];
+                want[at] = 15;
+                want[at + 1..at + 5].copy_from_slice(&pos);
+                publication[k * 4..k * 4 + 4].copy_from_slice(&pos);
+            }
+            if !self.empty {
+                publication[512..518].copy_from_slice(&[0, 1, 2, 2, 1, 3]);
+            }
+            publication[896..].copy_from_slice(&[triangles * 3, 1, 0, 0, 0]);
+        }
+        if waves == 2 {
+            want[3] = 1;
+        }
+        if self.late {
+            want[1] = 1 << 12;
+            want[3] = 0;
+            reason = 2 | 4;
+        }
+        if self.bad_index {
+            reason = 128;
+        }
+        if reason != 0 {
+            publication.fill(CANARY);
+        }
+        want[10] = reason;
+        want[11] = if reason == 0 { 1 } else { 2 };
+        let inputs = [abi, data, vec![CANARY; 901], vec![0; SCRATCH]];
+        let done = run(&module.compute, &inputs, waves);
+        if reason != 0 {
+            assert!(
+                !done
+                    .stores
+                    .iter()
+                    .any(|s| (BASE[2]..BASE[3]).contains(&s.addr)),
+                "{name}: premature publication"
+            );
+        }
+        let expected = [&inputs[0], &inputs[1], &publication, &want];
+        for (binding, words) in expected.into_iter().enumerate() {
+            let got = &done.mem.regions[binding].1;
+            assert_eq!(got.len(), 4 * words.len());
+            for (k, word) in got.chunks_exact(4).enumerate() {
+                assert_eq!(
+                    u32::from_le_bytes(word.try_into().unwrap()),
+                    words[k],
+                    "{name} binding {binding} word {k}"
+                );
+            }
+        }
+        let traced = run(&trace_reads(&module.compute), &inputs, waves);
+        let reads = traced
+            .stores
+            .iter()
+            .filter(|s| (BASE[1]..BASE[2]).contains(&s.addr))
+            .count();
+        let expected_reads = if self.denied || self.clobber || self.skip {
+            0
+        } else {
+            9
+        };
+        assert_eq!(reads, expected_reads, "{name}: window reads");
+        for (ext, words) in [
+            ("spv", &module.compute),
+            ("abi", &inputs[0]),
+            ("mem", &inputs[1]),
+            ("in", &inputs[3]),
+            ("pub", &publication),
+            ("want", &want),
+        ] {
+            fixture(name, ext, words);
+        }
+    }
+}
+
+#[test]
+fn conditional_group_transactions() {
+    let words = program(false);
+    let c = contract(&words);
+    let key = requirements(&c).unwrap();
+    assert!(key.rows.iter().any(|&(reg, mask)| reg == 5 && mask == 1));
+    let one = emit(&c, 1, &USERS, false).unwrap();
+    assert_eq!(one.rows, key.rows);
+    assert_eq!(one.original, words);
+    assert!(!one.open.required.is_empty());
+    fixture("reader", "spv", &one.reader);
+    Case::default().check("one", &one);
+    Case {
+        skip: true,
+        ..Case::default()
+    }
+    .check("skip", &one);
+    Case {
+        skip: true,
+        empty: true,
+        ..Case::default()
+    }
+    .check("empty", &one);
+    Case {
+        denied: true,
+        ..Case::default()
+    }
+    .check("denied", &one);
+    Case {
+        bad_index: true,
+        ..Case::default()
+    }
+    .check("bad_index", &one);
+    let two = emit(&c, 2, &USERS, false).unwrap();
+    assert_ne!(one.compute, two.compute);
+    Case::default().check("two", &two);
+    Case {
+        late: true,
+        ..Case::default()
+    }
+    .check("late", &two);
+    let words = program(true);
+    let c = contract(&words);
+    let changed = emit(&c, 1, &USERS, false).unwrap();
+    Case {
+        clobber: true,
+        ..Case::default()
+    }
+    .check("clobber", &changed);
 }

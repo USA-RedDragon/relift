@@ -1,0 +1,354 @@
+//! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
+use super::fast_entry::{self, Hooks, Wave};
+use super::{
+    EXEC_LO, Inst, LowerError, Options, Res, Tx, fast_alu, fast_buffer, fast_commit, fast_lds,
+    fast_scalar, fast_slots, op, unsupported,
+};
+use crate::cfg::{Flow, Layout};
+use crate::lower::fast_aot::{Contract, Controls, Limits, Open};
+use crate::lower::fast_ready::{self, Verdict};
+use crate::lower::{Register, fast_wait};
+use crate::{Decode, Isa};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Code plus unresolved requirements, not a pipeline. Match the original
+/// words, controls, all `open` predicates and the exact entry key. Reserve
+/// disjoint v1 bindings: immutable records and authorised window, 901-word
+/// publication and cleared 7696-word scratch. Dispatch exactly one group.
+/// Check worker faults (including arithmetic NaN bit 11), group word 10
+/// and success word 11 before synchronizing and consuming the reader.
+#[derive(Debug)]
+#[must_use = "conditional modules require live proofs and fault-free publication"]
+pub struct Conditional<'a> {
+    pub original: &'a [u32],
+    pub controls: Controls,
+    pub limits: &'a Limits,
+    pub open: &'a Open,
+    pub waves: u32,
+    pub users: Vec<u8>,
+    pub rows: Vec<(u8, u64)>,
+    pub math_bank: bool,
+    pub compute: Vec<u32>,
+    pub reader: Vec<u32>,
+}
+
+/// Physical user registers and live-in vector lanes, not their values or
+/// a mapping of user indices. Entry v1 separately requires s3, SCC, VCC and EXEC.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Requirements {
+    pub scalars: Vec<u8>,
+    pub rows: Vec<(u8, u64)>,
+}
+
+pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
+    let mut scalars = BTreeSet::new();
+    let mut rows = BTreeMap::<u8, u64>::new();
+    let uses = fast_ready::analyze(contract.graph(), contract.controls().users())
+        .map_err(|reason| format!("FAST readiness {reason}"))?;
+    for site in uses {
+        for verdict in std::iter::once(site.verdict).chain(site.empty_first) {
+            let mask = match verdict {
+                Verdict::Unknown(reason) => return Err(format!("FAST readiness {reason}")),
+                Verdict::Proven => continue,
+                Verdict::Entry(mask) => mask,
+            };
+            match site.register {
+                Register::Scalar(3 | 106 | 107 | 126 | 127) | Register::Scc => {}
+                Register::Scalar(n @ 0..=105) => {
+                    scalars.insert(n as u8);
+                }
+                Register::Vector(v @ 0..=255) => *rows.entry(v as u8).or_default() |= mask,
+                Register::Scalar(124) => return Err("FAST entry M0".into()),
+                _ => return Err("FAST entry register".into()),
+            }
+        }
+    }
+    if scalars.len() > contract.controls().users() as usize {
+        return Err("FAST user capacity".into());
+    }
+    Ok(Requirements {
+        scalars: scalars.into_iter().collect(),
+        rows: rows.into_iter().collect(),
+    })
+}
+
+/// Restore unreachable word gaps as inert padding, never decoding them.
+/// Recheck original branch destinations against the exact emitter layout.
+fn program(contract: &Contract<'_>) -> Result<Vec<Inst>, String> {
+    let nodes = &contract.graph().graph().nodes;
+    let nop = Isa::Ps5.decode(&[0xbf800000]).map_err(|_| "FAST padding")?;
+    let mut code = Vec::new();
+    let mut index = Vec::new();
+    let mut end = 0;
+    for (node, row) in nodes.iter().zip(contract.access()) {
+        if row.write.contains(&Register::Scalar(124)) && !writer(&node.inst) {
+            return Err("FAST unsupported M0 writer".into());
+        }
+        code.resize(code.len() + (node.word - end), nop);
+        index.push(code.len());
+        code.push(node.inst);
+        end = node.word + node.inst.words();
+    }
+    let layout = Layout::new(&code).ok_or("FAST body layout")?;
+    for (node, &k) in nodes.iter().zip(&index) {
+        if let Flow::Branch { taken, .. } | Flow::Jump(taken) = node.flow
+            && layout.target(k) != Some(index[taken])
+        {
+            return Err("FAST body branch".into());
+        }
+    }
+    Ok(code)
+}
+
+/// The caller selects a conditional ABI domain, not a guessed launch.
+/// `math_bank` means ABI 3 at set 1 binding 2. No cross-wave allocation
+/// visibility is asserted; another wave's active export faults at issue.
+pub fn emit<'a>(
+    contract: &'a Contract<'_>,
+    waves: u32,
+    users: &[u8],
+    math_bank: bool,
+) -> Result<Conditional<'a>, String> {
+    let open = contract.open();
+    let pos1 = open.exports.iter().any(|e| e.target == 13);
+    let params = open.exports.iter().filter(|e| e.target >= 32).count() as u32;
+    let reader = Options::fast_commit_reader(1, pos1, params).map_err(|e| e.to_string())?;
+    if open.math_table_required && !math_bank {
+        return Err("FAST math table required: graphics math ABI 3".into());
+    }
+    let key = requirements(contract)?;
+    fast_wait::prove(contract.graph()).map_err(|reason| format!("FAST wait {reason}"))?;
+    if users.len() != contract.controls().users() as usize
+        || key.scalars.iter().any(|s| !users.contains(s))
+    {
+        return Err("FAST user placement".into());
+    }
+    let code = program(contract)?;
+    let hooks = Hooks {
+        init: Some(if math_bank {
+            init::<true>
+        } else {
+            init::<false>
+        }),
+        publish: Some(fast_lds::publish),
+        exchange: Some(fast_lds::exchange),
+        emit: Some(issue),
+        commit: Some(fast_commit::commit),
+        ..Hooks::default()
+    };
+    let compute =
+        fast_entry::lower(&code, waves, users, &key.rows, hooks).map_err(|e| e.to_string())?;
+    Ok(Conditional {
+        original: contract.graph().original(),
+        controls: contract.controls(),
+        limits: contract.limits(),
+        open,
+        waves,
+        users: users.to_vec(),
+        rows: key.rows,
+        math_bank,
+        compute,
+        reader,
+    })
+}
+
+fn writer(i: &Inst) -> bool {
+    i.name() == "S_OR_B32" && i.field("SDST") == Some(124)
+}
+
+fn stop(reason: &str) -> LowerError {
+    LowerError::Unsupported(reason.into())
+}
+
+/// Only the joined body has a guest request. Audits have no slot layout.
+pub(super) fn layout(code: &[Inst], waves: u32) -> Res<Option<fast_slots::Layout>> {
+    let Some(send) = code.iter().find(|i| i.name() == "S_SENDMSG") else {
+        return Ok(None);
+    };
+    let mut writers = code.iter().filter(|i| writer(i));
+    let first = writers
+        .next()
+        .ok_or_else(|| stop("FAST missing M0 writer"))?;
+    if writers.next().is_some() {
+        return Err(stop("FAST multiple M0 writers"));
+    }
+    let exports = code
+        .iter()
+        .filter(|i| i.name() == "EXP")
+        .map(|i| [i.raw[0], i.raw[1]])
+        .collect::<Vec<_>>();
+    Options::fast_slots(
+        waves,
+        [128; 2],
+        [128; 2],
+        [first.raw[0], send.raw[0]],
+        &exports,
+    )
+    .map(Some)
+    .map_err(stop)
+}
+
+fn init<const BANK: bool>(t: &mut Tx, wave: Wave) -> Res<()> {
+    t.dx10_clamp = Some(Contract::DX10_CLAMP);
+    t.compute_sdwa_dx10_clamp = Some(Contract::DX10_CLAMP);
+    if BANK {
+        t.wave_math = Some(true);
+    }
+    fast_lds::init(t, wave)
+}
+
+/// Preserve both pre-write sources, including VCC-as-data, across blocks.
+/// These Function keys follow the three LDS keys. A skipped OR never sets ready.
+fn operands(t: &mut Tx) -> [u32; 3] {
+    [0x1_0003, 0x1_0004, 0x1_0005].map(|key| t.reg_var(true, key))
+}
+
+fn slots(t: &mut Tx, wave: Wave, i: &Inst) -> Res<()> {
+    let layout = t
+        .fast_slots
+        .take()
+        .ok_or_else(|| stop("FAST missing slot layout"))?;
+    let bound = layout.bind(wave.scratch, wave.index, wave.fault);
+    if i.name() == "S_SENDMSG" {
+        let [a, b, valid] = operands(t).map(|ptr| t.ld(ptr));
+        let ready = t.nz(valid);
+        let m0 = t.sreg(124);
+        bound.request(&mut t.m, m0, [a, b], ready);
+    } else {
+        let site = match i.field("TGT") {
+            Some(20) => 0,
+            Some(12) => 1,
+            _ => return unsupported(i, "FAST reader target"),
+        };
+        let exec = [t.sreg(EXEC_LO), t.sreg(EXEC_LO + 1)];
+        let visible = t.m.c_bool(false);
+        bound
+            .export(t, site, exec, visible, Tx::vreg)
+            .map_err(stop)?;
+    }
+    t.fast_slots = Some(layout);
+    Ok(())
+}
+
+fn issue(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
+    match (i.name(), i.encoding().name) {
+        ("S_WAITCNT", _) => Ok(()),
+        ("EXP" | "S_SENDMSG", _) => slots(t, wave, i),
+        (_, "ENC_DS") => fast_lds::emit(t, wave, k, i),
+        (_, "ENC_SMEM") => fast_scalar::emit(t, wave.fault, i),
+        (_, "ENC_MUBUF") => fast_buffer::emit(t, wave, k, i),
+        (_, "ENC_MTBUF") => typed(t, wave, i),
+        _ => {
+            if writer(i) {
+                let [a, b, valid] = operands(t);
+                let x = t.scode32(i, i.raw[0] & 255)?;
+                let y = t.scode32(i, i.raw[0] >> 8 & 255)?;
+                let one = t.cu(1);
+                t.st(a, x);
+                t.st(b, y);
+                t.st(valid, one);
+            }
+            fast_alu::emit(t, wave, k, i)
+        }
+    }
+}
+
+/// Two passes over the same EXEC. Until the whole wave is checked, only
+/// private word indices and shifts are written, never binding 1 accesses.
+fn typed(t: &mut Tx, wave: Wave, i: &Inst) -> Res<()> {
+    let (q, n, element) = Tx::mtbuf_shape(i)?;
+    if q + 4 > 106 {
+        return unsupported(i, "FAST typed descriptor range");
+    }
+    let dst = i
+        .field("VDATA")
+        .ok_or_else(|| stop("FAST typed destination"))?;
+    let bytes = element.bytes() as u32;
+    let span = bytes.max(4);
+    let mask = t.mask_union(EXEC_LO);
+    let active = t.nz(mask);
+    t.when(active, |t| {
+        let fault = t.var(0);
+        let words = std::array::from_fn(|j| t.sreg(q + j as u32));
+        let d = fast_scalar::descriptor(t, fault, words);
+        let format = t.opk(op::BITWISE_AND, d.policy, 0x7f000);
+        let unbound = t.testk(op::I_EQUAL, format, 0);
+        let raw = t.testk(op::I_EQUAL, d.mode, 3);
+        let large = t.testk(op::U_GREATER_THAN, d.stride, 1);
+        let zero = t.testk(op::I_EQUAL, d.stride, 0);
+        let stride = t.sel_b(raw, large, zero);
+        let bad = t.or_b(unbound, stride);
+        fast_scalar::reject(t, fault, bad, fast_scalar::POLICY);
+        let buf = t.buffer(i)?;
+        let exec = t.sreg(EXEC_LO);
+        let size = t.cu(bytes);
+        let length = t.cu64(u64::from(span));
+        let bound = t.op64(op::I_ADD, d.base, d.bytes);
+        let good = t.m.c_bool(true);
+        fast_scalar::guard(t, fault, |t| {
+            t.lanes(exec, |t, lane| {
+                if i.field("OFFEN") == Some(1) {
+                    let offset = t.vreg((i.raw[1] & 255) + (i.raw[0] >> 13 & 1), lane);
+                    let wrap = t.testk(op::U_GREATER_THAN, offset, u32::MAX - buf.inst_off);
+                    fast_scalar::reject(t, fault, wrap, fast_scalar::WRAP);
+                }
+                let (address, fetch) = t.formatted_address(&buf, lane, size, good, true);
+                let low = t.lo(address);
+                let residue = t.opk(op::BITWISE_AND, low, bytes.min(4) - 1);
+                let unaligned = t.nz(residue);
+                let bad = t.and_b(fetch, unaligned);
+                fast_scalar::reject(t, fault, bad, fast_scalar::ALIGN);
+                let start = t.opk64(op::BITWISE_AND, address, !3);
+                let end = t.op64(op::I_ADD, start, length);
+                let outside = t.test(op::U_GREATER_THAN, end, bound);
+                let bad = t.and_b(fetch, outside);
+                fast_scalar::reject(t, fault, bad, fast_scalar::POLICY);
+                let first = fast_scalar::check(t, fault, start, length, fetch);
+                let absent = t.cu(u32::MAX);
+                let first = t.sel(fetch, first, absent);
+                let within = t.opk(op::BITWISE_AND, low, 3);
+                let shift = t.opk(op::SHIFT_LEFT_LOGICAL, within, 3);
+                for (key, value) in [(TYPED_INDEX, first), (TYPED_SHIFT, shift)] {
+                    let ptr = t.array_ptr(key, lane);
+                    t.st(ptr, value);
+                }
+                Ok(())
+            })
+        })?;
+        let reason = t.ld(fault);
+        for (input, bit) in [
+            (fast_scalar::POLICY | fast_scalar::ALIGN, 20),
+            (fast_scalar::WRAP, 22),
+            (fast_scalar::DENIED, 23),
+        ] {
+            let bits = t.opk(op::BITWISE_AND, reason, input);
+            let bad = t.nz(bits);
+            wave.fail(t, bad, 1 << bit);
+        }
+        fast_scalar::guard(t, fault, |t| {
+            t.lanes(exec, |t, lane| {
+                let ptr = t.array_ptr(TYPED_INDEX, lane);
+                let first = t.ld(ptr);
+                let fetch = t.testk(op::I_NOT_EQUAL, first, u32::MAX);
+                let mut words = [t.cu(0); 4];
+                for (j, word) in words.iter_mut().take((span / 4) as usize).enumerate() {
+                    let index = t.opk(op::I_ADD, first, j as u32);
+                    *word = t.window_load(index, fetch);
+                }
+                if bytes < 4 {
+                    let ptr = t.array_ptr(TYPED_SHIFT, lane);
+                    let shift = t.ld(ptr);
+                    words[0] = t.op(op::SHIFT_RIGHT_LOGICAL, words[0], shift);
+                }
+                let result = t.decode_typed(element, words);
+                for (j, value) in result.into_iter().take(n as usize).enumerate() {
+                    t.set_vreg(dst + j as u32, lane, value);
+                }
+                Ok(())
+            })
+        })
+    })
+}
+
+const TYPED_INDEX: u32 = 268;
+const TYPED_SHIFT: u32 = 269;
