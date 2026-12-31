@@ -186,7 +186,7 @@ fn wasi_cartridge_streams_the_lcd_and_samples_the_browser_pad() {
     let project = root.join("sample");
     std::fs::create_dir_all(&project).unwrap();
     let image = root.join("cart.sv");
-    std::fs::write(&image, program()).unwrap();
+    relift_cache::write_if_changed(&image, &program()).unwrap();
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
     for args in [
@@ -201,12 +201,12 @@ fn wasi_cartridge_streams_the_lcd_and_samples_the_browser_pad() {
         );
     }
     assert!(project.join("index.html").is_file());
-    let channel = root.join("channel");
-    std::fs::create_dir_all(&channel).unwrap();
     for (mask, held) in [(0, 0), (1, 0x20), (2, 0x10), (0x9c, 0xc5), (0x60, 0x0a)] {
+        let channel = root.join(format!("channel-{mask}"));
+        std::fs::create_dir(&channel).unwrap();
         let keys = [b'K', 0, 0, 0, 4, 0, 0, 0, mask, 0, 0, 0];
-        std::fs::write(channel.join("in"), keys.repeat(4)).unwrap();
-        std::fs::write(channel.join("out"), []).unwrap();
+        relift_cache::write_if_changed(&channel.join("in"), &keys.repeat(4)).unwrap();
+        relift_cache::write_if_changed(&channel.join("out"), &[]).unwrap();
         let out = relift_proc::command("node")
             .arg("-e")
             .arg(
