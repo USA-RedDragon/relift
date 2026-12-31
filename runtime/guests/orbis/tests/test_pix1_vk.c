@@ -28,7 +28,7 @@ static rl_orbis_graphics vs;
 static rl_orbis_program program;
 static rl_pix1_inputs inputs;
 static rl_ps_draw_owner owner;
-static bool material, half_target, pair_depth;
+static bool half_target, pair_depth;
 static uint32_t zseed[4096], zseen[4096];
 
 static size_t load(const char *file, uint32_t *dst, size_t bytes)
@@ -56,7 +56,6 @@ static bool read_code(uint64_t addr, void *dst, size_t size)
 
 static bool prepare(bool texture)
 {
-    material = texture;
     uint32_t addr = pair_depth ? 2 : half_target ? 0x402 : 0x302;
     uint32_t end = half_target ? 0x200030 : 0x400040;
     uint32_t sx = half_target ? 0x41c00000 : 0x42000000;
@@ -321,7 +320,7 @@ static const char *run(void)
     return why;
 }
 
-static bool exact(void)
+static bool exact(bool material)
 {
     if (!rl_orbis_agc_read(base, seen, sizeof seen))
         return false;
@@ -348,7 +347,7 @@ static void success(bool texture)
         clock_t end = clock();
         if (why)
             fprintf(stderr, "PIXVK_STOP %s\n", why);
-        CHECK(!why && exact());
+        CHECK(!why && exact(texture));
         CHECK(submits == i + 1 && waits == submits && invalidations == 2 * submits && flushes >= 4 * submits);
         CHECK(start != (clock_t)-1 && end > start);
         if (i)
