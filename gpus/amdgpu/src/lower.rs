@@ -458,16 +458,21 @@ pub fn lower_ngg_indexed_matrix(
 ) -> Result<(Vec<u32>, Option<RawWindow>), LowerError> {
     let constants = program
         .iter()
-        .filter(|i| matches!(i.name(), "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"))
+        .filter(|i| {
+            matches!(
+                i.name(),
+                "S_LOAD_DWORDX4" | "S_LOAD_DWORDX8" | "S_LOAD_DWORDX16"
+            )
+        })
         .count();
     if options.stage != Stage::Geometry
         || options.user_sgprs != 8
         || !(1..=4).contains(&count)
         || layout == NggParameters::RectangleXy
         || !(1..=4).contains(&constants)
-        || program
-            .iter()
-            .any(|i| i.name().starts_with("GLOBAL_") || i.name() == "S_LOAD_DWORDX4")
+        || program.iter().any(|i| {
+            i.name().starts_with("GLOBAL_") || constants == 1 && i.name() == "S_LOAD_DWORDX4"
+        })
     {
         return Err(LowerError::Unsupported("NGG indexed matrix launch".into()));
     }
