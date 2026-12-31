@@ -237,8 +237,42 @@ fn trace_reads(module: &[u32]) -> Vec<u32> {
     copy
 }
 
-fn run(code: &[u32], inputs: &[Vec<u32>; 4], waves: u32) -> relift_gpu_spvi::group::Done {
-    let env = Env {
+fn bank() -> Vec<u8> {
+    use relift_gpu_amdgpu::lower::GFX_TRIG_WORDS;
+    let log = include_str!("../../../runtime/guests/orbis/logexp_table.inc")
+        .split_whitespace()
+        .map(|w| w.strip_suffix(',').unwrap().parse::<u32>().unwrap());
+    let rsq = include_str!("../../../runtime/guests/orbis/rsq_table.inc")
+        .lines()
+        .skip(1)
+        .flat_map(str::split_whitespace)
+        .map(|w| {
+            u32::from_str_radix(
+                w.strip_prefix("0x").unwrap().strip_suffix("u,").unwrap(),
+                16,
+            )
+            .unwrap()
+        });
+    let mut data: Vec<u8> = log.chain(rsq).flat_map(u32::to_le_bytes).collect();
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../guests/orbis/stage/data");
+    for name in ["cos-table.zst", "sin-table.zst"] {
+        let file = std::fs::File::open(root.join(name)).unwrap();
+        data.extend(zstd::decode_all(file).unwrap());
+    }
+    assert_eq!(data.len(), GFX_TRIG_WORDS as usize * 4);
+    if let Some(root) = std::env::var_os("RELIFT_BODY_FIXTURES") {
+        relift_cache::write_if_changed(&PathBuf::from(root).join("bank"), &data).unwrap();
+    }
+    data
+}
+
+fn run(
+    code: &[u32],
+    inputs: &[Vec<u32>; 4],
+    waves: u32,
+    table: Option<&[u8]>,
+) -> relift_gpu_spvi::group::Done {
+    let mut env = Env {
         denorm: Denorm::Preserve,
         canonical_nan: false,
         mul_zero_positive: false,
@@ -258,12 +292,16 @@ fn run(code: &[u32], inputs: &[Vec<u32>; 4], waves: u32) -> relift_gpu_spvi::gro
         subgroup_size: 1,
         fold_identity: false,
     };
-    let memory = Memory {
+    let mut memory = Memory {
         regions: BASE
             .into_iter()
             .zip(inputs.iter().map(|v| bytes(v)))
             .collect(),
     };
+    if let Some(data) = table {
+        env.uniforms.insert((1, 2), 0x50000);
+        memory.regions.push((0x50000, data.to_vec()));
+    }
     let done = run_workgroup(
         code,
         &env,
@@ -307,7 +345,20 @@ impl Case {
         } else {
             (4, 2, 15, 3)
         };
-        let z = if self.skip { 0.5_f32 } else { 0.25_f32 }.to_bits();
+        let table = module.math_bank.then(bank);
+        let payload = if module.math_bank {
+            2.0_f32
+        } else if self.skip {
+            0.5_f32
+        } else {
+            0.25_f32
+        }
+        .to_bits();
+        let z = if module.math_bank {
+            0x3f3504f3
+        } else {
+            payload
+        };
         let packed = [
             1 << 10 | 2 << 20,
             2 | 1 << 10 | if self.bad_index { 4 << 20 } else { 3 << 20 },
@@ -345,7 +396,7 @@ impl Case {
                     *value = match reg {
                         0 => u32::from(self.late && worker == 1) * 4,
                         1 => 8 * lane as u32,
-                        5 if worker == 0 && lane == 0 => z,
+                        5 if worker == 0 && lane == 0 => payload,
                         7 if lane < 2 => packed[lane],
                         10 if self.skip && lane < 4 => X[lane].to_bits(),
                         11 if self.skip && lane < 4 => Y[lane].to_bits(),
@@ -400,7 +451,7 @@ impl Case {
         want[10] = reason;
         want[11] = if reason == 0 { 1 } else { 2 };
         let inputs = [abi, data, vec![CANARY; 901], vec![0; SCRATCH]];
-        let done = run(&module.compute, &inputs, waves);
+        let done = run(&module.compute, &inputs, waves, table.as_deref());
         if reason != 0 {
             assert!(
                 !done
@@ -422,7 +473,12 @@ impl Case {
                 );
             }
         }
-        let traced = run(&trace_reads(&module.compute), &inputs, waves);
+        let traced = run(
+            &trace_reads(&module.compute),
+            &inputs,
+            waves,
+            table.as_deref(),
+        );
         let reads = traced
             .stores
             .iter()
@@ -496,4 +552,19 @@ fn conditional_group_transactions() {
         ..Case::default()
     }
     .check("clobber", &changed);
+}
+/// Native gfx1036 RSQ(2) from the measured unary fixture. The source is
+/// broadcast through LDS; each of the four exported positions must carry
+/// the measured value rather than the original input or a fixed depth.
+#[test]
+fn measured_depth_transaction() {
+    let mut words = program(false);
+    let read = words.iter().position(|&w| w == 0xd8d80000).unwrap();
+    words.insert(read + 3, 0x7e000000 | 6 << 17 | 46 << 9 | 0x106);
+    let c = contract(&words);
+    assert!(c.open().math_table_required);
+    let err = emit(&c, 1, &USERS, false).unwrap_err();
+    assert!(err.contains("math table required"), "{err}");
+    let module = emit(&c, 1, &USERS, true).unwrap();
+    Case::default().check("measured", &module);
 }
