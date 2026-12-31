@@ -19,7 +19,20 @@ const INDEX: u32 = 260;
 const SHIFT: u32 = INDEX + 4;
 const NO_READ: u32 = u32::MAX;
 
+/// RDNA 2 §§8.1, 12 MUBUF opcodes: destination words, not transfer bytes.
+/// USHORT (10) zero-extends to one full VGPR. D16 and signed loads stay out.
+pub(in crate::lower) fn width(name: &str) -> Option<u32> {
+    Some(match name {
+        "BUFFER_LOAD_USHORT" | "BUFFER_LOAD_DWORD" | "BUFFER_LOAD_FORMAT_X" => 1,
+        "BUFFER_LOAD_DWORDX2" | "BUFFER_LOAD_FORMAT_XY" => 2,
+        "BUFFER_LOAD_DWORDX3" | "BUFFER_LOAD_FORMAT_XYZ" => 3,
+        "BUFFER_LOAD_DWORDX4" | "BUFFER_LOAD_FORMAT_XYZW" => 4,
+        _ => return None,
+    })
+}
+
 struct Load {
+    short: bool,
     quad: u32,
     dst: u32,
     count: u32,
@@ -38,12 +51,8 @@ impl Load {
         if i.isa != Isa::Ps5 || i.encoding().name != "ENC_MUBUF" {
             return unsupported(i, &format!("FAST MUBUF encoding at {k}"));
         }
-        let count = match i.name() {
-            "BUFFER_LOAD_DWORD" | "BUFFER_LOAD_FORMAT_X" => 1,
-            "BUFFER_LOAD_DWORDX2" | "BUFFER_LOAD_FORMAT_XY" => 2,
-            "BUFFER_LOAD_DWORDX3" | "BUFFER_LOAD_FORMAT_XYZ" => 3,
-            "BUFFER_LOAD_DWORDX4" | "BUFFER_LOAD_FORMAT_XYZW" => 4,
-            _ => return unsupported(i, "FAST MUBUF load opcode"),
+        let Some(count) = width(i.name()) else {
+            return unsupported(i, "FAST MUBUF load opcode");
         };
         let formatted = i.name().starts_with("BUFFER_LOAD_FORMAT_");
         if x & 0xfc03_c000 != 0xe000_0000 || y & 0x00e0_0000 != 0 {
@@ -64,6 +73,7 @@ impl Load {
             return unsupported(i, "FAST MUBUF register range");
         }
         Ok(Self {
+            short: i.name() == "BUFFER_LOAD_USHORT",
             quad,
             dst,
             count,
@@ -106,7 +116,7 @@ struct Plan {
 impl Plan {
     /// §8.1.5 Table 35 notes 1–4: raw dwords have independent bounds;
     /// formatted reads check one complete element before selection.
-    fn span(&self, t: &mut Tx, lane: u32, c: u32) {
+    fn span(&self, t: &mut Tx, lane: u32, c: u32, short: bool) {
         let mut buf = self.buf;
         buf.inst_off += 4 * c;
         let good = t.m.c_bool(true);
@@ -131,10 +141,12 @@ impl Plan {
         let bad = t.and_b(fetch, past);
         reject(t, self.fault, bad, POLICY);
         let absent = t.cu(NO_READ);
-        if self.fmt.is_some() {
+        if self.fmt.is_some() || short {
             let shift = t.opk(op::SHIFT_LEFT_LOGICAL, within, 3);
             let p = t.array_ptr(SHIFT, lane);
             t.st(p, shift);
+        }
+        if self.fmt.is_some() {
             for j in 0..4 {
                 let present = t.testk(op::U_GREATER_THAN, self.bytes, 4 * j);
                 let read = t.and_b(fetch, present);
@@ -164,10 +176,15 @@ impl Plan {
             }
             *word = t.window_load(index, read);
         }
-        if let Some(fmt) = self.fmt {
+        if self.fmt.is_some() || load.short {
             let p = t.array_ptr(SHIFT, lane);
             let shift = t.ld(p);
             words[0] = t.op(op::SHIFT_RIGHT_LOGICAL, words[0], shift);
+        }
+        if load.short {
+            words[0] = t.opk(op::BITWISE_AND, words[0], 0xffff);
+        }
+        if let Some(fmt) = self.fmt {
             let rgba = channels(t, fmt, words, valid);
             words = t.dst_sel(self.desc.policy, rgba, fmt).0;
         }
@@ -217,7 +234,7 @@ pub(super) fn emit(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
         let fmt = load.layout(t, fault, desc);
         let bytes = match fmt {
             Some(f) => t.format_bytes(f),
-            None => t.cu(4),
+            None => t.cu(if load.short { 2 } else { 4 }),
         };
         let buf = t.buffer(i)?;
         let plan = Plan {
@@ -237,7 +254,7 @@ pub(super) fn emit(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
                 }
                 let spans = if load.formatted { 1 } else { load.count };
                 for c in 0..spans {
-                    plan.span(t, lane, c);
+                    plan.span(t, lane, c, load.short);
                 }
                 Ok(())
             })

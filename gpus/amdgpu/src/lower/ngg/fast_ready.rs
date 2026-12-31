@@ -250,9 +250,7 @@ fn special(i: &Inst) -> Result<u8, &'static str> {
         "ENC_DS" => matches!(name, "DS_READ_B32" | "DS_WRITE_B32"),
         "ENC_EXP" => true,
         "ENC_MTBUF" => crate::lower::tx::Tx::mtbuf_shape(i).is_ok(),
-        "ENC_MUBUF" => {
-            name.starts_with("BUFFER_LOAD_DWORD") || name.starts_with("BUFFER_LOAD_FORMAT_X")
-        }
+        "ENC_MUBUF" => crate::lower::tx::fast_buffer::width(name).is_some(),
         "ENC_SMEM" => name.starts_with("S_LOAD_DWORD") || name.starts_with("S_BUFFER_LOAD_DWORD"),
         "ENC_SOPP" => !name.starts_with("S_WAITCNT_"),
         _ => false,

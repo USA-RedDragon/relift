@@ -2194,7 +2194,7 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
 pub(super) mod discard;
 mod fast_alu;
 pub mod fast_body;
-mod fast_buffer;
+pub(super) mod fast_buffer;
 mod fast_commit;
 pub(super) mod fast_emit;
 mod fast_entry;

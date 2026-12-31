@@ -328,11 +328,11 @@ impl Effect {
             return Err("bufferControls");
         }
         let width = match i.name() {
-            "BUFFER_LOAD_DWORD" | "BUFFER_LOAD_FORMAT_X" | "TBUFFER_LOAD_FORMAT_X" => 1,
-            "BUFFER_LOAD_DWORDX2" | "BUFFER_LOAD_FORMAT_XY" | "TBUFFER_LOAD_FORMAT_XY" => 2,
-            "BUFFER_LOAD_DWORDX3" | "BUFFER_LOAD_FORMAT_XYZ" | "TBUFFER_LOAD_FORMAT_XYZ" => 3,
-            "BUFFER_LOAD_DWORDX4" | "BUFFER_LOAD_FORMAT_XYZW" | "TBUFFER_LOAD_FORMAT_XYZW" => 4,
-            _ => return Err(UNKNOWN),
+            "TBUFFER_LOAD_FORMAT_X" => 1,
+            "TBUFFER_LOAD_FORMAT_XY" => 2,
+            "TBUFFER_LOAD_FORMAT_XYZ" => 3,
+            "TBUFFER_LOAD_FORMAT_XYZW" => 4,
+            name => crate::lower::tx::fast_buffer::width(name).ok_or(UNKNOWN)?,
         };
         let addr = i.field("VADDR").ok_or(UNKNOWN)?;
         let count = i.field("OFFEN").ok_or(UNKNOWN)? + i.field("IDXEN").ok_or(UNKNOWN)?;

@@ -34,6 +34,31 @@ fn check(name: &str, words: &[u32], ranges: Option<u32>, fault: u32, reads: usiz
     }
 }
 
+/// RDNA 2 MUBUF op 10 reads the high half of W at byte 22. Reconstruct
+/// 1.0 with a shift; a low-half fetch or stale destination changes W.
+#[test]
+fn unsigned_short() {
+    let short = 0xe028_0000;
+    let data = 0x8003_0c00;
+    let shift = 0x3418_1890;
+    prove(&graph(&[short, data, VM0, shift, END])).expect("USHORT retirement");
+    assert_eq!(prove(&graph(&[short, data, shift, END])), Err("vmRead"));
+    assert_eq!(
+        prove(&graph(&[short, data, short, data, END])),
+        Err("vmOverwrite")
+    );
+    assert_eq!(
+        prove(&graph(&[short, data | 1 << 23, END])),
+        Err("bufferControls")
+    );
+    let mut words = body(false);
+    let at = words.iter().position(|&w| w == 0xf400_0502).unwrap();
+    words[at..at + 4].copy_from_slice(&[short | 22, data, VM0, shift]);
+    check("ushort", &words, None, 0, 12);
+    words[at] = short | 21;
+    check("ushort_odd", &words, None, 1 << 20, 8);
+}
+
 #[test]
 fn checked_mubuf() {
     let low = [0xbeea_0394];

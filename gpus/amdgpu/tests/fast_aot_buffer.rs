@@ -256,6 +256,25 @@ fn plain_offset_and_disabled_index() {
 }
 
 #[test]
+fn unsigned_halfword_grants() {
+    let mut c = case(0xe028_1000, 0, 32, RAW);
+    c.mask |= 1;
+    c.addr[63] = 2;
+    c.data[0] = 0xf123_8123;
+    c.check("short_both", 0, &[(0, &[0x8123]), (63, &[0xf123])]);
+    c.addr[63] = 32;
+    c.check("short_oob", 0, &[(0, &[0x8123]), (63, &[0])]);
+    c.addr[63] = 1;
+    c.check("short_odd", POLICY, &[]);
+    c.addr[63] = 4;
+    c.quad[2] = 6;
+    c.check("short_partial", POLICY, &[]);
+    c.grant = 0;
+    c.addr[63] = 2;
+    c.check("short_denied", DENIED, &[]);
+}
+
+#[test]
 fn reject_controls() {
     for (pair, reason) in [
         ([OFF, 0x7002_0a05], "FAST MUBUF scalar offset"),

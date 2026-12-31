@@ -58,7 +58,9 @@ pub(super) fn destination(i: &Inst) -> Result<u8, &'static str> {
         "ENC_EXP" => true,
         "ENC_MTBUF" => crate::lower::tx::Tx::mtbuf_shape(i).is_ok(),
         "ENC_MUBUF" => {
-            name.starts_with("BUFFER_LOAD_DWORD") || name.starts_with("BUFFER_LOAD_FORMAT_X")
+            name == "BUFFER_LOAD_USHORT"
+                || name.starts_with("BUFFER_LOAD_DWORD")
+                || name.starts_with("BUFFER_LOAD_FORMAT_X")
         }
         "ENC_SMEM" => name.starts_with("S_LOAD_DWORD") || name.starts_with("S_BUFFER_LOAD_DWORD"),
         "ENC_SOPP" | "ENC_SOPK" | "ENC_SOP1" | "ENC_SOP2" | "ENC_SOPC" | "SOP1_INST_LITERAL"
