@@ -266,8 +266,9 @@ static void publication(uint32_t *dst, const rl_fast_candidate *c)
 
 int main(int argc, char **argv)
 {
-    REQUIRE(argc == 7);
-    static uint32_t reader[65536], fragment[65536], reference[65536], key[14], code[261];
+    REQUIRE(argc == 8);
+    static uint32_t reader[65536], fragment[65536], reference[65536], key[14], code[2049];
+    static uint32_t binding[5121], header[1024], payload[2048];
     rl_fast_words vertex = {reader, load(argv[2], reader, sizeof reader) / 4};
     rl_fast_words pixel = {fragment, load(argv[3], fragment, sizeof fragment) / 4};
     rl_fast_words ordinary = {reference, load(argv[4], reference, sizeof reference) / 4};
@@ -297,10 +298,26 @@ int main(int argc, char **argv)
         .requirements = catalog ? (count ? RL_ORBIS_PS_FLAT_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS) : RL_ORBIS_PS_PERSP_PARAM0,
         .color_format = 9, .shader_mask = catalog ? 0 : 15, .flat_params = catalog ? 0 : key[6],
     };
+    rl_fast_ps_pin pin = { .pixel = &ps };
+    if (catalog) {
+        size_t words = load(argv[7], binding, sizeof binding) / 4;
+        REQUIRE(words >= 24 && binding[16] == sizeof(uint32_t) * 48 && binding[17] == bytes + 8);
+        size_t h = binding[16] / 4, p = binding[17] / 4;
+        REQUIRE(h + p + bytes / 4 == words && p <= 2048);
+        pin.header = (rl_fast_words){binding, h};
+        pin.payload = (rl_fast_words){binding + h, p};
+        pin.reachable = (rl_fast_words){binding + h + p, bytes / 4};
+        memcpy(header, pin.header.data, h * 4);
+        memcpy(payload, pin.payload.data, p * 4);
+        REQUIRE(!memcmp(pin.reachable.data, ps.code, bytes));
+        if (!strcmp(argv[1], "clip"))
+            REQUIRE(pin.reachable.count > 260);
+    }
     rl_fast_pair_input d = {
-        .version = 1, .complete = 1, .profile = catalog ? RL_FAST_PS_CATALOG : RL_FAST_PS_AUTHORED,
+        .version = 2, .complete = 1, .profile = catalog ? RL_FAST_PS_CATALOG : RL_FAST_PS_AUTHORED,
         .match = &match, .variant = match.variant, .candidate = &c, .pixel = &ps, .pixel_count = 1,
-        .reader = vertex, .fragment = pixel, .original = {ps.code, bytes / 4},
+        .reader = vertex, .fragment = pixel, .original = {catalog ? payload : NULL, pin.payload.count},
+        .header = {catalog ? header : NULL, pin.header.count}, .pins = catalog ? &pin : NULL, .pin_count = catalog,
         .rsrc1 = 0xc0000, .input_addr = ps.ps_input_addr, .input_ena = ps.ps_input_addr, .input_count = count,
         .input_written = count == 32 ? UINT32_MAX : (1u << count) - 1, .topology = RL_ORBIS_PRIM_TRIANGLES,
         .samples = 1, .sample_mask = 1, .colors = 1, .color_format = 9, .target_mask = 15, .shader_mask = 15,

@@ -67,16 +67,51 @@ static bool effects(const rl_orbis_graphics *p)
            p->unit_depth_samples;
 }
 
+/** @brief The 2048-word bound covers originals beyond the former 260-word
+ * fixture limit, including the 1176-word measured maximum. No guest reads. */
+static const char *binding(const rl_fast_pair_input *d, const rl_fast_ps_pin **result)
+{
+    if (!d->pins || !d->pin_count || d->pin_count > 1024)
+        return "PS pins";
+    const uint32_t *h = d->header.data;
+    if (!h || d->header.count < 24 || d->header.count > 1024 || h[0] != 0x34333231 || h[1] != 24 ||
+        h[4] || h[5] || ((h[22] >> 16) & 255) != 1 || h[16] != 4 * d->header.count)
+        return "PS header";
+    if (!d->original.data || d->original.count < 4 || d->original.count > 2048 || h[17] != 4 * d->original.count)
+        return "PS extent";
+    const rl_fast_ps_pin *found = NULL;
+    for (size_t i = 0; i < d->pin_count; ++i) {
+        const rl_fast_ps_pin *pin = &d->pins[i];
+        if (!pin->header.data || !pin->payload.data)
+            return "PS pins";
+        if (pin->header.count != d->header.count || pin->payload.count != d->original.count ||
+            memcmp(pin->header.data, h, h[16]) || memcmp(pin->payload.data, d->original.data, h[17]))
+            continue;
+        if (found)
+            return "PS duplicate";
+        found = pin;
+    }
+    if (!found)
+        return "PS original";
+    if (found->pixel != d->pixel)
+        return "PS row";
+    const rl_orbis_graphics *p = d->pixel;
+    rl_fast_words body = found->reachable;
+    if (!p->code || !body.data || body.count < 4 || body.count > d->original.count ||
+        p->code_bytes != 4 * body.count || memcmp(p->code, body.data, p->code_bytes) ||
+        memcmp(body.data, d->original.data, p->code_bytes))
+        return "PS code";
+    *result = found;
+    return NULL;
+}
+
 /** @brief Legacy independent rows omit channel metadata. Prove a complete
  * straight-line subset: inline moves, optional flat P0.x, one RGBA export.
  * No source memory, branches, user data, discard or shader writes. */
 static const char *catalog(const rl_fast_pair_input *d)
 {
     const rl_orbis_graphics *p = d->pixel;
-    size_t n = d->original.count;
-    if (!p->code || !d->original.data || n < 4 || n > 260 || p->code_bytes != 4 * n ||
-        memcmp(p->code, d->original.data, p->code_bytes))
-        return "PS code";
+    size_t n = p->code_bytes / 4;
     if (d->int64 != 1 || d->fragment_atomics != 1 || d->private_abi != 1)
         return "PS capability";
     const uint32_t *code = p->code;
@@ -307,7 +342,7 @@ static const char *reflect(rl_fast_words module, bool vertex, const rl_fast_pair
 
 const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_input *d, rl_fast_pair *out)
 {
-    if (!d || !out || d->version != 1 || d->complete != 1 || d->unknown)
+    if (!d || !out || d->version != RL_FAST_PAIR_VERSION || d->complete != 1 || d->unknown)
         return "schema";
     if (!match || match != d->match || !d->candidate || match->candidate != d->candidate ||
         !d->variant || match->variant != d->variant || !d->pixel || d->pixel_count != 1)
@@ -334,7 +369,8 @@ const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_in
         return "clip device";
     bool legacy = d->profile == RL_FAST_PS_CATALOG;
     if (!legacy && (d->profile != RL_FAST_PS_AUTHORED || p->requirements != RL_ORBIS_PS_PERSP_PARAM0 ||
-                    !d->input_count || p->code || p->code_bytes || d->original.data || d->original.count))
+                    !d->input_count || p->code || p->code_bytes || d->original.data || d->original.count ||
+                    d->header.data || d->header.count || d->pins || d->pin_count))
         return "PS flags";
     if (p->stage != 1 || p->wave_size != 64 || p->user_sgprs || p->rsrc1_mode != 0xc0000 || p->dx10_clamp_key ||
         d->rsrc1 != p->rsrc1_mode || d->rsrc2 || d->input_addr != (legacy ? 0u : 2u) ||
@@ -345,6 +381,9 @@ const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_in
     const char *stop = raster_state(d);
     if (!stop)
         stop = links(d);
+    const rl_fast_ps_pin *pin = NULL;
+    if (!stop && legacy)
+        stop = binding(d, &pin);
     if (!stop && legacy)
         stop = catalog(d);
     if (!stop)
@@ -353,7 +392,7 @@ const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_in
         stop = reflect(d->fragment, false, d);
     if (stop)
         return stop;
-    *out = (rl_fast_pair){ c, v, p, d->reader, d->fragment, d->input_count, d->profile, d->width, d->height };
+    *out = (rl_fast_pair){ c, v, p, d->reader, d->fragment, d->input_count, d->profile, d->width, d->height, pin };
     return NULL;
 }
 

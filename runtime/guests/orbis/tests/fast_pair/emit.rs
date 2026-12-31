@@ -187,7 +187,9 @@ fn pair_modules() {
             links.reader()
         };
         let fragment = if matches!(name, "pos" | "flat" | "clip" | "clipflat" | "clipfour") {
-            let mut code = if count == 0 {
+            let mut code = if name == "clip" {
+                vec![0x7e0002f2; 261]
+            } else if count == 0 {
                 vec![0x7e0002f2]
             } else {
                 vec![0xbefc0300, 0xc8020002]

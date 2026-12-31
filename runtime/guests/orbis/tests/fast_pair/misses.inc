@@ -32,6 +32,9 @@ static rl_fast_pair checked(const rl_fast_match *match, const rl_fast_pair_input
     REQUIRE(result.variant == match->variant && result.candidate == match->candidate);
     REQUIRE(result.pixel == input->pixel && result.reader.data == match->candidate->reader.data);
     REQUIRE(result.fragment.data == input->pixel->spv && result.count == input->input_count);
+    REQUIRE((input->profile == RL_FAST_PS_CATALOG) == (result.pin != NULL));
+    if (result.pin)
+        REQUIRE(result.pin->pixel == input->pixel);
     return result;
 }
 
@@ -61,6 +64,13 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
     d.candidate = &c;
     d.variant = m.variant;
     d.pixel = &ps;
+    rl_fast_ps_pin pins[2] = {0};
+    if (d.pins) {
+        pins[0] = *d.pins;
+        pins[0].pixel = &ps;
+        pins[1] = pins[0];
+        d.pins = pins;
+    }
     checked(&m, &d);
     if (d.clip) {
         BAD(d.clip_distance = 0, "clip device");
@@ -279,22 +289,57 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
         refusal(&m, &d, "location", "unknown fragment location");
         *location = saved;
     } else if (d.profile == RL_FAST_PS_CATALOG) {
-        BAD(d.original.count--, "PS code");
+        BAD(d.version = 1, "schema");
+        BAD(d.pixel_count = 2, "identity");
+        BAD(d.pin_count = 2, "PS duplicate");
+        BAD(d.pin_count = 0, "PS pins");
+        BAD(d.pin_count = 1025, "PS pins");
+        BAD(d.pins = NULL, "PS pins");
+        BAD(d.original.count--, "PS extent");
+        BAD(d.original.count = 2049, "PS extent");
+        BAD(d.header.count--, "PS header");
+        BAD(d.header.data = NULL, "PS header");
+        BAD(d.rsrc1 ^= 1, "pixel launch");
+        BAD(d.rsrc2 ^= 1, "pixel launch");
+        BAD(d.input_ena ^= 1, "pixel launch");
         BAD(ps.code_bytes -= 4, "PS code");
         BAD(d.int64 = 0, "PS capability");
         BAD(d.controls[1] = 1, "undeclared control");
         BAD(ps.requirements |= RL_ORBIS_PS_DISCARD, "PS flags");
         BAD(ps.param_channels[0] = 1, "channels");
-        uint32_t altered[260];
-        memcpy(altered, ps.code, ps.code_bytes);
+        uint32_t altered[2048], header[1024];
+        size_t n = ps.code_bytes / 4;
+        memcpy(header, d.header.data, d.header.count * 4);
+        header[d.header.count - 1] ^= 1;
+        BAD(d.header.data = header, "PS original");
+        memcpy(altered, d.original.data, d.original.count * 4);
         altered[d.original.count - 1] ^= 1;
-        BAD(d.original.data = altered, "PS code");
-        BAD((d.original.data = altered, ps.code = altered), "PS export");
+        BAD(d.original.data = altered, "PS original");
+        pins[1].payload.data = altered;
+        d.pin_count = 2;
+        REQUIRE(checked(&m, &d).pin == &pins[0]);
+        d.original.data = altered;
+        REQUIRE(checked(&m, &d).pin == &pins[1]);
+        d.original = pins[0].payload;
+        d.pin_count = 1;
+        pins[1] = pins[0];
+        pins[1].reachable.count--;
+        BAD(d.pins = &pins[1], "PS code");
+        pins[1] = pins[0];
+        pins[1].pixel = NULL;
+        BAD(d.pins = &pins[1], "PS row");
+        pins[1] = pins[0];
         altered[d.original.count - 1] ^= 1;
-        altered[d.original.count - 2] |= 255;
-        BAD((d.original.data = altered, ps.code = altered), "PS undefined source");
+        altered[n - 1] ^= 1;
+        pins[1].reachable.data = altered;
+        BAD((d.pins = &pins[1], ps.code = altered), "PS code");
+        pins[1].payload.data = altered;
+        BAD((d.pins = &pins[1], d.original.data = altered, ps.code = altered), "PS export");
+        altered[n - 1] ^= 1;
+        altered[n - 2] |= 255;
+        BAD((d.pins = &pins[1], d.original.data = altered, ps.code = altered), "PS undefined source");
         altered[1] = 0;
-        BAD((d.original.data = altered, ps.code = altered), "PS instruction");
+        BAD((d.pins = &pins[1], d.original.data = altered, ps.code = altered), "PS instruction");
         BAD(d.fragment_atomics = 0, "PS capability");
         BAD(d.private_abi = 0, "PS capability");
         uint32_t *set = decoration(fragment, ps.spv_bytes / 4, 34);

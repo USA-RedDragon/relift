@@ -6,9 +6,22 @@
 #include "fast_match.h"
 #include "orbis.h"
 
+#define RL_FAST_PAIR_VERSION 2
+
 enum { RL_FAST_PS_CATALOG = 1, RL_FAST_PS_AUTHORED = 2 };
 
-/** @brief Sealed, same-packet, normalized ordinary draw evidence, version 1.
+/** @brief One immutable compiler binding from fast_aot::PixelBinding, with the
+ * exact ordinary row and its module. The header is pre-relocation. All spans
+ * have explicit word counts. Never collapse equal executables across originals. */
+typedef struct {
+    const rl_orbis_graphics *pixel;
+    rl_fast_words header, payload, reachable;
+} rl_fast_ps_pin;
+
+/** @brief Sealed, same-packet, normalized ordinary draw evidence, version 2.
+ * CATALOG: pins is the complete bounded candidate set. header is the creation
+ * header; original is the entire independently witnessed bound payload. Both
+ * require verified correspondence to that creation, not just a shared PC.
  * complete=1 requires every effective field witnessed, including zeroes; any
  * other state, unsupported extension or effect must set unknown. The producer
  * independently pins both compiled modules, selected row, source and match.
@@ -24,7 +37,9 @@ typedef struct {
     const rl_fast_candidate *candidate;
     const rl_fast_variant *variant;
     const rl_orbis_graphics *pixel;
-    rl_fast_words reader, fragment, original;
+    rl_fast_words reader, fragment, original, header;
+    const rl_fast_ps_pin *pins;
+    size_t pin_count;
     uint32_t version, complete, unknown, profile, pixel_count;
     uint32_t rsrc1, rsrc2, input_addr, input_ena, baryc, input_count, input_written, controls[32];
     uint32_t topology, reversed, restart, base_vertex, first_index, first_instance, primitive_id;
@@ -46,6 +61,7 @@ typedef struct {
     const rl_orbis_graphics *pixel;
     rl_fast_words reader, fragment;
     uint32_t count, profile, width, height;
+    const rl_fast_ps_pin *pin;
 } rl_fast_pair;
 
 /** @brief NULL on success. No reservation, selection fallback or publication. */
