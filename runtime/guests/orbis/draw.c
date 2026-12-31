@@ -200,7 +200,7 @@ typedef struct draw_job {
     VkDeviceMemory memory[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
     VkImageView view[SAMPLED + RL_ORBIS_SNAPSHOT_IMAGES];
     VkSampler sampler[RL_ORBIS_SNAPSHOT_IMAGES];
-    struct { VkExtent3D extent; uint32_t layers, levels; size_t offset; VkImageAspectFlags aspect; } sampled[RL_ORBIS_SNAPSHOT_IMAGES];
+    struct { VkExtent3D extent; uint32_t layers, levels, unit, bytes; size_t offset; VkImageAspectFlags aspect; } sampled[RL_ORBIS_SNAPSHOT_IMAGES];
     uint32_t sampler_count;
     size_t depth_offset, stencil_offset;
     VkImageAspectFlags depth_aspects;
@@ -1082,6 +1082,8 @@ static bool create_image_limited(draw_job *j, const rl_orbis_attachment *a, unsi
         image.mipLevels = texture && texture->mip_levels ? texture->mip_levels : 1;
         j->sampled[slot].layers = image.arrayLayers;
         j->sampled[slot].levels = image.mipLevels;
+        j->sampled[slot].unit = texture && texture->block_format ? 4 : 1;
+        j->sampled[slot].bytes = a->bytes_per_pixel;
         j->sampled[slot].extent = image.extent;
         j->sampled[slot].aspect = texture && texture->depth_compare ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
     }
@@ -1709,7 +1711,10 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         for (uint32_t i = 0; i < j->sampled[slot].levels; i++) {
             copies[i] = (VkBufferImageCopy){ .bufferOffset = offset,
                 .imageSubresource = { j->sampled[slot].aspect, i, 0, j->sampled[slot].layers }, .imageExtent = extent };
-            offset += (VkDeviceSize)extent.width * extent.height * 4 * j->sampled[slot].layers;
+            uint32_t unit = j->sampled[slot].unit;
+            uint32_t cols = (extent.width + unit - 1) / unit, rows = (extent.height + unit - 1) / unit;
+            offset += (VkDeviceSize)cols * rows * j->sampled[slot].bytes * j->sampled[slot].layers;
+            offset = (offset + 3) & ~UINT64_C(3);
             extent.width = extent.width > 1 ? extent.width >> 1 : 1;
             extent.height = extent.height > 1 ? extent.height >> 1 : 1;
         }
@@ -1840,7 +1845,10 @@ static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment 
     uint32_t rows = a->height / layers, padded_rows = (rows + height - 1) & ~(height - 1);
     uint32_t pitch = a->pitch / bytes;
     uint64_t slice = (uint64_t)a->pitch * padded_rows;
-    if (a->width > pitch || pitch % width || a->storage_rows != (uint64_t)padded_rows * layers)
+    /** @brief A ceil-sized allocation can extend one tile row beyond the
+     * visible floor-sized mip. No layer stride is inferred for this case. */
+    bool extra_row = layers == 1 && rows == padded_rows && a->storage_rows == padded_rows + height;
+    if (a->width > pitch || pitch % width || (!extra_row && a->storage_rows != (uint64_t)padded_rows * layers))
         return false;
     if ((origin_x || origin_y) && (origin_x >= width || origin_y >= height ||
                                    a->width > width - origin_x || rows > height - origin_y))
@@ -2196,6 +2204,17 @@ static bool same_texture(const rl_orbis_texture *a, const rl_orbis_texture *b)
     return true;
 }
 
+/** @brief Keep image copies in texels, but read and account for the guest
+ * allocation in storage elements at every mip, including partial BC blocks. */
+static rl_orbis_attachment texture_elements(const rl_orbis_texture *t, rl_orbis_attachment a)
+{
+    if (t->block_format) {
+        a.width = (a.width + 3) / 4;
+        a.height = (a.height + 3) / 4;
+    }
+    return a;
+}
+
 /** @brief Cover the entire padded rectangle, including all slices. For
  * strided cube faces the decoder already rounds the last face end up to
  * storage_rows; verify it against the actual 4KB_S reader geometry. */
@@ -2218,12 +2237,15 @@ static bool texture_span(const rl_orbis_texture *t, const rl_orbis_attachment *a
         if (t->face_stride) {
             if (bpp != 4 || slice > bytes || (bytes - slice) / t->face_stride < t->depth - 1)
                 return false;
-        } else if (slice * layers != bytes) {
+        } else if (slice * layers != bytes && !(layers == 1 && !(rows % h) && a->storage_rows == rows + h)) {
             return false;
         }
-    } else if (t->face_stride || x || y) {
+    } else if (t->face_stride || (!a->mode && (x || y))) {
         return false;
     } else if (a->mode) {
+        if ((x || y) && (a->mode != RL_ORBIS_64KB_R_X || layers != 1 || bytes != 65536 ||
+                         x > a->pitch / bpp - a->width || y > a->storage_rows - a->height))
+            return false;
         uint64_t origin;
         if (!rl_orbis_gfx10_offset(a->mode, bpp, a->pitch / bpp, 0, 0, a->pipe_bank_xor, &origin) ||
             a->storage_rows % layers || (a->storage_rows / layers) % rl_orbis_gfx10_tile_rows(bpp))
@@ -2259,9 +2281,11 @@ static void version_texture(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_t
     const rl_orbis_attachment *base = t->face_stride ? &t->image : source;
     if (!texture_span(t, base, t->face_stride ? 1 : t->depth, t->tail_x, t->tail_y, &low, &high))
         return;
-    for (unsigned i = 1; i < t->mip_levels; i++)
-        if (!texture_span(t, &t->extra_mips[i - 1], 1, t->extra_x[i - 1], t->extra_y[i - 1], &low, &high))
+    for (unsigned i = 1; i < t->mip_levels; i++) {
+        rl_orbis_attachment mip = texture_elements(t, t->extra_mips[i - 1]);
+        if (!texture_span(t, &mip, 1, t->extra_x[i - 1], t->extra_y[i - 1], &low, &high))
             return;
+    }
     uint64_t previous = 0;
     if (s && slot < s->ninputs && s->inputs[slot].version && same_texture(t, &s->inputs[slot].texture))
         previous = s->inputs[slot].version;
@@ -2542,9 +2566,8 @@ static uint64_t tiled_level(uint32_t unit, uint32_t tile, uint32_t w, uint32_t h
     *tail_x = *tail_y = 0;
     uint64_t offset = 0;
     for (; first <= last; first++) {
-        uint32_t x = (w >> first) ? w >> first : 1;
-        uint32_t y = (h >> first) ? h >> first : 1;
-        uint32_t cols = (x + unit - 1) / unit, lines = (y + unit - 1) / unit;
+        uint32_t divisor = unit << first;
+        uint32_t cols = (w + divisor - 1) / divisor, lines = (h + divisor - 1) / divisor;
         if (last && cols <= width / 2 && lines <= height_align && last - first < limit)
             break;
         uint32_t stride, height;
@@ -2586,13 +2609,14 @@ static bool check_texture_overlap(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k,
  * descending order with ceil dimensions. Vulkan sees floor dimensions. */
 static void linear_mips(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                         rl_orbis_texture *texture, uint64_t address, uint32_t w, uint32_t h,
-                        uint32_t base, uint32_t last, uint32_t max_mip)
+                        uint32_t base, uint32_t last, uint32_t max_mip, uint32_t bytes)
 {
+    uint32_t unit = texture->block_format ? 4 : 1;
     texture->mip_levels = last - base + 1;
     for (uint32_t i = max_mip + 1; i-- > base;) {
-        uint32_t round = (1u << i) - 1;
-        uint32_t pitch = ((((w + round) >> i) * 4) + 255) & ~255u;
-        uint32_t rows = (h + round) >> i;
+        uint32_t divisor = unit << i;
+        uint32_t pitch = (((w + divisor - 1) / divisor) * bytes + 255) & ~255u;
+        uint32_t rows = (h + divisor - 1) / divisor;
         uint64_t size = (uint64_t)pitch * rows;
         if (address >= (UINT64_C(1) << 48) || size > (UINT64_C(1) << 48) - address) {
             rl_orbis_pm4_fail(p, k, "unsupported texture mip address overflow");
@@ -2600,7 +2624,7 @@ static void linear_mips(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
         }
         if (i <= last) {
             rl_orbis_attachment *level = i == base ? &texture->image : &texture->extra_mips[i - base - 1];
-            *level = (rl_orbis_attachment){ address, w >> i ? w >> i : 1, h >> i ? h >> i : 1, pitch, 4, 0, 0, rows };
+            *level = (rl_orbis_attachment){ address, w >> i ? w >> i : 1, h >> i ? h >> i : 1, pitch, bytes, 0, 0, rows };
             if (!check_texture_overlap(p, k, d, level))
                 return;
             if (size > SIZE_MAX || !rl_orbis_agc_accessible(address, (size_t)size, RL_VM_R)) {
@@ -2705,8 +2729,9 @@ static bool sampled_anisotropy(const uint32_t *t)
 /** @brief GFX10.3 direct T# and S# in PS user data. See Mesa gfx10-rsrc.json,
  * ac_descriptors.c and gpus/amdgpu/src/lower/mimg.rs. Only the private ABI
  * copy receives the dense pitch; the guest descriptor stays unchanged. */
-static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
-                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture, bool ordered, bool level_zero)
+static void sampled_view(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
+                         const rl_orbis_pm4_draw *d, rl_orbis_texture *texture, bool ordered, bool level_zero,
+                         bool indexed_chain)
 {
     rl_orbis_attachment *image = &texture->image;
     if ((t[3] >> 28) != (texture->line ? 8u : texture->array ? 13u : texture->volume ? 10u : 9u))
@@ -2767,7 +2792,9 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported texture MIN_LOD or control");
     if (t[2] & 0x70003000u)
         rl_orbis_pm4_fail(p, k, "unsupported texture WORD2 reserved bits");
-    if (!(t[2] & (1u << 31)))
+    /** @brief The indexed PS5 dimension-only WORD2 inference also applies to
+     * 2D chains. All other image and sampler controls are validated below. */
+    if (!(t[2] & (1u << 31)) && !indexed_chain)
         rl_orbis_pm4_fail(p, k, "unsupported texture RESOURCE_LEVEL");
     if (t[5] & 15)
         rl_orbis_pm4_fail(p, k, "unsupported texture ARRAY_PITCH");
@@ -2859,17 +2886,24 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
                             !level && !last && !max_mip &&
                             (!texture->volume || (w == 1 && h == 1 && texture->depth == 1)) &&
                             (filters == 0x00500000u || filters == 0x02500000u);
-    if (one_level_linear)
+    if (one_level_linear || (indexed_chain && ((filters >> 24) & 3) == 2))
         filters &= ~(3u << 24);
     bool linear_rgba = texture->combined && !texture->volume && !texture->array && !mode && format == 56;
-    bool mip_chain = level < last && (linear_rgba || (small && format == 56)) && (mip_filter == 1 || mip_filter == 2);
-    bool linear_view = linear_rgba && (mip_chain || (max_mip && level == last));
+    bool mip_chain = level < last && (indexed_chain || linear_rgba || (small && format == 56)) &&
+                     (mip_filter == 1 || mip_filter == 2);
+    bool linear_view = (linear_rgba && (mip_chain || (max_mip && level == last))) || (indexed_chain && !mode);
+    if (indexed_chain && (t[8] & (1u << 15)))
+        rl_orbis_pm4_fail(p, k, "indexed mip chain requires normalized sampler coordinates");
+    if (indexed_chain && !mip_filter)
+        rl_orbis_pm4_fail(p, k, "indexed mip chain requires point or linear MIP_FILTER");
+    if (indexed_chain && ((t[8] >> 6) & 7) > 2)
+        rl_orbis_pm4_fail(p, k, "unsupported indexed mip sampler CLAMP_Z");
     if ((t[9] || mip_filter) && level != last && !mip_chain)
         rl_orbis_pm4_fail(p, k, "unsupported multi-level sampler LOD or FILTER");
     texture->min_lod = min_lod / 256.0f;
     texture->max_lod = max_lod / 256.0f;
     texture->mip_linear = mip_filter == 2;
-    bool mixed = texture->combined && format == 56 && !texture->array && !texture->volume && (level == last || mip_chain) &&
+    bool mixed = texture->combined && (format == 56 || indexed_chain) && !texture->array && !texture->volume && (level == last || mip_chain) &&
                  (filters == (1u << 20) || filters == (4u << 20));
     /** @brief RDNA 2 ISA table 46: XY filter 3 is anisotropic bilinear,
      * MAX_ANISO_RATIO 2 selects 4x, and a 2D view has no Z filter axis. */
@@ -2914,7 +2948,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         rl_orbis_pm4_fail(p, k, "unsupported sampler PERF_Z");
     if (min_lod > max_lod)
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD MIN_LOD exceeds MAX_LOD");
-    if (!aniso && !one_level_linear && max_lod > 15 * 256)
+    if (!aniso && !one_level_linear && !indexed_chain && max_lod > 15 * 256)
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD MAX_LOD");
     if (!texture->combined && t[9])
         rl_orbis_pm4_fail(p, k, "unsupported sampler LOD for separate sampler");
@@ -2955,7 +2989,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
     if (max_mip) {
         if (t[4])
             rl_orbis_pm4_fail(p, k, "unsupported linear texture mip PITCH");
-        if (!linear_view && ((w & (w - 1)) || (h & (h - 1))))
+        if (!linear_view && !indexed_chain && ((w & (w - 1)) || (h & (h - 1))))
             rl_orbis_pm4_fail(p, k, "unsupported non-power-of-two texture MAX_MIP");
         if (!((w | h) >> max_mip))
             rl_orbis_pm4_fail(p, k, "unsupported texture MAX_MIP exceeds dimensions");
@@ -2963,7 +2997,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
             return;
     }
     if (linear_view) {
-        linear_mips(p, k, d, texture, address, w, h, level, last, max_mip);
+        linear_mips(p, k, d, texture, address, w, h, level, last, max_mip, bytes);
         if (p->error[0])
             return;
         t[4] = image->width - 1;
@@ -3005,7 +3039,8 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
             texture->mip_levels = last - level + 1;
             for (uint32_t i = level + 1; i <= last; i++) {
                 uint32_t stride = 0, height = 0, x, y, slot = i - level - 1;
-                uint64_t start = address + tiled_level(1, 4096, w, h, bytes, i, max_mip, &stride, &height, &x, &y);
+                uint64_t start = address + tiled_level(texture->block_format ? 4 : 1, small ? 4096 : 65536,
+                                                       w, h, bytes, i, max_mip, &stride, &height, &x, &y);
                 uint64_t size = (uint64_t)stride * bytes * height;
                 if (start >= (UINT64_C(1) << 48) || size > (UINT64_C(1) << 48) - start) {
                     rl_orbis_pm4_fail(p, k, "unsupported texture mip address overflow");
@@ -3013,7 +3048,7 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
                 }
                 rl_orbis_attachment *mip = &texture->extra_mips[slot];
                 *mip = (rl_orbis_attachment){ start, w >> i ? w >> i : 1, h >> i ? h >> i : 1,
-                                              stride * bytes, bytes, mode, 0, height };
+                                              stride * bytes, bytes, mode, pipe_bank, height };
                 texture->extra_x[slot] = (uint8_t)x;
                 texture->extra_y[slot] = (uint8_t)y;
                 if (!check_texture_overlap(p, k, d, mip))
@@ -3047,6 +3082,12 @@ static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_
         t[4] = w - 1;
     t[34] = (uint32_t)address;
     t[35] = (uint32_t)(address >> 32);
+}
+
+static void sampled_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, uint32_t *t,
+                          const rl_orbis_pm4_draw *d, rl_orbis_texture *texture, bool ordered, bool level_zero)
+{
+    sampled_view(p, k, t, d, texture, ordered, level_zero, false);
 }
 
 static bool descriptor_read(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -3902,13 +3943,15 @@ static bool indexed_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const r
     if ((bc && level_zero_bc(resolved, format) && (format == 173 || indexed_linear_sampler(resolved))) ||
         (r8 && (resolved[3] == 0x90000800u || tiled)))
         resolved[2] |= 1u << 31;
-    normalize_inline_image(resolved);
-    if (ordered_sampled_image(p, k, resolved, d, texture))
-        return true;
     uint32_t first = (resolved[3] >> 12) & 15u, last = (resolved[3] >> 16) & 15u;
-    if (last > first)
-        return rl_orbis_pm4_fail(p, k, "indexed sampler unsupported multilevel texture: %u levels", last - first + 1);
-    return false;
+    if (last > first) {
+        sampled_view(p, k, resolved, d, texture, true, false, true);
+        if (p->error[0])
+            return rl_orbis_pm4_fail(p, k, "indexed sampler unsupported multilevel texture: %u levels", last - first + 1);
+        return true;
+    }
+    normalize_inline_image(resolved);
+    return ordered_sampled_image(p, k, resolved, d, texture);
 }
 
 static bool indexed_scalar_sampler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
@@ -5636,6 +5679,10 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
             rl_orbis_indirect_sample(program, p, k, d, pair->pixel, abi[1], texture, shadow, &texture_count);
         else if (!indirect && sampled && pair->pixel->user_sgprs >= 12)
             sampled_image(p, k, abi[1], d, texture, false, false);
+        if (!p->error[0] && indirect && inline_sampler && pair->pixel->user_sgprs == 5 &&
+            (texture[0].mip_levels > 1 || (texture_count == 2 && texture[1].mip_levels > 1)) &&
+            !texture_lod_implicit(pair->pixel, false))
+            return rl_orbis_pm4_fail(p, k, "indexed mip chain requires native implicit sampling");
         if (!p->error[0] && texture[0].anisotropy > 1 && !texture_lod_implicit(pair->pixel, false) &&
             !(snapshot && snapshot->version == 7 && snapshot->samples[0].constant_sampler && texture_lod_zero(pair->pixel)))
             return rl_orbis_pm4_fail(p, k, "anisotropic sampler requires native implicit sampling");
@@ -6066,6 +6113,8 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     }
     for (unsigned slot = 0; slot < textures; slot++) {
         const rl_orbis_texture *sample = &pair->texture[slot];
+        if (sample->mip_levels > RL_ORBIS_MAX_MIPS)
+            return rl_orbis_pm4_fail(p, k, "invalid sampled texture mip count");
         if (!sample->combined) {
             if (pair->texture_count)
                 return rl_orbis_pm4_fail(p, k, "multi-image draw requires combined samplers");
@@ -6265,19 +6314,16 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
         if (sample->volume && (tex->width > l->maxImageDimension3D || tex->height > l->maxImageDimension3D ||
                                depth > l->maxImageDimension3D))
             sample_stop = "texture exceeds maxImageDimension3D";
-        rl_orbis_attachment source = *tex;
-        if (sample->block_format) {
-            if (!block_compression)
-                sample_stop = "missing textureCompressionBC";
-            source.width = (tex->width + 3) / 4;
-            source.height = (tex->height + 3) / 4;
-        }
+        rl_orbis_attachment source = texture_elements(sample, *tex);
+        if (sample->block_format && !block_compression)
+            sample_stop = "missing textureCompressionBC";
         source.height *= depth;
         uint32_t faces = sample->face_stride ? depth : 1;
         uint64_t length = (uint64_t)source.width * source.height * source.bytes_per_pixel;
         for (uint32_t i = 1; i < sample->mip_levels; i++) {
-            const rl_orbis_attachment *mip = &sample->extra_mips[i - 1];
-            length += (uint64_t)mip->width * mip->height * mip->bytes_per_pixel * faces;
+            rl_orbis_attachment mip = texture_elements(sample, sample->extra_mips[i - 1]);
+            length = (length + 3) & ~UINT64_C(3);
+            length += (uint64_t)mip.width * mip.height * mip.bytes_per_pixel * faces;
         }
         size_t mask = source.bytes_per_pixel > 4 ? source.bytes_per_pixel - 1 : 3;
         size_t offset = (requested + mask) & ~mask;
@@ -6328,14 +6374,16 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 }
                 size_t next = offset + (size_t)source.width * source.height * source.bytes_per_pixel;
                 for (uint32_t i = 1; !sample_stop && i < sample->mip_levels; i++) {
-                    const rl_orbis_attachment *mip = &sample->extra_mips[i - 1];
+                    rl_orbis_attachment mip = texture_elements(sample, sample->extra_mips[i - 1]);
+                    uint32_t x = sample->extra_x[i - 1], y = sample->extra_y[i - 1];
+                    while (next & 3)
+                        bytes[next++] = 0;
                     bool ok = sample->face_stride ? read_cube_faces(p, sample, i, bytes + next) :
-                              mip->mode == RL_ORBIS_4KB_S ?
-                              read_4kb_s_texture(p, mip, 1, bytes + next, sample->extra_x[i - 1], sample->extra_y[i - 1]) :
-                              transfer(p, mip, bytes + next, NULL, 0, 0, SH_TEXTURE);
+                              mip.mode == RL_ORBIS_4KB_S ? read_4kb_s_texture(p, &mip, 1, bytes + next, x, y) :
+                              transfer(p, &mip, bytes + next, NULL, x, y, SH_TEXTURE);
                     if (!ok)
                         sample_stop = "guest texture mip read failed";
-                    next += (size_t)mip->width * mip->height * mip->bytes_per_pixel * faces;
+                    next += (size_t)mip.width * mip.height * mip.bytes_per_pixel * faces;
                 }
             }
         }

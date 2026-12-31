@@ -274,7 +274,20 @@ TEST(pm4_gfx10_vsharp_sampler_pixels)
     CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C10, &slot, 1));
     memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
     p->error[0] = p->detail[0] = 0;
+    CHECK(rl_orbis_draw_catalog(&program, p, &packet, &draw) == barycentric);
+    if (!barycentric)
+        CHECK(strstr(p->error, "perspective PARAM0 requires VK_KHR_fragment_shader_barycentric"));
+    for (unsigned y = 0; y < 32; y++)
+        for (unsigned x = 0; x < 32; x++) {
+            bool inside = x >= 8 && x < 24 && y >= 8 && y < 24;
+            CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + 32 * y + x], barycentric && inside ? expected : 0x55555555u);
+        }
+    mip_image[5] = 0x700010u;
+    CHECK(rectangle_write(DESC + 12, mip_image, sizeof mip_image));
+    memset(g_mem + (OUTPUT - BASE) / 4, 0x55, 4096);
+    p->error[0] = p->detail[0] = 0;
     CHECK(!rl_orbis_draw_catalog(&program, p, &packet, &draw));
+    CHECK(strstr(p->error, "LAST_LEVEL or MAX_MIP"));
     CHECK(strstr(p->error, "indexed sampler unsupported multilevel texture: 3 levels"));
     for (unsigned pixel = 0; pixel < 1024; pixel++)
         CHECK_EQ(g_mem[(OUTPUT - BASE) / 4 + pixel], 0x55555555u);

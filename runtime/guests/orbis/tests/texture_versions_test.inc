@@ -135,6 +135,28 @@ static void texture_versions(void)
             }
         CHECK_EQ(texture_uploads, !(step & 1) || step == 13);
     }
+    rl_orbis_texture original = t;
+    t.image = (rl_orbis_attachment){ src + 16384, 128, 64, 512, 4, 0, 0, 64 };
+    t.extra_mips[0] = (rl_orbis_attachment){ src + 8192, 64, 32, 256, 4, 0, 0, 32 };
+    t.mip_levels = 2;
+    t.min_lod = t.max_lod = 1;
+    for (unsigned step = 0; step < 5; step++) {
+        if (step == 3) {
+            CHECK(texture_map(io, alias, 2 * BYTES, BYTES, RW));
+            for (unsigned i = 0; i < 2048; i++)
+                pixels[i] = 0xff113355;
+            CHECK(rl_orbis_agc_write(alias + 8192, pixels, 8192));
+            CHECK_EQ(rl_orbis_munmap(alias, BYTES), 0);
+        }
+        texture_uploads = 0;
+        CHECK(rl_orbis_agc_write(dst, blank, 4096));
+        CHECK(rl_orbis_draw_execute(&programs, p, &k, &d));
+        uint32_t result[1024];
+        CHECK(rl_orbis_agc_read(dst, result, sizeof result));
+        CHECK_EQ(result[16 * 32 + 16], step < 3 ? 0xff665544 : 0xff113355);
+        CHECK_EQ(texture_uploads, step < 2 || step == 3);
+    }
+    t = original;
     CHECK_EQ(rl_orbis_munmap(src, BYTES), 0);
     CHECK_EQ(rl_orbis_direct_release(2 * BYTES, BYTES), 0);
     CHECK(!rl_orbis_draw_execute(&programs, p, &k, &d));
