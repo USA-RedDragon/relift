@@ -154,22 +154,22 @@ static bool checked_bind(draw_job *j, const rl_checked_plan *plan, const uint32_
     for (unsigned i = 0; i < 2; ++i) {
         rlvk_descriptor_set_layout_create_info info = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .bindingCount = i ? 4 : 2, .pBindings = layout + 2 * i };
-        if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &info, NULL, &j->bindings[i])))
+        if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &info, NULL, &j->stages.bindings[i])))
             return false;
     }
     rlvk_descriptor_pool_size pool = { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6 };
     rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
         .maxSets = 2, .poolSizeCount = 1, .pPoolSizes = &pool };
-    if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
+    if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->stages.pool)))
         return false;
     rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = j->descriptors, .descriptorSetCount = 2, .pSetLayouts = j->bindings };
-    if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->sets)))
+        .descriptorPool = j->stages.pool, .descriptorSetCount = 2, .pSetLayouts = j->stages.bindings };
+    if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->stages.sets)))
         return false;
     for (unsigned i = 0; i < 6; ++i) {
         const rlvk_buf *buf = &j->storage[storage[i]];
         rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[i >= 2],
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->stages.sets[i >= 2],
             .dstBinding = binding[i], .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             .descriptorCount = 1, .pBufferInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);

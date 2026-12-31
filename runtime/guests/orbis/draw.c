@@ -147,7 +147,13 @@ typedef struct texture_content {
     uint32_t format, block, selectors;
 } texture_content;
 
+typedef struct draw_sets {
+    rlvk_handle sets[2], pool, bindings[2];
+    uint32_t shape[7];
+} draw_sets;
+
 typedef struct rl_orbis_draw_spare {
+    draw_sets idle_sets;
     texture_content front;
     rl_orbis_tile_workers workers;
     draw_target targets[TARGETS];
@@ -214,7 +220,7 @@ typedef struct draw_job {
     logexp_bank *logexp;
     uint32_t logexp_bytes;
     bool vertex_trig;
-    rlvk_handle sets[2], descriptors, bindings[2];
+    draw_sets stages;
     rl_pair_job *pair_job;
     draw_texture uploads[];
 } draw_job;
@@ -712,8 +718,19 @@ static bool reclaim_idle(void *context)
     return true;
 }
 
+static void drop_sets(const rlvk_dev *v, draw_sets *sets)
+{
+    if (sets->pool)
+        v->vkDestroyDescriptorPool(v->device, sets->pool, NULL);
+    for (unsigned i = 0; i < 2; i++)
+        if (sets->bindings[i])
+            v->vkDestroyDescriptorSetLayout(v->device, sets->bindings[i], NULL);
+    *sets = (draw_sets){ 0 };
+}
+
 static void free_spare(draw_spare *s)
 {
+    drop_sets(s->v, &s->idle_sets);
     if (s->completed_fence)
         s->v->vkDestroyFence(s->v->device, s->completed_fence, NULL);
     rl_orbis_tile_workers_free(&s->workers);
@@ -887,6 +904,10 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j)
         s->target_limit = slots < 3 ? 3 : slots;
     s->completed_fence = j->fence;
     j->fence = 0;
+    if (j->stages.pool && !j->stores.count) {
+        s->idle_sets = j->stages;
+        j->stages = (draw_sets){ 0 };
+    }
     if (j->kept_sample) {
         if (j->view[SAMPLED] != j->producer.color.view)
             j->DestroyImageView(j->device, j->view[SAMPLED], NULL);
@@ -958,11 +979,7 @@ static void destroy(rlvk_retired *entry)
     for (unsigned i = 0; i < 3; i++)
         if (j->shader[i])
             v->vkDestroyShaderModule(dev, (rlvk_handle)j->shader[i], NULL);
-    if (j->descriptors)
-        v->vkDestroyDescriptorPool(dev, j->descriptors, NULL);
-    for (unsigned i = 0; i < 2; i++)
-        if (j->bindings[i])
-            v->vkDestroyDescriptorSetLayout(dev, j->bindings[i], NULL);
+    drop_sets(v, &j->stages);
     for (unsigned i = 0; i < 5; i++)
         rl_vkdev_buf_free(v, &j->storage[i]);
     if (j->frame)
@@ -1190,37 +1207,26 @@ static unsigned image_binding(unsigned slot)
     return 3 + slot + (slot >= 4);
 }
 
-/** @brief Binding one is either the private texture snapshot or an unused placeholder. */
-static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, const uint32_t *shadow, uint32_t words)
+/** @brief Without storage images these seven fields determine both layouts and
+ * pool sizes. Move the completed pair out of the device's spare before updates;
+ * every descriptor, including each sampler and range, is written again below. */
+static bool stage_sets(draw_job *j, bool rectangle, bool shadow)
 {
     const rlvk_dev *v = j->v;
     rlvk_handle dev = v->device;
-    const uint32_t empty = 0;
-    for (unsigned i = 0; i < 3; i++) {
-        size_t n = i == 2 ? (j->texels ? j->texture_bytes : sizeof empty) : sizeof abi[i];
-        rlvk_buf *b = &j->storage[i];
-        uint32_t usage = RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-        if (i == 2 && j->sampler_count)
-            usage |= RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        if (!draw_buf(j, b, n, usage))
-            return false;
-        if (i == 2 && j->texels)
-            rl_bulk_copy(b->map, j->texels, n);
-        else
-            memcpy(b->map, i == 2 ? &empty : abi[i], n);
-        if (!b->coherent) {
-            rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
-            if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(dev, 1, &range)))
-                return false;
+    if (!j->stores.count) {
+        uint32_t shape[] = { j->sampler_count, rectangle, !!j->waves, !!j->rsq, shadow, !!j->logexp, j->vertex_trig };
+        _Static_assert(sizeof shape == sizeof j->stages.shape, "descriptor layout key");
+        if (j->spare && j->spare->idle_sets.pool) {
+            draw_sets *idle = &j->spare->idle_sets;
+            if (!memcmp(idle->shape, shape, sizeof shape)) {
+                j->stages = *idle;
+                *idle = (draw_sets){ 0 };
+                return true;
+            }
+            drop_sets(v, idle);
         }
-    }
-    if (shadow) {
-        size_t bytes = (words ? words : SHADOW_WORDS) * sizeof(*shadow);
-        rlvk_buf *buf = &j->storage[4];
-        if (!draw_buf(j, buf, bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
-            return false;
-        memcpy(buf->map, shadow, bytes);
-        rl_vkdev_buf_flush(v, buf);
+        memcpy(j->stages.shape, shape, sizeof shape);
     }
     for (unsigned i = 0; i < 2; i++) {
         rlvk_descriptor_set_layout_binding binds[4 + RL_ORBIS_SNAPSHOT_IMAGES + MAX_STORES];
@@ -1253,7 +1259,7 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         }
         rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
             .bindingCount = n, .pBindings = binds };
-        if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->bindings[i])))
+        if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->stages.bindings[i])))
             return false;
     }
     rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4u + !!j->waves + !!shadow + !!j->rsq + !!j->logexp } };
@@ -1264,18 +1270,55 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
         ps[sizes++] = (rlvk_descriptor_pool_size){ RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, j->stores.count };
     rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
         .maxSets = 2, .poolSizeCount = sizes, .pPoolSizes = ps };
-    if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
+    if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->stages.pool)))
         return false;
     rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = j->descriptors, .descriptorSetCount = 2, .pSetLayouts = j->bindings };
-    if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->sets)))
+        .descriptorPool = j->stages.pool, .descriptorSetCount = 2, .pSetLayouts = j->stages.bindings };
+    if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->stages.sets)))
+        return false;
+    return true;
+}
+
+/** @brief Binding one is either the private texture snapshot or an unused placeholder. */
+static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, const uint32_t *shadow, uint32_t words)
+{
+    const rlvk_dev *v = j->v;
+    rlvk_handle dev = v->device;
+    const uint32_t empty = 0;
+    for (unsigned i = 0; i < 3; i++) {
+        size_t n = i == 2 ? (j->texels ? j->texture_bytes : sizeof empty) : sizeof abi[i];
+        rlvk_buf *b = &j->storage[i];
+        uint32_t usage = RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (i == 2 && j->sampler_count)
+            usage |= RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+        if (!draw_buf(j, b, n, usage))
+            return false;
+        if (i == 2 && j->texels)
+            rl_bulk_copy(b->map, j->texels, n);
+        else
+            memcpy(b->map, i == 2 ? &empty : abi[i], n);
+        if (!b->coherent) {
+            rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
+            if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(dev, 1, &range)))
+                return false;
+        }
+    }
+    if (shadow) {
+        size_t bytes = (words ? words : SHADOW_WORDS) * sizeof(*shadow);
+        rlvk_buf *buf = &j->storage[4];
+        if (!draw_buf(j, buf, bytes, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT))
+            return false;
+        memcpy(buf->map, shadow, bytes);
+        rl_vkdev_buf_flush(v, buf);
+    }
+    if (!stage_sets(j, rectangle, shadow != NULL))
         return false;
     for (unsigned i = 0; i < 2; i++) {
         for (unsigned b = 0; b < (!i && (j->waves || j->rsq) ? 3u : 2u); b++) {
             unsigned window = !i && j->storage[3].buffer ? 3 : 2;
             const rlvk_buf *buf = b == 2 ? (j->rsq ? j->rsq : &j->vertices) : &j->storage[b ? window : i];
             rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
-            rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[i],
+            rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->stages.sets[i],
                 .dstBinding = b, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
             v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
         }
@@ -1283,25 +1326,25 @@ static bool bind_stages(draw_job *j, const uint32_t abi[2][36], bool rectangle, 
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
         rlvk_descriptor_image_info info = { .sampler = (rlvk_handle)j->sampler[slot],
             .imageView = (rlvk_handle)j->view[SAMPLED + slot], .imageLayout = RLVK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = image_binding(slot),
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->stages.sets[1], .dstBinding = image_binding(slot),
             .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1, .pImageInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
     if (j->logexp) {
         rlvk_descriptor_buffer_info info = { .buffer = j->logexp->buffer.buffer, .range = j->logexp_bytes };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = LOGEXP_BINDING,
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->stages.sets[1], .dstBinding = LOGEXP_BINDING,
             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
     if (shadow) {
         rlvk_descriptor_buffer_info info = { .buffer = j->storage[4].buffer, .range = j->storage[4].size };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = 7,
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->stages.sets[1], .dstBinding = 7,
             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
     for (unsigned slot = 0; slot < j->stores.count; slot++) {
         rlvk_descriptor_image_info info = { .imageView = (rlvk_handle)j->view[STORE + slot], .imageLayout = RLVK_IMAGE_LAYOUT_GENERAL };
-        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[1], .dstBinding = j->stores.binding[slot],
+        rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->stages.sets[1], .dstBinding = j->stores.binding[slot],
             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, .descriptorCount = 1, .pImageInfo = &info };
         v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
     }
@@ -1374,7 +1417,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         if (normalized && !target->srgb && !target->blend)
             unorm8 |= 1u << i;
     }
-    if (programs->abi && !j->descriptors && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow, programs->shadow_words))
+    if (programs->abi && !j->stages.pool && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow, programs->shadow_words))
         return false;
     const rl_orbis_raster *r = &d->raster;
     VkViewport vp = { r->x, r->y, r->width, r->height, r->min_depth, r->max_depth };
@@ -1480,7 +1523,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         stages[2] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = VK_SHADER_STAGE_GEOMETRY_BIT, .module = j->shader[2], .pName = "main" };
     }
-    VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };
+    VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->stages.bindings[0], (VkDescriptorSetLayout)j->stages.bindings[1] };
     VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = programs->abi ? 2 : 0, .pSetLayouts = layouts };
     if (rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
@@ -1621,7 +1664,7 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                               0, 1, &clear, 0, NULL, 0, NULL);
         j->CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, j->prepass);
-        j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_COMPUTE, (rlvk_handle)j->layout, 0, 1, j->sets, 0, NULL);
+        j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_COMPUTE, (rlvk_handle)j->layout, 0, 1, j->stages.sets, 0, NULL);
         j->CmdDispatch(cmd, j->waves, 1, 1);
         VkMemoryBarrier exports = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT };
@@ -1716,8 +1759,8 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         .renderArea = { { 0, 0 }, { a->width, a->height } } };
     j->CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     j->CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, j->pipeline);
-    if (j->descriptors)
-        j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, (rlvk_handle)j->layout, 0, 2, j->sets, 0, NULL);
+    if (j->stages.pool)
+        j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, (rlvk_handle)j->layout, 0, 2, j->stages.sets, 0, NULL);
     if (j->indirect) {
         VkBuffer output = (VkBuffer)j->vertices.buffer;
         j->CmdBindIndexBuffer(cmd, output, NGG_INDEX, VK_INDEX_TYPE_UINT32);
@@ -6262,7 +6305,7 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                 return rl_orbis_pm4_fail(p, k, "Vulkan vkWaitForFences failed");
             }
             reason = "Vulkan draw readback failed";
-            for (unsigned i = 0; j->descriptors && i < 2; i++) {
+            for (unsigned i = 0; j->stages.pool && i < 2; i++) {
                 if (rl_vkdev_read_begin(v, &j->storage[i])) {
                     destroy(&j->retired);
                     return rl_orbis_pm4_fail(p, k, "graphics ABI readback failed");

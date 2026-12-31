@@ -1827,6 +1827,34 @@ TEST(pm4_gfx10_packed_prepass_cache)
     CHECK_EQ(pipeline_destroys, 4);
 }
 
+static unsigned stage_allocations, stage_writes, stage_pool_drops, stage_layout_drops;
+
+static rlvk_result RLVK_CALL allocate_stages(rlvk_handle device, const rlvk_descriptor_set_allocate_info *info,
+                                             rlvk_handle *sets)
+{
+    stage_allocations++;
+    return pipeline_device->vkAllocateDescriptorSets(device, info, sets);
+}
+
+static void RLVK_CALL write_stages(rlvk_handle device, uint32_t n, const rlvk_write_descriptor_set *writes,
+                                   uint32_t copies, const void *copy)
+{
+    stage_writes += n;
+    pipeline_device->vkUpdateDescriptorSets(device, n, writes, copies, copy);
+}
+
+static void RLVK_CALL drop_stage_pool(rlvk_handle device, rlvk_handle pool, const void *alloc)
+{
+    stage_pool_drops++;
+    pipeline_device->vkDestroyDescriptorPool(device, pool, alloc);
+}
+
+static void RLVK_CALL drop_stage_layout(rlvk_handle device, rlvk_handle layout, const void *alloc)
+{
+    stage_layout_drops++;
+    pipeline_device->vkDestroyDescriptorSetLayout(device, layout, alloc);
+}
+
 TEST(pm4_gfx10_pipeline_cache)
 {
     CHECK(rl_orbis_draw_require());
@@ -1857,6 +1885,11 @@ TEST(pm4_gfx10_pipeline_cache)
     device.vkGetDeviceProcAddr = pipeline_proc;
     device.vkDestroyPipeline = count_destroy_pipeline;
     programs.device = &device;
+    stage_allocations = stage_writes = stage_pool_drops = stage_layout_drops = 0;
+    device.vkAllocateDescriptorSets = allocate_stages;
+    device.vkUpdateDescriptorSets = write_stages;
+    device.vkDestroyDescriptorPool = drop_stage_pool;
+    device.vkDestroyDescriptorSetLayout = drop_stage_layout;
     uint32_t vs[sizeof rect_vert / 4], ps[sizeof blend_frag / 4], shadow[128] = { 0 };
     memcpy(vs, rect_vert, sizeof vs);
     memcpy(ps, blend_frag, sizeof ps);
@@ -1865,6 +1898,9 @@ TEST(pm4_gfx10_pipeline_cache)
     pipeline_pixels(p, &programs, d, 1);
     CHECK_EQ(pipeline_creates, 1);
     CHECK_EQ(pipeline_modules, 3);
+    CHECK_EQ(stage_allocations, 1);
+    CHECK_EQ(stage_writes, 8);
+    CHECK_EQ(stage_pool_drops, 0);
     vs[2] ^= 1;
     pipeline_pixels(p, &programs, d, 2);
     vs[2] ^= 1;
@@ -1876,15 +1912,21 @@ TEST(pm4_gfx10_pipeline_cache)
     pipeline_pixels(p, &programs, d, 3);
     programs.fragment_shadow = shadow;
     pipeline_pixels(p, &programs, d, 4);
+    CHECK_EQ(stage_allocations, 2);
+    CHECK_EQ(stage_writes, 42);
     programs.fragment_shadow = NULL;
     rl_orbis_texture texture = { .combined = true, .internal_zero = true, .depth = 1, .sampled_format = VK_FORMAT_R8G8B8A8_UNORM,
         .image = { .width = 1, .height = 1, .pitch = 4, .bytes_per_pixel = 4 } };
     programs.texture = &texture;
     pipeline_pixels(p, &programs, d, 5);
+    CHECK_EQ(stage_allocations, 3);
+    CHECK_EQ(stage_writes, 52);
     programs.texture = NULL;
     rl_orbis_pm4_draw changed = d;
     changed.color[0].swap_rb = true;
     pipeline_pixels(p, &programs, changed, 6);
+    CHECK_EQ(stage_allocations, 4);
+    CHECK_EQ(stage_pool_drops, 3);
     changed = d;
     changed.color[0].blend = true;
     pipeline_pixels(p, &programs, changed, 7);
@@ -1909,6 +1951,7 @@ TEST(pm4_gfx10_pipeline_cache)
     CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA2D5, (uint32_t[]){ 0 }, 1));
     changed.primitive = RL_ORBIS_PRIM_TRIANGLES;
     pipeline_pixels(p, &programs, changed, 14);
+    CHECK_EQ(stage_allocations, 5);
     changed.primitive = RL_ORBIS_PRIM_TRIANGLE_STRIP;
     pipeline_pixels(p, &programs, changed, 15);
     changed.restart = true;
@@ -1939,6 +1982,9 @@ TEST(pm4_gfx10_pipeline_cache)
     pipeline_pixels(p, &programs, changed, 22);
     changed.depth.back.reference = 2;
     pipeline_pixels(p, &programs, changed, 23);
+    CHECK_EQ(stage_allocations, 6);
+    CHECK_EQ(stage_pool_drops, 5);
+    CHECK_EQ(stage_layout_drops, 10);
     device.checked_WaitForFences = lose_pipeline_fence;
     memset(g_mem + 16384, 0x67, 1024);
     unsigned destroyed = pipeline_destroys;
@@ -1954,8 +2000,13 @@ TEST(pm4_gfx10_pipeline_cache)
         CHECK_EQ(g_mem[16384 + i], 0x67676767);
     rl_orbis_pm4_free(p);
     CHECK_EQ(pipeline_destroys, pipeline_creates - 1);
+    CHECK_EQ(stage_allocations, 6);
+    CHECK_EQ(stage_pool_drops, 5);
+    CHECK_EQ(stage_layout_drops, 10);
     rl_vkdev_reap();
     CHECK_EQ(pipeline_destroys, pipeline_creates);
+    CHECK_EQ(stage_pool_drops, 6);
+    CHECK_EQ(stage_layout_drops, 12);
 }
 
 static unsigned target_uploads, target_drops;
@@ -2931,6 +2982,76 @@ static rlvk_result RLVK_CALL fail_submit(rlvk_handle queue, uint32_t count, cons
     (void)info;
     (void)fence;
     return RLVK_ERROR_OUT_OF_DEVICE_MEMORY;
+}
+
+/** @brief Interleave the same ABI with a no-set pipeline and an extra storage
+ * image at binding 8. FlatPixel does not write storage; the sentinels must survive. */
+TEST(pm4_gfx10_stage_pairs)
+{
+#include "flat_spv.inc"
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    if (!T_NEED_VK(rl_vkdev_probe()))
+        return;
+    pipeline_device = rl_vkdev();
+    rlvk_dev device = *pipeline_device;
+    stage_allocations = stage_writes = stage_pool_drops = stage_layout_drops = 0;
+    device.vkAllocateDescriptorSets = allocate_stages;
+    device.vkUpdateDescriptorSets = write_stages;
+    device.vkDestroyDescriptorPool = drop_stage_pool;
+    device.vkDestroyDescriptorSetLayout = drop_stage_layout;
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_mem;
+    p->write = rectangle_write;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, 0xA1C5, (uint32_t[]){ 4 }, 1));
+    uint32_t abi[2][36] = { { 0 } };
+    rl_orbis_draw_programs pair = { FlatVertex, FlatPixel, sizeof FlatVertex, sizeof FlatPixel, &device, .abi = abi };
+    rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .count = 3, .instances = 1, .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = 16, .height = 16,
+                    .max_depth = 1, .right = 16, .bottom = 16 } };
+    d.color[0].image = (rl_orbis_attachment){ BASE + 65536, 16, 16, 64, 4, 0, 0, 16 };
+    d.color[0].format = RL_ORBIS_RGBA8;
+    uint32_t *tile = g_mem + 16384;
+    for (unsigned i = 0; i < 5; i++) {
+        bool store = i == 3;
+        d.color[0].write_mask = store ? 0 : 15;
+        pair.abi = i == 1 ? NULL : abi;
+        pair.fragment_store = store ? &d.color[0].image : NULL;
+        memset(tile, 0x67, 1024);
+        if (!rl_orbis_draw_execute(&pair, p, &k, &d)) {
+            fprintf(stderr, "stage pair %u: %s\n", i, p->error);
+            CHECK(store && (strstr(p->error, "storage draw requires fragmentStoresAndAtomics") ||
+                            strstr(p->error, "storage draw requires vertexPipelineStoresAndAtomics") ||
+                            strstr(p->error, "storage draw requires shaderInt64 and Vulkan 1.2") ||
+                            strstr(p->error, "Vulkan lacks RGBA8 fragment storage image or transfers")));
+            rl_orbis_pm4_free(p);
+            return;
+        }
+        for (unsigned x = 0; x < 256; x++)
+            CHECK_EQ(tile[x], store ? 0x67676767u : 0xffff00ffu);
+        CHECK_EQ(stage_allocations, i < 3 ? 1 : 2);
+        CHECK_EQ(stage_pool_drops, i < 3 ? 0 : 1);
+    }
+    CHECK_EQ(stage_writes, 17);
+    device.checked_QueueSubmit = fail_submit;
+    memset(tile, 0x39, 1024);
+    CHECK(!rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK(strstr(p->error, "Vulkan vkQueueSubmit failed (-2)"));
+    CHECK_EQ(stage_allocations, 2);
+    CHECK_EQ(stage_pool_drops, 2);
+    for (unsigned x = 0; x < 256; x++)
+        CHECK_EQ(tile[x], 0x39393939u);
+    device.checked_QueueSubmit = pipeline_device->checked_QueueSubmit;
+    p->error[0] = 0;
+    CHECK(rl_orbis_draw_execute(&pair, p, &k, &d));
+    CHECK_EQ(stage_allocations, 3);
+    CHECK_EQ(stage_pool_drops, 2);
+    rl_orbis_pm4_free(p);
+    CHECK_EQ(stage_pool_drops, 3);
+    CHECK_EQ(stage_layout_drops, 6);
+    fprintf(stderr, "stage pair: storage, no ABI, failed submit and shutdown verified\n");
 }
 
 TEST(pm4_gfx10_index_offset_and_parser_order)
