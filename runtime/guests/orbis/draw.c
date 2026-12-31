@@ -3165,7 +3165,8 @@ static bool indexed_constants_valid(const rl_orbis_vertex_tables *table)
         return false;
     for (unsigned i = 0; i < count; ++i) {
         uint32_t root = table->constant[i].root_offset, offset = table->constant[i].offset;
-        if (table->constant[i].kind != 1 || root >= (1u << 20) || offset >= (1u << 20) || ((root | offset) & 3))
+        bool buffer = table->constant[i].kind == 2 && indexed_constant_words(table, i) == 16;
+        if ((!buffer && table->constant[i].kind != 1) || root >= (1u << 20) || offset >= (1u << 20) || ((root | offset) & 3))
             return false;
         if (!destinations)
             continue;

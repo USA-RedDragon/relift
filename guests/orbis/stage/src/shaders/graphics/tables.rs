@@ -501,12 +501,17 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
                     let words = match load.name() {
                         "S_LOAD_DWORDX8" => 8,
                         "S_LOAD_DWORDX16" => 16,
+                        "S_BUFFER_LOAD_DWORDX16"
+                            if matches!(block.source, ConstantSource::Buffer(_)) =>
+                        {
+                            16
+                        }
                         _ => return Err("NGG indexed matrix unsupported constant width".into()),
                     };
                     let dst = load
                         .field("SDATA")
                         .ok_or("NGG indexed matrix destination")?;
-                    if !matches!(block.source, ConstantSource::Pointer(root) if root < 1 << 20 && root.is_multiple_of(4))
+                    if !matches!(block.source, ConstantSource::Pointer(root) | ConstantSource::Buffer(root) if root < 1 << 20 && root.is_multiple_of(4))
                         || block.offset >= 1 << 20
                         || !block.offset.is_multiple_of(4)
                         || !dst.is_multiple_of(4)

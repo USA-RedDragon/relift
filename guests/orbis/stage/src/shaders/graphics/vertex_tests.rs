@@ -2456,6 +2456,26 @@ fn indexed_matrix_two_constant_blocks() -> Vec<u32> {
 }
 
 #[test]
+fn ngg_indexed_matrix_descriptor_and_pointer() {
+    let mut code = indexed_matrix_two_constant_blocks();
+    let pointer = code.iter().position(|&w| w == 0xf4040205).unwrap();
+    code.splice(pointer..pointer, [0xf4081405, 0xfa000010]);
+    let wide = code.iter().position(|&w| w == 0xf4100804).unwrap();
+    code[wide] = 0xf4300828;
+    let narrow = code.iter().position(|&w| w == 0xf40c0d04).unwrap();
+    code[narrow] = 0xf4100d04;
+    let (table, _) = super::tables::normalize(&code, 8).expect("indexed buffer constant");
+    assert!(table.to_string().contains("{ 2, 16, 0 }, { 1, 0, 64 }"));
+    assert_eq!(
+        ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap().entries.len(),
+        2
+    );
+    code.insert(wide, 0xbed20380);
+    let err = super::tables::normalize(&code, 8).err().unwrap();
+    assert!(err.contains("ConstantRoot"), "{err}");
+}
+
+#[test]
 fn ngg_indexed_matrix_uses_wide_and_narrow_constant_blocks() {
     let code = indexed_matrix_two_constant_blocks();
     let mut catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
