@@ -12,14 +12,11 @@ pub(super) fn validate(addr: u32) -> Res<()> {
     Ok(())
 }
 
-/// Keep the noncombined packed emitter's PARAM0..7 bound. Do not enable
-/// the sampled texture ABI to gain extra attributes or a P1LV addend.
+/// SampledInputs already bounds packed attributes by NUM_INTERP and the
+/// two-bit linkage field. Keep P1LV and the sampled texture ABI separate.
 pub(super) fn linkage(graph: &Graph, options: &Options, inputs: &SampledInputs) -> Res<()> {
     if inputs.packed != 0 && options.dx10_clamp != Some(true) {
         return Err(stop("PIX1 packed clamp"));
-    }
-    if inputs.packed >> 16 != 0 {
-        return Err(stop("PIX1 packed parameter range"));
     }
     for node in &graph.nodes {
         match node.inst.name() {

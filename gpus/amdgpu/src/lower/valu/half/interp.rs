@@ -8,6 +8,16 @@ use relift_gpu_nv::spirv::{glsl, op};
 
 impl Tx {
     pub(in crate::lower) fn interpolate_half(&mut self, i: &Inst) -> Res<()> {
+        if !self.combined_sampler && i.raw[1] & 63 >= 8 {
+            return unsupported(i, "FP16 interpolation operands");
+        }
+        self.interpolate_linked_half(i)
+    }
+
+    /// PIX1 and sampled linkage carry both halves through PARAM15. The
+    /// wider location changes only the per-vertex input decoration, not
+    /// the center pair, addend or sampler ABI.
+    pub(in crate::lower) fn interpolate_linked_half(&mut self, i: &Inst) -> Res<()> {
         let [w, z, ..] = i.raw;
         let second = i.name() == "V_INTERP_P2_F16";
         let src = z >> 18 & 511;
@@ -23,7 +33,7 @@ impl Tx {
             || w & 0xbf00 != 0
             || z >> 27 != 0
             || z & 63 >= 16
-            || !self.combined_sampler && (lv || z & 63 >= 8 || ij != 256 + u32::from(second))
+            || !self.combined_sampler && (lv || ij != 256 + u32::from(second))
             || ij < 256
             || !second && w & 0x4000 != 0
             || if second || lv { src < 256 } else { src != 0 }

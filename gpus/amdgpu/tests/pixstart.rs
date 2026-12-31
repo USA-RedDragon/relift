@@ -190,6 +190,103 @@ fn packed_and_first_vertex() {
     assert!(err.to_string().contains("PIX1 packed clamp"), "{err}");
 }
 
+fn packed_at(attr: u32) -> [u32; 14] {
+    let mut words = MIXED;
+    for k in [3, 5, 8, 10] {
+        words[k] |= attr;
+    }
+    words
+}
+
+#[test]
+fn dense_triangle_outputs_cover_upper_locations() {
+    use relift_gpu_amdgpu::{Decode, Isa, lower::lower_ngg_parameters};
+
+    let mut words = vec![
+        0xbefe_04c1,
+        0x9390_ff03,
+        0x80008,
+        0x8713_ff03,
+        255,
+        0x8f11_8c10,
+        0x887c_1311,
+        0xbf90_0009,
+        0x8192_10c0,
+        0x90fe_12c1,
+        0xf800_0941,
+        0,
+        0x8195_13c0,
+        0x90fe_15c1,
+        0x7e14_0b05,
+        0x7e18_02f2,
+        0xf800_08cf,
+        0x0c0a_0c0a,
+    ];
+    for attr in 0..16 {
+        words.extend([0xf800_020f | attr << 4, 0x0c0a_0c0a]);
+    }
+    words.push(END);
+    let o = Options::graphics(Stage::Geometry, 0, 0);
+    let build = |words: &[u32]| {
+        let program = Isa::Ps5.decode_all(words).unwrap();
+        lower_ngg_parameters(&program, &o, None)
+    };
+    let (vertex, _) = build(&words).expect("dense PARAM0..15 producer");
+    for attr in 0..16 {
+        assert!(
+            vertex
+                .windows(4)
+                .any(|w| w[0] == 0x40047 && w[2..] == [30, attr])
+        );
+    }
+    if let Some(dir) = std::env::var_os("PIXSTART_DIR") {
+        let bytes: Vec<_> = vertex.iter().flat_map(|x| x.to_le_bytes()).collect();
+        relift_cache::write_if_changed(&std::path::PathBuf::from(dir).join("producer.spv"), &bytes)
+            .unwrap();
+    }
+    let last = words.len() - 3;
+    words[last] += 1 << 4;
+    let err = build(&words).unwrap_err();
+    assert!(
+        err.to_string().contains("sparse parameter targets"),
+        "{err}"
+    );
+}
+
+#[test]
+fn packed_upper_locations() {
+    for wave64 in [false, true] {
+        let mut o = launch(0x2302);
+        o.wave64 = wave64;
+        let baseline = lower_pixel_aot(&MIXED, &o, 2, LIMITS).unwrap();
+        for attr in 8..16 {
+            let mut p = lower_pixel_aot(&packed_at(attr), &o, attr + 1, LIMITS)
+                .expect("PIX1 upper packed input");
+            assert_eq!(
+                (p.declared, p.flat, p.packed),
+                (attr + 1, 2, 3 << (2 * attr))
+            );
+            assert_eq!(p.channels, [0x10, 8 << (4 * (attr - 8)), 0, 0]);
+            assert!(p.barycentric);
+            if wave64 {
+                dump(&format!("param{attr}"), &p);
+            }
+            let mut at = 5;
+            let mut locations = 0;
+            while at < p.fragment.len() {
+                let word = p.fragment[at];
+                if word == 0x40047 && p.fragment[at + 2..at + 4] == [30, attr] {
+                    p.fragment[at + 3] = 0;
+                    locations += 1;
+                }
+                at += (word >> 16) as usize;
+            }
+            assert_eq!(locations, 1);
+            assert_eq!(p.fragment, baseline.fragment);
+        }
+    }
+}
+
 #[test]
 fn packed_near_misses() {
     for (index, replacement, reason) in [
@@ -214,11 +311,21 @@ fn packed_near_misses() {
     partial.drain(7..11);
     partial.remove(1);
     refuse(&partial, 0x2302, 2, "undefined or wave-dependent operand");
-    let mut high = MIXED;
-    for k in [3, 5, 8, 10] {
-        high[k] |= 8;
-    }
-    refuse(&high, 0x2302, 9, "PIX1 packed parameter range");
+    refuse(
+        &packed_at(16),
+        0x2302,
+        17,
+        "packed parameter outside linkage",
+    );
+    refuse(
+        &packed_at(15),
+        0x2302,
+        15,
+        "packed parameter outside linkage",
+    );
+    let mut mismatch = packed_at(15);
+    mismatch[5] ^= 8;
+    refuse(&mismatch, 0x2302, 16, "FP16 P2 needs matching P1");
     let mut extra = MIXED;
     extra[2] = 0xd743_000d;
     extra[3] |= 268 << 18;

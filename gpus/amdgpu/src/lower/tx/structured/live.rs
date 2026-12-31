@@ -361,7 +361,7 @@ impl<'a> Invocation<'a> {
             return Ok(());
         }
         if matches!(i.name(), "V_INTERP_P1LL_F16" | "V_INTERP_P2_F16") {
-            return t.interpolate_half(i);
+            return t.interpolate_linked_half(i);
         }
         facts::pixmath::emit(t, i)
     }
