@@ -172,9 +172,36 @@ fn selected(i: &Inst, slot: u32, bits: u16) -> u8 {
     }
 }
 
+/// V_LSHL_OR_B32 is (a << (b & 31)) | c. Only the shifted operand
+/// drops both high bytes for the exact inline-16 encoding. Preserve the
+/// full OR read even when it aliases the shifted source.
+fn reader_bytes(i: &Inst, v: u32) -> Option<u8> {
+    if i.encoding().name != "ENC_VOP3" {
+        return None;
+    }
+    let masks = match i.name() {
+        "V_LSHL_OR_B32"
+            if i.field("SRC1") == Some(144) && i.raw[0] & 0xff00 == 0 && i.raw[1] >> 27 == 0 =>
+        {
+            [3, 15, 15]
+        }
+        _ => return None,
+    };
+    let mut mask = 0;
+    for (field, demand) in ["SRC0", "SRC1", "SRC2"].into_iter().zip(masks) {
+        if i.field(field)? == 256 + v {
+            mask |= demand;
+        }
+    }
+    (mask != 0).then_some(mask)
+}
+
 /// An old destination used only for PRESERVE is not a consumer. Include
 /// every explicit alias before deciding whether a sibling is merely carried.
 fn reads(i: &Inst, v: u32) -> u8 {
+    if let Some(mask) = reader_bytes(i, v) {
+        return mask;
+    }
     let enc = i.encoding().name;
     if enc.contains("MIMG") {
         return fast_images::address_bytes(i, v).unwrap_or(15);
