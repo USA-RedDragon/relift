@@ -10,6 +10,7 @@ use relift_gpu_amdgpu::lower::fast_body::{self, LOOP_LIMIT, LOOP_ROOT, SlotKey};
 use relift_gpu_amdgpu::lower::fast_graph::LoadedGuard;
 use relift_gpu_amdgpu::lower::{Options, fast_wait, normalize_pixel_wait};
 
+pub mod loop_pos1;
 #[cfg(test)]
 mod tests;
 
@@ -216,7 +217,10 @@ impl LoopPin {
     ) -> Result<Self, String> {
         let regs = check_header(header, code)?;
         let key = Key::from_tables(header, code, users, math_bank, regs.sh, regs.context)?;
-        let c = key.contract()?;
+        let c = key.contract().map_err(|error| match profile {
+            Profile::Pos1 => loop_pos1::refusal(&key, error),
+            _ => error,
+        })?;
         let barrier = c.barrier().ok_or("FAST loop exchange")?;
         if !c.graph().cyclic() {
             return Err("FAST loop acyclic".into());
@@ -233,7 +237,8 @@ impl LoopPin {
             }
             Profile::Param => {}
             Profile::Plain => return Err("FAST loop plain profile unavailable".into()),
-            Profile::Pos1 => return Err("FAST loop POS1 profile unavailable".into()),
+            Profile::Pos1 if actual != profile => return Err("FAST loop POS1 target".into()),
+            Profile::Pos1 => {}
         }
         let (reachable, _) = graphics_reachable(code)?;
         if reachable.is_empty() || !key.original.starts_with(&reachable) {
