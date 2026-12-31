@@ -21,9 +21,9 @@ fn launch() -> Options {
 fn dump(name: &str, p: &PixelAot) {
     if let Some(dir) = std::env::var_os("PIXJOIN_DIR") {
         let bytes: Vec<_> = p.fragment.iter().flat_map(|x| x.to_le_bytes()).collect();
-        std::fs::write(
-            std::path::PathBuf::from(dir).join(format!("{name}.spv")),
-            bytes,
+        relift_cache::write_if_changed(
+            &std::path::PathBuf::from(dir).join(format!("{name}.spv")),
+            &bytes,
         )
         .unwrap();
     }
@@ -186,4 +186,76 @@ fn indexed_material() {
             .to_string()
             .contains("derivative")
     );
+}
+#[test]
+fn pixel_index_and_skipped_younger_issue() {
+    let limits = PixelLimits {
+        ranges: 1,
+        ..LIMITS
+    };
+    let mut words = vec![
+        0x7e14_0f02,
+        0x3414_1482,
+        0xdc30_8000,
+        0x0400_000a,
+        WAIT,
+        COLOR,
+        0x0404_0404,
+        END,
+    ];
+    let p = lower_pixel_aot(&words, &launch(), 0, limits).unwrap();
+    assert_eq!(p.sites[0].kind, 3);
+    dump("column", &p);
+    words.splice(
+        4..5,
+        [
+            0xbf07_8000,
+            0xbf85_0002,
+            0xdc30_8000,
+            0x0500_000a,
+            0xbf8c_3f71,
+            0x7e0c_0304,
+            WAIT,
+        ],
+    );
+    let error = lower_pixel_aot(&words, &launch(), 0, limits).unwrap_err();
+    assert!(error.to_string().contains("VM completion"), "{error}");
+    words[8] = WAIT;
+    lower_pixel_aot(&words, &launch(), 0, limits).unwrap();
+}
+
+#[test]
+fn reject_unproved_paths() {
+    let limits = PixelLimits {
+        ranges: 1,
+        ..LIMITS
+    };
+    let pending = [
+        READ[0],
+        READ[1],
+        0xbf07_8000,
+        0xbf85_fffc,
+        WAIT,
+        COLOR,
+        0x0203_0302,
+        END,
+    ];
+    let e = lower_pixel_aot(&pending, &launch(), 0, limits).unwrap_err();
+    assert!(e.to_string().contains("pending scalar overwrite"), "{e}");
+    let branch = [
+        0xbf07_8000,
+        0xbf85_0001,
+        0x7e08_02f2,
+        COLOR,
+        0x0404_0404,
+        END,
+    ];
+    let e = lower_pixel_aot(&branch, &launch(), 0, LIMITS).unwrap_err();
+    assert!(e.to_string().contains("undefined"), "{e}");
+    let peer = [0x7e14_02fa, 0xff00_b102, COLOR, 0x0a0a_0a0a, END];
+    let e = lower_pixel_aot(&peer, &launch(), 0, LIMITS).unwrap_err();
+    assert!(e.to_string().contains("PIX1 unsupported"), "{e}");
+    let late = [COLOR, 0x0203_0302, READ[0], READ[1], WAIT, END];
+    let e = lower_pixel_aot(&late, &launch(), 0, limits).unwrap_err();
+    assert!(e.to_string().contains("final color sequence"), "{e}");
 }
