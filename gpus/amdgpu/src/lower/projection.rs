@@ -543,6 +543,7 @@ fn prove_impl(
             "V_ADD_F32" | "V_SUB_F32" | "V_MUL_F32" | "V_MAX_F32"
                 if discard.is_some_and(|(_, _, snapshot)| snapshot)
                     && (super::ps5_pixel_sdwa_clamp(i)
+                        || super::tx::discard::clamped_scalar_sub(i)
                         || i.name() == "V_SUB_F32"
                             && isa == crate::Isa::Ps5
                             && i.encoding().name == "VOP2_VOP_SDWA"

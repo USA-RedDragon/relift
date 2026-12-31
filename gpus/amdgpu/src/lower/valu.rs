@@ -1971,7 +1971,9 @@ impl Tx {
             && (super::ps5_pixel_sdwa_clamp(i)
                 || self.projected_masks
                     && self.planes
-                    && (super::tx::discard::lod_sub(i) || super::tx::discard::clamped_vcc_sub(i)));
+                    && (super::tx::discard::lod_sub(i)
+                        || super::tx::discard::clamped_vcc_sub(i)
+                        || super::tx::discard::clamped_scalar_sub(i)));
         let modified_sdwa = self.combined_sampler
             && self.projected_masks
             && self.snapshot_rcp

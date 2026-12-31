@@ -194,6 +194,14 @@ pub(in crate::lower) fn clamped_vcc_sub(i: &Inst) -> bool {
         && i.field("VSRC0") == Some(super::VCC_LO)
 }
 
+pub(in crate::lower) fn clamped_scalar_sub(i: &Inst) -> bool {
+    i.isa == crate::Isa::Ps5
+        && i.name() == "V_SUB_F32"
+        && i.encoding().name == "VOP2_VOP_SDWA"
+        && i.raw[1] & 0xffff_ff00 == 0x0686_2600
+        && i.field("VSRC0").is_some_and(|s| s < super::VCC_LO)
+}
+
 pub(in crate::lower) fn lod_sub(i: &Inst) -> bool {
     i.isa == crate::Isa::Ps5
         && i.name() == "V_SUB_F32"

@@ -2658,6 +2658,45 @@ fn discard_snapshot_sdwa_sub() {
 }
 
 #[test]
+fn discard_snapshot_clamped_scalar_sub() {
+    let mut words = DISCARD_SNAPSHOT.to_vec();
+    words.splice(5..5, [0x080400f9, 0x06862610]);
+    for mode in [0xc0000, 0x2c0000] {
+        let rows = catalog_inputs(&words, 9, [0, 0, 2, mode, 0, 0]).expect("clamped snapshot sub");
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(key.mode & (1 << 21), mode & (1 << 21));
+        assert_ne!(key.requirements & 8192, 0);
+        assert!(spv[5..].contains(&0x0005_0083));
+    }
+    for operand in [0x06852610, 0x06862624, 0x06862710, 0x06866610, 0x06962610] {
+        let mut bad = words.clone();
+        bad[6] = operand;
+        expect_discard_stop(discard_snapshot_catalog(&bad), DISCARD_PROJECTION);
+    }
+    words[2..7].rotate_left(1);
+    expect_discard_stop(
+        discard_snapshot_catalog(&words),
+        "V_SUB_F32 (pixel discard snapshot scalar wait)",
+    );
+}
+
+#[test]
+fn discard_snapshot_scalar_sub_bits() {
+    let mut words = discard_compare_words().to_vec();
+    words.splice(
+        21..21,
+        [0x7e14021d, 0x081414f9, 0x0686261c, 0x7d84141e, 0x02101080],
+    );
+    words.splice(6..6, [0xf4080700, 0xfa000050]);
+    for mode in [0xc0000, 0x2c0000] {
+        let rows = catalog_inputs(&words, 9, [0, 0, 2, mode, 0, 0]).expect("compare sub bits");
+        let (key, (_, spv)) = rows.entries.first_key_value().unwrap();
+        assert_eq!(rows.pixel_snapshots[key].samples, [[0, u32::MAX], [8, 16]]);
+        assert!(spv[5..].contains(&0x0005_0083));
+    }
+}
+
+#[test]
 fn discard_snapshot_mask_sampler_wait() {
     let mut words = discard_compare_words().to_vec();
     words.splice(7..7, [0xf4000700, 0xfa000000, 0x881b801b, 0xbf8cc07f]);
