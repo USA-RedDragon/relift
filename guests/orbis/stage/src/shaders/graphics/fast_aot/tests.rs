@@ -47,6 +47,7 @@ struct Fixture {
     link_key: Option<[u32; 9]>,
     ranges: Option<u32>,
     missing_lane: bool,
+    wrong_supply: Option<bool>,
     table: bool,
 }
 
@@ -74,6 +75,17 @@ impl Emitter for Fixture {
         let mut options = Options::compute_wave(0, [waves * 64, 1, 1], 0, 0);
         options.wave64 = true;
         let program = Isa::Ps5.decode_all(&[0xbf800000, 0xbf810000]).unwrap();
+        let mut entry_users = users.to_vec();
+        let mut unsupplied_users = Vec::new();
+        if waves == 2
+            && let Some(omit) = self.wrong_supply
+        {
+            if omit {
+                unsupplied_users.push(users[0]);
+            } else {
+                entry_users.swap(0, 1);
+            }
+        }
         Ok(Module {
             compute: Isa::Ps5.lower(&program, &options).unwrap(),
             reader: vertex_reader(),
@@ -82,8 +94,8 @@ impl Emitter for Fixture {
             publication_words: 901,
             waves,
             users: users.to_vec(),
-            entry_users: users.to_vec(),
-            unsupplied_users: Vec::new(),
+            entry_users,
+            unsupplied_users,
             rows,
             math_bank,
         })
@@ -150,6 +162,8 @@ fn missing_or_unknown_is_not_a_row() {
             "required",
             "vectors",
             "users",
+            "entry_users",
+            "unsupplied_users",
             "links",
             "entry_scalars",
             "set0",
@@ -216,6 +230,23 @@ fn missing_requirements_are_atomic() {
         "FAST GS instances"
     );
     assert!(file.pairs.is_empty());
+}
+
+#[test]
+fn supply_mismatch_in_second_wave_rejects_the_pair() {
+    for omit in [false, true] {
+        let mut file = Catalog::default();
+        let fixture = Fixture {
+            wrong_supply: Some(omit),
+            ..Fixture::default()
+        };
+        assert_eq!(
+            file.record(&header(), &code(7), &USERS, false, &fixture)
+                .unwrap_err(),
+            "FAST entry user key"
+        );
+        assert!(file.pairs.is_empty());
+    }
 }
 
 #[test]
