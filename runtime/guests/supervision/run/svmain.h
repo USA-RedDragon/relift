@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include <relift/abi_core.h>
+#include <relift/ramcode.h>
 
 #include "machine.h"
 
@@ -31,6 +32,8 @@ typedef struct rl_sv_program {
     /** @brief The units registered for dispatch: the interrupt entries. */
     const rl_unit *const *units;
     uint32_t unit_count;
+    /** @brief Work RAM versions, or NULL when none were lifted. */
+    const rl_rc_table *ram;
     /** @brief The banked code units, dispatched by the source the CPU address shows. */
     const rl_sv_banked *banked;
     uint32_t banked_count;

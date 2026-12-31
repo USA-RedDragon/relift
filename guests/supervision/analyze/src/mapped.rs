@@ -9,8 +9,10 @@ use relift_discover::{
     },
     val::Val,
 };
+use std::cell::RefCell;
 use std::rc::Rc;
-struct Cart<'a>(&'a Image, Options);
+
+struct Cart<'a>(&'a Image, Options, RefCell<BTreeSet<u16>>);
 impl Arch for Cart<'_> {
     fn aw(&self) -> u32 {
         16
@@ -84,15 +86,22 @@ impl Map for Cart<'_> {
         bytes.truncate(usize::from(l.len));
         Some(Fetch {
             block: l.block,
-            bytes,
             interrupt_return: op == Some(0x40),
-            resume: (op == Some(0) && pc <= 0xffff).then_some(u64::from(real(pc).wrapping_add(2))),
+            resume: match bytes.as_slice() {
+                [0, ..] if pc <= 0xffff => Some(u64::from(real(pc).wrapping_add(2))),
+                [0x20, _, hi] if *hi < 0x20 => Some(u64::from(real(pc).wrapping_add(3))),
+                _ => None,
+            },
+            bytes,
         })
     }
     fn byte(&self, a: u32, b: Option<u32>) -> Option<u8> {
         self.0.byte(a as u16, b.map(|v| v as u8))
     }
     fn write(&self, m: &mut Mapping, a: std::ops::RangeInclusive<u32>, v: Option<u32>) {
+        if v == Some(0x4C) && a.start() == a.end() && *a.start() <= 0x1FFD {
+            self.2.borrow_mut().insert(*a.start() as u16);
+        }
         if a.contains(&SYS.into()) {
             let v = v.filter(|_| a.start() == a.end());
             m.bank = v.map(|x| self.0.bank_of(x as u8).into());
@@ -112,8 +121,9 @@ impl Map for Cart<'_> {
 /// Discover from all vectors and optional roots under an unknown bank.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
+    let cart = Cart(img, options(), RefCell::default());
     let mut r = mapped::discover(
-        &Cart(img, options()),
+        &cart,
         (
             Entry::Reset.addr(),
             Mapping {
@@ -136,7 +146,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
     for (site, misses) in r.guessed {
         r.misses.entry(site).or_default().extend(misses);
     }
-    Report {
+    let mut report = Report {
         switches: r.switches.into_iter().map(loc).collect(),
         steps: r.steps as usize,
         truncated: r.truncated,
@@ -161,5 +171,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
                 )
             })
             .collect(),
-    }
+    };
+    super::install_jumps(&mut report, &cart.2.into_inner());
+    report
 }

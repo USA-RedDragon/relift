@@ -15,6 +15,7 @@ relift-cpu-mos6502 = { workspace = true }
 relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
+relift-ramcode = { workspace = true }
 relift-supervision-analyze = { workspace = true }
 
 [lints]

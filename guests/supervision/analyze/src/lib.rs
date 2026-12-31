@@ -16,7 +16,9 @@
 //! the pointer and the index are known; `RTS` when the stack is, otherwise
 //! it goes back to the instruction after one of the calls found (each a root
 //! of its own). The NMI and IRQ entries start from the join of every state
-//! found. Any other transfer with no known target, code below `0x8000`, an
+//! found. A direct transfer to work RAM with a known JMP opcode store
+//! admits an opcode-checked jump with live operands. Any other transfer
+//! with no known target, other code below `0x8000`, an
 //! instruction that does not lift are reported, never run. A window store
 //! that may select another bank continues through live dispatch.
 
@@ -131,4 +133,57 @@ fn real(key: u64) -> u16 {
 
 fn is_entry(key: u64) -> bool {
     key & !0xFFFF == ENTRY
+}
+
+/// Direct calls and jumps to a work RAM instruction, keyed by transfer site.
+fn direct_ram(code: &BTreeMap<Loc, Vec<u8>>) -> impl Iterator<Item = (Loc, u16)> {
+    code.iter()
+        .filter_map(|(&site, bytes)| match bytes.as_slice() {
+            [0x20 | 0x4C, lo, hi] if site.src != RAM_SOURCE && *hi < 0x20 => {
+                Some((site, u16::from_le_bytes([*lo, *hi])))
+            }
+            _ => None,
+        })
+}
+
+fn ram(addr: u16) -> Loc {
+    Loc {
+        src: RAM_SOURCE,
+        addr,
+    }
+}
+
+/// Transfers to installed JMPs. The target word starts one byte after the opcode.
+fn ram_jumps(code: &BTreeMap<Loc, Vec<u8>>) -> BTreeSet<(Loc, u16)> {
+    direct_ram(code)
+        .filter(|&(_, addr)| code.contains_key(&ram(addr)))
+        .collect()
+}
+
+/// A known store is evidence for a candidate, not a guarantee at execution:
+/// the runtime checks its opcode again at each entry.
+fn install_jumps(report: &mut Report, stores: &BTreeSet<u16>) {
+    if stores.is_empty() {
+        return;
+    }
+    let slots: BTreeSet<_> = direct_ram(&report.code)
+        .map(|(_, addr)| addr)
+        .filter(|addr| stores.contains(addr))
+        .collect();
+    for addr in slots {
+        report.code.insert(ram(addr), vec![0x4C, 0, 0]);
+    }
+    for (site, addr) in ram_jumps(&report.code) {
+        if let Some(misses) = report.unresolved.get_mut(&site) {
+            misses.remove(&Miss::NoCode(addr));
+            if misses.is_empty() {
+                report.unresolved.remove(&site);
+            }
+        }
+        report
+            .unresolved
+            .entry(ram(addr))
+            .or_default()
+            .insert(Miss::Computed);
+    }
 }

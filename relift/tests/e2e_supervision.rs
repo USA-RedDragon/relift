@@ -248,3 +248,68 @@ fn a_pending_irq_is_taken_after_the_instruction_following_cli() {
     assert!(stdout.starts_with("frames 4 hash "), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Three direct calls establish the same counters as the JMP through $02ff
+/// must. With the timer pending, CLI lets the low-byte store finish before
+/// IRQ calls the half-updated trampoline. RTI resumes at the high-byte load.
+fn ram_jump(tail: &[u8]) -> Vec<u8> {
+    let mut rom = vec![0xFF; 0x4000];
+    let mut body = vec![
+        0x78, 0xA2, 0xFF, 0x9A, 0xD8, 0x64, 0x20, 0x64, 0x21, 0x64, 0x22, 0x20, 0x80, 0xC2, 0x20,
+        0x90, 0xC2, 0x20, 0x90, 0xC3, 0xA9, 0x4C, 0x8D, 0xFF, 0x02, 0xA9, 0x80, 0x8D, 0x00, 0x03,
+        0xA9, 0xC2, 0x8D, 0x01, 0x03, 0x20, 0xFF, 0x02, 0xA9, 0x04, 0x8D, 0x23, 0x20, 0xA9, 0x0A,
+        0x8D, 0x26, 0x20, 0xA0, 0x03, 0xA2, 0x00, 0xCA, 0xD0, 0xFD, 0x88, 0xD0, 0xF8, 0xA9, 0x90,
+        0x58, 0x8D, 0x00, 0x03, 0xA9, 0xC3, 0x8D, 0x01, 0x03, 0x20, 0xFF, 0x02,
+    ];
+    for counter in 0x20..=0x22 {
+        body.extend([0xA5, counter, 0xC9, 2, 0xF0, 3, 0x4C, 0, 4]);
+    }
+    body.extend(tail);
+    body.extend([0x80, 0xFE]);
+    rom[..body.len()].copy_from_slice(&body);
+    rom[0x100..0x107].copy_from_slice(&[0xAD, 0x24, 0x20, 0x20, 0xFF, 2, 0x40]);
+    for (off, counter) in [(0x280, 0x20), (0x290, 0x21), (0x390, 0x22)] {
+        rom[off..off + 3].copy_from_slice(&[0xE6, counter, 0x60]);
+    }
+    rom[0x3FFA..].copy_from_slice(&[0, 0xC1, 0, 0xC0, 0, 0xC1]);
+    rom
+}
+
+#[test]
+fn a_ram_jump_reads_both_operands_live_across_an_irq() {
+    if no_clang() {
+        return;
+    }
+    let (root, host, _) = build("e2e-supervision-ram", &ram_jump(&[]));
+    let out = run(&root, &host);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("frames 4 hash "));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cpu_and_dma_overwrites_of_a_ram_opcode_stop_at_the_next_entry() {
+    if no_clang() {
+        return;
+    }
+    let cpu = [0x9C, 0xFF, 2, 0x20, 0xFF, 2];
+    let dma = [
+        0xA9, 0xFF, 0x8D, 0x08, 0x20, 0xA9, 2, 0x8D, 0x09, 0x20, 0xA9, 1, 0x8D, 0x0C, 0x20, 0xA9,
+        0x80, 0x8D, 0x0D, 0x20, 0x20, 0xFF, 2,
+    ];
+    for (name, tail) in [
+        ("e2e-supervision-ram-cpu", cpu.as_slice()),
+        ("e2e-supervision-ram-dma", dma.as_slice()),
+    ] {
+        let (root, host, _) = build(name, &ram_jump(tail));
+        let out = run(&root, &host);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(70), "{name}: {stderr}");
+        assert!(
+            stderr.contains("2ff") && stderr.contains("versions there:"),
+            "{name}: {stderr}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

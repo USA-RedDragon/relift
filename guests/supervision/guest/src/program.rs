@@ -11,6 +11,8 @@
 //! lifted: a transfer anywhere else is a discovery miss, and the runtime
 //! stops with a report when one is reached.
 
+mod ram;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -66,6 +68,8 @@ pub struct Lifted {
     pub entries: Unit,
     /// The code units, by source.
     pub code: Vec<Unit>,
+    /// Work RAM JMPs with live operands, checked separately from ROM.
+    pub ram: relift_ramcode::Versions,
     /// Instructions that did not lift.
     pub unlifted: Vec<Unlifted>,
 }
@@ -269,13 +273,19 @@ pub fn lift(code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted
     let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
     let mut sigs: BTreeMap<Source, Sig> = BTreeMap::new();
     let mut unlifted = Vec::new();
+    let mut ram = relift_ramcode::Versions::default();
     for (loc, bytes) in code {
         let switch = switches.contains(loc);
         sigs.entry(loc.src)
             .or_default()
             .push((loc.addr, bytes.clone(), switch));
         let (blocks, list) = by_src.entry(loc.src).or_default();
-        lift_paths(&fe, bytes, loc.addr, switch, blocks);
+        if loc.src == RAM_SOURCE {
+            let block = ram::lift(&fe, loc.addr, bytes, &mut ram);
+            blocks.insert(u64::from(loc.addr), (block, raw(bytes)));
+        } else {
+            lift_paths(&fe, bytes, loc.addr, switch, blocks);
+        }
         if let Some((Err(e), _)) = blocks.get(&u64::from(loc.addr)) {
             unlifted.push(Unlifted {
                 at: *loc,
@@ -299,6 +309,7 @@ pub fn lift(code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted
     Lifted {
         entries: entries(image_id),
         code: units,
+        ram,
         unlifted,
     }
 }
@@ -337,15 +348,28 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
         l.entries.symbol
     );
     s.push_str("static const rl_sv_banked banked[] = {\n");
+    let mut banked = 0;
     for u in &l.code {
         for &src in &u.sources {
+            if src == RAM_SOURCE {
+                continue;
+            }
+            banked += 1;
             let _ = writeln!(s, "    {{{}, &{}}},", src_c(src), u.symbol);
         }
     }
-    if l.code.is_empty() {
+    if banked == 0 {
         s.push_str("    {0u, NULL},\n");
     }
     s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
+    let ram = if l.ram.by_key.is_empty() {
+        "NULL"
+    } else {
+        s.push_str(&relift_ramcode::versions_c(&l.ram, "sv_ram", &|_| {
+            unit_symbol(UnitTag::Code(RAM_SOURCE))
+        }));
+        "&sv_ram"
+    };
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
         let _ = write!(
             s,
@@ -371,9 +395,8 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     }
     let _ = write!(
         s,
-        "    rl_sv_program prog = {{ {}, rl_sv_rom, rl_sv_rom_len, units, 1u, banked, {}u }};\n    return rl_finish_main(rl_sv_main(&prog, argc, argv));\n}}\n",
+        "    rl_sv_program prog = {{ {}, rl_sv_rom, rl_sv_rom_len, units, 1u, {ram}, banked, {banked}u }};\n    return rl_finish_main(rl_sv_main(&prog, argc, argv));\n}}\n",
         relift_guest::c_string(p.title),
-        l.code.iter().map(|u| u.sources.len()).sum::<usize>(),
     );
     s
 }

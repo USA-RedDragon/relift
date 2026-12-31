@@ -195,7 +195,7 @@ static int start(host *h)
         return -1;
     if (code_table(h) != 0)
         return -1;
-    if (sv_cpu_init(&h->cpu, &h->m, p->units, p->unit_count, h->code, h->code_count) != 0)
+    if (sv_cpu_init(&h->cpu, &h->m, p->units, p->unit_count, h->code, h->code_count, p->ram) != 0)
         return -1;
     rl_sched_set_irq(h->cpu.cpu, irq_hook);
     h->dev = (rl_device){.name = "supervision-host", .opaque = h, .line = RL_LINE_NONE};

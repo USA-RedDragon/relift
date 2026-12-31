@@ -138,10 +138,34 @@ static int code_cmp(const void *a, const void *b)
     return x->off < y->off ? -1 : x->off > y->off;
 }
 
+static int ram_place(void *opaque, uint64_t addr, uint16_t *src, uint64_t *off)
+{
+    (void)opaque;
+    *src = 0;
+    *off = addr;
+    return addr < SV_RAM_SIZE;
+}
+
+static int ram_byte(void *opaque, uint16_t src, uint64_t off)
+{
+    const sv_machine *m = opaque;
+    return src == 0 && off < SV_RAM_SIZE ? m->mem[off] : -1;
+}
+
+/** @brief Direct CPU stores and LCD DMA can both bypass device hooks. Invalidate
+ * the opcode page on entry; the two operand bytes are always fetched live. */
+static rl_fn ram_find(sv_cpu *h, uint64_t pc)
+{
+    rl_rc_store(h->ram_mem, 0, pc);
+    return rl_rc_find_exact(h->ram_cpu, pc, 0);
+}
+
 rl_fn sv_cpu_find(sv_cpu *h, uint64_t pc)
 {
     if (pc >= RL_MOS6502_ENTRY)
         return NULL;
+    if (pc < SV_RAM_SIZE && h->ram_cpu)
+        return ram_find(h, pc);
     sv_code key = {0, 0, NULL};
     key.src = sv_code_source(h->m, (uint16_t)pc, &key.off);
     key.off |= (uint32_t)(pc & ~(uint64_t)0xFFFFu);
@@ -156,17 +180,26 @@ static rl_fn lookup(sv_cpu *h, rl_ctx *c, uint64_t pc)
     return f ? f : rl_dispatch_find_ctx(c, pc);
 }
 
+static int missed(sv_cpu *h, rl_ctx *c, uint8_t *mem)
+{
+    if (h && h->ram_cpu && c->pc < SV_RAM_SIZE) {
+        static const char *const names[] = {"work RAM"};
+        return rl_rc_missed(h->ram_cpu, c, c->pc, 0, names, 1);
+    }
+    return rl_core_miss(c, mem, c->pc, 0);
+}
+
 static uint64_t miss(rl_ctx *c, uint8_t *mem)
 {
     sv_cpu *h = sv_cpu_of(c);
     rl_fn f = h ? lookup(h, c, c->pc) : NULL;
     if (f)
         RL_MUSTTAIL return f(c, mem);
-    return (uint64_t)rl_core_miss(c, mem, c->pc, 0);
+    return (uint64_t)missed(h, c, mem);
 }
 
 int sv_cpu_init(sv_cpu *h, sv_machine *m, const rl_unit *const *units, uint32_t unit_count, const sv_code *code,
-                size_t code_count)
+                size_t code_count, const rl_rc_table *ram)
 {
     memset(h, 0, sizeof *h);
     h->m = m;
@@ -182,6 +215,16 @@ int sv_cpu_init(sv_cpu *h, sv_machine *m, const rl_unit *const *units, uint32_t 
     h->thread = rl_thread_alloc();
     if (!h->code || !h->sched || !h->thread)
         goto fail;
+    if (ram) {
+        const uint64_t size = SV_RAM_SIZE;
+        h->ram_view = (rl_rc_view){.opaque = m, .place = ram_place, .byte = ram_byte};
+        h->ram_mem = rl_rc_mem_new(&size, 1);
+        if (!h->ram_mem)
+            goto fail;
+        h->ram_cpu = rl_rc_cpu_new(h->ram_mem, ram, &h->ram_view);
+        if (!h->ram_cpu)
+            goto fail;
+    }
     if (code_count)
         memcpy(h->code, code, code_count * sizeof *code);
     h->code_count = code_count;
@@ -217,7 +260,7 @@ int sv_cpu_run(sv_cpu *h, uint64_t pc)
     for (;;) {
         c->pc = pc;
         rl_fn fn = lookup(h, c, pc);
-        int r = fn ? (int)fn(c, h->m->mem) : rl_core_miss(c, h->m->mem, pc, 0);
+        int r = fn ? (int)fn(c, h->m->mem) : missed(h, c, h->m->mem);
         rl_pending *p = &rl_common(c)->pend;
         if (r == RL_OK || p->kind != RL_PEND_REDIRECT)
             return r;
@@ -247,6 +290,8 @@ void sv_cpu_free(sv_cpu *h)
         rl_sched_destroy(h->sched);
     if (h->thread)
         rl_thread_free(h->thread);
+    rl_rc_cpu_free(h->ram_cpu);
+    rl_rc_mem_free(h->ram_mem);
     free(h->code);
     memset(h, 0, sizeof *h);
 }

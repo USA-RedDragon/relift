@@ -5293,6 +5293,7 @@ dependencies = [
  "relift-emit",
  "relift-guest",
  "relift-ir",
+ "relift-ramcode",
  "relift-supervision-analyze",
 ]
 

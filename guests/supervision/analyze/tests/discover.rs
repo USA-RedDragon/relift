@@ -332,3 +332,32 @@ fn irq_bank_change_at_a_window_sync_is_not_a_guest_selector_store() {
     assert!(has(&r, 1, 0x8001), "{:?}", r.unresolved);
     assert!(r.complete());
 }
+
+#[test]
+fn a_known_jump_store_and_a_transfer_to_it_find_one_ram_instruction() {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xE000,
+        &[
+            0xA9, 0x4C, 0x85, 0x60, 0xAD, 0x20, 0x20, 0x85, 0x61, 0xA9, 0xE1, 0x85, 0x62, 0x20,
+            0x60, 0, 0x4C, 0x10, 0xE0,
+        ],
+    );
+    let trampoline = Loc {
+        src: RAM_SOURCE,
+        addr: 0x60,
+    };
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert_eq!(r.code.get(&trampoline), Some(&vec![0x4C, 0, 0]));
+    assert!(!has(&r, RAM_SOURCE, 0x61));
+    assert!(has(&r, FIXED_SOURCE, 0xE010));
+    fixed(&mut rom, 0xE003, &[0x63]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(!has(&r, RAM_SOURCE, 0x60) && !has(&r, RAM_SOURCE, 0x63));
+    assert!(
+        r.unresolved
+            .values()
+            .any(|v| v.contains(&Miss::NoCode(0x60)))
+    );
+}

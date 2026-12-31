@@ -19,14 +19,15 @@
  *
  * Dispatch: lifted code of the banks is given as sv_code entries keyed by
  * (bank, offset) as sv_code_source names them, so code of two banks at one
- * address is told apart; RAM code and the interrupt entry blocks may be
- * ordinary units.
+ * address is told apart. Work RAM instructions are dispatched only through
+ * their byte-checked versions; interrupt entries are ordinary units.
  */
 #ifndef RELIFT_SV_CPU_H
 #define RELIFT_SV_CPU_H
 
 #include "machine.h"
 #include "mos6502.h"
+#include <relift/ramcode.h>
 
 /** @brief Lifted code of a source: the window bank, SV_SRC_FIXED or SV_SRC_RAM (sv_code_source), the offset there (with the path bits above 0xFFFF of a block inside an instruction) and the function. */
 typedef struct sv_code {
@@ -49,12 +50,15 @@ typedef struct sv_cpu {
     bool nmi_line, irq_line, reset;
     sv_code *code;
     size_t code_count;
+    rl_rc_view ram_view;
+    rl_rc_mem *ram_mem;
+    rl_rc_cpu *ram_cpu;
     uint64_t wakes, stalls, dispatches;
 } sv_cpu;
 
 /** @brief Binds m to a new guest thread with the 6502 layer; units are bank-free code (entry blocks among them). Returns 0 or -1. */
 int sv_cpu_init(sv_cpu *h, sv_machine *m, const rl_unit *const *units, uint32_t unit_count, const sv_code *code,
-                size_t code_count);
+                size_t code_count, const rl_rc_table *ram);
 /** @brief Runs from pc (RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET boots through the RESET vector). Returns RL_OK or RL_PENDING. */
 int sv_cpu_run(sv_cpu *h, uint64_t pc);
 /** @brief The lifted function for pc in the bank shown now, or NULL. */

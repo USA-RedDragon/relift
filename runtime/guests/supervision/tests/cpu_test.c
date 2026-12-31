@@ -132,7 +132,7 @@ static void boot(void)
     unit.name = "sv-cpu-test";
     const rl_unit *list[] = {&unit};
     static const sv_code code[] = {{0, 0x100, bank_a}, {2, 0x100, bank_b}};
-    CHECK_EQ(sv_cpu_init(&h, &m, list, 1, code, 2), 0);
+    CHECK_EQ(sv_cpu_init(&h, &m, list, 1, code, 2, NULL), 0);
     h.ctx->s = 0xFF;
 }
 
