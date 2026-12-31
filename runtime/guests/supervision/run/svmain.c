@@ -38,6 +38,7 @@
 typedef struct host {
     const rl_sv_program *p;
     sv_machine m;
+    sv_panel panel;
     sv_cpu cpu;
     uint8_t *mem;
     sv_code *code;
@@ -95,11 +96,7 @@ static void frame(host *h, uint64_t now)
     rl_frame_presented();
 #endif
     if (h->win) {
-        for (size_t i = 0; i < PIXELS; i++) {
-            h->rgb[3 * i] = (uint8_t)(h->picture[i] >> 16);
-            h->rgb[3 * i + 1] = (uint8_t)(h->picture[i] >> 8);
-            h->rgb[3 * i + 2] = (uint8_t)h->picture[i];
-        }
+        sv_present_rgb(&h->m, h->rgb);
 #ifndef __wasi__
         uint64_t picture_ns = 2 * sv_field_clocks(&h->m) * 1000000000ull / SV_CLOCK_HZ;
         uint64_t delay = rl_pacing_recovery_wait_ns(&h->clock, rl_clock_ns(), h->last_present, picture_ns);
@@ -205,6 +202,8 @@ static int start(host *h)
     h->mem = calloc(1, 0x10000);
     if (!h->mem || sv_init(&h->m, h->mem, p->rom, p->rom_len, AUDIO_RATE) != 0)
         return -1;
+    if (!h->headless)
+        sv_attach_panel(&h->m, &h->panel);
     if (code_table(h) != 0)
         return -1;
     if (sv_cpu_init(&h->cpu, &h->m, p->units, p->unit_count, h->code, h->code_count, p->ram) != 0)

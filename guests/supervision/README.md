@@ -11,6 +11,14 @@ The machine layer is relift's own code from two public reverse engineering sourc
 - [Celimli's Wataroo release history](http://tailchao.com/Wataroo/index.php?Extend#Archive), version 0.7.1.1, explicitly says the CPU stays halted on the sixth, LCD-owned clock as well. The DMA section of EQU_WATARA documents IRQ and NMI deferral but does not pin the six-cycle group to the trigger write or LCD fetch edge. `sv_cpu_lcd_dma_defers_irq_and_nmi_with_display_on` tests the stall and both deferred entries, not the physical phase.
 - The LCD Controller section of EQU_WATARA and the VRAM Timing section of Horton's notes describe the two bitplanes forming four tone codes. `sv_vram_to_pixels_four_greys` checks both planes, the reconstructed codes and the separate host palette. The Audio Overview section of EQU_WATARA describes the per-side digital sum clamped at 15. `sv_mix_adds_and_clips_at_15` checks side routing and exact values below and above clipping, before the host PCM scale. Neither the host RGB palette nor the host PCM gain is a measurement of the console's analog response.
 
+## What the screen shows
+
+Some programs erase a strip of scenery and draw it again while the LCD is scanning. A real unit shows the wipe, softened by its slow panel. The following is a presentation choice for modern displays, not a hardware accuracy correction.
+
+The window and browser take both tone bits from the later of the two fetches so that a changing byte cannot produce a third tone. During a repeated broad CPU clear, they can keep the old tone of a recently restored byte until a nonzero redraw or a 64 ms timeout. Zeroes in the same erase are not redraws. The first sweep teaches the display what gets redrawn, so it can still flash. The hold is not a blur or an extra queued picture. A moving edge inside a detected wipe can linger briefly.
+
+Blanking, LCD DMA, scroll or size changes, a blank picture and broad scene cuts discard the history. The machine still reads the original VRAM and scans the two fields separately. Raw pictures and their hashes still use the two original bits.
+
 ## Screen colors
 
 Picture → Screen colors switches live between Original (`picture.monochrome_palette=original`, the default) and Black and white (`grayscale`). Only the presentation changes. The original colors, light to dark, are estimates: `#93C29A`, `#83B08F`, `#5E8677`, `#456967`.

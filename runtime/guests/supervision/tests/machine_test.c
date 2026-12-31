@@ -134,6 +134,154 @@ TEST(sv_screen_colors_change_without_advancing_the_lcd)
     rl_settings_reset();
 }
 
+static sv_panel panel;
+static uint8_t screen[SV_LCD_W * SV_LCD_H * 3u];
+
+static void check_screen(uint8_t level)
+{
+    sv_present_rgb(&m, screen);
+    uint32_t rgb = (uint32_t)screen[0] << 16 | (uint32_t)screen[1] << 8 | screen[2];
+    CHECK_EQ(rgb, sv_rgb(level));
+}
+
+TEST(sv_panel_pairs_the_later_fetch_without_changing_the_raw_picture)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE, 1, 0);
+    sv_write(&m, SV_VRAM_BASE, 2, sv_field_clocks(&m));
+    sv_catch_up(&m, 2 * sv_field_clocks(&m));
+    CHECK_EQ(sv_pixel(&m, 0, 0), 3);
+    CHECK_EQ(sv_read(&m, SV_VRAM_BASE, m.now), 2);
+    check_screen(2);
+    sv_write(&m, SV_VRAM_BASE, 0, m.now);
+    sv_catch_up(&m, m.now + sv_field_clocks(&m) + 24);
+    check_screen(2);
+    CHECK_EQ(sv_pixel(&m, 0, 0), 3);
+}
+
+static void sweep(uint8_t value, unsigned count)
+{
+    for (unsigned i = 0; i < count; i++)
+        sv_write(&m, (uint16_t)(SV_VRAM_BASE + i), value, m.now + 10u);
+}
+
+static void repeated_wipe(void)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE + 480, 3, 0);
+    sweep(0, 400);
+    sweep(0xff, 400);
+    sv_catch_up(&m, 2 * sv_field_clocks(&m));
+    sweep(0, 400);
+    sv_catch_up(&m, 4 * sv_field_clocks(&m));
+    CHECK_EQ(sv_pixel(&m, 0, 0), 1);
+    CHECK_EQ(sv_read(&m, SV_VRAM_BASE, m.now), 0);
+    check_screen(3);
+}
+
+TEST(sv_panel_releases_a_wipe_on_rewrite_or_expiry)
+{
+    repeated_wipe();
+    sv_write(&m, SV_VRAM_BASE, 0x55, m.now);
+    run_frame();
+    check_screen(1);
+    repeated_wipe();
+    run_frame();
+    check_screen(3);
+    run_frame();
+    run_frame();
+    check_screen(0);
+}
+
+TEST(sv_panel_drops_held_pixels_at_display_boundaries)
+{
+    repeated_wipe();
+    sv_write(&m, 0x2002, 4, m.now);
+    run_frame();
+    check_screen(0);
+    repeated_wipe();
+    sv_write(&m, 0x2003, 1, m.now);
+    run_frame();
+    check_screen(0);
+    repeated_wipe();
+    sv_write(&m, 0x2000, 156, m.now);
+    run_frame();
+    check_screen(0);
+    repeated_wipe();
+    sv_write(&m, 0x200c, 1, m.now);
+    sv_write(&m, 0x200d, 0x80, m.now);
+    run_frame();
+    check_screen(0);
+    repeated_wipe();
+    sv_write(&m, 0x2026, 0, m.now);
+    run_frame();
+    check_screen(0);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, m.now);
+    run_frame();
+    check_screen(0);
+}
+
+TEST(sv_panel_does_not_extend_an_erase_or_trail_a_small_object)
+{
+    repeated_wipe();
+    sv_write(&m, SV_VRAM_BASE, 0, m.now);
+    run_frame();
+    check_screen(3);
+    run_frame();
+    sv_write(&m, SV_VRAM_BASE, 0, m.now);
+    run_frame();
+    check_screen(0);
+    repeated_wipe();
+    sweep(0xff, 8);
+    run_frame();
+    check_screen(3);
+    sweep(0, 8);
+    run_frame();
+    check_screen(0);
+}
+
+TEST(sv_panel_discards_a_blank_or_scene_cut)
+{
+    repeated_wipe();
+    sv_write(&m, SV_VRAM_BASE + 480, 0, m.now);
+    run_frame();
+    check_screen(0);
+    repeated_wipe();
+    for (unsigned i = 512; i < 4608; i++)
+        sv_write(&m, (uint16_t)(SV_VRAM_BASE + i), 0x55, m.now + 6u);
+    sv_catch_up(&m, 6 * sv_field_clocks(&m));
+    check_screen(0);
+}
+
+TEST(sv_panel_ignores_sparse_art_inside_a_broad_clear)
+{
+    boot(2);
+    sv_attach_panel(&m, &panel);
+    sv_write(&m, 0x2026, SV_SYS_DISPLAY, 0);
+    sv_write(&m, SV_VRAM_BASE + 480, 3, 0);
+    sweep(0, 400);
+    sweep(0xff, 64);
+    sv_catch_up(&m, 2 * sv_field_clocks(&m));
+    check_screen(3);
+    sweep(0, 400);
+    sv_catch_up(&m, 4 * sv_field_clocks(&m));
+    check_screen(0);
+}
+
+TEST(sv_panel_repeated_zeros_cannot_pin_a_missing_object)
+{
+    repeated_wipe();
+    for (unsigned i = 0; i < 4; i++) {
+        sweep(0, 400);
+        sv_catch_up(&m, (6 + 2 * i) * sv_field_clocks(&m));
+    }
+    check_screen(0);
+}
+
 TEST(sv_scroll_moves_the_picture)
 {
     boot(2);

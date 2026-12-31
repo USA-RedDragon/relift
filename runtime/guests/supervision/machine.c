@@ -69,10 +69,124 @@ static void field_start(sv_lcd *l)
     l->vstart = (uint16_t)(s >= 0x1FE0u ? s & 0x1Fu : s);
 }
 
+/**
+ * @brief A display choice, not an accuracy correction. The original unit
+ * shows software wipes, softened by its slow LCD. Keep both bits from the
+ * later fetch and briefly cover repeated broad clears with the erased byte.
+ * Never write back to the bus, either raw field or the completed picture.
+ */
+static void panel_reset(sv_panel *p)
+{
+    if (!p)
+        return;
+    memset(p->until, 0, sizeof p->until);
+    memset(p->restored, 0, sizeof p->restored);
+    p->run = 0;
+    p->redrawn = 0;
+    p->trained = 0;
+    p->discard = true;
+}
+
+/** @brief Only bytes actually redrawn after a recent sweep can be held. */
+static bool panel_recent(const sv_panel *p, uint16_t a, uint64_t now)
+{
+    return p->restored[a] && now - p->restored[a] < SV_CLOCK_HZ * 3u / 10u;
+}
+
+/**
+ * @brief Overlapping rows of one sweep can clear a byte twice. A later
+ * sweep cannot extend the hold. The 64 ms limit covers a measured 62.5 ms
+ * clear and redraw, not a whole update interval.
+ */
+static void panel_mark(sv_panel *p, uint16_t a, uint64_t now)
+{
+    const uint64_t limit = SV_CLOCK_HZ / 1000u * 64u;
+    if (p->until[a] <= p->start || p->until[a] >= p->start + limit)
+        p->until[a] = now + limit;
+}
+
+/**
+ * @brief Learn a sweep after 256 zero stores with at least three quarters
+ * adjacent. Require a nonzero redraw covering a sixteenth of the screen
+ * in byte cells: long runs of already-empty background around a sprite
+ * don't establish scenery. A repeat can qualify after two VRAM rows if
+ * one visible row's worth of addresses has been restored recently.
+ */
+static void panel_store(sv_panel *p, uint16_t a, uint8_t old, uint8_t v, uint64_t now)
+{
+    const uint32_t large = sizeof p->pending / sizeof p->pending[0];
+    const uint32_t cut = SV_LCD_W * SV_LCD_H / 8u;
+    const uint32_t early = 2u * 0x30u;
+    if (v) {
+        p->run = 0;
+        if (now < p->until[a]) {
+            p->restored[a] = now;
+            if (++p->redrawn == SV_LCD_W * SV_LCD_H / 64u)
+                p->trained = now + SV_CLOCK_HZ * 3u / 10u;
+        }
+        p->until[a] = 0;
+        return;
+    }
+    if (now - p->last > 2048u || now - p->start >= SV_CLOCK_HZ / 100u)
+        p->run = 0;
+    p->last = now;
+    if (p->run >= cut)
+        return;
+    if (!p->run) {
+        p->start = now;
+        p->adjacent = 0;
+        p->repeats = 0;
+    } else if (a == p->previous + 1u || a + 1u == p->previous) {
+        p->adjacent++;
+    }
+    p->previous = a;
+    if (now >= p->until[a])
+        p->erased[a] = old;
+    if (p->run < large)
+        p->pending[p->run] = a;
+    if (++p->run == cut) {
+        panel_reset(p);
+        p->run = cut;
+        return;
+    }
+    if (panel_recent(p, a, now))
+        p->repeats++;
+    if (p->adjacent < p->run * 3u / 4u)
+        return;
+    if (p->run == large)
+        p->redrawn = 0;
+    bool repeat = p->repeats >= SV_LCD_W / 4u;
+    if (p->run == large || (p->run == early && repeat)) {
+        for (uint32_t i = 0; i < p->run; i++)
+            panel_mark(p, p->pending[i], now);
+    } else if (p->run > large || (p->run > early && repeat)) {
+        panel_mark(p, a, now);
+    }
+}
+
+static void panel_finish(sv_panel *p)
+{
+    if (!p->lit || p->changed > SV_LCD_W * SV_LCD_H / 3u)
+        panel_reset(p);
+    if (p->discard)
+        memcpy(p->adjusted, p->scan, sizeof p->scan);
+    memcpy(p->shown, p->adjusted, sizeof p->shown);
+    p->changed = 0;
+    p->lit = 0;
+    p->discard = false;
+}
+
 static uint8_t lcd_fetch(sv_machine *m)
 {
     sv_lcd *l = &m->lcd;
     uint8_t v = l->on ? m->mem[SV_VRAM_BASE + l->vtemp] : 0u;
+    if (m->panel && l->field) {
+        sv_panel *p = m->panel;
+        uint16_t a = l->vtemp;
+        p->old = l->next < p->trained && l->next < p->until[a] && panel_recent(p, a, l->next)
+                     ? p->erased[a]
+                     : v;
+    }
     l->vtemp = (uint16_t)((l->vtemp + 1u) & 0x1FFFu);
     if (l->vtemp == 0x1FE0u) {
         l->vtemp = (uint16_t)((l->vtemp + 0x40u) & 0x1FFFu);
@@ -107,14 +221,25 @@ static void lcd_slot(sv_machine *m)
         l->quirk = false;
         l->old = lcd_fetch(m);
     } else {
+        sv_panel *p = l->field ? m->panel : NULL;
+        uint8_t old = p ? p->old : 0;
         uint8_t cur = lcd_fetch(m);
+        uint8_t adjusted = p ? (uint8_t)((p->old << 8 | old) >> (l->fine << 1)) : 0;
         uint16_t pix = (uint16_t)(cur << 8 | l->old);
         uint8_t out = (uint8_t)(pix >> (l->fine << 1));
         bool show = l->on && !l->blank;
         for (uint32_t k = 0; k < 4; k++) {
             uint32_t x = 4u * (l->slot - 1u) + k;
-            if (x < SV_LCD_W && l->line < SV_LCD_H)
+            if (x < SV_LCD_W && l->line < SV_LCD_H) {
                 l->plane[l->field][l->line][x] = show ? (uint8_t)(out >> (2u * k + l->field) & 1u) : 0u;
+                if (p) {
+                    uint8_t level = show ? (uint8_t)(out >> (2u * k) & 3u) : 0u;
+                    p->lit += level != 0;
+                    p->changed += level != p->scan[l->line][x];
+                    p->scan[l->line][x] = level;
+                    p->adjusted[l->line][x] = show ? (uint8_t)(adjusted >> (2u * k) & 3u) : 0u;
+                }
+            }
         }
         l->old = cur;
     }
@@ -131,6 +256,8 @@ static void lcd_slot(sv_machine *m)
         for (uint32_t y = 0; y < SV_LCD_H; y++)
             for (uint32_t x = 0; x < SV_LCD_W; x++)
                 l->picture[y][x] = (uint8_t)(l->plane[0][y][x] | l->plane[1][y][x] << 1);
+        if (m->panel)
+            panel_finish(m->panel);
         l->frames++;
     }
 }
@@ -305,6 +432,7 @@ static void cbus_write(sv_machine *m, uint16_t a, uint8_t v)
 
 static uint32_t lcd_dma(sv_machine *m, uint64_t now)
 {
+    panel_reset(m->panel);
     uint16_t cb = (uint16_t)(m->dma_src_hi << 8 | m->dma_src_lo);
     uint16_t dst = (uint16_t)(m->dma_dst_hi << 8 | m->dma_dst_lo);
     uint16_t vb = dst & 0x1FFFu;
@@ -347,6 +475,7 @@ static void set_sys(sv_machine *m, uint8_t v, uint64_t now)
     timer_to(m, now);
     if ((old ^ v) >> 5)
         fill_bank(m, 0x8000, sv_bank_index(m, (uint8_t)(v >> 5)));
+    panel_reset(m->panel);
     m->lcd.blank = true;
 }
 
@@ -359,6 +488,8 @@ uint32_t sv_write(sv_machine *m, uint16_t addr, uint8_t v, uint64_t now)
         return 0;
     }
     if (addr >= SV_VRAM_BASE && addr < 0x6000u) {
+        if (m->panel)
+            panel_store(m->panel, (uint16_t)(addr - SV_VRAM_BASE), m->mem[addr], v, now);
         m->mem[addr] = v;
         return 0;
     }
@@ -368,6 +499,8 @@ uint32_t sv_write(sv_machine *m, uint16_t addr, uint8_t v, uint64_t now)
     if (addr < 0x2008u) {
         m->regs[addr & 3u] = v;
         uint8_t *r[4] = {&m->lcd.x_size, &m->lcd.y_size, &m->lcd.x_scroll, &m->lcd.y_scroll};
+        if (*r[addr & 3u] != v)
+            panel_reset(m->panel);
         *r[addr & 3u] = v;
         return 0;
     }
@@ -453,6 +586,25 @@ void sv_render(const sv_machine *m, uint32_t *out, uint32_t pitch)
     for (uint32_t y = 0; y < SV_LCD_H; y++)
         for (uint32_t x = 0; x < SV_LCD_W; x++)
             out[y * pitch + x] = palette[sv_pixel(m, x, y)];
+}
+
+void sv_attach_panel(sv_machine *m, sv_panel *panel)
+{
+    memset(panel, 0, sizeof *panel);
+    m->panel = panel;
+}
+
+void sv_present_rgb(const sv_machine *m, uint8_t *rgb)
+{
+    const uint32_t *palette = rl_monochrome_palette(original);
+    for (uint32_t y = 0; y < SV_LCD_H; y++) {
+        for (uint32_t x = 0; x < SV_LCD_W; x++) {
+            uint32_t color = palette[m->panel->shown[y][x]];
+            *rgb++ = (uint8_t)(color >> 16);
+            *rgb++ = (uint8_t)(color >> 8);
+            *rgb++ = (uint8_t)color;
+        }
+    }
 }
 
 void sv_set_pad(sv_machine *m, uint8_t held) { m->pad = (uint8_t)~held; }

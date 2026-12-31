@@ -119,6 +119,16 @@ typedef struct sv_lcd {
     uint64_t frames;
 } sv_lcd;
 
+/** @brief Host-only LCD state, never part of the guest's view or frame hashes. */
+typedef struct sv_panel {
+    uint8_t scan[SV_LCD_H][SV_LCD_W], adjusted[SV_LCD_H][SV_LCD_W], shown[SV_LCD_H][SV_LCD_W];
+    uint8_t old, erased[SV_VRAM_SIZE];
+    uint64_t until[SV_VRAM_SIZE], restored[SV_VRAM_SIZE], last, trained, start;
+    uint16_t pending[256], previous;
+    uint32_t run, adjacent, repeats, redrawn, changed, lit;
+    bool discard;
+} sv_panel;
+
 /** @brief The machine. */
 typedef struct sv_machine {
     /** @brief The CPU window: RAM, VRAM and the two banks are the bytes here. */
@@ -129,6 +139,7 @@ typedef struct sv_machine {
     uint8_t sys;
     uint8_t bus;
     sv_lcd lcd;
+    sv_panel *panel;
     uint8_t dma_src_lo, dma_src_hi, dma_dst_lo, dma_dst_hi, dma_len;
     uint64_t dma_bytes, dma_faults;
     /** @brief The timer count, whether it may still set the flag, and the clock its state is at. */
@@ -178,6 +189,10 @@ uint8_t sv_pixel(const sv_machine *m, uint32_t x, uint32_t y);
 uint32_t sv_rgb(uint8_t level);
 /** @brief Writes the 160x160 picture as 0x00RRGGBB with pitch pixels per row. */
 void sv_render(const sv_machine *m, uint32_t *out, uint32_t pitch);
+/** @brief Start a fresh display history on a host-owned panel. */
+void sv_attach_panel(sv_machine *m, sv_panel *panel);
+/** @brief Convert the last completed panel scan to packed RGB, without changing the raw picture. */
+void sv_present_rgb(const sv_machine *m, uint8_t *rgb);
 /** @brief Sets the joypad (SV_PAD_* bits of buttons held). */
 void sv_set_pad(sv_machine *m, uint8_t held);
 /** @brief Reads the "pad" port through relift's input layer into the joypad. */
