@@ -4,7 +4,7 @@ use super::super::{
     Contract, Controls, Graph, Key, OrdinaryGraph, OrdinaryLaunch, ordinary_launch,
 };
 use super::{GeometryRecord, GeometryVariant, Obligation, check_header, graphics_reachable};
-use relift_gpu_amdgpu::lower::fast_body::{Pixel, SlotKey, emit_unit_keyed};
+use relift_gpu_amdgpu::lower::fast_body::{Conditional, Pixel, SlotKey, emit_unit_keyed};
 
 pub mod unitparam;
 
@@ -196,7 +196,22 @@ impl UnitPin {
         {
             return Err("FAST inconsistent unit pair".into());
         }
-        let geometry = GeometryRecord {
+        let geometry = Self::project(header, &key, reachable, &variants);
+        Ok(UnitRecord {
+            contract: UNIT_GROUP_DRAW,
+            slots: variants.each_ref().map(|m| m.slot_key),
+            geometry,
+        })
+    }
+
+    fn project(
+        header: &[u8],
+        key: &Key,
+        reachable: Vec<u32>,
+        variants: &[Conditional<'_>; 2],
+    ) -> GeometryRecord {
+        let a = &variants[0];
+        GeometryRecord {
             version: 1,
             stage: 2,
             wave_size: 64,
@@ -220,12 +235,12 @@ impl UnitPin {
             ranges: a.ranges,
             images: a.images,
             image_capacity: a.image_capacity,
-            publication_abi: expected.map_or(1, |k| k[0]),
+            publication_abi: a.link_key.map_or(1, |k| k[0]),
             link_key: a.link_key,
             link_extension: a.link_extension,
             scratch_words: a.scratch_words,
             publication_words: a.publication_words,
-            math: None,
+            math: a.math_bank.then_some([3, 1, 2]),
             math_required: a.open.math_table_required,
             nan_stop: a.open.runtime_nan_stop_required,
             required: a.open.required.to_vec(),
@@ -235,12 +250,7 @@ impl UnitPin {
                 entry: m.entry_layout,
                 compute: m.compute.as_slice().into(),
             }),
-        };
-        Ok(UnitRecord {
-            contract: UNIT_GROUP_DRAW,
-            slots: variants.each_ref().map(|m| m.slot_key),
-            geometry,
-        })
+        }
     }
 
     pub fn record(&self) -> &UnitRecord {
