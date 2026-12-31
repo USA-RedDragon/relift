@@ -19,6 +19,7 @@
  */
 #include "pm4.h"
 #include "pm4_shadow.h"
+#include "fast_writer.h"
 #include "orbis_int.h"
 #include "surface_gfx10.h"
 #include "color_format.h"
@@ -353,6 +354,7 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     uint32_t *pairs = malloc(bytes);
     if (!pairs)
         return rl_orbis_pm4_fail(p, k, "%s cannot allocate register pairs", name);
+    uint64_t before = p->fast_writer.epoch ? rl_fast_writer_before_read() : 0;
     if (!rl_shadow_read(p, SH_REGISTER, addr, pairs, bytes)) {
         free(pairs);
         return rl_orbis_pm4_fail(p, k, "%s unreadable register-pair memory", name);
@@ -368,6 +370,8 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     for (unsigned i = 0; i < count; ++i) {
         uint32_t offset = pairs[2 * i];
         rl_orbis_pm4_set(p, space, range.first + offset, pairs + 2 * i + 1, 1);
+        if (p->fast_writer.epoch && space == RL_PM4_SH)
+            rl_fast_writer_table(p, range.first + offset, k->addr, addr + 8 * i + 4, before);
         if (p->launch_writers && space == RL_PM4_SH && offset >= 0x240 && offset < 0x260)
             p->launch_writers[offset - 0x240] = addr + 8 * i + 4;
         if (space == RL_PM4_UCONFIG && offset == 0x243)

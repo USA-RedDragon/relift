@@ -5,6 +5,7 @@
 #include "videoout.h"
 #include "agc_flip.h"
 #include "agc_shader_layout.h"
+#include "fast_writer.h"
 
 #include "fault_exit.h"
 #include "agc_defaults.inc"
@@ -60,6 +61,7 @@ static void reject_fetch(uint64_t addr, const char *name)
 
 void rl_orbis_defaults_reset(void)
 {
+    rl_fast_writer_reset();
     pthread_mutex_lock(&sh_lock);
     fetch_count = geometry_count = 0;
     pthread_mutex_unlock(&sh_lock);
@@ -498,6 +500,8 @@ uint64_t h_sceAgcCreateShader(rl_orbis_call *k)
     if ((!es && !fetch && !rl_orbis_write(program_pair, pair, sizeof pair)) || !rl_orbis_write(h.user, user.tables, sizeof user.tables) ||
         !rl_orbis_write(base + 8, (const uint8_t *)&h + 8, 56) || !rl_orbis_write(out, &base, 8))
         rl_orbis_stop("orbis-agc", "sceAgcCreateShader: publication failed");
+    if (atomic_load(&rl_fast_writer_active))
+        rl_fast_writer_created(base, h.size, code, h.length, h.sh, h.stage);
     return 0;
 }
 
@@ -718,6 +722,8 @@ uint64_t h_sceAgcGetFusedShaderSize_0080(rl_orbis_call *k)
 
 uint64_t h_sceAgcFuseShaderHalves_0200(rl_orbis_call *k)
 {
+    if (atomic_load(&rl_fast_writer_active))
+        rl_fast_writer_stop();
     return fusion_call(k, "sceAgcFuseShaderHalves_0200", false);
 }
 

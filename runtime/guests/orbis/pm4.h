@@ -305,6 +305,11 @@ struct rl_orbis_pm4 {
     void (*observe)(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
     void (*observe_done)(bool complete);
     uint64_t *launch_writers;
+    /** @brief Queue-local authored provenance. Never restored with register values. */
+    struct {
+        uint64_t epoch;
+        struct { uint64_t command, source, generation; bool direct; } word[2];
+    } fast_writer;
     /** @brief Only completed draw resources, owned by this command stream. */
     bool published_color, trace_samples, versioned_input;
     /** @brief Test-only counter and opt-in. Requires an isolated VM with no

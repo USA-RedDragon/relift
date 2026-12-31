@@ -13,6 +13,7 @@
  */
 #include "orbis_int.h"
 #include "pm4_shadow.h"
+#include "fast_writer.h"
 #include "pm4_pair.h"
 #include "fragment_cache.h"
 #include "unchanged.h"
@@ -747,6 +748,8 @@ bool rl_orbis_write(uint64_t addr, const void *src, size_t n)
 {
     if (!mapped_range(addr, n, true))
         return false;
+    if (atomic_load(&rl_fast_writer_active))
+        rl_fast_writer_overwrite(addr, n);
     return rl_vm_kernel_write_checked(&g_vm, addr, src, n) == 0;
 }
 

@@ -13,6 +13,7 @@
  */
 #include "pm4.h"
 #include "pm4_shadow.h"
+#include "fast_writer.h"
 #include "ps_walk_impl.h"
 #include "agc_flip.h"
 
@@ -131,6 +132,8 @@ bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const
     memcpy(p->regs[s] + (reg - r.first), v, (size_t)n * 4);
     if (p->written[s])
         memset(p->written[s] + (reg - r.first), 1, n);
+    if (p->fast_writer.epoch && s == RL_PM4_SH)
+        rl_fast_writer_set(p, reg, n, NULL);
     return true;
 }
 
@@ -195,6 +198,8 @@ static bool set_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_
         return rl_orbis_pm4_fail(p, k, "SET_%s_REG of %" PRIu32 " registers from %#" PRIx32 " (%s) leaves the %s range", g_space[s], k->count - 1,
                                  reg * 4, name ? name : "unnamed", g_space[s]);
     }
+    if (p->fast_writer.epoch && s == RL_PM4_SH)
+        rl_fast_writer_set(p, reg, k->count - 1, k);
     if (p->launch_writers && s == RL_PM4_SH)
         for (uint32_t j = 0; j < k->count - 1; ++j)
             if (reg + j >= 0x2e40 && reg + j < 0x2e60)
@@ -542,6 +547,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);
         }
         k.body = p->body;
+        if (p->fast_writer.epoch)
+            rl_fast_writer_packet(p, &k);
         if (p->observe) {
             rl_shadow_stop(SH_HOOK);
             p->observe(p, &k);
@@ -689,6 +696,8 @@ static bool run_commands(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     if (rl_shadow_on() && (p->profile != &rl_orbis_pm4_gfx10 || p->read != rl_orbis_agc_read || p->write != rl_orbis_agc_write))
         rl_shadow_stop(SH_UNKNOWN);
     bool ok = walk(p, addr, dwords);
+    if (!ok && p->fast_writer.epoch)
+        rl_fast_writer_stop();
     if (rl_shadow_on()) {
         rl_shadow_stop(!ok ? SH_FAILURE : p->observe_done ? SH_HOOK : SH_END);
         rl_shadow_report();
