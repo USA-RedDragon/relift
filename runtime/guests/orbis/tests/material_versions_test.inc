@@ -257,7 +257,9 @@ static void mat_mixed(const rlvk_dev *device)
     CHECK_EQ(programs.pixel_bytes, sizeof frag);
     rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
     rl_orbis_pm4_draw draw = mat_draw(w.dst);
-    for (unsigned step = 0; step < 5; ++step) {
+    /** @brief Slots one and three move twice, then reseed and hit. The
+     * other three slots hit throughout even though they share some inputs. */
+    for (unsigned step = 0; step < 6; ++step) {
         unsigned green = step == 2 ? 2 : 1, alpha = step == 2 ? 0 : 3;
         unsigned pages[] = { 0, green, 2, alpha, 0 };
         for (unsigned i = 0; i < 5; ++i) {
@@ -271,7 +273,12 @@ static void mat_mixed(const rlvk_dev *device)
         mat_copies = 0;
         CHECK(rl_orbis_draw_execute(&programs, w.p, &k, &draw));
         CHECK(mat_pixels(w.dst, step == 2 ? 0x11333322u : 0x44332222u));
-        CHECK_EQ(mat_copies, step < 2 ? 5 : step < 4 ? 2 : 0);
+        if (step == 4) {
+            unsigned moved_uploads = mat_copies;
+            CHECK_EQ(moved_uploads, 2);
+        } else {
+            CHECK_EQ(mat_copies, step < 2 ? 5 : step < 4 ? 2 : 0);
+        }
     }
     /** @brief A miss after borrowed slots must leave all five in the spare. */
     uint64_t saved = views[4].image.address;

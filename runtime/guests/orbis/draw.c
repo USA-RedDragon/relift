@@ -871,9 +871,12 @@ static void keep_uploads(draw_spare *s, draw_job *j, const rl_orbis_texture *vie
         if (j->versions && j->versions[i] && !s->inputs)
             s->inputs = calloc(TEXTURES, sizeof *s->inputs);
         if (s->inputs && j->versions) {
-            s->inputs[kept].version = j->versions[i];
-            if (s->inputs[kept].version && (!j->uploads[i].image || kept != i))
-                s->inputs[kept].texture = views[i];
+            texture_content *input = &s->inputs[kept];
+            input->version = j->versions[i];
+            if (!input->version)
+                input->texture.image.address = views[i].image.address;
+            else if (!j->uploads[i].image || kept != i)
+                input->texture = views[i];
         }
         j->uploads[kept++] = t;
         j->image[SAMPLED + i] = 0;
@@ -2247,6 +2250,11 @@ static void version_texture(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_t
         (!t->array && (t->depth != 1 || t->first_layer || t->face_stride)) || t->dcc_base || t->depth_compare ||
         t->mip_levels > RL_ORBIS_MAX_MIPS || (t->array && t->mip_levels > 1 && !t->face_stride))
         return;
+    /** @brief For a moving binding retain only its address and a zero
+     * version. The first repeat must reload and record before any hit. */
+    draw_spare *s = j->spare;
+    if (j->sample_map && s && slot < s->ninputs && t->image.address != s->inputs[slot].texture.image.address)
+        return;
     uint64_t low = UINT64_MAX, high = 0;
     const rl_orbis_attachment *base = t->face_stride ? &t->image : source;
     if (!texture_span(t, base, t->face_stride ? 1 : t->depth, t->tail_x, t->tail_y, &low, &high))
@@ -2254,7 +2262,6 @@ static void version_texture(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_t
     for (unsigned i = 1; i < t->mip_levels; i++)
         if (!texture_span(t, &t->extra_mips[i - 1], 1, t->extra_x[i - 1], t->extra_y[i - 1], &low, &high))
             return;
-    draw_spare *s = j->spare;
     uint64_t previous = 0;
     if (s && slot < s->ninputs && s->inputs[slot].version && same_texture(t, &s->inputs[slot].texture))
         previous = s->inputs[slot].version;
@@ -6193,8 +6200,9 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
     size_t versions = 0;
     if (p->versioned_input && textures && pair->texture[0].combined) {
         const draw_spare *s = p->draw_spare;
-        sample_map = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
-        if (!s || !s->remapped || s->sample_map == sample_map)
+        if (textures > 1 || pair->texture[0].mip_levels > 1 || pair->texture[0].array)
+            sample_map = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
+        if (!sample_map || !s || !s->remapped || s->sample_map == sample_map)
             versions = textures * sizeof(uint64_t);
     }
     draw_job *j = calloc(1, sizeof *j + textures * sizeof *j->uploads + versions + metadata + 2 * ht->pitch);
