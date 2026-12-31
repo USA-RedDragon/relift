@@ -83,6 +83,31 @@ static const char *finish(void)
     return rl_pix1_sink_finish(&sink, true, &cancelled, pixels, sizeof pixels);
 }
 
+TEST(orbis_pix1_sink_half)
+{
+    CHECK(setup(true));
+    rl_orbis_color *c = &set.colors[0];
+    c->format = RL_ORBIS_RGBA16F;
+    c->image = (rl_orbis_attachment){ base, 5, 1, 256, 8, 0, 0, 1 };
+    CHECK(begin() && !sink && intact() && current(&owner));
+    CHECK(observe(&owner, base, 256));
+    c->image.bytes_per_pixel = 4;
+    CHECK(begin() && !sink && intact() && current(&owner));
+    c->image.bytes_per_pixel = 8;
+    c->format = RL_ORBIS_RGBA16_UNORM;
+    CHECK(begin() && !sink && intact() && current(&owner));
+    c->format = RL_ORBIS_RGBA16F;
+    CHECK(!begin() && !memcmp(pixels, expected, sizeof pixels));
+    pixels[39] ^= 2;
+    CHECK(rl_pix1_sink_finish(&sink, true, &cancelled, pixels, sizeof pixels / 2));
+    CHECK(!sink && intact() && current(&owner));
+    CHECK(!begin());
+    pixels[39] ^= 2;
+    CHECK(!finish());
+    expected[39] ^= 2;
+    CHECK(!sink && intact() && !current(&owner));
+}
+
 TEST(orbis_pix1_sink_cancel)
 {
     CHECK(setup(true));

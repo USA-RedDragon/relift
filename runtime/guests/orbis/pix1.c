@@ -2,6 +2,7 @@
  * @brief Compare immutable PIX1 rows and an already decoded GFX10 draw.
  * Register conventions follow graphics.c and pm4_gfx10.c, not a console proof. */
 #include "pix1.h"
+#include "pix1_color.h"
 #include <string.h>
 
 static bool words(rl_pix1_words a, rl_pix1_words b)
@@ -265,7 +266,6 @@ static const char *direct(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, c
         { 0xA1E0, 0, "PIX1 target state" },
         { 0xA202, 0xCC0010, "PIX1 target state" },
         { 0xA31B, 0, "PIX1 target state" },
-        { 0xA31C, 0x8028, "PIX1 target state" },
         { 0xA31D, 0, "PIX1 target state" },
         { 0xA31E, 0, "PIX1 target state" },
         { 0xA325, 0, "PIX1 target state" },
@@ -325,14 +325,16 @@ static const char *target(const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d, rl_
 {
     const rl_orbis_color *c = d->color;
     const rl_orbis_attachment *a = &c->image;
-    if (c->format != RL_ORBIS_RGBA8 || c->write_mask != 15 || c->swap_rb || c->srgb || c->blend ||
-        c->extra_layers || c->dcc_base || c->dcc_bytes || a->mode || a->pipe_bank_xor || a->bytes_per_pixel != 4)
-        return "PIX1 linear RGBA8";
+    const char *reason = pix1_linear_color(c);
+    if (reason)
+        return reason;
+    if (!exact(p, 0xA31C, pix1_color_info(c)))
+        return "PIX1 target state";
     for (unsigned i = 1; i < 8; i++)
         if (c[i].write_mask || c[i].image.address || c[i].dcc_base || c[i].dcc_bytes || c[i].blend)
             return "PIX1 extra target";
     uint32_t w = a->width, h = a->height;
-    if (!w || w > 16384 || !h || h > 16384 || a->pitch != ((4 * w + 255) & ~255u) || a->storage_rows != h ||
+    if (!pix1_color_extent(a) ||
         a->address != span.address || span.bytes != (uint64_t)a->pitch * h || (span.address & 255) ||
         !exact(p, 0xA318, (uint32_t)(span.address >> 8)) || !exact(p, 0xA390, (uint32_t)(span.address >> 40)) ||
         !exact(p, 0xA3B0, ((w - 1) << 14) | (h - 1)))
@@ -367,7 +369,9 @@ const char *rl_pix1_match(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *pack
         stop = launch(p, request, &result);
     if (!stop)
         stop = target(p, draw, request->target);
-    if (!stop)
+    if (!stop) {
+        result.color_info = pix1_color_info(draw->color);
         *out = result;
+    }
     return stop;
 }

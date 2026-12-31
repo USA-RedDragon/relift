@@ -104,6 +104,39 @@ static bool refuses(fixture *f, const char *reason)
     return stop && !strcmp(stop, reason) && !memcmp(before, &f->out, sizeof before);
 }
 
+TEST(orbis_pix1_backing)
+{
+    fixture f = { 0 };
+    CHECK(setup(&f));
+    CHECK(!match(&f));
+    rl_orbis_color *c = &f.draw.color[0];
+    c->format = RL_ORBIS_RGBA16F;
+    c->image.bytes_per_pixel = 8;
+    c->image.pitch = 512;
+    f.request.target.bytes = 32768;
+    CHECK(refuses(&f, "PIX1 target state"));
+    CHECK(rl_orbis_pm4_set(f.p, RL_PM4_CONTEXT, 0xA31C, (uint32_t[]){ 0x730 }, 1));
+    CHECK(!match(&f));
+    c->image.pitch = 256;
+    CHECK(refuses(&f, "PIX1 target extent"));
+    c->image.pitch = 512;
+    f.request.target.bytes--;
+    CHECK(refuses(&f, "PIX1 target extent"));
+    f.request.target.bytes++;
+    c->image.bytes_per_pixel = 4;
+    CHECK(refuses(&f, "PIX1 linear RGBA16F"));
+    c->image.bytes_per_pixel = 8;
+    c->image.mode = 1;
+    CHECK(refuses(&f, "PIX1 tiled target"));
+    c->image.mode = 0;
+    c->dcc_bytes = 4096;
+    CHECK(refuses(&f, "PIX1 compressed target"));
+    c->dcc_bytes = 0;
+    c->format = RL_ORBIS_RGBA16_UNORM;
+    CHECK(refuses(&f, "PIX1 backing format"));
+    rl_orbis_pm4_free(f.p);
+}
+
 TEST(orbis_pix1_identity)
 {
     fixture f = { 0 };
@@ -429,16 +462,16 @@ TEST(orbis_pix1_packet)
     FLIP(f.draw.depth.htile_zs, "depth stencil");
     FLIP(f.draw.depth.htile_tc, "depth stencil");
     FLIP(f.draw.depth.extra_layers, "depth stencil");
-    FLIP(f.draw.color[0].format, "linear RGBA8");
+    FLIP(f.draw.color[0].format, "backing format");
     FLIP(f.draw.color[0].write_mask, "linear RGBA8");
     FLIP(f.draw.color[0].swap_rb, "linear RGBA8");
     FLIP(f.draw.color[0].srgb, "linear RGBA8");
     FLIP(f.draw.color[0].blend, "linear RGBA8");
     FLIP(f.draw.color[0].extra_layers, "linear RGBA8");
-    FLIP(f.draw.color[0].dcc_base, "linear RGBA8");
-    FLIP(f.draw.color[0].dcc_bytes, "linear RGBA8");
-    FLIP(f.draw.color[0].image.mode, "linear RGBA8");
-    FLIP(f.draw.color[0].image.pipe_bank_xor, "linear RGBA8");
+    FLIP(f.draw.color[0].dcc_base, "compressed target");
+    FLIP(f.draw.color[0].dcc_bytes, "compressed target");
+    FLIP(f.draw.color[0].image.mode, "tiled target");
+    FLIP(f.draw.color[0].image.pipe_bank_xor, "tiled target");
     FLIP(f.draw.color[0].image.bytes_per_pixel, "linear RGBA8");
     FLIP(f.draw.color[0].image.width, "target extent");
     FLIP(f.draw.color[0].image.height, "target extent");

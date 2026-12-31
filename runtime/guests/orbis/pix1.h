@@ -82,6 +82,7 @@ typedef struct {
     const rl_orbis_graphics *vertex;
     uint64_t ticket;
     uint32_t users[32], written;
+    uint32_t color_info;
 } rl_pix1_link;
 
 /** @brief Only after ordinary miss and exact vertex selection on this packet.

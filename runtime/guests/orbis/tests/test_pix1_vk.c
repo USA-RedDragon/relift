@@ -27,7 +27,7 @@ static rl_orbis_graphics vs;
 static rl_orbis_program program;
 static rl_pix1_inputs inputs;
 static rl_ps_draw_owner owner;
-static bool material;
+static bool material, half_target;
 
 static size_t load(const char *file, uint32_t *dst, size_t bytes)
 {
@@ -55,12 +55,17 @@ static bool read_code(uint64_t addr, void *dst, size_t size)
 static bool prepare(bool texture)
 {
     material = texture;
-    size_t n = load(texture ? "material.meta" : "column.meta", meta, sizeof meta);
-    size_t fs = load(texture ? "material.spv" : "column.spv", fragment, sizeof fragment);
+    uint32_t addr = half_target ? 0x402 : 0x302;
+    uint32_t end = half_target ? 0x200030 : 0x400040;
+    uint32_t sx = half_target ? 0x41c00000 : 0x42000000;
+    uint32_t sy = half_target ? 0x41800000 : 0x42000000;
+    size_t n = load(half_target ? "position.meta" : texture ? "material.meta" : "column.meta", meta, sizeof meta);
+    size_t fs = load(half_target ? "position.spv" : texture ? "material.spv" : "column.spv", fragment, sizeof fragment);
     size_t v = load("triangle.spv", vert, sizeof vert);
     if (!fs || !v || n < 7 || meta[0] != (texture ? 3u : 2u) || meta[1] != (texture ? 7u : 3u) ||
-        meta[2] != 1 || meta[3] != (texture ? 2u : 0u) || meta[4] != 8 || meta[5] != (texture ? 3u : 1u) ||
-        meta[6] != (unsigned)texture || n <= 7 + meta[5] * 4 + meta[6] * 6)
+        meta[2] != (unsigned)!half_target || meta[3] != (texture ? 2u : 0u) || meta[4] != 8 ||
+        meta[5] != (half_target ? 0u : texture ? 3u : 1u) || meta[6] != (unsigned)texture ||
+        n <= 7 + meta[5] * 4 + meta[6] * 6)
         return false;
     size_t pos = 7;
     for (unsigned i = 0; i < meta[5]; i++, pos += 4)
@@ -72,8 +77,8 @@ static bool prepare(bool texture)
     row = (rl_pix1_row){
         .key = { .stage = 1, .original = { meta + pos, n - pos }, .sh_count = 4, .context_count = 6,
             .sh = { { 8, 0 }, { 9, 0 }, { 10, 0xC0000 }, { 11, meta[0] * 2 } },
-            .context = { { 0x1B3, 0x302 }, { 0x1B4, 0x302 }, { 0x1B6, 0 }, { 0x1B8, 0 }, { 0x1C4, 0 }, { 0x1C5, 4 } },
-            .user_mask = meta[1], .controls = { meta[0], 0, 0x302, 4, 15, 64, 0xC0000 },
+            .context = { { 0x1B3, addr }, { 0x1B4, addr }, { 0x1B6, 0 }, { 0x1B8, 0 }, { 0x1C4, 0 }, { 0x1C5, 4 } },
+            .user_mask = meta[1], .controls = { meta[0], 0, addr, 4, 15, 64, 0xC0000 },
             .layout_version = 1, .limits = { meta[2], meta[3], meta[4] } },
         .requirements = { .shader_mask = 15, .sites = sites, .site_count = meta[5],
             .uses = texture ? &use : NULL, .use_count = meta[6] }, .fragment = { fragment, fs }
@@ -84,7 +89,7 @@ static bool prepare(bool texture)
     spans[2] = (rl_pix1_span){ 0x30000, texture ? 48 : sizeof data, 3, 0 };
     spans[3] = (rl_pix1_span){ 0x50000, 256, 5, 0 };
     request = (rl_pix1_request){ .pin = &row, .rows = &candidate, .count = 1, .bytes = sizeof candidate,
-        .code = row.key.original, .inputs = spans, .input_count = texture ? 4 : 3,
+        .code = row.key.original, .inputs = spans, .input_count = half_target ? 2 : texture ? 4 : 3,
         .target = { base, sizeof seed, 4, 0 }, .proof = RL_PIX1_REQUIRED };
     vs = (rl_orbis_graphics){ .stage = 3, .code = vertex, .code_bytes = sizeof vertex, .spv = vert,
         .spv_bytes = v * 4, .wave_size = 64, .requirements = 0x100, .rsrc1_mode = 0xC0000 };
@@ -96,12 +101,12 @@ static bool prepare(bool texture)
     const rl_pix1_reg regs[] = {
         { 0x2C08, 0x100 }, { 0x2C0A, 0xC0000 }, { 0x2C0B, meta[0] * 2 }, { 0x2C0C, 0x30000 },
         { 0x2C48, 0x200 }, { 0x2C4A, 0xC0000 }, { 0xC242, 4 }, { 0xC24D, 1 },
-        { 0xA00D, 0x400040 }, { 0xA082, 0x400040 }, { 0xA091, 0x400040 },
-        { 0xA08E, 15 }, { 0xA08F, 15 }, { 0xA1B1, 0x80 }, { 0xA1B3, 0x302 }, { 0xA1B4, 0x302 },
+        { 0xA00D, end }, { 0xA082, end }, { 0xA091, end },
+        { 0xA08E, 15 }, { 0xA08F, 15 }, { 0xA1B1, 0x80 }, { 0xA1B3, addr }, { 0xA1B4, addr },
         { 0xA1C3, 4 }, { 0xA1C5, 4 }, { 0xA202, 0xCC0010 }, { 0xA204, 0x80000 }, { 0xA206, 63 },
-        { 0xA10F, 0x42000000 }, { 0xA110, 0x42000000 }, { 0xA111, 0x42000000 }, { 0xA112, 0x42000000 },
-        { 0xA113, 0x3F800000 }, { 0xA318, (uint32_t)(base >> 8) }, { 0xA31C, 0x8028 },
-        { 0xA3B0, (63 << 14) | 63 }, { 0xA3B8, 1 << 24 },
+        { 0xA10F, sx }, { 0xA110, sx }, { 0xA111, sy }, { 0xA112, sy },
+        { 0xA113, 0x3F800000 }, { 0xA318, (uint32_t)(base >> 8) }, { 0xA31C, half_target ? 0x730 : 0x8028 },
+        { 0xA3B0, half_target ? (47 << 14) | 31 : (63 << 14) | 63 }, { 0xA3B8, 1 << 24 },
     };
     for (unsigned i = RL_PM4_SH; i < RL_PM4_SPACES; i++)
         memset(p->written[i], 1, p->profile->ranges[i].count);
@@ -117,7 +122,7 @@ static bool prepare(bool texture)
     if (!p->profile->prepare_draw(p, &packet, &draw))
         return false;
     inputs = (rl_pix1_inputs){ .required = meta[1], .source = { .users = { 0x30000 }, .written = meta[1],
-        .range_capacity = meta[2], .slot_capacity = meta[3], .use_count = meta[6], .range_count = 1,
+        .range_capacity = meta[2], .slot_capacity = meta[3], .use_count = meta[6], .range_count = meta[2],
         .pair_count = meta[6], .max_storage_bytes = UINT32_MAX }, .ranges = { { 0x30000, spans[2].bytes, 1, data } } };
     for (unsigned i = 0; i < 64; i++)
         data[i] = i % 2 ? 0x3c000000 : 0x00003c00;
@@ -197,7 +202,7 @@ static unsigned submits, waits, invalidations, flushes;
 static bool changed;
 static enum {
     CLEAN, MISSING, CANCEL, STALE, WAIT_FAIL, LOSS, FAULT_READ, COLOR_READ, FLUSH, SUBMIT,
-    TICKET, VIEW, LIMIT, NO_COLOR, EXTRA_COLOR, DEPTH,
+    TICKET, VIEW, LIMIT, NO_COLOR, EXTRA_COLOR, DEPTH, BACKING,
 } injection;
 
 static rlvk_result RLVK_CALL wait_for_draw(rlvk_handle d, uint32_t n, const rlvk_handle *fences,
@@ -268,6 +273,10 @@ static const char *run(void)
     const char *why = rl_orbis_graphics_pix1(&program, p, &packet, &draw, &request, &link);
     if (why)
         return why;
+    if (injection == BACKING) {
+        draw.color[0].format = RL_ORBIS_RGBA8;
+        draw.color[0].image.bytes_per_pixel = 4;
+    }
     inputs.ticket = link.ticket + (injection == TICKET);
     if (injection == LIMIT)
         inputs.source.max_storage_bytes = 8;
@@ -378,5 +387,51 @@ TEST(orbis_pixvk_limit) { injection = LIMIT; failure(false, "PIX1 maxStorageBuff
 TEST(orbis_pixvk_zero) { injection = NO_COLOR; failure(false, "PIX1 color_format", 0, 0, 0); }
 TEST(orbis_pixvk_mrt) { injection = EXTRA_COLOR; failure(false, "PIX1 color_format", 0, 0, 0); }
 TEST(orbis_pixvk_depth) { injection = DEPTH; failure(false, "PIX1 depth_format", 0, 0, 0); }
+
+TEST(orbis_pixvk_half_pixels)
+{
+    half_target = true;
+    CHECK(fixture(false));
+    CHECK(draw.color[0].format == RL_ORBIS_RGBA16F && draw.color[0].image.pitch == 512);
+    const char *why = run();
+    if (why)
+        fprintf(stderr, "PIXF16_STOP %s\n", why);
+    bool published_half = !why;
+    CHECK(published_half);
+    CHECK(submits == 1 && waits == 1 && invalidations == 2);
+    CHECK(rl_orbis_agc_read(base, seen, sizeof seen));
+    /** @brief Upper edge in NDC is 0.984375. At pixel centers the triangle
+     * satisfies 2(2x + 1) + 3(2y + 1) < 190.5. Each row ends in 128 pad bytes. */
+    unsigned covered = 0;
+    for (unsigned y = 0; y < 32; y++) {
+        for (unsigned x = 0; x < 64; x++) {
+            unsigned i = 128 * y + 2 * x;
+            if (x < 48 && 2 * (2 * x + 1) + 3 * (2 * y + 1) <= 190) {
+                CHECK(seen[i] == 0x80003800 && seen[i + 1] == 0x7e357c00);
+                covered++;
+            } else {
+                CHECK(seen[i] == seed[i] && seen[i + 1] == seed[i + 1]);
+            }
+        }
+    }
+    CHECK(covered == 752);
+    fprintf(stderr, "PIXVK_EXACT half %u bytes=%zu\n", covered, sizeof seen);
+    orbis_ci_test_device(NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(orbis_pixvk_half_version)
+{
+    half_target = true;
+    injection = STALE;
+    failure(false, "PIX1 stale version", 1, 1, 2);
+}
+
+TEST(orbis_pixvk_half_backing)
+{
+    half_target = true;
+    injection = BACKING;
+    failure(false, "PIX1 backing format", 0, 0, 0);
+}
 #endif
 #endif

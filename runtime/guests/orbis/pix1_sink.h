@@ -1,5 +1,5 @@
 /** @file pix1_sink.h
- * @brief One isolated, single-sample linear RGBA8 result. No live admission. */
+ * @brief One isolated, single-sample linear RGBA8 or RGBA16F result. No live admission. */
 #ifndef RELIFT_ORBIS_PIX1_SINK_H
 #define RELIFT_ORBIS_PIX1_SINK_H
 

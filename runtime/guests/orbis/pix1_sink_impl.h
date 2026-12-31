@@ -2,6 +2,7 @@
  * @brief Included by mem.c after the span writer. Never create a version,
  * reset the version table or install a backing mapping during preflight. */
 #include "pix1_sink.h"
+#include "pix1_color.h"
 #include "ps_packed_locked.h"
 
 struct rl_pix1_sink {
@@ -24,15 +25,19 @@ const char *rl_pix1_sink_begin(rl_pix1_sink **out, rl_ps_ownership mode, const r
         return "PIX1 isolated color";
     const rl_orbis_color *color = &set->colors[0];
     rl_orbis_color_sizes sizes;
-    if (color->format != RL_ORBIS_RGBA8 || color->write_mask != 15 || color->image.bytes_per_pixel != 4 ||
-        color->image.pitch % 4 || rl_orbis_color_set_size(color, 1, &sizes) != RL_COLOR_OK || sizes.tight != bytes)
-        return "PIX1 linear RGBA8";
+    const char *reason = pix1_linear_color(color);
+    if (reason)
+        return reason;
+    if ((color->format == RL_ORBIS_RGBA16F && !pix1_color_extent(&color->image)) ||
+        color->image.pitch % color->image.bytes_per_pixel ||
+        rl_orbis_color_set_size(color, 1, &sizes) != RL_COLOR_OK || sizes.tight != bytes)
+        return color->format == RL_ORBIS_RGBA8 ? "PIX1 linear RGBA8" : "PIX1 linear RGBA16F";
     rl_pix1_sink *s = calloc(1, sizeof *s);
     if (!s)
         return "PIX1 storage";
     s->owner = *owner;
     ps_plane *p = &s->plane;
-    const char *reason = ps_plane_image(p, color->image, RL_ORBIS_64KB_R_X);
+    reason = ps_plane_image(p, color->image, RL_ORBIS_64KB_R_X);
     if (!reason)
         reason = pix1_lock();
     if (!reason) {

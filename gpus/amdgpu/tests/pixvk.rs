@@ -1,16 +1,16 @@
 use relift_gpu_amdgpu::lower::{Options, PixelLimits, Stage, lower_pixel_aot};
 
-fn emit(name: &str, words: &[u32], users: u32, slots: u32) {
+fn emit(name: &str, words: &[u32], users: u32, slots: u32, z: bool) {
     let options = Options {
         color_format: 4,
         wave64: true,
         float_mode: 0xc0,
         ieee: false,
         dx10_clamp: Some(false),
-        ..Options::graphics(Stage::Pixel, users, 0x302)
+        ..Options::graphics(Stage::Pixel, users, if z { 0x402 } else { 0x302 })
     };
     let limits = PixelLimits {
-        ranges: 1,
+        ranges: u32::from(!z),
         slots,
         fuel: 8,
     };
@@ -63,7 +63,7 @@ fn private_triangle() {
         0x0000_0404,
         0xbf81_0000,
     ];
-    emit("column", &column, 2, 0);
+    emit("column", &column, 2, 0, false);
     let material = [
         0xf40c_0200,
         0x0400_0000,
@@ -83,5 +83,16 @@ fn private_triangle() {
         0x0000_0908,
         0xbf81_0000,
     ];
-    emit("material", &material, 3, 2);
+    emit("material", &material, 3, 2, false);
+    let position = [
+        0x7e06_02ff,
+        0x8000_0000,
+        0x5e08_0702,
+        0x7e0a_02ff,
+        0x7e35_7c00,
+        0xf800_1c0f,
+        0x0000_0504,
+        0xbf81_0000,
+    ];
+    emit("position", &position, 2, 0, true);
 }

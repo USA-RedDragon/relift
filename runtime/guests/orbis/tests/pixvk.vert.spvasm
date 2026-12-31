@@ -17,7 +17,7 @@ OpDecorate %position BuiltIn Position
 %two = OpConstant %int 2
 %low = OpConstant %float -1
 %high = OpConstant %float 0.984375
-%zero = OpConstant %float 0
+%z = OpConstant %float 0.5
 %w = OpConstant %float 1
 %main = OpFunction %void None %fn
 %block = OpLabel
@@ -26,7 +26,7 @@ OpDecorate %position BuiltIn Position
 %bottom = OpIEqual %bool %i %two
 %x = OpSelect %float %right %high %low
 %y = OpSelect %float %bottom %high %low
-%pos = OpCompositeConstruct %vec %x %y %zero %w
+%pos = OpCompositeConstruct %vec %x %y %z %w
 OpStore %position %pos
 OpReturn
 OpFunctionEnd

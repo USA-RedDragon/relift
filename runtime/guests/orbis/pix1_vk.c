@@ -3,6 +3,7 @@
 #include "pix1_vk.h"
 #ifdef RL_ORBIS_PIX1_DIAGNOSTIC
 #include "draw.h"
+#include "pix1_color.h"
 #include "resident_budget.h"
 #include "draw_procs.h"
 #include <relift/hwprofile.h>
@@ -33,6 +34,7 @@ typedef struct {
     plane images[1 + RL_PIX1_SLOTS];
     uint32_t slots, storage;
     VkExtent2D extent;
+    VkFormat color_format;
     size_t bytes;
     PFN_vkGetPhysicalDeviceImageFormatProperties formats;
 #define FIELD(name) PFN_vk##name name;
@@ -173,12 +175,19 @@ static const char *shape(pix_job *j, const rl_pix1_fixture *f, rl_pix1_source *s
             pair->sampler[0] != (use->opcode ? 0x08000092u : 0) || pair->sampler[1] || pair->sampler[2] || pair->sampler[3])
             return "PIX1 RGBA8 use";
     }
-    const rl_orbis_attachment *a = &f->draw->color[0].image;
-    if (!a->width || !a->height || a->width > 16384 || a->height > 16384 || f->draw->count != 3 ||
+    const rl_orbis_color *color = f->draw->color;
+    const rl_orbis_attachment *a = &color->image;
+    why = pix1_linear_color(color);
+    if (why)
+        return why;
+    if (pix1_color_info(color) != link->color_info)
+        return "PIX1 backing format";
+    if (!pix1_color_extent(a) || f->draw->count != 3 ||
         f->draw->instances != 1 || f->draw->primitive != RL_ORBIS_PRIM_TRIANGLES)
         return "PIX1 private triangle";
     j->extent = (VkExtent2D){ a->width, a->height };
-    j->bytes = (size_t)a->width * a->height * 4;
+    j->color_format = rl_orbis_color_desc(color)->view[0];
+    j->bytes = (size_t)a->width * a->height * a->bytes_per_pixel;
     j->slots = src->slot_capacity;
     j->storage = 3 + !!j->slots;
     const rl_orbis_graphics *vs = link->vertex;
@@ -258,16 +267,16 @@ static const char *image(pix_job *j, unsigned index, uint32_t w, uint32_t h, con
 {
     plane *p = &j->images[index];
     const rlvk_dev *v = j->v;
-    VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+    VkFormat format = index ? VK_FORMAT_R8G8B8A8_UNORM : j->color_format;
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
         (index ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
     VkImageFormatProperties caps;
     if (rl_vkdev_result(j->formats((VkPhysicalDevice)(uintptr_t)v->phys, format, VK_IMAGE_TYPE_2D,
                                    VK_IMAGE_TILING_OPTIMAL, usage, 0, &caps)))
-        return "PIX1 RGBA8 usage";
+        return format == VK_FORMAT_R8G8B8A8_UNORM ? "PIX1 RGBA8 usage" : "PIX1 RGBA16F usage";
     if (w > caps.maxExtent.width || h > caps.maxExtent.height || !(caps.sampleCounts & VK_SAMPLE_COUNT_1_BIT))
         return "PIX1 image extent or sample count";
-    uint64_t bytes = (uint64_t)w * h * 4;
+    uint64_t bytes = index ? (uint64_t)w * h * 4 : j->bytes;
     if (bytes > caps.maxResourceSize || bytes > j->budget.item)
         return "PIX1 image size";
     const char *why = buffer(j, &p->upload, (size_t)bytes, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT);
@@ -425,7 +434,7 @@ static const char *descriptors(pix_job *j)
 
 static const char *pipeline(pix_job *j, const rl_pix1_link *link)
 {
-    VkAttachmentDescription color = { .format = VK_FORMAT_R8G8B8A8_UNORM, .samples = VK_SAMPLE_COUNT_1_BIT,
+    VkAttachmentDescription color = { .format = j->color_format, .samples = VK_SAMPLE_COUNT_1_BIT,
         .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
