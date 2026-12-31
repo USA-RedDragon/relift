@@ -5,7 +5,7 @@ from test_vk_readback import between, run, runtime, preamble, vk
 core = runtime / 'core'
 source = (core / 'vkdev.c').read_text()
 wrappers = between(source, 'static rlvk_gipa_fn driver_instance', 'static bool g_tried')
-watch = between((core / 'present.c').read_text(), '    if (keep)\n        pc_write(p, n);', '    if (capture)\n        keep_capture(p);')
+watch = between((core / 'present.c').read_text(), '    if (keep)\n        pc_capture(p, n);', '    if (capture)\n        keep_capture(p);')
 flip = (vk / 'vk_flip.c').read_text()
 ready = between(flip, 'void vkf_flip_device_ready(', '\n}') + '\n}'
 wait = between(flip, '        VkResult r = j.wait(', '        int64_t t = mono_ns();')
@@ -16,7 +16,7 @@ run(preamble + '''
 #define RLVK_ERROR_EXTENSION_NOT_PRESENT -7
 #define RLVK_FORMAT_B8G8R8A8_UNORM 1
 #define RLVK_FORMAT_B8G8R8A8_SRGB 2
-#define pc_write(...) ((void)0)
+#define pc_capture(...) ((void)0)
 #define hdr_preview(...) ((void)0)
 #define rl_flashwatch_push(f,work,pixels,w,h,stride,bgra) png(pixels)
 typedef int rlvk_result;
