@@ -10,6 +10,8 @@ use crate::Inst;
 use crate::cfg::WaveSize;
 pub(super) mod exits;
 mod loops;
+mod reads;
+use crate::lower::{Register, RegisterAccess};
 use exits::{Action, Exits};
 
 /// Exact table capacities and a shared iteration budget. Version one also
@@ -57,8 +59,51 @@ pub struct PixelAot {
     pub limits: PixelLimits,
 }
 
+pub(super) struct Memory {
+    pub(super) rows: Vec<Option<RegisterAccess>>,
+    sites: Vec<PixelSite>,
+}
+
+impl Memory {
+    fn collect(graph: &Graph, wide: bool, limits: PixelLimits) -> Res<Self> {
+        let mut rows = vec![None; graph.nodes.len()];
+        let mut sites = Vec::new();
+        for (n, node) in graph.nodes.iter().enumerate() {
+            let i = &node.inst;
+            if !reads::handles(i) {
+                continue;
+            }
+            let mut row = reads::access(i)?;
+            let kind = match i.encoding().name {
+                "ENC_SMEM" => 1,
+                "ENC_MUBUF" | "ENC_MTBUF" => 2,
+                "ENC_FLAT_GLBL" => 3,
+                _ => return Err(stop("PIX1 read class")),
+            };
+            if kind != 1 {
+                row.record(Register::Scalar(126), false);
+                if wide {
+                    row.record(Register::Scalar(127), false);
+                }
+            }
+            sites.push(PixelSite {
+                id: sites.len() as u32 + 1,
+                kind,
+                dwords: row.write.len() as u32,
+                node: n as u32,
+            });
+            rows[n] = Some(row);
+        }
+        if sites.is_empty() != (limits.ranges == 0) {
+            return Err(stop("PIX1 range capacity"));
+        }
+        Ok(Self { rows, sites })
+    }
+}
+
 pub(super) struct Invocation<'a> {
     exits: Exits<'a>,
+    memory: &'a Memory,
     issue: u32,
     pub(super) fault: u32,
     fuel: u32,
@@ -67,7 +112,7 @@ pub(super) struct Invocation<'a> {
 }
 
 impl<'a> Invocation<'a> {
-    fn begin(t: &mut Tx, limits: PixelLimits, exits: Exits<'a>) -> Self {
+    fn begin(t: &mut Tx, limits: PixelLimits, exits: Exits<'a>, memory: &'a Memory) -> Res<Self> {
         t.m.deco(t.buf, 24, &[]);
         t.m.deco(t.mem, 24, &[]);
         let block = t.m.t_struct_unique(&[t.u32t]);
@@ -82,6 +127,7 @@ impl<'a> Invocation<'a> {
         let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
         let real = t.not_b(inactive);
         let this = Self {
+            memory,
             exits,
             issue: t.var(1),
             fuel,
@@ -112,7 +158,11 @@ impl<'a> Invocation<'a> {
             fast_scalar::reject(t, fault, bad, 1 << 15);
         }
         this.check(t);
-        this
+        if limits.ranges != 0 {
+            reads::init(t, fault, limits.ranges)?;
+            this.check(t);
+        }
+        Ok(this)
     }
 
     pub(super) fn loop_body(
@@ -164,6 +214,27 @@ impl<'a> Invocation<'a> {
         if self.exits.emit_mask(t, n) {
             return Ok(());
         }
+        if let Some(row) = &self.memory.rows[n] {
+            let vector = row.read.contains(&Register::Scalar(126));
+            let issued = if vector {
+                let live = t.ld(self.issue);
+                let exec = t.sreg(126);
+                let active = t.op(op::BITWISE_AND, live, exec);
+                let enabled = t.nz(active);
+                t.and_b(self.real, enabled)
+            } else {
+                self.exits.scalar_issue(
+                    t,
+                    self.issue,
+                    self.real,
+                    i.encoding().name == "ENC_SMEM",
+                )?
+            };
+            let lane = t.cu(0);
+            t.when(issued, |t| reads::emit(t, self.fault, lane, i))?;
+            self.check(t);
+            return Ok(());
+        }
         if self.exits.kill_before(n) {
             let exec = t.sreg(126);
             let issued = self.exits.scalar_issue(t, self.issue, self.real, true)?;
@@ -210,7 +281,7 @@ pub fn lower_pixel_aot(
     {
         return Err(stop("PIX1 numeric mode"));
     }
-    if !(1..=65536).contains(&limits.fuel) || limits.ranges != 0 || limits.slots != 0 {
+    if !(1..=65536).contains(&limits.fuel) || limits.ranges > 64 || limits.slots != 0 {
         return Err(stop("PIX1 limits"));
     }
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("PIX1 decode or control"))?;
@@ -257,7 +328,8 @@ pub fn lower_pixel_aot(
     }
     let mut launch_options = options.clone();
     launch_options.combined_sampler = false;
-    facts::prove_live(&graph, &plan, &launch_options, &exits)?;
+    let memory = Memory::collect(&graph, options.wave64, limits)?;
+    facts::prove_live(&graph, &plan, &launch_options, &exits, &memory)?;
     let mut t = Tx::buffers(&launch_options, 1, true);
     t.projected_masks = true;
     t.flush = true;
@@ -268,7 +340,7 @@ pub fn lower_pixel_aot(
     t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
-    let live = Invocation::begin(&mut t, limits, exits);
+    let live = Invocation::begin(&mut t, limits, exits, &memory)?;
     let barycentric = inputs.channels != [0; 4];
     launch::emit(&mut t, &launch_options, !barycentric)?;
     let initial = t.bit(live.real);
@@ -309,7 +381,7 @@ pub fn lower_pixel_aot(
         shader_mask,
         channels: inputs.channels,
         barycentric,
-        sites: Vec::new(),
+        sites: memory.sites,
         uses: Vec::new(),
         limits,
     })

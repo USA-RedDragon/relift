@@ -177,7 +177,7 @@ impl Plan {
 
 /// Tx::format admits uniform 8/16/32-bit fields only. Unpack checked
 /// words, then use the same numeric conversion and missing alpha as VMEM.
-fn channels(t: &mut Tx, fmt: Fmt, words: [u32; 4], valid: u32) -> [u32; 4] {
+pub(super) fn channels(t: &mut Tx, fmt: Fmt, words: [u32; 4], valid: u32) -> [u32; 4] {
     let zero = t.cu(0);
     let one = t.format_one(fmt);
     let full = t.cu(u32::MAX);

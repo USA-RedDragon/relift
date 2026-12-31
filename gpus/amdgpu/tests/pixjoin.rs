@@ -105,3 +105,21 @@ fn retired_center() {
     let error = lower_pixel_aot(&words, &o, 0, LIMITS).unwrap_err();
     assert!(error.to_string().contains("PIX1 reduction mask"));
 }
+const READ: [u32; 2] = [0xf408_0300, 0xfa00_0000];
+const WAIT: u32 = 0xbf8c_0000;
+
+#[test]
+fn scalar_to_color() {
+    let mut words = [READ[0], READ[1], WAIT, 0x7e08_020c, COLOR, 0x0404_0404, END];
+    let limits = PixelLimits {
+        ranges: 1,
+        ..LIMITS
+    };
+    let p = lower_pixel_aot(&words, &launch(), 0, limits).unwrap();
+    assert_eq!(p.sites.len(), 1);
+    assert_eq!(p.sites[0].dwords, 4);
+    dump("scalar", &p);
+    words[2] = 0xbf8c_0170;
+    let error = lower_pixel_aot(&words, &launch(), 0, limits).unwrap_err();
+    assert!(error.to_string().contains("LGKM completion"));
+}

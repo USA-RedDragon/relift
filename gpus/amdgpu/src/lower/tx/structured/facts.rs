@@ -1,6 +1,8 @@
+use super::live::Memory;
 use super::live::exits::{Action, Exits};
 use super::{Flow, Graph, MaskWidth, Options, Res, stop};
 use crate::Inst;
+use crate::lower::{Register, RegisterAccess};
 use crate::regions::Plan;
 use std::collections::BTreeSet;
 
@@ -238,6 +240,61 @@ impl Facts {
         let pairs = MaskWidth::from_wide(options.wave64).clobbered(written);
         self.masks &= !pairs;
         self.coverage &= !pairs;
+        Ok(())
+    }
+
+    /// A scalar issue has a real representative on every path here: the
+    /// only selectable edges depend on ready uniform scalar expressions,
+    /// no helper affects a real value, and no quiet exit has been crossed.
+    fn live_read(&mut self, i: &Inst, options: &Options, row: &RegisterAccess) -> Res<()> {
+        if self.exported {
+            return Err(stop("PIX1 read after DONE"));
+        }
+        let scalar = i.encoding().name == "ENC_SMEM";
+        for &src in &row.read {
+            match src {
+                Register::Scalar(126 | 127) if !scalar => (),
+                Register::Scalar(r @ 0..=105) => self.source(r)?,
+                Register::Vector(v @ 0..=255) => self.source(256 + v)?,
+                _ => return Err(stop("PIX1 invalid read operand")),
+            }
+        }
+        if scalar {
+            if self.retired {
+                return Err(stop("PIX1 scalar after retirement"));
+            }
+            let (dst, words) = super::Tx::pixel_snapshot_span(i)?;
+            if dst + words > 106
+                || !row
+                    .write
+                    .iter()
+                    .copied()
+                    .eq((dst..dst + words).map(Register::Scalar))
+            {
+                return Err(stop("PIX1 scalar span"));
+            }
+            return self.issue(i, options);
+        }
+        if !row.read.contains(&Register::Scalar(126)) || !self.full {
+            return Err(stop("PIX1 vector issue"));
+        }
+        let Some(&Register::Vector(start)) = row.write.first() else {
+            return Err(stop("PIX1 vector result"));
+        };
+        let end = start + row.write.len() as u32;
+        if end > 256
+            || !row
+                .write
+                .iter()
+                .copied()
+                .eq((start..end).map(Register::Vector))
+        {
+            return Err(stop("PIX1 vector span"));
+        }
+        for v in start..end {
+            self.write_vector(v as usize, options)?;
+        }
+        self.vm.issue(start..end);
         Ok(())
     }
 
@@ -890,8 +947,18 @@ pub(super) fn prove_live(
     plan: &Plan,
     options: &Options,
     exits: &Exits<'_>,
+    memory: &Memory,
 ) -> Res<()> {
-    prove_inner(graph, plan, options, false, true, None, Mode::Live(exits)).map(|_| ())
+    prove_inner(
+        graph,
+        plan,
+        options,
+        false,
+        true,
+        None,
+        Mode::Live(exits, memory),
+    )
+    .map(|_| ())
 }
 
 pub(super) fn prove(
@@ -938,7 +1005,7 @@ pub(super) fn checked_images(
 
 #[derive(Clone, Copy)]
 enum Mode<'a> {
-    Live(&'a Exits<'a>),
+    Live(&'a Exits<'a>, &'a Memory),
     Ordinary,
     Checked { math: bool },
     Images { math: bool },
@@ -973,7 +1040,7 @@ fn prove_inner(
         crate::lower::mrt_exports(&[first.inst, second.inst], options.color_format)
             .map_err(|reason| stop(&reason))?;
     }
-    let live = matches!(mode, Mode::Live(_));
+    let live = matches!(mode, Mode::Live(..));
     if !checked && !live {
         retirement(
             graph,
@@ -1022,8 +1089,15 @@ fn prove_inner(
     while let Some(n) = pending.pop_first() {
         let node = &graph.nodes[n];
         let mut state = incoming[n].unwrap();
-        if let Mode::Live(exits) = mode {
-            state.live_step(&node.inst, options, exits.action(n))?;
+        if let Mode::Live(exits, memory) = mode {
+            if let Some(row) = &memory.rows[n] {
+                if exits.action(n) != Action::Ordinary {
+                    return Err(stop("PIX1 memory control"));
+                }
+                state.live_read(&node.inst, options, row)?;
+            } else {
+                state.live_step(&node.inst, options, exits.action(n))?;
+            }
         } else if node.inst.name() == "S_XOR_B64" && coverage.is_some_and(|c| c.control.masked[n]) {
             state.scc = false;
         } else if let Some(c) = coverage.filter(|c| c.transition(n)) {
@@ -1082,7 +1156,7 @@ fn prove_inner(
             }
         }
         for to in node.flow.successors() {
-            if let Mode::Live(exits) = mode {
+            if let Mode::Live(exits, _) = mode {
                 if let Flow::Branch { taken, fallthrough } = node.flow {
                     let follows = match exits.action(n) {
                         Action::Exit(_) | Action::Fixed(false) => to == fallthrough,
