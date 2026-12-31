@@ -20,7 +20,7 @@ fn path(p: &[Inst], skip: bool) -> Result<(), String> {
     let mut blocked = 0u128;
     let mut constants = 0u128;
     let mut written = 0u128;
-    let mut tickets = [0u32; 256];
+    let mut sample_ids = [0u32; 256];
     let mut issued = 0u32;
     let mut count = 0u32;
     let mut whole = false;
@@ -110,8 +110,8 @@ fn path(p: &[Inst], skip: bool) -> Result<(), String> {
                     blocked = 0;
                 }
                 count = count.min((w & 15) | ((w >> 10) & 48));
-                for (v, &ticket) in state.values.iter_mut().zip(&tickets) {
-                    if *v == Value::Pending && ticket <= issued - count {
+                for (v, &sample_id) in state.values.iter_mut().zip(&sample_ids) {
+                    if *v == Value::Pending && sample_id <= issued - count {
                         *v = Value::Ready;
                     }
                 }
@@ -165,7 +165,7 @@ fn path(p: &[Inst], skip: bool) -> Result<(), String> {
                 issued += 1;
                 count += 1;
                 state.values[d..d + n].fill(Value::Pending);
-                tickets[d..d + n].fill(issued);
+                sample_ids[d..d + n].fill(issued);
             }
             "V_MAC_F32" | "V_MUL_F32" | "V_MAX_F32" | "V_CVT_PKRTZ_F16_F32" | "V_MAD_F32"
                 if whole || restored =>
