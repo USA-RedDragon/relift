@@ -166,6 +166,41 @@ fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A zero-initialized RAM byte makes the selector unknown to discovery.
+/// Bank one alone writes the expected marker. Bank zero's continuation
+/// is also lifted, so a stale direct edge returns the wrong picture.
+fn window_switch() -> Vec<u8> {
+    let mut rom = program();
+    rom[..3].copy_from_slice(&[0x4c, 0x00, 0x81]);
+    rom[0x100..0x107].copy_from_slice(&[0xa5, 0x10, 0x09, 0x28, 0x8d, 0x26, 0x20]);
+    for bank in 0..4 {
+        let at = bank * 0x4000 + 0x107;
+        let marker = if bank == 1 { 0x55 } else { 0 };
+        rom[at..at + 6].copy_from_slice(&[0xa9, marker, 0x8d, 0x00, 0x42, 0x60]);
+    }
+    rom
+}
+
+#[test]
+fn a_window_store_continues_in_the_new_bank() {
+    if no_clang() {
+        return;
+    }
+    let (root, host, stderr) = build("e2e-supervision-switch", &window_switch());
+    let out = run(&root, &host);
+    assert!(
+        out.status.success(),
+        "{stderr}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        expected_frame(0)
+    );
+    assert!(read(&host, "unresolved.txt").is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_call_under_an_unknown_bank_is_lifted_in_every_bank_and_runs() {
     if no_clang() {
