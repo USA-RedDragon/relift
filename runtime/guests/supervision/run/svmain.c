@@ -81,19 +81,11 @@ __attribute__((export_name("relift_frame_ms"))) double relift_frame_ms(void)
 
 static bool next_pad(host *h)
 {
-    uint32_t keys;
     do {
-        if (!rl_channel_keys(&keys))
+        if (!rl_channel_frame())
             return false;
     } while (rl_wasm_menu_frame());
-    static const uint8_t buttons[] = {SV_PAD_A, SV_PAD_B, SV_PAD_SELECT, SV_PAD_START,
-                                      SV_PAD_RIGHT, SV_PAD_LEFT, SV_PAD_UP, SV_PAD_DOWN};
     sv_poll_ports(&h->m);
-    uint8_t held = (uint8_t)~h->m.pad;
-    for (unsigned i = 0; i < sizeof buttons; i++)
-        if (keys & (1u << i))
-            held |= buttons[i];
-    sv_set_pad(&h->m, held);
     return true;
 }
 #endif

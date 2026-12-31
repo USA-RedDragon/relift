@@ -142,11 +142,16 @@ function withRuntimeNotices(program, notices) {
 }
 
 /** Run a built program through the host channel: key messages in, framed video out. */
-export async function runFrames({ module, keys }) {
+export async function runFrames({ module, keys, events = [] }) {
   const tree = new Tree();
   tree.mkdir('/relift');
-  const input = new Uint8Array(keys.length * 12);
-  keys.forEach((k, i) => { input.set([75, 0, 0, 0, 4, 0, 0, 0, k & 255, (k >> 8) & 255, (k >> 16) & 255, k >>> 24], i * 12); });
+  const input = new Uint8Array(keys.length * 12 + events.reduce((n, e) => n + (e?.length ?? 0), 0));
+  let pos = 0;
+  keys.forEach((k, i) => {
+    if (events[i]) { input.set(events[i], pos); pos += events[i].length; }
+    input.set([75, 0, 0, 0, 4, 0, 0, 0, k & 255, (k >> 8) & 255, (k >> 16) & 255, k >>> 24], pos);
+    pos += 12;
+  });
   tree.write('/relift/in', input); tree.write('/relift/out', new Uint8Array(0));
   const r = await runWasi({ module, args: ['program'], tree, preopens: { '/relift': '/relift' } });
   const data = tree.read('/relift/out'), frames = [];
@@ -160,7 +165,7 @@ export async function runFrames({ module, keys }) {
 
 /**
  * Run a built program live over the host channel. Optional `onExports` runs before `_start`.
- * `nextKeys()` is asked for the key mask of each frame and may block (it paces the program);
+ * `nextKeys()` is asked for the frame word (DS pen, otherwise zero) and may block (it paces the program);
  * returning null ends the run. `onFrame(rgb, w, h)`
  * gets each video frame as it is written and `onAudio({rate, channels, samples})` each audio message.
  */

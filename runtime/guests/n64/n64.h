@@ -302,6 +302,8 @@ enum {
  * console. A port with no controller answers the joybus as an empty port.
  */
 RL_RUNTIME_API void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t y);
+/** @brief Latch one standard controller from the declared ports. */
+void rl_n64_poll_pad(rl_n64 *m, unsigned port);
 /** @brief Unplugs the controller of port. */
 RL_RUNTIME_API void rl_n64_pad_remove(rl_n64 *m, unsigned port);
 /** @brief The native ports of the Nintendo 64 (generated from relift-input): declare them with rl_ports_declare. */

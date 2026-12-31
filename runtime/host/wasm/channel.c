@@ -11,6 +11,23 @@ static FILE *out;
 static FILE *in;
 
 #ifdef __wasm__
+#include "core.h"
+#include <relift/ports.h>
+
+__attribute__((export_name("relift_key_legend"))) const char *relift_key_legend(void)
+{
+    static char text[16384];
+    static uint32_t serial;
+    static bool sent;
+    uint32_t next = rl_ports_binding_serial();
+    if (sent && next == serial)
+        return NULL;
+    rl_ports_key_legend(text, sizeof text);
+    serial = next;
+    sent = true;
+    return text;
+}
+
 __attribute__((export_name("relift_save_flush"))) void relift_save_flush(void) {}
 #endif
 
@@ -130,7 +147,7 @@ bool rl_channel_relative_mouse(bool enabled)
     return send('R', &mode, 1, NULL, 0);
 }
 
-bool rl_channel_keys(uint32_t *mask)
+bool rl_channel_keys(uint32_t *pen)
 {
     uint8_t h[8], b[4];
     for (;;) {
@@ -152,6 +169,6 @@ bool rl_channel_keys(uint32_t *mask)
     }
     if (h[0] != 'K' || h[4] != 4 || h[5] || h[6] || h[7] || fread(b, 4, 1, in) != 1)
         return false;
-    *mask = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+    *pen = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
     return true;
 }

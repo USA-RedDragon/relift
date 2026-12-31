@@ -7,7 +7,7 @@
  *
  * A message is an 8-byte header (kind, three zero bytes, payload length as u32 little-endian) and the payload.
  * Guest to host: 'V' video (u16 width, u16 height, then width*height RGB bytes) and 'A' audio (u32 rate,
- * u16 channels, u16 zero, then signed 16-bit samples), and 'H' motor state (u8 player, low and high duties). Host to guest: 'K' input (u32 key mask), 'E' menu event (four i32, menu_wire.h, handled before the next 'K'). Guest to host also: 'M' menu overlay and 'P' picture place.
+ * u16 channels, u16 zero, then signed 16-bit samples), and 'H' motor state (u8 player, low and high duties). Host to guest: 'K' frame request (u32 pen data or zero), 'E' input event (four i32, menu_wire.h, handled before the next 'K'). Guest to host also: 'M' menu overlay and 'P' picture place.
  */
 #ifndef RELIFT_HOST_WASM_CHANNEL_H
 #define RELIFT_HOST_WASM_CHANNEL_H
@@ -22,7 +22,7 @@ bool rl_channel_open(void);
 bool rl_channel_video(uint16_t width, uint16_t height, const uint8_t *rgb);
 /** @brief Sends interleaved 16-bit samples. False when the host went away. */
 bool rl_channel_audio(uint32_t rate, uint16_t channels, const int16_t *samples, size_t frames);
-/** @brief Sets what gets each 'E' event (16 bytes, menu_wire.h) the host sends before a key mask. */
+/** @brief Sets what gets each 'E' event (16 bytes, menu_wire.h) the host sends before a frame word. */
 void rl_channel_on_event(void (*fn)(const uint8_t event[16]));
 /** @brief Registers the callback for a zero-payload 'F' save flush before the next 'K'. */
 void rl_channel_on_flush(void (*fn)(void));
@@ -44,6 +44,13 @@ bool rl_channel_transfer_picker(uint8_t port);
 /** @brief Sends where the picture goes inside the overlay's window ('P': four u16 x, y, w, h in window pixels; zeros: the host's own fit). */
 bool rl_channel_picture(uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 /** @brief Blocks for the next input message; false at the host's end of input. */
-bool rl_channel_keys(uint32_t *mask);
+bool rl_channel_keys(uint32_t *pen);
+
+/** @brief Process input events up to the next frame request on a host without a pen. */
+static inline bool rl_channel_frame(void)
+{
+    uint32_t unused;
+    return rl_channel_keys(&unused);
+}
 
 #endif

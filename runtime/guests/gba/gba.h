@@ -372,6 +372,8 @@ void rl_gba_declare_settings(void);
  * reading the p1 port, and raises the KEYCNT interrupt when it now holds.
  */
 void rl_gba_keypad_set(rl_gba *g, uint16_t pressed);
+/** @brief Latch the current port input until the next host frame. */
+void rl_gba_keypad_poll(rl_gba *g);
 /** @brief Reads the keys from the p1 port of rl_gba_ports again (the default). */
 void rl_gba_keypad_use_ports(rl_gba *g);
 /** @brief The keys as the keypad last saw them, one bit per key as in rl_gba_keypad_set. */

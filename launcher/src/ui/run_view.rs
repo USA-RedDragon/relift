@@ -1,8 +1,6 @@
-//! Run a built program in the page: its frames on a canvas, the keyboard (and a
-//! controller, which reaches the app as keys) as its pad.
+//! Run a built program in the page. The bridge forwards physical input to the running module.
 
 use super::navigation::Navigate as _;
-use super::padmap::PadMap;
 use crate::platform::{Audio, NoAudio, Player, Playing};
 use egui::{
     pos2, vec2, Color32, ColorImage, Key, Rect, RichText, TextureHandle, TextureOptions, Ui, Vec2,
@@ -38,7 +36,6 @@ pub(super) struct RunView {
     name: String,
     playing: Option<Box<dyn Playing>>,
     texture: Option<TextureHandle>,
-    pad: &'static PadMap,
     last: u32,
     overlay: Option<TextureHandle>,
     told: Option<(Rect, f32)>,
@@ -48,8 +45,6 @@ impl RunView {
     /// The page before running: what the program can reach, and the button that starts it
     /// (audio may only start after a choice the user makes).
     pub(super) fn ready(name: String, program: Vec<u8>, player: Arc<dyn Player>) -> Self {
-        let info = crate::backend::browser_info(&program);
-        let pad = PadMap::for_guest(info.as_ref().map(|doc| doc.identity.platform.as_str()));
         Self {
             player,
             audio: Arc::new(NoAudio),
@@ -59,7 +54,6 @@ impl RunView {
             name,
             playing: None,
             texture: None,
-            pad,
             last: u32::MAX,
             overlay: None,
             told: None,
@@ -303,8 +297,8 @@ impl RunView {
         let Some(playing) = self.playing.as_mut() else {
             return false;
         };
-        let mut keys = ui.input(|i| self.pad.keyboard(|k| i.key_down(k)))
-            | self.pad.gamepad(&self.player.pad());
+        self.player.poll_input();
+        let mut pen = 0;
         while let Some(frame) = playing.frame() {
             let image = ColorImage::from_rgb([frame.width, frame.height], &frame.rgb);
             match &mut self.texture {
@@ -366,7 +360,7 @@ impl RunView {
                     }) {
                         let p = (pos - screen.min) / screen.size();
                         if (0.0..1.0).contains(&p.x) && (0.0..1.0).contains(&p.y) {
-                            keys |=
+                            pen =
                                 1 << 12 | ((p.x * 256.) as u32) << 16 | ((p.y * 192.) as u32) << 24;
                         }
                     }
@@ -400,9 +394,9 @@ impl RunView {
         }
         // The browser can cancel a contact between paints. Re-submit a held stylus
         // even at the same pixel; the bridge compares against the worker's actual mask.
-        if keys != self.last || (cfg!(target_arch = "wasm32") && keys & (1 << 12) != 0) {
-            self.last = keys;
-            playing.keys(keys);
+        if pen != self.last || (cfg!(target_arch = "wasm32") && pen & (1 << 12) != 0) {
+            self.last = pen;
+            playing.keys(pen);
         }
         ui.ctx().request_repaint();
         false
@@ -538,76 +532,10 @@ mod tests {
         assert!(!view.started());
     }
 
-    #[test]
-    fn a_controller_and_the_keyboard_both_drive_the_pad_mask() {
-        use crate::ui::padmap::PadState;
-        use std::sync::Mutex;
-        type Sent = Arc<Mutex<Vec<u32>>>;
-        struct Pad(Sent, Mutex<PadState>);
-        struct Record(Sent);
-        impl Playing for Record {
-            fn frame(&mut self) -> Option<crate::platform::Frame> {
-                None
-            }
-            fn keys(&mut self, mask: u32) {
-                self.0.lock().unwrap().push(mask);
-            }
-            fn stop(&mut self) {}
-        }
-        impl Player for Pad {
-            fn start(&self, _: Vec<u8>, _: Vec<(String, Vec<u8>)>) -> Box<dyn Playing> {
-                Box::new(Record(self.0.clone()))
-            }
-            fn pad(&self) -> PadState {
-                *self.1.lock().unwrap()
-            }
-        }
-        let sent = Sent::default();
-        let player = Arc::new(Pad(sent.clone(), Mutex::new(PadState::default())));
-        let mut view = RunView::ready("pad".into(), vec![], player.clone());
-        view.begin();
-        let ctx = egui::Context::default();
-        crate::ui::install_fonts(&ctx);
-        let body = Rect::from_min_size(pos2(0., 0.), vec2(800., 600.));
-        let mut frame = |events: Vec<egui::Event>| {
-            let raw = egui::RawInput {
-                events,
-                screen_rect: Some(body),
-                ..Default::default()
-            };
-            let _ = crate::test_frame(&ctx, raw, |ui| {
-                view.show_in(
-                    ui,
-                    body,
-                    false,
-                    &crate::platform::NoPicker,
-                    &crate::platform::MemFiles::default(),
-                    &crate::platform::NoDisplay,
-                );
-            });
-        };
-        frame(vec![]);
-        *player.1.lock().unwrap() = PadState {
-            buttons: 1 << 1 | 1 << 12,
-            axes: [0.; 4],
-        };
-        frame(vec![]);
-        frame(vec![egui::Event::Key {
-            key: Key::X,
-            physical_key: Some(Key::X),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }]);
-        *player.1.lock().unwrap() = PadState::default();
-        frame(vec![]);
-        assert_eq!(*sent.lock().unwrap(), vec![0, 1 | 64, 1 | 2 | 64, 2]);
-    }
-
     #[derive(Clone, Default)]
     struct InputCapture {
         masks: Arc<std::sync::Mutex<Vec<u32>>>,
-        pad: Arc<std::sync::Mutex<super::super::padmap::PadState>>,
+        polls: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     impl Player for InputCapture {
@@ -615,8 +543,9 @@ mod tests {
             Box::new(self.clone())
         }
 
-        fn pad(&self) -> super::super::padmap::PadState {
-            *self.pad.lock().unwrap()
+        fn poll_input(&self) {
+            self.polls
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -630,24 +559,6 @@ mod tests {
         }
 
         fn stop(&mut self) {}
-    }
-
-    fn input_view(guest: &str, capture: &InputCapture) -> RunView {
-        let mut info = relift_info::Info::new("test");
-        info.identity.platform = guest.to_owned();
-        let doc = info.to_bytes();
-        let size = |n: usize| {
-            assert!((128..16384).contains(&n));
-            [n as u8 | 128, (n >> 7) as u8]
-        };
-        let mut program = b"\0asm\x01\0\0\0\x05\x03\x01\0\x01\x0b".to_vec();
-        program.extend(size(doc.len() + 7));
-        program.extend([1, 0, 0x41, 0, 0x0b]);
-        program.extend(size(doc.len()));
-        program.extend(doc);
-        let mut view = RunView::ready("input".into(), program, Arc::new(capture.clone()));
-        view.begin();
-        view
     }
 
     fn input_frame(ctx: &egui::Context, view: &mut RunView, key: Option<(Key, bool)>) {
@@ -672,61 +583,16 @@ mod tests {
     }
 
     #[test]
-    fn ds_keyboard_uses_the_native_bindings() {
+    fn input_is_polled_before_video_and_never_packed_by_the_view() {
         let capture = InputCapture::default();
-        let mut view = input_view("nds", &capture);
+        let mut view = RunView::ready("input".into(), Vec::new(), Arc::new(capture.clone()));
+        view.begin();
         let ctx = egui::Context::default();
-        input_frame(&ctx, &mut view, None);
-        for key in [Key::W, Key::Q, Key::S, Key::A, Key::X, Key::Z] {
-            input_frame(&ctx, &mut view, Some((key, true)));
-            input_frame(&ctx, &mut view, Some((key, false)));
-        }
-        assert_eq!(
-            *capture.masks.lock().unwrap(),
-            [0, 0x100, 0, 0x200, 0, 0x400, 0, 0x800, 0, 1, 0, 2, 0]
-        );
-    }
-
-    #[test]
-    fn ds_gamepad_uses_the_native_bindings() {
-        let capture = InputCapture::default();
-        let mut view = input_view("nds", &capture);
-        let ctx = egui::Context::default();
-        input_frame(&ctx, &mut view, None);
-        for button in [5, 4, 3, 2] {
-            capture.pad.lock().unwrap().buttons = 1 << button;
-            input_frame(&ctx, &mut view, None);
-            capture.pad.lock().unwrap().buttons = 0;
-            input_frame(&ctx, &mut view, None);
-        }
-        assert_eq!(
-            *capture.masks.lock().unwrap(),
-            [0, 0x100, 0, 0x200, 0, 0x400, 0, 0x800, 0]
-        );
-    }
-
-    #[test]
-    fn ds_delivers_held_input_before_its_first_video_frame() {
-        let capture = InputCapture::default();
-        capture.pad.lock().unwrap().buttons = 1 << 4;
-        let mut view = input_view("nds", &capture);
-        let ctx = egui::Context::default();
-        input_frame(&ctx, &mut view, Some((Key::W, true)));
+        input_frame(&ctx, &mut view, Some((Key::ArrowUp, true)));
+        input_frame(&ctx, &mut view, Some((Key::ArrowUp, false)));
         assert!(view.texture.is_none());
-        assert_eq!(*capture.masks.lock().unwrap(), [0x300]);
-    }
-
-    #[test]
-    fn gb_keeps_its_keyboard_bindings_and_ignores_ds_extras() {
-        let capture = InputCapture::default();
-        capture.pad.lock().unwrap().buttons = 0x3c;
-        let mut view = input_view("gb", &capture);
-        let ctx = egui::Context::default();
-        for key in [Key::W, Key::Q, Key::S, Key::A, Key::Z, Key::X] {
-            input_frame(&ctx, &mut view, Some((key, true)));
-            input_frame(&ctx, &mut view, Some((key, false)));
-        }
-        assert_eq!(*capture.masks.lock().unwrap(), [0, 1, 0, 2, 0]);
+        assert_eq!(*capture.masks.lock().unwrap(), [0]);
+        assert_eq!(capture.polls.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
     #[test]
@@ -891,17 +757,6 @@ mod tests {
             500.,
             "fills the screen's height: {picture:?}"
         );
-    }
-
-    #[test]
-    fn keys_map_to_pad_bits() {
-        let pad = PadMap::for_guest(None);
-        assert_eq!(pad.keyboard(|k| k == Key::Z), 1);
-        assert_eq!(
-            pad.keyboard(|k| matches!(k, Key::ArrowDown | Key::Enter)),
-            136
-        );
-        assert_eq!(pad.keyboard(|_| false), 0);
     }
 
     #[test]

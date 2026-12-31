@@ -1,10 +1,11 @@
 /** @file genesis.c
- * @brief Ordered main and sound CPU fibers on a JSPI host. K carries the two MD_PAD masks, 16 bits each.
+ * @brief Ordered main and sound CPU fibers on a JSPI host. Input arrives as controller and keyboard events.
  */
 #include "channel.h"
+#include "core.h"
 #include "genesismain.h"
 #include "menu_host.h"
-#include "menu_wire.h"
+#include "menu_devices.h"
 #include <relift/appinfo.h>
 #include <relift/menu.h>
 #include <relift/settings.h>
@@ -35,43 +36,6 @@ typedef struct mouse_report {
 static mouse_report *mouse_head, *mouse_tail;
 static uint16_t players[RL_INPUT_PADS];
 
-static uint32_t event_word(const uint8_t *p)
-{
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
-
-static void key_event(const uint8_t event[16], bool deliver)
-{
-    static const uint8_t menu_hid[RL_WIRE_KEY_COUNT] = {
-        [RL_WIRE_KEY_F1] = 58, [RL_WIRE_KEY_ESCAPE] = 41, [RL_WIRE_KEY_INSERT] = 73,
-        [RL_WIRE_KEY_ENTER] = 40, [RL_WIRE_KEY_BACKSPACE] = 42, [RL_WIRE_KEY_UP] = 82,
-        [RL_WIRE_KEY_DOWN] = 81, [RL_WIRE_KEY_LEFT] = 80, [RL_WIRE_KEY_RIGHT] = 79,
-        [RL_WIRE_KEY_Q] = 20, [RL_WIRE_KEY_E] = 8, [RL_WIRE_KEY_SPACE] = 44,
-        [RL_WIRE_KEY_TAB] = 43, [RL_WIRE_KEY_PAGEUP] = 75, [RL_WIRE_KEY_PAGEDOWN] = 78,
-        [RL_WIRE_KEY_F12] = 69,
-    };
-    uint32_t kind = event_word(event);
-    uint32_t usage = event_word(event + 4);
-    uint32_t down = event_word(event + 8);
-    uint32_t flags = event_word(event + 12);
-    if (kind == RL_WIRE_KEY && usage < RL_WIRE_KEY_COUNT) {
-        uint32_t physical = flags >> RL_WIRE_KEY_PHYSICAL_SHIFT & 255u;
-        usage = physical ? physical : menu_hid[usage];
-    } else if (kind != RL_WIRE_HID_KEY) {
-        return;
-    }
-    if (usage == 0 || usage >= 256 || down > 1)
-        return;
-    snapshot.modifiers = flags & RL_WIRE_KEY_LOCK_MASK;
-    uint64_t bit = UINT64_C(1) << (usage % 64);
-    if (down && deliver)
-        snapshot.keys[usage / 64] |= bit;
-    else
-        snapshot.keys[usage / 64] &= ~bit;
-    if (deliver)
-        md_accessories_sample(&accessories, &machine.io, &snapshot, players);
-}
-
 static int32_t move_axis(int32_t current, int32_t delta)
 {
     int64_t sum = (int64_t)current + delta;
@@ -85,13 +49,14 @@ static void input_event(const uint8_t event[16])
     bool deliver = rl_menu_state() == RL_MENU_CLOSED;
     rl_menu_wire_event(event, (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec);
     deliver = deliver && rl_menu_state() == RL_MENU_CLOSED;
-    if (event_word(event) != RL_WIRE_MOUSE) {
-        key_event(event, deliver);
+    if (rl_wire_word(event) != RL_WIRE_MOUSE) {
+        if (rl_wire_keyboard(&snapshot, event, deliver) && deliver)
+            md_accessories_sample(&accessories, &machine.io, &snapshot, players);
         return;
     }
     if (!deliver)
         return;
-    uint32_t buttons = event_word(event + 4) & 7u;
+    uint32_t buttons = rl_wire_word(event + 4) & 7u;
     if (!mouse_tail || mouse_tail->pointer.buttons != buttons) {
         mouse_report *report = calloc(1, sizeof *report);
         if (!report) {
@@ -106,8 +71,8 @@ static void input_event(const uint8_t event[16])
         mouse_tail = report;
     }
     rl_input_pointer *pointer = &mouse_tail->pointer;
-    pointer->dx = move_axis(pointer->dx, (int32_t)event_word(event + 8));
-    pointer->dy = move_axis(pointer->dy, (int32_t)event_word(event + 12));
+    pointer->dx = move_axis(pointer->dx, (int32_t)rl_wire_word(event + 8));
+    pointer->dy = move_axis(pointer->dy, (int32_t)rl_wire_word(event + 12));
 }
 
 static void remove_mouse_report(void)
@@ -139,18 +104,13 @@ static void flush(void)
 
 static bool input(bool power_on)
 {
-    uint32_t pad;
     do {
-        if (!rl_channel_keys(&pad))
+        if (!rl_channel_frame())
             return false;
     } while (rl_wasm_menu_frame());
-    rl_input_snapshot touch = {0};
-    rl_touchpad_fill(touch.touch_pad, RL_INPUT_TOUCH_PAD);
-    players[0] = (uint16_t)pad;
-    for (unsigned b = 0; b < md_ports[0].count; ++b)
-        if (rl_ports_eval(rl_ports_find(md_ports[0].id, md_ports[0].controls[b].id), &touch) > 0.5f)
-            players[0] |= (uint16_t)(1u << b);
-    players[1] = (uint16_t)(pad >> 16);
+    rl_input_snapshot input;
+    rl_input_sample(&input);
+    md_read_pads(&input, players);
     if (power_on)
         md_accessories_power_on_pads(&machine.io, players);
     if (mouse_head) {
@@ -184,6 +144,7 @@ int md_main(md_machine_config *cfg, const char *title, const char *id, bool batt
         if (!strcmp(argv[i], "--relift-settings"))
             rl_settings_load_file(argv[++i]);
     rl_wasm_menu_start(id, title, argc > 0 ? 1 : 0, argv);
+    rl_settings_apply_sets(argc, argv);
     pal = cfg->pal;
     cfg->frame = frame;
     if (battery) {

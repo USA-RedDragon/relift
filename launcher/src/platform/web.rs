@@ -112,7 +112,7 @@ impl Chooser for FileDialog {
 extern "C" {
     fn relift_run(program: js_sys::Uint8Array, files: js_sys::Array) -> JsValue;
     fn relift_run_keys(run: &JsValue, mask: u32);
-    fn relift_pad() -> js_sys::Float32Array;
+    fn relift_pad();
     fn relift_run_frame(run: &JsValue) -> JsValue;
     fn relift_run_start_error(run: &JsValue) -> JsValue;
     fn relift_run_stop(run: &JsValue);
@@ -435,15 +435,8 @@ impl super::Playing for Running {
 }
 
 impl super::Player for WorkerPlayer {
-    fn pad(&self) -> crate::ui::padmap::PadState {
-        let v = relift_pad().to_vec();
-        match v[..] {
-            [buttons, a, b, c, d] => crate::ui::padmap::PadState {
-                buttons: buttons as u32,
-                axes: [a, b, c, d],
-            },
-            _ => Default::default(),
-        }
+    fn poll_input(&self) {
+        relift_pad();
     }
     fn start(&self, program: Vec<u8>, files: Vec<(String, Vec<u8>)>) -> Box<dyn super::Playing> {
         let list: js_sys::Array = files

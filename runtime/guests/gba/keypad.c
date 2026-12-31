@@ -153,6 +153,8 @@ void rl_gba_keypad_set(rl_gba *g, uint16_t pressed)
     }
 }
 
+void rl_gba_keypad_poll(rl_gba *g) { rl_gba_keypad_set(g, read_ports(&g->pad)); }
+
 void rl_gba_keypad_use_ports(rl_gba *g)
 {
     g->pad.manual = false;

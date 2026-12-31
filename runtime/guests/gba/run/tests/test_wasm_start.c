@@ -30,7 +30,6 @@ void rl_wasm_menu_start(const char *id, const char *name, int argc, char **argv)
 }
 void rl_wasm_menu_save(void (*save)(void)) { (void)save; }
 bool rl_wasm_menu_frame(void) { return false; }
-uint32_t rl_wasm_pad_bits(const char *const *controls, uint32_t count) { (void)controls; (void)count; return 0; }
 void rl_wasm_battery_prepare(void) {}
 
 int relift_info_main(void);

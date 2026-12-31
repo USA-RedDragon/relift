@@ -1198,10 +1198,8 @@ pub trait Playing: Send {
 pub trait Player: Send + Sync {
     /// `files` are the working files the user chose, mounted read only for this run.
     fn start(&self, program: Vec<u8>, files: Vec<(String, Vec<u8>)>) -> Box<dyn Playing>;
-    /// The controller held now, none where the platform reads none.
-    fn pad(&self) -> crate::ui::padmap::PadState {
-        Default::default()
-    }
+    /// Forward pending device events to the running program.
+    fn poll_input(&self) {}
 }
 
 /// Saving is not offered: the platform has no save dialog of its own.

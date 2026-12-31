@@ -15,6 +15,8 @@ void md_picture(const md_vdp *vdp, uint8_t *rgb);
 #define MD_DUMP_H (MD_VDP_H + 1u)
 void md_dump_picture(const md_vdp *vdp, uint8_t *rgb, uint32_t *width, uint32_t *height);
 bool md_declare_pads(void);
+/** @brief Translate the declared pads into the machine's controller order. */
+void md_read_pads(const rl_input_snapshot *snapshot, uint16_t players[RL_INPUT_PADS]);
 void md_poll_pads(md_machine *m, md_accessories *accessories, uint64_t frame);
 
 #endif

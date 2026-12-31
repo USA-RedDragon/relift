@@ -83,9 +83,7 @@ typedef struct host {
     rl_device dev;
     rl_event ev;
     rl_m6809_ints ints;
-#if defined(__wasi__)
-    uint32_t pad;
-#else
+#if !defined(__wasi__)
     rl_audio_out *audio;
     rl_window *win;
 #endif
@@ -143,13 +141,12 @@ __attribute__((export_name("relift_frame_ms"))) double relift_frame_ms(void)
     return 1000.0 * FRAME_CLOCKS / VECTREX_CPU_HZ;
 }
 
-static bool next_pad(host *h)
+static bool next_pad(void)
 {
     do {
-        if (!rl_channel_keys(&h->pad))
+        if (!rl_channel_frame())
             return false;
     } while (rl_wasm_menu_frame());
-    h->pad |= rl_wasm_touch_mask();
     return true;
 }
 #endif
@@ -179,15 +176,6 @@ static void poll_ports(host *h, uint64_t now)
     vectrex_input in = {{buttons_of("p1"), buttons_of("p2")},
                         {axis_of("p1", "x"), axis_of("p2", "x")},
                         {axis_of("p1", "y"), axis_of("p2", "y")}};
-#if defined(__wasi__)
-    in.buttons[0] |= (uint8_t)(h->pad & 0x0Fu);
-    int x = (int)((h->pad >> 4) & 1u) - (int)((h->pad >> 5) & 1u);
-    int y = (int)((h->pad >> 6) & 1u) - (int)((h->pad >> 7) & 1u);
-    if (x)
-        in.x[0] = (int8_t)(x * 127);
-    if (y)
-        in.y[0] = (int8_t)(y * 127);
-#endif
     vectrex_set_input(&h->m, now, &in);
 }
 
@@ -306,7 +294,7 @@ static void frame(host *h, uint64_t edge)
         h->stop = true;
     }
 #if defined(__wasi__)
-    if (!h->headless && !h->stop && !next_pad(h))
+    if (!h->headless && !h->stop && !next_pad())
         h->stop = true;
 #else
     if (__atomic_load_n(&h->quit, __ATOMIC_ACQUIRE))
@@ -695,7 +683,7 @@ static int run_body(void *arg)
         fprintf(stderr, "relift-vectrex: the machine did not start\n");
     } else {
 #if defined(__wasi__)
-        if (!h->headless && !next_pad(h))
+        if (!h->headless && !next_pad())
             h->stop = true;
 #endif
         rl_ports_script_frame(0);

@@ -138,6 +138,8 @@ const char *sms_pad_port(sms_system system, unsigned bit);
  */
 bool sms_declare_controls(sms_system system);
 bool sms_declare_gg_pad(void);
+bool sms_declare_program_controls(const rl_sms_program *program);
+void sms_attach_controls(const rl_sms_program *program);
 void sms_genesis_slot_declare_controls(void);
 rl_control_ref sms_genesis_slot_pad_ref(unsigned bit);
 /** @brief The counters of the current or last run. */

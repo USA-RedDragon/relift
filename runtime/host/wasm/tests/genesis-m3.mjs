@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runStream } from '../../../../launcher/web/build.js';
-import { encode, KIND } from '../../../../launcher/web/events.js';
+import { encode, KIND, keyMessage } from '../../../../launcher/web/events.js';
 
 const module = await WebAssembly.compile(await readFile(process.argv[2]));
-const transport = process.argv[4];
-assert.ok(['packed', 'events'].includes(transport));
+const transport = process.argv[3];
+assert.ok(['keyboard', 'events'].includes(transport));
 const colors = [];
 const result = await runStream({
   module,
   nextKeys() {
     if (colors.length >= 7) return null;
-    return transport === 'packed' && [2, 3].includes(colors.length) ? Number(process.argv[3]) : 0;
+    return 0;
   },
   nextEvents() {
-    if (transport !== 'events' || ![2, 4].includes(colors.length)) return null;
+    if (![2, 4].includes(colors.length)) return null;
     const down = Number(colors.length === 2);
-    const b = encode(KIND.pad, 0, down);
-    const a = encode(KIND.pad, 2, down);
+    const b = transport === 'keyboard' ? keyMessage({code: 'KeyX'}, down) : encode(KIND.pad, 0, down);
+    const a = transport === 'keyboard' ? keyMessage({code: 'KeyZ'}, down) : encode(KIND.pad, 2, down);
     const p2 = encode(KIND.secondaryPad, down ? (1 << 17) | (1 << 1) | (1 << 9) : 0);
     return new Uint8Array([...b, ...a, ...p2]);
   },

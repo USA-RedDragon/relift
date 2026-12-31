@@ -64,3 +64,4 @@ guests/sms/psg.c
 guests/sms/vdp.c
 guests/genesis/run/console.c
 guests/genesis/run/ports_gen.c
+guests/genesis/run/ports.c

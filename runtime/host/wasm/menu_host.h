@@ -16,12 +16,7 @@ bool rl_wasm_menu_frame(void);
 /** @brief Routes relative mouse events to the guest outside the menu. */
 void rl_wasm_mouse_mode(bool enabled);
 
-/** @brief The Game Boy buttons the on-screen controller holds now (bit 0 first: a, b, select, start, right, left, up, down). */
-unsigned rl_wasm_touch_mask(void);
-
 void rl_wasm_input_declare(const rl_port_decl *ports, uint32_t count);
-uint32_t rl_wasm_pad_bits(const char *const *controls, uint32_t count);
-float rl_wasm_control(const char *id);
 void rl_wasm_menu_save(void (*save)(void));
 void rl_wasm_battery_prepare(void);
 

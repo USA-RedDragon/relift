@@ -1,7 +1,6 @@
 /** @file n64.c
  * @brief A lifted Nintendo 64 ROM as a blocking WASI command, like gba.c: at each VI frame the picture the
- * console scans out of RDRAM goes to the host channel (channel.h) and the program blocks for the next key mask
- * (bit 0 first: a, b, select (z), start, right, left, up, down, r, l). There is no RDP renderer (no Vulkan):
+ * console scans out of RDRAM goes to the host channel. There is no RDP renderer (no Vulkan):
  * what the CPU and RSP leave in RDRAM is what VI shows. The end of the host's input stops the program.
  */
 #include "channel.h"
@@ -123,27 +122,15 @@ int relift_info_main(void) { return 2; }
 
 static bool next_keys(rl_n64 *m)
 {
-    static const uint16_t map[] = {RL_N64_PAD_A, RL_N64_PAD_B, RL_N64_PAD_Z, RL_N64_PAD_START, RL_N64_PAD_RIGHT,
-                                   RL_N64_PAD_LEFT, RL_N64_PAD_UP, RL_N64_PAD_DOWN, RL_N64_PAD_R, RL_N64_PAD_L,
-                                   RL_N64_PAD_C_UP, RL_N64_PAD_C_DOWN, RL_N64_PAD_C_LEFT, RL_N64_PAD_C_RIGHT};
-    static const char *const controls[] = {"a", "b", "z", "start", "right", "left", "up", "down", "r", "l",
-                                          "c_up", "c_down", "c_left", "c_right"};
-    uint32_t mask;
     bool mouse;
     do {
         mouse = rl_n64_p1_mouse_sync(m);
         rl_wasm_mouse_mode(mouse);
-        if (!rl_channel_keys(&mask))
+        if (!rl_channel_frame())
             return false;
     } while (rl_wasm_menu_frame());
-    mask |= rl_wasm_pad_bits(controls, sizeof map / sizeof *map);
-    uint16_t buttons = 0;
-    for (unsigned i = 0; i < sizeof map / sizeof *map; i++)
-        if (mask >> i & 1u)
-            buttons |= map[i];
     if (!mouse)
-        rl_n64_set_pad(m, 0, buttons, (int8_t)(rl_wasm_control("stick_x") * 85),
-                       (int8_t)(rl_wasm_control("stick_y") * 85));
+        rl_n64_poll_pad(m, 0);
     return true;
 }
 

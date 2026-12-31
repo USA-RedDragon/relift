@@ -1,11 +1,11 @@
 """Check a lifted cartridge's wasm32-wasip1 frames against the same cartridge built natively.
 
-Usage: wasm-frames.py RELIFT WORKDIR ROM GUEST WIDTH HEIGHT FRAMES PRESS_FROM PRESS_TO KEYBIT
+Usage: wasm-frames.py RELIFT WORKDIR ROM GUEST WIDTH HEIGHT FRAMES PRESS_FROM PRESS_TO HID_USAGE
 
 The program is imported once, built for this host and for wasm32-wasip1. The
 native build runs headless and writes one PNG per frame with the first key held
-over frames PRESS_FROM to PRESS_TO (1-based); the wasm build reads one key-mask
-byte per frame on stdin in Wasmtime. Every frame must match byte for byte, and
+over frames PRESS_FROM to PRESS_TO (1-based); the wasm build reads one key event
+on each edge in Wasmtime. Every frame must match byte for byte, and
 the held frames must differ from the idle ones.
 """
 from pathlib import Path
@@ -15,13 +15,13 @@ import subprocess
 import sys
 import zlib
 
-from wasm_host_packets import video_packets
+from wasm_host_packets import key_frames, video_packets
 
-relift, work, rom, guest, width, height, frames, first, last, bit = sys.argv[1:11]
+relift, work, rom, guest, width, height, frames, first, last, usage = sys.argv[1:11]
 relift = str(Path(relift).resolve())
 rom = str(Path(rom).resolve())
 work = Path(work).resolve()
-width, height, frames, first, last, bit = map(int, (width, height, frames, first, last, bit))
+width, height, frames, first, last, usage = map(int, (width, height, frames, first, last, usage))
 work.mkdir(parents=True, exist_ok=True)
 cache = str(work / 'cache')
 
@@ -62,10 +62,10 @@ env = dict(os.environ, VK_ICD_FILENAMES='/nonexistent', RELIFT_INPUT_SCRIPT='%d+
 run(str(native), '--headless', '--frames', str(frames + 1), '--png-dir', str(shots), '--no-save', env=env,
     stdout=subprocess.DEVNULL)
 run(relift, '--cache-dir', cache, 'build', '--target', 'wasm32-wasip1')
-pad = bytes((1 << bit) if first <= i <= last else 0 for i in range(1, frames + 1))
+pad = key_frames(frames, first, last, usage)
 chan = work / 'channel'
 chan.mkdir(exist_ok=True)
-(chan / 'in').write_bytes(b''.join(b'K\0\0\0\4\0\0\0' + struct.pack('<I', m) for m in pad))
+(chan / 'in').write_bytes(pad)
 (chan / 'out').write_bytes(b'')
 subprocess.run(['wasmtime', '--dir', '%s::/relift' % chan, str(work / 'program.wasm')], cwd=work,
                stdin=subprocess.DEVNULL, check=True)

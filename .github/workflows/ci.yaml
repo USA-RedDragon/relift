@@ -65,7 +65,9 @@ jobs:
           if test -f docs/project/third-party-licenses.md; then
             export RELIFT_NOTICE_MARKDOWN="$PWD/docs/project/third-party-licenses.md"
           fi
-          node --test runtime/host/wasm/tests/runtime-notices.test.mjs
+          python3 scripts/ci/wasm-input.py
+          sh runtime/host/wasm/tests/port-input.sh
+          node --test runtime/host/wasm/tests/nds-input.test.mjs runtime/host/wasm/tests/runtime-notices.test.mjs
 
   launcher-components:
     name: launcher runtime archive round trip

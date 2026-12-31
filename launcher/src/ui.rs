@@ -498,7 +498,6 @@ mod keyboard;
 mod mods_view;
 pub use gamepad::Gamepads;
 mod navigation;
-pub mod padmap;
 pub use navigation::Navigate;
 use navigation::{Register, Role};
 mod addons_view;

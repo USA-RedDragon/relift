@@ -37,6 +37,7 @@ assert.equal(motor.set(255, 0), 'no device');
 pad = undefined;
 assert.equal(motor.set(255, 0), 'no device');
 assert.equal(effects.length, 2);
-const view = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+import { viewerHtml } from './viewer.mjs';
+const view = viewerHtml();
 assert.ok(view.includes(padRumble.toString()), 'standalone viewer must use the same motor helper');
 console.log('GB WASI: bank isolation, rumble on/off, and no-device arms pass');

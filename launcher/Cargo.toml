@@ -53,7 +53,6 @@ web-time = "=1.1.0"
 png = "=0.18.1"
 base64.workspace = true
 relift-info = { path = "../core/info" }
-relift-input = { path = "../core/input" }
 relift-nds-formats = { path = "../guests/nds/formats" }
 relift-objfile = { path = "../core/objfile" }
 relift-proc = { path = "../core/proc" }

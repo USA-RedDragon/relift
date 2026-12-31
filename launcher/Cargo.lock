@@ -2352,14 +2352,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "relift-input"
-version = "0.0.0"
-dependencies = [
- "relift-info",
- "toml",
-]
-
-[[package]]
 name = "relift-launcher"
 version = "0.0.0"
 dependencies = [
@@ -2380,7 +2372,6 @@ dependencies = [
  "relift-cache",
  "relift-http",
  "relift-info",
- "relift-input",
  "relift-nds-formats",
  "relift-objfile",
  "relift-proc",

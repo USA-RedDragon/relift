@@ -545,13 +545,11 @@ requestAnimationFrame(tickNoticeMenu);
 </script>
 <script type="text/plain" id="stream-worker">
 'use strict';
-// A blocking program: its own loop, never returning per frame. Its host channel is two files in /relift:
-// out (video messages from the guest) and in (input messages to the guest, which block until the page
-// answers). Shared memory: ctl[0] input sequence, ctl[1] key mask, ctl[2] stop; ctl[3] asks.
+/** The program blocks on /relift/in until the page supplies device events and the frame response. */
 onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
     const ctl = new Int32Array(sab);
     let due, period = 0;
-    let memory, seen = 0, inbuf = new Uint8Array(0), outbuf = new Uint8Array(0);
+    let legend, menuF12, memory, seen = 0, inbuf = new Uint8Array(0), outbuf = new Uint8Array(0);
     const view = () => new DataView(memory.buffer), mem = () => new Uint8Array(memory.buffer);
     const exit = {};
     const enc = args.map(s => new TextEncoder().encode(s + '\0'));
@@ -653,6 +651,12 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
                 Atomics.wait(ctl, 0, seen, Math.min(remaining, 50));
             }
         }
+        const address = legend?.();
+        if (address) {
+            const text = mem().subarray(address, address + 65536);
+            const end = text.indexOf(0);
+            if (end >= 0) postMessage({legend: new TextDecoder().decode(text.subarray(0, end)), menuKey: menuF12?.() ? 'F12' : 'F1'});
+        }
         postMessage({want: true, paced: period > 0});
         for (;;) {
             if (Atomics.load(ctl, 2)) return false;
@@ -665,7 +669,11 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
             return true;
         }
         const m = Atomics.load(ctl, 1);
-        inbuf = new Uint8Array([75, 0, 0, 0, 4, 0, 0, 0, m & 255, (m >> 8) & 255, (m >> 16) & 255, (m >>> 24) & 255]);
+        const n = ctl.length > 5 ? Atomics.load(ctl, 5) : 0;
+        inbuf = new Uint8Array(n + 12);
+        if (n) inbuf.set(new Uint8Array(sab, 24, n));
+        inbuf.set([75, 0, 0, 0, 4, 0, 0, 0], n);
+        new DataView(inbuf.buffer).setUint32(n + 8, m, true);
         return true;
     }
     const wasi = {
@@ -834,6 +842,8 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
         }
         const instance = await WebAssembly.instantiate(module, imports);
         memory = instance.exports.memory;
+        legend = instance.exports.relift_key_legend;
+        menuF12 = instance.exports.relift_menu_f12;
         if (fibers) {
             if (!instance.exports.__stack_pointer) throw new Error('Missing fiber stack pointer export');
             startFiber = WebAssembly.promising(instance.exports.relift_fiber_start);
@@ -855,28 +865,41 @@ onmessage = ({data: {bytes, args, sab, saved = new Map()}}) => {
 'use strict';
 const canvas = document.querySelector('canvas'), statusLine = document.querySelector('output');
 const log = document.querySelector('pre'), picker = document.querySelector('#file');
-const keys = ['KeyZ','KeyX','ShiftRight','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown','KeyS','KeyA'];
-// DS ports in KEYINPUT order, then X and Y. Keep the legacy bindings for other guests.
-const dsKeys = ['KeyX','KeyZ','Backspace','Enter','ArrowRight','ArrowLeft','ArrowUp','ArrowDown','KeyW','KeyQ','KeyS','KeyA'];
-const dsButtons = [1,0,8,9,15,14,12,13,5,4,3,2];
-const genesisKeys = ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyZ','KeyX','KeyC','Enter','KeyA','KeyS','KeyD','ShiftRight'];
-let ds = false, genesis = false, pointer = null, pen = 0;
+'RELIFT_BROWSER_INPUT';
+const heldKeys = new Set(), pendingEvents = [];
+let ds = false, pointer = null, pen = 0, blurred = false, portInput = false;
+let deviceState, menuKey = 'F1';
+function queueEvent(bytes) {
+    if (!bytes || !portInput) return false;
+    pendingEvents.push(bytes);
+    return true;
+}
 function resetInput() {
-    pad = pen = 0;
+    for (const code of heldKeys) queueEvent(keyMessage({code}, false));
+    heldKeys.clear();
+    pen = 0;
     pointer = null;
 }
-function dsInput() {
-    const p = Array.from(navigator.getGamepads?.() ?? []).find(p => p?.connected && p.mapping === 'standard');
-    let bits = pen;
-    if (p) {
-        dsButtons.forEach((b, i) => { if (p.buttons[b]?.pressed) bits |= 1 << i; });
-        const [x, y] = p.axes;
-        if (x > .5) bits |= 16;
-        if (x < -.5) bits |= 32;
-        if (y < -.5) bits |= 64;
-        if (y > .5) bits |= 128;
+function sampleDevices(ctl) {
+    if (portInput) {
+        const pads = blurred ? [] : Array.from(navigator.getGamepads?.() ?? [])
+            .filter(p => p?.connected && p.mapping === 'standard');
+        const state = read_pad(pads);
+        state.buttons &= ~(1 << 16);
+        forwardRawPad(deviceState, pads[0]);
+        forwardPad(deviceState, state);
+        forwardSecondaryPad(deviceState, pads[1]);
     }
-    return bits;
+    const bytes = new Uint8Array(ctl.buffer, 24);
+    let offset = 0;
+    for (const event of pendingEvents) {
+        if (offset + event.length > bytes.length) break;
+        bytes.set(event, offset);
+        offset += event.length;
+    }
+    pendingEvents.splice(0, offset / 24);
+    Atomics.store(ctl, 5, offset);
+    Atomics.store(ctl, 1, pen);
 }
 function stylus(e) {
     if (!ds || canvas.hidden || gameMenu.open) return;
@@ -900,10 +923,10 @@ function stylus(e) {
 }
 for (const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
     canvas.addEventListener(type, stylus);
-let loaded, pad = 0, animation, worker;
+let loaded, animation, worker;
 function key(event) {
     if (event.defaultPrevented) return;
-    if (event.code === 'F1' && event.type === 'keydown') {
+    if (event.code === menuKey && event.type === 'keydown') {
         event.preventDefault();
         if (!event.repeat) gameMenu.open ? gameMenu.close() : openGameMenu();
         return;
@@ -913,15 +936,20 @@ function key(event) {
         if (event.type === 'keydown' && noticeNav(nav)) event.preventDefault();
         return;
     }
-    const bit = (ds ? dsKeys : genesis ? genesisKeys : keys).indexOf(event.code);
-    if (canvas.hidden || bit < 0) return;
-    event.preventDefault();
-    if (event.type === 'keydown') pad |= 1 << bit;
-    else pad &= ~(1 << bit);
+    const down = event.type === 'keydown';
+    if (canvas.hidden || blurred || !portInput || (down && event.target?.matches?.('input,textarea,[contenteditable]'))) return;
+    const message = keyMessage(event, down);
+    if (!message) return;
+    if (!event.ctrlKey && !event.metaKey && !event.altKey) event.preventDefault();
+    if (event.repeat || heldKeys.has(event.code) === down) return;
+    if (down) heldKeys.add(event.code);
+    else heldKeys.delete(event.code);
+    queueEvent(message);
 }
 addEventListener('keydown', key);
 addEventListener('keyup', key);
-addEventListener('blur', resetInput);
+addEventListener('blur', () => { blurred = true; resetInput(); });
+addEventListener('focus', () => { blurred = false; });
 
 // A blocking program in a worker: the page answers each input request at the program's frame rate,
 // so the program's own loop never has to return. Needs a cross-origin isolated page (shared memory).
@@ -958,7 +986,6 @@ async function programData(bytes, exports) {
         throw e;
     }
 }
-/** Drive finite browser effects while a cartridge motor is on; zero or close cancels renewal. */
 function padRumble(getPad) {
   let timer, active;
   const send = (pad, low, high) => {
@@ -1003,7 +1030,12 @@ async function stream(bytes, name, extra, exports = []) {
         statusLine.textContent = 'This game needs to be served over HTTP from the packaged folder. Run relift serve-web there and open the address it prints.';
         return;
     }
-    const sab = new SharedArrayBuffer(20), ctl = new Int32Array(sab);
+    const sab = new SharedArrayBuffer(24 + 256 * 24), ctl = new Int32Array(sab);
+    pendingEvents.length = 0;
+    heldKeys.clear();
+    deviceState = {events: {push: queueEvent}};
+    menuKey = 'F1';
+    portInput = exports.some(e => e.name === 'relift_key_legend');
     stopRumble?.();
     worker?.terminate();
     lifecycleFlush = null;
@@ -1027,7 +1059,7 @@ async function stream(bytes, name, extra, exports = []) {
     const release = (flush = false) => {
         waiting = false;
         Atomics.store(ctl, 3, Number(flush));
-        if (!flush) Atomics.store(ctl, 1, pad | (ds ? dsInput() : 0));
+        if (!flush) sampleDevices(ctl);
         Atomics.add(ctl, 0, 1);
         Atomics.notify(ctl, 0);
     };
@@ -1043,9 +1075,12 @@ async function stream(bytes, name, extra, exports = []) {
             image = ctx.createImageData(data.w, data.h);
             ds = data.w === 256 && data.h === 384;
             canvas.style.touchAction = ds ? 'none' : '';
-            statusLine.textContent = ds
-                ? 'Arrows · X / Z for A / B · Backspace for Select · Enter for Start · W / Q for R / L · S / A for X / Y · Tap the lower screen'
-                : 'Arrows · Z / X for A / B · Right Shift for Select · Enter for Start · S / A for R / L';
+            statusLine.textContent = '';
+        } else if ('legend' in data) {
+            menuKey = data.menuKey;
+            resumeControls.firstElementChild.textContent = menuKey;
+            resumeGame.ariaKeyShortcuts = menuKey;
+            statusLine.textContent = [data.legend, ds && 'Tap the lower screen'].filter(Boolean).join(' · ');
         } else if (data.video) {
             if (data.w !== canvas.width || data.h !== canvas.height) {
                 canvas.width = data.w; canvas.height = data.h; image = ctx.createImageData(data.w, data.h);
@@ -1103,6 +1138,7 @@ async function run(file) {
     lifecycleFlush = null;
     canvas.hidden = resumeControls.hidden = true;
     resetInput();
+    portInput = false;
     ds = false;
     canvas.style.touchAction = '';
     log.textContent = '';
@@ -1115,8 +1151,12 @@ async function run(file) {
     const wasmBytes = await file.arrayBuffer();
     const compiled = await WebAssembly.compile(wasmBytes);
     const exports = WebAssembly.Module.exports(compiled);
-    genesis = exports.some(e => /^relift_save_v1_genesis_[0-9a-f]{64}$/.test(e.name));
-    if (exports.some(e => e.name === 'relift_width'))
+    const streamHost = exports.some(e => e.name === 'relift_width');
+    if (streamHost ? !exports.some(e => e.name === 'relift_key_legend') : exports.some(e => e.name === 'relift_frame')) {
+        statusLine.textContent = 'Rebuild this program to use the browser viewer.';
+        return;
+    }
+    if (streamHost)
         return stream(wasmBytes, file.name, document.querySelector('#args').value.split(/\s+/).filter(Boolean), exports);
     let memory;
     const bytes = () => new Uint8Array(memory.buffer);
@@ -1157,31 +1197,9 @@ async function run(file) {
     };
     const instance = await WebAssembly.instantiate(compiled,{wasi_snapshot_preview1:wasi});
     memory=instance.exports.memory;
-    if (!instance.exports.relift_frame) {
-        try { instance.exports._start(); } catch (e) { if (e!==exit) throw e; }
-        log.textContent+=decoder.decode();
-        statusLine.textContent=`Exit ${exit.code ?? 0}`;
-        return;
-    }
-    canvas.hidden = resumeControls.hidden = false;
-    statusLine.textContent='Arrows · Z / X for A / B · Right Shift for Select · Enter for Start';
-    const ctx=canvas.getContext('2d'), image=ctx.createImageData(160,144);
-    const interval = 1000*70224/4194304;
-    let next=performance.now();
-    function frame(t) {
-        if (!gameMenu.open && t>=next) {
-            next=Math.max(t,next+interval);
-            const p=instance.exports.relift_frame(pad);
-            if (!p) { resumeControls.hidden = true; statusLine.textContent='Program stopped'; return; }
-            const rgb=new Uint8Array(memory.buffer,p,160*144*3);
-            for (let i=0,j=0;i<rgb.length;) {
-                image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=rgb[i++]; image.data[j++]=255;
-            }
-            ctx.putImageData(image,0,0);
-        }
-        animation=requestAnimationFrame(frame);
-    }
-    frame(performance.now());
+    try { instance.exports._start(); } catch (e) { if (e!==exit) throw e; }
+    log.textContent+=decoder.decode();
+    statusLine.textContent=`Exit ${exit.code ?? 0}`;
 }
 async function readNoticeFile(file) {
     if (!file) setNotices(null);

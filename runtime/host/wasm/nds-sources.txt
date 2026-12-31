@@ -20,6 +20,9 @@ core/ports.c
 core/log.c
 core/report.c
 core/input.c
+core/input_script.c
+guests/nds/run/play.c
+guests/nds/run/ports_gen.c
 core/datacheck.c
 core/mod_file.c
 core/mod_save.c

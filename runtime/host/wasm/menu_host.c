@@ -27,6 +27,10 @@ static uint64_t now_ns(void)
 
 enum { TRANSFER_PAGE = 15, TRANSFER_LABEL = 16 };
 #ifdef __wasm__
+__attribute__((export_name("relift_menu_f12"))) uint32_t relift_menu_f12(void)
+{
+    return rl_menu_opens_with(RL_MENU_KEY_F12, false);
+}
 __attribute__((export_name("relift_controls_scheme"))) uint32_t relift_controls_scheme(void) { return 1; }
 #endif
 
@@ -113,30 +117,6 @@ void rl_wasm_input_declare(const rl_port_decl *ports, uint32_t count)
 {
     rl_ports_declare(ports, count);
     rl_ports_bind_defaults();
-}
-
-static float control(const rl_input_snapshot *snapshot, const char *id)
-{
-    return rl_ports_eval(rl_ports_find("p1", id), snapshot);
-}
-
-float rl_wasm_control(const char *id)
-{
-    rl_input_snapshot snapshot;
-    rl_input_sample(&snapshot);
-    return control(&snapshot, id);
-}
-
-uint32_t rl_wasm_pad_bits(const char *const *controls, uint32_t count)
-{
-    rl_input_snapshot snapshot;
-    rl_input_sample(&snapshot);
-    uint32_t mask = 0;
-    for (uint32_t i = 0; i < count && i < 32; ++i)
-        if (control(&snapshot, controls[i]) > 0.5f ||
-            rl_ports_eval(rl_ports_find("touchpad", controls[i]), &snapshot) > 0.5f)
-            mask |= 1u << i;
-    return mask;
 }
 
 static void leave(void)
@@ -294,23 +274,6 @@ static void touchpad_frame(void)
         memcpy(buf + OVERLAY_HEADER + (size_t)y * (size_t)d[2] * 4, px + ((size_t)(d[1] + y) * w + (size_t)d[0]) * 4,
                (size_t)d[2] * 4);
     rl_channel_overlay(buf, n);
-}
-
-unsigned rl_wasm_touch_mask(void)
-{
-    if (!rl_touchpad_wanted())
-        return 0;
-    float v[RL_INPUT_TOUCH_PAD];
-    memset(v, 0, sizeof v);
-    rl_touchpad_fill(v, RL_INPUT_TOUCH_PAD);
-    static const struct { int index; unsigned bit; } map[] = {
-        {0, 1}, {1, 2}, {9, 4}, {8, 8}, {15, 16}, {14, 32}, {12, 64}, {13, 128},
-    };
-    unsigned m = 0;
-    for (unsigned i = 0; i < sizeof map / sizeof map[0]; i++)
-        if (v[map[i].index] > 0.5f)
-            m |= map[i].bit;
-    return m;
 }
 
 bool rl_wasm_menu_frame(void)

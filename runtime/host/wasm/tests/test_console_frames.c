@@ -17,11 +17,12 @@ static unsigned audio_frames;
 static unsigned menu_polls;
 static unsigned key_polls;
 static unsigned video_frames;
-static uint16_t game_keys;
+static uint16_t sampled_at;
 
 bool rl_channel_keys(uint32_t *mask)
 {
-    *mask = ++key_polls == 1 ? 1 : 2;
+    ++key_polls;
+    *mask = 0;
     return true;
 }
 
@@ -33,14 +34,7 @@ bool rl_channel_video(uint16_t w, uint16_t h, const uint8_t *pixels)
 }
 
 bool rl_wasm_menu_frame(void) { return ++menu_polls == 1; }
-uint32_t rl_wasm_pad_bits(const char *const *controls, uint32_t count)
-{
-    assert(controls && count >= 10);
-    return 4;
-}
-
 void rl_wasm_battery_prepare(void) {}
-float rl_wasm_control(const char *id) { (void)id; return 0.0f; }
 
 static int64_t volume = 50;
 const rl_setting_def *rl_settings_def(const char *key)
@@ -76,7 +70,7 @@ static unsigned take(int16_t *pcm)
 void rl_sched_break(rl_sched_cpu *s) { (void)s; abort(); }
 
 #if defined(TEST_GBA)
-void rl_gba_keypad_set(rl_gba *g, uint16_t keys) { (void)g; game_keys = keys; }
+void rl_gba_keypad_poll(rl_gba *g) { (void)g; sampled_at = key_polls; }
 void rl_gba_frame_rgb(const uint16_t *pixels, uint8_t *dst) { (void)pixels; (void)dst; }
 void rl_gba_audio_sync(rl_gba *g, uint64_t when) { (void)g; assert(when == 25); }
 uint32_t rl_gba_audio_take(rl_gba *g, int16_t *pcm, uint32_t cap) { (void)g; assert(cap >= 1); return take(pcm); }
@@ -84,11 +78,24 @@ int rl_gba_save_poll(rl_gba *g, const char *path, uint64_t delay) { (void)g; (vo
 int rl_gba_save_write(rl_gba *g, const char *path) { (void)g; (void)path; abort(); }
 bool rl_gba_save_dirty(const rl_gba *g) { (void)g; return false; }
 #else
-void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t y)
+bool rl_n64_p1_mouse_sync(rl_n64 *m) { (void)m; return false; }
+void rl_wasm_mouse_mode(bool enabled) { assert(!enabled); }
+bool rl_n64_dd_swapping(const rl_n64 *m) { (void)m; return false; }
+bool rl_n64_dd_dirty(const rl_n64 *m) { (void)m; return false; }
+int rl_n64_dd_save_write(rl_n64 *m, const char *path, uint64_t now) { (void)m; (void)path; (void)now; abort(); }
+int rl_n64_dd_swap(rl_n64 *m, uint8_t *next, const uint8_t *errors, uint64_t delay)
+{
+    (void)m; (void)next; (void)errors; (void)delay; abort();
+}
+bool rl_n64_dd_save_name(char *out, size_t size, const char *first, const char *sha)
+{
+    (void)out; (void)size; (void)first; (void)sha; abort();
+}
+void rl_n64_poll_pad(rl_n64 *m, unsigned port)
 {
     (void)m;
-    assert(port == 0 && x == 0 && y == 0);
-    game_keys = buttons;
+    assert(port == 0);
+    sampled_at = key_polls;
 }
 bool rl_n64_scanout(rl_n64 *m, uint8_t *pixels, size_t cap, uint32_t *w, uint32_t *h)
 {
@@ -108,14 +115,13 @@ int main(void)
 {
 #if defined(TEST_GBA)
     on_frame(NULL, NULL, 25);
-    const uint16_t expected = 2 | 4;
 #else
     on_frame(NULL, NULL);
-    const uint16_t expected = RL_N64_PAD_B | RL_N64_PAD_Z;
 #endif
-    if (audio_frames != 1 || menu_polls != 2 || key_polls != 2 || video_frames != 1 || game_keys != expected) {
+    const uint16_t expected = 2;
+    if (audio_frames != 1 || menu_polls != 2 || key_polls != 2 || video_frames != 1 || sampled_at != expected) {
         fprintf(stderr, "audio=%u menu=%u input=%u video=%u keys=%x expected=%x\n",
-                audio_frames, menu_polls, key_polls, video_frames, game_keys, expected);
+                audio_frames, menu_polls, key_polls, video_frames, sampled_at, expected);
         return 1;
     }
     return 0;

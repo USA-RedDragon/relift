@@ -166,13 +166,13 @@ try {
         const keyState = JSON.parse(await value(`(() => {
             const dispatch = (type, code, key) => window.dispatchEvent(new KeyboardEvent(type, {code, key}));
             dispatch('keydown', 'KeyZ', 'z');
-            const held = pad;
+            const held = Number(heldKeys.has('KeyZ'));
             dispatch('keydown', 'F1', 'F1');
-            const opened = gameMenu.open, onOpen = pad;
+            const opened = gameMenu.open, onOpen = heldKeys.size;
             dispatch('keyup', 'KeyZ', 'z');
             dispatch('keydown', 'F1', 'F1');
             // A later probe could miss stale input cleared by the queued close event.
-            return JSON.stringify({held, opened, onOpen, closed: !gameMenu.open, resumed: pad});
+            return JSON.stringify({held, opened, onOpen, closed: !gameMenu.open, resumed: heldKeys.size});
         })()`));
         assert.deepEqual({held: keyState.held, opened: keyState.opened, closed: keyState.closed},
             {held: 1, opened: true, closed: true}, 'Z must reach the pad and F1 must toggle Settings');

@@ -26,8 +26,21 @@ pub(super) fn stage_viewer(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn inline_script(source: &str) -> String {
+    source
+        .lines()
+        .map(|line| line.strip_prefix("export ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn viewer_template() -> String {
+    let input = inline_script(include_str!("../../../runtime/host/wasm/input.js"));
+    include_str!("../../../runtime/host/wasm/index.html").replace("'RELIFT_BROWSER_INPUT';", &input)
+}
+
 fn render_viewer(title: &str) -> String {
-    include_str!("../../../runtime/host/wasm/index.html").replacen(
+    viewer_template().replacen(
         r#"<p id="game-title">relift</p>"#,
         &format!(r#"<p id="game-title">{}</p>"#, html_text(title)),
         1,
@@ -60,7 +73,10 @@ mod tests {
             std::env::temp_dir().join(format!("relift-wasm-viewer-{}", std::process::id())),
         );
         fs::create_dir(&root.0).unwrap();
-        let (before, after) = include_str!("../../../runtime/host/wasm/index.html")
+        let template = viewer_template();
+        assert!(template.contains("function keyMessage("));
+        assert!(!template.contains("RELIFT_BROWSER_INPUT"));
+        let (before, after) = template
             .split_once(r#"<p id="game-title">relift</p>"#)
             .unwrap();
         for (project, title) in [

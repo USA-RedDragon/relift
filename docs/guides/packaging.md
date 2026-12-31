@@ -293,8 +293,8 @@ to read the bundled licenses: the file picker cannot read a selected file's
 neighbors. Or open `http://127.0.0.1:8000/index.html?module=program.wasm` to
 load the game and its sibling notices automatically. If you open the packaged
 HTML directly (`file://`), Settings and Licenses still work, but streaming
-playback does not start. Game Boy uses arrows, Z and X for A and B, right Shift
-for Select and Enter for Start.
+playback does not start. The viewer shows the active keyboard bindings. Game Boy defaults to
+arrows, X and Z for A and B, Backspace for Select and Enter for Start.
 
 The viewer embeds WebAssembly compiled from the native C notice parser, so it can
 read notices even when opened directly as a local HTML file. When changing the C
@@ -304,9 +304,9 @@ from `scripts/ci/lib.sh`). CI checks the embedded Wasm bytes against a rebuild.
 
 For standalone execution, use `wasmtime command.wasm a b`. For Game Boy,
 give it a directory with `--dir DIR::/relift` holding the key messages in `in`
-and read the video messages from `out` (see `scripts/ci/wasm-frames.py`). Key bits
-from low to high: A, B, Select, Start, Right, Left, Up, Down. The end of `in` stops
-the program.
+and read the video messages from `out` (see `scripts/ci/wasm-frames.py`). Send physical
+key edges as `E` events before the `K` frame word (zero except for the DS pen).
+The end of `in` stops the program. Rebuild older modules that expected button bits.
 
 A WASI module with no `_start` is a library: `relift build --target wasm32-wasip1`
 writes `library.wasm`, a reactor whose scalar exports (i32, i64, f32, f64) have

@@ -8,7 +8,8 @@ import {once} from 'node:events';
 import assert from 'node:assert/strict';
 
 const [, , browser, command, pad, linux, ...streams] = process.argv;
-const page = readFileSync(new URL('../../runtime/host/wasm/index.html', import.meta.url));
+import { viewerHtml } from '../../runtime/host/wasm/tests/viewer.mjs';
+const page = viewerHtml();
 const server = createServer((req, res) => {
     res.writeHead(200, {'content-type': 'text/html', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp'});
     res.end(page);
@@ -128,9 +129,9 @@ try {
             console.log('Chromium: Licenses shows the group, text and safe link; Back restores the row focus');
         }
         await matches(40, 'idle');
-        await send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyZ',key:'z'});
+        await send('Input.dispatchKeyEvent',{type:'keyDown',code:'KeyX',key:'x'});
         await matches(24, 'pressed');
-        await send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyZ',key:'z'});
+        await send('Input.dispatchKeyEvent',{type:'keyUp',code:'KeyX',key:'x'});
         await matches(40, 'released');
         console.log(`Chromium: ${label} frames match Wasmtime (idle, pressed, released)`);
     }

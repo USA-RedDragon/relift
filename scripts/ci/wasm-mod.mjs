@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { runStream } from '../../launcher/web/build.js';
 
 const module = await WebAssembly.compile(await readFile(process.argv[2]));
+const exports = WebAssembly.Module.exports(module);
+for (const name of ['relift_width', 'relift_key_legend'])
+  assert.ok(exports.some(e => e.name === name && e.kind === 'function'), `missing browser export: ${name}`);
 for (const enabled of [true, false]) {
   const options = new TextEncoder().encode(JSON.stringify({ 'mod.probe': enabled }));
   let keys = 0;

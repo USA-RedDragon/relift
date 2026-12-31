@@ -1,12 +1,12 @@
 /** @file gb.c
  * @brief A lifted Game Boy cartridge as a blocking WASI command: at each frame boundary it sends one RGB
- * frame on the host channel (channel.h) and blocks for the key mask of the next frame (bit 0 first: a, b,
- * select, start, right, left, up, down). The end of the host's input stops the program.
+ * frame on the host channel and waits for input events.
  */
 #include <relift/finish.h>
 #include <relift/audio.h>
 #include <relift/ports.h>
 #include "channel.h"
+#include "buttons.h"
 #include "exact_int.h"
 #include "gbmain.h"
 #include "../../guests/gb/cart_flash.h"
@@ -19,6 +19,8 @@
 extern const struct rl_touchpad_guest *rl_gb_touchpad(void);
 extern const rl_port_decl rl_gb_ports[];
 extern const uint32_t rl_gb_ports_count;
+extern const rl_port_decl rl_gb_ports_touchpad[];
+extern const uint32_t rl_gb_ports_touchpad_count;
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -234,11 +236,12 @@ static bool step(uint32_t pad)
 
 int main(int argc, char **argv)
 {
-    uint32_t pad;
+    rl_control_ref pad[8];
     if (!rl_channel_open() || rl_wasi_boot())
         return rl_finish_main(1);
     rl_touchpad_declare(rl_gb_touchpad());
     rl_wasm_input_declare(rl_gb_ports, rl_gb_ports_count);
+    rl_ports_declare(rl_gb_ports_touchpad, rl_gb_ports_touchpad_count);
     rl_gb_picture_declare_settings();
     rl_wasm_menu_start(game_id, game_name, argc, argv);
     rl_menu_set_picture_preview(rl_gb_picture_preview());
@@ -250,14 +253,14 @@ int main(int argc, char **argv)
     if (!rl_gb_flash_open(&flash_store, flash_identity, device, rlgbd_flash_import))
         rl_log(RL_LOG_WARN, "gb", "could not load the save %s; leaving it untouched", flash_store.path);
     rl_wasm_menu_save(flush_from_menu);
-    static const char *const controls[] = {"a", "b", "select", "start", "right", "left", "up", "down"};
+    rl_gb_find_buttons(pad);
     unsigned checkpoint = 0;
     int status = 0;
-    while (rl_channel_keys(&pad)) {
+    while (rl_channel_frame()) {
         if (rl_wasm_menu_frame())
             continue;
         uint32_t w = 0, h = 0;
-        bool completed = step(pad | rl_wasm_touch_mask() | rl_wasm_pad_bits(controls, 8));
+        bool completed = step(rl_gb_read_buttons(pad));
         const uint8_t *rgb = completed ? rl_gb_picture_get(&picture, device, true, &w, &h) : NULL;
         bool integer = rl_setting_enum("picture.filter") == RL_POST_FILTER_INTEGER;
         if (w == RL_GB_SGB_W)

@@ -290,16 +290,20 @@ test('the cartridge builds in the host and its frames equal the native build', {
   const counted = gates.filter(([, , t]) => t > 0);
   assert.ok(counted.every(([, d, t]) => t === counted[0][2] && d < t), 'steps counted against a fixed total');
   assert.equal(held, 1);
-  const keys = Array.from({ length: 40 }, (_, i) => (i + 1 >= 10 && i + 1 <= 24 ? 1 : 0));
+  const { keyMessage } = await import('../events.js');
+  const keys = Array(40).fill(0), events = [];
+  events[9] = keyMessage({ code: 'KeyX' }, true);
+  events[24] = keyMessage({ code: 'KeyX' }, false);
   const module = await WebAssembly.compile(built);
   assertRuntimeNotices(module, tree.read('/runtime/licenses/runtime-NOTICES'));
-  const ours = await runFrames({ module, keys });
-  const ref = await runFrames({ module: await mod(env.RELIFT_REFERENCE), keys });
+  const ours = await runFrames({ module, keys, events });
+  const ref = await runFrames({ module: await mod(env.RELIFT_REFERENCE), keys, events });
   const streamed = [];
   let n = 0;
   const live = await runStream({
     module: await WebAssembly.compile(built),
     nextKeys: () => (n < 40 ? keys[n++] : null),
+    nextEvents: () => events[n - 1],
     onFrame: (f) => streamed.push(f.slice()),
   });
   assert.equal(live.code, 0);

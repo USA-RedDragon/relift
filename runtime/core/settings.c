@@ -3169,6 +3169,12 @@ int rl_settings_args(int argc, char *const *argv)
             applied++;
         pthread_mutex_unlock(&g_lock);
     }
+    return applied + rl_settings_apply_sets(argc, argv);
+}
+
+int rl_settings_apply_sets(int argc, char *const *argv)
+{
+    int applied = 0;
     for (int i = 1; i < argc; i++) {
         bool missing = false;
         const char *v = flag_value(argc, argv, &i, "--relift-set", &missing);

@@ -174,73 +174,6 @@ static void to_rgb(host *H, const sms *m)
         sms_rgb(m, H->px[i], H->rgb + 3 * i);
 }
 
-extern const rl_port_decl rl_sms_ports[];
-extern const uint32_t rl_sms_ports_count;
-extern const rl_port_decl rl_sg1000_ports[];
-extern const uint32_t rl_sg1000_ports_count;
-extern const rl_port_decl rl_cv_ports[];
-extern const uint32_t rl_cv_ports_count;
-extern const rl_port_decl rl_msx1_ports[];
-extern const uint32_t rl_msx1_ports_count;
-
-typedef struct pad {
-    rl_control_ref ref[SMS_PAD_CONTROLS];
-    bool resolved;
-    const char *start;
-    sms_system system;
-    bool genesis_slot;
-    rl_control_ref key[SMS_MSX_KEY_COUNT];
-    bool keys_resolved;
-} pad;
-
-static uint32_t read_pad(void *user)
-{
-    pad *p = user;
-    if (!p->resolved) {
-        p->resolved = true;
-        for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++) {
-            if (p->genesis_slot) {
-                p->ref[i] = sms_genesis_slot_pad_ref(i);
-            } else {
-                const char *n = sms_pad_control(p->system, p->start, i);
-                p->ref[i] = n ? rl_ports_find(sms_pad_port(p->system, i), n) : RL_PORT_NONE;
-            }
-        }
-    }
-    uint32_t mask = 0;
-    for (unsigned i = 0; i < SMS_PAD_CONTROLS; i++)
-        if (p->ref[i] != RL_PORT_NONE && rl_ports_read(p->ref[i]) >= 0.5f)
-            mask |= 1u << i;
-    return mask;
-}
-
-static void read_keys(void *user, uint8_t rows[SMS_PPI_ROWS])
-{
-    pad *p = user;
-    if (!p->keys_resolved) {
-        p->keys_resolved = true;
-        for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++)
-            p->key[i] = rl_ports_find("keyboard", sms_msx_key_id(i));
-    }
-    for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++)
-        if (p->key[i] != RL_PORT_NONE && rl_ports_read(p->key[i]) >= 0.5f)
-            sms_msx_key_press(rows, i);
-}
-
-bool sms_declare_controls(sms_system system)
-{
-    rl_menu_full_keyboard(system == SMS_SYSTEM_MSX1);
-    if (system == SMS_SYSTEM_CV)
-        return rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
-    if (system == SMS_SYSTEM_MSX1)
-        return rl_ports_declare(rl_msx1_ports, rl_msx1_ports_count);
-    if (sms_system_tms(system))
-        return rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
-    if (system == SMS_SYSTEM_GG)
-        return sms_declare_gg_pad();
-    return rl_ports_declare(rl_sms_ports, rl_sms_ports_count);
-}
-
 static int on_frame(void *user, sms *m, uint64_t frame)
 {
     host *H = user;
@@ -871,22 +804,12 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
             return 2;
         }
     }
-    static pad P;
-    bool gg = p->system == SMS_SYSTEM_GG;
-    P = (pad){.start = gg ? "start" : "pause", .system = p->system,
-              .genesis_slot = p->system == SMS_SYSTEM_MS && p->genesis_slot};
-    if (P.genesis_slot) {
-        sms_genesis_slot_declare_controls();
-        rl_menu_full_keyboard(false);
-    } else if (!gg) {
-        sms_declare_controls(p->system);
-    }
+    if (p->system != SMS_SYSTEM_GG && !sms_declare_program_controls(p))
+        return 1;
+    sms_attach_controls(p);
     if (H.input_count) {
         rl_sms_input(read_script, &H);
         rl_sms_keys(H.msx ? read_script_keys : NULL, &H);
-    } else {
-        rl_sms_input(read_pad, &P);
-        rl_sms_keys(H.msx ? read_keys : NULL, &P);
     }
     if (H.insn_log)
         rl_sms_trace(H.insn_log, H.insn_count ? H.insn_count : UINT64_MAX);

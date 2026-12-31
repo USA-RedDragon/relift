@@ -5,7 +5,8 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 
-const html = readFileSync(new URL('../index.html', import.meta.url));
+import { viewerHtml } from './viewer.mjs';
+const html = viewerHtml();
 const game = process.env.GBA_GAME === '1';
 const failGame = process.env.GBA_FAIL === '1';
 const fixture = readFileSync(process.env.GBA_RETRY_WASM);
@@ -88,7 +89,9 @@ try {
                 }
                 return r;
             };
-            await stream(bytes,'cart.wasm',[],exports); pad=1;
+            await stream(bytes,'cart.wasm',[],exports);
+            while (canvas.hidden) await new Promise(requestAnimationFrame);
+            dispatchEvent(new KeyboardEvent('keydown', {code:'KeyX'}));
             while (!window.relift.frames) await new Promise(requestAnimationFrame);
             return {frames:window.relift.frames, committed:window.committed};
         })()`);

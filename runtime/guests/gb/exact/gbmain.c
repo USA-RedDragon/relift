@@ -10,6 +10,7 @@
 #include "wav.h"
 #include "gbmain.h"
 #include "../cart_flash.h"
+#include "buttons.h"
 #include "exact_int.h"
 #include "frame_pacing.h"
 #include "picture.h"
@@ -53,8 +54,6 @@ static const struct {
     {"dmg", 0, true},    {"cgb", 1, false},  {"cgbe", 2, false}, {"agb", 3, false},  {"mgb", 4, true},
     {"cgbb", 5, false},  {"dmg0", 6, true},  {"sgb", 7, true},   {"sgb2", 8, true},  {"cgb0", 9, false},
 };
-
-static const char *const g_buttons[8] = {"a", "b", "select", "start", "right", "left", "up", "down"};
 
 typedef struct host {
     const rl_gb_program *p;
@@ -303,10 +302,7 @@ static void on_frame(host *H)
         present_picture(H);
     rl_ports_script_frame(H->frames);
     if ((H->live && !H->in_case) || H->scripted) {
-        uint8_t mask = 0;
-        for (int i = 0; i < 8; i++)
-            if (rl_ports_read(H->pad[i]) > 0.5f)
-                mask |= (uint8_t)(1u << i);
+        uint8_t mask = rl_gb_read_buttons(H->pad);
         rlgbd_set_buttons(H->h, mask);
         publish_pad(mask);
     }
@@ -779,8 +775,7 @@ int rl_gb_main(const rl_gb_program *p, int argc, char **argv)
     if (rl_touchpad_wanted())
         rl_ports_declare(color ? rl_gbc_ports_touchpad : rl_gb_ports_touchpad,
                          color ? rl_gbc_ports_touchpad_count : rl_gb_ports_touchpad_count);
-    for (int i = 0; i < 8; i++)
-        H.pad[i] = rl_ports_find("p1", g_buttons[i]);
+    rl_gb_find_buttons(H.pad);
     if (headless)
         rl_settings_set("video", "headless");
     static uint8_t mem[0x10000];

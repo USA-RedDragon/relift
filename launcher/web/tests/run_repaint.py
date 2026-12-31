@@ -192,7 +192,7 @@ class Chromium(Browser):
 
     async def button_a(self, down):
         await self.call('Input.dispatchKeyEvent', type='keyDown' if down else 'keyUp',
-                        key='z', code='KeyZ', windowsVirtualKeyCode=90)
+                        key='x', code='KeyX', windowsVirtualKeyCode=88)
 
     async def shot(self):
         return (await self.call('Page.captureScreenshot', format='png'))['data']
@@ -336,11 +336,11 @@ async def verify(browser, url, out):
         await browser.button_a(True)
         try:
             await timer(browser, 100)
-            assert await ev('Atomics.load(RELIFT_BRIDGE.run.ctl, 1) & 1'), 'game lost button press while stalled'
+            assert await ev('RELIFT_BRIDGE.run.menuKeys.has("KeyX")'), 'game lost button press while stalled'
         finally:
             await browser.button_a(False)
         await timer(browser, 100)
-        assert await ev('(Atomics.load(RELIFT_BRIDGE.run.ctl, 1) & 1) === 0'), 'game lost button release while stalled'
+        assert await ev('!RELIFT_BRIDGE.run.menuKeys.has("KeyX")'), 'game lost button release while stalled'
         extra['input_while_stalled'] = True
         assert await ev('probe.uploads') - paused_at == 1, 'video unintentionally resumed during resize/input'
     await ev('probe.thaw(); probe.gaps = []; probe.last = 0; true')

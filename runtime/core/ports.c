@@ -101,17 +101,83 @@ static uint32_t g_nholds;
 static claim g_claims[MAX_CLAIMS];
 static uint32_t g_nclaims;
 
+static const struct {
+    const char *kind;
+    const char *name;
+    unsigned value;
+} input_names[] = {
+#define X(kind, name, value) { #kind, name, value },
+    RL_INPUT_NAMES(X)
+#undef X
+};
+
+static const char *key_name(unsigned usage)
+{
+    for (size_t i = 0; i < sizeof input_names / sizeof input_names[0]; i++)
+        if (input_names[i].value == usage && !strcmp(input_names[i].kind, "KEY"))
+            return input_names[i].name;
+    return NULL;
+}
+
+static bool key_chord(const binding *b, char *text, size_t size)
+{
+    if (b->dev != DEV_KEY)
+        return false;
+    size_t n = 0;
+    for (unsigned i = 0; i <= b->nwith; i++) {
+        if (i && b->with[i - 1].dev != DEV_KEY)
+            return false;
+        const char *name = key_name(i ? b->with[i - 1].value : b->value);
+        if (!name || strlen(name) + n + 2 >= size)
+            return false;
+        if (i)
+            text[n++] = '+';
+        text[n++] = *name >= 'a' && *name <= 'z' ? (char)(*name - 'a' + 'A') : *name;
+        while (*++name)
+            text[n++] = *name == '_' ? ' ' : *name;
+    }
+    if (b->half)
+        text[n++] = b->half == HALF_NEG ? '-' : '+';
+    text[n] = 0;
+    if (b->hold_ms)
+        snprintf(text + n, size - n, " (%u ms)", b->hold_ms);
+    return true;
+}
+
+void rl_ports_key_legend(char *out, size_t size)
+{
+    if (!size)
+        return;
+    size_t n = 0;
+    *out = 0;
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < g_nports; i++) {
+        const port *p = &g_ports[i];
+        for (uint32_t j = 0; j < p->n; j++) {
+            const control *c = &p->c[j];
+            const char *label = c->label && *c->label ? c->label : c->id;
+            bool first = true;
+            for (uint8_t k = 0; k < c->nb; k++) {
+                char key[192];
+                if (!key_chord(&c->b[k], key, sizeof key))
+                    continue;
+                int len = first ? snprintf(out + n, size - n, "%s%s: %s", n ? " · " : "", label, key)
+                                : snprintf(out + n, size - n, ", %s", key);
+                if (len < 0 || (size_t)len >= size - n) {
+                    out[n] = 0;
+                    pthread_mutex_unlock(&g_lock);
+                    return;
+                }
+                n += (size_t)len;
+                first = false;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
 static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, part *out)
 {
-    static const struct {
-        const char *kind;
-        const char *name;
-        unsigned value;
-    } table[] = {
-#define X(kind, name, value) { #kind, name, value },
-        RL_INPUT_NAMES(X)
-#undef X
-    };
     const char *want = NULL;
     if (dlen >= 7 && !strncmp(dev, "gamepad", 7))
         want = "GAMEPAD";
@@ -123,26 +189,26 @@ static bool lookup(const char *dev, size_t dlen, const char *name, size_t nlen, 
         want = "TOUCH";
     if (!want)
         return false;
-    for (size_t i = 0; i < sizeof table / sizeof table[0]; i++) {
-        bool match = strlen(table[i].name) == nlen && !strncmp(table[i].name, name, nlen);
+    for (size_t i = 0; i < sizeof input_names / sizeof input_names[0]; i++) {
+        bool match = strlen(input_names[i].name) == nlen && !strncmp(input_names[i].name, name, nlen);
         if (!match)
             continue;
-        if (!strcmp(want, "MOUSE") && !strcmp(table[i].kind, "MOUSELOOK")) {
+        if (!strcmp(want, "MOUSE") && !strcmp(input_names[i].kind, "MOUSELOOK")) {
             out->dev = DEV_LOOK;
-            out->value = (uint16_t)table[i].value;
+            out->value = (uint16_t)input_names[i].value;
             return true;
         }
-        if (!strcmp(table[i].kind, want)) {
+        if (!strcmp(input_names[i].kind, want)) {
             out->dev = !strcmp(want, "GAMEPAD") ? DEV_PAD
                        : !strcmp(want, "KEY")   ? DEV_KEY
                        : !strcmp(want, "TOUCH") ? DEV_TOUCH
                                                 : DEV_MOUSE;
-            out->value = (uint16_t)table[i].value;
+            out->value = (uint16_t)input_names[i].value;
             return true;
         }
-        if (!strcmp(want, "GAMEPAD") && !strcmp(table[i].kind, "AXIS")) {
+        if (!strcmp(want, "GAMEPAD") && !strcmp(input_names[i].kind, "AXIS")) {
             out->dev = DEV_AXIS;
-            out->value = (uint16_t)table[i].value;
+            out->value = (uint16_t)input_names[i].value;
             return true;
         }
     }

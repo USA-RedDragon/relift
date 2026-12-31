@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { runInNewContext } from 'node:vm';
 import { decodeAudio, RingWriter, createRing } from '../../../../launcher/web/audio.js';
-const html = readFileSync(process.env.VIEWER || new URL('../index.html', import.meta.url), 'utf8');
+import { viewerHtml } from './viewer.mjs';
+const html = process.env.VIEWER ? readFileSync(process.env.VIEWER, 'utf8') : viewerHtml();
 const worker = html.match(/id="stream-worker">([\s\S]+?)<\/script>/)[1];
 const main = html.split('<script>').at(-1).split('</script>')[0];
 function page(AudioContext = Audio, events = {}, clock = {}) {

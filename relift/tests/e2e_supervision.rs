@@ -201,11 +201,24 @@ fn wasi_cartridge_streams_the_lcd_and_samples_the_browser_pad() {
         );
     }
     assert!(project.join("index.html").is_file());
-    for (mask, held) in [(0, 0), (1, 0x20), (2, 0x10), (0x9c, 0xc5), (0x60, 0x0a)] {
-        let channel = root.join(format!("channel-{mask}"));
+    for (usages, held) in [
+        (&[][..], 0),
+        (&[27], 0x20),
+        (&[29], 0x10),
+        (&[229, 40, 79, 81], 0xc5),
+        (&[80, 82], 0x0a),
+    ] {
+        let channel = root.join(format!("channel-{held}"));
         std::fs::create_dir(&channel).unwrap();
-        let keys = [b'K', 0, 0, 0, 4, 0, 0, 0, mask, 0, 0, 0];
-        relift_cache::write_if_changed(&channel.join("in"), &keys.repeat(4)).unwrap();
+        let mut input = Vec::new();
+        for &usage in usages {
+            input.extend([b'E', 0, 0, 0, 16, 0, 0, 0]);
+            for word in [11_u32, usage, 1, 0] {
+                input.extend(word.to_le_bytes());
+            }
+        }
+        input.extend([b'K', 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0].repeat(4));
+        relift_cache::write_if_changed(&channel.join("in"), &input).unwrap();
         relift_cache::write_if_changed(&channel.join("out"), &[]).unwrap();
         let out = relift_proc::command("node")
             .arg("-e")

@@ -31,7 +31,7 @@ bool rl_channel_keys(uint32_t *mask)
         puts("eof");
         return false;
     }
-    *mask = key_reads == 1 ? 1u : 2u;
+    *mask = 0;
     return true;
 }
 bool rl_channel_video(uint16_t w, uint16_t h, const uint8_t *rgb)
@@ -67,8 +67,6 @@ void rl_wasm_menu_start(const char *id, const char *name, int argc, char **argv)
 void rl_wasm_battery_prepare(void) { abort(); }
 void rl_wasm_menu_save(void (*save)(void)) {}
 bool rl_wasm_menu_frame(void) { return false; }
-float rl_wasm_control(const char *id) { return 0; }
-uint32_t rl_wasm_pad_bits(const char *const *controls, uint32_t count) { return 0; }
 float rl_audio_gain(void) { return 1; }
 void rl_audio_scale(const int16_t *in, int16_t *out, uint32_t n, float gain) { abort(); }
 bool rl_channel_audio(uint32_t rate, uint16_t channels, const int16_t *samples, size_t frames) { abort(); }
@@ -103,9 +101,9 @@ void rl_gba_set_frame_hook(rl_gba *g, rl_gba_frame_fn *fn, void *user)
     puts("hook");
 }
 void rl_gba_frame_rgb(const uint16_t *px, uint8_t *rgb) { assert(px == pixels); puts("rgb"); rgb[0] = 0x42; }
-void rl_gba_keypad_set(rl_gba *g, uint16_t mask)
+void rl_gba_keypad_poll(rl_gba *g)
 {
-    assert(g == &machine && mask == (key_reads == 1 ? 1 : 2));
+    assert(g == &machine);
     puts("pad");
 }
 void rl_gba_run_free(rl_gba_run *r) { puts("free"); }
@@ -176,7 +174,11 @@ bool rl_n64_scanout(rl_n64 *m, uint8_t *rgb, size_t cap, uint32_t *w, uint32_t *
 void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t y)
 {
     assert(m == &machine && port == 0 && x == 0 && y == 0);
-    assert(buttons == (key_reads == 1 ? RL_N64_PAD_A : RL_N64_PAD_B));
+    abort();
+}
+void rl_n64_poll_pad(rl_n64 *m, unsigned port)
+{
+    assert(m == &machine && port == 0);
     puts("pad");
 }
 void rl_n64_run_free(rl_n64_run *r) { puts("free"); }

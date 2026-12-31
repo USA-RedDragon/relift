@@ -172,6 +172,14 @@ static void sample_port(rl_n64 *m, unsigned port, const rl_input_snapshot *snaps
     rl_n64_set_pad(m, port, buttons, stick_units(x), stick_units(y));
 }
 
+void rl_n64_poll_pad(rl_n64 *m, unsigned port)
+{
+    rl_input_snapshot snapshot;
+    rl_input_sample(&snapshot);
+    if (port < 4)
+        sample_port(m, port, &snapshot);
+}
+
 /**
  * @brief Adds runtime-only binding keys for the other three Joybus ports
  * without adding Controls-page rows. These use numbered host gamepads

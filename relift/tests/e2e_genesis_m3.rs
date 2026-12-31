@@ -145,7 +145,6 @@ fn wasi(transport: &str) {
     let out = relift_proc::command("node")
         .arg("../runtime/host/wasm/tests/genesis-m3.mjs")
         .arg(program)
-        .arg(PADS.to_string())
         .arg(transport)
         .output()
         .unwrap();
@@ -159,7 +158,7 @@ fn wasi(transport: &str) {
 
 #[test]
 fn m3_cartridge_wasi_reads_two_genesis_pads_as_lifted_sms() {
-    wasi("packed");
+    wasi("keyboard");
 }
 
 #[test]

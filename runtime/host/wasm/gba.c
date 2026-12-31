@@ -1,8 +1,7 @@
 /** @file gba.c
  * @brief A lifted Game Boy Advance cartridge as a blocking WASI command: the guest runs its own loop
  * as on a native host; at each frame boundary it sends one RGB frame on the host channel (channel.h) and
- * blocks for the key mask of the next frame (bit 0 first: a, b, select, start, right, left, up, down, r,
- * l). The end of the host's input stops the program; stdio is the program's own.
+ * waits for input events.
  */
 #include "channel.h"
 #include "menu_host.h"
@@ -48,13 +47,11 @@ __attribute__((export_name("relift_frame_ms"))) double relift_frame_ms(void) { r
 
 static bool next_keys(rl_gba *g)
 {
-    static const char *const controls[] = {"a", "b", "select", "start", "right", "left", "up", "down", "r", "l"};
-    uint32_t pad;
     do {
-        if (!rl_channel_keys(&pad))
+        if (!rl_channel_frame())
             return false;
     } while (rl_wasm_menu_frame());
-    rl_gba_keypad_set(g, (uint16_t)((pad | rl_wasm_pad_bits(controls, 10)) & 0x3ff));
+    rl_gba_keypad_poll(g);
     return true;
 }
 

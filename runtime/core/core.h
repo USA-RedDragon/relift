@@ -1465,6 +1465,8 @@ bool rl_settings_save_layer_text(const char *key, char *out, size_t size);
 
 /** @brief True when an input script drives this run (relift/ports.h): it holds steps or follows a file. */
 bool rl_ports_script_in_use(void);
+/** @brief Labels and active keyboard bindings in declaration order. */
+void rl_ports_key_legend(char *out, size_t size);
 bool rl_ports_control_label(const char *port_id, const char *control_id, char *out, size_t size);
 
 /** @brief Guest memory base used by runtime entries that get only a context. */
@@ -1472,6 +1474,8 @@ RL_RUNTIME_API uint8_t *rl_mem_base(void);
 /** @brief Sets the guest memory base (the guest layer calls this after it reserves the space). */
 RL_RUNTIME_API void rl_set_mem_base(uint8_t *base);
 
+/** @brief Apply explicit --relift-set overrides without loading any additional settings layers. */
+int rl_settings_apply_sets(int argc, char *const *argv);
 struct rl_setting_def;
 bool rl_settings_port_default(struct rl_setting_def *def, const char *text, char **binding);
 

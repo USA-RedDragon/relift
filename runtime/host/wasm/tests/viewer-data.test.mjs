@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { viewerHtml } from './viewer.mjs';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const html = viewerHtml();
 const worker = html.match(/id="stream-worker">([\s\S]+?)<\/script>/)[1];
 // Drive the actual worker imports with a one-page guest, without a WASI toolchain.
 async function guest(saved, run, {request, outputs, failWrites = 0, failEveryWrite = false} = {}) {
@@ -185,15 +185,18 @@ function viewer(indexedDB) {
         },
         URL: {createObjectURL: () => 'blob:'}, Blob,
         document,
-        TextEncoder, cancelAnimationFrame() {}, resumeControls: {}, log: {}, statusLine: {},
+        TextEncoder, TextDecoder, cancelAnimationFrame() {}, resumeControls: {}, log: {}, statusLine: {},
         canvas: {style: {}, getContext: () => ({})}, requestAnimationFrame: () => 0,
         resetInput() {}, audio: undefined, audioNext: 0, ds: false,
         console: {warn() {}, error() {}},
     };
     const script = html.slice(html.indexOf('// A blocking program in a worker:'), html.indexOf('async function readNoticeFile('));
-    vm.runInNewContext('let worker, animation, pad; ' + script + `
+    const inputs = html.slice(html.indexOf('const KIND ='), html.indexOf('function stylus('));
+    vm.runInNewContext('let worker, animation; ' + inputs + script + `
         this.launch = async file => { await run(file); return worker; };`, context);
     context.launch.hide = () => { document.hidden = true; listeners.visibilitychange?.(); };
+    context.launch.status = context.statusLine;
+    context.launch.canvas = context.canvas;
     return context.launch;
 }
 
@@ -220,15 +223,24 @@ test('hiding a paused input request asks a flush-capable guest to save immediate
 
 // A real Wasm module: relift_width and optional markers alias a no-op function
 // or a memory. Vary the custom section to simulate a new build of one image.
-function program(build, markers = [], filename = 'program.wasm') {
+function program(build, markers = [], filename = 'program.wasm', host = [['relift_width'], ['relift_key_legend']]) {
     const section = (id, body) => [id, ...(body.length < 128 ? [body.length] : [body.length % 128 + 128, body.length >> 7]), ...body];
-    const exports = [['relift_width'], ...markers].flatMap(([name, kind = 0]) =>
+    const exports = [...host, ...markers].flatMap(([name, kind = 0]) =>
         [name.length, ...new TextEncoder().encode(name), kind, 0]);
     return new File([Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0,
         ...section(0, [0, build]), ...section(1, [1, 96, 0, 0]), ...section(3, [1, 0]),
-        ...section(5, [1, 0, 1]), ...section(7, [1 + markers.length, ...exports]),
+        ...section(5, [1, 0, 1]), ...section(7, [host.length + markers.length, ...exports]),
         ...section(10, [1, 2, 0, 11]))], filename);
 }
+
+test('legacy programs without port events get a visible rebuild instruction instead of a dead canvas', async () => {
+    for (const name of ['relift_frame', 'relift_width']) {
+        const launch = viewer(database());
+        assert.equal(await launch(program(1, [], 'old.wasm', [[name]])), undefined);
+        assert.equal(launch.status.textContent, 'Rebuild this program to use the browser viewer.');
+        assert.equal(launch.canvas.hidden, true);
+    }
+});
 
 function database(records = new Map()) {
     const db = {

@@ -17,9 +17,9 @@ const CODE: &[(usize, &[u8])] = &[
         0x0038,
         &[
             0xF5, 0xDB, 0xBF, 0x3A, 0x00, 0xC0, 0x3C, 0x32, 0x00, 0xC0, 0xDB, 0xDC, 0x32, 0x01,
-            0xC0, 0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0xC0, 0xD3, 0xBF, 0x3A, 0x00, 0xC0, 0xE6, 0x3F,
-            0xD3, 0xBE, 0x3E, 0x8E, 0xD3, 0x7F, 0x3E, 0x07, 0xD3, 0x7F, 0x3E, 0x90, 0xD3, 0x7F,
-            0xF1, 0xFB, 0xED, 0x4D,
+            0xC0, 0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0xC0, 0xD3, 0xBF, 0x3A, 0x00, 0xC0, 0x21, 0x01,
+            0xC0, 0xAE, 0xE6, 0x3F, 0xD3, 0xBE, 0x3E, 0x8E, 0xD3, 0x7F, 0x3E, 0x07, 0xD3, 0x7F,
+            0x3E, 0x90, 0xD3, 0x7F, 0xF1, 0xFB, 0xED, 0x4D,
         ],
     ),
 ];
@@ -103,9 +103,15 @@ fn packets(data: &[u8]) -> Packets {
     p
 }
 
-fn run_wasi(wasm: &Path, channel: &Path, settings: &[&str]) -> Packets {
+fn run_wasi(wasm: &Path, channel: &Path, settings: &[&str], key: Option<u8>) -> Packets {
     std::fs::create_dir_all(channel).unwrap();
-    let keys = b"K\0\0\0\x04\0\0\0\0\0\0\0".repeat(FRAMES);
+    let mut keys = Vec::new();
+    if let Some(usage) = key {
+        keys.extend([
+            b'E', 0, 0, 0, 16, 0, 0, 0, 11, 0, 0, 0, usage, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+    }
+    keys.extend(b"K\0\0\0\x04\0\0\0\0\0\0\0".repeat(FRAMES));
     relift_cache::write_if_changed(&channel.join("in"), &keys).unwrap();
     relift_cache::write_if_changed(&channel.join("out"), b"").unwrap();
     let run = relift_proc::command("wasmtime")
@@ -148,7 +154,7 @@ fn the_wasi_build_sends_native_frames_and_sound_and_runs_bundled_mods() {
     );
     relift_cache::write_if_changed(
         &project.join("tint.c"),
-        b"#include <relift/mod.h>\nRL_HOOK(rom, 0x54, RL_REG(a, uint8_t, a)) { a ^= 0x30; }\n",
+        b"#include <relift/mod.h>\nRL_HOOK(rom, 0x58, RL_REG(a, uint8_t, a)) { a ^= 0x30; }\n",
     )
     .unwrap();
     let manifest = project.join("relift.toml");
@@ -199,7 +205,7 @@ fn the_wasi_build_sends_native_frames_and_sound_and_runs_bundled_mods() {
         .and_then(|l| l.split_whitespace().nth(6))
         .expect("the sound line")
         .to_string();
-    let got = run_wasi(&wasm, &root.join("channel"), &[]);
+    let got = run_wasi(&wasm, &root.join("channel"), &[], None);
     let mut crcs = Vec::new();
     for (i, (w, h, rgb)) in got.frames.iter().enumerate() {
         let (nw, nh, expected) = png_rgb(&shots.join(format!("frame{:06}.png", i + 1)));
@@ -222,10 +228,24 @@ fn the_wasi_build_sends_native_frames_and_sound_and_runs_bundled_mods() {
         native_hash,
         "the sound"
     );
+    let pressed = run_wasi(&wasm, &root.join("pressed"), &[], Some(29));
+    let rebind = ["--relift-set", "bind.p1.1=key:f"];
+    let released = run_wasi(&wasm, &root.join("released"), &rebind, Some(29));
+    let rebound = run_wasi(&wasm, &root.join("rebound"), &rebind, Some(9));
+    let colors = |p: &Packets| {
+        p.frames
+            .iter()
+            .map(|(_, _, rgb)| crc(rgb))
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(crcs, colors(&pressed));
+    assert_eq!(crcs, colors(&released));
+    assert_eq!(colors(&pressed), colors(&rebound));
     let tinted = run_wasi(
         &wasm,
         &root.join("tinted"),
         &["--relift-set", "mod.tint=true"],
+        None,
     );
     let tint_crcs = tinted
         .frames

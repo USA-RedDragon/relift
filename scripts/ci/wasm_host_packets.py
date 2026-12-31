@@ -1,3 +1,16 @@
+import struct
+
+
+def key_frames(frames, first, last, usage):
+    """Hold a physical USB key on the specified one-based frames."""
+    packets = bytearray()
+    for i in range(1, frames + 1):
+        if i == first or i == last + 1:
+            packets.extend(struct.pack('<6I', ord('E'), 16, 11, usage, int(i == first), 0))
+        packets.extend(struct.pack('<3I', ord('K'), 4, 0))
+    return packets
+
+
 def video_packets(data):
     frames, pos = [], 0
     while pos < len(data):

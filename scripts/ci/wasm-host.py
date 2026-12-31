@@ -7,7 +7,7 @@ import sys
 from urllib.request import urlopen
 
 from check_gb_device_symbols import check_wasm
-from wasm_host_packets import video_frames
+from wasm_host_packets import key_frames, video_frames
 
 root = Path(__file__).resolve().parents[2]
 gen = runpy.run_path(str(root / 'runtime/guests/gb/devtests/gen_roms.py'))
@@ -36,6 +36,9 @@ viewer = (work / 'index.html').read_bytes()
 template = (root / 'runtime/host/wasm/index.html').read_bytes()
 identity = b'<p id="game-title">relift</p>'
 assert template.count(identity) == 1
+inputs = b'\n'.join(line.removeprefix(b'export ') for line in
+                    (root / 'runtime/host/wasm/input.js').read_bytes().splitlines())
+template = template.replace(b"'RELIFT_BROWSER_INPUT';", inputs)
 assert viewer == template.replace(identity, b'<p id="game-title">RELIFTCB</p>')
 assert (work / 'licenses/runtime-NOTICES').is_file()
 with subprocess.Popen([relift, 'serve-web', '--port', '0'], cwd=work, text=True, stdout=subprocess.PIPE) as server:
@@ -49,15 +52,15 @@ with subprocess.Popen([relift, 'serve-web', '--port', '0'], cwd=work, text=True,
     finally:
         server.terminate()
 size = 160 * 144 * 3
-keys = [0] * 4 + [1] * 4 + [0] * 4
+keys = key_frames(12, 5, 8, 27)
 chan = work / 'channel'
 chan.mkdir(exist_ok=True)
-(chan / 'in').write_bytes(b''.join(b'K\0\0\0\4\0\0\0' + k.to_bytes(4, 'little') for k in keys))
+(chan / 'in').write_bytes(keys)
 (chan / 'out').write_bytes(b'')
 subprocess.run(['wasmtime', '--dir', '%s::/relift' % chan, str(module)], cwd=work, stdin=subprocess.DEVNULL, check=True)
 data = (chan / 'out').read_bytes()
 frames = video_frames(data, size)
-assert len(frames) == len(keys), len(frames)
+assert len(frames) == 12, len(frames)
 for i, label in [(3, 'idle'), (7, 'pressed'), (11, 'released')]:
     rgb = frames[i]
     assert len(set(zip(*[iter(rgb)]*3))) == 2, label
