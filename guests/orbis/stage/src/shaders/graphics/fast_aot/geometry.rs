@@ -59,14 +59,14 @@ pub struct GeometryRecord {
 /// Independent original and both joined variants. Do not persist private data.
 pub struct GeometryPin(GeometryRecord);
 
-struct Registers {
-    sh: BTreeMap<u32, u32>,
-    context: BTreeMap<u32, u32>,
+pub(super) struct Registers {
+    pub(super) sh: BTreeMap<u32, u32>,
+    pub(super) context: BTreeMap<u32, u32>,
 }
 
 /// Mirror the relative spans accepted by the detached AGC relocation check.
 /// A non-null pointer with no entries still needs an aligned in-header target.
-fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
+pub(super) fn check_header(h: &[u8], code: &[u8]) -> Result<Registers, &'static str> {
     if !(96..=65536).contains(&h.len())
         || !h.len().is_multiple_of(4)
         || &h[..8] != b"1234\x18\0\0\0"
