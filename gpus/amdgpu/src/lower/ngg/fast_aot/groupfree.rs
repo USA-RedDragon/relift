@@ -283,7 +283,14 @@ impl State {
                     if !select || field != "SRC2" || code != mask {
                         return Err("vote");
                     }
-                } else if explicit && (matches!(code, 106 | 107 | 251) || mask_word(code)) {
+                } else if explicit
+                    && (code == 251
+                        || mask_word(code)
+                        || (matches!(code, 106 | 107)
+                            && (op.bits != 32
+                                || self.word(code) != Constant
+                                || !row.read.contains(&Scalar(code)))))
+                {
                     return Err("vote");
                 }
             }

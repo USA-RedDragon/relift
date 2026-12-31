@@ -233,6 +233,44 @@ fn ordinary_mask_pair_is_only_a_predicate() {
 }
 
 #[test]
+fn uniform_data_in_a_vcc_word_is_not_a_vote() {
+    let mut sample = program(0xd569_000a, false);
+    sample.splice(15..16, [0x876a_8108, 0xd569_000a, 0x0002_0a6a]);
+    let c = checked(&sample, false);
+    assert_eq!(
+        groupfree::prove(&c)
+            .expect("written uniform data")
+            .uniform_words(),
+        &[8]
+    );
+    let mut wide = program(0xd6ff_000a, false);
+    wide.splice(15..16, [0xbeea_0408, 0xd6ff_000a, 0x0000_d505]);
+    let c = checked(&wide, false);
+    assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+    for (load, src) in [(0xbeea_0308, 0x0000_d505), (0xbeeb_0308, 0x0000_d705)] {
+        let mut words = program(0xd569_000a, false);
+        words.splice(15..16, [load, 0xd569_000a, src]);
+        let c = checked(&words, false);
+        let proof = groupfree::prove(&c).expect("written uniform data");
+        assert_eq!(proof.uniform_words(), &[8]);
+        let mut overwritten = words.clone();
+        overwritten.insert(16, (load & !255) | 3);
+        let c = checked(&overwritten, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+        words[15] = (load & !255) | 3;
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+        words[15] = 0x90ea_04c1;
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+        words[15] = load;
+        words[17] = 0x0001_f705;
+        let c = checked(&words, false);
+        assert_eq!(groupfree::prove(&c).unwrap_err(), "vote");
+    }
+}
+
+#[test]
 fn reject_changed_protocol() {
     for (index, word, why) in [
         (2, 254, "allocation"),
