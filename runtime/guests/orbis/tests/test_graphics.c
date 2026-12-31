@@ -898,6 +898,32 @@ TEST(orbis_graphics_indexed_buffer_constants)
     rl_orbis_pm4_free(p);
 }
 
+TEST(orbis_graphics_eight_word_pointer)
+{
+    enum { ROOT = 0x600000, BUF = 0x800000, END = BUF + RL_ORBIS_PAGE };
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    const uint32_t rw = RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+    CHECK_EQ(rl_orbis_map_fixed(ROOT, RL_ORBIS_PAGE, rw), 0);
+    CHECK_EQ(rl_orbis_map_fixed(BUF, RL_ORBIS_PAGE, rw), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = rl_orbis_read;
+    p->ordered_memory = true;
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    rl_orbis_pm4_draw d = { .count = 3, .instances = 1, .primitive = RL_ORBIS_PRIM_TRIANGLES };
+    rl_orbis_vertex_tables t = { .version = 2, .count = 3, .constant_count = 1, .constant = { { 4, 48, 352 } } };
+    uint32_t output[64], expected[16] = { 1, 2, 3, 4, 5, 6, 7, 8 }, user[4] = { ROOT };
+    memset(output, 0xff, sizeof output);
+    CHECK(rl_orbis_write(END - 32, expected, 32));
+    CHECK(rl_orbis_write(ROOT + 48, (uint32_t[]){ END - 384, 0 }, 8));
+    CHECK(rl_orbis_draw_constants(p, &k, &d, &t, user, 6, output));
+    CHECK_EQ(memcmp(expected, output, sizeof expected), 0);
+    t.constant[0].offset += 4;
+    CHECK(!rl_orbis_draw_constants(p, &k, &d, &t, user, 6, output));
+    CHECK(strstr(p->error, "NGG constant values requires one readable block"));
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_matrix_constants)
 {
     enum { ROOT = 0x600000, BUF = 0x800000, PTR = 0x900000 };

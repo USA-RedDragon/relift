@@ -2995,6 +2995,30 @@ fn ngg_nonindexed_matrix_relocates_overlapping_packed_inputs() {
 }
 
 #[test]
+fn ngg_plain_matrix_eight_word_pointer() {
+    let mut code = matrix_rectangle_program();
+    let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+    let start = code.iter().position(|&w| w == 0xd541000c).unwrap();
+    code[pos + 1] = 0x0f0b0a09;
+    code.splice(start..pos, [0xd541000a, 64 | (265 << 9) | (71 << 18)]);
+    let wide = code.iter().position(|&w| w == 0xf4101020).unwrap();
+    code[wide] = 0xf40c1020;
+    for op in [0xf4300c18, 0xf4080c04] {
+        let at = code.iter().position(|&w| w == op).unwrap();
+        code.drain(at..at + 2);
+    }
+    let (table, _) = super::tables::normalize(&code, 6).expect("eight-word ordinary pointer");
+    assert!(table.to_string().contains("{ 4, 48, 352 }"));
+    assert_eq!(
+        ngg_catalog_mode(&code, 6, 2, 0xc0).unwrap().entries.len(),
+        2
+    );
+    let mad = code.iter().position(|&w| w == 0xd541000a).unwrap();
+    code[mad + 1] += 1 << 18;
+    assert!(ngg_catalog_mode(&code, 6, 2, 0xc0).is_err());
+}
+
+#[test]
 fn ngg_matrix_rectangle_partial_wait() {
     let code = matrix_rectangle_program();
     let catalog = ngg_catalog(&code, 6, 2).unwrap();

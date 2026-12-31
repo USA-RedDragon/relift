@@ -150,6 +150,9 @@ fn check(
         let (kind, root) = match constant.source {
             ConstantSource::Direct => (0, 0),
             ConstantSource::Pointer(offset) if constant.words == 4 => (3, offset),
+            ConstantSource::Pointer(offset) if !indexed_matrix && constant.words == 8 => {
+                (4, offset)
+            }
             ConstantSource::Pointer(offset) => (1, offset),
             ConstantSource::Buffer(offset) => (2, offset),
         };
@@ -543,6 +546,7 @@ pub(super) fn normalize(code: &[u32], users: u32) -> Result<(Tables, Vec<Inst>),
         .constants
         .iter()
         .any(|c| graph.nodes[c.at].inst.name() == "S_LOAD_DWORDX8")
+        && !(global.is_none() && table.constants == 1 && table.ranges[0].0 == 4)
     {
         return Err("NGG eight-word scalar block requires indexed matrix".into());
     }

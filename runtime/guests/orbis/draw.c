@@ -3272,8 +3272,11 @@ bool rl_orbis_draw_constants(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
             pair = 2;
         uint64_t root = (uint64_t)user[pair + 1] << 32 | user[pair];
         uint64_t base = root;
-        unsigned length = strip ? 4 * table->constant_words[i] : narrow_matrix ? 32 : 64;
-        if (kind == 1 || kind == 2 || (strip && kind == 3)) {
+        bool narrow_pointer = kind == 4 && table->version == 2 && table->constant_count == 1 &&
+                              !table->indexed && !table->loop_count && !table->loop_nodes &&
+                              root_offset < (1u << 20) && offset < (1u << 20) && !((root_offset | offset) & 3);
+        unsigned length = strip ? 4 * table->constant_words[i] : (narrow_matrix || narrow_pointer) ? 32 : 64;
+        if (kind == 1 || kind == 2 || (strip && kind == 3) || narrow_pointer) {
             uint32_t words[4];
             const char *name = kind == 2 ? "NGG constant descriptor" : "NGG constant pointer";
             if (!constant_read(p, k, d, name, root, root_offset, kind == 2 ? 16 : 8, words))
