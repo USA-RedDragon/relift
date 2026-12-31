@@ -146,9 +146,9 @@ fn bounded_switch() {
         assert_eq!(operations, capacity);
         if let Some(dir) = std::env::var_os("PIXDESC_DIR") {
             let bytes: Vec<_> = module.into_iter().flat_map(u32::to_le_bytes).collect();
-            std::fs::write(
-                std::path::PathBuf::from(dir).join(format!("{name}.spv")),
-                bytes,
+            relift_cache::write_if_changed(
+                &std::path::PathBuf::from(dir).join(format!("{name}.spv")),
+                &bytes,
             )
             .unwrap();
         }

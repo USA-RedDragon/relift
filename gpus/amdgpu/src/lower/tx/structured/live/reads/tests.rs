@@ -284,9 +284,9 @@ fn exact_read_modules() {
             assert_eq!(spv[0], 0x0723_0203);
             if let Some(dir) = std::env::var_os("PIXMEM_DRAW_DIR") {
                 let path = std::path::PathBuf::from(dir).join(format!("{family}-{wide}.spv"));
-                std::fs::write(
-                    path,
-                    spv.into_iter()
+                relift_cache::write_if_changed(
+                    &path,
+                    &spv.into_iter()
                         .flat_map(u32::to_le_bytes)
                         .collect::<Vec<_>>(),
                 )
