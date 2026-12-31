@@ -332,6 +332,10 @@ typedef struct rl_prt_op {
 typedef struct rl_prt_output { uint64_t addr, value; unsigned size; } rl_prt_output;
 bool rl_orbis_prt_transaction(const rl_prt_op *ops, unsigned count, const rl_prt_output *outputs, unsigned n);
 bool rl_orbis_queue_label(uint64_t addr, void *dst, const void *src, size_t n);
+/** @brief Accepted worker ACBs through completion or cancellation. Zero does
+ * not exclude a concurrent submission, descriptor access or inline work.
+ */
+unsigned rl_orbis_acb_outstanding(void);
 bool rl_orbis_queue_cancelled(void);
 void rl_orbis_queue_shutdown(void);
 int rl_orbis_prt_gpu(uint64_t addr, size_t size, void *dst, const void *src);

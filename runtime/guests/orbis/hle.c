@@ -35,6 +35,7 @@
 #include "wave_report.h"
 
 #include <inttypes.h>
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,6 +92,20 @@ typedef struct agc_queue {
 } agc_queue;
 static agc_queue queues[7];
 static pthread_cond_t queue_ready = PTHREAD_COND_INITIALIZER;
+
+/** @brief One active walk plus one FIFO per worker. Keep graphics in the
+ * low bits so a single atomic update preserves the any-work predicate.
+ * Shutdown clears abandoned FIFO entries only after joining every worker.
+ */
+enum { ACB_CREDIT = 128, QUEUE_BOUND = 1 + sizeof queues[0].fifo / sizeof queues[0].fifo[0] };
+_Static_assert(QUEUE_BOUND < ACB_CREDIT, "graphics credits overlap compute");
+_Static_assert((sizeof queues / sizeof queues[0] - 1) * QUEUE_BOUND <= UINT_MAX / ACB_CREDIT,
+               "compute credits overflow");
+
+unsigned rl_orbis_acb_outstanding(void)
+{
+    return atomic_load(&worker_outstanding) / ACB_CREDIT;
+}
 
 bool rl_orbis_queue_cancelled(void)
 {
@@ -561,7 +576,7 @@ static void *queue_loop(void *arg)
         if (submitted)
             submit_commands(item.addr, item.count, acb, !item.synchronous);
         rl_shadow_stop(SH_QUEUE);
-        atomic_fetch_sub(&worker_outstanding, 1);
+        atomic_fetch_sub(&worker_outstanding, acb ? ACB_CREDIT : 1);
         pthread_mutex_lock(&g_submit);
         if (!acb) {
             if (q->active != q->retired + 1) {
@@ -607,7 +622,7 @@ static void queue_push(unsigned id, uint64_t addr, uint32_t count, bool synchron
         q->waiting = &ticket;
     q->fifo[(q->head + q->used) % 64] = (agc_work){ addr, count, synchronous };
     ++q->used;
-    atomic_fetch_add(&worker_outstanding, 1);
+    atomic_fetch_add(&worker_outstanding, id ? ACB_CREDIT : 1);
     pthread_cond_broadcast(&queue_ready);
     while (synchronous && ticket.result == AGC_PENDING)
         if (pthread_cond_wait(&queue_ready, &g_submit)) {

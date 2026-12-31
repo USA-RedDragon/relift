@@ -1,3 +1,5 @@
+#include "queue_credit.inc"
+
 enum ticket_case { TICKET_OFF, TICKET_CLEAR, TICKET_EMPTY, TICKET_REUSE, TICKET_FATAL };
 static enum ticket_case ticket_mode;
 static _Thread_local bool ticket_caller;
@@ -34,7 +36,11 @@ void __wrap_rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords
         fputs("queue walk holds a mutex\n", stderr);
         _exit(90);
     }
+    if (credit_mode)
+        credit_before(addr);
     __real_rl_orbis_draw_submit(p, addr, dwords);
+    if (credit_mode)
+        credit_after(addr);
     if (owner_tracking && addr == WORDS)
         owner_event(6);
     if (ticket_mode && ticket_run == 1) {
@@ -80,6 +86,8 @@ static void ticket_release(void)
 void __wrap_rl_orbis_startup_services_reset(void)
 {
     __real_rl_orbis_startup_services_reset();
+    if (credit_mode)
+        credit_start();
     if (generation_active)
         generation_start();
     if (owner_tracking)
