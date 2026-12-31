@@ -3,7 +3,10 @@ use crate::{Isa, lower::Stage};
 
 impl Tx {
     pub(super) fn check_fract(&self, i: &Inst) -> Res<()> {
-        if i.isa != Isa::Ps5 || self.stage != Stage::Pixel {
+        if self.wave_math.is_some() && !self.wave_result_mode(i) {
+            return unsupported(i, "FRACT requires Wave64 c0 IEEE off DX10 on");
+        }
+        if i.isa != Isa::Ps5 || self.stage != Stage::Pixel && self.wave_math.is_none() {
             return unsupported(i, "PS5 pixel only");
         }
         match i.encoding().name {

@@ -101,6 +101,63 @@ fn ternary_clamp() {
 }
 
 #[test]
+fn fract_results() {
+    let rows = [
+        (0, 0),
+        (NEG_ZERO, 0),
+        (0x807fffff, 0),
+        (1, 0),
+        (0x80800000, 0x3f7fffff),
+        (0x00800000, 0x00800000),
+        (0xbf400000, Q),
+        (0x3fc00000, HALF),
+        (0x7f800000, 0xffc00000),
+        (0xff800000, 0xffc00000),
+        (0x7f800001, 0x7f800001),
+        (NAN, NAN),
+    ]
+    .map(|(x, y)| [x, 0xbf400000, 0, y, y, Q, HALF, Q]);
+    let words = [
+        0x7e004103, 0xd5a00001, 259, 0x7e0440ff, Q, 0xd5a00006, 255, 0x3fc00000, 0x7e0e4104,
+    ];
+    exact("fract", &words, &rows);
+}
+
+#[test]
+fn fract_guards() {
+    let mut o = options();
+    let p = Isa::Ps5
+        .decode_all(&[0x7e060280, 0x7e004103, 0xbf810000])
+        .unwrap();
+    assert!(Isa::Ps5.lower(&p, &o).is_err());
+    for key in [None, Some(false)] {
+        o.compute_sdwa_dx10_clamp = key;
+        let error = lower_ps5_wave_math(&p, &o, false).unwrap_err();
+        assert!(error.to_string().contains("FRACT requires"), "{error}");
+    }
+    o.compute_sdwa_dx10_clamp = Some(true);
+    lower_ps5_wave_math(&p, &o, false).unwrap();
+    for (bits, control, reason) in [
+        (1 << 8, 0, "ABS"),
+        (1 << 11, 0, "OP_SEL"),
+        (1 << 15, 0, "CLAMP"),
+        (0, 1 << 29, "NEG"),
+        (0, 1 << 27, "OMOD"),
+        (0, 1 << 9, "SRC1"),
+        (0, 1 << 18, "SRC2"),
+    ] {
+        let error = o
+            .fast_alu_audit(&[0xd5a00000 | bits, 259 | control], 1)
+            .unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+    let error = o.fast_alu_audit(&[0x7e0040f9, 0x00060603], 1).unwrap_err();
+    assert!(error.to_string().contains("SDWA"), "{error}");
+    let error = o.fast_alu_audit(&[0x7e0040fa, 0xff000103], 1).unwrap_err();
+    assert!(error.to_string().contains("cross-lane"), "{error}");
+}
+
+#[test]
 fn clamp_guards() {
     let mut o = options();
     o.compute_sdwa_dx10_clamp = Some(true);

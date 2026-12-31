@@ -76,6 +76,7 @@ fn payload_dst(i: &Inst) -> Res<Option<Payload>> {
             name,
             "V_RCP_IFLAG_F32"
                 | "V_RCP_F32"
+                | "V_FRACT_F32"
                 | "V_LOG_F32"
                 | "V_EXP_F32"
                 | "V_SIN_F32"

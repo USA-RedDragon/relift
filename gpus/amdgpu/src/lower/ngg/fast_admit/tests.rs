@@ -46,6 +46,8 @@ fn named_forms_in_isolation_and_in_context() {
         ("V_CMPX_GT_I32", &[0x7c000902 | (148 << 17)]),
         ("V_CMP_LT_U32", &[0x7c000902 | (193 << 17)]),
         ("V_SQRT_F32", &[0x7e146702]),
+        ("V_FRACT_F32", &[0x7e144102]),
+        ("V_FRACT_F32", &[0xd5a0000a, 258]),
         ("V_FMA_F32", &[0xd54b000a, abc]),
         ("V_FMA_MIX_F32", &[0xcc20100a, abc | (2 << 27) | (1 << 29)]),
         ("V_COS_F32", &[0x7e146d02]),
