@@ -365,6 +365,100 @@ fn a_call_under_an_unknown_bank_is_lifted_in_every_bank_and_runs() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A jump through a pointer whose low byte depends on uninitialized work RAM.
+fn missed_window() -> Vec<u8> {
+    let mut rom = stray();
+    let reset = [
+        0x78, 0xA9, 0x40, 0x8D, 0x26, 0x20, 0xA5, 0x10, 0x09, 0x23, 0x85, 0x20, 0xA9, 0x81, 0x85,
+        0x21, 0x6C, 0x20, 0,
+    ];
+    rom[0xC000..0xC000 + reset.len()].copy_from_slice(&reset);
+    rom[0x8123..0x8125].copy_from_slice(&[0x80, 0xFE]);
+    rom
+}
+
+fn stop_file(root: &std::path::Path) -> std::path::PathBuf {
+    let files: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("relift-stop-")
+        })
+        .collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    files[0].clone()
+}
+
+#[test]
+fn a_missed_window_start_adds_only_its_bank_and_runs_after_rebuilding() {
+    if no_clang() {
+        return;
+    }
+    let (root, host, _) = build("e2e-supervision-hint", &missed_window());
+    let project = root.join("sample");
+    let cache = root.join("cache").display().to_string();
+    let out = run(&root, &host);
+    assert_eq!(
+        out.status.code(),
+        Some(70),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let file = stop_file(&root);
+    let report = std::fs::read_to_string(&file).unwrap();
+    assert!(report.contains("target: 0x8123"), "{report}");
+    assert!(report.contains("target words: unreadable"), "{report}");
+    assert!(!report.contains("words 0x"), "{report}");
+    let place = "target where: ROM bank 2 offset 0x8123";
+    assert!(report.contains(place), "{report}");
+    let add = |text: &str| {
+        relift_cache::write_if_changed(&file, text.as_bytes()).unwrap();
+        let output = tiny::relift(
+            &project,
+            &["--cache-dir", &cache, "report", file.to_str().unwrap()],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let original = read(&project, "relift.toml");
+    assert!(add(&report.replace(place, "")).contains("run the game again with a new build"));
+    for bad in [
+        report.replace("bank 2", "bank 1"),
+        report.replace("bank 2", "bank fixed"),
+        report.replace("image: ", "image: f"),
+        report.replace("offset 0x8123", "offset 0x123"),
+    ] {
+        assert!(add(&bad).contains("no hint added"));
+    }
+    assert_eq!(read(&project, "relift.toml"), original);
+    assert!(add(&report).contains("added rom+0x123@2"));
+    let saved = read(&project, "relift.toml");
+    assert!(saved.contains("rom+0x123@2") && !saved.contains("rom+0x123@1"));
+    assert!(add(&report).contains("already a hint"));
+    assert_eq!(read(&project, "relift.toml"), saved);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = run(&root, &host);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("frames 4 hash "));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn a_jump_into_ram_it_never_copied_to_stops_with_the_report() {
     if no_clang() {
@@ -377,6 +471,25 @@ fn a_jump_into_ram_it_never_copied_to_stops_with_the_report() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
     assert!(stderr.contains("200"), "{stderr}");
+    let project = root.join("sample");
+    let before = read(&project, "relift.toml");
+    let file = stop_file(&root);
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            root.join("cache").to_str().unwrap(),
+            "report",
+            file.to_str().unwrap(),
+        ],
+    );
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("0x200 is not in cartridge ROM; no hint added"),
+        "{stdout}"
+    );
+    assert_eq!(read(&project, "relift.toml"), before);
     let _ = std::fs::remove_dir_all(&root);
 }
 

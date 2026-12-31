@@ -252,6 +252,38 @@ impl Map for Cart<'_> {
 /// Discover from all vectors and optional roots under an unknown bank.
 #[must_use]
 pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
+    let roots: Vec<_> = extra.iter().map(|&addr| (u64::from(addr), None)).collect();
+    discover(img, &roots, cfg)
+}
+
+/// Extend discovery without losing any earlier code, bank changes or misses.
+/// A fixed start knows nothing about the selection in the other window.
+pub fn add_roots(img: &Image, report: &mut Report, extra: &[Loc], cfg: Config) {
+    let roots: Vec<_> = extra
+        .iter()
+        .map(|loc| {
+            let bank = (loc.src != FIXED_SOURCE).then_some(loc.src);
+            (u64::from(loc.addr), bank)
+        })
+        .collect();
+    if roots.is_empty() {
+        return;
+    }
+    let more = discover(img, &roots, cfg);
+    report.code.extend(more.code);
+    report.switches.extend(more.switches);
+    report.banks.extend(more.banks);
+    report.all_banks.extend(more.all_banks);
+    report.returns.extend(more.returns);
+    for (site, misses) in more.unresolved {
+        report.unresolved.entry(site).or_default().extend(misses);
+    }
+    report.steps = report.steps.saturating_add(more.steps);
+    report.truncated |= more.truncated;
+    report.ambient_returns |= more.ambient_returns;
+}
+
+fn discover(img: &Image, roots: &[(u64, Option<u32>)], cfg: Config) -> Report {
     let run = |scoped, steps: usize, flags| {
         let cart = Cart {
             image: img,
@@ -260,7 +292,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
             scoped,
             incoming: RefCell::new(super::tables::Incoming::new(flags)),
         };
-        let result = mapped::discover(
+        let result = mapped::discover_banked(
             &cart,
             (
                 Entry::Reset.addr(),
@@ -271,7 +303,7 @@ pub fn analyze(img: &Image, extra: &[u16], cfg: Config) -> Report {
                 },
             ),
             &[Entry::Irq.addr(), Entry::Nmi.addr()],
-            &extra.iter().map(|x| u64::from(*x)).collect::<Vec<_>>(),
+            roots,
             Limits {
                 steps: steps as u64,
             },

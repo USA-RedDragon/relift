@@ -27,7 +27,7 @@
 mod image;
 mod mapped;
 mod tables;
-pub use mapped::analyze;
+pub use mapped::{add_roots, analyze};
 
 use std::collections::{BTreeMap, BTreeSet};
 

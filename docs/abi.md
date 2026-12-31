@@ -2412,7 +2412,10 @@ table for SM83), the guest backtrace, the site's lifted C from the build's
 and adds the target as a root for the next build: a `[hints]` entry in
 `relift.toml` (Switch, as `relift run` does for hot-loaded code, and GBA,
 `rom+0x<offset>` for a cartridge ROM target, an odd offset for Thumb code,
-which `relift-gba-analyze` takes as roots of origin `hint`) or a line of the
+which `relift-gba-analyze` takes as roots of origin `hint`; Supervision uses
+[banked ROM hints](guides/workflow.md) and checks `target where: ROM bank
+<bank> offset 0x<file offset>` against the target address and the image ID,
+without printing cartridge bytes) or a line of the
 learned file (Game Boy: `BBB:AAAA` for a ROM target in bank `BBB`, `ram AAAA
 KKK` for code in RAM with its opcode key). `--no-hint` only prints. The SM83
 layer keeps what the last dispatch miss knew (`rl_sm83_last_miss`: the

@@ -14,9 +14,12 @@
 use std::path::{Path, PathBuf};
 
 use relift_progress::{Line, Paint, duration, noun};
-use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui, WasiHost, WasiRuntime};
+use relift_stage::{
+    Bank, BankLayout, BoxError, Built, Hint, Layers, Package, RootModule, Stage, Toolkit, Ui,
+    WasiHost, WasiRuntime,
+};
 use relift_supervision::program;
-use relift_supervision_analyze::{Config, Image};
+use relift_supervision_analyze::{self as analysis, Config, Image, Loc};
 use relift_supervision_formats::Cartridge;
 
 /// The stage of the guest table.
@@ -41,7 +44,7 @@ pub const STAGE: Stage = Stage {
     check_original: Some(|tk| check_original(tk)),
     wasi: Some(&WASI_RUNTIME),
     wasi_command: false,
-    root_module: None,
+    root_module: Some(ROM),
     rom_patches: None,
     runtime_settings: Some(relift_stage::monochrome_settings),
     learned_file: None,
@@ -53,6 +56,19 @@ pub const STAGE: Stage = Stage {
 
 /// The image's file name in the import directory.
 const ROM_FILE: &str = "rom.bin";
+
+const ROM: RootModule = RootModule {
+    module: "rom",
+    outside: "is not in cartridge ROM; no hint added.",
+    banks: Some(BankLayout {
+        file: ROM_FILE,
+        base: analysis::WINDOW as u64,
+        fixed: analysis::FIXED as u64,
+        size: analysis::BANK as u64,
+        limit: analysis::MAX_BANKS as u32,
+        accepts: |rom| Cartridge::parse(rom).is_ok(),
+    }),
+};
 
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 4] = [
@@ -192,6 +208,48 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     })
 }
 
+fn discover(
+    rom: &[u8],
+    hints: &[Hint],
+    mut note: impl FnMut(String),
+) -> Result<analysis::Report, BoxError> {
+    let img = Image::new(rom);
+    let cfg = Config::default();
+    let mut report = analysis::analyze(&img, &[], cfg);
+    let mut extra = Vec::new();
+    for hint in hints {
+        let (addr, bank) = ROM.banked_root(hint, rom.len() as u64)?;
+        let loc = Loc {
+            addr: u16::try_from(addr)?,
+            src: match bank {
+                Bank::Selected(n) => n,
+                Bank::Fixed => analysis::FIXED_SOURCE,
+            },
+        };
+        if report.code.contains_key(&loc) {
+            note(format!("Hint {} is already lifted.", hint.text()));
+        } else {
+            extra.push(loc);
+        }
+    }
+    analysis::add_roots(&img, &mut report, &extra, cfg);
+    for loc in extra {
+        if !report.code.contains_key(&loc) {
+            return Err(format!(
+                "Cannot lift the instruction at 0x{:04x} in ROM bank {}.",
+                loc.addr,
+                if loc.src == analysis::FIXED_SOURCE {
+                    "fixed".into()
+                } else {
+                    loc.src.to_string()
+                }
+            )
+            .into());
+        }
+    }
+    Ok(report)
+}
+
 /// `relift build` of the project in the working directory, for this host
 /// or the toolkit's cross target; a `release` build for this host takes
 /// the release compiler.
@@ -224,8 +282,9 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     ));
     let row = ui.row("code");
     ui.begin(row, "lift");
-    let img = Image::new(&p.rom);
-    let report = relift_supervision_analyze::analyze(&img, &[], Config::default());
+    let report = discover(&p.rom, &tk.code_hints()?, |note| {
+        ui.note(&Line::new().text(note))
+    })?;
     let lifted = program::lift(&report.code, &report.switches, relift_stage::sha256(&p.rom));
     let mut files = Vec::new();
     for u in std::iter::once(&lifted.entries).chain(&lifted.code) {
@@ -349,6 +408,46 @@ pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, Bo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hints_report_already_lifted_and_incomplete_instructions() {
+        let mut rom = vec![0; 0x4000];
+        rom[..2].copy_from_slice(&[0x80, 0xfe]);
+        rom[0x3ffa..].copy_from_slice(&[0, 0xc0, 0, 0xc0, 0, 0xc0]);
+        let mut notes = vec![];
+        let walk = |hint: &str, notes: &mut Vec<String>| {
+            super::discover(&rom, &[relift_stage::Hint::parse(hint).unwrap()], |msg| {
+                notes.push(msg)
+            })
+        };
+        walk("rom+0x4000@fixed", &mut notes).unwrap();
+        assert_eq!(notes, ["Hint rom+0x4000@fixed is already lifted."]);
+        let failure = walk("rom+0x7fff@fixed", &mut notes)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            failure.contains("Cannot lift") && failure.contains("0xffff"),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn fixed_and_switched_views_of_the_last_bank_are_distinct() {
+        let stage = super::STAGE;
+        let m = stage.root_module.expect("the build reads banked ROM hints");
+        let resolve = |s| m.banked_root(&relift_stage::Hint::parse(s).unwrap(), 0x10000);
+        assert_eq!(
+            resolve("rom+0x123@3").unwrap(),
+            (0x8123, relift_stage::Bank::Selected(3))
+        );
+        assert_eq!(
+            resolve("rom+0x4123@fixed").unwrap(),
+            (0xc123, relift_stage::Bank::Fixed)
+        );
+        assert!(resolve("rom+0x4123@3").is_err());
+        assert!(resolve("rom+0x123@4").is_err());
+        assert!(resolve("rom+0x123").is_err());
+    }
+
     #[test]
     fn an_sv_file_of_a_cartridge_size_is_an_input() {
         let dir = std::env::temp_dir().join(format!("relift-sv-{}", std::process::id()));

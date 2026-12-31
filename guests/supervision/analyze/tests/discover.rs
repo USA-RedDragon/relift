@@ -36,6 +36,38 @@ fn has(r: &Report, src: u32, addr: u16) -> bool {
 }
 
 #[test]
+fn a_rom_hint_selects_only_its_own_window_start() {
+    let mut rom = cart(4);
+    fixed(&mut rom, 0xe000, &[0x6c, 0x20, 0]);
+    fixed(&mut rom, 0xc200, &[0x4c, 0x23, 0x81]);
+    for bank in 0..4 {
+        banked(&mut rom, bank, 0x8123, &[0x80, 0xfe]);
+    }
+    let img = Image::new(&rom);
+    let base = analyze(&img, &[], Config::default());
+    assert!(!base.unresolved.is_empty());
+    let walk = |src, addr| {
+        let mut r = base.clone();
+        relift_supervision_analyze::add_roots(
+            &img,
+            &mut r,
+            &[Loc { src, addr }],
+            Config::default(),
+        );
+        r
+    };
+    let selected = walk(2, 0x8123);
+    let fixed = walk(FIXED_SOURCE, 0xc200);
+    for src in 0..4 {
+        assert!(!has(&base, src, 0x8123));
+        assert_eq!(has(&selected, src, 0x8123), src == 2);
+        assert!(has(&fixed, src, 0x8123));
+    }
+    assert_eq!(base.unresolved, selected.unresolved);
+    assert!(fixed.all_banks.contains(&0x8123));
+}
+
+#[test]
 fn a_call_into_a_bank_selected_by_a_constant_finds_that_bank_only() {
     let mut rom = cart(4);
     fixed(

@@ -6,6 +6,7 @@
  */
 #include "cpu.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -198,6 +199,23 @@ static uint64_t miss(rl_ctx *c, uint8_t *mem)
     return (uint64_t)missed(h, c, mem);
 }
 
+static void report_location(uint64_t addr, char *buf, size_t n)
+{
+    struct rl_thread *thread = rl_thread_current();
+    const sv_cpu *h = thread ? thread->guest : NULL;
+    if (!h || addr < 0x8000u || addr > 0xFFFFu)
+        return;
+    const sv_machine *m = h->m;
+    uint32_t off;
+    uint32_t src = sv_code_source(m, (uint16_t)addr, &off);
+    uint32_t bank = src == SV_SRC_FIXED ? m->banks - 1u : src;
+    size_t pos = ((size_t)bank * SV_BANK_SIZE + off) % m->rom_len;
+    if (src == SV_SRC_FIXED)
+        snprintf(buf, n, "ROM bank fixed offset 0x%zx", pos);
+    else
+        snprintf(buf, n, "ROM bank %u offset 0x%zx", src, pos);
+}
+
 static bool no_report_bytes(uint64_t addr, void *out, size_t n)
 {
     (void)addr;
@@ -250,7 +268,7 @@ int sv_cpu_init(sv_cpu *h, sv_machine *m, const rl_unit *const *units, uint32_t 
         goto fail;
     h->wake = (rl_event){.fire = wake, .opaque = h};
     rl_mos6502_set_miss(miss);
-    static const rl_report_guest report = {.peek = no_report_bytes};
+    static const rl_report_guest report = {.peek = no_report_bytes, .where = report_location};
     rl_report_set_guest(&report);
     rl_dispatch_view(h->ctx);
     return 0;

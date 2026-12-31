@@ -389,7 +389,7 @@ in `RELIFT_REPORT_DIR` if set, else in `reports` in the app's user folder
 Files app shows it). `relift report <file>`, run in the project directory,
 prints the transfer site and target with the guest instructions around them
 and what the build knew about the target, and adds the target as a root: a
-hint in `relift.toml` (Switch, GBA) or a line in the learned file (Game Boy;
+hint in `relift.toml` (Switch, GBA, Supervision) or a line in the learned file (Game Boy;
 only development builds read it).
 `--no-hint` only prints. The format and the folder rules are in
 [the ABI contract](../abi.md#stop-reports), section 11, "Stop reports".

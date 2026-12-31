@@ -313,7 +313,11 @@ guest code at the target:
 added 000:0b8f to ~/.cache/relift/projects/stop/import/learned.txt; a development build (relift build --dev, relift run) lifts it; a release build leaves the learned file out
 ```
 
-The last line is the action. A Game Boy project gets the target in `learned.txt` in its import directory; a Switch or Game Boy Advance project gets it as a hint in the `[hints]` table of `relift.toml`. `relift report --no-hint FILE` only prints.
+The last line is the action. A Game Boy project gets the target in `learned.txt` in its import directory; a Switch, Game Boy Advance or Supervision project gets it as a hint in the `[hints]` table of `relift.toml`. `relift report --no-hint FILE` only prints.
+
+On Supervision, the offset is the address minus the ROM base (`0x8000`). The suffix says which bank was there. For example, `rom+0x123@2` means `0x8123` in bank 2 (banks start at zero). `rom+0x4123@fixed` means `0xc123` in the last bank. The last bank can appear in both windows, so these are separate starts even when they point to the same bytes. The fixed window tells us nothing about the bank selected at `0x8000`.
+
+Use a report from the same cartridge. If the report lacks the bank, rebuild and run again. Work RAM is not cartridge code. A hint only adds a starting point for discovery; it does not settle other jumps. Both development and release builds use it.
 
 ### What a release build does with it
 
@@ -345,7 +349,7 @@ What a development build does with missed code depends on the guest:
 |---|---|---|
 | Switch, Switch 2 | stops with a report | `relift run` hot-loads: relift lifts the missing code and everything newly reachable from it, compiles a shared library, and the program loads it and goes on; the address is added to `[hints]` in `relift.toml` |
 | Game Boy, Game Boy Color | stops with a report | `relift build --dev` records the first miss in `learned.txt`; the next `--dev` build uses it as a lift hint |
-| Game Boy Advance | stops with a report | no hot-load yet; `relift report` adds the target as a hint and the next build lifts it |
+| Game Boy Advance, Supervision | stops with a report | no hot-load yet; `relift report` adds the target as a hint and the next build lifts it |
 | Nintendo 64, Master System, Game Gear | stops with a report | no hot-load yet |
 
 Game Boy and Game Boy Color development builds record the first miss and stop.
