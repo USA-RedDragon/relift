@@ -7489,7 +7489,15 @@ static void submit_graphics(enum graphics_feature feature)
         users[5] = 0;
         memcpy(regs, users, sizeof users);
         rc = in_child(run_it, &a, out, sizeof out);
-        CHECK(rc == 70 && strstr(out, "NGG constant pointer address or alignment"));
+        const unsigned kind = flat[0].tables->constant[0].kind;
+        CHECK(kind == 1 || kind == 2);
+        const char *expected = kind == 2 ? "NGG constant descriptor address or alignment" :
+                                          "NGG constant pointer address or alignment";
+        if (rc != 70 || !strstr(out, expected))
+            fprintf(stderr, "NGG constant kind %u expected %s; rc=%d out=%s\n", kind, expected, rc, out);
+        CHECK(rc == 70 && strstr(out, expected));
+        if (range)
+            fprintf(stderr, "NGG indexed range kind %u rc=%d: %s\n", kind, rc, expected);
         return;
     }
     if (feature == GFX_INDEXED_GLOBAL || feature == GFX_INDEXED_GLOBAL_SIX || feature == GFX_INDEXED_GLOBAL_LIMITS) {
