@@ -1706,3 +1706,26 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         rl_log(RL_LOG_WARN, "orbis-gfx10", "assuming unwritten PS5 VRS start state is 1x1 with no override");
     return NULL;
 }
+
+#ifdef RL_ORBIS_PIX1_DIAGNOSTIC
+#include "pix1.h"
+
+const char *rl_orbis_graphics_pix1(const rl_orbis_program *program, const rl_orbis_pm4 *p,
+                                   const rl_orbis_pm4_packet *packet, const rl_orbis_pm4_draw *draw,
+                                   const rl_pix1_request *request, rl_pix1_link *out)
+{
+    if (!program || !program->gfx10 || !p || p->profile != &rl_orbis_pm4_gfx10 || !draw || !request || !out)
+        return "PIX1 selector evidence";
+    rl_orbis_graphics_pair pair = { 0 };
+    if (select_stage(program, p, &pair, 1, draw->primitive, NULL))
+        return "PIX1 ordinary pixel";
+    static const char absent[] = "no AOT code match: pixel;", mismatch[] = "AOT state mismatch: pixel;";
+    if (pair.diagnostic_pixel || (strncmp(pair.error, absent, sizeof absent - 1) &&
+                                  strncmp(pair.error, mismatch, sizeof mismatch - 1)))
+        return "PIX1 ordinary refusal";
+    pair = (rl_orbis_graphics_pair){ 0 };
+    if (!select_stage(program, p, &pair, 3, draw->primitive, NULL))
+        return "PIX1 vertex selection";
+    return rl_pix1_match(p, packet, draw, pair.vertex, request, out);
+}
+#endif

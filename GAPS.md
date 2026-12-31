@@ -2991,6 +2991,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 - PIX1 packing is detached: one distinct image/sampler pair per use. No source authorization, generation pinning, submission or publication. Alternative pairs for one use still require an explicit host policy.
 - PIX1 typed recipes require immutable ordinary MIMG pins. No active explicit 1D owner, partial cube, multi-level, compression, metadata, border sampling or live Vulkan resource ownership. Only the private single-level RGBA8 and D32 profiles have typed placement.
 
+- PIX1 matches only sealed in-memory compiler rows and authored direct AUTO draws with an ordinary side-effect-free VS, identity center parameters, no math bank, and one private linear RGBA8 target. No live source for the pin, exact code extent, physical span identities, capabilities or isolation proofs; no serialized catalog, dispatch or publication.
+
 - PS5 checked scalar CB0 profiles are planning-only. No real eligible draw has been demonstrated. Before execution prove live queue ownership, immutable inputs, attachment isolation, reached demand and final-only publication; NGG and non-scalar profiles remain outside this planner.
 
 - Dense Wave64 center interpolation and mixed P0 need the same slot numbers and exported components in both stages. Sparse, defaulted or remapped inputs and entirely flat launches need distinct link proofs. The catalog encodes 1–31 parameters; device varying limits still apply.
