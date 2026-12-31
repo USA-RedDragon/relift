@@ -296,3 +296,21 @@ fn export_gap_does_not_authorize_effects() {
     before[0] |= 1 << 11;
     reject(&before, 0x11, "DONE last");
 }
+
+#[test]
+fn entry_reduction_across_prefetch_with_waited_exports() {
+    let program = |hint: u32| {
+        let mut words = SETUP.to_vec();
+        words.extend([0x7c02_04f2, 0x8a9e_6a7e, hint, 0xbf84_000c, 0xbefe_041e]);
+        words.extend(&OUTPUTS[..4]);
+        words.extend(WAIT_MOVE);
+        words.extend(&OUTPUTS[4..]);
+        words.extend([0xbefe_0480, 0xf800_1880, 0, END]);
+        words
+    };
+    let p = compile(&program(0xbfa0_0001), MIX).expect("PIX1 waited exports after capture");
+    let nop = compile(&program(0xbf80_0000), MIX).unwrap();
+    assert_eq!(p.fragment, nop.fragment);
+    assert_eq!((p.shader_mask, p.depth_format), (0x1ff, 1));
+    dump("capture-gap", &p);
+}
