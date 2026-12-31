@@ -17,6 +17,7 @@
 #include <relift/frame_stats.h>
 #include <relift/pacing.h>
 #include <relift/post.h>
+#include <relift/touchpad.h>
 #include <relift/settings.h>
 #if defined(__wasi__)
 #include "channel.h"
@@ -328,7 +329,8 @@ int rl_sv_main(const rl_sv_program *p, int argc, char **argv)
     H.p = p;
     rl_settings_declare_monochrome();
     H.want_audio = true;
-    if (!rl_ports_declare(sv_ports, sv_ports_count))
+    if (!rl_ports_declare(sv_ports, sv_ports_count) ||
+        !rl_touchpad_attach(sv_ports, "supervision", SV_LCD_W, SV_LCD_H, NULL))
         return 1;
 #if !defined(__wasi__)
     rl_settings_args(argc, argv);
