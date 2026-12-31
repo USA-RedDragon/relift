@@ -3120,6 +3120,53 @@ fn ngg_global_high_scale_is_a_literal_scalar() {
 }
 
 #[test]
+fn ngg_late_row_and_relocated_product_draw_inputs() {
+    let emit = |words: &[u32], file: &str| {
+        let mut catalog = ngg_catalog_mode(words, 8, 2, 0xc0).unwrap();
+        assert_eq!(catalog.entries.len(), 2);
+        assert_eq!(catalog.ngg_parameters.len(), 1);
+        assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+        catalog.entries.retain(|key, _| key.wave == 32);
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        if let Some(dir) = std::env::var_os("RELIFT_NGG_LATE_FIXTURES") {
+            relift_cache::write_if_changed(
+                &std::path::Path::new(&dir).join(file),
+                output.as_bytes(),
+            )
+            .unwrap();
+        }
+    };
+    let mut rows = indexed_global_program();
+    rows[119] = 0xbf8c_3f70;
+    rows[120] = 0xbea0_03ff;
+    rows[122] = 0x4230_1820;
+    rows[133] = 0x1312_1110;
+    rows[120..134].rotate_right(2);
+    let row = rows[124..131].to_vec();
+    for bias in (1..=5).rev() {
+        let mut block = row.clone();
+        block[1] = (bias as f32).to_bits();
+        rows.splice(131..131, block);
+    }
+    emit(&rows, "ngg_global_six.inc");
+    rows.splice(120..120, [0xf800_00d4, 0x0008_0000]);
+    let err = ngg_catalog_mode(&rows, 8, 2, 0xc0).err().unwrap();
+    assert!(err.contains("EXP"), "{err}");
+
+    let mut product = indexed_matrix_low_constant_block();
+    let pos = product.iter().position(|&w| w == 0xf800_08cf).unwrap();
+    product.splice(pos - 6..pos - 4, [0x1014_1410]);
+    emit(&product, "ngg_indexed_range.inc");
+    product.insert(pos - 6, 0xbe90_0380);
+    let err = ngg_catalog_mode(&product, 8, 2, 0xc0).err().unwrap();
+    assert!(
+        err.contains("Escape") || err.contains("ConstantOperand"),
+        "{err}"
+    );
+}
+
+#[test]
 fn ngg_global_pointer_pair() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;
