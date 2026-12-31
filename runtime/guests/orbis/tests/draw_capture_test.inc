@@ -155,6 +155,8 @@ TEST(pm4_checked_draw_features)
 }
 
 #ifdef RL_TEST_CHECKED_DRAW
+#include "checked-limits.inc"
+
 static unsigned checked_host_barriers, checked_submits;
 
 static void RLVK_CALL checked_barrier(VkCommandBuffer cmd, VkPipelineStageFlags src, VkPipelineStageFlags dst,

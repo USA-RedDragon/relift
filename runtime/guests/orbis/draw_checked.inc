@@ -63,7 +63,8 @@ static const char *checked_module(const uint32_t *code, size_t bytes, bool pixel
     return NULL;
 }
 
-static const char *checked_limits(const rl_checked_plan *plan)
+static const char *checked_limits(const rl_checked_plan *plan, const rl_orbis_color *color, size_t bytes,
+                                  image_limit *limit)
 {
     const rlvk_dev *v = plan->device;
     PFN_vkGetPhysicalDeviceProperties get = (PFN_vkGetPhysicalDeviceProperties)(uintptr_t)
@@ -87,11 +88,37 @@ static const char *checked_limits(const rl_checked_plan *plan)
         w > l->viewportBoundsRange[1] || h > l->viewportBoundsRange[1])
         return "checked draw framebuffer limits";
     VkFormatProperties rgba;
-    format(phys, VK_FORMAT_R8G8B8A8_UNORM, &rgba);
+    VkImageCreateInfo image = attachment_info(&color->image, color_format(color), false);
+    format(phys, image.format, &rgba);
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
                                 VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if ((rgba.optimalTilingFeatures & need) != need)
         return "checked draw RGBA8 attachment or transfer unsupported";
+    PFN_vkGetPhysicalDeviceImageFormatProperties query = (PFN_vkGetPhysicalDeviceImageFormatProperties)(uintptr_t)
+        v->gipa(v->instance, "vkGetPhysicalDeviceImageFormatProperties");
+    if (!query)
+        return "checked draw missing vkGetPhysicalDeviceImageFormatProperties";
+    VkImageFormatProperties caps;
+    VkResult result = query(phys, image.format, image.imageType, image.tiling, image.usage, image.flags, &caps);
+    if (result == VK_ERROR_FORMAT_NOT_SUPPORTED)
+        return "checked draw RGBA8 image format unsupported";
+    if (result != VK_SUCCESS)
+        return "checked draw RGBA8 image query failed";
+    if (image.extent.width > caps.maxExtent.width)
+        return "checked draw RGBA8 maxExtent.width";
+    if (image.extent.height > caps.maxExtent.height)
+        return "checked draw RGBA8 maxExtent.height";
+    if (image.extent.depth > caps.maxExtent.depth)
+        return "checked draw RGBA8 maxExtent.depth";
+    if (image.mipLevels > caps.maxMipLevels)
+        return "checked draw RGBA8 maxMipLevels";
+    if (image.arrayLayers > caps.maxArrayLayers)
+        return "checked draw RGBA8 maxArrayLayers";
+    if (!(image.samples & caps.sampleCounts))
+        return "checked draw RGBA8 sampleCounts";
+    if (bytes > caps.maxResourceSize)
+        return "checked draw RGBA8 maxResourceSize";
+    limit->maximum = caps.maxResourceSize;
     return NULL;
 }
 
@@ -151,7 +178,8 @@ static bool checked_bind(draw_job *j, const rl_checked_plan *plan, const uint32_
 }
 
 static bool checked_prepare(draw_job *j, const rl_checked_plan *plan, const uint32_t *request, const uint32_t *view,
-                            const void *seed, size_t bytes, VkCommandBuffer *cmd)
+                            const void *seed, size_t bytes, VkCommandBuffer *cmd, const rl_orbis_pm4_draw *draw,
+                            image_limit *limit)
 {
     const rlvk_dev *v = j->v;
     j->device = (VkDevice)(uintptr_t)v->device;
@@ -160,16 +188,14 @@ static bool checked_prepare(draw_job *j, const rl_checked_plan *plan, const uint
 #undef LOAD
     const rl_orbis_draw_programs programs = { .vertex = plan->vertex, .pixel = plan->pixel,
         .vertex_bytes = plan->vertex_bytes, .pixel_bytes = plan->pixel_bytes, .abi = plan->abi, .device = v };
-    uint32_t w = plan->width, h = plan->height;
-    const rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .primitive = RL_ORBIS_PRIM_TRIANGLES,
-        .count = 3, .instances = 1,
-        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = w, .height = h,
-                    .max_depth = 1, .right = w, .bottom = h },
-        .color[0] = { .image = { 0, w, h, 4 * w, 4, 0, 0, h }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+
     j->colors = 1;
+    const rl_orbis_color *color = &draw->color[0];
+    if (!create_image_limited(j, &color->image, 0, color_format(color), NULL, limit))
+        return false;
     uint32_t usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (!checked_upload(j, &j->staging, usage, seed, bytes) || !checked_bind(j, plan, request, view) ||
-        !target(j, &draw) || !pipeline(j, &draw, &programs, NULL) || !record(j, &draw, cmd))
+        !target(j, draw) || !pipeline(j, draw, &programs, NULL) || !record(j, draw, cmd))
         return false;
     rlvk_fence_create_info fi = { .sType = RLVK_ST_FENCE_CREATE_INFO };
     return !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
@@ -221,8 +247,15 @@ const char *rl_orbis_draw_checked(const rl_checked_plan *plan, const uint32_t *r
         stop = checked_module(plan->vertex, plan->vertex_bytes, false);
     if (!stop)
         stop = checked_module(plan->pixel, plan->pixel_bytes, true);
+    uint32_t w = plan->width, h = plan->height;
+    const rl_orbis_pm4_draw draw = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .primitive = RL_ORBIS_PRIM_TRIANGLES,
+        .count = 3, .instances = 1,
+        .raster = { .viewport_enabled = true, .dx_clip = true, .w0_format = true, .width = w, .height = h,
+                    .max_depth = 1, .right = w, .bottom = h },
+        .color[0] = { .image = { 0, w, h, 4 * w, 4, 0, 0, h }, .format = RL_ORBIS_RGBA8, .write_mask = 15 } };
+    image_limit limit = { 0 };
     if (!stop)
-        stop = checked_limits(plan);
+        stop = checked_limits(plan, &draw.color[0], bytes, &limit);
     if (stop)
         return stop;
     draw_job *j = calloc(1, sizeof *j);
@@ -230,9 +263,9 @@ const char *rl_orbis_draw_checked(const rl_checked_plan *plan, const uint32_t *r
         return "checked draw allocation failed";
     j->v = v;
     VkCommandBuffer cmd;
-    if (!checked_prepare(j, plan, request, view, seed, bytes, &cmd)) {
+    if (!checked_prepare(j, plan, request, view, seed, bytes, &cmd, &draw, &limit)) {
         destroy(&j->retired);
-        return "checked draw preparation failed";
+        return limit.exceeded ? "checked draw RGBA8 maxResourceSize" : "checked draw preparation failed";
     }
     rlvk_handle handle = (uintptr_t)cmd;
     rlvk_submit_info submit = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &handle };

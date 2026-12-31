@@ -932,13 +932,26 @@ static void destroy(rlvk_retired *entry)
     free(j);
 }
 
-static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, VkFormat fmt,
-                         const rl_orbis_texture *texture)
+typedef struct image_limit {
+    VkDeviceSize maximum;
+    bool exceeded;
+} image_limit;
+
+static VkImageCreateInfo attachment_info(const rl_orbis_attachment *a, VkFormat fmt, bool depth)
+{
+    return (VkImageCreateInfo){ .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+        .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+}
+
+static bool create_image_limited(draw_job *j, const rl_orbis_attachment *a, unsigned i, VkFormat fmt,
+                                 const rl_orbis_texture *texture, image_limit *limit)
 {
     uint32_t volume_depth = texture && texture->volume ? texture->depth : 0;
-    VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-        .format = fmt, .extent = { a->width, a->height, 1 }, .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
-        .usage = (i == j->colors ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    VkImageCreateInfo image = attachment_info(a, fmt, i == j->colors);
+
     if (i < j->colors && j->outputs[i].color.tiles && j->outputs[i].color.info->sample) {
         const rlvk_dev *v = j->v;
         PFN_vkGetPhysicalDeviceImageFormatProperties query = (PFN_vkGetPhysicalDeviceImageFormatProperties)(uintptr_t)
@@ -1001,6 +1014,10 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         return false;
     VkMemoryRequirements req;
     j->GetImageMemoryRequirements(j->device, j->image[i], &req);
+    if (limit && req.size > limit->maximum) {
+        limit->exceeded = true;
+        return false;
+    }
     if (i >= SAMPLED && i < SAMPLED + TEXTURES && req.size <= RESIDENT_LIMIT)
         j->uploads[i - SAMPLED].allocation = (size_t)req.size;
     if (i <= j->colors && req.size <= j->budget.item)
@@ -1041,6 +1058,12 @@ static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, 
         rl_vkdev_result(j->CreateImageView(j->device, &view, NULL, &j->view[i])))
         return false;
     return true;
+}
+
+static bool create_image(draw_job *j, const rl_orbis_attachment *a, unsigned i, VkFormat fmt,
+                         const rl_orbis_texture *texture)
+{
+    return create_image_limited(j, a, i, fmt, texture, NULL);
 }
 
 static VkFormat color_format(const rl_orbis_color *c)
