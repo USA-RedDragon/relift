@@ -244,6 +244,32 @@ fn reaching_image_word_refuses() {
 }
 
 #[test]
+fn sampler_versions_at_use() {
+    for reg in 16..20 {
+        let edit = [0xbe80_0380 | (reg << 16)];
+        let reload = [0xf408_0400, 0xfa00_0040, LOAD[2]];
+        let code = [
+            &edit[..],
+            &LOAD,
+            &START,
+            &EXPLICIT,
+            &edit,
+            &reload,
+            &IMPLICIT,
+            &edit,
+            &END,
+        ]
+        .concat();
+        let pixel =
+            lower_pixel_checked_descriptors(&code, &options()).expect("sampler defined anew");
+        assert_eq!(pixel.descriptors[0].sampler.unwrap().site, 0);
+        assert_eq!(pixel.descriptors[1].sampler.unwrap().site, 1);
+        let err = lower_pixel_checked_descriptors(&program(&edit), &options()).unwrap_err();
+        assert!(err.to_string().contains("sampler descriptor clobber"));
+    }
+}
+
+#[test]
 fn descriptor_near_misses() {
     for (edit, reason) in [
         (

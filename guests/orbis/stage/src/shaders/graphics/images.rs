@@ -9,6 +9,33 @@ mod joins;
 mod live;
 mod loop_recipe;
 
+#[cfg(any(test, feature = "checked-pixel-rows"))]
+impl snapshot::CheckedSampler {
+    /// Private compiler only. Pair rows by descriptor ordinal and keep the
+    /// projected code, launch, sites and module pinned together. No live draw.
+    pub fn lower_pixel(
+        words: &[u32],
+        options: &Options,
+        first_row: usize,
+    ) -> Result<(relift_gpu_amdgpu::lower::CheckedPixel, Vec<Option<Self>>), String> {
+        let mut code = Self::project(words, options)?;
+        let (pixel, recipes) =
+            relift_gpu_amdgpu::lower::CheckedPixel::with_sampler_recipes(&mut code, options)
+                .map_err(|e| e.to_string())?;
+        let mut rows = Vec::with_capacity(recipes.len());
+        for (slot, recipe) in recipes.into_iter().enumerate() {
+            let node = pixel.descriptors[slot].node;
+            let row = first_row.checked_add(slot).ok_or("checked sampler row")?;
+            rows.push(
+                recipe
+                    .map(|plan| Self::from_recipe(&code, options, node, row, plan))
+                    .transpose()?,
+            );
+        }
+        Ok((pixel, rows))
+    }
+}
+
 #[derive(Clone, Copy)]
 struct MaterialLaunch {
     pc: u64,

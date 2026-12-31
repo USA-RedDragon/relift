@@ -246,7 +246,6 @@ pub(super) fn prove(
     let mut checked = 0u128;
     let mut written = 0u128;
     let mut descriptors = 0u128;
-    let mut sampler_words = 0u128;
     for (site, node) in graph.nodes.iter().enumerate() {
         let i = &node.inst;
         let name = i.name();
@@ -256,7 +255,7 @@ pub(super) fn prove(
             let z = i.raw[1];
             descriptors |= 255 << ((z >> 16 & 31) * 4);
             if !image_forms::samplerless(name) {
-                sampler_words |= 15 << ((z >> 21 & 31) * 4);
+                descriptors |= 15 << ((z >> 21 & 31) * 4);
             }
             continue;
         }
@@ -315,10 +314,6 @@ pub(super) fn prove(
     if frozen.len() != 0 || proof.sites.is_empty() {
         return Err(stop("checked image missing read"));
     }
-    if demand && sampler_words & written != 0 {
-        return Err(stop("checked computed sampler descriptor clobber"));
-    }
-    descriptors |= sampler_words;
     if !demand && descriptors & checked != 0 {
         return Err(stop("image or sampler descriptor from checked read"));
     }

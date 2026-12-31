@@ -215,12 +215,12 @@ pub(super) fn uniform(graph: &Graph, retire: Option<Retirement>, demand: bool) -
             if site < bypass {
                 return Err(stop("conditional image loop binding"));
             }
-            let z = node.inst.raw[1];
             if !demand {
+                let z = node.inst.raw[1];
                 resources |= 255 << ((z >> 16 & 31) * 4);
-            }
-            if !image_forms::samplerless(name) {
-                resources |= 15 << ((z >> 21 & 31) * 4);
+                if !image_forms::samplerless(name) {
+                    resources |= 15 << ((z >> 21 & 31) * 4);
+                }
             }
         }
         let target = match node.flow {

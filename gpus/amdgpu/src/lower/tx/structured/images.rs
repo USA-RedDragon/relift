@@ -307,16 +307,20 @@ pub(super) fn prove(
                 let key = (1 << 31) | site as u32;
                 let computed =
                     sampler != 0 && images.get(bindings.len()).is_some_and(|s| s[1] == key);
-                if computed && (!plan.loops.is_empty() || retiring || modified & sampler == 0) {
+                let demand = matches!(sources, Sources::Checked { demand: true, .. });
+                if computed
+                    && !demand
+                    && (!plan.loops.is_empty() || retiring || modified & sampler == 0)
+                {
                     return Err(stop("computed sampler requires acyclic scalar definition"));
                 }
                 let split = images.get(bindings.len()).is_some_and(|s| s[0] == key);
                 if split && loop_writes & (255 << image) != 0 {
                     return Err(stop("computed image depends on loop write"));
                 }
-                let demand = matches!(sources, Sources::Checked { demand: true, .. });
-                if !demand && !split && modified & (255 << image) != 0
-                    || !computed && modified & sampler != 0
+                if !demand
+                    && (!split && modified & (255 << image) != 0
+                        || !computed && modified & sampler != 0)
                 {
                     return Err(stop("image scalar write to frozen resource"));
                 }

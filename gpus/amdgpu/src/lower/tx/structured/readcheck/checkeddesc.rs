@@ -1,4 +1,6 @@
-use super::super::{FrozenLoad, checkedimage, image_forms, pixel_empty_exec_alu};
+use super::super::{
+    FrozenLoad, SamplerRecipe, SamplerValue, checkedimage, image_forms, pixel_empty_exec_alu,
+};
 use super::{
     CheckedSite, Graph, Isa, Options, Proof, Res, Route, Tx, View, fault, lower, op, require, stop,
 };
@@ -30,6 +32,8 @@ pub struct CheckedDescriptor {
     pub op: u32,
     pub image: CheckedSlice,
     pub sampler: Option<CheckedSlice>,
+    /// No direct slice: evaluate the paired recipe at this descriptor ordinal.
+    pub sampler_recipe: bool,
 }
 
 #[derive(Debug)]
@@ -116,6 +120,32 @@ fn source(
 /// authorize uploads only on real demand or independent proof, and recheck
 /// all versions before publication. A fault dominates any pending request.
 pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<CheckedPixel> {
+    build(words, options, None).map(|(pixel, _)| pixel)
+}
+
+impl CheckedPixel {
+    /// Like lower_pixel_checked_descriptors, on the exact projected program.
+    /// On success replace words with the projected code used by the module.
+    /// Returns a callback recipe per sampled binding, None for samplerless uses.
+    /// This does not authorize a read or construct a live catalog entry.
+    pub fn with_sampler_recipes(
+        words: &mut Vec<u32>,
+        options: &Options,
+    ) -> Res<(Self, Vec<Option<SamplerRecipe>>)> {
+        let mut recipes = Vec::new();
+        let (pixel, code) = build(words, options, Some(&mut recipes))?;
+        if let std::borrow::Cow::Owned(projected) = code {
+            *words = projected;
+        }
+        Ok((pixel, recipes))
+    }
+}
+
+fn build<'a>(
+    words: &'a [u32],
+    options: &Options,
+    mut recipes: Option<&mut Vec<Option<SamplerRecipe>>>,
+) -> Res<(CheckedPixel, std::borrow::Cow<'a, [u32]>)> {
     let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("checked descriptor control"))?;
     let (graph, words) = checkedimage::earlyend::project(words, graph, options)?;
     let proof = checkedimage::prove(&graph, options, &[], false, true, None)?;
@@ -147,11 +177,34 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
         }
         let z = i.raw[1];
         let image = source(&proof, &incoming, node, (z >> 16 & 31) * 4, 8)?;
-        let sampler = if image_forms::samplerless(i.name()) {
-            None
-        } else {
-            Some(source(&proof, &incoming, node, (z >> 21 & 31) * 4, 4)?)
-        };
+        let sampled = !image_forms::samplerless(i.name());
+        let mut sampler = None;
+        let mut recipe = None;
+        if sampled {
+            let direct = source(&proof, &incoming, node, (z >> 21 & 31) * 4, 4);
+            if recipes.is_some() {
+                let plan = SamplerRecipe::prove(&words, options, node)?;
+                if !plan.sites.is_empty() && plan.sites != proof.sites {
+                    return Err(stop("checked sampler directory mismatch"));
+                }
+                let computed = plan
+                    .values
+                    .iter()
+                    .any(|v| matches!(v, SamplerValue::Scalar { .. }));
+                if !computed {
+                    sampler = Some(direct?);
+                } else if direct.is_ok() {
+                    return Err(stop("checked sampler definition mismatch"));
+                }
+                recipe = Some(plan);
+            } else {
+                sampler = Some(direct?);
+            }
+        }
+        if let Some(rows) = &mut recipes {
+            rows.push(recipe);
+        }
+        let sampler_recipe = sampled && sampler.is_none();
         let slot = descriptors.len() as u32;
         let dim = i.raw[0] >> 3 & 7;
         let mask = i.raw[0] >> 8 & 15;
@@ -161,8 +214,14 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
             op: 0x10000 | (u32::from(i.op().opcode) << 7) | (dim << 4) | mask,
             image,
             sampler,
+            sampler_recipe,
         });
-        samples.push([image.key(), sampler.map_or(u32::MAX, CheckedSlice::key)]);
+        let key = if sampler_recipe {
+            (1 << 31) | node as u32
+        } else {
+            sampler.map_or(u32::MAX, CheckedSlice::key)
+        };
+        samples.push([image.key(), key]);
     }
     if descriptors.is_empty() {
         return Err(stop("checked descriptor no uses"));
@@ -175,11 +234,12 @@ pub fn lower_pixel_checked_descriptors(words: &[u32], options: &Options) -> Res<
         descriptors: &descriptors,
     };
     let module = lower(&words, options, Route::CheckedImages(&recipe))?;
-    Ok(CheckedPixel {
+    let pixel = CheckedPixel {
         module,
         sites: recipe.proof.sites,
         descriptors,
-    })
+    };
+    Ok((pixel, words))
 }
 
 impl<'a> View<'a> {
@@ -213,7 +273,7 @@ impl<'a> View<'a> {
             for (j, word) in words[..8].iter_mut().enumerate() {
                 *word = t.sreg((z >> 16 & 31) * 4 + j as u32);
             }
-            if d.sampler.is_some() {
+            if d.sampler.is_some() || d.sampler_recipe {
                 for (j, word) in words[8..].iter_mut().enumerate() {
                     *word = t.sreg((z >> 21 & 31) * 4 + j as u32);
                 }
@@ -289,6 +349,9 @@ fn transparent(i: &Inst) -> bool {
 
 fn group(graph: &Graph, nodes: &[usize], descriptors: &[CheckedDescriptor]) -> usize {
     let head = descriptors[0];
+    if head.sampler_recipe {
+        return 1;
+    }
     let mut count = 1;
     let mut waited = false;
     for &n in &nodes[1..] {
@@ -296,6 +359,9 @@ fn group(graph: &Graph, nodes: &[usize], descriptors: &[CheckedDescriptor]) -> u
         if i.name() == "S_WAITCNT" {
             waited |= i.raw[0] & 0x3f00 == 0;
         } else if let Some(d) = descriptors.get(count).filter(|d| d.node == n) {
+            if d.sampler_recipe {
+                break;
+            }
             if waited
                 && [Some(d.image), d.sampler].into_iter().flatten().any(|s| {
                     s.site != head.image.site && head.sampler.is_none_or(|p| p.site != s.site)
@@ -322,6 +388,7 @@ fn cmpx_splits_descriptor_group() {
         op: 0x1101f,
         image: CheckedSlice { site: 0, first: 0 },
         sampler: Some(CheckedSlice { site: 0, first: 8 }),
+        sampler_recipe: false,
     });
     assert_eq!(group(&graph, &[0, 1, 2], &descriptors), 1);
 }

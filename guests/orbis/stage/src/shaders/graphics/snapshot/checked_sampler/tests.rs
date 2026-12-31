@@ -196,6 +196,109 @@ fn checked_sampler_quad_projection() {
 }
 
 #[test]
+fn checked_sampler_at_descriptor_use() {
+    let mut o = options();
+    o.combined_sampler = true;
+    o.ps_live_inputs = Some(0x300);
+    let prefix = [
+        0xf410_0200,
+        0xfa00_0000,
+        0xbf8c_c07f,
+        0xbe9e_047e,
+        0xbefe_0a7e,
+        0xf09c_0f08,
+        0x0082_0402,
+        0xbf8c_0000,
+    ];
+    let sample = [0xf080_0f08, 0x0082_0802, 0xbf8c_0000];
+    let end = [
+        0xbefe_041e,
+        0x7e18_0214,
+        0xf800_180f,
+        0x0b0c_0a04,
+        0xbf81_0000,
+    ];
+    let arithmetic = [0x8810_a010];
+    let repeat = [
+        0xbe9a_0385,
+        0xf408_0400,
+        0xfa00_0040,
+        0xbf8c_c07f,
+        arithmetic[0],
+    ];
+    let latch = [0xbe90_0380, 0x809a_811a, 0xbf07_821a, 0xbf85_fff5];
+    for (name, body, tail, node) in [
+        ("recipe", &arithmetic[..], &[][..], 7),
+        ("recipe-turn", &repeat[..], &latch[..], 10),
+    ] {
+        let code = [&prefix[..], body, &sample, tail, &end].concat();
+        let (pixel, rows) = super::CheckedSampler::lower_pixel(&code, &o, 40).expect("recipe use");
+        assert_eq!(rows.len(), 2);
+        assert!(!pixel.descriptors[0].sampler_recipe);
+        assert!(pixel.descriptors[1].sampler_recipe);
+        assert_eq!(pixel.descriptors[1].sampler, None);
+        let first = rows[0].as_ref().unwrap();
+        let second = rows[1].as_ref().unwrap();
+        assert_eq!(first.node, 4);
+        assert_eq!(second.node, node);
+        assert_eq!(second.code, code);
+        assert_eq!(second.sites, pixel.sites);
+        if let Some(dir) = std::env::var_os("DESCREUSE_DIR") {
+            let path = std::path::PathBuf::from(dir).join(name);
+            let bytes: Vec<_> = pixel.module.iter().flat_map(|w| w.to_le_bytes()).collect();
+            relift_cache::write_if_changed(&path.with_extension("spv"), &bytes).unwrap();
+            let callbacks = format!("{}{}", first.callback, second.callback);
+            relift_cache::write_if_changed(&path.with_extension("inc"), callbacks.as_bytes())
+                .unwrap();
+        }
+    }
+    let retire = [0xbefe_0480, 0xf800_1800, 0, 0xbf81_0000];
+    let code = [
+        &prefix[..],
+        &arithmetic,
+        &sample,
+        &[0xbf06_8014, end[0], 0xbf85_0004],
+        &end[1..],
+        &retire,
+    ]
+    .concat();
+    let (pixel, rows) = super::CheckedSampler::lower_pixel(&code, &o, 50).expect("retiring recipe");
+    let mut projected = code[..code.len() - retire.len()].to_vec();
+    projected.extend([0xf800_1890, 0, 0xbf81_0000]);
+    assert_eq!(rows.len(), 2);
+    for (slot, node) in [4, 7].into_iter().enumerate() {
+        let row = rows[slot].as_ref().unwrap();
+        assert_eq!(row.node, node);
+        assert_eq!(pixel.descriptors[slot].node, node);
+        assert_eq!(pixel.descriptors[slot].binding, 3 + slot as u32);
+        assert_eq!(pixel.descriptors[slot].sampler_recipe, slot == 1);
+        assert_eq!(row.code, projected);
+        assert_eq!(row.sites, pixel.sites);
+        assert!(
+            row.callback
+                .contains(&format!("checked_sampler{}(", 50 + slot))
+        );
+    }
+    if let Some(dir) = std::env::var_os("DESCREUSE_DIR") {
+        let path = std::path::PathBuf::from(dir).join("retiring.spv");
+        let bytes: Vec<_> = pixel.module.iter().flat_map(|w| w.to_le_bytes()).collect();
+        relift_cache::write_if_changed(&path, &bytes).unwrap();
+    }
+    for (edit, reason) in [
+        (&[0xbf06_8000, 0xbf84_0001, arithmetic[0]][..], "join"),
+        (&[0x8810_6a10], "special"),
+        (&[0xf408_0400, 0xfa00_0040, arithmetic[0]], "pending"),
+        (&[0xf400_0400, 0xfa00_0040, LOAD[2]], "spliced sampler"),
+    ] {
+        let code = [&prefix[..], edit, &sample, &end].concat();
+        let err = super::CheckedSampler::lower_pixel(&code, &o, 40)
+            .err()
+            .unwrap();
+        assert!(err.contains(reason), "{err}");
+    }
+}
+
+#[test]
 fn checked_sampler_edge_words() {
     let mut c = String::from("#include <stdint.h>\n#include <stdbool.h>\n#include <stdio.h>\n");
     c.push_str(

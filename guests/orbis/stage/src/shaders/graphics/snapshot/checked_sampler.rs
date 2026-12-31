@@ -27,16 +27,42 @@ pub fn emit_checked_sampler(
     node: usize,
     row: usize,
 ) -> Result<CheckedSampler, String> {
-    let program = Isa::Ps5
-        .decode_all(words)
-        .map_err(|_| "checked sampler decode")?;
-    let projected =
-        super::super::quad_sampler::fold(&program, options.ps_input_addr, options.wave64)?;
-    let code: Vec<_> = projected
-        .iter()
-        .flat_map(|i| i.raw[..i.words()].iter().copied())
-        .collect();
+    let code = CheckedSampler::project(words, options)?;
     let recipe = SamplerRecipe::prove(&code, options, node).map_err(|e| e.to_string())?;
+    emit_recipe(code, options, node, row, recipe)
+}
+
+impl CheckedSampler {
+    pub(in super::super) fn project(words: &[u32], options: &Options) -> Result<Vec<u32>, String> {
+        let program = Isa::Ps5
+            .decode_all(words)
+            .map_err(|_| "checked sampler decode")?;
+        let projected =
+            super::super::quad_sampler::fold(&program, options.ps_input_addr, options.wave64)?;
+        Ok(projected
+            .iter()
+            .flat_map(|i| i.raw[..i.words()].iter().copied())
+            .collect())
+    }
+
+    pub(in super::super) fn from_recipe(
+        code: &[u32],
+        options: &Options,
+        node: usize,
+        row: usize,
+        recipe: SamplerRecipe,
+    ) -> Result<Self, String> {
+        emit_recipe(code.to_vec(), options, node, row, recipe)
+    }
+}
+
+fn emit_recipe(
+    code: Vec<u32>,
+    options: &Options,
+    node: usize,
+    row: usize,
+    recipe: SamplerRecipe,
+) -> Result<CheckedSampler, String> {
     let mut graph = scalar::Graph::default();
     let mut ids = Vec::<u32>::new();
     for value in recipe.values {
