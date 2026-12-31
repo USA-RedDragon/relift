@@ -1,4 +1,7 @@
 #include "queue_credit.inc"
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+#include "live_owner.inc"
+#endif
 
 enum ticket_case { TICKET_OFF, TICKET_CLEAR, TICKET_EMPTY, TICKET_REUSE, TICKET_FATAL };
 static enum ticket_case ticket_mode;
@@ -38,6 +41,10 @@ void __wrap_rl_orbis_draw_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords
     }
     if (credit_mode)
         credit_before(addr);
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    if (live_case_id)
+        p->observe = live_observe;
+#endif
     __real_rl_orbis_draw_submit(p, addr, dwords);
     if (credit_mode)
         credit_after(addr);
@@ -86,6 +93,10 @@ static void ticket_release(void)
 void __wrap_rl_orbis_startup_services_reset(void)
 {
     __real_rl_orbis_startup_services_reset();
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    if (live_case_id)
+        live_start();
+#endif
     if (credit_mode)
         credit_start();
     if (generation_active)

@@ -113,6 +113,9 @@ bool rl_orbis_queue_cancelled(void)
 }
 
 #include "ps_draw_submit_impl.h"
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+#include "live_owner_impl.h"
+#endif
 
 
 uint64_t h_sceGnmSubmitCommandBuffers(rl_orbis_call *k)
@@ -537,7 +540,13 @@ static void submit_commands(uint64_t addr, uint32_t count, bool acb, bool worker
         rl_orbis_wave_submit(p);
     p->versioned_input = g_versioned_input && !acb && !p->observe && !p->observe_done && !p->launch_writers &&
                          rl_orbis_versions_allowed();
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    live.pm4 = p;
+#endif
     rl_orbis_draw_submit(p, addr, count);
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    live = (struct live_scope){0};
+#endif
     rl_orbis_pm4_free(p);
 }
 
@@ -573,10 +582,17 @@ static void *queue_loop(void *arg)
             }
             q->active = q->retired + 1;
         }
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+        live_open_locked(true, acb, q->active);
+#endif
         pthread_mutex_unlock(&g_submit);
         bool submitted = !rl_orbis_queue_cancelled();
         if (submitted)
             submit_commands(item.addr, item.count, acb, !item.synchronous);
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+        else
+            live = (struct live_scope){0};
+#endif
         rl_shadow_stop(SH_QUEUE);
         atomic_fetch_sub(&worker_outstanding, acb ? ACB_CREDIT : 1);
         pthread_mutex_lock(&g_submit);
@@ -696,10 +712,18 @@ static void submission_lock(void)
         pthread_mutex_unlock(&g_submit);
         rl_orbis_stop("orbis-agc", "stale submission generation");
     }
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    if (live_descriptors != UINT64_MAX)
+        ++live_descriptors;
+#endif
 }
 
 uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
 {
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    if (rl_ps_live_entry() != RL_LIVE_OK)
+        return UINT64_MAX;
+#endif
     submission_lock();
     rl_shadow_start();
     rl_shadow_stop(SH_ACB);
@@ -746,6 +770,9 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
         return 0;
     }
     if (stream || release) {
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+        live_open_locked(false, true, 0);
+#endif
         submit_commands(addr, count, true, false);
         pthread_mutex_unlock(&g_submit);
         return 0;
@@ -766,6 +793,10 @@ uint64_t h_sceAgcDriverSubmitAcb(rl_orbis_call *k)
  */
 uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
 {
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    if (rl_ps_live_entry() != RL_LIVE_OK)
+        return UINT64_MAX;
+#endif
     submission_lock();
     rl_shadow_start();
     rl_shadow_stop(SH_QUEUE);
@@ -788,6 +819,9 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
         queue_push(0, addr, count, record[12] != 0);
         return 0;
     }
+#ifdef RL_ORBIS_TEST_LIVE_OWNER
+    live_open_locked(false, false, 0);
+#endif
     submit_commands(addr, count, false, false);
     pthread_mutex_unlock(&g_submit);
     return 0;
