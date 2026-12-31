@@ -6,6 +6,7 @@ use super::super::{
 use super::{GeometryRecord, GeometryVariant, Obligation, check_header, graphics_reachable};
 use relift_gpu_amdgpu::lower::fast_body::{Conditional, Pixel, SlotKey, emit_unit_keyed};
 
+pub mod unit_many;
 pub mod unitparam;
 
 /// Adapter 1, contract 2 denotes exactly this ordered obligation list.
