@@ -1,0 +1,540 @@
+//! Conditional FAST Wave64 obligations. No executable or dispatch authority.
+
+use crate::cfg::{Flow, Layout, WaveSize};
+use crate::lower::Register::{Scalar, Vector};
+use crate::lower::fast_graph::OrdinaryGraph;
+use crate::lower::{Options, Register, RegisterAccess, Stage, wave_access};
+use crate::{Decode, Inst, Isa};
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_WORDS: usize = 65536;
+
+/// Dense, static may-accesses. Only the slot operations are modeled here;
+/// this is not approval of a link, wait, lane mask, or memory policy.
+pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAccess>, String> {
+    let nodes = &graph.graph().nodes;
+    let last = nodes.last().ok_or("FAST empty graph")?;
+    if last.word + last.inst.words() > MAX_WORDS {
+        return Err("FAST program words".into());
+    }
+    let nop = Isa::Ps5
+        .decode(&[0xbf800000])
+        .map_err(|_| "FAST probe NOP")?;
+    let mut probe = Vec::new();
+    let mut index = Vec::with_capacity(nodes.len());
+    let mut end = 0;
+    for node in nodes {
+        probe.resize(probe.len() + (node.word - end), nop);
+        index.push(probe.len());
+        let i = node.inst;
+        if matches!(i.name(), "EXP" | "S_SENDMSG") {
+            probe.resize(probe.len() + i.words(), nop);
+        } else {
+            probe.push(i);
+        }
+        end = node.word + i.words();
+    }
+    let layout = Layout::new(&probe).ok_or("FAST probe layout")?;
+    for (node, &k) in nodes.iter().zip(&index) {
+        if let Flow::Branch { taken, .. } | Flow::Jump(taken) = node.flow
+            && layout.target(k) != Some(index[taken])
+        {
+            return Err("FAST probe branch".into());
+        }
+    }
+    let run = |waves: u32| {
+        let mut opt = Options::compute_wave(users, [waves * 64, 1, 1], 0, 0);
+        opt.wave64 = true;
+        opt.ieee = false;
+        opt.float_mode = 0xc0;
+        opt.workgroup.as_mut().expect("compute wave").lds_blocks = 1;
+        wave_access(&probe, &opt).map_err(|error| format!("FAST wave{waves} {error}"))
+    };
+    let mut one = run(1)?;
+    let two = run(2)?;
+    nodes
+        .iter()
+        .zip(index)
+        .map(|(node, k)| {
+            if one[k] != two[k] {
+                return Err("FAST wave-dependent access".into());
+            }
+            let mut row = one[k].take().ok_or("FAST unknown register access")?;
+            supplement(&node.inst, &mut row)?;
+            Ok(row)
+        })
+        .collect()
+}
+
+/// The scalar emitter need not use the policy dword. A checked read
+/// still needs the complete descriptor, including that fourth word.
+fn supplement(i: &Inst, row: &mut RegisterAccess) -> Result<(), &'static str> {
+    match i.name() {
+        "S_SENDMSG" => {
+            if i.raw[0] != 0xbf900009 {
+                return Err("FAST message");
+            }
+            row.record(Scalar(124), false);
+        }
+        "EXP" => {
+            if i.field("COMPR") != Some(0) {
+                return Err("FAST compressed export");
+            }
+            if i.field("VM") != Some(0) {
+                return Err("FAST valid-mask export");
+            }
+            if i.raw[0] & 15 == 0 {
+                return Err("FAST empty export");
+            }
+            row.record(Scalar(126), false);
+            row.record(Scalar(127), false);
+            for (bit, reg) in i.raw[1].to_le_bytes().into_iter().enumerate() {
+                if i.raw[0] & (1 << bit) != 0 {
+                    row.record(Vector(u32::from(reg)), false);
+                }
+            }
+        }
+        name if name.starts_with("S_BUFFER_LOAD_") => {
+            let base = 2 * i.field("SBASE").ok_or("FAST descriptor base")?;
+            for r in base..base + 4 {
+                if !row.read.contains(&Scalar(r)) {
+                    row.record(Scalar(r), false);
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+/// Static header controls. Wave size is a requested module domain, not
+/// evidence of live VGT_SHADER_STAGES_EN or the number of waves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Controls {
+    rsrc1: u32,
+    rsrc2: u32,
+    position: u32,
+    output: u32,
+    config: u32,
+}
+
+impl Controls {
+    pub fn from_tables(
+        kind: u8,
+        wave: WaveSize,
+        sh: &BTreeMap<u32, u32>,
+        ctx: &BTreeMap<u32, u32>,
+    ) -> Result<Self, &'static str> {
+        if kind != 2 {
+            return Err("FAST stage");
+        }
+        if sh.contains_key(&0x48) {
+            return Err("FAST vertex program");
+        }
+        if wave != WaveSize::Wave64 {
+            return Err("FAST wave size");
+        }
+        if sh.get(&0xc8) != Some(&0) {
+            return Err("FAST ES low");
+        }
+        if sh.get(&0xc9) != Some(&0) {
+            return Err("FAST ES high");
+        }
+        let rsrc1 = *sh.get(&0x8a).ok_or("FAST missing GS RSRC1")?;
+        let rsrc2 = *sh.get(&0x8b).ok_or("FAST missing GS RSRC2")?;
+        let subgroup = *ctx.get(&0x2d3).ok_or("FAST missing subgroup")?;
+        for (bits, expected, reason) in [
+            (rsrc1 >> 12 & 255, 0xc0, "FAST FLOAT_MODE"),
+            (rsrc1 >> 20 & 1, 0, "FAST PRIV"),
+            (rsrc1 >> 21 & 1, 1, "FAST DX10_CLAMP"),
+            (rsrc1 >> 22 & 1, 0, "FAST DEBUG_MODE"),
+            (rsrc1 >> 23 & 1, 0, "FAST IEEE"),
+            (rsrc1 >> 28 & 1, 0, "FAST RSRC1 bit 28"),
+            (rsrc2 & 1, 0, "FAST SCRATCH_EN"),
+            (rsrc2 & 64, 0, "FAST TRAP_PRESENT"),
+            (rsrc2 & 0xff80, 0, "FAST EXCP_EN"),
+            (rsrc2 >> 18 & 1, 0, "FAST OC_LDS_EN"),
+            (rsrc2 >> 19 & 255, 1, "FAST LDS_SIZE"),
+            (rsrc2 >> 28, 0, "FAST SHARED_VGPR_CNT"),
+            (subgroup & 511, 128, "FAST amplification"),
+            (subgroup >> 9, 0, "FAST subgroup controls"),
+        ] {
+            if bits != expected {
+                return Err(reason);
+            }
+        }
+        if ctx.get(&0x1c2) != Some(&1) {
+            return Err("FAST index format");
+        }
+        if ctx.get(&0x2e4) != Some(&0) {
+            return Err("FAST GS instances");
+        }
+        let key = Self {
+            rsrc1,
+            rsrc2,
+            position: *ctx.get(&0x1c3).ok_or("FAST missing position format")?,
+            output: *ctx.get(&0x207).ok_or("FAST missing output control")?,
+            config: *ctx.get(&0x1b1).ok_or("FAST missing output config")?,
+        };
+        if !(7..=11).contains(&key.users()) {
+            return Err("FAST user count");
+        }
+        Ok(key)
+    }
+
+    pub fn users(self) -> u32 {
+        (self.rsrc2 >> 1 & 31) | (self.rsrc2 >> 22 & 32)
+    }
+
+    pub fn gs_resources(self) -> [u32; 2] {
+        [self.rsrc1, self.rsrc2]
+    }
+}
+
+/// Register counts are high-water marks, excluding special SGPRs.
+#[derive(Debug)]
+pub struct Limits {
+    pub sgprs: u32,
+    pub vgprs: u32,
+    pub lds_words: u32,
+    pub wave_variants: [u32; 2],
+    pub slots: u32,
+}
+
+/// One static site, indexed by dense graph node. Not an issued export.
+#[derive(Debug)]
+pub struct Export {
+    pub node: usize,
+    pub target: u8,
+    pub mask: u8,
+}
+
+/// These remain open even when every instruction probe succeeds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Obligation {
+    /// One direct, non-indexed AUTO point, one instance, zero offsets,
+    /// no predicate, restart, stereo or streamout; triangle strip output.
+    DirectPointDraw,
+    /// Match raw words, all header controls, Wave64 and FAST geometry
+    /// at the draw. The static key never supplies missing live registers.
+    MatchingProgramAndControls,
+    NoSystemDebugger,
+    /// Prove exactly one group, actual wave count, order, wave index and
+    /// s3 including WaveInSubgroup, not just the amplification ceiling.
+    WaveMembership,
+    /// The entry ABI may require additional words even when guest-dead.
+    /// No absent register, flag or lane becomes a zero initialization.
+    EntryValues,
+    UserPlacement,
+    LaneReadiness,
+    CounterRetirement,
+    FloatSemantics,
+    ImmutableReadAuthority,
+    DescriptorPolicy,
+    LdsOwnershipAndVisibility,
+    /// Validate sender, M0 packing, counts, reserved bits and capacity.
+    OneReachedAllocation,
+    /// A workgroup barrier does not prove another wave saw the request.
+    AllocationVisibility,
+    /// Validate masks, dense coverage, indices, order and winding.
+    PhysicalSlots,
+    LinkedOutputs,
+    CapacityAndDisjointBindings,
+    FaultFreeCommit,
+}
+
+/// Entry is a conservative set of required words. Every vector row
+/// requires a supplied value for each possibly consumed incoming lane
+/// until a separate path and lane proof narrows that requirement.
+#[derive(Debug)]
+pub struct Open {
+    pub entry: BTreeSet<Register>,
+    pub request: usize,
+    pub exports: Vec<Export>,
+    pub required: &'static [Obligation],
+}
+
+/// An outstanding proof request, never permission to emit, dispatch or
+/// publish. No ordinary compute prologue, default or slot stub is reusable.
+#[derive(Debug)]
+pub struct Contract<'a> {
+    graph: OrdinaryGraph<'a>,
+    controls: Controls,
+    access: Vec<RegisterAccess>,
+    limits: Limits,
+    barrier: usize,
+    open: Open,
+}
+
+impl<'a> Contract<'a> {
+    pub const STAGE: Stage = Stage::Geometry;
+    pub const WAVE: WaveSize = WaveSize::Wave64;
+    pub const FLOAT_MODE: u8 = 0xc0;
+    pub const IEEE: bool = false;
+    pub const DX10_CLAMP: bool = true;
+
+    pub fn check(graph: OrdinaryGraph<'a>, controls: Controls) -> Result<Self, String> {
+        use Obligation::*;
+        let barrier = phase(&graph)?;
+        let rows = access(&graph, controls.users())?;
+        let (request, exports) = slots(&graph, controls)?;
+        let (limits, entry) = requirements(&graph, &rows, controls)?;
+        Ok(Self {
+            graph,
+            controls,
+            access: rows,
+            limits,
+            barrier,
+            open: Open {
+                entry,
+                request,
+                exports,
+                required: &[
+                    DirectPointDraw,
+                    MatchingProgramAndControls,
+                    NoSystemDebugger,
+                    WaveMembership,
+                    EntryValues,
+                    UserPlacement,
+                    LaneReadiness,
+                    CounterRetirement,
+                    FloatSemantics,
+                    ImmutableReadAuthority,
+                    DescriptorPolicy,
+                    LdsOwnershipAndVisibility,
+                    OneReachedAllocation,
+                    AllocationVisibility,
+                    PhysicalSlots,
+                    LinkedOutputs,
+                    CapacityAndDisjointBindings,
+                    FaultFreeCommit,
+                ],
+            },
+        })
+    }
+
+    pub fn graph(&self) -> &OrdinaryGraph<'a> {
+        &self.graph
+    }
+    pub fn controls(&self) -> Controls {
+        self.controls
+    }
+    pub fn limits(&self) -> &Limits {
+        &self.limits
+    }
+    /// Dense ordinal, not a byte address or original word index.
+    pub fn barrier(&self) -> usize {
+        self.barrier
+    }
+    pub fn access(&self) -> &[RegisterAccess] {
+        &self.access
+    }
+    pub fn open(&self) -> &Open {
+        &self.open
+    }
+}
+
+fn effect(i: &Inst) -> Result<(), &'static str> {
+    let name = i.name();
+    let enc = i.encoding().name;
+    if enc.contains("MIMG") {
+        return Err("FAST image");
+    }
+    if enc.contains("FLAT") {
+        return Err("FAST GLOBAL");
+    }
+    if name.contains("ATOMIC") {
+        return Err("FAST atomic");
+    }
+    if name.contains("STORE") {
+        return Err("FAST store");
+    }
+    if name.starts_with("S_WAITCNT_") && i.field("SDST") != Some(125) {
+        return Err("FAST register wait");
+    }
+    match enc {
+        "ENC_DS" if i.field("GDS") != Some(0) => Err("FAST GDS"),
+        "ENC_DS" if matches!(name, "DS_READ_B32" | "DS_WRITE_B32") => Ok(()),
+        "ENC_DS" if name.starts_with("DS_READ") || name.starts_with("DS_WRITE") => {
+            Err("FAST LDS form")
+        }
+        "ENC_DS" => Err("FAST LDS atomic or exchange"),
+        "ENC_SMEM" if !name.starts_with("S_LOAD_") && !name.starts_with("S_BUFFER_LOAD_") => {
+            Err("FAST scalar memory effect")
+        }
+        "ENC_MUBUF" | "ENC_MTBUF"
+            if !name.starts_with("BUFFER_LOAD_") && !name.starts_with("TBUFFER_LOAD_") =>
+        {
+            Err("FAST vector memory effect")
+        }
+        "ENC_MUBUF" if i.field("LDS") != Some(0) => Err("FAST buffer to LDS"),
+        _ => Ok(()),
+    }
+}
+
+/// OrdinaryGraph already rejects indirect exits, traps and non-forward
+/// edges. Every finite path must end at END, after the same single site.
+fn phase(graph: &OrdinaryGraph<'_>) -> Result<usize, &'static str> {
+    let nodes = &graph.graph().nodes;
+    let mut barrier = None;
+    let mut write = false;
+    let mut read = false;
+    for (k, node) in nodes.iter().enumerate() {
+        effect(&node.inst)?;
+        match node.inst.name() {
+            "S_BARRIER" => {
+                if node.inst.raw[0] != 0xbf8a0000 {
+                    return Err("FAST barrier controls");
+                }
+                if barrier.replace(k).is_some() {
+                    return Err("FAST multiple barriers");
+                }
+            }
+            "DS_WRITE_B32" => write = true,
+            "DS_READ_B32" => read = true,
+            _ => {}
+        }
+    }
+    let barrier = barrier.ok_or("FAST missing barrier")?;
+    if !write {
+        return Err("FAST missing LDS write");
+    }
+    if !read {
+        return Err("FAST missing LDS read");
+    }
+    for (k, node) in nodes.iter().enumerate() {
+        if node.flow == Flow::End && node.inst.raw[0] != 0xbf810000 {
+            return Err("FAST END controls");
+        }
+        if k < barrier && (node.flow == Flow::End || node.flow.successors().any(|to| to > barrier))
+        {
+            return Err("FAST bypassed barrier");
+        }
+    }
+    Ok(barrier)
+}
+
+fn slots(
+    graph: &OrdinaryGraph<'_>,
+    controls: Controls,
+) -> Result<(usize, Vec<Export>), &'static str> {
+    let mut request = None;
+    let mut exports = Vec::new();
+    for (node, site) in graph.graph().nodes.iter().enumerate() {
+        let i = site.inst;
+        match i.name() {
+            "S_SENDMSG" if request.replace(node).is_some() => {
+                return Err("FAST multiple allocations");
+            }
+            "EXP" => exports.push(Export {
+                node,
+                target: ((i.raw[0] >> 4) & 63) as u8,
+                mask: (i.raw[0] & 15) as u8,
+            }),
+            _ => {}
+        }
+    }
+    let request = request.ok_or("FAST missing allocation")?;
+    let word = |e: &Export| graph.graph().nodes[e.node].inst.raw[0];
+    if exports.first().map(word) != Some(0xf8000941) {
+        return Err("FAST PRIM");
+    }
+    if exports[0].node < request {
+        return Err("FAST export before allocation");
+    }
+    let clip = exports.get(2).is_some_and(|e| e.target == 13);
+    if exports.get(1).map(word) != Some(if clip { 0xf80000cf } else { 0xf80008cf }) {
+        return Err("FAST POS0");
+    }
+    if clip && word(&exports[2]) != 0xf80008df {
+        return Err("FAST POS1");
+    }
+    let params = &exports[2 + usize::from(clip)..];
+    if params.len() > 9 {
+        return Err("FAST PARAM capacity");
+    }
+    for (index, e) in params.iter().enumerate() {
+        if e.target < 32 {
+            return Err("FAST export target");
+        }
+        if e.target != 32 + index as u8 {
+            return Err("FAST PARAM sequence");
+        }
+        if word(e) != 0xf8000000 | u32::from(e.target) << 4 | u32::from(e.mask) {
+            return Err("FAST PARAM controls");
+        }
+    }
+    if controls.position != if clip { 0x44 } else { 4 } {
+        return Err("FAST position format");
+    }
+    if controls.output != if clip { 0x40000f } else { 0 } {
+        return Err("FAST output control");
+    }
+    let config = if params.is_empty() {
+        128
+    } else {
+        2 * (params.len() as u32 - 1)
+    };
+    if controls.config != config {
+        return Err("FAST output config");
+    }
+    Ok((request, exports))
+}
+
+/// Only unpredicated scalar definitions can kill an entry word here.
+/// Retiring a pending load before use remains a separate obligation.
+/// The first complete EXEC writer must itself dominate every use;
+/// two partial writes or different writers on two arms do not qualify.
+fn requirements(
+    graph: &OrdinaryGraph<'_>,
+    rows: &[RegisterAccess],
+    controls: Controls,
+) -> Result<(Limits, BTreeSet<Register>), &'static str> {
+    let mut limits = Limits {
+        sgprs: 0,
+        vgprs: 0,
+        lds_words: 128,
+        wave_variants: [1, 2],
+        slots: 128,
+    };
+    let mut incoming = vec![None; rows.len()];
+    incoming[0] = Some(BTreeSet::new());
+    let mut entry = BTreeSet::new();
+    let mut first = None;
+    let exec = [Scalar(126), Scalar(127)];
+    for (k, (node, row)) in graph.graph().nodes.iter().zip(rows).enumerate() {
+        let mut defined = incoming[k].take().ok_or("FAST predecessor")?;
+        for &r in row.read.union(&row.write) {
+            match r {
+                Scalar(n @ 0..=105) => limits.sgprs = limits.sgprs.max(n + 1),
+                Scalar(106 | 107 | 124 | 126 | 127) | Register::Scc => {}
+                Scalar(_) => return Err("FAST special SGPR"),
+                Vector(n) if n >= 4 * ((controls.rsrc1 & 63) + 1) => {
+                    return Err("FAST VGPR allocation");
+                }
+                Vector(n) => limits.vgprs = limits.vgprs.max(n + 1),
+            }
+        }
+        entry.extend(row.read.difference(&defined).copied());
+        if exec.iter().all(|r| row.write.contains(r)) && first.is_none() {
+            first = Some(k);
+        }
+        let encoding = node.inst.encoding().name;
+        if encoding.contains("SOP") || encoding == "ENC_SMEM" {
+            defined.extend(row.write.iter().copied().filter(|r| !exec.contains(r)));
+            if first == Some(k) && node.inst.field("SDST") == Some(126) {
+                defined.extend(exec);
+            }
+        }
+        for to in node.flow.successors() {
+            if let Some(other) = &mut incoming[to] {
+                other.retain(|r| defined.contains(r));
+            } else {
+                incoming[to] = Some(defined.clone());
+            }
+        }
+    }
+    if first.is_none() || exec.iter().any(|r| entry.contains(r)) {
+        entry.extend(exec);
+    }
+    Ok((limits, entry))
+}
