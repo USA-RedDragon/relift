@@ -50,6 +50,9 @@ fn fresh_proof_for_each_compact_write() {
     check(&[CVT, 0x7204_0902, LOWER, END], None);
     check(&[CVT, 0x7204_0902, ADD, END], Some("V_ADD_NC_U32"));
     check(&[CVT, 0x7e04_1502, END], Some("V_CVT_F16_F32"));
+    check(&[CVT, 0x5e14_0f02, END], Some("V_CVT_PKRTZ_F16_F32"));
+    check(&[CVT, 0x5e14_0507, END], Some("V_CVT_PKRTZ_F16_F32"));
+    check(&[CVT, 0x5e04_0f03, END], None);
 }
 
 #[test]

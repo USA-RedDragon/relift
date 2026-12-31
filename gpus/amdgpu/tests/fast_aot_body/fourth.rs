@@ -159,3 +159,74 @@ fn save(name: &str, m: &Conditional<'_>) {
     fixture(name, "in", &input);
     fixture(name, "want", &expected);
 }
+
+/// Follow the entry binding in the generated compute module, not a second
+/// serializer. The range trailer is addressed from the actual array length.
+fn check_offsets(m: &Conditional<'_>) {
+    let mut constants = HashMap::new();
+    let mut lengths = HashSet::new();
+    let mut entry = None;
+    let mut reads = HashSet::new();
+    let mut extent = None;
+    let mut tail = None;
+    let mut words = &m.compute[5..];
+    while let Some(&first) = words.first() {
+        let (i, rest) = words.split_at((first >> 16) as usize);
+        words = rest;
+        match first as u16 {
+            op::DECORATE if i[2] == 33 && i[3] == 0 => entry = Some(i[1]),
+            op::CONSTANT if i.len() == 4 => {
+                constants.insert(i[2], i[3]);
+            }
+            op::ARRAY_LENGTH if Some(i[3]) == entry => {
+                lengths.insert(i[2]);
+            }
+            op::ACCESS_CHAIN if Some(i[3]) == entry => {
+                if let Some(&offset) = constants.get(&i[5]) {
+                    reads.insert(offset);
+                }
+            }
+            op::I_NOT_EQUAL if lengths.contains(&i[3]) => extent = constants.get(&i[4]).copied(),
+            op::I_SUB if lengths.contains(&i[3]) => tail = constants.get(&i[4]).copied(),
+            _ => {}
+        }
+    }
+    let start = 48 + (32 + 66 * m.rows.len() as u32) * m.waves;
+    let end = if m.images == 0 { start } else { start + 50 };
+    assert_eq!(extent, Some(end + m.ranges.unwrap_or_default() * 5));
+    assert_eq!(tail, m.ranges.map(|n| n * 5));
+    assert!((start..end).all(|word| reads.contains(&word)));
+    assert!(!reads.contains(&end));
+}
+
+#[test]
+fn table_offsets_for_every_declaration() {
+    let placement: Vec<u8> = (0..33).filter(|&r| r != 3).collect();
+    for images in [false, true] {
+        let mut words = vec![
+            0xbe820384, 0xbe840380, 0xbe850380, ONE, 0xd8340000, 0x00000504, LG0, BARRIER,
+            0xd8d80000, 0x06000004, LG0,
+        ];
+        if images {
+            words.extend([0xf40c0402, 0xfa000000, LG0, 0xf0000f00, 0x00040000, VM0]);
+        }
+        words.extend([0x887c0802, ALLOC, PRIM, 7, POS, 0x03020100, END]);
+        for count in 0..=32 {
+            let c = Contract::check(graph(&words), with_users(count)).unwrap();
+            let users = &placement[..count as usize];
+            for waves in [1, 2] {
+                for ranges in [None, Some(2)] {
+                    let m = emit_with_images(&c, waves, users, false, None, ranges, 4).unwrap();
+                    assert_eq!(m.users, users);
+                    assert_eq!(
+                        m.entry_users.len(),
+                        if count <= 11 { users.len() } else { 0 }
+                    );
+                    assert_eq!(m.images, u32::from(images));
+                    assert_eq!(m.ranges, ranges);
+                    check_offsets(&m);
+                }
+            }
+        }
+    }
+}
