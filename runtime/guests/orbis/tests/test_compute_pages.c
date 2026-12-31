@@ -70,11 +70,17 @@ TEST(orbis_guest_access_yield_progress)
 }
 
 static _Thread_local size_t *page_queries;
+_Thread_local void (*rl_test_on_vm_query)(void);
 rl_vm_block __real_rl_vm_query(const rl_vm *vm, uint64_t addr);
 rl_vm_block __wrap_rl_vm_query(const rl_vm *vm, uint64_t addr);
 
 rl_vm_block __wrap_rl_vm_query(const rl_vm *vm, uint64_t addr)
 {
+    if (rl_test_on_vm_query) {
+        void (*once)(void) = rl_test_on_vm_query;
+        rl_test_on_vm_query = NULL;
+        once();
+    }
     if (page_queries)
         ++*page_queries;
     return __real_rl_vm_query(vm, addr);
