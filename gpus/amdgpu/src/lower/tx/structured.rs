@@ -640,6 +640,11 @@ impl Schedule<'_> {
                         }
                     }
                 }
+                Body::Loop(h) if let Some(live) = &self.live => {
+                    live.loop_body(t, |t, again, done| {
+                        self.scope(t, &self.plan.loops[h].body, Some(Targets { again, done }))
+                    })?;
+                }
                 Body::Loop(h)
                     if let Some(r) =
                         self.coverage
@@ -697,6 +702,19 @@ impl Schedule<'_> {
                     } else {
                         t.m.emit_void(op::UNREACHABLE, &[]);
                     }
+                }
+                Tail::Exits(cases) if self.live.is_some() => {
+                    let tag = t.ld(self.exit);
+                    for &(index, edge) in cases {
+                        let selected = t.testk(op::I_EQUAL, tag, index as u32);
+                        let [run, merge] = [(); 2].map(|_| t.m.id());
+                        t.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+                        t.m.emit_void(op::BRANCH_CONDITIONAL, &[selected, run, merge]);
+                        t.m.emit_void(op::LABEL, &[run]);
+                        self.edge(t, edge, targets, merge)?;
+                        t.m.emit_void(op::LABEL, &[merge]);
+                    }
+                    t.m.emit_void(op::BRANCH, &[join]);
                 }
                 Tail::Exits(cases) => {
                     let tag = t.ld(self.exit);

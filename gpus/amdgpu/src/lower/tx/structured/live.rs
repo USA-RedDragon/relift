@@ -3,10 +3,12 @@ use super::super::{
     DECO_BINDING, DECO_BLOCK, DECO_DESCRIPTOR_SET, DECO_OFFSET, STORAGE_BUFFER, fast_scalar,
 };
 use super::{
-    Flow, Graph, Isa, Options, Res, SampledInputs, Schedule, Stage, Tx, facts, launch,
+    Graph, Isa, Options, Res, SampledInputs, Schedule, Stage, Tx, facts, launch,
     normalize_pixel_wait, op, regions, stop,
 };
 use crate::Inst;
+use crate::cfg::WaveSize;
+mod loops;
 
 /// Exact table capacities and a shared iteration budget. Version one also
 /// caps each acyclic segment at 4096 reachable guest instructions.
@@ -55,6 +57,7 @@ pub struct PixelAot {
 
 pub(super) struct Invocation {
     pub(super) fault: u32,
+    fuel: u32,
     output: u32,
     real: u32,
 }
@@ -70,11 +73,12 @@ impl Invocation {
         t.m.deco(output, DECO_DESCRIPTOR_SET, &[1]);
         t.m.deco(output, DECO_BINDING, &[137]);
         let fault = t.var(0);
-        let _fuel = t.var(limits.fuel);
+        let fuel = t.var(limits.fuel);
         let helper = t.helper_invocation();
         let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
         let real = t.not_b(inactive);
         let this = Self {
+            fuel,
             fault,
             output,
             real,
@@ -103,6 +107,20 @@ impl Invocation {
         }
         this.check(t);
         this
+    }
+
+    pub(super) fn loop_body(
+        &self,
+        t: &mut Tx,
+        body: impl FnOnce(&mut Tx, u32, u32) -> Res<()>,
+    ) -> Res<()> {
+        loops::emit(
+            t,
+            self.fuel,
+            self.fault,
+            |t, fault| self.report(t, fault),
+            body,
+        )
     }
 
     pub(super) fn report(&self, t: &mut Tx, fault: u32) {
@@ -173,14 +191,17 @@ pub fn lower_pixel_aot(
     if !(1..=65536).contains(&limits.fuel) || limits.ranges != 0 || limits.slots != 0 {
         return Err(stop("PIX1 limits"));
     }
-    let mut graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("PIX1 decode or control"))?;
+    let graph = Graph::decode(Isa::Ps5, words).map_err(|_| stop("PIX1 decode or control"))?;
+    let wave = if options.wave64 {
+        WaveSize::Wave64
+    } else {
+        WaveSize::Wave32
+    };
+    let mut graph = loops::project(&graph, words, wave)?.unwrap_or(graph);
     if graph.nodes.len() > 4096 {
         return Err(stop("PIX1 static work bound"));
     }
     for node in &mut graph.nodes {
-        if !matches!(node.flow, Flow::Next(_) | Flow::End) {
-            return Err(stop("PIX1 control"));
-        }
         normalize_pixel_wait(&mut node.inst).map_err(stop)?;
         if node.inst.name().starts_with("V_INTERP_") {
             node.inst = SampledInputs::parameter(&node.inst).map_err(stop)?;
@@ -196,6 +217,9 @@ pub fn lower_pixel_aot(
         return Err(stop("PIX1 linkage"));
     }
     let plan = regions::build(&graph).map_err(|_| stop("PIX1 structure"))?;
+    if plan.loops.len() > 64 {
+        return Err(stop("PIX1 loop count"));
+    }
     let exports: Vec<_> = graph
         .nodes
         .iter()

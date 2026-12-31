@@ -60,3 +60,24 @@ fn center_color() {
         assert!(lower_pixel_aot(&[bad, 0x0302_0302, END], &o, 0, LIMITS).is_err());
     }
 }
+#[test]
+fn shared_nested_fuel() {
+    let words = [
+        0xbe86_0384,
+        0xbe87_0384,
+        0x0604_04f2,
+        0x8087_8107,
+        0xbf07_8207,
+        0xbf85_fffc,
+        0x8086_8106,
+        0xbf07_8206,
+        0xbf85_fff8,
+        COLOR,
+        0x0203_0302,
+        END,
+    ];
+    for (fuel, name) in [(6, "nested"), (5, "exhausted")] {
+        let p = lower_pixel_aot(&words, &launch(), 0, PixelLimits { fuel, ..LIMITS }).unwrap();
+        dump(name, &p);
+    }
+}

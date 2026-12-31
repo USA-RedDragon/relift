@@ -255,7 +255,8 @@ impl Facts {
             "S_ENDPGM" if self.vm != super::waits::Vm::EMPTY => {
                 return Err(stop("PIX1 pending VM at exit"));
             }
-            "S_ENDPGM" | "S_NOP" | "EXP" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32" => (),
+            "S_ENDPGM" | "S_NOP" | "EXP" | "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "S_BRANCH"
+            | "S_CBRANCH_SCC0" | "S_CBRANCH_SCC1" => (),
             "S_MOV_B32" if crate::lower::pixel_primitive_mask_move(i, options.user_sgprs) => (),
             name if name.starts_with("S_") => {
                 let data =
