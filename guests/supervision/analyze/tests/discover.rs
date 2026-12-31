@@ -241,6 +241,31 @@ fn masked_table_survives_disjoint_work_until_the_call_stub() {
 }
 
 #[test]
+fn a_compare_bounds_a_ram_jump_table_before_padding() {
+    let mut rom = cart(2);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xad, 0x20, 0x20, 0xc9, 3, 0xb0, 0xf9, 0x64, 0x21, 0x0a, 0xaa, 0xa9, 0x4c, 0x85, 0x50,
+            0xbd, 0, 0xd0, 0x85, 0x51, 0xbd, 1, 0xd0, 0x85, 0x52, 0x20, 0x50, 0, 0x4c, 0, 0xe0,
+        ],
+    );
+    fixed(
+        &mut rom,
+        0xd000,
+        &[0x0a, 0xd0, 0x70, 0xe5, 0x60, 0xe6, 0x20, 0xe7, 0, 0],
+    );
+    for addr in [0xd00a, 0xe570, 0xe660, 0xe720] {
+        fixed(&mut rom, addr, &[0x60]);
+    }
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, RAM_SOURCE, 0x50));
+    assert!(has(&r, FIXED_SOURCE, 0xe660));
+    assert!(!has(&r, FIXED_SOURCE, 0xe720));
+}
+
+#[test]
 fn a_called_routine_marks_the_end_of_a_ram_jump_table() {
     let mut rom = cart(2);
     fixed(

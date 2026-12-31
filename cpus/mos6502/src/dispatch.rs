@@ -7,6 +7,7 @@ pub struct Table {
     pub slot: u16,
     low: u16,
     mask: u8,
+    last: u8,
 }
 
 fn store(bytes: &[u8]) -> Option<u16> {
@@ -184,7 +185,12 @@ impl Table {
             Some([0x29, m]) => *m,
             _ => u8::MAX,
         };
-        Some(Self { slot, low, mask })
+        Some(Self {
+            slot,
+            low,
+            mask,
+            last: mask,
+        })
     }
 
     /// Follow a doubled index used by two adjacent ROM loads. Accept
@@ -212,6 +218,19 @@ impl Table {
         let mask = match at(index.checked_sub(4)?) {
             Some([0x29, m]) => m & 127,
             _ => 127,
+        };
+        let mut compare_end = index.checked_sub(2)?;
+        if matches!(at(compare_end.checked_sub(2)?), Some([0x64, _])) {
+            compare_end = compare_end.checked_sub(2)?;
+        }
+        let last = match (
+            compare_end.checked_sub(4).and_then(&at),
+            compare_end.checked_sub(2).and_then(&at),
+        ) {
+            (Some([0xc9, n]), Some([0xb0, offset])) if *n > 0 && (*offset as i8) < -4 => {
+                mask.min(n - 1)
+            }
+            _ => mask,
         };
         let first = at(pc.checked_add(3)?)?;
         let slot = store(first)?;
@@ -241,7 +260,15 @@ impl Table {
         } else {
             consume(pos, slot, at, ram)?
         };
-        Some((Self { slot, low, mask }, jump))
+        Some((
+            Self {
+                slot,
+                low,
+                mask,
+                last,
+            },
+            jump,
+        ))
     }
 
     /// Require a bounded index or a code boundary at the first entry.
@@ -259,7 +286,7 @@ impl Table {
             ]))
         };
         let first = word(self.low)?;
-        let bound = 2 * (u16::from(self.mask) + 1);
+        let bound = 2 * (u16::from(self.last) + 1);
         let extent = match first.checked_sub(self.low) {
             Some(n) if n > 0 && n % 2 == 0 && n <= bound => n,
             _ => bound,
