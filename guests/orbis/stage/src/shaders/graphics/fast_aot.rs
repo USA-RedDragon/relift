@@ -114,6 +114,15 @@ impl Key {
             .map_err(|error| format!("FAST ordinary graph {error:?}"))?;
         let graph = OrdinaryGraph::compare(&self.original, &graph)?;
         let contract = Contract::check(graph, controls)?;
+        if contract
+            .graph()
+            .graph()
+            .nodes
+            .iter()
+            .any(|node| matches!(node.inst.name(), "IMAGE_LOAD" | "IMAGE_SAMPLE_LZ"))
+        {
+            return Err("FAST v1 image table".into());
+        }
         if contract.open().exports.len() != 2 {
             return Err("FAST v1 output links".into());
         }
