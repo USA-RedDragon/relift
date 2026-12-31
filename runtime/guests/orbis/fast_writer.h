@@ -28,7 +28,9 @@ void rl_fast_writer_created(uint64_t base, uint32_t size, uint64_t code, uint32_
 void rl_fast_writer_overwrite(uint64_t addr, size_t bytes);
 void rl_fast_writer_stop(void);
 void rl_fast_writer_packet(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
-uint64_t rl_fast_writer_before_read(void);
+/** @brief Watch a whole command or pair span before reading. Return the
+ * creation cutoff. Any watched mutation invalidates the shared session. */
+uint64_t rl_fast_writer_watch(uint64_t session, uint64_t addr, uint64_t dwords);
 void rl_fast_writer_table(rl_orbis_pm4 *p, uint32_t reg, uint64_t command, uint64_t source, uint64_t before);
 void rl_fast_writer_set(rl_orbis_pm4 *p, uint32_t reg, uint32_t count, const rl_orbis_pm4_packet *packet);
 

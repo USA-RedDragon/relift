@@ -15,7 +15,10 @@ atomic_bool rl_fast_writer_active;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t serial, epoch;
 static creation entries[RL_FAST_WRITER_LIMIT];
-static unsigned used;
+static unsigned used, watched;
+static struct {
+    uint64_t start, end;
+} commands[RL_FAST_WRITER_LIMIT];
 static const char *failure;
 
 bool rl_fast_writer_begin(void)
@@ -34,7 +37,7 @@ void rl_fast_writer_reset(void)
 {
     pthread_mutex_lock(&lock);
     atomic_store(&rl_fast_writer_active, false);
-    epoch = used = 0;
+    epoch = used = watched = 0;
     failure = NULL;
     pthread_mutex_unlock(&lock);
 }
@@ -58,6 +61,11 @@ static bool touches(const creation *c, uint64_t addr, size_t bytes)
 void rl_fast_writer_overwrite(uint64_t addr, size_t bytes)
 {
     pthread_mutex_lock(&lock);
+    if (epoch && !failure && bytes > UINT64_MAX - addr)
+        failure = "FAST write overflow";
+    for (unsigned i = 0; bytes && !failure && i < watched; ++i)
+        if (addr < commands[i].end && commands[i].start < addr + bytes)
+            failure = "FAST overwritten command";
     for (unsigned i = 0; bytes && i < used; ++i)
         if (touches(entries + i, addr, bytes))
             entries[i].overwritten = true;
@@ -103,9 +111,26 @@ void rl_fast_writer_packet(const rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
         rl_fast_writer_stop();
 }
 
-uint64_t rl_fast_writer_before_read(void)
+uint64_t rl_fast_writer_watch(uint64_t session, uint64_t addr, uint64_t dwords)
 {
     pthread_mutex_lock(&lock);
+    if (session == epoch && epoch && !failure && dwords) {
+        if (dwords > (UINT64_MAX - addr) / 4) {
+            failure = "FAST command overflow";
+        } else {
+            uint64_t end = addr + dwords * 4;
+            unsigned i = 0;
+            while (i < watched && (addr < commands[i].start || end > commands[i].end))
+                ++i;
+            if (i == RL_FAST_WRITER_LIMIT) {
+                failure = "FAST command overflow";
+            } else if (i == watched) {
+                commands[i].start = addr;
+                commands[i].end = end;
+                ++watched;
+            }
+        }
+    }
     uint64_t before = serial;
     pthread_mutex_unlock(&lock);
     return before;

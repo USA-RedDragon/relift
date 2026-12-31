@@ -18511,6 +18511,7 @@ TEST(orbis_ps5_agc_create_prim_state_refuses_unmeasured_inputs)
 #include "fast_relocation_test.inc"
 #include "fast_writer_bench.inc"
 #include "fast_writer_test.inc"
+#include "fast_notice.inc"
 
 TEST(orbis_ps5_agc_create_shader_relocates_self_relative_header)
 {

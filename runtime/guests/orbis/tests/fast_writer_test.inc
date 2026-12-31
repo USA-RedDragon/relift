@@ -20,7 +20,7 @@ TEST(orbis_fast_writer_history)
         0xc0036300, WORDS + 152, 0, 0x80000000, 1,
         0xc0036400, MSG, 0, 0x80000000, 2,
         0xc0039f00, MSG, 0, 0x80000000, 2,
-        0xc0036300, MSG, 0, 0x80000000, 2,
+        0xc0036300, MSG + 32, 0, 0x80000000, 2,
         0xc0001200, 0,
     };
     const uint32_t other[] = { 0xc8, 1234, 0xc9, 4321 };
@@ -69,15 +69,20 @@ TEST(orbis_fast_writer_history)
     bool refused_unknown = why && !strcmp(why, "FAST unknown program writer");
     CHECK(refused_unknown);
     const uint32_t copied[] = { 0xc8, SHADER >> 8, 0xc9, 0 };
-    CHECK(rl_orbis_write(MSG, copied, sizeof copied));
+    CHECK(rl_orbis_write(MSG + 32, copied, sizeof copied));
     CHECK(rl_orbis_pm4_run(p, DCB + 92, 5));
     why = rl_fast_writer_snapshot(p, &r);
     CHECK(why && !strcmp(why, "FAST unknown program writer"));
-    CHECK_EQ(p->fast_writer.word[0].source, MSG + 4);
+    CHECK_EQ(p->fast_writer.word[0].source, MSG + 36);
     CHECK_EQ(p->fast_writer.word[1].generation, 0);
     CHECK(rl_orbis_pm4_run(p, DCB, 5));
     CHECK(!rl_fast_writer_snapshot(p, &r));
     CHECK(writer_create());
+    why = rl_fast_writer_snapshot(p, &r);
+    CHECK(why && !strcmp(why, "FAST overwritten command"));
+    rl_fast_writer_reset();
+    CHECK(rl_fast_writer_begin() && rl_fast_writer_attach(p));
+    CHECK(writer_create() && writer_create());
     CHECK(rl_orbis_pm4_run(p, DCB, 5));
     why = rl_fast_writer_snapshot(p, &r);
     CHECK(why && !strcmp(why, "FAST ambiguous creation"));
@@ -95,7 +100,9 @@ TEST(orbis_fast_writer_history)
     CHECK(rl_orbis_write(SHADER, program, sizeof program));
     why = rl_fast_writer_snapshot(p, &r);
     CHECK(why && !strcmp(why, "FAST overwritten creation"));
-    for (unsigned i = 1; i <= RL_FAST_WRITER_LIMIT; ++i)
+    rl_fast_writer_reset();
+    CHECK(rl_fast_writer_begin() && rl_fast_writer_attach(p));
+    for (unsigned i = 0; i <= RL_FAST_WRITER_LIMIT; ++i)
         CHECK(writer_create());
     why = rl_fast_writer_snapshot(p, &r);
     CHECK(why && !strcmp(why, "FAST writer overflow"));

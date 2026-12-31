@@ -354,7 +354,7 @@ static bool load_indirect_register_pairs(rl_orbis_pm4 *p, const rl_orbis_pm4_pac
     uint32_t *pairs = malloc(bytes);
     if (!pairs)
         return rl_orbis_pm4_fail(p, k, "%s cannot allocate register pairs", name);
-    uint64_t before = p->fast_writer.epoch ? rl_fast_writer_before_read() : 0;
+    uint64_t before = p->fast_writer.epoch ? rl_fast_writer_watch(p->fast_writer.epoch, addr, 2 * count) : 0;
     if (!rl_shadow_read(p, SH_REGISTER, addr, pairs, bytes)) {
         free(pairs);
         return rl_orbis_pm4_fail(p, k, "%s unreadable register-pair memory", name);

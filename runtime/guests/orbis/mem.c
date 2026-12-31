@@ -228,6 +228,8 @@ static void fragment_touch_locked(uint64_t addr, size_t bytes, bool write);
 
 static void fragment_write_locked(uint64_t addr, size_t bytes)
 {
+    if (atomic_load(&rl_fast_writer_active))
+        rl_fast_writer_overwrite(addr, bytes);
 #ifdef RL_ORBIS_TEST_LIVE_OWNER
     external_event(&external_writes);
 #endif

@@ -499,6 +499,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     if (p->worker && p->profile == &rl_orbis_pm4_gfx10 && !ib_enter(p, addr))
         return rl_orbis_pm4_fail(p, NULL, "INDIRECT_BUFFER cannot allocate active path");
     bool stream = p->acb && p->ordered_memory && p->profile == &rl_orbis_pm4_gfx10 && rl_orbis_local_control("sceAgcDriverSubmitAcb");
+    if (p->fast_writer.epoch)
+        rl_fast_writer_watch(p->fast_writer.epoch, addr, dwords);
     uint64_t start_addr = addr, end = addr + dwords * 4;
     while (addr < end) {
         if (p->worker && rl_orbis_queue_cancelled())
@@ -658,6 +660,8 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
             if (++p->hops > RL_ORBIS_PM4_CHAIN_HOPS)
                 return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER chains more than %u times in one submit", RL_ORBIS_PM4_CHAIN_HOPS);
             addr = ((uint64_t)(k.body[1] & 0xFFFF) << 32) | (k.body[0] & ~3u);
+            if (p->fast_writer.epoch)
+                rl_fast_writer_watch(p->fast_writer.epoch, addr, k.body[2] & IB_SIZE_MASK);
             end = addr + (uint64_t)(k.body[2] & IB_SIZE_MASK) * 4;
             continue;
         }
