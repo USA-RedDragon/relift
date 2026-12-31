@@ -1,6 +1,6 @@
 //! Conditional FAST Wave64 obligations. No executable or dispatch authority.
 
-use super::fast_narrow::{self, Proofs};
+use super::fast_narrow::{self, ProofSet};
 use crate::cfg::{Flow, Layout, WaveSize};
 use crate::lower::Register::{Scalar, Vector};
 use crate::lower::fast_graph::OrdinaryGraph;
@@ -26,7 +26,7 @@ pub fn access(graph: &OrdinaryGraph<'_>, users: u32) -> Result<Vec<RegisterAcces
 fn checked_access(
     graph: &OrdinaryGraph<'_>,
     users: u32,
-) -> Result<(Vec<RegisterAccess>, Proofs), String> {
+) -> Result<(Vec<RegisterAccess>, ProofSet), String> {
     if users > MAX_USERS {
         return Err("FAST user count".into());
     }
@@ -289,7 +289,7 @@ pub struct Contract<'a> {
     graph: OrdinaryGraph<'a>,
     controls: Controls,
     access: Vec<RegisterAccess>,
-    pub(in crate::lower) narrow: Proofs,
+    pub(in crate::lower) narrow: ProofSet,
     limits: Limits,
     barrier: usize,
     open: Open,

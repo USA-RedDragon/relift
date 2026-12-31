@@ -33,7 +33,7 @@ pub(super) struct Hooks {
     pub(super) exchange: Option<Step>,
     pub(super) emit: Option<Emit>,
     pub(super) scalar_reads: Option<Vec<u128>>,
-    pub(super) narrow: crate::lower::ngg::fast_narrow::Proofs,
+    pub(super) narrow: crate::lower::ngg::fast_narrow::ProofSet,
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
     pub(super) linked: Option<Leader>,

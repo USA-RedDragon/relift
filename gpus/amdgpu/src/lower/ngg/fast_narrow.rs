@@ -367,10 +367,10 @@ impl Proof {
     }
 }
 
-pub(in crate::lower) type Proofs = BTreeMap<usize, Proof>;
+pub(in crate::lower) type ProofSet = BTreeMap<usize, Proof>;
 
-pub(super) fn prove(graph: &Graph, rows: &[RegisterAccess]) -> Result<Proofs, String> {
-    let mut proofs = Proofs::new();
+pub(super) fn prove(graph: &Graph, rows: &[RegisterAccess]) -> Result<ProofSet, String> {
+    let mut proofs = ProofSet::new();
     if graph.nodes.len() != rows.len() || rows.is_empty() {
         return Err("FAST sibling rows".into());
     }
