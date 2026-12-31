@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 pub(super) mod branch;
 mod depth;
 pub(super) mod firstlane;
+mod forkcover;
 use depth::Depth;
 mod sdwa;
 

@@ -218,12 +218,72 @@ fn checked_branch_rejections() {
     for (branch, why) in [
         (0xbf86_0004, "S_CBRANCH_VCCZ"),
         (0xbf87_0004, "S_CBRANCH_VCCNZ"),
-        (0xbf88_0004, "S_CBRANCH_EXECZ"),
     ] {
         let body = [&[VARY, RESTRICT, branch][..], &INSIDE, &[RESTORE]].concat();
         let err = compile(&body).unwrap_err();
         assert!(err.contains(why), "{why}: {err}");
     }
+}
+
+fn fork(name: &str, body: &[u32]) {
+    let mut options = Options::graphics(Stage::Pixel, 2, 0x302);
+    options.float_mode = 0xc0;
+    options.ieee = false;
+    options.wave64 = true;
+    options.color_format = 9;
+    let words = [&[0x7e08_0280, 0x7e10_02f2][..], body, &AFTER[4..]].concat();
+    let (module, sites) =
+        CheckedSite::lower_catalog(&words, &options).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(
+        sites,
+        [CheckedSite {
+            root: 0,
+            offset: 4,
+            words: 1,
+        }]
+    );
+    save(name, &module);
+}
+
+#[test]
+fn fork_execz() {
+    for (name, setup) in [
+        ("fork_cmpx", [SAVE, 0x7c22_04f2]),
+        ("fork_execz", [VARY, RESTRICT]),
+    ] {
+        let body = [&setup[..], &[0xbf88_0004], &INSIDE, &[RESTORE]].concat();
+        fork(name, &body);
+        capture(&format!("surround_{name}"), &body);
+    }
+}
+
+#[test]
+fn fork_execz_requires_real_issue_wait_and_local_scalar() {
+    let branch = 0xbf88_0004;
+    let body = |prefix: &[u32], arm: &[u32], suffix: &[u32]| {
+        [prefix, &[branch], arm, &[RESTORE], suffix].concat()
+    };
+    let entry = [VARY, RESTRICT];
+    refused(
+        &body(&[SAVE, 0xbefe_0a7e, 0x7c22_04f2], &INSIDE, &[]),
+        "helper participation",
+    );
+    refused(&body(&entry, &INSIDE, &[0x7e08_0205]), "wave-dependent");
+    let mut arm = INSIDE;
+    arm[2] = 0xbf80_0000;
+    refused(&body(&entry, &arm, &[]), "undrained");
+    arm = INSIDE;
+    arm[0] = BEFORE[0];
+    refused(&body(&entry, &arm, &[]), "fresh scalar");
+    arm[0] = 0xf400_01c0;
+    refused(&body(&entry, &arm, &[]), "fresh scalar");
+    arm = INSIDE;
+    arm[3] = 0xbe88_0380;
+    refused(&body(&entry, &arm, &[]), "arm effect");
+    refused(
+        &body(&[0xbf02_8004, 0xbf84_0003, VARY, RESTRICT], &INSIDE, &[]),
+        "side entry",
+    );
 }
 
 #[test]

@@ -134,13 +134,15 @@ impl Facts {
         }
     }
 
-    fn check_vote(&self, graph: &Graph, n: usize, r: u32) -> Res<()> {
+    fn check_vote(&self, graph: &Graph, n: usize, r: u32, options: &Options) -> Res<()> {
         let node = &graph.nodes[n];
         let uniform = self.mask_input(r);
         let witnessed = r == VCC && self.votes.packed_vote || uniform == Some(true);
         let covered = uniform.is_some() && (r == EXEC || self.votes.subset);
         if !(witnessed || covered && inactive_arm(graph, n)) {
-            return Err(stop(&format!("checked wave vote {}", node.inst.name())));
+            let name = node.inst.name();
+            self.read_arm(graph, n, options)
+                .map_err(|why| stop(&format!("checked wave vote {name}: {why}")))?;
         }
         Ok(())
     }
@@ -244,7 +246,7 @@ impl Facts {
             return self.first_lane(i, options);
         }
         if let Some(r) = vote(i) {
-            return self.check_vote(graph, n, r);
+            return self.check_vote(graph, n, r, options);
         }
         if i.name().starts_with("V_CMP_") || i.name().starts_with("V_CMPX_") {
             return self.compare(i, options);
