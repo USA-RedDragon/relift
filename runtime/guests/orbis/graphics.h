@@ -61,6 +61,8 @@ static inline bool rl_orbis_center_export(const rl_orbis_graphics_pair *pair)
     uint32_t mask = ps->shader_mask, format = ps->color_format;
     if (!format)
         return ps->depth_format == 1 && !mask;
+    if (format == 5)
+        return mask == 15 && !ps->depth_format && pair->pixel_snapshot_images;
     if (format == 4 && mask == 15)
         return false;
     while (format) {

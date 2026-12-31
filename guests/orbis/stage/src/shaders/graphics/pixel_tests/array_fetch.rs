@@ -47,6 +47,7 @@ fn linked_array_fetch_keeps_layer_bound() {
     let mut bad = table();
     assert_eq!(bad[21], 0x360e_089f);
     bad[21] = 0x360e_08bf;
+    assert!(super::sampled_catalog(&bad, 5, LAUNCH).is_err());
     let why = super::sampled_catalog(&bad, 4, LAUNCH)
         .err()
         .expect("linked array fetch accepted a six-bit layer");

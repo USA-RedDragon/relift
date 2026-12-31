@@ -84,6 +84,18 @@ pub fn mrt_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
     color_exports(exports, colour, false)
 }
 
+pub fn material_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
+    if colour == 5
+        && let [export] = exports
+        && export.isa == crate::Isa::Ps5
+        && export.name() == "EXP"
+        && export.raw[0] == 0xf800_1c0f
+    {
+        return Ok(15);
+    }
+    sampled_exports(exports, colour)
+}
+
 pub fn sampled_exports(exports: &[Inst], colour: u32) -> Result<u32, String> {
     color_exports(exports, colour, true)
 }

@@ -1,13 +1,18 @@
 use super::{Graph, Res, stop};
 
-pub(super) fn prove(graph: &Graph, format: u32) -> Res<()> {
+pub(super) fn prove(graph: &Graph, format: u32, material: bool) -> Res<()> {
     let exports: Vec<_> = graph
         .nodes
         .iter()
         .filter(|node| node.inst.name() == "EXP")
         .map(|node| node.inst)
         .collect();
-    crate::lower::sampled_exports(&exports, format).map_err(|reason| stop(&reason))?;
+    let validate = if material {
+        crate::lower::material_exports
+    } else {
+        crate::lower::sampled_exports
+    };
+    validate(&exports, format).map_err(|reason| stop(&reason))?;
     Ok(())
 }
 

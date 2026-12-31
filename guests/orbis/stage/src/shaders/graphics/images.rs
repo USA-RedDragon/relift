@@ -297,7 +297,7 @@ impl Catalog {
             return Err(refuse("color format"));
         }
         let mask =
-            relift_gpu_amdgpu::lower::sampled_exports(&exports, colour).map_err(|e| refuse(&e))?;
+            relift_gpu_amdgpu::lower::material_exports(&exports, colour).map_err(|e| refuse(&e))?;
         if depth_format != u32::from(mrtz) {
             return Err(refuse("MRTZ format conflicts with SPI_SHADER_Z_FORMAT"));
         }
@@ -391,7 +391,11 @@ impl Catalog {
         .map_err(|e| format!("{reason}; image: {e}"))?;
         plan.unit_depth_samples = unit_samples;
         plan.retain_slots(&slots);
-        if inputs == 0x302 && declared != 0 && colour == 4 && plan.starts_with_array_fetch() {
+        if inputs == 0x302
+            && declared != 0
+            && matches!(colour, 4 | 5)
+            && plan.starts_with_array_fetch()
+        {
             return Err(refuse("linked array fetch requires bounded coordinates"));
         }
         if scalar && discard {

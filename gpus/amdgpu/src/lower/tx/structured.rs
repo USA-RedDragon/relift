@@ -310,7 +310,11 @@ fn lower_with_slots(
                     coverage::Coverage::prove(&graph, wave)?
                 };
                 proof.local_mask_or();
-                exports::prove(&graph, options.color_format)?;
+                exports::prove(
+                    &graph,
+                    options.color_format,
+                    selected.is_some() && !samples.is_empty(),
+                )?;
                 let slots = frozen::bind(&graph, loads, Some(&proof.control.guarded))?;
                 let binds = images::prove(
                     &graph,

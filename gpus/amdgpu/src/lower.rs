@@ -857,7 +857,7 @@ pub const MAX_STRUCTURED_WORDS: u32 = 1536;
 
 pub use tx::discard::{
     BallotCompare, BallotInput, DiscardSnapshotGuard, MAX_SNAPSHOT_IMAGES, MAX_SNAPSHOT_WORDS,
-    mrt_exports, pixel_discard_snapshot_guard, sampled_exports,
+    material_exports, mrt_exports, pixel_discard_snapshot_guard, sampled_exports,
 };
 
 pub fn lower_pixel_discard_snapshot(p: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {

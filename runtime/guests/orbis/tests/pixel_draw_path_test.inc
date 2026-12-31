@@ -1,3 +1,29 @@
+TEST(pm4_unorm16_material_export)
+{
+    const rl_orbis_indirect record = { .version = 8, .load_count = 1 };
+    rl_orbis_graphics ps = { .stage = 1, .wave_size = 64, .user_sgprs = 2, .requirements = RL_ORBIS_PS_ARITHMETIC,
+        .color_format = 5, .ps_input_addr = 2, .shader_mask = 15 };
+    rl_orbis_graphics_pair pair = { .pixel = &ps, .pixel_snapshot_images = &record };
+    CHECK(rl_orbis_center_export(&pair));
+    ps.shader_mask = 3;
+    CHECK(!rl_orbis_center_export(&pair));
+    ps.shader_mask = 15;
+    ps.depth_format = 1;
+    CHECK(!rl_orbis_center_export(&pair));
+    ps.depth_format = 0;
+    ps.color_format = 0x45;
+    ps.shader_mask = 255;
+    CHECK(!rl_orbis_center_export(&pair));
+    ps.color_format = 5;
+    ps.shader_mask = 15;
+    pair.pixel_snapshot_images = NULL;
+    const rl_orbis_pixel_load load = { .words = 4 };
+    ps.pixel_load_count = 1;
+    ps.pixel_loads = &load;
+    CHECK(rl_orbis_scalar_material(&ps));
+    CHECK(!rl_orbis_center_export(&pair));
+}
+
 TEST(pm4_linked_array_bounds)
 {
     enum { DESC = BASE + 0x4000, TEXELS = BASE + 0x10000 };

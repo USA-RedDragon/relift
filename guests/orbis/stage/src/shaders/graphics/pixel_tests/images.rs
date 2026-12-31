@@ -8,6 +8,7 @@ mod loop_forms;
 mod mask_or;
 mod primitive;
 mod unary_sdwa;
+mod unorm;
 
 pub(super) const CENTER: [u32; 21] = [
     0xf40c0200, 0xfa000000, 0xf4080400, 0xfa000020, 0xbf8cc07f, 0xbefc0302, 0xbe9e047e, 0xbefe0a7e,

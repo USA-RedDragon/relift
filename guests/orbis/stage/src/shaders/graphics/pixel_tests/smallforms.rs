@@ -10,6 +10,7 @@ const SCALAR: [u32; 17] = [
 fn scalar_material_no_texture() {
     let launch =
         |p: &[u32], format, count| sampled_catalog(p, format, [2, 2, 2, 0xc0000, 0, count]);
+    assert!(launch(&SCALAR, 5, 1).is_err_and(|e| e.contains("SPI_SHADER_COL_FORMAT")));
     let mut mrt = SCALAR[..14].to_vec();
     mrt.extend([0xf800140f, 0x908, 0xf8000811, 7, 0xbf810000]);
     let rows = launch(&mrt, 0x14, 1).expect("scalar material without image bindings");

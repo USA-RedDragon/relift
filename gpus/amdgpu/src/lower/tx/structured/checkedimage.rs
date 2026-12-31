@@ -71,7 +71,7 @@ impl Recipe<'_> {
             };
             let proof = coverage::Coverage::checked(graph, wave, mode)
                 .or_else(|_| coverage::Coverage::checked_cohorts(graph, wave, issued))?;
-            exports::prove(graph, options.color_format)?;
+            exports::prove(graph, options.color_format, false)?;
             proof
         };
         if proof.discards()
