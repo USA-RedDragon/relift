@@ -1,6 +1,6 @@
 use super::*;
 
-const USERS: [u8; 11] = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11];
+pub(super) const USERS: [u8; 11] = [0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11];
 const PIXEL: Pixel<'static> = Pixel {
     channels: [1, 0, 0, 0],
     flat: 1,
@@ -10,7 +10,7 @@ const PIXEL: Pixel<'static> = Pixel {
 
 /// Two waited descriptors at the same byte offset under different roots.
 /// The last two pretests deliberately share one loaded register, not a counter.
-fn input(params: u32, roots: &[u32]) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn input(params: u32, roots: &[u32]) -> (Vec<u8>, Vec<u8>) {
     let mut words = vec![
         0xbefe0481, 0xbf850003, 0xd8340000, 0x00000500, 0xbf8cc07f, 0xbf8a0000, 0xbefe0400,
         0xd8d80000, 0x06000000, 0xbf8cc07f, 0xbf850000, 0xbf860000,

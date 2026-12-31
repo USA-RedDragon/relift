@@ -71,6 +71,13 @@ pub struct LoopRecord {
 /// variants. Equality with a candidate does not select a live worker count.
 pub struct LoopPin(LoopRecord);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profile {
+    Param,
+    Plain,
+    Pos1,
+}
+
 fn bindings(c: &Contract<'_>, entry: &[u8]) -> Result<(Vec<BoundRead>, Vec<Check>), &'static str> {
     let guards = c.graph().loop_guards()?;
     let graph = c.graph().graph();
@@ -149,7 +156,8 @@ fn check_reader(
             [i.raw[0], i.raw[1]]
         })
         .collect();
-    let version = if exports.len() > 2 + 9 { 3 } else { 2 };
+    let params = c.open().exports.iter().filter(|e| e.target >= 32).count();
+    let version = if params > 9 { 3 } else { 2 };
     let ctx = &key.context;
     let links = Options::fast_links(
         version,
@@ -188,6 +196,24 @@ impl LoopPin {
         pixel: Pixel<'_>,
         ranges: Option<u32>,
     ) -> Result<Self, String> {
+        Self::compile_profile(
+            header,
+            code,
+            users,
+            math_bank,
+            (Profile::Param, Some(pixel)),
+            ranges,
+        )
+    }
+
+    fn compile_profile(
+        header: &[u8],
+        code: &[u8],
+        users: &[u8],
+        math_bank: bool,
+        (profile, pixel): (Profile, Option<Pixel<'_>>),
+        ranges: Option<u32>,
+    ) -> Result<Self, String> {
         let regs = check_header(header, code)?;
         let key = Key::from_tables(header, code, users, math_bank, regs.sh, regs.context)?;
         let c = key.contract()?;
@@ -195,8 +221,19 @@ impl LoopPin {
         if !c.graph().cyclic() {
             return Err("FAST loop acyclic".into());
         }
-        if c.open().exports.get(2).map(|e| e.target) != Some(32) {
-            return Err("FAST loop requires PARAM first".into());
+        let actual = match c.open().exports.get(2).map(|e| e.target) {
+            None => Profile::Plain,
+            Some(13) => Profile::Pos1,
+            Some(32) => Profile::Param,
+            _ => return Err("FAST loop requires PARAM first".into()),
+        };
+        match profile {
+            Profile::Param if actual != profile => {
+                return Err("FAST loop requires PARAM first".into());
+            }
+            Profile::Param => {}
+            Profile::Plain => return Err("FAST loop plain profile unavailable".into()),
+            Profile::Pos1 => return Err("FAST loop POS1 profile unavailable".into()),
         }
         let (reachable, _) = graphics_reachable(code)?;
         if reachable.is_empty() || !key.original.starts_with(&reachable) {
@@ -206,7 +243,7 @@ impl LoopPin {
         let entry = required.entry_users(&c, users)?;
         let waits = waits(&c)?;
         let (reads, guards) = bindings(&c, &entry)?;
-        let emit = |waves| emit_keyed(&c, waves, users, math_bank, Some(pixel), ranges);
+        let emit = |waves| emit_keyed(&c, waves, users, math_bank, pixel, ranges);
         let variants = [emit(1)?, emit(2)?];
         let [a, b] = &variants;
         for (m, waves) in variants.iter().zip([1, 2]) {
@@ -233,7 +270,10 @@ impl LoopPin {
         {
             return Err("FAST loop inconsistent variants".into());
         }
-        let publication_abi = check_reader(&key, &c, pixel, &variants)?;
+        let publication_abi = match pixel {
+            Some(pixel) => check_reader(&key, &c, pixel, &variants)?,
+            None => return Err("FAST loop missing reader link".into()),
+        };
         let geometry = GeometryRecord {
             version: 1,
             stage: 2,
