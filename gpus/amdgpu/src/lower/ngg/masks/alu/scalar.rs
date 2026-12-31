@@ -272,17 +272,13 @@ impl NggMaskProof {
                         let sub = name.starts_with("S_SUB");
                         let (word, flag) = add_sub(shifted, y as u32, carry, sub);
                         let lost = shifted >> shift != x as u32;
-                        (u64::from(word), (flag || !lost).then_some(flag))
+                        (u64::from(word), flag || lost)
                     }),
                 )
             }
             _ => {
                 let (effect, eval) = table(name).ok_or("NGG mask scalar operation")?;
-                let result = values.map(|(x, y)| {
-                    let (word, flag) = eval(x, y);
-                    (word, Some(flag))
-                });
-                (effect, result)
+                (effect, values.map(|(x, y)| eval(x, y)))
             }
         };
         let value = result.map_or(Value(Word::Unknown, Word::Unknown), |(x, _)| {
@@ -292,7 +288,7 @@ impl NggMaskProof {
         self.scc = match effect {
             Flag::Keep => self.scc,
             Flag::Nonzero => value.bits().map(|x| x != 0),
-            Flag::Explicit => result.and_then(|(_, f)| f),
+            Flag::Explicit => result.map(|(_, f)| f),
         };
         Ok(())
     }

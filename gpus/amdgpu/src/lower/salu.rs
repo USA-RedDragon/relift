@@ -382,9 +382,9 @@ impl Tx {
                 r
             }
             "S_LSHL1_ADD_U32" | "S_LSHL2_ADD_U32" | "S_LSHL3_ADD_U32" | "S_LSHL4_ADD_U32" => {
-                let n = u32::from(name.as_bytes()[6] - b'0');
-                let t = self.opk(op::SHIFT_LEFT_LOGICAL, a, n);
-                let x = self.zext(t);
+                let n = u64::from(name.as_bytes()[6] - b'0');
+                let t = self.zext(a);
+                let x = self.opk64(op::SHIFT_LEFT_LOGICAL, t, n);
                 let y = self.zext(b);
                 let s = self.op64(op::I_ADD, x, y);
                 let h = self.hi(s);

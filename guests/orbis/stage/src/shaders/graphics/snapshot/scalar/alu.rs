@@ -112,13 +112,15 @@ impl Graph {
             "S_CMOV_B32" | "S_CMOV_B64" | "S_CMOVK_I32" | "S_CSELECT_B32" | "S_CSELECT_B64" => {
                 return Some((self.expr(&[scc, a, b], "$a ? $b : $c"), None));
             }
-            "S_ADD_U32" | "S_ADDC_U32" | "S_LSHL1_ADD_U32" | "S_LSHL2_ADD_U32"
-            | "S_LSHL3_ADD_U32" | "S_LSHL4_ADD_U32" => {
+            "S_LSHL1_ADD_U32" | "S_LSHL2_ADD_U32" | "S_LSHL3_ADD_U32" | "S_LSHL4_ADD_U32" => {
+                let n = name.as_bytes()[6] - b'0';
+                let sum = self.expr(args, &format!("(uint32_t)($a << {n}) + $b"));
+                flag = Some(self.expr(args, &format!("($a << {n}) + $b > UINT32_MAX")));
+                sum
+            }
+            "S_ADD_U32" | "S_ADDC_U32" => {
                 let sum = if name == "S_ADDC_U32" {
                     self.expr(&[a, b, scc], "$a + $b + $c")
-                } else if name.starts_with("S_LSHL") {
-                    let n = name.as_bytes()[6] - b'0';
-                    self.expr(args, &format!("(uint32_t)($a << {n}) + $b"))
                 } else {
                     self.expr(args, "$a + $b")
                 };

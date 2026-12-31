@@ -50,21 +50,19 @@ fn scalar_reference_values_and_flags() {
 }
 
 #[test]
-fn shifted_add_requires_agreement_on_carry() {
-    for (op, x, y, word, scc) in [
-        (0x97040200, 0x80000000, 0, 0, None),
-        (0x97840200, 0x3fffffff, 4, 0, Some(true)),
-        (0x98040200, 1, 2, 10, Some(false)),
-        (0x98840200, 0xffffffff, 17, 1, Some(true)),
-    ] {
-        let regs = [(0, x), (2, y)];
-        let p = run(&[op], 1, Some(true), &regs, &[]).unwrap();
-        assert_eq!(p.scalar(4), Some(word));
-        assert_eq!(p.scc(), scc, "shifted add carry disagreement");
-        if scc.is_none() {
-            let branch = run(&[op, 0xbf840000], 1, Some(true), &regs, &[]);
-            assert_eq!(branch.err(), Some("NGG undefined SCC vote"));
+fn shifted_add_carries_into_the_branch() {
+    for op in [0x97040200, 0x97840200, 0x98040200, 0x98840200] {
+        let code = [op, 0xbf850001, 0xbe840381];
+        for (x, expected, carry) in [(0x80000000, 0, true), (0, 1, false)] {
+            let regs = [(0, x), (2, 0)];
+            let p = run(&code, 1, Some(!carry), &regs, &[]).unwrap();
+            assert_eq!(p.scalar(4), Some(expected));
+            assert_eq!(p.scc(), Some(carry));
         }
+        assert_eq!(
+            run(&code, 1, Some(true), &[(2, 0)], &[]).err(),
+            Some("NGG undefined SCC vote")
+        );
     }
 }
 

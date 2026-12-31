@@ -101,7 +101,7 @@ fn sop2_ref(op: u32, a: u32, b: u32, scc: bool) -> (u32, Option<bool>) {
         }
         46..=49 => {
             let n = op - 45;
-            let s = u64::from(a << n) + u64::from(b);
+            let s = (u64::from(a) << n) + u64::from(b);
             (s as u32, Some(w(s)))
         }
         50 => ((b & 0xffff) << 16 | (a & 0xffff), None),
