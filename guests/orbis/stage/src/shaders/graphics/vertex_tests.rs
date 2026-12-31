@@ -881,6 +881,38 @@ fn ngg_inline_position_mad() {
 }
 
 #[test]
+fn ngg_position_mad_with_clip_distance() {
+    let mut words = NGG.to_vec();
+    words.extend([
+        0x361a0a81, 0x361c0a82, 0x341a1a82, 0x341c1c81, 0x7e140b0d, 0x7e160b0e,
+    ]);
+    words.extend(global_position_mad(10, 242, 266, 243));
+    words.extend(global_position_mad(11, 242, 267, 243));
+    words.extend([0x7e1802f2, 0x7e1a02f0]);
+    let end = words.len();
+    let lower = |code: &[u32], mode| ngg_catalog_outputs(code, 0, 128, mode, 0x44, 0x400001);
+    for reversed in [false, true] {
+        words.truncate(end);
+        if reversed {
+            words.extend([0xf80000d1, 10, 0xf80008cf, 0x0c0d0b0a]);
+        } else {
+            words.extend([0xf80000cf, 0x0c0d0b0a, 0xf80008d1, 10]);
+        }
+        words.push(0xbf810000);
+        let catalog = lower(&words, 0xc0).expect("clip with inline MAD");
+        assert_eq!(catalog.entries.len(), 2);
+        for (key, (_, spv)) in &catalog.entries {
+            assert_eq!(key.requirements >> 13 & 7, 1);
+            assert!(spv.windows(2).any(|w| w == [0x20011, 32]));
+            assert!(spv.windows(4).any(|w| w[0] == 0x40047 && w[2..] == [11, 3]));
+        }
+        assert!(lower(&words, 0x30).is_err());
+        words[end + if reversed { 1 } else { 3 }] = 255;
+        assert!(lower(&words, 0xc0).is_err());
+    }
+}
+
+#[test]
 fn ngg_position_pixel_shader_fixture() {
     let mut source = String::new();
     for (name, mask) in [("Pos0", 0u32), ("Clip1", 1), ("Clip2", 3), ("Clip4", 15)] {

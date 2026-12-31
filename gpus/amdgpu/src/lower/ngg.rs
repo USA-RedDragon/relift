@@ -800,16 +800,28 @@ fn project(
                     tx::lower_wide(&vertex, &vertex_options, xy)
                 } else if let Some(distance) = clip {
                     if packed_arithmetic {
-                        return unsupported(i, "NGG POS1 with packed arithmetic");
+                        if global
+                            || packed.is_some()
+                            || constants != 0
+                            || o.user_sgprs != 0
+                            || o.float_mode != 0xc0
+                            || o.ieee
+                            || xy
+                            || reads.window.is_some()
+                        {
+                            return unsupported(i, "NGG POS1 with packed arithmetic");
+                        }
+                        tx::lower_inline_clip(&vertex, &vertex_options, distance)
+                    } else {
+                        tx::lower_ngg_clip(
+                            &vertex,
+                            &vertex_options,
+                            distance,
+                            global,
+                            constants != 0,
+                            xy,
+                        )
                     }
-                    tx::lower_ngg_clip(
-                        &vertex,
-                        &vertex_options,
-                        distance,
-                        global,
-                        constants != 0,
-                        xy,
-                    )
                 } else {
                     match (constants != 0, xy) {
                         (false, false) if global => tx::lower_global_rows(&vertex, &vertex_options),

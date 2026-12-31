@@ -2756,6 +2756,11 @@ pub(super) struct Distance {
     pub cull: bool,
 }
 
+pub(super) fn lower_inline_clip(p: &[Inst], o: &Options, distance: Distance) -> Res<Vec<u32>> {
+    translate_with_distance(p, o, Variant::PackedArithmetic(false), Some(distance))
+        .map(|(words, _)| words)
+}
+
 pub(super) fn lower_ngg_clip(
     p: &[Inst],
     o: &Options,
