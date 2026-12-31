@@ -2938,6 +2938,11 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 - PS5 draw device procedures are cached only on the device built with the draw hook. The same device reuses physical limits and plain RGBA8 UNORM and sRGB format features. Copies and interposed resolvers keep live queries. Other formats, extended and usage-specific queries and compute grid dispatch remain uncached. Device loss still stops the session; a new table is not recovery of lost resources.
 
+### PS5 conditional PIX1 fragment compilation
+
+- `lower_pixel_aot` is opt-in compiler output, not draw admission. Require exact center linkage, current resource authority, validated ranges and typed views, private attachments and successful fence, fault and publication checks before enabling any host route. No retry or fallback after an issued draw.
+- Only proved local P behavior with one terminal MRT0 is in scope. Missing helper or wave proofs, implicit derivatives, unsupported memory forms, effects after export, uncertain wait completion, and unsupported control remain stops. Loop fuel exhaustion and missing grants or descriptor pairs invalidate the whole private result, not only the reporting pixel.
+
 ### PS5 structured pixel sample inputs
 
 - PS5 checked scalar CB0 profiles are planning-only. No real eligible draw has been demonstrated. Before execution prove live queue ownership, immutable inputs, attachment isolation, reached demand and final-only publication; NGG and non-scalar profiles remain outside this planner.
