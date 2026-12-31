@@ -626,9 +626,14 @@ fn packed_scope_keeps_independent_stops() {
     for (scale, neg) in [(3u32, 5u32), (1, 1)] {
         let src = 256 | (257 << 9) | (258 << 18) | (scale << 27) | (neg << 29);
         let words = program(&[0xd5410003, src]);
-        let reason = Contract::check(graph(&words), controls()).unwrap_err();
+        let contract = Contract::check(graph(&words), controls()).unwrap();
+        for waves in [1, 2] {
+            emit(&contract, waves, &USERS, false).unwrap();
+        }
+        let bad = program(&[0xd5410803, src]);
+        let reason = Contract::check(graph(&bad), controls()).unwrap_err();
         assert!(
-            reason.contains("V_MAD_F32") && reason.contains("OMOD"),
+            reason.contains("V_MAD_F32") && reason.contains("OP_SEL"),
             "{reason}"
         );
     }

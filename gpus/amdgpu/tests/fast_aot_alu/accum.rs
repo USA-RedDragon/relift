@@ -103,6 +103,28 @@ fn scaled_results() {
 }
 
 #[test]
+fn negated_scaled_mad() {
+    for (name, scale, neg, small, large) in [
+        ("mad_half", 3u32, 5u32, 0xbe400000, 0xbf200000),
+        ("mad_double", 1, 1, Q, 0xbfc00000),
+    ] {
+        let src = AB | (261 << 18) | (scale << 27) | (neg << 29);
+        exact(
+            name,
+            &[0xd5410005, src],
+            &[[HALF, Q, Q, small], [ONE, ONE, Q, large]],
+        );
+        let p = Isa::Ps5
+            .decode_all(&[
+                0x7e060280, 0x7e080280, 0x7e0a0280, 0xd5410005, src, 0xbf810000,
+            ])
+            .unwrap();
+        let err = Isa::Ps5.lower(&p, &options()).unwrap_err().to_string();
+        assert!(err.contains("V_MAD_F32") && err.contains("OMOD"), "{err}");
+    }
+}
+
+#[test]
 fn integer_outputs() {
     for (name, opcode, a, b, result) in [
         ("uadd", 771, 65535, 1, 0xffff),
