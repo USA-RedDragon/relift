@@ -484,6 +484,7 @@ static void *ps_write_alias(void *arg)
 #include "ps_read_versions_test.h"
 #include "ps_draw_owner_test.h"
 #include "ps_draw_submit_test.h"
+#include "ps_holders_test.h"
 #include "ps_refill_test.h"
 #include "ps_colors_test.h"
 

@@ -6,10 +6,12 @@
 #include <stdatomic.h>
 
 /** @brief Private zero-initialized fixture record, single caller, never move
- * or copy. Keep it and both atomics alive until stop or commit. The fixture
- * accounts for every other holder under the VM lock from before submission
- * through last access; unknown scope is not zero. Cancellation is sticky.
- * Not an inventory of live users. Enter all operations without locks. */
+ * or copy. Keep it and both atomics alive until stop or commit. Begin before
+ * the first PM4 walk in this process. All subsequent walks conflict, including
+ * read-only walks. The fixture must account for every other holder (including
+ * direct calls outside PM4 and deferred results) under the VM lock from before
+ * submission through last access; unknown scope is not zero. Cancellation is
+ * sticky. No live users. Enter all operations without locks. */
 typedef struct {
     rl_ps_draw_owner owner;
     const atomic_uint *pending;

@@ -1,7 +1,8 @@
 /** @file ps_draw_submit_impl.h
  * @brief Included by hle.c. g_submit excludes queue startup and protects the
- * sole fixture ticket. Acquire it before the versions lock and drop both
- * between calls. No HLE session, even one since closed, is a fixture. */
+ * sole fixture ticket. Acquire it before the PM4 ledger and then the versions
+ * lock. Drop all three between calls. No HLE session is a fixture. */
+#include "pm4.h"
 #include "ps_draw_submit.h"
 #include "vkdev.h"
 
@@ -21,21 +22,32 @@ static const char *ps_queue_veto(void)
     return NULL;
 }
 
-static const char *ps_submit_lock(const rl_ps_submit *s)
+static void ps_submit_unlock(void)
+{
+    rl_ps_versions_unlock();
+    rl_orbis_pm4_idle_unlock();
+}
+
+static const char *ps_submit_lock(const rl_ps_submit *s, bool *changed)
 {
     const char *why = ps_queue_veto();
     if (why)
         return why;
     if (rl_vkdev_lost())
         return "PS submit device lost";
-    if (!rl_ps_versions_lock())
+    why = rl_orbis_pm4_idle_lock(changed);
+    if (why)
+        return why;
+    if (!rl_ps_versions_lock()) {
+        rl_orbis_pm4_idle_unlock();
         return rl_vkdev_lost() ? "PS submit device lost" : "PS retry writers";
+    }
     if (atomic_load(s->cancelled))
         why = "PS submit cancelled";
     else if (atomic_load(s->pending))
         why = "PS submit outstanding";
     if (why)
-        rl_ps_versions_unlock();
+        ps_submit_unlock();
     return why;
 }
 
@@ -80,10 +92,10 @@ const char *rl_ps_submit_begin(rl_ps_submit *s, rl_ps_ownership mode, const rl_p
     } else {
         s->pending = pending;
         s->cancelled = cancelled;
-        why = ps_submit_lock(s);
+        why = ps_submit_lock(s, NULL);
         if (!why) {
             why = rl_ps_draw_own_locked(&s->owner, ranges, count);
-            rl_ps_versions_unlock();
+            ps_submit_unlock();
         }
         if (!why) {
             ps_active = s;
@@ -109,15 +121,17 @@ static const char *ps_submit_step(rl_ps_submit *s, rl_ps_action next, rl_ps_publ
     if (commit ? !sink || s->action != RL_PS_COMPLETE :
                  s->action != RL_PS_REPEAT || (next != RL_PS_COMPLETE && next != RL_PS_REPEAT))
         return ps_submit_close(s, "PS submit state");
-    const char *why = ps_submit_lock(s);
+    bool changed = false;
+    const char *why = ps_submit_lock(s, &changed);
     if (why)
         return ps_submit_close(s, why);
     why = rl_ps_draw_owned_locked(&s->owner);
-    if (!why && commit)
+    if (!why && !changed && commit)
         why = sink(arg, &s->owner, s->cancelled);
-    if (why && (!strcmp(why, "PS owner version changed") || !strcmp(why, "PS owner mapping changed"))) {
+    bool stale = why && (!strcmp(why, "PS owner version changed") || !strcmp(why, "PS owner mapping changed"));
+    if (stale || (!why && changed)) {
         if (s->restarted) {
-            why = "PS retry version changed";
+            why = stale ? "PS retry version changed" : "PS retry PM4 changed";
         } else {
             s->restarted = true;
             next = RL_PS_RESTART;
@@ -130,7 +144,7 @@ static const char *ps_submit_step(rl_ps_submit *s, rl_ps_action next, rl_ps_publ
         else
             ++s->repeats;
     }
-    rl_ps_versions_unlock();
+    ps_submit_unlock();
     if (why || next == RL_PS_COMMITTED)
         return ps_submit_close(s, why);
     s->action = next;

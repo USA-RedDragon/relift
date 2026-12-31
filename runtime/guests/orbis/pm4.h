@@ -338,6 +338,12 @@ rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4
 rl_orbis_pm4 *rl_orbis_pm4_map_mec(rl_orbis_pm4_callbacks cb, uint64_t addr, uint64_t bytes);
 /** @brief Frees it. */
 void rl_orbis_pm4_free(rl_orbis_pm4 *p);
+/** @brief Isolated submit only: under g_submit and before the VM lock,
+ * exclude new PM4 walks without waiting for active walks to retire. NULL
+ * changed starts a new attempt, otherwise report any intervening walk.
+ * On success pair with idle_unlock after dropping the VM lock. */
+const char *rl_orbis_pm4_idle_lock(bool *changed);
+void rl_orbis_pm4_idle_unlock(void);
 /** @brief Walks dwords command words at addr; false with p->error set on the first failure. */
 bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords);
 /** @brief Walks a submitted buffer, stopping the process with the "orbis-pm4" report on failure. */

@@ -13,6 +13,7 @@
  */
 #include "pm4.h"
 #include "pm4_shadow.h"
+#include "ps_walk_impl.h"
 #include "agc_flip.h"
 
 #include "orbis_int.h"
@@ -660,7 +661,7 @@ static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     return true;
 }
 
-bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+static bool run_commands(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
     p->error[0] = 0;
     p->detail[0] = 0;
@@ -695,11 +696,23 @@ bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
     return ok;
 }
 
+bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+{
+    bool tracked = walk_enter();
+    bool complete = run_commands(p, addr, dwords);
+    if (tracked)
+        walk_leave();
+    return complete;
+}
+
 void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
 {
-    bool complete = rl_orbis_pm4_run(p, addr, dwords);
+    bool tracked = walk_enter();
+    bool complete = run_commands(p, addr, dwords);
     if (p->observe_done)
         p->observe_done(complete);
+    if (tracked)
+        walk_leave();
     if (!complete && !(p->worker && rl_orbis_queue_cancelled())) {
         const char *part = p->error;
         while (strlen(part) > 800) {

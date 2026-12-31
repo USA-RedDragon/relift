@@ -157,12 +157,18 @@ TEST(orbis_ps_submit_video)
     CHECK(submit_value(0));
 }
 
+static bool holder_ready(void)
+{
+    rl_ps_submit s = {0};
+    return !submit_begin(&s) && same_reason(rl_ps_submit_recheck(&s, RL_PS_STOP), "PS submit aborted");
+}
+
 static bool submit_dispatch(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *packet,
                             const rl_orbis_pm4_dispatch *dispatch)
 {
     (void)packet;
     rl_ps_submit s = {0};
-    if (!same_reason(submit_begin(&s), "PS submit outstanding"))
+    if (!same_reason(submit_begin(&s), "PS submit PM4"))
         return false;
     *(bool *)user = true;
     return p->write(owner_ranges[1].addr, &dispatch->x, sizeof dispatch->x);
@@ -182,14 +188,9 @@ TEST(orbis_ps_submit_packets)
     p->write = rl_orbis_agc_write;
     uint32_t dispatch[] = { 0xc0031502, 3, 1, 1, 0x8001 };
     CHECK(rl_orbis_write(io, dispatch, sizeof dispatch));
-    CHECK(rl_ps_versions_lock());
-    ++submit_pending;
-    rl_ps_versions_unlock();
+    CHECK(holder_ready());
     CHECK(rl_orbis_pm4_run(p, io, 5));
     CHECK(called);
-    CHECK(rl_ps_versions_lock());
-    --submit_pending;
-    rl_ps_versions_unlock();
     uint32_t transfers[][7] = {
         { 0xc0044000, 0x100205, 23, 0, (uint32_t)dst, (uint32_t)(dst >> 32) },
         { 0xc0055000, 0xc0000000, 29, 0, (uint32_t)dst, (uint32_t)(dst >> 32), 4 }
