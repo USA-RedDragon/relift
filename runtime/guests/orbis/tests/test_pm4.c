@@ -327,6 +327,7 @@ static bool write_window(rl_orbis_pm4 *p)
 
 #include "fast_launch_test.inc"
 #include "fast_unit_launch_test.h"
+#include "fast_unit_event_test.h"
 
 TEST(pm4_gfx10_direct_draws_validate_before_callbacks)
 {
