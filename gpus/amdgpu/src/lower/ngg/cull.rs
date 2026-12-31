@@ -1,5 +1,5 @@
 mod broadcast;
-mod payload;
+pub(super) mod payload;
 use crate::Isa;
 use crate::cfg::{Flow, Graph, vmem_wait_count};
 pub use broadcast::{NggLdsBroadcast, ngg_lds_broadcast};

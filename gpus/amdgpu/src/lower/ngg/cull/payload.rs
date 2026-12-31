@@ -119,16 +119,7 @@ impl Address {
     fn evaluate(self, i: &Inst, v: &mut Registers) -> Option<()> {
         let [a, b, c] = self.sources.map(|code| value(i, v, code));
         let (a, b, c) = (a?, b?, c?);
-        v[self.dst as usize] = Some(match i.name() {
-            "V_MOV_B32" => a,
-            "V_LSHLREV_B32" => b.wrapping_shl(a),
-            "V_LSHRREV_B32" => b.wrapping_shr(a),
-            "V_ADD_NC_U32" => a.wrapping_add(b),
-            "V_LSHL_ADD_U32" => a.wrapping_shl(b).wrapping_add(c),
-            "V_ADD_LSHL_U32" => a.wrapping_add(b).wrapping_shl(c),
-            "V_LSHL_OR_B32" => a.wrapping_shl(b) | c,
-            _ => return None,
-        });
+        v[self.dst as usize] = Some(address_word(i.name(), a, b, c)?);
         Some(())
     }
 }
@@ -156,15 +147,7 @@ fn vector(i: &Inst, lane: u32, v: &mut Registers) -> Option<()> {
         (name, "ENC_VOP2" | "VOP2_INST_LITERAL") => {
             let a = src(word & 511)?;
             let b = v[(word >> 9 & 255) as usize]?;
-            v[dst] = Some(match name {
-                "V_LSHLREV_B32" => b.wrapping_shl(a),
-                "V_LSHRREV_B32" => b.wrapping_shr(a),
-                "V_AND_B32" => a & b,
-                "V_OR_B32" => a | b,
-                "V_XOR_B32" => a ^ b,
-                "V_ADD_NC_U32" => a.wrapping_add(b),
-                _ => return None,
-            });
+            v[dst] = Some(address_word(name, a, b, 0)?);
         }
         _ => return None,
     }
@@ -403,4 +386,20 @@ fn simulate(
         };
     }
     events.iter().any(|e| e.node != e.writer).then_some(events)
+}
+
+pub(in crate::lower::ngg) fn address_word(name: &str, a: u32, b: u32, c: u32) -> Option<u32> {
+    Some(match name {
+        "V_MOV_B32" => a,
+        "V_LSHLREV_B32" => b.wrapping_shl(a),
+        "V_LSHRREV_B32" => b.wrapping_shr(a),
+        "V_ADD_NC_U32" => a.wrapping_add(b),
+        "V_LSHL_ADD_U32" => a.wrapping_shl(b).wrapping_add(c),
+        "V_ADD_LSHL_U32" => a.wrapping_add(b).wrapping_shl(c),
+        "V_LSHL_OR_B32" => a.wrapping_shl(b) | c,
+        "V_AND_B32" => a & b,
+        "V_OR_B32" => a | b,
+        "V_XOR_B32" => a ^ b,
+        _ => return None,
+    })
 }

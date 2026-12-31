@@ -19,7 +19,7 @@ pub(super) const F32_INLINE: [u32; 9] = [
 ];
 
 /// The same constants as doubles, for 64-bit operands.
-const F64_INLINE: [u64; 9] = [
+pub(super) const F64_INLINE: [u64; 9] = [
     0x3fe0_0000_0000_0000,
     0xbfe0_0000_0000_0000,
     0x3ff0_0000_0000_0000,
@@ -123,7 +123,7 @@ impl Tx {
         }
     }
 
-    fn operand_bits(i: &Inst, field: &str) -> (u16, bool) {
+    pub(super) fn operand_bits(i: &Inst, field: &str) -> (u16, bool) {
         i.op()
             .operands
             .iter()
@@ -448,32 +448,7 @@ impl Tx {
     fn logic(&mut self, name: &str, a: u32, b: u32, wide: bool) -> u32 {
         let opv = if wide { Tx::op64 } else { Tx::op };
         let notv = if wide { Tx::not64 } else { Tx::not };
-        let base = &name[2..name.len() - 4];
-        match base {
-            "AND" => opv(self, op::BITWISE_AND, a, b),
-            "OR" => opv(self, op::BITWISE_OR, a, b),
-            "XOR" => opv(self, op::BITWISE_XOR, a, b),
-            "ANDN2" => {
-                let nb = notv(self, b);
-                opv(self, op::BITWISE_AND, a, nb)
-            }
-            "ORN2" => {
-                let nb = notv(self, b);
-                opv(self, op::BITWISE_OR, a, nb)
-            }
-            "NAND" => {
-                let r = opv(self, op::BITWISE_AND, a, b);
-                notv(self, r)
-            }
-            "NOR" => {
-                let r = opv(self, op::BITWISE_OR, a, b);
-                notv(self, r)
-            }
-            _ => {
-                let r = opv(self, op::BITWISE_XOR, a, b);
-                notv(self, r)
-            }
-        }
+        logic(self, &name[2..name.len() - 4], a, b, opv, notv)
     }
 
     fn sop2_64(&mut self, i: &Inst, d: u32) -> Res<()> {
@@ -883,4 +858,40 @@ pub(crate) fn cmp_op(cmp: &str, signed: bool) -> Option<u16> {
         ("LE", false) => op::U_LESS_THAN_EQUAL,
         _ => return None,
     })
+}
+
+/// The same operation order for emission and the concrete Wave64 proof.
+pub(super) fn logic<C, V: Copy>(
+    ctx: &mut C,
+    base: &str,
+    a: V,
+    b: V,
+    opv: fn(&mut C, u16, V, V) -> V,
+    notv: fn(&mut C, V) -> V,
+) -> V {
+    match base {
+        "AND" => opv(ctx, op::BITWISE_AND, a, b),
+        "OR" => opv(ctx, op::BITWISE_OR, a, b),
+        "XOR" => opv(ctx, op::BITWISE_XOR, a, b),
+        "ANDN2" => {
+            let nb = notv(ctx, b);
+            opv(ctx, op::BITWISE_AND, a, nb)
+        }
+        "ORN2" => {
+            let nb = notv(ctx, b);
+            opv(ctx, op::BITWISE_OR, a, nb)
+        }
+        "NAND" => {
+            let r = opv(ctx, op::BITWISE_AND, a, b);
+            notv(ctx, r)
+        }
+        "NOR" => {
+            let r = opv(ctx, op::BITWISE_OR, a, b);
+            notv(ctx, r)
+        }
+        _ => {
+            let r = opv(ctx, op::BITWISE_XOR, a, b);
+            notv(ctx, r)
+        }
+    }
 }

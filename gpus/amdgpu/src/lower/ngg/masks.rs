@@ -161,15 +161,6 @@ impl NggMaskProof {
         Ok(state)
     }
 
-    fn source(&self, code: usize, lane: usize) -> Proof<Word> {
-        match code {
-            0..=107 | 126..=127 => self.scalar[code].ready(),
-            128..=208 => Ok(Word::Known(inline(code)? as u32)),
-            256..=511 => self.vector[code - 256][lane].ready(),
-            _ => Err("NGG mask source encoding"),
-        }
-    }
-
     fn branch(&self, i: &Inst) -> Proof<bool> {
         let name = i.name();
         let (value, polarity) = match name {
@@ -196,6 +187,8 @@ fn inline(code: usize) -> Proof<u64> {
         .ok_or("NGG mask inline")
 }
 
+mod alu;
+
 const RELATIONS: [(&str, u8); 6] = [
     ("LT", 1),
     ("EQ", 2),
@@ -210,89 +203,7 @@ fn pair_register(r: usize) -> bool {
 }
 
 impl NggMaskProof {
-    fn scalar_step(&mut self, i: &Inst) -> Proof<()> {
-        let w = i.raw[0] as usize;
-        let src = w & 255;
-        let d = w >> 16 & 127;
-        let name = i.name();
-        match (name, i.encoding().name) {
-            ("S_NOP", "ENC_SOPP") => (),
-            ("S_MOV_B32", "ENC_SOP1") if d < VCC => self.scalar[d] = self.source(src, 0)?,
-            ("S_MOV_B64" | "S_AND_SAVEEXEC_B64" | "S_ANDN1_SAVEEXEC_B64", "ENC_SOP1")
-                if pair_register(d) =>
-            {
-                let value = if pair_register(src) {
-                    self.read_pair(src, "NGG undefined mask pair")?
-                } else {
-                    inline(src)?
-                };
-                if name == "S_MOV_B64" {
-                    self.put(d, value);
-                } else {
-                    if d == EXEC {
-                        return Err("NGG overlapping save destination");
-                    }
-                    let old = self.exec();
-                    let mask = old
-                        & if name == "S_AND_SAVEEXEC_B64" {
-                            value
-                        } else {
-                            !value
-                        };
-                    self.put(d, old);
-                    self.put(EXEC, mask);
-                    self.scc = Some(mask != 0);
-                }
-            }
-            ("S_BITCMP0_B32" | "S_BITCMP1_B32", "ENC_SOPC") => {
-                let value = self.source(src, 0)?.bits()?;
-                let index = self.source(w >> 8 & 255, 0)?.bits()?;
-                self.scc = Some((value.wrapping_shr(index) & 1 != 0) == (name == "S_BITCMP1_B32"));
-            }
-            _ => return Err("NGG mask scalar operation"),
-        }
-        Ok(())
-    }
-
-    fn vector_step(&mut self, i: &Inst) -> Proof<()> {
-        let w = i.raw[0] as usize;
-        let z = i.raw[1] as usize;
-        let exec = self.exec();
-        let d = w >> 17 & 255;
-        match (i.name(), i.encoding().name) {
-            ("V_READFIRSTLANE_B32", "ENC_VOP1") if w & 256 != 0 && d < VCC => {
-                if exec == 0 {
-                    return Err("NGG empty first lane");
-                }
-                self.scalar[d] = self.source(w & 511, exec.trailing_zeros() as usize)?;
-            }
-            ("V_MOV_B32", "ENC_VOP1") => {
-                for lane in active(exec) {
-                    self.vector[d][lane] = self.source(w & 511, lane)?;
-                }
-            }
-            ("V_MBCNT_LO_U32_B32" | "V_MBCNT_HI_U32_B32", "ENC_VOP3")
-                if w & 0xff00 == 0 && z >> 18 == 0 =>
-            {
-                let start = if i.name() == "V_MBCNT_LO_U32_B32" {
-                    0
-                } else {
-                    32
-                };
-                for lane in active(exec) {
-                    let mask = self.source(z & 511, lane)?.bits()?;
-                    let add = self.source(z >> 9, lane)?.bits()?;
-                    let before = (1u64 << lane.saturating_sub(start).min(32)) - 1;
-                    self.vector[w & 255][lane] =
-                        Word::Known(add.wrapping_add((before as u32 & mask).count_ones()));
-                }
-            }
-            _ => self.compare(i)?,
-        }
-        Ok(())
-    }
-
-    fn compare(&mut self, i: &Inst) -> Proof<()> {
+    fn compare(&mut self, i: &Inst, controls: &alu::Controls) -> Proof<()> {
         let name = i.name();
         let exec = name.starts_with("V_CMPX_");
         let operation = name
@@ -312,30 +223,49 @@ impl NggMaskProof {
         let w = i.raw[0] as usize;
         let z = i.raw[1] as usize;
         let (left, right, dst) = match i.encoding().name {
-            "ENC_VOPC" => (w & 511, 256 + (w >> 9 & 255), VCC),
-            "ENC_VOP3" if w & 0xff00 == 0 && z >> 18 == 0 => (z & 511, z >> 9, w & 255),
+            "VOPC_VOP_SDWA_SDST_ENC" => {
+                let (a, b) = controls.regs(i, (128, 128));
+                (a, b, alu::destination(i))
+            }
+            "ENC_VOPC" | "VOPC_INST_LITERAL" => (w & 511, 256 + (w >> 9 & 255), VCC),
+            "ENC_VOP3" | "VOP3_INST_LITERAL" if crate::cfg::ngg::plain(i) => {
+                (z & 511, z >> 9 & 511, w & 255)
+            }
             _ => return Err("NGG mask comparison controls"),
         };
         if !exec && (!pair_register(dst) || dst == EXEC)
-            || exec && i.encoding().name == "ENC_VOP3" && dst != 0
+            || exec && matches!(i.encoding().name, "ENC_VOP3" | "VOP3_INST_LITERAL") && dst != 0
         {
             return Err("NGG mask comparison destination");
         }
+        alu::mask_alias(i, if exec { EXEC } else { dst }, left, right)?;
         let bias: u32 = if signed { 1 << 31 } else { 0 };
-        let mut result = 0u64;
+        let mut result = [Some(0u32); 2];
         for lane in active(self.exec()) {
-            let lhs = self.source(left, lane)?.bits()? ^ bias;
-            let rhs = self.source(right, lane)?.bits()? ^ bias;
+            let a = controls.input(0, self.operand(i, left, lane)?);
+            let b = controls.input(1, self.operand(i, right, lane)?);
+            if a == Word::Unknown || b == Word::Unknown {
+                result[lane / 32] = None;
+                continue;
+            }
+            let lhs = a.bits()? ^ bias;
+            let rhs = b.bits()? ^ bias;
             let outcome: u8 = match lhs.cmp(&rhs) {
                 std::cmp::Ordering::Less => 1,
                 std::cmp::Ordering::Equal => 2,
                 std::cmp::Ordering::Greater => 4,
             };
             if relation & outcome != 0 {
-                result |= 1 << lane;
+                result[lane / 32] = result[lane / 32].map(|bits| bits | (1 << (lane % 32)));
             }
         }
-        self.put(if exec { EXEC } else { dst }, result);
+        let [lo, hi] = result.map(Word::from_bits);
+        if exec {
+            self.put(EXEC, u64::from(lo.bits()?) | u64::from(hi.bits()?) << 32);
+        } else {
+            self.scalar[dst] = lo;
+            self.scalar[dst + 1] = hi;
+        }
         Ok(())
     }
 }

@@ -48,13 +48,13 @@ struct Arg {
 
 /// RDNA 1 §§13.3.7–8, tables 85–86. Selection precedes source modifiers.
 #[derive(Clone, Copy)]
-struct Subword {
-    shift: u32,
-    width: u32,
+pub(super) struct Subword {
+    pub(super) shift: u32,
+    pub(super) width: u32,
 }
 
 impl Subword {
-    fn new(i: &Inst, sel: u32) -> Res<Self> {
+    pub(super) fn new(i: &Inst, sel: u32) -> Res<Self> {
         let (shift, width) = match sel {
             0..=3 => (sel * 8, 8),
             4..=5 => ((sel - 4) * 16, 16),
@@ -153,7 +153,7 @@ fn measured_alias(i: &Inst, d: u32, inputs: &[u32], args: &[Arg]) -> bool {
     args.iter().any(|a| matches!(a.src, Src::Vgpr(_))) && measured_word_alias(i, d, inputs)
 }
 
-fn measured_word_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
+pub(super) fn measured_word_alias(i: &Inst, d: u32, inputs: &[u32]) -> bool {
     if !matches!(inputs, [s] if *s == d || *s == d + 1) {
         return false;
     }
