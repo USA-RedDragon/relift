@@ -90,7 +90,7 @@ fn independent_snapshot_and_signed_guards() {
     mixed(early(&[]), STEP, "pair");
 }
 
-fn mixed(mut words: Vec<u32>, header: u32, tag: &str) {
+fn with_snapshot(mut words: Vec<u32>, header: u32) -> Vec<u32> {
     let h = words.iter().position(|&w| w == header).unwrap();
     insert(
         &mut words,
@@ -103,6 +103,18 @@ fn mixed(mut words: Vec<u32>, header: u32, tag: &str) {
             0xbf82_fffc,
         ],
     );
+    words
+}
+
+#[test]
+fn mixed_guards_cannot_be_recorded_as_snapshots() {
+    let words = with_snapshot(early(&[]), STEP);
+    let c = checked(&words).expect("mixed lookahead and snapshot guards");
+    assert_eq!(c.graph().loop_guards(), Err("FAST non-snapshot guard"));
+}
+
+fn mixed(words: Vec<u32>, header: u32, tag: &str) {
+    let words = with_snapshot(words, header);
     let c = checked(&words).unwrap();
     for waves in [1, 2] {
         let module = emit(&c, waves, &loops::USERS11, false).unwrap();

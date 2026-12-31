@@ -72,9 +72,10 @@ pub struct LoopRecord {
 pub struct LoopPin(LoopRecord);
 
 fn bindings(c: &Contract<'_>, entry: &[u8]) -> Result<(Vec<BoundRead>, Vec<Check>), &'static str> {
+    let guards = c.graph().loop_guards()?;
     let graph = c.graph().graph();
     let (plan, sources) = loaded::snapshot_roots(graph, &[8, 10])?;
-    if !plan.partitions().is_empty() || plan.loops().len() != c.graph().loop_guards().len() {
+    if !plan.partitions().is_empty() || plan.loops().len() != guards.len() {
         return Err("FAST loop guard coverage");
     }
     let mut reads = Vec::new();
@@ -102,7 +103,7 @@ fn bindings(c: &Contract<'_>, entry: &[u8]) -> Result<(Vec<BoundRead>, Vec<Check
         });
     }
     let mut checks = Vec::new();
-    for (worker, (&header, region)) in c.graph().loop_guards().zip(plan.loops()) {
+    for (worker, (&header, region)) in guards.into_iter().zip(plan.loops()) {
         let read = reads
             .iter()
             .position(|r| r.node == region.load)

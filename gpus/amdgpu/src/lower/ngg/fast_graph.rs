@@ -51,16 +51,25 @@ pub struct LoadedGuard {
 
 impl<'a> OrdinaryGraph<'a> {
     /// Same order and guard inputs as the conditional worker. Not a launch proof.
-    pub fn loop_guards(&self) -> impl ExactSizeIterator<Item = LoadedGuard> + '_ {
-        self.guards.iter().map(|guard| LoadedGuard {
-            header: guard.header,
-            exit: guard.exit,
-            latch: guard.latch,
-            root: guard.root,
-            bound: guard.bound,
-            start: guard.start,
-            turns: Guard::TURNS,
-        })
+    /// Reject the whole list if any guard uses a per-lane limit.
+    pub fn loop_guards(&self) -> Result<Vec<LoadedGuard>, &'static str> {
+        self.guards
+            .iter()
+            .map(|guard| {
+                let Limit::Snapshot { root, bound, start } = guard.limit else {
+                    return Err("FAST non-snapshot guard");
+                };
+                Ok(LoadedGuard {
+                    header: guard.header,
+                    exit: guard.exit,
+                    latch: guard.latch,
+                    root,
+                    bound,
+                    start,
+                    turns: Guard::TURNS,
+                })
+            })
+            .collect()
     }
 
     /// Caller supplies the stage's ordinary graph after excluding PRIV,

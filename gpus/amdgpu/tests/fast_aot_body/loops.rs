@@ -91,7 +91,7 @@ fn loaded_limit() {
     let (plan, _) = relift_gpu_amdgpu::cfg::progress::loaded::snapshot_roots(&g, &[8, 10]).unwrap();
     assert_eq!(plan.loops().len(), 1);
     let checked = OrdinaryGraph::compare(&words, &g).expect("checked frozen FAST loop");
-    let guards: Vec<_> = checked.loop_guards().collect();
+    let guards = checked.loop_guards().unwrap();
     let [guard] = guards.as_slice() else {
         panic!("expected one loaded guard");
     };
