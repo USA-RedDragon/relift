@@ -153,7 +153,7 @@ static const char *catalog(const rl_fast_pair_input *d, uint32_t unit_mask)
 }
 
 static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool store,
-                         const rl_fast_unit_pixel_reads *checked)
+                         const rl_fast_unit_pixel_reads *checked, const rl_fast_unit_pixel_store *log)
 {
     const rl_fast_candidate *c = d->candidate;
     const uint32_t *k = c->link_key, *e = c->link_extension;
@@ -164,11 +164,19 @@ static const char *links(const rl_fast_pair_input *d, uint32_t unit_mask, bool s
     uint32_t planes = n + !!k[1];
     uint32_t version = !planes ? 1 : n <= 9 ? 2 : 3;
     uint32_t words = !planes ? 901 : (version == 2 ? 910 : 914) + 512 * planes;
-    if (store && planes)
+    if ((store && planes) || (log && (!checked || store || k[1] || n < 2)))
         return "FAST store link";
+    uint32_t scratch = 16 + 640 * (3 + (n < 9 ? 9 : n));
+    if (log) {
+        if (log->log_start != words || log->scratch_words[0] != scratch + RL_FAST_STORE_SCRATCH ||
+            log->scratch_words[1] != scratch + 2 * RL_FAST_STORE_SCRATCH)
+            return "ABI";
+        words += 1 + 128 * 11;
+    } else if (store) {
+        words += RL_FAST_STORE_TAIL;
+    }
     if (c->publication_abi != version || k[0] != (planes ? version : 0) ||
-        c->publication_words != words + (store ? RL_FAST_STORE_TAIL : 0) ||
-        c->scratch_words != 16 + 640 * (3 + (n < 9 ? 9 : n)) + (store ? RL_FAST_STORE_SCRATCH : 0))
+        c->publication_words != words || c->scratch_words != scratch + (store || log ? RL_FAST_STORE_SCRATCH : 0))
         return "ABI";
     if (c->out_config != (n ? 2 * (n - 1) : 0x80))
         return "geometry";
@@ -433,7 +441,7 @@ static const char *pair_stages(const rl_fast_match *match, const rl_fast_unit_ma
         return "PS side effects";
     const char *stop = raster_state(d);
     if (!stop)
-        stop = links(d, unit_mask, unit && unit->pin->adapter == RL_FAST_UNIT_STORE, NULL);
+        stop = links(d, unit_mask, unit && unit->pin->adapter == RL_FAST_UNIT_STORE, NULL, NULL);
     const rl_fast_ps_pin *pin = NULL;
     if (!stop && legacy)
         stop = binding(d, &pin);
@@ -519,13 +527,14 @@ const char *rl_orbis_fast_pair_record(const rl_fast_pair *pair, rl_fast_words re
     return NULL;
 }
 
-const char *rl_fast_unit_pixel_layout(const rl_fast_pair_input *d, const rl_fast_unit_pixel_reads *reads)
+const char *rl_fast_unit_pixel_layout(const rl_fast_pair_input *d, const rl_fast_unit_pixel_reads *reads,
+                                      const rl_fast_unit_pixel_store *store)
 {
     if (effects(d->pixel))
         return "PS side effects";
     const char *why = raster_state(d);
     if (!why)
-        why = links(d, 0, false, reads);
+        why = links(d, 0, false, reads, store);
     const rl_fast_ps_pin *pin = NULL;
     if (!why)
         why = binding(d, &pin);

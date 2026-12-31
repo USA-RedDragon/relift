@@ -5,6 +5,7 @@
 
 #include "fast_unit_pixel.h"
 
-const char *rl_fast_unit_pixel_layout(const rl_fast_pair_input *d, const rl_fast_unit_pixel_reads *reads);
+const char *rl_fast_unit_pixel_layout(const rl_fast_pair_input *d, const rl_fast_unit_pixel_reads *reads,
+                                      const rl_fast_unit_pixel_store *store);
 
 #endif

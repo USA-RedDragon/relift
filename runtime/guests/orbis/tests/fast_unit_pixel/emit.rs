@@ -43,7 +43,8 @@ fn fixture(name: &str, count: u32, flat: u32) {
         } else {
             count + 1
         };
-        code.extend([0xf800180f, src * 0x01010101]);
+        let export = if name == "alternate" { 2 } else { src };
+        code.extend([0xf800180f, export * 0x01010101]);
     }
     code.extend([0xbf810000, 0x12345678]);
     let mut h = [0; 48];
@@ -116,5 +117,8 @@ fn main() {
     fixture("smooth", 1, 0);
     fixture("rewrite", 2, 0);
     fixture("triple", 3, 0);
+    fixture("nine", 9, 0);
+    fixture("alternate", 9, 0);
+    fixture("ten", 10, 0);
     fixture("wide", 31, 0);
 }

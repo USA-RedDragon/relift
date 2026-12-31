@@ -72,7 +72,7 @@ const char *rl_fast_unit_pixel(rl_fast_unit_pixel_link link, rl_fast_unit_pixel_
         return "pixel launch";
     if (draw.int64 != 1 || draw.fragment_atomics != 1 || draw.private_abi != 1)
         return "PS capability";
-    const char *why = rl_fast_unit_pixel_layout(&draw, &reads);
+    const char *why = rl_fast_unit_pixel_layout(&draw, &reads, link.store);
     if (why)
         return why;
     if (memcmp(link.controls, draw.controls, sizeof link.controls))

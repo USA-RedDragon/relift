@@ -213,3 +213,103 @@ TEST(orbis_fast_unit_pixel_interface)
     CHECK_EQ(found, 3);
     CHECK(result(&s, &first, NULL));
 }
+
+typedef struct {
+    uint32_t abi, publication, scratch;
+    rl_fast_unit_pixel_store store;
+    uint32_t key[13];
+} logged;
+
+#include "unitpixel_store.inc"
+
+static void logged_pair(sample *s, const fixture *f, const logged *record)
+{
+    prepare(s, f);
+    CHECK(!memcmp(record->key, f->key, sizeof record->key));
+    CHECK_EQ(record->store.log_start, f->publication);
+    s->link.store = &record->store;
+    s->candidate.publication_abi = record->abi;
+    s->candidate.publication_words = record->publication;
+    s->candidate.scratch_words = record->scratch;
+}
+
+TEST(orbis_fast_unit_pixel_log)
+{
+    sample s;
+    logged_pair(&s, &rewrite, &log2_record);
+    CHECK(result(&s, &first, NULL));
+    logged_pair(&s, &nine, &log9_record);
+    CHECK(result(&s, &first, NULL));
+    logged_pair(&s, &ten, &log10_record);
+    CHECK(result(&s, &first, NULL));
+    logged_pair(&s, &wide, &log31_record);
+    CHECK(result(&s, &first, NULL));
+    s.candidate.link_extension[2] ^= 1;
+    CHECK(result(&s, &first, "channels"));
+    memcpy(s.candidate.link_key, log32_record.key, sizeof s.candidate.link_key);
+    memcpy(s.candidate.link_extension, log32_record.key + 9, sizeof s.candidate.link_extension);
+    s.candidate.publication_words = log32_record.publication;
+    s.candidate.scratch_words = log32_record.scratch;
+    s.link.store = &log32_record.store;
+    s.draw.input_count = s.link.count = 32;
+    s.draw.input_written = UINT32_MAX;
+    CHECK(result(&s, &first, "input count"));
+    MISS(plain, s.link.store = &log9_record.store, "FAST store link");
+    MISS(smooth, s.link.store = &log9_record.store, "FAST store link");
+}
+
+TEST(orbis_fast_unit_pixel_extents)
+{
+    sample s;
+    logged_pair(&s, &ten, &log10_record);
+    s.link.store = NULL;
+    CHECK(result(&s, &first, "ABI"));
+    prepare(&s, &ten);
+    CHECK(result(&s, &first, NULL));
+    s.link.store = &log10_record.store;
+    CHECK(result(&s, &first, "ABI"));
+    logged_pair(&s, &ten, &log10_record);
+    s.candidate.publication_abi = 2;
+    CHECK(result(&s, &first, "ABI"));
+    s.candidate.publication_abi = 3;
+    s.candidate.publication_words--;
+    CHECK(result(&s, &first, "ABI"));
+    s.candidate.publication_words = ten.publication + 12;
+    CHECK(result(&s, &first, "ABI"));
+    logged_pair(&s, &nine, &log9_record);
+    s.candidate.scratch_words++;
+    CHECK(result(&s, &first, "ABI"));
+    s.candidate.scratch_words--;
+    rl_fast_unit_pixel_store changed = log9_record.store;
+    s.link.store = &changed;
+    changed.log_start--;
+    CHECK(result(&s, &first, "ABI"));
+    changed = log9_record.store;
+    changed.scratch_words[0]++;
+    CHECK(result(&s, &first, "ABI"));
+    changed = log9_record.store;
+    changed.scratch_words[1]--;
+    CHECK(result(&s, &first, "ABI"));
+    changed = log9_record.store;
+    CHECK(result(&s, &first, NULL));
+}
+
+TEST(orbis_fast_unit_pixel_substitution)
+{
+    sample a, b;
+    logged_pair(&a, &nine, &log9_record);
+    logged_pair(&b, &alternate, &log9_record);
+    CHECK(result(&a, &first, NULL));
+    CHECK(result(&b, &first, NULL));
+    CHECK(a.draw.original.count == b.draw.original.count);
+    CHECK(memcmp(a.original, b.original, 4 * a.draw.original.count));
+    a.reads = b.reads;
+    a.draw.pixel = b.draw.pixel;
+    a.draw.fragment = b.draw.fragment;
+    a.draw.pins = b.draw.pins;
+    CHECK(result(&a, &first, "PS original"));
+    a.draw.original = b.draw.original;
+    CHECK(result(&a, &first, NULL));
+    a.reads.event = &second;
+    CHECK(result(&a, &first, "unit pixel event"));
+}
