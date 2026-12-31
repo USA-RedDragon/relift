@@ -30,6 +30,15 @@ fn check(words: &[u32], read: &[Register], write: &[Register]) {
 }
 
 #[test]
+fn ordinary_wave_keeps_its_user_limit() {
+    let p = Isa::Ps5.decode_all(&[END]).unwrap();
+    let mut options = wave();
+    options.user_sgprs = 17;
+    let error = wave_access(&p, &options).unwrap_err();
+    assert!(error.to_string().contains("invalid wave workgroup state"));
+}
+
+#[test]
 fn scalar_and_vector_accessors() {
     check(&[0x88100c08, END], &[S(8), S(12)], &[S(16), Scc]);
     check(&[0x7e140302, END], &[V(2), S(126), S(127)], &[V(10)]);

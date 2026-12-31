@@ -29,15 +29,23 @@ fn graph(words: &[u32]) -> OrdinaryGraph<'_> {
 }
 
 fn controls() -> Controls {
-    controls_for(false)
+    with_users(9)
+}
+
+fn with_users(count: u32) -> Controls {
+    configured(count, false)
 }
 
 fn controls_for(linked: bool) -> Controls {
+    configured(9, linked)
+}
+
+fn configured(count: u32, linked: bool) -> Controls {
     let sh = [
         (0xc8, 0),
         (0xc9, 0),
         (0x8a, 0x002c0007),
-        (0x8b, (1 << 19) | 18),
+        (0x8b, (1 << 19) | ((count & 31) << 1) | ((count >> 5) << 27)),
     ]
     .into();
     let ctx = [
@@ -419,7 +427,8 @@ impl Case {
             data.len() as u32 * 4,
             if self.skip { 0 } else { 7 },
         ]);
-        abi[42..48].copy_from_slice(&[1, len as u32, waves, 9, 0xc0, module.rows.len() as u32]);
+        let count = module.entry_users.len() as u32;
+        abi[42..48].copy_from_slice(&[1, len as u32, waves, count, 0xc0, module.rows.len() as u32]);
         if let Some(capacity) = module.ranges {
             assert_eq!(capacity, 2);
             data.push(1_f32.to_bits());
@@ -481,21 +490,23 @@ impl Case {
                 w,
                 0,
                 u32::from(!self.skip),
-                511,
-                511,
+                (1 << count) - 1,
+                (1 << count) - 1,
             ]);
-            row[10..19].copy_from_slice(&USERS.map(u32::from));
-            row[21..30].copy_from_slice(&[
-                mask,
-                0,
-                vertices,
-                0x1000,
-                0,
-                32,
-                0x3001_4fac,
-                triangles << 12,
-                prim_mask,
-            ]);
+            for (slot, &reg) in module.entry_users.iter().enumerate() {
+                row[10 + slot] = u32::from(reg);
+                row[21 + slot] = match reg {
+                    0 => mask,
+                    1 | 5 => 0,
+                    2 => vertices,
+                    4 => 0x1000,
+                    6 => 32,
+                    7 => 0x3001_4fac,
+                    8 => triangles << 12,
+                    9 => prim_mask,
+                    _ => CANARY,
+                };
+            }
             for (&(reg, lanes), v) in module
                 .rows
                 .iter()
@@ -835,4 +846,130 @@ fn observer_effects_require_retirement() {
         prove(&graph(&[op, args, 0x7e0e_0306, VM0, END])),
         Err("vmRead")
     );
+}
+
+/// Define the descriptor before either arm, leaving five scalar inputs.
+fn short_program() -> Vec<u32> {
+    let mut words = vec![0xbe840380, 0xbe850380, 0xbe860380, 0xbe870380];
+    words.extend(program(false));
+    words
+}
+
+#[test]
+fn original_user_roster() {
+    let words = short_program();
+    let placement = [0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 15];
+    for count in 7..=11 {
+        let c = Contract::check(graph(&words), with_users(count)).unwrap();
+        if let Some(root) = std::env::var_os("RELIFT_BODY_FIXTURES") {
+            let path = PathBuf::from(root).join(format!("legacy{count}.rows"));
+            relift_cache::write_if_changed(&path, format!("{:?}", c.access()).as_bytes()).unwrap();
+        }
+        for waves in [1, 2] {
+            let module = emit(&c, waves, &placement[..count as usize], false).unwrap();
+            let name = format!("legacy{count}w{waves}");
+            Case {
+                skip: true,
+                ..Case::default()
+            }
+            .check(&name, &module);
+            fixture(&name, "reader", &module.reader);
+        }
+    }
+}
+
+#[test]
+fn user_boundaries() {
+    let mut words = vec![0xbe80038f, 0xbe810380, 0xbe820384, 0xbe8803ff, 8192];
+    words.extend(short_program());
+    let one = Contract::check(graph(&words), with_users(1)).unwrap();
+    let single = emit(&one, 1, &[9], false).unwrap();
+    assert_eq!(single.entry_users, [9]);
+    Case {
+        skip: true,
+        ..Case::default()
+    }
+    .check("users1", &single);
+
+    words.insert(0, 0xbe890383);
+    let zero = Contract::check(graph(&words), with_users(0)).unwrap();
+    let empty = emit(&zero, 1, &[], false).unwrap();
+    assert!(empty.entry_users.is_empty());
+    Case {
+        skip: true,
+        ..Case::default()
+    }
+    .check("users0", &empty);
+
+    let words = program(false);
+    let mut users = USERS.to_vec();
+    users.extend(10..33);
+    users.swap(8, 31);
+    let full = Contract::check(graph(&words), with_users(32)).unwrap();
+    assert_eq!(full.controls().users(), 32);
+    let wide = emit(&full, 1, &users, false).unwrap();
+    assert_eq!(wide.users, users);
+    assert_eq!(wide.entry_users, USERS);
+    assert_eq!(wide.unsupplied_users, users[8..31]);
+    Case::default().check("users32", &wide);
+    users.swap(9, 10);
+    let other = emit(&full, 1, &users, false).unwrap();
+    assert_eq!(other.entry_users, wide.entry_users);
+    assert_ne!(other.users, wide.users);
+    users[9] = users[10];
+    assert_eq!(
+        emit(&full, 1, &users, false).unwrap_err(),
+        "FAST user placement"
+    );
+}
+
+#[test]
+fn six_and_twelve_users() {
+    let words = short_program();
+    let six = Contract::check(graph(&words), with_users(6)).unwrap();
+    let users = [0, 1, 2, 8, 9, 10];
+    let module = emit(&six, 1, &users, false).unwrap();
+    assert_eq!(module.entry_users, users);
+    assert!(module.unsupplied_users.is_empty());
+    Case {
+        skip: true,
+        ..Case::default()
+    }
+    .check("users6", &module);
+
+    let words = program(false);
+    let twelve = Contract::check(graph(&words), with_users(12)).unwrap();
+    let users = [10, 0, 1, 2, 4, 5, 6, 7, 11, 8, 12, 9];
+    let module = emit(&twelve, 2, &users, false).unwrap();
+    assert_eq!(module.users, users);
+    assert_eq!(module.entry_users, USERS);
+    assert_eq!(module.unsupplied_users, [10, 11, 12]);
+    Case::default().check("users12", &module);
+}
+
+#[test]
+fn user_read_guards() {
+    let words = program(false);
+    let none = Contract::check(graph(&words), with_users(0)).unwrap();
+    assert_eq!(requirements(&none).unwrap_err(), "FAST user capacity");
+    let short = Contract::check(graph(&words), with_users(8)).unwrap();
+    assert_eq!(requirements(&short).unwrap_err(), "FAST user capacity");
+    let c = Contract::check(graph(&words), with_users(12)).unwrap();
+    let mut users = USERS.to_vec();
+    users.extend(10..13);
+    let mut key = requirements(&c).unwrap();
+    assert_eq!(key.scalars.pop(), Some(9));
+    assert_eq!(
+        key.entry_users(&c, &users).unwrap_err(),
+        "FAST unsupplied user read"
+    );
+    users[8] = 13;
+    assert_eq!(
+        emit(&c, 1, &users, false).unwrap_err(),
+        "FAST user placement"
+    );
+    let mut many = vec![0xbe94030a, 0xbe94030b, 0xbe94030c];
+    many.extend(words);
+    let c = Contract::check(graph(&many), with_users(12)).unwrap();
+    assert_eq!(requirements(&c).unwrap_err(), "FAST entry user capacity");
 }

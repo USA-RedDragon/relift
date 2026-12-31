@@ -22,6 +22,11 @@ fn dense_slots_and_descriptor_policy() {
     ];
     let g = graph(&words);
     let rows = access(&g, 9).unwrap();
+    assert_eq!(access(&g, 0).unwrap(), rows);
+    assert_eq!(access(&g, 32).unwrap(), rows);
+    for invalid in [0_u32.wrapping_sub(1), 33] {
+        assert_eq!(access(&g, invalid).unwrap_err(), "FAST user count");
+    }
     assert_eq!(g.map(), [0, 1, 2, 4, 6, 8]);
     assert_eq!(rows.len(), g.map().len());
     assert_eq!(rows[0].read, [Scc].into());
@@ -174,7 +179,7 @@ fn stage_and_controls_are_not_draw_defaults() {
         (0x8b, R2 | (1 << 28), "FAST SHARED_VGPR_CNT"),
         (0x8b, 18, "FAST LDS_SIZE"),
         (0x8b, R2 | (1 << 27), "FAST user count"),
-        (0x8b, (1 << 19) | 12, "FAST user count"),
+        (0x8b, (1 << 19) | (1 << 27) | 2, "FAST user count"),
     ] {
         let mut s = sh();
         s.insert(reg, value);

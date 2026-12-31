@@ -174,6 +174,7 @@ fn checked_extents() {
 fn incomplete_keys_refuse() {
     for (waves, users, rows, reason) in [
         (3, &USERS[..], &ROWS[..], "wave count"),
+        (1, &[8; 12][..], &ROWS[..], "user capacity"),
         (1, &[3; 7][..], &ROWS[..], "user placement"),
         (2, &[8; 7][..], &ROWS[..], "user placement"),
         (1, &USERS[..], &[(5, 0)][..], "vector rows"),
