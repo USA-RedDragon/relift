@@ -936,6 +936,34 @@ static bool dcc_write(uint64_t addr, const void *src, size_t n)
     return rectangle_write(addr, src, n);
 }
 
+/** @brief blend_frag has no UNORM8 specialization. Vulkan fundamentals-fpfixedconv
+ * permits 127 or 128 for 0.5. Alpha is half on every hit; SRC_ALPHA over
+ * cleared black also makes saturated red half, independently. */
+static bool rectangle_pixel(uint32_t got, uint32_t expected, bool hit, bool red_half)
+{
+    if (!hit || expected >> 24 != 128)
+        return got == expected;
+    if (red_half && (expected & 255) == 128 && (got & 255) == 127)
+        expected--;
+    return got == expected || got == (expected ^ 0xFF000000u);
+}
+
+TEST(pm4_gfx10_rectangle_unorm8_ties)
+{
+    CHECK(rectangle_pixel(0x806020FF, 0x806020FF, true, false));
+    CHECK(rectangle_pixel(0x7F6020FF, 0x806020FF, true, false));
+    CHECK(!rectangle_pixel(0x7E6020FF, 0x806020FF, true, false));
+    CHECK(!rectangle_pixel(0x816020FF, 0x806020FF, true, false));
+    CHECK(!rectangle_pixel(0x7F6020FE, 0x806020FF, true, false));
+    CHECK(!rectangle_pixel(0x7F6020FF, 0x806020FF, false, false));
+    CHECK(rectangle_pixel(0x7F20007F, 0x80200080, true, true));
+    CHECK(rectangle_pixel(0x8020007F, 0x80200080, true, true));
+    CHECK(rectangle_pixel(0x7F200080, 0x80200080, true, true));
+    CHECK(!rectangle_pixel(0x8020007E, 0x80200080, true, true));
+    CHECK(!rectangle_pixel(0x80200081, 0x80200080, true, true));
+    CHECK(!rectangle_pixel(0x8020007F, 0x80200080, true, false));
+}
+
 static void rectangle_blend(bool dcc)
 {
     CHECK(rl_orbis_draw_require());
@@ -1044,7 +1072,8 @@ static void rectangle_blend(bool dcc)
                     const uint32_t colors[] = { pass ? 0xff000000 : 0, pass ? 0x00ffffff : UINT32_MAX, 0x0040403F, 0x12345678 };
                     expected = colors[(y / 8) * 2 + x / 8];
                 }
-                CHECK_EQ(tile[offset / 4], expected);
+                if (!rectangle_pixel(tile[offset / 4], expected, hit, clear && i == 1))
+                    CHECK_EQ(tile[offset / 4], expected);
             }
         if (dcc) {
             CHECK_EQ(dcc_writes, pass + 1);

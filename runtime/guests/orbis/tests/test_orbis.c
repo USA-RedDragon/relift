@@ -1908,7 +1908,25 @@ static const struct packed_case {
     { 0x0184c, 4, 15, 2, 0x0000f00f, 0x0000fff0, 0x0000000f },
 };
 
-enum { TILED_META = TILED_BASE + TILED_BYTES };
+enum { TILED_META = TILED_BASE + TILED_BYTES, HOST_GREEN_HALF = 0xFF };
+
+/** @brief Only the host-converted opaque fixture has a green tie.
+ * Vulkan fundamentals-fpfixedconv allows either neighbor of 127.5. */
+static bool opaque_word(uint32_t got, uint32_t expected, unsigned tag)
+{
+    return got == expected || (tag == HOST_GREEN_HALF && expected == 0xFFFF80FF && got == 0xFFFF7FFF);
+}
+
+TEST(orbis_gfx10_opaque_unorm8_tie)
+{
+    CHECK(opaque_word(0xFFFF80FF, 0xFFFF80FF, HOST_GREEN_HALF));
+    CHECK(opaque_word(0xFFFF7FFF, 0xFFFF80FF, HOST_GREEN_HALF));
+    CHECK(!opaque_word(0xFFFF7EFF, 0xFFFF80FF, HOST_GREEN_HALF));
+    CHECK(!opaque_word(0xFFFF81FF, 0xFFFF80FF, HOST_GREEN_HALF));
+    CHECK(!opaque_word(0xFFFF7FFE, 0xFFFF80FF, HOST_GREEN_HALF));
+    CHECK(!opaque_word(0xFFFF7FFF, 0x55555555, HOST_GREEN_HALF));
+    CHECK(!opaque_word(0xFFFF7FFF, 0xFFFF80FF, 0));
+}
 
 /** @brief Mesa d31140da gfx10SwizzlePattern.h:5859-5863. Four horizontal
  * compression blocks outside the scissor, first page, pipe XOR 15. */
@@ -2552,7 +2570,7 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
                 }
                 if (kind == 31) {
                     uint32_t expected = x < rl_ld32(mem, DATA + 0x6C) ? rl_ld32(mem, DATA + 0x68) : 0x55555555;
-                    if (value != expected && done) {
+                    if (!opaque_word(value, expected, mem[DATA + 0x70]) && done) {
                         fprintf(stderr, "color word %u,%u: %08x != %08x\n", x, y, value, expected);
                         done = false;
                     }
@@ -8815,6 +8833,17 @@ static void submit_graphics(enum graphics_feature feature)
         memcpy(g_data + 0x68, &expected_opaque, 4);
         g_data[0x6C] = 16;
         g_data[0x4C] = 31;
+        /** @brief Legacy Pixel writes raw floats. The current export of the same
+         * guest program must instead select half-up on every unblended layout. */
+        g_data[0x70] = HOST_GREEN_HALF;
+        rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 33)
+            fprintf(stderr, "%s", out);
+        CHECK_EQ(rc, 33);
+        g_data[0x70] = 0;
+        CHECK(sizeof ps == sizeof RoundOneCode && !memcmp(ps, RoundOneCode, sizeof ps));
+        stages[1].spv = RoundOneSpv;
+        stages[1].spv_bytes = sizeof RoundOneSpv;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
         submit_tiled_color(&a, &segs[1]);
         fprintf(stderr, "RGBA8 UNORM opaque clamp: 256 pixels and padding matched\n");
@@ -8823,7 +8852,11 @@ static void submit_graphics(enum graphics_feature feature)
         stages[1].shader_mask = 0;
         opaque[9] |= 1u << 30;
         memcpy(tail + sizeof unused, opaque, sizeof opaque);
+        g_data[0x70] = HOST_GREEN_HALF;
         CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+        g_data[0x70] = 0;
+        stages[1].spv = Pixel;
+        stages[1].spv_bytes = sizeof Pixel;
         opaque[9] &= ~(1u << 30);
         opaque[6] = 0x9804;
         opaque[14] = 0x0E;
