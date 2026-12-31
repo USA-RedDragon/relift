@@ -127,6 +127,14 @@ fn workers(t: &mut Tx, wave: Wave, faults: u32) -> Counts {
         let large = t.testk(op::U_GREATER_THAN, count, 64 * wave.waves);
         reject(t, faults, large, COUNTS);
     }
+    if wave.slot_key != super::fast_body::SlotKey::default() {
+        for pair in [wave.slot_key.declared, wave.slot_key.reserved] {
+            for (count, limit) in [vertices, triangles].into_iter().zip(pair) {
+                let excess = t.testk(op::U_GREATER_THAN, count, limit);
+                reject(t, faults, excess, COUNTS);
+            }
+        }
+    }
     Counts {
         vertices,
         triangles,

@@ -1,6 +1,9 @@
 //! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
+mod budgets;
 mod cap;
 pub use super::fast_store::STORE_CAPACITY;
+
+pub use budgets::{SlotKey, emit_unit_keyed};
 
 use super::fast_entry::{self, Hooks, Wave};
 pub use super::fast_entry::{COMPACT_SLOTS, EntryLayout};
@@ -44,6 +47,7 @@ pub struct Conditional<'a> {
     pub limits: &'a Limits,
     pub open: &'a Open,
     pub waves: u32,
+    pub slot_key: SlotKey,
     /// Full placement in declaration order. Both this and entry_users key the module.
     pub users: Vec<u8>,
     /// Physical slots in record order. Word 45 is this length, not RSRC2.
@@ -299,6 +303,26 @@ pub fn emit_with_images<'a>(
     ranges: Option<u32>,
     capacity: u32,
 ) -> Result<Conditional<'a>, String> {
+    emit_config(
+        contract,
+        waves,
+        users,
+        math_bank,
+        pixel,
+        ranges,
+        (capacity, SlotKey::default()),
+    )
+}
+
+fn emit_config<'a>(
+    contract: &'a Contract<'_>,
+    waves: u32,
+    users: &[u8],
+    math_bank: bool,
+    pixel: Option<Pixel<'_>>,
+    ranges: Option<u32>,
+    (capacity, slot_key): (u32, SlotKey),
+) -> Result<Conditional<'a>, String> {
     let open = contract.open();
     let pos1 = open.exports.iter().any(|e| e.target == 13);
     let params = open.exports.iter().filter(|e| e.target >= 32).count() as u32;
@@ -383,6 +407,7 @@ pub fn emit_with_images<'a>(
         ranges,
         images,
         image_capacity,
+        slot_key,
         ..hooks
     };
     let (compute, entry_layout) =
@@ -394,6 +419,7 @@ pub fn emit_with_images<'a>(
         limits: contract.limits(),
         open,
         waves,
+        slot_key,
         users: users.to_vec(),
         entry_users,
         entry_layout,
@@ -423,7 +449,7 @@ fn stop(reason: &str) -> LowerError {
 }
 
 /// Only the joined body has a guest request. Audits have no slot layout.
-pub(super) fn layout(code: &[Inst], waves: u32) -> Res<Option<fast_slots::Layout>> {
+pub(super) fn layout(code: &[Inst], wave: Wave) -> Res<Option<fast_slots::Layout>> {
     let Some(send) = code.iter().find(|i| i.name() == "S_SENDMSG") else {
         return Ok(None);
     };
@@ -440,9 +466,9 @@ pub(super) fn layout(code: &[Inst], waves: u32) -> Res<Option<fast_slots::Layout
         .map(|i| [i.raw[0], i.raw[1]])
         .collect::<Vec<_>>();
     Options::fast_slots(
-        waves,
-        [128; 2],
-        [128; 2],
+        wave.waves,
+        wave.slot_key.declared,
+        wave.slot_key.reserved,
         [first.raw[0], send.raw[0]],
         &exports,
     )

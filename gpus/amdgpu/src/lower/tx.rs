@@ -3477,7 +3477,7 @@ fn translate_observed(
     }
     let worker = fast.map(|plan| plan.begin(&mut t)).transpose()?;
     if let Some(wave) = worker {
-        t.fast_slots = fast_body::layout(p, wave.waves)?;
+        t.fast_slots = fast_body::layout(p, wave)?;
     }
     let entry_wave = fast.zip(worker);
     let pc = t.var(0);

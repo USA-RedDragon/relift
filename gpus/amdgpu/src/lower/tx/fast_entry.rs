@@ -46,6 +46,7 @@ pub(super) struct Hooks {
     pub(super) scratch_words: u32,
     pub(super) ranges: Option<u32>,
     pub(super) images: u32,
+    pub(super) slot_key: super::fast_body::SlotKey,
     pub(super) image_capacity: u32,
 }
 
@@ -113,6 +114,7 @@ impl EntryLayout {
 
 #[derive(Clone, Copy)]
 pub(super) struct Wave {
+    pub(super) slot_key: super::fast_body::SlotKey,
     pub(super) index: u32,
     pub(super) waves: u32,
     pub(super) fault: u32,
@@ -269,6 +271,7 @@ impl Plan {
         t.waves = Some(self.waves);
         let local = t.io_var(STORAGE_INPUT, t.u32t, None, Some(29));
         let wave = Wave {
+            slot_key: self.hooks.slot_key,
             index: t.ld(local),
             waves: self.waves,
             fault: t.var(0),

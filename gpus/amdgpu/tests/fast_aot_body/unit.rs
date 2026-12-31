@@ -1,6 +1,8 @@
 use super::*;
 use relift_gpu_amdgpu::lower::fast_aot::Obligation;
 
+#[path = "budgets.rs"]
+mod budgets;
 #[path = "mubuf.rs"]
 mod mubuf;
 #[path = "offset.rs"]
