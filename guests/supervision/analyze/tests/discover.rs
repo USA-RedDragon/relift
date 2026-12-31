@@ -840,3 +840,87 @@ fn a_known_jump_store_and_a_transfer_to_it_find_one_ram_instruction() {
             .any(|v| v.contains(&Miss::NoCode(0x60)))
     );
 }
+fn stub_table() -> Vec<u8> {
+    let mut rom = cart(1);
+    fixed(
+        &mut rom,
+        0xe000,
+        &[
+            0xa5, 0x40, 0xf0, 0x20, 0x0a, 0xa8, 0xb9, 0x25, 0xe0, 0x8d, 0x10, 3, 0xc8, 0xb9, 0x25,
+            0xe0, 0x8d, 0x11, 3, 0x6c, 0x10, 3,
+        ],
+    );
+    fixed(&mut rom, 0xe016, &[0x20, 0, 0xd1, 0x4c, 0x24, 0xe0]);
+    fixed(&mut rom, 0xe01c, &[0x80, 0xf8]);
+    fixed(&mut rom, 0xe01e, &[0x20, 0x2b, 0xe0, 0x4c, 0x24, 0xe0]);
+    fixed(&mut rom, 0xe024, &[0x60]);
+    fixed(&mut rom, 0xe025, &[0x1c, 0xe0, 0x1e, 0xe0, 0x16, 0xe0]);
+    for addr in [0xd100, 0xd200, 0xe02b] {
+        fixed(&mut rom, addr, &[0x60, 0]);
+    }
+    rom
+}
+
+#[test]
+fn a_permuted_table_covers_every_stub_before_it() {
+    for reached in [false, true] {
+        let mut rom = stub_table();
+        let extra = if reached {
+            fixed(&mut rom, 0xe01f, &[0, 0xd2]);
+            &[0xe02b][..]
+        } else {
+            &[]
+        };
+        let r = analyze(&Image::new(&rom), extra, Config::default());
+        assert!(has(&r, FIXED_SOURCE, 0xe01c));
+        assert!(has(&r, FIXED_SOURCE, 0xe016));
+        assert!(has(&r, FIXED_SOURCE, 0xe01e));
+        assert!(has(&r, FIXED_SOURCE, 0xd100));
+        assert!(has(&r, FIXED_SOURCE, 0xe02b));
+        assert!((0xe025..0xe02b).all(|p| !has(&r, FIXED_SOURCE, p)));
+        assert!(
+            r.unresolved[&Loc {
+                src: FIXED_SOURCE,
+                addr: 0xe013
+            }]
+                .contains(&Miss::Computed)
+        );
+    }
+}
+
+#[test]
+fn stub_tables_require_exact_coverage_and_an_independent_end() {
+    for (addr, bytes) in [
+        (0xe01c, &[0xea, 0xea][..]),
+        (0xe025, &[0x17, 0xe0]),
+        (0xe025, &[0x1e, 0xe0]),
+        (0xe029, &[0, 0xd1]),
+        (0xe01f, &[0, 0xd2]),
+        (0xe01f, &[0x2a, 0xe0]),
+        (0xe017, &[0x27, 0xe0]),
+        (0xe017, &[0x10, 0x20]),
+        (0xe01a, &[0x26, 0xe0]),
+        (0xe01d, &[0xf9]),
+        (0xe024, &[0xea]),
+    ] {
+        let mut rom = stub_table();
+        fixed(&mut rom, addr, bytes);
+        let r = analyze(&Image::new(&rom), &[], Config::default());
+        for p in [0xe016, 0xe01c, 0xe01e] {
+            assert!(!has(&r, FIXED_SOURCE, p), "{addr:x} {bytes:x?} -> {p:x}");
+        }
+    }
+}
+
+#[test]
+fn a_reached_return_alone_does_not_imply_stub_dispatch() {
+    let mut rom = stub_table();
+    fixed(&mut rom, 0xfffc, &[0, 0xe1]);
+    fixed(&mut rom, 0xe100, &[0x20, 0x2b, 0xe0, 0x4c, 0, 0xe0]);
+    fixed(&mut rom, 0xe016, &[0xe8, 0x4c, 0x24, 0xe0]);
+    fixed(&mut rom, 0xe027, &[0x16, 0xe0]);
+    let r = analyze(&Image::new(&rom), &[], Config::default());
+    assert!(has(&r, FIXED_SOURCE, 0xe016));
+    assert!(has(&r, FIXED_SOURCE, 0xe01c));
+    assert!(!has(&r, FIXED_SOURCE, 0xe01e));
+}

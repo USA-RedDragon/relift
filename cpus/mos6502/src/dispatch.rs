@@ -400,6 +400,76 @@ impl Table {
         })
     }
 
+    /// An already reached return separates a run of possible stubs from the
+    /// vector. This form uses the indexed load base, not the first pointer.
+    fn stub_region<'a>(&self, jump: u16, at: impl Fn(u16) -> Option<&'a [u8]>) -> bool {
+        matches!(at(jump), Some([0x6c, _, _]))
+            && matches!(self.low.checked_sub(jump), Some(6..=772))
+            && at(self.low - 1) == Some(&[0x60][..])
+    }
+
+    /// Tile the gap up to the reached RTS before looking at any table word.
+    /// Each stub is an optional direct call followed by an unconditional
+    /// transfer. The first reached start or direct callee above the array
+    /// must agree with its size, and the words must permute the stub starts.
+    pub fn stub_targets<'a>(
+        &self,
+        jump: u16,
+        at: impl Fn(u16) -> Option<&'a [u8]>,
+        read: impl Fn(u16) -> Option<u8>,
+        code: impl Fn(u16) -> bool,
+        boundary: impl Fn(u16) -> bool,
+    ) -> Option<Vec<u16>> {
+        if self.last != 127 || !self.stub_region(jump, &at) {
+            return None;
+        }
+        let first = jump + 3;
+        let stop = self.low - 1;
+        let word = |p: u16| Some(u16::from_le_bytes([read(p)?, read(p.checked_add(1)?)?]));
+        let mut pc = first;
+        let mut starts = Vec::new();
+        let mut calls = Vec::new();
+        let mut exits = Vec::new();
+        while pc < stop {
+            if starts.len() == 128 {
+                return None;
+            }
+            starts.push(pc);
+            if read(pc)? == 0x20 {
+                calls.push(word(pc + 1)?);
+                pc = pc.checked_add(3)?;
+            }
+            let (size, dest) = match read(pc)? {
+                0x4c => (3, word(pc.checked_add(1)?)?),
+                0x80 => (
+                    2,
+                    pc.checked_add(2)?
+                        .checked_add_signed(i16::from(read(pc + 1)? as i8))?,
+                ),
+                _ => return None,
+            };
+            exits.push(dest);
+            pc = pc.checked_add(size)?;
+        }
+        if pc != stop {
+            return None;
+        }
+        let end = self.low.checked_add(2 * starts.len() as u16)?;
+        if (self.low..end).any(|p| at(p).is_some())
+            || (at(end).is_none() && !calls.contains(&end))
+            || calls.iter().chain(&exits).any(|&p| {
+                (self.low..end).contains(&p)
+                    || ((first..stop).contains(&p) && starts.binary_search(&p).is_err())
+                    || !code(p)
+            })
+        {
+            return None;
+        }
+        let mut targets = inline_words(self.low, end, read, boundary, |_| Some(true), code)?;
+        targets.sort_unstable();
+        (targets == starts).then_some(targets)
+    }
+
     /// Require a bounded index or a code boundary at the first entry.
     /// Reject the whole vector when any selected destination fails to decode.
     pub fn targets(
@@ -475,21 +545,50 @@ impl Flagged {
         code: impl Fn(u16) -> bool,
         boundary: impl Fn(u16) -> bool,
     ) -> Option<Vec<u16>> {
-        let mut targets = Vec::new();
-        for i in 0..self.words - self.flags {
-            let addr = self.words + i * 2;
-            if i != 0 && (boundary(self.flags + i) || boundary(addr) || boundary(addr + 1)) {
-                return None;
-            }
-            if read(self.flags + i)? == 0 {
-                continue;
-            }
+        let targets = inline_words(
+            self.words,
+            self.end,
+            &read,
+            &boundary,
+            |i| {
+                if i != 0 && boundary(self.flags + i) {
+                    return None;
+                }
+                Some(read(self.flags + i)? != 0)
+            },
+            |target| !(self.start..self.words).contains(&target) && code(target),
+        )?;
+        targets.contains(&self.end).then_some(targets)
+    }
+}
+
+/// A separately established end delimits a contiguous array selected by a
+/// doubled byte. Reject the entire layout if any enabled word fails.
+fn inline_words(
+    base: u16,
+    end: u16,
+    read: impl Fn(u16) -> Option<u8>,
+    boundary: impl Fn(u16) -> bool,
+    enabled: impl Fn(u16) -> Option<bool>,
+    code: impl Fn(u16) -> bool,
+) -> Option<Vec<u16>> {
+    let bytes = end.checked_sub(base)?;
+    if !(2..=256).contains(&bytes) || bytes % 2 != 0 {
+        return None;
+    }
+    let mut targets = Vec::new();
+    for i in 0..bytes / 2 {
+        let addr = base + i * 2;
+        if i != 0 && (boundary(addr) || boundary(addr + 1)) {
+            return None;
+        }
+        if enabled(i)? {
             let target = u16::from_le_bytes([read(addr)?, read(addr + 1)?]);
-            if (self.start..self.end).contains(&target) || !code(target) {
+            if (base..end).contains(&target) || !code(target) {
                 return None;
             }
             targets.push(target);
         }
-        targets.contains(&self.end).then_some(targets)
     }
+    Some(targets)
 }

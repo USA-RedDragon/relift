@@ -178,7 +178,15 @@ pub fn roots(
                 incoming.required.extend(flags.edges());
                 Some(targets)
             } else {
-                table.targets(read, code, |p| jump.is_some() && boundary(p))
+                table
+                    .targets(read, code, |p| jump.is_some() && boundary(p))
+                    .or_else(|| {
+                        let (_, pc) = indexed?;
+                        if start.source != FIXED_SOURCE {
+                            return None;
+                        }
+                        table.stub_targets(pc, at, read, code, boundary)
+                    })
             };
             if let Some(targets) = targets {
                 out.push(TableRoots {
