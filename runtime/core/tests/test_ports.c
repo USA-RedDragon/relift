@@ -796,6 +796,33 @@ TEST(ports_input_script_skips_bad_lines_and_keeps_the_next_step)
     unlink(path);
 }
 
+TEST(ports_input_script_keeps_notes_local_to_the_followed_file)
+{
+    rl_ports_script_reset();
+    char path[512];
+    snprintf(path, sizeof path, "%s/rl_switch_XXXXXX", t_tmpdir());
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    CHECK(fputs("#1 pos old\n#2 pos partial", f) >= 0);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(rl_ports_follow_script(path));
+    rl_ports_script_frame(1);
+    f = fopen(path, "w");
+    CHECK(f != NULL);
+    CHECK(fputs("1:p1.a\n", f) >= 0);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(rl_ports_follow_script(path));
+    rl_ports_script_frame(1);
+    float value = 0;
+    CHECK(rl_ports_script_value("p1", "a", &value));
+    char text[32];
+    CHECK(!relift_record_expected("pos", text, sizeof text, NULL));
+    rl_ports_script_reset();
+    unlink(path);
+}
+
 TEST(ports_input_script_rejects_overflowing_note_frames)
 {
     rl_ports_script_reset();

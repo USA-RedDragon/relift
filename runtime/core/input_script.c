@@ -119,6 +119,8 @@ static FILE *g_follow;
 static char g_pending[SCRIPT_STEP_TEXT_MAX];
 static size_t g_npending;
 static bool g_pending_bad;
+static char g_note_line[SCRIPT_STEP_TEXT_MAX * 2];
+static size_t g_note_len;
 /** @brief A followed file is read only this many frames ahead of the current one, so a long recording streams. */
 #define SCRIPT_AHEAD_FRAMES 600u
 #define SCRIPT_FOLLOW_STEPS (SCRIPT_STEPS_MAX / 2)
@@ -303,6 +305,8 @@ static void stop_follow_locked(void)
     g_follow = NULL;
     g_npending = 0;
     g_pending_bad = false;
+    g_note_len = 0;
+    g_nnotes = 0;
 }
 
 bool rl_ports_follow_script(const char *path)
@@ -399,22 +403,20 @@ static void read_follow_locked(void)
     char buf[4096];
     size_t got;
     bool appended = false, stop = false;
-    static char line[SCRIPT_STEP_TEXT_MAX * 2];
-    static size_t nline;
     while (!stop && (got = fread(buf, 1, sizeof buf, g_follow)) > 0) {
         appended = true;
         for (size_t i = 0; i < got; i++) {
-            if (nline || (!g_npending && buf[i] == '#')) {
+            if (g_note_len || (!g_npending && buf[i] == '#')) {
                 if (buf[i] == '\n') {
-                    add_note_locked(line, nline);
-                    nline = 0;
+                    add_note_locked(g_note_line, g_note_len);
+                    g_note_len = 0;
                     if (g_nnotes && far_enough_locked(g_notes[g_nnotes - 1].frame)) {
                         fseek(g_follow, (long)(i + 1) - (long)got, SEEK_CUR);
                         stop = true;
                         break;
                     }
-                } else if (nline + 1 < sizeof line) {
-                    line[nline++] = buf[i];
+                } else if (g_note_len + 1 < sizeof g_note_line) {
+                    g_note_line[g_note_len++] = buf[i];
                 }
                 continue;
             }
@@ -854,7 +856,6 @@ void rl_ports_script_reset(void)
     g_mouse_x = g_mouse_y = 0.5f;
     g_mouse_wheel = 0;
     g_mouse_held = g_mouse_pressed = 0;
-    g_nnotes = 0;
     pthread_mutex_unlock(&g_lock);
     pthread_mutex_lock(&g_set_lock);
     if (g_set_follow)
