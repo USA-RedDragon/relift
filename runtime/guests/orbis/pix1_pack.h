@@ -5,8 +5,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
-enum { RL_PIX1_ROWS = 64, RL_PIX1_SLOTS = 16, RL_PIX1_PREFIX = 48,
+enum { RL_PIX1_ROWS = 64, RL_PIX1_SLOTS = 16, RL_PIX1_EXACT_MAX = 128, RL_PIX1_PREFIX = 48,
        RL_PIX1_ROW_WORDS = 5, RL_PIX1_PAIR_WORDS = 14 };
 
 typedef struct {
@@ -29,11 +30,23 @@ typedef struct {
 
 typedef struct {
     uint32_t header[RL_PIX1_PREFIX + RL_PIX1_ROWS * RL_PIX1_ROW_WORDS];
-    uint32_t directory[RL_PIX1_SLOTS * RL_PIX1_PAIR_WORDS];
+    uint32_t directory[RL_PIX1_EXACT_MAX * RL_PIX1_PAIR_WORDS];
     uint32_t fault, header_words, directory_words, memory_bytes, slot_count;
     uint64_t versions[RL_PIX1_ROWS];
-    struct { uint64_t view, version; } slots[RL_PIX1_SLOTS];
+    struct { uint64_t view, version; } slots[RL_PIX1_EXACT_MAX];
 } rl_pix1_packed;
+
+/** @brief Internal wire writer for one validated, active binding. */
+static inline void rl_pix1_write_slot(rl_pix1_packed *out, uint32_t i, const rl_pix1_pair *p)
+{
+    uint32_t *row = out->directory + RL_PIX1_PAIR_WORDS * i;
+    row[0] = p->use_id;
+    row[1] = 1;
+    memcpy(row + 2, p->image, sizeof p->image);
+    memcpy(row + 10, p->sampler, sizeof p->sampler);
+    out->slots[i].view = p->view;
+    out->slots[i].version = p->version;
+}
 
 /** @brief Return NULL on success or a static refusal without changing either output.
  * Supply stable authorized spans and typed pairs, zero unwritten users and

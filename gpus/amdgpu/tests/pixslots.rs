@@ -48,6 +48,13 @@ fn inspect(slots: u32, module: &PixelAot) {
         module.exact_slots,
         (0..slots).chain([slots - 1]).collect::<Vec<_>>()
     );
+    assert_eq!(module.slot_views, vec![1; slots as usize]);
+    assert_eq!(module.uses.len(), slots as usize + 1);
+    for (i, u) in module.uses.iter().enumerate() {
+        assert_eq!(u.id, i as u32 + 1);
+        assert_eq!((u.opcode, u.dim, u.dmask), (39, 1, 15));
+        assert!(u.sampler_sgpr.is_some());
+    }
     let mut ops = &module.fragment[5..];
     let mut bindings = Vec::new();
     let mut samples = 0;

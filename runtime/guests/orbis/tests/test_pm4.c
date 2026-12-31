@@ -1277,6 +1277,7 @@ static void triangle_mip_pixels(bool lifted)
 #include "test_ps_desc_image.h"
 #include "test_ps_desc_views.h"
 #include "test_pix_typed.h"
+#include "test_pixhost.h"
 #include "test_checked_sampler_bind.h"
 #include "test_fast_images.h"
 #include "inline_surface_test.inc"

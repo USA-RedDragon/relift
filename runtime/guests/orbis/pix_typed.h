@@ -54,4 +54,25 @@ const char *rl_pix1_pack_typed(const rl_pix1_source *s, const rl_pix1_views *vie
                                const rl_pix1_context *ctx, const rl_ps_desc_pin *pins,
                                void *memory, size_t capacity, rl_pix1_packed *out, rl_pix1_binding *bindings);
 
+enum { RL_PIX1_FETCH = 1, RL_PIX1_SAMPLE, RL_PIX1_COMPARE };
+
+/** @brief Frozen direct module: slot and sampler kind per original use, class
+ * per binding. Kind from sampler presence and depth_compare, independent of
+ * descriptor bits. Supply the full math bank byte count if required, zero
+ * otherwise, dense color attachment count and other stages' descriptor totals. */
+typedef struct {
+    rl_pix1_views views;
+    const uint32_t *exact_slots, *sampler_kinds;
+    uint32_t colors, math_bytes, other_samplers, other_images, other_buffers;
+} rl_pix1_exact_layout;
+
+/** @brief Direct profile only. One pair and independent prepared pin per use
+ * in ID order, including aliases and untaken paths. Return K active recipes
+ * in binding order or a named refusal without changing any output. As for
+ * rl_pix1_pack_typed, all spans are stable and outputs disjoint. No device
+ * objects created; owner checks remaining allocations and lifetime. */
+const char *rl_pix1_pack_exact(const rl_pix1_source *s, const rl_pix1_exact_layout *m,
+                               const rl_pix1_context *ctx, const rl_ps_desc_pin *pins,
+                               void *memory, size_t capacity, rl_pix1_packed *out, rl_pix1_binding *bindings);
+
 #endif

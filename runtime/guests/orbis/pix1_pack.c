@@ -114,16 +114,8 @@ const char *rl_pix1_pack(const rl_pix1_source *s, void *memory, size_t capacity,
     }
     memset(out->directory, 0, directory * sizeof(uint32_t));
     memset(out->slots, 0, s->slot_capacity * sizeof out->slots[0]);
-    for (uint32_t i = 0; i < count; ++i) {
-        const rl_pix1_pair *p = list[i];
-        uint32_t *row = out->directory + RL_PIX1_PAIR_WORDS * i;
-        row[0] = p->use_id;
-        row[1] = 1;
-        memcpy(row + 2, p->image, sizeof p->image);
-        memcpy(row + 10, p->sampler, sizeof p->sampler);
-        out->slots[i].view = p->view;
-        out->slots[i].version = p->version;
-    }
+    for (uint32_t i = 0; i < count; ++i)
+        rl_pix1_write_slot(out, i, list[i]);
     out->header_words = words;
     out->directory_words = directory;
     out->memory_bytes = bytes;

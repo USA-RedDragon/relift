@@ -239,3 +239,148 @@ const char *rl_pix1_pack_typed(const rl_pix1_source *s, const rl_pix1_views *vie
     memcpy(bindings, plan, k * sizeof *bindings);
     return NULL;
 }
+
+static const char *device(const rl_pix1_exact_layout *m, const VkPhysicalDeviceLimits *l)
+{
+    uint64_t k = m->views.slot_count, buffers = 4 + (m->math_bytes != 0);
+    if (m->colors > 8 || m->colors > l->maxFragmentOutputAttachments)
+        return "PIX1 maxFragmentOutputAttachments";
+    if (k > l->maxSamplerAllocationCount)
+        return "PIX1 maxSamplerAllocationCount";
+    if (l->maxBoundDescriptorSets < 2)
+        return "PIX1 maxBoundDescriptorSets";
+    if (k > l->maxPerStageDescriptorSamplers)
+        return "PIX1 maxPerStageDescriptorSamplers";
+    if (k > l->maxPerStageDescriptorSampledImages)
+        return "PIX1 maxPerStageDescriptorSampledImages";
+    if (k + m->other_samplers > l->maxDescriptorSetSamplers)
+        return "PIX1 maxDescriptorSetSamplers";
+    if (k + m->other_images > l->maxDescriptorSetSampledImages)
+        return "PIX1 maxDescriptorSetSampledImages";
+    if (buffers > l->maxPerStageDescriptorStorageBuffers)
+        return "PIX1 maxPerStageDescriptorStorageBuffers";
+    if (buffers + m->other_buffers > l->maxDescriptorSetStorageBuffers)
+        return "PIX1 maxDescriptorSetStorageBuffers";
+    if (k + buffers + m->colors > l->maxPerStageResources)
+        return "PIX1 maxPerStageResources";
+    if (buffers + m->colors > l->maxFragmentCombinedOutputResources)
+        return "PIX1 maxFragmentCombinedOutputResources";
+    if (m->math_bytes > l->maxStorageBufferRange || 4 * RL_PIX1_PAIR_WORDS * k > l->maxStorageBufferRange)
+        return "PIX1 maxStorageBufferRange";
+    return NULL;
+}
+
+static bool same_view(const rl_ps_desc_pin *a, const rl_ps_desc_pin *b)
+{
+    const rl_orbis_texture *x = &a->image->texture, *y = &b->image->texture;
+    return a->version == b->version && !memcmp(a->words, b->words, 8 * sizeof(uint32_t)) &&
+           x->image.address == y->image.address && x->image.width == y->image.width &&
+           x->image.height == y->image.height && x->image.pitch == y->image.pitch &&
+           x->image.bytes_per_pixel == y->image.bytes_per_pixel && x->image.mode == y->image.mode &&
+           x->image.pipe_bank_xor == y->image.pipe_bank_xor && x->image.storage_rows == y->image.storage_rows &&
+           x->first_layer == y->first_layer && x->depth == y->depth && x->face_stride == y->face_stride;
+}
+
+static bool same_sampler(const rl_ps_desc_pin *a, const rl_ps_desc_pin *b)
+{
+    const rl_orbis_texture *x = &a->image->texture, *y = &b->image->texture;
+    return !memcmp(a->words + 8, b->words + 8, 4 * sizeof(uint32_t)) &&
+           x->mag_linear == y->mag_linear && x->min_linear == y->min_linear && x->mip_linear == y->mip_linear &&
+           x->clamp_x == y->clamp_x && x->clamp_y == y->clamp_y && x->clamp_z == y->clamp_z &&
+           x->min_lod == y->min_lod && x->max_lod == y->max_lod && x->volume == y->volume &&
+           x->white_border == y->white_border && x->transparent_border == y->transparent_border &&
+           x->depth_compare == y->depth_compare && x->depth_compare_op == y->depth_compare_op;
+}
+
+static const char *direct(const rl_pix1_source *s, const rl_pix1_exact_layout *m,
+                          const rl_pix1_context *ctx, const rl_ps_desc_pin *pins,
+                          rl_pix1_binding *plan, const rl_pix1_pair **list)
+{
+    const rl_pix1_views *v = &m->views;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < v->use_count; ++i) {
+        const rl_pix1_pair *p = s->pairs + i;
+        const rl_ps_desc_pin *pin = pins + i;
+        rl_pix1_typed_use use = v->uses[i];
+        uint32_t j = m->exact_slots[i];
+        if (p->use_id != i + 1)
+            return "PIX1 exact use ID";
+        if (j > count || j >= v->slot_count)
+            return "PIX1 exact slot order";
+        if (!lookup(v->slot_views[j]))
+            return "PIX1 missing view class";
+        if (use.class_id != v->slot_views[j])
+            return "PIX1 exact view class";
+        uint32_t kind = rl_ps_desc_load(use.op) ? RL_PIX1_FETCH :
+                        use.class_id == SHADOW ? RL_PIX1_COMPARE : RL_PIX1_SAMPLE;
+        if (kind != m->sampler_kinds[i] || !pin->pair.sampler)
+            return "PIX1 exact sampler kind";
+        if (!p->view || !pin->image)
+            return "PIX1 missing view";
+        if (pin->image->texture.depth_compare != (kind == RL_PIX1_COMPARE))
+            return "PIX1 exact sampler kind";
+        rl_pix1_binding recipe;
+        const char *why = rl_pix1_recipe(ctx, use, p, pin, &recipe);
+        if (why)
+            return !strcmp(why, "PIX1 typed pin") ? "PIX1 descriptor changed" : why;
+        if (j < count) {
+            const rl_ps_desc_pin *first = plan[j].pin;
+            if (m->sampler_kinds[list[j]->use_id - 1] != kind || first->pair.view != pin->pair.view ||
+                first->pair.sampler != pin->pair.sampler || !same_view(first, pin) || !same_sampler(first, pin))
+                return "PIX1 exact alias";
+            continue;
+        }
+        for (uint32_t a = 0; a < count; ++a) {
+            const rl_ps_desc_pin *old = plan[a].pin;
+            if (old->pair.view == pin->pair.view && (plan[a].class_id != use.class_id || !same_view(old, pin)))
+                return "PIX1 view alias";
+            if (old->pair.sampler == pin->pair.sampler && !same_sampler(old, pin))
+                return "PIX1 sampler alias";
+        }
+        list[count] = p;
+        plan[count++] = recipe;
+    }
+    return count == v->slot_count ? NULL : "PIX1 exact slot order";
+}
+
+const char *rl_pix1_pack_exact(const rl_pix1_source *s, const rl_pix1_exact_layout *m,
+                               const rl_pix1_context *ctx, const rl_ps_desc_pin *pins,
+                               void *memory, size_t capacity, rl_pix1_packed *out, rl_pix1_binding *bindings)
+{
+    if (!s || !m || !ctx || !ctx->limits || !pins || !out || !bindings || !s->pairs ||
+        !m->views.uses || !m->exact_slots || !m->sampler_kinds)
+        return "PIX1 exact input";
+    if (!m->views.slot_views)
+        return "PIX1 missing view class";
+    uint32_t k = m->views.slot_count;
+    if (!k || k > RL_PIX1_EXACT_MAX || s->slot_capacity != k)
+        return "PIX1 exact slot count";
+    if (s->use_count != m->views.use_count || s->pair_count != s->use_count ||
+        s->use_count < k || s->use_count > 4096)
+        return "PIX1 exact use count";
+    const char *why = device(m, ctx->limits);
+    if (why)
+        return why;
+    rl_pix1_source ranges = *s;
+    ranges.slot_capacity = ranges.use_count = ranges.pair_count = 0;
+    ranges.pairs = NULL;
+    if (ranges.max_storage_bytes > ctx->limits->maxStorageBufferRange)
+        ranges.max_storage_bytes = ctx->limits->maxStorageBufferRange;
+    if (4 * RL_PIX1_PAIR_WORDS * k > ranges.max_storage_bytes)
+        return "PIX1 maxStorageBufferRange";
+    const rl_pix1_pair *list[RL_PIX1_EXACT_MAX];
+    rl_pix1_binding plan[RL_PIX1_EXACT_MAX];
+    why = direct(s, m, ctx, pins, plan, list);
+    if (why)
+        return why;
+    why = rl_pix1_pack(&ranges, memory, capacity, out);
+    if (why)
+        return !strcmp(why, "PIX1 device limit") ? "PIX1 maxStorageBufferRange" : why;
+    out->header[45] = k;
+    out->slot_count = k;
+    out->directory_words = RL_PIX1_PAIR_WORDS * k;
+    for (uint32_t j = 0; j < k; ++j)
+        rl_pix1_write_slot(out, j, list[j]);
+    memcpy(bindings, plan, k * sizeof *bindings);
+    return NULL;
+}
