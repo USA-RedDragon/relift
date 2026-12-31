@@ -50,6 +50,25 @@ fn scalar_reference_values_and_flags() {
 }
 
 #[test]
+fn shifted_add_requires_agreement_on_carry() {
+    for (op, x, y, word, scc) in [
+        (0x97040200, 0x80000000, 0, 0, None),
+        (0x97840200, 0x3fffffff, 4, 0, Some(true)),
+        (0x98040200, 1, 2, 10, Some(false)),
+        (0x98840200, 0xffffffff, 17, 1, Some(true)),
+    ] {
+        let regs = [(0, x), (2, y)];
+        let p = run(&[op], 1, Some(true), &regs, &[]).unwrap();
+        assert_eq!(p.scalar(4), Some(word));
+        assert_eq!(p.scc(), scc, "shifted add carry disagreement");
+        if scc.is_none() {
+            let branch = run(&[op, 0xbf840000], 1, Some(true), &regs, &[]);
+            assert_eq!(branch.err(), Some("NGG undefined SCC vote"));
+        }
+    }
+}
+
+#[test]
 fn alias_shift_is_masked_before_writing_the_pair() {
     let p = run(&[0x8f80ff00, 97], 1, None, &[(0, 3), (1, 7)], &[]).unwrap();
     assert_eq!(p.scalar(0), Some(0));
