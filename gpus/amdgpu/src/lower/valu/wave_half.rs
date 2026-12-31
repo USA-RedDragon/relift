@@ -1,5 +1,12 @@
 use super::{Arg, EXEC_LO, Inst, Res, Subword, Tx, half, mix, unsupported};
 
+/// One instruction only. The caller supplies the sticky FAST fault variable
+/// and must suppress every later effect of a failed group, including export.
+pub(in crate::lower) struct MixStop {
+    pub(in crate::lower) fault: u32,
+    pub(in crate::lower) select: u32,
+}
+
 #[derive(Clone, Copy)]
 enum Form {
     Expand,
@@ -108,9 +115,6 @@ impl Tx {
             return unsupported(i, "MIX reserved fields");
         }
         let clamp = w & 0x8000 != 0;
-        if select != 6 && !clamp {
-            return unsupported(i, "MIX half NaN payload unproved");
-        }
         if clamp
             && (self.compute_sdwa_dx10_clamp.or(self.dx10_clamp) != Some(true)
                 || self.dx10_clamp == Some(false))

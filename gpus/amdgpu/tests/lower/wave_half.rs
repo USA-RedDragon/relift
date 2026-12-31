@@ -231,6 +231,7 @@ fn refusals() {
         (pack, "PKRTZ controls"),
         (mix(33, 0, int(0), 4), "MIX half NaN payload"),
         (mix(34, 0, int(0), 4), "MIX half NaN payload"),
+        (mix(33, 0x1000, int(0), 0), "MIX half NaN payload"),
         (reserved, "MIX reserved"),
         (
             vec![0xcc20_0003, v(2) | 242 << 9 | int(0) << 18 | 2 << 27],

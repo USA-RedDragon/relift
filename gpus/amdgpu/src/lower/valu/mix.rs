@@ -83,6 +83,14 @@ impl Tx {
         select: u32,
         clamp: bool,
     ) -> Res<()> {
+        let stop = if select != 6 && !clamp {
+            let Some(stop) = self.mix_stop.take().filter(|stop| stop.select == select) else {
+                return unsupported(i, "MIX half NaN payload unproved");
+            };
+            Some(stop.fault)
+        } else {
+            None
+        };
         let target = Subword::new(i, select)?;
         let dst = self.vfield(i, "VDST")?;
         let abs = self.vfield(i, "NEG_HI")?;
@@ -123,6 +131,14 @@ impl Tx {
             } else {
                 result
             };
+            if let Some(fault) = stop {
+                let mag = t.opk(op::BITWISE_AND, result, 0x7fff);
+                let nan = t.testk(op::U_GREATER_THAN, mag, 0x7c00);
+                let flag = t.selk(nan, 1 << 11, 0);
+                let old = t.ld(fault);
+                let next = t.op(op::BITWISE_OR, old, flag);
+                t.st(fault, next);
+            }
             target.store(t, dst, lane, result, 2);
             Ok(())
         })
