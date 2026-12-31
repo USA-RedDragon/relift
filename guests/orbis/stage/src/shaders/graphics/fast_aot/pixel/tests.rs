@@ -63,8 +63,10 @@ fn pixel_original_and_executable_are_separate() {
         if let Some(path) = std::env::var_os("PAIR_BIND_FIXTURES") {
             let root = std::path::PathBuf::from(path);
             let raw = [pin.header(), pin.payload(), pin.reachable()].concat();
-            std::fs::write(root.join(format!("{name}.bind")), bytes(&raw)).unwrap();
-            std::fs::write(root.join(format!("{name}.bound")), bytes(pin.fragment())).unwrap();
+            let bind = root.join(format!("{name}.bind"));
+            let bound = root.join(format!("{name}.bound"));
+            relift_cache::write_if_changed(&bind, &bytes(&raw)).unwrap();
+            relift_cache::write_if_changed(&bound, &bytes(pin.fragment())).unwrap();
         }
         *data.last_mut().unwrap() ^= 1;
         let alternate = PixelBinding::compile(&h, &data).unwrap();
