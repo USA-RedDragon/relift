@@ -150,7 +150,7 @@ fn trace(
     let d = if global_root.is_some() {
         Definitions::analyze_global_rows(g)
     } else {
-        Definitions::analyze(g)
+        Definitions::analyze_vertex_matrix(g)
     }
     .ok_or(Control)?;
     let exec = [126, 127].map(|r| d.before(first, Scalar(r)));
@@ -638,7 +638,7 @@ impl Trace<'_> {
                 }
                 "V_MOV_B32" if self.constants.values.is_empty() => self.retained_move(at)?,
                 "V_MAC_F32" | "V_MAD_F32" => self.constant_alu(at)?,
-                "V_MOV_B32" | "V_MUL_F32" if !self.constants.values.is_empty() => {
+                _ if !self.constants.values.is_empty() && matrix_alu(&i).is_some() => {
                     self.constant_alu(at)?
                 }
                 _ => return Err(Escape),

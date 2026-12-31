@@ -333,7 +333,8 @@ fn rewrite_indexed_reads(
     fetches: &[relift_gpu_amdgpu::cfg::vertex_tables::Fetch],
     blocks: &[ConstantBlock],
 ) -> Result<Vec<Option<Inst>>, String> {
-    let defs = Definitions::analyze(graph).ok_or("NGG indexed matrix remap definitions")?;
+    let defs =
+        Definitions::analyze_vertex_matrix(graph).ok_or("NGG indexed matrix remap definitions")?;
     let mut rewritten = vec![None; graph.nodes.len()];
     for (at, node) in graph.nodes.iter().enumerate() {
         if !retained(at, removed, fetches, blocks) {

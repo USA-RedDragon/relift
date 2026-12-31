@@ -386,9 +386,15 @@ fn project(
         ));
     }
     let rsq = p.iter().any(|i| i.name() == "V_RSQ_F32");
-    if rsq && (!o.wave64 || o.float_mode != 0xc0 || o.ieee || global || constants != 0) {
+    if rsq
+        && (!o.wave64
+            || o.float_mode != 0xc0
+            || o.ieee
+            || global
+            || o.ngg_clip_mask != 0 && constants != 0)
+    {
         return Err(LowerError::Unsupported(
-            "NGG V_RSQ_F32 requires wave64, FLOAT_MODE 0xc0, IEEE off and no global rows or matrices"
+            "NGG V_RSQ_F32 requires wave64, FLOAT_MODE 0xc0, IEEE off and no global rows or clipped matrices"
                 .into(),
         ));
     }
@@ -450,6 +456,19 @@ fn project(
             }
         }
         if wave.vertices && packed == Some(slot) {
+            if rsq
+                && constants != 0
+                && wave.position
+                && !wave.layer
+                && p[n + 1..]
+                    .iter()
+                    .any(|j| j.name() == "EXP" && matches!(j.field("TGT"), Some(32..=63)))
+                && crate::cfg::vertex_tables::matrix_alu(i).is_some()
+                && matrix.consume(i, constants, 8 + users, &reads, &mut defined)?
+            {
+                vertex.push(*i);
+                continue;
+            }
             if matches!(i.name(), "V_RSQ_F32" | "V_SIN_F32" | "V_COS_F32") && !wave.position {
                 reads.alu(i, &mut defined)?;
                 packed_arithmetic = true;

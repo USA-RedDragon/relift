@@ -3384,7 +3384,8 @@ fn translate_observed(
     t.ngg_arithmetic = matches!(
         variant,
         Variant::PackedArithmetic(_) | Variant::WideSnapshot(_)
-    );
+    ) || matches!(variant, Variant::Matrix(_))
+        && p.iter().any(|i| i.name() == "V_RSQ_F32");
     t.wide_snapshot = matches!(variant, Variant::WideSnapshot(_)).then_some(o.user_sgprs);
     t.depth_center = matches!(variant, Variant::DepthCenter);
     t.pixel_sqrt = layered

@@ -39,6 +39,17 @@ impl Definitions {
         Self::build(graph, None, false, false)
     }
 
+    pub fn analyze_vertex_matrix(graph: &Graph) -> Option<Self> {
+        if !graph
+            .nodes
+            .iter()
+            .any(|node| node.inst.name() == "V_RSQ_F32")
+        {
+            return Self::analyze(graph);
+        }
+        Self::build_with_matrix(graph, None, false, false, true)
+    }
+
     pub fn analyze_wave(graph: &Graph, size: WaveSize) -> Option<Self> {
         Self::build(graph, Some(size), false, false)
     }
@@ -100,9 +111,21 @@ impl Definitions {
         global_rows: bool,
         compute: bool,
     ) -> Option<Self> {
+        Self::build_with_matrix(graph, size, global_rows, compute, false)
+    }
+
+    fn build_with_matrix(
+        graph: &Graph,
+        size: Option<WaveSize>,
+        global_rows: bool,
+        compute: bool,
+        matrix: bool,
+    ) -> Option<Self> {
         Self::walk(graph, |_, out, from, inst| {
             let exec = [out[126], out[127]];
-            if !compute || !compute_vector_writes(out, from, inst) {
+            if matrix && inst.isa == Isa::Ps5 && super::vertex_tables::matrix_alu(inst).is_some() {
+                vector_write(out, from, inst);
+            } else if !compute || !compute_vector_writes(out, from, inst) {
                 transfer(out, from, inst, size, global_rows, compute);
             }
             if out[126..128] != exec {

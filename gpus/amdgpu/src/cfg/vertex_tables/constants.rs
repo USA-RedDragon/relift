@@ -200,6 +200,18 @@ pub(crate) fn matrix_alu(i: &Inst) -> Option<(usize, [Option<u32>; 3])> {
     let b = i.raw[1];
     let byte = |n: u32| (n & 255) as usize;
     match (i.name(), i.encoding().name) {
+        (
+            "V_RSQ_F32" | "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2"
+            | "V_CVT_F32_UBYTE3",
+            "ENC_VOP1",
+        ) if a & 511 >= 256 => Some((byte(a >> 17), [Some(a & 511), None, None])),
+        ("V_MUL_F32" | "V_MAX_F32", "VOP2_INST_LITERAL") if i.words() == 2 && a & 511 == 255 => {
+            Some((byte(a >> 17), [None, Some(256 | (a >> 9 & 255)), None]))
+        }
+        ("V_SUBREV_F32", "ENC_VOP2") if a & 511 >= 128 => Some((
+            byte(a >> 17),
+            [Some(a & 511), Some(256 | (a >> 9 & 255)), None],
+        )),
         ("V_MOV_B32", "ENC_VOP1") => Some((byte(a >> 17), [Some(a & 511), None, None])),
         ("V_MUL_F32", "ENC_VOP2") => Some((
             byte(a >> 17),
