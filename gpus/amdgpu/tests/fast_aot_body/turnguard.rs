@@ -18,6 +18,23 @@ fn split(extra: &[u32]) -> Vec<u32> {
     words
 }
 
+const NEXT: u32 = 0x7c00_2414 | (129 << 17);
+const SAVE: u32 = 0xbe90_246a;
+const RESTORE: u32 = 0xbefe_0410;
+
+/// Compare the successor before testing the current counter. Restore
+/// the current mask before writing the position, including retiring lanes.
+fn early(extra: &[u32]) -> Vec<u32> {
+    let mut words = split(extra);
+    let h = words.iter().position(|&w| w == CMP).unwrap();
+    words[h + 6] = NOP;
+    words[h + 1] += 2;
+    words[h + 9 + extra.len()] -= 4;
+    insert(&mut words, h + 7, &[SAVE, RESTORE]);
+    insert(&mut words, h, &[STEP, NEXT]);
+    words
+}
+
 fn checked(words: &[u32]) -> Result<Contract<'_>, String> {
     let graph = Graph::decode(Isa::Ps5, words).unwrap();
     Contract::check_turn_guarded(words, &graph, with_users(11))
@@ -25,13 +42,21 @@ fn checked(words: &[u32]) -> Result<Contract<'_>, String> {
 
 #[test]
 fn signed_limits() {
-    let words = split(&[]);
-    let ordinary = Graph::decode(Isa::Ps5, &words).unwrap();
+    boundaries(&split(&[]), "signed");
+}
+
+#[test]
+fn early_limits() {
+    boundaries(&early(&[]), "early");
+}
+
+fn boundaries(words: &[u32], tag: &str) {
+    let ordinary = Graph::decode(Isa::Ps5, words).unwrap();
     assert_eq!(
-        OrdinaryGraph::compare(&words, &ordinary).unwrap_err(),
+        OrdinaryGraph::compare(words, &ordinary).unwrap_err(),
         "FAST graph backward edge"
     );
-    let c = checked(&words).expect("guarded signed pretest");
+    let c = checked(words).expect("guarded signed pretest");
     for waves in [1, 2] {
         let module = emit(&c, waves, &loops::USERS11, false).unwrap();
         assert!(
@@ -40,17 +65,18 @@ fn signed_limits() {
                 .iter()
                 .any(|&(reg, lanes)| reg == 18 && lanes & 15 == 15)
         );
-        fixture(&format!("signed{waves}"), "reader", &module.reader);
+        fixture(&format!("{tag}{waves}"), "reader", &module.reader);
         for turns in [0, 1, 63, 64, 65, 255] {
             Case {
                 turns: Some(turns),
                 signed: true,
                 ..Case::default()
             }
-            .check(&format!("signed{waves}_{turns}"), &module);
+            .check(&format!("{tag}{waves}_{turns}"), &module);
         }
     }
 }
+
 fn insert(words: &mut Vec<u32>, at: usize, payload: &[u32]) {
     for branch in &mut words[10..12] {
         *branch += payload.len() as u32;
@@ -60,8 +86,12 @@ fn insert(words: &mut Vec<u32>, at: usize, payload: &[u32]) {
 
 #[test]
 fn independent_snapshot_and_signed_guards() {
-    let mut words = split(&[]);
-    let h = words.iter().position(|&w| w == CMP).unwrap();
+    mixed(split(&[]), CMP, "both");
+    mixed(early(&[]), STEP, "pair");
+}
+
+fn mixed(mut words: Vec<u32>, header: u32, tag: &str) {
+    let h = words.iter().position(|&w| w == header).unwrap();
     insert(
         &mut words,
         h - 1,
@@ -81,7 +111,7 @@ fn independent_snapshot_and_signed_guards() {
             signed: true,
             ..Case::default()
         }
-        .check(&format!("both{waves}"), &module);
+        .check(&format!("{tag}{waves}"), &module);
     }
 }
 
@@ -159,8 +189,14 @@ fn reject_effects_reactivation_and_wait_hazards() {
 
 #[test]
 fn refuse_partition_and_excess_work() {
-    let mut words = split(&[]);
-    let h = words.iter().position(|&w| w == CMP).unwrap();
+    reject_partition(split(&[]), CMP);
+    reject_partition(early(&[]), STEP);
+    let long = split(&vec![NOP; 8192]);
+    assert_eq!(checked(&long).unwrap_err(), "FAST loop work budget");
+}
+
+fn reject_partition(mut words: Vec<u32>, header: u32) {
+    let h = words.iter().position(|&w| w == header).unwrap();
     insert(
         &mut words,
         h - 1,
@@ -175,6 +211,110 @@ fn refuse_partition_and_excess_work() {
         ],
     );
     assert!(checked(&words).is_err());
-    let long = split(&vec![NOP; 8192]);
+}
+
+#[test]
+fn reject_early_hazards() {
+    let words = early(&[]);
+    let h = words.iter().position(|&w| w == STEP).unwrap();
+    let save = h + 9;
+    assert_eq!(&words[save..save + 4], &[SAVE, RESTORE, 0x7e0c_021e, COPY]);
+    for (at, bad) in [
+        (h - 1, 0xbe9d_0381),
+        (h, 0x8114_821d),
+        (h, 0x811d_811d),
+        (h + 1, NEXT ^ 1),
+        (h + 1, NEXT ^ (1 << 9)),
+        (h + 1, CMP),
+        (h + 2, NEXT),
+        (h + 3, words[h + 3] ^ (1 << 16)),
+        (h + 8, 0xbe94_0380),
+        (h + 8, STEP),
+        (h + 8, 0xbf84_0001),
+        (save, NOP),
+        (save, 0xbe94_246a),
+        (save + 1, FULL),
+        (save + 1, RESTORE + 2),
+        (save + 1, NOP),
+        (save + 3, NOP),
+    ] {
+        let mut changed = words.clone();
+        changed[at] = bad;
+        assert!(checked(&changed).is_err(), "mutation at {at}");
+    }
+    for (at, payload) in [
+        (h, &[0xd761_0013, (128 << 9) | 128][..]),
+        (h + 1, &[0xf420_07cc, 0xfa00_0004]),
+        (h + 2, &[0xe070_1000, 0x8001_0601]),
+        (h + 3, &[PRIM, 7]),
+        (save + 1, &[0xbe91_0380]),
+        (save + 1, &[FULL]),
+        (save + 1, &[0xbf84_0001]),
+        (save + 3, &[0xbf84_0001]),
+    ] {
+        let mut changed = words.clone();
+        changed[h + 13] -= payload.len() as u32;
+        if at > h + 3 {
+            changed[h + 3] += payload.len() as u32;
+        }
+        insert(&mut changed, at, payload);
+        assert!(checked(&changed).is_err(), "insert at {at}");
+    }
+    for extra in [
+        &[FULL][..],
+        &[BARRIER],
+        &[ALLOC],
+        &[0x7e24_0280],
+        &[STEP],
+        &[PRIM, 7],
+    ] {
+        assert!(checked(&early(extra)).is_err());
+    }
+    let register_control = early(&[0xbe90_1f00]);
+    assert_eq!(
+        checked(&register_control).unwrap_err(),
+        "FAST graph register control"
+    );
+    let pending = early(&[0xf420_07cc, 0xfa00_0004]);
+    let c = checked(&pending).unwrap();
+    assert_eq!(prove(c.graph()), Err("scalarOverwrite"));
+    assert!(emit(&c, 1, &loops::USERS11, false).is_err());
+    let long = early(&vec![NOP; 8192]);
     assert_eq!(checked(&long).unwrap_err(), "FAST loop work budget");
+}
+
+/// Issue before losing lanes. A restored lane still needs its load to
+/// retire before use, independently of the intervening EXEC changes.
+#[test]
+fn restored_lanes_need_wait() {
+    for wait in [NOP, VM0] {
+        let mut words = early(&[wait, 0x7e28_0313]);
+        let h = words.iter().position(|&w| w == STEP).unwrap();
+        words[h + 3] += 2;
+        words[h + 15] -= 2;
+        insert(&mut words, h + 9, &[0xe030_1004, 0x8006_1301]);
+        let c = checked(&words).unwrap();
+        if wait == VM0 {
+            prove(c.graph()).unwrap();
+        } else {
+            assert_eq!(prove(c.graph()), Err("vmRead"));
+            assert!(emit(&c, 1, &loops::USERS11, false).is_err());
+        }
+    }
+}
+
+/// A write under the smaller mask cannot serve every restored lane.
+#[test]
+fn restored_lanes_need_entry_bytes() {
+    let mut words = early(&[0x7e28_0313]);
+    let h = words.iter().position(|&w| w == STEP).unwrap();
+    words[h + 3] += 1;
+    words[h + 14] -= 1;
+    insert(&mut words, h + 10, &[0x7e26_0280]);
+    let c = checked(&words).unwrap();
+    let uses = analyze(c.graph(), 11).unwrap();
+    assert!(
+        uses.iter()
+            .any(|site| site.register == Vector(19) && site.verdict == Verdict::Entry(u64::MAX))
+    );
 }

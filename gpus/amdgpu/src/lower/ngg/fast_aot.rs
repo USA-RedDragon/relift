@@ -394,10 +394,12 @@ impl<'a> Contract<'a> {
                 for k in guard.header..=guard.latch {
                     let row = &contract.access[k];
                     let i = contract.graph.graph().nodes[k].inst;
+                    let mask_pair = k > guard.exit
+                        && matches!(i.name(), "S_AND_SAVEEXEC_B64" | "S_MOV_B64")
+                        && crate::cfg::scalar_writes(&i, WaveSize::Wave64) & (3 << 126) != 0;
+                    let exec = row.write.contains(&Scalar(126)) || row.write.contains(&Scalar(127));
                     if row.write.contains(&Vector(vector))
-                        || !i.name().starts_with("V_CMPX_")
-                            && (row.write.contains(&Scalar(126))
-                                || row.write.contains(&Scalar(127)))
+                        || exec && !i.name().starts_with("V_CMPX_") && !mask_pair
                     {
                         return Err("FAST signed invariant".into());
                     }
