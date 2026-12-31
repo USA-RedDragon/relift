@@ -83,11 +83,48 @@ fn inspect(slots: u32, module: &PixelAot) {
 
 #[test]
 fn exact_bindings() {
-    for slots in [1, 16, 17, 32, 64, 128] {
+    for slots in [1, 16, 17, 32, 61, 64, 65, 80, 96, 112, 127, 128] {
         let module = LIMITS
             .lower_exact(&program(slots), &launch(), 0)
             .expect("PIX1 direct slot class");
         inspect(slots, &module);
+    }
+}
+
+#[test]
+fn long_alias_run() {
+    let mut words = program(1);
+    words.splice(8..8, SAMPLE.into_iter().cycle().take(127 * SAMPLE.len()));
+    let module = LIMITS.lower_exact(&words, &launch(), 0).unwrap();
+    assert_eq!(module.exact_slots, vec![0; 129]);
+    if let Some(dir) = std::env::var_os("PIXSLOTS_DIR") {
+        let bytes: Vec<_> = module
+            .fragment
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        let path = std::path::PathBuf::from(dir).join("alias.spv");
+        relift_cache::write_if_changed(&path, &bytes).unwrap();
+    }
+    let mut ops = &module.fragment[5..];
+    let mut kills = 0;
+    let mut samples = 0;
+    while !ops.is_empty() {
+        let (op, next) = ops.split_at((ops[0] >> 16) as usize);
+        match op[0] & 65535 {
+            88 => samples += 1,
+            252 => kills += 1,
+            _ => (),
+        }
+        ops = next;
+    }
+    assert_eq!(samples, 129);
+    assert!(kills <= 6, "PIX1 per-read exits: {kills}");
+    for index in [0, 64, 128] {
+        let mut missing = words.clone();
+        missing[8 + index * SAMPLE.len() + 2] = 0xbf80_0000;
+        let err = LIMITS.lower_exact(&missing, &launch(), 0).unwrap_err();
+        assert!(err.to_string().contains("VM completion"), "{err}");
     }
 }
 

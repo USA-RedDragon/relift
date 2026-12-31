@@ -312,7 +312,48 @@ impl<'a> Invocation<'a> {
         self.exits.condition(t, n, self.issue)
     }
 
-    pub(super) fn instruction(&self, t: &mut Tx, n: usize, i: &Inst) -> Res<()> {
+    /// Keep small programs unchanged. For long ones avoid a chain of early
+    /// exits that drivers can turn into deeply nested conditionals. Split a
+    /// straight block after each read and guard the entire next span on the
+    /// sticky fault. Flush before the trailing ALU, exports or control edge.
+    pub(super) fn block(&self, t: &mut Tx, graph: &Graph, nodes: &[usize]) -> Res<()> {
+        let read = |&n: &usize| self.memory.rows[n].is_some();
+        let batch = self.memory.sites.len() > 64;
+        let mut pending = false;
+        for span in nodes.split_inclusive(|&n| {
+            read(&n) || self.exits.action(n) != exits::Action::Ordinary || self.exits.kill_before(n)
+        }) {
+            let ends_read = span.last().is_some_and(read);
+            if pending && !ends_read {
+                self.check(t);
+                pending = false;
+            }
+            let emit = |t: &mut Tx| {
+                for &n in span {
+                    let node = &graph.nodes[n];
+                    if matches!(node.flow, super::Flow::Next(_)) {
+                        self.instruction(t, n, &node.inst)?;
+                    }
+                }
+                Ok(())
+            };
+            if pending {
+                fast_scalar::guard(t, self.fault, emit)?;
+            } else {
+                emit(t)?;
+            }
+            pending = ends_read && batch;
+            if ends_read && !batch {
+                self.check(t);
+            }
+        }
+        if pending {
+            self.check(t);
+        }
+        Ok(())
+    }
+
+    fn instruction(&self, t: &mut Tx, n: usize, i: &Inst) -> Res<()> {
         if self.exits.emit_mask(t, n) {
             return Ok(());
         }
@@ -343,7 +384,6 @@ impl<'a> Invocation<'a> {
                     reads::emit(t, self.fault, lane, i)
                 }
             })?;
-            self.check(t);
             return Ok(());
         }
         if self.exits.kill_before(n) {

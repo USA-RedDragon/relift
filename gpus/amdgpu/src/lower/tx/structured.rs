@@ -547,15 +547,14 @@ impl Schedule<'_> {
                 t.m.emit_void(op::LABEL, &[run]);
             }
             match &step.body {
+                Body::Nodes(nodes) if let Some(live) = &self.live => {
+                    live.block(t, self.graph, nodes)?;
+                }
                 Body::Nodes(nodes) => {
                     let mut authorized = 0;
                     for (index, &n) in nodes.iter().enumerate() {
                         let node = &self.graph.nodes[n];
                         if matches!(node.flow, Flow::Next(_)) {
-                            if let Some(live) = &self.live {
-                                live.instruction(t, n, &node.inst)?;
-                                continue;
-                            }
                             if self.checked.is_some()
                                 && node.inst.name() == "EXP"
                                 && node.inst.field("TGT") == Some(9)
