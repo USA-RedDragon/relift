@@ -1,4 +1,5 @@
 #include "ps_bufhost.h"
+#include "ps_desc_record.h"
 #include "runner.h"
 
 #include <string.h>
@@ -179,6 +180,30 @@ TEST(ps_bufhost_invalid)
     f.launch[0] = 0;
     f.launch[2] = 65;
     CHECK_EQ(rl_ps_buf_request(&f.v, &q, &need), RL_PS_BUF_LIMIT);
+}
+
+TEST(ps_bufhost_mtbuf)
+{
+    fixture f;
+    setup(&f);
+    f.launch[1] = 16 << 16;
+    f.launch[2] = 2;
+    f.launch[3] = 0x11000fac;
+    f.recipe[0].kind = 3;
+    f.recipe[0].end = 12;
+    rl_ps_request q = claim(0, 41);
+    rl_ps_buf_need need;
+    CHECK_EQ(rl_ps_buf_request(&f.v, &q, &need), RL_PS_BUF_CONTROL);
+    CHECK_EQ(rl_ps_buf_pack(&f.v), RL_PS_BUF_OK);
+    CHECK_EQ(f.view[33], RL_PS_DESC_INVALID);
+    CHECK_EQ(f.v.used, RL_PS_BUF_DIRECTORY);
+    f.launch[3] = 0x110146da;
+    CHECK_EQ(rl_ps_buf_request(&f.v, &q, &need), RL_PS_BUF_OK);
+    CHECK_EQ(need.bytes, 28);
+    CHECK_EQ(need.descriptor[3], f.launch[3]);
+    f.recipe[0].kind = 2;
+    f.recipe[0].end = 0;
+    CHECK_EQ(rl_ps_buf_request(&f.v, &q, &need), RL_PS_BUF_CONTROL);
 }
 
 TEST(ps_bufhost_payload)

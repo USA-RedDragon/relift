@@ -4490,12 +4490,14 @@ static bool formatted_span(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const 
     default:
         width = 0;
     }
+    if (typed_end && !format)
+        return rl_orbis_pm4_fail(p, k, "NGG MTBUF unbound descriptor");
     if (typed_end)
         width = typed_end;
     bool valid = width && !(v[1] >> 30) && !(v[3] & 0xEEF80000) &&
                  (ordered_tables || (v[3] & 0x01000000)) &&
                  stride >= width && !((stride | v[0]) & 3) && v[2];
-    for (unsigned i = 0; i < 4; i++) {
+    for (unsigned i = 0; !typed_end && i < 4; i++) {
         unsigned sel = (v[3] >> (3 * i)) & 7;
         valid = valid && sel != 2 && sel != 3;
     }

@@ -39,7 +39,9 @@ static rl_ps_buf_error extent(const rl_ps_buf_recipe *r, rl_ps_buf_need *need)
         return RL_PS_BUF_SWIZZLE;
     if (d[3] & 0xcef80000u)
         return RL_PS_BUF_CONTROL;
-    for (unsigned i = 0; i < 4; ++i) {
+    if (r->kind == 3 && !(d[3] & 0x0007f000u))
+        return RL_PS_BUF_CONTROL;
+    for (unsigned i = 0; r->kind != 3 && i < 4; ++i) {
         unsigned sel = (d[3] >> (3 * i)) & 7;
         if (sel == 2 || sel == 3)
             return RL_PS_BUF_CONTROL;
