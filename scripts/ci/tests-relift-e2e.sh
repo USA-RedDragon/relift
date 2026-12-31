@@ -235,7 +235,16 @@ case ${1:-all} in
     esac
     [ ${#names[@]} -gt 0 ] || { echo "tests-relift-e2e.sh: part $1 has no tests" >&2; exit 1; }
     echo "part $1: ${names[*]}"
-    e2e_run e2e_linux
+    if [ "$1" = linux-small ]; then
+      (
+        RELIFT_TEST_LINUX_CACHE=$(mktemp -d "$CI_WORK/linux-small.XXXXXXXX")
+        export RELIFT_TEST_LINUX_CACHE
+        trap 'rm -rf -- "$RELIFT_TEST_LINUX_CACHE"' EXIT
+        e2e_run e2e_linux
+      )
+    else
+      e2e_run e2e_linux
+    fi
     exit
     ;;
 esac

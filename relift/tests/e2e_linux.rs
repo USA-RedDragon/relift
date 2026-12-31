@@ -905,6 +905,17 @@ fn built(
     (trampoline, cold, dev): (bool, bool, bool),
     sysroot: Option<&str>,
 ) -> (std::path::PathBuf, String) {
+    let shared = std::env::var("RELIFT_TEST_LINUX_CACHE").ok();
+    let slot;
+    let (project, cache) = if let Some(dir) = shared.as_deref() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        slot = project.join(format!("fixture-{id}"));
+        (slot.as_path(), dir)
+    } else {
+        (project, cache)
+    };
     built_with_env(
         project,
         program,
