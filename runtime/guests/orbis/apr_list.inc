@@ -21,13 +21,16 @@ static bool apr_list_state(uint64_t obj, ampr_object *s)
            (ampr_u32(tag) & 0xffff0000u) == APR_LIST_TAG;
 }
 
-static bool apr_read_state(uint64_t obj, ampr_object *s)
+/** @brief A recorded read must reach apr_pack for its locked byte check, never a legacy append. */
+static bool apr_read_state(uint64_t obj, ampr_object *s, bool *recorded)
 {
+    *recorded = false;
     if (!apr_strict)
         return rl_orbis_read(obj, s, sizeof *s);
     pthread_mutex_lock(&apr_local_lock);
     apr_packed_owner *o = apr_owner(obj);
-    const bool ok = !apr_local_resetting && rl_orbis_read(obj, s, sizeof *s) && (!o || !apr_packed_match(o, *s));
+    *recorded = o && o->list;
+    const bool ok = !apr_local_resetting && rl_orbis_read(obj, s, sizeof *s) && (!o || !apr_packed_cursor(o, *s));
     pthread_mutex_unlock(&apr_local_lock);
     return ok;
 }
@@ -68,10 +71,11 @@ static const char *apr_write_packet(uint64_t obj, ampr_object s, uint32_t *words
     return NULL;
 }
 
-static uint64_t apr_pack(const char *api, uint64_t obj, ampr_object s, uint32_t *words, uint32_t bytes, apr_local_step step)
+static uint64_t apr_pack(const char *api, uint64_t obj, ampr_object s, uint32_t *words, uint32_t bytes,
+                         apr_local_step step, bool recorded)
 {
     const uint32_t used = ampr_u32(s.used), cap = ampr_u32(s.capacity), count = ampr_u32(s.count);
-    if (!apr_strict) {
+    if (!recorded && !apr_strict) {
         if (used > cap || bytes > cap - used)
             return AMPR_EBUSY;
         if (count > used / 8 || (!count != !used))
@@ -86,7 +90,7 @@ static uint64_t apr_pack(const char *api, uint64_t obj, ampr_object s, uint32_t 
     pthread_mutex_lock(&apr_local_lock);
     apr_packed_owner *o = apr_owner(obj);
     ampr_object current;
-    if (!apr_local_enabled("AprPackedWait") || !apr_lists() || !apr_local_enabled(api) || apr_local_resetting || !o ||
+    if (!apr_strict || !apr_local_enabled("AprPackedWait") || !apr_lists() || !apr_local_enabled(api) || apr_local_resetting || !o ||
         !apr_local_state(obj, 40, &current) || memcmp(&current, &s, sizeof s) || apr_storage_busy(obj, o->buffer, o->capacity)) {
         error = "packed builder: missing or changed attachment";
     } else if (o->list && o->list->submitted) {
@@ -132,7 +136,7 @@ static uint64_t apr_signal(const char *api, rl_orbis_call *k, ampr_object s, boo
     uint32_t words[] = {((0xd000u + kind) << 16) | (uint32_t)(dst >> 32), (uint32_t)dst,
                         (uint32_t)value, (uint32_t)(value >> 32)};
     const apr_local_step step = { .kind = completion ? APR_COMPLETE : APR_SIGNAL, .addr = dst, .value = value };
-    return apr_pack(api, obj, s, words, kind < 4 ? 8 : kind == 4 ? 12 : 16, step);
+    return apr_pack(api, obj, s, words, kind < 4 ? 8 : kind == 4 ? 12 : 16, step, false);
 }
 
 typedef struct apr_step {

@@ -386,8 +386,9 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
     const uint32_t id = (uint32_t)k->a[3];
     ampr_object state;
     uint64_t offset;
+    bool recorded;
     if (!obj || obj > UINT64_MAX - 40 || k->a[1] != obj + 24 || k->a[2] != obj + 32 ||
-        !apr_range(obj, 40, RL_VM_R | RL_VM_W) || !apr_read_state(obj, &state))
+        !apr_range(obj, 40, RL_VM_R | RL_VM_W) || !apr_read_state(obj, &state, &recorded))
         apr_stop(api, "invalid APR object storage");
     if (!apr_range(sp, sizeof offset, RL_VM_R) || !rl_orbis_read(sp, &offset, sizeof offset))
         apr_stop(api, "unreadable stack offset");
@@ -396,7 +397,7 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
         apr_stop(api, "unsupported file range");
     if (!rl_orbis_apr_file_known(id))
         apr_stop(api, "unresolved file ID");
-    if (apr_local_tracked(obj)) {
+    if (!recorded && apr_local_tracked(obj)) {
         if (len > UINT32_MAX)
             apr_stop(api, "unsupported local read length");
         const bool original_wait_read = amm_enabled("AprWaitRead");
@@ -406,9 +407,10 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
     }
     const uint64_t buf = ampr_u64(state.buffer);
     const uint32_t cap = ampr_u32(state.capacity);
-    if (apr_strict && !apr_lists())
+    const bool lists = apr_lists();
+    if ((recorded || apr_strict) && !lists)
         apr_stop(api, "packed builder: AprReadList disabled");
-    if (apr_lists()) {
+    if (lists) {
         if (len > UINT32_MAX || id > 511 || state.unknown || !apr_capacity(cap, 0) || (buf & 3) ||
             overlap(obj, 40, buf, cap) || !apr_range(buf, cap, RL_VM_RW) ||
             (!apr_strict && state.used && !apr_list_state(obj, &state)) || !apr_range(dst, len, RL_VM_W) ||
@@ -418,7 +420,7 @@ uint64_t h_sceAmprAprCommandBufferReadFile(rl_orbis_call *k)
         uint32_t words[] = {APR_LIST_TAG | id | (wide ? 0x8000u : 0), (uint32_t)dst, (uint32_t)(dst >> 32),
                             (uint32_t)len, (uint32_t)offset, (uint32_t)(offset >> 32)};
         const apr_local_step step = { .kind = APR_READ, .addr = dst, .value = len, .offset = offset, .index = id };
-        return apr_pack(api, obj, state, words, wide ? 24 : 20, step);
+        return apr_pack(api, obj, state, words, wide ? 24 : 20, step, recorded);
     }
     if (state.used || state.count || !apr_capacity(cap, apr_read_bytes(cap)) || (buf & 3) || overlap(obj, 40, buf, cap) ||
         !apr_range(buf, cap, RL_VM_R | RL_VM_W))

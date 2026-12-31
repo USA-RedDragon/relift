@@ -581,3 +581,193 @@ TEST(orbis_apr_packed_large_overlap)
     CHECK(strstr(out, "packed list unchanged"));
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
+
+enum { PACKED_PREFIX = 3999 * 20, PACKED_ROOM = 4000 * 20 };
+static uint64_t packed_checked;
+static unsigned packed_chunks;
+
+static void packed_check_begin(uint64_t addr, uint64_t len, int content)
+{
+    if (content == RL_VM_KEEP && addr >= LARGE_BUF && addr < LARGE_BUF + PACKED_PREFIX) {
+        if (addr != LARGE_BUF + packed_checked)
+            packed_checked = UINT32_MAX;
+        packed_checked += len;
+        ++packed_chunks;
+    }
+}
+
+static void packed_check_end(void) {}
+
+TEST(orbis_apr_packed_single_pass)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-packscanXXXXXX"));
+    CHECK(packed_large_boot(dir.path, packed_controls));
+    CHECK(packed_large_fill(LARGE_OBJ, LARGE_BUF, LARGE_DST, 3999, PACKED_ROOM));
+    rl_vm *vm = rl_orbis_vm();
+    static const rl_vm_change_hook check = { packed_check_begin, packed_check_end };
+    CHECK(!__atomic_load_n(&vm->change_hook, __ATOMIC_ACQUIRE));
+    packed_checked = packed_chunks = 0;
+    __atomic_store_n(&vm->change_hook, &check, __ATOMIC_RELEASE);
+    const uint64_t rc = packed_read_at(LARGE_OBJ, LARGE_DST + 8 * 3999);
+    __atomic_store_n(&vm->change_hook, NULL, __ATOMIC_RELEASE);
+    CHECK_EQ(rc, 0);
+    if (packed_chunks > 2)
+        fprintf(stderr, "red: packed prefix read in %u chunks\n", packed_chunks);
+    CHECK_EQ(packed_chunks, 2);
+    CHECK_EQ(packed_checked, PACKED_PREFIX);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), LARGE_OBJ + 4), PACKED_ROOM);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), LARGE_OBJ + 8), 4000);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+static uint8_t packed_append_object[40], packed_append_bytes[PACKED_ROOM + 20];
+
+static void packed_append_stop(const char *kind, const char *text)
+{
+    (void)text;
+    uint8_t *mem = rl_orbis_mem();
+    if (strcmp(kind, "orbis-apr") || memcmp(packed_append_object, mem + LARGE_OBJ, sizeof packed_append_object) ||
+        memcmp(packed_append_bytes, mem + LARGE_BUF, sizeof packed_append_bytes) || rl_ld64(mem, LARGE_DST))
+        _exit(86);
+    fprintf(stderr, "packed append unchanged\n");
+}
+
+typedef enum packed_edit {
+    EDIT_FIRST, EDIT_MIDDLE, EDIT_BOUNDARY, EDIT_FULL, EDIT_ZERO, EDIT_MOVE, EDIT_REUSE, EDIT_RECLAIM
+} packed_edit;
+
+static int packed_edit_append(void *arg)
+{
+    const packed_edit mode = *(packed_edit *)arg;
+    uint8_t *mem = rl_orbis_mem();
+    const uint64_t moved = LARGE_BUF + 0x40000;
+    switch (mode) {
+    case EDIT_FIRST: mem[LARGE_BUF] ^= 1; break;
+    case EDIT_MIDDLE: mem[LARGE_BUF + 40016] ^= 1; break;
+    case EDIT_BOUNDARY: mem[LARGE_BUF + 65536] ^= 1; break;
+    case EDIT_FULL:
+        if (packed_read_at(LARGE_OBJ, LARGE_DST + 8 * 3999))
+            return 91;
+        mem[LARGE_BUF + 65535] ^= 1;
+        break;
+    case EDIT_ZERO:
+        rl_st32(mem, LARGE_OBJ + 4, 0);
+        rl_st32(mem, LARGE_OBJ + 8, 0);
+        break;
+    case EDIT_MOVE:
+        memcpy(mem + moved, mem + LARGE_BUF, PACKED_ROOM);
+        rl_st64(mem, LARGE_OBJ + 16, moved);
+        break;
+    case EDIT_REUSE: memset(mem + LARGE_BUF + 16384, 0, 16384); break;
+    case EDIT_RECLAIM:
+        if (H3("sceAmprCommandBufferSetBuffer", LARGE_OBJ + 64, LARGE_BUF, PACKED_ROOM))
+            return 92;
+        break;
+    }
+    memcpy(packed_append_object, mem + LARGE_OBJ, sizeof packed_append_object);
+    memcpy(packed_append_bytes, mem + LARGE_BUF, sizeof packed_append_bytes);
+    rl_orbis_set_stop_hook(packed_append_stop);
+    return packed_read_at(LARGE_OBJ, LARGE_DST + 8 * 4000) ? 93 : 94;
+}
+
+TEST(orbis_apr_packed_append_drift)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-packeditXXXXXX"));
+    CHECK(packed_large_boot(dir.path, packed_controls));
+    CHECK(packed_large_fill(LARGE_OBJ, LARGE_BUF, LARGE_DST, 3999, PACKED_ROOM));
+    for (packed_edit mode = EDIT_FIRST; mode <= EDIT_RECLAIM; ++mode) {
+        char out[4096];
+        const int rc = in_child(packed_edit_append, &mode, out, sizeof out);
+        const char *reason = mode == EDIT_MOVE || mode == EDIT_ZERO ? "invalid APR object storage" :
+                             mode == EDIT_RECLAIM ? "packed builder: missing or changed attachment" :
+                             "packed builder: changed cursor or bytes";
+        if (rc != 70 || !strstr(out, reason))
+            fprintf(stderr, "append drift %u: %s\n", (unsigned)mode, out);
+        CHECK_EQ(rc, 70);
+        CHECK(strstr(out, "packed append unchanged"));
+        CHECK(strstr(out, reason));
+    }
+    CHECK_EQ(H1("sceAmprCommandBufferReset", LARGE_OBJ), 0);
+    CHECK_EQ(packed_read_at(LARGE_OBJ, LARGE_DST + 8), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), LARGE_OBJ + 4), 20);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), LARGE_OBJ + 8), 1);
+    CHECK_EQ(H2("sceKernelAprSubmitCommandBuffer", LARGE_OBJ, 1), 0);
+    CHECK_EQ(rl_ld64(rl_orbis_mem(), LARGE_DST), 0);
+    CHECK(packed_large_done(LARGE_DST + 8, 1));
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
+static _Thread_local apr_read_gate *packed_dispatch;
+
+static void packed_stack_begin(uint64_t addr, uint64_t len, int content)
+{
+    if (packed_dispatch && addr == APR_ARG && len == 8 && content == RL_VM_KEEP) {
+        atomic_store(&packed_dispatch->entered, true);
+        const uint64_t limit = rl_clock_ns() + UINT64_C(8000000000);
+        while (!atomic_load(&packed_dispatch->release) && rl_clock_ns() < limit)
+            sched_yield();
+    }
+}
+
+static void packed_dispatch_stop(const char *kind, const char *text)
+{
+    if (packed_dispatch && !strcmp(kind, "orbis-apr") &&
+        !strcmp(text, "sceAmprAprCommandBufferReadFile: packed builder: missing or changed attachment"))
+        pthread_exit(packed_dispatch);
+}
+
+static void *packed_dispatch_thread(void *arg)
+{
+    packed_dispatch = arg;
+    packed_dispatch->read_rc = packed_read_at(APR_OBJ, APR_DST + 8);
+    return NULL;
+}
+
+TEST(orbis_apr_packed_dispatch_reset)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-packdispatchXXXXXX"));
+    CHECK(packed_boot(dir.path, packed_controls));
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    CHECK_EQ(packed_read_at(APR_OBJ, APR_DST), 0);
+    const uint32_t id = rl_ld32(rl_orbis_mem(), APR_ID);
+    const uint64_t p = scratch(), path = p + 16;
+    CHECK(rl_orbis_write(p, "/app0/", 7));
+    CHECK(rl_orbis_write(path, "file", 5));
+    CHECK(rl_orbis_write(p + 32, &path, sizeof path));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", strchr(packed_controls, ',') + 1, 1), 0);
+    packed_snapshot(packed_before);
+    apr_read_gate gate = { .read_rc = UINT64_MAX };
+    rl_vm *vm = rl_orbis_vm();
+    static const rl_vm_change_hook hook = { packed_stack_begin, packed_check_end };
+    CHECK(!__atomic_load_n(&vm->change_hook, __ATOMIC_ACQUIRE));
+    __atomic_store_n(&vm->change_hook, &hook, __ATOMIC_RELEASE);
+    rl_orbis_set_stop_hook(packed_dispatch_stop);
+    pthread_t thread;
+    const int spawn = pthread_create(&thread, NULL, packed_dispatch_thread, &gate);
+    const bool entered = !spawn && apr_wait_flag(&gate.entered);
+    bool rebound = false;
+    if (entered) {
+        rl_orbis_sce_fs_mount(dir.path);
+        rebound = !H6(apr_resolve_name, p, p + 32, 1, APR_ID, p + 48, p + 56) && rl_ld32(rl_orbis_mem(), APR_ID) == id;
+    }
+    atomic_store(&gate.release, true);
+    void *stopped = NULL;
+    const int joined = spawn ? -1 : pthread_join(thread, &stopped);
+    rl_orbis_set_stop_hook(NULL);
+    __atomic_store_n(&vm->change_hook, NULL, __ATOMIC_RELEASE);
+    CHECK(entered && rebound);
+    CHECK_EQ(joined, 0);
+    if (!stopped && !gate.read_rc)
+        fprintf(stderr, "red: recorded read appended after legacy remount\n");
+    CHECK(stopped == &gate);
+    uint8_t after[sizeof packed_before];
+    packed_snapshot(after);
+    CHECK(!memcmp(after, packed_before, sizeof after));
+    CHECK_EQ(packed_read_at(APR_OBJ, APR_DST + 8), 0);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 4), 40);
+    CHECK_EQ(rl_ld32(rl_orbis_mem(), APR_OBJ + 8), 2);
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}

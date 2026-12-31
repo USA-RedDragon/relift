@@ -122,14 +122,15 @@ static bool apr_local_state(uint64_t obj, size_t size, ampr_object *s)
            !overlap(obj, size, buf, cap) && apr_range(buf, cap, RL_VM_RW);
 }
 
+/** @brief The caller holds apr_local_lock through the entire comparison. */
 static bool apr_local_matches(apr_local_list *p)
 {
+    static uint8_t current[64 * 1024];
     ampr_object s;
     const size_t prefix = rl_orbis_vm()->size == RL_AMM_END && !apr_leading_read(p) ? sizeof s : 40;
     bool matches = !p->stale && apr_local_state(p->object, prefix, &s) && ampr_u64(s.buffer) == p->buffer &&
            ampr_u32(s.capacity) == p->capacity && ampr_u32(s.used) == p->used && ampr_u32(s.count) == p->count;
     for (uint32_t at = 0; matches && at < p->used;) {
-        uint8_t current[4096];
         const uint32_t n = p->used - at < sizeof current ? p->used - at : (uint32_t)sizeof current;
         matches = rl_orbis_read(p->buffer + at, current, n) && !memcmp(p->saved + at, current, n);
         at += n;
@@ -220,13 +221,21 @@ static bool apr_local_follows(const apr_local_list *p, apr_local_kind kind)
     return true;
 }
 
-static const char *apr_packed_match(apr_packed_owner *o, ampr_object s)
+static const char *apr_packed_cursor(apr_packed_owner *o, ampr_object s)
 {
     if (o->stale || ampr_u64(s.buffer) != o->buffer || ampr_u32(s.capacity) != o->capacity ||
         ampr_u32(s.used) != (o->list ? o->list->used : 0) || ampr_u32(s.count) != (o->list ? o->list->count : 0)) {
         o->stale = true;
         return o->list ? "packed wait: changed cursor" : "packed wait: stale cursor";
     }
+    return NULL;
+}
+
+static const char *apr_packed_match(apr_packed_owner *o, ampr_object s)
+{
+    const char *error = apr_packed_cursor(o, s);
+    if (error)
+        return error;
     if (o->list && !apr_local_matches(o->list)) {
         o->stale = true;
         return "packed wait: changed bytes";
