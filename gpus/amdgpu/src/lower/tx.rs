@@ -187,21 +187,35 @@ impl Tx {
     }
 
     fn with_window(o: &Options, binding: u32) -> Tx {
+        Self::buffers(o, binding, false)
+    }
+
+    fn buffers(o: &Options, binding: u32, dynamic_abi: bool) -> Tx {
         let mut m = Module::new();
         let glsl = m.id();
         let u32t = m.t_u32();
         let i32t = m.t_i32();
         let u64t = m.t_u64();
         let boolt = m.t_bool();
-        let len = m.c_u32(KAT_WORDS);
-        let arr = m.id();
-        inst(&mut m.types, op::TYPE_ARRAY, &[arr, u32t, len]);
+        let arr = if dynamic_abi {
+            let arr = m.id();
+            inst(&mut m.types, op::TYPE_RUNTIME_ARRAY, &[arr, u32t]);
+            arr
+        } else {
+            let len = m.c_u32(KAT_WORDS);
+            let arr = m.id();
+            inst(&mut m.types, op::TYPE_ARRAY, &[arr, u32t, len]);
+            arr
+        };
         m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
         let st = m.t_struct_unique(&[arr]);
         m.deco(st, DECO_BLOCK, &[]);
         m.member_deco(st, 0, DECO_OFFSET, &[0]);
         let pt = m.t_ptr(STORAGE_BUFFER, st);
         let buf = m.global(pt, STORAGE_BUFFER);
+        if dynamic_abi {
+            m.deco(buf, 24, &[]);
+        }
         let set = u32::from(!o.known_answer && o.stage == Stage::Pixel);
         m.deco(buf, DECO_DESCRIPTOR_SET, &[set]);
         m.deco(
@@ -2027,7 +2041,12 @@ fn target(p: &[Inst], layout: &Layout<'_>, k: usize) -> Res<usize> {
 /// joins only after both successors prove the same next rendezvous. A missing
 /// arm can exit, trap, or cycle without arriving. Tails with no future barrier
 /// impose no constraint on one another.
-fn common_barriers(p: &[Inst], live: &[bool], layout: &Layout<'_>) -> Res<Option<u32>> {
+fn common_barriers(
+    p: &[Inst],
+    live: &[bool],
+    layout: &Layout<'_>,
+    fixed: bool,
+) -> Res<Option<u32>> {
     let mut pred = vec![Vec::new(); p.len()];
     let mut ready = Vec::new();
     for (k, i) in p.iter().enumerate() {
@@ -2046,6 +2065,14 @@ fn common_barriers(p: &[Inst], live: &[bool], layout: &Layout<'_>) -> Res<Option
                 }
             }
         }
+    }
+    if fixed {
+        if ready.len() != 1 {
+            return Err(LowerError::Unsupported(
+                "FAST entry requires one barrier".into(),
+            ));
+        }
+        return static_barriers(p, live, &pred).map(Some);
     }
     let mut waiting = vec![None; p.len()];
     while let Some((at, barrier)) = ready.pop() {
@@ -2725,6 +2752,7 @@ enum Variant {
     Live,
     VertexBatch { recorded: bool },
     NggCompute(u32),
+    FastEntry(fast_entry::Plan),
     Guarded,
     GuardedProjected,
 }
@@ -2964,6 +2992,10 @@ fn translate_observed(
     if (needs_projection || position_discard || observes_mask) && !projected {
         return form("ps5: observable guest wave placement requires a launch map");
     }
+    let fast = match &variant {
+        Variant::FastEntry(plan) => Some(plan),
+        _ => None,
+    };
     if o.wave64 && !point && !projected && !layered {
         if projects_masks {
             return form("ps5: observable guest wave placement requires a launch map");
@@ -2974,17 +3006,18 @@ fn translate_observed(
         for (i, _) in p.iter().zip(&live).filter(|(_, l)| **l) {
             if i.name().starts_with("S_SUBVECTOR_LOOP")
                 || i.encoding().name == "ENC_VINTRP"
-                || (!packed && i.encoding().name == "ENC_EXP")
+                || (!packed && fast.is_none() && i.encoding().name == "ENC_EXP")
             {
                 return unsupported(i, "wave64 compute");
             }
         }
     }
-    let phases = o.workgroup.is_some()
-        && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))
-        && p.iter()
-            .zip(&live)
-            .any(|(i, &l)| l && i.name() == "S_BARRIER");
+    let phases = fast.is_some()
+        || o.workgroup.is_some()
+            && p.iter().zip(&live).any(|(i, &l)| l && is_branch(i.name()))
+            && p.iter()
+                .zip(&live)
+                .any(|(i, &l)| l && i.name() == "S_BARRIER");
     let mut leader = vec![false; p.len() + 1];
     leader[0] = true;
     for (k, i) in p.iter().enumerate() {
@@ -2993,6 +3026,9 @@ fn translate_observed(
         }
         let name = i.name();
         if is_branch(name) {
+            if fast.is_some() {
+                leader[k] = true;
+            }
             leader[target(p, &layout, k)?] = true;
         }
         if ends_block(name) || (phases && name == "S_BARRIER") {
@@ -3007,7 +3043,7 @@ fn translate_observed(
             firsts.iter().position(|&f| f == k).unwrap_or(firsts.len())
         }
     };
-    let mut t = Tx::new(o);
+    let mut t = Tx::buffers(o, MEMORY_BINDING, fast.is_some());
     if let Variant::MixedCenter(mask, _) = variant {
         t.flat_params = mask;
     }
@@ -3200,7 +3236,7 @@ fn translate_observed(
         0
     };
     let mut quad_lane = 0;
-    if !o.known_answer && !packed {
+    if !o.known_answer && !packed && fast.is_none() {
         if depth_quad {
             if o.ps_input_addr == 0x702 {
                 return form("depth quad position Z");
@@ -3228,8 +3264,8 @@ fn translate_observed(
     }
     let mut fixed = None;
     if let Some(g) = o.workgroup {
-        if t.waves != Some(1) && phases {
-            fixed = common_barriers(p, &live, &layout)?;
+        if phases && (fast.is_some() || t.waves != Some(1)) {
+            fixed = common_barriers(p, &live, &layout, fast.is_some())?;
         }
         if p.iter()
             .zip(&live)
@@ -3242,10 +3278,12 @@ fn translate_observed(
             t.lds = Some((var, words));
         }
     }
+    let worker = fast.map(|plan| plan.begin(&mut t)).transpose()?;
+    let entry_wave = fast.zip(worker);
     let pc = t.var(0);
     let running = t.var(1);
     let remaining = fixed.map(|count| t.var(count));
-    let phase = if phases && t.waves != Some(1) {
+    let phase = if phases && (fast.is_some() || t.waves != Some(1)) {
         let next = t.var(0);
         let [outer, begin, sync, exit] = [(); 4].map(|_| t.m.id());
         t.m.emit_void(op::BRANCH, &[outer]);
@@ -3264,7 +3302,13 @@ fn translate_observed(
     t.m.emit_void(op::LABEL, &[header]);
     let active = remaining.map(|_| {
         let r = t.ld(running);
-        t.nz(r)
+        let active = t.nz(r);
+        if let Some(wave) = worker {
+            let ok = wave.ok(&mut t);
+            t.and_b(active, ok)
+        } else {
+            active
+        }
     });
     t.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
     if let Some(active) = active {
@@ -3299,6 +3343,14 @@ fn translate_observed(
             next += 1;
             let i = &p[k];
             let name = i.name();
+            if let Some((plan, wave)) = entry_wave
+                && !is_branch(name)
+                && !matches!(name, "S_BARRIER" | "S_ENDPGM")
+            {
+                plan.issue(&mut t, wave, k, i)?;
+                end = End::Next;
+                continue;
+            }
             if let Some(projection) = &mut t.projection {
                 projection.ordinal = k as u32;
             }
@@ -3455,8 +3507,12 @@ fn translate_observed(
         t.m.emit_void(op::BRANCH, &[sw_merge]);
     }
     t.m.emit_void(op::LABEL, &[dflt]);
-    let bits = t.cu(fault::RAN_OFF);
-    t.fault(bits);
+    if let Some(wave) = worker {
+        wave.ran_off(&mut t);
+    } else {
+        let bits = t.cu(fault::RAN_OFF);
+        t.fault(bits);
+    }
     let z = t.cu(0);
     t.st(running, z);
     t.m.emit_void(op::BRANCH, &[sw_merge]);
@@ -3481,9 +3537,16 @@ fn translate_observed(
             let left = t.opk(op::I_SUB, n, 1);
             t.st(counter, left);
         }
-        t.rendezvous();
+        if let Some((plan, wave)) = entry_wave {
+            plan.barrier(&mut t, wave)?;
+        } else {
+            t.rendezvous();
+        }
         t.m.emit_void(op::BRANCH, &[outer]);
         t.m.emit_void(op::LABEL, &[exit]);
+    }
+    if let Some((plan, wave)) = entry_wave {
+        plan.finish(&mut t, wave, running)?;
     }
     t.publish_projected_miss()?;
     t.end_passes();
