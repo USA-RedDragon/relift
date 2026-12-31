@@ -4,6 +4,7 @@
  * game or mod declares and an override reads through relift_input.
  */
 #include "runner.h"
+#include "gdbstub.h"
 
 #include <relift/frame.h>
 #include <relift/input.h>
@@ -732,6 +733,67 @@ TEST(ports_input_script_follows_a_file)
     rl_ports_script_reset();
     unlink(path);
     CHECK(!rl_ports_follow_script(path));
+}
+
+TEST(ports_input_script_replays_every_step_of_a_long_file)
+{
+    rl_ports_script_reset();
+    char path[512];
+    snprintf(path, sizeof path, "%s/rl_long_XXXXXX", t_tmpdir());
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    for (unsigned i = 0; i < 4096; i++)
+        CHECK(fprintf(f, "%u+1:p1.c%u%c", 2 * i, i, i % 2 ? ',' : '\n') > 0);
+    CHECK(fputs("#8192 pos end\n8192+1:p1.", f) >= 0);
+    CHECK_EQ(fflush(f), 0);
+    CHECK(rl_ports_follow_script(path));
+    float value = 0;
+    for (unsigned i = 0; i < 4096; i++) {
+        char control[32];
+        snprintf(control, sizeof control, "c%u", i);
+        rl_ports_script_frame(2 * i);
+        CHECK(rl_ports_script_value("p1", control, &value));
+        rl_ports_script_frame(2 * i + 1);
+        CHECK(!rl_ports_script_value("p1", control, &value));
+    }
+    CHECK(fputs("b\n", f) >= 0);
+    CHECK_EQ(fclose(f), 0);
+    rl_ports_script_frame(8192);
+    CHECK(rl_ports_script_value("p1", "b", &value));
+    char text[32];
+    CHECK(relift_record_expected("pos", text, sizeof text, NULL));
+    CHECK(!strcmp(text, "end"));
+    rl_ports_script_reset();
+    unlink(path);
+}
+
+TEST(ports_input_script_skips_bad_lines_and_keeps_the_next_step)
+{
+    rl_ports_script_reset();
+    char path[512];
+    snprintf(path, sizeof path, "%s/rl_bad_XXXXXX", t_tmpdir());
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    FILE *f = fdopen(fd, "w");
+    CHECK(f != NULL);
+    CHECK(fprintf(f, "bad\n%05000d:p1.a\n2:p1.b\n", 1) > 0);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(rl_ports_follow_script(path));
+    rl_ports_script_frame(1);
+#if defined(RL_DEBUG_STUB)
+    char log[1024];
+    rl_log_tail(log, sizeof log, 2);
+    const char *first = strstr(log, "invalid step");
+    CHECK(first && strstr(first + 1, "invalid step"));
+#endif
+    float value = 0;
+    CHECK(!rl_ports_script_value("p1", "a", &value));
+    rl_ports_script_frame(2);
+    CHECK(rl_ports_script_value("p1", "b", &value));
+    rl_ports_script_reset();
+    unlink(path);
 }
 
 TEST(ports_input_script_rejects_overflowing_note_frames)

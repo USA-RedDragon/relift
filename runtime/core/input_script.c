@@ -121,6 +121,7 @@ static size_t g_npending;
 static bool g_pending_bad;
 /** @brief A followed file is read only this many frames ahead of the current one, so a long recording streams. */
 #define SCRIPT_AHEAD_FRAMES 600u
+#define SCRIPT_FOLLOW_STEPS (SCRIPT_STEPS_MAX / 2)
 /** @brief Notes of a followed file (`#<frame> <tag> <text>` lines) not handed back yet. */
 #define SCRIPT_NOTES_MAX 64u
 typedef struct note {
@@ -311,10 +312,16 @@ bool rl_ports_follow_script(const char *path)
         rl_log(RL_LOG_WARN, "input", "input script file %s: %s; ignored", path, strerror(errno));
         return false;
     }
+    step *steps = malloc(SCRIPT_FOLLOW_STEPS * sizeof *steps);
+    if (!steps) {
+        fclose(f);
+        rl_log(RL_LOG_WARN, "input", "input script: could not allocate the step buffer for %s", path);
+        return false;
+    }
     pthread_mutex_lock(&g_lock);
     stop_follow_locked();
     free(g_steps);
-    g_steps = NULL;
+    g_steps = steps;
     g_nsteps = 0;
     g_follow = f;
     g_loaded = true;
@@ -370,27 +377,25 @@ static void add_pending_locked(void)
     step st;
     if (blank && !g_pending_bad)
         return;
-    if (g_pending_bad || g_nsteps >= SCRIPT_STEPS_MAX || !parse_step(g_pending, g_npending, &st)) {
-        rl_log(RL_LOG_WARN, "input", "input script: invalid step or too many steps held; ignored");
+    if (g_pending_bad || !parse_step(g_pending, g_npending, &st)) {
+        rl_log(RL_LOG_WARN, "input", "input script: invalid step; ignored");
         return;
     }
-    step *grown = realloc(g_steps, (g_nsteps + 1) * sizeof *g_steps);
-    if (!grown)
-        return;
     if (!st.at_present && st.start < g_frame)
         st.start = g_frame;
-    g_steps = grown;
     g_steps[g_nsteps++] = st;
 }
 
 /** @brief Whether the followed file's reading stops for now: enough steps held, or the last read is far ahead. */
 static bool far_enough_locked(uint64_t last)
 {
-    return g_nsteps >= SCRIPT_STEPS_MAX / 2 || last > g_frame + SCRIPT_AHEAD_FRAMES;
+    return g_nsteps >= SCRIPT_FOLLOW_STEPS || last > g_frame + SCRIPT_AHEAD_FRAMES;
 }
 
 static void read_follow_locked(void)
 {
+    if (g_nsteps >= SCRIPT_FOLLOW_STEPS)
+        return;
     char buf[4096];
     size_t got;
     bool appended = false, stop = false;
