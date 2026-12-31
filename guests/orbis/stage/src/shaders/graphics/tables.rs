@@ -367,8 +367,8 @@ fn rewrite_indexed_reads(
                     return Err("NGG indexed matrix remap source overwritten".into());
                 }
                 let (word, shift) = match (enc, i.name(), field) {
-                    ("ENC_VOP1", "V_MOV_B32", "SRC0") | ("ENC_VOP2", "V_MAC_F32", "SRC0") => (0, 0),
-                    ("ENC_VOP2", "V_MUL_F32", "SRC0") if b.words == 4 => (0, 0),
+                    ("ENC_VOP1", "V_MOV_B32", "SRC0")
+                    | ("ENC_VOP2", "V_MAC_F32" | "V_MUL_F32", "SRC0") => (0, 0),
                     ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC0") => (1, 0),
                     ("ENC_VOP3", "V_MAC_F32" | "V_MAD_F32", "SRC1") => (1, 9),
                     ("ENC_VOP3", "V_MAD_F32", "SRC2") => (1, 18),

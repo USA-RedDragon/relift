@@ -2523,6 +2523,26 @@ fn ngg_indexed_matrix_uses_constant_block_below_packed_range() {
 }
 
 #[test]
+fn ngg_indexed_matrix_relocates_waited_multiply_sources() {
+    for (mut code, src, relocated) in [
+        (indexed_matrix_low_constant_block(), 31, 47),
+        (indexed_matrix_three_attributes().0, 31, 39),
+    ] {
+        let pos = code.iter().position(|&w| w == 0xf80008cf).unwrap();
+        code.insert(pos, 0x1014_1400 | src);
+        let (_, body) = super::tables::normalize(&code, 8).expect("relocated matrix product");
+        let mul = body.iter().find(|i| i.name() == "V_MUL_F32").unwrap();
+        assert_eq!(mul.raw[0], 0x1014_1400 | relocated);
+        let catalog = ngg_catalog_mode(&code, 8, 2, 0xc0).unwrap();
+        assert_eq!(catalog.entries.len(), 2);
+        assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+        code[pos] = 0x1014_1400 | 32;
+        let err = ngg_catalog_mode(&code, 8, 2, 0xc0).err().unwrap();
+        assert!(err.contains("ConstantOperand"), "{err}");
+    }
+}
+
+#[test]
 fn ngg_indexed_matrix_refuses_unsafe_constant_relocations() {
     let code = indexed_matrix_low_constant_block();
     let narrow = code.iter().position(|&w| w == 0xf40c0d04).unwrap();
