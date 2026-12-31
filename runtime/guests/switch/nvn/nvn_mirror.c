@@ -747,6 +747,26 @@ static bool residency_open(mirror *m, VkBufferCreateInfo info)
     return true;
 }
 
+/** @brief Publish a fully tracked mirror under mi.lock. Lock-free presence checks pair with the release store. */
+static bool mirror_track_locked(mirror *m)
+{
+    uint64_t guest = m->guest, size = m->size;
+    m->marks = marks_wanted();
+    if (!(m->marks ? nvn_track_add_marks(guest, size) : nvn_track_add(guest, size)))
+        return false;
+    if (!(m->shadowed = nvn_track_shadow_set(guest, size, &m->sh)))
+        rl_log(RL_LOG_WARN, "nvn",
+               "mirror 0x%llx: the write tracker cannot copy its pages before their first write: a readback that meets "
+               "such a write keeps the guest's bytes whole",
+               (unsigned long long)guest);
+    if (m->marks)
+        __atomic_store_n(&mi.marks, true, __ATOMIC_RELEASE);
+    mi.indexed = false;
+    mi.v[mi.n] = m;
+    __atomic_store_n(&mi.n, mi.n + 1, __ATOMIC_RELEASE);
+    return true;
+}
+
 /** @brief A mirror; with again, at again's device address by its opaque capture addresses (nvn_mirror_make_at). */
 static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
@@ -854,22 +874,8 @@ publish:;
         nvn_vm_region_changes_on();
         mi.map_gen = __atomic_load_n(&NVN_VM_MAP_GEN, __ATOMIC_ACQUIRE);
     }
-    if (ok) {
-        mi.indexed = false;
-        mi.v[mi.n++] = m;
-        m->marks = marks_wanted();
-        ok = m->marks ? nvn_track_add_marks(guest, size) : nvn_track_add(guest, size);
-        if (!ok)
-            mi.n--;
-    }
-    /* Before the pages are first armed (at the next sync): from then on a unit's first write gives it its shadow. */
-    if (ok && !(m->shadowed = nvn_track_shadow_set(guest, size, &m->sh)))
-        rl_log(RL_LOG_WARN, "nvn",
-               "mirror 0x%llx: the write tracker cannot copy its pages before their first write: a readback that meets "
-               "such a write keeps the guest's bytes whole",
-               (unsigned long long)guest);
-    if (ok && m->marks)
-        __atomic_store_n(&mi.marks, true, __ATOMIC_RELEASE);
+    if (ok)
+        ok = mirror_track_locked(m);
     pthread_mutex_unlock(&mi.lock);
     if (!ok) {
         mirror_destroy(m);
@@ -973,7 +979,7 @@ static void mirror_free(nvn_import *im, bool late)
         while (mi.v[i] != m)
             i++;
         memmove(&mi.v[i], &mi.v[i + 1], (mi.n - i - 1) * sizeof *mi.v);
-        mi.n--;
+        __atomic_store_n(&mi.n, mi.n - 1, __ATOMIC_RELEASE);
         mi.indexed = false;
         uint32_t keep = 0;
         for (uint32_t k = 0; k < mi.npending; k++)
@@ -1571,7 +1577,7 @@ static void map_dirty(void *user, uint64_t addr, uint64_t size)
 
 bool nvn_mirror_sync_idle(void)
 {
-    if (!mi.n && (nvn_vk_range_worker() || !rl_gpumem_on()))
+    if (!nvn_mirror_any() && (nvn_vk_range_worker() || !rl_gpumem_on()))
         return true;
     if (!nvn_vk_range_worker())
         pthread_once(&mi_once, mi_init);
@@ -1592,7 +1598,7 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
         nvn_vk_range_fail("a mirror sync on a range worker");
         return false;
     }
-    if (!mi.n && !rl_gpumem_on())
+    if (!nvn_mirror_any() && !rl_gpumem_on())
         return true;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1747,7 +1753,7 @@ void nvn_mirror_written(uint64_t gpu, uint64_t size) { nvn_mirror_written_by(gpu
 
 void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause)
 {
-    if (!mi.n || !size || !mirror_owner())
+    if (!nvn_mirror_any() || !size || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1766,7 +1772,7 @@ void nvn_mirror_written_by(uint64_t gpu, uint64_t size, int cause)
 
 void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked)
 {
-    if (!mi.n || !size || !mirror_owner())
+    if (!nvn_mirror_any() || !size || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1794,7 +1800,7 @@ void nvn_mirror_binding_by(uint64_t gpu, uint64_t size, int cause, bool marked)
 
 void nvn_mirror_written_guest(uint64_t guest, uint64_t size)
 {
-    if (!mi.n || !size || !mirror_owner())
+    if (!nvn_mirror_any() || !size || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1830,7 +1836,7 @@ static bool all_logged(const char *key)
 
 void nvn_mirror_written_all(const char *key, uint32_t stage, uint32_t unmarked)
 {
-    if (!mi.n || !mirror_owner())
+    if (!nvn_mirror_any() || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -1984,7 +1990,7 @@ bool nvn_mirror_marks_take(void (*each)(uint64_t gpu_page, void *user), void *us
 
 void nvn_mirror_written_marked(void)
 {
-    if (!mi.n || !mirror_owner())
+    if (!nvn_mirror_any() || !mirror_owner())
         return;
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
