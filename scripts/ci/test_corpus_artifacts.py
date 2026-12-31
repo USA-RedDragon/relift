@@ -84,6 +84,9 @@ class CorpusArtifacts(unittest.TestCase):
     def test_linux(self):
         for arch, job in [('i386', 'tests-i386-corpus'), ('x86_64', 'tests-x64-corpus')]:
             matrix = parts(job)
+            block = re.split(r'^  [a-z]', WORKFLOW.split(f'\n  {job}:\n', 1)[1], maxsplit=1, flags=re.M)[0]
+            self.assertIn('tests-i386-corpus.sh ${{ matrix.part }} ' + str(len(matrix)), block)
+            self.assertEqual(matrix, [str(i + 1) for i in range(8 if arch == 'i386' else 4)])
             cases = []
             for folder in (ROOT / 'guests/linux/guest/corpus').iterdir():
                 if not any(folder.glob('main.*')):

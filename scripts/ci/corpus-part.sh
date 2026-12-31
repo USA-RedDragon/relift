@@ -13,10 +13,15 @@ for p in "${all[@]}"; do
     *) rest+=("$p") ;;
   esac
 done
-[ "$parts" -eq 1 ] || [ "$parts" -gt "${#solo[@]}" ] || { echo "tests-i386-corpus.sh: $parts parts, but ${#solo[@]} programs each need one and the rest need more" >&2; exit 2; }
+[ "$parts" -eq 1 ] || [ "$parts" -ge "${#solo[@]}" ] || { echo "tests-i386-corpus.sh: $parts parts, but ${#solo[@]} programs each need one and the rest need more" >&2; exit 2; }
 picked=()
 if [ "$parts" -eq 1 ]; then
   picked=("${all[@]}")
+elif [ "$parts" -eq "${#solo[@]}" ]; then
+  picked=("${solo[$((part - 1))]}")
+  for ((i=part-1; i<${#rest[@]}; i+=parts)); do
+    picked+=("${rest[$i]}")
+  done
 elif [ "$part" -le "${#solo[@]}" ]; then
   picked=("${solo[$((part - 1))]}")
 else
