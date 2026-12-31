@@ -22,13 +22,18 @@ work="$CI_WORK/cross-$target"
 [ "$guest" = gb ] || work="$work-$guest"
 run=()
 [ "$target" = windows-x64 ] && run=(--run)
-cargo build --locked -p relift
+if [ -n "${RELIFT_CROSS_CLI:-}" ]; then
+  relift=$RELIFT_CROSS_CLI
+  test -x "$relift"
+else
+  cargo build --locked -p relift
+  relift=$(realpath "${CARGO_TARGET_DIR:-target}/debug/relift")
+fi
 python3 -I runtime/tools/cross/gbcross.py --target "$target" \
-  --relift "${CARGO_TARGET_DIR:-target}/debug/relift" --work "$work" ${run[@]+"${run[@]}"} ${@+"$@"}
+  --relift "$relift" --work "$work" ${run[@]+"${run[@]}"} ${@+"$@"}
 
 if [ "$target" = ios-arm64 ]; then
   cache="$work/cache"
-  relift="${CARGO_TARGET_DIR:-$ROOT/target}/debug/relift"
   command -v ninja >/dev/null || brew install ninja
   python3 -I runtime/tools/cross/ios_deps.py --cache "$cache" --target ios-arm64
   home="$work/home"

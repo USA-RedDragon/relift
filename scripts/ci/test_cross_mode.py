@@ -9,6 +9,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Cross(unittest.TestCase):
+    def test_host_cli_owners(self):
+        workflow = (ROOT / '.github/workflows/cross.yaml').read_text()
+        expected = [(guest, target) for guest in ['gb', 'gba', 'n64', 'nds', 'sms']
+                    for target in ['windows-x64', 'windows-arm64', 'android-arm64', 'macos-x64', 'ios-arm64']]
+        actual = []
+        for job in ['linux', 'macos']:
+            block = re.split(r'^  [a-z]', workflow.split(f'\n  {job}:\n')[1], maxsplit=1, flags=re.M)[0]
+            guests = re.search(r'guest: \[([^]]+)\]', block)[1].split(', ')
+            targets = re.search(r'target: \[([^]]+)\]', block)[1].split(', ')
+            actual.extend((guest, target) for group in guests for guest in group.split() for target in targets)
+            self.assertIn('for guest in ${{ matrix.guest }}; do', block)
+            self.assertIn('scripts/ci/gbcross.sh "${{ matrix.target }}" --guest "$guest"', block)
+            self.assertIn('exit "$rc"', block)
+        self.assertCountEqual(actual, expected)
+        self.assertEqual(workflow.count('name: cross-host-${{ github.sha }}'), 4)
+        self.assertEqual(workflow.count('needs: release-guard'), 3)
+        self.assertNotIn('cargo build --locked -p relift', workflow)
+
     def test_windows_corpus(self):
         workflow = (ROOT / '.github/workflows/ci.yaml').read_text()
         jobs = workflow.split('\n  windows-corpus:\n')[1].split('\n  gb-corpus:')[0]
