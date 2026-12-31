@@ -16,6 +16,9 @@ mod fourth;
 #[path = "fast_aot_body/global.rs"]
 mod global;
 
+#[path = "fast_aot_body/modes.rs"]
+mod modes;
+
 const END: u32 = 0xbf810000;
 const VM0: u32 = 0xbf8c3f70;
 const LG0: u32 = 0xbf8cc07f;
@@ -323,6 +326,7 @@ struct Case {
     bad_index: bool,
     mul_nan: bool,
     clip_x: bool,
+    modes: bool,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -552,6 +556,9 @@ impl Case {
                     0 => mask,
                     10 if self.extra == Extra::Product => mask,
                     11 if self.extra == Extra::Product => 0,
+                    5 if self.modes => 8 << 16,
+                    6 if self.modes => 4,
+                    7 if self.modes => 0x0001_4fac,
                     1 | 5 => 0,
                     2 => vertices,
                     4 => 0x1000,
@@ -572,6 +579,7 @@ impl Case {
                 for (lane, value) in v[2..].iter_mut().enumerate() {
                     *value = match reg {
                         0 => u32::from(self.late && worker == 1) * 4,
+                        1 if self.modes => lane as u32,
                         1 => 8 * lane as u32,
                         5 if worker == 0 && lane == 0 => payload,
                         7 if lane < 2 => packed[lane],
@@ -708,6 +716,7 @@ impl Case {
             Extra::Unread => 14,
             Extra::Image | Extra::Invalid => 17,
             _ if self.denied || self.clobber || self.skip => 0,
+            _ if self.modes => 16,
             _ => 9,
         };
         assert_eq!(reads, expected_reads, "{name}: window reads");

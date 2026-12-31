@@ -28,6 +28,9 @@ struct Load {
 }
 
 impl Load {
+    /// RDNA 2 ISA §8.1 Tables 29, 32–35, 37: VADDR holds index before
+    /// offset. Tx::buffer supplies unsigned SOFFSET separately; only the
+    /// raw byte limit (OOB_SELECT 3) subtracts it from NumRecords.
     fn parse(i: &Inst, k: usize) -> Res<Self> {
         let [x, y] = [i.raw[0], i.raw[1]];
         if i.isa != Isa::Ps5 || i.encoding().name != "ENC_MUBUF" {
@@ -41,13 +44,17 @@ impl Load {
             _ => return unsupported(i, "FAST MUBUF load opcode"),
         };
         let formatted = i.name().starts_with("BUFFER_LOAD_FORMAT_");
-        let offset = match x & 0x3000 {
-            0x1000 if !formatted => Some(y & 255),
-            0x2000 => None,
-            _ => return unsupported(i, "FAST MUBUF address mode"),
-        };
-        if x & 0xfc03_c000 != 0xe000_0000 || y >> 21 != 0x400 {
-            return unsupported(i, "FAST MUBUF controls or scalar offset");
+        if x & 0xfc03_c000 != 0xe000_0000 || y & 0x00e0_0000 != 0 {
+            return unsupported(i, "FAST MUBUF controls");
+        }
+        if !matches!(y >> 24, 0..=105 | 124 | 128..=208) {
+            return unsupported(i, "FAST MUBUF scalar offset");
+        }
+        let first = y & 255;
+        let index = x >> 13 & 1;
+        let offset = (x & 0x1000 != 0).then_some(first + index);
+        if offset == Some(256) {
+            return unsupported(i, "FAST MUBUF address range");
         }
         let quad = (y >> 16 & 31) * 4;
         let dst = y >> 8 & 255;
@@ -95,6 +102,8 @@ struct Plan {
 }
 
 impl Plan {
+    /// §8.1.5 Table 35 notes 1–4: raw dwords have independent bounds;
+    /// formatted reads check one complete element before selection.
     fn span(&self, t: &mut Tx, lane: u32, c: u32) {
         let mut buf = self.buf;
         buf.inst_off += 4 * c;
@@ -275,8 +284,8 @@ impl Options {
                 "FAST MUBUF fixture operands".into(),
             ));
         }
-        Load::parse(&program[6], 6)?;
-        if pair[1] != 0x8002_0a05 {
+        let load = Load::parse(&program[6], 6)?;
+        if pair[1] != 0x8002_0a05 || load.offset == Some(6) {
             return unsupported(&program[6], "FAST MUBUF fixture registers");
         }
         let hooks = Hooks {

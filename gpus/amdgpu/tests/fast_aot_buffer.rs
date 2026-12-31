@@ -242,11 +242,32 @@ fn atomic_refusal() {
 }
 
 #[test]
+fn plain_offset_and_disabled_index() {
+    let mut c = case(0xe000_1004, 0, 32, RAW);
+    c.addr[63] = 24;
+    c.check("formatted_offset", 0, &[(63, &[37])]);
+    c.op = 0xe030_0004;
+    c.addr[63] = u32::MAX;
+    c.check("no_vector", 0, &[(63, &[13])]);
+    c.op = IDX | 4;
+    c.check("zero_stride", 0, &[(63, &[13])]);
+    c.quad[3] &= !(3 << 28);
+    c.check("zero_structured", POLICY, &[]);
+}
+
+#[test]
 fn reject_controls() {
+    for (pair, reason) in [
+        ([OFF, 0x7002_0a05], "FAST MUBUF scalar offset"),
+        ([FMT | 0x1000, 0x8002_0a05], "FAST MUBUF fixture registers"),
+        ([FMT | 0x1000, 0x8002_0aff], "FAST MUBUF address range"),
+        ([OFF, 0x8042_0a05], "FAST MUBUF controls"),
+    ] {
+        let err = Options::fast_buffer_audit(pair).unwrap_err();
+        assert!(err.to_string().contains(reason), "{err}");
+    }
     for pair in [
         [OFF | 0x4000, 0x8002_0a05],
-        [OFF, 0x8102_0a05],
-        [FMT | 0x1000, 0x8002_0a05],
         [0xe038_2000, 0x8002_fe05],
         [OFF, 0x801a_0a05],
         [0xe070_1000, 0x8002_0a05],
