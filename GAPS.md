@@ -2900,6 +2900,8 @@ Read the [Mega-CD hardware manual](https://segaretro.org/images/5/51/Mega-CD_Har
 
 ### PS5 structured pixel sample inputs
 
+- PS5 checked scalar CB0 profiles are planning-only. No real eligible draw has been demonstrated. Before execution prove live queue ownership, immutable inputs, attachment isolation, reached demand and final-only publication; NGG and non-scalar profiles remain outside this planner.
+
 - Dense Wave64 center interpolation and mixed P0 need the same slot numbers and exported components in both stages. Sparse, defaulted or remapped inputs and entirely flat launches need distinct link proofs. The catalog encodes 1–31 parameters; device varying limits still apply.
 - Raw position W: compare guest and host bit patterns across nonuniform clip W, clipping, viewport edges and helper invocations. A numeric tolerance on one reciprocal fixture does not establish bit equality or a rounding rule.
 - Front face: require documentation of `FRONT_FACE_ALL_BITS` and its reset value, or raw front/back VGPR captures with reset, clear and set controls and both winding conventions. A Boolean SPIR-V value alone does not establish the guest encoding.

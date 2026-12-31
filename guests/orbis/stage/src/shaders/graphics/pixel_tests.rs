@@ -566,6 +566,7 @@ fn checked_row_build_option() {
     let mut source = String::new();
     assert_eq!(catalog.emit(&mut source).unwrap(), ("graphics", 1));
     assert!(source.contains(".checked = &ps_sites0"));
+    assert!(source.contains(".profile = 1, .color_mask = 15, .binding = "));
     if let Some(path) = std::env::var_os("RELIFT_CHECKED_ROW_FIXTURE") {
         let limit = relift_gpu_amdgpu::lower::CheckedSite::LIMIT;
         let fixture = format!("{source}enum {{ checked_compiler_limit = {limit} }};\n");

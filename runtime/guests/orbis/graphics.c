@@ -299,6 +299,25 @@ static bool checked_site_count(uint32_t version, uint32_t count)
     return version == 2 && count > RL_PS_SITE_LIMIT && count <= RL_PS_BATCH_SITES;
 }
 
+static bool checked_profile(const rl_orbis_graphics *v)
+{
+    const rl_orbis_checked_pixel *t = v->checked;
+    if (!t->profile)
+        return !t->color_mask && !t->binding;
+    if (t->profile != 1 || t->color_mask != 15 || t->data[0] != 1 || t->data[1] != 1 ||
+        !valid_code(v, 0) || v->code_bytes / 4 > UINT32_MAX || v->depth_format ||
+        v->requirements != RL_ORBIS_PS_DX10_CLAMP || (v->rsrc1_mode & ~(1u << 21)) != 0xC0000 ||
+        (v->color_format != 4 && v->color_format != 9) || (v->ps_input_addr != 2 && v->ps_input_addr != 0x302) ||
+        (v->wave_size != 32 && v->wave_size != 64))
+        return false;
+    const uint32_t header[] = { t->profile, t->color_mask, v->stage, v->user_sgprs, v->rsrc1_mode,
+        v->ps_input_addr, v->color_format, v->depth_format, v->wave_size, v->requirements, (uint32_t)(v->code_bytes / 4) };
+    uint64_t sum = checked_hash(UINT64_C(14695981039346656037), header, sizeof header / sizeof *header);
+    sum = checked_hash(sum, t->data, t->words);
+    sum = checked_hash(sum, v->code, v->code_bytes / 4);
+    return checked_hash(sum, v->spv, v->spv_bytes / 4) == t->binding;
+}
+
 static bool checked_table(const rl_orbis_graphics *v)
 {
     const uint32_t *data = v->checked->data;
@@ -318,7 +337,7 @@ static bool checked_table(const rl_orbis_graphics *v)
     size_t end = v->checked->words - 2;
     uint64_t sum = checked_hash(UINT64_C(14695981039346656037), data, end);
     sum = checked_hash(sum, v->spv, data[3]);
-    return sum == (data[end] | ((uint64_t)data[end + 1] << 32));
+    return sum == (data[end] | ((uint64_t)data[end + 1] << 32)) && checked_profile(v);
 }
 
 static bool checked_valid(const rl_orbis_graphics *v)
@@ -514,7 +533,7 @@ static void ambiguous(rl_orbis_graphics_pair *pair, const rl_orbis_graphics *a, 
 }
 
 static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p, rl_orbis_graphics_pair *pair,
-                         unsigned stage, rl_orbis_primitive primitive)
+                         unsigned stage, rl_orbis_primitive primitive, const rl_orbis_graphics **plan)
 {
     bool ps = stage == 1, ngg = stage == 2;
     uint32_t base = ps ? 0x2C08 : ngg ? 0x2CC8 : 0x2C48;
@@ -666,6 +685,10 @@ static bool select_stage(const rl_orbis_program *program, const rl_orbis_pm4 *p,
     if (!found && (checked || invalid)) {
         if (ps)
             pair->diagnostic_pixel = checked;
+        if (plan && checked && !invalid && checked->checked->profile == 1 && !pair->error[0]) {
+            *plan = checked;
+            return false;
+        }
         issue(pair, checked ? "checked pixel not supported yet" : invalid_checked);
         return false;
     }
@@ -864,6 +887,57 @@ static void single_sample_state(const rl_orbis_pm4 *p, rl_orbis_graphics_pair *p
             issue(pair, fields[i].name);
         }
     }
+}
+
+static bool plan_launch_written(const rl_orbis_pm4 *p, unsigned users)
+{
+    static const unsigned context[] = {
+        0xA019, 0xA08E, 0xA08F, 0xA1B1, 0xA1B3, 0xA1B4, 0xA1B6, 0xA1B8, 0xA1C2, 0xA1C3,
+        0xA1C4, 0xA1C5, 0xA1E0, 0xA200, 0xA202, 0xA203, 0xA207, 0xA212, 0xA2D5, 0xA31D
+    };
+    unsigned base = p->profile->ranges[RL_PM4_CONTEXT].first;
+    for (unsigned i = 0; i < sizeof context / sizeof *context; i++)
+        if (!p->written[RL_PM4_CONTEXT][context[i] - base])
+            return false;
+    base = p->profile->ranges[RL_PM4_SH].first;
+    for (unsigned i = 0; i < 4 + users; i++)
+        if (!p->written[RL_PM4_SH][0x2C08 - base + i] || (i < 4 && !p->written[RL_PM4_SH][0x2C48 - base + i]))
+            return false;
+    return p->written[RL_PM4_UCONFIG][0xC263 - p->profile->ranges[RL_PM4_UCONFIG].first];
+}
+
+const rl_orbis_graphics *rl_orbis_graphics_plan_checked(const rl_orbis_program *program, const rl_orbis_pm4 *p,
+                                                        rl_orbis_primitive primitive)
+{
+    if (!program->gfx10 || p->profile != &rl_orbis_pm4_gfx10 || primitive != RL_ORBIS_PRIM_TRIANGLES ||
+        (rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13)))
+        return NULL;
+    uint32_t r2 = rl_orbis_pm4_reg(p, 0x2C0B);
+    unsigned users = ((r2 >> 1) & 31) | ((r2 >> 22) & 32);
+    if (users < 2 || users > 32 || (r2 & ~(0x3Eu | (1u << 27))) || !plan_launch_written(p, users))
+        return NULL;
+    rl_orbis_graphics_pair pair = { 0 };
+    const rl_orbis_graphics *ps = NULL;
+    select_stage(program, p, &pair, 1, primitive, &ps);
+    if (!ps || !select_stage(program, p, &pair, 3, primitive, NULL))
+        return NULL;
+    const rl_orbis_graphics *vs = pair.vertex;
+    if (vs->requirements != 0x100 || vs->user_sgprs || vs->raw_pair || vs->raw_quads || vs->tables || vs->ngg_wide[0] ||
+        ps->flat_params || ps->packed_inputs || ps->pixel_loads || ps->pixel_load_count || ps->pixel_store ||
+        ps->write_count || ps->logexp_abi || ps->trig || ps->pixel_paths || ps->pixel_path_count ||
+        ps->pixel_eval || ps->pixel_predicates || ps->pixel_predicate_count || ps->multiplier.user_pair ||
+        ps->texture_explicit_lod || ps->depth_compare_sample || ps->unit_depth_samples || ps->shader_mask ||
+        rl_orbis_pm4_reg(p, 0xA1B6) != (ps->wave_size == 32 ? 0x8000u : 0u) ||
+        rl_orbis_pm4_reg(p, 0xA203) || rl_orbis_pm4_reg(p, 0xA202) != 0xCC0010 ||
+        rl_orbis_pm4_reg(p, 0xA08E) != ps->checked->color_mask || rl_orbis_pm4_reg(p, 0xA08F) != ps->checked->color_mask ||
+        rl_orbis_pm4_reg(p, 0xA1E0))
+        return NULL;
+    for (unsigned i = 0; i < 4; i++)
+        if (ps->param_channels[i] || vs->param_channels[i])
+            return NULL;
+    pair.pixel = ps;
+    single_sample_state(p, &pair, false);
+    return pair.error[0] ? NULL : ps;
 }
 
 static bool parameter_channels(rl_orbis_graphics_pair *pair)
@@ -1227,8 +1301,8 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
     if (!program->gfx10 || p->profile != &rl_orbis_pm4_gfx10)
         return "not a GFX10 draw";
     unsigned stage = rl_orbis_pm4_reg(p, 0xA2D5) & (1u << 13) ? 2 : 3;
-    bool pixel = select_stage(program, p, pair, 1, primitive);
-    bool vertex = select_stage(program, p, pair, stage, primitive);
+    bool pixel = select_stage(program, p, pair, 1, primitive, NULL);
+    bool vertex = select_stage(program, p, pair, stage, primitive, NULL);
     if (pixel && vertex) {
         /** @brief Mesa gfx103.json and radv_shader_graphics.c: PARAM0 offset
          * zero, PARAM1 offset one, perspective center enabled only. */

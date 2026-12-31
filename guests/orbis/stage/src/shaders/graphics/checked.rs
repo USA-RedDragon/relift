@@ -96,6 +96,7 @@ fn table(version: u32, sites: &[CheckedSite], module: &[u32]) -> Result<Vec<u32>
 pub(super) fn emit(
     c: &mut String,
     row: usize,
+    key: &Variant,
     sites: &[CheckedSite],
     module: &[u32],
 ) -> Result<String, BoxError> {
@@ -105,13 +106,39 @@ pub(super) fn emit(
     } else {
         encode(sites, module)?
     };
+    let mut profile = String::new();
+    if let [site] = sites
+        && matches!(key.inputs, 2 | 0x302)
+        && site.scalar_color(&key.code, key.colour)
+    {
+        let mut words = vec![
+            1,
+            15,
+            u32::from(key.stage),
+            key.users,
+            key.mode,
+            key.inputs,
+            key.colour,
+            key.depth_format,
+            key.wave,
+            key.requirements,
+            u32::try_from(key.code.len())?,
+        ];
+        words.extend_from_slice(&data);
+        words.extend_from_slice(&key.code);
+        let binding = checksum(&words, module);
+        write!(
+            profile,
+            ", .profile = 1, .color_mask = 15, .binding = {binding}ull"
+        )?;
+    }
     for word in data {
         write!(c, " {word}u,")?;
     }
     writeln!(c, " }};")?;
     writeln!(
         c,
-        "static rl_orbis_checked_pixel ps_sites{row} = {{ .data = ps_checked{row}, .words = sizeof ps_checked{row} / sizeof(uint32_t) }};"
+        "static rl_orbis_checked_pixel ps_sites{row} = {{ .data = ps_checked{row}, .words = sizeof ps_checked{row} / sizeof(uint32_t){profile} }};"
     )?;
     Ok(format!(", .checked = &ps_sites{row}"))
 }

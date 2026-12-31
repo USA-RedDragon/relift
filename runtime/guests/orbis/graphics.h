@@ -85,6 +85,10 @@ void rl_orbis_graphics_reset(void);
 /** @brief Validate and select the NGG vec4/vec2 link from proven catalog rows. */
 bool rl_orbis_graphics_rectangle_parameters(rl_orbis_graphics_pair *pair);
 
+/** @brief Internal planning only. Returns a unique checked pixel candidate, never a drawable pair. */
+const rl_orbis_graphics *rl_orbis_graphics_plan_checked(const rl_orbis_program *program, const rl_orbis_pm4 *p,
+                                                        rl_orbis_primitive primitive);
+
 /** @brief Returns NULL on success or a diagnostic in pair->error. */
 const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const rl_orbis_pm4 *p,
                                           rl_orbis_primitive primitive, rl_orbis_graphics_pair *pair);

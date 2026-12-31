@@ -141,6 +141,130 @@ TEST(pm4_checked_row)
     rl_orbis_pm4_free(p);
 }
 
+static void checked_plan_cases(const rl_orbis_graphics *source)
+{
+    rl_shadow_enable(false);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p);
+    p->read = read_mem;
+    CHECK(source->code_bytes <= 256);
+    memcpy(g_mem, source->code, source->code_bytes);
+    g_mem[64] = 0xbf810000;
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C08, (uint32_t[]){ BASE >> 8, 0, 0xc0000, 4, 0 }, 5));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C48, (uint32_t[]){ (BASE >> 8) + 1, 0, 0xc0000, 0 }, 4));
+    CHECK(rl_orbis_pm4_set(p, RL_PM4_UCONFIG, 0xC263, (uint32_t[]){ 0 }, 1));
+    const uint32_t state[][2] = {
+        { 0xA019, 0 }, { 0xA212, 0 }, { 0xA08E, 15 }, { 0xA08F, 15 }, { 0xA1B1, 0x80 },
+        { 0xA1B3, 0x302 }, { 0xA1B4, 0x302 }, { 0xA1B6, 0 }, { 0xA1B8, 0 }, { 0xA1C2, 0 },
+        { 0xA1C3, 4 }, { 0xA1C4, 0 }, { 0xA1C5, 9 }, { 0xA1E0, 0 }, { 0xA200, 0 },
+        { 0xA202, 0xCC0010 }, { 0xA203, 0 }, { 0xA207, 0 }, { 0xA2D5, 0 }, { 0xA31D, 0 }
+    };
+    for (unsigned i = 0; i < sizeof state / sizeof *state; i++)
+        CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, state[i][0], &state[i][1], 1));
+    const uint32_t vs_code = 0xbf810000;
+    const rl_orbis_graphics vs = { .stage = 3, .requirements = 0x100, .code = &vs_code, .code_bytes = 4, .rsrc1_mode = 0xc0000,
+        .wave_size = 64, .spv = source->spv, .spv_bytes = source->spv_bytes };
+    enum {
+        GOOD_PLAN, LEGACY_PLAN, BAD_BINDING, BAD_COLOR, STALE_CODE, DUPLICATE_PLAN,
+        ORDINARY_PLAN, BAD_LINK, BAD_PROFILE, STALE_SITE, STALE_MODULE, PLAN_END
+    };
+    for (unsigned indexed = 0; indexed < 2; indexed++) {
+        for (unsigned variant = 0; variant < PLAN_END; variant++) {
+            rl_orbis_checked_pixel a = { .data = source->checked->data, .words = source->checked->words,
+                .profile = source->checked->profile, .color_mask = source->checked->color_mask,
+                .binding = source->checked->binding };
+            rl_orbis_checked_pixel b = { .data = a.data, .words = a.words, .profile = a.profile,
+                .color_mask = a.color_mask, .binding = a.binding };
+            rl_orbis_graphics rows[] = { *source, vs, *source };
+            rows[0].checked = &a;
+            rows[2].checked = &b;
+            rl_orbis_program program = { .gfx10 = true, .graphics = rows, .graphics_count = 2 };
+            uint32_t code[64];
+            memcpy(code, source->code, source->code_bytes);
+            const uint32_t replacement[] = { 0x07230203, 0x10000, variant == STALE_MODULE, 1, 0 };
+            const uint32_t other_site[] = { 1, 1, 0, 5, 0, 0, 1, 0x1bedd356, 0xc57807a0 };
+            const uint32_t other_module[] = { 1, 1, 0, 5, 0, 0x3ffc, 1, 0x602e98e2, 0xd413fd5a };
+            if (variant == LEGACY_PLAN) {
+                a.profile = a.color_mask = 0;
+                a.binding = 0;
+            } else if (variant == BAD_BINDING) {
+                a.binding ^= 1;
+            } else if (variant == BAD_COLOR) {
+                a.color_mask = 7;
+            } else if (variant == STALE_CODE) {
+                code[0] ^= 1;
+                rows[0].code = code;
+            } else if (variant == DUPLICATE_PLAN || variant == ORDINARY_PLAN) {
+                program.graphics_count = 3;
+                if (variant == ORDINARY_PLAN) {
+                    rows[2].checked = NULL;
+                    rows[2].requirements = rows[2].dx10_clamp_key = 0;
+                }
+            } else if (variant == BAD_LINK) {
+                rows[1].requirements = RL_ORBIS_GS_PARAM0;
+            } else if (variant == BAD_PROFILE) {
+                a.profile = 2;
+            } else if (variant >= STALE_SITE) {
+                a.data = variant == STALE_SITE ? other_site : other_module;
+                rows[0].spv = replacement;
+                rows[0].spv_bytes = sizeof replacement;
+            }
+            memcpy(g_mem, code, source->code_bytes);
+            struct rl_orbis_graphics_index *index = indexed ? rl_orbis_graphics_index_new(&program) : NULL;
+            CHECK(!indexed || index);
+            p->graphics_index = index;
+            rl_orbis_graphics_pair pair;
+            const char *error = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+            if (variant == ORDINARY_PLAN) {
+                CHECK(pair.diagnostic_pixel == &rows[2]);
+            } else if (variant == DUPLICATE_PLAN) {
+                CHECK(error && strstr(error, "ambiguous AOT checked pixel rows"));
+            } else if (variant == GOOD_PLAN || variant == LEGACY_PLAN || variant == BAD_LINK) {
+                CHECK(error && strstr(error, "checked pixel not supported yet") && !pair.pixel);
+            } else {
+                CHECK(error && strstr(error, "invalid AOT checked pixel table"));
+            }
+            if (variant == GOOD_PLAN) {
+                p->written[RL_PM4_SH][0x2C0D - p->profile->ranges[RL_PM4_SH].first] = 0;
+                CHECK(!rl_orbis_graphics_plan_checked(&program, p, RL_ORBIS_PRIM_TRIANGLES));
+                CHECK(rl_orbis_pm4_set(p, RL_PM4_SH, 0x2C0D, (uint32_t[]){ 0 }, 1));
+                CHECK(rl_orbis_graphics_plan_checked(&program, p, RL_ORBIS_PRIM_TRIANGLES) == rows);
+                CHECK(!rl_orbis_graphics_plan_checked(&program, p, RL_ORBIS_PRIM_RECTANGLES));
+                const uint32_t veto[][2] = {
+                    { 0xA203, 16 }, { 0xA200, 2 }, { 0xA1E0, 1u << 30 }, { 0xA2F8, 1 },
+                    { 0xA1B6, 1 }, { 0xA1B6, 0x8000 }, { 0xA08E, 255 }, { 0xA08F, 7 }, { 0xA1B3, 2 }
+                };
+                for (unsigned i = 0; i < sizeof veto / sizeof *veto; i++) {
+                    unsigned reg = veto[i][0];
+                    uint32_t old = rl_orbis_pm4_reg(p, reg);
+                    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, reg, &veto[i][1], 1));
+                    CHECK(!rl_orbis_graphics_plan_checked(&program, p, RL_ORBIS_PRIM_TRIANGLES));
+                    CHECK(rl_orbis_pm4_set(p, RL_PM4_CONTEXT, reg, &old, 1));
+                }
+            } else {
+                CHECK(!rl_orbis_graphics_plan_checked(&program, p, RL_ORBIS_PRIM_TRIANGLES));
+            }
+            p->graphics_index = NULL;
+            free(index);
+        }
+    }
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_checked_plan)
+{
+    const uint32_t code[] = { 0xf4000100, 0xfa003ffc, 0xbf8cc07f, 0x7e080204, 0xf800180f, 0x04040404, 0xbf810000 };
+    const uint32_t module[] = { 0x07230203, 0x10000, 0, 1, 0 };
+    const uint32_t data[] = { 1, 1, 0, 5, 0, 0x3ffc, 1, 0x1b3ef473, 0x1cc607cc };
+    rl_orbis_checked_pixel table = { .data = data, .words = 9, .profile = 1, .color_mask = 15,
+        .binding = UINT64_C(0xb9353293a4207359) };
+    const rl_orbis_graphics row = { .code = code, .code_bytes = sizeof code, .spv = module,
+        .spv_bytes = sizeof module, .stage = 1, .user_sgprs = 2, .ps_input_addr = 0x302,
+        .rsrc1_mode = 0xc0000, .color_format = 9, .wave_size = 64, .requirements = RL_ORBIS_PS_DX10_CLAMP,
+        .dx10_clamp_key = 1, .checked = &table };
+    checked_plan_cases(&row);
+}
+
 enum { CHECKED_WORKERS = 4 };
 
 typedef struct {

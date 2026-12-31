@@ -7,6 +7,7 @@ use super::{Graph, Isa, Options, Res, Route, Tx, lower, op, stop};
 mod batch;
 pub(super) mod buffers;
 mod math_ops;
+mod profile;
 pub use buffers::CheckedBuffer;
 pub(super) mod checkeddesc;
 pub(super) mod coverage;

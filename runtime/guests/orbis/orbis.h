@@ -493,7 +493,7 @@ typedef struct rl_orbis_graphics {
     struct rl_orbis_checked_pixel *checked;
 } rl_orbis_graphics;
 
-/** @brief One per immutable checked row. The emitter supplies only data and words.
+/** @brief One per immutable checked row. The emitter supplies data, words and optional profile.
  * The runtime owns the zero-initialized validation cache for that row's lifetime. */
 typedef struct rl_orbis_checked_pixel {
     const uint32_t *data;
@@ -501,6 +501,10 @@ typedef struct rl_orbis_checked_pixel {
     const rl_orbis_graphics *owner;
     atomic_uint state;
     atomic_bool alias_reported;
+    /** @brief Profile 1: scalar-only CB0. FNV-1a64 over profile, mask, stage, users, mode,
+     * inputs, format, depth, wave, requirements, code word count, whole table, code and module. */
+    uint32_t profile, color_mask;
+    uint64_t binding;
 } rl_orbis_checked_pixel;
 
 typedef struct rl_orbis_missing_data {

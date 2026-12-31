@@ -2865,7 +2865,7 @@ impl Catalog {
                 multiplier.push_str(&plan.emit(c, i)?);
             }
             if let Some(sites) = self.checked_sites.get(key) {
-                multiplier.push_str(&checked::emit(c, i, sites, spv)?);
+                multiplier.push_str(&checked::emit(c, i, key, sites, spv)?);
             }
             let quads = if key.raw_quads != 0 {
                 let mode = if let Some(table) = key.tables {
