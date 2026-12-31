@@ -344,6 +344,7 @@ struct Case {
     clip_x: bool,
     modes: bool,
     wide: bool,
+    offset: Option<(u32, usize)>,
 }
 
 fn bytes(words: &[u32]) -> Vec<u8> {
@@ -472,6 +473,9 @@ impl Case {
             .zip(Y)
             .flat_map(|(x, y)| [x.to_bits(), y.to_bits()])
             .collect();
+        if self.offset.is_some() && module.ranges.is_none() {
+            data.push(12);
+        }
         if self.denied {
             data.truncate(6);
         }
@@ -624,7 +628,7 @@ impl Case {
             Extra::DenyTable | Extra::Hole | Extra::UnreadDenied => 1 << 19,
             _ if self.denied => 1 << 23,
             _ if self.clobber => 1 << 20,
-            _ => 0,
+            _ => self.offset.map_or(0, |(fault, _)| fault),
         };
         if stop != 0 {
             want[0] = stop;
@@ -742,7 +746,7 @@ impl Case {
             Extra::Image | Extra::Invalid => 17,
             _ if self.denied || self.clobber || self.skip => 0,
             _ if self.modes => 16,
-            _ => 9,
+            _ => self.offset.map_or(9, |(_, reads)| reads),
         };
         assert_eq!(reads, expected_reads, "{name}: window reads");
         for (ext, words) in [

@@ -165,7 +165,7 @@ pub(super) fn emit(t: &mut Tx, fault: u32, i: &Inst) -> Res<()> {
         return unsupported(i, "FAST scalar base");
     }
     let source = i.raw[1] >> 25;
-    if source != NULL && (!buffered || source > 107) {
+    if !matches!(source, 0..=107 | NULL) {
         return unsupported(i, "FAST scalar offset");
     }
     let displacement = i64::from((i.raw[1] << 11) as i32 >> 11);

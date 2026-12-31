@@ -1,6 +1,9 @@
 use super::*;
 use relift_gpu_amdgpu::lower::fast_aot::Obligation;
 
+#[path = "offset.rs"]
+mod offset;
+
 fn tables(lds: u32, subgroup: u32) -> Result<Controls, &'static str> {
     let sh = [
         (0xc8, 0),

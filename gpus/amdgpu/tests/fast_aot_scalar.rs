@@ -278,9 +278,27 @@ fn byte_offsets_and_descriptor_controls() {
 }
 
 #[test]
+fn raw_offset_precedes_overlapping_write() {
+    let memory: Vec<u32> = (101..=116).collect();
+    for (reg, value, immediate) in [(0, BASE, 0x1f_f000), (106, 4, 0x1f_fffc), (107, 0, 0)] {
+        let mut state = initial();
+        state[REG + reg] = value;
+        for op in 0u32..=4 {
+            let width = 1usize << op;
+            let code = [0xf400_0000 | op << 18, (reg as u32) << 25 | immediate, WAIT];
+            let mut expected = state;
+            expected[REG..REG + width].copy_from_slice(&memory[..width]);
+            run(&code, state, &memory, 0, expected);
+        }
+    }
+}
+
+#[test]
 fn refuses_unproved_forms() {
     for code in [
-        vec![0xf404_0000, 0, WAIT],
+        vec![0xf404_0000, 108 << 25, WAIT],
+        vec![0xf404_0000, 124 << 25, WAIT],
+        vec![0xf404_0000, 126 << 25, WAIT],
         vec![0xf420_0001, NULL, WAIT],
         vec![0xf410_1900, NULL, WAIT],
         vec![0xf408_0040, NULL, WAIT],
