@@ -1,5 +1,6 @@
 //! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
 use super::fast_entry::{self, Hooks, Wave};
+use super::fast_links::Links;
 use super::{
     EXEC_LO, Inst, LowerError, Options, Res, Tx, fast_alu, fast_buffer, fast_commit, fast_lds,
     fast_scalar, fast_slots, op, unsupported,
@@ -28,6 +29,8 @@ pub struct Conditional<'a> {
     pub users: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
     pub math_bank: bool,
+    pub link_key: Option<[u32; 9]>,
+    pub publication_words: u32,
     pub compute: Vec<u32>,
     pub reader: Vec<u32>,
 }
@@ -100,6 +103,16 @@ fn program(contract: &Contract<'_>) -> Result<Vec<Inst>, String> {
     Ok(code)
 }
 
+/// Actual same-draw pixel inputs. The checked geometry side is always read
+/// from the contract, never a caller-supplied substitute.
+#[derive(Clone, Copy, Debug)]
+pub struct Pixel<'a> {
+    pub channels: [u32; 4],
+    pub flat: u32,
+    pub controls: &'a [u32],
+    pub provoking_last: bool,
+}
+
 /// The caller selects a conditional ABI domain, not a guessed launch.
 /// `math_bank` means ABI 3 at set 1 binding 2. No cross-wave allocation
 /// visibility is asserted; another wave's active export faults at issue.
@@ -109,10 +122,47 @@ pub fn emit<'a>(
     users: &[u8],
     math_bank: bool,
 ) -> Result<Conditional<'a>, String> {
+    emit_keyed(contract, waves, users, math_bank, None)
+}
+
+/// Link version 2 requires the complete link key and publication capacity.
+/// No dispatch or draw is enabled by this conditional output.
+pub fn emit_keyed<'a>(
+    contract: &'a Contract<'_>,
+    waves: u32,
+    users: &[u8],
+    math_bank: bool,
+    pixel: Option<Pixel<'_>>,
+) -> Result<Conditional<'a>, String> {
     let open = contract.open();
     let pos1 = open.exports.iter().any(|e| e.target == 13);
     let params = open.exports.iter().filter(|e| e.target >= 32).count() as u32;
-    let reader = Options::fast_commit_reader(1, pos1, params).map_err(|e| e.to_string())?;
+    let links = pixel
+        .map(|ps| {
+            let exports: Vec<_> = open
+                .exports
+                .iter()
+                .map(|e| {
+                    let i = contract.graph().graph().nodes[e.node].inst;
+                    [i.raw[0], i.raw[1]]
+                })
+                .collect();
+            Options::fast_links(
+                Links::VERSION,
+                contract.controls().geometry(),
+                &exports,
+                ps.channels,
+                ps.flat,
+                ps.controls,
+                ps.provoking_last,
+            )
+        })
+        .transpose()
+        .map_err(|e| e.to_string())?;
+    let reader = match &links {
+        Some(link) => link.reader(),
+        None => Options::fast_commit_reader(1, pos1, params).map_err(|e| e.to_string())?,
+    };
     if open.math_table_required && !math_bank {
         return Err("FAST math table required: graphics math ABI 3".into());
     }
@@ -133,7 +183,8 @@ pub fn emit<'a>(
         publish: Some(fast_lds::publish),
         exchange: Some(fast_lds::exchange),
         emit: Some(issue),
-        commit: Some(fast_commit::commit),
+        commit: links.is_none().then_some(fast_commit::commit),
+        linked: links.as_ref().map(Links::leader),
         ..Hooks::default()
     };
     let compute =
@@ -147,6 +198,8 @@ pub fn emit<'a>(
         users: users.to_vec(),
         rows: key.rows,
         math_bank,
+        link_key: links.as_ref().map(Links::key),
+        publication_words: links.as_ref().map_or(901, Links::words),
         compute,
         reader,
     })
@@ -217,10 +270,8 @@ fn slots(t: &mut Tx, wave: Wave, i: &Inst) -> Res<()> {
         let m0 = t.sreg(124);
         bound.request(&mut t.m, m0, [a, b], ready);
     } else {
-        let site = match i.field("TGT") {
-            Some(20) => 0,
-            Some(12) => 1,
-            _ => return unsupported(i, "FAST reader target"),
+        let Some(site) = i.field("TGT").and_then(|target| layout.site(target)) else {
+            return unsupported(i, "FAST reader target");
         };
         let exec = [t.sreg(EXEC_LO), t.sreg(EXEC_LO + 1)];
         let visible = t.m.c_bool(false);

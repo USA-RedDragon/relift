@@ -189,6 +189,10 @@ impl Controls {
         (self.rsrc2 >> 1 & 31) | (self.rsrc2 >> 22 & 32)
     }
 
+    pub(in crate::lower) fn geometry(self) -> [u32; 4] {
+        [1, self.position, self.output, self.config]
+    }
+
     pub fn gs_resources(self) -> [u32; 2] {
         [self.rsrc1, self.rsrc2]
     }

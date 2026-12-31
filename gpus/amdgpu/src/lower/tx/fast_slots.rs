@@ -91,6 +91,18 @@ impl Options {
 }
 
 impl Layout {
+    pub(super) fn site(&self, target: u32) -> Option<usize> {
+        let physical = match target {
+            20 => 0,
+            12 | 13 => target - 11,
+            32..=40 => target - 29,
+            _ => return None,
+        };
+        self.planes
+            .iter()
+            .position(|p| p.base == HEADER + physical * PLANE)
+    }
+
     /// Minimum zero-initialized binding 3 length in u32 words.
     pub fn words(&self) -> u32 {
         HEADER + 12 * PLANE
