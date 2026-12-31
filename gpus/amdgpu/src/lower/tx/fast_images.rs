@@ -1,6 +1,7 @@
 //! A checked binding is selected once per active Wave64 image issue.
 use super::fast_entry::{Hooks, Wave, lower};
 pub(in crate::lower) use super::structured::image_forms::address_bytes;
+pub(super) use super::structured::image_forms::result_words;
 use super::structured::image_forms::{decode_form, emit_lane};
 use super::{
     DECO_BINDING, DECO_DESCRIPTOR_SET, EXEC_LO, Inst, LowerError, Options, Register, Res, Tx,
@@ -117,7 +118,7 @@ pub(super) fn observe(t: &mut Tx, i: &Inst) -> Res<()> {
         t.observe(Register::Vector(r), false);
     }
     let dst = i.raw[1] >> 8 & 255;
-    for j in 0..(i.raw[0] & 0xf00).count_ones() {
+    for j in 0..result_words(i) {
         t.observe(Register::Vector(dst + j), true);
     }
     Ok(())
@@ -240,7 +241,7 @@ impl Options {
                 || (i.raw[1] >> 16 & 31) != 4
                 || (class(&i) == 2 && (i.raw[1] >> 21 & 31) != 6)
                 || regs.iter().any(|&r| r >= 8)
-                || dst + (i.raw[0] & 0xf00).count_ones() > 8
+                || dst + result_words(&i) > 8
                 || prior && i.name() != "IMAGE_LOAD"
             {
                 return Err(stop("FAST image audit registers"));

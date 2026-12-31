@@ -12,19 +12,21 @@ pub(super) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
     if (w >> 3) & 7 != 1 {
         return Err("FAST sample DIM");
     }
-    if !matches!((w >> 8) & 15, 1 | 2 | 3 | 4 | 7 | 15) {
+    let mask = (w >> 8) & 15;
+    let packed = z >> 31 != 0;
+    if mask == 0 || !packed && !matches!(mask, 1 | 2 | 3 | 4 | 7 | 15) {
         return Err("FAST sample DMASK");
     }
     if w & (1 << 12) != 0 {
         return Err("FAST sample UNORM");
     }
-    if z >> 31 != 0 {
-        return Err("FAST sample D16");
+    if packed && !mask.count_ones().is_multiple_of(2) {
+        return Err("FAST sample D16 partial result word");
     }
     if z & (1 << 30) != 0 {
         return Err("FAST sample A16");
     }
-    if w & 6 != 0 && (w & 6 != 2 || !matches!((w >> 8) & 15, 3 | 7)) {
+    if w & 6 != 0 && (w & 6 != 2 || !packed && !matches!(mask, 3 | 7)) {
         return Err("FAST sample NSA");
     }
     let image = (z >> 16 & 31) * 4;
@@ -35,7 +37,7 @@ pub(super) fn check(i: &Inst) -> Result<Vec<u32>, &'static str> {
     if image < sampler + 4 && sampler < image + 8 {
         return Err("FAST sample descriptor overlap");
     }
-    if (z >> 8 & 255) + (w & 0xf00).count_ones() > 256 {
+    if (z >> 8 & 255) + fast_images::result_words(i) > 256 {
         return Err("FAST sample destination span");
     }
     fast_images::addresses(i)

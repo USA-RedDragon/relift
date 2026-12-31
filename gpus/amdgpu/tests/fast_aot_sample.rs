@@ -23,11 +23,15 @@ fn graph(words: &[u32]) -> OrdinaryGraph<'_> {
 }
 
 fn controls() -> Controls {
+    launch(false)
+}
+
+fn launch(unit: bool) -> Controls {
     let sh = [
         (0xc8, 0),
         (0xc9, 0),
         (0x8a, 0x002c0007),
-        (0x8b, (1 << 19) | 18),
+        (0x8b, (u32::from(!unit) << 19) | 18),
     ]
     .into();
     let ctx = [
@@ -35,11 +39,15 @@ fn controls() -> Controls {
         (0x1c3, 4),
         (0x207, 0),
         (0x1c2, 1),
-        (0x2d3, 128),
+        (0x2d3, if unit { 1 } else { 128 }),
         (0x2e4, 0),
     ]
     .into();
-    Controls::from_tables(2, WaveSize::Wave64, &sh, &ctx).unwrap()
+    if unit {
+        Controls::unit_from_tables(2, WaveSize::Wave64, &sh, &ctx).unwrap()
+    } else {
+        Controls::from_tables(2, WaveSize::Wave64, &sh, &ctx).unwrap()
+    }
 }
 
 fn program(site: &[u32]) -> Vec<u32> {
@@ -278,6 +286,10 @@ fn record(s: [u32; 4]) -> [u32; 12] {
 
 impl Case {
     fn save(self, name: &str) {
+        self.save_results(name, None);
+    }
+
+    fn save_results(self, name: &str, packed: Option<u32>) {
         const START: usize = 48 + 32 + 8 * 66;
         const LENGTH: usize = START + 2 + 4 * 12;
         let mut entry = [0; LENGTH];
@@ -336,6 +348,23 @@ impl Case {
             scratch[2] = 1;
             for ((lane, rgba), rgb) in LANES.into_iter().zip(first).zip(second) {
                 if self.exec & (1u64 << lane) == 0 {
+                    continue;
+                }
+                if let Some(mask) = packed {
+                    let half = |v: f32| match v {
+                        0.0 => 0u32,
+                        1.0 => 0x3c00,
+                        _ => panic!("non-endpoint sample"),
+                    };
+                    let pair = |lo, hi| half(lo) | (half(hi) << 16);
+                    scratch[16 + 6 * 64 + lane] = pair(rgba[0], rgba[1]);
+                    scratch[16 + 7 * 64 + lane] = pair(rgba[2], rgba[3]);
+                    let mut values = rgb
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(k, v)| (mask & (1u32 << k) != 0).then_some(v));
+                    scratch[16 + lane] = pair(values.next().unwrap(), values.next().unwrap());
+                    assert!(values.next().is_none());
                     continue;
                 }
                 for (channel, v) in rgba.into_iter().enumerate() {
@@ -449,5 +478,158 @@ fn sample_transactions() {
             expected: None,
         }
         .save(name);
+    }
+}
+
+const RG: u32 = LZ & !0x400;
+const RGBA: u32 = LZ | 0x800;
+const PACKED: u32 = XY | 1 << 31;
+
+#[test]
+fn packed_unit_body() {
+    let mut words = program(&[RGBA | 2, PACKED, 3]);
+    words.drain(1..8);
+    let contract = Contract::check(graph(&words), launch(true)).expect("packed sample contract");
+    prove(contract.graph()).unwrap();
+    for waves in [1, 2] {
+        let result = emit(&contract, waves, &USERS, false).unwrap();
+        assert_eq!(result.images, 4);
+        fixture(&format!("packed{waves}.spv"), &result.compute);
+    }
+}
+
+#[test]
+fn packed_results_cover_only_complete_pairs() {
+    for (word, width) in [(RG, 1), (RGBA, 2)] {
+        let site = [word, PACKED, VM0, END];
+        let g = graph(&site);
+        let row = &access(&g, 9).unwrap()[0];
+        assert_eq!(row.write, (0..width).map(Vector).collect());
+        assert!(row.read.contains(&Vector(1)));
+        analyze(&g, 9).unwrap();
+        let read = |v: u32| prove(&graph(&[word, PACKED, 0x7e140300 | v, VM0, END]));
+        assert_eq!(read(width - 1), Err("vmRead"));
+        read(width).unwrap();
+        let last = [word, PACKED | ((256 - width) << 8), VM0, END];
+        assert!(
+            access(&graph(&last), 9).unwrap()[0]
+                .write
+                .contains(&Vector(255))
+        );
+    }
+    for (w, z, why) in [
+        (RG & !0x200, PACKED, "D16"),
+        (LZ, PACKED, "D16"),
+        (RGBA, PACKED | 0xff00, "destination span"),
+        (RG, PACKED | 1 << 30, "A16"),
+    ] {
+        let words = program(&[w, z]);
+        let reason = Contract::check(graph(&words), controls()).unwrap_err();
+        assert!(reason.contains(why), "{reason}");
+        let site = [w, z, VM0, END];
+        let g = graph(&site);
+        assert!(access(&g, 9).is_err());
+        assert!(analyze(&g, 9).is_err());
+        assert!(prove(&g).is_err());
+    }
+}
+
+#[test]
+fn packed_transactions() {
+    let rgba = [RGBA, PACKED | 0x600];
+    let rg = [RG | 2, PACKED, 3];
+    let module = Options::fast_image_audit(&[&rgba, &rg]).unwrap();
+    fixture("packed.spv", &module);
+    fixture("packed_trace.spv", &instrument(&module, 2));
+    let mut linear_edge = LINEAR;
+    linear_edge[0] |= EDGE;
+    let pair = [NEAREST, linear_edge];
+    Case {
+        exec: ACTIVE,
+        live: pair,
+        table: pair,
+        expected: Some([REPEAT_NEAREST, CLAMP]),
+    }
+    .save_results("packed", Some(3));
+    Case {
+        exec: ACTIVE,
+        live: pair,
+        table: [LINEAR; 2],
+        expected: None,
+    }
+    .save_results("packed_miss", Some(3));
+}
+
+#[test]
+fn packed_noncontiguous_coordinates_and_channel_pairs() {
+    let mut linear_edge = LINEAR;
+    linear_edge[0] |= EDGE;
+    let pair = [NEAREST, linear_edge];
+    let rgba = [RGBA | 2, PACKED | 0x600, 3];
+    for mask in [3u32, 5, 6, 9, 10, 12] {
+        let word = (LZ & !0xf00) | (mask << 8);
+        let second = [word | 2, PACKED, 3];
+        for site in [&[word, PACKED][..], &second] {
+            let mut words = site.to_vec();
+            words.extend([VM0, END]);
+            let g = graph(&words);
+            let row = &access(&g, 9).unwrap()[0];
+            assert_eq!(row.write, [Vector(0)].into_iter().collect());
+            assert_eq!(row.read.contains(&Vector(3)), site.len() == 3);
+            assert_eq!(row.read.contains(&Vector(1)), site.len() == 2);
+            analyze(&g, 9).unwrap();
+            prove(&g).unwrap();
+        }
+        let module = Options::fast_image_audit(&[&rgba, &second]).unwrap();
+        let name = format!("pair{mask}");
+        fixture(&format!("{name}.spv"), &module);
+        Case {
+            exec: ACTIVE,
+            live: pair,
+            table: pair,
+            expected: Some([[GREEN, RED, RED, BLUE], CLAMP]),
+        }
+        .save_results(&name, Some(mask));
+    }
+    let dirty = [RGBA | 2, PACKED, 0x103];
+    assert!(
+        Options::fast_image_audit(&[&dirty])
+            .unwrap_err()
+            .to_string()
+            .contains("operands")
+    );
+}
+#[test]
+fn packed_scope_keeps_independent_stops() {
+    let code = [0xbe901f00, END];
+    let decoded = Graph::decode(Isa::Ps5, &code).unwrap();
+    assert_eq!(
+        OrdinaryGraph::compare(&code, &decoded).unwrap_err(),
+        "FAST graph register control"
+    );
+    for mask in [1, 3, 15] {
+        let mut words = program(&[RG, PACKED]);
+        let pos = words.len() - 3;
+        words.splice(pos..pos, [0xf80000d0 | mask, 0x03020100]);
+        assert_eq!(
+            Contract::check(graph(&words), controls()).unwrap_err(),
+            "FAST POS0"
+        );
+    }
+    for word in [0xf0900708, 0xf11c0108] {
+        let words = program(&[word, XY]);
+        assert_eq!(
+            Contract::check(graph(&words), controls()).unwrap_err(),
+            "FAST image"
+        );
+    }
+    for (scale, neg) in [(3u32, 5u32), (1, 1)] {
+        let src = 256 | (257 << 9) | (258 << 18) | (scale << 27) | (neg << 29);
+        let words = program(&[0xd5410003, src]);
+        let reason = Contract::check(graph(&words), controls()).unwrap_err();
+        assert!(
+            reason.contains("V_MAD_F32") && reason.contains("OMOD"),
+            "{reason}"
+        );
     }
 }

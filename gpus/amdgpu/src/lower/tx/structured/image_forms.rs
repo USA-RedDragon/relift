@@ -54,7 +54,7 @@ pub(in crate::lower::tx) struct Form {
     coords: usize,
 }
 
-pub(super) fn result_words(i: &Inst) -> u32 {
+pub(in crate::lower::tx) fn result_words(i: &Inst) -> u32 {
     let n = if i.name().starts_with("IMAGE_GATHER4") {
         4
     } else {
