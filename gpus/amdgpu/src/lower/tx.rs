@@ -2176,6 +2176,7 @@ mod fast_commit;
 pub(super) mod fast_emit;
 mod fast_entry;
 mod fast_lds;
+mod fast_links;
 mod fast_scalar;
 mod fast_slots;
 mod layered;

@@ -20,6 +20,7 @@ const SCRATCH: u32 = 512;
 const SCRATCH_WORDS: u32 = 16 + 12 * 128 * 5;
 
 type Step = fn(&mut Tx, Wave) -> Res<()>;
+pub(super) type Leader = Box<dyn Fn(&mut Tx, Wave) -> Res<()> + Send + Sync>;
 type Emit = fn(&mut Tx, Wave, usize, &Inst) -> Res<()>;
 type Inspect = fn(&mut Tx, Wave, &Plan) -> Res<()>;
 
@@ -31,6 +32,7 @@ pub(super) struct Hooks {
     pub(super) emit: Option<Emit>,
     pub(super) inspect: Option<Inspect>,
     pub(super) commit: Option<Step>,
+    pub(super) linked: Option<Leader>,
 }
 
 pub(super) struct Plan {
@@ -84,7 +86,10 @@ pub(super) fn lower(
     if hooks.emit.is_none() {
         return Err(stop("missing body hook"));
     }
-    if hooks.commit.is_none() {
+    if hooks.commit.is_some() && hooks.linked.is_some() {
+        return Err(stop("ambiguous commit hook"));
+    }
+    if hooks.commit.is_none() && hooks.linked.is_none() {
         return Err(stop("missing commit hook"));
     }
     let map = layout(program)?;
@@ -318,6 +323,9 @@ impl Plan {
         t.rendezvous();
         let first = t.testk(op::I_EQUAL, wave.index, 0);
         let leader = t.and_b(first, header);
+        if let Some(linked) = &self.hooks.linked {
+            return t.when(leader, |t| linked(t, wave));
+        }
         let commit = self
             .hooks
             .commit

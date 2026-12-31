@@ -1,6 +1,7 @@
 //! One FAST group, one leader. No guest program is selected by this leaf.
 
 use super::fast_entry::{Hooks, Wave, lower, storage};
+use super::fast_links::Links;
 use super::{Inst, LowerError, Options, Res, Tx, inst, op, str_words};
 use crate::{Decode, Isa};
 use relift_gpu_nv::spirv::Module;
@@ -40,7 +41,7 @@ const V1: Layout = Layout {
     vertex_words: 4,
 };
 
-fn load(t: &mut Tx, wave: Wave, base: u32, offset: u32) -> u32 {
+pub(super) fn load(t: &mut Tx, wave: Wave, base: u32, offset: u32) -> u32 {
     let zero = t.cu(0);
     let index = t.opk(op::I_ADD, base, offset);
     let ptr =
@@ -48,13 +49,13 @@ fn load(t: &mut Tx, wave: Wave, base: u32, offset: u32) -> u32 {
     t.ld(ptr)
 }
 
-fn store(t: &mut Tx, output: u32, index: u32, value: u32) {
+pub(super) fn store(t: &mut Tx, output: u32, index: u32, value: u32) {
     let zero = t.cu(0);
     let ptr = t.m.emit(op::ACCESS_CHAIN, t.pword, &[output, zero, index]);
     t.st(ptr, value);
 }
 
-fn reject(t: &mut Tx, faults: u32, bad: u32, reason: u32) {
+pub(super) fn reject(t: &mut Tx, faults: u32, bad: u32, reason: u32) {
     let bits = t.selk(bad, reason, 0);
     let prior = t.ld(faults);
     let next = t.op(op::BITWISE_OR, prior, bits);
@@ -132,7 +133,7 @@ fn workers(t: &mut Tx, wave: Wave, faults: u32) -> Counts {
     }
 }
 
-fn plane(id: u32) -> u32 {
+pub(super) fn plane(id: u32) -> u32 {
     HEADER + id * STRIDE * SLOTS
 }
 
@@ -145,7 +146,7 @@ fn indices(t: &mut Tx, packed: u32) -> [u32; 3] {
 
 /// Each slot has a single physical writer. A second export by the same
 /// writer must already have set its sticky fault before rendezvous.
-fn check_slots(t: &mut Tx, wave: Wave, faults: u32, counts: Counts) {
+fn check_slots(t: &mut Tx, wave: Wave, faults: u32, counts: Counts, links: Option<&Links>) {
     let limit = t.cu(SLOTS);
     each(t, limit, |t, slot| {
         let base = t.opk(op::I_MUL, slot, STRIDE);
@@ -157,16 +158,20 @@ fn check_slots(t: &mut Tx, wave: Wave, faults: u32, counts: Counts) {
             let wrong = t.test(op::I_NOT_EQUAL, en, required);
             reject(t, faults, wrong, COVERAGE);
         }
-        let extra = load(t, wave, base, plane(V1.pos1));
-        let pos1 = t.nz(extra);
-        reject(t, faults, pos1, POS1);
-        let mut params = t.cu(0);
-        for id in V1.params {
-            let en = load(t, wave, base, plane(id));
-            params = t.op(op::BITWISE_OR, params, en);
+        if let Some(layout) = links {
+            layout.check(t, wave, faults, base, vertex);
+        } else {
+            let extra = load(t, wave, base, plane(V1.pos1));
+            let pos1 = t.nz(extra);
+            reject(t, faults, pos1, POS1);
+            let mut params = t.cu(0);
+            for id in V1.params {
+                let en = load(t, wave, base, plane(id));
+                params = t.op(op::BITWISE_OR, params, en);
+            }
+            let param = t.nz(params);
+            reject(t, faults, param, PARAM);
         }
-        let param = t.nz(params);
-        reject(t, faults, param, PARAM);
         t.guarded(prim, |t| {
             let packed = load(t, wave, base, plane(V1.prim) + 1);
             let flags = t.testk(op::U_GREATER_THAN_EQUAL, packed, 1 << 30);
@@ -185,10 +190,13 @@ fn release(t: &mut Tx) {
     t.m.emit_void(op::MEMORY_BARRIER, &[workgroup, uniform_release]);
 }
 
-fn publish(t: &mut Tx, wave: Wave, output: u32, counts: Counts) {
+fn publish(t: &mut Tx, wave: Wave, output: u32, counts: Counts, links: Option<&Links>) {
     each(t, counts.vertices, |t, slot| {
         let base = t.opk(op::I_MUL, slot, STRIDE);
         let dest = t.opk(op::I_MUL, slot, V1.vertex_words);
+        if let Some(layout) = links {
+            layout.copy(t, wave, output, base, dest);
+        }
         for k in 0..V1.vertex_words {
             let component = load(t, wave, base, plane(V1.pos0) + 1 + k);
             let index = t.opk(op::I_ADD, dest, k);
@@ -218,6 +226,10 @@ fn publish(t: &mut Tx, wave: Wave, output: u32, counts: Counts) {
 /// Called exactly once by the leader after fast_entry's final workgroup
 /// barrier. Binding 3 must have room for the diagnostic header.
 pub(super) fn commit(t: &mut Tx, wave: Wave) -> Res<()> {
+    transaction(t, wave, None)
+}
+
+pub(super) fn transaction(t: &mut Tx, wave: Wave, links: Option<&Links>) -> Res<()> {
     if !(1..=2).contains(&wave.waves) {
         return Err(LowerError::Unsupported("FAST commit wave count".into()));
     }
@@ -225,17 +237,23 @@ pub(super) fn commit(t: &mut Tx, wave: Wave) -> Res<()> {
     let faults = t.var(0);
     let scratch = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[wave.scratch, 0]);
     let words = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[output, 0]);
-    let short = t.testk(op::U_LESS_THAN, words, DRAW + 5);
+    let required = links.map_or(DRAW + 5, Links::words);
+    let short = t.testk(op::U_LESS_THAN, words, required);
     reject(t, faults, short, SHORT);
     let missing = t.testk(op::U_LESS_THAN, scratch, plane(*V1.params.end() + 1));
     reject(t, faults, missing, SHORT);
     let ready = t.not_b(missing);
     t.guarded(ready, |t| {
         let counts = workers(t, wave, faults);
-        check_slots(t, wave, faults, counts);
+        check_slots(t, wave, faults, counts, links);
         let reason = t.ld(faults);
         let valid = t.testk(op::I_EQUAL, reason, 0);
-        t.guarded(valid, |t| publish(t, wave, output, counts));
+        t.guarded(valid, |t| {
+            if let Some(layout) = links {
+                layout.header(t, output);
+            }
+            publish(t, wave, output, counts, links);
+        });
     });
     let reason = t.ld(faults);
     let fault_word = t.cu(10);
@@ -250,7 +268,7 @@ pub(super) fn commit(t: &mut Tx, wave: Wave) -> Res<()> {
 
 /// Audit-only NOP sites stand for a successful sender and a possible late
 /// worker fault. The caller supplies physical planes, never a guest program.
-fn audit_site(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
+pub(super) fn audit_site(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
     if i.name() != "S_NOP" || !matches!(k, 0 | 2) {
         return Err(LowerError::Unsupported("FAST commit audit site".into()));
     }
@@ -264,6 +282,13 @@ fn audit_site(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
         let duplicate = t.sreg(11);
         let bad = t.nz(duplicate);
         wave.fail(t, bad, 1 << 24);
+    }
+    Ok(())
+}
+
+pub(super) fn version_check(version: u32, linked: bool) -> Res<()> {
+    if version != if linked { Links::VERSION } else { V1.version } {
+        return Err(LowerError::Unsupported("FAST publication version".into()));
     }
     Ok(())
 }
@@ -286,9 +311,7 @@ impl Options {
     /// Read exactly the positions written by one successful v1 commit.
     /// Use its uint32 index list, zero vertex offset and indexed arguments.
     pub fn fast_commit_reader(version: u32, pos1: bool, params: u32) -> Res<Vec<u32>> {
-        if version != V1.version {
-            return Err(LowerError::Unsupported("FAST publication version".into()));
-        }
+        version_check(version, false)?;
         if pos1 {
             return Err(LowerError::Unsupported("FAST POS1 reader".into()));
         }
