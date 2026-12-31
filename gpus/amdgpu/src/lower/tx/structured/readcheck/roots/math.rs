@@ -41,6 +41,24 @@ pub(in super::super::super) struct Plan {
 }
 
 impl Plan {
+    fn producers(&self, args: [u32; 5]) -> Vec<u32> {
+        let mut stack = args.to_vec();
+        let mut seen = [false; MAX_ROWS + 1];
+        let mut sources = Vec::new();
+        while let Some(id) = stack.pop() {
+            if id == 0 || std::mem::replace(&mut seen[id as usize], true) {
+                continue;
+            }
+            let [a, b] = self.rows[id as usize - 1];
+            match a & 65535 {
+                ANSWER => sources.push((b & 65535) + 1),
+                LAUNCH | LITERAL => (),
+                _ => stack.extend([a >> 16, b & 65535, b >> 16]),
+            }
+        }
+        sources
+    }
+
     pub(in super::super::super) fn finish(
         self,
         words: &[u32],
@@ -70,7 +88,7 @@ impl Plan {
         Ok(table)
     }
 
-    fn intern(&mut self, row: [u32; 2], producer: u32, depth: usize) -> Res<Word> {
+    fn intern(&mut self, row: [u32; 2], depth: usize) -> Res<Word> {
         if depth > MAX_DEPTH {
             return Err(stop("checked math depth"));
         }
@@ -83,7 +101,6 @@ impl Plan {
         self.rows.push(row);
         let word = Word {
             id: self.rows.len() as u32,
-            producer,
             depth,
         };
         self.ids.insert(row, word);
@@ -94,7 +111,6 @@ impl Plan {
 #[derive(Clone, Copy, Default)]
 struct Word {
     id: u32,
-    producer: u32,
     depth: usize,
 }
 
@@ -142,11 +158,11 @@ impl Trace<'_> {
                 QuadTexture::inline_guard(reg).ok_or_else(|| stop("checked math special source"))?
             }
         };
-        Ok(Input::Known(self.plan.intern([LITERAL, value], 0, 0)?))
+        Ok(Input::Known(self.plan.intern([LITERAL, value], 0)?))
     }
 
     fn literal(&mut self, value: u32) -> Res<Input> {
-        Ok(Input::Known(self.plan.intern([LITERAL, value], 0, 0)?))
+        Ok(Input::Known(self.plan.intern([LITERAL, value], 0)?))
     }
 
     fn half(&mut self, p: usize, reg: u32, part: u32) -> Res<Input> {
@@ -167,9 +183,7 @@ impl Trace<'_> {
             if reg < dst || reg >= dst + self.origins.proof.sites[site as usize].words {
                 return Err(stop("checked math partial load"));
             }
-            let word = self
-                .plan
-                .intern([ANSWER, site | ((reg - dst) << 16)], site + 1, 0)?;
+            let word = self.plan.intern([ANSWER, site | ((reg - dst) << 16)], 0)?;
             return Ok(Definition::copy(Input::Known(word)));
         }
         if name == "V_READLANE_B32" {
@@ -273,7 +287,7 @@ impl Trace<'_> {
                 if reg >= self.origins.users {
                     return Err(stop("checked math unavailable"));
                 }
-                let word = self.plan.intern([LAUNCH, reg], 0, 0)?;
+                let word = self.plan.intern([LAUNCH, reg], 0)?;
                 defs.push(Definition::copy(Input::Known(word)));
             }
             for &p in &self.origins.incoming[k] {
@@ -308,7 +322,6 @@ impl Trace<'_> {
             let word = if let Some(op) = def.op {
                 self.plan.intern(
                     [op | (a.id << 16), b.id | (c.id << 16)],
-                    a.producer.max(b.producer).max(c.producer),
                     1 + a.depth.max(b.depth).max(c.depth),
                 )?
             } else {
@@ -355,11 +368,9 @@ impl Trace<'_> {
     }
 }
 
-pub(super) fn prove(
-    graph: &Graph,
-    origins: &Origins<'_>,
-    plan: &mut Plan,
-) -> Res<(Vec<CheckedRead>, Vec<u32>)> {
+type Recipes = (Vec<CheckedRead>, Vec<Vec<u32>>);
+
+pub(super) fn prove(graph: &Graph, origins: &Origins<'_>, plan: &mut Plan) -> Res<Recipes> {
     if origins.users > 32 {
         return Err(stop("checked math launch count"));
     }
@@ -400,7 +411,6 @@ pub(super) fn prove(
         let reg = i.raw[1] >> 25;
         let offset_register = (reg != 125).then_some(reg);
         let mut args = [0; 5];
-        let mut latest = 0;
         for (j, id) in args.iter_mut().enumerate() {
             let r = match j {
                 4 => offset_register,
@@ -410,7 +420,6 @@ pub(super) fn prove(
             if let Some(r) = r {
                 let word = trace.word(n, r)?;
                 *id = word.id;
-                latest = latest.max(word.producer);
             }
         }
         trace.plan.sites.push([
@@ -421,7 +430,7 @@ pub(super) fn prove(
             args[2] | (args[3] << 16),
             args[4],
         ]);
-        dependencies.push(latest);
+        dependencies.push(trace.plan.producers(args));
         reads.push(CheckedRead {
             site,
             buffer,

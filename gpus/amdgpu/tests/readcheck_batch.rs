@@ -198,8 +198,8 @@ fn batch_attempt_budget() {
     assert_eq!(sites.len(), 32);
     assert!(sites.iter().all(|site| site.words == 16));
     words.splice(0..0, [A[0], A[1], WAIT]);
-    let err = CheckedSite::lower_batch_v2(&words, &options()).unwrap_err();
-    assert!(err.to_string().contains("checked batch run limit"), "{err}");
+    let (_, sites) = CheckedSite::lower_batch_v2(&words, &options()).expect("33 independent runs");
+    assert_eq!(sites.len(), 33);
 }
 
 #[test]
@@ -277,4 +277,59 @@ fn batch_site_boundaries() {
     }
     let err = CheckedSite::lower_batch_v2(&loads(385, 32), &options()).unwrap_err();
     assert!(err.to_string().contains("checked site limit"), "{err}");
+}
+
+#[test]
+fn independent_runs() {
+    for n in [33, 384] {
+        let words = loads(n, 1);
+        let (module, sites) = CheckedSite::lower_batch_v2(&words, &options()).expect("plain runs");
+        assert_eq!(sites.len(), n);
+        if n == 33 {
+            assert_eq!(
+                CheckedSite::lower_catalog(&words, &options()).unwrap(),
+                lower_pixel_checked(&words, &options()).unwrap()
+            );
+        } else {
+            assert_eq!(
+                CheckedSite::lower_catalog(&words, &options()).unwrap().0,
+                module
+            );
+        }
+        let mut body = &module[5..];
+        let mut exits = 0;
+        let mut claims = 0;
+        while let Some(&word) = body.first() {
+            match word as u16 {
+                op::KILL => exits += 1,
+                op::ATOMIC_COMPARE_EXCHANGE => claims += 1,
+                _ => (),
+            }
+            body = &body[(word >> 16) as usize..];
+        }
+        assert_eq!(exits, n + 2);
+        assert_eq!(claims, n);
+        save_runs(&format!("runs_{n}"), &module);
+    }
+}
+
+#[test]
+fn bypass_runs() {
+    let mut words = loads(34, 1);
+    words.splice(0..0, [0xbf02_8000, 0xbf85_0063]);
+    let (module, sites) = CheckedSite::lower_catalog(&words, &options()).expect("skipped runs");
+    assert_eq!(sites.len(), 34);
+    assert_eq!(sites[33].offset, 132);
+    save_runs("bypass", &module);
+}
+
+fn save_runs(name: &str, module: &[u32]) {
+    if let Some(dir) = std::env::var_os("CHECKED_RUN_DIR") {
+        let path = std::path::PathBuf::from(dir).join(format!("{name}.spv"));
+        let bytes = module
+            .iter()
+            .flat_map(|w| w.to_le_bytes())
+            .collect::<Vec<_>>();
+        relift_cache::write_if_changed(&path, &bytes).unwrap();
+    }
 }

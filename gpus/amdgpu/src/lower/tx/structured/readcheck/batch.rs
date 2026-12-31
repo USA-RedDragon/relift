@@ -4,7 +4,7 @@ use super::{
 };
 use crate::cfg::Flow;
 
-const MAX_RUNS: usize = 32;
+const MAX_CHAIN: usize = 32;
 const _: () = assert!(CheckedSite::BATCH_LIMIT <= ((u32::MAX - 5) / 28) as usize);
 
 impl CheckedSite {
@@ -30,13 +30,23 @@ impl CheckedSite {
 /// Only adjacent loads with no dependencies within the run. No interior
 /// entry may bypass the all-hit guard.
 /// Each successful refill resolves at least one whole run for this epoch.
-pub(super) fn runs(graph: &Graph, proof: &Proof, dependencies: &[u32]) -> Res<Vec<u32>> {
+pub(super) fn runs(graph: &Graph, proof: &Proof, dependencies: &[Vec<u32>]) -> Res<Vec<u32>> {
     let mut incoming = vec![0usize; graph.nodes.len()];
     for node in &graph.nodes {
         for next in node.flow.successors() {
             incoming[next] += 1;
         }
     }
+    let parents = |site: usize| {
+        dependencies.get(site).into_iter().flatten().copied().chain(
+            proof.recipes.get(site).into_iter().flat_map(|read| {
+                [read.source, read.delta]
+                    .into_iter()
+                    .flatten()
+                    .map(|(p, _)| p)
+            }),
+        )
+    };
     let mut lengths = vec![0; proof.sites.len()];
     let mut head = 0;
     for (n, read) in proof.reads.iter().enumerate() {
@@ -45,22 +55,27 @@ pub(super) fn runs(graph: &Graph, proof: &Proof, dependencies: &[u32]) -> Res<Ve
             || incoming[n] != 1
             || proof.reads[n - 1].is_none()
             || graph.nodes[n - 1].flow != Flow::Next(n)
-            || dependencies
-                .get(site as usize)
-                .is_some_and(|&p| p as usize > head)
-            || proof.recipes.get(site as usize).is_some_and(|read| {
-                [read.source, read.delta]
-                    .into_iter()
-                    .flatten()
-                    .any(|(p, _)| p as usize > head)
-            })
+            || parents(site as usize).any(|p| p as usize > head)
         {
             head = site as usize;
         }
         lengths[head] += 1;
     }
-    if lengths.iter().filter(|&&len| len != 0).count() > MAX_RUNS {
-        return Err(stop("checked batch run limit"));
+    if lengths.iter().filter(|&&len| len != 0).count() > MAX_CHAIN {
+        let mut depth = vec![0; lengths.len()];
+        for (head, &len) in lengths.iter().enumerate() {
+            let end = head + len as usize;
+            let level = 1
+                + (head..end)
+                    .flat_map(parents)
+                    .map(|p| depth[p as usize - 1])
+                    .max()
+                    .unwrap_or(0);
+            if level > MAX_CHAIN {
+                return Err(stop("checked batch dependency chain"));
+            }
+            depth[head..end].fill(level);
+        }
     }
     Ok(lengths)
 }

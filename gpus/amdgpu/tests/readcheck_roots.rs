@@ -68,7 +68,26 @@ fn prior_pointer_and_delta() {
         assert_eq!(last.site.offset, 4);
         save(&format!("chain{n}"), &module, &reads);
     }
-    reject(&chain(33), "batch run limit");
+    reject(&chain(33), "checked batch dependency chain");
+}
+
+#[test]
+fn batch_dependency_depth() {
+    let mut independent = vec![0xf400_0240, 0xfa00_0000, WAIT];
+    independent.extend(chain(32));
+    CheckedSite::lower_roots(&independent, &launch(6)).expect("32 dependent runs");
+    CheckedSite::lower_math(&independent, &launch(6)).expect("32 math runs");
+    let mut words = chain(33);
+    let last = words.len() - LAST.len() - END.len();
+    words.splice(last..last, [0xf400_0240, 0xfa00_0000, WAIT]);
+    words[last + 4] = 0x1200_0004;
+    reject(&words, "checked batch dependency chain");
+    words.insert(last + 3, 0x800e_840e);
+    let err = CheckedSite::lower_math(&words, &launch(6)).unwrap_err();
+    assert!(
+        err.to_string().contains("checked batch dependency chain"),
+        "{err}"
+    );
 }
 
 #[test]
