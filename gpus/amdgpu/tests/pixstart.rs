@@ -219,3 +219,52 @@ fn mixed_flat_and_smooth() {
     let flat = [0xbefc_0302, 0xc822_0002, COLOR, 0x0808_0808, END];
     refuse(&flat, 2, 2, "flat without center");
 }
+
+#[test]
+fn packed_math_and_checked_mrt() {
+    let mut words = MIXED[..11].to_vec();
+    words.extend([
+        0x7e10_02ff,
+        0x3f80_0001,
+        0x7e08_4f08,
+        0x7e0a_02f0,
+        0x7e14_0f02,
+        0x3414_1482,
+        0xdc30_8000,
+        0x0700_000a,
+        0xbf8c_0000,
+        0xf800_0081,
+        5,
+        0xf800_1021,
+        7,
+        0xf800_001f,
+        0x0404_0404,
+        0xf800_080f,
+        0x030c_030c,
+        END,
+    ]);
+    let mut o = launch(0x2302);
+    o.wave64 = true;
+    o.color_format = 0x199;
+    let limits = PixelLimits {
+        ranges: 1,
+        ..LIMITS
+    };
+    let p = lower_pixel_aot(&words, &o, 2, limits).expect("PIX1 joined requirements");
+    assert_eq!((p.ps_input_addr, p.declared), (0x2302, 2));
+    assert_eq!((p.flat, p.packed), (2, 3));
+    assert_eq!(p.channels, [0x18, 0, 0, 0]);
+    assert!(p.barycentric && p.math_bank, "PIX1 linked bank");
+    assert_eq!((p.color_format, p.depth_format), (0x199, 1));
+    assert_eq!(p.shader_mask, 0x1ff);
+    assert_eq!(p.sites.len(), 1);
+    assert_eq!(p.sites[0].kind, 3);
+    dump("joined", &p);
+    o.dx10_clamp = Some(false);
+    let err = lower_pixel_aot(&words, &o, 2, limits).unwrap_err();
+    assert!(err.to_string().contains("PIX1 packed clamp"), "{err}");
+    o.dx10_clamp = Some(true);
+    o.color_format = 0x109;
+    let err = lower_pixel_aot(&words, &o, 2, limits).unwrap_err();
+    assert!(err.to_string().contains("SPI_SHADER_COL_FORMAT"), "{err}");
+}
