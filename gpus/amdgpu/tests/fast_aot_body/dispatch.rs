@@ -43,6 +43,9 @@ fn private_dispatch() {
         assert_eq!(m.entry_users, users);
         assert_eq!(m.entry_layout.version, version);
         assert_eq!(m.math_bank, banked);
+        if !linked {
+            reader_limits(&m, 4, 0);
+        }
         save(&format!("dispatch{version}"), &m);
         if banked {
             drop(bank());
@@ -126,6 +129,21 @@ fn authored_fragment(count: u32, flat: u32) -> Vec<u32> {
     m.finish()
 }
 
+fn reader_limits(m: &Conditional<'_>, outputs: u32, inputs: u32) {
+    assert_eq!(m.reader_for_device(outputs, inputs).unwrap(), m.reader);
+    assert_eq!(
+        m.reader_for_device(outputs - 1, inputs),
+        Err("FAST maxVertexOutputComponents"),
+        "Position must consume four components"
+    );
+    if inputs != 0 {
+        assert_eq!(
+            m.reader_for_device(outputs, inputs - 1),
+            Err("FAST maxFragmentInputComponents")
+        );
+    }
+}
+
 #[test]
 fn linked_dispatch() {
     for (name, params, inputs, clip) in [
@@ -170,6 +188,7 @@ fn linked_dispatch() {
             provoking_last: false,
         };
         let m = emit_keyed(&c, 2, &USERS, false, Some(pixel), Some(1)).unwrap();
+        reader_limits(&m, 4 + 4 * inputs + clip.count_ones(), 4 * inputs);
         let stem = format!("linked_{name}");
         save(&stem, &m);
         fixture(&stem, "vert", &m.reader);

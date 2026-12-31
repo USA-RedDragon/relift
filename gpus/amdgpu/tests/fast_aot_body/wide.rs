@@ -35,13 +35,13 @@ fn last_parameter_is_flat() {
     };
     for waves in [1, 2] {
         let module = emit_keyed(&contract, waves, &USERS, false, Some(pixel), None).unwrap();
-        assert_eq!(module.reader_for_device(128, 128).unwrap(), module.reader);
+        assert_eq!(module.reader_for_device(132, 128).unwrap(), module.reader);
         assert_eq!(
-            module.reader_for_device(127, 128),
+            module.reader_for_device(131, 128),
             Err("FAST maxVertexOutputComponents")
         );
         assert_eq!(
-            module.reader_for_device(128, 127),
+            module.reader_for_device(132, 127),
             Err("FAST maxFragmentInputComponents")
         );
         fixture(&format!("wide{waves}"), "vert", &module.reader);
@@ -74,7 +74,7 @@ fn ten_outputs_and_one_input() {
     assert_eq!(module.publication_words, 914 + 10 * 512);
     assert_eq!(module.scratch_words, 16 + 13 * 640);
     assert_eq!(module.link_extension, Some([0; 4]));
-    assert_eq!(module.reader_for_device(4, 4).unwrap(), module.reader);
+    assert_eq!(module.reader_for_device(8, 4).unwrap(), module.reader);
 }
 
 pub(super) fn expected(module: &Conditional<'_>, scratch: &mut [u32], output: &mut [u32]) {

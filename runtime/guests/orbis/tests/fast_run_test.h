@@ -363,5 +363,6 @@ TEST(orbis_fast_run_rollback)
     fast_finish();
 }
 
+#include "fast_limits_test.inc"
 #include "fast_draw_test.h"
 #endif

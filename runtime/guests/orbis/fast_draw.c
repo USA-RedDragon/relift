@@ -62,14 +62,6 @@ static void release_raster(rlvk_retired *entry)
     free(j);
 }
 
-/** @brief Vulkan, Shader Input and Output Locations: both built-ins and
- * user variables count. Position, declared vec4s and optional ClipDistance. */
-static uint32_t vertex_components(const rl_fast_pair *pair)
-{
-    uint32_t clip = pair->candidate->link_key[1];
-    return 4 + 4 * pair->count + (clip == 15 ? 4 : clip);
-}
-
 const char *rl_fast_draw_pair(const rl_fast_pair_input *draw, rl_fast_pair *pair)
 {
     if (draw && draw->layer)
@@ -80,8 +72,6 @@ const char *rl_fast_draw_pair(const rl_fast_pair_input *draw, rl_fast_pair *pair
     const rl_fast_candidate *c = pair->candidate;
     if (c->publication_abi == 1)
         return pair->profile == RL_FAST_PS_CATALOG && !pair->count ? NULL : "FAST POS0 catalog only";
-    if (vertex_components(pair) > draw->max_outputs)
-        return "FAST maxVertexOutputComponents";
     if (c->link_key[6] != draw->input_written)
         return "FAST smooth interpolation";
     return NULL;
@@ -112,17 +102,26 @@ static const char *support(fast_raster *j, const rl_fast_pair *pair)
     uint32_t distances = clip == 15 ? 4 : clip;
     if (distances && !have.shaderClipDistance)
         return "FAST shaderClipDistance";
-    if (distances > l->maxClipDistances)
-        return "FAST maxClipDistances";
-    if (distances > l->maxCombinedClipAndCullDistances)
-        return "FAST maxCombinedClipAndCullDistances";
-    if (pair->candidate->publication_abi != 1 && vertex_components(pair) > l->maxVertexOutputComponents)
-        return "FAST maxVertexOutputComponents";
-    if (4 * pair->count > l->maxFragmentInputComponents)
-        return "FAST maxFragmentInputComponents";
-    if (l->maxBoundDescriptorSets < 2 || l->maxPerStageDescriptorStorageBuffers < 2 ||
-        l->maxDescriptorSetStorageBuffers < 3 || l->maxPerStageResources < 3)
-        return "FAST graphics descriptors";
+    const struct {
+        uint64_t required, available;
+        const char *reason;
+    } limits[] = {
+        { distances, l->maxClipDistances, "FAST maxClipDistances" },
+        { distances, l->maxCombinedClipAndCullDistances, "FAST maxCombinedClipAndCullDistances" },
+        { rl_fast_vertex_components(pair->count, clip), l->maxVertexOutputComponents, "FAST maxVertexOutputComponents" },
+        { 4 * pair->count, l->maxFragmentInputComponents, "FAST maxFragmentInputComponents" },
+        { 2, l->maxBoundDescriptorSets, "FAST graphics descriptors" },
+        { 2, l->maxPerStageDescriptorStorageBuffers, "FAST graphics descriptors" },
+        { 3, l->maxDescriptorSetStorageBuffers, "FAST graphics descriptors" },
+        { 3, l->maxPerStageResources, "FAST graphics descriptors" },
+        { j->geometry.buffer.size, l->maxStorageBufferRange, "FAST maxStorageBufferRange" },
+        { 1, l->maxColorAttachments, "FAST fragment outputs" },
+        { 1, l->maxFragmentOutputAttachments, "FAST fragment outputs" },
+        { pair->profile == RL_FAST_PS_CATALOG ? 3u : 1u, l->maxFragmentCombinedOutputResources, "FAST fragment outputs" }
+    };
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; ++i)
+        if (limits[i].required > limits[i].available)
+            return limits[i].reason;
     if (pair->width > l->maxFramebufferWidth || pair->height > l->maxFramebufferHeight ||
         pair->width > l->maxImageDimension2D || pair->height > l->maxImageDimension2D ||
         pair->width > l->maxViewportDimensions[0] || pair->height > l->maxViewportDimensions[1] ||
@@ -134,6 +133,22 @@ static const char *support(fast_raster *j, const rl_fast_pair *pair)
 static const char *attachment(fast_raster *j, const rl_fast_target *target)
 {
     const rlvk_dev *v = j->geometry.device;
+    VkExtent2D extent = j->rect.extent;
+    VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = { extent.width, extent.height, 1 }, .mipLevels = 1,
+        .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    PFN_vkGetPhysicalDeviceImageFormatProperties query = (PFN_vkGetPhysicalDeviceImageFormatProperties)
+        v->gipa(v->instance, "vkGetPhysicalDeviceImageFormatProperties");
+    VkImageFormatProperties format;
+    if (!query || query((VkPhysicalDevice)(uintptr_t)v->phys, image.format, image.imageType, image.tiling,
+                        image.usage, image.flags, &format) != VK_SUCCESS)
+        return "FAST color format";
+    if (image.extent.width > format.maxExtent.width || image.extent.height > format.maxExtent.height ||
+        image.extent.depth > format.maxExtent.depth || image.mipLevels > format.maxMipLevels ||
+        image.arrayLayers > format.maxArrayLayers || !(image.samples & format.sampleCounts) ||
+        target->bytes > format.maxResourceSize)
+        return "FAST color extent";
     if (!rl_vkdev_buf_make(v, &j->upload, target->bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
         !rl_vkdev_buf_make(v, &j->readback, target->bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
         return "FAST staging";
@@ -144,11 +159,6 @@ static const char *attachment(fast_raster *j, const rl_fast_target *target)
         if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range)))
             return "FAST seed flush";
     }
-    VkExtent2D extent = j->rect.extent;
-    VkImageCreateInfo image = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
-        .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = { extent.width, extent.height, 1 }, .mipLevels = 1,
-        .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
     if (rl_vkdev_result(j->CreateImage(j->dev, &image, NULL, &j->image)))
         return "FAST color image";
     VkMemoryRequirements req;

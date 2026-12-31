@@ -7,13 +7,15 @@ typedef enum {
     PUB_COMPUTE_WAIT, PUB_DRAW_WAIT, PUB_OWNER, PUB_RANGE, PUB_EXTENT, PUB_GROUP, PUB_VECTORS,
     PUB_ACTIVE, PUB_LEFT, PUB_REVERSE, PUB_LOSS, PUB_READBACK, PUB_EMPTY, PUB_UNPROVEN, PUB_STOPPED,
     PUB_SHORT, PUB_WRITER, PUB_STALE, PUB_SMOOTH, PUB_LIMIT, PUB_LAST, PUB_ID, PUB_LAYER, PUB_SAMPLE,
-    PUB_EXACT, PUB_CAP, PUB_EVIDENCE, PUB_PS_CAP, PUB_CLIP, PUB_FEATURE
+    PUB_EXACT, PUB_CAP, PUB_EVIDENCE, PUB_PS_CAP, PUB_CLIP, PUB_FEATURE,
+    PUB_RANGE_LIMIT, PUB_STORAGE, PUB_SETS, PUB_TOTAL, PUB_RESOURCES, PUB_COMBINED, PUB_ATOMICS,
+    PUB_FORMAT, PUB_WIDTH, PUB_SAMPLES, PUB_IMAGE_BYTES, PUB_COLOR, PUB_FS_OUTPUT, PUB_FRAME, PUB_VIEWPORT
 } publish_case;
 
 static struct {
     publish_case test;
     uint64_t address, offset;
-    unsigned waits, vertex_limit, input_limit;
+    unsigned waits, vertex_limit, input_limit, range_limit, distances, outputs;
     bool injected;
     atomic_bool *cancelled;
     uint32_t expected[RL_ORBIS_PAGE / 4];
@@ -82,14 +84,23 @@ static void RLVK_CALL publish_limits(VkPhysicalDevice phys, VkPhysicalDeviceProp
     PFN_vkGetPhysicalDeviceProperties props = (PFN_vkGetPhysicalDeviceProperties)
         v->gipa(v->instance, "vkGetPhysicalDeviceProperties");
     props(phys, info);
-    if (pub.test == PUB_LIMIT)
-        info->limits.maxCombinedClipAndCullDistances = 0;
-    else if (pub.test == PUB_CLIP)
-        info->limits.maxClipDistances = 0;
-    else {
-        info->limits.maxVertexOutputComponents = pub.vertex_limit - (pub.test == PUB_CAP);
-        info->limits.maxFragmentInputComponents = pub.input_limit - (pub.test == PUB_PS_CAP);
-    }
+    VkPhysicalDeviceLimits *l = &info->limits;
+    l->maxCombinedClipAndCullDistances = pub.distances - (pub.test == PUB_LIMIT);
+    l->maxClipDistances = pub.distances - (pub.test == PUB_CLIP);
+    l->maxVertexOutputComponents = pub.vertex_limit - (pub.test == PUB_CAP);
+    l->maxFragmentInputComponents = pub.input_limit - (pub.test == PUB_PS_CAP);
+    l->maxStorageBufferRange = pub.range_limit - (pub.test == PUB_RANGE_LIMIT);
+    l->maxPerStageDescriptorStorageBuffers = 2 - (pub.test == PUB_STORAGE);
+    l->maxBoundDescriptorSets = 2 - (pub.test == PUB_SETS);
+    l->maxDescriptorSetStorageBuffers = 3 - (pub.test == PUB_TOTAL);
+    l->maxPerStageResources = 3 - (pub.test == PUB_RESOURCES);
+    l->maxFragmentCombinedOutputResources = pub.outputs - (pub.test == PUB_COMBINED);
+    l->maxFragmentOutputAttachments = pub.test != PUB_FS_OUTPUT;
+    l->maxColorAttachments = pub.test != PUB_COLOR;
+    l->maxFramebufferWidth = FAST_W - (pub.test == PUB_FRAME);
+    l->maxImageDimension2D = l->maxViewportDimensions[0] = FAST_W;
+    l->maxFramebufferHeight = l->maxViewportDimensions[1] = FAST_H;
+    l->viewportBoundsRange[1] = (float)(FAST_W - (pub.test == PUB_VIEWPORT));
 }
 
 static void RLVK_CALL publish_features(VkPhysicalDevice phys, VkPhysicalDeviceFeatures *info)
@@ -98,12 +109,38 @@ static void RLVK_CALL publish_features(VkPhysicalDevice phys, VkPhysicalDeviceFe
     PFN_vkGetPhysicalDeviceFeatures features = (PFN_vkGetPhysicalDeviceFeatures)
         v->gipa(v->instance, "vkGetPhysicalDeviceFeatures");
     features(phys, info);
-    info->shaderClipDistance = 0;
+    if (pub.test == PUB_ATOMICS)
+        info->fragmentStoresAndAtomics = 0;
+    else
+        info->shaderClipDistance = 0;
+}
+
+static VkResult RLVK_CALL publish_format(VkPhysicalDevice phys, VkFormat format, VkImageType type,
+                                         VkImageTiling tiling, VkImageUsageFlags usage, VkImageCreateFlags flags,
+                                         VkImageFormatProperties *info)
+{
+    const rlvk_dev *v = fast_vk.real;
+    PFN_vkGetPhysicalDeviceImageFormatProperties real = (PFN_vkGetPhysicalDeviceImageFormatProperties)
+        v->gipa(v->instance, "vkGetPhysicalDeviceImageFormatProperties");
+    if (pub.test == PUB_FORMAT || format != VK_FORMAT_R8G8B8A8_UNORM || type != VK_IMAGE_TYPE_2D || flags ||
+        tiling != VK_IMAGE_TILING_OPTIMAL || usage != (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+            VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+        return VK_ERROR_FORMAT_NOT_SUPPORTED;
+    VkResult rc = real(phys, format, type, tiling, usage, flags, info);
+    if (rc == VK_SUCCESS) {
+        info->maxExtent = (VkExtent3D){ FAST_W - (pub.test == PUB_WIDTH), FAST_H, 1 };
+        info->maxMipLevels = info->maxArrayLayers = 1;
+        info->maxResourceSize = FAST_AREA * 4 - (pub.test == PUB_IMAGE_BYTES);
+        info->sampleCounts = pub.test == PUB_SAMPLES ? 0 : VK_SAMPLE_COUNT_1_BIT;
+    }
+    return rc;
 }
 
 static rlvk_proc RLVK_CALL publish_resolve(rlvk_handle instance, const char *name)
 {
-    if (pub.test == PUB_FEATURE && !strcmp(name, "vkGetPhysicalDeviceFeatures"))
+    if (!strcmp(name, "vkGetPhysicalDeviceImageFormatProperties"))
+        return (rlvk_proc)publish_format;
+    if ((pub.test == PUB_FEATURE || pub.test == PUB_ATOMICS) && !strcmp(name, "vkGetPhysicalDeviceFeatures"))
         return (rlvk_proc)publish_features;
     if (!strcmp(name, "vkGetPhysicalDeviceProperties"))
         return (rlvk_proc)publish_limits;
@@ -119,6 +156,7 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
     } cases[] = {
         { PUB_COLD, 0, "PIX1 cold backing" },
         { PUB_PADDING, 2, "PIX1 stale version" },
+        { PUB_CAP, 1, "FAST maxVertexOutputComponents" },
         { PUB_INPUT, 2, "PIX1 stale version" },
         { PUB_ALIAS, 1, "FAST input changed" },
         { PUB_REMAP, 2, "PIX1 unavailable" },
@@ -151,6 +189,21 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
         { PUB_FRAGMENT, 2, "FAST fragment fault" },
         { PUB_STALE, 2, "PIX1 stale version" },
         { PUB_INPUT, 2, "PIX1 stale version" },
+        { PUB_RANGE_LIMIT, 1, "FAST maxStorageBufferRange" },
+        { PUB_STORAGE, 1, "FAST graphics descriptors" },
+        { PUB_SETS, 1, "FAST graphics descriptors" },
+        { PUB_TOTAL, 1, "FAST graphics descriptors" },
+        { PUB_RESOURCES, 1, "FAST graphics descriptors" },
+        { PUB_COMBINED, 1, "FAST fragment outputs" },
+        { PUB_ATOMICS, 1, "FAST writable stages" },
+        { PUB_FORMAT, 1, "FAST color format" },
+        { PUB_WIDTH, 1, "FAST color extent" },
+        { PUB_SAMPLES, 1, "FAST color extent" },
+        { PUB_IMAGE_BYTES, 1, "FAST color extent" },
+        { PUB_COLOR, 1, "FAST fragment outputs" },
+        { PUB_FS_OUTPUT, 1, "FAST fragment outputs" },
+        { PUB_FRAME, 1, "FAST framebuffer limits" },
+        { PUB_VIEWPORT, 1, "FAST framebuffer limits" },
         { PUB_LIMIT, 1, "FAST maxCombinedClipAndCullDistances" },
         { PUB_CLIP, 1, "FAST maxClipDistances" },
         { PUB_FEATURE, 1, "FAST shaderClipDistance" },
@@ -163,6 +216,9 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
     bool interpolate = d->input_written != f->c.link_key[6];
     pub.vertex_limit = d->max_outputs;
     pub.input_limit = d->max_inputs;
+    pub.range_limit = f->c.publication_words * 4;
+    pub.outputs = d->profile == RL_FAST_PS_CATALOG ? 3 : 1;
+    pub.distances = d->clip == 15 ? 4 : d->clip;
     const struct publish_expectation *plan = interpolate ? smooth : wide ? linked : cases;
     size_t total = interpolate ? 1 : wide ? sizeof linked / sizeof linked[0] : sizeof cases / sizeof cases[0];
     fast_vk.device = *fast_vk.real;
@@ -249,7 +305,7 @@ static void publish_cases(fast_fixture *f, const rl_fast_pair_input *d, unsigned
             *writer ^= 2;
         if (test == PUB_EVIDENCE)
             --draw.max_outputs;
-        bool limits = clip_limit || test == PUB_EXACT || test == PUB_CAP || test == PUB_PS_CAP;
+        bool limits = clip_limit || test == PUB_EXACT || test == PUB_CAP || test == PUB_PS_CAP || test >= PUB_RANGE_LIMIT;
         fast_vk.device.gipa = limits ? publish_resolve : fast_vk.real->gipa;
         why = rl_fast_publish(&draw, &f->in, &output);
         if (test == PUB_SHORT)

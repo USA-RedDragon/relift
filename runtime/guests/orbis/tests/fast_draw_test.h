@@ -167,7 +167,7 @@ static void fast_draw_fixture(unsigned publish_waves, const char *linked)
         f.c.reader = (rl_fast_words){ vert, vc };
         rl_fast_pair_input d = { .match = &f.match, .candidate = &f.c, .variant = f.match.variant, .pixel = &ps,
             .reader = f.c.reader, .fragment = { frag, pc }, .version = 1, .complete = 1,
-            .clip = clip, .clip_distance = 1, .max_clip = 8, .max_combined = 8, .max_inputs = 128, .max_outputs = 128,
+            .clip = clip, .clip_distance = 1, .max_clip = 8, .max_combined = 8,
             .profile = RL_FAST_PS_CATALOG, .pixel_count = 1, .rsrc1 = ps.rsrc1_mode, .topology = RL_ORBIS_PRIM_TRIANGLES,
             .samples = 1, .sample_mask = 1, .colors = 1, .color_format = 9, .target_mask = 15, .shader_mask = 15,
             .unorm8 = 1, .width = FAST_W, .height = FAST_H, .private_abi = 1, .fragment_atomics = 1, .int64 = 1,
@@ -199,9 +199,15 @@ static void fast_draw_fixture(unsigned publish_waves, const char *linked)
             d.original = (rl_fast_words){ code, cc };
 #endif
         }
+        d.max_outputs = 4 + 4 * inputs + (clip == 15 ? 4 : clip);
+        d.max_inputs = 4 * inputs;
+        rl_fast_pair_input short_draw = d;
+        --short_draw.max_outputs;
+        rl_fast_pair rejected;
+        const char *reason = rl_orbis_fast_pair(&f.match, &short_draw, &rejected);
+        bool counted_position = same_reason(reason, "FAST maxVertexOutputComponents");
+        CHECK(counted_position);
         if (linked) {
-            d.max_outputs = 4 + 4 * inputs + (clip == 15 ? 4 : clip);
-            d.max_inputs = 4 * inputs;
             rl_fast_pair pair;
             const char *why = rl_orbis_fast_pair(&f.match, &d, &pair);
             if (why)

@@ -74,7 +74,7 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
     checked(&m, &d);
     if (d.clip) {
         BAD(d.clip_distance = 0, "clip device");
-        BAD(d.max_outputs = 4 * d.input_count + (d.clip == 1 ? 0 : 3), "device");
+        BAD(d.max_outputs = 4 * d.input_count + (d.clip == 1 ? 4 : 7), "FAST maxVertexOutputComponents");
         BAD(d.max_clip = d.clip == 1 ? 0 : 3, "clip device");
         BAD(d.max_combined = d.clip == 1 ? 0 : 3, "clip device");
         BAD(d.clip = 0, "clip");
@@ -94,7 +94,8 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
             }
         }
         REQUIRE(mutated);
-        BAD((c.link_key[1] = d.clip = d.clip == 1 ? 15 : 1, c.vs_out_cntl = 0x400000 | d.clip), "clip array");
+        BAD((c.link_key[1] = d.clip = d.clip == 1 ? 15 : 1, c.vs_out_cntl = 0x400000 | d.clip,
+             d.max_outputs = 8 + 4 * d.input_count), "clip array");
     }
     if (d.input_count == 32) {
         BAD(d.version ^= 1, "schema");
@@ -261,7 +262,7 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
         BAD(c.publication_words ^= 1, "ABI");
         BAD(c.link_key[2] = 33, "link count");
         BAD(c.link_key[5] = 33, "link count");
-        BAD(d.max_outputs = 127, "device");
+        BAD(d.max_outputs = 131, "FAST maxVertexOutputComponents");
         BAD(d.max_inputs = 127, "device");
         BAD(c.link_key[6] ^= 1, "FLAT_SHADE");
         BAD(ps.flat_params ^= 1, "FLAT_SHADE");

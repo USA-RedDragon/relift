@@ -92,19 +92,22 @@ impl Conditional<'_> {
         Ok(())
     }
 
-    /// Vulkan, Shader Input and Output Locations: each declared PARAM uses
-    /// one vec4 Location on both sides. Built-ins use no user Locations.
-    /// ClipDistance feature and distance limits remain separate requirements.
+    /// Vulkan, Shader Input and Output Locations: count Position and every
+    /// ClipDistance element only on output, and one vec4 per declared PARAM
+    /// on both sides, as in rl_fast_vertex_components. ClipDistance feature
+    /// and distance limits remain separate requirements.
     pub fn reader_for_device(
         &self,
         max_vertex_output_components: u32,
         max_fragment_input_components: u32,
     ) -> Result<&[u32], &'static str> {
-        let components = self.link_key.map_or(0, |key| key[5] * 4);
-        if components > max_vertex_output_components {
+        let key = self.link_key.unwrap_or_default();
+        let components = u64::from(key[5]) * 4;
+        let outputs = 4 + components + u64::from(key[1].count_ones());
+        if outputs > u64::from(max_vertex_output_components) {
             return Err("FAST maxVertexOutputComponents");
         }
-        if components > max_fragment_input_components {
+        if components > u64::from(max_fragment_input_components) {
             return Err("FAST maxFragmentInputComponents");
         }
         Ok(&self.reader)

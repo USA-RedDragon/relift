@@ -345,7 +345,17 @@ int main(int argc, char **argv)
     d.max_combined = properties.limits.maxCombinedClipAndCullDistances;
     d.int64 = available.shaderInt64;
     d.fragment_atomics = available.fragmentStoresAndAtomics;
-    misses(c, ps, d, reader, fragment);
+    rl_fast_pair_input exact = d;
+    exact.max_outputs = 4 + 4 * count + (clip == 15 ? 4 : clip);
+    exact.max_inputs = 4 * count;
+    misses(c, ps, exact, reader, fragment);
+    if (d.max_outputs < exact.max_outputs || d.max_inputs < exact.max_inputs) {
+        const char *why = d.max_outputs < exact.max_outputs ? "FAST maxVertexOutputComponents" : "device";
+        refusal(&match, &d, why, "physical device");
+        VK(DestroyInstance)(instance, NULL);
+        printf("PAIR %s inputs=%u refused: %s\n", argv[1], count, why);
+        return 0;
+    }
     rl_fast_pair pair = checked(&match, &d);
     match.variant = d.variant = &c.variants[1];
     checked(&match, &d);

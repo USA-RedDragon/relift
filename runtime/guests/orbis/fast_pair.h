@@ -64,6 +64,13 @@ typedef struct {
     const rl_fast_ps_pin *pin;
 } rl_fast_pair;
 
+/** @brief Vulkan Shader Input and Output Locations, as in reader_for_device.
+ * Validated dense vec4 declarations (0..32), Position and mask 0, 1 or 15. */
+static inline uint32_t rl_fast_vertex_components(uint32_t inputs, uint32_t clip)
+{
+    return 4 + 4 * inputs + (clip == 15 ? 4 : clip);
+}
+
 /** @brief NULL on success. No reservation, selection fallback or publication. */
 const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_input *draw, rl_fast_pair *out);
 

@@ -162,8 +162,9 @@ static const char *links(const rl_fast_pair_input *d)
     uint32_t mask = inputs == 32 ? UINT32_MAX : (1u << inputs) - 1;
     if (inputs != d->input_count || d->input_written != mask)
         return "input count";
-    uint32_t extra = d->clip ? (d->clip == 1 ? 1 : 4) : 0;
-    if (4 * inputs + extra > d->max_outputs || 4 * inputs > d->max_inputs)
+    if (rl_fast_vertex_components(inputs, d->clip) > d->max_outputs)
+        return "FAST maxVertexOutputComponents";
+    if (4 * inputs > d->max_inputs)
         return "device";
     bool legacy = d->profile == RL_FAST_PS_CATALOG;
     uint32_t flat = legacy ? (inputs ? 1u : 0u) : p->flat_params;
