@@ -2,6 +2,7 @@ use super::Catalog;
 
 mod arithmetic_tests;
 mod array_fetch;
+mod bit_reverse;
 mod center_exports;
 mod depth_overlap;
 mod frozen;

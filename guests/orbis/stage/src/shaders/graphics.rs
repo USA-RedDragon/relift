@@ -467,7 +467,12 @@ fn defined_moves(
             defined[(w >> 17 & 255) as usize] = true;
             continue;
         }
-        if i.name() != "V_MOV_B32" || i.raw[0] & 0xfe01_fe00 != 0x7e00_0200 {
+        let plain = match i.name() {
+            "V_MOV_B32" => i.raw[0] & 0xfe01_fe00 == 0x7e00_0200,
+            "V_BFREV_B32" if !flat => matches!(i.encoding().name, "ENC_VOP1" | "VOP1_INST_LITERAL"),
+            _ => false,
+        };
+        if !plain {
             return Err(format!("{} outside lane-independent moves", i.name()));
         }
         let src = i.raw[0] & 511;
@@ -476,7 +481,10 @@ fn defined_moves(
             || matches!(src,128..=208 | 240..=248 | 255)
             || src >= 256 && defined[(src - 256) as usize])
         {
-            return Err("V_MOV_B32 reads an undefined or special register".into());
+            return Err(format!(
+                "{} reads an undefined or special register",
+                i.name()
+            ));
         }
         defined[((i.raw[0] >> 17) & 255) as usize] = true;
     }

@@ -3823,6 +3823,7 @@ fn translate_observed(
                             | "S_NOP"
                             | "S_INST_PREFETCH"
                             | "V_ASHRREV_I32"
+                            | "V_BFREV_B32"
                     ))
                 || super::ps5_zero_ballot(i).is_some()
                 || super::valu::half_round(i)
