@@ -3304,25 +3304,9 @@ static const uint32_t *ps_payload(const rl_ps_refill *r, unsigned site, rl_ps_so
     return NULL;
 }
 
-static const char *ps_resolve(const rl_ps_refill *r, const rl_ps_request *q, unsigned bytes, uint64_t *va)
+static const char *ps_checked_address(const rl_ps_site *s, const rl_ps_request *q, unsigned bytes,
+                                      uint64_t base, uint32_t extent, uint32_t delta, uint64_t *va)
 {
-    const rl_ps_site *s = &r->sites[q->site];
-    uint64_t base = s->base;
-    uint32_t extent = s->extent, delta = s->launch_delta;
-    if (s->source.producer) {
-        const uint32_t *p = ps_payload(r, q->site, s->source, s->buffer ? 4 : 2);
-        if (!p)
-            return "PS retry dependency";
-        base = ((uint64_t)p[1] << 32) | p[0];
-        if (s->buffer)
-            extent = p[2];
-    }
-    if (s->delta.producer) {
-        const uint32_t *p = ps_payload(r, q->site, s->delta, 1);
-        if (!p)
-            return "PS retry dependency";
-        delta = *p;
-    }
     const uint64_t limit = UINT64_C(1) << 48;
     if (s->buffer) {
         if ((base >> 48) > 1)
@@ -3343,6 +3327,59 @@ static const char *ps_resolve(const rl_ps_refill *r, const rl_ps_request *q, uns
         return "PS retry address";
     return NULL;
 }
+
+static const char *ps_resolve(const rl_ps_refill *r, const rl_ps_request *q, unsigned bytes, uint64_t *va)
+{
+    const rl_ps_site *s = &r->sites[q->site];
+    uint64_t base = s->base;
+    uint32_t extent = s->extent, delta = s->launch_delta;
+    if (s->source.producer) {
+        const uint32_t *p = ps_payload(r, q->site, s->source, s->buffer ? 4 : 2);
+        if (!p)
+            return "PS retry dependency";
+        base = ((uint64_t)p[1] << 32) | p[0];
+        if (s->buffer)
+            extent = p[2];
+    }
+    if (s->delta.producer) {
+        const uint32_t *p = ps_payload(r, q->site, s->delta, 1);
+        if (!p)
+            return "PS retry dependency";
+        delta = *p;
+    }
+    return ps_checked_address(s, q, bytes, base, extent, delta, va);
+}
+
+static const char *ps_checked_span_locked(uint64_t va, unsigned bytes, rl_orbis_ps_read_span *span)
+{
+    rl_orbis_direct_result status = rl_orbis_ps_read_span_locked(va, bytes, span);
+    if (status == RL_DIRECT_UNMAPPED)
+        return "PS read unmapped";
+    if (status == RL_DIRECT_RIGHTS)
+        return "PS read denied";
+    if (status != RL_DIRECT_OK)
+        return "PS read unsupported view";
+    return NULL;
+}
+
+static const char *ps_checked_copy_locked(uint64_t va, unsigned bytes, const rl_orbis_ps_read_span *span,
+                                          uint64_t *token, uint32_t *data)
+{
+    for (uint64_t at = va; at < va + bytes;) {
+        rl_vm_block b = rl_vm_query(&g_vm, at);
+        if ((b.tag >> FLEX_PROT_SHIFT) != RL_ORBIS_PROT_GPU_READ)
+            return "PS retry writers";
+        at = b.addr + b.size;
+    }
+    *token = rl_ps_read_record_locked(va, bytes);
+    if (!*token)
+        return "PS retry writers";
+    if (!direct_gpu_copy(direct_view_at(va)->alloc, span->offset, (uint8_t *)data, NULL, bytes))
+        return "PS read copy failed";
+    return NULL;
+}
+
+#include "ps_answer_impl.h"
 
 static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
 {
@@ -3367,28 +3404,16 @@ static const char *ps_copy_locked(rl_ps_refill *r, const rl_ps_request *q)
 
     rl_ps_entry entry = { .site = q->site, .va = va };
     rl_orbis_ps_read_span *span = &entry.span;
-    rl_orbis_direct_result status = rl_orbis_ps_read_span_locked(va, bytes, span);
-    if (status == RL_DIRECT_UNMAPPED)
-        return "PS read unmapped";
-    if (status == RL_DIRECT_RIGHTS)
-        return "PS read denied";
-    if (status != RL_DIRECT_OK)
-        return "PS read unsupported view";
+    reason = ps_checked_span_locked(va, bytes, span);
+    if (reason)
+        return reason;
     if (ps_targets ? ps_overlaps(span->lifetime, span->offset, bytes, ps_targets->count) :
         (span->lifetime == r->target_lifetime && span->offset < r->target_offset + r->target_bytes &&
          r->target_offset < span->offset + bytes))
         return "PS read target alias";
-    for (uint64_t at = va; at < va + bytes;) {
-        rl_vm_block b = rl_vm_query(&g_vm, at);
-        if ((b.tag >> FLEX_PROT_SHIFT) != RL_ORBIS_PROT_GPU_READ)
-            return "PS retry writers";
-        at = b.addr + b.size;
-    }
-    entry.token = rl_ps_read_record_locked(va, bytes);
-    if (!entry.token)
-        return "PS retry writers";
-    if (!direct_gpu_copy(direct_view_at(va)->alloc, span->offset, (uint8_t *)entry.data, NULL, bytes))
-        return "PS read copy failed";
+    reason = ps_checked_copy_locked(va, bytes, span, &entry.token, entry.data);
+    if (reason)
+        return reason;
     r->entries[r->count++] = entry;
     r->bytes += bytes;
     return NULL;
