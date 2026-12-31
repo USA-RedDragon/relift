@@ -8,6 +8,8 @@ mod accum;
 mod clamp;
 #[path = "fast_aot_alu/compare_alias.rs"]
 mod compare_alias;
+#[path = "fast_aot_alu/unithalf.rs"]
+mod unithalf;
 
 const INT: &[u32] = &[
     0x80000100, 0xbfa00000, 0xbf800000, 0x4a0804f9, 0x05040602, 0x50000280, 0xbe88046a, 0x7e0c026b,

@@ -31,6 +31,8 @@ enum Form {
     Narrow,
     Pack,
     Max,
+    Preserve(half::wave::Binary),
+    OtherSub,
     Mix(u32),
 }
 
@@ -45,6 +47,14 @@ const FORMS: [(&str, Form); 7] = [
 ];
 
 fn form(i: &Inst) -> Option<Form> {
+    if i.encoding().name == "VOP2_VOP_SDWA" {
+        if let Some(binary) = half::wave::binary(i) {
+            return Some(Form::Preserve(binary));
+        }
+        if i.name() == "V_SUB_F16" {
+            return Some(Form::OtherSub);
+        }
+    }
     FORMS
         .iter()
         .find(|entry| entry.0 == i.name())
@@ -57,6 +67,7 @@ pub(in crate::lower) fn handles(i: &Inst) -> bool {
 
 pub(in crate::lower) fn nan_select(i: &Inst) -> Option<u32> {
     match form(i)? {
+        Form::Preserve(half::wave::Binary::SubHigh) => Some(5),
         Form::Mix(select @ (4 | 5)) if i.field("CLAMP") == Some(0) => Some(select),
         _ => None,
     }
@@ -87,8 +98,9 @@ pub(in crate::lower) fn written_bytes(i: &Inst) -> Option<u8> {
     match form(i)? {
         _ if tracked(i) => Some(15),
         Form::Expand | Form::Pack | Form::Mix(6) => Some(15),
-        Form::Mix(4) => Some(3),
-        Form::Mix(5) => Some(12),
+        Form::Mix(4) | Form::Preserve(half::wave::Binary::MaxLow) => Some(3),
+        Form::Mix(5)
+        | Form::Preserve(half::wave::Binary::SubHigh | half::wave::Binary::MaxHigh) => Some(12),
         Form::Narrow if i.encoding().name == "VOP1_VOP_SDWA" => {
             match (i.field("DST_SEL"), i.field("DST_UNUSED")) {
                 (Some(4), Some(2)) => Some(3),
@@ -119,6 +131,8 @@ impl Tx {
                 _ => unsupported(i, "PKRTZ controls"),
             },
             Form::Mix(select) => self.wave_mix(i, select),
+            Form::Preserve(op) => self.wave_preserve(i, op),
+            Form::OtherSub => unsupported(i, "wave SUB controls"),
             Form::Max if half::accepts(i) => self.valu(i),
             Form::Max if tracked(i) => {
                 let tracking = self.narrow_tracking.take();

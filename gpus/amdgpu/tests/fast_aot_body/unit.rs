@@ -12,6 +12,8 @@ pub(crate) mod stores;
 
 #[path = "unit_loops.rs"]
 mod unit_loops;
+#[path = "unithalf.rs"]
+mod unithalf;
 
 fn completion_only(compute: &[u32]) {
     let mut rest = &compute[5..];

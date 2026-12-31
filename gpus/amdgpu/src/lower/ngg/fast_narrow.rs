@@ -135,7 +135,9 @@ fn written(i: &Inst) -> Option<u8> {
 fn selected(i: &Inst, slot: u32, bits: u16) -> u8 {
     let enc = i.encoding().name;
     if enc.contains("SDWA") {
-        if i.name() == "V_MAX_F16" && wave_half::tracked(i) {
+        if i.name() == "V_MAX_F16" && wave_half::tracked(i)
+            || i.name() == "V_SUB_F16" && wave_half::written_bytes(i) == Some(12)
+        {
             return 3;
         }
         let select = i.raw[1] >> (16 + 8 * slot) & 7;
