@@ -9,8 +9,9 @@ fn sdwa(op: u32, dst: u32, second: u32) -> u32 {
 }
 
 /// First saturate v18.high (2) into its low word. Subtract v17.low
-/// from that low word into high. Repack Z with a shift of 16, discarding
-/// both unknown bytes of the compact conversion. Expect Z=1/4 and W=1.
+/// from that low word into high. Repack Z via half FMA (low * high + low)
+/// then shift it by 16. Neither consumes the unknown high bytes of its
+/// compact conversion. Expect Z=1/4 and W=1.
 #[test]
 fn both_words_reach_position() {
     for nan in [false, true] {
@@ -29,6 +30,14 @@ fn both_words_reach_position() {
             0x7e0c_16f9,
             0x0005_0612,
             0x7e18_1712,
+            0x7e20_1506,
+            0x7e22_02ff,
+            0x3c00_0000,
+            0x7e26_0280,
+            0xd74b_5013,
+            272 | 273 << 9 | 273 << 18,
+            0x7e0c_16f9,
+            0x0005_0613,
             0x7e20_1506,
             0x7e22_0280,
             0xd76f_0010,
@@ -143,4 +152,31 @@ fn only_the_shifted_input_loses_its_high_word() {
     let words = [init.as_slice(), &later].concat();
     let err = access(&graph(&words), 9).unwrap_err();
     assert!(err.ends_with("live high half at V_ADD_NC_U32"), "{err}");
+}
+
+#[test]
+fn fma_half_selects_each_alias_before_the_write() {
+    let args = |a: u32, b: u32, c: u32| a | b << 9 | c << 18;
+    let init = [ONE, 0x7e0c_0280, 0x7e20_0280, 0x7e22_0280, 0x7e24_1506];
+    for (sources, dead) in [
+        (args(274, 273, 273), true),
+        (args(273, 273, 274), true),
+        (args(274, 273, 274), true),
+        (args(273, 274, 273), false),
+        (args(274, 274, 273), false),
+        (args(273, 274, 274), false),
+    ] {
+        let words = [init.as_slice(), &[0xd74b_5010, sources, END]].concat();
+        let result = access(&graph(&words), 9);
+        if dead {
+            result.expect("FMA reads low");
+        } else {
+            let err = result.unwrap_err();
+            assert!(err.ends_with("live high half at V_FMA_F16"), "{err}");
+        }
+    }
+    let src = args(274, 273, 273);
+    let words = [init.as_slice(), &[0xd74b_5810, src, END]].concat();
+    let err = access(&graph(&words), 9).unwrap_err();
+    assert!(err.ends_with("live high half at V_FMA_F16"), "{err}");
 }

@@ -174,7 +174,9 @@ fn selected(i: &Inst, slot: u32, bits: u16) -> u8 {
 
 /// V_LSHL_OR_B32 is (a << (b & 31)) | c. Only the shifted operand
 /// drops both high bytes for the exact inline-16 encoding. Preserve the
-/// full OR read even when it aliases the shifted source.
+/// full OR read even when it aliases the shifted source. For V_FMA_F16
+/// arithmetic_half selects each input before ABS/NEG; OP_SEL bit 3 only
+/// selects the destination. Neither operation consumes the other bytes.
 fn reader_bytes(i: &Inst, v: u32) -> Option<u8> {
     if i.encoding().name != "ENC_VOP3" {
         return None;
@@ -184,6 +186,10 @@ fn reader_bytes(i: &Inst, v: u32) -> Option<u8> {
             if i.field("SRC1") == Some(144) && i.raw[0] & 0xff00 == 0 && i.raw[1] >> 27 == 0 =>
         {
             [3, 15, 15]
+        }
+        "V_FMA_F16" if crate::lower::valu::half::accepts(i) => {
+            let select = i.field("OP_SEL")?;
+            [1, 2, 4].map(|bit: u32| if select & bit == 0 { 3 } else { 12 })
         }
         _ => return None,
     };
