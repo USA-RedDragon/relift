@@ -82,6 +82,8 @@ impl Emitter for Fixture {
             publication_words: 901,
             waves,
             users: users.to_vec(),
+            entry_users: users.to_vec(),
+            unsupplied_users: Vec::new(),
             rows,
             math_bank,
         })

@@ -21,6 +21,8 @@ pub struct Module {
     pub reader: Vec<u32>,
     pub waves: u32,
     pub users: Vec<u8>,
+    pub entry_users: Vec<u8>,
+    pub unsupplied_users: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
     pub math_bank: bool,
     pub link_key: Option<[u32; 9]>,
@@ -59,7 +61,7 @@ struct Key {
 /// One atomic pair per complete launch key. Never merged into graphics entries.
 #[derive(Default)]
 pub struct Catalog {
-    pairs: BTreeMap<Key, [Value; 2]>,
+    pairs: BTreeMap<(Key, Vec<u8>), [Value; 2]>,
 }
 
 fn digest(words: &[u32]) -> String {
@@ -168,6 +170,7 @@ impl Key {
             "original": self.original, "sha256": digest(&self.original),
             "stage": 2, "wave_size": 64, "waves": waves, "groups": 1,
             "sh": self.sh, "context": self.context, "users": self.users,
+            "entry_users": module.entry_users, "unsupplied_users": module.unsupplied_users,
             "entry_abi": 1, "entry_scalars": required.scalars,
             "math_required": required.math_table_required,
             "runtime_nan_stop_required": open.runtime_nan_stop_required,
@@ -247,18 +250,25 @@ impl Catalog {
         {
             return Err("FAST required lanes".into());
         }
+        let (entry_users, unsupplied): (Vec<_>, Vec<_>) = users
+            .iter()
+            .copied()
+            .partition(|r| users.len() <= 11 || required.scalars.contains(r));
+        if entry_users.len() > 11 {
+            return Err("FAST entry user capacity".into());
+        }
         let variant = |waves| {
-            key.row(
-                &contract,
-                &required,
-                waves,
-                emitter.emit(&contract, waves, users, math_bank)?,
-            )
+            let module = emitter.emit(&contract, waves, users, math_bank)?;
+            if module.entry_users != entry_users || module.unsupplied_users != unsupplied {
+                return Err("FAST entry user key".into());
+            }
+            key.row(&contract, &required, waves, module)
         };
         let pair = [variant(1)?, variant(2)?];
         if pair[0]["reader"] != pair[1]["reader"] {
             return Err("FAST inconsistent reader".into());
         }
+        let key = (key, entry_users);
         if let Some(old) = self.pairs.get(&key)
             && old != &pair
         {
@@ -294,7 +304,7 @@ impl Catalog {
                     .or_default() += 1;
             }
         }
-        let programs: BTreeSet<_> = self.pairs.keys().map(|key| &key.original).collect();
+        let programs: BTreeSet<_> = self.pairs.keys().map(|(key, _)| &key.original).collect();
         Ok(format!(
             "entries={} distinct_programs={} open={counts:?}",
             rows.len(),
