@@ -116,7 +116,7 @@ impl Table {
         at: impl Fn(u16) -> Option<&'a [u8]>,
         read: impl Fn(u16) -> Option<u8>,
         ram: impl Fn(u16) -> bool,
-    ) -> Option<Self> {
+    ) -> Option<(Self, Option<u16>)> {
         let (pc, selector) = match *at(pc)? {
             [0xa9, value] => {
                 let [0x20 | 0x4c, lo, hi] = *at(pc.checked_add(2)?)? else {
@@ -140,8 +140,13 @@ impl Table {
         let [0xa0, low] = *at(pc.wrapping_add(2))? else {
             return None;
         };
-        let call = jsr(at(pc.wrapping_add(4))?)?;
+        let next = pc.checked_add(4)?;
+        let reload = matches!(at(next)?, [0xad, _, _]);
+        let call = jsr(at(if reload { next.checked_add(3)? } else { next })?)?;
         let wrapper = jsr(at(call)?);
+        if reload && (selector.is_some() || wrapper.is_none()) {
+            return None;
+        }
         let mut pos = wrapper.unwrap_or(call);
         let carry = pos.wrapping_add(5);
         let mut take = || {
@@ -202,23 +207,29 @@ impl Table {
         };
         let low = u16::from_le_bytes([low, high]);
         if let Some(index) = selector {
-            return Some(Self {
-                slot,
-                low: low.checked_add(u16::from(index) * 2)?,
-                mask: 0,
-                last: 0,
-            });
+            return Some((
+                Self {
+                    slot,
+                    low: low.checked_add(u16::from(index) * 2)?,
+                    mask: 0,
+                    last: 0,
+                },
+                None,
+            ));
         }
         let mask = match at(pc.wrapping_sub(2)) {
-            Some([0x29, m]) => *m,
+            Some([0x29, m]) if !reload => *m,
             _ => u8::MAX,
         };
-        Some(Self {
-            slot,
-            low,
-            mask,
-            last: mask,
-        })
+        Some((
+            Self {
+                slot,
+                low,
+                mask,
+                last: mask,
+            },
+            reload.then_some(call.wrapping_add(3)),
+        ))
     }
 
     /// Follow a doubled index used by two adjacent ROM loads. Accept

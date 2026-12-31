@@ -85,7 +85,7 @@ pub fn roots(
             }
         }
         let indexed = Table::indexed(start.addr as u16, at, |p| p < 0x2000);
-        let Some(table) = indexed.map(|(table, _)| table).or_else(|| {
+        let Some((table, jump)) = indexed.map(|(table, pc)| (table, Some(pc))).or_else(|| {
             Table::helper(
                 start.addr as u16,
                 at,
@@ -105,7 +105,7 @@ pub fn roots(
         };
         let bank = (start.source != FIXED_SOURCE).then_some(start.source);
         for &site in sites {
-            if indexed.is_some_and(|(_, jump)| site.addr != u32::from(jump)) {
+            if jump.is_some_and(|pc| site.addr != u32::from(pc)) {
                 continue;
             }
             if site.source != start.source && site.source != FIXED_SOURCE {
@@ -115,7 +115,7 @@ pub fn roots(
                 |p| img.byte(p, bank.map(|b| b as u8)),
                 |p| p >= WINDOW && decode(p.into(), bank),
                 |p| {
-                    indexed.is_some()
+                    jump.is_some()
                         && boundaries.contains(&(
                             if p >= FIXED {
                                 FIXED_SOURCE
