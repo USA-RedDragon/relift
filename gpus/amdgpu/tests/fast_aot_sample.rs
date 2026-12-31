@@ -355,13 +355,13 @@ impl Case {
                         1.0 => 0x3c00,
                         _ => panic!("non-endpoint sample"),
                     };
-                    let pair = |lo, hi| half(lo) | (half(hi) << 16);
+                    let pair = |lo: f32, hi: f32| half(lo) | (half(hi) << 16);
                     scratch[16 + 6 * 64 + lane] = pair(rgba[0], rgba[1]);
                     scratch[16 + 7 * 64 + lane] = pair(rgba[2], rgba[3]);
                     let mut values = rgb
                         .into_iter()
                         .enumerate()
-                        .filter_map(|(k, v)| (mask & (1u32 << k) != 0).then_some(v));
+                        .filter_map(|(k, v): (usize, f32)| (mask & (1u32 << k) != 0).then_some(v));
                     scratch[16 + lane] = pair(values.next().unwrap(), values.next().unwrap());
                     assert!(values.next().is_none());
                     continue;

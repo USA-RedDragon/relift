@@ -70,7 +70,7 @@ fn refuse_missed_wait_and_unproved_rank() {
 fn second_turn_exposes_another_lane() {
     let mut words = counted(&[FULL]);
     let test = words.iter().position(|&w| w == TEST).unwrap();
-    let latch = words.iter().position(|&w| w >> 16 == 0xbf82).unwrap();
+    let latch = words.iter().position(|&w: &u32| w >> 16 == 0xbf82).unwrap();
     words[latch] -= 1;
     for branch in &mut words[10..12] {
         *branch += 2;
