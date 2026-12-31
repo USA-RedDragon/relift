@@ -47,6 +47,49 @@ impl Definitions {
         Self::build(graph, None, true, false)
     }
 
+    /// Track ordinary SGPRs and SCC only. A pending load can still overwrite
+    /// a later definition; a wait retires the load, not the ambiguity.
+    pub(super) fn image_words(graph: &Graph, wave: WaveSize) -> Option<Self> {
+        let mut pending = vec![0_u128; graph.nodes.len()];
+        Self::walk(graph, |defs, out, node, i| {
+            let outstanding = defs
+                .predecessors(node)
+                .iter()
+                .fold(0_u128, |mask, &p| mask | pending[p]);
+            let (writes, scc) = image_effects(i, wave);
+            if writes == u128::MAX {
+                out[SCC] = Unknown;
+            } else if scc {
+                out[SCC] = Write { node, word: 0 };
+            }
+            pending[node] = if super::compute::complete_smem(i) {
+                0
+            } else if i.encoding().name == "ENC_SMEM" {
+                outstanding | writes
+            } else {
+                outstanding
+            };
+            let ordinary = &mut out[..106];
+            if writes == u128::MAX {
+                ordinary.fill(Unknown);
+                return;
+            }
+            let first = writes.trailing_zeros() as usize;
+            for (r, slot) in ordinary.iter_mut().enumerate().skip(first) {
+                if writes & (1_u128 << r) != 0 {
+                    *slot = if outstanding & (1_u128 << r) != 0 {
+                        Unknown
+                    } else {
+                        Write {
+                            node,
+                            word: (r - first) as u8,
+                        }
+                    };
+                }
+            }
+        })
+    }
+
     pub(super) fn analyze_compute_origins(graph: &Graph) -> Option<Self> {
         Self::build(graph, None, false, true)
     }
@@ -170,6 +213,35 @@ impl Definitions {
             Slot::Scc => SCC,
         };
         self.incoming.get(node).map_or(Unknown, |s| s[index])
+    }
+}
+
+#[test]
+fn image_sop_effects_track_scc_and_sgpr_widths() {
+    for (word, name, mask, scc) in [
+        (0x8d90_0c08, "S_NOR_B64", 3 << 16, true),
+        (0x8d91_0c08, "S_NOR_B64", u128::MAX, true),
+        (0x9110_0c08, "S_ASHR_I32", 1 << 16, true),
+        (0x8290_0c08, "S_SUBB_U32", 1 << 16, true),
+        (0x82fd_0c08, "S_SUBB_U32", 0, true),
+        (0xbbfd_0000, "S_WAITCNT_VSCNT", 0, false),
+        (0xbb90_0000, "S_WAITCNT_VSCNT", 0, false),
+    ] {
+        let g = Graph::decode(Isa::Ps5, &[word, 0xbf81_0000]).unwrap();
+        let i = &g.nodes[0].inst;
+        assert_eq!(i.name(), name);
+        for wave in [WaveSize::Wave32, WaveSize::Wave64] {
+            assert_eq!(image_effects(i, wave), (mask, scc));
+            let defs = Definitions::image_words(&g, wave).unwrap();
+            let expected = if mask == u128::MAX {
+                Unknown
+            } else if scc {
+                Write { node: 0, word: 0 }
+            } else {
+                Entry
+            };
+            assert_eq!(defs.before(1, Slot::Scc), expected);
+        }
     }
 }
 
@@ -358,6 +430,22 @@ fn compute_vector_writes(state: &mut State, node: usize, i: &Inst) -> bool {
         }
     }
     true
+}
+
+/// RDNA 2 §12.1: NOR writes a pair and SCC (nonzero), ASHR one dword
+/// and SCC (nonzero), SUBB one dword and SCC (borrow, also an input).
+/// §12.2: VSCNT reads its scalar argument, writing neither it nor SCC.
+/// Keep these image-slice facts separate from existing lowering decisions.
+fn image_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {
+    match i.name() {
+        "S_WAITCNT_VSCNT" => (0, false),
+        "S_ASHR_I32" | "S_SUBB_U32" => match i.field("SDST") {
+            Some(125) => (0, true),
+            Some(d @ (0..=107 | 126..=127)) => (1 << d, true),
+            _ => (u128::MAX, true),
+        },
+        _ => scalar_effects(i, wave),
+    }
 }
 
 pub(super) fn scalar_effects(i: &Inst, wave: WaveSize) -> (u128, bool) {

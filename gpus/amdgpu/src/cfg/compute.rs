@@ -2,6 +2,7 @@ use super::{Definition, Definitions, Graph, Slot};
 use crate::{Inst, table::Kind};
 use std::ops::Range;
 
+pub mod image_sources;
 pub mod image_store;
 
 /// Recover image binding records from the same PS5 instructions used for lowering.
@@ -315,6 +316,10 @@ impl<'a> Origins<'a> {
         else {
             return Err("guarded image register has no descriptor read".into());
         };
+        self.image_site_waits(at, site)
+    }
+
+    fn image_site_waits(&self, at: usize, site: usize) -> Result<(), String> {
         let loaded = scalar_load_dest(&self.graph.nodes[site].inst)
             .ok_or("missing guarded image SGPR range")?;
         let mut pending = vec![site];
@@ -579,7 +584,7 @@ impl<'a> Origins<'a> {
         Ok(())
     }
 }
-fn complete_smem(i: &Inst) -> bool {
+pub(super) fn complete_smem(i: &Inst) -> bool {
     i.name() == "S_WAITCNT" && i.raw[0] & 0x3f00 == 0
 }
 
