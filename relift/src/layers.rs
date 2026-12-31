@@ -586,6 +586,7 @@ pub(crate) fn compile_layers(
         link.push("-pie".into());
     }
     let mut link_inputs = extra_libs.to_vec();
+    link_inputs.extend(libraries.iter().cloned());
     if far || far_large {
         let script = out.join("cold.ld");
         relift_cache::write_if_changed(&script, relift_build::COLD_SCRIPT.as_bytes())?;
@@ -631,14 +632,8 @@ pub(crate) fn compile_layers(
             "",
         )?;
         drop(lock);
-        let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        let newer = std::iter::once(&rt_o)
-            .chain(&libraries)
-            .any(|p| time(p) > time(&exe));
-        if newer && exe.exists() {
-            std::fs::remove_file(&exe)?;
-        }
         link.push(rt_o.display().to_string());
+        link_inputs.push(rt_o);
         let mut groups: std::collections::BTreeMap<&Path, Vec<&PathBuf>> =
             std::collections::BTreeMap::new();
         for f in &kept {
@@ -665,9 +660,7 @@ pub(crate) fn compile_layers(
         )?;
         prune_store(&store, STORE_KEEP);
         for e in &entries {
-            if time(&e.output) > time(&exe) && exe.exists() {
-                std::fs::remove_file(&exe)?;
-            }
+            link_inputs.push(e.output.clone());
             link.push(e.output.display().to_string());
         }
         held = entries;
@@ -1392,6 +1385,100 @@ mod tests {
     }
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn replacing_a_layer_device_library_relinks_the_command() {
+        let (Some(cc), Some(ar)) = (
+            relift_build::find_tool("clang"),
+            relift_build::find_tool("ar"),
+        ) else {
+            relift_build::skip_test("need clang and ar");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("relift-device-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cdir = dir.join("c");
+        std::fs::create_dir_all(&cdir).unwrap();
+        let main = cdir.join("main.c");
+        put(
+            &main,
+            b"int device(void); int main(void) {return device();}\n",
+        )
+        .unwrap();
+        let mut settings = configulator::Configulator::<Settings>::new()
+            .load()
+            .unwrap();
+        settings.runtime_dir = dir.clone();
+        settings.cache_dir = dir.clone();
+        settings.jobs = 1;
+        let layers = Layers {
+            command: Some(CommandTarget {
+                compiler: crate::build::Compiler::plain(vec![cc.display().to_string()]),
+                os: std::env::consts::OS,
+                libs: vec![],
+                program: "program".into(),
+            }),
+            game_backends: false,
+            cache: "test-runtime",
+            libraries: Some(|ctx| Ok(vec![ctx.rt.join("libdevice.a")])),
+            ..Layers::BASE
+        };
+        let run = || {
+            let mut ui = Ui::new(
+                std::io::stderr(),
+                Box::new(relift_progress::SystemClock::new()),
+                relift_progress::Mode::Plain,
+                false,
+                80,
+                relift_progress::Verbosity::Quiet,
+            );
+            compile_layers(
+                &settings,
+                &dir,
+                &cdir,
+                (&[], std::slice::from_ref(&main)),
+                (&layers, &[]),
+                (true, None),
+                &mut ui,
+            )
+            .unwrap();
+            let exe = dir.join("program");
+            let result = relift_proc::command(&exe).status().unwrap().code();
+            (result, exe.metadata().unwrap().modified().unwrap())
+        };
+        for value in [3, 7] {
+            put(
+                dir.join("device.c"),
+                format!("int device(void) {{return {value};}}\n"),
+            )
+            .unwrap();
+            assert!(
+                relift_proc::command(&cc)
+                    .current_dir(&dir)
+                    .args(["-c", "device.c", "-o", "device.o"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            assert!(
+                relift_proc::command(&ar)
+                    .current_dir(&dir)
+                    .args(["rcs", "libdevice.a", "device.o"])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            relift_cache::lock_file(&dir.join("libdevice.a"))
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1234567890))
+                .unwrap();
+            let built = run();
+            assert_eq!(built.0, Some(value), "stale device library");
+            assert_eq!(run(), built, "unchanged command relinked");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// A store entry `name` with its object and lock file, last used at
     /// `used` (no use time when `None`, as older builds left them).
