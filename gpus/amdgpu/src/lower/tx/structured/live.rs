@@ -62,6 +62,8 @@ pub struct PixelAot {
     pub limits: PixelLimits,
     pub color_format: u32,
     pub depth_format: u32,
+    /// Require the full immutable graphics ABI 3 bank at set 1, binding 2.
+    pub math_bank: bool,
 }
 
 pub(super) struct Memory {
@@ -311,7 +313,7 @@ impl<'a> Invocation<'a> {
         {
             return Ok(());
         }
-        t.inst(i)
+        facts::pixmath::emit(t, i)
     }
 }
 
@@ -424,7 +426,8 @@ pub fn lower_pixel_aot(
     };
     schedule.scope(&mut t, &plan.root, None)?;
     t.m.emit_void(op::FUNCTION_END, &[]);
-    if !t.tables.is_empty() || t.quad || t.sample_rate || t.barycentric != barycentric {
+    let math_bank = facts::pixmath::bank(&t)?;
+    if t.quad || t.sample_rate || t.barycentric != barycentric {
         return Err(stop("PIX1 undeclared resource"));
     }
     Ok(PixelAot {
@@ -438,5 +441,6 @@ pub fn lower_pixel_aot(
         limits,
         color_format: options.color_format,
         depth_format,
+        math_bank,
     })
 }
