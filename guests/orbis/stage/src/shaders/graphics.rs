@@ -2472,6 +2472,18 @@ impl Catalog {
             flags | (declared << 19)
         } else if persp {
             perspective(&program, users, colour, mode).or_else(|reason| {
+                if colour == 4
+                    && inputs == 2
+                    && ena == inputs
+                    && declared == 1
+                    && mode == 0xc0000
+                    && users <= 32
+                    && ctx[&0x1b8] & !(1 << 24) == 0
+                    && let Some(flags) = pixel::center_rg(&program, users)
+                {
+                    rg_pair = true;
+                    return Ok(flags);
+                }
                 if ctx[&0x1b6] & !0x8000 != 1 {
                     return Err(reason);
                 }

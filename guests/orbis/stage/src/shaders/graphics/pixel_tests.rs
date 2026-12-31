@@ -4,6 +4,7 @@ mod arithmetic_tests;
 mod array_fetch;
 mod bit_reverse;
 mod center_exports;
+mod center_rg;
 mod depth_overlap;
 mod frozen;
 mod image_forms;

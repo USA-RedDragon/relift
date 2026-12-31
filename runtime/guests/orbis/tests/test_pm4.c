@@ -23,6 +23,43 @@
 #include "vkacct_native.h"
 #include "runner.h"
 #include "test_pixel_vm.h"
+#include "pixel_rg.h"
+
+TEST(pm4_linked_rg_masks)
+{
+    rl_orbis_color color = { .format = RL_ORBIS_RG8, .write_mask = 3 };
+    rl_orbis_graphics ps = { .requirements = RL_ORBIS_PS_PERSP_PARAM0, .shader_mask = 3 };
+    CHECK(rl_orbis_rg_target(&ps, &color, 4, 3));
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 15));
+    CHECK(!rl_orbis_rg_target(&ps, &color, 5, 3));
+    color.write_mask = 1;
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 3));
+    color.write_mask = 3;
+    color.blend = true;
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 3));
+    color.blend = false;
+    color.format = RL_ORBIS_RGBA8;
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 3));
+    color.format = RL_ORBIS_RG16F;
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 3));
+    ps.requirements |= RL_ORBIS_PS_PARAM0_ZW;
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 3));
+    ps.requirements |= RL_ORBIS_PS_ARITHMETIC | RL_ORBIS_PS_DX10_CLAMP;
+    CHECK(rl_orbis_rg_target(&ps, &color, 4, 3));
+    ps.requirements = RL_ORBIS_PS_PERSP_PARAM0 | RL_ORBIS_PS_DISCARD;
+    CHECK(rl_orbis_rg_target(&ps, &color, 4, 3));
+    ps.requirements = RL_ORBIS_PS_PERSP_PARAM0;
+    ps.shader_mask = 0;
+    color.format = RL_ORBIS_RGBA8;
+    color.write_mask = 15;
+    color.blend = true;
+    CHECK(rl_orbis_rg_target(&ps, &color, 4, 15));
+    ps.shader_mask = 3;
+    ps.requirements = RL_ORBIS_PS_NO_LIVE_INPUTS;
+    CHECK(!rl_orbis_rg_target(&ps, &color, 4, 3));
+    ps.shader_mask = 0;
+    CHECK(rl_orbis_rg_target(&ps, &color, 4, 15));
+}
 
 #include <stdlib.h>
 #include <string.h>

@@ -276,6 +276,32 @@ fn projected(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
 /// scheduled apart, and a destination may replace I or J after its last use.
 /// Every operation is lane-local and EXEC stays the covered fragment.
 pub(super) fn arithmetic(body: &[Inst], export: &Inst, end: &Inst) -> Result<u32, String> {
+    packed_center(body, export, end, false).map(|flags| flags | (1 << 30))
+}
+
+pub(super) fn center_rg(mut program: &[Inst], users: u32) -> Option<u32> {
+    while let [hint, rest @ ..] = program
+        && matches!(hint.name(), "S_INST_PREFETCH" | "S_NOP")
+    {
+        program = rest;
+    }
+    let [first, body @ .., export, end] = program else {
+        return None;
+    };
+    if first.raw[0] != 0xbefc0300 | users
+        || !body.iter().all(|i| {
+            matches!(
+                i.name(),
+                "V_INTERP_P1_F32" | "V_INTERP_P2_F32" | "V_CVT_PKRTZ_F16_F32"
+            )
+        })
+    {
+        return None;
+    }
+    packed_center(body, export, end, true).ok()
+}
+
+fn packed_center(body: &[Inst], export: &Inst, end: &Inst, rg: bool) -> Result<u32, String> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Lane {
         Undefined,
@@ -283,7 +309,8 @@ pub(super) fn arithmetic(body: &[Inst], export: &Inst, end: &Inst) -> Result<u32
         Ready,
         Packed,
     }
-    if end.name() != "S_ENDPGM" || export.name() != "EXP" || export.raw[0] != 0xf8001c0f {
+    let done = if rg { 0xf8001c03 } else { 0xf8001c0f };
+    if end.name() != "S_ENDPGM" || export.name() != "EXP" || export.raw[0] != done {
         return Err("arithmetic pixel requires packed MRT0 FP16 DONE VM".into());
     }
     let mut lanes = [Lane::Undefined; 256];
@@ -333,6 +360,19 @@ pub(super) fn arithmetic(body: &[Inst], export: &Inst, end: &Inst) -> Result<u32
                 let packed = name == "V_CVT_PKRTZ_F16_F32";
                 (dst, if packed { Lane::Packed } else { Lane::Ready })
             }
+            ("V_CVT_PKRTZ_F16_F32", "ENC_VOP3") if rg => {
+                let v = i.raw[1];
+                if w & 0xff00 != 0
+                    || !matches!(v >> 18, 0 | 128 | 2048 | 2176)
+                    || v & 256 == 0
+                    || v >> 17 & 1 == 0
+                    || !ready(&lanes, v)
+                    || !ready(&lanes, v >> 9)
+                {
+                    return Err("center RG pack sources or modifiers".into());
+                }
+                (w & 255, Lane::Packed)
+            }
             ("V_MAC_F32", "ENC_VOP3") => {
                 let v = i.raw[1];
                 let dst = w & 255;
@@ -360,12 +400,13 @@ pub(super) fn arithmetic(body: &[Inst], export: &Inst, end: &Inst) -> Result<u32
     if lanes.iter().any(|lane| matches!(lane, Lane::First(_))) {
         return Err("arithmetic pixel incomplete interpolation".into());
     }
-    for reg in &export.raw[1].to_le_bytes()[..2] {
+    let pairs = if rg { 1 } else { 2 };
+    for reg in &export.raw[1].to_le_bytes()[..pairs] {
         if lanes[usize::from(*reg)] != Lane::Packed {
             return Err("arithmetic pixel export requires PKRTZ pairs".into());
         }
     }
-    Ok(flags | (1 << 30))
+    Ok(flags)
 }
 
 pub(super) fn packed_z(program: &[Inst]) -> bool {
