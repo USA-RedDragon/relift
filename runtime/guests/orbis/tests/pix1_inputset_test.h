@@ -1,4 +1,4 @@
-#include "pix1_inputset.h"
+#include "pix1_issue.h"
 
 static void pix_pointer(uint32_t *words, uint64_t address)
 {
@@ -155,7 +155,7 @@ TEST(orbis_pix_input_roots)
     p.count = 1;
     p.users = 32;
     p.written = p.required = UINT32_C(15) << 28;
-    p.hints[0] = (rl_pix1_hint){ 1, RL_PIX1_BUFFER, 0, 28, 4, 4 };
+    p.hints[0] = (rl_pix1_read){ 1, RL_PIX1_BUFFER, 0, 28, 4, 4 };
     pix_pointer(p.user + 28, ps_gpu);
     p.user[29] |= 1u << 16;
     p.user[30] = 8;
@@ -272,7 +272,7 @@ TEST(orbis_pix_input_mapping)
     CHECK_EQ(ci_reads, 1);
     p.count = RL_PIX1_ROWS;
     for (unsigned i = 0; i < p.count; ++i)
-        p.hints[i] = (rl_pix1_hint){ i + 1, RL_PIX1_PAIR, 0, 0, 64 * i, 64 };
+        p.hints[i] = (rl_pix1_read){ i + 1, RL_PIX1_PAIR, 0, 0, 64 * i, 64 };
     rl_pix1_set *set = NULL;
     CHECK(!rl_pix1_resolve(&p, &set));
     CHECK(rl_pix1_at(set, RL_PIX1_ROWS));
@@ -323,4 +323,82 @@ TEST(orbis_pix_input_cpu)
                 fprintf(stderr, "PIX_INPUT_CPU %u %u 256 %" PRId64 "\n", n, sample, ns);
         }
     }
+}
+
+TEST(orbis_pix_issue_contract)
+{
+    uint32_t data[32];
+    CHECK(pix_setup(data));
+    rl_pix1_row row = { .key = { .layout_version = 1, .stage = 1, .controls.users = 2, .user_mask = 3 } };
+    rl_pix1_link link = { .row = &row, .ticket = 51, .written = 3 };
+    pix_pointer(link.users, ps_gpu);
+    rl_pix1_program p = pix_program();
+    p.count = 0;
+    rl_pix1_issue plan = { .pin = &row, .ticket = link.ticket };
+    CHECK(pix_stop(&p, "PIX1 program"));
+    CHECK(same_reason(rl_pix1_convert(&link, NULL, &p), "PIX1 missing plan"));
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 missing plan"));
+    plan.form = RL_PIX1_NO_READS;
+    CHECK(!rl_pix1_convert(&link, &plan, &p));
+    CHECK(p.no_reads && !p.count);
+    rl_pix1_set *set = NULL;
+    CHECK(!rl_pix1_resolve(&p, &set));
+    const rl_pix1_inputs *empty = rl_pix1_projection(set);
+    CHECK(empty && !empty->source.range_count && !empty->source.range_capacity && !rl_pix1_at(set, 1));
+    rl_pix1_release(set);
+    p.no_reads = false;
+    rl_pix1_site site[] = { { 1, 1, 0, 4 }, { 2, 1, 2, 2 } };
+    row.requirements.sites = site;
+    row.requirements.site_count = row.key.limits.ranges = 2;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 incomplete plan"));
+    rl_pix1_demand d[] = {
+        { 1, 0, RL_PIX1_PAIR, RL_PIX1_USER, 0, 0, 64, 16 },
+        { 2, 2, RL_PIX1_PAIR, RL_PIX1_READ, 1, 1, 4, 8 }
+    };
+    plan = (rl_pix1_issue){ &row, link.ticket, 3, RL_PIX1_EXACT, 2, d };
+    d[1].bytes = 4;
+    bool size_refused = same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue size");
+    CHECK(size_refused);
+    d[1].bytes = 8;
+    d[1].parent = 0;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 missing dependency"));
+    d[1].parent = 1;
+    d[0].origin = RL_PIX1_READ;
+    d[0].parent = 2;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 cyclic or forward dependency"));
+    d[0].origin = RL_PIX1_USER;
+    d[0].parent = 0;
+    d[1].site = 1;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 duplicate site"));
+    d[1].site = 2;
+    plan.count = RL_PIX1_ROWS + 1;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue limit"));
+    plan.count = 2;
+    d[1].offset = UINT32_MAX;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue offset"));
+    d[1].offset = 4;
+    d[1].word = 3;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 dependency slice"));
+    d[1].word = 1;
+    d[1].node = 3;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue site"));
+    d[1].node = 2;
+    site[1].kind = 2;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 unproved extent"));
+    site[1].kind = 1;
+    d[1].kind = RL_PIX1_BUFFER;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue kind"));
+    d[1].kind = RL_PIX1_PAIR;
+    plan.authorized = 1;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue authority"));
+    plan.authorized = 3;
+    plan.ticket++;
+    CHECK(same_reason(rl_pix1_convert(&link, &plan, &p), "PIX1 issue identity"));
+    plan.ticket--;
+    CHECK(!p.count && !p.no_reads);
+    CHECK(!rl_pix1_convert(&link, &plan, &p));
+    CHECK(!rl_pix1_resolve(&p, &set));
+    CHECK(!memcmp(rl_pix1_at(set, 1)->copy, data + 16, 16));
+    CHECK(!memcmp(rl_pix1_at(set, 2)->copy, data + 9, 8));
+    rl_pix1_release(set);
 }

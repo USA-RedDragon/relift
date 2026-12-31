@@ -15,7 +15,7 @@ mod mrt;
 mod reads;
 mod slots;
 mod start;
-use crate::lower::{Register, RegisterAccess};
+use crate::lower::{Register, RegisterAccess, pixel_hints};
 use exits::Exits;
 
 /// Exact table capacities and a shared iteration budget. Version one also
@@ -425,6 +425,20 @@ pub fn lower_pixel_aot(
 }
 
 impl PixelLimits {
+    /// Dynamic PIX1 plus conditional byte demands on the very same final graph.
+    /// An error in any row precludes a complete plan. Images use separate sites.
+    /// Neither an empty result nor an exact demand proves issue or authority.
+    pub fn lower_with_demands(
+        self,
+        words: &[u32],
+        options: &Options,
+        declared: u32,
+    ) -> Res<(PixelAot, Vec<pixel_hints::Demand>)> {
+        let (program, graph) = compile(words, options, declared, self, false)?;
+        let demands = pixel_hints::analyze(&graph, options.user_sgprs).map_err(stop)?;
+        Ok((program, demands))
+    }
+
     /// Same contract as lower_pixel_aot, but require a single authorized
     /// pair for each use across the entire draw. Key this distinct profile,
     /// exact_slots and the returned limits, not the requested slot ceiling.
@@ -438,9 +452,19 @@ fn lower(
     words: &[u32],
     options: &Options,
     declared: u32,
-    mut limits: PixelLimits,
+    limits: PixelLimits,
     exact: bool,
 ) -> Res<PixelAot> {
+    compile(words, options, declared, limits, exact).map(|(program, _)| program)
+}
+
+fn compile(
+    words: &[u32],
+    options: &Options,
+    declared: u32,
+    mut limits: PixelLimits,
+    exact: bool,
+) -> Res<(PixelAot, Graph)> {
     if options.stage != Stage::Pixel
         || options.known_answer
         || options.workgroup.is_some()
@@ -562,7 +586,7 @@ fn lower(
         .and_then(|invocation| invocation.table)
         .map(|table| table.slot_views)
         .unwrap_or_default();
-    Ok(PixelAot {
+    let program = PixelAot {
         fragment: t.finish(main, splice, false),
         user_mask: u32::MAX >> (32 - options.user_sgprs),
         shader_mask,
@@ -580,5 +604,6 @@ fn lower(
         declared,
         flat: inputs.flat,
         packed: inputs.packed,
-    })
+    };
+    Ok((program, graph))
 }

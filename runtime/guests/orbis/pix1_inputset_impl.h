@@ -7,7 +7,7 @@ struct rl_pix1_set {
     rl_ps_inputs *storage;
     rl_ps_draw_owner owner;
     rl_pix1_inputs inputs;
-    rl_pix1_hint hints[RL_PIX1_ROWS];
+    rl_pix1_read hints[RL_PIX1_ROWS];
     rl_pix1_range sites[RL_PIX1_ROWS];
 };
 
@@ -37,7 +37,8 @@ static const char *pix1_plan(const rl_pix1_program *p)
         return "PIX1 writers unsealed";
     if (p->repeat)
         return "PIX1 repeat unsupported";
-    if (!p->ticket || !p->count || p->users > 32 || (p->users < 32 && (p->written >> p->users)))
+    if (!p->ticket || p->no_reads != (p->count == 0) || p->users > 32 ||
+        (p->users < 32 && (p->written >> p->users)))
         return "PIX1 program";
     if (p->count > RL_PIX1_ROWS)
         return "PIX1 range limit";
@@ -51,7 +52,7 @@ static const char *pix1_plan(const rl_pix1_program *p)
     if (p->required & ~p->written)
         return "PIX1 unwritten input";
     for (unsigned i = 0; i < p->count; ++i) {
-        const rl_pix1_hint *h = &p->hints[i];
+        const rl_pix1_read *h = &p->hints[i];
         if (h->site != i + 1 || (h->kind != RL_PIX1_PAIR && h->kind != RL_PIX1_BUFFER))
             return "PIX1 site";
         if (h->bytes < 4 || h->bytes > 64 || (h->bytes & (h->bytes - 1)) || (h->offset & ~0xffffcu))
@@ -81,7 +82,7 @@ static const char *pix1_current_locked(const rl_pix1_set *set)
     return NULL;
 }
 
-static const char *pix1_address(const rl_pix1_set *set, const rl_pix1_hint *h, uint64_t *va)
+static const char *pix1_address(const rl_pix1_set *set, const rl_pix1_read *h, uint64_t *va)
 {
     const uint64_t limit = UINT64_C(1) << 48;
     const void *source = h->parent ? set->sites[h->parent - 1].copy : (const void *)set->inputs.source.users;
@@ -104,7 +105,7 @@ static const char *pix1_address(const rl_pix1_set *set, const rl_pix1_hint *h, u
 static const char *pix1_copy_locked(rl_pix1_set *set)
 {
     unsigned n = set->inputs.source.range_count;
-    const rl_pix1_hint *h = &set->hints[n];
+    const rl_pix1_read *h = &set->hints[n];
     uint64_t va;
     const char *why = pix1_address(set, h, &va);
     if (why)

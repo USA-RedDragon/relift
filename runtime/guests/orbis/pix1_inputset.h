@@ -13,15 +13,15 @@ enum { RL_PIX1_PAIR = 1, RL_PIX1_BUFFER };
  * zero-based word in the exact private result of a preceding site. */
 typedef struct {
     uint32_t site, kind, parent, word, offset, bytes;
-} rl_pix1_hint;
+} rl_pix1_read;
 
 typedef struct {
     uint64_t ticket;
-    bool authored, isolated, repeat;
+    bool authored, isolated, repeat, no_reads;
     uint32_t users, user[32], written, required, max_storage_bytes;
     const rl_ps_draw_range *known;
     unsigned known_count, count;
-    rl_pix1_hint hints[RL_PIX1_ROWS];
+    rl_pix1_read hints[RL_PIX1_ROWS];
     void (*after_copy)(unsigned count);
 } rl_pix1_program;
 

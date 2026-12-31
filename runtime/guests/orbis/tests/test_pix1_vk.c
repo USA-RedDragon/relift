@@ -3,6 +3,7 @@
 #include "runner.h"
 #ifdef RL_TEST_PIXVK
 #include "pix1_vk.h"
+#include "pix1_issue.h"
 #include "compute.h"
 #include "draw.h"
 #include "vkdev.h"
@@ -354,6 +355,10 @@ static void failure(bool texture, const char *expected, unsigned queues, unsigne
     orbis_ci_test_device(NULL);
     rl_orbis_pm4_free(p);
 }
+
+#ifdef RL_ORBIS_TEST_PIX1_INPUTSET
+#include "pix1_issue_test.h"
+#endif
 
 TEST(orbis_pixvk_column) { success(false); }
 TEST(orbis_pixvk_material) { success(true); }
