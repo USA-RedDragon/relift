@@ -1280,7 +1280,7 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         if (normalized && !target->srgb && !target->blend)
             unorm8 |= 1u << i;
     }
-    if (programs->abi && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow, programs->shadow_words))
+    if (programs->abi && !j->descriptors && !bind_stages(j, programs->abi, rectangle, programs->fragment_shadow, programs->shadow_words))
         return false;
     const rl_orbis_raster *r = &d->raster;
     VkViewport vp = { r->x, r->y, r->width, r->height, r->min_depth, r->max_depth };
@@ -1673,6 +1673,8 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
     return !rl_vkdev_result(j->EndCommandBuffer(cmd));
 }
+
+#include "draw_checked.inc"
 
 static bool read_4kb_s_texture(const rl_orbis_pm4 *p, const rl_orbis_attachment *a, uint32_t layers, uint8_t *out,
                                  uint32_t origin_x, uint32_t origin_y)

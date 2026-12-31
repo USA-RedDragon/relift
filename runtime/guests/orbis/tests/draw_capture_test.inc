@@ -136,3 +136,125 @@ TEST(pm4_gfx10_frozen_draw)
     rl_ps_inputs_free(set);
     rl_orbis_pm4_free(p);
 }
+
+#include "draw_checked.h"
+
+TEST(pm4_checked_draw_features)
+{
+    unsigned all = RL_DRAW_VK12 | RL_DRAW_RTE | RL_DRAW_PRESERVE | RL_DRAW_VERTEX_STORES | RL_DRAW_FRAGMENT_STORES;
+    CHECK(!rl_orbis_checked_draw_features(all, true));
+    const char *stop = rl_orbis_checked_draw_features(all & ~RL_DRAW_FRAGMENT_STORES, true);
+    CHECK(stop && strstr(stop, "fragmentStoresAndAtomics"));
+    stop = rl_orbis_checked_draw_features(all & ~RL_DRAW_VERTEX_STORES, true);
+    CHECK(stop && strstr(stop, "vertexPipelineStoresAndAtomics"));
+    stop = rl_orbis_checked_draw_features(all, false);
+    CHECK(stop && strstr(stop, "shaderInt64"));
+    CHECK(rl_orbis_checked_draw_features(all & ~RL_DRAW_VK12, true));
+    CHECK(rl_orbis_checked_draw_features(all & ~RL_DRAW_RTE, true));
+    CHECK(rl_orbis_checked_draw_features(all & ~RL_DRAW_PRESERVE, true));
+}
+
+#ifdef RL_TEST_CHECKED_DRAW
+static unsigned checked_host_barriers, checked_submits;
+
+static void RLVK_CALL checked_barrier(VkCommandBuffer cmd, VkPipelineStageFlags src, VkPipelineStageFlags dst,
+                                      VkDependencyFlags flags, uint32_t memories, const VkMemoryBarrier *memory,
+                                      uint32_t buffers, const VkBufferMemoryBarrier *buffer,
+                                      uint32_t images, const VkImageMemoryBarrier *image)
+{
+    PFN_vkCmdPipelineBarrier barrier = (PFN_vkCmdPipelineBarrier)DRAW_PROC(pipeline_device, CmdPipelineBarrier);
+    if (src == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && dst == VK_PIPELINE_STAGE_HOST_BIT && memories == 1 &&
+        memory->srcAccessMask == (VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT) &&
+        memory->dstAccessMask == VK_ACCESS_HOST_READ_BIT)
+        ++checked_host_barriers;
+    barrier(cmd, src, dst, flags, memories, memory, buffers, buffer, images, image);
+}
+
+static rlvk_result RLVK_CALL checked_submit(rlvk_handle queue, uint32_t count, const rlvk_submit_info *info, rlvk_handle fence)
+{
+    checked_submits += count;
+    return pipeline_device->checked_QueueSubmit(queue, count, info, fence);
+}
+
+/** @brief Generate checked_width1.inc from readcheck::checked_visits width1.spv before building this test. */
+TEST(pm4_checked_draw_fence)
+{
+#include "draw_triangle.inc"
+    static const uint32_t pixel[] = {
+#include "checked_width1.inc"
+    };
+    CHECK(rl_orbis_compute_require());
+    CHECK(rl_orbis_draw_require());
+    CHECK(rl_vkdev_probe() == 1);
+    pipeline_device = rl_vkdev();
+    CHECK(pipeline_device && strstr(rl_vkdev_active_name(), "llvmpipe"));
+    static rlvk_dev device;
+    device = *pipeline_device;
+    rl_orbis_draw_load(&device);
+    device.extra.entries[DRAW_SLOT_CmdPipelineBarrier] = (rlvk_proc)checked_barrier;
+    device.checked_QueueSubmit = checked_submit;
+    device.vkDestroyPipeline = count_destroy_pipeline;
+    const rl_checked_plan plan = { .device = &device, .vertex = quad, .vertex_bytes = sizeof quad,
+        .pixel = pixel, .pixel_bytes = sizeof pixel, .width = 8, .height = 4, .abi = { { 0 }, { 0x10000, 3 } } };
+    const uint32_t empty[12] = { 0 };
+    const uint32_t expected[12] = { 1, 1, 7, 8, 1, 0, 0, 9, 0x3ffc, 0x13ffc, 3, 1 };
+    uint32_t data[33] = { 7, 8, 1, 9, 0x4000 };
+    uint32_t seed[32], pixels[32];
+    for (unsigned i = 0; i < 32; ++i)
+        seed[i] = 0x40112200u + i;
+    rl_checked_result result;
+    checked_submits = checked_host_barriers = pipeline_destroys = 0;
+    const char *stop = rl_orbis_draw_checked(&plan, empty, 12, data, 32, seed, pixels, sizeof pixels, &result);
+    CHECK(stop && strstr(stop, "136"));
+    stop = rl_orbis_draw_checked(&plan, NULL, 12, data, 33, seed, pixels, sizeof pixels, &result);
+    CHECK(stop && strstr(stop, "135"));
+    rl_checked_plan wrong = plan;
+    wrong.pixel = quad;
+    wrong.pixel_bytes = sizeof quad;
+    stop = rl_orbis_draw_checked(&wrong, empty, 12, data, 33, seed, pixels, sizeof pixels, &result);
+    CHECK(stop && strstr(stop, "135 and 136"));
+    CHECK_EQ(checked_submits, 0);
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        if (pass == 1) {
+            memcpy(data + 5, expected, sizeof expected);
+            data[2] = data[9] = 2;
+            data[17] = 0x3f800000;
+        } else if (pass == 2) {
+            data[4] = 0x3fff;
+        }
+        memset(&result, 0xcd, sizeof result);
+        memset(pixels, 0xcd, sizeof pixels);
+        stop = rl_orbis_draw_checked(&plan, empty, 12, data, 33, seed, pixels, sizeof pixels, &result);
+        if (stop)
+            fprintf(stderr, "checked attempt: %s\n", stop);
+        CHECK(!stop);
+        CHECK_EQ(checked_host_barriers, pass + 1);
+        CHECK_EQ(checked_submits, pass + 1);
+        CHECK_EQ(pipeline_destroys, pass + 1);
+        CHECK_EQ(result.vertex_status, 0);
+        CHECK_EQ(result.pixel_status, pass == 2 ? 2 : 0);
+        CHECK(!memcmp(result.request, pass ? empty : expected, sizeof empty));
+        for (unsigned i = 32; i-- > 0;) {
+            bool covered = i % 8 + 2 * (i / 8) < 7;
+            if (!covered)
+                CHECK_EQ(pixels[i], seed[i]);
+            else
+                CHECK_EQ(pixels[i], pass == 1 ? UINT32_MAX : seed[i]);
+        }
+    }
+    device.checked_WaitForFences = lose_pipeline_fence;
+    memset(&result, 0xba, sizeof result);
+    memset(pixels, 0xba, sizeof pixels);
+    stop = rl_orbis_draw_checked(&plan, empty, 12, data, 33, seed, pixels, sizeof pixels, &result);
+    CHECK(stop && strstr(stop, "vkWaitForFences"));
+    CHECK(rl_vkdev_lost());
+    CHECK_EQ(checked_submits, 4);
+    CHECK_EQ(pipeline_destroys, 3);
+    for (unsigned i = 0; i < sizeof result; ++i)
+        CHECK_EQ(((uint8_t *)&result)[i], 0xba);
+    for (unsigned i = 0; i < 32; ++i)
+        CHECK_EQ(pixels[i], 0xbabababau);
+    rl_vkdev_reap();
+    CHECK_EQ(pipeline_destroys, 4);
+}
+#endif
