@@ -48,7 +48,7 @@ fn compact_load_and_two_wave_ranges() {
     for (waves, ranges) in [(1, None), (2, Some(2))] {
         let m = emit_with_images(&c, waves, &PLACEMENT, false, None, ranges, 4).unwrap();
         assert_eq!((m.images, m.image_capacity, m.ranges), (2, 4, ranges));
-        save(&format!("load{waves}"), &m, false);
+        compact(&format!("load{waves}"), &m, false);
     }
     for capacity in [0, 5, 6] {
         let err = emit_with_images(&c, 2, &PLACEMENT, false, None, Some(2), capacity).unwrap_err();
@@ -62,7 +62,7 @@ fn saved_sample_after_half_expansion() {
     let c = Contract::check(graph(&words), with_users(12)).unwrap();
     let m = emit_with_images(&c, 2, &PLACEMENT, false, None, Some(2), 4).unwrap();
     assert_eq!((m.images, m.image_capacity), (4, 4));
-    save("sample2", &m, false);
+    compact("sample2", &m, false);
     let bad = body(true, false);
     let err = Contract::check(graph(&bad), with_users(12)).unwrap_err();
     assert!(err.ends_with("live high half at IMAGE_SAMPLE_LZ"), "{err}");
@@ -78,14 +78,36 @@ fn sample_between_ballot_and_product() {
     for waves in [1, 2] {
         let m = emit_with_images(&c, waves, &PLACEMENT, false, None, Some(2), 4).unwrap();
         assert_eq!((m.images, m.image_capacity), (4, 4));
-        save(&format!("sampleballot{waves}"), &m, true);
+        compact(&format!("sampleballot{waves}"), &m, true);
+    }
+}
+
+fn compact(name: &str, m: &Conditional<'_>, scaled: bool) {
+    assert_eq!(m.users, PLACEMENT);
+    assert_eq!(m.entry_users, USERS);
+    assert_eq!(m.unsupplied_users, [10, 11, 12]);
+    save(name, m, scaled);
+}
+
+#[test]
+fn wide_load_and_ranges() {
+    for count in [12, 17, 32] {
+        let users: Vec<_> = (0..=count).filter(|&reg| reg != 3).collect();
+        let mut words: Vec<_> = (10..=count)
+            .map(|r: u8| 0xbea8_0300 | u32::from(r))
+            .collect();
+        words.extend(body(false, false));
+        let c = Contract::check(graph(&words), with_users(u32::from(count))).unwrap();
+        for (waves, ranges) in [(1, None), (2, Some(2))] {
+            let m = emit_with_images(&c, waves, &users, false, None, ranges, 4).unwrap();
+            assert_eq!(m.entry_users, users);
+            assert!(m.unsupplied_users.is_empty());
+            save(&format!("joined{count}w{waves}"), &m, false);
+        }
     }
 }
 
 fn save(name: &str, m: &Conditional<'_>, scaled: bool) {
-    assert_eq!(m.users, PLACEMENT);
-    assert_eq!(m.entry_users, USERS);
-    assert_eq!(m.unsupplied_users, [10, 11, 12]);
     let sample = m.images == 4;
     let mut data: Vec<u32> = X
         .into_iter()
@@ -97,19 +119,26 @@ fn save(name: &str, m: &Conditional<'_>, scaled: bool) {
     if sample {
         data.extend(sampler);
     }
-    let stride = 32 + 66 * m.rows.len();
-    let start = 48 + stride * m.waves as usize;
-    let trailer = start + 2 + 4 * 12;
+    let layout = m.entry_layout;
+    let stride = layout.stride as usize;
+    let start = layout.images as usize;
+    let trailer = layout.ranges as usize;
+    let count = m.entry_users.len();
     let mut entry = vec![0; trailer];
     entry[34..38].copy_from_slice(&[0x1000, 0, data.len() as u32 * 4, 7]);
-    entry[42..48].copy_from_slice(&[1, trailer as u32, m.waves, 9, 0xc0, m.rows.len() as u32]);
+    entry[42..48].copy_from_slice(&[
+        layout.version,
+        layout.words,
+        m.waves,
+        count as u32,
+        0xc0,
+        m.rows.len() as u32,
+    ]);
     entry[start..start + 2].copy_from_slice(&[1, m.images]);
     entry[start + 2..start + 10].copy_from_slice(&VIEW);
     entry[start + 10..start + 14].copy_from_slice(&sampler);
     if m.ranges.is_some() {
         entry[34..38].copy_from_slice(&[2, 2, trailer as u32, 0]);
-        entry[42] = 2;
-        entry[43] += 10;
         let extra = data.len() as u32 * 4 - 32;
         entry.extend([0x1000, 0, 32, 7, 0, 0x1020, 0, extra, 7, 32]);
     }
@@ -117,10 +146,15 @@ fn save(name: &str, m: &Conditional<'_>, scaled: bool) {
     let packed = [1 << 10 | 2 << 20, 2 | 1 << 10 | 3 << 20];
     for (worker, record) in entry[48..start].chunks_exact_mut(stride).enumerate() {
         let w = worker as u32;
-        record[..10].copy_from_slice(&[127, w, w << 24, 0, 1, w, 0, 1, 511, 511]);
-        record[10..19].copy_from_slice(&USERS.map(u32::from));
-        record[21..30].copy_from_slice(&[15, 0, 4, 0x1000, 0, 32, 0x30014fac, 2 << 12, 3]);
-        for (&(reg, lanes), row) in m.rows.iter().zip(record[32..].as_chunks_mut::<66>().0) {
+        let mask = u32::MAX >> (32 - count);
+        record[..10].copy_from_slice(&[127, w, w << 24, 0, 1, w, 0, 1, mask, mask]);
+        let values = [15, 0, 4, 0x1000, 0, 32, 0x30014fac, 2 << 12, 3];
+        for (j, &reg) in m.entry_users.iter().enumerate() {
+            record[layout.indices as usize + j] = u32::from(reg);
+            record[layout.values as usize + j] = values.get(j).copied().unwrap_or(100 + j as u32);
+        }
+        let rows = record[layout.vectors as usize..].as_chunks_mut::<66>().0;
+        for (&(reg, lanes), row) in m.rows.iter().zip(rows) {
             row[..2].copy_from_slice(&[lanes as u32, (lanes >> 32) as u32]);
             for (lane, value) in row[2..].iter_mut().enumerate() {
                 *value = match reg {
@@ -206,9 +240,20 @@ fn check_offsets(m: &Conditional<'_>) {
             _ => {}
         }
     }
-    let start = 48 + (32 + 66 * m.rows.len() as u32) * m.waves;
+    let wide = m.entry_users.len() > 11;
+    let vectors = if wide { 74 } else { 32 };
+    let stride = vectors + 66 * m.rows.len() as u32;
+    let start = 48 + stride * m.waves;
     let end = if m.images == 0 { start } else { start + 50 };
-    assert_eq!(extent, Some(end + m.ranges.unwrap_or_default() * 5));
+    let layout = m.entry_layout;
+    let version = if wide { 3 } else { 1 } + u32::from(m.ranges.is_some());
+    assert_eq!(layout.version, version);
+    assert_eq!(layout.indices, 10);
+    assert_eq!(layout.values, if wide { 42 } else { 21 });
+    assert_eq!((layout.vectors, layout.stride), (vectors, stride));
+    assert_eq!((layout.images, layout.ranges), (start, end));
+    assert_eq!(layout.words, end + m.ranges.unwrap_or_default() * 5);
+    assert_eq!(extent, Some(layout.words));
     assert_eq!(tail, m.ranges.map(|n| n * 5));
     assert!((start..end).all(|word| reads.contains(&word)));
     assert!(!reads.contains(&end));
@@ -227,19 +272,26 @@ fn table_offsets_for_every_declaration() {
         }
         words.extend([0x887c0802, ALLOC, PRIM, 7, POS, 0x03020100, END]);
         for count in 0..=32 {
-            let c = Contract::check(graph(&words), with_users(count)).unwrap();
             let users = &placement[..count as usize];
-            for waves in [1, 2] {
-                for ranges in [None, Some(2)] {
-                    let m = emit_with_images(&c, waves, users, false, None, ranges, 4).unwrap();
-                    assert_eq!(m.users, users);
-                    assert_eq!(
-                        m.entry_users.len(),
-                        if count <= 11 { users.len() } else { 0 }
-                    );
-                    assert_eq!(m.images, u32::from(images));
-                    assert_eq!(m.ranges, ranges);
-                    check_offsets(&m);
+            let mut live: Vec<_> = users
+                .iter()
+                .map(|&r: &u8| 0xbea8_0300 | u32::from(r))
+                .collect();
+            live.extend_from_slice(&words);
+            for (program, supplied) in [
+                (&words, if count <= 11 { users } else { &[] }),
+                (&live, users),
+            ] {
+                let c = Contract::check(graph(program), with_users(count)).unwrap();
+                for waves in [1, 2] {
+                    for ranges in [None, Some(2)] {
+                        let m = emit_with_images(&c, waves, users, false, None, ranges, 4).unwrap();
+                        assert_eq!(m.users, users);
+                        assert_eq!(m.entry_users, supplied);
+                        assert_eq!(m.images, u32::from(images));
+                        assert_eq!(m.ranges, ranges);
+                        check_offsets(&m);
+                    }
                 }
             }
         }

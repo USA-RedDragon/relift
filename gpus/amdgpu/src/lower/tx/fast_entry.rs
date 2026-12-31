@@ -5,6 +5,7 @@ use super::{
     LowerError, Options, Res, STORAGE_BUFFER, STORAGE_INPUT, Tx, VCC_LO, Variant, inst, is_branch,
     layout, op, target, translate,
 };
+use crate::lower::fast_aot::MAX_USERS;
 use crate::{Decode, Isa};
 
 const HEADER: u32 = 1;
@@ -15,7 +16,7 @@ const SCC: u32 = 16;
 const VCC: u32 = 32;
 const USERS: u32 = 64;
 /// Eleven physical indices at words 10..21 and eleven values at 21..32.
-pub(super) const USER_SLOTS: usize = 11;
+pub const COMPACT_SLOTS: usize = 11;
 const VECTOR: u32 = 128;
 const RAN_OFF: u32 = 256;
 const SCRATCH: u32 = 512;
@@ -46,7 +47,62 @@ pub(super) struct Plan {
     waves: u32,
     users: Vec<u8>,
     rows: Vec<(u8, u64)>,
-    hooks: Hooks,
+    hooks: Box<Hooks>,
+    entry: EntryLayout,
+}
+
+/// Binding 0 in u32 words. Indices, values and vectors are relative to each
+/// wave; images and ranges are absolute, equal to the next offset if absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryLayout {
+    pub version: u32,
+    pub indices: u32,
+    pub values: u32,
+    pub vectors: u32,
+    pub stride: u32,
+    pub images: u32,
+    pub ranges: u32,
+    pub words: u32,
+}
+
+impl EntryLayout {
+    pub const PREFIX: u32 = 48;
+    pub const ROW: u32 = 66;
+
+    fn new(waves: u32, users: usize, rows: usize, hooks: &Hooks) -> Res<Self> {
+        let (slots, version) = if users <= COMPACT_SLOTS {
+            (COMPACT_SLOTS as u32, 1)
+        } else {
+            (MAX_USERS, 3)
+        };
+        let indices = 10;
+        let values = indices + slots;
+        let vectors = values + slots;
+        let stride = vectors + Self::ROW * rows as u32;
+        let images = Self::PREFIX + stride * waves;
+        let ranges = images + super::fast_images::words(hooks.images, hooks.image_capacity)?;
+        let trailer = match hooks.ranges {
+            None => 0,
+            Some(capacity @ 1..=super::fast_ranges::MAX_SLOTS) => {
+                capacity * super::fast_ranges::WIDTH
+            }
+            Some(_) => return Err(stop("range capacity")),
+        };
+        Ok(Self {
+            version: version + u32::from(hooks.ranges.is_some()),
+            indices,
+            values,
+            vectors,
+            stride,
+            images,
+            ranges,
+            words: ranges + trailer,
+        })
+    }
+
+    fn row(self, r: usize) -> u32 {
+        self.vectors + Self::ROW * r as u32
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -77,10 +133,20 @@ pub(super) fn lower(
     rows: &[(u8, u64)],
     hooks: Hooks,
 ) -> Res<Vec<u32>> {
+    lower_keyed(program, waves, users, rows, hooks).map(|(compute, _)| compute)
+}
+
+pub(super) fn lower_keyed(
+    program: &[Inst],
+    waves: u32,
+    users: &[u8],
+    rows: &[(u8, u64)],
+    hooks: Hooks,
+) -> Res<(Vec<u32>, EntryLayout)> {
     if !matches!(waves, 1 | 2) {
         return Err(stop("wave count"));
     }
-    if users.len() > USER_SLOTS {
+    if users.len() > MAX_USERS as usize {
         return Err(stop("user capacity"));
     }
     if !valid_placement(users) {
@@ -118,13 +184,16 @@ pub(super) fn lower(
     options.float_mode = 0xc0;
     options.ieee = false;
     options.workgroup.as_mut().unwrap().lds_blocks = 1;
+    let entry = EntryLayout::new(waves, users.len(), rows.len(), &hooks)?;
     let plan = Plan {
+        entry,
         waves,
         users: users.to_vec(),
         rows: rows.to_vec(),
-        hooks,
+        hooks: Box::new(hooks),
     };
-    translate(program, &options, Variant::FastEntry(plan))
+    let compute = translate(program, &options, Variant::FastEntry(plan))?;
+    Ok((compute, entry))
 }
 
 pub(super) fn storage(t: &mut Tx, binding: u32) -> u32 {
@@ -190,17 +259,9 @@ impl Plan {
             fault: t.var(0),
             scratch: storage(t, 3),
         };
-        let stride = 32 + 66 * self.rows.len() as u32;
-        let (version, trailer) = match self.hooks.ranges {
-            None => (1, 0),
-            Some(capacity @ 1..=super::fast_ranges::MAX_SLOTS) => {
-                (2, capacity * super::fast_ranges::WIDTH)
-            }
-            Some(_) => return Err(stop("range capacity")),
-        };
-        let records = 48 + stride * self.waves;
-        let capacity = self.hooks.image_capacity;
-        let words = records + super::fast_images::words(self.hooks.images, capacity)? + trailer;
+        let stride = self.entry.stride;
+        let version = self.entry.version;
+        let words = self.entry.words;
         let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[t.buf, 0]);
         let wrong = t.testk(op::I_NOT_EQUAL, len, words);
         wave.fail(t, wrong, HEADER);
@@ -218,7 +279,13 @@ impl Plan {
                 self.rows.len() as u32,
             ];
             if self.hooks.images != 0 {
-                super::fast_images::init(t, wave, records, self.hooks.images, capacity);
+                super::fast_images::init(
+                    t,
+                    wave,
+                    self.entry.images,
+                    self.hooks.images,
+                    self.hooks.image_capacity,
+                );
             }
             for (k, expected) in header.into_iter().enumerate() {
                 let value = t.load_word(42 + k as u32);
@@ -228,7 +295,7 @@ impl Plan {
             Ok(())
         })?;
         let offset = t.opk(op::I_MUL, wave.index, stride);
-        let base = t.opk(op::I_ADD, offset, 48);
+        let base = t.opk(op::I_ADD, offset, EntryLayout::PREFIX);
         let ok = wave.ok(t);
         t.when(ok, |t| {
             let valid = load(t, base, 0);
@@ -237,10 +304,10 @@ impl Plan {
             }
             for word in [8, 9] {
                 let valid = load(t, base, word);
-                wave.require(t, valid, (1 << self.users.len()) - 1, USERS);
+                wave.require(t, valid, ((1_u64 << self.users.len()) - 1) as u32, USERS);
             }
             for (r, &(_, mask)) in self.rows.iter().enumerate() {
-                let row = 32 + 66 * r as u32;
+                let row = self.entry.row(r);
                 let lo = load(t, base, row);
                 let hi = load(t, base, row + 1);
                 wave.require(t, lo, mask as u32, VECTOR);
@@ -262,7 +329,7 @@ impl Plan {
             let bad = t.testk(op::U_GREATER_THAN, scc, 1);
             wave.fail(t, bad, SCC);
             for (j, &reg) in self.users.iter().enumerate() {
-                let slot = load(t, base, 10 + j as u32);
+                let slot = load(t, base, self.entry.indices + j as u32);
                 let bad = t.testk(op::I_NOT_EQUAL, slot, u32::from(reg));
                 wave.fail(t, bad, USERS);
             }
@@ -273,7 +340,9 @@ impl Plan {
         if let Some(capacity) = self.hooks.ranges {
             t.range_table = true;
             let ok = wave.ok(t);
-            t.when(ok, |t| super::fast_ranges::init(t, wave.fault, capacity))?;
+            t.when(ok, |t| {
+                super::fast_ranges::init(t, wave.fault, capacity, version)
+            })?;
         }
         if let Some(init) = self.hooks.init {
             init(t, wave)?;
@@ -296,13 +365,13 @@ impl Plan {
         let set = t.nz(scc);
         t.set_scc(set);
         for (j, &reg) in self.users.iter().enumerate() {
-            let value = load(t, base, 21 + j as u32);
+            let value = load(t, base, self.entry.values + j as u32);
             t.set_sreg(u32::from(reg), value);
         }
         for (r, &(reg, mask)) in self.rows.iter().enumerate() {
             let lo = t.cu(mask as u32);
             let hi = t.cu((mask >> 32) as u32);
-            let data = t.opk(op::I_ADD, base, 34 + 66 * r as u32);
+            let data = t.opk(op::I_ADD, base, self.entry.row(r) + 2);
             t.masked_lanes(lo, Some(hi), |t, lane| {
                 let at = t.op(op::I_ADD, data, lane);
                 let value = t.load_at(at);
@@ -387,7 +456,7 @@ impl Plan {
 
 impl Options {
     /// Emit only an entry audit, not a shader translation. Dispatch exactly one
-    /// group. Binding 0 is the immutable FAST v1 record; binding 3 is a fresh
+    /// group. Binding 0 is the immutable FAST v1 (up to eleven users) or v3 record; binding 3 is a fresh
     /// zeroed 7696-word scratch. No output command or success status is written.
     /// Word 12 reduces worker faults, 14+w records pre-barrier s3; offset
     /// 16+w*(130+64*rows) echoes physical SGPRs, SCC, wave and requested lanes.

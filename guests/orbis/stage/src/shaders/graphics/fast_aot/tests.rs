@@ -47,6 +47,7 @@ struct Fixture {
     link_key: Option<[u32; 9]>,
     ranges: Option<u32>,
     missing_lane: bool,
+    wide: bool,
     wrong_supply: Option<bool>,
     table: bool,
 }
@@ -55,7 +56,11 @@ impl Emitter for Fixture {
     fn requirements(&self, contract: &Contract<'_>) -> Result<Requirements, String> {
         assert_eq!(contract.open().exports.len(), 2);
         Ok(Requirements {
-            scalars: vec![16, 17],
+            scalars: if self.wide {
+                (8..20).collect()
+            } else {
+                vec![16, 17]
+            },
             rows: vec![(4, u64::MAX), (5, 1)],
             math_table_required: self.table,
         })
@@ -272,4 +277,23 @@ fn v1_never_drops_a_variant_key() {
         );
         assert!(file.pairs.is_empty());
     }
+}
+
+#[test]
+fn v1_refuses_wide_entry_before_serialization() {
+    let mut file = Catalog::default();
+    let mut h = header();
+    let at = h.len() - 4;
+    h[at..].copy_from_slice(&((1u32 << 19) | 24).to_le_bytes());
+    let users: Vec<_> = (8..20).collect();
+    let fixture = Fixture {
+        wide: true,
+        ..Fixture::default()
+    };
+    assert_eq!(
+        file.record(&h, &code(7), &users, false, &fixture)
+            .unwrap_err(),
+        "FAST v1 catalog refuses entry v3/v4"
+    );
+    assert!(file.pairs.is_empty());
 }

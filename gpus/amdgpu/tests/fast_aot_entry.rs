@@ -34,7 +34,7 @@ fn record(waves: u32) -> Vec<u32> {
         ]);
         for (i, reg) in USERS.into_iter().enumerate() {
             w[10 + i] = u32::from(reg);
-            w[21 + i] = (id << 16) + i as u32;
+            w[21 + i] = value(id, i);
         }
         w[32] = 1;
         w[33] = 0;
@@ -48,7 +48,7 @@ fn record(waves: u32) -> Vec<u32> {
     words
 }
 
-fn expected(waves: u32, faults: [u32; 2], len: usize) -> Vec<u32> {
+fn expected(waves: u32, faults: [u32; 2], len: usize, users: &[u8]) -> Vec<u32> {
     let mut out = vec![0; len];
     if len < 16 {
         return out;
@@ -66,8 +66,8 @@ fn expected(waves: u32, faults: [u32; 2], len: usize) -> Vec<u32> {
         dst[3] = 0x2040_0201 | id << 24;
         dst[106..108].copy_from_slice(&[17, 93]);
         dst[126..130].copy_from_slice(&[1 + id, 0x8000_0001, id, id]);
-        for (i, reg) in USERS.into_iter().enumerate() {
-            dst[usize::from(reg)] = (id << 16) + i as u32;
+        for (i, &reg) in users.iter().enumerate() {
+            dst[usize::from(reg)] = value(id, i);
         }
         dst[130] = 37 + id;
         for lane in [0, 31, 32, 63] {
@@ -82,7 +82,15 @@ fn bytes(words: &[u32]) -> Vec<u8> {
 }
 
 fn check(name: &str, waves: u32, words: &[u32], faults: [u32; 2], len: usize) {
-    let code = Options::fast_entry_audit(waves, &USERS, &ROWS).unwrap();
+    check_users(name, waves, words, faults, len, &USERS);
+}
+
+fn value(id: u32, slot: usize) -> u32 {
+    0xfeed_0001 + (id << 8) + slot as u32
+}
+
+fn check_users(name: &str, waves: u32, words: &[u32], faults: [u32; 2], len: usize, users: &[u8]) {
+    let code = Options::fast_entry_audit(waves, users, &ROWS).unwrap();
     let env = Env {
         denorm: Denorm::Preserve,
         canonical_nan: false,
@@ -117,7 +125,7 @@ fn check(name: &str, waves: u32, words: &[u32], faults: [u32; 2], len: usize) {
     .unwrap();
     assert!(done.notes.is_empty(), "{name}: {:?}", done.notes);
     assert!(done.stores.iter().all(|s| s.addr >= 0x30000));
-    let want = expected(waves, faults, len);
+    let want = expected(waves, faults, len, users);
     for (k, data) in done.mem.regions[2].1.as_chunks::<4>().0.iter().enumerate() {
         let got = u32::from_le_bytes(*data);
         assert_eq!(got, want[k], "{name} scratch word {k}");
@@ -166,6 +174,9 @@ fn checked_extents() {
     check("short", 2, &input[..41], [1, 1], SCRATCH);
     check("scratch", 2, &input, [512, 512], 16);
     check("tiny", 2, &input, [0, 0], 3);
+    input[42] = 3;
+    check("old_version", 2, &input, [1, 1], SCRATCH);
+    input[42] = 1;
     input[46] = 0xf0;
     check("mode", 2, &input, [1, 1], SCRATCH);
 }
@@ -174,7 +185,7 @@ fn checked_extents() {
 fn incomplete_keys_refuse() {
     for (waves, users, rows, reason) in [
         (3, &USERS[..], &ROWS[..], "wave count"),
-        (1, &[8; 12][..], &ROWS[..], "user capacity"),
+        (1, &[8; 33][..], &ROWS[..], "user capacity"),
         (1, &[3; 7][..], &ROWS[..], "user placement"),
         (2, &[8; 7][..], &ROWS[..], "user placement"),
         (1, &USERS[..], &[(5, 0)][..], "vector rows"),
@@ -182,5 +193,62 @@ fn incomplete_keys_refuse() {
     ] {
         let err = Options::fast_entry_audit(waves, users, rows).unwrap_err();
         assert!(err.to_string().contains(reason), "{err}");
+    }
+}
+
+const WIDE: usize = 74 + 2 * 66;
+
+fn wide_record(waves: u32, users: &[u8]) -> Vec<u32> {
+    let size = 48 + waves as usize * WIDE;
+    let mut words = vec![0xdead_beef; size];
+    words[42..48].copy_from_slice(&[3, size as u32, waves, users.len() as u32, 0xc0, 2]);
+    let valid = u32::MAX >> (32 - users.len());
+    let old = record(waves);
+    for (id, (dst, src)) in words[48..]
+        .as_chunks_mut::<WIDE>()
+        .0
+        .iter_mut()
+        .zip(old[48..].as_chunks::<STRIDE>().0)
+        .enumerate()
+    {
+        dst[..8].copy_from_slice(&src[..8]);
+        dst[8..10].fill(valid);
+        for (i, &reg) in users.iter().enumerate() {
+            dst[10 + i] = u32::from(reg);
+            dst[42 + i] = value(id as u32, i);
+        }
+        dst[74..].copy_from_slice(&src[32..]);
+    }
+    words
+}
+
+#[test]
+fn wide_physical_values() {
+    let placement: Vec<u8> = (74..=105).rev().collect();
+    for count in [12, 17, 32] {
+        let users = &placement[..count];
+        for waves in [1, 2] {
+            let name = format!("wide{count}w{waves}");
+            let words = wide_record(waves, users);
+            check_users(&name, waves, &words, [0, 0], SCRATCH, users);
+        }
+    }
+}
+
+#[test]
+fn wide_record_refusals() {
+    let users: Vec<u8> = (74..=105).rev().collect();
+    let second = 48 + WIDE;
+    for (name, at, replacement, faults) in [
+        ("count", 45, 31, [1, 1]),
+        ("version", 42, 1, [1, 1]),
+        ("duplicate", second + 41, 105, [0, 64]),
+        ("outside", second + 41, 106, [0, 64]),
+        ("missing_value", second + 8, 0x7fff_ffff, [0, 64]),
+        ("missing_index", second + 9, 0x7fff_ffff, [0, 64]),
+    ] {
+        let mut words = wide_record(2, &users);
+        words[at] = replacement;
+        check_users(name, 2, &words, faults, SCRATCH, &users);
     }
 }

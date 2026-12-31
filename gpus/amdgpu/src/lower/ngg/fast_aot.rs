@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_WORDS: usize = 65536;
 /// RDNA 2 ISA §3.12.2, Geometry Shader (ES+GS), not a placement rule.
-const MAX_USERS: u32 = 32;
+pub(crate) const MAX_USERS: u32 = 32;
 
 /// Dense, static may-accesses. Only the slot operations are modeled here;
 /// this is not approval of a link, wait, lane mask, or memory policy.

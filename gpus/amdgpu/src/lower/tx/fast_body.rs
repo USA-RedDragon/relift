@@ -1,5 +1,6 @@
 //! Conditional software Wave64 modules. Not draw admission or an ordinary VS.
 use super::fast_entry::{self, Hooks, Wave};
+pub use super::fast_entry::{COMPACT_SLOTS, EntryLayout};
 use super::fast_links::Links;
 use super::{
     EXEC_LO, Inst, LowerError, Options, Res, Tx, fast_alu, fast_buffer, fast_commit, fast_lds,
@@ -14,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Code plus unresolved requirements, not a pipeline. Match the original
 /// words, controls, all `open` predicates and the exact entry key. Reserve
-/// disjoint v1 bindings: immutable records and authorised window, 901-word
+/// disjoint bindings: immutable records and authorised window, 901-word
 /// publication and cleared 7696-word scratch. Dispatch exactly one group.
 /// Check worker faults (including arithmetic NaN bit 11), group word 10
 /// and success word 11 before synchronizing and consuming the reader.
@@ -28,15 +29,17 @@ pub struct Conditional<'a> {
     pub waves: u32,
     /// Full placement in declaration order. Both this and entry_users key the module.
     pub users: Vec<u8>,
-    /// Physical slots in v1 record order. Word 45 is this length, not RSRC2.
+    /// Physical slots in record order. Word 45 is this length, not RSRC2.
     pub entry_users: Vec<u8>,
+    /// Exact binding 0 layout used by this compute module.
+    pub entry_layout: EntryLayout,
     /// Declared but not supplied. EntryValues and UserPlacement remain open.
     pub unsupplied_users: Vec<u8>,
     pub rows: Vec<(u8, u64)>,
     pub math_bank: bool,
     pub link_key: Option<[u32; 9]>,
     pub publication_words: u32,
-    /// None selects entry v1. Some(capacity) selects v2 with that exact trailer.
+    /// None selects v1/v3. Some(capacity) selects v2/v4 with that exact trailer.
     pub ranges: Option<u32>,
     /// Bit per checked view class. Zero leaves the old entry unchanged.
     /// Otherwise insert version 1, this bitmap, and K 12-word records
@@ -56,7 +59,7 @@ pub struct Conditional<'a> {
 }
 
 /// Physical user registers and live-in vector lanes, not their values or
-/// a mapping of user indices. Entry v1 separately requires s3, SCC, VCC and EXEC.
+/// a mapping of user indices. Entry separately requires s3, SCC, VCC and EXEC.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Requirements {
     pub scalars: Vec<u8>,
@@ -83,7 +86,7 @@ impl Requirements {
             return Err("FAST user placement".into());
         }
         let mut supplied = users.to_vec();
-        if users.len() > fast_entry::USER_SLOTS {
+        if users.len() > COMPACT_SLOTS {
             supplied.retain(|r| self.scalars.contains(r));
         }
         for (node, row) in contract.graph().graph().nodes.iter().zip(contract.access()) {
@@ -131,9 +134,6 @@ pub fn requirements(contract: &Contract<'_>) -> Result<Requirements, String> {
     }
     if scalars.len() > contract.controls().users() as usize {
         return Err("FAST user capacity".into());
-    }
-    if scalars.len() > fast_entry::USER_SLOTS {
-        return Err("FAST entry user capacity".into());
     }
     Ok(Requirements {
         proven,
@@ -297,8 +297,9 @@ pub fn emit_with_images<'a>(
         image_capacity,
         ..hooks
     };
-    let compute = fast_entry::lower(&code, waves, &entry_users, &key.rows, hooks)
-        .map_err(|e| e.to_string())?;
+    let (compute, entry_layout) =
+        fast_entry::lower_keyed(&code, waves, &entry_users, &key.rows, hooks)
+            .map_err(|e| e.to_string())?;
     Ok(Conditional {
         original: contract.graph().original(),
         controls: contract.controls(),
@@ -307,6 +308,7 @@ pub fn emit_with_images<'a>(
         waves,
         users: users.to_vec(),
         entry_users,
+        entry_layout,
         unsupplied_users,
         rows: key.rows,
         math_bank,

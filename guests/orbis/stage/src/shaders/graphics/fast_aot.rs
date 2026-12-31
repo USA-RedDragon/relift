@@ -6,6 +6,7 @@ use super::super::{OrdinaryLaunch, ordinary_launch};
 use super::{table, word};
 use relift_gpu_amdgpu::cfg::Graph;
 use relift_gpu_amdgpu::lower::fast_aot::{Contract, Controls};
+use relift_gpu_amdgpu::lower::fast_body::COMPACT_SLOTS;
 use relift_gpu_amdgpu::lower::fast_graph::OrdinaryGraph;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -262,9 +263,9 @@ impl Catalog {
         let (entry_users, unsupplied): (Vec<_>, Vec<_>) = users
             .iter()
             .copied()
-            .partition(|r| users.len() <= 11 || required.scalars.contains(r));
-        if entry_users.len() > 11 {
-            return Err("FAST entry user capacity".into());
+            .partition(|r| users.len() <= COMPACT_SLOTS || required.scalars.contains(r));
+        if entry_users.len() > COMPACT_SLOTS {
+            return Err("FAST v1 catalog refuses entry v3/v4".into());
         }
         let variant = |waves| {
             let module = emitter.emit(&contract, waves, users, math_bank)?;

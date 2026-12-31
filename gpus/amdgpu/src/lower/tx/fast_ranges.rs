@@ -1,4 +1,4 @@
-//! FAST entry v2: look up an entire read in a packed, host-retained snapshot.
+//! FAST entry v2/v4: look up an entire read in a packed, host-retained snapshot.
 
 pub(super) use super::fast_scalar::{
     ALIGN, DENIED, Descriptor, POLICY, WRAP, descriptor, guard, reject,
@@ -12,7 +12,7 @@ const GRANT: u32 = 7;
 
 /// Run once per worker after entry, before any guest effect. The module key
 /// fixes capacity. Both SSBOs must stay immutable through completion.
-pub(super) fn init(t: &mut Tx, fault: u32, capacity: u32) -> Res<()> {
+pub(super) fn init(t: &mut Tx, fault: u32, capacity: u32, version: u32) -> Res<()> {
     if !(1..=MAX_SLOTS).contains(&capacity) {
         return Err(LowerError::Unsupported("FAST range capacity".into()));
     }
@@ -20,22 +20,26 @@ pub(super) fn init(t: &mut Tx, fault: u32, capacity: u32) -> Res<()> {
         return Err(LowerError::Unsupported("FAST range bindings".into()));
     }
     let words = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[t.buf, 0]);
-    let short = t.testk(op::U_LESS_THAN, words, 48 + capacity * WIDTH);
+    let short = t.testk(
+        op::U_LESS_THAN,
+        words,
+        super::fast_entry::EntryLayout::PREFIX + capacity * WIDTH,
+    );
     reject(t, fault, short, DENIED);
     guard(t, fault, |t| {
-        validate(t, fault, capacity, words);
+        validate(t, fault, capacity, words, version);
         Ok(())
     })
 }
 
-fn validate(t: &mut Tx, fault: u32, capacity: u32, words: u32) {
+fn validate(t: &mut Tx, fault: u32, capacity: u32, words: u32, version: u32) {
     let start = t.opk(op::I_SUB, words, capacity * WIDTH);
     let total = t.load_word(43);
     let mut invalid = t.test(op::I_NOT_EQUAL, total, words);
     let trailer = t.load_word(36);
     let wrong = t.test(op::I_NOT_EQUAL, trailer, start);
     invalid = t.or_b(invalid, wrong);
-    for (word, expected) in [(35, capacity), (37, 0), (42, 2)] {
+    for (word, expected) in [(35, capacity), (37, 0), (42, version)] {
         let value = t.load_word(word);
         let wrong = t.testk(op::I_NOT_EQUAL, value, expected);
         invalid = t.or_b(invalid, wrong);
@@ -218,7 +222,7 @@ impl Options {
         t.m.emit_void(op::LABEL, &[entry]);
         let splice = t.m.body.len();
         let fault = t.var(0);
-        init(&mut t, fault, capacity)?;
+        init(&mut t, fault, capacity, 2)?;
         guard(&mut t, fault, |t| {
             let requests = [4, 8].map(|start| {
                 let words = std::array::from_fn(|k| t.load_word(start + k as u32));

@@ -1226,7 +1226,19 @@ fn user_read_guards() {
     let mut many = vec![0xbe94030a, 0xbe94030b, 0xbe94030c];
     many.extend(words);
     let c = Contract::check(graph(&many), with_users(12)).unwrap();
-    assert_eq!(requirements(&c).unwrap_err(), "FAST entry user capacity");
+    assert_eq!(requirements(&c).unwrap().scalars.len(), 12);
+    users[8] = 9;
+    assert_eq!(emit(&c, 1, &users, false).unwrap().entry_users, users);
+    users[11] = 106;
+    assert_eq!(
+        emit(&c, 1, &users, false).unwrap_err(),
+        "FAST user placement"
+    );
+    users[11] = 11;
+    assert_eq!(
+        emit(&c, 1, &users, false).unwrap_err(),
+        "FAST user placement"
+    );
 }
 
 /// Both EXEC halves contribute to the exported depth. The upper half
