@@ -156,7 +156,7 @@ fn independent_mismatches() {
     reject("FAST loop publication", |r| {
         r.geometry.publication_words += 1
     });
-    reject("FAST loop obligations", |r| r.geometry.required = &[]);
+    reject("FAST loop obligations", |r| r.geometry.required.clear());
     reject("FAST loop identity", |r| r.geometry.payload[0] ^= 1);
     reject("FAST loop identity", |r| r.geometry.entry_users.swap(0, 1));
     reject("FAST loop identity", |r| r.geometry.ranges = None);
@@ -207,4 +207,45 @@ fn excluded_domains() {
     );
     code[14 * 4..15 * 4].copy_from_slice(&0xbf800000u32.to_le_bytes());
     assert!(compile(&h, &code).is_err());
+}
+#[test]
+fn ordered_header_retains_unknown_context() {
+    let (mut h, code) = input(1, &[10]);
+    let plain = compile(&h, &code).unwrap();
+    let cx = h.len() as u64 - 24;
+    h[24..32].copy_from_slice(&cx.to_le_bytes());
+    h.extend_from_within(96..144);
+    for (reg, value) in [
+        (0x291u32, 0x400801u32),
+        (0x1ff, 128),
+        (0x2ab, 17),
+        (0x2ce, 128),
+    ] {
+        h.extend(reg.to_le_bytes());
+        h.extend(value.to_le_bytes());
+    }
+    let sh = h.len() as u64 - 32;
+    h[32..40].copy_from_slice(&sh.to_le_bytes());
+    h.extend_from_within(144..160);
+    for value in [17u32, 23] {
+        h.extend(0x80u32.to_le_bytes());
+        h.extend(value.to_le_bytes());
+    }
+    h.extend_from_within(160..176);
+    h[96..176].fill(0);
+    h[91..93].copy_from_slice(&[10, 6]);
+    let size = h.len() as u32;
+    h[64..68].copy_from_slice(&size.to_le_bytes());
+    let pin = compile(&h, &code).unwrap();
+    let mut candidate = pin.record().clone();
+    pin.verify(std::slice::from_ref(&candidate)).unwrap();
+    assert_eq!(
+        candidate.geometry.required.pop(),
+        Some(Obligation::UnknownContextEffect)
+    );
+    assert_eq!(
+        candidate.geometry.required,
+        plain.record().geometry.required
+    );
+    assert_eq!(pin.verify(&[candidate]), Err("FAST loop obligations"));
 }

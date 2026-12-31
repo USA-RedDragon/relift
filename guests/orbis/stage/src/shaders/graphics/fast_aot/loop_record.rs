@@ -5,6 +5,7 @@ use super::super::graphics_reachable;
 use super::geometry::{GeometryRecord, GeometryVariant, check_header};
 use super::{Conditional, Contract, Key, Pixel, emit_keyed};
 use relift_gpu_amdgpu::cfg::{progress::loaded, vertex_tables::ConstantSource};
+use relift_gpu_amdgpu::lower::fast_aot::Obligation;
 use relift_gpu_amdgpu::lower::fast_body::{self, LOOP_LIMIT, LOOP_ROOT, SlotKey};
 use relift_gpu_amdgpu::lower::fast_graph::LoadedGuard;
 use relift_gpu_amdgpu::lower::{Options, fast_wait, normalize_pixel_wait};
@@ -264,7 +265,13 @@ impl LoopPin {
             math: math_bank.then_some([3, 1, 2]),
             math_required: a.open.math_table_required,
             nan_stop: a.open.runtime_nan_stop_required,
-            required: a.open.required,
+            required: {
+                let mut required = a.open.required.to_vec();
+                if key.context.contains_key(&0x2ab) {
+                    required.push(Obligation::UnknownContextEffect);
+                }
+                required
+            },
             reader: a.reader.as_slice().into(),
             variants: variants.each_ref().map(|m| GeometryVariant {
                 waves: m.waves,
