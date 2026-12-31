@@ -8,6 +8,8 @@
 //! destination select (DST_SEL_X..W, 0 zero, 1 one, 4..7 R, G, B, A)
 //! then picks the four results. Stores take only integer and 32-bit float
 //! formats: a value its channel cannot hold is a fault, not a clamp.
+//! Frozen reads additionally support normalized 16-bit channels and
+//! both packed 10/10/10/2 orders (integer and normalized).
 
 use super::fault;
 use super::tx::Tx;
@@ -20,52 +22,76 @@ const SINT: u32 = 4;
 const FLOAT: u32 = 5;
 const ONE_F32: u32 = 0x3f80_0000;
 
-/// Channels, bits per channel and kind of each supported format number.
-const FORMATS: [(u32, u32, u32, u32); 30] = [
-    (1, 1, 8, UNORM),
-    (2, 1, 8, SNORM),
-    (5, 1, 8, UINT),
-    (6, 1, 8, SINT),
-    (11, 1, 16, UINT),
-    (12, 1, 16, SINT),
-    (14, 2, 8, UNORM),
-    (15, 2, 8, SNORM),
-    (18, 2, 8, UINT),
-    (19, 2, 8, SINT),
-    (20, 1, 32, UINT),
-    (21, 1, 32, SINT),
-    (22, 1, 32, FLOAT),
-    (27, 2, 16, UINT),
-    (28, 2, 16, SINT),
-    (56, 4, 8, UNORM),
-    (57, 4, 8, SNORM),
-    (60, 4, 8, UINT),
-    (61, 4, 8, SINT),
-    (62, 2, 32, UINT),
-    (63, 2, 32, SINT),
-    (64, 2, 32, FLOAT),
-    (69, 4, 16, UINT),
-    (70, 4, 16, SINT),
-    (72, 3, 32, UINT),
-    (73, 3, 32, SINT),
-    (74, 3, 32, FLOAT),
-    (75, 4, 32, UINT),
-    (76, 4, 32, SINT),
-    (77, 4, 32, FLOAT),
+/// RDNA 2 Table 47. Widths are in RGBA order from the least significant bit.
+const FORMATS: &[(u32, [u32; 4], u32)] = &[
+    (1, [8, 0, 0, 0], UNORM),
+    (2, [8, 0, 0, 0], SNORM),
+    (5, [8, 0, 0, 0], UINT),
+    (6, [8, 0, 0, 0], SINT),
+    (7, [16, 0, 0, 0], UNORM),
+    (8, [16, 0, 0, 0], SNORM),
+    (11, [16, 0, 0, 0], UINT),
+    (12, [16, 0, 0, 0], SINT),
+    (14, [8, 8, 0, 0], UNORM),
+    (15, [8, 8, 0, 0], SNORM),
+    (18, [8, 8, 0, 0], UINT),
+    (19, [8, 8, 0, 0], SINT),
+    (20, [32, 0, 0, 0], UINT),
+    (21, [32, 0, 0, 0], SINT),
+    (22, [32, 0, 0, 0], FLOAT),
+    (23, [16, 16, 0, 0], UNORM),
+    (24, [16, 16, 0, 0], SNORM),
+    (27, [16, 16, 0, 0], UINT),
+    (28, [16, 16, 0, 0], SINT),
+    (44, [2, 10, 10, 10], UNORM),
+    (45, [2, 10, 10, 10], SNORM),
+    (48, [2, 10, 10, 10], UINT),
+    (49, [2, 10, 10, 10], SINT),
+    (50, [10, 10, 10, 2], UNORM),
+    (51, [10, 10, 10, 2], SNORM),
+    (54, [10, 10, 10, 2], UINT),
+    (55, [10, 10, 10, 2], SINT),
+    (56, [8, 8, 8, 8], UNORM),
+    (57, [8, 8, 8, 8], SNORM),
+    (60, [8, 8, 8, 8], UINT),
+    (61, [8, 8, 8, 8], SINT),
+    (62, [32, 32, 0, 0], UINT),
+    (63, [32, 32, 0, 0], SINT),
+    (64, [32, 32, 0, 0], FLOAT),
+    (65, [16, 16, 16, 16], UNORM),
+    (66, [16, 16, 16, 16], SNORM),
+    (69, [16, 16, 16, 16], UINT),
+    (70, [16, 16, 16, 16], SINT),
+    (72, [32, 32, 32, 0], UINT),
+    (73, [32, 32, 32, 0], SINT),
+    (74, [32, 32, 32, 0], FLOAT),
+    (75, [32, 32, 32, 32], UINT),
+    (76, [32, 32, 32, 32], SINT),
+    (77, [32, 32, 32, 32], FLOAT),
 ];
+
+/// Legacy emitted formats use uniform byte-addressable fields and normalize only bytes.
+/// Only these formats retain the old MTBUF selector policy (RDNA 2 Table 31).
+fn legacy_format(widths: [u32; 4], kind: u32) -> bool {
+    let bits = widths[0];
+    matches!(bits, 8 | 16 | 32)
+        && widths.iter().all(|&b| b == 0 || b == bits)
+        && (bits == 8 || !matches!(kind, UNORM | SNORM))
+}
 
 /// Concrete counterpart of load_element and dst_sel for a frozen buffer read.
 #[derive(Clone, Copy)]
 pub(super) struct BufferElement {
-    channels: usize,
-    bits: u32,
+    widths: [u32; 4],
     kind: u32,
     select: [u32; 4],
 }
 
 impl BufferElement {
-    pub(super) fn new(number: u32, policy: u32) -> Result<Self, &'static str> {
-        let &(_, channels, bits, kind) = FORMATS
+    pub(super) fn new(typed: Option<u32>, policy: u32, width: usize) -> Result<Self, &'static str> {
+        let resource = policy >> 12 & 127;
+        let number = typed.unwrap_or(resource);
+        let &(_, widths, kind) = FORMATS
             .iter()
             .find(|row| row.0 == number)
             .ok_or("NGG buffer unsupported format")?;
@@ -73,16 +99,26 @@ impl BufferElement {
         if select.iter().any(|&s| matches!(s, 2 | 3)) {
             return Err("NGG buffer reserved selector");
         }
+        if typed.is_some() && !legacy_format(widths, kind) {
+            if resource == 0 {
+                return Err("NGG MTBUF unbound descriptor");
+            }
+            for (c, &s) in select.iter().take(width).enumerate() {
+                let identity = if widths[c] == 0 { 0 } else { 4 + c as u32 };
+                if s != identity {
+                    return Err("NGG MTBUF nonidentity selector");
+                }
+            }
+        }
         Ok(Self {
-            channels: channels as usize,
-            bits,
+            widths,
             kind,
             select,
         })
     }
 
     pub(super) fn bytes(self) -> u64 {
-        self.channels as u64 * u64::from(self.bits / 8)
+        u64::from(self.widths.iter().sum::<u32>() / 8)
     }
 
     pub(super) fn unpack(self, data: Option<u128>) -> [u32; 4] {
@@ -94,11 +130,16 @@ impl BufferElement {
         let mut rgba = [0; 4];
         if let Some(data) = data {
             rgba[3] = one;
-            let shift = 32 - self.bits;
-            for (c, value) in rgba[..self.channels].iter_mut().enumerate() {
-                let raw = (data >> (c as u32 * self.bits)) as u32 & (u32::MAX >> shift);
+            let mut offset = 0;
+            for (value, bits) in rgba.iter_mut().zip(self.widths) {
+                if bits == 0 {
+                    break;
+                }
+                let shift = 32 - bits;
+                let raw = (data >> offset) as u32 & (u32::MAX >> shift);
+                offset += bits;
                 *value = match self.kind {
-                    UNORM | SNORM => norm_f32(raw, 8, self.kind == SNORM),
+                    UNORM | SNORM => norm_f32(raw, bits, self.kind == SNORM),
                     SINT => (((raw << shift) as i32) >> shift) as u32,
                     _ => raw,
                 };
@@ -135,8 +176,11 @@ impl Tx {
     pub(super) fn format(&mut self, f: u32) -> Fmt {
         let table = self.table("formats", || {
             let mut t = vec![0u32; 128];
-            for &(n, c, b, k) in &FORMATS {
-                t[n as usize] = c | b << 3 | k << 9;
+            for &(n, widths, kind) in FORMATS {
+                if legacy_format(widths, kind) {
+                    let count = widths.iter().filter(|&&b| b != 0).count() as u32;
+                    t[n as usize] = count | widths[0] << 3 | kind << 9;
+                }
             }
             t
         });

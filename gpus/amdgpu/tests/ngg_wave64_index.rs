@@ -191,6 +191,23 @@ fn loaded_format_waited_and_swizzled_channels() {
     })
     .unwrap();
     assert_eq!(lanes(&p[0], 0), [0xfffffffe, 0xffff8000, 1, 0].map(Some));
+    let loaded = |number: u32| {
+        prove_indexed(
+            &code,
+            &[input],
+            OWNER,
+            |q| ngg_smem::Reply::Exact(q.clone(), vec![0x100, 0x40001, 2, (number << 12) | ID]),
+            |r| {
+                assert_eq!(number, 24);
+                Reply::Exact(r.clone(), 0x7fff8000)
+            },
+        )
+    };
+    assert_eq!(
+        lanes(&loaded(24).unwrap()[0], 0),
+        [F_NEG, F_ONE, 0, F_ONE].map(Some)
+    );
+    assert_eq!(loaded(127).err(), Some("NGG buffer unsupported format"));
     code[2] = WAIT;
     assert_eq!(
         prove_indexed(&code, &[input], OWNER, fetch, |_| panic!()).err(),
@@ -339,4 +356,127 @@ fn packed_and_wide_elements() {
     assert_eq!(one(B4 | 4, &q, 0, |_| panic!()).unwrap(), [0; 4]);
     let q = desc(4, 2, (1 << 28) | (20 << 12) | ID);
     assert_eq!(one(B4 | 4, &q, 0, echoed).unwrap(), [104, 0, 0, 1]);
+}
+const F_ONE: u32 = 0x3f800000;
+const F_NEG: u32 = 0xbf800000;
+
+fn formatted(number: u32, data: u64) -> [u32; 4] {
+    let q = desc(8, 1, (number << 12) | ID);
+    let result = one(B4, &q, 0, |r| {
+        assert_eq!(r.address, BASE + 4 * r.component as u64);
+        Reply::Exact(r.clone(), (data >> (32 * r.component)) as u32)
+    })
+    .expect("frozen format missing");
+    assert_eq!(one(B4, &q, 1, |_| panic!()).unwrap(), [0; 4]);
+    result
+}
+
+#[test]
+fn normalized_halfwords() {
+    assert_eq!(formatted(24, 0x80018000), [F_NEG, F_NEG, 0, F_ONE]);
+    assert_eq!(formatted(8, 0xffff), [0xb8000100, 0, 0, F_ONE]);
+    assert_eq!(formatted(7, 1), [0x37800080, 0, 0, F_ONE]);
+    assert_eq!(formatted(23, 0xffff0000), [0, F_ONE, 0, F_ONE]);
+    assert_eq!(
+        formatted(65, 0xffff_7fff_0001_0000),
+        [0, 0x37800080, 0x3effff00, F_ONE]
+    );
+    assert_eq!(
+        formatted(66, 0x7fff_0001_0000_ffff),
+        [0xb8000100, 0, 0x38000100, F_ONE]
+    );
+    let q = desc(1, 7, RAW | (65 << 12) | ID);
+    assert_eq!(one(B4, &q, 0, |_| panic!()).unwrap(), [0; 4]);
+}
+
+#[test]
+fn packed_field_order_and_signs() {
+    let high = 1 | (511 << 10) | (1023 << 20) | (2 << 30);
+    let low = 2 | (1 << 2) | (511 << 12) | (1023 << 22);
+    assert_eq!(formatted(54, high), [1, 511, 1023, 2]);
+    assert_eq!(formatted(48, low), [2, 1, 511, 1023]);
+    assert_eq!(formatted(55, high), [1, 511, u32::MAX, u32::MAX - 1]);
+    assert_eq!(formatted(49, low), [u32::MAX - 1, 1, 511, u32::MAX]);
+    assert_eq!(
+        formatted(50, high),
+        [0x3a802008, 0x3effbff0, F_ONE, 0x3f2aaaab]
+    );
+    assert_eq!(
+        formatted(44, low),
+        [0x3f2aaaab, 0x3a802008, 0x3effbff0, F_ONE]
+    );
+    assert_eq!(formatted(51, high), [0x3b004020, F_ONE, 0xbb004020, F_NEG]);
+    assert_eq!(formatted(45, low), [F_NEG, 0x3b004020, F_ONE, 0xbb004020]);
+    let min = 512 | (513 << 10) | (3 << 30);
+    assert_eq!(formatted(51, min), [F_NEG, F_NEG, 0, F_NEG]);
+    assert_eq!(formatted(51, 1 << 30), [0, 0, 0, F_ONE]);
+    assert_eq!(formatted(50, 3 << 30), [0, 0, 0, F_ONE]);
+}
+
+#[test]
+fn normalized_issue_mask_and_swizzle() {
+    let q = desc(4, 1, (50 << 12) | 7 | (6 << 3) | (4 << 6) | (1 << 9));
+    let mut idx = [1; 64];
+    idx[33] = 0;
+    let vectors = [(1, idx), (4, [77; 64])];
+    let input = NggMaskInput {
+        exec: 2 | (1 << 33),
+        ..wave(&q, &vectors)
+    };
+    let proof = prove_indexed(
+        &[B4, ARGS, WAIT, END],
+        &[input],
+        OWNER,
+        |_| panic!(),
+        |r| {
+            assert_eq!((r.lane, r.address), (33, BASE));
+            Reply::Exact(r.clone(), (1 << 30) | (1023 << 20) | 1)
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        lanes(&proof[0], 33),
+        [0x3eaaaaab, F_ONE, 0x3a802008, F_ONE].map(Some)
+    );
+    assert_eq!(lanes(&proof[0], 1), [0, 0, 0, F_ONE].map(Some));
+    assert_eq!(lanes(&proof[0], 0), [Some(77), None, None, None]);
+}
+
+#[test]
+fn typed_identity_and_format_refusals() {
+    let bound = RAW | (20 << 12);
+    let xy = 4 | (5 << 3);
+    let load = |f: u32, policy: u32| one(T4 | (f << 19), &desc(1, 4, policy), 0, |_| panic!());
+    assert_eq!(
+        one(T4 | (24 << 19), &desc(1, 4, bound | xy), 0, |r| {
+            Reply::Exact(r.clone(), 0x0001ffff)
+        })
+        .unwrap(),
+        [0xb8000100, 0x38000100, 0, 0]
+    );
+    assert_eq!(
+        one(T4 | (8 << 19), &desc(1, 4, bound | 4), 2, |r| {
+            assert_eq!(r.address, BASE);
+            Reply::Exact(r.clone(), 0x80000001)
+        })
+        .unwrap(),
+        [F_NEG, 0, 0, 0]
+    );
+    assert_eq!(
+        one(T4 | (50 << 19), &desc(1, 4, bound | ID), 0, |r| {
+            Reply::Exact(r.clone(), 0x400003ff)
+        })
+        .unwrap(),
+        [F_ONE, 0, 0, 0x3eaaaaab]
+    );
+    assert_eq!(load(50, RAW | ID), Err("NGG MTBUF unbound descriptor"));
+    assert_eq!(load(24, bound | ID), Err("NGG MTBUF nonidentity selector"));
+    assert_eq!(load(50, bound | 5), Err("NGG MTBUF nonidentity selector"));
+    for number in [9, 25, 46, 52, 67, 127] {
+        let q = desc(4, 1, ID | (number << 12));
+        assert_eq!(
+            one(B4, &q, 0, |_| panic!()),
+            Err("NGG buffer unsupported format")
+        );
+    }
 }
