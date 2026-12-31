@@ -106,6 +106,28 @@ fn typed_effects_precede_writes_and_waits() {
     );
 }
 
+/// Only the leader takes the load arm. Its final scalar, typed buffer and
+/// LDS results are disjoint from the enabled exports. The scalar address
+/// moves from the last granted dword to the first ungranted one.
+#[test]
+fn unread_at_end_preserves_access() {
+    for (extra, name) in [
+        (Extra::Unread, "unread"),
+        (Extra::UnreadDenied, "unread_oob"),
+    ] {
+        let words = extended(false, extra);
+        let c = contract(&words);
+        for waves in [1, 2] {
+            let module = emit(&c, waves, &USERS, false).unwrap();
+            Case {
+                extra,
+                ..Case::default()
+            }
+            .check(&format!("{name}{waves}"), &module);
+        }
+    }
+}
+
 #[test]
 fn measured_unary_keeps_the_bank_obligation() {
     let modified = [
@@ -191,6 +213,8 @@ enum Extra {
     Ranges,
     DenyTable,
     Hole,
+    Unread,
+    UnreadDenied,
 }
 
 fn extended(clobber: bool, extra: Extra) -> Vec<u32> {
@@ -235,6 +259,17 @@ fn extended(clobber: bool, extra: Extra) -> Vec<u32> {
         Extra::Ranges | Extra::DenyTable | Extra::Hole => {
             let offset = loads.iter_mut().find(|w| **w == 0xfa00_0014).unwrap();
             *offset = 0xfa00_1014;
+        }
+        Extra::Unread | Extra::UnreadDenied => {
+            let offset = if extra == Extra::Unread { 28 } else { 32 };
+            loads.extend([
+                0xf4000542,
+                0xfa000000 | offset,
+                TYPED,
+                0x80031001,
+                0xd8d80000,
+                0x11000000,
+            ]);
         }
         Extra::Plain | Extra::Linked | Extra::Product => {}
     }
@@ -557,7 +592,7 @@ impl Case {
         let stop = match self.extra {
             Extra::Nan => 1 << 11,
             Extra::Invalid => 1 << 10,
-            Extra::DenyTable | Extra::Hole => 1 << 19,
+            Extra::DenyTable | Extra::Hole | Extra::UnreadDenied => 1 << 19,
             _ if self.denied => 1 << 23,
             _ if self.clobber => 1 << 20,
             _ => 0,
@@ -668,6 +703,7 @@ impl Case {
         let expected_reads = match self.extra {
             Extra::DenyTable => 0,
             Extra::Hole => 8,
+            Extra::Unread => 14,
             Extra::Image | Extra::Invalid => 17,
             _ if self.denied || self.clobber || self.skip => 0,
             _ => 9,

@@ -151,9 +151,11 @@ impl Pending {
 }
 
 /// Check every edge, including paths whose predicates may be correlated.
-/// No register read or clobber may precede guaranteed completion. END
-/// has no subsequent overwrite of export inputs or message result, but
-/// even an otherwise dead outstanding load is outside this contract.
+/// No register read or clobber may precede guaranteed completion. The
+/// synchronous emitter must keep every read and its fault checks at issue.
+/// At END no instruction can observe an outstanding destination: exports
+/// checked their sources at issue and protected them against later writes.
+/// Other successors still carry the dependency. LDS stores must drain.
 pub fn prove(graph: &OrdinaryGraph<'_>) -> Check {
     inspect(graph).map_err(|error| error.code)
 }
@@ -169,7 +171,6 @@ fn inspect(graph: &OrdinaryGraph<'_>) -> Result<(), Failure> {
     let mut incoming = vec![Pending::default(); nodes.len()];
     let mut memory = Ok(());
     let mut export = Ok(());
-    let mut terminal = Ok(());
     for (index, node) in nodes.iter().enumerate() {
         let mut state = std::mem::take(&mut incoming[index]);
         let effect = match Effect::decode(node.inst, &mut cache) {
@@ -182,22 +183,14 @@ fn inspect(graph: &OrdinaryGraph<'_>) -> Result<(), Failure> {
         memory = memory.and_then(|()| state.memory(&effect));
         export = export.and_then(|()| state.export(&effect));
         state.step(&effect);
-        if matches!(effect.issue, Issue::End) {
-            if state.lds.0.contains_key(&Store) {
-                memory = memory.and(Err("ldsStoreEnd"));
-            }
-            if !state.vm.0.is_empty()
-                || !state.scalar.is_empty()
-                || state.lds.0.keys().any(|w| matches!(w, V(_)))
-            {
-                terminal = Err("unreadEnd");
-            }
+        if matches!(effect.issue, Issue::End) && state.lds.0.contains_key(&Store) {
+            memory = memory.and(Err("ldsStoreEnd"));
         }
         for next in node.flow.successors() {
             incoming[next].merge(&state);
         }
     }
-    memory.and(terminal).and(export).map_err(Failure::from)
+    memory.and(export).map_err(Failure::from)
 }
 
 #[derive(Default)]

@@ -56,6 +56,25 @@ fn compact_load_and_two_wave_ranges() {
     }
 }
 
+/// Issue a second image load into a disjoint tuple. Only the first,
+/// waited result supplies the exported depth.
+#[test]
+fn outstanding_image_before_publication() {
+    let mut words = body(false, false);
+    let at = words.iter().position(|&w| w == 0x887c0802).unwrap();
+    for word in &mut words[10..12] {
+        *word += 2;
+    }
+    words.splice(at..at, [0xf0000108, 0x00061210]);
+    let c = Contract::check(graph(&words), with_users(12)).unwrap();
+    for waves in [1, 2] {
+        let m = emit_with_images(&c, waves, &PLACEMENT, false, None, None, 4).unwrap();
+        compact(&format!("unread_image{waves}"), &m, false);
+    }
+    words[at + 1] = 0x00060610;
+    assert_eq!(prove(&graph(&words)), Err("vmRead"));
+}
+
 #[test]
 fn saved_sample_after_half_expansion() {
     let words = body(true, true);

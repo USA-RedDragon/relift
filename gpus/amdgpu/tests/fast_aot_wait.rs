@@ -92,7 +92,7 @@ fn joins_keep_the_youngest_pending_age() {
         check(&[LOAD, V2, 0xbf850001, END, USE2, VM0]),
         Err("vmRead")
     );
-    assert_eq!(check(&[LOAD, V2, 0xbf850001, END, VM0]), Err("unreadEnd"));
+    assert_eq!(check(&[LOAD, V2, 0xbf850001, END, VM0, USE2]), Ok(()));
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn scalar_spans_include_descriptors_and_high_words() {
 #[test]
 fn terminal_and_barrier_distinctions() {
     for issue in [[LOAD, V2], [DS, 0x02000008], [S16, OFFSET]] {
-        assert_eq!(check(&issue), Err("unreadEnd"));
+        assert_eq!(check(&issue), Ok(()));
         assert_eq!(check(&[issue[0], issue[1], BOTH]), Ok(()));
     }
     assert_eq!(check(&[WRITE, 0x208, BARRIER, LG0]), Err("ldsStoreBarrier"));
@@ -185,6 +185,26 @@ fn export_sources_and_exec_stay_live() {
     assert_eq!(check(&[POS, 2, 0xbe902408]), Err("exportExec"));
     assert_eq!(check(&[POS, 2, 0xbcfd0000, EXEC]), Ok(()));
     assert_eq!(check(&[POS, 2, 0xbf850001, EXP0, EXEC]), Err("exportExec"));
+}
+
+#[test]
+fn outstanding_at_end_does_not_excuse_a_hazard() {
+    let ready = |body: &[u32]| {
+        let mut words = vec![
+            EXEC, 0xbe800380, 0xbe810380, 0xbe820380, 0xbe830380, SET2, 0x7e100280,
+        ];
+        words.extend_from_slice(body);
+        check(&words)
+    };
+    assert_eq!(ready(&[LOAD, V2, POS, 2]), Err("vmRead"));
+    assert_eq!(ready(&[POS, 2, LOAD, V2]), Err("exportVector"));
+    assert_eq!(ready(&[POS, 2, EXP0, LOAD, V2]), Ok(()));
+    assert_eq!(ready(&[LOAD, V2, SET2]), Err("vmOverwrite"));
+    assert_eq!(ready(&[DS, 0x02000008, POS, 2]), Err("ldsRead"));
+    assert_eq!(ready(&[DS, 0x02000008, SET2]), Err("ldsOverwrite"));
+    assert_eq!(ready(&[S16, OFFSET, 0xbe880310]), Err("scalarRead"));
+    assert_eq!(ready(&[S16, OFFSET, S16, OFFSET]), Err("scalarOverwrite"));
+    assert_eq!(ready(&[WRITE, 0x208, LOAD, V3]), Err("ldsStoreEnd"));
 }
 
 #[test]

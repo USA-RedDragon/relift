@@ -124,7 +124,7 @@ fn sample_reads_waited_samplers_and_snapshots_xy_before_writes() {
         prove(&graph(&[LZ, XY, 0x7e140302, VM0, END])),
         Err("vmRead")
     );
-    assert_eq!(prove(&graph(&[LZ, XY, END])), Err("unreadEnd"));
+    prove(&graph(&[LZ, XY, END])).unwrap();
 }
 
 #[test]
