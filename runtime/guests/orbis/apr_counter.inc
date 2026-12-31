@@ -165,12 +165,29 @@ static bool apr_local_span(const apr_local_list *p, uint64_t addr, uint64_t len,
            !overlap(addr, len, p->buffer, p->capacity);
 }
 
+static bool apr_local_read_span(const apr_local_list *p, const apr_local_step *step)
+{
+    if (apr_local_span(p, step->addr, step->value, RL_VM_W))
+        return true;
+    return step->kind == APR_WAIT_READ && !p->amm && step->value <= UINT32_MAX &&
+           !overlap(step->addr, step->value, p->object, 40) &&
+           !overlap(step->addr, step->value, p->buffer, p->capacity) &&
+           rl_orbis_apr_uncommitted_prt(step->addr, step->value);
+}
+
+static bool apr_local_read_list(const apr_local_list *p)
+{
+    return (p->count > 1 && apr_local_read_kind(p->steps[1].kind)) ||
+           (p->count > 2 && p->steps[0].kind == APR_STORE && p->steps[1].kind == APR_WAIT &&
+            p->steps[2].kind == APR_WAIT_READ);
+}
+
 static bool apr_local_follows(const apr_local_list *p, apr_local_kind kind)
 {
     if (!p->count)
         return kind == APR_STORE || kind == APR_WAIT || kind == APR_COPY_COUNTER || kind >= AMM_MAP;
     const apr_local_kind last = p->steps[p->count - 1].kind;
-    if (p->count > 1 && apr_local_read_kind(p->steps[1].kind)) {
+    if (apr_local_read_list(p)) {
         if (apr_local_read_kind(kind))
             return last == APR_WAIT || apr_local_read_kind(last);
         if (kind == APR_WAIT)
@@ -178,7 +195,8 @@ static bool apr_local_follows(const apr_local_list *p, apr_local_kind kind)
         return kind == APR_COMPLETE || (kind == APR_SIGNAL && last != APR_COMPLETE);
     }
     if (apr_local_read_kind(kind))
-        return p->count == 1 && last == APR_WAIT;
+        return last == APR_WAIT && (p->count == 1 ||
+               (kind == APR_WAIT_READ && p->count == 2 && p->steps[0].kind == APR_STORE));
     if (kind >= AMM_MAP)
         return true;
     if (kind == APR_STORE)
@@ -219,7 +237,7 @@ static uint64_t apr_local_append(const char *api, uint64_t obj, apr_local_step s
                 error = "command buffer overlaps another tracked list";
         if (error || !apr_local_follows(p, step.kind)) {
             error = error ? error : "unsupported command sequence";
-        } else if ((apr_local_read_kind(step.kind) && !apr_local_span(p, step.addr, step.value, RL_VM_W)) ||
+        } else if ((apr_local_read_kind(step.kind) && !apr_local_read_span(p, &step)) ||
                    (apr_local_output_kind(step.kind) && !apr_local_span(p, step.addr, 8, RL_VM_W))) {
             error = "invalid or overlapping command output";
         } else if (p->count == APR_LOCAL_STEPS || bytes > p->capacity - p->used || bytes > APR_LOCAL_CAP - p->used) {
@@ -307,7 +325,7 @@ static const char *apr_local_preflight(const apr_local_list *p, uint64_t result,
     if (!apr_local_state(p->object, 40, &state) || !apr_local_matches(p))
         return "command cursor or backing bytes changed";
     if (p->count > 1 && p->steps[p->count - 1].kind == APR_WAIT &&
-        (rl_orbis_vm()->size != RL_AMM_END || apr_local_read_kind(p->steps[1].kind)))
+        (rl_orbis_vm()->size != RL_AMM_END || apr_local_read_list(p)))
         return "trailing counter wait";
     if ((result && ((result & 3) || result >= APR_LOCAL_CPU_END || !apr_local_span(p, result, 4, RL_VM_W))) ||
         (id && ((id & 3) || id >= APR_LOCAL_CPU_END || !apr_local_span(p, id, 4, RL_VM_W))) ||
@@ -323,7 +341,7 @@ static const char *apr_local_preflight(const apr_local_list *p, uint64_t result,
             continue;
         const bool read = apr_local_read_kind(s->kind);
         const uint64_t len = read ? s->value : 8;
-        if (!apr_local_span(p, s->addr, len, read ? RL_VM_W : RL_VM_RW) ||
+        if ((read ? !apr_local_read_span(p, s) : !apr_local_span(p, s->addr, len, RL_VM_RW)) ||
             (result && overlap(s->addr, len, result, 4)) || (id && overlap(s->addr, len, id, 4)))
             return "invalid or overlapping command output";
         for (unsigned j = 0; j < i; ++j) {
@@ -343,6 +361,10 @@ static const char *apr_local_advance(apr_local_list *p)
         switch (s->kind) {
         case APR_STORE:
             apr_local_values[s->index] = (uint32_t)s->value;
+            if (apr_local_read_list(p)) {
+                ++p->cursor;
+                return NULL;
+            }
             break;
         case APR_WAIT:
             if (!apr_local_ready(s, apr_local_values))
@@ -350,6 +372,9 @@ static const char *apr_local_advance(apr_local_list *p)
             break;
         case APR_READ:
         case APR_WAIT_READ: {
+            if (!apr_local_span(p, s->addr, s->value, RL_VM_W))
+                return rl_orbis_apr_uncommitted_prt(s->addr, s->value) ?
+                    "APR read destination still unbacked at execution" : "invalid or overlapping APR read destination at execution";
             const apr_local_step read = *s;
             const uint64_t generation = apr_local_generation;
             p->running = true;
@@ -414,12 +439,13 @@ static const char *apr_local_pump(void)
         }
         if (!next)
             return NULL;
+        const uint32_t before = next->cursor;
         const char *error = next->amm ? amm_advance(next) : apr_local_preflight(next, 0, 0);
         if (!error && !next->amm)
             error = apr_local_advance(next);
         if (error)
             return error;
-        if (next->pending)
+        if (next->pending && next->cursor == before)
             after[next->amm] = next->order;
         else
             after[0] = after[1] = 0;

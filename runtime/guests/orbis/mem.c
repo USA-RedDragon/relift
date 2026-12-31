@@ -1615,6 +1615,14 @@ int rl_orbis_direct_map2_inferred(uint64_t out, uint64_t size, uint32_t prot, ui
 
 #define AMM_PRT_TAG ((UINT64_C(1) << 63) | RESERVATION_TAG)
 
+bool rl_orbis_apr_uncommitted_prt(uint64_t addr, uint64_t len)
+{
+    rl_vm_block block;
+    return g_vm.size == RL_AMM_END && addr >= RL_AMM_START && addr < RL_AMM_END && len &&
+           len <= RL_AMM_END - addr && rl_vm_uniform(&g_vm, addr, len, &block) &&
+           block.tag == AMM_PRT_TAG && block.perm == RL_VM_NONE;
+}
+
 typedef struct amm_change {
     struct amm_change *prev;
     uint64_t addr, size, tag;

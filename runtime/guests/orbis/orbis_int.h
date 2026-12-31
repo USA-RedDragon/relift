@@ -289,6 +289,7 @@ _Noreturn void rl_orbis_stop_private(const char *kind, const char *summary, cons
 /** @brief The imports bound. */
 size_t rl_orbis_import_count(void);
 /** @brief Whether a whole guest range has the requested access permissions. */
+bool rl_orbis_apr_uncommitted_prt(uint64_t addr, uint64_t len);
 bool rl_orbis_guest_accessible(uint64_t addr, size_t n, uint32_t perm);
 bool rl_orbis_image_entry(uint64_t addr);
 bool rl_orbis_local_control(const char *name);

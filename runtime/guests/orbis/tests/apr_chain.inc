@@ -674,6 +674,144 @@ TEST(orbis_callgap_long_writes)
     CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
 }
 
+enum apr_prt_case {
+    PRT_BEFORE, PRT_NONE, PRT_REMOVED, PRT_DEVICE, PRT_NOT_SUBMITTED, PRT_OVERLAP,
+    PRT_COUNTER, PRT_LATE, PRT_READY_THEN_REMOVED, PRT_READONLY, PRT_OBJECT, PRT_RESULT, PRT_TICKET,
+    PRT_RESERVED, PRT_HOLE, PRT_PARTIAL, PRT_AFTER_READ
+};
+
+static int apr_prt_order_child(void *arg)
+{
+    alarm(15);
+    const enum apr_prt_case mode = *(const enum apr_prt_case *)arg;
+    const uint64_t dst = RL_AMM_START, obj = APR_OBJ + 64, buf = DATA + 0x1200;
+    const uint32_t file = rl_ld32(rl_orbis_mem(), APR_ID);
+    const rl_prt_op map = { dst, RL_ORBIS_PAGE, 0, 0 };
+    const rl_prt_op unmap = { dst, RL_ORBIS_PAGE, RL_PRT_UNMAP, 0 };
+    if (rl_orbis_amm_give(32 * RL_ORBIS_PAGE, RL_ORBIS_PAGE, RL_ORBIS_PAGE, APR_DONE) || !rl_orbis_prt_apply(&map, 1))
+        return 91;
+    const bool delayed = mode == PRT_LATE || mode == PRT_READY_THEN_REMOVED;
+    if (mode != PRT_NONE && mode != PRT_AFTER_READ) {
+        const uint32_t rights = mode == PRT_DEVICE ? RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE :
+                                                   RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE;
+        if (H3("sceAmprCommandBufferSetBuffer", obj, buf, 256) ||
+            H6("sceAmprAmmCommandBufferAllocatePaForPrt", obj, dst, RL_ORBIS_PAGE, RL_ORBIS_DIRECT_CACHED_SHARED, rights, 0))
+            return 92;
+    }
+    if (mode == PRT_COUNTER && (H6("sceAmprCommandBufferWaitOnCounter_04_00", obj, 2, 1, 1, 0, 0) ||
+                                H3("sceAmprAmmSubmitCommandBuffer", buf, 80, 0) ||
+                                H6("sceAmprCommandBufferWriteCounter_04_00", APR_OBJ, 2, 1, 1, 0, 0)))
+        return 93;
+    if (mode == PRT_DEVICE && H3("sceAmprAmmSubmitCommandBuffer", buf, 40, 0))
+        return 94;
+    uint64_t target = dst;
+    switch (mode) {
+    case PRT_OVERLAP: target = APR_BUF + 128; break;
+    case PRT_OBJECT: target = APR_OBJ + 32; break;
+    case PRT_RESULT:
+    case PRT_TICKET: target = APR_DST; break;
+    case PRT_READONLY: target = CODE; break;
+    case PRT_RESERVED: target = dst + RL_ORBIS_PAGE; break;
+    case PRT_HOLE:
+        target = RL_AMM_START / 2;
+        if (rl_vm_query(rl_orbis_vm(), target).tag)
+            return 105;
+        break;
+    case PRT_PARTIAL: target = dst + RL_ORBIS_PAGE - 1; break;
+    default: break;
+    }
+    if (H6("sceAmprCommandBufferWaitOnCounter_04_00", APR_OBJ, 1, 1, delayed, 0, 0) || apr_enqueue(file, target, 2))
+        return 95;
+    if (mode == PRT_RESULT || mode == PRT_TICKET)
+        return (int)H6("sceKernelAprSubmitCommandBufferAndGetResult", APR_OBJ, 1,
+                       mode == PRT_RESULT ? target : APR_DONE, mode == PRT_TICKET ? target : APR_DONE, 0, 0);
+    if (mode == PRT_DEVICE || target != dst || rl_orbis_guest_accessible(dst, 3, RL_VM_W))
+        return 96;
+    if (mode == PRT_AFTER_READ && H6("sceAmprAmmCommandBufferAllocatePaForPrt", APR_OBJ, dst, RL_ORBIS_PAGE,
+                                    RL_ORBIS_DIRECT_CACHED_SHARED, 3, 0))
+        return 97;
+    if (mode == PRT_LATE && H6("sceAmprCommandBufferWriteCounter_04_00", obj, 1, 1, 1, 0, 0))
+        return 98;
+    if (mode == PRT_BEFORE || mode == PRT_REMOVED || mode == PRT_READY_THEN_REMOVED) {
+        uint8_t before[4];
+        if (H3("sceAmprAmmSubmitCommandBuffer", buf, 40, 0) || !rl_orbis_read(dst, before, sizeof before) ||
+            memcmp(before, "\0\0\0\0", sizeof before))
+            return 99;
+    }
+    if (mode == PRT_REMOVED && !rl_orbis_prt_apply(&unmap, 1))
+        return 100;
+    if (mode == PRT_LATE) {
+#ifdef __linux__
+        if (H3("sceKernelAprSubmitCommandBufferAndGetId", APR_OBJ, 1, APR_DONE) || rl_orbis_guest_accessible(dst, 3, RL_VM_W))
+            return 101;
+        apr_counter_waiter waiter = { .ticket = rl_ld32(rl_orbis_mem(), APR_DONE), .rc = UINT64_MAX };
+        pthread_t worker;
+        if (pthread_create(&worker, NULL, apr_counter_wait_main, &waiter))
+            return 102;
+        const bool parked = apr_wait_flag(&waiter.entered) && !atomic_load(&waiter.done);
+        const uint64_t release_rc = H3("sceAmprAmmSubmitCommandBuffer", buf, 64, 0);
+        if (pthread_join(worker, NULL) || !parked || release_rc || waiter.rc || !atomic_load(&waiter.done) ||
+            H1("sceKernelAprWaitCommandBuffer", waiter.ticket))
+            return 106;
+#else
+        if (H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1) || H3("sceAmprAmmSubmitCommandBuffer", buf, 64, 0))
+            return 107;
+#endif
+    } else if (H2("sceKernelAprSubmitCommandBuffer", APR_OBJ, 1)) {
+        return 108;
+    }
+    if (mode == PRT_READY_THEN_REMOVED) {
+        const uint64_t release = obj + 64;
+        if (!rl_orbis_prt_apply(&unmap, 1) || H3("sceAmprCommandBufferSetBuffer", release, buf + 256, 256) ||
+            H6("sceAmprCommandBufferWriteCounter_04_00", release, 1, 1, 1, 0, 0) ||
+            H2("sceKernelAprSubmitCommandBuffer", release, 1))
+            return 103;
+    }
+    uint8_t bytes[4];
+    return !rl_orbis_read(dst, bytes, sizeof bytes) || memcmp(bytes, "cde", sizeof bytes) ? 104 : 0;
+}
+
+TEST(orbis_local_apr_prt_order)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-wait-spanXXXXXX"));
+    CHECK(apr_fixture_file(dir.path));
+    CHECK_EQ(setenv("RELIFT_ORBIS_ASSUME", "sceAmprAmmGetVirtualAddressRanges,AprWaitRead,"
+                    "sceAmprCommandBufferWaitOnCounter_04_00,sceAmprAprCommandBufferReadFile,"
+                    "sceAmprAmmCommandBufferAllocatePaForPrt,sceAmprAmmSubmitCommandBuffer,"
+                    "sceKernelAprSubmitCommandBufferAndGetId,sceKernelAprSubmitCommandBufferAndGetResult,"
+                    "sceKernelAprWaitCommandBuffer,sceAmprCommandBufferWriteCounter_04_00,sceKernelAprSubmitCommandBuffer", 1), 0);
+    g_c = boot_profile(dir.path, true);
+    CHECK(g_c);
+    CHECK_EQ(rl_orbis_vm()->size, RL_AMM_END);
+    const uint64_t p = scratch(), path = p + 16;
+    CHECK(rl_orbis_write(p, "/app0/", 7));
+    CHECK(rl_orbis_write(path, "file", 5));
+    CHECK(rl_orbis_write(p + 32, &path, sizeof path));
+    CHECK_EQ(H6(apr_resolve_name, p, p + 32, 1, APR_ID, p + 48, p + 56), 0);
+    CHECK(rl_ld32(rl_orbis_mem(), APR_ID));
+    CHECK_EQ(H3("sceAmprCommandBufferSetBuffer", APR_OBJ, APR_BUF, 256), 0);
+    g_c->r[RL_X64_RSP] = APR_ARG;
+    rl_st64(rl_orbis_mem(), APR_ARG, 0);
+    rl_st64(rl_orbis_mem(), APR_ARG + 8, 0);
+    char out[4096];
+    for (enum apr_prt_case mode = PRT_BEFORE; mode <= PRT_AFTER_READ; ++mode) {
+        const int rc = in_child(apr_prt_order_child, &mode, out, sizeof out);
+        if (mode == PRT_BEFORE && rc == 70 && strstr(out, "AprWaitRead: invalid or overlapping command output"))
+            fprintf(stderr, "red: PRT rejected before commit submission\n");
+        if (mode == PRT_BEFORE || mode == PRT_COUNTER || mode == PRT_LATE) {
+            CHECK_EQ(rc, 0);
+        } else {
+            CHECK_EQ(rc, 70);
+            const char *why = mode == PRT_RESULT || mode == PRT_TICKET ? "sceKernelAprSubmitCommandBufferAndGetResult: invalid or overlapping command output" :
+                              mode == PRT_DEVICE || mode == PRT_OVERLAP || (mode >= PRT_READONLY && mode <= PRT_PARTIAL) ? "AprWaitRead: invalid or overlapping command output" :
+                              mode == PRT_AFTER_READ ? "unsupported command sequence" : "APR read destination still unbacked at execution";
+            CHECK(strstr(out, why) != NULL);
+        }
+    }
+    CHECK_EQ(unsetenv("RELIFT_ORBIS_ASSUME"), 0);
+}
+
 static int apr_first_copy(void *arg)
 {
     const unsigned mode = *(const unsigned *)arg;
