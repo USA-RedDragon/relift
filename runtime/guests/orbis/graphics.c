@@ -1311,6 +1311,12 @@ const char *rl_orbis_graphics_select_draw(const rl_orbis_program *program, const
         if (stage == 2)
             gs &= ~RL_ORBIS_GS_EXTRA_PARAMS;
         bool param = (gs & RL_ORBIS_GS_PARAM0) != 0;
+        unsigned enabled = pair->vertex->param_channels[0] & 15u;
+        if (stage == 2 && pair->vertex->tables && param && enabled && enabled != 3 && enabled != 15) {
+            if (primitive != RL_ORBIS_PRIM_TRIANGLES)
+                issue(pair, "partial NGG PARAM0 requires triangles");
+            parameter_channels(pair);
+        }
         if (pair->pixel->depth_format == 1 && (rl_orbis_pm4_reg(p, 0xA200) & 6) != 6)
             issue(pair, "MRTZ 32_R requires DB_DEPTH_CONTROL.Z_ENABLE and Z_WRITE_ENABLE");
         bool sampled_z = pair->pixel->depth_format == 1 && (ps & RL_ORBIS_PS_TEXTURE);

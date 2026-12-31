@@ -1885,6 +1885,20 @@ TEST(orbis_graphics_exact_variants)
     }
     {
         rl_orbis_graphics before_ps = catalog[0], before_ngg = catalog[1];
+        const rl_orbis_vertex_tables partial = { .version = 1, .count = 3 };
+        catalog[1].tables = &partial;
+        catalog[1].param_channels[0] = 1;
+        memset(catalog[0].param_channels, 0, sizeof catalog[0].param_channels);
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "missing pixel parameter channel proof"));
+        catalog[0].param_channels[0] = 2;
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair);
+        CHECK(reason && strstr(reason, "PARAM0 shader reads unexported components 0x2"));
+        catalog[0].param_channels[0] = 1;
+        CHECK(!rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_TRIANGLES, &pair));
+        reason = rl_orbis_graphics_select_draw(&program, p, RL_ORBIS_PRIM_RECTANGLES, &pair);
+        CHECK(reason && strstr(reason, "partial NGG PARAM0 requires triangles"));
+        catalog[1].tables = before_ngg.tables;
         catalog[0].requirements |= RL_ORBIS_PS_PARAM0_ZW;
         catalog[0].param_channels[0] = 12;
         catalog[1].requirements |= RL_ORBIS_GS_PARAM0_ZW;

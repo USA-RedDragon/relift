@@ -728,7 +728,7 @@ fn project(
                 let mask = i.raw[0] & 15;
                 if mask == 0
                     || parameters & (1 << index) != 0
-                    || index == 0 && !matches!(mask, 3 | 15)
+                    || index == 0 && packed.is_none() && !matches!(mask, 3 | 15)
                 {
                     return unsupported(i, "NGG duplicate or unsupported parameter mask");
                 }

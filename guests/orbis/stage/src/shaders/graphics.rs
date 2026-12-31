@@ -1137,6 +1137,9 @@ impl Catalog {
                     record_channels(&mut channels, target - 32, i.raw[0] & 15);
                 }
             }
+            if tables.is_some() && channels[0] & 12 != 0 {
+                flags |= PARAM0_ZW;
+            }
             if channels != [0; 4] {
                 self.ngg_channels.entry(code.clone()).or_insert(channels);
             }
@@ -2980,7 +2983,13 @@ impl Catalog {
                 }
                 1 if key.requirements & (1 << 31) != 0 => Some(&[0x3f, 0, 0, 0]),
                 1 if key.requirements & (1 << 30) != 0 => self.arithmetic_channels.get(&key.code),
-                2 if arithmetic || rectangle || indexed_matrix => self.ngg_channels.get(&key.code),
+                2 if key.tables.is_some() => self.ngg_channels.get(&key.code).filter(|channels| {
+                    arithmetic
+                        || rectangle
+                        || indexed_matrix
+                        || !matches!(channels[0] & 15, 0 | 3 | 15)
+                }),
+                2 if arithmetic || rectangle => self.ngg_channels.get(&key.code),
                 _ => None,
             }
             .map(|&[a, b, c, d]| format!(", .param_channels = {{ {a}u, {b}u, {c}u, {d}u }}"))

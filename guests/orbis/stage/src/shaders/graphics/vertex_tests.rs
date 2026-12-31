@@ -1921,6 +1921,50 @@ fn table_with_partial_wait() -> Vec<u32> {
 }
 
 #[test]
+fn ngg_partial_parameter_zero_declares_only_enabled_channels() {
+    for mask in 1..=15u32 {
+        let mut code = table_with_partial_wait();
+        let at = code.iter().position(|&w| w == 0xf800020f).unwrap();
+        code[at] = 0xf8000200 | mask;
+        for c in 0..4u32 {
+            if mask & (1 << c) == 0 {
+                code[at + 1] |= 255 << (8 * c);
+            }
+        }
+        let catalog = ngg_catalog(&code, 4, 2).expect("partial table PARAM0");
+        assert_eq!(catalog.entries.len(), 2);
+        let original = ngg_catalog(&table_with_partial_wait(), 4, 2).unwrap();
+        let reference = original.entries.keys().next().unwrap().requirements;
+        assert_eq!(reference & 10, 10);
+        let expected = if mask & 12 == 0 {
+            reference & !8
+        } else {
+            reference
+        };
+        assert!(
+            catalog
+                .entries
+                .keys()
+                .all(|key| key.requirements == expected)
+        );
+        if matches!(mask, 3 | 15) {
+            continue;
+        }
+        let mut output = String::new();
+        catalog.emit(&mut output).unwrap();
+        assert!(output.contains(&format!(
+            ", .param_channels = {{ {}u, 0u, 0u, 0u }}",
+            0x30 | mask
+        )));
+        code[at + 1] = u32::MAX;
+        let err = ngg_catalog(&code, 4, 2).err().unwrap();
+        assert!(err.contains("undefined VGPR"), "{err}");
+        code[at] = 0xf8000200;
+        assert!(ngg_catalog(&code, 4, 2).is_err());
+    }
+}
+
+#[test]
 fn ngg_table_partial_vector_wait() {
     let mut code = table_with_partial_wait();
     let partial = ngg_catalog(&code, 4, 2).unwrap();
