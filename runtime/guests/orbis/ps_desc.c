@@ -63,12 +63,18 @@ static const char *resolve(const rl_ps_desc_plan *p, const rl_ps_desc_use *use, 
             continue;
         if (match || !pin->pair.view || !pin->pair.sampler || pin->pair.view == p->inert.view)
             return "PS descriptor pin";
+        if (pin->image && (use->op & RL_PS_MIMG)) {
+            if (pin->image->source.op != use->op)
+                return "PS descriptor prepared operation mismatch";
+            if (!rl_ps_desc_view_matches(use->op, &pin->image->texture))
+                return "PS descriptor prepared view mismatch";
+        }
         if (pin->image && !rl_ps_desc_prepared(pin))
             return "PS descriptor stale image";
         match = pin;
     }
     if (!match && prepared)
-        return "PS descriptor pin";
+        return (use->op & RL_PS_MIMG) ? "PS descriptor operation or pin mismatch" : "PS descriptor pin";
     if (!match || !match->image)
         row->invalid = unsupported(use->op, words);
     if (!row->invalid) {

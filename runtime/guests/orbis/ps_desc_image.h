@@ -12,6 +12,15 @@ typedef struct rl_ps_desc_image {
     rl_orbis_texture texture;
 } rl_ps_desc_image;
 
+static inline bool rl_ps_desc_view_matches(rl_ps_desc_op op, const rl_orbis_texture *t)
+{
+    unsigned dim = rl_ps_desc_dim(op), code = rl_ps_desc_code(op);
+    bool compare = code >= 32 && code < 96 && (code & 8u);
+    return t->combined && t->line == (dim == 0) && t->volume == (dim == 2) &&
+           t->array == (dim == 3 || dim == 5) && !!t->face_stride == (dim == 3) &&
+           t->depth_compare == compare;
+}
+
 static inline bool rl_ps_desc_prepared(const rl_ps_desc_pin *pin)
 {
     if (!pin || !pin->image)

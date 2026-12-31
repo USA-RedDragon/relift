@@ -9,17 +9,53 @@ enum { RL_PS_DESC_LIMIT = 128 };
 typedef enum rl_ps_desc_op {
     RL_PS_SAMPLE_2D = 1, RL_PS_LOAD_2D, RL_PS_SAMPLE_1D, RL_PS_SAMPLE_3D, RL_PS_SAMPLE_ARRAY,
     RL_PS_SAMPLE_CUBE, RL_PS_COMPARE_2D_LZ, RL_PS_SAMPLE_2D_LZ, RL_PS_SAMPLE_2D_LOD,
-    RL_PS_LOAD_ARRAY, RL_PS_SAMPLE_LAYERED, RL_PS_SAMPLE_VOLUME_TEXEL, RL_PS_SAMPLE_MULTI_R8, RL_PS_QUERY_LOD
+    RL_PS_LOAD_ARRAY, RL_PS_SAMPLE_LAYERED, RL_PS_SAMPLE_VOLUME_TEXEL, RL_PS_SAMPLE_MULTI_R8, RL_PS_QUERY_LOD,
+    RL_PS_MIMG = 1u << 16
 } rl_ps_desc_op;
+
+/** @brief CheckedDescriptor.op is private frozen module metadata, not wire data.
+ * Bits 14:7 are the GFX10 opcode, 6:4 the guest DIM, 3:0 the channel mask. */
+static inline unsigned rl_ps_desc_code(rl_ps_desc_op op)
+{
+    return (op >> 7) & 255u;
+}
+
+static inline unsigned rl_ps_desc_dim(rl_ps_desc_op op)
+{
+    return (op >> 4) & 7u;
+}
 
 static inline bool rl_ps_desc_load(rl_ps_desc_op op)
 {
-    return op == RL_PS_LOAD_2D || op == RL_PS_LOAD_ARRAY;
+    unsigned code = rl_ps_desc_code(op);
+    return op == RL_PS_LOAD_2D || op == RL_PS_LOAD_ARRAY ||
+           ((op & RL_PS_MIMG) && (code == 0 || code == 1 || code == 14));
 }
 
 static inline bool rl_ps_desc_valid_op(rl_ps_desc_op op)
 {
-    return op >= RL_PS_SAMPLE_2D && op <= RL_PS_QUERY_LOD;
+    if (!(op & RL_PS_MIMG))
+        return op >= RL_PS_SAMPLE_2D && op <= RL_PS_QUERY_LOD;
+    unsigned code = rl_ps_desc_code(op), dim = rl_ps_desc_dim(op), mask = op & 15u;
+    if ((op & ~0x7fffu) != RL_PS_MIMG || !mask)
+        return false;
+    if (dim == 0)
+        return code == 32;
+    if (dim == 3)
+        return code == 36 || code == 39;
+    if (dim != 1 && dim != 2 && dim != 5)
+        return false;
+    if (rl_ps_desc_load(op))
+        return code != 14 || dim != 1 || !(mask & 4u);
+    if (code == 96)
+        return dim == 1 && !(mask & 12u);
+    if (code == 160)
+        return dim == 1 || dim == 5;
+    if (code == 165)
+        return dim == 1 && (mask == 1 || mask == 3 || mask == 7 || mask == 10 || mask == 15);
+    if (code < 32 || code >= 96 || ((code & 8u) && (dim != 1 || mask != 1)))
+        return false;
+    return code < 64 || (dim != 2 && !(mask & (mask - 1)) && (code & 6u) != 2);
 }
 
 typedef struct rl_ps_desc_slice {

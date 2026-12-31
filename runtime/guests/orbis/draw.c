@@ -3840,6 +3840,41 @@ static inline bool line_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, con
     return true;
 }
 
+static bool descriptor_mimg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                            rl_ps_desc_op op, uint32_t *t, rl_orbis_texture *texture)
+{
+    unsigned code = rl_ps_desc_code(op), dim = rl_ps_desc_dim(op);
+    if ((t[3] >> 28) != 8 + dim)
+        return rl_orbis_pm4_fail(p, k, "PS descriptor view dimension mismatch");
+    if (dim == 3)
+        return cube_image(p, k, d, t, texture);
+    if (code != 96 && ((t[3] & 0xff000u) || (t[5] & 0xf0u)))
+        return rl_orbis_pm4_fail(p, k, "PS descriptor single level required");
+    if (dim == 0 && !line_image(p, k, t, texture))
+        return false;
+    texture->array = dim == 5;
+    texture->volume = dim == 2;
+    texture->depth_compare = code >= 32 && code < 96 && (code & 8u);
+    if (rl_ps_desc_load(op)) {
+        if (((t[1] >> 20) & 511u) != 56u || (t[3] & 0xfffu) != 0xfacu)
+            return rl_orbis_pm4_fail(p, k, "PS descriptor fetch requires identity RGBA8");
+        t[8] = (1u << 27) | 18;
+    }
+    if (code == 96 && ((t[3] & 0xf000u) || ((t[10] >> 26) & 3u) != 2u))
+        return rl_orbis_pm4_fail(p, k, "PS descriptor query requires base zero and linear mip filtering");
+    unsigned last = (t[3] >> 16) & 15u;
+    normalize_inline_image(t);
+    if (!ordered_sampled_image(p, k, t, d, texture))
+        return false;
+    if (texture->anisotropy > 1 || (last && texture->mip_levels != last + 1))
+        return rl_orbis_pm4_fail(p, k, "PS descriptor unsupported anisotropy or mip chain");
+    unsigned mode = code & 7u;
+    bool clamp = code >= 32 && code < 96 && (code >= 64 || mode == 1 || mode == 3 || mode == 6);
+    if (clamp && texture->min_linear != texture->mag_linear)
+        return rl_orbis_pm4_fail(p, k, "PS descriptor clamp requires equal filters");
+    return true;
+}
+
 static bool descriptor_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_ps_desc_pin *source, rl_orbis_texture *texture)
 {
@@ -3849,6 +3884,11 @@ static bool descriptor_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     if (t[8] & (1u << 15))
         return rl_orbis_pm4_fail(p, k, "PS descriptor coordinates require normalized sampling");
     texture->combined = true;
+    if (op & RL_PS_MIMG) {
+        if (!descriptor_mimg(p, k, d, op, t, texture))
+            return false;
+        return rl_ps_desc_view_matches(op, texture) || rl_orbis_pm4_fail(p, k, "PS descriptor decoded view mismatch");
+    }
     texture->array = op == RL_PS_SAMPLE_ARRAY;
     texture->volume = op == RL_PS_SAMPLE_3D || op == RL_PS_SAMPLE_VOLUME_TEXEL;
     texture->depth_compare = op == RL_PS_COMPARE_2D_LZ;
