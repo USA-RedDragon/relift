@@ -66,12 +66,19 @@ fn checked_retired_mrt() {
                 let code = shader(wide, count, nonzero);
                 let module =
                     compile(wide, count, &code).expect("checked clear then disabled color");
+                let mut packed = code;
+                let exp = packed.len() - 3;
+                packed[exp] |= 0x400;
+                packed[exp + 1] = 0x0c0a_0908;
+                let compressed =
+                    compile(wide, count, &packed).expect("compressed retired color after clear");
+                assert_eq!(module, compressed);
                 if let Some(dir) = std::env::var_os("EARLYEND_DIR") {
                     let width = if wide { 64 } else { 32 };
                     let flag = u32::from(nonzero);
                     let path =
                         std::path::PathBuf::from(dir).join(format!("w{width}c{count}s{flag}.spv"));
-                    let bytes = module
+                    let bytes = compressed
                         .iter()
                         .flat_map(|w| w.to_le_bytes())
                         .collect::<Vec<_>>();
@@ -91,6 +98,20 @@ fn checked_exit_must_export_or_retire() {
             let error = compile(wide, 2, body).unwrap_err();
             assert!(error.contains(why), "{why}: {error}");
         };
+        let mut packed = code.clone();
+        packed[clear + 1] |= 0x400;
+        for bit in [0x1, 0x3, 0x10] {
+            let mut bad = packed.clone();
+            bad[clear + 1] |= bit;
+            assert!(compile(wide, 2, &bad).is_err());
+        }
+        for bit in [0x800, 0x1000, 0x2000] {
+            let mut bad = packed.clone();
+            bad[clear + 1] ^= bit;
+            reject(&bad, "needs sole VM DONE");
+        }
+        packed[clear] = 0xbf80_0000;
+        reject(&packed, "without wave EXEC clear");
         let mut bad = code.clone();
         bad[BRANCH] += 1;
         reject(&bad, "without wave EXEC clear");

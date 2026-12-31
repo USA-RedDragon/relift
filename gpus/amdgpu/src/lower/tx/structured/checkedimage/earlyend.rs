@@ -18,7 +18,7 @@ pub(in super::super) fn project<'a>(
     if clear.inst.raw[0] != readcheck::export::clear(options.wave64) {
         return Err(stop("checked disabled color without wave EXEC clear"));
     }
-    if export.inst.raw[0] != 0xf800_1800
+    if !matches!(export.inst.raw[0], 0xf800_1800 | 0xf800_1c00)
         || clear.flow != Flow::Next(prefix.len() + 1)
         || export.flow != Flow::Next(prefix.len() + 2)
         || end.flow != Flow::End
