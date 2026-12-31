@@ -13,6 +13,7 @@ mod images;
 mod loops;
 mod mrt;
 mod reads;
+mod start;
 use crate::lower::{Register, RegisterAccess};
 use exits::Exits;
 
@@ -327,9 +328,10 @@ impl<'a> Invocation<'a> {
 
 /// Emit only on an explicit request. The caller keys original code, these
 /// options, declared linkage, limits and layout v1 together. It must prove
-/// ENA=ADDR, single sample, late tests, exact output formats and masks, unit
-/// window depth and private publication of all attachments only after a
-/// successful fence and zero fault word.
+/// ENA=ADDR, standard single-sample positions, a full sample mask, fine
+/// shading rate, late tests, exact output formats and masks, unit window
+/// depth and private publication of all attachments only after a successful
+/// fence and zero fault word.
 pub fn lower_pixel_aot(
     words: &[u32],
     options: &Options,
@@ -340,12 +342,12 @@ pub fn lower_pixel_aot(
         || options.known_answer
         || options.workgroup.is_some()
         || !(2..=32).contains(&options.user_sgprs)
-        || options.ps_input_addr & !0xf00 != 2
         || options.ps_live_inputs.is_some()
         || options.flat_param0
     {
         return Err(stop("PIX1 launch"));
     }
+    start::validate(options.ps_input_addr)?;
     if options.float_mode != 0xc0
         || options.ieee
         || options.native_f32_flush
@@ -373,6 +375,7 @@ pub fn lower_pixel_aot(
             node.inst = SampledInputs::parameter(&node.inst).map_err(stop)?;
         }
     }
+    start::project(&mut graph, options.ps_input_addr)?;
     let inputs = SampledInputs::prove(
         graph.nodes.iter().map(|n| &n.inst),
         declared,
