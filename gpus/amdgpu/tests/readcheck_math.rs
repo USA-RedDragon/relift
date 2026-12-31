@@ -115,4 +115,81 @@ fn checked_math_image() {
     let pairs = [[(1 << 30) | 8, (1 << 30) | 16]; 2];
     let (_, table) = CheckedSite::lower_image_math(&code, &options, &pairs).unwrap();
     assert_eq!(table[2], 2);
+    let mut split = code;
+    split[5] = 0xf408_1a00;
+    split[10] = 0xf400_0635;
+    split[11] = 0xd000_0004;
+    for (mov, expected) in [
+        (0xbeea_0304, [[0, 4], [1, 3 << 16]]),
+        (0xbeeb_0305, [[1, 2 << 16], [0, 5]]),
+    ] {
+        split[8] = mov;
+        split[9] = 0xbf80_0000;
+        let (_, table) =
+            CheckedSite::lower_image_math(&split, &options, &pairs).expect("split scalar writer");
+        assert_eq!(base_rows(&table), expected);
+    }
+}
+
+const PAIR: [u32; 3] = [0xf404_1a80, 0xfa00_0000, WAIT];
+const FOUR: [u32; 3] = [0xf408_1a00, 0xfa00_0000, WAIT];
+const LO: [u32; 3] = [0xf400_1a80, 0xfa00_0008, WAIT];
+const HI: [u32; 3] = [0xf400_1ac0, 0xfa00_000c, WAIT];
+const VIA: [u32; 3] = [0xf400_0235, 0xfa00_0004, WAIT];
+
+fn split(body: &[u32]) -> Vec<u32> {
+    [body, &VIA, &LAST[3..]].concat()
+}
+
+fn base_rows(table: &[u32]) -> [[u32; 2]; 2] {
+    let end = 6 + table[2] as usize * 6;
+    let ids = table[end - 3];
+    [ids & 65535, ids >> 16].map(|id| {
+        let row = end + (id as usize - 1) * 2;
+        [table[row], table[row + 1]]
+    })
+}
+
+#[test]
+fn checked_math_partial_load() {
+    for (first, replace, expected) in [
+        (PAIR, LO, [[1, 1], [1, 1 << 16]]),
+        (PAIR, HI, [[1, 0], [1, 1]]),
+        (FOUR, HI, [[1, 2 << 16], [1, 1]]),
+        (
+            FOUR,
+            [0xf420_1a80, 0xfa00_0000, WAIT],
+            [[1, 1], [1, 3 << 16]],
+        ),
+    ] {
+        let words = split(&[first, replace].concat());
+        assert!(CheckedSite::lower_roots(&words, &options()).is_err());
+        let (_, table) = CheckedSite::lower_math(&words, &options()).expect("split load");
+        assert_eq!(base_rows(&table), expected);
+    }
+    let words = split(&PAIR);
+    let old = CheckedSite::lower_roots(&words, &options()).unwrap().0;
+    assert_eq!(CheckedSite::lower_math(&words, &options()).unwrap().0, old);
+}
+
+#[test]
+fn checked_math_partial_paths() {
+    let branch = [0xbf02_8004, 0xbf85_0003];
+    let body = [&PAIR[..], &branch, &HI].concat();
+    let low_offset = [0xf400_0200, 0xd400_0004, WAIT];
+    let stable = [&body[..], &low_offset, &LAST[3..]].concat();
+    CheckedSite::lower_math(&stable, &options()).expect("same low on both paths");
+    let refuse = |words: &[u32], reason: &str| {
+        let error = CheckedSite::lower_math(words, &options()).unwrap_err();
+        assert!(error.to_string().contains(reason), "{reason}: {error}");
+    };
+    refuse(&split(&body), "checked math join");
+    refuse(&split(&HI), "checked math unavailable");
+    refuse(&split(&[&PAIR[..], &HI[..2]].concat()), "LGKM completion");
+    refuse(&split(&[&PAIR[..], &[0x7c02_04f2]].concat()), "wave writer");
+    let init = [0xbe8a_0385];
+    let latch = [0x808a_810a, 0xbf07_820a, 0xbf85_fff7];
+    let looped = |load: [u32; 3]| [&PAIR[..], &init, &load, &HI, &latch, &LAST[3..]].concat();
+    refuse(&looped(VIA), "checked math recurrence");
+    CheckedSite::lower_math(&looped(low_offset), &options()).expect("loop-invariant low");
 }

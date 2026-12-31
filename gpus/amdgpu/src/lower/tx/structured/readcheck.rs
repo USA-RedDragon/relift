@@ -36,6 +36,7 @@ impl CheckedSite {
 }
 
 pub(super) struct Proof {
+    pub(super) math: bool,
     pub(super) recipes: Vec<CheckedRead>,
     pub(super) buffers: Vec<CheckedBuffer>,
     pub(super) on_demand: bool,
@@ -117,6 +118,7 @@ fn build(
     coverage::screen(&graph)?;
     export::prove(&graph, options.color_format)?;
     let mut proof = Proof {
+        math: false,
         recipes: Vec::new(),
         buffers: Vec::new(),
         on_demand: directory == Directory::OnDemand,

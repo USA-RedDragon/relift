@@ -24,6 +24,7 @@ fn launch(wide: bool) -> Options {
 
 fn trace(graph: &Graph, wide: bool) -> Res<super::CheckedRead> {
     let mut proof = Proof {
+        math: false,
         recipes: Vec::new(),
         buffers: Vec::new(),
         on_demand: false,

@@ -130,18 +130,21 @@ pub(in super::super) fn prove(
             incoming[next].push(n);
         }
         let i = &node.inst;
-        let mask = if i.encoding().name == "ENC_SMEM" {
+        let (mask, scalar_data) = if i.encoding().name == "ENC_SMEM" {
             let (dst, width) = Tx::pixel_snapshot_span(i)?;
-            ((1u128 << width) - 1) << dst
+            (((1u128 << width) - 1) << dst, true)
         } else if coverage::effect(i).is_some() || i.name() == facts::firstlane::NAME {
-            coverage::mask_writes(i).0
+            (coverage::mask_writes(i).0, false)
         } else if image_forms::sampled(i.name()) || dpp::present(i) {
-            0
+            (0, false)
+        } else if let Some(alu) = scalar::decode(i) {
+            (alu.writes, true)
         } else {
-            scalar::decode(i).map_or_else(|| scalar_writes(i, wave), |alu| alu.writes)
+            (scalar_writes(i, wave), false)
         };
         let pair = 3u128 << 106;
-        writes.push(if options.wave64 && mask & pair != 0 {
+        let exact = math.is_some() && scalar_data;
+        writes.push(if options.wave64 && !exact && mask & pair != 0 {
             mask | pair
         } else {
             mask
@@ -155,6 +158,7 @@ pub(in super::super) fn prove(
     };
     if let Some(plan) = math {
         let (recipes, dependencies) = math::prove(graph, &origins, plan)?;
+        proof.math = true;
         proof.recipes = recipes;
         proof.runs = Some(batch::runs(graph, proof, &dependencies)?);
         return Ok(());

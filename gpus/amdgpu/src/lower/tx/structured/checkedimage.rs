@@ -194,6 +194,7 @@ pub(super) fn prove(
         WaveSize::Wave32
     };
     let mut proof = Proof {
+        math: false,
         recipes: Vec::new(),
         sites: Vec::new(),
         reads: vec![None; graph.nodes.len()],

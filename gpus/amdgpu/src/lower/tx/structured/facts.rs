@@ -770,8 +770,16 @@ pub(super) fn prove(
     prove_inner(graph, plan, options, frozen, reuse_center, coverage, mode)
 }
 
-pub(super) fn checked(graph: &Graph, plan: &Plan, options: &Options) -> Res<bool> {
-    prove_inner(graph, plan, options, true, false, None, Mode::Checked)
+pub(super) fn checked(graph: &Graph, plan: &Plan, options: &Options, math: bool) -> Res<bool> {
+    prove_inner(
+        graph,
+        plan,
+        options,
+        true,
+        false,
+        None,
+        Mode::Checked { math },
+    )
 }
 
 pub(super) fn checked_images(
@@ -779,15 +787,24 @@ pub(super) fn checked_images(
     plan: &Plan,
     options: &Options,
     coverage: Option<&super::coverage::Coverage<'_>>,
+    math: bool,
 ) -> Res<bool> {
-    prove_inner(graph, plan, options, true, false, coverage, Mode::Images)
+    prove_inner(
+        graph,
+        plan,
+        options,
+        true,
+        false,
+        coverage,
+        Mode::Images { math },
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Ordinary,
-    Checked,
-    Images,
+    Checked { math: bool },
+    Images { math: bool },
 }
 
 fn prove_inner(
@@ -799,7 +816,11 @@ fn prove_inner(
     coverage: Option<&super::coverage::Coverage<'_>>,
     mode: Mode,
 ) -> Res<bool> {
-    let checked = mode == Mode::Checked;
+    let checked = matches!(mode, Mode::Checked { .. });
+    let kill_sibling = matches!(
+        mode,
+        Mode::Checked { math: false } | Mode::Images { math: false }
+    );
     if options.color_format > 15 && !options.combined_sampler && !checked {
         let [body @ .., first, second, end] = graph.nodes.as_slice() else {
             return Err(stop("missing MRT tail"));
@@ -908,7 +929,7 @@ fn prove_inner(
                     false,
                 )?;
             }
-            if mode != Mode::Ordinary && options.wave64 && node.inst.encoding().name == "ENC_SMEM" {
+            if kill_sibling && options.wave64 && node.inst.encoding().name == "ENC_SMEM" {
                 let (dst, words) = super::Tx::pixel_snapshot_span(&node.inst)?;
                 if dst + words > 106 && words == 1 {
                     state.scalar &= !(1 << (dst ^ 1));

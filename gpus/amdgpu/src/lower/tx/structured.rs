@@ -363,10 +363,10 @@ fn lower_with_slots(
     if visits.into_iter().fold(0u64, u64::saturating_add) > 65536 {
         return Err(stop("budget exceeded"));
     }
-    let unit_samples = if matches!(route, Route::Checked(_)) {
-        facts::checked(&graph, &plan, options)?
-    } else if matches!(route, Route::CheckedImages(_)) {
-        facts::checked_images(&graph, &plan, options, coverage.as_ref())?
+    let unit_samples = if let Route::Checked(proof) = route {
+        facts::checked(&graph, &plan, options, proof.math)?
+    } else if let Route::CheckedImages(recipe) = route {
+        facts::checked_images(&graph, &plan, options, coverage.as_ref(), recipe.proof.math)?
     } else {
         facts::prove(
             &graph,
