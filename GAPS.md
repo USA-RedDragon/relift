@@ -1000,6 +1000,13 @@ This table records the gaps that cannot be closed from a complete public softwar
 
 The [hardware probes](guests/supervision/tools/probes/README.md) are original MIT-licensed test programs. The Python generator contains their source and builds the cartridge images; no built images are checked in. The programs generate controlled stimuli, not hardware results. Record the image name, console and board revision, clock, power supply and unprocessed capture. See the [coverage notes](docs/coverage/supervision/notes.tsv) for the current row status.
 
+#### MAGNUM cartridge banking (unsupported)
+
+- Missing: cartridges over 128 KiB. The standard bank register selects eight 16 KiB banks. The reader recognizes layouts up to 512 KiB, but import and build refuse images the machine cannot map.
+- Why: [Potator's memory map](https://github.com/libretro/potator/blob/master/common/memorymap.c) models a 512 KiB MAGNUM cartridge. Bit 5 of `0x2026` selects the low bank bit. The low nibble of link port `0x2021` supplies the other four bank bits when `0x2022` is set for output. This is emulator evidence, not a hardware measurement.
+- Where: `guests/supervision/analyze`, `guests/supervision/stage` and `runtime/guests/supervision/machine.c`.
+- Verify: compare distinct bank markers in the switchable window and the fixed vectors on a MAGNUM board while varying both registers and the link direction.
+
 #### Stock LCD tone levels (medium, needs hardware)
 
 - Missing: calibrated optical measurements of the four stock LCD tones (`lcd.greys`). Relift covers the digital field codes. Original estimates the tint from photos of four hinged units and the spacing from an uncalibrated scan, not a hardware measurement. Black and white uses `FF/AA/55/00`.

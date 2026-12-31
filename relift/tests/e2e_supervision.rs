@@ -273,6 +273,34 @@ process.exitCode = wasi.start(instance);",
 }
 
 #[test]
+fn import_refuses_cartridges_beyond_the_standard_bank_register() {
+    let root = tiny::scratch("e2e-supervision-size");
+    let image = root.join("cart.sv");
+    let cache = root.join("cache");
+    std::fs::create_dir_all(&root).expect("scratch directory");
+    for kib in [144, 256, 512] {
+        relift_cache::write_if_changed(&image, &vec![0; kib * 1024]).expect("write image");
+        let out = tiny::relift(
+            &root,
+            &[
+                "--cache-dir",
+                cache.to_str().expect("UTF-8 cache path"),
+                "import",
+                image.to_str().expect("UTF-8 image path"),
+            ],
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "import accepted {kib} KiB");
+        let reason = format!(
+            "relift can't run Supervision cartridges over 128 KiB yet (this image is {kib} KiB)."
+        );
+        assert!(stderr.contains(&reason), "{stderr}");
+        assert!(!root.join("relift.toml").exists());
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
     if no_clang() {
         return;

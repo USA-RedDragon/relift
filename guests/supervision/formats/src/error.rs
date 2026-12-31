@@ -8,7 +8,7 @@ use std::fmt;
 pub enum Error {
     /// The image has no bytes.
     Empty,
-    /// The image is larger than the 512 KiB the bank bits reach.
+    /// The image exceeds the largest known cartridge layout.
     TooLarge(usize),
     /// The image is neither a power of two under 16 KiB nor whole banks.
     UnknownSize(usize),
@@ -21,7 +21,11 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Empty => write!(f, "malformed: the image has no bytes"),
-            Error::TooLarge(n) => write!(f, "unsupported: {n} bytes is more than 512 KiB"),
+            Error::TooLarge(n) => write!(
+                f,
+                "unsupported: {n} bytes is more than {} KiB",
+                crate::cartridge::MAX_LEN / 1024
+            ),
             Error::UnknownSize(n) => write!(
                 f,
                 "unsupported: {n} bytes is neither whole 16 KiB banks nor a smaller power of two"

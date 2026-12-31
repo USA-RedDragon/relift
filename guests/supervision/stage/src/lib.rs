@@ -19,8 +19,9 @@ use relift_stage::{
     WasiHost, WasiRuntime,
 };
 use relift_supervision::program;
-use relift_supervision_analyze::{self as analysis, Config, Image, Loc};
-use relift_supervision_formats::Cartridge;
+use relift_supervision_analyze::{self as analysis, Config, Image, Loc, MAX_BANKS};
+use relift_supervision_formats::cartridge::MAX_LEN;
+use relift_supervision_formats::{BANK, Cartridge};
 
 /// The stage of the guest table.
 pub const STAGE: Stage = Stage {
@@ -134,8 +135,20 @@ pub fn is_rom(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));
     named
-        && std::fs::metadata(path).is_ok_and(|m| m.len() <= 0x80000)
+        && std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_LEN as u64)
         && std::fs::read(path).is_ok_and(|rom| Cartridge::parse(&rom).is_ok())
+}
+
+fn runnable_cartridge(rom: &[u8]) -> Result<Cartridge, String> {
+    let cart = Cartridge::parse(rom).map_err(|e| e.to_string())?;
+    if cart.banks > MAX_BANKS {
+        return Err(format!(
+            "relift can't run Supervision cartridges over {} KiB yet (this image is {} KiB).",
+            MAX_BANKS * BANK / 1024,
+            cart.len / 1024
+        ));
+    }
+    Ok(cart)
 }
 
 fn quote(s: &str) -> String {
@@ -151,7 +164,7 @@ fn quote(s: &str) -> String {
 /// directory or `relift.toml` cannot be written.
 pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let cart = Cartridge::parse(&rom).map_err(|e| format!("{}: {e}", path.display()))?;
+    let cart = runnable_cartridge(&rom).map_err(|e| format!("{}: {e}", path.display()))?;
     let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
@@ -196,7 +209,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let input = tk.cartridge(g, ROM_FILE, None)?;
     tk.verify(&input, &input.bytes)?;
     let rom = input.bytes;
-    let cart = Cartridge::parse(&rom).map_err(|e| format!("game.rom: {e}"))?;
+    let cart = runnable_cartridge(&rom).map_err(|e| format!("game.rom: {e}"))?;
     Ok(Project {
         rom,
         banks: cart.banks,
@@ -446,6 +459,30 @@ mod tests {
         assert!(resolve("rom+0x4123@3").is_err());
         assert!(resolve("rom+0x123@4").is_err());
         assert!(resolve("rom+0x123").is_err());
+    }
+
+    #[test]
+    fn the_format_and_the_machine_have_different_size_limits() {
+        for kib in [32, 64, 128] {
+            assert!(super::runnable_cartridge(&vec![0; kib * 1024]).is_ok());
+        }
+        for kib in [144, 256, 512] {
+            let rom = vec![0; kib * 1024];
+            assert!(super::Cartridge::parse(&rom).is_ok());
+            assert_eq!(
+                super::runnable_cartridge(&rom).unwrap_err(),
+                format!(
+                    "relift can't run Supervision cartridges over 128 KiB yet (this image is {kib} KiB)."
+                )
+            );
+        }
+        for len in [129 * 1024, 513 * 1024] {
+            let rom = vec![0; len];
+            assert_eq!(
+                super::runnable_cartridge(&rom).unwrap_err(),
+                super::Cartridge::parse(&rom).unwrap_err().to_string()
+            );
+        }
     }
 
     #[test]

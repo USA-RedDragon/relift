@@ -5,7 +5,7 @@ use crate::error::{Error, Result};
 /// The bank size.
 pub const BANK: usize = 0x4000;
 
-/// The largest image the bank bits reach (32 banks).
+/// The largest known cartridge layout, including MAGNUM boards.
 pub const MAX_LEN: usize = 32 * BANK;
 
 /// The 65C02 vectors as the console sees them: from the image's last bank,
@@ -25,7 +25,7 @@ pub struct Vectors {
 pub struct Cartridge {
     /// The image length in bytes.
     pub len: usize,
-    /// The number of 16 KiB banks the bank bits address (an image under
+    /// The number of 16 KiB banks in the image (an image under
     /// 16 KiB counts as one, mirrored).
     pub banks: usize,
     /// The bank fixed at `0xC000`: the image's last.
