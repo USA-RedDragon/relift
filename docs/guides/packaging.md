@@ -231,6 +231,22 @@ next directory, with `include/` and `lib/libSDL3.a`, `lib/libopus.a` or
 `lib/libMoltenVK.a` respectively. iOS requires SDL3 and Opus. macOS can
 also build headless without them. Switch rendering requires MoltenVK.
 
+For iOS, run the helper once per target on a Mac with Xcode, Python 3,
+CMake and Ninja. A missing library error prints the command for the
+selected runtime and cache, including the runtime unpacked by a release
+build. From a source checkout, for example:
+
+```sh
+python3 -I runtime/tools/cross/ios_deps.py --cache "$HOME/relift-cache" --target ios-arm64
+relift --cache-dir "$HOME/relift-cache" build --target ios-arm64
+```
+
+Use `ios-sim-arm64` instead for the simulator. The helper downloads and
+checks the pinned sources and MoltenVK archive, builds SDL3 and Opus and
+replaces the target's library directories. `relift build` does not run it.
+To cross-build elsewhere, copy the resulting target directories to the
+same locations under that host's cache.
+
 ## macOS: app bundle
 
 The program goes into `Contents/MacOS` behind a launcher script that sets

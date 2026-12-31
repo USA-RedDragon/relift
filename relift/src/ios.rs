@@ -165,8 +165,33 @@ impl Deps {
     ///
     /// # Errors
     ///
-    /// A part missing; the message names the script that builds them.
+    /// A required static library is missing.
     pub fn find(cache_root: &Path, t: Target) -> Result<Self, BoxError> {
+        Self::for_runtime(cache_root, t, Path::new("runtime"))
+    }
+
+    fn for_runtime(cache_root: &Path, t: Target, runtime: &Path) -> Result<Self, BoxError> {
+        let script = runtime.join("tools/cross/ios_deps.py");
+        let hint = if t.sdk == "macosx" {
+            format!("provide static libraries for {}", t.name)
+        } else if script.is_file() {
+            let quote = |path: &Path| -> std::io::Result<String> {
+                Ok(crate::paths::shell_quote(
+                    &std::path::absolute(path)?.to_string_lossy(),
+                ))
+            };
+            format!(
+                "on a Mac with Xcode, CMake and Ninja, run `python3 -I {} --cache {} --target {}`",
+                quote(&script)?,
+                quote(cache_root)?,
+                t.name
+            )
+        } else {
+            format!(
+                "provide static libraries for {} or use a runtime containing tools/cross/ios_deps.py",
+                t.name
+            )
+        };
         let sdl = cache_root.join("sdk").join("sdl3").join(t.sdk_dir);
         let opus = cache_root.join("sdk").join("opus").join(t.sdk_dir);
         let mvk = Self::moltenvk(cache_root, t);
@@ -175,27 +200,14 @@ impl Deps {
             sdl3_lib: sdl.join("lib").join("libSDL3.a"),
             opus_include: opus.join("include"),
             opus_lib: opus.join("lib").join("libopus.a"),
-            moltenvk_missing: format!(
-                "{}: not found; get MoltenVK for {} with `python3 runtime/tools/cross/ios_deps.py --cache {} --target {}`",
-                mvk.display(),
-                t.name,
-                cache_root.display(),
-                t.name
-            ),
+            moltenvk_missing: format!("{}: not found; {hint}", mvk.display()),
             moltenvk: mvk.is_file().then_some(mvk),
             vpx: crate::runtime_link::find_vpx(cache_root),
             dav1d: crate::runtime_link::find_dav1d(cache_root),
         };
         for p in [&d.sdl3_lib, &d.opus_lib] {
             if !p.is_file() {
-                return Err(format!(
-                    "{}: not found; build SDL3 and libopus for {} with `python3 runtime/tools/cross/ios_deps.py --cache {} --target {}`",
-                    p.display(),
-                    t.name,
-                    cache_root.display(),
-                    t.name
-                )
-                .into());
+                return Err(format!("{}: not found; {hint}", p.display()).into());
             }
         }
         Ok(d)
@@ -307,7 +319,7 @@ impl IosBuild {
             None => Xcode::find(target)?,
         };
         let deps = if Deps::required(&cache, target) {
-            Deps::find(&cache, target)?
+            Deps::for_runtime(&cache, target, &crate::build::runtime_dir(settings)?)?
         } else {
             Deps::default()
         };
@@ -912,6 +924,52 @@ fn sign(b: &IosBuild, app: &Path, work: &Path) -> Result<String, BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ios_build_points_to_the_selected_runtime_and_cache() {
+        struct Scratch<'a>(&'a Path);
+
+        impl Drop for Scratch<'_> {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(self.0);
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!("relift ios user's {}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let _scratch = Scratch(&root);
+        let cache = root.join("cache files");
+        let runtime = root.join("custom runtime");
+        let script = runtime.join("tools/cross/ios_deps.py");
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        relift_cache::write_if_changed(&script, b"").unwrap();
+        for t in TARGETS {
+            assert!(Deps::required(&cache, t));
+            let expected = format!(
+                "python3 -I {} --cache {} --target {}",
+                crate::paths::shell_quote(&script.to_string_lossy()),
+                crate::paths::shell_quote(&cache.to_string_lossy()),
+                t.name
+            );
+            for (part, archive) in [("sdl3", "libSDL3.a"), ("opus", "libopus.a")] {
+                let err = Deps::for_runtime(&cache, t, &runtime)
+                    .unwrap_err()
+                    .to_string();
+                assert!(err.contains(archive) && err.contains(&expected), "{err}");
+                let dir = cache.join("sdk").join(part).join(t.sdk_dir).join("lib");
+                std::fs::create_dir_all(&dir).unwrap();
+                relift_cache::write_if_changed(&dir.join(archive), b"").unwrap();
+            }
+            let deps = Deps::for_runtime(&cache, t, &runtime).unwrap();
+            assert!(deps.moltenvk_missing.contains(&expected));
+        }
+        for t in MAC_TARGETS {
+            let err = Deps::for_runtime(&cache, t, &runtime)
+                .unwrap_err()
+                .to_string();
+            assert!(!err.contains("ios_deps.py"), "{err}");
+        }
+    }
 
     fn profile(name: &str, entitlements: &str, wildcard: bool, created: &str) -> Profile {
         Profile {
