@@ -100,6 +100,7 @@ jobs:
       - name: Check the runtime rules with stock macOS make
         if: runner.os == 'macOS'
         run: |
+          echo "MACOSX_DEPLOYMENT_TARGET=26.0" >> "$GITHUB_ENV"
           /usr/bin/make -C runtime --dry-run test > /dev/null
           /usr/bin/make -C runtime --dry-run MACHINE=x86_64-linux-gnu test > /dev/null
 
