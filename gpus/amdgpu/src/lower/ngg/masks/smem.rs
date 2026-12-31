@@ -4,6 +4,8 @@ use super::{Inst, NggMaskInput, NggMaskProof, Proof, Word, offen, walk};
 use crate::lower::tx::NULL;
 use std::collections::BTreeMap;
 
+pub mod first;
+
 /// The owner binds this pair to one immutable program, launch and memory view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frozen {
@@ -172,12 +174,12 @@ pub fn prove(
     prove_with_vm(words, waves, frozen, answer, None, false)
 }
 
-pub(super) fn prove_with_vm(
+pub(super) fn prove_with_vm<'a>(
     words: &[u32],
     waves: &[NggMaskInput<'_>],
     frozen: Frozen,
-    mut answer: impl FnMut(&Request) -> Reply,
-    mut vm: Option<&mut offen::OrderedRead<'_>>,
+    answer: impl FnMut(&Request) -> Reply,
+    vm: Option<&'a mut offen::OrderedRead<'a>>,
     extended: bool,
 ) -> Proof<Vec<NggMaskProof>> {
     if frozen.epoch == 0 || frozen.version == 0 {
@@ -193,50 +195,82 @@ pub(super) fn prove_with_vm(
     {
         return Err("NGG SMEM wave set");
     }
-    let mut seen = BTreeMap::new();
+    let mut memory = Memory {
+        frozen,
+        answer,
+        vm,
+        extended,
+        seen: BTreeMap::new(),
+    };
     let mut proofs = Vec::new();
     for &input in waves {
-        let mut pending = Vec::<(usize, u32)>::new();
-        let mut vector = offen::PendingVmem::default();
-        let proof = walk(words, input, |state, i| {
-            if i.encoding().name == "ENC_SMEM" {
-                let q = request(state, i, frozen)?;
-                let data = validate(&q, answer(&q), &mut seen)?;
-                for (at, word) in data.into_iter().enumerate() {
-                    state.scalar[q.dst + at] = Word::Pending;
-                    pending.push((q.dst + at, word));
-                }
-            } else if (i.encoding().name == "ENC_MUBUF"
-                || (extended && i.encoding().name == "ENC_MTBUF"))
-                && let Some(read) = vm.as_deref_mut()
-            {
-                vector.issue(state, i, frozen, &mut seen, read, extended)?;
-            } else if i.name() == "S_WAITCNT" {
-                if crate::cfg::vmem_wait_count(i).ok_or("NGG SMEM invalid wait")? == 0 {
-                    vector.retire(state);
-                }
-                if i.raw[0] & 0x3f00 == 0 {
-                    for (dst, word) in pending.drain(..) {
-                        state.scalar[dst] = Word::Known(word);
-                    }
-                }
-            } else {
-                state.step(i)?;
-                vector.check(state)?;
-                if pending
-                    .iter()
-                    .any(|&(dst, _)| state.scalar[dst] != Word::Pending)
-                {
-                    return Err(OVERLAP);
-                }
-            }
-            Ok(())
-        })?;
-        if !pending.is_empty() {
-            return Err(UNWAITED);
-        }
-        vector.finish()?;
+        let mut pending = Queue::default();
+        let proof = walk(words, input, |state, i| memory.step(state, i, &mut pending))?;
+        pending.finish()?;
         proofs.push(proof);
     }
     Ok(proofs)
+}
+
+#[derive(Default)]
+struct Queue {
+    scalar: Vec<(usize, u32)>,
+    vector: offen::PendingVmem,
+}
+
+impl Queue {
+    fn finish(&self) -> Proof<()> {
+        if !self.scalar.is_empty() {
+            return Err(UNWAITED);
+        }
+        self.vector.finish()
+    }
+}
+
+struct Memory<'a, F> {
+    frozen: Frozen,
+    answer: F,
+    vm: Option<&'a mut offen::OrderedRead<'a>>,
+    extended: bool,
+    seen: BTreeMap<u64, u32>,
+}
+
+impl<F: FnMut(&Request) -> Reply> Memory<'_, F> {
+    fn step(&mut self, state: &mut NggMaskProof, i: &Inst, pending: &mut Queue) -> Proof<()> {
+        if i.encoding().name == "ENC_SMEM" {
+            let q = request(state, i, self.frozen)?;
+            let data = validate(&q, (self.answer)(&q), &mut self.seen)?;
+            for (at, word) in data.into_iter().enumerate() {
+                state.scalar[q.dst + at] = Word::Pending;
+                pending.scalar.push((q.dst + at, word));
+            }
+        } else if (i.encoding().name == "ENC_MUBUF"
+            || self.extended && i.encoding().name == "ENC_MTBUF")
+            && let Some(read) = self.vm.as_deref_mut()
+        {
+            pending
+                .vector
+                .issue(state, i, self.frozen, &mut self.seen, read, self.extended)?;
+        } else if i.name() == "S_WAITCNT" {
+            if crate::cfg::vmem_wait_count(i).ok_or("NGG SMEM invalid wait")? == 0 {
+                pending.vector.retire(state);
+            }
+            if i.raw[0] & 0x3f00 == 0 {
+                for (dst, word) in pending.scalar.drain(..) {
+                    state.scalar[dst] = Word::Known(word);
+                }
+            }
+        } else {
+            state.step(i)?;
+            pending.vector.check(state)?;
+            if pending
+                .scalar
+                .iter()
+                .any(|&(dst, _)| state.scalar[dst] != Word::Pending)
+            {
+                return Err(OVERLAP);
+            }
+        }
+        Ok(())
+    }
 }
