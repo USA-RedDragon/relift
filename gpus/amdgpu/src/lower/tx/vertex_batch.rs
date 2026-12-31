@@ -150,11 +150,19 @@ impl Batch {
     }
 
     pub(super) fn ngg(t: &mut Tx, n: u32) -> Res<Self> {
-        t.waves = Some(1);
         let base = t.cu(0);
         let count = t.cu(n);
         let launch = WaveLaunch::dense(t, base, count);
-        launch.begin(t, |t, lane| t.set_vreg(5, lane, lane))?;
+        if t.wave64 {
+            let index = t.io_var(STORAGE_INPUT, t.u32t, None, Some(29));
+            let wave = t.ld(index);
+            let payload = t.load_at(wave);
+            let merged = t.opk(op::SHIFT_LEFT_LOGICAL, wave, 24);
+            t.set_sreg(3, merged);
+            t.set_vreg(5, base, payload);
+        } else {
+            launch.begin(t, |t, lane| t.set_vreg(5, lane, lane))?;
+        }
         Ok(Self {
             base,
             publish: launch.publish,

@@ -36,13 +36,22 @@ pub(in crate::lower) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
             "NGG group needs one wave32 AUTO triangle list and one LDS block".into(),
         ));
     }
+    validate(p, n, &[5])?;
+    let mut options = o.clone();
+    options.stage = Stage::Compute;
+    translate(p, &options, Variant::NggCompute(n))
+}
+
+pub(super) fn validate(p: &[Inst], n: u32, inputs: &[u8]) -> Res<()> {
     let [body @ .., pos, a, b, end] = p else {
         return Err(LowerError::Unsupported("NGG export tail".into()));
     };
     super::check_vertex_exports(&p[body.len()..])?;
     let mut exec = prefix(n);
     let mut defined = [0u32; 256];
-    defined[5] = exec;
+    for &reg in inputs {
+        defined[usize::from(reg)] = exec;
+    }
     let mut address = [false; 256];
     let mut constant = [None; 256];
     let mut written = [false; 128];
@@ -169,7 +178,5 @@ pub(in crate::lower) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     {
         return unsupported(end, "NGG incomplete exports");
     }
-    let mut options = o.clone();
-    options.stage = Stage::Compute;
-    translate(p, &options, Variant::NggCompute(n))
+    Ok(())
 }

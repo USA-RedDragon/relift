@@ -2102,6 +2102,7 @@ fn static_barriers(p: &[Inst], live: &[bool], pred: &[Vec<usize>]) -> Res<u32> {
 }
 
 pub(super) mod discard;
+pub(super) mod fast_emit;
 mod layered;
 pub(super) mod projected;
 mod projected_proof;
@@ -3162,6 +3163,7 @@ fn translate_with_distance(
         t.indexed_bank = Some(var);
     }
     let batch = if let Some(n) = ngg {
+        t.waves = Some(o.workgroup.unwrap().threads[0].div_ceil(t.width()));
         Some(vertex_batch::Batch::ngg(&mut t, n)?)
     } else if packed {
         Some(vertex_batch::Batch::begin(&mut t, o.user_sgprs, recorded)?)

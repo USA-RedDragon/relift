@@ -86,6 +86,7 @@ pub use sampled_inputs::SampledInputs;
 mod smem;
 mod tx;
 pub(crate) use tx::ci::compute_wave;
+pub use tx::fast_emit::lower_ps5_fast_wave64;
 pub use tx::lower_mixed_center_wave;
 pub use tx::{
     CheckedBuffer, CheckedDescriptor, CheckedPixel, CheckedRead, CheckedSite, CheckedSlice,
