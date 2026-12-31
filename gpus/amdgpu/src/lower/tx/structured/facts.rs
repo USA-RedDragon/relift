@@ -12,6 +12,7 @@ pub(super) mod firstlane;
 mod forkcover;
 use depth::Depth;
 pub(super) mod pixmath;
+mod pixsmem;
 mod sdwa;
 
 pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
@@ -251,30 +252,16 @@ impl Facts {
         if self.exported {
             return Err(stop("PIX1 read after DONE"));
         }
-        let scalar = i.encoding().name == "ENC_SMEM";
+        if i.encoding().name == "ENC_SMEM" {
+            return self.live_smem(i, options, row);
+        }
         for &src in &row.read {
             match src {
-                Register::Scalar(126 | 127) if !scalar => (),
+                Register::Scalar(126 | 127) => (),
                 Register::Scalar(r @ 0..=105) => self.source(r)?,
                 Register::Vector(v @ 0..=255) => self.source(256 + v)?,
                 _ => return Err(stop("PIX1 invalid read operand")),
             }
-        }
-        if scalar {
-            if self.retired {
-                return Err(stop("PIX1 scalar after retirement"));
-            }
-            let (dst, words) = super::Tx::pixel_snapshot_span(i)?;
-            if dst + words > 106
-                || !row
-                    .write
-                    .iter()
-                    .copied()
-                    .eq((dst..dst + words).map(Register::Scalar))
-            {
-                return Err(stop("PIX1 scalar span"));
-            }
-            return self.issue(i, options);
         }
         if !row.read.contains(&Register::Scalar(126)) || !self.full {
             return Err(stop("PIX1 vector issue"));

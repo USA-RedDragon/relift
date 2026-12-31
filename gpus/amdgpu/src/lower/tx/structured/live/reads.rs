@@ -75,10 +75,7 @@ impl Read {
                     2
                 };
                 let offset = y >> 25;
-                if !root.is_multiple_of(roots)
-                    || dst + words > 106
-                    || !matches!(offset, 0..=105 | NULL)
-                {
+                if !root.is_multiple_of(roots) || !matches!(offset, 0..=107 | NULL) {
                     return Err(stop("PIX1 scalar registers"));
                 }
                 if x & 0x3e000 != 0 || y & 0x01f0_0003 != 0 {
@@ -165,7 +162,12 @@ impl Read {
             }
             _ => return Err(stop("PIX1 memory encoding")),
         };
-        if read.root + read.roots > 106
+        let limit = if matches!(read.kind, Kind::Scalar) {
+            108
+        } else {
+            106
+        };
+        if read.root + read.roots > limit
             || read.addr + read.addrs > 256
             || read.dst + read.words > 256
         {
@@ -183,7 +185,7 @@ pub(super) fn access(i: &Inst) -> Res<RegisterAccess> {
     for s in r.root..r.root + r.roots {
         row.record(Scalar(s), false);
     }
-    if r.offset < 106 {
+    if r.offset < 108 {
         row.record(Scalar(r.offset), false);
     }
     for v in r.addr..r.addr + r.addrs {
