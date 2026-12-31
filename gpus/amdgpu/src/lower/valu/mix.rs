@@ -134,10 +134,7 @@ impl Tx {
             if let Some(fault) = stop {
                 let mag = t.opk(op::BITWISE_AND, result, 0x7fff);
                 let nan = t.testk(op::U_GREATER_THAN, mag, 0x7c00);
-                let flag = t.selk(nan, 1 << 11, 0);
-                let old = t.ld(fault);
-                let next = t.op(op::BITWISE_OR, old, flag);
-                t.st(fault, next);
+                t.arithmetic_fault(fault, nan);
             }
             target.store(t, dst, lane, result, 2);
             Ok(())

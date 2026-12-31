@@ -114,7 +114,7 @@ impl Tx {
             let bad = t.not_b(ok);
             if let Some(ptr) = worker {
                 let old = t.ld(ptr);
-                let failed = t.opk(op::BITWISE_OR, old, 1 << 10);
+                let failed = t.opk(op::BITWISE_OR, old, crate::lower::tx::FAST_IMAGE_FAULT);
                 let next = t.sel(bad, failed, old);
                 t.st(ptr, next);
             } else {

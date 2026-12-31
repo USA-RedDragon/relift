@@ -5,7 +5,15 @@ use super::{EXEC_LO, Inst, LowerError, Options, Res, Stage, Tx, VCC_LO, op, unsu
 use crate::table::flag;
 use crate::{Decode, Isa};
 
-const NAN_PAYLOAD: u32 = 1 << 11;
+impl Tx {
+    pub(in crate::lower) fn arithmetic_fault(&mut self, fault: u32, bad: u32) {
+        let flag = self.selk(bad, super::FAST_ARITHMETIC_FAULT, 0);
+        let old = self.ld(fault);
+        let next = self.op(op::BITWISE_OR, old, flag);
+        self.st(fault, next);
+    }
+}
+
 const MODE: &str = "FAST ALU requires PS5 Wave64 FLOAT_MODE c0, IEEE off, DX10_CLAMP on";
 
 fn arithmetic(i: &Inst) -> Res<()> {
@@ -126,7 +134,7 @@ pub(super) fn emit(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
             t.lanes(exec, |t, lane| {
                 let value = t.vreg(dst, lane);
                 let bad = t.is_nan(value);
-                wave.fail(t, bad, NAN_PAYLOAD);
+                t.arithmetic_fault(wave.fault, bad);
                 Ok(())
             })?;
         }
@@ -197,7 +205,7 @@ fn probe(t: &mut Tx, wave: Wave, k: usize, i: &Inst) -> Res<()> {
     }
     let input = t.sreg(7);
     let inject = t.nz(input);
-    wave.fail(t, inject, 1 << 10);
+    wave.fail(t, inject, super::FAST_IMAGE_FAULT);
     emit(t, wave, k, i)?;
     t.when(inject, |t| {
         let at = base(t, wave);

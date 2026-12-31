@@ -33,6 +33,12 @@ use crate::Inst;
 use relift_gpu_nv::spirv::{Module, inst, op, str_words};
 use std::collections::BTreeMap;
 
+/// Worker bit 10 belongs to RESINFO descriptor or mip rejection. Register
+/// readiness is checked statically and never writes worker fault bits.
+pub(super) const FAST_IMAGE_FAULT: u32 = 1 << 10;
+/// Worker bit 11 covers arithmetic results without an exact publication proof.
+const FAST_ARITHMETIC_FAULT: u32 = 1 << 11;
+
 const STORAGE_FUNCTION: u32 = 7;
 const STORAGE_BUFFER: u32 = 12;
 const DECO_BLOCK: u32 = 2;
