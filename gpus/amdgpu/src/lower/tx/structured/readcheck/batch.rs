@@ -73,22 +73,52 @@ pub(super) fn header(t: &mut Tx, request: u32, sites: u32) {
 }
 
 impl View<'_> {
-    pub(super) fn batch(&self, t: &mut Tx, start: u32, count: u32) {
+    pub(super) fn batch(&self, t: &mut Tx, start: u32, count: u32, split: bool) {
         if count == 0 {
             return;
         }
-        let mut ready = t.m.c_bool(true);
+        let mut ready = if self.helpers {
+            t.m.c_bool(true)
+        } else {
+            self.real
+        };
+        let mut first = t.cu(0);
+        let no = t.m.c_bool(false);
+        let resource = t.cu(fault::RESOURCE);
+        let request = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[self.request, 0]);
+        let room = t.testk(op::U_GREATER_THAN_EQUAL, request, 12);
+        let data = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[self.data, 0]);
         for site in start..start + count {
-            let (hit, fields) = self.probe(t, site, false);
-            ready = t.and_b(ready, hit);
-            let [miss, next] = [(); 2].map(|_| t.m.id());
-            t.m.emit_void(op::SELECTION_MERGE, &[next, 0]);
-            t.m.emit_void(op::BRANCH_CONDITIONAL, &[hit, next, miss]);
-            t.m.emit_void(op::LABEL, &[miss]);
-            self.report(t, 1 + 12 * site, &fields);
-            t.m.emit_void(op::BRANCH, &[next]);
-            t.m.emit_void(op::LABEL, &[next]);
+            let needed = 5 + 28 * (site + 1 + u32::from(split));
+            let fits = t.testk(op::U_GREATER_THAN_EQUAL, data, needed);
+            let sized = t.and_b(room, fits);
+            let clean = t.testk(op::I_EQUAL, first, 0);
+            let skipped = t.sel(clean, resource, first);
+            let readable = t.and_b(clean, sized);
+            let [read, skip, merge] = [(); 3].map(|_| t.m.id());
+            t.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+            t.m.emit_void(op::BRANCH_CONDITIONAL, &[readable, read, skip]);
+            t.m.emit_void(op::LABEL, &[read]);
+            let (fault, hit, fields) = self.probe(t, site, split);
+            let valid = t.testk(op::I_EQUAL, fault, 0);
+            let found = t.and_b(valid, hit);
+            let all = t.and_b(ready, found);
+            let absent = t.not_b(hit);
+            let missing = t.and_b(valid, absent);
+            let publish = t.and_b(self.real, missing);
+            let slot = if self.proof.runs.is_some() {
+                1 + 12 * site
+            } else {
+                0
+            };
+            let done = t.guarded(publish, |t| self.claim(t, slot, &fields));
+            t.m.emit_void(op::BRANCH, &[merge]);
+            t.m.emit_void(op::LABEL, &[skip]);
+            t.m.emit_void(op::BRANCH, &[merge]);
+            t.m.emit_void(op::LABEL, &[merge]);
+            first = t.m.emit(op::PHI, t.u32t, &[fault, done, skipped, skip]);
+            ready = t.m.emit(op::PHI, t.boolt, &[all, done, no, skip]);
         }
-        require(t, ready, |_| {});
+        require(t, ready, |t| t.fault(first));
     }
 }

@@ -46,8 +46,9 @@ pub(super) struct Proof {
 /// no early tests, immutable launch and inputs, no publication until a clean
 /// fence and host validation. Quad programs require fragment quad control,
 /// maximal reconvergence and fine rasterization, like checked images. They
-/// retain helpers but reject a leading cutoff. Otherwise helpers and pixels
-/// retired by the leading position test exit before any request.
+/// retain helpers but reject a leading cutoff. Other helpers retire at the
+/// first read group. No helper publishes requests or faults, even on paths
+/// without reads. A leading position test retires pixels before requests.
 /// For ADDTID, the caller guarantees enough private, wave-disjoint LDS.
 /// GLOBAL uses the same immutable root; a three-word read occupies two
 /// contiguous sites (two words then one), never a four-word overfetch.
@@ -294,7 +295,8 @@ fn load(i: &crate::Inst, dst: u32, words: u32, opcode: u32) -> Res<(u32, Checked
 pub(super) struct View<'a> {
     proof: &'a Proof,
     descriptors: &'a [checkeddesc::CheckedDescriptor],
-    reporter: Option<u32>,
+    real: u32,
+    helpers: bool,
     request: u32,
     data: u32,
 }
@@ -334,12 +336,6 @@ fn check(t: &mut Tx, valid: u32, fault: u32) {
 
 impl Proof {
     pub(super) fn bind(&self, t: &mut Tx, helpers: bool) -> View<'_> {
-        let helper = t.helper_invocation();
-        let helper = t.m.emit(op::LOAD, t.boolt, &[helper]);
-        let real = t.not_b(helper);
-        if !helpers {
-            require(t, real, |_| {});
-        }
         if let Some(k) = self.cutoff {
             let zero = t.cu(0);
             let x = t.vreg(2, zero);
@@ -356,7 +352,8 @@ impl Proof {
         View {
             proof: self,
             descriptors: &[],
-            reporter: helpers.then_some(real),
+            real: t.checked_real.expect("checked pixel launch"),
+            helpers,
             request,
             data,
         }
@@ -376,57 +373,47 @@ impl View<'_> {
     }
 
     fn report(&self, t: &mut Tx, start: u32, fields: &[u32; 12]) {
-        if let Some(real) = self.reporter {
-            require(t, real, |_| {});
-        }
+        t.guarded(self.real, |t| self.claim(t, start, fields));
+    }
+
+    fn claim(&self, t: &mut Tx, start: u32, fields: &[u32; 12]) {
         let p = ptr(t, self.request, start);
         let z = t.cu(0);
         let one = t.cu(1);
         let old =
             t.m.emit(op::ATOMIC_COMPARE_EXCHANGE, t.u32t, &[p, one, z, z, one, z]);
         let winner = t.testk(op::I_EQUAL, old, 0);
-        let [write, done] = [(); 2].map(|_| t.m.id());
-        t.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
-        t.m.emit_void(op::BRANCH_CONDITIONAL, &[winner, write, done]);
-        t.m.emit_void(op::LABEL, &[write]);
-        for (i, &field) in fields.iter().enumerate().skip(1) {
-            let p = ptr(t, self.request, start + i as u32);
-            t.st(p, field);
-        }
-        t.m.emit_void(op::BRANCH, &[done]);
-        t.m.emit_void(op::LABEL, &[done]);
+        t.guarded(winner, |t| {
+            for (i, &field) in fields.iter().enumerate().skip(1) {
+                let p = ptr(t, self.request, start + i as u32);
+                t.st(p, field);
+            }
+        });
     }
 
-    fn probe(&self, t: &mut Tx, site: u32, split: bool) -> (u32, [u32; 12]) {
+    fn probe(&self, t: &mut Tx, site: u32, split: bool) -> (u32, u32, [u32; 12]) {
         let s = self.proof.sites[site as usize];
         let slot = 5 + 28 * site;
-        for (buf, needed) in [
-            (self.request, 12),
-            (self.data, slot + if split { 56 } else { 28 }),
-        ] {
-            let len = t.m.emit(op::ARRAY_LENGTH, t.u32t, &[buf, 0]);
-            let valid = t.testk(op::U_GREATER_THAN_EQUAL, len, needed);
-            check(t, valid, fault::RESOURCE);
-        }
+        let mut checks = Vec::with_capacity(7);
         let lo = t.sreg(s.root);
         let hi = t.sreg(s.root + 1);
         let base = t.pair(lo, hi);
         let (dynamic, va) = if let Some(&read) = self.proof.recipes.get(site as usize) {
             let extent = self.load(t, 4);
-            let (offset, va) = roots::address(t, read, base, extent);
+            let (offset, va) = roots::address(t, read, base, extent, &mut checks);
             (Some(offset), va)
         } else {
             let last = s.offset + if split { 12 } else { s.words * 4 };
             let nonzero = t.nz64(base);
             let fits = t.testk64(op::U_LESS_THAN_EQUAL, base, (1 << 48) - u64::from(last));
             let valid = t.and_b(nonzero, fits);
-            check(t, valid, fault::WRAP);
+            checks.push((valid, fault::WRAP));
             let low = t.opk(op::BITWISE_AND, lo, 3);
             let aligned = t.testk(op::I_EQUAL, low, 0);
-            check(t, aligned, fault::MISALIGNED);
+            checks.push((aligned, fault::MISALIGNED));
             let extent = self.load(t, 4);
             let within = t.testk(op::U_GREATER_THAN_EQUAL, extent, last);
-            check(t, within, fault::OUTSIDE);
+            checks.push((within, fault::OUTSIDE));
             let va = t.opk64(op::I_ADD, base, u64::from(s.offset));
             (None, va)
         };
@@ -450,7 +437,12 @@ impl View<'_> {
             let equal = t.test(op::I_EQUAL, value, expected);
             hit = t.and_b(hit, equal);
         }
-        (hit, fields)
+        let mut first = t.cu(0);
+        for (valid, fault) in checks.into_iter().rev() {
+            let bits = t.cu(fault);
+            first = t.sel(valid, first, bits);
+        }
+        (first, hit, fields)
     }
 
     pub(super) fn issue(&self, t: &mut Tx, node: usize, i: &crate::Inst) -> bool {
@@ -466,12 +458,12 @@ impl View<'_> {
     }
 
     fn copy(&self, t: &mut Tx, site: u32, dst: u32, split: bool) {
-        if let Some(runs) = &self.proof.runs {
-            self.batch(t, site, runs[site as usize]);
-        } else {
-            let (hit, fields) = self.probe(t, site, split);
-            require(t, hit, |t| self.report(t, 0, &fields));
-        }
+        let count = self
+            .proof
+            .runs
+            .as_ref()
+            .map_or(1, |runs| runs[site as usize]);
+        self.batch(t, site, count, split);
         let s = self.proof.sites[site as usize];
         let slot = 5 + 28 * site;
         for j in 0..s.words {

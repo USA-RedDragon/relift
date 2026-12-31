@@ -147,6 +147,7 @@ pub(super) struct Tx {
     pub(super) quad: bool,
     frag_coord: Option<u32>,
     helper_invocation: Option<u32>,
+    checked_real: Option<u32>,
     pub(super) discard: bool,
     pub flat_param0: bool,
     pub flat_params: u32,
@@ -289,6 +290,7 @@ impl Tx {
             quad: false,
             frag_coord: None,
             helper_invocation: None,
+            checked_real: None,
             discard: false,
             flat_param0: o.flat_param0,
             flat_params: 0,
@@ -641,11 +643,31 @@ impl Tx {
             let f = self.load_word(KAT_FAULT);
             let f = self.op(op::BITWISE_OR, f, bits);
             self.store_word(KAT_FAULT, f);
+        } else if let Some(real) = self.checked_real {
+            let failed = self.testk(op::I_NOT_EQUAL, bits, 0);
+            let publish = self.and_b(real, failed);
+            self.guarded(publish, |t| t.write_fault(bits));
         } else {
-            let i = self.cu(ABI_FAULT);
-            let p = self.ptr(i);
-            self.atomic(op::ATOMIC_OR, p, bits);
+            self.write_fault(bits);
         }
+    }
+
+    fn write_fault(&mut self, bits: u32) {
+        let i = self.cu(ABI_FAULT);
+        let p = self.ptr(i);
+        self.atomic(op::ATOMIC_OR, p, bits);
+    }
+
+    fn guarded(&mut self, condition: u32, emit: impl FnOnce(&mut Tx)) -> u32 {
+        let [run, done] = [(); 2].map(|_| self.m.id());
+        self.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[condition, run, done]);
+        self.m.emit_void(op::LABEL, &[run]);
+        emit(self);
+        self.m.emit_void(op::BRANCH, &[done]);
+        self.m.emit_void(op::LABEL, &[done]);
+        done
     }
 
     /// RDNA §§3.3 and 12 (SOPP): scalar even with EXEC zero; TrapID is

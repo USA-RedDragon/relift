@@ -203,6 +203,48 @@ fn batch_attempt_budget() {
 }
 
 #[test]
+fn checked_read_exit_budget() {
+    for n in [33usize, 128, 384] {
+        let words = loads(n, 32);
+        let (module, sites) = CheckedSite::lower_batch_v2(&words, &options()).unwrap();
+        assert_eq!(sites.len(), n);
+        let mut body = &module[5..];
+        let mut helper = None;
+        let mut flags = Vec::new();
+        let mut helper_edges = Vec::new();
+        let mut label = 0;
+        let mut helper_exit = false;
+        let mut exits = 0;
+        let mut claims = 0;
+        let mut instructions = 0;
+        while let Some(&word) = body.first() {
+            match word as u16 {
+                op::DECORATE if body[2] == 11 && body[3] == 23 => helper = Some(body[1]),
+                op::LOAD if Some(body[3]) == helper => flags.push(body[2]),
+                op::LOGICAL_NOT if flags.contains(&body[3]) => flags.push(body[2]),
+                op::BRANCH_CONDITIONAL if flags.contains(&body[1]) => {
+                    helper_edges.extend_from_slice(&body[2..4]);
+                }
+                op::LABEL => label = body[1],
+                op::KILL => {
+                    helper_exit |= helper_edges.contains(&label);
+                    exits += 1;
+                }
+                op::ATOMIC_COMPARE_EXCHANGE => claims += 1,
+                _ => (),
+            }
+            body = &body[(word >> 16) as usize..];
+            instructions += 1;
+        }
+        println!("sites={n} instructions={instructions} exits={exits} claims={claims}");
+        assert!(!flags.is_empty());
+        assert_eq!(claims, n);
+        assert!(exits <= 2 + n.div_ceil(32), "checked read exit budget: {n}");
+        assert!(!helper_exit, "helper-only exit");
+    }
+}
+
+#[test]
 fn batch_site_boundaries() {
     for n in [33, 34, 64, 65, 128, 256, 384] {
         let words = loads(n, 32);

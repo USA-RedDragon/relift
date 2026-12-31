@@ -429,6 +429,11 @@ fn lower_with_slots(
     t.m.emit_void(op::FUNCTION, &[void, main, 0, ty]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice = t.m.body.len();
+    if matches!(route, Route::Checked(_) | Route::CheckedImages(_)) {
+        let helper = t.helper_invocation();
+        let inactive = t.m.emit(op::LOAD, t.boolt, &[helper]);
+        t.checked_real = Some(t.not_b(inactive));
+    }
     if sampled {
         let limit = if unlinked { 0 } else { 31 };
         t.flat_params = SampledInputs::prove(

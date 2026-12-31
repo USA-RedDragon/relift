@@ -1,7 +1,6 @@
 use super::super::{dpp, facts, image_forms, scalar};
 use super::{
-    CheckedSite, Graph, Options, Proof, Res, Tx, batch, build, check, coverage, fault, op, pointer,
-    stop,
+    CheckedSite, Graph, Options, Proof, Res, Tx, batch, build, coverage, fault, op, pointer, stop,
 };
 use crate::Inst;
 use crate::cfg::{WaveSize, scalar_writes};
@@ -175,20 +174,26 @@ pub(in super::super) fn prove(graph: &Graph, options: &Options, proof: &mut Proo
     Ok(())
 }
 
-pub(super) fn address(t: &mut Tx, read: CheckedRead, base: u32, extent: u32) -> (u32, u32) {
+pub(super) fn address(
+    t: &mut Tx,
+    read: CheckedRead,
+    base: u32,
+    extent: u32,
+    checks: &mut Vec<(u32, u32)>,
+) -> (u32, u32) {
     let s = read.site;
     let delta = match read.offset_register {
         Some(r) => t.sreg(r),
         None => t.cu(0),
     };
     let fits = t.testk(op::U_LESS_THAN_EQUAL, delta, i32::MAX as u32 - s.offset);
-    check(t, fits, fault::OUTSIDE);
+    checks.push((fits, fault::OUTSIDE));
     let offset = t.opk(op::I_ADD, delta, s.offset);
     let end = t.opk(op::I_ADD, offset, 4 * s.words);
     let within = t.test(op::U_GREATER_THAN_EQUAL, extent, end);
-    check(t, within, fault::OUTSIDE);
+    checks.push((within, fault::OUTSIDE));
     let base = if read.buffer {
-        super::scalarbuffer::address(t, base, s.root, end)
+        super::scalarbuffer::address(t, base, s.root, end, checks)
     } else {
         base
     };
@@ -196,11 +201,11 @@ pub(super) fn address(t: &mut Tx, read: CheckedRead, base: u32, extent: u32) -> 
     let bits = t.op(op::BITWISE_OR, lo, delta);
     let low = t.opk(op::BITWISE_AND, bits, 3);
     let aligned = t.testk(op::I_EQUAL, low, 0);
-    check(t, aligned, fault::MISALIGNED);
+    checks.push((aligned, fault::MISALIGNED));
     let nonzero = t.nz64(base);
     let fits = t.testk64(op::U_LESS_THAN, base, 1 << 48);
     let valid = t.and_b(nonzero, fits);
-    check(t, valid, fault::WRAP);
+    checks.push((valid, fault::WRAP));
     let displacement = t.zext(offset);
     let va = t.op64(op::I_ADD, base, displacement);
     let fits = t.testk64(
@@ -208,6 +213,6 @@ pub(super) fn address(t: &mut Tx, read: CheckedRead, base: u32, extent: u32) -> 
         va,
         (1 << 48) - u64::from(4 * s.words),
     );
-    check(t, fits, fault::WRAP);
+    checks.push((fits, fault::WRAP));
     (offset, va)
 }

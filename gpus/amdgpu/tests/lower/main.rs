@@ -5,6 +5,7 @@
 //! model in the test or as a constant the page's functional examples give.
 
 mod cfg;
+mod checked_reads;
 mod cmpx;
 mod common;
 mod cos;
