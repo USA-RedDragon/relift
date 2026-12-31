@@ -295,6 +295,30 @@ static void mat_mixed(const rlvk_dev *device)
     rl_orbis_pm4_free(w.p);
 }
 
+/** @brief Alternate mip values across remaps. Two consecutive changes
+ * suppress recording until the first stable draw; isolated edits rearm at once. */
+static void mat_remaps(const rlvk_dev *device, uint64_t io)
+{
+    mat_walk w = mat_make(device, 0);
+    CHECK(w.p);
+    uint64_t alias = mat_src + 2 * MAT_SIZE;
+    const unsigned edits[] = { 0, 0, 1, 1, 1, 0, 0, 1, 0, 1, 0 };
+    const unsigned uploads[] = { 2, 0, 2, 2, 2, 2, 0, 2, 0, 2, 0 };
+    uint8_t value = 0x77;
+    for (unsigned i = 0; i < sizeof edits / sizeof *edits; ++i) {
+        if (edits[i]) {
+            value ^= 1;
+            CHECK(texture_map(io, alias, MAT_SIZE, MAT_SIZE, RL_ORBIS_PROT_GPU_READ | RL_ORBIS_PROT_GPU_WRITE));
+            CHECK(rl_orbis_agc_write(alias + 3 * MAT_PAGE, &value, 1));
+            CHECK_EQ(rl_orbis_munmap(alias, MAT_SIZE), 0);
+        }
+        CHECK(mat_run(&w, 1));
+        CHECK(mat_pixels(w.dst, 0xff332200u | value));
+        CHECK_EQ(mat_copies, uploads[i]);
+    }
+    rl_orbis_pm4_free(w.p);
+}
+
 static void mat_test(bool parallel)
 {
     CHECK(rl_orbis_compute_require());
@@ -366,6 +390,12 @@ static void mat_test(bool parallel)
         CHECK_EQ(rl_orbis_munmap(alias, MAT_SIZE), 0);
         CHECK(mat_run(&w, 1));
         CHECK_EQ(mat_copies, 2);
+        CHECK(mat_run(&w, 1));
+        CHECK(mat_pixels(w.dst, 0xff332277));
+        unsigned reseed_uploads = mat_copies;
+        CHECK_EQ(reseed_uploads, 2);
+        CHECK(mat_run(&w, 1));
+        CHECK_EQ(mat_copies, 0);
         for (unsigned i = 0; i < 4096; ++i)
             CHECK(rl_orbis_texture_version(mat_src, MAT_PAGE, 0));
         CHECK(mat_run(&w, 1));
@@ -387,6 +417,7 @@ static void mat_test(bool parallel)
         w.views[1].extra_mips[0].address = alias;
         CHECK(!mat_run(&w, 1));
         CHECK(strstr(w.p->error, "guest texture mip read failed"));
+        mat_remaps(&device, io);
     }
     rl_orbis_pm4_free(w.p);
     rl_orbis_versions_enable(false);

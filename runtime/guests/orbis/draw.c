@@ -156,6 +156,8 @@ typedef struct rl_orbis_draw_spare {
     draw_sets idle_sets;
     texture_content *inputs;
     unsigned ninputs;
+    bool remapped;
+    uint64_t sample_map;
     rl_orbis_tile_workers workers;
     draw_target targets[TARGETS];
     draw_buffer buffers[BUFFERS];
@@ -180,6 +182,7 @@ typedef struct draw_job {
     draw_target outputs[TARGETS];
     bool kept_sample, reused_upload;
     uint64_t *versions;
+    uint64_t sample_map;
     PFN_vkCmdClearColorImage clear;
     VkClearColorValue clear_value;
     draw_spare *spare;
@@ -867,8 +870,8 @@ static void keep_uploads(draw_spare *s, draw_job *j, const rl_orbis_texture *vie
          * already has the exact view, even after the spare was detached. */
         if (j->versions && j->versions[i] && !s->inputs)
             s->inputs = calloc(TEXTURES, sizeof *s->inputs);
-        if (s->inputs) {
-            s->inputs[kept].version = j->versions ? j->versions[i] : 0;
+        if (s->inputs && j->versions) {
+            s->inputs[kept].version = j->versions[i];
             if (s->inputs[kept].version && (!j->uploads[i].image || kept != i))
                 s->inputs[kept].texture = views[i];
         }
@@ -883,7 +886,7 @@ static void keep_uploads(draw_spare *s, draw_job *j, const rl_orbis_texture *vie
         drop_texture(s);
     memmove(s->textures + kept, s->textures, s->ntextures * sizeof *s->textures);
     memcpy(s->textures, j->uploads, kept * sizeof *s->textures);
-    s->ninputs = s->inputs ? kept : 0;
+    s->ninputs = s->inputs && j->versions ? kept : 0;
     s->ntextures += kept;
     s->texture_bytes += bytes;
 }
@@ -917,6 +920,8 @@ static void save_spare(rl_orbis_pm4 *p, draw_job *j, const rl_orbis_texture *vie
         keep_target(s, j->producer);
         j->producer = (draw_target){ 0 };
     }
+    s->remapped = j->sample_map && s->sample_map && s->sample_map != j->sample_map;
+    s->sample_map = j->sample_map;
     keep_uploads(s, j, views);
     p->published_color = false;
     while (slots) {
@@ -6181,10 +6186,21 @@ static bool execute(const rl_orbis_draw_programs *programs, rl_orbis_pm4 *p, con
                     return rl_orbis_pm4_fail(p, k, "HTILE metadata overlaps texture mip");
         }
     }
-    size_t versions = p->versioned_input && textures && pair->texture[0].combined ? textures * sizeof(uint64_t) : 0;
+    /** @brief A remap revokes the entire observation index. After two in a
+     * row, reload without rebuilding it until the map settles. A stable map
+     * only admits a lookup, never a hit without the full locked proof. */
+    uint64_t sample_map = 0;
+    size_t versions = 0;
+    if (p->versioned_input && textures && pair->texture[0].combined) {
+        const draw_spare *s = p->draw_spare;
+        sample_map = __atomic_load_n(&rl_orbis_vm()->map_gen, __ATOMIC_ACQUIRE);
+        if (!s || !s->remapped || s->sample_map == sample_map)
+            versions = textures * sizeof(uint64_t);
+    }
     draw_job *j = calloc(1, sizeof *j + textures * sizeof *j->uploads + versions + metadata + 2 * ht->pitch);
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
+    j->sample_map = sample_map;
     j->dcc = (uint8_t *)(j->uploads + textures);
     if (versions) {
         j->versions = (uint64_t *)(void *)j->dcc;
