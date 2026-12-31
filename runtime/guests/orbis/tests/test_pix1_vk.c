@@ -214,7 +214,7 @@ static atomic_bool cancelled;
 static const rlvk_dev *real;
 static rlvk_dev device;
 static unsigned submits, waits, invalidations, flushes;
-static bool changed;
+static bool changed, current_before_loss;
 static enum {
     CLEAN, MISSING, CANCEL, STALE, WAIT_FAIL, LOSS, FAULT_READ, COLOR_READ, FLUSH, SUBMIT,
     TICKET, VIEW, LIMIT, NO_COLOR, EXTRA_COLOR, DEPTH, BACKING, Z_STALE,
@@ -240,8 +240,10 @@ static rlvk_result RLVK_CALL wait_for_draw(rlvk_handle d, uint32_t n, const rlvk
     rlvk_result result = real->checked_WaitForFences(d, n, fences, all, timeout);
     if (!result && injection == WAIT_FAIL)
         return 2;
-    if (!result && injection == LOSS)
+    if (!result && injection == LOSS) {
+        current_before_loss = rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token);
         return RLVK_ERROR_DEVICE_LOST;
+    }
     return result;
 }
 
@@ -382,8 +384,12 @@ static void failure(bool texture, const char *expected, unsigned queues, unsigne
     CHECK(submits == queues && waits == fences && invalidations == reads);
     CHECK(changed == (injection == STALE || injection == Z_STALE));
     CHECK(rl_vkdev_lost() == (injection == LOSS));
-    if (injection != STALE)
+    if (injection == LOSS) {
+        CHECK(current_before_loss);
+        CHECK(!rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token));
+    } else if (injection != STALE) {
         CHECK(rl_orbis_unchanged(base, sizeof seed, owner.ranges[0].token));
+    }
     if (injection == WAIT_FAIL)
         rl_vkdev_reap();
     orbis_ci_test_device(NULL);
