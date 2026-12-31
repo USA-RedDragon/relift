@@ -55,6 +55,13 @@ impl Plan {
         {
             return Err(stop("PIX1 derivative backedge"));
         }
+        if graph.nodes[..first]
+            .iter()
+            .enumerate()
+            .any(|(k, node)| node.flow != Flow::Next(k + 1))
+        {
+            return Err(stop("PIX1 derivative nonuniform reach"));
+        }
         let mut terms = [None; 256];
         for axis in 0..2 {
             terms[2 + axis] = Some(Term {
@@ -64,9 +71,6 @@ impl Plan {
         }
         let mut whole = false;
         for (k, node) in graph.nodes[..first].iter().enumerate() {
-            if node.flow != Flow::Next(k + 1) {
-                return Err(stop("PIX1 derivative nonuniform reach"));
-            }
             match exits.action(k) {
                 Action::Save(_) => continue,
                 Action::Whole => {

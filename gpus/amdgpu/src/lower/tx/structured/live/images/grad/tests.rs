@@ -55,6 +55,8 @@ fn require_defined_whole_quad() {
     let mut split = words.clone();
     split.splice(2..2, [0xbf07_8000, 0xbf85_0002]);
     reject(&split, 0x302, "reach");
+    split[3] = NOP;
+    reject(&split, 0x302, "unproved coordinate producer");
     let mut looped = words.clone();
     looped.splice(9..9, [0xbf07_8000, 0xbf85_fffb]);
     reject(&looped, 0x302, "backedge");
