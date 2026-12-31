@@ -479,7 +479,8 @@ fn project(
             && wave.position
             && !wave.layer
             && reads.window.is_some()
-            && last_global.is_some_and(|last| n <= last)
+            && (last_global.is_some_and(|last| n <= last)
+                || packed.is_some_and(|count| slot < count))
             && i.name() != "EXP";
         if o.user_sgprs != 0 && wave.vertices && (!wave.position || late_row) && !projected {
             if reads.window.is_none() {

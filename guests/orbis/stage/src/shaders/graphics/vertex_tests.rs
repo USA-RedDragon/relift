@@ -3083,6 +3083,26 @@ fn ngg_global_rows_after_position_feed_waited_parameters() {
 }
 
 #[test]
+fn ngg_global_late_attribute_keeps_the_fetch_and_wait() {
+    let mut words = indexed_global_program();
+    words[119] = 0xbf8c_3f70;
+    words[135] = 0x1312_1110;
+    assert_eq!(words[117], 0xe00c_2000);
+    words[117..134].rotate_left(2);
+    words.insert(134, 0xbf8c_3f70);
+    let catalog = ngg_catalog_mode(&words, 8, 2, 0xc0).expect("late GLOBAL attribute");
+    assert_eq!(catalog.entries.len(), 2);
+    assert_eq!(catalog.ngg_parameters.len(), 1);
+    assert!(catalog.ngg_parameters.values().all(Result::is_ok));
+    words.remove(134);
+    let err = ngg_catalog_mode(&words, 8, 2, 0xc0).err().unwrap();
+    assert!(
+        err.contains("missing memory wait for export source"),
+        "{err}"
+    );
+}
+
+#[test]
 fn ngg_global_pointer_pair() {
     let mut words = indexed_global_program();
     words[133] = 0x1312_1110;
