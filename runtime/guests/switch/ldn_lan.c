@@ -188,7 +188,7 @@ typedef struct lan {
     pthread_t thread;
     bool stop;
     rl_net_iface iface;
-    uint16_t port, peer_port;
+    uint16_t port, scan_port, peer_port;
     uint32_t scan_ip;
     rl_net_sock *udp;
     rl_ldn_lan_reader udp_rd;
@@ -211,6 +211,22 @@ typedef struct lan {
     bool notify_connected;
     uint32_t notify_reason;
 } lan;
+
+bool rl_ldn_lan_set_peer(ldn_backend *station, ldn_backend *host)
+{
+    lan *s = (lan *)station, *h = (lan *)host;
+    uint16_t udp, tcp;
+    pthread_mutex_lock(&h->lock);
+    bool ok = h->listen && rl_net_local(h->udp, NULL, &udp) && rl_net_local(h->listen, NULL, &tcp);
+    pthread_mutex_unlock(&h->lock);
+    if (!ok)
+        return false;
+    pthread_mutex_lock(&s->lock);
+    s->scan_port = udp;
+    s->peer_port = tcp;
+    pthread_mutex_unlock(&s->lock);
+    return true;
+}
 
 static uint64_t now_ms(void)
 {
@@ -540,7 +556,7 @@ static int lan_scan(ldn_backend *b, uint16_t channel, const ldn_scan_filter *fil
     uint8_t pkt[LDN_LAN_HEADER];
     size_t len = rl_ldn_lan_pack(LDN_LAN_SCAN, NULL, 0, pkt, sizeof pkt);
     uint32_t dest = l->scan_ip ? l->scan_ip : l->iface.ip | ~l->iface.mask;
-    rl_net_sendto(l->udp, pkt, len, dest, l->peer_port);
+    rl_net_sendto(l->udp, pkt, len, dest, l->scan_port);
     uint64_t deadline = now_ms() + SCAN_WAIT_MS;
     while (l->nfound == 0 && now_ms() < deadline && !l->stop)
         wait_until(l, deadline);
@@ -750,7 +766,7 @@ ldn_backend *rl_ldn_lan_backend(ldn_change_fn *change, void *ctx)
     l->ctx = ctx;
     l->iface = ifc;
     l->port = port;
-    l->peer_port = peer;
+    l->scan_port = l->peer_port = peer;
     l->scan_ip = scan_ip;
     l->udp = udp;
     l->rng = now_ms() ^ ((uint64_t)ifc.ip << 32) ^ (uint64_t)(uintptr_t)l;

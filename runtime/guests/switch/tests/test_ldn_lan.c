@@ -13,7 +13,6 @@
 #include <pthread.h>
 #include <string.h>
 #include <time.h>
-#include <unistd.h>
 
 TEST(ldn_lan_compression_writes_zero_runs_and_reads_them_back)
 {
@@ -125,17 +124,14 @@ static bool wait_nodes(watch *w, int nodes)
 
 TEST(ldn_lan_host_and_station_find_each_other_and_join_over_loopback)
 {
-    uint16_t base = (uint16_t)(30000 + (getpid() % 10000) * 2);
     watch hw, sw;
     memset(&hw, 0, sizeof hw);
     memset(&sw, 0, sizeof sw);
     pthread_mutex_init(&hw.lock, NULL);
     pthread_mutex_init(&sw.lock, NULL);
-    rl_ldn_lan_opts o = { "127.0.0.1", base, base, 0x7f000001 };
+    rl_ldn_lan_opts o = { "127.0.0.1", 0, 0, 0x7f000001 };
     rl_ldn_lan_set_opts(&o);
     ldn_backend *host = rl_ldn_lan_backend(on_change, &hw);
-    o.port = (uint16_t)(base + 1);
-    rl_ldn_lan_set_opts(&o);
     ldn_backend *sta = rl_ldn_lan_backend(on_change, &sw);
     rl_ldn_lan_set_opts(NULL);
     CHECK(host != NULL);
@@ -157,6 +153,7 @@ TEST(ldn_lan_host_and_station_find_each_other_and_join_over_loopback)
     net.node_count_max = 4;
     CHECK_EQ(host->create(host, &sec, &hu, &net, "adv", 3), 0);
     CHECK(wait_nodes(&hw, 1));
+    CHECK(rl_ldn_lan_set_peer(sta, host));
     rl_net_iface iface;
     CHECK(host->iface(host, &iface));
     CHECK_EQ(iface.ip, 0x7f000001u);

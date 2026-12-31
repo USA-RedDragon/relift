@@ -63,4 +63,8 @@ typedef struct rl_ldn_lan_opts {
 /** @brief Sets where the next LAN backends run; NULL restores net.interface and port 11452. */
 void rl_ldn_lan_set_opts(const rl_ldn_lan_opts *o);
 
+struct ldn_backend;
+/** @brief Directs an idle test station to a live LAN host's bound UDP and TCP ports. */
+bool rl_ldn_lan_set_peer(struct ldn_backend *station, struct ldn_backend *host);
+
 #endif
