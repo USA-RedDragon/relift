@@ -1,0 +1,32 @@
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %main "main" %index %position
+OpDecorate %index BuiltIn VertexIndex
+OpDecorate %position BuiltIn Position
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%int = OpTypeInt 32 1
+%float = OpTypeFloat 32
+%bool = OpTypeBool
+%vec = OpTypeVector %float 4
+%input = OpTypePointer Input %int
+%output = OpTypePointer Output %vec
+%index = OpVariable %input Input
+%position = OpVariable %output Output
+%one = OpConstant %int 1
+%two = OpConstant %int 2
+%low = OpConstant %float -1
+%high = OpConstant %float 0.984375
+%zero = OpConstant %float 0
+%w = OpConstant %float 1
+%main = OpFunction %void None %fn
+%block = OpLabel
+%i = OpLoad %int %index
+%right = OpIEqual %bool %i %one
+%bottom = OpIEqual %bool %i %two
+%x = OpSelect %float %right %high %low
+%y = OpSelect %float %bottom %high %low
+%pos = OpCompositeConstruct %vec %x %y %zero %w
+OpStore %position %pos
+OpReturn
+OpFunctionEnd
