@@ -302,6 +302,9 @@ static void misses(rl_fast_candidate c, rl_orbis_graphics ps, rl_fast_pair_input
         BAD(d.rsrc1 ^= 1, "pixel launch");
         BAD(d.rsrc2 ^= 1, "pixel launch");
         BAD(d.input_ena ^= 1, "pixel launch");
+        BAD(d.input_addr ^= 2, "pixel launch");
+        BAD(ps.ps_input_addr ^= 2, "pixel launch");
+        BAD((d.input_ena ^= 2, d.input_addr ^= 2, ps.ps_input_addr ^= 2), "pixel launch");
         BAD(ps.code_bytes -= 4, "PS code");
         BAD(d.int64 = 0, "PS capability");
         BAD(d.controls[1] = 1, "undeclared control");

@@ -372,8 +372,11 @@ const char *rl_orbis_fast_pair(const rl_fast_match *match, const rl_fast_pair_in
                     !d->input_count || p->code || p->code_bytes || d->original.data || d->original.count ||
                     d->header.data || d->header.count || d->pins || d->pin_count))
         return "PS flags";
+    /** @brief Flat P0.x has no live barycentric operand in the module, but
+     * ordinary PARAM0 launch still requires perspective center ADDR and ENA. */
+    bool center = !legacy || (p->requirements & RL_ORBIS_PS_FLAT_PARAM0);
     if (p->stage != 1 || p->wave_size != 64 || p->user_sgprs || p->rsrc1_mode != 0xc0000 || p->dx10_clamp_key ||
-        d->rsrc1 != p->rsrc1_mode || d->rsrc2 || d->input_addr != (legacy ? 0u : 2u) ||
+        d->rsrc1 != p->rsrc1_mode || d->rsrc2 || d->input_addr != (center ? 2u : 0u) ||
         d->input_addr != d->input_ena || p->ps_input_addr != d->input_addr || d->baryc)
         return "pixel launch";
     if (effects(p))

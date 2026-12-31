@@ -48,6 +48,7 @@ static size_t load(const char *path, uint32_t *data, size_t cap)
     return bytes;
 }
 
+#include "bind.inc"
 #include "misses.inc"
 
 static VkShaderModule shader(rl_fast_words code)
@@ -268,7 +269,8 @@ int main(int argc, char **argv)
 {
     REQUIRE(argc == 8);
     static uint32_t reader[65536], fragment[65536], reference[65536], key[14], code[2049];
-    static uint32_t binding[5121], header[1024], payload[2048];
+    static uint32_t binding[5121];
+    static pair_fixture fixture;
     rl_fast_words vertex = {reader, load(argv[2], reader, sizeof reader) / 4};
     rl_fast_words pixel = {fragment, load(argv[3], fragment, sizeof fragment) / 4};
     rl_fast_words ordinary = {reference, load(argv[4], reference, sizeof reference) / 4};
@@ -298,26 +300,10 @@ int main(int argc, char **argv)
         .requirements = catalog ? (count ? RL_ORBIS_PS_FLAT_PARAM0 : RL_ORBIS_PS_NO_LIVE_INPUTS) : RL_ORBIS_PS_PERSP_PARAM0,
         .color_format = 9, .shader_mask = catalog ? 0 : 15, .flat_params = catalog ? 0 : key[6],
     };
-    rl_fast_ps_pin pin = { .pixel = &ps };
-    if (catalog) {
-        size_t words = load(argv[7], binding, sizeof binding) / 4;
-        REQUIRE(words >= 24 && binding[16] == sizeof(uint32_t) * 48 && binding[17] == bytes + 8);
-        size_t h = binding[16] / 4, p = binding[17] / 4;
-        REQUIRE(h + p + bytes / 4 == words && p <= 2048);
-        pin.header = (rl_fast_words){binding, h};
-        pin.payload = (rl_fast_words){binding + h, p};
-        pin.reachable = (rl_fast_words){binding + h + p, bytes / 4};
-        memcpy(header, pin.header.data, h * 4);
-        memcpy(payload, pin.payload.data, p * 4);
-        REQUIRE(!memcmp(pin.reachable.data, ps.code, bytes));
-        if (!strcmp(argv[1], "clip"))
-            REQUIRE(pin.reachable.count > 260);
-    }
     rl_fast_pair_input d = {
         .version = 2, .complete = 1, .profile = catalog ? RL_FAST_PS_CATALOG : RL_FAST_PS_AUTHORED,
         .match = &match, .variant = match.variant, .candidate = &c, .pixel = &ps, .pixel_count = 1,
-        .reader = vertex, .fragment = pixel, .original = {catalog ? payload : NULL, pin.payload.count},
-        .header = {catalog ? header : NULL, pin.header.count}, .pins = catalog ? &pin : NULL, .pin_count = catalog,
+        .reader = vertex, .fragment = pixel,
         .rsrc1 = 0xc0000, .input_addr = ps.ps_input_addr, .input_ena = ps.ps_input_addr, .input_count = count,
         .input_written = count == 32 ? UINT32_MAX : (1u << count) - 1, .topology = RL_ORBIS_PRIM_TRIANGLES,
         .samples = 1, .sample_mask = 1, .colors = 1, .color_format = 9, .target_mask = 15, .shader_mask = 15,
@@ -329,6 +315,13 @@ int main(int argc, char **argv)
         d.controls[i] = i | (((key[6] >> i) & 1) << 10);
         if (!catalog)
             ps.param_channels[i / 8] |= 1u << (4 * (i % 8));
+    }
+    if (catalog) {
+        size_t words = load(argv[7], binding, sizeof binding) / 4;
+        REQUIRE(bind_fixture(&d, &ps, &fixture, binding, words));
+        REQUIRE(d.input_count == count && ps.code_bytes == bytes && !memcmp(ps.code, code, bytes));
+        if (!strcmp(argv[1], "clip"))
+            REQUIRE(fixture.pin.reachable.count > 260);
     }
     lib = dlopen("libvulkan.so.1", RTLD_NOW);
     REQUIRE(lib);
