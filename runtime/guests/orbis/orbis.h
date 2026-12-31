@@ -472,7 +472,8 @@ typedef struct rl_orbis_graphics {
     uint32_t packed_inputs;
     const rl_orbis_pixel_predicate *pixel_predicates;
     uint32_t pixel_predicate_count;
-    /** @brief NGG X8 and X2 one-based root pairs and offsets, then scalar, indirect and indexed offsets. */
+    /** @brief NGG X8 and X2 one-based root pairs and offsets, then scalar, indirect and indexed offsets.
+     * UINT32_MAX instead tags a key partition: one-based X2 root, pointer and X8 byte offsets, vertex count, zero, zero. */
     uint32_t ngg_wide[7];
     uint8_t logexp_abi;
     uint32_t depth_format;

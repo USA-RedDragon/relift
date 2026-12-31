@@ -14,6 +14,7 @@ mod images;
 mod indirect;
 mod loop_work;
 mod packed;
+mod partition;
 #[cfg(feature = "pix1-catalog")]
 pub mod pix1;
 mod pixel;
@@ -909,6 +910,14 @@ impl Catalog {
                     .map_err(|e| format!("graphics control flow: {e:?}"))?;
                 let rsrc2 = *sh.get(&0x8b).ok_or("SPI_SHADER_PGM_RSRC2_GS")?;
                 let users = ((rsrc2 >> 1) & 31) | ((rsrc2 >> 22) & 32);
+                if ctx.get(&0x2d3) == Some(&1)
+                    && program.iter().any(|i| i.name() == "V_MOVRELS_B32")
+                    && !program
+                        .iter()
+                        .any(|i| i.name().starts_with("IMAGE_") || i.name().contains("BUFFER_"))
+                {
+                    return self.key_partition(&sh, &ctx, &graph, users, code, pc);
+                }
                 let work = loop_work::bind(&graph, users).map_err(|e| format!("NGG loop {e}"))?;
                 return Err(format!(
                     "NGG loaded loops={} slots={} require structured lowering and repeated read proof",

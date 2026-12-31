@@ -5006,11 +5006,39 @@ static bool wide_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_
     return true;
 }
 
+static bool partition_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                             const rl_orbis_graphics *s, uint32_t *abi)
+{
+    if (p->error[0])
+        return false;
+    const uint32_t *w = s->ngg_wide;
+    uint32_t root = w[1], flags = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0;
+    if (!p->ordered_memory || !p->read || p->profile != &rl_orbis_pm4_gfx10 || s->stage != 2 || s->wave_size != 64 ||
+        (s->requirements & ~RL_ORBIS_GS_PARAM0_ZW) != flags || s->user_sgprs > 24 || !(root & 1) || root >= s->user_sgprs || w[4] != 3 || w[5] || w[6] ||
+        s->tables || s->formatted_fetch || s->raw_pair || s->raw_quads || s->raw_extra[0][0] ||
+        d->opcode != RL_PM4_DRAW_INDEX_AUTO || d->index_stride || d->count != 3 || d->instances != 1 || d->restart ||
+        d->primitive != RL_ORBIS_PRIM_TRIANGLES || rl_orbis_pm4_reg(p, 0xC24A) ||
+        rl_orbis_pm4_reg(p, 0xA102) || rl_orbis_pm4_reg(p, 0xC25A))
+        return rl_orbis_pm4_fail(p, k, "NGG partition requires one ordered automatic triangle");
+    unsigned reg = 0x2C8C - p->profile->ranges[RL_PM4_SH].first + root - 1;
+    if (!p->written[RL_PM4_SH][reg] || !p->written[RL_PM4_SH][reg + 1])
+        return rl_orbis_pm4_fail(p, k, "NGG partition missing user pair");
+    uint64_t base = abi[root - 1] | ((uint64_t)abi[root] << 32);
+    uint32_t pointer[2], values[8];
+    if (!constant_read(p, k, d, "NGG partition pointer", base, w[2], sizeof pointer, pointer) ||
+        !constant_read(p, k, d, "NGG partition data", pointer[0] | ((uint64_t)pointer[1] << 32), w[3], sizeof values, values))
+        return false;
+    memcpy(abi + 24, values, sizeof values);
+    return true;
+}
+
 static bool draw_window(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                         const rl_orbis_graphics *s, uint32_t *abi, uint32_t *bytes, const table_indices *indices,
                         table_global *global)
 {
     const rl_orbis_vertex_tables *t = s->tables;
+    if (s->ngg_wide[0] == UINT32_MAX)
+        return partition_window(p, k, d, s, abi);
     if (s->ngg_wide[0])
         return wide_window(p, k, d, s, abi, bytes);
     if (s->formatted_fetch != 2) {
@@ -5442,6 +5470,8 @@ static bool catalog_draw(const rl_orbis_program *program, rl_orbis_pm4 *p, const
         rl_orbis_pm4_fail(p, k, "NGG unsupported VGT_MULTI_PRIM_IB_RESET_EN");
     bool store_only = pair->pixel && pair->pixel->pixel_store;
     bool atomic_only = pair->pixel && pair->pixel->write_count;
+    if ((store_only || atomic_only) && pair->vertex && pair->vertex->ngg_wide[0] == UINT32_MAX)
+        return rl_orbis_pm4_fail(p, k, "NGG partition cannot alias pixel writes");
     pixel_targets atomics = { 0 };
     if (p->isolated_draw && (atomic_only || store_only || p->isolated_draw->stop))
         return rl_orbis_pm4_fail(p, k, "PS inputs require ordinary attachments");

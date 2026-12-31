@@ -190,6 +190,96 @@ static bool read_wide(uint64_t address, void *out, size_t size)
     return true;
 }
 
+static uint32_t partition_source;
+
+static bool read_partition(uint64_t address, void *out, size_t size)
+{
+    calls++;
+    if (calls == fail_call)
+        return false;
+    if (address == ATTR + 8 && size == 8) {
+        memcpy(out, (uint32_t[]){ partition_source, 0 }, 8);
+        partition_source = ATTR;
+    } else if (address == DESC + 32 && size == 32)
+        memcpy(out, (uint32_t[]){ 101, 102, 103, 104, 105, 106, 107, 108 }, 32);
+    else
+        return false;
+    return true;
+}
+
+TEST(orbis_graphics_ngg_partition)
+{
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(ATTR, RL_ORBIS_PAGE * 2, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, (rl_orbis_pm4_callbacks){ 0 });
+    CHECK(p != NULL);
+    p->read = read_partition;
+    const rl_orbis_pm4_packet k = { .opcode = RL_PM4_DRAW_INDEX_AUTO };
+    for (unsigned pass = 0; pass < 20; pass++) {
+        partition_source = DESC;
+        rl_orbis_pm4_draw d = { .opcode = RL_PM4_DRAW_INDEX_AUTO, .instances = 1, .count = 3,
+                                .primitive = RL_ORBIS_PRIM_TRIANGLES };
+        rl_orbis_graphics s = { .stage = 2, .wave_size = 64, .user_sgprs = 2,
+                                .requirements = RL_ORBIS_GS_VERTEX_PASSTHROUGH | RL_ORBIS_GS_PARAM0,
+                                .ngg_wide = { UINT32_MAX, 1, 8, 32, 3 } };
+        uint32_t abi[36] = { ATTR, 0 }, bytes = 0;
+        calls = 0;
+        fail_call = pass == 3 ? 1 : pass == 4 ? 2 : 0;
+        p->error[0] = 0;
+        p->ordered_memory = pass != 0;
+        if (pass == 2) {
+            set(p, 0x2C8C, ATTR);
+            set(p, 0x2C8D, 0);
+        }
+        if (pass == 5)
+            d.count = 6;
+        if (pass == 6)
+            d.index_stride = 2;
+        if (pass == 7)
+            s.ngg_wide[1] = 3;
+        if (pass == 8)
+            s.ngg_wide[3]++;
+        if (pass == 9)
+            d.instances = 2;
+        set(p, 0xC24A, pass == 10);
+        set(p, 0xA102, pass == 11);
+        set(p, 0xC25A, pass == 12);
+        if (pass == 13)
+            s.ngg_wide[4]++;
+        if (pass == 14)
+            s.ngg_wide[5] = 1;
+        if (pass == 15)
+            s.ngg_wide[6] = 1;
+        if (pass == 16)
+            d.restart = true;
+        if (pass == 17)
+            s.wave_size = 32;
+        if (pass == 18)
+            d.primitive = RL_ORBIS_PRIM_TRIANGLE_STRIP;
+        if (pass == 19)
+            s.raw_pair = 1;
+        bool ok = rl_orbis_draw_window(p, &k, &d, &s, abi, &bytes);
+        CHECK_EQ(ok, pass == 2);
+        CHECK_EQ(partition_source, ok || pass == 4 || pass == 8 ? ATTR : DESC);
+        CHECK_EQ(calls, pass == 2 || pass == 4 ? 2 : pass == 3 || pass == 8 ? 1 : 0);
+        CHECK_EQ(bytes, 0);
+        for (unsigned i = 0; i < 8; i++)
+            CHECK_EQ(abi[24 + i], ok ? 101 + i : 0);
+        if (ok) {
+            CHECK(!p->error[0]);
+        } else {
+            const char *reason = pass == 1 ? "NGG partition missing user pair" :
+                pass == 3 ? "NGG partition pointer unreadable" :
+                pass == 4 ? "NGG partition data unreadable" :
+                pass == 8 ? "NGG partition data address or alignment" :
+                "NGG partition requires one ordered automatic triangle";
+            CHECK(strstr(p->error, reason) == p->error);
+            CHECK(strstr(p->error + strlen(reason), " at ") == p->error + strlen(reason));
+        }
+    }
+    rl_orbis_pm4_free(p);
+}
+
 TEST(orbis_graphics_ngg_wide)
 {
     CHECK_EQ(rl_orbis_init(NULL), 0);

@@ -22,6 +22,8 @@ mod formatted;
 mod global;
 mod masks;
 mod matrix;
+mod partition;
+pub use partition::lower_ngg_partition;
 mod paths;
 mod raw;
 mod wide;

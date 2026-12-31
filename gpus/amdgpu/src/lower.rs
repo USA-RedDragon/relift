@@ -60,6 +60,7 @@ pub use ngg::fast_aot;
 pub use ngg::fast_graph;
 pub use ngg::fast_ready;
 pub use ngg::fast_wait;
+pub use ngg::lower_ngg_partition;
 pub use ngg::ngg_offen;
 pub use ngg::ngg_smem;
 pub use ngg::{NggClipExports, NggClipWitness, ngg_wave64_clip_exports};

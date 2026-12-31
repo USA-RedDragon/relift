@@ -576,6 +576,146 @@ const NGG: [u32; 14] = [
 ];
 
 #[test]
+fn ngg_key_partition_projects_waited_relative_inputs() {
+    let mut code = NGG.to_vec();
+    code.extend([
+        0xf4040504, 0xfa000008, 0xbf8cc07f, 0xf40c060a, 0xfa000020, 0xbf8cc07f, 0x7e140218,
+        0x7e160219, 0x7e18021a, 0x7e1a021b, 0xbe8e047e, 0xbe8c047e, 0x7e140505, 0x7da40a0a,
+        0xbefc030a, 0x7e20870a, 0x8a8c7e0c, 0xbefe040c, 0xbf85fff9, 0xbefe040e, 0xf80008cf,
+        0x0d0c0b10, 0xf8000203, 0xffff100a, 0xbf810000,
+    ]);
+    let lower = |p: &[u32]| ngg_catalog_mode(p, 2, 0, 0xc0);
+    let mut keyed = code.clone();
+    keyed[NGG.len() + 12] = 0x7e140506;
+    keyed[NGG.len() + 13] = 0x7da40c0a;
+    keyed.insert(NGG.len() + 10, 0x360c0a81);
+    lower(&keyed).expect("repeated key 0,1,0");
+    keyed[NGG.len() + 10] = 0x340c0a82;
+    assert!(lower(&keyed).is_err(), "out of range key accepted");
+    let c = lower(&code).expect("ordered NGG key projection");
+    assert_eq!(c.entries.len(), 1);
+    let (k, (_, module)) = c.entries.iter().next().unwrap();
+    assert_eq!((k.wave, k.requirements), (64, 3));
+    assert_eq!(module.first(), Some(&0x07230203));
+    let mut output = String::new();
+    c.emit(&mut output).unwrap();
+    assert!(output.contains(".ngg_wide = { 4294967295, 1, 8, 32,"));
+    for (offset, replacement) in [
+        (2, 0xbf800000),
+        (4, 0xfa000021),
+        (5, 0xbf800000),
+        (11, 0xbe8c0480),
+        (13, 0x7da40c0a),
+        (14, 0xbefc030c),
+        (15, 0x7e20870c),
+        (16, 0x8a8c7e0e),
+        (19, 0xbefe040c),
+        (21, 0x0d0c0b11),
+    ] {
+        let mut bad = code.clone();
+        bad[NGG.len() + offset] = replacement;
+        assert!(lower(&bad).is_err(), "accepted mutation at {offset}");
+    }
+}
+
+fn partition_pair(key: u32) -> Vec<u32> {
+    let mut code = NGG.to_vec();
+    code.extend([
+        0xf4041a84, 0xfa000008, 0xbf8cc07f, 0xf40c0635, 0xfa000020, 0xbf8cc07f,
+    ]);
+    for n in 0..8u32 {
+        code.push(0x7e000200 | ((10 + n) << 17) | (24 + n));
+    }
+    code.extend([
+        0x36240a82, 0x34242481, 0x4a2424c1, 0x7e240b12, 0x7e2602f2, key, 0xbe8e047e, 0xbe8c047e,
+        0x7e140506, 0x7da40c0a, 0xbefc030a, 0x7e28870a, 0x7e2e870b, 0x8a8c7e0c, 0xbefe040c,
+        0xbf85fff8, 0xbefe040e, 0xbe90040e, 0xf80008cf, 0x130f1214, 0x7e14021e, 0x7e16021f,
+        0xbe8c0410, 0x7e140506, 0xbf8cff70, 0x7da40c0a, 0xbefc030a, 0x7e2a870a, 0x7e2c870b,
+        0x8a8c7e0c, 0xbefe040c, 0xbf85fff7, 0xbefe0410, 0xf800020f, 0x13151615, 0xbf810000,
+    ]);
+    code
+}
+
+#[test]
+fn ngg_partition_vcc_liveness() {
+    let code = partition_pair(0x340c0a81);
+    let lower = |words: &[u32]| ngg_catalog_mode(words, 2, 0, 0xc0);
+    let good = lower(&code).expect("waited VCC pointer");
+    let mut plain = code.clone();
+    plain[NGG.len()] = 0xf4040504;
+    plain[NGG.len() + 3] = 0xf40c060a;
+    let other = lower(&plain).expect("waited ordinary pointer");
+    assert_eq!(
+        good.entries.values().next().unwrap().1,
+        other.entries.values().next().unwrap().1
+    );
+    for (label, at, value) in [
+        ("odd X2", 0, 0xf4041a44),
+        ("high X2", 0, 0xf4041b04),
+        ("X4 into VCC", 3, 0xf4081a35),
+        ("X8 into VCC", 3, 0xf40c1935),
+        ("pointer wait", 2, 0xbf800000),
+        ("data wait", 5, 0xbf800000),
+        ("tag overwritten", 6, 0xbe98047e),
+        ("saved mask aliases rank", 20, 0xbe8c047e),
+        ("rank aliases first key", 21, 0xbe8a047e),
+        ("relative clobbers key", 25, 0x7e0c870a),
+        ("second use of remainder", 31, 0xbe90040c),
+        ("second mask aliases rank", 46, 0xbefe040c),
+        ("second back edge", 45, 0xbf85ffef),
+        ("wrong new EXEC", 44, 0xbefe040e),
+        ("uninitialized relative source", 42, 0x7e2c8720),
+    ] {
+        let mut bad = code.clone();
+        bad[NGG.len() + at] = value;
+        assert!(lower(&bad).is_err(), "accepted {label}");
+    }
+    for (at, mask) in [(6, 0xbe98047e), (34, 0xbe9e047e)] {
+        let mut bad = code.clone();
+        bad.insert(NGG.len() + at, mask);
+        assert!(lower(&bad).is_err(), "clobbered X8 word at {at}");
+    }
+    for scalar in [12u32, 14] {
+        let mut bad = code.clone();
+        let first = NGG.len() + 22;
+        bad[first] = 0x7e000506 | (scalar << 17);
+        bad[first + 1] = 0x7da40c00 | scalar;
+        bad[first + 2] = 0xbefc0300 | scalar;
+        assert!(lower(&bad).is_err(), "first key overlaps mask {scalar}");
+    }
+    for at in [2, 3] {
+        for word in [0x7e30026a, 0x7e30026b, 0xbeea047e, 0xbe90046a] {
+            let mut bad = code.clone();
+            bad.insert(NGG.len() + at, word);
+            assert!(lower(&bad).is_err(), "VCC access at {at}");
+        }
+    }
+    let mut bad = code.clone();
+    bad[NGG.len() + 29] = 0xbf85fff6;
+    bad.splice(NGG.len() + 25..NGG.len() + 25, [0xf4040504, 0xfa000008]);
+    assert!(lower(&bad).is_err(), "accepted load inside a round");
+}
+
+#[test]
+fn ngg_partition_pixel_fixtures() {
+    for (name, key) in [("shift", 0x340c0a81u32), ("repeat", 0x360c0a81)] {
+        let code = partition_pair(key);
+        let c = ngg_catalog_mode(&code, 2, 0, 0xc0).expect("bounded partition keys");
+        assert_eq!(c.entries.len(), 1);
+        let (k, (_, module)) = c.entries.iter().next().unwrap();
+        assert_eq!(k.requirements, 11);
+        let mut out = String::new();
+        c.emit(&mut out).unwrap();
+        if let Some(dir) = std::env::var_os("RELIFT_NGG_PARTITION_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::write(dir.join(format!("{name}.inc")), out).unwrap();
+            let bytes: Vec<u8> = module.iter().flat_map(|n| n.to_le_bytes()).collect();
+            std::fs::write(dir.join(format!("{name}.spv")), bytes).unwrap();
+        }
+    }
+}
+
+#[test]
 fn ngg_entry_exec_preserves_key() {
     let mut code = vec![0xbefe04c1, 0x7e0e027e];
     code.extend(NGG);
