@@ -40,7 +40,7 @@ pub struct Layout {
 
 impl Options {
     /// Build a slot emitter, not a translation. Require exact PRIM.X, POS0,
-    /// optional POS1 and consecutive uncompressed parameters. The caller
+    /// optional POS1 in either order and consecutive uncompressed parameters. The caller
     /// verifies graph/site identity, register readiness and EXP hazards.
     pub fn fast_slots(
         waves: u32,
@@ -59,12 +59,11 @@ impl Options {
         }
         let (parameters, first) = match exports {
             [[0xf8000941, ..], [0xf80008cf, ..], rest @ ..] => (rest, 2),
-            [
-                [0xf8000941, ..],
-                [0xf80000cf, ..],
-                [0xf80008d1 | 0xf80008df, ..],
-                rest @ ..,
-            ] => (rest, 3),
+            [[0xf8000941, ..], [a, ..], [b, ..], rest @ ..]
+                if crate::lower::fast_aot::clip_pair(*a, *b).is_some() =>
+            {
+                (rest, 3)
+            }
             _ => return Err(bad),
         };
         if parameters.len() > crate::lower::fast_aot::MAX_PARAMS {
@@ -79,7 +78,11 @@ impl Options {
             .iter()
             .enumerate()
             .map(|(n, [word, source])| {
-                let physical = if n < first { n } else { n - first + 3 };
+                let physical = match n {
+                    0 => 0,
+                    _ if n < first => ((word >> 4) & 63) as usize - 11,
+                    _ => n - first + 3,
+                };
                 Plane {
                     base: HEADER + physical as u32 * PLANE,
                     mask: word & 15,

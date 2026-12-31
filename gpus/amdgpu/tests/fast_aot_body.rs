@@ -31,6 +31,9 @@ mod modes;
 #[path = "fast_aot_body/unit.rs"]
 mod unit;
 
+#[path = "fast_aot_body/unit_positions.rs"]
+mod unit_positions;
+
 #[path = "fast_aot_body/wide.rs"]
 mod wide;
 
@@ -349,6 +352,7 @@ struct Case {
     bad_index: bool,
     mul_nan: bool,
     clip_x: bool,
+    clip_xy: bool,
     modes: bool,
     copied: bool,
     wide: bool,
@@ -693,13 +697,25 @@ impl Case {
                 wide::expected(module, &mut want, &mut publication);
             }
             if self.extra == Extra::Linked || self.clip_x {
-                let clip = if self.clip_x { 1 } else { 15 };
+                let clip = match (self.clip_x, self.clip_xy) {
+                    (true, _) => 1,
+                    (_, true) => 3,
+                    _ => 15,
+                };
                 let key = [2, clip, 3, 0xfff, 0, 3, 4, 0xfff, 0];
                 assert_eq!(module.link_key, Some(key));
                 assert_eq!(capacity, 910 + 512 * 4);
                 publication[901..910].copy_from_slice(&key);
                 for plane in 0..4 {
                     for k in 0..4 {
+                        if plane == 0 && self.clip_xy {
+                            let at = 16 + 2 * 640 + k * 5;
+                            let pair = [1_f32.to_bits(), Y[k].to_bits()];
+                            want[at] = 3;
+                            want[at + 1..at + 3].copy_from_slice(&pair);
+                            publication[910 + k * 4..912 + k * 4].copy_from_slice(&pair);
+                            continue;
+                        }
                         if plane == 0 && self.clip_x {
                             let at = 16 + 2 * 640 + k * 5;
                             want[at] = 1;

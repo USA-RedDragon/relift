@@ -679,6 +679,31 @@ fn phase(graph: &OrdinaryGraph<'_>) -> Result<usize, &'static str> {
     Ok(barrier)
 }
 
+/// RDNA 2 §§11.1–11.4: TARGET selects the position vector, DONE marks
+/// the final position issue. Preserve issue order, sources and EXEC at
+/// each site. The second plane contains only consecutive clip distances
+/// from zero, never miscellaneous or cull data (checked separately).
+pub(in crate::lower) fn clip_pair(first: u32, last: u32) -> Option<u32> {
+    match (first, last) {
+        (0xf80000cf, 0xf80008d1 | 0xf80008d3 | 0xf80008df) => Some(last & 15),
+        (0xf80000d1 | 0xf80000d3 | 0xf80000df, 0xf80008cf) => Some(first & 15),
+        _ => None,
+    }
+}
+
+/// A new pair must execute together or be skipped together. No branch
+/// can enter its interior or leave early, including a jump to DONE.
+fn together(graph: &OrdinaryGraph<'_>, first: usize, last: usize) -> bool {
+    let nodes = &graph.graph().nodes;
+    !graph.cyclic()
+        && nodes[first..last]
+            .iter()
+            .all(|n| matches!(n.flow, Flow::Next(_)))
+        && !nodes[..first]
+            .iter()
+            .any(|n| n.flow.successors().any(|k| first < k && k <= last))
+}
+
 fn slots(
     graph: &OrdinaryGraph<'_>,
     controls: Controls,
@@ -707,14 +732,31 @@ fn slots(
     if exports[0].node < request {
         return Err("FAST export before allocation");
     }
-    let clip = exports.get(2).is_some_and(|e| e.target == 13);
-    if exports.get(1).map(word) != Some(if clip { 0xf80000cf } else { 0xf80008cf }) {
-        return Err("FAST POS0");
-    }
-    if clip && !matches!(word(&exports[2]), 0xf80008d1 | 0xf80008df) {
-        return Err("FAST POS1");
-    }
-    let params = &exports[2 + usize::from(clip)..];
+    let clip = if let [_, a, b, ..] = exports.as_slice()
+        && controls.single_phase()
+        && (a.target == 13 || b.target == 13 && b.mask == 3)
+        && let Some(mask) = clip_pair(word(a), word(b))
+    {
+        if !together(graph, a.node, b.node) {
+            return Err("FAST split position pair");
+        }
+        Some(mask)
+    } else {
+        let second = exports.get(2).filter(|e| e.target == 13);
+        let expected = if second.is_some() {
+            0xf80000cf
+        } else {
+            0xf80008cf
+        };
+        if exports.get(1).map(word) != Some(expected) {
+            return Err("FAST POS0");
+        }
+        if second.is_some_and(|b| !matches!(word(b), 0xf80008d1 | 0xf80008df)) {
+            return Err("FAST POS1");
+        }
+        second.map(|b| u32::from(b.mask))
+    };
+    let params = &exports[2 + usize::from(clip.is_some())..];
     if params.len() > MAX_PARAMS {
         return Err("FAST PARAM capacity");
     }
@@ -729,14 +771,10 @@ fn slots(
             return Err("FAST PARAM controls");
         }
     }
-    if controls.position != if clip { 0x44 } else { 4 } {
+    if controls.position != if clip.is_some() { 0x44 } else { 4 } {
         return Err("FAST position format");
     }
-    let output = if clip {
-        0x400000 | u32::from(exports[2].mask)
-    } else {
-        0
-    };
+    let output = clip.map_or(0, |mask| 0x400000 | mask);
     if controls.output != output {
         return Err("FAST output control");
     }

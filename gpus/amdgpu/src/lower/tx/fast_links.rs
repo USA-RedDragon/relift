@@ -52,13 +52,9 @@ impl Options {
                 }
                 (0, rest)
             }
-            [
-                [0xf8000941, ..],
-                [0xf80000cf, ..],
-                [word @ (0xf80008d1 | 0xf80008df), ..],
-                rest @ ..,
-            ] => {
-                let mask = word & 15;
+            [[0xf8000941, ..], [a, ..], [b, ..], rest @ ..] => {
+                let mask = crate::lower::fast_aot::clip_pair(*a, *b)
+                    .ok_or_else(|| stop("PRIM/POS sequence"))?;
                 if pos != 0x44 || out != 0x00400000 | mask {
                     return Err(stop("POS1 clip controls"));
                 }
