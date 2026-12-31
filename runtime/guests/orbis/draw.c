@@ -4,7 +4,7 @@
  * memory pointer survives a completed submission.
  */
 #include "draw.h"
-#include "ps_desc_image.h"
+#include "checked_sampler_bind.h"
 #include "ps_spans_dcc.h"
 #include "ps_spans_htile.h"
 #include "pixel_vm.h"
@@ -2104,6 +2104,25 @@ static bool preload_stores(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_pack
     return !stop || rl_orbis_pm4_fail(p, k, "%s", stop);
 }
 
+static inline VkSamplerCreateInfo draw_sampler_info(const rl_orbis_texture *sample)
+{
+    /** @brief Mesa radv_sampler.c radv_tex_wrap: SQ_TEX_WRAP, MIRROR and CLAMP_LAST_TEXEL. */
+    static const VkSamplerAddressMode modes[] = { VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        [6] = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER };
+    return (VkSamplerCreateInfo){ .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = sample->mag_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+        .minFilter = sample->min_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+        .mipmapMode = sample->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        .minLod = sample->min_lod, .maxLod = sample->max_lod,
+        .compareEnable = sample->depth_compare, .compareOp = (VkCompareOp)sample->depth_compare_op,
+        .anisotropyEnable = sample->anisotropy > 1, .maxAnisotropy = sample->anisotropy,
+        .borderColor = sample->transparent_border ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK :
+                       sample->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
+        .addressModeU = modes[sample->clamp_x], .addressModeV = modes[sample->clamp_y],
+        .addressModeW = sample->volume ? modes[sample->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+}
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -2116,21 +2135,7 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
 #undef LOAD
     for (unsigned slot = 0; slot < j->sampler_count; slot++) {
         const rl_orbis_texture *sample = &programs->texture[slot];
-        /** @brief Mesa radv_sampler.c radv_tex_wrap: SQ_TEX_WRAP, MIRROR and CLAMP_LAST_TEXEL. */
-        static const VkSamplerAddressMode modes[] = { VK_SAMPLER_ADDRESS_MODE_REPEAT,
-            VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-            [6] = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER };
-        VkSamplerCreateInfo sampler = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-            .magFilter = sample->mag_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
-            .minFilter = sample->min_linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
-            .mipmapMode = sample->mip_linear ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST,
-            .minLod = sample->min_lod, .maxLod = sample->max_lod,
-            .compareEnable = sample->depth_compare, .compareOp = (VkCompareOp)sample->depth_compare_op,
-            .anisotropyEnable = sample->anisotropy > 1, .maxAnisotropy = sample->anisotropy,
-            .borderColor = sample->transparent_border ? VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK :
-                           sample->white_border ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE : VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
-            .addressModeU = modes[sample->clamp_x], .addressModeV = modes[sample->clamp_y],
-            .addressModeW = sample->volume ? modes[sample->clamp_z] : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+        VkSamplerCreateInfo sampler = draw_sampler_info(sample);
         VkFormat fmt = sample->block_format ? (VkFormat)sample->block_format :
                        (VkFormat)sample->sampled_format;
         if ((!j->kept_sample && !create_image(j, &sample->image, SAMPLED + slot, fmt, sample)) ||
@@ -3930,20 +3935,9 @@ static bool descriptor_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, cons
     return true;
 }
 
-bool rl_ps_desc_prepare(const rl_ps_desc_plan *plan, unsigned request, rl_orbis_pm4 *p,
-                        const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, rl_ps_desc_image *out)
+static bool prepare_descriptor_image(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
+                                     rl_ps_desc_image image, rl_ps_desc_image *out)
 {
-    if (!out)
-        return false;
-    *out = (rl_ps_desc_image){ 0 };
-    if (!p || !p->profile || p->error[0])
-        return false;
-    if (!d || p->profile != &rl_orbis_pm4_gfx10 || !p->ordered_memory)
-        return rl_orbis_pm4_fail(p, k, "PS descriptor requires ordered GFX10 targets");
-    rl_ps_desc_image image = { 0 };
-    const char *stop = rl_ps_desc_source(plan, request, &image.source);
-    if (stop)
-        return rl_orbis_pm4_fail(p, k, "%s", stop);
     rl_orbis_texture *texture = &image.texture;
     if (!descriptor_image(p, k, d, &image.source, texture) || p->error[0])
         return false;
@@ -3962,6 +3956,25 @@ bool rl_ps_desc_prepare(const rl_ps_desc_plan *plan, unsigned request, rl_orbis_
     *out = image;
     return true;
 }
+
+bool rl_ps_desc_prepare(const rl_ps_desc_plan *plan, unsigned request, rl_orbis_pm4 *p,
+                        const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, rl_ps_desc_image *out)
+{
+    if (!out)
+        return false;
+    *out = (rl_ps_desc_image){ 0 };
+    if (!p || !p->profile || p->error[0])
+        return false;
+    if (!d || p->profile != &rl_orbis_pm4_gfx10 || !p->ordered_memory)
+        return rl_orbis_pm4_fail(p, k, "PS descriptor requires ordered GFX10 targets");
+    rl_ps_desc_image image = { 0 };
+    const char *stop = rl_ps_desc_source(plan, request, &image.source);
+    if (stop)
+        return rl_orbis_pm4_fail(p, k, "%s", stop);
+    return prepare_descriptor_image(p, k, d, image, out);
+}
+
+#include "checked_sampler_bind.inc"
 
 bool rl_orbis_pixel_snapshot(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d,
                              const rl_orbis_graphics_pair *pair, const uint32_t *user, rl_orbis_texture *texture,

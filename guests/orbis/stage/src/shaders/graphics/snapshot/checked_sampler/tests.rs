@@ -26,6 +26,65 @@ fn fixture(body: &[u32]) -> Vec<u32> {
 }
 
 #[test]
+fn checked_sampler_bind_vectors() {
+    let export = [
+        0x7e08_0204,
+        0x7e0a_0205,
+        0x7e0c_0206,
+        0x7e0e_0207,
+        0xf800_180f,
+        0x0706_0504,
+        0xbf81_0000,
+    ];
+    let ops = [
+        0xbe84_0305,
+        0xbe84_0480,
+        0xb004_0000,
+        0x9204_0504,
+        0x9284_b787,
+        0xbe84_0b04,
+        0x8704_0504,
+        0x8804_0504,
+        0x8904_0504,
+        0x8f04_0504,
+        0x9004_8104,
+        0x9304_0504,
+        0x8004_0504,
+        0x8084_0504,
+    ];
+    let dir = std::env::var_os("RELIFT_SAMPLER_BIND_DIR").map(std::path::PathBuf::from);
+    let mut callbacks = String::new();
+    for (row, op) in ops.into_iter().enumerate() {
+        let recipe = checked_sampler(&fixture(&[op]), &options(), 3, row).unwrap();
+        let code = [&LOAD[..], &[op], &export].concat();
+        let (module, sites) = lower_pixel_checked(&code, &options()).unwrap();
+        assert_eq!(sites, recipe.sites);
+        callbacks.push_str(&recipe.callback);
+        if let Some(path) = &dir {
+            let bytes: Vec<_> = module.iter().flat_map(|w| w.to_le_bytes()).collect();
+            relift_cache::write_if_changed(&path.join(format!("op{row}.spv")), &bytes).unwrap();
+        }
+    }
+    let image = [0xf40c_0200, 0xfa00_0000, 0xbf8c_c07f];
+    let edge = [0x8804_ff04, 0x0800_0000, 0x8704_ff04, 0xffff_fffb];
+    let border = [0x8804_8404];
+    let use0 = &SAMPLE[..2];
+    let code = [&image[..], &LOAD, &edge, use0, &border, &SAMPLE].concat();
+    let first = checked_sampler(&code, &options(), 6, 20).unwrap();
+    let next = checked_sampler(&code, &options(), 8, 21).unwrap();
+    assert_eq!(first.sites, next.sites);
+    assert_eq!(first.sites.len(), 2);
+    assert_eq!(first.sites[0].words, 8);
+    assert_eq!(first.sites[1].words, 4);
+    if let Some(path) = dir {
+        let pair = first.callback + &next.callback;
+        let header = path.join("sampler_bind_pair.h");
+        relift_cache::write_if_changed(&header, pair.as_bytes()).unwrap();
+        relift_cache::write_if_changed(&path.join("ops.h"), callbacks.as_bytes()).unwrap();
+    }
+}
+
+#[test]
 fn checked_sampler_arithmetic() {
     let code = fixture(&BODY);
     let recipe = checked_sampler(&code, &options(), 6, 0).expect("checked sampler arithmetic");
