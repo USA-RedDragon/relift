@@ -550,6 +550,8 @@ jobs:
         run: scripts/ci/tests-gpuapi.sh
 
   tests-relift:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: tests of relift, without the end-to-end targets (part ${{ matrix.part }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -557,6 +559,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -567,15 +573,14 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - &get-dev-stage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-          key: tests-relift-${{ matrix.part }}
-          workspaces: |
-            .
-
+          pattern: dev-stage-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      - &restore-dev-stage
+        run: bash scripts/ci/dev-stage.sh restore
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -616,10 +621,6 @@ jobs:
           RELIFT_TEST_QEMU_CPU: ${{ matrix.part == 1 && '1' || '' }}
         run: scripts/ci/tests-relift.sh ${{ matrix.part }}
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   appimage-runtime-local:
     name: AppImage runtime for the tests
     runs-on: ubuntu-latest
@@ -653,10 +654,15 @@ jobs:
           compression-level: 0
 
   tests-segacd-peripherals:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: Sega CD native peripheral tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
       RELIFT_CI: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -666,11 +672,8 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: segacd-native-peripherals
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Install SDL3, Xvfb and native build tools
         run: |
           . /etc/os-release
@@ -687,6 +690,8 @@ jobs:
         run: bash scripts/ci/tests-segacd-peripherals.sh
 
   linux-harness-build:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: Build Linux integration test binaries
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -699,11 +704,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-workspace-crates: true
-          key: linux-harness
+      - *get-dev-stage
+      - *restore-dev-stage
       - run: RELIFT_HARNESS_DIR="$RUNNER_TEMP/linux-harness" python3 -I scripts/ci/linux_harness.py build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -878,6 +880,8 @@ jobs:
 
 
   tests-relift-orbis-build:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: Build the shared Orbis end-to-end binaries
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -890,11 +894,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-workspace-crates: true
-          key: orbis-e2e-build
+      - *get-dev-stage
+      - *restore-dev-stage
       - run: E2E_BUILD_DIR="$RUNNER_TEMP/orbis-e2e-build" scripts/ci/tests-relift-e2e.sh orbis-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -948,9 +949,9 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
+          shared-key: dev-stage-deps-v1
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-workspace-crates: true
-          key: linux-e2e-build
+          cache-workspace-crates: false
       - run: E2E_BUILD_DIR="$RUNNER_TEMP/linux-e2e-build" scripts/ci/tests-relift-e2e.sh linux-ci-build
       - run: bash scripts/ci/ci-bundle.sh pack "$RUNNER_TEMP/linux-e2e-build" relift e2e_linux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -960,6 +961,14 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           compression-level: 1
+      - run: bash scripts/ci/dev-stage.sh pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dev-stage-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/dev-stage.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
 
   tests-relift-linux-rtcode:
     uses: ./.github/workflows/rustlibs.yaml
@@ -1314,6 +1323,8 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   a64-kat:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: A64 known answers from the Thor (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1321,6 +1332,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [interp, emit]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1331,21 +1346,10 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-          key: a64-kat-${{ matrix.part }}
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Replay the recorded known answers
         run: scripts/ci/a64-kat.sh ${{ matrix.part }}
-
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   mesh-kat:
     name: task, mesh, compute and transform feedback known answers on lavapipe
@@ -1764,9 +1768,15 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   z80-zexdoc:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: ZEXDOC as emitted C
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1778,12 +1788,8 @@ jobs:
           rustc --version
           clang --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1793,14 +1799,16 @@ jobs:
       - name: Lift, emit, compile and run ZEXDOC
         run: scripts/ci/z80-zexdoc.sh
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   m68k-kat:
+    if: ${{ !cancelled() }}
+    needs: tests-relift-linux-build
     name: 68000 known answers as emitted C
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1812,12 +1820,8 @@ jobs:
           rustc --version
           clang --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1827,16 +1831,16 @@ jobs:
       - name: Lift, emit, compile and run the synthetic 68000 programs
         run: scripts/ci/m68k-kat.sh
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   appimage:
+    if: ${{ !cancelled() && needs.appimage-runtime-local.result == 'success' }}
+    needs: [appimage-runtime-local, tests-relift-linux-build]
     name: AppImage packaging
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: appimage-runtime-local
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
       RELIFT_CI: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1849,12 +1853,8 @@ jobs:
           rustc --version
           clang --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -1870,10 +1870,6 @@ jobs:
         run: scripts/ci/appimage.sh
         env:
           RELIFT_APPIMAGE_RUNTIME: ${{ runner.temp }}/appimage-runtime
-
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   generated:
     name: generated templates are current
@@ -1955,6 +1951,8 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift:
+    if: ${{ !cancelled() }}
+    needs: macos-relift-e2e-linux-build
     name: tests of relift, without the end-to-end targets (macOS, part ${{ matrix.part }})
     runs-on: macos-latest
     timeout-minutes: 15
@@ -1965,6 +1963,10 @@ jobs:
         # for the Linux job: one job, cold, built for 8.5 minutes and was
         # cancelled at 15 with its tests unfinished.
         part: [1, 2]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1975,15 +1977,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-          key: macos-debug
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2018,14 +2013,16 @@ jobs:
       - name: tests of relift, without the end-to-end targets (macOS, part ${{ matrix.part }})
         run: scripts/ci/tests.sh relift ${{ matrix.part }}
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   macos-relift-e2e-slow:
+    if: ${{ !cancelled() }}
+    needs: macos-relift-e2e-linux-build
     name: the slowest end-to-end tests of relift (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2036,15 +2033,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2058,10 +2048,6 @@ jobs:
         run: scripts/ci/tests.sh e2e-slow
         env:
           RELIFT_CI: "1"
-
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-gb:
     name: the Game Boy end-to-end tests of relift (macOS, part ${{ matrix.part }})
@@ -2103,9 +2089,15 @@ jobs:
           RELIFT_CI: "1"
 
   macos-relift-e2e-rest:
+    if: ${{ !cancelled() }}
+    needs: macos-relift-e2e-linux-build
     name: the other end-to-end tests of relift (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2116,15 +2108,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2152,14 +2137,16 @@ jobs:
         env:
           RELIFT_CI: "1"
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   macos-relift-e2e-tiny:
+    if: ${{ !cancelled() }}
+    needs: macos-relift-e2e-linux-build
     name: the end-to-end tests of the tiny Switch programs (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2170,15 +2157,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2193,14 +2173,16 @@ jobs:
         env:
           RELIFT_CI: "1"
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   macos-relift-e2e-tools:
+    if: ${{ !cancelled() }}
+    needs: macos-relift-e2e-linux-build
     name: the end-to-end tests that need LLVM's tools (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2211,15 +2193,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2234,14 +2209,14 @@ jobs:
         env:
           RELIFT_CI: "1"
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
-
   macos-relift-e2e-linux-build:
     name: the Game Boy and Linux end-to-end binaries and relift, built once (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2252,15 +2227,11 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          save-if: false
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
-
+          shared-key: dev-stage-deps-v1
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-workspace-crates: false
       - name: Build both test binaries and relift once, for every part
         run: E2E_BUILD_DIR="$RUNNER_TEMP/e2e-linux-build" scripts/ci/tests.sh e2e-linux build
 
@@ -2272,9 +2243,14 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+      - run: bash scripts/ci/dev-stage.sh pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dev-stage-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/dev-stage.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
 
   macos-relift-e2e-linux:
     name: the Linux end-to-end tests of relift (macOS, ${{ matrix.part }})
@@ -2321,9 +2297,15 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-mods:
+    if: ${{ !cancelled() }}
+    needs: macos-relift-e2e-linux-build
     name: the mods end-to-end tests of relift (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2334,15 +2316,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: false
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
-
+      - *get-dev-stage
+      - *restore-dev-stage
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -2356,10 +2331,6 @@ jobs:
         run: scripts/ci/tests.sh e2e-mods
         env:
           RELIFT_CI: "1"
-
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   cross:
     name: cross ${{ matrix.target }}

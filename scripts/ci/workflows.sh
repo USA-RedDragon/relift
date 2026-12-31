@@ -15,6 +15,7 @@ scripts/ci/script-modes-test.sh
 scripts/ci/script-modes.sh
 python3 -I scripts/ci/test_corpus_artifacts.py
 python3 -I scripts/ci/test_cross_mode.py
+python3 -IB scripts/ci/test_dev_stage.py
 python3 -I scripts/ci/test_linux_harness.py
 python3 -I scripts/ci/test_conflict_markers.py
 python3 -I scripts/ci/conflict_markers.py
