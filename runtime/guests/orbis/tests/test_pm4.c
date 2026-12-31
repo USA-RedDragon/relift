@@ -3109,6 +3109,8 @@ static int window_assumption(const char *value)
 #endif
 }
 
+#include "rdna_profile_test.inc"
+
 TEST(pm4_gfx10_measured_initial_context)
 {
     const char *env = getenv("RELIFT_ORBIS_ASSUME");
