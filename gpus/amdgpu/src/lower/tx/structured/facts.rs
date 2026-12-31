@@ -11,6 +11,7 @@ mod depth;
 pub(super) mod firstlane;
 mod forkcover;
 use depth::Depth;
+pub(super) mod pixmath;
 mod sdwa;
 
 pub(super) fn screen(graph: &Graph, checked: bool) -> Res<()> {
@@ -397,19 +398,11 @@ impl Facts {
                 && !name.contains("LANE")
                 && !name.starts_with("V_CMPX_")
                 && !name.starts_with("V_INTERP_")
-                && !super::dpp::present(i)
-                && !matches!(
-                    name,
-                    "V_LOG_F32"
-                        | "V_EXP_F32"
-                        | "V_SIN_F32"
-                        | "V_COS_F32"
-                        | "V_RSQ_F32"
-                        | "V_SQRT_F32"
-                        | "V_RCP_F32"
-                ) =>
+                && !super::dpp::present(i) =>
             {
-                ()
+                if self.arithmetic(i, options)? {
+                    return Ok(());
+                }
             }
             name => return Err(stop(&format!("PIX1 unsupported {name}"))),
         }
