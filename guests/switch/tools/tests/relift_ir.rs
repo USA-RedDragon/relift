@@ -40,15 +40,19 @@ fn dce_and_json_report_ir_and_errors() {
     let v = json(&run(
         "relift-ir",
         &f.dir,
-        &["8b020020", "00000000", "--dce", "--json"],
+        &["8b020020", "00000000", "ffffffff", "--dce", "--json"],
     ));
     let a = v.as_array().expect("array");
-    assert_eq!(a.len(), 2);
+    assert_eq!(a.len(), 3);
     assert_eq!(a[0]["encoding"], "ADD_64_addsub_shift");
     assert!(a[0]["ir"].as_str().expect("ir").contains("add "));
     assert!(a[0]["error"].is_null());
-    assert!(a[1]["ir"].is_null());
-    assert!(a[1]["error"].is_string());
+    assert_eq!(a[1]["encoding"], "UDF_only_perm_undef");
+    let udf = a[1]["ir"].as_str().expect("UDF trap");
+    assert!(udf.contains("exit trap 0x20000 0x1004"), "{udf}");
+    assert!(a[1]["error"].is_null());
+    assert!(a[2]["ir"].is_null());
+    assert_eq!(a[2]["error"], "0xffffffff is unallocated");
 }
 
 #[test]
